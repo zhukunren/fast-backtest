@@ -1,55 +1,329 @@
-# SoftwareX Submission Package
+# ESWA 投稿项目文档索引
 
-This directory contains the submission-facing package for “JSHS: A Codex-Operated Workflow for Goal-Driven Rule-Strategy Production.” The paper positions JSHS as the operating workflow between a user's historical objective, a repository-operating Codex agent, and deterministic JSHS authoring and evaluation tools.
+本目录包含 ESWA (Expert Systems with Applications) 投稿项目的完整文档体系。
 
-## Contents
+---
 
-- `softwarex_manuscript.md`: authoritative English manuscript source.
-- `jshs_softwarex_manuscript.docx`: generated Word manuscript; the builder refuses to run while formal-result placeholders remain.
-- `supplementary_material.md`: protocols, the original 22-candidate trace, the open-ended six-task amendment and all 28 candidate trajectories, six sealed outcomes, both audits, excluded experiment audit, sensitivities, repeatability, hashes, and commands.
-- `cover_letter.md`: SoftwareX cover letter with confirmed author identity, affiliation, correspondence email, authorship declarations, acknowledgement, and public-data rights confirmation.
-- `highlights.txt`: five submission highlights.
-- `author_metadata_and_declarations.md`: confirmed author/affiliation/email/funding fields, authorship declarations, acknowledgement, workflow-operator attribution, public-data rights confirmation, and the 2026-08-17 SoftwareX/Elsevier policy review; only Editorial Manager conversion remains unchecked.
-- `research_snapshot_release.md`: mandatory evaluated-V1 release boundary.
-- `independent_reproduction_protocol.md`: staged third-party checks for release identity, cache-disabled local-price evidence with configured TuShare calendar access, the synthetic contract benchmark, and authorized real-data replay; exported as root `REPRODUCING.md`.
-- `figures/`: four workflow-first main figures and four supplementary provenance/evaluator figures in 300-dpi PNG and vector PDF form after the current reports are rendered.
+## 📁 文档结构
 
-## Technical status
-
-- The workflow positioning, real 22-candidate case, post-hoc trace audit, privacy-preserving supervision audit, trading sensitivities, replay, modeled-fault benchmark, exact-output pairs, and real-command scaling are complete.
-- The amended six-task campaign is complete and audited: no task-level candidate or search-time ceiling, 28/28 valid development candidates, 6/6 development first passages (median candidate 4), and 0/6 joint passes when unchanged terminal sources were evaluated once on sealed 2024-2025 data. All six sealed returns were negative.
-- The 162-sample contract benchmark now reports its narrow comparator explicitly: generic Python compile/one-execution detected 0/108 modeled faults, JSHS detected 108/108, and both accepted 54/54 clean controls. This is not an agent-feedback, productivity, or alternative-backtester comparison.
-- The audited case contains 22 unique sources, 21 source transitions, one substantive user clarification, and one continuation message. It is human-supervised, not a zero-intervention autonomous run.
-- The manuscript follows the March 2026 SoftwareX article template's five main sections and C1-C8 code-metadata table. The public GitHub repository, immutable tag, tagged reproduction guide, support email, issue tracker, and archival DOI are populated: `softwarex-v1.0.0`, `https://github.com/zhukunren/jshs-softwarex-snapshot/releases/tag/softwarex-v1.0.0`, and `https://doi.org/10.5281/zenodo.21979118`.
-- Fan Jiang and Mengyao Yu are equal-contributing co-first authors, followed by Kunren Zhu as second and corresponding author. All three share the Soochow Securities Co., Ltd. affiliation. Author emails, Kunren Zhu's ORCID, the full correspondence address, author-specific CRediT roles, no-specific-grant funding statement, and no-competing-interest declaration are populated.
-- The short-budget feedback comparison is excluded: 184/192 external generation calls failed, so it contributes no paired outcome or efficiency claim. Raw evidence is retained under `workflow_comparison_formal_included_20260813` with an explicit exclusion record.
-- On 17 August 2026, the exported snapshot passed all 27 focused paper-experiment tests and the offline smoke with bytecode and pytest caching disabled.
-- Markdown and DOCX generation contain hard gates against unresolved machine placeholders and invalid experiment reports.
-- The document-skill `render_docx.py` workflow completed with portable LibreOffice 26.2.5.2, `pdf2image` 1.17.0, and Poppler 26.02.0, producing a 13-page PDF and page PNGs.
-- Every rendered page was visually inspected with no clipping, overlap, missing glyphs, or broken tables/figures. The final DOCX accessibility audit reports zero high-, medium-, or low-severity findings.
-- The author-confirmed 17 August 2026 DOCX contains 6 tables and 4 figures, records `Fan Jiang; Mengyao Yu; Kunren Zhu` in the Word author metadata, and contains no comments or tracked-change residue. A direct audit of all 15 Word XML parts found no comment parts, anchors, relationships, content-type overrides, revision elements, or `trackRevisions` setting. Its SHA-256 is `858C112252A2EBEE780A07F52D29F5F5DE92D2B0D6D96929A4C62E39E5EF3481`.
-- The exported candidate passes the 597-file release audit (596 manifested payload files plus `snapshot_manifest.json`). The audit passed both before and after the focused tests and offline smoke, with no bytecode or pytest-cache residue.
-- The independent workflow-trace rerun reports `valid=true`, 22 unique candidates, 21 source revisions, state counts `Invalid=0`, `Unmet=21`, and `Passed=1`, with first passage at candidate 22. The generated root `REPRODUCING.md` and cache-disabled offline CI workflow make those entry points visible to a separate party.
-- The author-confirmed post-archive DOCX rebuild and re-audit on 17 August 2026 reported accessibility `high=0`, `medium=0`, `low=0`, zero comments, and zero revision elements. Pages 1-11 were byte-identical to the preceding reviewed version; pages 12-13 were visually rechecked after adding the author-approved acknowledgement, operator, and public-data rights declarations. This submission DOCX is a post-archive working-tree document; the immutable Zenodo ZIP remains unchanged.
-- The current SoftwareX guide, reference rules, and official Word template were rechecked on 17 August 2026. The downloaded official template and retained `output/paper_experiments/softwarex_official_template.docx` have SHA-256 `9FCF40EDE96A2F188EE4EF77134E0596D01E1B65FD9DB63F2874D29F2ECB916D`; the Elsevier AI policy review confirmed that the manuscript's separate AI declaration names the tool, purposes, human oversight, and author responsibility. Local field QA found only the normal footer `PAGE` field, with all submission metadata rendered as visible text.
-
-## Submission blocker requiring the submission environment
-
-- Open the final DOCX once in Editorial Manager and inspect its converted preview. Local LibreOffice rendering is clean, but it cannot establish platform-specific conversion behavior.
-
-The former standalone alpha package has been retired. The reviewed complete workspace is the only evaluated artifact and the only release surface; it must be cited and audited as a whole.
-
-The March 2026 SoftwareX template requires a public GitHub repository with a documented README and license file. Use the complete workspace snapshot as the repository artifact; do not substitute a retired package subset.
-
-## Rebuild
-
-Exact experiment, figure, and DOCX commands are in `supplementary_material.md`. Any manuscript change requires a fresh DOCX build and render/page inspection. The final package must contain no unresolved machine placeholders.
-
-Build the curated evaluated-V1 candidate with:
-
-```powershell
-python tools/paper_experiments/build_research_snapshot.py `
-  --target output/paper_experiments/research_snapshot_v1_candidate
+```
+docs/paper_submission/
+├── README.md                          # 本文件 (索引)
+├── QUICKSTART.md                      # ⭐ 快速启动指南 (5分钟上手)
+├── EXECUTION_CHECKLIST.md             # ⭐ 执行清单 (任务追踪)
+├── ESWA_SUBMISSION_PLAN.md            # ⭐ 完整计划 (12章节详细指南)
+│
+├── sections/                          # 论文章节草稿 (撰写时创建)
+│   ├── 01_introduction.md
+│   ├── 02_related_work.md
+│   ├── 03_system_design.md
+│   ├── 04_experimental_design.md
+│   ├── 05a_results_rq1.md
+│   ├── 05b_results_rq2_rq3.md
+│   ├── 06_discussion.md
+│   └── 07_conclusion.md
+│
+├── figures/                           # 论文图表 (生成时创建)
+│   ├── fig1_architecture.pdf
+│   ├── fig2_convergence_curves.pdf
+│   └── ...
+│
+├── abstract_highlights.md             # Abstract + Highlights
+├── cover_letter.md                    # 投稿信
+├── author_declaration.md              # 作者声明
+└── supplementary_material.md          # 补充材料 (可选)
 ```
 
-The reviewed local candidate path is `output/paper_experiments/research_snapshot_v1_candidate`; it is now explicit rather than a builder default. It contains the complete `tests_support` tree, the official SoftwareX template as the sole retained `output/` exception, the generated DOCX, focused tests, offline fixture, selected scrubbed evidence, root `REPRODUCING.md`, a cache-disabled offline CI workflow, and a SHA-256 manifest. Run the cache-disabled validation sequence in `research_snapshot_release.md`, ending with a second `python -B tools/paper_experiments/audit_research_snapshot.py` so test-created residue cannot pass unnoticed. The reviewed public release is fixed by GitHub tag `softwarex-v1.0.0` and Zenodo DOI `10.5281/zenodo.21979118`; the local candidate remains the rebuild and audit input, not a replacement for that immutable archive.
+---
+
+## 🚀 三步快速上手
+
+### Step 1: 阅读快速启动指南 (5 分钟)
+```bash
+📄 QUICKSTART.md
+```
+**内容**: 项目概览、时间线、核心指标、常见问题
+
+**适合**: 第一次接触本项目的团队成员
+
+---
+
+### Step 2: 查看执行清单 (10 分钟)
+```bash
+📋 EXECUTION_CHECKLIST.md
+```
+**内容**: 3个月任务分解、可勾选的检查清单、应急预案
+
+**适合**: 
+- 项目经理追踪进度
+- 执行人员明确当前任务
+
+---
+
+### Step 3: 深入完整计划 (按需查阅)
+```bash
+📘 ESWA_SUBMISSION_PLAN.md
+```
+**内容**: 
+- 期刊分析与选择理由
+- 论文框架设计 (8000-10000词结构)
+- 实验设计详细方案 (含代码框架)
+- 论文撰写模板 (逐段示例)
+- 图表生成规范
+- 风险应对策略
+- 审稿意见预案
+
+**适合**: 
+- 需要实现具体实验脚本时
+- 撰写论文某个章节时
+- 准备应对审稿意见时
+
+---
+
+## 📊 核心目标
+
+**期刊**: Expert Systems with Applications
+- **分区**: SCI 1区 (JCR Q1)
+- **影响因子**: 7.5 (2023)
+- **预期成功率**: 75-80%
+
+**论文标题** (候选):
+> "LLM-Driven Quantitative Strategy Discovery: A High-Performance Framework for Efficient In-Sample Optimization"
+
+**核心贡献**:
+1. LLM + 高性能回测的工业规模闭环系统
+2. 实证验证: X% 成功率, Y 次迭代, Z× 性能提升
+3. 开源可复现的研究范式
+
+---
+
+## 📅 时间线概览
+
+```
+Month 1 (Week 1-4): 补充实验
+  ├─ 搜索效率实验 (20-25 案例)
+  ├─ 性能基准对比 (vs Backtrader/VectorBT)
+  ├─ 迭代模式分析
+  └─ 策略多样性分析
+
+Month 2 (Week 5-8): 撰写论文
+  ├─ Introduction + Related Work
+  ├─ System Design
+  ├─ Experimental Design + Results (前半)
+  └─ Results (后半) + Discussion
+
+Month 3 (Week 9-12): 完善投稿
+  ├─ 完成 Discussion + Conclusion
+  ├─ 图表优化 + 格式调整
+  ├─ Abstract + Highlights + References
+  └─ 最终检查 + 正式提交
+
+投稿后 (4-8个月): 审稿周期
+  ├─ 初审 (2-4周)
+  ├─ 外审 (6-12周)
+  ├─ 修改 (4-8周, 如果 Major Revision)
+  └─ 最终决定
+```
+
+---
+
+## 🎯 必达指标
+
+### 实验规模
+- ✅ 搜索效率案例: ≥20 个
+- ✅ 性能基准数据: ≥30 个
+- ✅ 迭代分析案例: ≥20 个
+- ✅ 生成策略数: ≥20 个
+
+### 核心数字
+- ✅ 成功率: ≥70% (目标 80%)
+- ✅ 平均迭代: ≤10 (目标 7-8)
+- ✅ 平均时间: ≤8h (目标 4-5h)
+- ✅ vs Backtrader: ≥50× (目标 80+×)
+- ✅ vs VectorBT: ≥5× (目标 7×)
+
+### 论文质量
+- ✅ 字数: 8000-10000
+- ✅ 图表: 8-10 个
+- ✅ 表格: 6-8 个
+- ✅ 参考文献: 60-70 篇
+- ✅ Abstract: 200-250 词
+- ✅ Highlights: 5 条 (每条 ≤85 字符)
+
+---
+
+## 🛠️ 核心工具脚本
+
+所有脚本位于项目根目录的 `tools/` 下:
+
+```bash
+# 实验脚本
+tools/run_search_efficiency_experiment.py    # 搜索效率实验
+tools/benchmark_comparison.py                # 性能基准对比
+tools/analyze_iteration_patterns.py          # 迭代模式分析
+tools/analyze_strategy_diversity.py          # 策略多样性分析
+
+# 论文生成脚本
+tools/generate_paper_figures.py              # 生成所有图表
+tools/paper_quality_check.py                 # 质量检查
+tools/count_paper_words.py                   # 字数统计
+```
+
+**注意**: 这些脚本框架在 `ESWA_SUBMISSION_PLAN.md` 中提供, 需要根据项目实际情况实现。
+
+---
+
+## ⚠️ 关键风险与应对
+
+### 风险 1: "样本外 0/6, 过拟合有什么用?"
+**预期概率**: 80%
+
+**应对策略**:
+- ✅ 前置声明: Abstract 就说 "搜索工具", 不是 "赚钱机器"
+- ✅ 类比 AutoML: 不保证测试性能, 但仍有价值
+- ✅ 详细讨论: Section 6.2 用 800 词诚实处理
+
+---
+
+### 风险 2: "只是工程实现, 没有算法创新"
+**预期概率**: 60%
+
+**应对策略**:
+- ✅ 引用 ESWA 近期系统论文 (建立先例)
+- ✅ 强调 84× 性能提升是数量级改变
+- ✅ 开源价值: 完整可复现系统
+
+---
+
+### 风险 3: "实验规模不够大"
+**预期概率**: 50%
+
+**应对策略**:
+- ✅ 对比文献: 20+ 案例已经超过多数研究
+- ✅ 成本说明: 每个案例 X 小时 + $Y API
+- ✅ 承诺未来: Section 6.8 承诺 100+ 案例研究
+
+---
+
+## 📚 推荐学习路径
+
+### 如果你是项目新成员 (0-1 天)
+1. 读 `QUICKSTART.md` (15 分钟)
+2. 读 `EXECUTION_CHECKLIST.md` Week 1 部分 (30 分钟)
+3. 浏览 `ESWA_SUBMISSION_PLAN.md` 目录结构 (15 分钟)
+4. 开始执行当前周的任务
+
+---
+
+### 如果你负责实验 (Week 1-4)
+1. 精读 `ESWA_SUBMISSION_PLAN.md` Section 5 (实验设计)
+2. 参考代码框架实现脚本
+3. 在 `EXECUTION_CHECKLIST.md` 中追踪进度
+4. 遇到问题查 `QUICKSTART.md` FAQ
+
+---
+
+### 如果你负责写作 (Week 5-12)
+1. 精读 `ESWA_SUBMISSION_PLAN.md` Section 6 (论文撰写模板)
+2. 先写不依赖实验的部分 (Introduction, Related Work, System Design)
+3. 等实验完成后写 Results
+4. 参考模板逐段撰写
+
+---
+
+### 如果你负责审稿响应 (投稿后)
+1. 精读 `ESWA_SUBMISSION_PLAN.md` Section 9-10 (风险应对 + 审稿预案)
+2. 分析每条审稿意见
+3. 准备 point-by-point 响应
+4. 必要时补充实验
+
+---
+
+## 🔄 文档更新机制
+
+### 实验数据更新
+每次实验完成后, 更新 `EXECUTION_CHECKLIST.md`:
+- [ ] 标记任务完成 ✓
+- [ ] 填写实际数字 (成功率、迭代次数等)
+- [ ] 记录遇到的问题和解决方案
+
+### 论文草稿更新
+每完成一个 section, 保存到 `sections/`:
+```bash
+docs/paper_submission/sections/01_introduction.md
+docs/paper_submission/sections/02_related_work.md
+# ...
+```
+
+### 图表更新
+所有图表保存到 `figures/`:
+```bash
+docs/paper_submission/figures/fig1_architecture.pdf
+docs/paper_submission/figures/fig2_convergence_curves.pdf
+# ...
+```
+
+---
+
+## 📞 需要帮助?
+
+### 查找顺序
+1. **快速问题**: 先查 `QUICKSTART.md` FAQ
+2. **任务细节**: 查 `EXECUTION_CHECKLIST.md` 对应周
+3. **深入指导**: 查 `ESWA_SUBMISSION_PLAN.md` 对应章节
+4. **官方指南**: 查 ESWA Guide for Authors
+5. **团队讨论**: 如果以上都没解决
+
+### 关键联系方式
+- **ESWA 投稿系统**: https://www.editorialmanager.com/eswa/
+- **ESWA 主页**: https://www.journals.elsevier.com/expert-systems-with-applications
+- **Guide for Authors**: https://www.elsevier.com/journals/expert-systems-with-applications/0957-4174/guide-for-authors
+
+---
+
+## ✅ 当前状态
+
+**项目阶段**: 准备启动 (Week 0)
+
+**下一步行动**:
+1. [ ] 团队成员阅读 `QUICKSTART.md`
+2. [ ] 确认分工 (实验/写作/审校)
+3. [ ] 创建工作目录
+4. [ ] 开始 Week 1 任务 (搜索效率实验设计)
+
+**预计投稿日期**: _____________ (填写预期日期)
+
+---
+
+## 📝 版本历史
+
+- **v1.0** (2025-09-01): 初始版本
+  - 创建完整文档体系
+  - 包含 3 个月详细计划
+  - 提供代码框架和模板
+
+---
+
+## 🎉 最后的话
+
+这套文档体系旨在帮助团队**高效、系统地完成 ESWA 投稿**。
+
+**核心原则**:
+- ✅ **实验优先**: 数据充分才能写好论文
+- ✅ **边做边写**: 不要等所有实验做完才动笔
+- ✅ **诚实透明**: 样本外问题要主动讨论, 不回避
+- ✅ **可复现性**: 所有实验都要可追溯、可重现
+
+**预期结果**:
+- 📄 一篇高质量的 SCI 1区论文
+- 📊 完整的实验数据和分析
+- 💻 开源的系统实现
+- 🏆 为量化金融 AI 领域做出贡献
+
+**Let's make it happen!** 🚀
+
+---
+
+**祝投稿顺利!**
+
+有任何问题, 随时查阅文档或团队讨论。

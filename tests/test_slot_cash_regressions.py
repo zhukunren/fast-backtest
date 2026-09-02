@@ -39,7 +39,6 @@ class RegressionStrategy(BaseStrategy):
 @contextmanager
 def _with_env(**overrides: str):
     defaults = {
-        "FAST_PIPELINE": "1",
         "RUN_QUIET": "1",
         "CLEAR_OUTPUTS": "0",
         "PORTFOLIO_ENGINE": "slot",

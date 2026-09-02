@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from strategies.spec import RiskControlSpec, StrategySpec
     from core.universe import UniverseResolution
     from data.trade_calendar import TradeCalendarCache
+    from data.pit_contract import PitSnapshot
     from backtest.signal.board_cache import BoardTimeCache
 
 
@@ -46,6 +47,7 @@ class BacktestContext:
     logger: logging.Logger | None = None
     run_id: str | None = None
     defer_artifact_publish: bool = False
+    pit_snapshot: PitSnapshot | None = None
 
 def create_backtest_context(
     *,
@@ -68,6 +70,7 @@ def create_backtest_context(
     logger: logging.Logger | None = None,
     run_id: str | None = None,
     defer_artifact_publish: bool = False,
+    pit_snapshot: PitSnapshot | None = None,
 ) -> BacktestContext:
     from backtest.netvalue.positions import create_net_value_runtime
     from backtest.signal.board_cache import create_board_time_cache
@@ -102,4 +105,5 @@ def create_backtest_context(
         logger=logger,
         run_id=str(run_id or "").strip() or create_run_id(),
         defer_artifact_publish=bool(defer_artifact_publish),
+        pit_snapshot=pit_snapshot,
     )

@@ -1,7 +1,7 @@
 # Architecture Docs
 
 Status: active
-Last verified: 2026-08-29
+Last verified: 2026-09-01
 
 本目录只保留当前事实、长期约束、仍待正式验收的性能计划和恢复证据。V1 批量逐股信号路径已破坏性
 退役：curve/assess 只走完整 panel，single 只走 `build_single_signals`，fixed-rebalance 只走目标权重。
@@ -10,6 +10,8 @@ Last verified: 2026-08-29
 ## 当前文档
 
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前运行结构和调用链的唯一事实源。
+- `docs/architecture/V1_MARK_TO_MARKET_EXECUTION_REFACTOR_PLAN_2026-09-01.md` - 当前活动总计划：
+  P0-P5 依次覆盖 `mark_to_market`、成本与账本、风险执行、PIT 数据、性能和结构；每阶段先快速重构再精简验收，文档包含持续进度记录区。
 - `docs/architecture/MAINTAINABILITY_DEBT_REGISTER.md` - 当前硬红线、精确棘轮、优先级和重开规则。
 - `docs/architecture/V1_DEBT_ARCHITECTURE_CLOSEOUT_2026-07-25.md` - V1 清债结论分类、持久证据 tag 和恢复协议。
 
@@ -19,10 +21,11 @@ Last verified: 2026-08-29
 ## 维护规则
 
 - 当前代码事实变化时更新 `CURRENT_ARCHITECTURE.md`。
-- panel 性能改造的当前事实和边界见 `CURRENT_ARCHITECTURE.md`；已关闭的实施记录归档于
+- panel 性能改造的当前事实和边界见 `CURRENT_ARCHITECTURE.md`；当前 mark-to-market 重构按活动计划执行；已关闭的实施记录归档于
   `docs/archive/V1_PANEL_NATIVE_PERFORMANCE_BREAKING_REFACTOR_PLAN_2026-08-05.md`，完整正式配对 A/B
   仍作为独立发布协议维护。
 - 日常债务治理按 `MAINTAINABILITY_DEBT_REGISTER.md` 执行；不得从已关闭计划自动追加治理工作。
-- 实施进度由 Git 历史保存，不在计划中维护状态台账、commit SHA 或证据 hash。
+- 实施代码和证据仍由 Git 历史及正式报告保存；活动计划可以维护阶段状态、验证命令和证据路径，
+  但进度表不替代可验证报告，也不单独构成 release evidence。
 - 已关闭计划不保留在活动树中；需要时按 `docs/archive/README.md` 从 Git 历史恢复。
 - 历史材料取回方法见 `docs/archive/README.md`。

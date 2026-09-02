@@ -1,4 +1,4 @@
-"""Rebuild synthetic broker fills produced by portfolio-level risk scaling."""
+"""Execute portfolio-level risk adjustments on the effective ledger."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -9,6 +9,8 @@ import pandas as pd
 
 from core.constants import COL_TRADE_DATE
 from core.exceptions import DataValidationError
+from ..ledger_contracts import RiskEvent, validate_risk_event_links
+from .risk_fill_accounting import record_daily_accounting as _record_daily_accounting
 from .risk_fill_execution import affordable_risk_buy_qty, new_risk_row
 from .risk_fill_planning import desired_quantities, strategy_buy_guard
 from .risk_fill_primitives import (
@@ -21,7 +23,6 @@ from .risk_fill_primitives import (
     positions_by_date,
     risk_execution_price,
     risk_trade_rejection,
-    trade_price,
 )
 from .shadow_costs import (
     apply_shadow_strategy_fills as _apply_strategy_fills,
@@ -32,12 +33,47 @@ from .shadow_costs import (
 
 
 @dataclass(frozen=True, slots=True)
-class SyntheticRiskFillResult:
+class RiskExecutionResult:
     fills_df: pd.DataFrame
     strategy_fills_df: pd.DataFrame
     strategy_rejections_df: pd.DataFrame
     daily_accounting_df: pd.DataFrame
     daily_position_snapshots: tuple[dict[str, Any], ...]
+    risk_events_df: pd.DataFrame
+
+
+def _append_risk_event(
+    ledger: RiskLedger,
+    *,
+    trade_date: object,
+    event_type: str,
+    risk_state: str,
+    dd_state: str,
+    before_ratio: float | None = None,
+    after_ratio: float | None = None,
+    stock_code: str = "",
+    order_id: str = "",
+    requested_qty: int = 0,
+    filled_qty: int = 0,
+    reason: str = "",
+    note: str = "",
+) -> None:
+    event = RiskEvent(
+        event_id=f"risk_event_{len(ledger.risk_events) + 1}",
+        trade_date=trade_date,
+        event_type=event_type,
+        risk_state=risk_state,
+        dd_state=dd_state,
+        before_ratio=before_ratio,
+        after_ratio=after_ratio,
+        stock_code=stock_code,
+        order_id=order_id,
+        requested_qty=max(int(requested_qty), 0),
+        filled_qty=max(int(filled_qty), 0),
+        reason=reason,
+        note=note,
+    )
+    ledger.risk_events.append(event.to_record())
 
 
 def _apply_risk_sell(
@@ -79,6 +115,21 @@ def _apply_risk_sell(
         ledger.qty.pop(code, None)
     ledger.append(row)
     ledger.risk_reduced_codes.add(code)
+    _append_risk_event(
+        ledger,
+        trade_date=day.trade_date,
+        event_type="reduce",
+        risk_state=day.risk_state,
+        dd_state=day.dd_state,
+        before_ratio=day.raw_ratio,
+        after_ratio=day.effective_ratio,
+        stock_code=code,
+        order_id=str(row.get("order_id") or ""),
+        requested_qty=current_qty - target_qty,
+        filled_qty=int(sell_qty),
+        reason=str(day.risk_reason or "risk reduction"),
+        note=str(row.get("note") or ""),
+    )
 
 
 def _apply_risk_buy(
@@ -120,6 +171,21 @@ def _apply_risk_buy(
         return
     ledger.qty[code] = current_qty + qty
     ledger.append(row)
+    _append_risk_event(
+        ledger,
+        trade_date=day.trade_date,
+        event_type="recover",
+        risk_state=day.risk_state,
+        dd_state=day.dd_state,
+        before_ratio=day.raw_ratio,
+        after_ratio=day.effective_ratio,
+        stock_code=code,
+        order_id=str(row.get("order_id") or ""),
+        requested_qty=target_qty - current_qty,
+        filled_qty=int(qty),
+        reason="risk recovery",
+        note=str(row.get("note") or ""),
+    )
 
 
 def _reconcile_risk_positions(
@@ -141,9 +207,34 @@ def _reconcile_risk_positions(
         price = risk_execution_price(day, code, trade_constraints=trade_constraints)
         if not math.isfinite(price) or price <= 0:
             if trade_constraints is not None:
+                _append_risk_event(
+                    ledger,
+                    trade_date=day.trade_date,
+                    event_type="reject",
+                    risk_state=day.risk_state,
+                    dd_state=day.dd_state,
+                    before_ratio=day.raw_ratio,
+                    after_ratio=day.effective_ratio,
+                    stock_code=code,
+                    requested_qty=current_qty - target_qty,
+                    reason="missing_price",
+                )
                 continue
             raise DataValidationError(f"broker {day.trade_date_text}: 风控调仓缺少 {code} 的有效收盘价。")
-        if risk_trade_rejection(day, code=code, side="sell", trade_constraints=trade_constraints) is not None:
+        rejection = risk_trade_rejection(day, code=code, side="sell", trade_constraints=trade_constraints)
+        if rejection is not None:
+            _append_risk_event(
+                ledger,
+                trade_date=day.trade_date,
+                event_type="reject",
+                risk_state=day.risk_state,
+                dd_state=day.dd_state,
+                before_ratio=day.raw_ratio,
+                after_ratio=day.effective_ratio,
+                stock_code=code,
+                requested_qty=current_qty - target_qty,
+                reason=rejection,
+            )
             continue
         _apply_risk_sell(
             ledger,
@@ -164,9 +255,34 @@ def _reconcile_risk_positions(
         price = risk_execution_price(day, code, trade_constraints=trade_constraints)
         if not math.isfinite(price) or price <= 0:
             if trade_constraints is not None:
+                _append_risk_event(
+                    ledger,
+                    trade_date=day.trade_date,
+                    event_type="reject",
+                    risk_state=day.risk_state,
+                    dd_state=day.dd_state,
+                    before_ratio=day.raw_ratio,
+                    after_ratio=day.effective_ratio,
+                    stock_code=code,
+                    requested_qty=target_qty - current_qty,
+                    reason="missing_price",
+                )
                 continue
             raise DataValidationError(f"broker {day.trade_date_text}: 风控调仓缺少 {code} 的有效收盘价。")
-        if risk_trade_rejection(day, code=code, side="buy", trade_constraints=trade_constraints) is not None:
+        rejection = risk_trade_rejection(day, code=code, side="buy", trade_constraints=trade_constraints)
+        if rejection is not None:
+            _append_risk_event(
+                ledger,
+                trade_date=day.trade_date,
+                event_type="reject",
+                risk_state=day.risk_state,
+                dd_state=day.dd_state,
+                before_ratio=day.raw_ratio,
+                after_ratio=day.effective_ratio,
+                stock_code=code,
+                requested_qty=target_qty - current_qty,
+                reason=rejection,
+            )
             continue
         _apply_risk_buy(
             ledger,
@@ -182,77 +298,7 @@ def _reconcile_risk_positions(
         )
 
 
-def _record_daily_accounting(
-    ledger: RiskLedger,
-    day: RiskDay,
-    *,
-    emitted_rows: list[dict[str, Any]],
-    strategy_rows: list[dict[str, Any]],
-) -> None:
-    for code, item in day.raw_positions.items():
-        price = float(pd.to_numeric(item.get("close", item.get("trade_price", 0.0)), errors="coerce") or 0.0)
-        if math.isfinite(price) and price > 0:
-            ledger.last_prices[code] = price
-    position_value = sum(
-        int(qty) * float(ledger.last_prices.get(code, 0.0) or 0.0)
-        for code, qty in sorted(ledger.qty.items(), key=lambda item: item[0].casefold())
-    )
-    equity = float(ledger.cash + position_value)
-    commission = sum(float(row.get("commission", 0.0) or 0.0) for row in emitted_rows)
-    stamp_tax = sum(float(row.get("stamp_tax", 0.0) or 0.0) for row in emitted_rows)
-    slippage_cost = sum(float(row.get("slippage_cost", 0.0) or 0.0) for row in emitted_rows)
-    fee_cost = sum(float(row.get("total_cost", 0.0) or 0.0) for row in emitted_rows)
-    risk_buy_count = sum(str(row.get("side", "")).strip().lower() == "buy" for row in emitted_rows)
-    risk_sell_count = sum(str(row.get("side", "")).strip().lower() == "sell" for row in emitted_rows)
-    strategy_commission = sum(float(row.get("commission", 0.0) or 0.0) for row in strategy_rows)
-    strategy_stamp_tax = sum(float(row.get("stamp_tax", 0.0) or 0.0) for row in strategy_rows)
-    strategy_slippage_cost = sum(float(row.get("slippage_cost", 0.0) or 0.0) for row in strategy_rows)
-    strategy_fee_cost = sum(float(row.get("total_cost", 0.0) or 0.0) for row in strategy_rows)
-    strategy_buy_count = sum(str(row.get("side", "")).strip().lower() == "buy" for row in strategy_rows)
-    strategy_sell_count = sum(str(row.get("side", "")).strip().lower() == "sell" for row in strategy_rows)
-    ledger.daily_rows.append(
-        {
-            COL_TRADE_DATE: day.trade_date,
-            "cash": float(ledger.cash),
-            "position_value": float(position_value),
-            "equity": equity,
-            "utilization_rate": float(position_value / equity) if equity else 0.0,
-            "risk_fill_count": len(emitted_rows),
-            "risk_buy_count": int(risk_buy_count),
-            "risk_sell_count": int(risk_sell_count),
-            "risk_commission": float(commission),
-            "risk_stamp_tax": float(stamp_tax),
-            "risk_slippage_cost": float(slippage_cost),
-            "risk_fee_cost": float(fee_cost),
-            "risk_total_cost": float(fee_cost + slippage_cost),
-            "strategy_fill_count": len(strategy_rows),
-            "strategy_buy_count": int(strategy_buy_count),
-            "strategy_sell_count": int(strategy_sell_count),
-            "strategy_commission": float(strategy_commission),
-            "strategy_stamp_tax": float(strategy_stamp_tax),
-            "strategy_slippage_cost": float(strategy_slippage_cost),
-            "strategy_fee_cost": float(strategy_fee_cost),
-            "strategy_total_cost": float(strategy_fee_cost + strategy_slippage_cost),
-        }
-    )
-    ledger.daily_snapshots.append(
-        {
-            "trade_date": day.trade_date_text,
-            "positions": [
-                {
-                    "stock_code": code,
-                    "qty": int(qty),
-                    "close": float(ledger.last_prices.get(code, 0.0) or 0.0),
-                    "current_quote_valid": trade_price(day, code) > 0,
-                }
-                for code, qty in sorted(ledger.qty.items(), key=lambda item: item[0].casefold())
-                if int(qty) > 0
-            ],
-        }
-    )
-
-
-def build_synthetic_risk_fill_result(
+def build_risk_execution_result(
     *,
     df_out: pd.DataFrame,
     fills_df: pd.DataFrame,
@@ -262,30 +308,55 @@ def build_synthetic_risk_fill_result(
     allow_partial_fill: bool,
     cost_cfg: Any,
     trade_constraints: Any = None,
-) -> SyntheticRiskFillResult:
+) -> RiskExecutionResult:
     if not math.isfinite(initial_cash):
         raise DataValidationError("broker 风控影子账本 initial_cash 必须为有限数值。")
     if not daily_position_snapshots or "effective_position_ratio" not in df_out.columns:
-        return SyntheticRiskFillResult(
+        return RiskExecutionResult(
             fills_df=pd.DataFrame(),
             strategy_fills_df=pd.DataFrame(),
             strategy_rejections_df=pd.DataFrame(),
             daily_accounting_df=pd.DataFrame(),
             daily_position_snapshots=(),
+            risk_events_df=pd.DataFrame(),
         )
     normalized_fills = normalize_strategy_fills(fills_df)
     fills_by_date = group_fills_by_date(normalized_fills)
     snapshots_by_date = positions_by_date(daily_position_snapshots)
-    ledger = RiskLedger(cash=float(initial_cash), next_order_idx=_starting_risk_order_index(normalized_fills))
+    ledger = RiskLedger(
+        cash=float(initial_cash),
+        initial_capital=float(initial_cash),
+        next_order_idx=_starting_risk_order_index(normalized_fills),
+    )
     work = df_out.copy()
     work[COL_TRADE_DATE] = pd.to_datetime(work[COL_TRADE_DATE], errors="coerce").dt.normalize()
     if work[COL_TRADE_DATE].isna().any():
         raise DataValidationError("broker 风控净值 trade_date 存在 NaT。")
     work = work.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
     raw_util_col = "utilization_rate_raw" if "utilization_rate_raw" in work.columns else "utilization_rate"
+    previous_risk_state = "NORMAL"
+    previous_dd_state = "NORMAL"
     for _, row in work.iterrows():
         trade_date = pd.Timestamp(row[COL_TRADE_DATE]).normalize()
         day = build_risk_day(row, raw_positions=snapshots_by_date.get(trade_date, {}), raw_util_col=raw_util_col)
+        if (
+            day.risk_state != previous_risk_state
+            or day.dd_state != previous_dd_state
+        ):
+            _append_risk_event(
+                ledger,
+                trade_date=day.trade_date,
+                event_type="state_transition",
+                risk_state=day.risk_state,
+                dd_state=day.dd_state,
+                before_ratio=float(row.get(raw_util_col, 0.0) or 0.0),
+                after_ratio=float(row.get("effective_position_ratio", 0.0) or 0.0),
+                reason=str(day.risk_reason or "risk state transition"),
+                note=str(day.note or ""),
+            )
+        previous_risk_state = day.risk_state
+        previous_dd_state = day.dd_state
+        rejected_start = len(ledger.strategy_rejections)
         strategy_rows = _apply_strategy_fills(
             ledger,
             fills_by_date.get(trade_date, []),
@@ -295,6 +366,21 @@ def build_synthetic_risk_fill_result(
             buy_guard=strategy_buy_guard(ledger, day),
             rejections=ledger.strategy_rejections,
         )
+        for rejected in ledger.strategy_rejections[rejected_start:]:
+            _append_risk_event(
+                ledger,
+                trade_date=day.trade_date,
+                event_type="reject",
+                risk_state=day.risk_state,
+                dd_state=day.dd_state,
+                before_ratio=day.raw_ratio,
+                after_ratio=day.effective_ratio,
+                stock_code=str(rejected.get("stock_code") or ""),
+                order_id=str(rejected.get("order_id") or ""),
+                requested_qty=int(rejected.get("requested_qty", rejected.get("qty", 0)) or 0),
+                reason=str(rejected.get("reason") or "risk_rejected"),
+                note="strategy order rejected by risk overlay",
+            )
         ledger.strategy_rows.extend(strategy_rows)
         emitted_start = len(ledger.rows)
         _reconcile_risk_positions(
@@ -306,17 +392,37 @@ def build_synthetic_risk_fill_result(
             trade_constraints=trade_constraints,
         )
         _record_daily_accounting(ledger, day, emitted_rows=ledger.rows[emitted_start:], strategy_rows=strategy_rows)
-    return SyntheticRiskFillResult(
+    risk_events_df = pd.DataFrame(ledger.risk_events) if ledger.risk_events else pd.DataFrame()
+    validate_risk_event_links(
+        risk_events_df.to_dict(orient="records"),
+        ledger.rows,
+    )
+    return RiskExecutionResult(
         fills_df=pd.DataFrame(ledger.rows) if ledger.rows else pd.DataFrame(),
         strategy_fills_df=_strategy_fills_frame(ledger.strategy_rows),
         strategy_rejections_df=_strategy_rejections_frame(ledger.strategy_rejections),
         daily_accounting_df=pd.DataFrame(ledger.daily_rows) if ledger.daily_rows else pd.DataFrame(),
         daily_position_snapshots=tuple(ledger.daily_snapshots),
+        risk_events_df=risk_events_df,
     )
 
 
+def build_synthetic_risk_fill_result(**kwargs) -> RiskExecutionResult:
+    """Compatibility alias for historical synthetic-risk replay callers."""
+    return build_risk_execution_result(**kwargs)
+
+
 def build_synthetic_risk_fills_df(**kwargs) -> pd.DataFrame:
-    return build_synthetic_risk_fill_result(**kwargs).fills_df
+    return build_risk_execution_result(**kwargs).fills_df
 
 
-__all__ = ["SyntheticRiskFillResult", "build_synthetic_risk_fill_result", "build_synthetic_risk_fills_df"]
+SyntheticRiskFillResult = RiskExecutionResult
+
+
+__all__ = [
+    "RiskExecutionResult",
+    "SyntheticRiskFillResult",
+    "build_risk_execution_result",
+    "build_synthetic_risk_fill_result",
+    "build_synthetic_risk_fills_df",
+]

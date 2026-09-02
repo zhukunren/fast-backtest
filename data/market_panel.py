@@ -20,7 +20,6 @@ from .panel_contract import (
     BASE_PANEL_COLUMNS as _BASE_PANEL_COLUMNS,
     PANEL_CONTRACT,
     PARQUET_FILTERED_ATTR as _PARQUET_FILTERED_ATTR,
-    PANEL_SORTED_ATTR as _PANEL_SORTED_ATTR,  # noqa: F401 - historical private contract
     PanelPreloadResult,
 )
 from .trade_calendar import _parse_date_yyyymmdd_or_iso
@@ -30,15 +29,6 @@ ConfigLoader = Callable[[], object]
 
 DEFAULT_PANEL_PARQUET_PATH = "data/panel_cache/stock_daily.parquet"
 PANEL_SOURCE_PARQUET = "parquet"
-
-_clean_stock_codes = PANEL_CONTRACT.clean_stock_codes
-_normalize_requested_columns = PANEL_CONTRACT.normalize_requested_columns
-_stock_date_keys_are_sorted_unique = PANEL_CONTRACT.stock_date_keys_are_sorted_unique
-_normalize_panel_frame = PANEL_CONTRACT.normalize_frame
-_panel_manifest_path = PANEL_CONTRACT.manifest_path
-_load_panel_manifest = PANEL_CONTRACT.load_manifest
-_validate_panel_manifest = PANEL_CONTRACT.validate_manifest
-_filter_panel_frame = PANEL_CONTRACT.filter_frame
 
 
 def _cfg_panel(cfg=None):
@@ -114,13 +104,13 @@ def latest_panel_trade_date(
     panel_source_from_env(cfg)
     panel_path = _resolve_panel_path(path, cfg=cfg)
     validate_sidecar_bundle(cfg=cfg)
-    manifest = _load_panel_manifest(panel_path)
+    manifest = PANEL_CONTRACT.load_manifest(panel_path)
     if manifest is None:
         raise DataValidationError(
-            f"Parquet panel 缺少 manifest: {_panel_manifest_path(panel_path)}"
+            f"Parquet panel 缺少 manifest: {PANEL_CONTRACT.manifest_path(panel_path)}"
         )
 
-    _validate_panel_manifest(
+    PANEL_CONTRACT.validate_manifest(
         panel_path,
         start_date=None,
         end_date=None,
@@ -129,7 +119,7 @@ def latest_panel_trade_date(
     max_ts = _parse_date_yyyymmdd_or_iso(manifest.get("max_trade_date"))
     if max_ts is None:
         raise DataValidationError(
-            f"Parquet panel manifest 缺少有效 max_trade_date: {_panel_manifest_path(panel_path)}"
+            f"Parquet panel manifest 缺少有效 max_trade_date: {PANEL_CONTRACT.manifest_path(panel_path)}"
         )
     return max_ts.strftime("%Y%m%d")
 
@@ -320,7 +310,7 @@ def read_price_panel_from_parquet(
     config_loader: ConfigLoader | None = None,
 ) -> pd.DataFrame:
     cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
-    codes = _clean_stock_codes(stock_codes)
+    codes = PANEL_CONTRACT.clean_stock_codes(stock_codes)
     if not codes:
         return pd.DataFrame(columns=list(_BASE_PANEL_COLUMNS))
 
@@ -329,8 +319,8 @@ def read_price_panel_from_parquet(
         raise DataSourceError(f"Parquet panel 路径不存在: {panel_path}")
 
     validate_sidecar_bundle(cfg=cfg)
-    requested = _normalize_requested_columns(columns)
-    _validate_panel_manifest(
+    requested = PANEL_CONTRACT.normalize_requested_columns(columns)
+    PANEL_CONTRACT.validate_manifest(
         panel_path,
         start_date=start_date,
         end_date=end_date,
@@ -360,7 +350,7 @@ def read_price_panel_from_parquet(
 
     if raw.empty:
         return pd.DataFrame(columns=list(_BASE_PANEL_COLUMNS))
-    panel = _normalize_panel_frame(
+    panel = PANEL_CONTRACT.normalize_frame(
         raw,
         copy_frame=False,
         incomplete_ohlcv_policy=panel_incomplete_ohlcv_policy_from_env(cfg=cfg),
@@ -368,7 +358,7 @@ def read_price_panel_from_parquet(
     filtered = (
         panel
         if bool(raw.attrs.get(_PARQUET_FILTERED_ATTR, False))
-        else _filter_panel_frame(
+        else PANEL_CONTRACT.filter_frame(
             panel,
             stock_codes=codes,
             start_date=start_date,
@@ -412,7 +402,7 @@ def split_panel_by_stock(panel: pd.DataFrame, *, assume_normalized: bool = False
         raise DataValidationError("split_panel_by_stock 需要 stock_code/trade_date 列")
 
     out: dict[str, pd.DataFrame] = {}
-    work = panel if assume_normalized else _normalize_panel_frame(panel)
+    work = panel if assume_normalized else PANEL_CONTRACT.normalize_frame(panel)
     for code, grp in work.groupby("stock_code", sort=False):
         code_text = str(code).strip().upper()
         if not code_text:
@@ -479,7 +469,6 @@ __all__ = [
     "DEFAULT_PANEL_PARQUET_PATH",
     "PANEL_SOURCE_PARQUET",
     "PanelPreloadResult",
-    "_panel_manifest_path",
     "latest_panel_trade_date",
     "panel_path_from_env",
     "panel_source_from_env",

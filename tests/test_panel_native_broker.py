@@ -34,7 +34,7 @@ def _price_frame(code: str, directions: list[str]) -> pd.DataFrame:
 def _plan_cfg() -> SimpleNamespace:
     return SimpleNamespace(
         run=SimpleNamespace(allow_missing_stock_data=False),
-        portfolio=SimpleNamespace(force_close_mode="force"),
+        portfolio=SimpleNamespace(force_close_mode="mark_to_market"),
         performance=SimpleNamespace(state_machine_jit=False),
     )
 

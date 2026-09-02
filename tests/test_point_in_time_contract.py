@@ -320,6 +320,33 @@ def test_reference_series_alignment_filters_symbol_and_rejects_bad_inputs() -> N
         align_reference_series(panel, reference.drop(columns="close"), spec)
 
 
+def test_reference_series_alignment_honors_later_visibility_without_future_leakage() -> None:
+    panel = _panel()
+    spec = ReferenceSeriesSpec.from_value(
+        {
+            "name": "benchmark",
+            "symbol": "CSI300",
+            "fields": ["close"],
+            "output_prefix": "benchmark_",
+        }
+    )
+    reference = pd.DataFrame(
+        {
+            "symbol": ["CSI300", "CSI300", "CSI300"],
+            "trade_date": ["2024-01-02", "2024-01-02", "2024-01-04"],
+            "available_at": ["2024-01-02", "2024-01-03", "2024-01-05"],
+            "close": [100.0, 101.0, 104.0],
+        }
+    )
+
+    aligned = align_reference_series(panel, reference, spec)
+
+    assert aligned["benchmark_close"].tolist() == [101.0, 100.0, 101.0, 101.0]
+    assert aligned["benchmark_available_at"].tolist() == list(
+        pd.to_datetime(["2024-01-03", "2024-01-02", "2024-01-03", "2024-01-03"])
+    )
+
+
 def test_apply_declared_data_inputs_enforces_required_sources_and_order() -> None:
     auxiliary_spec = AuxiliaryDataSpec.from_value(_spec())
     optional_spec = AuxiliaryDataSpec.from_value(

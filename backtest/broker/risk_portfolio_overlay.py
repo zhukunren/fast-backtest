@@ -11,7 +11,7 @@ from core.constants import COL_TRADE_DATE
 from core.exceptions import DataValidationError
 from core.invariants import ensure_trade_date_normalized
 from ..risk_control import _resolve_effective_position_ratio, apply_risk_fsm
-from .risk_fills import build_synthetic_risk_fill_result as _build_synthetic_risk_fill_result
+from .risk_fills import build_risk_execution_result as _build_risk_execution_result
 from .risk_overlay import daily_return_from_net_value as _daily_return_from_net_value
 from .risk_overlay import risk_execution_flags as _risk_execution_flags
 
@@ -23,6 +23,7 @@ class RiskOverlayResult:
     risk_fills_df: pd.DataFrame
     strategy_rejections_df: pd.DataFrame
     daily_position_snapshots: tuple[dict[str, Any], ...]
+    risk_control_events_df: pd.DataFrame
 
     def __iter__(self) -> Iterator[object]:
         """Keep the historical five-value unpacking contract for callers."""
@@ -32,6 +33,76 @@ class RiskOverlayResult:
         yield self.risk_fills_df
         yield self.strategy_rejections_df
         yield self.daily_position_snapshots
+
+
+def project_strategy_orders(
+    orders_df: pd.DataFrame,
+    strategy_fills_df: pd.DataFrame,
+    strategy_rejections_df: pd.DataFrame,
+) -> pd.DataFrame:
+    """Align strategy order status with the effective risk-ledger replay."""
+
+    if not isinstance(orders_df, pd.DataFrame) or orders_df.empty:
+        return orders_df
+    out = orders_df.copy()
+    if "order_id" not in out.columns:
+        return out
+    accepted: dict[str, int] = {}
+    if isinstance(strategy_fills_df, pd.DataFrame) and not strategy_fills_df.empty:
+        for order_id, frame in strategy_fills_df.groupby("order_id", sort=False):
+            qty_values = frame["qty"] if "qty" in frame.columns else pd.Series(dtype="float64")
+            accepted[str(order_id)] = int(
+                pd.to_numeric(qty_values, errors="coerce")
+                .fillna(0)
+                .sum()
+            )
+    rejected: dict[str, tuple[int, str]] = {}
+    if isinstance(strategy_rejections_df, pd.DataFrame) and not strategy_rejections_df.empty:
+        for _, row in strategy_rejections_df.iterrows():
+            order_id = str(row.get("order_id") or "").strip()
+            if not order_id:
+                continue
+            requested = int(
+                pd.to_numeric(
+                    row.get("requested_qty", row.get("qty", 0)),
+                    errors="coerce",
+                )
+                or 0
+            )
+            rejected[order_id] = (requested, str(row.get("reason") or "risk_rejected"))
+
+    for index, row in out.iterrows():
+        order_id = str(row.get("order_id") or "").strip()
+        status = str(row.get("status") or "").strip().lower()
+        if status != "filled" or not order_id:
+            continue
+        requested = int(
+            pd.to_numeric(
+                row.get("requested_qty", row.get("qty", 0)),
+                errors="coerce",
+            )
+            or 0
+        )
+        if order_id in rejected:
+            rejected_requested, reason = rejected[order_id]
+            requested = max(requested, rejected_requested)
+            out.at[index, "qty"] = requested
+            out.at[index, "requested_qty"] = requested
+            out.at[index, "filled_qty"] = 0
+            out.at[index, "remaining_qty"] = requested
+            out.at[index, "status"] = "rejected"
+            out.at[index, "reason"] = reason
+            continue
+        if order_id not in accepted:
+            continue
+        filled = min(max(accepted[order_id], 0), requested)
+        out.at[index, "qty"] = requested
+        out.at[index, "requested_qty"] = requested
+        out.at[index, "filled_qty"] = filled
+        out.at[index, "remaining_qty"] = max(requested - filled, 0)
+        out.at[index, "status"] = "filled" if filled > 0 else "rejected"
+        out.at[index, "reason"] = "partial_fill" if 0 < filled < requested else ""
+    return out
 
 
 def apply_risk_overlay(
@@ -48,6 +119,7 @@ def apply_risk_overlay(
             risk_fills_df=pd.DataFrame(),
             strategy_rejections_df=pd.DataFrame(),
             daily_position_snapshots=snapshots,
+            risk_control_events_df=pd.DataFrame(),
         )
     position, buy_exec, sell_exec = _risk_execution_flags(df_out, fills_df)
     raw_position_ratio = (
@@ -103,7 +175,7 @@ def apply_risk_overlay(
     )
     df_out["effective_position_ratio"] = effective_ratio
     df_out["equity_risk_model"] = risk_equity_model
-    risk_fill_result = _build_synthetic_risk_fill_result(
+    risk_fill_result = _build_risk_execution_result(
         df_out=df_out,
         fills_df=fills_df,
         daily_position_snapshots=run.daily_position_snapshots,
@@ -163,7 +235,8 @@ def apply_risk_overlay(
         risk_fills_df=risk_fills_df,
         strategy_rejections_df=risk_fill_result.strategy_rejections_df,
         daily_position_snapshots=risk_fill_result.daily_position_snapshots,
+        risk_control_events_df=risk_fill_result.risk_events_df,
     )
 
 
-__all__ = ["RiskOverlayResult", "apply_risk_overlay"]
+__all__ = ["RiskOverlayResult", "apply_risk_overlay", "project_strategy_orders"]

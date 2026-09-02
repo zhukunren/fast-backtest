@@ -22,6 +22,9 @@ def process_trading_frames(
     risk_cfg,
     accounting_mode: Literal["close", "cash"],
     net_value_runtime=None,
+    position_cash_builder=build_position_and_returns_cash_result,
+    position_close_builder=build_position_and_returns_close_result,
+    risk_controller=apply_risk_control,
 ) -> tuple[
     dict[str, pd.DataFrame],
     dict[str, pd.DataFrame],
@@ -37,7 +40,7 @@ def process_trading_frames(
         if df is None or df.empty:
             raise DataValidationError(f"{name}: trading_df 为空，无法计算净值。")
         if cash_accounting:
-            accounting_result = build_position_and_returns_cash_result(
+            accounting_result = position_cash_builder(
                 df,
                 initial_capital=slot_initial_capital(cfg, spec=spec),
                 portfolio_initial_capital=float(getattr(cfg.portfolio, "initial_capital", 1.0) or 1.0),
@@ -46,7 +49,7 @@ def process_trading_frames(
                 quote_store=quote_store,
             )
         else:
-            accounting_result = build_position_and_returns_close_result(
+            accounting_result = position_close_builder(
                 df,
                 execution_policy=execution_policy,
                 cfg=cfg,
@@ -56,7 +59,7 @@ def process_trading_frames(
         accounting_results[name] = accounting_result
         raw_processed[name] = processed_df
         if risk_cfg.enabled:
-            processed_df = apply_risk_control(
+            processed_df = risk_controller(
                 processed_df,
                 allow_intraday=bool(execution_policy.allow_intraday),
                 execution_policy=execution_policy,

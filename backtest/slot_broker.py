@@ -3,6 +3,7 @@ from __future__ import annotations
 import pandas as pd
 
 from core.invariants import ensure_trade_date_normalized
+from .ledger_contracts import validate_ledger_invariants
 
 
 _FILL_COLUMNS = [
@@ -36,7 +37,9 @@ _ORDER_COLUMNS = [
     "stock_name",
     "side",
     "qty",
+    "requested_qty",
     "filled_qty",
+    "remaining_qty",
     "price",
     "status",
     "reason",
@@ -82,7 +85,22 @@ def _normalize_slot_order_frame(slot_id: str, df: pd.DataFrame | None) -> pd.Dat
     if "_slot_event_seq" not in out.columns:
         out["_slot_event_seq"] = pd.Series(range(1, len(out) + 1), index=out.index, dtype="int64")
     if "filled_qty" not in out.columns:
-        out["filled_qty"] = pd.to_numeric(out.get("qty"), errors="coerce").fillna(0).astype(int)
+        out["filled_qty"] = (
+            pd.to_numeric(out.get("qty"), errors="coerce")
+            .fillna(0)
+            .where(
+                out["status"].astype(str).str.strip().str.lower().eq("filled"),
+                0,
+            )
+            .astype(int)
+        )
+    if "requested_qty" not in out.columns:
+        out["requested_qty"] = pd.to_numeric(out.get("qty"), errors="coerce").fillna(0).astype(int)
+    if "remaining_qty" not in out.columns:
+        out["remaining_qty"] = (
+            pd.to_numeric(out["requested_qty"], errors="coerce").fillna(0).astype(int)
+            - pd.to_numeric(out["filled_qty"], errors="coerce").fillna(0).astype(int)
+        ).clip(lower=0)
     return out
 
 
@@ -95,6 +113,8 @@ def build_slot_broker_risk_orders(risk_fills_df: pd.DataFrame | None) -> pd.Data
     if "source" not in work.columns:
         work["source"] = "risk"
     work["filled_qty"] = pd.to_numeric(work.get("qty"), errors="coerce").fillna(0).astype(int)
+    work["requested_qty"] = work["filled_qty"]
+    work["remaining_qty"] = 0
     work["status"] = "filled"
     if "reason" not in work.columns:
         if "risk_reason" in work.columns:
@@ -147,6 +167,12 @@ def build_slot_broker_orders_and_fills(
             if len(filled_order_ids) == len(fills_df):
                 fills_df["order_id"] = filled_order_ids
         orders_df = orders_df.loc[:, [col for col in _ORDER_COLUMNS if col in orders_df.columns]]
+        for slot_id, slot_orders in orders_df.groupby("slot_id", sort=False):
+            slot_fills = fills_df.loc[fills_df["slot_id"].eq(slot_id)]
+            validate_ledger_invariants(
+                slot_orders.to_dict(orient="records"),
+                slot_fills.to_dict(orient="records"),
+            )
         return orders_df, fills_df
 
     if fill_frames:
@@ -167,6 +193,8 @@ def build_slot_broker_orders_and_fills(
             ],
         ].copy()
         orders_df["filled_qty"] = orders_df["qty"]
+        orders_df["requested_qty"] = orders_df["qty"]
+        orders_df["remaining_qty"] = 0
         orders_df["status"] = "filled"
         orders_df["reason"] = ""
         orders_df["cash_before"] = pd.Series(dtype="float64")
@@ -174,6 +202,12 @@ def build_slot_broker_orders_and_fills(
         orders_df["shares_before"] = pd.Series(dtype="float64")
         orders_df["shares_after"] = pd.Series(dtype="float64")
         orders_df = orders_df.loc[:, _ORDER_COLUMNS]
+        for slot_id, slot_orders in orders_df.groupby("slot_id", sort=False):
+            slot_fills = fills_df.loc[fills_df["slot_id"].eq(slot_id)]
+            validate_ledger_invariants(
+                slot_orders.to_dict(orient="records"),
+                slot_fills.to_dict(orient="records"),
+            )
         return orders_df, fills_df
 
     return _empty_order_df(), fills_df

@@ -2,6 +2,11 @@
 
 This supplement provides the detailed protocols and evidence behind the manuscript, “JSHS: A Codex-Operated Workflow for Goal-Driven Rule-Strategy Production.” JSHS evaluates deterministic rule modules; no fitted return predictor contributes to the reported strategy.
 
+> Archive boundary: the experiment, D4, panel-native benchmark, snapshot, and document-builder runners named
+> in this historical supplement belonged to the immutable evaluated release. They and their focused tests were
+> removed from the current checkout on 2026-09-01; the retained reports and release archive are the source of
+> record, while the commands below are not current entry points.
+
 ## S1. Evidence hierarchy
 
 Six evidence layers are kept separate.

@@ -105,27 +105,28 @@ def _resolve_segment_end(
     buy_timing: str = "next_open",
     shift_t1_sell: bool = False,
     allow_intraday: bool = False,
-) -> tuple[int, bool]:
+) -> tuple[int, bool, bool]:
     sell_pos_arr = meta["sell_pos"]
     next_sell_ptr = int(np.searchsorted(sell_pos_arr, idx + 1, side="left"))
     if next_sell_ptr >= len(sell_pos_arr):
-        return last_allowed_idx, True
+        return last_allowed_idx, True, False
     natural_sell_idx = int(sell_pos_arr[next_sell_ptr])
     if natural_sell_idx > last_allowed_idx:
-        return last_allowed_idx, True
+        return last_allowed_idx, True, False
     sell_timing_norm = str(sell_timing).strip().lower()
     if sell_timing_norm == "next_open":
         if natural_sell_idx < last_allowed_idx:
             natural_sell_idx += 1
         else:
-            return last_allowed_idx, True
+            return last_allowed_idx, True, False
     elif sell_timing_norm == "signal_close":
         entry_idx = idx if str(buy_timing).strip().lower() == "signal_close" else idx + 1
         if natural_sell_idx == entry_idx and (bool(shift_t1_sell) or (not bool(allow_intraday))):
             shifted_idx = natural_sell_idx + 1
             if shifted_idx <= last_allowed_idx:
-                return shifted_idx, True
-    return min(natural_sell_idx, last_allowed_idx), False
+                return shifted_idx, False, True
+            return last_allowed_idx, True, False
+    return min(natural_sell_idx, last_allowed_idx), False, False
 
 
 def _build_price_meta(

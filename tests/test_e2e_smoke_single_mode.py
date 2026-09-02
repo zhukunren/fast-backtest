@@ -61,7 +61,6 @@ def _with_env(sample_dir: Path):
             "STRATEGY_MODULE": "strategy_library.builtin.offline_smoke",
             "RUN_MODE": "single",
             "DEFAULT_STOCK_CODE": "300001.SZ",
-            "FAST_PIPELINE": "0",
             "COMPUTE_METRICS": "1",
             "PLOT_NET_VALUE": "0",
             "CLEAR_OUTPUTS": "0",

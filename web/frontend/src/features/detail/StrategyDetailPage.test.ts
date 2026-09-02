@@ -41,6 +41,15 @@ vi.mock('../../api/backtest', () => backtestApi)
 vi.mock('../../components/NetValueChartPanel.vue', () => ({
   default: { template: '<div data-test="net-value-chart-stub" />' },
 }))
+vi.mock('../../components/DrawdownChartPanel.vue', () => ({
+  default: { template: '<div data-test="drawdown-chart-stub" />' },
+}))
+vi.mock('../../components/ReturnHeatmapPanel.vue', () => ({
+  default: { template: '<div data-test="return-heatmap-stub" />' },
+}))
+vi.mock('../../components/TradeDistributionPanel.vue', () => ({
+  default: { template: '<div data-test="trade-distribution-stub" />' },
+}))
 
 const detail: LibraryDetailResponse = {
   name: 'alpha',

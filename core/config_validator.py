@@ -6,7 +6,7 @@ from typing import List, Mapping, Tuple
 
 from core.portfolio_engine import normalize_portfolio_engine
 
-VALID_FORCE_CLOSE_MODES = ("mark_to_market", "tradable_only", "force")
+VALID_FORCE_CLOSE_MODES = ("mark_to_market",)
 VALID_SIGNAL_AVAILABLE_AT = ("after_close", "before_close")
 AFTER_HOURS_FIXED_PRICE_SELL_PREFIXES = frozenset(("300", "301", "688"))
 
@@ -118,11 +118,6 @@ def _validate_portfolio_config(
         if force_close_mode not in VALID_FORCE_CLOSE_MODES:
             expected = "/".join(VALID_FORCE_CLOSE_MODES)
             errors.append(f"portfolio.force_close_mode invalid: {force_close_mode!r} (expected {expected})")
-        elif force_close_mode == "force":
-            warnings.append(
-                "portfolio.force_close_mode=force bypasses window-end tradability checks; "
-                "use mark_to_market or tradable_only for strict A-share semantics."
-            )
         if diversify_group_by_norm in {"code_prefix", "market"}:
             errors.append(
                 "portfolio.diversify_group_by no longer supports "

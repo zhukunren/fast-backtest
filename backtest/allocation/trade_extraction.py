@@ -72,10 +72,14 @@ def _segment_frame(
     frame["buy_price"] = np.nan
     frame["sell_price"] = np.nan
     frame["trade_return"] = np.nan
+    frame["window_end_mark"] = False
     entry_price, exit_price, trade_return = _trade_prices(plan, quotes)
     frame.loc[plan.entry_row - plan.signal_row, "buy_price"] = entry_price
-    frame.loc[plan.exit_row - plan.signal_row, "sell_price"] = exit_price
-    frame.loc[plan.exit_row - plan.signal_row, "trade_return"] = trade_return
+    if plan.window_end_mark:
+        frame.loc[plan.exit_row - plan.signal_row, "window_end_mark"] = True
+    else:
+        frame.loc[plan.exit_row - plan.signal_row, "sell_price"] = exit_price
+        frame.loc[plan.exit_row - plan.signal_row, "trade_return"] = trade_return
     detail = {
         COL_TRADE_DATE: pd.Timestamp(
             quotes.index.trade_dates[plan.signal_row]
@@ -155,6 +159,18 @@ def build_all_trade_segments(
                 }
             )
             continue
+        if plan.window_end_mark:
+            segment, _detail = _segment_frame(plan, quote_store, selection)
+            segments.append(segment)
+            report_rows.append(
+                {
+                    COL_TRADE_DATE: date,
+                    COL_STOCK_CODE: code,
+                    "status": "marked",
+                    "reason": "window_end_mark",
+                }
+            )
+            continue
         segment, detail = _segment_frame(plan, quote_store, selection)
         segments.append(segment)
         trade_rows.append(detail)
@@ -177,6 +193,7 @@ def build_all_trade_segments(
         "buy_price",
         "sell_price",
         "trade_return",
+        "window_end_mark",
     ]
     all_trade_dates = (
         pd.concat(segments, ignore_index=True)

@@ -22,9 +22,18 @@ def build_slot_broker_artifacts(
     risk_processed: dict[str, pd.DataFrame],
     accounting_results: dict[str, PositionAccountingResult],
     quote_store,
-) -> tuple[pd.DataFrame | None, pd.DataFrame | None, pd.DataFrame | None, pd.DataFrame | None, pd.DataFrame | None, dict[str, pd.DataFrame], dict[str, pd.DataFrame]]:
+) -> tuple[
+    pd.DataFrame | None,
+    pd.DataFrame | None,
+    pd.DataFrame | None,
+    pd.DataFrame | None,
+    pd.DataFrame | None,
+    pd.DataFrame,
+    dict[str, pd.DataFrame],
+    dict[str, pd.DataFrame],
+]:
     if not collect_ledger_artifacts and not build_risk_accounting:
-        return None, None, None, None, None, {}, {}
+        return None, None, None, None, None, pd.DataFrame(), {}, {}
     from ..slot_broker import build_slot_broker_orders_and_fills, build_slot_broker_risk_orders
     from ..slot_broker_risk_fills import build_slot_broker_risk_fill_result
     from .cash_quotes import build_cash_quote_resolver
@@ -66,7 +75,7 @@ def build_slot_broker_artifacts(
         )
         no_cost_daily = no_cost_result.daily_accounting_by_slot
     if not collect_ledger_artifacts:
-        return None, None, None, None, None, risk_result.daily_accounting_by_slot, no_cost_daily
+        return None, None, None, None, None, risk_result.risk_events_df, risk_result.daily_accounting_by_slot, no_cost_daily
     if not isinstance(fills_df, pd.DataFrame):
         fills_df = pd.DataFrame()
     if not isinstance(orders_df, pd.DataFrame):
@@ -80,6 +89,7 @@ def build_slot_broker_artifacts(
         build_slot_broker_risk_orders(risk_fills_df),
         risk_fills_df,
         risk_result.strategy_rejections_df,
+        risk_result.risk_events_df,
         risk_result.daily_accounting_by_slot,
         no_cost_daily,
     )

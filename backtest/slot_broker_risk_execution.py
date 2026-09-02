@@ -6,7 +6,7 @@ from typing import Any, cast
 
 from trading.lot_rules import buy_qty_step, normalize_buy_qty
 from .broker.buy_execution import max_affordable_buy_qty
-from .costs import apply_slippage, cost_from_config, get_tc, is_cost_enabled
+from .costs import calculate_execution_cost, is_cost_enabled
 from .slot_broker_risk_primitives import (
     RiskDayContext,
     SlotShadowState,
@@ -27,23 +27,17 @@ def build_risk_fill_row(
 ) -> dict[str, object] | None:
     if qty <= 0 or not math.isfinite(raw_price) or raw_price <= 0:
         return None
-    cost_enabled = is_cost_enabled(cost_cfg)
-    slippage_bps = float(getattr(get_tc(cost_cfg), "slippage_bps", 0.0) or 0.0) if cost_enabled else 0.0
-    exec_price = float(apply_slippage(raw_price, side, slippage_bps))
-    notional = float(qty) * exec_price
-    slippage_cost = (
-        max(exec_price - float(raw_price), 0.0) * qty
-        if side == "buy"
-        else max(float(raw_price) - exec_price, 0.0) * qty
-    )
-    breakdown = cost_from_config(
-        cost_cfg if cost_enabled else None,
+    execution = calculate_execution_cost(
+        raw_price,
         side=side,
-        notional=notional,
-        slippage_cost=0.0,
+        qty=qty,
+        cfg=cost_cfg,
+        cost_enabled=is_cost_enabled(cost_cfg),
     )
-    total_cost = float(breakdown.total)
-    cash_delta = -(notional + total_cost) if side == "buy" else notional - total_cost
+    if execution is None:
+        return None
+    exec_price = float(execution.execution_price)
+    cash_delta = float(execution.cash_delta)
     shares_before = int(state.quantities.get(stock_code, 0) or 0)
     shares_after = shares_before + qty if side == "buy" else max(shares_before - qty, 0)
     is_recovery_buy = side == "buy" and any(
@@ -65,10 +59,10 @@ def build_risk_fill_row(
         "side": side,
         "qty": int(qty),
         "price": exec_price,
-        "commission": float(breakdown.commission),
-        "stamp_tax": float(breakdown.stamp_tax),
-        "slippage_cost": float(slippage_cost),
-        "total_cost": total_cost,
+        "commission": float(execution.commission),
+        "stamp_tax": float(execution.stamp_tax),
+        "slippage_cost": float(execution.slippage_cost),
+        "total_cost": float(execution.total_cost),
         "cash_delta": float(cash_delta),
         "cash_before": float(state.cash),
         "cash_after": float(state.cash + cash_delta),
@@ -135,8 +129,16 @@ def affordable_risk_buy_qty(
         return 0
     qty = normalized_qty
     if allow_partial_fill:
-        slippage_bps = float(getattr(get_tc(cost_cfg), "slippage_bps", 0.0) or 0.0) if is_cost_enabled(cost_cfg) else 0.0
-        exec_price = float(apply_slippage(price, "buy", slippage_bps))
+        price_probe = calculate_execution_cost(
+            price,
+            side="buy",
+            qty=1,
+            cfg=cost_cfg,
+            cost_enabled=is_cost_enabled(cost_cfg),
+        )
+        if price_probe is None:
+            return 0
+        exec_price = float(price_probe.execution_price)
         affordable_qty, *_ = max_affordable_buy_qty(
             cash=float(state.cash),
             qty_limit=qty,

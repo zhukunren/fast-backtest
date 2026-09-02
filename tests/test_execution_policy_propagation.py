@@ -22,7 +22,7 @@ from core.exceptions import ConfigurationError, DataValidationError
 
 @contextmanager
 def _with_test_env():
-    with temporary_env({"FAST_PIPELINE": "1", "RUN_QUIET": "1"}):
+    with temporary_env({"RUN_QUIET": "1"}):
         yield
 
 

@@ -170,6 +170,19 @@ class RuntimeBootstrapService:
 
     def validate_and_log_config(self, ctx: RuntimeContext) -> bool:
         errors, warnings = validate_config(ctx.cfg, engine_catalog=ENGINE_REGISTRY)
+        panel_cfg = getattr(ctx.cfg, "panel", None)
+        pit_root = str(getattr(panel_cfg, "pit_snapshot_root", "") or "").strip()
+        pit_id = str(getattr(panel_cfg, "pit_snapshot_id", "") or "").strip()
+        pit_version = str(getattr(panel_cfg, "pit_snapshot_version", "") or "").strip()
+        if pit_root or pit_id or pit_version:
+            try:
+                from data.pit_contract import configured_pit_snapshot
+
+                ctx.pit_snapshot = configured_pit_snapshot(ctx.cfg)
+            except Exception as exc:
+                errors.append(f"PIT snapshot validation failed: {exc}")
+        else:
+            ctx.pit_snapshot = None
         _emit_config_validation_messages(ctx, warnings=warnings, errors=errors)
         if not errors:
             return True

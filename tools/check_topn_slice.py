@@ -50,6 +50,14 @@ def _candidate_default_paths() -> list[Path]:
     )
     candidates.extend(
         sorted(
+            Path("output/agent_strategy_runs").glob(
+                "*/runtime/signal_data/merged_signals.csv"
+            ),
+            key=lambda path: str(path).casefold(),
+        )
+    )
+    candidates.extend(
+        sorted(
             Path("output/tools").glob(
                 "*/current/strategies/*/signal_data/merged_signals.csv"
             ),

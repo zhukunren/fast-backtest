@@ -190,6 +190,12 @@ validation 时进入任务；coverage、性能、回测可复现性和研究治�
   TuShare。指数择时、板块指数和基准行情在没有本地 fixture 时由 AkShare 在线读取，所以 token-free 运行仍可能
   需要网络。`tools/build_panel_parquet.py` 在维护环境使用 TuShare 获取完整股票列表和开放交易日，
   从 MySQL 构建 panel，并把两个 sidecar 原子写到 panel 同目录。
+- 默认空的 `panel.pit_snapshot_root` / `panel.pit_snapshot_id` / `panel.pit_snapshot_version` 保持上述
+  冻结 sidecar 路径不变。显式设置 PIT root 后，`data.pit_primitives` 校验
+  `effective_from/effective_to/available_at`，`data.pit_providers` 按交易日解析股票池、行业和公司行为，
+  `data.pit_snapshot` 读取版本化 manifest；缺字段、未来可见时间、重复 bitemporal key、非法有效期或文件
+  hash 不一致均 fail closed。PIT snapshot 的稳定 identity 会进入 panel/run/cache/evaluation identity，
+  不会覆盖旧 Web generation。
 - Panel manifest 当前使用 schema-v3；稳定 identity 由 `dataset_id`、`content_sha256`、`semantic_fingerprint`、
   `source_config_hash` 和 canonical manifest hash 组成。`created_at_utc`、绝对 `path`/`output`、
   `manifest_path` 和 `provenance` 只作溯源，不参与 identity；source config hash 也不包含输出路径。
@@ -232,9 +238,9 @@ validation 时进入任务；coverage、性能、回测可复现性和研究治�
   `run.exec_allow_after_hours_fixed_price_sell=1` 开启，且 `backtest.universe_prefixes` 必须是
   非空的 `300/301/688` 子集。该模式把卖出抽象为科创板/创业板官方收盘价的盘后固定价格成交，
   不模拟盘后成交量、排队、部分成交、容量或冲击成本，因此不是成交保证；普通主板和混合股票池仍应使用 `next_open`。
-- `portfolio.force_close_mode=mark_to_market` 是默认窗口末处理：持仓按收盘价估值，不写出卖出成交。
-- `portfolio.force_close_mode=tradable_only` 会在窗口末尝试普通卖出，并继续遵守停牌、无量、涨跌停和成交量约束。
-- `portfolio.force_close_mode=force` 保留旧强平行为，会绕过窗口末可交易性检查，仅用于复现旧基线。
+- `portfolio.force_close_mode=mark_to_market` 是唯一窗口末处理语义：最后一个交易日先完成普通事件，
+  再按最后有效价估值；窗口末估值不写出卖出订单、成交或现金变现。该字段仅作为历史配置兼容身份，
+  其他值会被配置校验拒绝。
 - 涨跌停判定优先使用执行日行情的 `pre_close`；仅在该字段缺失或无效时才回退到前一条收盘价，避免除权除息日使用复权前后不一致的价格基准。
 - T+1 顺延失败时不再回退为同日卖出；状态机会记录 `shift_fail`，持仓交由窗口末估值或后续扩展行情处理。
 - 共享 V1 输出根由 `output_run_lock` 在一次会话的清理、回测、诊断、协议元数据和 generation 发布期间串行保护；锁等待上限可由 `BACKTEST_OUTPUT_LOCK_TIMEOUT_SEC` 配置。
@@ -245,28 +251,15 @@ validation 时进入任务；coverage、性能、回测可复现性和研究治�
 python tools/perf_smoke.py
 python tools/hotpath_smoke.py
 python tools/profile_backtest.py --case offline_smoke
-python tools/benchmark_v1_panel_native.py verify-inputs
-python tools/benchmark_v1_panel_native.py candidate --cases P0 --warmups 0 --repeats 1
 ```
 
 `perf_smoke.py` 默认正式采样 3 次，并优先比较 `profile.backtest_elapsed_sec` 中位数；同时用 `psutil` 轮询主进程及全部后代，比较每次运行的进程树峰值 RSS 中位数。时间回退预算保持 20%，RSS 增长预算为 5%，任一基线缺失或非法都会失败。每次调用使用 `.tmp/jshs/perf-smoke/<run-id>/` 下的唯一 fixture 子目录，避免历史临时文件污染和 `output` 膨胀；报告仍保留端到端 `elapsed_sec`、setup 耗时和单样本最大 RSS，便于区分引擎回归与 Windows 文件系统/fixture 准备波动。full gate 在大规模 coverage 测试前运行微基准，预算与基线不因顺序调整而放宽。
 
 `hotpath_smoke.py` 的 canonical baseline 使用 schema version 2，固定 `rows=5000`、`benchmark_rounds=3`、`repeat=5`、`warmup=3`、每批最少 `100ms` 和 `price_normalize/price_slice/parquet_l2_roundtrip` 三个 case。每批先回收并暂停循环 GC，用 `perf_counter_ns` 记录单次调用墙钟均值，并保留 `process_time_ns` CPU 诊断；每轮取 5 个样本的最小值，再按 case 取 3 轮最小结果。缺失、非法、测量协议/参数或 case 集不一致、非正/非有限墙钟耗时均硬失败，不会自动创建 baseline。只有维护者明确执行 `python tools/hotpath_smoke.py --update-baseline` 才能刷新完整基线；canonical 路径拒绝局部 case 或非默认参数覆盖，`--json-out` 未获该显式授权时也不能指向 baseline。
 
-`benchmark_v1_panel_native.py` 实现本轮 breaking refactor 的 canonical financial digest schema v1 和
-正式性能协议。`verify-inputs` 校验固定 universe、交易日历、行业 snapshot、panel manifest 和实际
-panel SHA-256；`candidate` 只生成本地 wall/process-tree peak RSS 与财务 digest，永远不构成正式
-验收；`compare-digests` 报告首个 stage/column/row 差异。正式命令必须提供两个独立 clean worktree：
-
-```powershell
-python tools/benchmark_v1_panel_native.py paired `
-  --baseline-worktree <baseline-clean-worktree> `
-  --candidate-worktree <candidate-clean-worktree>
-```
-
-任一工作树 dirty、输入/source hash 不符或 digest 不同都会在验收前失败。正式默认对 P1-P5 各预热
-3 次、采集 15 对交替顺序样本并按固定 seed bootstrap；当前 dirty worktree 只能保留
-`formal_eligible=false` 的 candidate 报告。
+正式 panel-native 配对验收工具已退役。既有 digest、性能报告和冻结输入仍是历史发布证据；当前
+源码的日常性能检查只使用 `perf_smoke.py`、`hotpath_smoke.py`、`profile_backtest.py` 和
+`benchmark_quant_runtime.py`。
 
 2026-08-31 的本轮实现改造按批准的精简 Web 产品口径收口：现有 27 个 Web owner 的 cache/source
 健康检查、策略迁移回归和后端回归通过，Web 策略结果未被本轮重写，完整 `perf_smoke` 与
@@ -274,9 +267,8 @@ python tools/benchmark_v1_panel_native.py paired `
 仍是独立发布证据，不能由精简验收替代。
 
 采用新 panel 时先执行 `manage_panel_snapshots.py freeze` 形成 immutable version，再由维护者审阅并
-执行 benchmark 的显式 `freeze-inputs` 写入新的 spec、universe/calendar/board 及 raw/canonical
-manifest identity；不保留旧的 materialize 别名。不得直接修改旧 spec hash 来“修绿”。旧冻结
-panel 不在当前 Git 历史中时，新的 freeze 会开启新的 evidence series，不能继承旧 P1-P5 结论。
+建立新的外部证据记录；不保留旧的 materialize 别名。不得直接修改旧 spec hash 来“修绿”。旧冻结
+panel 不在当前 Git 历史中时，新的 freeze 会开启新的 evidence series，不能继承旧结论。
 
 ## 8. Artifact generation
 
@@ -295,15 +287,14 @@ panel 不在当前 Git 历史中时，新的 freeze 会开启新的 evidence ser
 
 ```powershell
 python tools\output_gc.py paths
-python tools\output_gc.py migrate --older-than-hours 24
 python tools\output_gc.py prune --older-than-hours 168
 python tools\output_gc.py logs --retention-days 30
 ```
 
-`migrate` 和 `prune` 默认只输出 JSON 计划，只有显式 `--apply` 才移动或删除；`prune` 还覆盖仓库
+`prune` 默认只输出 JSON 计划，只有显式 `--apply` 才删除；`prune` 还覆盖仓库
 白名单内的 pytest、build、Python 工具缓存和 `.tmp/` scratch；`PIN`/`ACTIVE`、
-未过期路径、链接和目标冲突均受保护。默认迁移不进入 `output/paper_archive/`、
-`output/paper_experiments/` 或 `output/paper_release/`，避免改变既有研究证据。`logs` 将旧 Web/进程日志集中到
+未过期路径和链接均受保护。`output/paper_archive/`、`output/paper_experiments/` 和
+`output/paper_release/` 由研究证据所有者管理，`logs` 将旧 Web/进程日志集中到
 `output/logs/<component>/`，并只把超过保留期的运维日志列为删除候选。
 
 写盘模式把 V1 后端产物发布到 release 隔离目录：
@@ -428,37 +419,10 @@ PortfolioExperiment 和 `/api/factor-runs` 仍拒绝请求。
 M5 是当前示例：股票池只接受 `300`、`301`、`688` 前缀，排除 `600` 等主板代码；generation
 `m5-example-v5` 的状态为 `healthy`、classification 为 `Diagnostic`，不能解读为真实绩效证据。
 
-S8 的 `tools/strategy_migration_digest.py` 只冻结和比较显式的 `features`、`market`、`raw_signal`、
-`topn` JSON 快照；`tools/strategy_migration_matrix.py` 默认只枚举 `web/strategy_library` 下的 27 个
-Web owner，并在矩阵写入 `scope=web_strategy_library`。根 `strategy_library` owner 明确不纳入本轮迁移。当前
-Web-only 基础诊断为 `27 captured / 0 blocked / 0 pending`，并已通过 typed runtime pair 升级为
-`27 equivalent / 0 blocked / 0 pending`；equivalent 结论绑定同一 source/config/data/run identity 和
-四阶段、financial exact digest。
-`strategy_migration_web_pair.py` 已对 retired root 与 Web canonical owner 完成 27 个真实四阶段/financial
-paired comparison；这是源码归属迁移证据。`strategy_migration_web_runtime_pair.py` 进一步证明
-descriptor-owned `FeaturePlan -> DecisionProgram` 与接线前 Web runtime 的 27-owner stage/financial
-digest exact 一致；S9 engine-level `DecisionBatch` 接线仍单独审计。
-
-使用 `strategy_migration_matrix.py audit --matrix <matrix.json>` 可查看缺失的 run identity、阶段 digest、
-financial digest 和 pending owner；run identity 按 owner 逐条解析，不能用一个全局窗口或 engine 代替。
-使用 `strategy_migration_matrix.py bind --inventory <inventory.json> --identity-map <map.json> --output <matrix.json>`
-可绑定显式 resolved identity；identity map 必须与 owner 集合一一对应，工具不会自行推断策略合同。
-可先用 `strategy_migration_identity_map.py --inventory <inventory.json> --output <map.json>` 生成空模板；空模板
-不能通过 bind 或 complete audit，必须由外部冻结证据逐 owner 填写。
-使用 `strategy_migration_evidence.py record` 可登记单个 owner 的四阶段 manifest 和 canonical financial
-manifest；登记结果固定为 `captured`，不会自动宣称 `equivalent`。
-`strategy_migration_capture.py --output-dir <dir> --module <stock-local-module>` 是范围外 embedded fixture
-诊断工具，不进入 Web-only matrix；它不更新生产路径，也不产生新旧 runtime 等价结论。
-capture 的重复运行必须比较 stage 和 financial manifest digest；临时输出路径、生成时间等 provenance
-不能进入 data identity。
-`strategy_migration_capture_batch.py --matrix <inventory.json> --output-dir <dir>` 是范围外 root
-stock-local 诊断工具；Web-only S8 使用 `strategy_migration_local_capture_batch.py`，批量任务不会用合成
-行情补齐。`blocked` 不等价于通过，只有完整 stage/financial/identity 证据才可能进入后续比较。
-`strategy_migration_index_fixture.py` 可把真实 AkShare index bars 冻结到显式 auxiliary data dir；配合
-`strategy_migration_local_capture_batch.py --allow-index` 可捕获 Web owner 中依赖 index timing 的策略。index
-fixture 的 provider、窗口、代码和文件 hash 会写入 owner data identity。`--require-complete` 只在全部 Web
-owner 都具备 equivalent 证据时返回成功；当前 27 个 owner 已完成 equivalent audit。`inventory_only`、
-`captured` 仍只表示较早阶段，不能单独当作迁移等价。
+S8 Web 策略迁移已经完成，27 个 Web owner 的 typed runtime 和 financial digest 均已通过等价审计。
+迁移捕获、矩阵和一次性证据登记工具已从活动工具面移除；当前 Web owner 合同由
+`tests/test_web_strategy_panel_migration.py` 和日常 Web 回归覆盖。历史迁移报告仍属于发布证据，
+不再作为日常运行命令。
 
 Web cache 检查、回切、重建和严格健康检查：
 
@@ -512,8 +476,8 @@ python tools/verify_changed.py --execute
 
 `full_quality_gate` 有两个显式集合：`required` 固定包含产品正确性、全量产品测试、覆盖率、类型和前端
 发布检查，由 `.github/workflows/full-ci.yml` 在每次 push/PR 运行；`additional` 固定包含 canonical
-perf/hotpath 与带 `external_evidence` marker 的论文、D4、迁移和外部验证合同，只由定时/手工工作流运行。
-发布候选必须使用同 SHA 的 `full --gate-set all`、必要的 TopN 和 release/D4 协议；本地规划器不能替代 CI。
+perf/hotpath 与带 `external_evidence` marker 的外部验证合同，只由定时/手工工作流运行。
+发布候选必须使用同 SHA 的 `full --gate-set all` 和必要的 TopN 证据；本地规划器不能替代 CI。
 
 pytest 会在测试模块导入前清除继承的产品配置、Web、数据源、性能和本地 artifact 环境变量，并把
 `WEB_TASK_STATE_DB` 强制绑定到本次 basetemp；测试必须用 `monkeypatch` 或
@@ -531,6 +495,16 @@ python tools/hotpath_smoke.py --quick
 读取或更新 canonical baseline，也不提供性能回退证明。CI/full 和 release 仍使用不带 `--quick` 的正式
 协议并 fail closed。
 
+PIT 数据专项审计和 mark-to-market 活动路径审计：
+
+```powershell
+python tools/data_quality_audit.py --target pit-dataset --input <pit-dataset.csv>
+python tools/audit_mark_to_market_paths.py --json-out output/tools/p5_mark_to_market_path_audit.json
+```
+
+前者检查 bitemporal key、有效区间、可见时间和规范行序；后者检查活动执行代码没有旧窗口强平或
+`tradable_only` 分支，并确认 TopN/净值 owner 的结构性接线。配置兼容字段只允许出现在明确的兼容校验 owner。
+
 修改模板、scaffold、capability、策略公共 API、静态检查、Codex 工具或作者文档时必须运行：
 
 ```powershell
@@ -546,12 +520,11 @@ python -m pytest tests/test_web_strategy_panel_migration.py tests/test_retired_p
 
 ```powershell
 python tools/factor_research_gate.py
-python -m pytest tests/test_strategy_migration_digest.py -q
-python tools/strategy_migration_matrix.py audit --matrix <equivalent-matrix.json> --require-complete
+python -m pytest tests/test_web_strategy_panel_migration.py -q
 ```
 
-前两个命令验证候选因子合同、字段入口、token-free benchmark 以及离线 digest 工具；最后一个命令验证
-27 个 Web owner 的等价矩阵完整性。它们不替代 S9 engine-level audit 或 clean-worktree 正式性能证据。
+前一个命令验证候选因子合同、字段入口和 token-free benchmark；后一个命令验证当前 27 个 Web owner
+的 panel/runtime 合同。它们不替代 S9 engine-level audit 或 clean-worktree 正式性能证据。
 
 热路径变更追加：
 

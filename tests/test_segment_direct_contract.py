@@ -118,7 +118,7 @@ def test_trade_windows_support_terminal_close_sell_flags_and_window_end() -> Non
     assert len(windows) == 2
     assert missing == no_next == suppressed == []
     assert windows.iloc[-1]["entry_date"] == pd.Timestamp("2024-01-08")
-    assert bool(windows.iloc[-1]["exit_is_forced"]) is True
+    assert bool(windows.iloc[-1]["window_end_mark"]) is True
 
     truncated, *_ = build_trade_windows_from_signals(
         frame,
@@ -231,10 +231,11 @@ def test_extract_trade_segment_includes_extra_day_after_sell() -> None:
     assert pd.isna(segment.iloc[-1]["direction"])
 
 
-def test_extract_trade_segment_forces_final_sell_and_adds_missing_volume() -> None:
+def test_extract_trade_segment_marks_final_valuation_and_adds_missing_volume() -> None:
     frame = _prices(["buy", "", "", "", ""], include_volume=False)
     segment = extract_trade_segment(frame, pd.Timestamp("2024-01-02"))
-    assert segment.iloc[-1]["direction"] == "sell"
+    assert segment.iloc[-1]["direction"] == ""
+    assert bool(segment.iloc[-1]["window_end_mark"]) is True
     assert segment["volume"].isna().all()
 
 

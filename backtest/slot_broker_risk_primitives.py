@@ -36,12 +36,14 @@ class SlotShadowState:
     cash: float
     initial_capital: float
     next_order_idx: int
+    event_prefix: str = ""
     quantities: dict[str, int] = field(default_factory=dict)
     last_prices: dict[str, float] = field(default_factory=dict)
     rows: list[dict[str, object]] = field(default_factory=list)
     strategy_rows: list[dict[str, object]] = field(default_factory=list)
     strategy_rejections: list[dict[str, object]] = field(default_factory=list)
     daily_rows: list[dict[str, object]] = field(default_factory=list)
+    risk_events: list[dict[str, object]] = field(default_factory=list)
     has_prior_risk_reduction: bool = False
 
     @property

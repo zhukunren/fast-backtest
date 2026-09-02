@@ -55,15 +55,10 @@ def _round_curve_values(values: Any) -> list[float]:
     return rounded
 
 
-# Keep the historical private symbol for callers that patch this module in
-# Web regression tests; the contract owner is the shared payload module.
-_validate_net_value_payload = normalize_net_value_payload
-
-
 def _build_benchmark_curves(
     payload: dict[str, Any],
 ) -> dict[str, Any]:
-    validated = _validate_net_value_payload(payload)
+    validated = normalize_net_value_payload(payload)
     if validated is None:
         return {}
     dates = validated.get("dates")
@@ -170,7 +165,7 @@ def get_library_net_value(
         return None
     if not isinstance(payload, dict):
         return None
-    payload = _validate_net_value_payload(payload)
+    payload = normalize_net_value_payload(payload)
     if payload is None:
         return None
     enriched = (

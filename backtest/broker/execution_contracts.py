@@ -67,7 +67,6 @@ class BrokerExecutionState(Protocol):
     score_col: str | None
     score_values: np.ndarray | None
     allow_intraday: bool
-    force_close_mode: str
     last_trade_date: pd.Timestamp
     logger: Any
     entries_by_date: dict[pd.Timestamp, list[TradePlan]]

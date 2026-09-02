@@ -109,10 +109,10 @@ def test_resolve_assignable_price_meta_downgrades_price_errors_when_missing_data
     assert skip_reason == "missing_price"
 
 
-def test_resolve_segment_end_marks_window_last_next_open_sell_as_forced_exit() -> None:
+def test_resolve_segment_end_marks_window_last_next_open_as_terminal_mark() -> None:
     meta = {"sell_pos": np.array([2], dtype=np.int64)}
 
-    seg_end, force_sell_at_end = _resolve_segment_end(
+    seg_end, window_end_mark, defer_sell_to_end = _resolve_segment_end(
         meta,
         idx=0,
         last_allowed_idx=2,
@@ -120,14 +120,15 @@ def test_resolve_segment_end_marks_window_last_next_open_sell_as_forced_exit() -
     )
 
     assert seg_end == 2
-    assert force_sell_at_end is True
+    assert window_end_mark is True
+    assert defer_sell_to_end is False
 
 
 def test_resolve_assignable_segment_returns_segment_bounds_and_warning_reason() -> None:
     dates = np.array(["2024-01-02", "2024-01-03"], dtype="datetime64[ns]")
     meta = {"dates": dates, "window_last_idx": 1, "last_idx": 1}
 
-    resolved_meta, idx, seg_end, force_sell_end, skip_reason, warn_reason = resolve_assignable_segment(
+    resolved_meta, idx, seg_end, window_end_mark, defer_sell_to_end, skip_reason, warn_reason = resolve_assignable_segment(
         "AAA.SZ",
         date_np=dates[0],
         buy_timing="next_open",
@@ -139,13 +140,15 @@ def test_resolve_assignable_segment_returns_segment_bounds_and_warning_reason() 
         resolve_segment_end=lambda _meta, *, idx, last_allowed_idx, sell_timing: (
             last_allowed_idx,
             idx >= last_allowed_idx,
+            False,
         ),
     )
 
     assert resolved_meta is meta
     assert idx == 0
     assert seg_end == 1
-    assert force_sell_end is False
+    assert window_end_mark is False
+    assert defer_sell_to_end is False
     assert skip_reason is None
     assert warn_reason == "missing_price"
 
@@ -154,7 +157,7 @@ def test_resolve_assignable_segment_surfaces_constraint_skip_reason() -> None:
     dates = np.array(["2024-01-02", "2024-01-03"], dtype="datetime64[ns]")
     meta = {"dates": dates, "window_last_idx": 1, "last_idx": 1}
 
-    resolved_meta, idx, seg_end, force_sell_end, skip_reason, warn_reason = resolve_assignable_segment(
+    resolved_meta, idx, seg_end, window_end_mark, defer_sell_to_end, skip_reason, warn_reason = resolve_assignable_segment(
         "AAA.SZ",
         date_np=dates[0],
         buy_timing="next_open",
@@ -169,7 +172,8 @@ def test_resolve_assignable_segment_surfaces_constraint_skip_reason() -> None:
     assert resolved_meta is None
     assert idx is None
     assert seg_end is None
-    assert force_sell_end is False
+    assert window_end_mark is False
+    assert defer_sell_to_end is False
     assert skip_reason == "limit_locked"
     assert warn_reason is None
 
@@ -178,7 +182,7 @@ def test_resolve_assignable_segment_downgrades_invalid_segment_end_to_missing_pr
     dates = np.array(["2024-01-02", "2024-01-03"], dtype="datetime64[ns]")
     meta = {"dates": dates, "window_last_idx": 1, "last_idx": 1}
 
-    resolved_meta, idx, seg_end, force_sell_end, skip_reason, warn_reason = resolve_assignable_segment(
+    resolved_meta, idx, seg_end, window_end_mark, defer_sell_to_end, skip_reason, warn_reason = resolve_assignable_segment(
         "AAA.SZ",
         date_np=dates[0],
         buy_timing="next_open",
@@ -187,13 +191,14 @@ def test_resolve_assignable_segment_downgrades_invalid_segment_end_to_missing_pr
         cons_cfg=SimpleNamespace(),
         get_price_meta=lambda _code: meta,
         check_meta=lambda **_kwargs: (True, "ok"),
-        resolve_segment_end=lambda _meta, *, idx, last_allowed_idx, sell_timing: (idx - 1, False),
+        resolve_segment_end=lambda _meta, *, idx, last_allowed_idx, sell_timing: (idx - 1, False, False),
     )
 
     assert resolved_meta is None
     assert idx is None
     assert seg_end is None
-    assert force_sell_end is False
+    assert window_end_mark is False
+    assert defer_sell_to_end is False
     assert skip_reason == "missing_price"
     assert warn_reason is None
 
@@ -230,7 +235,6 @@ def test_apply_assigned_candidate_updates_group_count_and_relax_counter() -> Non
         meta=meta,
         idx=0,
         seg_end=1,
-        force_sell_end=True,
         row_is_empty=True,
         group_key="cluster-a",
         relax_phase=True,
@@ -242,7 +246,7 @@ def test_apply_assigned_candidate_updates_group_count_and_relax_counter() -> Non
     assert group_assign_count == {"cluster-a": 2}
     assert rows[0]["stock_code"] == "AAA.SZ"
     assert rows[0]["direction"] == "buy"
-    assert rows[1]["direction"] == "sell"
+    assert rows[1]["direction"] == ""
     assert pd.isna(rows[1]["volume"])
 
 
@@ -278,7 +282,6 @@ def test_apply_assigned_candidate_skips_group_updates_when_group_cap_disabled() 
         meta=meta,
         idx=0,
         seg_end=0,
-        force_sell_end=False,
         row_is_empty=True,
         group_key="cluster-a",
         relax_phase=True,

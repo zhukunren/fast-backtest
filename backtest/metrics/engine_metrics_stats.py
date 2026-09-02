@@ -17,6 +17,7 @@ from ..execution_semantics import (
     resolve_execution_semantics,
     resolve_trade_flags,
 )
+from ..netvalue.quote_utils import build_last_valid_mark_prices
 
 
 def _prefer_returns_jit(cfg=None) -> bool:
@@ -118,6 +119,8 @@ def _summarize_trades_from_exec_flags(
     )
     returns: list[float] = []
     for window in windows:
+        if window.window_end_mark:
+            continue
         if abs(window.entry_price) <= FLOAT_TOLERANCE:
             returns.append(0.0)
         else:
@@ -164,9 +167,10 @@ def _summarize_equity_from_exec_flags(
         stock_code=None,
         aggregate_t1_stats=False,
     )
+    mark_close_arr = build_last_valid_mark_prices(open_arr, close_arr)
     positions, _buy_exec, _sell_exec, daily_returns = compute_positions_and_returns(
         open_arr,
-        close_arr,
+        mark_close_arr,
         resolved_flags.entry_flags,
         resolved_flags.exit_flags,
         allow_intraday=semantics.allow_intraday,

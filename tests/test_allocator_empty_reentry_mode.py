@@ -42,7 +42,6 @@ def _with_env(
 ):
     with temporary_env(
         {
-            "FAST_PIPELINE": "1",
             "RUN_QUIET": "1",
             "CLEAR_OUTPUTS": "0",
             "PORTFOLIO_ENGINE": "legacy",

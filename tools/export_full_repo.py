@@ -20,6 +20,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.local_artifact_paths import public_repo_workspace_root
+from tools.git_environment import run_git
 
 DEFAULT_TARGET = public_repo_workspace_root("full_public_repo")
 
@@ -65,15 +66,14 @@ DOC_PREFIXES = (
 TOOL_EXCLUDES = (
     "tools/benchmarks/",
     "tools/paper_experiments/",
-    "tools/benchmark_v1_panel_native.py",
-    "tools/benchmark_v1_financial_digest.py",
+    "tools/benchmark_v1_",
+    "tools/v1_d4_",
+    "tools/updata_data.py",
     "tools/agent_strategy_backtest.py",
     "tools/codex_campaign.py",
     "tools/codex_strategy.py",
     "tools/compare_experiments.py",
     "tools/list_experiments.py",
-    "tools/run_paper_experiments.py",
-    "tools/v1_d4_",
 )
 
 DOC_EXCLUDES = (
@@ -315,7 +315,7 @@ def _include(relative: str) -> bool:
 
 def _committed_paths() -> list[str] | None:
     try:
-        completed = subprocess.run(
+        completed = run_git(
             ["git", "ls-tree", "-r", "-z", "--name-only", "HEAD"],
             cwd=ROOT,
             capture_output=True,
@@ -331,7 +331,7 @@ def _committed_paths() -> list[str] | None:
 
 def _committed_file_bytes(relative: str) -> bytes | None:
     try:
-        return subprocess.run(
+        return run_git(
             ["git", "show", f"HEAD:{relative}"],
             cwd=ROOT,
             capture_output=True,
@@ -474,14 +474,12 @@ def _write_manifest(
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
         files.append({"path": relative, "sha256": digest, "size": path.stat().st_size})
     try:
-        source_commit = subprocess.run(
-            ["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True
-        ).stdout.strip()
+        source_commit = run_git(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
     except (OSError, subprocess.CalledProcessError):
         source_commit = ""
     try:
         source_worktree_dirty = bool(
-            subprocess.run(
+            run_git(
                 ["git", "status", "--porcelain", "--untracked-files=all"],
                 cwd=ROOT,
                 capture_output=True,

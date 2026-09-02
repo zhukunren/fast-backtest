@@ -294,18 +294,6 @@ class PanelContract:
 
 PANEL_CONTRACT = PanelContract()
 
-# Facade-compatible bindings. They point at the owner methods directly, so
-# callers can continue to patch/read the historical symbols without a second
-# implementation or a forwarding wrapper.
-_clean_stock_codes = PANEL_CONTRACT.clean_stock_codes
-_normalize_requested_columns = PANEL_CONTRACT.normalize_requested_columns
-_stock_date_keys_are_sorted_unique = PANEL_CONTRACT.stock_date_keys_are_sorted_unique
-_normalize_panel_frame = PANEL_CONTRACT.normalize_frame
-_panel_manifest_path = PANEL_CONTRACT.manifest_path
-_load_panel_manifest = PANEL_CONTRACT.load_manifest
-_validate_panel_manifest = PANEL_CONTRACT.validate_manifest
-_filter_panel_frame = PANEL_CONTRACT.filter_frame
-
 
 __all__ = [
     "BASE_PANEL_COLUMNS",

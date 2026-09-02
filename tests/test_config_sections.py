@@ -404,7 +404,7 @@ def test_build_diagnostics_honors_env_override_and_minimums(monkeypatch) -> None
 def test_build_portfolio_normalizes_lowercase_fields_and_env_overrides(monkeypatch) -> None:
     monkeypatch.setenv("PORTFOLIO_ENGINE", "BROKER")
     monkeypatch.setenv("PORTFOLIO_ALLOW_PARTIAL_FILL", "0")
-    monkeypatch.setenv("PORTFOLIO_FORCE_CLOSE_MODE", "TRADABLE_ONLY")
+    monkeypatch.setenv("PORTFOLIO_FORCE_CLOSE_MODE", "MARK_TO_MARKET")
 
     cfg = build_portfolio(
         _parser(
@@ -424,7 +424,7 @@ def test_build_portfolio_normalizes_lowercase_fields_and_env_overrides(monkeypat
     assert cfg.slot_assignment_mode == "round_robin"
     assert cfg.group_cap_fallback == "relax"
     assert cfg.allow_partial_fill is False
-    assert cfg.force_close_mode == "tradable_only"
+    assert cfg.force_close_mode == "mark_to_market"
 
 
 def test_build_portfolio_defaults_to_slot_broker_engine() -> None:

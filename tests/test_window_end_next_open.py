@@ -50,7 +50,6 @@ class BrokerStrategy(BaseStrategy):
 def _with_env(*, engine: str, sell_timing: str = "signal_close", tc_enable: str = "0", no_trade_day: str = "0"):
     with temporary_env(
         {
-            "FAST_PIPELINE": "1",
             "RUN_QUIET": "1",
             "COMPUTE_METRICS": "0",
             "PLOT_NET_VALUE": "0",
@@ -263,7 +262,7 @@ def test_allocator_filters_missing_volume_as_no_trade_day():
         assert df_out.loc[2, "stock_code"] == "BBB.SZ"
 
 
-def test_legacy_next_open_forces_final_exit():
+def test_legacy_next_open_marks_final_position_without_exit():
     with _with_env(engine="legacy", sell_timing="next_open", tc_enable="1"):
         cfg = get_config()
         policy = get_execution_policy(cfg)
@@ -283,15 +282,15 @@ def test_legacy_next_open_forces_final_exit():
         )
         out = accounting.frame
 
-        assert int(out["position"].iloc[-1]) == 0
-        assert float(out["sell_price"].iloc[-1]) == float(out["close"].iloc[-1])
-        assert float(out["net_value"].iloc[-1]) < (14.0 / 11.0)
+        assert int(out["position"].iloc[-1]) == 1
+        assert pd.isna(out["sell_price"].iloc[-1])
+        assert 0.0 < float(out["net_value"].iloc[-1]) < (14.0 / 11.0)
         assert accounting.cost_summary is not None
         assert accounting.cost_summary["buy_cnt"] == 1
-        assert accounting.cost_summary["sell_cnt"] == 1
+        assert accounting.cost_summary["sell_cnt"] == 0
 
 
-def test_slot_next_open_forces_final_exit():
+def test_slot_next_open_marks_final_position_without_exit():
     with _with_env(engine="slot", sell_timing="next_open", tc_enable="1"):
         cfg = get_config()
         policy = get_execution_policy(cfg)
@@ -316,12 +315,12 @@ def test_slot_next_open_forces_final_exit():
         )
         out = accounting.frame
 
-        assert int(out["position"].iloc[-1]) == 0
-        assert int(out["shares"].iloc[-1]) == 0
-        assert pd.notna(out["sell_price"].iloc[-1])
+        assert int(out["position"].iloc[-1]) == 1
+        assert int(out["shares"].iloc[-1]) > 0
+        assert pd.isna(out["sell_price"].iloc[-1])
         assert accounting.cost_summary is not None
         assert accounting.cost_summary["buy_cnt"] == 1
-        assert accounting.cost_summary["sell_cnt"] == 1
+        assert accounting.cost_summary["sell_cnt"] == 0
 
 
 def test_slot_next_open_sell_uses_following_open_from_allocator_segment():
@@ -374,7 +373,7 @@ def test_slot_next_open_sell_uses_following_open_from_allocator_segment():
         assert int(out["shares"].iloc[-1]) == 0
 
 
-def test_allocator_forces_signal_close_exit_at_window_end_with_later_prices():
+def test_allocator_marks_signal_close_position_at_window_end_with_later_prices():
     with _with_env(engine="legacy", sell_timing="signal_close", tc_enable="0"):
         strategy = AllocatorStrategy()
         cfg = get_config()
@@ -416,11 +415,11 @@ def test_allocator_forces_signal_close_exit_at_window_end_with_later_prices():
         out = add_position_and_returns_close_auto(df_out, execution_policy=policy, cfg=cfg)
 
         assert pd.to_datetime(df_out["trade_date"]).tolist() == list(trade_days)
-        assert df_out["direction"].tolist() == ["buy", "sell"]
-        assert int(out["position"].iloc[-1]) == 0
+        assert df_out["direction"].tolist() == ["buy", ""]
+        assert int(out["position"].iloc[-1]) == 1
         assert float(out["buy_price"].iloc[-1]) == 11.0
-        assert float(out["sell_price"].iloc[-1]) == 12.0
-        assert abs(float(out["trade_return"].iloc[-1]) - (12.0 / 11.0 - 1.0)) < 1e-12
+        assert pd.isna(out["sell_price"].iloc[-1])
+        assert pd.isna(out["trade_return"].iloc[-1])
 
 
 def test_broker_filters_window_end_signals_and_returns_flat_curve():

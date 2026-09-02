@@ -109,7 +109,7 @@ def test_evaluate_topn_signal_trade_segments_handles_entry_day_sell_close(tmp_pa
     assert abs(float(summary_df.loc[0, "TopN后交易段胜率"]) - 0.5) < 1e-12
 
 
-def test_evaluate_topn_signal_trade_segments_supports_next_open_and_final_exit(tmp_path: Path):
+def test_evaluate_topn_signal_trade_segments_skips_terminal_mark(tmp_path: Path):
     cfg = _make_cfg(tmp_path)
     policy = _make_policy(sell_timing="next_open")
     price_frames: dict[str, pd.DataFrame] = {}
@@ -152,12 +152,10 @@ def test_evaluate_topn_signal_trade_segments_supports_next_open_and_final_exit(t
 
     assert pd.to_datetime(details_df["sell_date"]).tolist() == [
         pd.Timestamp("2024-01-04"),
-        pd.Timestamp("2024-01-06"),
     ]
     assert abs(float(details_df.loc[0, "trade_return"]) - (12.0 / 11.0 - 1.0)) < 1e-12
-    assert abs(float(details_df.loc[1, "trade_return"]) - (33.0 / 31.0 - 1.0)) < 1e-12
-    assert int(summary_df.loc[0, "TopN后交易段交易笔数"]) == 2
-    assert int(summary_df.loc[0, "TopN后交易段收益率为正的交易笔数"]) == 2
+    assert int(summary_df.loc[0, "TopN后交易段交易笔数"]) == 1
+    assert int(summary_df.loc[0, "TopN后交易段收益率为正的交易笔数"]) == 1
     assert int(summary_df.loc[0, "TopN后交易段收益率为0的交易笔数"]) == 0
 
 
@@ -319,7 +317,7 @@ def test_evaluate_topn_signal_trade_segments_keeps_successes_when_some_signals_f
     assert int(summary_df.loc[0, "TopN后交易段交易笔数"]) == 1
 
 
-def test_evaluate_topn_signal_trade_segments_clips_exit_to_trade_days_window(tmp_path: Path):
+def test_evaluate_topn_signal_trade_segments_omits_terminal_mark(tmp_path: Path):
     cfg = _make_cfg(tmp_path)
     policy = _make_policy(sell_timing="signal_close")
     price_frames: dict[str, pd.DataFrame] = {}
@@ -350,11 +348,8 @@ def test_evaluate_topn_signal_trade_segments_clips_exit_to_trade_days_window(tmp
         trade_days=pd.to_datetime(["2024-01-02", "2024-01-03"]).tolist(),
     )
 
-    assert len(details_df) == 1
-    assert pd.Timestamp(details_df.loc[0, "buy_date"]) == pd.Timestamp("2024-01-03")
-    assert pd.Timestamp(details_df.loc[0, "sell_date"]) == pd.Timestamp("2024-01-03")
-    assert abs(float(details_df.loc[0, "trade_return"]) - (11.2 / 11.0 - 1.0)) < 1e-12
-    assert int(summary_df.loc[0, "TopN后交易段交易笔数"]) == 1
+    assert details_df.empty
+    assert summary_df.empty
 
 
 def test_evaluate_topn_signal_trade_segments_skips_last_trade_day_next_open(tmp_path: Path):

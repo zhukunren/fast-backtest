@@ -26,6 +26,7 @@ def build_audit_command(*, target: str) -> list[str]:
         "price-frame-quality": [],
         "panel-manifest": [],
         "point-in-time": [],
+        "pit-dataset": [],
     }
     try:
         return list(commands[normalized])

@@ -325,10 +325,37 @@ def build_panel(parser: configparser.ConfigParser) -> PanelConfig:
             lower=True,
         )
     )
+    pit_snapshot_root = _pick_section_text(
+        parser,
+        "panel",
+        "pit_snapshot_root",
+        env="PIT_SNAPSHOT_ROOT",
+        fallback="",
+        default="",
+    )
+    pit_snapshot_id = _pick_section_text(
+        parser,
+        "panel",
+        "pit_snapshot_id",
+        env="PIT_SNAPSHOT_ID",
+        fallback="",
+        default="",
+    )
+    pit_snapshot_version = _pick_section_text(
+        parser,
+        "panel",
+        "pit_snapshot_version",
+        env="PIT_SNAPSHOT_VERSION",
+        fallback="",
+        default="",
+    )
     return PanelConfig(
         source=source,
         path=path,
         incomplete_ohlcv_policy=incomplete_ohlcv_policy,
+        pit_snapshot_root=pit_snapshot_root,
+        pit_snapshot_id=pit_snapshot_id,
+        pit_snapshot_version=pit_snapshot_version,
     )
 
 

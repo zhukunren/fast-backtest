@@ -1,5 +1,10 @@
 # Independent Reproduction Protocol
 
+> This protocol is pinned to the immutable evaluated release (`softwarex-v1.0.0`). Its paper-experiment,
+> D4, and panel-native benchmark commands are historical release commands; those runners and focused tests
+> are intentionally absent from the current checkout after 2026-09-01. Do not interpret the commands below
+> as a promise that the current source tree can recreate the archived reports.
+
 ## Purpose and claim boundary
 
 This protocol is the entry point for a party who was not involved in the reported JSHS workflows. It separates four questions that require different evidence:

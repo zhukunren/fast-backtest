@@ -63,7 +63,7 @@ Technical identifiers that must remain unchanged unless the experiments are reru
 - Final rule strategy: `c8458d33913e553cc54a1930a6606172cd443c5f294ae496d14342bb7ace62f3`
 - Excluded workflow-comparison protocol: `8b4b50ad5a14f24ecb65089e1457c7e8bfd7c7c2f63ff8ec8a683e4b40c179ce`
 - Excluded comparison amendment: `e817dd30a03a0780e3e892c5adcf3afd4480fed7db17b150a506279ebde5e56f`
-- Exclusion record: `tools/paper_experiments/workflow_comparison_exclusion_20260813.json`
+- Exclusion record: retained in the immutable evaluated release and its `output/paper_experiments/` evidence archive.
 - Validation protocol v2: `27e8ca50c20903cdb8ac1b9876d223dfe5617bfb3e1afe861ecb0c3cfe0b2dff`
 - Replay report: `7c686796e2cfa42134725b1e1d91372c7d535b614f58210efbc2319e07f09e0a`
 - Clean-source same-host replay report: `4da44a597816cb2570273a20891206c1ff8e9a199629be38f0b46e64df353b6e`

@@ -25,14 +25,15 @@ from .positions import build_position_and_returns_cash_result, build_position_an
 from .result import NetValueMergeResult
 
 
-def _configure_processing() -> None:
-    _processing.build_position_and_returns_cash_result = build_position_and_returns_cash_result
-    _processing.build_position_and_returns_close_result = build_position_and_returns_close_result
-    _processing.apply_risk_control = apply_risk_control
-
-
 def _process_trading_frames(*args, **kwargs):
-    _configure_processing()
+    """Call the accounting owner with explicit dependencies.
+
+    Keeping the bindings at this facade preserves the historical patch points
+    while preventing module-global runtime mutation in ``merge_processing``.
+    """
+    kwargs.setdefault("position_cash_builder", build_position_and_returns_cash_result)
+    kwargs.setdefault("position_close_builder", build_position_and_returns_close_result)
+    kwargs.setdefault("risk_controller", apply_risk_control)
     return _processing.process_trading_frames(*args, **kwargs)
 
 
@@ -128,6 +129,7 @@ def merge_net_value_result_from_trading_dfs(
         risk_orders_df,
         risk_fills_df,
         strategy_rejections_df,
+        ledger_risk_events_df,
         risk_daily_by_slot,
         no_cost_risk_daily_by_slot,
     ) = _build_slot_broker_artifacts(
@@ -146,6 +148,12 @@ def merge_net_value_result_from_trading_dfs(
         _validate_processed_dates(processed, trade_days_idx=trade_days_idx)
     risk_summary_df = _build_risk_summary_df(processed) if risk_cfg.enabled else None
     risk_events_df = _build_risk_events_df(processed) if risk_cfg.enabled else None
+    if isinstance(ledger_risk_events_df, pd.DataFrame) and not ledger_risk_events_df.empty:
+        risk_events_df = (
+            pd.concat([risk_events_df, ledger_risk_events_df], ignore_index=True, sort=False)
+            if isinstance(risk_events_df, pd.DataFrame) and not risk_events_df.empty
+            else ledger_risk_events_df
+        )
     merge_sources = {name: _align_to_trade_calendar(df, trade_days_idx) for name, df in processed.items()}
     cost_df = _build_cost_summary_df(accounting_results)
     if build_risk_accounting:

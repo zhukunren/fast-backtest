@@ -68,7 +68,7 @@ TOOL_MAP (optional common entry points, not a whitelist or prerequisite):
 - codex_strategy.py backtest/validate: canonical trusted-local execution entry.
 - codex_campaign.py: optional candidate/campaign state and shortlist tooling.
 - strategy_static_check.py / strategy_backtest_smoke.py: fast authoring checks.
-- benchmark_v1_panel_native.py / inspect_run_artifacts.py: performance and evidence.
+- perf_smoke.py / inspect_run_artifacts.py: performance and evidence.
 
 FLOW:
 - feature_engine -> entry_exit_rules -> priority_score -> raw-mask guardrails -> SignalBatch

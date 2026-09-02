@@ -40,7 +40,7 @@ def test_build_data_update_tasks_uses_tushare_panel_builder(tmp_path, monkeypatc
     assert tasks[0].command[1].endswith("update_panel_online.py")
     assert "--verify" in tasks[0].command
     assert tasks[0].command[tasks[0].command.index("--workers") + 1] == "4"
-    assert not any("updata_data.py" in part or "--db" == part for part in tasks[0].command)
+    assert not any("update_data.py" in part or "--db" == part for part in tasks[0].command)
 
 
 def test_build_data_update_tasks_supports_panel_dry_run(tmp_path, monkeypatch):

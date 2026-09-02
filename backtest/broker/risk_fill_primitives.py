@@ -72,6 +72,7 @@ def positions_by_date(snapshots: list[dict[str, Any]]) -> dict[pd.Timestamp, dic
 @dataclass(slots=True)
 class RiskLedger:
     cash: float
+    initial_capital: float = 0.0
     qty: dict[str, int] = field(default_factory=dict)
     last_prices: dict[str, float] = field(default_factory=dict)
     rows: list[dict[str, Any]] = field(default_factory=list)
@@ -79,6 +80,7 @@ class RiskLedger:
     strategy_rejections: list[dict[str, Any]] = field(default_factory=list)
     daily_rows: list[dict[str, Any]] = field(default_factory=list)
     daily_snapshots: list[dict[str, Any]] = field(default_factory=list)
+    risk_events: list[dict[str, Any]] = field(default_factory=list)
     next_order_idx: int = 1
     risk_reduced_codes: set[str] = field(default_factory=set)
 

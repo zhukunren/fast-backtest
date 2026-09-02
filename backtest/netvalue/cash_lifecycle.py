@@ -15,7 +15,6 @@ from .cash_execution import (
     _build_context,
     _execute_buy,
     _execute_sell,
-    _force_window_close,
     last_valid_mark_price,
     _resolve_text,
     _skip_order,
@@ -425,26 +424,7 @@ def simulate_cash_execution(
             cash_arr=cash_arr,
         )
 
-    if n > 0 and normalized_sell_timing == "next_open" and state.shares > 0:
-        state.cash, state.shares = _force_window_close(
-            ctx,
-            cash=state.cash,
-            shares=state.shares,
-            cycle_buy_cash=state.cycle_buy_cash,
-            cycle_sell_cash=state.cycle_sell_cash,
-        )
-        if collect_arrays:
-            assert shares_arr is not None
-            assert cash_arr is not None
-            shares_arr[-1] = state.shares
-            cash_arr[-1] = state.cash
-        if state.shares > 0 and state.cycle_buy_cash > FLOAT_TOLERANCE:
-            mark_price = last_valid_mark_price(ctx.open_arr, ctx.close_arr)
-            if mark_price is not None and collect_arrays:
-                assert trade_return_arr is not None
-                marked_value = state.cycle_sell_cash + state.shares * mark_price
-                trade_return_arr[-1] = marked_value / state.cycle_buy_cash - 1.0
-    elif collect_arrays and n > 0 and state.shares > 0 and state.cycle_buy_cash > FLOAT_TOLERANCE:
+    if collect_arrays and n > 0 and state.shares > 0 and state.cycle_buy_cash > FLOAT_TOLERANCE:
         assert trade_return_arr is not None
         mark_price = last_valid_mark_price(ctx.open_arr, ctx.close_arr)
         if mark_price is not None:

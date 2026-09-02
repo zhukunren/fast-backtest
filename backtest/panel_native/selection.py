@@ -344,6 +344,43 @@ def _stable_sort_rows(
     return ordered
 
 
+def _argpartition_candidate_rows(
+    rows: np.ndarray,
+    *,
+    view: PanelView,
+    sort_spec: list[tuple[str, bool]],
+    candidate_n: int,
+) -> np.ndarray:
+    """Use the primary key to bound the exact stable sort.
+
+    The full primary-key boundary group is retained so secondary keys and the
+    canonical stock/date order still decide ties exactly as before.  If the
+    primary key has fewer finite values than the requested candidate count,
+    all rows are retained because secondary keys order the missing-primary
+    group.
+    """
+    ordered_rows = np.asarray(rows, dtype=np.int64)
+    if len(ordered_rows) <= candidate_n:
+        return ordered_rows.copy()
+    primary_name, ascending = sort_spec[0]
+    values = _validate_sort_column(view.column(primary_name), name=primary_name)[ordered_rows]
+    finite = np.isfinite(values)
+    finite_positions = np.flatnonzero(finite)
+    if len(finite_positions) < candidate_n:
+        return ordered_rows.copy()
+
+    finite_values = values[finite]
+    keys = finite_values if ascending else -finite_values
+    partitioned = np.argpartition(keys, candidate_n - 1)[:candidate_n]
+    boundary = float(np.max(keys[partitioned]))
+    keep = np.zeros(len(values), dtype=bool)
+    # ``keys`` is compacted to finite rows; expand the boundary predicate back
+    # to the original candidate positions without allocating sorted rows.
+    finite_keep = keys <= boundary
+    keep[finite_positions] = finite_keep
+    return ordered_rows[np.flatnonzero(keep)]
+
+
 def select_topn_rows(
     panel: PricePanel,
     store: ColumnStore,
@@ -373,7 +410,13 @@ def select_topn_rows(
         available = date_rows[row_mask[date_rows]]
         if not len(available):
             continue
-        ordered = _stable_sort_rows(available, view=view, sort_spec=sort_spec)
+        bounded = _argpartition_candidate_rows(
+            available,
+            view=view,
+            sort_spec=sort_spec,
+            candidate_n=candidate_n,
+        )
+        ordered = _stable_sort_rows(bounded, view=view, sort_spec=sort_spec)
         date_candidates = ordered[:candidate_n]
         date_selected = date_candidates[:top_n]
         candidates.append(date_candidates)

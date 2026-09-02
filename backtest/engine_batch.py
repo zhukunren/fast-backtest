@@ -257,8 +257,9 @@ def run_backtest_all_stocks(
 
     universe_resolution, universe_df = _resolve_batch_universe(ctx, cfg=cfg)
     requested_codes = list(universe_resolution.stock_code_list)
+    pit_snapshot = getattr(ctx, "pit_snapshot", None)
     stock_industry_map = None
-    if _should_attach_industry_to_signals(cfg):
+    if _should_attach_industry_to_signals(cfg) and pit_snapshot is None:
         stock_industry_map = _load_stock_industry_map(
             cfg=cfg,
             stock_code_list=requested_codes,
@@ -284,15 +285,27 @@ def run_backtest_all_stocks(
     if panel_frame is None or panel_frame.empty:
         raise DataValidationError(f"panel.source={source} 未读取到任何行情")
 
+    if pit_snapshot is not None:
+        panel_frame = pit_snapshot.universe_provider().filter_panel(
+            panel_frame,
+            stock_codes=requested_codes,
+        )
+        if panel_frame.empty:
+            raise DataValidationError("PIT universe filters all panel rows")
+
     advanced = descriptor.advanced
     if advanced.auxiliary_data or advanced.reference_series:
         from strategies.point_in_time import apply_declared_data_inputs
+
+        strategy_data_inputs = getattr(ctx, "strategy_data_inputs", None)
+        if pit_snapshot is not None:
+            strategy_data_inputs = pit_snapshot.strategy_data_inputs(advanced)
 
         started = time.perf_counter()
         panel_frame = apply_declared_data_inputs(
             panel_frame,
             advanced,
-            getattr(ctx, "strategy_data_inputs", None),
+            strategy_data_inputs,
         )
         _record_stage(
             timings,
@@ -301,7 +314,9 @@ def run_backtest_all_stocks(
             started=started,
         )
 
-    if stock_industry_map is not None and "industry" not in panel_frame.columns:
+    if pit_snapshot is not None and _should_attach_industry_to_signals(cfg):
+        panel_frame = pit_snapshot.industry_provider().join_panel(panel_frame)
+    elif stock_industry_map is not None and "industry" not in panel_frame.columns:
         panel_frame = panel_frame.copy()
         panel_frame["industry"] = panel_frame["stock_code"].map(stock_industry_map)
 

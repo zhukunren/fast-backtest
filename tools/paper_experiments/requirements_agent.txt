@@ -1,7 +1,0 @@
-accelerate==1.13.0
-requests==2.33.0
-safetensors==0.8.0rc1
-transformers==4.57.6
-
-# Install a platform-compatible PyTorch build separately. The formal Windows
-# execution used torch 2.5.1+cu121 on an NVIDIA RTX 4060 Laptop GPU.

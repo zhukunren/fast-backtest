@@ -120,11 +120,35 @@ def _strategy_names(library_root: Path, selected: list[str] | None) -> list[str]
     )
 
 
+def _current_effective_window(strategy_dir: Path) -> dict[str, str] | None:
+    """Read the effective window from the generation being replayed."""
+    try:
+        snapshot = inspect_current_web_cache(strategy_dir)
+        generation_id = str(snapshot.get("generation_id") or "")
+        if not generation_id:
+            return None
+        cache_dir = Path(str(snapshot.get("cache_dir") or ""))
+        meta_path = cache_dir / "meta.json"
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        cache_config = meta.get("cache_config") if isinstance(meta, dict) else None
+        window = cache_config.get("effective_window") if isinstance(cache_config, dict) else None
+        if not isinstance(window, dict):
+            return None
+        start_time = str(window.get("start_time") or "").strip()
+        end_time = str(window.get("end_time") or "").strip()
+        if not start_time or not end_time:
+            return None
+        return {"start_time": start_time, "end_time": end_time}
+    except (OSError, TypeError, ValueError, KeyError):
+        return None
+
+
 def rebuild_cache_generations(
     library_root: Path,
     names: list[str] | None = None,
     *,
     clear_outputs: bool = True,
+    preserve_effective_windows: bool = False,
 ) -> dict[str, Any]:
     root = Path(library_root).resolve()
     selected = _strategy_names(root, names)
@@ -151,7 +175,22 @@ def rebuild_cache_generations(
             strategy_dir = root / name
             before = inspect_current_web_cache(strategy_dir)
             item_started = time.perf_counter()
-            result = library_runtime._run_single(name, clear_outputs=clear_outputs)
+            date_overrides = (
+                _current_effective_window(strategy_dir)
+                if preserve_effective_windows
+                else None
+            )
+            if preserve_effective_windows:
+                result = library_runtime._run_single(
+                    name,
+                    date_overrides=date_overrides,
+                    clear_outputs=clear_outputs,
+                )
+            else:
+                result = library_runtime._run_single(
+                    name,
+                    clear_outputs=clear_outputs,
+                )
             elapsed = time.perf_counter() - item_started
             after = inspect_current_web_cache(strategy_dir)
             status = str(result.get("status") or "failed")
@@ -183,6 +222,7 @@ def rebuild_cache_generations(
         "finished_at": _utc_now(),
         "library_root": str(root),
         "clear_outputs": bool(clear_outputs),
+        "preserve_effective_windows": bool(preserve_effective_windows),
         "summary": {
             "strategy_count": len(results),
             "succeeded": succeeded,
@@ -204,6 +244,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="保留策略目录中已有输出文件。默认清理每个策略的 CSV/XLS 输出后再重建。",
     )
+    parser.add_argument(
+        "--preserve-effective-windows",
+        action="store_true",
+        help="按每个 current generation 记录的有效窗口重放，避免未来配置截止日改变验收窗口。",
+    )
     parser.add_argument("--report", type=Path)
     args = parser.parse_args(argv)
 
@@ -212,6 +257,7 @@ def main(argv: list[str] | None = None) -> int:
             args.library_root,
             args.names,
             clear_outputs=not args.preserve_outputs,
+            preserve_effective_windows=args.preserve_effective_windows,
         )
     except Exception as exc:
         print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False, indent=2))

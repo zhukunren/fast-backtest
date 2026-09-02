@@ -42,7 +42,6 @@ from .positions_cost_helpers import (
     _build_cost_summary,
     _build_frame_cost_summary,
     _build_trade_return,
-    _force_final_exit_next_open,
     _infer_exec_flags_close,
     _infer_exec_flags_from_trade_prices,
     _infer_exec_flags_next_open,
@@ -96,7 +95,6 @@ def _configure_implementations() -> None:
     _close._safe_last_value = _safe_last_value
     _next_open._apply_position_costs = _apply_position_costs
     _next_open._build_trade_return = _build_trade_return
-    _next_open._force_final_exit_next_open = _force_final_exit_next_open
     _cash._apply_cash_accounting = _apply_cash_accounting
     _cash._build_frame_cost_summary = _build_frame_cost_summary
 

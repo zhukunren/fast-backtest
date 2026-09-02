@@ -31,6 +31,9 @@ _LIBRARY_OVERRIDE_KEYS: frozenset[str] = frozenset(
         "fixed_rebalance.mark_price_col",
         "fixed_rebalance.normalize_weights",
         "panel.source",
+        "panel.pit_snapshot_root",
+        "panel.pit_snapshot_id",
+        "panel.pit_snapshot_version",
         "mysql.daily_fields",
         "mysql.etf_db",
     }

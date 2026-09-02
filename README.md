@@ -217,21 +217,8 @@ python tools\hotpath_smoke.py --quick
 # 固定 TopN 切片
 python tools\check_topn_slice.py --date 2025-05-16 --top 10
 
-# S8 离线策略阶段 digest；只比较显式快照，不接入生产回测
-python tools\strategy_migration_digest.py freeze --snapshot <stage-snapshot.json> --output-dir <evidence-dir>
-python tools\strategy_migration_digest.py compare --baseline <baseline-evidence>\manifest.json --candidate <candidate-evidence>\manifest.json
-
-# S8 Web 策略库 owner inventory；inventory_only/captured 不等于迁移等价完成
-python tools\strategy_migration_matrix.py inventory --repo-root . --scope web_strategy_library --expected-owner-count 27 --output <inventory.json>
-python tools\strategy_migration_identity_map.py --inventory <inventory.json> --output <per-owner-run-identities.json>
-python tools\strategy_migration_matrix.py bind --inventory <inventory.json> --identity-map <per-owner-run-identities.json> --output <bound-matrix.json>
-python tools\strategy_migration_evidence.py record --matrix <bound-matrix.json> --owner <owner-path> --stage-manifest <stage-manifest.json> --output <captured-matrix.json>
-python tools\strategy_migration_index_fixture.py --output-dir <index-fixture-dir> --codes 399006.SZ,000001.SH,000905.SH
-python tools\strategy_migration_local_capture_batch.py --matrix <inventory.json> --output-dir <local-batch-dir> --panel-path data/panel_cache/stock_daily.parquet --stock-basic data/panel_cache/stock_basic.csv --trade-calendar data/panel_cache/trade_calendar.csv --auxiliary-data-dir <index-fixture-dir> --allow-index --stock-codes <explicit-codes>
-python tools\strategy_migration_web_pair.py --candidate-root <local-batch-dir> --output-dir <web-pair-dir> --panel-path data/panel_cache/stock_daily.parquet --stock-basic data/panel_cache/stock_basic.csv --trade-calendar data/panel_cache/trade_calendar.csv --auxiliary-data-dir <index-fixture-dir> --stock-codes <explicit-codes>
-python tools\strategy_migration_web_runtime_pair.py --baseline <pre-typed-matrix.json> --candidate <typed-matrix.json> --output <runtime-pair-report.json>
-python tools\strategy_migration_equivalence.py --baseline <pre-typed-matrix.json> --candidate <typed-matrix.json> --pair-report <runtime-pair-report.json> --output <equivalent-matrix.json>
-python tools\strategy_migration_matrix.py audit --matrix <equivalent-matrix.json> --require-complete
+# Web owner contract regression
+python -m pytest tests\test_web_strategy_panel_migration.py -q
 ```
 
 **完整质量门禁**
@@ -245,7 +232,7 @@ python tools\full_quality_gate.py `
   --json-out "output/tools/full_quality_gate/local-ci-$fullGateSha.json"
 ```
 
-push/PR 的产品 CI 只运行 `required` 集合。性能/hotpath、论文与 D4/外部验证合同属于
+push/PR 的产品 CI 只运行 `required` 集合。性能/hotpath 与外部验证合同属于
 `additional` 集合，由定时或手工工作流运行；发布候选使用 `--gate-set all` 将两套报告合同合并到同一
 commit-bound 证据中。
 
@@ -353,35 +340,9 @@ python tools\smoke_full_public_repo.py
 
 **性能基准**
 
-V1 panel-native 破坏性重构有独立的可复现基准：
-
-```powershell
-# 验证冻结输入
-python tools\benchmark_v1_panel_native.py verify-inputs
-
-# 正式配对 A/B（需要两个独立的 clean worktrees）
-python tools\benchmark_v1_panel_native.py paired `
-  --baseline-worktree <baseline-clean-worktree> `
-  --candidate-worktree <candidate-clean-worktree>
-
-# S9 DecisionBatch correctness-only（固定 P1 vectorized + P4 broker；不采集性能/RSS）
-python tools\benchmark_v1_panel_native.py correctness `
-  --baseline-worktree <baseline-clean-worktree> `
-  --candidate-worktree <candidate-clean-worktree> `
-  --cases P1,P4
-
-# S9 最小 no-regression（最多 1 次 warmup + 3 次交替 pair）
-python tools\benchmark_v1_panel_native.py mini-performance `
-  --baseline-worktree <baseline-clean-worktree> `
-  --candidate-worktree <candidate-clean-worktree> `
-  --cases P1,P4 --warmups 1 --pairs 3
-```
-
-S9 两个受限命令的 JSON 报告分别记录 `correctness_equal`、`performance_no_regression`、`valid` 和
-`passed`；本轮 P1/P4 correctness digest exact 一致，受限 mini no-regression 结果仅作辅助诊断。
-现有 Web 策略库的
-27 个 owner 已通过结果/缓存健康、迁移回归和精简性能不回退验收，统一重构计划按该口径完成。
-固定 P1-P5、15-pair、bootstrap 的正式性能 A/B 仍是独立发布协议，不由本轮收口结果替代。
+当前性能验证统一使用 `tools/perf_smoke.py`、`tools/hotpath_smoke.py`、
+`tools/profile_backtest.py` 和 `tools/benchmark_quant_runtime.py`。历史 panel-native 配对报告和冻结输入
+仍保留在 `output/` 或外部发布归档中，但对应的临时 runner 已从当前源码移除，不再作为日常命令维护。
 
 ## 研究可复现性
 
@@ -393,35 +354,9 @@ S9 两个受限命令的 JSON 报告分别记录 `correctness_equal`、`performa
 - **合约基准**：162 样本检测 JSHS 108/108 vs 通用对比器 0/108 建模故障
 - **性能测量**：7 个案例、20 对内部等价性声明的精确输出一致性
 
-重放命令：
-
-```powershell
-# 工作流轨迹审计
-python -m tools.paper_experiments.workflow_trace_audit `
-  --output output/paper_experiments/reproduction/workflow_trace_audit.json
-
-# 前瞻多任务工作流
-python -m tools.paper_experiments.prospective_multitask_workflow `
-  --evidence-root output/paper_experiments/prospective_multitask_workflow_20260814 `
-  audit
-
-# 最终策略重放
-python tools/paper_experiments/final_strategy_replay.py `
-  --protocol tools/paper_experiments/protocol_codex_system_validation_v2_20260812.json `
-  --output-dir output/paper_experiments/reproduction/final_strategy_replay_v2
-
-# 合约基准
-python tools/run_paper_experiments.py contracts `
-  --protocol tools/paper_experiments/protocol_contract_benchmark_20260812.json `
-  --output-dir output/paper_experiments/reproduction/contracts
-
-# 性能实验
-python tools/run_paper_experiments.py performance `
-  --protocol tools/paper_experiments/protocol_codex_system_validation_v2_20260812.json `
-  --output-dir output/paper_experiments/reproduction/performance
-```
-
-冻结协议、终端源码和封存证据的 SHA-256 哈希值见 `docs/paper_submission/supplementary_material.md`
+冻结协议、终端源码和封存证据的 SHA-256 哈希值见 `docs/paper_submission/supplementary_material.md`。
+论文实验、D4 和 panel-native benchmark runner 属于已完成发布流程的历史工具，当前 checkout 仅保留其
+结果和说明，不再提供重放命令。
 
 ## 架构概览
 
@@ -505,7 +440,6 @@ slippage_bps = 5
 **清理过期内容**
 
 ```powershell
-python tools\output_gc.py migrate --older-than-hours 24
 python tools\output_gc.py prune --older-than-hours 168
 python tools\output_gc.py logs --retention-days 30
 ```

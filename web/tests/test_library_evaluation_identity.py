@@ -110,3 +110,30 @@ def test_identity_snapshot_masks_credentials() -> None:
     serialized = str(identity["resolved_config"])
     assert "do-not-persist" not in serialized
     assert "<set>" in serialized
+
+
+def test_explicit_pit_snapshot_identity_changes_evaluation_identity() -> None:
+    first = _build_evaluation_identity(
+        name="alpha",
+        module="alpha.py",
+        cache_config=_cache_config(),
+        resolved_config={"panel": {"pit_snapshot_root": "D:/pit/v1"}},
+        effective_window={"start_time": "20240101", "end_time": "20241231"},
+        date_overrides=None,
+        run_result=None,
+        meta={"data_identity": {"pit_snapshot": {"identity_hash": "a" * 64, "version": "v1"}}},
+    )
+    second = _build_evaluation_identity(
+        name="alpha",
+        module="alpha.py",
+        cache_config=_cache_config(),
+        resolved_config={"panel": {"pit_snapshot_root": "E:/pit/v2"}},
+        effective_window={"start_time": "20240101", "end_time": "20241231"},
+        date_overrides=None,
+        run_result=None,
+        meta={"data_identity": {"pit_snapshot": {"identity_hash": "b" * 64, "version": "v2"}}},
+    )
+
+    assert first["data_manifest_hash"] != second["data_manifest_hash"]
+    assert first["context_id"] != second["context_id"]
+    assert first["id"] != second["id"]

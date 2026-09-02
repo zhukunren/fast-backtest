@@ -128,7 +128,6 @@ def _allocator_environment() -> Iterator[None]:
             "EXEC_BUY_TIMING": "next_open",
             "EXEC_SELL_TIMING": "signal_close",
             "EXEC_SHIFT_T1": "0",
-            "FAST_PIPELINE": "1",
             "PORTFOLIO_DIVERSIFY_GROUP_BY": "none",
             "PORTFOLIO_EMPTY_REENTRY_MODE": "fill_all",
             "PORTFOLIO_ENABLE_GROUP_DIVERSIFY": "0",

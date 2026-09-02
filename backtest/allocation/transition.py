@@ -109,8 +109,8 @@ def _append_segment_rows(
     start: int,
     end: int,
     *,
-    force_sell_at_end: bool = False,
     force_buy_at_start: bool = False,
+    defer_sell_to_end: bool = False,
 ) -> None:
     """Append cached price-meta positions ``start..end`` in their original order."""
 
@@ -125,15 +125,13 @@ def _append_segment_rows(
     append_row = rows.append
     if volume_arr is None:
         for pos in range(start, end + 1):
-            direction = (
-                DIRECTION_SELL
-                if force_sell_at_end and pos == end
-                else directions[pos]
-            )
+            direction = directions[pos]
             if force_buy_at_start and pos == start:
                 direction = DIRECTION_BUY
-            if force_sell_at_end and pos != end and direction == DIRECTION_SELL:
+            if defer_sell_to_end and pos != end and direction == DIRECTION_SELL:
                 direction = None
+            if defer_sell_to_end and pos == end:
+                direction = DIRECTION_SELL
             append_row(
                 {
                     COL_TRADE_DATE: dates[pos],
@@ -148,15 +146,13 @@ def _append_segment_rows(
             )
         return
     for pos in range(start, end + 1):
-        direction = (
-            DIRECTION_SELL
-            if force_sell_at_end and pos == end
-            else directions[pos]
-        )
+        direction = directions[pos]
         if force_buy_at_start and pos == start:
             direction = DIRECTION_BUY
-        if force_sell_at_end and pos != end and direction == DIRECTION_SELL:
+        if defer_sell_to_end and pos != end and direction == DIRECTION_SELL:
             direction = None
+        if defer_sell_to_end and pos == end:
+            direction = DIRECTION_SELL
         append_row(
             {
                 COL_TRADE_DATE: dates[pos],
@@ -178,8 +174,8 @@ def _write_assigned_segment(
     meta: dict[str, Any],
     idx: int,
     seg_end: int,
-    force_sell_at_end: bool,
     row_is_empty: bool,
+    defer_sell_to_end: bool = False,
 ) -> None:
     if row_is_empty:
         last_row[COL_STOCK_CODE] = meta["stock_codes"][idx]
@@ -196,7 +192,7 @@ def _write_assigned_segment(
                 meta,
                 idx + 1,
                 seg_end,
-                force_sell_at_end=force_sell_at_end,
+                defer_sell_to_end=defer_sell_to_end,
             )
         return
     _append_segment_rows(
@@ -204,8 +200,8 @@ def _write_assigned_segment(
         meta,
         idx,
         seg_end,
-        force_sell_at_end=force_sell_at_end,
         force_buy_at_start=True,
+        defer_sell_to_end=defer_sell_to_end,
     )
 
 
@@ -216,8 +212,8 @@ def apply_assigned_candidate(
     meta: dict[str, Any],
     idx: int,
     seg_end: int,
-    force_sell_end: bool,
     row_is_empty: bool,
+    defer_sell_to_end: bool = False,
     group_key: str,
     relax_phase: bool,
     check_group,
@@ -229,7 +225,7 @@ def apply_assigned_candidate(
         meta=meta,
         idx=idx,
         seg_end=seg_end,
-        force_sell_at_end=force_sell_end,
+        defer_sell_to_end=defer_sell_to_end,
         row_is_empty=row_is_empty,
     )
     if check_group is None:
@@ -281,7 +277,7 @@ def resolve_assignable_segment(
     get_price_meta,
     check_meta,
     resolve_segment_end,
-) -> tuple[dict[str, Any] | None, int | None, int | None, bool, str | None, str | None]:
+) -> tuple[dict[str, Any] | None, int | None, int | None, bool, bool, str | None, str | None]:
     meta, idx, last_allowed_idx, skip_reason = resolve_assignable_price_meta(
         code,
         date_np=date_np,
@@ -290,23 +286,23 @@ def resolve_assignable_segment(
         get_price_meta=get_price_meta,
     )
     if skip_reason is not None:
-        return None, None, None, False, skip_reason, None
+        return None, None, None, False, False, skip_reason, None
     if meta is None or idx is None or last_allowed_idx is None:
-        return None, None, None, False, "missing_price", None
+        return None, None, None, False, False, "missing_price", None
 
     ok, reason = check_meta(meta=meta, idx=idx, cons_cfg=cons_cfg)
     if not ok:
-        return None, None, None, False, reason, None
+        return None, None, None, False, False, reason, None
 
-    seg_end, force_sell_end = resolve_segment_end(
+    seg_end, window_end_mark, defer_sell_to_end = resolve_segment_end(
         meta,
         idx=idx,
         last_allowed_idx=last_allowed_idx,
         sell_timing=sell_timing,
     )
     if seg_end < idx:
-        return None, None, None, False, "missing_price", None
-    return meta, idx, seg_end, force_sell_end, None, reason
+        return None, None, None, False, False, "missing_price", None
+    return meta, idx, seg_end, window_end_mark, defer_sell_to_end, None, reason
 
 
 @dataclass(slots=True)
@@ -356,7 +352,8 @@ class AllocationTransitionOwner:
                 meta,
                 idx,
                 seg_end,
-                force_sell_end,
+                _window_end_mark,
+                _defer_sell_to_end,
                 skip_reason,
                 warn_reason,
             ) = resolve_assignable_segment(
@@ -384,7 +381,7 @@ class AllocationTransitionOwner:
                 meta=meta,
                 idx=idx,
                 seg_end=seg_end,
-                force_sell_end=force_sell_end,
+                defer_sell_to_end=_defer_sell_to_end,
                 row_is_empty=row_is_empty,
                 group_key=group_key,
                 relax_phase=relax_phase,

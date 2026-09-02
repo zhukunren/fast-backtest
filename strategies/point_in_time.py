@@ -338,6 +338,8 @@ def align_reference_series(
     missing = sorted({"trade_date", *parsed.fields} - set(work.columns), key=str.casefold)
     if missing:
         raise ValueError(f"reference series is missing columns: {missing}")
+    if "available_at" in work.columns:
+        return _align_reference_series_with_visibility(panel, work, parsed)
     renamed = work.loc[:, ["trade_date", *parsed.fields]].rename(
         columns={name: f"{parsed.output_prefix}{name}" for name in parsed.fields}
     )
@@ -351,6 +353,57 @@ def align_reference_series(
         required=True,
     )
     return point_in_time_join(panel, renamed, auxiliary_spec)
+
+
+def _align_reference_series_with_visibility(
+    panel: pd.DataFrame,
+    reference: pd.DataFrame,
+    parsed: Any,
+) -> pd.DataFrame:
+    """Align bitemporal reference observations by effective date and visibility."""
+    expected = capture_price_frame_invariants(panel, error_cls=ValueError)
+    left = _normalize_dates(panel, "trade_date", source="panel")
+    right = reference.copy()
+    right = _normalize_dates(right, "trade_date", source=parsed.name)
+    right = _normalize_dates(right, "available_at", source=parsed.name)
+    if right.duplicated(subset=["trade_date", "available_at"], keep=False).any():
+        raise ValueError("reference series has duplicate trade_date+available_at rows")
+
+    values: dict[str, list[Any]] = {field: [] for field in parsed.fields}
+    availability: list[Any] = []
+    for trade_date in left["trade_date"].tolist():
+        candidates = right.loc[right["available_at"].le(trade_date)]
+        if parsed.join_policy == "exact":
+            candidates = candidates.loc[candidates["trade_date"].eq(trade_date)]
+        else:
+            candidates = candidates.loc[candidates["trade_date"].le(trade_date)]
+        if candidates.empty:
+            for field in parsed.fields:
+                values[field].append(pd.NA)
+            availability.append(pd.NaT)
+            continue
+        match = candidates.sort_values(
+            ["trade_date", "available_at"],
+            kind="mergesort",
+        ).iloc[-1]
+        for field in parsed.fields:
+            values[field].append(match[field])
+        availability.append(match["available_at"])
+
+    if all(pd.isna(value) for value in availability):
+        raise ValueError(f"reference series has no records available to the panel: {parsed.name}")
+    out = panel.copy()
+    for field, field_values in values.items():
+        out[f"{parsed.output_prefix}{field}"] = field_values
+    out[f"{parsed.output_prefix}available_at"] = pd.to_datetime(availability)
+    out.attrs.update(getattr(panel, "attrs", {}) or {})
+    assert_price_frame_preserved(
+        expected,
+        out,
+        source="align_reference_series",
+        error_cls=ValueError,
+    )
+    return out
 
 
 __all__ = [

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import warnings
 from pathlib import Path
 from typing import Any, Mapping
@@ -235,16 +236,29 @@ def _validate_identity_request(source: str, raw_path: str, *, verify_content: bo
         raise DataIdentityError("strict panel identity verification requires a configured panel path")
 
 
+def _pit_snapshot_is_configured(cfg: Any) -> bool:
+    panel_cfg = getattr(cfg, "panel", None)
+    return bool(
+        str(getattr(panel_cfg, "pit_snapshot_root", "") or "").strip()
+        or str(getattr(panel_cfg, "pit_snapshot_id", "") or "").strip()
+        or str(getattr(panel_cfg, "pit_snapshot_version", "") or "").strip()
+        or str(os.environ.get("PIT_SNAPSHOT_ROOT") or "").strip()
+        or str(os.environ.get("PIT_SNAPSHOT_ID") or "").strip()
+        or str(os.environ.get("PIT_SNAPSHOT_VERSION") or "").strip()
+    )
+
+
 def _metadata_panel_identity(identity: dict[str, Any], source: str) -> dict[str, Any]:
     identity["dataset_id"] = stable_hash({"source": source, "config": {"source": source}})
     identity["semantic_fingerprint"] = stable_hash({"source": source})
-    identity["identity_hash"] = stable_hash(
-        {
-            "dataset_id": identity["dataset_id"],
-            "semantic_fingerprint": identity["semantic_fingerprint"],
-            "source_config_hash": identity["source_config_hash"],
-        }
-    )
+    identity_payload = {
+        "dataset_id": identity["dataset_id"],
+        "semantic_fingerprint": identity["semantic_fingerprint"],
+        "source_config_hash": identity["source_config_hash"],
+    }
+    if "pit_snapshot" in identity:
+        identity_payload["pit_snapshot"] = identity["pit_snapshot"]
+    identity["identity_hash"] = stable_hash(identity_payload)
     return identity
 
 
@@ -408,14 +422,15 @@ def _finalize_panel_identity(
     configured_path: Path,
     raw_path: str,
 ) -> dict[str, Any]:
-    identity["identity_hash"] = stable_hash(
-        {
-            "dataset_id": identity["dataset_id"],
-            "semantic_fingerprint": identity["semantic_fingerprint"],
-            "source_config_hash": identity["source_config_hash"],
-            "manifest_sha256": identity["manifest_sha256"],
-        }
-    )
+    identity_payload = {
+        "dataset_id": identity["dataset_id"],
+        "semantic_fingerprint": identity["semantic_fingerprint"],
+        "source_config_hash": identity["source_config_hash"],
+        "manifest_sha256": identity["manifest_sha256"],
+    }
+    if "pit_snapshot" in identity:
+        identity_payload["pit_snapshot"] = identity["pit_snapshot"]
+    identity["identity_hash"] = stable_hash(identity_payload)
     identity["provenance"] = {
         "configured_path": str(configured_path) if raw_path else "",
         "path": identity["path"],
@@ -429,6 +444,21 @@ def panel_data_identity(cfg: Any, *, verify_content: bool) -> dict[str, Any]:
     source, raw_path, configured_path, panel_path = _panel_identity_context(cfg)
     identity = _new_panel_identity(source, raw_path, panel_path)
     _validate_identity_request(source, raw_path, verify_content=verify_content)
+    if _pit_snapshot_is_configured(cfg):
+        from core.pit_identity import (
+            pit_snapshot_identity_from_config,
+            stable_pit_snapshot_identity,
+        )
+
+        try:
+            pit_identity = pit_snapshot_identity_from_config(
+                cfg,
+                verify_content=verify_content,
+            )
+        except Exception as exc:
+            raise DataIdentityError(f"PIT snapshot identity is invalid: {exc}") from exc
+        if pit_identity is not None:
+            identity["pit_snapshot"] = stable_pit_snapshot_identity(pit_identity)
     if source != "parquet" or not raw_path:
         return _metadata_panel_identity(identity, source)
 

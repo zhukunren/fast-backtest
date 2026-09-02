@@ -42,7 +42,7 @@ _WINDOW_COLS = [
     "exit_price_type",
     "trade_return",
     "segment_rows",
-    "exit_is_forced",
+    "window_end_mark",
 ]
 _EXTRACT_BASE_COLS = (
     COL_TRADE_DATE,
@@ -59,7 +59,7 @@ _EXTRACT_BASE_COLS = (
 class _SegmentBounds:
     start_pos: int
     end_pos: int
-    force_sell_at_end: bool
+    window_end_mark: bool
     extra_day_included: bool
 
 
@@ -213,7 +213,7 @@ def build_trade_windows_from_signals(
                 "exit_price_type": window.exit_price_type,
                 "trade_return": _calc_trade_return(window.entry_price, window.exit_price),
                 "segment_rows": int(window.exit_idx - window.signal_pos + 1),
-                "exit_is_forced": bool(window.exit_is_forced),
+                "window_end_mark": bool(window.window_end_mark),
             }
         )
 
@@ -240,9 +240,15 @@ def build_trade_segment_frame(
     segment["buy_price"] = np.nan
     segment["sell_price"] = np.nan
     segment["trade_return"] = np.nan
-    segment.loc[int(trade_window["entry_idx"]) - start_idx, "buy_price"] = float(trade_window["entry_price"])
-    segment.loc[int(trade_window["exit_idx"]) - start_idx, "sell_price"] = float(trade_window["exit_price"])
-    segment.loc[int(trade_window["exit_idx"]) - start_idx, "trade_return"] = float(trade_window["trade_return"])
+    segment["window_end_mark"] = False
+    entry_offset = int(trade_window["entry_idx"]) - start_idx
+    exit_offset = int(trade_window["exit_idx"]) - start_idx
+    segment.loc[entry_offset, "buy_price"] = float(trade_window["entry_price"])
+    if bool(trade_window.get("window_end_mark", False)):
+        segment.loc[exit_offset, "window_end_mark"] = True
+    else:
+        segment.loc[exit_offset, "sell_price"] = float(trade_window["exit_price"])
+        segment.loc[exit_offset, "trade_return"] = float(trade_window["trade_return"])
     return segment
 
 
@@ -309,12 +315,13 @@ def _project_extracted_segment(df: pd.DataFrame, bounds: _SegmentBounds) -> pd.D
     if "volume" not in segment.columns:
         segment["volume"] = np.nan
     segment = segment[[*_EXTRACT_BASE_COLS, "volume"]]
+    segment["window_end_mark"] = False
     if isinstance(segment[SIGNAL_COL_DIRECTION].dtype, pd.CategoricalDtype):
         segment[SIGNAL_COL_DIRECTION] = segment[SIGNAL_COL_DIRECTION].astype(object)
     if segment.empty:
         return segment
-    if bounds.force_sell_at_end:
-        segment.loc[segment.index[-1], SIGNAL_COL_DIRECTION] = DIRECTION_SELL
+    if bounds.window_end_mark:
+        segment.loc[segment.index[-1], "window_end_mark"] = True
     elif bounds.extra_day_included:
         segment.loc[segment.index[-1], SIGNAL_COL_DIRECTION] = np.nan
     return segment

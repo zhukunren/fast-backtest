@@ -13,6 +13,7 @@ from trading.lot_rules import normalize_buy_qty
 
 from .broker.engine import BrokerConfig, SimpleBroker
 from .constraints import is_limit_locked, is_no_trade_day, max_trade_qty
+from .ledger_contracts import DailySnapshot
 from .panel_native import QuoteStore
 from .static_allocation_contracts import (
     StaticAllocationConfig,
@@ -468,12 +469,18 @@ def _build_daily_row(
     )
     equity = broker.mark_to_market(close_map, trade_date=str(date.date()), log_missing=True)
     position_value = max(float(equity) - float(broker.cash), 0.0)
+    snapshot = DailySnapshot(
+        trade_date=pd.Timestamp(date).normalize(),
+        equity=float(equity),
+        cash=float(broker.cash),
+        position_value=float(position_value),
+        utilization_rate=float(position_value / equity) if equity else 0.0,
+        net_value=float(equity / initial_capital) if initial_capital else np.nan,
+    )
+    snapshot_row = snapshot.to_record()
     row: dict[str, object] = {
-        COL_TRADE_DATE: pd.Timestamp(date).normalize(),
-        "equity": float(equity),
-        "cash": float(broker.cash),
-        "position_value": float(position_value),
-        "utilization_rate": float(position_value / equity) if equity else 0.0,
+        COL_TRADE_DATE: snapshot_row.pop("trade_date"),
+        **snapshot_row,
         "net_value": float(equity / initial_capital) if initial_capital else np.nan,
         "sum_net_value": float(equity / initial_capital) if initial_capital else np.nan,
         "rebalance": bool(rebalance),
@@ -507,7 +514,7 @@ def _positions_frame(broker: SimpleBroker) -> pd.DataFrame:
 
 def _orders_frame(broker: SimpleBroker) -> pd.DataFrame:
     return (
-        pd.DataFrame([order.__dict__ for order in broker.orders])
+        pd.DataFrame([order.to_intent().to_record() for order in broker.orders])
         if broker.orders
         else pd.DataFrame()
     )
@@ -515,7 +522,7 @@ def _orders_frame(broker: SimpleBroker) -> pd.DataFrame:
 
 def _fills_frame(broker: SimpleBroker) -> pd.DataFrame:
     return (
-        pd.DataFrame([fill.__dict__ for fill in broker.fills])
+        pd.DataFrame([fill.to_event().to_record() for fill in broker.fills])
         if broker.fills
         else pd.DataFrame()
     )

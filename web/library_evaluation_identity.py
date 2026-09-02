@@ -76,6 +76,12 @@ def _resolved_execution_config(
     if not isinstance(raw, dict):
         return {}
     raw.pop("paths", None)
+    panel = raw.get("panel")
+    if isinstance(panel, dict):
+        # The stable PIT manifest identity is attached separately to the
+        # evaluation identity. Absolute snapshot paths must not be identity.
+        for key in ("pit_snapshot_root", "pit_snapshot_id", "pit_snapshot_version"):
+            panel.pop(key, None)
     strategy = raw.get("strategy")
     if isinstance(strategy, dict):
         strategy.pop("module", None)
@@ -169,11 +175,32 @@ def _build_evaluation_identity(
         resolved_config_payload = {}
     resolved_config_hash = _stable_identity_hash(resolved_config_payload)
 
+    data_identity = meta.get("data_identity")
+    if not isinstance(data_identity, Mapping):
+        pit_snapshot = meta.get("pit_snapshot")
+        data_identity = (
+            {"pit_snapshot": pit_snapshot}
+            if isinstance(pit_snapshot, Mapping)
+            else None
+        )
+    if isinstance(data_identity, Mapping):
+        data_manifest_hash = _stable_identity_hash(data_identity)
+        stable_data_identity: dict[str, Any] | None = dict(data_identity)
+    else:
+        data_manifest = meta.get("data_manifest")
+        data_manifest_hash = (
+            _stable_identity_hash(data_manifest)
+            if isinstance(data_manifest, Mapping)
+            else ""
+        )
+        stable_data_identity = None
+
     context_material = {
         "schema": EVALUATION_IDENTITY_SCHEMA_VERSION,
         "effective_window": normalized_effective_window,
         "data_cutoff": data_cutoff,
         "resolved_config": resolved_config_payload,
+        "data_identity_hash": data_manifest_hash,
     }
     context_id = _stable_identity_hash(context_material)
 
@@ -187,12 +214,6 @@ def _build_evaluation_identity(
             "data_hash": run_result.provenance.data_hash,
             "code_hash": run_result.provenance.code_hash,
         }
-    data_manifest = meta.get("data_manifest")
-    data_manifest_hash = (
-        _stable_identity_hash(data_manifest)
-        if isinstance(data_manifest, Mapping)
-        else ""
-    )
     identity_material = {
         "schema": EVALUATION_IDENTITY_SCHEMA_VERSION,
         "context_id": context_id,
@@ -220,6 +241,7 @@ def _build_evaluation_identity(
         "strategy": identity_material["strategy"],
         "provenance": provenance,
         "data_manifest_hash": data_manifest_hash,
+        "data_identity": stable_data_identity,
     }
 
 

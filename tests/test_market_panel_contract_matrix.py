@@ -11,6 +11,7 @@ import pytest
 from core.exceptions import ConfigurationError, DataValidationError
 from data.catalog_paths import validate_sidecar_bundle
 from data import market_panel
+from data.panel_contract import PANEL_CONTRACT, PANEL_SORTED_ATTR
 
 
 pytestmark = pytest.mark.unit
@@ -39,7 +40,7 @@ def _manifest(panel_path: Path, **changes: object) -> Path:
         "max_trade_date": "2024-01-03",
         **changes,
     }
-    path = market_panel._panel_manifest_path(panel_path)
+    path = PANEL_CONTRACT.manifest_path(panel_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload), encoding="utf-8")
     return path
@@ -84,11 +85,11 @@ def test_panel_input_helpers_normalize_deduplicate_chunk_and_validate_cfg() -> N
     with pytest.raises(ConfigurationError, match="显式传入 cfg"):
         market_panel._resolve_cfg(cfg=None)
 
-    assert market_panel._clean_stock_codes([" aaa.sz ", "", "AAA.SZ", None, "bbb.sh"]) == [
+    assert PANEL_CONTRACT.clean_stock_codes([" aaa.sz ", "", "AAA.SZ", None, "bbb.sh"]) == [
         "AAA.SZ",
         "BBB.SH",
     ]
-    assert market_panel._normalize_requested_columns(["ts_code", " amount ", "AMOUNT", ""]) == [
+    assert PANEL_CONTRACT.normalize_requested_columns(["ts_code", " amount ", "AMOUNT", ""]) == [
         "trade_date",
         "stock_code",
         "open",
@@ -158,15 +159,15 @@ def test_sidecar_bundle_validation_rejects_missing_and_tampered_files(tmp_path: 
     with pytest.raises(DataValidationError, match="sidecar 不存在"):
         validate_sidecar_bundle(cfg=_cfg(tmp_path))
 def test_panel_normalization_rejects_bad_keys_and_handles_aliases_and_empty_rows() -> None:
-    assert market_panel._normalize_panel_frame(pd.DataFrame()).empty
+    assert PANEL_CONTRACT.normalize_frame(pd.DataFrame()).empty
     with pytest.raises(DataValidationError, match="缺少列"):
-        market_panel._normalize_panel_frame(pd.DataFrame({"close": [1.0]}))
+        PANEL_CONTRACT.normalize_frame(pd.DataFrame({"close": [1.0]}))
     with pytest.raises(DataValidationError, match="trade_date 无法解析"):
-        market_panel._normalize_panel_frame(
+        PANEL_CONTRACT.normalize_frame(
             pd.DataFrame({"trade_date": ["bad"], "stock_code": ["AAA.SZ"]})
         )
 
-    aliased = market_panel._normalize_panel_frame(
+    aliased = PANEL_CONTRACT.normalize_frame(
         pd.DataFrame(
             {
                 "trade_date": ["20240102"],
@@ -180,7 +181,7 @@ def test_panel_normalization_rejects_bad_keys_and_handles_aliases_and_empty_rows
         {"stock_code": "AAA.SZ", "volume": 100}
     ]
     with pytest.raises(DataValidationError, match="all required OHLCV rows are incomplete"):
-        market_panel._normalize_panel_frame(
+        PANEL_CONTRACT.normalize_frame(
             pd.DataFrame(
                 {
                     "trade_date": ["20240102"],
@@ -203,9 +204,9 @@ def test_panel_normalization_fast_path_keeps_canonical_codes_and_fallback_normal
             "close": [10.0, 10.5],
         }
     )
-    normalized = market_panel._normalize_panel_frame(canonical, copy_frame=False)
+    normalized = PANEL_CONTRACT.normalize_frame(canonical, copy_frame=False)
     assert normalized["stock_code"].tolist() == ["AAA.SZ", "AAA.SZ"]
-    assert normalized.attrs[market_panel._PANEL_SORTED_ATTR] is True
+    assert normalized.attrs[PANEL_SORTED_ATTR] is True
 
     dirty = pd.DataFrame(
         {
@@ -214,7 +215,7 @@ def test_panel_normalization_fast_path_keeps_canonical_codes_and_fallback_normal
             "close": [10.5, 10.0],
         }
     )
-    cleaned = market_panel._normalize_panel_frame(dirty)
+    cleaned = PANEL_CONTRACT.normalize_frame(dirty)
     assert cleaned["stock_code"].tolist() == ["AAA.SZ", "AAA.SZ"]
     assert cleaned["trade_date"].tolist() == [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03")]
 
@@ -239,7 +240,7 @@ def test_panel_manifest_validation_fails_closed(
     panel_path.touch()
     _manifest(panel_path, **changes)
     with pytest.raises(DataValidationError, match=message):
-        market_panel._validate_panel_manifest(
+        PANEL_CONTRACT.validate_manifest(
             panel_path,
             start_date="20240102",
             end_date="20240103",
@@ -263,14 +264,14 @@ def test_panel_manifest_loader_and_path_resolution_classify_corruption(
     ).resolve()
 
     panel_path = tmp_path / "panel.parquet"
-    manifest_path = market_panel._panel_manifest_path(panel_path)
-    assert market_panel._load_panel_manifest(panel_path) is None
+    manifest_path = PANEL_CONTRACT.manifest_path(panel_path)
+    assert PANEL_CONTRACT.load_manifest(panel_path) is None
     manifest_path.write_text("not-json", encoding="utf-8")
     with pytest.raises(DataValidationError, match="无法读取"):
-        market_panel._load_panel_manifest(panel_path)
+        PANEL_CONTRACT.load_manifest(panel_path)
     manifest_path.write_text("[]", encoding="utf-8")
     with pytest.raises(DataValidationError, match="格式无效"):
-        market_panel._load_panel_manifest(panel_path)
+        PANEL_CONTRACT.load_manifest(panel_path)
 
 
 def test_panel_filter_and_pandas_fallback_cover_empty_dates_alias_and_failures(
@@ -278,7 +279,7 @@ def test_panel_filter_and_pandas_fallback_cover_empty_dates_alias_and_failures(
     tmp_path: Path,
 ) -> None:
     empty = pd.DataFrame(columns=["trade_date", "stock_code"])
-    assert market_panel._filter_panel_frame(
+    assert PANEL_CONTRACT.filter_frame(
         empty, stock_codes=[], start_date=None, end_date=None
     ) is empty
     panel = pd.concat(
@@ -286,7 +287,7 @@ def test_panel_filter_and_pandas_fallback_cover_empty_dates_alias_and_failures(
         ignore_index=True,
     )
     panel["trade_date"] = pd.to_datetime(panel["trade_date"])
-    filtered = market_panel._filter_panel_frame(
+    filtered = PANEL_CONTRACT.filter_frame(
         panel,
         stock_codes=["BBB.SZ"],
         start_date="20240103",

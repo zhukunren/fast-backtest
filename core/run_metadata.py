@@ -261,6 +261,63 @@ def _should_collect_data_manifest(*, level: str) -> bool:
     return _truthy(explicit, default=False) if explicit is not None else level == "full"
 
 
+def _pit_snapshot_is_configured(cfg: Any) -> bool:
+    panel_cfg = getattr(cfg, "panel", None)
+    return any(
+        str(value or "").strip()
+        for value in (
+            getattr(panel_cfg, "pit_snapshot_root", ""),
+            getattr(panel_cfg, "pit_snapshot_id", ""),
+            getattr(panel_cfg, "pit_snapshot_version", ""),
+            os.environ.get("PIT_SNAPSHOT_ROOT"),
+            os.environ.get("PIT_SNAPSHOT_ID"),
+            os.environ.get("PIT_SNAPSHOT_VERSION"),
+        )
+    )
+
+
+def _attach_pit_snapshot_metadata(meta: dict[str, Any], cfg: Any) -> None:
+    if not _pit_snapshot_is_configured(cfg):
+        return
+    from core.pit_identity import (
+        pit_snapshot_identity_from_config,
+        stable_pit_snapshot_identity,
+    )
+
+    try:
+        pit_identity = pit_snapshot_identity_from_config(cfg, verify_content=False)
+    except Exception as exc:
+        # Runtime bootstrap owns the fail-closed decision. Keep this early
+        # diagnostic in metadata without masking the original error.
+        meta["pit_snapshot_error"] = str(exc)
+        return
+    if pit_identity is None:
+        return
+
+    stable_identity = stable_pit_snapshot_identity(pit_identity)
+    meta["pit_snapshot"] = stable_identity
+    data_identity: dict[str, Any] = {"pit_snapshot": stable_identity}
+    try:
+        from core.panel_identity import panel_data_identity
+
+        panel_identity = panel_data_identity(cfg, verify_content=False)
+    except Exception as exc:
+        meta["panel_identity_error"] = str(exc)
+    else:
+        data_identity["panel"] = {
+            key: panel_identity.get(key)
+            for key in (
+                "dataset_id",
+                "semantic_fingerprint",
+                "source_config_hash",
+                "content_sha256",
+                "declared_content_sha256",
+            )
+            if panel_identity.get(key)
+        }
+    meta["data_identity"] = data_identity
+
+
 def build_run_metadata(
     cfg,
     *,
@@ -287,6 +344,7 @@ def build_run_metadata(
         "DIAGNOSTICS_MIN_MULTI_START_ROBUST_SCORE", "LOCAL_DATA_DIR", "SAMPLE_DATA_DIR", "DATA_MANIFEST_WRITE",
         "RUN_META_LEVEL", "RUN_META_DATA_MANIFEST", "DATA_MANIFEST_HASH_MAX_MB", "DATA_MANIFEST_ROWS_MAX_MB",
         "DATA_MANIFEST_MAX_FILES", "PRICE_L2_CACHE", "PRICE_L2_CACHE_WRITE", "PRICE_L2_CACHE_DIR", "RUN_META_PRICE_L2_CACHE",
+        "PIT_SNAPSHOT_ROOT", "PIT_SNAPSHOT_ID", "PIT_SNAPSHOT_VERSION",
         "EXPERIMENT_NAME", "EXPERIMENT_TAG", "SUBMISSION_SUITE_CASE", "TUSHARE_TOKEN", "TS_TOKEN", "TC_ENABLE",
         "TC_COMMISSION_RATE", "TC_MIN_COMMISSION", "TC_STAMP_DUTY_RATE", "TC_SLIPPAGE_BPS", "PORTFOLIO_ENGINE",
         "PORTFOLIO_EMPTY_REENTRY_MODE", "PORTFOLIO_SLOT_ASSIGNMENT_MODE", "PORTFOLIO_ENABLE_GROUP_DIVERSIFY",
@@ -311,6 +369,7 @@ def build_run_metadata(
         "env_overrides": _safe_env_snapshot(env_keys),
         "versions": _version_snapshot(),
     }
+    _attach_pit_snapshot_metadata(meta, cfg)
     if git_snapshot is _GIT_SNAPSHOT_UNSET:
         include_git = _truthy(os.environ.get("RUN_META_GIT"), default=meta_level != "minimal")
         meta["git"] = _git_snapshot(Path(cfg.paths.repo_root)) if include_git else None

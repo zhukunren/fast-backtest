@@ -148,9 +148,9 @@ def load_fixed_rebalance_quote_store(
         else:
             frame["stock_code"] = code
         normalized_frames.append(frame)
-    from data.market_panel import _normalize_panel_frame
+    from data.panel_contract import PANEL_CONTRACT
 
-    panel_frame = _normalize_panel_frame(
+    panel_frame = PANEL_CONTRACT.normalize_frame(
         pd.concat(normalized_frames, ignore_index=True)
     )
     return PricePanel.from_frame(panel_frame).quote_store()

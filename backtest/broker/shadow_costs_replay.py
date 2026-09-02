@@ -9,7 +9,7 @@ import pandas as pd
 
 from core.exceptions import DataValidationError
 from trading.lot_rules import buy_qty_step, normalize_buy_qty
-from ..costs import cost_from_config, is_cost_enabled
+from ..costs import calculate_execution_cost, is_cost_enabled
 
 _CASH_TOLERANCE = 1e-9
 _BuyGuard = Callable[[dict[str, Any], int, float], str | None]
@@ -93,13 +93,22 @@ def _partial_fill_costs(fill: dict[str, Any], *, side: str, qty: int, cost_cfg: 
     price = _execution_price(fill)
     if qty <= 0 or price <= 0:
         return None
-    notional = float(qty) * price
-    breakdown = cost_from_config(cost_cfg if is_cost_enabled(cost_cfg) else None, side=side, notional=notional, slippage_cost=0.0)
-    commission = float(breakdown.commission)
-    stamp_tax = float(breakdown.stamp_tax)
-    total_cost = float(breakdown.total)
-    cash_delta = -(notional + total_cost) if side == "buy" else notional - total_cost
-    return cash_delta, commission, stamp_tax, total_cost
+    execution = calculate_execution_cost(
+        price,
+        side=side,
+        qty=qty,
+        cfg=cost_cfg,
+        cost_enabled=is_cost_enabled(cost_cfg),
+        execution_price=price,
+    )
+    if execution is None:
+        return None
+    return (
+        float(execution.cash_delta),
+        float(execution.commission),
+        float(execution.stamp_tax),
+        float(execution.total_cost),
+    )
 
 
 def _max_affordable_buy_qty(

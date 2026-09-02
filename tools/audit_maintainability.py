@@ -17,8 +17,8 @@ DEFAULT_LARGE_FILE_THRESHOLD = 500
 # Exact baseline after the WP-46 orchestration owner split (2026-08-31). The
 # scope is fixed by ``maintainability_scope``; subsequent runs may only reduce
 # these values. Codex strategy production paths remain outside this ratchet.
-LARGE_FILE_COUNT_BUDGET = 37
-LARGE_FILE_LINES_BUDGET = 25_814
+LARGE_FILE_COUNT_BUDGET = 25
+LARGE_FILE_LINES_BUDGET = 17_089
 ACTIVE_SOURCE_ROOTS = {
     "app",
     "backtest",

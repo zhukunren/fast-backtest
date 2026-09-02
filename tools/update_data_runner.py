@@ -1,4 +1,4 @@
-"""Per-symbol orchestration and CLI for :mod:`tools.updata_data`."""
+"""Per-symbol orchestration and CLI for :mod:`tools.update_data`."""
 from __future__ import annotations
 
 import argparse

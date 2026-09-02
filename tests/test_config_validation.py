@@ -12,7 +12,6 @@ if str(ROOT) not in sys.path:
 from backtest.engines import ENGINE_REGISTRY
 from backtest.force_close import resolve_force_close_mode
 from core.config_validator import validate_config as _validate_config
-from core.exceptions import DataValidationError
 
 
 pytestmark = pytest.mark.unit
@@ -280,34 +279,27 @@ def test_validate_config_rejects_noncausal_fixed_rebalance_execution_columns(
     _assert_contains(errors, f"fixed_rebalance.{field_name} invalid: expected open/close")
 
 
-def test_validate_config_warns_on_force_close_mode_force():
+def test_validate_config_rejects_non_mark_to_market_mode():
     cfg = _make_cfg()
     cfg.portfolio.engine = "broker"
     cfg.portfolio.empty_reentry_mode = "fill_all"
     cfg.portfolio.slot_assignment_mode = "fixed"
     cfg.portfolio.group_cap_fallback = "relax"
-    cfg.portfolio.force_close_mode = "force"
+    cfg.portfolio.force_close_mode = "close_at_end"
     cfg.portfolio.max_per_group_per_day = 0
     cfg.portfolio.initial_capital = 1000000
     cfg.portfolio.cash_buffer_pct = 0.0
     cfg.portfolio.max_gross_exposure = 1.0
     cfg.portfolio.max_single_position_pct = 1.0
 
-    _errors, warnings = validate_config(cfg)
+    errors, warnings = validate_config(cfg)
 
-    _assert_contains(warnings, "portfolio.force_close_mode=force bypasses window-end tradability checks")
-
-
-@pytest.mark.parametrize("mode", ["mark", "mtm", "none", "strict", "tradable", "mark-to-market"])
-def test_force_close_mode_rejects_retired_aliases(mode: str) -> None:
-    cfg = SimpleNamespace(portfolio=SimpleNamespace(force_close_mode=mode))
-
-    with pytest.raises(DataValidationError, match="portfolio.force_close_mode invalid"):
-        resolve_force_close_mode(cfg)
+    _assert_contains(errors, "portfolio.force_close_mode invalid")
+    assert not any("force_close_mode" in str(item) for item in warnings)
 
 
-def test_force_close_mode_keeps_explicit_lightweight_default() -> None:
-    assert resolve_force_close_mode(SimpleNamespace(portfolio=SimpleNamespace())) == "force"
+def test_force_close_mode_defaults_to_mark_to_market() -> None:
+    assert resolve_force_close_mode(SimpleNamespace(portfolio=SimpleNamespace())) == "mark_to_market"
 
 
 def test_validate_config_rejects_signal_close_buy_for_after_close_signal():

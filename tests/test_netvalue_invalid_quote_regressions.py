@@ -26,7 +26,6 @@ pytestmark = pytest.mark.unit
 @contextmanager
 def _with_env(**overrides: str):
     defaults = {
-        "FAST_PIPELINE": "1",
         "RUN_QUIET": "1",
         "CLEAR_OUTPUTS": "0",
         "PORTFOLIO_ENGINE": "slot",
@@ -125,11 +124,7 @@ def test_slot_invalid_window_close_marks_to_last_valid_price_without_forced_sale
     assert float(out["equity"].iloc[-1]) == pytest.approx(120.0)
     assert float(out["net_value"].iloc[-1]) == pytest.approx(1.2)
     assert result.fills_df[result.fills_df["side"] == "sell"].empty
-    final_order = result.orders_df.iloc[-1]
-    assert final_order["side"] == "sell"
-    assert final_order["status"] == "skipped"
-    assert final_order["reason"] == "invalid_price"
-    assert int(final_order["filled_qty"]) == 0
+    assert result.orders_df[result.orders_df["side"] == "sell"].empty
 
 
 @pytest.mark.parametrize("invalid_open", [0.0, -1.0, np.nan], ids=["zero", "negative", "nan"])

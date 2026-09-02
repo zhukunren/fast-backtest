@@ -130,6 +130,23 @@ def test_default_paths_discover_sorted_multi_strategy_comparison_outputs(
     assert discovered == [first.relative_to(tmp_path), second.relative_to(tmp_path)]
 
 
+def test_default_paths_discover_sorted_agent_strategy_run_outputs(tmp_path, monkeypatch):
+    first = tmp_path / "output" / "agent_strategy_runs" / "a_run" / "runtime" / "signal_data" / "merged_signals.csv"
+    second = tmp_path / "output" / "agent_strategy_runs" / "B_run" / "runtime" / "signal_data" / "merged_signals.csv"
+    for path in (second, first):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("trade_date,stock_code\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+    discovered = [
+        path
+        for path in _candidate_default_paths()
+        if path.parts[:2] == ("output", "agent_strategy_runs")
+    ]
+
+    assert discovered == [first.relative_to(tmp_path), second.relative_to(tmp_path)]
+
+
 def test_resolve_input_path_reports_all_auto_candidates_when_missing(tmp_path, monkeypatch):
     missing_primary = tmp_path / "output" / "pipeline" / "signal_data" / "merged_signals.csv"
     missing_compare = tmp_path / "output" / "_compare_results" / "current" / "merged_signals.csv"

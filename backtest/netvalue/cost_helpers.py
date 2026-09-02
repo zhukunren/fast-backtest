@@ -5,28 +5,20 @@ import numpy as np
 
 from core.constants import FLOAT_TOLERANCE
 from core.exceptions import ConfigurationError
-from trading.lot_rules import buy_qty_step, normalize_buy_qty
+from trading.lot_rules import normalize_buy_qty
 
-from ..costs import cost_from_config, get_tc, is_cost_enabled
+from ..costs import (
+    calculate_execution_cost,
+    legacy_cost_rate,
+    max_affordable_execution,
+)
 
 
 def _trade_cost_rates_from_config(cfg) -> tuple[float, float]:
-    tc = get_tc(cfg)
-    if not is_cost_enabled(cfg):
-        return 0.0, 0.0
-
-    buy_rate = 0.0
-    sell_rate = 0.0
-    if bool(getattr(tc, "include_buy_commission", True)):
-        buy_rate += float(getattr(tc, "commission_rate", 0.0))
-    if bool(getattr(tc, "include_sell_commission", True)):
-        sell_rate += float(getattr(tc, "commission_rate", 0.0))
-    sell_rate += float(getattr(tc, "stamp_duty_rate", 0.0))
-    slippage_rate = float(getattr(tc, "slippage_bps", 0.0)) / 10000.0
-    if slippage_rate > 0:
-        buy_rate += slippage_rate
-        sell_rate += slippage_rate
-    return buy_rate, sell_rate
+    return (
+        legacy_cost_rate(cfg, side="buy"),
+        legacy_cost_rate(cfg, side="sell"),
+    )
 
 
 def _require_portfolio_fraction(value: object, *, name: str) -> float:
@@ -72,21 +64,23 @@ def _calc_order_costs(
     if qty <= 0:
         return 0.0, 0.0, 0.0, 0.0, 0.0
 
-    notional = qty * exec_price
-    if side == "buy":
-        slippage_cost = max(exec_price - raw_price, 0.0) * qty
-    else:
-        slippage_cost = max(raw_price - exec_price, 0.0) * qty
-
-    commission = 0.0
-    stamp_tax = 0.0
-    total_cost = 0.0
-    if cost_enabled:
-        breakdown = cost_from_config(cfg, side=side, notional=notional, slippage_cost=0.0)
-        commission = breakdown.commission
-        stamp_tax = breakdown.stamp_tax
-        total_cost = breakdown.total
-    return notional, slippage_cost, commission, stamp_tax, total_cost
+    execution = calculate_execution_cost(
+        raw_price,
+        side=side,
+        qty=qty,
+        cfg=cfg,
+        cost_enabled=cost_enabled,
+        execution_price=exec_price,
+    )
+    if execution is None:
+        return 0.0, 0.0, 0.0, 0.0, 0.0
+    return (
+        float(execution.notional),
+        float(execution.slippage_cost),
+        float(execution.commission),
+        float(execution.stamp_tax),
+        float(execution.total_cost),
+    )
 
 
 def _max_affordable_buy_qty(
@@ -104,28 +98,22 @@ def _max_affordable_buy_qty(
     if cash <= FLOAT_TOLERANCE or qty_limit <= 0 or exec_price <= FLOAT_TOLERANCE:
         return 0, 0.0, 0.0, 0.0, 0.0, 0.0
 
-    best_qty = 0
-    best_tuple = (0.0, 0.0, 0.0, 0.0, 0.0)
-    left = 1
-    step = buy_qty_step(stock_code, lot_size=lot_size)
-    right = qty_limit // step
-    while left <= right:
-        mid = (left + right) // 2
-        qty = normalize_buy_qty(stock_code, mid * step, lot_size=lot_size)
-        order_tuple = _calc_order_costs(
-            qty=qty,
-            exec_price=exec_price,
-            raw_price=open_price,
-            side="buy",
-            cfg=cfg,
-            cost_enabled=cost_enabled,
-        )
-        needed = order_tuple[0] + order_tuple[4]
-        if needed <= cash + FLOAT_TOLERANCE:
-            best_qty = qty
-            best_tuple = order_tuple
-            left = mid + 1
-        else:
-            right = mid - 1
-
-    return (best_qty, *best_tuple)
+    execution = max_affordable_execution(
+        cash=cash,
+        qty_limit=qty_limit,
+        lot_size=lot_size,
+        raw_price=open_price,
+        cfg=cfg,
+        stock_code=stock_code,
+        cost_enabled=cost_enabled,
+    )
+    if execution is None:
+        return 0, 0.0, 0.0, 0.0, 0.0, 0.0
+    return (
+        int(execution.qty),
+        float(execution.notional),
+        float(execution.slippage_cost),
+        float(execution.commission),
+        float(execution.stamp_tax),
+        float(execution.total_cost),
+    )

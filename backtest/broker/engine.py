@@ -6,7 +6,7 @@ import math
 from typing import Dict, Literal, Optional
 
 from .order import Order, Fill, Position
-from ..costs import cost_from_config, is_cost_enabled, get_tc
+from ..costs import calculate_execution_cost
 from trading.lot_rules import normalize_sell_qty
 from .buy_execution import (
     BuyOrderDecision,
@@ -15,7 +15,6 @@ from .buy_execution import (
     prepare_buy_execution,
 )
 from .engine_primitives import (
-    execution_price as _execution_price,
     finite_positive_price as _finite_positive_price,
     finite_sum as _finite_sum,
 )
@@ -95,6 +94,9 @@ class SimpleBroker:
                 price=_finite_positive_price(price) or math.nan,
                 status="skipped",
                 reason=str(reason or ""),
+                requested_qty=requested_qty,
+                filled_qty=0,
+                remaining_qty=requested_qty,
             )
         )
 
@@ -182,6 +184,9 @@ class SimpleBroker:
                 price=decision.price,
                 status=decision.status,
                 reason=decision.reason,
+                requested_qty=decision.qty,
+                filled_qty=0,
+                remaining_qty=decision.qty,
             )
         )
 
@@ -192,15 +197,20 @@ class SimpleBroker:
         prepared: PreparedBuy,
     ) -> Fill:
         order_id = self._next_order_id()
+        requested_qty = int(prepared.requested_qty or prepared.qty)
         self._record_order(
             Order(
                 order_id=order_id,
                 trade_date=trade_date,
                 stock_code=stock_code,
                 side="buy",
-                qty=prepared.qty,
+                qty=requested_qty,
                 price=prepared.exec_price,
                 status="filled",
+                reason=("partial_fill" if prepared.qty < requested_qty else ""),
+                requested_qty=requested_qty,
+                filled_qty=int(prepared.qty),
+                remaining_qty=max(requested_qty - int(prepared.qty), 0),
             )
         )
         self.cash = float(math.fsum([float(self.cash), -prepared.cash_required]))
@@ -235,6 +245,8 @@ class SimpleBroker:
             slippage_cost=prepared.slippage_cost,
             total_cost=prepared.total_cost,
             cash_delta=-prepared.cash_required,
+            requested_qty=requested_qty,
+            raw_price=prepared.raw_price,
         )
         self._record_fill(fill)
         return fill
@@ -264,6 +276,9 @@ class SimpleBroker:
                     price=raw_price,
                     status="skipped",
                     reason="no_position",
+                    requested_qty=0,
+                    filled_qty=0,
+                    remaining_qty=0,
                 )
             )
             return None
@@ -278,31 +293,20 @@ class SimpleBroker:
         if qty_to_sell <= 0:
             return None
 
-        tc = get_tc(self.cost_cfg)
-        slippage_bps = getattr(tc, "slippage_bps", None) if is_cost_enabled(self.cost_cfg) else 0.0
-        exec_price = _execution_price(raw_price, side="sell", slippage_bps=slippage_bps)
-        notional = float(qty_to_sell) * float(exec_price)
-        slippage_cost = max(raw_price - exec_price, 0.0) * qty_to_sell
-        if not math.isfinite(notional) or notional <= 0:
+        execution = calculate_execution_cost(
+            raw_price,
+            side="sell",
+            qty=qty_to_sell,
+            cfg=self.cost_cfg,
+        )
+        if execution is None:
             return None
-
-        total_cost = 0.0
-        commission = 0.0
-        stamp_tax = 0.0
-        if is_cost_enabled(self.cost_cfg):
-            breakdown = cost_from_config(
-                self.cost_cfg,
-                side="sell",
-                notional=notional,
-                slippage_cost=0.0,
-            )
-            commission = breakdown.commission
-            stamp_tax = breakdown.stamp_tax
-            total_cost = breakdown.total
-        else:
-            total_cost = 0.0
-
-        proceeds = _finite_sum(float(notional), -float(total_cost))
+        exec_price = float(execution.execution_price)
+        commission = float(execution.commission)
+        stamp_tax = float(execution.stamp_tax)
+        slippage_cost = float(execution.slippage_cost)
+        total_cost = float(execution.total_cost)
+        proceeds = _finite_sum(float(execution.cash_delta))
         if proceeds is None:
             return None
         updated_cash = _finite_sum(float(self.cash), proceeds)
@@ -318,6 +322,10 @@ class SimpleBroker:
                 qty=qty_to_sell,
                 price=float(exec_price),
                 status="filled",
+                requested_qty=qty_to_sell,
+                filled_qty=qty_to_sell,
+                remaining_qty=0,
+                note=str(note or ""),
             )
         )
         self.cash = updated_cash
@@ -340,6 +348,8 @@ class SimpleBroker:
             total_cost=float(total_cost),
             cash_delta=float(proceeds),
             note=str(note or ""),
+            requested_qty=qty_to_sell,
+            raw_price=raw_price,
         )
         self._record_fill(fill)
         return fill

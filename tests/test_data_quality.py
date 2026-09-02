@@ -6,7 +6,12 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from core.data_quality import audit_panel_manifest_payload, check_point_in_time_frame, check_price_frame_quality
+from core.data_quality import (
+    audit_panel_manifest_payload,
+    check_point_in_time_frame,
+    check_price_frame_quality,
+)
+from core.pit_data_quality import check_pit_dataset_frame
 from core.data_quality import write_data_quality_report
 
 
@@ -81,6 +86,48 @@ def test_check_point_in_time_frame_rejects_future_available_at() -> None:
 
     assert report.ok is False
     assert any(issue.code == "future_available_at" for issue in report.issues)
+
+
+def test_check_pit_dataset_frame_accepts_revisions_and_open_intervals() -> None:
+    report = check_pit_dataset_frame(
+        pd.DataFrame(
+            {
+                "stock_code": ["AAA.SZ", "AAA.SZ"],
+                "effective_from": ["2024-01-01", "2024-01-01"],
+                "effective_to": ["2024-01-31", "2024-01-31"],
+                "available_at": ["2024-01-02", "2024-01-05"],
+                "industry": ["old", "new"],
+            }
+        ),
+        source="industry",
+    )
+
+    assert report.ok is True
+    assert not report.issues
+
+
+def test_check_pit_dataset_frame_reports_order_duplicate_interval_and_future_errors() -> None:
+    frame = pd.DataFrame(
+        {
+            "stock_code": ["AAA.SZ", "AAA.SZ", "BBB.SZ"],
+            "effective_from": ["2024-01-05", "2024-01-02", "2024-01-03"],
+            "effective_to": ["2024-01-01", "2024-01-04", "2024-01-03"],
+            "available_at": ["2024-01-06", "2024-01-02", "2024-01-04"],
+            "trade_date": ["2024-01-05", "2024-01-02", "2024-01-03"],
+            "industry": ["bad", "ok", "future"],
+        }
+    )
+    duplicated = pd.concat([frame, frame.iloc[[1]]], ignore_index=True)
+
+    report = check_pit_dataset_frame(
+        duplicated,
+        source="industry",
+        trade_date_col="trade_date",
+    )
+    codes = {issue.code for issue in report.issues}
+
+    assert report.ok is False
+    assert {"pit_rows_not_sorted", "duplicate_pit_key", "invalid_effective_interval", "future_available_at"} <= codes
 
 
 def test_audit_panel_manifest_payload_checks_hash_and_symbol_coverage_warnings() -> None:

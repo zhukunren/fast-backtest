@@ -1,5 +1,9 @@
 # Evaluated V1 Research Snapshot
 
+> Historical release record: the snapshot builder, audit runner, paper-experiment runners, and focused paper
+> tests were part of the immutable evaluated release but were retired from the current checkout on 2026-09-01.
+> The release archive, not the current source tree, is the executable reproduction boundary described here.
+
 The SoftwareX release must identify the software actually evaluated in the article. The former standalone alpha package has been retired; the complete workspace is the paper artifact and cannot be split into a second package surface.
 
 ## Required contents
@@ -7,7 +11,8 @@ The SoftwareX release must identify the software actually evaluated in the artic
 - V1 runtime source needed by `tools/codex_strategy.py backtest`: `app`, `backtest`, `config`, `core`, `data`, `runtime_lifecycle`, `strategies`, `strategy_library`, and `trading`.
 - Canonical command and its direct tooling dependencies under `tools/`.
 - The original first-passage rule module and all six terminal modules from the open-ended campaign.
-- Paper experiment runners, workers, frozen protocols, the timestamped open-ended amendment, both workflow audits, and focused tests.
+- The generated paper reports, frozen protocol records, timestamped amendment, workflow audit results, and
+  focused-test results retained in the immutable release archive.
 - Non-sensitive longitudinal trace; the six-task bundle of 28 candidate sources/summaries, six terminal identities, and six sealed records; privacy-preserving workflow audit; excluded feedback-experiment audit; replay, sensitivity, contract, parity/performance, and scaling reports.
 - Manuscript source, supplement, figures, figure-generation code, release notes, environment/dependency metadata, and a SHA-256 file manifest.
 - The staged independent protocol under `docs/paper_submission/`, an identical root `REPRODUCING.md`, and a cache-disabled local-price GitHub Actions workflow that receives a configured TuShare token.
@@ -28,7 +33,8 @@ The release must document the panel schema, date span, row/security counts, acqu
 
 ## Release gate
 
-1. Commit the reviewed manuscript, source, tools, protocols, tests, and release metadata.
+1. Commit the reviewed manuscript, source, active tools, and release metadata; historical experiment inputs
+   and reports belong to the immutable release archive.
 2. Start from a clean commit and run the full V1 release audit and quality gate.
 3. Export only the declared research-snapshot surface and add the non-sensitive ignored reports deliberately.
 4. Run secret, path, license, and manifest audits on the exported tree.

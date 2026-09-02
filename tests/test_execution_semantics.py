@@ -151,7 +151,7 @@ def test_shift_t1_ignored_for_next_open() -> None:
     assert pd.Timestamp(got_exit) == pd.Timestamp(expected_exit), "next_open should not double-shift sell"
 
 
-def test_signal_close_entry_uses_signal_day_close_and_can_finalize_at_end() -> None:
+def test_signal_close_entry_uses_signal_day_close_and_marks_at_end() -> None:
     dates = pd.date_range("2024-01-01", periods=4, freq="D")
     df = pd.DataFrame(
         {
@@ -172,11 +172,7 @@ def test_signal_close_entry_uses_signal_day_close_and_can_finalize_at_end() -> N
 
     trades = build_trades_from_signals(df, stock_code="TEST", execution_policy=policy)
 
-    assert len(trades) == 1
-    assert pd.Timestamp(trades["买入日"].iloc[0]) == pd.Timestamp(dates[1])
-    assert np.isclose(float(trades["买入价"].iloc[0]), 11.5, atol=1e-12, rtol=0.0)
-    assert pd.Timestamp(trades["卖出日"].iloc[0]) == pd.Timestamp(dates[-1])
-    assert np.isclose(float(trades["卖出价"].iloc[0]), 13.5, atol=1e-12, rtol=0.0)
+    assert trades.empty
 
 
 def test_signal_close_entry_updates_equity_from_signal_day_position() -> None:
@@ -312,7 +308,7 @@ def test_stop_loss_trade_builder_respects_non_intraday_sell_shift() -> None:
     assert np.isclose(float(trades["盈亏"].iloc[0]), 12.0 / 11.0 - 1.0, atol=1e-12, rtol=0.0)
 
 
-def test_terminal_signal_close_same_bar_exit_emits_sell_exec() -> None:
+def test_terminal_signal_close_same_bar_exit_is_kept_open_for_t1() -> None:
     dates = pd.date_range("2024-01-01", periods=2, freq="D")
     df = pd.DataFrame(
         {
@@ -332,15 +328,11 @@ def test_terminal_signal_close_same_bar_exit_emits_sell_exec() -> None:
     trades = build_trades_from_signals(df, stock_code="TEST", execution_policy=policy)
     nv = add_position_and_returns_close(df, execution_policy=policy, cfg=_cfg_without_costs())
 
-    expected_return = 12.0 / 11.0 - 1.0
-    assert len(trades) == 1
-    assert pd.Timestamp(trades["买入日"].iloc[0]) == pd.Timestamp(dates[-1])
-    assert pd.Timestamp(trades["卖出日"].iloc[0]) == pd.Timestamp(dates[-1])
-    assert int(nv["position"].iloc[-1]) == 0
+    assert trades.empty
+    assert int(nv["position"].iloc[-1]) == 1
     assert np.isclose(float(nv["buy_price"].iloc[-1]), 11.0, atol=1e-12, rtol=0.0)
-    assert np.isclose(float(nv["sell_price"].iloc[-1]), 12.0, atol=1e-12, rtol=0.0)
-    assert np.isclose(float(nv["daily_return"].iloc[-1]), expected_return, atol=1e-12, rtol=0.0)
-    assert np.isclose(float(nv["trade_return"].iloc[-1]), expected_return, atol=1e-12, rtol=0.0)
+    assert pd.isna(nv["sell_price"].iloc[-1])
+    assert pd.isna(nv["trade_return"].iloc[-1])
 
 
 def test_signal_close_entry_day_exit_still_defers_when_flat_before_row() -> None:
@@ -408,12 +400,12 @@ def main() -> int:
         test_t1_shift_avoids_same_day_conflict()
         test_signal_close_exit_same_day()
         test_shift_t1_ignored_for_next_open()
-        test_signal_close_entry_uses_signal_day_close_and_can_finalize_at_end()
+        test_signal_close_entry_uses_signal_day_close_and_marks_at_end()
         test_signal_close_entry_updates_equity_from_signal_day_position()
         test_resolve_trade_flags_from_frames_unifies_direction_and_explicit_flags()
         test_build_trades_from_signals_accepts_explicit_flags_without_direction()
         test_stop_loss_trade_builder_respects_non_intraday_sell_shift()
-        test_terminal_signal_close_same_bar_exit_emits_sell_exec()
+        test_terminal_signal_close_same_bar_exit_is_kept_open_for_t1()
         test_signal_close_entry_day_exit_still_defers_when_flat_before_row()
         test_signal_close_exit_while_holding_does_not_shift_to_next_symbol()
         print("[OK] execution semantics")

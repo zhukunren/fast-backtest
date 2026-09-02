@@ -71,39 +71,8 @@ python tools/verify_changed.py --execute
   runtime 专项测试、结构化 backtest 工具产物和 offline 引擎链，防止未来版本降低作者生产能力。
 - `tools/factor_research_gate.py`：固定检查候选 factor runtime 的合同、作者入口和 token-free benchmark；
   不接生产组合根，也不更新性能基线。
-- `tools/strategy_migration_digest.py`：冻结/比较单个策略的 `features`、`market`、`raw_signal`、`topn`
-  JSON 阶段快照；只处理显式离线输入。
-- `tools/strategy_migration_matrix.py`：默认用 AST inventory 枚举 `web/strategy_library` 的 27 个 Web owner，
-  冻结 source/config/run identity 和迁移状态；根 `strategy_library` owner 不进入默认 S8 matrix。run identity
-  按 owner 逐条保存，`bind` 要求外部 identity map 与 owner 集合精确一致，并比较 owner 覆盖、阶段 digest
-  与 financial digest；Web matrix 固定写入 `scope=web_strategy_library`，scope 混入根 owner 会被拒绝；
-  `inventory_only`、`pending` 或 `captured` 不代表迁移等价完成。
-  `audit --require-complete` 会在任一 identity、阶段 digest、financial digest 或 equivalent status 缺失时非零退出。
-- `tools/strategy_migration_identity_map.py`：从 inventory 生成逐 owner 的空 identity map 模板；不读取或推断
-  数据、窗口、引擎或阈值，也不产生冻结证据。
-- `tools/strategy_migration_evidence.py`：校验并登记单 owner 的 stage manifest 与 canonical financial
-  manifest；只产生 `captured` 状态，不自动产生 `equivalent` 证据。
-- `tools/strategy_migration_capture.py`：只对 embedded fixture 的显式 stock-local module 生成 stage/financial
-  captured bundle；重复 capture 必须产生相同 digest；指数/板块/market-source 依赖策略不静默降级，不更新
-  生产路径、不替代真实数据或 paired equivalence evidence。
-- `tools/strategy_migration_capture_batch.py`：范围外 root stock-local 诊断工具；不进入默认 Web matrix，也不
-  合成行情字段。
-- `tools/strategy_migration_index_fixture.py`：冻结真实 AkShare index bars 到临时 auxiliary data dir，并写入
-  provider、窗口、代码和文件 hash；不生成 synthetic index 数据。
-- `tools/strategy_migration_local_capture.py` / `tools/strategy_migration_local_capture_batch.py`：在显式真实
-  Parquet panel/sidecar/auxiliary profile 上捕获 Web stock-local、market-feature 和 index-timing owner；
-  当前 Web-only batch 已完成 `27 captured / 0 blocked / 0 pending`，并已由 typed runtime pair 升级为
-  `27 equivalent / 0 blocked / 0 pending`。
-- `tools/strategy_migration_web_pair.py`：用相同真实输入、Web `config.ini` 和 V1 execution contract 比较
-  retired root implementation 与 Web canonical owner；当前 27 个 owner 的四阶段和 financial digest 全部
-  一致，`source_equivalence=true`。这证明源码归属迁移；`strategy_migration_web_runtime_pair.py` 另行
-  证明 27 个 Web typed runtime owner 的 stage/financial digest exact 一致。
-- `tools/strategy_migration_web_runtime_pair.py`：比较接线前 Web V1 runtime 与 typed Web
-  `FeaturePlan -> DecisionProgram` runtime 的 27-owner stage/financial digest；当前已全量 exact，并由
-  `strategy_migration_equivalence.py` 升级 candidate matrix 为 `equivalent`。
-- `tools/strategy_migration_equivalence.py`：校验同 scope/owner set/run identity 的 exact pair report，并将
-  candidate matrix 升级为 `equivalent`；不会自行生成或修改 digest。
-- `tools/strategy_migration_mode_capture.py`：single/fixed-rebalance 的范围外诊断工具，不进入本轮 Web matrix。
+- S8 Web 策略迁移已完成，27 个 Web owner 的 typed runtime 和 financial digest 均通过等价审计；迁移证据
+  工具已退役，当前 owner 合同由 Web panel/runtime 回归测试维护。
 
 ```powershell
 python tools/audit_full_release.py
@@ -135,8 +104,6 @@ python tools/validate_full_gate_report.py "output/tools/full_quality_gate/local-
 
 - `tools/output_gc.py paths`：解析 `.cache/jshs` 与 `.tmp/jshs` 的共享路径；可用
   `JSHS_CACHE_ROOT`、`JSHS_TMP_ROOT` 覆盖。
-- `tools/output_gc.py migrate`：盘点旧 `paper_models`、文档 QA 依赖、formal/public/comparison
-  工作区和旧 per-run `.worker_cache`；默认排除论文/发布研究证据。
 - `tools/output_gc.py prune`：盘点过期临时工作区、显式源码包白名单内嵌套的 pytest/build/cache 目录和
   `.incomplete/.partial/.tmp` 缓存文件；`web/data` 证据与链接不递归触碰，`perf_smoke` 的逐次 scratch
   位于 `.tmp/jshs/perf-smoke`。
@@ -148,7 +115,6 @@ python tools/validate_full_gate_report.py "output/tools/full_quality_gate/local-
 
 ```powershell
 python tools/output_gc.py paths
-python tools/output_gc.py migrate --older-than-hours 24
 python tools/output_gc.py prune --older-than-hours 168
 python tools/manage_panel_snapshots.py freeze --panel data/panel_cache/stock_daily.parquet --snapshot-root data/panel_snapshots
 python tools/manage_panel_snapshots.py inspect --snapshot-root data/panel_snapshots
@@ -156,7 +122,7 @@ python tools/manage_panel_snapshots.py inspect --snapshot-root data/panel_snapsh
 python tools/output_gc.py logs --retention-days 30
 ```
 
-`migrate`、`prune` 均默认 dry-run；检查 JSON 后才显式追加 `--apply`。`PIN`、`ACTIVE`、新近路径、
+`prune` 默认 dry-run；检查 JSON 后才显式追加 `--apply`。`PIN`、`ACTIVE`、新近路径、
 链接和冲突目标会被保护。`output/` 保留明确命名的运行/审计证据；可重建依赖进入 `.cache`，可丢弃
 worktree 和 scratch 进入 `.tmp`，非 run 运维日志进入 `output/logs`。三个根分别可用
 `JSHS_CACHE_ROOT`、`JSHS_TMP_ROOT`、`JSHS_LOG_ROOT` 覆盖。
@@ -207,15 +173,10 @@ python tools/smoke_full_public_repo.py
 - `tools/profile_backtest.py`：结构化 profile JSON。
 - `tools/performance_budget.py`：对比 baseline 或预算。
 - `tools/run_long_window_validation.py`：真实数据长窗口 profile 和可选预算门禁包装。
-- `tools/benchmark_v1_panel_native.py`：S9 最小验证入口。`correctness` 只比较固定 P1/P4 的 canonical
-  financial digest，不采集性能；`mini-performance` 在同一 P1/P4 范围内做最多 1 次 warmup + 3 次交替 pair，
-  只检查 digest 相同且性能不回退，使用既有单 case `1.03` no-regression budget。`paired` 仍保留为更重的
-  扩展 A/B 协议，不是日常默认门禁。`tools/benchmark_v1_financial_digest.py` 独立拥有 canonical financial
-  digest schema v1、二进制编码和首差异定位，CLI 仍只通过前者暴露。
 - `tools/benchmark_quant_runtime.py`：运行候选因子 workload 的 synthetic digest 和耗时诊断；S0 冻结前
   不构成正式性能证据，不读取或更新 canonical baseline。
-- `tools/strategy_migration_digest.py` / `tools/strategy_migration_matrix.py`：S8 离线 owner 与阶段证据
-  工具，不执行策略、不启动回测、不提供生产 feature flag、shadow 或 fallback。
+- `tools/benchmarks/v1_panel_native/`：历史 panel-native 验收的冻结输入，仅作为已归档证据来源保留；当前
+  checkout 不再提供对应的重放或比较 runner。
 - `tools/audit_maintainability.py`：1200 行硬红线和 500 行存量大文件的数量/总行数棘轮。
 - `tools/audit_complexity.py`：30 复杂度硬红线和 15 以上存量热点棘轮；覆盖 tracked/untracked 活动源码范围。
 
@@ -226,54 +187,14 @@ python tools/hotpath_smoke.py --update-baseline  # 仅在明确重冻结完整 c
 python tools/profile_backtest.py --case offline_smoke --json-out output/tools/profile/offline_smoke.json
 python tools/performance_budget.py --report output/tools/profile/offline_smoke.json --budget docs/validation/performance_budget.example.json
 python tools/run_long_window_validation.py --case mysql_real --start-date 20240101 --end-date 20251231 --stock-limit 500
-python tools/benchmark_v1_panel_native.py verify-inputs
-python tools/benchmark_v1_panel_native.py candidate --cases P0 --warmups 0 --repeats 1
-python tools/benchmark_v1_panel_native.py correctness `
-  --baseline-worktree <baseline-clean-worktree> `
-  --candidate-worktree <candidate-clean-worktree> `
-  --cases P1,P4
-python tools/benchmark_v1_panel_native.py mini-performance `
-  --baseline-worktree <baseline-clean-worktree> `
-  --candidate-worktree <candidate-clean-worktree> `
-  --cases P1,P4 --warmups 1 --pairs 3
 python tools/audit_maintainability.py
 python tools/audit_complexity.py
 ```
 
-`candidate` 永远写出 `formal_eligible=false`，只验证当前实现、阶段计时、完整子进程树 peak RSS 和 digest
-生成。最小验证固定 P1/P4：`correctness` 只做 canonical financial digest 对比，`mini-performance` 只做
-digest 相同且性能不回退的检查；更重的正式协议仍保留为扩展项，不作为日常门禁。两个路径必须是独立 clean
-worktree，任一 dirty 状态、输入/source hash 变化或 digest 差异都会 fail closed：
 
-```powershell
-python tools/benchmark_v1_panel_native.py paired `
-  --baseline-worktree <baseline-clean-worktree> `
-  --candidate-worktree <candidate-clean-worktree>
-python tools/benchmark_v1_panel_native.py compare-digests `
-  --baseline <baseline-manifest.json> `
-  --candidate <candidate-manifest.json>
-```
-
-固定输入位于 `tools/benchmarks/v1_panel_native/`。正式验收阈值、计时边界和 bootstrap 定义见
-`docs/archive/V1_PANEL_NATIVE_PERFORMANCE_BREAKING_REFACTOR_PLAN_2026-08-05.md` 第 12 节；单次
-candidate、S9 correctness/mini audit 或 smoke 不能替代该协议。S9 两个 bounded 命令的 JSON 报告始终
-同时记录 `correctness_equal`、`performance_no_regression`、`valid`、`passed`；其中 `correctness` 的性能字段
-为 `null`，`mini-performance` 仅用既有 `1.03` no-regression budget。
-
-`verify-inputs` 始终读取并 SHA-256 校验冻结 panel、原始 manifest 和其他固定输入，且交叉检查
-manifest 声明的 `file_sha256` 及 schema-v3 的四个稳定 identity 字段。日常回测只读取 manifest 的稳定身份，不执行这次全文件扫描。采用新
-panel 时不得手工改旧 hash；必须先冻结 immutable snapshot，再明确执行下面的 `freeze-inputs` 入口，
-由维护者审阅 spec/input diff 后在两个 clean worktree 上生成新的 evidence：
-
-```powershell
-python tools/benchmark_v1_panel_native.py freeze-inputs `
-  --source-compiled-plan <compiled-plan.json> `
-  --panel-path <frozen-panel.parquet>
-```
-
-`parquet` 是唯一 canonical panel source；`summary_table` 和 `auto` 不再是运行时入口，也没有
-兼容回退。需要数据库数据时先用 builder 生成 Parquet，再把该文件冻结为 evidence。原冻结 panel
-当前不能从 Git 历史恢复；若使用新 panel，必须建立新的 evidence series。
+正式 panel-native 配对验收和论文实验 runner 已从当前源码退役。既有报告、输入快照和论文稿件仍作为
+历史发布证据保存，但不能用当前 checkout 重新生成；新的性能检查统一使用 `perf_smoke.py`、
+`hotpath_smoke.py` 和结构化 profile 工具。
 
 CI 与发布 workflow 通过 `constraints-ci.txt` 固定依赖证据环境。普通用户安装仍使用 `requirements.txt`/`pyproject.toml` 的兼容下界；复现 CI 时追加 `-c constraints-ci.txt`。
 
@@ -292,6 +213,7 @@ python tools/data_quality_audit.py --target local-source
 python tools/data_quality_audit.py --target panel-native-storage
 python tools/data_quality_audit.py --target panel-manifest --input data/panel_cache/stock_daily.parquet
 python tools/data_quality_audit.py --target point-in-time --input data/factors.csv --available-at-col available_at
+python tools/audit_mark_to_market_paths.py --json-out output/tools/p5_mark_to_market_path_audit.json
 ```
 
 数据更新脚本不内置 TuShare token 或 MySQL 密码。运行需要通过环境变量提供凭据：
@@ -303,7 +225,7 @@ $env:MYSQL_PASSWORD="..."
 
 所有在线 TuShare 入口都要求上述显式配置或工具自身的显式 token 参数；不会调用无参 `pro_api()`，
 也不会调用 `set_token()` 读写用户目录 `tk.csv`。多 token 更新使用重复的
-`tools/updata_data.py --tushare-token ...` 参数，不使用隐式用户目录状态。入口的 MySQL schema、upsert、
+`tools/update_data.py --tushare-token ...` 参数，不使用隐式用户目录状态。入口的 MySQL schema、upsert、
 连接池和 preflight 由 `tools/update_data_storage.py` 拥有；缺口扫描、增量起点和回补确认由
 `tools/update_data_gaps.py` 拥有；TuShare token pool、重试和区间拆分由
 `tools/update_data_client.py` 拥有；runner 依赖与 CLI 状态由 `tools/update_data_runtime.py` 的
@@ -334,7 +256,7 @@ typed runtime container 统一传递，不再复制跨模块 globals。上述 ow
   timeout（默认 1800 秒，0 为显式关闭），Windows 使用 `taskkill /T /F` 清理整个进程树。每个结果
   立即 flush 到 `summary.csv` 和原子 `checkpoint.json`；timeout 结构化记录后继续。默认
   `ArtifactPolicy.NONE`，只有 `--keep-artifacts` 才保留完整策略产物。
-- `tools/check_topn_slice.py`：检查指定交易日 TopN 切片；默认按确定性顺序查找 `SIGNAL_DATA_DIR`、主流程、compare 结果及 `output/tools/*/current/strategies/*` 的多策略产物；`--json-out` 记录 schema、目标日期/TopN、resolved 输入路径、输入 SHA256/大小、行数和 preview。
+- `tools/check_topn_slice.py`：检查指定交易日 TopN 切片；默认按确定性顺序查找 `SIGNAL_DATA_DIR`、主流程、compare 结果、`output/agent_strategy_runs/*/runtime/signal_data` 及 `output/tools/*/current/strategies/*` 的多策略产物；`--json-out` 记录 schema、目标日期/TopN、resolved 输入路径、输入 SHA256/大小、行数和 preview。
 
 ```powershell
 python tools/codex_strategy.py fields

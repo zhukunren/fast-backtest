@@ -17,10 +17,16 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.data_quality import audit_panel_manifest_payload, check_point_in_time_frame, check_price_frame_quality  # noqa: E402
+from core.data_quality import (  # noqa: E402
+    audit_panel_manifest_payload,
+    check_point_in_time_frame,
+    check_price_frame_quality,
+)
 from core.data_quality import read_panel_manifest  # noqa: E402
 from core.research_identity import sha256_file  # noqa: E402
 from tools.data_quality_targets import build_audit_command, build_audit_env  # noqa: E402
+from tools.pit_data_quality_audit import add_arguments as add_pit_dataset_arguments  # noqa: E402
+from tools.pit_data_quality_audit import run_target as run_pit_dataset_target  # noqa: E402
 
 
 def _iter_price_csv_files(input_path: Path) -> list[Path]:
@@ -317,6 +323,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "price-frame-quality",
             "panel-manifest",
             "point-in-time",
+            "pit-dataset",
         ),
         default="offline-smoke",
         help="审计目标。",
@@ -359,6 +366,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default="available_at",
         help="point-in-time 目标的数据可见时间列名。",
     )
+    add_pit_dataset_arguments(parser)
     parser.add_argument(
         "--required-columns",
         default="trade_date,stock_code,open,high,low,close",
@@ -429,7 +437,12 @@ def main(argv: list[str] | None = None) -> int:
         status = "[OK]" if payload["ok"] else "[FAIL]"
         print(f"{status} data_quality_audit target={args.target} input={payload.get('input_path', '')}")
         return 0 if payload["ok"] else 1
-
+    if normalized_target == "pit-dataset":
+        return run_pit_dataset_target(
+            args,
+            resolve_input_path=_resolve_input_path,
+            write_json=_write_json,
+        )
     command = build_audit_command(target=args.target)
     env = build_audit_env(sample_size=args.sample_size)
     completed = subprocess.run(command, cwd=str(ROOT), env=env, check=False)

@@ -68,7 +68,6 @@ def _allocator_env(**overrides: str):
         "EXEC_BUY_TIMING": "next_open",
         "EXEC_SELL_TIMING": "signal_close",
         "EXEC_SHIFT_T1": "0",
-        "FAST_PIPELINE": "1",
         "PORTFOLIO_DIVERSIFY_GROUP_BY": "none",
         "PORTFOLIO_EMPTY_REENTRY_MODE": "fill_all",
         "PORTFOLIO_ENABLE_GROUP_DIVERSIFY": "0",
@@ -267,7 +266,7 @@ def test_reentry_preserves_slot_ownership_and_stable_candidate_order() -> None:
         ("2024-02-03", "A.SZ", "sell"),
         ("2024-02-03", "C.SZ", "buy"),
         ("2024-02-04", "C.SZ", ""),
-        ("2024-02-05", "C.SZ", "sell"),
+        ("2024-02-05", "C.SZ", ""),
     ]
     assert _timeline(result.trading_dfs["df_1_2"]) == [
         ("2024-02-01", "B.SZ", "buy"),
@@ -275,7 +274,7 @@ def test_reentry_preserves_slot_ownership_and_stable_candidate_order() -> None:
         ("2024-02-03", "B.SZ", "sell"),
         ("2024-02-03", "D.SZ", "buy"),
         ("2024-02-04", "D.SZ", ""),
-        ("2024-02-05", "D.SZ", "sell"),
+        ("2024-02-05", "D.SZ", ""),
     ]
     assert result.diagnostics == {
         "input_signal_rows": 4,
@@ -339,7 +338,7 @@ def test_constraint_fallback_records_no_next_bar_and_suspended_volume_reasons() 
     ]
 
 
-def test_window_end_filters_unexecutable_signal_and_forces_segment_exit() -> None:
+def test_window_end_filters_unexecutable_signal_and_marks_open_segment() -> None:
     trade_days = pd.date_range("2024-04-01", periods=3, freq="D").tolist()
     signal_df = pd.DataFrame(
         [
@@ -366,7 +365,7 @@ def test_window_end_filters_unexecutable_signal_and_forces_segment_exit() -> Non
     assert _timeline(result.trading_dfs["df_1_1"]) == [
         ("2024-04-01", None, None),
         ("2024-04-02", "ACTIVE.SZ", "buy"),
-        ("2024-04-03", "ACTIVE.SZ", "sell"),
+        ("2024-04-03", "ACTIVE.SZ", ""),
     ]
     assert result.diagnostics is not None
     assert result.diagnostics["input_signal_rows"] == 2

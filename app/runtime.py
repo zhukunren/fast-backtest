@@ -16,6 +16,7 @@ from .console import WarningCollector
 if TYPE_CHECKING:
     from strategies.authoring.requirements import StrategyRequirements
     from strategies.descriptor import LoadedStrategyDescriptor
+    from data.pit_contract import PitSnapshot
 
 
 @dataclass
@@ -39,3 +40,4 @@ class RuntimeContext:
     diagnostic_report: dict[str, Any] | None = None
     diagnostic_path: Path | None = None
     event_logger: JsonlRunEventLogger | None = None
+    pit_snapshot: PitSnapshot | None = None

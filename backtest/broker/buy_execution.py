@@ -5,10 +5,14 @@ import math
 from dataclasses import dataclass
 from typing import Literal
 
-from trading.lot_rules import buy_qty_step, normalize_buy_qty
+from trading.lot_rules import normalize_buy_qty
 
-from ..costs import cost_from_config, get_tc, is_cost_enabled
-from .engine_primitives import execution_price, finite_positive_price
+from ..costs import (
+    calculate_execution_cost,
+    is_cost_enabled,
+    max_affordable_execution,
+)
+from .engine_primitives import finite_positive_price
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +41,7 @@ class PreparedBuy:
     total_cost: float
     slippage_cost: float
     cash_required: float
+    requested_qty: int | None = None
 
 
 def buy_cost_breakdown(
@@ -50,17 +55,20 @@ def buy_cost_breakdown(
         return 0.0, 0.0, 0.0, 0.0
     if not is_cost_enabled(cost_cfg):
         return notional, 0.0, 0.0, 0.0
-    breakdown = cost_from_config(
-        cost_cfg,
+    execution = calculate_execution_cost(
+        exec_price,
         side="buy",
-        notional=notional,
-        slippage_cost=0.0,
+        qty=qty,
+        cfg=cost_cfg,
+        execution_price=exec_price,
     )
+    if execution is None:
+        return notional, 0.0, 0.0, 0.0
     return (
         notional,
-        float(breakdown.commission),
-        float(breakdown.stamp_tax),
-        float(breakdown.total),
+        float(execution.commission),
+        float(execution.stamp_tax),
+        float(execution.total_cost),
     )
 
 
@@ -76,28 +84,25 @@ def max_affordable_buy_qty(
     qty_limit = normalize_buy_qty(stock_code, qty_limit, lot_size=lot_size)
     if cash <= 0 or qty_limit <= 0 or exec_price <= 0:
         return 0, 0.0, 0.0, 0.0, 0.0
-
-    best_qty = 0
-    best_tuple = (0.0, 0.0, 0.0, 0.0)
-    left = 1
-    step = buy_qty_step(stock_code, lot_size=lot_size)
-    right = qty_limit // step
-    while left <= right:
-        mid = (left + right) // 2
-        qty = normalize_buy_qty(stock_code, mid * step, lot_size=lot_size)
-        notional, commission, stamp_tax, total_cost = buy_cost_breakdown(
-            cost_cfg,
-            qty=qty,
-            exec_price=exec_price,
-        )
-        needed = float(math.fsum([notional, total_cost]))
-        if needed <= cash:
-            best_qty = qty
-            best_tuple = (notional, commission, stamp_tax, total_cost)
-            left = mid + 1
-        else:
-            right = mid - 1
-    return (best_qty, *best_tuple)
+    execution = max_affordable_execution(
+        cash=cash,
+        qty_limit=qty_limit,
+        lot_size=lot_size,
+        raw_price=exec_price,
+        cfg=cost_cfg,
+        stock_code=stock_code,
+        cost_enabled=is_cost_enabled(cost_cfg),
+        execution_price=exec_price,
+    )
+    if execution is None:
+        return 0, 0.0, 0.0, 0.0, 0.0
+    return (
+        int(execution.qty),
+        float(execution.notional),
+        float(execution.commission),
+        float(execution.stamp_tax),
+        float(execution.total_cost),
+    )
 
 
 def normalize_buy_request(
@@ -130,6 +135,7 @@ def _prepared_buy(
     *,
     exec_price: float,
     costs: tuple[float, float, float, float],
+    requested_qty: int | None = None,
 ) -> PreparedBuy:
     notional, commission, stamp_tax, total_cost = costs
     return PreparedBuy(
@@ -142,6 +148,7 @@ def _prepared_buy(
         total_cost=float(total_cost),
         slippage_cost=max(float(exec_price) - request.raw_price, 0.0) * request.qty,
         cash_required=float(math.fsum([notional, total_cost])),
+        requested_qty=(request.qty if requested_qty is None else int(requested_qty)),
     )
 
 
@@ -153,36 +160,50 @@ def prepare_buy_execution(
     allow_partial_fill: bool,
     stock_code: str,
 ) -> PreparedBuy | BuyOrderDecision:
-    tc = get_tc(cost_cfg)
-    slippage_bps = getattr(tc, "slippage_bps", None) if is_cost_enabled(cost_cfg) else 0.0
-    exec_price = execution_price(request.raw_price, side="buy", slippage_bps=slippage_bps)
-    notional = float(request.qty) * float(exec_price)
-    if not math.isfinite(notional) or notional <= 0:
-        return BuyOrderDecision(0, float(exec_price), "rejected", "notional<=0")
-
-    costs = buy_cost_breakdown(cost_cfg, qty=request.qty, exec_price=exec_price)
+    execution = calculate_execution_cost(
+        request.raw_price,
+        side="buy",
+        qty=request.qty,
+        cfg=cost_cfg,
+    )
+    if execution is None:
+        return BuyOrderDecision(0, float(request.raw_price), "rejected", "notional<=0")
+    exec_price = float(execution.execution_price)
+    costs = (
+        float(execution.notional),
+        float(execution.commission),
+        float(execution.stamp_tax),
+        float(execution.total_cost),
+    )
     prepared = _prepared_buy(request, exec_price=exec_price, costs=costs)
     if prepared.cash_required <= cash:
         return prepared
     if not allow_partial_fill:
         return BuyOrderDecision(request.qty, float(exec_price), "rejected", "insufficient_cash")
 
-    affordable = max_affordable_buy_qty(
+    affordable_execution = max_affordable_execution(
         cash=float(cash),
         qty_limit=request.qty,
         lot_size=request.lot_size,
-        exec_price=float(exec_price),
-        cost_cfg=cost_cfg,
+        raw_price=request.raw_price,
+        cfg=cost_cfg,
         stock_code=stock_code,
     )
-    affordable_qty, *affordable_costs = affordable
-    if affordable_qty <= 0:
+    if affordable_execution is None:
         return BuyOrderDecision(0, float(exec_price), "rejected", "insufficient_cash")
+    affordable_qty = int(affordable_execution.qty)
+    affordable_costs = (
+        float(affordable_execution.notional),
+        float(affordable_execution.commission),
+        float(affordable_execution.stamp_tax),
+        float(affordable_execution.total_cost),
+    )
     partial_request = BuyRequest(request.raw_price, affordable_qty, request.lot_size)
     return _prepared_buy(
         partial_request,
         exec_price=exec_price,
         costs=tuple(affordable_costs),
+        requested_qty=request.qty,
     )
 
 

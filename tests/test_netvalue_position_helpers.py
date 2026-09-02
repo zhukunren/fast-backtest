@@ -183,22 +183,11 @@ def test_cash_accounting_handles_invalid_capital_empty_and_zero_equity() -> None
     assert accounting["utilization_rate"].tolist() == [1.0, 0.0, 0.0]
 
 
-def test_safe_last_force_exit_and_cost_summaries_classify_edge_cases() -> None:
+def test_safe_last_mark_and_cost_summaries_classify_edge_cases() -> None:
     assert np.isnan(positions._safe_last_value(pd.Series(dtype=float)))
     assert np.isnan(positions._safe_last_value(None))
     assert np.isnan(positions._safe_last_value(pd.Series(["bad"])))
     assert positions._safe_last_value(pd.Series([1.25])) == pytest.approx(1.25)
-
-    empty = pd.DataFrame()
-    assert positions._force_final_exit_next_open(empty) is empty
-    no_position = pd.DataFrame({"position": [0], "sell_price": [np.nan], "close": [10.0]})
-    assert positions._force_final_exit_next_open(no_position).loc[0, "position"] == 0
-    already_sold = pd.DataFrame({"position": [1], "sell_price": [9.5], "close": [10.0]})
-    assert positions._force_final_exit_next_open(already_sold).loc[0, "position"] == 1
-    open_position = pd.DataFrame({"position": [1], "sell_price": [np.nan], "close": [10.0]})
-    forced = positions._force_final_exit_next_open(open_position)
-    assert forced.loc[0, "position"] == 0
-    assert forced.loc[0, "sell_price"] == 10.0
 
     summary = positions._build_cost_summary(
         pd.DataFrame({"cost_rate": [0.01, np.nan]}),

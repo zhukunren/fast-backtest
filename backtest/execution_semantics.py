@@ -43,7 +43,7 @@ class ResolvedTradeWindow:
     exit_price: float
     entry_price_type: str
     exit_price_type: str
-    exit_is_forced: bool = False
+    window_end_mark: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -356,6 +356,15 @@ def iterate_trade_windows_from_flags(
             continue
 
         if holding and sell_exec[pos]:
+            if (
+                int(entry_idx) == pos
+                and semantics.sell_timing == "signal_close"
+                and (semantics.shift_t1_sell or not semantics.allow_intraday)
+                and pos == last_idx
+            ):
+                # A T+1 sell request with no following bar remains an open
+                # position for the terminal mark; it is not a same-day fill.
+                continue
             exit_idx, exit_date, exit_price, exit_price_type = resolve_exit_execution(
                 sell_pos=pos,
                 entry_idx=int(entry_idx),
@@ -377,7 +386,7 @@ def iterate_trade_windows_from_flags(
                     exit_price=float(exit_price),
                     entry_price_type=entry_price_type,
                     exit_price_type=exit_price_type,
-                    exit_is_forced=bool(semantics.sell_timing == "next_open" and pos >= last_idx),
+                    window_end_mark=bool(semantics.sell_timing == "next_open" and pos >= last_idx),
                 )
             )
             signal_pos = None
@@ -409,7 +418,7 @@ def iterate_trade_windows_from_flags(
                 exit_price=float(exit_price),
                 entry_price_type=entry_price_type,
                 exit_price_type=exit_price_type,
-                exit_is_forced=True,
+                window_end_mark=True,
             )
         )
     return windows

@@ -154,7 +154,7 @@ def test_build_all_trade_segments_supports_signal_close_entry(tmp_path: Path):
     assert pd.Timestamp(buy_rows.iloc[0]["trade_date"]) == pd.Timestamp("2024-01-02")
 
 
-def test_build_all_trade_segments_clips_exit_to_trade_days_window(tmp_path: Path):
+def test_build_all_trade_segments_omits_terminal_mark(tmp_path: Path):
     cfg = _make_trade_extraction_cfg(tmp_path)
     price_frames: dict[str, pd.DataFrame] = {}
     signal_df = pd.DataFrame(
@@ -192,10 +192,8 @@ def test_build_all_trade_segments_clips_exit_to_trade_days_window(tmp_path: Path
 
     trades_df = result.topn_trade_segments_df
     all_trade_dates_df = result.all_trade_dates_df
-    assert len(trades_df) == 1
-    assert pd.Timestamp(trades_df.loc[0, "buy_date"]) == pd.Timestamp("2024-01-03")
-    assert pd.Timestamp(trades_df.loc[0, "sell_date"]) == pd.Timestamp("2024-01-03")
-    assert abs(float(trades_df.loc[0, "trade_return"]) - (11.2 / 11.0 - 1.0)) < 1e-12
+    assert trades_df.empty
+    assert bool(all_trade_dates_df["window_end_mark"].iloc[-1]) is True
     assert pd.to_datetime(all_trade_dates_df["trade_date"]).tolist() == [
         pd.Timestamp("2024-01-02"),
         pd.Timestamp("2024-01-03"),

@@ -15,7 +15,6 @@ from ..execution_semantics import (
     iterate_trade_windows_from_flags,
     resolve_execution_semantics,
 )
-from ..force_close import resolve_force_close_mode
 from ..trade_calendar import normalize_trade_days_index
 from ..trade_state_machine import apply_trade_state_machine
 
@@ -30,7 +29,7 @@ class TradePlan:
     exit_date: pd.Timestamp | None
     entry_price_type: str
     exit_price_type: str
-    exit_is_forced: bool = False
+    window_end_mark: bool = False
     signal_row: int = -1
     entry_row: int = -1
     exit_row: int = -1
@@ -147,7 +146,6 @@ def build_trade_plan(
     signal_mask = np.zeros(quotes.index.row_count, dtype=bool)
     signal_mask[signal_rows] = True
     stock_ids = np.unique(quotes.index.stock_id_by_row[signal_rows])
-    force_close_mode = resolve_force_close_mode(cfg, default="force")
     opens_all = quotes.column("open")
     closes_all = quotes.column("close")
 
@@ -186,7 +184,7 @@ def build_trade_plan(
         for window in windows:
             signal_row = stock_start + int(window.signal_pos)
             exit_date = None
-            if not (force_close_mode == "mark_to_market" and window.exit_is_forced):
+            if not window.window_end_mark:
                 exit_date = pd.Timestamp(window.exit_date).normalize()
             plans.append(
                 TradePlan(
@@ -196,7 +194,7 @@ def build_trade_plan(
                     exit_date=exit_date,
                     entry_price_type=window.entry_price_type,
                     exit_price_type=window.exit_price_type,
-                    exit_is_forced=bool(window.exit_is_forced),
+                    window_end_mark=bool(window.window_end_mark),
                     signal_row=signal_row,
                     entry_row=stock_start + int(window.entry_idx),
                     exit_row=stock_start + int(window.exit_idx),

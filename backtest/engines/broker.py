@@ -77,6 +77,7 @@ class BrokerPreset:
             daily_position_snapshots=broker_result.daily_position_snapshots,
             trade_segments_df=trade_segments_df,
             trade_segments_summary_df=trade_segments_summary_df,
+            risk_control_events_df=broker_result.risk_control_events_df,
             cost_summary_df=cost_summary_df,
         )
         return EngineResult(

@@ -37,6 +37,7 @@ from .engine_metrics_stats import (
     _summarize_equity_from_exec_flags,
     _summarize_trades_from_exec_flags,
 )
+from ..netvalue.quote_utils import build_last_valid_mark_prices
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,13 +147,10 @@ def _build_regular_trade_rows(
         stock_code=stock_code or "UNKNOWN",
     )
     rows: list[dict[str, Any]] = []
-    last_idx = len(prepared.frame) - 1
     for window in windows:
+        if window.window_end_mark:
+            continue
         sell_reason = "signal"
-        if window.sell_pos is None:
-            sell_reason = "forced_final_exit" if prepared.semantics.sell_timing == "next_open" else "final_exit"
-        elif prepared.semantics.sell_timing == "next_open" and window.sell_pos >= last_idx:
-            sell_reason = "forced_final_exit"
         rows.append(
             _build_trade_row(
                 entry_date=window.entry_date,
@@ -252,8 +250,6 @@ def _build_stop_loss_rows(
             closes=closes,
             execution_policy=execution_policy,
         )
-        if prepared.semantics.sell_timing == "next_open" and i >= n - 1:
-            sell_reason = "forced_final_exit"
         rows.append(
             _build_trade_row(
                 entry_date=dates[active_entry_idx],
@@ -266,23 +262,6 @@ def _build_stop_loss_rows(
         )
         holding = False
         entry_idx = entry_price = None
-
-    if holding:
-        active_entry_idx = cast(int, entry_idx)
-        active_entry_price = cast(float, entry_price)
-        exit_idx = n - 1
-        exit_price = closes[exit_idx]
-        sell_reason = "forced_final_exit" if prepared.semantics.sell_timing == "next_open" else "final_exit"
-        rows.append(
-            _build_trade_row(
-                entry_date=dates[active_entry_idx],
-                entry_price=active_entry_price,
-                exit_date=dates[exit_idx],
-                exit_price=exit_price,
-                hold_days=exit_idx - active_entry_idx,
-                sell_reason=sell_reason,
-            )
-        )
 
     return _StopLossBuildResult(
         rows=rows,
@@ -463,7 +442,10 @@ def build_daily_equity_curve(
     semantics = resolve_execution_semantics(policy)
 
     open_arr = df["open"].to_numpy(dtype="float64")
-    close_arr = df["close"].to_numpy(dtype="float64")
+    close_arr = build_last_valid_mark_prices(
+        open_arr,
+        df["close"].to_numpy(dtype="float64"),
+    )
     positions, _buy_exec, _sell_exec, daily_returns = compute_positions_and_returns(
         open_arr,
         close_arr,

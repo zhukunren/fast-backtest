@@ -123,7 +123,6 @@ def test_position_helpers_do_not_mutate_input_frame() -> None:
 
 def test_signal_close_entry_day_conflict_uses_same_exit_date_across_engines() -> None:
     common_env = {
-        "FAST_PIPELINE": "1",
         "RUN_QUIET": "1",
         "CLEAR_OUTPUTS": "0",
         "PORTFOLIO_LOT_SIZE": "1",
@@ -212,7 +211,7 @@ def test_signal_close_entry_day_conflict_uses_same_exit_date_across_engines() ->
     assert exit_dates == {"legacy": dates[2], "slot": dates[2], "broker": dates[2]}
 
 
-def test_forced_final_exit_reason_for_next_open() -> None:
+def test_terminal_mark_is_not_reported_as_a_real_trade_for_next_open() -> None:
     df = _price_df().iloc[:3].copy()
     df["direction"] = ["buy", "", ""]
     policy = ExecutionPolicy(
@@ -222,8 +221,7 @@ def test_forced_final_exit_reason_for_next_open() -> None:
         allow_intraday=False,
     )
     trades = build_trades_from_signals(df, execution_policy=policy)
-    assert not trades.empty, "expected a trade"
-    assert trades["卖出原因"].iloc[0] == "forced_final_exit", "final exit should be marked as forced"
+    assert trades.empty
 
 
 def test_shift_fail_does_not_fallback_to_same_day_sell() -> None:
@@ -245,7 +243,6 @@ def test_shift_fail_does_not_fallback_to_same_day_sell() -> None:
 
 def test_broker_window_end_mark_to_market_does_not_emit_forced_sell() -> None:
     env = {
-        "FAST_PIPELINE": "1",
         "RUN_QUIET": "1",
         "CLEAR_OUTPUTS": "0",
         "PORTFOLIO_ENGINE": "broker",
@@ -382,7 +379,6 @@ def test_signal_close_precheck_keeps_window_end_signal_without_next_bar() -> Non
     with temporary_env(
         {
             "PRECHECK_TRADABLE_TOPN": "1",
-            "FAST_PIPELINE": "1",
             "EXEC_BUY_TIMING": "signal_close",
             "TC_REQUIRE_NEXT_BAR": "1",
             "TC_NO_TRADE_DAY": "1",
@@ -422,7 +418,6 @@ def test_precheck_uses_execution_policy_over_cfg_buy_timing() -> None:
     with temporary_env(
         {
             "PRECHECK_TRADABLE_TOPN": "1",
-            "FAST_PIPELINE": "1",
             "EXEC_BUY_TIMING": "next_open",
             "TC_REQUIRE_NEXT_BAR": "1",
             "TC_NO_TRADE_DAY": "0",
@@ -463,7 +458,6 @@ def test_signal_close_precheck_filters_current_day_limit_locked_buy() -> None:
     with temporary_env(
         {
             "PRECHECK_TRADABLE_TOPN": "1",
-            "FAST_PIPELINE": "1",
             "EXEC_BUY_TIMING": "signal_close",
             "TC_REQUIRE_NEXT_BAR": "1",
             "TC_NO_TRADE_DAY": "1",
@@ -504,7 +498,7 @@ def test_signal_close_precheck_filters_current_day_limit_locked_buy() -> None:
 def main() -> int:
     try:
         test_metrics_return_numeric()
-        test_forced_final_exit_reason_for_next_open()
+        test_terminal_mark_is_not_reported_as_a_real_trade_for_next_open()
         test_shift_fail_does_not_fallback_to_same_day_sell()
         test_broker_window_end_mark_to_market_does_not_emit_forced_sell()
         test_signal_close_failed_sell_retries_on_next_open()

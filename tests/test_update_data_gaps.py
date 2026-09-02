@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-import tools.updata_data as data_entry
+import tools.update_data as data_entry
 from tools import update_data_runner as runner
 from tools.update_data_gaps import GapRuntime, inspect_missing_trade_dates, prepare_update_context, verify_gap_backfill
 

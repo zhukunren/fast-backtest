@@ -10,14 +10,13 @@ import pytest
 import data.market_panel as market_panel
 from core.exceptions import DataValidationError
 from data.market_panel import (
-    _normalize_panel_frame,
-    _panel_manifest_path,
     _read_parquet_with_pyarrow_dataset,
     panel_path_from_env,
     panel_incomplete_ohlcv_policy_from_env,
     panel_source_from_env,
     read_price_panel_from_parquet,
 )
+from data.panel_contract import PANEL_CONTRACT, PanelContract
 
 
 def _write_manifest(path, *, max_trade_date: str = "2024-01-03", columns=None) -> None:
@@ -29,7 +28,10 @@ def _write_manifest(path, *, max_trade_date: str = "2024-01-03", columns=None) -
         "duplicate_keys": 0,
         "columns": columns or ["trade_date", "stock_code", "open", "high", "low", "close", "volume"],
     }
-    _panel_manifest_path(path).write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    PANEL_CONTRACT.manifest_path(path).write_text(
+        json.dumps(payload, ensure_ascii=False),
+        encoding="utf-8",
+    )
 
 
 def _cfg_for_panel_path(path) -> SimpleNamespace:
@@ -115,7 +117,7 @@ def test_pyarrow_filtered_panel_skips_redundant_pandas_filter(
     def unexpected_filter(*_args, **_kwargs):
         raise AssertionError("pyarrow results must not be filtered a second time")
 
-    monkeypatch.setattr(market_panel, "_filter_panel_frame", unexpected_filter)
+    monkeypatch.setattr(PanelContract, "filter_frame", unexpected_filter)
     out = market_panel.read_price_panel_from_parquet(
         ["AAA.SZ"],
         start_date="20240102",
@@ -151,14 +153,14 @@ def test_pandas_fallback_still_applies_panel_filter(
         lambda **_kwargs: (_ for _ in ()).throw(RuntimeError("force pandas fallback")),
     )
     calls = 0
-    original_filter = market_panel._filter_panel_frame
+    original_filter = PANEL_CONTRACT.filter_frame
 
     def count_filter(*args, **kwargs):
         nonlocal calls
         calls += 1
         return original_filter(*args, **kwargs)
 
-    monkeypatch.setattr(market_panel, "_filter_panel_frame", count_filter)
+    monkeypatch.setattr(PanelContract, "filter_frame", staticmethod(count_filter))
     out = market_panel.read_price_panel_from_parquet(
         ["AAA.SZ"],
         start_date="20240102",
@@ -189,14 +191,14 @@ def test_pyarrow_reader_keeps_pandas_date_filter_for_unsupported_date_dtype(
     ).to_parquet(path, index=False)
     _write_manifest(path)
     calls = 0
-    original_filter = market_panel._filter_panel_frame
+    original_filter = PANEL_CONTRACT.filter_frame
 
     def count_filter(*args, **kwargs):
         nonlocal calls
         calls += 1
         return original_filter(*args, **kwargs)
 
-    monkeypatch.setattr(market_panel, "_filter_panel_frame", count_filter)
+    monkeypatch.setattr(PanelContract, "filter_frame", staticmethod(count_filter))
     out = market_panel.read_price_panel_from_parquet(
         ["AAA.SZ"],
         start_date="20240102",
@@ -418,4 +420,4 @@ def test_normalize_panel_frame_rejects_duplicate_normalized_price_keys() -> None
     )
 
     with pytest.raises(DataValidationError, match="重复主键.*stock_code.*trade_date"):
-        _normalize_panel_frame(panel)
+        PANEL_CONTRACT.normalize_frame(panel)

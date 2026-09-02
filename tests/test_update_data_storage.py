@@ -3,7 +3,7 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-import tools.updata_data as data_entry
+import tools.update_data as data_entry
 from tools import update_data_storage as storage
 
 
@@ -160,7 +160,7 @@ def test_write_df_to_mysql_dry_run_skips_connection_and_reports_rows() -> None:
     assert any("DRY_RUN=1" in str(message) for message in logs)
 
 
-def test_legacy_entrypoint_adapter_reads_current_storage_settings(monkeypatch) -> None:
+def test_update_data_adapter_reads_current_storage_settings(monkeypatch) -> None:
     captured: dict[str, object] = {}
 
     def fake_write(*args, **kwargs):
@@ -191,7 +191,7 @@ def test_legacy_entrypoint_adapter_reads_current_storage_settings(monkeypatch) -
     assert settings.only_update_missing is True
 
 
-def test_legacy_entrypoint_writer_reaches_storage_owner(monkeypatch) -> None:
+def test_update_data_writer_reaches_storage_owner(monkeypatch) -> None:
     schema_rows = [
         ("ts_code", "varchar(20)"),
         ("name", "varchar(100)"),

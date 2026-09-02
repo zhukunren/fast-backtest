@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import tools.updata_data as data_entry
+import tools.update_data as data_entry
 import tools.update_data_runner as runner
 
 

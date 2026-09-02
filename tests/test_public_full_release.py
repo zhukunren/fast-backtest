@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import subprocess
 import tomllib
 from pathlib import Path
@@ -10,10 +11,21 @@ import tools.audit_full_public_surface as public_audit
 import tools.export_full_repo as public_export
 
 
+def _run_isolated_git(command: list[str], *, cwd: Path) -> None:
+    env = os.environ.copy()
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+        env.pop(key, None)
+    subprocess.run(command, cwd=cwd, env=env, check=True)
+
+
 def test_full_public_include_policy_excludes_private_boundaries() -> None:
     assert not public_export._include("projects/private/notes.md")
     assert not public_export._include("config/config.local.ini")
     assert not public_export._include("tools/benchmark_v1_panel_native.py")
+    assert not public_export._include("tools/paper_experiments/replay.py")
+    assert not public_export._include("tools/v1_d4_protocol.py")
+    assert not public_export._include("tools/updata_data.py")
+    assert not public_export._include("tools/benchmarks/v1_panel_native/spec.json")
     assert not public_export._include("web/strategy_library/private_candidate/strategy.py")
     assert public_audit._is_forbidden("web/strategy_library/private_candidate/strategy.py")
     assert not public_audit._is_forbidden("web/strategy_library/public_offline_smoke/strategy.py")
@@ -42,7 +54,7 @@ def test_committed_file_bytes_ignore_dirty_worktree(tmp_path: Path, monkeypatch)
             "add tracked file",
         ],
     ):
-        subprocess.run(command, cwd=repository, check=True)
+        _run_isolated_git(command, cwd=repository)
     source.write_text("dirty working copy\n", encoding="utf-8")
 
     monkeypatch.setattr(public_export, "ROOT", repository)

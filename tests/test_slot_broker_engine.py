@@ -112,10 +112,10 @@ def test_cash_accounting_result_exposes_slot_fill_events():
     assert isinstance(orders_df, pd.DataFrame)
     assert not fills_df.empty
     assert not orders_df.empty
-    assert fills_df["side"].tolist() == ["buy", "sell"]
-    assert fills_df["exec_price_type"].tolist() == ["open", "close"]
+    assert fills_df["side"].tolist() == ["buy"]
+    assert fills_df["exec_price_type"].tolist() == ["open"]
     assert set(fills_df["source"].astype(str)) == {"strategy"}
-    assert orders_df["status"].tolist() == ["filled", "filled"]
+    assert orders_df["status"].tolist() == ["filled"]
     assert orders_df["filled_qty"].tolist() == fills_df["qty"].tolist()
 
 

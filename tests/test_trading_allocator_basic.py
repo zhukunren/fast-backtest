@@ -1,10 +1,8 @@
 import sys
-from contextlib import contextmanager
 from pathlib import Path
 
 import pandas as pd
 import pytest
-from tests_support import temporary_env
 
 # Ensure repo root is on sys.path when running from tests/.
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,12 +29,6 @@ class DummyStrategy:
         "use_board_timing": False,
         "require_board_member": False,
     }
-
-
-@contextmanager
-def _with_test_env():
-    with temporary_env({"FAST_PIPELINE": "1"}):
-        yield
 
 
 def main():
@@ -74,20 +66,19 @@ def main():
 
     price_frames["AAA.SZ"] = price_df
 
-    with _with_test_env():
-        from config import get_config
+    from config import get_config
 
-        cfg = get_config()
-        spec = get_strategy_spec(module=strategy)
-        policy = get_execution_policy(cfg)
-        out = build_trade_segments(
-            price_frames=price_frames,
-            signal_df=signal_df,
-            trade_days=trade_days,
-            execution_policy=policy,
-            cfg=cfg,
-            spec=spec,
-        )
+    cfg = get_config()
+    spec = get_strategy_spec(module=strategy)
+    policy = get_execution_policy(cfg)
+    out = build_trade_segments(
+        price_frames=price_frames,
+        signal_df=signal_df,
+        trade_days=trade_days,
+        execution_policy=policy,
+        cfg=cfg,
+        spec=spec,
+    )
 
     assert isinstance(out, AllocationBuildResult)
     df_out = out.trading_dfs.get("df_1_1")
@@ -143,20 +134,19 @@ def test_allocator_starts_segment_from_selected_later_buy_candidate():
         )
     }
 
-    with _with_test_env():
-        from config import get_config
+    from config import get_config
 
-        cfg = get_config()
-        spec = get_strategy_spec(module=strategy)
-        policy = get_execution_policy(cfg)
-        out = build_trade_segments(
-            price_frames=price_frames,
-            signal_df=signal_df,
-            trade_days=trade_days,
-            execution_policy=policy,
-            cfg=cfg,
-            spec=spec,
-        )
+    cfg = get_config()
+    spec = get_strategy_spec(module=strategy)
+    policy = get_execution_policy(cfg)
+    out = build_trade_segments(
+        price_frames=price_frames,
+        signal_df=signal_df,
+        trade_days=trade_days,
+        execution_policy=policy,
+        cfg=cfg,
+        spec=spec,
+    )
 
     df_out = out.trading_dfs["df_1_1"]
     assert pd.isna(df_out.loc[0, "stock_code"])
@@ -198,20 +188,19 @@ def test_allocator_uses_sell_signal_event_for_segment_exit():
         )
     }
 
-    with _with_test_env():
-        from config import get_config
+    from config import get_config
 
-        cfg = get_config()
-        spec = get_strategy_spec(module=strategy)
-        policy = get_execution_policy(cfg)
-        out = build_trade_segments(
-            price_frames=price_frames,
-            signal_df=signal_df,
-            trade_days=trade_days,
-            execution_policy=policy,
-            cfg=cfg,
-            spec=spec,
-        )
+    cfg = get_config()
+    spec = get_strategy_spec(module=strategy)
+    policy = get_execution_policy(cfg)
+    out = build_trade_segments(
+        price_frames=price_frames,
+        signal_df=signal_df,
+        trade_days=trade_days,
+        execution_policy=policy,
+        cfg=cfg,
+        spec=spec,
+    )
 
     df_out = out.trading_dfs["df_1_1"]
     assert df_out.loc[2, "stock_code"] == "AAA.SZ"

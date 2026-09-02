@@ -23,6 +23,11 @@ from core.artifact_schema import (
     RUN_METADATA_SCHEMA_VERSION,
     artifact_schema_fields,
 )
+from web.cache_compatibility import (
+    build_projected_meta,
+    copy_projected_artifacts,
+    resolve_compatible_previous_cache,
+)
 from web.cache_generation import publish_web_cache_generation
 from web.exporter import (
     build_daily_holdings_payload,
@@ -176,6 +181,20 @@ def _publish_cache(
     strategy_dir: Path,
 ) -> None:
     strategy_dir.mkdir(parents=True, exist_ok=True)
+    compatibility = resolve_compatible_previous_cache(strategy_dir, meta)
+    projected_meta = dict(meta)
+    if compatibility is not None:
+        cache_config = meta.get("cache_config")
+        source = cache_config.get("source") if isinstance(cache_config, dict) else None
+        source_sha256 = (
+            str(source.get("sha256") or "") if isinstance(source, dict) else ""
+        )
+        projected_meta = build_projected_meta(
+            meta,
+            compatibility.previous_meta,
+            previous_generation_id=compatibility.snapshot.generation_id,
+            strategy_source_sha256=source_sha256,
+        )
     with tempfile.TemporaryDirectory(
         prefix=".web-cache-",
         dir=str(strategy_dir),
@@ -183,10 +202,12 @@ def _publish_cache(
         materialized = Path(temp_dir)
         _export_cache(
             run_result,
-            meta,
+            projected_meta,
             materialized,
             strategy_name=strategy_dir.name,
         )
+        if compatibility is not None:
+            copy_projected_artifacts(compatibility, materialized)
         # A successful Web run is the result the user just requested.  This
         # includes an explicit date window: the evaluation identity records
         # that it is ad hoc, while the current pointer makes the result
@@ -195,7 +216,7 @@ def _publish_cache(
         # state so stale successful metrics cannot remain visible.
         publish_web_cache_generation(
             strategy_dir,
-            _cache_generation_id(meta, run_result),
+            _cache_generation_id(projected_meta, run_result),
             materialized,
             activate=True,
         )

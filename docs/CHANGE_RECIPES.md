@@ -40,6 +40,7 @@ AkShare，或在 `LOCAL_DATA_DIR` 中提供确定性指数 fixture。
 | `strategy_library/{generated,builtin,custom,validated}` 策略 | 本轮真实目标回测；Ruff 只作诊断 | full CI |
 | 模板、scaffold、authoring API、Codex 工具 | `llm_authoring_gate` + 定向测试 | full CI |
 | panel、行情切片、缓存、状态机、净值、批量调度 | offline smoke + `perf_smoke --quick` + `hotpath_smoke --quick`；选择/净值变化追加 TopN | required 产品 CI；additional canonical 性能协议 |
+| PIT snapshot、股票池、行业、公司行为或辅助数据合同 | PIT truth-table + `data_quality_audit --target pit-dataset` + offline smoke；选择/净值变化追加 TopN | required 产品 CI；新 snapshot 需独立 data identity/evidence |
 | 其他 V1 框架或数据运行时代码 | 定向测试 + offline smoke + `perf_smoke --quick` | required 产品 CI；additional canonical 性能协议 |
 | Web 后端/API/catalog | `web/tests`；metadata/runtime 还需 `perf_smoke --quick`、`hotpath_smoke --quick` | full CI；前端发布时包含 build |
 | `web/frontend` | frontend unit | full CI；发布时包含 coverage/build/bundle audit |
@@ -49,6 +50,21 @@ AkShare，或在 `LOCAL_DATA_DIR` 中提供确定性指数 fixture。
 | release、rollback、论文或外部数据证据 | 不作为普通日常步骤 | additional gate；`full --gate-set all`、必要时 TopN/D4 |
 | 未映射路径 | fail closed，运行本地 `full_quality_gate --profile quick --gate-set required` | required 产品 CI |
 
+Web 结果语义比较使用稳定 digest。它只比较金融事实和用户可见回测结果，不比较 generation 身份、
+临时路径、运行时间或独立的市场状态展示统计：
+
+```powershell
+python tools/compare_web_result_digest.py capture --library-root <library-root> --output <digest.json>
+python tools/compare_web_result_digest.py compare --baseline <baseline.json> --candidate <candidate.json> --output <compare.json>
+```
+
+Web cache 使用 immutable generation。新运行始终从当前 `RunResult` 发布结果；已有 generation 仍可通过
+管理命令审计或回切，不参与新运行的结果生成。
+
+显式 PIT snapshot 使用 `[panel] pit_snapshot_root/pit_snapshot_id/pit_snapshot_version`；空配置不改变
+现有 Web data identity。PIT 数据必须带 `effective_from`、`effective_to` 和 `available_at`，缺字段、
+未来可见时间、重复键、非法有效期或 hash 不一致时 fail closed。
+
 ## 不变量
 
 - generated 策略普通迭代以本轮真实目标回测为验证；无效回测不得保存为合格结果。
@@ -57,6 +73,8 @@ AkShare，或在 `LOCAL_DATA_DIR` 中提供确定性指数 fixture。
 - `--quick` 只验证命令、输入和测量链可完成，不提供性能回退证明；canonical baseline 比较仍由 CI/release 的默认协议完成。
 - D4 是 release/rollback 协议，不是普通 Markdown、配置或论文编辑的默认步骤。
 - unknown 或高风险路径不允许静默降级为“无需验证”。
+- P5 结构收口还需运行 `python tools/audit_mark_to_market_paths.py`、`python tools/audit_complexity.py`
+  和 `python tools/audit_maintainability.py`；不能上调模块/复杂度/文件预算来恢复通过。
 
 ## 规则维护
 

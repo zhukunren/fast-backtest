@@ -180,46 +180,26 @@ def test_t1_sell_moves_entry_day_sell_to_next_session() -> None:
     pd.testing.assert_frame_equal(result.trades_df, expected)
 
 
-def test_terminal_signal_close_buy_is_settled_on_the_terminal_close() -> None:
+def test_terminal_signal_close_buy_is_marked_without_terminal_trade() -> None:
     frame = _price_frame([DIRECTION_NONE, DIRECTION_NONE, DIRECTION_BUY])
-    terminal_date = frame["trade_date"].iloc[-1]
-
     result = trade_ops.build_trades_result_from_signals(
         frame,
         stock_code="TERMINAL_CLOSE",
         execution_policy=_policy(buy_timing="signal_close", sell_timing="signal_close"),
     )
 
-    expected = _expected_trade(
-        entry_date=terminal_date,
-        entry_price=12.5,
-        exit_date=terminal_date,
-        exit_price=12.5,
-        hold_days=0,
-        sell_reason="final_exit",
-    )
-    pd.testing.assert_frame_equal(result.trades_df, expected)
+    assert result.trades_df.empty
 
 
-def test_unclosed_next_open_position_uses_final_close_and_forced_reason() -> None:
+def test_unclosed_next_open_position_is_marked_without_terminal_trade() -> None:
     frame = _price_frame([DIRECTION_BUY, DIRECTION_NONE, DIRECTION_NONE, DIRECTION_NONE])
-    dates = frame["trade_date"]
-
     result = trade_ops.build_trades_result_from_signals(
         frame,
         stock_code="UNCLOSED",
         execution_policy=_policy(sell_timing="next_open"),
     )
 
-    expected = _expected_trade(
-        entry_date=dates.iloc[1],
-        entry_price=11.0,
-        exit_date=dates.iloc[3],
-        exit_price=13.5,
-        hold_days=2,
-        sell_reason="forced_final_exit",
-    )
-    pd.testing.assert_frame_equal(result.trades_df, expected)
+    assert result.trades_df.empty
 
 
 def test_terminal_next_open_buy_and_orphan_sells_report_exact_diagnostic_counts(

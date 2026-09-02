@@ -93,7 +93,7 @@ def test_panel_cli_has_no_private_helper_mirroring() -> None:
 
 
 def test_update_data_tool_has_no_lazy_pro_compatibility_proxy() -> None:
-    source = (ROOT / "tools" / "updata_data.py").read_text(encoding="utf-8")
+    source = (ROOT / "tools" / "update_data.py").read_text(encoding="utf-8")
 
     assert "class _LazyPro" not in source
     assert "pro = _LazyPro()" not in source

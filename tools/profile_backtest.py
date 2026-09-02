@@ -166,10 +166,11 @@ def _profile_stock_code_allowed(cfg, code: str) -> bool:
 
 
 def _list_parquet_panel_stock_codes(cfg, *, stock_limit: int | None) -> tuple[str, ...]:
-    from data.market_panel import _load_panel_manifest, _resolve_panel_path
+    from data.market_panel import _resolve_panel_path
+    from data.panel_contract import PANEL_CONTRACT
 
     panel_path = _resolve_panel_path(getattr(cfg.panel, "path", ""), cfg=cfg)
-    manifest = _load_panel_manifest(panel_path)
+    manifest = PANEL_CONTRACT.load_manifest(panel_path)
     if manifest is None:
         raise RuntimeError(f"Parquet panel 缺少 manifest: {panel_path}")
     coverage = manifest.get("symbol_coverage")

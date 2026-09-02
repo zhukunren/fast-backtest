@@ -4,9 +4,12 @@ from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
+import pytest
 
-from backtest.panel_native import ColumnStore, FeatureBatch, PricePanel
+from backtest.panel_native import ColumnStore, FeatureBatch, PanelView, PricePanel
 from backtest.panel_native.selection import (
+    _argpartition_candidate_rows,
+    _stable_sort_rows,
     build_selection,
     finalize_raw_signals,
     precheck_tradable_rows,
@@ -267,3 +270,49 @@ def test_build_selection_keeps_arrays_internal_and_filters_trade_days() -> None:
     assert result.candidate_rows.tolist() == [2, 0, 4]
     assert result.selected_rows.tolist() == [2, 0]
     assert result.selected_rows.flags.writeable is False
+
+
+@pytest.mark.parametrize(
+    "sort_spec",
+    [
+        (("score", False),),
+        (("score", True), ("quality", False)),
+        (("score", False), ("quality", True)),
+    ],
+)
+def test_argpartition_topn_boundary_matches_full_stable_sort(sort_spec) -> None:
+    rng = np.random.default_rng(20260901)
+    row_count = 240
+    dates = pd.date_range("2024-01-02", periods=8, freq="D")
+    frame = pd.DataFrame(
+        {
+            "stock_code": [f"{index:06d}.SZ" for index in range(row_count)],
+            "trade_date": [dates[index % len(dates)] for index in range(row_count)],
+            "open": np.ones(row_count),
+            "high": np.ones(row_count),
+            "low": np.ones(row_count),
+            "close": np.ones(row_count),
+            "volume": np.ones(row_count),
+        }
+    )
+    panel = PricePanel.from_frame(frame)
+    store = ColumnStore(panel)
+    score = rng.integers(-5, 6, size=row_count).astype(float)
+    quality = rng.integers(-3, 4, size=row_count).astype(float)
+    score[::19] = np.nan
+    quality[::23] = np.nan
+    store.register_features(FeatureBatch(columns={"score": score, "quality": quality}))
+    panel_view = PanelView(panel, store)
+    rows = panel.index.date_rows(3)
+    candidate_n = 11
+
+    full = _stable_sort_rows(rows, view=panel_view, sort_spec=list(sort_spec))[:candidate_n]
+    bounded_rows = _argpartition_candidate_rows(
+        rows,
+        view=panel_view,
+        sort_spec=list(sort_spec),
+        candidate_n=candidate_n,
+    )
+    bounded = _stable_sort_rows(bounded_rows, view=panel_view, sort_spec=list(sort_spec))[:candidate_n]
+
+    assert bounded.tolist() == full.tolist()

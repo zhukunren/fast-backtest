@@ -96,6 +96,46 @@ def test_factor_config_loader_normalizes_sections_order_and_lists(tmp_path: Path
 
 
 @pytest.mark.parametrize(
+    "legacy_field",
+    ["mode", "prefixes", "label", "start", "end", "lookback", "tail", "strict", "thresholds", "source"],
+)
+def test_factor_config_mapping_rejects_legacy_field_aliases(legacy_field: str) -> None:
+    with pytest.raises(FactorConfigError, match="unsupported factor config fields"):
+        FactorConfig.from_mapping({"name": "demo", legacy_field: "legacy"})
+
+
+@pytest.mark.parametrize(
+    ("section", "field", "value"),
+    [
+        ("universe", "mode", "static_snapshot"),
+        ("universe", "prefixes", "300"),
+        ("window", "start", "20240101"),
+        ("qualification", "strict", "true"),
+        ("factor", "source", "factor.py"),
+    ],
+)
+def test_factor_config_ini_rejects_legacy_field_aliases(
+    tmp_path: Path,
+    section: str,
+    field: str,
+    value: str,
+) -> None:
+    path = tmp_path / "legacy.ini"
+    _write_config(path, extra=f"\n[{section}]\n{field} = {value}\n")
+
+    with pytest.raises(FactorConfigError, match="unsupported config.ini fields"):
+        load_factor_config(path)
+
+
+def test_factor_config_rejects_legacy_threshold_aliases(tmp_path: Path) -> None:
+    path = tmp_path / "legacy-threshold.ini"
+    _write_config(path, extra='\n[qualification]\nqualification_thresholds = {"mean_rank_ic": 0.02}\n')
+
+    with pytest.raises(FactorConfigError, match="unsupported threshold"):
+        load_factor_config(path)
+
+
+@pytest.mark.parametrize(
     ("field", "value", "message"),
     [
         ("universe_mode", "point_in_time", "universe_mode"),

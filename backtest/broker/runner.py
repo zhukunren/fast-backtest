@@ -19,7 +19,7 @@ from core.constants import (
 from core.exceptions import DataValidationError
 from core.logging import close_run_logger_safely, get_run_logger, log_warn
 
-from ..force_close import resolve_force_close_mode
+from ..ledger_contracts import DailySnapshot
 from ..panel_native import QuoteStore, SelectionBatch
 from .engine import BrokerConfig, SimpleBroker
 from .entry_execution import BrokerEntryExecutor
@@ -77,7 +77,6 @@ class _BrokerExecution:
     score_values: np.ndarray | None
     price_meta: dict[str, PriceMeta]
     constraints: Any
-    force_close_mode: str
     max_gross_exposure: float
     max_single_position_pct: float
     max_positions: int
@@ -261,7 +260,6 @@ def _prepare_broker_execution(
         score_values=score_values,
         price_meta=price_meta,
         constraints=cfg.trade_constraints,
-        force_close_mode=resolve_force_close_mode(cfg, default="force"),
         max_gross_exposure=_require_fraction(
             getattr(cfg.portfolio, "max_gross_exposure", 1.0),
             name="portfolio.max_gross_exposure",
@@ -327,8 +325,6 @@ def _run_broker_days(run: _BrokerExecution) -> None:
             price_map_for_budget=close_map_for_budget,
         )
         exit_executor.process_intraday_exits(date=date, date_np=date_np)
-        exit_executor.process_window_close(date=date, date_np=date_np)
-
         close_map_after = _build_price_map_for_codes(
             price_meta,
             codes=tuple(broker.positions),
@@ -337,15 +333,16 @@ def _run_broker_days(run: _BrokerExecution) -> None:
         )
         equity = broker.mark_to_market(close_map_after, trade_date=str(date.date()), log_missing=True)
         position_value = equity - broker.cash
-        run.daily_rows.append(
-            {
-                COL_TRADE_DATE: date,
-                "equity": equity,
-                "cash": broker.cash,
-                "position_value": position_value,
-                "utilization_rate": position_value / equity if equity else 0.0,
-            }
+        snapshot = DailySnapshot(
+            trade_date=date,
+            equity=float(equity),
+            cash=float(broker.cash),
+            position_value=float(position_value),
+            utilization_rate=(position_value / equity if equity else 0.0),
         )
+        snapshot_row = snapshot.to_record()
+        snapshot_row[COL_TRADE_DATE] = snapshot_row.pop("trade_date")
+        run.daily_rows.append(snapshot_row)
         run.daily_position_snapshots.append(
             {
                 "trade_date": str(date.date()),

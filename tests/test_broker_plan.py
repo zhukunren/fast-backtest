@@ -37,7 +37,7 @@ def _make_price_df():
 def _make_cfg():
     return SimpleNamespace(
         run=SimpleNamespace(),
-        portfolio=SimpleNamespace(force_close_mode="force"),
+        portfolio=SimpleNamespace(force_close_mode="mark_to_market"),
         performance=SimpleNamespace(state_machine_jit=False),
         paths=SimpleNamespace(stock_data=Path(".")),
     )
@@ -227,10 +227,11 @@ def test_build_trade_plan_clips_exit_to_trade_days_window() -> None:
 
     assert len(plans) == 1
     assert pd.Timestamp(plans[0].entry_date) == pd.Timestamp("2024-01-03")
-    assert pd.Timestamp(plans[0].exit_date) == pd.Timestamp("2024-01-03")
+    assert plans[0].exit_date is None
+    assert plans[0].window_end_mark is True
 
 
-def test_build_trade_plan_marks_forced_window_exit_as_open_when_mark_to_market() -> None:
+def test_build_trade_plan_marks_window_end_without_exit() -> None:
     price_df = pd.DataFrame(
         {
             "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]).tz_localize(None),
@@ -262,4 +263,4 @@ def test_build_trade_plan_marks_forced_window_exit_as_open_when_mark_to_market()
     assert len(plans) == 1
     assert pd.Timestamp(plans[0].entry_date) == pd.Timestamp("2024-01-03")
     assert plans[0].exit_date is None
-    assert plans[0].exit_is_forced is True
+    assert plans[0].window_end_mark is True

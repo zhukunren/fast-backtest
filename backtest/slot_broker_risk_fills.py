@@ -9,6 +9,8 @@ import pandas as pd
 
 from core.constants import COL_TRADE_DATE
 from core.exceptions import DataValidationError
+from .ledger_contracts import RiskEvent, validate_risk_event_links
+from .slot_broker_risk_accounting import record_daily_accounting as _record_daily_accounting
 from .broker.shadow_costs import (
     build_shadow_strategy_fills_frame as _strategy_fills_frame,
     build_shadow_strategy_rejections_frame as _strategy_rejections_frame,
@@ -43,6 +45,45 @@ class SlotBrokerRiskFillResult:
     strategy_fills_df: pd.DataFrame
     strategy_rejections_df: pd.DataFrame
     daily_accounting_by_slot: dict[str, pd.DataFrame]
+    risk_events_df: pd.DataFrame
+
+
+def _append_risk_event(
+    state: _SlotShadowState,
+    *,
+    trade_date: object,
+    event_type: str,
+    risk_state: str,
+    dd_state: str,
+    before_ratio: float | None = None,
+    after_ratio: float | None = None,
+    stock_code: str = "",
+    order_id: str = "",
+    requested_qty: int = 0,
+    filled_qty: int = 0,
+    reason: str = "",
+    note: str = "",
+) -> None:
+    event = RiskEvent(
+        event_id=(
+            f"risk_event_{state.event_prefix}_{len(state.risk_events) + 1}"
+            if state.event_prefix
+            else f"risk_event_{len(state.risk_events) + 1}"
+        ),
+        trade_date=trade_date,
+        event_type=event_type,
+        risk_state=risk_state,
+        dd_state=dd_state,
+        before_ratio=before_ratio,
+        after_ratio=after_ratio,
+        stock_code=stock_code,
+        order_id=order_id,
+        requested_qty=max(int(requested_qty), 0),
+        filled_qty=max(int(filled_qty), 0),
+        reason=reason,
+        note=note,
+    )
+    state.risk_events.append(event.to_record())
 
 
 def _apply_risk_delta(
@@ -61,12 +102,25 @@ def _apply_risk_delta(
     if delta == 0:
         return
     side = "sell" if delta < 0 else "buy"
-    if _risk_trade_rejection(
+    rejection = _risk_trade_rejection(
         day,
         stock_code=stock_code,
         side=side,
         trade_constraints=trade_constraints,
-    ) is not None:
+    )
+    if rejection is not None:
+        _append_risk_event(
+            state,
+            trade_date=day.trade_date,
+            event_type="reject",
+            risk_state=day.risk_state,
+            dd_state=day.dd_state,
+            before_ratio=day.raw_ratio,
+            after_ratio=day.effective_ratio,
+            stock_code=stock_code,
+            requested_qty=abs(delta),
+            reason=rejection,
+        )
         return
     price_value = pd.to_numeric(
         day.raw_positions.get(stock_code, {}).get(
@@ -77,6 +131,18 @@ def _apply_risk_delta(
     )
     price = float(price_value) if pd.notna(price_value) else 0.0
     if not math.isfinite(price) or price <= 0:
+        _append_risk_event(
+            state,
+            trade_date=day.trade_date,
+            event_type="reject",
+            risk_state=day.risk_state,
+            dd_state=day.dd_state,
+            before_ratio=day.raw_ratio,
+            after_ratio=day.effective_ratio,
+            stock_code=stock_code,
+            requested_qty=abs(delta),
+            reason="missing_price",
+        )
         return
     if delta < 0:
         qty = _normalize_risk_sell_qty(
@@ -115,6 +181,18 @@ def _apply_risk_delta(
             trade_constraints=trade_constraints,
         )
     if qty <= 0:
+        _append_risk_event(
+            state,
+            trade_date=day.trade_date,
+            event_type="reject",
+            risk_state=day.risk_state,
+            dd_state=day.dd_state,
+            before_ratio=day.raw_ratio,
+            after_ratio=day.effective_ratio,
+            stock_code=stock_code,
+            requested_qty=abs(delta),
+            reason="qty<=0",
+        )
         return
     risk_row = _build_risk_fill_row(
         day,
@@ -129,6 +207,34 @@ def _apply_risk_delta(
         _append_risk_fill(state, risk_row)
         if side == "sell":
             state.has_prior_risk_reduction = True
+        _append_risk_event(
+            state,
+            trade_date=day.trade_date,
+            event_type="reduce" if side == "sell" else "recover",
+            risk_state=day.risk_state,
+            dd_state=day.dd_state,
+            before_ratio=day.raw_ratio,
+            after_ratio=day.effective_ratio,
+            stock_code=stock_code,
+            order_id=str(risk_row.get("order_id") or ""),
+            requested_qty=abs(delta),
+            filled_qty=int(qty),
+            reason=(str(day.risk_reason or "risk reduction") if side == "sell" else "risk recovery"),
+            note=str(risk_row.get("note") or ""),
+        )
+    else:
+        _append_risk_event(
+            state,
+            trade_date=day.trade_date,
+            event_type="reject",
+            risk_state=day.risk_state,
+            dd_state=day.dd_state,
+            before_ratio=day.raw_ratio,
+            after_ratio=day.effective_ratio,
+            stock_code=stock_code,
+            requested_qty=abs(delta),
+            reason="invalid_fill",
+        )
 
 
 def _reconcile_risk_day(
@@ -170,66 +276,6 @@ def _reconcile_risk_day(
             )
 
 
-def _record_daily_accounting(
-    day: _RiskDayContext,
-    state: _SlotShadowState,
-    *,
-    emitted_rows: list[dict[str, object]],
-    strategy_rows: list[dict[str, object]],
-) -> None:
-    for stock_code, item in day.raw_positions.items():
-        close_value = pd.to_numeric(item.get("mark_price", item.get("close", 0.0)), errors="coerce")
-        close = float(close_value) if pd.notna(close_value) else 0.0
-        if math.isfinite(close) and close > 0:
-            state.last_prices[stock_code] = close
-    position_value = sum(
-        int(qty) * float(state.last_prices.get(stock_code, 0.0) or 0.0)
-        for stock_code, qty in sorted(state.quantities.items(), key=lambda item: item[0].casefold())
-    )
-    equity = float(state.cash + position_value)
-    previous_equity = float(cast(Any, state.daily_rows[-1]["equity"])) if state.daily_rows else float(state.initial_capital)
-    commission = sum(float(cast(Any, row.get("commission", 0.0)) or 0.0) for row in emitted_rows)
-    stamp_tax = sum(float(cast(Any, row.get("stamp_tax", 0.0)) or 0.0) for row in emitted_rows)
-    slippage_cost = sum(float(cast(Any, row.get("slippage_cost", 0.0)) or 0.0) for row in emitted_rows)
-    fee_cost = sum(float(cast(Any, row.get("total_cost", 0.0)) or 0.0) for row in emitted_rows)
-    risk_buy_count = sum(str(row.get("side", "")).strip().lower() == "buy" for row in emitted_rows)
-    risk_sell_count = sum(str(row.get("side", "")).strip().lower() == "sell" for row in emitted_rows)
-    strategy_commission = sum(float(cast(Any, row.get("commission", 0.0)) or 0.0) for row in strategy_rows)
-    strategy_stamp_tax = sum(float(cast(Any, row.get("stamp_tax", 0.0)) or 0.0) for row in strategy_rows)
-    strategy_slippage_cost = sum(float(cast(Any, row.get("slippage_cost", 0.0)) or 0.0) for row in strategy_rows)
-    strategy_fee_cost = sum(float(cast(Any, row.get("total_cost", 0.0)) or 0.0) for row in strategy_rows)
-    strategy_buy_count = sum(str(row.get("side", "")).strip().lower() == "buy" for row in strategy_rows)
-    strategy_sell_count = sum(str(row.get("side", "")).strip().lower() == "sell" for row in strategy_rows)
-    state.daily_rows.append(
-        {
-            "slot_id": day.slot_id,
-            COL_TRADE_DATE: day.trade_date,
-            "cash": float(state.cash),
-            "shares": int(sum(state.quantities.values())),
-            "position_value_abs": float(position_value),
-            "equity": equity,
-            "net_value": equity / state.initial_capital,
-            "daily_return": equity / previous_equity - 1.0 if previous_equity else 0.0,
-            "utilization_rate": float(position_value / equity) if equity else 0.0,
-            "risk_fill_count": len(emitted_rows),
-            "risk_buy_count": int(risk_buy_count),
-            "risk_sell_count": int(risk_sell_count),
-            "risk_commission": float(commission),
-            "risk_stamp_tax": float(stamp_tax),
-            "risk_slippage_cost": float(slippage_cost),
-            "risk_fee_cost": float(fee_cost),
-            "risk_total_cost": float(fee_cost + slippage_cost),
-            "strategy_commission": float(strategy_commission),
-            "strategy_stamp_tax": float(strategy_stamp_tax),
-            "strategy_slippage_cost": float(strategy_slippage_cost),
-            "strategy_fee_cost": float(strategy_fee_cost),
-            "strategy_total_cost": float(strategy_fee_cost + strategy_slippage_cost),
-            "strategy_buy_count": int(strategy_buy_count),
-            "strategy_sell_count": int(strategy_sell_count),
-        }
-    )
-
-
 def _build_slot_risk_rows(
     *,
     slot_id: str,
@@ -253,6 +299,8 @@ def _build_slot_risk_rows(
         raise DataValidationError(f"{slot_id}: risk processed trade_date 存在 NaT。")
     work = work.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
     raw_util_col = "utilization_rate_raw" if "utilization_rate_raw" in work.columns else "utilization_rate"
+    previous_risk_state = "NORMAL"
+    previous_dd_state = "NORMAL"
     for _, row in work.iterrows():
         trade_date = pd.Timestamp(row[COL_TRADE_DATE]).normalize()
         day = _build_risk_day_context(
@@ -261,6 +309,24 @@ def _build_slot_risk_rows(
             raw_positions=snapshots_by_date.get(trade_date, {}),
             raw_util_col=raw_util_col,
         )
+        if (
+            day.risk_state != previous_risk_state
+            or day.dd_state != previous_dd_state
+        ):
+            _append_risk_event(
+                state,
+                trade_date=day.trade_date,
+                event_type="state_transition",
+                risk_state=day.risk_state,
+                dd_state=day.dd_state,
+                before_ratio=day.raw_ratio,
+                after_ratio=day.effective_ratio,
+                reason=str(day.risk_reason or "risk state transition"),
+                note=str(day.note or ""),
+            )
+        previous_risk_state = day.risk_state
+        previous_dd_state = day.dd_state
+        rejected_start = len(state.strategy_rejections)
         strategy_rows = _replay_strategy_fills(
             state,
             fills_by_date.get(trade_date, []),
@@ -270,6 +336,21 @@ def _build_slot_risk_rows(
             allow_partial_fill=allow_partial_fill,
             strategy_cost_cfg=strategy_cost_cfg,
         )
+        for rejected in state.strategy_rejections[rejected_start:]:
+            _append_risk_event(
+                state,
+                trade_date=day.trade_date,
+                event_type="reject",
+                risk_state=day.risk_state,
+                dd_state=day.dd_state,
+                before_ratio=day.raw_ratio,
+                after_ratio=day.effective_ratio,
+                stock_code=str(rejected.get("stock_code") or ""),
+                order_id=str(rejected.get("order_id") or ""),
+                requested_qty=int(rejected.get("requested_qty", rejected.get("qty", 0)) or 0),
+                reason=str(rejected.get("reason") or "risk_rejected"),
+                note="strategy order rejected by risk overlay",
+            )
         state.strategy_rows.extend(strategy_rows)
         emitted_start = len(state.rows)
         _reconcile_risk_day(
@@ -308,6 +389,7 @@ def build_slot_broker_risk_fill_result(
             strategy_fills_df=pd.DataFrame(),
             strategy_rejections_df=pd.DataFrame(),
             daily_accounting_by_slot={},
+            risk_events_df=pd.DataFrame(),
         )
     strategy_fills = strategy_fills_dfs if isinstance(strategy_fills_dfs, dict) else {}
     resolved_strategy_cost_cfg = cost_cfg if strategy_cost_cfg is _USE_RISK_COST_CONFIG else strategy_cost_cfg
@@ -327,6 +409,7 @@ def build_slot_broker_risk_fill_result(
             cash=float(initial_slot_capital),
             initial_capital=float(initial_slot_capital),
             next_order_idx=state.next_order_idx,
+            event_prefix=str(slot_id),
         )
         _build_slot_risk_rows(
             slot_id=str(slot_id),
@@ -344,13 +427,20 @@ def build_slot_broker_risk_fill_result(
         state.rows.extend(slot_state.rows)
         state.strategy_rows.extend(slot_state.strategy_rows)
         state.strategy_rejections.extend(slot_state.strategy_rejections)
+        state.risk_events.extend(slot_state.risk_events)
         state.next_order_idx = slot_state.next_order_idx
         daily_accounting_by_slot[str(slot_id)] = pd.DataFrame(slot_state.daily_rows) if slot_state.daily_rows else pd.DataFrame()
+    risk_events_df = pd.DataFrame(state.risk_events) if state.risk_events else pd.DataFrame()
+    validate_risk_event_links(
+        risk_events_df.to_dict(orient="records"),
+        state.rows,
+    )
     return SlotBrokerRiskFillResult(
         fills_df=pd.DataFrame(state.rows) if state.rows else pd.DataFrame(),
         strategy_fills_df=_strategy_fills_frame(cast(list[dict[str, Any]], state.strategy_rows)),
         strategy_rejections_df=_strategy_rejections_frame(cast(list[dict[str, Any]], state.strategy_rejections)),
         daily_accounting_by_slot=daily_accounting_by_slot,
+        risk_events_df=risk_events_df,
     )
 
 

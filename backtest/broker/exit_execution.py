@@ -9,7 +9,6 @@ import pandas as pd
 from ..constraints import is_limit_locked, is_no_trade_day, max_trade_qty
 from .execution_contracts import (
     BrokerExecutionState,
-    build_price_map_for_codes,
     find_date_idx,
     get_exec_price,
     get_prev_close,
@@ -238,54 +237,5 @@ class BrokerExitExecutor:
         plans = state.intraday_exits_by_date.get(date, ())
         if plans:
             self.execute_exit_plans(plans, date=date, date_np=date_np)
-
-    def process_window_close(
-        self,
-        *,
-        date: pd.Timestamp,
-        date_np: np.datetime64,
-    ) -> None:
-        state = self.state
-        broker = state.broker
-        if date != state.last_trade_date or not broker.positions:
-            return
-        if state.force_close_mode == "tradable_only":
-            for code in tuple(broker.positions):
-                self._try_exit(
-                    code=code,
-                    price_type="close",
-                    date=date,
-                    date_np=date_np,
-                )
-            return
-        if state.force_close_mode != "force":
-            return
-        final_close_map = build_price_map_for_codes(
-            state.price_meta,
-            codes=tuple(broker.positions),
-            date_np=date_np,
-            field="close",
-        )
-        for code, position in list(broker.positions.items()):
-            if code not in final_close_map and position.last_price is not None:
-                final_close_map[code] = position.last_price
-                if state.logger:
-                    state.logger.warning(
-                        "force_close_missing_price code=%s date=%s fallback=last_price",
-                        code,
-                        str(date.date()),
-                    )
-            elif code not in final_close_map and state.logger:
-                state.logger.warning(
-                    "force_close_missing_price code=%s date=%s fallback=none",
-                    code,
-                    str(date.date()),
-                )
-        broker.close_all(
-            trade_date=str(date.date()),
-            price_map=final_close_map,
-            note="forced_window_close",
-        )
-
 
 __all__ = ["BrokerExitExecutor"]

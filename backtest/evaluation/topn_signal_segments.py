@@ -82,6 +82,8 @@ def evaluate_topn_signal_trade_segments(
     )
     rows: list[dict[str, object]] = []
     for plan in plans:
+        if plan.window_end_mark:
+            continue
         entry_column = quote_store.column(plan.entry_price_type)
         exit_column = quote_store.column(plan.exit_price_type)
         rows.append(

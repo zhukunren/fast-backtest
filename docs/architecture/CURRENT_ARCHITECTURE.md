@@ -1,37 +1,19 @@
 # 当前架构
 
-**更新日期**: 2026-08-31
+**更新日期**: 2026-09-01
 
 本文是主项目当前结构的事实源。历史计划不覆盖本文。
 
 V1 逐股批量信号路径已完成破坏性退役；当前运行事实和允许的策略合同只以本文为准。
 
-当前代码 surface 已切换为 panel-native 数组合同；
-已归档的 `docs/archive/V1_PANEL_NATIVE_PERFORMANCE_BREAKING_REFACTOR_PLAN_2026-08-05.md` 第 12 节要求的
-独立 clean-worktree 正式配对性能 A/B 仍是发布验收项，不能用本文、单元测试或 smoke 结果替代。
-
-2026-08-26 已增加独立的 S9 engine-level `DecisionBatch` audit 路径，但不改变正式协议状态：
-`tools/benchmark_v1_panel_native.py correctness` 只比较固定 P1/P4 的 canonical financial digest，不采集性能；
-`mini-performance` 在同一 P1/P4 范围内最多预热 1 次、交替配对 3 次，只检查 digest 相同且性能不回退，
-并使用既有单 case `1.03` no-regression budget。两个命令都输出并区分 `correctness_equal`、
-`performance_no_regression`、`valid` 和 `passed`；它们是最小验证，不是第 12 节要求的正式 15-pair A/B。
-
-本轮真实 evidence 已写入 `.tmp/jshs/s9_engine_audit/decision_batch_correctness/report.json` 和
-`.tmp/jshs/s9_engine_audit/decision_batch_mini_performance/report.json`：P1/P4 correctness digest 均
-exact 一致，correctness 报告为 `valid=true, passed=true`；mini 报告为
-`correctness_equal=true, valid=true, performance_no_regression=false, passed=false`。因此本轮确认
-DecisionBatch 接线没有改变金融结果，但没有把受限 mini timing/RSS 结果解释为性能验收通过。
-
-2026-08-31 对本轮 WP-45/46 工作树生成了独立 clean-worktree correctness evidence：baseline 为
-`b3a719be8c5fb4b0a565ed82735cfe346b58c5c4`，candidate 为临时 detached commit
-`54b82eb5aefeebcd9d9c8c47c3f1656b4189fa07`，固定 P1/P4 的 canonical financial digest 均 exact
-一致，报告位于 `output/tools/v1_panel_native_correctness_wp45_wp46_final_20260831/report.json`。
-该报告仍是 `formal_eligible=false` 的 correctness-only evidence，不替代正式性能 A/B。
+当前代码 surface 已切换为 panel-native 数组合同。历史 panel-native 配对报告和冻结输入仍可在
+`output/` 或外部 release 归档中核对，但生成这些报告的一次性 runner 已退役；当前性能验证统一由
+`perf_smoke.py`、`hotpath_smoke.py`、结构化 profile 和 `benchmark_quant_runtime.py` 负责。
 
 本轮 Web 策略库产品收口采用精简验收口径：27 个现有 Web owner 的严格健康检查均为 `ok/valid`，
 Web 策略迁移与后端回归为 `486 passed / 2 skipped`，完整 `perf_smoke` 与 `hotpath_smoke` 均未
 出现性能回退；既有 Web 策略目录、配置和 current generation 未被重写。该结论满足本轮“Web 策略
-回测结果不变、性能不降低”的产品收口条件，不改变正式 panel-native 全量 A/B 协议的独立发布边界。
+回测结果不变、性能不降低”的产品收口条件；历史 panel-native 全量 A/B 报告仍作为独立归档证据。
 
 2026-08-28 Web namespace cutover 已收口：前端与后端只注册 `/api/strategies*` 和带 task id 的
 `/api/strategy-runs*`；`/api/library*`、`/api/compare/enhanced` 与全局 `/api/backtest/*` 均已退役。
@@ -56,12 +38,9 @@ Web 策略迁移与后端回归为 `486 passed / 2 skipped`，完整 `perf_smoke
   入口，策略侧任务协调与因子侧 typed task API 已合并到 `web/shared` 统一原语，不再依赖两套并行实现。
 - S8 Web typed runtime 已完成：27 个 Web owner 使用 descriptor-owned
   `FeaturePlan -> framework market features -> DecisionProgram -> SelectionBatch` 链；root
-  `strategy_library` owner 仍使用原 V1 链且不属于本轮范围；
-  `tools/strategy_migration_digest.py`、`tools/strategy_migration_matrix.py` 和
-  `tools/strategy_migration_evidence.py` 只处理离线四阶段快照/owner 矩阵/显式证据登记，不被生产
-  composition root、Web 或 CLI 回测调用。当前 S8 默认 inventory 只覆盖 27 个 Web strategy owner；根
-  `strategy_library` owner 不属于本轮迁移范围。Web typed runtime 已完成 27-owner exact pair 并升级为
-  `equivalent`；engine 的后续 S9 audit 仍单独验证，不为 Web 增加 fallback。
+  `strategy_library` owner 仍使用原 V1 链且不属于本轮范围。迁移捕获、矩阵和一次性证据登记工具已从
+  活动工具面移除，当前 27-owner 合同由 Web panel/runtime 回归测试持续覆盖；engine 的后续 S9 audit
+  仍单独验证，不为 Web 增加 fallback。
 
 ## 2. 分层
 
@@ -107,7 +86,12 @@ main.py
 - `backtest/broker/`：`plan.py` 构造静态交易计划，`execution_contracts.py` 持有逐标的 `PriceMeta`
   与执行状态 Protocol，`entry_execution.py` / `exit_execution.py` 分别拥有买卖预检、数量准备和成交提交；
   `risk_portfolio_overlay.py` 返回 typed `RiskOverlayResult`，`result.py` 的 `BrokerResultProjector` 拥有
-  orders/fills/NAV/risk projection；`runner.py` 只保留按 open/close 时间顺序的日循环、日末快照和稳定 facade。
+  orders/fills/NAV/risk projection；`risk_fill_accounting.py` 单一拥有 broker 风险影子账本的每日会计投影；
+  `runner.py` 只保留按 open/close 时间顺序的日循环、日末快照和稳定 facade。
+- `backtest/ledger_contracts.py`：统一拥有 `OrderIntent`、`FillEvent`、`RejectEvent`、`DailySnapshot`、
+  `RiskEvent` 及 order/fill/snapshot 账本不变量；P2/P3 的 broker、slot 和风险入口只通过该合同交换事件。
+- `backtest/slot_broker_risk_accounting.py`：单一拥有 slot-broker 风险影子账本的每日快照、现金、持仓价值、
+  成本和策略/风险计数投影；`slot_broker_risk_fills.py` 只编排风险事件和状态迁移。
 - `backtest/reporting/`：`diagnostic_projection.py` 单一拥有权益/交易/成交摘要、集中度和多起始点窗口
   投影；`diagnostics.py` 负责问题判定、execution 解包与稳定公共报告入口，其他 owner 负责 benchmark、
   market state、artifact 写盘和成交账本投影。
@@ -122,7 +106,11 @@ main.py
   `market_data_mysql.py` 通过 frozen `_MysqlReadContext` 拥有 MySQL 读取/异常/候选探测，
   `market_data_frames.py` 拥有列与 query/frame 纯构造，`market_data_l2.py` 独立拥有 Parquet L2
   policy、窗口校验与缓存 IO。`core.panel_identity` 定义稳定 panel 数据身份，
-  `core.panel_snapshot` 负责 immutable version、`READY.json` 和 `current.json` 原子切换。
+  `core.panel_snapshot` 负责 immutable version、`READY.json` 和 `current.json` 原子切换；
+  `pit_primitives.py` 负责 bitemporal schema/行校验，`pit_providers.py` 负责历史股票池、行业和公司行为
+  provider，`pit_snapshot.py` 负责 manifest/hash/文件读取，`pit_contract.py` 保留稳定 facade。
+  显式 `[panel] pit_snapshot_root/pit_snapshot_id/pit_snapshot_version` 才启用 PIT provider；空值继续使用
+  现有冻结 sidecar 合同。
   原 `preload_support` iterator 已内联 facade，以一出一进保持运行时模块预算不变。
 - `core/`：通用基础设施，不反向依赖 app/backtest/web/data；其中 research identity 与 panel
   snapshot 只提供数据身份和发布控制面，不提供第二套回测 runtime。
@@ -136,12 +124,10 @@ main.py
 - `tools/`：验证、性能、数据维护和 CLI；应用层不依赖工具入口。数据更新的 MySQL schema、upsert、
   连接池和 preflight 由 `tools/update_data_storage.py` 拥有，缺口扫描与增量回补由
   `tools/update_data_gaps.py` 拥有，TuShare token pool、重试和区间拆分由
-  `tools/update_data_client.py` 拥有；`tools/updata_data.py` 只保留运行时适配与 CLI 编排，
+  `tools/update_data_client.py` 拥有；`tools/update_data.py` 只保留运行时适配与 CLI 编排，
   `tools/update_data_runtime.py` 以单一 typed runtime 向 runner 传递依赖和 CLI 状态，不再复制
   跨模块 globals；WP-44 已关闭。论文 workflow comparison 由
-  `tools/paper_experiments/workflow_comparison.py` 编排，任务/目标合同、候选评估和结果汇总分别归属
-  `workflow_comparison_contracts.py`、`workflow_comparison_candidate.py` 和
-  `workflow_comparison_reports.py`。
+  论文 workflow 的历史结果已随发布归档保存；当前 `tools/` 不再包含论文实验编排或重放入口。
 
 ## 3. 主调用链
 
@@ -247,7 +233,7 @@ helper 做静态阻断。
 `backtest.engines.registry.ENGINE_REGISTRY` 是五个 engine id、惰性 factory、supported modes、
 requires-strategy、decision kind 和 execution kind 的唯一事实源；registry 由代码内固定声明构建为
 `MappingProxyType`，不扫描目录、环境、安装包或 entry point，也没有 `register_engine()`。配置组合层
-把同一冻结 registry 元数据传给 `core.config_validator`，D4 工具和编排层不维护第二份 ID 白名单。
+把同一冻结 registry 元数据传给 `core.config_validator`，发布验证与编排层不维护第二份 ID 白名单。
 
 `compose_engine()` 保留稳定入口并执行 registry lookup 与 factory identity 校验。`fixed_rebalance`
 只接受 `curve`；非法 mode/engine 组合在运行前失败。`legacy/slot/slot_broker` 使用 vectorized preset，
@@ -303,12 +289,17 @@ SignalDecisionPipeline
 - `ArtifactPolicy.NONE` 不创建 daily summary、selected、candidate 或 backtest-summary DataFrame；
   `ArtifactPolicy.FULL` 在组合执行完成后才做这些投影和写盘。是否执行引擎只检查
   `SelectionBatch` 长度，两种 policy 的成交、费用、现金、持仓和净值必须完全一致。
+- TopN 先用主排序键 `argpartition` 保留候选边界和完整并列组，再对小集合执行稳定多键排序；
+  非有限值仍排在有限值之后，最终 tie-break 仍是 panel 的规范 stock/date 行序。
 - panel 行情在单次 run 内由 `PricePanel` 持有；`ColumnStore` 拒绝覆盖 key、OHLCV、框架信号列或
   已登记派生列，并把数组封为只读。`QuoteStore` 复用同一 `PanelIndex` 提供 stock/date/next-row
   位置查询，vectorized、broker、allocator、netvalue 与 fixed-rebalance 不再接收逐股行情字典。
 - `data.incomplete_ohlcv` 是读取和构建边界唯一的不完整必需 OHLCV 策略 owner。默认 `drop_warn`
   在丢弃前生成结构化、确定性诊断；`reject` 遇到任一不完整行失败；全部行无效在两种模式下均失败。
   诊断进入 DataFrame attrs，panel builder 的聚合输入/保留/丢弃计数及有界样本进入相邻 manifest。
+- `backtest.netvalue.merge_processing` 通过显式 cash/close/risk callable 接收 accounting owner；
+  `merge.py` 不再用运行时 `setattr` 改写模块全局。PIT、risk accounting、daily snapshot 和 Web
+  projection 都在各自 owner 中完成，再在稳定 artifact schema 边界投影。
 - metrics trade projection 由 prepare、普通交易窗、stop-loss 状态机和结果投影四段组成；
   summary 纯计算位于 `backtest/metrics/engine_metrics_stats.py`，顶层交易构建不再持有长状态机。
 - slot-broker risk fills 通过延迟 facade 进入专用投影模块；strategy fill replay、每日目标仓位、
@@ -444,7 +435,7 @@ key/path/cardinality/catalog/schema/size/hash，写入 `manifest.json` 与 `READ
 为 immutable `generations/<run_id>`，最后原子替换 `current.json`。reader 会同时验证
 manifest/READY/current 身份、协议版本和文件 hash；旧 READY generation 可用显式管理命令回切。
 `activate` 只证明既有 generation 的 reader/writer、hash 和 current 指针原语；它不切换旧代码、依赖、
-配置或 schema，也不是完整 release rollback。完整回滚证据仍须执行 D4 old-release drill。
+配置或 schema，也不是完整 release rollback。完整回滚证据属于独立的发布流程。
 本轮没有改变 manifest shape、`GENERATION_PROTOCOL_VERSION=1` 或 `RELEASE_ID=v1-schema-v2`。
 
 direct `run_backtest()` 在 reporting 完成后发布 `scope=run_result_only`；application session 延迟到
@@ -459,13 +450,13 @@ generation，只读取 manifest 登记文件并拒绝旧平面 cache fallback。
 显示为本次成功。2026-07-16 已完成 14/14
 真实策略全量重建与严格健康检查，耗时 `1085.47s`、generation 总大小 `25,261,630 bytes`、
 进程树峰值 RSS `8,317,964,288 bytes`。READY generation 的显式回切只验证 cache reader/writer
-原语，仍不能替代 D4 的完整旧 release rollback drill。
+原语，仍不能替代独立的旧 release rollback 验收。
 
 2026-07-24 的 Web 产品 V1 clean release 已完成独立验收：最终候选
 `82817a77f8b8a3ecf6b310732ca99efcfee9a28e` 在 clean worktree 下通过 full quality
 gate、14/14 Web cache 重建、`legacy + slot_broker` 两个产品 engine 的真实数据 A/B，
 以及旧 Web release rollback drill。该结论只覆盖 Web 策略库产品面；历史五引擎 formal
-D4 protocol 仍作为通用 CLI/全 engine release protocol 保留，不因本产品验收而删除。
+历史全引擎 release protocol 仍作为归档证据保留，不因本产品验收而改变。
 
 ## 8. 验证边界
 
@@ -483,7 +474,7 @@ D4 protocol 仍作为通用 CLI/全 engine release protocol 保留，不因本�
   固定单独运行同一真实 offline smoke。未来版本可以增加 profile、命令或能力，但不得删除既有集合、
   缩小测试面、用 mock 替代真实引擎阶段或恢复旧兼容合同来使门禁通过。
 - 正确性：`required` 集合运行 `tests + web/tests -m "not external_evidence"`、离线 baseline 和不低于 75%
-  的全局语句/分支联合覆盖率；论文、D4、迁移和外部验证测试带 `external_evidence` marker，由独立
+  的全局语句/分支联合覆盖率；外部验证测试带 `external_evidence` marker，由独立
   `additional` 定时/手工工作流运行，不参与普通产品 push/PR 结果；
   `config/coverage-groups-v1.json` 当前审计 371 个 tracked 或未忽略 untracked 产品文件，其中 315 个唯一
   归入六组，56 个 generated、Web 快照或 Web 测试文件具名排除。2026-08-07 fresh
@@ -504,7 +495,7 @@ D4 protocol 仍作为通用 CLI/全 engine release protocol 保留，不因本�
   优先保证策略表达、能力组合与检查完整性，不受 size/complexity 棘轮；精确路径
   由 `tools/maintainability_scope.py` 定义。源码安全、未来数据/因果性、schema、标准信号归属、
   行情不变量、coverage、性能和研究治理仍是硬门禁。
-- 性能：`perf_smoke.py` 同时门禁回测内核耗时和完整子进程树峰值 RSS，基线缺失时 fail closed；`hotpath_smoke.py` 固定 schema-v2、rows、3 轮 x 5 个至少 100ms 的墙钟批量样本、预热/GC 协议和四项完整 case 集，使用每轮及跨轮最小单位调用耗时过滤单向调度噪声，并保留进程 CPU 诊断。`benchmark_v1_panel_native.py` 另行固定真实 panel/universe/calendar/strategy/config hash、canonical financial digest schema v1、首差异报告、交替顺序配对 wall/RSS 与 bootstrap 协议；dirty worktree 只能运行 `formal_eligible=false` 的 candidate。`correctness` 和 `mini-performance` 是最小验证：前者只比较固定 P1/P4 的 canonical financial digest，后者只要求 digest 相同且性能不回退，并使用既有 `1.03` no-regression budget；二者都不替代第 12 节正式 A/B。缺失、损坏、参数/协议/case 不一致及非法测量同样 fail closed，且只允许显式更新 smoke baseline。另有可选固定 TopN slice。离线门禁和 smoke 均不替代 panel-native 计划第 12 节要求的真实数据、独立 clean worktree 旧/新候选配对 wall/RSS 验收。
+- 性能：`perf_smoke.py` 同时门禁回测内核耗时和完整子进程树峰值 RSS，基线缺失时 fail closed；`hotpath_smoke.py` 固定 schema-v2、rows、3 轮 x 5 个至少 100ms 的墙钟批量样本、预热/GC 协议和四项完整 case 集，使用每轮及跨轮最小单位调用耗时过滤单向调度噪声，并保留进程 CPU 诊断。`profile_backtest.py` 和 `benchmark_quant_runtime.py` 提供结构化 profile 与候选因子 workload 诊断。缺失、损坏、非法测量和 baseline 不一致均 fail closed；历史 panel-native 配对结果只作为归档证据，不再有对应的当前 runner。
 - 交付：`required` gate 包含依赖闭包、后端分组 coverage、渐进类型检查、前端逐文件 coverage 单测、
   build/bundle、canonical Web source 合同、release audit 和工作树身份检查；`additional` gate 包含
   canonical perf/hotpath 和外部证据合同。报告显式绑定 `gate_set`，validator 拒绝集合混用；启用 Web 门禁时

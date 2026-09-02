@@ -32,7 +32,6 @@ class DummyStrategy(BaseStrategy):
 
 def _build_env_overrides() -> dict[str, str]:
     return {
-        "FAST_PIPELINE": "1",
         "RUN_QUIET": "1",
         "COMPUTE_METRICS": "0",
         "PLOT_NET_VALUE": "0",

@@ -1,7 +1,7 @@
 # Docs Index
 
 Status: active
-Last verified: 2026-08-31
+Last verified: 2026-09-02
 
 本页是主项目文档的唯一总入口。子系统细节由各自索引维护；已完成计划、旧审计和评分
 快照不留在活动文档树中，需要时从 Git 历史取回。
@@ -26,10 +26,10 @@ Last verified: 2026-08-31
 - `docs/handbook.md` - V1 panel/single/fixed-rebalance 唯一运行合同、配置、交易语义、缓存、Web 和验证手册。
 - `docs/agent/CODEX_ONLY_WORKFLOW.md` - Codex 单策略生产、参数圆整、promotion、campaign 和 sealed holdout 的当前工作流。
 - `docs/CHANGE_RECIPES.md` - 按变更面选择本地最小验证和 CI/full gate 的路由表；机器规则见 `config/change-impact.json`。
-- `tools/output_gc.py` - `output` 历史缓存/临时目录迁移与共享 `.cache`、`.tmp` 过期项清理；所有变更默认 dry-run，研究证据目录默认排除。
-- `docs/paper_submission/README.md` - SoftwareX 英文主稿、补充材料、22 轮纵向轨迹、无任务级上限的六任务 28 候选活动、六次 2024-2025 封存失败、双重审计、排除实验、敏感性与重放证据、投稿图和 Word 稿入口；三位作者顺序、共同一作、单位、邮箱、通讯地址、ORCID、CRediT、无利益冲突声明、公开 release 和真实归档 DOI 均已记录，597 文件候选已通过两轮清单审计、27 项专项测试、离线 smoke 和轨迹复算；2026-08-17 的 SoftwareX/Elsevier 政策与本地字段渲染核验已记录，仍需 Editorial Manager 转换检查。
-- `docs/paper_submission/research_snapshot_release.md` - 论文所评估 V1 软件的公开研究快照边界、候选构建、快照内测试、22 候选轨迹及六任务开放式活动复算命令，并记录 2026-08-17 的 597 文件最终候选验证结果、GitHub release `softwarex-v1.0.0` 和 Zenodo DOI `10.5281/zenodo.21979118`；同时记录官方 SoftwareX 模板哈希和投稿包政策核验。
-- `docs/paper_submission/independent_reproduction_protocol.md` - 独立第三方分阶段复现协议：先审计不可变 release，再以快照内置价格、股票列表和交易日历做禁用缓存的 token-free 检查及 162 样本合同基准，最后由有授权数据的复现者重放冻结策略；明确不把已知封存结果包装成新的封存验证。
+- `tools/output_gc.py` - 查看共享路径并清理共享 `.cache`、`.tmp` 和运维日志；所有变更默认 dry-run，研究证据目录不处理。
+- `docs/paper_submission/README.md` - SoftwareX 历史投稿包、证据摘要和 release 记录；其中的论文实验、重放和文档构建入口仅对应不可变历史归档，当前源码不再维护这些 runner。
+- `docs/paper_submission/research_snapshot_release.md` - 已评价 V1 软件快照的历史边界、候选轨迹、发布身份和归档证据；快照构建与审计命令只适用于对应的不可变 release。
+- `docs/paper_submission/independent_reproduction_protocol.md` - 绑定历史 release 的独立第三方复现协议；当前 checkout 不再提供其中的论文实验、D4 或 panel-native benchmark runner。
 - `docs/chinese_journal_submission/README.md` - 不绑定具体刊物模板的中文期刊备选投稿包；定位为 Codex 辅助规则策略开发的专用迭代工程系统，包含中英文摘要、六任务 28 候选与六次封存结果、162 样本窄基线、中文独立第三方复现协议、经逐页审计的 A4 Word 主稿、7 张表、4 幅正文中文图、完整 V1 快照边界和投稿前信息清单。
 - `docs/PRODUCT_BOUNDARY.md` - 产品保留面、排除面、Web 可信管理员威胁模型和防回潮规则。
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前架构、panel/single/fixed-rebalance 唯一执行合同、
@@ -40,9 +40,11 @@ Last verified: 2026-08-31
   `backtest.reporting.diagnostic_projection` 的诊断投影 owner、`backtest.evaluation.assess_broker_projection`
   的 broker 成交投影 owner、immutable snapshot/current、分层 hash 校验、
   `web.library_metadata_contract` 与 `web.library_runtime_batch` 的 Web metadata/runtime owner、
-  `tools.paper_experiments` workflow comparison 的 contract/candidate/report owner、
+  已归档论文 workflow 的结果和发布边界（当前源码不再提供论文实验重放 runner）、
   OHLCV 审计策略、Web 可配置线程、
   同机 SQLite 协调边界与 Web catalog 目录级源码所有权合同。
+- `docs/architecture/V1_MARK_TO_MARKET_EXECUTION_REFACTOR_PLAN_2026-09-01.md` - 当前活动总计划：
+  P0-P5 依次覆盖窗口末语义、成本与账本、风险执行、PIT 数据、性能和结构；每阶段先快速重构再精简验收，最后执行全量门禁；包含进度记录区。
 - `docs/architecture/MAINTAINABILITY_DEBT_REGISTER.md` - V1 当前体积/复杂度/覆盖率棘轮、已关闭 WP-44、
   WP-45 broker/allocator 阶段性进展及 P1/P4 canonical digest correctness、WP-46 panel/diagnostic/orchestration owner 收口、WP-47～WP-48
   后续治理路线和外部进程/容器隔离等剩余风险。
@@ -55,13 +57,13 @@ python main.py
 python -m web
 python tools/verify_changed.py
 python tools/verify_changed.py --execute
-python tools/benchmark_v1_panel_native.py verify-inputs
+python tools/perf_smoke.py --quick
 ```
 
 `.github/workflows/full-ci.yml` 在 push/PR 中只运行产品 `required` gate（全量产品测试、覆盖率、类型和
-前端构建）。性能/hotpath 与论文、D4、外部验证合同由
+前端构建）。性能/hotpath 与外部验证合同由
 `.github/workflows/additional-quality-gates.yml` 的定时/手工 `additional` gate 承担；发布候选的
-`full --gate-set all` / TopN / D4 协议仍按 `docs/handbook.md` 执行。
+`full --gate-set all` / TopN 证据仍按 `docs/handbook.md` 执行。
 
 curve/assess 运行从本地 `stock_basic.csv` 和 `trade_calendar.csv` 读取股票池与执行日历，默认位置是
 `panel.path` 所在目录（单文件取父目录，分区目录取目录自身）。`LOCAL_DATA_DIR` / `SAMPLE_DATA_DIR` 可覆盖整个本地数据目录，
@@ -114,7 +116,11 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `tools/INDEX.md` - Python 工具入口与内部模块的分类索引；详细命令见 `tools/README.md`。
 - `tools/manage_panel_snapshots.py` - panel snapshot 的 `freeze`、`inspect`、`activate`；普通回测只
   使用 manifest/READY 身份，不重复扫描整个 panel。
-- `web/README.md` - Web 策略库、服务器策略管理（含策略重命名）、缓存/策略对比口径、数据更新和 GitHub 更新运维。
+- `tools/data_quality_audit.py --target pit-dataset` - bitemporal PIT 数据质量专项审计；显式 snapshot
+  的股票池、行业、公司行为与 reference 输入由 `data.pit_contract` facade 提供，版本 identity 纳入
+  panel/run/cache/evaluation identity。
+- `tools/audit_mark_to_market_paths.py` - P5 活动执行路径检查，确认旧窗口强平/`tradable_only` 分支未回流。
+- `web/README.md` - Web 策略库、服务器策略管理（含策略重命名）、mark-to-market 缓存兼容投影、策略对比口径、数据更新和 GitHub 更新运维。
 - `web/docs/README.md` - Web 子系统规则和发布证据索引。
 - `strategies/templates/README.md` - 唯一默认 `iterative_template.py`、rule/factor grouped panel batch 路径、专家
   full-panel 路径、按需能力和严格输出合同。

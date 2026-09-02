@@ -376,6 +376,7 @@ def run_backtest(
     run_id: str | None = None,
     defer_artifact_publish: bool = False,
     board_member_cache=None,
+    pit_snapshot=None,
 ) -> RunResult:
     ctx = create_backtest_context(
         cfg=cfg,
@@ -392,6 +393,7 @@ def run_backtest(
         run_id=run_id,
         defer_artifact_publish=defer_artifact_publish,
         board_member_cache=board_member_cache,
+        pit_snapshot=pit_snapshot,
     )
     orchestrator = BacktestOrchestrator(ctx=ctx, start_time=start_time, end_time=end_time)
     return orchestrator.run()

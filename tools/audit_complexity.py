@@ -20,9 +20,9 @@ DEFAULT_ADVISORY_THRESHOLD = 15
 # Exact baseline after the WP-47 Web metadata/runtime owner splits (2026-08-31). These are
 # ratchets, not exemptions: later changes must keep all three values at or
 # below this baseline, while hard C901 > 30 remains a failure.
-ADVISORY_HOTSPOT_COUNT_BUDGET = 37
-ADVISORY_EXCESS_BUDGET = 122
-ADVISORY_MAX_COMPLEXITY_BUDGET = 26
+ADVISORY_HOTSPOT_COUNT_BUDGET = 25
+ADVISORY_EXCESS_BUDGET = 69
+ADVISORY_MAX_COMPLEXITY_BUDGET = 22
 ACTIVE_SOURCE_PATHS = (
     "app",
     "backtest",

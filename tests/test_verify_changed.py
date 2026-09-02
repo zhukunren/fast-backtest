@@ -41,7 +41,7 @@ def test_change_impact_manifest_is_well_formed_and_unique() -> None:
         ("backtest/allocation/transition.py", {"offline_smoke", "perf", "hotpath", "topn"}),
         ("tools/build_panel_parquet.py", {"offline_smoke", "perf"}),
         ("tools/check_topn_slice.py", {"governance_tests", "full_local"}),
-        ("tools/benchmark_v1_panel_native_worker.py", {"governance_tests", "full_local"}),
+        ("tools/benchmark_quant_runtime.py", {"governance_tests", "full_local"}),
         (".gitignore", {"governance_tests", "full_local"}),
         ("strategy_library/generated/demo.py", {"strategy_backtest"}),
         ("web/frontend/src/app/ResearchWorkspaceShell.vue", {"frontend_unit"}),

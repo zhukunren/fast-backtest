@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-import tools.updata_data as data_entry
+import tools.update_data as data_entry
 from tools.update_data_runtime import UpdateRuntime
 
 

@@ -9,7 +9,6 @@ from core.exceptions import ConfigurationError
 from core.normalizers import normalize_direction_series
 from ..costs import get_tc, is_cost_enabled
 from .positions_runtime_helpers import _stable_net_value
-from .quote_utils import is_valid_quote_price
 
 
 def _apply_trade_return_cost_approx(
@@ -131,23 +130,6 @@ def _safe_last_value(series: pd.Series) -> float:
         return np.nan
 
 
-def _force_final_exit_next_open(df: pd.DataFrame, *, force_sell_price: object | None = None) -> pd.DataFrame:
-    if df.empty or "position" not in df.columns or "sell_price" not in df.columns:
-        return df
-    if int(pd.to_numeric(df["position"], errors="coerce").fillna(0).iloc[-1]) != 1:
-        return df
-    sell_price = pd.to_numeric(df["sell_price"], errors="coerce")
-    if pd.notna(sell_price.iloc[-1]):
-        return df
-    close_price = force_sell_price if force_sell_price is not None else pd.to_numeric(df["close"], errors="coerce").iloc[-1]
-    if not is_valid_quote_price(close_price):
-        return df
-    last_idx = df.index[-1]
-    df.loc[last_idx, "position"] = 0
-    df.loc[last_idx, "sell_price"] = float(close_price)
-    return df
-
-
 def _build_cost_summary(
     df: pd.DataFrame,
     *,
@@ -244,7 +226,6 @@ __all__ = [
     "_build_cost_summary",
     "_build_frame_cost_summary",
     "_build_trade_return",
-    "_force_final_exit_next_open",
     "_infer_exec_flags_close",
     "_infer_exec_flags_from_trade_prices",
     "_infer_exec_flags_next_open",

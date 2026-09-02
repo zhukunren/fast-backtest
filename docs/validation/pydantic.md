@@ -36,6 +36,8 @@ python tools/data_quality_audit.py --target local-source
 python tools/data_quality_audit.py --target panel-native-storage
 python tools/data_quality_audit.py --target panel-manifest --input data/panel_cache/stock_daily.parquet
 python tools/data_quality_audit.py --target point-in-time --input output/features.csv --available-at-col available_at
+python tools/data_quality_audit.py --target pit-dataset --input tests/fixtures/pit/universe.csv
+python tools/audit_mark_to_market_paths.py --json-out output/tools/p5_mark_to_market_path_audit.json
 python tools/run_curated_regression.py --group gate
 ```
 
@@ -104,43 +106,12 @@ python tools/run_curated_regression.py --group gate
 - TopN 证据要求 `rows >= top`。`rows == 0` 输出 `topn_slice_missing`，`0 < rows < top` 输出
   `topn_slice_incomplete`；二者都非零退出，promotion/full-gate validator 不能把旧的
   `topn_slice_ok` 文本或缺 `top` 的 JSON 当作完整证据。
-- `tools/benchmark_v1_panel_native.py` 的输入/source SHA-256、worker/paired 协议，以及
-  `tools/benchmark_v1_financial_digest.py` 独立拥有的 canonical financial digest schema v1、有限浮点
-  bit comparison、NaN payload normalization 和 first-difference 报告，是独立性能/财务证据
-  合同，不受 Pydantic 抽样开关影响。dirty worktree 只能生成 `formal_eligible=false` 的 candidate，
- 不能建立正式 baseline 或完成 paired A/B。S9 的 `correctness` 只运行独立 clean worktree 的 P1/P4
-  digest 对照且不计算 RSS/性能；`mini-performance` 最多 1 次 warmup + 3 次交替 pair，使用既有
-  `1.03` 单 case no-regression budget。两个报告都显式区分 `correctness_equal`、
-  `performance_no_regression`、`valid` 和 `passed`，仍不构成正式性能改善证据。
-- `tools/strategy_migration_digest.py` 是 S8 的离线证据工具：它只冻结和比较显式
-  `features`/`market`/`raw_signal`/`topn` JSON 阶段快照，校验 config/data/window/engine identity，保留
-  source hash 变化并报告首个差异；它不执行策略、不接入生产路径，也不把快照关系解释为迁移完成。
-- `tools/strategy_migration_matrix.py` 默认只做 27 个 Web strategy owner 的 S8 inventory、frozen matrix 和矩阵
-  比较，并写入 `scope=web_strategy_library`；根 `strategy_library` owner 不属于本轮范围，混入 Web scope
-  时必须拒绝。`inventory_only` 结果不能替代完整 run identity、逐策略 stage digest 或 financial digest。
-  `audit --require-complete` 是显式阻断检查，缺任一 identity、阶段、financial 或 equivalent status 时必须
-  返回非零；`bind` 只接受精确 owner 集合的外部 identity map，run identity 按 owner 逐条校验，不允许一个
-  全局合同覆盖不同策略。`strategy_migration_identity_map.py` 只生成空字段模板，不产生身份证据。
-- `strategy_migration_evidence.py record` 只校验并登记显式 stage/financial manifest，owner 状态固定为
-  `captured`；它不执行策略、不比较新旧实现，也不能单独产生 `equivalent` 证据。
-- `strategy_migration_capture.py` 的 embedded fixture stock-local 输出只属于范围外 captured diagnostic，不能作为
-  真实数据、clean worktree 或新旧 runtime 等价证据；重复 capture 的 stage/financial digest 必须稳定，
-  provenance 路径和生成时间不得改变 data identity。指数、板块或 market-source 依赖策略必须显式记录
-  `unsupported_on_fixture`，不能静默降级。
-- `strategy_migration_capture_batch.py` 及 `strategy_migration_mode_capture.py` 的范围外 root/single/fixed
-  诊断不进入本轮 Web matrix。Web-only 批量报告必须区分 `captured`、`unsupported_on_fixture` 和 `failed`，
-  并在矩阵中把已确认缺输入的 Web owner 标为 `blocked`；unsupported/blocked 不是通过，也不构成迁移等价证据。
-- `strategy_migration_index_fixture.py` 只冻结真实 provider 返回的 index bars 及其 hash；缺 Web owner 所需
-  index 或其他辅助数据时必须 blocked，不能用 synthetic fixture 充当金融等价证据。
-- Web-only S8 当前没有 single、fixed-rebalance 或 board-member owner；这些模式工具保留为范围外诊断能力，
-  不进入 Web matrix，也不改变本轮生产切换边界。
-- `strategy_migration_web_pair.py` 的 `source_equivalence=true` 只表示 retired root 到 Web canonical source
-  的 paired digest 一致；它不能单独将 Web owner 标记为 `DecisionProgram equivalent`。
-- `strategy_migration_web_runtime_pair.py` 比较接线前后 Web runtime 的完整 stage/financial digest；只有
-  全部 27 个 owner exact 一致，才允许 `strategy_migration_equivalence.py` 将 candidate matrix 标记为
-  `equivalent`。当前 27 个 Web owner 已完成该升级；该升级不适用于 root、single、fixed-rebalance 或
-  board-member 范围外 owner。它仍不替代 S9 engine-level `DecisionBatch` audit 或 clean-worktree 正式性能
-  证据。
+- 历史 panel-native digest、性能配对和输入 SHA-256 报告属于已完成发布流程的归档证据，不再由当前
+  checkout 的工具生成。当前性能验证使用 `perf_smoke.py`、`hotpath_smoke.py`、结构化 profile 和
+  `benchmark_quant_runtime.py`；这些检查同样不受 Pydantic 抽样开关控制。
+- S8 Web 策略迁移已完成，27 个 Web owner 的 typed runtime 和 financial digest 均通过等价审计。
+  一次性迁移捕获、矩阵和证据登记工具已退役；当前 Web owner 合同由
+  `tests/test_web_strategy_panel_migration.py` 覆盖，不再维护第二套迁移 CLI。
 - 外部验证就绪协议同样不依赖行级开关。`docs/validation/external_validation.md` 固定行情快照身份、
   五引擎配对、券商对账、资源测量和三态分类；缺可信输入时只能报告
   `deferred_external_data` 或 `not_production_capital_certification`。
@@ -195,8 +166,8 @@ python tools/run_curated_regression.py --group gate
   即使回测命令继续执行或指标达标也不能保存为合格策略。
 - `full_quality_gate` 报告必须显式绑定 `gate_set`。`required` 是产品 CI 合同，运行
   `tests + web/tests -m "not external_evidence"`、coverage、类型、authoring 和 Web 发布检查；
-  `additional` 是支撑证据合同，运行 canonical perf/hotpath 及带 `external_evidence` marker 的论文、D4、
-  迁移和外部验证测试。普通 push/PR 不能用 additional 结果替代 required，发布报告使用 `gate_set=all`。
+  `additional` 是支撑证据合同，运行 canonical perf/hotpath 及带 `external_evidence` marker 的外部验证测试。
+  普通 push/PR 不能用 additional 结果替代 required，发布报告使用 `gate_set=all`。
 - pytest 在测试模块导入前隔离继承的产品配置和动态 credential 环境键，并把 Web task SQLite 绑定到本次
   basetemp；需要验证环境覆盖的测试必须用 `monkeypatch` 或 `temporary_env` 显式设置，不能依赖宿主残留值。
 - `python tools/llm_authoring_gate.py` 是独立于 Pydantic 行级开关的长期作者能力门禁。它固定检查
@@ -214,23 +185,10 @@ python tools/run_curated_regression.py --group gate
   generated 模块，所有轮次保留为 `Invalid / Unmet / Passed`，首次合同有效且所有严格目标通过后停止。
   `protocol_longitudinal_search_20260812.json` 不设置最大迭代数或搜索时间；worker timeout 只隔离基础设施
   故障，不是搜索预算。最终规则源码由 SHA-256 冻结，且 `fitted_model=false`。
-- `tools/run_paper_experiments.py` 只承担论文支撑验证，不替代上述 authoring gate、Pydantic 行级校验或
-  P1-P5 发布 benchmark。`protocol_codex_system_validation_v2_20260812.json` 绑定七个内部
-  index/selection/quote case、每 case 20 对和 exact canonical output 有效性规则；
-  `protocol_contract_benchmark_20260812.json` 绑定九类、108 个建模错误和 54 个干净控制；
-  `final_strategy_replay.py` 用三个新进程比较规范化金融摘要；`real_workflow_scaling.py` 用四个历史窗口、
-  每窗口三次新进程测量真实 backtest 命令。任一 worker 缺失、样本数不全或摘要不一致都会使报告无效。
-  合同基准中的普通 Python compile/单次执行基线检出 `0/108` 个建模错误，JSHS 合同检出 `108/108`，
-  两者都放行 `54/54` 个干净控制；该窄基线只隔离领域合同新增的故障可见性，不是 agent feedback、
-  开发效率或替代回测器效果比较。独立复现应按 `docs/paper_submission/independent_reproduction_protocol.md`
-  （中文对照见 `docs/chinese_journal_submission/independent_reproduction_protocol_zh.md`）分开报告工件审计、
-  禁用缓存的 token-free 本地行情 smoke、合成合同实验和授权行情重放。
-  所有论文 runner、snapshot builder 和 DOCX builder 必须显式提供 `--output-dir`、`--target` 或
-  `--output`；框架不再用隐式 `output/paper_experiments` 目标混合不同轮次。模型和文档工具缓存位于
-  版本化 `.cache/jshs`，comparison/replay scratch 位于 `.tmp/jshs`，两者都不是验证证据。
-  `output_gc.py` 和 generation prune 默认 dry-run，其清理计划或释放空间本身不能替代协议报告、hash
-  校验或 sealed/promotion 证据。
-  历史 agent-repair/Qwen/Codex CLI 脚本可以保留作旧实验工具，但不属于当前投稿的主张或复现命令。
+- 论文、D4 和 panel-native runner 已从当前源码退役；已发布报告、哈希和投稿材料仍可按
+  `docs/paper_submission/` 与 `docs/chinese_journal_submission/` 中的历史记录核对，但当前 checkout
+  不再提供这些实验的重放入口。`output_gc.py` 和 generation prune 默认 dry-run，其清理计划或释放
+  空间本身不能替代协议报告、hash 校验或 sealed/promotion 证据。
 - `check --profile promotion`、`backtest --promotion` 和 `validate --promotion` 才把严格 authoring 与
   研究合同作为晋级门禁；`research_governance.role=sealed_holdout` 会强制该 profile。draft、legacy
   和 skipped 报告都不是 promotion 证据。`--promotion` 不会反向把默认 diagnostic protocol 变成
@@ -261,5 +219,11 @@ python tools/run_curated_regression.py --group gate
   必须在计时范围外对 keys、
   行位置、dtype、OHLCV、特征、rank、信号、TopN、成交、账本和净值生成 canonical digest；任一不一致
   都是 hard failure，不能通过打开/关闭 Pydantic、提高性能基线或放宽现有门禁处理。
+- `docs/architecture/V1_MARK_TO_MARKET_EXECUTION_REFACTOR_PLAN_2026-09-01.md` 是当前活动总计划；
+  P0-P5 每个阶段都先快速重构再执行精简验收，最终仍需 required/full gate。该计划不改变本页既有 Pydantic
+  行级验证合同，阶段精简验收报告不能替代正式发布 evidence。
 - `point-in-time` 审计要求 `available_at <= trade_date`，用于因子、财报、行业或股票池快照等
   非价格数据的可见时间检查；缺少 `available_at` 或出现未来可见时间会失败。
+- 版本化 PIT 表另用 `pit-dataset` 审计：除上述可见时间外，还检查 `effective_from/effective_to`、
+  规范化 key + bitemporal date 唯一性、行序和开放区间；`PitSnapshot` 在显式 root/id/version 下对
+  manifest、数据列、行数和 SHA-256 做 fail-closed 校验。空 PIT 配置保持当前 Web/Panel sidecar 身份。

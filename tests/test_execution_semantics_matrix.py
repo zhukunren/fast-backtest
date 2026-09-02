@@ -33,7 +33,6 @@ class MatrixStrategy(BaseStrategy):
 def _matrix_env(*, engine: str, buy_timing: str, sell_timing: str):
     with temporary_env(
         {
-            "FAST_PIPELINE": "1",
             "RUN_QUIET": "1",
             "COMPUTE_METRICS": "0",
             "PLOT_NET_VALUE": "0",

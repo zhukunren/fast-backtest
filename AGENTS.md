@@ -64,7 +64,6 @@
 
 - 秘钥与密码不要提交到 git
 - `CLEAR_ALL_TABLES=1` 现仅清理 `config.paths.*` 输出目录内的 CSV/XLSX（更安全）
-- `FAST_PIPELINE=1` 默认内存模式，不落盘
 - `require_next_bar=0` 仅放行缺行情/缺 next_bar（记录告警），但仍会过滤停牌/无量与涨跌停
 
 ---

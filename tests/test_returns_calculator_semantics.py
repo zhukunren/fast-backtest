@@ -46,14 +46,14 @@ def test_defer_entry_day_exit_validates_shape_and_only_moves_fresh_entry_conflic
     terminal = returns.defer_entry_day_signal_close_exits(
         _bools([False, True]), _bools([False, True]), allow_intraday=False
     )
-    assert terminal.tolist() == [False, True]
+    assert terminal.tolist() == [False, False]
 
 
 @pytest.mark.parametrize(
     ("entry", "exit_", "allow_intraday", "expected"),
     [
         ([], [], False, []),
-        ([True], [True], False, [0]),
+        ([True], [True], False, [1]),
         ([True], [True], True, [0]),
         ([True, False, False], [False, False, True], False, [1, 1, 0]),
         ([False, True, False], [False, True, False], False, [0, 1, 1]),
@@ -89,7 +89,7 @@ def test_compute_exec_flags_handles_empty_intraday_and_terminal_flat() -> None:
         allow_intraday=False,
     )
     assert buy.tolist() == [False, True]
-    assert sell.tolist() == [False, True]
+    assert sell.tolist() == [False, False]
 
 
 @pytest.mark.parametrize(
@@ -228,7 +228,7 @@ def test_jit_loader_handles_missing_numba_cache_and_identity_compiled_path(
             buy_timing="next_open",
             sell_timing="next_open",
         )
-        assert direct[0].tolist() == [0]
+        assert direct[0].tolist() == [1]
     finally:
         returns._NUMBA_JIT_RESOLVED = False
         returns._par_jit = None

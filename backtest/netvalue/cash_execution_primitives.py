@@ -10,6 +10,7 @@ from core.constants import FLOAT_TOLERANCE
 from trading.lot_rules import normalize_buy_qty
 from ..constraints import is_limit_locked, is_no_trade_day
 from ..costs import apply_slippage
+from ..ledger_contracts import FillEvent, OrderIntent
 from .quote_utils import build_last_valid_mark_prices, is_valid_quote_price
 
 
@@ -80,17 +81,104 @@ class CashExecutionContext:
     def default_sell_price_type(self) -> str:
         return "open" if self.sell_timing == "next_open" else "close"
 
-    def append_fill_event(self, *, idx: int, side: str, qty: int, exec_price: float, commission: float, stamp_tax: float, slippage_cost: float, total_cost: float, cash_before: float, cash_after: float, shares_before: int, shares_after: int, exec_price_type: str, note: str = "") -> None:
+    def append_fill_event(
+        self,
+        *,
+        idx: int,
+        side: str,
+        qty: int,
+        exec_price: float,
+        commission: float,
+        stamp_tax: float,
+        slippage_cost: float,
+        total_cost: float,
+        cash_before: float,
+        cash_after: float,
+        shares_before: int,
+        shares_after: int,
+        exec_price_type: str,
+        note: str = "",
+    ) -> None:
         if not self.collect_arrays or qty <= 0:
             return
         self.fill_event_seq += 1
-        self.fill_events.append({"_slot_event_seq": self.fill_event_seq, "trade_date": resolve_text(self.trade_date_arr, idx), "stock_code": resolve_text(self.stock_code_arr, idx), "stock_name": resolve_text(self.stock_name_arr, idx), "side": str(side), "qty": int(qty), "price": float(exec_price), "commission": float(commission), "stamp_tax": float(stamp_tax), "slippage_cost": float(slippage_cost), "total_cost": float(total_cost), "cash_delta": float(cash_after) - float(cash_before), "cash_before": float(cash_before), "cash_after": float(cash_after), "shares_before": int(shares_before), "shares_after": int(shares_after), "exec_price_type": str(exec_price_type), "source": "strategy", "note": str(note or "")})
+        event = FillEvent(
+            order_id=f"slot_fill_{self.fill_event_seq}",
+            trade_date=resolve_text(self.trade_date_arr, idx),
+            stock_code=resolve_text(self.stock_code_arr, idx),
+            side=side,
+            qty=int(qty),
+            price=float(exec_price),
+            commission=float(commission),
+            stamp_tax=float(stamp_tax),
+            slippage_cost=float(slippage_cost),
+            total_cost=float(total_cost),
+            cash_delta=float(cash_after) - float(cash_before),
+            cash_before=float(cash_before),
+            cash_after=float(cash_after),
+            source="strategy",
+            exec_price_type=str(exec_price_type),
+            note=str(note or ""),
+        )
+        record = event.to_record()
+        record.update(
+            {
+                "_slot_event_seq": self.fill_event_seq,
+                "stock_name": resolve_text(self.stock_name_arr, idx),
+                "shares_before": int(shares_before),
+                "shares_after": int(shares_after),
+            }
+        )
+        self.fill_events.append(record)
 
-    def append_order_event(self, *, idx: int, side: str, qty: int, filled_qty: int, price: float, status: str, reason: str, cash_before: float, cash_after: float, shares_before: int, shares_after: int, exec_price_type: str, note: str = "") -> None:
+    def append_order_event(
+        self,
+        *,
+        idx: int,
+        side: str,
+        qty: int,
+        filled_qty: int,
+        price: float,
+        status: str,
+        reason: str,
+        cash_before: float,
+        cash_after: float,
+        shares_before: int,
+        shares_after: int,
+        exec_price_type: str,
+        note: str = "",
+    ) -> None:
         if not self.collect_arrays:
             return
         self.order_event_seq += 1
-        self.order_events.append({"_slot_event_seq": self.order_event_seq, "trade_date": resolve_text(self.trade_date_arr, idx), "stock_code": resolve_text(self.stock_code_arr, idx), "stock_name": resolve_text(self.stock_name_arr, idx), "side": str(side), "qty": int(max(qty, 0)), "filled_qty": int(max(filled_qty, 0)), "price": float(price), "status": str(status), "reason": str(reason or ""), "cash_before": float(cash_before), "cash_after": float(cash_after), "shares_before": int(shares_before), "shares_after": int(shares_after), "exec_price_type": str(exec_price_type), "source": "strategy", "note": str(note or "")})
+        requested_qty = int(max(qty, 0))
+        normalized_filled_qty = int(max(filled_qty, 0))
+        event = OrderIntent(
+            order_id=f"slot_order_{self.order_event_seq}",
+            trade_date=resolve_text(self.trade_date_arr, idx),
+            stock_code=resolve_text(self.stock_code_arr, idx),
+            side=side,
+            requested_qty=requested_qty,
+            price=float(price),
+            status=status,
+            filled_qty=normalized_filled_qty,
+            reason=str(reason or ""),
+            source="strategy",
+            exec_price_type=str(exec_price_type),
+            note=str(note or ""),
+        )
+        record = event.to_record()
+        record.update(
+            {
+                "_slot_event_seq": self.order_event_seq,
+                "stock_name": resolve_text(self.stock_name_arr, idx),
+                "cash_before": float(cash_before),
+                "cash_after": float(cash_after),
+                "shares_before": int(shares_before),
+                "shares_after": int(shares_after),
+            }
+        )
+        self.order_events.append(record)
 
 
 def previous_close(ctx: CashExecutionContext, idx: int) -> float | None:

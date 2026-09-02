@@ -14,7 +14,6 @@ from backtest.result import CurvePayload, RunResult
 from core.logging import close_run_logger
 from core.runtime_flags import runtime_flags_scope
 from strategies.spec import RiskControlSpec
-from core.universe import build_fixed_rebalance_universe_resolution
 
 from .console import WarningCollector
 from .diagnostics_service import BacktestDiagnosticsService
@@ -85,47 +84,19 @@ def _bind_strategy_runtime_context(
     return ensure_meta
 
 
-def _can_resolve_config_universe(cfg: AppConfig) -> bool:
-    backtest = getattr(cfg, "backtest", None)
-    return all(
-        hasattr(backtest, attr)
-        for attr in ("universe_prefixes", "exclude_bj", "exclude_st")
-    )
-
-
-def _attach_universe_to_meta(ctx: RuntimeContext) -> None:
-    resolution = getattr(ctx, "universe_resolution", None)
-    if resolution is None or not isinstance(ctx.meta, dict):
-        return
-    to_dict = getattr(resolution, "to_dict", None)
-    if callable(to_dict):
-        ctx.meta["universe"] = to_dict()
-
-
 def _bind_runtime_universe(
     ctx: RuntimeContext,
     *,
     stock_code_list: Sequence[str] | None,
     fixed_rebalance: bool,
 ) -> tuple[str, ...] | None:
-    if fixed_rebalance:
-        ctx.universe_resolution = build_fixed_rebalance_universe_resolution(cfg=ctx.cfg)
-        _attach_universe_to_meta(ctx)
-        return None
+    from .pit_session import bind_runtime_universe
 
-    if stock_code_list is None and not _can_resolve_config_universe(ctx.cfg):
-        return None
-
-    from backtest.engine_batch_support import resolve_backtest_universe
-
-    resolution = resolve_backtest_universe(
-        cfg=ctx.cfg,
+    return bind_runtime_universe(
+        ctx,
         stock_code_list=stock_code_list,
-        strategy_spec=ctx.strategy_spec,
+        fixed_rebalance=fixed_rebalance,
     )
-    ctx.universe_resolution = resolution
-    _attach_universe_to_meta(ctx)
-    return tuple(resolution.stock_code_list)
 
 
 def _emit_session_progress(ctx: RuntimeContext, *, stage: str, message: str) -> None:
@@ -206,6 +177,7 @@ def _run_backtest_execution(
     risk_cfg,
     artifact_policy: ArtifactPolicy,
     stock_code_list: Sequence[str] | None = None,
+    pit_snapshot=None,
 ) -> RunResult:
     failure_stage = "run_backtest"
     try:
@@ -224,6 +196,7 @@ def _run_backtest_execution(
             strategy=strategy,
             strategy_descriptor=ctx.strategy_descriptor,
             defer_artifact_publish=True,
+            pit_snapshot=pit_snapshot,
         )
     except Exception as exc:
         ctx.logger.exception("portfolio_backtest_failed run_id=%s", ctx.run_id)
@@ -401,6 +374,7 @@ def run_backtest_session(
                     risk_cfg=risk_cfg,
                     artifact_policy=artifact_policy,
                     stock_code_list=resolved_stock_code_list,
+                    pit_snapshot=getattr(ctx, "pit_snapshot", None),
                 )
             failure_stage = "diagnostics"
             _emit_session_progress(

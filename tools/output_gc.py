@@ -1,8 +1,8 @@
-"""Manage legacy output migrations and disposable local storage.
+"""Inspect and clean disposable local storage.
 
-Evidence under ``output/paper_archive``, ``output/paper_experiments`` and ``output/paper_release`` is
-deliberately outside the default migration set. This command only handles
-reconstructible caches and disposable workspaces, and is dry-run by default.
+Research evidence under ``output/paper_archive``, ``output/paper_experiments`` and
+``output/paper_release`` is outside this command's scope. Cleanup is dry-run by
+default and requires ``--apply`` for filesystem changes.
 """
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from typing import Any
 
 
 ROOT = Path(__file__).resolve().parents[1]
+OUTPUT_ROOT = ROOT / "output"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -29,11 +30,6 @@ from core.local_artifact_paths import (  # noqa: E402
     performance_workspace_root,
     public_repo_workspace_root,
     temp_root,
-)
-from tools.output_gc_migration import (  # noqa: E402
-    OUTPUT_ROOT,
-    apply_migration,
-    plan_migration,
 )
 from tools.output_gc_logs import apply_log_cleanup, plan_log_cleanup  # noqa: E402
 from tools.output_gc_pruning import prune_temporary_storage  # noqa: E402
@@ -82,11 +78,6 @@ def build_arg_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     paths = commands.add_parser("paths", help="Print resolved cache and temporary roots.")
     paths.add_argument("--json-out", type=Path)
-    migrate = commands.add_parser("migrate", help="Plan legacy output migrations; default is dry-run.")
-    migrate.add_argument("--output-root", type=Path, default=OUTPUT_ROOT)
-    migrate.add_argument("--older-than-hours", type=float, default=24.0)
-    migrate.add_argument("--apply", action="store_true")
-    migrate.add_argument("--json-out", type=Path)
     prune = commands.add_parser("prune", help="Prune stale temporary/cache files; default is dry-run.")
     prune.add_argument("--older-than-hours", type=float, default=7 * 24.0)
     prune.add_argument("--apply", action="store_true")
@@ -106,14 +97,6 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "paths":
             _emit(paths_payload(), args.json_out)
-        elif args.command == "migrate":
-            report = plan_migration(
-                args.output_root,
-                stale_seconds=max(0.0, float(args.older_than_hours) * 3600.0),
-            )
-            if args.apply:
-                report = apply_migration(report)
-            _emit(report, args.json_out)
         elif args.command == "prune":
             _emit(
                 prune_temporary_storage(

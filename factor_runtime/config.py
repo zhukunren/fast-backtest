@@ -10,7 +10,7 @@ from __future__ import annotations
 import configparser
 import json
 import math
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 import re
 from typing import Any, Mapping
@@ -65,19 +65,6 @@ def _parse_float(value: Any, *, field_name: str) -> float:
     if not math.isfinite(result):
         raise FactorConfigError(f"{field_name} must be a finite number")
     return result
-
-
-def _parse_bool(value: Any, *, field_name: str, default: bool) -> bool:
-    if value is None or (isinstance(value, str) and not value.strip()):
-        return default
-    if isinstance(value, bool):
-        return value
-    normalized = str(value).strip().casefold()
-    if normalized in {"1", "true", "yes", "on"}:
-        return True
-    if normalized in {"0", "false", "no", "off"}:
-        return False
-    raise FactorConfigError(f"{field_name} must be a boolean")
 
 
 def _csv(value: Any, *, field_name: str) -> tuple[str, ...]:
@@ -162,15 +149,8 @@ def _thresholds(value: Any, *, field_name: str = "qualification_thresholds") -> 
             raise FactorConfigError(f"{field_name} must be a JSON object")
         raw = parsed
     normalized: dict[str, float] = {}
-    aliases = {
-        "mean_rank_ic": "min_mean_rank_ic",
-        "rank_ic_ir": "min_rank_ic_ir",
-        "coverage": "min_coverage",
-        "mean_long_short": "min_mean_long_short",
-    }
     for key, selected in raw.items():
         normalized_key = str(key).strip().casefold()
-        normalized_key = aliases.get(normalized_key, normalized_key)
         if normalized_key not in _THRESHOLD_KEYS:
             raise FactorConfigError(f"{field_name} contains unsupported threshold: {key}")
         if selected is None or (isinstance(selected, str) and not selected.strip()):
@@ -449,23 +429,14 @@ class FactorConfig:
                     flattened[str(nested_key).casefold()] = nested_value
             else:
                 flattened[str(key).casefold()] = value
-        aliases = {
-            "mode": "universe_mode",
-            "prefixes": "universe_prefixes",
-            "label": "universe_label",
-            "start": "start_date",
-            "end": "end_date",
-            "lookback": "read_lookback",
-            "tail": "label_tail",
-            "strict": "qualification_comparison",
-            "thresholds": "qualification_thresholds",
-            "source": "source_file",
-        }
-        normalized = {aliases.get(key, key): value for key, value in flattened.items()}
-        comparison = normalized.get("qualification_comparison")
+        allowed = {item.name for item in fields(cls)}
+        unknown = sorted(set(flattened) - allowed, key=str.casefold)
+        if unknown:
+            raise FactorConfigError(f"unsupported factor config fields: {unknown}")
+        comparison = flattened.get("qualification_comparison")
         if isinstance(comparison, bool):
-            normalized["qualification_comparison"] = "strict" if comparison else "inclusive"
-        return cls(**normalized)
+            flattened["qualification_comparison"] = "strict" if comparison else "inclusive"
+        return cls(**flattened)
 
 
 _SECTION_ALLOWED: dict[str, frozenset[str]] = {
@@ -476,13 +447,12 @@ _SECTION_ALLOWED: dict[str, frozenset[str]] = {
             "decision_time", "label_price", "horizons", "quantiles", "minimum_breadth", "direction",
             "preprocessing", "neutralization", "tie_policy", "availability_fields", "missing_value_policy",
             "benchmark", "exact_horizon_policy", "missing_horizon_policy", "objective_horizon",
-            "qualification_thresholds", "qualification_comparison", "strict", "source", "prefixes", "mode",
-            "label", "start", "end", "lookback", "tail", "thresholds", "min_mean_rank_ic", "min_rank_ic_ir",
+            "qualification_thresholds", "qualification_comparison", "min_mean_rank_ic", "min_rank_ic_ir",
             "min_coverage", "min_mean_long_short",
         }
     ),
-    "universe": frozenset({"mode", "universe_mode", "prefixes", "universe_prefixes", "label", "universe_label"}),
-    "window": frozenset({"start", "start_date", "end", "end_date", "lookback", "read_lookback", "tail", "label_tail"}),
+    "universe": frozenset({"universe_mode", "universe_prefixes", "universe_label"}),
+    "window": frozenset({"start_date", "end_date", "read_lookback", "label_tail"}),
     "time": frozenset({"observation_time", "decision_time", "label_price"}),
     "evaluation": frozenset(
         {
@@ -493,7 +463,7 @@ _SECTION_ALLOWED: dict[str, frozenset[str]] = {
     ),
     "qualification": frozenset(
         {
-            "objective_horizon", "qualification_thresholds", "thresholds", "qualification_comparison", "strict",
+            "objective_horizon", "qualification_thresholds", "qualification_comparison",
             "min_mean_rank_ic", "min_rank_ic_ir", "min_coverage", "min_mean_long_short",
         }
     ),
@@ -501,14 +471,27 @@ _SECTION_ALLOWED: dict[str, frozenset[str]] = {
 
 
 def _parser_values(path: Path) -> dict[str, dict[str, str]]:
-    parser = configparser.ConfigParser(
-        interpolation=None,
-        inline_comment_prefixes=("#", ";"),
-        strict=True,
-    )
+    parser_kwargs = {
+        "interpolation": None,
+        "inline_comment_prefixes": ("#", ";"),
+    }
+    parser = configparser.ConfigParser(**parser_kwargs, strict=True)
+    duplicate_section_error: configparser.DuplicateSectionError | None = None
     try:
         with path.open("r", encoding="utf-8") as handle:
             parser.read_file(handle)
+    except configparser.DuplicateSectionError as exc:
+        # Parse a duplicate-section file once in diagnostic mode so an
+        # obsolete field is reported as such. A duplicate section containing
+        # only supported fields still fails closed below.
+        diagnostic = configparser.ConfigParser(**parser_kwargs, strict=False)
+        try:
+            with path.open("r", encoding="utf-8") as handle:
+                diagnostic.read_file(handle)
+        except (OSError, UnicodeError, configparser.Error):
+            raise FactorConfigError(f"cannot parse config.ini: {exc}") from exc
+        parser = diagnostic
+        duplicate_section_error = exc
     except (OSError, UnicodeError, configparser.Error) as exc:
         raise FactorConfigError(f"cannot parse config.ini: {exc}") from exc
     values: dict[str, dict[str, str]] = {}
@@ -526,6 +509,8 @@ def _parser_values(path: Path) -> dict[str, dict[str, str]]:
             values[normalized_section][normalized_key] = value
     if unknown:
         raise FactorConfigError(f"unsupported config.ini fields: {sorted(unknown, key=str.casefold)}")
+    if duplicate_section_error is not None:
+        raise FactorConfigError(f"cannot parse config.ini: {duplicate_section_error}") from duplicate_section_error
     return values
 
 
@@ -551,7 +536,7 @@ def load_factor_config(path: str | Path, *, expected_name: str | None = None) ->
     thresholds: dict[str, Any] = {}
     raw_thresholds = _lookup(
         values,
-        (("qualification", "qualification_thresholds"), ("qualification", "thresholds"), ("factor", "qualification_thresholds"), ("factor", "thresholds")),
+        (("qualification", "qualification_thresholds"), ("factor", "qualification_thresholds")),
         None,
     )
     if raw_thresholds is not None:
@@ -565,14 +550,14 @@ def load_factor_config(path: str | Path, *, expected_name: str | None = None) ->
         "title": _lookup(values, (("factor", "title"),), ""),
         "family": _lookup(values, (("factor", "family"),), "custom"),
         "feature": _lookup(values, (("factor", "feature"),), ""),
-        "source_file": _lookup(values, (("factor", "source_file"), ("factor", "source")), "factor.py"),
-        "universe_mode": _lookup(values, (("universe", "mode"), ("universe", "universe_mode"), ("factor", "universe_mode"), ("factor", "mode")), "static_snapshot"),
-        "universe_prefixes": _lookup(values, (("universe", "prefixes"), ("universe", "universe_prefixes"), ("factor", "universe_prefixes"), ("factor", "prefixes")), ""),
-        "universe_label": _lookup(values, (("universe", "label"), ("universe", "universe_label"), ("factor", "universe_label"), ("factor", "label")), _DEFAULT_UNIVERSE_LABEL),
-        "start_date": _lookup(values, (("window", "start_date"), ("window", "start"), ("factor", "start_date"), ("factor", "start")), ""),
-        "end_date": _lookup(values, (("window", "end_date"), ("window", "end"), ("factor", "end_date"), ("factor", "end")), ""),
-        "read_lookback": _lookup(values, (("window", "read_lookback"), ("window", "lookback"), ("factor", "read_lookback"), ("factor", "lookback")), 0),
-        "label_tail": _lookup(values, (("window", "label_tail"), ("window", "tail"), ("factor", "label_tail"), ("factor", "tail")), None),
+        "source_file": _lookup(values, (("factor", "source_file"),), "factor.py"),
+        "universe_mode": _lookup(values, (("universe", "universe_mode"), ("factor", "universe_mode")), "static_snapshot"),
+        "universe_prefixes": _lookup(values, (("universe", "universe_prefixes"), ("factor", "universe_prefixes")), ""),
+        "universe_label": _lookup(values, (("universe", "universe_label"), ("factor", "universe_label")), _DEFAULT_UNIVERSE_LABEL),
+        "start_date": _lookup(values, (("window", "start_date"), ("factor", "start_date")), ""),
+        "end_date": _lookup(values, (("window", "end_date"), ("factor", "end_date")), ""),
+        "read_lookback": _lookup(values, (("window", "read_lookback"), ("factor", "read_lookback")), 0),
+        "label_tail": _lookup(values, (("window", "label_tail"), ("factor", "label_tail")), None),
         "observation_time": _lookup(values, (("time", "observation_time"), ("factor", "observation_time")), "close"),
         "decision_time": _lookup(values, (("time", "decision_time"), ("factor", "decision_time")), "next_open"),
         "label_price": _lookup(values, (("time", "label_price"), ("factor", "label_price")), "close"),
@@ -590,7 +575,7 @@ def load_factor_config(path: str | Path, *, expected_name: str | None = None) ->
         "missing_horizon_policy": _lookup(values, (("evaluation", "missing_horizon_policy"), ("factor", "missing_horizon_policy")), "nan"),
         "objective_horizon": _lookup(values, (("qualification", "objective_horizon"), ("factor", "objective_horizon")), None),
         "qualification_thresholds": thresholds,
-        "qualification_comparison": _lookup(values, (("qualification", "qualification_comparison"), ("qualification", "strict"), ("factor", "qualification_comparison"), ("factor", "strict")), "strict"),
+        "qualification_comparison": _lookup(values, (("qualification", "qualification_comparison"), ("factor", "qualification_comparison")), "strict"),
     }
     config = FactorConfig(**payload)
     if expected_name and config.name != expected_name:

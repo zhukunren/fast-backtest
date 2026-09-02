@@ -8,7 +8,7 @@ from core.constants import COL_TRADE_DATE, SIGNAL_COL_DIRECTION
 from core.exceptions import ConfigurationError
 from core.normalizers import normalize_direction_series
 from core.returns_calculator import compute_positions_and_returns
-from .positions_cost_helpers import _apply_position_costs, _build_trade_return, _force_final_exit_next_open
+from .positions_cost_helpers import _apply_position_costs, _build_trade_return
 from .positions_runtime_helpers import (
     _apply_pending_open_exit_returns,
     _build_entry_exit_from_direction,
@@ -79,12 +79,8 @@ def add_position_and_returns(
     df["sell_price"] = sell_price_arr
     df["daily_return"] = daily_returns
     df["net_value"] = _stable_net_value(daily_returns)
-    final_close = raw_close_arr[-1] if len(raw_close_arr) else None
-    df = _force_final_exit_next_open(df, force_sell_price=final_close)
     buy_exec_ser = pd.Series(buy_exec, index=df.index, dtype=bool)
     sell_exec_ser = pd.Series(sell_exec, index=df.index, dtype=bool)
-    if len(df) and pd.notna(df["sell_price"].iloc[-1]) and not bool(sell_exec_ser.iloc[-1]):
-        sell_exec_ser.iloc[-1] = True
     df["trade_return"] = _build_trade_return(df["buy_price"], df["sell_price"], sell_exec=sell_exec_ser)
     if apply_costs:
         if cfg is None:
