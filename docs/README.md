@@ -1,7 +1,7 @@
 # Docs Index
 
 Status: active
-Last verified: 2026-09-02
+Last verified: 2026-09-03
 
 本页是主项目文档的唯一总入口。子系统细节由各自索引维护；已完成计划、旧审计和评分
 快照不留在活动文档树中，需要时从 Git 历史取回。
@@ -31,6 +31,7 @@ Last verified: 2026-09-02
 - `tools/audit_web_strategy_drift.py` - 统计 27 个 Web 策略与 canonical 源的 hash、逻辑相似度和漂移状态；不自动合并源码。
 - `tools/audit_dependency_graph.py` - 检查活动产品源码的本地 import graph，禁止新增依赖环。
 - `tools/test_run_metrics.py` - 从 JUnit XML 生成测试耗时、失败定位、慢测试和多次运行波动率指标。
+- `tools/public_surface_metrics.py` - 静态统计公共 CLI、Web route 声明、facade 和 compatibility surface。
 - `config/web_strategy_drift_baseline.json` - Web 策略 drift 的受审计基线；只有确认 owner/迁移变化后才能更新。
 - `config/web_strategy_drift_dispositions.json` - 5 个 Web logic drift owner 的人工处置记录；门禁要求每个漂移项都有明确保留、合并或退役决定。
 - `docs/STORAGE_GOVERNANCE.md` - 存储治理指南：output/paper_archive 论文证据归档、.tmp/jshs 工作树清理、自动 GC 范围和定期维护流程。

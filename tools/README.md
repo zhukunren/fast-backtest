@@ -91,7 +91,10 @@ python tools/output_gc.py paths
   输入 SHA256、行数和 preview。
 - `tools/audit_complexity.py`：活动源码圈复杂度债务门禁；30 为硬红线，15 以上热点使用精确总量棘轮。
 - `tools/audit_dependency_graph.py`：解析活动本地 Python import graph，要求项目依赖环为零。
-- `tools/change_surface_metrics.py`：由 `verify_changed.py` 使用，输出变更路径、模块、测试、owner、门禁和权威文档数量。
+- `tools/change_surface_metrics.py`：由 `verify_changed.py` 使用单次变更面指标，也可从多份结构化计划
+  聚合跨变更平均模块数、测试文件数、owner 数和首末变化量。
+- `tools/public_surface_metrics.py`：由 `audit_module_inventory.py` 使用，静态统计公共工具 CLI 和 Web route
+  声明，并校验 inventory 登记的 facade/compatibility 路径。
 - `tools/audit_web_strategy_drift.py`：校验 Web owner 与 canonical 源的 hash/逻辑漂移；required gate 使用 `--check-baseline`，基线位于 `config/web_strategy_drift_baseline.json`，logic drift 处置位于 `config/web_strategy_drift_dispositions.json`。
 - `tools/syntax_check.py`：不写 `.pyc` 的 Python 语法检查，避免 Windows 缓存权限噪声。
 - `tools/run_curated_regression.py`：固定分组回归。
@@ -109,6 +112,7 @@ python tools/audit_python_dependencies.py --json-out output/tools/python_depende
 python tools/audit_frontend_dependencies.py --json-out output/tools/frontend_dependency_audit.json
 python tools/full_quality_gate.py --profile quick --gate-set required
 python tools/test_run_metrics.py --junitxml <junit.xml> --json-out output/tools/test_run_metrics.json
+python tools/change_surface_metrics.py --plan <plan-a.json> <plan-b.json> --json-out output/tools/change_surface_trend.json
 $fullGateSha = git rev-parse HEAD
 python tools/full_quality_gate.py --profile ci --gate-set required --include-web-build --json-out "output/tools/full_quality_gate/local-ci-$fullGateSha.json"
 python tools/validate_full_gate_report.py "output/tools/full_quality_gate/local-ci-$fullGateSha.json" --expected-profile ci --expected-gate-set required --expected-commit $fullGateSha --require-web-build

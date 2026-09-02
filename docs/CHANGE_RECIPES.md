@@ -79,5 +79,6 @@ Web cache 使用 immutable generation。新运行始终从当前 `RunResult` 发
 ## 规则维护
 
 新增代码边界时先修改 `config/change-impact.json`，再补充
-`tests/test_verify_changed.py`。文档入口同步更新 `docs/README.md`；涉及使用方式时同步更新根目录
+`tests/test_verify_changed.py`。公共 CLI、route、facade 或 compatibility surface 变化还必须同步
+`config/module_inventory.json` 和对应 surface 合同测试。文档入口同步更新 `docs/README.md`；涉及使用方式时同步更新根目录
 `README.md` 和 `docs/handbook.md`。

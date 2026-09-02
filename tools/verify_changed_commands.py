@@ -54,7 +54,19 @@ def runnable_gate(
         "perf": ([python, "tools/perf_smoke.py", "--quick"], root),
         "hotpath": ([python, "tools/hotpath_smoke.py", "--quick"], root),
         "topn": ([python, "tools/check_topn_slice.py", "--date", "2025-05-16", "--top", "10"], root),
-        "governance_tests": ([python, "-m", "pytest", "tests/test_verify_changed.py", "tests/test_tool_entrypoints.py", "tests/test_full_quality_gate_runtime.py", "-q"], root),
+        "governance_tests": (
+            [
+                python,
+                "-m",
+                "pytest",
+                "tests/test_verify_changed.py",
+                "tests/test_tool_entrypoints.py",
+                "tests/test_full_quality_gate_runtime.py",
+                "tests/test_public_surface_metrics.py",
+                "-q",
+            ],
+            root,
+        ),
         "full_local": ([python, "tools/full_quality_gate.py", "--profile", "quick"], root),
     }
     return commands.get(gate)

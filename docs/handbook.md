@@ -496,6 +496,15 @@ perf/hotpath 与带 `external_evidence` marker 的外部验证合同，只由定
 数、owner 到路径映射、门禁数和权威文档数。该字段用于比较“改动是否变容易”，不替代正确性、覆盖率或
 性能门禁。
 
+公共 surface 度量由 `tools/public_surface_metrics.py` 生成并由 module inventory 审计：
+公共 CLI 取自工具入口 policy 的 `public` 类别，route 统计只计算 Web 源码中的 route decorator 和
+`add_url_rule` 声明，facade/compatibility 则使用 inventory 的显式路径清单。新增或删除这些 surface
+必须同时更新清单和对应合同测试，文档只引用 `config/module_inventory.json` 的结果。
+
+跨变更改动趋势使用 `python tools/change_surface_metrics.py --plan <plan-a.json> <plan-b.json>`，
+输入为 `verify_changed.py --json-out` 生成的结构化计划；输出平均模块数、测试文件数、owner 数、
+门禁数和首末变化量。该聚合命令属于 automation surface，不改变 V1 产品运行链。
+
 测试运行质量指标由 `tools/test_run_metrics.py` 统一生成。CI/full 的 `full_v1_tests` 会写出 JUnit XML，
 随后 `test_run_metrics` 作为独立 required step 把总耗时、测试状态计数、最慢测试和失败定位写入
 portable gate summary；单份报告不会伪造 flaky rate，只有多次 JUnit 报告才标记

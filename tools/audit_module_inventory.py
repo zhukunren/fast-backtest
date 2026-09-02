@@ -11,6 +11,11 @@ import sys
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterable, Mapping
 
+try:
+    from public_surface_metrics import collect_public_surface_metrics
+except ModuleNotFoundError:
+    from tools.public_surface_metrics import collect_public_surface_metrics
+
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_INVENTORY = ROOT / "config" / "module_inventory.json"
@@ -340,6 +345,32 @@ def _validate_quality_sources(payload: Mapping[str, Any], root: Path) -> list[st
     return failures
 
 
+def _validate_public_surface_metrics(payload: Mapping[str, Any], root: Path) -> list[str]:
+    surface = payload.get("public_surface_metrics")
+    if not isinstance(surface, Mapping):
+        return ["public_surface_metrics must be an object"]
+    policy = payload.get("tool_entrypoint_policy")
+    categories = policy.get("categories") if isinstance(policy, Mapping) else None
+    public_cli = categories.get("public", []) if isinstance(categories, Mapping) else []
+    facades = surface.get("facade_modules", [])
+    compatibility = surface.get("compatibility_entries", [])
+    if not isinstance(public_cli, list):
+        public_cli = []
+    if not isinstance(facades, list):
+        facades = []
+    if not isinstance(compatibility, list):
+        compatibility = []
+    actual = collect_public_surface_metrics(
+        root=root,
+        public_cli_paths=public_cli,
+        facade_modules=facades,
+        compatibility_entries=compatibility,
+    )
+    failures = [str(item) for item in actual.get("failures", [])]
+    failures.extend(_compare_counts(surface, actual, prefix="public_surface_metrics"))
+    return failures
+
+
 def audit_inventory(inventory_path: str | Path = DEFAULT_INVENTORY, *, root: Path = ROOT) -> dict[str, Any]:
     path = Path(inventory_path).expanduser().resolve()
     failures: list[str] = []
@@ -359,6 +390,7 @@ def audit_inventory(inventory_path: str | Path = DEFAULT_INVENTORY, *, root: Pat
     else:
         failures.extend(_compare_counts(expected_counts, actual_counts))
     failures.extend(_validate_quality_sources(payload, root))
+    failures.extend(_validate_public_surface_metrics(payload, root))
     return {
         "ok": not failures,
         "inventory": str(path),

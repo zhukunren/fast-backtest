@@ -1,9 +1,9 @@
 # 工具索引
 
 Status: active  
-Last verified: 2026-09-02
+Last verified: 2026-09-03
 
-本页覆盖 106 个 Python 文件：61 个可直接执行入口和 45 个内部模块，包含因子研究、性能、数据维护、研究证据和质量门禁工具。
+本页覆盖 107 个 Python 文件：62 个可直接执行入口和 45 个内部模块，包含因子研究、性能、数据维护、研究证据和质量门禁工具。
 详细参数、协议说明和常用命令见 [`tools/README.md`](README.md)；具体参数以脚本的 `--help`
 为准。
 
@@ -94,6 +94,7 @@ Last verified: 2026-09-02
 | [`audit_module_inventory.py`](audit_module_inventory.py) | 门禁 | 校验模块状态、owner、消费者、测试和工作区数量清单 |
 | [`audit_web_strategy_drift.py`](audit_web_strategy_drift.py) | 门禁 | 统计 Web 策略与 canonical 源的 hash、逻辑相似度和漂移状态 |
 | [`audit_python_dependencies.py`](audit_python_dependencies.py) | 门禁 | 审计 Python CI 依赖漏洞 |
+| [`change_surface_metrics.py`](change_surface_metrics.py) | automation | 聚合 verify_changed 计划的跨变更改动面指标 |
 | [`full_quality_gate.py`](full_quality_gate.py) | 主门禁 | 分别编排 required 产品检查和 additional 支撑证据 |
 | [`test_run_metrics.py`](test_run_metrics.py) | 门禁 | 从 JUnit XML 提取测试耗时、失败定位、慢测试和多次运行波动率 |
 | [`git_path_guard.py`](git_path_guard.py) | 门禁 | 校验 staged 路径的项目轨道隔离规则 |
@@ -164,7 +165,6 @@ Last verified: 2026-09-02
 
 | 模块 | 所属入口 |
 | --- | --- |
-| [`change_surface_metrics.py`](change_surface_metrics.py) | `verify_changed.py` 的变更面结构化指标 |
 | [`coverage_grouping.py`](coverage_grouping.py) | grouped coverage 清单和聚合实现 |
 | [`data_quality_targets.py`](data_quality_targets.py) | 离线数据质量目标和字段范围 |
 | [`hotpath_protocol.py`](hotpath_protocol.py) | `hotpath_smoke.py` 报告验证原语 |
@@ -178,6 +178,7 @@ Last verified: 2026-09-02
 | [`panel_build_sources.py`](panel_build_sources.py) | panel 构建数据源和分区读取 |
 | [`panel_build_stats.py`](panel_build_stats.py) | panel 构建统计与质量摘要 |
 | [`panel_online_io.py`](panel_online_io.py) | online panel 更新的 I/O 支持 |
+| [`public_surface_metrics.py`](public_surface_metrics.py) | 静态统计公共 CLI、Web route 声明、facade 和 compatibility surface |
 | [`quality_gate_plan.py`](quality_gate_plan.py) | full-gate required/additional/all 步骤清单与选择规则 |
 | [`quality_gate_output.py`](quality_gate_output.py) | full-gate portable 输出实现 |
 | [`quality_gate_runtime.py`](quality_gate_runtime.py) | full-gate 运行时与步骤执行实现 |

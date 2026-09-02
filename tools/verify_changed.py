@@ -350,7 +350,7 @@ def gate_description(gate: str, paths: Iterable[str]) -> str:
         "hotpath": "python tools/hotpath_smoke.py --quick",
         "topn": "python tools/check_topn_slice.py --date 2025-05-16 --top 10",
         "strategy_backtest": "python tools/codex_strategy.py backtest ... (use the current target window)",
-        "governance_tests": "python -m pytest tests/test_verify_changed.py tests/test_tool_entrypoints.py tests/test_full_quality_gate_runtime.py -q",
+        "governance_tests": "python -m pytest tests/test_verify_changed.py tests/test_tool_entrypoints.py tests/test_full_quality_gate_runtime.py tests/test_public_surface_metrics.py -q",
         "full_local": "python tools/full_quality_gate.py --profile quick",
     }
     if gate == "ruff" and python_paths:
@@ -485,9 +485,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return subprocess.run(command, cwd=ROOT, check=False).returncode
 
     plan = build_plan(paths)
+    payload = plan_payload(plan)
     if args.json_out is not None:
         args.json_out.parent.mkdir(parents=True, exist_ok=True)
-        args.json_out.write_text(json.dumps(plan_payload(plan), ensure_ascii=True, indent=2, sort_keys=True), encoding="utf-8")
+        args.json_out.write_text(json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True), encoding="utf-8")
     print_plan(plan)
     if args.execute:
         return execute_plan(plan)
