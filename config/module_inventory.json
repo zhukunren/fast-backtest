@@ -228,6 +228,80 @@
       "web_tests": 38
     }
   },
+  "tool_entrypoint_policy": {
+    "categories": {
+      "public": [
+        "tools/archive_research_evidence.py",
+        "tools/benchmark_quant_runtime.py",
+        "tools/build_panel_parquet.py",
+        "tools/build_summary_table.py",
+        "tools/build_validation_protocol.py",
+        "tools/check_topn_slice.py",
+        "tools/codex_campaign.py",
+        "tools/codex_factor.py",
+        "tools/codex_strategy.py",
+        "tools/compare_experiments.py",
+        "tools/compare_web_result_digest.py",
+        "tools/eswa_experiment_runner.py",
+        "tools/eswa_freeze.py",
+        "tools/eswa_protocol_audit.py",
+        "tools/eswa_result_extract.py",
+        "tools/export_full_repo.py",
+        "tools/inspect_run_artifacts.py",
+        "tools/list_experiments.py",
+        "tools/manage_artifact_generations.py",
+        "tools/manage_panel_snapshots.py",
+        "tools/multi_strategy_backtest.py",
+        "tools/output_gc.py",
+        "tools/performance_budget.py",
+        "tools/profile_backtest.py",
+        "tools/run_long_window_validation.py",
+        "tools/run_static_allocation_backtest.py",
+        "tools/update_data.py",
+        "tools/update_panel_online.py",
+        "tools/validate_strategy.py",
+        "tools/validate_strategy_spec.py",
+        "tools/verify_changed.py"
+      ],
+      "automation": [
+        "tools/audit_ci_constraints.py",
+        "tools/audit_complexity.py",
+        "tools/audit_frontend_bundle.py",
+        "tools/audit_frontend_dependencies.py",
+        "tools/audit_full_public_surface.py",
+        "tools/audit_full_release.py",
+        "tools/audit_grouped_coverage.py",
+        "tools/audit_maintainability.py",
+        "tools/audit_mark_to_market_paths.py",
+        "tools/audit_module_inventory.py",
+        "tools/audit_python_dependencies.py",
+        "tools/audit_web_strategy_drift.py",
+        "tools/data_quality_audit.py",
+        "tools/factor_research_gate.py",
+        "tools/full_quality_gate.py",
+        "tools/git_path_guard.py",
+        "tools/hotpath_smoke.py",
+        "tools/llm_authoring_gate.py",
+        "tools/perf_smoke.py",
+        "tools/retired_panel_path_gate.py",
+        "tools/run_curated_regression.py",
+        "tools/smoke_full_public_repo.py",
+        "tools/strategy_backtest_smoke.py",
+        "tools/strategy_static_check.py",
+        "tools/syntax_check.py",
+        "tools/validate_external_validation_report.py",
+        "tools/validate_full_gate_report.py"
+      ],
+      "worker": [
+        "tools/agent_strategy_backtest.py"
+      ]
+    },
+    "rules": [
+      "Every direct tools entrypoint must belong to exactly one category.",
+      "Worker entrypoints are implementation details and must have a named parent command.",
+      "Removing a direct entrypoint requires a replacement call path and focused regression evidence."
+    ]
+  },
   "quality_sources": {
     "coverage_manifest": "config/coverage-groups-v1.json",
     "coverage_floors": {

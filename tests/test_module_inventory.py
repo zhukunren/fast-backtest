@@ -46,3 +46,15 @@ def test_module_inventory_rejects_v1_import_of_experimental_surface(tmp_path: Pa
     failures = _validate_experimental_import_boundaries(("app/bad.py",), tmp_path)
 
     assert failures == ["app/bad.py: V1 core imports experimental surface ['quant_runtime']"]
+
+
+def test_module_inventory_rejects_unclassified_tool_entrypoint(tmp_path: Path) -> None:
+    payload = json.loads(DEFAULT_INVENTORY.read_text(encoding="utf-8"))
+    payload["tool_entrypoint_policy"]["categories"]["worker"] = []
+    candidate = tmp_path / "module_inventory.json"
+    candidate.write_text(json.dumps(payload), encoding="utf-8")
+
+    result = audit_inventory(candidate, root=ROOT)
+
+    assert result["ok"] is False
+    assert any("missing category" in failure for failure in result["failures"])

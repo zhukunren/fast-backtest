@@ -232,12 +232,7 @@ def _strategy_mode(path: str, root: Path) -> str | None:
 
 def _workspace_counts(paths: list[str], root: Path) -> dict[str, Any]:
     tool_paths = [path for path in paths if path == "tools" or path.startswith("tools/")]
-    direct = 0
-    for path in tool_paths:
-        try:
-            direct += int(bool(MAIN_GUARD_RE.search((root / path).read_text(encoding="utf-8-sig"))))
-        except OSError:
-            continue
+    direct = len(_tool_entrypoints(tool_paths, root))
     strategy_paths = [
         path
         for path in paths
@@ -264,6 +259,48 @@ def _workspace_counts(paths: list[str], root: Path) -> dict[str, Any]:
             "web_tests": sum(path.startswith("web/tests/") for path in test_paths),
         },
     }
+
+
+def _tool_entrypoints(paths: Iterable[str], root: Path) -> list[str]:
+    direct: list[str] = []
+    for path in paths:
+        try:
+            if MAIN_GUARD_RE.search((root / path).read_text(encoding="utf-8-sig")):
+                direct.append(path)
+        except OSError:
+            continue
+    return sorted(direct, key=str.casefold)
+
+
+def _validate_tool_entrypoint_policy(payload: Mapping[str, Any], paths: list[str], root: Path) -> list[str]:
+    policy = payload.get("tool_entrypoint_policy")
+    if not isinstance(policy, Mapping):
+        return ["tool_entrypoint_policy must be an object"]
+    categories = policy.get("categories")
+    if not isinstance(categories, Mapping) or not categories:
+        return ["tool_entrypoint_policy.categories must be a non-empty object"]
+    actual = set(_tool_entrypoints([path for path in paths if path.startswith("tools/")], root))
+    classified: list[str] = []
+    failures: list[str] = []
+    for category, values in categories.items():
+        if not isinstance(values, list):
+            failures.append(f"tool entrypoint category {category!r} must be a list")
+            continue
+        classified.extend(str(value).replace("\\", "/") for value in values)
+    duplicates = sorted(
+        {path for path in classified if classified.count(path) > 1},
+        key=str.casefold,
+    )
+    if duplicates:
+        failures.append(f"tool entrypoints have duplicate categories: {duplicates}")
+    classified_set = set(classified)
+    missing = sorted(actual - classified_set, key=str.casefold)
+    stale = sorted(classified_set - actual, key=str.casefold)
+    if missing:
+        failures.append(f"tool entrypoints missing category: {missing}")
+    if stale:
+        failures.append(f"tool entrypoint policy references non-entrypoint: {stale}")
+    return failures
 
 
 def _compare_counts(expected: Mapping[str, Any], actual: Mapping[str, Any], prefix: str = "") -> list[str]:
@@ -315,6 +352,7 @@ def audit_inventory(inventory_path: str | Path = DEFAULT_INVENTORY, *, root: Pat
     failures.extend(_validate_path_ownership(payload, python_paths))
     failures.extend(_validate_experimental_import_boundaries(python_paths, root))
     actual_counts = _workspace_counts(python_paths, root)
+    failures.extend(_validate_tool_entrypoint_policy(payload, python_paths, root))
     expected_counts = payload.get("counts")
     if not isinstance(expected_counts, Mapping):
         failures.append("counts must be an object")
