@@ -16,8 +16,6 @@ from uuid import uuid4
 
 import pandas as pd
 
-
-ROOT = Path(__file__).resolve().parents[1]
 OFFLINE_SMOKE_STOCK_CODE = "300001.SZ"
 _PRICE_CSV = """trade_date,stock_code,open,high,low,close,volume
 20250102,300001.SZ,12.018,12.1382,11.88,12.0,1000000
@@ -272,7 +270,6 @@ def _allocate_sample_dir() -> Path:
     candidates.extend(
         (
             Path(tempfile.gettempdir()) / "backtest_offline_smoke",
-            ROOT / "_pytest_tmp",
         )
     )
     last_error: Exception | None = None

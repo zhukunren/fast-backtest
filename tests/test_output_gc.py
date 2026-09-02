@@ -85,7 +85,9 @@ def test_temporary_prune_covers_allowlisted_repository_scratch(
         repository_root / "app" / "__pycache__",
         repository_root / "backtest" / "artifacts" / "__pycache__",
         repository_root / "tools" / "nested" / ".ruff_cache",
+        repository_root / "tmp_diag_candidate",
         repository_root / ".tmp" / "scratch",
+        temp_root / "_pytest_tmp" / "old-gate-run",
         temp_root / "perf-smoke" / "old-run",
     )
     for path in candidates:

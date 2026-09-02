@@ -13,10 +13,11 @@ if str(ROOT) not in sys.path:
 
 from backtest.evaluation.assess import build_assess_summary_from_segments
 from backtest.context import create_backtest_context
+from core.local_artifact_paths import pytest_workspace_root
 
 
 def _make_cfg():
-    out_dir = ROOT / "_pytest_tmp" / "_tmp_assess_weighting"
+    out_dir = pytest_workspace_root("tmp_assess_weighting")
     return SimpleNamespace(
         run=SimpleNamespace(
             run_mode="assess",

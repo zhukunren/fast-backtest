@@ -19,12 +19,13 @@ from tests_support.pytest_contract_probes import (
     FAILED_CLOSE_PROBE,
     TEMP_PROBE,
 )
+from core.local_artifact_paths import pytest_workspace_root
 from tests_support.pytest_temp import ACTIVE_MARKER_SUFFIX, cleanup_stale_entries
 
 
 ROOT = Path(__file__).resolve().parents[1]
 PYTEST_INI = ROOT / "pytest.ini"
-DEFAULT_TEMP_ROOT = ROOT / "_pytest_tmp"
+DEFAULT_TEMP_ROOT = pytest_workspace_root()
 
 _COLLECTION_SCRIPT = r"""
 import json

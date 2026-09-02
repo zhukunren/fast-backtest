@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from core import local_artifact_paths as paths
+from tests_support.pytest_temp import start_managed_run
 
 
 pytestmark = pytest.mark.unit
@@ -41,6 +42,32 @@ def test_shared_roots_and_namespaces_are_versioned_and_configurable(
     assert paths.performance_workspace_root("run-1") == (
         temporary / "perf-smoke" / "run-1"
     )
+    assert paths.pytest_workspace_root() == temporary / "_pytest_tmp"
+    assert paths.pytest_workspace_root("gate") == temporary / "_pytest_tmp" / "gate"
+
+
+def test_default_cache_and_temp_roots_are_outside_repository() -> None:
+    repository = paths.REPOSITORY_ROOT.resolve()
+    for candidate in (paths.DEFAULT_CACHE_ROOT, paths.DEFAULT_TEMP_ROOT):
+        with pytest.raises(ValueError):
+            candidate.resolve().relative_to(repository)
+
+
+def test_managed_run_accepts_explicit_external_base_root(tmp_path: Path) -> None:
+    repository = tmp_path / "repo"
+    external = tmp_path / "external" / "_pytest_tmp"
+    repository.mkdir()
+
+    run = start_managed_run(
+        repository,
+        base_root=external,
+        strict_cleanup=True,
+        token="f" * 12,
+    )
+
+    assert run.base == external.resolve()
+    assert run.run_dir.parent == external.resolve()
+    run.close()
 
 
 @pytest.mark.parametrize(

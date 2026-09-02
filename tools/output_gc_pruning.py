@@ -63,6 +63,8 @@ def _repository_root_temp_kind(parts: tuple[str, ...]) -> str:
         return "repository_cache"
     if name == "_pytest_tmp" or name.startswith(".pytest_tmp_"):
         return "repository_test_temp"
+    if name.startswith("tmp_diag"):
+        return "repository_scratch"
     if name == "build" or name.endswith(".egg-info"):
         return "repository_build"
     return ""
@@ -232,12 +234,12 @@ def _temp_candidates(*, older_than_seconds: float, now: float) -> list[dict[str,
     items: list[dict[str, Any]] = []
     if not root.is_dir():
         return items
-    for kind in ("formal-worktrees", "public-repos", "comparisons", "perf-smoke"):
+    for kind in ("_pytest_tmp", "formal-worktrees", "public-repos", "comparisons", "perf-smoke"):
         kind_root = root / kind
         if not kind_root.is_dir():
             continue
         for path in sorted(kind_root.iterdir(), key=lambda item: item.name.casefold()):
-            if is_link(path):
+            if is_link(path) or not path.is_dir():
                 continue
             age = max(0.0, now - modification_time(path))
             reasons: list[str] = []

@@ -21,6 +21,7 @@ if str(ROOT) not in sys.path:
 from core.dataframe_schema import normalize_price_frame
 from core.caching.price_l2 import PriceParquetL2Cache
 from core.caching.price_frame import slice_price_frame_by_date
+from core.local_artifact_paths import temporary_workspace_dir
 from tools.hotpath_protocol import (
     HOTPATH_REPORT_SCHEMA_VERSION,
     _aggregate_benchmark_reports,
@@ -246,7 +247,7 @@ def run_hotpath_cases(
                 min_sample_ms=min_sample_ms,
             )
         elif case == "parquet_l2_roundtrip":
-            temp_root = ROOT / "_pytest_tmp"
+            temp_root = temporary_workspace_dir("hotpath")
             temp_root.mkdir(parents=True, exist_ok=True)
             with TemporaryDirectory(prefix="hotpath_l2_", dir=temp_root) as cache_dir:
                 cache = PriceParquetL2Cache(cache_dir)

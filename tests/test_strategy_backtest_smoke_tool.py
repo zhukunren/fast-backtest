@@ -12,7 +12,11 @@ import tools.strategy_backtest_smoke as smoke
 pytestmark = pytest.mark.unit
 
 
-def test_discover_strategy_library_targets_skips_support_modules(tmp_path: Path) -> None:
+def test_discover_strategy_library_targets_skips_support_modules(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(smoke, "ROOT", tmp_path)
     strategy_dir = tmp_path / "strategy_library" / "generated"
     strategy_dir.mkdir(parents=True)
     for name in ("__init__.py", "common.py", "_support.py", "demo.py"):

@@ -14,11 +14,12 @@ if str(ROOT) not in sys.path:
 from backtest.allocation.trade_extraction import build_all_trade_segments
 from backtest.broker.plan import build_trade_plan
 from core.execution_policy import ExecutionPolicy
+from core.local_artifact_paths import pytest_workspace_root
 from tests_support.panel_native_fixtures import make_panel_selection
 
 
 def _segment_cfg():
-    base = ROOT / "_pytest_tmp" / "_tmp_explicit_pipeline"
+    base = pytest_workspace_root("tmp_explicit_pipeline")
     return SimpleNamespace(
         run=SimpleNamespace(
             allow_missing_stock_data=False,

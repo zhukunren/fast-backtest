@@ -96,12 +96,12 @@ def is_safe_cleanup_target(base: Path, candidate: Path) -> bool:
         return False
 
 
-def _validate_temp_root(rootpath: Path, base: Path) -> None:
+def _validate_temp_root(rootpath: Path, base: Path, *, external: bool = False) -> None:
     try:
         base_stat = base.lstat()
         if _is_reparse_point(base) or not stat.S_ISDIR(base_stat.st_mode):
             raise OSError("pytest temp root is not a regular directory")
-        if base.resolve(strict=True).parent != rootpath.resolve(strict=True):
+        if not external and base.resolve(strict=True).parent != rootpath.resolve(strict=True):
             raise OSError("pytest temp root escapes the repository root")
     except OSError as exc:
         raise OSError(f"unsafe pytest temp root {base.absolute()}: {exc}") from exc
@@ -416,6 +416,7 @@ class ManagedPytestRun:
 def start_managed_run(
     rootpath: Path,
     *,
+    base_root: Path | None = None,
     strict_cleanup: bool | None = None,
     now: datetime | None = None,
     pid: int | None = None,
@@ -423,11 +424,11 @@ def start_managed_run(
     remove_tree: RemoveTree = _remove_tree,
     warning_sink: WarningSink | None = None,
 ) -> ManagedPytestRun:
-    """Create the repository-owned basetemp for one pytest session."""
+    """Create the managed basetemp for one pytest session."""
     strict = is_ci_environment() if strict_cleanup is None else strict_cleanup
-    base = rootpath / DEFAULT_TEMP_ROOT_NAME
+    base = (base_root if base_root is not None else rootpath / DEFAULT_TEMP_ROOT_NAME).resolve()
     base.mkdir(parents=True, exist_ok=True)
-    _validate_temp_root(rootpath, base)
+    _validate_temp_root(rootpath, base, external=base_root is not None)
     cleanup_stale_entries(
         base,
         strict=strict,

@@ -1,9 +1,9 @@
 """Shared local cache and temporary-workspace paths.
 
 The repository output tree is reserved for reproducible evidence.  Downloaded
-dependencies and disposable workspaces use the paths in this module instead.
-All functions are side-effect free; callers create the returned directories
-only when they actually need them.
+dependencies and disposable workspaces default outside the repository and use
+the paths in this module instead.  All functions are side-effect free; callers
+create the returned directories only when they actually need them.
 """
 from __future__ import annotations
 
@@ -11,15 +11,47 @@ import importlib.metadata
 import os
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_CACHE_ROOT = REPOSITORY_ROOT / ".cache" / "jshs"
-DEFAULT_TEMP_ROOT = REPOSITORY_ROOT / ".tmp" / "jshs"
 DEFAULT_LOG_ROOT = REPOSITORY_ROOT / "output" / "logs"
 
 _COMPONENT_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
+
+
+def _absolute_environment_path(name: str) -> Path | None:
+    raw = str(os.environ.get(name, "") or "").strip()
+    if not raw:
+        return None
+    candidate = Path(raw)
+    return candidate if candidate.is_absolute() else None
+
+
+def _default_cache_parent() -> Path:
+    if os.name == "nt":
+        return (
+            _absolute_environment_path("LOCALAPPDATA")
+            or _absolute_environment_path("TEMP")
+            or Path(tempfile.gettempdir())
+        )
+    if sys.platform == "darwin":
+        home = _absolute_environment_path("HOME")
+        return home / "Library" / "Caches" if home is not None else Path(tempfile.gettempdir())
+    home = _absolute_environment_path("HOME")
+    return (
+        _absolute_environment_path("XDG_CACHE_HOME")
+        or (home / ".cache" if home is not None else Path(tempfile.gettempdir()))
+    )
+
+
+def _default_temp_parent() -> Path:
+    return Path(tempfile.gettempdir())
+
+
+DEFAULT_CACHE_ROOT = _default_cache_parent() / "jshs"
+DEFAULT_TEMP_ROOT = _default_temp_parent() / "jshs"
 
 
 def _configured_root(environment_name: str, default: Path) -> Path:
@@ -119,6 +151,15 @@ def temporary_workspace_dir(kind: str, name: str | None = None) -> Path:
     return root / _slug(name, label="temporary workspace name")
 
 
+def pytest_workspace_root(name: str | None = None) -> Path:
+    """Return the managed pytest root outside the repository."""
+
+    root = temp_root() / "_pytest_tmp"
+    if name is None or not str(name).strip():
+        return root
+    return root / _slug(name, label="pytest workspace name")
+
+
 def formal_worktree_root(name: str | None = None) -> Path:
     return temporary_workspace_dir("formal-worktrees", name)
 
@@ -160,6 +201,7 @@ __all__ = [
     "operational_log_dir",
     "performance_workspace_root",
     "public_repo_workspace_root",
+    "pytest_workspace_root",
     "temp_root",
     "temporary_workspace_dir",
 ]

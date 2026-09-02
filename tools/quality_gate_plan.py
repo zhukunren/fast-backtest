@@ -13,6 +13,8 @@ except ModuleNotFoundError:
     from tools.coverage_grouping import coverage_sources_from_manifest
     from tools.quality_gate_runtime import GateCommand
 
+from core.local_artifact_paths import pytest_workspace_root
+
 
 ROOT = Path(__file__).resolve().parents[1]
 ACTIVE_LINT_PATHS = (
@@ -35,6 +37,7 @@ ACTIVE_LINT_PATHS = (
 def _required_base_commands(gate_tmp_root: Path) -> list[GateCommand]:
     return [
         GateCommand("full_release_audit", (sys.executable, "tools/audit_full_release.py")),
+        GateCommand("module_inventory_audit", (sys.executable, "tools/audit_module_inventory.py")),
         GateCommand("ci_constraints_audit", (sys.executable, "tools/audit_ci_constraints.py")),
         GateCommand(
             "python_dependency_audit",
@@ -232,7 +235,7 @@ def build_gate_commands(
     if include_web_build and gate_set == "additional":
         raise ValueError("web build belongs to the required gate set")
 
-    gate_tmp_root = ROOT / "_pytest_tmp" / "full_quality_gate" / uuid4().hex
+    gate_tmp_root = pytest_workspace_root() / "full_quality_gate" / uuid4().hex
     required = _required_base_commands(gate_tmp_root)
     additional = _additional_commands(profile, gate_tmp_root)
     if profile == "quick":

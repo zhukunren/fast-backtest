@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from core.local_artifact_paths import pytest_workspace_root as _pytest_workspace_root
 from tests_support.pytest_logging import close_file_handlers_under
 from tests_support.env import ProductEnvironmentIsolation, isolate_product_environment
 from tests_support.pytest_temp import (
@@ -66,11 +67,14 @@ def pytest_configure(config) -> None:
         )
         return
     try:
-        managed_run = start_managed_run(Path(config.rootpath))
+        managed_run = start_managed_run(
+            Path(config.rootpath),
+            base_root=_pytest_workspace_root(),
+        )
     except PytestTempCleanupError as exc:
         raise pytest.UsageError(str(exc)) from exc
     except OSError as exc:
-        temp_root = Path(config.rootpath) / "_pytest_tmp"
+        temp_root = _pytest_workspace_root()
         raise pytest.UsageError(
             f"pytest temp setup failed for {temp_root.absolute()}: {exc}"
         ) from exc

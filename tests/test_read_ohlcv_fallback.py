@@ -6,7 +6,6 @@ from unittest.mock import patch
 
 import pandas as pd
 import pytest
-
 # Ensure repo root is on sys.path when running from tests/.
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -14,6 +13,7 @@ if str(ROOT) not in sys.path:
 
 from tests_support import build_price_frame
 from core.exceptions import DataValidationError, PriceCacheError
+from core.local_artifact_paths import pytest_workspace_root
 from core.caching.price_l2 import PriceParquetL2Cache
 from data import market_data
 from data.market_data_frames import (
@@ -439,7 +439,7 @@ def test_try_read_local_ohlcv_frame_reads_full_local_frame_then_applies_finalize
     with patch("data.market_data._try_read_local_market_daily", return_value=local_df) as local_mock, patch(
         "data.market_data._finalize_ohlcv_frame",
         return_value=finalized,
-    ) as finalize_mock, patch("data.market_data._get_local_data_dir", return_value=ROOT / "_pytest_tmp" / "fake_local_data"), patch(
+    ) as finalize_mock, patch("data.market_data._get_local_data_dir", return_value=pytest_workspace_root() / "fake_local_data"), patch(
         "data.market_data._read_local_daily",
         return_value=local_df,
     ) as read_local_mock, patch(
@@ -456,7 +456,7 @@ def test_try_read_local_ohlcv_frame_reads_full_local_frame_then_applies_finalize
     assert df is finalized
     local_mock.assert_not_called()
     read_local_mock.assert_called_once_with(
-        ROOT / "_pytest_tmp" / "fake_local_data",
+        pytest_workspace_root() / "fake_local_data",
         "AAA.SZ",
         start_date="20240101",
         end_date="20240131",
@@ -534,7 +534,7 @@ def test_read_ohlcv_local_source_reads_once_without_column_probe(default_cfg: Si
         )
         return _make_df()
 
-    with patch.dict(os.environ, {"LOCAL_DATA_DIR": str(ROOT / "_pytest_tmp" / "fake_local_data")}, clear=False):
+    with patch.dict(os.environ, {"LOCAL_DATA_DIR": str(pytest_workspace_root() / "fake_local_data")}, clear=False):
         with patch("data.market_data._build_local_l2_cache_bundle", return_value=(None, False, False)):
             with patch("data.market_data._read_local_daily", side_effect=_fake_read_local):
                 df = market_data.read_ohlcv_from_mysql(
@@ -737,7 +737,7 @@ def test_read_ohlcv_local_source_promotes_vol_and_preserves_stock_name(default_c
     local_df = _make_df().rename(columns={"volume": "vol"})
     local_df["stock_name"] = ["AAA", "AAA"]
 
-    with patch.dict(os.environ, {"LOCAL_DATA_DIR": str(ROOT / "_pytest_tmp" / "fake_local_data")}, clear=False):
+    with patch.dict(os.environ, {"LOCAL_DATA_DIR": str(pytest_workspace_root() / "fake_local_data")}, clear=False):
         with patch("data.market_data._build_local_l2_cache_bundle", return_value=(None, False, False)):
             with patch("data.market_data._read_local_daily", return_value=local_df):
                 df = market_data.read_ohlcv_from_mysql(

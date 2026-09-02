@@ -29,6 +29,7 @@ from core.local_artifact_paths import (  # noqa: E402
     operational_log_dir,
     performance_workspace_root,
     public_repo_workspace_root,
+    pytest_workspace_root,
     temp_root,
 )
 from tools.output_gc_logs import apply_log_cleanup, plan_log_cleanup  # noqa: E402
@@ -57,6 +58,7 @@ def paths_payload() -> dict[str, Any]:
         },
         "codex_worker": str(codex_worker_cache_root()),
         "temporary_workspaces": {
+            "pytest": str(pytest_workspace_root()),
             "formal_worktrees": str(formal_worktree_root()),
             "public_repos": str(public_repo_workspace_root()),
             "comparisons": str(comparison_workspace_root()),

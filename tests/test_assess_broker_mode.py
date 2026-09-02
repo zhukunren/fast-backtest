@@ -19,6 +19,7 @@ from backtest.evaluation.assess import (
 from backtest.context import create_backtest_context
 from backtest.engines import EngineResult, LedgerAssessmentSource
 from core.exceptions import DataValidationError
+from core.local_artifact_paths import pytest_workspace_root
 from backtest.orchestration.runner import BacktestOrchestrator, _build_assess_stock_scope
 from backtest.pipeline_result import SignalPipelineResult
 from backtest.panel_native import ColumnStore
@@ -31,7 +32,7 @@ pytestmark = pytest.mark.integration
 
 
 def _make_cfg():
-    out_dir = ROOT / "_pytest_tmp" / "_tmp_assess_broker"
+    out_dir = pytest_workspace_root("tmp_assess_broker")
     return SimpleNamespace(
         run=SimpleNamespace(
             run_mode="assess",

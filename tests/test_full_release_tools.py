@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import shutil
 import sys
 import tomllib
 from pathlib import Path
@@ -79,6 +80,19 @@ def test_full_quality_gate_ci_includes_complete_workspace_checks() -> None:
     assert "--cov=strategy_library" in full_v1["command"]
     assert "--cov-fail-under=75" in full_v1["command"]
     assert any(arg.startswith("--cov-report=json:") for arg in full_v1["command"])
+    coverage_arg = next(arg for arg in full_v1["command"] if arg.startswith("--cov-report=json:"))
+    assert coverage_arg.startswith("--cov-report=json:gate-tmp://")
+    planned_full_v1 = next(
+        command
+        for command in full_quality_gate.build_gate_commands(profile="ci")
+        if command.name == "full_v1_tests"
+    )
+    planned_coverage_arg = next(
+        arg for arg in planned_full_v1.command if arg.startswith("--cov-report=json:")
+    )
+    coverage_path = Path(planned_coverage_arg.removeprefix("--cov-report=json:"))
+    assert not coverage_path.resolve().is_relative_to(ROOT.resolve())
+    assert coverage_path.parts[-5:-3] == ("_pytest_tmp", "full_quality_gate")
     assert "web_backend_regressions" not in names
     assert names.index("full_v1_tests") < names.index("grouped_coverage_audit")
     assert names.index("grouped_coverage_audit") < names.index("v1_progressive_type_check")
@@ -296,6 +310,14 @@ def _write_topn_input(path: Path) -> None:
     )
 
 
+@pytest.fixture
+def repository_topn_dir(tmp_path: Path, request: pytest.FixtureRequest) -> Path:
+    directory = ROOT / "output" / "tools" / "test_full_release_topn" / tmp_path.name
+    directory.mkdir(parents=True, exist_ok=False)
+    request.addfinalizer(lambda: shutil.rmtree(directory, ignore_errors=True))
+    return directory
+
+
 def _run_fake_topn_gate(monkeypatch, json_out: Path) -> dict:
     spec = full_quality_gate.GateCommand(
         "topn_slice",
@@ -325,8 +347,9 @@ def _run_fake_topn_gate(monkeypatch, json_out: Path) -> dict:
 def test_full_quality_gate_embeds_verified_topn_structured_output(
     tmp_path: Path,
     monkeypatch,
+    repository_topn_dir: Path,
 ) -> None:
-    input_path = tmp_path / "merged_signals.csv"
+    input_path = repository_topn_dir / "merged_signals.csv"
     _write_topn_input(input_path)
     json_out = tmp_path / "topn.json"
     json_out.write_text(json.dumps(_topn_evidence(input_path)), encoding="utf-8")
@@ -367,8 +390,9 @@ def test_full_quality_gate_embeds_verified_topn_structured_output(
 def test_full_quality_gate_rejects_topn_hash_not_matching_input(
     tmp_path: Path,
     monkeypatch,
+    repository_topn_dir: Path,
 ) -> None:
-    input_path = tmp_path / "merged_signals.csv"
+    input_path = repository_topn_dir / "merged_signals.csv"
     _write_topn_input(input_path)
     json_out = tmp_path / "topn.json"
     json_out.write_text(
@@ -408,8 +432,9 @@ def test_full_quality_gate_rejects_topn_hash_not_matching_input(
 def test_full_quality_gate_rejects_topn_rows_not_matching_canonical_input(
     tmp_path: Path,
     monkeypatch,
+    repository_topn_dir: Path,
 ) -> None:
-    input_path = tmp_path / "merged_signals.csv"
+    input_path = repository_topn_dir / "merged_signals.csv"
     _write_topn_input(input_path)
     evidence = _topn_evidence(input_path)
     evidence["rows"] = 11
@@ -426,8 +451,9 @@ def test_full_quality_gate_rejects_topn_rows_not_matching_canonical_input(
 def test_full_quality_gate_rejects_topn_preview_not_in_canonical_order(
     tmp_path: Path,
     monkeypatch,
+    repository_topn_dir: Path,
 ) -> None:
-    input_path = tmp_path / "merged_signals.csv"
+    input_path = repository_topn_dir / "merged_signals.csv"
     _write_topn_input(input_path)
     evidence = _topn_evidence(input_path)
     evidence["preview"][0], evidence["preview"][1] = (

@@ -10,6 +10,8 @@ venv/
 .venv-wsl/
 
 # 输出目录
+# 注意: output/paper_archive 和 output/paper_experiments 是论文证据
+# 占用空间大，定期需归档 - 见 docs/STORAGE_GOVERNANCE.md
 output/
 ai/output/
 projects/factor_research/output/
@@ -22,6 +24,8 @@ net_value_unique_date/
 
 # 缓存
 .cache/
+.mypy_cache/
+.ruff_cache/
 **/.claude/
 **/.codex/
 _pytest_tmp*/
@@ -113,8 +117,11 @@ web/.task-state-*.sqlite3-*
 !examples/sample_data/**/*.csv
 
 # 临时文件
+# 注意: .tmp/jshs 下的 worktree 占用大量空间，完成后需手工清理
+# 自动 GC (cleanup_cache.ps1) 不处理此目录 - 见 docs/STORAGE_GOVERNANCE.md
 /.tmp/
 /.tmp_*
+/tmp_diag*/
 *.tmp
 *.bak
 
