@@ -150,7 +150,7 @@
       "status": "optional",
       "owner": "tools and quality governance",
       "consumers": ["developers", "CI", "release operators"],
-      "tests": ["tests/test_tools_index.py", "tests/test_tool_entrypoints.py", "tests/test_full_release_tools.py", "tests/test_verify_changed.py"],
+      "tests": ["tests/test_tools_index.py", "tests/test_tool_entrypoints.py", "tests/test_full_release_tools.py", "tests/test_verify_changed.py", "tests/test_web_strategy_drift.py"],
       "notes": "Operational and quality tooling; top-level commands are not imported by the application layer."
     },
     {
@@ -211,8 +211,8 @@
   ],
   "counts": {
     "tools": {
-      "python_files": 101,
-      "direct_entrypoints": 58,
+      "python_files": 102,
+      "direct_entrypoints": 59,
       "internal_modules": 43
     },
     "strategies": {
@@ -223,8 +223,8 @@
       "web_owners": 27
     },
     "tests": {
-      "python_files": 305,
-      "root_tests": 267,
+      "python_files": 306,
+      "root_tests": 268,
       "web_tests": 38
     }
   },

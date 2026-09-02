@@ -1,0 +1,165 @@
+"""Report canonical-source drift across directory-owned Web strategies."""
+from __future__ import annotations
+
+import argparse
+import ast
+import difflib
+import hashlib
+import json
+import subprocess
+from pathlib import Path
+from statistics import median
+from typing import Any, Mapping
+
+from strategies.static_check import STRATEGY_CLUSTER_SIMILARITY_LIMIT, _logic_tokens
+
+
+ROOT = Path(__file__).resolve().parents[1]
+CANONICAL_ROOTS = (
+    "strategy_library/validated",
+    "strategy_library/generated",
+    "strategy_library/builtin",
+    "strategy_library/custom",
+)
+
+
+def _repo_files(root: Path, pattern: str) -> list[str]:
+    try:
+        completed = subprocess.run(
+            ["git", "ls-files", pattern],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return sorted((line.strip().replace("\\", "/") for line in completed.stdout.splitlines() if line.strip()), key=str.casefold)
+    except (OSError, subprocess.SubprocessError):
+        return []
+
+
+def _strategy_identity(relative: str) -> str:
+    path = Path(relative)
+    return path.parent.name if path.name.casefold() == "strategy.py" else path.stem
+
+
+def _source_metrics(path: Path, relative: str) -> dict[str, Any]:
+    raw = path.read_bytes()
+    source = raw.decode("utf-8")
+    tree = ast.parse(source, filename=relative)
+    logic = _logic_tokens(tree)
+    return {
+        "path": relative,
+        "sha256": hashlib.sha256(raw).hexdigest(),
+        "bytes": len(raw),
+        "lines": len(source.splitlines()),
+        "logic_tokens": len(logic),
+        "logic_sha256": hashlib.sha256(json.dumps(logic, ensure_ascii=True).encode("utf-8")).hexdigest(),
+        "logic": logic,
+    }
+
+
+def _canonical_candidates(root: Path) -> dict[str, list[str]]:
+    candidates: dict[str, list[str]] = {}
+    for directory in CANONICAL_ROOTS:
+        for relative in _repo_files(root, f"{directory}/*.py"):
+            identity = _strategy_identity(relative)
+            if identity == "__init__":
+                continue
+            candidates.setdefault(identity, []).append(relative)
+    for identity in candidates:
+        candidates[identity] = sorted(candidates[identity], key=lambda item: (CANONICAL_ROOTS.index(str(Path(item).parent).replace("\\", "/")), item.casefold()))
+    return candidates
+
+
+def _row(root: Path, web_path: str, candidates: dict[str, list[str]], threshold: float) -> dict[str, Any]:
+    identity = _strategy_identity(web_path)
+    web = _source_metrics(root / web_path, web_path)
+    canonical_paths = candidates.get(identity, [])
+    if not canonical_paths:
+        return {
+            "name": identity,
+            "web": {key: value for key, value in web.items() if key != "logic"},
+            "canonical": None,
+            "canonical_candidates": [],
+            "source_equal": False,
+            "logic_similarity": None,
+            "status": "canonical_missing",
+        }
+    canonical_path = canonical_paths[0]
+    canonical = _source_metrics(root / canonical_path, canonical_path)
+    similarity = difflib.SequenceMatcher(
+        None,
+        web["logic"],
+        canonical["logic"],
+        autojunk=False,
+    ).ratio()
+    source_equal = web["sha256"] == canonical["sha256"]
+    status = "in_sync" if source_equal else "source_drift" if similarity >= threshold else "logic_drift"
+    return {
+        "name": identity,
+        "web": {key: value for key, value in web.items() if key != "logic"},
+        "canonical": {key: value for key, value in canonical.items() if key != "logic"},
+        "canonical_candidates": canonical_paths,
+        "source_equal": source_equal,
+        "logic_similarity": round(similarity, 6),
+        "status": status,
+    }
+
+
+def build_drift_report(root: Path = ROOT, *, threshold: float = STRATEGY_CLUSTER_SIMILARITY_LIMIT) -> dict[str, Any]:
+    web_paths = _repo_files(root, "web/strategy_library/*/strategy.py")
+    candidates = _canonical_candidates(root)
+    rows = [_row(root, path, candidates, threshold) for path in web_paths]
+    similarities = [float(row["logic_similarity"]) for row in rows if row["logic_similarity"] is not None]
+    counts = {
+        "web_owners": len(rows),
+        "canonical_missing": sum(row["status"] == "canonical_missing" for row in rows),
+        "in_sync": sum(row["status"] == "in_sync" for row in rows),
+        "source_drift": sum(row["status"] == "source_drift" for row in rows),
+        "logic_drift": sum(row["status"] == "logic_drift" for row in rows),
+        "drift": sum(row["status"] != "in_sync" for row in rows),
+    }
+    report = {
+        "schema_version": 1,
+        "status": "ok" if counts["canonical_missing"] == 0 else "blocked",
+        "threshold": threshold,
+        "counts": counts,
+        "similarity": {
+            "min": min(similarities) if similarities else None,
+            "median": median(similarities) if similarities else None,
+            "max": max(similarities) if similarities else None,
+        },
+        "rows": rows,
+    }
+    return report
+
+
+def _write_json(path: Path, payload: Mapping[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Audit Web strategy source identity and canonical drift.")
+    parser.add_argument("--threshold", type=float, default=STRATEGY_CLUSTER_SIMILARITY_LIMIT)
+    parser.add_argument("--json-out", type=Path, default=None)
+    parser.add_argument("--fail-on-logic-drift", action="store_true")
+    args = parser.parse_args(argv)
+    report = build_drift_report(ROOT, threshold=args.threshold)
+    if args.json_out is not None:
+        _write_json(args.json_out, report)
+    counts = report["counts"]
+    print(
+        f"[{report['status'].upper()}] web strategy drift: owners={counts['web_owners']} "
+        f"canonical_missing={counts['canonical_missing']} in_sync={counts['in_sync']} "
+        f"source_drift={counts['source_drift']} logic_drift={counts['logic_drift']}"
+    )
+    if report["status"] != "ok":
+        return 1
+    if args.fail_on_logic_drift and counts["logic_drift"]:
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

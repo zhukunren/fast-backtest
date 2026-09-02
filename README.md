@@ -397,7 +397,7 @@ main.py → app/ → backtest/orchestration/ → engines/ → result/
 - `strategy_library/`：具体策略（builtin/generated/custom/validated）
 - `data/`：行情读取器、交易日历、panel 快照
 - `web/`：Flask 后端 + Vue 3 前端
-- `tools/`：101 个 Python 工具（验证、基准、authoring、研究证据）
+- `tools/`：102 个 Python 工具（验证、基准、authoring、研究证据）
 
 **设计原则**
 - 性能优先：panel 一次密封，数组传递，惰性导入，125 模块预算（WP-46/47 owner split 后精确棘轮）
@@ -412,7 +412,7 @@ main.py → app/ → backtest/orchestration/ → engines/ → result/
 - **策略 API**：`strategies/API.md`（公共合同、生命周期、能力）
 - **变更路由**：`docs/CHANGE_RECIPES.md`（变更 → 验证映射）
 - **产品边界**：`docs/PRODUCT_BOUNDARY.md`
-- **工具索引**：`tools/INDEX.md`（101 个 Python 文件分类）
+- **工具索引**：`tools/INDEX.md`（102 个 Python 文件分类）
 - **论文材料**：`docs/paper_submission/README.md`
 - **ESWA V4 实验协议**：`docs/paper_submission/ESWA_EXECUTABLE_PROTOCOL.md`
 

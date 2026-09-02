@@ -3,7 +3,7 @@
 Status: active  
 Last verified: 2026-09-02
 
-本页覆盖 101 个 Python 文件：58 个可直接执行入口和 43 个内部模块，包含因子研究、性能、数据维护、研究证据和质量门禁工具。
+本页覆盖 102 个 Python 文件：59 个可直接执行入口和 43 个内部模块，包含因子研究、性能、数据维护、研究证据和质量门禁工具。
 详细参数、协议说明和常用命令见 [`tools/README.md`](README.md)；具体参数以脚本的 `--help`
 为准。
 
@@ -90,6 +90,7 @@ Last verified: 2026-09-02
 | [`audit_grouped_coverage.py`](audit_grouped_coverage.py) | 门禁 | 按 manifest 分组审计语句和分支覆盖率 |
 | [`audit_maintainability.py`](audit_maintainability.py) | 门禁 | 检查活动 Python 文件体积债务 |
 | [`audit_module_inventory.py`](audit_module_inventory.py) | 门禁 | 校验模块状态、owner、消费者、测试和工作区数量清单 |
+| [`audit_web_strategy_drift.py`](audit_web_strategy_drift.py) | 门禁 | 统计 Web 策略与 canonical 源的 hash、逻辑相似度和漂移状态 |
 | [`audit_python_dependencies.py`](audit_python_dependencies.py) | 门禁 | 审计 Python CI 依赖漏洞 |
 | [`full_quality_gate.py`](full_quality_gate.py) | 主门禁 | 分别编排 required 产品检查和 additional 支撑证据 |
 | [`git_path_guard.py`](git_path_guard.py) | 门禁 | 校验 staged 路径的项目轨道隔离规则 |

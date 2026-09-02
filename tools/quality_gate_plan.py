@@ -38,6 +38,7 @@ def _required_base_commands(gate_tmp_root: Path) -> list[GateCommand]:
     return [
         GateCommand("full_release_audit", (sys.executable, "tools/audit_full_release.py")),
         GateCommand("module_inventory_audit", (sys.executable, "tools/audit_module_inventory.py")),
+        GateCommand("web_strategy_drift", (sys.executable, "tools/audit_web_strategy_drift.py")),
         GateCommand("ci_constraints_audit", (sys.executable, "tools/audit_ci_constraints.py")),
         GateCommand(
             "python_dependency_audit",

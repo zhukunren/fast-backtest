@@ -28,6 +28,7 @@ Last verified: 2026-09-02
 - `docs/CHANGE_RECIPES.md` - 按变更面选择本地最小验证和 CI/full gate 的路由表；机器规则见 `config/change-impact.json`。
 - `config/module_inventory.json` - 机器可读的模块状态、owner、消费者、测试、策略/工具/测试数量和质量来源清单。
 - `tools/audit_module_inventory.py` - 校验 inventory 与当前工作区源码、策略 descriptor、测试树和覆盖率 manifest 一致。
+- `tools/audit_web_strategy_drift.py` - 统计 27 个 Web 策略与 canonical 源的 hash、逻辑相似度和漂移状态；不自动合并源码。
 - `docs/STORAGE_GOVERNANCE.md` - 存储治理指南：output/paper_archive 论文证据归档、.tmp/jshs 工作树清理、自动 GC 范围和定期维护流程。
 - `tools/output_gc.py` - 查看仓库外 cache/temp 共享路径并清理过期工作区和运维日志；所有变更默认 dry-run，研究证据目录不处理。
 - `tools/cleanup_immediate.ps1` - 立即释放空间的安全清理脚本：删除历史重构工作树、prunable worktrees 和旧 agent 运行产物。

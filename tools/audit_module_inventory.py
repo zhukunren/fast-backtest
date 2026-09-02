@@ -37,6 +37,29 @@ INVENTORY_SOURCE_ROOTS = frozenset(
         "web",
     }
 )
+V1_CORE_IMPORT_ROOTS = frozenset(
+    {
+        "app",
+        "backtest",
+        "config",
+        "core",
+        "data",
+        "runtime_lifecycle",
+        "strategies",
+        "strategy_library",
+        "trading",
+    }
+)
+EXPERIMENTAL_IMPORT_PREFIXES = (
+    "factor_library",
+    "factor_runtime",
+    "quant_runtime",
+    "tools.eswa_experiments",
+    "tools.eswa_experiment_runner",
+    "tools.eswa_freeze",
+    "tools.eswa_protocol_audit",
+    "tools.eswa_result_extract",
+)
 
 
 def _normalize(path: str | Path) -> str:
@@ -156,6 +179,38 @@ def _validate_path_ownership(payload: Mapping[str, Any], paths: Iterable[str]) -
     return failures
 
 
+def _imported_modules(path: Path) -> set[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    modules: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            modules.add(node.module)
+    return modules
+
+
+def _validate_experimental_import_boundaries(paths: Iterable[str], root: Path) -> list[str]:
+    failures: list[str] = []
+    for relative in paths:
+        first = relative.split("/", 1)[0]
+        if first not in V1_CORE_IMPORT_ROOTS:
+            continue
+        try:
+            imported = _imported_modules(root / relative)
+        except (OSError, SyntaxError, UnicodeError) as exc:
+            failures.append(f"{relative}: cannot inspect imports: {exc}")
+            continue
+        forbidden = sorted(
+            module
+            for module in imported
+            if any(module == prefix or module.startswith(f"{prefix}.") for prefix in EXPERIMENTAL_IMPORT_PREFIXES)
+        )
+        if forbidden:
+            failures.append(f"{relative}: V1 core imports experimental surface {forbidden}")
+    return failures
+
+
 def _strategy_mode(path: str, root: Path) -> str | None:
     try:
         tree = ast.parse((root / path).read_text(encoding="utf-8"), filename=path)
@@ -258,6 +313,7 @@ def audit_inventory(inventory_path: str | Path = DEFAULT_INVENTORY, *, root: Pat
     failures.extend(_validate_family_schema(payload, root))
     python_paths = [path for path in _git_python_paths(root) if _is_audited_python_path(path)]
     failures.extend(_validate_path_ownership(payload, python_paths))
+    failures.extend(_validate_experimental_import_boundaries(python_paths, root))
     actual_counts = _workspace_counts(python_paths, root)
     expected_counts = payload.get("counts")
     if not isinstance(expected_counts, Mapping):

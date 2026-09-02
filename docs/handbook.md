@@ -488,6 +488,10 @@ perf/hotpath 与带 `external_evidence` marker 的外部验证合同，只由定
 `python tools/audit_module_inventory.py` 在 required gate 中校验。每个模块族必须声明状态、唯一 owner、
 消费者和测试入口；策略、工具和测试数量不得在文档中单独维护第二份事实。
 
+Web 策略源码漂移由 `python tools/audit_web_strategy_drift.py` 生成诊断报告。报告要求每个 Web owner
+都有 canonical 对照，区分字节同步、源码漂移和规范化信号逻辑漂移；`--fail-on-logic-drift` 只在人工确认
+策略所有权或迁移计划后使用，不能用自动复制覆盖现有 owner。
+
 pytest 会在测试模块导入前清除继承的产品配置、Web、数据源、性能和本地 artifact 环境变量，并把
 `WEB_TASK_STATE_DB` 强制绑定到本次 basetemp；测试必须用 `monkeypatch` 或
 `tests_support.temporary_env` 显式声明所需值。会话结束后宿主环境原样恢复。
