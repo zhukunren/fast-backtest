@@ -1,5 +1,20 @@
 # ESWA 投稿项目文档索引
 
+## ESWA V4 实验层
+
+ESWA V4 的当前可执行入口见 `ESWA_EXECUTABLE_PROTOCOL.md`。它与本目录中绑定 `softwarex-v1.0.0` 的历史实验重放命令分开维护：
+
+```powershell
+python tools/eswa_protocol_audit.py `
+  --protocol docs/paper_submission/eswa_experiment_protocol_pilot.json
+python tools/eswa_experiment_runner.py `
+  --protocol docs/paper_submission/eswa_experiment_protocol_pilot.json `
+  --output-dir output/tools/eswa_pilot_plan `
+  --plan-only
+```
+
+`eswa_experiment_protocol_pilot.json` 仅用于工程链路验证。正式论文证据必须使用 `role=formal`，提供真实 PIT snapshot、完整 objectives、固定 model/operator metadata，并通过 protocol audit 后再运行。
+
 本目录包含 ESWA (Expert Systems with Applications) 投稿项目的完整文档体系。
 
 ---

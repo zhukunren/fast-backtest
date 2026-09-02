@@ -1,7 +1,7 @@
 # Product Boundary
 
 Status: active
-Last verified: 2026-08-18
+Last verified: 2026-09-02
 
 主产品线是性能优先的日线级 V1 回测系统。支持范围包括：
 
@@ -16,6 +16,7 @@ Last verified: 2026-08-18
 
 - `../engine_v2/` 和 `../engine_v3/`；二者位于主项目上级目录，是独立项目，主项目不得 import、配置或调用。
 - publication control plane、生成语料、review bundle 或外部实验编排。
+- ESWA V4 的实验搜索、统计提取和 OOS freeze；它是可选研究证据面，不是标准 V1 session 或生产收益认证。
 - 已移除的研究与生成式运行面。
 - 通用任意文件写入/命令执行 API 或非 fast-forward 版本切换；可信管理员上传并运行策略代码是下文
   单独披露的高权限边界，不属于不可信代码执行能力。

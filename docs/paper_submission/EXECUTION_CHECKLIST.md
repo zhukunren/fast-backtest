@@ -533,15 +533,15 @@
 ### 如果遇到以下情况:
 
 **实验数据不足**:
-- [ ] 优先级1: 搜索效率实验 (必需 ≥20 案例)
-- [ ] 优先级2: 性能对比 (必需 vs Backtrader)
-- [ ] 优先级3: 迭代模式分析 (已有数据即可)
-- [ ] 可选: Random search baseline
+- [ ] 优先级1: 先通过 `eswa_protocol_audit.py`，确认 objectives、PIT、universe 和 hash 完整
+- [ ] 优先级2: E1/E2 matched-budget search efficiency
+- [ ] 优先级3: E3 ablation、E4 OOS 和 E7 trajectory analysis
+- [ ] Random / Evolutionary baseline 是否纳入必须在 protocol freeze 前固定，不能看结果后决定
 
 **时间不够**:
-- [ ] 核心路径: Exp1 + Exp2 + 撰写 Intro/System/Results/Discussion
-- [ ] 可延后: Graphical abstract, Supplementary material
-- [ ] 最小可发版本: 15 案例 + 性能对比 + 完整论文
+- [ ] 核心路径: E1 + E2 + E3 + E4 + E7；objective 数量和 replicates 由功效分析固定
+- [ ] 可延后: E5 walk-forward、E6 scalability、E8 multi-LLM，以及 graphical abstract
+- [ ] 不得用少量案例、未经匹配的性能数字或历史 SoftwareX 结果替代核心证据
 
 **审稿被拒**:
 - [ ] 仔细分析拒稿理由
@@ -566,17 +566,18 @@
 - [ ] Highlights: 5 条, 每条 ≤85 字符
 
 ### 实验完整性
-- [ ] 搜索效率: ≥20 案例, 成功率 ≥70%
-- [ ] 性能对比: 3 框架, 5 股票数, 3 策略
+- [ ] 搜索效率: objectives、replicates、budget 和 primary endpoint 已由 formal protocol 固定
+- [ ] 数据治理: PIT snapshot、历史 universe、成本、T+1 和 OOS freeze 已通过审计
 - [ ] 迭代分析: 修改类型分布 + 收敛模式
-- [ ] 多样性分析: 特征使用 + 聚类
+- [ ] 统计分析: paired effect size、95% CI、power 和 multiple-comparison strategy 已冻结
+- [ ] 性能/多样性分析: 仅在预注册并完成同口径测量后纳入
 
 ### 核心数字
-- [ ] 总成功率: _____% (目标 ≥70%)
-- [ ] 平均迭代: _____ 次 (目标 ≤10)
-- [ ] 平均时间: _____ 小时 (目标 ≤8)
-- [ ] vs Backtrader: _____× (目标 ≥50×)
-- [ ] vs VectorBT: _____× (目标 ≥5×)
+- [ ] Success@Budget: 由 formal 结果脚本填充，不预设方向或阈值
+- [ ] Objective Gap / Best Objective: 由统一指标脚本填充，跨 objective 归一化已预注册
+- [ ] Search cost: 由 token、wall-clock 和 candidate-evaluation 日志填充
+- [ ] OOS retention: 由冻结候选的一次性 OOS 结果填充，不预设必须盈利
+- [ ] Benchmark speedup: 只有在外部框架、版本、输入、warm-up 和 workload 全部固定后填充
 
 ### 文件清单
 - [ ] manuscript.pdf ✓
@@ -594,7 +595,7 @@
 
 ---
 
-**一切准备就绪！祝投稿顺利！** 🎉
+**提交前必须以 formal protocol 和自动化结果脚本为准。**
 
 **预期时间线**:
 - 投稿日期: _____________

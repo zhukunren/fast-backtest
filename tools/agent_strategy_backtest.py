@@ -264,7 +264,7 @@ def _metrics_from_result(result: Any) -> dict[str, Any]:
     if payload_metrics is not None:
         request = getattr(result, "request", None)
         final_net_value = getattr(payload_metrics, "final_net_value", None)
-        return {
+        base_metrics = {
             "mode": getattr(request, "mode", ""),
             "final_net_value": final_net_value,
             "cum_return": (
@@ -288,6 +288,23 @@ def _metrics_from_result(result: Any) -> dict[str, Any]:
                 getattr(result, "timings_sec", {}) or {}
             ),
         }
+        try:
+            from tools.eswa_experiments.objectives import summarize_metrics, turnover_from_execution
+
+            derived = summarize_metrics(
+                getattr(payload, "equity_curve", None),
+                base_metrics=base_metrics,
+                turnover=turnover_from_execution(
+                    getattr(payload, "execution", None),
+                    getattr(payload, "equity_curve", None),
+                ),
+            )
+            for key in ("annualized_return", "sharpe", "sortino", "calmar", "turnover"):
+                base_metrics[key] = derived.get(key)
+        except Exception:
+            for key in ("annualized_return", "sharpe", "sortino", "calmar", "turnover"):
+                base_metrics[key] = None
+        return base_metrics
     final_net_value = getattr(result, "final_net_value", None)
     cum_return = None if final_net_value is None else float(final_net_value) - 1.0
     stage_timings = {}
@@ -835,6 +852,7 @@ def _run_agent_strategy_backtest_once(
     max_drawdown: float | None = None,
     min_win_rate: float | None = None,
     min_slots: tuple[int, int] | None = None,
+    stock_code_list: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     module, path = resolve_strategy_target(module_or_path)
     static_check_profile = _resolve_static_check_profile(
@@ -853,6 +871,7 @@ def _run_agent_strategy_backtest_once(
         "end_time": str(end_time),
         "panel_source": str(panel_source),
         "panel_path": str(panel_path or ""),
+        "stock_code_list": list(stock_code_list or ()),
         "profile_timing": bool(profile_timing),
         "allow_outside_generated": bool(allow_outside_generated),
         "skip_static_check": bool(skip_static_check),
@@ -1014,12 +1033,13 @@ def _run_agent_strategy_backtest_once(
 
     try:
         base_cfg = get_config(reload=True)
-        outcome = run_backtest_session_with_overrides(
-            base_cfg,
-            overrides,
-            raw_print=lambda *args, **kwargs: None,
-            print_summary=False,
-        )
+        session_kwargs: dict[str, Any] = {
+            "raw_print": lambda *args, **kwargs: None,
+            "print_summary": False,
+        }
+        if stock_code_list is not None:
+            session_kwargs["stock_code_list"] = tuple(stock_code_list)
+        outcome = run_backtest_session_with_overrides(base_cfg, overrides, **session_kwargs)
     except Exception as exc:
         failure = _runtime_failure_details(_latest_runtime_meta(out_dir), fallback=exc)
         stages["framework"] = {
@@ -1185,6 +1205,7 @@ def run_agent_strategy_backtest(
     max_drawdown: float | None = None,
     min_win_rate: float | None = None,
     min_slots: tuple[int, int] | None = None,
+    stock_code_list: Sequence[str] | None = None,
     campaign_id: str = "",
     candidate_id: str = "",
     campaign_db: str | Path | None = None,
@@ -1283,6 +1304,7 @@ def run_agent_strategy_backtest(
         max_drawdown=max_drawdown,
         min_win_rate=min_win_rate,
         min_slots=min_slots,
+        stock_code_list=stock_code_list,
     )
     payload["identity"] = {
         "strategy_source_sha256": source_hash,

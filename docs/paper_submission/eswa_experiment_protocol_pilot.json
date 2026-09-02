@@ -1,0 +1,143 @@
+{
+  "schema_version": 1,
+  "protocol_id": "eswa-pilot-v1",
+  "experiment_id": "JSHS-ESWA-PILOT-001",
+  "role": "pilot",
+  "seed": 20260902,
+  "replicates": 2,
+  "budgets": [1, 3, 5, 10, 20],
+  "conditions": [
+    {
+      "id": "one_shot",
+      "operator": "one_shot",
+      "description": "Independent DSL samples without feedback; deterministic smoke surrogate."
+    },
+    {
+      "id": "iterative",
+      "operator": "iterative",
+      "description": "One DSL parent followed by feedback-guided mutations; deterministic smoke surrogate."
+    },
+    {
+      "id": "random",
+      "operator": "random",
+      "description": "Uniform samples from the same frozen DSL distribution."
+    }
+  ],
+  "windows": {
+    "is": {
+      "start": "20210104",
+      "end": "20231229"
+    },
+    "validation": {
+      "start": "20240102",
+      "end": "20241231"
+    },
+    "oos": {
+      "start": "20250102",
+      "end": "20250630"
+    }
+  },
+  "data": {
+    "panel": {
+      "path": "../../data/panel_cache/stock_daily.parquet",
+      "sha256": "3115de26d059bab240b497affb2465890afe1cd2b7b65d18aa68056b7aaa0185"
+    },
+    "manifest": {
+      "path": "../../data/panel_cache/stock_daily.manifest.json",
+      "sha256": "f24acfb97c1a2b78ae073401da3412680091c45ff63fbf8dc1de86aee7fd1abe"
+    },
+    "pit_required": false
+  },
+  "universe": {
+    "codes": {
+      "path": "../../tools/benchmarks/v1_panel_native/universe_growth_1952_20260805.txt",
+      "sha256": "310f9eeba80ba53437e08444d8eac411d22fdeca046d54d54ae5273ea43c5084"
+    },
+    "selection_rule": "frozen static growth_1952 fixture; pilot only and not a historical point-in-time universe"
+  },
+  "engine": {
+    "name": "legacy",
+    "overrides": {
+      "backtest.universe_prefixes": "300,301,688",
+      "backtest.exclude_st": false,
+      "run.exec_allow_after_hours_fixed_price_sell": true
+    }
+  },
+  "cost": {
+    "commission_rate": 0.0003,
+    "min_commission": 5.0,
+    "stamp_duty_rate": 0.0005,
+    "slippage_bps": 5.0,
+    "include_buy_commission": true,
+    "include_sell_commission": true
+  },
+  "grammar": {
+    "version": "jshs-eswa-dsl-v1",
+    "signals": ["momentum", "mean_reversion", "breakout"],
+    "lookbacks": [5, 10, 20, 40, 60],
+    "entry_thresholds": [0.01, 0.02, 0.03, 0.05, 0.08],
+    "exit_thresholds": [0.005, 0.01, 0.02, 0.03, 0.05],
+    "portfolio_shapes": [[1, 1], [1, 2], [2, 2]],
+    "volume_filters": [false, true]
+  },
+  "objectives": [
+    {
+      "id": "pilot_return_001",
+      "category": "return",
+      "metric": "cum_return",
+      "operator": ">=",
+      "target": 0.05,
+      "gap_scale": 0.05,
+      "difficulty": 1.0,
+      "primary": true
+    },
+    {
+      "id": "pilot_drawdown_001",
+      "category": "risk_constrained",
+      "metric": "max_drawdown",
+      "operator": "<=",
+      "target": 0.35,
+      "gap_scale": 0.35,
+      "difficulty": 1.0,
+      "primary": false
+    },
+    {
+      "id": "pilot_sharpe_001",
+      "category": "risk_adjusted",
+      "metric": "sharpe",
+      "operator": ">=",
+      "target": 0.1,
+      "gap_scale": 0.1,
+      "difficulty": 1.0,
+      "primary": false
+    }
+  ],
+  "statistics": {
+    "primary_endpoints": ["success_at_budget", "objective_gap"],
+    "primary_budget": 20,
+    "alpha": 0.05,
+    "multiple_comparison": "holm",
+    "bootstrap_reps": 1000
+  },
+  "accounting": {
+    "unit": "candidate_evaluations",
+    "invalid_consumes_budget": true,
+    "duplicate_consumes_budget": true,
+    "max_api_retries": 0
+  },
+  "llm": {
+    "provider": "deterministic",
+    "model": "dsl-surrogate",
+    "model_version": "v1",
+    "temperature": 0.0,
+    "top_p": 1.0,
+    "max_output_tokens": 0,
+    "api_date": "20260902",
+    "prompt_sha256": "f273fecc95bda5913719d639c403bc761949b9ac154ca6659123a4778576a662",
+    "operator_protocol": "deterministic DSL operator smoke; not LLM evidence",
+    "retry_policy": {
+      "max_attempts": 1,
+      "backoff_seconds": 0.0
+    }
+  }
+}

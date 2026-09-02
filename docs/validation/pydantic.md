@@ -227,3 +227,11 @@ python tools/run_curated_regression.py --group gate
 - 版本化 PIT 表另用 `pit-dataset` 审计：除上述可见时间外，还检查 `effective_from/effective_to`、
   规范化 key + bitemporal date 唯一性、行序和开放区间；`PitSnapshot` 在显式 root/id/version 下对
   manifest、数据列、行数和 SHA-256 做 fail-closed 校验。空 PIT 配置保持当前 Web/Panel sidecar 身份。
+
+## ESWA V4 protocol
+
+ESWA 实验层使用独立的 `tools/eswa_protocol_audit.py`，不把 pilot 输出当作正式金融证据。`role=formal`
+要求固定的 candidate-evaluation budgets、objectives、replicates、日期窗口、PIT snapshot、universe
+identity、成本模型、primary endpoints 和 multiple-comparison method；任何缺失或 hash 不匹配都阻断
+formal run。实验入口、trajectory schema、候选 freeze 和一次性 OOS claim 见
+`docs/paper_submission/ESWA_EXECUTABLE_PROTOCOL.md`。
