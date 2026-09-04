@@ -8,13 +8,20 @@ from pathlib import Path
 from typing import Any
 
 from backtest.artifacts import GenerationSnapshot, resolve_current_generation, resolve_generation
+from backtest.artifacts.keys import (
+    ARTIFACT_MANIFEST,
+    COMPILED_PLAN,
+    RESEARCH_AUDIT,
+    ROBUSTNESS_REPORT,
+    RUN_METADATA,
+)
 
 
 _PROTOCOL_META_KEYS = {
-    "compiled_plan_path": ("compiled_plan", "compiled_plan"),
-    "audit_research_path": ("audit_research", "research_audit"),
-    "robustness_path": ("robustness", "robustness_report"),
-    "artifact_manifest_path": ("artifact_manifest", "artifact_manifest"),
+    "compiled_plan_path": ("compiled_plan", COMPILED_PLAN),
+    "audit_research_path": ("audit_research", RESEARCH_AUDIT),
+    "robustness_path": ("robustness", ROBUSTNESS_REPORT),
+    "artifact_manifest_path": ("artifact_manifest", ARTIFACT_MANIFEST),
 }
 _RUN_META_SKIP_SUFFIXES = (
     "_artifact_manifest.json",
@@ -345,7 +352,7 @@ def inspect_artifact_generation(
         "generation_dir": str(snapshot.generation_dir),
         "artifact_count": len(snapshot.manifest.get("artifacts", [])),
     }
-    run_metadata_paths = snapshot.paths_for_catalog("run_metadata")
+    run_metadata_paths = snapshot.paths_for_catalog(RUN_METADATA)
     if not run_metadata_paths:
         return {
             "ok": True,
@@ -366,13 +373,13 @@ def inspect_artifact_generation(
             "artifact_generation": {**generation_details, "scope": "run_result_only"},
         }
     protocol_paths = {
-        "artifact_manifest": _single_generation_path(snapshot, "artifact_manifest"),
-        "audit_research": _single_generation_path(snapshot, "research_audit"),
-        "compiled_plan": _single_generation_path(snapshot, "compiled_plan"),
-        "robustness": _single_generation_path(snapshot, "robustness_report"),
+        "artifact_manifest": _single_generation_path(snapshot, ARTIFACT_MANIFEST),
+        "audit_research": _single_generation_path(snapshot, RESEARCH_AUDIT),
+        "compiled_plan": _single_generation_path(snapshot, COMPILED_PLAN),
+        "robustness": _single_generation_path(snapshot, ROBUSTNESS_REPORT),
     }
     payload = inspect_run_artifacts(
-        _single_generation_path(snapshot, "run_metadata"),
+        _single_generation_path(snapshot, RUN_METADATA),
         protocol_paths=protocol_paths,
         verify_protocol_manifest_paths=False,
     )

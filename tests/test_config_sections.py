@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from config.config_cache import TRACKED_CONFIG_ENV_KEYS
 from config.sections import (
     build_backtest,
     build_diagnostics,
@@ -24,7 +25,7 @@ from config.sections import (
     build_trade_constraints,
     build_tushare,
 )
-from config.config_cache import TRACKED_CONFIG_ENV_KEYS
+from core.enums import RunMode
 
 
 pytestmark = pytest.mark.unit
@@ -100,7 +101,7 @@ def test_build_paths_defaults_to_pipeline_output_root(tmp_path: Path, monkeypatc
 def test_build_run_prefers_canonical_env_override(monkeypatch) -> None:
     monkeypatch.setenv("RUN_MODE", "single")
     run_cfg = build_run(_parser({"run": {"run_mode": "curve"}}))
-    assert run_cfg.run_mode == "single"
+    assert run_cfg.run_mode == RunMode.SINGLE or run_cfg.run_mode == "single"
 
 
 @pytest.mark.parametrize("run_mode", ["signal", "single_stock", "unknown"])

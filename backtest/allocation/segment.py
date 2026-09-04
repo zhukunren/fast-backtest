@@ -87,6 +87,7 @@ def _normalize_segment_price_df(
         if not isinstance(df.index, pd.RangeIndex):
             df = df.reset_index(drop=True)
     else:
+        # Single copy at normalization boundary
         df = price_df.copy()
         df = ensure_trade_date_normalized(df, col=COL_TRADE_DATE)
         df = df.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
@@ -234,6 +235,7 @@ def build_trade_segment_frame(
     cols = [COL_TRADE_DATE, COL_STOCK_CODE, "open", "close", "high", "low", SIGNAL_COL_DIRECTION]
     if "volume" in norm.columns:
         cols.append("volume")
+    # Copy needed for in-place column additions below
     segment = norm.iloc[start_idx : end_idx + 1][cols].copy().reset_index(drop=True)
     if "volume" not in segment.columns:
         segment["volume"] = np.nan
@@ -266,6 +268,7 @@ def _normalize_extraction_frame(
             raise TradeSegmentError("preprocessed=True 但 price_df['trade_date'] 不是 datetime64 类型。")
         return price_df if isinstance(price_df.index, pd.RangeIndex) else price_df.reset_index(drop=True)
 
+    # Single copy at normalization boundary
     normalized = price_df.copy()
     normalized = ensure_trade_date_normalized(normalized, col=COL_TRADE_DATE)
     normalized = normalized.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
@@ -311,6 +314,7 @@ def _project_extracted_segment(df: pd.DataFrame, bounds: _SegmentBounds) -> pd.D
     selected_columns = [*_EXTRACT_BASE_COLS]
     if "volume" in df.columns:
         selected_columns.append("volume")
+    # Copy needed for in-place column additions below
     segment = df.iloc[bounds.start_pos : bounds.end_pos + 1][selected_columns].copy()
     if "volume" not in segment.columns:
         segment["volume"] = np.nan

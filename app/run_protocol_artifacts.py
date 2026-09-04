@@ -5,6 +5,13 @@ from pathlib import Path
 from typing import Any
 
 from backtest.artifacts import ArtifactSource, artifact_source_from_output_path
+from backtest.artifacts.keys import (
+    ARTIFACT_MANIFEST,
+    COMPILED_PLAN,
+    EXPERIMENTS,
+    RESEARCH_AUDIT,
+    ROBUSTNESS_REPORT,
+)
 
 from .run_protocol.artifact_manifest import _write_json, write_artifact_manifest
 from .run_protocol.compiled_plan import build_compiled_plan
@@ -57,12 +64,12 @@ def write_completed_run_protocol_artifacts(
             output_paths["best_candidates"] = Path(str(best_candidates_json))
 
     catalog_keys = {
-        "compiled_plan": "compiled_plan",
-        "audit_research": "research_audit",
-        "robustness": "robustness_report",
-        "artifact_manifest": "artifact_manifest",
-        "experiments_jsonl": "experiments",
-        "best_candidates": "experiments",
+        "compiled_plan": COMPILED_PLAN,
+        "audit_research": RESEARCH_AUDIT,
+        "robustness": ROBUSTNESS_REPORT,
+        "artifact_manifest": ARTIFACT_MANIFEST,
+        "experiments_jsonl": EXPERIMENTS,
+        "best_candidates": EXPERIMENTS,
     }
     sources = {
         name: artifact_source_from_output_path(

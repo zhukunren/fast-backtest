@@ -27,6 +27,15 @@ from backtest.artifacts import (
     stage_artifact_generation,
     write_run_result_artifacts,
 )
+from backtest.artifacts.protocols import (
+    GENERATION_RULE_EXTERNAL_APPEND_ONLY,
+    GENERATION_RULE_IMMUTABLE_COPY,
+    MEDIA_TYPE_CSV,
+    MEDIA_TYPE_JSON,
+    MEDIA_TYPE_JSONL,
+    MEDIA_TYPE_JSON_JSONL,
+    MEDIA_TYPE_TEXT,
+)
 
 
 pytestmark = pytest.mark.unit
@@ -74,13 +83,13 @@ def test_artifact_catalog_declares_owner_version_writer_reader_and_generation_ru
         assert entry.schema_version > 0
         assert entry.writer
         assert entry.reader
-        assert entry.generation_rule in {"immutable_copy", "external_append_only"}
+        assert entry.generation_rule in {GENERATION_RULE_IMMUTABLE_COPY, GENERATION_RULE_EXTERNAL_APPEND_ONLY}
         assert entry.catalog_key == key
-        assert entry.media_type in {"CSV", "JSON", "JSONL", "JSON/JSONL", "TEXT"}
+        assert entry.media_type in {MEDIA_TYPE_CSV, MEDIA_TYPE_JSON, MEDIA_TYPE_JSONL, MEDIA_TYPE_JSON_JSONL, MEDIA_TYPE_TEXT}
         assert entry.cardinality in {"one", "optional_one", "many"}
         assert entry.path_rule.patterns
-    assert ARTIFACT_CATALOG["run_events"].generation_rule == "external_append_only"
-    assert ARTIFACT_CATALOG["run_log"].generation_rule == "external_append_only"
+    assert ARTIFACT_CATALOG["run_events"].generation_rule == GENERATION_RULE_EXTERNAL_APPEND_ONLY
+    assert ARTIFACT_CATALOG["run_log"].generation_rule == GENERATION_RULE_EXTERNAL_APPEND_ONLY
 
 
 def test_artifact_registry_and_specs_are_frozen_and_self_validating() -> None:
@@ -173,8 +182,8 @@ def test_artifact_spec_rejects_invalid_fields() -> None:
             schema_version=1,
             writer="writer",
             reader="reader",
-            generation_rule="immutable_copy",
-            media_type="JSON",
+            generation_rule=GENERATION_RULE_IMMUTABLE_COPY,
+            media_type=MEDIA_TYPE_JSON,
             path_rule=ArtifactPathRule("exact", ("artifact.json",)),
             cardinality="one",
         )

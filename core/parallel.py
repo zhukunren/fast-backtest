@@ -63,12 +63,13 @@ def parallel_apply(
         ...     desc="Backtesting strategies"
         ... )
     """
+    effective_n_jobs = get_effective_n_jobs(n_jobs, default=1)
     items_list = list(items)
     if not items_list:
         return []
 
     # Sequential execution when n_jobs=1 (backward compatibility for debugging)
-    if n_jobs == 1:
+    if effective_n_jobs == 1:
         return [func(item) for item in items_list]
 
     # Parallel execution using joblib
@@ -81,9 +82,13 @@ def parallel_apply(
         ) from exc
 
     # Build progress wrapper if tqdm is available
-    progress_wrapper = _build_progress_wrapper(len(items_list), desc, n_jobs)
+    progress_wrapper = _build_progress_wrapper(
+        len(items_list),
+        desc,
+        effective_n_jobs,
+    )
 
-    results = Parallel(n_jobs=n_jobs, backend=backend, verbose=verbose)(
+    results = Parallel(n_jobs=effective_n_jobs, backend=backend, verbose=verbose)(
         delayed(func)(item) for item in progress_wrapper(items_list)
     )
 
@@ -114,7 +119,10 @@ def get_effective_n_jobs(n_jobs: int | None, *, default: int = 1) -> int:
         Effective number of jobs (>= 1).
     """
     if n_jobs is None:
-        return max(1, default)
+        resolved_default = int(default)
+        if resolved_default <= 0:
+            raise ValueError("default n_jobs must be >= 1")
+        return resolved_default
 
     if n_jobs == -1:
         try:
@@ -123,7 +131,10 @@ def get_effective_n_jobs(n_jobs: int | None, *, default: int = 1) -> int:
         except Exception:
             return 1
 
-    return max(1, int(n_jobs))
+    resolved = int(n_jobs)
+    if resolved == 0 or resolved < -1:
+        raise ValueError("n_jobs must be >= 1 or -1")
+    return resolved
 
 
 __all__ = [

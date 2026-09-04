@@ -18,6 +18,7 @@ from core.dataframe_utils import (
     parse_trade_date,
     validate_required_columns,
 )
+from core.invariants import PANEL_SORTED_ATTR
 from data.timing_readers import read_index_for_timing
 from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
 from strategies.api import BaseStrategy
@@ -257,8 +258,11 @@ def _allowed_regime_mask(dates: pd.Series) -> pd.Series:
 
 
 def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
-    already_sorted = panel.attrs.get(_PANEL_SORTED_ATTR) is True
-    panel = panel.copy()
+    already_sorted = (
+        panel.attrs.get(_PANEL_SORTED_ATTR) is True
+        or panel.attrs.get(PANEL_SORTED_ATTR) is True
+    )
+    panel = panel.copy(deep=False)
     panel = normalize_columns(panel)
     panel = parse_trade_date(panel)
     if already_sorted:
@@ -518,8 +522,11 @@ def _compute_panel_signals(
     missing = sorted(set(SIGNAL_INPUT_COLUMNS) - set(panel.columns), key=str.casefold)
     if missing:
         raise ValueError(f"panel signal stage is missing declared feature columns: {missing}")
-    if panel.attrs.get(_PANEL_SORTED_ATTR) is True:
-        out = panel.copy()
+    if (
+        panel.attrs.get(_PANEL_SORTED_ATTR) is True
+        or panel.attrs.get(PANEL_SORTED_ATTR) is True
+    ):
+        out = panel.copy(deep=False)
     else:
         out = panel.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
 

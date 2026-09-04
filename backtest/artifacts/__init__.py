@@ -9,8 +9,6 @@ from .catalog import (
     validate_catalog_path,
 )
 from .generation import (
-    GENERATION_PROTOCOL_VERSION,
-    RELEASE_ID,
     ArtifactGenerationError,
     ArtifactSource,
     GenerationSnapshot,
@@ -27,6 +25,7 @@ from .generation import (
 from .generation_pruning import plan_generation_prune, prune_artifact_generations
 from .policy import ArtifactPolicy
 from .output_lock import OutputRunLockTimeout, output_run_lock
+from .protocols import GENERATION_PROTOCOL_VERSION, RELEASE_ID
 from .runtime import stage_run_result_artifacts, write_run_result_artifacts
 from .sources import artifact_source_from_output_path
 

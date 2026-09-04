@@ -11,6 +11,8 @@ import pandas as pd
 import pytest
 from tests_support import build_price_frame, temporary_env, write_local_market_dataset
 
+from backtest.artifacts.keys import SINGLE_PRICE, SINGLE_SIGNAL, SINGLE_TRADES
+
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -135,8 +137,8 @@ def test_e2e_smoke_single_mode_runs_full_pipeline(tmp_path: Path):
             assert "trade_date" in merged_df.columns
             generation = resolve_current_generation(Path(cfg.paths.signal_data).parent)
             assert generation.generation_id == result.identity.run_id
-            assert generation.paths_for_catalog("single_signal")
-            assert generation.paths_for_catalog("single_price")
-            assert generation.paths_for_catalog("single_trades")
+            assert generation.paths_for_catalog(SINGLE_SIGNAL)
+            assert generation.paths_for_catalog(SINGLE_PRICE)
+            assert generation.paths_for_catalog(SINGLE_TRADES)
     finally:
         shutil.rmtree(sample_dir, ignore_errors=True)

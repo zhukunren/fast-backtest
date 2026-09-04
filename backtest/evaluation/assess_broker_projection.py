@@ -40,15 +40,18 @@ def load_assess_broker_fills(
     if risk_fills_df is not None and not isinstance(risk_fills_df, pd.DataFrame):
         raise DataValidationError("broker assess risk_fills_df 必须是 DataFrame。")
 
-    base_df = fills_df.copy()
-    if "source" in base_df.columns and isinstance(risk_fills_df, pd.DataFrame) and not risk_fills_df.empty:
-        source_series = base_df["source"].astype(str).str.strip().str.lower()
-        base_df = base_df.loc[~source_series.eq("risk")].copy()
+    # Single copy after all filtering instead of chained copies
+    if "source" in fills_df.columns and isinstance(risk_fills_df, pd.DataFrame) and not risk_fills_df.empty:
+        source_series = fills_df["source"].astype(str).str.strip().str.lower()
+        base_df = fills_df.loc[~source_series.eq("risk")].copy()
+    else:
+        base_df = fills_df.copy()
+
     frames = [
         frame
         for frame in (
             base_df,
-            risk_fills_df.copy() if isinstance(risk_fills_df, pd.DataFrame) else None,
+            risk_fills_df if isinstance(risk_fills_df, pd.DataFrame) else None,
         )
         if isinstance(frame, pd.DataFrame)
     ]

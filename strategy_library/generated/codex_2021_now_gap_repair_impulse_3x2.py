@@ -237,7 +237,7 @@ def add_growth_market_source_columns(df: pd.DataFrame) -> None:
 
 def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
     already_sorted = panel.attrs.get(PANEL_SORTED_ATTR) is True
-    out = panel.copy()
+    out = panel.copy(deep=False)
     out.columns = out.columns.astype(str).str.lower()
     if "ts_code" in out.columns and "stock_code" not in out.columns:
         out = out.rename(columns={"ts_code": "stock_code"})
@@ -365,7 +365,7 @@ def _compute_panel_signals(
     if missing:
         raise ValueError(f"panel signal stage is missing declared feature columns: {missing}")
     if panel.attrs.get(PANEL_SORTED_ATTR) is True:
-        out = panel.copy()
+        out = panel.copy(deep=False)
     else:
         out = panel.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
     buy_cond, sell_cond, score = _build_raw_signal_conditions(out)

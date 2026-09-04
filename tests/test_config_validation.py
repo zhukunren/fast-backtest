@@ -67,6 +67,11 @@ def _make_cfg():
             max_gross_exposure=2.0,
             max_single_position_pct=0.0,
         ),
+        performance=SimpleNamespace(
+            n_jobs=1,
+            parallel_partition_threshold=100_000,
+            parallel_partition_max=32,
+        ),
         trade_constraints=SimpleNamespace(
             limit_up_pct=-0.1,
             limit_down_pct=-0.1,
@@ -105,6 +110,27 @@ def test_validate_config_rejects_candidate_factor_below_one():
     cfg = _make_cfg()
     errors, _warnings = validate_config(cfg)
     _assert_contains(errors, "run.topn_candidate_factor must be >= 1.0.")
+
+
+@pytest.mark.parametrize("n_jobs", [0, -2])
+def test_validate_config_rejects_invalid_parallel_worker_count(n_jobs: int) -> None:
+    cfg = _make_cfg()
+    cfg.performance.n_jobs = n_jobs
+
+    errors, _warnings = validate_config(cfg)
+
+    _assert_contains(errors, "performance.n_jobs must be >= 1 or -1")
+
+
+def test_validate_config_rejects_invalid_parallel_partition_limits() -> None:
+    cfg = _make_cfg()
+    cfg.performance.parallel_partition_threshold = -1
+    cfg.performance.parallel_partition_max = 1
+
+    errors, _warnings = validate_config(cfg)
+
+    _assert_contains(errors, "performance.parallel_partition_threshold must be >= 0.")
+    _assert_contains(errors, "performance.parallel_partition_max must be >= 2.")
 
 
 @pytest.mark.parametrize("check_trade_calendar", [False, True])

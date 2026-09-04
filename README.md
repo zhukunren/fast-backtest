@@ -69,7 +69,7 @@ python main.py
 
 单次大 Panel 回测可通过 `N_JOBS` 启用股票分区级特征并行。先用 `N_JOBS=1` 固定结果，
 再从 `N_JOBS=2` 或 `4` 开始测量；`N_JOBS=24` 只有在内存足够且实测有收益时才建议使用。
-市场聚合、组合分配、broker、风险和净值仍保持完整 panel/交易日顺序执行，详见
+策略特征可按完整股票历史分区并行；所有信号 hook 都在完整 panel 上执行，市场聚合、组合分配、broker、风险和净值仍保持完整 panel/交易日顺序执行，详见
 [`docs/parallelization.md`](docs/parallelization.md)。
 
 **启动 Web**

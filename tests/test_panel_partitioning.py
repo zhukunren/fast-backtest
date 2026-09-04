@@ -9,6 +9,7 @@ import pytest
 
 from backtest.engine_batch import (
     _check_partition_safety,
+    _is_parallel_memory_failure,
     _memory_safe_n_jobs,
     _merge_stock_feature_partition_results,
     _merge_stock_partition_results,
@@ -16,8 +17,9 @@ from backtest.engine_batch import (
     _resolve_partition_count,
     _should_use_parallel_partitioning,
 )
+from core import parallel as parallel_module
 from backtest.panel_native import PricePanel
-from core.exceptions import DataValidationError
+from core.exceptions import ConfigurationError, DataValidationError
 from strategies.base import BaseStrategy
 
 
@@ -170,6 +172,28 @@ def test_memory_guard_disables_large_panel_when_available_memory_is_low(monkeypa
     assert reason and "可用内存不足" in reason
 
 
+def test_memory_guard_uses_frame_footprint_for_submillion_panels(monkeypatch):
+    import psutil
+
+    frame = _make_test_panel(n_stocks=4, n_dates=3)
+    monkeypatch.setattr(
+        psutil,
+        "virtual_memory",
+        lambda: SimpleNamespace(available=1_500 * 1024**2),
+    )
+
+    workers, reason = _memory_safe_n_jobs(
+        len(frame),
+        4,
+        panel_frame=frame,
+        stock_count=4,
+        max_partitions=4,
+    )
+
+    assert workers == 1
+    assert reason and "可用内存不足" in reason
+
+
 def test_resolve_partition_count_clamps_to_available_stocks():
     count = _resolve_partition_count(
         n_jobs=10,
@@ -199,6 +223,15 @@ def test_resolve_partition_count_clamps_to_configured_maximum():
     )
 
     assert count == 32
+
+
+def test_resolve_partition_count_rejects_invalid_maximum():
+    with pytest.raises(ConfigurationError, match="parallel_partition_max"):
+        _resolve_partition_count(
+            n_jobs=4,
+            unique_dates=10,
+            cfg=_make_mock_cfg(max_partitions=1),
+        )
 
 
 def test_resolve_partition_count_resolves_all_cores():
@@ -289,3 +322,83 @@ def test_merge_results_rejects_inconsistent_feature_columns():
 
     with pytest.raises(DataValidationError, match="different feature columns"):
         _merge_stock_partition_results(panel, results)
+
+
+def test_parallel_memory_failure_does_not_treat_broken_pool_as_oom():
+    assert _is_parallel_memory_failure(RuntimeError("BrokenProcessPool")) is False
+    assert _is_parallel_memory_failure(RuntimeError("worker terminated unexpectedly")) is False
+    assert _is_parallel_memory_failure(RuntimeError("unable to allocate a strategy buffer")) is False
+
+
+def test_parallel_apply_normalizes_optional_job_count_and_rejects_invalid_values():
+    assert parallel_module.parallel_apply(
+        lambda value: value + 1,
+        [1, 2],
+        n_jobs=None,
+    ) == [2, 3]
+    with pytest.raises(ValueError, match="n_jobs must be >= 1 or -1"):
+        parallel_module.get_effective_n_jobs(-2)
+
+
+def test_parallel_memory_failure_falls_back_only_for_explicit_memory_error(monkeypatch):
+    calls: list[int] = []
+
+    def _raise_memory_error(**_kwargs):
+        raise MemoryError("unable to allocate")
+
+    monkeypatch.setattr(parallel_module, "parallel_apply", _raise_memory_error)
+
+    def _work(value: int) -> int:
+        calls.append(value)
+        return value * 2
+
+    from backtest.engine_batch import _parallel_apply_with_memory_fallback
+
+    assert _parallel_apply_with_memory_fallback(
+        func=_work,
+        items=[1, 2],
+        n_jobs=2,
+        desc="test",
+    ) == [2, 4]
+    assert calls == [1, 2]
+
+
+def test_worker_strategy_context_invalidates_cache_for_each_run(monkeypatch):
+    from backtest import engine_batch
+
+    loaded: list[tuple[str, bool]] = []
+
+    def _load(module_path: str, *, reload_module: bool = False):
+        loaded.append((module_path, reload_module))
+        strategy = object()
+        return SimpleNamespace(strategy=strategy)
+
+    monkeypatch.setattr(
+        "strategies.strategy_loader.load_strategy_descriptor",
+        _load,
+    )
+    engine_batch._WORKER_STRATEGY_CONTEXT.clear()
+    engine_batch._WORKER_ACTIVE_RUN_TOKEN = None
+
+    first = engine_batch._worker_strategy_context(
+        "demo.strategy",
+        source_version="source-a",
+        run_token="run-a",
+    )
+    same = engine_batch._worker_strategy_context(
+        "demo.strategy",
+        source_version="source-a",
+        run_token="run-a",
+    )
+    second = engine_batch._worker_strategy_context(
+        "demo.strategy",
+        source_version="source-a",
+        run_token="run-b",
+    )
+
+    assert same is first
+    assert second is not first
+    assert loaded == [
+        ("demo.strategy", True),
+        ("demo.strategy", True),
+    ]

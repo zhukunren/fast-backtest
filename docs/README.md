@@ -19,14 +19,29 @@ Last verified: 2026-09-04
 
 ## 从这里开始
 
+### 快速开始
+- **`docs/QUICKSTART.md`** - 5 分钟安装与运行：依赖安装、首次回测、常用命令
+- **`docs/TROUBLESHOOTING.md`** - 故障排查：常见错误、诊断方法、解决方案
+- **`CONTRIBUTING.md`** - 贡献指南：工作流程、PR 规范、验证要求
+
+### 核心文档
 - `docs/agent/CODEX_PLUGIN.md` - JSHS companion plugin 的安装形态、完整 checkout 依赖和公开发布边界。
 - `OPEN_SOURCE_RELEASE.md` - 开源边界、完整公共源码导出、数据授权和发布前检查。
 - `docs/full/public_release.md` - V1 完整功能公共发行版的范围、安装、数据、Web 安全和发布验证。
 - `docs/full/public_readme_zh.md` - 公共仓库根目录 `README_CN.md` 的中文安装、运行和边界说明。
 - `docs/handbook.md` - V1 panel/single/fixed-rebalance 唯一运行合同、配置、交易语义、缓存、Web 和验证手册。
-- `docs/parallelization.md` - 多核并行化指南：配置、已并行化模块、使用建议和性能优化提示。
+- `docs/parallelization.md` - 多核并行化指南：股票特征分区、完整 panel 信号、配置边界、worker 生命周期、使用建议和性能优化提示。
+
+### 开发指南
+- **`docs/guides/VERIFICATION_GUIDE.md`** - 验证指南：决策树、门禁类型、验证级别
+- **`docs/TESTING.md`** - 测试指南：测试组织、编写测试、覆盖率要求
+- **`docs/strategy_development/README.md`** - 策略开发指南：Profile 选择、工作流程、示例
+- **`docs/configuration/README.md`** - 配置参考：环境变量、INI 部分、优先级
+
+### 架构与验证
 - `docs/agent/CODEX_ONLY_WORKFLOW.md` - Codex 单策略生产、参数圆整、promotion、campaign 和 sealed holdout 的当前工作流。
 - `docs/CHANGE_RECIPES.md` - 按变更面选择本地最小验证和 CI/full gate 的路由表；机器规则见 `config/change-impact.json`。
+- **`docs/architecture/MODULE_OWNERSHIP.md`** - 模块所有权表：模块 → 所有者 → API → 消费者
 - `config/module_inventory.json` - 机器可读的模块状态、owner、消费者、测试、策略/工具/测试数量和质量来源清单。
 - `tools/audit_module_inventory.py` - 校验 inventory 与当前工作区源码、策略 descriptor、测试树和覆盖率 manifest 一致。
 - `tools/audit_web_strategy_drift.py` - 统计 27 个 Web 策略与 canonical 源的 hash、逻辑相似度和漂移状态；不自动合并源码。
@@ -113,31 +128,54 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 
 ## 分类索引
 
+### 架构与模块
 - `docs/architecture/README.md` - 当前架构、唯一活动代码计划、维护性债务和长期约束。
+- **`docs/architecture/MODULE_OWNERSHIP.md`** - 模块所有权表：模块 → 所有者 → API → 消费者
+- `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前架构、唯一执行合同、模式 owner
+- `docs/architecture/MAINTAINABILITY_DEBT_REGISTER.md` - V1 体积/复杂度/覆盖率棘轮、WP 治理路线
+
+### 验证与测试
 - `docs/validation/README.md` - 数据、策略和长窗口验证协议。
-- `docs/validation/pydantic.md` - Pydantic 抽样边界，以及 PIT、目标权重、行为探针、OHLCV 和 TopN 的
-  非抽样验证合同。
-- `docs/validation/external_validation.md` - 未来外部行情、全引擎配对、券商对账与资源报告的严格状态协议。
-- `docs/agent/README.md` - Codex 单策略高速迭代入口，以及显式正式验证和兼容边界索引；目录内已实施
-  proposal 仅作历史记录，并显式指向当前合同。
-- `docs/strategy_field_dictionary.md` - V1 日线策略字段、单位、加载声明、canonical
-  `MYSQL_DAILY_FIELDS` 覆盖、`fields` 查询和保留列口径。
-- `docs/full/README.md` - 完整工作区交付说明；正式候选步骤由 `docs/full/release_candidate.md` 定义，公共源码发布合同见 `docs/full/public_release.md`。
+- **`docs/guides/VERIFICATION_GUIDE.md`** - 验证指南：决策树、门禁类型、验证级别
+- **`docs/TESTING.md`** - 测试指南：测试组织、编写测试、覆盖率要求
+- `docs/validation/pydantic.md` - Pydantic 抽样边界，非抽样验证合同
+- `docs/validation/external_validation.md` - 外部行情、全引擎配对、券商对账协议
+- `docs/validation/long_window.md` - 长窗口 profile、budget、nightly 验证
+
+### 策略开发
+- **`docs/strategy_development/README.md`** - 策略开发指南：Profile 选择、工作流程、示例
+- `strategies/API.md` - 策略作者唯一公共 API、能力清单、参数圆整规则
+- `strategies/templates/README.md` - 唯一默认 `iterative_template.py`、profile 路径
+- `strategies/authoring/recipes/` - 作者指南：常见失败、数据字段、能力选择
+
+### Web 与前端
+- `web/README.md` - Web 策略库、服务器策略管理、数据更新和 GitHub 更新运维。
+- **`web/frontend/ARCHITECTURE.md`** - 前端架构：Vue 3 组件、状态管理、路由
+- **`web/SECURITY.md`** - Web 安全模型：部署模式、认证、CORS、安全头
+- `web/docs/README.md` - Web 子系统规则和发布证据索引。
+
+### 配置与数据
+- **`docs/configuration/README.md`** - 配置参考：环境变量、INI 部分、优先级
+- `docs/strategy_field_dictionary.md` - V1 日线策略字段、单位、加载声明
+- `tools/manage_panel_snapshots.py` - Panel snapshot 的 `freeze`、`inspect`、`activate`
+- `tools/data_quality_audit.py --target pit-dataset` - Bitemporal PIT 数据质量专项审计
+
+### 工具与维护
+- `tools/INDEX.md` - Python 工具入口与内部模块的分类索引；详细命令见 `tools/README.md`。
 - `tools/export_full_repo.py` - 只从 Git 已跟踪文件导出 V1 完整功能公共候选，不改写内部历史。
 - `tools/audit_full_public_surface.py` / `tools/smoke_full_public_repo.py` - 完整公共候选的卫生审计和离线/Web smoke。
-- `tools/INDEX.md` - Python 工具入口与内部模块的分类索引；详细命令见 `tools/README.md`。
-- `tools/manage_panel_snapshots.py` - panel snapshot 的 `freeze`、`inspect`、`activate`；普通回测只
-  使用 manifest/READY 身份，不重复扫描整个 panel。
-- `tools/data_quality_audit.py --target pit-dataset` - bitemporal PIT 数据质量专项审计；显式 snapshot
-  的股票池、行业、公司行为与 reference 输入由 `data.pit_contract` facade 提供，版本 identity 纳入
-  panel/run/cache/evaluation identity。
 - `tools/audit_mark_to_market_paths.py` - P5 活动执行路径检查，确认旧窗口强平/`tradable_only` 分支未回流。
-- `web/README.md` - Web 策略库、服务器策略管理（含策略重命名）、mark-to-market 缓存兼容投影、策略对比口径、数据更新和 GitHub 更新运维。
-- `web/docs/README.md` - Web 子系统规则和发布证据索引。
-- `strategies/templates/README.md` - 唯一默认 `iterative_template.py`、rule/factor grouped panel batch 路径、专家
-  full-panel 路径、按需能力和严格输出合同。
-- `strategies/API.md` - 策略作者唯一公共 API、三阶段列所有权、活动 V1 能力清单、descriptor 生命周期、
-  panel/PIT/参数工具、生产参数圆整规则与运行时能力边界。
+
+### Agent 工作流
+- `docs/agent/README.md` - Codex 单策略高速迭代入口，以及显式正式验证和兼容边界索引；目录内已实施 proposal 仅作历史记录，并显式指向当前合同。
+
+### 完整发布
+- `docs/full/README.md` - 完整工作区交付说明；正式候选步骤由 `docs/full/release_candidate.md` 定义，公共源码发布合同见 `docs/full/public_release.md`。
+
+### 论文投稿
+- `docs/paper_submission/README.md` - SoftwareX 历史投稿包、证据摘要和 release 记录
+- `docs/paper_submission/archive/` - 已归档的旧版投稿计划
+- `docs/chinese_journal_submission/README.md` - 中文期刊备选投稿包
 
 ## 历史与独立项目
 

@@ -7,6 +7,8 @@ import configparser
 import os
 from pathlib import Path
 
+from core.enums import RunMode
+
 from .loader_utils import pick_bool, pick_float, pick_int, pick_text, split_csv_items
 from .models import BacktestConfig, PanelConfig, PathConfig, PerformanceConfig, RunConfig, StrategyConfig
 from .parsing import resolve_path
@@ -181,11 +183,14 @@ def build_backtest(parser: configparser.ConfigParser) -> BacktestConfig:
 
 
 def build_run(parser: configparser.ConfigParser) -> RunConfig:
-    run_mode = _pick_section_text(parser, "run", "run_mode", env="RUN_MODE", fallback="curve", lower=True)
-    if run_mode not in {"curve", "assess", "single"}:
+    run_mode_str = _pick_section_text(parser, "run", "run_mode", env="RUN_MODE", fallback="curve", lower=True)
+    if run_mode_str not in {"curve", "assess", "single"}:
         raise ValueError(
-            f"run.run_mode invalid: {run_mode!r} (expected curve/assess/single)"
+            f"run.run_mode invalid: {run_mode_str!r} (expected curve/assess/single)"
         )
+    # Convert string to RunMode enum
+    run_mode = RunMode(run_mode_str)
+
     return RunConfig(
         run_mode=run_mode,
         clear_outputs=_pick_section_bool(parser, "run", "clear_outputs", env="CLEAR_OUTPUTS", fallback="0", default=False),

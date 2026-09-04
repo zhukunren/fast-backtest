@@ -13,10 +13,7 @@ from typing import Any, Iterable
 from uuid import uuid4
 
 from .catalog import ArtifactSpec, validate_catalog_path
-
-
-GENERATION_PROTOCOL_VERSION = 1
-RELEASE_ID = "v1-schema-v2"
+from .protocols import GENERATION_PROTOCOL_VERSION, RELEASE_ID
 _GENERATION_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
 _PENDING_NAME = ".pending.json"
 _MANIFEST_NAME = "manifest.json"

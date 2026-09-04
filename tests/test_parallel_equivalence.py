@@ -200,6 +200,7 @@ def test_full_curve_result_is_parallel_equivalent(monkeypatch):
     import data.market_panel as market_panel
     from backtest.orchestration import run_backtest
     from backtest.result import CurvePayload
+    from backtest.engines.decision_program_executor import DecisionProgramExecutor
     from strategies.descriptor import LoadedStrategyDescriptor
 
     dates = pd.bdate_range("2023-01-03", periods=12)
@@ -230,6 +231,18 @@ def test_full_curve_result_is_parallel_equivalent(monkeypatch):
         return frame.copy(deep=True)
 
     monkeypatch.setattr(market_panel, "read_price_panel", fake_read_price_panel)
+    signal_panel_rows: list[int] = []
+    original_signal_stage = DecisionProgramExecutor.execute_signal_stage
+
+    def _record_signal_panel(self, panel, store):
+        signal_panel_rows.append(panel.row_count)
+        return original_signal_stage(self, panel, store)
+
+    monkeypatch.setattr(
+        DecisionProgramExecutor,
+        "execute_signal_stage",
+        _record_signal_panel,
+    )
 
     strategy_module = "strategy_library.builtin.offline_smoke"
     strategy = load_strategy(strategy_module)
@@ -278,6 +291,7 @@ def test_full_curve_result_is_parallel_equivalent(monkeypatch):
         check_exact=True,
     )
     assert sequential.payload.metrics == parallel.payload.metrics
+    assert signal_panel_rows == [len(frame), len(frame)]
 
 
 def _create_large_panel_dataset(sample_dir: Path, n_stocks: int = 50, n_days: int = 250) -> tuple[str, str]:

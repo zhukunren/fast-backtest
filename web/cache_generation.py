@@ -16,9 +16,7 @@ from uuid import uuid4
 from backtest.artifacts import (
     ArtifactGenerationError,
     ArtifactSource,
-    GENERATION_PROTOCOL_VERSION,
     GenerationSnapshot,
-    RELEASE_ID,
     activate_generation,
     current_pointer_path,
     list_ready_generations,
@@ -27,6 +25,7 @@ from backtest.artifacts import (
     resolve_generation,
     stage_artifact_generation,
 )
+from backtest.artifacts.protocols import GENERATION_PROTOCOL_VERSION, RELEASE_ID
 from core.artifact_schema import ARTIFACT_SCHEMA_VERSION
 from core.output_lock import output_run_lock
 from web.cache_payload_contracts import (

@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote_plus
 
+from core.enums import EngineId, RunMode
+
 
 @dataclass(frozen=True)
 class PathConfig:
@@ -36,7 +38,7 @@ class BacktestConfig:
 
 @dataclass(frozen=True)
 class RunConfig:
-    run_mode: str
+    run_mode: RunMode | str  # Allow str for backwards compatibility during migration
     clear_outputs: bool
     clear_all_tables: bool
     plot_net_value: bool
@@ -146,7 +148,7 @@ class TransactionCostConfig:
 
 @dataclass(frozen=True)
 class PortfolioConfig:
-    engine: str
+    engine: EngineId | str  # Allow str for backwards compatibility during migration
     empty_reentry_mode: str
     slot_assignment_mode: str
     enable_group_diversify: bool

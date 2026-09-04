@@ -153,6 +153,42 @@ def _validate_portfolio_config(
         errors.append(f"portfolio config invalid: {e}")
 
 
+def _validate_parallel_config(cfg, errors: List[str]) -> None:
+    """Reject ambiguous parallel settings before a run can start."""
+    performance = getattr(cfg, "performance", None)
+    if performance is None:
+        return
+    try:
+        n_jobs = int(getattr(performance, "n_jobs", 1))
+    except Exception as exc:
+        errors.append(f"performance.n_jobs invalid: {exc}")
+        n_jobs = 1
+    if n_jobs == 0 or n_jobs < -1:
+        errors.append(
+            "performance.n_jobs must be >= 1 or -1 (use all available cores)."
+        )
+
+    try:
+        threshold = int(
+            getattr(performance, "parallel_partition_threshold", 100_000)
+        )
+    except Exception as exc:
+        errors.append(f"performance.parallel_partition_threshold invalid: {exc}")
+        threshold = 0
+    if threshold < 0:
+        errors.append("performance.parallel_partition_threshold must be >= 0.")
+
+    try:
+        max_partitions = int(
+            getattr(performance, "parallel_partition_max", 32)
+        )
+    except Exception as exc:
+        errors.append(f"performance.parallel_partition_max invalid: {exc}")
+        max_partitions = 2
+    if max_partitions < 2:
+        errors.append("performance.parallel_partition_max must be >= 2.")
+
+
 def _validate_backtest_dates(cfg, errors: List[str]) -> None:
     try:
         start = _parse_date(cfg.backtest.start_time)
@@ -274,6 +310,7 @@ def validate_config(
     warnings: List[str] = []
     _validate_backtest_dates(cfg, errors)
     _append_runtime_warnings(cfg, errors, warnings)
+    _validate_parallel_config(cfg, errors)
     _validate_transaction_cost(cfg, warnings, errors)
     _validate_portfolio_config(
         cfg,

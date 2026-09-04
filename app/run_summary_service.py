@@ -6,6 +6,7 @@ from typing import Callable
 import pandas as pd
 
 from backtest.result import AssessPayload, CurvePayload, RunResult
+from core.enums import RunMode
 
 from .run_summary_support import (
     build_assess_summary_lines,
@@ -52,7 +53,7 @@ class RunSummaryService:
         ctx.raw_print(build_universe_summary_line(ctx.cfg))
         ctx.raw_print(f"总耗时: {time.time() - ctx.start_ts:.2f} 秒")
 
-        if run_mode == "assess":
+        if run_mode == RunMode.ASSESS or run_mode == "assess":
             payload = result.payload
             self.print_assess_summary(
                 ctx,

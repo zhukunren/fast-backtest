@@ -9,13 +9,22 @@ from types import MappingProxyType
 from typing import Iterable, Literal, Mapping
 
 from core.artifact_schema import ARTIFACT_SCHEMA_VERSION
+from .protocols import (
+    GENERATION_RULE_IMMUTABLE_COPY,
+    GENERATION_RULE_EXTERNAL_APPEND_ONLY,
+    MEDIA_TYPE_CSV,
+    MEDIA_TYPE_JSON,
+    MEDIA_TYPE_JSONL,
+    MEDIA_TYPE_JSON_JSONL,
+    MEDIA_TYPE_TEXT,
+)
 
 
 PathRuleKind = Literal["exact", "template"]
 ArtifactCardinality = Literal["one", "optional_one", "many"]
 
-_GENERATION_RULES = frozenset({"immutable_copy", "external_append_only"})
-_MEDIA_TYPES = frozenset({"CSV", "JSON", "JSONL", "JSON/JSONL", "TEXT"})
+_GENERATION_RULES = frozenset({GENERATION_RULE_IMMUTABLE_COPY, GENERATION_RULE_EXTERNAL_APPEND_ONLY})
+_MEDIA_TYPES = frozenset({MEDIA_TYPE_CSV, MEDIA_TYPE_JSON, MEDIA_TYPE_JSONL, MEDIA_TYPE_JSON_JSONL, MEDIA_TYPE_TEXT})
 _CARDINALITIES = frozenset({"one", "optional_one", "many"})
 _CATALOG_KEY_RE = re.compile(r"[a-z][a-z0-9_]*\Z")
 _TEMPLATE_TOKEN_RE = re.compile(r"\{([a-z][a-z0-9_]*)\}")
@@ -164,11 +173,11 @@ _WEB_CACHE_WRITER = "web.library_runtime"
 _WEB_CACHE_READER = "web.cache_generation"
 
 _SPECS = (
-    ArtifactSpec("artifact_manifest", "app.session_metadata", ARTIFACT_SCHEMA_VERSION, _PROTOCOL_WRITER, _GENERATION_READER, "immutable_copy", "JSON", _template("run_meta/{run_id}_artifact_manifest.json"), "one"),
-    ArtifactSpec("backtest_summary", "backtest.reporting", ARTIFACT_SCHEMA_VERSION, _REPORTING_WRITER, _GENERATION_READER, "immutable_copy", "CSV", _exact("backtest_summary.csv"), "optional_one"),
-    ArtifactSpec("compiled_plan", "app.session_metadata", ARTIFACT_SCHEMA_VERSION, _PROTOCOL_WRITER, _GENERATION_READER, "immutable_copy", "JSON", _template("run_meta/{run_id}_compiled_plan.json"), "one"),
+    ArtifactSpec("artifact_manifest", "app.session_metadata", ARTIFACT_SCHEMA_VERSION, _PROTOCOL_WRITER, _GENERATION_READER, GENERATION_RULE_IMMUTABLE_COPY, MEDIA_TYPE_JSON, _template("run_meta/{run_id}_artifact_manifest.json"), "one"),
+    ArtifactSpec("backtest_summary", "backtest.reporting", ARTIFACT_SCHEMA_VERSION, _REPORTING_WRITER, _GENERATION_READER, GENERATION_RULE_IMMUTABLE_COPY, MEDIA_TYPE_CSV, _exact("backtest_summary.csv"), "optional_one"),
+    ArtifactSpec("compiled_plan", "app.session_metadata", ARTIFACT_SCHEMA_VERSION, _PROTOCOL_WRITER, _GENERATION_READER, GENERATION_RULE_IMMUTABLE_COPY, MEDIA_TYPE_JSON, _template("run_meta/{run_id}_compiled_plan.json"), "one"),
     ArtifactSpec(
-        "decision_artifacts", "backtest.decisions", ARTIFACT_SCHEMA_VERSION, _REPORTING_WRITER, _GENERATION_READER, "immutable_copy", "CSV",
+        "decision_artifacts", "backtest.decisions", ARTIFACT_SCHEMA_VERSION, _REPORTING_WRITER, _GENERATION_READER, GENERATION_RULE_IMMUTABLE_COPY, MEDIA_TYPE_CSV,
         _exact(
             "signal_data/all_trade_dates.csv",
             "signal_data/all_trade_dates_report.csv",
@@ -181,37 +190,37 @@ _SPECS = (
         ),
         "many",
     ),
-    ArtifactSpec("diagnostics", "app.diagnostics_service", ARTIFACT_SCHEMA_VERSION, "app.diagnostics_service", _GENERATION_READER, "immutable_copy", "JSON", _template("run_meta/{run_id}_diagnostics.json"), "optional_one"),
-    ArtifactSpec("experiments", "core.experiment_registry", ARTIFACT_SCHEMA_VERSION, "core.experiment_registry", _GENERATION_READER, "immutable_copy", "JSON/JSONL", _exact("experiments/best_candidates.json", "experiments/experiments.jsonl"), "many"),
-    ArtifactSpec("execution_ledger", "backtest.result", ARTIFACT_SCHEMA_VERSION, _REPORTING_WRITER, _GENERATION_READER, "immutable_copy", "CSV", _exact("net_value_unique_date/portfolio_daily_state.csv", "net_value_unique_date/portfolio_fills.csv", "net_value_unique_date/portfolio_orders.csv", "net_value_unique_date/portfolio_rejections.csv"), "many"),
-    ArtifactSpec("execution_summary", "backtest.result", ARTIFACT_SCHEMA_VERSION, _REPORTING_WRITER, _GENERATION_READER, "immutable_copy", "CSV", _exact("net_value_unique_date/risk_control_events.csv", "net_value_unique_date/risk_control_summary.csv", "net_value_unique_date/trade_segments_summary.csv"), "many"),
-    ArtifactSpec("market_state", "backtest.reporting", ARTIFACT_SCHEMA_VERSION, _REPORTING_WRITER, _GENERATION_READER, "immutable_copy", "JSON", _exact("market_state.json"), "optional_one"),
-    ArtifactSpec("net_value", "backtest.result", ARTIFACT_SCHEMA_VERSION, _REPORTING_WRITER, _GENERATION_READER, "immutable_copy", "CSV", _exact("net_value_unique_date/merged_net_value_with_sum.csv"), "optional_one"),
-    ArtifactSpec("processed_frames", "backtest.result", ARTIFACT_SCHEMA_VERSION, _REPORTING_WRITER, _GENERATION_READER, "immutable_copy", "CSV", _template("return_date_with_returns/{frame_name}_with_returns.csv"), "many"),
-    ArtifactSpec("research_audit", "app.session_metadata", ARTIFACT_SCHEMA_VERSION, _PROTOCOL_WRITER, _GENERATION_READER, "immutable_copy", "JSON", _template("run_meta/{run_id}_audit_research.json"), "one"),
-    ArtifactSpec("robustness_report", "app.diagnostics_service", ARTIFACT_SCHEMA_VERSION, _PROTOCOL_WRITER, _GENERATION_READER, "immutable_copy", "JSON", _template("run_meta/{run_id}_robustness.json"), "one"),
-    ArtifactSpec("run_events", "core.run_events", ARTIFACT_SCHEMA_VERSION, "core.run_events", "core.run_events", "external_append_only", "JSONL", _template("run_meta/run_events_{run_id}.jsonl"), "optional_one"),
-    ArtifactSpec("run_log", "core.logging", ARTIFACT_SCHEMA_VERSION, "core.logging", "core.logging", "external_append_only", "TEXT", _template("logs/{file_name}"), "many"),
+    ArtifactSpec("diagnostics", "app.diagnostics_service", ARTIFACT_SCHEMA_VERSION, "app.diagnostics_service", _GENERATION_READER, GENERATION_RULE_IMMUTABLE_COPY, MEDIA_TYPE_JSON, _template("run_meta/{run_id}_diagnostics.json"), "optional_one"),
+    ArtifactSpec("experiments", "core.experiment_registry", ARTIFACT_SCHEMA_VERSION, "core.experiment_registry", _GENERATION_READER, GENERATION_RULE_IMMUTABLE_COPY, MEDIA_TYPE_JSON_JSONL, _exact("experiments/best_candidates.json", "experiments/experiments.jsonl"), "many"),
+    ArtifactSpec("execution_ledger", "backtest.result", ARTIFACT_SCHEMA_VERSION, _REPORTING_WRITER, _GENERATION_READER, GENERATION_RULE_IMMUTABLE_COPY, MEDIA_TYPE_CSV, _exact("net_value_unique_date/portfolio_daily_state.csv", "net_value_unique_date/portfolio_fills.csv", "net_value_unique_date/portfolio_orders.csv", "net_value_unique_date/portfolio_rejections.csv"), "many"),
+    ArtifactSpec("execution_summary", "backtest.result", ARTIFACT_SCHEMA_VERSION, _REPORTING_WRITER, _GENERATION_READER, GENERATION_RULE_IMMUTABLE_COPY, MEDIA_TYPE_CSV, _exact("net_value_unique_date/risk_control_events.csv", "net_value_unique_date/risk_control_summary.csv", "net_value_unique_date/trade_segments_summary.csv"), "many"),
+    ArtifactSpec("market_state", "backtest.reporting", ARTIFACT_SCHEMA_VERSION, _REPORTING_WRITER, _GENERATION_READER, GENERATION_RULE_IMMUTABLE_COPY, MEDIA_TYPE_JSON, _exact("market_state.json"), "optional_one"),
+    ArtifactSpec("net_value", "backtest.result", ARTIFACT_SCHEMA_VERSION, _REPORTING_WRITER, _GENERATION_READER, GENERATION_RULE_IMMUTABLE_COPY, MEDIA_TYPE_CSV, _exact("net_value_unique_date/merged_net_value_with_sum.csv"), "optional_one"),
+    ArtifactSpec("processed_frames", "backtest.result", ARTIFACT_SCHEMA_VERSION, _REPORTING_WRITER, _GENERATION_READER, GENERATION_RULE_IMMUTABLE_COPY, MEDIA_TYPE_CSV, _template("return_date_with_returns/{frame_name}_with_returns.csv"), "many"),
+    ArtifactSpec("research_audit", "app.session_metadata", ARTIFACT_SCHEMA_VERSION, _PROTOCOL_WRITER, _GENERATION_READER, GENERATION_RULE_IMMUTABLE_COPY, MEDIA_TYPE_JSON, _template("run_meta/{run_id}_audit_research.json"), "one"),
+    ArtifactSpec("robustness_report", "app.diagnostics_service", ARTIFACT_SCHEMA_VERSION, _PROTOCOL_WRITER, _GENERATION_READER, GENERATION_RULE_IMMUTABLE_COPY, MEDIA_TYPE_JSON, _template("run_meta/{run_id}_robustness.json"), "one"),
+    ArtifactSpec("run_events", "core.run_events", ARTIFACT_SCHEMA_VERSION, "core.run_events", "core.run_events", GENERATION_RULE_EXTERNAL_APPEND_ONLY, MEDIA_TYPE_JSONL, _template("run_meta/run_events_{run_id}.jsonl"), "optional_one"),
+    ArtifactSpec("run_log", "core.logging", ARTIFACT_SCHEMA_VERSION, "core.logging", "core.logging", GENERATION_RULE_EXTERNAL_APPEND_ONLY, MEDIA_TYPE_TEXT, _template("logs/{file_name}"), "many"),
     ArtifactSpec(
-        "run_metadata", "app.session_metadata", ARTIFACT_SCHEMA_VERSION, "core.run_metadata", _GENERATION_READER, "immutable_copy", "JSON",
+        "run_metadata", "app.session_metadata", ARTIFACT_SCHEMA_VERSION, "core.run_metadata", _GENERATION_READER, GENERATION_RULE_IMMUTABLE_COPY, MEDIA_TYPE_JSON,
         _template(
             "run_meta/{run_id}.json",
             excluded_suffixes=("_artifact_manifest.json", "_audit_research.json", "_compiled_plan.json", "_diagnostics.json", "_robustness.json"),
         ),
         "one",
     ),
-    ArtifactSpec("single_price", "backtest.reporting", ARTIFACT_SCHEMA_VERSION, "backtest.reporting.single_stock_outputs", _GENERATION_READER, "immutable_copy", "CSV", _template("stock_data/{stock_code}_data.csv"), "optional_one"),
-    ArtifactSpec("single_signal", "backtest.reporting", ARTIFACT_SCHEMA_VERSION, "backtest.reporting.single_stock_outputs", _GENERATION_READER, "immutable_copy", "CSV", _template("signal_data/{stock_code}_signal.csv"), "optional_one"),
-    ArtifactSpec("single_trades", "backtest.reporting", ARTIFACT_SCHEMA_VERSION, "backtest.reporting.single_stock_outputs", _GENERATION_READER, "immutable_copy", "CSV", _template("trade_data/{stock_code}_trades.csv"), "optional_one"),
-    ArtifactSpec("strategy_spec", "strategies.spec", ARTIFACT_SCHEMA_VERSION, "strategies.spec", _GENERATION_READER, "immutable_copy", "JSON", _exact("signal_data/strategy_spec.json"), "optional_one"),
-    ArtifactSpec("trading_frames", "backtest.result", ARTIFACT_SCHEMA_VERSION, _REPORTING_WRITER, _GENERATION_READER, "immutable_copy", "CSV", _template("return_date/{frame_name}.csv"), "many"),
-    ArtifactSpec("web_cache_daily_holdings", "web.strategy_library", ARTIFACT_SCHEMA_VERSION, _WEB_CACHE_WRITER, _WEB_CACHE_READER, "immutable_copy", "JSON", _exact("cache/daily_holdings.json"), "optional_one"),
-    ArtifactSpec("web_cache_market_state", "web.strategy_library", ARTIFACT_SCHEMA_VERSION, _WEB_CACHE_WRITER, _WEB_CACHE_READER, "immutable_copy", "JSON", _exact("cache/market_state.json"), "optional_one"),
-    ArtifactSpec("web_cache_meta", "web.strategy_library", ARTIFACT_SCHEMA_VERSION, _WEB_CACHE_WRITER, _WEB_CACHE_READER, "immutable_copy", "JSON", _exact("cache/meta.json"), "one"),
-    ArtifactSpec("web_cache_net_value", "web.strategy_library", ARTIFACT_SCHEMA_VERSION, _WEB_CACHE_WRITER, _WEB_CACHE_READER, "immutable_copy", "JSON", _exact("cache/net_value.json"), "optional_one"),
-    ArtifactSpec("web_cache_position_changes", "web.strategy_library", ARTIFACT_SCHEMA_VERSION, _WEB_CACHE_WRITER, _WEB_CACHE_READER, "immutable_copy", "JSON", _exact("cache/position_changes.json"), "optional_one"),
-    ArtifactSpec("web_cache_positions", "web.strategy_library", ARTIFACT_SCHEMA_VERSION, _WEB_CACHE_WRITER, _WEB_CACHE_READER, "immutable_copy", "JSON", _exact("cache/positions.json"), "optional_one"),
-    ArtifactSpec("web_cache_trades", "web.strategy_library", ARTIFACT_SCHEMA_VERSION, _WEB_CACHE_WRITER, _WEB_CACHE_READER, "immutable_copy", "JSON", _exact("cache/trades.json"), "optional_one"),
+    ArtifactSpec("single_price", "backtest.reporting", ARTIFACT_SCHEMA_VERSION, "backtest.reporting.single_stock_outputs", _GENERATION_READER, GENERATION_RULE_IMMUTABLE_COPY, MEDIA_TYPE_CSV, _template("stock_data/{stock_code}_data.csv"), "optional_one"),
+    ArtifactSpec("single_signal", "backtest.reporting", ARTIFACT_SCHEMA_VERSION, "backtest.reporting.single_stock_outputs", _GENERATION_READER, GENERATION_RULE_IMMUTABLE_COPY, MEDIA_TYPE_CSV, _template("signal_data/{stock_code}_signal.csv"), "optional_one"),
+    ArtifactSpec("single_trades", "backtest.reporting", ARTIFACT_SCHEMA_VERSION, "backtest.reporting.single_stock_outputs", _GENERATION_READER, GENERATION_RULE_IMMUTABLE_COPY, MEDIA_TYPE_CSV, _template("trade_data/{stock_code}_trades.csv"), "optional_one"),
+    ArtifactSpec("strategy_spec", "strategies.spec", ARTIFACT_SCHEMA_VERSION, "strategies.spec", _GENERATION_READER, GENERATION_RULE_IMMUTABLE_COPY, MEDIA_TYPE_JSON, _exact("signal_data/strategy_spec.json"), "optional_one"),
+    ArtifactSpec("trading_frames", "backtest.result", ARTIFACT_SCHEMA_VERSION, _REPORTING_WRITER, _GENERATION_READER, GENERATION_RULE_IMMUTABLE_COPY, MEDIA_TYPE_CSV, _template("return_date/{frame_name}.csv"), "many"),
+    ArtifactSpec("web_cache_daily_holdings", "web.strategy_library", ARTIFACT_SCHEMA_VERSION, _WEB_CACHE_WRITER, _WEB_CACHE_READER, GENERATION_RULE_IMMUTABLE_COPY, MEDIA_TYPE_JSON, _exact("cache/daily_holdings.json"), "optional_one"),
+    ArtifactSpec("web_cache_market_state", "web.strategy_library", ARTIFACT_SCHEMA_VERSION, _WEB_CACHE_WRITER, _WEB_CACHE_READER, GENERATION_RULE_IMMUTABLE_COPY, MEDIA_TYPE_JSON, _exact("cache/market_state.json"), "optional_one"),
+    ArtifactSpec("web_cache_meta", "web.strategy_library", ARTIFACT_SCHEMA_VERSION, _WEB_CACHE_WRITER, _WEB_CACHE_READER, GENERATION_RULE_IMMUTABLE_COPY, MEDIA_TYPE_JSON, _exact("cache/meta.json"), "one"),
+    ArtifactSpec("web_cache_net_value", "web.strategy_library", ARTIFACT_SCHEMA_VERSION, _WEB_CACHE_WRITER, _WEB_CACHE_READER, GENERATION_RULE_IMMUTABLE_COPY, MEDIA_TYPE_JSON, _exact("cache/net_value.json"), "optional_one"),
+    ArtifactSpec("web_cache_position_changes", "web.strategy_library", ARTIFACT_SCHEMA_VERSION, _WEB_CACHE_WRITER, _WEB_CACHE_READER, GENERATION_RULE_IMMUTABLE_COPY, MEDIA_TYPE_JSON, _exact("cache/position_changes.json"), "optional_one"),
+    ArtifactSpec("web_cache_positions", "web.strategy_library", ARTIFACT_SCHEMA_VERSION, _WEB_CACHE_WRITER, _WEB_CACHE_READER, GENERATION_RULE_IMMUTABLE_COPY, MEDIA_TYPE_JSON, _exact("cache/positions.json"), "optional_one"),
+    ArtifactSpec("web_cache_trades", "web.strategy_library", ARTIFACT_SCHEMA_VERSION, _WEB_CACHE_WRITER, _WEB_CACHE_READER, GENERATION_RULE_IMMUTABLE_COPY, MEDIA_TYPE_JSON, _exact("cache/trades.json"), "optional_one"),
 )
 
 ARTIFACT_CATALOG = build_artifact_catalog(_SPECS)

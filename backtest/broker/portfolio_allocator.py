@@ -25,12 +25,14 @@ def allocate_weights(
 ) -> list[Tuple[str, float]]:
     if df is None or df.empty:
         return []
-    temp = df.copy()
-    if "stock_code" not in temp.columns:
+    if "stock_code" not in df.columns:
         raise DataValidationError("signals missing stock_code")
 
+    # View-based head() selection avoids copy when no max_positions limit
     if max_positions and max_positions > 0:
-        temp = temp.head(int(max_positions))
+        temp = df.head(int(max_positions))
+    else:
+        temp = df
 
     method = str(method or "equal").strip().lower()
     if method == "score_weighted" and score_col and score_col in temp.columns:

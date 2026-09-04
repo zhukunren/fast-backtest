@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import time
 import gc
+from pathlib import Path
+from uuid import uuid4
 
 import numpy as np
 import pandas as pd
@@ -47,21 +49,22 @@ def _is_parallel_memory_failure(exc: BaseException) -> bool:
     """Identify worker failures caused by process-memory exhaustion."""
     if isinstance(exc, MemoryError):
         return True
-    # loky may wrap a killed worker in a pool exception instead of exposing
-    # NumPy's MemoryError directly.  Restrict the fallback to messages that
-    # clearly indicate memory pressure; strategy/programming errors must still
-    # propagate unchanged.
-    message = f"{type(exc).__name__} {exc}".casefold()
-    return any(
-        token in message
-        for token in (
-            "memoryerror",
-            "unable to allocate",
-            "out of memory",
-            "terminatedworkererror",
-            "brokenprocesspool",
-        )
-    )
+    # loky may wrap a MemoryError in a remote traceback. Walk the exception
+    # chain, but do not classify a generic broken/terminated pool as OOM: a
+    # native crash or strategy process exit must remain visible to the caller.
+    current: BaseException | None = exc
+    seen: set[int] = set()
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        message = f"{type(current).__name__} {current}".casefold()
+        if "memoryerror" in message or "std::bad_alloc" in message:
+            return True
+        if isinstance(current, OSError) and int(getattr(current, "errno", 0) or 0) in {
+            12,  # ENOMEM on POSIX and Windows CRT-compatible runtimes
+        }:
+            return True
+        current = current.__cause__ or current.__context__
+    return False
 
 
 def _parallel_apply_with_memory_fallback(
@@ -98,46 +101,84 @@ def _parallel_apply_with_memory_fallback(
         # Release failed executor payloads before the serial retry.  On
         # Windows, pickle buffers can otherwise keep address space committed.
         gc.collect()
-        return [func(item) for item in item_list]
+        try:
+            return [func(item) for item in item_list]
+        except Exception as serial_exc:
+            raise serial_exc from exc
 
 
 def _memory_safe_n_jobs(
     panel_row_count: int,
     requested_n_jobs: int,
+    *,
+    panel_frame: pd.DataFrame | None = None,
+    stock_count: int | None = None,
+    max_partitions: int | None = None,
 ) -> tuple[int, str | None]:
-    """Limit process workers when a large panel cannot fit their copies.
+    """Limit process workers when a panel cannot fit its process copies.
 
     ``loky`` serializes each pandas partition on Windows, and pandas rolling
-    operations create several temporary arrays.  A row-count-only threshold is
-    therefore insufficient: the same configuration can be safe on an idle
-    host and fail when only a few GiB are available.  Keep small panels on the
-    normal path and use a conservative budget for million-row panels.
+    operations create several temporary arrays. Estimate the actual panel
+    footprint when the frame is available, reserving the parent panel plus a
+    conservative multiple of each worker partition. The row-count fallback
+    remains for direct callers that only provide the historical arguments.
     """
     requested = max(1, int(requested_n_jobs))
-    if requested <= 1 or int(panel_row_count) < _PARALLEL_MEMORY_GUARD_ROWS:
+    if requested <= 1:
         return requested, None
     try:
         import psutil
 
         available = int(psutil.virtual_memory().available)
     except Exception:
-        # psutil is an optional runtime dependency.  If unavailable, preserve
-        # the configured behavior and let the explicit OOM fallback handle it.
+        # psutil is optional for library consumers. Preserve configured
+        # behavior when it is unavailable and let the explicit OOM fallback
+        # handle the failure.
         return requested, None
 
-    usable = available - _PARALLEL_PARENT_MEMORY_RESERVE
-    max_workers = usable // _PARALLEL_WORKER_MEMORY_RESERVE
-    safe = min(requested, int(max_workers))
+    if panel_frame is None:
+        if int(panel_row_count) < _PARALLEL_MEMORY_GUARD_ROWS:
+            return requested, None
+        parent_reserve = _PARALLEL_PARENT_MEMORY_RESERVE
+        worker_reserve = _PARALLEL_WORKER_MEMORY_RESERVE
+        safe = min(requested, (available - parent_reserve) // worker_reserve)
+    else:
+        try:
+            panel_bytes = max(
+                0,
+                int(panel_frame.memory_usage(index=True, deep=True).sum()),
+            )
+        except Exception:
+            # A failed footprint probe must not make a valid run fail. The
+            # explicit fallback still protects correctness if workers OOM.
+            return requested, None
+        parent_reserve = _PARALLEL_PARENT_MEMORY_RESERVE + panel_bytes
+        units = max(1, int(stock_count or requested))
+        configured_max = max(2, int(max_partitions or requested))
+        safe = 1
+        for candidate in range(requested, 1, -1):
+            partition_count = max(1, min(candidate, units, configured_max))
+            partition_bytes = (panel_bytes + partition_count - 1) // partition_count
+            worker_reserve = max(
+                _PARALLEL_WORKER_MEMORY_RESERVE // 4,
+                partition_bytes * 4,
+            )
+            required = parent_reserve + candidate * worker_reserve
+            if available >= required:
+                safe = candidate
+                break
+
     if safe < 2:
         return 1, (
             "可用内存不足以安全启动 panel worker "
             f"(available_mb={available // 1024**2}, "
-            f"required_per_worker_mb={_PARALLEL_WORKER_MEMORY_RESERVE // 1024**2})"
+            f"required_parent_mb={parent_reserve // 1024**2})"
         )
     if safe < requested:
         return int(safe), (
             f"按可用内存将 panel worker 从 {requested} 限制为 {safe} "
-            f"(available_mb={available // 1024**2})"
+            f"(available_mb={available // 1024**2}, "
+            f"reserved_parent_mb={parent_reserve // 1024**2})"
         )
     return requested, None
 
@@ -333,12 +374,20 @@ def _should_use_parallel_partitioning(
     """
     from core.parallel import get_effective_n_jobs
 
+    # Get threshold from config
+    threshold = int(
+        getattr(
+            cfg.performance,
+            "parallel_partition_threshold",
+            _LARGE_PANEL_ROW_THRESHOLD,
+        )
+    )
+    if threshold < 0:
+        raise ConfigurationError("parallel_partition_threshold must be >= 0")
+
     effective_n_jobs = get_effective_n_jobs(n_jobs, default=1)
     if effective_n_jobs <= 1:
         return False, "n_jobs <= 1"
-
-    # Get threshold from config
-    threshold = int(getattr(cfg.performance, "parallel_partition_threshold", _LARGE_PANEL_ROW_THRESHOLD))
     if panel_row_count < threshold:
         return False, f"panel rows {panel_row_count} below threshold {threshold}"
 
@@ -380,6 +429,8 @@ def _resolve_partition_count(n_jobs: int, unique_dates: int, *, cfg) -> int:
 
     # Get max from config
     max_partitions = int(getattr(cfg.performance, "parallel_partition_max", _MAX_PARTITIONS))
+    if max_partitions < 2:
+        raise ConfigurationError("parallel_partition_max must be >= 2")
     partition_count = min(partition_count, max_partitions)
 
     # Ensure at least 2 partitions if parallelizing
@@ -446,77 +497,111 @@ def _partition_panel_by_stock_ranges(
     return partitions
 
 
-# loky workers are long-lived.  Cache the descriptor in each worker so a
-# strategy module is imported once even when a worker receives more than one
-# partition.  The cache is process-local and never shares mutable runtime state
-# with the parent process.
-_WORKER_STRATEGY_CONTEXT: dict[str, tuple[object, object]] = {}
+# loky workers are long-lived. Cache the descriptor within one run and one
+# source version so a worker can process multiple partitions without reloading
+# the module, while a later run cannot inherit an old strategy instance.
+_WORKER_STRATEGY_CONTEXT: dict[tuple[str, str, str], tuple[object, object]] = {}
+_WORKER_ACTIVE_RUN_TOKEN: str | None = None
 
 
-def _worker_strategy_context(module_path: str):
-    key = str(module_path)
+def _worker_strategy_context(
+    module_path: str,
+    *,
+    source_version: str = "",
+    run_token: str = "",
+):
+    global _WORKER_ACTIVE_RUN_TOKEN
+
+    module_key = str(module_path)
+    if run_token and run_token != _WORKER_ACTIVE_RUN_TOKEN:
+        _WORKER_STRATEGY_CONTEXT.clear()
+        _WORKER_ACTIVE_RUN_TOKEN = str(run_token)
+    key = (module_key, str(source_version), str(run_token))
     cached = _WORKER_STRATEGY_CONTEXT.get(key)
     if cached is not None:
         return cached
     from strategies.strategy_loader import load_strategy_descriptor
 
-    descriptor = load_strategy_descriptor(key)
+    # A run token is deliberately part of the cache key. Reloading on a cache
+    # miss resets strategy-module code/state after a long-lived worker pool is
+    # reused by a service or an iterative research process.
+    descriptor = load_strategy_descriptor(
+        module_key,
+        reload_module=bool(source_version or run_token),
+    )
     context = (descriptor, descriptor.strategy)
     _WORKER_STRATEGY_CONTEXT[key] = context
     return context
 
 
-def _execute_stock_partition(
-    task: tuple[str, int, int, pd.DataFrame] | tuple[str, int, int, pd.DataFrame, object],
-) -> tuple[int, int, dict[str, np.ndarray], np.ndarray, np.ndarray]:
-    """Execute feature/signal stages for one complete stock-range partition."""
+def _strategy_source_version(descriptor) -> str:
+    """Return implementation identity used to invalidate worker caches."""
+    source_path = str(getattr(descriptor, "source_path", "") or "").strip()
+    if source_path:
+        try:
+            from core.research_identity import sha256_file
+
+            return sha256_file(Path(source_path))
+        except Exception:
+            pass
+    return str(getattr(descriptor, "contract_hash", "") or "")
+
+
+def _unpack_stock_feature_task(
+    task: tuple[object, ...],
+) -> tuple[str, int, int, pd.DataFrame, object | None, str, str]:
     if len(task) == 4:
         module_path, start, stop, partition_frame = task
         task_spec = None
+        source_version = ""
+        run_token = ""
     elif len(task) == 5:
         module_path, start, stop, partition_frame, task_spec = task
+        source_version = ""
+        run_token = ""
+    elif len(task) == 7:
+        (
+            module_path,
+            start,
+            stop,
+            partition_frame,
+            task_spec,
+            source_version,
+            run_token,
+        ) = task
     else:
-        raise DataValidationError("invalid stock partition task payload")
-    descriptor, strategy = _worker_strategy_context(module_path)
-    reset_runtime_state = getattr(strategy, "reset_runtime_state", None)
-    if callable(reset_runtime_state):
-        reset_runtime_state()
-
-    from backtest.engines.decision_program_executor import DecisionProgramExecutor
-
-    partition_panel = PricePanel.from_frame(partition_frame)
-    result = DecisionProgramExecutor(
-        descriptor=descriptor,
-        strategy=strategy,
-        spec=descriptor.spec if task_spec is None else task_spec,
-        profile_timing=False,
-        timings={},
-    ).execute(partition_panel)
-    columns = {
-        name: np.asarray(result.column_store.columns[name])
-        for name in result.column_store.names
-    }
+        raise DataValidationError("invalid stock feature partition task payload")
+    if not isinstance(partition_frame, pd.DataFrame):
+        raise DataValidationError("stock feature partition task requires a DataFrame")
     return (
+        str(module_path),
         int(start),
         int(stop),
-        columns,
-        np.asarray(result.buy_raw, dtype=bool),
-        np.asarray(result.sell_raw, dtype=bool),
+        partition_frame,
+        task_spec,
+        str(source_version or ""),
+        str(run_token or ""),
     )
 
 
 def _execute_stock_feature_partition(
-    task: tuple[str, int, int, pd.DataFrame] | tuple[str, int, int, pd.DataFrame, object],
+    task: tuple[object, ...],
 ) -> tuple[int, int, dict[str, np.ndarray]]:
-    """Compute only features for a partition when later stages need full panel."""
-    if len(task) == 4:
-        module_path, start, stop, partition_frame = task
-        task_spec = None
-    elif len(task) == 5:
-        module_path, start, stop, partition_frame, task_spec = task
-    else:
-        raise DataValidationError("invalid stock feature partition task payload")
-    descriptor, strategy = _worker_strategy_context(module_path)
+    """Compute only stock-local features for one complete stock partition."""
+    (
+        module_path,
+        start,
+        stop,
+        partition_frame,
+        task_spec,
+        source_version,
+        run_token,
+    ) = _unpack_stock_feature_task(task)
+    descriptor, strategy = _worker_strategy_context(
+        module_path,
+        source_version=source_version,
+        run_token=run_token,
+    )
     reset_runtime_state = getattr(strategy, "reset_runtime_state", None)
     if callable(reset_runtime_state):
         reset_runtime_state()
@@ -778,16 +863,25 @@ def run_backtest_all_stocks(
         f"stocks={len(panel_codes)} rows={panel.row_count}"
     )
 
-    # Parallelism is limited to pure feature/signal work.  Allocation, broker,
+    # Parallelism is limited to pure feature work. Allocation, broker,
     # cash, positions, risk, and net-value projection consume this result later
     # in the normal single-process date-ordered pipeline.
-    n_jobs = int(getattr(cfg.performance, "n_jobs", 1) or 1)
+    n_jobs = int(getattr(cfg.performance, "n_jobs", 1))
     from core.parallel import get_effective_n_jobs
 
     effective_n_jobs = get_effective_n_jobs(n_jobs, default=1)
+    stock_count = len(panel.index.stock_codes)
+    max_partitions = int(
+        getattr(cfg.performance, "parallel_partition_max", _MAX_PARTITIONS)
+    )
+    if max_partitions < 2:
+        raise ConfigurationError("parallel_partition_max must be >= 2")
     memory_safe_n_jobs, memory_reason = _memory_safe_n_jobs(
         panel.row_count,
         effective_n_jobs,
+        panel_frame=panel_frame,
+        stock_count=stock_count,
+        max_partitions=max_partitions,
     )
     if memory_safe_n_jobs != effective_n_jobs:
         log_warn(
@@ -801,7 +895,6 @@ def run_backtest_all_stocks(
     )
     if not use_parallel and memory_reason and effective_n_jobs <= 1:
         disable_reason = memory_reason
-    stock_count = len(panel.index.stock_codes)
     if stock_count <= 1 and use_parallel:
         use_parallel = False
         disable_reason = "panel contains fewer than two stocks"
@@ -817,14 +910,9 @@ def run_backtest_all_stocks(
         # hosts where ``os.cpu_count()`` is larger than the configured partition
         # cap and for ``n_jobs=-1``.
         worker_count = min(effective_n_jobs, len(partitions))
-        parallel_stage = (
-            "特征计算（全 panel 横截面阶段回主进程）"
-            if bool(getattr(spec, "use_market_features", False))
-            or bool(getattr(advanced, "cross_section_transforms", ()))
-            else "特征/信号计算"
-        )
         log_info(
-            f"panel 行数={panel.row_count}，按完整股票历史启用并行{parallel_stage} "
+            f"panel 行数={panel.row_count}，按完整股票历史启用并行特征计算 "
+            "（信号阶段回主进程完整 panel） "
             f"(requested_n_jobs={n_jobs}, workers={worker_count}, "
             f"partitions={len(partitions)})"
         )
@@ -833,28 +921,27 @@ def run_backtest_all_stocks(
         )
 
         module_path = str(descriptor.module_path)
+        source_version = _strategy_source_version(descriptor)
+        run_token = uuid4().hex
         tasks = [
-            (module_path, start, stop, partition, spec)
+            (
+                module_path,
+                start,
+                stop,
+                partition,
+                spec,
+                source_version,
+                run_token,
+            )
             for start, stop, partition in partitions
         ]
-        requires_full_panel_signal_stage = bool(
-            getattr(spec, "use_market_features", False)
-        ) or bool(getattr(advanced, "cross_section_transforms", ()))
         partition_started = time.perf_counter()
-        if requires_full_panel_signal_stage:
-            feature_results = _parallel_apply_with_memory_fallback(
-                func=_execute_stock_feature_partition,
-                items=tasks,
-                n_jobs=worker_count,
-                desc="执行股票特征分区",
-            )
-        else:
-            partition_results = _parallel_apply_with_memory_fallback(
-                func=_execute_stock_partition,
-                items=tasks,
-                n_jobs=worker_count,
-                desc="执行股票分区",
-            )
+        feature_results = _parallel_apply_with_memory_fallback(
+            func=_execute_stock_feature_partition,
+            items=tasks,
+            n_jobs=worker_count,
+            desc="执行股票特征分区",
+        )
         _record_stage(
             timings,
             enabled=profile_timing,
@@ -863,33 +950,31 @@ def run_backtest_all_stocks(
         )
 
         merge_started = time.perf_counter()
-        if requires_full_panel_signal_stage:
-            column_store = _merge_stock_feature_partition_results(
-                panel,
-                feature_results,
-            )
-            # Market ranks/aggregates and declared cross-section transforms
-            # must see every stock.  Apply them only after feature arrays have
-            # been restored to the full panel, then generate signals once.
-            from backtest.engines.decision_program_executor import DecisionProgramExecutor
+        column_store = _merge_stock_feature_partition_results(
+            panel,
+            feature_results,
+        )
+        # The merged store owns new contiguous arrays. Release the copied
+        # partition frames and serialized result payloads before the full-panel
+        # signal stage, which is the next peak-memory step.
+        del feature_results, tasks, partitions
+        gc.collect()
+        # All signal hooks receive the complete panel. Market ranks/aggregates
+        # and declared cross-section transforms are applied here as well.
+        from backtest.engines.decision_program_executor import DecisionProgramExecutor
 
-            signal_result = DecisionProgramExecutor(
-                descriptor=descriptor,
-                strategy=strategy,
-                spec=spec,
-                profile_timing=profile_timing,
-                timings=timings,
-            ).execute_signal_stage(panel, column_store)
-            column_store, buy_raw, sell_raw = (
-                signal_result.column_store,
-                signal_result.buy_raw,
-                signal_result.sell_raw,
-            )
-        else:
-            column_store, buy_raw, sell_raw = _merge_stock_partition_results(
-                panel,
-                partition_results,
-            )
+        signal_result = DecisionProgramExecutor(
+            descriptor=descriptor,
+            strategy=strategy,
+            spec=spec,
+            profile_timing=profile_timing,
+            timings=timings,
+        ).execute_signal_stage(panel, column_store)
+        column_store, buy_raw, sell_raw = (
+            signal_result.column_store,
+            signal_result.buy_raw,
+            signal_result.sell_raw,
+        )
         _record_stage(
             timings,
             enabled=profile_timing,

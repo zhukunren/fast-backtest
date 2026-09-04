@@ -13,6 +13,7 @@ from .app_config import (
     replace_config_cache,
     session_config_scope,
 )
+from .enums import EngineId, RunMode
 from .models import (
     AppConfig,
     BacktestConfig,
@@ -44,5 +45,7 @@ __all__ = [
     "replace_config_cache",
     "session_config_scope",
     "apply_config_overrides",
+    "RunMode",
+    "EngineId",
     *_MODEL_EXPORTS,
 ]

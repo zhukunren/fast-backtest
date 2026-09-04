@@ -8,6 +8,7 @@ from core.dataframe_utils import (
     parse_trade_date,
     validate_required_columns,
 )
+from core.invariants import PANEL_SORTED_ATTR
 from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
 from strategies.api import BaseStrategy
 from strategies.api import compute_feature_batch, compute_signal_batch
@@ -242,8 +243,11 @@ def add_growth_market_source_columns(df: pd.DataFrame) -> None:
 
 
 def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
-    already_sorted = panel.attrs.get(_PANEL_SORTED_ATTR) is True
-    out = panel.copy()
+    already_sorted = (
+        panel.attrs.get(_PANEL_SORTED_ATTR) is True
+        or panel.attrs.get(PANEL_SORTED_ATTR) is True
+    )
+    out = panel.copy(deep=False)
     out = normalize_columns(out)
     out = parse_trade_date(out)
     if already_sorted:
@@ -348,8 +352,11 @@ def _compute_panel_signals(
     missing = sorted(set(FEATURE_COLUMNS) - set(panel.columns), key=str.casefold)
     if missing:
         raise ValueError(f"panel signal stage is missing declared feature columns: {missing}")
-    if panel.attrs.get(_PANEL_SORTED_ATTR) is True:
-        out = panel.copy()
+    if (
+        panel.attrs.get(_PANEL_SORTED_ATTR) is True
+        or panel.attrs.get(PANEL_SORTED_ATTR) is True
+    ):
+        out = panel.copy(deep=False)
     else:
         out = panel.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
     buy_cond, sell_cond, score = _build_raw_signal_conditions(out)

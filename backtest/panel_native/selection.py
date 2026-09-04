@@ -48,6 +48,7 @@ def finalize_raw_signals(
         raise DataValidationError("raw signal arrays must use bool dtype")
     if buy.ndim != 1 or sell.ndim != 1 or len(buy) != row_count or len(sell) != row_count:
         raise DataValidationError("raw signal arrays must align with every panel row")
+    # np.asarray() already copied if needed; explicit copy only if we modify in-place below
     buy = buy.copy()
     sell = sell.copy()
     dates = panel.index.trade_dates
@@ -361,13 +362,13 @@ def _argpartition_candidate_rows(
     """
     ordered_rows = np.asarray(rows, dtype=np.int64)
     if len(ordered_rows) <= candidate_n:
-        return ordered_rows.copy()
+        return ordered_rows  # Return direct slice when no partitioning needed
     primary_name, ascending = sort_spec[0]
     values = _validate_sort_column(view.column(primary_name), name=primary_name)[ordered_rows]
     finite = np.isfinite(values)
     finite_positions = np.flatnonzero(finite)
     if len(finite_positions) < candidate_n:
-        return ordered_rows.copy()
+        return ordered_rows  # Return direct slice when insufficient finite values
 
     finite_values = values[finite]
     keys = finite_values if ascending else -finite_values

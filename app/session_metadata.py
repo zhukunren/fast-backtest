@@ -13,6 +13,7 @@ from backtest.artifacts import (
     has_pending_generation,
     publish_artifact_generation,
 )
+from backtest.artifacts.keys import DIAGNOSTICS, RUN_METADATA
 from core.run_events import build_run_event_snapshot
 from core.run_metadata import build_run_metadata, write_run_metadata
 
@@ -87,7 +88,7 @@ def _generation_extra_sources(
         artifact_source_from_output_path(
             ctx.cfg,
             Path(ctx.run_meta_dir) / f"{ctx.run_id}.json",
-            catalog_key="run_metadata",
+            catalog_key=RUN_METADATA,
         )
     )
     diagnostic_path = getattr(ctx, "diagnostic_path", None)
@@ -96,7 +97,7 @@ def _generation_extra_sources(
             artifact_source_from_output_path(
                 ctx.cfg,
                 Path(diagnostic_path),
-                catalog_key="diagnostics",
+                catalog_key=DIAGNOSTICS,
             )
         )
     by_path = {

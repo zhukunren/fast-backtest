@@ -180,7 +180,7 @@ def _compute_panel_signals(
     if missing:
         raise ValueError(f"panel signal stage is missing declared feature columns: {missing}")
     if panel.attrs.get(PANEL_SORTED_ATTR) is True:
-        out = panel.copy()
+        out = panel.copy(deep=False)
     else:
         out = panel.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
     buy_cond, sell_cond, priority = _build_conditions(out)

@@ -11,8 +11,6 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from .generation import (
-    GENERATION_PROTOCOL_VERSION,
-    RELEASE_ID,
     ArtifactGenerationError,
     _generation_dir,
     _load_json,
@@ -20,6 +18,7 @@ from .generation import (
     _validate_generation_id,
     current_pointer_path,
 )
+from .protocols import GENERATION_PROTOCOL_VERSION, RELEASE_ID
 
 
 _PENDING_NAME = ".pending.json"

@@ -6,6 +6,7 @@ import re
 from types import MappingProxyType
 from typing import Callable, Iterable, Literal, Mapping, cast
 
+from core.enums import EngineId
 from core.exceptions import DataValidationError
 from core.portfolio_engine import normalize_portfolio_engine
 
@@ -104,7 +105,7 @@ def build_engine_registry(
 
 _REGISTRATIONS = (
     EngineRegistration(
-        engine_id="legacy",
+        engine_id=EngineId.LEGACY.value,
         api_version=1,
         factory=compose_legacy_preset,
         supported_modes=frozenset({"curve", "assess"}),
@@ -113,7 +114,7 @@ _REGISTRATIONS = (
         requires_strategy=True,
     ),
     EngineRegistration(
-        engine_id="slot",
+        engine_id=EngineId.SLOT.value,
         api_version=1,
         factory=compose_slot_preset,
         supported_modes=frozenset({"curve", "assess"}),
@@ -122,7 +123,7 @@ _REGISTRATIONS = (
         requires_strategy=True,
     ),
     EngineRegistration(
-        engine_id="slot_broker",
+        engine_id=EngineId.SLOT_BROKER.value,
         api_version=1,
         factory=compose_slot_broker_preset,
         supported_modes=frozenset({"curve", "assess"}),
@@ -131,7 +132,7 @@ _REGISTRATIONS = (
         requires_strategy=True,
     ),
     EngineRegistration(
-        engine_id="broker",
+        engine_id=EngineId.BROKER.value,
         api_version=1,
         factory=compose_broker_preset,
         supported_modes=frozenset({"curve", "assess"}),
@@ -140,7 +141,7 @@ _REGISTRATIONS = (
         requires_strategy=True,
     ),
     EngineRegistration(
-        engine_id="fixed_rebalance",
+        engine_id=EngineId.FIXED_REBALANCE.value,
         api_version=1,
         factory=compose_fixed_rebalance_preset,
         supported_modes=frozenset({"curve"}),

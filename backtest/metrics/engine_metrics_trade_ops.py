@@ -178,6 +178,7 @@ def _build_stop_loss_rows(
     sell_exec = prepared.resolved_flags.sell_trade
     n = len(frame)
 
+    # Copy only needed for stop-loss in-place modification
     direction_override = np.asarray(frame[SIGNAL_COL_DIRECTION], dtype=object).copy()
     stop_loss_fired = False
     rows: list[dict[str, Any]] = []

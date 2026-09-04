@@ -212,8 +212,9 @@ helper 做静态阻断。
 - `BacktestContext` 为每个 session 独立持有 timing/board/trade-calendar cache、
   `TradeStateRuntime` 和 `NetValueRuntime`；不存在通用 `RuntimeCache` 或逐股 price-frame cache。
   engine 所需的净值运行时、logger、run id 和输出根通过 `EngineServices` 显式贯通。
-- curve/assess 的 panel 执行不创建逐股 worker，也不创建逐股 DataFrame kernel；第三方策略模块全局状态
-  仍不承诺线程安全。
+- curve/assess 的 panel 执行只为 `feature_scope=stock` 创建完整股票历史分区 worker；worker 只执行
+  `compute_features()`，所有 `compute_signals()` 都在主进程完整 panel 上执行，不创建逐股信号 kernel。
+  第三方策略模块全局状态仍不承诺线程安全。
 - run logger 由创建方持有并在成功、早退和异常路径统一关闭；run id 包含进程 id 和随机 nonce。
 - session 主链不调用进程级 reset，也没有仓库级 session `RLock`。
 - `runtime_lifecycle.reset.reset_runtime_state()` 只用于测试、批任务和显式生命周期边界；调用点持有固定函数清单并延迟导入目标，领域模块没有导入期自注册副作用。
