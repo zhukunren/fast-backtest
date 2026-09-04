@@ -589,8 +589,8 @@ python tools/run_curated_regression.py --group llm_authoring
 ```powershell
 python tools/audit_ci_constraints.py
 python tools/audit_python_dependencies.py --json-out output/tools/python_dependency_audit.json
-python -m mypy --config-file mypy-v1-progressive.ini
-python -m mypy --config-file mypy-v1-contracts.ini
+python -m mypy --config-file config/mypy-v1-progressive.ini
+python -m mypy --config-file config/mypy-v1-contracts.ini
 $fullGateSha = git rev-parse HEAD
 python tools/full_quality_gate.py --profile ci --gate-set required --include-web-build --json-out "output/tools/full_quality_gate/local-ci-$fullGateSha.json"
 python tools/validate_full_gate_report.py "output/tools/full_quality_gate/local-ci-$fullGateSha.json" --expected-profile ci --expected-gate-set required --expected-commit $fullGateSha --require-web-build

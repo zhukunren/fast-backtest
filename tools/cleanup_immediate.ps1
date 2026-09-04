@@ -109,7 +109,7 @@ if ($Execute) {
     Write-Host "✓ 清理已完成" -ForegroundColor Green
     Write-Host ""
     Write-Host "建议后续维护:" -ForegroundColor Yellow
-    Write-Host "  - 每周运行: .\cleanup_cache.ps1 -DryRun:`$false"
+    Write-Host "  - 每周运行: .\tools\cleanup_cache.ps1 -DryRun:`$false"
     Write-Host "  - 论文投稿后归档: python tools\archive_research_evidence.py --archive-to E:\研究归档"
 } else {
     Write-Host "这是 DRY RUN 预览。实际执行请运行:" -ForegroundColor Yellow

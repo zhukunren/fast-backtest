@@ -233,7 +233,7 @@ def test_audit_fails_closed_on_network_timeout(
 
 
 def test_checked_in_policy_is_machine_readable_zero_budget() -> None:
-    policy_path = Path(__file__).resolve().parents[1] / "python-dependency-audit-policy.json"
+    policy_path = Path(__file__).resolve().parents[1] / "config/python-dependency-audit-policy.json"
 
     assert load_zero_vulnerability_policy(policy_path) == {
         "schema_version": 1,

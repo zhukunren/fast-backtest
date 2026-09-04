@@ -16,7 +16,7 @@ else:
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CONSTRAINTS = ROOT / "constraints-ci.txt"
-DEFAULT_POLICY = ROOT / "python-dependency-audit-policy.json"
+DEFAULT_POLICY = ROOT / "config/python-dependency-audit-policy.json"
 
 
 class PythonDependencyAuditError(RuntimeError):

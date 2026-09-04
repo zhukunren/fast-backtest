@@ -80,7 +80,6 @@ python tools/build_panel_parquet.py --start 2020-01-01 --end 2024-12-31
 ### Q: 导入错误 ModuleNotFoundError？
 A: 确保在项目根目录运行，使用 `python -m` 形式：
 ```powershell
-cd D:\项目\急速回测_重构版
 python -m backtest.cli ...
 ```
 

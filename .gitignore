@@ -121,6 +121,7 @@ web/.task-state-*.sqlite3-*
 # 自动 GC (cleanup_cache.ps1) 不处理此目录 - 见 docs/STORAGE_GOVERNANCE.md
 /.tmp/
 /.tmp_*
+/temp_docx_extract/
 /tmp_diag*/
 *.tmp
 *.bak

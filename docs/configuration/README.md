@@ -13,8 +13,8 @@
 ### 核心运行时
 
 ```powershell
-# 回测系统根目录
-$env:BACKTEST_ROOT = "D:\项目\急速回测_重构版"
+# 在项目根目录执行
+$env:BACKTEST_ROOT = (Get-Location).Path
 
 # Panel 数据目录
 $env:DATA_PATH = "D:\data\panels"

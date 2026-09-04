@@ -310,6 +310,7 @@
         "tools/output_gc*.py",
         "tools/archive_research_evidence.py",
         "tools/cleanup_immediate.ps1",
+        "temp_docx_extract/**",
         "tools/maintainability_scope.py",
         "tools/benchmark_panel_fastpath.py",
         "tools/audit_*.py",

@@ -10,7 +10,7 @@
 
 **解决方案：**
 ```powershell
-cd D:\项目\急速回测_重构版
+# 从项目根目录执行
 python -m backtest.cli ...
 ```
 

@@ -5,7 +5,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CONFIG_PATH = ROOT / "mypy-v1-progressive.ini"
+CONFIG_PATH = ROOT / "config/mypy-v1-progressive.ini"
 PROGRESSIVE_GROUPS = {
     "contracts_result": (
         "backtest/result/contracts.py",
