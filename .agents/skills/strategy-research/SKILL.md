@@ -15,10 +15,12 @@ description: Create or repeatedly improve one V1 daily TopN strategy by editing 
 3. Continue a supplied strategy. Otherwise create exactly one module under
    `strategy_library/generated/`, using the requested comparison arm or
    `strategies/templates/iterative_template.py` as the standard interface.
-4. Treat the selected template's local data contract as the standard hook API.
-   Do not preload runnable examples, unselected legacy templates, template
-   READMEs, detailed contracts, capability catalogs, or runtime source. Read one
-   of them only when the chosen strategy path or a specific failure requires it.
+4. Read `strategies/templates/FRAMEWORK_CAPABILITIES.md` and the complete
+   `strategies/templates/capability_showcase.py` before authoring so the agent
+   can see the framework's available wiring. Treat the selected template's
+   local data contract as the standard hook API. Read deeper runtime source or
+   recipes only when the chosen strategy path or a specific failure requires it.
+   The showcase is a reference, not a strategy to publish or benchmark.
 
 ## Loop
 

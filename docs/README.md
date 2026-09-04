@@ -132,6 +132,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `docs/architecture/README.md` - 当前架构、唯一活动代码计划、维护性债务和长期约束。
 - **`docs/architecture/MODULE_OWNERSHIP.md`** - 模块所有权表：模块 → 所有者 → API → 消费者
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前架构、唯一执行合同、模式 owner
+- `docs/architecture/DIAGRAMS.md` - 项目分层架构图与核心函数调用关系图
 - `docs/architecture/MAINTAINABILITY_DEBT_REGISTER.md` - V1 体积/复杂度/覆盖率棘轮、WP 治理路线
 
 ### 验证与测试
@@ -145,7 +146,9 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 ### 策略开发
 - **`docs/strategy_development/README.md`** - 策略开发指南：Profile 选择、工作流程、示例
 - `strategies/API.md` - 策略作者唯一公共 API、能力清单、参数圆整规则
-- `strategies/templates/README.md` - 唯一默认 `iterative_template.py`、profile 路径
+- `strategies/templates/README.md` - 模板角色、阅读顺序和完整 showcase 入口
+- `strategies/templates/FRAMEWORK_CAPABILITIES.md` - agent-facing 完整能力、feature_scope、并行和 runtime 边界
+- `strategies/templates/capability_showcase.py` - 覆盖标准 V1 多项能力的 `REFERENCE_ONLY` 代码参考
 - `strategies/authoring/recipes/` - 作者指南：常见失败、数据字段、能力选择
 
 ### Web 与前端
@@ -162,6 +165,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 
 ### 工具与维护
 - `tools/INDEX.md` - Python 工具入口与内部模块的分类索引；详细命令见 `tools/README.md`。
+- `tools/generate_dependency_diagram.py` - 从本地 AST/import graph 生成 JSON、Mermaid 和可选 DOT 依赖图。
 - `tools/export_full_repo.py` - 只从 Git 已跟踪文件导出 V1 完整功能公共候选，不改写内部历史。
 - `tools/audit_full_public_surface.py` / `tools/smoke_full_public_repo.py` - 完整公共候选的卫生审计和离线/Web smoke。
 - `tools/audit_mark_to_market_paths.py` - P5 活动执行路径检查，确认旧窗口强平/`tradable_only` 分支未回流。

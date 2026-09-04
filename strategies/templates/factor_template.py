@@ -26,6 +26,7 @@ from strategies.api import (
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
     "execution_mode": "panel",
+    "feature_scope": "stock",
     "name": "template_causal_momentum_factor_topn",
     "hypothesis": "Causally normalized medium-term momentum can rank same-day TopN candidates.",
     "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume"],

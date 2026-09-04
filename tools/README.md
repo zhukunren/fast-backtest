@@ -13,6 +13,20 @@ python tools/verify_changed.py --execute
 
 路径规则和验证矩阵由 `config/change-impact.json` 管理；完整质量门禁由 CI 和发布流程负责。
 
+自动生成模块依赖图：
+
+```powershell
+python tools/generate_dependency_diagram.py
+python tools/generate_dependency_diagram.py --check
+python tools/generate_dependency_diagram.py --granularity module --mmd-out output/tools/dependency_graph_modules.mmd
+python tools/generate_dependency_diagram.py --dot-out output/tools/dependency_graph.dot
+```
+
+默认生成 package 级 Mermaid 图 `docs/architecture/generated_dependency_graph.mmd` 和结构化
+JSON `output/tools/dependency_graph.json`。`--check` 校验受版本控制的 Mermaid 图是否与当前本地
+import graph 一致；`--granularity module` 用于需要展开到单个模块的分析。生成器只反映静态 import
+依赖，业务函数调用关系仍以 `docs/architecture/DIAGRAMS.md` 为准。
+
 大多数脚本支持：
 
 ```powershell

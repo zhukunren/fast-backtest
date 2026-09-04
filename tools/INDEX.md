@@ -3,7 +3,7 @@
 Status: active  
 Last verified: 2026-09-04
 
-本页覆盖 109 个 Python 文件：64 个可直接执行入口和 45 个内部模块，包含因子研究、性能、数据维护、研究证据和质量门禁工具。
+本页覆盖 110 个 Python 文件：65 个可直接执行入口和 45 个内部模块，包含因子研究、性能、数据维护、研究证据和质量门禁工具。
 详细参数、协议说明和常用命令见 [`tools/README.md`](README.md)；具体参数以脚本的 `--help`
 为准。
 
@@ -37,6 +37,7 @@ Last verified: 2026-09-04
 | 检查性能回退 | [`perf_smoke.py`](perf_smoke.py) / [`hotpath_smoke.py`](hotpath_smoke.py) | 端到端与热路径基线 |
 | 检查 mark-to-market 活动执行路径 | [`audit_mark_to_market_paths.py`](audit_mark_to_market_paths.py) | 检查旧窗口强平分支、`tradable_only` 回流和 TopN/净值结构 owner |
 | 检查运行产物 | [`inspect_run_artifacts.py`](inspect_run_artifacts.py) | run metadata 和 generation |
+| 生成模块依赖图 | [`generate_dependency_diagram.py`](generate_dependency_diagram.py) | 生成 package/module 级 JSON、Mermaid 和可选 DOT 依赖图 |
 | 盘点/清理本地存储 | [`output_gc.py`](output_gc.py) | 查看共享路径、集中日志并清理共享临时目录；默认 dry-run |
 | 归档研究证据 | [`archive_research_evidence.py`](archive_research_evidence.py) | 预览或归档论文证据和历史研究产物 |
 | 导出公共候选 | [`export_full_repo.py`](export_full_repo.py) | 完整 V1 公共源码唯一导出入口 |
@@ -96,6 +97,7 @@ Last verified: 2026-09-04
 | [`audit_python_dependencies.py`](audit_python_dependencies.py) | 门禁 | 审计 Python CI 依赖漏洞 |
 | [`change_surface_metrics.py`](change_surface_metrics.py) | automation | 聚合 verify_changed 计划的跨变更改动面指标 |
 | [`full_quality_gate.py`](full_quality_gate.py) | 主门禁 | 分别编排 required 产品检查和 additional 支撑证据 |
+| [`generate_dependency_diagram.py`](generate_dependency_diagram.py) | automation | 从 AST/import graph 生成 JSON、Mermaid 和可选 DOT 依赖图；不替代业务调用图 |
 | [`test_run_metrics.py`](test_run_metrics.py) | 门禁 | 从 JUnit XML 提取测试耗时、失败定位、慢测试和多次运行波动率 |
 | [`git_path_guard.py`](git_path_guard.py) | 门禁 | 校验 staged 路径的项目轨道隔离规则 |
 | [`llm_authoring_gate.py`](llm_authoring_gate.py) | 门禁 | 固定 Codex 策略生产能力回归 |

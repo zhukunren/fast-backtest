@@ -8,6 +8,7 @@
       "strategies/API.md"
     ],
     "authoring_surface": [
+      ".agents/skills/strategy-research/SKILL.md",
       "docs/handbook.md",
       "strategies/API.md",
       "strategies/templates/README.md"
@@ -78,6 +79,7 @@
       "id": "authoring_surface",
       "label": "strategy authoring surface",
       "patterns": [
+        ".agents/skills/strategy-research/SKILL.md",
         "strategies/API.md",
         "strategies/api.py",
         "strategies/authoring/**",
@@ -301,6 +303,7 @@
         "tools/compare_web_result_digest.py",
         "tools/audit_mark_to_market_paths.py",
         "tools/pit_data_quality_audit.py",
+        "tools/generate_dependency_diagram.py",
         "core/pit_data_quality.py",
         "data/pit_primitives.py",
         "data/pit_providers.py",

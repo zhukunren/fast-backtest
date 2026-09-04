@@ -37,6 +37,9 @@ from strategies.api import (
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
     "execution_mode": "panel",
+    # Stock-local features may be partitioned by complete stock histories when
+    # the panel is large enough; market stages still run on the merged panel.
+    "feature_scope": "stock",
     "name": "codex_iterative_strategy",
     "required_fields": [
         "trade_date",

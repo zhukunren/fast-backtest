@@ -5,11 +5,16 @@
 panel-native 数组，框架负责最终信号。作者可以自由增加指标、函数、类、模型和 `strategies.api` 公共调用；没有
 editable zone、指标数量、代码体积或复杂度上限。
 
+本文件解释默认模板的组织方式，不试图列出所有能力。需要一次查看完整标准 V1 wiring 时，先读
+`FRAMEWORK_CAPABILITIES.md`，再读 `capability_showcase.py`。showcase 是 `REFERENCE_ONLY` 完整参考，
+不应把其中的假设、阈值和日期当作默认策略。
+
 ## 默认 rule/factor 路径
 
 ```python
 STRATEGY_META = {
     "execution_mode": "panel",
+    "feature_scope": "stock",
     "sort_spec": ["-candidate_priority"],
 }
 
@@ -27,6 +32,11 @@ def build_strategy_signals(df: pd.DataFrame):
 rank/breadth 时，同一个完整 panel 公式产生声明的源列。框架取得完整市场
 位置视图后计算
 同日排名或聚合。
+
+`feature_scope="stock"` 允许大 panel 在股票边界切分 feature 阶段；市场注入、横截面变换、信号、组合和
+净值仍在完整 panel/交易日顺序中执行。若 feature 本身需要跨股票状态，应改为
+`feature_scope="cross_section"`，并接受顺序执行和完整 panel 验证。两种 scope 的选择规则和多核边界
+见 `FRAMEWORK_CAPABILITIES.md`。
 
 ## 专家 full-panel 路径
 

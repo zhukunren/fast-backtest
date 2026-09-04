@@ -4,6 +4,9 @@
 
 本文是主项目当前结构的事实源。历史计划不覆盖本文。
 
+配套的项目分层架构图和核心函数调用关系图见
+[`docs/architecture/DIAGRAMS.md`](./DIAGRAMS.md)。
+
 V1 逐股批量信号路径已完成破坏性退役；当前运行事实和允许的策略合同只以本文为准。
 
 当前代码 surface 已切换为 panel-native 数组合同。历史 panel-native 配对报告和冻结输入仍可在

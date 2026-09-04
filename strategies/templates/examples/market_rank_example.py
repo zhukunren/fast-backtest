@@ -24,6 +24,7 @@ from strategies.api import (
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
     "execution_mode": "panel",
+    "feature_scope": "stock",
     "sort_spec": ["-composite_score", "+mom_rank", "+low_vol_rank", "+volume_rank"],
     "use_market_features": True,
     "market_rank_specs": [

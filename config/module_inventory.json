@@ -150,7 +150,7 @@
       "status": "optional",
       "owner": "tools and quality governance",
       "consumers": ["developers", "CI", "release operators"],
-      "tests": ["tests/test_tools_index.py", "tests/test_tool_entrypoints.py", "tests/test_full_release_tools.py", "tests/test_public_surface_metrics.py", "tests/test_test_run_metrics.py", "tests/test_verify_changed.py", "tests/test_web_strategy_drift.py"],
+      "tests": ["tests/test_full_release_tools.py", "tests/test_generate_dependency_diagram.py", "tests/test_public_surface_metrics.py", "tests/test_test_run_metrics.py", "tests/test_tool_entrypoints.py", "tests/test_tools_index.py", "tests/test_verify_changed.py", "tests/test_web_strategy_drift.py"],
       "notes": "Operational and quality tooling; top-level commands are not imported by the application layer."
     },
     {
@@ -211,8 +211,8 @@
   ],
   "counts": {
     "tools": {
-      "python_files": 109,
-      "direct_entrypoints": 64,
+      "python_files": 110,
+      "direct_entrypoints": 65,
       "internal_modules": 45
     },
     "strategies": {
@@ -223,8 +223,8 @@
       "web_owners": 27
     },
     "tests": {
-      "python_files": 312,
-      "root_tests": 274,
+      "python_files": 315,
+      "root_tests": 277,
       "web_tests": 38
     }
   },
@@ -321,6 +321,7 @@
         "tools/data_quality_audit.py",
         "tools/factor_research_gate.py",
         "tools/full_quality_gate.py",
+        "tools/generate_dependency_diagram.py",
         "tools/git_path_guard.py",
         "tools/hotpath_smoke.py",
         "tools/llm_authoring_gate.py",

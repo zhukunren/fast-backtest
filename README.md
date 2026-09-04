@@ -135,33 +135,20 @@ python web\server.py
 M5 示例位于 `web/factor_library/m5/`，只使用静态股票池 `300/301/688`，当前结果仍是
 `Diagnostic`，不能解释为真实绩效结论。
 
-**策略合约示例**
+**完整策略能力参考**
 
-```python
-from strategies.api import BaseStrategy, FeatureBatch, SignalBatch, compute_feature_batch, compute_signal_batch
+不要用最小片段推断作者 API。需要生成策略时，先读取
+[`strategies/templates/FRAMEWORK_CAPABILITIES.md`](strategies/templates/FRAMEWORK_CAPABILITIES.md)，
+再参考 [`capability_showcase.py`](strategies/templates/capability_showcase.py)。该完整
+`REFERENCE_ONLY` 示例同时展示 `feature_scope`、股票内时序、额外字段、市场 rank/breadth、passthrough、
+声明式横截面变换、类型化参数、TopN 优先级和 timing hook；实际策略仍从
+`strategies/templates/iterative_template.py` 复制并只保留需要的能力。
 
-class Strategy(BaseStrategy):
-    STRATEGY_META = {
-        "strategy_contract_version": "2.0",
-        "execution_mode": "panel",
-        "feature_scope": "stock",
-        "sort_spec": ["-momentum"],
-        "portfolio_num_j": 3,
-        "portfolio_num_i": 2,
-    }
-
-    def compute_features(self, df):
-        """在完整 panel DataFrame 上计算特征"""
-        df = df.sort_values(["stock_code", "trade_date"])
-        df["momentum"] = df.groupby("stock_code")["close"].pct_change(20)
-        return compute_feature_batch(df, ["momentum"])
-
-    def compute_signals(self, df):
-        """生成买卖信号"""
-        buy_raw = df["momentum"] > 0.15
-        sell_raw = df["momentum"] < -0.05
-        return compute_signal_batch(df, buy_raw, sell_raw, ["momentum"])
-```
+`feature_scope="stock"` 的 feature 阶段可在大 panel 上按完整股票历史分区并行；
+`feature_scope="cross_section"` 的 feature 依赖全市场横截面，会顺序执行。无论 scope 如何声明，市场
+注入、信号、组合、broker、风险和 NAV 的所有权与顺序由框架维护。详见
+[`docs/parallelization.md`](docs/parallelization.md) 和
+[`strategies/API.md`](strategies/API.md)。
 
 **可选发现命令**
 
@@ -404,7 +391,7 @@ main.py → app/ → backtest/orchestration/ → engines/ → result/
 - `strategy_library/`：具体策略（builtin/generated/custom/validated）
 - `data/`：行情读取器、交易日历、panel 快照
 - `web/`：Flask 后端 + Vue 3 前端
-- `tools/`：109 个 Python 工具（验证、基准、authoring、研究证据）
+- `tools/`：110 个 Python 工具（验证、基准、authoring、研究证据）
 
 **设计原则**
 - 性能优先：panel 一次密封，数组传递，惰性导入，130 模块预算（WP-46/47 owner split 后精确棘轮）
@@ -416,10 +403,11 @@ main.py → app/ → backtest/orchestration/ → engines/ → result/
 
 - **操作手册**：`docs/handbook.md`（V1 运行合同、配置、验证）
 - **架构**：`docs/architecture/CURRENT_ARCHITECTURE.md`
+- **架构图与调用图**：`docs/architecture/DIAGRAMS.md`
 - **策略 API**：`strategies/API.md`（公共合同、生命周期、能力）
 - **变更路由**：`docs/CHANGE_RECIPES.md`（变更 → 验证映射）
 - **产品边界**：`docs/PRODUCT_BOUNDARY.md`
-- **工具索引**：`tools/INDEX.md`（109 个 Python 文件分类）
+- **工具索引**：`tools/INDEX.md`（110 个 Python 文件分类）
 - **论文材料**：`docs/paper_submission/README.md`
 - **ESWA V4 实验协议**：`docs/paper_submission/ESWA_EXECUTABLE_PROTOCOL.md`
 

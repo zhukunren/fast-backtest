@@ -1,61 +1,82 @@
-# AI Strategy Contract
+# AI 策略作者合同
 
-Status: optional deep reference
+Status: active deep reference
 
-策略模块只从 `strategies.api` 导入公共接口，并导出零参数 `Strategy`。执行模式必须明确：
-
-| 模式 | 必需入口 | 适用运行 |
-| --- | --- | --- |
-| `panel` | `compute_features(PanelView)`、`compute_signals(PanelView)` | `curve`、`assess` |
-| `single` | `build_single_signals(frame)` | `single` |
-| `fixed_rebalance` | 无策略信号 hook | 声明式目标权重再平衡 |
+这是给 agent 逐项核对的合同摘要。完整能力和限制见
+`strategies/templates/FRAMEWORK_CAPABILITIES.md`，全能力代码 wiring 见
+`strategies/templates/capability_showcase.py`，字段和执行事实以 `strategies/API.md` 为准。
 
 ## Authoring paths
 
-panel 是 `curve` / `assess` 的唯一执行和作者输入形状：
+`curve` / `assess` 的信号入口始终是完整 panel：
 
-- 默认 `rule` / `factor`：从 `iterative_template.py` 开始，在完整 panel DataFrame 上实现作者公式；
-  `compute_feature_batch()` / `compute_signal_batch()` 各调用一次，并要求 rolling/shift/pct_change
-  先按 `stock_code`, `trade_date` 稳定排序、按股票分组。市场 rank/breadth 的 source 列由同一个
-  panel 公式产生。
-- 专家数组路径：需要更低开销时使用 `scaffold --profile panel`，直接实现
-  `compute_features(PanelView) -> FeatureBatch` 和 `compute_signals(PanelView) -> SignalBatch`；所有声明的
-  市场 source 列在 feature batch 中产生。两种 profile 都不拆分逐股 DataFrame。
+- 默认 `rule` / `factor` 从 `iterative_template.py` 开始，在一次完整 panel DataFrame 上写 grouped
+  时序公式；`compute_feature_batch()` / `compute_signal_batch()` 各只调用公式一次。
+- 专家 `panel` profile 直接实现 `compute_features(PanelView) -> FeatureBatch` 和
+  `compute_signals(PanelView) -> SignalBatch`，只在全市场向量化或跨股票计算确实重要时使用。
+- `capability_showcase.py` 不是第三种执行路径，而是把多个标准 V1 声明和作者 hook 放在一起的完整参考。
 
-`template.py`、`factor_template.py` 和 `examples/` 是 `REFERENCE_ONLY` 公式型参考，不是默认模板；
-其中的公式、日期和章节边界都不限制真实策略实现。
+策略模块只能从 `strategies.api` 导入公共作者接口，并导出零参数 `Strategy`。`execution_mode` 必须是
+`panel`、`single` 或 `fixed_rebalance` 之一；panel、single、fixed-rebalance 互斥，不存在隐式 fallback。
 
 ## Panel lifecycle
 
 ```text
 完整行情 panel
--> 声明的辅助数据
+-> 声明的 PIT/reference inputs
 -> compute_features -> FeatureBatch
--> market rank/breadth
+-> market rank/breadth injection
 -> cross_section_transform_specs
 -> compute_signals -> SignalBatch
 -> framework finalization / precheck / TopN / broker
 ```
 
-feature 和 signal batch 中的每个数组都必须与 sealed panel 等长，不得覆盖键、OHLCV 或框架列，
-也不得共享可写的基础存储。市场 rank 和 breadth 由完整 panel 计算；策略不要在 stock-local transform 中伪造
-横截面结果。策略返回 raw bool 意图，框架统一完成最终信号生成，普通作者不重写该阶段。
+`FeatureBatch` 的每个列数组、`SignalBatch.buy_raw` 和 `sell_raw` 都必须是一维、长度等于 sealed panel
+行数且按位置对齐。策略不得覆盖键、OHLCV、框架列或共享可写底层数组。公式可以添加任意因果指标、
+函数、类、模型和公共 API 调用，但必须保持输入行数、键、行序和原始 OHLCV。
+
+## feature_scope
+
+panel metadata 必须显式写 `feature_scope`：
+
+- `feature_scope="stock"`：feature 只使用当前股票自身的完整历史。先按 `stock_code`, `trade_date`
+  稳定排序；rolling、shift、pct_change 等必须按股票分组。大 panel 满足阈值时，feature 阶段可以按
+  完整股票历史分区并行；该 scope 还接受单股特征隔离测试。
+- `feature_scope="cross_section"`：feature 可以使用完整 panel 的横截面状态，因此不做股票分区并行；
+  仍必须通过完整 panel、输入顺序和 prefix causality 验证。
+
+`stock` 仍可在 feature 合并后使用市场 rank、breadth 和声明式横截面变换。两种 scope 都不能改变键、
+行数、行序或 OHLCV；`compute_signals()`、market 阶段、组合分配、broker、风险和 NAV 的所有权不变。
+
+## Metadata wiring
+
+完整组合请直接参考 `capability_showcase.py`。常用声明的语义如下：
+
+- `required_fields` 记录真实依赖；基础 OHLCV 之外的输入必须同时在 `price_columns` 请求加载。
+- `sort_spec` 只引用作者生成的非布尔有限数值列，用于同日 TopN 候选优先级，不是仓位权重。
+- `portfolio_num_j * portfolio_num_i` 推导 TopN，不要另写冲突的 `top_n`。
+- `use_market_features=True` 必须配置 rank 或 aggregate；当前解析合同对 rank specs 要求完整的
+  `feature_col/rank_col/pct_col/count_col/ascending`。
+- `market_rank_specs` 的 source 必须由 feature hook 产生；框架按交易日注入 rank、pct 和 count。
+- `market_aggregate_specs` 的 source 必须是作者产生的股票级列；框架按交易日注入 `mean`、`sum`、
+  `median`、`count`、`min`、`max` 或 `std` 结果。
+- `market_feature_passthrough_cols` 只传递作者生成的源列，不能单独打开 market feature 层。
+- `cross_section_transform_specs` 在 market injection 后运行，支持 rank、pct_rank、winsorize、
+  zscore、winsorized_zscore 和带 `exposure_cols` 的 neutralize。
 
 ## Signal contract
 
-- `buy_cond=True` 只表示进入候选池。
-- `sell_cond=True` 只表示退出意图。
-- `sort_spec` 只决定同日候选优先级，不是仓位权重。
-- 策略不得直接写 `direction`、`buy_signal_raw`、`sell_signal_raw`、`buy_signal`、
-  `sell_signal` 或 `next_up_limit_ok`。
-- 不得使用未来数据；时间序列运算前按 `stock_code`、`trade_date` 稳定排序。
-- 成交、持仓、现金、费用、涨跌停、T+1、组合风控和 NAV 始终归引擎所有。
+- `buy_cond=True` 只表示进入候选池，`sell_cond=True` 只表示退出意图。
+- `sort_spec` 只决定同日候选排序；TopN、持仓权重、成交和费用属于框架。
+- 不要写 `direction`、`buy_signal_raw`、`sell_signal_raw`、`buy_signal`、`sell_signal` 或
+  `next_up_limit_ok`。
+- 不要使用未来数据：禁止负向 shift、负向 pct_change、centered rolling、未来窗口和 next-open 价格。
+- 不要在 feature hook 中删除 warm-up 行，不要在 stock-local 公式中直接伪造交易日横截面排名。
+- 不要在策略 hook 内启动 CLI、网络请求、子进程或写运行产物。
 
-## Optional capabilities
+## Optional capabilities and runtime boundary
 
-只有确实需要时才声明 `market_rank_specs`、`market_aggregate_specs`、择时、额外字段、PIT
-辅助数据、参考序列或横截面变换。声明能力后，完整 panel 和对应输入缺失会直接失败；不会
-静默忽略，也不会切换到其他信号路径。能力注册表是发现入口，不是指标、模型或代码白名单。
+只有假设确实需要时才声明可选能力；声明后缺少输入或 hook 必须直接失败：
 
 ```powershell
 python tools/codex_strategy.py fields --configured
@@ -63,12 +84,20 @@ python tools/codex_strategy.py capabilities --runtime v1 --available-only
 python tools/codex_strategy.py capabilities --runtime v1 --id <capability> --json
 ```
 
-runtime 状态区分“注册表存在该合同”和“标准 V1 能执行该合同”。scaffold 默认拒绝标准 V1 不可用
-的能力；`--allow-unavailable-runtime` 只用于 schema 或自备程序化 runtime 工作，不会让标准 session
-获得该能力。
+`build_index_timing_signal` / `build_board_timing_signal` 返回对齐 bool Series；timing 和 board membership
+只过滤新买入，不能暗示平仓。`risk_control` 只声明引擎级新仓位缩放。PIT auxiliary、reference series、
+`position_policy`、`portfolio_construction` 和 target-weight 合同可用于 schema/程序化工具，但当前标准
+V1 session 对没有 provider 或执行 engine 的部分 fail closed，不能用策略代码自行补出第二条组合路径。
 
-## Iteration
+## Iteration contract
 
-固定回测命令和用户目标，修改同一个策略文件，先读取 `summary.json`。无效运行修复合同问题，
-有效但未达标继续调整，所有指标达标后立即停止。独立 check、campaign、promotion 和 sealed
-validation 不属于默认循环。
+普通策略只维护一个 `strategy_library/generated/<name>.py`，固定日期、数据、股票池、费用和目标，
+每次修改后重复同一条 backtest 命令：
+
+```powershell
+python tools/codex_strategy.py backtest --module strategy_library.generated.<name> --start-time 20240101 --end-time 20260630
+```
+
+先读 `summary.json`：Invalid 必须修复合同，Unmet 继续修改同一文件，Passed 才停止。campaign、promotion
+和 sealed validation 只有在用户明确要求时才进入流程。模板或 authoring surface 改动必须运行
+`python tools/llm_authoring_gate.py` 和 `python tools/perf_smoke.py --quick`。

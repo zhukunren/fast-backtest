@@ -30,6 +30,7 @@ ACTIVE_DOCS = (
     ROOT / "docs" / "full" / "release_candidate.md",
     ROOT / "docs" / "architecture" / "CURRENT_ARCHITECTURE.md",
     ROOT / "docs" / "architecture" / "README.md",
+    ROOT / "docs" / "architecture" / "DIAGRAMS.md",
     ROOT / "docs" / "architecture" / "MAINTAINABILITY_DEBT_REGISTER.md",
     ROOT / "docs" / "architecture" / "V1_DEBT_ARCHITECTURE_CLOSEOUT_2026-07-25.md",
     ROOT / "docs" / "validation" / "long_window.md",
@@ -37,6 +38,7 @@ ACTIVE_DOCS = (
     ROOT / "web" / "README.md",
     ROOT / "web" / "docs" / "README.md",
     ROOT / "strategies" / "templates" / "README.md",
+    ROOT / "strategies" / "templates" / "FRAMEWORK_CAPABILITIES.md",
 )
 
 ACTIVE_DOCS = tuple(path for path in ACTIVE_DOCS if path.is_file())
@@ -112,6 +114,7 @@ def test_active_docs_point_to_current_source_of_truth() -> None:
         "`docs/CHANGE_RECIPES.md`",
         "`docs/handbook.md`",
         "`docs/architecture/CURRENT_ARCHITECTURE.md`",
+        "`docs/architecture/DIAGRAMS.md`",
         "`tools/README.md`",
         "`web/README.md`",
     ):

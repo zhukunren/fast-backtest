@@ -1,0 +1,73 @@
+%% AUTO-GENERATED FILE. DO NOT EDIT.
+%% Source: tools/audit_dependency_graph.py
+%% Regenerate: python tools/generate_dependency_diagram.py
+%% Granularity: package
+flowchart LR
+    n_app["app"]
+    n_backtest["backtest"]
+    n_config["config"]
+    n_core["core"]
+    n_data["data"]
+    n_factor_library["factor_library"]
+    n_factor_runtime["factor_runtime"]
+    n_quant_runtime["quant_runtime"]
+    n_runtime_lifecycle["runtime_lifecycle"]
+    n_strategies["strategies"]
+    n_strategy_library["strategy_library"]
+    n_tools["tools"]
+    n_trading["trading"]
+    n_web["web"]
+    n_app --> n_backtest
+    n_app --> n_config
+    n_app --> n_core
+    n_app --> n_data
+    n_app --> n_runtime_lifecycle
+    n_app --> n_strategies
+    n_backtest --> n_config
+    n_backtest --> n_core
+    n_backtest --> n_data
+    n_backtest --> n_strategies
+    n_backtest --> n_trading
+    n_config --> n_core
+    n_data --> n_core
+    n_factor_library --> n_factor_runtime
+    n_factor_library --> n_quant_runtime
+    n_factor_runtime --> n_config
+    n_factor_runtime --> n_core
+    n_factor_runtime --> n_quant_runtime
+    n_quant_runtime --> n_core
+    n_runtime_lifecycle --> n_backtest
+    n_runtime_lifecycle --> n_core
+    n_runtime_lifecycle --> n_data
+    n_runtime_lifecycle --> n_strategies
+    n_strategies --> n_config
+    n_strategies --> n_core
+    n_strategies --> n_data
+    n_strategies --> n_trading
+    n_strategy_library --> n_backtest
+    n_strategy_library --> n_core
+    n_strategy_library --> n_data
+    n_strategy_library --> n_strategies
+    n_strategy_library --> n_trading
+    n_tools --> n_app
+    n_tools --> n_backtest
+    n_tools --> n_config
+    n_tools --> n_core
+    n_tools --> n_data
+    n_tools --> n_factor_runtime
+    n_tools --> n_quant_runtime
+    n_tools --> n_runtime_lifecycle
+    n_tools --> n_strategies
+    n_tools --> n_web
+    n_trading --> n_core
+    n_web --> n_app
+    n_web --> n_backtest
+    n_web --> n_config
+    n_web --> n_core
+    n_web --> n_data
+    n_web --> n_factor_runtime
+    n_web --> n_quant_runtime
+    n_web --> n_strategies
+    n_web --> n_strategy_library
+    classDef package fill:#eef4fb,stroke:#3973a5,color:#102a43;
+    class n_app,n_backtest,n_config,n_core,n_data,n_factor_library,n_factor_runtime,n_quant_runtime,n_runtime_lifecycle,n_strategies,n_strategy_library,n_tools,n_trading,n_web package;

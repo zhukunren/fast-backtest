@@ -131,7 +131,9 @@ raw bool 意图及排序分数。仓库不保留 `_add_features()`、`_add_marke
 也不允许信号阶段重跑特征或策略自行 finalization。
 
 `template.py`、`factor_template.py` 和 `strategies/templates/examples/` 均为 `REFERENCE_ONLY` 公式型
-参考，公式、日期和章节边界不是默认结构或修改边界。默认操作合同见
+参考，公式、日期和章节边界不是默认结构或修改边界。`strategies/templates/capability_showcase.py` 是
+面向 agent 的完整标准 V1 wiring 参考；能力地图见
+`strategies/templates/FRAMEWORK_CAPABILITIES.md`。默认操作合同见
 `.agents/skills/strategy-research/SKILL.md`，模板角色、作者 profile 和按需能力见
 `strategies/templates/README.md`；普通 OHLCV 策略不要求先查询 capabilities、运行 scaffold 或独立
 draft check。命令入口见本手册“Codex 策略生产”。
@@ -446,6 +448,9 @@ Codex 是仓库内唯一主动策略研究 agent：
 - `.agents/skills/strategy-research/SKILL.md`：一个策略文件反复修改、回测和停止的默认操作合同。
 - `strategies/templates/iterative_template.py`：唯一默认代码起点；rule/factor 完整 panel 公式通过
   batch helper 一次调用写入 panel-native 数组，panel profile 直接返回同一数组合同。
+- `strategies/templates/FRAMEWORK_CAPABILITIES.md` 和
+  `strategies/templates/capability_showcase.py`：agent 在生成策略前读取的完整能力地图和标准 V1 多能力
+  wiring 参考；showcase 的研究假设、参数和阈值不是默认约束。
 - `python tools/codex_strategy.py backtest ...`：在可信本地独立进程中执行目标窗口回测，并把
   compile、import、loader、config 和 backtest 阶段结果结构化落盘。
 - `python tools/codex_strategy.py fields --configured`：按需查看字段目录和当前配置请求的行情列；

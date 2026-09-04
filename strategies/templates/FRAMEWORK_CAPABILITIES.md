@@ -1,0 +1,297 @@
+# Codex 策略框架能力地图
+
+Status: active authoring reference
+
+本文件面向需要自主生成策略的 agent。它描述当前 V1 框架能接收什么、各阶段由谁负责以及哪些能力在
+标准 session 中可执行。它不是一个最小教程；完整可运行的组合示例见
+`capability_showcase.py`，公共合同以 `strategies/API.md` 为准。
+
+## 先读什么
+
+按以下顺序读取，避免从旧示例或单个函数签名推断框架：
+
+1. `strategies/API.md`：唯一公共策略 API、数据所有权和标准 runtime 合同。
+2. `capability_showcase.py`：把多个标准 V1 能力装配到同一个完整 panel 策略中的代码参考。
+3. `iterative_template.py`：实际创建策略时的默认入口；它是中性起点，不是全部能力的展示。
+4. `strategies/authoring/recipes/capability_selection.md`、`data_fields.md` 和 `signal_lifecycle.md`：
+   按需核对能力声明、字段单位和信号所有权。
+
+公式、参数、日期和阈值只属于 showcase 的研究叙事，不是框架约束。生成真实策略时，保留合同和 wiring，
+重新设计假设、特征、规则和参数。
+
+## 能力总览
+
+| 能力 | 作者提供 | 框架提供 | 标准 V1 session |
+| --- | --- | --- | --- |
+| 股票内时序 | grouped rolling、shift、pct_change、指标、事件和因果模型 | 完整 panel 装载和行位对齐 | 支持 |
+| `panel` features/signals | `compute_features(PanelView)`、`compute_signals(PanelView)` | `FeatureBatch`、`SignalBatch` 校验和生命周期 | 支持 |
+| 市场 rank | 因果源列和 `market_rank_specs` | 同日 rank、percentile、有效样本 count | 支持 |
+| 市场 breadth | 因果 0/1 或数值源列和 `market_aggregate_specs` | 按交易日聚合并注入 | 支持 |
+| passthrough | `market_feature_passthrough_cols` 中声明源列 | 在市场 feature 阶段保持位置对齐 | 支持，需与 rank/breadth 同时启用 |
+| 横截面变换 | `cross_section_transform_specs` | rank、pct rank、winsorize、z-score、neutralize | 支持 |
+| 指数/板块择时 | 对齐的 timing signal hook 和显式代码 | 新买入过滤、板块成员过滤 | 支持，数据提供者仍是前置条件 |
+| 额外行情列 | `price_columns` 与 `required_fields` | 读取和输入可用性预检 | 支持，数据源必须有列 |
+| 类型化参数 | 参数类型、默认值、范围/choice 和覆盖 | 校验、合同 hash 和运行身份 | 支持 |
+| NAV/回撤风控 | `risk_control` 配置 | 新仓位缩放和风险状态 | 支持 |
+| PIT/reference | 数据声明和程序化输入 | point-in-time join / reference 对齐 | 标准 session 无通用 provider，fail closed |
+| position/portfolio/target weight | schema、校验器和可选 hook | 需要独立组合 engine | 标准 session 不消费，fail closed |
+
+“支持”表示合同和执行阶段已经接通，不表示底层数据一定存在，也不表示策略绩效。声明了输入或能力后，
+运行时缺失该前置条件应失败，不能静默改走另一条路径。
+
+## Panel 生命周期
+
+`curve` / `assess` 的作者和运行路径固定为：
+
+```text
+normalize and seal PricePanel
+-> inject declared PIT/reference inputs when the runtime supports them
+-> compute_features(PanelView) -> FeatureBatch
+-> inject market ranks and date aggregates
+-> apply cross_section_transform_specs
+-> compute_signals(PanelView) -> SignalBatch
+-> raw-signal guardrails and finalization
+-> next-bar tradability, timing, TopN, portfolio, broker and NAV
+```
+
+所有 panel 行按 `stock_code`, `trade_date` 稳定升序 seal。每个 feature 或 signal 数组是一维、与 panel
+行数相同并按原始位置对齐；框架列、键和 OHLCV 不能被策略覆盖，也不能返回与基础数组共享的可写存储。
+
+### 作者拥有的部分
+
+- 用信号时点已经可知的信息构造因果特征。
+- 生成与 panel 行严格对齐的 raw `buy_raw` / `sell_raw` 意图。
+- 生成 `sort_spec` 引用的有限数值列，决定同日候选优先级。
+- 在 metadata 中声明真实输入、能力和研究合同。
+
+### 引擎拥有的部分
+
+- 最终信号、交易日窗口、next-bar 成交、停牌/无量/涨跌停、T+1、冲突处理和 TopN。
+- 现金、持仓、费用、成交、组合分配、风险状态、净值和结果 artifact。
+- 指数/板块 timing 的新买入过滤以及 board membership 的候选过滤。
+
+`buy_cond=True` 只表示候选资格，不代表已经买入；`sort_spec` 不是仓位权重。策略不得写
+`direction`、`buy_signal_raw`、`sell_signal_raw`、`buy_signal`、`sell_signal` 或
+`next_up_limit_ok`，也不得在 hook 内实现组合状态机、撮合、费用或 NAV。
+
+## `execution_mode` 与 profile
+
+`STRATEGY_META["execution_mode"]` 必须明确选择模式：
+
+- `panel`：提供 `compute_features(panel: PanelView) -> FeatureBatch` 和
+  `compute_signals(panel: PanelView) -> SignalBatch`；这是 `curve` / `assess` 的唯一 panel 信号入口。
+- `single`：提供 `build_single_signals(frame)`，只接收单票 frame；它不隐式回退到 panel。
+- `fixed_rebalance`：读取声明式再平衡配置；当前 V1 不调用策略的 `build_target_weights()`。
+
+在 `panel` 模式中，作者仍可选择组织 profile：
+
+| profile | 作者组织方式 | 适用情况 |
+| --- | --- | --- |
+| `rule` | `feature_engine`、`entry_exit_rules`、`priority_score` + batch helper | 规则、事件和组合条件清晰 |
+| `factor` | `factor_engine`、`factor_entry_exit_rules` + batch helper | 因子值和横截面优先级清晰 |
+| `panel` | 直接使用 `PanelView` 与 NumPy/pandas 位置数组 | 整个 panel 向量化或跨股票计算确实重要 |
+
+profile 只改变代码组织，不限制指标、模型、函数数量或策略复杂度。三者最后都进入同一个 panel-native
+生命周期；不要自行拆成逐股票 signal hook。
+
+## `feature_scope` 与多核
+
+所有 panel 策略都应显式写出 scope，即使 `"stock"` 是解析默认值：
+
+| `feature_scope` | 允许的 feature 状态 | 运行和验证影响 |
+| --- | --- | --- |
+| `"stock"` | 只使用当前股票自身的完整历史 | 大 panel 可按股票边界分区；每个 worker 保留该股票全部历史，并执行单股隔离测试 |
+| `"cross_section"` | 可读取完整 panel 的横截面状态 | 不创建股票分区 worker，顺序执行；仍需完整 panel、输入顺序和 prefix causality 验证 |
+
+`stock` 不等于“只能使用 OHLCV”。它可以使用声明的额外列，也可以在 feature 合并后使用框架的
+market rank、breadth 和横截面变换。关键区别是：feature 自己是否读取其他股票的状态。
+
+并行边界如下：
+
+- `feature_scope="stock"`、`n_jobs > 1` 且 panel 超过配置阈值时，只有股票内 feature 计算可分区并行。
+- 市场聚合、排名、横截面变换和所有 `compute_signals()` 都在合并后的完整 panel 上执行，保证同日横截面
+  一致性。
+- `feature_scope="cross_section"` 会顺序执行，不应为了使用多核而错误声明为 `stock`。
+- allocation、broker、现金、持仓、风险和 NAV 跨交易日有状态，始终按交易日顺序执行。
+- 多策略批量回测可以在策略之间并行；不要把外层策略并行与 panel worker 盲目叠加。
+
+因此，单个策略是否从多核收益取决于 panel 行数、股票数量、特征计算耗时、内存和 I/O；小 panel 或简单
+公式通常会被进程和序列化开销抵消。先用 `N_JOBS=1` 固定结果，再用 2 或 4 做等价性和耗时对比。
+
+## 特征与市场能力
+
+### 股票内时序
+
+在 DataFrame profile 中，先按 `stock_code`, `trade_date` 做稳定排序，再用
+`df.groupby("stock_code", sort=False)` 进行 `rolling`、`shift` 或 `pct_change`。保留全部行，不能以
+`dropna()` 删除 warm-up 行；用显式缺失条件让框架过滤无效候选。数组 profile 可使用
+`panel.stock_id_by_row`、`panel.stock_slice()` 或等价的股票边界逻辑。
+
+### Market rank
+
+每个 `market_rank_specs` 项包含 `feature_col`、`rank_col`、`pct_col`、`count_col` 和
+`ascending`。feature hook 先生成 `feature_col`；框架之后按同一 `trade_date` 注入三个输出。`ascending=False`
+表示较大源值获得更靠前的 rank 1，`ascending=True` 表示较小源值更靠前。无效源值保留为缺失，不能在
+signal 阶段把它悄悄当作第一名。
+
+rank 源必须是作者命名的派生列，不能直接把最终 TopN 分数当作 rank 源。规则/因子 profile 在
+`market_feature_sources()` 中产生源列；panel profile 在 `compute_features()` 中产生对齐数组。两者都不能
+在股票内公式中直接 `groupby("trade_date").rank()` 来替代声明式市场阶段。
+
+### Market breadth 与 passthrough
+
+`market_aggregate_specs` 的 `source_col` 也是 feature 阶段产生的股票级源列，`output_col` 是按日注入的
+聚合列；`agg` 可用 `mean`、`sum`、`median`、`count`、`min`、`max`、`std`。比例源建议显式输出每行
+`0/1`，不要把 false 写成 NaN，否则 `mean` 的分母只包含非空行。
+
+`market_feature_passthrough_cols` 让作者生成的每股票源列原样进入后续 signal stage。passthrough 单独
+不会激活市场层，至少还需一个 rank 或 aggregate 声明；所有源和输出都必须使用作者命名且互不覆盖。
+
+### 横截面变换
+
+`cross_section_transform_specs` 在 market feature injection 之后、`compute_signals()` 之前执行，输出
+列由框架注册。支持：
+
+- `rank`、`pct_rank`：可设置 `ascending`，并可用 `group_by` 做日内分组。
+- `winsorize`、`winsorized_zscore`：可设置 `lower_quantile` / `upper_quantile`。
+- `zscore`：日内或 `group_by` 分组标准化。
+- `neutralize`：必须声明 `exposure_cols`，按日或分组做暴露回归残差。
+
+source、output、group 和 exposure 列都必须在前置阶段存在；输出不能使用键、OHLCV、标准信号或
+`__...__` 框架保留名。
+
+## 输入字段与单位
+
+基础日线输入是 `trade_date`、`stock_code`、`open`、`high`、`low`、`close`、`volume`。字段目录位于
+`strategies/authoring/fields.py`，常用可选列包括：
+
+| 字段 | 单位/类型 | 声明方式 |
+| --- | --- | --- |
+| `amount` | `CNY_thousand` | 同时加入 `price_columns` 和研究审计用的 `required_fields` |
+| `net_mf_amount` | `CNY_ten_thousand` | 同上 |
+| `net_amount_rate`、`pct_chg` | `percentage_point` | 数值口径不是小数收益率，使用前换算并记录 |
+| `pre_close` | `CNY` | 只有确实需要时声明 |
+| `stock_name` | nullable string | 只有确实需要时声明 |
+
+`price_columns` 请求运行时加载列，`required_fields` 记录策略真实依赖；声明并不保证每行非空。缺失的
+必需字段、错误单位处理和不完整 OHLCV 行必须由运行时诊断，策略不能用别名或静默回退掩盖。
+
+## 类型化参数
+
+在 `strategy_parameter_specs` 中为每个可覆盖参数声明 `type`、`default`，数值参数可声明 `min`/`max`，
+`choice` 参数声明非空 `choices`。`runtime_parameters` 只允许覆盖已声明项。支持的类型为 `bool`、`int`、
+`float`、`str` 和 `choice`。
+
+参数在加载时解析，错误类型、越界、未知覆盖和非法 choice 直接失败；解析结果写入完整合同和
+`contract_hash`。生产参数要按业务量纲圆整后再参与信号计算，不能只在报告层四舍五入。
+
+## Timing、板块与风险
+
+`build_index_timing_signal(index_df)` 和 `build_board_timing_signal(board_df)` 只返回与输入 index 对齐的
+bool Series。`use_index_timing=True` 时必须有 `index_code`；`use_board_timing=True` 时必须有显式
+`board_index_codes`。`require_board_member=True` 是成员过滤，和 board timing 是两个独立开关。
+
+这些过滤只阻止新买入，不会要求策略主动清算现有持仓。timing hook 使用的窗口也必须是因果的；指数和
+板块数据由 runtime reader 提供，不要在策略 hot path 启动 CLI、网络请求或写文件。
+
+`risk_control.enable_nv` / `enable_dd` 启用引擎级新仓位缩放。策略只声明阈值和 ratios，不维护 NAV、
+回撤或持仓状态，也不把风控结果写进标准 signal 列。
+
+## 当前不可直接执行的高级合同
+
+PIT auxiliary、reference series、`position_policy`、`portfolio_construction` 和 target-weight hook 的
+schema、解析器和程序化工具已经存在，但标准 `main.py` session 没有通用 PIT provider，现有 signal engine
+也不消费 position/portfolio/target-weight 语义。声明这些能力会在标准 runtime preflight 中明确失败。
+
+需要这些能力时，先查询 runtime 状态并确认用户要求的是程序化自备输入或独立 engine；不要把
+`--allow-unavailable-runtime` 当成标准回测开关，也不要在普通 TopN 策略中自行实现第二套组合执行。
+
+这些 schema 的字段形状如下，仅用于自备程序化 runtime 或未来独立 engine 的合同设计：
+
+```python
+# PIT auxiliary data: every row needs a real availability timestamp.
+"auxiliary_data_specs": [{
+    "dataset": "fundamental_snapshot",
+    "fields": ["book_to_price"],
+    "key_columns": ["stock_code"],
+    "available_at_column": "available_at",
+    "available_at_output_col": "fundamental_available_at",
+    "join_policy": "asof_backward",  # or "exact"
+    "required": True,
+}],
+
+# Reference series: the runtime supplies a bitemporal series for the symbol.
+"reference_series_specs": [{
+    "name": "benchmark",
+    "symbol": "000300.SH",
+    "fields": ["close"],
+    "output_prefix": "benchmark_",
+    "join_policy": "asof_backward",
+}],
+
+# Engine-owned position policy; no state machine belongs in the strategy.
+"position_policy": {
+    "min_hold_days": 3,
+    "max_hold_days": 60,
+    "stop_loss_return": -0.08,
+    "take_profit_return": 0.20,
+    "trailing_drawdown": -0.10,
+    "cooldown_after_exit_days": 2,
+},
+
+# Use mode="top_n" for the normal signal path. Other modes need a compatible
+# portfolio engine and are not consumed by the standard V1 session.
+"portfolio_construction": {
+    "mode": "fixed_weight",
+    "rebalance_frequency": "daily",
+    "rebalance_dates": [],
+    "cash_buffer": 0.05,
+    "max_single_weight": 0.20,
+    "max_turnover": 0.50,
+    "normalize_weights": True,
+},
+```
+
+当组合 engine 明确支持 target weights 时，`build_target_weights(context)` 接收包含
+`trade_date`、`market_slice`、`previous_weights` 和已解析 `parameters` 的
+`TargetWeightContext`，只返回 `symbol -> non-negative weight` 意图；权重归一化、现金、换手、成交、
+费用和持仓仍归 engine。`position_policy`、非 `top_n` portfolio mode 或该 hook 不能加入本文件的
+标准可执行 showcase，除非对应 runtime capability 已经明确可用。
+
+## 发现与验证命令
+
+```powershell
+python tools/codex_strategy.py fields --configured
+python tools/codex_strategy.py capabilities --runtime v1 --available-only
+python tools/codex_strategy.py capabilities --runtime v1 --id market_rank --json
+python tools/codex_strategy.py scaffold --name <name> --profile <rule|factor|panel> --runtime v1
+python tools/codex_strategy.py check --module strategy_library.generated.<name>
+python tools/codex_strategy.py backtest --module strategy_library.generated.<name> --start-time 20240101 --end-time 20260630
+```
+
+普通策略的固定循环是修改同一个 `strategy_library/generated/<name>.py` 并重复同一条 backtest 命令；先读
+`summary.json`，把运行分类为 Invalid、Unmet 或 Passed。模板/authoring surface 变更必须运行：
+
+```powershell
+python tools/llm_authoring_gate.py
+python tools/perf_smoke.py --quick
+python tools/verify_changed.py
+```
+
+## Showcase 导航
+
+`capability_showcase.py` 的代码对应关系如下：
+
+- `STRATEGY_META`：panel、`feature_scope="stock"`、额外字段、TopN、三组 rank、两组 breadth、passthrough、
+  三组 cross-section transform、类型化参数和 timing/risk 开关。
+- `feature_engine()`：股票内 grouped momentum、trend、volatility、volume、amount 和 prior-high 特征。
+- `market_feature_sources()`：只生成因果 `mf_*` 源列，不做日内横截面聚合。
+- `_compute_panel_features()`：一次完整 panel feature 调用。
+- `_compute_panel_signals()`：消费框架注入的 rank、aggregate、passthrough 和 transform，生成 raw intent
+  与有限的 TopN priority。
+- `build_index_timing_signal()` / `build_board_timing_signal()`：完整 timing hook 形状，默认关闭以保持
+  本地 fixture 自包含。
+- `Strategy`：只通过 `strategies.api` 装配 `FeatureBatch` / `SignalBatch` 和 timing wrapper。
+
+如果策略只需要普通 OHLCV，不要把 showcase 中的全部开关照搬进去；如果策略需要高级能力，则应从这里
+复制完整 wiring，再删除不需要的声明和公式，保持 metadata、输入列、输出列与实际使用一致。

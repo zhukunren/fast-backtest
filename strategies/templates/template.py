@@ -136,6 +136,7 @@ from strategies.api import (
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
     "execution_mode": "panel",
+    "feature_scope": "stock",
     "name": "template_rule_first_topn",
     "hypothesis": "Rule-based trend, momentum, liquidity, and risk filters can produce auditable TopN candidates.",
     "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume"],

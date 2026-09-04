@@ -1,63 +1,94 @@
-# Strategy Templates
+# 策略模板与完整参考
 
-`iterative_template.py` 是唯一默认作者入口。普通策略只维护一个活动策略文件，固定条件运行回测，
-先读 `summary.json`，无效则修复、有效但未达标则继续，全部目标达标后立即停止。capability、scaffold
-和独立 draft check 都是按需工具，不是开始策略研究的前置步骤。
+本目录同时服务于两种目的：给 Codex 提供稳定的作者入口，以及提供覆盖框架能力的可执行参考。普通策略
+默认从 `iterative_template.py` 开始；需要了解完整装配方式时，先读
+`FRAMEWORK_CAPABILITIES.md`，再读 `capability_showcase.py`。后者是完整的 `REFERENCE_ONLY` 参考策略，
+不是最小示例，也不是要求所有策略照抄的固定因子。
 
-## 文件角色
+## 阅读顺序
 
-- `iterative_template.py`：中性、可运行的默认起点。作者编辑一次接收完整 panel 的公式，类式公共
-  hook 通过 batch helper 返回 panel-native 数组合同。
-- `guardrails.py`：固定排序和原始意图校验边界；普通策略不复制或改写该实现。
-- `template.py`、`factor_template.py`、`examples/`：标有 `REFERENCE_ONLY` 的公式型参考和回归夹具，
-  不是默认起点。文件中的公式、日期和章节边界都不是策略约束。
-- `AI_STRATEGY_CONTRACT.md`：需要完整合同细节时再读取。
+1. `FRAMEWORK_CAPABILITIES.md`：面向 agent 的能力地图、生命周期、输入/输出所有权、并行条件和标准
+   runtime 边界。
+2. `capability_showcase.py`：把标准 V1 可执行的多项能力接在同一个 panel 策略中的完整代码参考。
+3. `iterative_template.py`：唯一默认作者入口，适合复制到
+   `strategy_library/generated/<name>.py` 后持续迭代。
+4. `AI_STRATEGY_CONTRACT.md`：需要逐项核对公共 API 与禁止行为时使用。
+5. `strategies/API.md`：当前唯一公共策略合同；框架实现模块不属于稳定作者 API。
 
-## 三种作者 profile、一个执行合同
+## 模块角色
 
-`curve` / `assess` 的执行合同始终是 panel-native：
+- `iterative_template.py`：中性、可运行的默认起点。作者在一次完整 panel DataFrame 上编写因果公式，
+  batch helper 将结果投影为 panel-native 数组；它刻意不打开所有可选能力。
+- `capability_showcase.py`：完整能力展示。它实际配置类型化参数、额外字段、股票内 rolling/shift、
+  市场 rank、市场 breadth、passthrough、横截面变换、TopN 优先级和 timing hook，并在代码与 metadata
+  中说明引擎所有权和关闭的高级开关。
+- `template.py`、`factor_template.py`：带公式的规则/因子参考和回归夹具，均为 `REFERENCE_ONLY`。
+- `examples/`：按能力拆开的回归夹具。`minimal_momentum.py` 保留用于测试，不是 agent 的完整作者示例。
+- `guardrails.py`：固定的原始信号与排序校验边界，策略不复制、不修改。
 
-- `rule` / `factor`：特征、条件和优先级在一次完整 panel DataFrame 上编写；先按
-  `stock_code`, `trade_date` 做稳定排序，再用 grouped `rolling`/`shift`/`pct_change`，并恢复
-  原始行序。`compute_feature_batch()` / `compute_signal_batch()` 各只调用公式一次。需要市场
-  rank/breadth 时，由同一个 panel 公式产生因果源列，框架随后按交易日聚合或排名。
-- 专家 full-panel 路径：只在确实需要整市场向量化或跨股票计算时使用 `scaffold --profile panel`，
-  直接实现 `compute_features(PanelView) -> FeatureBatch` 和
-  `compute_signals(PanelView) -> SignalBatch`。
+## 一个执行合同
 
-三种 profile 都可以自由增加因果指标、函数、类、模型和 `strategies.api` 公共工具。profile 决定
-作者输入形状和装配方式，不是算法、代码体积或复杂度白名单；最终都进入同一 panel-native 执行链。
-
-## 执行合同
-
-策略必须在 `STRATEGY_META["execution_mode"]` 中明确选择模式：
-
-- `panel`：对外提供 `compute_features(panel)` 和 `compute_signals(panel)`，分别返回
-  `FeatureBatch` 和 `SignalBatch`；这是 `curve` / `assess` 的唯一信号入口。
-- `single`：提供 `build_single_signals(frame)`，只用于单票运行。
-- `fixed_rebalance`：使用声明式目标权重配置；当前 V1 不调用策略 `build_target_weights()` hook。
-
-panel 阶段顺序固定为：
+`curve` / `assess` 始终使用完整 panel 的同一条执行链：
 
 ```text
-读取并 seal PricePanel -> compute_features -> 声明的市场 rank/breadth ->
-横截面变换 -> compute_signals -> 框架 finalization/预检/TopN -> 组合处理
+sealed PricePanel
+-> declared PIT/reference inputs (when a compatible runtime supplies them)
+-> compute_features(PanelView) -> FeatureBatch
+-> market ranks and date aggregates
+-> cross_section_transform_specs
+-> compute_signals(PanelView) -> SignalBatch
+-> finalization, tradability, TopN, portfolio, broker and NAV
 ```
 
-标准 panel 公式必须保持输入 frame 的键、行序和原始 OHLCV。panel hook 返回的每个数组必须与 sealed
-panel 等长，不得覆盖键、OHLCV 或框架列，也不得共享可写的基础存储。策略只产生 raw buy/sell
-意图；窗口、择时、冲突、T+1、可成交预检、TopN 和最终信号均由框架处理。缺少输入或 hook 时直接
-失败，不回退到另一条路径。
+`rule` / `factor` profile 通过 `compute_feature_batch()` 和 `compute_signal_batch()` 组织 DataFrame 公式；
+专家 `panel` profile 直接返回 `FeatureBatch` / `SignalBatch`。两种 profile 进入同一个 runtime，不拆成
+逐股信号路径。
 
-## 按需发现
+## feature_scope
+
+panel 策略应显式声明 `STRATEGY_META["feature_scope"]`：
+
+| 值 | feature 阶段允许读取的状态 | 大 panel 行为 | 验证重点 |
+| --- | --- | --- | --- |
+| `"stock"` | 当前股票自身的完整历史 | 可按股票边界分区；每个 worker 保留该股票的全部历史 | 完整 panel、prefix causality、单股特征隔离 |
+| `"cross_section"` | 完整 panel 的横截面状态 | 不做股票特征分区，顺序执行 | 完整 panel、prefix causality、横截面合同 |
+
+`feature_scope="stock"` 并不禁止后续的市场 rank、breadth 或声明式横截面变换；这些阶段会在所有股票
+特征合并后由框架执行。只有 feature 本身需要跨股票状态时才选择
+`feature_scope="cross_section"`。scope 不改变 hook 签名，也不改变键、行序、OHLCV 或 raw signal 合同。
+
+## 能力选择
+
+完整 wiring 见 `capability_showcase.py`。选择能力时遵循以下边界：
+
+- 普通股票内指标只需 grouped `rolling` / `shift` / `pct_change`，无需先查询 capability。
+- 同日横截面排名使用 `use_market_features=True` + `market_rank_specs`；日期宽度、均值、计数等使用
+  `market_aggregate_specs`。源列必须由完整 panel feature hook 产生，不能在股票内公式中伪造 rank。
+- `market_feature_passthrough_cols` 只注入作者生成的源列，不会单独激活市场特征层。
+- `cross_section_transform_specs` 支持 `rank`、`pct_rank`、`winsorize`、`zscore`、
+  `winsorized_zscore` 和带 `exposure_cols` 的 `neutralize`。
+- `use_index_timing`、`use_board_timing`、`require_board_member` 只影响新买入；板块 timing 仍需显式
+  `board_index_codes`，现有持仓由引擎管理。
+- `risk_control` 是引擎级新仓位缩放；策略不要实现现金、持仓或净值状态。
+- PIT/reference、position policy、portfolio construction 和 target weights 的合同已存在，但当前标准
+  V1 session 对相应执行能力 fail closed；不要在可执行 showcase 中伪装为已接通。
+
+## Agent 工作流
+
+1. 读取本页、`FRAMEWORK_CAPABILITIES.md` 和 `strategies/API.md`；按假设从完整 showcase 选择需要的
+   wiring，而不是从最小夹具推断框架能力。
+2. 复制 `iterative_template.py` 到唯一活动的
+   `strategy_library/generated/<name>.py`，或按明确理由使用 `scaffold --profile panel`。
+3. 只在需要额外字段、市场、择时、板块、PIT、横截面或组合能力时查询注册表；声明输入后缺失数据应
+   直接失败，不依赖静默降级。
+4. 固定回测窗口、数据、股票池、费用和目标，反复运行同一条 backtest 命令；先读
+   `summary.json`，无效就修复合同，有效但未达标就继续修改同一文件。
 
 ```powershell
 python tools/codex_strategy.py fields --configured
 python tools/codex_strategy.py capabilities --runtime v1 --available-only
-python tools/codex_strategy.py capabilities --runtime v1 --id <capability> --json
-python tools/codex_strategy.py scaffold --name <name> --profile <rule|factor|panel> --runtime v1
+python tools/codex_strategy.py backtest --module strategy_library.generated.<name> --start-time 20240101 --end-time 20260630
 ```
 
-只有确实需要横截面、择时、额外字段、PIT 数据或组合扩展时才查询对应能力。标准 V1 不可用的
-能力默认不能 scaffold；`--allow-unavailable-runtime` 只用于 schema 或自备程序化 runtime 工作，
-生成源码不表示它能在标准 V1 session 回测。
+`check`、`scaffold` 和 capability 查询是按需工具，不是普通 OHLCV 策略回测的前置条件。完整 authoring
+验证由 `python tools/llm_authoring_gate.py` 统一覆盖。
