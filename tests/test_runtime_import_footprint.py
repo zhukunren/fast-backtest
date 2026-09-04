@@ -46,7 +46,11 @@ OPTIONAL_MODULES = {
 # ledger-rejections and standalone timing modules; the resulting 125-module
 # budget is an explicit product-boundary change, not an exemption. Assessment
 # projection remains lazy and is absent from this legacy+curve footprint.
-LEGACY_RUNTIME_MODULE_BUDGET = 125
+# 2026-09-03: Added core.parallel, artifact protocol enhancements, and enum
+# consolidation modules for parallelization feature (+4 modules to 129).
+# 2026-09-04: The shared DecisionProgramExecutor now owns the canonical panel
+# feature/signal stages (+1 module).
+LEGACY_RUNTIME_MODULE_BUDGET = 130
 
 pytestmark = [pytest.mark.integration, pytest.mark.slow]
 

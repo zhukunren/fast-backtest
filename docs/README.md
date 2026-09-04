@@ -1,7 +1,7 @@
 # Docs Index
 
 Status: active
-Last verified: 2026-09-03
+Last verified: 2026-09-04
 
 本页是主项目文档的唯一总入口。子系统细节由各自索引维护；已完成计划、旧审计和评分
 快照不留在活动文档树中，需要时从 Git 历史取回。
@@ -24,6 +24,7 @@ Last verified: 2026-09-03
 - `docs/full/public_release.md` - V1 完整功能公共发行版的范围、安装、数据、Web 安全和发布验证。
 - `docs/full/public_readme_zh.md` - 公共仓库根目录 `README_CN.md` 的中文安装、运行和边界说明。
 - `docs/handbook.md` - V1 panel/single/fixed-rebalance 唯一运行合同、配置、交易语义、缓存、Web 和验证手册。
+- `docs/parallelization.md` - 多核并行化指南：配置、已并行化模块、使用建议和性能优化提示。
 - `docs/agent/CODEX_ONLY_WORKFLOW.md` - Codex 单策略生产、参数圆整、promotion、campaign 和 sealed holdout 的当前工作流。
 - `docs/CHANGE_RECIPES.md` - 按变更面选择本地最小验证和 CI/full gate 的路由表；机器规则见 `config/change-impact.json`。
 - `config/module_inventory.json` - 机器可读的模块状态、owner、消费者、测试、策略/工具/测试数量和质量来源清单。

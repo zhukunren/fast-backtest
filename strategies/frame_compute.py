@@ -7,7 +7,8 @@ boundaries with grouped operations.
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import contextmanager
 
 import numpy as np
 import pandas as pd
@@ -25,10 +26,34 @@ from core.constants import (
     SIGNAL_COLS_ALL,
 )
 from core.exceptions import StrategyError
+from core.invariants import PANEL_SORTED_ATTR
 from strategies.signals import coerce_signal_bool_array
 
 
 FrameBuilder = Callable[[pd.DataFrame], object]
+
+
+@contextmanager
+def _isolated_builder_frame(source: pd.DataFrame) -> Iterator[pd.DataFrame]:
+    """Yield an isolated formula input without eagerly copying all blocks.
+
+    Panel columns can contain millions of rows.  A deep copy before every
+    formula invocation can briefly require another full-size consolidated
+    block, which is both slow and likely to exhaust memory.  Pandas' copy-on-
+    write mode gives the builder the same isolation contract while copying
+    only columns that it actually mutates.
+    """
+    try:
+        pd.get_option("mode.copy_on_write")
+    except (KeyError, ValueError):
+        # Keep compatibility with pandas builds that do not expose the option.
+        yield source.copy(deep=True)
+        return
+    # The option must remain active while the builder runs.  Enabling it only
+    # while creating the shallow frame would allow a later in-place assignment
+    # to mutate the panel-backed arrays.
+    with pd.option_context("mode.copy_on_write", True):
+        yield source.copy(deep=False)
 
 
 def frame_from_view(
@@ -40,10 +65,15 @@ def frame_from_view(
     missing = sorted(set(names) - set(panel.column_names), key=str.casefold)
     if missing:
         raise StrategyError(f"strategy frame input is missing columns: {missing}")
-    return pd.DataFrame(
+    frame = pd.DataFrame(
         {name: panel.column(name) for name in names},
         copy=False,
     )
+    # PricePanel is sealed in canonical stock/date order.  Preserve that
+    # fact for formula helpers so they do not repeat a full-panel sort (which
+    # can allocate hundreds of MiB for multi-million-row backtests).
+    frame.attrs[PANEL_SORTED_ATTR] = True
+    return frame
 
 
 def _framework_output_columns(meta: Mapping[str, object]) -> frozenset[str]:
@@ -63,6 +93,23 @@ def _framework_output_columns(meta: Mapping[str, object]) -> frozenset[str]:
     return frozenset(name for name in output if name)
 
 
+def _with_default_index(frame: pd.DataFrame) -> pd.DataFrame:
+    """Normalize an output index without copying all data blocks."""
+    index = frame.index
+    if (
+        isinstance(index, pd.RangeIndex)
+        and index.start == 0
+        and index.step == 1
+        and index.stop == len(frame)
+    ):
+        return frame
+    # A shallow frame plus index replacement preserves positional semantics
+    # while avoiding the eager block consolidation performed by reset_index.
+    out = frame.copy(deep=False)
+    out.index = pd.RangeIndex(len(out))
+    return out
+
+
 def _validate_result_alignment(
     source: pd.DataFrame,
     result: object,
@@ -75,8 +122,8 @@ def _validate_result_alignment(
         raise StrategyError(
             f"{stage} formula must preserve row count ({len(source)} vs {len(result)})"
         )
-    normalized = result.reset_index(drop=True)
-    source = source.reset_index(drop=True)
+    normalized = _with_default_index(result)
+    source = _with_default_index(source)
     missing_keys = sorted(
         {COL_TRADE_DATE, COL_STOCK_CODE} - set(normalized.columns),
         key=str.casefold,
@@ -100,11 +147,22 @@ def _feature_columns(
     *,
     forbidden: frozenset[str],
 ) -> dict[str, np.ndarray]:
-    return {
-        str(name): result[name].to_numpy(copy=False)
-        for name in result.columns
-        if name not in source.columns and name not in forbidden
-    }
+    source_arrays = [source[name].to_numpy(copy=False) for name in source.columns]
+    extracted: dict[str, np.ndarray] = {}
+    for name in result.columns:
+        if name in source.columns or name in forbidden:
+            continue
+        values = result[name].to_numpy(copy=False)
+        # A formula may expose an alias (for example ``out["b"] = out["a"]``)
+        # or return an input column under a new name.  Detach only those
+        # aliases; ordinary independent columns stay zero-copy.
+        shared = any(np.shares_memory(values, base) for base in source_arrays)
+        if not shared:
+            shared = any(np.shares_memory(values, prior) for prior in extracted.values())
+        if shared:
+            values = np.array(values, copy=True)
+        extracted[str(name)] = values
+    return extracted
 
 
 def _signal_result(
@@ -185,11 +243,9 @@ def compute_feature_batch(
 ) -> FeatureBatch:
     """Build aligned feature columns from one complete panel invocation."""
     source = frame_from_view(panel, columns=input_columns)
-    result = _validate_result_alignment(
-        source,
-        builder(source.copy(deep=True)),
-        stage="compute_features",
-    )
+    with _isolated_builder_frame(source) as isolated:
+        built = builder(isolated)
+    result = _validate_result_alignment(source, built, stage="compute_features")
     return FeatureBatch(
         columns=_feature_columns(
             source,
@@ -207,15 +263,21 @@ def compute_signal_batch(
 ) -> SignalBatch:
     """Build aligned signal arrays from one complete panel invocation."""
     source = frame_from_view(panel, columns=input_columns)
-    result, buy_source, sell_source = _signal_result(
-        source,
-        builder(source.copy(deep=True)),
-    )
+    with _isolated_builder_frame(source) as isolated:
+        built = builder(isolated)
+    result, buy_source, sell_source = _signal_result(source, built)
     buy_raw, sell_raw = _coerce_raw_signals(result, buy_source, sell_source)
+    # Signal masks are small relative to the panel and must never retain a
+    # view into a panel/base column after the builder context has exited.
+    buy_raw = np.array(buy_raw, dtype=bool, copy=True)
+    sell_raw = np.array(sell_raw, dtype=bool, copy=True)
     columns = {
-        str(name): result[name].to_numpy(copy=False)
-        for name in result.columns
-        if name not in source.columns and name not in SIGNAL_COLS_ALL
+        str(name): values
+        for name, values in _feature_columns(
+            source,
+            result,
+            forbidden=frozenset(SIGNAL_COLS_ALL),
+        ).items()
     }
     return SignalBatch(
         buy_raw=buy_raw,

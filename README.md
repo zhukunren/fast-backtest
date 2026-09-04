@@ -67,6 +67,11 @@ python tests\test_offline_smoke.py
 python main.py
 ```
 
+单次大 Panel 回测可通过 `N_JOBS` 启用股票分区级特征并行。先用 `N_JOBS=1` 固定结果，
+再从 `N_JOBS=2` 或 `4` 开始测量；`N_JOBS=24` 只有在内存足够且实测有收益时才建议使用。
+市场聚合、组合分配、broker、风险和净值仍保持完整 panel/交易日顺序执行，详见
+[`docs/parallelization.md`](docs/parallelization.md)。
+
 **启动 Web**
 
 ```powershell
@@ -360,9 +365,10 @@ python tools\smoke_full_public_repo.py
 
 **性能基准**
 
-当前性能验证统一使用 `tools/perf_smoke.py`、`tools/hotpath_smoke.py`、
-`tools/profile_backtest.py` 和 `tools/benchmark_quant_runtime.py`。历史 panel-native 配对报告和冻结输入
-仍保留在 `output/` 或外部发布归档中，但对应的临时 runner 已从当前源码移除，不再作为日常命令维护。
+当前 canonical 性能验证统一使用 `tools/perf_smoke.py`、`tools/hotpath_smoke.py`、
+`tools/profile_backtest.py` 和 `tools/benchmark_quant_runtime.py`；`tools/benchmark_parallel.py` 与
+`tools/benchmark_codex_strategy.py` 用于可选的单次 Panel 并行 A/B 测量。历史 panel-native 配对报告和
+冻结输入仍保留在 `output/` 或外部发布归档中，对应的旧 runner 不再作为日常命令维护。
 
 ## 研究可复现性
 
@@ -398,10 +404,10 @@ main.py → app/ → backtest/orchestration/ → engines/ → result/
 - `strategy_library/`：具体策略（builtin/generated/custom/validated）
 - `data/`：行情读取器、交易日历、panel 快照
 - `web/`：Flask 后端 + Vue 3 前端
-- `tools/`：107 个 Python 工具（验证、基准、authoring、研究证据）
+- `tools/`：109 个 Python 工具（验证、基准、authoring、研究证据）
 
 **设计原则**
-- 性能优先：panel 一次密封，数组传递，惰性导入，125 模块预算（WP-46/47 owner split 后精确棘轮）
+- 性能优先：panel 一次密封，数组传递，惰性导入，130 模块预算（WP-46/47 owner split 后精确棘轮）
 - 确定性：排序文件列表、稳定 DataFrame 顺序、SHA-256 验证
 - 不可变性：密封 panel、冻结快照、原子 generation 发布
 - 显式合约：类型化 decision/payload、静态引擎注册表、无反射 accessor
@@ -413,7 +419,7 @@ main.py → app/ → backtest/orchestration/ → engines/ → result/
 - **策略 API**：`strategies/API.md`（公共合同、生命周期、能力）
 - **变更路由**：`docs/CHANGE_RECIPES.md`（变更 → 验证映射）
 - **产品边界**：`docs/PRODUCT_BOUNDARY.md`
-- **工具索引**：`tools/INDEX.md`（107 个 Python 文件分类）
+- **工具索引**：`tools/INDEX.md`（109 个 Python 文件分类）
 - **论文材料**：`docs/paper_submission/README.md`
 - **ESWA V4 实验协议**：`docs/paper_submission/ESWA_EXECUTABLE_PROTOCOL.md`
 

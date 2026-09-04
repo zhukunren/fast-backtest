@@ -21,11 +21,11 @@ def test_module_inventory_matches_current_workspace() -> None:
     payload = audit_inventory(DEFAULT_INVENTORY, root=ROOT)
 
     assert payload["ok"], payload["failures"]
-    assert payload["counts"]["tools"]["python_files"] == 107
-    assert payload["counts"]["tools"]["direct_entrypoints"] == 62
+    assert payload["counts"]["tools"]["python_files"] == 109
+    assert payload["counts"]["tools"]["direct_entrypoints"] == 64
     assert payload["counts"]["tools"]["internal_modules"] == 45
     assert payload["counts"]["strategies"]["loaded_owners"] == 75
-    assert payload["counts"]["tests"]["python_files"] == 309
+    assert payload["counts"]["tests"]["python_files"] == 312
 
 
 def test_module_inventory_rejects_missing_owner(tmp_path: Path) -> None:

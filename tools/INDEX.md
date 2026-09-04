@@ -1,9 +1,9 @@
 # 工具索引
 
 Status: active  
-Last verified: 2026-09-03
+Last verified: 2026-09-04
 
-本页覆盖 107 个 Python 文件：62 个可直接执行入口和 45 个内部模块，包含因子研究、性能、数据维护、研究证据和质量门禁工具。
+本页覆盖 109 个 Python 文件：64 个可直接执行入口和 45 个内部模块，包含因子研究、性能、数据维护、研究证据和质量门禁工具。
 详细参数、协议说明和常用命令见 [`tools/README.md`](README.md)；具体参数以脚本的 `--help`
 为准。
 
@@ -110,6 +110,8 @@ Last verified: 2026-09-03
 
 | 工具 | 类型 | 用途 |
 | --- | --- | --- |
+| [`benchmark_codex_strategy.py`](benchmark_codex_strategy.py) | 基准 | 比较单策略股票特征分区并行与顺序执行 |
+| [`benchmark_parallel.py`](benchmark_parallel.py) | 基准 | 测量不同 `n_jobs` 的 Panel 分区并行耗时 |
 | [`benchmark_quant_runtime.py`](benchmark_quant_runtime.py) | 候选入口 | synthetic factor workload；只报告 candidate，不更新 canonical baseline |
 | [`hotpath_smoke.py`](hotpath_smoke.py) | 门禁 | 价格切片、缓存和 Parquet L2 热路径基线 |
 | [`perf_smoke.py`](perf_smoke.py) | 门禁 | token-free 本地价格回测耗时和进程树峰值内存基线 |

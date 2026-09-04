@@ -185,9 +185,8 @@ class SignalDecisionPipeline:
                 ctx=self.ctx,
             )
         self.timer.add_many(getattr(batch, "stage_timings_sec", None))
-        # S9: Verify DecisionProgramExecutor is used in engine_batch._apply_strategy_panel_stages
-        # The executor is now integrated via engine_batch -> DecisionProgramExecutor
-        # This ensures all panel execution goes through the typed decision program path
+        # Panel execution is owned by engine_batch and delegates feature,
+        # market-stage, and signal work to the typed DecisionProgramExecutor.
         self._ensure_index_timing(batch)
         board_keep = self._board_keep_mask(batch)
         trade_days = self._trade_days()

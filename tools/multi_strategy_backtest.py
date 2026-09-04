@@ -1,12 +1,15 @@
 """用途:
-- 以独立子进程顺序回测多个策略模块，并把结果增量写入 `summary.csv` / `checkpoint.json`。
+- 以独立子进程并行回测多个策略模块，并把结果增量写入 `summary.csv` / `checkpoint.json`。
 - 默认扫描 `strategy_library/generated`；每个策略有独立 wall-clock timeout，超时后清理进程树并继续。
+- 支持多核并行执行（n_jobs > 1）或顺序执行（n_jobs = 1，用于调试）。
 
 用法:
 - 回测默认目录：`python tools/multi_strategy_backtest.py`
 - 指定目录并保留中间产物：`python tools/multi_strategy_backtest.py --dir strategy_library/custom --keep-artifacts`
 - 指定输出目录：`python tools/multi_strategy_backtest.py --output-dir output/tools/multi_strategy/manual`
-- 指定单策略超时：`python tools/multi_strategy_backtest.py --timeout-sec 900`"""
+- 指定单策略超时：`python tools/multi_strategy_backtest.py --timeout-sec 900`
+- 使用24核并行：`python tools/multi_strategy_backtest.py --n-jobs 24`
+- 顺序执行（调试）：`python tools/multi_strategy_backtest.py --n-jobs 1`"""
 from __future__ import annotations
 
 import argparse
@@ -123,6 +126,7 @@ class BatchCliOptions:
     strategy_dir: Path | None
     targets: tuple[str, ...]
     timeout_sec: float
+    n_jobs: int
 
 
 class _NullLogger:
@@ -1009,6 +1013,7 @@ def _run_strategy_subprocess(
     artifact_policy: str,
     timeout_sec: float,
     result_dir: Path,
+    child_n_jobs: int | None = None,
 ) -> StrategyResult:
     result_dir.mkdir(parents=True, exist_ok=True)
     result_path = result_dir / f"{_module_slug(module)}.json"
@@ -1029,6 +1034,12 @@ def _run_strategy_subprocess(
         command.append("--child-keep-artifacts")
     env = os.environ.copy()
     env["PYTHONUNBUFFERED"] = "1"
+    if child_n_jobs is not None:
+        # An outer strategy pool already owns the requested cores.  Prevent a
+        # child panel run from creating another pool and multiplying memory/
+        # CPU pressure.  Keep both names aligned for older launchers.
+        env["N_JOBS"] = str(int(child_n_jobs))
+        env["BACKTEST_N_JOBS"] = str(int(child_n_jobs))
     process = subprocess.Popen(
         command,
         cwd=str(ROOT),
@@ -1110,6 +1121,46 @@ def _run_strategy_targets(
     result_dir: Path,
     summary_writer: SummaryCsvWriter,
     checkpoint_path: Path,
+    n_jobs: int = 1,
+) -> list[StrategyResult]:
+    """Run targets in parallel (n_jobs > 1) or sequentially (n_jobs = 1)."""
+    if n_jobs == 1:
+        # Sequential execution (original behavior for backward compatibility)
+        return _run_strategy_targets_sequential(
+            targets,
+            output_root=output_root,
+            keep_artifacts=keep_artifacts,
+            artifact_policy=artifact_policy,
+            timeout_sec=timeout_sec,
+            result_dir=result_dir,
+            summary_writer=summary_writer,
+            checkpoint_path=checkpoint_path,
+        )
+    else:
+        # Parallel execution using joblib
+        return _run_strategy_targets_parallel(
+            targets,
+            output_root=output_root,
+            keep_artifacts=keep_artifacts,
+            artifact_policy=artifact_policy,
+            timeout_sec=timeout_sec,
+            result_dir=result_dir,
+            summary_writer=summary_writer,
+            checkpoint_path=checkpoint_path,
+            n_jobs=n_jobs,
+        )
+
+
+def _run_strategy_targets_sequential(
+    targets: list[str],
+    *,
+    output_root: Path,
+    keep_artifacts: bool,
+    artifact_policy: str,
+    timeout_sec: float,
+    result_dir: Path,
+    summary_writer: SummaryCsvWriter,
+    checkpoint_path: Path,
 ) -> list[StrategyResult]:
     """Run sorted targets one at a time and persist each result immediately."""
     results: list[StrategyResult] = []
@@ -1148,16 +1199,85 @@ def _run_strategy_targets(
     return results
 
 
+def _run_strategy_targets_parallel(
+    targets: list[str],
+    *,
+    output_root: Path,
+    keep_artifacts: bool,
+    artifact_policy: str,
+    timeout_sec: float,
+    result_dir: Path,
+    summary_writer: SummaryCsvWriter,
+    checkpoint_path: Path,
+    n_jobs: int,
+) -> list[StrategyResult]:
+    """Run targets in parallel using joblib and write results as they complete."""
+    from core.parallel import parallel_apply
+
+    results: list[StrategyResult] = []
+
+    def run_single(module: str) -> StrategyResult:
+        return _run_strategy_subprocess(
+            module,
+            output_root=output_root,
+            keep_artifacts=keep_artifacts,
+            artifact_policy=artifact_policy,
+            timeout_sec=timeout_sec,
+            result_dir=result_dir,
+            child_n_jobs=1,
+        )
+
+    try:
+        # Run strategies in parallel
+        parallel_results = parallel_apply(
+            func=run_single,
+            items=targets,
+            n_jobs=n_jobs,
+            desc="Backtesting strategies",
+            backend="loky",
+            verbose=0,
+        )
+
+        # Write all results after parallel execution completes
+        for result in parallel_results:
+            result.checkpoint_path = checkpoint_path
+            results.append(result)
+            summary_writer.write(result)
+
+        _write_batch_checkpoint(
+            checkpoint_path,
+            targets=targets,
+            results=results,
+            status="running",
+            timeout_sec=timeout_sec,
+        )
+
+    except KeyboardInterrupt:
+        _terminate_active_processes()
+        _write_batch_checkpoint(
+            checkpoint_path,
+            targets=targets,
+            results=results,
+            status="interrupted",
+            timeout_sec=timeout_sec,
+        )
+        raise
+
+    return results
+
+
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="批量顺序回测多个策略模块，并把结果汇总到 `summary.csv`。",
+        description="批量并行/顺序回测多个策略模块，并把结果汇总到 `summary.csv`。",
         formatter_class=argparse.RawTextHelpFormatter,
         epilog=(
             "示例:\n"
             "  python tools/multi_strategy_backtest.py\n"
             "  python tools/multi_strategy_backtest.py --dir strategy_library/custom --keep-artifacts\n"
             "  python tools/multi_strategy_backtest.py --output-dir output/tools/multi_strategy/manual\n"
-            "  python tools/multi_strategy_backtest.py --timeout-sec 1800"
+            "  python tools/multi_strategy_backtest.py --timeout-sec 1800\n"
+            "  python tools/multi_strategy_backtest.py --n-jobs 24  # 使用24核并行\n"
+            "  python tools/multi_strategy_backtest.py --n-jobs 1   # 顺序执行（调试）"
         ),
     )
     parser.add_argument(
@@ -1172,6 +1292,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
         type=float,
         default=None,
         help="单策略 wall-clock 超时秒数；0 表示不设超时，默认读取 MULTI_STRATEGY_TIMEOUT_SEC 或 1800。",
+    )
+    parser.add_argument(
+        "--n-jobs",
+        type=int,
+        default=None,
+        help="并行任务数；1=顺序执行（调试），>1=并行执行，-1=使用所有核心。默认读取 N_JOBS 环境变量或 1。",
     )
     keep_group = parser.add_mutually_exclusive_group()
     keep_group.add_argument("--keep-artifacts", action="store_true", default=False, help="保留每个策略的中间产物目录。")
@@ -1213,12 +1339,23 @@ def _parse_cli_options(argv: List[str]) -> BatchCliOptions:
     if not math.isfinite(timeout_sec) or timeout_sec < 0:
         raise ValueError("--timeout-sec must be a finite number >= 0")
 
+    n_jobs_raw = ns.n_jobs
+    if n_jobs_raw is None:
+        env_n_jobs = os.environ.get("N_JOBS", "").strip()
+        if not env_n_jobs:
+            env_n_jobs = os.environ.get("BACKTEST_N_JOBS", "1").strip()
+        n_jobs_raw = int(env_n_jobs or 1)
+    n_jobs = int(n_jobs_raw)
+    if n_jobs == 0 or n_jobs < -1:
+        raise ValueError("--n-jobs must be >= 1 or -1 (use all cores)")
+
     return BatchCliOptions(
         output_dir=output_dir,
         keep_artifacts=keep_artifacts,
         strategy_dir=strategy_dir,
         targets=tuple(targets),
         timeout_sec=timeout_sec,
+        n_jobs=n_jobs,
     )
 
 
@@ -1312,6 +1449,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 result_dir=child_result_dir,
                 summary_writer=summary_writer,
                 checkpoint_path=checkpoint_path,
+                n_jobs=cli.n_jobs,
             )
         _write_batch_checkpoint(
             checkpoint_path,

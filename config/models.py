@@ -65,6 +65,9 @@ class PerformanceConfig:
     debug_stock_list: bool
     state_machine_jit: bool
     net_value_jit: bool
+    n_jobs: int = 1
+    parallel_partition_threshold: int = 100_000
+    parallel_partition_max: int = 32
 
 
 @dataclass(frozen=True)

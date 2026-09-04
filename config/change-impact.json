@@ -155,6 +155,7 @@
         "tools/update_data_storage.py",
         "tools/run_static_allocation_backtest.py",
         "tools/profile_backtest.py",
+        "tools/multi_strategy_backtest.py",
         "runtime_lifecycle/**",
         "trading/**"
       ],
@@ -266,6 +267,8 @@
         "tools/smoke_full_public_repo.py",
         "tools/factor_research_gate.py",
         "tools/benchmark_quant_runtime.py",
+        "tools/benchmark_parallel.py",
+        "tools/benchmark_codex_strategy.py",
         "tools/benchmark_v1_*.py",
         "tools/v1_d4_*.py",
         "tools/paper_experiments/**",

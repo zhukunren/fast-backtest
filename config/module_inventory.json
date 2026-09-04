@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "inventory_date": "2026-09-03",
+  "inventory_date": "2026-09-04",
   "status_values": [
     "core",
     "optional",
@@ -211,8 +211,8 @@
   ],
   "counts": {
     "tools": {
-      "python_files": 107,
-      "direct_entrypoints": 62,
+      "python_files": 109,
+      "direct_entrypoints": 64,
       "internal_modules": 45
     },
     "strategies": {
@@ -223,13 +223,13 @@
       "web_owners": 27
     },
     "tests": {
-      "python_files": 309,
-      "root_tests": 271,
+      "python_files": 312,
+      "root_tests": 274,
       "web_tests": 38
     }
   },
   "public_surface_metrics": {
-    "public_cli_count": 31,
+    "public_cli_count": 33,
     "route_declaration_count": 49,
     "route_declarations_by_file": {
       "web/admin_routes.py": 7,
@@ -270,6 +270,8 @@
     "categories": {
       "public": [
         "tools/archive_research_evidence.py",
+        "tools/benchmark_codex_strategy.py",
+        "tools/benchmark_parallel.py",
         "tools/benchmark_quant_runtime.py",
         "tools/build_panel_parquet.py",
         "tools/build_summary_table.py",

@@ -42,7 +42,8 @@ class DecisionProgramExecutor:
         if enabled:
             self.timings[name] = self.timings.get(name, 0.0) + (time.perf_counter() - started)
 
-    def execute(self, panel: PricePanel) -> DecisionProgramExecutionResult:
+    def compute_features(self, panel: PricePanel) -> ColumnStore:
+        """Compute and register only stock-local feature columns."""
         if panel is None:
             raise DataValidationError("decision program execution requires a sealed PricePanel")
         store = ColumnStore(panel)
@@ -60,6 +61,19 @@ class DecisionProgramExecutor:
             name="batch_panel_build_features",
             started=started,
         )
+        return store
+
+    def execute_signal_stage(
+        self,
+        panel: PricePanel,
+        store: ColumnStore,
+    ) -> DecisionProgramExecutionResult:
+        """Apply full-panel stages and generate raw signals from features."""
+        if panel is None:
+            raise DataValidationError("decision program execution requires a sealed PricePanel")
+        if store is None:
+            raise DataValidationError("decision program signal stage requires a ColumnStore")
+        panel_view = PanelView(panel, store)
 
         if bool(getattr(self.spec, "use_market_features", False)):
             started = time.perf_counter()
@@ -103,6 +117,11 @@ class DecisionProgramExecutor:
             buy_raw=buy_raw,
             sell_raw=sell_raw,
         )
+
+    def execute(self, panel: PricePanel) -> DecisionProgramExecutionResult:
+        """Execute features, full-panel transforms, and raw signal generation."""
+        store = self.compute_features(panel)
+        return self.execute_signal_stage(panel, store)
 
 
 __all__ = ["DecisionProgramExecutionResult", "DecisionProgramExecutor"]
