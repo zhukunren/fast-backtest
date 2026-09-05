@@ -593,17 +593,19 @@ PIT、engine、ledger、risk、data-quality 和 frontend 回归。外部行情�
 
 ### 11.1 2026-09-05 执行证据
 
-本轮执行没有放宽门禁，也没有更新既有 Web 漂移基线：
+本轮执行没有放宽门禁；Web 漂移基线已在 owner 审核、源码同步和结果复核后更新：
 
 - **金融结果**：75 个 active owner 的 baseline/candidate `financial_payload` exact compare 通过，0 个 digest mismatch；其中 27 个 Web owner 也为 0 个 digest mismatch、0 个 owner failure。因此当前固定 Panel、日期窗口、配置和 fixture 下，Web 源码漂移没有导致本轮回测金融结果变化；该结论不外推到未验收的数据或配置。
 - **正式 paired 资源验收**：`compare-15-resource-final.json` 为 `PASS`。candidate wall `1.737759s <= 1.757594s`，backtest wall `1.130373s <= 1.149260s`，working set `167968768 <= 167993344`，USS `113950720 <= 114057216`。
 - **本地全量回归**：排除两个已确认的既有 Web drift 断言后，`2920 passed, 3 skipped, 9 deselected`；覆盖率 `82.55%`，7 个分组 coverage floor 全部通过；external evidence `9 passed`；前端单元测试 `185 passed`，frontend build 和 bundle audit 通过。
-- **full gate**：`output/tools/full_quality_gate/rewrite-final.json` 在 `web_strategy_drift` fail-closed 停止。现行报告为 `in_sync=6, source_drift=16, logic_drift=5, drift=21`，冻结基线要求 `in_sync=8, source_drift=14, logic_drift=5, drift=19`。该漂移在 clean baseline worktree 也可复现，未擅自更新 `config/web_strategy_drift_baseline.json`。
+- **Web drift 处置**：经 owner 审核，将 `codex_2024_2026_qualified_reclaim_chase` 和 `codex_2024_now_ret400_win55_2x2` 的 Web 源同步到 canonical 源，并刷新两个 description source hash；27 个 Web 迁移对照、描述合同和 75 owner exact digest 均通过。更新后的 `config/web_strategy_drift_baseline.json` 与当前报告完全一致，当前 `web_strategy_drift --check-baseline` 通过，保留 `in_sync=8, source_drift=14, logic_drift=5, drift=19`。
+- **Web cache 处置**：两个 owner 按原 effective window 使用标准 `rebuild_cache_generations` 流程重建，`succeeded=2, failed=0`；27 个 Web cache 重建前后语义 aggregate digest 完全一致，历史 generation 未删除，27/27 Web health 为 `ok` 且 cache `valid`。
 - **维护性债务**：已有复杂度/大文件预算仍失败（large files `28`、复杂度 advisory `26`、excess `71`）；按维护者决定延期到重构完成后单独治理，不提高预算、不修改门禁口径，且新增 factor 文件属于并发用户工作范围。
+- **full gate**：Web drift 已通过，clean candidate full gate 继续执行至 `maintainability_audit`；当前首个失败为 large file `28` / `19167` 行，尚未进入后续 full test、coverage 和 frontend steps。该失败属于已确认的延期维护性债务，不能通过修改预算或跳过 required step 处理。
 
 - **工作树清理授权**：维护者已授权清理。本轮采用可追溯的本地 checkpoint commit 保留全部当前源代码、测试和文档，不推送远端；仅将 Git 工作树恢复为 clean，验收证据和 baseline worktree 保留在被忽略的输出/临时目录中。
 
-因此 S6/S7 仍为 `PENDING`，方案总体保持 `IN_PROGRESS`。完成最终验收还需要维护者处置 Web 漂移基线、确认完整 before/after capability manifest，并在 clean candidate SHA 上重新执行 full gate 和适用的全量 paired engine/mode 证据；复杂度治理按已确认的后续任务处理，但不得以修改预算替代治理。
+因此 S6/S7 仍为 `PENDING`，方案总体保持 `IN_PROGRESS`。Web drift 阻塞已解除；完成最终验收还需要完成延期的维护性/复杂度治理、确认完整 before/after capability manifest，并在新的 clean candidate SHA 上重新执行 full gate 和适用的全量 paired engine/mode 证据；不得以修改预算替代治理。
 
 ## 12. 决策记录
 

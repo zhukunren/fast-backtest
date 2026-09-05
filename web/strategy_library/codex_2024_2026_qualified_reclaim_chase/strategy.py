@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from strategies.api import (
+    PANEL_SORTED_ATTR,
     resolve_backtest_window,
 )
 from data.timing_readers import (
@@ -213,7 +214,10 @@ def _group_shifted_rolling_max(
 
 
 def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
-    already_sorted = panel.attrs.get(_PANEL_SORTED_ATTR) is True
+    already_sorted = (
+        panel.attrs.get(_PANEL_SORTED_ATTR) is True
+        or panel.attrs.get(PANEL_SORTED_ATTR) is True
+    )
     panel = panel.copy()
     panel = normalize_columns(panel)
     panel = parse_trade_date(panel)
@@ -358,8 +362,11 @@ def _compute_panel_signals(
     missing = sorted(set(FEATURE_COLUMNS) - set(panel.columns), key=str.casefold)
     if missing:
         raise ValueError(f"panel signal stage is missing declared feature columns: {missing}")
-    if panel.attrs.get(_PANEL_SORTED_ATTR) is True:
-        out = panel.copy()
+    if (
+        panel.attrs.get(_PANEL_SORTED_ATTR) is True
+        or panel.attrs.get(PANEL_SORTED_ATTR) is True
+    ):
+        out = panel.copy(deep=False)
     else:
         out = panel.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
     buy_cond, sell_cond, score = _build_raw_signal_conditions(out)
