@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from strategies.api import (
+    PANEL_SORTED_ATTR,
     resolve_backtest_window,
 )
 from data.timing_readers import (
@@ -17,7 +18,6 @@ from core.dataframe_utils import (
     parse_trade_date,
     validate_required_columns,
 )
-from core.invariants import PANEL_SORTED_ATTR
 from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
 from strategies.api import BaseStrategy
 from strategies.api import compute_feature_batch, compute_signal_batch
