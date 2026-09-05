@@ -13,6 +13,11 @@ V1 逐股批量信号路径已完成破坏性退役；当前运行事实和允�
 `output/` 或外部 release 归档中核对，但生成这些报告的一次性 runner 已退役；当前性能验证统一由
 `perf_smoke.py`、`hotpath_smoke.py`、结构化 profile 和 `benchmark_quant_runtime.py` 负责。
 
+单次回测多核加速正在按活动计划 [`SINGLE_BACKTEST_PARALLEL_DAG_REFACTOR_PLAN_2026-09-05.md`](./SINGLE_BACKTEST_PARALLEL_DAG_REFACTOR_PLAN_2026-09-05.md)
+实施。最终目标是节点级 Feature DAG 的股票内时序、同日横截面和纯信号并行波次；allocation、broker、现金、风险和 NAV
+继续按交易日串行提交。完整重构完成前只执行精简验收，27 个 Web owner 的金融结果 exact 不变和端到端性能不下降是阶段硬条件；
+全量测试和完整门禁只在 S7 执行。
+
 本轮 Web 策略库产品收口采用精简验收口径：27 个现有 Web owner 的严格健康检查均为 `ok/valid`，
 Web 策略迁移与后端回归为 `486 passed / 2 skipped`，完整 `perf_smoke` 与 `hotpath_smoke` 均未
 出现性能回退；既有 Web 策略目录、配置和 current generation 未被重写。该结论满足本轮“Web 策略

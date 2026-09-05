@@ -105,6 +105,7 @@ def test_market_feature_strategy_parallelizes_only_stock_features():
 def test_market_feature_strategy_entrypoint_parallel_equivalence(monkeypatch):
     """The production panel entrypoint preserves full-panel market stages."""
     import data.market_panel as market_panel
+    import backtest.engine_batch as engine_batch
     from strategies.descriptor import LoadedStrategyDescriptor
 
     dates = pd.bdate_range("2023-01-03", periods=70)
@@ -135,6 +136,14 @@ def test_market_feature_strategy_entrypoint_parallel_equivalence(monkeypatch):
         return frame.copy(deep=True)
 
     monkeypatch.setattr(market_panel, "read_price_panel", fake_read_price_panel)
+    partition_calls: list[tuple[int, int]] = []
+    original_partition = engine_batch._execute_stock_feature_partition
+
+    def _record_partition(task):
+        partition_calls.append((int(task[0]), int(task[1])))
+        return original_partition(task)
+
+    monkeypatch.setattr(engine_batch, "_execute_stock_feature_partition", _record_partition)
 
     strategy_module = "strategy_library.validated.codex_2021_now_star_chinext_3x2"
     strategy = load_strategy(strategy_module)
@@ -192,6 +201,7 @@ def test_market_feature_strategy_entrypoint_parallel_equivalence(monkeypatch):
         )
     assert np.array_equal(sequential.buy_raw, parallel.buy_raw)
     assert np.array_equal(sequential.sell_raw, parallel.sell_raw)
+    assert len(partition_calls) >= 2
 
 
 def test_full_curve_result_is_parallel_equivalent(monkeypatch):

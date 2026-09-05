@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pandas as pd
@@ -207,4 +208,61 @@ def test_panel_native_cross_section_matches_existing_dataframe_semantics() -> No
             check_dtype=True,
             atol=0.0,
             rtol=0.0,
+        )
+
+
+def test_panel_native_market_and_cross_section_parallel_are_exactly_equivalent() -> None:
+    frames = []
+    source = _feature_frame()
+    source_codes = tuple(source["stock_code"].drop_duplicates())
+    for round_index in range(12):
+        part = source.copy()
+        part["trade_date"] = part["trade_date"] + pd.Timedelta(days=round_index * 3)
+        code_map = {
+            code: f"{300000 + round_index * len(source_codes) + offset:06d}.SZ"
+            for offset, code in enumerate(source_codes)
+        }
+        part["stock_code"] = part["stock_code"].map(code_map)
+        frames.append(part)
+    frame = pd.concat(frames, ignore_index=True)
+    frame = frame.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
+    panel = PricePanel.from_frame(frame)
+    specs = (
+        CrossSectionTransformSpec("score", "rank", "rank", group_by=("sector",)),
+        CrossSectionTransformSpec("score", "zscore", "zscore"),
+    )
+    sequential_market = ColumnStore(panel)
+    sequential_cross = ColumnStore(panel)
+    apply_market_features(panel, sequential_market, spec=_market_spec())
+    apply_cross_section_transforms(panel, sequential_cross, specs)
+
+    with ThreadPoolExecutor(max_workers=3, thread_name_prefix="test-market") as executor:
+        parallel_market = ColumnStore(panel)
+        parallel_cross = ColumnStore(panel)
+        apply_market_features(
+            panel,
+            parallel_market,
+            spec=_market_spec(),
+            parallel_executor=executor,
+            parallel_workers=3,
+        )
+        apply_cross_section_transforms(
+            panel,
+            parallel_cross,
+            specs,
+            parallel_executor=executor,
+            parallel_workers=3,
+        )
+
+    for name in sequential_market.names:
+        assert np.array_equal(
+            sequential_market.column(name),
+            parallel_market.column(name),
+            equal_nan=True,
+        )
+    for name in sequential_cross.names:
+        assert np.array_equal(
+            sequential_cross.column(name),
+            parallel_cross.column(name),
+            equal_nan=True,
         )

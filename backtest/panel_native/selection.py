@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from concurrent.futures import Executor
 import math
 
 import numpy as np
@@ -21,10 +22,13 @@ from trading.market_rules import _ST_NAME_RE, is_st_stock
 from core.panel_contracts import SelectionBatch
 from core.panel_native import ColumnStore, PanelView, PricePanel, QuoteStore
 from .selection_helpers import (
+    _argpartition_candidate_rows,  # noqa: F401 - compatibility export
+    _stable_sort_rows,  # noqa: F401 - compatibility export
     buy_timing as _buy_timing,
     coerce_aligned_flag as _coerce_aligned_flag,
     normalized_timestamp as _normalized_timestamp,
     readonly as _readonly,
+    select_date_rows as _select_date_rows,
 )
 
 
@@ -314,74 +318,6 @@ def _candidate_factor(cfg) -> float:
     return value
 
 
-def _validate_sort_column(values: np.ndarray, *, name: str) -> np.ndarray:
-    array = np.asarray(values)
-    if np.issubdtype(array.dtype, np.bool_) or np.issubdtype(array.dtype, np.complexfloating):
-        raise DataValidationError(f"TopN sort column {name!r} must contain real numbers")
-    if not np.issubdtype(array.dtype, np.number):
-        raise DataValidationError(f"TopN sort column {name!r} must contain numeric values")
-    return array.astype(np.float64, copy=False)
-
-
-def _stable_sort_rows(
-    rows: np.ndarray,
-    *,
-    view: PanelView,
-    sort_spec: list[tuple[str, bool]],
-) -> np.ndarray:
-    ordered = np.asarray(rows, dtype=np.int64).copy()
-    # date_rows starts in normalized stock-code order, the final tie-break.
-    for name, ascending in reversed(sort_spec):
-        values = _validate_sort_column(view.column(name), name=name)[ordered]
-        finite = np.isfinite(values)
-        finite_positions = np.flatnonzero(finite)
-        missing_positions = np.flatnonzero(~finite)
-        finite_values = values[finite]
-        keys = finite_values if ascending else -finite_values
-        value_order = np.argsort(keys, kind="stable")
-        ordered = np.concatenate(
-            (ordered[finite_positions[value_order]], ordered[missing_positions])
-        )
-    return ordered
-
-
-def _argpartition_candidate_rows(
-    rows: np.ndarray,
-    *,
-    view: PanelView,
-    sort_spec: list[tuple[str, bool]],
-    candidate_n: int,
-) -> np.ndarray:
-    """Use the primary key to bound the exact stable sort.
-
-    The full primary-key boundary group is retained so secondary keys and the
-    canonical stock/date order still decide ties exactly as before.  If the
-    primary key has fewer finite values than the requested candidate count,
-    all rows are retained because secondary keys order the missing-primary
-    group.
-    """
-    ordered_rows = np.asarray(rows, dtype=np.int64)
-    if len(ordered_rows) <= candidate_n:
-        return ordered_rows  # Return direct slice when no partitioning needed
-    primary_name, ascending = sort_spec[0]
-    values = _validate_sort_column(view.column(primary_name), name=primary_name)[ordered_rows]
-    finite = np.isfinite(values)
-    finite_positions = np.flatnonzero(finite)
-    if len(finite_positions) < candidate_n:
-        return ordered_rows  # Return direct slice when insufficient finite values
-
-    finite_values = values[finite]
-    keys = finite_values if ascending else -finite_values
-    partitioned = np.argpartition(keys, candidate_n - 1)[:candidate_n]
-    boundary = float(np.max(keys[partitioned]))
-    keep = np.zeros(len(values), dtype=bool)
-    # ``keys`` is compacted to finite rows; expand the boundary predicate back
-    # to the original candidate positions without allocating sorted rows.
-    finite_keep = keys <= boundary
-    keep[finite_positions] = finite_keep
-    return ordered_rows[np.flatnonzero(keep)]
-
-
 def select_topn_rows(
     panel: PricePanel,
     store: ColumnStore,
@@ -389,6 +325,8 @@ def select_topn_rows(
     *,
     spec: object,
     cfg,
+    parallel_executor: Executor | None = None,
+    parallel_workers: int = 1,
 ) -> tuple[np.ndarray, np.ndarray, dict[str, object]]:
     """Select stable per-date candidate and TopN row positions."""
     rows = np.asarray(tradable_rows, dtype=np.int64)
@@ -403,28 +341,35 @@ def select_topn_rows(
     candidate_n = max(int(math.ceil(top_n * _candidate_factor(cfg))), top_n)
     row_mask = np.zeros(panel.row_count, dtype=bool)
     row_mask[rows] = True
-    candidates: list[np.ndarray] = []
-    selected: list[np.ndarray] = []
-    daily_counts: list[tuple[int, int, int, int]] = []
-    for date_id in range(len(panel.index.date_offsets) - 1):
-        date_rows = panel.index.date_rows(date_id)
-        available = date_rows[row_mask[date_rows]]
-        if not len(available):
-            continue
-        bounded = _argpartition_candidate_rows(
-            available,
-            view=view,
-            sort_spec=sort_spec,
-            candidate_n=candidate_n,
+    if parallel_executor is not None and int(parallel_workers) > 1:
+        from .selection_parallel import select_date_results
+
+        date_results = select_date_results(
+            panel,
+            view,
+            row_mask,
+            sort_spec,
+            candidate_n,
+            top_n,
+            executor=parallel_executor,
+            workers=parallel_workers,
         )
-        ordered = _stable_sort_rows(bounded, view=view, sort_spec=sort_spec)
-        date_candidates = ordered[:candidate_n]
-        date_selected = date_candidates[:top_n]
-        candidates.append(date_candidates)
-        selected.append(date_selected)
-        daily_counts.append(
-            (date_id, len(ordered), len(date_candidates), len(date_selected))
-        )
+    else:
+        date_results = [
+            _select_date_rows(
+                panel,
+                view,
+                row_mask,
+                sort_spec,
+                candidate_n,
+                top_n,
+                date_id,
+            )
+            for date_id in range(len(panel.index.date_offsets) - 1)
+        ]
+    candidates = [item[1] for item in date_results if len(item[1])]
+    selected = [item[2] for item in date_results if len(item[2])]
+    daily_counts = [item[3] for item in date_results if item[3] is not None]
     candidate_rows = (
         np.concatenate(candidates).astype(np.int64, copy=False)
         if candidates
@@ -460,6 +405,8 @@ def build_selection(
     end_eval: object | None,
     trade_days: Iterable[object] | None = None,
     board_keep_mask: np.ndarray | None = None,
+    parallel_executor: Executor | None = None,
+    parallel_workers: int = 1,
 ) -> SelectionBatch:
     additional_mask = board_keep_mask
     view = PanelView(panel, store)
@@ -508,6 +455,8 @@ def build_selection(
         tradable_rows,
         spec=spec,
         cfg=cfg,
+        parallel_executor=parallel_executor,
+        parallel_workers=parallel_workers,
     )
     return SelectionBatch(
         buy_rows=buy_rows,

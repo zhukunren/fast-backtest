@@ -85,9 +85,43 @@ import module
 或源码目录选择包装器，也不提供旧 hook、兼容别名或异常 fallback。`StrategyPlan.to_dict()` 只暴露
 schema、owner、hook、阶段和 plan hash，不暴露可变运行时状态。
 
-需要 Panel 内部并行时，策略可以在同一计划中挂载 `StockFeatureKernel`。该 kernel 必须显式声明
-`scope="stock"`、`deterministic=True` 和 `parallel_safe=True`，并返回与传入 `PanelView` 等长的
-`FeatureBatch`；普通策略 hook 不需要实现 kernel，也不会因资源配置而被强制并发。
+需要 Panel 内部并行时，策略可以在同一计划中声明 `FeatureGraph`。图中的节点分别声明 `stock`、
+`date`、`date_group` 或 `row` scope；只有显式声明 `deterministic=True`、`parallel_safe=True` 的
+非 Python backend 节点才进入对应并行 wave。普通策略 hook 可以继续运行，但不会因资源配置被强制并发。
+
+```python
+from strategies.api import BaseStrategy, FeatureGraph, StandardStockKernel
+
+
+FEATURE_GRAPH = FeatureGraph()
+FEATURE_GRAPH.add(
+    node_id="stock_momentum",
+    outputs=("momentum_20",),
+    inputs=("close",),
+    kernel=StandardStockKernel(
+        operation="pct_change",
+        input_names=("close",),
+        output_name="momentum_20",
+        periods=20,
+    ),
+    scope="stock",
+    lookback=20,
+    parallel_safe=True,
+    backend="native",
+)
+
+
+class Strategy(BaseStrategy):
+    FEATURE_GRAPH = FEATURE_GRAPH
+```
+
+`StandardStockKernel` 使用数组/Numba 后端；任意 Python/Pandas 函数不能仅靠修改标志获得稳定 CPU
+加速。自定义 kernel 必须保证不访问未声明状态，并且只有真实的非 Python backend 才可声明并行安全。
+日期截面的标准 rank/percentile/aggregate 节点可使用 `StandardDateKernel`；需要行业或其他分组时设置
+`group_input_name`，使每个完整交易日内的分组计算保持位置对齐。
+
+旧的 `StockFeatureKernel` 仍可用于单一股票内阶段，但复合策略应使用节点图，不能把横截面节点塞进
+股票分区。
 
 作者或 agent 可以通过 `python tools/codex_strategy.py compile --module <module> --json` 查看该计划的
 可执行解释。该命令只读取 loader/compiler 结果，不创建第二个执行器，也不会改变策略源码。

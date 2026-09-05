@@ -1,12 +1,18 @@
 """Universe and industry helpers for panel batch execution."""
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+import time
 from typing import Iterable
 
+import numpy as np
 import pandas as pd
 
+from backtest.panel_native import ColumnStore, PricePanel
+from core import resolve_worker_count
 from core.caching.price_frame import normalize_price_cache_code
-from core.logging import log_warn
+from core.exceptions import ConfigurationError, DataValidationError
+from core.logging import log_info, log_warn
 from core.universe import (
     UniverseResolution,
     build_config_universe_spec,
@@ -103,6 +109,287 @@ def _load_stock_industry_map(
     )
 
 
+def _record_stage(
+    timings: dict[str, float],
+    *,
+    enabled: bool,
+    name: str,
+    started: float,
+) -> None:
+    if enabled:
+        timings[name] = timings.get(name, 0.0) + (time.perf_counter() - started)
+
+
+def load_and_seal_panel(
+    *,
+    requested_codes: list[str],
+    start_read: str,
+    end_read: str,
+    cfg,
+    spec,
+    descriptor,
+    pit_snapshot,
+    strategy_data_inputs,
+    stock_industry_map,
+    universe_df: pd.DataFrame | None,
+    source: str,
+    profile_timing: bool,
+    timings: dict[str, float],
+) -> tuple[PricePanel, pd.DataFrame, dict[str, object] | None]:
+    from data.market_panel import read_price_panel
+
+    preload_started = time.perf_counter()
+    panel_frame = read_price_panel(
+        requested_codes,
+        start_date=start_read,
+        end_date=end_read,
+        columns=getattr(spec, "price_columns", None),
+        cfg=cfg,
+    )
+    _record_stage(timings, enabled=profile_timing, name="panel_load", started=preload_started)
+    if panel_frame is None or panel_frame.empty:
+        raise DataValidationError(f"panel.source={source} 未读取到任何行情")
+    if pit_snapshot is not None:
+        panel_frame = pit_snapshot.universe_provider().filter_panel(
+            panel_frame,
+            stock_codes=requested_codes,
+        )
+        if panel_frame.empty:
+            raise DataValidationError("PIT universe filters all panel rows")
+    advanced = descriptor.advanced
+    if advanced.auxiliary_data or advanced.reference_series:
+        from strategies.point_in_time import apply_declared_data_inputs
+
+        if pit_snapshot is not None:
+            strategy_data_inputs = pit_snapshot.strategy_data_inputs(advanced)
+        started = time.perf_counter()
+        panel_frame = apply_declared_data_inputs(
+            panel_frame,
+            advanced,
+            strategy_data_inputs,
+        )
+        _record_stage(
+            timings,
+            enabled=profile_timing,
+            name="panel_align_declared_inputs",
+            started=started,
+        )
+    if pit_snapshot is not None and _should_attach_industry_to_signals(cfg):
+        panel_frame = pit_snapshot.industry_provider().join_panel(panel_frame)
+    elif stock_industry_map is not None and "industry" not in panel_frame.columns:
+        panel_frame["industry"] = panel_frame["stock_code"].map(stock_industry_map)
+    seal_started = time.perf_counter()
+    panel = PricePanel.from_frame(panel_frame)
+    _record_stage(timings, enabled=profile_timing, name="panel_seal", started=seal_started)
+    panel_codes = list(panel.index.stock_codes)
+    if not panel_codes:
+        raise DataValidationError(f"panel.source={source} 未读取到任何股票")
+    missing_codes = sorted(set(requested_codes) - set(panel_codes), key=str.casefold)
+    if missing_codes:
+        log_warn(
+            "panel 未覆盖全部请求股票，已过滤缺行情股票: "
+            f"missing={len(missing_codes)} sample={', '.join(missing_codes[:5])}"
+        )
+    if stock_industry_map is not None:
+        stock_industry_map = {
+            code: stock_industry_map[code]
+            for code in panel_codes
+            if code in stock_industry_map
+        }
+    return panel, panel_frame, stock_industry_map
+
+
+def execute_panel_plan(
+    *,
+    panel: PricePanel,
+    panel_frame: pd.DataFrame,
+    descriptor,
+    strategy,
+    spec,
+    cfg,
+    profile_timing: bool,
+    timings: dict[str, float],
+    partition_worker=None,
+) -> tuple[ColumnStore, np.ndarray, np.ndarray, tuple[str, ...]]:
+    from backtest.engines.decision_program_executor import DecisionProgramExecutor
+
+    kernel_threads = int(getattr(cfg.performance, "kernel_threads", 1))
+    effective_threads = resolve_worker_count(kernel_threads, default=1)
+    if effective_threads <= 1:
+        result = DecisionProgramExecutor(
+            descriptor=descriptor,
+            strategy=strategy,
+            spec=spec,
+            profile_timing=profile_timing,
+            timings=timings,
+        ).execute(panel)
+        return result.column_store, result.buy_raw, result.sell_raw, result.column_store.names
+
+    from .engine_batch_parallel_support import (
+        _LARGE_PANEL_ROW_THRESHOLD,
+        _MAX_PARTITIONS,
+        _execute_stock_feature_partition,
+        _memory_safe_kernel_threads,
+        _merge_stock_feature_partition_results,
+        _partition_panel_by_stock_ranges,
+        _resolve_partition_count,
+        _should_use_parallel_partitioning,
+    )
+
+    stock_count = len(panel.index.stock_codes)
+    date_count = len(panel.index.date_offsets) - 1
+    max_partitions = int(getattr(cfg.performance, "parallel_partition_max", _MAX_PARTITIONS))
+    if max_partitions < 2:
+        raise ConfigurationError("parallel_partition_max must be >= 2")
+    plan = getattr(descriptor, "plan", None)
+    feature_graph = getattr(plan, "feature_graph", None)
+    scratch_bytes_per_row = (
+        sum(max(0, int(getattr(node, "scratch_bytes_per_row", 0))) for node in feature_graph.nodes)
+        if feature_graph is not None
+        else 0
+    )
+    memory_safe_threads, memory_reason = _memory_safe_kernel_threads(
+        panel.row_count,
+        effective_threads,
+        panel_frame=panel_frame,
+        stock_count=max(stock_count, date_count),
+        max_partitions=max_partitions,
+        scratch_bytes_per_row=scratch_bytes_per_row,
+    )
+    if memory_safe_threads != effective_threads:
+        log_warn(
+            "panel 并行度已按可用内存调整: "
+            f"requested_workers={effective_threads} effective_workers={memory_safe_threads}"
+            + (f" reason={memory_reason}" if memory_reason else "")
+        )
+    effective_threads = memory_safe_threads
+    use_feature_parallel, feature_disable_reason = _should_use_parallel_partitioning(
+        panel.row_count,
+        effective_threads,
+        descriptor,
+        spec,
+        cfg=cfg,
+    )
+    if not use_feature_parallel and memory_reason and effective_threads <= 1:
+        feature_disable_reason = memory_reason
+    if stock_count <= 1 and use_feature_parallel:
+        use_feature_parallel = False
+        feature_disable_reason = "panel contains fewer than two stocks"
+    advanced = getattr(descriptor, "advanced", None)
+    cross_section_transforms = getattr(advanced, "cross_section_transforms", ())
+    graph_parallel = bool(
+        feature_graph is not None
+        and any(
+            bool(getattr(node, "deterministic", False))
+            and bool(getattr(node, "parallel_safe", False))
+            for node in feature_graph.nodes
+        )
+    )
+    signal_kernel = getattr(plan, "signal_kernel", None)
+    signal_kernel_parallel = bool(
+        signal_kernel is not None
+        and bool(getattr(signal_kernel, "deterministic", False))
+        and bool(getattr(signal_kernel, "parallel_safe", False))
+    )
+    threshold = int(
+        getattr(cfg.performance, "parallel_partition_threshold", _LARGE_PANEL_ROW_THRESHOLD)
+    )
+    stage_parallel_candidate = (
+        effective_threads > 1
+        and panel.row_count >= threshold
+        and date_count > 1
+        and bool(
+            getattr(spec, "use_market_features", False)
+            or cross_section_transforms
+            or graph_parallel
+            or signal_kernel_parallel
+        )
+    ) or (
+        effective_threads > 1
+        and panel.row_count >= threshold
+        and (stock_count > 1 or date_count > 1 or panel.row_count > 1)
+        and (graph_parallel or signal_kernel_parallel)
+    )
+    use_signal_stage_parallel = bool(stage_parallel_candidate)
+    if not use_feature_parallel and not use_signal_stage_parallel:
+        if kernel_threads != 1:
+            log_info(f"并行计算已禁用: {feature_disable_reason}")
+        result = DecisionProgramExecutor(
+            descriptor=descriptor,
+            strategy=strategy,
+            spec=spec,
+            profile_timing=profile_timing,
+            timings=timings,
+        ).execute(panel)
+        return result.column_store, result.buy_raw, result.sell_raw, result.column_store.names
+    if use_feature_parallel:
+        partition_count = _resolve_partition_count(effective_threads, stock_count, cfg=cfg)
+        partitions = _partition_panel_by_stock_ranges(panel, partition_count)
+        worker_count = min(effective_threads, len(partitions))
+    else:
+        partitions = []
+        worker_count = min(effective_threads, max_partitions, max(stock_count, date_count, panel.row_count))
+    worker_count = max(2, int(worker_count))
+    log_info(
+        "panel 纯计算阶段启用受控并行 "
+        f"(requested_kernel_threads={kernel_threads}, workers={worker_count}, "
+        f"stock_feature_parallel={use_feature_parallel}, "
+        f"cross_section_parallel={use_signal_stage_parallel})"
+    )
+    if partitions:
+        log_info(f"股票分区完成: 行数分布={[stop - start for start, stop, _, _ in partitions]}")
+    executor_context = ThreadPoolExecutor(max_workers=worker_count, thread_name_prefix="panel-kernel")
+    worker = partition_worker or _execute_stock_feature_partition
+    with executor_context as executor:
+        if use_feature_parallel:
+            tasks = [
+                (start, stop, stock_start, stock_stop, panel, descriptor, strategy, spec)
+                for start, stop, stock_start, stock_stop in partitions
+            ]
+            partition_started = time.perf_counter()
+            futures = [executor.submit(worker, task) for task in tasks]
+            feature_results = [future.result() for future in futures]
+            _record_stage(
+                timings,
+                enabled=profile_timing,
+                name="batch_panel_parallel_execution",
+                started=partition_started,
+            )
+            merge_started = time.perf_counter()
+            column_store = _merge_stock_feature_partition_results(panel, feature_results)
+            feature_names = column_store.names
+            _record_stage(
+                timings,
+                enabled=profile_timing,
+                name="batch_panel_merge_partitions",
+                started=merge_started,
+            )
+            del feature_results, tasks, partitions
+            log_info(
+                f"股票分区合并完成: 总行数={panel.row_count}, "
+                f"特征列数={len(column_store.names)}"
+            )
+        else:
+            feature_names = ()
+            column_store = None
+        executor_runner = DecisionProgramExecutor(
+            descriptor=descriptor,
+            strategy=strategy,
+            spec=spec,
+            profile_timing=profile_timing,
+            timings=timings,
+            parallel_executor=executor,
+            parallel_workers=worker_count,
+        )
+        result = (
+            executor_runner.execute(panel)
+            if column_store is None
+            else executor_runner.execute_signal_stage(panel, column_store)
+        )
+        column_store, buy_raw, sell_raw = result.column_store, result.buy_raw, result.sell_raw
+    return column_store, buy_raw, sell_raw, feature_names
+
+
 def build_backtest_universe_df(*, cfg) -> pd.DataFrame:
     all_stocks = get_all_stocks(cfg=cfg)
     st_mask: pd.Series | None = None
@@ -178,7 +465,9 @@ __all__ = [
     "_normalized_nonempty_stock_codes",
     "_should_attach_industry_to_signals",
     "build_backtest_universe_df",
+    "execute_panel_plan",
     "get_all_stocks",
+    "load_and_seal_panel",
     "resolve_backtest_stock_codes",
     "resolve_backtest_universe",
 ]

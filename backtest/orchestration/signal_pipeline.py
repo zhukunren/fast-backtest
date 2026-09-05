@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from typing import Callable
 
 import numpy as np
@@ -13,6 +15,7 @@ from backtest.pipeline_result import SignalPipelineResult
 from backtest.trade_calendar import normalize_trade_days_index
 from core.exceptions import DataValidationError
 from core.logging import log_warn
+from core import resolve_worker_count
 
 from .mode_runners import StageTimer
 
@@ -168,6 +171,32 @@ class SignalDecisionPipeline:
             diagnostics=dict(selection.diagnostics),
         )
 
+    def _selection_executor(self, panel) -> tuple[object, int]:
+        """Create one bounded selection wave when the input is large enough."""
+        requested = resolve_worker_count(
+            int(getattr(self.ctx.cfg.performance, "kernel_threads", 1)),
+            default=1,
+        )
+        threshold = int(
+            getattr(
+                self.ctx.cfg.performance,
+                "parallel_partition_threshold",
+                100_000,
+            )
+        )
+        date_count = len(panel.index.date_offsets) - 1
+        max_workers = max(
+            1,
+            int(getattr(self.ctx.cfg.performance, "parallel_partition_max", 32)),
+        )
+        workers = min(requested, max_workers, date_count)
+        if requested <= 1 or panel.row_count < threshold or date_count <= 1 or workers < 2:
+            return nullcontext(None), 1
+        return ThreadPoolExecutor(
+            max_workers=workers,
+            thread_name_prefix="panel-selection",
+        ), workers
+
     def run(
         self,
         *,
@@ -191,20 +220,24 @@ class SignalDecisionPipeline:
         board_keep = self._board_keep_mask(batch)
         trade_days = self._trade_days()
         start_eval, end_eval = self._evaluation_window(batch)
-        with self.timer.measure("panel_selection"):
-            selection = build_selection(
-                batch.price_panel,
-                batch.column_store,
-                buy_raw=batch.buy_raw,
-                sell_raw=batch.sell_raw,
-                spec=self.ctx.spec,
-                cfg=self.ctx.cfg,
-                execution_policy=self.ctx.execution_policy,
-                start_eval=start_eval,
-                end_eval=end_eval,
-                trade_days=trade_days,
-                board_keep_mask=board_keep,
-            )
+        selection_context, selection_workers = self._selection_executor(batch.price_panel)
+        with selection_context as selection_executor:
+            with self.timer.measure("panel_selection"):
+                selection = build_selection(
+                    batch.price_panel,
+                    batch.column_store,
+                    buy_raw=batch.buy_raw,
+                    sell_raw=batch.sell_raw,
+                    spec=self.ctx.spec,
+                    cfg=self.ctx.cfg,
+                    execution_policy=self.ctx.execution_policy,
+                    start_eval=start_eval,
+                    end_eval=end_eval,
+                    trade_days=trade_days,
+                    board_keep_mask=board_keep,
+                    parallel_executor=selection_executor,
+                    parallel_workers=selection_workers,
+                )
         if not len(selection.buy_rows):
             return self._empty_result(
                 warning=no_signal_warning,

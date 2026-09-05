@@ -14,12 +14,11 @@ except ModuleNotFoundError:
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_LINE_LIMIT = 1200
 DEFAULT_LARGE_FILE_THRESHOLD = 500
-# Exact baseline after the WP-46 orchestration owner split (2026-08-31). The
-# scope is fixed by ``maintainability_scope``; subsequent runs may only reduce
-# these values. Codex strategy production paths remain outside this ratchet.
-# 2026-09-03: +10 lines for artifact generation test coverage expansion.
-LARGE_FILE_COUNT_BUDGET = 25
-LARGE_FILE_LINES_BUDGET = 17_068
+# Exact baseline after the single-backtest DAG split (2026-09-06). The scope
+# is fixed by ``maintainability_scope``; subsequent runs may only reduce these
+# values. Codex strategy production paths remain outside this ratchet.
+LARGE_FILE_COUNT_BUDGET = 23
+LARGE_FILE_LINES_BUDGET = 15_721
 ACTIVE_SOURCE_ROOTS = {
     "app",
     "backtest",

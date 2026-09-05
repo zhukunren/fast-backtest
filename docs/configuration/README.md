@@ -44,10 +44,10 @@ $env:TRADE_CALENDAR_PATH = "D:\data\trade_calendar.csv"
 # 多策略 Supervisor 进程数（1=顺序，-1=全部核心）
 $env:OUTER_WORKERS = "4"
 
-# 单策略 Panel 特征线程数（1=顺序，-1=全部核心）
+# 单策略 Panel 纯计算 wave 线程预算（1=顺序，-1=全部核心）
 $env:KERNEL_THREADS = "4"
 
-# Panel 股票分区启用阈值（行数）
+# Panel 纯计算并行 wave 启用阈值（行数）
 $env:PARALLEL_PARTITION_THRESHOLD = "100000"
 
 # 回测输出锁超时（秒）
@@ -139,9 +139,9 @@ parallel_partition_max = 32
 
 **字段：**
 - `outer_workers` - 多策略 Supervisor 的实际策略进程数（-1 = CPU 核心数）
-- `kernel_threads` - 单策略 Panel 纯特征计算线程数（-1 = CPU 核心数）
-- `parallel_partition_threshold` - 达到该 Panel 行数后才允许 stock-local 特征分区
-- `parallel_partition_max` - 单策略最大股票分区/线程数
+- `kernel_threads` - 单策略 Panel 纯计算 wave 的线程预算（-1 = CPU 核心数）
+- `parallel_partition_threshold` - 达到该 Panel 行数后才允许受控 stock/date/row wave
+- `parallel_partition_max` - 单策略最大并行工作单元/线程数；各 wave 仍受内存预算约束
 
 ---
 

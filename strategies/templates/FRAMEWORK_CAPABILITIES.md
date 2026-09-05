@@ -103,25 +103,26 @@ profile 只改变代码组织，不限制指标、模型、函数数量或策略
 | `feature_scope` | 允许的 feature 状态 | 运行和验证影响 |
 | --- | --- | --- |
 | `"stock"` | 只使用当前股票自身的完整历史 | 大 panel 可按股票边界分区；每个 worker 保留该股票全部历史，并执行单股隔离测试 |
-| `"cross_section"` | 可读取完整 panel 的横截面状态 | 不创建股票分区 worker，顺序执行；仍需完整 panel、输入顺序和 prefix causality 验证 |
+| `"cross_section"` | 可读取完整 panel 的横截面状态 | 不创建股票分区 worker；显式 date/date_group 节点仍可按日期块并行，并需完整 panel、输入顺序和 prefix causality 验证 |
 
 `stock` 不等于“只能使用 OHLCV”。它可以使用声明的额外列，也可以在 feature 合并后使用框架的
 market rank、breadth 和横截面变换。关键区别是：feature 自己是否读取其他股票的状态。
 
 并行边界如下：
 
-- `feature_scope="stock"`、`kernel_threads > 1` 且 panel 超过配置阈值时，只有显式声明
-  `StockFeatureKernel(scope="stock", deterministic=True, parallel_safe=True)` 的股票内 feature 计算可分区并行；
-  普通 Pandas/NumPy hook 保持顺序执行。
-- 市场聚合、排名、横截面变换和所有 `compute_signals()` 都在合并后的完整 panel 上执行，保证同日横截面
-  一致性。
-- `feature_scope="cross_section"` 会顺序执行，不应为了使用多核而错误声明为 `stock`。
+- 复合策略通过 `FeatureGraph` 为每个节点声明 `stock`、`date`、`date_group` 或 `row` scope；
+- 股票内 rolling/shift/pct_change 保留完整股票历史并按股票并行；
+- 市场聚合、排名、横截面变换可在完整日期截面内按日期块并行；
+- 只有显式声明 `deterministic=True`、`parallel_safe=True` 且使用非 Python backend 的节点进入并行 wave；
+- 普通 Pandas/NumPy hook 可以继续执行，但保持顺序，不会因线程数配置被强制并发；
+- `feature_scope="cross_section"` 仍作为策略级提示，不应为了使用多核而错误声明为 `stock`；
+- 所有 signal、selection、allocation、broker、现金、持仓、风险和 NAV 计算必须遵守各自的状态边界。
 - allocation、broker、现金、持仓、风险和 NAV 跨交易日有状态，始终按交易日顺序执行。
 - 多策略批量回测可以在策略之间并行；不要把外层策略并行与 panel worker 盲目叠加。
 
-因此，单个策略是否从多核收益取决于 panel 行数、股票数量、特征计算耗时、内存和 I/O；小 panel 或简单
-公式通常会被线程调度和合并开销抵消。先用 `KERNEL_THREADS=1` 固定结果，再用 2 或 4 做等价性和耗时对比；
-未挂载显式纯 kernel 的策略不会因为提高该值而强制并发。
+因此，单个策略是否从多核收益取决于各节点 wave 的工作量、panel 行数、股票/日期数量、内存和 I/O；小
+panel 或简单公式通常会被线程调度和合并开销抵消。先用 `KERNEL_THREADS=1` 固定结果，再用 2 或 4 做
+等价性和耗时对比。没有显式安全节点的阶段保持顺序。
 
 ## 特征与市场能力
 

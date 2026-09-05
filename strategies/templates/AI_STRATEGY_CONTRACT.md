@@ -35,18 +35,20 @@ Status: active deep reference
 行数且按位置对齐。策略不得覆盖键、OHLCV、框架列或共享可写底层数组。公式可以添加任意因果指标、
 函数、类、模型和公共 API 调用，但必须保持输入行数、键、行序和原始 OHLCV。
 
-## feature_scope
+## feature_scope 与 FeatureGraph
 
-panel metadata 必须显式写 `feature_scope`：
+panel metadata 必须显式写 `feature_scope`，并在需要多核的复合策略中声明 `FeatureGraph`：
 
-- `feature_scope="stock"`：feature 只使用当前股票自身的完整历史。先按 `stock_code`, `trade_date`
-  稳定排序；rolling、shift、pct_change 等必须按股票分组。大 panel 满足阈值时，feature 阶段可以按
-  完整股票历史分区并行；该 scope 还接受单股特征隔离测试。
-- `feature_scope="cross_section"`：feature 可以使用完整 panel 的横截面状态，因此不做股票分区并行；
-  仍必须通过完整 panel、输入顺序和 prefix causality 验证。
+- `feature_scope="stock"`：默认说明 feature 可以按完整股票历史组织；rolling、shift、pct_change 等
+  必须按股票边界处理。
+- `feature_scope="cross_section"`：说明 feature 本身可以读取完整 panel 的横截面状态，不能错误按股票
+  切分；如果拆成显式 date/date_group 节点，仍可按完整交易日截面并行。
+- `FeatureGraph` 可以把同一策略拆成 `stock`、`date`、`date_group` 和 `row` 节点；每个节点分别声明
+  输入、lookback/warmup/halo、dtype、backend、deterministic 和 parallel_safe。
 
-`stock` 仍可在 feature 合并后使用市场 rank、breadth 和声明式横截面变换。两种 scope 都不能改变键、
-行数、行序或 OHLCV；`compute_signals()`、market 阶段、组合分配、broker、风险和 NAV 的所有权不变。
+`stock` 节点可在完整股票历史上并行，`date/date_group` 节点可在完整交易日截面上并行，纯 `row/date`
+signal 节点可按独立块并行。节点之间存在 barrier；组合分配、broker、风险和 NAV 的所有权不变，并始终
+按交易日顺序提交。
 
 ## Metadata wiring
 

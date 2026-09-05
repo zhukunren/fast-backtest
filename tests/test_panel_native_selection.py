@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import numpy as np
@@ -247,6 +248,32 @@ def test_stable_topn_uses_multi_key_stock_tiebreak_and_nan_last() -> None:
     assert selected.tolist() == [2, 0, 5, 3]
     assert diagnostics["candidate_n"] == 3
     assert diagnostics["daily_counts"] == ((0, 3, 3, 2), (1, 3, 3, 2))
+
+
+def test_stable_topn_parallel_wave_matches_sequential() -> None:
+    panel, store = _ranking_panel()
+    rows = np.arange(panel.row_count, dtype=np.int64)
+    sequential = select_topn_rows(
+        panel,
+        store,
+        rows,
+        spec=_spec(),
+        cfg=_cfg(precheck=False),
+    )
+    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="test-selection") as executor:
+        parallel = select_topn_rows(
+            panel,
+            store,
+            rows,
+            spec=_spec(),
+            cfg=_cfg(precheck=False),
+            parallel_executor=executor,
+            parallel_workers=2,
+        )
+
+    assert np.array_equal(sequential[0], parallel[0])
+    assert np.array_equal(sequential[1], parallel[1])
+    assert sequential[2] == parallel[2]
 
 
 def test_build_selection_keeps_arrays_internal_and_filters_trade_days() -> None:

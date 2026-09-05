@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from concurrent.futures import Executor
 import math
 import time
 
@@ -119,8 +120,6 @@ def _rank_columns(
         if not len(valid_rows):
             continue
         valid_values = numeric[valid_rows]
-        # date_rows already use normalized stock-code order, so stable value sort
-        # preserves the existing stock_code tie-break.
         order = np.argsort(valid_values, kind="stable")
         count = len(valid_rows)
         ranked_rows = valid_rows[order]
@@ -138,6 +137,8 @@ def apply_market_features(
     store: ColumnStore,
     *,
     spec: object,
+    parallel_executor: Executor | None = None,
+    parallel_workers: int = 1,
 ) -> dict[str, object]:
     """Register declared market columns without key merges or stock splits."""
     if not bool(getattr(spec, "use_market_features", False)):
@@ -159,7 +160,17 @@ def apply_market_features(
             sortable = values
         else:
             sortable = -values
-        rank, pct, count = _rank_columns(panel, sortable)
+        if parallel_executor is not None and int(parallel_workers) > 1:
+            from .market_feature_parallel import parallel_rank_columns
+
+            rank, pct, count = parallel_rank_columns(
+                panel,
+                sortable,
+                executor=parallel_executor,
+                workers=parallel_workers,
+            )
+        else:
+            rank, pct, count = _rank_columns(panel, sortable)
         store.register(item.rank_col, rank, owner="market_rank")
         store.register(item.pct_col, pct, owner="market_rank")
         store.register(item.count_col, count, owner="market_rank")
@@ -167,8 +178,19 @@ def apply_market_features(
     date_ids = panel.index.date_id_by_row
     for item in aggregates:
         source = pd.to_numeric(pd.Series(view.column(item.source_col), copy=False), errors="coerce")
-        grouped = source.groupby(date_ids, sort=False)
-        values = grouped.transform(item.agg).to_numpy(copy=False)
+        if parallel_executor is not None and int(parallel_workers) > 1:
+            from .market_feature_parallel import parallel_aggregate_column
+
+            values = parallel_aggregate_column(
+                panel,
+                source.to_numpy(dtype=np.float64, na_value=np.nan, copy=False),
+                item.agg,
+                executor=parallel_executor,
+                workers=parallel_workers,
+            )
+        else:
+            grouped = source.groupby(date_ids, sort=False)
+            values = grouped.transform(item.agg).to_numpy(copy=False)
         store.register(item.output_col, values, owner="market_aggregate")
     return {
         "enabled": True,
@@ -267,6 +289,9 @@ def apply_cross_section_transforms(
     panel: PricePanel,
     store: ColumnStore,
     specs: Iterable[CrossSectionTransformSpec | Mapping[str, object]],
+    *,
+    parallel_executor: Executor | None = None,
+    parallel_workers: int = 1,
 ) -> dict[str, object]:
     """Register declared cross-section outputs on their original row positions."""
     parsed = _coerce_cross_section_specs(specs)
@@ -285,32 +310,43 @@ def apply_cross_section_transforms(
                 f"cross-section output column is framework-owned: {spec.output_col}"
             )
         values = pd.to_numeric(pd.Series(view.column(spec.source_col), copy=False), errors="coerce")
-        if spec.method == "rank":
-            transformed = _grouped(view, values, spec.group_by).rank(
+        if parallel_executor is not None and int(parallel_workers) > 1:
+            from .market_feature_parallel import parallel_cross_section_transform
+
+            transformed_values = parallel_cross_section_transform(
+                panel,
+                values.to_numpy(dtype=np.float64, na_value=np.nan, copy=False),
+                view,
+                spec,
+                executor=parallel_executor,
+                workers=parallel_workers,
+            )
+        elif spec.method == "rank":
+            transformed_values = _grouped(view, values, spec.group_by).rank(
                 method="average",
                 ascending=spec.ascending,
                 na_option="keep",
-            )
+            ).to_numpy(copy=False)
         elif spec.method == "pct_rank":
-            transformed = _grouped(view, values, spec.group_by).rank(
+            transformed_values = _grouped(view, values, spec.group_by).rank(
                 method="average",
                 ascending=spec.ascending,
                 na_option="keep",
                 pct=True,
-            )
+            ).to_numpy(copy=False)
         elif spec.method == "winsorize":
-            transformed = _winsorize(view, values, spec)
+            transformed_values = _winsorize(view, values, spec).to_numpy(copy=False)
         elif spec.method == "zscore":
-            transformed = _zscore(view, values, spec.group_by)
+            transformed_values = _zscore(view, values, spec.group_by).to_numpy(copy=False)
         elif spec.method == "winsorized_zscore":
-            transformed = _zscore(view, _winsorize(view, values, spec), spec.group_by)
+            transformed_values = _zscore(view, _winsorize(view, values, spec), spec.group_by).to_numpy(copy=False)
         elif spec.method == "neutralize":
-            transformed = _neutralize(view, values, spec)
+            transformed_values = _neutralize(view, values, spec).to_numpy(copy=False)
         else:
             raise StrategyError(f"unsupported cross-section method: {spec.method!r}")
         store.register(
             spec.output_col,
-            transformed.to_numpy(copy=False),
+            transformed_values,
             owner="cross_section",
         )
         outputs.append(spec.output_col)

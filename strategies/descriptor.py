@@ -103,6 +103,12 @@ class LoadedStrategyDescriptor:
             contract_hash=resolved_contract.contract_hash,
             hooks=hooks,
             feature_kernel=getattr(strategy, "FEATURE_KERNEL", None),
+            feature_scope=resolved_contract.strategy.feature_scope,
+            legacy_stock_parallel_safe=(
+                resolved_contract.strategy.feature_scope == "stock"
+            ),
+            feature_graph=getattr(strategy, "FEATURE_GRAPH", None),
+            signal_kernel=getattr(strategy, "SIGNAL_KERNEL", None),
         )
         return cls(
             module_path=str(module_path),

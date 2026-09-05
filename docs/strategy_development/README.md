@@ -46,14 +46,14 @@ sealed PricePanel
 panel metadata 要显式写 `feature_scope`：
 
 - `"stock"`：feature 只读取当前股票的历史。稳定排序后按 `stock_code` 做 grouped rolling、shift、
-  pct_change；大 panel 满足阈值时，feature 阶段可按完整股票历史分区并行。
-- `"cross_section"`：feature 可以读取完整 panel 横截面状态，不做股票分区并行，按顺序执行并接受完整
-  panel/prefix causality 验证。
+  pct_change；大 panel 满足阈值时，可通过节点图在完整股票边界上并行。
+- `"cross_section"`：feature 可以读取完整 panel 横截面状态，不做股票分区并行；可通过显式 date/date_group
+  节点按日期块并行，并接受完整 panel/prefix causality 验证。
 
-即使是 `feature_scope="stock"`，market rank、market breadth、passthrough 和声明式横截面变换仍会在
-完整 panel 合并后执行；`compute_signals()`、组合、broker、风险和 NAV 也始终保持完整 panel/交易日
-顺序。并行化能否获益取决于 panel 规模、股票数量、公式耗时、内存和线程调度成本，应先用 `KERNEL_THREADS=1`
-固定结果，再与 2 或 4 核做确定性和耗时对比。
+即使是 `feature_scope="stock"`，market rank、market breadth、passthrough 和声明式横截面变换仍必须看到
+完整日期截面；它们可以在日期块内并行。`compute_signals()` 只有声明纯 signal kernel 时才并行，组合、
+broker、风险和 NAV 始终保持交易日顺序。并行化能否获益取决于各 wave 的工作量、内存和调度成本，应先用
+`KERNEL_THREADS=1` 固定结果，再与 2 或 4 核做确定性和耗时对比。
 
 ## 能力装配
 

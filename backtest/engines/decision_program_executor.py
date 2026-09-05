@@ -1,6 +1,7 @@
 """DecisionProgram execution helper for panel-native strategy batches."""
 from __future__ import annotations
 
+from concurrent.futures import Executor
 from dataclasses import dataclass
 import time
 
@@ -31,12 +32,16 @@ class DecisionProgramExecutor:
         spec,
         profile_timing: bool,
         timings: dict[str, float],
+        parallel_executor: Executor | None = None,
+        parallel_workers: int = 1,
     ) -> None:
         self.descriptor = descriptor
         self.strategy = strategy
         self.spec = spec
         self.profile_timing = bool(profile_timing)
         self.timings = timings
+        self.parallel_executor = parallel_executor
+        self.parallel_workers = max(1, int(parallel_workers))
 
     def _record_stage(self, *, enabled: bool, name: str, started: float) -> None:
         if enabled:
@@ -108,7 +113,15 @@ class DecisionProgramExecutor:
             raise DataValidationError("decision program execution requires a sealed PricePanel")
 
         started = time.perf_counter()
-        if self._has_explicit_stock_kernel():
+        if getattr(self.descriptor.plan, "feature_graph", None) is not None:
+            from .panel_wave_executor import PanelWaveExecutor
+
+            store = PanelWaveExecutor(
+                descriptor=self.descriptor,
+                executor=self.parallel_executor,
+                workers=self.parallel_workers,
+            ).execute_feature_graph(panel)
+        elif self._has_explicit_stock_kernel():
             store = self._compute_stock_kernel_features(panel)
         else:
             store = ColumnStore(panel)
@@ -132,10 +145,17 @@ class DecisionProgramExecutor:
         if store is None:
             raise DataValidationError("decision program signal stage requires a ColumnStore")
         panel_view = PanelView(panel, store)
+        cross_section_started = time.perf_counter()
 
         if bool(getattr(self.spec, "use_market_features", False)):
             started = time.perf_counter()
-            apply_market_features(panel, store, spec=self.spec)
+            apply_market_features(
+                panel,
+                store,
+                spec=self.spec,
+                parallel_executor=self.parallel_executor,
+                parallel_workers=self.parallel_workers,
+            )
             self._record_stage(
                 enabled=self.profile_timing,
                 name="batch_panel_prepare_market_features",
@@ -150,16 +170,41 @@ class DecisionProgramExecutor:
                 panel,
                 store,
                 cross_section_transforms,
+                parallel_executor=self.parallel_executor,
+                parallel_workers=self.parallel_workers,
             )
             self._record_stage(
                 enabled=self.profile_timing,
                 name="batch_panel_cross_section_transforms",
                 started=started,
             )
+        if (
+            self.parallel_executor is not None
+            and self.parallel_workers > 1
+            and (
+                bool(getattr(self.spec, "use_market_features", False))
+                or bool(cross_section_transforms)
+            )
+        ):
+            self._record_stage(
+                enabled=self.profile_timing,
+                name="batch_panel_cross_section_wave",
+                started=cross_section_started,
+            )
 
         started = time.perf_counter()
-        signal_batch = self.descriptor.plan.execute_signals(panel_view)
-        buy_raw, sell_raw = store.register_signals(signal_batch)
+        signal_kernel = getattr(self.descriptor.plan, "signal_kernel", None)
+        if signal_kernel is not None:
+            from .panel_wave_executor import PanelWaveExecutor
+
+            buy_raw, sell_raw = PanelWaveExecutor(
+                descriptor=self.descriptor,
+                executor=self.parallel_executor,
+                workers=self.parallel_workers,
+            ).execute_signal_kernel(panel, store)
+        else:
+            signal_batch = self.descriptor.plan.execute_signals(panel_view)
+            buy_raw, sell_raw = store.register_signals(signal_batch)
         self._record_stage(
             enabled=self.profile_timing,
             name="batch_panel_build_signals",

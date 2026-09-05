@@ -9,6 +9,7 @@ from backtest.panel_native import ColumnStore, FeatureBatch, PanelView, PricePan
 from core.exceptions import StrategyError
 from strategies.base import BaseStrategy
 from strategies.protocol import (
+    FeatureGraph,
     PanelFeatureStrategyLike,
     PanelSignalStrategyLike,
     SingleSignalStrategyLike,
@@ -170,12 +171,158 @@ def test_stock_feature_kernel_is_explicitly_marked_for_parallel_execution() -> N
     )
 
     assert plan.parallel_feature_safe is True
-    assert plan.to_dict()["feature_kernel"] == {
-        "kernel_id": "test_stock_kernel",
-        "scope": "stock",
-        "deterministic": True,
-        "parallel_safe": True,
-    }
+    kernel_payload = plan.to_dict()["feature_kernel"]
+    assert kernel_payload["kernel_id"] == "test_stock_kernel"
+    assert kernel_payload["scope"] == "stock"
+    assert kernel_payload["deterministic"] is True
+    assert kernel_payload["parallel_safe"] is True
+    assert len(kernel_payload["implementation_hash"]) == 64
+
+
+def test_feature_graph_orders_mixed_scope_nodes_and_binds_implementation_identity() -> None:
+    graph = FeatureGraph()
+    graph.add(
+        node_id="stock_features",
+        outputs=("momentum",),
+        kernel=_StockKernel(),
+        inputs=("close",),
+        scope="stock",
+        lookback=20,
+        parallel_safe=True,
+        backend="numba",
+        source_hash="stock-implementation-v1",
+    )
+    graph.add(
+        node_id="market_rank",
+        outputs=("momentum_rank",),
+        kernel=_StockKernel(),
+        inputs=("momentum",),
+        scope="date",
+        parallel_safe=True,
+        backend="native",
+        source_hash="market-implementation-v1",
+    )
+
+    plan = StrategyPlan.compile(
+        module_path="tests.mixed_graph",
+        strategy=_PanelStrategy(),
+        execution_mode="panel",
+        feature_graph=graph,
+    )
+
+    assert [node.node_id for node in graph.topological_nodes()] == [
+        "stock_features",
+        "market_rank",
+    ]
+    assert plan.feature_graph is graph
+    assert plan.to_dict()["feature_graph"]["nodes"][1]["scope"] == "date"
+    assert plan.plan_hash
+
+
+def test_feature_graph_rejects_dependency_cycles() -> None:
+    graph = FeatureGraph()
+    graph.add(
+        node_id="first",
+        outputs=("first",),
+        inputs=("second",),
+        kernel=_StockKernel(),
+    )
+    graph.add(
+        node_id="second",
+        outputs=("second",),
+        inputs=("first",),
+        kernel=_StockKernel(),
+    )
+
+    with pytest.raises(StrategyError, match="dependency cycle"):
+        graph.topological_nodes()
+
+
+def test_standard_stock_and_date_kernels_preserve_positional_semantics() -> None:
+    from strategies.native_kernels import StandardDateKernel, StandardStockKernel
+
+    dates = pd.date_range("2024-01-01", periods=4, freq="D")
+    frame = pd.DataFrame(
+        [
+            {
+                "stock_code": code,
+                "trade_date": date,
+                "close": float(stock_index + date_index + 1),
+            }
+            for stock_index, code in enumerate(("000001.SZ", "000002.SZ"))
+            for date_index, date in enumerate(dates)
+        ]
+    )
+    panel = PricePanel.from_frame(frame)
+    store = ColumnStore(panel)
+    pct_kernel = StandardStockKernel(
+        operation="pct_change",
+        input_names=("close",),
+        output_name="ret_1",
+        periods=1,
+    )
+    actual_pct = pct_kernel.execute(PanelView(panel, store)).columns["ret_1"]
+    expected_pct = (
+        frame["close"].groupby(frame["stock_code"], sort=False).pct_change()
+        .to_numpy(dtype=float)
+    )
+    assert np.array_equal(actual_pct, expected_pct, equal_nan=True)
+
+    rank_kernel = StandardDateKernel(
+        operation="rank",
+        input_name="close",
+        output_name="rank",
+        ascending=False,
+    )
+    actual_rank = rank_kernel.execute(PanelView(panel, store)).columns["rank"]
+    expected_rank = frame["close"].groupby(frame["trade_date"], sort=False).rank(
+        ascending=False,
+        method="average",
+    ).to_numpy(dtype=float)
+    assert np.array_equal(actual_rank, expected_rank, equal_nan=True)
+
+    group_rank_kernel = StandardDateKernel(
+        operation="rank",
+        input_name="close",
+        group_input_name="stock_code",
+        output_name="group_rank",
+        ascending=True,
+    )
+    group_rank = group_rank_kernel.execute(PanelView(panel, store)).columns["group_rank"]
+    assert group_rank.tolist() == [1.0] * len(frame)
+
+
+def test_plan_identity_changes_when_kernel_implementation_changes() -> None:
+    from strategies.native_kernels import StandardStockKernel
+
+    first = StandardStockKernel(
+        operation="pct_change",
+        input_names=("close",),
+        output_name="return",
+        periods=1,
+        kernel_id="same-declared-id",
+    )
+    second = StandardStockKernel(
+        operation="pct_change",
+        input_names=("close",),
+        output_name="return",
+        periods=5,
+        kernel_id="same-declared-id",
+    )
+    first_plan = StrategyPlan.compile(
+        module_path="tests.kernel_identity",
+        strategy=_PanelStrategy(),
+        execution_mode="panel",
+        feature_kernel=first,
+    )
+    second_plan = StrategyPlan.compile(
+        module_path="tests.kernel_identity",
+        strategy=_PanelStrategy(),
+        execution_mode="panel",
+        feature_kernel=second,
+    )
+
+    assert first_plan.plan_hash != second_plan.plan_hash
 
 
 def test_stock_feature_kernel_is_called_once_per_complete_stock_history() -> None:
