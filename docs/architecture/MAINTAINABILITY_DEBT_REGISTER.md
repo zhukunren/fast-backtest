@@ -1,7 +1,7 @@
 # Maintainability Debt Register
 
 Status: active
-Last verified: 2026-08-31
+Last verified: 2026-09-05
 
 本登记只保存当前预算、下一优先级和重开规则。已完成的清债流水由 Git 保存；当前结构事实
 见 `CURRENT_ARCHITECTURE.md`，最终证据恢复协议见
@@ -13,8 +13,8 @@ Last verified: 2026-08-31
 | --- | ---: | --- |
 | 超过 1200 行的受控 Python 文件 | 0 | 普通框架硬红线；不含 Codex 策略生产面 |
 | 圈复杂度超过 30 的受控函数 | 0 | 普通框架硬红线；不含 Codex 策略生产面 |
-| 500 行存量 | 36 个 / 25,240 行 | 2026-09-01 P5 ledger、PIT/accounting owner 收口后的精确基线；只能下降；不含 Codex 策略生产面 |
-| 复杂度 15 存量 | 37 个 / excess 121 / max 26 | 2026-09-01 P5 ledger/PIT/accounting owner 收口后的精确基线；只能下降；不含 Codex 策略生产面 |
+| 500 行存量 | 25 个 / 17,068 行 | 2026-09-05 结构债治理后的精确基线；只能下降；不含 Codex 策略生产面 |
+| 复杂度 15 存量 | 24 个 / excess 69 / max 22 | 2026-09-05 技术债治理后的精确基线；只能下降；不含 Codex 策略生产面 |
 | `legacy + curve` 本地运行时模块数 | 125 | 2026-08-31 WP-46/47 owner 拆分后的精确预算：新增 `data.panel_contract`、`backtest.allocation.transition`、`backtest.orchestration.result_projection` 等真实职责并退役 `backtest.ledger_rejections`；`assessment_projection` 保持惰性，不进入 legacy+curve footprint；后续上限只能下降，可选模式 denylist 为零例外 |
 
 500 行存量、复杂度热点数和最大值由 `WP-00` 在 clean commit
@@ -31,6 +31,16 @@ logger cleanup 和 runtime-flags snapshot scope 下沉到共享基础设施后�
 `65` 个 / `49,998` 行；`WP-23` 将 `data/market_data.py` 收口为低于 500 行的 facade 后，
 存量降至 `64` 个 / `49,035` 行。对应 clean SHA 和验证证据由 Git 历史保存。上述工作包当时按
 逐提交精确棘轮执行；当前更新节奏以下方现行批量对账规则为准，预算仍不得因恶化而提高。
+
+2026-09-05 完成本轮结构债和技术债治理：将高体积契约测试按 authoring/lazy、precheck 和 execution
+边界拆分，保持测试数量和行为不变；将 `data.catalog_paths` 的 sidecar manifest 读取、记录校验和
+hash 校验，以及 `web.library_curves` 的 benchmark source 选择拆为独立职责；修正 full gate 的
+progressive/contract Mypy 配置路径。最终受控存量收紧为 large files `25` / `17,068` 行，复杂度
+advisory `24` / excess `69` / max `22`，oversize 和 hard hotspot 均为 `0`。本轮没有提高预算、
+缩小审计范围、复制生产实现或降低 Codex 策略能力；module inventory 为 `324` 个 Python 文件、
+`285` 个 root tests、`39` 个 Web tests，依赖图为 `653` modules / `1,831` edges / `0` cycles。
+代码阶段与最终证据均绑定 clean candidate；残余 500 行/复杂度 advisory 存量继续按本登记的只能下降
+规则治理，不作为本轮结果不漂移或性能不下降的豁免。
 
 `WP-30` 将 `build_trades_result_from_signals` 从 C901 `29` 收口为 54 行的四阶段编排，
 复杂度存量同步降至 `40` 个 / excess `200` / max `29`；trade-ops 文件保持低于 500 行，
@@ -330,22 +340,22 @@ release-control 与生产部署分别按现有独立合同维护，也不纳入�
 不得用拆分测试文件、增加薄 wrapper 或复制实现来抵消产品代码债务。第三方策略修改模块全局
 状态时仍需调用方串行化或进程隔离；框架不以仓库级全局锁掩盖该边界。
 
-### 后续工作包
+### 延期工作包
 
-WP-44 已完成，WP-45 的 broker 买卖、allocation 状态、风险和结果代码阶段已完成。以下工作仍按“收益/风险”顺序执行；
-每个阶段独立对账，完成后才更新本登记的精确棘轮：
+本轮结构债、技术债和 V1 重构代码阶段已经完成并通过最终门禁。以下仅保留不属于本轮关闭条件的部署、
+真实容量、外部行情和生产成交校准事项；它们不能反向改变已冻结的精确棘轮：
 
-1. `WP-45` 交易执行状态最终验收：固定 TopN、本轮 P1/P4 clean-worktree canonical digest correctness
-   和精简 Web 产品验收已通过；完整正式 protocol 的财务/性能证据仍作为独立发布项保留。继续保持现有
+1. `WP-45` 交易执行状态最终验收：固定 TopN、P1/P4 clean-worktree canonical digest correctness、
+   75 owner exact financial digest 和正式 paired resource protocol 均已通过。继续保持现有
    transition/projector/买卖/风险 owner、`SimpleBroker` fills 记账和 `run_broker_portfolio` facade。
    验收不得改变成交顺序、现金可用性、allocation slot 状态或净值结果。
-2. `WP-46` Panel/诊断/orchestration 投影：owner 拆分、模式接线、行为合同和精简 Web 产品验收已完成；
-   正式配对性能 A/B 与完整 canonical financial digest protocol 作为独立发布证据后置，代码阶段已收口。
+2. `WP-46` Panel/诊断/orchestration 投影：owner 拆分、模式接线、行为合同、exact digest 和正式配对性能
+   证据已完成，代码阶段已收口。
 3. `WP-47` Web metadata/runtime：owner 拆分、Web 全回归、导入边界和缓存 generation 回归已完成；
    继续保持 `catalog/detail/health` 的 fail-closed 语义。正式发布证据与部署层跨进程/沙箱隔离不由本
    工作包宣称关闭。
-4. `WP-48` 测试与研究工具：Web 回归 owner 已拆分并验证，历史论文/D4/配对工具已退役；继续按行为合同
-   治理其余超 500 行测试文件，不得仅移动测试或增加 wrapper 来伪造产品债务下降。
+4. `WP-48` 测试与研究工具：Web 回归 owner 已拆分并验证，历史论文/D4/配对工具已退役；本轮测试结构
+   拆分已完成。后续测试增长仍须遵守行为合同，不得仅移动测试或增加 wrapper 伪造产品债务下降。
 
 每个工作包的共同退出条件是：行为等价证据、聚焦回归、`verify_changed.py --execute` 自动步骤、维护性/
 复杂度棘轮和文档索引同步通过；缺少真实数据、容量或生产部署证据时，只登记为延期，不得标记为完成。

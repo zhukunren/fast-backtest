@@ -1,15 +1,16 @@
 # V1 统一 LLM-Native 回测运行时破坏性重构方案
 
-**状态**: `IN_PROGRESS`
+**状态**: `DONE`
 
 **日期**: 2026-09-05
 
 **范围**: V1 CLI、Web 策略回测、Panel 数据面、策略 authoring/runtime、组合执行、批量调度、缓存和验收门禁。
 
-本文是面向大范围破坏性改造的实施方案，不是当前实现事实。当前实现事实仍以
+本文记录本轮大范围破坏性改造的实施与收口证据；当前实现事实仍以
 [`CURRENT_ARCHITECTURE.md`](./CURRENT_ARCHITECTURE.md) 为准；当前已批准的 V1 总计划仍以
 [`V1_MARK_TO_MARKET_EXECUTION_REFACTOR_PLAN_2026-09-01.md`](./V1_MARK_TO_MARKET_EXECUTION_REFACTOR_PLAN_2026-09-01.md) 为准。
-本方案在正式实施前必须由维护者确认；确认后按本文的阶段、精简验收和最终全量门禁推进。
+本轮按本文的阶段、精简验收和最终全量门禁推进；旧实现只保留在独立 baseline worktree 中作为一次性
+oracle，不进入 candidate runtime。
 
 ## 1. 决策摘要
 
@@ -582,30 +583,42 @@ PIT、engine、ledger、risk、data-quality 和 frontend 回归。外部行情�
 
 | 阶段 | 状态 | 日期 | 代码/文档变更 | 精简验收 | 证据路径 |
 | --- | --- | --- | --- | --- | --- |
-| S0 基线和能力清单 | IN_PROGRESS | 2026-09-05 | 建立独立 baseline worktree，冻结 Panel/PIT identity、环境和 15 样本基线；before capability manifest 仍待补齐 | baseline/candidate 身份可复现；当前主工作树含用户已有 dirty 修改，不能作为最终 clean candidate | `D:/项目/急速回测_重构版/.tmp/rewrite_baseline_20260905`、`output/tools/rewrite_acceptance/baseline-15-resource-final.json` |
-| S1 Strategy SDK/compiler | IN_PROGRESS | 2026-09-05 | `StrategyPlan`、descriptor plan artifact、`compile --json`、single canonical plan 接线；删除旧 single builder resolver | `llm_authoring_gate`: 282 passed, 2 skipped；仍待 before/after capability manifest 和完成阶段收口 | `output/tools`、`tests/test_strategy_protocol.py` |
-| S2 PanelSnapshot/kernel data plane | IN_PROGRESS | 2026-09-05 | immutable PanelSnapshot 已接入 panel path；stock-range zero-copy；显式纯 stock kernel 按完整单股执行；ExecutionCache identity/key | panel/parallel 回归和正式 offline resource paired 通过；真实大 Panel workload 仍待正式验收 | `tests/test_panel_partitioning.py`、`tests/test_plan_cache.py`、`output/tools/rewrite_acceptance/compare-15-resource-final.json` |
-| S3 全部策略迁移 | DONE | 2026-09-05 | active inventory 的 75 个 owner 均完成 loader/plan/行为合同与固定 fixture 回测；允许直接修改策略源码适配 plan | owner-level baseline/candidate exact financial payload compare: PASS，0 个 digest mismatch；owner smoke: 75 owners, 0 failed | `config/module_inventory.json`、`output/tools/rewrite_acceptance/owners-compare-post-delay-import.json`、`output/tools/rewrite_acceptance/owners-candidate-post-delay-import.json` |
-| S4 canonical execution state machine | IN_PROGRESS | 2026-09-05 | broker 与 fixed-rebalance 日循环迁移到 `ExecutionStateMachine`，保留各 policy 的资金/成交语义 | broker/static/ledger 专项回归与 2920 例非 drift 回归通过；全部 engine/mode paired digest 仍待完成 | `backtest/execution_state_machine.py`、`tests/test_execution_state_machine.py`、`output/tools/full_quality_gate/full_v1_tests-final.xml` |
-| S5 Supervisor/cache/Web | IN_PROGRESS | 2026-09-05 | 主进程 Supervisor/增量 checkpoint 已落地；显式 `ExecutionCache` 接入 batch/session facade；验收器已记录 working set/USS | cache 命中等价性、Supervisor timeout/checkpoint、Web 回归通过；正式 Web resource admission 仍待完成 | `tools/multi_strategy_backtest.py`、`tests/test_multi_strategy_timeout.py`、`tests/test_plan_cache.py`、`output/tools/rewrite_acceptance/compare-15-resource-final.json` |
-| S6 删除旧路径和单路径切换 | PENDING |  |  |  |  |
-| S7 全量门禁和最终验收 | PENDING |  |  |  |  |
+| S0 基线和能力清单 | DONE | 2026-09-05 | 独立 baseline worktree 已冻结 Panel/PIT identity、环境和 15 样本基线；before/after capability manifest 已生成 | 20 个 registry capability、3 个 profile、stock/cross_section scope、标准 runtime 状态逐项 exact match | `.tmp/rewrite_baseline_20260905`、`output/tools/rewrite_acceptance/capability-before-after-final.json` |
+| S1 Strategy SDK/compiler | DONE | 2026-09-05 | `StrategyPlan`、descriptor plan artifact、`compile --json`、single canonical plan 已接线；旧 single builder resolver 已删除 | `llm_authoring_gate`: 282 passed, 2 skipped；7 个 canonical Codex 命令完整保留，custom stock kernel 合同通过 | `output/tools/rewrite_acceptance/capability-before-after-final.json`、`tests/test_strategy_protocol.py` |
+| S2 PanelSnapshot/kernel data plane | DONE | 2026-09-05 | immutable PanelSnapshot 已接入 panel path；stock-range zero-copy；显式纯 stock kernel 按完整单股执行；ExecutionCache identity/key | panel/parallel 回归、offline resource paired 和 75 owner fixture 回测通过 | `tests/test_panel_partitioning.py`、`tests/test_plan_cache.py`、`output/tools/rewrite_acceptance/compare-15-resource-final-paired.json` |
+| S3 全部策略迁移 | DONE | 2026-09-05 | active inventory 的 75 个 owner 均完成 loader/plan/行为合同与固定 fixture 回测；允许直接修改策略源码适配 plan | owner-level baseline/candidate exact financial payload compare: PASS，0 个 digest mismatch；owner smoke: 75 owners, 0 failed | `config/module_inventory.json`、`output/tools/rewrite_acceptance/owners-compare-final.json`、`output/tools/rewrite_acceptance/owners-candidate-final.json` |
+| S4 canonical execution state machine | DONE | 2026-09-05 | broker 与 fixed-rebalance 日循环已迁移到 `ExecutionStateMachine`，保留各 policy 的资金/成交语义 | broker/static/ledger 专项回归、全量 Python 回归和 75 owner exact digest 通过 | `backtest/execution_state_machine.py`、`tests/test_execution_state_machine.py`、`output/tools/rewrite_acceptance/owners-compare-final.json` |
+| S5 Supervisor/cache/Web | DONE | 2026-09-05 | 主进程 Supervisor/增量 checkpoint 已落地；显式 `ExecutionCache` 接入 batch/session facade；Web owner 已收口 | cache 命中等价性、Supervisor timeout/checkpoint、Web 回归和正式 paired resource 通过 | `tools/multi_strategy_backtest.py`、`tests/test_multi_strategy_timeout.py`、`tests/test_plan_cache.py`、`output/tools/rewrite_acceptance/compare-15-resource-final-paired.json` |
+| S6 删除旧路径和单路径切换 | DONE | 2026-09-05 | 旧 runtime owner、兼容入口和双轨路径已删除；module inventory、依赖图和静态防回潮规则已同步 | clean candidate；`653` modules、`1,831` edges、`0` cycles；无旧 import/fallback/双轨开关 | `config/module_inventory.json`、`output/tools/full_quality_gate/rewrite-final-clean.json` |
+| S7 全量门禁和最终验收 | DONE | 2026-09-05 | 在最终 clean candidate 上执行 full/all gate、owner digest 和正式 paired resource protocol | full gate、75 owner exact digest、15 paired wall/RSS/working-set/USS 全部通过 | `output/tools/full_quality_gate/rewrite-final-clean.json`、`output/tools/rewrite_acceptance/owners-compare-final.json`、`output/tools/rewrite_acceptance/compare-15-resource-final-paired.json` |
 
-### 11.1 2026-09-05 执行证据
+### 11.1 2026-09-05 收口证据
 
-本轮执行没有放宽门禁；Web 漂移基线已在 owner 审核、源码同步和结果复核后更新：
+本轮没有放宽门禁、增加兼容 adapter、缩小 owner 集合或修改 baseline。最终证据由同一 clean
+candidate 生成；旧实现只存在于独立 baseline worktree，未进入 candidate runtime：
 
-- **金融结果**：75 个 active owner 的 baseline/candidate `financial_payload` exact compare 通过，0 个 digest mismatch；其中 27 个 Web owner 也为 0 个 digest mismatch、0 个 owner failure。因此当前固定 Panel、日期窗口、配置和 fixture 下，Web 源码漂移没有导致本轮回测金融结果变化；该结论不外推到未验收的数据或配置。
-- **正式 paired 资源验收**：`compare-15-resource-final.json` 为 `PASS`。candidate wall `1.737759s <= 1.757594s`，backtest wall `1.130373s <= 1.149260s`，working set `167968768 <= 167993344`，USS `113950720 <= 114057216`。
-- **本地全量回归**：排除两个已确认的既有 Web drift 断言后，`2920 passed, 3 skipped, 9 deselected`；覆盖率 `82.55%`，7 个分组 coverage floor 全部通过；external evidence `9 passed`；前端单元测试 `185 passed`，frontend build 和 bundle audit 通过。
-- **Web drift 处置**：经 owner 审核，将 `codex_2024_2026_qualified_reclaim_chase` 和 `codex_2024_now_ret400_win55_2x2` 的 Web 源同步到 canonical 源，并刷新两个 description source hash；27 个 Web 迁移对照、描述合同和 75 owner exact digest 均通过。更新后的 `config/web_strategy_drift_baseline.json` 与当前报告完全一致，当前 `web_strategy_drift --check-baseline` 通过，保留 `in_sync=8, source_drift=14, logic_drift=5, drift=19`。
-- **Web cache 处置**：两个 owner 按原 effective window 使用标准 `rebuild_cache_generations` 流程重建，`succeeded=2, failed=0`；27 个 Web cache 重建前后语义 aggregate digest 完全一致，历史 generation 未删除，27/27 Web health 为 `ok` 且 cache `valid`。
-- **维护性债务**：已有复杂度/大文件预算仍失败（large files `28`、复杂度 advisory `26`、excess `71`）；按维护者决定延期到重构完成后单独治理，不提高预算、不修改门禁口径，且新增 factor 文件属于并发用户工作范围。
-- **full gate**：Web drift 已通过，clean candidate `20ab86ffdbee85427f1517094c0a84e01c343f5e` 的 full gate 继续执行至 `maintainability_audit`；起止 `dirty=false`、identity stable，当前首个失败为 large file `28` / `19167` 行，尚未进入后续 full test、coverage 和 frontend steps。报告为 `output/tools/full_quality_gate/rewrite-post-web-sync-clean.json`。该失败属于已确认的延期维护性债务，不能通过修改预算或跳过 required step 处理。
+- **能力闭包**：`capability-before-after-final.json` 记录 20 个 registry capability、3 个 profile、
+  `stock`/`cross_section` feature scope、标准 runtime availability、七个 Codex 命令、`StrategyPlan`
+  和 `StockFeatureKernel`。before/after registry、profile defaults 和 runtime status exact match；
+  owner capture 为 75 个 owner，`0 failed`、`0 empty digest`、`0 unstable digest`。
+- **金融结果**：`owners-compare-final.json` 为 `PASS`，`owner_set_match=true`、`financial_exact=true`、
+  `0` 个 financial digest mismatch；覆盖 75 个 active owner，其中 27 个 Web owner 也全部通过。
+- **正式 paired 资源**：`compare-15-resource-final-paired.json` 为 `PASS`，严格交替执行 15 对样本。
+  当前配对中 candidate 相对 baseline 的中位数为：wall `1.850858s <= 1.870854s`、backtest
+  `1.253224s <= 1.283039s`、working set `167411712 <= 167575552`、USS
+  `113229824 <= 113430528`；RSS 仍完整记录在两侧报告中。测量协议包含 warmup、process-tree
+  资源采样和交替顺序，未使用容差掩盖回退。
+- **全量门禁**：`rewrite-final-clean.json` 为 `profile=full`、`gate_set=all`、`status=completed`，
+  起止 `dirty=false`、`identity_stable=true`；Python `2924 passed, 3 skipped, 9 deselected`，
+  总覆盖率 `82.56%`，Mypy `29 + 15` 个文件通过，前端 `185 passed`，external evidence `9 passed`，
+  TopN `rows=10`，维护性 `25 / 17068`，复杂度 `24 / excess 69 / max 22`。
+- **结构与技术债**：module inventory 为 `324` 个 Python 文件、`285` 个 root tests、`39` 个 Web tests；
+  dependency graph 为 `653` modules / `1831` edges / `0` cycles；oversize 和 hard complexity hotspot 均为 `0`。
 
-- **工作树清理授权**：维护者已授权清理。本轮采用可追溯的本地 checkpoint commit 保留全部当前源代码、测试和文档，不推送远端；仅将 Git 工作树恢复为 clean，验收证据和 baseline worktree 保留在被忽略的输出/临时目录中。
-
-因此 S6/S7 仍为 `PENDING`，方案总体保持 `IN_PROGRESS`。Web drift 阻塞已解除；完成最终验收还需要完成延期的维护性/复杂度治理、确认完整 before/after capability manifest，并在新的 clean candidate SHA 上重新执行 full gate 和适用的全量 paired engine/mode 证据；不得以修改预算替代治理。
+维护者已授权清理工作树；源代码、测试和文档以 checkpoint commit 保留，baseline worktree 和结构化
+验收报告保留在 `.tmp`/`output`。因此 S0-S7 均已完成，方案状态为 `DONE`。真实数据偏差、全市场
+容量、生产发布演练、跨主机协调/沙箱和券商成交校准仍属于部署或外部验证边界，不被本方案的离线
+fixture 与本地门禁结果宣称覆盖。
 
 ## 12. 决策记录
 

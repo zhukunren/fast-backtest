@@ -70,10 +70,10 @@ Last verified: 2026-09-05
   已归档论文 workflow 的结果和发布边界（当前源码不再提供论文实验重放 runner）、
   OHLCV 审计策略、Web 可配置线程、
   同机 SQLite 协调边界与 Web catalog 目录级源码所有权合同。
-- `docs/architecture/V1_UNIFIED_LLM_NATIVE_BACKTEST_REWRITE_PLAN_2026-09-05.md` - 统一 LLM-native 回测运行时的破坏性重构提案：
+- `docs/architecture/V1_UNIFIED_LLM_NATIVE_BACKTEST_REWRITE_PLAN_2026-09-05.md` - 统一 LLM-native 回测运行时的破坏性重构与收口记录：
   不保留 runtime compatibility/fallback，完整保持现有 LLM capability，以 immutable snapshot、typed StrategyPlan、compiled
-  kernel、canonical execution state machine 和主进程 Supervisor 为目标，并绑定 exact digest、性能不回退、精简验收和最终全量门禁；
-  当前状态为 `IN_PROGRESS`。
+  kernel、canonical execution state machine 和主进程 Supervisor 实现，并绑定 exact digest、性能不回退、精简验收和最终全量门禁；
+  当前状态为 `DONE`。
 - `docs/architecture/V1_MARK_TO_MARKET_EXECUTION_REFACTOR_PLAN_2026-09-01.md` - 当前活动总计划：
   P0-P5 依次覆盖窗口末语义、成本与账本、风险执行、PIT 数据、性能和结构；每阶段先快速重构再精简验收，最后执行全量门禁；包含进度记录区。
 - `docs/architecture/MAINTAINABILITY_DEBT_REGISTER.md` - V1 当前体积/复杂度/覆盖率棘轮、已关闭 WP-44、
