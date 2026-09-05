@@ -154,19 +154,20 @@ def _validate_portfolio_config(
 
 
 def _validate_parallel_config(cfg, errors: List[str]) -> None:
-    """Reject ambiguous parallel settings before a run can start."""
+    """Reject invalid Supervisor and kernel resource settings before a run."""
     performance = getattr(cfg, "performance", None)
     if performance is None:
         return
-    try:
-        n_jobs = int(getattr(performance, "n_jobs", 1))
-    except Exception as exc:
-        errors.append(f"performance.n_jobs invalid: {exc}")
-        n_jobs = 1
-    if n_jobs == 0 or n_jobs < -1:
-        errors.append(
-            "performance.n_jobs must be >= 1 or -1 (use all available cores)."
-        )
+    for field_name in ("outer_workers", "kernel_threads"):
+        try:
+            workers = int(getattr(performance, field_name, 1))
+        except Exception as exc:
+            errors.append(f"performance.{field_name} invalid: {exc}")
+            workers = 1
+        if workers == 0 or workers < -1:
+            errors.append(
+                f"performance.{field_name} must be >= 1 or -1 (use all available cores)."
+            )
 
     try:
         threshold = int(

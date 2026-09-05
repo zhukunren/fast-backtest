@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import json
 import subprocess
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -358,6 +359,101 @@ def test_timeout_checkpoint_is_incremental_and_next_strategy_runs(
     ]
     assert payload["results"][0]["timed_out"] is True
     assert json.loads(payload["results"][0]["error"])["type"] == "wall_clock_timeout"
+
+
+def test_parallel_supervisor_writes_checkpoint_after_each_completion(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    output_dir = tmp_path / "multi_strategy"
+    checkpoint_path = output_dir / "checkpoint.json"
+    targets = [
+        "strategy_library.generated.alpha",
+        "strategy_library.generated.beta",
+        "strategy_library.generated.gamma",
+    ]
+    started: list[str] = []
+
+    def _run(module: str, **kwargs):
+        _ = kwargs
+        started.append(module)
+        if module.endswith("beta"):
+            time.sleep(0.05)
+        elif module.endswith("gamma"):
+            time.sleep(0.01)
+        return _result(module, "completed")
+
+    monkeypatch.setattr(batch, "_run_strategy_subprocess", _run)
+    batch._write_batch_checkpoint(
+        checkpoint_path,
+        targets=targets,
+        results=[],
+        status="running",
+        timeout_sec=1.0,
+    )
+
+    with batch.SummaryCsvWriter(output_dir) as writer:
+        results = batch._run_strategy_targets(
+            targets,
+            output_root=output_dir / "work",
+            keep_artifacts=False,
+            artifact_policy=ArtifactPolicy.NONE.value,
+            timeout_sec=1.0,
+            result_dir=output_dir / "child_results",
+            summary_writer=writer,
+            checkpoint_path=checkpoint_path,
+            outer_workers=2,
+        )
+
+    payload = json.loads(checkpoint_path.read_text(encoding="utf-8"))
+    assert len(started) == 3
+    assert payload["completed_count"] == 3
+    assert [item["module"] for item in payload["results"]] == [
+        result.module for result in results
+    ]
+    with (output_dir / "summary.csv").open(
+        newline="",
+        encoding="utf-8-sig",
+    ) as handle:
+        assert len(list(csv.DictReader(handle))) == 3
+
+
+def test_parallel_supervisor_uses_main_process_scheduler(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    output_dir = tmp_path / "multi_strategy"
+    checkpoint_path = output_dir / "checkpoint.json"
+    targets = ["strategy_library.generated.alpha"]
+
+    monkeypatch.setattr(
+        batch,
+        "_run_strategy_subprocess",
+        lambda module, **kwargs: _result(module, "completed"),
+    )
+
+    batch._write_batch_checkpoint(
+        checkpoint_path,
+        targets=targets,
+        results=[],
+        status="running",
+        timeout_sec=1.0,
+    )
+
+    with batch.SummaryCsvWriter(output_dir) as writer:
+        results = batch._run_strategy_targets(
+            targets,
+            output_root=output_dir / "work",
+            keep_artifacts=False,
+            artifact_policy=ArtifactPolicy.NONE.value,
+            timeout_sec=1.0,
+            result_dir=output_dir / "child_results",
+            summary_writer=writer,
+            checkpoint_path=checkpoint_path,
+            outer_workers=2,
+        )
+
+    assert [result.status for result in results] == ["completed"]
 
 
 def test_keyboard_interrupt_cleans_active_processes_and_checkpoints(

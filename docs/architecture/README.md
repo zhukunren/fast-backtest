@@ -1,7 +1,7 @@
 # Architecture Docs
 
 Status: active
-Last verified: 2026-09-04
+Last verified: 2026-09-05
 
 本目录只保留当前事实、长期约束、仍待正式验收的性能计划和恢复证据。V1 批量逐股信号路径已破坏性
 退役：curve/assess 只走完整 panel，single 只走 `build_single_signals`，fixed-rebalance 只走目标权重。
@@ -13,6 +13,10 @@ Last verified: 2026-09-04
 - `docs/architecture/DIAGRAMS.md` - 项目分层架构图、核心函数调用关系图和维护范围说明。
 - `docs/architecture/V1_MARK_TO_MARKET_EXECUTION_REFACTOR_PLAN_2026-09-01.md` - 当前活动总计划：
   P0-P5 依次覆盖 `mark_to_market`、成本与账本、风险执行、PIT 数据、性能和结构；每阶段先快速重构再精简验收，文档包含持续进度记录区。
+- `docs/architecture/V1_UNIFIED_LLM_NATIVE_BACKTEST_REWRITE_PLAN_2026-09-05.md` - 破坏性重构提案：
+  以 capability-complete StrategyPlan、immutable PanelSnapshot、compiled kernels、canonical execution state machine
+  和主进程 Supervisor 替换当前 DataFrame/loky 热路径；明确不保留运行时兼容路径，并以结果 exact digest、性能不回退、LLM
+  能力闭包和最终 full gate 作为退出条件。状态为 `IN_PROGRESS`；阶段验收未完成前不覆盖最终实现事实。
 - `docs/architecture/MAINTAINABILITY_DEBT_REGISTER.md` - 当前硬红线、精确棘轮、优先级和重开规则。
 - `docs/architecture/V1_DEBT_ARCHITECTURE_CLOSEOUT_2026-07-25.md` - V1 清债结论分类、持久证据 tag 和恢复协议。
 

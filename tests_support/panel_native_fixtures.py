@@ -198,8 +198,8 @@ def make_panel_selection(
         final_sell = np.zeros(panel.row_count, dtype=bool)
     else:
         normalized_direction = pd.Series(directions, dtype=object).fillna("").astype(str).str.lower()
-        final_buy = normalized_direction.eq(DIRECTION_BUY).to_numpy(dtype=bool)
-        final_sell = normalized_direction.eq(DIRECTION_SELL).to_numpy(dtype=bool)
+        final_buy = normalized_direction.eq(DIRECTION_BUY).to_numpy(dtype=bool, copy=True)
+        final_sell = normalized_direction.eq(DIRECTION_SELL).to_numpy(dtype=bool, copy=True)
     for name in ("buy_signal", "buy_raw"):
         values = panel.columns.get(name)
         if values is not None:

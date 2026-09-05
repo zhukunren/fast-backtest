@@ -65,7 +65,7 @@ python tools/profile_backtest.py --strategy <策略名>
 - Panel 未缓存：运行 `python web/cache_generation.py`
 - 标的过多：使用 `--universe-filter` 限制范围
 - 调试模式开启：检查 `config.ini` 中 `debug=false`
-- 未启用多核：检查 `config.ini` 中 `enable_multicore=true`
+- 未启用 Panel 特征线程：检查 `config.ini` 中 `kernel_threads > 1`，并确认 Panel 行数达到 `parallel_partition_threshold`
 
 ---
 

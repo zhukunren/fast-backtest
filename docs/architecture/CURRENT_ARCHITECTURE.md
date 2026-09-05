@@ -1,6 +1,6 @@
 # 当前架构
 
-**更新日期**: 2026-09-01
+**更新日期**: 2026-09-05
 
 本文是主项目当前结构的事实源。历史计划不覆盖本文。
 
@@ -40,7 +40,7 @@ Web 策略迁移与后端回归为 `486 passed / 2 skipped`，完整 `perf_smoke
   catalog/detail/health 必须 fail closed。当前 `web/server.py` 仍同时承载策略研究与因子研究两个只读工作区的
   入口，策略侧任务协调与因子侧 typed task API 已合并到 `web/shared` 统一原语，不再依赖两套并行实现。
 - S8 Web typed runtime 已完成：27 个 Web owner 使用 descriptor-owned
-  `FeaturePlan -> framework market features -> DecisionProgram -> SelectionBatch` 链；root
+  `StrategyPlan -> framework market features -> SelectionBatch` 链；root
   `strategy_library` owner 仍使用原 V1 链且不属于本轮范围。迁移捕获、矩阵和一次性证据登记工具已从
   活动工具面移除，当前 27-owner 合同由 Web panel/runtime 回归测试持续覆盖；engine 的后续 S9 audit
   仍单独验证，不为 Web 增加 fallback。
@@ -91,6 +91,8 @@ main.py
   `risk_portfolio_overlay.py` 返回 typed `RiskOverlayResult`，`result.py` 的 `BrokerResultProjector` 拥有
   orders/fills/NAV/risk projection；`risk_fill_accounting.py` 单一拥有 broker 风险影子账本的每日会计投影；
   `runner.py` 只保留按 open/close 时间顺序的日循环、日末快照和稳定 facade。
+- `backtest/execution_state_machine.py`：统一拥有组合执行的日期/阶段提交顺序；broker 与
+  fixed-rebalance policy 通过同一状态机提交 open/close/日末快照，资金、成交和风控仍由 policy owner 处理。
 - `backtest/ledger_contracts.py`：统一拥有 `OrderIntent`、`FillEvent`、`RejectEvent`、`DailySnapshot`、
   `RiskEvent` 及 order/fill/snapshot 账本不变量；P2/P3 的 broker、slot 和风险入口只通过该合同交换事件。
 - `backtest/slot_broker_risk_accounting.py`：单一拥有 slot-broker 风险影子账本的每日快照、现金、持仓价值、
@@ -144,9 +146,9 @@ main.py
 -> BacktestOrchestrator
    -> SignalDecisionPipeline
       -> read_price_panel() -> PricePanel + ColumnStore
-      -> strategy.compute_features(PanelView) -> FeatureBatch
+      -> descriptor.plan.panel_features(PanelView) -> FeatureBatch
       -> framework market rank/aggregate and cross-section transforms
-      -> strategy.compute_signals(PanelView) -> SignalBatch
+      -> descriptor.plan.panel_signals(PanelView) -> SignalBatch
       -> build_selection() -> SelectionBatch
    -> DecisionBatch | TargetWeightDecision
    -> compose_engine(engine_id).run(EngineRequest)
@@ -172,11 +174,11 @@ web.library_runtime
 Web 只编排请求并读取已发布的 schema-v2 产物；策略源码的加载、合同校验和语义执行属于
 `app/` 与 V1 session owner。Web 不调用 descriptor loader、解释器、语义编译器或动态策略执行入口。
 
-V1 只有三条策略决策路径：
+V1 只有三条策略决策路径；策略阶段统一由已加载 descriptor 的 `StrategyPlan` 承载：
 
-- `curve/assess`：要求 V1 session owner 加载的 strategy 提供
-  `compute_features(PanelView) -> FeatureBatch` 和
-  `compute_signals(PanelView) -> SignalBatch`，返回与 sealed panel 逐行对齐的一维数组；
+- `curve/assess`：要求 V1 session owner 加载的 strategy 通过 `StrategyPlan` 提供
+  `compute_features(PanelView) -> FeatureBatch` 和 `compute_signals(PanelView) -> SignalBatch`，返回与
+  sealed panel 逐行对齐的一维数组；
 - `single`：要求 strategy 提供 `build_single_signals(frame)`，只处理指定单股；
 - `fixed_rebalance`：只读取声明式配置的目标权重，不构建信号，也不调用策略
   `build_target_weights(context)`。
@@ -213,10 +215,11 @@ helper 做静态阻断。
 - `config.session_config_scope()` 与 `core.runtime_flags` 通过 `ContextVar` 分别绑定当前 session
   配置和 quiet/tag-log flags，不默认回写进程环境。
 - `BacktestContext` 为每个 session 独立持有 timing/board/trade-calendar cache、
-  `TradeStateRuntime` 和 `NetValueRuntime`；不存在通用 `RuntimeCache` 或逐股 price-frame cache。
+  `TradeStateRuntime` 和 `NetValueRuntime`；可由调用方显式注入有界 `ExecutionCache` 复用带完整 identity
+  的 feature/signal arrays，但不存在隐式全局 `RuntimeCache` 或逐股 price-frame cache。
   engine 所需的净值运行时、logger、run id 和输出根通过 `EngineServices` 显式贯通。
-- curve/assess 的 panel 执行只为 `feature_scope=stock` 创建完整股票历史分区 worker；worker 只执行
-  `compute_features()`，所有 `compute_signals()` 都在主进程完整 panel 上执行，不创建逐股信号 kernel。
+- curve/assess 的 panel 执行只为 `feature_scope=stock` 创建完整股票历史分区线程任务；线程任务只执行
+  `StrategyPlan` 的 `compute_features()`，所有 `compute_signals()` 都在主进程完整 panel 上执行，不创建逐股信号 kernel。
   第三方策略模块全局状态仍不承诺线程安全。
 - run logger 由创建方持有并在成功、早退和异常路径统一关闭；run id 包含进程 id 和随机 nonce。
 - session 主链不调用进程级 reset，也没有仓库级 session `RLock`。

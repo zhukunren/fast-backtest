@@ -418,6 +418,9 @@ def _finalize_panel_identity(
     configured_path: Path,
     raw_path: str,
 ) -> dict[str, Any]:
+    identity["immutable_snapshot"] = bool(
+        configured_path.is_dir() and (configured_path / "current.json").is_file()
+    )
     identity_payload = {
         "dataset_id": identity["dataset_id"],
         "semantic_fingerprint": identity["semantic_fingerprint"],

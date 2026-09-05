@@ -238,6 +238,37 @@ class PricePanel:
             columns=MappingProxyType(merged),
         )
 
+    def stock_range(self, start_stock_id: int, stop_stock_id: int) -> "PricePanel":
+        """Return a zero-copy view containing complete stock histories.
+
+        The view rebuilds only positional indexes. Base and derived input
+        columns remain views over the sealed parent arrays, so stock-local
+        feature tasks do not serialize or copy a Pandas frame.
+        """
+        start_id = int(start_stock_id)
+        stop_id = int(stop_stock_id)
+        stock_count = len(self.index.stock_codes)
+        if start_id < 0 or stop_id <= start_id or stop_id > stock_count:
+            raise DataValidationError(
+                f"invalid stock range: start={start_id} stop={stop_id} count={stock_count}"
+            )
+        row_start = int(self.index.stock_offsets[start_id])
+        row_stop = int(self.index.stock_offsets[stop_id])
+        codes = self.stock_code_by_row[row_start:row_stop]
+        dates = self.index.trade_dates[row_start:row_stop]
+        sub_index = PanelIndex.build(codes, dates, assume_normalized=True)
+        sub_columns = {
+            name: _readonly(np.asarray(values)[row_start:row_stop])
+            for name, values in self.columns.items()
+        }
+        sub_columns[COL_STOCK_CODE] = _readonly(codes)
+        sub_columns[COL_TRADE_DATE] = sub_index.trade_dates
+        return PricePanel(
+            index=sub_index,
+            stock_code_by_row=_readonly(codes),
+            columns=MappingProxyType(sub_columns),
+        )
+
 
 class ColumnStore:
     """Owns derived aligned columns without allowing base-column replacement."""

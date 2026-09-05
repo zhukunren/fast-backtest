@@ -67,9 +67,9 @@ python tests\test_offline_smoke.py
 python main.py
 ```
 
-单次大 Panel 回测可通过 `N_JOBS` 启用股票分区级特征并行。先用 `N_JOBS=1` 固定结果，
-再从 `N_JOBS=2` 或 `4` 开始测量；`N_JOBS=24` 只有在内存足够且实测有收益时才建议使用。
-策略特征可按完整股票历史分区并行；所有信号 hook 都在完整 panel 上执行，市场聚合、组合分配、broker、风险和净值仍保持完整 panel/交易日顺序执行，详见
+单次大 Panel 回测可通过 `KERNEL_THREADS` 启用同进程股票分区级特征线程。先用 `KERNEL_THREADS=1` 固定结果，
+再从 `KERNEL_THREADS=2` 或 `4` 开始测量；`KERNEL_THREADS=24` 只有在内存足够且实测有收益时才建议使用。
+策略特征可按完整股票历史分区并行；所有信号 hook 都在完整 panel 上执行，市场聚合、组合分配、broker、风险和净值仍保持完整 panel/交易日顺序执行；多策略批量由主进程直接管理独立策略子进程，详见
 [`docs/parallelization.md`](docs/parallelization.md)。
 
 **启动 Web**

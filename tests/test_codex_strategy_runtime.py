@@ -20,8 +20,26 @@ def test_codex_strategy_top_level_help_lists_all_commands(flag, capsys) -> None:
     captured = capsys.readouterr()
     assert rc == 0
     assert captured.err == ""
-    for command in ("backtest", "validate", "capabilities", "fields", "scaffold", "check"):
+    for command in ("backtest", "validate", "capabilities", "fields", "scaffold", "check", "compile"):
         assert command in captured.out
+
+
+def test_compile_explains_the_loaded_strategy_plan(capsys) -> None:
+    rc = codex_strategy.main(
+        ["compile", "--module", "strategy_library.builtin.offline_smoke", "--json"]
+    )
+
+    payload = json.loads(capsys.readouterr().out)
+    assert rc == 0
+    assert payload["status"] == "compiled"
+    assert payload["plan"]["execution_mode"] == "panel"
+    assert payload["plan"]["stages"] == {
+        "panel_features": True,
+        "panel_signals": True,
+        "single_signals": False,
+        "target_weights": False,
+    }
+    assert "panel_features" in payload["requirements"]["execution_stages"]
 
 
 @pytest.mark.parametrize("command", ["backtest", "validate"])

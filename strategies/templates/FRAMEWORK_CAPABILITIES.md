@@ -24,6 +24,7 @@ Status: active authoring reference
 | 能力 | 作者提供 | 框架提供 | 标准 V1 session |
 | --- | --- | --- | --- |
 | 股票内时序 | grouped rolling、shift、pct_change、指标、事件和因果模型 | 完整 panel 装载和行位对齐 | 支持 |
+| 策略执行计划 | `Strategy` 的类型化执行 hook | `LoadedStrategyDescriptor.plan`、计划 hash 和阶段路由 | 支持 |
 | `panel` features/signals | `compute_features(PanelView)`、`compute_signals(PanelView)` | `FeatureBatch`、`SignalBatch` 校验和生命周期 | 支持 |
 | 市场 rank | 因果源列和 `market_rank_specs` | 同日 rank、percentile、有效样本 count | 支持 |
 | 市场 breadth | 因果 0/1 或数值源列和 `market_aggregate_specs` | 按交易日聚合并注入 | 支持 |
@@ -46,10 +47,10 @@ Status: active authoring reference
 ```text
 normalize and seal PricePanel
 -> inject declared PIT/reference inputs when the runtime supports them
--> compute_features(PanelView) -> FeatureBatch
+-> StrategyPlan.panel_features(PanelView) -> FeatureBatch
 -> inject market ranks and date aggregates
 -> apply cross_section_transform_specs
--> compute_signals(PanelView) -> SignalBatch
+-> StrategyPlan.panel_signals(PanelView) -> SignalBatch
 -> raw-signal guardrails and finalization
 -> next-bar tradability, timing, TopN, portfolio, broker and NAV
 ```
@@ -91,8 +92,9 @@ normalize and seal PricePanel
 | `factor` | `factor_engine`、`factor_entry_exit_rules` + batch helper | 因子值和横截面优先级清晰 |
 | `panel` | 直接使用 `PanelView` 与 NumPy/pandas 位置数组 | 整个 panel 向量化或跨股票计算确实重要 |
 
-profile 只改变代码组织，不限制指标、模型、函数数量或策略复杂度。三者最后都进入同一个 panel-native
-生命周期；不要自行拆成逐股票 signal hook。
+profile 只改变代码组织，不限制指标、模型、函数数量或策略复杂度。三者最后都进入同一个
+`StrategyPlan -> panel-native` lifecycle；不要自行拆成逐股票 signal hook，也不要在策略中实现进程、
+分区、数组回填或输出清理。
 
 ## `feature_scope` 与多核
 
@@ -108,7 +110,9 @@ market rank、breadth 和横截面变换。关键区别是：feature 自己是�
 
 并行边界如下：
 
-- `feature_scope="stock"`、`n_jobs > 1` 且 panel 超过配置阈值时，只有股票内 feature 计算可分区并行。
+- `feature_scope="stock"`、`kernel_threads > 1` 且 panel 超过配置阈值时，只有显式声明
+  `StockFeatureKernel(scope="stock", deterministic=True, parallel_safe=True)` 的股票内 feature 计算可分区并行；
+  普通 Pandas/NumPy hook 保持顺序执行。
 - 市场聚合、排名、横截面变换和所有 `compute_signals()` 都在合并后的完整 panel 上执行，保证同日横截面
   一致性。
 - `feature_scope="cross_section"` 会顺序执行，不应为了使用多核而错误声明为 `stock`。
@@ -116,7 +120,8 @@ market rank、breadth 和横截面变换。关键区别是：feature 自己是�
 - 多策略批量回测可以在策略之间并行；不要把外层策略并行与 panel worker 盲目叠加。
 
 因此，单个策略是否从多核收益取决于 panel 行数、股票数量、特征计算耗时、内存和 I/O；小 panel 或简单
-公式通常会被进程和序列化开销抵消。先用 `N_JOBS=1` 固定结果，再用 2 或 4 做等价性和耗时对比。
+公式通常会被线程调度和合并开销抵消。先用 `KERNEL_THREADS=1` 固定结果，再用 2 或 4 做等价性和耗时对比；
+未挂载显式纯 kernel 的策略不会因为提高该值而强制并发。
 
 ## 特征与市场能力
 

@@ -69,6 +69,7 @@ class StrategySmokeResult:
     max_drawdown: float | None = None
     signal_stock_count: int = 0
     trade_count: int = 0
+    financial_digest: str | None = None
     error: str = ""
     traceback: str = ""
 
@@ -363,6 +364,34 @@ def _build_env(
     }
 
 
+def _prepare_fixed_rebalance_fixture(
+    fixture: SmokeFixture,
+    *,
+    target_weights: Mapping[object, object],
+) -> None:
+    """Materialize deterministic local bars for declared fixed-rebalance assets."""
+    source_path = fixture.sample_dir / "prices" / f"{fixture.stock_codes[0]}.csv"
+    source = pd.read_csv(source_path)
+    for index, raw_code in enumerate(
+        sorted(
+            {str(code).strip().upper() for code in target_weights if str(code).strip()},
+            key=str.casefold,
+        )
+    ):
+        path = fixture.sample_dir / "prices" / f"{raw_code}.csv"
+        if path.is_file():
+            continue
+        asset_frame = _build_market_frame(
+            source,
+            code=raw_code,
+            scale=0.9 + (index % 11) * 0.02,
+        )
+        for column in ("pre_close", "pct_chg", "net_mf_amount", "net_amount", "net_amount_rate"):
+            if column in source.columns:
+                asset_frame[column] = source[column].to_numpy(copy=True)
+        asset_frame.to_csv(path, index=False)
+
+
 def _run_target_backtest(
     target: StrategyTarget,
     *,
@@ -390,6 +419,23 @@ def _run_target_backtest(
         )
         with temporary_env(env), patched_board_member_source(fixture.board_member_dict):
             reset_runtime_state(clear_strategy_cache=True)
+            descriptor = _load_strategy_target(target)
+            strategy = descriptor.strategy
+            meta = getattr(strategy, "STRATEGY_META", {})
+            mode = str(
+                meta.get("execution_mode", "panel") if isinstance(meta, Mapping) else "panel"
+            ).strip().casefold()
+            if mode not in {"panel", "single", "fixed_rebalance"}:
+                raise ValueError(f"unsupported strategy execution_mode={mode!r}")
+            if mode == "fixed_rebalance":
+                target_weights = meta.get("target_weights", {}) if isinstance(meta, Mapping) else {}
+                if not isinstance(target_weights, Mapping) or not target_weights:
+                    raise ValueError("fixed_rebalance strategy must declare target_weights")
+                _prepare_fixed_rebalance_fixture(
+                    fixture,
+                    target_weights=target_weights,
+                )
+            engine = "fixed_rebalance" if mode == "fixed_rebalance" else "legacy"
             cfg = apply_config_overrides(
                 get_config(reload=True),
                 {
@@ -401,6 +447,7 @@ def _run_target_backtest(
                     "panel.source": "parquet",
                     "panel.path": str((fixture.sample_dir / "panel.parquet").resolve()),
                     "run.compute_metrics": True,
+                    "run.run_mode": "single" if mode == "single" else "curve",
                     "run.plot_net_value": False,
                     "run.clear_outputs": False,
                     "run.clear_all_tables": False,
@@ -410,12 +457,27 @@ def _run_target_backtest(
                     "run.pydantic_validate_sample": 50,
                     "performance.state_machine_jit": False,
                     "performance.net_value_jit": False,
-                    "portfolio.engine": "legacy",
+                    "portfolio.engine": engine,
                 },
             )
+            if mode == "fixed_rebalance":
+                fixed_overrides = {
+                    "fixed_rebalance.target_weights": json.dumps(
+                        meta["target_weights"],
+                        ensure_ascii=True,
+                        sort_keys=True,
+                    ),
+                    "fixed_rebalance.symbol_type": str(meta.get("symbol_type", "etf")),
+                    "fixed_rebalance.rebalance_frequency": str(
+                        meta.get("rebalance_frequency", "month_start")
+                    ),
+                    "fixed_rebalance.rebalance_dates": json.dumps(
+                        meta.get("rebalance_dates", []),
+                        ensure_ascii=True,
+                    ),
+                }
+                cfg = apply_config_overrides(cfg, fixed_overrides)
             with app_config_module.config_cache_scope(cfg):
-                descriptor = _load_strategy_target(target)
-                strategy = descriptor.strategy
                 spec = descriptor.spec
                 risk_cfg = descriptor.risk_control
                 execution_policy = get_execution_policy(cfg)
@@ -449,7 +511,15 @@ def _run_target_backtest(
                 finally:
                     reset_runtime_state(clear_strategy_cache=True)
 
-        status = "completed" if result.final_net_value is not None else "no_signal"
+        from tools.rewrite_acceptance import financial_digest_from_result
+
+        result_payload = getattr(result, "payload", None)
+        metrics = getattr(result_payload, "metrics", None)
+        final_net_value = getattr(metrics, "final_net_value", None)
+        max_drawdown = getattr(metrics, "max_drawdown", None)
+        request = getattr(result, "request", None)
+        financial_digest, _financial_payload = financial_digest_from_result(result)
+        status = "completed" if final_net_value is not None else "no_signal"
         return StrategySmokeResult(
             name=target.name,
             kind=target.kind,
@@ -457,10 +527,11 @@ def _run_target_backtest(
             path=target.path,
             status=status,
             duration_sec=time.perf_counter() - t0,
-            final_net_value=None if result.final_net_value is None else float(result.final_net_value),
-            max_drawdown=None if result.max_drawdown is None else float(result.max_drawdown),
-            signal_stock_count=int(getattr(result, "signal_stock_count", 0) or 0),
-            trade_count=int(getattr(result, "actual_segment_trade_count", 0) or 0),
+            final_net_value=None if final_net_value is None else float(final_net_value),
+            max_drawdown=None if max_drawdown is None else float(max_drawdown),
+            signal_stock_count=int(getattr(request, "signal_stock_count", 0) or 0),
+            trade_count=int(getattr(metrics, "actual_segment_trade_count", 0) or 0),
+            financial_digest=financial_digest,
         )
     except Exception as exc:
         return StrategySmokeResult(
@@ -552,6 +623,7 @@ def write_reports(payload: Mapping[str, object], *, json_out: Path, csv_out: Pat
         "max_drawdown",
         "signal_stock_count",
         "trade_count",
+        "financial_digest",
         "error",
     ]
     with csv_out.open("w", newline="", encoding="utf-8-sig") as fh:

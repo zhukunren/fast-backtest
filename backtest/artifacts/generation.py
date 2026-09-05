@@ -81,7 +81,8 @@ def _validate_relative_path(relative_path: str) -> str:
 
 
 def _release_root(output_root: Path) -> Path:
-    return Path(output_root) / "artifact_generations" / RELEASE_ID
+    release_id = str(RELEASE_ID)
+    return Path(output_root) / "artifact_generations" / release_id
 
 
 def _staging_dir(output_root: Path, generation_id: str) -> Path:

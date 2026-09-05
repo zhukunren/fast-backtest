@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from strategies.authoring.requirements import StrategyRequirements
     from strategies.descriptor import LoadedStrategyDescriptor
     from data.pit_contract import PitSnapshot
+    from core.caching.plan_cache import ExecutionCache
 
 
 @dataclass
@@ -41,3 +42,4 @@ class RuntimeContext:
     diagnostic_path: Path | None = None
     event_logger: JsonlRunEventLogger | None = None
     pit_snapshot: PitSnapshot | None = None
+    execution_cache: ExecutionCache | None = None

@@ -41,14 +41,14 @@ $env:TRADE_CALENDAR_PATH = "D:\data\trade_calendar.csv"
 ### 性能
 
 ```powershell
-# 并行工作进程数（默认：CPU 核心数）
-$env:NUM_WORKERS = "8"
+# 多策略 Supervisor 进程数（1=顺序，-1=全部核心）
+$env:OUTER_WORKERS = "4"
 
-# 启用多核并行化 (true/false)
-$env:ENABLE_MULTICORE = "true"
+# 单策略 Panel 特征线程数（1=顺序，-1=全部核心）
+$env:KERNEL_THREADS = "4"
 
-# Panel 分块大小（用于并行化）
-$env:CHUNK_SIZE = "1000"
+# Panel 股票分区启用阈值（行数）
+$env:PARALLEL_PARTITION_THRESHOLD = "100000"
 
 # 回测输出锁超时（秒）
 $env:BACKTEST_OUTPUT_LOCK_TIMEOUT_SEC = "300"
@@ -131,15 +131,17 @@ initial_capital = 1000000
 
 ```ini
 [performance]
-enable_multicore = true
-num_workers = 8
-chunk_size = 1000
+outer_workers = 1
+kernel_threads = 1
+parallel_partition_threshold = 100000
+parallel_partition_max = 32
 ```
 
 **字段：**
-- `enable_multicore` - 启用多核并行化
-- `num_workers` - 工作进程数（0 = CPU 核心数）
-- `chunk_size` - Panel 分块大小
+- `outer_workers` - 多策略 Supervisor 的实际策略进程数（-1 = CPU 核心数）
+- `kernel_threads` - 单策略 Panel 纯特征计算线程数（-1 = CPU 核心数）
+- `parallel_partition_threshold` - 达到该 Panel 行数后才允许 stock-local 特征分区
+- `parallel_partition_max` - 单策略最大股票分区/线程数
 
 ---
 
@@ -268,7 +270,7 @@ python -m backtest.cli --strategy my_strategy
 ### 禁用多核用于调试
 
 ```powershell
-$env:ENABLE_MULTICORE = "false"
+$env:KERNEL_THREADS = "1"
 python tools/profile_backtest.py --strategy my_strategy
 ```
 
@@ -310,7 +312,10 @@ python -m backtest.cli --strategy test_strategy
 log_level = DEBUG
 
 [performance]
-enable_multicore = false
+outer_workers = 1
+kernel_threads = 1
+parallel_partition_threshold = 100000
+parallel_partition_max = 32
 
 [web]
 host = localhost
@@ -324,8 +329,10 @@ port = 8080
 log_level = WARNING
 
 [performance]
-enable_multicore = true
-num_workers = 16
+outer_workers = 8
+kernel_threads = 1
+parallel_partition_threshold = 100000
+parallel_partition_max = 32
 
 [web]
 host = 0.0.0.0

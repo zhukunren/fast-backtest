@@ -13,6 +13,7 @@ from trading.lot_rules import normalize_buy_qty
 
 from .broker.engine import BrokerConfig, SimpleBroker
 from .constraints import is_limit_locked, is_no_trade_day, max_trade_qty
+from .execution_state_machine import ExecutionPhase, ExecutionStateMachine
 from .ledger_contracts import DailySnapshot
 from .panel_native import QuoteStore
 from .static_allocation_contracts import (
@@ -586,14 +587,19 @@ def run_static_allocation_backtest(
     )
 
     rows: list[dict[str, object]] = []
-    for day in trade_days:
-        date = pd.Timestamp(day).normalize()
+
+    # Keep target resolution, order submission, and daily valuation in one
+    # deterministic phase sequence shared by the portfolio execution owners.
+    active_rebalance: dict[pd.Timestamp, bool] = {}
+
+    def _decision_phase(date: pd.Timestamp, date_np: np.datetime64) -> None:
         active_weights = _target_weights_for_date(
             target_weights,
             target_weight_schedule,
             date,
         )
         rebalance = date in rebalance_days
+        active_rebalance[date] = rebalance
         if rebalance:
             _run_rebalance(
                 broker,
@@ -605,6 +611,8 @@ def run_static_allocation_backtest(
                 buy_price_col=buy_price_col,
                 sell_price_col=sell_price_col,
             )
+
+    def _snapshot_phase(date: pd.Timestamp, _date_np: np.datetime64) -> None:
         rows.append(
             _build_daily_row(
                 broker,
@@ -613,9 +621,17 @@ def run_static_allocation_backtest(
                 output_codes=output_codes,
                 mark_price_col=config.mark_price_col,
                 initial_capital=float(config.initial_capital),
-                rebalance=rebalance,
+                rebalance=active_rebalance[date],
             )
         )
+
+    ExecutionStateMachine(
+        trade_days=trade_days,
+        phases=(
+            ExecutionPhase("decision", _decision_phase),
+            ExecutionPhase("snapshot", _snapshot_phase),
+        ),
+    ).run()
 
     merged_df = pd.DataFrame(rows)
     if not merged_df.empty:

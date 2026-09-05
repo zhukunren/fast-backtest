@@ -20,6 +20,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from factor_runtime.authoring import check_factor_source, invoke_factor_factory
+from factor_runtime.authoring_tools import (
+    compare_factor_definitions,
+    list_templates,
+    scaffold_from_template,
+)
 from factor_runtime.config import (
     FactorConfig,
     FactorConfigError,
@@ -29,6 +34,7 @@ from factor_runtime.config import (
 )
 from factor_runtime.evaluator import FactorEvaluator
 from factor_runtime.reporting import write_factor_artifacts
+from factor_runtime.workflow import generate_research_report
 from quant_runtime.contracts import RunContract
 from quant_runtime.labels import LabelCompiler, LabelGraph, TradingCalendar
 from quant_runtime.planning import FeatureCompiler
@@ -133,6 +139,40 @@ def command_fields(configured: bool) -> int:
         "evidence_tier": "static_universe",
     }
     _json_dump(fields)
+    return 0
+
+
+def command_templates() -> int:
+    """List all available factor templates."""
+    templates = list_templates(ROOT)
+
+    output = {
+        "status": "success",
+        "total_templates": len(templates),
+        "templates": []
+    }
+
+    for template in templates:
+        if "error" in template:
+            output["templates"].append({
+                "name": template.get("name", "unknown"),
+                "path": template.get("path", "unknown"),
+                "status": "error",
+                "error": template["error"]
+            })
+        else:
+            output["templates"].append({
+                "name": template["name"],
+                "path": template["path"],
+                "module": template["module"],
+                "factor_name": template["factor_name"],
+                "title": template.get("title", "N/A"),
+                "family": template.get("family", "N/A"),
+                "direction": template.get("direction", 1),
+                "horizons": template.get("horizons", []),
+            })
+
+    _json_dump(output)
     return 0
 
 
@@ -271,6 +311,106 @@ def _assert_cli_matches_config(args: argparse.Namespace, config: FactorConfig) -
             raise FactorConfigError(f"CLI {name} does not match config.ini")
 
 
+def command_scaffold_template(
+    template_name: str,
+    output_name: str,
+    periods: int | None = None,
+    direction: int | None = None,
+    horizons: str | None = None,
+) -> int:
+    """Create a new factor from a template."""
+    overrides = {}
+
+    if periods is not None:
+        overrides["periods"] = periods
+
+    if direction is not None:
+        overrides["direction"] = direction
+
+    if horizons:
+        overrides["horizons"] = [int(h.strip()) for h in horizons.split(",")]
+
+    result = scaffold_from_template(
+        template_name,
+        output_name,
+        repo_root=ROOT,
+        overrides=overrides if overrides else None,
+    )
+
+    if result["status"] == "error":
+        _json_dump(result)
+        return 1
+
+    _json_dump({
+        "status": "success",
+        "output_path": result["output_path"],
+        "module": result["module"],
+        "source_lines": result["source_lines"],
+    })
+    return 0
+
+
+def command_compare(modules: list[str]) -> int:
+    """Compare factor definitions."""
+    if len(modules) < 2:
+        _json_dump({"status": "error", "message": "At least 2 modules required for comparison"})
+        return 1
+
+    result = compare_factor_definitions(modules, repo_root=ROOT)
+    _json_dump(result)
+    return 0
+
+
+def command_report(args: argparse.Namespace) -> int:
+    """Generate research report from factor results."""
+    from factor_runtime.contracts import FactorRunResult
+
+    results = []
+    for path_str in args.inputs:
+        path = Path(path_str)
+        if path.is_dir():
+            summary_path = path / "summary.json"
+        else:
+            summary_path = path
+
+        if not summary_path.exists():
+            _json_dump({
+                "status": "error",
+                "message": f"Summary file not found: {summary_path}",
+            })
+            return 1
+
+        try:
+            summary_data = json.loads(summary_path.read_text(encoding="utf-8"))
+            result = FactorRunResult.from_dict(summary_data)
+            results.append(result)
+        except Exception as exc:
+            _json_dump({
+                "status": "error",
+                "message": f"Failed to load {summary_path}: {exc}",
+            })
+            return 1
+
+    if not results:
+        _json_dump({"status": "error", "message": "No valid results found"})
+        return 1
+
+    output_path = Path(args.output) if args.output else None
+    report = generate_research_report(results, output_path=output_path)
+
+    if output_path:
+        _json_dump({
+            "status": "success",
+            "report_path": str(output_path),
+            "total_factors": report["total_factors"],
+            "classification_counts": report["classification_counts"],
+        })
+    else:
+        _json_dump(report)
+
+    return 0
+
+
 def command_evaluate(args: argparse.Namespace) -> int:
     try:
         return _evaluate_factor(args)
@@ -393,15 +533,49 @@ def _evaluate_factor(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Candidate Codex factor research facade")
     subparsers = parser.add_subparsers(dest="command", required=True)
-    fields = subparsers.add_parser("fields")
+
+    fields = subparsers.add_parser("fields", help="Show factor fields schema")
     fields.add_argument("--configured", action="store_true")
-    scaffold = subparsers.add_parser("scaffold")
+
+    subparsers.add_parser("templates", help="List all available factor templates")
+
+    scaffold = subparsers.add_parser("scaffold", help="Create factor from minimal template")
     scaffold.add_argument("--name", required=True)
     scaffold.add_argument("--force", action="store_true")
-    check = subparsers.add_parser("check")
+
+    scaffold_template = subparsers.add_parser(
+        "scaffold-template",
+        help="Create factor from template with parameter overrides"
+    )
+    scaffold_template.add_argument("template_name", help="Template name (e.g., momentum_template)")
+    scaffold_template.add_argument("output_name", help="Output factor name")
+    scaffold_template.add_argument("--periods", type=int, help="Override periods parameter")
+    scaffold_template.add_argument(
+        "--direction",
+        type=int,
+        choices=[1, -1],
+        help="Factor direction: 1 (long high values) or -1 (long low values)",
+    )
+    scaffold_template.add_argument(
+        "--horizons",
+        help="Comma-separated horizon list (e.g., '1,5,10,20')",
+    )
+
+    compare = subparsers.add_parser("compare", help="Compare factor definitions")
+    compare.add_argument("modules", nargs="+", help="Factor module names to compare")
+
+    report = subparsers.add_parser("report", help="Generate research report from results")
+    report.add_argument("inputs", nargs="+", help="Result directories or summary.json files")
+    report.add_argument(
+        "--output",
+        help="Output path for report JSON (default: print to stdout)",
+    )
+
+    check = subparsers.add_parser("check", help="Check factor source and config")
     check.add_argument("--module", required=True)
     check.add_argument("--config")
-    evaluate = subparsers.add_parser("evaluate")
+
+    evaluate = subparsers.add_parser("evaluate", help="Evaluate factor on panel data")
     evaluate.add_argument("--module", required=True)
     evaluate.add_argument("--panel", required=True)
     evaluate.add_argument("--calendar")
@@ -413,6 +587,7 @@ def build_parser() -> argparse.ArgumentParser:
     evaluate.add_argument("--objective-horizon", type=int)
     evaluate.add_argument("--min-mean-rank-ic", type=float)
     evaluate.add_argument("--min-rank-ic-ir", type=float)
+
     return parser
 
 
@@ -420,8 +595,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "fields":
         return command_fields(args.configured)
+    if args.command == "templates":
+        return command_templates()
     if args.command == "scaffold":
         return command_scaffold(args.name, force=args.force)
+    if args.command == "scaffold-template":
+        return command_scaffold_template(
+            args.template_name,
+            args.output_name,
+            periods=args.periods,
+            direction=args.direction,
+            horizons=args.horizons,
+        )
+    if args.command == "compare":
+        return command_compare(args.modules)
+    if args.command == "report":
+        return command_report(args)
     if args.command == "check":
         return command_check(args.module, config_path=args.config)
     if args.command == "evaluate":

@@ -4,7 +4,9 @@
 
 ## 可用模板
 
-### 1. Momentum Template (`momentum_template.py`)
+### 基础模板 (Basic Templates)
+
+#### 1. Momentum Template (`momentum_template.py`)
 
 **动量因子** - 基于价格动量的横截面预测因子
 
@@ -25,7 +27,7 @@ horizons = (1, 5, 10, 20)
 - 设置 `direction=-1` 用于反转因子
 - 添加预处理如 `preprocessing=("rank_average",)` 提高稳定性
 
-### 2. Volume Template (`volume_template.py`)
+#### 2. Volume Template (`volume_template.py`)
 
 **成交量因子** - 基于交易量和流动性的因子
 
@@ -46,7 +48,7 @@ preprocessing = ("winsorize",)  # 去极值
 - 添加成交量-价格相关性特征
 - 尝试不同的均值窗口
 
-### 3. Volatility Template (`volatility_template.py`)
+#### 3. Volatility Template (`volatility_template.py`)
 
 **波动率因子** - 基于风险和波动性的因子
 
@@ -67,7 +69,7 @@ preprocessing = ("winsorize", "zscore")
 - 使用 high-low range 作为日内波动率
 - 尝试波动率变化率（volatility-of-volatility）
 
-### 4. Value Template (`value_template.py`)
+#### 4. Value Template (`value_template.py`)
 
 **技术价值因子** - 基于价格偏离的技术面价值代理
 
@@ -87,23 +89,127 @@ horizons = (5, 10, 20)  # 价值因子通常用较长预测期
 - 这是技术价值代理，真实基本面价值因子需要财务数据（PE、PB 等）
 - 当基础字段集扩展时，可改用基本面价值指标
 
+### 技术指标模板 (Technical Indicators)
+
+#### 5. RSI Template (`rsi_template.py`)
+
+**RSI 均值回归因子** - 基于相对强弱指标的反转策略
+
+```python
+# 假设：RSI 超卖水平（<30）预示反弹机会
+feature = -RSI(14)  # 负号使低RSI对应高因子值
+direction = -1  # 买入超卖（低RSI）
+horizons = (1, 5, 10)
+```
+
+**适用场景**：
+- 短期均值回归
+- 震荡市场
+- 超卖反弹策略
+
+**自定义方向**：
+- 调整 `periods` 参数（6/14/24）
+- 修改超卖/超买阈值
+- 尝试 RSI 背离信号
+
+#### 6. MACD Template (`macd_template.py`)
+
+**MACD 趋势跟踪因子** - 基于快慢均线差值的动量策略
+
+```python
+# 假设：正的 MACD 柱状图表示上升趋势
+feature = MACD_histogram(12, 26, 9)
+direction = 1  # 跟随趋势
+horizons = (1, 5, 10, 20)
+```
+
+**适用场景**：
+- 中期趋势跟踪
+- 趋势市场
+- 动量确认
+
+**自定义方向**：
+- 调整快速/慢速/信号线周期
+- 使用 MACD 线与信号线交叉
+- 结合成交量确认
+
+#### 7. Bollinger Bands Template (`bollinger_template.py`)
+
+**布林带均值回归因子** - 基于价格偏离带宽的策略
+
+```python
+# 假设：价格接近下轨时预示反弹
+feature = -(percent_b - 0.5)  # 下轨附近为正值
+direction = -1  # 买入下轨附近
+horizons = (1, 5, 10)
+```
+
+**适用场景**：
+- 震荡市场均值回归
+- 超卖/超买识别
+- 波动率自适应策略
+
+**自定义方向**：
+- 调整周期和标准差倍数
+- 尝试带宽收缩信号（挤压）
+- 结合其他技术指标
+
+### 事件驱动模板 (Event-Driven)
+
+#### 8. Event Driven Template (`event_driven_template.py`)
+
+**事件驱动因子** - 事件标记 + 动量确认
+
+```python
+# 假设：成交量突破事件结合正动量预示上涨
+event = volume > 2 * avg_volume(20)
+momentum = close.pct_change(5)
+feature = event * momentum
+direction = 1
+```
+
+**适用场景**：
+- 事件驱动策略
+- 基本面事件 + 技术确认
+- 催化剂捕捉
+
+**自定义方向**：
+- 替换事件定义（跳空、新高、财报等）
+- 调整确认窗口
+- 添加事件衰减机制
+
 ## 使用方法
 
 ### 1. 直接使用模板
 
 ```powershell
+# 列出所有模板
+python tools/codex_factor.py templates
+
 # 检查模板源码
-python tools/codex_factor.py check factor_library.templates.momentum_template
+python tools/codex_factor.py check --module factor_library.templates.momentum_template
 
 # 查看可用字段
 python tools/codex_factor.py fields --configured
 
 # 运行模板评估
-python tools/codex_factor.py evaluate factor_library.templates.momentum_template \
-    --start-date 2024-01-01 --end-date 2024-12-31
+python tools/codex_factor.py evaluate --module factor_library.templates.momentum_template \
+    --panel <panel_path> --start-time 2024-01-01 --end-time 2024-12-31
 ```
 
 ### 2. 基于模板创建新因子
+
+```powershell
+# 使用新的 scaffold-template 命令
+python tools/codex_factor.py scaffold-template momentum_template my_momentum_10 \
+    --periods 10 --horizons "1,5,10"
+
+# 创建 RSI 因子变体
+python tools/codex_factor.py scaffold-template rsi_template my_rsi_6 --periods 6
+
+# 创建 MACD 因子（使用默认参数）
+python tools/codex_factor.py scaffold-template macd_template my_macd
+```
 
 ```powershell
 # 1. 复制模板到新文件

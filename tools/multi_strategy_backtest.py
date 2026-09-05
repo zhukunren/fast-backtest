@@ -1,15 +1,15 @@
 """用途:
 - 以独立子进程并行回测多个策略模块，并把结果增量写入 `summary.csv` / `checkpoint.json`。
 - 默认扫描 `strategy_library/generated`；每个策略有独立 wall-clock timeout，超时后清理进程树并继续。
-- 支持多核并行执行（n_jobs > 1）或顺序执行（n_jobs = 1，用于调试）。
+- 支持多核并行执行（outer_workers > 1）或顺序执行（outer_workers = 1，用于调试）。
 
 用法:
 - 回测默认目录：`python tools/multi_strategy_backtest.py`
 - 指定目录并保留中间产物：`python tools/multi_strategy_backtest.py --dir strategy_library/custom --keep-artifacts`
 - 指定输出目录：`python tools/multi_strategy_backtest.py --output-dir output/tools/multi_strategy/manual`
 - 指定单策略超时：`python tools/multi_strategy_backtest.py --timeout-sec 900`
-- 使用24核并行：`python tools/multi_strategy_backtest.py --n-jobs 24`
-- 顺序执行（调试）：`python tools/multi_strategy_backtest.py --n-jobs 1`"""
+- 使用24个策略进程并行：`python tools/multi_strategy_backtest.py --workers 24`
+- 顺序执行（调试）：`python tools/multi_strategy_backtest.py --workers 1`"""
 from __future__ import annotations
 
 import argparse
@@ -25,6 +25,7 @@ import time
 import warnings
 from contextlib import contextmanager, redirect_stdout
 from dataclasses import dataclass, replace
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from pathlib import Path
 from typing import Any, Iterable, List, Optional, TextIO
 
@@ -126,7 +127,7 @@ class BatchCliOptions:
     strategy_dir: Path | None
     targets: tuple[str, ...]
     timeout_sec: float
-    n_jobs: int
+    outer_workers: int
 
 
 class _NullLogger:
@@ -1013,7 +1014,7 @@ def _run_strategy_subprocess(
     artifact_policy: str,
     timeout_sec: float,
     result_dir: Path,
-    child_n_jobs: int | None = None,
+    child_kernel_threads: int | None = None,
 ) -> StrategyResult:
     result_dir.mkdir(parents=True, exist_ok=True)
     result_path = result_dir / f"{_module_slug(module)}.json"
@@ -1034,12 +1035,10 @@ def _run_strategy_subprocess(
         command.append("--child-keep-artifacts")
     env = os.environ.copy()
     env["PYTHONUNBUFFERED"] = "1"
-    if child_n_jobs is not None:
-        # An outer strategy pool already owns the requested cores.  Prevent a
-        # child panel run from creating another pool and multiplying memory/
-        # CPU pressure.  Keep both names aligned for older launchers.
-        env["N_JOBS"] = str(int(child_n_jobs))
-        env["BACKTEST_N_JOBS"] = str(int(child_n_jobs))
+    if child_kernel_threads is not None:
+        # An outer strategy supervisor already owns the requested cores.
+        # Prevent a child panel run from creating another kernel pool.
+        env["KERNEL_THREADS"] = str(int(child_kernel_threads))
     process = subprocess.Popen(
         command,
         cwd=str(ROOT),
@@ -1121,10 +1120,10 @@ def _run_strategy_targets(
     result_dir: Path,
     summary_writer: SummaryCsvWriter,
     checkpoint_path: Path,
-    n_jobs: int = 1,
+    outer_workers: int = 1,
 ) -> list[StrategyResult]:
-    """Run targets in parallel (n_jobs > 1) or sequentially (n_jobs = 1)."""
-    if n_jobs == 1:
+    """Run targets with one bounded outer worker budget."""
+    if outer_workers == 1:
         # Sequential execution (original behavior for backward compatibility)
         return _run_strategy_targets_sequential(
             targets,
@@ -1137,7 +1136,10 @@ def _run_strategy_targets(
             checkpoint_path=checkpoint_path,
         )
     else:
-        # Parallel execution using joblib
+        # The supervisor owns the actual child processes.  The parallel path
+        # uses threads only to wait on blocking Popen handles; this avoids a
+        # second process layer and keeps timeout/interrupt cleanup visible to
+        # the main process.
         return _run_strategy_targets_parallel(
             targets,
             output_root=output_root,
@@ -1147,7 +1149,7 @@ def _run_strategy_targets(
             result_dir=result_dir,
             summary_writer=summary_writer,
             checkpoint_path=checkpoint_path,
-            n_jobs=n_jobs,
+            outer_workers=outer_workers,
         )
 
 
@@ -1209,10 +1211,10 @@ def _run_strategy_targets_parallel(
     result_dir: Path,
     summary_writer: SummaryCsvWriter,
     checkpoint_path: Path,
-    n_jobs: int,
+    outer_workers: int,
 ) -> list[StrategyResult]:
-    """Run targets in parallel using joblib and write results as they complete."""
-    from core.parallel import parallel_apply
+    """Run bounded child processes directly from the main-process supervisor."""
+    from core import resolve_worker_count
 
     results: list[StrategyResult] = []
 
@@ -1224,26 +1226,30 @@ def _run_strategy_targets_parallel(
             artifact_policy=artifact_policy,
             timeout_sec=timeout_sec,
             result_dir=result_dir,
-            child_n_jobs=1,
+            child_kernel_threads=1,
         )
 
-    try:
-        # Run strategies in parallel
-        parallel_results = parallel_apply(
-            func=run_single,
-            items=targets,
-            n_jobs=n_jobs,
-            desc="Backtesting strategies",
-            backend="loky",
-            verbose=0,
-        )
+    effective_workers = min(
+        resolve_worker_count(outer_workers, default=1),
+        max(1, len(targets)),
+    )
+    pending: dict[Future[StrategyResult], tuple[int, str]] = {}
+    next_target = 0
 
-        # Write all results after parallel execution completes
-        for result in parallel_results:
-            result.checkpoint_path = checkpoint_path
-            results.append(result)
-            summary_writer.write(result)
+    def submit_next(executor: ThreadPoolExecutor) -> bool:
+        nonlocal next_target
+        if next_target >= len(targets):
+            return False
+        index = next_target
+        module = targets[index]
+        next_target += 1
+        pending[executor.submit(run_single, module)] = (index, module)
+        return True
 
+    def record_result(result: StrategyResult, progress) -> None:
+        result.checkpoint_path = checkpoint_path
+        results.append(result)
+        summary_writer.write(result)
         _write_batch_checkpoint(
             checkpoint_path,
             targets=targets,
@@ -1251,9 +1257,30 @@ def _run_strategy_targets_parallel(
             status="running",
             timeout_sec=timeout_sec,
         )
+        progress.update(1)
+        progress.set_postfix_str(f"{_module_slug(result.module)}:{result.status}")
+
+    executor = ThreadPoolExecutor(
+        max_workers=effective_workers,
+        thread_name_prefix="strategy-supervisor",
+    )
+    try:
+        for _ in range(effective_workers):
+            submit_next(executor)
+        with tqdm(total=len(targets), desc="Backtesting strategies", unit="strategy", dynamic_ncols=True) as progress:
+            while pending:
+                done, _ = wait(tuple(pending), return_when=FIRST_COMPLETED)
+                # A stable tie order makes simultaneous completions reproducible
+                # without delaying results that are already ready.
+                ordered_done = sorted(done, key=lambda future: pending[future][0])
+                for future in ordered_done:
+                    _index, _module = pending.pop(future)
+                    record_result(future.result(), progress)
+                    submit_next(executor)
 
     except KeyboardInterrupt:
         _terminate_active_processes()
+        executor.shutdown(wait=True, cancel_futures=True)
         _write_batch_checkpoint(
             checkpoint_path,
             targets=targets,
@@ -1262,6 +1289,12 @@ def _run_strategy_targets_parallel(
             timeout_sec=timeout_sec,
         )
         raise
+    except BaseException:
+        _terminate_active_processes()
+        executor.shutdown(wait=True, cancel_futures=True)
+        raise
+    else:
+        executor.shutdown(wait=True, cancel_futures=True)
 
     return results
 
@@ -1276,8 +1309,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
             "  python tools/multi_strategy_backtest.py --dir strategy_library/custom --keep-artifacts\n"
             "  python tools/multi_strategy_backtest.py --output-dir output/tools/multi_strategy/manual\n"
             "  python tools/multi_strategy_backtest.py --timeout-sec 1800\n"
-            "  python tools/multi_strategy_backtest.py --n-jobs 24  # 使用24核并行\n"
-            "  python tools/multi_strategy_backtest.py --n-jobs 1   # 顺序执行（调试）"
+            "  python tools/multi_strategy_backtest.py --workers 24  # 使用24个策略进程并行\n"
+            "  python tools/multi_strategy_backtest.py --workers 1   # 顺序执行（调试）"
         ),
     )
     parser.add_argument(
@@ -1294,10 +1327,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="单策略 wall-clock 超时秒数；0 表示不设超时，默认读取 MULTI_STRATEGY_TIMEOUT_SEC 或 1800。",
     )
     parser.add_argument(
-        "--n-jobs",
+        "--workers",
         type=int,
         default=None,
-        help="并行任务数；1=顺序执行（调试），>1=并行执行，-1=使用所有核心。默认读取 N_JOBS 环境变量或 1。",
+        help="外层策略进程数；1=顺序执行（调试），>1=并行执行，-1=使用所有核心。默认读取 OUTER_WORKERS 环境变量或 1。",
     )
     keep_group = parser.add_mutually_exclusive_group()
     keep_group.add_argument("--keep-artifacts", action="store_true", default=False, help="保留每个策略的中间产物目录。")
@@ -1339,15 +1372,12 @@ def _parse_cli_options(argv: List[str]) -> BatchCliOptions:
     if not math.isfinite(timeout_sec) or timeout_sec < 0:
         raise ValueError("--timeout-sec must be a finite number >= 0")
 
-    n_jobs_raw = ns.n_jobs
-    if n_jobs_raw is None:
-        env_n_jobs = os.environ.get("N_JOBS", "").strip()
-        if not env_n_jobs:
-            env_n_jobs = os.environ.get("BACKTEST_N_JOBS", "1").strip()
-        n_jobs_raw = int(env_n_jobs or 1)
-    n_jobs = int(n_jobs_raw)
-    if n_jobs == 0 or n_jobs < -1:
-        raise ValueError("--n-jobs must be >= 1 or -1 (use all cores)")
+    workers_raw = ns.workers
+    if workers_raw is None:
+        workers_raw = int(os.environ.get("OUTER_WORKERS", "1") or 1)
+    outer_workers = int(workers_raw)
+    if outer_workers == 0 or outer_workers < -1:
+        raise ValueError("--workers must be >= 1 or -1 (use all cores)")
 
     return BatchCliOptions(
         output_dir=output_dir,
@@ -1355,7 +1385,7 @@ def _parse_cli_options(argv: List[str]) -> BatchCliOptions:
         strategy_dir=strategy_dir,
         targets=tuple(targets),
         timeout_sec=timeout_sec,
-        n_jobs=n_jobs,
+        outer_workers=outer_workers,
     )
 
 
@@ -1449,7 +1479,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 result_dir=child_result_dir,
                 summary_writer=summary_writer,
                 checkpoint_path=checkpoint_path,
-                n_jobs=cli.n_jobs,
+                outer_workers=cli.outer_workers,
             )
         _write_batch_checkpoint(
             checkpoint_path,

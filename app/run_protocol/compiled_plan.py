@@ -12,8 +12,6 @@ from core.artifact_schema import (
     COMPILED_PLAN_SCHEMA_VERSION,
     artifact_schema_fields,
 )
-from core.panel_identity import panel_data_identity
-from core.research_identity import strategy_source_identity
 
 from ..runtime import RuntimeContext
 
@@ -61,6 +59,9 @@ def build_compiled_plan(
     ctx: RuntimeContext,
     meta: dict[str, Any],
 ) -> dict[str, Any]:
+    from core.panel_identity import panel_data_identity
+    from core.research_identity import strategy_source_identity
+
     config = meta.get("config") if isinstance(meta, dict) else {}
     strategy_spec = meta.get("strategy_meta") if isinstance(meta, dict) else None
     strategy_module = getattr(getattr(ctx.cfg, "strategy", None), "module", None)
@@ -77,6 +78,11 @@ def build_compiled_plan(
             repo_root=repo_root,
         ),
         "strategy_spec": strategy_spec,
+        "strategy_plan": (
+            getattr(getattr(ctx, "strategy_descriptor", None), "plan", None).to_dict()
+            if getattr(getattr(ctx, "strategy_descriptor", None), "plan", None) is not None
+            else None
+        ),
         "risk_control": meta.get("risk_control") if isinstance(meta, dict) else None,
         "execution_policy": (
             meta.get("execution_policy") if isinstance(meta, dict) else None

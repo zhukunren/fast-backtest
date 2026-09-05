@@ -9,6 +9,7 @@ from flask import Blueprint, jsonify, request
 from web.shared.task_coordinator import ResearchTaskCoordinator, ResourceBusyError
 
 from .catalog import FactorLibrary
+from .templates import create_template_blueprint
 
 
 class _FactorRouteHandlers:
@@ -143,4 +144,49 @@ def create_factor_library_blueprint(web_root: Path) -> Blueprint:
     )
 
 
-__all__ = ["create_factor_blueprint", "create_factor_library_blueprint"]
+def create_combined_factor_blueprint(
+    web_root: Path,
+    *,
+    authorize_run: Callable[[], bool] | None = None,
+    authorize_admin: Callable[[], bool] | None = None,
+    authorize_write: Callable[[], bool] | None = None,
+) -> Blueprint:
+    """Create combined blueprint with factor catalog and template routes.
+
+    Args:
+        web_root: Web root directory
+        authorize_run: Optional authorization for factor runs
+        authorize_admin: Optional authorization for admin operations
+        authorize_write: Optional authorization for template scaffolding
+
+    Returns:
+        Combined blueprint with all factor routes
+    """
+    main_blueprint = create_factor_blueprint(
+        FactorLibrary(web_root / "factor_library"),
+        ResearchTaskCoordinator(web_root / "data" / "factor_task_state.sqlite3"),
+        authorize_run=authorize_run,
+        authorize_admin=authorize_admin,
+    )
+
+    template_blueprint = create_template_blueprint(
+        web_root,
+        authorize_write=authorize_write,
+    )
+
+    # Merge routes from template blueprint into main blueprint
+    for rule in template_blueprint.url_map.iter_rules():
+        if rule.endpoint.startswith("factor_templates."):
+            view_func = template_blueprint.view_functions[rule.endpoint.split(".", 1)[1]]
+            endpoint = rule.endpoint.split(".", 1)[1]
+            main_blueprint.add_url_rule(
+                rule.rule,
+                endpoint,
+                view_func,
+                methods=list(rule.methods - {"HEAD", "OPTIONS"}),
+            )
+
+    return main_blueprint
+
+
+__all__ = ["create_factor_blueprint", "create_factor_library_blueprint", "create_combined_factor_blueprint"]

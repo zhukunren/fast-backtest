@@ -1,9 +1,9 @@
 # 工具索引
 
 Status: active  
-Last verified: 2026-09-04
+Last verified: 2026-09-05
 
-本页覆盖 110 个 Python 文件：65 个可直接执行入口和 45 个内部模块，包含因子研究、性能、数据维护、研究证据和质量门禁工具。
+本页覆盖 114 个 Python 文件：66 个可直接执行入口和 48 个内部模块，包含因子研究、性能、数据维护、研究证据和质量门禁工具。
 详细参数、协议说明和常用命令见 [`tools/README.md`](README.md)；具体参数以脚本的 `--help`
 为准。
 
@@ -113,12 +113,13 @@ Last verified: 2026-09-04
 | 工具 | 类型 | 用途 |
 | --- | --- | --- |
 | [`benchmark_codex_strategy.py`](benchmark_codex_strategy.py) | 基准 | 比较单策略股票特征分区并行与顺序执行 |
-| [`benchmark_parallel.py`](benchmark_parallel.py) | 基准 | 测量不同 `n_jobs` 的 Panel 分区并行耗时 |
+| [`benchmark_parallel.py`](benchmark_parallel.py) | 基准 | 测量不同 `kernel_threads` 的 Panel 分区并行耗时 |
 | [`benchmark_quant_runtime.py`](benchmark_quant_runtime.py) | 候选入口 | synthetic factor workload；只报告 candidate，不更新 canonical baseline |
 | [`hotpath_smoke.py`](hotpath_smoke.py) | 门禁 | 价格切片、缓存和 Parquet L2 热路径基线 |
 | [`perf_smoke.py`](perf_smoke.py) | 门禁 | token-free 本地价格回测耗时和进程树峰值内存基线 |
 | [`performance_budget.py`](performance_budget.py) | 门禁 | 对结构化 profile 应用耗时和阶段预算 |
 | [`profile_backtest.py`](profile_backtest.py) | 入口 | 运行结构化回测 profile 并输出 JSON |
+| [`rewrite_acceptance.py`](rewrite_acceptance.py) | 验收 | 比较重构前后 exact financial digest 与配对 wall/RSS 报告 |
 | [`run_long_window_validation.py`](run_long_window_validation.py) | 入口 | 包装真实数据长窗口 profile 与预算检查 |
 
 ## 产物与实验记录
@@ -170,6 +171,9 @@ Last verified: 2026-09-04
 | 模块 | 所属入口 |
 | --- | --- |
 | [`coverage_grouping.py`](coverage_grouping.py) | grouped coverage 清单和聚合实现 |
+| [`rewrite_acceptance_capture.py`](rewrite_acceptance_capture.py) | 重构验收固定 workload 与 owner digest 采集 |
+| [`rewrite_acceptance_compare.py`](rewrite_acceptance_compare.py) | 重构验收 identity、digest、wall/RSS 比较 |
+| [`rewrite_acceptance_projection.py`](rewrite_acceptance_projection.py) | RunResult 金融字段稳定投影与 digest 计算 |
 | [`data_quality_targets.py`](data_quality_targets.py) | 离线数据质量目标和字段范围 |
 | [`hotpath_protocol.py`](hotpath_protocol.py) | `hotpath_smoke.py` 报告验证原语 |
 | [`maintainability_scope.py`](maintainability_scope.py) | 维护性审计统一源码范围 |

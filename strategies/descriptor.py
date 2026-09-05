@@ -4,21 +4,17 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType, ModuleType
-from typing import TYPE_CHECKING, Any, Mapping
+from typing import Any, Mapping
 
 from .advanced import AdvancedStrategySpec
 from .authoring.requirements import StrategyRequirements, resolve_strategy_requirements
-from .protocol import StrategyLike
+from .protocol import StrategyLike, StrategyPlan
 from .spec import (
     CompleteStrategySpec,
     RiskControlSpec,
     StrategySpec,
     get_complete_strategy_spec,
 )
-
-if TYPE_CHECKING:
-    from .migration_contracts import DecisionProgram, FeaturePlan
-
 
 _HOOK_NAMES = (
     "build_board_time_ok",
@@ -47,8 +43,7 @@ class LoadedStrategyDescriptor:
     semantics: Mapping[str, Any]
     description: Mapping[str, Any]
     limits: Mapping[str, Any]
-    feature_plan: FeaturePlan | None = None
-    decision_program: DecisionProgram | None = None
+    plan: StrategyPlan
 
     @property
     def spec(self) -> StrategySpec:
@@ -95,18 +90,20 @@ class LoadedStrategyDescriptor:
             raise ValueError(f"invalid strategy requirements: {details}")
         source = getattr(module, "__file__", None)
         source_path = str(Path(source).resolve()) if source else None
-        normalized_source = str(source_path or "").replace("\\", "/").casefold()
-        web_owner = "/web/strategy_library/" in f"/{normalized_source}"
-        if web_owner:
-            from .migration_contracts import DecisionProgram, FeaturePlan
-
-            feature_plan = FeaturePlan(module_path, getattr(strategy, "compute_features", None))
-            decision_program = DecisionProgram(module_path, getattr(strategy, "compute_signals", None))
-        else:
-            feature_plan = None
-            decision_program = None
-        if web_owner and (feature_plan is None or decision_program is None):
-            raise ValueError("Web strategy requires FeaturePlan and DecisionProgram contracts")
+        raw_meta = getattr(strategy, "STRATEGY_META", {})
+        execution_mode = str(
+            raw_meta.get("execution_mode", "panel")
+            if isinstance(raw_meta, Mapping)
+            else "panel"
+        ).strip().casefold()
+        plan = StrategyPlan.compile(
+            module_path=module_path,
+            strategy=strategy,
+            execution_mode=execution_mode,
+            contract_hash=resolved_contract.contract_hash,
+            hooks=hooks,
+            feature_kernel=getattr(strategy, "FEATURE_KERNEL", None),
+        )
         return cls(
             module_path=str(module_path),
             module_name=str(getattr(module, "__name__", type(strategy).__module__)),
@@ -118,8 +115,7 @@ class LoadedStrategyDescriptor:
             semantics=_frozen_mapping(getattr(strategy, "STRATEGY_SEMANTICS", {})),
             description=_frozen_mapping(getattr(strategy, "STRATEGY_DESCRIPTION", {})),
             limits=_frozen_mapping(getattr(strategy, "STRATEGY_LIMITS", {})),
-            feature_plan=feature_plan,
-            decision_program=decision_program,
+            plan=plan,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -134,8 +130,7 @@ class LoadedStrategyDescriptor:
             "semantics": dict(self.semantics),
             "description": dict(self.description),
             "limits": dict(self.limits),
-            "feature_plan": self.feature_plan.to_dict() if self.feature_plan else None,
-            "decision_program": self.decision_program.to_dict() if self.decision_program else None,
+            "plan": self.plan.to_dict(),
         }
 
 

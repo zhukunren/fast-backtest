@@ -98,7 +98,9 @@ def _git_python_paths(root: Path) -> list[str]:
             {
                 _normalize(value.decode("utf-8", errors="surrogateescape"))
                 for value in values
-                if value and value.lower().endswith(b".py")
+                if value
+                and value.lower().endswith(b".py")
+                and (root / _normalize(value.decode("utf-8", errors="surrogateescape"))).is_file()
             },
             key=str.casefold,
         )

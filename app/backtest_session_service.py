@@ -195,6 +195,7 @@ def _run_backtest_execution(
             universe_resolution=getattr(ctx, "universe_resolution", None),
             strategy=strategy,
             strategy_descriptor=ctx.strategy_descriptor,
+            execution_cache=getattr(ctx, "execution_cache", None),
             defer_artifact_publish=True,
             pit_snapshot=pit_snapshot,
         )
@@ -232,6 +233,7 @@ def run_backtest_session(
     diagnostics: BacktestDiagnosticsService | None = None,
     prepared_strategy: object | None = None,
     prepared_strategy_descriptor: object | None = None,
+    execution_cache=None,
     artifact_policy: ArtifactPolicy | str = ArtifactPolicy.NONE,
 ) -> BacktestSessionOutcome:
     bootstrap = bootstrap or RuntimeBootstrapService()
@@ -252,6 +254,7 @@ def run_backtest_session(
         raw_print=raw_print,
         warn_collector=warn_collector,
     )
+    ctx.execution_cache = execution_cache
     strategy = None
     result = None
     failure_stage = "runtime_scope"
@@ -422,6 +425,7 @@ def run_backtest_session_with_overrides(
     diagnostics: BacktestDiagnosticsService | None = None,
     prepared_strategy: object | None = None,
     prepared_strategy_descriptor: object | None = None,
+    execution_cache=None,
     artifact_policy: ArtifactPolicy | str = ArtifactPolicy.NONE,
 ) -> BacktestSessionOutcome:
     cfg = apply_config_overrides(base_cfg, overrides or {})
@@ -435,6 +439,7 @@ def run_backtest_session_with_overrides(
         diagnostics=diagnostics,
         prepared_strategy=prepared_strategy,
         prepared_strategy_descriptor=prepared_strategy_descriptor,
+        execution_cache=execution_cache,
         artifact_policy=artifact_policy,
     )
 

@@ -56,6 +56,8 @@ schema，不复制实验结果或引入隐式 fallback。
 - `tools/test_run_metrics.py`：读取一个或多个 JUnit XML，输出测试总耗时、通过/失败/错误/跳过计数、
   最慢测试和失败定位；只有至少两份报告时才计算 flaky case rate，单份报告明确标记为
   `insufficient_replicates`。
+- `tools/rewrite_acceptance.py`：比较带有相同 workload/identity/owner 集合的重构报告，要求 financial
+  digest exact，并以配对 wall/RSS 中位数不超过 baseline 为硬线；样本不完整时返回 `INCONCLUSIVE`。
 
 ## 本地验证入口
 
@@ -112,7 +114,7 @@ python tools/output_gc.py paths
 - `tools/audit_web_strategy_drift.py`：校验 Web owner 与 canonical 源的 hash/逻辑漂移；required gate 使用 `--check-baseline`，基线位于 `config/web_strategy_drift_baseline.json`，logic drift 处置位于 `config/web_strategy_drift_dispositions.json`。
 - `tools/syntax_check.py`：不写 `.pyc` 的 Python 语法检查，避免 Windows 缓存权限噪声。
 - `tools/run_curated_regression.py`：固定分组回归。
-- `tools/llm_authoring_gate.py`：固定检查模板/scaffold、capability、六个 Codex 策略命令、候选因子
+- `tools/llm_authoring_gate.py`：固定检查模板/scaffold、capability、六个既有 Codex 策略命令和 compile 计划解释入口、候选因子
   runtime 专项测试、结构化 backtest 工具产物和 offline 引擎链，防止未来版本降低作者生产能力。
 - `tools/factor_research_gate.py`：固定检查候选 factor runtime 的合同、作者入口和 token-free benchmark；
   不接生产组合根，也不更新性能基线。

@@ -3,14 +3,18 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
+from types import SimpleNamespace
 
-from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
+from backtest.panel_native import ColumnStore, FeatureBatch, PanelView, PricePanel, SignalBatch
+from core.exceptions import StrategyError
 from strategies.base import BaseStrategy
 from strategies.protocol import (
     PanelFeatureStrategyLike,
     PanelSignalStrategyLike,
     SingleSignalStrategyLike,
+    StrategyPlan,
     StrategyLike,
+    StockFeatureKernel,
 )
 
 
@@ -51,6 +55,34 @@ class _SingleStrategy(BaseStrategy):
         return frame.copy()
 
 
+class _StockKernel:
+    kernel_id = "test_stock_kernel"
+    scope = "stock"
+    deterministic = True
+    parallel_safe = True
+
+    def execute(self, panel: PanelView) -> FeatureBatch:
+        return FeatureBatch(
+            columns={"kernel_feature": np.asarray(panel.column("close"), dtype=float).copy()}
+        )
+
+
+class _RecordingStockKernel:
+    kernel_id = "recording_stock_kernel"
+    scope = "stock"
+    deterministic = True
+    parallel_safe = True
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[int, tuple[str, ...]]] = []
+
+    def execute(self, panel: PanelView) -> FeatureBatch:
+        self.calls.append((panel.row_count, tuple(panel.column("stock_code"))))
+        return FeatureBatch(
+            columns={"kernel_feature": np.asarray(panel.column("close"), dtype=float).copy()}
+        )
+
+
 def test_strategy_like_keeps_execution_hooks_optional() -> None:
     strategy = _MetaOnlyStrategy()
 
@@ -84,3 +116,121 @@ def test_strategy_class_preserves_authoring_metadata() -> None:
     assert strategy.STRATEGY_SEMANTICS["strategy_type"] == "trend_following"
     assert strategy.STRATEGY_DESCRIPTION["ranking"] == "Rank by score."
     assert strategy.STRATEGY_LIMITS["max_rolling_window"] == 250
+
+
+def test_strategy_plan_compiles_each_execution_mode_without_wrapper_selection() -> None:
+    panel = _PanelStrategy()
+    panel_plan = StrategyPlan.compile(
+        module_path="tests.panel",
+        strategy=panel,
+        execution_mode="panel",
+        contract_hash="contract-panel",
+        hooks=("compute_signals", "compute_features"),
+    )
+    assert panel_plan.execution_mode == "panel"
+    assert panel_plan.feature_stage.__self__ is panel
+    assert panel_plan.signal_stage.__self__ is panel
+    assert panel_plan.single_stage is None
+    assert panel_plan.to_dict()["stages"] == {
+        "panel_features": True,
+        "panel_signals": True,
+        "single_signals": False,
+        "target_weights": False,
+    }
+
+    single = _SingleStrategy()
+    single_plan = StrategyPlan.compile(
+        module_path="tests.single",
+        strategy=single,
+        execution_mode="single",
+        hooks=("build_single_signals",),
+    )
+    assert single_plan.execution_mode == "single"
+    assert single_plan.single_stage.__self__ is single
+    assert single_plan.feature_stage is None
+    assert single_plan.signal_stage is None
+
+
+def test_strategy_plan_rejects_missing_mode_hook() -> None:
+    with pytest.raises(StrategyError, match="requires callable hook"):
+        StrategyPlan.compile(
+            module_path="tests.invalid",
+            strategy=_MetaOnlyStrategy(),
+            execution_mode="panel",
+        )
+
+
+def test_stock_feature_kernel_is_explicitly_marked_for_parallel_execution() -> None:
+    assert isinstance(_StockKernel(), StockFeatureKernel)
+    plan = StrategyPlan.compile(
+        module_path="tests.kernel",
+        strategy=_PanelStrategy(),
+        execution_mode="panel",
+        feature_kernel=_StockKernel(),
+    )
+
+    assert plan.parallel_feature_safe is True
+    assert plan.to_dict()["feature_kernel"] == {
+        "kernel_id": "test_stock_kernel",
+        "scope": "stock",
+        "deterministic": True,
+        "parallel_safe": True,
+    }
+
+
+def test_stock_feature_kernel_is_called_once_per_complete_stock_history() -> None:
+    dates = pd.date_range("2024-01-01", periods=3, freq="D")
+    frame = pd.DataFrame(
+        [
+            {"stock_code": code, "trade_date": date, "close": float(index + 1)}
+            for index, code in enumerate(("000001.SZ", "000002.SZ"))
+            for date in dates
+        ]
+    )
+    panel = PricePanel.from_frame(frame)
+    kernel = _RecordingStockKernel()
+    strategy = _PanelStrategy()
+    plan = StrategyPlan.compile(
+        module_path="tests.recording_kernel",
+        strategy=strategy,
+        execution_mode="panel",
+        feature_kernel=kernel,
+    )
+
+    from backtest.engines.decision_program_executor import DecisionProgramExecutor
+
+    descriptor = SimpleNamespace(plan=plan, advanced=SimpleNamespace(cross_section_transforms=()))
+    result = DecisionProgramExecutor(
+        descriptor=descriptor,
+        strategy=strategy,
+        spec=SimpleNamespace(use_market_features=False),
+        profile_timing=False,
+        timings={},
+    ).compute_features(panel)
+
+    assert kernel.calls == [
+        (3, ("000001.SZ",) * 3),
+        (3, ("000002.SZ",) * 3),
+    ]
+    assert result.column("kernel_feature").tolist() == [1.0] * 3 + [2.0] * 3
+
+
+def test_stock_feature_kernel_rejects_a_multi_stock_view() -> None:
+    dates = pd.date_range("2024-01-01", periods=2, freq="D")
+    frame = pd.DataFrame(
+        [
+            {"stock_code": code, "trade_date": date, "close": 1.0}
+            for code in ("000001.SZ", "000002.SZ")
+            for date in dates
+        ]
+    )
+    panel = PricePanel.from_frame(frame)
+    plan = StrategyPlan.compile(
+        module_path="tests.stock_scope",
+        strategy=_PanelStrategy(),
+        execution_mode="panel",
+        feature_kernel=_StockKernel(),
+    )
+
+    with pytest.raises(StrategyError, match="exactly one complete stock history"):
+        plan.execute_features(PanelView(panel, ColumnStore(panel)))

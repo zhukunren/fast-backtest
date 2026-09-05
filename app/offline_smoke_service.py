@@ -218,7 +218,7 @@ def _env_overrides(
         "CLEAR_ALL_TABLES": "0",
         "STATE_MACHINE_JIT": "0",
         "NET_VALUE_JIT": "0",
-        "N_JOBS": "1",
+        "KERNEL_THREADS": "1",
         "OFFSET_DAYS": "0",
         "CHECK_TRADE_CALENDAR": "0",
         "PORTFOLIO_ENGINE": "legacy",

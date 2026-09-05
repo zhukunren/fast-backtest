@@ -293,6 +293,8 @@
         "tools/strategy_migration_web_runtime_pair.py",
         "tools/strategy_migration_equivalence.py",
         "tools/validate_full_gate_report.py",
+        "tools/rewrite_acceptance.py",
+        "tools/rewrite_acceptance_*.py",
         "tools/perf_smoke.py",
         "tools/hotpath_smoke.py",
         "tools/check_topn_slice.py",

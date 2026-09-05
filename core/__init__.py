@@ -7,6 +7,7 @@ minimal stable facade for commonly used types/functions.
 from __future__ import annotations
 
 from importlib import import_module
+import os
 from typing import Any
 
 
@@ -24,6 +25,21 @@ _LAZY_IMPORTS = {
     "UniverseResolution": (".universe", "UniverseResolution"),
     "UniverseSpec": (".universe", "UniverseSpec"),
 }
+
+
+def resolve_worker_count(requested: int | None, *, default: int = 1) -> int:
+    """Resolve one bounded worker count for the V1 scheduler."""
+    if requested is None:
+        resolved_default = int(default)
+        if resolved_default <= 0:
+            raise ValueError("default worker count must be >= 1")
+        return resolved_default
+    if int(requested) == -1:
+        return max(1, os.cpu_count() or 1)
+    resolved = int(requested)
+    if resolved == 0 or resolved < -1:
+        raise ValueError("worker count must be >= 1 or -1")
+    return resolved
 
 
 def __getattr__(name: str) -> Any:
@@ -52,4 +68,5 @@ __all__ = [
     "UniverseSpec",
     "ValidationError",
     "get_execution_policy",
+    "resolve_worker_count",
 ]

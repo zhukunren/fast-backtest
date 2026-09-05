@@ -318,7 +318,7 @@ def test_generate_research_report(sample_factor_result, tmp_path):
             layer_records=tuple(),
             causality={"status": "passed"},
             exposure_report={"status": "not_requested"},
-            classification="Passed" if i % 2 == 0 else "Unmet",
+            classification="Unmet" if i % 2 == 0 else "Passed",
         )
         results.append(new_result)
 
@@ -327,8 +327,8 @@ def test_generate_research_report(sample_factor_result, tmp_path):
 
     assert report["total_factors"] == 4
     assert "classification_counts" in report
-    assert report["classification_counts"]["Passed"] == 3
-    assert report["classification_counts"]["Unmet"] == 1
+    assert report["classification_counts"]["Passed"] == 2  # sample + factor_1
+    assert report["classification_counts"]["Unmet"] == 2   # factor_0 + factor_2
 
     assert "family_counts" in report
     assert report["family_counts"]["momentum"] == 3  # Original + factor_0, factor_2

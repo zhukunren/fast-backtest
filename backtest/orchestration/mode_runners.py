@@ -126,18 +126,24 @@ def build_assess_stock_scope(selection: Any, quote_store: Any) -> tuple[set[str]
 
 
 def run_single(runtime: ModeRuntime) -> RunResult:
-    """Run the legacy single-stock mode without composing a portfolio engine."""
+    """Run the single-stock mode without composing a portfolio engine."""
     from backtest.single_runner import run_single_stock
 
     spec = runtime.ctx.spec
     if spec is None:
         raise DataValidationError("single run requires strategy spec")
+    strategy_plan = getattr(runtime.ctx, "strategy_plan", None)
+    if strategy_plan is None:
+        raise DataValidationError("single run requires a compiled StrategyPlan")
+    if str(getattr(strategy_plan, "execution_mode", "")).strip().casefold() != "single":
+        raise DataValidationError("single run requires a single-mode StrategyPlan")
     frame = run_single_stock(
         cfg=runtime.cfg,
         spec=spec,
         start_time=runtime.start_time,
         end_time=runtime.end_time,
         strategy=runtime.ctx.strategy,
+        strategy_plan=strategy_plan,
         execution_policy=runtime.ctx.execution_policy,
         write_outputs=runtime.write_outputs,
         logger=runtime.logger,

@@ -22,7 +22,8 @@ from core.exceptions import ConfigurationError
 from core.logging import log_info, log_warn
 from core.normalizers import is_empty_value
 from core.schema import PRICE_NORMALIZED_ATTR
-from strategies.runtime_resolver import resolve_single_signal_builder, resolve_strategy
+from strategies.runtime_resolver import resolve_strategy
+from strategies.protocol import StrategyPlan
 
 from .metrics.engine_metrics import backtest_results, build_trades_from_signals
 from .reporting.single_stock_outputs import write_single_stock_outputs
@@ -265,6 +266,7 @@ def backtest_one_stock(
     execution_policy=None,
     resolved_window: tuple[str, str, pd.Timestamp | None, pd.Timestamp | None] | None = None,
     strategy_module_name: str | None = None,
+    strategy_plan: StrategyPlan | None = None,
     aggregate_t1_stats: bool = True,
     offset_clamp_log: bool = True,
     include_detail_outputs: bool = True,
@@ -287,11 +289,16 @@ def backtest_one_stock(
         strategy_module_name=strategy_module_name,
         cfg=cfg,
     )
-    signal_builder = resolve_single_signal_builder(
-        strategy=strategy,
-        strategy_module_name=strategy_module_name,
-        cfg=cfg,
-    )
+    if strategy_plan is None:
+        meta = getattr(strategy, "STRATEGY_META", {})
+        mode = str(meta.get("execution_mode", "single") if isinstance(meta, Mapping) else "single")
+        strategy_plan = StrategyPlan.compile(
+            module_path=str(strategy_module_name or type(strategy).__module__),
+            strategy=strategy,
+            execution_mode=mode,
+        )
+    if str(getattr(strategy_plan, "execution_mode", "")).strip().casefold() != "single":
+        raise ConfigurationError("backtest_one_stock requires a single-mode StrategyPlan")
 
     offset_days = int(getattr(cfg.backtest, "offset_days", 0) or 0)
     collect_warmup_shortfall = bool(offset_days > 0 and not bool(cfg.run.quiet))
@@ -299,6 +306,8 @@ def backtest_one_stock(
     t_signal_builder_sec = 0.0
     t_state_machine_sec = 0.0
     warmup_shortfall_info = None
+    t1_stats = {"shift": 0, "shift_fail": 0}
+    skip_reason = None
     start_time_read, end_time_read, start_eval, end_eval = _resolve_single_stock_window(
         cfg=cfg,
         stock_code=stock_code,
@@ -362,7 +371,7 @@ def backtest_one_stock(
         )
     df, t_signal_builder_sec, t_state_machine_sec, t1_stats, skip_reason = _apply_single_signal_builder(
         df,
-        signal_builder=signal_builder,
+        signal_builder=strategy_plan.execute_single,
         execution_policy=execution_policy,
         spec=spec,
         cfg=cfg,

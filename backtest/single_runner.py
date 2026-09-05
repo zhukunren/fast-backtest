@@ -12,6 +12,7 @@ from core.invariants import ensure_trade_date_normalized
 from core.logging import log_warn
 from backtest.netvalue.plot import show_plotly_figure
 from strategies.protocol import SingleSignalStrategyLike
+from strategies.protocol import StrategyPlan
 
 from .engine_one_stock import backtest_one_stock
 
@@ -23,6 +24,7 @@ def run_single_stock(
     start_time: str,
     end_time: str,
     strategy: SingleSignalStrategyLike | None = None,
+    strategy_plan: StrategyPlan | None = None,
     execution_policy,
     write_outputs: bool = False,
     logger=None,
@@ -33,6 +35,7 @@ def run_single_stock(
         start_time,
         end_time,
         strategy=strategy,
+        strategy_plan=strategy_plan,
         compute_metrics=True,
         return_payload=True,
         execution_policy=execution_policy,

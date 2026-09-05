@@ -23,7 +23,8 @@ _VALIDATION_MODULE_PREFIXES = (
     "strategy_library.generated.",
     "strategy_library.validated.",
 )
-_COMMANDS = ("backtest", "validate", "capabilities", "fields", "scaffold", "check")
+_COMPILE_MODULE_PREFIXES = _VALIDATION_MODULE_PREFIXES + ("web.strategy_library.",)
+_COMMANDS = ("backtest", "validate", "capabilities", "fields", "scaffold", "check", "compile")
 _COMMAND_HELP = {
     "backtest": "Run one generated strategy through the protected backtest worker.",
     "validate": "Run one strategy through the protected validation worker.",
@@ -31,6 +32,7 @@ _COMMAND_HELP = {
     "fields": "Inspect strategy fields and configured daily inputs.",
     "scaffold": "Create a neutral generated-strategy scaffold.",
     "check": "Inspect a draft or run promotion checks against repository source.",
+    "compile": "Compile one strategy plan and explain its runtime stages.",
 }
 _BACKTEST_ARTIFACT_NAMES = ("summary.json", "static_check.json", "execution_stages.json")
 _ArtifactState = tuple[bool, int | None, bytes | None]
@@ -477,6 +479,19 @@ def _build_check_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _build_compile_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="python tools/codex_strategy.py compile",
+        description="Compile one repository strategy into its immutable StrategyPlan.",
+        allow_abbrev=False,
+    )
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--module", default="", help="Repository Python import path.")
+    target.add_argument("--path", default="", help="Repository-relative or absolute .py source path.")
+    parser.add_argument("--json", action="store_true", help="Print the complete compile explanation as JSON.")
+    return parser
+
+
 def _help_requested(args: Sequence[str]) -> bool:
     return any(item in {"-h", "--help"} for item in args)
 
@@ -790,6 +805,54 @@ def _check_command(args: list[str]) -> int:
     return 0 if bool(payload.get("ok")) else 1
 
 
+def _compile_command(args: list[str]) -> int:
+    parser = _build_compile_parser()
+    if _help_requested(args):
+        print(parser.format_help(), end="")
+        return 0
+    parsed = parser.parse_args(args)
+    try:
+        target = str(parsed.module or "").strip()
+        if target:
+            if not target.startswith(_COMPILE_MODULE_PREFIXES):
+                raise ValueError(
+                    "Codex compile module is outside approved strategy namespaces: "
+                    f"{target}"
+                )
+        else:
+            target = str(_resolve_repo_source(path=parsed.path))
+        from strategies.strategy_loader import load_strategy_descriptor
+
+        descriptor = load_strategy_descriptor(target, reload_module=True)
+        payload: dict[str, object] = {
+            "status": "compiled",
+            "module": descriptor.module_path,
+            "source_path": descriptor.source_path,
+            "contract_hash": descriptor.contract_hash,
+            "plan": descriptor.plan.to_dict(),
+            "requirements": descriptor.requirements.to_dict(),
+            "strategy_spec": descriptor.spec.to_dict(),
+            "advanced_spec": descriptor.advanced.to_dict(),
+        }
+    except (OSError, TypeError, ValueError) as exc:
+        parser.error(str(exc))
+
+    if parsed.json:
+        print(_json_text(payload))
+    else:
+        plan = payload["plan"]
+        requirements = payload["requirements"]
+        print(f"status={payload['status']}")
+        print(f"module={payload['module']}")
+        print(f"contract_hash={payload['contract_hash']}")
+        print(f"plan_hash={plan['plan_hash']}")
+        print(f"execution_mode={plan['execution_mode']}")
+        print(f"hooks={_human_value(plan['hooks'])}")
+        print(f"capabilities={_human_value(requirements['capabilities'])}")
+        print(f"execution_stages={_human_value(requirements['execution_stages'])}")
+    return 0
+
+
 def _run_entrypoint_help(entrypoint: str) -> int:
     entrypoint_path = {
         "backtest": ROOT / "tools" / "agent_strategy_backtest.py",
@@ -864,6 +927,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _scaffold_command(args)
     if command == "check":
         return _check_command(args)
+    if command == "compile":
+        return _compile_command(args)
     if _help_requested(args):
         return_code = _run_entrypoint_help(command)
         if return_code == 0:

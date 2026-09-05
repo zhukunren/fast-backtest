@@ -456,13 +456,21 @@ def _process_trade_days(
     state: AllocationState,
     diagnostics: AllocationDiagnostics,
 ) -> None:
+    from ..execution_state_machine import ExecutionPhase, ExecutionStateMachine
     slot_count = len(state.keys)
     total = len(inputs.trade_days) * slot_count
     transition_owner = AllocationTransitionOwner(inputs, state, diagnostics)
     with _make_progress_bar(cfg=inputs.cfg, total=total, desc="处理中") as pbar:
-        for day_idx in range(len(inputs.trade_days)):
-            transition_owner.process_trade_day(day_idx)
+        day_index = {pd.Timestamp(day).normalize(): index for index, day in enumerate(inputs.trade_days)}
+
+        def _process_and_update(date: pd.Timestamp, _date_np: np.datetime64) -> None:
+            transition_owner.process_trade_day(day_index[date])
             pbar.update(slot_count)
+
+        ExecutionStateMachine(
+            trade_days=inputs.trade_days,
+            phases=(ExecutionPhase("allocation_transition", _process_and_update),),
+        ).run()
 
 
 def build_trade_segments(

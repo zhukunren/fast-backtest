@@ -68,7 +68,8 @@ def _make_cfg():
             max_single_position_pct=0.0,
         ),
         performance=SimpleNamespace(
-            n_jobs=1,
+            outer_workers=1,
+            kernel_threads=1,
             parallel_partition_threshold=100_000,
             parallel_partition_max=32,
         ),
@@ -112,14 +113,15 @@ def test_validate_config_rejects_candidate_factor_below_one():
     _assert_contains(errors, "run.topn_candidate_factor must be >= 1.0.")
 
 
-@pytest.mark.parametrize("n_jobs", [0, -2])
-def test_validate_config_rejects_invalid_parallel_worker_count(n_jobs: int) -> None:
+@pytest.mark.parametrize("field_name", ["outer_workers", "kernel_threads"])
+@pytest.mark.parametrize("worker_count", [0, -2])
+def test_validate_config_rejects_invalid_parallel_worker_count(field_name: str, worker_count: int) -> None:
     cfg = _make_cfg()
-    cfg.performance.n_jobs = n_jobs
+    setattr(cfg.performance, field_name, worker_count)
 
     errors, _warnings = validate_config(cfg)
 
-    _assert_contains(errors, "performance.n_jobs must be >= 1 or -1")
+    _assert_contains(errors, f"performance.{field_name} must be >= 1 or -1")
 
 
 def test_validate_config_rejects_invalid_parallel_partition_limits() -> None:

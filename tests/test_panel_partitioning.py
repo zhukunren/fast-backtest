@@ -9,17 +9,15 @@ import pytest
 
 from backtest.engine_batch import (
     _check_partition_safety,
-    _is_parallel_memory_failure,
-    _memory_safe_n_jobs,
+    _memory_safe_kernel_threads,
     _merge_stock_feature_partition_results,
-    _merge_stock_partition_results,
     _partition_panel_by_stock_ranges,
     _resolve_partition_count,
     _should_use_parallel_partitioning,
 )
-from core import parallel as parallel_module
 from backtest.panel_native import PricePanel
 from core.exceptions import ConfigurationError, DataValidationError
+from core.panel_contracts import FeatureBatch
 from strategies.base import BaseStrategy
 
 
@@ -55,6 +53,7 @@ def _make_mock_cfg(threshold=100_000, max_partitions=32):
 def _make_descriptor(*, strategy=None, cross_section_transforms=()):
     return SimpleNamespace(
         strategy=BaseStrategy() if strategy is None else strategy,
+        plan=SimpleNamespace(parallel_feature_safe=True),
         advanced=SimpleNamespace(
             cross_section_transforms=cross_section_transforms,
         ),
@@ -127,7 +126,7 @@ def test_partition_safety_rejects_custom_state_lifecycle():
 def test_parallel_partitioning_requires_threshold():
     use_parallel, reason = _should_use_parallel_partitioning(
         panel_row_count=50_000,
-        n_jobs=4,
+        kernel_threads=4,
         descriptor=_make_descriptor(),
         spec=SimpleNamespace(feature_scope="stock"),
         cfg=_make_mock_cfg(),
@@ -137,10 +136,26 @@ def test_parallel_partitioning_requires_threshold():
     assert "below threshold" in reason
 
 
+def test_parallel_partitioning_requires_explicit_pure_kernel():
+    descriptor = _make_descriptor()
+    descriptor.plan = SimpleNamespace(parallel_feature_safe=False)
+
+    use_parallel, reason = _should_use_parallel_partitioning(
+        panel_row_count=200_000,
+        kernel_threads=4,
+        descriptor=descriptor,
+        spec=SimpleNamespace(feature_scope="stock"),
+        cfg=_make_mock_cfg(),
+    )
+
+    assert use_parallel is False
+    assert "pure stock feature kernel" in reason
+
+
 def test_large_stock_local_panel_is_parallel_candidate():
     use_parallel, reason = _should_use_parallel_partitioning(
         panel_row_count=200_000,
-        n_jobs=4,
+        kernel_threads=4,
         descriptor=_make_descriptor(),
         spec=SimpleNamespace(feature_scope="stock"),
         cfg=_make_mock_cfg(),
@@ -151,7 +166,7 @@ def test_large_stock_local_panel_is_parallel_candidate():
 
 
 def test_memory_guard_does_not_change_small_panels():
-    workers, reason = _memory_safe_n_jobs(200_000, 24)
+    workers, reason = _memory_safe_kernel_threads(200_000, 24)
 
     assert workers == 24
     assert reason is None
@@ -163,26 +178,26 @@ def test_memory_guard_disables_large_panel_when_available_memory_is_low(monkeypa
     monkeypatch.setattr(
         psutil,
         "virtual_memory",
-        lambda: SimpleNamespace(available=3 * 1024**3),
+        lambda: SimpleNamespace(available=1_500 * 1024**2),
     )
 
-    workers, reason = _memory_safe_n_jobs(2_000_000, 24)
+    workers, reason = _memory_safe_kernel_threads(2_000_000, 24)
 
     assert workers == 1
     assert reason and "可用内存不足" in reason
 
 
-def test_memory_guard_uses_frame_footprint_for_submillion_panels(monkeypatch):
+def test_memory_guard_reserves_shared_panel_and_thread_scratch(monkeypatch):
     import psutil
 
     frame = _make_test_panel(n_stocks=4, n_dates=3)
     monkeypatch.setattr(
         psutil,
         "virtual_memory",
-        lambda: SimpleNamespace(available=1_500 * 1024**2),
+        lambda: SimpleNamespace(available=600 * 1024**2),
     )
 
-    workers, reason = _memory_safe_n_jobs(
+    workers, reason = _memory_safe_kernel_threads(
         len(frame),
         4,
         panel_frame=frame,
@@ -196,7 +211,7 @@ def test_memory_guard_uses_frame_footprint_for_submillion_panels(monkeypatch):
 
 def test_resolve_partition_count_clamps_to_available_stocks():
     count = _resolve_partition_count(
-        n_jobs=10,
+        kernel_threads=10,
         unique_dates=5,
         cfg=_make_mock_cfg(),
     )
@@ -207,7 +222,7 @@ def test_resolve_partition_count_clamps_to_available_stocks():
 @pytest.mark.parametrize("stock_count", [0, 1])
 def test_resolve_partition_count_avoids_empty_or_singleton_partitions(stock_count):
     count = _resolve_partition_count(
-        n_jobs=4,
+        kernel_threads=4,
         unique_dates=stock_count,
         cfg=_make_mock_cfg(),
     )
@@ -217,7 +232,7 @@ def test_resolve_partition_count_avoids_empty_or_singleton_partitions(stock_coun
 
 def test_resolve_partition_count_clamps_to_configured_maximum():
     count = _resolve_partition_count(
-        n_jobs=100,
+        kernel_threads=100,
         unique_dates=200,
         cfg=_make_mock_cfg(),
     )
@@ -228,7 +243,7 @@ def test_resolve_partition_count_clamps_to_configured_maximum():
 def test_resolve_partition_count_rejects_invalid_maximum():
     with pytest.raises(ConfigurationError, match="parallel_partition_max"):
         _resolve_partition_count(
-            n_jobs=4,
+            kernel_threads=4,
             unique_dates=10,
             cfg=_make_mock_cfg(max_partitions=1),
         )
@@ -238,7 +253,7 @@ def test_resolve_partition_count_resolves_all_cores():
     import os
 
     count = _resolve_partition_count(
-        n_jobs=-1,
+        kernel_threads=-1,
         unique_dates=100,
         cfg=_make_mock_cfg(),
     )
@@ -248,58 +263,70 @@ def test_resolve_partition_count_resolves_all_cores():
 
 def test_stock_ranges_preserve_complete_sequences_and_row_space():
     panel_frame = _make_test_panel(n_stocks=7, n_dates=9)
+    panel = PricePanel.from_frame(panel_frame)
 
-    partitions = _partition_panel_by_stock_ranges(
-        panel_frame,
-        n_partitions=3,
-    )
+    partitions = _partition_panel_by_stock_ranges(panel, n_partitions=3)
 
     assert len(partitions) == 3
     expected_start = 0
     seen_codes = []
-    for start, stop, partition in partitions:
+    for start, stop, stock_start, stock_stop in partitions:
         assert start == expected_start
         assert stop > start
-        assert len(partition) == stop - start
-        codes = partition["stock_code"].drop_duplicates().tolist()
+        partition = panel.stock_range(stock_start, stock_stop)
+        assert partition.row_count == stop - start
+        codes = list(partition.index.stock_codes)
         assert codes
-        assert all((partition["stock_code"] == code).sum() == 9 for code in codes)
+        assert all(
+            int(partition.index.stock_offsets[index + 1] - partition.index.stock_offsets[index]) == 9
+            for index in range(len(codes))
+        )
         seen_codes.extend(codes)
         expected_start = stop
-    assert expected_start == len(panel_frame)
+    assert expected_start == panel.row_count
     assert seen_codes == sorted(seen_codes, key=str.casefold)
 
 
-def test_merge_stock_partition_results_restores_original_row_order():
-    panel_frame = _make_test_panel(n_stocks=4, n_dates=5)
-    panel = PricePanel.from_frame(panel_frame)
-    partitions = _partition_panel_by_stock_ranges(panel_frame, n_partitions=2)
-    results = []
-    for start, stop, _partition in partitions:
-        size = stop - start
-        results.append(
-            (
-                start,
-                stop,
-                {"score": np.full(size, float(start))},
-                np.arange(size) % 2 == 0,
-                np.arange(size) % 3 == 0,
+def test_price_panel_stock_range_reuses_parent_columns_and_rebases_index():
+    frame = _make_test_panel(n_stocks=4, n_dates=5)
+    panel = PricePanel.from_frame(frame)
+
+    view = panel.stock_range(1, 3)
+
+    assert view.index.stock_codes == ("000001.SZ", "000002.SZ")
+    assert view.row_count == 10
+    assert view.index.stock_id_by_row.tolist() == [0] * 5 + [1] * 5
+    assert view.index.stock_offsets.tolist() == [0, 5, 10]
+    assert np.shares_memory(view.columns["close"], panel.columns["close"])
+    assert np.shares_memory(view.columns["volume"], panel.columns["volume"])
+    assert not view.columns["close"].flags.writeable
+
+    with pytest.raises(DataValidationError, match="invalid stock range"):
+        panel.stock_range(0, 0)
+
+
+def test_stock_range_feature_tasks_receive_panel_views_without_dataframes():
+    frame = _make_test_panel(n_stocks=2, n_dates=4)
+    panel = PricePanel.from_frame(frame)
+    strategy = BaseStrategy()
+
+    class _Descriptor:
+        plan = SimpleNamespace(
+            execute_features=lambda view: FeatureBatch(
+                columns={"score": np.asarray(view.column("close"), dtype=float).copy()}
             )
         )
 
-    store, buy_raw, sell_raw = _merge_stock_partition_results(panel, results)
+    from backtest.engine_batch import _execute_stock_feature_partition
 
-    assert store.names == ("score",)
-    assert np.array_equal(
-        store.columns["score"],
-        np.r_[np.zeros(10), np.full(10, 10.0)],
+    start, stop, stock_start, stock_stop = (0, 4, 0, 1)
+    result_start, result_stop, columns = _execute_stock_feature_partition(
+        (start, stop, stock_start, stock_stop, panel, _Descriptor(), strategy, _make_mock_cfg())
     )
-    assert np.array_equal(
-        buy_raw,
-        np.r_[np.arange(10) % 2 == 0, np.arange(10) % 2 == 0],
-    )
-    assert not buy_raw.flags.writeable
-    assert not sell_raw.flags.writeable
+
+    assert (result_start, result_stop) == (start, stop)
+    assert columns["score"].tolist() == frame["close"].iloc[:4].tolist()
+    assert np.shares_memory(panel.columns["close"], frame["close"].to_numpy())
 
 
 def test_merge_feature_results_rejects_noncontiguous_row_space():
@@ -311,94 +338,3 @@ def test_merge_feature_results_rejects_noncontiguous_row_space():
 
     with pytest.raises(DataValidationError, match="contiguous row space"):
         _merge_stock_feature_partition_results(panel, results)
-
-
-def test_merge_results_rejects_inconsistent_feature_columns():
-    panel = PricePanel.from_frame(_make_test_panel(n_stocks=2, n_dates=3))
-    results = [
-        (0, 3, {"score": np.ones(3)}, np.zeros(3, dtype=bool), np.zeros(3, dtype=bool)),
-        (3, 6, {"other": np.ones(3)}, np.zeros(3, dtype=bool), np.zeros(3, dtype=bool)),
-    ]
-
-    with pytest.raises(DataValidationError, match="different feature columns"):
-        _merge_stock_partition_results(panel, results)
-
-
-def test_parallel_memory_failure_does_not_treat_broken_pool_as_oom():
-    assert _is_parallel_memory_failure(RuntimeError("BrokenProcessPool")) is False
-    assert _is_parallel_memory_failure(RuntimeError("worker terminated unexpectedly")) is False
-    assert _is_parallel_memory_failure(RuntimeError("unable to allocate a strategy buffer")) is False
-
-
-def test_parallel_apply_normalizes_optional_job_count_and_rejects_invalid_values():
-    assert parallel_module.parallel_apply(
-        lambda value: value + 1,
-        [1, 2],
-        n_jobs=None,
-    ) == [2, 3]
-    with pytest.raises(ValueError, match="n_jobs must be >= 1 or -1"):
-        parallel_module.get_effective_n_jobs(-2)
-
-
-def test_parallel_memory_failure_falls_back_only_for_explicit_memory_error(monkeypatch):
-    calls: list[int] = []
-
-    def _raise_memory_error(**_kwargs):
-        raise MemoryError("unable to allocate")
-
-    monkeypatch.setattr(parallel_module, "parallel_apply", _raise_memory_error)
-
-    def _work(value: int) -> int:
-        calls.append(value)
-        return value * 2
-
-    from backtest.engine_batch import _parallel_apply_with_memory_fallback
-
-    assert _parallel_apply_with_memory_fallback(
-        func=_work,
-        items=[1, 2],
-        n_jobs=2,
-        desc="test",
-    ) == [2, 4]
-    assert calls == [1, 2]
-
-
-def test_worker_strategy_context_invalidates_cache_for_each_run(monkeypatch):
-    from backtest import engine_batch
-
-    loaded: list[tuple[str, bool]] = []
-
-    def _load(module_path: str, *, reload_module: bool = False):
-        loaded.append((module_path, reload_module))
-        strategy = object()
-        return SimpleNamespace(strategy=strategy)
-
-    monkeypatch.setattr(
-        "strategies.strategy_loader.load_strategy_descriptor",
-        _load,
-    )
-    engine_batch._WORKER_STRATEGY_CONTEXT.clear()
-    engine_batch._WORKER_ACTIVE_RUN_TOKEN = None
-
-    first = engine_batch._worker_strategy_context(
-        "demo.strategy",
-        source_version="source-a",
-        run_token="run-a",
-    )
-    same = engine_batch._worker_strategy_context(
-        "demo.strategy",
-        source_version="source-a",
-        run_token="run-a",
-    )
-    second = engine_batch._worker_strategy_context(
-        "demo.strategy",
-        source_version="source-a",
-        run_token="run-b",
-    )
-
-    assert same is first
-    assert second is not first
-    assert loaded == [
-        ("demo.strategy", True),
-        ("demo.strategy", True),
-    ]

@@ -15,6 +15,13 @@ from .config import (
 )
 from .evaluator import FactorEvaluator
 from .objective import QualificationObjective
+from .visualization import (
+    create_factor_dashboard,
+    plot_factor_comparison,
+    plot_factor_correlation_matrix,
+    plot_ic_time_series,
+    plot_layer_returns_heatmap,
+)
 
 __all__ = [
     "FactorDefinition",
@@ -29,4 +36,9 @@ __all__ = [
     "assert_factor_definition_matches_config",
     "bind_factor_definition",
     "load_factor_config",
+    "create_factor_dashboard",
+    "plot_factor_comparison",
+    "plot_factor_correlation_matrix",
+    "plot_ic_time_series",
+    "plot_layer_returns_heatmap",
 ]

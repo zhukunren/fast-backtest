@@ -29,27 +29,27 @@ def run_benchmark_strategy():
     print("      Stock-local features may run in parallel; market stages stay full-panel")
     print()
 
-    # Test with different n_jobs to measure stock-feature partitioning.  The
+    # Test with different kernel thread counts to measure stock-feature partitioning.  The
     # market stage remains on the merged full panel and memory guards may lower
     # the actual worker count.
     configs = [
-        {"n_jobs": 1, "desc": "单线程基准"},
-        {"n_jobs": 24, "desc": "24核请求（按内存保护实际启用）"},
+        {"kernel_threads": 1, "desc": "单线程基准"},
+        {"kernel_threads": 24, "desc": "24线程请求（按内存保护实际启用）"},
     ]
 
     results = []
 
     for config in configs:
-        n_jobs = config["n_jobs"]
+        kernel_threads = config["kernel_threads"]
         desc = config["desc"]
 
         print("=" * 80)
-        print(f"测试配置: {desc} (n_jobs={n_jobs})")
+        print(f"测试配置: {desc} (kernel_threads={kernel_threads})")
         print("=" * 80)
 
         # Set environment
         env = os.environ.copy()
-        env['N_JOBS'] = str(n_jobs)
+        env['KERNEL_THREADS'] = str(kernel_threads)
         env['PARALLEL_PARTITION_THRESHOLD'] = '50000'
         env['STRATEGY_MODULE'] = strategy_module
 
@@ -90,7 +90,7 @@ def run_benchmark_strategy():
             print(f"  -> 中位时间: {median:.2f}s")
             results.append({
                 "config": desc,
-                "n_jobs": n_jobs,
+                "kernel_threads": kernel_threads,
                 "median_time": median,
                 "times": times,
             })
@@ -154,7 +154,7 @@ def run_benchmark_strategy():
     print("  - 因此 worker 只计算股票内特征，完整 panel 阶段留在主进程")
     print()
     print("运行建议：")
-    print("  - 先用 n_jobs=1 固定结果，再从 n_jobs=2 或 4 开始测量")
+    print("  - 先用 kernel_threads=1 固定结果，再从 2 或 4 开始测量")
     print("  - 只有在内存充足且实测收益明确时才提高到 24")
     print("  - 注意大 panel 的内存保护可能自动降低 worker 数")
 
@@ -176,7 +176,7 @@ def run_benchmark_strategy():
     print()
     print("3. 单次大 panel 回测：")
     print("   - 只并行股票内特征/信号计算，组合与 broker 保持顺序")
-    print("   - 先做 n_jobs=1 与 n_jobs=2/4 的逐列和财务结果对比")
+    print("   - 先做 kernel_threads=1 与 2/4 的逐列和财务结果对比")
 
     # Save results
     import json

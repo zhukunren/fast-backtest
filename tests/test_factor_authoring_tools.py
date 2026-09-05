@@ -149,23 +149,21 @@ def test_validate_factor_suite(repo_root):
 
 def test_compare_factor_definitions(repo_root):
     """Test factor comparison functionality."""
-    modules = [
-        "factor_library.generated.m5",
+    # Use only templates which we know exist
+    templates_dir = repo_root / "factor_library" / "templates"
+    if not templates_dir.exists():
+        pytest.skip("Templates directory does not exist")
+
+    template_modules = [
+        f"factor_library.templates.{f.stem}"
+        for f in templates_dir.glob("*_template.py")
+        if not f.name.startswith("_")
     ]
 
-    # Add two templates for comparison
-    templates_dir = repo_root / "factor_library" / "templates"
-    if templates_dir.exists():
-        template_modules = [
-            f"factor_library.templates.{f.stem}"
-            for f in templates_dir.glob("*_template.py")
-        ]
-        modules.extend(template_modules[:2])  # Take first two templates
+    if len(template_modules) < 2:
+        pytest.skip("Need at least 2 templates to compare")
 
-    if len(modules) < 2:
-        pytest.skip("Need at least 2 factors to compare")
-
-    result = compare_factor_definitions(modules, repo_root=repo_root)
+    result = compare_factor_definitions(template_modules[:3], repo_root=repo_root)
 
     assert "factors" in result
     assert "count" in result
@@ -174,7 +172,7 @@ def test_compare_factor_definitions(repo_root):
     # Count factors successfully loaded (no error)
     valid_factors = [f for f in result["factors"] if "error" not in f]
     assert result["count"] == len(result["factors"])  # Total count includes all attempts
-    assert len(valid_factors) >= 1  # At least one should succeed
+    assert len(valid_factors) >= 2  # At least two should succeed
 
     # Check factor structure for valid ones
     for factor in valid_factors:

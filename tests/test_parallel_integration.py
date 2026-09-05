@@ -17,10 +17,10 @@ def test_parallel_vs_sequential_equivalence():
     # Use a partition-safe strategy (no market_features, no cross_section_transforms)
     strategy_module = "strategy_library.builtin.offline_smoke"
 
-    # Run with n_jobs=1 (sequential)
-    print("\n=== Running sequential (n_jobs=1) ===")
+    # Run with kernel_threads=1 (sequential)
+    print("\n=== Running sequential (kernel_threads=1) ===")
     env_seq = os.environ.copy()
-    env_seq['N_JOBS'] = '1'
+    env_seq['KERNEL_THREADS'] = '1'
     env_seq['PARALLEL_PARTITION_THRESHOLD'] = '50000'
     env_seq['STRATEGY_MODULE'] = strategy_module
 
@@ -36,10 +36,10 @@ def test_parallel_vs_sequential_equivalence():
     print(f"Sequential time: {time_sequential:.2f}s")
     assert result_seq.returncode == 0, f"Sequential run failed: {result_seq.stderr}"
 
-    # Run with n_jobs=4 (parallel, smaller than 24 for faster testing)
-    print("\n=== Running parallel (n_jobs=4) ===")
+    # Run with kernel_threads=4 (parallel, smaller than 24 for faster testing)
+    print("\n=== Running parallel (kernel_threads=4) ===")
     env_par = os.environ.copy()
-    env_par['N_JOBS'] = '4'
+    env_par['KERNEL_THREADS'] = '4'
     env_par['PARALLEL_PARTITION_THRESHOLD'] = '50000'
     env_par['STRATEGY_MODULE'] = strategy_module
 
@@ -78,7 +78,7 @@ def test_parallel_below_threshold():
 
     # Set very high threshold so parallelization is disabled
     env = os.environ.copy()
-    env['N_JOBS'] = '4'
+    env['KERNEL_THREADS'] = '4'
     env['PARALLEL_PARTITION_THRESHOLD'] = '10000000'  # 10M rows - always disabled
     env['STRATEGY_MODULE'] = strategy_module
 
@@ -99,7 +99,7 @@ def test_deterministic_parallel_execution():
     strategy_module = "strategy_library.builtin.offline_smoke"
 
     env = os.environ.copy()
-    env['N_JOBS'] = '4'
+    env['KERNEL_THREADS'] = '4'
     env['PARALLEL_PARTITION_THRESHOLD'] = '50000'
     env['STRATEGY_MODULE'] = strategy_module
 

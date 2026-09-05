@@ -60,7 +60,7 @@ python tools/verify_changed.py --execute
 
 **`llm_authoring_gate.py` - 策略模板验证**
 - 覆盖 rule/factor/panel scaffold
-- 六个 canonical `codex_strategy` 命令
+- 六个既有 canonical `codex_strategy` 命令和 `compile` 计划解释入口
 - 结构化 backtest 产物
 - Offline 引擎链
 
@@ -119,7 +119,7 @@ python tools/verify_changed.py --execute
 ```powershell
 python tools/llm_authoring_gate.py
 ```
-必须持续覆盖 rule/factor/panel scaffold、六个 canonical `codex_strategy` 命令、结构化 backtest 产物和 offline 引擎链。
+必须持续覆盖 rule/factor/panel scaffold、六个既有 canonical `codex_strategy` 命令、`compile` 计划解释入口、结构化 backtest 产物和 offline 引擎链。
 
 ### 框架代码 / 架构变更
 ```powershell

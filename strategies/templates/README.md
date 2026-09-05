@@ -44,6 +44,10 @@ sealed PricePanel
 专家 `panel` profile 直接返回 `FeatureBatch` / `SignalBatch`。两种 profile 进入同一个 runtime，不拆成
 逐股信号路径。
 
+加载后，所有策略都先编译为 `LoadedStrategyDescriptor.plan`。`StrategyPlan` 是唯一的策略阶段 owner：
+它固定执行模式、验证类型化 hook，并为后续 kernel/compiler 提供稳定的 plan hash。作者不需要直接接触
+底层数组布局、进程调度或缓存文件；这些是 runtime 实现细节，不是新的策略能力限制。
+
 ## feature_scope
 
 panel 策略应显式声明 `STRATEGY_META["feature_scope"]`：

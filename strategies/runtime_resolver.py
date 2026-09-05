@@ -5,7 +5,7 @@ from threading import RLock
 from core.exceptions import StrategyError
 
 from .descriptor import LoadedStrategyDescriptor
-from .protocol import SingleSignalFunction, StrategyLike
+from .protocol import StrategyLike
 
 
 class LoadedStrategyCache:
@@ -90,23 +90,6 @@ def resolve_strategy(
     return load_strategy_cached(module_name) if module_name else None
 
 
-def resolve_single_signal_builder(
-    *,
-    strategy: StrategyLike | None = None,
-    strategy_module_name: str | None = None,
-    cfg=None,
-) -> SingleSignalFunction:
-    strategy_obj = resolve_strategy(
-        strategy=strategy,
-        strategy_module_name=strategy_module_name,
-        cfg=cfg,
-    )
-    fn = getattr(strategy_obj, "build_single_signals", None)
-    if not callable(fn):
-        raise StrategyError("single run requires callable strategy.build_single_signals")
-    return fn
-
-
 __all__ = [
     "LoadedStrategyCache",
     "clear_loaded_strategy_cache",
@@ -114,5 +97,4 @@ __all__ = [
     "load_strategy_cached",
     "load_strategy_descriptor_cached",
     "resolve_strategy",
-    "resolve_single_signal_builder",
 ]

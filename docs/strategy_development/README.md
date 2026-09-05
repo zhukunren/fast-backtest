@@ -52,7 +52,7 @@ panel metadata 要显式写 `feature_scope`：
 
 即使是 `feature_scope="stock"`，market rank、market breadth、passthrough 和声明式横截面变换仍会在
 完整 panel 合并后执行；`compute_signals()`、组合、broker、风险和 NAV 也始终保持完整 panel/交易日
-顺序。并行化能否获益取决于 panel 规模、股票数量、公式耗时、内存和序列化成本，应先用 `N_JOBS=1`
+顺序。并行化能否获益取决于 panel 规模、股票数量、公式耗时、内存和线程调度成本，应先用 `KERNEL_THREADS=1`
 固定结果，再与 2 或 4 核做确定性和耗时对比。
 
 ## 能力装配

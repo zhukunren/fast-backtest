@@ -67,6 +67,7 @@ def _strategy_contract_snapshot(ctx: RuntimeContext) -> dict[str, Any] | None:
     return {
         "contract_hash": descriptor.contract_hash,
         "contract": descriptor.contract.to_dict(),
+        "plan": descriptor.plan.to_dict(),
         "requirements": (
             ctx.strategy_runtime_requirements or descriptor.requirements
         ).to_dict(),

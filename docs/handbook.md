@@ -49,6 +49,7 @@ main.py
 -> app.runtime_bootstrap_service.RuntimeBootstrapService
 -> strategies.api.load_strategy()
 -> strategy_library.<family>.<module>.Strategy
+-> LoadedStrategyDescriptor.plan
 -> backtest.orchestration.run_backtest()
 -> BacktestOrchestrator
 -> Decision -> compose_engine().run(EngineRequest)
@@ -109,7 +110,8 @@ class Strategy(BaseStrategy):
 执行模式合同：
 
 - `curve` / `assess` 必须同时提供 `compute_features(panel)` 和 `compute_signals(panel)`，返回
-  `FeatureBatch` 和 `SignalBatch`；框架只读取该合同，不回退到另一条信号路径。
+  `FeatureBatch` 和 `SignalBatch`；loader 将两者编译进唯一的 `LoadedStrategyDescriptor.plan`，框架只读取该合同，
+  不回退到另一条信号路径。
 - `single` 只提供 `build_single_signals(df)`，输出标准原始信号列。
 - `fixed_rebalance` 只读取声明式目标权重配置，不需要信号 hook；当前 V1 不调用策略
   `build_target_weights(context)`。
@@ -168,6 +170,10 @@ validation 时进入任务；coverage、性能、回测可复现性和研究治�
   next-row 关系。
 - `ColumnStore` 只登记与 panel 等长的只读派生数组；`QuoteStore` 在组合执行中复用相同索引，不再拆出
   逐股 DataFrame 或维护第二份价格 cache。
+- `backtest.execution_state_machine.ExecutionStateMachine` 统一提交 allocation、broker 和
+  fixed-rebalance 的日期/阶段顺序；它只拥有顺序，不拥有第二份资金或成交语义。`ExecutionCache` 只能由
+  调用方显式注入，按 immutable snapshot、PIT、schema、sidecar、universe、窗口、plan hash 和参数 hash
+  命中只读 feature/signal arrays。
 - `core.caching.price_frame` 与 `core.caching.price_l2` 只服务读取/规范化工具，不是 curve/assess 的
   runtime facade 或执行路径选择器。
 - `runtime_lifecycle.reset` 以固定、延迟导入的函数清单清理测试进程状态；没有动态 registry、模块导入期
@@ -222,6 +228,9 @@ validation 时进入任务；coverage、性能、回测可复现性和研究治�
   1800 秒；timeout 记为结构化状态并继续下一个策略。每个结果立即 flush 到 `summary.csv` 并原子
   更新 `checkpoint.json`。Windows timeout 或 Ctrl+C 使用 `taskkill /PID <pid> /T /F` 清理整棵进程树；
   POSIX 使用独立进程组。默认 `ArtifactPolicy.NONE`，一致性核验不物化全量报告。
+- `tools/rewrite_acceptance.py --capture-offline` 生成固定 offline workload 的 financial digest、首差异
+  payload 和配对 wall/backtest-wall/process-tree RSS 报告；比较模式对 workload/identity/owner 集合
+  fail closed，并要求 digest exact、digest 稳定和性能中位数不超过 baseline。
 
 ## 7. A 股交易语义
 
@@ -259,9 +268,10 @@ python tools/profile_backtest.py --case offline_smoke
 
 `hotpath_smoke.py` 的 canonical baseline 使用 schema version 2，固定 `rows=5000`、`benchmark_rounds=3`、`repeat=5`、`warmup=3`、每批最少 `100ms` 和 `price_normalize/price_slice/parquet_l2_roundtrip` 三个 case。每批先回收并暂停循环 GC，用 `perf_counter_ns` 记录单次调用墙钟均值，并保留 `process_time_ns` CPU 诊断；每轮取 5 个样本的最小值，再按 case 取 3 轮最小结果。缺失、非法、测量协议/参数或 case 集不一致、非正/非有限墙钟耗时均硬失败，不会自动创建 baseline。只有维护者明确执行 `python tools/hotpath_smoke.py --update-baseline` 才能刷新完整基线；canonical 路径拒绝局部 case 或非默认参数覆盖，`--json-out` 未获该显式授权时也不能指向 baseline。
 
-正式 panel-native 配对验收工具已退役。既有 digest、性能报告和冻结输入仍是历史发布证据；当前
-源码的日常性能检查只使用 `perf_smoke.py`、`hotpath_smoke.py`、`profile_backtest.py` 和
-`benchmark_quant_runtime.py`。
+历史 panel-native 配对工具已退役。既有 digest、性能报告和冻结输入仍是历史发布证据；当前
+源码的日常性能检查使用 `perf_smoke.py`、`hotpath_smoke.py`、`profile_backtest.py` 和
+`benchmark_quant_runtime.py`；统一运行时重构的正式配对验收使用 `tools/rewrite_acceptance.py`，
+不能用 quick smoke 替代。
 
 2026-08-31 的本轮实现改造按批准的精简 Web 产品口径收口：现有 27 个 Web owner 的 cache/source
 健康检查、策略迁移回归和后端回归通过，Web 策略结果未被本轮重写，完整 `perf_smoke` 与
@@ -458,6 +468,9 @@ Codex 是仓库内唯一主动策略研究 agent：
 - `python tools/codex_strategy.py capabilities --runtime v1 --id ... --json`：只在策略需要可选市场、
   择时、板块、风控或专家 full-panel 路径时查询，并同时查看标准 runtime 可用状态；
   `--available-only` 可只列当前 runtime 可执行项。
+- `python tools/codex_strategy.py compile --module ... --json`：编译并解释唯一的
+  `LoadedStrategyDescriptor.plan`，输出 execution mode、hook、能力阶段、合同 hash 和 plan hash；它不写回策略，
+  也不绕过真实 backtest。
 - `python tools/codex_strategy.py scaffold --name ... --profile <rule|factor|panel> --runtime v1`：按需生成
   中性结构。rule/factor 是 grouped panel 作者公式 + batch helper，panel 是 direct array hooks；它不是
   普通循环前置步骤。`--allow-unavailable-runtime` 只服务 schema 或自备程序化 runtime 工作。
@@ -559,8 +572,8 @@ python tools/llm_authoring_gate.py
 python -m pytest tests/test_web_strategy_panel_migration.py tests/test_retired_panel_paths.py -q
 ```
 
-该门禁固定检查 rule/factor/panel scaffold、活动模板、公共作者材料、六个 canonical
-`codex_strategy` 命令、结构化 `summary.json` 工具链和真实 offline 回测。它是未来版本的能力
+该门禁固定检查 rule/factor/panel scaffold、活动模板、公共作者材料、六个既有 canonical
+`codex_strategy` 命令、`compile` 计划解释入口、结构化 `summary.json` 工具链和真实 offline 回测。它是未来版本的能力
 保持门禁，不得以单独 compile、某个策略回测成功或删除对应测试替代。
 
 因子运行时和 S8 离线证据的本地专项检查：

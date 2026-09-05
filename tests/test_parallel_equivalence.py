@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -70,19 +71,17 @@ def test_market_feature_strategy_parallelizes_only_stock_features():
         timings={},
     ).execute(panel)
 
-    partitions = _partition_panel_by_stock_ranges(frame, n_partitions=3)
+    partitions = _partition_panel_by_stock_ranges(panel, n_partitions=3)
     tasks = [
-        (descriptor.module_path, start, stop, partition)
-        for start, stop, partition in partitions
+        (start, stop, stock_start, stock_stop, panel, descriptor, strategy, descriptor.spec)
+        for start, stop, stock_start, stock_stop in partitions
     ]
-    from core.parallel import parallel_apply
-
-    feature_results = parallel_apply(
-        _execute_stock_feature_partition,
-        tasks,
-        n_jobs=2,
-        desc="market feature test",
-    )
+    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="test-panel-feature") as executor:
+        futures = [
+            executor.submit(_execute_stock_feature_partition, task)
+            for task in tasks
+        ]
+        feature_results = [future.result() for future in futures]
     feature_store = _merge_stock_feature_partition_results(panel, feature_results)
     parallel = DecisionProgramExecutor(
         descriptor=descriptor,
@@ -149,7 +148,7 @@ def test_market_feature_strategy_entrypoint_parallel_equivalence(monkeypatch):
         {
             "mysql.daily_fields": (),
             "backtest.offset_days": 0,
-            "performance.n_jobs": 1,
+            "performance.kernel_threads": 1,
             "performance.parallel_partition_threshold": 1,
         },
     )
@@ -168,7 +167,7 @@ def test_market_feature_strategy_entrypoint_parallel_equivalence(monkeypatch):
         ctx=ctx_seq,
     )
 
-    cfg_parallel = apply_config_overrides(cfg, {"performance.n_jobs": 2})
+    cfg_parallel = apply_config_overrides(cfg, {"performance.kernel_threads": 2})
     ctx_parallel = create_backtest_context(
         cfg=cfg_parallel,
         spec=spec,
@@ -259,7 +258,7 @@ def test_full_curve_result_is_parallel_equivalent(monkeypatch):
             "run.run_mode": "curve",
             "run.compute_metrics": False,
             "run.plot_net_value": False,
-            "performance.n_jobs": 1,
+            "performance.kernel_threads": 1,
             "performance.parallel_partition_threshold": 1,
         },
     )
@@ -279,7 +278,7 @@ def test_full_curve_result_is_parallel_equivalent(monkeypatch):
         )
 
     sequential = run_with_cfg(cfg)
-    parallel_cfg = apply_config_overrides(cfg, {"performance.n_jobs": 2})
+    parallel_cfg = apply_config_overrides(cfg, {"performance.kernel_threads": 2})
     parallel = run_with_cfg(parallel_cfg)
 
     assert isinstance(sequential.payload, CurvePayload)
@@ -425,7 +424,7 @@ def test_sequential_vs_parallel_equivalence():
                 {
                     "mysql.daily_fields": (),
                     "backtest.offset_days": 0,
-                    "performance.n_jobs": 1,
+                    "performance.kernel_threads": 1,
                     "performance.parallel_partition_threshold": 10_000,  # Lower threshold for test
                 },
             )
@@ -440,7 +439,7 @@ def test_sequential_vs_parallel_equivalence():
                 strategy=strategy,
             )
 
-            # Run with n_jobs=1 (sequential)
+                    # Run with kernel_threads=1 (sequential)
             ctx_seq = create_backtest_context(
                 cfg=cfg,
                 spec=spec,
@@ -454,8 +453,8 @@ def test_sequential_vs_parallel_equivalence():
                 ctx=ctx_seq,
             )
 
-            # Run with n_jobs=4 (parallel)
-            cfg_parallel = apply_config_overrides(cfg, {"performance.n_jobs": 4})
+            # Run with kernel_threads=4 (parallel)
+            cfg_parallel = apply_config_overrides(cfg, {"performance.kernel_threads": 4})
             ctx_par = create_backtest_context(
                 cfg=cfg_parallel,
                 spec=spec,
@@ -501,7 +500,7 @@ def test_parallel_determinism():
                 {
                     "mysql.daily_fields": (),
                     "backtest.offset_days": 0,
-                    "performance.n_jobs": 4,  # Use 4 jobs for faster test
+                    "performance.kernel_threads": 4,  # Use 4 threads for faster test
                     "performance.parallel_partition_threshold": 10_000,
                 },
             )
@@ -551,7 +550,7 @@ def test_parallel_determinism():
 
 
 def test_parallel_below_threshold():
-    """Test that small panels use sequential execution even with n_jobs>1."""
+    """Test that small panels use sequential execution even with kernel_threads>1."""
     # Create small dataset (below threshold)
     sample_dir = Path(tempfile.mkdtemp(prefix="threshold_test_"))
     start_date, end_date = _create_large_panel_dataset(sample_dir, n_stocks=10, n_days=50)
@@ -563,7 +562,7 @@ def test_parallel_below_threshold():
                 {
                     "mysql.daily_fields": (),
                     "backtest.offset_days": 0,
-                    "performance.n_jobs": 4,
+                    "performance.kernel_threads": 4,
                     "performance.parallel_partition_threshold": 100_000,  # High threshold
                 },
             )

@@ -50,6 +50,24 @@ python tools/run_curated_regression.py --group gate
 - 未来外部验证报告 -> `core.external_validation.ExternalValidationReport`；该模型始终严格校验，
   不受 `PYDANTIC_VALIDATE` 抽样开关影响。
 
+## 破坏性运行时重构验收边界
+
+统一 LLM-native 回测运行时的方案和阶段验收见
+[`docs/architecture/V1_UNIFIED_LLM_NATIVE_BACKTEST_REWRITE_PLAN_2026-09-05.md`](../architecture/V1_UNIFIED_LLM_NATIVE_BACKTEST_REWRITE_PLAN_2026-09-05.md)。
+该方案不把 Pydantic 行级开关当作性能或结果验收工具：
+
+- LLM capability closure、compiler、typed kernel 和六个 canonical Codex 命令由 `llm_authoring_gate` 及专项合同测试覆盖；
+- 现有策略在固定 Panel/PIT/config/engine identity 下的金融结果必须 exact digest 一致，不能使用 Pydantic 抽样或浮点容差掩盖漂移；
+- wall/RSS 不回退必须由 paired A/B 和进程树资源报告证明，`perf_smoke.py --quick` 只检查命令链；
+- 参数扫描使用的 `ExecutionCache` 只能在 immutable panel/PIT/schema/sidecar/universe/window、plan hash 和参数
+  hash 全部一致时命中；`tools/rewrite_acceptance.py` 对最终报告要求 financial digest exact 和配对 wall/RSS
+  样本完整，样本不足只能返回 `INCONCLUSIVE`；
+- S0 的旧实现只作为一次性 clean-worktree baseline oracle，不进入 candidate runtime，也不构成长期兼容路径；
+- 阶段精简验收全部通过后，才执行 `full_quality_gate --gate-set all`、release audit 和最终全量结果/性能验收。
+
+本节只声明 Pydantic 与重构验收的边界，不改变 `PYDANTIC_VALIDATE` 默认关闭、配置语义校验、panel contract、
+artifact contract 或外部验证的既有要求。
+
 ## 边界
 
 - `config/coverage-groups-v1.json` 的六组 statement/branch/combined 棘轮和

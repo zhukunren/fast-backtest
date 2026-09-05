@@ -15,7 +15,7 @@ pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
 REQUIRED_CODEX_COMMANDS = frozenset(
-    {"backtest", "validate", "capabilities", "fields", "scaffold", "check"}
+    {"backtest", "validate", "capabilities", "fields", "scaffold", "check", "compile"}
 )
 RETIRED_AUTHORING_TOKENS = (
     "TemplateRuntime",

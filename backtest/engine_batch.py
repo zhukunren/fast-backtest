@@ -2,9 +2,7 @@
 from __future__ import annotations
 
 import time
-import gc
-from pathlib import Path
-from uuid import uuid4
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pandas as pd
@@ -13,7 +11,7 @@ from backtest.panel_native import (
     ColumnStore,
     PricePanel,
 )
-from core.constants import COL_STOCK_CODE
+from core import resolve_worker_count
 from core.exceptions import ConfigurationError, DataValidationError
 from core.logging import log_info, log_warn
 from core.universe import UniverseResolution, build_config_universe_spec
@@ -45,85 +43,21 @@ _PARALLEL_PARENT_MEMORY_RESERVE = 1 * 1024**3
 _PARALLEL_WORKER_MEMORY_RESERVE = 2 * 1024**3
 
 
-def _is_parallel_memory_failure(exc: BaseException) -> bool:
-    """Identify worker failures caused by process-memory exhaustion."""
-    if isinstance(exc, MemoryError):
-        return True
-    # loky may wrap a MemoryError in a remote traceback. Walk the exception
-    # chain, but do not classify a generic broken/terminated pool as OOM: a
-    # native crash or strategy process exit must remain visible to the caller.
-    current: BaseException | None = exc
-    seen: set[int] = set()
-    while current is not None and id(current) not in seen:
-        seen.add(id(current))
-        message = f"{type(current).__name__} {current}".casefold()
-        if "memoryerror" in message or "std::bad_alloc" in message:
-            return True
-        if isinstance(current, OSError) and int(getattr(current, "errno", 0) or 0) in {
-            12,  # ENOMEM on POSIX and Windows CRT-compatible runtimes
-        }:
-            return True
-        current = current.__cause__ or current.__context__
-    return False
-
-
-def _parallel_apply_with_memory_fallback(
-    *,
-    func,
-    items,
-    n_jobs: int,
-    desc: str,
-):
-    """Run partition work in workers, retrying serially after OOM.
-
-    The serial retry still uses the exact partition function, so it preserves
-    the same row-space and strategy semantics while avoiding a second copy of
-    every partition in live worker processes.  Only memory failures trigger
-    the fallback; ordinary strategy exceptions remain visible to callers.
-    """
-    from core.parallel import parallel_apply
-
-    item_list = list(items)
-    try:
-        return parallel_apply(
-            func=func,
-            items=item_list,
-            n_jobs=n_jobs,
-            desc=desc,
-        )
-    except Exception as exc:
-        if not _is_parallel_memory_failure(exc):
-            raise
-        log_warn(
-            "panel 并行阶段内存不足，已清理 worker 并按相同分区顺序重试: "
-            f"workers={n_jobs} error={type(exc).__name__}"
-        )
-        # Release failed executor payloads before the serial retry.  On
-        # Windows, pickle buffers can otherwise keep address space committed.
-        gc.collect()
-        try:
-            return [func(item) for item in item_list]
-        except Exception as serial_exc:
-            raise serial_exc from exc
-
-
-def _memory_safe_n_jobs(
+def _memory_safe_kernel_threads(
     panel_row_count: int,
-    requested_n_jobs: int,
+    requested_threads: int,
     *,
     panel_frame: pd.DataFrame | None = None,
     stock_count: int | None = None,
     max_partitions: int | None = None,
 ) -> tuple[int, str | None]:
-    """Limit process workers when a panel cannot fit its process copies.
+    """Limit in-process feature workers when temporary arrays may exhaust RAM.
 
-    ``loky`` serializes each pandas partition on Windows, and pandas rolling
-    operations create several temporary arrays. Estimate the actual panel
-    footprint when the frame is available, reserving the parent panel plus a
-    conservative multiple of each worker partition. The row-count fallback
-    remains for direct callers that only provide the historical arguments.
+    Workers share the immutable panel columns, so the estimate reserves the
+    parent panel once and budgets temporary feature buffers per partition. It
+    deliberately does not multiply the complete panel by the worker count.
     """
-    requested = max(1, int(requested_n_jobs))
+    requested = max(1, int(requested_threads))
     if requested <= 1:
         return requested, None
     try:
@@ -140,7 +74,7 @@ def _memory_safe_n_jobs(
         if int(panel_row_count) < _PARALLEL_MEMORY_GUARD_ROWS:
             return requested, None
         parent_reserve = _PARALLEL_PARENT_MEMORY_RESERVE
-        worker_reserve = _PARALLEL_WORKER_MEMORY_RESERVE
+        worker_reserve = _PARALLEL_WORKER_MEMORY_RESERVE // 4
         safe = min(requested, (available - parent_reserve) // worker_reserve)
     else:
         try:
@@ -152,17 +86,14 @@ def _memory_safe_n_jobs(
             # A failed footprint probe must not make a valid run fail. The
             # explicit fallback still protects correctness if workers OOM.
             return requested, None
-        parent_reserve = _PARALLEL_PARENT_MEMORY_RESERVE + panel_bytes
+        parent_reserve = (_PARALLEL_PARENT_MEMORY_RESERVE // 2) + panel_bytes
         units = max(1, int(stock_count or requested))
         configured_max = max(2, int(max_partitions or requested))
         safe = 1
         for candidate in range(requested, 1, -1):
             partition_count = max(1, min(candidate, units, configured_max))
             partition_bytes = (panel_bytes + partition_count - 1) // partition_count
-            worker_reserve = max(
-                _PARALLEL_WORKER_MEMORY_RESERVE // 4,
-                partition_bytes * 4,
-            )
+            worker_reserve = max(256 * 1024**2, partition_bytes * 2)
             required = parent_reserve + candidate * worker_reserve
             if available >= required:
                 safe = candidate
@@ -291,14 +222,8 @@ def _validate_panel_context(ctx):
         raise ConfigurationError(
             "panel batch execution requires callable hooks: " + ", ".join(missing_hooks)
         )
-    source_path = str(getattr(descriptor, "source_path", "") or "").replace("\\", "/").casefold()
-    if "/web/strategy_library/" in f"/{source_path}" and (
-        getattr(descriptor, "feature_plan", None) is None
-        or getattr(descriptor, "decision_program", None) is None
-    ):
-        raise ConfigurationError(
-            "Web strategy requires descriptor-owned FeaturePlan and DecisionProgram"
-        )
+    if getattr(descriptor, "plan", None) is None:
+        raise ConfigurationError("panel batch execution requires a compiled StrategyPlan")
     return descriptor, strategy
 
 
@@ -344,12 +269,15 @@ def _check_partition_safety(descriptor, spec) -> tuple[bool, str | None]:
     if reset_impl is not BaseStrategy.reset_runtime_state:
         return False, "strategy defines a custom runtime-state lifecycle"
 
+    if not bool(getattr(getattr(descriptor, "plan", None), "parallel_feature_safe", False)):
+        return False, "strategy plan has no explicit pure stock feature kernel"
+
     return True, None
 
 
 def _should_use_parallel_partitioning(
     panel_row_count: int,
-    n_jobs: int,
+    kernel_threads: int,
     descriptor,
     spec,
     *,
@@ -359,7 +287,7 @@ def _should_use_parallel_partitioning(
 
     Args:
         panel_row_count: Total number of rows in the panel
-        n_jobs: Number of parallel jobs configured
+        kernel_threads: Number of feature workers configured
         descriptor: Strategy descriptor for safety check
         spec: Strategy spec for safety check
         cfg: Configuration object with performance settings
@@ -368,12 +296,10 @@ def _should_use_parallel_partitioning(
         Tuple of (should_use_parallel, reason_if_disabled)
 
     Notes:
-        - Only uses parallelization when n_jobs > 1 and panel exceeds threshold
+        - Only uses parallelization when kernel_threads > 1 and panel exceeds threshold
         - Stock-local features remain eligible when later market/cross-section
           stages are explicitly run on the merged full panel.
     """
-    from core.parallel import get_effective_n_jobs
-
     # Get threshold from config
     threshold = int(
         getattr(
@@ -385,9 +311,9 @@ def _should_use_parallel_partitioning(
     if threshold < 0:
         raise ConfigurationError("parallel_partition_threshold must be >= 0")
 
-    effective_n_jobs = get_effective_n_jobs(n_jobs, default=1)
-    if effective_n_jobs <= 1:
-        return False, "n_jobs <= 1"
+    effective_threads = resolve_worker_count(kernel_threads, default=1)
+    if effective_threads <= 1:
+        return False, "kernel_threads <= 1"
     if panel_row_count < threshold:
         return False, f"panel rows {panel_row_count} below threshold {threshold}"
 
@@ -398,11 +324,11 @@ def _should_use_parallel_partitioning(
     return True, None
 
 
-def _resolve_partition_count(n_jobs: int, unique_dates: int, *, cfg) -> int:
+def _resolve_partition_count(kernel_threads: int, unique_dates: int, *, cfg) -> int:
     """Resolve effective partition count based on jobs and available units.
 
     Args:
-        n_jobs: Configured number of jobs (-1 for all cores)
+        kernel_threads: Configured feature worker count (-1 for all cores)
         unique_dates: Number of independent partition units (stocks in the
             production path; the historical name is kept for API compatibility).
         cfg: Configuration object with performance settings
@@ -411,18 +337,16 @@ def _resolve_partition_count(n_jobs: int, unique_dates: int, *, cfg) -> int:
         Effective partition count (between 2 and max_partitions)
 
     Notes:
-        - Uses n_jobs directly as partition count (one partition per worker)
-        - Resolves n_jobs=-1 to os.cpu_count()
+        - Uses kernel_threads directly as partition count (one partition per worker)
+        - Resolves kernel_threads=-1 to os.cpu_count()
         - Clamps to [2, min(unique_dates, max_partitions)]
     """
-    from core.parallel import get_effective_n_jobs
-
-    effective_n_jobs = get_effective_n_jobs(n_jobs, default=1)
-    if effective_n_jobs <= 1 or int(unique_dates) <= 1:
+    effective_threads = resolve_worker_count(kernel_threads, default=1)
+    if effective_threads <= 1 or int(unique_dates) <= 1:
         return 1
 
-    # Use n_jobs directly as partition count (one partition per worker)
-    partition_count = effective_n_jobs
+    # Use kernel_threads directly as partition count (one partition per worker)
+    partition_count = effective_threads
 
     # Clamp to available dates (can't partition more than dates)
     partition_count = min(partition_count, unique_dates)
@@ -440,38 +364,24 @@ def _resolve_partition_count(n_jobs: int, unique_dates: int, *, cfg) -> int:
 
 
 def _partition_panel_by_stock_ranges(
-    panel_frame: pd.DataFrame,
+    panel: PricePanel,
     n_partitions: int,
-) -> list[tuple[int, int, pd.DataFrame]]:
-    """Split a stock-major frame into contiguous, complete stock ranges.
+) -> list[tuple[int, int, int, int]]:
+    """Split a sealed panel into contiguous, complete stock ranges.
 
-    The returned offsets refer to the original frame.  Keeping the ranges
-    contiguous means the parent process can concatenate worker output without
-    rebuilding or sorting the ``PricePanel``.  A stock is never split between
-    workers, so all time-series history for that stock remains available to the
-    same strategy invocation.
+    Returned values are ``(row_start, row_stop, stock_start, stock_stop)``.
+    Tasks use stock bounds to create zero-copy parent-panel views. A stock is
+    never split between workers, so all time-series history remains available.
     """
-    row_count = int(len(panel_frame))
+    row_count = int(panel.row_count)
     if row_count == 0 or n_partitions <= 1:
-        return [(0, row_count, panel_frame)]
-    if COL_STOCK_CODE not in panel_frame.columns:
-        raise DataValidationError(
-            f"stock partition requires column {COL_STOCK_CODE!r}"
-        )
+        return [(0, row_count, 0, len(panel.index.stock_codes))]
 
-    codes = panel_frame[COL_STOCK_CODE].to_numpy(copy=False)
-    transitions = np.flatnonzero(codes[1:] != codes[:-1]) + 1
-    stock_offsets = np.concatenate(
-        (
-            np.array([0], dtype=np.int64),
-            transitions.astype(np.int64, copy=False),
-            np.array([row_count], dtype=np.int64),
-        )
-    )
-    stock_count = len(stock_offsets) - 1
+    stock_offsets = np.asarray(panel.index.stock_offsets, dtype=np.int64)
+    stock_count = len(panel.index.stock_codes)
     actual_partitions = min(int(n_partitions), stock_count)
     if actual_partitions <= 1:
-        return [(0, row_count, panel_frame)]
+        return [(0, row_count, 0, stock_count)]
 
     # Pick boundaries close to equal row counts while enforcing at least one
     # whole stock per partition.  This is deterministic for a fixed panel.
@@ -485,134 +395,35 @@ def _partition_panel_by_stock_ranges(
         boundaries.append(candidate)
     boundaries.append(stock_count)
 
-    partitions: list[tuple[int, int, pd.DataFrame]] = []
+    partitions: list[tuple[int, int, int, int]] = []
     for index in range(actual_partitions):
-        start = int(stock_offsets[boundaries[index]])
-        stop = int(stock_offsets[boundaries[index + 1]])
-        frame = panel_frame.iloc[start:stop].copy()
-        # Keep the normalization marker when the input frame carries one.  It
-        # avoids an unnecessary validation/sort pass in the worker.
-        frame.attrs.update(panel_frame.attrs)
-        partitions.append((start, stop, frame))
+        stock_start = int(boundaries[index])
+        stock_stop = int(boundaries[index + 1])
+        start = int(stock_offsets[stock_start])
+        stop = int(stock_offsets[stock_stop])
+        partitions.append((start, stop, stock_start, stock_stop))
     return partitions
 
 
-# loky workers are long-lived. Cache the descriptor within one run and one
-# source version so a worker can process multiple partitions without reloading
-# the module, while a later run cannot inherit an old strategy instance.
-_WORKER_STRATEGY_CONTEXT: dict[tuple[str, str, str], tuple[object, object]] = {}
-_WORKER_ACTIVE_RUN_TOKEN: str | None = None
-
-
-def _worker_strategy_context(
-    module_path: str,
-    *,
-    source_version: str = "",
-    run_token: str = "",
-):
-    global _WORKER_ACTIVE_RUN_TOKEN
-
-    module_key = str(module_path)
-    if run_token and run_token != _WORKER_ACTIVE_RUN_TOKEN:
-        _WORKER_STRATEGY_CONTEXT.clear()
-        _WORKER_ACTIVE_RUN_TOKEN = str(run_token)
-    key = (module_key, str(source_version), str(run_token))
-    cached = _WORKER_STRATEGY_CONTEXT.get(key)
-    if cached is not None:
-        return cached
-    from strategies.strategy_loader import load_strategy_descriptor
-
-    # A run token is deliberately part of the cache key. Reloading on a cache
-    # miss resets strategy-module code/state after a long-lived worker pool is
-    # reused by a service or an iterative research process.
-    descriptor = load_strategy_descriptor(
-        module_key,
-        reload_module=bool(source_version or run_token),
-    )
-    context = (descriptor, descriptor.strategy)
-    _WORKER_STRATEGY_CONTEXT[key] = context
-    return context
-
-
-def _strategy_source_version(descriptor) -> str:
-    """Return implementation identity used to invalidate worker caches."""
-    source_path = str(getattr(descriptor, "source_path", "") or "").strip()
-    if source_path:
-        try:
-            from core.research_identity import sha256_file
-
-            return sha256_file(Path(source_path))
-        except Exception:
-            pass
-    return str(getattr(descriptor, "contract_hash", "") or "")
-
-
-def _unpack_stock_feature_task(
-    task: tuple[object, ...],
-) -> tuple[str, int, int, pd.DataFrame, object | None, str, str]:
-    if len(task) == 4:
-        module_path, start, stop, partition_frame = task
-        task_spec = None
-        source_version = ""
-        run_token = ""
-    elif len(task) == 5:
-        module_path, start, stop, partition_frame, task_spec = task
-        source_version = ""
-        run_token = ""
-    elif len(task) == 7:
-        (
-            module_path,
-            start,
-            stop,
-            partition_frame,
-            task_spec,
-            source_version,
-            run_token,
-        ) = task
-    else:
-        raise DataValidationError("invalid stock feature partition task payload")
-    if not isinstance(partition_frame, pd.DataFrame):
-        raise DataValidationError("stock feature partition task requires a DataFrame")
-    return (
-        str(module_path),
-        int(start),
-        int(stop),
-        partition_frame,
-        task_spec,
-        str(source_version or ""),
-        str(run_token or ""),
-    )
-
-
 def _execute_stock_feature_partition(
-    task: tuple[object, ...],
+    task: tuple[int, int, int, int, PricePanel, object, object, object],
 ) -> tuple[int, int, dict[str, np.ndarray]]:
-    """Compute only stock-local features for one complete stock partition."""
-    (
-        module_path,
-        start,
-        stop,
-        partition_frame,
-        task_spec,
-        source_version,
-        run_token,
-    ) = _unpack_stock_feature_task(task)
-    descriptor, strategy = _worker_strategy_context(
-        module_path,
-        source_version=source_version,
-        run_token=run_token,
-    )
-    reset_runtime_state = getattr(strategy, "reset_runtime_state", None)
-    if callable(reset_runtime_state):
-        reset_runtime_state()
+    """Compute one stock-range feature task in the current process."""
+    if len(task) != 8:
+        raise DataValidationError("invalid stock feature task payload")
+    start, stop, stock_start, stock_stop, panel, descriptor, strategy, task_spec = task
+    if not isinstance(panel, PricePanel):
+        raise DataValidationError("stock feature task requires a sealed PricePanel")
 
     from backtest.engines.decision_program_executor import DecisionProgramExecutor
 
-    partition_panel = PricePanel.from_frame(partition_frame)
+    partition_panel = panel.stock_range(stock_start, stock_stop)
+    if partition_panel.row_count != int(stop) - int(start):
+        raise DataValidationError("stock feature task row range does not match panel view")
     store = DecisionProgramExecutor(
         descriptor=descriptor,
         strategy=strategy,
-        spec=descriptor.spec if task_spec is None else task_spec,
+        spec=task_spec,
         profile_timing=False,
         timings={},
     ).compute_features(partition_panel)
@@ -621,69 +432,6 @@ def _execute_stock_feature_partition(
         for name in store.names
     }
     return int(start), int(stop), columns
-
-
-def _merge_stock_partition_results(
-    panel: PricePanel,
-    partition_results: list[
-        tuple[int, int, dict[str, np.ndarray], np.ndarray, np.ndarray]
-    ],
-) -> tuple[ColumnStore, np.ndarray, np.ndarray]:
-    """Merge stock-partition output back into the original panel row space."""
-    if not partition_results:
-        raise DataValidationError("parallel panel execution returned no partitions")
-
-    ordered = sorted(partition_results, key=lambda item: item[0])
-    expected_start = 0
-    first_names = tuple(ordered[0][2])
-    for index, (start, stop, columns, buy_raw, sell_raw) in enumerate(ordered):
-        start = int(start)
-        stop = int(stop)
-        if start != expected_start or stop < start:
-            raise DataValidationError(
-                "parallel panel partitions do not cover a contiguous row space: "
-                f"partition={index} start={start} expected={expected_start} stop={stop}"
-            )
-        if tuple(columns) != first_names:
-            raise DataValidationError(
-                "parallel panel partitions returned different feature columns: "
-                f"partition={index} expected={first_names} got={tuple(columns)}"
-            )
-        expected_rows = stop - start
-        for name in first_names:
-            values = np.asarray(columns[name])
-            if values.ndim != 1 or len(values) != expected_rows:
-                raise DataValidationError(
-                    f"parallel feature {name!r} has invalid partition length: "
-                    f"expected={expected_rows} got={values.shape}"
-                )
-        for name, values in (("buy_raw", buy_raw), ("sell_raw", sell_raw)):
-            array = np.asarray(values)
-            if array.ndim != 1 or len(array) != expected_rows or array.dtype != np.dtype(bool):
-                raise DataValidationError(
-                    f"parallel {name} has invalid partition shape/dtype: "
-                    f"expected=({expected_rows}, bool) got={array.shape}/{array.dtype}"
-                )
-        expected_start = stop
-
-    if expected_start != panel.row_count:
-        raise DataValidationError(
-            "parallel panel partitions do not cover the full panel: "
-            f"covered={expected_start} rows={panel.row_count}"
-        )
-
-    merged_store = ColumnStore(panel)
-    for name in first_names:
-        values = np.concatenate(
-            [np.asarray(item[2][name]) for item in ordered]
-        )
-        merged_store.register(name, values, owner="parallel_panel")
-
-    merged_buy_raw = np.concatenate([np.asarray(item[3], dtype=bool) for item in ordered])
-    merged_sell_raw = np.concatenate([np.asarray(item[4], dtype=bool) for item in ordered])
-    merged_buy_raw.setflags(write=False)
-    merged_sell_raw.setflags(write=False)
-    return merged_store, merged_buy_raw, merged_sell_raw
 
 
 def _merge_stock_feature_partition_results(
@@ -726,13 +474,216 @@ def _merge_stock_feature_partition_results(
             f"covered={expected_start} rows={panel.row_count}"
         )
 
-    merged_store = ColumnStore(panel)
-    for name in first_names:
-        values = np.concatenate(
-            [np.asarray(item[2][name]) for item in ordered]
+    merged_arrays = {
+        name: np.empty(
+            panel.row_count,
+            dtype=np.asarray(ordered[0][2][name]).dtype,
         )
+        for name in first_names
+    }
+    for start, stop, columns in ordered:
+        for name in first_names:
+            merged_arrays[name][int(start) : int(stop)] = np.asarray(columns[name])
+
+    merged_store = ColumnStore(panel)
+    for name, values in merged_arrays.items():
         merged_store.register(name, values, owner="parallel_panel")
     return merged_store
+
+
+def _load_and_seal_panel(
+    *,
+    requested_codes: list[str],
+    start_read: str,
+    end_read: str,
+    cfg,
+    spec,
+    descriptor,
+    pit_snapshot,
+    strategy_data_inputs,
+    stock_industry_map,
+    universe_df: pd.DataFrame | None,
+    source: str,
+    profile_timing: bool,
+    timings: dict[str, float],
+) -> tuple[PricePanel, pd.DataFrame, dict[str, object] | None]:
+    from data.market_panel import read_price_panel
+
+    preload_started = time.perf_counter()
+    panel_frame = read_price_panel(
+        requested_codes,
+        start_date=start_read,
+        end_date=end_read,
+        columns=getattr(spec, "price_columns", None),
+        cfg=cfg,
+    )
+    _record_stage(timings, enabled=profile_timing, name="panel_load", started=preload_started)
+    if panel_frame is None or panel_frame.empty:
+        raise DataValidationError(f"panel.source={source} 未读取到任何行情")
+
+    if pit_snapshot is not None:
+        panel_frame = pit_snapshot.universe_provider().filter_panel(
+            panel_frame,
+            stock_codes=requested_codes,
+        )
+        if panel_frame.empty:
+            raise DataValidationError("PIT universe filters all panel rows")
+
+    advanced = descriptor.advanced
+    if advanced.auxiliary_data or advanced.reference_series:
+        from strategies.point_in_time import apply_declared_data_inputs
+
+        if pit_snapshot is not None:
+            strategy_data_inputs = pit_snapshot.strategy_data_inputs(advanced)
+        started = time.perf_counter()
+        panel_frame = apply_declared_data_inputs(
+            panel_frame,
+            advanced,
+            strategy_data_inputs,
+        )
+        _record_stage(
+            timings,
+            enabled=profile_timing,
+            name="panel_align_declared_inputs",
+            started=started,
+        )
+
+    if pit_snapshot is not None and _should_attach_industry_to_signals(cfg):
+        panel_frame = pit_snapshot.industry_provider().join_panel(panel_frame)
+    elif stock_industry_map is not None and "industry" not in panel_frame.columns:
+        panel_frame["industry"] = panel_frame["stock_code"].map(stock_industry_map)
+
+    seal_started = time.perf_counter()
+    panel = PricePanel.from_frame(panel_frame)
+    _record_stage(timings, enabled=profile_timing, name="panel_seal", started=seal_started)
+    panel_codes = list(panel.index.stock_codes)
+    if not panel_codes:
+        raise DataValidationError(f"panel.source={source} 未读取到任何股票")
+    missing_codes = sorted(set(requested_codes) - set(panel_codes), key=str.casefold)
+    if missing_codes:
+        log_warn(
+            "panel 未覆盖全部请求股票，已过滤缺行情股票: "
+            f"missing={len(missing_codes)} sample={', '.join(missing_codes[:5])}"
+        )
+    if stock_industry_map is not None:
+        stock_industry_map = {
+            code: stock_industry_map[code]
+            for code in panel_codes
+            if code in stock_industry_map
+        }
+    return panel, panel_frame, stock_industry_map
+
+
+def _execute_panel_plan(
+    *,
+    panel: PricePanel,
+    panel_frame: pd.DataFrame,
+    descriptor,
+    strategy,
+    spec,
+    cfg,
+    profile_timing: bool,
+    timings: dict[str, float],
+) -> tuple[ColumnStore, np.ndarray, np.ndarray, tuple[str, ...]]:
+    from backtest.engines.decision_program_executor import DecisionProgramExecutor
+
+    kernel_threads = int(getattr(cfg.performance, "kernel_threads", 1))
+    effective_threads = resolve_worker_count(kernel_threads, default=1)
+    stock_count = len(panel.index.stock_codes)
+    max_partitions = int(getattr(cfg.performance, "parallel_partition_max", _MAX_PARTITIONS))
+    if max_partitions < 2:
+        raise ConfigurationError("parallel_partition_max must be >= 2")
+    memory_safe_threads, memory_reason = _memory_safe_kernel_threads(
+        panel.row_count,
+        effective_threads,
+        panel_frame=panel_frame,
+        stock_count=stock_count,
+        max_partitions=max_partitions,
+    )
+    if memory_safe_threads != effective_threads:
+        log_warn(
+            "panel 并行度已按可用内存调整: "
+            f"requested_workers={effective_threads} effective_workers={memory_safe_threads}"
+            + (f" reason={memory_reason}" if memory_reason else "")
+        )
+    effective_threads = memory_safe_threads
+    use_parallel, disable_reason = _should_use_parallel_partitioning(
+        panel.row_count,
+        effective_threads,
+        descriptor,
+        spec,
+        cfg=cfg,
+    )
+    if not use_parallel and memory_reason and effective_threads <= 1:
+        disable_reason = memory_reason
+    if stock_count <= 1 and use_parallel:
+        use_parallel = False
+        disable_reason = "panel contains fewer than two stocks"
+
+    if not use_parallel:
+        if kernel_threads != 1:
+            log_info(f"并行分区已禁用: {disable_reason}")
+        result = DecisionProgramExecutor(
+            descriptor=descriptor,
+            strategy=strategy,
+            spec=spec,
+            profile_timing=profile_timing,
+            timings=timings,
+        ).execute(panel)
+        return result.column_store, result.buy_raw, result.sell_raw, result.column_store.names
+
+    partition_count = _resolve_partition_count(effective_threads, stock_count, cfg=cfg)
+    partitions = _partition_panel_by_stock_ranges(panel, partition_count)
+    worker_count = min(effective_threads, len(partitions))
+    log_info(
+        f"panel 行数={panel.row_count}，按完整股票历史启用并行特征计算 "
+        "（信号阶段回主进程完整 panel） "
+        f"(requested_kernel_threads={kernel_threads}, workers={worker_count}, "
+        f"partitions={len(partitions)})"
+    )
+    log_info(f"股票分区完成: 行数分布={[stop - start for start, stop, _, _ in partitions]}")
+    tasks = [
+        (start, stop, stock_start, stock_stop, panel, descriptor, strategy, spec)
+        for start, stop, stock_start, stock_stop in partitions
+    ]
+    partition_started = time.perf_counter()
+    with ThreadPoolExecutor(max_workers=worker_count, thread_name_prefix="panel-feature") as executor:
+        futures = [executor.submit(_execute_stock_feature_partition, task) for task in tasks]
+        feature_results = [future.result() for future in futures]
+    _record_stage(
+        timings,
+        enabled=profile_timing,
+        name="batch_panel_parallel_execution",
+        started=partition_started,
+    )
+
+    merge_started = time.perf_counter()
+    column_store = _merge_stock_feature_partition_results(panel, feature_results)
+    feature_names = column_store.names
+    del feature_results, tasks, partitions
+    signal_result = DecisionProgramExecutor(
+        descriptor=descriptor,
+        strategy=strategy,
+        spec=spec,
+        profile_timing=profile_timing,
+        timings=timings,
+    ).execute_signal_stage(panel, column_store)
+    column_store, buy_raw, sell_raw = (
+        signal_result.column_store,
+        signal_result.buy_raw,
+        signal_result.sell_raw,
+    )
+    _record_stage(
+        timings,
+        enabled=profile_timing,
+        name="batch_panel_merge_partitions",
+        started=merge_started,
+    )
+    log_info(
+        f"股票分区合并完成: 总行数={panel.row_count}, "
+        f"特征列数={len(column_store.names)}"
+    )
+    return column_store, buy_raw, sell_raw, feature_names
 
 
 def run_backtest_all_stocks(
@@ -780,225 +731,78 @@ def run_backtest_all_stocks(
             universe_df=universe_df,
         )
 
-    from data.market_panel import read_price_panel
-
-    preload_started = time.perf_counter()
-    panel_frame = read_price_panel(
-        requested_codes,
-        start_date=start_read,
-        end_date=end_read,
-        columns=getattr(spec, "price_columns", None),
+    panel, panel_frame, stock_industry_map = _load_and_seal_panel(
+        requested_codes=requested_codes,
+        start_read=start_read,
+        end_read=end_read,
         cfg=cfg,
+        spec=spec,
+        descriptor=descriptor,
+        pit_snapshot=pit_snapshot,
+        strategy_data_inputs=getattr(ctx, "strategy_data_inputs", None),
+        stock_industry_map=stock_industry_map,
+        universe_df=universe_df,
+        source=source,
+        profile_timing=profile_timing,
+        timings=timings,
     )
-    _record_stage(
-        timings,
-        enabled=profile_timing,
-        name="panel_load",
-        started=preload_started,
-    )
-    if panel_frame is None or panel_frame.empty:
-        raise DataValidationError(f"panel.source={source} 未读取到任何行情")
-
-    if pit_snapshot is not None:
-        panel_frame = pit_snapshot.universe_provider().filter_panel(
-            panel_frame,
-            stock_codes=requested_codes,
-        )
-        if panel_frame.empty:
-            raise DataValidationError("PIT universe filters all panel rows")
-
-    advanced = descriptor.advanced
-    if advanced.auxiliary_data or advanced.reference_series:
-        from strategies.point_in_time import apply_declared_data_inputs
-
-        strategy_data_inputs = getattr(ctx, "strategy_data_inputs", None)
-        if pit_snapshot is not None:
-            strategy_data_inputs = pit_snapshot.strategy_data_inputs(advanced)
-
-        started = time.perf_counter()
-        panel_frame = apply_declared_data_inputs(
-            panel_frame,
-            advanced,
-            strategy_data_inputs,
-        )
-        _record_stage(
-            timings,
-            enabled=profile_timing,
-            name="panel_align_declared_inputs",
-            started=started,
-        )
-
-    if pit_snapshot is not None and _should_attach_industry_to_signals(cfg):
-        panel_frame = pit_snapshot.industry_provider().join_panel(panel_frame)
-    elif stock_industry_map is not None and "industry" not in panel_frame.columns:
-        # Assign directly when industry column doesn't exist (no mutation risk)
-        panel_frame["industry"] = panel_frame["stock_code"].map(stock_industry_map)
-
-    seal_started = time.perf_counter()
-    panel = PricePanel.from_frame(panel_frame)
-    _record_stage(
-        timings,
-        enabled=profile_timing,
-        name="panel_seal",
-        started=seal_started,
-    )
-    panel_codes = list(panel.index.stock_codes)
-    if not panel_codes:
-        raise DataValidationError(f"panel.source={source} 未读取到任何股票")
-    missing_codes = sorted(set(requested_codes) - set(panel_codes), key=str.casefold)
-    if missing_codes:
-        log_warn(
-            "panel 未覆盖全部请求股票，已过滤缺行情股票: "
-            f"missing={len(missing_codes)} sample={', '.join(missing_codes[:5])}"
-        )
-    if stock_industry_map is not None:
-        stock_industry_map = {
-            code: stock_industry_map[code]
-            for code in panel_codes
-            if code in stock_industry_map
-        }
 
     log_info(
         f"panel.source={source} 已加载批量行情: "
-        f"stocks={len(panel_codes)} rows={panel.row_count}"
+        f"stocks={len(panel.index.stock_codes)} rows={panel.row_count}"
     )
 
-    # Parallelism is limited to pure feature work. Allocation, broker,
-    # cash, positions, risk, and net-value projection consume this result later
-    # in the normal single-process date-ordered pipeline.
-    n_jobs = int(getattr(cfg.performance, "n_jobs", 1))
-    from core.parallel import get_effective_n_jobs
+    cache_context = None
+    if getattr(ctx, "execution_cache", None) is not None:
+        from .engine_batch_cache import (
+            build_execution_cache_context,
+            restore_cached_batch,
+        )
 
-    effective_n_jobs = get_effective_n_jobs(n_jobs, default=1)
-    stock_count = len(panel.index.stock_codes)
-    max_partitions = int(
-        getattr(cfg.performance, "parallel_partition_max", _MAX_PARTITIONS)
-    )
-    if max_partitions < 2:
-        raise ConfigurationError("parallel_partition_max must be >= 2")
-    memory_safe_n_jobs, memory_reason = _memory_safe_n_jobs(
-        panel.row_count,
-        effective_n_jobs,
+        cache_context = build_execution_cache_context(
+            ctx,
+            panel=panel,
+            start_date=start_read,
+            end_date=end_read,
+            descriptor=descriptor,
+            spec=spec,
+            sidecar_payload=stock_industry_map,
+        )
+        cached_batch = restore_cached_batch(
+            cache_context,
+            panel=panel,
+            descriptor=descriptor,
+            strategy=strategy,
+            spec=spec,
+            profile_timing=profile_timing,
+            timings=timings,
+            resolved_window=resolved_window,
+        )
+        if cached_batch is not None:
+            return cached_batch
+
+    column_store, buy_raw, sell_raw, feature_names = _execute_panel_plan(
+        panel=panel,
         panel_frame=panel_frame,
-        stock_count=stock_count,
-        max_partitions=max_partitions,
+        descriptor=descriptor,
+        strategy=strategy,
+        spec=spec,
+        cfg=cfg,
+        profile_timing=profile_timing,
+        timings=timings,
     )
-    if memory_safe_n_jobs != effective_n_jobs:
-        log_warn(
-            "panel 并行度已按可用内存调整: "
-            f"requested_workers={effective_n_jobs} effective_workers={memory_safe_n_jobs}"
-            + (f" reason={memory_reason}" if memory_reason else "")
-        )
-    effective_n_jobs = memory_safe_n_jobs
-    use_parallel, disable_reason = _should_use_parallel_partitioning(
-        panel.row_count, effective_n_jobs, descriptor, spec, cfg=cfg
-    )
-    if not use_parallel and memory_reason and effective_n_jobs <= 1:
-        disable_reason = memory_reason
-    if stock_count <= 1 and use_parallel:
-        use_parallel = False
-        disable_reason = "panel contains fewer than two stocks"
 
-    if use_parallel:
-        partition_count = _resolve_partition_count(
-            effective_n_jobs,
-            stock_count,
-            cfg=cfg,
-        )
-        partitions = _partition_panel_by_stock_ranges(panel_frame, partition_count)
-        # Do not create more workers than actual partitions.  This matters on
-        # hosts where ``os.cpu_count()`` is larger than the configured partition
-        # cap and for ``n_jobs=-1``.
-        worker_count = min(effective_n_jobs, len(partitions))
-        log_info(
-            f"panel 行数={panel.row_count}，按完整股票历史启用并行特征计算 "
-            "（信号阶段回主进程完整 panel） "
-            f"(requested_n_jobs={n_jobs}, workers={worker_count}, "
-            f"partitions={len(partitions)})"
-        )
-        log_info(
-            f"股票分区完成: 行数分布={[stop - start for start, stop, _ in partitions]}"
-        )
+    if cache_context is not None:
+        from .engine_batch_cache import publish_execution_cache
 
-        module_path = str(descriptor.module_path)
-        source_version = _strategy_source_version(descriptor)
-        run_token = uuid4().hex
-        tasks = [
-            (
-                module_path,
-                start,
-                stop,
-                partition,
-                spec,
-                source_version,
-                run_token,
-            )
-            for start, stop, partition in partitions
-        ]
-        partition_started = time.perf_counter()
-        feature_results = _parallel_apply_with_memory_fallback(
-            func=_execute_stock_feature_partition,
-            items=tasks,
-            n_jobs=worker_count,
-            desc="执行股票特征分区",
+        publish_execution_cache(
+            cache_context,
+            panel=panel,
+            column_store=column_store,
+            feature_names=feature_names,
+            buy_raw=buy_raw,
+            sell_raw=sell_raw,
         )
-        _record_stage(
-            timings,
-            enabled=profile_timing,
-            name="batch_panel_parallel_execution",
-            started=partition_started,
-        )
-
-        merge_started = time.perf_counter()
-        column_store = _merge_stock_feature_partition_results(
-            panel,
-            feature_results,
-        )
-        # The merged store owns new contiguous arrays. Release the copied
-        # partition frames and serialized result payloads before the full-panel
-        # signal stage, which is the next peak-memory step.
-        del feature_results, tasks, partitions
-        gc.collect()
-        # All signal hooks receive the complete panel. Market ranks/aggregates
-        # and declared cross-section transforms are applied here as well.
-        from backtest.engines.decision_program_executor import DecisionProgramExecutor
-
-        signal_result = DecisionProgramExecutor(
-            descriptor=descriptor,
-            strategy=strategy,
-            spec=spec,
-            profile_timing=profile_timing,
-            timings=timings,
-        ).execute_signal_stage(panel, column_store)
-        column_store, buy_raw, sell_raw = (
-            signal_result.column_store,
-            signal_result.buy_raw,
-            signal_result.sell_raw,
-        )
-        _record_stage(
-            timings,
-            enabled=profile_timing,
-            name="batch_panel_merge_partitions",
-            started=merge_started,
-        )
-        log_info(
-            f"股票分区合并完成: 总行数={panel.row_count}, "
-            f"特征列数={len(column_store.names)}"
-        )
-    else:
-        if n_jobs != 1:
-            log_info(f"并行分区已禁用: {disable_reason}")
-
-        from backtest.engines.decision_program_executor import DecisionProgramExecutor
-
-        result = DecisionProgramExecutor(
-            descriptor=descriptor,
-            strategy=strategy,
-            spec=spec,
-            profile_timing=profile_timing,
-            timings=timings,
-        ).execute(panel)
-        column_store, buy_raw, sell_raw = result.column_store, result.buy_raw, result.sell_raw
     return BatchBacktestResult(
         summaries=[],
         price_panel=panel,

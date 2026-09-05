@@ -4,7 +4,6 @@ Runtime-oriented config section loaders.
 from __future__ import annotations
 
 import configparser
-import os
 from pathlib import Path
 
 from core.enums import RunMode
@@ -272,14 +271,6 @@ def build_run(parser: configparser.ConfigParser) -> RunConfig:
 
 
 def build_performance(parser: configparser.ConfigParser) -> PerformanceConfig:
-    # ``N_JOBS`` is the canonical name.  Keep the historical
-    # ``BACKTEST_N_JOBS`` spelling as a fallback so older launch scripts do
-    # not silently lose their parallel setting when no canonical value exists.
-    n_jobs_env = (
-        "N_JOBS"
-        if os.environ.get("N_JOBS", "").strip()
-        else "BACKTEST_N_JOBS"
-    )
     return PerformanceConfig(
         debug_stock_list=_pick_section_bool(
             parser, "performance", "debug_stock_list", env="DEBUG_STOCK_LIST", fallback="0", default=False
@@ -290,8 +281,11 @@ def build_performance(parser: configparser.ConfigParser) -> PerformanceConfig:
         net_value_jit=_pick_section_bool(
             parser, "performance", "net_value_jit", env="NET_VALUE_JIT", fallback="1", default=True
         ),
-        n_jobs=_pick_section_int(
-            parser, "performance", "n_jobs", env=n_jobs_env, fallback="1", default=1
+        outer_workers=_pick_section_int(
+            parser, "performance", "outer_workers", env="OUTER_WORKERS", fallback="1", default=1
+        ),
+        kernel_threads=_pick_section_int(
+            parser, "performance", "kernel_threads", env="KERNEL_THREADS", fallback="1", default=1
         ),
         parallel_partition_threshold=_pick_section_int(
             parser, "performance", "parallel_partition_threshold",

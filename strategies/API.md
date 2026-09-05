@@ -69,6 +69,7 @@ import module
 -> parse CompleteStrategySpec once
 -> resolve typed parameters once
 -> derive hooks and StrategyRequirements
+-> compile one immutable StrategyPlan
 -> publish LoadedStrategyDescriptor
 -> runtime preflight
 -> execute
@@ -77,6 +78,19 @@ import module
 `LoadedStrategyDescriptor.contract` 持有完整合同。`spec`、`risk_control`、`advanced` 和
 `parameters` 是该合同的只读投影；runner、metadata 和 `strategy_spec.json` 使用同一个合同及
 `contract_hash`，不会再次从模块拼装配置。
+
+`LoadedStrategyDescriptor.plan` 是所有 V1 策略模式的唯一策略执行计划。panel 模式的计划直接拥有
+`compute_features(PanelView)` 和 `compute_signals(PanelView)` 两个类型化阶段；single 模式的计划拥有
+`build_single_signals(frame)`；fixed-rebalance 模式只记录目标权重能力。运行时消费 plan，不按 Web、CLI
+或源码目录选择包装器，也不提供旧 hook、兼容别名或异常 fallback。`StrategyPlan.to_dict()` 只暴露
+schema、owner、hook、阶段和 plan hash，不暴露可变运行时状态。
+
+需要 Panel 内部并行时，策略可以在同一计划中挂载 `StockFeatureKernel`。该 kernel 必须显式声明
+`scope="stock"`、`deterministic=True` 和 `parallel_safe=True`，并返回与传入 `PanelView` 等长的
+`FeatureBatch`；普通策略 hook 不需要实现 kernel，也不会因资源配置而被强制并发。
+
+作者或 agent 可以通过 `python tools/codex_strategy.py compile --module <module> --json` 查看该计划的
+可执行解释。该命令只读取 loader/compiler 结果，不创建第二个执行器，也不会改变策略源码。
 
 ## Panel 阶段
 

@@ -97,6 +97,7 @@
         "backtest/costs.py",
         "backtest/decisions/**",
         "backtest/engines/**",
+        "backtest/execution_state_machine.py",
         "backtest/execution_semantics.py",
         "backtest/fixed_rebalance_runner.py",
         "backtest/force_close.py",
