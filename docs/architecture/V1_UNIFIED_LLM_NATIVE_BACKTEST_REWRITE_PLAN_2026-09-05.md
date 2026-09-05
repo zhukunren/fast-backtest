@@ -601,7 +601,7 @@ PIT、engine、ledger、risk、data-quality 和 frontend 回归。外部行情�
 - **Web drift 处置**：经 owner 审核，将 `codex_2024_2026_qualified_reclaim_chase` 和 `codex_2024_now_ret400_win55_2x2` 的 Web 源同步到 canonical 源，并刷新两个 description source hash；27 个 Web 迁移对照、描述合同和 75 owner exact digest 均通过。更新后的 `config/web_strategy_drift_baseline.json` 与当前报告完全一致，当前 `web_strategy_drift --check-baseline` 通过，保留 `in_sync=8, source_drift=14, logic_drift=5, drift=19`。
 - **Web cache 处置**：两个 owner 按原 effective window 使用标准 `rebuild_cache_generations` 流程重建，`succeeded=2, failed=0`；27 个 Web cache 重建前后语义 aggregate digest 完全一致，历史 generation 未删除，27/27 Web health 为 `ok` 且 cache `valid`。
 - **维护性债务**：已有复杂度/大文件预算仍失败（large files `28`、复杂度 advisory `26`、excess `71`）；按维护者决定延期到重构完成后单独治理，不提高预算、不修改门禁口径，且新增 factor 文件属于并发用户工作范围。
-- **full gate**：Web drift 已通过，clean candidate full gate 继续执行至 `maintainability_audit`；当前首个失败为 large file `28` / `19167` 行，尚未进入后续 full test、coverage 和 frontend steps。该失败属于已确认的延期维护性债务，不能通过修改预算或跳过 required step 处理。
+- **full gate**：Web drift 已通过，clean candidate `20ab86ffdbee85427f1517094c0a84e01c343f5e` 的 full gate 继续执行至 `maintainability_audit`；起止 `dirty=false`、identity stable，当前首个失败为 large file `28` / `19167` 行，尚未进入后续 full test、coverage 和 frontend steps。报告为 `output/tools/full_quality_gate/rewrite-post-web-sync-clean.json`。该失败属于已确认的延期维护性债务，不能通过修改预算或跳过 required step 处理。
 
 - **工作树清理授权**：维护者已授权清理。本轮采用可追溯的本地 checkpoint commit 保留全部当前源代码、测试和文档，不推送远端；仅将 Git 工作树恢复为 clean，验收证据和 baseline worktree 保留在被忽略的输出/临时目录中。
 
