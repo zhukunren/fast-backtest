@@ -610,7 +610,7 @@ candidate 生成；旧实现只存在于独立 baseline worktree，未进入 can
   资源采样和交替顺序，未使用容差掩盖回退。
 - **全量门禁**：`rewrite-final-clean.json` 为 `profile=full`、`gate_set=all`、`status=completed`，
   起止 `dirty=false`、`identity_stable=true`；Python `2924 passed, 3 skipped, 9 deselected`，
-  总覆盖率 `82.56%`，Mypy `29 + 15` 个文件通过，前端 `185 passed`，external evidence `9 passed`，
+  总覆盖率 `82.55%`，Mypy `29 + 15` 个文件通过，前端 `185 passed`，external evidence `9 passed`，
   TopN `rows=10`，维护性 `25 / 17068`，复杂度 `24 / excess 69 / max 22`。
 - **结构与技术债**：module inventory 为 `324` 个 Python 文件、`285` 个 root tests、`39` 个 Web tests；
   dependency graph 为 `653` modules / `1831` edges / `0` cycles；oversize 和 hard complexity hotspot 均为 `0`。
