@@ -82,23 +82,7 @@ def _sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def validate_sidecar_bundle(*, cfg=None, config_loader: ConfigLoader | None = None) -> None:
-    """Fail closed when a built panel's catalog sidecars are inconsistent.
-
-    Hand-built fixtures without a panel manifest remain supported. A schema-v3
-    manifest, however, must declare both sidecars and their content hashes.
-    Explicit sidecar path overrides are intentionally outside the bundle hash.
-    """
-    if cfg is None and config_loader is None and _fixture_data_dir() is not None:
-        return
-    try:
-        panel_path = _resolve_panel_path(cfg=cfg, config_loader=config_loader)
-    except ConfigurationError:
-        return
-
-    manifest_path = _panel_manifest_path(panel_path)
-    if not manifest_path.is_file():
-        return
+def _read_panel_manifest(manifest_path: Path) -> dict[str, object]:
     try:
         payload = json.loads(manifest_path.read_text(encoding="utf-8"))
     except Exception as exc:
@@ -107,7 +91,44 @@ def validate_sidecar_bundle(*, cfg=None, config_loader: ConfigLoader | None = No
         ) from exc
     if not isinstance(payload, dict):
         raise DataValidationError(f"Parquet panel manifest 格式无效: {manifest_path}")
+    return payload
 
+
+def _validate_sidecar_record(
+    *,
+    name: str,
+    expected_name: str,
+    path: Path,
+    record: object,
+) -> None:
+    if not isinstance(record, dict):
+        raise DataValidationError(f"Parquet panel manifest 缺少 sidecar: {name}")
+    declared_file = str(record.get("file") or "").replace("\\", "/")
+    if declared_file != expected_name:
+        raise DataValidationError(
+            f"Parquet panel manifest sidecar 文件名无效: {name}={declared_file!r}"
+        )
+    declared_hash = str(record.get("file_sha256") or "").strip().casefold()
+    if len(declared_hash) != 64:
+        raise DataValidationError(f"Parquet panel manifest 缺少 sidecar hash: {name}")
+    if not path.is_file():
+        raise DataValidationError(f"Parquet panel sidecar 不存在: {path}")
+    actual_hash = _sha256_file(path)
+    if actual_hash != declared_hash:
+        raise DataValidationError(
+            f"Parquet panel sidecar hash 不匹配: {name} "
+            f"declared={declared_hash} actual={actual_hash}"
+        )
+
+
+def _validate_manifest_sidecars(
+    *,
+    panel_path: Path,
+    manifest_path: Path,
+    payload: dict[str, object],
+    cfg,
+    config_loader: ConfigLoader | None,
+) -> None:
     records = payload.get("sidecars")
     schema_version = int(payload.get("schema_version") or 0)
     if records is None:
@@ -133,25 +154,39 @@ def validate_sidecar_bundle(*, cfg=None, config_loader: ConfigLoader | None = No
         path = expected[name].resolve()
         if path != expected_default[name]:
             continue
-        record = records.get(name)
-        if not isinstance(record, dict):
-            raise DataValidationError(f"Parquet panel manifest 缺少 sidecar: {name}")
-        declared_file = str(record.get("file") or "").replace("\\", "/")
-        if declared_file != expected_name:
-            raise DataValidationError(
-                f"Parquet panel manifest sidecar 文件名无效: {name}={declared_file!r}"
-            )
-        declared_hash = str(record.get("file_sha256") or "").strip().casefold()
-        if len(declared_hash) != 64:
-            raise DataValidationError(f"Parquet panel manifest 缺少 sidecar hash: {name}")
-        if not path.is_file():
-            raise DataValidationError(f"Parquet panel sidecar 不存在: {path}")
-        actual_hash = _sha256_file(path)
-        if actual_hash != declared_hash:
-            raise DataValidationError(
-                f"Parquet panel sidecar hash 不匹配: {name} "
-                f"declared={declared_hash} actual={actual_hash}"
-            )
+        _validate_sidecar_record(
+            name=name,
+            expected_name=expected_name,
+            path=path,
+            record=records.get(name),
+        )
+
+
+def validate_sidecar_bundle(*, cfg=None, config_loader: ConfigLoader | None = None) -> None:
+    """Fail closed when a built panel's catalog sidecars are inconsistent.
+
+    Hand-built fixtures without a panel manifest remain supported. A schema-v3
+    manifest, however, must declare both sidecars and their content hashes.
+    Explicit sidecar path overrides are intentionally outside the bundle hash.
+    """
+    if cfg is None and config_loader is None and _fixture_data_dir() is not None:
+        return
+    try:
+        panel_path = _resolve_panel_path(cfg=cfg, config_loader=config_loader)
+    except ConfigurationError:
+        return
+
+    manifest_path = _panel_manifest_path(panel_path)
+    if not manifest_path.is_file():
+        return
+    payload = _read_panel_manifest(manifest_path)
+    _validate_manifest_sidecars(
+        panel_path=panel_path,
+        manifest_path=manifest_path,
+        payload=payload,
+        cfg=cfg,
+        config_loader=config_loader,
+    )
 
 
 def _resolve_catalog_path(

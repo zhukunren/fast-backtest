@@ -19,7 +19,7 @@ DEFAULT_LARGE_FILE_THRESHOLD = 500
 # these values. Codex strategy production paths remain outside this ratchet.
 # 2026-09-03: +10 lines for artifact generation test coverage expansion.
 LARGE_FILE_COUNT_BUDGET = 25
-LARGE_FILE_LINES_BUDGET = 17_099
+LARGE_FILE_LINES_BUDGET = 17_068
 ACTIVE_SOURCE_ROOTS = {
     "app",
     "backtest",
