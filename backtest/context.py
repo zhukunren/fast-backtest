@@ -113,6 +113,13 @@ def create_backtest_context(
             contract_hash=str(getattr(strategy_descriptor, "contract_hash", "") or ""),
             hooks=hooks,
             feature_kernel=getattr(strategy, "FEATURE_KERNEL", None),
+            feature_scope=str(getattr(spec, "feature_scope", "stock") or "stock"),
+            legacy_stock_parallel_safe=(
+                str(getattr(spec, "feature_scope", "stock") or "stock").strip().casefold()
+                == "stock"
+            ),
+            feature_graph=getattr(strategy, "FEATURE_GRAPH", None),
+            signal_kernel=getattr(strategy, "SIGNAL_KERNEL", None),
         )
 
     return BacktestContext(

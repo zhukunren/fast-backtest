@@ -9,8 +9,8 @@ V1 只有两个并行层次，且一次运行只启用一个主并行轴：
   主进程 Supervisor -> 独立 strategy subprocess
 
 单策略大 Panel
-  一个回测进程 -> stock-local feature task 的受控线程池
-  -> 完整 Panel market/signal -> 顺序 portfolio/broker/NAV
+  一个回测进程 -> StrategyPlan Feature DAG 的受控 kernel wave
+  -> stock/date/row stages with barriers -> 顺序 portfolio/broker/NAV
 ```
 
 主进程不再使用 `joblib worker -> Popen` 双层调度；单策略 Panel 也不再把 Pandas 分区序列化到
@@ -38,22 +38,25 @@ python tools/multi_strategy_backtest.py --n-jobs -1
 
 ## 单策略 Panel 并行
 
-当满足以下条件时，curve/assess 的 Panel feature 阶段可启用线程分区：
+当满足以下条件时，curve/assess 的 Panel 纯计算阶段可启用受控并行：
 
 - `performance.kernel_threads > 1`；
 - Panel 行数达到 `parallel_partition_threshold`；
-- 策略 `feature_scope="stock"`；
-- `StrategyPlan` 显式挂载 `StockFeatureKernel`，并声明 `scope="stock"`、`deterministic=True`、`parallel_safe=True`；
-- 至少有两只股票。
+- 至少存在两个可独立计算的股票或交易日单元；
+- 股票内阶段使用显式安全 kernel，或处于已验证的 legacy `feature_scope="stock"` 迁移适配；
+- 日期/横截面阶段只使用完整交易日截面；
+- 节点声明 `deterministic=True`、`parallel_safe=True`，且资源预算允许并行。
 
 分区规则：
 
 - 输入必须已经按 `stock_code`, `trade_date` 稳定升序排列；
 - 一只股票的完整历史只能属于一个分区；
 - 分区通过浅切片共享父进程 Panel 的只读列，不复制完整 DataFrame；
-- 线程任务只执行 `StrategyPlan` 的 `StockFeatureKernel`；普通 Pandas/NumPy hook 即使是 stock-local 也顺序执行；
-- 特征结果在父进程按原始连续行位合并；
-- market features、rank、aggregate、cross-section transforms 和 `compute_signals()` 继续接收完整 Panel；
+- 节点按依赖图拓扑顺序执行；每个并行 wave 完成后才进入下一个 wave；
+- stock 节点保留每只股票的完整历史；date/date-group 节点保留完整交易日截面；
+- 特征结果在父进程按 canonical row position 合并，并严格校验列名、长度和 dtype；
+- market rank、aggregate、breadth 和 cross-section transforms 可按日期块并行；
+- 显式 `SignalKernel` 可按 row/date block 并行，普通 `compute_signals()` 仍按顺序执行；
 - allocation、broker、现金、持仓、风险和 NAV 继续按交易日顺序执行。
 
 ```ini
@@ -72,9 +75,32 @@ $env:PARALLEL_PARTITION_THRESHOLD = "100000"
 $env:PARALLEL_PARTITION_MAX = "32"
 ```
 
-`kernel_threads=-1` 会解析为 CPU 数，但实际线程数不会超过股票分区数和 `parallel_partition_max`。
-内存保护只为父进程 Panel 和每个分区的临时 feature buffer 预留空间，不再按进程数计算整份 Panel 的副本。
-内存不足时降低线程数或关闭单策略线程分区；不会在任务失败后以另一套回测实现重试。
+`kernel_threads=-1` 会解析为 CPU 数，但实际线程数不会超过当前 wave 的工作单元数、
+`parallel_partition_max` 和内存预算。内存保护为父进程 Panel、每个 wave 的 scratch buffer 和
+声明的 kernel 资源预留空间；缺少可用内存探测时关闭可选并行，而不是盲目启动 worker。
+Python/Pandas hook 只能作为迁移适配，稳定性能路径应使用 NumPy/Numba/native kernel；
+并行任务失败时不会用另一套回测实现重试。
+
+## Feature DAG
+
+复合策略不再使用一个全局 `feature_scope` 决定整个策略的执行方式。策略可以在 `StrategyPlan` 中声明
+多个节点：
+
+```text
+close, volume
+  -> momentum_20       [stock]
+  -> volatility_20     [stock]
+  -> momentum_rank     [date]
+  -> industry_zscore   [date_group]
+  -> buy/sell intent    [row/date]
+```
+
+节点必须声明输入、输出、scope、lookback/warmup/halo、dtype、backend、确定性、并行安全标志、
+scratch 资源和实现 hash。`date` 节点的跨日期窗口必须通过 halo 或前缀状态处理，不能直接切断窗口。
+计划会拒绝循环依赖、未对齐输出、跨分区 dtype 漂移和未声明的未来输入。
+
+并行只发生在纯计算 wave；wave 之间有 barrier，资金和成交状态永远不进入线程池。任务完成顺序、
+线程调度顺序和 worker 数变化不参与金融结果。
 
 ## Plan Cache
 
@@ -90,7 +116,7 @@ allocation 或 portfolio execution，因此 cache 不改变金融语义。
 因此：
 
 - 股票内 feature 可以按完整股票边界拆分；
-- cross-section feature 必须看到完整日期截面；
+- cross-section feature 必须看到完整日期截面，并可在日期块之间并行；
 - portfolio/broker/NAV 必须使用一个确定性日期状态机；
 - 只有经过证明互不影响的同日纯计算才可以在 kernel 内部并行。
 
@@ -123,6 +149,7 @@ python tools/profile_backtest.py --case mysql_real --stock-limit 200 --start-dat
 - `batch_panel_build_features`；
 - `batch_panel_parallel_execution`；
 - `batch_panel_merge_partitions`；
+- `batch_panel_cross_section_wave`（如适用）；
 - `batch_panel_build_signals`；
 - `engine_run`；
 - 进程树峰值 RSS 和父进程工作集。
@@ -132,7 +159,7 @@ python tools/profile_backtest.py --case mysql_real --stock-limit 200 --start-dat
 
 ## 验证
 
-并行相关变更至少执行：
+并行相关变更在完整重构期间至少执行：
 
 ```powershell
 python -m pytest tests/test_panel_partitioning.py tests/test_parallel_equivalence.py tests/test_multi_strategy_timeout.py -q
@@ -141,6 +168,10 @@ python tools/llm_authoring_gate.py
 python tools/perf_smoke.py --quick
 python tools/hotpath_smoke.py --quick
 ```
+
+此外，当前活动重构计划要求 27 个 Web owner 的语义 digest exact 不变，并要求相同 workload 的
+端到端 wall/backtest wall 和 working set/USS 不劣于精简基线；完整重构收口后才执行 full test、
+full quality gate 和 release audit。
 
 修改策略模板、公共 API、authoring capability 或 compiler 时，必须再执行完整
 `python tools/llm_authoring_gate.py`；修改热路径、Panel、状态机或批量调度时，最终 candidate 还必须执行

@@ -67,9 +67,10 @@ python tests\test_offline_smoke.py
 python main.py
 ```
 
-单次大 Panel 回测可通过 `KERNEL_THREADS` 启用同进程股票分区级特征线程。先用 `KERNEL_THREADS=1` 固定结果，
-再从 `KERNEL_THREADS=2` 或 `4` 开始测量；`KERNEL_THREADS=24` 只有在内存足够且实测有收益时才建议使用。
-策略特征可按完整股票历史分区并行；所有信号 hook 都在完整 panel 上执行，市场聚合、组合分配、broker、风险和净值仍保持完整 panel/交易日顺序执行；多策略批量由主进程直接管理独立策略子进程，详见
+单次大 Panel 回测可通过 `KERNEL_THREADS` 启用受控的 Feature DAG 并行波次。股票内时序节点按完整股票历史
+并行，市场 rank/aggregate/横截面节点按完整日期截面并行，纯 signal 节点可按 row/date 并行；allocation、
+broker、现金、持仓、风险和 NAV 仍保持交易日顺序。先用 `KERNEL_THREADS=1` 固定结果，再从 `2` 或 `4`
+开始测量；更高线程数只有在内存足够且端到端确有收益时才建议使用。多策略批量由主进程直接管理独立策略子进程，详见
 [`docs/parallelization.md`](docs/parallelization.md)。
 
 **启动 Web**
@@ -144,8 +145,8 @@ M5 示例位于 `web/factor_library/m5/`，只使用静态股票池 `300/301/688
 声明式横截面变换、类型化参数、TopN 优先级和 timing hook；实际策略仍从
 `strategies/templates/iterative_template.py` 复制并只保留需要的能力。
 
-`feature_scope="stock"` 的 feature 阶段可在大 panel 上按完整股票历史分区并行；
-`feature_scope="cross_section"` 的 feature 依赖全市场横截面，会顺序执行。无论 scope 如何声明，市场
+复合策略使用节点级 `FeatureGraph`：`stock` 节点按股票、`date/date_group` 节点按日期块、纯 `row/date`
+signal 节点按独立行或日期执行；跨日期窗口使用 halo/前缀状态，不直接截断。无论 scope 如何声明，市场
 注入、信号、组合、broker、风险和 NAV 的所有权与顺序由框架维护。详见
 [`docs/parallelization.md`](docs/parallelization.md) 和
 [`strategies/API.md`](strategies/API.md)。

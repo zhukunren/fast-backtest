@@ -16,7 +16,7 @@ from core.constants import (
 from core.exceptions import DataValidationError, StrategyError
 from core.invariants import PANEL_SORTED_ATTR
 
-from .panel_contracts import DecisionBatch, FeatureBatch, SignalBatch
+from .panel_contracts import DecisionBatch, FeatureBatch, PanelView, SignalBatch
 
 
 _KEY_COLUMNS = frozenset({COL_STOCK_CODE, COL_TRADE_DATE})
@@ -362,44 +362,6 @@ class ColumnStore:
         return _readonly(array)
 
 
-class PanelView:
-    """Read-only strategy view over base and derived positional columns."""
-
-    __slots__ = ("_panel", "_store")
-
-    def __init__(self, panel: PricePanel, store: ColumnStore) -> None:
-        self._panel = panel
-        self._store = store
-
-    @property
-    def row_count(self) -> int:
-        return self._panel.row_count
-
-    @property
-    def stock_id_by_row(self) -> np.ndarray:
-        return self._panel.index.stock_id_by_row
-
-    @property
-    def date_id_by_row(self) -> np.ndarray:
-        return self._panel.index.date_id_by_row
-
-    @property
-    def column_names(self) -> tuple[str, ...]:
-        return tuple(self._panel.columns) + self._store.names
-
-    def column(self, name: str) -> np.ndarray:
-        return self._store.column(name)
-
-    def series(self, name: str) -> pd.Series:
-        return pd.Series(self.column(name), copy=False, name=name)
-
-    def stock_slice(self, stock_id: int) -> slice:
-        return self._panel.index.stock_slice(stock_id)
-
-    def date_rows(self, date_id: int) -> np.ndarray:
-        return self._panel.index.date_rows(date_id)
-
-
 @dataclass(frozen=True, slots=True)
 class QuoteStore:
     """Read-only positional quote lookup backed by a sealed PricePanel."""
@@ -476,6 +438,5 @@ class QuoteStore:
         if missing:
             raise KeyError(f"unknown quote columns: {missing}")
         return pd.DataFrame({name: self.columns[name][positions] for name in names})
-
 
 __all__ = ["ColumnStore", "PanelIndex", "PanelView", "PricePanel", "QuoteStore"]

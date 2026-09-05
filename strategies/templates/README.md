@@ -7,7 +7,7 @@
 
 ## 阅读顺序
 
-1. `FRAMEWORK_CAPABILITIES.md`：面向 agent 的能力地图、生命周期、输入/输出所有权、并行条件和标准
+1. `FRAMEWORK_CAPABILITIES.md`：面向 agent 的能力地图、生命周期、输入/输出所有权、FeatureGraph 并行条件和标准
    runtime 边界。
 2. `capability_showcase.py`：把标准 V1 可执行的多项能力接在同一个 panel 策略中的完整代码参考。
 3. `iterative_template.py`：唯一默认作者入口，适合复制到

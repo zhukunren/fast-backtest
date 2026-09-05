@@ -89,3 +89,23 @@ def test_strategy_view_does_not_expose_mutable_panel_columns() -> None:
         view.column("close")[0] = 0.0
     with pytest.raises(KeyError, match="unknown panel column"):
         view.column("missing")
+
+
+def test_panel_view_full_and_empty_subsets_preserve_index_contract() -> None:
+    panel = _price_panel()
+    store = ColumnStore(panel)
+    view = PanelView(panel, store)
+
+    assert view.stock_slice(0) == slice(0, 2)
+    assert view.date_rows(0).tolist() == [0, 2]
+
+    empty = view.subset([])
+    assert empty.row_count == 0
+    assert empty.column("close").tolist() == []
+    with pytest.raises(IndexError, match="stock_id out of range"):
+        empty.stock_slice(0)
+    with pytest.raises(IndexError, match="date_id out of range"):
+        empty.date_rows(0)
+
+    nested = view.subset([0, 2]).subset([1])
+    assert nested.row_positions.tolist() == [2]

@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+from typing import Any
 
 from core.exceptions import DataValidationError
 from core.timing_flags import coerce_timing_flag_series
+from core.panel_native import PanelView
 
 
 def readonly(values: np.ndarray, *, dtype: np.dtype | None = None) -> np.ndarray:
@@ -38,4 +40,101 @@ def coerce_aligned_flag(values: np.ndarray, *, name: str, row_count: int) -> np.
     return coerce_timing_flag_series(series, column_name=name, error_cls=DataValidationError).to_numpy(dtype=bool, copy=False)
 
 
-__all__ = ["buy_timing", "coerce_aligned_flag", "normalized_timestamp", "readonly"]
+def _validate_sort_column(values: np.ndarray, *, name: str) -> np.ndarray:
+    array = np.asarray(values)
+    if np.issubdtype(array.dtype, np.bool_) or np.issubdtype(array.dtype, np.complexfloating):
+        raise DataValidationError(f"TopN sort column {name!r} must contain real numbers")
+    if not np.issubdtype(array.dtype, np.number):
+        raise DataValidationError(f"TopN sort column {name!r} must contain numeric values")
+    return array.astype(np.float64, copy=False)
+
+
+def _stable_sort_rows(
+    rows: np.ndarray,
+    *,
+    view: PanelView,
+    sort_spec: list[tuple[str, bool]],
+) -> np.ndarray:
+    ordered = np.asarray(rows, dtype=np.int64).copy()
+    # date_rows starts in normalized stock-code order, the final tie-break.
+    for name, ascending in reversed(sort_spec):
+        values = _validate_sort_column(view.column(name), name=name)[ordered]
+        finite = np.isfinite(values)
+        finite_positions = np.flatnonzero(finite)
+        missing_positions = np.flatnonzero(~finite)
+        finite_values = values[finite]
+        keys = finite_values if ascending else -finite_values
+        value_order = np.argsort(keys, kind="stable")
+        ordered = np.concatenate(
+            (ordered[finite_positions[value_order]], ordered[missing_positions])
+        )
+    return ordered
+
+
+def _argpartition_candidate_rows(
+    rows: np.ndarray,
+    *,
+    view: PanelView,
+    sort_spec: list[tuple[str, bool]],
+    candidate_n: int,
+) -> np.ndarray:
+    """Use the primary key to bound the exact stable sort."""
+    ordered_rows = np.asarray(rows, dtype=np.int64)
+    if len(ordered_rows) <= candidate_n:
+        return ordered_rows
+    primary_name, ascending = sort_spec[0]
+    values = _validate_sort_column(view.column(primary_name), name=primary_name)[ordered_rows]
+    finite = np.isfinite(values)
+    finite_positions = np.flatnonzero(finite)
+    if len(finite_positions) < candidate_n:
+        return ordered_rows
+
+    finite_values = values[finite]
+    keys = finite_values if ascending else -finite_values
+    partitioned = np.argpartition(keys, candidate_n - 1)[:candidate_n]
+    boundary = float(np.max(keys[partitioned]))
+    keep = np.zeros(len(values), dtype=bool)
+    finite_keep = keys <= boundary
+    keep[finite_positions] = finite_keep
+    return ordered_rows[np.flatnonzero(keep)]
+
+
+def select_date_rows(
+    panel: Any,
+    view: PanelView,
+    row_mask: np.ndarray,
+    sort_spec: list[tuple[str, bool]],
+    candidate_n: int,
+    top_n: int,
+    date_id: int,
+) -> tuple[int, np.ndarray, np.ndarray, tuple[int, int, int, int] | None]:
+    date_rows = panel.index.date_rows(date_id)
+    available = date_rows[row_mask[date_rows]]
+    if not len(available):
+        return date_id, np.empty(0, dtype=np.int64), np.empty(0, dtype=np.int64), None
+    bounded = _argpartition_candidate_rows(
+        available,
+        view=view,
+        sort_spec=sort_spec,
+        candidate_n=candidate_n,
+    )
+    ordered = _stable_sort_rows(bounded, view=view, sort_spec=sort_spec)
+    date_candidates = ordered[:candidate_n]
+    date_selected = date_candidates[:top_n]
+    return date_id, date_candidates, date_selected, (
+        date_id,
+        len(ordered),
+        len(date_candidates),
+        len(date_selected),
+    )
+
+
+__all__ = [
+    "_argpartition_candidate_rows",
+    "_stable_sort_rows",
+    "buy_timing",
+    "coerce_aligned_flag",
+    "normalized_timestamp",
+    "readonly",
+    "select_date_rows",
+]

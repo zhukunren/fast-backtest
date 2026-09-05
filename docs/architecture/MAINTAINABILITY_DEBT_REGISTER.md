@@ -1,7 +1,7 @@
 # Maintainability Debt Register
 
 Status: active
-Last verified: 2026-09-05
+Last verified: 2026-09-06
 
 本登记只保存当前预算、下一优先级和重开规则。已完成的清债流水由 Git 保存；当前结构事实
 见 `CURRENT_ARCHITECTURE.md`，最终证据恢复协议见
@@ -13,7 +13,7 @@ Last verified: 2026-09-05
 | --- | ---: | --- |
 | 超过 1200 行的受控 Python 文件 | 0 | 普通框架硬红线；不含 Codex 策略生产面 |
 | 圈复杂度超过 30 的受控函数 | 0 | 普通框架硬红线；不含 Codex 策略生产面 |
-| 500 行存量 | 25 个 / 17,068 行 | 2026-09-05 结构债治理后的精确基线；只能下降；不含 Codex 策略生产面 |
+| 500 行存量 | 23 个 / 15,721 行 | 2026-09-06 单次回测 DAG 导入/所有权收口后的精确基线；只能下降；不含 Codex 策略生产面 |
 | 复杂度 15 存量 | 24 个 / excess 69 / max 22 | 2026-09-05 技术债治理后的精确基线；只能下降；不含 Codex 策略生产面 |
 | `legacy + curve` 本地运行时模块数 | 125 | 2026-08-31 WP-46/47 owner 拆分后的精确预算：新增 `data.panel_contract`、`backtest.allocation.transition`、`backtest.orchestration.result_projection` 等真实职责并退役 `backtest.ledger_rejections`；`assessment_projection` 保持惰性，不进入 legacy+curve footprint；后续上限只能下降，可选模式 denylist 为零例外 |
 
@@ -41,6 +41,14 @@ advisory `24` / excess `69` / max `22`，oversize 和 hard hotspot 均为 `0`。
 `285` 个 root tests、`39` 个 Web tests，依赖图为 `653` modules / `1,831` edges / `0` cycles。
 代码阶段与最终证据均绑定 clean candidate；残余 500 行/复杂度 advisory 存量继续按本登记的只能下降
 规则治理，不作为本轮结果不漂移或性能不下降的豁免。
+
+2026-09-06 完成单次回测多核 DAG 重构的结构收口：新增 stock/date/date-group/row wave
+runtime、typed FeatureGraph/native kernel 合同、PanelView 和分区合并校验；将顺序状态机保留为
+按交易日提交的 cash/position/risk/NAV owner。随后完成导入所有权收口，最终受控存量收紧为 large
+files `23` / `15,721` 行，复杂度 advisory 保持 `24` / excess `69` / max `22`，hard hotspot 为 `0`；
+legacy+curve footprint 为 `130` 个模块，模块清单为 `971` 个 Python 文件、`325` 个 root tests、
+`39` 个 Web tests，策略 owner 为 `75`（其中 Web `27`）。27 个 Web owner 的 financial digest 与
+基线 exact 一致，真实大 Panel 的 paired wall/RSS/working-set/USS 也未退化，作为本次重构的验收证据。
 
 `WP-30` 将 `build_trades_result_from_signals` 从 C901 `29` 收口为 54 行的四阶段编排，
 复杂度存量同步降至 `40` 个 / excess `200` / max `29`；trade-ops 文件保持低于 500 行，

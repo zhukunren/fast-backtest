@@ -15,7 +15,7 @@ from backtest.engine_batch import (
     _resolve_partition_count,
     _should_use_parallel_partitioning,
 )
-from backtest.panel_native import PricePanel
+from backtest.panel_native import PanelView, PricePanel
 from core.exceptions import ConfigurationError, DataValidationError
 from core.panel_contracts import FeatureBatch
 from strategies.base import BaseStrategy
@@ -338,3 +338,29 @@ def test_merge_feature_results_rejects_noncontiguous_row_space():
 
     with pytest.raises(DataValidationError, match="contiguous row space"):
         _merge_stock_feature_partition_results(panel, results)
+
+
+def test_merge_feature_results_rejects_dtype_drift_between_partitions():
+    panel = PricePanel.from_frame(_make_test_panel(n_stocks=2, n_dates=2))
+    results = [
+        (0, 2, {"score": np.asarray([1.0, 2.0], dtype=np.float32)}),
+        (2, 4, {"score": np.asarray([16_777_217.0, 16_777_218.0], dtype=np.float64)}),
+    ]
+
+    with pytest.raises(DataValidationError, match="changed dtype across partitions"):
+        _merge_stock_feature_partition_results(panel, results)
+
+
+def test_panel_view_subset_preserves_parent_positions_and_date_rows():
+    panel = PricePanel.from_frame(_make_test_panel(n_stocks=2, n_dates=3))
+    store = SimpleNamespace(column=lambda name: panel.columns[name], names=())
+    view = PanelView(
+        panel,
+        store,
+        np.asarray([0, 1, 3, 4], dtype=np.int64),
+    )
+
+    assert view.row_count == 4
+    assert view.row_positions.tolist() == [0, 1, 3, 4]
+    assert view.column("close").tolist() == [10.0, 10.01, 11.0, 11.01]
+    assert view.date_rows(0).tolist() == [0, 2]

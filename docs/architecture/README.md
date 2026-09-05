@@ -17,6 +17,9 @@ Last verified: 2026-09-05
   以 capability-complete StrategyPlan、immutable PanelSnapshot、compiled kernels、canonical execution state machine
   和主进程 Supervisor 替换当前 DataFrame/loky 热路径；明确不保留运行时兼容路径，并以结果 exact digest、性能不回退、LLM
   能力闭包和最终 full gate 作为退出条件。状态为 `DONE`；当前实现事实仍以 `CURRENT_ARCHITECTURE.md` 为准。
+- `docs/architecture/SINGLE_BACKTEST_PARALLEL_DAG_REFACTOR_PLAN_2026-09-05.md` - 当前单次回测多核加速活动计划：
+  按节点级 Feature DAG 组织 stock/date/row 并行波次，交易资金状态保持日期串行；完整重构前只执行精简验收，
+  以性能不下降和 27 个 Web owner 金融结果 exact 不变为硬条件，完成后再执行全量测试和门禁。
 - `docs/architecture/MAINTAINABILITY_DEBT_REGISTER.md` - 当前硬红线、精确棘轮、优先级和重开规则。
 - `docs/architecture/V1_DEBT_ARCHITECTURE_CLOSEOUT_2026-07-25.md` - V1 清债结论分类、持久证据 tag 和恢复协议。
 

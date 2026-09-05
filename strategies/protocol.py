@@ -15,6 +15,7 @@ from core.panel_contracts import FeatureBatch, SignalBatch
 from core.panel_native import PanelView
 
 if TYPE_CHECKING:
+    from .feature_graph import FeatureGraph, FeatureNodeSpec
     from .portfolio import TargetWeightContext
 
 
@@ -49,6 +50,13 @@ def _plan_callable_hash(function: object | None) -> str:
     return hashlib.sha256(source.encode("utf-8")).hexdigest()
 
 
+def _plan_kernel_hash(kernel: object | None) -> str:
+    """Return an implementation identity for a custom feature kernel."""
+    from .feature_graph import kernel_implementation_hash
+
+    return kernel_implementation_hash(kernel)
+
+
 def _plan_required_callable(strategy: object, name: str, *, mode: str) -> Any:
     function = getattr(strategy, name, None)
     if not callable(function):
@@ -71,6 +79,19 @@ class StockFeatureKernel(Protocol):
         ...
 
 
+@runtime_checkable
+class SignalKernel(Protocol):
+    """Explicit pure signal kernel that can run over a complete panel view."""
+
+    kernel_id: str
+    scope: str
+    deterministic: bool
+    parallel_safe: bool
+
+    def execute(self, panel: PanelView) -> SignalBatch:
+        ...
+
+
 @dataclass(frozen=True, slots=True)
 class StrategyPlan:
     """Immutable strategy-owned plan consumed by every V1 runtime stage."""
@@ -85,6 +106,10 @@ class StrategyPlan:
     hooks: tuple[str, ...]
     contract_hash: str
     plan_hash: str
+    feature_scope: str = "stock"
+    legacy_stock_parallel_safe: bool = False
+    feature_graph: FeatureGraph | None = None
+    signal_kernel: SignalKernel | None = None
 
     @property
     def parallel_feature_safe(self) -> bool:
@@ -97,13 +122,33 @@ class StrategyPlan:
             and bool(getattr(kernel, "parallel_safe", False))
         )
 
+    @property
+    def stock_partition_safe(self) -> bool:
+        """Whether the feature stage may be evaluated on complete stock ranges."""
+        if self.feature_graph is not None:
+            # Graph nodes own their individual scope and are dispatched by the
+            # graph runtime; an outer stock split would run mixed-scope nodes
+            # against incomplete cross-sectional inputs.
+            return False
+        return bool(
+            self.feature_scope == "stock"
+            and (
+                self.parallel_feature_safe
+                or self.legacy_stock_parallel_safe
+            )
+        )
+
     def __post_init__(self) -> None:
         owner = _plan_owner(self.owner)
         mode = str(self.execution_mode or "").strip().casefold()
         if mode not in {"panel", "single", "fixed_rebalance"}:
             raise StrategyError(f"strategy plan has unsupported execution mode: {mode!r}")
+        scope = str(self.feature_scope or "stock").strip().casefold()
+        if scope not in {"stock", "cross_section"}:
+            raise StrategyError(f"strategy plan has unsupported feature scope: {scope!r}")
         object.__setattr__(self, "owner", owner)
         object.__setattr__(self, "execution_mode", mode)
+        object.__setattr__(self, "feature_scope", scope)
         object.__setattr__(self, "hooks", tuple(sorted(set(self.hooks), key=str.casefold)))
         object.__setattr__(self, "contract_hash", str(self.contract_hash or "").strip())
         object.__setattr__(self, "plan_hash", str(self.plan_hash or "").strip())
@@ -120,8 +165,15 @@ class StrategyPlan:
         contract_hash: str = "",
         hooks: tuple[str, ...] = (),
         feature_kernel: StockFeatureKernel | None = None,
+        feature_scope: str = "stock",
+        legacy_stock_parallel_safe: bool = False,
+        feature_graph: FeatureGraph | None = None,
+        signal_kernel: SignalKernel | None = None,
     ) -> "StrategyPlan":
         mode = str(execution_mode or "").strip().casefold()
+        normalized_scope = str(feature_scope or "stock").strip().casefold()
+        if normalized_scope not in {"stock", "cross_section"}:
+            raise StrategyError(f"unsupported strategy feature scope: {normalized_scope!r}")
         feature_stage = None
         signal_stage = None
         single_stage = None
@@ -141,12 +193,31 @@ class StrategyPlan:
         if feature_kernel is not None:
             if not isinstance(feature_kernel, StockFeatureKernel):
                 raise StrategyError("strategy FEATURE_KERNEL must implement StockFeatureKernel")
+            if not str(getattr(feature_kernel, "kernel_id", "") or "").strip():
+                raise StrategyError("strategy FEATURE_KERNEL must declare a non-empty kernel_id")
             if str(getattr(feature_kernel, "scope", "")).strip().casefold() != "stock":
                 raise StrategyError("strategy FEATURE_KERNEL must declare scope='stock'")
             if not bool(getattr(feature_kernel, "deterministic", False)):
                 raise StrategyError("strategy FEATURE_KERNEL must declare deterministic=True")
             if not bool(getattr(feature_kernel, "parallel_safe", False)):
                 raise StrategyError("strategy FEATURE_KERNEL must declare parallel_safe=True")
+        if feature_graph is not None:
+            from .feature_graph import FeatureGraph
+
+            if not isinstance(feature_graph, FeatureGraph):
+                raise StrategyError("strategy FEATURE_GRAPH must be a FeatureGraph")
+            feature_graph.freeze()
+        if signal_kernel is not None:
+            if not isinstance(signal_kernel, SignalKernel):
+                raise StrategyError("strategy SIGNAL_KERNEL must implement SignalKernel")
+            if not str(getattr(signal_kernel, "kernel_id", "") or "").strip():
+                raise StrategyError("strategy SIGNAL_KERNEL must declare a non-empty kernel_id")
+            if str(getattr(signal_kernel, "scope", "")).strip().casefold() not in {"row", "date"}:
+                raise StrategyError("strategy SIGNAL_KERNEL scope must be 'row' or 'date'")
+            if not bool(getattr(signal_kernel, "deterministic", False)):
+                raise StrategyError("strategy SIGNAL_KERNEL must declare deterministic=True")
+            if not bool(getattr(signal_kernel, "parallel_safe", False)):
+                raise StrategyError("strategy SIGNAL_KERNEL must declare parallel_safe=True")
 
         callable_hashes = {
             name: _plan_callable_hash(getattr(strategy, name, None))
@@ -162,6 +233,18 @@ class StrategyPlan:
             "schema_version": PLAN_SCHEMA_VERSION,
             "module_path": str(module_path),
             "execution_mode": mode,
+            "feature_scope": normalized_scope,
+            "legacy_stock_parallel_safe": bool(legacy_stock_parallel_safe),
+            "feature_graph": feature_graph.to_dict() if feature_graph is not None else None,
+            "signal_kernel": {
+                "kernel_id": str(getattr(signal_kernel, "kernel_id", "")),
+                "scope": str(getattr(signal_kernel, "scope", "")),
+                "deterministic": bool(getattr(signal_kernel, "deterministic", False)),
+                "parallel_safe": bool(getattr(signal_kernel, "parallel_safe", False)),
+                "implementation_hash": _plan_kernel_hash(signal_kernel),
+            }
+            if signal_kernel is not None
+            else None,
             "contract_hash": str(contract_hash or ""),
             "hooks": list(sorted(set(hooks), key=str.casefold)),
             "callable_hashes": callable_hashes,
@@ -170,6 +253,7 @@ class StrategyPlan:
                 "scope": str(getattr(feature_kernel, "scope", "")),
                 "deterministic": bool(getattr(feature_kernel, "deterministic", False)),
                 "parallel_safe": bool(getattr(feature_kernel, "parallel_safe", False)),
+                "implementation_hash": _plan_kernel_hash(feature_kernel),
             }
             if feature_kernel is not None
             else None,
@@ -188,6 +272,10 @@ class StrategyPlan:
             hooks=hooks,
             contract_hash=contract_hash,
             plan_hash=plan_hash,
+            feature_scope=normalized_scope,
+            legacy_stock_parallel_safe=bool(legacy_stock_parallel_safe),
+            feature_graph=feature_graph,
+            signal_kernel=signal_kernel,
         )
 
     def execute_features(self, panel: PanelView) -> FeatureBatch:
@@ -240,12 +328,28 @@ class StrategyPlan:
             "contract_hash": self.contract_hash,
             "plan_hash": self.plan_hash,
             "parallel_feature_safe": self.parallel_feature_safe,
+            "stock_partition_safe": self.stock_partition_safe,
+            "feature_scope": self.feature_scope,
+            "legacy_stock_parallel_safe": self.legacy_stock_parallel_safe,
+            "feature_graph": self.feature_graph.to_dict() if self.feature_graph is not None else None,
+            "signal_kernel": (
+                {
+                    "kernel_id": str(getattr(self.signal_kernel, "kernel_id", "")),
+                    "scope": str(getattr(self.signal_kernel, "scope", "")),
+                    "deterministic": bool(getattr(self.signal_kernel, "deterministic", False)),
+                    "parallel_safe": bool(getattr(self.signal_kernel, "parallel_safe", False)),
+                    "implementation_hash": _plan_kernel_hash(self.signal_kernel),
+                }
+                if self.signal_kernel is not None
+                else None
+            ),
             "feature_kernel": (
                 {
                     "kernel_id": str(getattr(self.feature_kernel, "kernel_id", "")),
                     "scope": str(getattr(self.feature_kernel, "scope", "")),
                     "deterministic": bool(getattr(self.feature_kernel, "deterministic", False)),
                     "parallel_safe": bool(getattr(self.feature_kernel, "parallel_safe", False)),
+                    "implementation_hash": _plan_kernel_hash(self.feature_kernel),
                 }
                 if self.feature_kernel is not None
                 else None
@@ -319,6 +423,9 @@ __all__ = [
     "PanelFeatureStrategyLike",
     "PanelSignalFunction",
     "PanelSignalStrategyLike",
+    "FeatureGraph",
+    "FeatureNodeSpec",
+    "SignalKernel",
     "StockFeatureKernel",
     "ResetFunction",
     "ResettableStrategyLike",
@@ -331,3 +438,13 @@ __all__ = [
     "TargetWeightStrategyLike",
     "TimingSignalFunction",
 ]
+
+
+def __getattr__(name: str) -> Any:
+    if name in {"FeatureGraph", "FeatureNodeSpec"}:
+        from . import feature_graph
+
+        value = getattr(feature_graph, name)
+        globals()[name] = value
+        return value
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
