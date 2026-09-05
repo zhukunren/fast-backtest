@@ -55,6 +55,30 @@ def _round_curve_values(values: Any) -> list[float]:
     return rounded
 
 
+def _load_benchmark_frame(
+    request_dates: list[str],
+    *,
+    start_date: str,
+    end_date: str,
+) -> tuple[Any, str]:
+    for source_code in _BENCHMARK_SOURCE_CODES:
+        try:
+            candidate = _read_benchmark_daily(
+                source_code,
+                request_dates,
+                start_date=start_date,
+                end_date=end_date,
+            )
+        except Exception:
+            continue
+        if candidate is None or candidate.empty:
+            continue
+        if "trade_date" not in candidate.columns or "close" not in candidate.columns:
+            continue
+        return candidate.copy(), source_code
+    return None, ""
+
+
 def _build_benchmark_curves(
     payload: dict[str, Any],
 ) -> dict[str, Any]:
@@ -84,25 +108,11 @@ def _build_benchmark_curves(
     end_date = sorted_dates.iloc[-1].strftime("%Y%m%d")
     request_dates = sorted_dates.dt.strftime("%Y-%m-%d").tolist()
 
-    benchmark_df = None
-    benchmark_source_code = ""
-    for source_code in _BENCHMARK_SOURCE_CODES:
-        try:
-            candidate = _read_benchmark_daily(
-                source_code,
-                request_dates,
-                start_date=start_date,
-                end_date=end_date,
-            )
-        except Exception:
-            continue
-        if candidate is None or candidate.empty:
-            continue
-        if "trade_date" not in candidate.columns or "close" not in candidate.columns:
-            continue
-        benchmark_df = candidate.copy()
-        benchmark_source_code = source_code
-        break
+    benchmark_df, benchmark_source_code = _load_benchmark_frame(
+        request_dates,
+        start_date=start_date,
+        end_date=end_date,
+    )
 
     if benchmark_df is None:
         return {}

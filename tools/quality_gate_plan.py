@@ -184,11 +184,11 @@ def _coverage_commands(gate_tmp_root: Path) -> list[GateCommand]:
         ),
         GateCommand(
             "v1_progressive_type_check",
-            (sys.executable, "-m", "mypy", "--config-file", "mypy-v1-progressive.ini"),
+            (sys.executable, "-m", "mypy", "--config-file", "config/mypy-v1-progressive.ini"),
         ),
         GateCommand(
             "v1_contract_type_check",
-            (sys.executable, "-m", "mypy", "--config-file", "mypy-v1-contracts.ini"),
+            (sys.executable, "-m", "mypy", "--config-file", "config/mypy-v1-contracts.ini"),
         ),
     ]
 

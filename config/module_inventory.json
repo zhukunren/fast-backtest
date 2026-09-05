@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "inventory_date": "2026-09-04",
+  "inventory_date": "2026-09-05",
   "status_values": [
     "core",
     "optional",
@@ -223,8 +223,8 @@
       "web_owners": 27
     },
     "tests": {
-      "python_files": 320,
-      "root_tests": 281,
+      "python_files": 324,
+      "root_tests": 285,
       "web_tests": 39
     }
   },

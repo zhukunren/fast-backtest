@@ -111,9 +111,9 @@ def test_full_quality_gate_ci_includes_complete_workspace_checks() -> None:
     assert names.index("grouped_coverage_audit") < names.index("v1_progressive_type_check")
     assert names.index("v1_progressive_type_check") < names.index("v1_contract_type_check")
     progressive_type = next(step for step in payload["steps"] if step["name"] == "v1_progressive_type_check")
-    assert progressive_type["command"][-2:] == ["--config-file", "mypy-v1-progressive.ini"]
+    assert progressive_type["command"][-2:] == ["--config-file", "config/mypy-v1-progressive.ini"]
     v1_type = next(step for step in payload["steps"] if step["name"] == "v1_contract_type_check")
-    assert v1_type["command"][-2:] == ["--config-file", "mypy-v1-contracts.ini"]
+    assert v1_type["command"][-2:] == ["--config-file", "config/mypy-v1-contracts.ini"]
 
 
 def test_full_quality_gate_reuses_full_pytest_coverage_json_for_group_audit() -> None:

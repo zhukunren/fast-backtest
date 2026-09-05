@@ -6,12 +6,12 @@ from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
-from tests_support import temporary_env
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from tests_support import temporary_env
 from backtest.metrics.engine_metrics import backtest_results, build_trades_from_signals
 from backtest.allocation.allocator import build_trade_segments
 from backtest.broker.runner import run_broker_portfolio
@@ -375,126 +375,6 @@ def test_signal_close_limit_locked_sell_retries_on_next_open() -> None:
         assert pd.isna(out["sell_price"].iloc[2]), "limit-locked signal_close day should not record a close-price sell"
 
 
-def test_signal_close_precheck_keeps_window_end_signal_without_next_bar() -> None:
-    with temporary_env(
-        {
-            "PRECHECK_TRADABLE_TOPN": "1",
-            "EXEC_BUY_TIMING": "signal_close",
-            "TC_REQUIRE_NEXT_BAR": "1",
-            "TC_NO_TRADE_DAY": "1",
-            "TC_LIMIT_ENABLE": "1",
-        }
-    ):
-        dates = pd.date_range("2024-01-01", periods=2, freq="D")
-        price_frame = pd.DataFrame(
-                {
-                    "trade_date": dates,
-                    "stock_code": ["000001.SZ"] * 2,
-                    "open": [10.0, 10.5],
-                    "high": [10.2, 10.8],
-                    "low": [9.8, 10.3],
-                    "close": [10.0, 10.6],
-                    "volume": [1000.0, 1200.0],
-                    "direction": ["", "buy"],
-                }
-            )
-        policy = ExecutionPolicy(
-            buy_timing="signal_close",
-            sell_timing="signal_close",
-            shift_t1_sell=False,
-            allow_intraday=False,
-        )
-        out = _precheck_rows(
-            price_frame,
-            signal_date=dates[-1],
-            cfg=get_config(),
-            policy=policy,
-        )
-
-        assert len(out) == 1
-
-
-def test_precheck_uses_execution_policy_over_cfg_buy_timing() -> None:
-    with temporary_env(
-        {
-            "PRECHECK_TRADABLE_TOPN": "1",
-            "EXEC_BUY_TIMING": "next_open",
-            "TC_REQUIRE_NEXT_BAR": "1",
-            "TC_NO_TRADE_DAY": "0",
-            "TC_LIMIT_ENABLE": "0",
-        }
-    ):
-        date = pd.Timestamp("2024-01-02")
-        price_frame = pd.DataFrame(
-                {
-                    "trade_date": [date],
-                    "stock_code": ["000001.SZ"],
-                    "open": [10.0],
-                    "high": [10.5],
-                    "low": [9.8],
-                    "close": [10.2],
-                    "volume": [1000.0],
-                    "direction": [""],
-                }
-            )
-        policy = ExecutionPolicy(
-            buy_timing="signal_close",
-            sell_timing="signal_close",
-            shift_t1_sell=False,
-            allow_intraday=False,
-        )
-
-        out = _precheck_rows(
-            price_frame,
-            signal_date=date,
-            cfg=get_config(),
-            policy=policy,
-        )
-
-        assert len(out) == 1
-
-
-def test_signal_close_precheck_filters_current_day_limit_locked_buy() -> None:
-    with temporary_env(
-        {
-            "PRECHECK_TRADABLE_TOPN": "1",
-            "EXEC_BUY_TIMING": "signal_close",
-            "TC_REQUIRE_NEXT_BAR": "1",
-            "TC_NO_TRADE_DAY": "1",
-            "TC_LIMIT_ENABLE": "1",
-            "TC_LIMIT_UP_PCT": "0.098",
-        }
-    ):
-        dates = pd.date_range("2024-01-01", periods=2, freq="D")
-        limit_up_price = limit_price(10.0, 0.098, side="up")
-        price_frame = pd.DataFrame(
-                {
-                    "trade_date": dates,
-                    "stock_code": ["000001.SZ"] * 2,
-                    "open": [10.0, limit_up_price],
-                    "high": [10.2, limit_up_price],
-                    "low": [9.8, limit_up_price],
-                    "close": [10.0, limit_up_price],
-                    "volume": [1000.0, 1200.0],
-                    "direction": ["", "buy"],
-                }
-            )
-        policy = ExecutionPolicy(
-            buy_timing="signal_close",
-            sell_timing="signal_close",
-            shift_t1_sell=False,
-            allow_intraday=False,
-        )
-        out = _precheck_rows(
-            price_frame,
-            signal_date=dates[-1],
-            cfg=get_config(),
-            policy=policy,
-        )
-
-        assert len(out) == 0
-
-
 def main() -> int:
     try:
         test_metrics_return_numeric()
@@ -503,6 +383,12 @@ def main() -> int:
         test_broker_window_end_mark_to_market_does_not_emit_forced_sell()
         test_signal_close_failed_sell_retries_on_next_open()
         test_signal_close_limit_locked_sell_retries_on_next_open()
+        from tests.test_p0_regressions_precheck import (
+            test_precheck_uses_execution_policy_over_cfg_buy_timing,
+            test_signal_close_precheck_filters_current_day_limit_locked_buy,
+            test_signal_close_precheck_keeps_window_end_signal_without_next_bar,
+        )
+
         test_signal_close_precheck_keeps_window_end_signal_without_next_bar()
         test_precheck_uses_execution_policy_over_cfg_buy_timing()
         test_signal_close_precheck_filters_current_day_limit_locked_buy()
