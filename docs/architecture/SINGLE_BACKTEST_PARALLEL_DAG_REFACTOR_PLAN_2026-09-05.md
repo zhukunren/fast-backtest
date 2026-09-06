@@ -288,6 +288,15 @@ identity；旧的资金、持仓、成交、风险和净值状态继续由按交
   TopN slice、perf/hotpath 和 release steps。报告需通过 `validate_full_gate_report.py` 的 expected
   commit、Web build 和 TopN 要求。
 
+### 7.2 性能专项第一轮（2026-09-06）
+
+在保持 `a55ba1bd` 结果基线的前提下，针对 profile 暴露的 market aggregate 回退做了局部优化：
+多 aggregate 策略不再为每个日期块和每个 aggregate 重复创建 Pandas groupby，改为完整 panel 的
+一次 reduction；单 aggregate 仍允许 date wave。固定真实 Panel 的复测结果为：1 worker 的
+`backtest_all_stocks` 约 `4.63s`，2 worker 约 `4.17s`，4 worker 约 `4.20s`；2 worker 为当前
+拐点，最终净值与 1 worker exact 一致。该轮不保留会使默认 1 worker 变慢的 validated 策略 native
+graph 实验，避免用并行收益掩盖顺序基线回退。
+
 在完整重构完成前采用的精简验收已由上述 exact digest 和 paired resource 证据覆盖；本轮之后不再以
 quick smoke 代替 full gate。真实市场数据偏差、全市场容量、生产部署隔离和券商成交校准仍是外部/部署
 边界，不被本地回测结果宣称覆盖。

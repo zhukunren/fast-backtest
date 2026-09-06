@@ -168,6 +168,11 @@ python tools/profile_backtest.py --case mysql_real --stock-limit 200 --start-dat
 所有权冲突或结果变化。与旧策略做迁移时，必须先逐列和 raw buy/sell exact，再比较 selection、成交、
 持仓、净值和 metrics；`allclose` 或最终净值相同不足以证明正确。
 
+市场 aggregate 的调度有一个特例：当同一策略声明多个日期 aggregate 时，runtime 保留一次完整
+panel 的 Pandas reduction；按日期块为每个 aggregate 重复创建 groupby 的调度成本通常高于计算本身。
+只有单一 aggregate 才进入 date wave。该选择不改变 reduction 结果，只避免在多 aggregate 策略上把并行
+开销误认为加速。
+
 ## 验证
 
 并行相关变更在完整重构期间至少执行：
