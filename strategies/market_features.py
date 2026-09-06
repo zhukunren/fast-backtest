@@ -176,9 +176,19 @@ def apply_market_features(
         store.register(item.count_col, count, owner="market_rank")
 
     date_ids = panel.index.date_id_by_row
+    # A date-block task has to rebuild a pandas reduction for every date and
+    # every aggregate.  That overhead dominates when a strategy declares
+    # several market aggregates (the common case), so keep the exact full
+    # panel transform contract for that workload.  A single aggregate can
+    # still use the date wave when it is large enough to amortize scheduling.
+    parallel_aggregates = bool(
+        parallel_executor is not None
+        and int(parallel_workers) > 1
+        and len(aggregates) == 1
+    )
     for item in aggregates:
         source = pd.to_numeric(pd.Series(view.column(item.source_col), copy=False), errors="coerce")
-        if parallel_executor is not None and int(parallel_workers) > 1:
+        if parallel_aggregates:
             from .market_feature_parallel import parallel_aggregate_column
 
             values = parallel_aggregate_column(
