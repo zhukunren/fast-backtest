@@ -2,7 +2,7 @@
   "schema_version": 1,
   "baseline": "config/web_strategy_drift_baseline.json",
   "review_scope": "source ownership and synchronization policy; not financial equivalence",
-  "reviewed_on": "2026-09-02",
+  "reviewed_on": "2026-09-06",
   "reviewed_by": "repository_maintainer",
   "allowed_dispositions": [
     "retain_independent_owner",
@@ -43,6 +43,13 @@
       "canonical_path": "strategy_library/generated/codex_2021_now_failed_floor_reclaim_3x2.py",
       "disposition": "retain_independent_owner",
       "rationale": "Web source owns floor-probe and reclaim-bar semantics that differ from the generated source; preserve both owners until a reviewed consolidation is approved.",
+      "next_review": "2026-12-01"
+    },
+    {
+      "name": "codex_2024_2025_shock_reclaim_confirm",
+      "canonical_path": "strategy_library/generated/codex_2024_2025_shock_reclaim_confirm.py",
+      "disposition": "retain_independent_owner",
+      "rationale": "The Web owner now consumes native FeatureGraph outputs directly in its signal stage; the source-level shape is intentionally different from the canonical implementation, while the same-panel raw signal and financial digest remain exact.",
       "next_review": "2026-12-01"
     }
   ]

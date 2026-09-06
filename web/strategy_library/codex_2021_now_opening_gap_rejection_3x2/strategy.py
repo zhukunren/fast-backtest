@@ -9,6 +9,10 @@ from core.dataframe_utils import normalize_columns, parse_trade_date, validate_r
 from strategies.api import PANEL_SORTED_ATTR
 from strategies.api import BaseStrategy
 from strategies.api import compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    COMMON_2021_OPENING_OUTPUTS,
+    make_standard_ohlcv_feature_graph,
+)
 from strategies.api import build_board_time_ok as _build_board_time_ok
 from strategies.api import build_index_time_ok
 
@@ -184,6 +188,13 @@ STRATEGY_META = {
     "board_index_codes": [],
     "risk_control": {"enable_nv": False, "enable_dd": False},
 }
+
+FEATURE_GRAPH = make_standard_ohlcv_feature_graph(
+    kernel_id="codex_2021_now_opening_gap_native_features",
+    output_names=COMMON_2021_OPENING_OUTPUTS,
+    source_profile="opening",
+    range_denominator="prev_close",
+)
 
 STRATEGY_SEMANTICS = {
     "strategy_type": "rule",
@@ -399,6 +410,7 @@ def build_board_time_ok(board_code: str) -> pd.DataFrame:
 
 class Strategy(BaseStrategy):
     STRATEGY_META = STRATEGY_META
+    FEATURE_GRAPH = FEATURE_GRAPH
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
     STRATEGY_LIMITS = STRATEGY_LIMITS

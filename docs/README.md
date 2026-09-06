@@ -1,7 +1,7 @@
 # Docs Index
 
 Status: active
-Last verified: 2026-09-05
+Last verified: 2026-09-06
 
 本页是主项目文档的唯一总入口。子系统细节由各自索引维护；已完成计划、旧审计和评分
 快照不留在活动文档树中，需要时从 Git 历史取回。
@@ -31,6 +31,7 @@ Last verified: 2026-09-05
 - `docs/full/public_readme_zh.md` - 公共仓库根目录 `README_CN.md` 的中文安装、运行和边界说明。
 - `docs/handbook.md` - V1 panel/single/fixed-rebalance 唯一运行合同、配置、交易语义、缓存、Web 和验证手册。
 - `docs/parallelization.md` - 多核并行化指南：股票特征分区、完整 panel 信号、配置边界、worker 生命周期、使用建议和性能优化提示。
+- `strategies/templates/native_feature_graph_template.py` - 可运行的 native FeatureGraph 参考模板：股票内节点、barrier、输出契约和 signal 消费边界。
 - `docs/architecture/SINGLE_BACKTEST_PARALLEL_DAG_REFACTOR_PLAN_2026-09-05.md` - 单次回测多核加速活动计划：节点级 Feature DAG、时序/横截面/信号并行波次、交易状态串行、27 个 Web owner 精简验收和最终全量门禁。
 
 ### 开发指南

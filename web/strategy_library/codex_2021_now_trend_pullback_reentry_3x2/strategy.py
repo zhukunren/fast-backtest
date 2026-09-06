@@ -97,6 +97,12 @@ STRATEGY_DESCRIPTION = {
 }
 STRATEGY_LIMITS: dict[str, int] = {}
 
+from strategies.api import make_trend_repair_feature_graph
+
+FEATURE_GRAPH = make_trend_repair_feature_graph(
+    kernel_id="codex_2021_now_trend_pullback_native_features",
+)
+
 
 def _prior_average(frame: pd.DataFrame, field: str, window: int) -> pd.Series:
     values = frame.groupby("stock_code", sort=False)[field].shift(1)
@@ -253,6 +259,7 @@ def build_board_time_ok(board_code: str) -> pd.DataFrame:
 
 class Strategy(BaseStrategy):
     STRATEGY_META = STRATEGY_META
+    FEATURE_GRAPH = FEATURE_GRAPH
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
     STRATEGY_LIMITS = STRATEGY_LIMITS

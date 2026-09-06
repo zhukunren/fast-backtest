@@ -266,3 +266,49 @@ def test_panel_native_market_and_cross_section_parallel_are_exactly_equivalent()
             parallel_cross.column(name),
             equal_nan=True,
         )
+
+
+def test_parallel_float_aggregates_match_pandas_groupby_exactly() -> None:
+    rng = np.random.default_rng(20260906)
+    frames = []
+    source = _feature_frame()
+    source_codes = tuple(source["stock_code"].drop_duplicates())
+    for round_index in range(12):
+        part = source.copy()
+        part["trade_date"] = part["trade_date"] + pd.Timedelta(days=round_index * 3)
+        code_map = {
+            code: f"{310000 + round_index * len(source_codes) + offset:06d}.SZ"
+            for offset, code in enumerate(source_codes)
+        }
+        part["stock_code"] = part["stock_code"].map(code_map)
+        part["is_up"] = rng.normal(0.0, 0.03, len(part))
+        frames.append(part)
+    frame = pd.concat(frames, ignore_index=True).sort_values(
+        ["stock_code", "trade_date"], kind="mergesort"
+    ).reset_index(drop=True)
+    panel = PricePanel.from_frame(frame)
+    spec = SimpleNamespace(
+        use_market_features=True,
+        market_rank_specs=(),
+        market_aggregate_specs=tuple(
+            MarketAggregateSpec("is_up", f"float_{aggregation}", aggregation)
+            for aggregation in ("mean", "sum", "median", "count", "min", "max", "std")
+        ),
+    )
+    sequential = ColumnStore(panel)
+    apply_market_features(panel, sequential, spec=spec)
+    with ThreadPoolExecutor(max_workers=3, thread_name_prefix="test-market-float") as executor:
+        parallel = ColumnStore(panel)
+        apply_market_features(
+            panel,
+            parallel,
+            spec=spec,
+            parallel_executor=executor,
+            parallel_workers=3,
+        )
+    for name in sequential.names:
+        assert np.array_equal(
+            sequential.column(name),
+            parallel.column(name),
+            equal_nan=True,
+        ), name

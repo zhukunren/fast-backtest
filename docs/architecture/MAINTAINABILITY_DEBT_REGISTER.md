@@ -46,7 +46,7 @@ advisory `24` / excess `69` / max `22`，oversize 和 hard hotspot 均为 `0`。
 runtime、typed FeatureGraph/native kernel 合同、PanelView 和分区合并校验；将顺序状态机保留为
 按交易日提交的 cash/position/risk/NAV owner。随后完成导入所有权收口，最终受控存量收紧为 large
 files `23` / `15,721` 行，复杂度 advisory 保持 `24` / excess `69` / max `22`，hard hotspot 为 `0`；
-legacy+curve footprint 为 `130` 个模块，模块清单为 `971` 个 Python 文件、`325` 个 root tests、
+legacy+curve footprint 为 `130` 个模块，模块清单为 `971` 个 Python 文件、`326` 个 root tests、
 `39` 个 Web tests，策略 owner 为 `75`（其中 Web `27`）。27 个 Web owner 的 financial digest 与
 基线 exact 一致，真实大 Panel 的 paired wall/RSS/working-set/USS 也未退化，作为本次重构的验收证据。
 

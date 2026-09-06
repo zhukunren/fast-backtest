@@ -151,6 +151,11 @@ signal 节点按独立行或日期执行；跨日期窗口使用 halo/前缀状�
 [`docs/parallelization.md`](docs/parallelization.md) 和
 [`strategies/API.md`](strategies/API.md)。
 
+策略模块内部的 native 示例见
+[`strategies/templates/native_feature_graph_template.py`](strategies/templates/native_feature_graph_template.py)。
+它只展示纯股票内特征节点；真实复合策略应先用普通模板验证，再按 `stock -> barrier -> date/date_group
+-> barrier -> signal` 迁移，并用逐列、raw signal 和 financial digest exact 对比确认结果未变。
+
 **可选发现命令**
 
 ```powershell

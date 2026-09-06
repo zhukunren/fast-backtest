@@ -6,10 +6,22 @@ from typing import Any
 
 
 _EXPORTS = {
+    "ACCEPTANCE_OUTPUTS": (
+        "strategies.native_strategy_profiles",
+        "ACCEPTANCE_OUTPUTS",
+    ),
     "ADVANCED_CONTRACT_VERSION": ("strategies.advanced", "ADVANCED_CONTRACT_VERSION"),
     "AdvancedStrategySpec": ("strategies.advanced", "AdvancedStrategySpec"),
     "AuxiliaryDataSpec": ("strategies.advanced", "AuxiliaryDataSpec"),
     "BaseStrategy": ("strategies.base", "BaseStrategy"),
+    "BREADTH_ROTATION_DATE_OUTPUTS": (
+        "strategies.native_strategy_profiles",
+        "BREADTH_ROTATION_DATE_OUTPUTS",
+    ),
+    "BREADTH_ROTATION_STOCK_OUTPUTS": (
+        "strategies.native_strategy_profiles",
+        "BREADTH_ROTATION_STOCK_OUTPUTS",
+    ),
     "BehavioralCheck": ("strategies.authoring.behavioral", "BehavioralCheck"),
     "BehavioralProbeInputs": ("strategies.authoring.behavioral", "BehavioralProbeInputs"),
     "BehavioralReport": ("strategies.authoring.behavioral", "BehavioralReport"),
@@ -17,12 +29,30 @@ _EXPORTS = {
     "BoardTimingSpec": ("strategies.advanced", "BoardTimingSpec"),
     "COMPLETE_SPEC_SCHEMA_VERSION": ("strategies.spec", "COMPLETE_SPEC_SCHEMA_VERSION"),
     "CompleteStrategySpec": ("strategies.spec", "CompleteStrategySpec"),
+    "COMMON_2021_OPENING_OUTPUTS": (
+        "strategies.native_strategy_profiles",
+        "COMMON_2021_OPENING_OUTPUTS",
+    ),
+    "COMMON_2021_OUTPUTS": (
+        "strategies.native_strategy_profiles",
+        "COMMON_2021_OUTPUTS",
+    ),
+    "FRESH_OUTPUTS": ("strategies.native_strategy_profiles", "FRESH_OUTPUTS"),
     "DecisionBatch": ("core.panel_contracts", "DecisionBatch"),
     "IndexTimingSpec": ("strategies.advanced", "IndexTimingSpec"),
     "LoadedStrategyDescriptor": ("strategies.descriptor", "LoadedStrategyDescriptor"),
     "LoadedStrategyCache": ("strategies.runtime_resolver", "LoadedStrategyCache"),
     "MarketAggregateSpec": ("strategies.spec", "MarketAggregateSpec"),
     "MarketRankSpec": ("strategies.spec", "MarketRankSpec"),
+    "TREND_MOMENTUM_OUTPUTS": (
+        "strategies.native_strategy_profiles",
+        "TREND_MOMENTUM_OUTPUTS",
+    ),
+    "TREND_OUTPUTS": ("strategies.native_strategy_profiles", "TREND_OUTPUTS"),
+    "NativeStockFeatureKernel": (
+        "strategies.native_feature_runtime",
+        "NativeStockFeatureKernel",
+    ),
     "FeatureBatch": ("core.panel_contracts", "FeatureBatch"),
     "FeatureGraph": ("strategies.protocol", "FeatureGraph"),
     "FeatureNodeSpec": ("strategies.protocol", "FeatureNodeSpec"),
@@ -72,6 +102,10 @@ _EXPORTS = {
     "SingleSignalFunction": ("strategies.protocol", "SingleSignalFunction"),
     "SingleSignalStrategyLike": ("strategies.protocol", "SingleSignalStrategyLike"),
     "apply_guardrails": ("strategies.templates.guardrails", "apply_guardrails"),
+    "build_bulk_rsi_signals": (
+        "strategies.native_strategy_profiles",
+        "build_bulk_rsi_signals",
+    ),
     "coerce_signal_bool_array": ("strategies.signals", "coerce_signal_bool_array"),
     "compute_feature_batch": ("strategies.frame_compute", "compute_feature_batch"),
     "compute_signal_batch": ("strategies.frame_compute", "compute_signal_batch"),
@@ -85,6 +119,42 @@ _EXPORTS = {
     ),
     "build_board_time_ok": ("strategies.timing", "build_board_time_ok"),
     "build_index_time_ok": ("strategies.timing", "build_index_time_ok"),
+    "make_acceleration_feature_graph": (
+        "strategies.native_strategy_profiles",
+        "make_acceleration_feature_graph",
+    ),
+    "make_breadth_rotation_feature_graph": (
+        "strategies.native_strategy_profiles",
+        "make_breadth_rotation_feature_graph",
+    ),
+    "make_compression_feature_graph": (
+        "strategies.native_strategy_profiles",
+        "make_compression_feature_graph",
+    ),
+    "make_intraday_feature_graph": (
+        "strategies.native_strategy_profiles",
+        "make_intraday_feature_graph",
+    ),
+    "make_bulk_rsi_feature_graph": (
+        "strategies.native_strategy_profiles",
+        "make_bulk_rsi_feature_graph",
+    ),
+    "make_post_burst_feature_graph": (
+        "strategies.native_strategy_profiles",
+        "make_post_burst_feature_graph",
+    ),
+    "make_shock_feature_graph": (
+        "strategies.native_strategy_profiles",
+        "make_shock_feature_graph",
+    ),
+    "make_standard_ohlcv_feature_graph": (
+        "strategies.native_strategy_profiles",
+        "make_standard_ohlcv_feature_graph",
+    ),
+    "make_trend_repair_feature_graph": (
+        "strategies.native_strategy_profiles",
+        "make_trend_repair_feature_graph",
+    ),
     "clear_loaded_strategy_cache": (
         "strategies.runtime_resolver",
         "clear_loaded_strategy_cache",

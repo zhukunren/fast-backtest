@@ -125,22 +125,20 @@ def _aggregate_date_range(
         length = len(date_rows)
         values = numeric[date_rows]
         valid = values[~np.isnan(values)]
-        if aggregation == "count":
-            value = len(valid)
-        elif aggregation == "sum":
-            value = float(np.sum(valid)) if len(valid) else 0.0
-        elif aggregation == "mean":
-            value = float(np.mean(valid)) if len(valid) else np.nan
-        elif aggregation == "median":
-            value = float(np.median(valid)) if len(valid) else np.nan
-        elif aggregation == "min":
-            value = float(np.min(valid)) if len(valid) else np.nan
-        elif aggregation == "max":
-            value = float(np.max(valid)) if len(valid) else np.nan
-        elif aggregation == "std":
-            value = float(np.std(valid, ddof=1)) if len(valid) > 1 else np.nan
-        else:
+        if aggregation not in {"mean", "sum", "median", "count", "min", "max", "std"}:
             raise StrategyError(f"unsupported market aggregation: {aggregation!r}")
+        if not len(valid):
+            value = 0.0 if aggregation == "sum" else 0 if aggregation == "count" else np.nan
+        else:
+            # Keep the parallel and sequential paths on the same Pandas
+            # reduction contract.  In particular, numpy.std can differ by a
+            # few ulps from groupby.transform("std"), which is enough to
+            # change an exact financial digest at a threshold boundary.
+            grouped = pd.Series(valid).groupby(
+                np.zeros(len(valid), dtype=np.int8),
+                sort=False,
+            )
+            value = grouped.transform(aggregation).iloc[0]
         output[cursor : cursor + length] = value
         cursor += length
     return rows, output

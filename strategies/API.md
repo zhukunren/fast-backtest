@@ -120,6 +120,11 @@ class Strategy(BaseStrategy):
 日期截面的标准 rank/percentile/aggregate 节点可使用 `StandardDateKernel`；需要行业或其他分组时设置
 `group_input_name`，使每个完整交易日内的分组计算保持位置对齐。
 
+当多个股票内公式共享同一次数组扫描时，可使用 `NativeStockFeatureKernel`；它要求显式输入/输出列、
+固定输出顺序、完整 panel 对齐和确定性 dtype。该 kernel 与 `FeatureGraph` 一起由 runtime 分区和合并，
+作者不需要编写线程池、worker、共享内存或数组回填。`strategies/templates/native_feature_graph_template.py`
+提供可运行参考；普通规则/因子策略仍以 `iterative_template.py` 为默认入口。
+
 旧的 `StockFeatureKernel` 仍可用于单一股票内阶段，但复合策略应使用节点图，不能把横截面节点塞进
 股票分区。
 
@@ -162,6 +167,10 @@ rule/factor profile 的完整 panel 公式由 batch helper 一次调用并直接
 `apply_guardrails(frame, buy_cond, sell_cond, sort_spec)` 只校验条件对齐、boolean-compatible 值和买入
 候选排序值，返回 `(buy_raw, sell_raw, frame)`；它不写 `direction` 或任何标准 signal 列。
 `compute_signal_batch()` 将该 tuple 投影为对齐的 `SignalBatch`，之后的 finalization 完全属于框架。
+
+声明 `FEATURE_GRAPH` 后，`compute_signals()` 必须只消费 graph 已物化的列与框架注入的市场列；不得重新
+调用 `_compute_panel_features()` 或任何完整 feature builder。复合策略按 `stock -> barrier -> date/date_group
+-> barrier -> signal` 组织；跨日期窗口声明 `halo`，跨股票状态不得放入 stock node。
 
 三阶段列所有权不可互换：`stock` scope 的 feature 阶段只生成股票内特征，`cross_section` scope
 可以生成依赖完整 panel 的横截面状态；声明的 `mf_*` 市场源及框架 rank、aggregate 和

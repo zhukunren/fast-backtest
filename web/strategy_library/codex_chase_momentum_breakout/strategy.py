@@ -17,6 +17,10 @@ from core.dataframe_utils import (
     validate_required_columns,
 )
 from strategies.api import apply_guardrails
+from strategies.api import (
+    TREND_MOMENTUM_OUTPUTS,
+    make_standard_ohlcv_feature_graph,
+)
 from strategies.api import PANEL_SORTED_ATTR
 
 # ==========================================================
@@ -59,6 +63,12 @@ STRATEGY_META = {
         "dd_ratio_lock": 0.3,
     },
 }
+
+FEATURE_GRAPH = make_standard_ohlcv_feature_graph(
+    kernel_id="codex_chase_momentum_native_features",
+    output_names=TREND_MOMENTUM_OUTPUTS,
+    source_profile="momentum",
+)
 
 # ==========================================================
 # AI 修改提示（务必遵守）
@@ -307,6 +317,7 @@ def _compute_panel_signals(
 # ==========================================================
 class Strategy(BaseStrategy):
     STRATEGY_META = STRATEGY_META
+    FEATURE_GRAPH = FEATURE_GRAPH
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         return compute_feature_batch(
             panel,

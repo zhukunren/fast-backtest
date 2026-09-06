@@ -11,6 +11,7 @@ from core.dataframe_utils import (
 from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
 from strategies.api import BaseStrategy
 from strategies.api import compute_feature_batch, compute_signal_batch
+from strategies.api import make_post_burst_feature_graph
 
 
 STRATEGY_META = {
@@ -67,6 +68,10 @@ STRATEGY_META = {
         "dd_ratio_lock": 0.3,
     },
 }
+
+FEATURE_GRAPH = make_post_burst_feature_graph(
+    kernel_id="codex_post_burst_quiet_reclaim_native_features",
+)
 
 
 STRATEGY_SEMANTICS = {
@@ -469,6 +474,7 @@ def _compute_panel_signals(
 
 class Strategy(BaseStrategy):
     STRATEGY_META = STRATEGY_META
+    FEATURE_GRAPH = FEATURE_GRAPH
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
     STRATEGY_LIMITS = STRATEGY_LIMITS

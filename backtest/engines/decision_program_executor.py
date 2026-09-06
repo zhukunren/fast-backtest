@@ -34,6 +34,7 @@ class DecisionProgramExecutor:
         timings: dict[str, float],
         parallel_executor: Executor | None = None,
         parallel_workers: int = 1,
+        parallel_signal_stages: bool = True,
     ) -> None:
         self.descriptor = descriptor
         self.strategy = strategy
@@ -42,6 +43,15 @@ class DecisionProgramExecutor:
         self.timings = timings
         self.parallel_executor = parallel_executor
         self.parallel_workers = max(1, int(parallel_workers))
+        self.parallel_signal_stages = bool(parallel_signal_stages)
+
+    @property
+    def _signal_executor(self) -> Executor | None:
+        return self.parallel_executor if self.parallel_signal_stages else None
+
+    @property
+    def _signal_workers(self) -> int:
+        return self.parallel_workers if self.parallel_signal_stages else 1
 
     def _record_stage(self, *, enabled: bool, name: str, started: float) -> None:
         if enabled:
@@ -153,8 +163,8 @@ class DecisionProgramExecutor:
                 panel,
                 store,
                 spec=self.spec,
-                parallel_executor=self.parallel_executor,
-                parallel_workers=self.parallel_workers,
+                parallel_executor=self._signal_executor,
+                parallel_workers=self._signal_workers,
             )
             self._record_stage(
                 enabled=self.profile_timing,
@@ -170,8 +180,8 @@ class DecisionProgramExecutor:
                 panel,
                 store,
                 cross_section_transforms,
-                parallel_executor=self.parallel_executor,
-                parallel_workers=self.parallel_workers,
+                parallel_executor=self._signal_executor,
+                parallel_workers=self._signal_workers,
             )
             self._record_stage(
                 enabled=self.profile_timing,
@@ -179,8 +189,8 @@ class DecisionProgramExecutor:
                 started=started,
             )
         if (
-            self.parallel_executor is not None
-            and self.parallel_workers > 1
+            self._signal_executor is not None
+            and self._signal_workers > 1
             and (
                 bool(getattr(self.spec, "use_market_features", False))
                 or bool(cross_section_transforms)
@@ -199,8 +209,8 @@ class DecisionProgramExecutor:
 
             buy_raw, sell_raw = PanelWaveExecutor(
                 descriptor=self.descriptor,
-                executor=self.parallel_executor,
-                workers=self.parallel_workers,
+                executor=self._signal_executor,
+                workers=self._signal_workers,
             ).execute_signal_kernel(panel, store)
         else:
             signal_batch = self.descriptor.plan.execute_signals(panel_view)

@@ -291,6 +291,14 @@ def execute_panel_plan(
         and bool(getattr(signal_kernel, "deterministic", False))
         and bool(getattr(signal_kernel, "parallel_safe", False))
     )
+    graph_signal_parallel = bool(
+        feature_graph is not None
+        and any(
+            str(getattr(node, "scope", "")).strip().casefold()
+            in {"date", "date_group", "row"}
+            for node in feature_graph.nodes
+        )
+    )
     threshold = int(
         getattr(cfg.performance, "parallel_partition_threshold", _LARGE_PANEL_ROW_THRESHOLD)
     )
@@ -380,6 +388,7 @@ def execute_panel_plan(
             timings=timings,
             parallel_executor=executor,
             parallel_workers=worker_count,
+            parallel_signal_stages=bool(graph_signal_parallel or signal_kernel_parallel or not feature_graph),
         )
         result = (
             executor_runner.execute(panel)

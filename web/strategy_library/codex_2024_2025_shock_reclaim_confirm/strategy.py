@@ -18,6 +18,7 @@ from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
 from strategies.api import BaseStrategy
 from strategies.api import compute_feature_batch, compute_signal_batch
 from strategies.api import validate_sort_spec_columns
+from strategies.api import make_shock_feature_graph
 
 
 STRATEGY_META = {
@@ -49,6 +50,10 @@ STRATEGY_META = {
         "dd_ratio_lock": 0.22,
     },
 }
+
+FEATURE_GRAPH = make_shock_feature_graph(
+    kernel_id="codex_2024_shock_reclaim_native_features",
+)
 
 
 def build_time_ok(stock_code: str) -> pd.DataFrame:
@@ -195,12 +200,74 @@ def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
 def _compute_panel_signals(
     panel: pd.DataFrame,
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
-    frame, buy_raw, sell_raw = _compute_panel_frame(panel)
-    return buy_raw, sell_raw, frame
+    required = {
+        "ma20",
+        "ma60",
+        "ma120",
+        "ret_1",
+        "ret_2",
+        "ret_3",
+        "ret_5",
+        "ret_20",
+        "ret_60",
+        "prev_close",
+        "intraday_ret",
+        "close_pos",
+        "upper_shadow_pct",
+        "vol_ratio",
+        "shock_ret",
+        "shock_range",
+        "shock_vol",
+        "shock_low_dev",
+        "shock_high",
+        "shock_low",
+        "score",
+    }
+    missing = sorted(required - set(panel.columns), key=str.casefold)
+    if missing:
+        raise ValueError(f"shock signal stage is missing columns: {missing}")
+
+    frame = panel.copy(deep=False)
+    trend_ok = (
+        (frame["ma20"] > frame["ma60"] * 0.995)
+        & (frame["ma60"] > frame["ma120"] * 0.94)
+        & (frame["ret_60"] > -0.02)
+    )
+    prior_shock = (
+        (frame["shock_ret"] <= -0.026)
+        & (frame["shock_ret"] >= -0.075)
+        & (frame["shock_range"] >= 0.052)
+        & (frame["shock_vol"] >= 1.25)
+        & (frame["shock_low_dev"] >= -0.13)
+    )
+    reclaim_ok = (
+        (frame["close"] >= frame["shock_high"] * 0.985)
+        | ((frame["close"] > frame["prev_close"] * 1.012) & (frame["close_pos"] >= 0.72))
+    )
+    candle_ok = (
+        (frame["close"] > frame["open"])
+        & (frame["intraday_ret"] >= 0.008)
+        & (frame["close_pos"] >= 0.62)
+        & (frame["upper_shadow_pct"] <= 0.42)
+    )
+    volume_ok = (frame["vol_ratio"] >= 0.85) & (frame["vol_ratio"] <= 3.5)
+    extension_ok = (frame["ret_5"] <= 0.18) & (frame["ret_20"] <= 0.60)
+    buy_raw = (trend_ok & prior_shock & reclaim_ok & candle_ok & volume_ok & extension_ok).fillna(False)
+
+    time_exit = buy_raw.groupby(frame["stock_code"], sort=False).shift(4)
+    take_profit = (frame["ret_1"] >= 0.018) | (frame["ret_3"] >= 0.044)
+    stop_loss = (frame["ret_1"] <= -0.044) | (
+        (frame["close"] < frame["ma20"] * 0.965) & (frame["ret_2"] < -0.030)
+    )
+    fail_reclaim = (frame["close"] < frame["shock_low"] * 0.995) & (frame["ret_3"] < -0.02)
+    sell_raw = (time_exit | take_profit | stop_loss | fail_reclaim).fillna(False)
+    validate_sort_spec_columns(frame, STRATEGY_META["sort_spec"], candidate_mask=buy_raw)
+    return buy_raw.astype(bool), sell_raw.astype(bool), frame
 
 
 class Strategy(BaseStrategy):
     STRATEGY_META = STRATEGY_META
+    FEATURE_GRAPH = FEATURE_GRAPH
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         return compute_feature_batch(
             panel,

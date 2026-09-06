@@ -157,6 +157,17 @@ python tools/profile_backtest.py --case mysql_real --stock-limit 200 --start-dat
 当前 `--quick` 只验证命令链。正式性能验收必须绑定同一 Panel/PIT identity、配置、策略集合和候选 SHA，
 并同时比较 wall-clock 与资源使用，不得通过缩小 workload 或更新 baseline 达标。
 
+策略内部迁移时，推荐先保留 Pandas/NumPy hook 作为 correctness oracle，再把已确认的热点封装为
+`FeatureGraph` 节点。`StandardStockKernel` 适合单一常用算子，`NativeStockFeatureKernel` 适合把多个
+股票内公式合并为一次数组扫描；两者都必须声明真实输入、输出、窗口和 backend，不能把任意 Python
+函数仅通过设置 `parallel_safe=True` 伪装成并行 kernel。可直接运行的参考入口是
+`strategies/templates/native_feature_graph_template.py`。
+
+复合策略内部的边界固定为 `stock -> barrier -> date/date_group -> barrier -> signal`。Graph signal
+阶段只能消费已经物化的特征和框架注入列，不能再次调用 feature builder；否则会产生重复计算、输入列
+所有权冲突或结果变化。与旧策略做迁移时，必须先逐列和 raw buy/sell exact，再比较 selection、成交、
+持仓、净值和 metrics；`allclose` 或最终净值相同不足以证明正确。
+
 ## 验证
 
 并行相关变更在完整重构期间至少执行：
