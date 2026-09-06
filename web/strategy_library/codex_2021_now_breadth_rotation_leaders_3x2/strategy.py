@@ -93,6 +93,12 @@ STRATEGY_DESCRIPTION = {
 }
 STRATEGY_LIMITS: dict[str, int] = {}
 
+from strategies.api import make_breadth_rotation_feature_graph
+
+FEATURE_GRAPH = make_breadth_rotation_feature_graph(
+    kernel_id="codex_2021_now_breadth_rotation_native_features",
+)
+
 
 def _prior_mean(frame: pd.DataFrame, field: str, window: int) -> pd.Series:
     """Mean of the preceding observations for each security."""
@@ -309,6 +315,7 @@ def build_board_time_ok(board_code: str) -> pd.DataFrame:
 
 class Strategy(BaseStrategy):
     STRATEGY_META = STRATEGY_META
+    FEATURE_GRAPH = FEATURE_GRAPH
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
     STRATEGY_LIMITS = STRATEGY_LIMITS

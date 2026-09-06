@@ -46,9 +46,17 @@ panel metadata 必须显式写 `feature_scope`，并在需要多核的复合策�
 - `FeatureGraph` 可以把同一策略拆成 `stock`、`date`、`date_group` 和 `row` 节点；每个节点分别声明
   输入、lookback/warmup/halo、dtype、backend、deterministic 和 parallel_safe。
 
+需要数组级热点时，可从公共 API 使用 `StandardStockKernel` 或 `NativeStockFeatureKernel`。后者适合
+把多个股票内公式合并为一个纯数组 kernel；它必须返回固定顺序、固定 dtype、完整 panel 对齐的列，且
+不能读取组合状态、文件、网络或未声明输入。`native_feature_graph_template.py` 是可运行参考；普通
+策略仍以 `iterative_template.py` 为默认入口。
+
 `stock` 节点可在完整股票历史上并行，`date/date_group` 节点可在完整交易日截面上并行，纯 `row/date`
 signal 节点可按独立块并行。节点之间存在 barrier；组合分配、broker、风险和 NAV 的所有权不变，并始终
 按交易日顺序提交。
+
+Graph 已物化特征后，signal hook 只能消费这些列和框架注入列；不得为了生成信号再次执行完整 feature
+builder，也不得因为分块而丢失股票历史或日期 halo。
 
 ## Metadata wiring
 
@@ -103,3 +111,7 @@ python tools/codex_strategy.py backtest --module strategy_library.generated.<nam
 先读 `summary.json`：Invalid 必须修复合同，Unmet 继续修改同一文件，Passed 才停止。campaign、promotion
 和 sealed validation 只有在用户明确要求时才进入流程。模板或 authoring surface 改动必须运行
 `python tools/llm_authoring_gate.py` 和 `python tools/perf_smoke.py --quick`。
+
+native 迁移的验收必须按同一 Panel/PIT、配置、窗口和 execution policy 先做 worker=1 oracle 对比，再做
+2/4 worker 对比。feature、市场列、raw buy/sell、candidate priority、selection、成交、持仓、净值和
+metrics 都以 semantic digest exact 为准；`allclose`、净值相同或交易数量相同不能替代结果一致性。

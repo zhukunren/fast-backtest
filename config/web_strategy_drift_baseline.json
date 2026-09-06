@@ -1,10 +1,10 @@
 {
   "counts": {
     "canonical_missing": 0,
-    "drift": 19,
-    "in_sync": 8,
-    "logic_drift": 5,
-    "source_drift": 14,
+    "drift": 27,
+    "in_sync": 0,
+    "logic_drift": 6,
+    "source_drift": 21,
     "web_owners": 27
   },
   "rows": [
@@ -25,12 +25,12 @@
       "source_equal": false,
       "status": "source_drift",
       "web": {
-        "bytes": 6073,
-        "lines": 170,
+        "bytes": 6628,
+        "lines": 190,
         "logic_sha256": "26e30acc751856618c8f48f88609a0859e4a202907e2d5776873e6ef19afd9b7",
         "logic_tokens": 776,
         "path": "web/strategy_library/bulk_0215_rsi_reclaim/strategy.py",
-        "sha256": "d20a75556ea55966f302dde0aa94df4a67ea3f7030fefdcbd5808d2569473d26"
+        "sha256": "f134bc31ef849587e234eba508bc704e3dd56fd63e87b33adb44cdb39d460382"
       }
     },
     {
@@ -50,12 +50,12 @@
       "source_equal": false,
       "status": "source_drift",
       "web": {
-        "bytes": 5960,
-        "lines": 169,
+        "bytes": 6515,
+        "lines": 189,
         "logic_sha256": "26e30acc751856618c8f48f88609a0859e4a202907e2d5776873e6ef19afd9b7",
         "logic_tokens": 776,
         "path": "web/strategy_library/bulk_0312_rsi_reclaim/strategy.py",
-        "sha256": "38333df7e55639c299d605525b58c138484143106d86db81d1da8e94c7b19c09"
+        "sha256": "70d33f06d4686797cb475e9a6d9357a819bc591620ed05033cbe379d6a659a68"
       }
     },
     {
@@ -75,12 +75,12 @@
       "source_equal": false,
       "status": "source_drift",
       "web": {
-        "bytes": 6072,
-        "lines": 170,
+        "bytes": 6627,
+        "lines": 190,
         "logic_sha256": "26e30acc751856618c8f48f88609a0859e4a202907e2d5776873e6ef19afd9b7",
         "logic_tokens": 776,
         "path": "web/strategy_library/bulk_0315_rsi_reclaim/strategy.py",
-        "sha256": "e308018e08c15446328ddb28de0b468d9447ea1982b68bd622f550927d587bcb"
+        "sha256": "c77429319e2a94391639904db85c88dda57cf43ce86f7d2570ad4e03d3a67c9a"
       }
     },
     {
@@ -100,12 +100,12 @@
       "source_equal": false,
       "status": "source_drift",
       "web": {
-        "bytes": 5989,
-        "lines": 170,
+        "bytes": 6544,
+        "lines": 190,
         "logic_sha256": "26e30acc751856618c8f48f88609a0859e4a202907e2d5776873e6ef19afd9b7",
         "logic_tokens": 776,
         "path": "web/strategy_library/bulk_0316_rsi_reclaim/strategy.py",
-        "sha256": "b740725d6fa5fe785ebae66d298427b2f989e8d641d31882abe297d7001da4c8"
+        "sha256": "be9ea9a479022943205f00dec1eafbcf61bae3bcca40233accae502b58f6458a"
       }
     },
     {
@@ -122,15 +122,15 @@
       ],
       "logic_similarity": 1.0,
       "name": "codex_2021_now_breadth_rotation_leaders_3x2",
-      "source_equal": true,
-      "status": "in_sync",
+      "source_equal": false,
+      "status": "source_drift",
       "web": {
-        "bytes": 11581,
-        "lines": 327,
+        "bytes": 11800,
+        "lines": 334,
         "logic_sha256": "ce63464a242f7e00e02384a45bf52214cc7f6a56316b111dc0757f0e17fa4b62",
         "logic_tokens": 1471,
         "path": "web/strategy_library/codex_2021_now_breadth_rotation_leaders_3x2/strategy.py",
-        "sha256": "1ab6f4b7bbd12dd60f261e6ed67835283d3d00be4e626addf387073c095f1815"
+        "sha256": "4ce0497427c6ec2cac3d8b7b18e69ec31f370e2e0cf566a4f8ef17b597b33008"
       }
     },
     {
@@ -150,12 +150,12 @@
       "source_equal": false,
       "status": "logic_drift",
       "web": {
-        "bytes": 16505,
-        "lines": 396,
+        "bytes": 16789,
+        "lines": 406,
         "logic_sha256": "c7a1c9ed24b5626c6ae06499accdcfe45507392784acc694f73106784fd7413f",
         "logic_tokens": 786,
         "path": "web/strategy_library/codex_2021_now_breadth_thrust_leaders_3x2/strategy.py",
-        "sha256": "679b4d193224d358ee2b7663e03d21a5669f66eef16cde071d30ace8fed03464"
+        "sha256": "922cd3a8d74143122bc2ff3c9ebf4a3f0a376d610ee16c51124702032e1fb557"
       }
     },
     {
@@ -175,12 +175,12 @@
       "source_equal": false,
       "status": "logic_drift",
       "web": {
-        "bytes": 15434,
-        "lines": 420,
+        "bytes": 15794,
+        "lines": 432,
         "logic_sha256": "595e1624c1dac0a1422d8d11f07d75c7918d22007ace3b806d46fa971fd9ee1d",
         "logic_tokens": 1185,
         "path": "web/strategy_library/codex_2021_now_deep_gap_reversal_3x2/strategy.py",
-        "sha256": "545acc88a3e844030963f83ce1dfec61e5b87c4417523e162ad68347abd9c998"
+        "sha256": "a4a09c2349f605b9da59200472c5a99971e448314ca0e9e6c7fcc8a72e005a5f"
       }
     },
     {
@@ -200,12 +200,12 @@
       "source_equal": false,
       "status": "logic_drift",
       "web": {
-        "bytes": 15169,
-        "lines": 378,
+        "bytes": 15452,
+        "lines": 388,
         "logic_sha256": "1a4044953713e5e996ae1662cb940a0c314a17bfae593e549e44b6feccc9c012",
         "logic_tokens": 1221,
         "path": "web/strategy_library/codex_2021_now_dormant_range_breakout_3x2/strategy.py",
-        "sha256": "e1205a06f0fbb7d8f9e08b20b93706c4d923f6385d19e5f5379d3def90622596"
+        "sha256": "9145d95229304e10cc876ddde73c334042ce00f43b274dfe406fc2a5e60597bc"
       }
     },
     {
@@ -225,12 +225,12 @@
       "source_equal": false,
       "status": "logic_drift",
       "web": {
-        "bytes": 17808,
-        "lines": 430,
+        "bytes": 18090,
+        "lines": 440,
         "logic_sha256": "c42f9e51782a2d1f3c9c4dce5159057c89954fe8bcf216a7947c3493eeff5362",
         "logic_tokens": 923,
         "path": "web/strategy_library/codex_2021_now_dual_horizon_restart_3x2/strategy.py",
-        "sha256": "7b816ab77ab98e2a2f8def31226d4f7c8bd041a332fdaa88464910f092dfa4cf"
+        "sha256": "45c2ead0cc7d8919502e08dee687a0c0cf52a5434e8602371a9e1daab6050389"
       }
     },
     {
@@ -250,12 +250,12 @@
       "source_equal": false,
       "status": "logic_drift",
       "web": {
-        "bytes": 14894,
-        "lines": 370,
+        "bytes": 15176,
+        "lines": 380,
         "logic_sha256": "a45d5f8ce76e17b9a1edf155907e63b3889e30e112be8dfd979b0df88793ee9c",
         "logic_tokens": 1152,
         "path": "web/strategy_library/codex_2021_now_failed_floor_reclaim_3x2/strategy.py",
-        "sha256": "f14fd6d2a17f629313ba8f0ef867e2ff59f00cd0dff0d197ba171718423a663d"
+        "sha256": "29154ff222836ee093cebc44687cd3156c4a0a51b9d30cdc8ce454bb8a4f7a1e"
       }
     },
     {
@@ -275,12 +275,12 @@
       "source_equal": false,
       "status": "source_drift",
       "web": {
-        "bytes": 15171,
-        "lines": 403,
+        "bytes": 15514,
+        "lines": 415,
         "logic_sha256": "12d4ffbdbcbb14f3b608f8fba4620e2c47d25b506d46df203ba8ae453233c84b",
         "logic_tokens": 2362,
         "path": "web/strategy_library/codex_2021_now_gap_repair_impulse_3x2/strategy.py",
-        "sha256": "5ee4d666afe260d30f7274426df4083a96ee90c5d5799776ace5146dc92a0a62"
+        "sha256": "8efe825ae997f8cb656cea9a2924758b1238203d1e81abf11ffa15267143beda"
       }
     },
     {
@@ -300,12 +300,12 @@
       "source_equal": false,
       "status": "source_drift",
       "web": {
-        "bytes": 15232,
-        "lines": 417,
+        "bytes": 15601,
+        "lines": 429,
         "logic_sha256": "cc296ec15bc60e26a8e611cfc9d4a96f5ca2be79727cabec9fb523e7b8ffc5aa",
         "logic_tokens": 1187,
         "path": "web/strategy_library/codex_2021_now_growth_acceptance_3x2/strategy.py",
-        "sha256": "05da87ccc8bbbbb160df040e6293f16950cf3b9c4aee415a62ba1f2242bbe0b6"
+        "sha256": "fec593852ca1cd23125c420f781f9151b6d13d61672e124bdbfd2b8a540c034e"
       }
     },
     {
@@ -325,12 +325,12 @@
       "source_equal": false,
       "status": "source_drift",
       "web": {
-        "bytes": 13749,
-        "lines": 367,
+        "bytes": 14034,
+        "lines": 377,
         "logic_sha256": "e9d059570761df56ea1f34ae6ca010bb437abe7ed5e7afc3c0aa8c144b414d59",
         "logic_tokens": 932,
         "path": "web/strategy_library/codex_2021_now_growth_pullback_rebound_3x2/strategy.py",
-        "sha256": "3fdd5251665f297f6f0c2cbff29dcda5c8ad0a38fc5682a3c427500452bc737e"
+        "sha256": "aceac7e9bc5a2378dc5a199afa911157a47bc6a1feeeeacab809a4a6dbe67ffd"
       }
     },
     {
@@ -347,15 +347,15 @@
       ],
       "logic_similarity": 1.0,
       "name": "codex_2021_now_index_confirmed_acceleration_3x2",
-      "source_equal": true,
-      "status": "in_sync",
+      "source_equal": false,
+      "status": "source_drift",
       "web": {
-        "bytes": 12921,
-        "lines": 309,
+        "bytes": 13128,
+        "lines": 316,
         "logic_sha256": "1773049adac557f926454fac6d0f6a47f4a372bffdb747f699c45f05dd86ff7a",
         "logic_tokens": 899,
         "path": "web/strategy_library/codex_2021_now_index_confirmed_acceleration_3x2/strategy.py",
-        "sha256": "d4a72e00a5113c12e4cc9ff2af62e49bdb919424ac4d37d2519389382e59d15c"
+        "sha256": "61c41d611a5b09150f2b38c880ca945af291f3b7420475e1bbf21a7e83e1d301"
       }
     },
     {
@@ -372,15 +372,15 @@
       ],
       "logic_similarity": 1.0,
       "name": "codex_2021_now_intraday_repair_reclaim_3x2",
-      "source_equal": true,
-      "status": "in_sync",
+      "source_equal": false,
+      "status": "source_drift",
       "web": {
-        "bytes": 9547,
-        "lines": 265,
+        "bytes": 9749,
+        "lines": 272,
         "logic_sha256": "c6a41a2dfe4fae1786b7f98a77d06eb49e7e4306d3bd2845b563361714baed9e",
         "logic_tokens": 470,
         "path": "web/strategy_library/codex_2021_now_intraday_repair_reclaim_3x2/strategy.py",
-        "sha256": "eb6f4ea23dd70c5147c0c43b5849c63882f70bbef162e5f7239de1bc4ecfa970"
+        "sha256": "6bfc4c530d2c23f3c62f42987d226a54b19f5f0e82896670cbd84728d832e438"
       }
     },
     {
@@ -400,12 +400,12 @@
       "source_equal": false,
       "status": "source_drift",
       "web": {
-        "bytes": 15434,
-        "lines": 422,
+        "bytes": 15797,
+        "lines": 434,
         "logic_sha256": "cc296ec15bc60e26a8e611cfc9d4a96f5ca2be79727cabec9fb523e7b8ffc5aa",
         "logic_tokens": 1187,
         "path": "web/strategy_library/codex_2021_now_opening_gap_rejection_3x2/strategy.py",
-        "sha256": "86cf3c45e185bd9ba547624c2679d0595b8755efbcfefc39bc5d77c32057df8e"
+        "sha256": "7236e00af794c233235570bf22f8a5bf5dd6ec7e330dc53f3e692f48064d15df"
       }
     },
     {
@@ -422,15 +422,15 @@
       ],
       "logic_similarity": 1.0,
       "name": "codex_2021_now_post_burst_flag_reclaim_3x2",
-      "source_equal": true,
-      "status": "in_sync",
+      "source_equal": false,
+      "status": "source_drift",
       "web": {
-        "bytes": 10670,
-        "lines": 299,
+        "bytes": 10873,
+        "lines": 306,
         "logic_sha256": "e1389df219ebef12aa74df323bba25517a19c63775774ef46ca032b362e27373",
         "logic_tokens": 451,
         "path": "web/strategy_library/codex_2021_now_post_burst_flag_reclaim_3x2/strategy.py",
-        "sha256": "cfbdaa7ed5222373cb7afcd4a36d4a517e32021df536f083dd857f39774328eb"
+        "sha256": "0331dd058e11718c7d757f16cb5341a84e237a51c1fa442b58923e4dd13a7538"
       }
     },
     {
@@ -451,12 +451,12 @@
       "source_equal": false,
       "status": "source_drift",
       "web": {
-        "bytes": 14891,
-        "lines": 399,
+        "bytes": 15236,
+        "lines": 411,
         "logic_sha256": "9b2657a38cb8b236cba927c7520f8a5fbc69fcfc65931c94d339855ccb79c849",
         "logic_tokens": 2238,
         "path": "web/strategy_library/codex_2021_now_star_chinext_3x2/strategy.py",
-        "sha256": "8be2177d0ad13293f370550f890085db834122fe87d2305b93e226c68898f294"
+        "sha256": "249a6926a73a4fdc77bcc1ea3211c83a94d0da3b3b131fedcbcd24bd8f619cac"
       }
     },
     {
@@ -473,15 +473,15 @@
       ],
       "logic_similarity": 1.0,
       "name": "codex_2021_now_trend_pullback_reentry_3x2",
-      "source_equal": true,
-      "status": "in_sync",
+      "source_equal": false,
+      "status": "source_drift",
       "web": {
-        "bytes": 9615,
-        "lines": 267,
+        "bytes": 9824,
+        "lines": 274,
         "logic_sha256": "414b2ddac971e1e7ff3717ae7f3929a800cecb4815c881cb63187192b0c78761",
         "logic_tokens": 477,
         "path": "web/strategy_library/codex_2021_now_trend_pullback_reentry_3x2/strategy.py",
-        "sha256": "1ba1765e7afc0671582794603f9c652b8adb27937ce4c0c9b1d397f8d6cf13ce"
+        "sha256": "de468ceb17fe2ffd1c96429a26b973ffa608154d8e5d7eec9b5ff08a87937aba"
       }
     },
     {
@@ -496,17 +496,17 @@
       "canonical_candidates": [
         "strategy_library/generated/codex_2024_2025_shock_reclaim_confirm.py"
       ],
-      "logic_similarity": 1.0,
+      "logic_similarity": 0.864084,
       "name": "codex_2024_2025_shock_reclaim_confirm",
       "source_equal": false,
-      "status": "source_drift",
+      "status": "logic_drift",
       "web": {
-        "bytes": 8941,
-        "lines": 213,
-        "logic_sha256": "117d23b833d54b9c1ad0c1b9ee3eb9a6ffac2d9893aedfc96a034656d3c2735a",
-        "logic_tokens": 1893,
+        "bytes": 11284,
+        "lines": 280,
+        "logic_sha256": "6d552ae0fa6be8f4678b53b8c54a82d98a698d6e20e77da4ea3d132da9e7d465",
+        "logic_tokens": 2470,
         "path": "web/strategy_library/codex_2024_2025_shock_reclaim_confirm/strategy.py",
-        "sha256": "19f2d6d864fad28fbbda285a20440477a3d65016e34ad4530fb62c1c323f73f2"
+        "sha256": "fe3c7b054d778a6425829c0b5aed25f68366861b4165ce385b74760a307f9cd7"
       }
     },
     {
@@ -523,15 +523,15 @@
       ],
       "logic_similarity": 1.0,
       "name": "codex_2024_2026_qualified_reclaim_chase",
-      "source_equal": true,
-      "status": "in_sync",
+      "source_equal": false,
+      "status": "source_drift",
       "web": {
-        "bytes": 16142,
-        "lines": 404,
+        "bytes": 16413,
+        "lines": 414,
         "logic_sha256": "1caa0ec333a369043bd87e365a8627fa93ab2f87761471edb6c48db933f0cb21",
         "logic_tokens": 1500,
         "path": "web/strategy_library/codex_2024_2026_qualified_reclaim_chase/strategy.py",
-        "sha256": "6c8466539a96276390bb2d9fbd4cf1f077343df1734618224ed6e09d43ba34fc"
+        "sha256": "9be7fdfe8a1c6f900829ea2df6061d45f39d6940ba8433ea7d1a55f81711029f"
       }
     },
     {
@@ -548,15 +548,15 @@
       ],
       "logic_similarity": 1.0,
       "name": "codex_2024_now_ret400_win55_2x2",
-      "source_equal": true,
-      "status": "in_sync",
+      "source_equal": false,
+      "status": "source_drift",
       "web": {
-        "bytes": 14530,
-        "lines": 362,
+        "bytes": 14869,
+        "lines": 374,
         "logic_sha256": "2bfa982c81af48f8fee610ae12be6d3c04bc6d766ae47e8528310a5c9317f0f8",
         "logic_tokens": 2234,
         "path": "web/strategy_library/codex_2024_now_ret400_win55_2x2/strategy.py",
-        "sha256": "e6f6be89f8ffe248795bd6689abb1d5ef84d7e316842e1d1e384eeeb663b353f"
+        "sha256": "af0a0e81925c3566e20faf4d9dc8eb45572cf5a4a114194cba364d6eb96cb4c4"
       }
     },
     {
@@ -576,12 +576,12 @@
       "source_equal": false,
       "status": "source_drift",
       "web": {
-        "bytes": 11976,
-        "lines": 353,
+        "bytes": 12233,
+        "lines": 363,
         "logic_sha256": "cfa4b672e34b4323338f3f22e43654be230632b474d9f161499fb87b0cd21430",
         "logic_tokens": 1241,
         "path": "web/strategy_library/codex_chase_dd_control_breakout/strategy.py",
-        "sha256": "74bcbb0e13b12c993897204e7f0aa6fcafc84df13be63ed317fd338a99e97e67"
+        "sha256": "6d42a020c9fb7837157eb89cbbcbb0d3bf9cf0a9256aed18ab79705ba10d1e92"
       }
     },
     {
@@ -601,12 +601,12 @@
       "source_equal": false,
       "status": "source_drift",
       "web": {
-        "bytes": 11684,
-        "lines": 319,
+        "bytes": 11996,
+        "lines": 330,
         "logic_sha256": "b2b19d409e805cb160c2de9fb614a7e3e996fd60970f5d7a1d4e357b8dfd5fa5",
         "logic_tokens": 770,
         "path": "web/strategy_library/codex_chase_momentum_breakout/strategy.py",
-        "sha256": "ece51ba8e8ea68a81b4ca109a08f0e3712c1162417ac5403bed03235bd4409c3"
+        "sha256": "7f21afc438c71f18bd057cc6f9fb1d9ccc218a0b7cd83295b649d43f3df9a4c4"
       }
     },
     {
@@ -626,12 +626,12 @@
       "source_equal": false,
       "status": "source_drift",
       "web": {
-        "bytes": 11785,
-        "lines": 321,
+        "bytes": 12103,
+        "lines": 332,
         "logic_sha256": "b2b19d409e805cb160c2de9fb614a7e3e996fd60970f5d7a1d4e357b8dfd5fa5",
         "logic_tokens": 770,
         "path": "web/strategy_library/codex_focus_medium_frontier_ge2/strategy.py",
-        "sha256": "76323caf841e9eb9b8bd15831e20e897535201c0be78d56234f15834f7de657d"
+        "sha256": "98fd6f17ae5eb3bbdf99099cde78e6b3beef65c9664ba6883bb82f868d3a4e38"
       }
     },
     {
@@ -648,15 +648,15 @@
       ],
       "logic_similarity": 1.0,
       "name": "codex_fresh_accel_chase_breakout",
-      "source_equal": true,
-      "status": "in_sync",
+      "source_equal": false,
+      "status": "source_drift",
       "web": {
-        "bytes": 9780,
-        "lines": 286,
+        "bytes": 10068,
+        "lines": 297,
         "logic_sha256": "5f95370f123012d9b7b8292c4c72104f43d5b9c91abec103795cd4ccdcd2f6a5",
         "logic_tokens": 743,
         "path": "web/strategy_library/codex_fresh_accel_chase_breakout/strategy.py",
-        "sha256": "61bd4c40066195571754c5faaf3b76d0b664484d8c33e12ef25517cffe43d249"
+        "sha256": "3492fd911ac51f658d956ff78fb5fac8ff00836cfbcacdd300d6b181fe9eca64"
       }
     },
     {
@@ -676,12 +676,12 @@
       "source_equal": false,
       "status": "source_drift",
       "web": {
-        "bytes": 18351,
-        "lines": 483,
+        "bytes": 18556,
+        "lines": 489,
         "logic_sha256": "3a52e73a24c9fd0dd462848ce952eca731ac38e03089b750450182c3ee13c600",
         "logic_tokens": 2450,
         "path": "web/strategy_library/codex_post_burst_quiet_reclaim/strategy.py",
-        "sha256": "2b70415efca89052f4a592483fde56e3451dbfab04ac5f826e18f843868ae7c3"
+        "sha256": "8edc268d7781eb19fbc9e129f64a2e7888c60b89a20524d562cce75e704e4d6c"
       }
     }
   ],

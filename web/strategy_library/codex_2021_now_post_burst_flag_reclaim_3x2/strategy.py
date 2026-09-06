@@ -97,6 +97,12 @@ STRATEGY_DESCRIPTION = {
 }
 STRATEGY_LIMITS: dict[str, int] = {}
 
+from strategies.api import make_compression_feature_graph
+
+FEATURE_GRAPH = make_compression_feature_graph(
+    kernel_id="codex_2021_now_post_burst_native_features",
+)
+
 
 def _lagged_mean(frame: pd.DataFrame, column: str, span: int) -> pd.Series:
     lagged = frame.groupby("stock_code", sort=False)[column].shift(1)
@@ -285,6 +291,7 @@ def build_board_time_ok(board_code: str) -> pd.DataFrame:
 
 class Strategy(BaseStrategy):
     STRATEGY_META = STRATEGY_META
+    FEATURE_GRAPH = FEATURE_GRAPH
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
     STRATEGY_LIMITS = STRATEGY_LIMITS

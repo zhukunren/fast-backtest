@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 from core.dataframe_utils import normalize_columns, parse_trade_date, validate_required_columns
 from strategies.api import apply_guardrails
+from strategies.api import build_bulk_rsi_signals, make_bulk_rsi_feature_graph
 
 """Auto-generated bulk strategy 315: rsi reclaim."""
 
@@ -74,6 +75,14 @@ STRATEGY_META = {
     "generated_family": "rsi_reclaim",
     "generated_ordinal": 315,
 }
+
+FEATURE_GRAPH = make_bulk_rsi_feature_graph(
+    kernel_id="bulk_0315_rsi_reclaim_native_features",
+    fast_span=32,
+    slow_span=57,
+    rsi_long=24,
+    volume_window=19,
+)
 
 
 def build_time_ok(stock_code):
@@ -156,6 +165,7 @@ def _compute_panel_signals(panel):
 
 class Strategy(BaseStrategy):
     STRATEGY_META = STRATEGY_META
+    FEATURE_GRAPH = FEATURE_GRAPH
 
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         return compute_feature_batch(
@@ -165,6 +175,16 @@ class Strategy(BaseStrategy):
         )
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
-        return compute_signal_batch(panel, _compute_panel_signals)
+        return compute_signal_batch(
+            panel,
+            lambda frame: build_bulk_rsi_signals(
+                frame,
+                fast_span=32,
+                rsi_entry=37,
+                rsi_exit=58,
+                holding_period=7,
+                sort_spec=STRATEGY_META["sort_spec"],
+            ),
+        )
 
     build_time_ok = staticmethod(build_time_ok)

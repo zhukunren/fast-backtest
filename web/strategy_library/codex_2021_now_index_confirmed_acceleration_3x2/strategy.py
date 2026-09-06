@@ -99,6 +99,12 @@ STRATEGY_DESCRIPTION = {
 }
 STRATEGY_LIMITS: dict[str, int] = {}
 
+from strategies.api import make_acceleration_feature_graph
+
+FEATURE_GRAPH = make_acceleration_feature_graph(
+    kernel_id="codex_2021_now_acceleration_native_features",
+)
+
 
 def _ordered_panel(frame: pd.DataFrame) -> tuple[pd.DataFrame, bool]:
     """Normalize and sort once, retaining the caller's row order for restoration."""
@@ -298,6 +304,7 @@ def _construct_signals(panel: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.Da
 
 class Strategy(BaseStrategy):
     STRATEGY_META = STRATEGY_META
+    FEATURE_GRAPH = FEATURE_GRAPH
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
     STRATEGY_LIMITS = STRATEGY_LIMITS

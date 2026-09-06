@@ -6,7 +6,7 @@
   },
   "source": {
     "file": "strategy.py",
-    "sha256": "e6f6be89f8ffe248795bd6689abb1d5ef84d7e316842e1d1e384eeeb663b353f"
+    "sha256": "af0a0e81925c3566e20faf4d9dc8eb45572cf5a4a114194cba364d6eb96cb4c4"
   },
   "profile": {
     "title": "广度脉冲区间扩张",

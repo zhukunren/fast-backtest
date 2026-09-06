@@ -21,6 +21,10 @@ from core.dataframe_utils import (
 from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
 from strategies.api import BaseStrategy
 from strategies.api import compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    TREND_OUTPUTS,
+    make_standard_ohlcv_feature_graph,
+)
 
 
 def _env_float(name: str, default: float) -> float:
@@ -118,6 +122,11 @@ STRATEGY_META = {
         "dd_ratio_lock": 0.3,
     },
 }
+
+FEATURE_GRAPH = make_standard_ohlcv_feature_graph(
+    kernel_id="codex_2024_qualified_reclaim_native_features",
+    output_names=TREND_OUTPUTS,
+)
 
 
 def build_time_ok(stock_code: str) -> pd.DataFrame:
@@ -392,6 +401,7 @@ def _compute_panel_signals(
 
 class Strategy(BaseStrategy):
     STRATEGY_META = STRATEGY_META
+    FEATURE_GRAPH = FEATURE_GRAPH
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         return compute_feature_batch(
             panel,

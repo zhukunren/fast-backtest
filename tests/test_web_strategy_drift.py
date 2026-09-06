@@ -23,10 +23,10 @@ def test_web_strategy_drift_report_has_complete_canonical_coverage() -> None:
     assert report["counts"] == {
         "web_owners": 27,
         "canonical_missing": 0,
-        "in_sync": 8,
-        "source_drift": 14,
-        "logic_drift": 5,
-        "drift": 19,
+        "in_sync": 0,
+        "source_drift": 21,
+        "logic_drift": 6,
+        "drift": 27,
     }
     assert [row["name"] for row in report["rows"]] == sorted(
         (row["name"] for row in report["rows"]),

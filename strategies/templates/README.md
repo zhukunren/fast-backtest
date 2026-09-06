@@ -12,19 +12,59 @@
 2. `capability_showcase.py`：把标准 V1 可执行的多项能力接在同一个 panel 策略中的完整代码参考。
 3. `iterative_template.py`：唯一默认作者入口，适合复制到
    `strategy_library/generated/<name>.py` 后持续迭代。
-4. `AI_STRATEGY_CONTRACT.md`：需要逐项核对公共 API 与禁止行为时使用。
-5. `strategies/API.md`：当前唯一公共策略合同；框架实现模块不属于稳定作者 API。
+4. `native_feature_graph_template.py`：需要股票内数组/Numba 特征波次时使用的可运行参考；它不是普通
+   策略的强制入口。
+5. `AI_STRATEGY_CONTRACT.md`：需要逐项核对公共 API 与禁止行为时使用。
+6. `strategies/API.md`：当前唯一公共策略合同；框架实现模块不属于稳定作者 API。
 
 ## 模块角色
 
 - `iterative_template.py`：中性、可运行的默认起点。作者在一次完整 panel DataFrame 上编写因果公式，
   batch helper 将结果投影为 panel-native 数组；它刻意不打开所有可选能力。
+- `native_feature_graph_template.py`：展示两个独立的 stock-scoped native 节点。它适合特征计算已经
+  成为主要耗时、且每个节点只读取单股完整历史的策略；Graph 只描述计算，不描述线程池、分区回填或
+  组合状态。
 - `capability_showcase.py`：完整能力展示。它实际配置类型化参数、额外字段、股票内 rolling/shift、
   市场 rank、市场 breadth、passthrough、横截面变换、TopN 优先级和 timing hook，并在代码与 metadata
   中说明引擎所有权和关闭的高级开关。
 - `template.py`、`factor_template.py`：带公式的规则/因子参考和回归夹具，均为 `REFERENCE_ONLY`。
 - `examples/`：按能力拆开的回归夹具。`minimal_momentum.py` 保留用于测试，不是 agent 的完整作者示例。
 - `guardrails.py`：固定的原始信号与排序校验边界，策略不复制、不修改。
+
+## Native Graph 使用边界
+
+先用默认模板完成一条正确的完整 panel 回测；只有 profile 明确是股票内纯计算、Panel 足够大且
+`KERNEL_THREADS=1` 与 native graph 的 raw signal/financial digest 已经 exact 一致时，才迁移
+`FEATURE_GRAPH`。常用股票内 rolling、shift、pct_change 可使用 `StandardStockKernel`；多个相关数组
+公式可以封装为 `NativeStockFeatureKernel`，但 kernel 必须只读取声明的只读输入，并返回固定顺序、固定
+dtype、与 panel 行一一对应的输出列。
+
+复合策略的推荐结构是：
+
+```text
+stock-local time-series node(s)
+    -> barrier
+same-date date/date_group node(s), when required
+    -> barrier
+compute_signals / pure signal kernel
+    -> framework selection, portfolio, broker and NAV
+```
+
+跨股票或跨日期状态不能放进 stock 节点。date 节点必须看到完整交易日截面；跨日期 rolling 必须声明
+`halo` 或使用等价的前缀状态。信号函数只能消费已经物化的特征和框架注入列，不得再次调用 feature
+builder，否则会重复计算、覆盖输入列，或改变结果所有权。
+
+## 迁移与验收
+
+1. 固定同一 Panel/PIT、配置、窗口、股票池和 execution policy，先保存迁移前 digest。
+2. 为每个节点写清 `inputs`、`outputs`、`scope`、`lookback`、`warmup`、`halo`、`backend`、
+   `deterministic` 和 `parallel_safe`；输出列只保留后续信号/市场阶段真正需要的列。
+3. 先比较 feature、market/rank、raw buy/sell 和 candidate priority；再比较 selection、orders、
+   fills、positions、cash、equity、trades 和 metrics 的 semantic digest。
+4. 结果 exact 通过后，使用相同 workload 交错测量 1 worker 与 2/4 workers 的端到端 wall、backtest
+   wall、RSS/USS/working set 和阶段耗时。`--quick` 只验证命令链，不构成性能通过。
+5. 任一 financial digest 变化、节点边界不清或 working set 退化时，回到顺序路径或修正 Graph，不能
+   通过放宽比较容差、缩短窗口或删除候选行来验收。
 
 ## 一个执行合同
 

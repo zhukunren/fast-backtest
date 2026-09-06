@@ -6,6 +6,10 @@ import pandas as pd
 from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
 from strategies.api import BaseStrategy
 from strategies.api import compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    ACCEPTANCE_OUTPUTS,
+    make_standard_ohlcv_feature_graph,
+)
 from strategies.api import PANEL_SORTED_ATTR
 
 
@@ -114,6 +118,13 @@ STRATEGY_META = {
         "dd_ratio_lock": 0.3,
     },
 }
+
+FEATURE_GRAPH = make_standard_ohlcv_feature_graph(
+    kernel_id="codex_2021_now_gap_repair_native_features",
+    output_names=ACCEPTANCE_OUTPUTS,
+    source_profile="growth",
+    range_denominator="prev_close",
+)
 
 
 STRATEGY_SEMANTICS = {
@@ -389,6 +400,7 @@ def _compute_panel_signals(
 
 class Strategy(BaseStrategy):
     STRATEGY_META = STRATEGY_META
+    FEATURE_GRAPH = FEATURE_GRAPH
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
     STRATEGY_LIMITS = STRATEGY_LIMITS

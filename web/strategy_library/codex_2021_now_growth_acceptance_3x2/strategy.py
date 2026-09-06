@@ -16,6 +16,10 @@ from strategies.api import (
     compute_feature_batch,
     compute_signal_batch,
 )
+from strategies.api import (
+    COMMON_2021_OPENING_OUTPUTS,
+    make_standard_ohlcv_feature_graph,
+)
 
 
 
@@ -211,6 +215,13 @@ STRATEGY_DESCRIPTION = {
 }
 STRATEGY_LIMITS = {}
 
+FEATURE_GRAPH = make_standard_ohlcv_feature_graph(
+    kernel_id="codex_2021_now_growth_acceptance_native_features",
+    output_names=COMMON_2021_OPENING_OUTPUTS,
+    source_profile="opening",
+    range_denominator="prev_close",
+)
+
 
 def _safe_ratio(numerator: pd.Series, denominator: pd.Series) -> pd.Series:
     ratio = numerator / denominator.replace(0.0, np.nan)
@@ -399,6 +410,7 @@ def build_board_time_ok(board_code: str) -> pd.DataFrame:
 
 class Strategy(BaseStrategy):
     STRATEGY_META = STRATEGY_META
+    FEATURE_GRAPH = FEATURE_GRAPH
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
     STRATEGY_LIMITS = STRATEGY_LIMITS

@@ -120,6 +120,16 @@ market rank、breadth 和横截面变换。关键区别是：feature 自己是�
 - allocation、broker、现金、持仓、风险和 NAV 跨交易日有状态，始终按交易日顺序执行。
 - 多策略批量回测可以在策略之间并行；不要把外层策略并行与 panel worker 盲目叠加。
 
+策略模块内部的 native 迁移遵循同一边界：先用 `iterative_template.py` 建立 Pandas/NumPy oracle，再
+用 `native_feature_graph_template.py` 或 `FeatureGraph + StandardStockKernel` 表达已经证明为纯股票内
+的热点。`NativeStockFeatureKernel` 适合把多个相关 rolling/shift/pct_change 公式合并为一次数组扫描，
+但它不是把任意 Python builder 标记成并行代码的开关。每个节点都必须返回固定列顺序、固定 dtype 和
+完整 panel 行对齐数组；无关中间列不应为了方便留在大 Panel 的长期 store 中。
+
+复合时序/横截面策略应拆成 `stock -> barrier -> date/date_group -> barrier -> signal`。股票节点不得
+直接读取别的股票或未来日期；日期节点不得被放进股票分区；signal 阶段不得回调 feature builder。需要
+历史窗口的 date 节点必须声明足够 `halo`，并验证日期块边界与完整 panel 的逐列结果一致。
+
 因此，单个策略是否从多核收益取决于各节点 wave 的工作量、panel 行数、股票/日期数量、内存和 I/O；小
 panel 或简单公式通常会被线程调度和合并开销抵消。先用 `KERNEL_THREADS=1` 固定结果，再用 2 或 4 做
 等价性和耗时对比。没有显式安全节点的阶段保持顺序。
@@ -283,6 +293,11 @@ python tools/llm_authoring_gate.py
 python tools/perf_smoke.py --quick
 python tools/verify_changed.py
 ```
+
+native 策略迁移的最小验收顺序是：固定 worker=1 记录 feature、market/rank、signal、selection 和
+financial digest；再在相同输入下比较 2/4 workers。最终验收以 semantic financial digest exact 为准，
+不能用最终净值、交易数量或 `allclose` 替代；浮点差异即使很小，也必须确认不会改变阈值、排序、成交或
+结果 artifact。
 
 ## Showcase 导航
 
