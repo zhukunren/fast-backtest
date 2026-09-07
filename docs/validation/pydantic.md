@@ -113,6 +113,12 @@ artifact contract 或外部验证的既有要求。
   排序和 next-row 边界，`ColumnStore`/`FeatureBatch`/`SignalBatch` 验证长度、dtype、列所有权和
   写保护，`QuoteStore` 验证位置与日期 lookup。`ArtifactPolicy.NONE` 不物化报告 DataFrame，`FULL`
   只在 portfolio 完成后投影；两者的财务结果必须完全一致。
+- 原生算子的数值与并行合同同样独立于 Pydantic：`tests/test_native_strategy_profiles.py` 覆盖大数值小波动、
+  缺失值、股票边界、日期分组和按需计算；`tests/test_frame_compute_contract.py` 覆盖重叠 builder 的
+  copy-on-write 隔离与异常恢复；`tests/test_plan_cache.py` 覆盖顺序、股票分区和 DAG 的特征命中/信号
+  未命中分支。数值修复必须对照独立参考算法，性能优化仍需保留固定 owner 的金融结果对照。
+  `tests/test_parallel_integration.py` 使用隔离的本地数据与输出目录，确认并行分支实际执行并比较金融
+  payload/digest；不得以执行本机 `main.py` 成功或产生 stdout 代替确定性验证。
 - 不完整必需 OHLCV 策略也不依赖 Pydantic 抽样。`panel.incomplete_ohlcv_policy=drop_warn` 是默认兼容
   模式，必须在丢弃前生成含输入/保留/丢弃行数、必需列和有界确定性样本的结构化诊断；`reject` 在任一
   不完整行上失败。全部行无效时两种模式都失败。读取结果通过 DataFrame attrs 暴露诊断，panel builder

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
+from threading import Lock
 
 import numpy as np
 import pandas as pd
@@ -31,6 +32,9 @@ from strategies.signals import coerce_signal_bool_array
 
 
 FrameBuilder = Callable[[pd.DataFrame], object]
+_BUILDER_COW_LOCK = Lock()
+_BUILDER_COW_USERS = 0
+_BUILDER_COW_ORIGINAL: object = None
 
 
 @contextmanager
@@ -43,17 +47,28 @@ def _isolated_builder_frame(source: pd.DataFrame) -> Iterator[pd.DataFrame]:
     write mode gives the builder the same isolation contract while copying
     only columns that it actually mutates.
     """
+    global _BUILDER_COW_USERS, _BUILDER_COW_ORIGINAL
+    # Pandas options are process-global. Overlapping builders must restore
+    # the original setting only after the last reader has finished.
+    enabled = True
+    with _BUILDER_COW_LOCK:
+        if _BUILDER_COW_USERS == 0:
+            try:
+                _BUILDER_COW_ORIGINAL = pd.get_option("mode.copy_on_write")
+            except (KeyError, ValueError):
+                enabled = False
+            else:
+                pd.set_option("mode.copy_on_write", True)
+        if enabled:
+            _BUILDER_COW_USERS += 1
     try:
-        pd.get_option("mode.copy_on_write")
-    except (KeyError, ValueError):
-        # Keep compatibility with pandas builds that do not expose the option.
-        yield source.copy(deep=True)
-        return
-    # The option must remain active while the builder runs.  Enabling it only
-    # while creating the shallow frame would allow a later in-place assignment
-    # to mutate the panel-backed arrays.
-    with pd.option_context("mode.copy_on_write", True):
-        yield source.copy(deep=False)
+        yield source.copy(deep=not enabled)
+    finally:
+        if enabled:
+            with _BUILDER_COW_LOCK:
+                _BUILDER_COW_USERS -= 1
+                if _BUILDER_COW_USERS == 0:
+                    pd.set_option("mode.copy_on_write", _BUILDER_COW_ORIGINAL)
 
 
 def frame_from_view(

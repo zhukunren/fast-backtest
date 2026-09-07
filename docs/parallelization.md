@@ -83,6 +83,14 @@ $env:PARALLEL_PARTITION_MAX = "32"
 Python/Pandas hook 只能作为迁移适配，稳定性能路径应使用 NumPy/Numba/native kernel；
 并行任务失败时不会用另一套回测实现重试。
 
+Pandas 公式适配器的 copy-on-write 设置由重叠 builder 共享生命周期：首个 builder 保存并开启设置，
+最后一个 builder（包括异常退出）恢复原值。锁只保护进入/退出计数，不串行执行公式；builder 自身不得
+更改全局 Pandas 选项。标准股票 kernel 与 native profile 共用线性 rolling 实现，样本标准差使用
+带补偿的 Welford 更新，保留 NaN、完整股票边界和 `ddof=1` 语义。
+
+横截面 kernel 先建立稳定日期行分组，再逐组计算，禁止每个日期重新扫描完整数组。内置通用 OHLCV
+profile 只求值声明输出及其依赖，同次调用内复用公共中间列，结束后立即释放未输出的 scratch 数组。
+
 内置 Numba/native kernel 使用持久化编译缓存，但每个新进程的首次调用仍可能承担编译成本。性能验收必须
 分别记录 cold-start 与 warm-run，短 Panel 或简单公式可能因编译、线程调度和结果合并而变慢；不能用一次
 短任务的 native 运行时间宣称整体加速。
@@ -115,6 +123,9 @@ feature/signal ndarray，且 key 必须同时绑定 immutable panel manifest、P
 日期窗口、`StrategyPlan` hash 和声明参数 hash。没有稳定 manifest identity 时不会跨运行命中；cache 有界并由
 调用方持有生命周期，不创建进程级隐式共享状态。signal 命中会直接重建当前 `ColumnStore`，不绕过 selection、
 allocation 或 portfolio execution，因此 cache 不改变金融语义。
+
+feature cache 的列名在 feature 阶段结束时冻结，不能包含随后注入的市场列或 signal score。信号缓存
+未命中而特征缓存命中时，仍完整执行市场与信号阶段；顺序、股票分区和 FeatureGraph 路径遵守同一边界。
 
 ## 为什么不按日期并行
 
@@ -162,6 +173,10 @@ python tools/profile_backtest.py --case mysql_real --stock-limit 200 --start-dat
 
 当前 `--quick` 只验证命令链。正式性能验收必须绑定同一 Panel/PIT identity、配置、策略集合和候选 SHA，
 并同时比较 wall-clock 与资源使用，不得通过缩小 workload 或更新 baseline 达标。
+
+根策略库与 Web 目录是不同源码 owner；性能样本必须覆盖实际运行的 owner 和执行计划，不能使用根目录
+Pandas 策略的计时替代 Web FeatureGraph 策略验收。worker 请求值也不能替代实际启用并行的记录；内存
+预算降为顺序的样本只说明顺序路径的耗时。
 
 策略内部迁移时，推荐先保留 Pandas/NumPy hook 作为 correctness oracle，再把已确认的热点封装为
 `FeatureGraph` 节点。`StandardStockKernel` 适合单一常用算子，`NativeStockFeatureKernel` 适合把多个

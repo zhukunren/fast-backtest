@@ -223,7 +223,7 @@ def execute_panel_plan(
             profile_timing=profile_timing,
             timings=timings,
         ).execute(panel)
-        return result.column_store, result.buy_raw, result.sell_raw, result.column_store.names
+        return result.column_store, result.buy_raw, result.sell_raw, result.feature_names
 
     from .engine_batch_parallel_support import (
         _LARGE_PANEL_ROW_THRESHOLD,
@@ -329,7 +329,7 @@ def execute_panel_plan(
             profile_timing=profile_timing,
             timings=timings,
         ).execute(panel)
-        return result.column_store, result.buy_raw, result.sell_raw, result.column_store.names
+        return result.column_store, result.buy_raw, result.sell_raw, result.feature_names
     if use_feature_parallel:
         partition_count = _resolve_partition_count(effective_threads, stock_count, cfg=cfg)
         partitions = _partition_panel_by_stock_ranges(panel, partition_count)
@@ -365,7 +365,6 @@ def execute_panel_plan(
             )
             merge_started = time.perf_counter()
             column_store = _merge_stock_feature_partition_results(panel, feature_results)
-            feature_names = column_store.names
             _record_stage(
                 timings,
                 enabled=profile_timing,
@@ -378,7 +377,6 @@ def execute_panel_plan(
                 f"特征列数={len(column_store.names)}"
             )
         else:
-            feature_names = ()
             column_store = None
         executor_runner = DecisionProgramExecutor(
             descriptor=descriptor,
@@ -396,7 +394,7 @@ def execute_panel_plan(
             else executor_runner.execute_signal_stage(panel, column_store)
         )
         column_store, buy_raw, sell_raw = result.column_store, result.buy_raw, result.sell_raw
-    return column_store, buy_raw, sell_raw, feature_names
+    return column_store, buy_raw, sell_raw, result.feature_names
 
 
 def build_backtest_universe_df(*, cfg) -> pd.DataFrame:

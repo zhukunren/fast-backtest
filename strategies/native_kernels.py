@@ -30,9 +30,14 @@ _BINARY_OPERATION_CODES = {
 
 def _build_numba_unary():
     from numba import njit
+    from .native_rolling import build_numba_rolling
+
+    rolling = build_numba_rolling()
 
     @njit(nogil=True, cache=True)
     def unary(values, stock_ids, operation, periods, window, min_periods):
+        if operation >= 2:
+            return rolling(values, stock_ids, window, min_periods, operation - 2)
         output = np.full(values.shape[0], np.nan, dtype=np.float64)
         for row in range(values.shape[0]):
             source = row - periods
@@ -42,27 +47,6 @@ def _build_numba_unary():
             elif operation == 1:
                 if source >= 0 and stock_ids[source] == stock_ids[row] and values[source] != 0.0:
                     output[row] = values[row] / values[source] - 1.0
-            else:
-                left = max(0, row - window + 1)
-                count = 0
-                total = 0.0
-                total_square = 0.0
-                for source in range(left, row + 1):
-                    if stock_ids[source] != stock_ids[row]:
-                        continue
-                    value = values[source]
-                    if not np.isfinite(value):
-                        continue
-                    count += 1
-                    total += value
-                    total_square += value * value
-                if count >= min_periods:
-                    mean = total / count
-                    if operation == 2:
-                        output[row] = mean
-                    elif count > 1:
-                        variance = (total_square - count * mean * mean) / (count - 1)
-                        output[row] = math.sqrt(max(0.0, variance))
         return output
 
     return unary
@@ -125,6 +109,24 @@ def _date_groups(date_rows: np.ndarray, groups: np.ndarray | None) -> tuple[np.n
         date_rows[values == group]
         for group in dict.fromkeys(values.tolist())
     )
+
+
+def _date_row_groups(date_ids: np.ndarray):
+    """Visit each date once, preserving input order within its cross-section."""
+    if not len(date_ids):
+        return
+    order = (
+        np.argsort(date_ids, kind="stable")
+        if np.any(date_ids[1:] < date_ids[:-1])
+        else np.arange(len(date_ids), dtype=np.int64)
+    )
+    ordered_ids = date_ids[order]
+    boundaries = np.concatenate((
+        np.asarray([0]), np.flatnonzero(ordered_ids[1:] != ordered_ids[:-1]) + 1,
+        np.asarray([len(order)]),
+    ))
+    for start, stop in zip(boundaries[:-1], boundaries[1:], strict=True):
+        yield int(ordered_ids[start]), order[start:stop]
 
 
 def _rank_values(
@@ -215,7 +217,7 @@ class StandardStockKernel:
     @property
     def source_hash(self) -> str:
         return _implementation_hash(
-            "standard-stock-kernel-v1",
+            "standard-stock-kernel-v2",
             self.operation,
             self.input_names,
             self.output_name,
@@ -258,17 +260,12 @@ class StandardStockKernel:
                 else:
                     output = np.divide(first, second, out=output, where=second != 0)
         else:
-            for start, stop in zip(starts, stops, strict=True):
-                left, right = int(start), int(stop)
-                for row in range(left, right):
-                    window = first[max(left, row - self.window + 1) : row + 1]
-                    valid = window[np.isfinite(window)]
-                    if len(valid) >= int(self.min_periods):
-                        output[row] = (
-                            float(np.mean(valid))
-                            if self.operation == "rolling_mean"
-                            else float(np.std(valid, ddof=1))
-                        )
+            from .native_feature_runtime import _fallback_rolling
+
+            output = _fallback_rolling(
+                first, stock_ids, self.window, int(self.min_periods),
+                0 if self.operation == "rolling_mean" else 1,
+            )
         return np.asarray(output, dtype=np.float64)
 
     def execute(self, panel: PanelView) -> FeatureBatch:
@@ -356,8 +353,7 @@ class StandardDateKernel:
             else None
         )
         output = np.full(panel.row_count, np.nan, dtype=np.float64)
-        for date_id in np.unique(date_ids):
-            date_rows = np.flatnonzero(date_ids == date_id)
+        for _date_id, date_rows in _date_row_groups(date_ids):
             for rows in _date_groups(date_rows, groups):
                 sample = values[rows]
                 valid = np.isfinite(sample)

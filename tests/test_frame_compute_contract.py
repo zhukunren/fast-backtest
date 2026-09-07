@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 
 import numpy as np
 import pandas as pd
@@ -8,10 +10,49 @@ import pytest
 
 from backtest.panel_native import ColumnStore, PanelView, PricePanel
 from core.exceptions import StrategyError
-from strategies.frame_compute import compute_feature_batch, compute_signal_batch
+from strategies.frame_compute import _isolated_builder_frame, compute_feature_batch, compute_signal_batch
 
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.mark.parametrize("initial", [False, True])
+def test_overlapping_builders_keep_isolation_until_last_exit(initial: bool) -> None:
+    first_in, second_in, first_out = Event(), Event(), Event()
+    source = pd.DataFrame({"value": [1.0, 2.0]})
+
+    def first() -> None:
+        with _isolated_builder_frame(source):
+            first_in.set()
+            assert second_in.wait(5)
+        first_out.set()
+
+    def second() -> None:
+        assert first_in.wait(5)
+        with _isolated_builder_frame(source) as isolated:
+            second_in.set()
+            assert first_out.wait(5)
+            assert pd.get_option("mode.copy_on_write") is True
+            isolated.loc[0, "value"] = 99.0
+            assert source.loc[0, "value"] == 1.0
+
+    with pd.option_context("mode.copy_on_write", initial):
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            futures = [executor.submit(first), executor.submit(second)]
+            for future in futures:
+                future.result(timeout=10)
+        assert pd.get_option("mode.copy_on_write") is initial
+
+
+def test_nested_builder_exception_restores_copy_on_write() -> None:
+    source = pd.DataFrame({"value": [1.0]})
+    with pd.option_context("mode.copy_on_write", False):
+        with _isolated_builder_frame(source):
+            with pytest.raises(RuntimeError, match="builder failure"):
+                with _isolated_builder_frame(source):
+                    raise RuntimeError("builder failure")
+            assert pd.get_option("mode.copy_on_write") is True
+        assert pd.get_option("mode.copy_on_write") is False
 
 
 def _frame() -> pd.DataFrame:

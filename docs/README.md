@@ -30,7 +30,7 @@ Last verified: 2026-09-07
 - `docs/full/public_release.md` - V1 完整功能公共发行版的范围、安装、数据、Web 安全和发布验证。
 - `docs/full/public_readme_zh.md` - 公共仓库根目录 `README_CN.md` 的中文安装、运行和边界说明。
 - `docs/handbook.md` - V1 panel/single/fixed-rebalance 唯一运行合同、配置、交易语义、缓存、Web 和验证手册。
-- `docs/parallelization.md` - 多核并行化指南：股票特征分区、完整 panel 信号、配置边界、worker 生命周期、使用建议和性能优化提示。
+- `docs/parallelization.md` - 多核并行化指南：股票特征分区、稳定 rolling、日期分组、按需特征、Pandas 并发隔离、缓存阶段边界和实际 owner 性能验收。
 - `strategies/templates/native_feature_graph_template.py` - 可运行的 native FeatureGraph 参考模板：股票内节点、barrier、输出契约和 signal 消费边界。
 - `docs/architecture/SINGLE_BACKTEST_PARALLEL_DAG_REFACTOR_PLAN_2026-09-05.md` - 单次回测多核加速活动计划：节点级 Feature DAG、时序/横截面/信号并行波次、交易状态串行、27 个 Web owner 精简验收和最终全量门禁。
 

@@ -19,6 +19,7 @@ class DecisionProgramExecutionResult:
     column_store: ColumnStore
     buy_raw: np.ndarray
     sell_raw: np.ndarray
+    feature_names: tuple[str, ...]
 
 
 class DecisionProgramExecutor:
@@ -154,6 +155,7 @@ class DecisionProgramExecutor:
             raise DataValidationError("decision program execution requires a sealed PricePanel")
         if store is None:
             raise DataValidationError("decision program signal stage requires a ColumnStore")
+        feature_names = store.names
         panel_view = PanelView(panel, store)
         cross_section_started = time.perf_counter()
 
@@ -224,6 +226,7 @@ class DecisionProgramExecutor:
             column_store=store,
             buy_raw=buy_raw,
             sell_raw=sell_raw,
+            feature_names=feature_names,
         )
 
     def execute(self, panel: PricePanel) -> DecisionProgramExecutionResult:
