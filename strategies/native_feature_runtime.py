@@ -13,6 +13,7 @@ from core.exceptions import DataValidationError
 from core.panel_contracts import FeatureBatch
 from core.panel_native import PanelView
 from .feature_graph import FeatureGraph
+from .native_rolling import build_numba_rolling
 
 
 _NUMBA_LOCK = Lock()
@@ -22,7 +23,7 @@ _NUMBA_OPS: tuple[object, ...] | None = None
 def _build_numba_shift() -> object:
     from numba import njit
 
-    @njit(nogil=True, cache=False)
+    @njit(nogil=True, cache=True)
     def shift(values, stock_ids, periods):
         output = np.full(values.shape[0], np.nan, dtype=np.float64)
         if periods < 0:
@@ -36,53 +37,13 @@ def _build_numba_shift() -> object:
 
 
 def _build_numba_rolling() -> object:
-    from numba import njit
-
-    @njit(nogil=True, cache=False)
-    def rolling(values, stock_ids, window, min_periods, mode):
-        output = np.full(values.shape[0], np.nan, dtype=np.float64)
-        for row in range(values.shape[0]):
-            left = max(0, row - window + 1)
-            count = 0
-            total = 0.0
-            total_square = 0.0
-            minimum = math.inf
-            maximum = -math.inf
-            for source in range(left, row + 1):
-                if stock_ids[source] != stock_ids[row]:
-                    continue
-                value = values[source]
-                if not np.isfinite(value):
-                    continue
-                count += 1
-                total += value
-                total_square += value * value
-                if value < minimum:
-                    minimum = value
-                if value > maximum:
-                    maximum = value
-            if count < min_periods:
-                continue
-            if mode == 0:
-                output[row] = total / count
-            elif mode == 1:
-                if count > 1:
-                    variance = (total_square - count * (total / count) ** 2) / (count - 1)
-                    output[row] = math.sqrt(max(0.0, variance))
-            elif mode == 2:
-                output[row] = total
-            elif mode == 3:
-                output[row] = minimum
-            else:
-                output[row] = maximum
-        return output
-    return rolling
+    return build_numba_rolling()
 
 
 def _build_numba_ema() -> object:
     from numba import njit
 
-    @njit(nogil=True, cache=False)
+    @njit(nogil=True, cache=True)
     def ema(values, stock_ids, span, min_periods):
         output = np.full(values.shape[0], np.nan, dtype=np.float64)
         alpha = 2.0 / (span + 1.0)

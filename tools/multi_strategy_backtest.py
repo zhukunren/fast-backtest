@@ -868,6 +868,65 @@ def run_one(
 
 _ACTIVE_CHILD_PROCESSES: set[object] = set()
 
+_OUTER_PARENT_MEMORY_RESERVE_BYTES = 1 * 1024**3
+_OUTER_WORKER_MEMORY_RESERVE_BYTES = 2 * 1024**3
+
+
+def _available_memory_bytes() -> int | None:
+    """Return available memory without making psutil a module import requirement."""
+    try:
+        import psutil
+
+        return max(0, int(psutil.virtual_memory().available))
+    except Exception:
+        return None
+
+
+def _resolve_outer_worker_budget(
+    requested_workers: int,
+    target_count: int,
+) -> tuple[int, str | None]:
+    """Bound independent strategy processes by the host memory budget.
+
+    Each child reads and seals its own Panel.  CPU count alone is therefore a
+    poor upper bound: ``--workers -1`` can otherwise create one full Panel per
+    logical core.  The explicit environment override is useful for machines
+    whose strategies have a measured memory footprint different from the
+    conservative default.
+    """
+    from core import resolve_worker_count
+
+    requested = min(
+        resolve_worker_count(requested_workers, default=1),
+        max(1, int(target_count)),
+    )
+    if requested <= 1:
+        return requested, None
+
+    reserve_raw = os.environ.get("OUTER_WORKER_MEMORY_RESERVE_MB", "2048")
+    try:
+        reserve_mb = int(reserve_raw)
+    except (TypeError, ValueError):
+        reserve_mb = 2048
+    if reserve_mb < 256:
+        reserve_mb = 256
+    worker_reserve = reserve_mb * 1024**2
+
+    available = _available_memory_bytes()
+    if available is None:
+        return 1, "无法读取可用内存，外层策略进程已降为顺序执行"
+
+    safe = (available - _OUTER_PARENT_MEMORY_RESERVE_BYTES) // worker_reserve
+    safe = max(1, int(safe))
+    effective = min(requested, safe)
+    if effective < requested:
+        return effective, (
+            f"按可用内存将外层策略进程从 {requested} 限制为 {effective} "
+            f"(available_mb={available // 1024**2}, "
+            f"worker_reserve_mb={reserve_mb})"
+        )
+    return requested, None
+
 
 def _child_creation_kwargs() -> dict[str, object]:
     if os.name == "nt":
@@ -1214,8 +1273,6 @@ def _run_strategy_targets_parallel(
     outer_workers: int,
 ) -> list[StrategyResult]:
     """Run bounded child processes directly from the main-process supervisor."""
-    from core import resolve_worker_count
-
     results: list[StrategyResult] = []
 
     def run_single(module: str) -> StrategyResult:
@@ -1229,10 +1286,12 @@ def _run_strategy_targets_parallel(
             child_kernel_threads=1,
         )
 
-    effective_workers = min(
-        resolve_worker_count(outer_workers, default=1),
-        max(1, len(targets)),
+    effective_workers, budget_reason = _resolve_outer_worker_budget(
+        outer_workers,
+        len(targets),
     )
+    if budget_reason:
+        print(f"[INFO] {budget_reason}")
     pending: dict[Future[StrategyResult], tuple[int, str]] = {}
     next_target = 0
 

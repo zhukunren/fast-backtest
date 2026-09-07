@@ -25,7 +25,9 @@ V1 只有两个并行层次，且一次运行只启用一个主并行轴：
 - 子进程完成后立即写入 `summary.csv` 和 `checkpoint.json`；
 - Windows 使用 `taskkill /PID <pid> /T /F`，POSIX 使用独立进程组；
 - 主进程持有全部活动子进程句柄，Ctrl+C 可以统一清理；
-- 子进程内强制 `KERNEL_THREADS=1`，不与 Panel 线程池嵌套。
+- 子进程内强制 `KERNEL_THREADS=1`，不与 Panel 线程池嵌套；
+- 外层 worker 默认按每个子进程预留 2 GiB、主进程预留 1 GiB 的内存预算收敛；
+  可用 `OUTER_WORKER_MEMORY_RESERVE_MB` 覆盖单个子进程预留值，无法读取内存时降为顺序执行。
 
 ```powershell
 python tools/multi_strategy_backtest.py --n-jobs 4
