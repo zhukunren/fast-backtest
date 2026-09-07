@@ -206,10 +206,10 @@ evaluation = FactorEvaluationSpec(
 definition = FactorDefinition(
     objective_horizon=5,
     qualification_thresholds={
-        "mean_ic": 0.02,           # IC >= 2%
-        "ic_ir": 0.5,              # IR >= 0.5
-        "coverage": 0.8,           # 覆盖率 >= 80%
-        "positive_ic_ratio": 0.55, # 正IC比例 >= 55%
+        "min_mean_rank_ic": 0.02,   # Rank IC > 2%
+        "min_rank_ic_ir": 0.5,      # Rank IC IR > 0.5
+        "min_coverage": 0.8,        # 覆盖率 > 80%
+        "min_mean_long_short": 0.01,
     },
     qualification_comparison="strict",
 )

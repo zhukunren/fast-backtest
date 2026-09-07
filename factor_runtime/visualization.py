@@ -199,7 +199,15 @@ def _plot_layer_returns_heatmap_figure(
 
     # Build data matrix: rows = dates, columns = layers
     dates_set = sorted(set(r["trade_date"] for r in layer_records))
-    layers_set = sorted(set(r["quantile"] for r in layer_records))
+    layers_set = sorted(
+        {
+            r.get("layer", r.get("quantile"))
+            for r in layer_records
+            if r.get("layer", r.get("quantile")) is not None
+        }
+    )
+    if not layers_set:
+        raise ValueError(f"Layer records have no layer/quantile field for horizon {horizon}")
 
     # Create matrix
     matrix = np.full((len(dates_set), len(layers_set)), np.nan)
@@ -208,8 +216,18 @@ def _plot_layer_returns_heatmap_figure(
 
     for record in layer_records:
         i = date_to_idx[record["trade_date"]]
-        j = layer_to_idx[record["quantile"]]
-        matrix[i, j] = record.get("forward_return", record.get("mean_return", np.nan))
+        layer = record.get("layer", record.get("quantile"))
+        if layer not in layer_to_idx:
+            continue
+        j = layer_to_idx[layer]
+        matrix[i, j] = record.get(
+            "equal_weight_return",
+            record.get("forward_return", record.get("mean_return", np.nan)),
+        )
+
+    finite = matrix[np.isfinite(matrix)]
+    scale = float(np.nanpercentile(np.abs(finite), 95)) if len(finite) else 1.0
+    scale = max(scale, 1e-12)
 
     # Create figure
     fig, ax = plt.subplots(figsize=figsize)
@@ -220,8 +238,8 @@ def _plot_layer_returns_heatmap_figure(
         aspect="auto",
         cmap="RdYlGn",
         interpolation="nearest",
-        vmin=-np.nanpercentile(np.abs(matrix), 95),
-        vmax=np.nanpercentile(np.abs(matrix), 95),
+        vmin=-scale,
+        vmax=scale,
     )
 
     # Colorbar

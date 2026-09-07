@@ -136,14 +136,13 @@ def build_factor():
         warmup=0,
     )
 
-    # Factor value: Negative RSI for mean reversion (buy oversold)
-    # Lower RSI (oversold) -> higher factor value after negation
+    # Keep raw RSI and let FactorDefinition.direction=-1 select low RSI.
     factor_value = graph.add(
-        "multiply_scalar",
+        "identity",
         (rsi,),
         output_name="factor_value",
         node_id="factor_value",
-        params={"scalar": -1.0},
+        params={},
         lookback=0,
         warmup=0,
     )
@@ -174,9 +173,9 @@ def build_factor():
         direction=-1,  # Buy oversold (low RSI = high factor value)
         qualification_comparison="strict",
         qualification_thresholds={
-            "mean_ic": 0.02,
-            "ic_ir": 0.5,
-            "coverage": 0.8,
+            "min_mean_rank_ic": 0.02,
+            "min_rank_ic_ir": 0.5,
+            "min_coverage": 0.8,
         },
         preprocessing=("winsorize",),  # Handle outliers
     )

@@ -27,7 +27,11 @@ class _FactorRouteHandlers:
         self.authorize_admin = authorize_admin
 
     def catalog(self):
-        return jsonify(self.library.catalog())
+        payload = self.library.catalog()
+        payload["capabilities"] = {
+            "evaluation": self.authorize_run is None,
+        }
+        return jsonify(payload)
 
     def health(self):
         return jsonify(self.library.health_all())

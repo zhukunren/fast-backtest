@@ -39,9 +39,13 @@ class FactorEvaluationSpec:
             raise ValueError("factor evaluation quantiles must be at least 2")
         if int(self.minimum_breadth) < 2:
             raise ValueError("factor evaluation minimum_breadth must be at least 2")
+        tie_policy = str(self.tie_policy).strip().casefold()
+        if tie_policy != "average_rank_stable_bucket":
+            raise ValueError(f"unsupported factor tie_policy: {self.tie_policy}")
         object.__setattr__(self, "horizons", horizons)
         object.__setattr__(self, "quantiles", int(self.quantiles))
         object.__setattr__(self, "minimum_breadth", int(self.minimum_breadth))
+        object.__setattr__(self, "tie_policy", tie_policy)
         object.__setattr__(self, "availability_fields", tuple(sorted(set(self.availability_fields), key=str.casefold)))
 
     def to_dict(self) -> dict[str, Any]:
@@ -53,6 +57,15 @@ class FactorEvaluationSpec:
             "availability_fields": list(self.availability_fields),
             "metric_schema_version": self.metric_schema_version,
         }
+
+    @classmethod
+    def from_dict(cls, payload: Mapping[str, Any]) -> "FactorEvaluationSpec":
+        if not isinstance(payload, Mapping):
+            raise TypeError("factor evaluation payload must be a mapping")
+        values = dict(payload)
+        values["horizons"] = tuple(values.get("horizons", (1,)))
+        values["availability_fields"] = tuple(values.get("availability_fields", ()))
+        return cls(**values)
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,6 +175,38 @@ class FactorDefinition:
     def identity_hash(self) -> str:
         return stable_hash(self.to_dict())
 
+    @classmethod
+    def from_dict(cls, payload: Mapping[str, Any]) -> "FactorDefinition":
+        if not isinstance(payload, Mapping):
+            raise TypeError("factor definition payload must be a mapping")
+        primary_payload = payload.get("primary")
+        if not isinstance(primary_payload, Mapping):
+            raise ValueError("factor definition primary is required")
+        evaluation_payload = payload.get("evaluation")
+        if not isinstance(evaluation_payload, Mapping):
+            raise ValueError("factor definition evaluation is required")
+        exposure_payload = payload.get("exposure_refs", ())
+        if not isinstance(exposure_payload, (list, tuple)):
+            raise ValueError("factor definition exposure_refs must be a list")
+
+        def _feature_ref(value: Mapping[str, Any]) -> FeatureRef:
+            return FeatureRef(
+                name=str(value.get("name") or ""),
+                node_id=str(value.get("node_id") or ""),
+                dtype=str(value.get("dtype") or "float64"),
+            )
+
+        values = dict(payload)
+        values["primary"] = _feature_ref(primary_payload)
+        values["exposure_refs"] = tuple(
+            _feature_ref(item) for item in exposure_payload if isinstance(item, Mapping)
+        )
+        values["evaluation"] = FactorEvaluationSpec.from_dict(evaluation_payload)
+        values.pop("name", None)
+        values["name"] = str(payload.get("name") or "")
+        values.pop("schema_version", None)
+        return cls(**values)
+
 
 @dataclass(frozen=True, slots=True)
 class FactorMetrics:
@@ -190,6 +235,23 @@ class FactorMetrics:
             "positive_ic_ratio": self.positive_ic_ratio,
         }
 
+    @classmethod
+    def from_dict(cls, payload: Mapping[str, Any]) -> "FactorMetrics":
+        if not isinstance(payload, Mapping):
+            raise TypeError("factor metrics payload must be a mapping")
+        return cls(
+            horizon=int(payload["horizon"]),
+            mean_ic=payload.get("mean_ic"),
+            mean_rank_ic=payload.get("mean_rank_ic"),
+            ic_ir=payload.get("ic_ir"),
+            rank_ic_ir=payload.get("rank_ic_ir"),
+            mean_long_short=payload.get("mean_long_short"),
+            valid_dates=int(payload.get("valid_dates", 0)),
+            total_dates=int(payload.get("total_dates", 0)),
+            coverage=float(payload.get("coverage", 0.0)),
+            positive_ic_ratio=payload.get("positive_ic_ratio"),
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class FactorRunResult:
@@ -200,6 +262,7 @@ class FactorRunResult:
     layer_records: tuple[Mapping[str, Any], ...]
     causality: Mapping[str, Any]
     exposure_report: Mapping[str, Any]
+    factor_records: tuple[Mapping[str, Any], ...] = ()
     classification: str = "Diagnostic"
     invalid_reasons: tuple[str, ...] = ()
 
@@ -209,6 +272,7 @@ class FactorRunResult:
         object.__setattr__(self, "metrics", tuple(self.metrics))
         object.__setattr__(self, "daily_records", tuple(dict(item) for item in self.daily_records))
         object.__setattr__(self, "layer_records", tuple(dict(item) for item in self.layer_records))
+        object.__setattr__(self, "factor_records", tuple(dict(item) for item in self.factor_records))
         object.__setattr__(self, "causality", _freeze(self.causality))
         object.__setattr__(self, "exposure_report", _freeze(self.exposure_report))
         object.__setattr__(self, "invalid_reasons", tuple(str(item) for item in self.invalid_reasons))
@@ -236,10 +300,35 @@ class FactorRunResult:
             "metrics": [metric.to_dict() for metric in self.metrics],
             "daily_records": list(self.daily_records),
             "layer_records": list(self.layer_records),
+            "factor_records": list(self.factor_records),
             "causality": self.causality,
             "exposure_report": self.exposure_report,
             "invalid_reasons": list(self.invalid_reasons),
         }
+
+    @classmethod
+    def from_dict(cls, payload: Mapping[str, Any]) -> "FactorRunResult":
+        if not isinstance(payload, Mapping):
+            raise TypeError("factor run result payload must be a mapping")
+        if not isinstance(payload.get("run_contract"), Mapping):
+            raise ValueError("factor run result run_contract is required")
+        if not isinstance(payload.get("factor_definition"), Mapping):
+            raise ValueError("factor run result factor_definition is required")
+        metric_payload = payload.get("metrics", ())
+        if isinstance(metric_payload, Mapping):
+            metric_payload = metric_payload.get("metrics", ())
+        return cls(
+            run_contract=RunContract.from_mapping(payload["run_contract"]),
+            factor_definition=FactorDefinition.from_dict(payload["factor_definition"]),
+            metrics=tuple(FactorMetrics.from_dict(item) for item in metric_payload if isinstance(item, Mapping)),
+            daily_records=tuple(payload.get("daily_records", ())),
+            layer_records=tuple(payload.get("layer_records", ())),
+            factor_records=tuple(payload.get("factor_records", ())),
+            causality=payload.get("causality", {}),
+            exposure_report=payload.get("exposure_report", {}),
+            classification=str(payload.get("classification") or "Diagnostic"),
+            invalid_reasons=tuple(payload.get("invalid_reasons", ())),
+        )
 
 
 __all__ = [

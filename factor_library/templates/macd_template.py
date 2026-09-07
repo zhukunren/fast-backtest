@@ -129,9 +129,9 @@ def build_factor():
         direction=1,  # Buy positive MACD histogram
         qualification_comparison="strict",
         qualification_thresholds={
-            "mean_ic": 0.02,
-            "ic_ir": 0.5,
-            "coverage": 0.8,
+            "min_mean_rank_ic": 0.02,
+            "min_rank_ic_ir": 0.5,
+            "min_coverage": 0.8,
         },
         preprocessing=("winsorize", "zscore"),  # Normalize across stocks
     )

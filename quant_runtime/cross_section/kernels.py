@@ -132,8 +132,8 @@ def neutralize(
     weights: np.ndarray | None = None,
     groups: np.ndarray | None = None,
 ) -> NeutralizationResult:
-    if rank_deficiency not in {"nan", "allow"}:
-        raise ContractError("rank_deficiency must be nan or allow")
+    if rank_deficiency not in {"nan", "zero", "allow"}:
+        raise ContractError("rank_deficiency must be nan, zero, or allow")
     source = np.asarray(values, dtype=float)
     matrix = np.asarray(exposures, dtype=float)
     if matrix.ndim != 2 or matrix.shape[0] != len(source):
@@ -176,6 +176,10 @@ def neutralize(
             rank = int(np.linalg.matrix_rank(x))
             date_diag["rank"] = max(int(date_diag["rank"]), rank)
             if rank < x.shape[1] and rank_deficiency == "nan":
+                continue
+            if rank < x.shape[1] and rank_deficiency == "zero":
+                residual[group_rows] = 0.0
+                date_diag["status"] = "zero_rank_deficiency"
                 continue
             try:
                 condition = float(np.linalg.cond(x))

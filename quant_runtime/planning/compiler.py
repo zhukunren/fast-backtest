@@ -6,6 +6,7 @@ from core.research_identity import stable_hash
 
 from ..exceptions import CausalityError, ContractError
 from ..features.graph import FeatureGraph, FeatureNodeSpec
+from ..features.kernels import SUPPORTED_STANDARD_OPERATIONS
 from ..stores import BaseRef, FeatureRef, LabelRef
 from .execution_plan import CompiledFeaturePlan
 from .memory_plan import MemoryPlan
@@ -25,6 +26,8 @@ class FeatureCompiler:
         dependencies: dict[str, set[str]] = {node.node_id: set() for node in nodes}
         dependents: dict[str, set[str]] = {node.node_id: set() for node in nodes}
         for node in nodes:
+            if node.custom_kernel is None and node.operation_id not in SUPPORTED_STANDARD_OPERATIONS:
+                raise ContractError(f"unsupported standard feature operation: {node.operation_id}")
             for ref in node.inputs:
                 if isinstance(ref, LabelRef):
                     raise CausalityError("FeatureCompiler rejects LabelRef inputs")

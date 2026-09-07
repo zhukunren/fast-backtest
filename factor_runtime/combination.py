@@ -1,7 +1,7 @@
 """Factor combination and orthogonalization tools."""
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
@@ -14,7 +14,7 @@ def combine_factors_weighted(
     weights: list[float] | None = None,
     *,
     name: str = "combined_factor",
-) -> dict[str, pd.DataFrame]:
+) -> dict[str, Any]:
     """Combine multiple factors with specified weights.
 
     Args:
@@ -34,27 +34,69 @@ def combine_factors_weighted(
     if len(weights) != len(results):
         raise ValueError(f"Number of weights ({len(weights)}) must match number of factors ({len(results)})")
 
-    # Normalize weights
-    total_weight = sum(weights)
+    numeric_weights = [float(weight) for weight in weights]
+    if not all(np.isfinite(weight) for weight in numeric_weights):
+        raise ValueError("weights must be finite")
+    total_weight = sum(numeric_weights)
+    if total_weight == 0:
+        raise ValueError("weights must not sum to zero")
+    if len({result.factor_definition.name for result in results}) != len(results):
+        raise ValueError("factor names must be unique")
     weights = [w / total_weight for w in weights]
 
-    # Extract factor values from daily records
-    # This is simplified - in practice you'd need access to raw factor values
-    print(f"Combined factor '{name}' created with weights:")
+    missing_records = [
+        result.factor_definition.name for result in results if not result.factor_records
+    ]
+    if missing_records:
+        return {
+            "name": name,
+            "weights": dict(zip([r.factor_definition.name for r in results], weights)),
+            "records": [],
+            "row_count": 0,
+            "status": "invalid",
+            "diagnostic": (
+                "raw stock-date factor_records are required; re-evaluate factors before combining: "
+                + ", ".join(missing_records)
+            ),
+        }
+
+    frames: list[pd.Series] = []
     for result, weight in zip(results, weights):
-        print(f"  {result.factor_definition.name}: {weight:.4f}")
+        if not result.factor_records:
+            raise ValueError(
+                f"factor {result.factor_definition.name} has no stock-date factor_records; re-evaluate it"
+            )
+        frame = pd.DataFrame(result.factor_records)
+        required = {"trade_date", "stock_code", "value"}
+        if not required.issubset(frame.columns):
+            raise ValueError(f"factor {result.factor_definition.name} factor_records are incomplete")
+        frame = frame.loc[:, ["trade_date", "stock_code", "value"]].copy()
+        frame["trade_date"] = frame["trade_date"].astype(str)
+        frame["stock_code"] = frame["stock_code"].astype(str)
+        frame["value"] = pd.to_numeric(frame["value"], errors="coerce")
+        frame = frame.dropna(subset=["value"]).set_index(["trade_date", "stock_code"])
+        frames.append(frame["value"].rename(result.factor_definition.name) * float(weight))
+    aligned = pd.concat(frames, axis=1, join="inner").dropna()
+    if aligned.empty:
+        raise ValueError("factors have no common finite stock-date rows")
+    combined = aligned.sum(axis=1)
+    records = [
+        {"trade_date": index[0], "stock_code": index[1], "value": float(value)}
+        for index, value in combined.items()
+    ]
 
     return {
         "name": name,
         "weights": dict(zip([r.factor_definition.name for r in results], weights)),
-        "note": "Full implementation requires access to raw factor values per stock-date",
+        "records": records,
+        "row_count": len(records),
     }
 
 
 def orthogonalize_factors(
     results: list[FactorRunResult],
     method: Literal["gram_schmidt", "pca"] = "gram_schmidt",
-) -> dict[str, any]:
+) -> dict[str, Any]:
     """Orthogonalize factors to remove redundancy.
 
     Args:
@@ -67,36 +109,79 @@ def orthogonalize_factors(
     if len(results) < 2:
         raise ValueError("Need at least 2 factors to orthogonalize")
 
-    factor_names = [r.factor_definition.name for r in results]
+    if method not in {"gram_schmidt", "pca"}:
+        raise ValueError(f"Unknown method: {method}")
 
-    print(f"Orthogonalizing {len(results)} factors using {method}:")
-    for name in factor_names:
-        print(f"  - {name}")
+    factor_names = [result.factor_definition.name for result in results]
+    missing_records = [name for name, result in zip(factor_names, results) if not result.factor_records]
+    if missing_records:
+        return {
+            "method": method,
+            "factors": factor_names,
+            "records": [],
+            "row_count": 0,
+            "status": "invalid",
+            "diagnostic": (
+                "raw stock-date factor_records are required; re-evaluate factors before orthogonalizing: "
+                + ", ".join(missing_records)
+            ),
+        }
+    frames: list[pd.Series] = []
+    for result in results:
+        if not result.factor_records:
+            raise ValueError(
+                f"factor {result.factor_definition.name} has no stock-date factor_records; re-evaluate it"
+            )
+        frame = pd.DataFrame(result.factor_records)
+        required = {"trade_date", "stock_code", "value"}
+        if not required.issubset(frame.columns):
+            raise ValueError(f"factor {result.factor_definition.name} factor_records are incomplete")
+        frame["value"] = pd.to_numeric(frame["value"], errors="coerce")
+        frame = frame.dropna(subset=["value"]).set_index(["trade_date", "stock_code"])
+        frames.append(frame["value"].rename(result.factor_definition.name))
+    aligned = pd.concat(frames, axis=1, join="inner").dropna()
+    if aligned.empty:
+        raise ValueError("factors have no common finite stock-date rows")
+    matrix = aligned.to_numpy(dtype=float)
+    centered = matrix - matrix.mean(axis=0, keepdims=True)
 
     if method == "gram_schmidt":
-        return {
-            "method": "gram_schmidt",
-            "factors": factor_names,
-            "note": "Full implementation requires access to raw factor values per stock-date",
-            "steps": [
-                "1. Align factors on common stock-date index",
-                "2. Apply Gram-Schmidt process",
-                "3. Return orthogonalized factor vectors",
-            ],
-        }
-    elif method == "pca":
-        return {
-            "method": "pca",
-            "factors": factor_names,
-            "note": "Full implementation requires access to raw factor values per stock-date",
-            "steps": [
-                "1. Align factors on common stock-date index",
-                "2. Compute PCA on factor matrix",
-                "3. Return principal components as orthogonal factors",
-            ],
-        }
+        components: list[np.ndarray] = []
+        for index in range(centered.shape[1]):
+            vector = centered[:, index].copy()
+            for component in components:
+                vector -= float(np.dot(component, vector)) * component
+            norm = float(np.linalg.norm(vector))
+            components.append(vector / norm if norm > 0 else np.zeros_like(vector))
+        output = np.column_stack(components)
+        component_names = factor_names
+        explained = None
     else:
-        raise ValueError(f"Unknown method: {method}")
+        u, singular_values, _ = np.linalg.svd(centered, full_matrices=False)
+        output = u * singular_values
+        component_names = [f"pc_{index + 1}" for index in range(output.shape[1])]
+        total = float(np.sum(singular_values**2))
+        explained = (
+            (singular_values**2 / total).tolist()
+            if total > 0
+            else [0.0 for _ in singular_values]
+        )
+
+    records = []
+    for row_index, index in enumerate(aligned.index):
+        record = {"trade_date": str(index[0]), "stock_code": str(index[1])}
+        record.update({name: float(output[row_index, col]) for col, name in enumerate(component_names)})
+        records.append(record)
+    result: dict[str, Any] = {
+        "method": method,
+        "factors": factor_names,
+        "component_names": component_names,
+        "records": records,
+        "row_count": len(records),
+    }
+    if explained is not None:
+        result["explained_variance_ratio"] = explained
+    return result
 
 
 def optimize_factor_weights(
@@ -188,10 +273,22 @@ def analyze_factor_correlation(
     if len(results) < 2:
         raise ValueError("Need at least 2 factors to analyze")
 
-    # Extract IC series for each factor
+    # Prefer aligned stock-date exposures; old result objects fall back to IC
+    # series so previously serialized diagnostics remain readable.
     factor_series = {}
+    correlation_basis = "factor_values"
 
     for result in results:
+        if result.factor_records:
+            frame = pd.DataFrame(result.factor_records)
+            if {"trade_date", "stock_code", "value"}.issubset(frame.columns):
+                frame["trade_date"] = frame["trade_date"].astype(str)
+                frame["stock_code"] = frame["stock_code"].astype(str)
+                frame["value"] = pd.to_numeric(frame["value"], errors="coerce")
+                series = frame.dropna(subset=["value"]).set_index(["trade_date", "stock_code"])["value"]
+                factor_series[result.factor_definition.name] = series
+                continue
+        correlation_basis = "daily_rank_ic"
         daily_records = [r for r in result.daily_records if r.get("horizon") == horizon]
 
         if not daily_records:
@@ -247,6 +344,7 @@ def analyze_factor_correlation(
 
     return {
         "horizon": horizon,
+        "correlation_basis": correlation_basis,
         "num_factors": len(factor_names),
         "correlation_matrix": corr_matrix.to_dict(),
         "redundant_pairs": redundant_pairs,

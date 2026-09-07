@@ -60,3 +60,15 @@ def test_factor_generation_rejects_corruption_and_cross_release_pointer(tmp_path
     store.current_pointer_path.write_text(json.dumps(pointer), encoding="utf-8")
     with pytest.raises(GenerationError, match="another release"):
         store.resolve_current()
+
+
+def test_factor_generation_accepts_git_line_ending_normalization(tmp_path: Path) -> None:
+    factor_dir = build_factor_owner(tmp_path / "library")
+    source = build_factor_artifacts(tmp_path, factor_dir)
+    meta = source / "meta.json"
+    meta.write_bytes(meta.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+    store = FactorGenerationStore(factor_dir)
+    snapshot = store.publish("generation-crlf", source)
+    artifact = snapshot.artifact_path("meta.json")
+    artifact.write_bytes(artifact.read_bytes().replace(b"\r\n", b"\n"))
+    assert store.resolve("generation-crlf").generation_id == "generation-crlf"

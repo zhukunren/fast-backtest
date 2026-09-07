@@ -27,6 +27,7 @@ _COMPARABILITY_FIELDS = (
     "dataset_content_hash",
     "stock_snapshot_hash",
     "stock_code_list_hash",
+    "universe",
     "start_date",
     "end_date",
     "read_lookback",
@@ -41,6 +42,14 @@ _COMPARABILITY_FIELDS = (
     "preprocessing",
     "thresholds",
     "neutralization",
+    "missing_value_policy",
+    "benchmark",
+    "exact_horizon_policy",
+    "missing_horizon_policy",
+    "tie_policy",
+    "metric_definitions",
+    "qualification_horizon",
+    "comparison",
     "runtime_schema_version",
 )
 
@@ -447,6 +456,19 @@ class FactorLibrary:
                 raise ValueError(f"factor is unavailable for comparison: {name}")
             details.append(detail)
         contracts = [detail["run_contract"] for detail in details]
+        not_ready = [
+            detail["item"]["name"]
+            for detail in details
+            if detail["item"].get("status") != "ready"
+        ]
+        if not_ready:
+            return {
+                "schema_version": "factor-compare-v1",
+                "names": selected,
+                "comparable": False,
+                "diagnostics": [{"code": "factor_not_ready", "fields": not_ready}],
+                "items": [detail["item"] for detail in details],
+            }
         differing = [
             field
             for field in _COMPARABILITY_FIELDS

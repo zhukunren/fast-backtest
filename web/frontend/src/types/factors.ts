@@ -47,6 +47,9 @@ export interface FactorCatalogResponse {
   schema_version: 'factor-catalog-v1'
   count: number
   items: FactorCatalogItem[]
+  capabilities?: {
+    evaluation: boolean
+  }
 }
 
 export interface FactorDescription {
