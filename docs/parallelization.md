@@ -83,6 +83,10 @@ $env:PARALLEL_PARTITION_MAX = "32"
 Python/Pandas hook 只能作为迁移适配，稳定性能路径应使用 NumPy/Numba/native kernel；
 并行任务失败时不会用另一套回测实现重试。
 
+内置 Numba/native kernel 使用持久化编译缓存，但每个新进程的首次调用仍可能承担编译成本。性能验收必须
+分别记录 cold-start 与 warm-run，短 Panel 或简单公式可能因编译、线程调度和结果合并而变慢；不能用一次
+短任务的 native 运行时间宣称整体加速。
+
 ## Feature DAG
 
 复合策略不再使用一个全局 `feature_scope` 决定整个策略的执行方式。策略可以在 `StrategyPlan` 中声明

@@ -1,7 +1,9 @@
 """REFERENCE_ONLY: a small, runnable native FeatureGraph strategy.
 
 Use this profile when the feature stage is stock-local and the panel is large
-enough for wave scheduling to amortize its setup cost.  The runtime owns
+enough for native array execution and wave scheduling to amortize setup cost.
+Built-in Numba kernels persist compiled code between processes, but the first
+call in a fresh process can still pay compilation cost. The runtime owns
 partitioning, barriers, merging, signal finalization, and portfolio state.
 Authors should not add a thread pool or split a DataFrame themselves.
 """
