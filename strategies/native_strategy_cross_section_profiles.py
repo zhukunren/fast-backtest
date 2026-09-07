@@ -7,6 +7,7 @@ from functools import partial
 import numpy as np
 
 from .feature_graph import FeatureGraph
+from .native_kernels import _date_row_groups
 from .native_feature_runtime import make_native_date_feature_node, make_native_stock_feature_graph, safe_divide, stock_rolling, stock_shift
 
 
@@ -76,7 +77,16 @@ def _repeat_by_date(
     date_ids: np.ndarray,
     daily: Mapping[int, float],
 ) -> np.ndarray:
-    return np.asarray([daily.get(int(date_id), np.nan) for date_id in date_ids], dtype=np.float64)
+    output = np.full(len(date_ids), np.nan, dtype=np.float64)
+    keys = np.asarray(sorted(daily), dtype=np.int64)
+    if not len(keys):
+        return output
+    positions = np.searchsorted(keys, date_ids)
+    positions = np.minimum(positions, len(keys) - 1)
+    present = keys[positions] == date_ids
+    values = np.asarray([daily[int(key)] for key in keys], dtype=np.float64)
+    output[present] = values[positions[present]]
+    return output
 
 
 def _date_stat(
@@ -87,8 +97,8 @@ def _date_stat(
     threshold: float | None = None,
 ) -> dict[int, float]:
     output: dict[int, float] = {}
-    for date_id in np.unique(date_ids):
-        sample = np.asarray(values[date_ids == date_id], dtype=np.float64)
+    for date_id, rows in _date_row_groups(date_ids):
+        sample = np.asarray(values[rows], dtype=np.float64)
         if operation == "positive_ratio":
             output[int(date_id)] = float(np.mean(sample > 0.0))
             continue
@@ -119,7 +129,7 @@ def _date_prior_mean(
     date_ids: np.ndarray,
     window: int,
 ) -> dict[int, float]:
-    unique_dates = sorted(int(item) for item in set(int(value) for value in date_ids))
+    unique_dates = np.unique(date_ids)
     output: dict[int, float] = {}
     for position, date_id in enumerate(unique_dates):
         prior = [
@@ -286,8 +296,7 @@ def _date_state_features(
 
 def _date_rank(values: np.ndarray, date_ids: np.ndarray) -> np.ndarray:
     output = np.full(len(values), np.nan, dtype=np.float64)
-    for date_id in np.unique(date_ids):
-        rows = np.flatnonzero(date_ids == date_id)
+    for _date_id, rows in _date_row_groups(date_ids):
         sample = np.asarray(values[rows], dtype=np.float64)
         valid = np.isfinite(sample)
         if not bool(valid.any()):

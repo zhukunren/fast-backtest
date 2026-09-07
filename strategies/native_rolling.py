@@ -15,31 +15,61 @@ def _build_numba_sum_stats() -> object:
         stock_start = 0
         count = 0
         total = 0.0
-        total_square = 0.0
+        mean = 0.0
+        squared_deviations = 0.0
+        add_compensation = 0.0
+        remove_compensation = 0.0
+        previous = np.nan
+        consecutive = 0
         for row in range(values.shape[0]):
             if row > 0 and stock_ids[row] != stock_ids[row - 1]:
                 stock_start = row
                 count = 0
                 total = 0.0
-                total_square = 0.0
+                mean = 0.0
+                squared_deviations = 0.0
+                add_compensation = 0.0
+                remove_compensation = 0.0
+                previous = np.nan
+                consecutive = 0
             outgoing = row - window
             if outgoing >= stock_start:
                 old = values[outgoing]
                 if np.isfinite(old):
                     count -= 1
                     total -= old
-                    total_square -= old * old
+                    if mode == 1:
+                        if count:
+                            previous_mean = mean - remove_compensation
+                            adjusted = old - remove_compensation
+                            delta = adjusted - mean
+                            remove_compensation = (delta + mean) - adjusted
+                            mean -= delta / count
+                            squared_deviations -= (old - previous_mean) * (old - mean)
+                        else:
+                            mean = 0.0
+                            squared_deviations = 0.0
             value = values[row]
             if np.isfinite(value):
                 count += 1
                 total += value
-                total_square += value * value
+                if mode == 1:
+                    # Compensated Welford updates avoid subtracting two large
+                    # squared sums when the window contains small variations.
+                    previous_mean = mean - add_compensation
+                    adjusted = value - add_compensation
+                    delta = adjusted - mean
+                    add_compensation = (delta + mean) - adjusted
+                    mean += delta / count
+                    squared_deviations += (value - previous_mean) * (value - mean)
+                    consecutive = consecutive + 1 if value == previous else 1
+                    previous = value
             if count < min_periods:
                 continue
             if mode == 0:
                 output[row] = total / count
             elif mode == 1 and count > 1:
-                variance = (total_square - count * (total / count) ** 2) / (count - 1)
+                variance = 0.0 if consecutive >= count else squared_deviations / (count - 1)
                 output[row] = math.sqrt(max(0.0, variance))
             elif mode == 2:
                 output[row] = total

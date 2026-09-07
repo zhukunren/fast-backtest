@@ -8,6 +8,8 @@ import pandas as pd
 import pytest
 
 from backtest.engine_batch_cache import _cache_payload, build_execution_cache_context
+from backtest.engine_batch_cache import ExecutionCacheContext, publish_execution_cache, restore_cached_batch
+from backtest.engine_batch_support import execute_panel_plan
 from backtest.context import create_backtest_context
 from backtest.engine_batch import run_backtest_all_stocks
 from core.caching.plan_cache import (
@@ -20,10 +22,75 @@ from core.caching.plan_cache import (
 from config import apply_config_overrides, get_config
 from core.execution_policy import get_execution_policy
 from strategies.api import load_strategy_descriptor
+from strategies.base import BaseStrategy
+from strategies.protocol import FeatureGraph, StrategyPlan
+from core.panel_native import PricePanel
+from core.panel_contracts import FeatureBatch, SignalBatch
 from tools.rewrite_acceptance import compare_reports, financial_digest_from_result
 
 
 pytestmark = pytest.mark.unit
+
+
+class _StageCacheStrategy(BaseStrategy):
+    def compute_features(self, panel):
+        return FeatureBatch(columns={"feature": panel.column("close") * 2.0})
+
+    def compute_signals(self, panel):
+        feature = panel.column("feature")
+        return SignalBatch(
+            buy_raw=feature > 0, sell_raw=feature < 0,
+            columns={"score": feature + 1.0},
+        )
+
+
+@pytest.mark.parametrize("threads,graph_enabled", [(1, False), (4, False), (1, True), (4, True)])
+def test_feature_cache_rebuilds_signals_after_a_signal_key_miss(monkeypatch, threads, graph_enabled) -> None:
+    frame = pd.DataFrame({
+        "stock_code": ["000001.SZ"] * 3 + ["000002.SZ"] * 3,
+        "trade_date": list(pd.bdate_range("2024-01-02", periods=3)) * 2,
+        "close": [10.0, 11.0, 12.0, 20.0, 21.0, 22.0],
+    })
+    panel = PricePanel.from_frame(frame)
+    strategy = _StageCacheStrategy()
+    graph = None
+    if graph_enabled:
+        graph = FeatureGraph()
+        graph.add(
+            node_id="feature", outputs=("feature",), inputs=("close",),
+            kernel=strategy.compute_features, scope="stock", parallel_safe=True,
+            backend="numpy", source_hash="stage-cache-test",
+        )
+    plan = StrategyPlan.compile(
+        module_path="tests.stage_cache", strategy=strategy, execution_mode="panel",
+        legacy_stock_parallel_safe=True, feature_graph=graph,
+    )
+    descriptor = SimpleNamespace(plan=plan, strategy=strategy, advanced=SimpleNamespace(cross_section_transforms=()))
+    spec = SimpleNamespace(use_market_features=False, feature_scope="stock")
+    cfg = SimpleNamespace(performance=SimpleNamespace(
+        kernel_threads=threads, parallel_partition_threshold=0, parallel_partition_max=4,
+    ))
+    monkeypatch.setattr("backtest.engine_batch_parallel_support._memory_safe_kernel_threads", lambda *_a, **_kw: (threads, None))
+    store, buy, sell, feature_names = execute_panel_plan(
+        panel=panel, panel_frame=frame, descriptor=descriptor, strategy=strategy,
+        spec=spec, cfg=cfg, profile_timing=False, timings={},
+    )
+    assert feature_names == ("feature",)
+    feature_key, signal_key = _keys()
+    cache = ExecutionCache()
+    context = ExecutionCacheContext(cache, feature_key, signal_key)
+    publish_execution_cache(context, panel=panel, column_store=store, feature_names=feature_names, buy_raw=buy, sell_raw=sell)
+    changed_signal_key = SignalCacheKey(signal_key.snapshot, feature_key.digest, "plan-a", "new-execution-policy")
+    restored = restore_cached_batch(
+        ExecutionCacheContext(cache, feature_key, changed_signal_key), panel=panel,
+        descriptor=descriptor, strategy=strategy, spec=spec, profile_timing=False,
+        timings={}, resolved_window=None,
+    )
+    assert cache.stats()["feature_hits"] == 1
+    np.testing.assert_array_equal(restored.buy_raw, buy)
+    np.testing.assert_array_equal(restored.sell_raw, sell)
+    for name in store.names:
+        np.testing.assert_array_equal(restored.column_store.column(name), store.column(name))
 
 
 @dataclass(frozen=True)

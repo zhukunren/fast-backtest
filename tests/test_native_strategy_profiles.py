@@ -13,6 +13,7 @@ from strategies import native_feature_runtime as runtime
 from strategies import native_strategy_cross_section_profiles as cross_profiles
 from strategies import native_strategy_profiles as profiles
 from strategies.native_strategy_bulk_profiles import build_bulk_rsi_signals
+from strategies.native_kernels import StandardStockKernel
 
 
 _BULK_STRATEGIES = (
@@ -90,6 +91,78 @@ def _panel_values(frame: pd.DataFrame) -> tuple[dict[str, np.ndarray], np.ndarra
         for name in ("stock_code", "open", "high", "low", "close", "volume", "amount")
     }
     return values, np.asarray(panel.index.stock_id_by_row, dtype=np.int64)
+
+
+@pytest.mark.parametrize("level,step", [(1e8, 1.0), (10.0, 1e-7), (10.0, 0.01)])
+def test_rolling_std_preserves_small_variation_at_large_offsets(level, step) -> None:
+    values = level + np.arange(1.0, 61.0) * step
+    values[17:20] = np.nan
+    values[35:] = level
+    stock_ids = np.repeat(np.arange(2, dtype=np.int64), 30)
+    expected = np.concatenate([
+        pd.Series(values[start:start + 30]).rolling(5, min_periods=2).std().to_numpy()
+        for start in (0, 30)
+    ])
+    actual = runtime.stock_rolling(values, stock_ids, 5, min_periods=2, mode="std")
+    np.testing.assert_allclose(actual, expected, rtol=1e-7, atol=step * 1e-7, equal_nan=True)
+
+    frame = pd.DataFrame({
+        "stock_code": np.repeat(["000001.SZ", "000002.SZ"], 30),
+        "trade_date": np.tile(pd.bdate_range("2025-01-02", periods=30), 2),
+        "close": values,
+    })
+    _, view, _ = _panel_view(frame)
+    kernel = StandardStockKernel("rolling_std", ("close",), "std", window=5, min_periods=2)
+    np.testing.assert_array_equal(kernel.execute(view).columns["std"], actual)
+
+
+@pytest.mark.parametrize("date_ids", [
+    np.asarray([2, 2, 5, 5, 9, 9]),
+    np.asarray([9, 2, 5, 2, 9, 5]),
+    np.asarray([], dtype=np.int64),
+])
+def test_date_helpers_preserve_group_order_and_missing_values(date_ids) -> None:
+    values = np.asarray([np.nan, 2.0, 2.0, np.inf, -1.0, 0.5])[:len(date_ids)]
+    for operation in ("mean", "median", "std", "positive_ratio"):
+        actual = cross_profiles._date_stat(values, date_ids, operation=operation)
+        for date_id in np.unique(date_ids):
+            sample = values[date_ids == date_id]
+            finite = sample[np.isfinite(sample)]
+            expected = (
+                np.mean(sample > 0.0) if operation == "positive_ratio"
+                else np.nan if not len(finite) or (operation == "std" and len(finite) < 2)
+                else np.std(finite, ddof=1) if operation == "std"
+                else np.median(finite) if operation == "median"
+                else np.mean(finite)
+            )
+            np.testing.assert_equal(actual[int(date_id)], expected)
+    daily = {2: 2.0, 9: 9.0}
+    np.testing.assert_array_equal(
+        cross_profiles._repeat_by_date(date_ids, daily),
+        [daily.get(int(date_id), np.nan) for date_id in date_ids],
+    )
+
+
+def test_standard_profile_only_computes_requested_dependencies(monkeypatch) -> None:
+    values, stock_ids = _panel_values(_long_panel_frame())
+    calls = []
+    original = profiles.stock_pct_change
+
+    def pct_change(values, ids, periods=1):
+        calls.append(periods)
+        return original(values, ids, periods)
+
+    def unexpected_rolling(*args, **kwargs):
+        pytest.fail("a return-only profile must not compute rolling indicators")
+
+    monkeypatch.setattr(profiles, "stock_pct_change", pct_change)
+    monkeypatch.setattr(profiles, "stock_rolling", unexpected_rolling)
+    actual = profiles._standard_ohlcv_features(
+        values, stock_ids, output_names=("ret_1", "mf_ret_1"),
+        source_profile="none", range_denominator="close",
+    )
+    assert calls == [1]
+    np.testing.assert_array_equal(actual["ret_1"], actual["mf_ret_1"])
 
 
 @pytest.mark.parametrize("strategy_name", _BULK_STRATEGIES)

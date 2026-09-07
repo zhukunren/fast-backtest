@@ -263,7 +263,7 @@ def _builder_hash(builder: object, kernel_id: str, output_names: tuple[str, ...]
     except (OSError, TypeError):
         source = repr(target)
     return hashlib.sha256(
-        repr(("native-feature-kernel-v1", kernel_id, output_names, source)).encode("utf-8")
+        repr(("native-feature-kernel-v2", kernel_id, output_names, source)).encode("utf-8")
     ).hexdigest()
 
 
