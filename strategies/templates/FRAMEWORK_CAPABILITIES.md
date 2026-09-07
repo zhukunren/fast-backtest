@@ -120,11 +120,18 @@ market rank、breadth 和横截面变换。关键区别是：feature 自己是�
 - allocation、broker、现金、持仓、风险和 NAV 跨交易日有状态，始终按交易日顺序执行。
 - 多策略批量回测可以在策略之间并行；不要把外层策略并行与 panel worker 盲目叠加。
 
+外层策略 supervisor 会按可用内存限制独立子进程数量；默认每个策略进程预留 2 GiB、主进程预留 1 GiB，
+可用 `OUTER_WORKER_MEMORY_RESERVE_MB` 调整单进程预留。子进程固定 `KERNEL_THREADS=1`，避免嵌套过量并发。
+
 策略模块内部的 native 迁移遵循同一边界：先用 `iterative_template.py` 建立 Pandas/NumPy oracle，再
 用 `native_feature_graph_template.py` 或 `FeatureGraph + StandardStockKernel` 表达已经证明为纯股票内
 的热点。`NativeStockFeatureKernel` 适合把多个相关 rolling/shift/pct_change 公式合并为一次数组扫描，
 但它不是把任意 Python builder 标记成并行代码的开关。每个节点都必须返回固定列顺序、固定 dtype 和
 完整 panel 行对齐数组；无关中间列不应为了方便留在大 Panel 的长期 store 中。
+
+内置 Numba/native kernel 使用持久化编译缓存，但新进程首次调用仍可能付出编译成本。作者和 benchmark
+必须区分 cold-start 与 warm-run；小 Panel 或简单公式可能不值得迁移，最终判断以相同输入下的端到端 wall
+和 financial digest exact 对比为准。
 
 复合时序/横截面策略应拆成 `stock -> barrier -> date/date_group -> barrier -> signal`。股票节点不得
 直接读取别的股票或未来日期；日期节点不得被放进股票分区；signal 阶段不得回调 feature builder。需要

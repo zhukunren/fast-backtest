@@ -23,7 +23,8 @@
   batch helper 将结果投影为 panel-native 数组；它刻意不打开所有可选能力。
 - `native_feature_graph_template.py`：展示两个独立的 stock-scoped native 节点。它适合特征计算已经
   成为主要耗时、且每个节点只读取单股完整历史的策略；Graph 只描述计算，不描述线程池、分区回填或
-  组合状态。
+  组合状态。内置 Numba kernel 使用持久化编译缓存，但每个新进程首次运行仍有编译成本；小 Panel
+  或短任务应先比较 cold/warm 端到端耗时，再决定是否迁移。
 - `capability_showcase.py`：完整能力展示。它实际配置类型化参数、额外字段、股票内 rolling/shift、
   市场 rank、市场 breadth、passthrough、横截面变换、TopN 优先级和 timing hook，并在代码与 metadata
   中说明引擎所有权和关闭的高级开关。

@@ -31,7 +31,7 @@ _BINARY_OPERATION_CODES = {
 def _build_numba_unary():
     from numba import njit
 
-    @njit(nogil=True, cache=False)
+    @njit(nogil=True, cache=True)
     def unary(values, stock_ids, operation, periods, window, min_periods):
         output = np.full(values.shape[0], np.nan, dtype=np.float64)
         for row in range(values.shape[0]):
@@ -71,7 +71,7 @@ def _build_numba_unary():
 def _build_numba_binary():
     from numba import njit
 
-    @njit(nogil=True, cache=False)
+    @njit(nogil=True, cache=True)
     def binary(first, second, operation):
         output = np.full(first.shape[0], np.nan, dtype=np.float64)
         for row in range(first.shape[0]):

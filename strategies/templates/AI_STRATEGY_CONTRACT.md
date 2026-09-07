@@ -55,6 +55,10 @@ panel metadata 必须显式写 `feature_scope`，并在需要多核的复合策�
 signal 节点可按独立块并行。节点之间存在 barrier；组合分配、broker、风险和 NAV 的所有权不变，并始终
 按交易日顺序提交。
 
+内置 Numba/native kernel 使用持久化编译缓存，但新进程首次调用仍可能承担编译成本。native 迁移必须分别
+测量 cold-start 和 warm-run；短任务或小 Panel 可能因编译、调度和合并开销变慢，不能只根据 native kernel
+的局部耗时判断收益。
+
 Graph 已物化特征后，signal hook 只能消费这些列和框架注入列；不得为了生成信号再次执行完整 feature
 builder，也不得因为分块而丢失股票历史或日期 halo。
 

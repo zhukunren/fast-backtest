@@ -117,6 +117,8 @@ class Strategy(BaseStrategy):
 
 `StandardStockKernel` 使用数组/Numba 后端；任意 Python/Pandas 函数不能仅靠修改标志获得稳定 CPU
 加速。自定义 kernel 必须保证不访问未声明状态，并且只有真实的非 Python backend 才可声明并行安全。
+内置 Numba kernel 使用持久化编译缓存，但每个新进程首次调用仍可能有编译成本；性能比较必须区分
+cold-start 与 warm-run，并以端到端 wall-clock 与 exact financial digest 为准。
 日期截面的标准 rank/percentile/aggregate 节点可使用 `StandardDateKernel`；需要行业或其他分组时设置
 `group_input_name`，使每个完整交易日内的分组计算保持位置对齐。
 
