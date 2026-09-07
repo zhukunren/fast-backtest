@@ -12,4 +12,5 @@ def test_server_entry_exposes_independent_strategy_and_factor_workspace_pages() 
     catalog = client.get("/api/factors")
     assert catalog.status_code == 200
     assert catalog.get_json()["schema_version"] == "factor-catalog-v1"
+    assert catalog.get_json()["capabilities"]["evaluation"] is False
     assert client.post("/api/factor-runs", json={"target_names": ["factor_a"]}).status_code == 401

@@ -68,6 +68,9 @@ def test_factor_evaluator_matches_perfect_positive_rank_signal_and_layers() -> N
     assert metric.coverage == 0.75
     assert metric.mean_long_short is not None and metric.mean_long_short > 0
     assert [record["count"] for record in result.daily_records] == [3, 3, 3, 0]
+    assert result.factor_records
+    assert result.layer_records[0]["quantile"] == result.layer_records[0]["layer"]
+    assert result.layer_records[0]["forward_return"] == result.layer_records[0]["equal_weight_return"]
     assert result.evidence.evidence_tier == "static_universe"
 
 

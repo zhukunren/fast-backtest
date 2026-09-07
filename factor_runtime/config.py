@@ -274,8 +274,14 @@ class FactorConfig:
         object.__setattr__(self, "direction", direction)
         preprocessing = _csv(self.preprocessing, field_name="preprocessing")
         object.__setattr__(self, "preprocessing", tuple(item.casefold() for item in preprocessing))
-        object.__setattr__(self, "neutralization", _mapping_value(self.neutralization, field_name="neutralization"))
-        tie_policy = _text(self.tie_policy, field_name="tie_policy") or "average_rank_stable_bucket"
+        neutralization = _mapping_value(self.neutralization, field_name="neutralization")
+        rank_deficiency = str(neutralization.get("rank_deficiency", "nan")).casefold()
+        if rank_deficiency not in {"nan", "zero", "allow"}:
+            raise FactorConfigError("neutralization.rank_deficiency must be nan, zero, or allow")
+        object.__setattr__(self, "neutralization", neutralization)
+        tie_policy = _text(self.tie_policy, field_name="tie_policy").casefold() or "average_rank_stable_bucket"
+        if tie_policy != "average_rank_stable_bucket":
+            raise FactorConfigError(f"unsupported tie_policy: {tie_policy}")
         object.__setattr__(self, "tie_policy", tie_policy)
         object.__setattr__(self, "availability_fields", _csv(self.availability_fields, field_name="availability_fields"))
         missing_policy = _text(self.missing_value_policy, field_name="missing_value_policy") or "drop"

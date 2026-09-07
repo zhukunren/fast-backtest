@@ -12,6 +12,7 @@ const loading = ref(true)
 const error = ref('')
 const task = ref<ResearchTask | null>(null)
 const taskError = ref('')
+const evaluationEnabled = ref(false)
 const query = useFactorQueryState()
 const selection = useFactorSelection(items)
 let requestController: AbortController | null = null
@@ -67,6 +68,7 @@ async function loadCatalog() {
   try {
     const payload = await fetchFactorCatalog(requestController.signal)
     items.value = payload.items
+    evaluationEnabled.value = payload.capabilities?.evaluation === true
   } catch (cause) {
     if ((cause as Error).name !== 'AbortError') error.value = cause instanceof Error ? cause.message : '因子目录加载失败'
   } finally {
@@ -121,7 +123,7 @@ onBeforeUnmount(() => {
         <button type="button" class="factor-icon-button" title="刷新因子库" aria-label="刷新因子库" @click="loadCatalog">
           <RefreshCw :size="17" />
         </button>
-        <button type="button" class="factor-command" :disabled="running || !items.length" @click="evaluate(items.map(item => item.name))">
+        <button v-if="evaluationEnabled" type="button" class="factor-command" :disabled="running || !items.length" @click="evaluate(items.map(item => item.name))">
           <Play :size="16" fill="currentColor" />
           <span>{{ running ? '评价运行中' : '评价全部' }}</span>
         </button>
@@ -172,7 +174,7 @@ onBeforeUnmount(() => {
         <thead>
           <tr>
             <th class="factor-select-cell"><span class="sr-only">选择</span></th>
-            <th>因子</th><th>状态</th><th>周期</th><th>RankIC</th><th>RankIC IR</th><th>多空</th><th>覆盖率</th><th>窗口</th><th>操作</th>
+            <th>因子</th><th>状态</th><th>周期</th><th>RankIC</th><th>RankIC IR</th><th>多空</th><th>覆盖率</th><th>窗口</th><th v-if="evaluationEnabled">操作</th>
           </tr>
         </thead>
         <tbody>
@@ -197,7 +199,7 @@ onBeforeUnmount(() => {
             <td class="factor-number">{{ metric(item.mean_long_short, true) }}</td>
             <td class="factor-number">{{ metric(item.coverage, true) }}</td>
             <td>{{ item.evaluation_window.start_date || '--' }}<br>{{ item.evaluation_window.end_date || '--' }}</td>
-            <td><button type="button" class="factor-row-command" :disabled="running" @click="evaluate([item.name])"><Play :size="14" />评价</button></td>
+            <td v-if="evaluationEnabled"><button type="button" class="factor-row-command" :disabled="running" @click="evaluate([item.name])"><Play :size="14" />评价</button></td>
           </tr>
         </tbody>
       </table>
@@ -206,7 +208,7 @@ onBeforeUnmount(() => {
     <div v-if="selection.selectedNames.value.length" class="factor-selection-bar">
       <span>已选 {{ selection.selectedNames.value.length }} / 4</span>
       <button type="button" class="factor-text-button" @click="selection.clear">清空</button>
-      <button type="button" class="factor-command" :disabled="selection.selectedNames.value.length < 2" @click="evaluate(selection.selectedNames.value)">
+      <button v-if="evaluationEnabled" type="button" class="factor-command" :disabled="selection.selectedNames.value.length < 2" @click="evaluate(selection.selectedNames.value)">
         <Play :size="15" />评价选中
       </button>
       <a class="factor-command" :class="{ 'is-disabled': selection.selectedNames.value.length < 2 }" :href="compareHref">

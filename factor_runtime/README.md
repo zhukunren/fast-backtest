@@ -156,12 +156,12 @@ definition = FactorDefinition(
 
 ```python
 objective = QualificationObjective(
-    qualification_horizon=5,
-    mean_ic_threshold=0.02,
-    ic_ir_threshold=0.5,
-    coverage_threshold=0.8,
-    positive_ic_ratio_threshold=0.55,
-    comparison="strict"  # or "lenient"
+    horizon=5,
+    min_mean_rank_ic=0.02,
+    min_rank_ic_ir=0.5,
+    min_coverage=0.8,
+    min_mean_long_short=0.01,
+    strict=True,
 )
 
 classification, reasons = objective.classify(metrics)

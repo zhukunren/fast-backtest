@@ -29,6 +29,7 @@ def test_candidate_factor_routes_keep_factor_payloads_separate(tmp_path: Path) -
     catalog = client.get("/api/factors")
     assert catalog.status_code == 200
     assert catalog.get_json()["schema_version"] == "factor-catalog-v1"
+    assert catalog.get_json()["capabilities"]["evaluation"] is True
     assert client.get("/api/factors/factor_a").get_json()["schema_version"] == "factor-detail-v1"
     assert client.get("/api/factors/factor_a/ic").get_json()["schema_version"] == "factor-daily-ic-v1"
     comparison = client.get("/api/factors/compare?names=factor_a,factor_b")

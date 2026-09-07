@@ -89,15 +89,17 @@ class FactorEvaluator:
             raise EvaluationError(f"primary factor is unavailable: {definition.primary}") from exc
         values = definition.direction * primary
         rows_by_date = tuple(row_space.rows_for_date(date_id) for date_id in range(row_space.n_dates))
+        base_mask = row_space.mask_for(*definition.evaluation.availability_fields)
+        transform_rows_by_date = tuple(rows[base_mask[rows]] for rows in rows_by_date)
         for operation in definition.preprocessing:
             if operation in {"rank", "pct_rank", "rank_average"}:
-                values = rank_average(values, rows_by_date)
+                values = rank_average(values, transform_rows_by_date)
             elif operation == "winsorize":
-                values = winsorize(values, rows_by_date)
+                values = winsorize(values, transform_rows_by_date)
             elif operation in {"zscore", "standardize"}:
-                values = zscore(values, rows_by_date)
+                values = zscore(values, transform_rows_by_date)
             elif operation in {"winsorized_zscore", "winsorized-zscore"}:
-                values = zscore(winsorize(values, rows_by_date), rows_by_date)
+                values = zscore(winsorize(values, transform_rows_by_date), transform_rows_by_date)
             else:
                 raise EvaluationError(f"unsupported factor preprocessing: {operation}")
         exposure_report: dict[str, object] = {"status": "not_requested", "daily": []}
@@ -110,7 +112,7 @@ class FactorEvaluator:
             neutralized = neutralize(
                 values,
                 exposure_matrix,
-                rows_by_date,
+                transform_rows_by_date,
                 min_samples=int(definition.neutralization.get("min_samples", 3)),
                 rank_deficiency=str(definition.neutralization.get("rank_deficiency", "nan")),
             )
@@ -119,13 +121,28 @@ class FactorEvaluator:
         daily_records: list[dict[str, object]] = []
         layer_records: list[dict[str, object]] = []
         metrics: list[FactorMetrics] = []
-        base_mask = row_space.mask_for(*definition.evaluation.availability_fields)
+        factor_records = [
+            {
+                "trade_date": row_space.trade_dates[int(row_space.date_id_by_row[row])],
+                "stock_code": row_space.stock_codes[int(row_space.asset_id_by_row[row])],
+                "value": float(values[row]),
+            }
+            for row in range(row_space.n_rows)
+            if base_mask[row] and np.isfinite(values[row])
+        ]
+        missing_value_policy = str(run_contract.missing_value_policy or "drop").casefold()
+        missing_horizon_policy = str(run_contract.missing_horizon_policy or "nan").casefold()
+        total_dates = sum(1 for rows in rows_by_date if bool(np.any(base_mask[rows])))
         for horizon in definition.evaluation.horizons:
             try:
                 label_ref = label_refs_by_horizon[int(horizon)]
                 label = np.asarray(label_store.get(label_ref), dtype=float)
             except Exception as exc:
                 raise EvaluationError(f"label for horizon {horizon} is unavailable") from exc
+            if missing_horizon_policy == "error" and bool(np.any(base_mask & ~np.isfinite(label))):
+                raise EvaluationError(f"label for horizon {horizon} is missing inside the evaluation window")
+            if missing_value_policy == "error" and bool(np.any(base_mask & ~np.isfinite(values))):
+                raise EvaluationError("factor values are missing inside the evaluation window")
             daily_ic: list[float] = []
             daily_rank_ic: list[float] = []
             daily_long_short: list[float] = []
@@ -171,8 +188,10 @@ class FactorEvaluator:
                         "trade_date": row_space.trade_dates[date_id],
                         "horizon": int(horizon),
                         "layer": bucket,
+                        "quantile": bucket,
                         "count": int(len(bucket_rows)),
                         "equal_weight_return": layer_return,
+                        "forward_return": layer_return,
                     })
                 if len(layer_values) >= 2 and layer_values[0] is not None and layer_values[-1] is not None:
                     long_short = float(layer_values[0] - layer_values[-1])
@@ -180,7 +199,6 @@ class FactorEvaluator:
                     record["long_short"] = long_short
                 record["layers"] = layer_values
                 daily_records.append(record)
-            total_dates = row_space.n_dates
             metrics.append(
                 FactorMetrics(
                     horizon=int(horizon),
@@ -205,6 +223,7 @@ class FactorEvaluator:
             metrics=tuple(metrics),
             daily_records=tuple(daily_records),
             layer_records=tuple(layer_records),
+            factor_records=tuple(factor_records),
             causality={
                 "status": "passed",
                 "feature_phase_sealed_before_label_phase": True,

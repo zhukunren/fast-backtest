@@ -134,9 +134,9 @@ def build_factor():
         direction=1,  # Buy event + positive momentum
         qualification_comparison="strict",
         qualification_thresholds={
-            "mean_ic": 0.015,  # Slightly lower threshold for event factors
-            "ic_ir": 0.4,
-            "coverage": 0.6,  # Events are sparse
+            "min_mean_rank_ic": 0.015,  # Slightly lower threshold for event factors
+            "min_rank_ic_ir": 0.4,
+            "min_coverage": 0.6,  # Events are sparse
         },
         preprocessing=("winsorize", "zscore"),
     )

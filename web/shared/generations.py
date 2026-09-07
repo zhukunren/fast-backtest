@@ -66,6 +66,16 @@ def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _integrity_matches(data: bytes, *, expected_sha256: object, expected_size: object) -> bool:
+    """Accept exact bytes plus Git-safe LF/CRLF normalization variants."""
+    normalized = data.replace(b"\r\n", b"\n")
+    variants = (data, normalized, normalized.replace(b"\n", b"\r\n"))
+    return any(
+        _sha256_bytes(candidate) == expected_sha256 and len(candidate) == expected_size
+        for candidate in variants
+    )
+
+
 def _read_json(path: Path) -> dict[str, Any]:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
@@ -315,7 +325,11 @@ class GenerationStore:
             if not artifact.is_file():
                 raise GenerationError(f"generation artifact file is missing: {filename}")
             data = artifact.read_bytes()
-            if entry.get("sha256") != _sha256_bytes(data) or entry.get("size_bytes") != len(data):
+            if not _integrity_matches(
+                data,
+                expected_sha256=entry.get("sha256"),
+                expected_size=entry.get("size_bytes"),
+            ):
                 raise GenerationError(f"generation artifact integrity mismatch: {filename}")
             payload = _read_json(artifact)
             self._payload_validator(spec, payload)

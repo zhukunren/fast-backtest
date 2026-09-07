@@ -65,11 +65,11 @@ class FeatureNodeSpec:
         object.__setattr__(self, "lookback", int(self.lookback))
         object.__setattr__(self, "warmup", int(self.warmup))
         object.__setattr__(self, "output_dtype", str(self.output_dtype))
-        if self.operation_id in {"pct_change", "return"}:
+        if self.operation_id in {"pct_change", "return", "diff"}:
             periods = self.params.get("periods", self.params.get("window", 1))
         else:
             periods = self.params.get("periods", self.params.get("lag", 1))
-        if self.operation_id in {"shift", "lag", "pct_change", "return"} and int(periods) < 0:
+        if self.operation_id in {"shift", "lag", "pct_change", "return", "diff"} and int(periods) < 0:
             raise CausalityError(f"feature node {node_id} uses a negative time shift")
         if bool(self.params.get("center", False)):
             raise CausalityError(f"feature node {node_id} uses centered rolling")

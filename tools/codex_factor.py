@@ -33,7 +33,8 @@ from factor_runtime.config import (
     resolve_factor_config_path,
 )
 from factor_runtime.evaluator import FactorEvaluator
-from factor_runtime.reporting import write_factor_artifacts
+from factor_runtime.input import availability_masks_from_frame
+from factor_runtime.reporting import load_factor_result, write_factor_artifacts
 from factor_runtime.workflow import generate_research_report
 from quant_runtime.contracts import RunContract
 from quant_runtime.labels import LabelCompiler, LabelGraph, TradingCalendar
@@ -54,12 +55,9 @@ def _json_dump(payload: object) -> None:
 def _scaffold_source(name: str) -> str:
     return f'''"""Candidate factor module: {name}."""
 from __future__ import annotations
-
 from factor_runtime import FactorDefinition, FactorEvaluationSpec
 from quant_runtime.features import FeatureGraph
 from quant_runtime.stores import BaseRef
-
-
 def build_factor():
     graph = FeatureGraph()
     close = BaseRef("close")
@@ -90,7 +88,6 @@ def build_factor():
         qualification_comparison="strict",
     )
     return graph, definition
-
 
   FACTOR_FACTORY = build_factor
 '''
@@ -363,15 +360,10 @@ def command_compare(modules: list[str]) -> int:
 
 def command_report(args: argparse.Namespace) -> int:
     """Generate research report from factor results."""
-    from factor_runtime.contracts import FactorRunResult
-
     results = []
     for path_str in args.inputs:
         path = Path(path_str)
-        if path.is_dir():
-            summary_path = path / "summary.json"
-        else:
-            summary_path = path
+        summary_path = path / "summary.json" if path.is_dir() else path
 
         if not summary_path.exists():
             _json_dump({
@@ -381,9 +373,7 @@ def command_report(args: argparse.Namespace) -> int:
             return 1
 
         try:
-            summary_data = json.loads(summary_path.read_text(encoding="utf-8"))
-            result = FactorRunResult.from_dict(summary_data)
-            results.append(result)
+            results.append(load_factor_result(path))
         except Exception as exc:
             _json_dump({
                 "status": "error",
@@ -454,7 +444,12 @@ def _evaluate_factor(args: argparse.Namespace) -> int:
         else raw_panel["trade_date"].drop_duplicates().tolist()
     )
     panel = _read_panel(raw_panel, config=config, calendar_values=calendar_values)
-    initial_row_space = RowSpace.from_frame(panel, trading_dates=calendar_values)
+    availability_masks = availability_masks_from_frame(panel, config.availability_fields)
+    initial_row_space = RowSpace.from_frame(
+        panel,
+        trading_dates=calendar_values,
+        availability_masks=availability_masks,
+    )
     provider = StaticSnapshotUniverseProvider(
         initial_row_space.stock_codes,
         code_prefixes=config.universe_prefixes,
@@ -466,6 +461,7 @@ def _evaluate_factor(args: argparse.Namespace) -> int:
         canonical_panel,
         trading_dates=calendar_values,
         universe_mask=universe.mask,
+        availability_masks=availability_masks,
     ).with_horizons(definition.evaluation.horizons)
     base_store = BaseColumnStore(row_space)
     for column in sorted(set(panel.columns) - {"trade_date", "stock_code"}, key=str.casefold):
@@ -475,12 +471,14 @@ def _evaluate_factor(args: argparse.Namespace) -> int:
     feature_plan = FeatureCompiler().compile(graph)
     feature_store = feature_plan.execute(base_store)
     label_graph = LabelGraph()
+    benchmark_ref = BaseRef(config.benchmark) if config.benchmark else None
     label_refs = {
         horizon: label_graph.add_forward_return(
             BaseRef(config.label_price),
             horizon=horizon,
             output_name=f"forward_return_{horizon}",
             node_id=f"forward_return_{horizon}",
+            benchmark_ref=benchmark_ref,
         )
         for horizon in definition.evaluation.horizons
     }
@@ -516,6 +514,8 @@ def _evaluate_factor(args: argparse.Namespace) -> int:
         args.output,
         source=source_path.read_text(encoding="utf-8"),
         source_hash=source_hash,
+        config=resolved_config.read_text(encoding="utf-8"),
+        config_hash=hashlib.sha256(resolved_config.read_bytes()).hexdigest(),
     )
     _json_dump({
         "status": result.classification,

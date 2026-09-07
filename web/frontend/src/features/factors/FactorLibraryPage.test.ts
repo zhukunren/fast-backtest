@@ -40,7 +40,7 @@ async function mountPage() {
 beforeEach(() => {
   vi.clearAllMocks()
   window.history.replaceState({}, '', '/factors')
-  factorApi.fetchFactorCatalog.mockResolvedValue({ schema_version: 'factor-catalog-v1', count: 2, items })
+  factorApi.fetchFactorCatalog.mockResolvedValue({ schema_version: 'factor-catalog-v1', count: 2, items, capabilities: { evaluation: true } })
 })
 
 describe('FactorLibraryPage', () => {
@@ -70,6 +70,18 @@ describe('FactorLibraryPage', () => {
     await flushPromises()
     expect(factorApi.submitFactorRun).toHaveBeenCalledWith(['factor_b'])
     expect(wrapper.get('.factor-task-strip').text()).toContain('queued')
+  })
+
+  it('hides evaluation controls when the Web workspace is read-only', async () => {
+    factorApi.fetchFactorCatalog.mockResolvedValueOnce({
+      schema_version: 'factor-catalog-v1', count: 2, items,
+      capabilities: { evaluation: false },
+    })
+    const wrapper = await mountPage()
+    expect(wrapper.find('button.factor-command').exists()).toBe(false)
+    expect(wrapper.findAll('button.factor-row-command')).toHaveLength(0)
+    expect(wrapper.text()).not.toContain('评价选中')
+    expect(factorApi.submitFactorRun).not.toHaveBeenCalled()
   })
 
   it('renders error and empty states without stale rows', async () => {

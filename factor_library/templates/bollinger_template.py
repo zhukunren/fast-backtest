@@ -132,12 +132,13 @@ def build_factor():
         warmup=0,
     )
 
+    # Keep %B centered and let direction=-1 select the lower band.
     factor_value = graph.add(
-        "multiply_scalar",
+        "identity",
         (centered_percent_b,),
         output_name="factor_value",
         node_id="factor_value",
-        params={"scalar": -1.0},  # Negate for mean reversion
+        params={},
         lookback=0,
         warmup=0,
     )
@@ -169,9 +170,9 @@ def build_factor():
         direction=-1,  # Buy at lower band
         qualification_comparison="strict",
         qualification_thresholds={
-            "mean_ic": 0.02,
-            "ic_ir": 0.5,
-            "coverage": 0.8,
+            "min_mean_rank_ic": 0.02,
+            "min_rank_ic_ir": 0.5,
+            "min_coverage": 0.8,
         },
         preprocessing=("winsorize",),
     )
