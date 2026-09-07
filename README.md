@@ -72,6 +72,8 @@ python main.py
 broker、现金、持仓、风险和 NAV 仍保持交易日顺序。先用 `KERNEL_THREADS=1` 固定结果，再从 `2` 或 `4`
 开始测量；更高线程数只有在内存足够且端到端确有收益时才建议使用。多策略批量由主进程直接管理独立策略子进程，详见
 [`docs/parallelization.md`](docs/parallelization.md)。
+外层 worker 会按可用内存自动收敛；`--workers -1` 不代表无条件启动全部逻辑核，可用
+`OUTER_WORKER_MEMORY_RESERVE_MB` 覆盖单个子进程的内存预留。
 
 **启动 Web**
 
