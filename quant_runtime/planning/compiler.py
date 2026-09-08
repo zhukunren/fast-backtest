@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from core.research_identity import stable_hash
+from core.array_ops import topological_order
 
 from ..exceptions import CausalityError, ContractError
 from ..features.graph import FeatureGraph, FeatureNodeSpec
@@ -24,7 +25,6 @@ class FeatureCompiler:
         nodes = tuple(graph.nodes)
         by_id = {node.node_id: node for node in nodes}
         dependencies: dict[str, set[str]] = {node.node_id: set() for node in nodes}
-        dependents: dict[str, set[str]] = {node.node_id: set() for node in nodes}
         for node in nodes:
             if node.custom_kernel is None and node.operation_id not in SUPPORTED_STANDARD_OPERATIONS:
                 raise ContractError(f"unsupported standard feature operation: {node.operation_id}")
@@ -36,25 +36,16 @@ class FeatureCompiler:
                     if dependency is None:
                         raise ContractError(f"feature node {node.node_id} references unknown node {ref.node_id}")
                     dependencies[node.node_id].add(dependency.node_id)
-                    dependents[dependency.node_id].add(node.node_id)
                 elif not isinstance(ref, BaseRef):
                     raise ContractError(f"unsupported feature input ref: {type(ref).__name__}")
             if node.custom_kernel is not None:
                 kernel_inputs = tuple(getattr(node.custom_kernel, "inputs", ()))
                 if kernel_inputs and kernel_inputs != node.inputs:
                     raise ContractError(f"custom kernel inputs do not match node {node.node_id}")
-        ready = sorted((node_id for node_id, deps in dependencies.items() if not deps), key=str.casefold)
-        ordered: list[FeatureNodeSpec] = []
-        while ready:
-            node_id = ready.pop(0)
-            ordered.append(by_id[node_id])
-            for dependent in sorted(dependents[node_id], key=str.casefold):
-                dependencies[dependent].discard(node_id)
-                if not dependencies[dependent]:
-                    ready.append(dependent)
-                    ready.sort(key=str.casefold)
-        if len(ordered) != len(nodes):
-            raise ContractError("feature graph contains a dependency cycle")
+        try:
+            ordered = tuple(by_id[node_id] for node_id in topological_order(dependencies))
+        except ValueError as exc:
+            raise ContractError(str(exc)) from exc
         aliases: dict[FeatureRef, FeatureRef] = {}
         fingerprints: dict[tuple[object, ...], FeatureRef] = {}
         canonical_nodes: list[FeatureNodeSpec] = []

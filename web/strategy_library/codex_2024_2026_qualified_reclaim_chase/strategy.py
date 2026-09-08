@@ -21,7 +21,7 @@ from core.dataframe_utils import (
 from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
 from strategies.api import BaseStrategy
 from strategies.api import compute_feature_batch, compute_signal_batch
-from strategies.api import (
+from web.strategy_features.profiles import (
     TREND_OUTPUTS,
     make_standard_ohlcv_feature_graph,
 )

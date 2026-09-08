@@ -129,6 +129,9 @@ def test_slot_shadow_ledger_uses_cash_mark_for_open_buy_without_close() -> None:
 
     accounting = result.daily_accounting_by_slot["slot_1"]
     assert result.fills_df.empty
+    for column in ("risk_commission", "risk_stamp_tax", "risk_slippage_cost", "risk_fee_cost", "risk_total_cost"):
+        assert str(accounting[column].dtype) == "float64"
+        assert accounting[column].tolist() == [0.0, 0.0]
     assert accounting["position_value_abs"].tolist() == pytest.approx([0.0, 50.0])
     assert accounting["equity"].tolist() == pytest.approx([100.0, 50.0])
 

@@ -168,6 +168,20 @@ def _compute_stock_equal_avg_trade_return(
     return float(per_stock_avg.sum() / float(assess_stock_count))
 
 
+def _weighted_trade_stats(returns: pd.Series, weights: pd.Series) -> dict[str, float]:
+    effective = weights > 1e-8
+    effective_weights = weights.loc[effective]
+    weighted_returns = returns.loc[effective] * effective_weights
+    return {
+        "trade_cnt": len(weighted_returns),
+        "pos_cnt": int((weighted_returns > 1e-8).sum()),
+        "neg_cnt": int((weighted_returns < -1e-8).sum()),
+        "zero_cnt": int((weighted_returns.abs() <= 1e-8).sum()),
+        "weighted_sum": float(weighted_returns.sum()),
+        "weight_sum": float(effective_weights.sum()),
+    }
+
+
 def build_assess_trades_from_processed_df(processed_df: pd.DataFrame) -> pd.DataFrame:
     return build_trade_segments_from_processed_df(processed_df)
 
@@ -306,7 +320,6 @@ def build_assess_summary_from_broker(
     if trades_df.empty:
         return empty_assess_summary_df(assess_stock_count=assess_stock_count)
 
-    eps = 1e-8
     returns = pd.to_numeric(trades_df["盈亏"], errors="coerce").fillna(0.0)
     unweighted_trade_cnt = int(len(returns))
     unweighted_sum = float(returns.sum())
@@ -387,39 +400,22 @@ def build_assess_summary_from_broker(
     weight_map = build_assess_weight_map_from_daily_df(weight_df)
     buy_dates = pd.to_datetime(trades_df["买入日"], errors="coerce").dt.normalize()
     weights = pd.to_numeric(buy_dates.map(weight_map), errors="coerce").fillna(1.0).clip(lower=0.0)
-    effective = weights > eps
-
-    trade_cnt = 0
-    pos_cnt = 0
-    neg_cnt = 0
-    zero_cnt = 0
-    weighted_sum = 0.0
-    weight_sum = 0.0
-    if bool(effective.any()):
-        eff_returns = returns.loc[effective]
-        eff_weights = weights.loc[effective]
-        weighted_returns = eff_returns * eff_weights
-        trade_cnt = int(len(eff_returns))
-        pos_cnt = int((weighted_returns > eps).sum())
-        neg_cnt = int((weighted_returns < -eps).sum())
-        zero_cnt = int((weighted_returns.abs() <= eps).sum())
-        weighted_sum = float(weighted_returns.sum())
-        weight_sum = float(eff_weights.sum())
+    totals = _weighted_trade_stats(returns, weights)
 
     unweighted_avg_trade_return = (unweighted_sum / unweighted_trade_cnt) if unweighted_trade_cnt > 0 else 0.0
-    avg_trade_return = (weighted_sum / weight_sum) if weight_sum > 0 else 0.0
-    trade_mul = avg_trade_return * trade_cnt
+    avg_trade_return = (totals["weighted_sum"] / totals["weight_sum"]) if totals["weight_sum"] > 0 else 0.0
+    trade_mul = avg_trade_return * totals["trade_cnt"]
     return _build_assess_summary_df(
         assess_stock_count=assess_stock_count,
-        trade_cnt=trade_cnt,
+        trade_cnt=totals["trade_cnt"],
         unweighted_trade_cnt=unweighted_trade_cnt,
-        pos_cnt=pos_cnt,
-        neg_cnt=neg_cnt,
-        zero_cnt=zero_cnt,
+        pos_cnt=totals["pos_cnt"],
+        neg_cnt=totals["neg_cnt"],
+        zero_cnt=totals["zero_cnt"],
         unweighted_avg_trade_return=unweighted_avg_trade_return,
         avg_trade_return=avg_trade_return,
         trade_mul=trade_mul,
-        weight_sum=weight_sum,
+        weight_sum=totals["weight_sum"],
         stock_equal_avg_trade_return=stock_equal_avg_trade_return,
     )
 
@@ -448,13 +444,7 @@ def build_assess_summary_from_segments(
     if not trading_dfs:
         return empty_assess_summary_df(assess_stock_count=assess_stock_count)
 
-    eps = 1e-8
-    trade_cnt = 0
-    pos_cnt = 0
-    neg_cnt = 0
-    zero_cnt = 0
-    weighted_sum = 0.0
-    weight_sum = 0.0
+    totals = dict.fromkeys(("trade_cnt", "pos_cnt", "neg_cnt", "zero_cnt", "weighted_sum", "weight_sum"), 0.0)
     unweighted_trade_cnt = 0
     unweighted_sum = 0.0
     all_trades: list[pd.DataFrame] = []
@@ -480,23 +470,12 @@ def build_assess_summary_from_segments(
         buy_dates = pd.to_datetime(trades_df["买入日"], errors="coerce").dt.normalize()
         weights = pd.to_numeric(buy_dates.map(weight_map), errors="coerce").fillna(1.0).clip(lower=0.0)
 
-        effective = weights > eps
-        if not bool(effective.any()):
-            continue
-
-        eff_returns = returns.loc[effective]
-        eff_weights = weights.loc[effective]
-        weighted_returns = eff_returns * eff_weights
-        trade_cnt += int(len(eff_returns))
-        pos_cnt += int((weighted_returns > eps).sum())
-        neg_cnt += int((weighted_returns < -eps).sum())
-        zero_cnt += int((weighted_returns.abs() <= eps).sum())
-        weighted_sum += float(weighted_returns.sum())
-        weight_sum += float(eff_weights.sum())
+        for key, value in _weighted_trade_stats(returns, weights).items():
+            totals[key] += value
 
     unweighted_avg_trade_return = (unweighted_sum / unweighted_trade_cnt) if unweighted_trade_cnt > 0 else 0.0
-    avg_trade_return = (weighted_sum / weight_sum) if weight_sum > 0 else 0.0
-    trade_mul = avg_trade_return * trade_cnt
+    avg_trade_return = (totals["weighted_sum"] / totals["weight_sum"]) if totals["weight_sum"] > 0 else 0.0
+    trade_mul = avg_trade_return * totals["trade_cnt"]
     all_trades_df = pd.concat(all_trades, ignore_index=True) if all_trades else pd.DataFrame()
     stock_equal_avg_trade_return = _compute_stock_equal_avg_trade_return(
         all_trades_df,
@@ -504,14 +483,14 @@ def build_assess_summary_from_segments(
     )
     return _build_assess_summary_df(
         assess_stock_count=assess_stock_count,
-        trade_cnt=trade_cnt,
+        trade_cnt=totals["trade_cnt"],
         unweighted_trade_cnt=unweighted_trade_cnt,
-        pos_cnt=pos_cnt,
-        neg_cnt=neg_cnt,
-        zero_cnt=zero_cnt,
+        pos_cnt=totals["pos_cnt"],
+        neg_cnt=totals["neg_cnt"],
+        zero_cnt=totals["zero_cnt"],
         unweighted_avg_trade_return=unweighted_avg_trade_return,
         avg_trade_return=avg_trade_return,
         trade_mul=trade_mul,
-        weight_sum=weight_sum,
+        weight_sum=totals["weight_sum"],
         stock_equal_avg_trade_return=stock_equal_avg_trade_return,
     )

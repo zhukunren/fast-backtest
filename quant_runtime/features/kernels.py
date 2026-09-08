@@ -5,6 +5,7 @@ from typing import Mapping
 
 import numpy as np
 
+from core.array_ops import rolling_by_offsets, shift_by_offsets
 from ..exceptions import ContractError
 
 
@@ -24,48 +25,15 @@ def _two_inputs(values: Mapping[str, np.ndarray]) -> tuple[np.ndarray, np.ndarra
 def _shift(values: np.ndarray, periods: int, row_space: object) -> np.ndarray:
     if periods < 0:
         raise ContractError("negative shift is not a causal feature operation")
-    output = np.full(len(values), np.nan, dtype=float)
-    offsets = np.asarray(row_space.asset_offsets, dtype=np.int64)
-    for start, end in zip(offsets[:-1], offsets[1:], strict=True):
-        start_int, end_int = int(start), int(end)
-        if periods < end_int - start_int:
-            output[start_int + periods : end_int] = values[start_int : end_int - periods]
-    return output
+    return shift_by_offsets(values, row_space.asset_offsets, periods)
 
 
-def _rolling(values: np.ndarray, window: int, min_periods: int, row_space: object, *, std: bool) -> np.ndarray:
+def _rolling(values: np.ndarray, window: int, min_periods: int, row_space: object, *, mode: int) -> np.ndarray:
     if window <= 0 or min_periods <= 0 or min_periods > window:
         raise ContractError("rolling window/min_periods are invalid")
-    numeric = np.asarray(values, dtype=float)
-    output = np.full(len(numeric), np.nan, dtype=float)
-    offsets = np.asarray(row_space.asset_offsets, dtype=np.int64)
-    for start, end in zip(offsets[:-1], offsets[1:], strict=True):
-        start_int, end_int = int(start), int(end)
-        for row in range(start_int, end_int):
-            left = max(start_int, row - window + 1)
-            window_values = numeric[left : row + 1]
-            valid = window_values[np.isfinite(window_values)]
-            if len(valid) < min_periods:
-                continue
-            output[row] = float(np.std(valid, ddof=1 if std else 0) if std else np.mean(valid))
-    return output
-
-
-def _rolling_max(values: np.ndarray, window: int, min_periods: int, row_space: object) -> np.ndarray:
-    if window <= 0 or min_periods <= 0 or min_periods > window:
-        raise ContractError("rolling window/min_periods are invalid")
-    numeric = np.asarray(values, dtype=float)
-    output = np.full(len(numeric), np.nan, dtype=float)
-    offsets = np.asarray(row_space.asset_offsets, dtype=np.int64)
-    for start, end in zip(offsets[:-1], offsets[1:], strict=True):
-        start_int, end_int = int(start), int(end)
-        for row in range(start_int, end_int):
-            left = max(start_int, row - window + 1)
-            window_values = numeric[left : row + 1]
-            valid = window_values[np.isfinite(window_values)]
-            if len(valid) >= min_periods:
-                output[row] = float(np.max(valid))
-    return output
+    return rolling_by_offsets(
+        np.asarray(values, dtype=float), row_space.asset_offsets, window, min_periods, mode,
+    )
 
 
 def _ewm_mean(values: np.ndarray, span: int, row_space: object) -> np.ndarray:
@@ -165,15 +133,15 @@ def execute_standard_kernel(
     if operation in {"rolling_mean", "mean"}:
         window = int(params.get("window", 1))
         min_periods = int(params.get("min_periods", window))
-        return _rolling(_one_input(values), window, min_periods, row_space, std=False)
+        return _rolling(_one_input(values), window, min_periods, row_space, mode=0)
     if operation in {"rolling_std", "std"}:
         window = int(params.get("window", 1))
         min_periods = int(params.get("min_periods", window))
-        return _rolling(_one_input(values), window, min_periods, row_space, std=True)
+        return _rolling(_one_input(values), window, min_periods, row_space, mode=1)
     if operation in {"rolling_max", "max"}:
         window = int(params.get("window", 1))
         min_periods = int(params.get("min_periods", window))
-        return _rolling_max(_one_input(values), window, min_periods, row_space)
+        return _rolling(_one_input(values), window, min_periods, row_space, mode=4)
     if operation in {"pct_change", "return"}:
         periods = int(params.get("periods", params.get("window", 1)))
         if periods <= 0:

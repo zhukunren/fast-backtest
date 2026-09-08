@@ -9,7 +9,7 @@ from core.dataframe_utils import normalize_columns, parse_trade_date, validate_r
 from strategies.api import PANEL_SORTED_ATTR
 from strategies.api import BaseStrategy
 from strategies.api import compute_feature_batch, compute_signal_batch
-from strategies.api import (
+from web.strategy_features.profiles import (
     COMMON_2021_OUTPUTS,
     make_standard_ohlcv_feature_graph,
 )

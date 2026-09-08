@@ -259,3 +259,20 @@ ESWA 实验层使用独立的 `tools/eswa_protocol_audit.py`，不把 pilot 输�
 identity、成本模型、primary endpoints 和 multiple-comparison method；任何缺失或 hash 不匹配都阻断
 formal run。实验入口、trajectory schema、候选 freeze 和一次性 OOS claim 见
 `docs/paper_submission/ESWA_EXECUTABLE_PROTOCOL.md`。
+
+## 共享基础实现的成对验证
+
+`core.array_ops` 的确定性分组、稳定并列排名、有限样本 rolling 与拓扑排序由
+`tests/test_array_ops.py` 及策略/因子专项共同检查。因子只读配置合同还须与因子运行配置保持
+默认值、section 优先级、规范哈希和运行字段一致，Web 不导入因子执行对象。
+
+`core.factor_authoring.FactorAuthoring` 是结构化服务合同，不是新的数据转换层。
+模板与组合 blueprint 必须使用 host 显式注入的服务；模板列表、参数透传、repo root、
+脚手架授权、比较响应与原 schema 由 `web/tests/test_factor_templates_api.py` 检查。
+该测试与因子 authoring 测试进入完整 `llm_authoring_gate` 的共享因子清单；
+`tests/test_dependency_graph.py` 同时禁止主体反向依赖和三个业务间的实现导入。
+
+费用和风险去重必须保留现金、股数、slot 所有权、部分成交、T+1、缺行情估值和成交约束；
+broker 与分段评估共用加权统计，但风险比率来源独立。五种内置 preset 和各自受支持的
+curve/assess 组合须与工作区基线成对比较，不能用 owner 的 legacy 测试代替全部引擎。
+路由见 `config/change-impact.json` 与 `docs/CHANGE_RECIPES.md`。

@@ -11,7 +11,10 @@ import numpy as np
 import pandas as pd
 from core.dataframe_utils import normalize_columns, parse_trade_date, validate_required_columns
 from strategies.api import apply_guardrails
-from strategies.api import build_bulk_rsi_signals, make_bulk_rsi_feature_graph
+from web.strategy_features.profiles import (
+    build_bulk_rsi_signals,
+    make_bulk_rsi_feature_graph,
+)
 
 """Auto-generated bulk strategy 316: rsi reclaim."""
 

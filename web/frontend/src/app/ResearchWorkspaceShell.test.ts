@@ -1,9 +1,9 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('../features/strategies/StrategyCatalogPage.vue', () => ({ default: { template: '<section data-page="strategy-catalog"><a href="/factors">factors</a></section>' } }))
-vi.mock('../features/strategies/StrategyDetailPage.vue', () => ({ __esModule: true, default: { props: ['name'], template: '<section data-page="strategy-detail" :data-name="name" />' } }))
-vi.mock('../features/strategies/StrategyComparePage.vue', () => ({ __esModule: true, default: { props: ['names'], template: '<section data-page="strategy-compare" :data-names="names.join(\',\')" />' } }))
+vi.mock('../features/catalog/StrategyLibraryPage.vue', () => ({ default: { template: '<section data-page="strategy-catalog"><a href="/factors">factors</a></section>' } }))
+vi.mock('../features/detail/StrategyDetailPage.vue', () => ({ __esModule: true, default: { props: ['name'], template: '<section data-page="strategy-detail" :data-name="name" />' } }))
+vi.mock('../features/compare/StrategyComparePage.vue', () => ({ __esModule: true, default: { props: ['names'], template: '<section data-page="strategy-compare" :data-names="names.join(\',\')" />' } }))
 vi.mock('../features/factors/FactorLibraryPage.vue', () => ({ default: { template: '<section data-page="factor-catalog"><a href="/strategies">strategies</a><a href="/factors/factor_a?returnTo=%2Ffactors">detail</a></section>' } }))
 vi.mock('../features/factors/FactorDetailPage.vue', () => ({ __esModule: true, default: { props: ['name'], template: '<section data-page="factor-detail" :data-name="name" />' } }))
 vi.mock('../features/factors/FactorComparePage.vue', () => ({ __esModule: true, default: { props: ['names'], template: '<section data-page="factor-compare" :data-names="names.join(\',\')" />' } }))

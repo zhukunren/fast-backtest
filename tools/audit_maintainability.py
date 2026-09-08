@@ -18,7 +18,7 @@ DEFAULT_LARGE_FILE_THRESHOLD = 500
 # is fixed by ``maintainability_scope``; subsequent runs may only reduce these
 # values. Codex strategy production paths remain outside this ratchet.
 LARGE_FILE_COUNT_BUDGET = 23
-LARGE_FILE_LINES_BUDGET = 15_721
+LARGE_FILE_LINES_BUDGET = 15_711
 ACTIVE_SOURCE_ROOTS = {
     "app",
     "backtest",

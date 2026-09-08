@@ -97,7 +97,9 @@ STRATEGY_DESCRIPTION = {
 }
 STRATEGY_LIMITS: dict[str, int] = {}
 
-from strategies.api import make_trend_repair_feature_graph
+from web.strategy_features.profiles import (
+    make_trend_repair_feature_graph,
+)
 
 FEATURE_GRAPH = make_trend_repair_feature_graph(
     kernel_id="codex_2021_now_trend_pullback_native_features",

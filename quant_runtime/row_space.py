@@ -1,7 +1,7 @@
 """Canonical stock/date row identity for one research run."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Iterable, Mapping
 
@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 
 from core.research_identity import stable_hash
+from core.array_ops import group_index, group_offsets
 
 from .exceptions import ContractError
 
@@ -139,12 +140,8 @@ class RowSpace:
         code_to_id = {value: index for index, value in enumerate(codes)}
         asset_ids = work["stock_code"].map(code_to_id).to_numpy(dtype=np.int64)
         date_ids = work["trade_date"].map(date_to_id).to_numpy(dtype=np.int64)
-        counts = np.bincount(asset_ids, minlength=len(codes))
-        asset_offsets = np.concatenate(([0], np.cumsum(counts, dtype=np.int64)))
-        date_rows = [np.flatnonzero(date_ids == date_id) for date_id in range(len(dates_index))]
-        date_counts = np.asarray([len(rows) for rows in date_rows], dtype=np.int64)
-        rows_by_date = np.concatenate(date_rows) if date_rows else np.empty(0, dtype=np.int64)
-        date_offsets = np.concatenate(([0], np.cumsum(date_counts, dtype=np.int64)))
+        asset_offsets = group_offsets(asset_ids)
+        rows_by_date, date_offsets = group_index(date_ids)
         n_rows = len(work)
         source_order = work["_source_row"].to_numpy(dtype=np.int64)
         if universe_mask is None:
@@ -154,8 +151,6 @@ class RowSpace:
             if len(raw_universe) != n_rows:
                 raise ContractError("universe_mask length must match the input frame")
             universe = raw_universe[source_order]
-        if len(universe) != n_rows:
-            raise ContractError("universe_mask length must match the input frame")
         masks: dict[str, np.ndarray] = {}
         for name, values in (availability_masks or {}).items():
             raw_values = np.asarray(list(values), dtype=bool)
@@ -169,8 +164,6 @@ class RowSpace:
             if len(raw_eligibility) != n_rows:
                 raise ContractError("eligibility_mask length must match the input frame")
             eligibility = raw_eligibility[source_order]
-        if eligibility is not None and len(eligibility) != n_rows:
-            raise ContractError("eligibility_mask length must match the input frame")
         calendar = _normalize_dates(trading_dates) if trading_dates is not None else dates_index
         calendar = pd.DatetimeIndex(sorted(calendar.unique()))
         missing_dates = sorted(set(dates_index) - set(calendar))
@@ -180,10 +173,7 @@ class RowSpace:
             (int(asset), int(date_id)): int(row)
             for row, (asset, date_id) in enumerate(zip(asset_ids, date_ids, strict=True))
         }
-        target_maps: dict[int, np.ndarray] = {}
-        for horizon in ():  # Explicitly populated by with_horizons when labels are requested.
-            target_maps[horizon] = np.empty(n_rows, dtype=np.int64)
-        result = cls(
+        return cls(
             stock_codes=codes,
             trade_dates=tuple(value.strftime("%Y-%m-%d") for value in dates_index),
             asset_id_by_row=asset_ids,
@@ -191,23 +181,10 @@ class RowSpace:
             asset_offsets=asset_offsets,
             date_offsets=date_offsets,
             rows_by_date=rows_by_date,
-            target_rows_by_horizon=target_maps,
+            target_rows_by_horizon={},
             universe_mask=universe,
             availability_masks=masks,
             eligibility_mask=eligibility,
-        )
-        return cls(
-            stock_codes=result.stock_codes,
-            trade_dates=result.trade_dates,
-            asset_id_by_row=result.asset_id_by_row,
-            date_id_by_row=result.date_id_by_row,
-            asset_offsets=result.asset_offsets,
-            date_offsets=result.date_offsets,
-            rows_by_date=result.rows_by_date,
-            target_rows_by_horizon=result.target_rows_by_horizon,
-            universe_mask=result.universe_mask,
-            availability_masks=result.availability_masks,
-            eligibility_mask=result.eligibility_mask,
             calendar_dates=tuple(value.strftime("%Y-%m-%d") for value in calendar),
             row_by_asset_date=row_by_asset_date,
         )
@@ -236,21 +213,7 @@ class RowSpace:
                     continue
                 target[row] = self.row_by_asset_date.get((int(asset_id), target_date_id), -1)
             target_maps[raw_horizon] = target
-        return RowSpace(
-            stock_codes=self.stock_codes,
-            trade_dates=self.trade_dates,
-            asset_id_by_row=self.asset_id_by_row,
-            date_id_by_row=self.date_id_by_row,
-            asset_offsets=self.asset_offsets,
-            date_offsets=self.date_offsets,
-            rows_by_date=self.rows_by_date,
-            target_rows_by_horizon=target_maps,
-            universe_mask=self.universe_mask,
-            availability_masks=self.availability_masks,
-            eligibility_mask=self.eligibility_mask,
-            calendar_dates=self.calendar_dates,
-            row_by_asset_date=self.row_by_asset_date,
-        )
+        return replace(self, target_rows_by_horizon=target_maps)
 
     def rows_for_date(self, date_id: int | str) -> np.ndarray:
         if isinstance(date_id, str):

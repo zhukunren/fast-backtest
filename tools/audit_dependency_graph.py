@@ -83,9 +83,9 @@ def _local_module_candidates(module: str, local_modules: set[str]) -> set[str]:
     return set()
 
 
-def _resolve_relative(module: str, level: int, imported: str | None) -> str:
+def _resolve_relative(module: str, level: int, imported: str | None, *, is_package: bool = False) -> str:
     package_parts = module.split(".")
-    if package_parts and package_parts[-1] != "__init__":
+    if package_parts and not is_package:
         package_parts = package_parts[:-1]
     parent_count = max(0, level - 1)
     if parent_count:
@@ -100,16 +100,13 @@ def imported_module_names(path: Path, *, module: str, local_modules: set[str]) -
         if isinstance(node, ast.Import):
             names.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
-            base = _resolve_relative(module, node.level, node.module) if node.level else node.module
+            base = _resolve_relative(module, node.level, node.module, is_package=path.name == "__init__.py") if node.level else node.module
             if not base:
                 continue
             aliases = [alias.name for alias in node.names if alias.name != "*"]
             qualified = [f"{base}.{name}" for name in aliases]
             module_aliases = [name for name in qualified if name in local_modules]
-            if node.level:
-                names.update(module_aliases or [base])
-            else:
-                names.update(module_aliases or [base])
+            names.update(module_aliases or [base])
     return names
 
 

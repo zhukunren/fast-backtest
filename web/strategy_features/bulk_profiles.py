@@ -6,8 +6,8 @@ from functools import partial
 
 import numpy as np
 
-from .feature_graph import FeatureGraph
-from .native_feature_runtime import (
+from strategies.feature_graph import FeatureGraph
+from strategies.native_feature_runtime import (
     finite_clip,
     make_native_stock_feature_graph,
     safe_divide,
@@ -126,7 +126,7 @@ def build_bulk_rsi_signals(
         | (frame["r1"] < -0.05)
     ).fillna(False)
     result = frame.copy(deep=False)
-    from .templates.guardrails import apply_guardrails
+    from strategies.api import apply_guardrails
 
     buy_raw, sell_raw, result = apply_guardrails(
         result,

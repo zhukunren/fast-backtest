@@ -78,6 +78,14 @@ Web cache 使用 immutable generation。新运行始终从当前 `RunResult` 发
 
 ## 规则维护
 
+`core/array_ops.py`、`core/panel_native.py`、策略 native 计算、`quant_runtime/**`、
+风险执行/费用和 Web 特征公式同属热路径。共享数值变化须比对两侧输出；引擎风险变化须覆盖
+五种 preset 中各自受支持的模式及费用/风险组合。完整作者门禁不由这些定向检查替代。
+
+`core/factor_authoring.py`、因子 authoring 实现和可选 Web 模板/组合工厂属于公共作者能力，
+规划器必须选择完整 `llm_authoring_gate`；Web 工厂同时执行 Web 回归。完整作者门禁与
+`factor_research_gate` 共用因子测试清单，覆盖模板 HTTP、脚手架和定义比较。
+
 新增代码边界时先修改 `config/change-impact.json`，再补充
 `tests/test_verify_changed.py`。公共 CLI、route、facade 或 compatibility surface 变化还必须同步
 `config/module_inventory.json` 和对应 surface 合同测试。文档入口同步更新 `docs/README.md`；涉及使用方式时同步更新根目录

@@ -1,11 +1,12 @@
 # Product Boundary
 
 Status: active
-Last verified: 2026-09-02
+Last verified: 2026-09-08
 
 主产品线是性能优先的日线级 V1 回测系统。支持范围包括：
 
 - V1 回测引擎、结果合同、数据适配器和发布门禁。
+- 保留因子源码、配置、计算计划、评估输出及 Web 因子结果读取；inventory 中的成熟度标记不代表退役。
 - slot ownership、现金执行、订单、成交和净值生命周期。
 - 版本化策略源码与配置。
 - Web 策略目录、详情、比较、回测、导出和 cache generation。
@@ -27,6 +28,12 @@ Last verified: 2026-09-02
 - 第二套策略、回测或数据实现，以及与完整工作区平行的包、导出器、CI 或发布流程。
 
 ## 变更规则
+
+主体提供共享数据、数值、执行、结果与必要运行服务；A 股日线入口、Web、因子是独立业务。
+具体策略、因子公式、页面计算属于各业务；只共享具有真实消费者的同进程 API 与数据合同。
+实际模块归属、显式因子服务合同与五种引擎差异见 `docs/architecture/MODULE_OWNERSHIP.md`。
+可选 Web 因子模板 host 通过 `core.factor_authoring.FactorAuthoring` 显式注入服务；
+Web 不导入因子 authoring 实现，主体合同也不负责发现或加载业务实现。
 
 - 不为单个策略向 engine、reader 或 cache 增加例外分支。
 - pending/partial sell 在股数归零前继续占有 slot。

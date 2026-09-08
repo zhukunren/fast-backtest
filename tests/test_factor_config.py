@@ -243,3 +243,17 @@ def test_m5_config_drives_universe_and_excludes_main_board() -> None:
 def test_factor_config_to_dict_is_json_serializable() -> None:
     config = FactorConfig(name="demo")
     json.dumps(config.to_dict(), ensure_ascii=True, sort_keys=True)
+
+
+def test_shared_read_contract_preserves_defaults_precedence_and_identity(tmp_path: Path) -> None:
+    from core.factor_config import load_factor_config as read_config
+
+    path = tmp_path / "config.ini"
+    path.write_text("[factor]\nname = demo\nhorizons = 1,5\nquantiles = 7\n"
+                    "[evaluation]\nhorizons =\nquantiles = 3\n", encoding="utf-8")
+    shared = read_config(path)
+    owned = load_factor_config(path)
+    assert owned == FactorConfig(name="demo", horizons=(1, 5), quantiles=3)
+    assert shared.to_dict() == owned.to_dict()
+    assert shared.run_contract_fields() == owned.run_contract_fields()
+    assert shared.config_canonical_hash == owned.config_canonical_hash

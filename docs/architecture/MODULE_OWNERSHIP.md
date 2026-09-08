@@ -1,335 +1,75 @@
 # 模块所有权
 
-## 核心模块
+Status: active
+Last verified: 2026-09-08
+
+按实际入口和消费者划分产品主体与三个业务子系统。目录名不等于服务边界：
+`app/__init__.py::run_application` 是日线 CLI 入口，而 `app/backtest_session_service.py`
+是 CLI 与 Web 共同消费的会话服务。主体不得导入任何具体业务 owner；业务之间不直接导入实现。
+
+| 所属 | 实际入口 / 实现 | 对外合同与消费者 |
+| --- | --- | --- |
+| A 股日线业务 | `main.py → app.run_application`；`strategy_library/` | 具体策略源码、参数、信号属于各自 owner；通过共享会话运行 |
+| Web 业务 | `python -m web → web.server`；`web/frontend` | 目录、详情、比较、任务、导出、管理 API；消费会话结果、配置和 generation 合同 |
+| Web 策略公式 | `web/strategy_library/*/strategy.py`；`web/strategy_features/` | 27 个 owner 使用本业务的特征公式；每个 owner 保留自己的源码、配置与绑定描述 |
+| 因子业务 | `tools/codex_factor.py`；`factor_runtime/`、`quant_runtime/`、`factor_library/` | 因子公式、标签与评估约束由因子所有；`web/factor_library/` 中的因子源码也归因子业务 |
+| 主体数据 | `data.market_panel`、`data.market_data`；`core.panel_native` | 显式 cfg、PricePanel / PanelView / QuoteStore、键与 OHLCV 合同；供回测和因子使用 |
+| 主体数值 | `core.array_ops` | 稳定分组/偏移、shift、有限样本 rolling、平均并列排名、拓扑排序；策略与因子消费 |
+| 主体策略执行合同 | `strategies.api`、`strategies.native_feature_runtime` | BaseStrategy、FeatureGraph、批量信号、通用 native kernel 构建与计算；不含具体业务公式 |
+| 主体执行 | `backtest.engines.registry`、`backtest.orchestration` | 冻结的五种内置 preset，EngineRequest / EngineResult；无运行期注册平台 |
+| 主体费用与风险执行 | `backtest.costs`、`backtest.risk_execution` | 规范费用、可负担数量、风险成交行及费用汇总；broker 与 slot ledger 消费 |
+| 主体结果 | `backtest.result`、`backtest.evaluation`、`backtest.artifacts` | RunResult、金融账本投影、generation 与只读产物目录；CLI / Web 使用 |
+| 主体运行服务 | `app.backtest_session_service`、`app.session_metadata`、`runtime_lifecycle` | 会话初始化/清理、结果/失败状态、缓存和 CoW 生命周期；CLI / Web 使用 |
+| 主体因子读合同 | `core.factor_config` | 配置解析、规范哈希、结果可比较字段；因子与 Web 因子目录共同使用，公式和评估对象仍在因子业务 |
+| 主体因子作者服务合同 | `core.factor_authoring.FactorAuthoring` | 模板列表、脚手架与定义比较的三个既有签名；因子 CLI 与可选 Web host 消费，实现仍归因子业务 |
+
+共享服务均为同进程 Python API。配置 / DTO / artifact 不负责调用业务实现。
+`backtest/artifacts/catalog.py` 中的 Web writer/reader 名称是声明性产物归属记录，不执行 Web 导入。
+
+## 五种执行模式
+
+| preset | 保留的行为差异 |
+| --- | --- |
+| legacy | TopN 分段与收盘比值净值 |
+| slot | 相同分段，逐槽现金与持仓所有权 |
+| slot_broker | slot 现金行为，加显式订单/成交/风险账本产物 |
+| broker | 组合级现金、约束、成交与部分成交，不套用 slot 估值约束 |
+| fixed_rebalance | 目标权重、开盘冻结目标数量与执行阶段；仅 curve，无普通信号选股链 |
+
+前三种已共用 `VectorizedPreset`。本轮合并两个风险账本相同的成交构造、可负担数量搜索、
+费用汇总，以及 broker/分段评估的加权统计；broker 的 close 估值与 slot 的 mark_price
+约束仍由各自账本维护。费用只记一次，slippage 已计入执行价。
+
+## 保留的独立语义
+
+- strategy ColumnStore 接受数组所有权；factor stores 复制并隔离 BaseRef、FeatureRef、LabelRef。
+- strategy EMA 跳过非有限值并保留状态；factor EMA 在非有限值处重置。不能混用。
+- strategy plan 的信号阶段与 factor plan 的标签因果/精确 horizon 约束独立，只共享拓扑算法。
+- 稳定 Numba rolling、特征/信号缓存阶段、日期索引和按需特征计算仍保留。
+- 前端详情页面负责状态与交互，各 section 呈现已有计算结果；shell 直接使用实际页面组件，
+  不再穿过三个仅转发 props 的包装页面。
+
+## 迁移与验证
+
+原 `strategies.api` 中的 18 个具体 Web 家族导出已移至
+`web.strategy_features.profiles`。外部策略若使用这些公式，应迁移导入或自行拥有公式；
+BaseStrategy、FeatureGraph、通用计算与策略 owner 的源码/配置位置不变。具体映射见
+`strategies/API.md`。这是归属迁移，不计作产品源码删减。
+
+可选的因子模板 HTTP 工厂通过 `FactorAuthoring` 合同接受 host 显式传入的服务，
+Web 不导入因子实现。`create_template_blueprint` 和 `create_combined_factor_blueprint`
+的调用方必须提供 `authoring=`；实现三个方法的模块或对象均可，无注册器或自动发现。
+外部 host 可传入 `factor_runtime.authoring_tools`；默认主站保持只读因子入口。
+组合工厂以 `web_root.parent` 作为因子仓库根，通过 Flask `register_blueprint` 挂载模板路由。
+模板 HTTP 路径、输入校验、授权和返回 schema 保持现有合同。
+
+边界检查运行：
 
-| 模块 | 所有者 | 公共 API | 主要消费者 |
-|------|--------|----------|-----------|
-| `backtest/engines/` | Engine 子系统 | `registry.py`, engine base classes | CLI, batch executor, web API |
-| `backtest/allocation/` | Portfolio 子系统 | `segment.py`, allocator interface | Engines, broker |
-| `backtest/broker/` | Execution 子系统 | `portfolio_allocator.py`, execution protocols | Engines, evaluation |
-| `backtest/panel_native/` | Data 子系统 | `selection.py`, panel access | Engines, strategies |
-| `backtest/metrics/` | Metrics 子系统 | `engine_metrics_trade_ops.py`, metric protocols | Evaluation, reporting |
-| `backtest/artifacts/` | Artifact 子系统 | `catalog.py`, `generation.py`, artifact protocols | CLI, web, batch |
-| `backtest/reporting/` | Reporting 子系统 | `diagnostic_projection.py` | Evaluation, web |
-| `backtest/evaluation/` | Evaluation 子系统 | `assess_broker_projection.py` | Engines, reporting |
-| `backtest/orchestration/` | Orchestration 子系统 | `mode_runners.py` (四种模式) | CLI, web API |
-| `strategies/` | Strategy 子系统 | `API.md`, template base classes | Engines, authoring tools |
-| `config/` | Configuration 子系统 | `__init__.py`, `models.py` | All modules |
-| `data/` | Data 子系统 | `panel_contract.PanelContract` | Panel native, engines |
-| `web/` | Web 子系统 | Flask routes, REST API | Frontend, external clients |
-| `web/frontend/` | Frontend 子系统 | Vue 3 components, Vite build | Web backend |
-| `tools/` | Tooling 子系统 | CLI scripts, verification gates | Developers, CI |
-
----
-
-## 子系统详情
-
-### Engine 子系统
-**所有者：** `backtest/engines/`  
-**职责：** 执行策略逻辑，管理模拟生命周期  
-
-**公共 API：**
-- `registry.py::get_engine(name)` - Engine 工厂
-- Base engine classes in `engines/base.py`
-
-**消费者：** CLI, batch executor, web API
-
-**导入规则：** 可导入 allocation, broker, panel_native, metrics。不得导入 web 或 tools。
-
----
-
-### Portfolio 子系统
-**所有者：** `backtest/allocation/`  
-**职责：** 组合构建，segment 管理  
-
-**公共 API：**
-- `segment.py::Segment` - Portfolio segment 抽象
-- Allocator interface
-
-**消费者：** Engines, broker  
-
-**导入规则：** 可导入 panel_native, metrics。不得导入 engines 或 web。
-
----
-
-### Execution 子系统
-**所有者：** `backtest/broker/`  
-**职责：** 订单执行，成交模拟  
-
-**公共 API：**
-- `portfolio_allocator.py` - Portfolio 分配器
-- Execution protocols
-
-**消费者：** Engines, evaluation  
-
-**导入规则：** 可导入 allocation, panel_native。不得导入 engines。
-
----
-
-### Data 子系统
-**所有者：** `backtest/panel_native/` 和 `data/`  
-**职责：** Panel 数据访问，PIT 数据管理  
-
-**公共 API：**
-- `selection.py` - Panel 选择和加载
-- `data.panel_contract.PanelContract` - Panel 请求/键/OHLCV/manifest 合同
-
-**消费者：** Engines, strategies, broker  
-
-**导入规则：** 最小依赖。不得导入 engines 或 web。
-
----
-
-### Metrics 子系统
-**所有者：** `backtest/metrics/`  
-**职责：** 性能指标计算  
-
-**公共 API：**
-- `engine_metrics_trade_ops.py` - 交易操作指标
-- Metric protocols
-
-**消费者：** Evaluation, reporting  
-
-**导入规则：** 可导入 panel_native。不得导入 engines 或 broker。
-
----
-
-### Artifact 子系统
-**所有者：** `backtest/artifacts/`  
-**职责：** 回测产物管理、生成、剪枝  
-
-**公共 API：**
-- `catalog.py` - Artifact 目录
-- `generation.py` - 产物生成
-- `generation_pruning.py` - 产物剪枝
-- Artifact protocols
-
-**消费者：** CLI, web, batch  
-
-**导入规则：** 可导入所有 backtest 子模块。不得导入 web。
-
----
-
-### Reporting 子系统
-**所有者：** `backtest/reporting/`  
-**职责：** 诊断报告，broker 投影  
-
-**公共 API：**
-- `diagnostic_projection.py` - 诊断投影 owner
-
-**消费者：** Evaluation, web  
-
-**导入规则：** 可导入 evaluation, metrics。
-
----
-
-### Evaluation 子系统
-**所有者：** `backtest/evaluation/`  
-**职责：** 回测结果评估，broker 投影评估  
-
-**公共 API：**
-- `assess_broker_projection.py` - Broker 成交投影 owner
-
-**消费者：** Engines, reporting  
-
-**导入规则：** 可导入 metrics, broker。
-
----
-
-### Orchestration 子系统
-**所有者：** `backtest/orchestration/`  
-**职责：** Panel/single/fixed-rebalance 模式运行器  
-
-**公共 API：**
-- `mode_runners.py` - 四种模式 owner (panel curve, panel assess, single, fixed_rebalance)
-
-**消费者：** CLI, web API  
-
-**导入规则：** 可导入所有 backtest 子模块。
-
----
-
-### Strategy 子系统
-**所有者：** `strategies/`  
-**职责：** 策略逻辑容器，模板系统  
-
-**公共 API：**
-- `API.md` - 策略开发合同
-- Template base classes in `templates/`
-- `authoring/recipes/` - 作者指南
-
-**消费者：** Engines, authoring tools  
-
-**导入规则：** 最小依赖。不得导入 backtest 内部模块。
-
----
-
-### Configuration 子系统
-**所有者：** `config/`  
-**职责：** 配置管理，验证，缓存  
-
-**公共 API：**
-- `__init__.py::get_config()` - 配置访问
-- `models.py` - Pydantic schemas
-
-**消费者：** All modules  
-
-**导入规则：** 无依赖（base layer）。
-
----
-
-### Web 子系统
-**所有者：** `web/`  
-**职责：** Web 服务器，REST API，策略库管理  
-
-**公共 API：**
-- Flask routes (`/api/strategies`, `/api/backtest/run`, etc.)
-- `library_metadata_contract` - Web metadata owner
-- `library_runtime_batch` - Web runtime owner
-
-**消费者：** Frontend, external clients  
-
-**导入规则：** 可导入所有 backtest 和 strategies 模块。不得被 backtest 导入。
-
----
-
-### Frontend 子系统
-**所有者：** `web/frontend/`  
-**职责：** Vue 3 用户界面  
-
-**公共 API：**
-- Vue components
-- Vite build artifacts
-
-**消费者：** Web backend (serves static files)  
-
-**导入规则：** 独立（JavaScript），通过 HTTP API 与后端交互。
-
----
-
-### Tooling 子系统
-**所有者：** `tools/`  
-**职责：** 开发工具，验证门禁  
-
-**公共 API：**
-- CLI scripts (`verify_changed.py`, `llm_authoring_gate.py`, etc.)
-
-**消费者：** Developers, CI  
-
-**导入规则：** 可导入所有模块用于验证。不得被产品代码导入。
-
----
-
-## 导入边界强制执行
-
-边界由以下测试：
 ```powershell
-python tools/test_import_boundaries.py
+python -m pytest tests/test_dependency_graph.py tests/test_import_boundaries.py tests/test_layer_ownership_boundaries.py -q
 ```
 
-详细规则见 `docs/architecture/IMPORT_RULES.md`（即将创建）。
-
----
-
-## 主要边界规则
-
-### 严格边界
-
-- **Strategies → Backtest：** 策略代码不得导入 backtest 内部模块
-- **Backtest → Web：** Backtest 模块不得导入 web
-- **Config → All：** Config 是 base layer，无依赖
-
-### 允许的依赖
-
-- **Engines → Allocation, Broker, Panel Native, Metrics：** ✓
-- **Web → Backtest, Strategies：** ✓
-- **Tools → All：** ✓（仅用于验证）
-
-### 禁止的依赖
-
-- **Strategies → Backtest internals：** ✗
-- **Backtest → Web：** ✗
-- **Allocation → Engines：** ✗（循环依赖）
-
----
-
-## 所有权变更
-
-所有权变更需要：
-
-1. **更新本文档**
-2. **更新 `docs/architecture/CURRENT_ARCHITECTURE.md`**
-3. **审查并更新导入边界**
-4. **获得前后所有者批准**
-5. **在团队会议中宣布**
-
----
-
-## 跨模块协作
-
-### 接口合同
-
-模块间通过明确接口交互：
-- **Protocols（Python typing）**
-- **Abstract base classes**
-- **Documented return types**
-
-### 示例
-
-```python
-# backtest/engines/base.py
-class EngineBase(ABC):
-    @abstractmethod
-    def run(self, strategy: Strategy, period: str) -> BacktestResult:
-        """运行回测"""
-        pass
-
-# strategies/base.py
-class Strategy(ABC):
-    @abstractmethod
-    def compute_signals(self, panel: pd.DataFrame, ctx: Context) -> SignalBatch:
-        """计算信号"""
-        pass
-```
-
----
-
-## 职责边界
-
-### Engine 负责
-- 执行策略逻辑
-- 管理回测生命周期
-- 调用 portfolio allocator
-
-### Engine 不负责
-- Portfolio 构建细节（由 Allocation 处理）
-- 订单执行细节（由 Broker 处理）
-- 数据加载（由 Panel Native 处理）
-
-### Strategy 负责
-- 信号生成逻辑
-- 特征计算
-
-### Strategy 不负责
-- Portfolio 构建
-- 订单执行
-- 风控（由 Engine 处理）
-- TopN 选择（由 Framework 处理）
-
----
-
-## 测试所有权
-
-每个子系统所有者负责：
-- **单元测试：** `tests/test_<module>_unit.py`
-- **集成测试：** `tests/test_<module>_integration.py`
-- **文档：** 模块内 README 和 API 文档
-
----
-
-## 相关文档
-
-- **当前架构：** `docs/architecture/CURRENT_ARCHITECTURE.md`
-- **导入规则：** `docs/architecture/IMPORT_RULES.md`（即将创建）
-- **测试指南：** `docs/TESTING.md`
-- **模块清单：** `config/module_inventory.json`
+`tests/test_dependency_graph.py` 检查真实 relative import、主体到业务的反向依赖、
+CLI/Web 共享会话入口和三个业务之间的实现隔离；策略 lazy exports 同样受检。
+验证路由、金融不变量和性能协议见 `docs/CHANGE_RECIPES.md`、
+`docs/validation/pydantic.md`、`docs/handbook.md`。工具职责清单见 `tools/INDEX.md`。

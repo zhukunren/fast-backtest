@@ -6,7 +6,7 @@
   },
   "source": {
     "file": "strategy.py",
-    "sha256": "98fd6f17ae5eb3bbdf99099cde78e6b3beef65c9664ba6883bb82f868d3a4e38"
+    "sha256": "f2b28c155bf13d1da2586eb7a264e38b05457abdcf0699fa98f5379be62d7baf"
   },
   "profile": {
     "title": "中频回撤受控反转",

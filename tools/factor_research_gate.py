@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FACTOR_TESTS = tuple(
     sorted(
         (
+            "tests/test_factor_authoring_tools.py",
             "tests/test_factor_config.py",
             "tests/test_codex_factor_runtime.py",
             "tests/test_factor_runtime_evaluator.py",
@@ -21,6 +22,7 @@ FACTOR_TESTS = tuple(
             "web/tests/test_factor_cache_generation.py",
             "web/tests/test_factor_library_catalog.py",
             "web/tests/test_factor_routes.py",
+            "web/tests/test_factor_templates_api.py",
             "web/tests/test_research_task_coordinator.py",
             "web/tests/test_web_domain_import_boundaries.py",
         ),

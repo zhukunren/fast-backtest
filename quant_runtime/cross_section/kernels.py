@@ -6,6 +6,7 @@ from typing import Iterable
 
 import numpy as np
 
+from core.array_ops import rank_values
 from ..exceptions import ContractError
 
 
@@ -22,15 +23,8 @@ def rank_average(values: np.ndarray, rows_by_date: Iterable[np.ndarray]) -> np.n
         valid_rows = rows[np.isfinite(source[rows])]
         if len(valid_rows) == 0:
             continue
-        order = valid_rows[np.argsort(source[valid_rows], kind="mergesort")]
-        ordered_values = source[order]
-        start = 0
-        while start < len(order):
-            end = start + 1
-            while end < len(order) and ordered_values[end] == ordered_values[start]:
-                end += 1
-            result[order[start:end]] = (start + 1 + end) / 2.0
-            start = end
+        order, ranks = rank_values(source[valid_rows])
+        result[valid_rows[order]] = ranks
     return result
 
 

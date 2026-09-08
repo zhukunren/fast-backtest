@@ -15,6 +15,7 @@ from core.constants import (
 )
 from core.exceptions import DataValidationError, StrategyError
 from core.invariants import PANEL_SORTED_ATTR
+from core.array_ops import group_index, group_offsets
 
 from .panel_contracts import DecisionBatch, FeatureBatch, PanelView, SignalBatch
 
@@ -94,10 +95,7 @@ class PanelIndex:
         # ``code_text`` is already a one-dimensional NumPy array here.
         if bool(np.any(code_text == "")):
             raise DataValidationError("panel stock_code contains blank values")
-        transitions = np.flatnonzero(code_text[1:] != code_text[:-1]) + 1
-        stock_offsets = np.concatenate(
-            (np.array([0], dtype=np.int64), transitions.astype(np.int64), np.array([row_count], dtype=np.int64))
-        )
+        stock_offsets = group_offsets(code_text)
         stock_codes = tuple(str(code_text[offset]) for offset in stock_offsets[:-1])
         if list(stock_codes) != sorted(stock_codes, key=str.casefold):
             raise DataValidationError(
@@ -137,11 +135,7 @@ class PanelIndex:
 
         unique_dates = np.unique(dates)
         date_id_by_row = np.searchsorted(unique_dates, dates).astype(np.int32, copy=False)
-        rows_by_date = np.argsort(date_id_by_row, kind="stable").astype(np.int64, copy=False)
-        date_counts = np.bincount(date_id_by_row, minlength=len(unique_dates))
-        date_offsets = np.concatenate(
-            (np.array([0], dtype=np.int64), np.cumsum(date_counts, dtype=np.int64))
-        )
+        rows_by_date, date_offsets = group_index(date_id_by_row)
 
         return cls(
             row_count=row_count,

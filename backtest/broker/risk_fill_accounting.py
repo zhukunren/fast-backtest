@@ -8,6 +8,7 @@ import pandas as pd
 
 from core.constants import COL_TRADE_DATE
 from ..ledger_contracts import DailySnapshot
+from ..costs import fill_totals
 from .risk_fill_primitives import RiskDay, RiskLedger, trade_price
 
 
@@ -27,18 +28,6 @@ def record_daily_accounting(
         for code, qty in sorted(ledger.qty.items(), key=lambda item: item[0].casefold())
     )
     equity = float(ledger.cash + position_value)
-    charges = {
-        "commission": sum(float(row.get("commission", 0.0) or 0.0) for row in emitted_rows),
-        "stamp_tax": sum(float(row.get("stamp_tax", 0.0) or 0.0) for row in emitted_rows),
-        "slippage_cost": sum(float(row.get("slippage_cost", 0.0) or 0.0) for row in emitted_rows),
-        "fee_cost": sum(float(row.get("total_cost", 0.0) or 0.0) for row in emitted_rows),
-    }
-    strategy_charges = {
-        "commission": sum(float(row.get("commission", 0.0) or 0.0) for row in strategy_rows),
-        "stamp_tax": sum(float(row.get("stamp_tax", 0.0) or 0.0) for row in strategy_rows),
-        "slippage_cost": sum(float(row.get("slippage_cost", 0.0) or 0.0) for row in strategy_rows),
-        "fee_cost": sum(float(row.get("total_cost", 0.0) or 0.0) for row in strategy_rows),
-    }
     snapshot = DailySnapshot(
         trade_date=day.trade_date,
         cash=float(ledger.cash),
@@ -49,26 +38,8 @@ def record_daily_accounting(
     )
     snapshot_row = snapshot.to_record()
     snapshot_row[COL_TRADE_DATE] = snapshot_row.pop("trade_date")
-    snapshot_row.update(
-        {
-            "risk_fill_count": len(emitted_rows),
-            "risk_buy_count": sum(str(row.get("side", "")).strip().lower() == "buy" for row in emitted_rows),
-            "risk_sell_count": sum(str(row.get("side", "")).strip().lower() == "sell" for row in emitted_rows),
-            "risk_commission": charges["commission"],
-            "risk_stamp_tax": charges["stamp_tax"],
-            "risk_slippage_cost": charges["slippage_cost"],
-            "risk_fee_cost": charges["fee_cost"],
-            "risk_total_cost": charges["fee_cost"] + charges["slippage_cost"],
-            "strategy_fill_count": len(strategy_rows),
-            "strategy_buy_count": sum(str(row.get("side", "")).strip().lower() == "buy" for row in strategy_rows),
-            "strategy_sell_count": sum(str(row.get("side", "")).strip().lower() == "sell" for row in strategy_rows),
-            "strategy_commission": strategy_charges["commission"],
-            "strategy_stamp_tax": strategy_charges["stamp_tax"],
-            "strategy_slippage_cost": strategy_charges["slippage_cost"],
-            "strategy_fee_cost": strategy_charges["fee_cost"],
-            "strategy_total_cost": strategy_charges["fee_cost"] + strategy_charges["slippage_cost"],
-        }
-    )
+    for source, rows in (("risk", emitted_rows), ("strategy", strategy_rows)):
+        snapshot_row.update({f"{source}_{name}": value for name, value in fill_totals(rows).items()})
     ledger.daily_rows.append(snapshot_row)
     ledger.daily_snapshots.append(
         {

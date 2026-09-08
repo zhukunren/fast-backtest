@@ -6,7 +6,7 @@ from functools import partial
 
 import numpy as np
 
-from .native_feature_runtime import (
+from strategies.native_feature_runtime import (
     finite_clip,
     make_native_stock_feature_graph,
     safe_divide,
@@ -14,7 +14,7 @@ from .native_feature_runtime import (
     stock_rolling,
     stock_shift,
 )
-from .feature_graph import FeatureGraph
+from strategies.feature_graph import FeatureGraph
 
 
 _STANDARD_RETURNS = (1, 2, 3, 5, 8, 10, 20, 60, 120)
@@ -362,8 +362,8 @@ def make_post_burst_feature_graph(*, kernel_id: str) -> FeatureGraph:
     )
 
 
-from .native_strategy_bulk_profiles import build_bulk_rsi_signals, make_bulk_rsi_feature_graph  # noqa: E402
-from .native_strategy_cross_section_profiles import (  # noqa: E402
+from .bulk_profiles import build_bulk_rsi_signals, make_bulk_rsi_feature_graph  # noqa: E402
+from .cross_section_profiles import (  # noqa: E402
     ACCELERATION_DATE_OUTPUTS,
     ACCELERATION_STOCK_OUTPUTS,
     BREADTH_ROTATION_DATE_OUTPUTS,

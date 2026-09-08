@@ -69,6 +69,10 @@ Last verified: 2026-09-05
 | [`codex_factor.py`](codex_factor.py) | 候选入口 | fields、scaffold、check、离线 evaluate 和结构化因子产物 |
 | [`factor_research_gate.py`](factor_research_gate.py) | 门禁 | 候选因子合同、作者入口和 benchmark smoke |
 
+`llm_authoring_gate` 复用 `factor_research_gate.FACTOR_TESTS`，因子模板 HTTP、脚手架与定义比较
+只维护一份回归清单。`codex_factor` 与可选 Web host 使用共同的 `FactorAuthoring` 合同，
+具体 authoring 实现仍在因子业务；Python host 的 `authoring=` 接线见根目录 README。
+
 ## 数据与行情
 
 | 工具 | 类型 | 用途 |
@@ -220,3 +224,14 @@ Last verified: 2026-09-05
 
 新增、删除或重命名 `tools/**/*.py` 时必须同步本页。`tests/test_tools_index.py` 会检查每个 Python
 文件都有对应链接，并拒绝指向不存在脚本的索引项。
+
+## 测量与外围职责
+
+`benchmark_parallel.py` 与 `benchmark_codex_strategy.py` 保留原命令和结果 JSON 字段，
+共用 CLI 子进程测量及重复采样实现。附加 `samples` 记录新进程耗时和日志中观测到的
+`effective_workers`；缺失观测记为 `not_reported`，不得用请求线程数推断并行效率。
+这两个命令使用操作者配置的真实输入，独立于 canonical `perf_baseline.json` / `hotpath_baseline.json`。
+
+因子工具保留；ESWA 与归档工具仅用于显式研究证据任务；export/audit/smoke 发布工具保留唯一
+完整源码交付链。`benchmarks/v1_panel_native/` 的历史 spec 作为冻结输入证据保留，没有恢复 runner。
+生成报告、临时重构脚本和浏览器截图属于 `output/`，不属于产品运行或发布源码。

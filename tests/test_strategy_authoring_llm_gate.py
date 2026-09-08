@@ -125,11 +125,13 @@ def test_llm_authoring_gate_keeps_contract_tool_and_engine_stages() -> None:
         "offline_backtest",
     ]
     pytest_command = steps[0].display_command
-    for path in llm_authoring_gate.AUTHORING_TESTS:
+    for path in (*llm_authoring_gate.AUTHORING_TESTS, *llm_authoring_gate.FACTOR_AUTHORING_TESTS):
         assert path in pytest_command
         assert (ROOT / path).is_file()
     assert "tests/test_agent_strategy_backtest_tool.py" in pytest_command
     assert "tests/test_codex_strategy_runtime.py" in pytest_command
+    assert "tests/test_factor_authoring_tools.py" in pytest_command
+    assert "web/tests/test_factor_templates_api.py" in pytest_command
     assert steps[1].display_command == "python -B tests/test_offline_smoke.py"
 
 

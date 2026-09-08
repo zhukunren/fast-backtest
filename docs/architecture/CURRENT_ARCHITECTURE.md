@@ -528,3 +528,17 @@ gate、14/14 Web cache 重建、`legacy + slot_broker` 两个产品 engine 的�
 python tools/llm_authoring_gate.py
 python tools/full_quality_gate.py --profile ci --gate-set required --include-web-build
 ```
+
+## 业务边界与共享能力
+
+实际主体/日线入口/Web/因子归属以 `MODULE_OWNERSHIP.md` 的入口和消费者表为准。
+`core.array_ops` 收敛两侧相同语义的分组、参考 rolling、排名与拓扑排序；不同 EMA、列存储所有权、
+标签日历与信号阶段保持独立。`backtest.risk_execution` 和 `backtest.costs.fill_totals` 供组合与
+slot 风险账本共同使用，各账本继续维护自己的估值与仓位约束。
+
+Web 专属公式在 `web/strategy_features/`，不进入主体公共策略 API。Web 详情通过实际页面组件挂载，
+已移除无消费者的旧策略卡片及三个仅转发 props 的页面层；CSS 只移除确定被覆盖的声明。
+
+因子配置读取共用 `core.factor_config`；可选模板路由消费 `core.factor_authoring.FactorAuthoring`，
+由 host 显式提供因子拥有的服务。两个可选 blueprint 工厂要求 `authoring=`，Web 不反向导入
+因子实现。因子 CLI 共用该服务合同，默认 Web 主站仍只挂载只读因子工作区。

@@ -324,3 +324,16 @@ python tools/strategy_static_check.py strategy_library/generated/<name>.py --enf
 
 `validate_strategy_module()`、`probe_strategy_behavior()` 和 runtime preflight 均从
 `strategies.api` 暴露。不存在第二套 spec validator 或可选 loader fallback。
+
+## 具体 Web 特征公式的所有权
+
+`strategies.api` 保留通用作者、计划和计算合同。以下 Web 家族公式已移至
+`web.strategy_features.profiles`，原导出和 `strategies.native_strategy*profiles` 模块路径已移除：
+
+`ACCEPTANCE_OUTPUTS`, `BREADTH_ROTATION_DATE_OUTPUTS`, `BREADTH_ROTATION_STOCK_OUTPUTS`, `build_bulk_rsi_signals`, `COMMON_2021_OPENING_OUTPUTS`, `COMMON_2021_OUTPUTS`, `FRESH_OUTPUTS`, `make_acceleration_feature_graph`, `make_breadth_rotation_feature_graph`, `make_bulk_rsi_feature_graph`, `make_compression_feature_graph`, `make_intraday_feature_graph`, `make_post_burst_feature_graph`, `make_shock_feature_graph`, `make_standard_ohlcv_feature_graph`, `make_trend_repair_feature_graph`, `TREND_MOMENTUM_OUTPUTS`, `TREND_OUTPUTS`。
+
+外部策略如果导入这些家族公式，应更新导入或把公式放回自己的业务源码。
+仓库内 27 个 Web owner 仅调整导入与对应描述源码哈希，策略目录、配置、参数和信号语义不变。
+源码身份变化会使旧 cache generation 失效，应使用正常重建流程生成当前结果。
+通用原生特征构建仍由 `strategies.native_feature_runtime` 提供；共享分组、rolling 参考实现和
+排名原语由 `core.array_ops` 提供，不承载家族公式。

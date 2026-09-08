@@ -18,7 +18,7 @@ from core.dataframe_utils import (
     validate_required_columns,
 )
 from strategies.api import apply_guardrails
-from strategies.api import (
+from web.strategy_features.profiles import (
     TREND_MOMENTUM_OUTPUTS,
     make_standard_ohlcv_feature_graph,
 )

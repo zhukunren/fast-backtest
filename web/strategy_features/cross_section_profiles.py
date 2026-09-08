@@ -6,9 +6,9 @@ from functools import partial
 
 import numpy as np
 
-from .feature_graph import FeatureGraph
-from .native_kernels import _date_row_groups
-from .native_feature_runtime import make_native_date_feature_node, make_native_stock_feature_graph, safe_divide, stock_rolling, stock_shift
+from strategies.feature_graph import FeatureGraph
+from core.array_ops import grouped_rows as _date_row_groups, rank_values
+from strategies.native_feature_runtime import make_native_date_feature_node, make_native_stock_feature_graph, safe_divide, stock_rolling, stock_shift
 
 
 _STANDARD_FEATURE_BUILDER = None
@@ -301,17 +301,7 @@ def _date_rank(values: np.ndarray, date_ids: np.ndarray) -> np.ndarray:
         valid = np.isfinite(sample)
         if not bool(valid.any()):
             continue
-        valid_values = sample[valid]
-        order = np.argsort(valid_values, kind="stable")
-        sorted_values = valid_values[order]
-        ranks = np.empty(len(order), dtype=np.float64)
-        start = 0
-        while start < len(order):
-            stop = start + 1
-            while stop < len(order) and sorted_values[stop] == sorted_values[start]:
-                stop += 1
-            ranks[start:stop] = (start + 1 + stop) / (2.0 * len(order))
-            start = stop
+        order, ranks = rank_values(sample[valid], as_percent=True)
         output[rows[valid][order]] = ranks
     return output
 

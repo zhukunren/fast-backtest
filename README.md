@@ -564,3 +564,22 @@ MIT。详见 `LICENSE`
 - [工具索引](tools/INDEX.md)
 - [架构文档](docs/architecture/CURRENT_ARCHITECTURE.md)
 - [开源发布边界](OPEN_SOURCE_RELEASE.md)
+
+## 业务与共享服务
+
+日线回测入口、Web、因子保留各自的公式和业务逻辑，共用同进程数据、计算、执行及结果服务。
+入口与依赖边界见 [模块所有权](docs/architecture/MODULE_OWNERSHIP.md)。
+Web 特征公式的旧公共导入迁移见 [策略 API](strategies/API.md#具体-web-特征公式的所有权)。
+
+可选因子模板 host 的两个 Python 工厂现在要求显式传入 `authoring=`；HTTP 路径与默认主站
+只读行为保持现有合同。例如，外部 host 可这样接入因子服务：
+
+```python
+from factor_runtime import authoring_tools
+from web.domains.factors import create_template_blueprint
+
+app.register_blueprint(create_template_blueprint(repo_root, authoring=authoring_tools))
+```
+
+组合工厂同样使用 `create_combined_factor_blueprint(web_root, authoring=authoring_tools)`。
+模板写入授权继续由 host 的 `authorize_write` 回调提供；完整合同见 [项目手册](docs/handbook.md#主体服务与业务所有权)。

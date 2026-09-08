@@ -10,6 +10,12 @@ import numpy as np
 
 from core.panel_contracts import FeatureBatch
 from core.panel_native import PanelView
+from core.array_ops import (
+    group_offsets,
+    grouped_rows as _date_row_groups,
+    rank_values as _rank_values,
+    shift_by_offsets,
+)
 
 
 _NUMBA_LOCK = Lock()
@@ -92,15 +98,6 @@ def _implementation_hash(*parts: object) -> str:
     return hashlib.sha256(repr(tuple(parts)).encode("utf-8")).hexdigest()
 
 
-def _stock_boundaries(stock_ids: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    if len(stock_ids) == 0:
-        return np.empty(0, dtype=np.int64), np.empty(0, dtype=np.int64)
-    changes = np.flatnonzero(stock_ids[1:] != stock_ids[:-1]) + 1
-    starts = np.concatenate((np.asarray([0], dtype=np.int64), changes.astype(np.int64)))
-    stops = np.concatenate((changes.astype(np.int64), np.asarray([len(stock_ids)], dtype=np.int64)))
-    return starts, stops
-
-
 def _date_groups(date_rows: np.ndarray, groups: np.ndarray | None) -> tuple[np.ndarray, ...]:
     if groups is None:
         return (date_rows,)
@@ -109,45 +106,6 @@ def _date_groups(date_rows: np.ndarray, groups: np.ndarray | None) -> tuple[np.n
         date_rows[values == group]
         for group in dict.fromkeys(values.tolist())
     )
-
-
-def _date_row_groups(date_ids: np.ndarray):
-    """Visit each date once, preserving input order within its cross-section."""
-    if not len(date_ids):
-        return
-    order = (
-        np.argsort(date_ids, kind="stable")
-        if np.any(date_ids[1:] < date_ids[:-1])
-        else np.arange(len(date_ids), dtype=np.int64)
-    )
-    ordered_ids = date_ids[order]
-    boundaries = np.concatenate((
-        np.asarray([0]), np.flatnonzero(ordered_ids[1:] != ordered_ids[:-1]) + 1,
-        np.asarray([len(order)]),
-    ))
-    for start, stop in zip(boundaries[:-1], boundaries[1:], strict=True):
-        yield int(ordered_ids[start]), order[start:stop]
-
-
-def _rank_values(
-    values: np.ndarray,
-    *,
-    ascending: bool,
-    as_percent: bool,
-) -> tuple[np.ndarray, np.ndarray]:
-    order = np.argsort(values if ascending else -values, kind="stable")
-    ordered = values[order]
-    ranks = np.empty(len(order), dtype=np.float64)
-    start = 0
-    while start < len(order):
-        stop = start + 1
-        while stop < len(order) and ordered[stop] == ordered[start]:
-            stop += 1
-        ranks[start:stop] = (start + 1 + stop) / 2.0
-        start = stop
-    if as_percent:
-        ranks /= len(order)
-    return order, ranks
 
 
 def _aggregate_value(values: np.ndarray, aggregation: str) -> float:
@@ -229,25 +187,12 @@ class StandardStockKernel:
     def _fallback(self, values: tuple[np.ndarray, ...], stock_ids: np.ndarray) -> np.ndarray:
         first = np.asarray(values[0], dtype=np.float64)
         output = np.full(len(first), np.nan, dtype=np.float64)
-        starts, stops = _stock_boundaries(stock_ids)
         if self.operation == "shift":
-            for start, stop in zip(starts, stops, strict=True):
-                left, right = int(start), int(stop)
-                if self.periods < right - left:
-                    output[left + self.periods : right] = first[left : right - self.periods]
+            output = shift_by_offsets(first, group_offsets(stock_ids), self.periods)
         elif self.operation == "pct_change":
-            for start, stop in zip(starts, stops, strict=True):
-                left, right = int(start), int(stop)
-                if self.periods < right - left:
-                    previous = first[left : right - self.periods]
-                    current = first[left + self.periods : right]
-                    with np.errstate(divide="ignore", invalid="ignore"):
-                        output[left + self.periods : right] = np.divide(
-                            current,
-                            previous,
-                            out=np.full(len(current), np.nan),
-                            where=previous != 0,
-                        ) - 1.0
+            previous = shift_by_offsets(first, group_offsets(stock_ids), self.periods)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                output = np.divide(first, previous, out=output, where=previous != 0) - 1.0
         elif self.operation in {"add", "subtract", "multiply", "divide"}:
             second = np.asarray(values[1], dtype=np.float64)
             with np.errstate(divide="ignore", invalid="ignore"):
