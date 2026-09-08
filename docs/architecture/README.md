@@ -1,7 +1,7 @@
 # Architecture Docs
 
 Status: active
-Last verified: 2026-09-05
+Last verified: 2026-09-09
 
 本目录只保留当前事实、长期约束、仍待正式验收的性能计划和恢复证据。V1 批量逐股信号路径已破坏性
 退役：curve/assess 只走完整 panel，single 只走 `build_single_signals`，fixed-rebalance 只走目标权重。
@@ -17,9 +17,12 @@ Last verified: 2026-09-05
   以 capability-complete StrategyPlan、immutable PanelSnapshot、compiled kernels、canonical execution state machine
   和主进程 Supervisor 替换当前 DataFrame/loky 热路径；明确不保留运行时兼容路径，并以结果 exact digest、性能不回退、LLM
   能力闭包和最终 full gate 作为退出条件。状态为 `DONE`；当前实现事实仍以 `CURRENT_ARCHITECTURE.md` 为准。
-- `docs/architecture/SINGLE_BACKTEST_PARALLEL_DAG_REFACTOR_PLAN_2026-09-05.md` - 当前单次回测多核加速活动计划：
-  按节点级 Feature DAG 组织 stock/date/row 并行波次，交易资金状态保持日期串行；完整重构前只执行精简验收，
-  以性能不下降和 27 个 Web owner 金融结果 exact 不变为硬条件，完成后再执行全量测试和门禁。
+- `docs/architecture/SINGLE_BACKTEST_PARALLEL_DAG_REFACTOR_PLAN_2026-09-05.md` - 已完成的单次回测多核加速记录（`DONE`）：
+  节点级 Feature DAG、stock/date/row wave、交易资金状态串行及既有验收证据，不是本轮新方案的待执行阶段。
+- `docs/architecture/V1_RESIDENT_INCREMENTAL_RUNTIME_REFACTOR_PLAN_2026-09-09.md` - 常驻增量计算运行时重构方案（`PROPOSED`）：
+  明确共享热数据、统一 IR、依赖缓存、融合与预算调度、作者能力保留和 R0-R7 准入；R3 未证实端到端收益前不全面迁移。
+  用户已允许改写策略源码、编写合同、工具与接口；以旧/新语义映射验收，不要求源码或调用签名相同。
+  本轮仅制定方案，当前生产实现不因此改变。
 - `docs/architecture/MAINTAINABILITY_DEBT_REGISTER.md` - 当前硬红线、精确棘轮、优先级和重开规则。
 - `docs/architecture/V1_DEBT_ARCHITECTURE_CLOSEOUT_2026-07-25.md` - V1 清债结论分类、持久证据 tag 和恢复协议。
 

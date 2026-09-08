@@ -27,52 +27,91 @@ class BaseTradeConstraint:
         raise NotImplementedError
 
 
-def is_no_trade_day(
+def _finite_number(value: object) -> float | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def is_limit_locked(
     *,
-    open_price: float | None,
-    high_price: float | None,
-    low_price: float | None,
-    close_price: float | None,
-    volume: float | None = None,
+    price: object,
+    prev_close: object,
+    limit_up_pct: float,
+    limit_down_pct: float,
+    side: str,
+    stock_code: str | None = None,
+    stock_name: str | None = None,
 ) -> bool:
+    """Conservatively reject a limit price at the actual execution phase."""
+    if side not in {"buy", "sell"}:
+        raise ValueError(f"unsupported trade side: {side!r}")
+    previous = _finite_number(prev_close)
+    execution = _finite_number(price)
+    if previous is None or previous <= 0 or execution is None:
+        return False
+    up, down = infer_limit_pct(
+        stock_code,
+        base_up_pct=limit_up_pct,
+        base_down_pct=limit_down_pct,
+        stock_name=stock_name,
+    )
+    if side == "buy":
+        return execution >= limit_price(previous, up, side="up") - FLOAT_TOLERANCE
+    return execution <= limit_price(previous, down, side="down") + FLOAT_TOLERANCE
+
+
+def check_execution_quote(
+    *,
+    price: object,
+    volume: object,
+    prev_close: object,
+    constraints: object,
+    side: str,
+    stock_code: str | None = None,
+    stock_name: str | None = None,
+) -> tuple[bool, str]:
+    """One trade-constraint truth table for every execution owner.
+
+    The caller supplies the open or close used by the order. Later intraday
+    prices cannot affect this decision. Daily zero/missing volume remains the
+    conservative unavailable-session rule; missing-price permission never
+    bypasses that rule or a known price limit.
     """
-    更保守的停牌/无量判断：
-    - 任一价格缺失/不可解析 → 视为不可成交
-    - 成交量缺失/非正数 → 视为不可成交
-    """
-    prices = [open_price, high_price, low_price, close_price]
-    try:
-        prices_f = [float(p) for p in prices]
-    except Exception:
-        return True
-    if any((not math.isfinite(p)) for p in prices_f):
-        return True
-    if any(abs(p) <= FLOAT_TOLERANCE for p in prices_f):
-        return True
-
-    try:
-        if volume is None:
-            return True
-        vol_f = float(volume)
-    except Exception:
-        return True
-    if (not math.isfinite(vol_f)) or vol_f <= FLOAT_TOLERANCE:
-        return True
-    return False
-
-
-def _limit_price(prev_close: float, pct: float, *, side: str) -> float:
-    return limit_price(prev_close, pct, side=side)
+    execution = _finite_number(price)
+    if bool(getattr(constraints, "enable_no_trade_day", False)):
+        traded_volume = _finite_number(volume)
+        if traded_volume is None or traded_volume <= FLOAT_TOLERANCE:
+            return False, "no_trade_day"
+        if execution is not None and abs(execution) <= FLOAT_TOLERANCE:
+            return False, "no_trade_day"
+    if execution is None:
+        return not bool(getattr(constraints, "require_next_bar", True)), "missing_price"
+    if execution <= 0:
+        return False, "invalid_price"
+    if bool(getattr(constraints, "enable_limit", False)) and is_limit_locked(
+        price=execution,
+        prev_close=prev_close,
+        limit_up_pct=float(getattr(constraints, "limit_up_pct", 0.098)),
+        limit_down_pct=float(getattr(constraints, "limit_down_pct", 0.098)),
+        side=side,
+        stock_code=stock_code,
+        stock_name=stock_name,
+    ):
+        return False, "limit_locked"
+    return True, "ok"
 
 
 def _finite_positive_at(values: object, idx: int) -> float:
     if values is None or idx < 0:
         return math.nan
     try:
-        value = float(values[idx])
-    except (IndexError, KeyError, TypeError, ValueError):
+        value = _finite_number(values[idx])
+    except (IndexError, KeyError, TypeError):
         return math.nan
-    return value if math.isfinite(value) and value > FLOAT_TOLERANCE else math.nan
+    return value if value is not None and value > FLOAT_TOLERANCE else math.nan
 
 
 def _execution_previous_close(
@@ -85,53 +124,6 @@ def _execution_previous_close(
     if math.isfinite(supplied):
         return supplied
     return _finite_positive_at(meta.get("close"), fallback_idx)
-
-
-
-def is_limit_locked(
-    *,
-    open_price: float | None,
-    high_price: float | None,
-    low_price: float | None,
-    close_price: float | None,
-    prev_close: float | None,
-    limit_up_pct: float,
-    limit_down_pct: float,
-    side: str,
-    stock_code: str | None = None,
-    stock_name: str | None = None,
-) -> bool:
-    try:
-        pc = float(prev_close)
-    except Exception:
-        return False
-    if not math.isfinite(pc) or pc <= 0:
-        return False
-    try:
-        o = float(open_price)
-        h = float(high_price)
-        low = float(low_price)
-        c = float(close_price)
-    except Exception:
-        return False
-    if not all(math.isfinite(x) for x in (o, h, low, c)):
-        return False
-
-    limit_up_pct, limit_down_pct = infer_limit_pct(
-        stock_code,
-        base_up_pct=limit_up_pct,
-        base_down_pct=limit_down_pct,
-        stock_name=stock_name,
-    )
-
-    tol = FLOAT_TOLERANCE
-    if side == "buy":
-        limit_up = _limit_price(pc, limit_up_pct, side="up")
-        return low >= limit_up - tol and c >= limit_up - tol
-    if side == "sell":
-        limit_down = _limit_price(pc, limit_down_pct, side="down")
-        return h <= limit_down + tol and c <= limit_down + tol
-    return False
 
 
 class DiversifyConstraint(BaseTradeConstraint):
@@ -176,12 +168,14 @@ class DiversifyConstraint(BaseTradeConstraint):
 
 
 class HardRuleConstraint:
-    """高性能核心约束：涨跌停、停牌、无量、行情缺失 (直接在 meta 上操作以保证性能)"""
+    """Adapt allocator row positions to the shared execution quote contract."""
 
     __slots__ = ("buy_is_signal_close",)
 
     def __init__(self, buy_timing: str):
-        self.buy_is_signal_close = (buy_timing == "signal_close")
+        if buy_timing not in {"signal_close", "next_open"}:
+            raise ValueError(f"unsupported buy timing: {buy_timing!r}")
+        self.buy_is_signal_close = buy_timing == "signal_close"
 
     def check_meta(
         self,
@@ -190,143 +184,25 @@ class HardRuleConstraint:
         idx: int,
         cons_cfg: object,
     ) -> tuple[bool, str]:
-        """针对 allocator.py 的优化检查方法，避免频繁构造 dict"""
-        exec_idx = idx if self.buy_is_signal_close else idx + 1
-        prev_idx = idx - 1 if self.buy_is_signal_close else idx
-
-        if exec_idx > meta["last_idx"]:
-            return False, "missing_price"
-
-        # 1. 行情缺失检查
-        open_price = meta["open"][exec_idx]
-        high_price = meta["high"][exec_idx]
-        low_price = meta["low"][exec_idx]
-        close_price = meta["close"][exec_idx]
-        prev_close = _execution_previous_close(
-            meta,
-            execution_idx=exec_idx,
-            fallback_idx=prev_idx,
+        execution_idx = idx if self.buy_is_signal_close else idx + 1
+        if execution_idx > meta["last_idx"]:
+            return not bool(getattr(cons_cfg, "require_next_bar", True)), "missing_price"
+        prices = meta["close"] if self.buy_is_signal_close else meta["open"]
+        volumes = meta.get("volume")
+        names = meta.get("stock_names")
+        return check_execution_quote(
+            price=prices[execution_idx],
+            volume=volumes[execution_idx] if volumes is not None else None,
+            prev_close=_execution_previous_close(
+                meta,
+                execution_idx=execution_idx,
+                fallback_idx=execution_idx - 1,
+            ),
+            constraints=cons_cfg,
+            side="buy",
+            stock_code=meta.get("stock_code"),
+            stock_name=str(names[execution_idx]) if names is not None else None,
         )
-
-        if not (
-            math.isfinite(open_price)
-            and math.isfinite(high_price)
-            and math.isfinite(low_price)
-            and math.isfinite(close_price)
-        ):
-            return (True, "missing_price") if not getattr(cons_cfg, "require_next_bar", True) else (False, "missing_price")
-
-        # 2. 停牌/无量检查
-        if getattr(cons_cfg, "enable_no_trade_day", True):
-            volume_arr = meta.get("volume")
-            volume = volume_arr[exec_idx] if volume_arr is not None else None
-            # 简化版 is_no_trade_day
-            if volume is None or not math.isfinite(volume) or volume <= FLOAT_TOLERANCE:
-                return False, "no_trade_day"
-            if any(abs(p) <= FLOAT_TOLERANCE for p in (open_price, high_price, low_price, close_price)):
-                return False, "no_trade_day"
-
-        # 3. 涨跌停检查
-        if getattr(cons_cfg, "enable_limit", True):
-            if math.isfinite(prev_close) and prev_close > FLOAT_TOLERANCE:
-                limit_up = limit_price(prev_close, meta.get("limit_up_pct", 0.1), side="up")
-                if low_price >= limit_up - FLOAT_TOLERANCE and close_price >= limit_up - FLOAT_TOLERANCE:
-                    return False, "limit_locked"
-
-        return True, "ok"
-
-def is_tradable(
-    *,
-    bar_today,
-    bar_next,
-    cons,
-    side: str,
-    stock_code: str | None = None,
-) -> tuple[bool, str]:
-    """
-    统一的可成交性判定，用于 TopN 预检与槽位分配。
-
-    返回 (ok, reason)，reason 取值：
-    - "ok"：可成交
-    - "missing_price"：缺少今日或次日行情（require_next_bar=0 时仅告警并放行）
-    - "no_trade_day"：停牌/无量
-    - "limit_locked"：涨跌停封板
-    """
-    require_next = getattr(cons, "require_next_bar", True)
-    if bar_today is None or bar_next is None:
-        if not require_next:
-            return True, "missing_price"
-        return False, "missing_price"
-
-    def _get(obj, key):
-        return obj.get(key) if hasattr(obj, "get") else obj[key]
-
-    try:
-        prev_close = _get(bar_today, "close")
-        try:
-            supplied_pre_close = _get(bar_next, "pre_close")
-        except Exception:
-            supplied_pre_close = None
-        try:
-            supplied_pre_close = float(supplied_pre_close)
-        except (TypeError, ValueError):
-            supplied_pre_close = math.nan
-        if math.isfinite(supplied_pre_close) and supplied_pre_close > FLOAT_TOLERANCE:
-            prev_close = supplied_pre_close
-        open_price = _get(bar_next, "open")
-        high_price = _get(bar_next, "high")
-        low_price = _get(bar_next, "low")
-        close_price = _get(bar_next, "close")
-        try:
-            volume = _get(bar_next, "volume")
-        except Exception:
-            volume = None
-    except Exception:
-        if not require_next:
-            return True, "missing_price"
-        return False, "missing_price"
-
-    prices = [prev_close, open_price, high_price, low_price, close_price]
-    try:
-        prices_f = [float(p) for p in prices]
-    except Exception:
-        if not require_next:
-            return True, "missing_price"
-        return False, "missing_price"
-    if any((not math.isfinite(p)) for p in prices_f):
-        if not require_next:
-            return True, "missing_price"
-        return False, "missing_price"
-
-    if cons.enable_no_trade_day and is_no_trade_day(
-        open_price=open_price,
-        high_price=high_price,
-        low_price=low_price,
-        close_price=close_price,
-        volume=volume,
-    ):
-        return False, "no_trade_day"
-
-    try:
-        stock_name = _get(bar_next, "stock_name")
-    except Exception:
-        stock_name = None
-
-    if cons.enable_limit and is_limit_locked(
-        open_price=open_price,
-        high_price=high_price,
-        low_price=low_price,
-        close_price=close_price,
-        prev_close=prev_close,
-        limit_up_pct=cons.limit_up_pct,
-        limit_down_pct=cons.limit_down_pct,
-        side=side,
-        stock_code=stock_code,
-        stock_name=stock_name,
-    ):
-        return False, "limit_locked"
-
-    return True, "ok"
 
 
 def max_trade_qty(

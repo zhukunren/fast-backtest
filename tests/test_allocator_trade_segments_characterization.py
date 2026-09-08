@@ -26,6 +26,8 @@ OUTPUT_COLUMNS = [
     "low",
     "direction",
     "volume",
+    "pre_close",
+    "stock_name",
 ]
 
 

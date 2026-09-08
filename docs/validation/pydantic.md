@@ -68,6 +68,24 @@ python tools/run_curated_regression.py --group gate
 本节只声明 Pydantic 与重构验收的边界，不改变 `PYDANTIC_VALIDATE` 默认关闭、配置语义校验、panel contract、
 artifact contract 或外部验证的既有要求。
 
+## 常驻增量运行时方案的验收边界
+
+[`V1_RESIDENT_INCREMENTAL_RUNTIME_REFACTOR_PLAN_2026-09-09.md`](../architecture/V1_RESIDENT_INCREMENTAL_RUNTIME_REFACTOR_PLAN_2026-09-09.md)
+是尚未实施的后续方案，不修改当前 Pydantic 开关或既有验证合同。实施时新增的验收责任包括：
+
+- 策略模块、作者合同、工具与接口允许迁移改写，不要求旧/新源码 hash 或 API schema 相同；分别冻结两侧源码闭包与工具版本，
+  以策略语义 ID、参数/输出无损映射对照。金融语义、能力与验证责任不因此放宽，不得用比较投影删除真实差异。
+- 节点融合、缓存命中/失效、常驻请求和不同调度必须与固定输入下的完整重算 exact 对照，保留键、行序、OHLCV、
+  因果性、信号、TopN、交易与 NAV；声明输出和 mandatory validation 不得被裁剪。
+- 节点缓存身份覆盖真实参数依赖、源码闭包、Panel/PIT/sidecar/股票池/窗口及数值语义；不透明扩展默认不做跨请求缓存或融合。
+- 常驻输入/缓存占用、所有 worker、源码更新隔离、取消、快照租约和 Windows 映射释放纳入资源与正确性专项测试；静态估算不是 OOM 保证。
+- 首次启动、热数据新策略、完全命中、LLM 编辑回放和多任务吞吐分别报告；R3 收益目标需按冻结配对协议验证，
+  `INCONCLUSIVE` 不能视为通过，`--quick` 和行级抽样都不构成性能证明。
+- LLM 回放固定语义修改序列而非同一源码补丁；主性能对照标为旧/新框架及策略表达的联合迁移收益，不冒充源码不变下的纯框架加速。
+- 修改正式作者接口、模板、能力、工具或作者文档仍须完整 `llm_authoring_gate`；全部冻结 owner 与能力保留，不能只验证几个性能案例。
+  参数、实现与 schema 可以演进，六个 canonical 命令、新调用方、结构化产物及 offline 链的覆盖不得删除或跳过。
+- 本地按改动面执行规划器和专项验证；required CI 持续保留，完整 release 验收在方案 R7 收口，不把只编写方案描述为运行时已通过验收。
+
 ## 边界
 
 - `config/coverage-groups-v1.json` 的六组 statement/branch/combined 棘轮和
@@ -251,6 +269,18 @@ artifact contract 或外部验证的既有要求。
 - 版本化 PIT 表另用 `pit-dataset` 审计：除上述可见时间外，还检查 `effective_from/effective_to`、
   规范化 key + bitemporal date 唯一性、行序和开放区间；`PitSnapshot` 在显式 root/id/version 下对
   manifest、数据列、行数和 SHA-256 做 fail-closed 校验。空 PIT 配置保持当前 Web/Panel sidecar 身份。
+
+## 金融因果性与成交规则专项回归
+
+- `tests/test_panel_native_selection.py` 固定信号日输入，改变未来 OHLCV 或删除 next row，要求 TopN 不变。
+- `tests/test_execution_quote_contract.py` 覆盖成交阶段、主板/ST/创业/科创/北交所，以及分配、broker、
+  cash、风险和 fixed-rebalance 的共同规则；禁止用盘中低价或收盘价决定开盘能否成交。
+- `tests/test_pit_universe_causality.py` 验证一次性区间对齐、未来记录追加不改历史、缺名称 fail closed、
+  串并行横截面资格一致，以及 ST 行的报价和卖出信号保留；broker 与 slot_broker 均覆盖持仓变为 ST、
+  开盘跌停阻挡卖出、保留尾部空槽日期后再从完整行情重试退出的端到端场景。
+- 旧 TopN 预检配置与全局 ST 注册接口被删除，不保留旧行为。上述正确性修复允许修正历史错误结果，
+  不能作为性能重构“旧结果 exact 不变”的证据；修复后的同输入、同路径结果仍须可重复，
+  性能 baseline 和 required CI 不得因此放宽。
 
 ## ESWA V4 protocol
 

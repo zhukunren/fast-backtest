@@ -204,6 +204,12 @@ validation 时进入任务；coverage、性能、回测可复现性和研究治�
   `data.pit_snapshot` 读取版本化 manifest；缺字段、未来可见时间、重复 bitemporal key、非法有效期或文件
   hash 不一致均 fail closed。PIT snapshot 的稳定 identity 会进入 panel/run/cache/evaluation identity，
   不会覆盖旧 Web generation。
+- PIT 股票池在加载时按有效期和可见时间一次性对齐，生成只读列 `__universe_eligible`；
+  `exclude_st` 使用该交易日的历史名称，不以整段历史中“曾经非 ST”的代码并集决定资格。
+  启用排除 ST 时缺少历史名称会失败，不能用今日 `stock_basic` 补历史状态。
+  资格掩码控制新买入和框架横截面统计，完整行情、已有持仓的卖出信号和估值不被删除。
+  槽位净值准备也保留尾部空槽日期，使被涨跌停阻挡的持仓能从 QuoteStore 取价并在后续日期重试退出。
+  股票内 rolling 保留完整价格历史；自定义 panel 核心可通过 `PanelView.universe_eligible` 获取对齐资格。
 - Panel manifest 当前使用 schema-v3；稳定 identity 由 `dataset_id`、`content_sha256`、`semantic_fingerprint`、
   `source_config_hash` 和 canonical manifest hash 组成。`created_at_utc`、绝对 `path`/`output`、
   `manifest_path` 和 `provenance` 只作溯源，不参与 identity；source config hash 也不包含输出路径。
@@ -253,6 +259,14 @@ validation 时进入任务；coverage、性能、回测可复现性和研究治�
   再按最后有效价估值；窗口末估值不写出卖出订单、成交或现金变现。该字段仅作为历史配置兼容身份，
   其他值会被配置校验拒绝。
 - 涨跌停判定优先使用执行日行情的 `pre_close`；仅在该字段缺失或无效时才回退到前一条收盘价，避免除权除息日使用复权前后不一致的价格基准。
+- TopN 只排序信号时点的候选，不读取下一交易行的价格、成交量或是否存在来替换排名。
+  `run.precheck_tradable_topn` / `PRECHECK_TRADABLE_TOPN` 已删除，配置残留会直接报错。
+- `backtest.constraints.check_execution_quote` 是成交报价约束的唯一实现：开盘订单只用开盘报价，
+  收盘订单只用收盘报价。达到对应方向涨跌停价时保守拒绝；开盘封板后盘中打开不能追认开盘成交。
+  日线缺量/零量仍按不可交易日处理；日成交量参与率是日线容量近似，不是开盘盘口或排队成交模型。
+- `trading.market_rules.infer_limit_pct` 单一拥有板块与 ST 幅度；创业/科创、北交所规则优先于 ST。
+  名称按成交日传递，不存在进程全局 ST 注册表，也不能把首日名称固定用于整段历史。
+  `require_next_bar=0` 只允许分配阶段记录缺报价警告，不能生成无有效价格的成交或绕过停牌、无量、涨跌停。
 - T+1 顺延失败时不再回退为同日卖出；状态机会记录 `shift_fail`，持仓交由窗口末估值或后续扩展行情处理。
 - 共享 V1 输出根由 `output_run_lock` 在一次会话的清理、回测、诊断、协议元数据和 generation 发布期间串行保护；锁等待上限可由 `BACKTEST_OUTPUT_LOCK_TIMEOUT_SEC` 配置。
 

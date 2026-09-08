@@ -291,6 +291,8 @@ class StandardDateKernel:
 
     def execute(self, panel: PanelView) -> FeatureBatch:
         values = np.asarray(panel.column(self.input_name), dtype=np.float64)
+        if panel.universe_eligible is not None:
+            values = np.where(panel.universe_eligible, values, np.nan)
         date_ids = np.asarray(panel.date_id_by_row, dtype=np.int64)
         groups = (
             np.asarray(panel.column(self.group_input_name))

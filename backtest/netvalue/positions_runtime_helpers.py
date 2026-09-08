@@ -148,6 +148,7 @@ def _apply_pending_open_exit_returns(
 
 
 def _prepare_trade_frame(df: pd.DataFrame, *, date_col: str = COL_TRADE_DATE) -> pd.DataFrame:
+    """Normalize row order without truncating dates needed by pending orders."""
     out = df.copy()
     if date_col in out.columns:
         out = ensure_trade_date_normalized(out, col=date_col)
@@ -155,22 +156,10 @@ def _prepare_trade_frame(df: pd.DataFrame, *, date_col: str = COL_TRADE_DATE) ->
             out = out.sort_values(date_col, kind="mergesort")
         if not isinstance(out.index, pd.RangeIndex):
             out = out.reset_index(drop=True)
-        return _clip_trailing_price_nan_rows(out)
+        return out
     if not isinstance(out.index, pd.RangeIndex):
-        return _clip_trailing_price_nan_rows(out.reset_index(drop=True))
-    return _clip_trailing_price_nan_rows(out)
-
-
-def _clip_trailing_price_nan_rows(df: pd.DataFrame) -> pd.DataFrame:
-    if df.empty or "open" not in df.columns or "close" not in df.columns:
-        return df
-    price_valid = pd.to_numeric(df["open"], errors="coerce").notna() | pd.to_numeric(df["close"], errors="coerce").notna()
-    if not bool(price_valid.any()):
-        return df
-    last_valid_pos = int(np.flatnonzero(price_valid.to_numpy(dtype=bool, copy=False))[-1])
-    if last_valid_pos >= len(df) - 1:
-        return df
-    return df.iloc[: last_valid_pos + 1].reset_index(drop=True)
+        return out.reset_index(drop=True)
+    return out
 
 
 def _build_entry_exit_from_direction(
@@ -218,7 +207,6 @@ __all__ = [
     "_apply_pending_open_exit_returns",
     "_build_entry_exit_from_direction",
     "_buy_exec_price_series",
-    "_clip_trailing_price_nan_rows",
     "_compile_close_return_jit",
     "_filter_invalid_execution_prices",
     "_get_close_return_jit",

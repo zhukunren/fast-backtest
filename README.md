@@ -21,6 +21,11 @@ curated public candidate with `python tools\export_full_repo.py --clean`.
 - Schema-v2 不可变结果：带原子发布的版本化 artifact generations
 - A 股语义：T+1、涨跌停、停牌、成交量限制
 
+TopN 仅使用信号时点数据，成交约束由执行层统一处理。旧的
+`precheck_tradable_topn` / `PRECHECK_TRADABLE_TOPN` 配置已删除，使用前须移除。
+启用 PIT 股票池时，历史 ST 状态一次性对齐为按日资格列；排除新买入不删除持仓所需行情。
+具体边界见 [交易与数据合同](docs/handbook.md)。
+
 **Web 策略库**
 - 策略目录：搜索、筛选、批量回测
 - 详情页面：指标、净值曲线、收益分析、持仓、成交明细

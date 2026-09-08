@@ -11,6 +11,7 @@ import pandas as pd
 from core.constants import (
     COL_STOCK_CODE,
     COL_TRADE_DATE,
+    COL_UNIVERSE_ELIGIBLE,
     SIGNAL_COLS_ALL,
 )
 from core.exceptions import DataValidationError, StrategyError
@@ -22,7 +23,7 @@ from .panel_contracts import DecisionBatch, FeatureBatch, PanelView, SignalBatch
 
 _KEY_COLUMNS = frozenset({COL_STOCK_CODE, COL_TRADE_DATE})
 _OHLCV_COLUMNS = frozenset({"open", "high", "low", "close", "volume", "vol"})
-_FRAMEWORK_COLUMNS = frozenset(SIGNAL_COLS_ALL)
+_FRAMEWORK_COLUMNS = frozenset((*SIGNAL_COLS_ALL, COL_UNIVERSE_ELIGIBLE))
 
 
 def _readonly(array: np.ndarray) -> np.ndarray:
@@ -203,6 +204,8 @@ class PricePanel:
             if column in columns:
                 continue
             values = frame[name].to_numpy(copy=False)
+            if column == COL_UNIVERSE_ELIGIBLE and values.dtype != np.dtype(bool):
+                raise DataValidationError("PIT universe eligibility must use non-null bool dtype")
             if len(values) != index.row_count:
                 raise DataValidationError(
                     f"panel column {column!r} has invalid length: {len(values)}"
@@ -221,6 +224,11 @@ class PricePanel:
     @property
     def protected_columns(self) -> frozenset[str]:
         return frozenset(self.columns) | _KEY_COLUMNS | _OHLCV_COLUMNS | _FRAMEWORK_COLUMNS
+
+    @property
+    def universe_eligible(self) -> np.ndarray | None:
+        """Historical buy/cross-section membership, not quote availability."""
+        return self.columns.get(COL_UNIVERSE_ELIGIBLE)
 
     def quote_store(self, columns: Mapping[str, np.ndarray] | None = None) -> QuoteStore:
         merged = dict(self.columns)

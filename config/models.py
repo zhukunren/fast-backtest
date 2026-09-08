@@ -46,7 +46,6 @@ class RunConfig:
     build_topn_trade_segments_report: bool
     profile_timing: bool
     quiet: bool
-    precheck_tradable_topn: bool
     topn_candidate_factor: float
     signal_read_fail_ratio: float
     signal_available_at: str

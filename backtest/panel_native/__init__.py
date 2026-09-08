@@ -28,10 +28,6 @@ _EXPORTS = {
         "backtest.panel_native.selection",
         "finalize_raw_signals",
     ),
-    "precheck_tradable_rows": (
-        "backtest.panel_native.selection",
-        "precheck_tradable_rows",
-    ),
     "project_daily_summary": (
         "backtest.panel_native.projection",
         "project_daily_summary",

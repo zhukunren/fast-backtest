@@ -9,7 +9,7 @@ from typing import Any, cast
 import pandas as pd
 
 from core.constants import COL_TRADE_DATE
-from ..constraints import is_limit_locked, is_no_trade_day, max_trade_qty
+from ..constraints import check_execution_quote, max_trade_qty
 from ..risk_fill_metadata import resolve_risk_reason as _resolve_risk_reason
 
 
@@ -151,11 +151,16 @@ def risk_trade_rejection(day: RiskDay, *, code: str, side: str, trade_constraint
     item = day.raw_positions.get(code, {})
     if not has_execution_state(item):
         return "missing_execution_state"
-    if bool(getattr(trade_constraints, "enable_no_trade_day", False)) and is_no_trade_day(open_price=item.get("open"), high_price=item.get("high"), low_price=item.get("low"), close_price=item.get("execution_close", item.get("close")), volume=item.get("volume")):
-        return "no_trade_day"
-    if bool(getattr(trade_constraints, "enable_limit", False)) and is_limit_locked(open_price=item.get("open"), high_price=item.get("high"), low_price=item.get("low"), close_price=item.get("execution_close", item.get("close")), prev_close=item.get("pre_close"), limit_up_pct=float(getattr(trade_constraints, "limit_up_pct", 0.098)), limit_down_pct=float(getattr(trade_constraints, "limit_down_pct", 0.098)), side=side, stock_code=code, stock_name=item.get("stock_name")):
-        return "limit_locked"
-    return None
+    allowed, reason = check_execution_quote(
+        price=item.get("execution_close", item.get("close")),
+        volume=item.get("volume"),
+        prev_close=item.get("pre_close"),
+        constraints=trade_constraints,
+        side=side,
+        stock_code=code,
+        stock_name=item.get("stock_name"),
+    )
+    return None if allowed else reason
 
 
 def constrained_risk_qty(day: RiskDay, *, code: str, side: str, qty: int, position_qty: int | None, lot_size: int, trade_constraints: Any) -> int:

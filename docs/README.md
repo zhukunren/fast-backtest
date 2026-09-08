@@ -1,7 +1,7 @@
 # Docs Index
 
 Status: active
-Last verified: 2026-09-08
+Last verified: 2026-09-09
 
 本页是主项目文档的唯一总入口。子系统细节由各自索引维护；已完成计划、旧审计和评分
 快照不留在活动文档树中，需要时从 Git 历史取回。
@@ -29,10 +29,11 @@ Last verified: 2026-09-08
 - `OPEN_SOURCE_RELEASE.md` - 开源边界、完整公共源码导出、数据授权和发布前检查。
 - `docs/full/public_release.md` - V1 完整功能公共发行版的范围、安装、数据、Web 安全和发布验证。
 - `docs/full/public_readme_zh.md` - 公共仓库根目录 `README_CN.md` 的中文安装、运行和边界说明。
-- `docs/handbook.md` - V1 panel/single/fixed-rebalance 唯一运行合同、配置、交易语义、缓存、Web 和验证手册。
+- `docs/handbook.md` - V1 运行合同：信号时点 TopN、统一成交约束、按日 PIT/ST 资格列，以及配置、缓存、Web 和验证。
 - `docs/parallelization.md` - 多核并行化指南：股票特征分区、稳定 rolling、日期分组、按需特征、Pandas 并发隔离、缓存阶段边界和实际 owner 性能验收。
 - `strategies/templates/native_feature_graph_template.py` - 可运行的 native FeatureGraph 参考模板：股票内节点、barrier、输出契约和 signal 消费边界。
-- `docs/architecture/SINGLE_BACKTEST_PARALLEL_DAG_REFACTOR_PLAN_2026-09-05.md` - 单次回测多核加速活动计划：节点级 Feature DAG、时序/横截面/信号并行波次、交易状态串行、27 个 Web owner 精简验收和最终全量门禁。
+- `docs/architecture/SINGLE_BACKTEST_PARALLEL_DAG_REFACTOR_PLAN_2026-09-05.md` - 已完成的单次回测多核加速记录（`DONE`）：节点级 Feature DAG、并行 wave、交易状态串行和既有验收证据。
+- `docs/architecture/V1_RESIDENT_INCREMENTAL_RUNTIME_REFACTOR_PLAN_2026-09-09.md` - 常驻增量运行时重构方案（`PROPOSED`，未实施）：允许等价重写策略、作者合同、工具和接口，不要求源码不变；共享热数据、全链路计划、节点缓存与融合、R0-R7 收益闸门及语义 exact/资源/能力验收。
 
 ### 开发指南
 - **`docs/guides/VERIFICATION_GUIDE.md`** - 验证指南：决策树、门禁类型、验证级别

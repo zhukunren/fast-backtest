@@ -1,218 +1,53 @@
 from __future__ import annotations
 
-import sys
-from pathlib import Path
 from types import SimpleNamespace
 
-import pandas as pd
+import numpy as np
+import pytest
 
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-from backtest.constraints import HardRuleConstraint, is_limit_locked, is_tradable
-from backtest.panel_native import PricePanel, precheck_tradable_rows
-from trading.market_rules import register_st_codes
+from backtest.constraints import HardRuleConstraint, check_execution_quote, is_limit_locked
 
 
-def _fake_cfg(stock_data_dir: str | Path, *, require_next_bar: bool):
-    run = SimpleNamespace(precheck_tradable_topn=True)
-    trade_constraints = SimpleNamespace(
-        require_next_bar=require_next_bar,
-        enable_no_trade_day=False,
-        enable_limit=False,
-        limit_up_pct=0.1,
-        limit_down_pct=0.1,
-    )
-    paths = SimpleNamespace(stock_data=Path(stock_data_dir))
-    return SimpleNamespace(run=run, trade_constraints=trade_constraints, paths=paths)
+@pytest.mark.parametrize("require", [True, False])
+@pytest.mark.parametrize("price", [None, float("nan"), float("inf")])
+def test_missing_price_policy(require, price):
+    cons = SimpleNamespace(require_next_bar=require, enable_no_trade_day=False, enable_limit=False)
+    assert check_execution_quote(
+        price=price, volume=1000, prev_close=10, constraints=cons, side="buy",
+    ) == (not require, "missing_price")
 
 
-def test_is_tradable_missing_next_bar():
-    cons = SimpleNamespace(
-        require_next_bar=True,
-        enable_no_trade_day=False,
-        enable_limit=False,
-        limit_up_pct=0.1,
-        limit_down_pct=0.1,
-    )
-    ok, reason = is_tradable(
-        bar_today={"close": 10.0},
-        bar_next=None,
-        cons=cons,
-        side="buy",
-        stock_code="TEST",
-    )
-    assert ok is False
-    assert reason == "missing_price"
-
-    cons.require_next_bar = False
-    ok, reason = is_tradable(
-        bar_today={"close": 10.0},
-        bar_next=None,
-        cons=cons,
-        side="buy",
-        stock_code="TEST",
-    )
-    assert ok is True
-    assert reason == "missing_price"
+@pytest.mark.parametrize("require", [True, False])
+def test_hard_rule_missing_next_row_does_not_cross_stock_boundary(require):
+    cons = SimpleNamespace(require_next_bar=require)
+    meta = {"last_idx": 0, "open": [10.0], "close": [10.0]}
+    assert HardRuleConstraint("next_open").check_meta(
+        meta=meta, idx=0, cons_cfg=cons,
+    ) == (not require, "missing_price")
 
 
-def test_is_tradable_nan_prices():
-    bar_today = {"close": 10.0}
-    bar_next = {"open": float("nan"), "high": 10.0, "low": 9.5, "close": 10.0, "volume": 1000}
-
-    cons = SimpleNamespace(
-        require_next_bar=True,
-        enable_no_trade_day=False,
-        enable_limit=False,
-        limit_up_pct=0.1,
-        limit_down_pct=0.1,
-    )
-    ok, reason = is_tradable(
-        bar_today=bar_today,
-        bar_next=bar_next,
-        cons=cons,
-        side="buy",
-        stock_code="TEST",
-    )
-    assert ok is False
-    assert reason == "missing_price"
-
-    cons.require_next_bar = False
-    ok, reason = is_tradable(
-        bar_today=bar_today,
-        bar_next=bar_next,
-        cons=cons,
-        side="buy",
-        stock_code="TEST",
-    )
-    assert ok is True
-    assert reason == "missing_price"
-
-
-def test_precheck_allows_missing_next_row_when_require_next_bar_false(tmp_path):
-    frame = pd.DataFrame(
-        {
-            "trade_date": ["2024-01-02"],
-            "stock_code": ["000001.SZ"],
-            "open": [10.0],
-            "high": [10.1],
-            "low": [9.9],
-            "close": [10.0],
-            "volume": [100.0],
-        }
-    )
-    panel = PricePanel.from_frame(frame)
-    rows = pd.Series([0], dtype="int64").to_numpy()
-    policy = SimpleNamespace(buy_timing="next_open")
-
-    cfg_allow = _fake_cfg(tmp_path, require_next_bar=False)
-    out, _ = precheck_tradable_rows(
-        panel.quote_store(),
-        rows,
-        cfg=cfg_allow,
-        execution_policy=policy,
-        end_eval="2024-01-02",
-    )
-    assert len(out) == 1
-
-    cfg_block = _fake_cfg(tmp_path, require_next_bar=True)
-    out, _ = precheck_tradable_rows(
-        panel.quote_store(),
-        rows,
-        cfg=cfg_block,
-        execution_policy=policy,
-        end_eval="2024-01-02",
-    )
-    assert len(out) == 0
+@pytest.mark.parametrize("volume", [None, np.nan, 0.0])
+def test_missing_price_permission_never_bypasses_unavailable_session(volume):
+    cons = SimpleNamespace(require_next_bar=False, enable_no_trade_day=True, enable_limit=True)
+    assert check_execution_quote(
+        price=np.nan, volume=volume, prev_close=10, constraints=cons, side="buy",
+    ) == (False, "no_trade_day")
 
 
 def test_hard_rule_constraint_prefers_execution_day_pre_close_on_adjustment_day():
-    cons = SimpleNamespace(
-        require_next_bar=True,
-        enable_no_trade_day=False,
-        enable_limit=True,
-        limit_up_pct=0.1,
-        limit_down_pct=0.1,
-    )
-    constraint = HardRuleConstraint(buy_timing="next_open")
+    cons = SimpleNamespace(require_next_bar=True, enable_no_trade_day=True, enable_limit=True,
+                           limit_up_pct=0.1, limit_down_pct=0.1)
     meta = {
-        "open": [20.0, 11.0],
-        "high": [20.0, 11.0],
-        "low": [20.0, 11.0],
-        "close": [20.0, 11.0],
-        "pre_close": [float("nan"), 10.0],
-        "volume": [1000.0, 1000.0],
-        "last_idx": 1,
-        "limit_up_pct": 0.1,
+        "open": [20.0, 11.0], "close": [20.0, 10.9], "pre_close": [np.nan, 10.0],
+        "volume": [1000, 1000], "last_idx": 1, "stock_code": "000002.SZ",
     }
-
-    ok, reason = constraint.check_meta(meta=meta, idx=0, cons_cfg=cons)
-
-    assert ok is False
-    assert reason == "limit_locked"
-
-def test_limit_locked_uses_tick_rounded_limit_and_non_flat_full_day_lock():
-    register_st_codes(set())
-    limit_up = 11.03
-    assert is_limit_locked(
-        open_price=limit_up,
-        high_price=limit_up,
-        low_price=limit_up,
-        close_price=limit_up,
-        prev_close=10.03,
-        limit_up_pct=0.1,
-        limit_down_pct=0.1,
-        side="buy",
-        stock_code="000002.SZ",
-    )
-    assert is_limit_locked(
-        open_price=limit_up,
-        high_price=limit_up + 0.01,
-        low_price=limit_up,
-        close_price=limit_up,
-        prev_close=10.03,
-        limit_up_pct=0.1,
-        limit_down_pct=0.1,
-        side="buy",
-        stock_code="000002.SZ",
-    )
-    assert not is_limit_locked(
-        open_price=limit_up,
-        high_price=limit_up,
-        low_price=limit_up - 0.01,
-        close_price=limit_up,
-        prev_close=10.03,
-        limit_up_pct=0.1,
-        limit_down_pct=0.1,
-        side="buy",
-        stock_code="000002.SZ",
-    )
+    assert HardRuleConstraint("next_open").check_meta(meta=meta, idx=0, cons_cfg=cons) == (False, "limit_locked")
 
 
-def test_limit_locked_sell_uses_full_day_limit_down_lock():
-    register_st_codes(set())
-    limit_down = 9.03
-    assert is_limit_locked(
-        open_price=limit_down,
-        high_price=limit_down,
-        low_price=limit_down - 0.01,
-        close_price=limit_down,
-        prev_close=10.03,
-        limit_up_pct=0.1,
-        limit_down_pct=0.1,
-        side="sell",
-        stock_code="000002.SZ",
-    )
-    assert not is_limit_locked(
-        open_price=limit_down,
-        high_price=limit_down + 0.01,
-        low_price=limit_down,
-        close_price=limit_down,
-        prev_close=10.03,
-        limit_up_pct=0.1,
-        limit_down_pct=0.1,
-        side="sell",
-        stock_code="000002.SZ",
-    )
+@pytest.mark.parametrize(("side", "price", "locked"), [
+    ("buy", 11.03, True), ("buy", 11.02, False),
+    ("sell", 9.03, True), ("sell", 9.04, False),
+])
+def test_limit_uses_tick_rounded_execution_price(side, price, locked):
+    assert is_limit_locked(price=price, prev_close=10.03, limit_up_pct=0.1,
+                           limit_down_pct=0.1, side=side, stock_code="000002.SZ") is locked

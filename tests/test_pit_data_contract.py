@@ -247,9 +247,10 @@ def test_universe_provider_filters_panel_rows_by_historical_membership() -> None
         }
     )
 
-    filtered = provider.filter_panel(panel, stock_codes=("AAA.SZ", "BBB.SZ"))
+    annotated = provider.annotate_panel(panel, stock_codes=("AAA.SZ", "BBB.SZ"))
 
-    assert filtered["stock_code"].tolist() == ["AAA.SZ", "BBB.SZ"]
+    assert annotated["__universe_eligible"].tolist() == [True, False, True]
+    pd.testing.assert_frame_equal(annotated[panel.columns], panel)
 
 
 def test_pit_snapshot_rejects_hash_mismatch_and_unsafe_path(tmp_path: Path) -> None:

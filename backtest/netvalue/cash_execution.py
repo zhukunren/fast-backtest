@@ -58,11 +58,12 @@ def _execute_buy(
         )
         return cash, shares, cycle_buy_cash, cycle_sell_cash, active_stock_code, False
 
-    budget = _buy_budget(ctx, cash=cash, shares=shares, close_price=ctx.close_arr[idx])
+    budget = _buy_budget(ctx, cash=cash, shares=shares, close_price=raw_price)
     requested_qty = _buy_qty(ctx, code=stock_code, budget=budget, price=exec_price)
     rejection = _is_untradable(
         ctx,
         idx=idx,
+        price=raw_price,
         side="buy",
         stock_code=stock_code,
         stock_name=stock_name,
@@ -267,6 +268,7 @@ def _execute_sell(
     rejection = _is_untradable(
         ctx,
         idx=idx,
+        price=raw_price,
         side="sell",
         stock_code=stock_code,
         stock_name=stock_name,

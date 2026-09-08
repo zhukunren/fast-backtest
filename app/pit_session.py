@@ -58,7 +58,6 @@ def bind_runtime_universe(
             stock_codes=stock_code_list,
             prefixes=getattr(backtest, "universe_prefixes", ()) or (),
             exclude_bj=bool(getattr(backtest, "exclude_bj", False)),
-            exclude_st=bool(getattr(backtest, "exclude_st", False)),
         )
         if not pit_codes:
             raise ValueError("PIT universe resolves to no stock codes")

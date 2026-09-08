@@ -122,6 +122,8 @@ def _append_segment_rows(
     lows = meta["low"]
     directions = meta["dir"]
     volume_arr = meta["volume"]
+    previous_closes = meta.get("pre_close")
+    stock_names = meta.get("stock_names")
     append_row = rows.append
     if volume_arr is None:
         for pos in range(start, end + 1):
@@ -142,6 +144,8 @@ def _append_segment_rows(
                     "low": lows[pos],
                     SIGNAL_COL_DIRECTION: direction,
                     "volume": np.nan,
+                    "pre_close": previous_closes[pos] if previous_closes is not None else np.nan,
+                    "stock_name": stock_names[pos] if stock_names is not None else "",
                 }
             )
         return
@@ -163,6 +167,8 @@ def _append_segment_rows(
                 "low": lows[pos],
                 SIGNAL_COL_DIRECTION: direction,
                 "volume": volume_arr[pos],
+                "pre_close": previous_closes[pos] if previous_closes is not None else np.nan,
+                "stock_name": stock_names[pos] if stock_names is not None else "",
             }
         )
 
@@ -186,6 +192,10 @@ def _write_assigned_segment(
         last_row[SIGNAL_COL_DIRECTION] = DIRECTION_BUY
         volume_arr = meta["volume"]
         last_row["volume"] = volume_arr[idx] if volume_arr is not None else np.nan
+        previous_closes = meta.get("pre_close")
+        stock_names = meta.get("stock_names")
+        last_row["pre_close"] = previous_closes[idx] if previous_closes is not None else np.nan
+        last_row["stock_name"] = stock_names[idx] if stock_names is not None else ""
         if seg_end > idx:
             _append_segment_rows(
                 rows,

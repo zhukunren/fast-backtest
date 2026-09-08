@@ -27,7 +27,11 @@ def build_risk_fill_row(
         state, day, code=stock_code, side=side, qty=qty, price=raw_price, cost_cfg=cost_cfg,
     )
     if row is not None:
-        row.update(slot_id=day.slot_id, stock_name="", exec_price_type="close")
+        row.update(
+            slot_id=day.slot_id,
+            stock_name=day.raw_positions.get(stock_code, {}).get("stock_name", ""),
+            exec_price_type="close",
+        )
     return row
 
 

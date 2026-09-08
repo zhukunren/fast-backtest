@@ -156,6 +156,8 @@ def apply_market_features(
     )
     for item in ranks:
         values = _numeric_array(view.column(item.feature_col))
+        if panel.universe_eligible is not None:
+            values = np.where(panel.universe_eligible, values, np.nan)
         if item.ascending:
             sortable = values
         else:
@@ -188,6 +190,8 @@ def apply_market_features(
     )
     for item in aggregates:
         source = pd.to_numeric(pd.Series(view.column(item.source_col), copy=False), errors="coerce")
+        if panel.universe_eligible is not None:
+            source = source.where(panel.universe_eligible)
         if parallel_aggregates:
             from .market_feature_parallel import parallel_aggregate_column
 
@@ -320,6 +324,8 @@ def apply_cross_section_transforms(
                 f"cross-section output column is framework-owned: {spec.output_col}"
             )
         values = pd.to_numeric(pd.Series(view.column(spec.source_col), copy=False), errors="coerce")
+        if panel.universe_eligible is not None:
+            values = values.where(panel.universe_eligible)
         if parallel_executor is not None and int(parallel_workers) > 1:
             from .market_feature_parallel import parallel_cross_section_transform
 

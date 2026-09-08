@@ -1,4 +1,4 @@
-"""Position-based raw-signal finalization, tradability checks, and TopN."""
+"""Signal-time finalization and deterministic TopN ranking."""
 from __future__ import annotations
 
 from collections.abc import Iterable
@@ -8,22 +8,12 @@ import math
 import numpy as np
 import pandas as pd
 
-from core.constants import (
-    FLOAT_TOLERANCE,
-    LIMIT_UP_PCT_BEIJING,
-    LIMIT_UP_PCT_CYTECH,
-    LIMIT_UP_PCT_ST,
-    PRICE_TICK_A_SHARE,
-)
 from core.exceptions import DataValidationError
 from core.schema import normalize_sort_spec
-from trading.market_rules import _ST_NAME_RE, is_st_stock
 
 from core.panel_contracts import SelectionBatch
-from core.panel_native import ColumnStore, PanelView, PricePanel, QuoteStore
+from core.panel_native import ColumnStore, PanelView, PricePanel
 from .selection_helpers import (
-    _argpartition_candidate_rows,  # noqa: F401 - compatibility export
-    _stable_sort_rows,  # noqa: F401 - compatibility export
     buy_timing as _buy_timing,
     coerce_aligned_flag as _coerce_aligned_flag,
     normalized_timestamp as _normalized_timestamp,
@@ -65,6 +55,8 @@ def finalize_raw_signals(
         inside &= dates <= end
     buy &= inside
     sell &= inside
+    if panel.universe_eligible is not None:
+        buy &= panel.universe_eligible
 
     view = PanelView(panel, store)
     if bool(getattr(spec, "use_index_timing", False)):
@@ -86,9 +78,7 @@ def finalize_raw_signals(
     timing = _buy_timing(execution_policy)
     terminal_removed = 0
     if timing == "next_open":
-        terminal = panel.index.next_row_by_row < 0
-        if end is not None:
-            terminal |= dates == end
+        terminal = dates >= end if end is not None else np.zeros(row_count, dtype=bool)
         terminal_removed = int(np.count_nonzero(buy & terminal))
         buy &= ~terminal
     return (
@@ -100,213 +90,6 @@ def finalize_raw_signals(
             "buy_timing": timing,
         },
     )
-
-
-def _limit_up_pct_by_row(
-    quotes: QuoteStore,
-    rows: np.ndarray,
-    *,
-    default_pct: float,
-) -> np.ndarray:
-    output = np.full(len(rows), float(default_pct), dtype=np.float64)
-    names = quotes.columns.get("stock_name")
-    for stock_id in np.unique(quotes.index.stock_id_by_row[rows]):
-        mask = quotes.index.stock_id_by_row[rows] == stock_id
-        code = quotes.stock_codes[int(stock_id)]
-        code_no_suffix = code.split(".")[0]
-        if code.endswith(".BJ") or code_no_suffix.startswith("BJ"):
-            output[mask] = LIMIT_UP_PCT_BEIJING
-        elif code_no_suffix.startswith(("688", "689", "300", "301")):
-            output[mask] = LIMIT_UP_PCT_CYTECH
-        elif is_st_stock(code):
-            output[mask] = LIMIT_UP_PCT_ST
-    if names is not None and len(rows):
-        st_names = (
-            pd.Series(names[rows], dtype=object)
-            .astype(str)
-            .str.strip()
-            .str.match(_ST_NAME_RE, na=False)
-            .to_numpy(dtype=bool)
-        )
-        output[st_names] = LIMIT_UP_PCT_ST
-    return output
-
-
-def _precheck_active_rows(
-    quotes: QuoteStore,
-    *,
-    rows: np.ndarray,
-    exec_rows: np.ndarray,
-    active_positions: np.ndarray,
-    keep: np.ndarray,
-    constraints,
-    signal_close: bool,
-    require_next: bool,
-) -> tuple[int, int, int, int]:
-    if not len(active_positions):
-        return 0, 0, 0, 0
-    signal_rows = rows[active_positions]
-    execution_rows = exec_rows[active_positions]
-    required_columns = ("open", "high", "low", "close")
-    missing_columns = sorted(set(required_columns) - set(quotes.columns), key=str.casefold)
-    if missing_columns:
-        raise DataValidationError(f"QuoteStore is missing precheck columns: {missing_columns}")
-    open_price = np.asarray(quotes.column("open")[execution_rows], dtype=np.float64)
-    high_price = np.asarray(quotes.column("high")[execution_rows], dtype=np.float64)
-    low_price = np.asarray(quotes.column("low")[execution_rows], dtype=np.float64)
-    close_price = np.asarray(quotes.column("close")[execution_rows], dtype=np.float64)
-    previous_close = np.full(len(active_positions), np.nan, dtype=np.float64)
-    supplied_pre_close = (
-        np.asarray(quotes.column("pre_close")[execution_rows], dtype=np.float64)
-        if "pre_close" in quotes.columns
-        else None
-    )
-    valid_supplied = (
-        np.isfinite(supplied_pre_close) & (supplied_pre_close > FLOAT_TOLERANCE)
-        if supplied_pre_close is not None
-        else np.zeros(len(active_positions), dtype=bool)
-    )
-    if supplied_pre_close is not None:
-        previous_close[valid_supplied] = supplied_pre_close[valid_supplied]
-    needs_fallback = ~valid_supplied
-    if signal_close:
-        previous_rows = signal_rows - 1
-        same_stock = (previous_rows >= 0) & (
-            quotes.index.stock_id_by_row[np.maximum(previous_rows, 0)]
-            == quotes.index.stock_id_by_row[signal_rows]
-        )
-        fallback = same_stock & needs_fallback
-        previous_close[fallback] = quotes.column("close")[previous_rows[fallback]]
-    else:
-        previous_close[needs_fallback] = quotes.column("close")[signal_rows[needs_fallback]]
-    finite = (
-        np.isfinite(open_price)
-        & np.isfinite(high_price)
-        & np.isfinite(low_price)
-        & np.isfinite(close_price)
-    )
-    if not signal_close:
-        finite &= np.isfinite(previous_close)
-    warn_missing = 0
-    drop_missing = 0
-    if not bool(finite.all()):
-        invalid_positions = active_positions[~finite]
-        count = len(invalid_positions)
-        if require_next:
-            keep[invalid_positions] = False
-            drop_missing += count
-        else:
-            warn_missing += count
-
-    active = finite.copy()
-    drop_no_trade = 0
-    if bool(getattr(constraints, "enable_no_trade_day", False)) and bool(active.any()):
-        volume_values = quotes.columns.get("volume")
-        if volume_values is None:
-            no_trade = active.copy()
-        else:
-            volume = np.asarray(volume_values[execution_rows], dtype=np.float64)
-            zero_price = (
-                (np.abs(open_price) <= FLOAT_TOLERANCE)
-                | (np.abs(high_price) <= FLOAT_TOLERANCE)
-                | (np.abs(low_price) <= FLOAT_TOLERANCE)
-                | (np.abs(close_price) <= FLOAT_TOLERANCE)
-            )
-            no_trade = active & (zero_price | ~np.isfinite(volume) | (volume <= FLOAT_TOLERANCE))
-        if bool(no_trade.any()):
-            rejected = active_positions[no_trade]
-            keep[rejected] = False
-            drop_no_trade = int(no_trade.sum())
-        active &= ~no_trade
-
-    drop_limit = 0
-    if bool(getattr(constraints, "enable_limit", False)) and bool(active.any()):
-        up_pct = _limit_up_pct_by_row(
-            quotes,
-            execution_rows,
-            default_pct=float(getattr(constraints, "limit_up_pct", 0.1)),
-        )
-        limit_up = np.floor(previous_close * (1.0 + up_pct) / PRICE_TICK_A_SHARE + 0.5 + 1e-12) * PRICE_TICK_A_SHARE
-        locked = active & (previous_close > 0) & (low_price >= limit_up - FLOAT_TOLERANCE) & (close_price >= limit_up - FLOAT_TOLERANCE)
-        if bool(locked.any()):
-            rejected = active_positions[locked]
-            keep[rejected] = False
-            drop_limit = int(locked.sum())
-    return warn_missing, drop_missing, drop_no_trade, drop_limit
-
-
-def precheck_tradable_rows(
-    quotes: QuoteStore,
-    buy_rows: np.ndarray,
-    *,
-    cfg,
-    execution_policy,
-    end_eval: object | None,
-) -> tuple[np.ndarray, dict[str, int | str | bool]]:
-    """Filter buy positions by direct quote gathers, never by per-stock frames."""
-    rows = np.asarray(buy_rows, dtype=np.int64)
-    if rows.ndim != 1:
-        raise DataValidationError("buy_rows must be one-dimensional")
-    if len(rows) and (rows.min() < 0 or rows.max() >= quotes.index.row_count):
-        raise DataValidationError("buy_rows contains out-of-range positions")
-    run_cfg = getattr(cfg, "run", None)
-    constraints = getattr(cfg, "trade_constraints", None)
-    if constraints is None or not bool(getattr(run_cfg, "precheck_tradable_topn", False)):
-        return _readonly(rows, dtype=np.dtype(np.int64)), {
-            "enabled": False,
-            "input_rows": int(len(rows)),
-            "output_rows": int(len(rows)),
-        }
-
-    timing = _buy_timing(execution_policy)
-    require_next = bool(getattr(constraints, "require_next_bar", True))
-    signal_close = timing == "signal_close"
-    exec_rows = rows.copy() if signal_close else quotes.index.next_row_by_row[rows].copy()
-    end = _normalized_timestamp(end_eval)
-    valid_exec = exec_rows >= 0
-    if end is not None and bool(valid_exec.any()):
-        valid_positions = np.flatnonzero(valid_exec)
-        beyond = quotes.index.trade_dates[exec_rows[valid_positions]] > end
-        valid_exec[valid_positions[beyond]] = False
-
-    keep = np.ones(len(rows), dtype=bool)
-    warn_missing = 0
-    drop_missing = 0
-    missing = ~valid_exec
-    if bool(missing.any()):
-        count = int(missing.sum())
-        if require_next:
-            keep[missing] = False
-            drop_missing += count
-        else:
-            warn_missing += count
-
-    active_positions = np.flatnonzero(valid_exec & keep)
-    warn_active, drop_active, drop_no_trade, drop_limit = _precheck_active_rows(
-        quotes,
-        rows=rows,
-        exec_rows=exec_rows,
-        active_positions=active_positions,
-        keep=keep,
-        constraints=constraints,
-        signal_close=signal_close,
-        require_next=require_next,
-    )
-    warn_missing += warn_active
-    drop_missing += drop_active
-
-    kept = rows[keep]
-    return _readonly(kept, dtype=np.dtype(np.int64)), {
-        "enabled": True,
-        "input_rows": int(len(rows)),
-        "output_rows": int(len(kept)),
-        "buy_timing": timing,
-        "require_next_bar": require_next,
-        "warn_missing_price": int(warn_missing),
-        "drop_missing_price": int(drop_missing),
-        "drop_no_trade": int(drop_no_trade),
-        "drop_limit": int(drop_limit),
-    }
 
 
 def _candidate_factor(cfg) -> float:
@@ -321,15 +104,15 @@ def _candidate_factor(cfg) -> float:
 def select_topn_rows(
     panel: PricePanel,
     store: ColumnStore,
-    tradable_rows: np.ndarray,
+    buy_rows: np.ndarray,
     *,
     spec: object,
     cfg,
     parallel_executor: Executor | None = None,
     parallel_workers: int = 1,
 ) -> tuple[np.ndarray, np.ndarray, dict[str, object]]:
-    """Select stable per-date candidate and TopN row positions."""
-    rows = np.asarray(tradable_rows, dtype=np.int64)
+    """Rank candidates using only signal-time rows and scores."""
+    rows = np.asarray(buy_rows, dtype=np.int64)
     sort_spec = normalize_sort_spec(getattr(spec, "sort_spec", ()), allow_empty=False)
     view = PanelView(panel, store)
     missing = sorted({name for name, _ in sort_spec} - set(view.column_names), key=str.casefold)
@@ -441,18 +224,10 @@ def build_selection(
             dtype="datetime64[ns]",
         )
         buy_rows = buy_rows[np.isin(panel.index.trade_dates[buy_rows], allowed_days)]
-    quotes = panel.quote_store(store.columns)
-    tradable_rows, precheck_diagnostics = precheck_tradable_rows(
-        quotes,
-        buy_rows,
-        cfg=cfg,
-        execution_policy=execution_policy,
-        end_eval=end_eval,
-    )
     candidate_rows, selected_rows, topn_diagnostics = select_topn_rows(
         panel,
         store,
-        tradable_rows,
+        buy_rows,
         spec=spec,
         cfg=cfg,
         parallel_executor=parallel_executor,
@@ -460,14 +235,12 @@ def build_selection(
     )
     return SelectionBatch(
         buy_rows=buy_rows,
-        tradable_rows=tradable_rows,
         candidate_rows=candidate_rows,
         selected_rows=selected_rows,
         final_buy=final_buy,
         final_sell=final_sell,
         diagnostics={
             "finalization": final_diagnostics,
-            "precheck": precheck_diagnostics,
             "topn": topn_diagnostics,
         },
     )
@@ -476,6 +249,5 @@ def build_selection(
 __all__ = [
     "build_selection",
     "finalize_raw_signals",
-    "precheck_tradable_rows",
     "select_topn_rows",
 ]

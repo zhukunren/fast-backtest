@@ -49,7 +49,7 @@ def test_net_value_positions_next_open():
     main()
 
 
-def test_prepare_trade_frame_clips_trailing_price_nan_after_sort():
+def test_prepare_trade_frame_keeps_trailing_empty_dates_after_sort():
     df = pd.DataFrame(
         {
             "trade_date": ["2024-01-03", "2024-01-01", "2024-01-04"],
@@ -64,7 +64,7 @@ def test_prepare_trade_frame_clips_trailing_price_nan_after_sort():
 
     out = _prepare_trade_frame(df)
 
-    assert out["trade_date"].dt.strftime("%Y-%m-%d").tolist() == ["2024-01-01", "2024-01-03"]
+    assert out["trade_date"].dt.strftime("%Y-%m-%d").tolist() == ["2024-01-01", "2024-01-03", "2024-01-04"]
 
 
 if __name__ == "__main__":

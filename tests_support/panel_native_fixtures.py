@@ -212,7 +212,6 @@ def make_panel_selection(
     final_buy[candidate_rows] = True
     selection = SelectionBatch(
         buy_rows=candidate_rows,
-        tradable_rows=candidate_rows,
         candidate_rows=candidate_rows,
         selected_rows=selected_rows,
         final_buy=final_buy,

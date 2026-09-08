@@ -33,7 +33,7 @@ EXPECTED_MARKERS = {
     "tests/test_e2e_smoke_single_mode.py": "e2e",
     "tests/test_import_boundaries.py": "integration",
     "tests/test_net_value_merge.py": "integration",
-    "tests/test_signal_precheck.py": "unit",
+    "tests/test_execution_quote_contract.py": "unit",
     "tests/test_signal_payload_extra_columns.py": "unit",
     "tests/test_signal_processor_topn.py": "integration",
     "tests/test_segment_contracts.py": "unit",

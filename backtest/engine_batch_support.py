@@ -19,7 +19,7 @@ from core.universe import (
     build_runtime_symbols_universe_spec,
 )
 from data import get_all_stocks
-from trading.market_rules import register_st_codes
+from trading.market_rules import is_st_name
 
 
 def _normalize_stock_code_key(value: object) -> str:
@@ -36,12 +36,7 @@ def _normalized_nonempty_stock_codes(values: Iterable[object]) -> list[str]:
 
 
 def _st_stock_mask(stock_name_series: pd.Series) -> pd.Series:
-    return (
-        stock_name_series.astype(str)
-        .str.strip()
-        .str.upper()
-        .str.match(r"^[*＊]?\s*ST", na=False)
-    )
+    return stock_name_series.map(is_st_name)
 
 
 def _should_attach_industry_to_signals(cfg) -> bool:
@@ -150,12 +145,18 @@ def load_and_seal_panel(
     if panel_frame is None or panel_frame.empty:
         raise DataValidationError(f"panel.source={source} 未读取到任何行情")
     if pit_snapshot is not None:
-        panel_frame = pit_snapshot.universe_provider().filter_panel(
+        panel_frame = pit_snapshot.universe_provider().annotate_panel(
             panel_frame,
             stock_codes=requested_codes,
+            exclude_st=bool(cfg.backtest.exclude_st),
         )
-        if panel_frame.empty:
-            raise DataValidationError("PIT universe filters all panel rows")
+    elif "stock_name" not in panel_frame.columns:
+        names_frame = get_all_stocks(cfg=cfg) if universe_df is None else universe_df
+        if "stock_name" in names_frame.columns:
+            names = names_frame.assign(
+                stock_code=names_frame["stock_code"].map(_normalize_stock_code_key)
+            ).drop_duplicates("stock_code").set_index("stock_code")["stock_name"]
+            panel_frame["stock_name"] = panel_frame["stock_code"].map(names)
     advanced = descriptor.advanced
     if advanced.auxiliary_data or advanced.reference_series:
         from strategies.point_in_time import apply_declared_data_inputs
@@ -404,9 +405,6 @@ def build_backtest_universe_df(*, cfg) -> pd.DataFrame:
 
     if "stock_name" in all_stocks.columns:
         st_mask = _st_stock_mask(all_stocks["stock_name"])
-        register_st_codes(
-            set(_normalized_nonempty_stock_codes(all_stocks.loc[st_mask, "stock_code"]))
-        )
 
     cond = pd.Series(True, index=all_stocks.index)
     if cfg.backtest.exclude_bj:
