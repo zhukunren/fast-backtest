@@ -11,6 +11,11 @@ from typing import Any
 
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from tools.factor_research_gate import FACTOR_TESTS as FACTOR_AUTHORING_TESTS
+
 AUTHORING_TESTS = tuple(
     sorted(
         (
@@ -25,23 +30,6 @@ AUTHORING_TESTS = tuple(
             "tests/test_strategy_template_contract.py",
             "tests/test_strategy_template_examples.py",
             "tests/test_web_strategy_panel_migration.py",
-        ),
-        key=str.casefold,
-    )
-)
-FACTOR_AUTHORING_TESTS = tuple(
-    sorted(
-        (
-            "tests/test_factor_config.py",
-            "tests/test_codex_factor_runtime.py",
-            "tests/test_factor_runtime_evaluator.py",
-            "tests/test_quant_cross_section_kernels.py",
-            "tests/test_quant_runtime_contracts.py",
-            "web/tests/test_factor_cache_generation.py",
-            "web/tests/test_factor_library_catalog.py",
-            "web/tests/test_factor_routes.py",
-            "web/tests/test_research_task_coordinator.py",
-            "web/tests/test_web_domain_import_boundaries.py",
         ),
         key=str.casefold,
     )

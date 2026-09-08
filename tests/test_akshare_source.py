@@ -165,7 +165,7 @@ def test_timing_reader_prefers_local_index_fixture(monkeypatch, tmp_path: Path) 
         }
     ).to_csv(prices_dir / "399006.SZ.csv", index=False)
     monkeypatch.setattr(
-        timing_readers,
+        akshare_source,
         "read_index_daily_from_akshare",
         lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("AkShare called")),
     )
@@ -194,7 +194,7 @@ def test_timing_reader_finds_akshare_prefixed_local_index_fixture(monkeypatch, t
         }
     ).to_csv(prices_dir / "sz399006.csv", index=False)
     monkeypatch.setattr(
-        timing_readers,
+        akshare_source,
         "read_index_daily_from_akshare",
         lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("AkShare called")),
     )
@@ -220,7 +220,7 @@ def test_timing_reader_drops_unsupported_akshare_index_amount(monkeypatch) -> No
         return pd.DataFrame({"date": ["2024-01-02"], "close": [100.0]})
 
     monkeypatch.setattr(timing_readers, "_get_local_data_dir", lambda: None)
-    monkeypatch.setattr(timing_readers, "read_index_daily_from_akshare", _read)
+    monkeypatch.setattr(akshare_source, "read_index_daily_from_akshare", _read)
 
     frame = timing_readers.read_index_for_timing(
         "399006.SZ",
@@ -287,7 +287,7 @@ def test_board_timing_reader_uses_akshare_instead_of_mysql(monkeypatch) -> None:
             }
         )
 
-    monkeypatch.setattr(timing_readers, "read_board_index_daily_from_akshare", _read)
+    monkeypatch.setattr(akshare_source, "read_board_index_daily_from_akshare", _read)
     monkeypatch.setattr(
         timing_readers,
         "_get_local_data_dir",
@@ -324,7 +324,7 @@ def test_board_timing_reader_prefers_local_fixture(monkeypatch, tmp_path: Path) 
         {"trade_date": ["20240102"], "close": [99.0]}
     ).to_csv(prices_dir / "ti881270.csv", index=False)
     monkeypatch.setattr(
-        timing_readers,
+        akshare_source,
         "read_board_index_daily_from_akshare",
         lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("AkShare called")),
     )

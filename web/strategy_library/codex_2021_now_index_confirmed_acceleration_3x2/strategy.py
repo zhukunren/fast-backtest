@@ -99,7 +99,9 @@ STRATEGY_DESCRIPTION = {
 }
 STRATEGY_LIMITS: dict[str, int] = {}
 
-from strategies.api import make_acceleration_feature_graph
+from web.strategy_features.profiles import (
+    make_acceleration_feature_graph,
+)
 
 FEATURE_GRAPH = make_acceleration_feature_graph(
     kernel_id="codex_2021_now_acceleration_native_features",

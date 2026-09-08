@@ -673,3 +673,25 @@ dirty 报告只用于诊断。
 必须在 campaign shortlist 和入口策略文件冻结后，用未查看的 `sealed_holdout` protocol 执行；当前
 campaign 尚未冻结依赖闭包和完整运行身份，统计检验也未做时间序列校准，因此不能据此直接声称
 正式确认。详见 `docs/validation/strategy_validation.md`。
+
+## 主体服务与业务所有权
+
+主体提供共享数据、数值、回测执行、结果和运行基础服务。日线 CLI、Web、因子各自拥有
+策略/因子公式及业务展示。`app.run_application` 是 CLI 入口，
+`app.backtest_session_service` 与 `app.session_metadata` 是 CLI/Web 共同使用的公开会话合同。
+模块边界与五种 preset 的行为差异见 `docs/architecture/MODULE_OWNERSHIP.md`。
+
+Web 家族特征公式由 `web/strategy_features/` 维护；不再从 `strategies.api` 导出这些具体公式。
+旧导入迁移清单见 `strategies/API.md`。Web owner 仍拥有各自源码、配置和绑定描述，不共享 owner 配置。
+因子保留单独的公式、标签和评估约束，通过 `core.factor_config` 向 Web 提供只读配置合同。
+
+可选的模板列表、脚手架和定义比较路由使用 `core.factor_authoring.FactorAuthoring` 服务合同。
+外部 host 调用 `create_template_blueprint(repo_root, authoring=services)` 或
+`create_combined_factor_blueprint(web_root, authoring=services)` 时显式传入实现；
+可使用因子拥有的 `factor_runtime.authoring_tools` 模块。默认主站不挂载模板写入口。
+两个工厂的 HTTP 路径、校验和鉴权保持现有行为，旧 Python 调用方需补充 `authoring=`。
+Web 与主体合同不导入因子业务实现，也不提供运行期服务发现。
+
+共享数组或费用/风险处理改变时，通过规划器运行 offline/perf/hotpath 诊断，并分别核对
+保留策略的金融结果、因子输出和实际 Web owner。`--quick` 不证明性能无回退；小型离线 fixture
+与真实全量数据结论必须分开。性能记录应同时给出实际 worker、独立进程冷启动、预热和峰值内存口径。

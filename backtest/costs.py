@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
 import math
-from typing import Literal
+from typing import Any, Literal
 
 from trading.lot_rules import buy_min_qty, buy_qty_step, normalize_buy_qty
 from trading.market_rules import round_price_to_tick
@@ -396,6 +397,24 @@ def max_affordable_execution(
     return best
 
 
+def fill_totals(rows: Sequence[Mapping[str, Any]]) -> dict[str, float | int]:
+    """Ledger totals: total_cost is a fee; economic cost also includes slippage."""
+    totals = {
+        name: sum(float(row.get(field, 0.0) or 0.0) for row in rows)
+        for name, field in (
+            ("commission", "commission"), ("stamp_tax", "stamp_tax"),
+            ("slippage_cost", "slippage_cost"), ("fee_cost", "total_cost"),
+        )
+    }
+    return {
+        "fill_count": len(rows),
+        "buy_count": sum(str(row.get("side", "")).strip().lower() == "buy" for row in rows),
+        "sell_count": sum(str(row.get("side", "")).strip().lower() == "sell" for row in rows),
+        **totals,
+        "total_cost": totals["fee_cost"] + totals["slippage_cost"],
+    }
+
+
 __all__ = [
     "CostBreakdown",
     "ExecutionCost",
@@ -406,6 +425,7 @@ __all__ = [
     "calc_trade_costs",
     "calculate_execution_cost",
     "cost_from_config",
+    "fill_totals",
     "get_tc",
     "is_cost_enabled",
     "legacy_cost_rate",

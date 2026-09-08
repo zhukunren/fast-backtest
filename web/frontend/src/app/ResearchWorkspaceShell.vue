@@ -2,13 +2,13 @@
 import { Activity, FlaskConical, Settings, Zap } from '@lucide/vue'
 import { defineAsyncComponent, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
 import FactorLibraryPage from '../features/factors/FactorLibraryPage.vue'
-import StrategyCatalogPage from '../features/strategies/StrategyCatalogPage.vue'
+import StrategyCatalogPage from '../features/catalog/StrategyLibraryPage.vue'
 import { isResearchPath, resolveResearchRoute } from './researchRoutes'
 
 const FactorDetailPage = defineAsyncComponent(() => import('../features/factors/FactorDetailPage.vue'))
 const FactorComparePage = defineAsyncComponent(() => import('../features/factors/FactorComparePage.vue'))
-const StrategyDetailPage = defineAsyncComponent(() => import('../features/strategies/StrategyDetailPage.vue'))
-const StrategyComparePage = defineAsyncComponent(() => import('../features/strategies/StrategyComparePage.vue'))
+const StrategyDetailPage = defineAsyncComponent(() => import('../features/detail/StrategyDetailPage.vue'))
+const StrategyComparePage = defineAsyncComponent(() => import('../features/compare/StrategyComparePage.vue'))
 const AdminPage = defineAsyncComponent(() => import('../features/admin/AdminPage.vue'))
 
 const route = ref(resolveResearchRoute(window.location.pathname, window.location.search))

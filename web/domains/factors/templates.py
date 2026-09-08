@@ -6,11 +6,7 @@ from pathlib import Path
 
 from flask import Blueprint, jsonify, request
 
-from factor_runtime.authoring_tools import (
-    compare_factor_definitions,
-    list_templates,
-    scaffold_from_template,
-)
+from core.factor_authoring import FactorAuthoring
 
 
 class _TemplateRouteHandlers:
@@ -18,15 +14,17 @@ class _TemplateRouteHandlers:
         self,
         repo_root: Path,
         *,
+        authoring: FactorAuthoring,
         authorize_write: Callable[[], bool] | None,
     ) -> None:
         self.repo_root = repo_root
+        self.authoring = authoring
         self.authorize_write = authorize_write
 
     def list_templates(self):
         """GET /api/factors/templates - List all available factor templates."""
         try:
-            templates = list_templates(self.repo_root)
+            templates = self.authoring.list_templates(self.repo_root)
             return jsonify({
                 "schema_version": "factor-templates-v1",
                 "templates": templates,
@@ -56,7 +54,7 @@ class _TemplateRouteHandlers:
             return jsonify({"error": "overrides must be an object"}), 400
 
         try:
-            result = scaffold_from_template(
+            result = self.authoring.scaffold_from_template(
                 template_name=template_name,
                 output_name=output_name,
                 repo_root=self.repo_root,
@@ -84,7 +82,7 @@ class _TemplateRouteHandlers:
             }), 400
 
         try:
-            result = compare_factor_definitions(modules, repo_root=self.repo_root)
+            result = self.authoring.compare_factor_definitions(modules, repo_root=self.repo_root)
             return jsonify({
                 "schema_version": "factor-comparison-v1",
                 **result,
@@ -96,18 +94,20 @@ class _TemplateRouteHandlers:
 def create_template_blueprint(
     repo_root: Path,
     *,
+    authoring: FactorAuthoring,
     authorize_write: Callable[[], bool] | None = None,
 ) -> Blueprint:
     """Create blueprint for factor template and authoring routes.
 
     Args:
         repo_root: Repository root directory
+        authoring: Explicit factor-owned service implementation supplied by the host
         authorize_write: Optional authorization callback for write operations
 
     Returns:
         Flask blueprint with template routes
     """
-    handlers = _TemplateRouteHandlers(repo_root, authorize_write=authorize_write)
+    handlers = _TemplateRouteHandlers(repo_root, authoring=authoring, authorize_write=authorize_write)
     blueprint = Blueprint("factor_templates", __name__)
 
     blueprint.add_url_rule(

@@ -8,7 +8,7 @@ import re
 from typing import Any, Mapping
 
 from core.research_identity import stable_hash
-from factor_runtime.config import FactorConfig, FactorConfigError, load_factor_config
+from core.factor_config import FactorConfigData as FactorConfig, FactorConfigError, load_factor_config
 from web.shared.generations import GenerationError
 
 from .contracts import FACTOR_CLASSIFICATIONS, FactorCatalogItem, FactorDescription

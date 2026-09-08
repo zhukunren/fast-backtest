@@ -20,11 +20,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from factor_runtime.authoring import check_factor_source, invoke_factor_factory
-from factor_runtime.authoring_tools import (
-    compare_factor_definitions,
-    list_templates,
-    scaffold_from_template,
-)
+from core.factor_authoring import FactorAuthoring
+from factor_runtime import authoring_tools
 from factor_runtime.config import (
     FactorConfig,
     FactorConfigError,
@@ -43,6 +40,8 @@ from quant_runtime.row_space import RowSpace
 from quant_runtime.stores import BaseColumnStore, BaseRef
 from quant_runtime.universe import StaticSnapshotUniverseProvider
 
+
+_authoring: FactorAuthoring = authoring_tools
 
 GENERATED_ROOT = ROOT / "factor_library" / "generated"
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,79}$")
@@ -141,7 +140,7 @@ def command_fields(configured: bool) -> int:
 
 def command_templates() -> int:
     """List all available factor templates."""
-    templates = list_templates(ROOT)
+    templates = _authoring.list_templates(ROOT)
 
     output = {
         "status": "success",
@@ -327,7 +326,7 @@ def command_scaffold_template(
     if horizons:
         overrides["horizons"] = [int(h.strip()) for h in horizons.split(",")]
 
-    result = scaffold_from_template(
+    result = _authoring.scaffold_from_template(
         template_name,
         output_name,
         repo_root=ROOT,
@@ -353,7 +352,7 @@ def command_compare(modules: list[str]) -> int:
         _json_dump({"status": "error", "message": "At least 2 modules required for comparison"})
         return 1
 
-    result = compare_factor_definitions(modules, repo_root=ROOT)
+    result = _authoring.compare_factor_definitions(modules, repo_root=ROOT)
     _json_dump(result)
     return 0
 

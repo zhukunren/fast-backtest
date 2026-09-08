@@ -109,6 +109,7 @@
         "backtest/raw_signal_events.py",
         "backtest/result/**",
         "backtest/risk_control.py",
+        "backtest/risk_execution.py",
         "backtest/risk_fill_metadata.py",
         "backtest/risk_lot_rules.py",
         "backtest/signal/**",

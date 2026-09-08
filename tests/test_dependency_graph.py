@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tools.audit_dependency_graph import audit_dependency_graph, build_dependency_graph, find_cycles
+from tools.audit_dependency_graph import audit_dependency_graph, build_dependency_graph, collect_source_files, find_cycles
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -45,3 +45,58 @@ def test_build_dependency_graph_resolves_relative_imports(tmp_path: Path) -> Non
 
     assert graph["app.first"] == ("app.second",)
     assert find_cycles(graph) == []
+
+
+def test_package_initializer_relative_import_keeps_the_package(tmp_path: Path) -> None:
+    package = tmp_path / "core" / "contracts"
+    package.mkdir(parents=True)
+    init = package / "__init__.py"
+    values = package / "values.py"
+    init.write_text("from .values import Value\n", encoding="utf-8")
+    values.write_text("Value = int\n", encoding="utf-8")
+    graph = build_dependency_graph((init, values), root=tmp_path)
+    assert graph["core.contracts"] == ("core.contracts.values",)
+
+
+def _business_owner(module: str) -> str:
+    if module == "app" or module.startswith("strategy_library"):
+        return "daily_cli"
+    if module.startswith(("factor_runtime", "factor_library", "quant_runtime", "web.factor_library")):
+        return "factor"
+    if module.startswith("web"):
+        return "web"
+    return "shared"
+
+
+def test_shared_runtime_does_not_import_business_implementations() -> None:
+    graph = build_dependency_graph(collect_source_files(ROOT), root=ROOT)
+    violations = []
+    for module, dependencies in graph.items():
+        if module.startswith("tools.") or _business_owner(module) != "shared":
+            continue
+        for dependency in dependencies:
+            if _business_owner(dependency) != "shared":
+                violations.append((module, dependency))
+    assert violations == []
+    from strategies.api import _EXPORTS
+    assert all(_business_owner(module) == "shared" for module, _ in _EXPORTS.values())
+
+
+def test_web_uses_shared_session_services_without_importing_cli_entry() -> None:
+    graph = build_dependency_graph(collect_source_files(ROOT), root=ROOT)
+    imported_app = {dep for module, deps in graph.items() if module.startswith("web.") and ".tests." not in module for dep in deps if dep == "app" or dep.startswith("app.")}
+    assert imported_app == {"app.backtest_session_service", "app.session_metadata"}
+
+
+def test_factor_runtime_does_not_import_cli_or_web_implementations() -> None:
+    graph = build_dependency_graph(collect_source_files(ROOT), root=ROOT)
+    violations = [(module, dep) for module, deps in graph.items() if _business_owner(module) == "factor" for dep in deps if _business_owner(dep) in {"web", "daily_cli"}]
+    assert violations == []
+
+
+def test_business_subsystems_do_not_import_peer_implementations() -> None:
+    graph = build_dependency_graph(collect_source_files(ROOT), root=ROOT)
+    violations = [(module, dep) for module, deps in graph.items()
+                  if _business_owner(module) != "shared" and ".tests." not in module
+                  for dep in deps if _business_owner(dep) not in {"shared", _business_owner(module)}]
+    assert violations == []

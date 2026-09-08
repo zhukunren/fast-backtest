@@ -6,7 +6,7 @@
   },
   "source": {
     "file": "strategy.py",
-    "sha256": "0331dd058e11718c7d757f16cb5341a84e237a51c1fa442b58923e4dd13a7538"
+    "sha256": "3417b3e2e9959f2af23d9ffe4a539516f98f9bdb862d3c3bf618ccdca2ff8ad9"
   },
   "profile": {
     "title": "波动压缩突破",

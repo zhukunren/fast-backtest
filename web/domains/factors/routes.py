@@ -6,6 +6,8 @@ from pathlib import Path
 
 from flask import Blueprint, jsonify, request
 
+from core.factor_authoring import FactorAuthoring
+
 from web.shared.task_coordinator import ResearchTaskCoordinator, ResourceBusyError
 
 from .catalog import FactorLibrary
@@ -151,6 +153,7 @@ def create_factor_library_blueprint(web_root: Path) -> Blueprint:
 def create_combined_factor_blueprint(
     web_root: Path,
     *,
+    authoring: FactorAuthoring,
     authorize_run: Callable[[], bool] | None = None,
     authorize_admin: Callable[[], bool] | None = None,
     authorize_write: Callable[[], bool] | None = None,
@@ -159,6 +162,7 @@ def create_combined_factor_blueprint(
 
     Args:
         web_root: Web root directory
+        authoring: Explicit factor-owned service implementation supplied by the host
         authorize_run: Optional authorization for factor runs
         authorize_admin: Optional authorization for admin operations
         authorize_write: Optional authorization for template scaffolding
@@ -174,21 +178,12 @@ def create_combined_factor_blueprint(
     )
 
     template_blueprint = create_template_blueprint(
-        web_root,
+        web_root.parent,
+        authoring=authoring,
         authorize_write=authorize_write,
     )
 
-    # Merge routes from template blueprint into main blueprint
-    for rule in template_blueprint.url_map.iter_rules():
-        if rule.endpoint.startswith("factor_templates."):
-            view_func = template_blueprint.view_functions[rule.endpoint.split(".", 1)[1]]
-            endpoint = rule.endpoint.split(".", 1)[1]
-            main_blueprint.add_url_rule(
-                rule.rule,
-                endpoint,
-                view_func,
-                methods=list(rule.methods - {"HEAD", "OPTIONS"}),
-            )
+    main_blueprint.register_blueprint(template_blueprint)
 
     return main_blueprint
 

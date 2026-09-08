@@ -18,7 +18,9 @@ from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
 from strategies.api import BaseStrategy
 from strategies.api import compute_feature_batch, compute_signal_batch
 from strategies.api import validate_sort_spec_columns
-from strategies.api import make_shock_feature_graph
+from web.strategy_features.profiles import (
+    make_shock_feature_graph,
+)
 
 
 STRATEGY_META = {

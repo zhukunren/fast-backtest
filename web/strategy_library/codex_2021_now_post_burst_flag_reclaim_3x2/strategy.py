@@ -97,7 +97,9 @@ STRATEGY_DESCRIPTION = {
 }
 STRATEGY_LIMITS: dict[str, int] = {}
 
-from strategies.api import make_compression_feature_graph
+from web.strategy_features.profiles import (
+    make_compression_feature_graph,
+)
 
 FEATURE_GRAPH = make_compression_feature_graph(
     kernel_id="codex_2021_now_post_burst_native_features",

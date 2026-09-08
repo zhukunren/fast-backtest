@@ -6,7 +6,7 @@
   },
   "source": {
     "file": "strategy.py",
-    "sha256": "3492fd911ac51f658d956ff78fb5fac8ff00836cfbcacdd300d6b181fe9eca64"
+    "sha256": "3c037319de9c6ca876d8fad102b1738ebc7ff2a70b9dfb6a2c809a59bd36b425"
   },
   "profile": {
     "title": "新高加速追涨",

@@ -7,6 +7,7 @@ import hashlib
 import inspect
 
 from core.exceptions import StrategyError
+from core.array_ops import topological_order
 
 
 def kernel_implementation_hash(kernel: object | None) -> str:
@@ -197,27 +198,11 @@ class FeatureGraph:
             }
             for node in self._nodes
         }
-        dependents = {node.node_id: set() for node in self._nodes}
-        for node_id, node_dependencies in dependencies.items():
-            for dependency in node_dependencies:
-                dependents[dependency].add(node_id)
-        ready = sorted(
-            (node_id for node_id, node_dependencies in dependencies.items() if not node_dependencies),
-            key=str.casefold,
-        )
         by_id = {node.node_id: node for node in self._nodes}
-        ordered: list[FeatureNodeSpec] = []
-        while ready:
-            node_id = ready.pop(0)
-            ordered.append(by_id[node_id])
-            for dependent in sorted(dependents[node_id], key=str.casefold):
-                dependencies[dependent].discard(node_id)
-                if not dependencies[dependent] and dependent not in ready:
-                    ready.append(dependent)
-                    ready.sort(key=str.casefold)
-        if len(ordered) != len(self._nodes):
-            raise StrategyError("feature graph contains a dependency cycle")
-        return tuple(ordered)
+        try:
+            return tuple(by_id[node_id] for node_id in topological_order(dependencies))
+        except ValueError as exc:
+            raise StrategyError(str(exc)) from exc
 
     @property
     def graph_hash(self) -> str:

@@ -21,7 +21,7 @@ DEFAULT_ADVISORY_THRESHOLD = 15
 # ratchets, not exemptions: later changes must keep all three values at or
 # below this baseline, while hard C901 > 30 remains a failure.
 ADVISORY_HOTSPOT_COUNT_BUDGET = 24
-ADVISORY_EXCESS_BUDGET = 69
+ADVISORY_EXCESS_BUDGET = 68
 ADVISORY_MAX_COMPLEXITY_BUDGET = 22
 ACTIVE_SOURCE_PATHS = (
     "app",

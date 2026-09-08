@@ -11,7 +11,9 @@ from core.dataframe_utils import (
 from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
 from strategies.api import BaseStrategy
 from strategies.api import compute_feature_batch, compute_signal_batch
-from strategies.api import make_post_burst_feature_graph
+from web.strategy_features.profiles import (
+    make_post_burst_feature_graph,
+)
 
 
 STRATEGY_META = {

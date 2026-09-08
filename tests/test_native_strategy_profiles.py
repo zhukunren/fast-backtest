@@ -10,9 +10,9 @@ import pytest
 from backtest.panel_native import ColumnStore, PanelView, PricePanel
 from core.exceptions import DataValidationError
 from strategies import native_feature_runtime as runtime
-from strategies import native_strategy_cross_section_profiles as cross_profiles
-from strategies import native_strategy_profiles as profiles
-from strategies.native_strategy_bulk_profiles import build_bulk_rsi_signals
+from web.strategy_features import cross_section_profiles as cross_profiles
+from web.strategy_features import profiles
+from web.strategy_features.bulk_profiles import build_bulk_rsi_signals
 from strategies.native_kernels import StandardStockKernel
 
 

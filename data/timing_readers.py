@@ -9,10 +9,6 @@ from core.constants import COL_TRADE_DATE
 from core.exceptions import DataValidationError
 from core.market_timing import BoardMemberCache
 
-from .akshare_source import (
-    read_board_index_daily_from_akshare,
-    read_index_daily_from_akshare,
-)
 from .local_source import _get_local_data_dir, _read_local_daily, _resolve_local_price_path
 
 
@@ -28,6 +24,23 @@ def _akshare_index_timing_columns(columns: list[str] | None) -> list[str] | None
     ]
 
 
+def _read_timing_frame(code, df, *, start_date, end_date, columns, remote_reader, label):
+    if start_date is None or end_date is None:
+        if df.empty:
+            raise ValueError(f"df is empty; cannot infer {label} date range.")
+        start_ts = pd.Timestamp(df[COL_TRADE_DATE].iloc[0]).normalize()
+        end_ts = pd.Timestamp(df[COL_TRADE_DATE].iloc[-1]).normalize()
+        if start_date is None:
+            start_date = start_ts.strftime("%Y%m%d")
+        if end_date is None:
+            end_date = end_ts.strftime("%Y%m%d")
+    local_dir = _get_local_data_dir()
+    if local_dir is not None and _resolve_local_price_path(local_dir, str(code)) is not None:
+        return _read_local_daily(local_dir, str(code), start_date=start_date,
+                                 end_date=end_date, columns=columns).copy()
+    return remote_reader(str(code), start_date=str(start_date), end_date=str(end_date), columns=columns)
+
+
 def read_index_for_timing(
     symbol_code: str,
     df: pd.DataFrame,
@@ -38,31 +51,11 @@ def read_index_for_timing(
     cfg,
 ) -> pd.DataFrame:
     """Read index data for strategy timing builders."""
-    if start_date is None or end_date is None:
-        if df.empty:
-            raise ValueError("df is empty; cannot infer index date range.")
-        start_ts = pd.Timestamp(df[COL_TRADE_DATE].iloc[0]).normalize()
-        end_ts = pd.Timestamp(df[COL_TRADE_DATE].iloc[-1]).normalize()
-        if start_date is None:
-            start_date = start_ts.strftime("%Y%m%d")
-        if end_date is None:
-            end_date = end_ts.strftime("%Y%m%d")
+    from .akshare_source import read_index_daily_from_akshare
 
-    local_dir = _get_local_data_dir()
-    if local_dir is not None and _resolve_local_price_path(local_dir, str(symbol_code)) is not None:
-        return _read_local_daily(
-            local_dir,
-            str(symbol_code),
-            start_date=start_date,
-            end_date=end_date,
-            columns=_akshare_index_timing_columns(columns),
-        ).copy()
-    return read_index_daily_from_akshare(
-        str(symbol_code),
-        start_date=str(start_date),
-        end_date=str(end_date),
-        columns=_akshare_index_timing_columns(columns),
-    )
+    return _read_timing_frame(symbol_code, df, start_date=start_date, end_date=end_date,
+                              columns=_akshare_index_timing_columns(columns),
+                              remote_reader=read_index_daily_from_akshare, label="index")
 
 
 def read_board_index_for_timing(
@@ -75,32 +68,11 @@ def read_board_index_for_timing(
     cfg,
 ) -> pd.DataFrame:
     """Read THS board index data without a MySQL or TuShare dependency."""
-    df = _df
-    if start_date is None or end_date is None:
-        if df.empty:
-            raise ValueError("df is empty; cannot infer board index date range.")
-        start_ts = pd.Timestamp(df[COL_TRADE_DATE].iloc[0]).normalize()
-        end_ts = pd.Timestamp(df[COL_TRADE_DATE].iloc[-1]).normalize()
-        if start_date is None:
-            start_date = start_ts.strftime("%Y%m%d")
-        if end_date is None:
-            end_date = end_ts.strftime("%Y%m%d")
+    from .akshare_source import read_board_index_daily_from_akshare
 
-    local_dir = _get_local_data_dir()
-    if local_dir is not None and _resolve_local_price_path(local_dir, str(ths_index_code)) is not None:
-        return _read_local_daily(
-            local_dir,
-            str(ths_index_code),
-            start_date=start_date,
-            end_date=end_date,
-            columns=columns,
-        ).copy()
-    return read_board_index_daily_from_akshare(
-        str(ths_index_code),
-        start_date=str(start_date),
-        end_date=str(end_date),
-        columns=columns,
-    )
+    return _read_timing_frame(ths_index_code, _df, start_date=start_date, end_date=end_date,
+                              columns=columns, remote_reader=read_board_index_daily_from_akshare,
+                              label="board index")
 
 
 def read_board_member_dict(path: str | Path | None = None) -> dict:

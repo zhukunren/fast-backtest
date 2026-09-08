@@ -54,7 +54,7 @@
       "paths": ["core/**"],
       "status": "core",
       "owner": "core",
-      "consumers": ["app", "backtest", "data", "strategies", "web"],
+      "consumers": ["app", "backtest", "data", "strategies", "web", "factor_runtime", "quant_runtime", "tools/codex_factor.py"],
       "tests": ["tests/test_core_invariants.py", "tests/test_import_boundaries.py", "tests/test_local_artifact_paths.py", "tests/test_dependency_graph.py"],
       "notes": "Shared contracts, identities, paths, logging, validation, and infrastructure primitives."
     },
@@ -105,7 +105,7 @@
     },
     {
       "id": "v1.web_strategy_owners",
-      "paths": ["web/strategy_library/**"],
+      "paths": ["web/strategy_library/**", "web/strategy_features/**"],
       "status": "core",
       "owner": "web catalog strategy owners",
       "consumers": ["web/library_runtime.py", "web/library_metadata.py", "web/server.py"],
@@ -165,7 +165,7 @@
     {
       "id": "v1.web_backend",
       "paths": ["web/**"],
-      "exclude_paths": ["web/tests/**", "web/strategy_library/**"],
+      "exclude_paths": ["web/tests/**", "web/strategy_library/**", "web/strategy_features/**"],
       "status": "core",
       "owner": "web backend",
       "consumers": ["browser", "web task workers"],
@@ -223,17 +223,17 @@
       "web_owners": 27
     },
     "tests": {
-      "python_files": 327,
-      "root_tests": 288,
+      "python_files": 329,
+      "root_tests": 290,
       "web_tests": 39
     }
   },
   "public_surface_metrics": {
     "public_cli_count": 34,
-    "route_declaration_count": 53,
+    "route_declaration_count": 52,
     "route_declarations_by_file": {
       "web/admin_routes.py": 7,
-      "web/domains/factors/routes.py": 10,
+      "web/domains/factors/routes.py": 9,
       "web/domains/factors/templates.py": 3,
       "web/operations_routes.py": 5,
       "web/page_routes.py": 16,

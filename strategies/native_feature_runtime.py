@@ -10,6 +10,12 @@ from threading import Lock
 import numpy as np
 
 from core.exceptions import DataValidationError
+from core.array_ops import (
+    group_offsets,
+    rolling_by_offsets,
+    shift_by_offsets,
+    stock_boundaries as _stock_boundaries,
+)
 from core.panel_contracts import FeatureBatch
 from core.panel_native import PanelView
 from .feature_graph import FeatureGraph
@@ -87,23 +93,8 @@ def _numba_ops() -> tuple[object, ...] | None:
     return _NUMBA_OPS
 
 
-def _stock_boundaries(stock_ids: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    if len(stock_ids) == 0:
-        return np.empty(0, dtype=np.int64), np.empty(0, dtype=np.int64)
-    changes = np.flatnonzero(stock_ids[1:] != stock_ids[:-1]) + 1
-    starts = np.concatenate((np.asarray([0], dtype=np.int64), changes.astype(np.int64)))
-    stops = np.concatenate((changes.astype(np.int64), np.asarray([len(stock_ids)], dtype=np.int64)))
-    return starts, stops
-
-
 def _fallback_shift(values: np.ndarray, stock_ids: np.ndarray, periods: int) -> np.ndarray:
-    output = np.full(len(values), np.nan, dtype=np.float64)
-    starts, stops = _stock_boundaries(stock_ids)
-    for start, stop in zip(starts, stops, strict=True):
-        left, right = int(start), int(stop)
-        if periods < right - left:
-            output[left + periods : right] = values[left : right - periods]
-    return output
+    return shift_by_offsets(values, group_offsets(stock_ids), periods)
 
 
 def _fallback_rolling(
@@ -113,26 +104,7 @@ def _fallback_rolling(
     min_periods: int,
     mode: int,
 ) -> np.ndarray:
-    output = np.full(len(values), np.nan, dtype=np.float64)
-    starts, stops = _stock_boundaries(stock_ids)
-    for start, stop in zip(starts, stops, strict=True):
-        left_stock, right_stock = int(start), int(stop)
-        for row in range(left_stock, right_stock):
-            sample = values[max(left_stock, row - window + 1) : row + 1]
-            valid = sample[np.isfinite(sample)]
-            if len(valid) < min_periods:
-                continue
-            if mode == 0:
-                output[row] = float(np.mean(valid))
-            elif mode == 1 and len(valid) > 1:
-                output[row] = float(np.std(valid, ddof=1))
-            elif mode == 2:
-                output[row] = float(np.sum(valid))
-            elif mode == 3:
-                output[row] = float(np.min(valid))
-            elif mode == 4:
-                output[row] = float(np.max(valid))
-    return output
+    return rolling_by_offsets(values, group_offsets(stock_ids), window, min_periods, mode)
 
 
 def _array(values: object) -> np.ndarray:
