@@ -40,7 +40,7 @@ CURATED_GROUPS: dict[str, tuple[str, ...]] = {
         "tests/test_tool_entrypoints.py",
         "tests/test_web_execution.py",
         "tests/test_state_machine.py",
-        "tests/test_signal_precheck.py",
+        "tests/test_execution_quote_contract.py",
         "tests/test_signal_payload_extra_columns.py",
         "tests/test_segment_contracts.py",
         "tests/test_segment_order.py",

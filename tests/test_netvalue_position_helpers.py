@@ -64,18 +64,19 @@ def test_stable_net_value_and_trade_frame_preparation_cover_sort_index_and_trail
     assert prepared["trade_date"].tolist() == [
         pd.Timestamp("2024-01-02"),
         pd.Timestamp("2024-01-03"),
+        pd.Timestamp("2024-01-04"),
     ]
     assert isinstance(prepared.index, pd.RangeIndex)
 
     no_date = pd.DataFrame({"open": [np.nan], "close": [np.nan]}, index=[2])
     assert isinstance(positions._prepare_trade_frame(no_date).index, pd.RangeIndex)
-    assert positions._clip_trailing_price_nan_rows(pd.DataFrame()).empty
+    assert positions._prepare_trade_frame(pd.DataFrame()).empty
     no_prices = pd.DataFrame({"value": [1]})
-    assert positions._clip_trailing_price_nan_rows(no_prices) is no_prices
+    pd.testing.assert_frame_equal(positions._prepare_trade_frame(no_prices), no_prices)
     all_bad = pd.DataFrame({"open": [np.nan], "close": [np.nan]})
-    assert positions._clip_trailing_price_nan_rows(all_bad) is all_bad
+    pd.testing.assert_frame_equal(positions._prepare_trade_frame(all_bad), all_bad)
     complete = pd.DataFrame({"open": [1.0], "close": [1.0]})
-    assert positions._clip_trailing_price_nan_rows(complete) is complete
+    pd.testing.assert_frame_equal(positions._prepare_trade_frame(complete), complete)
 
 
 def test_entry_exit_and_buy_price_helpers_respect_all_execution_modes() -> None:

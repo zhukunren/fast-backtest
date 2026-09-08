@@ -22,6 +22,7 @@ VALID_DIRECTIONS = {DIRECTION_BUY, DIRECTION_SELL, DIRECTION_NONE}
 
 COL_TRADE_DATE = "trade_date"
 COL_STOCK_CODE = "stock_code"
+COL_UNIVERSE_ELIGIBLE = "__universe_eligible"
 
 # ============================================================================
 # 信号列名定义

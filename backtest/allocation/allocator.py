@@ -17,7 +17,6 @@ from core.constants import (
 from core.constants import DIRECTION_SELL, SIGNAL_COL_DIRECTION
 from core.exceptions import DataValidationError
 from core.logging import log_info, log_warn
-from trading.market_rules import infer_limit_pct
 from backtest.panel_native import QuoteStore, SelectionBatch
 from ..constraints import HardRuleConstraint, DiversifyConstraint
 
@@ -135,7 +134,6 @@ def _build_price_meta(
     quote_store: QuoteStore,
     selection: SelectionBatch,
     full_window_end_np: np.datetime64,
-    cons_cfg,
 ) -> Dict[str, Any]:
     stock_id = quote_store.stock_id(code)
     stock_slice = quote_store.index.stock_slice(stock_id)
@@ -145,12 +143,8 @@ def _build_price_meta(
     dirs: np.ndarray = np.full(len(dates), "", dtype=object)
     dirs[sell_pos] = DIRECTION_SELL
     stock_names = quote_store.columns.get("stock_name")
-    stock_name = (
-        str(stock_names[int(stock_slice.start or 0)]).strip()
-        if stock_names is not None and len(dates)
-        else None
-    )
     meta = {
+        "stock_code": code,
         "dates": dates,
         "stock_codes": quote_store.stock_code_by_row[stock_slice],
         "open": quote_store.column("open")[stock_slice],
@@ -171,16 +165,8 @@ def _build_price_meta(
         "sell_pos": sell_pos,
         "last_idx": int(len(dates) - 1),
         "window_last_idx": int(np.searchsorted(dates, full_window_end_np, side="right")) - 1,
-        "stock_name": stock_name,
+        "stock_names": stock_names[stock_slice] if stock_names is not None else None,
     }
-    up_pct, down_pct = infer_limit_pct(
-        code,
-        base_up_pct=float(cons_cfg.limit_up_pct),
-        base_down_pct=float(cons_cfg.limit_down_pct),
-        stock_name=meta["stock_name"],
-    )
-    meta["limit_up_pct"] = float(up_pct)
-    meta["limit_down_pct"] = float(down_pct)
     return meta
 
 
@@ -372,6 +358,8 @@ def _prepare_allocation_inputs(
             "low",
             SIGNAL_COL_DIRECTION,
             "volume",
+            "pre_close",
+            "stock_name",
         ),
     )
 
@@ -388,7 +376,6 @@ def _get_cached_price_meta(
             quote_store=inputs.quote_store,
             selection=inputs.selection,
             full_window_end_np=inputs.full_window_end_np,
-            cons_cfg=inputs.cons_cfg,
         )
         cache[code] = meta
     return meta

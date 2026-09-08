@@ -66,10 +66,9 @@ class DecisionBatch:
 
 @dataclass(frozen=True, slots=True)
 class SelectionBatch:
-    """Row-position output of signal finalization, precheck, and TopN."""
+    """Signal-time candidates and TopN, independent of execution outcomes."""
 
     buy_rows: np.ndarray
-    tradable_rows: np.ndarray
     candidate_rows: np.ndarray
     selected_rows: np.ndarray
     final_buy: np.ndarray
@@ -78,11 +77,6 @@ class SelectionBatch:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "buy_rows", _freeze_array(self.buy_rows, dtype=np.dtype(np.int64)))
-        object.__setattr__(
-            self,
-            "tradable_rows",
-            _freeze_array(self.tradable_rows, dtype=np.dtype(np.int64)),
-        )
         object.__setattr__(
             self,
             "candidate_rows",
@@ -172,6 +166,11 @@ class PanelView:
     @property
     def date_id_by_row(self) -> np.ndarray:
         return self._select(self._panel.index.date_id_by_row)
+
+    @property
+    def universe_eligible(self) -> np.ndarray | None:
+        mask = self._panel.universe_eligible
+        return None if mask is None else self._select(mask)
 
     @property
     def column_names(self) -> tuple[str, ...]:

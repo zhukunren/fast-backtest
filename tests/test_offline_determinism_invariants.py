@@ -33,6 +33,8 @@ ALLOCATION_SCHEMA = [
     "low",
     "direction",
     "volume",
+    "pre_close",
+    "stock_name",
 ]
 
 
@@ -177,6 +179,8 @@ def _normalize_allocation_result(result: AllocationBuildResult) -> dict[str, obj
                 "low": None if pd.isna(low_price) else round(float(low_price), 12),
                 "direction": None if pd.isna(direction) else str(direction),
                 "volume": None if pd.isna(volume) else round(float(volume), 12),
+                "pre_close": None if pd.isna(pre_close) else round(float(pre_close), 12),
+                "stock_name": None if pd.isna(stock_name) else str(stock_name),
             }
             for (
                 trade_date,
@@ -187,6 +191,8 @@ def _normalize_allocation_result(result: AllocationBuildResult) -> dict[str, obj
                 low_price,
                 direction,
                 volume,
+                pre_close,
+                stock_name,
             ) in frame.itertuples(index=False, name=None)
         ]
         slots.append({"slot_id": slot_id, "rows": records})

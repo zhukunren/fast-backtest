@@ -6,9 +6,12 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
+from core.constants import COL_UNIVERSE_ELIGIBLE
 from core.invariants import capture_price_frame_invariants
+from trading.market_rules import is_st_name
 
 from .pit_primitives import (
     PITDatasetSpec,
@@ -16,12 +19,13 @@ from .pit_primitives import (
     assert_panel_preserved,
     frame_identity,
     json_safe,
+    normalize_pit_keys,
     parse_pit_dates,
     validate_pit_frame,
 )
 
 
-_FALSE_VALUES = frozenset({"0", "false", "no", "off", "n", "inactive", "delisted", "d"})
+_FALSE_VALUES = frozenset({"0", "0.0", "false", "no", "off", "n", "inactive", "delisted", "d"})
 _STOCK_CODE_KEYS = frozenset({"stock_code", "ts_code", "symbol", "ticker"})
 
 
@@ -67,26 +71,51 @@ class PITDataProvider:
             result.append(text)
         return tuple(result)
 
+    def _record_positions(self, panel: pd.DataFrame) -> np.ndarray:
+        """Align effective intervals once; never scan PIT records per price row/day.
+
+        Canonical record order is also the conflict priority: latest effective
+        date, then latest availability. Overlaying only visible interval slices
+        preserves that order even for late publications or overlapping records.
+        """
+        if not isinstance(panel, pd.DataFrame):
+            raise PITContractError("PIT panel must be a pandas.DataFrame")
+        keys = list(self.spec.key_columns)
+        missing = sorted({"trade_date", *keys} - set(panel.columns), key=str.casefold)
+        if missing:
+            raise PITContractError(f"PIT panel is missing columns: {missing}")
+        query = pd.DataFrame({
+            column: normalize_pit_keys(panel[column], column=column, source=self.source).to_numpy()
+            for column in keys
+        })
+        dates = parse_pit_dates(
+            panel["trade_date"], source=self.source, column="trade_date", allow_missing=False,
+        ).to_numpy(dtype="datetime64[ns]")
+        positions = np.full(len(panel), -1, dtype=np.int64)
+        starts = self.frame[self.spec.effective_from_column].to_numpy(dtype="datetime64[ns]")
+        available = self.frame[self.spec.available_at_column].to_numpy(dtype="datetime64[ns]")
+        ends = self.frame[self.spec.effective_to_column].to_numpy(dtype="datetime64[ns]")
+        record_groups = self.frame.groupby(keys, sort=False).indices
+        for key, rows in query.groupby(keys, sort=False).indices.items():
+            rows = np.asarray(rows, dtype=np.int64)
+            rows = rows[np.argsort(dates[rows], kind="stable")]
+            row_dates = dates[rows]
+            for record in record_groups.get(key, ()):
+                left = int(np.searchsorted(row_dates, max(starts[record], available[record]), side="left"))
+                right = len(rows) if np.isnat(ends[record]) else int(
+                    np.searchsorted(row_dates, ends[record], side="right")
+                )
+                positions[rows[left:right]] = record
+        return positions
+
     def records_as_of(self, trade_date: Any, *, key: Any | None = None) -> pd.DataFrame:
-        date = self._date(trade_date)
-        work = self.frame
-        mask = (
-            work[self.spec.effective_from_column].le(date)
-            & work[self.spec.available_at_column].le(date)
-        )
-        end = work[self.spec.effective_to_column]
-        mask &= end.isna() | end.ge(date)
+        keys = list(self.spec.key_columns)
+        query = self.frame[keys].drop_duplicates().copy()
         if key is not None:
-            for column, expected in zip(self.spec.key_columns, self._key_tuple(key), strict=True):
-                mask &= work[column].astype(str).eq(expected)
-        candidates = work.loc[mask].copy()
-        if candidates.empty:
-            return candidates
-        order = [*self.spec.key_columns, self.spec.effective_from_column, self.spec.available_at_column]
-        return candidates.sort_values(order, kind="mergesort").drop_duplicates(
-            subset=list(self.spec.key_columns),
-            keep="last",
-        )
+            query = pd.DataFrame([self._key_tuple(key)], columns=keys)
+        query["trade_date"] = self._date(trade_date)
+        positions = self._record_positions(query)
+        return self.frame.iloc[positions[positions >= 0]].copy()
 
     def record_as_of(self, trade_date: Any, *, key: Any) -> dict[str, Any] | None:
         records = self.records_as_of(trade_date, key=key)
@@ -106,32 +135,18 @@ class PITDataProvider:
         if overlap:
             raise PITContractError(f"PIT join output columns already exist: {overlap}")
         expected = capture_price_frame_invariants(panel, error_cls=PITContractError)
-        values: dict[str, list[Any]] = {column: [] for column in self.spec.value_columns}
-        available: list[Any] = []
-        missing_rows = 0
-        for row in panel.to_dict(orient="records"):
-            match = self.record_as_of(
-                row["trade_date"],
-                key=tuple(row[column] for column in self.spec.key_columns),
-            )
-            if match is None:
-                missing_rows += 1
-                for column in self.spec.value_columns:
-                    values[column].append(pd.NA)
-                available.append(pd.NaT)
-                continue
-            for column in self.spec.value_columns:
-                values[column].append(match.get(column))
-            available.append(match[self.spec.available_at_column])
+        positions = self._record_positions(panel)
+        missing_rows = int(np.count_nonzero(positions < 0))
         if missing_rows and self.spec.required:
             raise PITContractError(
                 f"required PIT dataset {self.spec.name!r} has no record for {missing_rows} panel rows"
             )
         out = panel.copy()
-        for column, column_values in values.items():
-            out[column] = column_values
+        records = self.frame.reindex(positions)
+        for column in self.spec.value_columns:
+            out[column] = records[column].to_numpy()
         if available_at_output_col:
-            out[available_at_output_col] = pd.to_datetime(available)
+            out[available_at_output_col] = records[self.spec.available_at_column].to_numpy()
         assert_panel_preserved(expected, out, source=f"PIT join {self.spec.name}")
         return out
 
@@ -156,7 +171,7 @@ class PITUniverseResolution:
 
 
 class UniverseProvider(PITDataProvider):
-    """Resolve historical membership, listing and delisting state."""
+    """Resolve historical eligibility while preserving execution quote rows."""
 
     def candidate_codes(
         self,
@@ -164,100 +179,89 @@ class UniverseProvider(PITDataProvider):
         stock_codes: Iterable[object] | None = None,
         prefixes: Iterable[object] = (),
         exclude_bj: bool = False,
-        exclude_st: bool = False,
     ) -> tuple[str, ...]:
+        """Return the load set; time-varying membership/ST is NOT a code filter."""
         allowed = None if stock_codes is None else {self._key_tuple(code)[0] for code in stock_codes}
-        prefix_values = tuple(sorted({str(value).strip().upper() for value in prefixes if str(value).strip()}, key=str.casefold))
-        name_column = next((column for column in ("stock_name", "name") if column in self.frame.columns), None)
-        selected: list[str] = []
-        for record in self.frame.to_dict(orient="records"):
-            code = str(record[self.spec.key_columns[0]]).strip().upper()
-            if allowed is not None and code not in allowed:
-                continue
-            if prefix_values and not code.startswith(prefix_values):
-                continue
-            if exclude_bj and "BJ" in code:
-                continue
-            if exclude_st and name_column is not None:
-                name = str(record.get(name_column) or "").strip().upper()
-                if name.startswith(("ST", "*ST", "＊ST")):
-                    continue
-            selected.append(code)
-        return tuple(sorted(set(selected), key=str.casefold))
+        prefix_values = tuple(sorted(
+            {str(value).strip().upper() for value in prefixes if str(value).strip()},
+            key=str.casefold,
+        ))
+        codes = self.frame[self.spec.key_columns[0]].drop_duplicates()
+        return tuple(sorted((
+            code for code in codes
+            if (allowed is None or code in allowed)
+            and (not prefix_values or code.startswith(prefix_values))
+            and (not exclude_bj or "BJ" not in code)
+        ), key=str.casefold))
 
-    def _active_codes_as_of(self, trade_date: Any, allowed: set[str]) -> set[str]:
-        records = self.records_as_of(trade_date)
+    def _eligible_mask(
+        self, records: pd.DataFrame, *,
+        stock_codes: Iterable[object] | None, exclude_st: bool,
+    ) -> pd.Series:
+        code_column = self.spec.key_columns[0]
+        active = records[code_column].notna()
+        if stock_codes is not None:
+            active &= records[code_column].isin({self._key_tuple(code)[0] for code in stock_codes})
         member_column = next(
             (column for column in ("is_member", "active", "listed") if column in records.columns),
             None,
         )
-        active: set[str] = set()
-        for record in records.to_dict(orient="records"):
-            code = str(record[self.spec.key_columns[0]]).strip().upper()
-            if code not in allowed:
-                continue
-            if member_column is None:
-                included = True
-            else:
-                value = record.get(member_column)
-                included = value if isinstance(value, bool) else str(value or "").strip().casefold() not in _FALSE_VALUES
-            if included:
-                active.add(code)
-        return active
+        if member_column is not None:
+            membership = records[member_column].astype("string").str.strip().str.casefold()
+            active &= membership.notna() & ~membership.isin(_FALSE_VALUES | {""})
+        if exclude_st:
+            name_column = next((column for column in ("stock_name", "name") if column in records.columns), None)
+            if name_column is None:
+                raise PITContractError("exclude_st requires historical stock_name/name in the PIT universe")
+            names = records[name_column]
+            missing = names.isna() | names.astype("string").str.strip().eq("")
+            if bool((active & missing).any()):
+                raise PITContractError("exclude_st requires a historical name for every active PIT record")
+            active &= ~names.map(is_st_name)
+        return active.astype(bool)
 
-    def filter_panel(self, panel: pd.DataFrame, *, stock_codes: Iterable[object] | None = None) -> pd.DataFrame:
-        if not isinstance(panel, pd.DataFrame):
-            raise PITContractError("PIT universe panel must be a pandas.DataFrame")
-        required = {"trade_date", self.spec.key_columns[0]}
-        missing = sorted(required - set(panel.columns), key=str.casefold)
-        if missing:
-            raise PITContractError(f"PIT universe panel is missing columns: {missing}")
-        allowed = set(self.candidate_codes(stock_codes=stock_codes))
-        active_by_date = {
-            self._date(raw_date): self._active_codes_as_of(raw_date, allowed)
-            for raw_date in panel["trade_date"].drop_duplicates().tolist()
-        }
-        dates = pd.to_datetime(panel["trade_date"], errors="raise").dt.normalize()
-        mask = [
-            str(code).strip().upper() in active_by_date.get(date, set())
-            for code, date in zip(panel[self.spec.key_columns[0]], dates, strict=True)
-        ]
-        return panel.loc[mask].copy()
+    def annotate_panel(
+        self, panel: pd.DataFrame, *,
+        stock_codes: Iterable[object] | None = None, exclude_st: bool = False,
+    ) -> pd.DataFrame:
+        """Attach one aligned eligibility column and historical names, without deleting OHLCV."""
+        positions = self._record_positions(panel)
+        expected = capture_price_frame_invariants(panel, error_cls=PITContractError)
+        if COL_UNIVERSE_ELIGIBLE in panel.columns:
+            raise PITContractError(f"PIT output column already exists: {COL_UNIVERSE_ELIGIBLE}")
+        records = self.frame.reindex(positions).reset_index(drop=True)
+        eligible = self._eligible_mask(records, stock_codes=stock_codes, exclude_st=exclude_st)
+        out = panel.copy()
+        out[COL_UNIVERSE_ELIGIBLE] = eligible.to_numpy(dtype=bool)
+        name_column = next((column for column in ("stock_name", "name") if column in records.columns), None)
+        # Never fill historical metadata from today's static stock_basic.
+        out["stock_name"] = (
+            records[name_column].fillna("").astype(str).to_numpy()
+            if name_column is not None else ""
+        )
+        assert_panel_preserved(expected, out, source="PIT universe annotation")
+        return out
 
-    def resolve(self, trade_date: Any, *, stock_codes: Iterable[object] | None = None) -> PITUniverseResolution:
-        records = self.records_as_of(trade_date)
-        allowed = None if stock_codes is None else {self._key_tuple(code)[0] for code in stock_codes}
-        member_column = next((column for column in ("is_member", "active", "listed") if column in records.columns), None)
-        selected: list[str] = []
-        for record in records.to_dict(orient="records"):
-            code = str(record[self.spec.key_columns[0]]).strip().upper()
-            if allowed is not None and code not in allowed:
-                continue
-            if member_column is None:
-                active = True
-            else:
-                value = record.get(member_column)
-                active = value if isinstance(value, bool) else str(value or "").strip().casefold() not in _FALSE_VALUES
-            if active:
-                selected.append(code)
+    def resolve(
+        self, trade_date: Any, *,
+        stock_codes: Iterable[object] | None = None, exclude_st: bool = False,
+    ) -> PITUniverseResolution:
+        records = self.frame_as_of(trade_date, stock_codes=stock_codes, exclude_st=exclude_st)
         return PITUniverseResolution(
             trade_date=self._date(trade_date).strftime("%Y%m%d"),
-            stock_codes=tuple(sorted(set(selected), key=str.casefold)),
+            stock_codes=tuple(records[self.spec.key_columns[0]]),
             snapshot_identity=self.snapshot_identity,
         )
 
-    def frame_as_of(self, trade_date: Any) -> pd.DataFrame:
+    def frame_as_of(
+        self, trade_date: Any, *,
+        stock_codes: Iterable[object] | None = None, exclude_st: bool = False,
+    ) -> pd.DataFrame:
         records = self.records_as_of(trade_date)
-        if records.empty:
-            return records
-        member_column = next((column for column in ("is_member", "active", "listed") if column in records.columns), None)
-        if member_column is not None:
-            records = records.loc[
-                records[member_column].map(
-                    lambda value: value if isinstance(value, bool) else str(value or "").strip().casefold() not in _FALSE_VALUES
-                )
-            ]
-        return records.sort_values(list(self.spec.key_columns), kind="mergesort").reset_index(drop=True)
+        eligible = self._eligible_mask(records, stock_codes=stock_codes, exclude_st=exclude_st)
+        return records.loc[eligible].sort_values(
+            list(self.spec.key_columns), kind="mergesort",
+        ).reset_index(drop=True)
 
 
 class IndustryProvider(PITDataProvider):

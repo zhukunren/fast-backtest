@@ -113,7 +113,7 @@ def test_should_attach_industry_only_for_industry_diversification(
     assert _should_attach_industry_to_signals(cfg) is expected
 
 
-def test_build_backtest_universe_df_registers_st_codes_and_applies_filters() -> None:
+def test_build_backtest_universe_df_applies_filters_without_global_state() -> None:
     all_stocks = pd.DataFrame(
         {
             "stock_code": ["000001.SZ", "430001.BJ", "300001.SZ", "688001.SH"],
@@ -124,12 +124,11 @@ def test_build_backtest_universe_df_registers_st_codes_and_applies_filters() -> 
     with patch(
         "backtest.engine_batch_support.get_all_stocks",
         return_value=all_stocks,
-    ), patch("backtest.engine_batch_support.register_st_codes") as register_mock:
+    ):
         result = build_backtest_universe_df(
             cfg=_make_cfg(exclude_bj=True, exclude_st=True, prefixes=("300", "688"))
         )
 
-    register_mock.assert_called_once_with({"000001.SZ", "300001.SZ"})
     assert result["stock_code"].tolist() == ["688001.SH"]
 
 
@@ -144,12 +143,11 @@ def test_build_backtest_universe_df_warns_without_stock_name() -> None:
     with patch(
         "backtest.engine_batch_support.get_all_stocks",
         return_value=all_stocks,
-    ), patch("backtest.engine_batch_support.register_st_codes") as register_mock, patch(
+    ), patch(
         "backtest.engine_batch_support.log_warn"
     ) as warn_mock:
         result = build_backtest_universe_df(cfg=_make_cfg(exclude_st=True))
 
-    register_mock.assert_not_called()
     warn_mock.assert_called_once()
     assert result["stock_code"].tolist() == ["000001.SZ", "300001.SZ"]
 

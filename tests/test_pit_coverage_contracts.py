@@ -430,7 +430,8 @@ def test_pit_data_quality_reports_invalid_dates_duplicate_keys_and_missing_refer
 
 def test_pit_providers_cover_filters_optional_records_and_projection_edges() -> None:
     provider = UniverseProvider(_frame(include_names=True), spec=_spec())
-    assert provider.candidate_codes(prefixes=("AAA", "BJ"), exclude_st=True) == ("AAA.SZ", "BJ01.BJ")
+    assert provider.candidate_codes(prefixes=("AAA", "BJ")) == ("AAA.SZ", "BJ01.BJ")
+    assert provider.resolve("2024-01-04", exclude_st=True).stock_codes == ("AAA.SZ", "BJ01.BJ")
     assert provider.candidate_codes(stock_codes=("aaa.sz",), prefixes=("AAA",)) == ("AAA.SZ",)
     assert provider.resolve("2024-01-04", stock_codes=("BBB.SZ",)).stock_codes == ()
     resolution = provider.resolve("2024-01-04")

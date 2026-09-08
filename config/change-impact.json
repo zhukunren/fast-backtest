@@ -275,6 +275,7 @@
         ".github/workflows/**",
         ".githooks/**",
         "tools/full_quality_gate.py",
+        "tools/run_curated_regression.py",
         "tools/quality_gate_*.py",
         "tools/change_surface_metrics.py",
         "tools/test_run_metrics.py",

@@ -8,7 +8,7 @@ import numpy as np
 
 from core.constants import FLOAT_TOLERANCE
 from trading.lot_rules import normalize_buy_qty
-from ..constraints import is_limit_locked, is_no_trade_day
+from ..constraints import check_execution_quote
 from ..costs import apply_slippage
 from ..ledger_contracts import FillEvent, OrderIntent
 from .quote_utils import build_last_valid_mark_prices, is_valid_quote_price
@@ -209,13 +209,20 @@ def buy_qty(ctx: CashExecutionContext, *, code: str | None, budget: float, price
     return normalize_buy_qty(code, int(budget // price), lot_size=ctx.lot_size)
 
 
-def untradable_reason(ctx: CashExecutionContext, *, idx: int, side: str, stock_code: str | None, stock_name: str | None) -> str | None:
-    volume = ctx.vol_arr[idx] if ctx.vol_arr is not None else None
-    if ctx.cons.enable_no_trade_day and is_no_trade_day(open_price=ctx.open_arr[idx], high_price=ctx.high_arr[idx], low_price=ctx.low_arr[idx], close_price=ctx.close_arr[idx], volume=volume):
-        return "no_trade_day"
-    if ctx.cons.enable_limit and is_limit_locked(open_price=ctx.open_arr[idx], high_price=ctx.high_arr[idx], low_price=ctx.low_arr[idx], close_price=ctx.close_arr[idx], prev_close=previous_close(ctx, idx), limit_up_pct=ctx.cons.limit_up_pct, limit_down_pct=ctx.cons.limit_down_pct, side=side, stock_code=stock_code, stock_name=stock_name):
-        return "limit_locked"
-    return None
+def untradable_reason(
+    ctx: CashExecutionContext, *, idx: int, price: float, side: str,
+    stock_code: str | None, stock_name: str | None,
+) -> str | None:
+    allowed, reason = check_execution_quote(
+        price=price,
+        volume=ctx.vol_arr[idx] if ctx.vol_arr is not None else None,
+        prev_close=previous_close(ctx, idx),
+        constraints=ctx.cons,
+        side=side,
+        stock_code=stock_code,
+        stock_name=stock_name,
+    )
+    return None if allowed else reason
 
 
 def skip_order(ctx: CashExecutionContext, *, idx: int, side: str, qty: int, price: float, reason: str, cash: float, shares: int, price_type: str) -> None:

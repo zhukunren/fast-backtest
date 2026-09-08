@@ -17,7 +17,6 @@ from backtest.allocation.allocator import build_trade_segments
 from backtest.broker.runner import run_broker_portfolio
 from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
 from backtest.netvalue.positions import add_position_and_returns_cash
-from backtest.panel_native import PricePanel, precheck_tradable_rows
 from backtest.trade_state_machine import apply_trade_state_machine, create_trade_state_runtime
 from core.execution_policy import ExecutionPolicy
 from config import get_config
@@ -37,27 +36,6 @@ def _price_df() -> pd.DataFrame:
             "volume": [1000.0, 1200.0, 1100.0, 1300.0],
         }
     )
-
-
-def _precheck_rows(
-    price_frame: pd.DataFrame,
-    *,
-    signal_date: object,
-    cfg,
-    policy: ExecutionPolicy,
-) -> np.ndarray:
-    panel = PricePanel.from_frame(price_frame)
-    code = str(price_frame["stock_code"].iloc[0])
-    row = panel.quote_store().position(code, signal_date)
-    assert row >= 0
-    kept, _ = precheck_tradable_rows(
-        panel.quote_store(),
-        np.array([row], dtype=np.int64),
-        cfg=cfg,
-        execution_policy=policy,
-        end_eval=price_frame["trade_date"].max(),
-    )
-    return kept
 
 
 def test_metrics_return_numeric() -> None:
@@ -383,15 +361,6 @@ def main() -> int:
         test_broker_window_end_mark_to_market_does_not_emit_forced_sell()
         test_signal_close_failed_sell_retries_on_next_open()
         test_signal_close_limit_locked_sell_retries_on_next_open()
-        from tests.test_p0_regressions_precheck import (
-            test_precheck_uses_execution_policy_over_cfg_buy_timing,
-            test_signal_close_precheck_filters_current_day_limit_locked_buy,
-            test_signal_close_precheck_keeps_window_end_signal_without_next_bar,
-        )
-
-        test_signal_close_precheck_keeps_window_end_signal_without_next_bar()
-        test_precheck_uses_execution_policy_over_cfg_buy_timing()
-        test_signal_close_precheck_filters_current_day_limit_locked_buy()
         print("[OK] p0 regressions")
         return 0
     except AssertionError as e:

@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 import numpy as np
 import pandas as pd
 
-from ..constraints import is_limit_locked, is_no_trade_day, max_trade_qty
+from ..constraints import check_execution_quote, max_trade_qty
 from .engine import _finite_positive_price
 from .execution_contracts import (
     BrokerExecutionState,
@@ -78,29 +78,16 @@ class BrokerEntryExecutor:
         if price is None:
             return EntryPreparation(row, None, "invalid_price")
 
-        constraints = state.constraints
-        if constraints.enable_no_trade_day and is_no_trade_day(
-            open_price=row.get("open"),
-            high_price=row.get("high"),
-            low_price=row.get("low"),
-            close_price=row.get("close"),
+        allowed, reason = check_execution_quote(
+            price=price,
             volume=row.get("volume"),
-        ):
-            return EntryPreparation(row, price, "no_trade_day")
-        if constraints.enable_limit and is_limit_locked(
-            open_price=row.get("open"),
-            high_price=row.get("high"),
-            low_price=row.get("low"),
-            close_price=row.get("close"),
             prev_close=get_prev_close(meta, idx),
-            limit_up_pct=constraints.limit_up_pct,
-            limit_down_pct=constraints.limit_down_pct,
+            constraints=state.constraints,
             side="buy",
             stock_code=plan.stock_code,
             stock_name=row.get("stock_name"),
-        ):
-            return EntryPreparation(row, price, "limit_locked")
-        return EntryPreparation(row, price, None)
+        )
+        return EntryPreparation(row, price, None if allowed else reason)
 
     def prepare_entry_quantity(
         self,

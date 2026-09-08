@@ -6,7 +6,7 @@ from collections.abc import Sequence
 import numpy as np
 import pandas as pd
 
-from ..constraints import is_limit_locked, is_no_trade_day, max_trade_qty
+from ..constraints import check_execution_quote, max_trade_qty
 from .execution_contracts import (
     BrokerExecutionState,
     find_date_idx,
@@ -82,36 +82,16 @@ class BrokerExitExecutor:
             return
 
         constraints = state.constraints
-        if constraints.enable_no_trade_day and is_no_trade_day(
-            open_price=row.get("open"),
-            high_price=row.get("high"),
-            low_price=row.get("low"),
-            close_price=row.get("close"),
+        allowed, reason = check_execution_quote(
+            price=price,
             volume=row.get("volume"),
-        ):
-            record_skipped_execution(
-                state,
-                date=date,
-                stock_code=code,
-                side="sell",
-                qty=requested_qty,
-                price=price,
-                reason="no_trade_day",
-            )
-            state.pending_exits[code] = "open"
-            return
-        if constraints.enable_limit and is_limit_locked(
-            open_price=row.get("open"),
-            high_price=row.get("high"),
-            low_price=row.get("low"),
-            close_price=row.get("close"),
             prev_close=get_prev_close(meta, idx),
-            limit_up_pct=constraints.limit_up_pct,
-            limit_down_pct=constraints.limit_down_pct,
+            constraints=constraints,
             side="sell",
             stock_code=code,
             stock_name=row.get("stock_name"),
-        ):
+        )
+        if not allowed:
             record_skipped_execution(
                 state,
                 date=date,
@@ -119,7 +99,7 @@ class BrokerExitExecutor:
                 side="sell",
                 qty=requested_qty,
                 price=price,
-                reason="limit_locked",
+                reason=reason,
             )
             state.pending_exits[code] = "open"
             return

@@ -262,7 +262,7 @@ def test_merge_preserves_explicit_trade_days_after_trailing_empty_prices():
     )
 
     processed_active = result.processed_dfs["df_1_1"]
-    assert pd.Timestamp(processed_active["trade_date"].iloc[-1]).normalize() == pd.Timestamp("2024-01-05")
+    assert pd.to_datetime(processed_active["trade_date"]).tolist() == trade_days
     merged = result.merged_df
     assert merged is not None
     assert pd.to_datetime(merged["trade_date"]).tolist() == trade_days

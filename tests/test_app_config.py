@@ -44,6 +44,21 @@ def test_build_section_wraps_errors_with_section_name() -> None:
         app_config._build_section("diagnostics", _boom)
 
 
+@pytest.mark.parametrize("value", ["0", "1"])
+def test_removed_topn_precheck_ini_is_rejected(monkeypatch, tmp_path, value):
+    with pytest.raises(ConfigurationError, match="已删除"):
+        _load_with_local_override(monkeypatch, tmp_path, f"[run]\nprecheck_tradable_topn={value}\n")
+
+
+@pytest.mark.parametrize("value", ["0", "1", ""])
+def test_removed_topn_precheck_env_is_rejected_even_with_warm_cache(monkeypatch, value):
+    cache = app_config.create_config_cache()
+    app_config.get_config(cache=cache)
+    monkeypatch.setenv("PRECHECK_TRADABLE_TOPN", value)
+    with pytest.raises(ConfigurationError, match="已删除"):
+        app_config.get_config(cache=cache)
+
+
 def test_load_sections_passes_backtest_to_tushare(monkeypatch, tmp_path: Path) -> None:
     parser = configparser.ConfigParser()
     seen: dict[str, object] = {}

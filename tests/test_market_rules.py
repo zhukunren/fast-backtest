@@ -16,7 +16,6 @@ from trading.market_rules import (
     infer_limit_pct,
     infer_limit_percent_series,
     limit_price,
-    register_st_codes,
     round_price_to_tick,
     resolve_main_limit_percent,
 )
@@ -34,7 +33,6 @@ def test_infer_limit_pct_with_stock_name() -> None:
 
 
 def test_infer_limit_series_with_name_fallback() -> None:
-    register_st_codes(set())
     code_series = pd.Series(["000001.SZ", "000002.SZ"])
     name_series = pd.Series(["平安银行", "*ST测试"])
     out = infer_limit_percent_series(
@@ -46,11 +44,11 @@ def test_infer_limit_series_with_name_fallback() -> None:
     assert np.isclose(float(out.iloc[1]), LIMIT_UP_PERCENT_ST)
 
 
-def test_infer_limit_series_with_registered_codes() -> None:
-    register_st_codes({"000001.SZ"})
+def test_infer_limit_series_does_not_retain_prior_st_state() -> None:
+    infer_limit_pct("000001.SZ", base_up_pct=0.098, base_down_pct=0.098, stock_name="*ST Past")
     code_series = pd.Series(["000001.SZ", "000002.SZ"])
     out = infer_limit_percent_series(code_series, base_main_pct=9.8)
-    assert np.isclose(float(out.iloc[0]), LIMIT_UP_PERCENT_ST)
+    assert np.isclose(float(out.iloc[0]), 9.8)
     assert np.isclose(float(out.iloc[1]), 9.8)
 
 
@@ -74,7 +72,7 @@ def main() -> int:
     try:
         test_infer_limit_pct_with_stock_name()
         test_infer_limit_series_with_name_fallback()
-        test_infer_limit_series_with_registered_codes()
+        test_infer_limit_series_does_not_retain_prior_st_state()
         test_limit_price_rounds_to_a_share_tick()
         test_round_price_to_tick_supports_adverse_slippage_rounding()
         print("[OK] market rules")

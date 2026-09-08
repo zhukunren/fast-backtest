@@ -16,6 +16,17 @@ _PARALLEL_PARENT_MEMORY_RESERVE = 1 * 1024**3
 _PARALLEL_WORKER_MEMORY_RESERVE = 2 * 1024**3
 
 
+def _panel_frame_memory_bytes(frame: pd.DataFrame) -> int:
+    total = int(frame.index.memory_usage(deep=True))
+    for _column_name, column in frame.items():
+        if column.dtype == np.dtype(object):
+            values = column.to_numpy(copy=False)
+            if not values.flags.writeable:
+                column = pd.Series(values.copy(), dtype=values.dtype, copy=False)
+        total += int(column.memory_usage(index=False, deep=True))
+    return total
+
+
 def _memory_safe_kernel_threads(
     panel_row_count: int,
     requested_threads: int,
@@ -44,12 +55,9 @@ def _memory_safe_kernel_threads(
         safe = min(requested, (available - parent_reserve) // worker_reserve)
     else:
         try:
-            panel_bytes = max(
-                0,
-                int(panel_frame.memory_usage(index=True, deep=True).sum()),
-            )
+            panel_bytes = max(0, _panel_frame_memory_bytes(panel_frame))
         except Exception:
-            return requested, None
+            return 1, "无法估算 panel 内存，已关闭 panel 并行分区"
         parent_reserve = (_PARALLEL_PARENT_MEMORY_RESERVE // 2) + panel_bytes
         units = max(1, int(stock_count or requested))
         configured_max = max(2, int(max_partitions or requested))

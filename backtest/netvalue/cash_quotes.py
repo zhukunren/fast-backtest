@@ -43,7 +43,7 @@ class _PriceFrameIndex:
     mark_close: np.ndarray
     previous_close: np.ndarray
     volume: np.ndarray | None
-    stock_name: str
+    stock_names: np.ndarray | None
 
 
 def _exact_quote(index: _PriceFrameIndex, position: int) -> CashQuote:
@@ -55,7 +55,7 @@ def _exact_quote(index: _PriceFrameIndex, position: int) -> CashQuote:
         close=float(index.close[position]),
         previous_close=float(index.previous_close[position]),
         volume=volume,
-        stock_name=index.stock_name,
+        stock_name=str(index.stock_names[position]) if index.stock_names is not None else "",
         tradable=True,
     )
 
@@ -69,7 +69,7 @@ def _stale_quote(index: _PriceFrameIndex, position: int) -> CashQuote:
         close=last_close,
         previous_close=last_close,
         volume=0.0,
-        stock_name=index.stock_name,
+        stock_name=str(index.stock_names[position]) if index.stock_names is not None else "",
         tradable=False,
     )
 
@@ -158,7 +158,7 @@ def _index_quote_store(code: str, quotes: QuoteStore) -> _PriceFrameIndex:
         volume=(
             np.asarray(quotes.column("volume")[stock_slice], dtype=np.float64) if "volume" in quotes.columns else None
         ),
-        stock_name=(str(names[int(stock_slice.start or 0)]).strip() if names is not None and len(dates) else ""),
+        stock_names=names[stock_slice] if names is not None else None,
     )
 
 

@@ -363,9 +363,9 @@ def test_broker_pending_exit_executes_at_open_before_same_code_close_exit(tmp_pa
             {
                 "trade_date": trade_days,
                 "stock_code": ["AAA.SZ"] * len(trade_days),
-                "open": [10.0, first_limit_down, second_limit_down, 5.0],
+                "open": [10.0, first_limit_down, second_limit_down, 8.0],
                 "high": [10.0, first_limit_down, second_limit_down, 20.0],
-                "low": [10.0, first_limit_down, second_limit_down, 5.0],
+                "low": [10.0, first_limit_down, second_limit_down, 8.0],
                 "close": [10.0, first_limit_down, second_limit_down, 20.0],
                 "volume": [1000.0] * len(trade_days),
                 "direction": ["buy", "sell", "buy", "sell"],
@@ -388,7 +388,7 @@ def test_broker_pending_exit_executes_at_open_before_same_code_close_exit(tmp_pa
     assert len(sell_fills) == 1
     sell_fill = sell_fills.iloc[0]
     assert pd.Timestamp(sell_fill["trade_date"]).normalize() == d3
-    assert float(sell_fill["price"]) == 5.0
+    assert float(sell_fill["price"]) == 8.0
 
 
 def test_broker_zero_price_entry_is_skipped_without_zero_division(tmp_path: Path):

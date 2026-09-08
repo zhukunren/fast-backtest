@@ -212,9 +212,6 @@ def build_run(parser: configparser.ConfigParser) -> RunConfig:
             parser, "run", "profile_timing", env="PROFILE_TIMING", fallback="0", default=False
         ),
         quiet=_pick_section_bool(parser, "run", "quiet", env="RUN_QUIET", fallback="0", default=False),
-        precheck_tradable_topn=_pick_section_bool(
-            parser, "run", "precheck_tradable_topn", env="PRECHECK_TRADABLE_TOPN", fallback="0", default=False
-        ),
         topn_candidate_factor=_pick_section_float(
             parser, "run", "topn_candidate_factor", env="TOPN_CANDIDATE_FACTOR", fallback="1.0", default=1.0
         ),

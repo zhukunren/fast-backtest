@@ -209,6 +209,82 @@ def test_memory_guard_reserves_shared_panel_and_thread_scratch(monkeypatch):
     assert reason and "可用内存不足" in reason
 
 
+@pytest.mark.parametrize(("available_mb", "expected_workers"), [(600, 1), (2048, 5), (8192, 24)])
+def test_memory_guard_preserves_budget_after_panel_is_sealed(monkeypatch, available_mb, expected_workers):
+    import psutil
+
+    frame = _make_test_panel(n_stocks=24, n_dates=3)
+    monkeypatch.setattr(
+        psutil,
+        "virtual_memory",
+        lambda: SimpleNamespace(available=available_mb * 1024**2),
+    )
+    before = _memory_safe_kernel_threads(len(frame), 24, panel_frame=frame, stock_count=24)
+    panel = PricePanel.from_frame(frame)
+
+    after = _memory_safe_kernel_threads(len(frame), 24, panel_frame=frame, stock_count=24)
+
+    assert before[0] == expected_workers
+    assert after == before
+    assert not panel.stock_code_by_row.flags.writeable
+    assert np.shares_memory(panel.stock_code_by_row, frame["stock_code"].to_numpy(copy=False))
+
+
+def test_memory_guard_fails_closed_when_estimation_raises(monkeypatch):
+    import psutil
+
+    frame = _make_test_panel(n_stocks=24, n_dates=3)
+    monkeypatch.setattr(psutil, "virtual_memory", lambda: SimpleNamespace(available=16 * 1024**3))
+
+    def unavailable_memory_usage(*arguments, **keywords):
+        raise ValueError("cannot estimate column memory")
+
+    monkeypatch.setattr(pd.Series, "memory_usage", unavailable_memory_usage)
+
+    workers, reason = _memory_safe_kernel_threads(len(frame), 24, panel_frame=frame)
+
+    assert workers == 1
+    assert reason and "无法估算 panel 内存" in reason
+
+
+def test_sealed_panel_memory_estimate_matches_pandas_without_mutation():
+    from backtest.engine_batch_parallel_support import _panel_frame_memory_bytes
+
+    frame = _make_test_panel(n_stocks=4, n_dates=3)
+    frame["label"] = pd.Series(["行业", "longer label", None] * 4, dtype=object)
+    frame["object_number"] = pd.Series([1, 2.0, np.nan] * 4, dtype=object)
+    frame["category"] = pd.Categorical(["first", "second", "third"] * 4)
+    expected_bytes = int(frame.memory_usage(index=True, deep=True).sum())
+    expected_frame = frame.copy(deep=True)
+    panel = PricePanel.from_frame(frame)
+    column_arrays = dict(panel.columns)
+
+    actual_bytes = _panel_frame_memory_bytes(frame)
+
+    assert actual_bytes == expected_bytes
+    pd.testing.assert_frame_equal(frame, expected_frame)
+    for name, values in column_arrays.items():
+        assert panel.columns[name] is values
+        assert not values.flags.writeable
+
+
+def test_memory_guard_keeps_declared_scratch_budget_after_seal(monkeypatch):
+    import psutil
+
+    frame = _make_test_panel(n_stocks=4, n_dates=3)
+    PricePanel.from_frame(frame)
+    monkeypatch.setattr(psutil, "virtual_memory", lambda: SimpleNamespace(available=2 * 1024**3))
+
+    without_scratch = _memory_safe_kernel_threads(2_000_000, 4, panel_frame=frame)
+    workers, reason = _memory_safe_kernel_threads(
+        2_000_000, 4, panel_frame=frame, scratch_bytes_per_row=1024,
+    )
+
+    assert without_scratch == (4, None)
+    assert workers == 1
+    assert reason and "可用内存不足" in reason
+
+
 def test_resolve_partition_count_clamps_to_available_stocks():
     count = _resolve_partition_count(
         kernel_threads=10,

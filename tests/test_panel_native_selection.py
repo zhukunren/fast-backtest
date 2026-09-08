@@ -9,13 +9,11 @@ import pytest
 
 from backtest.panel_native import ColumnStore, FeatureBatch, PanelView, PricePanel
 from backtest.panel_native.selection import (
-    _argpartition_candidate_rows,
-    _stable_sort_rows,
     build_selection,
     finalize_raw_signals,
-    precheck_tradable_rows,
     select_topn_rows,
 )
+from backtest.panel_native.selection_helpers import _argpartition_candidate_rows, _stable_sort_rows
 
 
 def _policy(timing: str) -> SimpleNamespace:
@@ -36,7 +34,6 @@ def _spec(**changes) -> SimpleNamespace:
 
 def _cfg(
     *,
-    precheck: bool = True,
     require_next_bar: bool = True,
     enable_no_trade_day: bool = True,
     enable_limit: bool = True,
@@ -44,7 +41,6 @@ def _cfg(
 ) -> SimpleNamespace:
     return SimpleNamespace(
         run=SimpleNamespace(
-            precheck_tradable_topn=precheck,
             topn_candidate_factor=candidate_factor,
         ),
         trade_constraints=SimpleNamespace(
@@ -108,106 +104,6 @@ def test_finalize_raw_signals_applies_window_timing_and_terminal_rules() -> None
     assert close_buy.tolist() == [True, True, False, True, False]
 
 
-def test_precheck_truth_table_handles_next_bar_no_trade_limit_and_stock_boundary() -> None:
-    frame = pd.DataFrame(
-        {
-            "stock_code": [
-                "300001.SZ",
-                "300001.SZ",
-                "AAA.SZ",
-                "AAA.SZ",
-                "BBB.SZ",
-                "CCC.SZ",
-                "CCC.SZ",
-            ],
-            "trade_date": pd.to_datetime(
-                ["2024-01-02", "2024-01-03"]
-                + ["2024-01-02", "2024-01-03"]
-                + ["2024-01-02"]
-                + ["2024-01-02", "2024-01-03"]
-            ),
-            "open": [10.0, 12.0, 10.0, 10.1, 8.0, 6.0, 6.1],
-            "high": [10.0, 12.0, 10.0, 10.2, 8.0, 6.0, 6.2],
-            "low": [10.0, 12.0, 10.0, 10.0, 8.0, 6.0, 6.0],
-            "close": [10.0, 12.0, 10.0, 10.1, 8.0, 6.0, 6.1],
-            "volume": [100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 0.0],
-        }
-    )
-    panel, _ = _price_panel(frame)
-    rows = np.array([0, 2, 4, 5], dtype=np.int64)
-
-    kept, diagnostics = precheck_tradable_rows(
-        panel.quote_store(),
-        rows,
-        cfg=_cfg(),
-        execution_policy=_policy("next_open"),
-        end_eval="2024-01-03",
-    )
-
-    assert kept.tolist() == [2]
-    assert diagnostics["drop_limit"] == 1
-    assert diagnostics["drop_missing_price"] == 1
-    assert diagnostics["drop_no_trade"] == 1
-    assert panel.index.next_row_by_row[4] == -1
-
-
-def test_precheck_can_warn_and_keep_missing_next_bar() -> None:
-    frame = pd.DataFrame(
-        {
-            "stock_code": ["AAA.SZ"],
-            "trade_date": pd.to_datetime(["2024-01-02"]),
-            "open": [10.0],
-            "high": [10.0],
-            "low": [10.0],
-            "close": [10.0],
-            "volume": [100.0],
-        }
-    )
-    panel, _ = _price_panel(frame)
-    kept, diagnostics = precheck_tradable_rows(
-        panel.quote_store(),
-        np.array([0]),
-        cfg=_cfg(
-            require_next_bar=False,
-            enable_no_trade_day=False,
-            enable_limit=False,
-        ),
-        execution_policy=_policy("next_open"),
-        end_eval="2024-01-03",
-    )
-
-    assert kept.tolist() == [0]
-    assert diagnostics["warn_missing_price"] == 1
-    assert diagnostics["drop_missing_price"] == 0
-
-
-def test_precheck_prefers_execution_day_pre_close_on_adjustment_day() -> None:
-    frame = pd.DataFrame(
-        {
-            "stock_code": ["AAA.SZ", "AAA.SZ"],
-            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
-            "open": [20.0, 11.0],
-            "high": [20.0, 11.0],
-            "low": [20.0, 11.0],
-            "close": [20.0, 11.0],
-            "pre_close": [float("nan"), 10.0],
-            "volume": [1000.0, 1000.0],
-        }
-    )
-    panel, _ = _price_panel(frame)
-
-    kept, diagnostics = precheck_tradable_rows(
-        panel.quote_store(),
-        np.array([0], dtype=np.int64),
-        cfg=_cfg(enable_no_trade_day=False, enable_limit=True),
-        execution_policy=_policy("next_open"),
-        end_eval="2024-01-03",
-    )
-
-    assert kept.tolist() == []
-    assert diagnostics["drop_limit"] == 1
-
-
 def _ranking_panel() -> tuple[PricePanel, ColumnStore]:
     frame = pd.DataFrame(
         {
@@ -232,6 +128,36 @@ def _ranking_panel() -> tuple[PricePanel, ColumnStore]:
     return panel, store
 
 
+@pytest.mark.parametrize("future", ["locked", "unlocked_later", "no_volume", "missing"])
+def test_topn_is_invariant_to_future_execution_data(future) -> None:
+    """P1 repro: neither later OHLCV nor a missing next row can replace Top1."""
+    rows = [
+        ("600001.SH", "2024-01-02", 10.0, 10.0, 10.0, 1000.0, 2.0),
+        ("600001.SH", "2024-01-03", 11.0, 11.0, 11.0, 1000.0, 0.0),
+        ("600002.SH", "2024-01-02", 10.0, 10.0, 10.0, 1000.0, 1.0),
+        ("600002.SH", "2024-01-03", 10.5, 10.5, 10.5, 1000.0, 0.0),
+    ]
+    frame = pd.DataFrame(rows, columns=["stock_code", "trade_date", "open", "low", "close", "volume", "score"])
+    frame["high"] = frame["open"]
+    frame["quality"] = 1.0
+    if future == "unlocked_later":
+        frame.loc[1, ["low", "close"]] = 10.9
+    elif future == "no_volume":
+        frame.loc[1, "volume"] = 0.0
+    elif future == "missing":
+        frame = frame.drop(index=1)
+    panel, store = _price_panel(frame)
+    raw = panel.index.trade_dates == np.datetime64("2024-01-02", "ns")
+    selection = build_selection(
+        panel, store, buy_raw=raw, sell_raw=np.zeros(panel.row_count, dtype=bool),
+        spec=_spec(top_n=1), cfg=_cfg(candidate_factor=1), execution_policy=_policy("next_open"),
+        start_eval="2024-01-02", end_eval="2024-01-04",
+    )
+    assert panel.stock_code_by_row[selection.selected_rows].tolist() == ["600001.SH"]
+    assert len(selection.buy_rows) == 2
+    assert set(selection.diagnostics) == {"finalization", "topn"}
+
+
 def test_stable_topn_uses_multi_key_stock_tiebreak_and_nan_last() -> None:
     panel, store = _ranking_panel()
     rows = np.arange(panel.row_count, dtype=np.int64)
@@ -241,7 +167,7 @@ def test_stable_topn_uses_multi_key_stock_tiebreak_and_nan_last() -> None:
         store,
         rows,
         spec=_spec(),
-        cfg=_cfg(precheck=False),
+        cfg=_cfg(),
     )
 
     assert candidates.tolist() == [2, 0, 4, 5, 3, 1]
@@ -258,7 +184,7 @@ def test_stable_topn_parallel_wave_matches_sequential() -> None:
         store,
         rows,
         spec=_spec(),
-        cfg=_cfg(precheck=False),
+        cfg=_cfg(),
     )
     with ThreadPoolExecutor(max_workers=2, thread_name_prefix="test-selection") as executor:
         parallel = select_topn_rows(
@@ -266,7 +192,7 @@ def test_stable_topn_parallel_wave_matches_sequential() -> None:
             store,
             rows,
             spec=_spec(),
-            cfg=_cfg(precheck=False),
+            cfg=_cfg(),
             parallel_executor=executor,
             parallel_workers=2,
         )
@@ -286,7 +212,7 @@ def test_build_selection_keeps_arrays_internal_and_filters_trade_days() -> None:
         buy_raw=raw,
         sell_raw=np.zeros(panel.row_count, dtype=bool),
         spec=_spec(),
-        cfg=_cfg(precheck=False),
+        cfg=_cfg(),
         execution_policy=_policy("signal_close"),
         start_eval="2024-01-02",
         end_eval="2024-01-03",

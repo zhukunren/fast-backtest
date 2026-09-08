@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import configparser
+import os
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
@@ -61,6 +62,11 @@ def _build_parser(config_dir: Path, repo_root: Path) -> configparser.ConfigParse
         inline_comment_prefixes=("#", ";"),
     )
     parser.read([str(path) for path in _iter_config_candidate_paths(config_dir, repo_root)], encoding="utf-8")
+    if parser.has_option("run", "precheck_tradable_topn") or "PRECHECK_TRADABLE_TOPN" in os.environ:
+        raise ConfigurationError(
+            "precheck_tradable_topn / PRECHECK_TRADABLE_TOPN 已删除；"
+            "请移除该配置。TopN 只使用信号时点数据，成交约束由执行层处理。"
+        )
     return parser
 
 

@@ -37,6 +37,13 @@ from .slot_broker_risk_primitives import (
 )
 
 _USE_RISK_COST_CONFIG = object()
+_RISK_FILL_COLUMNS = (
+    "order_id", "slot_id", "trade_date", "stock_code", "stock_name",
+    "side", "qty", "price", "commission", "stamp_tax", "slippage_cost", "total_cost",
+    "cash_delta", "cash_before", "cash_after", "shares_before", "shares_after",
+    "exec_price_type", "source", "note", "before_ratio", "after_ratio",
+    "risk_reason", "risk_state", "dd_state",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -436,7 +443,7 @@ def build_slot_broker_risk_fill_result(
         state.rows,
     )
     return SlotBrokerRiskFillResult(
-        fills_df=pd.DataFrame(state.rows) if state.rows else pd.DataFrame(),
+        fills_df=pd.DataFrame(state.rows, columns=_RISK_FILL_COLUMNS),
         strategy_fills_df=_strategy_fills_frame(cast(list[dict[str, Any]], state.strategy_rows)),
         strategy_rejections_df=_strategy_rejections_frame(cast(list[dict[str, Any]], state.strategy_rejections)),
         daily_accounting_by_slot=daily_accounting_by_slot,

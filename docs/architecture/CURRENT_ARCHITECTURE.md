@@ -1,6 +1,6 @@
 # 当前架构
 
-**更新日期**: 2026-09-05
+**更新日期**: 2026-09-09
 
 本文是主项目当前结构的事实源。历史计划不覆盖本文。
 
@@ -13,10 +13,14 @@ V1 逐股批量信号路径已完成破坏性退役；当前运行事实和允�
 `output/` 或外部 release 归档中核对，但生成这些报告的一次性 runner 已退役；当前性能验证统一由
 `perf_smoke.py`、`hotpath_smoke.py`、结构化 profile 和 `benchmark_quant_runtime.py` 负责。
 
-单次回测多核加速正在按活动计划 [`SINGLE_BACKTEST_PARALLEL_DAG_REFACTOR_PLAN_2026-09-05.md`](./SINGLE_BACKTEST_PARALLEL_DAG_REFACTOR_PLAN_2026-09-05.md)
-实施。最终目标是节点级 Feature DAG 的股票内时序、同日横截面和纯信号并行波次；allocation、broker、现金、风险和 NAV
-继续按交易日串行提交。完整重构完成前只执行精简验收，27 个 Web owner 的金融结果 exact 不变和端到端性能不下降是阶段硬条件；
-全量测试和完整门禁只在 S7 执行。
+单次回测多核加速的既有实施与收口见 [`SINGLE_BACKTEST_PARALLEL_DAG_REFACTOR_PLAN_2026-09-05.md`](./SINGLE_BACKTEST_PARALLEL_DAG_REFACTOR_PLAN_2026-09-05.md)
+（`DONE`）。节点级 Feature DAG 组织股票内时序、同日横截面和纯信号并行波次；allocation、broker、现金、风险和 NAV
+继续按交易日串行提交。历史阶段验收和最终门禁以该记录及其绑定证据为准，不将其重写成本轮新计划。
+
+后续效率改造见 [`V1_RESIDENT_INCREMENTAL_RUNTIME_REFACTOR_PLAN_2026-09-09.md`](./V1_RESIDENT_INCREMENTAL_RUNTIME_REFACTOR_PLAN_2026-09-09.md)
+（`PROPOSED`，未实施）。该方案拟引入常驻热数据、全链路可优化计划和依赖级增量复用；R3 原型收益闸门通过前不全面迁移。
+方案允许等价重写策略模块、作者合同、工具与接口，不要求新旧源码相同；这不改变当前已实现的 API 或金融语义。
+本文其余部分仍描述当前实现，不能把方案中的服务、缓存或编译能力当作已上线事实。
 
 本轮 Web 策略库产品收口采用精简验收口径：27 个现有 Web owner 的严格健康检查均为 `ok/valid`，
 Web 策略迁移与后端回归为 `486 passed / 2 skipped`，完整 `perf_smoke` 与 `hotpath_smoke` 均未
@@ -124,7 +128,11 @@ main.py
   原 `preload_support` iterator 已内联 facade，以一出一进保持运行时模块预算不变。
 - `core/`：通用基础设施，不反向依赖 app/backtest/web/data；其中 research identity 与 panel
   snapshot 只提供数据身份和发布控制面，不提供第二套回测 runtime。
-- `trading/`：市场规则和信号 guardrails。
+- `trading/`：市场规则和信号 guardrails；`market_rules.infer_limit_pct` 单一拥有板块/ST 幅度，
+  `backtest.constraints.check_execution_quote` 统一成交报价校验。分配、broker、cash、风险成交、
+  fixed-rebalance 只适配成交日报价，不各自判断全天 OHLC 是否封板；全局 ST 注册表已删除。
+  TopN 不再预检下一交易行，`SelectionBatch` 不含 `tradable_rows`。
+  PIT provider 在加载时生成 `__universe_eligible` 和历史名称列，筛选/截面复用该掩码，行情行不删除。
 - `runtime_lifecycle/`：显式进程状态 reset 边界；不参与普通 session 结果传递，也没有动态 registry。
 - `web/`：策略库 UI/API。
 - `quant_runtime/`：候选共享 RowSpace、typed stores、Feature/Label graph 和研究合同；当前只由专项测试与
