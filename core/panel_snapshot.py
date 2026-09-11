@@ -35,6 +35,10 @@ _CURRENT_NAME = "current.json"
 _REQUIRED_MANIFEST_COLUMNS = frozenset(
     {"trade_date", "stock_code", "open", "high", "low", "close", "volume"}
 )
+_SIDECAR_FILES = {
+    "stock_basic": "stock_basic.csv",
+    "trade_calendar": "trade_calendar.csv",
+}
 
 
 class PanelSnapshotError(RuntimeError):
@@ -193,7 +197,7 @@ def _version_manifest(
 
 
 def _ready_payload(manifest: dict[str, Any], *, panel_path: Path, manifest_path: Path) -> dict[str, Any]:
-    return {
+    payload: dict[str, Any] = {
         "artifact_type": "panel_snapshot_ready",
         "protocol_version": PANEL_SNAPSHOT_PROTOCOL_VERSION,
         "dataset_id": str(manifest["dataset_id"]),
@@ -203,6 +207,23 @@ def _ready_payload(manifest: dict[str, Any], *, panel_path: Path, manifest_path:
         "panel_size_bytes": int(panel_path.stat().st_size),
         "ready_at_utc": _utc_now(),
     }
+    records = manifest.get("sidecars")
+    if isinstance(records, dict):
+        sidecars: dict[str, dict[str, Any]] = {}
+        for name, filename in _SIDECAR_FILES.items():
+            record = records.get(name)
+            if not isinstance(record, dict):
+                raise PanelSnapshotError(f"panel manifest sidecar is missing: {name}")
+            path = manifest_path.parent / filename
+            if not path.is_file():
+                raise PanelSnapshotError(f"panel snapshot sidecar is missing: {path}")
+            sidecars[name] = {
+                "file": filename,
+                "file_sha256": _hash_file(path),
+                "size_bytes": int(path.stat().st_size),
+            }
+        payload["sidecars"] = sidecars
+    return payload
 
 
 def _resolve_snapshot_dataset_id(
@@ -270,6 +291,29 @@ def _validate_snapshot_files(
         raise PanelSnapshotError("panel snapshot content hash declarations disagree")
     if verify_content and _hash_file(panel_path) != declared_content:
         raise PanelSnapshotError("panel snapshot content hash mismatch")
+    records = manifest.get("sidecars")
+    if isinstance(records, dict):
+        ready_sidecars = ready.get("sidecars")
+        if not isinstance(ready_sidecars, dict):
+            raise PanelSnapshotError("panel snapshot sidecar identity is missing")
+        for name, filename in _SIDECAR_FILES.items():
+            record = records.get(name)
+            ready_record = ready_sidecars.get(name)
+            if not isinstance(record, dict) or not isinstance(ready_record, dict):
+                raise PanelSnapshotError(f"panel snapshot sidecar identity is invalid: {name}")
+            if str(record.get("file") or filename).replace("\\", "/") != filename:
+                raise PanelSnapshotError(f"panel manifest sidecar filename is invalid: {name}")
+            path = manifest_path.parent / filename
+            if not path.is_file():
+                raise PanelSnapshotError(f"panel snapshot sidecar is missing: {path}")
+            declared_sidecar = str(record.get("file_sha256") or "").strip().casefold()
+            ready_sidecar = str(ready_record.get("file_sha256") or "").strip().casefold()
+            if not declared_sidecar or declared_sidecar != ready_sidecar:
+                raise PanelSnapshotError(f"panel snapshot sidecar hash declarations disagree: {name}")
+            if int(path.stat().st_size) != int(ready_record.get("size_bytes") or -1):
+                raise PanelSnapshotError(f"panel snapshot sidecar size mismatch: {name}")
+            if verify_content and _hash_file(path) != declared_sidecar:
+                raise PanelSnapshotError(f"panel snapshot sidecar content hash mismatch: {name}")
     return declared_content
 
 
@@ -377,6 +421,26 @@ def publish_panel_snapshot(
             source_manifest_path=source_manifest,
         )
         dataset_id = _validate_dataset_id(manifest["dataset_id"])
+        records = manifest.get("sidecars")
+        if isinstance(records, dict):
+            source_bundle = source_panel if source_panel.is_dir() else source_panel.parent
+            for name, filename in _SIDECAR_FILES.items():
+                record = records.get(name)
+                if not isinstance(record, dict):
+                    raise PanelSnapshotError(f"panel manifest sidecar is missing: {name}")
+                declared_file = str(record.get("file") or filename).replace("\\", "/")
+                if declared_file != filename:
+                    raise PanelSnapshotError(f"panel manifest sidecar filename is invalid: {name}")
+                source_sidecar = source_bundle / filename
+                if not source_sidecar.is_file():
+                    raise PanelSnapshotError(f"panel source sidecar is missing: {source_sidecar}")
+                destination_sidecar = staging / filename
+                actual_sidecar = _copy_and_hash(source_sidecar, destination_sidecar)
+                declared_hash = str(record.get("file_sha256") or "").strip().casefold()
+                if declared_hash and declared_hash != actual_sidecar:
+                    raise PanelSnapshotError(
+                        f"panel source sidecar content hash mismatch: {name}"
+                    )
         staged_manifest.write_bytes(_json_bytes(manifest))
         ready = _ready_payload(manifest, panel_path=staged_panel, manifest_path=staged_manifest)
         (staging / _READY_NAME).write_bytes(_json_bytes(ready))

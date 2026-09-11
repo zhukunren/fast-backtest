@@ -1,7 +1,7 @@
 # Docs Index
 
 Status: active
-Last verified: 2026-09-09
+Last verified: 2026-09-11
 
 本页是主项目文档的唯一总入口。子系统细节由各自索引维护；已完成计划、旧审计和评分
 快照不留在活动文档树中，需要时从 Git 历史取回。
@@ -33,7 +33,7 @@ Last verified: 2026-09-09
 - `docs/parallelization.md` - 多核并行化指南：股票特征分区、稳定 rolling、日期分组、按需特征、Pandas 并发隔离、缓存阶段边界和实际 owner 性能验收。
 - `strategies/templates/native_feature_graph_template.py` - 可运行的 native FeatureGraph 参考模板：股票内节点、barrier、输出契约和 signal 消费边界。
 - `docs/architecture/SINGLE_BACKTEST_PARALLEL_DAG_REFACTOR_PLAN_2026-09-05.md` - 已完成的单次回测多核加速记录（`DONE`）：节点级 Feature DAG、并行 wave、交易状态串行和既有验收证据。
-- `docs/architecture/V1_RESIDENT_INCREMENTAL_RUNTIME_REFACTOR_PLAN_2026-09-09.md` - 常驻增量运行时重构方案（`PROPOSED`，未实施）：允许等价重写策略、作者合同、工具和接口，不要求源码不变；共享热数据、全链路计划、节点缓存与融合、R0-R7 收益闸门及语义 exact/资源/能力验收。
+- `docs/architecture/V1_RESIDENT_RUNTIME_LUNA_EXECUTION_PLAN_2026-09-09.md` - 常驻增量运行时的 GPT 5.6 Luna 执行入口（L21 本地 full/all gate 已完成；Web27 `_004` 仅部分完成，正式 exact/performance 仍为 `DEFERRED_RESOURCE`/`NOT_MEASURED`）：文件级任务、启动指令与交接表；27 个 Web 策略结果 exact、逐项真实性能不下降，最后集中全量验收；取代旧 R0/R3 倍数收益闸门，不代表外部正式验收已完成。
 
 ### 开发指南
 - **`docs/guides/VERIFICATION_GUIDE.md`** - 验证指南：决策树、门禁类型、验证级别

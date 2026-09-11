@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Mapping, TypeAlias
+from typing import TYPE_CHECKING, Mapping, TypeAlias
 
 import pandas as pd
 
 from backtest.pipeline_result import TradeSegmentsBuildResult
 from backtest.panel_native import QuoteStore, SelectionBatch
+
+if TYPE_CHECKING:
+    from strategies.portfolio import TargetWeightPlan
 
 DECISION_SCHEMA_VERSION = 4
 
@@ -58,6 +61,7 @@ class TargetWeightDecision:
     normalize_weights: bool
     quote_store: QuoteStore
     artifacts: TargetWeightDecisionArtifacts
+    target_weight_plan: TargetWeightPlan | None = None
     # This is the official calendar execution axis, not QuoteStore.trade_days.
     trade_days: pd.DatetimeIndex | list[pd.Timestamp] | tuple[pd.Timestamp, ...] | None = None
 

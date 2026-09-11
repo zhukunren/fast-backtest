@@ -17,15 +17,16 @@ V1 逐股批量信号路径已完成破坏性退役；当前运行事实和允�
 （`DONE`）。节点级 Feature DAG 组织股票内时序、同日横截面和纯信号并行波次；allocation、broker、现金、风险和 NAV
 继续按交易日串行提交。历史阶段验收和最终门禁以该记录及其绑定证据为准，不将其重写成本轮新计划。
 
-后续效率改造见 [`V1_RESIDENT_INCREMENTAL_RUNTIME_REFACTOR_PLAN_2026-09-09.md`](./V1_RESIDENT_INCREMENTAL_RUNTIME_REFACTOR_PLAN_2026-09-09.md)
-（`PROPOSED`，未实施）。该方案拟引入常驻热数据、全链路可优化计划和依赖级增量复用；R3 原型收益闸门通过前不全面迁移。
+后续效率改造见 [`V1_RESIDENT_RUNTIME_LUNA_EXECUTION_PLAN_2026-09-09.md`](./V1_RESIDENT_RUNTIME_LUNA_EXECUTION_PLAN_2026-09-09.md)。
+L00–L20 的代码已落地：panel 生产入口使用 descriptor-owned shared plan、`quant_runtime` 节点执行、
+节点缓存和统一 `RuntimeHost`；L21 的完整作者、质量、coverage、类型、前端、release 及 Web27 正式配对
+仍待完成。旧 R0/R3 的前置校准与倍数收益闸门不再阻塞编码，但不替代最终 exact 和性能验收。
 方案允许等价重写策略模块、作者合同、工具与接口，不要求新旧源码相同；这不改变当前已实现的 API 或金融语义。
-本文其余部分仍描述当前实现，不能把方案中的服务、缓存或编译能力当作已上线事实。
 
-本轮 Web 策略库产品收口采用精简验收口径：27 个现有 Web owner 的严格健康检查均为 `ok/valid`，
-Web 策略迁移与后端回归为 `486 passed / 2 skipped`，完整 `perf_smoke` 与 `hotpath_smoke` 均未
-出现性能回退；既有 Web 策略目录、配置和 current generation 未被重写。该结论满足本轮“Web 策略
-回测结果不变、性能不降低”的产品收口条件；历史 panel-native 全量 A/B 报告仍作为独立归档证据。
+本轮 Web 策略迁移与后端专项回归已通过既有 fixture 合同；L20 定向门禁为 `164 passed / 2 skipped`，
+两项 quick 只证明测量链可用。L18 与 L20 的正式 Web27 配对均因资源预检不完整而保留
+`DEFERRED_RESOURCE`，因此 27 个 owner 的真实 exact 和逐策略性能仍不能在本文标为通过；既有策略目录、
+配置和 Web current generation 未被重写。完整结论待 L21 的正式配对和全量门禁。
 
 2026-08-28 Web namespace cutover 已收口：前端与后端只注册 `/api/strategies*` 和带 task id 的
 `/api/strategy-runs*`；`/api/library*`、`/api/compare/enhanced` 与全局 `/api/backtest/*` 均已退役。
@@ -48,11 +49,12 @@ Web 策略迁移与后端回归为 `486 passed / 2 skipped`，完整 `perf_smoke
   由 `factor_runtime.config` 统一解析，canonical hash 纳入 RunContract；配置与已发布合同不一致时
   catalog/detail/health 必须 fail closed。当前 `web/server.py` 仍同时承载策略研究与因子研究两个只读工作区的
   入口，策略侧任务协调与因子侧 typed task API 已合并到 `web/shared` 统一原语，不再依赖两套并行实现。
-- S8 Web typed runtime 已完成：27 个 Web owner 使用 descriptor-owned
-  `StrategyPlan -> framework market features -> SelectionBatch` 链；root
-  `strategy_library` owner 仍使用原 V1 链且不属于本轮范围。迁移捕获、矩阵和一次性证据登记工具已从
-  活动工具面移除，当前 27-owner 合同由 Web panel/runtime 回归测试持续覆盖；engine 的后续 S9 audit
-  仍单独验证，不为 Web 增加 fallback。
+- L15–L20 的策略计算入口已统一到 descriptor-owned `StrategyPlan -> SharedStrategyPlan ->
+  quant_runtime` feature nodes -> framework market features -> `SelectionBatch` 链；single 与
+  fixed-rebalance 通过同一 descriptor 的 mode contract 进入既有交易执行语义。迁移捕获、矩阵和一次性
+  证据登记工具不属于生产计算路径；当前 owner 合同由 Web panel/runtime 回归测试覆盖。直接
+  `StrategyPlan.compile()` 的无 graph/kernel/shared-plan 作者调用可使用显式兼容标记，descriptor-loaded
+  生产计划不能以该分支代替 shared plan，也没有异常 fallback。
 
 ## 2. 分层
 
@@ -135,8 +137,9 @@ main.py
   PIT provider 在加载时生成 `__universe_eligible` 和历史名称列，筛选/截面复用该掩码，行情行不删除。
 - `runtime_lifecycle/`：显式进程状态 reset 边界；不参与普通 session 结果传递，也没有动态 registry。
 - `web/`：策略库 UI/API。
-- `quant_runtime/`：候选共享 RowSpace、typed stores、Feature/Label graph 和研究合同；当前只由专项测试与
-  因子运行时消费，不接入策略生产执行路径。
+- `quant_runtime/`：共享 RowSpace、typed stores、Feature/Label graph、plan lowering 和节点执行合同；
+  panel 策略生产计划通过 descriptor-owned `SharedStrategyPlan` 消费其中的 feature nodes。因子研究仍可
+  复用 typed stores，但不拥有策略交易执行链。
 - `factor_runtime/`、`factor_library/`：因子定义、评价、配置合同和结构化结果；当前 Web 只读入口不开放
   evaluate 或交易组合实验。
 - `tools/`：验证、性能、数据维护和 CLI；应用层不依赖工具入口。数据更新的 MySQL schema、upsert、
@@ -153,13 +156,15 @@ main.py
 main.py
 -> app.run_application()
 -> app.backtest_session_service.run_backtest_session()
+-> app.runtime_service.get_runtime_host() -> RuntimeHost.run(RuntimeRequest)
 -> RuntimeBootstrapService
--> strategies.api.load_strategy()
+-> strategies.api.load_strategy_descriptor()
+-> descriptor-owned StrategyPlan / SharedStrategyPlan
 -> backtest.orchestration.run_backtest()
 -> BacktestOrchestrator
    -> SignalDecisionPipeline
       -> read_price_panel() -> PricePanel + ColumnStore
-      -> descriptor.plan.panel_features(PanelView) -> FeatureBatch
+      -> DecisionProgramExecutor -> shared feature plan -> node cache -> FeatureBatch
       -> framework market rank/aggregate and cross-section transforms
       -> descriptor.plan.panel_signals(PanelView) -> SignalBatch
       -> build_selection() -> SelectionBatch

@@ -299,8 +299,8 @@ def _normalize_panel_source(raw: str) -> str:
     value = str(raw or "").strip().lower()
     if not value:
         return "parquet"
-    if value != "parquet":
-        raise ValueError("panel.source only supports parquet")
+    if value not in {"parquet", "hot"}:
+        raise ValueError("panel.source only supports parquet or hot")
     return value
 
 
@@ -341,6 +341,14 @@ def build_panel(parser: configparser.ConfigParser) -> PanelConfig:
             lower=True,
         )
     )
+    hot_root = _pick_section_text(
+        parser,
+        "panel",
+        "hot_root",
+        env="PRICE_PANEL_HOT_ROOT",
+        fallback="",
+        default="",
+    )
     pit_snapshot_root = _pick_section_text(
         parser,
         "panel",
@@ -369,6 +377,7 @@ def build_panel(parser: configparser.ConfigParser) -> PanelConfig:
         source=source,
         path=path,
         incomplete_ohlcv_policy=incomplete_ohlcv_policy,
+        hot_root=hot_root,
         pit_snapshot_root=pit_snapshot_root,
         pit_snapshot_id=pit_snapshot_id,
         pit_snapshot_version=pit_snapshot_version,

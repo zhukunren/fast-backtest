@@ -6,7 +6,6 @@ from functools import partial
 
 import numpy as np
 
-from strategies.feature_graph import FeatureGraph
 from strategies.native_feature_runtime import (
     finite_clip,
     make_native_stock_feature_graph,
@@ -16,6 +15,7 @@ from strategies.native_feature_runtime import (
     stock_rolling,
     stock_rsi,
 )
+from strategies.api import SharedFeatureGraph as FeatureGraph
 
 
 _BULK_OUTPUTS = (

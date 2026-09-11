@@ -5,9 +5,13 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 import hashlib
 import inspect
+from importlib import import_module
 
 from core.exceptions import StrategyError
 from core.array_ops import topological_order
+
+
+ParamRef: object
 
 
 def kernel_implementation_hash(kernel: object | None) -> str:
@@ -216,4 +220,12 @@ class FeatureGraph:
         }
 
 
-__all__ = ["FeatureGraph", "FeatureNodeSpec", "kernel_implementation_hash"]
+__all__ = ["FeatureGraph", "FeatureNodeSpec", "ParamRef", "kernel_implementation_hash"]
+
+
+def __getattr__(name: str):
+    if name == "ParamRef":
+        value = getattr(import_module("quant_runtime.features.graph"), "ParamRef")
+        globals()[name] = value
+        return value
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

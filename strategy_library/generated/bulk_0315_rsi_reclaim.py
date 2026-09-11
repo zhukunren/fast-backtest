@@ -1,4 +1,5 @@
 from __future__ import annotations
+from strategies.api import build_shared_panel_feature_graph
 from strategies.api import resolve_backtest_window
 from data.timing_readers import (
     read_index_for_timing,
@@ -155,6 +156,7 @@ def _compute_panel_signals(panel):
 
 
 class Strategy(BaseStrategy):
+    USE_SHARED_FEATURE_PLAN = True
     STRATEGY_META = STRATEGY_META
 
     def compute_features(self, panel: PanelView) -> FeatureBatch:
@@ -168,3 +170,12 @@ class Strategy(BaseStrategy):
         return compute_signal_batch(panel, _compute_panel_signals)
 
     build_time_ok = staticmethod(build_time_ok)
+
+
+FEATURE_GRAPH = build_shared_panel_feature_graph(
+    Strategy,
+    graph_id='strategy_library.generated.bulk_0315_rsi_reclaim',
+    input_names=('open', 'high', 'low', 'close', 'volume',),
+    output_names=('em', 'es', 'rf', 'rs', 'r1', 'r5', 'ls', 'vm', 'vr', 'score',),
+)
+Strategy.FEATURE_GRAPH = FEATURE_GRAPH

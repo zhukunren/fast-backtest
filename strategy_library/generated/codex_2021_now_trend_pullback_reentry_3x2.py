@@ -1,5 +1,6 @@
 """Independent moving-average pullback continuation rule."""
 from __future__ import annotations
+from strategies.api import build_shared_panel_feature_graph
 
 import numpy as np
 import pandas as pd
@@ -252,6 +253,7 @@ def build_board_time_ok(board_code: str) -> pd.DataFrame:
 
 
 class Strategy(BaseStrategy):
+    USE_SHARED_FEATURE_PLAN = True
     STRATEGY_META = STRATEGY_META
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
@@ -265,3 +267,12 @@ class Strategy(BaseStrategy):
 
     build_time_ok = staticmethod(build_time_ok)
     build_board_time_ok = staticmethod(build_board_time_ok)
+
+
+FEATURE_GRAPH = build_shared_panel_feature_graph(
+    Strategy,
+    graph_id="strategy_library.generated.codex_2021_now_trend_pullback_reentry_3x2",
+    input_names=("open", "high", "low", "close", "volume", "amount"),
+    output_names=("one_day_return", "return_20", "return_60", "opening_gap", "intraday_change", "average_5", "average_20", "average_60", "close_location", "volume_multiple", "amount_floor", "market_return", "market_breadth", "market_gap", "market_close", "market_volume", "market_dispersion", "market_limit", "market_deep_down", "market_return5", "market_return20", "market_breadth5", "market_breadth20", "market_gap5", "market_gap20", "market_close5", "market_close20", "market_volume5", "market_volume20", "market_dispersion5", "market_dispersion20", "market_limit5", "market_limit20", "market_deep_down5", "market_deep_down20", "market_breadth_delta"),
+)
+Strategy.FEATURE_GRAPH = FEATURE_GRAPH

@@ -14,13 +14,7 @@ from core.constants import (
 )
 
 
-def validate_sort_spec_columns(
-    df: pd.DataFrame,
-    sort_spec: object,
-    *,
-    candidate_mask: pd.Series | None = None,
-) -> None:
-    """Validate sort columns and finite real values on buy-candidate rows."""
+def _sort_columns(sort_spec: object) -> list[str]:
     if sort_spec is None:
         raise ValueError("sort_spec 不能为空（需要至少一个排序字段）")
 
@@ -48,11 +42,13 @@ def validate_sort_spec_columns(
 
     if not cols:
         raise ValueError("sort_spec 不能为空（需要至少一个排序字段）")
+    return cols
 
-    missing = [col for col in cols if col not in df.columns]
-    if missing:
-        raise ValueError(f"sort_spec columns missing: {missing}")
 
+def _sort_candidate_mask(
+    df: pd.DataFrame,
+    candidate_mask: pd.Series | None,
+) -> pd.Series:
     if candidate_mask is not None:
         if not isinstance(candidate_mask, pd.Series):
             raise ValueError("candidate_mask must be a pandas Series")
@@ -60,48 +56,65 @@ def validate_sort_spec_columns(
             raise ValueError("candidate_mask index must exactly match the DataFrame index")
         if not pd.api.types.is_bool_dtype(candidate_mask.dtype):
             raise ValueError("candidate_mask must have boolean dtype")
-        validated_candidate_mask = candidate_mask.fillna(False).astype(bool)
-    elif SIGNAL_COL_DIRECTION in df.columns:
-        validated_candidate_mask = (
-            df[SIGNAL_COL_DIRECTION]
-            .eq(DIRECTION_BUY)
-            .fillna(False)
-            .astype(bool)
+        return candidate_mask.fillna(False).astype(bool)
+    if SIGNAL_COL_DIRECTION in df.columns:
+        return df[SIGNAL_COL_DIRECTION].eq(DIRECTION_BUY).fillna(False).astype(bool)
+    return pd.Series(True, index=df.index, dtype=bool)
+
+
+def _validate_sort_values(
+    df: pd.DataFrame,
+    col: str,
+    candidate_mask: pd.Series,
+) -> None:
+    values = df.loc[candidate_mask, col]
+    if values.empty:
+        return
+    if (
+        pd.api.types.is_bool_dtype(values.dtype)
+        or pd.api.types.is_complex_dtype(values.dtype)
+        or not pd.api.types.is_numeric_dtype(values.dtype)
+    ):
+        raise ValueError(
+            f"sort_spec column {col!r} must contain finite real numbers "
+            f"on buy-candidate rows; bool and dtype {values.dtype} are not allowed"
         )
-    else:
-        validated_candidate_mask = pd.Series(True, index=df.index, dtype=bool)
 
+    numeric_values = values.to_numpy(dtype="float64", na_value=np.nan)
+    invalid_mask = ~np.isfinite(numeric_values)
+    if invalid_mask.any():
+        sample_columns = [
+            column
+            for column in (COL_TRADE_DATE, COL_STOCK_CODE, col)
+            if column in df.columns
+        ]
+        bad_rows = (
+            df.loc[values.index[invalid_mask], sample_columns]
+            .head(5)
+            .to_dict(orient="records")
+        )
+        raise ValueError(
+            f"sort_spec column {col!r} must contain finite real numbers "
+            f"on buy-candidate rows; invalid examples: {bad_rows}"
+        )
+
+
+def validate_sort_spec_columns(
+    df: pd.DataFrame,
+    sort_spec: object,
+    *,
+    candidate_mask: pd.Series | None = None,
+) -> None:
+    """Validate sort columns and finite real values on buy-candidate rows."""
+    cols = _sort_columns(sort_spec)
+
+    missing = [col for col in cols if col not in df.columns]
+    if missing:
+        raise ValueError(f"sort_spec columns missing: {missing}")
+
+    validated_candidate_mask = _sort_candidate_mask(df, candidate_mask)
     for col in cols:
-        values = df.loc[validated_candidate_mask, col]
-        if values.empty:
-            continue
-        if (
-            pd.api.types.is_bool_dtype(values.dtype)
-            or pd.api.types.is_complex_dtype(values.dtype)
-            or not pd.api.types.is_numeric_dtype(values.dtype)
-        ):
-            raise ValueError(
-                f"sort_spec column {col!r} must contain finite real numbers "
-                f"on buy-candidate rows; bool and dtype {values.dtype} are not allowed"
-            )
-
-        numeric_values = values.to_numpy(dtype="float64", na_value=np.nan)
-        invalid_mask = ~np.isfinite(numeric_values)
-        if invalid_mask.any():
-            sample_columns = [
-                column
-                for column in (COL_TRADE_DATE, COL_STOCK_CODE, col)
-                if column in df.columns
-            ]
-            bad_rows = (
-                df.loc[values.index[invalid_mask], sample_columns]
-                .head(5)
-                .to_dict(orient="records")
-            )
-            raise ValueError(
-                f"sort_spec column {col!r} must contain finite real numbers "
-                f"on buy-candidate rows; invalid examples: {bad_rows}"
-            )
+        _validate_sort_values(df, col, validated_candidate_mask)
 
 
 def _issue(*, severity: str, code: str, message: str) -> dict[str, str]:

@@ -1,12 +1,111 @@
-"""Small deterministic stock-local feature kernels."""
+"""Small deterministic feature kernels and typed batch-kernel adapters."""
 from __future__ import annotations
 
-from typing import Mapping
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+import hashlib
 
 import numpy as np
 
 from core.array_ops import rolling_by_offsets, shift_by_offsets
 from ..exceptions import ContractError
+
+
+@dataclass(frozen=True, slots=True)
+class ArrayBatchKernel:
+    """Typed multi-output kernel evaluated once per compiled-plan execution."""
+
+    kernel_id: str
+    inputs: tuple[object, ...]
+    output_names: tuple[str, ...]
+    executor: Callable[[Mapping[str, np.ndarray], object], Mapping[str, object]]
+    source_hash: str = ""
+
+    def __post_init__(self) -> None:
+        kernel_id = str(self.kernel_id or "").strip()
+        inputs = tuple(self.inputs)
+        outputs = tuple(str(name).strip() for name in self.output_names if str(name).strip())
+        if not kernel_id or not outputs or len(set(outputs)) != len(outputs):
+            raise ContractError("array batch kernel id and unique outputs are required")
+        if not callable(self.executor):
+            raise ContractError("array batch kernel executor must be callable")
+        source_hash = str(self.source_hash or "").strip()
+        if not source_hash:
+            source_hash = hashlib.sha256(
+                repr((kernel_id, outputs, getattr(self.executor, "__code__", None))).encode("utf-8")
+            ).hexdigest()
+        object.__setattr__(self, "kernel_id", kernel_id)
+        object.__setattr__(self, "inputs", inputs)
+        object.__setattr__(self, "output_names", outputs)
+        object.__setattr__(self, "source_hash", source_hash)
+
+    def execute_batch(
+        self,
+        values: Mapping[str, np.ndarray],
+        row_space: object,
+    ) -> Mapping[str, object]:
+        built = self.executor(values, row_space)
+        if not isinstance(built, Mapping):
+            raise ContractError(f"array batch kernel {self.kernel_id} must return a mapping")
+        names = tuple(str(name) for name in built)
+        if names != self.output_names:
+            raise ContractError(
+                f"array batch kernel {self.kernel_id} returned columns {names}; "
+                f"expected {self.output_names}"
+            )
+        return built
+
+
+class ArrayPanelView:
+    """Minimal read-only panel view used by loading-boundary kernel adapters."""
+
+    __slots__ = ("_values", "_row_space")
+
+    def __init__(self, values: Mapping[str, np.ndarray], row_space: object) -> None:
+        self._values = values
+        self._row_space = row_space
+
+    @property
+    def row_count(self) -> int:
+        return int(getattr(self._row_space, "n_rows"))
+
+    @property
+    def stock_id_by_row(self) -> np.ndarray:
+        return np.asarray(getattr(self._row_space, "asset_id_by_row"))
+
+    @property
+    def date_id_by_row(self) -> np.ndarray:
+        return np.asarray(getattr(self._row_space, "date_id_by_row"))
+
+    @property
+    def column_names(self) -> tuple[str, ...]:
+        return tuple(str(name) for name in self._values)
+
+    @property
+    def universe_eligible(self) -> np.ndarray | None:
+        value = getattr(self._row_space, "eligibility_mask", None)
+        if value is None:
+            value = getattr(self._row_space, "universe_mask", None)
+        return None if value is None else np.asarray(value)
+
+    def column(self, name: str) -> np.ndarray:
+        try:
+            return np.asarray(self._values[name])
+        except KeyError as exc:
+            raise ContractError(f"array panel view is missing column {name!r}") from exc
+
+    def stock_slice(self, stock_id: int) -> slice:
+        offsets = np.asarray(getattr(self._row_space, "asset_offsets"))
+        if stock_id < 0 or stock_id + 1 >= len(offsets):
+            raise IndexError(f"stock_id out of range: {stock_id}")
+        return slice(int(offsets[stock_id]), int(offsets[stock_id + 1]))
+
+    def date_rows(self, date_id: int) -> np.ndarray:
+        offsets = np.asarray(getattr(self._row_space, "date_offsets"))
+        rows = np.asarray(getattr(self._row_space, "rows_by_date"))
+        if date_id < 0 or date_id + 1 >= len(offsets):
+            raise IndexError(f"date_id out of range: {date_id}")
+        return rows[int(offsets[date_id]) : int(offsets[date_id + 1])]
 
 
 def _one_input(values: Mapping[str, np.ndarray]) -> np.ndarray:
@@ -166,4 +265,9 @@ SUPPORTED_STANDARD_OPERATIONS = frozenset(
     }
 )
 
-__all__ = ["SUPPORTED_STANDARD_OPERATIONS", "execute_standard_kernel"]
+__all__ = [
+    "ArrayBatchKernel",
+    "ArrayPanelView",
+    "SUPPORTED_STANDARD_OPERATIONS",
+    "execute_standard_kernel",
+]

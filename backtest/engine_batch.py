@@ -38,6 +38,14 @@ def _memory_safe_kernel_threads(*args, **kwargs):
     return _parallel_support_function("_memory_safe_kernel_threads")(*args, **kwargs)
 
 
+def _resolve_parallel_execution_plan(*args, **kwargs):
+    return _parallel_support_function("_resolve_parallel_execution_plan")(*args, **kwargs)
+
+
+def _reserve_parallel_execution_plan(*args, **kwargs):
+    return _parallel_support_function("_reserve_parallel_execution_plan")(*args, **kwargs)
+
+
 def _merge_stock_feature_partition_results(*args, **kwargs):
     return _parallel_support_function("_merge_stock_feature_partition_results")(*args, **kwargs)
 
@@ -144,6 +152,37 @@ def _validate_panel_context(ctx):
         raise ConfigurationError(
             "run context strategy must be the strategy owned by strategy_descriptor"
         )
+    plan = getattr(descriptor, "plan", None)
+    if plan is None:
+        raise ConfigurationError(
+            "panel batch execution requires the descriptor-owned strategy plan"
+        )
+    if str(getattr(plan, "execution_mode", "")).strip().casefold() != "panel":
+        raise ConfigurationError(
+            "panel batch execution requires strategy plan execution_mode='panel'"
+        )
+    shared_plan = getattr(plan, "shared_plan", None)
+    if shared_plan is None:
+        raise ConfigurationError(
+            "panel batch execution requires the descriptor-owned shared strategy plan"
+        )
+    if str(getattr(shared_plan, "execution_mode", "")).strip().casefold() != "panel":
+        raise ConfigurationError(
+            "panel batch execution requires shared strategy plan execution_mode='panel'"
+        )
+    context_plan = getattr(ctx, "strategy_plan", None)
+    if context_plan is not None and context_plan is not plan:
+        raise ConfigurationError(
+            "panel batch execution requires context.strategy_plan to match descriptor.plan"
+        )
+    feature_plan = getattr(shared_plan, "feature_plan", None)
+    if (
+        not bool(getattr(plan, "author_hook_compatibility", False))
+        and (feature_plan is None or not callable(getattr(feature_plan, "execute", None)))
+    ):
+        raise ConfigurationError(
+            "panel batch execution requires a compiled shared feature plan"
+        )
     missing_hooks = [
         name
         for name in ("compute_features", "compute_signals")
@@ -153,8 +192,6 @@ def _validate_panel_context(ctx):
         raise ConfigurationError(
             "panel batch execution requires callable hooks: " + ", ".join(missing_hooks)
         )
-    if getattr(descriptor, "plan", None) is None:
-        raise ConfigurationError("panel batch execution requires a compiled StrategyPlan")
     return descriptor, strategy
 
 
@@ -208,32 +245,24 @@ def run_backtest_all_stocks(
         profile_timing=profile_timing,
         timings=timings,
     )
-    if getattr(ctx, "execution_cache", None) is not None:
-        from .engine_batch_cache import build_execution_cache_context, restore_cached_batch
+    execution_cache = getattr(ctx, "execution_cache", None)
+    node_cache_identity = None
+    # The resident host supplies the node-capable cache.  Direct legacy
+    # callers (including the offline curve smoke) do not, so avoid importing
+    # the compatibility cache module on that path while preserving the
+    # production identity builder whenever the capability is present.
+    if execution_cache is not None and callable(
+        getattr(execution_cache, "get_or_compute_node", None)
+    ):
+        from .engine_batch_cache import build_node_cache_identity
 
-        cache_context = build_execution_cache_context(
+        node_cache_identity = build_node_cache_identity(
             ctx,
             panel=panel,
             start_date=start_read,
             end_date=end_read,
-            descriptor=descriptor,
-            spec=spec,
             sidecar_payload=stock_industry_map,
         )
-        cached_batch = restore_cached_batch(
-            cache_context,
-            panel=panel,
-            descriptor=descriptor,
-            strategy=strategy,
-            spec=spec,
-            profile_timing=profile_timing,
-            timings=timings,
-            resolved_window=resolved_window,
-        )
-        if cached_batch is not None:
-            return cached_batch
-    else:
-        cache_context = None
     column_store, buy_raw, sell_raw, feature_names = _execute_panel_plan(
         panel=panel,
         panel_frame=panel_frame,
@@ -243,19 +272,10 @@ def run_backtest_all_stocks(
         cfg=cfg,
         profile_timing=profile_timing,
         timings=timings,
-        partition_worker=_execute_stock_feature_partition,
+        execution_cache=execution_cache,
+        node_cache_identity=node_cache_identity,
+        runtime_resources=getattr(ctx, "runtime_resources", None),
     )
-    if cache_context is not None:
-        from .engine_batch_cache import publish_execution_cache
-
-        publish_execution_cache(
-            cache_context,
-            panel=panel,
-            column_store=column_store,
-            feature_names=feature_names,
-            buy_raw=buy_raw,
-            sell_raw=sell_raw,
-        )
     return BatchBacktestResult(
         summaries=[],
         price_panel=panel,

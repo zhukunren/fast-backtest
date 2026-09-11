@@ -6,7 +6,7 @@
   },
   "source": {
     "file": "strategy.py",
-    "sha256": "7f13e433114426eaaa3864f1624d82827834645badc6be99fcf145ccf0553825"
+    "sha256": "67750de27ee90ec857da22c1bf33c0d217adcf89e01945b59bdaeb72d37e8af6"
   },
   "profile": {
     "title": "趋势回撤再入场",

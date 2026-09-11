@@ -11,11 +11,21 @@ if __package__ in {None, ""}:
     _ROOT = Path(__file__).resolve().parents[1]
     if str(_ROOT) not in sys.path:
         sys.path.insert(0, str(_ROOT))
-    from tools.rewrite_acceptance_capture import capture_offline_report, capture_owner_report
+    from tools.rewrite_acceptance_capture import (
+        WEB_CASES,
+        capture_offline_report,
+        capture_owner_report,
+        capture_web_protocol_pair,
+    )
     from tools.rewrite_acceptance_compare import compare_reports
     from tools.rewrite_acceptance_projection import financial_digest_from_result  # noqa: F401
 else:
-    from .rewrite_acceptance_capture import capture_offline_report, capture_owner_report
+    from .rewrite_acceptance_capture import (
+        WEB_CASES,
+        capture_offline_report,
+        capture_owner_report,
+        capture_web_protocol_pair,
+    )
     from .rewrite_acceptance_compare import compare_reports
     from .rewrite_acceptance_projection import financial_digest_from_result  # noqa: F401
 
@@ -51,6 +61,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--baseline", type=Path, default=None)
     parser.add_argument("--candidate", type=Path, default=None)
+    parser.add_argument("--web-protocol", type=Path, default=None)
+    parser.add_argument("--baseline-root", type=Path, default=None)
+    parser.add_argument("--candidate-root", type=Path, default=None)
+    parser.add_argument("--owners", nargs="*", default=None)
+    parser.add_argument("--cases", nargs="+", choices=WEB_CASES, default=None)
+    parser.add_argument("--financial-only", action="store_true")
     parser.add_argument(
         "--capture-offline",
         action="store_true",
@@ -70,6 +86,30 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
+        if args.web_protocol is not None:
+            if args.baseline_root is None or args.candidate_root is None:
+                parser.error("--web-protocol requires --baseline-root and --candidate-root")
+            if args.json_out is None:
+                parser.error("--web-protocol requires --json-out")
+            report = capture_web_protocol_pair(
+                args.json_out,
+                protocol_path=args.web_protocol,
+                baseline_root=args.baseline_root,
+                candidate_root=args.candidate_root,
+                requested_owners=args.owners,
+                cases=tuple(args.cases or ("warm",)),
+                paired_runs=int(args.paired_runs),
+                financial_only=bool(args.financial_only),
+            )
+            comparison = report.get("comparison", {})
+            print(
+                f"[{report['status']}] web27 rewrite_acceptance "
+                f"owners={len(report.get('selected_owner_ids', ())) } "
+                f"cases={','.join(report.get('cases', ())) }"
+            )
+            for finding in comparison.get("findings", ()) if isinstance(comparison, Mapping) else ():
+                print(json.dumps(finding, ensure_ascii=True, sort_keys=True))
+            return 0 if report["status"] == "PASS" else (2 if report["status"] == "INCONCLUSIVE" else 1)
         if args.capture_offline:
             if args.json_out is None:
                 parser.error("--capture-offline requires --json-out")

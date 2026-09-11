@@ -81,6 +81,36 @@ def _get_attr_chain(node: ast.AST) -> str:
     return ".".join(reversed(parts))
 
 
+def _validate_security_node(node: ast.AST) -> None:
+    if isinstance(node, ast.Name):
+        if node.id in _BANNED_NAME_IDS or node.id.startswith("__"):
+            raise ValueError(f"strategy_unsafe_name: {node.id}")
+        return
+    if isinstance(node, ast.Attribute):
+        if node.attr in _BANNED_ATTR_NAMES or node.attr.startswith("__"):
+            raise ValueError(f"strategy_unsafe_attr: {node.attr}")
+        return
+    if isinstance(node, ast.Import):
+        for alias in node.names:
+            root = alias.name.split(".", 1)[0]
+            if root in _BANNED_IMPORT_ROOTS:
+                raise ValueError(f"strategy_unsafe_import: {alias.name}")
+        return
+    if isinstance(node, ast.ImportFrom):
+        module_name = str(node.module or "")
+        root = module_name.split(".", 1)[0] if module_name else ""
+        if root in _BANNED_IMPORT_ROOTS:
+            raise ValueError(f"strategy_unsafe_import: {module_name}")
+        return
+    if isinstance(node, ast.Call):
+        if isinstance(node.func, ast.Name) and node.func.id in _BANNED_CALL_NAMES:
+            raise ValueError(f"strategy_unsafe_call: {node.func.id}")
+        if isinstance(node.func, ast.Attribute):
+            chain = _get_attr_chain(node.func)
+            if chain in _BANNED_ATTR_CALLS:
+                raise ValueError(f"strategy_unsafe_call: {chain}")
+
+
 def validate_strategy_code_security(code: str, *, source: str = "<strategy>") -> None:
     """Reject common dangerous constructs in trusted code without claiming isolation."""
     try:
@@ -89,30 +119,7 @@ def validate_strategy_code_security(code: str, *, source: str = "<strategy>") ->
         raise ValueError(f"strategy_syntax_invalid: {source}: {exc}") from None
 
     for node in ast.walk(tree):
-        if isinstance(node, ast.Name):
-            if node.id in _BANNED_NAME_IDS or node.id.startswith("__"):
-                raise ValueError(f"strategy_unsafe_name: {node.id}")
-        elif isinstance(node, ast.Attribute):
-            if node.attr in _BANNED_ATTR_NAMES or node.attr.startswith("__"):
-                raise ValueError(f"strategy_unsafe_attr: {node.attr}")
-        elif isinstance(node, ast.Import):
-            for alias in node.names:
-                root = alias.name.split(".", 1)[0]
-                if root in _BANNED_IMPORT_ROOTS:
-                    raise ValueError(f"strategy_unsafe_import: {alias.name}")
-        elif isinstance(node, ast.ImportFrom):
-            module_name = str(node.module or "")
-            root = module_name.split(".", 1)[0] if module_name else ""
-            if root in _BANNED_IMPORT_ROOTS:
-                raise ValueError(f"strategy_unsafe_import: {module_name}")
-        elif isinstance(node, ast.Call):
-            if isinstance(node.func, ast.Name):
-                if node.func.id in _BANNED_CALL_NAMES:
-                    raise ValueError(f"strategy_unsafe_call: {node.func.id}")
-            elif isinstance(node.func, ast.Attribute):
-                chain = _get_attr_chain(node.func)
-                if chain in _BANNED_ATTR_CALLS:
-                    raise ValueError(f"strategy_unsafe_call: {chain}")
+        _validate_security_node(node)
 
 
 def validate_strategy_path_security(path: Path) -> None:

@@ -1,5 +1,6 @@
 """Codex longitudinal paper experiment: causal trend-quality breakout search."""
 from __future__ import annotations
+from strategies.api import build_shared_panel_feature_graph
 
 import numpy as np
 import pandas as pd
@@ -425,6 +426,7 @@ def build_board_time_ok(board_code: str) -> pd.DataFrame:
 
 
 class Strategy(BaseStrategy):
+    USE_SHARED_FEATURE_PLAN = True
     STRATEGY_META = STRATEGY_META
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
@@ -442,3 +444,12 @@ class Strategy(BaseStrategy):
 
     build_time_ok = staticmethod(build_time_ok)
     build_board_time_ok = staticmethod(build_board_time_ok)
+
+
+FEATURE_GRAPH = build_shared_panel_feature_graph(
+    Strategy,
+    graph_id="strategy_library.generated.codex_paper_2021_2025_target_search",
+    input_names=("open", "high", "low", "close", "volume"),
+    output_names=("ret_1", "mom_5", "mom_20", "mom_60", "mom_120", "ma_10", "ma_20", "ma_60", "prev_high_60", "prev_high_120", "prev_high_20", "prev_low_20", "prev_close", "prior_5_return", "prior_20_return", "prior_20_max_ret_1", "volume_ma_20", "volatility_20", "volume_ratio", "breakout_ratio", "breakout_120_ratio", "drawdown_from_prev_high_20", "base_width_20", "gap_return", "close_location", "trend_spread", "mf_momentum_quality", "mf_acceleration", "mf_volatility", "mf_above_ma60", "mf_positive_mom20", "mf_ret_1", "mf_ret_20", "mf_close_location", "mf_reversal_cluster_candidate"),
+)
+Strategy.FEATURE_GRAPH = FEATURE_GRAPH

@@ -15,11 +15,22 @@ from .row_space import RowSpace
 from .stores import BaseColumnStore, BaseRef, FeatureRef, FeatureStore, LabelRef, LabelStore
 from .universe import StaticSnapshotUniverseProvider, UniverseMask
 from .cross_section import NeutralizationResult, bucketize, neutralize, rank_average, winsorize, zscore
-from .features import CustomKernel, FeatureGraph, FeatureNodeSpec
+from .features import (
+    ArrayBatchKernel,
+    ArrayPanelView,
+    CustomKernel,
+    FeatureGraph,
+    FeatureNodeSpec,
+    ParamRef,
+    collect_parameter_dependencies,
+    resolve_parameter_refs,
+)
 from .labels import HorizonMap, LabelCompiler, LabelGraph, LabelNodeSpec, TradingCalendar
 from .planning import CompiledFeaturePlan, FeatureCompiler, MemoryPlan
 
 __all__ = [
+    "ArrayBatchKernel",
+    "ArrayPanelView",
     "BaseColumnStore",
     "BaseRef",
     "CompiledFeaturePlan",
@@ -41,6 +52,7 @@ __all__ = [
     "MemoryPlan",
     "NeutralizationResult",
     "OwnershipError",
+    "ParamRef",
     "QuantRuntimeError",
     "RowSpace",
     "RunContract",
@@ -49,7 +61,9 @@ __all__ = [
     "UniverseEvidence",
     "UniverseMask",
     "bucketize",
+    "collect_parameter_dependencies",
     "neutralize",
+    "resolve_parameter_refs",
     "rank_average",
     "winsorize",
     "zscore",

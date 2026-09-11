@@ -1,0 +1,308 @@
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+import threading
+import time
+from types import SimpleNamespace
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from core.caching.plan_cache import ExecutionCache
+from quant_runtime.features import CustomKernel, FeatureGraph, ParamRef
+from quant_runtime.planning import FeatureCompiler
+from quant_runtime.row_space import RowSpace
+from quant_runtime.stores import BaseColumnStore, BaseRef, FeatureRef
+from quant_runtime.planning import NodeCacheKey
+
+
+pytestmark = pytest.mark.unit
+
+
+def _node_cache_identity(tag: str = "a") -> dict[str, object]:
+    digest = (tag * 64)[:64]
+    return {
+        "snapshot_identity": {
+            "dataset_id": f"dataset-{tag}",
+            "content_sha256": digest,
+            "manifest_sha256": digest,
+            "semantic_fingerprint": digest,
+            "source_config_hash": digest,
+            "pit_identity": f"pit-{tag}",
+            "sidecar_hash": digest,
+            "row_space_hash": f"rows-{tag}",
+        },
+        "row_space_identity": f"rows-{tag}",
+        "window": {"start_date": "2024-01-01", "end_date": "2024-01-10"},
+    }
+
+
+def _feature_base_store() -> BaseColumnStore:
+    frame = pd.DataFrame(
+        {
+            "stock_code": ["A", "A", "A", "B", "B", "B"],
+            "trade_date": pd.to_datetime(
+                [
+                    "2024-01-01",
+                    "2024-01-02",
+                    "2024-01-03",
+                    "2024-01-01",
+                    "2024-01-02",
+                    "2024-01-03",
+                ]
+            ),
+            "close": [1.0, 2.0, 3.0, 2.0, 4.0, 8.0],
+        }
+    )
+    row_space = RowSpace.from_frame(frame)
+    store = BaseColumnStore(row_space)
+    store.register(BaseRef("close"), frame["close"].to_numpy())
+    return store.seal()
+
+
+def _parameterized_plan():
+    close = BaseRef("close")
+    graph = FeatureGraph()
+    rolling = graph.add(
+        "rolling_mean",
+        (close,),
+        output_name="rolling",
+        node_id="rolling",
+        params={
+            "window": ParamRef("window"),
+            "min_periods": ParamRef("window"),
+        },
+        lookback=2,
+        warmup=2,
+    )
+    threshold = graph.add(
+        "greater_than_scalar",
+        (rolling,),
+        output_name="threshold",
+        node_id="threshold",
+        params={"threshold": ParamRef("threshold")},
+    )
+    unrelated = graph.add(
+        "add_scalar",
+        (close,),
+        output_name="unrelated",
+        node_id="unrelated",
+        params={"scalar": ParamRef("unrelated")},
+    )
+    return FeatureCompiler().compile(graph), (rolling, threshold, unrelated)
+
+
+def _opaque_kernel(values, _row_space):
+    return next(iter(values.values()))
+
+
+def _node_key() -> NodeCacheKey:
+    value = "a" * 64
+    return NodeCacheKey(
+        snapshot_identity={
+            "dataset_id": "dataset-a",
+            "content_sha256": value,
+            "manifest_sha256": value,
+            "semantic_fingerprint": value,
+            "source_config_hash": value,
+            "pit_identity": "pit-a",
+            "sidecar_hash": value,
+            "row_space_hash": value,
+        },
+        row_space_identity="rows-a",
+        window={"lookback": 0, "warmup": 0},
+        operation_id="identity",
+        operation_version="1",
+        parameter_digest=value,
+        source_closure_sha256=value,
+        upstream_key_digests=(),
+        numeric_semantics={"dtype": "float64"},
+        output_schema={"node_id": "node-a", "row_space": "panel-v1"},
+    )
+
+
+def test_execution_cache_single_flights_pure_node_and_invalidates_by_digest() -> None:
+    cache = ExecutionCache(max_node_entries=2)
+    key = _node_key()
+    calls = 0
+
+    def factory():
+        nonlocal calls
+        calls += 1
+        time.sleep(0.02)
+        return {"values": np.arange(3.0)}
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        values = list(pool.map(lambda _item: cache.get_or_compute_node(key, factory), range(4)))
+
+    assert calls == 1
+    assert all(value["values"].flags.writeable is False for value in values)
+    assert cache.stats()["node_entries"] == 1
+    assert cache.invalidate_nodes((key.digest,)) == (key.digest,)
+    assert cache.get_node(key) is None
+
+
+def test_execution_cache_rejects_bare_digest_keys() -> None:
+    cache = ExecutionCache()
+    with pytest.raises(TypeError, match="complete NodeCacheKey contract"):
+        cache.get_node(SimpleNamespace(digest="a" * 64))
+
+
+def test_execution_cache_does_not_publish_a_result_invalidated_in_flight() -> None:
+    cache = ExecutionCache(max_node_entries=2)
+    key = _node_key()
+    first_started = threading.Event()
+    release_first = threading.Event()
+    second_started = threading.Event()
+    calls = 0
+
+    def factory():
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            first_started.set()
+            assert release_first.wait(timeout=5)
+            return {"values": np.array([1.0])}
+        second_started.set()
+        return {"values": np.array([2.0])}
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(cache.get_or_compute_node, key, factory)
+        assert first_started.wait(timeout=5)
+        assert cache.invalidate_nodes(key.digest) == (key.digest,)
+        second = pool.submit(cache.get_or_compute_node, key, factory)
+        assert second_started.wait(timeout=5)
+        release_first.set()
+        assert first.result(timeout=5)["values"].tolist() == [1.0]
+        assert second.result(timeout=5)["values"].tolist() == [2.0]
+
+    stored = cache.get_node(key)
+    assert stored is not None
+    assert stored["values"].tolist() == [2.0]
+
+
+def test_compiled_plan_reuses_real_dependencies_and_keeps_exact_results() -> None:
+    plan, refs = _parameterized_plan()
+    base = _feature_base_store()
+    cache = ExecutionCache(max_node_entries=16)
+    identity = _node_cache_identity()
+    first_parameters = {"window": 2, "threshold": 2.5, "unrelated": 1.0}
+
+    first = plan.execute(
+        base,
+        parameters=first_parameters,
+        node_cache=cache,
+        node_cache_identity=identity,
+    )
+    first_stats = cache.stats()
+    assert first_stats["node_computations"] == 3
+    assert first_stats["node_misses"] == 3
+
+    plan.execute(
+        base,
+        parameters=first_parameters,
+        node_cache=cache,
+        node_cache_identity=identity,
+    )
+    warm_stats = cache.stats()
+    assert warm_stats["node_computations"] == 3
+    assert warm_stats["node_hits"] == 3
+    assert warm_stats["node_hit_bytes"] > 0
+
+    threshold_edit = plan.execute(
+        base,
+        parameters={"window": 2, "threshold": 3.5, "unrelated": 1.0},
+        node_cache=cache,
+        node_cache_identity=identity,
+    )
+    edit_stats = cache.stats()
+    assert edit_stats["node_computations"] == 4
+    assert edit_stats["node_hits"] == 5
+
+    window_edit = plan.execute(
+        base,
+        parameters={"window": 3, "threshold": 3.5, "unrelated": 1.0},
+        node_cache=cache,
+        node_cache_identity=identity,
+    )
+    window_stats = cache.stats()
+    assert window_stats["node_computations"] == 6
+    assert window_stats["node_hits"] == 6
+
+    unrelated_edit = plan.execute(
+        base,
+        parameters={"window": 3, "threshold": 3.5, "unrelated": 2.0},
+        node_cache=cache,
+        node_cache_identity=identity,
+    )
+    final_stats = cache.stats()
+    assert final_stats["node_computations"] == 7
+    assert final_stats["node_hits"] == 8
+
+    uncached = plan.execute(base, parameters=first_parameters)
+    for ref in refs:
+        np.testing.assert_allclose(
+            first.get(ref),
+            uncached.get(ref),
+            equal_nan=True,
+        )
+    for ref in refs:
+        np.testing.assert_allclose(
+            threshold_edit.get(ref),
+            plan.execute(
+                base,
+                parameters={"window": 2, "threshold": 3.5, "unrelated": 1.0},
+            ).get(ref),
+            equal_nan=True,
+        )
+    assert window_edit.get(refs[0]).shape == unrelated_edit.get(refs[0]).shape
+    assert cache.stats()["node_miss_reasons"]["cache_lookup"] == 7
+
+
+def test_compiled_plan_changes_input_identity_and_skips_opaque_kernel() -> None:
+    plan, refs = _parameterized_plan()
+    base = _feature_base_store()
+    cache = ExecutionCache(max_node_entries=16)
+    plan.execute(
+        base,
+        parameters={"window": 2, "threshold": 2.5, "unrelated": 1.0},
+        node_cache=cache,
+        node_cache_identity=_node_cache_identity("a"),
+    )
+    before = cache.stats()["node_computations"]
+    plan.execute(
+        base,
+        parameters={"window": 2, "threshold": 2.5, "unrelated": 1.0},
+        node_cache=cache,
+        node_cache_identity=_node_cache_identity("b"),
+    )
+    assert cache.stats()["node_computations"] == before + 3
+    assert refs[0].name == "rolling"
+
+    graph = FeatureGraph()
+    close = BaseRef("close")
+    opaque = CustomKernel(
+        "opaque",
+        _opaque_kernel,
+        (close,),
+        FeatureRef("opaque", node_id="opaque"),
+    )
+    object.__setattr__(opaque, "source_hash", "")
+    output = graph.add(
+        "identity",
+        (close,),
+        output_name="opaque",
+        node_id="opaque",
+        custom_kernel=opaque,
+    )
+    opaque_plan = FeatureCompiler().compile(graph)
+    opaque_result = opaque_plan.execute(
+        base,
+        node_cache=cache,
+        node_cache_identity=_node_cache_identity(),
+    )
+    assert opaque_result.get(output).shape == (base.row_space.n_rows,)
+    opaque_stats = cache.stats()
+    assert opaque_stats["node_miss_reasons"]["opaque_kernel"] == 1
+    assert opaque_stats["node_entries"] == 6

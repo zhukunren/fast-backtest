@@ -105,6 +105,27 @@ FEATURE_GRAPH = make_compression_feature_graph(
     kernel_id="codex_2021_now_post_burst_native_features",
 )
 
+PLAN_OUTPUT_BOUNDARIES = {
+    "feature": (
+        "amount_floor",
+        "participation",
+        "daily_move",
+        "session_location",
+        "envelope",
+        "quietness",
+        "prior_top",
+        "market_breadth_delta",
+        "market_volume",
+        "market_breadth10",
+        "market_gap5",
+        "market_return10",
+        "market_close",
+        "market_gap20",
+        "market_breadth3",
+        "market_deep_down",
+    ),
+}
+
 
 def _lagged_mean(frame: pd.DataFrame, column: str, span: int) -> pd.Series:
     lagged = frame.groupby("stock_code", sort=False)[column].shift(1)
@@ -294,6 +315,8 @@ def build_board_time_ok(board_code: str) -> pd.DataFrame:
 class Strategy(BaseStrategy):
     STRATEGY_META = STRATEGY_META
     FEATURE_GRAPH = FEATURE_GRAPH
+    PLAN_OUTPUT_BOUNDARIES = PLAN_OUTPUT_BOUNDARIES
+    USE_SHARED_FEATURE_PLAN = True
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
     STRATEGY_LIMITS = STRATEGY_LIMITS

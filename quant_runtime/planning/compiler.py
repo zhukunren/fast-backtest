@@ -1,16 +1,31 @@
 """Feature graph validation, topological ordering and CSE."""
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 from core.research_identity import stable_hash
 from core.array_ops import topological_order
 
 from ..exceptions import CausalityError, ContractError
-from ..features.graph import FeatureGraph, FeatureNodeSpec
-from ..features.kernels import SUPPORTED_STANDARD_OPERATIONS
+from ..features.graph import (
+    FeatureGraph,
+    FeatureNodeSpec,
+    collect_parameter_dependencies,
+    resolve_parameter_refs,
+    node_to_dict,
+)
+from ..features.kernels import ArrayBatchKernel, SUPPORTED_STANDARD_OPERATIONS
 from ..stores import BaseRef, FeatureRef, LabelRef
 from .execution_plan import CompiledFeaturePlan
+from .fusion import build_fusion_blocks
 from .memory_plan import MemoryPlan
+
+
+def _is_batch_kernel(kernel: object | None) -> bool:
+    return isinstance(kernel, ArrayBatchKernel) or callable(
+        getattr(kernel, "execute_batch", None)
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,9 +34,18 @@ class FeatureCompiler:
 
     schema_version: str = "feature-compiler-v1"
 
-    def compile(self, graph: FeatureGraph) -> CompiledFeaturePlan:
+    def compile(
+        self,
+        graph: FeatureGraph,
+        *,
+        parameters: Mapping[str, Any] | None = None,
+        parameter_values: Mapping[str, Any] | None = None,
+    ) -> CompiledFeaturePlan:
         if not isinstance(graph, FeatureGraph):
             raise TypeError("FeatureCompiler.compile expects FeatureGraph")
+        if parameters is not None and parameter_values is not None:
+            raise TypeError("pass only one of parameters or parameter_values")
+        resolved_values = parameters if parameters is not None else parameter_values
         nodes = tuple(graph.nodes)
         by_id = {node.node_id: node for node in nodes}
         dependencies: dict[str, set[str]] = {node.node_id: set() for node in nodes}
@@ -49,6 +73,7 @@ class FeatureCompiler:
         aliases: dict[FeatureRef, FeatureRef] = {}
         fingerprints: dict[tuple[object, ...], FeatureRef] = {}
         canonical_nodes: list[FeatureNodeSpec] = []
+        parameter_dependencies: dict[str, tuple[str, ...]] = {}
         for node in ordered:
             resolved_inputs = tuple(aliases.get(ref, ref) for ref in node.inputs)
             if resolved_inputs != node.inputs:
@@ -68,37 +93,76 @@ class FeatureCompiler:
                     deterministic=node.deterministic,
                     kernel_schema_version=node.kernel_schema_version,
                     custom_kernel=node.custom_kernel,
+                    row_space=node.row_space,
+                    tie_policy=node.tie_policy,
+                    reduction=node.reduction,
+                    observation_time=node.observation_time,
+                    pure=node.pure,
+                    scratch_bytes_per_row=node.scratch_bytes_per_row,
+                    export=node.export,
+                    output_stage=node.output_stage,
                 )
+            dependencies_for_node = collect_parameter_dependencies(node.params)
+            if resolved_values is not None and dependencies_for_node:
+                node = node.with_params(
+                    resolve_parameter_refs(
+                        node.params,
+                        resolved_values,
+                        path=f"{node.node_id}.params",
+                    )
+                )
+            parameter_dependencies[node.node_id] = dependencies_for_node
             fingerprint = node.fingerprint()
+            # A multi-output batch kernel uses one invocation to produce
+            # several named arrays.  Its individual output nodes must stay
+            # addressable so execution can register every output while the
+            # plan executor still shares the batch result by kernel identity.
+            if _is_batch_kernel(node.custom_kernel):
+                fingerprint = (*fingerprint, node.output.name)
             canonical = fingerprints.get(fingerprint)
             if canonical is not None:
                 aliases[node.output] = canonical
                 continue
             fingerprints[fingerprint] = node.output
             canonical_nodes.append(node)
-        serializable = [
-            {
-                "node_id": node.node_id,
-                "operation_id": node.operation_id,
-                "inputs": [
-                    (type(ref).__name__, ref.name, getattr(ref, "node_id", ""))
-                    for ref in node.inputs
-                ],
-                "output": (node.output.name, node.output.node_id),
-                "params": node.params,
-                "scope": node.scope,
-                "lookback": node.lookback,
-                "warmup": node.warmup,
-                "kernel_source_hash": getattr(node.custom_kernel, "source_hash", ""),
-            }
-            for node in canonical_nodes
-        ]
+        serializable = [node_to_dict(node) for node in canonical_nodes]
+        memory_plan = MemoryPlan.from_nodes(
+            tuple(canonical_nodes),
+            aliases=aliases,
+            retained_outputs=(
+                node.output.name
+                for node in canonical_nodes
+                if node.export
+            ),
+        )
+        fusion_blocks = build_fusion_blocks(
+            tuple(canonical_nodes),
+            use_counts=memory_plan.use_counts,
+            aliases=aliases,
+        )
         return CompiledFeaturePlan(
             nodes=tuple(canonical_nodes),
             aliases=aliases,
-            memory_plan=MemoryPlan.from_nodes(tuple(canonical_nodes)),
+            memory_plan=memory_plan,
             graph_hash=stable_hash({"schema_version": self.schema_version, "nodes": serializable}),
+            parameter_dependencies=parameter_dependencies,
+            fusion_blocks=tuple(fusion_blocks),
         )
+
+    def explain(
+        self,
+        graph: FeatureGraph,
+        *,
+        parameters: Mapping[str, Any] | None = None,
+        parameter_values: Mapping[str, Any] | None = None,
+    ) -> dict[str, object]:
+        """Compile and return the stable plan explanation in one call."""
+
+        return self.compile(
+            graph,
+            parameters=parameters,
+            parameter_values=parameter_values,
+        ).explain()
 
 
 __all__ = ["FeatureCompiler"]

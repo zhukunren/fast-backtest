@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import inspect
 from typing import Any
-
 
 def _load_run_application_deps() -> tuple[
     Callable[..., Any],
@@ -45,11 +45,22 @@ def run_application() -> int:
             read_session_meta_status,
             read_session_meta_reason,
         ) = _load_run_application_deps()
-        outcome = run_backtest_session(
-            get_config(),
-            raw_print=raw_print,
-            print_summary=True,
-        )
+        session_kwargs: dict[str, Any] = {
+            "raw_print": raw_print,
+            "print_summary": True,
+        }
+        try:
+            parameters = inspect.signature(run_backtest_session).parameters
+        except (TypeError, ValueError):
+            parameters = {}
+        if "runtime_host" in parameters or any(
+            parameter.kind == inspect.Parameter.VAR_KEYWORD
+            for parameter in parameters.values()
+        ):
+            from .runtime_service import get_runtime_host
+
+            session_kwargs["runtime_host"] = get_runtime_host()
+        outcome = run_backtest_session(get_config(), **session_kwargs)
     except Exception as exc:
         if not error_emitted:
             raw_print(f"[ERROR] 回测启动或执行失败: {type(exc).__name__}: {exc}")

@@ -22,13 +22,22 @@ from .runtime import RuntimeContext
 from .session_metadata import write_failed_metadata
 
 
-def _build_runtime_layout(cfg: AppConfig, *, run_id: str) -> tuple[Path, Path, Path]:
-    output_root = Path(cfg.paths.signal_data).parent
-    run_meta_dir = output_root / "run_meta"
+def _build_runtime_layout(
+    cfg: AppConfig,
+    *,
+    run_id: str,
+    output_root: str | Path | None = None,
+) -> tuple[Path, Path, Path]:
+    resolved_output_root = (
+        Path(output_root).expanduser().resolve()
+        if output_root is not None
+        else Path(cfg.paths.signal_data).parent
+    )
+    run_meta_dir = resolved_output_root / "run_meta"
     # Run logs are evidence and must not share the retention-managed
     # operational log namespace.
     log_path = run_meta_dir / f"backtest_{run_id}.log"
-    return output_root, run_meta_dir, log_path
+    return resolved_output_root, run_meta_dir, log_path
 
 
 def _emit_config_validation_messages(ctx: RuntimeContext, *, warnings: list[str], errors: list[str]) -> None:
@@ -123,14 +132,20 @@ class RuntimeBootstrapService:
         *,
         raw_print,
         warn_collector: WarningCollector,
+        run_id: str | None = None,
+        output_root: str | Path | None = None,
     ) -> RuntimeContext:
-        run_id = create_run_id()
-        output_root, run_meta_dir, log_path = _build_runtime_layout(cfg, run_id=run_id)
-        logger = get_run_logger(run_id, log_path.parent)
+        resolved_run_id = str(run_id or create_run_id())
+        resolved_output_root, run_meta_dir, log_path = _build_runtime_layout(
+            cfg,
+            run_id=resolved_run_id,
+            output_root=output_root,
+        )
+        logger = get_run_logger(resolved_run_id, log_path.parent)
         try:
             event_logger = JsonlRunEventLogger(
-                path=default_run_events_path(run_meta_dir, run_id=run_id),
-                run_id=run_id,
+                path=default_run_events_path(run_meta_dir, run_id=resolved_run_id),
+                run_id=resolved_run_id,
                 enabled=run_events_enabled_from_env(),
                 common={"strategy_module": cfg.strategy.module},
             )
@@ -139,8 +154,8 @@ class RuntimeBootstrapService:
             return RuntimeContext(
                 cfg=cfg,
                 start_ts=time.time(),
-                run_id=run_id,
-                output_root=output_root,
+                run_id=resolved_run_id,
+                output_root=resolved_output_root,
                 run_meta_dir=run_meta_dir,
                 tag_log_path=log_path,
                 logger=logger,
@@ -212,12 +227,17 @@ class RuntimeBootstrapService:
             self.print_info(ctx, "开始清理输出目录...")
             clear_output_files(ctx.cfg)
 
-    def load_strategy_or_fail(self, ctx: RuntimeContext):
+    def load_strategy_or_fail(
+        self,
+        ctx: RuntimeContext,
+        *,
+        reload_module: bool = True,
+    ):
         try:
             descriptor = load_strategy_descriptor(
                 ctx.cfg.strategy.module,
                 engine="v1",
-                reload_module=True,
+                reload_module=bool(reload_module),
             )
             ctx.strategy_descriptor = descriptor
             strategy = descriptor.strategy

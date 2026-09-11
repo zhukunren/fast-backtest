@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from importlib import import_module
 from typing import Any
 
 import pandas as pd
@@ -28,11 +29,16 @@ class WebExecutionResult:
     merged_df: pd.DataFrame | None
 
 
+def _default_runtime_host():
+    return getattr(import_module("app.runtime_service"), "get_runtime_host")()
+
+
 def execute_web_backtest(
     *,
     base_cfg,
     overrides: Mapping[str, Any],
     stock_code_list: tuple[str, ...] | None = None,
+    runtime_host=None,
 ) -> WebExecutionResult:
     try:
         install_shared_jit_dispatchers()
@@ -42,6 +48,7 @@ def execute_web_backtest(
             raw_print=lambda *args, **kwargs: None,
             print_summary=False,
             stock_code_list=stock_code_list,
+            runtime_host=runtime_host or _default_runtime_host(),
         )
         run_result = outcome.result
         meta = dict(outcome.ctx.meta or {})

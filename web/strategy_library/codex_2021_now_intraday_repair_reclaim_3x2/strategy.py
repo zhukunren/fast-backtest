@@ -108,6 +108,39 @@ FEATURE_GRAPH = make_intraday_feature_graph(
     kernel_id="codex_2021_now_intraday_repair_native_features",
 )
 
+PLAN_OUTPUT_BOUNDARIES = {
+    "feature": (
+        "ret_1",
+        "ret_20",
+        "gap_pct",
+        "intraday_recovery",
+        "close_position",
+        "lower_tail",
+        "volume_ratio",
+        "amount_base20",
+        "market_return",
+        "market_breadth",
+        "market_close",
+        "market_volume",
+        "market_dispersion",
+        "market_limit",
+        "market_return5",
+        "market_return20",
+        "market_breadth5",
+        "market_breadth20",
+        "market_close5",
+        "market_close20",
+        "market_volume5",
+        "market_volume20",
+        "market_dispersion5",
+        "market_dispersion20",
+        "market_limit5",
+        "market_limit20",
+        "market_volume_delta",
+        "market_gap20",
+    ),
+}
+
 
 def _group_mean(frame: pd.DataFrame, column: str, window: int) -> pd.Series:
     grouped = frame.groupby("stock_code", sort=False)
@@ -248,6 +281,8 @@ def compute_repair_features(panel: pd.DataFrame) -> pd.DataFrame:
 class Strategy(BaseStrategy):
     STRATEGY_META = STRATEGY_META
     FEATURE_GRAPH = FEATURE_GRAPH
+    PLAN_OUTPUT_BOUNDARIES = PLAN_OUTPUT_BOUNDARIES
+    USE_SHARED_FEATURE_PLAN = True
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
     STRATEGY_LIMITS = STRATEGY_LIMITS

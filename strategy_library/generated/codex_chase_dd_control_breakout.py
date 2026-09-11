@@ -1,4 +1,5 @@
 from __future__ import annotations
+from strategies.api import build_shared_panel_feature_graph
 
 from strategies.api import resolve_backtest_window
 from data.timing_readers import read_index_for_timing
@@ -340,6 +341,7 @@ def _compute_panel_signals(
 
 
 class Strategy(BaseStrategy):
+    USE_SHARED_FEATURE_PLAN = True
     STRATEGY_META = STRATEGY_META
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         return compute_feature_batch(
@@ -351,3 +353,12 @@ class Strategy(BaseStrategy):
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_panel_signals)
     build_time_ok = staticmethod(build_time_ok)
+
+
+FEATURE_GRAPH = build_shared_panel_feature_graph(
+    Strategy,
+    graph_id="strategy_library.generated.codex_chase_dd_control_breakout",
+    input_names=("open", "high", "low", "close", "volume"),
+    output_names=("ret_1", "ret_3", "ret_5", "ret_20", "ret_60", "prev_ret_1", "ma5", "ma10", "ma_fast", "ma_mid", "ma_slow", "ma20", "ma60", "high_20_prior", "vol_ma_20", "vol_ma_30", "vol_ratio20", "vol_ratio", "range_pct", "close_pos", "body_pct", "body_pct_abs", "lower_shadow_pct", "upper_shadow_pct"),
+)
+Strategy.FEATURE_GRAPH = FEATURE_GRAPH

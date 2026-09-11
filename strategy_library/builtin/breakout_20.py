@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 
 from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch
+from strategies.api import build_shared_panel_feature_graph
 
 
 STRATEGY_META = {
@@ -24,6 +25,7 @@ def _group_rolling(values: pd.Series, groups: np.ndarray, window: int, operation
 
 class Strategy(BaseStrategy):
     STRATEGY_META = STRATEGY_META
+    USE_SHARED_FEATURE_PLAN = True
 
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         groups = panel.stock_id_by_row
@@ -75,3 +77,20 @@ class Strategy(BaseStrategy):
             sell_raw=sell.fillna(False).to_numpy(dtype=bool, copy=False),
             columns={"score": score.to_numpy(copy=False)},
         )
+
+
+FEATURE_GRAPH = build_shared_panel_feature_graph(
+    Strategy,
+    graph_id="builtin.breakout_20",
+    input_names=("close", "volume"),
+    output_names=(
+        "prior_high_20",
+        "prior_low_10",
+        "ma20",
+        "avg_volume_20",
+        "momentum_5",
+        "breakout_strength",
+        "liquidity",
+    ),
+)
+Strategy.FEATURE_GRAPH = FEATURE_GRAPH

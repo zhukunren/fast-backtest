@@ -4,7 +4,8 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 import hashlib
-import inspect
+from importlib import import_module
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 import numpy as np
@@ -13,6 +14,30 @@ import pandas as pd
 from core.exceptions import StrategyError
 from core.panel_contracts import FeatureBatch, SignalBatch
 from core.panel_native import PanelView
+from .plan_contracts import (
+    PLAN_SCHEMA_VERSION,
+    SHARED_PLAN_SCHEMA_VERSION,
+    PlanOutputBoundaries,
+    SharedStrategyPlan,
+    _plan_callable_hash,
+    _plan_owner,
+)
+
+
+def _shared_runtime_type(module_name: str, attribute: str) -> Any:
+    """Load a quant-runtime type without creating a static owner edge."""
+
+    return getattr(import_module(module_name), attribute)
+
+
+ParamRef: Any
+SharedArrayBatchKernel: Any
+SharedArrayPanelView: Any
+SharedBaseRef: Any
+SharedFeatureCompiler: Any
+SharedFeatureGraph: Any
+SharedFeatureNodeSpec: Any
+SharedFeatureRef: Any
 
 if TYPE_CHECKING:
     from .feature_graph import FeatureGraph, FeatureNodeSpec
@@ -27,27 +52,6 @@ IndexTimingFunction = Callable[[str], pd.DataFrame]
 BoardTimingFunction = Callable[[str], pd.DataFrame]
 ResetFunction = Callable[[], None]
 TargetWeightFunction = Callable[["TargetWeightContext"], Mapping[str, float]]
-
-
-PLAN_SCHEMA_VERSION = "strategy-plan-v1"
-
-
-def _plan_owner(value: object) -> str:
-    owner = str(value or "").replace("\\", "/").strip()
-    if not owner:
-        raise StrategyError("strategy plan owner is required")
-    return owner
-
-
-def _plan_callable_hash(function: object | None) -> str:
-    if not callable(function):
-        return ""
-    try:
-        source = inspect.getsource(function)
-    except (OSError, TypeError):
-        code = getattr(function, "__code__", None)
-        source = repr(code) if code is not None else repr(function)
-    return hashlib.sha256(source.encode("utf-8")).hexdigest()
 
 
 def _plan_kernel_hash(kernel: object | None) -> str:
@@ -110,6 +114,11 @@ class StrategyPlan:
     legacy_stock_parallel_safe: bool = False
     feature_graph: FeatureGraph | None = None
     signal_kernel: SignalKernel | None = None
+    shared_plan: SharedStrategyPlan | None = None
+    # Direct StrategyPlan.compile() callers from the authoring/test API may
+    # still omit FEATURE_GRAPH.  This marker keeps that explicit compatibility
+    # contract separate from descriptor-loaded production plans.
+    author_hook_compatibility: bool = False
 
     @property
     def parallel_feature_safe(self) -> bool:
@@ -154,6 +163,48 @@ class StrategyPlan:
         object.__setattr__(self, "plan_hash", str(self.plan_hash or "").strip())
         if not self.plan_hash:
             raise StrategyError("strategy plan hash is required")
+        if self.shared_plan is not None and self.shared_plan.execution_mode != mode:
+            raise StrategyError("shared strategy plan mode does not match StrategyPlan")
+
+    @property
+    def feature_plan(self) -> Any | None:
+        return self.shared_plan.feature_plan if self.shared_plan is not None else None
+
+    @property
+    def shared(self) -> SharedStrategyPlan | None:
+        """Short compatibility name for consumers migrating to shared IR."""
+
+        return self.shared_plan
+
+    @property
+    def output_boundaries(self) -> PlanOutputBoundaries:
+        return (
+            self.shared_plan.output_boundaries
+            if self.shared_plan is not None
+            else PlanOutputBoundaries()
+        )
+
+    @property
+    def parameter_dependencies(self) -> Mapping[str, tuple[str, ...]]:
+        return (
+            self.shared_plan.parameter_dependencies
+            if self.shared_plan is not None
+            else MappingProxyType({})
+        )
+
+    @property
+    def mode_contract(self) -> Mapping[str, Any]:
+        """Typed execution contract for the named non-panel modes."""
+
+        return (
+            self.shared_plan.mode_contract
+            if self.shared_plan is not None
+            else MappingProxyType({})
+        )
+
+    @property
+    def outputs(self) -> PlanOutputBoundaries:
+        return self.output_boundaries
 
     @classmethod
     def compile(
@@ -169,8 +220,11 @@ class StrategyPlan:
         legacy_stock_parallel_safe: bool = False,
         feature_graph: FeatureGraph | None = None,
         signal_kernel: SignalKernel | None = None,
+        shared_plan: SharedStrategyPlan | None = None,
+        parameters: Mapping[str, Any] | None = None,
     ) -> "StrategyPlan":
         mode = str(execution_mode or "").strip().casefold()
+        shared_plan_supplied = shared_plan is not None
         normalized_scope = str(feature_scope or "stock").strip().casefold()
         if normalized_scope not in {"stock", "cross_section"}:
             raise StrategyError(f"unsupported strategy feature scope: {normalized_scope!r}")
@@ -201,12 +255,40 @@ class StrategyPlan:
                 raise StrategyError("strategy FEATURE_KERNEL must declare deterministic=True")
             if not bool(getattr(feature_kernel, "parallel_safe", False)):
                 raise StrategyError("strategy FEATURE_KERNEL must declare parallel_safe=True")
+        legacy_feature_graph = feature_graph
+        is_legacy_feature_graph = False
         if feature_graph is not None:
-            from .feature_graph import FeatureGraph
+            SharedFeatureGraph = _shared_runtime_type(
+                "quant_runtime.features.graph",
+                "FeatureGraph",
+            )
+            if isinstance(feature_graph, SharedFeatureGraph):
+                # The old panel executor must never receive the shared graph
+                # through its legacy field.  It is carried by shared_plan.
+                legacy_feature_graph = None
+            else:
+                # Keep the authoring graph import lazy.  Loaded production
+                # strategies use the shared graph above and must not pull the
+                # legacy graph module into the curve runtime footprint.
+                from .feature_graph import FeatureGraph
 
-            if not isinstance(feature_graph, FeatureGraph):
-                raise StrategyError("strategy FEATURE_GRAPH must be a FeatureGraph")
-            feature_graph.freeze()
+                if not isinstance(feature_graph, FeatureGraph):
+                    raise StrategyError("strategy FEATURE_GRAPH must be a supported FeatureGraph")
+                is_legacy_feature_graph = True
+                feature_graph.freeze()
+        if shared_plan is None:
+            from .plan_lowering import lower_strategy_plan
+
+            shared_plan = lower_strategy_plan(
+                module_path=str(module_path),
+                strategy=strategy,
+                execution_mode=mode,
+                feature_graph=feature_graph,
+                parameters=parameters,
+                _allow_legacy=is_legacy_feature_graph,
+            )
+        if shared_plan.execution_mode != mode:
+            raise StrategyError("shared strategy plan mode does not match requested execution mode")
         if signal_kernel is not None:
             if not isinstance(signal_kernel, SignalKernel):
                 raise StrategyError("strategy SIGNAL_KERNEL must implement SignalKernel")
@@ -235,6 +317,7 @@ class StrategyPlan:
             "execution_mode": mode,
             "feature_scope": normalized_scope,
             "legacy_stock_parallel_safe": bool(legacy_stock_parallel_safe),
+            "shared_plan": shared_plan.to_dict(),
             "feature_graph": feature_graph.to_dict() if feature_graph is not None else None,
             "signal_kernel": {
                 "kernel_id": str(getattr(signal_kernel, "kernel_id", "")),
@@ -274,8 +357,16 @@ class StrategyPlan:
             plan_hash=plan_hash,
             feature_scope=normalized_scope,
             legacy_stock_parallel_safe=bool(legacy_stock_parallel_safe),
-            feature_graph=feature_graph,
+            feature_graph=legacy_feature_graph,
             signal_kernel=signal_kernel,
+            shared_plan=shared_plan,
+            author_hook_compatibility=(
+                mode == "panel"
+                and not shared_plan_supplied
+                and feature_graph is None
+                and feature_kernel is None
+                and signal_kernel is None
+            ),
         )
 
     def execute_features(self, panel: PanelView) -> FeatureBatch:
@@ -331,6 +422,14 @@ class StrategyPlan:
             "stock_partition_safe": self.stock_partition_safe,
             "feature_scope": self.feature_scope,
             "legacy_stock_parallel_safe": self.legacy_stock_parallel_safe,
+            "author_hook_compatibility": self.author_hook_compatibility,
+            "shared_plan": self.shared_plan.to_dict() if self.shared_plan is not None else None,
+            "output_boundaries": self.output_boundaries.to_dict(),
+            "parameter_dependencies": {
+                node_id: list(names)
+                for node_id, names in self.parameter_dependencies.items()
+            },
+            "mode_contract": dict(self.mode_contract),
             "feature_graph": self.feature_graph.to_dict() if self.feature_graph is not None else None,
             "signal_kernel": (
                 {
@@ -425,6 +524,15 @@ __all__ = [
     "PanelSignalStrategyLike",
     "FeatureGraph",
     "FeatureNodeSpec",
+    "ParamRef",
+    "SharedArrayBatchKernel",
+    "SharedArrayPanelView",
+    "SharedBaseRef",
+    "SharedFeatureCompiler",
+    "SharedFeatureGraph",
+    "SharedFeatureNodeSpec",
+    "SharedFeatureRef",
+    "PlanOutputBoundaries",
     "SignalKernel",
     "StockFeatureKernel",
     "ResetFunction",
@@ -433,6 +541,8 @@ __all__ = [
     "SingleSignalStrategyLike",
     "StrategyLike",
     "PLAN_SCHEMA_VERSION",
+    "SHARED_PLAN_SCHEMA_VERSION",
+    "SharedStrategyPlan",
     "StrategyPlan",
     "TargetWeightFunction",
     "TargetWeightStrategyLike",
@@ -445,6 +555,21 @@ def __getattr__(name: str) -> Any:
         from . import feature_graph
 
         value = getattr(feature_graph, name)
+        globals()[name] = value
+        return value
+    shared_types = {
+        "ParamRef": ("quant_runtime.features.graph", "ParamRef"),
+        "SharedArrayBatchKernel": ("quant_runtime.features.kernels", "ArrayBatchKernel"),
+        "SharedArrayPanelView": ("quant_runtime.features.kernels", "ArrayPanelView"),
+        "SharedBaseRef": ("quant_runtime.stores", "BaseRef"),
+        "SharedFeatureCompiler": ("quant_runtime.planning", "FeatureCompiler"),
+        "SharedFeatureGraph": ("quant_runtime.features.graph", "FeatureGraph"),
+        "SharedFeatureNodeSpec": ("quant_runtime.features.graph", "FeatureNodeSpec"),
+        "SharedFeatureRef": ("quant_runtime.features.graph", "FeatureRef"),
+    }
+    target = shared_types.get(name)
+    if target is not None:
+        value = _shared_runtime_type(*target)
         globals()[name] = value
         return value
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

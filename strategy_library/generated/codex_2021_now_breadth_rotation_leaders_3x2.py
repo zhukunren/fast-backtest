@@ -4,6 +4,7 @@ The signal is built from raw daily bars only.  It looks for a market breadth
 state, then ranks moderate leaders by relative return and path efficiency.
 """
 from __future__ import annotations
+from strategies.api import build_shared_panel_feature_graph
 
 import numpy as np
 import pandas as pd
@@ -308,6 +309,7 @@ def build_board_time_ok(board_code: str) -> pd.DataFrame:
 
 
 class Strategy(BaseStrategy):
+    USE_SHARED_FEATURE_PLAN = True
     STRATEGY_META = STRATEGY_META
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
@@ -325,3 +327,11 @@ class Strategy(BaseStrategy):
 
     build_time_ok = staticmethod(build_time_ok)
     build_board_time_ok = staticmethod(build_board_time_ok)
+
+FEATURE_GRAPH = build_shared_panel_feature_graph(
+    Strategy,
+    graph_id="strategy_library.generated.codex_2021_now_breadth_rotation_leaders_3x2",
+    input_names=("open", "high", "low", "close", "volume", "amount",),
+    output_names=("ret_1", "ret_20", "ret_5", "close_pos", "amount_base20", "volume_ratio", "ret_20_rank", "ret_5_rank", "efficiency_rank", "close_pos_rank", "volume_ratio_rank", "market_volume", "market_limit5", "market_deep_down20", "market_gap20", "market_deep_down5", "market_breadth_delta", "market_limit20", "market_close", "market_volume20", "market_breadth",),
+)
+Strategy.FEATURE_GRAPH = FEATURE_GRAPH

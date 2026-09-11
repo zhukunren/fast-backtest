@@ -44,59 +44,31 @@ def show_plotly_figure(fig: Any, default_renderer: str = DEFAULT_PLOTLY_RENDERER
     return renderer
 
 
-# ---------------------------------------------------------------------------
-# Net value chart
-# ---------------------------------------------------------------------------
-
-def plot_net_value(df, win_rates=None, show_fn=show_plotly_figure):
-    import plotly.graph_objects as go
-    from plotly.subplots import make_subplots
-
-    df = df.copy()
-    df["trade_date_str"] = pd.to_datetime(df["trade_date"]).dt.strftime("%y-%m-%d")
-
-    if "utilization_rate" in df.columns and df["utilization_rate"].max() > 1:
-        df["utilization_rate"] = df["utilization_rate"] / 100.0
-
-    fig = make_subplots(
-        rows=2,
-        cols=1,
-        shared_xaxes=True,
-        row_heights=[0.7, 0.3],
-        vertical_spacing=0.05,
-        specs=[[{}], [{"secondary_y": True}]],
-        subplot_titles=("净值走势图", "仓位/市值"),
-    )
-
-    position_col = None
-    if "avg_position_value" in df.columns:
-        position_col = "avg_position_value"
-    elif "position_value" in df.columns:
-        position_col = "position_value"
-
+def _plot_series(fig: Any, go: Any, df: pd.DataFrame, win_rates: object) -> None:
     for col in df.columns:
-        if col not in ("trade_date", "trade_date_str", "utilization_rate", "position_value", "avg_position_value"):
-            if isinstance(win_rates, dict) and "日胜率" in win_rates:
-                legend_name = col
-            else:
-                if isinstance(win_rates, dict) and col in win_rates:
-                    raw = win_rates[col]
-                    rate = raw * 100 if raw <= 1 else raw
-                    legend_name = f"{col} | 胜率 {rate:.1f}%"
-                else:
-                    legend_name = col
+        if col in ("trade_date", "trade_date_str", "utilization_rate", "position_value", "avg_position_value"):
+            continue
+        if isinstance(win_rates, dict) and "日胜率" in win_rates:
+            legend_name = col
+        elif isinstance(win_rates, dict) and col in win_rates:
+            raw = win_rates[col]
+            rate = raw * 100 if raw <= 1 else raw
+            legend_name = f"{col} | 胜率 {rate:.1f}%"
+        else:
+            legend_name = col
+        fig.add_trace(
+            go.Scatter(
+                x=df["trade_date_str"],
+                y=df[col],
+                mode="lines",
+                name=legend_name,
+            ),
+            row=1,
+            col=1,
+        )
 
-            fig.add_trace(
-                go.Scatter(
-                    x=df["trade_date_str"],
-                    y=df[col],
-                    mode="lines",
-                    name=legend_name,
-                ),
-                row=1,
-                col=1,
-            )
 
+def _plot_position_series(fig: Any, go: Any, df: pd.DataFrame, position_col: str | None) -> None:
     if position_col is not None:
         fig.add_trace(
             go.Bar(
@@ -134,45 +106,82 @@ def plot_net_value(df, win_rates=None, show_fn=show_plotly_figure):
             secondary_y=False,
         )
 
-    main_title = "净值与资金利用率"
-    subtitle = ""
-    if isinstance(win_rates, dict):
-        if "日胜率" in win_rates:
-            parts = []
-            for key in ("日胜率", "周胜率", "月胜率", "最大回撤"):
-                if key in win_rates:
-                    parts.append(f"{key}: {win_rates[key]:.2f}%")
-            subtitle = " | ".join(parts)
-        else:
-            parts = []
-            for k, raw in win_rates.items():
-                rate = raw * 100 if raw <= 1 else raw
-                parts.append(f"{k}: {rate:.1f}%")
-            subtitle = " | ".join(parts)
 
-    title_text = f"{main_title}<br><sup>{subtitle}</sup>" if subtitle else main_title
+def _plot_title(win_rates: object) -> str:
+    if not isinstance(win_rates, dict):
+        return "净值与资金利用率"
+    if "日胜率" in win_rates:
+        parts = [
+            f"{key}: {win_rates[key]:.2f}%"
+            for key in ("日胜率", "周胜率", "月胜率", "最大回撤")
+            if key in win_rates
+        ]
+    else:
+        parts = [
+            f"{key}: {(raw * 100 if raw <= 1 else raw):.1f}%"
+            for key, raw in win_rates.items()
+        ]
+    subtitle = " | ".join(parts)
+    return f"净值与资金利用率<br><sup>{subtitle}</sup>" if subtitle else "净值与资金利用率"
 
-    fig.update_layout(
-        title=dict(text=title_text, x=0.5),
-        template="plotly",
-        hovermode="x unified",
-        showlegend=True,
-    )
 
+def _configure_plot_axes(fig: Any, df: pd.DataFrame) -> None:
     n = len(df)
     step = max(1, n // 10)
     tickvals = df["trade_date_str"].iloc[::step].tolist()
-
     fig.update_xaxes(
         title_text="日期",
         type="category",
         tickmode="array",
         tickvals=tickvals,
     )
-
     fig.update_yaxes(title_text="净值", row=1, col=1)
     fig.update_yaxes(title_text="市值", row=2, col=1, secondary_y=False)
     fig.update_yaxes(title_text="资金利用率", tickformat=".0%", row=2, col=1, secondary_y=True)
+
+
+# ---------------------------------------------------------------------------
+# Net value chart
+# ---------------------------------------------------------------------------
+
+def plot_net_value(df, win_rates=None, show_fn=show_plotly_figure):
+    import plotly.graph_objects as go
+    from plotly.subplots import make_subplots
+
+    df = df.copy()
+    df["trade_date_str"] = pd.to_datetime(df["trade_date"]).dt.strftime("%y-%m-%d")
+
+    if "utilization_rate" in df.columns and df["utilization_rate"].max() > 1:
+        df["utilization_rate"] = df["utilization_rate"] / 100.0
+
+    fig = make_subplots(
+        rows=2,
+        cols=1,
+        shared_xaxes=True,
+        row_heights=[0.7, 0.3],
+        vertical_spacing=0.05,
+        specs=[[{}], [{"secondary_y": True}]],
+        subplot_titles=("净值走势图", "仓位/市值"),
+    )
+
+    position_col = None
+    if "avg_position_value" in df.columns:
+        position_col = "avg_position_value"
+    elif "position_value" in df.columns:
+        position_col = "position_value"
+
+    _plot_series(fig, go, df, win_rates)
+
+    _plot_position_series(fig, go, df, position_col)
+
+    fig.update_layout(
+        title=dict(text=_plot_title(win_rates), x=0.5),
+        template="plotly",
+        hovermode="x unified",
+        showlegend=True,
+    )
+
+    _configure_plot_axes(fig, df)
 
     if show_fn is not None:
         show_fn(fig)

@@ -1,5 +1,6 @@
 """Market-repair dislocation strategy for moderate STAR/ChiNext leaders."""
 from __future__ import annotations
+from strategies.api import build_shared_panel_feature_graph
 
 import numpy as np
 import pandas as pd
@@ -272,6 +273,7 @@ def _compute_panel_signals(
 
 
 class Strategy(BaseStrategy):
+    USE_SHARED_FEATURE_PLAN = True
     STRATEGY_META = STRATEGY_META
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
@@ -292,3 +294,12 @@ __all__ = [
     "build_market_repair_regime_signal",
     "compute_market_repair_features",
 ]
+
+
+FEATURE_GRAPH = build_shared_panel_feature_graph(
+    Strategy,
+    graph_id="strategy_library.generated.codex_2021_now_growth_pullback_rebound_3x2",
+    input_names=("open", "high", "low", "close", "volume", "amount"),
+    output_names=("ret_1", "ret_5", "ret_10", "ret_20", "ret_60", "ret_120", "ma5", "ma10", "ma20", "amount_base_20", "volume_base_20", "volume_ratio", "ma5_10", "gap_pct", "intraday_ret", "close_pos", "candidate_priority", "mf_is_up", "mf_gap", "mf_intraday_ret", "mf_ret_20", "mf_close_pos"),
+)
+Strategy.FEATURE_GRAPH = FEATURE_GRAPH

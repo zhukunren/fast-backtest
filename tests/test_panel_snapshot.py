@@ -31,6 +31,12 @@ def _source(root: Path, content: bytes) -> tuple[Path, Path]:
     root.mkdir(parents=True)
     panel = root / "stock_daily.parquet"
     panel.write_bytes(content)
+    sidecars = {
+        "stock_basic": root / "stock_basic.csv",
+        "trade_calendar": root / "trade_calendar.csv",
+    }
+    sidecars["stock_basic"].write_text("stock_code,stock_name\nAAA.SZ,AAA\n", encoding="utf-8")
+    sidecars["trade_calendar"].write_text("cal_date,is_open\n20240102,1\n", encoding="utf-8")
     manifest = panel.with_suffix(".manifest.json")
     payload = {
         "format": "parquet",
@@ -70,6 +76,14 @@ def _source(root: Path, content: bytes) -> tuple[Path, Path]:
             "close",
             "volume",
         ],
+        "sidecars": {
+            name: {
+                "file": path.name,
+                "file_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                "rows": 1,
+            }
+            for name, path in sidecars.items()
+        },
     }
     payload["source_config_hash"] = source_config_hash(payload)
     payload["semantic_fingerprint"] = semantic_fingerprint(payload)
@@ -88,10 +102,23 @@ def test_freeze_publishes_ready_version_before_current(tmp_path: Path) -> None:
     assert snapshot.content_verified is True
     assert version_path(root, snapshot.dataset_id).is_dir()
     assert (snapshot.version_dir / "READY.json").is_file()
+    assert (snapshot.version_dir / "stock_basic.csv").is_file()
+    assert (snapshot.version_dir / "trade_calendar.csv").is_file()
     assert current_pointer_path(root).is_file()
     strict = resolve_panel_snapshot(root, verify_content=True)
     assert strict.dataset_id == snapshot.dataset_id
     assert strict.content_verified is True
+
+
+def test_corrupt_sidecar_cannot_be_resolved_as_current(tmp_path: Path) -> None:
+    panel, manifest = _source(tmp_path / "source", b"panel-a")
+    root = tmp_path / "snapshots"
+    snapshot = publish_panel_snapshot(panel, manifest, root)
+    sidecar = snapshot.version_dir / "trade_calendar.csv"
+    sidecar.write_text("cal_date,is_open\n20240103,1\n", encoding="utf-8")
+
+    with pytest.raises(PanelSnapshotError, match="sidecar content hash mismatch"):
+        resolve_panel_snapshot(root, verify_content=True)
 
 
 def test_freeze_rejects_legacy_flat_manifest(tmp_path: Path) -> None:

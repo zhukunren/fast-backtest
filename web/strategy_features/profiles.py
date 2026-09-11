@@ -14,7 +14,7 @@ from strategies.native_feature_runtime import (
     stock_rolling,
     stock_shift,
 )
-from strategies.feature_graph import FeatureGraph
+from strategies.api import SharedFeatureGraph as FeatureGraph
 
 
 _STANDARD_RETURNS = (1, 2, 3, 5, 8, 10, 20, 60, 120)
@@ -116,6 +116,13 @@ def _finite_score(values: np.ndarray) -> np.ndarray:
     return np.where(np.isfinite(values), values, -1.0e9)
 
 
+def _rsi_from_averages(average_gain: object, average_loss: object) -> np.ndarray:
+    """Match the legacy Pandas division semantics used by the RSI feature."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        relative = np.divide(average_gain, average_loss)
+        return 100.0 - np.divide(100.0, 1.0 + relative)
+
+
 def _standard_ohlcv_features(
     values: Mapping[str, np.ndarray],
     stock_ids: np.ndarray,
@@ -176,7 +183,7 @@ def _standard_ohlcv_features(
         "_delta": lambda: close - f["prev_close"],
         "_average_gain": lambda: stock_rolling(np.maximum(f["_delta"], 0.0), stock_ids, 6),
         "_average_loss": lambda: stock_rolling(np.maximum(-f["_delta"], 0.0), stock_ids, 6),
-        "rsi_6": lambda: 100.0 - safe_divide(100.0, 1.0 + safe_divide(f["_average_gain"], f["_average_loss"])),
+        "rsi_6": lambda: _rsi_from_averages(f["_average_gain"], f["_average_loss"]),
         "dev20": lambda: safe_divide(close, f["ma20"]) - 1.0,
         "low_dev20": lambda: safe_divide(low, f["ma20"]) - 1.0,
         "mf_is_up": lambda: (f["ret_1"] > 0.0).astype(np.float64),

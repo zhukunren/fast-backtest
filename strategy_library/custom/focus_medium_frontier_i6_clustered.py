@@ -4,9 +4,11 @@ import numpy as np
 import pandas as pd
 
 from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch
+from strategies.api import build_shared_panel_feature_graph
 
 
 class Strategy(BaseStrategy):
+    USE_SHARED_FEATURE_PLAN = True
     STRATEGY_META = {
         "strategy_contract_version": "2.0",
         "execution_mode": "panel",
@@ -87,3 +89,19 @@ class Strategy(BaseStrategy):
             sell_raw=np.asarray((close < ma20) | (ret20 < -0.06), dtype=bool),
             columns={},
         )
+
+
+FEATURE_GRAPH = build_shared_panel_feature_graph(
+    Strategy,
+    graph_id="custom.focus_medium_frontier_i6_clustered",
+    input_names=("close", "volume"),
+    output_names=(
+        "cluster_id",
+        "frontier_ma20",
+        "frontier_ma60",
+        "frontier_ret20",
+        "score",
+    ),
+    output_dtypes={"cluster_id": "object"},
+)
+Strategy.FEATURE_GRAPH = FEATURE_GRAPH

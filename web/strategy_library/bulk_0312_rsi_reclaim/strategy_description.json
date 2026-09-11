@@ -6,7 +6,7 @@
   },
   "source": {
     "file": "strategy.py",
-    "sha256": "0a50f638e930edc686f5413475559e7a876a44219cd75353547b3fe2348b6395"
+    "sha256": "3e115c8e61709e437a0b53caff418eade06f0cb875d8a1d2cd1bcb9c5e45dfc9"
   },
   "profile": {
     "title": "RSI回踩修复-沪指突破择时",

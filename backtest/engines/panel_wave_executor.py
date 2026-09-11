@@ -144,6 +144,65 @@ def _invoke_feature_node(
     return target_rows, columns
 
 
+class _WaveColumnStore:
+    """Read-only overlay used while one partition runs a node block."""
+
+    __slots__ = ("_base", "_columns")
+
+    def __init__(self, base: ColumnStore, columns: Mapping[str, np.ndarray]) -> None:
+        self._base = base
+        self._columns = columns
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        return self._base.names + tuple(
+            name for name in self._columns if name not in self._base.names
+        )
+
+    def column(self, name: str) -> np.ndarray:
+        if name in self._columns:
+            return self._columns[name]
+        return self._base.column(name)
+
+
+def _invoke_feature_block(
+    panel: PricePanel,
+    store: ColumnStore,
+    nodes: tuple[FeatureNodeSpec, ...],
+    input_rows: np.ndarray,
+    target_rows: np.ndarray,
+    output_buffers: Mapping[str, np.ndarray],
+) -> np.ndarray:
+    """Execute a compatible pure node chain inside one row-space block."""
+
+    overlay = _WaveColumnStore(store, output_buffers)
+    for node in nodes:
+        result = _invoke_kernel(node.kernel, PanelView(panel, overlay, input_rows))
+        if not hasattr(result, "columns") or not isinstance(result.columns, Mapping):
+            raise DataValidationError(f"feature node {node.node_id} must return FeatureBatch")
+        names = tuple(str(name) for name in result.columns)
+        if names != node.output_names:
+            raise DataValidationError(
+                f"feature node {node.node_id} returned columns {names}; expected {node.output_names}"
+            )
+        for name in node.output_names:
+            values = np.asarray(result.columns[name], dtype=node.output_dtype)
+            if values.ndim != 1 or len(values) not in {len(input_rows), len(target_rows)}:
+                raise DataValidationError(
+                    f"feature node {node.node_id} output {name!r} is not aligned "
+                    f"with its row block: expected={len(input_rows)} or {len(target_rows)} "
+                    f"got={values.shape}"
+                )
+            if len(values) == len(input_rows) and len(input_rows) != len(target_rows):
+                values = values[np.isin(input_rows, target_rows)]
+            if len(values) != len(target_rows):
+                raise DataValidationError(
+                    f"feature node {node.node_id} output {name!r} has invalid target length"
+                )
+            output_buffers[name][target_rows] = values
+    return target_rows
+
+
 def _invoke_signal_kernel(
     panel: PricePanel,
     store: ColumnStore,
@@ -197,6 +256,129 @@ class PanelWaveExecutor:
             return _date_row_blocks(panel, self.workers if parallel else 1, node.halo)
         rows = _row_ranges(panel.row_count, self.workers if parallel else 1)
         return [(item, item) for item in rows]
+
+    @staticmethod
+    def _partition_kind(node: FeatureNodeSpec) -> str | None:
+        scope = str(node.scope or "row").strip().casefold()
+        if scope == "stock":
+            return "stock"
+        if scope in {"date", "date_group"}:
+            return "date"
+        if scope == "row":
+            return "row"
+        return None
+
+    def _node_waves(self, nodes: tuple[FeatureNodeSpec, ...]) -> list[tuple[FeatureNodeSpec, ...]]:
+        """Group adjacent nodes that share a legal partition boundary."""
+
+        waves: list[tuple[FeatureNodeSpec, ...]] = []
+        current: list[FeatureNodeSpec] = []
+        current_kind: str | None = None
+        current_parallel_safe = False
+        current_has_halo = False
+        for node in nodes:
+            kind = self._partition_kind(node)
+            parallel_safe = bool(node.deterministic and node.parallel_safe and kind is not None)
+            # A date halo needs a barrier on both sides: a later node may read
+            # the neighbouring block's output, which is not present in the
+            # preceding wave's target-only write buffers. Non-parallel-safe
+            # nodes are barriers as well and must never be fused into a wave
+            # containing a pure node.
+            has_halo = kind == "date" and int(node.halo) > 0
+            can_fuse = bool(
+                current
+                and parallel_safe
+                and current_parallel_safe
+                and current_kind == kind
+                and not current_has_halo
+                and not has_halo
+            )
+            if not can_fuse:
+                if current:
+                    waves.append(tuple(current))
+                current = [node]
+                current_kind = kind
+                current_parallel_safe = parallel_safe
+                current_has_halo = has_halo
+            else:
+                current.append(node)
+        if current:
+            waves.append(tuple(current))
+        return waves
+
+    def _wave_blocks(
+        self,
+        panel: PricePanel,
+        nodes: tuple[FeatureNodeSpec, ...],
+    ) -> list[tuple[np.ndarray, np.ndarray]]:
+        kind = self._partition_kind(nodes[0])
+        parallel = bool(
+            self.executor is not None
+            and self.workers > 1
+            and all(node.deterministic and node.parallel_safe for node in nodes)
+        )
+        workers = self.workers if parallel else 1
+        if kind == "stock":
+            return [(rows, rows) for rows in _stock_row_ranges(panel, workers)]
+        if kind == "date":
+            halo = max(int(node.halo) for node in nodes)
+            return _date_row_blocks(panel, workers, halo)
+        return [(rows, rows) for rows in _row_ranges(panel.row_count, workers)]
+
+    def execute_feature_wave(
+        self,
+        panel: PricePanel,
+        store: ColumnStore,
+        nodes: tuple[FeatureNodeSpec, ...],
+    ) -> None:
+        blocks = self._wave_blocks(panel, nodes)
+        parallel = bool(
+            self.executor is not None
+            and self.workers > 1
+            and len(blocks) > 1
+            and all(node.deterministic and node.parallel_safe for node in nodes)
+        )
+        output_buffers = {
+            name: np.empty(panel.row_count, dtype=node.output_dtype)
+            for node in nodes
+            for name in node.output_names
+        }
+        if parallel:
+            futures = [
+                self.executor.submit(
+                    _invoke_feature_block,
+                    panel,
+                    store,
+                    nodes,
+                    input_rows,
+                    target_rows,
+                    output_buffers,
+                )
+                for input_rows, target_rows in blocks
+            ]
+            results = [future.result() for future in futures]
+        else:
+            results = [
+                _invoke_feature_block(
+                    panel,
+                    store,
+                    nodes,
+                    input_rows,
+                    target_rows,
+                    output_buffers,
+                )
+                for input_rows, target_rows in blocks
+            ]
+        coverage = np.zeros(panel.row_count, dtype=bool)
+        for rows in results:
+            if len(rows) and bool(coverage[rows].any()):
+                raise DataValidationError("feature wave returned overlapping row blocks")
+            coverage[rows] = True
+        if not bool(coverage.all()):
+            raise DataValidationError("feature wave did not cover the full panel row space")
+        for node in nodes:
+            for name in node.output_names:
+                store.register(name, output_buffers[name], owner=f"feature_wave:{node.node_id}")
 
     def execute_feature_node(
         self,
@@ -260,8 +442,12 @@ class PanelWaveExecutor:
         if graph is None:
             raise DataValidationError("feature graph execution requires a declared FeatureGraph")
         store = ColumnStore(panel)
-        for node in graph.topological_nodes():
-            self.execute_feature_node(panel, store, node)
+        nodes = tuple(graph.topological_nodes())
+        for wave in self._node_waves(nodes):
+            if len(wave) > 1:
+                self.execute_feature_wave(panel, store, wave)
+            else:
+                self.execute_feature_node(panel, store, wave[0])
         return store
 
     def execute_signal_kernel(

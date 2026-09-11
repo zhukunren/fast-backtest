@@ -19,6 +19,7 @@ def _build_numba_sum_stats() -> object:
         squared_deviations = 0.0
         add_compensation = 0.0
         remove_compensation = 0.0
+        negative_count = 0
         previous = np.nan
         consecutive = 0
         for row in range(values.shape[0]):
@@ -30,6 +31,7 @@ def _build_numba_sum_stats() -> object:
                 squared_deviations = 0.0
                 add_compensation = 0.0
                 remove_compensation = 0.0
+                negative_count = 0
                 previous = np.nan
                 consecutive = 0
             outgoing = row - window
@@ -37,7 +39,14 @@ def _build_numba_sum_stats() -> object:
                 old = values[outgoing]
                 if np.isfinite(old):
                     count -= 1
-                    total -= old
+                    if mode in (0, 2):
+                        y = -old - remove_compensation
+                        t = total + y
+                        remove_compensation = t - total - y
+                        total = t
+                        negative_count -= 1 if old < 0.0 else 0
+                    else:
+                        total -= old
                     if mode == 1:
                         if count:
                             previous_mean = mean - remove_compensation
@@ -52,7 +61,16 @@ def _build_numba_sum_stats() -> object:
             value = values[row]
             if np.isfinite(value):
                 count += 1
-                total += value
+                if mode in (0, 2):
+                    y = value - add_compensation
+                    t = total + y
+                    add_compensation = t - total - y
+                    total = t
+                    negative_count += 1 if value < 0.0 else 0
+                    consecutive = consecutive + 1 if value == previous else 1
+                    previous = value
+                else:
+                    total += value
                 if mode == 1:
                     # Compensated Welford updates avoid subtracting two large
                     # squared sums when the window contains small variations.
@@ -67,7 +85,14 @@ def _build_numba_sum_stats() -> object:
             if count < min_periods:
                 continue
             if mode == 0:
-                output[row] = total / count
+                result = total / count
+                if consecutive >= count:
+                    result = previous
+                elif negative_count == 0 and result < 0.0:
+                    result = 0.0
+                elif negative_count == count and result > 0.0:
+                    result = 0.0
+                output[row] = result
             elif mode == 1 and count > 1:
                 variance = 0.0 if consecutive >= count else squared_deviations / (count - 1)
                 output[row] = math.sqrt(max(0.0, variance))

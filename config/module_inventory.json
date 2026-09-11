@@ -28,8 +28,8 @@
       "status": "core",
       "owner": "app",
       "consumers": ["main.py", "web/server.py", "tools/codex_strategy.py"],
-      "tests": ["tests/test_app_entrypoint.py", "tests/test_backtest_session_service.py", "tests/test_application_diagnostics.py"],
-      "notes": "Session bootstrap, configuration binding, strategy loading, and run protocol composition."
+      "tests": ["tests/test_app_entrypoint.py", "tests/test_backtest_session_service.py", "tests/test_application_diagnostics.py", "tests/test_runtime_transport.py"],
+      "notes": "Session bootstrap, configuration binding, strategy loading, run protocol composition, and loopback resident transport."
     },
     {
       "id": "v1.backtest",
@@ -69,12 +69,21 @@
     },
     {
       "id": "research.factor_runtime",
-      "paths": ["factor_library/**", "factor_runtime/**", "quant_runtime/**"],
+      "paths": ["factor_library/**", "factor_runtime/**"],
       "status": "experimental",
-      "owner": "factor_runtime and quant_runtime",
+      "owner": "factor_runtime",
       "consumers": ["tools/codex_factor.py", "web/factor_library/**", "tests"],
       "tests": ["tests/test_codex_factor_runtime.py", "tests/test_factor_runtime_evaluator.py", "tests/test_quant_runtime_contracts.py", "web/tests/test_factor_routes.py"],
-      "notes": "Candidate research surface; it does not enter the standard V1 production execution chain."
+      "notes": "Candidate factor research surface; it does not own the standard V1 strategy execution chain."
+    },
+    {
+      "id": "v1.quant_runtime",
+      "paths": ["quant_runtime/**"],
+      "status": "core",
+      "owner": "quant_runtime shared plan and node execution",
+      "consumers": ["app", "backtest", "strategies", "web", "tests"],
+      "tests": ["tests/test_quant_runtime_contracts.py", "tests/test_plan_cache.py", "tests/test_web_strategy_panel_migration.py", "tests/test_import_boundaries.py"],
+      "notes": "Descriptor-owned shared feature plans, canonical graph nodes, typed stores, node cache contracts, and resident strategy execution support."
     },
     {
       "id": "v1.runtime_lifecycle",
@@ -211,9 +220,9 @@
   ],
   "counts": {
     "tools": {
-      "python_files": 114,
-      "direct_entrypoints": 66,
-      "internal_modules": 48
+      "python_files": 123,
+      "direct_entrypoints": 67,
+      "internal_modules": 56
     },
     "strategies": {
       "loaded_owners": 75,
@@ -223,13 +232,13 @@
       "web_owners": 27
     },
     "tests": {
-      "python_files": 329,
-      "root_tests": 290,
+      "python_files": 340,
+      "root_tests": 301,
       "web_tests": 39
     }
   },
   "public_surface_metrics": {
-    "public_cli_count": 34,
+    "public_cli_count": 35,
     "route_declaration_count": 52,
     "route_declarations_by_file": {
       "web/admin_routes.py": 7,
@@ -274,6 +283,7 @@
         "tools/benchmark_codex_strategy.py",
         "tools/benchmark_parallel.py",
         "tools/benchmark_quant_runtime.py",
+        "tools/build_web27_protocol.py",
         "tools/build_panel_parquet.py",
         "tools/build_summary_table.py",
         "tools/build_validation_protocol.py",
