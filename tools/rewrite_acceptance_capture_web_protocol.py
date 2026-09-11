@@ -1,0 +1,200 @@
+"""Frozen Web protocol identity and staging helpers."""
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+import hashlib
+import json
+from pathlib import Path
+import shutil
+from typing import Any
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _safe_join(root: Path, relative: str | Path) -> Path:
+    root = Path(root).resolve()
+    candidate = (root / Path(str(relative).replace("\\", "/"))).resolve()
+    if candidate != root and root not in candidate.parents:
+        raise ValueError(f"path escapes root: {relative}")
+    return candidate
+
+
+def load_web_protocol(path: Path) -> dict[str, Any]:
+    """Load and validate the frozen Web27 replay protocol."""
+
+    protocol_path = Path(path)
+    try:
+        payload = json.loads(protocol_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"cannot read Web protocol {protocol_path}: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise ValueError("Web protocol must be a JSON object")
+    if int(payload.get("schema_version", -1)) != 1:
+        raise ValueError("unsupported Web protocol schema")
+    owners = payload.get("owners")
+    if not isinstance(owners, list) or not owners:
+        raise ValueError("Web protocol must declare owners")
+    seen: set[str] = set()
+    for owner in owners:
+        if not isinstance(owner, Mapping):
+            raise ValueError("Web protocol owner must be an object")
+        owner_id = str(owner.get("id") or "").strip()
+        name = str(owner.get("name") or "").strip()
+        if not owner_id or not name:
+            raise ValueError("Web protocol owner id and name are required")
+        if owner_id in seen:
+            raise ValueError(f"duplicate Web protocol owner: {owner_id}")
+        seen.add(owner_id)
+        for side in ("baseline", "candidate"):
+            record = owner.get(side)
+            if not isinstance(record, Mapping):
+                raise ValueError(f"owner {owner_id} is missing {side} identity")
+            if not str(record.get("source_path") or "").strip():
+                raise ValueError(f"owner {owner_id} is missing {side}.source_path")
+            if not str(record.get("config_path") or "").strip():
+                raise ValueError(f"owner {owner_id} is missing {side}.config_path")
+    return payload
+
+
+def select_web_protocol_owners(
+    protocol: Mapping[str, Any],
+    requested: Sequence[str] | None = None,
+) -> list[Mapping[str, Any]]:
+    """Select stable owner IDs without allowing duplicates or silent omissions."""
+
+    raw_owners = protocol.get("owners")
+    if not isinstance(raw_owners, list):
+        raise ValueError("Web protocol owners must be a list")
+    owners = sorted(
+        (owner for owner in raw_owners if isinstance(owner, Mapping)),
+        key=lambda item: str(item.get("id") or item.get("name") or "").casefold(),
+    )
+    by_token: dict[str, Mapping[str, Any]] = {}
+    for owner in owners:
+        owner_id = str(owner.get("id") or "").strip()
+        name = str(owner.get("name") or "").strip()
+        for token in (owner_id, name, owner_id.removeprefix("web:")):
+            if token:
+                by_token.setdefault(token.casefold(), owner)
+    if requested is None or not tuple(str(item).strip() for item in requested if str(item).strip()):
+        return owners
+    selected: list[Mapping[str, Any]] = []
+    seen: set[str] = set()
+    for raw_token in requested:
+        for token in str(raw_token).split(","):
+            token = token.strip()
+            if not token:
+                continue
+            owner = by_token.get(token.casefold())
+            if owner is None:
+                raise ValueError(f"unknown Web protocol owner: {token}")
+            owner_id = str(owner.get("id") or "")
+            if owner_id in seen:
+                raise ValueError(f"duplicate requested Web protocol owner: {token}")
+            seen.add(owner_id)
+            selected.append(owner)
+    return sorted(selected, key=lambda item: str(item.get("id") or "").casefold())
+
+
+def _resolve_protocol_relative_path(
+    value: str,
+    *,
+    protocol_path: Path,
+    candidate_root: Path,
+) -> Path:
+    raw = Path(str(value).replace("\\", "/"))
+    if raw.is_absolute():
+        return raw.resolve()
+    candidate = _safe_join(candidate_root, raw)
+    if candidate.exists():
+        return candidate
+    return _safe_join(protocol_path.parent, raw)
+
+
+def _protocol_data_paths(protocol: Mapping[str, Any], protocol_path: Path, candidate_root: Path) -> dict[str, Path]:
+    inputs = protocol.get("inputs")
+    files = inputs.get("files") if isinstance(inputs, Mapping) else None
+    if not isinstance(files, list):
+        raise ValueError("Web protocol has no frozen input file list")
+    paths: dict[str, Path] = {}
+    for item in files:
+        if not isinstance(item, Mapping):
+            continue
+        role = str(item.get("role") or "")
+        frozen_path = str(item.get("frozen_path") or item.get("path") or "")
+        if not frozen_path:
+            raise ValueError("Web protocol input is missing frozen_path")
+        path = _resolve_protocol_relative_path(
+            frozen_path,
+            protocol_path=protocol_path,
+            candidate_root=candidate_root,
+        )
+        expected = str(item.get("sha256") or "").strip()
+        if not path.is_file():
+            raise ValueError(f"frozen Web input is missing: {path}")
+        if expected and _sha256_file(path) != expected:
+            raise ValueError(f"frozen Web input hash mismatch: {path}")
+        paths[role] = path
+    required_roles = {"price_panel", "panel_manifest_sidecar", "stock_universe_sidecar", "trade_calendar_sidecar"}
+    missing = sorted(required_roles - set(paths), key=str.casefold)
+    if missing:
+        raise ValueError(f"frozen Web input roles are missing: {missing}")
+    return paths
+
+
+def _stage_web_owner(
+    *,
+    owner: Mapping[str, Any],
+    side: str,
+    source_root: Path,
+    stage_root: Path,
+) -> dict[str, Any]:
+    name = str(owner.get("name") or "").strip()
+    identity = owner.get(side)
+    if not isinstance(identity, Mapping):
+        raise ValueError(f"owner {name} has no {side} identity")
+    source_rel = str(identity.get("source_path") or "").strip()
+    config_rel = str(identity.get("config_path") or "").strip()
+    source = _safe_join(source_root, source_rel)
+    config = _safe_join(source_root, config_rel)
+    if not config.is_file():
+        config = _safe_join(
+            source_root,
+            Path("web") / "strategy_library" / name / "config.ini",
+        )
+    if not source.is_file() or not config.is_file():
+        raise ValueError(f"{side} owner source/config is missing for {name}")
+
+    target_dir = stage_root / "web" / "strategy_library" / name
+    target_dir.mkdir(parents=True, exist_ok=True)
+    target_source = target_dir / source.name
+    target_config = target_dir / config.name
+    shutil.copy2(source, target_source)
+    shutil.copy2(config, target_config)
+    description = source.parent / "strategy_description.json"
+    if description.is_file():
+        shutil.copy2(description, target_dir / description.name)
+    actual_source_sha256 = _sha256_file(source)
+    actual_config_sha256 = _sha256_file(config)
+    expected_source_sha256 = str(identity.get("source_sha256") or "").strip()
+    return {
+        "side": side,
+        "name": name,
+        "source_root": str(source_root.resolve()),
+        "source_path": str(source),
+        "staged_source_path": str(target_source.resolve()),
+        "config_path": str(config),
+        "staged_config_path": str(target_config.resolve()),
+        "expected_source_sha256": expected_source_sha256,
+        "actual_source_sha256": actual_source_sha256,
+        "config_sha256": actual_config_sha256,
+        "protocol_source_match": (
+            not expected_source_sha256 or actual_source_sha256 == expected_source_sha256
+        ),
+    }

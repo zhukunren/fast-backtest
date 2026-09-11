@@ -10,14 +10,20 @@ import pytest
 from backtest.engine_batch import (
     _check_partition_safety,
     _memory_safe_kernel_threads,
-    _merge_stock_feature_partition_results,
-    _partition_panel_by_stock_ranges,
-    _resolve_partition_count,
+    _reserve_parallel_execution_plan,
+    _resolve_parallel_execution_plan,
     _should_use_parallel_partitioning,
 )
-from backtest.panel_native import PanelView, PricePanel
-from core.exceptions import ConfigurationError, DataValidationError
-from core.panel_contracts import FeatureBatch
+from backtest.engines.panel_wave_executor import PanelWaveExecutor
+from backtest.engine_batch_parallel_common import (
+    _memory_safe_kernel_threads as _common_memory_safe_kernel_threads,
+    _parallel_worker_scratch_bytes,
+    _runtime_resource_handles,
+    resolve_parallel_execution_plan,
+)
+from app.runtime_host import ResourceBudget
+from app.runtime_request import ResourceRequest, RuntimeRequest
+from backtest.panel_native import PricePanel
 from strategies.base import BaseStrategy
 
 
@@ -285,158 +291,171 @@ def test_memory_guard_keeps_declared_scratch_budget_after_seal(monkeypatch):
     assert reason and "可用内存不足" in reason
 
 
-def test_resolve_partition_count_clamps_to_available_stocks():
-    count = _resolve_partition_count(
-        kernel_threads=10,
-        unique_dates=5,
-        cfg=_make_mock_cfg(),
+def test_host_parallel_plan_reserves_actual_workers_and_scratch():
+    budget = ResourceBudget(memory_bytes=2 * 1024**3, cpu_tokens=4)
+    request = RuntimeRequest(
+        run_id="panel-plan",
+        resource_request=ResourceRequest(),
+    )
+    reservation = budget.reserve(request.resource_request, run_id=request.run_id)
+    resources = SimpleNamespace(
+        host=SimpleNamespace(resource_budget=budget),
+        reservation=reservation,
+        request=request,
     )
 
-    assert count == 5
-
-
-@pytest.mark.parametrize("stock_count", [0, 1])
-def test_resolve_partition_count_avoids_empty_or_singleton_partitions(stock_count):
-    count = _resolve_partition_count(
-        kernel_threads=4,
-        unique_dates=stock_count,
-        cfg=_make_mock_cfg(),
-    )
-
-    assert count == 1
-
-
-def test_resolve_partition_count_clamps_to_configured_maximum():
-    count = _resolve_partition_count(
-        kernel_threads=100,
-        unique_dates=200,
-        cfg=_make_mock_cfg(),
-    )
-
-    assert count == 32
-
-
-def test_resolve_partition_count_rejects_invalid_maximum():
-    with pytest.raises(ConfigurationError, match="parallel_partition_max"):
-        _resolve_partition_count(
-            kernel_threads=4,
-            unique_dates=10,
-            cfg=_make_mock_cfg(max_partitions=1),
+    try:
+        plan = _resolve_parallel_execution_plan(
+            24,
+            panel_row_count=200_000,
+            units=8,
+            panel_frame=_make_test_panel(n_stocks=8, n_dates=4),
+            max_partitions=24,
+            threshold=0,
+            runtime_resources=resources,
         )
 
+        assert plan.requested_workers == 24
+        assert plan.actual_workers == 4
+        assert plan.cpu_tokens == 4
+        assert plan.additional_cpu_tokens == 3
+        assert plan.scratch_bytes > 0
+        _reserve_parallel_execution_plan(plan, resources)
+        assert budget.snapshot().active_cpu_tokens == 4
+        assert budget.snapshot().active_memory_bytes == plan.additional_memory_bytes
+    finally:
+        reservation.release()
 
-def test_resolve_partition_count_resolves_all_cores():
-    import os
+    assert budget.snapshot().used_memory_bytes == 0
+    assert budget.snapshot().active_cpu_tokens == 0
 
-    count = _resolve_partition_count(
-        kernel_threads=-1,
-        unique_dates=100,
-        cfg=_make_mock_cfg(),
+
+def test_host_parallel_plan_fails_closed_when_scratch_budget_is_too_small():
+    budget = ResourceBudget(memory_bytes=400 * 1024**2, cpu_tokens=8)
+    request = RuntimeRequest(run_id="panel-low-memory")
+    reservation = budget.reserve(request.resource_request, run_id=request.run_id)
+    resources = SimpleNamespace(
+        host=SimpleNamespace(resource_budget=budget),
+        reservation=reservation,
+        request=request,
     )
 
-    assert count == min(os.cpu_count() or 1, 32)
-
-
-def test_stock_ranges_preserve_complete_sequences_and_row_space():
-    panel_frame = _make_test_panel(n_stocks=7, n_dates=9)
-    panel = PricePanel.from_frame(panel_frame)
-
-    partitions = _partition_panel_by_stock_ranges(panel, n_partitions=3)
-
-    assert len(partitions) == 3
-    expected_start = 0
-    seen_codes = []
-    for start, stop, stock_start, stock_stop in partitions:
-        assert start == expected_start
-        assert stop > start
-        partition = panel.stock_range(stock_start, stock_stop)
-        assert partition.row_count == stop - start
-        codes = list(partition.index.stock_codes)
-        assert codes
-        assert all(
-            int(partition.index.stock_offsets[index + 1] - partition.index.stock_offsets[index]) == 9
-            for index in range(len(codes))
+    try:
+        plan = _resolve_parallel_execution_plan(
+            8,
+            panel_row_count=200_000,
+            units=8,
+            panel_frame=_make_test_panel(n_stocks=8, n_dates=4),
+            max_partitions=8,
+            threshold=0,
+            runtime_resources=resources,
         )
-        seen_codes.extend(codes)
-        expected_start = stop
-    assert expected_start == panel.row_count
-    assert seen_codes == sorted(seen_codes, key=str.casefold)
+        assert plan.actual_workers == 1
+        assert plan.reason and "scratch" in plan.reason
+    finally:
+        reservation.release()
 
 
-def test_price_panel_stock_range_reuses_parent_columns_and_rebases_index():
-    frame = _make_test_panel(n_stocks=4, n_dates=5)
-    panel = PricePanel.from_frame(frame)
-
-    view = panel.stock_range(1, 3)
-
-    assert view.index.stock_codes == ("000001.SZ", "000002.SZ")
-    assert view.row_count == 10
-    assert view.index.stock_id_by_row.tolist() == [0] * 5 + [1] * 5
-    assert view.index.stock_offsets.tolist() == [0, 5, 10]
-    assert np.shares_memory(view.columns["close"], panel.columns["close"])
-    assert np.shares_memory(view.columns["volume"], panel.columns["volume"])
-    assert not view.columns["close"].flags.writeable
-
-    with pytest.raises(DataValidationError, match="invalid stock range"):
-        panel.stock_range(0, 0)
-
-
-def test_stock_range_feature_tasks_receive_panel_views_without_dataframes():
-    frame = _make_test_panel(n_stocks=2, n_dates=4)
-    panel = PricePanel.from_frame(frame)
-    strategy = BaseStrategy()
-
-    class _Descriptor:
-        plan = SimpleNamespace(
-            execute_features=lambda view: FeatureBatch(
-                columns={"score": np.asarray(view.column("close"), dtype=float).copy()}
-            )
+def test_panel_wave_halo_and_non_parallel_nodes_are_barriers():
+    executor = PanelWaveExecutor(descriptor=SimpleNamespace(), executor=object(), workers=4)
+    nodes = tuple(
+        SimpleNamespace(
+            node_id=name,
+            scope=scope,
+            halo=halo,
+            deterministic=deterministic,
+            parallel_safe=parallel_safe,
         )
-
-    from backtest.engine_batch import _execute_stock_feature_partition
-
-    start, stop, stock_start, stock_stop = (0, 4, 0, 1)
-    result_start, result_stop, columns = _execute_stock_feature_partition(
-        (start, stop, stock_start, stock_stop, panel, _Descriptor(), strategy, _make_mock_cfg())
+        for name, scope, halo, deterministic, parallel_safe in (
+            ("date-pure-a", "date", 0, True, True),
+            ("date-halo", "date", 2, True, True),
+            ("date-pure-b", "date", 0, True, True),
+            ("date-opaque", "date", 0, True, False),
+            ("date-pure-c", "date", 0, True, True),
+        )
     )
 
-    assert (result_start, result_stop) == (start, stop)
-    assert columns["score"].tolist() == frame["close"].iloc[:4].tolist()
-    assert np.shares_memory(panel.columns["close"], frame["close"].to_numpy())
+    waves = executor._node_waves(nodes)
 
-
-def test_merge_feature_results_rejects_noncontiguous_row_space():
-    panel = PricePanel.from_frame(_make_test_panel(n_stocks=2, n_dates=3))
-    results = [
-        (0, 3, {"score": np.ones(3)}),
-        (4, 6, {"score": np.ones(2)}),
+    assert [[node.node_id for node in wave] for wave in waves] == [
+        ["date-pure-a"],
+        ["date-halo"],
+        ["date-pure-b"],
+        ["date-opaque"],
+        ["date-pure-c"],
     ]
 
-    with pytest.raises(DataValidationError, match="contiguous row space"):
-        _merge_stock_feature_partition_results(panel, results)
 
+def test_common_parallel_planner_covers_serial_memory_and_budget_paths(monkeypatch):
+    import psutil
 
-def test_merge_feature_results_rejects_dtype_drift_between_partitions():
-    panel = PricePanel.from_frame(_make_test_panel(n_stocks=2, n_dates=2))
-    results = [
-        (0, 2, {"score": np.asarray([1.0, 2.0], dtype=np.float32)}),
-        (2, 4, {"score": np.asarray([16_777_217.0, 16_777_218.0], dtype=np.float64)}),
-    ]
+    assert _parallel_worker_scratch_bytes(
+        panel_bytes=-1,
+        row_count=0,
+        partition_count=1,
+        scratch_bytes_per_row=-1,
+    ) == 256 * 1024**2
+    assert _runtime_resource_handles(None) == (None, None)
+    assert _runtime_resource_handles(SimpleNamespace()) == (None, None)
 
-    with pytest.raises(DataValidationError, match="changed dtype across partitions"):
-        _merge_stock_feature_partition_results(panel, results)
-
-
-def test_panel_view_subset_preserves_parent_positions_and_date_rows():
-    panel = PricePanel.from_frame(_make_test_panel(n_stocks=2, n_dates=3))
-    store = SimpleNamespace(column=lambda name: panel.columns[name], names=())
-    view = PanelView(
-        panel,
-        store,
-        np.asarray([0, 1, 3, 4], dtype=np.int64),
+    monkeypatch.setattr(
+        psutil,
+        "virtual_memory",
+        lambda: SimpleNamespace(available=8 * 1024**3),
     )
+    assert _common_memory_safe_kernel_threads(10, 1) == (1, None)
+    assert _common_memory_safe_kernel_threads(10, 4, panel_frame=None) == (4, None)
+    monkeypatch.setattr(
+        psutil,
+        "virtual_memory",
+        lambda: SimpleNamespace(available=2 * 1024**3),
+    )
+    limited_workers = _common_memory_safe_kernel_threads(2_000_000, 8, panel_frame=None)
+    assert limited_workers[0] < 8
+    assert limited_workers[1] and "限制" in limited_workers[1]
 
-    assert view.row_count == 4
-    assert view.row_positions.tolist() == [0, 1, 3, 4]
-    assert view.column("close").tolist() == [10.0, 10.01, 11.0, 11.01]
-    assert view.date_rows(0).tolist() == [0, 2]
+    frame = _make_test_panel(n_stocks=2, n_dates=2)
+    plan = resolve_parallel_execution_plan(
+        2,
+        panel_row_count=len(frame),
+        units=2,
+        panel_frame=frame,
+        max_partitions=3,
+        scratch_bytes_per_row=2,
+        runtime_resources=None,
+        inner=1,
+    )
+    assert plan.actual_workers == 2
+    assert plan.reason is None
+
+    budget = ResourceBudget(memory_bytes=256 * 1024**2, cpu_tokens=1)
+    request = RuntimeRequest(run_id="common-budget", resource_request=ResourceRequest())
+    reservation = budget.reserve(request.resource_request, run_id=request.run_id)
+    resources = SimpleNamespace(
+        host=SimpleNamespace(resource_budget=budget),
+        reservation=reservation,
+        request=request,
+    )
+    try:
+        failed = resolve_parallel_execution_plan(
+            4,
+            panel_row_count=2_000_000,
+            units=4,
+            panel_frame=frame,
+            max_partitions=4,
+            scratch_bytes_per_row=1024,
+            runtime_resources=resources,
+            inner=1,
+        )
+        assert failed.actual_workers == 1
+        assert failed.reason and "CPU" in failed.reason
+        assert _runtime_resource_handles(resources)[0] is budget
+    finally:
+        reservation.release()
+
+
+def test_parallel_planning_facade_exports_common_contract() -> None:
+    import backtest.engine_batch_parallel_plan as planning_facade
+
+    assert planning_facade.ParallelExecutionPlan.__name__ == "ParallelExecutionPlan"
+    assert callable(planning_facade.resolve_parallel_execution_plan)

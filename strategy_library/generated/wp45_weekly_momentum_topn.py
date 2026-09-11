@@ -1,5 +1,6 @@
 """Weekly causal momentum rotation used for the WP-45 TopN validation slice."""
 from __future__ import annotations
+from strategies.api import build_shared_panel_feature_graph
 
 import numpy as np
 import pandas as pd
@@ -82,6 +83,8 @@ def _compute_panel_signals(
 
 
 class Strategy(BaseStrategy):
+    USE_SHARED_FEATURE_PLAN = True
+    USE_SHARED_FEATURE_PLAN = True
     STRATEGY_META = STRATEGY_META
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
@@ -96,3 +99,13 @@ class Strategy(BaseStrategy):
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_panel_signals)
+
+
+
+FEATURE_GRAPH = build_shared_panel_feature_graph(
+    Strategy,
+    graph_id="strategy_library.generated.wp45_weekly_momentum_topn",
+    input_names=("open", "high", "low", "close", "volume"),
+    output_names=("candidate_priority",),
+)
+Strategy.FEATURE_GRAPH = FEATURE_GRAPH

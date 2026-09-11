@@ -79,10 +79,12 @@ import module
 `parameters` 是该合同的只读投影；runner、metadata 和 `strategy_spec.json` 使用同一个合同及
 `contract_hash`，不会再次从模块拼装配置。
 
-`LoadedStrategyDescriptor.plan` 是所有 V1 策略模式的唯一策略执行计划。panel 模式的计划直接拥有
-`compute_features(PanelView)` 和 `compute_signals(PanelView)` 两个类型化阶段；single 模式的计划拥有
-`build_single_signals(frame)`；fixed-rebalance 模式只记录目标权重能力。运行时消费 plan，不按 Web、CLI
-或源码目录选择包装器，也不提供旧 hook、兼容别名或异常 fallback。`StrategyPlan.to_dict()` 只暴露
+`LoadedStrategyDescriptor.plan` 是所有 V1 策略模式的唯一策略执行计划。panel 模式的 descriptor 计划
+必须携带编译后的 `SharedStrategyPlan`，由生产 executor 进一步消费 shared feature plan；single 模式的
+计划拥有 `build_single_signals(frame)`；fixed-rebalance 模式只记录目标权重能力。运行时消费 plan，不按
+Web、CLI 或源码目录选择包装器，也不提供异常 fallback。直接 `StrategyPlan.compile()` 的作者或测试调用
+如果明确省略 graph、kernel 和 shared plan，可以使用 `author_hook_compatibility` 走一次显式 hook 兼容
+观察；该标记不会出现在 descriptor-loaded 生产计划的计算替代路径中。`StrategyPlan.to_dict()` 只暴露
 schema、owner、hook、阶段和 plan hash，不暴露可变运行时状态。
 
 需要 Panel 内部并行时，策略可以在同一计划中声明 `FeatureGraph`。图中的节点分别声明 `stock`、
@@ -173,6 +175,10 @@ rule/factor profile 的完整 panel 公式由 batch helper 一次调用并直接
 声明 `FEATURE_GRAPH` 后，`compute_signals()` 必须只消费 graph 已物化的列与框架注入的市场列；不得重新
 调用 `_compute_panel_features()` 或任何完整 feature builder。复合策略按 `stock -> barrier -> date/date_group
 -> barrier -> signal` 组织；跨日期窗口声明 `halo`，跨股票状态不得放入 stock node。
+
+共享计划的 feature output boundary 按作者声明顺序投影；未导出的中间节点仍可参与节点执行和缓存，
+但不会越过 descriptor 的 feature 输出边界。节点缓存以节点身份、参数依赖、源码闭包和输入身份为键，
+生产入口不写入 feature/signal 整段缓存。
 
 三阶段列所有权不可互换：`stock` scope 的 feature 阶段只生成股票内特征，`cross_section` scope
 可以生成依赖完整 panel 的横截面状态；声明的 `mf_*` 市场源及框架 rank、aggregate 和

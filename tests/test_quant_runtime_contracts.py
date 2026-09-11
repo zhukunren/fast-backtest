@@ -4,9 +4,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from core.caching.plan_cache import ExecutionCache
 from quant_runtime.contracts import RunContract, UniverseEvidence
 from quant_runtime.exceptions import CausalityError, ContractError, OwnershipError
-from quant_runtime.features import CustomKernel, FeatureGraph
+from quant_runtime.features import CustomKernel, FeatureGraph, ParamRef
 from quant_runtime.labels import HorizonMap, LabelCompiler, LabelGraph, TradingCalendar
 from quant_runtime.planning import FeatureCompiler
 from quant_runtime.row_space import RowSpace
@@ -103,6 +104,237 @@ def test_feature_compiler_rejects_label_refs_and_keeps_stock_local_prefix_causal
         bad_graph.add("shift", (close,), output_name="future_shift", params={"periods": -1})
     with pytest.raises(CausalityError):
         bad_graph.add("rolling_mean", (close,), output_name="centered", params={"window": 3, "center": True})
+
+
+def test_shared_feature_plan_collects_param_refs_and_exports_explain() -> None:
+    graph = FeatureGraph()
+    close = BaseRef("close")
+    mean = graph.add(
+        "rolling_mean",
+        (close,),
+        output_name="mean",
+        params={"window": ParamRef("window"), "min_periods": ParamRef("min_periods")},
+        lookback=2,
+        warmup=2,
+        row_space="panel",
+        tie_policy="stable",
+        reduction="none",
+        observation_time="available_at_observation",
+        scratch_bytes_per_row=16,
+        export=True,
+    )
+    plan = FeatureCompiler().compile(
+        graph,
+        parameters={"window": 2, "min_periods": 2},
+    )
+
+    assert mean.name == "mean"
+    assert plan.parameter_dependencies == {"mean": ("min_periods", "window")}
+    explanation = plan.explain()
+    assert explanation["nodes"][0]["parameter_dependencies"] == ["min_periods", "window"]
+    assert explanation["nodes"][0]["row_space"] == "panel"
+    assert explanation["nodes"][0]["scratch_bytes_per_row"] == 16
+
+
+def test_shared_feature_graph_rejects_duplicate_output() -> None:
+    graph = FeatureGraph()
+    close = BaseRef("close")
+    graph.add("identity", (close,), output_name="same")
+    with pytest.raises(ContractError, match="duplicate feature output"):
+        graph.add("identity", (close,), output_name="same")
+
+
+def test_memory_plan_releases_internal_branch_after_last_use_and_preserves_alias() -> None:
+    frame = _panel().sort_values(["stock_code", "trade_date"], kind="mergesort")
+    row_space = RowSpace.from_frame(frame)
+    base = BaseColumnStore(row_space)
+    close = BaseRef("close")
+    base.register(close, frame["close"].to_numpy())
+    base.seal()
+
+    graph = FeatureGraph()
+    temporary = graph.add(
+        "add_scalar",
+        (close,),
+        output_name="temporary",
+        node_id="temporary",
+        params={"scalar": 1.0},
+        export=False,
+    )
+    first_branch = graph.add(
+        "multiply_scalar",
+        (temporary,),
+        output_name="first_branch",
+        node_id="first_branch",
+        params={"scalar": 2.0},
+    )
+    second_branch = graph.add(
+        "subtract_scalar",
+        (temporary,),
+        output_name="second_branch",
+        node_id="second_branch",
+        params={"scalar": 3.0},
+    )
+    graph.add(
+        "identity",
+        (close,),
+        output_name="canonical",
+        node_id="canonical",
+    )
+    graph.add(
+        "identity",
+        (close,),
+        output_name="alias",
+        node_id="alias",
+    )
+    plan = FeatureCompiler().compile(graph)
+    alias_target = next(iter(plan.aliases.values()))
+    alias_ref = next(iter(plan.aliases))
+    assert plan.memory_plan.use_counts["temporary"] == 2
+    node_positions = {node.node_id: index for index, node in enumerate(plan.nodes)}
+    assert plan.memory_plan.release_after_node["temporary"] == node_positions["second_branch"]
+    assert "temporary" not in plan.memory_plan.retained_outputs
+    assert alias_target.name in plan.memory_plan.retained_outputs
+
+    execution_diagnostics: dict[str, object] = {}
+    result = plan.execute(base, diagnostics=execution_diagnostics)
+    assert not result.has(temporary)
+    assert result.has(first_branch)
+    assert result.has(second_branch)
+    assert result.has(alias_target)
+    assert result.has(alias_ref)
+    assert result.get(alias_target) is result.get(alias_ref)
+    assert execution_diagnostics == dict(result.execution_diagnostics)
+    assert execution_diagnostics["released_outputs"] == ("temporary",)
+    live_counts = execution_diagnostics["live_buffer_counts"]
+    assert live_counts[-1] == 3
+    assert execution_diagnostics["peak_live_buffer_count"] == 3
+
+    orphan_graph = FeatureGraph()
+    orphan = orphan_graph.add(
+        "add_scalar",
+        (close,),
+        output_name="orphan_output",
+        node_id="orphan_node",
+        params={"scalar": 1.0},
+        export=False,
+    )
+    orphan_plan = FeatureCompiler().compile(orphan_graph)
+    assert orphan_plan.memory_plan.release_after_node["orphan_output"] == 0
+    orphan_result = orphan_plan.execute(base)
+    assert not orphan_result.has(orphan)
+    requested_result = plan.execute(base, requested_outputs=("temporary",))
+    assert requested_result.has(temporary)
+    assert "temporary" in requested_result.execution_diagnostics["retained_outputs"]
+
+    np.testing.assert_allclose(
+        result.get(first_branch),
+        (frame["close"].to_numpy(dtype=float) + 1.0) * 2.0,
+        equal_nan=True,
+    )
+    np.testing.assert_allclose(
+        result.get(second_branch),
+        frame["close"].to_numpy(dtype=float) + 1.0 - 3.0,
+        equal_nan=True,
+    )
+
+
+def test_order_preserving_fusion_on_off_and_barrier_are_exact() -> None:
+    frame = _panel().sort_values(["stock_code", "trade_date"], kind="mergesort")
+    row_space = RowSpace.from_frame(frame)
+    base = BaseColumnStore(row_space)
+    close = BaseRef("close")
+    raw = frame["close"].to_numpy(dtype=float)
+    raw[1] = np.nan
+    base.register(close, raw)
+    base.seal()
+
+    graph = FeatureGraph()
+    first = graph.add(
+        "add_scalar",
+        (close,),
+        output_name="first",
+        node_id="first",
+        params={"scalar": 1.25},
+        export=False,
+    )
+    second = graph.add(
+        "multiply_scalar",
+        (first,),
+        output_name="second",
+        node_id="second",
+        params={"scalar": 2.0},
+        export=False,
+    )
+    terminal = graph.add(
+        "greater_than_scalar",
+        (second,),
+        output_name="terminal",
+        node_id="terminal",
+        params={"threshold": 4.0},
+    )
+    plan = FeatureCompiler().compile(graph)
+    assert plan.fusion_blocks[0].node_ids == ("first", "second", "terminal")
+
+    fused_diagnostics: dict[str, object] = {}
+    fused = plan.execute(base, diagnostics=fused_diagnostics, enable_fusion=True)
+    unfused_diagnostics: dict[str, object] = {}
+    unfused = plan.execute(base, diagnostics=unfused_diagnostics, enable_fusion=False)
+    assert fused_diagnostics["fusion_enabled"] is True
+    assert fused_diagnostics["fusion_blocks"] == (("first", "second", "terminal"),)
+    assert unfused_diagnostics["fusion_enabled"] is False
+    np.testing.assert_array_equal(fused.get(terminal), unfused.get(terminal))
+    assert not fused.has(first)
+    assert not fused.has(second)
+
+    barrier_graph = FeatureGraph()
+    rolling = barrier_graph.add(
+        "rolling_mean",
+        (close,),
+        output_name="rolling",
+        node_id="rolling",
+        params={"window": 2, "min_periods": 2},
+        lookback=1,
+        warmup=1,
+        export=False,
+    )
+    barrier_terminal = barrier_graph.add(
+        "add_scalar",
+        (rolling,),
+        output_name="barrier_terminal",
+        node_id="barrier_terminal",
+        params={"scalar": 1.0},
+    )
+    barrier_plan = FeatureCompiler().compile(barrier_graph)
+    assert all(not block.fused for block in barrier_plan.fusion_blocks)
+    barrier_on = barrier_plan.execute(base, enable_fusion=True)
+    barrier_off = barrier_plan.execute(base, enable_fusion=False)
+    np.testing.assert_allclose(
+        barrier_on.get(barrier_terminal),
+        barrier_off.get(barrier_terminal),
+        equal_nan=True,
+    )
+
+    cached = plan.execute(
+        base,
+        node_cache=ExecutionCache(max_node_entries=16),
+        node_cache_identity={
+            "snapshot_identity": {
+                "dataset_id": "fusion-fixture",
+                "content_sha256": "a" * 64,
+                "manifest_sha256": "b" * 64,
+                "semantic_fingerprint": "c" * 64,
+                "source_config_hash": "d" * 64,
+                "pit_identity": "pit-fusion",
+                "sidecar_hash": "e" * 64,
+                "row_space_hash": "rows-fusion",
+            },
+            "row_space_identity": "rows-fusion",
+            "window": {"start_date": "2024-01-01", "end_date": "2024-01-10"},
+        },
+        enable_fusion=True,
+    )
+    np.testing.assert_array_equal(cached.get(terminal), fused.get(terminal))
 
 
 def test_custom_kernel_rejects_implicit_io_and_captured_state() -> None:

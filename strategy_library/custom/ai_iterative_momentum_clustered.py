@@ -4,9 +4,11 @@ import numpy as np
 import pandas as pd
 
 from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch
+from strategies.api import build_shared_panel_feature_graph
 
 
 class Strategy(BaseStrategy):
+    USE_SHARED_FEATURE_PLAN = True
     STRATEGY_META = {
         "strategy_contract_version": "2.0",
         "execution_mode": "panel",
@@ -91,3 +93,13 @@ class Strategy(BaseStrategy):
             sell_raw=np.asarray((ret10 < -0.08) | (ret40 < -0.02), dtype=bool),
             columns={},
         )
+
+
+FEATURE_GRAPH = build_shared_panel_feature_graph(
+    Strategy,
+    graph_id="custom.ai_iterative_momentum_clustered",
+    input_names=("close", "high", "low", "volume"),
+    output_names=("ai_breakout", "ai_ret10", "ai_ret40", "cluster_id", "score"),
+    output_dtypes={"cluster_id": "object"},
+)
+Strategy.FEATURE_GRAPH = FEATURE_GRAPH

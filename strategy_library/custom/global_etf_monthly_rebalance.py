@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from strategies.api import BaseStrategy
+from strategies.api import TargetWeightPlan
+from strategies.api import validate_target_weights
 
 
 TARGET_WEIGHTS: dict[str, float] = {
@@ -26,6 +28,24 @@ PRE_511260_TARGET_WEIGHTS: dict[str, float] = {
 
 TARGET_WEIGHT_SCHEDULE: dict[str, dict[str, float]] = {
     "2017-08-24": TARGET_WEIGHTS,
+}
+
+
+def _target_weight_plan(weights: dict[str, float]) -> TargetWeightPlan:
+    return validate_target_weights(
+        weights,
+        construction={
+            "mode": "fixed_weight",
+            "rebalance_frequency": "month_start",
+            "normalize_weights": False,
+        },
+    )
+
+
+TARGET_WEIGHT_PLAN = _target_weight_plan(TARGET_WEIGHTS)
+TARGET_WEIGHT_SCHEDULE_PLANS: dict[str, TargetWeightPlan] = {
+    date: _target_weight_plan(weights)
+    for date, weights in TARGET_WEIGHT_SCHEDULE.items()
 }
 
 ASSET_NAMES: dict[str, str] = {
@@ -61,6 +81,8 @@ class Strategy(BaseStrategy):
         "target_weight_schedule": TARGET_WEIGHT_SCHEDULE,
         "asset_names": ASSET_NAMES,
     }
+    TARGET_WEIGHT_PLAN = TARGET_WEIGHT_PLAN
+    TARGET_WEIGHT_SCHEDULE_PLANS = TARGET_WEIGHT_SCHEDULE_PLANS
     STRATEGY_DESCRIPTION = {
         "title": "全球ETF月初再平衡",
         "summary": "股票30%、5年国债15%、10年国债40%、黄金7.5%、大宗商品7.5%的固定权重ETF组合。",

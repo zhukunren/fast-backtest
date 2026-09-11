@@ -3,6 +3,7 @@ from __future__ import annotations
 import numpy as np
 
 from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch
+from strategies.api import build_shared_panel_feature_graph
 
 
 STRATEGY_META = {
@@ -18,6 +19,7 @@ STRATEGY_META = {
 
 class Strategy(BaseStrategy):
     STRATEGY_META = STRATEGY_META
+    USE_SHARED_FEATURE_PLAN = True
 
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         return FeatureBatch(
@@ -38,3 +40,12 @@ class Strategy(BaseStrategy):
             start_rows = np.maximum.accumulate(np.where(starts, rows, 0))
             sell[rows - start_rows == int(self.STRATEGY_META["fixture_holding_period"])] = True
         return SignalBatch(buy_raw=buy, sell_raw=sell, columns={})
+
+
+FEATURE_GRAPH = build_shared_panel_feature_graph(
+    Strategy,
+    graph_id="builtin.offline_smoke",
+    input_names=(),
+    output_names=("score",),
+)
+Strategy.FEATURE_GRAPH = FEATURE_GRAPH

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import logging
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 from core.exceptions import DataValidationError
@@ -48,6 +49,7 @@ class BacktestContext:
     strategy_descriptor: LoadedStrategyDescriptor | None = None
     strategy_plan: StrategyPlan | None = None
     execution_cache: ExecutionCache | None = None
+    runtime_resources: object | None = None
     strategy_data_inputs: StrategyDataInputs | None = None
     logger: logging.Logger | None = None
     run_id: str | None = None
@@ -72,6 +74,7 @@ def create_backtest_context(
     strategy: StrategyLike | None = None,
     strategy_descriptor: LoadedStrategyDescriptor | None = None,
     execution_cache: ExecutionCache | None = None,
+    runtime_resources: object | None = None,
     strategy_data_inputs: StrategyDataInputs | None = None,
     logger: logging.Logger | None = None,
     run_id: str | None = None,
@@ -88,8 +91,15 @@ def create_backtest_context(
     from backtest.artifacts import ArtifactPolicy
     from strategies.protocol import StrategyPlan
 
-    strategy_plan = getattr(strategy_descriptor, "plan", None)
     run_mode = str(getattr(getattr(cfg, "run", None), "run_mode", "curve") or "curve")
+    strategy_descriptor = _ensure_panel_author_hook_plan(
+        strategy_descriptor,
+        strategy=strategy,
+        spec=spec,
+        cfg=cfg,
+        run_mode=run_mode,
+    )
+    strategy_plan = getattr(strategy_descriptor, "plan", None)
     if strategy_plan is None and run_mode.strip().casefold() == "single":
         if strategy is None:
             raise DataValidationError(
@@ -144,9 +154,76 @@ def create_backtest_context(
         strategy_descriptor=strategy_descriptor,
         strategy_plan=strategy_plan,
         execution_cache=execution_cache,
+        runtime_resources=runtime_resources,
         strategy_data_inputs=strategy_data_inputs,
         logger=logger,
         run_id=str(run_id or "").strip() or create_run_id(),
         defer_artifact_publish=bool(defer_artifact_publish),
         pit_snapshot=pit_snapshot,
     )
+
+
+def _ensure_panel_author_hook_plan(
+    descriptor: object | None,
+    *,
+    strategy: object | None,
+    spec: object | None,
+    cfg: object,
+    run_mode: str,
+) -> object | None:
+    """Compile the explicit compatibility plan for direct author-hook callers.
+
+    Production descriptors are immutable and always arrive with a lowered
+    shared plan.  A small number of embedded callers construct a lightweight
+    ``SimpleNamespace(strategy=...)`` descriptor around an author hook.  Keep
+    that compatibility surface on the same descriptor-owned plan boundary so
+    the runtime validators and executors do not need a second route.
+    """
+
+    if (
+        descriptor is None
+        or strategy is None
+        or str(run_mode).strip().casefold() not in {"panel", "curve", "assess"}
+        or getattr(descriptor, "plan", None) is not None
+    ):
+        return descriptor
+    from strategies.protocol import StrategyPlan
+
+    module_path = str(
+        getattr(descriptor, "module_path", "")
+        or getattr(getattr(cfg, "strategy", None), "module", "")
+        or type(strategy).__module__
+    )
+    feature_scope = str(getattr(spec, "feature_scope", "stock") or "stock")
+    hooks = tuple(
+        name
+        for name in (
+            "build_board_time_ok",
+            "build_single_signals",
+            "build_target_weights",
+            "compute_features",
+            "compute_signals",
+            "reset_runtime_state",
+        )
+        if callable(getattr(strategy, name, None))
+    )
+    plan = StrategyPlan.compile(
+        module_path=module_path,
+        strategy=strategy,
+        execution_mode="panel",
+        contract_hash=str(getattr(descriptor, "contract_hash", "") or ""),
+        hooks=hooks,
+        feature_kernel=getattr(strategy, "FEATURE_KERNEL", None),
+        feature_scope=feature_scope,
+        legacy_stock_parallel_safe=feature_scope.strip().casefold() == "stock",
+        feature_graph=getattr(strategy, "FEATURE_GRAPH", None),
+        signal_kernel=getattr(strategy, "SIGNAL_KERNEL", None),
+    )
+    try:
+        setattr(descriptor, "plan", plan)
+        return descriptor
+    except (AttributeError, TypeError):
+        values = dict(vars(descriptor)) if hasattr(descriptor, "__dict__") else {}
+        values["plan"] = plan
+        values.setdefault("strategy", strategy)
+        return SimpleNamespace(**values)

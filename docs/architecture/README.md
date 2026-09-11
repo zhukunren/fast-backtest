@@ -1,7 +1,7 @@
 # Architecture Docs
 
 Status: active
-Last verified: 2026-09-09
+Last verified: 2026-09-11
 
 本目录只保留当前事实、长期约束、仍待正式验收的性能计划和恢复证据。V1 批量逐股信号路径已破坏性
 退役：curve/assess 只走完整 panel，single 只走 `build_single_signals`，fixed-rebalance 只走目标权重。
@@ -19,10 +19,11 @@ Last verified: 2026-09-09
   能力闭包和最终 full gate 作为退出条件。状态为 `DONE`；当前实现事实仍以 `CURRENT_ARCHITECTURE.md` 为准。
 - `docs/architecture/SINGLE_BACKTEST_PARALLEL_DAG_REFACTOR_PLAN_2026-09-05.md` - 已完成的单次回测多核加速记录（`DONE`）：
   节点级 Feature DAG、stock/date/row wave、交易资金状态串行及既有验收证据，不是本轮新方案的待执行阶段。
-- `docs/architecture/V1_RESIDENT_INCREMENTAL_RUNTIME_REFACTOR_PLAN_2026-09-09.md` - 常驻增量计算运行时重构方案（`PROPOSED`）：
-  明确共享热数据、统一 IR、依赖缓存、融合与预算调度、作者能力保留和 R0-R7 准入；R3 未证实端到端收益前不全面迁移。
-  用户已允许改写策略源码、编写合同、工具与接口；以旧/新语义映射验收，不要求源码或调用签名相同。
-  本轮仅制定方案，当前生产实现不因此改变。
+- `docs/architecture/V1_RESIDENT_RUNTIME_LUNA_EXECUTION_PLAN_2026-09-09.md` - 常驻增量运行时的 GPT 5.6 Luna 可执行方案（L21 本地 `full/all` 门禁已完成；Web27 `_004` 仅部分完成，正式 exact/performance 为 `DEFERRED_RESOURCE`/`NOT_MEASURED`）：
+  L00–L21 逐项指定文件、接口、步骤、精简命令与完成证据；保留共享热数据、统一 IR、依赖缓存、融合和预算调度目标。
+  用户允许改写策略、合同、工具和接口；先代码落地，27 个 Web owner 分四组迁移，结果 exact、逐项真实性能不下降即可接受，最后完整验收。
+  旧 R0/R3 倍数收益闸门已被本轮授权取代；用户的 Luna Reserve 备份只保留作历史参考，不是第二份活动计划。
+  方案交付不代表运行时已完成。
 - `docs/architecture/MAINTAINABILITY_DEBT_REGISTER.md` - 当前硬红线、精确棘轮、优先级和重开规则。
 - `docs/architecture/V1_DEBT_ARCHITECTURE_CLOSEOUT_2026-07-25.md` - V1 清债结论分类、持久证据 tag 和恢复协议。
 

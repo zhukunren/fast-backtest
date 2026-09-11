@@ -8,6 +8,11 @@ Source of truth: `config/change-impact.json`
 `python tools/verify_changed.py` 读取 `config/change-impact.json` 后计算；如果本页与脚本输出不一致，
 以脚本输出和 manifest 为准。
 
+本次常驻增量运行时重构另有用户授权的**执行时机**：见
+[`Luna 执行方案`](architecture/V1_RESIDENT_RUNTIME_LUNA_EXECUTION_PLAN_2026-09-09.md) 的 G0–G3。
+先保留规划器输出，不默认 `--execute`；开发期执行本任务定向验证和分批 Web exact，集成时核对 27 策略真实性能非回退，
+完整作者/质量/发布门禁集中到 L21。路由、未知路径 fail-closed 和 required CI 不变，不把延期记作通过；本轮结束恢复默认流程。
+
 ## 默认流程
 
 ```powershell

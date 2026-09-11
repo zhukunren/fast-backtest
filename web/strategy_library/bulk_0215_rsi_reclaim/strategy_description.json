@@ -6,7 +6,7 @@
   },
   "source": {
     "file": "strategy.py",
-    "sha256": "f7988468ed24a51728b3f004ffe85b24541b38d4776f4e6ab0a21dd6d98f7912"
+    "sha256": "0f77c2eb1b5246af5c002fda72008dea76ed6f98bc540eaa54a4354b563856fd"
   },
   "profile": {
     "title": "RSI回踩修复",

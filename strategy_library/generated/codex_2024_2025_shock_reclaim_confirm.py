@@ -1,4 +1,5 @@
 from __future__ import annotations
+from strategies.api import build_shared_panel_feature_graph
 
 from strategies.api import (
     resolve_backtest_window,
@@ -200,6 +201,7 @@ def _compute_panel_signals(
 
 
 class Strategy(BaseStrategy):
+    USE_SHARED_FEATURE_PLAN = True
     STRATEGY_META = STRATEGY_META
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         return compute_feature_batch(
@@ -211,3 +213,12 @@ class Strategy(BaseStrategy):
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_panel_signals)
     build_time_ok = staticmethod(build_time_ok)
+
+
+FEATURE_GRAPH = build_shared_panel_feature_graph(
+    Strategy,
+    graph_id="strategy_library.generated.codex_2024_2025_shock_reclaim_confirm",
+    input_names=("open", "high", "low", "close", "volume"),
+    output_names=("prev_close", "ma10", "ma20", "ma60", "ma120", "ret_1", "ret_2", "ret_3", "ret_5", "ret_20", "ret_60", "gap_pct", "intraday_ret", "dev20", "low_dev20", "vol_ma20", "vol_ratio", "range_pct", "close_pos", "upper_shadow_pct", "body_pct", "shock_ret", "shock_range", "shock_vol", "shock_low_dev", "shock_close_pos", "shock_high", "shock_low", "score"),
+)
+Strategy.FEATURE_GRAPH = FEATURE_GRAPH

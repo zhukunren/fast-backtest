@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from collections.abc import Mapping
+from types import MappingProxyType
 from typing import Iterable
 
 import numpy as np
@@ -69,6 +71,7 @@ class _ColumnStore:
         self.row_space = row_space
         self._columns: dict[object, np.ndarray] = {}
         self._sealed = False
+        self._execution_diagnostics: Mapping[str, object] = MappingProxyType({})
         length = int(getattr(row_space, "n_rows", -1))
         if length < 0:
             raise TypeError("row_space must expose n_rows")
@@ -83,6 +86,29 @@ class _ColumnStore:
     def refs(self) -> tuple[object, ...]:
         return tuple(sorted(self._columns, key=lambda ref: _ref_key(ref)[1].casefold()))
 
+    @property
+    def column_count(self) -> int:
+        """Number of registered names, including read-only aliases."""
+
+        return len(self._columns)
+
+    @property
+    def live_buffer_count(self) -> int:
+        """Number of distinct array objects currently retained by the store."""
+
+        return len({id(array) for array in self._columns.values()})
+
+    @property
+    def memory_bytes(self) -> int:
+        """Bytes retained by distinct arrays currently owned by the store."""
+
+        arrays = {id(array): array for array in self._columns.values()}
+        return int(sum(int(array.nbytes) for array in arrays.values()))
+
+    @property
+    def execution_diagnostics(self) -> Mapping[str, object]:
+        return self._execution_diagnostics
+
     def register(self, ref: object, values: object) -> object:
         if self._sealed:
             raise OwnershipError("sealed column store cannot be modified")
@@ -96,6 +122,43 @@ class _ColumnStore:
         array = _readonly_vector(values, length=int(self.row_space.n_rows), name=ref.name, dtype=dtype)
         self._columns[ref] = array
         return ref
+
+    def register_alias(self, alias: object, canonical: object) -> object:
+        """Register another name for an existing read-only array.
+
+        Aliases share the canonical array and therefore do not create a second
+        retained buffer.  This is intentionally limited to an unsealed store;
+        callers still get the normal ownership and duplicate-name checks.
+        """
+
+        if self._sealed:
+            raise OwnershipError("sealed column store cannot be modified")
+        if not isinstance(alias, self._ref_type) or not isinstance(canonical, self._ref_type):
+            raise OwnershipError(
+                f"{type(self).__name__} aliases must use {self._ref_type.__name__} refs"
+            )
+        if alias in self._columns:
+            raise OwnershipError(f"column already registered: {alias}")
+        try:
+            array = self._columns[canonical]
+        except KeyError as exc:
+            raise ContractError(f"unknown canonical alias column: {canonical!r}") from exc
+        if str(getattr(alias, "dtype", "")) != str(getattr(canonical, "dtype", "")):
+            raise ContractError("feature aliases must preserve dtype")
+        self._columns[alias] = array
+        return alias
+
+    def release(self, ref: object) -> np.ndarray | None:
+        """Release one unexported buffer before the store is sealed."""
+
+        if self._sealed:
+            raise OwnershipError("sealed column store cannot release a buffer")
+        return self._columns.pop(ref, None)
+
+    def set_execution_diagnostics(self, diagnostics: Mapping[str, object]) -> None:
+        if self._sealed:
+            raise OwnershipError("sealed column store cannot change diagnostics")
+        self._execution_diagnostics = MappingProxyType(dict(diagnostics))
 
     def get(self, ref: object) -> np.ndarray:
         try:
@@ -121,6 +184,32 @@ class BaseColumnStore(_ColumnStore):
     """Sealed raw inputs only."""
 
     _ref_type = BaseRef
+
+    @classmethod
+    def borrowed(
+        cls,
+        row_space: object,
+        columns: Iterable[tuple[BaseRef, object]],
+    ) -> "BaseColumnStore":
+        """Build a sealed store over already sealed read-only arrays."""
+
+        store = cls(row_space)
+        length = int(getattr(row_space, "n_rows", -1))
+        for ref, values in columns:
+            if not isinstance(ref, BaseRef):
+                raise OwnershipError("borrowed BaseColumnStore accepts BaseRef values")
+            array = np.asarray(values)
+            if array.ndim != 1 or len(array) != length:
+                raise ContractError(f"borrowed base column {ref.name!r} is not row aligned")
+            if array.flags.writeable:
+                raise OwnershipError(
+                    f"borrowed base column {ref.name!r} must already be read-only"
+                )
+            if ref in store._columns:
+                raise OwnershipError(f"column already registered: {ref}")
+            store._columns[ref] = array
+        store._sealed = True
+        return store
 
     def register(self, ref: object, values: object) -> BaseRef:
         if isinstance(ref, (FeatureRef, LabelRef)):

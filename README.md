@@ -223,6 +223,17 @@ python tools\verify_changed.py           # 输出最小验证计划
 python tools\verify_changed.py --execute # 执行自动化 gates
 ```
 
+本次常驻增量运行时重构按
+[`Luna 可执行方案`](docs/architecture/V1_RESIDENT_RUNTIME_LUNA_EXECUTION_PLAN_2026-09-09.md) 的 L00–L21 推进：
+先落代码，开发期只运行规划器和当前任务的精简验收，不默认 `--execute`；27 个 Web 策略结果 exact、逐项真实性能不下降，
+重构完成后集中运行完整作者门禁和全量质量/发布验收。以下为日常及最终验收命令，临时节奏不降低金融或安全要求。
+
+当前 L21 的代码已切换到 descriptor-owned shared plan、节点缓存和统一 `RuntimeHost`，本地 full/all
+门禁（含全量 V1、coverage、type、frontend、release、perf/hotpath 和 TopN）已通过。正式 Web27
+exact 与逐策略性能配对在 `_004` 中因可用内存不足仅完成部分样本，仍保留 `DEFERRED_RESOURCE` /
+`NOT_MEASURED`，不能把本地
+代码门禁或 quick smoke 结果当作外部正式验收完成。
+
 **专项检查**
 
 ```powershell

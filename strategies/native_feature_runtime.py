@@ -18,12 +18,45 @@ from core.array_ops import (
 )
 from core.panel_contracts import FeatureBatch
 from core.panel_native import PanelView
-from .feature_graph import FeatureGraph
+from strategies.api import (
+    SharedArrayPanelView as ArrayPanelView,
+    SharedBaseRef as BaseRef,
+    SharedFeatureGraph as FeatureGraph,
+    SharedFeatureNodeSpec as FeatureNodeSpec,
+    SharedFeatureRef as FeatureRef,
+)
 from .native_rolling import build_numba_rolling
 
 
 _NUMBA_LOCK = Lock()
 _NUMBA_OPS: tuple[object, ...] | None = None
+
+
+class _NativeFeatureGraph(FeatureGraph):
+    """Expose native multi-output batches as grouped authoring observations.
+
+    The shared IR stores one node per output so the compiler can address,
+    cache, and release each column independently.  Native profile callers have
+    historically inspected one stock wave followed by one date wave, however.
+    This view returns the first node of each adjacent typed batch group while
+    ``FeatureGraph.nodes`` and all compiler internals retain the canonical
+    independent nodes.
+    """
+
+    def topological_nodes(self) -> tuple[FeatureNodeSpec, ...]:
+        canonical = self.canonical_topological_nodes()
+        grouped: list[FeatureNodeSpec] = []
+        previous_kernel: object | None = None
+        previous_scope: str | None = None
+        for node in canonical:
+            kernel = node.custom_kernel
+            scope = node.scope
+            if kernel is previous_kernel and scope == previous_scope:
+                continue
+            grouped.append(node)
+            previous_kernel = kernel
+            previous_scope = scope
+        return tuple(grouped)
 
 
 def _build_numba_shift() -> object:
@@ -286,6 +319,15 @@ class NativeStockFeatureKernel:
             columns[name] = output
         return FeatureBatch(columns=columns)
 
+    def execute_batch(
+        self,
+        values: Mapping[str, np.ndarray],
+        row_space: object,
+    ) -> Mapping[str, object]:
+        """Expose the shared-plan batch-kernel protocol."""
+
+        return self.execute(ArrayPanelView(values, row_space)).columns
+
 
 @dataclass(frozen=True, slots=True)
 class NativeDateFeatureKernel:
@@ -331,6 +373,15 @@ class NativeDateFeatureKernel:
             columns[name] = output
         return FeatureBatch(columns=columns)
 
+    def execute_batch(
+        self,
+        values: Mapping[str, np.ndarray],
+        row_space: object,
+    ) -> Mapping[str, object]:
+        """Expose the shared-plan batch-kernel protocol."""
+
+        return self.execute(ArrayPanelView(values, row_space)).columns
+
 
 def make_native_stock_feature_graph(
     *,
@@ -341,25 +392,46 @@ def make_native_stock_feature_graph(
     lookback: int = 0,
     warmup: int = 0,
 ) -> FeatureGraph:
+    """Build a shared-IR graph for one multi-output native stock kernel.
+
+    The public factory still exposes the native kernel for direct authoring
+    probes, while the graph stores one typed ``ArrayBatchKernel`` shared by
+    all output nodes.  This keeps a single array scan per compiled plan and
+    makes the graph consumable without loading-boundary lowering.
+    """
     kernel = NativeStockFeatureKernel(
         kernel_id=kernel_id,
         input_names=input_names,
         output_names=output_names,
         builder=builder,
     )
-    graph = FeatureGraph()
-    graph.add(
-        node_id=kernel_id,
-        outputs=output_names,
-        inputs=input_names,
-        kernel=kernel,
-        scope="stock",
-        lookback=lookback,
-        warmup=warmup,
-        parallel_safe=True,
-        backend="numba",
-        source_hash=kernel.source_hash,
-    )
+    raw_refs = tuple(BaseRef(name) for name in input_names)
+
+    graph = _NativeFeatureGraph()
+    for output_name in tuple(output_names):
+        node_id = f"{kernel_id}:{output_name}"
+        graph.add_node(
+            FeatureNodeSpec(
+                node_id=node_id,
+                operation_id="extension:native_feature_batch",
+                inputs=raw_refs,
+                output=FeatureRef(
+                    output_name,
+                    node_id=node_id,
+                    dtype="float64",
+                ),
+                required_raw_fields=tuple(input_names),
+                lookback=int(lookback),
+                warmup=int(warmup),
+                scope="stock",
+                output_dtype="float64",
+                custom_kernel=kernel,
+                row_space="panel",
+                pure=True,
+                export=True,
+                output_stage="feature",
+            )
+        )
     return graph
 
 

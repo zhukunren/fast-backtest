@@ -58,7 +58,6 @@ V1_CORE_IMPORT_ROOTS = frozenset(
 EXPERIMENTAL_IMPORT_PREFIXES = (
     "factor_library",
     "factor_runtime",
-    "quant_runtime",
     "tools.eswa_experiments",
     "tools.eswa_experiment_runner",
     "tools.eswa_freeze",

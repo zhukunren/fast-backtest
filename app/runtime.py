@@ -18,6 +18,8 @@ if TYPE_CHECKING:
     from strategies.descriptor import LoadedStrategyDescriptor
     from data.pit_contract import PitSnapshot
     from core.caching.plan_cache import ExecutionCache
+    from .runtime_request import RuntimeRequest
+    from .runtime_host import RuntimeResources
 
 
 @dataclass
@@ -43,3 +45,5 @@ class RuntimeContext:
     event_logger: JsonlRunEventLogger | None = None
     pit_snapshot: PitSnapshot | None = None
     execution_cache: ExecutionCache | None = None
+    runtime_request: RuntimeRequest | None = None
+    runtime_resources: RuntimeResources | None = None

@@ -6,6 +6,7 @@ candidate module.
 """
 
 from __future__ import annotations
+from strategies.api import build_shared_panel_feature_graph
 
 from functools import lru_cache
 import os
@@ -553,6 +554,7 @@ def _compute_panel_signals(
 
 
 class Strategy(BaseStrategy):
+    USE_SHARED_FEATURE_PLAN = True
     STRATEGY_META = STRATEGY_META
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         return compute_feature_batch(
@@ -564,3 +566,12 @@ class Strategy(BaseStrategy):
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_panel_signals)
     build_time_ok = staticmethod(build_time_ok)
+
+
+FEATURE_GRAPH = build_shared_panel_feature_graph(
+    Strategy,
+    graph_id="strategy_library.validated.codex_volatility_squeeze_reversal_2x2",
+    input_names=("open", "high", "low", "close", "volume", "amount"),
+    output_names=("ret_1", "ret_2", "ret_3", "ret_5", "ret_20", "ret_60", "ret_120", "prev_ret_1", "gap_pct", "ma5", "ma10", "ma20", "ma60", "ma120", "dev20", "dev60", "amount_ma20", "volume_ma20", "volume_ma30", "vol_ratio20", "vol_ratio30", "tr_pct", "atr_ratio20", "atr_ratio_slow", "atr_squeeze_low", "squeeze_ratio", "range_pct", "close_pos", "body_pct", "body_abs", "upper_shadow_pct", "lower_shadow_pct", "prior_high_8", "prior_low_8", "prior_high_10", "prior_high_20", "pullback_8", "limit_touch", "mf_breadth_is_up", "mf_breadth_ret_1", "mf_breadth_is_strong", "mf_breadth_is_weak"),
+)
+Strategy.FEATURE_GRAPH = FEATURE_GRAPH

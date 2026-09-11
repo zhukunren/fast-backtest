@@ -8,6 +8,7 @@ from typing import Any, Mapping
 
 from .advanced import AdvancedStrategySpec
 from .authoring.requirements import StrategyRequirements, resolve_strategy_requirements
+from .plan_lowering import lower_strategy_plan
 from .protocol import StrategyLike, StrategyPlan
 from .spec import (
     CompleteStrategySpec,
@@ -96,6 +97,14 @@ class LoadedStrategyDescriptor:
             if isinstance(raw_meta, Mapping)
             else "panel"
         ).strip().casefold()
+        feature_graph = getattr(strategy, "FEATURE_GRAPH", None)
+        shared_plan = lower_strategy_plan(
+            module_path=module_path,
+            strategy=strategy,
+            execution_mode=execution_mode,
+            feature_graph=feature_graph,
+            parameters=resolved_contract.resolved_parameters,
+        )
         plan = StrategyPlan.compile(
             module_path=module_path,
             strategy=strategy,
@@ -107,8 +116,9 @@ class LoadedStrategyDescriptor:
             legacy_stock_parallel_safe=(
                 resolved_contract.strategy.feature_scope == "stock"
             ),
-            feature_graph=getattr(strategy, "FEATURE_GRAPH", None),
+            feature_graph=feature_graph,
             signal_kernel=getattr(strategy, "SIGNAL_KERNEL", None),
+            shared_plan=shared_plan,
         )
         return cls(
             module_path=str(module_path),

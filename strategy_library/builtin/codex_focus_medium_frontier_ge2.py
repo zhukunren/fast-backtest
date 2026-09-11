@@ -19,6 +19,7 @@ from core.dataframe_utils import (
 )
 from strategies.api import apply_guardrails
 from strategies.api import PANEL_SORTED_ATTR
+from strategies.api import build_shared_panel_feature_graph
 
 # ==========================================================
 # AI 策略元信息（允许 AI 修改）
@@ -308,6 +309,7 @@ def _compute_panel_signals(
 # ==========================================================
 class Strategy(BaseStrategy):
     STRATEGY_META = STRATEGY_META
+    USE_SHARED_FEATURE_PLAN = True
 
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         return compute_feature_batch(
@@ -319,3 +321,12 @@ class Strategy(BaseStrategy):
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_panel_signals)
     build_time_ok = staticmethod(build_time_ok)
+
+
+FEATURE_GRAPH = build_shared_panel_feature_graph(
+    Strategy,
+    graph_id="builtin.codex_focus_medium_frontier_ge2",
+    input_names=("open", "high", "low", "close", "volume"),
+    output_names=_PANEL_FEATURE_COLUMNS,
+)
+Strategy.FEATURE_GRAPH = FEATURE_GRAPH

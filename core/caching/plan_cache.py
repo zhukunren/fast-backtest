@@ -7,182 +7,92 @@ global. Cached arrays are copied once and then exposed read-only.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
 import threading
-from types import MappingProxyType
 from typing import Any
 
 import numpy as np
 
+from .plan_cache_keys import (
+    CachedSignalBatch,
+    DEFAULT_NODE_CACHE_BYTES,
+    FeatureCacheKey,
+    NodeCacheKey,
+    NODE_CACHE_KEY_SCHEMA_VERSION,
+    PLAN_CACHE_SCHEMA_VERSION,
+    PanelSnapshotKey,
+    SignalCacheKey,
+    _NodeFlight,
+    _freeze_array,
+    _freeze_columns,
+    _freeze_node_value,
+    _node_value_bytes,
+)
 from core.research_identity import stable_hash
-
-
-PLAN_CACHE_SCHEMA_VERSION = 1
-
-
-def _required_text(value: object, *, name: str) -> str:
-    text = str(value or "").strip()
-    if not text:
-        raise ValueError(f"{name} is required for cache identity")
-    return text
-
-
-@dataclass(frozen=True, slots=True)
-class PanelSnapshotKey:
-    """Stable identity for one immutable panel/PIT/window view."""
-
-    dataset_id: str
-    manifest_sha256: str
-    source_config_hash: str
-    pit_identity: str
-    sidecar_hash: str
-    schema_hash: str
-    universe_hash: str
-    start_date: str
-    end_date: str
-
-    def __post_init__(self) -> None:
-        for name in (
-            "dataset_id",
-            "manifest_sha256",
-            "source_config_hash",
-            "sidecar_hash",
-            "schema_hash",
-            "universe_hash",
-            "start_date",
-            "end_date",
-        ):
-            object.__setattr__(self, name, _required_text(getattr(self, name), name=name))
-        object.__setattr__(self, "pit_identity", str(self.pit_identity or "").strip())
-
-    def to_dict(self) -> dict[str, object]:
-        return {
-            "schema_version": PLAN_CACHE_SCHEMA_VERSION,
-            "dataset_id": self.dataset_id,
-            "manifest_sha256": self.manifest_sha256,
-            "source_config_hash": self.source_config_hash,
-            "pit_identity": self.pit_identity,
-            "sidecar_hash": self.sidecar_hash,
-            "schema_hash": self.schema_hash,
-            "universe_hash": self.universe_hash,
-            "start_date": self.start_date,
-            "end_date": self.end_date,
-        }
-
-    @property
-    def digest(self) -> str:
-        return stable_hash(self.to_dict())
-
-
-@dataclass(frozen=True, slots=True)
-class FeatureCacheKey:
-    snapshot: PanelSnapshotKey
-    strategy_plan_hash: str
-    parameters_hash: str
-
-    def __post_init__(self) -> None:
-        object.__setattr__(
-            self,
-            "strategy_plan_hash",
-            _required_text(self.strategy_plan_hash, name="strategy_plan_hash"),
-        )
-        object.__setattr__(
-            self,
-            "parameters_hash",
-            _required_text(self.parameters_hash, name="parameters_hash"),
-        )
-
-    @property
-    def digest(self) -> str:
-        return stable_hash(
-            {
-                "schema_version": PLAN_CACHE_SCHEMA_VERSION,
-                "snapshot": self.snapshot.to_dict(),
-                "strategy_plan_hash": self.strategy_plan_hash,
-                "parameters_hash": self.parameters_hash,
-            }
-        )
-
-
-@dataclass(frozen=True, slots=True)
-class SignalCacheKey:
-    snapshot: PanelSnapshotKey
-    feature_key_digest: str
-    strategy_plan_hash: str
-    parameters_hash: str
-
-    def __post_init__(self) -> None:
-        for name in (
-            "feature_key_digest",
-            "strategy_plan_hash",
-            "parameters_hash",
-        ):
-            object.__setattr__(self, name, _required_text(getattr(self, name), name=name))
-
-    @property
-    def digest(self) -> str:
-        return stable_hash(
-            {
-                "schema_version": PLAN_CACHE_SCHEMA_VERSION,
-                "snapshot": self.snapshot.to_dict(),
-                "feature_key_digest": self.feature_key_digest,
-                "strategy_plan_hash": self.strategy_plan_hash,
-                "parameters_hash": self.parameters_hash,
-            }
-        )
-
-
-@dataclass(frozen=True, slots=True)
-class CachedSignalBatch:
-    """Immutable signal-stage arrays plus the order needed to rebuild a store."""
-
-    feature_names: tuple[str, ...]
-    signal_names: tuple[str, ...]
-    columns: Mapping[str, np.ndarray]
-    buy_raw: np.ndarray
-    sell_raw: np.ndarray
-
-
-def _freeze_array(values: object, *, row_count: int, name: str) -> np.ndarray:
-    array = np.asarray(values)
-    if array.ndim != 1 or len(array) != int(row_count):
-        raise ValueError(
-            f"cached array {name!r} must have length {row_count}; got {array.shape}"
-        )
-    frozen = np.array(array, copy=True, order="C")
-    frozen.setflags(write=False)
-    return frozen
-
-
-def _freeze_columns(
-    columns: Mapping[str, object],
-    *,
-    row_count: int,
-) -> Mapping[str, np.ndarray]:
-    frozen: dict[str, np.ndarray] = {}
-    for raw_name, values in columns.items():
-        name = str(raw_name).strip()
-        if not name:
-            raise ValueError("cached column names must not be blank")
-        if name in frozen:
-            raise ValueError(f"duplicate cached column: {name!r}")
-        frozen[name] = _freeze_array(values, row_count=row_count, name=name)
-    return MappingProxyType(frozen)
-
 
 class ExecutionCache:
     """Explicit bounded cache for feature and signal plan results."""
 
-    def __init__(self, *, max_feature_entries: int = 2, max_signal_entries: int = 2) -> None:
-        if int(max_feature_entries) < 1 or int(max_signal_entries) < 1:
+    def __init__(
+        self,
+        *,
+        max_feature_entries: int = 2,
+        max_signal_entries: int = 2,
+        max_node_entries: int = 2,
+        max_node_bytes: int = DEFAULT_NODE_CACHE_BYTES,
+    ) -> None:
+        if (
+            int(max_feature_entries) < 1
+            or int(max_signal_entries) < 1
+            or int(max_node_entries) < 1
+            or int(max_node_bytes) < 1
+        ):
             raise ValueError("cache entry limits must be >= 1")
         self.max_feature_entries = int(max_feature_entries)
         self.max_signal_entries = int(max_signal_entries)
+        self.max_node_entries = int(max_node_entries)
+        self.max_node_bytes = int(max_node_bytes)
         self._features: dict[FeatureCacheKey, Mapping[str, np.ndarray]] = {}
         self._signals: dict[SignalCacheKey, CachedSignalBatch] = {}
+        self._nodes: dict[NodeCacheKey, Any] = {}
+        self._node_bytes = 0
+        self._node_generations: dict[str, int] = {}
+        self._node_inflight: dict[tuple[str, int], _NodeFlight] = {}
         self._lock = threading.RLock()
         self._hits = {"feature": 0, "signal": 0}
         self._misses = {"feature": 0, "signal": 0}
+        self._node_stats = {
+            "hits": 0,
+            "misses": 0,
+            "waits": 0,
+            "computations": 0,
+            "hit_bytes": 0,
+            "failures": 0,
+            "invalidations": 0,
+            "evictions": 0,
+            "reclaims": 0,
+            "reclaimed_bytes": 0,
+            "oversize": 0,
+            "stale_results": 0,
+            "miss_reasons": {},
+        }
+
+    def _record_node_miss_locked(self, reason: str) -> None:
+        normalized = str(reason or "unknown").strip().casefold() or "unknown"
+        reasons = self._node_stats["miss_reasons"]
+        reasons[normalized] = int(reasons.get(normalized, 0)) + 1
+
+    def record_node_miss(self, reason: str) -> None:
+        """Record a node that was deliberately bypassed before cache lookup."""
+
+        with self._lock:
+            self._node_stats["misses"] += 1
+            self._record_node_miss_locked(reason)
+
+    def record_node_computation(self) -> None:
+        """Record a node computed outside the cache factory path."""
+
+        with self._lock:
+            self._node_stats["computations"] += 1
 
     def get_features(
         self,
@@ -252,6 +162,136 @@ class ExecutionCache:
             while len(self._signals) > self.max_signal_entries:
                 self._signals.pop(next(iter(self._signals)))
 
+    @staticmethod
+    def _require_node_key(key: object) -> NodeCacheKey:
+        if not isinstance(key, NodeCacheKey):
+            raise TypeError("node cache requires the complete NodeCacheKey contract")
+        return key
+
+    def get_node(self, key: NodeCacheKey) -> Any | None:
+        node_key = self._require_node_key(key)
+        with self._lock:
+            value = self._nodes.get(node_key)
+            if value is None:
+                self._node_stats["misses"] += 1
+                self._record_node_miss_locked("cache_lookup")
+                return None
+            self._node_stats["hits"] += 1
+            self._node_stats["hit_bytes"] += _node_value_bytes(value)
+            self._nodes.pop(node_key)
+            self._nodes[node_key] = value
+            return value
+
+    def _remove_node_locked(self, key: NodeCacheKey) -> bool:
+        value = self._nodes.pop(key, None)
+        if value is None:
+            return False
+        reclaimed = _node_value_bytes(value)
+        self._node_bytes = max(0, self._node_bytes - reclaimed)
+        self._node_stats["reclaims"] += 1
+        self._node_stats["reclaimed_bytes"] += reclaimed
+        return True
+
+    def _publish_node_locked(self, key: NodeCacheKey, value: Any, size: int) -> None:
+        if size > self.max_node_bytes:
+            self._node_stats["oversize"] += 1
+            return
+        self._remove_node_locked(key)
+        while self._nodes and (
+            len(self._nodes) >= self.max_node_entries
+            or self._node_bytes + size > self.max_node_bytes
+        ):
+            oldest = next(iter(self._nodes))
+            self._remove_node_locked(oldest)
+            self._node_stats["evictions"] += 1
+        self._nodes[key] = value
+        self._node_bytes += size
+
+    def get_or_compute_node(self, key: NodeCacheKey, factory) -> Any:
+        """Return a node result, computing one result per key generation."""
+        node_key = self._require_node_key(key)
+        if not callable(factory):
+            raise TypeError("node factory must be callable")
+        digest = node_key.digest
+        with self._lock:
+            cached = self._nodes.get(node_key)
+            if cached is not None:
+                self._node_stats["hits"] += 1
+                self._node_stats["hit_bytes"] += _node_value_bytes(cached)
+                self._nodes.pop(node_key)
+                self._nodes[node_key] = cached
+                return cached
+            self._node_stats["misses"] += 1
+            generation = self._node_generations.get(digest, 0)
+            flight_key = (digest, generation)
+            flight = self._node_inflight.get(flight_key)
+            owner = flight is None
+            if owner:
+                self._record_node_miss_locked("cache_lookup")
+                flight = _NodeFlight(generation=generation)
+                self._node_inflight[flight_key] = flight
+            else:
+                self._record_node_miss_locked("inflight")
+                self._node_stats["waits"] += 1
+
+        if not owner:
+            flight.event.wait()
+            if flight.error is not None:
+                raise flight.error
+            with self._lock:
+                self._node_stats["hit_bytes"] += _node_value_bytes(flight.result)
+            return flight.result
+
+        try:
+            with self._lock:
+                self._node_stats["computations"] += 1
+            frozen = _freeze_node_value(factory())
+            size = _node_value_bytes(frozen)
+        except BaseException as exc:
+            with self._lock:
+                if self._node_inflight.get(flight_key) is flight:
+                    self._node_inflight.pop(flight_key, None)
+                flight.error = exc
+                self._node_stats["failures"] += 1
+                flight.event.set()
+            raise
+
+        with self._lock:
+            if self._node_inflight.get(flight_key) is flight:
+                self._node_inflight.pop(flight_key, None)
+            if self._node_generations.get(digest, 0) == generation:
+                self._publish_node_locked(node_key, frozen, size)
+            else:
+                self._node_stats["stale_results"] += 1
+            flight.result = frozen
+            flight.event.set()
+        return frozen
+
+    def invalidate_nodes(self, keys) -> tuple[str, ...]:
+        """Invalidate node generations and remove any published matching result."""
+        if isinstance(keys, (NodeCacheKey, str)):
+            requested = (keys,)
+        else:
+            requested = tuple(keys)
+        digests: list[str] = []
+        with self._lock:
+            for raw_key in requested:
+                if isinstance(raw_key, NodeCacheKey):
+                    digest = raw_key.digest
+                elif isinstance(raw_key, str) and raw_key.strip():
+                    digest = raw_key.strip()
+                else:
+                    raise TypeError("node invalidation requires NodeCacheKey or digest")
+                if digest in digests:
+                    continue
+                digests.append(digest)
+                self._node_generations[digest] = self._node_generations.get(digest, 0) + 1
+                for cached_key in tuple(self._nodes):
+                    if cached_key.digest == digest:
+                        self._remove_node_locked(cached_key)
+                self._node_stats["invalidations"] += 1
+        return tuple(digests)
+
     def stats(self) -> dict[str, int]:
         with self._lock:
             return {
@@ -261,14 +301,53 @@ class ExecutionCache:
                 "feature_misses": self._misses["feature"],
                 "signal_hits": self._hits["signal"],
                 "signal_misses": self._misses["signal"],
+                "node_entries": len(self._nodes),
+                "node_bytes": self._node_bytes,
+                "node_inflight": len(self._node_inflight),
+                "node_hits": self._node_stats["hits"],
+                "node_misses": self._node_stats["misses"],
+                "node_waits": self._node_stats["waits"],
+                "node_computations": self._node_stats["computations"],
+                "node_hit_bytes": self._node_stats["hit_bytes"],
+                "node_failures": self._node_stats["failures"],
+                "node_invalidations": self._node_stats["invalidations"],
+                "node_evictions": self._node_stats["evictions"],
+                "node_reclaims": self._node_stats["reclaims"],
+                "node_reclaimed_bytes": self._node_stats["reclaimed_bytes"],
+                "node_oversize": self._node_stats["oversize"],
+                "node_stale_results": self._node_stats["stale_results"],
+                "node_miss_reasons": dict(self._node_stats["miss_reasons"]),
             }
 
     def clear(self) -> None:
         with self._lock:
             self._features.clear()
             self._signals.clear()
+            for digest in {
+                *self._node_generations,
+                *(digest for digest, _generation in self._node_inflight),
+                *(key.digest for key in self._nodes),
+            }:
+                self._node_generations[digest] = self._node_generations.get(digest, 0) + 1
+            self._nodes.clear()
+            self._node_bytes = 0
             self._hits = {"feature": 0, "signal": 0}
             self._misses = {"feature": 0, "signal": 0}
+            self._node_stats = {
+                "hits": 0,
+                "misses": 0,
+                "waits": 0,
+                "computations": 0,
+                "hit_bytes": 0,
+                "failures": 0,
+                "invalidations": 0,
+                "evictions": 0,
+                "reclaims": 0,
+                "reclaimed_bytes": 0,
+                "oversize": 0,
+                "stale_results": 0,
+                "miss_reasons": {},
+            }
 
 
 def parameter_digest(value: Any) -> str:
@@ -281,6 +360,8 @@ __all__ = [
     "CachedSignalBatch",
     "ExecutionCache",
     "FeatureCacheKey",
+    "NodeCacheKey",
+    "NODE_CACHE_KEY_SCHEMA_VERSION",
     "PLAN_CACHE_SCHEMA_VERSION",
     "PanelSnapshotKey",
     "SignalCacheKey",

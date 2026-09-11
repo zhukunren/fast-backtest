@@ -1,9 +1,9 @@
 # 工具索引
 
 Status: active  
-Last verified: 2026-09-05
+Last verified: 2026-09-11
 
-本页覆盖 114 个 Python 文件：66 个可直接执行入口和 48 个内部模块，包含因子研究、性能、数据维护、研究证据和质量门禁工具。
+本页覆盖 123 个 Python 文件：67 个可直接执行入口和 56 个内部模块，包含因子研究、性能、数据维护、研究证据和质量门禁工具。
 详细参数、协议说明和常用命令见 [`tools/README.md`](README.md)；具体参数以脚本的 `--help`
 为准。
 
@@ -12,6 +12,8 @@ Last verified: 2026-09-05
 - 顶层入口通常使用 `python tools/<name>.py --help`。
 - 标为“worker”或“内部”的模块由上层工具调用，不应作为日常命令。
 - 发布和基线更新工具受固定协议约束，运行前先阅读对应文档。
+- 常驻运行时的 `rewrite_acceptance.py` 必须使用冻结 Web27 protocol、独立 baseline/candidate root 和新输出目录；
+  `--quick` 的性能命令只验证测量链，不构成逐 owner 非回退证据。资源预检不足时保留 `DEFERRED_RESOURCE`。
 
 ## 快速查找
 
@@ -123,7 +125,9 @@ Last verified: 2026-09-05
 | [`perf_smoke.py`](perf_smoke.py) | 门禁 | token-free 本地价格回测耗时和进程树峰值内存基线 |
 | [`performance_budget.py`](performance_budget.py) | 门禁 | 对结构化 profile 应用耗时和阶段预算 |
 | [`profile_backtest.py`](profile_backtest.py) | 入口 | 运行结构化回测 profile 并输出 JSON |
-| [`rewrite_acceptance.py`](rewrite_acceptance.py) | 验收 | 比较重构前后 exact financial digest 与配对 wall/RSS 报告 |
+| [`rewrite_acceptance.py`](rewrite_acceptance.py) | 验收 | 比较重构前后 exact financial digest 与配对 wall/RSS 报告；支持冻结 Web27 protocol、owner/case 选择和 financial-only |
+| [`build_web27_protocol.py`](build_web27_protocol.py) | 验收 | 冻结 27 个 Web owner 的可重放身份、输入 hash、窗口和输出政策 |
+| [`build_web27_protocol_support.py`](build_web27_protocol_support.py) | 内部 | 构建 Web27 protocol 的 owner 发现、输入身份和规范化辅助逻辑 |
 | [`run_long_window_validation.py`](run_long_window_validation.py) | 入口 | 包装真实数据长窗口 profile 与预算检查 |
 
 ## 产物与实验记录
@@ -175,8 +179,15 @@ Last verified: 2026-09-05
 | 模块 | 所属入口 |
 | --- | --- |
 | [`coverage_grouping.py`](coverage_grouping.py) | grouped coverage 清单和聚合实现 |
-| [`rewrite_acceptance_capture.py`](rewrite_acceptance_capture.py) | 重构验收固定 workload 与 owner digest 采集 |
-| [`rewrite_acceptance_compare.py`](rewrite_acceptance_compare.py) | 重构验收 identity、digest、wall/RSS 比较 |
+| [`rewrite_acceptance_capture.py`](rewrite_acceptance_capture.py) | 重构验收固定 workload、Web27 独立 root/进程树采样与 owner digest 采集 |
+| [`rewrite_acceptance_capture_common.py`](rewrite_acceptance_capture_common.py) | 重构验收公共采样规格、状态和结果合同 |
+| [`rewrite_acceptance_capture_offline.py`](rewrite_acceptance_capture_offline.py) | 重构验收离线 fixture 捕获与 financial-only 样本 |
+| [`rewrite_acceptance_capture_web_protocol.py`](rewrite_acceptance_capture_web_protocol.py) | 重构验收 Web27 protocol 读取和 owner 选择 |
+| [`rewrite_acceptance_capture_web_report.py`](rewrite_acceptance_capture_web_report.py) | 重构验收 Web27 报告聚合与稳定字段投影 |
+| [`rewrite_acceptance_capture_web_runner.py`](rewrite_acceptance_capture_web_runner.py) | 重构验收 Web worker 启动与协议运行编排 |
+| [`rewrite_acceptance_capture_web_worker.py`](rewrite_acceptance_capture_web_worker.py) | 重构验收单 owner Web worker 执行与资源采样 |
+| [`rewrite_acceptance_compare.py`](rewrite_acceptance_compare.py) | 重构验收 identity、owner/case digest、首个日期/股票/字段差异和 wall/RSS 比较 |
+| [`rewrite_acceptance_compare_support.py`](rewrite_acceptance_compare_support.py) | 重构验收比较器的报告解析、digest 差异和性能样本辅助逻辑 |
 | [`rewrite_acceptance_projection.py`](rewrite_acceptance_projection.py) | RunResult 金融字段稳定投影与 digest 计算 |
 | [`data_quality_targets.py`](data_quality_targets.py) | 离线数据质量目标和字段范围 |
 | [`hotpath_protocol.py`](hotpath_protocol.py) | `hotpath_smoke.py` 报告验证原语 |

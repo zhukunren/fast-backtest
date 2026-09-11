@@ -8,6 +8,7 @@ Complete promotion metadata only before formal validation. Framework execution,
 allocation, costs, tradability, portfolio state, and NAV remain outside this module.
 """
 from __future__ import annotations
+from strategies.api import build_shared_panel_feature_graph
 
 import numpy as np
 import pandas as pd
@@ -198,6 +199,8 @@ def build_board_time_ok(board_code: str) -> pd.DataFrame:
 
 
 class Strategy(BaseStrategy):
+    USE_SHARED_FEATURE_PLAN = True
+    USE_SHARED_FEATURE_PLAN = True
     STRATEGY_META = STRATEGY_META
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
@@ -215,3 +218,21 @@ class Strategy(BaseStrategy):
 
     build_time_ok = staticmethod(build_time_ok)
     build_board_time_ok = staticmethod(build_board_time_ok)
+
+
+FEATURE_GRAPH = build_shared_panel_feature_graph(
+    Strategy,
+    graph_id="strategy_library.generated.codex_prospective_volatility_adjusted_momentum_20260814",
+    input_names=("open", "high", "low", "close", "volume"),
+    output_names=("ret_1", "ret_5", "ret_20", "ret_60", "ret_120", "ma_20", "ma_60", "ma_120", "volatility_20", "volatility_60", "volatility_120", "risk_adjusted_momentum_20", "risk_adjusted_momentum_60", "risk_adjusted_momentum_120", "risk_adjusted_momentum_60_recent", "volatility_ratio", "prior_high_60", "drawdown_from_high_60", "volume_ma_20", "volume_ratio"),
+)
+Strategy.FEATURE_GRAPH = FEATURE_GRAPH
+
+
+FEATURE_GRAPH = build_shared_panel_feature_graph(
+    Strategy,
+    graph_id="strategy_library.generated.codex_prospective_volatility_adjusted_momentum_20260814",
+    input_names=("open", "high", "low", "close", "volume"),
+    output_names=("ret_1", "ret_5", "ret_20", "ret_60", "ret_120", "ma_20", "ma_60", "ma_120", "volatility_20", "volatility_60", "volatility_120", "risk_adjusted_momentum_20", "risk_adjusted_momentum_60", "risk_adjusted_momentum_120", "risk_adjusted_momentum_60_recent", "volatility_ratio", "prior_high_60", "drawdown_from_high_60", "volume_ma_20", "volume_ratio"),
+)
+Strategy.FEATURE_GRAPH = FEATURE_GRAPH

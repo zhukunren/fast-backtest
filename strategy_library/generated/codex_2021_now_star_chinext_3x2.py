@@ -1,4 +1,5 @@
 from __future__ import annotations
+from strategies.api import build_shared_panel_feature_graph
 
 import numpy as np
 import pandas as pd
@@ -385,6 +386,7 @@ def _compute_panel_signals(
 
 
 class Strategy(BaseStrategy):
+    USE_SHARED_FEATURE_PLAN = True
     STRATEGY_META = STRATEGY_META
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
@@ -398,3 +400,12 @@ class Strategy(BaseStrategy):
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_panel_signals)
+
+
+FEATURE_GRAPH = build_shared_panel_feature_graph(
+    Strategy,
+    graph_id="strategy_library.generated.codex_2021_now_star_chinext_3x2",
+    input_names=("open", "high", "low", "close", "volume", "amount"),
+    output_names=("ret_1", "ret_2", "ret_3", "ret_5", "ret_10", "ret_20", "prev_ret_1", "ma5", "ma10", "ma20", "ma60", "vol_ma20", "amount_ma20", "vol_ratio", "amount_ratio", "ma20_slope5", "range_pct", "close_pos", "body_pct", "upper_shadow_pct", "gap_pct", "intraday_ret", "mf_acceptance_score", "mf_growth_is_up", "mf_growth_is_strong", "mf_growth_is_limit_like", "mf_growth_ret_5", "mf_growth_ret_20"),
+)
+Strategy.FEATURE_GRAPH = FEATURE_GRAPH

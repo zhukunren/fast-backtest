@@ -1,5 +1,6 @@
 """Opening-gap rejection strategy for STAR Market and ChiNext."""
 from __future__ import annotations
+from strategies.api import build_shared_panel_feature_graph
 
 import numpy as np
 import pandas as pd
@@ -323,6 +324,7 @@ def build_board_time_ok(board_code: str) -> pd.DataFrame:
 
 
 class Strategy(BaseStrategy):
+    USE_SHARED_FEATURE_PLAN = True
     STRATEGY_META = STRATEGY_META
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
@@ -345,3 +347,12 @@ __all__ = [
     "build_opening_gap_regime_signal",
     "compute_opening_gap_features",
 ]
+
+
+FEATURE_GRAPH = build_shared_panel_feature_graph(
+    Strategy,
+    graph_id="strategy_library.generated.codex_2021_now_opening_gap_rejection_3x2",
+    input_names=("open", "high", "low", "close", "volume", "amount"),
+    output_names=("ret_1", "ret_5", "ret_20", "gap_pct", "intraday_ret", "close_pos", "lower_shadow_pct", "volume_base_20", "amount_base_20", "volume_ratio", "candidate_priority", "mf_volume_ratio", "mf_ret_20", "mf_ret_1", "mf_is_limit_like", "mf_gap", "mf_close_pos", "mf_ret_5"),
+)
+Strategy.FEATURE_GRAPH = FEATURE_GRAPH

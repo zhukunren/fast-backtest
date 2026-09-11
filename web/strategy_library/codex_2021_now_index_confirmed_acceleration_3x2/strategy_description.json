@@ -6,7 +6,7 @@
   },
   "source": {
     "file": "strategy.py",
-    "sha256": "520205485e8d0dcfdb7a7e723cd712392bf8d400bc3d1a568da1877650c91c02"
+    "sha256": "3cdc34e8ed1da89c4a1c6e054c1d2a36abfbc0a2fffa87866385ba045b9bca1c"
   },
   "profile": {
     "title": "指数确认加速动量",

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from strategies.api import build_shared_panel_feature_graph
 
 from data.timing_readers import read_index_for_timing
 
@@ -251,6 +252,7 @@ def _compute_panel_signals(
     return _build_panel_frame(panel)
 
 class Strategy(BaseStrategy):
+    USE_SHARED_FEATURE_PLAN = True
     STRATEGY_META = STRATEGY_META
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         return compute_feature_batch(
@@ -262,3 +264,14 @@ class Strategy(BaseStrategy):
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_panel_signals)
     build_time_ok = staticmethod(build_time_ok)
+
+
+
+FEATURE_GRAPH = build_shared_panel_feature_graph(
+    Strategy,
+    graph_id='strategy_library.custom.limitup_gene_pullback_board_top2',
+    input_names=('open', 'high', 'low', 'close', 'volume',),
+    output_names=('ma5', 'ma10', 'ma20', 'ma60', 'ret_1', 'ret_2', 'ret_3', 'ret_5', 'ret_20', 'ret_60', 'rolling_high_20', 'pullback_from_high_20', 'dist_ma5', 'dist_ma10', 'dist_ma20', 'trend_spread', 'vol_ma20', 'vol_ratio', 'close_pos', 'confirm_strength', 'limit_touch', 'limitup_gene_count', 'score',),
+    output_dtypes={ 'limit_touch': 'bool' },
+)
+Strategy.FEATURE_GRAPH = FEATURE_GRAPH

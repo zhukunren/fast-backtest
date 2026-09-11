@@ -15,10 +15,13 @@ import pandas as pd
 from strategies.api import (
     BaseStrategy,
     FeatureBatch,
-    FeatureGraph,
     PanelView,
     SignalBatch,
-    StandardStockKernel,
+)
+from strategies.native_feature_runtime import (
+    make_native_stock_feature_graph,
+    stock_pct_change,
+    stock_rolling,
 )
 
 
@@ -64,42 +67,24 @@ STRATEGY_DESCRIPTION = {
 STRATEGY_LIMITS: dict[str, int] = {}
 
 
+def _native_feature_builder(values, stock_ids):
+    """Compute both stock-local outputs in one typed native batch."""
+    close = values["close"]
+    return {
+        "ret_20": stock_pct_change(close, stock_ids, 20),
+        "ma_20": stock_rolling(close, stock_ids, 20),
+    }
+
+
 # Graph nodes are pure stock-local operations.  A date rank or breadth node
 # must be a separate date-scoped node and must not be placed in this wave.
-FEATURE_GRAPH = FeatureGraph()
-FEATURE_GRAPH.add(
-    node_id="native_ret_20",
-    outputs=("ret_20",),
-    inputs=("close",),
-    kernel=StandardStockKernel(
-        operation="pct_change",
-        input_names=("close",),
-        output_name="ret_20",
-        periods=20,
-        kernel_id="reference_ret_20",
-    ),
-    scope="stock",
+FEATURE_GRAPH = make_native_stock_feature_graph(
+    kernel_id="native_reference_stock",
+    input_names=("close",),
+    output_names=("ret_20", "ma_20"),
+    builder=_native_feature_builder,
     lookback=20,
     warmup=20,
-    parallel_safe=True,
-    backend="native",
-)
-FEATURE_GRAPH.add(
-    node_id="native_ma_20",
-    outputs=("ma_20",),
-    inputs=("close",),
-    kernel=StandardStockKernel(
-        operation="rolling_mean",
-        input_names=("close",),
-        output_name="ma_20",
-        window=20,
-        kernel_id="reference_ma_20",
-    ),
-    scope="stock",
-    lookback=20,
-    warmup=20,
-    parallel_safe=True,
-    backend="native",
 )
 
 

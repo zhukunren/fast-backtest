@@ -1,4 +1,5 @@
 from __future__ import annotations
+from strategies.api import build_shared_panel_feature_graph
 
 import numpy as np
 import pandas as pd
@@ -475,6 +476,7 @@ def _compute_panel_signals(
 
 
 class Strategy(BaseStrategy):
+    USE_SHARED_FEATURE_PLAN = True
     STRATEGY_META = STRATEGY_META
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
@@ -488,3 +490,12 @@ class Strategy(BaseStrategy):
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_panel_signals)
+
+
+FEATURE_GRAPH = build_shared_panel_feature_graph(
+    Strategy,
+    graph_id="strategy_library.generated.codex_post_burst_quiet_reclaim",
+    input_names=("open", "high", "low", "close", "volume", "amount"),
+    output_names=("ret_1", "ret_2", "ret_3", "ret_5", "ret_10", "ret_20", "ret_60", "prev_ret_1", "ma5", "ma10", "ma20", "ma60", "ma120", "high20_prev", "high60_prev", "vol_ma20", "amount_ma20", "vol_ratio", "amount_ratio", "range_pct", "close_pos", "body_pct", "upper_shadow_pct", "lower_shadow_pct", "burst_seed", "seed_lookback", "seed_ret_1", "seed_ret_3", "seed_ret_5", "seed_close_pos", "seed_vol_ratio", "mf_growth_is_up", "mf_growth_is_strong", "mf_growth_is_limit_like", "mf_growth_ret_5", "mf_growth_ret_20", "gap_pct", "dev_ma5", "dev_ma10", "dev_ma20", "ma5_slope3", "ma10_slope5", "high_prox20", "high_prox60", "pullback20", "pullback60", "amount_ratio_5_20", "range_ma5", "quiet_ratio", "seed_power", "flag_quality", "pbqr_score_xs", "burst_score_xs"),
+)
+Strategy.FEATURE_GRAPH = FEATURE_GRAPH

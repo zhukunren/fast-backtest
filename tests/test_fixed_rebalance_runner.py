@@ -117,6 +117,11 @@ def test_build_target_weight_decision_routes_symbol_type_and_market_data(monkeyp
     assert captured["codes"] == ("AAA.SH", "BBB.SH")
     assert captured["symbol_type"] == "etf"
     assert dict(decision.target_weights) == {"AAA.SH": 0.5, "BBB.SH": 0.5}
+    assert decision.target_weight_plan is not None
+    assert dict(decision.target_weight_plan.weights) == {
+        "AAA.SH": 0.5,
+        "BBB.SH": 0.5,
+    }
     assert decision.symbol_type == "etf"
     assert decision.trade_days.equals(official_trade_days)
     assert decision.quote_store.trade_days.tolist() == pd.to_datetime(

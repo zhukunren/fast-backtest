@@ -3,12 +3,53 @@ from __future__ import annotations
 import pandas as pd
 
 from strategies.api import BaseStrategy
+from strategies.api import PlanOutputBoundaries
 from strategies.api import finalize_signals
 from strategy_library.builtin.common import preprocess_ohlcv
 from strategies.api import validate_sort_spec_columns
 
 
+SINGLE_SIGNAL_INPUT_FIELDS = (
+    "trade_date",
+    "stock_code",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume",
+)
+SINGLE_SIGNAL_OUTPUT_FIELDS = (
+    "rsi",
+    "ma60",
+    "bull_div",
+    "bear_div",
+    "signal",
+    "position",
+    "score",
+    "buy_signal_raw",
+    "sell_signal_raw",
+    "buy_signal",
+    "sell_signal",
+    "direction",
+)
+PLAN_OUTPUT_BOUNDARIES = PlanOutputBoundaries(
+    feature=(
+        "rsi",
+        "ma60",
+        "bull_div",
+        "bear_div",
+        "signal",
+        "position",
+        "score",
+    ),
+    raw_signal=("buy_signal_raw", "sell_signal_raw"),
+)
+
+
 class Strategy(BaseStrategy):
+    SINGLE_SIGNAL_INPUT_FIELDS = SINGLE_SIGNAL_INPUT_FIELDS
+    SINGLE_SIGNAL_OUTPUT_FIELDS = SINGLE_SIGNAL_OUTPUT_FIELDS
+    PLAN_OUTPUT_BOUNDARIES = PLAN_OUTPUT_BOUNDARIES
     STRATEGY_META = {
         "strategy_contract_version": "2.0",
         "execution_mode": "single",

@@ -6,6 +6,7 @@ participation and limit-up breadth describe a constructive market state.  No
 other strategy module (or signal snapshot) is imported.
 """
 from __future__ import annotations
+from strategies.api import build_shared_panel_feature_graph
 
 import numpy as np
 import pandas as pd
@@ -297,6 +298,7 @@ def _construct_signals(panel: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.Da
 
 
 class Strategy(BaseStrategy):
+    USE_SHARED_FEATURE_PLAN = True
     STRATEGY_META = STRATEGY_META
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
@@ -307,3 +309,12 @@ class Strategy(BaseStrategy):
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _construct_signals)
+
+
+FEATURE_GRAPH = build_shared_panel_feature_graph(
+    Strategy,
+    graph_id="strategy_library.generated.codex_2021_now_index_confirmed_acceleration_3x2",
+    input_names=("open", "high", "low", "close", "volume", "amount"),
+    output_names=("acc_ret_1", "acc_ret_3", "acc_ret_10", "acc_ret_20", "acc_volume_ratio", "acc_amount_base", "acc_close_pos", "acc_upper_rejection", "acc_market_volume", "acc_market_volume20", "acc_market_volume_delta", "acc_market_dispersion", "acc_market_dispersion20", "acc_market_breadth20", "acc_market_limit20", "acc_market_gap20", "acc_market_gap_delta", "acc_market_deep_down20"),
+)
+Strategy.FEATURE_GRAPH = FEATURE_GRAPH

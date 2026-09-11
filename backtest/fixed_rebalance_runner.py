@@ -19,7 +19,11 @@ from .decisions import (
     TargetWeightDecisionArtifacts,
 )
 from backtest.panel_native import PricePanel, QuoteStore
-from backtest.static_allocation_contracts import validate_explicit_trade_days
+from backtest.static_allocation_contracts import (
+    normalize_target_weights,
+    validate_explicit_trade_days,
+)
+from strategies.portfolio import TargetWeightPlan, validate_target_weights
 
 
 def _coerce_weight_mapping(payload: Mapping[object, object]) -> dict[str, float]:
@@ -181,6 +185,26 @@ def build_target_weight_decision(
         name="fixed_rebalance.trade_days",
     )
 
+    rebalance_frequency = str(
+        getattr(fixed_cfg, "rebalance_frequency", "month_start") or "month_start"
+    )
+    rebalance_dates = parse_fixed_rebalance_dates(
+        getattr(fixed_cfg, "rebalance_dates", "")
+    )
+    effective_weights = normalize_target_weights(
+        weights,
+        normalize=bool(getattr(fixed_cfg, "normalize_weights", False)),
+    )
+    target_weight_plan: TargetWeightPlan = validate_target_weights(
+        effective_weights,
+        construction={
+            "mode": "fixed_weight",
+            "rebalance_frequency": rebalance_frequency,
+            "rebalance_dates": rebalance_dates,
+            "normalize_weights": False,
+        },
+    )
+
     quote_store = load_fixed_rebalance_quote_store(
         sorted(weights, key=str.casefold),
         cfg=cfg,
@@ -199,16 +223,15 @@ def build_target_weight_decision(
         identity=DecisionIdentity(source="config.fixed_rebalance"),
         target_weights=immutable_weights,
         symbol_type=symbol_type,
-        rebalance_frequency=str(
-            getattr(fixed_cfg, "rebalance_frequency", "month_start") or "month_start"
-        ),
-        rebalance_dates=parse_fixed_rebalance_dates(getattr(fixed_cfg, "rebalance_dates", "")),
+        rebalance_frequency=rebalance_frequency,
+        rebalance_dates=rebalance_dates,
         buy_price_col=str(getattr(fixed_cfg, "buy_price_col", "open") or "open"),
         sell_price_col=str(getattr(fixed_cfg, "sell_price_col", "open") or "open"),
         mark_price_col=str(getattr(fixed_cfg, "mark_price_col", "close") or "close"),
         normalize_weights=bool(getattr(fixed_cfg, "normalize_weights", False)),
         quote_store=quote_store,
         artifacts=TargetWeightDecisionArtifacts(target_weights=immutable_weights),
+        target_weight_plan=target_weight_plan,
         trade_days=official_trade_days,
     )
 

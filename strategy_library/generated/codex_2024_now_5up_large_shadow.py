@@ -1,5 +1,6 @@
 """Five-up streak, large-turnover, sixth-day bearish-drop signal study."""
 from __future__ import annotations
+from strategies.api import build_shared_panel_feature_graph
 
 import pandas as pd
 
@@ -91,8 +92,6 @@ def _sorted_panel(df: pd.DataFrame) -> pd.DataFrame:
 def _build_panel_features(df: pd.DataFrame) -> pd.DataFrame:
     out = _sorted_panel(df)
     codes = out["stock_code"]
-    grouped = out.groupby("stock_code", sort=False)
-
     is_up = out["close"].gt(out["open"])
     up_count = (
         is_up.astype("int8")
@@ -176,6 +175,7 @@ def build_board_time_ok(board_code: str) -> pd.DataFrame:
 
 
 class Strategy(BaseStrategy):
+    USE_SHARED_FEATURE_PLAN = True
     STRATEGY_META = STRATEGY_META
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
@@ -193,3 +193,13 @@ class Strategy(BaseStrategy):
 
     build_time_ok = staticmethod(build_time_ok)
     build_board_time_ok = staticmethod(build_board_time_ok)
+
+
+FEATURE_GRAPH = build_shared_panel_feature_graph(
+    Strategy,
+    graph_id="strategy_library.generated.codex_2024_now_5up_large_shadow",
+    input_names=("open", "high", "low", "close", "volume", "amount"),
+    output_names=("five_up", "prior_five_up", "daily_return", "bearish_candle", "drop_gt_1_5", "entry_signal", "candidate_priority"),
+    output_dtypes={"five_up": "bool", "prior_five_up": "bool", "bearish_candle": "bool", "drop_gt_1_5": "bool", "entry_signal": "bool"},
+)
+Strategy.FEATURE_GRAPH = FEATURE_GRAPH

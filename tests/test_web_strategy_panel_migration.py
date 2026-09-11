@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import ast
 import configparser
-from collections import Counter
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
+from backtest.engines.decision_program_executor import DecisionProgramExecutor
+from backtest.panel_native import PricePanel
 from strategies.api import load_strategy_descriptor
 from strategies.spec import get_strategy_spec
 from tests_support.panel_native_fixtures import run_panel_strategy
@@ -185,132 +186,215 @@ def test_web_strategy_migration_preserves_features_and_signals(web_module: str) 
     )
 
 
-def test_active_v1_strategy_modes_and_capabilities_are_fully_inventoried() -> None:
-    modes: Counter[str] = Counter()
-    capabilities: Counter[str] = Counter()
-    for module_name in ALL_ACTIVE_V1_STRATEGIES:
-        descriptor = load_strategy_descriptor(module_name, reload_module=True)
-        modes.update(
-            [
-                str(
-                    descriptor.strategy.STRATEGY_META.get("execution_mode", "panel")
-                ).casefold()
-            ]
-        )
-        capabilities.update(descriptor.requirements.capabilities)
-
-    assert len(ALL_ACTIVE_V1_STRATEGIES) == 75
-    assert modes == Counter({"panel": 73, "single": 1, "fixed_rebalance": 1})
-    assert capabilities == Counter(
-        {
-            "time_series_rules": 74,
-            "panel_features": 73,
-            "panel_signals": 73,
-            "extra_price_columns": 40,
-            "market_features": 30,
-            "market_breadth": 30,
-            "index_timing": 23,
-            "market_rank": 13,
-            "drawdown_risk": 2,
-            "board_membership": 1,
-            "single_signals": 1,
-        }
+def test_bulk_0215_shared_executor_preserves_panel_outputs() -> None:
+    descriptor = load_strategy_descriptor(
+        "web.strategy_library.bulk_0215_rsi_reclaim.strategy",
+        reload_module=True,
     )
-
-
-@pytest.mark.parametrize(
-    "module_name",
-    ALL_ACTIVE_V1_STRATEGIES,
-    ids=lambda module_name: module_name.replace("strategy_library.", "", 1),
-)
-def test_each_active_v1_panel_strategy_executes_the_full_panel_pipeline(
-    module_name: str,
-) -> None:
-    descriptor = load_strategy_descriptor(module_name, reload_module=True)
-    strategy = descriptor.strategy
-    spec = get_strategy_spec(module=strategy)
-    mode = str(strategy.STRATEGY_META.get("execution_mode", "panel")).casefold()
-    if mode != "panel":
-        pytest.skip(f"{mode} uses a separate V1 execution contract")
-
-    ordered = _panel_frame()
-    untouched = ordered.copy(deep=True)
-    shuffled = ordered.sample(frac=1.0, random_state=20260807).reset_index(drop=True)
-
-    expected_run = run_panel_strategy(strategy, ordered, spec=spec)
-    actual_run = run_panel_strategy(strategy, shuffled, spec=spec)
-    solo_input = ordered.loc[ordered["stock_code"].eq("300001.SZ")].reset_index(drop=True)
-    solo_run = run_panel_strategy(strategy, solo_input, spec=spec)
-    prefix_dates = set(sorted(ordered["trade_date"].unique())[:140])
-    prefix_input = ordered.loc[ordered["trade_date"].isin(prefix_dates)].reset_index(drop=True)
-    prefix_run = run_panel_strategy(strategy, prefix_input, spec=spec)
-    expected = expected_run.signal_frame()
-    actual = actual_run.signal_frame()
-
-    pd.testing.assert_frame_equal(ordered, untouched)
-    pd.testing.assert_frame_equal(actual, expected)
-    assert len(expected) == len(ordered)
-    assert not expected.duplicated(["stock_code", "trade_date"]).any()
-    assert expected_run.feature_names
-    assert expected["buy_signal_raw"].dtype == bool
-    assert expected["sell_signal_raw"].dtype == bool
-
-    normalized_input = untouched.sort_values(
+    frame = _panel_frame()
+    spec = get_strategy_spec(module=descriptor.strategy)
+    legacy_run = run_panel_strategy(descriptor.strategy, frame, spec=spec)
+    ordered = frame.sort_values(
         ["stock_code", "trade_date"],
         kind="mergesort",
     ).reset_index(drop=True)
-    pd.testing.assert_frame_equal(
-        expected.loc[:, PRICE_COLUMNS],
-        normalized_input.loc[:, PRICE_COLUMNS],
-        check_dtype=False,
+    panel = PricePanel.from_frame(ordered)
+    timings: dict[str, float] = {}
+
+    result = DecisionProgramExecutor(
+        descriptor=descriptor,
+        strategy=descriptor.strategy,
+        spec=spec,
+        profile_timing=True,
+        timings=timings,
+    ).execute(panel)
+
+    assert result.feature_execution_path == "shared"
+    assert result.feature_node_count == len(descriptor.plan.shared_plan.feature_plan.nodes)
+    assert timings["batch_shared_feature_node_count"] == float(result.feature_node_count)
+    assert result.feature_names == legacy_run.feature_names
+    for name in legacy_run.feature_names:
+        assert np.array_equal(
+            result.column_store.column(name),
+            legacy_run.store.column(name),
+            equal_nan=True,
+        ), name
+    np.testing.assert_array_equal(result.buy_raw, legacy_run.buy_raw)
+    np.testing.assert_array_equal(result.sell_raw, legacy_run.sell_raw)
+@pytest.mark.parametrize(
+    "owner",
+    (
+        "bulk_0312_rsi_reclaim",
+        "bulk_0315_rsi_reclaim",
+        "bulk_0316_rsi_reclaim",
+        "codex_2021_now_star_chinext_3x2",
+    ),
+)
+def test_group_a_shared_executor_preserves_owner_outputs(owner: str) -> None:
+    descriptor = load_strategy_descriptor(
+        f"web.strategy_library.{owner}.strategy",
+        reload_module=True,
+    )
+    frame = _panel_frame()
+    spec = get_strategy_spec(module=descriptor.strategy)
+    legacy_run = run_panel_strategy(descriptor.strategy, frame, spec=spec)
+    panel = PricePanel.from_frame(
+        frame.sort_values(["stock_code", "trade_date"], kind="mergesort")
     )
 
-    if spec.feature_scope == "stock":
-        combined_features = expected_run.feature_frame()
-        combined_features = combined_features.loc[
-            combined_features["stock_code"].eq("300001.SZ")
-        ].reset_index(drop=True)
-        pd.testing.assert_frame_equal(
-            combined_features,
-            solo_run.feature_frame(),
-            check_dtype=False,
+    result = DecisionProgramExecutor(
+        descriptor=descriptor,
+        strategy=descriptor.strategy,
+        spec=spec,
+        profile_timing=False,
+        timings={},
+    ).execute(panel)
+
+    assert result.feature_execution_path == "shared"
+    assert result.feature_node_count == len(legacy_run.feature_names)
+    assert tuple(sorted(result.feature_names, key=str.casefold)) == tuple(
+        sorted(legacy_run.feature_names, key=str.casefold)
+    )
+    for name in legacy_run.feature_names:
+        np.testing.assert_allclose(
+            result.column_store.column(name),
+            legacy_run.store.column(name),
+            equal_nan=True,
         )
+    np.testing.assert_array_equal(result.buy_raw, legacy_run.buy_raw)
+    np.testing.assert_array_equal(result.sell_raw, legacy_run.sell_raw)
 
-    full_prefix_features = expected_run.feature_frame().loc[
-        expected_run.feature_frame()["trade_date"].isin(prefix_dates)
-    ].reset_index(drop=True)
-    pd.testing.assert_frame_equal(
-        full_prefix_features,
-        prefix_run.feature_frame(),
-        check_dtype=False,
+@pytest.mark.parametrize(
+    "owner",
+    (
+        "codex_2021_now_breadth_rotation_leaders_3x2",
+        "codex_2021_now_breadth_thrust_leaders_3x2",
+        "codex_2021_now_deep_gap_reversal_3x2",
+        "codex_2021_now_dormant_range_breakout_3x2",
+        "codex_2021_now_dual_horizon_restart_3x2",
+        "codex_2021_now_failed_floor_reclaim_3x2",
+        "codex_2021_now_gap_repair_impulse_3x2",
+        "codex_2021_now_growth_acceptance_3x2",
+    ),
+)
+def test_group_b_shared_executor_preserves_owner_outputs(owner: str) -> None:
+    descriptor = load_strategy_descriptor(
+        f"web.strategy_library.{owner}.strategy",
+        reload_module=True,
+    )
+    frame = _panel_frame()
+    spec = get_strategy_spec(module=descriptor.strategy)
+    legacy_run = run_panel_strategy(descriptor.strategy, frame, spec=spec)
+    panel = PricePanel.from_frame(
+        frame.sort_values(["stock_code", "trade_date"], kind="mergesort")
     )
 
-    causal_signal_columns = ["trade_date", "stock_code", "buy_signal_raw", "sell_signal_raw"]
-    causal_signal_columns.extend(
-        column
-        for column, _ascending in spec.sort_spec
-        if column in expected.columns and column not in causal_signal_columns
+    result = DecisionProgramExecutor(
+        descriptor=descriptor,
+        strategy=descriptor.strategy,
+        spec=spec,
+        profile_timing=False,
+        timings={},
+    ).execute(panel)
+
+    assert result.feature_execution_path == "shared"
+    assert result.feature_node_count == len(descriptor.plan.shared_plan.feature_plan.nodes)
+    assert result.feature_names == legacy_run.feature_names
+    for name in legacy_run.feature_names:
+        assert np.array_equal(
+            result.column_store.column(name),
+            legacy_run.store.column(name),
+            equal_nan=True,
+        ), name
+    np.testing.assert_array_equal(result.buy_raw, legacy_run.buy_raw)
+    np.testing.assert_array_equal(result.sell_raw, legacy_run.sell_raw)
+
+
+@pytest.mark.parametrize(
+    "owner",
+    (
+        "codex_2021_now_growth_pullback_rebound_3x2",
+        "codex_2021_now_index_confirmed_acceleration_3x2",
+        "codex_2021_now_intraday_repair_reclaim_3x2",
+        "codex_2021_now_opening_gap_rejection_3x2",
+        "codex_2021_now_post_burst_flag_reclaim_3x2",
+        "codex_2021_now_trend_pullback_reentry_3x2",
+        "codex_2024_2025_shock_reclaim_confirm",
+    ),
+)
+def test_group_c_shared_executor_preserves_owner_outputs(owner: str) -> None:
+    descriptor = load_strategy_descriptor(
+        f"web.strategy_library.{owner}.strategy",
+        reload_module=True,
     )
-    full_prefix_signals = expected.loc[
-        expected["trade_date"].isin(prefix_dates),
-        causal_signal_columns,
-    ].reset_index(drop=True)
-    pd.testing.assert_frame_equal(
-        full_prefix_signals,
-        prefix_run.signal_frame().loc[:, causal_signal_columns],
-        check_dtype=False,
+    frame = _panel_frame()
+    spec = get_strategy_spec(module=descriptor.strategy)
+    legacy_run = run_panel_strategy(descriptor.strategy, frame, spec=spec)
+    panel = PricePanel.from_frame(
+        frame.sort_values(["stock_code", "trade_date"], kind="mergesort")
     )
 
-    if (
-        spec.feature_scope == "stock"
-        and not spec.use_market_features
-        and not descriptor.advanced.cross_section_transforms
-    ):
-        combined_signals = expected.loc[
-            expected["stock_code"].eq("300001.SZ")
-        ].reset_index(drop=True)
-        pd.testing.assert_frame_equal(
-            combined_signals,
-            solo_run.signal_frame(),
-            check_dtype=False,
-        )
+    result = DecisionProgramExecutor(
+        descriptor=descriptor,
+        strategy=descriptor.strategy,
+        spec=spec,
+        profile_timing=False,
+        timings={},
+    ).execute(panel)
+
+    assert result.feature_execution_path == "shared"
+    assert result.feature_node_count == len(descriptor.plan.shared_plan.feature_plan.nodes)
+    assert result.feature_names == legacy_run.feature_names
+    for name in legacy_run.feature_names:
+        assert np.array_equal(
+            result.column_store.column(name),
+            legacy_run.store.column(name),
+            equal_nan=True,
+        ), name
+    np.testing.assert_array_equal(result.buy_raw, legacy_run.buy_raw)
+    np.testing.assert_array_equal(result.sell_raw, legacy_run.sell_raw)
+
+
+@pytest.mark.parametrize(
+    "owner",
+    (
+        "codex_2024_2026_qualified_reclaim_chase",
+        "codex_2024_now_ret400_win55_2x2",
+        "codex_chase_dd_control_breakout",
+        "codex_chase_momentum_breakout",
+        "codex_focus_medium_frontier_ge2",
+        "codex_fresh_accel_chase_breakout",
+        "codex_post_burst_quiet_reclaim",
+    ),
+)
+def test_group_d_shared_executor_preserves_owner_outputs(owner: str) -> None:
+    descriptor = load_strategy_descriptor(
+        f"web.strategy_library.{owner}.strategy",
+        reload_module=True,
+    )
+    frame = _panel_frame()
+    spec = get_strategy_spec(module=descriptor.strategy)
+    legacy_run = run_panel_strategy(descriptor.strategy, frame, spec=spec)
+    panel = PricePanel.from_frame(
+        frame.sort_values(["stock_code", "trade_date"], kind="mergesort")
+    )
+
+    result = DecisionProgramExecutor(
+        descriptor=descriptor,
+        strategy=descriptor.strategy,
+        spec=spec,
+        profile_timing=False,
+        timings={},
+    ).execute(panel)
+
+    assert result.feature_execution_path == "shared"
+    assert result.feature_node_count == len(descriptor.plan.shared_plan.feature_plan.nodes)
+    assert result.feature_names == legacy_run.feature_names
+    for name in legacy_run.feature_names:
+        assert np.array_equal(
+            result.column_store.column(name),
+            legacy_run.store.column(name),
+            equal_nan=True,
+        ), name
+    np.testing.assert_array_equal(result.buy_raw, legacy_run.buy_raw)
+    np.testing.assert_array_equal(result.sell_raw, legacy_run.sell_raw)

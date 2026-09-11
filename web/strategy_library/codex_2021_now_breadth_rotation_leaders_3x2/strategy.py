@@ -101,6 +101,32 @@ FEATURE_GRAPH = make_breadth_rotation_feature_graph(
     kernel_id="codex_2021_now_breadth_rotation_native_features",
 )
 
+PLAN_OUTPUT_BOUNDARIES = {
+    "feature": (
+        "ret_1",
+        "ret_20",
+        "ret_5",
+        "close_pos",
+        "amount_base20",
+        "volume_ratio",
+        "ret_20_rank",
+        "ret_5_rank",
+        "efficiency_rank",
+        "close_pos_rank",
+        "volume_ratio_rank",
+        "market_volume",
+        "market_limit5",
+        "market_deep_down20",
+        "market_gap20",
+        "market_deep_down5",
+        "market_breadth_delta",
+        "market_limit20",
+        "market_close",
+        "market_volume20",
+        "market_breadth",
+    ),
+}
+
 
 def _prior_mean(frame: pd.DataFrame, field: str, window: int) -> pd.Series:
     """Mean of the preceding observations for each security."""
@@ -318,6 +344,8 @@ def build_board_time_ok(board_code: str) -> pd.DataFrame:
 class Strategy(BaseStrategy):
     STRATEGY_META = STRATEGY_META
     FEATURE_GRAPH = FEATURE_GRAPH
+    PLAN_OUTPUT_BOUNDARIES = PLAN_OUTPUT_BOUNDARIES
+    USE_SHARED_FEATURE_PLAN = True
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
     STRATEGY_LIMITS = STRATEGY_LIMITS

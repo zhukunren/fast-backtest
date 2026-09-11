@@ -270,6 +270,7 @@ def _compute_panel_signals(
 class Strategy(BaseStrategy):
     STRATEGY_META = STRATEGY_META
     FEATURE_GRAPH = FEATURE_GRAPH
+    USE_SHARED_FEATURE_PLAN = True
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         return compute_feature_batch(
             panel,

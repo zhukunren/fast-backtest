@@ -229,6 +229,24 @@ def _persist_library_outputs(run_result: RunResult, cfg: Any | None) -> None:
     try:
         from backtest.reporting.artifact_outputs import write_run_result_outputs
 
+        paths_cfg = getattr(cfg, "paths", None)
+        # Keep every configured Web output family session-owned even when a
+        # particular engine has no rows for that family (for example panel
+        # runs do not emit single-stock signal/price/trade frames).  The
+        # directory roots are part of the output contract and must not be
+        # inherited from a previous generation.
+        for name in (
+            "signal_data",
+            "stock_data",
+            "trade_data",
+            "return_date",
+            "return_date_with_returns",
+            "net_value_unique_date",
+        ):
+            path = getattr(paths_cfg, name, None)
+            if path is not None:
+                Path(path).mkdir(parents=True, exist_ok=True)
+
         backtest_cfg = getattr(cfg, "backtest", None)
         output_cfg = SimpleNamespace(
             backtest=SimpleNamespace(
@@ -257,6 +275,8 @@ def _persist_library_outputs(run_result: RunResult, cfg: Any | None) -> None:
             ),
             paths=SimpleNamespace(
                 signal_data=Path(getattr(getattr(cfg, "paths", None), "signal_data")),
+                stock_data=Path(getattr(getattr(cfg, "paths", None), "stock_data")),
+                trade_data=Path(getattr(getattr(cfg, "paths", None), "trade_data")),
                 return_date=Path(getattr(getattr(cfg, "paths", None), "return_date")),
                 return_date_with_returns=Path(
                     getattr(getattr(cfg, "paths", None), "return_date_with_returns")

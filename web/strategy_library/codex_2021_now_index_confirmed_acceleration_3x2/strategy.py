@@ -107,6 +107,29 @@ FEATURE_GRAPH = make_acceleration_feature_graph(
     kernel_id="codex_2021_now_acceleration_native_features",
 )
 
+PLAN_OUTPUT_BOUNDARIES = {
+    "feature": (
+        "acc_ret_1",
+        "acc_ret_3",
+        "acc_ret_10",
+        "acc_ret_20",
+        "acc_volume_ratio",
+        "acc_amount_base",
+        "acc_close_pos",
+        "acc_upper_rejection",
+        "acc_market_volume",
+        "acc_market_volume20",
+        "acc_market_volume_delta",
+        "acc_market_dispersion",
+        "acc_market_dispersion20",
+        "acc_market_breadth20",
+        "acc_market_limit20",
+        "acc_market_gap20",
+        "acc_market_gap_delta",
+        "acc_market_deep_down20",
+    ),
+}
+
 
 def _ordered_panel(frame: pd.DataFrame) -> tuple[pd.DataFrame, bool]:
     """Normalize and sort once, retaining the caller's row order for restoration."""
@@ -307,6 +330,8 @@ def _construct_signals(panel: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.Da
 class Strategy(BaseStrategy):
     STRATEGY_META = STRATEGY_META
     FEATURE_GRAPH = FEATURE_GRAPH
+    PLAN_OUTPUT_BOUNDARIES = PLAN_OUTPUT_BOUNDARIES
+    USE_SHARED_FEATURE_PLAN = True
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
     STRATEGY_LIMITS = STRATEGY_LIMITS

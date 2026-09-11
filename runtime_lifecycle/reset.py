@@ -6,6 +6,39 @@ from collections.abc import Callable
 ResetCallback = Callable[[], object]
 
 
+def reset_runtime_resources(
+    *,
+    execution_cache: object | None = None,
+    plan_cache: object | None = None,
+    leases: tuple[object, ...] = (),
+) -> tuple[str, ...]:
+    """Release resources owned by one resident runtime host.
+
+    This surface deliberately does not touch process-owned database pools or
+    the strategy-module cache.  It is used by ``RuntimeHost`` on failure and
+    shutdown so a request cannot leave a mapped panel, pure-result cache, or
+    compiled-plan cache alive after its owner has gone away.
+    """
+
+    executed: list[str] = []
+    if execution_cache is not None:
+        clear = getattr(execution_cache, "clear", None)
+        if callable(clear):
+            clear()
+            executed.append("execution_cache.clear")
+    if plan_cache is not None:
+        clear = getattr(plan_cache, "clear", None)
+        if callable(clear):
+            clear()
+            executed.append("plan_cache.clear")
+    for lease in leases:
+        close = getattr(lease, "close", None)
+        if callable(close):
+            close()
+            executed.append(f"lease.close:{type(lease).__name__}")
+    return tuple(executed)
+
+
 def _runtime_reset_callbacks(
     *,
     clear_strategy_cache: bool,
@@ -81,4 +114,4 @@ def reset_runtime_state(
     return tuple(executed)
 
 
-__all__ = ["reset_runtime_state"]
+__all__ = ["reset_runtime_resources", "reset_runtime_state"]

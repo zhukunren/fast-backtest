@@ -1,7 +1,6 @@
 """Universe and industry helpers for panel batch execution."""
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 import time
 from typing import Iterable
 
@@ -210,12 +209,23 @@ def execute_panel_plan(
     cfg,
     profile_timing: bool,
     timings: dict[str, float],
-    partition_worker=None,
+    execution_cache=None,
+    node_cache_identity=None,
+    runtime_resources=None,
 ) -> tuple[ColumnStore, np.ndarray, np.ndarray, tuple[str, ...]]:
     from backtest.engines.decision_program_executor import DecisionProgramExecutor
 
-    kernel_threads = int(getattr(cfg.performance, "kernel_threads", 1))
-    effective_threads = resolve_worker_count(kernel_threads, default=1)
+    kernel_threads = getattr(cfg.performance, "kernel_threads", 1)
+    try:
+        requested_threads = resolve_worker_count(int(kernel_threads), default=1)
+    except (TypeError, ValueError):
+        if isinstance(kernel_threads, str) and kernel_threads.strip().casefold() == "auto":
+            requested_threads = resolve_worker_count(-1, default=1)
+        else:
+            raise ConfigurationError(
+                "performance.kernel_threads must be an integer, -1, or auto"
+            ) from None
+    effective_threads = requested_threads
     if effective_threads <= 1:
         result = DecisionProgramExecutor(
             descriptor=descriptor,
@@ -223,18 +233,18 @@ def execute_panel_plan(
             spec=spec,
             profile_timing=profile_timing,
             timings=timings,
+            execution_cache=execution_cache,
+            node_cache_identity=node_cache_identity,
         ).execute(panel)
         return result.column_store, result.buy_raw, result.sell_raw, result.feature_names
 
     from .engine_batch_parallel_support import (
         _LARGE_PANEL_ROW_THRESHOLD,
         _MAX_PARTITIONS,
-        _execute_stock_feature_partition,
-        _memory_safe_kernel_threads,
-        _merge_stock_feature_partition_results,
-        _partition_panel_by_stock_ranges,
-        _resolve_partition_count,
-        _should_use_parallel_partitioning,
+        _check_partition_safety,
+        _execute_stock_feature_partitions,
+        _reserve_parallel_execution_plan,
+        _resolve_parallel_execution_plan,
     )
 
     stock_count = len(panel.index.stock_codes)
@@ -243,158 +253,154 @@ def execute_panel_plan(
     if max_partitions < 2:
         raise ConfigurationError("parallel_partition_max must be >= 2")
     plan = getattr(descriptor, "plan", None)
-    feature_graph = getattr(plan, "feature_graph", None)
-    scratch_bytes_per_row = (
-        sum(max(0, int(getattr(node, "scratch_bytes_per_row", 0))) for node in feature_graph.nodes)
-        if feature_graph is not None
-        else 0
+    feature_plan = getattr(plan, "feature_plan", None)
+    if feature_plan is None:
+        shared_plan = getattr(plan, "shared_plan", None)
+        feature_plan = getattr(shared_plan, "feature_plan", None)
+    feature_nodes = tuple(getattr(feature_plan, "nodes", ()))
+    scratch_bytes_per_row = sum(
+        max(0, int(getattr(node, "scratch_bytes_per_row", 0)))
+        for node in feature_nodes
     )
-    memory_safe_threads, memory_reason = _memory_safe_kernel_threads(
-        panel.row_count,
-        effective_threads,
+    schedule = _resolve_parallel_execution_plan(
+        kernel_threads,
+        panel_row_count=panel.row_count,
+        units=max(stock_count, date_count, panel.row_count),
         panel_frame=panel_frame,
-        stock_count=max(stock_count, date_count),
         max_partitions=max_partitions,
         scratch_bytes_per_row=scratch_bytes_per_row,
+        threshold=int(
+            getattr(cfg.performance, "parallel_partition_threshold", _LARGE_PANEL_ROW_THRESHOLD)
+        ),
+        runtime_resources=runtime_resources,
     )
-    if memory_safe_threads != effective_threads:
+    effective_threads = schedule.actual_workers
+    memory_reason = schedule.reason
+    if effective_threads != requested_threads:
         log_warn(
-            "panel 并行度已按可用内存调整: "
-            f"requested_workers={effective_threads} effective_workers={memory_safe_threads}"
+            "panel 并行度已按统一调度器调整: "
+            f"requested_workers={schedule.requested_workers} effective_workers={effective_threads}"
             + (f" reason={memory_reason}" if memory_reason else "")
         )
-    effective_threads = memory_safe_threads
-    use_feature_parallel, feature_disable_reason = _should_use_parallel_partitioning(
-        panel.row_count,
-        effective_threads,
-        descriptor,
-        spec,
-        cfg=cfg,
-    )
-    if not use_feature_parallel and memory_reason and effective_threads <= 1:
-        feature_disable_reason = memory_reason
-    if stock_count <= 1 and use_feature_parallel:
-        use_feature_parallel = False
-        feature_disable_reason = "panel contains fewer than two stocks"
-    advanced = getattr(descriptor, "advanced", None)
-    cross_section_transforms = getattr(advanced, "cross_section_transforms", ())
-    graph_parallel = bool(
-        feature_graph is not None
-        and any(
-            bool(getattr(node, "deterministic", False))
-            and bool(getattr(node, "parallel_safe", False))
-            for node in feature_graph.nodes
-        )
-    )
-    signal_kernel = getattr(plan, "signal_kernel", None)
-    signal_kernel_parallel = bool(
-        signal_kernel is not None
-        and bool(getattr(signal_kernel, "deterministic", False))
-        and bool(getattr(signal_kernel, "parallel_safe", False))
-    )
-    graph_signal_parallel = bool(
-        feature_graph is not None
-        and any(
-            str(getattr(node, "scope", "")).strip().casefold()
-            in {"date", "date_group", "row"}
-            for node in feature_graph.nodes
-        )
-    )
-    threshold = int(
-        getattr(cfg.performance, "parallel_partition_threshold", _LARGE_PANEL_ROW_THRESHOLD)
-    )
-    stage_parallel_candidate = (
-        effective_threads > 1
-        and panel.row_count >= threshold
-        and date_count > 1
-        and bool(
-            getattr(spec, "use_market_features", False)
-            or cross_section_transforms
-            or graph_parallel
-            or signal_kernel_parallel
-        )
-    ) or (
-        effective_threads > 1
-        and panel.row_count >= threshold
-        and (stock_count > 1 or date_count > 1 or panel.row_count > 1)
-        and (graph_parallel or signal_kernel_parallel)
-    )
-    use_signal_stage_parallel = bool(stage_parallel_candidate)
-    if not use_feature_parallel and not use_signal_stage_parallel:
-        if kernel_threads != 1:
-            log_info(f"并行计算已禁用: {feature_disable_reason}")
+    if effective_threads <= 1:
         result = DecisionProgramExecutor(
             descriptor=descriptor,
             strategy=strategy,
             spec=spec,
             profile_timing=profile_timing,
             timings=timings,
+            parallel_signal_stages=False,
+            execution_cache=execution_cache,
+            node_cache_identity=node_cache_identity,
         ).execute(panel)
         return result.column_store, result.buy_raw, result.sell_raw, result.feature_names
-    if use_feature_parallel:
-        partition_count = _resolve_partition_count(effective_threads, stock_count, cfg=cfg)
-        partitions = _partition_panel_by_stock_ranges(panel, partition_count)
-        worker_count = min(effective_threads, len(partitions))
-    else:
-        partitions = []
-        worker_count = min(effective_threads, max_partitions, max(stock_count, date_count, panel.row_count))
-    worker_count = max(2, int(worker_count))
-    log_info(
-        "panel 纯计算阶段启用受控并行 "
-        f"(requested_kernel_threads={kernel_threads}, workers={worker_count}, "
-        f"stock_feature_parallel={use_feature_parallel}, "
-        f"cross_section_parallel={use_signal_stage_parallel})"
+    advanced = getattr(descriptor, "advanced", None)
+    cross_section_transforms = getattr(advanced, "cross_section_transforms", ())
+    signal_kernel = getattr(plan, "signal_kernel", None)
+    signal_kernel_parallel = bool(
+        signal_kernel is not None
+        and bool(getattr(signal_kernel, "deterministic", False))
+        and bool(getattr(signal_kernel, "parallel_safe", False))
     )
-    if partitions:
-        log_info(f"股票分区完成: 行数分布={[stop - start for start, stop, _, _ in partitions]}")
-    executor_context = ThreadPoolExecutor(max_workers=worker_count, thread_name_prefix="panel-kernel")
-    worker = partition_worker or _execute_stock_feature_partition
-    with executor_context as executor:
-        if use_feature_parallel:
-            tasks = [
-                (start, stop, stock_start, stock_stop, panel, descriptor, strategy, spec)
-                for start, stop, stock_start, stock_stop in partitions
-            ]
-            partition_started = time.perf_counter()
-            futures = [executor.submit(worker, task) for task in tasks]
-            feature_results = [future.result() for future in futures]
-            _record_stage(
-                timings,
-                enabled=profile_timing,
-                name="batch_panel_parallel_execution",
-                started=partition_started,
-            )
-            merge_started = time.perf_counter()
-            column_store = _merge_stock_feature_partition_results(panel, feature_results)
-            _record_stage(
-                timings,
-                enabled=profile_timing,
-                name="batch_panel_merge_partitions",
-                started=merge_started,
-            )
-            del feature_results, tasks, partitions
-            log_info(
-                f"股票分区合并完成: 总行数={panel.row_count}, "
-                f"特征列数={len(column_store.names)}"
-            )
-        else:
-            column_store = None
-        executor_runner = DecisionProgramExecutor(
+    threshold = int(
+        getattr(cfg.performance, "parallel_partition_threshold", _LARGE_PANEL_ROW_THRESHOLD)
+    )
+    stock_partition_safe, partition_reason = _check_partition_safety(descriptor, spec)
+    stock_partition_candidate = bool(
+        effective_threads > 1
+        and panel.row_count >= threshold
+        and stock_count > 1
+        and stock_partition_safe
+    )
+    stage_parallel_candidate = bool(
+        effective_threads > 1
+        and panel.row_count >= threshold
+        and date_count > 1
+        and bool(
+            getattr(spec, "use_market_features", False)
+            or cross_section_transforms
+            or signal_kernel_parallel
+        )
+    )
+    if not (stock_partition_candidate or stage_parallel_candidate):
+        if requested_threads != 1 and memory_reason:
+            log_info(f"共享 panel 计算保持串行: {memory_reason}")
+        elif requested_threads != 1 and partition_reason:
+            log_info(f"共享 panel 计算保持串行: {partition_reason}")
+        result = DecisionProgramExecutor(
             descriptor=descriptor,
             strategy=strategy,
             spec=spec,
             profile_timing=profile_timing,
             timings=timings,
-            parallel_executor=executor,
-            parallel_workers=worker_count,
-            parallel_signal_stages=bool(graph_signal_parallel or signal_kernel_parallel or not feature_graph),
+            parallel_signal_stages=False,
+            execution_cache=execution_cache,
+            node_cache_identity=node_cache_identity,
+        ).execute(panel)
+        return result.column_store, result.buy_raw, result.sell_raw, result.feature_names
+    worker_count = min(effective_threads, max_partitions, max(stock_count, date_count, panel.row_count))
+    worker_count = max(2, int(worker_count))
+    _reserve_parallel_execution_plan(schedule, runtime_resources)
+    if profile_timing:
+        timings["panel_parallel_requested_workers"] = float(schedule.requested_workers)
+        timings["panel_parallel_workers"] = float(worker_count)
+        timings["panel_parallel_cpu_tokens"] = float(schedule.cpu_tokens)
+        timings["panel_parallel_scratch_bytes"] = float(schedule.scratch_bytes)
+    log_info(
+        "shared panel signal stages enabled by unified budget scheduler "
+        f"(requested_kernel_threads={schedule.requested_workers}, workers={worker_count}, "
+        f"cpu_tokens={schedule.cpu_tokens}, scratch_bytes={schedule.scratch_bytes}, "
+        f"cross_section_parallel={stage_parallel_candidate}"
+        + (f", limited_reason={schedule.reason}" if schedule.reason else "")
+        + ")"
+    )
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(
+        max_workers=worker_count,
+        thread_name_prefix="panel-signal",
+    ) as executor:
+        parallel_started = time.perf_counter()
+        executor_kwargs = {
+            "descriptor": descriptor,
+            "strategy": strategy,
+            "spec": spec,
+            "profile_timing": profile_timing,
+            "timings": timings,
+            "parallel_executor": executor if stage_parallel_candidate else None,
+            "parallel_workers": worker_count if stage_parallel_candidate else 1,
+            "parallel_signal_stages": stage_parallel_candidate,
+            "execution_cache": execution_cache,
+            "node_cache_identity": node_cache_identity,
+        }
+        if stock_partition_candidate:
+            feature_store = _execute_stock_feature_partitions(
+                panel=panel,
+                descriptor=descriptor,
+                strategy=strategy,
+                spec=spec,
+                worker_count=worker_count,
+                executor=executor,
+            )
+            _record_stage(
+                timings,
+                enabled=profile_timing,
+                name="batch_panel_build_features",
+                started=parallel_started,
+            )
+            result = DecisionProgramExecutor(**executor_kwargs).execute_signal_stage(
+                panel,
+                feature_store,
+            )
+        else:
+            result = DecisionProgramExecutor(**executor_kwargs).execute(panel)
+        _record_stage(
+            timings,
+            enabled=profile_timing,
+            name="batch_panel_parallel_execution",
+            started=parallel_started,
         )
-        result = (
-            executor_runner.execute(panel)
-            if column_store is None
-            else executor_runner.execute_signal_stage(panel, column_store)
-        )
-        column_store, buy_raw, sell_raw = result.column_store, result.buy_raw, result.sell_raw
+    column_store, buy_raw, sell_raw = result.column_store, result.buy_raw, result.sell_raw
     return column_store, buy_raw, sell_raw, result.feature_names
 
 

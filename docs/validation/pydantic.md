@@ -70,8 +70,9 @@ artifact contract 或外部验证的既有要求。
 
 ## 常驻增量运行时方案的验收边界
 
-[`V1_RESIDENT_INCREMENTAL_RUNTIME_REFACTOR_PLAN_2026-09-09.md`](../architecture/V1_RESIDENT_INCREMENTAL_RUNTIME_REFACTOR_PLAN_2026-09-09.md)
-是尚未实施的后续方案，不修改当前 Pydantic 开关或既有验证合同。实施时新增的验收责任包括：
+[`V1_RESIDENT_RUNTIME_LUNA_EXECUTION_PLAN_2026-09-09.md`](../architecture/V1_RESIDENT_RUNTIME_LUNA_EXECUTION_PLAN_2026-09-09.md)
+是当前待执行的文件级方案，不修改 Pydantic 开关。按 2026-09-09 用户授权，开发期先落代码并精简验收，
+L21 再集中全量门禁；旧 R0/R3 的前置校准与 1.5x/2.0x 收益要求不再生效。验收责任包括：
 
 - 策略模块、作者合同、工具与接口允许迁移改写，不要求旧/新源码 hash 或 API schema 相同；分别冻结两侧源码闭包与工具版本，
   以策略语义 ID、参数/输出无损映射对照。金融语义、能力与验证责任不因此放宽，不得用比较投影删除真实差异。
@@ -79,12 +80,15 @@ artifact contract 或外部验证的既有要求。
   因果性、信号、TopN、交易与 NAV；声明输出和 mandatory validation 不得被裁剪。
 - 节点缓存身份覆盖真实参数依赖、源码闭包、Panel/PIT/sidecar/股票池/窗口及数值语义；不透明扩展默认不做跨请求缓存或融合。
 - 常驻输入/缓存占用、所有 worker、源码更新隔离、取消、快照租约和 Windows 映射释放纳入资源与正确性专项测试；静态估算不是 OOM 保证。
-- 首次启动、热数据新策略、完全命中、LLM 编辑回放和多任务吞吐分别报告；R3 收益目标需按冻结配对协议验证，
-  `INCONCLUSIVE` 不能视为通过，`--quick` 和行级抽样都不构成性能证明。
+- 首次启动、热数据新策略、完全命中、LLM 编辑回放和多任务吞吐分别报告；27 个 Web owner 使用自身冻结的有效配置、
+  真实完整输入和独立旧源码 oracle，金融结果 exact、逐项端到端性能不下降，不要求预设加速倍数。
+  `INCONCLUSIVE` 或缺输入/资源不能视为通过，`--quick` 和行级抽样都不构成性能证明。
 - LLM 回放固定语义修改序列而非同一源码补丁；主性能对照标为旧/新框架及策略表达的联合迁移收益，不冒充源码不变下的纯框架加速。
-- 修改正式作者接口、模板、能力、工具或作者文档仍须完整 `llm_authoring_gate`；全部冻结 owner 与能力保留，不能只验证几个性能案例。
-  参数、实现与 schema 可以演进，六个 canonical 命令、新调用方、结构化产物及 offline 链的覆盖不得删除或跳过。
-- 本地按改动面执行规划器和专项验证；required CI 持续保留，完整 release 验收在方案 R7 收口，不把只编写方案描述为运行时已通过验收。
+- 开发期按 G0/G1 执行定向测试与受影响 owner 对照，L18/L20 集成点按 G2 验证全 27 个策略；quick 在指定集成点运行。
+  规划器仍输出完整路由，但不默认 `--execute`，完整作者门禁、full_local、覆盖率、类型、全量前端和 release 验收登记到 L21。
+- 修改作者接口、模板、能力、工具或作者文档的完整 `llm_authoring_gate` 在 L21 必须执行；开发期专项检查不是其替代通过。
+  全部既有 owner/能力保留，六个 canonical 命令、三种 scaffold、结构化产物和 offline 链的覆盖不得删除或用 skip 绕过。
+- required CI 和正式门槛持续保留，未知路径先分类；暂缓验收不等于免验。只完成方案或代码时不得声称完整验收通过。
 
 ## 边界
 
@@ -133,8 +137,9 @@ artifact contract 或外部验证的既有要求。
   只在 portfolio 完成后投影；两者的财务结果必须完全一致。
 - 原生算子的数值与并行合同同样独立于 Pydantic：`tests/test_native_strategy_profiles.py` 覆盖大数值小波动、
   缺失值、股票边界、日期分组和按需计算；`tests/test_frame_compute_contract.py` 覆盖重叠 builder 的
-  copy-on-write 隔离与异常恢复；`tests/test_plan_cache.py` 覆盖顺序、股票分区和 DAG 的特征命中/信号
-  未命中分支。数值修复必须对照独立参考算法，性能优化仍需保留固定 owner 的金融结果对照。
+  copy-on-write 隔离与异常恢复；`tests/test_plan_cache.py` 覆盖节点身份、顺序、股票分区、single-flight
+  和生产入口不写整段 feature/signal 缓存。数值修复必须对照独立参考算法，性能优化仍需保留固定 owner
+  的金融结果对照。
   `tests/test_parallel_integration.py` 使用隔离的本地数据与输出目录，确认并行分支实际执行并比较金融
   payload/digest；不得以执行本机 `main.py` 成功或产生 stdout 代替确定性验证。
 - 不完整必需 OHLCV 策略也不依赖 Pydantic 抽样。`panel.incomplete_ohlcv_policy=drop_warn` 是默认兼容
@@ -151,8 +156,9 @@ artifact contract 或外部验证的既有要求。
 - 历史 panel-native digest、性能配对和输入 SHA-256 报告属于已完成发布流程的归档证据，不再由当前
   checkout 的工具生成。当前性能验证使用 `perf_smoke.py`、`hotpath_smoke.py`、结构化 profile 和
   `benchmark_quant_runtime.py`；这些检查同样不受 Pydantic 抽样开关控制。
-- S8 Web 策略迁移已完成，27 个 Web owner 的 typed runtime 和 financial digest 均通过等价审计。
-  一次性迁移捕获、矩阵和证据登记工具已退役；当前 Web owner 合同由
+- L15–L20 的 Web/root owner typed runtime 迁移和 fixture 合同已完成；L18/L20 的正式 Web27 配对因资源
+  预检不完整保留 `DEFERRED_RESOURCE`，因此真实 financial digest 和逐 owner 性能仍待 L21。一次性迁移
+  捕获、矩阵和证据登记工具不属于生产计算路径；当前 Web owner 合同由
   `tests/test_web_strategy_panel_migration.py` 覆盖，不再维护第二套迁移 CLI。
 - 外部验证就绪协议同样不依赖行级开关。`docs/validation/external_validation.md` 固定行情快照身份、
   五引擎配对、券商对账、资源测量和三态分类；缺可信输入时只能报告

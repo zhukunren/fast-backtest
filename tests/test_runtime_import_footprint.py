@@ -52,7 +52,15 @@ OPTIONAL_MODULES = {
 # feature/signal stages (+1 module).
 # 2026-09-05: StrategyPlan is owned by the already-loaded strategies.protocol
 # contract, and the retired core.parallel helper was removed; no budget increase.
-LEGACY_RUNTIME_MODULE_BUDGET = 130
+# 2026-09-10: The resident shared-plan path adds the node-cache contracts and
+# implementations, Parquet cold-reader boundary, shared-plan/lowering and
+# author adapter modules, plus the identity helper.  These are required by the
+# curve path and are not optional engines or modes; keep the explicit budget
+# increase tied to this product-boundary change.
+# 2026-09-11: The panel-native storage/view split is now the canonical owner
+# for the shared curve executor.  Both modules are required by PricePanel and
+# ColumnStore and are not optional modes; keep their two-module delta explicit.
+LEGACY_RUNTIME_MODULE_BUDGET = 139
 
 pytestmark = [pytest.mark.integration, pytest.mark.slow]
 

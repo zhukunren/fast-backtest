@@ -21,11 +21,11 @@ def test_module_inventory_matches_current_workspace() -> None:
     payload = audit_inventory(DEFAULT_INVENTORY, root=ROOT)
 
     assert payload["ok"], payload["failures"]
-    assert payload["counts"]["tools"]["python_files"] == 114
-    assert payload["counts"]["tools"]["direct_entrypoints"] == 66
-    assert payload["counts"]["tools"]["internal_modules"] == 48
+    assert payload["counts"]["tools"]["python_files"] == 123
+    assert payload["counts"]["tools"]["direct_entrypoints"] == 67
+    assert payload["counts"]["tools"]["internal_modules"] == 56
     assert payload["counts"]["strategies"]["loaded_owners"] == 75
-    assert payload["counts"]["tests"]["python_files"] == 329
+    assert payload["counts"]["tests"]["python_files"] == 340
 
 
 def test_module_inventory_rejects_missing_owner(tmp_path: Path) -> None:
@@ -43,11 +43,11 @@ def test_module_inventory_rejects_missing_owner(tmp_path: Path) -> None:
 def test_module_inventory_rejects_v1_import_of_experimental_surface(tmp_path: Path) -> None:
     source = tmp_path / "app" / "bad.py"
     source.parent.mkdir()
-    source.write_text("from quant_runtime import RowSpace\n", encoding="utf-8")
+    source.write_text("from factor_runtime import FactorRuntime\n", encoding="utf-8")
 
     failures = _validate_experimental_import_boundaries(("app/bad.py",), tmp_path)
 
-    assert failures == ["app/bad.py: V1 core imports experimental surface ['quant_runtime']"]
+    assert failures == ["app/bad.py: V1 core imports experimental surface ['factor_runtime']"]
 
 
 def test_module_inventory_rejects_unclassified_tool_entrypoint(tmp_path: Path) -> None:

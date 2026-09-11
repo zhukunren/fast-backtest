@@ -256,6 +256,32 @@ def _load_runtime_deps():
     return get_config, run_backtest_session_with_overrides
 
 
+def _load_runtime_host():
+    from app.runtime_service import get_runtime_host
+
+    return get_runtime_host()
+
+
+def _runtime_session_kwargs(
+    run_backtest_session_with_overrides,
+    *,
+    get_runtime_host,
+) -> dict[str, Any]:
+    """Add the resident host when the injected session supports it."""
+
+    try:
+        import inspect
+
+        parameters = inspect.signature(run_backtest_session_with_overrides).parameters
+    except (TypeError, ValueError):
+        parameters = {}
+    supports_host = "runtime_host" in parameters or any(
+        parameter.kind == parameter.VAR_KEYWORD
+        for parameter in parameters.values()
+    )
+    return {"runtime_host": get_runtime_host()} if supports_host else {}
+
+
 def _metrics_from_result(result: Any) -> dict[str, Any]:
     if result is None:
         return {}
@@ -1039,6 +1065,12 @@ def _run_agent_strategy_backtest_once(
         }
         if stock_code_list is not None:
             session_kwargs["stock_code_list"] = tuple(stock_code_list)
+        session_kwargs.update(
+            _runtime_session_kwargs(
+                run_backtest_session_with_overrides,
+                get_runtime_host=_load_runtime_host,
+            )
+        )
         outcome = run_backtest_session_with_overrides(base_cfg, overrides, **session_kwargs)
     except Exception as exc:
         failure = _runtime_failure_details(_latest_runtime_meta(out_dir), fallback=exc)

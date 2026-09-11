@@ -77,6 +77,7 @@ class PanelConfig:
     source: str
     path: str
     incomplete_ohlcv_policy: str = "drop_warn"
+    hot_root: str = ""
     # Empty keeps the legacy frozen panel/sidecar contract active.
     pit_snapshot_root: str = ""
     pit_snapshot_id: str = ""

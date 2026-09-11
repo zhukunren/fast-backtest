@@ -1,5 +1,6 @@
 """Independent volatility-compression breakout rule."""
 from __future__ import annotations
+from strategies.api import build_shared_panel_feature_graph
 
 import numpy as np
 import pandas as pd
@@ -284,6 +285,7 @@ def build_board_time_ok(board_code: str) -> pd.DataFrame:
 
 
 class Strategy(BaseStrategy):
+    USE_SHARED_FEATURE_PLAN = True
     STRATEGY_META = STRATEGY_META
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
@@ -297,3 +299,12 @@ class Strategy(BaseStrategy):
 
     build_time_ok = staticmethod(build_time_ok)
     build_board_time_ok = staticmethod(build_board_time_ok)
+
+
+FEATURE_GRAPH = build_shared_panel_feature_graph(
+    Strategy,
+    graph_id="strategy_library.generated.codex_2021_now_post_burst_flag_reclaim_3x2",
+    input_names=("open", "high", "low", "close", "volume", "amount"),
+    output_names=("amount_floor", "participation", "daily_move", "session_location", "envelope", "quietness", "prior_top", "market_breadth_delta", "market_volume", "market_breadth10", "market_gap5", "market_return10", "market_close", "market_gap20", "market_breadth3", "market_deep_down"),
+)
+Strategy.FEATURE_GRAPH = FEATURE_GRAPH
