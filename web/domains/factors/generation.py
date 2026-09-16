@@ -106,6 +106,56 @@ def _validate_records(payload: Mapping[str, Any], *, filename: str, schema: str,
         raise GenerationError(f"{filename} exceeds bounded Web projection size")
 
 
+def _validate_positive_horizon(value: object, *, field: str, filename: str) -> None:
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise GenerationError(f"{filename}.{field} must be a positive integer")
+
+
+def _validate_layer_analysis(value: object) -> None:
+    if value is None:
+        return
+    if not isinstance(value, Mapping):
+        raise GenerationError("layer_returns.json.analysis must be an object")
+    if value.get("schema_version") != "factor-layer-analysis-v1":
+        raise GenerationError("layer_returns.json.analysis schema_version is unsupported")
+    horizons = _require_list(value, "horizons", filename="layer_returns.json.analysis")
+    if len(horizons) > 100:
+        raise GenerationError("layer_returns.json.analysis exceeds bounded horizon count")
+    for item in horizons:
+        if not isinstance(item, Mapping):
+            raise GenerationError("layer_returns.json.analysis.horizons must contain objects")
+        _validate_positive_horizon(item.get("horizon"), field="analysis.horizons.horizon", filename="layer_returns.json")
+        if not isinstance(item.get("layers"), list):
+            raise GenerationError("layer_returns.json.analysis horizon requires layers")
+
+
+def _validate_horizon_decay(payload: Mapping[str, Any]) -> None:
+    _validate_records(payload, filename="horizon_decay.json", schema="factor-horizon-decay-v1", key="metrics")
+    if "horizons" in payload:
+        horizons = _require_list(payload, "horizons", filename="horizon_decay.json")
+        if len(horizons) > 100:
+            raise GenerationError("horizon_decay.json exceeds bounded horizon count")
+        for item in horizons:
+            if not isinstance(item, Mapping):
+                raise GenerationError("horizon_decay.json.horizons must contain objects")
+            _validate_positive_horizon(item.get("horizon"), field="horizons.horizon", filename="horizon_decay.json")
+    if "summary" in payload and not isinstance(payload["summary"], Mapping):
+        raise GenerationError("horizon_decay.json.summary must be an object")
+
+
+def _validate_exposure_report(payload: Mapping[str, Any]) -> None:
+    if payload.get("schema_version") != "factor-exposure-report-v1":
+        raise GenerationError("exposure_report.json schema_version is unsupported")
+    _require_text(payload, "status", filename="exposure_report.json")
+    if "summary" in payload and not isinstance(payload["summary"], Mapping):
+        raise GenerationError("exposure_report.json.summary must be an object")
+    for key in ("exposures", "daily"):
+        if key in payload:
+            records = _require_list(payload, key, filename="exposure_report.json")
+            if len(records) > 100_000 or any(not isinstance(item, Mapping) for item in records):
+                raise GenerationError(f"exposure_report.json.{key} must be a bounded object list")
+
+
 def validate_factor_artifact(spec: ArtifactSpec, payload: Mapping[str, Any]) -> None:
     filename = spec.filename
     if filename == "meta.json":
@@ -120,12 +170,11 @@ def validate_factor_artifact(spec: ArtifactSpec, payload: Mapping[str, Any]) -> 
         _validate_records(payload, filename=filename, schema="factor-daily-ic-v1", key="records")
     elif filename == "layer_returns.json":
         _validate_records(payload, filename=filename, schema="factor-layer-returns-v1", key="records")
+        _validate_layer_analysis(payload.get("analysis"))
     elif filename == "horizon_decay.json":
-        _validate_records(payload, filename=filename, schema="factor-horizon-decay-v1", key="metrics")
+        _validate_horizon_decay(payload)
     elif filename == "exposure_report.json":
-        if payload.get("schema_version") != "factor-exposure-report-v1":
-            raise GenerationError("exposure_report.json schema_version is unsupported")
-        _require_text(payload, "status", filename=filename)
+        _validate_exposure_report(payload)
     elif filename == "causality.json":
         if payload.get("schema_version") != "factor-causality-v1" or payload.get("status") != "passed":
             raise GenerationError("causality.json must contain a passed factor-causality-v1 result")

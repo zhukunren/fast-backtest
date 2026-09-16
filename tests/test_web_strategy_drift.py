@@ -7,6 +7,7 @@ import pytest
 from tools.audit_web_strategy_drift import (
     DEFAULT_BASELINE,
     DEFAULT_DISPOSITIONS,
+    _is_signal_web_owner,
     _validate_dispositions,
     build_drift_report,
     compare_drift_baseline,
@@ -67,3 +68,10 @@ def test_web_strategy_drift_dispositions_reject_stale_owner(tmp_path) -> None:
     failures = _validate_dispositions(report, path)
 
     assert any("non-logic-drift owners" in failure for failure in failures)
+
+
+def test_target_weight_web_owner_is_excluded_from_signal_drift_scope() -> None:
+    assert _is_signal_web_owner(
+        DEFAULT_BASELINE.parents[1],
+        "web/strategy_library/target_weight_reference/strategy.py",
+    ) is False

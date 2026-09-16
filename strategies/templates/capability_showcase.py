@@ -6,9 +6,10 @@ than the neutral iterative template and is not a default hypothesis to copy.
 
 The enabled path demonstrates stock-local features, optional input columns,
 market ranks, market aggregates, passthrough columns, declared cross-sectional
-transforms, typed parameters, TopN priority, and the timing hook contract. PIT
-inputs, target weights, and position policies are documented separately because
-the standard V1 session currently rejects those capabilities at preflight.
+transforms, typed parameters, TopN priority, and the timing hook contract. This
+is a normal TopN reference: PIT inputs and position policies remain unavailable
+here. Dynamic target weights are documented separately because they use the
+dedicated target_weight execution path rather than this signal path.
 """
 from __future__ import annotations
 

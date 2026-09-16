@@ -6,7 +6,11 @@ from typing import Mapping, TypeAlias
 
 import pandas as pd
 
-from backtest.decisions import SignalDecisionArtifacts, TargetWeightDecisionArtifacts
+from backtest.decisions import (
+    SignalDecisionArtifacts,
+    TargetWeightDecisionArtifacts,
+    TargetWeightProgramArtifacts,
+)
 
 RUN_RESULT_SCHEMA_VERSION = 2
 
@@ -68,6 +72,15 @@ class LedgerExecutionArtifacts:
     diagnostics: Mapping[str, object] | None = None
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TargetWeightExecutionArtifacts(LedgerExecutionArtifacts):
+    """Dynamic targets and intents accompany the actual execution ledger."""
+
+    targets_df: pd.DataFrame
+    intents_df: pd.DataFrame
+    positions_df: pd.DataFrame
+
+
 @dataclass(frozen=True, slots=True)
 class RebalanceExecutionArtifacts:
     equity_curve: pd.DataFrame
@@ -80,8 +93,11 @@ class RebalanceExecutionArtifacts:
 
 ExecutionArtifacts: TypeAlias = (
     VectorizedExecutionArtifacts | LedgerExecutionArtifacts | RebalanceExecutionArtifacts
+    | TargetWeightExecutionArtifacts
 )
-DecisionArtifacts: TypeAlias = SignalDecisionArtifacts | TargetWeightDecisionArtifacts | None
+DecisionArtifacts: TypeAlias = (
+    SignalDecisionArtifacts | TargetWeightDecisionArtifacts | TargetWeightProgramArtifacts | None
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,7 +141,7 @@ class CurvePayload:
 class AssessPayload:
     engine_id: str
     summary_df: pd.DataFrame | None
-    decision_artifacts: SignalDecisionArtifacts
+    decision_artifacts: SignalDecisionArtifacts | TargetWeightProgramArtifacts
     execution: ExecutionArtifacts | None
 
 
@@ -272,6 +288,7 @@ __all__ = [
     "RunRequestSummary",
     "RunResult",
     "SinglePayload",
+    "TargetWeightExecutionArtifacts",
     "VectorizedExecutionArtifacts",
     "compute_curve_metrics",
     "compute_max_drawdown",

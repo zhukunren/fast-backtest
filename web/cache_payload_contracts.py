@@ -184,6 +184,95 @@ def _validate_net_value_payload(payload: Mapping[str, Any]) -> None:
     _normalize_net_value_payload_or_raise(payload)
 
 
+def _require_finite_number(
+    value: Any,
+    *,
+    filename: str,
+    field: str,
+) -> None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ArtifactGenerationError(
+            f"Web cache {filename} requires numeric field: {field}"
+        ) from exc
+    if not math.isfinite(number):
+        raise ArtifactGenerationError(
+            f"Web cache {filename} field must be finite: {field}"
+        )
+
+
+def _validate_dynamic_target_weight_payload(
+    payload: Mapping[str, Any],
+    *,
+    dates: list[Any],
+) -> None:
+    filename = "daily_holdings.json"
+    dynamic = payload.get("dynamic_portfolio")
+    if not isinstance(dynamic, Mapping):
+        raise ArtifactGenerationError(
+            "Web cache daily_holdings.json dynamic_portfolio must be an object"
+        )
+    if dynamic.get("schema_version") != 1:
+        raise ArtifactGenerationError(
+            "Web cache daily_holdings.json dynamic_portfolio schema_version is unsupported"
+        )
+    if dynamic.get("mode") != "target_weight":
+        raise ArtifactGenerationError(
+            "Web cache daily_holdings.json dynamic_portfolio mode is invalid"
+        )
+    snapshots = dynamic.get("snapshots_by_date")
+    if not isinstance(snapshots, Mapping):
+        raise ArtifactGenerationError(
+            "Web cache daily_holdings.json dynamic_portfolio snapshots_by_date must be an object"
+        )
+    date_keys = {str(value) for value in dates}
+    for raw_date, snapshot in snapshots.items():
+        date_key = str(raw_date)
+        if _normalize_cache_date(date_key) != date_key or date_key not in date_keys:
+            raise ArtifactGenerationError(
+                "Web cache daily_holdings.json dynamic target snapshot date is invalid"
+            )
+        if not isinstance(snapshot, Mapping):
+            raise ArtifactGenerationError(
+                "Web cache daily_holdings.json dynamic target snapshot must be an object"
+            )
+        rows = snapshot.get("rows")
+        cash = snapshot.get("cash")
+        deviation = snapshot.get("deviation")
+        if not isinstance(rows, list) or not isinstance(cash, Mapping) or not isinstance(deviation, Mapping):
+            raise ArtifactGenerationError(
+                "Web cache daily_holdings.json dynamic target snapshot is incomplete"
+            )
+        for index, row in enumerate(rows):
+            if not isinstance(row, Mapping) or not str(row.get("stock_code") or "").strip():
+                raise ArtifactGenerationError(
+                    "Web cache daily_holdings.json dynamic target row has no stock_code"
+                )
+            for field in ("target_weight", "actual_weight", "weight_deviation"):
+                _require_finite_number(
+                    row.get(field),
+                    filename=filename,
+                    field=f"dynamic_portfolio.rows[{index}].{field}",
+                )
+        for field in ("target_weight", "actual_weight", "weight_deviation"):
+            _require_finite_number(
+                cash.get(field),
+                filename=filename,
+                field=f"dynamic_portfolio.cash.{field}",
+            )
+        for field in ("absolute_weight", "under_target_weight", "over_target_weight"):
+            _require_finite_number(
+                deviation.get(field),
+                filename=filename,
+                field=f"dynamic_portfolio.deviation.{field}",
+            )
+        if not isinstance(deviation.get("reasons"), list):
+            raise ArtifactGenerationError(
+                "Web cache daily_holdings.json dynamic target reasons must be a list"
+            )
+
+
 def _validate_payload_contract(payload: Mapping[str, Any], spec: Any) -> None:
     filename = str(spec.filename)
     if filename == "meta.json":
@@ -195,9 +284,15 @@ def _validate_payload_contract(payload: Mapping[str, Any], spec: Any) -> None:
         _validate_net_value_payload(payload)
         return
     if filename == "daily_holdings.json":
-        _require_list(payload, "dates", filename=filename)
+        dates = _require_list(payload, "dates", filename=filename)
         for key in ("holdings_by_date", "summary_by_date"):
             _require_object(payload, key, filename=filename)
+        if "dynamic_portfolio" in payload:
+            if payload.get("portfolio_mode") != "target_weight":
+                raise ArtifactGenerationError(
+                    "Web cache daily_holdings.json dynamic portfolio_mode is invalid"
+                )
+            _validate_dynamic_target_weight_payload(payload, dates=dates)
         return
     if filename in {"positions.json", "position_changes.json"}:
         _require_list(payload, "records", filename=filename)

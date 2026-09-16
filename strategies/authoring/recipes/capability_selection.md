@@ -12,7 +12,8 @@ Select only the capabilities required by the hypothesis. The registry is the mac
 - Use `board_membership` to restrict candidates to explicit board constituents.
 - Use `board_timing` to block new buys by explicit board-index signals. It does not imply membership.
 - Use `nav_risk` or `drawdown_risk` for engine-owned new-position scaling. Keep exits in the signal rules.
-- Use the `panel` profile only when whole-market vectorization or cross-stock computation materially helps. Every panel scaffold implements both `compute_features` and `compute_signals`; both hooks are required by execution and cannot be excluded.
+- Use the `panel` profile only when whole-market vectorization or cross-stock computation materially helps. Normal panel scaffolds implement both `compute_features` and `compute_signals`. The `target_weight_decision` capability is the explicit exception: it produces a panel strategy with `compute_features` plus an allocation provider, and it removes signals, TopN and slot metadata.
+- Use `target_weight_decision` only with `--portfolio-engine target_weight --run-mode curve` for an equity curve or `--run-mode assess` for actual-ledger assessment. Both modes use the same close-decision/next-open execution contract. Read `target_weight.md` before selecting it; unsupported risk overlays, timing, auxiliary/reference and position-policy combinations remain unavailable.
 
 ## Required wiring
 

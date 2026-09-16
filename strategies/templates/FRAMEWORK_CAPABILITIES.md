@@ -13,7 +13,8 @@ Status: active authoring reference
 1. `strategies/API.md`：唯一公共策略 API、数据所有权和标准 runtime 合同。
 2. `capability_showcase.py`：把多个标准 V1 能力装配到同一个完整 panel 策略中的代码参考。
 3. `iterative_template.py`：实际创建策略时的默认入口；它是中性起点，不是全部能力的展示。
-4. `strategies/authoring/recipes/capability_selection.md`、`data_fields.md` 和 `signal_lifecycle.md`：
+4. `strategies/authoring/recipes/capability_selection.md`、`data_fields.md`、`signal_lifecycle.md` 和
+   `target_weight.md`：
    按需核对能力声明、字段单位和信号所有权。
 
 公式、参数、日期和阈值只属于 showcase 的研究叙事，不是框架约束。生成真实策略时，保留合同和 wiring，
@@ -25,7 +26,8 @@ Status: active authoring reference
 | --- | --- | --- | --- |
 | 股票内时序 | grouped rolling、shift、pct_change、指标、事件和因果模型 | 完整 panel 装载和行位对齐 | 支持 |
 | 策略执行计划 | `Strategy` 的类型化执行 hook | `LoadedStrategyDescriptor.plan`、计划 hash 和阶段路由 | 支持 |
-| `panel` features/signals | `compute_features(PanelView)`、`compute_signals(PanelView)` | `FeatureBatch`、`SignalBatch` 校验和生命周期 | 支持 |
+| 普通 `panel` features/signals | `compute_features(PanelView)`、`compute_signals(PanelView)` | `FeatureBatch`、`SignalBatch` 校验和生命周期 | 支持 |
+| 动态目标权重 | `compute_features(PanelView)` 加内置分配或 `build_target_weights(context)` | account-aware target program、目标替换、下单、成交、实际持仓快照和 broker-ledger assess 投影 | `portfolio.engine=target_weight` + `curve` / `assess` |
 | 市场 rank | 因果源列和 `market_rank_specs` | 同日 rank、percentile、有效样本 count | 支持 |
 | 市场 breadth | 因果 0/1 或数值源列和 `market_aggregate_specs` | 按交易日聚合并注入 | 支持 |
 | passthrough | `market_feature_passthrough_cols` 中声明源列 | 在市场 feature 阶段保持位置对齐 | 支持，需与 rank/breadth 同时启用 |
@@ -35,7 +37,7 @@ Status: active authoring reference
 | 类型化参数 | 参数类型、默认值、范围/choice 和覆盖 | 校验、合同 hash 和运行身份 | 支持 |
 | NAV/回撤风控 | `risk_control` 配置 | 新仓位缩放和风险状态 | 支持 |
 | PIT/reference | 数据声明和程序化输入 | point-in-time join / reference 对齐 | 标准 session 无通用 provider，fail closed |
-| position/portfolio/target weight | schema、校验器和可选 hook | 需要独立组合 engine | 标准 session 不消费，fail closed |
+| position policy / 其他 portfolio mode | schema、校验器和可选 hook | 需要独立组合 engine | fail closed |
 
 “支持”表示合同和执行阶段已经接通，不表示底层数据一定存在，也不表示策略绩效。声明了输入或能力后，
 运行时缺失该前置条件应失败，不能静默改走另一条路径。
@@ -79,8 +81,12 @@ normalize and seal PricePanel
 
 `STRATEGY_META["execution_mode"]` 必须明确选择模式：
 
-- `panel`：提供 `compute_features(panel: PanelView) -> FeatureBatch` 和
-  `compute_signals(panel: PanelView) -> SignalBatch`；这是 `curve` / `assess` 的唯一 panel 信号入口。
+- 普通 `panel`：提供 `compute_features(panel: PanelView) -> FeatureBatch` 和
+  `compute_signals(panel: PanelView) -> SignalBatch`；这是普通 TopN `curve` / `assess` 的 panel 信号入口。
+- 动态 `panel`：当 `portfolio_construction.mode="target_weight"` 时，提供 `compute_features`，不提供
+  `compute_signals`、`build_single_signals` 或 `SIGNAL_KERNEL`。它只能由 `portfolio.engine=target_weight`
+  的 `curve` 或 `assess` runner 消费；内置分配读取 feature 输出，`allocation_method="custom"` 则额外
+  提供 `build_target_weights(context)`。
 - `single`：提供 `build_single_signals(frame)`，只接收单票 frame；它不隐式回退到 panel。
 - `fixed_rebalance`：读取声明式再平衡配置；当前 V1 不调用策略的 `build_target_weights()`。
 
@@ -220,14 +226,22 @@ bool Series。`use_index_timing=True` 时必须有 `index_code`；`use_board_tim
 `risk_control.enable_nv` / `enable_dd` 启用引擎级新仓位缩放。策略只声明阈值和 ratios，不维护 NAV、
 回撤或持仓状态，也不把风控结果写进标准 signal 列。
 
-## 当前不可直接执行的高级合同
+## 高级合同与动态目标权重
 
-PIT auxiliary、reference series、`position_policy`、`portfolio_construction` 和 target-weight hook 的
-schema、解析器和程序化工具已经存在，但标准 `main.py` session 没有通用 PIT provider，现有 signal engine
-也不消费 position/portfolio/target-weight 语义。声明这些能力会在标准 runtime preflight 中明确失败。
+PIT auxiliary、reference series、`position_policy` 和未适配的 `portfolio_construction` 的 schema、解析器和
+程序化工具已经存在，但标准 session 没有通用 provider 或执行 engine。声明这些能力会在 runtime preflight
+中明确失败。
 
-需要这些能力时，先查询 runtime 状态并确认用户要求的是程序化自备输入或独立 engine；不要把
-`--allow-unavailable-runtime` 当成标准回测开关，也不要在普通 TopN 策略中自行实现第二套组合执行。
+动态 absolute target weights 是已经接通的例外，但其边界很窄：仅 `portfolio.engine=target_weight`、
+`run_mode` 为 `curve` 或 `assess`、`execution_mode="panel"` 和 `portfolio_construction.mode="target_weight"`。两种模式
+都固定在收盘后决策、下一个官方交易日开盘执行，并由引擎维护 T+1、现金、可交易性、重试以及目标与实际
+账户差异；策略不得实现 broker、账户或补仓状态机。`curve` 投影账户曲线；`assess` 以实际 broker fills
+和标记账户账本投影交易段评估，不能回落为 TopN signal 评估。`fixed_rebalance`、普通 signal engine、
+盘中/盘后固定价卖出、风险覆盖、择时/板块、`position_policy`、PIT/reference 输入和 grouping 仍 fail closed。
+Web catalog 的 `target_weight_reference` adapter 仍只暴露 curve，CLI/programmatic assess 不增加 Web assess 路径。
+
+需要其他高级能力时，先查询 runtime 状态；不要把 `--allow-unavailable-runtime` 当成标准回测开关，也不要
+在普通 TopN 策略中自行实现第二套组合执行。
 
 这些 schema 的字段形状如下，仅用于自备程序化 runtime 或未来独立 engine 的合同设计：
 
@@ -275,11 +289,12 @@ schema、解析器和程序化工具已经存在，但标准 `main.py` session �
 },
 ```
 
-当组合 engine 明确支持 target weights 时，`build_target_weights(context)` 接收包含
-`trade_date`、`market_slice`、`previous_weights` 和已解析 `parameters` 的
-`TargetWeightContext`，只返回 `symbol -> non-negative weight` 意图；权重归一化、现金、换手、成交、
-费用和持仓仍归 engine。`position_policy`、非 `top_n` portfolio mode 或该 hook 不能加入本文件的
-标准可执行 showcase，除非对应 runtime capability 已经明确可用。
+动态 engine 的 `TargetWeightContext` 提供只读的 `trade_date`、`market_slice`、已解析 parameters、
+`actual_weights`、`last_target_weights`、持仓、可卖数量、成本、标记价、现金和权益。
+`build_target_weights(context)` 只返回 `symbol -> non-negative absolute weight`：`{}` 表示清仓目标，`None`
+表示不创建新目标并保留当前 target/retry 状态。权重校验、现金、换手、成交、费用和持仓仍归 engine。
+`position_policy`、非 `top_n` 且非 `target_weight` 的 portfolio mode 不能加入标准 showcase，除非对应 runtime
+capability 已经明确可用。
 
 ## 发现与验证命令
 
@@ -288,6 +303,11 @@ python tools/codex_strategy.py fields --configured
 python tools/codex_strategy.py capabilities --runtime v1 --available-only
 python tools/codex_strategy.py capabilities --runtime v1 --id market_rank --json
 python tools/codex_strategy.py scaffold --name <name> --profile <rule|factor|panel> --runtime v1
+python tools/codex_strategy.py capabilities --runtime v1 --portfolio-engine target_weight --run-mode curve --id target_weight_decision --json
+python tools/codex_strategy.py scaffold --name <name> --profile panel --runtime v1 --portfolio-engine target_weight --run-mode curve --capability target_weight_decision
+python tools/codex_strategy.py capabilities --runtime v1 --portfolio-engine target_weight --run-mode assess --id target_weight_decision --json
+python tools/codex_strategy.py scaffold --name <name> --profile panel --runtime v1 --portfolio-engine target_weight --run-mode assess --capability target_weight_decision
+python tools/codex_strategy.py backtest --module strategy_library.generated.<name> --start-time 20250102 --end-time 20250331 --target-weight-assess --override portfolio.max_single_position_pct=0.3
 python tools/codex_strategy.py check --module strategy_library.generated.<name>
 python tools/codex_strategy.py backtest --module strategy_library.generated.<name> --start-time 20240101 --end-time 20260630
 ```
@@ -321,5 +341,6 @@ financial digest；再在相同输入下比较 2/4 workers。最终验收以 sem
   本地 fixture 自包含。
 - `Strategy`：只通过 `strategies.api` 装配 `FeatureBatch` / `SignalBatch` 和 timing wrapper。
 
-如果策略只需要普通 OHLCV，不要把 showcase 中的全部开关照搬进去；如果策略需要高级能力，则应从这里
-复制完整 wiring，再删除不需要的声明和公式，保持 metadata、输入列、输出列与实际使用一致。
+如果策略只需要普通 OHLCV，不要把 showcase 中的全部开关照搬进去；动态目标权重策略也不要从该 TopN
+showcase 复制 signal、`sort_spec` 或槽位 metadata。先查询 `target_weight_decision`，用带 engine/run-mode 的
+scaffold 生成骨架，并以 `strategy_library.generated.target_weight_reference` 为可执行合同参考。

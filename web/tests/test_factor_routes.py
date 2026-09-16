@@ -5,8 +5,9 @@ from pathlib import Path
 from flask import Flask
 
 from tests_support.factor_candidate_server import build_candidate_app
-from tests_support.factor_web_fixture import publish_factor
+from tests_support.factor_web_fixture import build_factor_artifacts, publish_factor
 from web.domains.factors.catalog import FactorLibrary
+from web.domains.factors.generation import FactorGenerationStore
 from web.domains.factors.routes import create_factor_blueprint
 from web.shared.routes import create_task_blueprint
 from web.shared.task_coordinator import ResearchTaskCoordinator
@@ -68,3 +69,33 @@ def test_candidate_server_keeps_existing_strategy_catalog_readable(tmp_path: Pat
     assert catalog.status_code == 200
     assert catalog.get_json()["items"]
     assert retired_status.status_code == 404
+
+
+def test_factor_resources_pin_generation_after_current_changes(tmp_path: Path) -> None:
+    app, _coordinator = _app(tmp_path)
+    client = app.test_client()
+    detail = client.get("/api/factors/factor_a").get_json()
+    old_generation = detail["item"]["generation"]
+    root = tmp_path / "factor-library"
+    factor_dir = root / "factor_a"
+    source = build_factor_artifacts(root, factor_dir, mean_rank_ic=-0.3)
+    FactorGenerationStore(factor_dir).publish("generation-new", source)
+    current = client.get("/api/factors/factor_a/ic").get_json()
+    pinned = client.get(f"/api/factors/factor_a/ic?generation={old_generation}").get_json()
+    assert current["records"][0]["rank_ic"] == -0.3
+    assert pinned["records"][0]["rank_ic"] == 0.12
+    assert client.get("/api/factors/factor_a/ic?generation=").get_json() == current
+    assert client.get("/api/factors/factor_a/ic?generation=missing").status_code == 409
+
+
+def test_detail_uses_catalog_item_generation_during_activation(tmp_path: Path, monkeypatch) -> None:
+    root = tmp_path / "factor-library"
+    factor_dir = publish_factor(root, name="factor_a", generation_id="old")
+    library = FactorLibrary(root)
+    old_item = library.item("factor_a")
+    source = build_factor_artifacts(root, factor_dir, mean_rank_ic=-0.3)
+    FactorGenerationStore(factor_dir).publish("new", source)
+    monkeypatch.setattr(library, "item", lambda _name: old_item)
+    detail = library.detail("factor_a")
+    assert detail["item"]["generation"] == detail["contract_identity"]["generation"] == "old"
+    assert detail["factor_metrics"]["metrics"][0]["mean_rank_ic"] == 0.12

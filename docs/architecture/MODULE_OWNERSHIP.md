@@ -11,12 +11,12 @@ Last verified: 2026-09-08
 | --- | --- | --- |
 | A 股日线业务 | `main.py → app.run_application`；`strategy_library/` | 具体策略源码、参数、信号属于各自 owner；通过共享会话运行 |
 | Web 业务 | `python -m web → web.server`；`web/frontend` | 目录、详情、比较、任务、导出、管理 API；消费会话结果、配置和 generation 合同 |
-| Web 策略公式 | `web/strategy_library/*/strategy.py`；`web/strategy_features/` | 27 个 owner 使用本业务的特征公式；每个 owner 保留自己的源码、配置与绑定描述 |
+| Web 策略公式 | `web/strategy_library/*/strategy.py`；`web/strategy_features/` | 27 个信号策略 owner 使用本业务的特征公式；另有 1 个动态目标仓位参考 owner，各自保留源码、配置与绑定描述 |
 | 因子业务 | `tools/codex_factor.py`；`factor_runtime/`、`quant_runtime/`、`factor_library/` | 因子公式、标签与评估约束由因子所有；`web/factor_library/` 中的因子源码也归因子业务 |
 | 主体数据 | `data.market_panel`、`data.market_data`；`core.panel_native` | 显式 cfg、PricePanel / PanelView / QuoteStore、键与 OHLCV 合同；供回测和因子使用 |
 | 主体数值 | `core.array_ops` | 稳定分组/偏移、shift、有限样本 rolling、平均并列排名、拓扑排序；策略与因子消费 |
 | 主体策略执行合同 | `strategies.api`、`strategies.native_feature_runtime` | BaseStrategy、FeatureGraph、批量信号、通用 native kernel 构建与计算；不含具体业务公式 |
-| 主体执行 | `backtest.engines.registry`、`backtest.orchestration` | 冻结的五种内置 preset，EngineRequest / EngineResult；无运行期注册平台 |
+| 主体执行 | `backtest.engines.registry`、`backtest.orchestration` | 冻结的六种内置 preset，EngineRequest / EngineResult；无运行期注册平台 |
 | 主体费用与风险执行 | `backtest.costs`、`backtest.risk_execution` | 规范费用、可负担数量、风险成交行及费用汇总；broker 与 slot ledger 消费 |
 | 主体结果 | `backtest.result`、`backtest.evaluation`、`backtest.artifacts` | RunResult、金融账本投影、generation 与只读产物目录；CLI / Web 使用 |
 | 主体运行服务 | `app.backtest_session_service`、`app.session_metadata`、`runtime_lifecycle` | 会话初始化/清理、结果/失败状态、缓存和 CoW 生命周期；CLI / Web 使用 |
@@ -26,7 +26,7 @@ Last verified: 2026-09-08
 共享服务均为同进程 Python API。配置 / DTO / artifact 不负责调用业务实现。
 `backtest/artifacts/catalog.py` 中的 Web writer/reader 名称是声明性产物归属记录，不执行 Web 导入。
 
-## 五种执行模式
+## 六种执行模式
 
 | preset | 保留的行为差异 |
 | --- | --- |
@@ -35,6 +35,7 @@ Last verified: 2026-09-08
 | slot_broker | slot 现金行为，加显式订单/成交/风险账本产物 |
 | broker | 组合级现金、约束、成交与部分成交，不套用 slot 估值约束 |
 | fixed_rebalance | 目标权重、开盘冻结目标数量与执行阶段；仅 curve，无普通信号选股链 |
+| target_weight | 策略目标权重、实际账户反馈与下一开盘执行；标准 session/CLI 支持受限 `curve/assess`，Web reference 仅 curve |
 
 前三种已共用 `VectorizedPreset`。本轮合并两个风险账本相同的成交构造、可负担数量搜索、
 费用汇总，以及 broker/分段评估的加权统计；broker 的 close 估值与 slot 的 mark_price

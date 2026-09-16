@@ -30,7 +30,7 @@ Last verified: 2026-09-11
 | 更新 TuShare/MySQL 数据 | [`update_data.py`](update_data.py) | TuShare 数据更新 CLI |
 | 审计数据质量 | [`data_quality_audit.py`](data_quality_audit.py) | local source、manifest、PIT 等检查 |
 | 运行固定回归 | [`run_curated_regression.py`](run_curated_regression.py) | unit、integration、e2e、gate 分组 |
-| 验证策略作者能力 | [`llm_authoring_gate.py`](llm_authoring_gate.py) | 模板、scaffold、CLI 和 token-free 本地价格链门禁 |
+| 验证策略作者能力 | [`llm_authoring_gate.py`](llm_authoring_gate.py) | 模板、scaffold、CLI、动态 target-weight curve/assess 合同、curve-only Web reference 和 token-free 本地价格链门禁 |
 | 运行 required/additional 交付门禁 | [`full_quality_gate.py`](full_quality_gate.py) | 显式 gate-set 综合编排 |
 | 提取测试运行质量指标 | [`test_run_metrics.py`](test_run_metrics.py) | 从 JUnit XML 提取耗时、失败定位和多次运行 flaky case rate |
 | 运行候选因子门禁 | [`factor_research_gate.py`](factor_research_gate.py) | 因子 runtime 专项测试、作者入口和 token-free benchmark |
@@ -48,18 +48,18 @@ Last verified: 2026-09-11
 
 | 工具 | 类型 | 用途 |
 | --- | --- | --- |
-| [`agent_strategy_backtest.py`](agent_strategy_backtest.py) | worker | `codex_strategy` 使用的单策略隔离回测执行器 |
+| [`agent_strategy_backtest.py`](agent_strategy_backtest.py) | worker | `codex_strategy` 使用的单策略隔离回测执行器；`--target-weight-curve` / `--target-weight-assess` 锁定动态执行合同 |
 | [`build_validation_protocol.py`](build_validation_protocol.py) | 入口 | 生成 rolling / walk-forward 验证协议 |
 | [`check_topn_slice.py`](check_topn_slice.py) | 入口 | 检查指定交易日的确定性 TopN 切片 |
 | [`codex_campaign.py`](codex_campaign.py) | 入口 | 管理显式 sealed strategy campaign |
-| [`codex_strategy.py`](codex_strategy.py) | 主入口 | fields、capabilities、scaffold、check、backtest、validate |
+| [`codex_strategy.py`](codex_strategy.py) | 主入口 | fields、capabilities、scaffold、check、backtest、validate；`--target-weight-curve` 运行动态账户曲线，`--target-weight-assess` 运行实际账本评估合同 |
 | [`multi_strategy_backtest.py`](multi_strategy_backtest.py) | 入口 | 顺序批量回测、超时隔离、checkpoint 和汇总 |
 | [`eswa_experiment_runner.py`](eswa_experiment_runner.py) | 入口 | 执行冻结 ESWA protocol，写 budget curve 和 trajectory |
 | [`eswa_protocol_audit.py`](eswa_protocol_audit.py) | 门禁 | 审计 ESWA protocol、输入 hash、PIT、objectives 和统计配置 |
 | [`eswa_freeze.py`](eswa_freeze.py) | 入口 | Freeze 候选源码并单次 claim OOS |
 | [`eswa_result_extract.py`](eswa_result_extract.py) | 入口 | 从实验产物提取论文统计摘要 |
 | [`run_static_allocation_backtest.py`](run_static_allocation_backtest.py) | 入口 | 运行声明式固定权重 ETF 配置回测 |
-| [`strategy_backtest_smoke.py`](strategy_backtest_smoke.py) | 门禁 | 用本地价格、股票列表和交易日历 fixture 验证完整回测链 |
+| [`strategy_backtest_smoke.py`](strategy_backtest_smoke.py) | 门禁 | 用本地价格、股票列表和交易日历 fixture 验证完整回测链，包括受限 dynamic target-weight curve |
 | [`strategy_static_check.py`](strategy_static_check.py) | 门禁 | 策略 AST、安全、独立性和合同静态检查 |
 | [`validate_strategy.py`](validate_strategy.py) | 入口 | 按结构化协议执行诊断或 promotion 验真 |
 | [`validate_strategy_spec.py`](validate_strategy_spec.py) | 门禁 | 校验声明式 `STRATEGY_META` 合同 |
@@ -68,7 +68,7 @@ Last verified: 2026-09-11
 
 | 工具 | 类型 | 用途 |
 | --- | --- | --- |
-| [`codex_factor.py`](codex_factor.py) | 候选入口 | fields、scaffold、check、离线 evaluate 和结构化因子产物 |
+| [`codex_factor.py`](codex_factor.py) | 候选入口 | fields、templates、scaffold/scaffold-template、check、compare、离线 evaluate/report 和结构化因子产物 |
 | [`factor_research_gate.py`](factor_research_gate.py) | 门禁 | 候选因子合同、作者入口和 benchmark smoke |
 
 `llm_authoring_gate` 复用 `factor_research_gate.FACTOR_TESTS`，因子模板 HTTP、脚手架与定义比较
@@ -126,7 +126,7 @@ Last verified: 2026-09-11
 | [`performance_budget.py`](performance_budget.py) | 门禁 | 对结构化 profile 应用耗时和阶段预算 |
 | [`profile_backtest.py`](profile_backtest.py) | 入口 | 运行结构化回测 profile 并输出 JSON |
 | [`rewrite_acceptance.py`](rewrite_acceptance.py) | 验收 | 比较重构前后 exact financial digest 与配对 wall/RSS 报告；支持冻结 Web27 protocol、owner/case 选择和 financial-only |
-| [`build_web27_protocol.py`](build_web27_protocol.py) | 验收 | 冻结 27 个 Web owner 的可重放身份、输入 hash、窗口和输出政策 |
+| [`build_web27_protocol.py`](build_web27_protocol.py) | 验收 | 冻结 27 个信号型 Web owner 的可重放身份、输入 hash、窗口和输出政策；动态 target-weight reference 由专项 curve 合同验证 |
 | [`build_web27_protocol_support.py`](build_web27_protocol_support.py) | 内部 | 构建 Web27 protocol 的 owner 发现、输入身份和规范化辅助逻辑 |
 | [`run_long_window_validation.py`](run_long_window_validation.py) | 入口 | 包装真实数据长窗口 profile 与预算检查 |
 

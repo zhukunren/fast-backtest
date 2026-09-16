@@ -151,7 +151,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--clean", action="store_true")
     parser.add_argument("--quiet", action="store_true")
     args = parser.parse_args(argv)
-
     target = args.target if args.target.is_absolute() else ROOT / args.target
     target = target.resolve()
     failures = export_full_repo(target=target, clean=args.clean)
@@ -289,9 +288,9 @@ def _include(relative: str) -> bool:
     if normalized.startswith(".github/"):
         return normalized in PUBLIC_WORKFLOW_FILES
     if normalized.startswith("docs/"):
-        if any(normalized.startswith(prefix) for prefix in DOC_EXCLUDES):
-            return False
-        return normalized.startswith(DOC_PREFIXES) or normalized in PUBLIC_DOC_FILES
+        return not any(normalized.startswith(prefix) for prefix in DOC_EXCLUDES) and (
+            normalized.startswith(DOC_PREFIXES) or normalized in PUBLIC_DOC_FILES
+        )
     if normalized.startswith("data/"):
         return normalized.endswith(".py") or normalized.endswith("/README.md")
     if normalized.startswith("config/"):
@@ -302,14 +301,12 @@ def _include(relative: str) -> bool:
         return normalized in PUBLIC_TEST_FILES or normalized.startswith("tests/test_public_")
     if normalized.startswith("tests_support/"):
         return normalized.endswith(".py") or normalized.endswith(".md")
-    if normalized.startswith("tools/"):
-        if any(normalized == prefix.rstrip("/") or normalized.startswith(prefix) for prefix in TOOL_EXCLUDES):
-            return False
-        return True
-    if normalized.startswith("web/"):
-        if any(normalized == prefix.rstrip("/") or normalized.startswith(prefix) for prefix in WEB_EXCLUDES):
-            return False
-        return True
+    if normalized.startswith(("tools/", "web/")):
+        excludes = TOOL_EXCLUDES if normalized.startswith("tools/") else WEB_EXCLUDES
+        return not any(
+            normalized == prefix.rstrip("/") or normalized.startswith(prefix)
+            for prefix in excludes
+        )
     return any(normalized == root or normalized.startswith(f"{root}/") for root in SOURCE_ROOTS)
 
 

@@ -1,5 +1,9 @@
 # 因子研究系统完整功能演示
 
+> 历史演示记录。当前作者流程和结果合同以
+> [因子研究快速入门](FACTOR_RESEARCH_QUICKSTART.md) 与
+> [因子运行时说明](../factor_runtime/README.md) 为准；以下保留的命令已采用当前 CLI 语法。
+
 ## 🎯 概述
 
 本文档演示因子研究系统的完整工作流程，从模板选择到结果分析，涵盖所有新增功能。
@@ -142,7 +146,7 @@ FACTOR_FACTORY = build_factor
 
 ```bash
 # 验证因子定义是否正确
-python tools/codex_factor.py check factor_library.generated.my_momentum_10
+python tools/codex_factor.py check --module factor_library.generated.my_momentum_10
 
 # 输出
 {
@@ -672,7 +676,7 @@ ImportError: cannot import name 'build_factor'
 python tools/codex_factor.py templates
 
 # 2. 验证模板格式
-python tools/codex_factor.py check factor_library.templates.momentum_template
+python tools/codex_factor.py check --module factor_library.templates.momentum_template
 ```
 
 ### 问题2: 可视化生成失败

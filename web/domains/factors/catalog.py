@@ -397,7 +397,7 @@ class FactorLibrary:
             config = _load_config(factor_dir, name)
             description = _description(factor_dir, name).to_dict()
             store = FactorGenerationStore(factor_dir)
-            snapshot = store.resolve_current()
+            snapshot = store.resolve(item.generation)
             artifacts = {
                 filename: read_factor_artifact(snapshot, filename)
                 for filename in (
@@ -433,11 +433,12 @@ class FactorLibrary:
         except (GenerationError, OSError, ValueError) as exc:
             return {"schema_version": "factor-detail-v1", "item": item.to_dict(), "error": str(exc)}
 
-    def resource(self, name: str, filename: str) -> dict[str, Any] | None:
+    def resource(self, name: str, filename: str, *, generation_id: str | None = None) -> dict[str, Any] | None:
         factor_dir = self.factor_dir(name)
         if not factor_dir.is_dir():
             return None
-        snapshot = FactorGenerationStore(factor_dir).resolve_current()
+        store = FactorGenerationStore(factor_dir)
+        snapshot = store.resolve(generation_id) if generation_id is not None else store.resolve_current()
         return read_factor_artifact(snapshot, filename)
 
     def activate(self, name: str, generation_id: str) -> dict[str, Any]:
@@ -485,7 +486,10 @@ class FactorLibrary:
         }
         if comparable:
             payload["daily_ic"] = {
-                name: self.resource(name, "daily_ic.json") for name in selected
+                detail["item"]["name"]: self.resource(
+                    detail["item"]["name"], "daily_ic.json", generation_id=detail["item"]["generation"],
+                )
+                for detail in details
             }
         return payload
 

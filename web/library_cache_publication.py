@@ -17,7 +17,7 @@ from backtest.reporting.market_state import (
     compute_market_state_from_net_value_payload,
     summarize_market_state_payload,
 )
-from backtest.result import CurvePayload, RunResult
+from backtest.result import CurvePayload, RunResult, TargetWeightExecutionArtifacts
 from core.artifact_schema import (
     MARKET_STATE_SCHEMA_VERSION,
     RUN_METADATA_SCHEMA_VERSION,
@@ -39,7 +39,6 @@ from web.exporter import (
 from web.library_catalog import invalidate_library_catalog_cache
 from web.library_curves import _build_benchmark_curves
 from web.library_metadata import LIBRARY_ROOT, _local_source_file_name
-from web.log_service import log_event
 
 
 def _write_json_atomic(path: Path, payload: Any, *, default: Any | None = None) -> None:
@@ -226,75 +225,62 @@ def _publish_cache(
 def _persist_library_outputs(run_result: RunResult, cfg: Any | None) -> None:
     if not isinstance(run_result, RunResult) or cfg is None:
         return
-    try:
-        from backtest.reporting.artifact_outputs import write_run_result_outputs
+    from backtest.reporting.artifact_outputs import write_run_result_outputs
 
-        paths_cfg = getattr(cfg, "paths", None)
-        # Keep every configured Web output family session-owned even when a
-        # particular engine has no rows for that family (for example panel
-        # runs do not emit single-stock signal/price/trade frames).  The
-        # directory roots are part of the output contract and must not be
-        # inherited from a previous generation.
-        for name in (
-            "signal_data",
-            "stock_data",
-            "trade_data",
-            "return_date",
-            "return_date_with_returns",
-            "net_value_unique_date",
-        ):
-            path = getattr(paths_cfg, name, None)
-            if path is not None:
-                Path(path).mkdir(parents=True, exist_ok=True)
+    paths_cfg = getattr(cfg, "paths", None)
+    required_paths = (
+        "signal_data",
+        "stock_data",
+        "trade_data",
+        "return_date",
+        "return_date_with_returns",
+        "net_value_unique_date",
+    )
+    missing_paths = [name for name in required_paths if getattr(paths_cfg, name, None) is None]
+    if missing_paths:
+        raise ValueError(
+            "Web output configuration is missing required paths: "
+            f"{', '.join(missing_paths)}"
+        )
+    for name in required_paths:
+        Path(getattr(paths_cfg, name)).mkdir(parents=True, exist_ok=True)
 
-        backtest_cfg = getattr(cfg, "backtest", None)
-        output_cfg = SimpleNamespace(
-            backtest=SimpleNamespace(
-                benchmark_code=str(
-                    getattr(backtest_cfg, "benchmark_code", "399006.SZ")
-                    or "399006.SZ"
-                ),
-                benchmark_name=str(
-                    getattr(backtest_cfg, "benchmark_name", "创业板指")
-                    or "创业板指"
-                ),
-                benchmark_source_codes=getattr(
-                    backtest_cfg,
-                    "benchmark_source_codes",
-                    ("399006.SZ", "399006.SH"),
-                ),
+    backtest_cfg = getattr(cfg, "backtest", None)
+    output_cfg = SimpleNamespace(
+        backtest=SimpleNamespace(
+            benchmark_code=str(
+                getattr(backtest_cfg, "benchmark_code", "399006.SZ")
+                or "399006.SZ"
             ),
-            run=SimpleNamespace(
-                topn_candidate_factor=float(
-                    getattr(getattr(cfg, "run", None), "topn_candidate_factor", 1.0)
-                    or 1.0
-                ),
+            benchmark_name=str(
+                getattr(backtest_cfg, "benchmark_name", "创业板指")
+                or "创业板指"
             ),
-            portfolio=SimpleNamespace(
-                engine=str(getattr(getattr(cfg, "portfolio", None), "engine", "legacy")),
+            benchmark_source_codes=getattr(
+                backtest_cfg,
+                "benchmark_source_codes",
+                ("399006.SZ", "399006.SH"),
             ),
-            paths=SimpleNamespace(
-                signal_data=Path(getattr(getattr(cfg, "paths", None), "signal_data")),
-                stock_data=Path(getattr(getattr(cfg, "paths", None), "stock_data")),
-                trade_data=Path(getattr(getattr(cfg, "paths", None), "trade_data")),
-                return_date=Path(getattr(getattr(cfg, "paths", None), "return_date")),
-                return_date_with_returns=Path(
-                    getattr(getattr(cfg, "paths", None), "return_date_with_returns")
-                ),
-                net_value_unique_date=Path(
-                    getattr(getattr(cfg, "paths", None), "net_value_unique_date")
-                ),
+        ),
+        run=SimpleNamespace(
+            topn_candidate_factor=float(
+                getattr(getattr(cfg, "run", None), "topn_candidate_factor", 1.0)
+                or 1.0
             ),
-        )
-        write_run_result_outputs(cfg=output_cfg, result=run_result)
-    except Exception as exc:
-        log_event(
-            "WARNING",
-            "backtest_output_persistence",
-            "传统回测产物写盘失败，Web 缓存仍已发布",
-            run_id=getattr(run_result, "run_id", ""),
-            error=str(exc),
-        )
+        ),
+        portfolio=SimpleNamespace(
+            engine=str(getattr(getattr(cfg, "portfolio", None), "engine", "legacy")),
+        ),
+        paths=SimpleNamespace(
+            signal_data=Path(paths_cfg.signal_data),
+            stock_data=Path(paths_cfg.stock_data),
+            trade_data=Path(paths_cfg.trade_data),
+            return_date=Path(paths_cfg.return_date),
+            return_date_with_returns=Path(paths_cfg.return_date_with_returns),
+            net_value_unique_date=Path(paths_cfg.net_value_unique_date),
+        ),
+    )
+    write_run_result_outputs(cfg=output_cfg, result=run_result)
 
 
 def _enrich_meta_with_run_result(
@@ -330,6 +316,22 @@ def _enrich_meta_with_run_result(
             metrics.actual_segment_avg_trade_return
         )
         result["actual_segment_win_rate"] = float(metrics.actual_segment_win_rate)
+
+    execution = payload.execution if isinstance(payload, CurvePayload) else None
+    if isinstance(execution, TargetWeightExecutionArtifacts):
+        portfolio_result = {
+            "schema_version": 1,
+            "mode": "target_weight",
+            "engine": str(payload.engine_id),
+            "target_row_count": int(len(execution.targets_df)),
+            "intent_count": int(len(execution.intents_df)),
+            "actual_position_count": int(len(execution.positions_df)),
+            "daily_snapshot_count": int(len(execution.daily_position_snapshots)),
+            "holdings_projection": "dynamic_portfolio",
+        }
+        meta["portfolio_result"] = portfolio_result
+        result["portfolio_mode"] = portfolio_result["mode"]
+        result["portfolio_engine"] = portfolio_result["engine"]
 
     if meta.get("duration_sec") in (None, "") and run_result.duration_sec is not None:
         meta["duration_sec"] = float(run_result.duration_sec)

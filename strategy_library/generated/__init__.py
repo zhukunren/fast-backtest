@@ -29,4 +29,5 @@ __all__: list[str] = [
     "codex_chase_momentum_breakout",
     "codex_fresh_accel_chase_breakout",
     "codex_post_burst_quiet_reclaim",
+    "target_weight_reference",
 ]

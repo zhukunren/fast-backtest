@@ -9,6 +9,40 @@ import pandas as pd
 from .contracts import FactorRunResult
 
 
+def _factor_names(results: list[FactorRunResult]) -> list[str]:
+    names = [result.factor_definition.name for result in results]
+    if len(set(names)) != len(names):
+        raise ValueError("factor names must be unique")
+    return names
+
+
+def _factor_series(result: FactorRunResult) -> pd.Series:
+    name = result.factor_definition.name
+    frame = pd.DataFrame(result.factor_records)
+    required = {"trade_date", "stock_code", "value"}
+    if not required.issubset(frame.columns):
+        raise ValueError(f"factor {name} factor_records are incomplete")
+    frame = frame.loc[:, ["trade_date", "stock_code", "value"]].copy()
+    if frame[["trade_date", "stock_code"]].isna().any().any():
+        raise ValueError(f"factor {name} has missing stock-date keys")
+    frame["trade_date"] = pd.to_datetime(frame["trade_date"], errors="raise").dt.strftime("%Y-%m-%d")
+    frame["stock_code"] = frame["stock_code"].astype(str).str.strip().str.upper()
+    if frame["trade_date"].isna().any() or frame["stock_code"].eq("").any():
+        raise ValueError(f"factor {name} has missing stock-date keys")
+    if frame.duplicated(["trade_date", "stock_code"]).any():
+        raise ValueError(f"factor {name} has duplicate stock-date keys")
+    frame["value"] = pd.to_numeric(frame["value"], errors="coerce")
+    frame = frame.loc[np.isfinite(frame["value"].to_numpy(dtype=float))]
+    return frame.set_index(["trade_date", "stock_code"])["value"].rename(name).sort_index()
+
+
+def _aligned_factor_values(results: list[FactorRunResult]) -> pd.DataFrame:
+    aligned = pd.concat([_factor_series(result) for result in results], axis=1, join="inner").dropna()
+    if aligned.empty:
+        raise ValueError("factors have no common finite stock-date rows")
+    return aligned.sort_index()
+
+
 def combine_factors_weighted(
     results: list[FactorRunResult],
     weights: list[float] | None = None,
@@ -34,15 +68,20 @@ def combine_factors_weighted(
     if len(weights) != len(results):
         raise ValueError(f"Number of weights ({len(weights)}) must match number of factors ({len(results)})")
 
-    numeric_weights = [float(weight) for weight in weights]
-    if not all(np.isfinite(weight) for weight in numeric_weights):
+    numeric_weights = np.asarray(weights, dtype=float)
+    if not np.isfinite(numeric_weights).all():
         raise ValueError("weights must be finite")
-    total_weight = sum(numeric_weights)
+    scale = float(np.max(np.abs(numeric_weights)))
+    if scale == 0:
+        raise ValueError("weights must not sum to zero")
+    numeric_weights = numeric_weights / scale
+    total_weight = float(np.sum(numeric_weights))
     if total_weight == 0:
         raise ValueError("weights must not sum to zero")
-    if len({result.factor_definition.name for result in results}) != len(results):
-        raise ValueError("factor names must be unique")
-    weights = [w / total_weight for w in weights]
+    factor_names = _factor_names(results)
+    weights = (numeric_weights / total_weight).tolist()
+    if not np.isfinite(weights).all():
+        raise ValueError("normalized weights must be finite")
 
     missing_records = [
         result.factor_definition.name for result in results if not result.factor_records
@@ -60,26 +99,10 @@ def combine_factors_weighted(
             ),
         }
 
-    frames: list[pd.Series] = []
-    for result, weight in zip(results, weights):
-        if not result.factor_records:
-            raise ValueError(
-                f"factor {result.factor_definition.name} has no stock-date factor_records; re-evaluate it"
-            )
-        frame = pd.DataFrame(result.factor_records)
-        required = {"trade_date", "stock_code", "value"}
-        if not required.issubset(frame.columns):
-            raise ValueError(f"factor {result.factor_definition.name} factor_records are incomplete")
-        frame = frame.loc[:, ["trade_date", "stock_code", "value"]].copy()
-        frame["trade_date"] = frame["trade_date"].astype(str)
-        frame["stock_code"] = frame["stock_code"].astype(str)
-        frame["value"] = pd.to_numeric(frame["value"], errors="coerce")
-        frame = frame.dropna(subset=["value"]).set_index(["trade_date", "stock_code"])
-        frames.append(frame["value"].rename(result.factor_definition.name) * float(weight))
-    aligned = pd.concat(frames, axis=1, join="inner").dropna()
-    if aligned.empty:
-        raise ValueError("factors have no common finite stock-date rows")
-    combined = aligned.sum(axis=1)
+    aligned = _aligned_factor_values(results)
+    combined = aligned.mul(weights, axis=1).sum(axis=1, skipna=False)
+    if not np.isfinite(combined.to_numpy()).all():
+        raise ValueError("combined factor values must be finite")
     records = [
         {"trade_date": index[0], "stock_code": index[1], "value": float(value)}
         for index, value in combined.items()
@@ -87,7 +110,7 @@ def combine_factors_weighted(
 
     return {
         "name": name,
-        "weights": dict(zip([r.factor_definition.name for r in results], weights)),
+        "weights": dict(zip(factor_names, weights)),
         "records": records,
         "row_count": len(records),
     }
@@ -112,7 +135,7 @@ def orthogonalize_factors(
     if method not in {"gram_schmidt", "pca"}:
         raise ValueError(f"Unknown method: {method}")
 
-    factor_names = [result.factor_definition.name for result in results]
+    factor_names = _factor_names(results)
     missing_records = [name for name, result in zip(factor_names, results) if not result.factor_records]
     if missing_records:
         return {
@@ -126,61 +149,60 @@ def orthogonalize_factors(
                 + ", ".join(missing_records)
             ),
         }
-    frames: list[pd.Series] = []
-    for result in results:
-        if not result.factor_records:
-            raise ValueError(
-                f"factor {result.factor_definition.name} has no stock-date factor_records; re-evaluate it"
-            )
-        frame = pd.DataFrame(result.factor_records)
-        required = {"trade_date", "stock_code", "value"}
-        if not required.issubset(frame.columns):
-            raise ValueError(f"factor {result.factor_definition.name} factor_records are incomplete")
-        frame["value"] = pd.to_numeric(frame["value"], errors="coerce")
-        frame = frame.dropna(subset=["value"]).set_index(["trade_date", "stock_code"])
-        frames.append(frame["value"].rename(result.factor_definition.name))
-    aligned = pd.concat(frames, axis=1, join="inner").dropna()
-    if aligned.empty:
-        raise ValueError("factors have no common finite stock-date rows")
-    matrix = aligned.to_numpy(dtype=float)
-    centered = matrix - matrix.mean(axis=0, keepdims=True)
-
-    if method == "gram_schmidt":
-        components: list[np.ndarray] = []
-        for index in range(centered.shape[1]):
-            vector = centered[:, index].copy()
-            for component in components:
-                vector -= float(np.dot(component, vector)) * component
-            norm = float(np.linalg.norm(vector))
-            components.append(vector / norm if norm > 0 else np.zeros_like(vector))
-        output = np.column_stack(components)
-        component_names = factor_names
-        explained = None
-    else:
-        u, singular_values, _ = np.linalg.svd(centered, full_matrices=False)
-        output = u * singular_values
-        component_names = [f"pc_{index + 1}" for index in range(output.shape[1])]
-        total = float(np.sum(singular_values**2))
-        explained = (
-            (singular_values**2 / total).tolist()
-            if total > 0
-            else [0.0 for _ in singular_values]
-        )
-
+    aligned = _aligned_factor_values(results)
+    component_names = factor_names if method == "gram_schmidt" else [
+        f"pc_{index + 1}" for index in range(len(factor_names))
+    ]
     records = []
-    for row_index, index in enumerate(aligned.index):
-        record = {"trade_date": str(index[0]), "stock_code": str(index[1])}
-        record.update({name: float(output[row_index, col]) for col, name in enumerate(component_names)})
-        records.append(record)
+    daily_diagnostics = []
+    aggregate_variance = np.zeros(len(factor_names))
+    # Fit each observed cross-section independently; future dates must not
+    # change any previously emitted factor value.
+    for trade_date, daily in aligned.groupby(level="trade_date", sort=True):
+        matrix = daily.to_numpy(dtype=float)
+        centered = matrix - matrix.mean(axis=0, keepdims=True)
+        output = np.zeros_like(centered)
+        diagnostic: dict[str, Any] = {"trade_date": trade_date, "count": len(daily)}
+        if method == "gram_schmidt":
+            for index in range(centered.shape[1]):
+                vector = centered[:, index].copy()
+                for previous in range(index):
+                    component = output[:, previous]
+                    vector -= float(np.dot(component, vector)) * component
+                norm = float(np.linalg.norm(vector))
+                tolerance = np.finfo(float).eps * max(centered.shape) * float(np.linalg.norm(centered[:, index]))
+                if norm > tolerance:
+                    output[:, index] = vector / norm
+            diagnostic["rank"] = int(np.count_nonzero(np.any(output != 0, axis=0)))
+        else:
+            u, singular_values, loadings = np.linalg.svd(centered, full_matrices=False)
+            # SVD signs are arbitrary; anchor each component to its largest loading.
+            signs = np.sign(loadings[np.arange(len(loadings)), np.argmax(np.abs(loadings), axis=1)])
+            output[:, :len(singular_values)] = u * singular_values * signs
+            variances = np.zeros(len(factor_names))
+            variances[:len(singular_values)] = singular_values**2
+            aggregate_variance += variances
+            total = float(variances.sum())
+            diagnostic["explained_variance_ratio"] = (variances / total).tolist() if total else variances.tolist()
+        daily_diagnostics.append(diagnostic)
+        for row_index, index in enumerate(daily.index):
+            record = {"trade_date": str(index[0]), "stock_code": str(index[1])}
+            record.update({name: float(output[row_index, col]) for col, name in enumerate(component_names)})
+            records.append(record)
     result: dict[str, Any] = {
         "method": method,
         "factors": factor_names,
         "component_names": component_names,
         "records": records,
         "row_count": len(records),
+        "fit_scope": "per_trade_date",
+        "daily_diagnostics": daily_diagnostics,
     }
-    if explained is not None:
-        result["explained_variance_ratio"] = explained
+    if method == "pca":
+        total = float(aggregate_variance.sum())
+        result["explained_variance_ratio"] = (
+            (aggregate_variance / total).tolist() if total else aggregate_variance.tolist()
+        )
     return result
 
 
@@ -202,6 +224,7 @@ def optimize_factor_weights(
     """
     if len(results) < 2:
         raise ValueError("Need at least 2 factors to optimize")
+    _factor_names(results)
 
     weights = {}
 
@@ -215,7 +238,7 @@ def optimize_factor_weights(
         ics = []
         for result in results:
             metric = next((m for m in result.metrics if m.horizon == horizon), None)
-            if metric and metric.mean_ic is not None:
+            if metric and metric.mean_ic is not None and np.isfinite(metric.mean_ic):
                 ics.append(max(0, metric.mean_ic))  # Only positive ICs
             else:
                 ics.append(0)
@@ -234,7 +257,7 @@ def optimize_factor_weights(
         irs = []
         for result in results:
             metric = next((m for m in result.metrics if m.horizon == horizon), None)
-            if metric and metric.ic_ir is not None:
+            if metric and metric.ic_ir is not None and np.isfinite(metric.ic_ir):
                 irs.append(max(0, metric.ic_ir))  # Only positive IRs
             else:
                 irs.append(0)
@@ -259,7 +282,7 @@ def analyze_factor_correlation(
     horizon: int,
     *,
     threshold: float = 0.7,
-) -> dict[str, any]:
+) -> dict[str, Any]:
     """Analyze factor correlation and identify redundant factors.
 
     Args:
@@ -272,33 +295,33 @@ def analyze_factor_correlation(
     """
     if len(results) < 2:
         raise ValueError("Need at least 2 factors to analyze")
+    _factor_names(results)
+    if not np.isfinite(threshold) or not 0 <= threshold <= 1:
+        raise ValueError("threshold must be finite and in [0, 1]")
 
     # Prefer aligned stock-date exposures; old result objects fall back to IC
     # series so previously serialized diagnostics remain readable.
     factor_series = {}
-    correlation_basis = "factor_values"
+    use_factor_values = all(result.factor_records for result in results)
+    correlation_basis = "factor_values" if use_factor_values else "daily_rank_ic"
 
     for result in results:
-        if result.factor_records:
-            frame = pd.DataFrame(result.factor_records)
-            if {"trade_date", "stock_code", "value"}.issubset(frame.columns):
-                frame["trade_date"] = frame["trade_date"].astype(str)
-                frame["stock_code"] = frame["stock_code"].astype(str)
-                frame["value"] = pd.to_numeric(frame["value"], errors="coerce")
-                series = frame.dropna(subset=["value"]).set_index(["trade_date", "stock_code"])["value"]
-                factor_series[result.factor_definition.name] = series
-                continue
-        correlation_basis = "daily_rank_ic"
+        if use_factor_values:
+            factor_series[result.factor_definition.name] = _factor_series(result)
+            continue
         daily_records = [r for r in result.daily_records if r.get("horizon") == horizon]
 
         if not daily_records:
             continue
 
         dates = [r["trade_date"] for r in daily_records]
-        rank_ics = [r.get("rank_ic", r.get("ic", 0)) for r in daily_records]
+        rank_ics = [r.get("rank_ic", r.get("ic")) for r in daily_records]
 
         df = pd.DataFrame({"date": dates, "rank_ic": rank_ics})
-        df["date"] = pd.to_datetime(df["date"])
+        df["date"] = pd.to_datetime(df["date"], errors="raise").dt.normalize()
+        if df["date"].isna().any() or df["date"].duplicated().any():
+            raise ValueError(f"factor {result.factor_definition.name} has missing or duplicate daily dates")
+        df["rank_ic"] = pd.to_numeric(df["rank_ic"], errors="coerce").replace([np.inf, -np.inf], np.nan)
         df = df.set_index("date")
 
         factor_series[result.factor_definition.name] = df["rank_ic"]
@@ -342,17 +365,19 @@ def analyze_factor_correlation(
         recommendations.append("No highly correlated factors detected")
         recommendations.append("Factors appear to be relatively independent")
 
+    pair_values = corr_matrix.values[np.triu_indices_from(corr_matrix.values, k=1)]
+    finite_pairs = pair_values[np.isfinite(pair_values)]
     return {
         "horizon": horizon,
         "correlation_basis": correlation_basis,
         "num_factors": len(factor_names),
-        "correlation_matrix": corr_matrix.to_dict(),
+        "correlation_matrix": corr_matrix.astype(object).where(corr_matrix.notna(), None).to_dict(),
         "redundant_pairs": redundant_pairs,
         "threshold": threshold,
         "recommendations": recommendations,
         "summary": {
-            "mean_abs_correlation": float(np.abs(corr_matrix.values[np.triu_indices_from(corr_matrix.values, k=1)]).mean()),
-            "max_correlation": float(corr_matrix.values[np.triu_indices_from(corr_matrix.values, k=1)].max()),
-            "min_correlation": float(corr_matrix.values[np.triu_indices_from(corr_matrix.values, k=1)].min()),
+            "mean_abs_correlation": float(np.abs(finite_pairs).mean()) if len(finite_pairs) else None,
+            "max_correlation": float(finite_pairs.max()) if len(finite_pairs) else None,
+            "min_correlation": float(finite_pairs.min()) if len(finite_pairs) else None,
         },
     }

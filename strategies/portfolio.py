@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from copy import deepcopy
 from dataclasses import dataclass, field
 import math
 from types import MappingProxyType
@@ -10,16 +11,109 @@ from typing import Any
 import pandas as pd
 
 from .advanced import PortfolioConstructionSpec
+from .target_weights import ResolvedPortfolioPolicy
 
 
-@dataclass(frozen=True, slots=True)
+def _freeze_context_value(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return MappingProxyType({key: _freeze_context_value(item) for key, item in value.items()})
+    if isinstance(value, (tuple, list)):
+        return tuple(_freeze_context_value(item) for item in value)
+    if isinstance(value, (set, frozenset)):
+        return frozenset(_freeze_context_value(item) for item in value)
+    return deepcopy(value)
+
+
+@dataclass(frozen=True, slots=True, init=False)
 class TargetWeightContext:
+    """An isolated decision snapshot; previous_weights is an alias for the last target.
+
+    Account mappings are immutable. Each market_slice access returns a defensive
+    copy, so author code cannot mutate a later decision or the shared feature store.
+    """
+
     trade_date: pd.Timestamp
-    market_slice: pd.DataFrame
+    _market_slice: pd.DataFrame = field(repr=False)
     previous_weights: Mapping[str, float] = field(
         default_factory=lambda: MappingProxyType({})
     )
     parameters: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
+    actual_weights: Mapping[str, float] = field(default_factory=lambda: MappingProxyType({}))
+    last_target_weights: Mapping[str, float] = field(default_factory=lambda: MappingProxyType({}))
+    positions: Mapping[str, int] = field(default_factory=lambda: MappingProxyType({}))
+    sellable_quantities: Mapping[str, int] = field(default_factory=lambda: MappingProxyType({}))
+    average_costs: Mapping[str, float] = field(default_factory=lambda: MappingProxyType({}))
+    cash: float = 0.0
+    equity: float = 0.0
+    execution_date: pd.Timestamp | None = None
+    policy: ResolvedPortfolioPolicy | None = None
+    mark_prices: Mapping[str, float] = field(default_factory=lambda: MappingProxyType({}))
+    execution_feedback: tuple[Mapping[str, Any], ...] = ()
+
+    def __init__(
+        self, trade_date: pd.Timestamp, market_slice: pd.DataFrame,
+        previous_weights: Mapping[str, float] | None = None,
+        parameters: Mapping[str, Any] | None = None, *,
+        actual_weights: Mapping[str, float] | None = None,
+        last_target_weights: Mapping[str, float] | None = None,
+        positions: Mapping[str, int] | None = None,
+        sellable_quantities: Mapping[str, int] | None = None,
+        average_costs: Mapping[str, float] | None = None,
+        cash: float = 0.0, equity: float = 0.0,
+        execution_date: pd.Timestamp | None = None,
+        policy: ResolvedPortfolioPolicy | None = None,
+        mark_prices: Mapping[str, float] | None = None,
+        execution_feedback: tuple[Mapping[str, Any], ...] = (),
+    ) -> None:
+        if not isinstance(market_slice, pd.DataFrame):
+            raise ValueError("market_slice must be a DataFrame")
+        if not market_slice.columns.is_unique:
+            raise ValueError("market_slice must have unique columns")
+        decision_date = pd.Timestamp(trade_date)
+        if pd.isna(decision_date):
+            raise ValueError("trade_date must be a valid decision date")
+        if "trade_date" in market_slice:
+            dates = pd.to_datetime(market_slice["trade_date"], errors="raise")
+            if dates.isna().any() or (dates > decision_date).any():
+                raise ValueError("market_slice cannot contain missing dates or future rows")
+        if previous_weights is not None and last_target_weights is not None and dict(previous_weights) != dict(last_target_weights):
+            raise ValueError("previous_weights must match last_target_weights")
+        target = last_target_weights if last_target_weights is not None else previous_weights
+        object.__setattr__(self, "trade_date", decision_date)
+        object.__setattr__(self, "_market_slice", self._copy_frame(market_slice))
+        for name, value in (
+            ("previous_weights", target), ("parameters", parameters),
+            ("actual_weights", actual_weights), ("last_target_weights", target),
+            ("positions", positions), ("sellable_quantities", sellable_quantities),
+            ("average_costs", average_costs), ("mark_prices", mark_prices),
+        ):
+            if value is not None and not isinstance(value, Mapping):
+                raise ValueError(f"{name} must be a mapping")
+            object.__setattr__(self, name, _freeze_context_value({} if value is None else value))
+        object.__setattr__(self, "cash", cash)
+        object.__setattr__(self, "equity", equity)
+        object.__setattr__(self, "execution_date", None if execution_date is None else pd.Timestamp(execution_date))
+        object.__setattr__(self, "policy", policy)
+        object.__setattr__(self, "execution_feedback", _freeze_context_value(execution_feedback))
+
+    @staticmethod
+    def _copy_frame(frame: pd.DataFrame) -> pd.DataFrame:
+        copied = frame.copy(deep=True)
+        for name in copied.select_dtypes(include=["object"]).columns:
+            copied[name] = copied[name].map(deepcopy)
+        return copied
+
+    @property
+    def market_slice(self) -> pd.DataFrame:
+        return self._copy_frame(self._market_slice)
+
+    @property
+    def decision_date(self) -> pd.Timestamp:
+        return self.trade_date
+
+    @property
+    def as_of(self) -> pd.Timestamp:
+        return self.trade_date
 
 
 @dataclass(frozen=True, slots=True)

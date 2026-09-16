@@ -288,6 +288,44 @@ L21 再集中全量门禁；旧 R0/R3 的前置校准与 1.5x/2.0x 收益要求�
   不能作为性能重构“旧结果 exact 不变”的证据；修复后的同输入、同路径结果仍须可重复，
   性能 baseline 和 required CI 不得因此放宽。
 
+## 动态目标仓位计划的验证边界
+
+[动态目标仓位重构计划](../architecture/DYNAMIC_TARGET_WEIGHT_REFACTOR_PLAN_2026-09-15.md)
+当前为 `IMPLEMENTING / CLI CURVE + ASSESS, WEB CURVE`。绝对权重、无槽位计划、共享纯特征入口、broker 的
+结算/预算、逐日动态执行与实际账本 `assess` 已有定向测试及离线集成覆盖。标准 V1 session/CLI 的支持只限
+受限 `curve/assess` 合同；checked-in Web reference 仍只提供 `curve`。这不改变既有校验器的默认行为，也不
+表示风险覆盖或其他未适配组合能力可用。
+
+- 目标权重、全空仓、不调仓、现金/持仓不变量和时点因果性必须全量校验，不受 Pydantic 行级抽样控制。
+- 策略提供通用公式，框架按调仓日计算；账户相关目标必须基于实际成交后的账户，不得用前一目标
+  冒充实际持仓，也不能预先用整段历史生成依赖账户反馈的权重表。
+- 动态合同显式区分空组合清仓、`None` 不生成新目标、非法输出和函数异常；低总敞口不隐式归一化为满仓。
+- `tests/test_dynamic_target_weights.py` 覆盖新合同和确定分配，旧 `validate_target_weights()` 保留其
+  非空/正敞口及可选归一化语义；`tests/test_dynamic_target_weight_plan.py` 覆盖无槽位编译、provider
+  互斥、只读配置和特征 prefix causality。二者加入完整作者门禁，不替代原有覆盖。
+- `tests/test_broker_dynamic_settlement.py` 覆盖仅由真实 fill 更新的可卖数量、当日加仓后的减仓、
+  reset、逆序日期拒绝及预算买入。`enforce_t1` 为显式 opt-in；`tests/test_dynamic_target_runner.py`
+  覆盖官方交易日调度、收盘决策/次日开盘成交、数量冻结、重试、加减仓、清仓、窗口末和 prefix
+  causality，并验证 `assess` 使用实际成交账本与终端实际标记处理未平仓库存。
+- `tests/test_dynamic_target_orders.py` 覆盖受阻卖出不预支资金、比例缩量后的剩余买单重试、PIT
+  新买资格（包括 ST 类状态）在执行日变化时只阻止加仓而不阻止减仓、涨跌停方向性拒单、缺开盘报价、
+  T+1、板块手数、最低佣金和现金不足。日终成交量参与率不属于严格开盘路径的已知输入。
+- 目标、约束后的执行计划与实际 fills/现金/持仓分别记录；验证 T+1、部分成交、失败重试、新目标替代、
+  费用、缺行情估值及窗口末仅估值。未来行情修改不得改变历史目标和成交。
+- `tests/test_dynamic_target_cli.py` 在离线 panel 上验证 `--target-weight-curve` 和
+  `--target-weight-assess` 发布的 `portfolio_targets.csv`、`portfolio_intents.csv`、`portfolio_fills.csv`、
+  `portfolio_positions.csv`、`portfolio_daily_state.csv`、`target_weight_program.json` 与实际交易段摘要，并验证
+  generation catalog 条目。`web/tests/test_dynamic_target_weight_web.py` 另验证 Web reference 的配置/fingerprint、
+  目标/实际持仓投影、全现金快照、拒单原因和缓存 payload；它只覆盖 Web 的 curve-only 入口。
+- 严格 `next_open` 路径的无交易检查使用开盘阶段可用性；它不得读取 D+1 的最终日成交量。
+  `trade_constraints.enable_volume_limit=True` 因需要日终量而由 dynamic preflight、preset 和 runner 拒绝。
+- 旧五种引擎的受影响行为使用同输入、同配置的 financial exact 回归；新功能使用独立手算账本和
+  行为不变量验证。新动态组合不要求与固定槽位产生相同收益。
+- 作者公共面和六个 canonical 命令扩展必须保留完整 `tools/llm_authoring_gate.py`；不能以新增示例
+  compile/backtest 替代原有 rule/factor/panel、结构化产物及 offline 覆盖。
+- 正式性能资源不足可保留 `DEFERRED_RESOURCE` 并继续局部开发，但不得关闭内存保护、把 quick/
+  fixture/部分样本当正式通过，或消除历史真实回退。最终发布仍需绑定最终源码的完整必需证据。
+
 ## ESWA V4 protocol
 
 ESWA 实验层使用独立的 `tools/eswa_protocol_audit.py`，不把 pilot 输出当作正式金融证据。`role=formal`
@@ -296,7 +334,33 @@ identity、成本模型、primary endpoints 和 multiple-comparison method；任
 formal run。实验入口、trajectory schema、候选 freeze 和一次性 OOS claim 见
 `docs/paper_submission/ESWA_EXECUTABLE_PROTOCOL.md`。
 
+## 中科院二区反例缩减研究设计边界
+
+`docs/paper_submission/CAS_Q2_RESEARCH_PLAN_V3.md` 与对应执行交接是尚未实施的研究设计，V2 保留
+作历史记录；不改变现有产品验证或 ESWA formal 协议。V3 事前固定自然反例缩减质量为主终点、
+隐藏规格修复率为关键次终点，主对照必须在正式冻结前选定并实际使用公共依赖能力。
+拟议缩减必须同时保持两份输入的行情合法性、变形关系前提和同一输出违约；异常、空比较区或
+缺失键不能充当成功。经典和现代对照共享有效性/失败谓词、操作及物化能力；不同生成空间单列。
+主预算为成对 oracle 请求，提交后非法和缓存命中仍计请求；实际执行、墙钟及预检查成本另报，
+全部候选受统一尝试数和资源上限约束。无法证明违反必需前提时，依赖信息只能影响排序，不能
+据此剪掉整支搜索空间。预算受限结果不能标全局最小。
+修复还需独立隐藏功能评价，不能以全 False 通过变形检查认定正确；正式修复全部锁定后统一揭示
+隐藏结果。自然样本的扩展只依赖冻结的盲态资格数量，不看方法效果；任务聚类统计不以重复调用
+替代独立任务。有限测试不构成形式化证明，研究隐藏测试也不替代金融 OOS 或生产 exact 门禁。
+现有 prefix/repeatability/order 检查属于复用基础，不将计划、pilot 或同机重放视为正式效果证据。
+
 ## 共享基础实现的成对验证
+
+因子域的键、日期、OHLCV、标签 horizon、store 封存和产物身份校验不采用行级抽样。
+`tools/factor_research_gate.py` 持续覆盖作者工具、评价、组合、可视化、研究报告及 Web 只读合同。
+作者回归对八种模板执行参数覆盖后的 scaffold/check/evaluate，验证配置与图参数同步、源码
+重新加载和非法输入不生成伪成功结果。组合回归检查追加未来日期不改变历史正交化输出。
+报告回归覆盖共同日期配对、HAC 诊断的不足样本状态、跨合同分组、缺失 IC 的日期对齐，以及
+失败后旧产物和混合运行身份拒绝读取。HAC p 值仅为未校正的探索性统计，不代替正式验证。
+前端因子专项验证多 horizon 分线、日期排序、缺失断线和刷新/路由切换后的过期响应隔离。
+分层回归还检查 Q1-QN 的稳定顺序、完整与部分分位日期隔离、成员更替和前瞻标签重叠标记；
+暴露回归检查 OLS/WLS/分组 R2、残差、前后相关性、秩亏和严格 JSON 编码；衰减回归检查
+参考期、保留率、趋势和半保留阈值。上述研究统计不作为可执行净值或正式样本外证据。
 
 `core.array_ops` 的确定性分组、稳定并列排名、有限样本 rolling 与拓扑排序由
 `tests/test_array_ops.py` 及策略/因子专项共同检查。因子只读配置合同还须与因子运行配置保持
@@ -309,6 +373,6 @@ formal run。实验入口、trajectory schema、候选 freeze 和一次性 OOS c
 `tests/test_dependency_graph.py` 同时禁止主体反向依赖和三个业务间的实现导入。
 
 费用和风险去重必须保留现金、股数、slot 所有权、部分成交、T+1、缺行情估值和成交约束；
-broker 与分段评估共用加权统计，但风险比率来源独立。五种内置 preset 和各自受支持的
+broker 与分段评估共用加权统计，但风险比率来源独立。六种内置 preset 和各自受支持的
 curve/assess 组合须与工作区基线成对比较，不能用 owner 的 legacy 测试代替全部引擎。
 路由见 `config/change-impact.json` 与 `docs/CHANGE_RECIPES.md`。

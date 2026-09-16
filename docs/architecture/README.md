@@ -3,7 +3,7 @@
 Status: active
 Last verified: 2026-09-11
 
-本目录只保留当前事实、长期约束、仍待正式验收的性能计划和恢复证据。V1 批量逐股信号路径已破坏性
+本目录只保留当前事实、长期约束、待实施的能力计划、仍待正式验收的性能计划和恢复证据。V1 批量逐股信号路径已破坏性
 退役：curve/assess 只走完整 panel，single 只走 `build_single_signals`，fixed-rebalance 只走目标权重。
 外部 engine 插件仍不属于当前产品边界。
 
@@ -11,6 +11,7 @@ Last verified: 2026-09-11
 
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前运行结构和调用链的唯一事实源。
 - `docs/architecture/DIAGRAMS.md` - 项目分层架构图、核心函数调用关系图和维护范围说明。
+- [动态目标仓位能力与执行引擎重构计划](DYNAMIC_TARGET_WEIGHT_REFACTOR_PLAN_2026-09-15.md) - 状态 `IMPLEMENTING / CLI CURVE + ASSESS, WEB CURVE`；已落地绝对权重、无槽位 provider 编译、逐日 runner、broker 结算/预算和实际账本 `assess`；标准 CLI 支持 `curve/assess`，Web reference 仍仅 `curve`，风险覆盖和完整资源验收仍分别记录为未实施或待验。
 - `docs/architecture/V1_MARK_TO_MARKET_EXECUTION_REFACTOR_PLAN_2026-09-01.md` - 当前活动总计划：
   P0-P5 依次覆盖 `mark_to_market`、成本与账本、风险执行、PIT 数据、性能和结构；每阶段先快速重构再精简验收，文档包含持续进度记录区。
 - `docs/architecture/V1_UNIFIED_LLM_NATIVE_BACKTEST_REWRITE_PLAN_2026-09-05.md` - 破坏性重构与收口记录：

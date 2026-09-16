@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 
 import tools.strategy_backtest_smoke as smoke
+from tests_support.run_result_factory import curve_result
 
 
 pytestmark = pytest.mark.unit
@@ -110,3 +111,55 @@ def test_main_writes_reports_with_patched_runner(monkeypatch, tmp_path: Path, ca
     assert json.loads(json_out.read_text(encoding="utf-8"))["summary"]["no_signal"] == 1
     assert "demo" in csv_out.read_text(encoding="utf-8-sig")
     assert '"ok": true' in capsys.readouterr().out
+
+
+def test_dynamic_target_weight_smoke_uses_the_curve_execution_contract(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from backtest import orchestration
+
+    target = smoke.StrategyTarget(
+        "strategy_library.generated.target_weight_reference",
+        "strategy_library",
+        "strategy_library.generated.target_weight_reference",
+        str(Path("strategy_library/generated/target_weight_reference.py").resolve()),
+    )
+    fixture = smoke.prepare_smoke_fixture(tmp_path / "fixture")
+    captured: dict[str, object] = {}
+
+    def fake_run_backtest(*args, **kwargs):
+        _ = args
+        captured["cfg"] = kwargs["cfg"]
+        return curve_result(
+            engine_id="target_weight",
+            equity_curve=pd.DataFrame(
+                {
+                    "trade_date": pd.to_datetime(["2025-01-02"]),
+                    "sum_net_value": [1.0],
+                }
+            ),
+        )
+
+    monkeypatch.setattr(orchestration, "run_backtest", fake_run_backtest)
+
+    result = smoke._run_target_backtest(
+        target,
+        fixture=fixture,
+        output_root=tmp_path / "output",
+        start="20250102",
+        end="20250331",
+        quiet=True,
+    )
+
+    cfg = captured["cfg"]
+    assert result.status == "completed"
+    assert cfg.portfolio.engine == "target_weight"
+    assert cfg.run.run_mode == "curve"
+    assert cfg.run.signal_available_at == "after_close"
+    assert cfg.run.exec_buy_timing == "next_open"
+    assert cfg.run.exec_sell_timing == "next_open"
+    assert cfg.run.exec_shift_t1 is True
+    assert cfg.run.exec_allow_intraday is False
+    assert cfg.run.exec_allow_after_hours_fixed_price_sell is False
+    assert cfg.trade_constraints.enable_volume_limit is False

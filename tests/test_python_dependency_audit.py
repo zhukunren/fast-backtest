@@ -158,8 +158,89 @@ def test_audit_runs_exact_constraints_without_dependency_resolution(
             "off",
             "--aliases",
             "on",
+            "--timeout",
+            "60",
         ]
     ]
+
+
+def test_audit_retries_a_transient_non_json_network_response(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    constraints, policy = _write_inputs(tmp_path)
+    calls: list[list[str]] = []
+
+    def fake_run(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(command)
+        if len(calls) == 1:
+            return subprocess.CompletedProcess(
+                command,
+                2,
+                stdout="",
+                stderr="temporary OSV connection reset",
+            )
+        return subprocess.CompletedProcess(command, 0, stdout=json.dumps(_raw_report()), stderr="")
+
+    monkeypatch.setattr(audit_module.subprocess, "run", fake_run)
+
+    payload = audit_python_dependencies(constraints, policy, python_executable="python")
+
+    assert payload["ok"] is True
+    assert len(calls) == 2
+
+
+def test_audit_falls_back_to_osv_querybatch_when_pip_audit_is_unavailable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    constraints, policy = _write_inputs(tmp_path)
+    pip_audit_calls: list[list[str]] = []
+    batch_requests = []
+
+    def fake_run(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        pip_audit_calls.append(command)
+        return subprocess.CompletedProcess(
+            command,
+            2,
+            stdout="",
+            stderr="temporary OSV connection reset",
+        )
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def read(self) -> bytes:
+            return b'{"results":[{}]}'
+
+    def fake_urlopen(request, *, timeout: int):
+        batch_requests.append((request, timeout))
+        return FakeResponse()
+
+    monkeypatch.setattr(audit_module.subprocess, "run", fake_run)
+    monkeypatch.setattr(audit_module.urllib_request, "urlopen", fake_urlopen)
+
+    payload = audit_python_dependencies(constraints, policy, python_executable="python")
+
+    assert payload["ok"] is True
+    assert payload["audit_backend"] == "osv-querybatch-fallback"
+    assert len(pip_audit_calls) == audit_module.PIP_AUDIT_MAX_ATTEMPTS
+    assert len(batch_requests) == 1
+    request, timeout = batch_requests[0]
+    assert timeout == audit_module.PIP_AUDIT_REQUEST_TIMEOUT_SEC
+    assert request.full_url == audit_module.OSV_QUERYBATCH_URL
+    assert json.loads(request.data) == {
+        "queries": [
+            {
+                "package": {"name": "demo-package", "ecosystem": "PyPI"},
+                "version": "1.0",
+            }
+        ]
+    }
 
 
 def test_audit_rejects_vulnerabilities_under_zero_budget(
@@ -212,6 +293,11 @@ def test_audit_fails_closed_on_network_json_or_exit_status_errors(
         )
 
     monkeypatch.setattr(audit_module.subprocess, "run", fake_run)
+    monkeypatch.setattr(
+        audit_module.urllib_request,
+        "urlopen",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(OSError("OSV unavailable")),
+    )
 
     with pytest.raises(PythonDependencyAuditError, match=match):
         audit_python_dependencies(constraints, policy, python_executable="python")

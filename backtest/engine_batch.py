@@ -141,7 +141,7 @@ def _resolve_batch_universe(ctx, *, cfg) -> tuple[UniverseResolution, pd.DataFra
     )
 
 
-def _validate_panel_context(ctx):
+def _validate_panel_context(ctx, *, requires_signals: bool = True):
     if ctx is None:
         raise ConfigurationError("run_backtest_all_stocks 需要显式传入 ctx。")
     descriptor = getattr(ctx, "strategy_descriptor", None)
@@ -157,6 +157,8 @@ def _validate_panel_context(ctx):
         raise ConfigurationError(
             "panel batch execution requires the descriptor-owned strategy plan"
         )
+    if bool(getattr(plan, "uses_target_weights", False)) == requires_signals:
+        raise ConfigurationError("panel decision kind does not match the requested execution path")
     if str(getattr(plan, "execution_mode", "")).strip().casefold() != "panel":
         raise ConfigurationError(
             "panel batch execution requires strategy plan execution_mode='panel'"
@@ -185,7 +187,7 @@ def _validate_panel_context(ctx):
         )
     missing_hooks = [
         name
-        for name in ("compute_features", "compute_signals")
+        for name in (("compute_features", "compute_signals") if requires_signals else ("compute_features",))
         if not callable(getattr(strategy, name, None))
     ]
     if missing_hooks:
@@ -195,16 +197,15 @@ def _validate_panel_context(ctx):
     return descriptor, strategy
 
 
-def run_backtest_all_stocks(
+def _prepare_panel_batch(
     start_time: str,
     end_time: str,
     *,
-    execution_policy=None,
-    compute_metrics_override: bool | None = None,
+    requires_signals: bool,
     ctx,
-) -> BatchBacktestResult:
-    """Build every stock signal from one normalized market panel."""
-    descriptor, strategy = _validate_panel_context(ctx)
+):
+    """Resolve and seal shared feature inputs before either decision stage."""
+    descriptor, strategy = _validate_panel_context(ctx, requires_signals=requires_signals)
     spec = getattr(ctx, "spec", None) or descriptor.spec
     cfg = ctx.cfg
     source = panel_source_from_env(cfg)
@@ -263,7 +264,7 @@ def run_backtest_all_stocks(
             end_date=end_read,
             sidecar_payload=stock_industry_map,
         )
-    column_store, buy_raw, sell_raw, feature_names = _execute_panel_plan(
+    return dict(
         panel=panel,
         panel_frame=panel_frame,
         descriptor=descriptor,
@@ -275,17 +276,42 @@ def run_backtest_all_stocks(
         execution_cache=execution_cache,
         node_cache_identity=node_cache_identity,
         runtime_resources=getattr(ctx, "runtime_resources", None),
-    )
+    ), resolved_window
+
+
+def run_backtest_all_stocks(
+    start_time: str, end_time: str, *, execution_policy=None,
+    compute_metrics_override: bool | None = None, ctx,
+) -> BatchBacktestResult:
+    """Build every stock signal from one normalized market panel."""
+    inputs, resolved_window = _prepare_panel_batch(start_time, end_time, ctx=ctx, requires_signals=True)
+    column_store, buy_raw, sell_raw, feature_names = _execute_panel_plan(**inputs)
     return BatchBacktestResult(
         summaries=[],
-        price_panel=panel,
+        price_panel=inputs["panel"],
         column_store=column_store,
         buy_raw=buy_raw,
         sell_raw=sell_raw,
         resolved_window=resolved_window,
         summary_df=None,
-        stage_timings_sec=timings or None,
+        stage_timings_sec=inputs["timings"] or None,
     )
+
+
+def run_target_weight_features(start_time: str, end_time: str, *, ctx):
+    """Compute shared features without signals, selection, or account decisions."""
+    from .engines.decision_program_executor import DecisionProgramExecutor
+
+    inputs, resolved_window = _prepare_panel_batch(start_time, end_time, ctx=ctx, requires_signals=False)
+    executor = DecisionProgramExecutor(**{
+        key: inputs[key] for key in (
+            "descriptor", "strategy", "spec", "profile_timing", "timings", "execution_cache", "node_cache_identity",
+        )
+    })
+    panel = inputs["panel"]
+    store = executor.compute_features(panel)
+    executor.apply_market_stages(panel, store)
+    return panel, store, resolved_window, inputs["timings"]
 
 
 __all__ = [
@@ -295,4 +321,5 @@ __all__ = [
     "preload_panel_ohlcv_result",
     "resolve_backtest_stock_codes",
     "run_backtest_all_stocks",
+    "run_target_weight_features",
 ]

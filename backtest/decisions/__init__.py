@@ -6,6 +6,8 @@ from .contracts import (
     SignalDecisionArtifacts,
     TargetWeightDecision,
     TargetWeightDecisionArtifacts,
+    TargetWeightProgramArtifacts,
+    TargetWeightProgramDecision,
 )
 
 __all__ = [
@@ -15,4 +17,6 @@ __all__ = [
     "SignalDecisionArtifacts",
     "TargetWeightDecision",
     "TargetWeightDecisionArtifacts",
+    "TargetWeightProgramArtifacts",
+    "TargetWeightProgramDecision",
 ]

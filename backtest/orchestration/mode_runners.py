@@ -282,6 +282,63 @@ def run_curve(runtime: ModeRuntime) -> RunResult:
     )
 
 
+def run_dynamic_target_weight(runtime: ModeRuntime) -> RunResult:
+    from backtest.decisions import TargetWeightProgramArtifacts
+    from backtest.result import TargetWeightExecutionArtifacts
+    from backtest.target_weight.decision import build_target_weight_program
+
+    with runtime.timer.measure("decision_build"):
+        program = build_target_weight_program(runtime.ctx, start_time=runtime.start_time, end_time=runtime.end_time)
+    engine_result = runtime._run_engine(program, nested_stage="target_weight")
+    execution = engine_result.execution
+    if not isinstance(execution, TargetWeightExecutionArtifacts):
+        raise DataValidationError("target_weight preset returned an incompatible result")
+    artifacts = TargetWeightProgramArtifacts(
+        targets_df=execution.targets_df,
+        portfolio_policy=program.policy.to_dict(),
+        plan_hash=program.plan.plan_hash,
+    )
+    stock_count = int(execution.fills_df["stock_code"].nunique()) if not execution.fills_df.empty else 0
+    if runtime.mode == "assess":
+        if engine_result.assessment_source is None:
+            raise DataValidationError("target_weight assess requires an explicit ledger assessment source")
+        with runtime.timer.measure("result_projection"):
+            from .assessment_projection import project_assessment_summary
+
+            summary_df = project_assessment_summary(
+                runtime.ctx,
+                assessment_source=engine_result.assessment_source,
+                engine_id=runtime.engine_id,
+                assess_stock_count=stock_count,
+                topn_summary_df=None,
+            )
+            payload = AssessPayload(
+                engine_id=runtime.engine_id,
+                summary_df=(
+                    summary_df
+                    if isinstance(summary_df, pd.DataFrame) and not summary_df.empty
+                    else None
+                ),
+                decision_artifacts=artifacts,
+                execution=execution,
+            )
+        return runtime._base_result(
+            payload=payload,
+            signal_stock_count=stock_count,
+            diagnostics=engine_result.diagnostics,
+        )
+    if runtime.mode != "curve":
+        raise DataValidationError("target_weight supports only curve or assess mode")
+    payload = CurvePayload(
+        engine_id=runtime.engine_id,
+        decision_artifacts=artifacts,
+        equity_curve=execution.equity_curve,
+        metrics=compute_curve_metrics(execution.equity_curve),
+        execution=execution,
+    )
+    return runtime._base_result(payload=payload, signal_stock_count=stock_count, diagnostics=engine_result.diagnostics)
+
+
 def run_assess(runtime: ModeRuntime) -> RunResult:
     """Run the panel pipeline and produce the selected assessment summary."""
     with runtime.timer.measure("decision_build"):
@@ -348,5 +405,6 @@ __all__ = [
     "run_assess",
     "run_curve",
     "run_fixed_rebalance",
+    "run_dynamic_target_weight",
     "run_single",
 ]

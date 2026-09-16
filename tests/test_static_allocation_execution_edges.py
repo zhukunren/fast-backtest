@@ -79,6 +79,37 @@ def test_static_allocation_reallocates_open_sale_proceeds_to_close_buy() -> None
     assert float(switch_row["cash"]) == pytest.approx(0.0)
 
 
+def test_static_allocation_cash_buffer_is_one_portfolio_reserve() -> None:
+    dates = ["2024-01-02", "2024-01-03"]
+    quotes = make_quote_store(
+        {
+            "AAA.SH": _price_frame("AAA.SH", dates, [10.0, 10.0], [10.0, 10.0]),
+            "BBB.SH": _price_frame("BBB.SH", dates, [10.0, 10.0], [10.0, 10.0]),
+        }
+    )
+
+    result = run_static_allocation_backtest(
+        quotes,
+        StaticAllocationConfig(
+            target_weights={"AAA.SH": 0.5, "BBB.SH": 0.5},
+            trade_days=pd.DatetimeIndex(dates),
+            initial_capital=100_000.0,
+            lot_size=100,
+            cash_buffer_pct=0.10,
+            rebalance_frequency="daily",
+            cost=StaticAllocationCostConfig(enable=False),
+        ),
+    )
+
+    first, second = result.merged_df.iloc[0], result.merged_df.iloc[1]
+    assert int(first["qty_AAA.SH"]) == 4_500
+    assert int(first["qty_BBB.SH"]) == 4_500
+    assert float(first["cash"]) == pytest.approx(10_000.0)
+    assert int(second["qty_AAA.SH"]) == 4_500
+    assert int(second["qty_BBB.SH"]) == 4_500
+    assert float(second["cash"]) == pytest.approx(10_000.0)
+
+
 def test_static_allocation_close_execution_freezes_target_quantity_at_open() -> None:
     dates = ["2024-01-02", "2024-01-03"]
     quotes = make_quote_store(

@@ -37,16 +37,21 @@ python tools/<script>.py --help
 
 ```powershell
 python tools/codex_factor.py fields --configured
+python tools/codex_factor.py templates
+python tools/codex_factor.py scaffold-template momentum_template <name> --periods 10 --horizons 1,5,10
 python tools/codex_factor.py scaffold --name <name>
 python tools/codex_factor.py check --module factor_library.generated.<name> --config <name>.config.ini
-python tools/codex_factor.py evaluate --module factor_library.generated.<name> --config <name>.config.ini --panel <panel.csv> --output <output-dir>
+python tools/codex_factor.py evaluate --module factor_library.generated.<name> --config <name>.config.ini --panel <panel.csv-or-parquet> --calendar <trade_calendar.csv-or-parquet> --output <output-dir>
+python tools/codex_factor.py compare factor_library.generated.<name_a> factor_library.generated.<name_b>
+python tools/codex_factor.py report <result-dir> [<result-dir> ...] --output <report.json>
 python tools/factor_research_gate.py
 python tools/benchmark_quant_runtime.py paired --repeat 1 --stocks 50 --dates 100
 ```
 
 `config.ini` 是因子 RunContract 的权威输入；命令行不能静默覆盖日期、股票池、horizon 或资格阈值，源码
-FactorDefinition 重复声明不一致时返回 `Invalid`。该入口当前只用于 S1-S5 专项测试和 token-free 离线研究；
-因子结果不会自动进入成交引擎或 Web 策略库。
+FactorDefinition 重复声明不一致时返回 `Invalid`。`scaffold-template` 同时生成源码和配套配置；`report`
+按可比较合同分组结果。评价产物包括分层、暴露和 horizon 衰减诊断，但不会自动进入成交引擎或 Web
+策略库，也不能当作扣成本的可执行净值。
 
 论文 workflow comparison 保留 `workflow_comparison.py` 作为 session/CLI/report 编排入口；任务与目标
 分类、候选评估记录、arm/paired 汇总分别由同目录的 `workflow_comparison_contracts.py`、
@@ -114,12 +119,15 @@ python tools/output_gc.py paths
 - `tools/audit_web_strategy_drift.py`：校验 Web owner 与 canonical 源的 hash/逻辑漂移；required gate 使用 `--check-baseline`，基线位于 `config/web_strategy_drift_baseline.json`，logic drift 处置位于 `config/web_strategy_drift_dispositions.json`。
 - `tools/syntax_check.py`：不写 `.pyc` 的 Python 语法检查，避免 Windows 缓存权限噪声。
 - `tools/run_curated_regression.py`：固定分组回归。
-- `tools/llm_authoring_gate.py`：固定检查模板/scaffold、capability、六个既有 Codex 策略命令和 compile 计划解释入口、候选因子
-  runtime 专项测试、结构化 backtest 工具产物和 offline 引擎链，防止未来版本降低作者生产能力。
+- `tools/llm_authoring_gate.py`：固定检查模板/scaffold、capability、六个 Codex 策略命令、动态
+  `target_weight` curve/assess CLI 合同、curve-only Web reference 和 compile 计划解释入口、候选因子 runtime 专项测试、
+  结构化 backtest 工具产物和 offline 引擎链，防止未来版本降低作者生产能力。
 - `tools/factor_research_gate.py`：固定检查候选 factor runtime 的合同、作者入口和 token-free benchmark；
   不接生产组合根，也不更新性能基线。
-- S8 Web 策略迁移已完成，27 个 Web owner 的 typed runtime 和 financial digest 均通过等价审计；迁移证据
-  工具已退役，当前 owner 合同由 Web panel/runtime 回归测试维护。
+- S8 Web 信号策略迁移已完成，27 个信号 owner 的 typed runtime 和 financial digest 均通过等价审计；动态
+  target-weight engine 的 CLI/programmatic route 支持 curve 与 actual-ledger assess，Web reference 本身仍只走
+  curve/ledger 合同，不混入该历史 TopN 对比。迁移证据工具已退役，当前 owner 合同由 Web panel/runtime
+  与动态专项回归测试维护。
 
 ```powershell
 python tools/audit_full_release.py
@@ -293,13 +301,19 @@ typed runtime container 统一传递，不再复制跨模块 globals。上述 ow
 ## 策略
 
 - `tools/codex_strategy.py`：Codex 的字段/能力查询、中性 scaffold、默认 draft 诊断、backtest /
-  validate 主入口；promotion 时显式启用严格 profile。worker 使用独立 `python -I` 进程和超时。
+  validate 主入口；动态 target weight 用 `--target-weight-curve` 输出账户曲线，或用
+  `--target-weight-assess` 基于实际 broker 账本做评估。两个 flag 共享 after-close/next-open/T+1 合同且互斥；
+  promotion 时显式启用严格 profile。worker 使用独立 `python -I` 进程和超时。
 - `tools/codex_campaign.py`：计算 sealed protocol 语义 hash、预注册候选预算、查询状态和冻结 shortlist。
 - `tools/agent_strategy_backtest.py`：Codex worker 调用的底层单候选 runner；不是另一个主动 agent 入口。
+  `--target-weight-curve` 和 `--target-weight-assess` 是互斥的动态 mode helpers，会锁定同一
+  after-close/next-open/T+1 执行合同，分别选择账户曲线或实际账本评估投影。
 - `tools/strategy_static_check.py`：底层 AST authoring 诊断；读取 `STRATEGY_LIMITS` 并对复杂度超预算
   生成 advisory warning；`--enforce-independence` 还会拒绝完成策略导入、重复 signal family、
   高相似度信号骨架和仅改参数的策略簇变体。
-- `tools/strategy_backtest_smoke.py`：本地价格、股票列表和交易日历 fixture 回测策略库，token-free 验证完整 V1 链路。
+- `tools/strategy_backtest_smoke.py`：本地价格、股票列表和交易日历 fixture 回测策略库，token-free 验证完整
+  V1 链路；识别 `target_weight` descriptor 后使用受限 after-close/next-open/T+1 curve 配置，不把动态策略
+  降级为 legacy TopN。
 - `tools/validate_strategy_spec.py`：校验 `STRATEGY_META` 声明式运行/研究契约，可用 `--strict` 将缺失研究字段视为失败。
 - `tools/validate_strategy.py`：`codex_strategy.py validate` 调用的底层确定性验真工具；默认 diagnostic，
   `--promotion` 或 sealed holdout 使用严格 authoring 与研究合同检查。
@@ -322,8 +336,14 @@ python tools/codex_strategy.py fields --id net_mf_amount --json
 python tools/codex_strategy.py fields --configured
 python tools/codex_strategy.py capabilities --runtime v1 --available-only
 python tools/codex_strategy.py capabilities --runtime v1 --id market_rank --json
+python tools/codex_strategy.py capabilities --runtime v1 --portfolio-engine target_weight --run-mode curve --id target_weight_decision --json
 python tools/codex_strategy.py scaffold --name codex_demo_alpha --profile rule --runtime v1 --capability market_rank
 python tools/codex_strategy.py scaffold --name codex_demo_panel --profile panel --runtime v1 --capability market_rank
+python tools/codex_strategy.py scaffold --name codex_dynamic_weights --profile panel --runtime v1 --portfolio-engine target_weight --run-mode curve --capability target_weight_decision
+python tools/codex_strategy.py backtest --module strategy_library.generated.target_weight_reference --start-time 20250102 --end-time 20250331 --target-weight-curve --override portfolio.max_single_position_pct=0.3
+python tools/codex_strategy.py capabilities --runtime v1 --portfolio-engine target_weight --run-mode assess --id target_weight_decision --json
+python tools/codex_strategy.py scaffold --name codex_dynamic_weights_assess --profile panel --runtime v1 --portfolio-engine target_weight --run-mode assess --capability target_weight_decision
+python tools/codex_strategy.py backtest --module strategy_library.generated.target_weight_reference --start-time 20250102 --end-time 20250331 --target-weight-assess --override portfolio.max_single_position_pct=0.3
 python tools/codex_strategy.py check --module strategy_library.generated.codex_demo_alpha
 $sealedProtocolSha = (python tools/codex_campaign.py protocol-hash --protocol path\to\sealed_protocol.json | ConvertFrom-Json).protocol_sha256
 python tools/codex_campaign.py init --campaign-id demo_20260714 --max-candidates 10 --sealed-protocol-sha256 $sealedProtocolSha --familywise-alpha 0.05

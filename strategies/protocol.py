@@ -21,6 +21,7 @@ from .plan_contracts import (
     SharedStrategyPlan,
     _plan_callable_hash,
     _plan_owner,
+    _serialize_contract,
 )
 
 
@@ -51,7 +52,7 @@ TimingSignalFunction = Callable[[pd.DataFrame], pd.Series]
 IndexTimingFunction = Callable[[str], pd.DataFrame]
 BoardTimingFunction = Callable[[str], pd.DataFrame]
 ResetFunction = Callable[[], None]
-TargetWeightFunction = Callable[["TargetWeightContext"], Mapping[str, float]]
+TargetWeightFunction = Callable[["TargetWeightContext"], Mapping[str, float] | None]
 
 
 def _plan_kernel_hash(kernel: object | None) -> str:
@@ -119,6 +120,10 @@ class StrategyPlan:
     # still omit FEATURE_GRAPH.  This marker keeps that explicit compatibility
     # contract separate from descriptor-loaded production plans.
     author_hook_compatibility: bool = False
+
+    @property
+    def uses_target_weights(self) -> bool:
+        return self.mode_contract.get("kind") == "target_weight_program"
 
     @property
     def parallel_feature_safe(self) -> bool:
@@ -232,9 +237,19 @@ class StrategyPlan:
         signal_stage = None
         single_stage = None
         target_weight_stage = None
+        from .target_weights import construction_for_strategy
+
+        construction = construction_for_strategy(strategy)
         if mode == "panel":
             feature_stage = _plan_required_callable(strategy, "compute_features", mode=mode)
-            signal_stage = _plan_required_callable(strategy, "compute_signals", mode=mode)
+            if construction.mode == "target_weight":
+                from .portfolio_allocation import resolve_target_weight_provider
+
+                if any(callable(getattr(strategy, name, None)) for name in ("compute_signals", "build_single_signals")) or signal_kernel is not None:
+                    raise StrategyError("target_weight cannot also declare signal hooks or SIGNAL_KERNEL")
+                target_weight_stage = resolve_target_weight_provider(strategy, construction)
+            else:
+                signal_stage = _plan_required_callable(strategy, "compute_signals", mode=mode)
         elif mode == "single":
             single_stage = _plan_required_callable(strategy, "build_single_signals", mode=mode)
         elif mode == "fixed_rebalance":
@@ -243,6 +258,8 @@ class StrategyPlan:
                 target_weight_stage = target_weight
         else:
             raise StrategyError(f"strategy plan has unsupported execution mode: {mode!r}")
+        if construction.mode == "target_weight" and mode != "panel":
+            raise StrategyError("target_weight requires execution_mode=panel")
 
         if feature_kernel is not None:
             if not isinstance(feature_kernel, StockFeatureKernel):
@@ -289,6 +306,18 @@ class StrategyPlan:
             )
         if shared_plan.execution_mode != mode:
             raise StrategyError("shared strategy plan mode does not match requested execution mode")
+        if construction.mode == "target_weight" and (
+            shared_plan.output_boundaries.raw_signal
+            or shared_plan.output_boundaries.selection != ("target_weights",)
+            or shared_plan.mode_contract.get("kind") != "target_weight_program"
+        ):
+            raise StrategyError("target_weight plan must own targets without raw signal outputs")
+        if construction.mode == "target_weight":
+            from .plan_lowering import _mode_contract
+
+            expected_contract = _mode_contract(strategy, execution_mode=mode)
+            if _serialize_contract(shared_plan.mode_contract) != expected_contract:
+                raise StrategyError("target_weight shared plan mode_contract does not match strategy declaration")
         if signal_kernel is not None:
             if not isinstance(signal_kernel, SignalKernel):
                 raise StrategyError("strategy SIGNAL_KERNEL must implement SignalKernel")
@@ -405,6 +434,18 @@ class StrategyPlan:
             )
         return result
 
+    def execute_target_weights(self, context: TargetWeightContext) -> Mapping[str, float] | None:
+        if not self.uses_target_weights or self.target_weight_stage is None:
+            raise StrategyError(f"strategy plan owner={self.owner} does not provide dynamic target weights")
+        from .portfolio import TargetWeightContext
+
+        if not isinstance(context, TargetWeightContext):
+            raise StrategyError("target weight stage requires TargetWeightContext")
+        result = self.target_weight_stage(context)
+        if result is not None and not isinstance(result, Mapping):
+            raise StrategyError("build_target_weights must return a mapping or None")
+        return result
+
     def execute_single(self, frame: Any) -> Any:
         if self.execution_mode != "single" or self.single_stage is None:
             raise StrategyError(f"strategy plan owner={self.owner} does not provide single signals")
@@ -429,7 +470,7 @@ class StrategyPlan:
                 node_id: list(names)
                 for node_id, names in self.parameter_dependencies.items()
             },
-            "mode_contract": dict(self.mode_contract),
+            "mode_contract": _serialize_contract(self.mode_contract),
             "feature_graph": self.feature_graph.to_dict() if self.feature_graph is not None else None,
             "signal_kernel": (
                 {
@@ -509,7 +550,7 @@ class ResettableStrategyLike(Protocol):
 class TargetWeightStrategyLike(StrategyLike, Protocol):
     """Optional target-weight decision hook for compatible portfolio engines."""
 
-    def build_target_weights(self, context: TargetWeightContext) -> Mapping[str, float]:
+    def build_target_weights(self, context: TargetWeightContext) -> Mapping[str, float] | None:
         ...
 
 

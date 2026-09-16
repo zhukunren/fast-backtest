@@ -7,6 +7,7 @@ from quant_runtime.stores import BaseRef
 
 
 FACTOR_NAME = "volume_template"
+FACTOR_PERIODS = 20
 UNIVERSE_MODE = "static_snapshot"
 UNIVERSE_PREFIXES = ("300", "301", "688")
 UNIVERSE_LABEL = "创业板 + 科创板"
@@ -38,9 +39,9 @@ def build_factor():
         (volume,),
         output_name="volume_avg_20",
         node_id="volume_avg_20",
-        params={"window": 20, "min_periods": 10},
-        lookback=20,
-        warmup=20,
+        params={"window": FACTOR_PERIODS, "min_periods": max(1, FACTOR_PERIODS // 2)},
+        lookback=FACTOR_PERIODS,
+        warmup=FACTOR_PERIODS,
         scope="stock",
     )
 
@@ -49,8 +50,8 @@ def build_factor():
         (volume, volume_avg),
         output_name="volume_ratio",
         node_id="volume_ratio",
-        lookback=20,
-        warmup=20,
+        lookback=FACTOR_PERIODS,
+        warmup=FACTOR_PERIODS,
         scope="stock",
     )
 
@@ -69,12 +70,12 @@ def build_factor():
         title="成交量相对强度",
         hypothesis="当前成交量相对历史均值更高的股票可能表现更好（成交量确认效应）。",
         source_version="template-v1",
-        feature="volume / rolling_mean(volume, 20)",
+        feature=f"volume / rolling_mean(volume, {FACTOR_PERIODS})",
         universe_mode=UNIVERSE_MODE,
         universe_label=UNIVERSE_LABEL,
         start_date="",
         end_date="",
-        read_lookback=20,
+        read_lookback=FACTOR_PERIODS,
         label_tail=10,
         observation_time="close",
         decision_time="next_open",

@@ -355,6 +355,14 @@ def test_current_manifest_exactly_classifies_tracked_product_inventory() -> None
     assert set(grouped) == set(GROUP_NAMES)
     assert sum(map(len, grouped.values())) + len(exclusions) == len(paths)
     assert grouped["strategies_runtime_static_checks"]
+    execution_paths = set(grouped["execution_netvalue_trading"])
+    dynamic_paths = {
+        path
+        for path in paths
+        if path == "backtest/portfolio_quotes.py" or path.startswith("backtest/target_weight/")
+    }
+    assert dynamic_paths
+    assert dynamic_paths <= execution_paths
     assert all(item["reason"] for item in exclusions)
     assert paths == sorted(paths, key=str.casefold)
 

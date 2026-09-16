@@ -135,6 +135,34 @@ const context = useDetailPageContext()
         </div>
       </div>
 
+      <div v-if="context.isDynamicTargetWeight" class="detail-subsection dynamic-target-portfolio">
+        <div class="detail-subsection-head">
+          <h3>目标与实际仓位</h3>
+          <span class="panel-note">{{ context.dynamicPortfolioNote }}</span>
+        </div>
+        <div v-if="context.dynamicPortfolioCashCards.length" class="detail-metric-strip">
+          <PanelSummaryCard
+            v-for="card in context.dynamicPortfolioCashCards"
+            :key="card.label"
+            :label="card.label"
+            :value="card.value"
+            :value-class="card.valueClass"
+          />
+        </div>
+        <div v-if="context.dynamicPortfolioReasons.length" class="detail-toolbar detail-toolbar-inline dynamic-target-reasons" aria-label="仓位偏离原因">
+          <span v-for="reason in context.dynamicPortfolioReasons" :key="reason" class="panel-note">{{ reason }}</span>
+        </div>
+        <DetailDataTable
+          :columns="context.dynamicPortfolioColumns"
+          :rows="context.dynamicPortfolioRows"
+          empty-text="当前交易日没有目标或实际仓位差异记录。"
+          aria-label="目标与实际仓位"
+          sortable
+          column-chooser
+          sticky-first-column
+        />
+      </div>
+
       <div class="detail-subsection">
         <div class="detail-subsection-head">
           <h3>当日持仓</h3>
@@ -209,7 +237,7 @@ const context = useDetailPageContext()
                 placeholder="搜索日期 / 槽位 / 股票 / 方向"
               />
             </label>
-            <label>
+            <label v-if="context.showHoldingsSlotFilter">
               <span class="sr-only">筛选持仓槽位</span>
               <select
                 v-model="context.holdingsSlotFilter"

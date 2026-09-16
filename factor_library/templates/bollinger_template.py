@@ -21,6 +21,9 @@ from quant_runtime.features import FeatureGraph
 from quant_runtime.stores import BaseRef
 
 
+FACTOR_PERIODS = 20
+
+
 def build_factor():
     """Build Bollinger Bands mean reversion factor."""
     graph = FeatureGraph()
@@ -29,7 +32,7 @@ def build_factor():
     close = BaseRef("close")
 
     # Bollinger Bands parameters
-    periods = 20
+    periods = FACTOR_PERIODS
     num_std = 2.0
 
     # Middle Band (SMA)
@@ -119,9 +122,7 @@ def build_factor():
         warmup=0,
     )
 
-    # Factor value: Distance from middle (for mean reversion)
-    # Subtract 0.5 to center at 0, then negate
-    # Lower band (percent_b near 0) -> positive factor value
+    # Keep raw centered %B; FactorDefinition.direction=-1 selects the lower band.
     centered_percent_b = graph.add(
         "subtract_scalar",
         (percent_b,),
@@ -157,7 +158,7 @@ def build_factor():
             f"布林带({periods}日, {num_std}σ)偏离度预示均值回归。"
             "价格接近下轨时（%B 接近 0），预期反弹回中轨；"
             "接近上轨时（%B 接近 1），预期回调。"
-            "因子值 = -((%B - 0.5))，即买入下轨附近股票。"
+            "原始因子值为 %B - 0.5；方向为 -1，等效于买入下轨附近股票。"
         ),
         feature=f"bollinger_percent_b({periods},{num_std}).mean_reversion",
         universe_mode="static_snapshot",

@@ -34,6 +34,7 @@ Last verified: 2026-09-11
 - `strategies/templates/native_feature_graph_template.py` - 可运行的 native FeatureGraph 参考模板：股票内节点、barrier、输出契约和 signal 消费边界。
 - `docs/architecture/SINGLE_BACKTEST_PARALLEL_DAG_REFACTOR_PLAN_2026-09-05.md` - 已完成的单次回测多核加速记录（`DONE`）：节点级 Feature DAG、并行 wave、交易状态串行和既有验收证据。
 - `docs/architecture/V1_RESIDENT_RUNTIME_LUNA_EXECUTION_PLAN_2026-09-09.md` - 常驻增量运行时的 GPT 5.6 Luna 执行入口（L21 本地 full/all gate 已完成；Web27 `_004` 仅部分完成，正式 exact/performance 仍为 `DEFERRED_RESOURCE`/`NOT_MEASURED`）：文件级任务、启动指令与交接表；27 个 Web 策略结果 exact、逐项真实性能不下降，最后集中全量验收；取代旧 R0/R3 倍数收益闸门，不代表外部正式验收已完成。
+- [动态目标仓位重构计划](architecture/DYNAMIC_TARGET_WEIGHT_REFACTOR_PLAN_2026-09-15.md) - `IMPLEMENTING / CLI CURVE + ASSESS, WEB CURVE`：已实施绝对权重、无槽位编译、逐日 runner、共享 broker 的 T+1/买入预算与实际账本 `assess`；执行日 PIT 资格变化、受阻卖出恢复、方向性涨跌停和现金缩量均有账本回归。标准 CLI 支持 `curve/assess`，checked-in Web reference 仍仅 `curve`，风险覆盖和其他未适配组合能力仍明确拒绝。
 
 ### 开发指南
 - **`docs/guides/VERIFICATION_GUIDE.md`** - 验证指南：决策树、门禁类型、验证级别
@@ -44,10 +45,10 @@ Last verified: 2026-09-11
 ### 架构与验证
 - `docs/agent/CODEX_ONLY_WORKFLOW.md` - Codex 单策略生产、参数圆整、promotion、campaign 和 sealed holdout 的当前工作流。
 - `docs/CHANGE_RECIPES.md` - 按变更面选择本地最小验证和 CI/full gate 的路由表；机器规则见 `config/change-impact.json`。
-- **`docs/architecture/MODULE_OWNERSHIP.md`** - 主体与日线/Web/因子的实际入口、公共合同、因子作者服务注入、五种引擎差异和导入边界
+- **`docs/architecture/MODULE_OWNERSHIP.md`** - 主体与日线/Web/因子的实际入口、公共合同、因子作者服务注入、六种引擎差异和导入边界
 - `config/module_inventory.json` - 机器可读的模块状态、owner、消费者、测试、策略/工具/测试数量和质量来源清单。
 - `tools/audit_module_inventory.py` - 校验 inventory 与当前工作区源码、策略 descriptor、测试树和覆盖率 manifest 一致。
-- `tools/audit_web_strategy_drift.py` - 统计 27 个 Web 策略与 canonical 源的 hash、逻辑相似度和漂移状态；不自动合并源码。
+- `tools/audit_web_strategy_drift.py` - 统计 27 个信号型 Web 策略与 canonical 源的 hash、逻辑相似度和漂移状态；动态 target-weight reference 由独立 curve 合同覆盖，不自动合并源码。
 - `tools/audit_dependency_graph.py` - 检查活动产品源码的本地 import graph，禁止新增依赖环。
 - `tools/test_run_metrics.py` - 从 JUnit XML 生成测试耗时、失败定位、慢测试和多次运行波动率指标。
 - `tools/public_surface_metrics.py` - 静态统计公共 CLI、Web route 声明、facade 和 compatibility surface。
@@ -60,6 +61,7 @@ Last verified: 2026-09-11
 - `docs/paper_submission/research_snapshot_release.md` - 已评价 V1 软件快照的历史边界、候选轨迹、发布身份和归档证据；快照构建与审计命令只适用于对应的不可变 release。
 - `docs/paper_submission/independent_reproduction_protocol.md` - 绑定历史 release 的独立第三方复现协议；当前 checkout 不再提供其中的论文实验、D4 或 panel-native benchmark runner。
 - `docs/paper_submission/ESWA_EXECUTABLE_PROTOCOL.md` - 当前维护的 ESWA V4 可执行实验层；提供 formal/pilot protocol、matched-budget runner、trajectory logging、结果提取和 OOS freeze 入口。
+- `docs/paper_submission/CAS_Q2_RESEARCH_PLAN_V3.md` - 中科院二区研究当前设计：缩减质量主终点、隐藏规格修复关键次终点、现代依赖强基线、三种预算、自然错误 pilot、盲态扩样与第 4 周决策；尚未实现或产生正式结果。执行交接见 `docs/paper_submission/CAS_Q2_EXECUTION_BRIEF_V3.md`；V2 计划及交接保留作历史对照。
 - `docs/chinese_journal_submission/README.md` - 不绑定具体刊物模板的中文期刊备选投稿包；定位为 Codex 辅助规则策略开发的专用迭代工程系统，包含中英文摘要、六任务 28 候选与六次封存结果、162 样本窄基线、中文独立第三方复现协议、经逐页审计的 A4 Word 主稿、7 张表、4 幅正文中文图、完整 V1 快照边界和投稿前信息清单。
 - `docs/PRODUCT_BOUNDARY.md` - 产品保留面、排除面、Web 可信管理员威胁模型和防回潮规则。
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前架构、panel/single/fixed-rebalance 唯一执行合同、
@@ -113,6 +115,12 @@ AkShare 在线读取（包括板块指数），因此 token-free 不等于完全
 提前使用收盘卖出资金。成交价只允许 `open` 或 `close`，避免用 `high/low`
 或同日收盘结果反推同日订单数量。
 
+`target_weight` 是不同于 `fixed_rebalance` 的策略驱动动态路径：策略在收盘后用实际账户生成绝对目标，
+引擎在下一官方交易日开盘按 T+1 执行。标准 V1 session/CLI 只支持 `portfolio.engine=target_weight` 下的
+`run_mode=curve/assess`，不使用 TopN/槽位信号元数据；目标、意图、实际成交和实际持仓分别发布，`assess`
+从实际 fills 和窗口末实际标记构建交易段摘要。checked-in Web reference 仍仅 `curve`。作者入口、完整限制和
+可执行 reference 见 `strategies/API.md` 与 `docs/architecture/DYNAMIC_TARGET_WEIGHT_REFACTOR_PLAN_2026-09-15.md`。
+
 共享 V1 输出根在一次会话的清理、回测、诊断和 generation 发布期间由进程锁
 串行保护；等待超时可通过 `BACKTEST_OUTPUT_LOCK_TIMEOUT_SEC` 调整。
 
@@ -136,7 +144,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 ## 分类索引
 
 ### 架构与模块
-- `docs/architecture/README.md` - 当前架构、唯一活动代码计划、维护性债务和长期约束。
+- `docs/architecture/README.md` - 当前架构、待实施能力与正式验收计划、维护性债务和长期约束。
 - **`docs/architecture/MODULE_OWNERSHIP.md`** - 模块所有权表：模块 → 所有者 → API → 消费者
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前架构、唯一执行合同、模式 owner
 - `docs/architecture/DIAGRAMS.md` - 项目分层架构图与核心函数调用关系图
@@ -151,6 +159,8 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `docs/validation/long_window.md` - 长窗口 profile、budget、nightly 验证
 
 ### 策略开发
+- `docs/FACTOR_RESEARCH_QUICKSTART.md` - 八个因子模板、配置绑定、CLI 评价与报告命令；分层、暴露、衰减统计和静态股票池边界。
+- `factor_runtime/README.md` - 因子计算与评价合同、分组加权中性化、分层/衰减分析、完整产物读取、只读资源接口和比较诊断。
 - **`docs/strategy_development/README.md`** - 策略开发指南：Profile 选择、工作流程、示例
 - `strategies/API.md` - 策略作者唯一公共 API、能力清单、参数圆整规则
 - `strategies/templates/README.md` - 模板角色、阅读顺序和完整 showcase 入口

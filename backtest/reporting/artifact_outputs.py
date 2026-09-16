@@ -7,13 +7,15 @@ from typing import Any
 
 import pandas as pd
 
-from core.artifact_schema import MARKET_STATE_SCHEMA_VERSION, artifact_schema_fields
+from core.artifact_schema import ARTIFACT_SCHEMA_VERSION, MARKET_STATE_SCHEMA_VERSION, artifact_schema_fields
+from core.exceptions import DataValidationError
 from core.logging import log_info
 
 from backtest.artifacts.generation import ArtifactSource
-from backtest.decisions import SignalDecisionArtifacts
+from backtest.artifacts.keys import TARGET_WEIGHT_PROGRAM
+from backtest.decisions import SignalDecisionArtifacts, TargetWeightProgramArtifacts
 from backtest.pipeline_result import TradeSegmentsBuildResult
-from backtest.result import AssessPayload, CurvePayload, RunResult, SinglePayload
+from backtest.result import AssessPayload, CurvePayload, RunResult, SinglePayload, TargetWeightExecutionArtifacts
 
 from .benchmark import build_benchmark_curves_from_net_value_payload
 from .market_state import compute_market_state_from_net_value_payload, summarize_market_state_payload
@@ -240,6 +242,30 @@ def _ordered_unique_sources(sources: list[ArtifactSource]) -> tuple[ArtifactSour
     return tuple(by_path[key] for key in sorted(by_path, key=str.casefold))
 
 
+def _write_target_weight_program(
+    *,
+    cfg,
+    payload: CurvePayload | AssessPayload,
+) -> ArtifactSource:
+    program = payload.decision_artifacts
+    execution = payload.execution
+    if not isinstance(program, TargetWeightProgramArtifacts) or not isinstance(execution, TargetWeightExecutionArtifacts):
+        raise DataValidationError("target_weight program artifacts require target_weight execution")
+    if not isinstance(program.targets_df, pd.DataFrame) or not program.targets_df.equals(execution.targets_df):
+        raise DataValidationError("target_weight decision and execution targets disagree")
+    path = Path(cfg.paths.signal_data) / "target_weight_program.json"
+    output = {
+        **artifact_schema_fields(TARGET_WEIGHT_PROGRAM, ARTIFACT_SCHEMA_VERSION),
+        "plan_hash": program.plan_hash,
+        "portfolio_policy": dict(program.portfolio_policy),
+        "targets_path": "net_value_unique_date/portfolio_targets.csv",
+    }
+    text = json.dumps(output, ensure_ascii=True, sort_keys=True, indent=2, allow_nan=False)
+    _ensure_parent(path)
+    path.write_text(text + "\n", encoding="utf-8")
+    return ArtifactSource(path=path, relative_path="signal_data/target_weight_program.json", catalog_key=TARGET_WEIGHT_PROGRAM)
+
+
 def write_run_result_outputs(*, cfg, result: RunResult) -> tuple[ArtifactSource, ...]:
     if not isinstance(result, RunResult):
         return ()
@@ -250,6 +276,8 @@ def write_run_result_outputs(*, cfg, result: RunResult) -> tuple[ArtifactSource,
         if isinstance(signals, SignalDecisionArtifacts):
             written.extend(_write_signal_artifacts(cfg=cfg, signals=signals))
             written.extend(_write_topn_segments(cfg=cfg, segments=signals.topn_segments))
+        elif isinstance(signals, TargetWeightProgramArtifacts):
+            written.append(_write_target_weight_program(cfg=cfg, payload=payload))
         written.extend(write_execution_outputs(cfg=cfg, execution=payload.execution))
     if isinstance(payload, CurvePayload):
         market_state_source = _write_market_state(cfg=cfg, equity_curve=payload.equity_curve)

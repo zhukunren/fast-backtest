@@ -50,6 +50,9 @@ class EngineId(str, Enum):
     FIXED_REBALANCE = "fixed_rebalance"
     """Target weight rebalancing preset"""
 
+    TARGET_WEIGHT = "target_weight"
+    """Strategy-driven target weight preset with an execution ledger"""
+
 
 __all__ = [
     "RunMode",

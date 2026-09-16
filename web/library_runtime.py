@@ -26,10 +26,19 @@ from web.log_service import log_event
 from web.run_config import build_library_run_overrides
 from web.run_result_payloads import apply_duration, build_library_run_result
 from web.task_states import BACKTEST_PROGRESS
+from web.task_coordinator import TaskOwnershipError
+from web.task_lease import current_task_lease
 from web.library_runtime_batch import start_library_backtest_batch
 
 
 _progress_state = BACKTEST_PROGRESS
+
+
+def _publish_with_task_lease(action):
+    """Publish only while the batch worker still owns its SQLite lease."""
+
+    lease = current_task_lease()
+    return action() if lease is None else lease.publish(action)
 
 
 def _build_failure_cache_meta(
@@ -96,13 +105,17 @@ def _publish_failure_state(
             strategy_dir=strategy_dir,
             source_path=source_path,
         )
-        library_cache_publication._write_failure_cache(
-            name,
-            module=module,
-            status="failed",
-            error=message,
-            meta=failure_meta,
+        _publish_with_task_lease(
+            lambda: library_cache_publication._write_failure_cache(
+                name,
+                module=module,
+                status="failed",
+                error=message,
+                meta=failure_meta,
+            )
         )
+    except TaskOwnershipError:
+        raise
     except Exception as cache_exc:
         log_event(
             "ERROR",
@@ -240,13 +253,17 @@ def _run_single(
     ) -> str:
         message = str(error or "回测失败")
         try:
-            library_cache_publication._write_failure_cache(
-                name,
-                module=module,
-                status=status,
-                error=message,
-                meta=_failure_meta_base(initial_meta),
+            _publish_with_task_lease(
+                lambda: library_cache_publication._write_failure_cache(
+                    name,
+                    module=module,
+                    status=status,
+                    error=message,
+                    meta=_failure_meta_base(initial_meta),
+                )
             )
+        except TaskOwnershipError:
+            raise
         except Exception as cache_exc:
             log_event(
                 "ERROR",
@@ -393,20 +410,27 @@ def _run_single(
                 date_overrides=date_overrides,
                 run_result=execution.run_result,
             )
-            library_cache_publication._publish_cache(
-                execution.run_result,
-                meta,
-                strategy_dir,
-            )
             outcome_context = getattr(
                 getattr(execution, "outcome", None),
                 "ctx",
                 None,
             )
-            library_cache_publication._persist_library_outputs(
-                execution.run_result,
-                getattr(outcome_context, "cfg", None),
+            output_cfg = getattr(outcome_context, "cfg", None)
+            _publish_with_task_lease(
+                lambda: (
+                    library_cache_publication._persist_library_outputs(
+                        execution.run_result,
+                        output_cfg,
+                    ),
+                    library_cache_publication._publish_cache(
+                        execution.run_result,
+                        meta,
+                        strategy_dir,
+                    ),
+                )
             )
+    except TaskOwnershipError:
+        raise
     except Exception as exc:
         result["status"] = "failed"
         result["error"] = _record_failure(status="failed", error=str(exc))

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "inventory_date": "2026-09-06",
+  "inventory_date": "2026-09-16",
   "status_values": [
     "core",
     "optional",
@@ -37,8 +37,8 @@
       "status": "core",
       "owner": "backtest",
       "consumers": ["app", "strategies.api"],
-      "tests": ["tests/test_run_modes.py", "tests/test_broker_execution_accounting_edges.py", "tests/test_panel_native_contracts.py"],
-      "notes": "Panel-native decisions, execution engines, accounting, evaluation, reporting, and artifacts."
+      "tests": ["tests/test_run_modes.py", "tests/test_broker_execution_accounting_edges.py", "tests/test_broker_dynamic_settlement.py", "tests/test_panel_native_contracts.py", "tests/test_dynamic_target_weight_plan.py", "tests/test_dynamic_target_runner.py", "tests/test_dynamic_target_cli.py"],
+      "notes": "Panel-native decisions, execution engines, accounting, evaluation, reporting, and artifacts. The registered target_weight preset runs descriptor-owned dynamic panel programs through the standard curve/assess session/CLI path, with target, intent, fill, position, daily-account, and program artifacts. Assess reconstructs actual-ledger trade segments from fills plus final marks for open inventory; both modes are restricted to the documented after_close/next_open T+1 contract."
     },
     {
       "id": "v1.configuration",
@@ -100,8 +100,8 @@
       "status": "core",
       "owner": "strategies.api and descriptor",
       "consumers": ["app", "backtest", "strategy_library", "web", "tools/codex_strategy.py"],
-      "tests": ["tests/test_strategy_authoring.py", "tests/test_strategy_template_contract.py", "tests/test_strategy_validation_service.py", "tests/test_retired_panel_paths.py"],
-      "notes": "The only public strategy authoring contract and its static/runtime validation."
+      "tests": ["tests/test_strategy_authoring.py", "tests/test_strategy_template_contract.py", "tests/test_strategy_validation_service.py", "tests/test_retired_panel_paths.py", "tests/test_dynamic_target_weight_plan.py", "tests/test_dynamic_target_weights.py"],
+      "notes": "The only public strategy authoring contract and its static/runtime validation. ResolvedPortfolioPolicy and allocate_target_weights are public absolute-weight authoring helpers; dynamic plans compile without signal or slot metadata and run only through the documented target_weight curve/assess contract."
     },
     {
       "id": "v1.strategy_implementations",
@@ -119,7 +119,7 @@
       "owner": "web catalog strategy owners",
       "consumers": ["web/library_runtime.py", "web/library_metadata.py", "web/server.py"],
       "tests": ["tests/test_strategy_panel_contract_inventory.py", "web/tests/test_strategy_library_catalog.py", "web/tests/test_library_runtime_contracts.py"],
-      "notes": "Directory-owned Web strategy sources and configurations resolved through the Web catalog contract."
+      "notes": "Directory-owned Web strategy sources and configurations resolved through the Web catalog contract. The direct-class metric counts 27 signal owners; the catalog additionally contains one controlled curve-only target_weight adapter whose canonical source is counted under strategy_library."
     },
     {
       "id": "research.eswa",
@@ -225,16 +225,16 @@
       "internal_modules": 56
     },
     "strategies": {
-      "loaded_owners": 75,
-      "panel": 73,
+      "loaded_owners": 77,
+      "panel": 75,
       "single": 1,
       "fixed_rebalance": 1,
       "web_owners": 27
     },
     "tests": {
-      "python_files": 340,
-      "root_tests": 301,
-      "web_tests": 39
+      "python_files": 352,
+      "root_tests": 311,
+      "web_tests": 41
     }
   },
   "public_surface_metrics": {

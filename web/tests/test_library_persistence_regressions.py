@@ -451,6 +451,57 @@ def test_run_single_persists_library_outputs_when_artifacts_exist(tmp_path, monk
     assert captured["cfg"] is cfg
 
 
+def test_run_single_does_not_publish_success_cache_when_output_persistence_fails(tmp_path, monkeypatch):
+    library_root = tmp_path / "strategy_library"
+    strategy_dir = library_root / "demo"
+    strategy_dir.mkdir(parents=True, exist_ok=True)
+    (strategy_dir / "strategy.py").write_text("STRATEGY_META = {}\n", encoding="utf-8")
+    (strategy_dir / "config.ini").write_text(
+        "[strategy]\nmodule = strategy.py\n",
+        encoding="utf-8",
+    )
+    fake_result = curve_result(
+        equity_curve=pd.DataFrame({"sum_net_value": [1.0]}),
+        duration_sec=1.0,
+    )
+    published: list[object] = []
+    failures: list[str] = []
+
+    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    monkeypatch.setattr(library, "get_config", lambda reload=True: object())
+    monkeypatch.setattr(library, "_resolve_latest_backtest_end_time", lambda start_time: "20240131")
+    monkeypatch.setattr(library, "build_library_run_overrides", lambda *args, **kwargs: {})
+    monkeypatch.setattr(
+        library,
+        "execute_web_backtest",
+        lambda **kwargs: SimpleNamespace(
+            status="completed",
+            error=None,
+            meta={},
+            run_result=fake_result,
+            outcome=SimpleNamespace(ctx=SimpleNamespace(cfg=SimpleNamespace(paths=SimpleNamespace()))),
+        ),
+    )
+    monkeypatch.setattr(
+        library,
+        "_persist_library_outputs",
+        lambda *args, **kwargs: (_ for _ in ()).throw(OSError("disk unavailable")),
+    )
+    monkeypatch.setattr(library, "_publish_cache", lambda *args, **kwargs: published.append(args))
+    monkeypatch.setattr(
+        library_cache_publication,
+        "_write_failure_cache",
+        lambda _name, **kwargs: failures.append(str(kwargs["error"])),
+    )
+
+    result = library._run_single("demo")
+
+    assert result["status"] == "failed"
+    assert "disk unavailable" in str(result["error"])
+    assert published == []
+    assert failures == ["disk unavailable"]
+
+
 def test_persist_library_outputs_writes_broker_fill_files(tmp_path):
     fills_df = pd.DataFrame([
         {
@@ -489,6 +540,8 @@ def test_persist_library_outputs_writes_broker_fill_files(tmp_path):
         portfolio=SimpleNamespace(engine="broker"),
         paths=SimpleNamespace(
             signal_data=tmp_path / "signal_data",
+            stock_data=tmp_path / "stock_data",
+            trade_data=tmp_path / "trade_data",
             return_date=tmp_path / "return_date",
             return_date_with_returns=tmp_path / "return_date_with_returns",
             net_value_unique_date=tmp_path / "net_value_unique_date",

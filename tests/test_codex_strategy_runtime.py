@@ -135,6 +135,47 @@ def test_capabilities_supports_registry_text_and_single_json(monkeypatch, capsys
     assert available["available_only"] is True
 
 
+def test_capabilities_forwards_dynamic_engine_context(monkeypatch, capsys) -> None:
+    calls: list[dict[str, object]] = []
+
+    def _payload(capability_id=None, **kwargs):
+        calls.append({"capability_id": capability_id, **kwargs})
+        return {
+            "id": capability_id,
+            "runtime": {"id": "v1", "status": "available", "missing_capabilities": []},
+        }
+
+    monkeypatch.setattr(
+        codex_strategy,
+        "_authoring_api",
+        lambda: SimpleNamespace(STANDARD_RUNTIME_ID="v1", capability_payload=_payload),
+    )
+
+    rc = codex_strategy.main(
+        [
+            "capabilities",
+            "--id",
+            "target_weight_decision",
+            "--portfolio-engine",
+            "target_weight",
+            "--run-mode",
+            "curve",
+            "--json",
+        ]
+    )
+
+    assert rc == 0
+    assert json.loads(capsys.readouterr().out)["runtime"]["status"] == "available"
+    assert calls == [
+        {
+            "capability_id": "target_weight_decision",
+            "runtime_id": "v1",
+            "portfolio_engine": "target_weight",
+            "run_mode": "curve",
+        }
+    ]
+
+
 def test_fields_supports_alias_lookup_and_safe_configured_payload(monkeypatch, capsys) -> None:
     from strategies.authoring.fields import StrategyField
 
@@ -280,6 +321,53 @@ def test_scaffold_passes_optional_capability_exclusions(monkeypatch, capsys) -> 
     assert captured["excluded_capabilities"] == ("panel_signals",)
     assert captured["runtime_id"] == "v1"
     assert "excluded_capabilities=panel_signals" in capsys.readouterr().out
+
+
+def test_scaffold_forwards_dynamic_engine_context(monkeypatch, capsys) -> None:
+    captured: dict[str, object] = {}
+
+    def _scaffold_strategy(**kwargs):
+        captured.update(kwargs)
+        return {
+            "status": "created",
+            "path": "D:/repo/strategy_library/generated/dynamic.py",
+            "module": "strategy_library.generated.dynamic",
+            "manifest": {
+                "profile": "panel",
+                "capabilities": ["target_weight_decision"],
+                "runtime_unavailable_capabilities": {},
+            },
+        }
+
+    monkeypatch.setattr(
+        codex_strategy,
+        "_authoring_api",
+        lambda: SimpleNamespace(
+            STANDARD_RUNTIME_ID="v1",
+            scaffold_strategy=_scaffold_strategy,
+        ),
+    )
+
+    rc = codex_strategy.main(
+        [
+            "scaffold",
+            "--name",
+            "dynamic",
+            "--profile",
+            "panel",
+            "--capability",
+            "target_weight_decision",
+            "--portfolio-engine",
+            "target_weight",
+            "--run-mode",
+            "curve",
+        ]
+    )
+
+    assert rc == 0
+    assert captured["portfolio_engine"] == "target_weight"
+    assert captured["run_mode"] == "curve"
+    assert "resolved_capabilities=target_weight_decision" in capsys.readouterr().out
 
 
 def test_scaffold_json_reports_resolved_manifest(monkeypatch, capsys) -> None:
@@ -577,6 +665,76 @@ def test_codex_strategy_preserves_trusted_environment_and_arguments(monkeypatch,
     assert args.count("--json-out") == 1
     assert Path(args[args.index("--json-out") + 1]) == output_root / "summary-copy.json"
     assert "--skip-static-check" in args
+
+
+def test_codex_strategy_forwards_target_weight_curve_flag(monkeypatch, tmp_path) -> None:
+    captured: dict[str, object] = {}
+
+    def fake_run_worker(*, entrypoint, args, output_root, timeout_sec):
+        captured.update(
+            {
+                "entrypoint": entrypoint,
+                "args": list(args),
+                "output_root": output_root,
+                "timeout_sec": timeout_sec,
+            }
+        )
+        return 0
+
+    monkeypatch.setattr(codex_strategy, "_run_worker", fake_run_worker)
+    monkeypatch.setattr(codex_strategy, "ROOT", tmp_path)
+    output_root = tmp_path / "output" / "dynamic"
+
+    rc = codex_strategy.main(
+        [
+            "backtest",
+            "--module", "strategy_library.generated.target_weight_reference",
+            "--start-time", "20250102",
+            "--end-time", "20250331",
+            "--target-weight-curve",
+            "--override", "portfolio.max_single_position_pct=0.3",
+            "--output-dir", str(output_root),
+        ]
+    )
+
+    assert rc == 0
+    assert captured["entrypoint"] == "backtest"
+    assert "--target-weight-curve" in captured["args"]
+    assert captured["args"].count("--override") == 1
+
+
+def test_codex_strategy_forwards_target_weight_assess_flag(monkeypatch, tmp_path) -> None:
+    captured: dict[str, object] = {}
+
+    def fake_run_worker(*, entrypoint, args, output_root, timeout_sec):
+        captured.update(
+            {
+                "entrypoint": entrypoint,
+                "args": list(args),
+                "output_root": output_root,
+                "timeout_sec": timeout_sec,
+            }
+        )
+        return 0
+
+    monkeypatch.setattr(codex_strategy, "_run_worker", fake_run_worker)
+    monkeypatch.setattr(codex_strategy, "ROOT", tmp_path)
+    output_root = tmp_path / "output" / "dynamic-assess"
+
+    rc = codex_strategy.main(
+        [
+            "backtest",
+            "--module", "strategy_library.generated.target_weight_reference",
+            "--start-time", "20250102",
+            "--end-time", "20250331",
+            "--target-weight-assess",
+            "--output-dir", str(output_root),
+        ]
+    )
+
+    assert rc == 0
+    assert captured["entrypoint"] == "backtest"
+    assert "--target-weight-assess" in captured["args"]
 
 
 def test_codex_strategy_rejects_broad_output_roots_and_ambiguous_options(monkeypatch, tmp_path) -> None:

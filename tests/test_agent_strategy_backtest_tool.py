@@ -65,6 +65,106 @@ def _patch_roots(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr(agent_strategy_backtest, "DEFAULT_OUTPUT_ROOT", tmp_path / "output" / "agent_strategy_runs")
 
 
+def test_dynamic_target_weight_requests_full_execution_artifacts() -> None:
+    assert agent_strategy_backtest._dynamic_execution_artifact_policy(
+        {"portfolio.engine": "target_weight"}
+    ) == "full"
+    assert agent_strategy_backtest._dynamic_execution_artifact_policy(
+        {"portfolio.engine": "TARGET_WEIGHT"}
+    ) == "full"
+    assert agent_strategy_backtest._dynamic_execution_artifact_policy(
+        {"portfolio.engine": "broker"}
+    ) is None
+
+
+def test_target_weight_curve_overrides_lock_the_supported_execution_contract() -> None:
+    overrides = agent_strategy_backtest.target_weight_curve_overrides(
+        {"portfolio.max_single_position_pct": 0.3}
+    )
+
+    assert overrides["portfolio.engine"] == "target_weight"
+    assert overrides["run.run_mode"] == "curve"
+    assert overrides["run.signal_available_at"] == "after_close"
+    assert overrides["run.exec_buy_timing"] == "next_open"
+    assert overrides["run.exec_sell_timing"] == "next_open"
+    assert overrides["run.exec_shift_t1"] is True
+    assert overrides["trade_constraints.enable_volume_limit"] is False
+    assert overrides["portfolio.max_single_position_pct"] == 0.3
+
+    with pytest.raises(ValueError, match="conflicts with --override"):
+        agent_strategy_backtest.target_weight_curve_overrides(
+            {"run.exec_sell_timing": "signal_close"}
+        )
+
+
+def test_target_weight_assess_overrides_lock_the_same_execution_contract() -> None:
+    overrides = agent_strategy_backtest.target_weight_assess_overrides(
+        {"portfolio.max_single_position_pct": 0.3}
+    )
+
+    assert overrides["portfolio.engine"] == "target_weight"
+    assert overrides["run.run_mode"] == "assess"
+    assert overrides["run.signal_available_at"] == "after_close"
+    assert overrides["run.exec_buy_timing"] == "next_open"
+    assert overrides["run.exec_sell_timing"] == "next_open"
+    assert overrides["run.exec_shift_t1"] is True
+    assert overrides["trade_constraints.enable_volume_limit"] is False
+    with pytest.raises(ValueError, match="target_weight run_mode"):
+        agent_strategy_backtest.target_weight_execution_overrides(run_mode="single")
+
+
+def test_agent_cli_forwards_target_weight_curve_contract(monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    captured: dict[str, object] = {}
+
+    def fake_run(**kwargs):
+        captured.update(kwargs)
+        return {"ok": True, "status": "completed"}
+
+    monkeypatch.setattr(agent_strategy_backtest, "run_agent_strategy_backtest", fake_run)
+
+    rc = agent_strategy_backtest.main(
+        [
+            "--module", "strategy_library.generated.target_weight_reference",
+            "--start-time", "20250102",
+            "--end-time", "20250331",
+            "--target-weight-curve",
+            "--override", "portfolio.max_single_position_pct=0.3",
+        ]
+    )
+
+    assert rc == 0
+    assert json.loads(capsys.readouterr().out)["ok"] is True
+    overrides = captured["extra_overrides"]
+    assert overrides["portfolio.engine"] == "target_weight"
+    assert overrides["run.run_mode"] == "curve"
+    assert overrides["portfolio.max_single_position_pct"] == 0.3
+
+
+def test_agent_cli_forwards_target_weight_assess_contract(monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    captured: dict[str, object] = {}
+
+    def fake_run(**kwargs):
+        captured.update(kwargs)
+        return {"ok": True, "status": "completed"}
+
+    monkeypatch.setattr(agent_strategy_backtest, "run_agent_strategy_backtest", fake_run)
+
+    rc = agent_strategy_backtest.main(
+        [
+            "--module", "strategy_library.generated.target_weight_reference",
+            "--start-time", "20250102",
+            "--end-time", "20250331",
+            "--target-weight-assess",
+        ]
+    )
+
+    assert rc == 0
+    assert json.loads(capsys.readouterr().out)["ok"] is True
+    overrides = captured["extra_overrides"]
+    assert overrides["portfolio.engine"] == "target_weight"
+    assert overrides["run.run_mode"] == "assess"
+
+
 def _descriptor_for(strategy):
     from strategies.api import get_strategy_risk_config, get_strategy_spec
 

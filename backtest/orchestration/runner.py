@@ -75,7 +75,10 @@ class BacktestOrchestrator:
     def _validate_route(self) -> None:
         if self.mode not in {"single", "curve", "assess"}:
             raise DataValidationError(f"unsupported run mode: {self.mode!r}")
+        dynamic = bool(getattr(self.ctx.strategy_plan, "uses_target_weights", False))
         if self.mode == "single":
+            if dynamic or self.engine_id == "target_weight":
+                raise DataValidationError("target_weight strategy does not support single mode")
             strategy = self.ctx.strategy
             if self.ctx.spec is None or not callable(
                 getattr(strategy, "build_single_signals", None)
@@ -86,6 +89,12 @@ class BacktestOrchestrator:
             return
         registration = engine_registration(self.engine_id)
         self._engine_registration = registration
+        dynamic_engine = (
+            registration.decision_kind == "target_weight"
+            and registration.decision_source == "strategy"
+        )
+        if dynamic != dynamic_engine:
+            raise DataValidationError("strategy decision kind does not match portfolio engine")
         if self.mode not in registration.supported_modes:
             expected = "/".join(sorted(registration.supported_modes, key=str.casefold))
             raise DataValidationError(f"{self.engine_id} only supports {expected} mode")
@@ -93,7 +102,11 @@ class BacktestOrchestrator:
             raise DataValidationError("portfolio engine requires explicit risk policy")
         if registration.requires_strategy and self.ctx.spec is None:
             raise DataValidationError("signal portfolio engine requires explicit strategy spec")
-        if registration.requires_strategy:
+        if dynamic_engine:
+            from backtest.target_weight.decision import validate_target_weight_context
+
+            validate_target_weight_context(self.ctx)
+        elif registration.requires_strategy:
             validate_panel_signal_context(self.ctx)
 
     def run(self) -> RunResult:
@@ -113,7 +126,12 @@ class BacktestOrchestrator:
         if self.mode == "single":
             result = run_single(self)
         elif self._engine_registration.decision_kind == "target_weight":
-            result = run_fixed_rebalance(self)
+            if self._engine_registration.decision_source == "config":
+                result = run_fixed_rebalance(self)
+            else:
+                from .mode_runners import run_dynamic_target_weight
+
+                result = run_dynamic_target_weight(self)
         elif self.mode == "assess":
             result = run_assess(self)
         else:
@@ -298,6 +316,7 @@ class BacktestOrchestrator:
         if (
             self._engine_registration is not None
             and self._engine_registration.decision_kind == "target_weight"
+            and self._engine_registration.decision_source == "config"
         ):
             fixed_cfg = self.cfg.fixed_rebalance
             log_info(

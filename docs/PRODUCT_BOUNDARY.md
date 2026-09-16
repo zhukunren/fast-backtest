@@ -23,7 +23,7 @@ Last verified: 2026-09-08
   单独披露的高权限边界，不属于不可信代码执行能力。
 - 未经 loopback 限制或 `WEB_ADMIN_TOKEN` 鉴权的远程维护调用。
 - 外部 engine 注册、目录扫描、普通配置任意 import、package entry point 自动发现或 Web engine
-  注册接口；五个 V1 engine 只来自代码内冻结的 built-in registry。
+  注册接口；六个 V1 engine 只来自代码内冻结的 built-in registry。
 - 生成缓存、日志、构建产物和本地凭据的 Git 跟踪。
 - 第二套策略、回测或数据实现，以及与完整工作区平行的包、导出器、CI 或发布流程。
 
@@ -31,7 +31,7 @@ Last verified: 2026-09-08
 
 主体提供共享数据、数值、执行、结果与必要运行服务；A 股日线入口、Web、因子是独立业务。
 具体策略、因子公式、页面计算属于各业务；只共享具有真实消费者的同进程 API 与数据合同。
-实际模块归属、显式因子服务合同与五种引擎差异见 `docs/architecture/MODULE_OWNERSHIP.md`。
+实际模块归属、显式因子服务合同与六种引擎差异见 `docs/architecture/MODULE_OWNERSHIP.md`。
 可选 Web 因子模板 host 通过 `core.factor_authoring.FactorAuthoring` 显式注入服务；
 Web 不导入因子 authoring 实现，主体合同也不负责发现或加载业务实现。
 

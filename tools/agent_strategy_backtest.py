@@ -104,6 +104,64 @@ def parse_override_items(items: Sequence[str]) -> dict[str, Any]:
     return overrides
 
 
+_TARGET_WEIGHT_EXECUTION_OVERRIDES: dict[str, Any] = {
+    "portfolio.engine": "target_weight",
+    "portfolio.force_close_mode": "mark_to_market",
+    "portfolio.position_size_method": "equal",
+    "portfolio.enable_group_diversify": False,
+    "run.signal_available_at": "after_close",
+    "run.exec_buy_timing": "next_open",
+    "run.exec_sell_timing": "next_open",
+    "run.exec_shift_t1": True,
+    "run.exec_allow_intraday": False,
+    "run.exec_allow_after_hours_fixed_price_sell": False,
+    # Daily participation is not observable at the next official open.
+    "trade_constraints.enable_volume_limit": False,
+}
+
+
+def target_weight_execution_overrides(
+    *,
+    run_mode: str,
+    overrides: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Merge a supported dynamic execution contract without silent conflicts."""
+    mode = str(run_mode or "").strip().casefold()
+    if mode not in {"curve", "assess"}:
+        raise ValueError(f"target_weight run_mode must be curve or assess: {run_mode!r}")
+    expected_overrides = {
+        **_TARGET_WEIGHT_EXECUTION_OVERRIDES,
+        "run.run_mode": mode,
+    }
+    supplied = dict(overrides or {})
+    conflicts = sorted(
+        (
+            key
+            for key, expected in expected_overrides.items()
+            if key in supplied and supplied[key] != expected
+        ),
+        key=str.casefold,
+    )
+    if conflicts:
+        raise ValueError(
+            f"--target-weight-{mode} conflicts with --override values: "
+            f"{conflicts}"
+        )
+    return {**expected_overrides, **supplied}
+
+
+def target_weight_curve_overrides(
+    overrides: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    return target_weight_execution_overrides(run_mode="curve", overrides=overrides)
+
+
+def target_weight_assess_overrides(
+    overrides: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    return target_weight_execution_overrides(run_mode="assess", overrides=overrides)
+
+
 def _looks_like_path(raw: str) -> bool:
     return raw.endswith(".py") or "/" in raw or "\\" in raw
 
@@ -282,6 +340,25 @@ def _runtime_session_kwargs(
     return {"runtime_host": get_runtime_host()} if supports_host else {}
 
 
+def _runtime_accepts_keyword(function: object, name: str) -> bool:
+    """Return whether an injected session seam accepts one named keyword."""
+    try:
+        import inspect
+
+        parameters = inspect.signature(function).parameters
+    except (TypeError, ValueError):
+        return False
+    return name in parameters or any(
+        parameter.kind == parameter.VAR_KEYWORD
+        for parameter in parameters.values()
+    )
+
+
+def _dynamic_execution_artifact_policy(overrides: Mapping[str, Any]) -> str | None:
+    engine = str(overrides.get("portfolio.engine", "") or "").strip().casefold()
+    return "full" if engine == "target_weight" else None
+
+
 def _metrics_from_result(result: Any) -> dict[str, Any]:
     if result is None:
         return {}
@@ -331,6 +408,53 @@ def _metrics_from_result(result: Any) -> dict[str, Any]:
             for key in ("annualized_return", "sharpe", "sortino", "calmar", "turnover"):
                 base_metrics[key] = None
         return base_metrics
+    summary_df = getattr(payload, "summary_df", None)
+    if summary_df is not None and not bool(getattr(summary_df, "empty", True)):
+        request = getattr(result, "request", None)
+        row = summary_df.iloc[0]
+
+        def summary_number(name: str, default: float = 0.0) -> float:
+            try:
+                value = float(row.get(name, default))
+            except (AttributeError, TypeError, ValueError):
+                return float(default)
+            return value if value == value else float(default)
+
+        curve_metrics = None
+        try:
+            from backtest.result import compute_curve_metrics
+
+            curve_metrics = compute_curve_metrics(
+                getattr(getattr(payload, "execution", None), "equity_curve", None)
+            )
+        except Exception:
+            curve_metrics = None
+        final_net_value = (
+            getattr(curve_metrics, "final_net_value", None)
+            if curve_metrics is not None
+            else None
+        )
+        return {
+            "mode": getattr(request, "mode", ""),
+            "final_net_value": final_net_value,
+            "cum_return": (
+                None
+                if final_net_value is None
+                else float(final_net_value) - 1.0
+            ),
+            "max_drawdown": getattr(curve_metrics, "max_drawdown", None),
+            "signal_stock_count": getattr(request, "signal_stock_count", 0),
+            "duration_sec": getattr(result, "duration_sec", None),
+            "actual_segment_trade_count": int(summary_number("交易笔数")),
+            "actual_segment_avg_trade_return": summary_number("单笔平均收益率"),
+            "actual_segment_win_rate": summary_number("胜率"),
+            "stage_timings_sec": dict(getattr(result, "timings_sec", {}) or {}),
+            "annualized_return": None,
+            "sharpe": None,
+            "sortino": None,
+            "calmar": None,
+            "turnover": None,
+        }
     final_net_value = getattr(result, "final_net_value", None)
     cum_return = None if final_net_value is None else float(final_net_value) - 1.0
     stage_timings = {}
@@ -1071,6 +1195,16 @@ def _run_agent_strategy_backtest_once(
                 get_runtime_host=_load_runtime_host,
             )
         )
+        artifact_policy = _dynamic_execution_artifact_policy(overrides)
+        if artifact_policy is not None:
+            if not _runtime_accepts_keyword(
+                run_backtest_session_with_overrides,
+                "artifact_policy",
+            ):
+                raise RuntimeError(
+                    "target_weight requires a session entrypoint with artifact_policy support"
+                )
+            session_kwargs["artifact_policy"] = artifact_policy
         outcome = run_backtest_session_with_overrides(base_cfg, overrides, **session_kwargs)
     except Exception as exc:
         failure = _runtime_failure_details(_latest_runtime_meta(out_dir), fallback=exc)
@@ -1386,6 +1520,23 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--panel-source", default="parquet", choices=["parquet"])
     parser.add_argument("--panel-path", default="", help="Optional panel.path override.")
     parser.add_argument("--profile-timing", action="store_true", help="Enable stage timing in run config.")
+    target_weight_mode = parser.add_mutually_exclusive_group()
+    target_weight_mode.add_argument(
+        "--target-weight-curve",
+        action="store_true",
+        help=(
+            "Use the supported target_weight curve execution contract: after-close decisions, "
+            "next-open buy/sell, T+1, mark-to-market, and no daily-volume participation limit."
+        ),
+    )
+    target_weight_mode.add_argument(
+        "--target-weight-assess",
+        action="store_true",
+        help=(
+            "Use the supported target_weight assess contract with the same after-close, "
+            "next-open, T+1 execution and actual-ledger assessment."
+        ),
+    )
     parser.add_argument("--allow-outside-generated", action="store_true", help="Allow non-generated strategy paths.")
     static_profile = parser.add_mutually_exclusive_group()
     static_profile.add_argument(
@@ -1416,6 +1567,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         args = parser.parse_args(list(argv) if argv is not None else None)
         extra_overrides = parse_override_items(list(args.override or []))
+        if bool(args.target_weight_curve):
+            extra_overrides = target_weight_curve_overrides(extra_overrides)
+        elif bool(args.target_weight_assess):
+            extra_overrides = target_weight_assess_overrides(extra_overrides)
         min_slots = parse_min_slots(args.min_slots)
         output_dir = Path(args.output_dir) if str(args.output_dir or "").strip() else None
         payload = run_agent_strategy_backtest(

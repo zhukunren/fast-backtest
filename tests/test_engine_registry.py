@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_builtin_engine_registry_is_frozen_complete_and_deterministic() -> None:
-    assert ENGINE_IDS == ("legacy", "slot", "slot_broker", "broker", "fixed_rebalance")
+    assert ENGINE_IDS == ("legacy", "slot", "slot_broker", "broker", "fixed_rebalance", "target_weight")
     assert tuple(ENGINE_REGISTRY) == ENGINE_IDS
     assert [registration.engine_id for registration in ENGINE_REGISTRY.values()] == list(ENGINE_IDS)
     with pytest.raises(TypeError):
@@ -29,17 +29,19 @@ def test_builtin_engine_registry_is_frozen_complete_and_deterministic() -> None:
 
 def test_builtin_engine_capabilities_and_factory_identities_are_explicit() -> None:
     expected = {
-        "legacy": (1, {"curve", "assess"}, "signal", {"vectorized"}, True, "compose_legacy_preset"),
-        "slot": (1, {"curve", "assess"}, "signal", {"vectorized"}, True, "compose_slot_preset"),
-        "slot_broker": (1, {"curve", "assess"}, "signal", {"ledger"}, True, "compose_slot_broker_preset"),
-        "broker": (1, {"curve", "assess"}, "signal", {"ledger"}, True, "compose_broker_preset"),
-        "fixed_rebalance": (1, {"curve"}, "target_weight", {"rebalance"}, False, "compose_fixed_rebalance_preset"),
+        "legacy": (1, {"curve", "assess"}, "signal", "strategy", {"vectorized"}, True, "compose_legacy_preset"),
+        "slot": (1, {"curve", "assess"}, "signal", "strategy", {"vectorized"}, True, "compose_slot_preset"),
+        "slot_broker": (1, {"curve", "assess"}, "signal", "strategy", {"ledger"}, True, "compose_slot_broker_preset"),
+        "broker": (1, {"curve", "assess"}, "signal", "strategy", {"ledger"}, True, "compose_broker_preset"),
+        "fixed_rebalance": (1, {"curve"}, "target_weight", "config", {"rebalance"}, False, "compose_fixed_rebalance_preset"),
+        "target_weight": (1, {"curve", "assess"}, "target_weight", "strategy", {"ledger"}, True, "compose_target_weight_preset"),
     }
     actual = {
         engine_id: (
             registration.api_version,
             set(registration.supported_modes),
             registration.decision_kind,
+            registration.decision_source,
             set(registration.execution_kinds),
             registration.requires_strategy,
             registration.factory.__name__,
@@ -47,6 +49,9 @@ def test_builtin_engine_capabilities_and_factory_identities_are_explicit() -> No
         for engine_id, registration in ENGINE_REGISTRY.items()
     }
     assert actual == expected
+
+
+def test_builtin_engine_factories_match_registration() -> None:
     assert [compose_engine(engine_id).engine_id for engine_id in ENGINE_IDS] == list(ENGINE_IDS)
     with pytest.raises(DataValidationError, match="unsupported portfolio engine"):
         compose_engine("dynamic_plugin")
@@ -74,6 +79,7 @@ def test_engine_registry_rejects_duplicates_normalization_and_capability_drift()
         ({"api_version": 0}, "non-positive API version"),
         ({"factory": None}, "no callable factory"),
         ({"decision_kind": "orders"}, "invalid decision kind"),
+        ({"decision_source": "callback"}, "invalid decision source"),
         ({"execution_kinds": frozenset()}, "invalid execution kinds"),
         ({"requires_strategy": 1}, "invalid requires_strategy flag"),
     ],
@@ -94,6 +100,12 @@ def test_engine_registration_rejects_inconsistent_execution_capabilities() -> No
         )
     with pytest.raises(ValueError, match="inconsistent capabilities"):
         replace(ENGINE_REGISTRY["legacy"], requires_strategy=False)
+    with pytest.raises(ValueError, match="inconsistent capabilities"):
+        replace(ENGINE_REGISTRY["legacy"], decision_source="config", requires_strategy=False)
+    with pytest.raises(ValueError, match="inconsistent capabilities"):
+        replace(ENGINE_REGISTRY["target_weight"], supported_modes=frozenset({"curve"}))
+    with pytest.raises(ValueError, match="inconsistent execution kinds"):
+        replace(ENGINE_REGISTRY["target_weight"], execution_kinds=frozenset({"rebalance"}))
 
 
 def test_engine_registry_rejects_invalid_items_and_empty_input() -> None:
@@ -112,6 +124,7 @@ def test_compose_engine_rejects_factory_identity_mismatch(monkeypatch: pytest.Mo
         decision_kind="signal",
         execution_kinds=frozenset({"vectorized"}),
         requires_strategy=True,
+        decision_source="strategy",
     )
     import backtest.engines.registry as registry_module
 
@@ -130,6 +143,7 @@ print(json.dumps({
     'broker': 'backtest.engines.broker' in sys.modules,
     'rebalance': 'backtest.engines.rebalance' in sys.modules,
     'vectorized': 'backtest.engines.vectorized' in sys.modules,
+    'target_weight': 'backtest.engines.target_weight' in sys.modules,
 }))
 """
     completed = subprocess.run(
@@ -144,4 +158,5 @@ print(json.dumps({
         "broker": False,
         "rebalance": False,
         "vectorized": False,
+        "target_weight": False,
     }

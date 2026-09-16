@@ -44,6 +44,8 @@ def _active_web_panel_modules() -> tuple[str, ...]:
             inline_comment_prefixes=("#", ";"),
         )
         parser.read(config_path, encoding="utf-8")
+        if parser.get("portfolio", "engine", fallback="slot_broker").strip().casefold() == "target_weight":
+            continue
         configured_module = parser.get("strategy", "module", fallback="").strip()
         if configured_module.startswith("strategy_library."):
             modules.append(configured_module)

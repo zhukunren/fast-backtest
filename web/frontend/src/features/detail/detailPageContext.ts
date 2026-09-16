@@ -148,6 +148,7 @@ export interface DetailPageContext {
   effectiveHoldingsView: HoldingsCurrentView
   holdingsViewOptions: Array<{ value: HoldingsCurrentView; label: string }>
   showHoldingsViewToggle: boolean
+  showHoldingsSlotFilter: boolean
   showHoldingsHistory: boolean
   showHoldingsExport: boolean
   focusDate: string
@@ -173,6 +174,12 @@ export interface DetailPageContext {
   holdingsHeatmapSummary: string
   flattenedHoldings: Array<{ trade_date: string; position_ratio: number }> | null
   holdingHistoryColumns: DetailTableColumn[]
+  isDynamicTargetWeight: boolean
+  dynamicPortfolioNote: string
+  dynamicPortfolioCashCards: DetailMetricCell[]
+  dynamicPortfolioRows: TableRow[]
+  dynamicPortfolioColumns: DetailTableColumn[]
+  dynamicPortfolioReasons: string[]
 
   reviewMetricCards: DetailMetricCell[]
   reviewStockRows: TableRow[]

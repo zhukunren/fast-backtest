@@ -17,7 +17,7 @@ from web.strategy_admin_service import (
     install_uploaded_strategy,
     rename_strategy,
 )
-from web.task_gate import reject_maintenance_submission_if_busy
+from web.task_gate import exclusive_maintenance_task, reject_maintenance_submission_if_busy
 
 
 admin_api = Blueprint("admin_api", __name__, url_prefix="/api/admin")
@@ -46,10 +46,8 @@ def task_status():
 
 
 @admin_api.post("/strategies/upload")
+@exclusive_maintenance_task("strategy_upload")
 def strategy_upload():
-    busy_response = reject_maintenance_submission_if_busy()
-    if busy_response is not None:
-        return busy_response
     try:
         payload = install_uploaded_strategy(request.files.get("file"), request.form)
     except MaintenanceRequestError as exc:
@@ -67,10 +65,8 @@ def strategy_upload():
 
 
 @admin_api.delete("/strategies/<name>")
+@exclusive_maintenance_task("strategy_delete")
 def strategy_delete(name: str):
-    busy_response = reject_maintenance_submission_if_busy()
-    if busy_response is not None:
-        return busy_response
     try:
         payload = delete_strategy(name)
     except MaintenanceRequestError as exc:
@@ -89,10 +85,8 @@ def strategy_delete(name: str):
 
 
 @admin_api.patch("/strategies/<name>")
+@exclusive_maintenance_task("strategy_rename")
 def strategy_rename(name: str):
-    busy_response = reject_maintenance_submission_if_busy()
-    if busy_response is not None:
-        return busy_response
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify({"error": "payload must be a JSON object"}), 400

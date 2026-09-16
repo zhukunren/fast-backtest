@@ -69,7 +69,7 @@ builder，否则会重复计算、覆盖输入列，或改变结果所有权。
 
 ## 一个执行合同
 
-`curve` / `assess` 始终使用完整 panel 的同一条执行链：
+普通 TopN `curve` / `assess` 使用完整 panel 的执行链：
 
 ```text
 sealed PricePanel
@@ -115,15 +115,24 @@ panel 策略应显式声明 `STRATEGY_META["feature_scope"]`：
 - `use_index_timing`、`use_board_timing`、`require_board_member` 只影响新买入；板块 timing 仍需显式
   `board_index_codes`，现有持仓由引擎管理。
 - `risk_control` 是引擎级新仓位缩放；策略不要实现现金、持仓或净值状态。
-- PIT/reference、position policy、portfolio construction 和 target weights 的合同已存在，但当前标准
-  V1 session 对相应执行能力 fail closed；不要在可执行 showcase 中伪装为已接通。
+- 动态目标权重是受限的独立路径：`execution_mode="panel"` +
+  `portfolio_construction.mode="target_weight"`，只提供 `compute_features`，不提供信号、`sort_spec` 或
+  TopN 槽位 metadata。它可由 `portfolio.engine=target_weight` 的 `curve` 或 `assess` runner 执行，并固定
+  close decision、next-open execution 和 T+1。`curve` 投影账户曲线；`assess` 用实际 broker fills 和标记
+  账户账本生成交易段评估。
+- PIT/reference、position policy、risk overlays、择时/板块、grouping 和其余 portfolio
+  construction/engine 组合仍 fail closed；`target_weight` 的 `curve` / `assess` 是这里唯一的动态例外。
+  不要在可执行 showcase 中伪装为已接通。
 
 ## Agent 工作流
 
 1. 读取本页、`FRAMEWORK_CAPABILITIES.md` 和 `strategies/API.md`；按假设从完整 showcase 选择需要的
    wiring，而不是从最小夹具推断框架能力。
-2. 复制 `iterative_template.py` 到唯一活动的
-   `strategy_library/generated/<name>.py`，或按明确理由使用 `scaffold --profile panel`。
+2. 普通策略复制 `iterative_template.py` 到唯一活动的
+   `strategy_library/generated/<name>.py`，或按明确理由使用 `scaffold --profile panel`。动态目标权重先
+   查询 `target_weight_decision`，再使用带 `--portfolio-engine target_weight --run-mode curve` 或
+   `--run-mode assess` 的 panel scaffold，并参考 `strategy_library.generated.target_weight_reference`；Web catalog
+   adapter 保持 curve-only。
 3. 只在需要额外字段、市场、择时、板块、PIT、横截面或组合能力时查询注册表；声明输入后缺失数据应
    直接失败，不依赖静默降级。
 4. 固定回测窗口、数据、股票池、费用和目标，反复运行同一条 backtest 命令；先读
@@ -132,6 +141,11 @@ panel 策略应显式声明 `STRATEGY_META["feature_scope"]`：
 ```powershell
 python tools/codex_strategy.py fields --configured
 python tools/codex_strategy.py capabilities --runtime v1 --available-only
+python tools/codex_strategy.py capabilities --runtime v1 --portfolio-engine target_weight --run-mode curve --id target_weight_decision --json
+python tools/codex_strategy.py scaffold --name <name> --profile panel --runtime v1 --portfolio-engine target_weight --run-mode curve --capability target_weight_decision
+python tools/codex_strategy.py capabilities --runtime v1 --portfolio-engine target_weight --run-mode assess --id target_weight_decision --json
+python tools/codex_strategy.py scaffold --name <name> --profile panel --runtime v1 --portfolio-engine target_weight --run-mode assess --capability target_weight_decision
+python tools/codex_strategy.py backtest --module strategy_library.generated.<name> --start-time 20250102 --end-time 20250331 --target-weight-assess --override portfolio.max_single_position_pct=0.3
 python tools/codex_strategy.py backtest --module strategy_library.generated.<name> --start-time 20240101 --end-time 20260630
 ```
 

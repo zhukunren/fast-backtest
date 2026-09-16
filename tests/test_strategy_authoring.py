@@ -14,6 +14,7 @@ from strategies.authoring import (
     scaffold_strategy,
 )
 from strategies.authoring import scaffold as scaffold_module
+from strategies.descriptor import LoadedStrategyDescriptor
 from strategies.spec import get_strategy_spec
 from strategies.timing import INDEX_TIMING_COLUMNS
 
@@ -80,6 +81,38 @@ def test_capability_registry_is_sorted_and_uses_current_panel_surfaces() -> None
         "portfolio_construction"
     ]
 
+    dynamic_payload = capability_payload(
+        "target_weight_decision",
+        runtime_id="v1",
+        portfolio_engine="target_weight",
+        run_mode="curve",
+    )
+    assert dynamic_payload["runtime"]["status"] == "available"
+    assert dynamic_payload["runtime"]["missing_capabilities"] == []
+    assert dynamic_payload["requires_full_panel"] is True
+    assert dynamic_payload["accepted_panel_sources"] == ["parquet"]
+    assert dynamic_payload["required_input_columns"] == [
+        "trade_date",
+        "stock_code",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+    ]
+    assert dynamic_payload["recipe"] == "strategies/authoring/recipes/target_weight.md"
+    assert dynamic_payload["recipes"] == [
+        "strategies/authoring/recipes/common_failures.md",
+        "strategies/authoring/recipes/target_weight.md",
+    ]
+    assess_payload = capability_payload(
+        "target_weight_decision",
+        runtime_id="v1",
+        portfolio_engine="target_weight",
+        run_mode="assess",
+    )
+    assert assess_payload["runtime"]["status"] == "available"
+
 
 def test_capability_resolution_keeps_panel_execution_explicit() -> None:
     resolved = resolve_capabilities("panel", ["market_rank"])
@@ -91,6 +124,17 @@ def test_capability_resolution_keeps_panel_execution_explicit() -> None:
 
     with pytest.raises(ValueError, match="Cannot exclude required authoring capabilities"):
         resolve_capabilities("panel", excluded=["panel_signals"])
+
+
+def test_dynamic_target_weight_resolution_removes_signal_capability_and_rejects_unsupported_addons() -> None:
+    resolved = resolve_capabilities("panel", ["target_weight_decision"])
+
+    assert {"panel_features", "portfolio_construction", "target_weight_decision"} <= set(resolved)
+    assert "panel_signals" not in resolved
+    with pytest.raises(ValueError, match="cannot be combined with panel_signals"):
+        resolve_capabilities("panel", ["target_weight_decision", "panel_signals"])
+    with pytest.raises(ValueError, match="does not yet support capabilities"):
+        resolve_capabilities("rule", ["target_weight_decision", "index_timing"])
 
 
 def test_rule_profile_can_request_market_rank_without_switching_authoring_profile() -> None:
@@ -190,6 +234,64 @@ def test_scaffold_blocks_runtime_unavailable_capability_without_explicit_opt_in(
     assert result["manifest"]["runtime_unavailable_capabilities"] == {
         "portfolio_construction": ["portfolio_construction"]
     }
+
+
+@pytest.mark.parametrize("profile", ["rule", "factor", "panel"])
+@pytest.mark.parametrize("run_mode", ["curve", "assess"])
+def test_dynamic_target_weight_scaffold_has_no_signal_or_slot_contract(
+    profile: str,
+    run_mode: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result, path = _scaffold(
+        tmp_path,
+        monkeypatch,
+        f"dynamic_{profile}",
+        profile=profile,
+        capabilities=["target_weight_decision"],
+        portfolio_engine="target_weight",
+        run_mode=run_mode,
+    )
+    source = path.read_text(encoding="utf-8")
+
+    assert result["manifest"]["portfolio_engine"] == "target_weight"
+    assert result["manifest"]["run_mode"] == run_mode
+    assert result["manifest"]["runtime_unavailable_capabilities"] == {}
+    assert "'mode': 'target_weight'" in source
+    assert "'allocation_method': 'custom'" in source
+    assert "def compute_features(" in source
+    assert "def build_target_weights(" in source
+    assert "def compute_signals(" not in source
+    assert "portfolio_num_j" not in source
+    assert "portfolio_num_i" not in source
+    assert "sort_spec" not in source
+    assert check_strategy_path(path)["ok"] is True
+    compile(source, str(path), "exec")
+    namespace: dict[str, object] = {"__name__": f"tests.dynamic_scaffold_{profile}"}
+    exec(compile(source, str(path), "exec"), namespace)
+    strategy_type = namespace["Strategy"]
+    descriptor = LoadedStrategyDescriptor.build(
+        module_path=f"tests.dynamic_scaffold_{profile}",
+        strategy=strategy_type(),
+    )
+    assert descriptor.plan.uses_target_weights
+    assert descriptor.plan.feature_plan is not None
+
+
+def test_dynamic_target_weight_scaffold_remains_unavailable_without_explicit_engine_context(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    generated = tmp_path / "strategy_library" / "generated"
+    monkeypatch.setattr(scaffold_module, "GENERATED_STRATEGY_DIR", generated)
+
+    with pytest.raises(ValueError, match="cannot execute selected capabilities"):
+        scaffold_strategy(
+            "dynamic_unbound",
+            profile="panel",
+            capabilities=["target_weight_decision"],
+        )
 
 
 def test_scaffold_normalizes_the_standard_runtime_identifier(

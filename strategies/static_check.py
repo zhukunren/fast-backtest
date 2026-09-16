@@ -160,6 +160,19 @@ def _execution_mode(meta: dict[str, Any]) -> str:
     return str(meta.get("execution_mode", "panel") or "panel").strip().casefold()
 
 
+def _target_weight_method(meta: dict[str, Any]) -> str | None:
+    construction = meta.get("portfolio_construction")
+    if not isinstance(construction, dict):
+        return None
+    if str(construction.get("mode", "") or "").strip().casefold() != "target_weight":
+        return None
+    return str(construction.get("allocation_method", "custom") or "custom").strip().casefold()
+
+
+def _is_dynamic_target_weight(meta: dict[str, Any]) -> bool:
+    return _target_weight_method(meta) is not None
+
+
 def _bool_meta(meta: dict[str, Any], key: str) -> bool | None:
     if key not in meta:
         return False
@@ -175,7 +188,13 @@ def _bool_meta(meta: dict[str, Any], key: str) -> bool | None:
 
 
 def _required_hooks(meta: dict[str, Any]) -> set[str]:
-    required = set(EXECUTION_HOOKS.get(_execution_mode(meta), ()))
+    mode = _execution_mode(meta)
+    if mode == "panel" and _is_dynamic_target_weight(meta):
+        required = {"compute_features"}
+        if _target_weight_method(meta) == "custom":
+            required.add("build_target_weights")
+    else:
+        required = set(EXECUTION_HOOKS.get(mode, ()))
     if _bool_meta(meta, "use_index_timing") is True:
         required.add("build_time_ok")
     if _bool_meta(meta, "use_board_timing") is True:
@@ -799,7 +818,10 @@ def _strategy_export_issues(
         )
     if _execution_mode(meta) == "panel":
         class_funcs = _class_functions(node)
-        missing_methods = sorted(set(PANEL_HOOKS) - set(class_funcs), key=str.casefold)
+        required_methods = {"compute_features"}
+        if not _is_dynamic_target_weight(meta):
+            required_methods.add("compute_signals")
+        missing_methods = sorted(required_methods - set(class_funcs), key=str.casefold)
         if missing_methods:
             issues.append(
                 _issue(

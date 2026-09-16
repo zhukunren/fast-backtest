@@ -25,7 +25,7 @@ describe('FactorComparePage', () => {
       schema_version: 'factor-compare-v1', names: ['a', 'b'], comparable: true, diagnostics: [], items: [item('a'), item('b')],
       horizon_decay: { a: { schema_version: 'factor-horizon-decay-v1', metrics: [] }, b: { schema_version: 'factor-horizon-decay-v1', metrics: [] } },
       daily_ic: {
-        a: { schema_version: 'factor-daily-ic-v1', records: [{ trade_date: '2024-01-01', horizon: 5, rank_ic: 0.1 }] },
+        a: { schema_version: 'factor-daily-ic-v1', records: [{ trade_date: '2024-01-01', horizon: 5, rank_ic: 0.1 }, { trade_date: '2024-01-01', horizon: 1, rank_ic: 0.9 }] },
         b: { schema_version: 'factor-daily-ic-v1', records: [{ trade_date: '2024-01-01', horizon: 5, rank_ic: 0.2 }] },
       },
     })
@@ -34,6 +34,7 @@ describe('FactorComparePage', () => {
     expect(wrapper.findAll('.factor-series-chart')).toHaveLength(2)
     expect(wrapper.text()).toContain('A')
     expect(factorApi.fetchFactorCompare).toHaveBeenCalledWith(['a', 'b'])
+    expect(wrapper.findAll('[data-horizon]').map(group => group.attributes('data-horizon'))).toEqual(['5', '5'])
   })
 
   it('shows structured mismatch fields and suppresses charts', async () => {
@@ -48,10 +49,67 @@ describe('FactorComparePage', () => {
     expect(wrapper.find('.factor-series-chart').exists()).toBe(false)
   })
 
+  it('uses enhanced decay rows when they are available', async () => {
+    factorApi.fetchFactorCompare.mockResolvedValue({
+      schema_version: 'factor-compare-v1', names: ['a', 'b'], comparable: true, diagnostics: [], items: [item('a'), item('b')],
+      horizon_decay: {
+        a: { schema_version: 'factor-horizon-decay-v1', metrics: [], horizons: [{ horizon: 5, mean_ic: 0.1, mean_rank_ic: 0.12, ic_ir: 0.8, rank_ic_ir: 1.1, mean_long_short: 0.03, valid_dates: 10, coverage: 1, rank_ic_retention: 0.75 }] },
+        b: { schema_version: 'factor-horizon-decay-v1', metrics: [], horizons: [{ horizon: 5, mean_ic: 0.1, mean_rank_ic: 0.11, ic_ir: 0.8, rank_ic_ir: 1.1, mean_long_short: 0.03, valid_dates: 10, coverage: 1, rank_ic_retention: 0.5 }] },
+      },
+      daily_ic: { a: { schema_version: 'factor-daily-ic-v1', records: [] }, b: { schema_version: 'factor-daily-ic-v1', records: [] } },
+    })
+    const wrapper = mount(FactorComparePage, { props: { names: ['a', 'b'] } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('保留 75.00%')
+    expect(wrapper.text()).toContain('保留 50.00%')
+  })
+
+  it('falls back to legacy metrics when an enhanced decay array is empty', async () => {
+    factorApi.fetchFactorCompare.mockResolvedValue({
+      schema_version: 'factor-compare-v1', names: ['a', 'b'], comparable: true, diagnostics: [], items: [item('a'), item('b')],
+      horizon_decay: {
+        a: { schema_version: 'factor-horizon-decay-v1', horizons: [], metrics: [{ horizon: 5, mean_ic: 0.1, mean_rank_ic: 0.12, ic_ir: 0.8, rank_ic_ir: 1.1, mean_long_short: 0.03, valid_dates: 10, coverage: 1 }] },
+        b: { schema_version: 'factor-horizon-decay-v1', horizons: [], metrics: [{ horizon: 5, mean_ic: 0.1, mean_rank_ic: 0.11, ic_ir: 0.8, rank_ic_ir: 1.1, mean_long_short: 0.03, valid_dates: 10, coverage: 1 }] },
+      },
+      daily_ic: { a: { schema_version: 'factor-daily-ic-v1', records: [] }, b: { schema_version: 'factor-daily-ic-v1', records: [] } },
+    })
+    const wrapper = mount(FactorComparePage, { props: { names: ['a', 'b'] } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('0.120')
+    expect(wrapper.text()).toContain('0.110')
+  })
+
   it('rejects fewer than two names before requesting the API', async () => {
     const wrapper = mount(FactorComparePage, { props: { names: ['a'] } })
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toContain('2 至 4')
     expect(factorApi.fetchFactorCompare).not.toHaveBeenCalled()
+  })
+
+  it('reloads changed names and ignores responses from the previous route', async () => {
+    let resolvePrevious!: (value: unknown) => void
+    factorApi.fetchFactorCompare.mockReturnValueOnce(new Promise(resolve => { resolvePrevious = resolve }))
+    const wrapper = mount(FactorComparePage, { props: { names: ['a', 'b'] } })
+    factorApi.fetchFactorCompare.mockResolvedValueOnce({
+      names: ['c', 'd'], comparable: false, diagnostics: [], items: [item('c'), item('d')], horizon_decay: {},
+    })
+    await wrapper.setProps({ names: ['c', 'd'] })
+    await flushPromises()
+    resolvePrevious({ names: ['a', 'b'], comparable: false, diagnostics: [], items: [item('a'), item('b')], horizon_decay: {} })
+    await flushPromises()
+    expect(wrapper.findAll('tbody .factor-name-cell a').map(link => link.text())).toEqual(['C', 'D'])
+    expect(factorApi.fetchFactorCompare).toHaveBeenLastCalledWith(['c', 'd'])
+  })
+
+  it('clears an invalid selection error when the route receives enough names', async () => {
+    const wrapper = mount(FactorComparePage, { props: { names: ['a'] } })
+    await flushPromises()
+    factorApi.fetchFactorCompare.mockResolvedValueOnce({
+      names: ['a', 'b'], comparable: true, diagnostics: [], items: [item('a'), item('b')], horizon_decay: {},
+    })
+    await wrapper.setProps({ names: ['a', 'b'] })
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.findAll('tbody tr')).toHaveLength(2)
   })
 })

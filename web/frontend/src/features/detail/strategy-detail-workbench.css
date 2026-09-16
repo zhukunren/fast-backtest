@@ -3829,6 +3829,19 @@ body:has(.strategy-workbench-v2) {
   line-height: 1.45;
 }
 
+.strategy-workbench-v2 .dynamic-target-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-top: 12px;
+  margin-bottom: 12px;
+}
+
+.strategy-workbench-v2 .dynamic-target-reasons .panel-note {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .strategy-workbench-v2 .detail-metric-strip {
   border: 1px solid var(--detail-container-border);
   border-radius: var(--detail-container-inner-radius);

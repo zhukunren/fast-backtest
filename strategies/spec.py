@@ -711,12 +711,12 @@ def _build_risk_config_from_meta(meta: dict[str, Any]) -> RiskControlSpec:
     risk = _collect_risk_meta(meta)
 
     enable_nv = _optional_bool(
-        risk.get("enable_nv", risk.get("risk_nv_enable", risk.get("risk_nv_enabled"))),
+        risk.get("risk_nv_enabled", risk.get("risk_nv_enable", risk.get("enable_nv"))),
         field="risk.enable_nv",
         default=False,
     )
     enable_dd = _optional_bool(
-        risk.get("enable_dd", risk.get("risk_dd_enable", risk.get("risk_dd_enabled"))),
+        risk.get("risk_dd_enabled", risk.get("risk_dd_enable", risk.get("enable_dd"))),
         field="risk.enable_dd",
         default=False,
     )
@@ -848,16 +848,22 @@ def _build_strategy_spec_from_meta(meta: dict[str, Any]) -> StrategySpec:
         if old_key in meta:
             raise ConfigurationError(f"{old_key} 已移除；请改用 {new_key}。")
 
+    construction = PortfolioConstructionSpec.from_value(meta.get("portfolio_construction"))
+    dynamic = construction.mode == "target_weight"
     missing = [
         k
         for k in ("sort_spec", "portfolio_num_j", "portfolio_num_i")
-        if k not in meta
+        if k not in meta and not dynamic
     ]
     if missing:
         raise StrategyError(f"STRATEGY_META 缺少字段: {missing}")
 
-    num_j = _require_int(meta.get("portfolio_num_j"), field="portfolio_num_j", min_value=1)
-    num_i = _require_int(meta.get("portfolio_num_i"), field="portfolio_num_i", min_value=1)
+    if dynamic:
+        conflicts = sorted(set(meta) & {"top_n", "portfolio_num_j", "portfolio_num_i", "sort_spec"})
+        if conflicts:
+            raise ConfigurationError(f"target_weight does not use TopN/slot metadata: {conflicts}")
+    num_j = 0 if dynamic else _require_int(meta.get("portfolio_num_j"), field="portfolio_num_j", min_value=1)
+    num_i = 0 if dynamic else _require_int(meta.get("portfolio_num_i"), field="portfolio_num_i", min_value=1)
     top_n = num_j * num_i
     raw_top_n = meta.get("top_n")
     if raw_top_n is not None:
@@ -867,7 +873,7 @@ def _build_strategy_spec_from_meta(meta: dict[str, Any]) -> StrategySpec:
                 f"top_n 已由 portfolio_num_j*portfolio_num_i 推导，"
                 f"无需显式配置（当前推导为 {top_n}，收到 {top_n_val}）"
             )
-    sort_spec = parse_sort_spec(meta.get("sort_spec"))
+    sort_spec = () if dynamic else parse_sort_spec(meta.get("sort_spec"))
     price_columns = parse_price_columns(meta.get("price_columns", meta.get("required_price_columns")))
     use_index_timing = _require_bool(meta.get("use_index_timing", False), field="use_index_timing")
     use_board_timing = _require_bool(meta.get("use_board_timing", False), field="use_board_timing")

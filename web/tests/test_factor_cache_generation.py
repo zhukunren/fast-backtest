@@ -72,3 +72,26 @@ def test_factor_generation_accepts_git_line_ending_normalization(tmp_path: Path)
     artifact = snapshot.artifact_path("meta.json")
     artifact.write_bytes(artifact.read_bytes().replace(b"\r\n", b"\n"))
     assert store.resolve("generation-crlf").generation_id == "generation-crlf"
+
+
+def test_factor_generation_validates_optional_analysis_projections(tmp_path: Path) -> None:
+    factor_dir = build_factor_owner(tmp_path / "library")
+    source = build_factor_artifacts(tmp_path, factor_dir)
+    layers = json.loads((source / "layer_returns.json").read_text(encoding="utf-8"))
+    layers["analysis"] = {
+        "schema_version": "factor-layer-analysis-v1",
+        "horizons": [{"horizon": 5, "layers": []}],
+    }
+    (source / "layer_returns.json").write_text(json.dumps(layers), encoding="utf-8")
+    decay = json.loads((source / "horizon_decay.json").read_text(encoding="utf-8"))
+    decay["horizons"] = [{"horizon": 5}]
+    decay["summary"] = {"rank_ic_trend": "flat"}
+    (source / "horizon_decay.json").write_text(json.dumps(decay), encoding="utf-8")
+    exposure = json.loads((source / "exposure_report.json").read_text(encoding="utf-8"))
+    exposure.update({"summary": {"total_dates": 1}, "exposures": [], "daily": []})
+    (source / "exposure_report.json").write_text(json.dumps(exposure), encoding="utf-8")
+    assert FactorGenerationStore(factor_dir).publish("analysis-generation", source).generation_id == "analysis-generation"
+    layers["analysis"] = {"schema_version": "invalid", "horizons": []}
+    (source / "layer_returns.json").write_text(json.dumps(layers), encoding="utf-8")
+    with pytest.raises(GenerationError, match="analysis schema_version"):
+        FactorGenerationStore(factor_dir).publish("invalid-analysis", source, activate=False)

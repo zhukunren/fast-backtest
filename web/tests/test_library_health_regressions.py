@@ -63,7 +63,7 @@ def test_all_web_strategy_entries_reference_owned_local_modules():
         ),
         key=lambda path: path.name.casefold(),
     )
-    assert len(strategy_dirs) == 27
+    assert len(strategy_dirs) == 28
 
     for strategy_dir in strategy_dirs:
         config = metadata._parse_strategy_config(strategy_dir / "config.ini")

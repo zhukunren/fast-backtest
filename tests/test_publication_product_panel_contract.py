@@ -47,6 +47,8 @@ def _canonical_cases() -> tuple[tuple[str, str], ...]:
             continue
         parser = configparser.ConfigParser(interpolation=None)
         parser.read(config_path, encoding="utf-8")
+        if parser.get("portfolio", "engine", fallback="slot_broker").strip().casefold() == "target_weight":
+            continue
         module_name = parser.get("strategy", "module", fallback="").strip()
         if module_name == "strategy.py" and (directory / module_name).is_file():
             cases.append((directory.name, str((directory / module_name).resolve())))

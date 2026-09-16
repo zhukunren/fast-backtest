@@ -9,7 +9,7 @@ Status: active
 ## 最小策略合同
 
 `execution_mode` 决定引擎入口：`panel` 用于 V1 `curve` / `assess`，`single` 只接受单票 frame，
-`fixed_rebalance` 只走声明式目标权重配置。所有 panel 策略都导出零参数 `Strategy`，并实现同一对
+`fixed_rebalance` 只走声明式目标权重配置。标准 signal panel 策略都导出零参数 `Strategy`，并实现同一对
 公共 hook：
 
 ```python
@@ -261,10 +261,48 @@ preflight 显式失败，而不是忽略数据合同。
 - `validate_target_weights()`
 - `build_target_weights` hook 合同
 
-现有 V1 signal engines 尚未消费 `PositionPolicySpec`，配置驱动的 `fixed_rebalance` 也不会调用策略
-的 `build_target_weights`。标准 bootstrap 因此对 `position_policy`、`portfolio_construction` 和
-`target_weight_decision` 执行 fail-closed preflight。新增执行支持时应使用独立 engine ownership，
-不能把策略权重语义隐式塞进现有 `fixed_rebalance`，也不能保留两套解释路径。
+现有 V1 signal engines 不消费 `PositionPolicySpec`，配置驱动的 `fixed_rebalance` 也不会调用策略
+的 `build_target_weights`。动态策略只能由独立的 `portfolio.engine=target_weight` 消费；未适配的
+`position_policy`、辅助数据、择时和板块能力仍在该引擎 preflight fail-closed，不能把策略权重语义
+隐式塞进 `fixed_rebalance`，也不能保留两套解释路径。
+
+### 动态仓位基础合同（实施中）
+
+`portfolio_construction.mode="target_weight"` 已支持加载、编译和 `portfolio.engine=target_weight` 的
+`curve` / `assess` 执行；执行形状始终为 `panel`，
+不填写 `sort_spec`、`top_n` 或 `portfolio_num_j/i`，也不实现买卖信号 hook。特征使用同一
+shared feature graph，市场及横截面特征可独立计算。
+
+- `allocation_method="custom"` 需要 `build_target_weights(context)`；`equal_weight`、`score_weight`
+  和 `inverse_volatility` 使用声明式 provider，不能同时提供自定义 hook。
+- `ResolvedPortfolioPolicy.resolve(cfg.portfolio, construction)` 取账户与策略限制的交集。
+  `max_positions=0` 无数量上限；`cash_buffer` 取更严格值并只约束一次总敞口。
+- `allocate_target_weights(frame, policy=policy, method="equal_weight", target_exposure=0.3)`
+  返回占账户总权益的绝对权重。必需列包括 `stock_code` 和非空 bool 的资格列；评分/波动率列
+  由算法决定。并列按股票代码排序，单股上限截断的余量留作现金，全零评分产生空目标。
+- `TargetWeightContext.actual_weights` 表示实际账户，`last_target_weights` 表示上次目标。
+  `previous_weights` 明确作为后者的兼容字段；二者显式传入时必须相同。账户映射和嵌套参数只读，
+  `market_slice` 每次返回隔离副本，构造时拒绝未来行。`positions`、`sellable_quantities`、
+  `average_costs`、`mark_prices`、`cash`、`equity` 等数据由执行层提供。
+- provider 返回 `{}` 或全零权重表示清仓意图，`None` 表示不生成新目标；非法返回和异常不会被
+  转成 `None`。`validate_absolute_weights()` 是框架内部的动态校验器；既有公共
+  `validate_target_weights()` 保留非空目标和归一化工具语义。
+- 新合同固定 `decision_timing="close"`、`execution_timing="next_open"`、
+  `retry_policy="next_session"`。调仓日可为 `daily/week_end/month_end/custom`，自定义日期必须为
+  不重复的 ISO 日期。标准 runner 按官方交易日调度、冻结数量、重试，并发布目标、意图、成交、
+  持仓、逐日账户与程序 identity 产物；窗口外的后继执行只记录目标而不制造成交。`curve` 投影
+  账户净值曲线，`assess` 使用实际 broker fills 和标记账户账本生成交易段评估，不借用 TopN 的
+  合成 signal 评估。
+- 当前引擎只接受 `portfolio.engine=target_weight`、`run_mode` 为 `curve` 或 `assess`、`after_close` 决策、买卖均为
+  `next_open`、`exec_shift_t1=True`、无盘中/盘后固定价执行以及 `force_close_mode=mark_to_market`。
+  开盘成交的可交易性只依据该时点有效开盘价；日成交量参与率 `trade_constraints.enable_volume_limit=True`
+  因需要日终量而明确拒绝。
+  NAV/drawdown 风控、`position_policy`、auxiliary/reference provider、index/board timing 与 membership
+  filters、signal grouping 和 `position_size_method` 覆盖均明确拒绝，两个 run mode 都不放宽这些限制。
+  Web catalog 的 `target_weight_reference` 是受控 local adapter，只按 curve 合同运行并将目标与实际
+  账户分开展示；它不公开 assess。
+
+进度及验证证据见[动态目标仓位重构计划](../docs/architecture/DYNAMIC_TARGET_WEIGHT_REFACTOR_PLAN_2026-09-15.md)。
 
 ## 当前运行能力
 
@@ -275,15 +313,18 @@ preflight 显式失败，而不是忽略数据合同。
 | cross-section transforms | 支持 | 支持 | 在 panel signals 前执行 |
 | typed parameters | 支持 | 支持 | 加载时解析并写入合同 hash |
 | PIT auxiliary / reference series | 无通用 provider | 支持传入 `StrategyDataInputs` | 标准 session preflight 拒绝 |
-| position / portfolio / target weight | 不支持 | schema 和校验工具可用 | 标准 session preflight 拒绝 |
+| position / portfolio / target weight | target-weight curve / assess | schema、绝对权重分配、无槽位计划、动态 runner、CLI 与 Web reference | curve 投影账户曲线；assess 评估实际 broker 账本；Web reference 仅 curve；未适配组合能力 preflight 拒绝 |
 
-当前活动清单为 75 个可加载 V1 源码所有者：73 个 panel、1 个 single、1 个 fixed-rebalance。能力审计计数为
-74 time-series rules、73 panel features、73 panel signals、40 extra price columns、
+当前活动清单为 77 个直接定义的 V1 源码 owner：75 个 panel、1 个 single、1 个 fixed-rebalance。能力审计计数为
+76 time-series rules、75 panel features、73 panel signals、40 extra price columns、
 30 market features、30 market breadth、23 index timing、13 market rank、1 board membership、
-2 drawdown risk 和 1 single signal。全部 73 个 panel 模块接受完整流水线、输入顺序不变与 prefix
-causality 测试；其中 `feature_scope=stock` 的模块还接受单股特征隔离测试，`cross_section` 模块则验证
-完整 panel 横截面合同，不宣称单股隔离。
-27 个活动 Web 策略还在有效本地数据窗口经真实 Web execution chain 全部完成。该清单证明现有能力已
+2 drawdown risk、2 portfolio construction、2 target-weight decision 和 1 single signal。73 个信号型
+panel 模块接受完整流水线、输入顺序不变与 prefix causality 测试；两个动态目标仓位程序只运行共享
+feature 和专用 close-decision/next-open 账本合同。`feature_scope=stock` 的模块还接受单股特征隔离测试，
+`cross_section` 模块则验证完整 panel 横截面合同，不宣称单股隔离。
+27 个活动 Web 信号策略还在有效本地数据窗口经真实 Web execution chain 全部完成；动态目标仓位
+reference adapter 受控 re-export canonical source，不重复计入 direct-class owner，并按独立 curve 合同运行；
+它不向 Web 公开 assess。该清单证明现有能力已
 迁入唯一运行合同，不表示上表中 fail-closed 的高级能力已获得标准 session provider。
 
 能力注册表描述依赖、输入、hook 和运行前提，不是指标或模型白名单。日线 OHLCV 策略通常已经由

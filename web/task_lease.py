@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import copy
 import threading
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping, Protocol
 
@@ -56,6 +58,24 @@ class TaskLease:
     def update_metadata(self, **values: Any) -> None:
         self._state._mutate_lease(self, lambda progress: progress.update(values))
 
+    def publish(self, action: Callable[[], Any]) -> Any:
+        """Run one externally visible publication while this lease is current.
+
+        ``_mutate_lease`` validates owner identity inside the SQLite write
+        transaction.  Keeping the action inside that transaction makes the
+        owner check and pointer/file publication one ordered operation.
+        """
+
+        if not callable(action):
+            raise TypeError("task publication action must be callable")
+        result: list[Any] = []
+
+        def _publish(_progress: dict[str, Any]) -> None:
+            result.append(action())
+
+        self._state._mutate_lease(self, _publish)
+        return result[0]
+
     def replace(self, progress: Mapping[str, Any]) -> None:
         self._state._replace_lease(self, progress)
 
@@ -75,4 +95,30 @@ class TaskLease:
         return self._state._reset_lease(self, deep=deep)
 
 
-__all__ = ["TaskLease", "TaskLeaseState"]
+_ACTIVE_TASK_LEASE: ContextVar[TaskLease | None] = ContextVar(
+    "active_web_task_lease",
+    default=None,
+)
+
+
+@contextmanager
+def task_lease_scope(lease: TaskLease):
+    """Bind the worker's lease without changing callback signatures."""
+
+    token = _ACTIVE_TASK_LEASE.set(lease)
+    try:
+        yield
+    finally:
+        _ACTIVE_TASK_LEASE.reset(token)
+
+
+def current_task_lease() -> TaskLease | None:
+    return _ACTIVE_TASK_LEASE.get()
+
+
+__all__ = [
+    "TaskLease",
+    "TaskLeaseState",
+    "current_task_lease",
+    "task_lease_scope",
+]

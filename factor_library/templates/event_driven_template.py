@@ -28,6 +28,9 @@ from quant_runtime.features import FeatureGraph
 from quant_runtime.stores import BaseRef
 
 
+FACTOR_PERIODS = 5  # Momentum confirmation window.
+
+
 def build_factor():
     """Build event-driven factor with momentum confirmation."""
     graph = FeatureGraph()
@@ -72,7 +75,7 @@ def build_factor():
     )
 
     # Momentum confirmation: Short-term price momentum
-    momentum_periods = 5
+    momentum_periods = FACTOR_PERIODS
     momentum = graph.add(
         "pct_change",
         (close,),

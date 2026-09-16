@@ -2,10 +2,15 @@
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+import numpy as np
+import pandas as pd
+
+from core.research_identity import stable_hash
 from .contracts import FactorRunResult
 
 
@@ -27,8 +32,13 @@ class FactorComparison:
     long_short_diff: float | None
     coverage_diff: float
 
-    # Statistical significance (TODO: implement t-test)
     significant: bool = False
+    p_value: float | None = None
+    paired_dates: int = 0
+    test_method: str = "paired_rank_ic_hac_normal"
+    test_status: str = "insufficient_samples"
+    hac_lags: int = 0
+    paired_mean_rank_ic_diff: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -42,7 +52,67 @@ class FactorComparison:
             "long_short_diff": self.long_short_diff,
             "coverage_diff": self.coverage_diff,
             "significant": self.significant,
+            "p_value": self.p_value,
+            "paired_dates": self.paired_dates,
+            "test_method": self.test_method,
+            "test_status": self.test_status,
+            "hac_lags": self.hac_lags,
+            "paired_mean_rank_ic_diff": self.paired_mean_rank_ic_diff,
         }
+
+
+def _comparison_contract(result: FactorRunResult) -> dict[str, Any]:
+    excluded = {
+        "config_canonical_hash", "feature_graph_hash", "custom_kernel_source_hash", "horizons",
+        "factor_direction", "preprocessing", "neutralization", "read_lookback", "label_tail",
+        "qualification_horizon", "thresholds", "comparison",
+    }
+    return {key: value for key, value in result.run_contract.to_dict().items() if key not in excluded}
+
+
+def _ordered_records(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    dated = [(pd.Timestamp(record["trade_date"]).normalize(), dict(record)) for record in records]
+    if any(pd.isna(date) for date, _ in dated):
+        raise ValueError("daily IC records require valid trade_date values")
+    if len({date for date, _ in dated}) != len(dated):
+        raise ValueError("daily IC records must have unique dates within one horizon")
+    return [dict(record, trade_date=date.strftime("%Y-%m-%d")) for date, record in sorted(dated, key=lambda item: item[0])]
+
+
+def _paired_rank_ic_test(a: FactorRunResult, b: FactorRunResult, horizon: int) -> dict[str, Any]:
+    series = []
+    for result in (a, b):
+        records = extract_daily_ic_series(result, horizon)
+        series.append({record["trade_date"]: record.get("rank_ic") for record in records})
+    differences = [
+        float(series[0][date]) - float(series[1][date])
+        for date in sorted(series[0].keys() & series[1].keys())
+        if all(value is not None and math.isfinite(float(value)) for value in (series[0][date], series[1][date]))
+    ]
+    n = len(differences)
+    payload = {
+        "paired_dates": n, "p_value": None, "significant": False,
+        "test_status": "insufficient_samples", "hac_lags": 0,
+        "paired_mean_rank_ic_diff": float(np.mean(differences)) if n else None,
+    }
+    lags = max(horizon - 1, int(4 * (n / 100) ** (2 / 9)))
+    if n < max(20, 2 * (lags + 1)):
+        return payload
+    values = np.asarray(differences, dtype=float)
+    mean = float(values.mean())
+    centered = values - mean
+    # Bartlett/Newey-West covariance accounts for overlapping forward labels.
+    long_run_variance = float(centered @ centered / n)
+    for lag in range(1, lags + 1):
+        long_run_variance += 2 * (1 - lag / (lags + 1)) * float(centered[lag:] @ centered[:-lag] / n)
+    payload["hac_lags"] = lags
+    if long_run_variance <= np.finfo(float).eps * max(float(values @ values / n), 1e-30):
+        payload["test_status"] = "degenerate_variance"
+        return payload
+    z_score = mean / math.sqrt(long_run_variance / n)
+    p_value = math.erfc(abs(z_score) / math.sqrt(2))
+    payload.update(p_value=p_value, significant=p_value < 0.05, test_status="computed")
+    return payload
 
 
 def compare_factor_metrics(
@@ -58,6 +128,12 @@ def compare_factor_metrics(
     Returns:
         List of comparisons, one per common horizon
     """
+    if "Invalid" in {result_a.classification, result_b.classification}:
+        raise ValueError("invalid factor results cannot be compared")
+    contract_a, contract_b = _comparison_contract(result_a), _comparison_contract(result_b)
+    differing = sorted(key for key in contract_a if contract_a[key] != contract_b[key])
+    if differing:
+        raise ValueError(f"factor comparison contract mismatch: {differing}")
     metrics_a = {m.horizon: m for m in result_a.metrics}
     metrics_b = {m.horizon: m for m in result_b.metrics}
 
@@ -78,20 +154,21 @@ def compare_factor_metrics(
             rank_ic_ir_diff=_safe_diff(ma.rank_ic_ir, mb.rank_ic_ir),
             long_short_diff=_safe_diff(ma.mean_long_short, mb.mean_long_short),
             coverage_diff=float(ma.coverage - mb.coverage),
+            **_paired_rank_ic_test(result_a, result_b, horizon),
         ))
 
     return comparisons
 
 
 def _safe_diff(a: float | None, b: float | None) -> float | None:
-    if a is None or b is None:
+    if a is None or b is None or not all(math.isfinite(float(value)) for value in (a, b)):
         return None
     return float(a - b)
 
 
 def rank_factors_by_metric(
     results: list[FactorRunResult],
-    metric_name: Literal["mean_ic", "rank_ic_ir", "mean_long_short", "coverage"],
+    metric_name: Literal["mean_ic", "mean_rank_ic", "ic_ir", "rank_ic_ir", "mean_long_short", "coverage"],
     horizon: int | None = None,
 ) -> list[dict[str, Any]]:
     """Rank factors by a specific metric.
@@ -104,9 +181,19 @@ def rank_factors_by_metric(
     Returns:
         List of factors sorted by metric (descending)
     """
+    if metric_name not in {"mean_ic", "mean_rank_ic", "ic_ir", "rank_ic_ir", "mean_long_short", "coverage"}:
+        raise ValueError(f"unsupported ranking metric: {metric_name}")
+    eligible = [result for result in results if result.metrics and result.classification != "Invalid"]
+    if len({stable_hash(_comparison_contract(result)) for result in eligible}) > 1:
+        raise ValueError("ranking requires comparable factor run contracts")
+    if horizon is None and eligible:
+        common = set.intersection(*({metric.horizon for metric in result.metrics} for result in eligible))
+        if not common:
+            return []
+        horizon = min(common)
     ranked = []
 
-    for result in results:
+    for result in eligible:
         if not result.metrics:
             continue
 
@@ -120,7 +207,7 @@ def rank_factors_by_metric(
             metric = result.metrics[0]
 
         value = getattr(metric, metric_name)
-        if value is None:
+        if value is None or not math.isfinite(float(value)):
             continue
 
         ranked.append({
@@ -133,7 +220,7 @@ def rank_factors_by_metric(
         })
 
     # Sort descending (higher is better for IC, IR, long-short, coverage)
-    ranked.sort(key=lambda x: x["value"], reverse=True)
+    ranked.sort(key=lambda x: (-x["value"], x["factor_name"].casefold(), x["factor_name"]))
 
     return ranked
 
@@ -169,9 +256,32 @@ def generate_research_report(
         family = result.factor_definition.family
         report["family_counts"][family] = report["family_counts"].get(family, 0) + 1
 
-    # Rank by different metrics
-    for metric in ["mean_ic", "rank_ic_ir", "mean_long_short", "coverage"]:
-        report["rankings"][metric] = rank_factors_by_metric(results, metric)[:10]  # Top 10
+    groups: dict[str, list[FactorRunResult]] = {}
+    for result in results:
+        if result.classification != "Invalid":
+            groups.setdefault(stable_hash(_comparison_contract(result)), []).append(result)
+    metric_names = ("mean_ic", "mean_rank_ic", "ic_ir", "rank_ic_ir", "mean_long_short", "coverage")
+    report["comparison_groups"] = []
+    for identity, members in sorted(groups.items()):
+        horizons = sorted({metric.horizon for result in members for metric in result.metrics})
+        report["comparison_groups"].append({
+            "comparison_contract_hash": identity,
+            "factors": [result.factor_definition.name for result in members],
+            "rankings_by_horizon": {
+                str(horizon): {metric: rank_factors_by_metric(members, metric, horizon)[:10] for metric in metric_names}
+                for horizon in horizons
+            },
+            "comparisons": [
+                comparison.to_dict()
+                for index, result in enumerate(members)
+                for other in members[index + 1:]
+                for comparison in compare_factor_metrics(result, other)
+            ],
+        })
+    report["rankings"] = {
+        metric: rank_factors_by_metric(next(iter(groups.values()), []), metric)[:10] if len(groups) <= 1 else []
+        for metric in metric_names
+    }
 
     # Add factor details
     for result in results:
@@ -224,7 +334,7 @@ def filter_qualified_factors(
 
     for result in results:
         # Check classification
-        if classification and result.classification != classification:
+        if result.classification == "Invalid" or (classification and result.classification != classification):
             continue
 
         # Check metrics (any horizon passing is sufficient)
@@ -232,13 +342,13 @@ def filter_qualified_factors(
         for metric in result.metrics:
             passes_metric = True
 
-            if min_ic is not None and (metric.mean_ic is None or metric.mean_ic < min_ic):
+            if min_ic is not None and (metric.mean_ic is None or not math.isfinite(metric.mean_ic) or metric.mean_ic < min_ic):
                 passes_metric = False
 
-            if min_ic_ir is not None and (metric.ic_ir is None or metric.ic_ir < min_ic_ir):
+            if min_ic_ir is not None and (metric.ic_ir is None or not math.isfinite(metric.ic_ir) or metric.ic_ir < min_ic_ir):
                 passes_metric = False
 
-            if min_coverage is not None and metric.coverage < min_coverage:
+            if min_coverage is not None and (not math.isfinite(metric.coverage) or metric.coverage < min_coverage):
                 passes_metric = False
 
             if passes_metric:
@@ -264,11 +374,11 @@ def extract_daily_ic_series(
     Returns:
         List of daily records for the specified horizon
     """
-    return [
+    return _ordered_records([
         record
         for record in result.daily_records
         if record.get("horizon") == horizon
-    ]
+    ])
 
 
 def calculate_rolling_ic_stats(
@@ -284,22 +394,23 @@ def calculate_rolling_ic_stats(
     Returns:
         List of rolling statistics
     """
-    import numpy as np
-
-    ic_values = [r.get("ic") for r in daily_records if r.get("ic") is not None]
-
-    if len(ic_values) < window:
-        return []
+    if isinstance(window, bool) or not isinstance(window, int) or window < 2:
+        raise ValueError("rolling IC window must be an integer of at least 2")
+    if len({record.get("horizon") for record in daily_records}) > 1:
+        raise ValueError("rolling IC statistics require one horizon")
+    records = _ordered_records(daily_records)
 
     rolling_stats = []
-    for i in range(window - 1, len(ic_values)):
-        window_ics = ic_values[i - window + 1 : i + 1]
-
+    for i in range(window - 1, len(records)):
+        values = [record.get("ic") for record in records[i - window + 1:i + 1]]
+        valid = all(value is not None and math.isfinite(float(value)) for value in values)
+        mean = float(np.mean(values)) if valid else None
+        std = float(np.std(values, ddof=1)) if valid else None
         rolling_stats.append({
-            "date": daily_records[i].get("trade_date"),
-            "rolling_mean_ic": float(np.mean(window_ics)),
-            "rolling_std_ic": float(np.std(window_ics)),
-            "rolling_ir": float(np.mean(window_ics) / np.std(window_ics)) if np.std(window_ics) > 0 else None,
+            "date": records[i]["trade_date"],
+            "rolling_mean_ic": mean,
+            "rolling_std_ic": std,
+            "rolling_ir": mean / std if mean is not None and std is not None and std > 0 else None,
         })
 
     return rolling_stats

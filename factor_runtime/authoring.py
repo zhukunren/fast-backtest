@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import ast
+import hashlib
 import importlib
+import importlib.util
 import re
 from dataclasses import dataclass
 from pathlib import Path
 import sys
+from types import ModuleType
 from typing import Any
 
 from quant_runtime.exceptions import ContractError
@@ -62,11 +65,39 @@ def check_factor_source(module: str, *, repo_root: Path) -> AuthoringCheck:
 
 def load_factor_factory(module: str, *, repo_root: Path) -> Any:
     path = resolve_module_path(module, repo_root=repo_root)
-    relative = path.relative_to(repo_root.resolve()).with_suffix("")
-    module_name = ".".join(relative.parts)
-    if str(repo_root) not in sys.path:
-        sys.path.insert(0, str(repo_root))
-    imported = importlib.import_module(module_name)
+    root = repo_root.resolve()
+    anchor = root if path.is_relative_to(root) else path.parent
+    namespace = "_codex_factor_" + hashlib.sha256(str(anchor).encode("utf-8")).hexdigest()
+    if namespace not in sys.modules:
+        package = ModuleType(namespace)
+        package.__path__ = [str(anchor)]
+        package.__package__ = namespace
+        sys.modules[namespace] = package
+    parts = path.relative_to(anchor).with_suffix("").parts
+    module_name = ".".join((namespace, *parts))
+    parent_name = module_name.rpartition(".")[0]
+    importlib.import_module(parent_name)
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot create factor module spec: {path}")
+    imported = importlib.util.module_from_spec(spec)
+    added_root = str(root) not in sys.path
+    if added_root:
+        sys.path.insert(0, str(root))
+    previous = sys.modules.get(module_name)
+    sys.modules[module_name] = imported
+    try:
+        # Read source directly: timestamp-based pyc reuse can hide a same-size edit.
+        exec(compile(path.read_text(encoding="utf-8"), str(path), "exec"), imported.__dict__)
+    except BaseException:
+        if previous is None:
+            sys.modules.pop(module_name, None)
+        else:
+            sys.modules[module_name] = previous
+        raise
+    finally:
+        if added_root:
+            sys.path.remove(str(root))
     factory = getattr(imported, "FACTOR_FACTORY", None) or getattr(imported, "build_factor", None)
     if not callable(factory):
         raise ContractError(f"factor module {module} has no callable FACTOR_FACTORY/build_factor")

@@ -1,6 +1,6 @@
 # 策略开发指南
 
-本指南用于让 Codex agent 从完整框架能力出发生成日线 TopN 策略。它不再用最小代码片段代表完整 API；
+本指南用于让 Codex agent 从完整框架能力出发生成日线 TopN 或动态目标仓位策略。它不再用最小代码片段代表完整 API；
 请先阅读 `strategies/templates/FRAMEWORK_CAPABILITIES.md`，再把
 `strategies/templates/capability_showcase.py` 当作多能力装配参考。当前唯一公共作者合同是
 `strategies/API.md`。
@@ -10,6 +10,7 @@
 | 需求 | 作者入口 | 说明 |
 | --- | --- | --- |
 | 普通规则或因子策略 | `strategies/templates/iterative_template.py` | 唯一默认起点；完整 panel DataFrame + batch helper |
+| 动态绝对目标仓位 | capability/scaffold + `strategy_library/generated/target_weight_reference.py` | 标准 CLI 的 `portfolio.engine=target_weight`、`curve/assess`；Web reference 仅 `curve`，不从 TopN 模板改造 |
 | 一次查看多项 V1 能力 | `strategies/templates/capability_showcase.py` | `REFERENCE_ONLY` 完整参考，不是固定策略假设 |
 | 专家数组实现 | `python tools/codex_strategy.py scaffold --profile panel` | 直接使用 `PanelView`、`FeatureBatch`、`SignalBatch` |
 | 按能力回归 | `strategies/templates/examples/` | 夹具和测试用途；不能代表完整作者能力 |
@@ -21,12 +22,16 @@
 
 `STRATEGY_META["execution_mode"]` 必须明确为 `panel`、`single` 或 `fixed_rebalance`：
 
-- `panel` 同时实现 `compute_features(panel: PanelView) -> FeatureBatch` 和
+- 普通 TopN `panel` 同时实现 `compute_features(panel: PanelView) -> FeatureBatch` 和
   `compute_signals(panel: PanelView) -> SignalBatch`，用于 `curve` / `assess`。
+- 动态 `target_weight` 仍使用 `execution_mode="panel"`，但只实现 `compute_features`，然后使用内置
+  allocation 或 `build_target_weights(context)`。它不得定义 `compute_signals`、`sort_spec`、`top_n` 或
+  `portfolio_num_j/i`；只在 `portfolio.engine=target_weight`、`run_mode=curve/assess` 下执行。checked-in
+  Web reference 仍只运行 `curve`。
 - `single` 只实现 `build_single_signals(frame)`，只接收单票 frame，不回退到 panel。
 - `fixed_rebalance` 读取声明式再平衡配置；标准 V1 不调用策略 `build_target_weights()`。
 
-panel 的固定阶段是：
+普通 TopN panel 的固定阶段是：
 
 ```text
 sealed PricePanel
@@ -38,8 +43,18 @@ sealed PricePanel
 -> finalization / tradability / TopN / portfolio / broker / NAV
 ```
 
-作者只负责因果特征、raw 买卖意图、排序优先级和真实输入声明。键、行序、OHLCV、标准信号列、成交、
-持仓、现金、费用、T+1、涨跌停、风险状态和净值由框架负责。
+动态 target-weight panel 的独立阶段是：
+
+```text
+sealed PricePanel
+-> compute_features -> FeatureBatch
+-> built-in allocation or build_target_weights(close account context)
+-> frozen target -> next official-open orders / T+1 / shared broker / NAV
+```
+
+普通策略作者只负责因果特征、raw 买卖意图、排序优先级和真实输入声明。动态策略作者则负责因果特征和
+绝对目标公式，不负责订单、现金、持仓、费用或重试。两条路径的键、行序、OHLCV、成交、现金、费用、
+T+1、涨跌停、风险状态和净值均由框架负责。
 
 ## `feature_scope` 与并行
 
@@ -51,7 +66,7 @@ panel metadata 要显式写 `feature_scope`：
   节点按日期块并行，并接受完整 panel/prefix causality 验证。
 
 即使是 `feature_scope="stock"`，market rank、market breadth、passthrough 和声明式横截面变换仍必须看到
-完整日期截面；它们可以在日期块内并行。`compute_signals()` 只有声明纯 signal kernel 时才并行，组合、
+完整日期截面；它们可以在日期块内并行。普通 TopN 的 `compute_signals()` 只有声明纯 signal kernel 时才并行，组合、
 broker、风险和 NAV 始终保持交易日顺序。并行化能否获益取决于各 wave 的工作量、内存和调度成本，应先用
 `KERNEL_THREADS=1` 固定结果，再与 2 或 4 核做确定性和耗时对比。
 
@@ -71,9 +86,11 @@ broker、风险和 NAV 始终保持交易日顺序。并行化能否获益取决
 - 类型化参数：在 `strategy_parameter_specs` 声明类型、默认值、范围或 choices，覆盖只能使用已声明名。
 - 引擎风控：只声明 `risk_control` 的参数，不在策略内维护持仓或 NAV 状态。
 
-PIT/reference、position policy、portfolio construction 和 target-weight 是已定义但部分标准 runtime 不可用
-的高级合同。先查看 capability 的 runtime 状态；不要以 `--allow-unavailable-runtime` 代替 provider 或
-组合 engine，也不要在 TopN 策略中自行实现第二套执行路径。
+PIT/reference 和 `position_policy` 仍是未适配的高级合同。`portfolio_construction.mode=target_weight`
+是受限例外：先查询 `target_weight_decision` capability，并只在 target-weight `curve/assess` 配置下生成策略。
+严格路径固定为收盘决策、下一官方交易日开盘执行和 T+1；日终成交量参与率、NAV/DD 风控、择时/板块、
+auxiliary/reference、grouping 与 `position_size_method` 覆盖仍 fail closed。不要以
+`--allow-unavailable-runtime` 代替 provider 或组合 engine，也不要在 TopN 策略中自行实现第二套执行路径。
 
 ## Agent 工作流
 
@@ -89,6 +106,10 @@ PIT/reference、position policy、portfolio construction 和 target-weight 是�
 ```powershell
 python tools/codex_strategy.py fields --configured
 python tools/codex_strategy.py capabilities --runtime v1 --available-only
+python tools/codex_strategy.py capabilities --runtime v1 --portfolio-engine target_weight --run-mode curve --id target_weight_decision --json
+python tools/codex_strategy.py scaffold --name <name> --profile panel --capability target_weight_decision --runtime v1 --portfolio-engine target_weight --run-mode curve
+python tools/codex_strategy.py backtest --module strategy_library.generated.<name> --start-time 20250102 --end-time 20250331 --target-weight-curve --override portfolio.max_single_position_pct=0.3
+python tools/codex_strategy.py backtest --module strategy_library.generated.<name> --start-time 20250102 --end-time 20250331 --target-weight-assess --override portfolio.max_single_position_pct=0.3
 python tools/codex_strategy.py backtest --module strategy_library.generated.<name> --start-time 20240101 --end-time 20260630
 ```
 

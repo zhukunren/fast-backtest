@@ -72,19 +72,26 @@ def check_execution_quote(
     side: str,
     stock_code: str | None = None,
     stock_name: str | None = None,
+    execution_phase_available: bool | None = None,
 ) -> tuple[bool, str]:
     """One trade-constraint truth table for every execution owner.
 
-    The caller supplies the open or close used by the order. Later intraday
-    prices cannot affect this decision. Daily zero/missing volume remains the
-    conservative unavailable-session rule; missing-price permission never
-    bypasses that rule or a known price limit.
+    The caller supplies the open or close used by the order. By default,
+    daily zero/missing volume remains the conservative unavailable-session
+    rule. A caller that executes at a named market phase may instead provide
+    ``execution_phase_available`` so it does not read a later whole-session
+    aggregate. Missing-price permission never bypasses either availability
+    rule or a known price limit.
     """
     execution = _finite_number(price)
     if bool(getattr(constraints, "enable_no_trade_day", False)):
-        traded_volume = _finite_number(volume)
-        if traded_volume is None or traded_volume <= FLOAT_TOLERANCE:
-            return False, "no_trade_day"
+        if execution_phase_available is not None:
+            if not bool(execution_phase_available):
+                return False, "no_trade_day"
+        else:
+            traded_volume = _finite_number(volume)
+            if traded_volume is None or traded_volume <= FLOAT_TOLERANCE:
+                return False, "no_trade_day"
         if execution is not None and abs(execution) <= FLOAT_TOLERANCE:
             return False, "no_trade_day"
     if execution is None:

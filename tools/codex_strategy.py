@@ -26,7 +26,11 @@ _VALIDATION_MODULE_PREFIXES = (
 _COMPILE_MODULE_PREFIXES = _VALIDATION_MODULE_PREFIXES + ("web.strategy_library.",)
 _COMMANDS = ("backtest", "validate", "capabilities", "fields", "scaffold", "check", "compile")
 _COMMAND_HELP = {
-    "backtest": "Run one generated strategy through the protected backtest worker.",
+    "backtest": (
+        "Run one generated strategy through the protected backtest worker; "
+        "--target-weight-curve selects the dynamic equity-curve contract and "
+        "--target-weight-assess selects actual-ledger assessment."
+    ),
     "validate": "Run one strategy through the protected validation worker.",
     "capabilities": "Inspect authoring profiles and framework capabilities.",
     "fields": "Inspect strategy fields and configured daily inputs.",
@@ -398,6 +402,16 @@ def _build_capabilities_parser() -> argparse.ArgumentParser:
         help="Runtime used to report availability (default: the standard repository runtime).",
     )
     parser.add_argument(
+        "--portfolio-engine",
+        default="",
+        help="Optional portfolio engine used to resolve execution capabilities.",
+    )
+    parser.add_argument(
+        "--run-mode",
+        default="",
+        help="Optional run mode used with --portfolio-engine.",
+    )
+    parser.add_argument(
         "--available-only",
         action="store_true",
         help="Show only capabilities executable by the selected runtime.",
@@ -446,6 +460,16 @@ def _build_scaffold_parser() -> argparse.ArgumentParser:
         "--runtime",
         default="",
         help="Target runtime used to reject unavailable capabilities (default: standard runtime).",
+    )
+    parser.add_argument(
+        "--portfolio-engine",
+        default="",
+        help="Optional portfolio engine used to resolve execution capabilities.",
+    )
+    parser.add_argument(
+        "--run-mode",
+        default="",
+        help="Optional run mode used with --portfolio-engine.",
     )
     parser.add_argument(
         "--allow-unavailable-runtime",
@@ -550,10 +574,17 @@ def _capabilities_command(args: list[str]) -> int:
     api = _authoring_api()
     capability_id = str(parsed.id or "").strip()
     runtime_id = str(parsed.runtime or api.STANDARD_RUNTIME_ID).strip().casefold()
+    portfolio_engine = str(parsed.portfolio_engine or "").strip().casefold()
+    run_mode = str(parsed.run_mode or "").strip().casefold()
+    payload_kwargs: dict[str, object] = {"runtime_id": runtime_id}
+    if portfolio_engine:
+        payload_kwargs["portfolio_engine"] = portfolio_engine
+    if run_mode:
+        payload_kwargs["run_mode"] = run_mode
     try:
         payload = api.capability_payload(
             capability_id or None,
-            runtime_id=runtime_id,
+            **payload_kwargs,
         )
     except (KeyError, TypeError, ValueError) as exc:
         parser.error(str(exc))
@@ -609,7 +640,7 @@ def _capabilities_command(args: list[str]) -> int:
         record = records.get(capability_id)
         if record is None:
             try:
-                record = api.capability_payload(capability_id)
+                record = api.capability_payload(capability_id, **payload_kwargs)
             except (KeyError, TypeError, ValueError) as exc:
                 parser.error(str(exc))
         _print_capability_summary(dict(record), prefix="  ")
@@ -701,17 +732,24 @@ def _scaffold_command(args: list[str]) -> int:
     parsed = parser.parse_args(args)
     api = _authoring_api()
     runtime_id = str(parsed.runtime or api.STANDARD_RUNTIME_ID).strip().casefold()
+    portfolio_engine = str(parsed.portfolio_engine or "").strip().casefold()
+    run_mode = str(parsed.run_mode or "").strip().casefold()
     try:
-        result = api.scaffold_strategy(
-            name=str(parsed.name).strip(),
-            profile=str(parsed.profile),
-            capabilities=tuple(parsed.capability),
-            excluded_capabilities=tuple(parsed.without_capability),
-            output_path=(Path(parsed.output) if str(parsed.output).strip() else None),
-            force=False,
-            runtime_id=runtime_id,
-            allow_unavailable_runtime=bool(parsed.allow_unavailable_runtime),
-        )
+        scaffold_kwargs: dict[str, object] = {
+            "name": str(parsed.name).strip(),
+            "profile": str(parsed.profile),
+            "capabilities": tuple(parsed.capability),
+            "excluded_capabilities": tuple(parsed.without_capability),
+            "output_path": (Path(parsed.output) if str(parsed.output).strip() else None),
+            "force": False,
+            "runtime_id": runtime_id,
+            "allow_unavailable_runtime": bool(parsed.allow_unavailable_runtime),
+        }
+        if portfolio_engine:
+            scaffold_kwargs["portfolio_engine"] = portfolio_engine
+        if run_mode:
+            scaffold_kwargs["run_mode"] = run_mode
+        result = api.scaffold_strategy(**scaffold_kwargs)
     except (FileExistsError, KeyError, OSError, TypeError, ValueError) as exc:
         parser.error(str(exc))
 

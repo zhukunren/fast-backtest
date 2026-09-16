@@ -8,16 +8,20 @@ Status: active deep reference
 
 ## Authoring paths
 
-`curve` / `assess` 的信号入口始终是完整 panel：
+普通 TopN 的 `curve` / `assess` 信号入口始终是完整 panel：
 
 - 默认 `rule` / `factor` 从 `iterative_template.py` 开始，在一次完整 panel DataFrame 上写 grouped
   时序公式；`compute_feature_batch()` / `compute_signal_batch()` 各只调用公式一次。
 - 专家 `panel` profile 直接实现 `compute_features(PanelView) -> FeatureBatch` 和
   `compute_signals(PanelView) -> SignalBatch`，只在全市场向量化或跨股票计算确实重要时使用。
+- 动态目标权重同样是 `execution_mode="panel"`，但只实现 `compute_features`；它不声明
+  `compute_signals`、TopN 排序或槽位 metadata。仅当 `portfolio.engine=target_weight` 与 `run_mode` 为
+  `curve` 或 `assess` 时，内置分配或 `build_target_weights(context)` 才会被调用。
 - `capability_showcase.py` 不是第三种执行路径，而是把多个标准 V1 声明和作者 hook 放在一起的完整参考。
 
 策略模块只能从 `strategies.api` 导入公共作者接口，并导出零参数 `Strategy`。`execution_mode` 必须是
-`panel`、`single` 或 `fixed_rebalance` 之一；panel、single、fixed-rebalance 互斥，不存在隐式 fallback。
+`panel`、`single` 或 `fixed_rebalance` 之一；动态策略使用既有的 `panel` 值而不是新 execution mode。
+三种 mode 互斥，不存在隐式 fallback。
 
 ## Panel lifecycle
 
@@ -31,7 +35,7 @@ Status: active deep reference
 -> framework finalization / precheck / TopN / broker
 ```
 
-`FeatureBatch` 的每个列数组、`SignalBatch.buy_raw` 和 `sell_raw` 都必须是一维、长度等于 sealed panel
+`FeatureBatch` 的每个列数组，以及普通信号路径中 `SignalBatch.buy_raw` 和 `sell_raw`，都必须是一维、长度等于 sealed panel
 行数且按位置对齐。策略不得覆盖键、OHLCV、框架列或共享可写底层数组。公式可以添加任意因果指标、
 函数、类、模型和公共 API 调用，但必须保持输入行数、键、行序和原始 OHLCV。
 
@@ -78,6 +82,13 @@ builder，也不得因为分块而丢失股票历史或日期 halo。
 - `cross_section_transform_specs` 在 market injection 后运行，支持 rank、pct_rank、winsorize、
   zscore、winsorized_zscore 和带 `exposure_cols` 的 neutralize。
 
+动态目标权重的 metadata 改用以下边界：`portfolio_construction.mode="target_weight"`，不填写
+`sort_spec`、`top_n` 或 `portfolio_num_j/i`；它声明 close decision、next-open execution 和 next-session
+retry。`allocation_method="equal_weight"`、`score_weight` 或 `inverse_volatility` 使用 feature 输出；
+`allocation_method="custom"` 必须实现 `build_target_weights(context)`。该 hook 返回绝对账户权重，
+`{}` 是清仓意图，`None` 是没有新目标。`TargetWeightContext` 的市场切片、目标、实际权重、持仓和账户
+字段均为只读快照，策略不能在其中维护状态。
+
 ## Signal contract
 
 - `buy_cond=True` 只表示进入候选池，`sell_cond=True` 只表示退出意图。
@@ -99,9 +110,25 @@ python tools/codex_strategy.py capabilities --runtime v1 --id <capability> --jso
 ```
 
 `build_index_timing_signal` / `build_board_timing_signal` 返回对齐 bool Series；timing 和 board membership
-只过滤新买入，不能暗示平仓。`risk_control` 只声明引擎级新仓位缩放。PIT auxiliary、reference series、
-`position_policy`、`portfolio_construction` 和 target-weight 合同可用于 schema/程序化工具，但当前标准
-V1 session 对没有 provider 或执行 engine 的部分 fail closed，不能用策略代码自行补出第二条组合路径。
+只过滤新买入，不能暗示平仓。`risk_control` 只声明引擎级新仓位缩放。动态目标权重支持
+`portfolio.engine=target_weight` 的 `curve` 和 `assess`：两者都在收盘后决策、下一官方交易日开盘处理买卖，
+并由引擎处理 T+1、可交易性、现金与重试。`curve` 输出账户曲线；`assess` 从实际 broker fills 与标记
+账户账本生成评估，不能把它解释成 TopN signal 评估。PIT auxiliary、reference series、`position_policy`、
+择时/板块、risk overlays 与其他 portfolio engine/mode 组合仍 fail closed，不能用策略代码自行补出第二条组合路径。
+
+动态作者先查询并使用受约束入口：
+
+```powershell
+python tools/codex_strategy.py capabilities --runtime v1 --portfolio-engine target_weight --run-mode curve --id target_weight_decision --json
+python tools/codex_strategy.py scaffold --name <name> --profile panel --runtime v1 --portfolio-engine target_weight --run-mode curve --capability target_weight_decision
+python tools/codex_strategy.py capabilities --runtime v1 --portfolio-engine target_weight --run-mode assess --id target_weight_decision --json
+python tools/codex_strategy.py scaffold --name <name> --profile panel --runtime v1 --portfolio-engine target_weight --run-mode assess --capability target_weight_decision
+python tools/codex_strategy.py backtest --module strategy_library.generated.<name> --start-time 20250102 --end-time 20250331 --target-weight-assess --override portfolio.max_single_position_pct=0.3
+```
+
+生成骨架后，以 `strategy_library.generated.target_weight_reference` 对照 API、产物和时序合同；它是动态
+路径的参考，不应把普通 TopN `capability_showcase.py` 改造成目标权重策略。Web catalog 的同名 reference
+adapter 只支持 curve，不能把 CLI 的 assess 合同扩展到 Web。
 
 ## Iteration contract
 

@@ -1,16 +1,20 @@
 # Factor Library
 
-因子库包含具体因子定义、模板和研究示例。
+因子库包含具体因子定义、八个可运行模板和由模板生成的研究候选。因子公式与策略执行链独立，
+每个模块旁的 `.config.ini` 是评价 RunContract 的权威输入。
 
 ## 目录结构
 
 ```
 factor_library/
-├── generated/           # 生成的因子定义
-│   └── m5.py           # M5 五日动量因子示例
-├── templates/          # 因子模板（待添加）
-└── examples/           # 因子研究示例（待添加）
+├── generated/           # scaffold-template 生成、可编辑的因子和 .config.ini
+└── templates/           # 八个 checked reference 模板和 .config.ini
+    ├── momentum_template.py / volume_template.py / volatility_template.py
+    ├── value_template.py / rsi_template.py / macd_template.py
+    └── bollinger_template.py / event_driven_template.py
 ```
+
+模板的真实公式、方向、周期和参数覆盖语义见 [templates/README.md](templates/README.md)。
 
 ## 因子定义规范
 
@@ -79,15 +83,23 @@ FACTOR_FACTORY = build_factor
 ## 工具入口
 
 ```powershell
-# 检查因子源码
-python tools/codex_factor.py check <module>
+# 列出模板并创建源码和配套 config.ini
+python tools/codex_factor.py templates
+python tools/codex_factor.py scaffold-template momentum_template my_momentum_10 --periods 10 --horizons 1,5,10
+
+# 检查因子源码和权威配置
+python tools/codex_factor.py check --module factor_library.generated.my_momentum_10
 
 # 查看可用字段
 python tools/codex_factor.py fields --configured
 
-# 运行因子评估
-python tools/codex_factor.py evaluate <module> --start-date 2024-01-01 --end-date 2024-12-31
+# 使用本地行情和完整交易日历评估，再生成研究报告
+python tools/codex_factor.py evaluate --module factor_library.generated.my_momentum_10 --panel <panel.csv-or-parquet> --calendar <trade_calendar.csv-or-parquet> --output output/factor_runs/my_momentum_10
+python tools/codex_factor.py report output/factor_runs/my_momentum_10 --output output/factor_research_report.json
 ```
+
+`scaffold-template` 同时生成 `.py` 和 `.config.ini`。手动复制时必须同步复制配置，并修改
+`FactorDefinition(name=...)` 和每个对应配置字段；源码/配置漂移会 fail closed。
 
 ## 测试
 
@@ -99,7 +111,8 @@ Web 因子库测试见 `web/tests/test_factor_library_catalog.py`。
 
 - 当前只支持 `universe_mode=static_snapshot`（静态股票池快照）
 - 不支持 point-in-time universe 或 survivorship bias control
-- Web 只读入口：catalog/detail/compare 可用，evaluate/runs 接口尚未开放
+- 默认 Web 只读入口包含 catalog/detail/compare，以及 generation 固定的 daily IC、layers、
+  exposures；`horizon_decay` 位于 detail/compare payload。默认 host 拒绝 evaluate、activate 和 runs。
 - M5 示例的 `classification=Diagnostic`，不能作为真实绩效证据
 
 ## 参考
@@ -108,3 +121,5 @@ Web 因子库测试见 `web/tests/test_factor_library_catalog.py`。
 - 特征图 API：`quant_runtime/features/graph.py`
 - 评价指标：`factor_runtime/evaluator.py`
 - Web 因子目录：`web/factor_library/`
+- 模板与参数覆盖：`factor_library/templates/README.md`
+- 当前 CLI 工作流：`docs/FACTOR_RESEARCH_QUICKSTART.md`

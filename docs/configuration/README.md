@@ -145,6 +145,46 @@ parallel_partition_max = 32
 
 ---
 
+### 动态目标仓位配置
+
+`target_weight` 不使用 `[fixed_rebalance]` 的静态 `target_weights` 表。它由策略的
+`STRATEGY_META["portfolio_construction"]` 在每个调仓日依据实际账户生成绝对权重。
+
+```ini
+[run]
+run_mode = curve  # curve or assess
+signal_available_at = after_close
+exec_buy_timing = next_open
+exec_sell_timing = next_open
+exec_shift_t1 = 1
+exec_allow_intraday = 0
+exec_allow_after_hours_fixed_price_sell = 0
+
+[portfolio]
+engine = target_weight
+force_close_mode = mark_to_market
+position_size_method = equal
+
+[portfolio_signal_allocation]
+enable_group_diversify = 0
+
+[trade_constraints]
+enable_volume_limit = 0
+```
+
+策略 metadata 必须使用 `execution_mode="panel"` 与
+`portfolio_construction.mode="target_weight"`；它只实现 `compute_features()` 和内置 allocation 或
+`build_target_weights(context)`，不得声明 TopN/槽位元数据或 `compute_signals()`。它只接受
+`run_mode=curve/assess`，且严格路径固定为收盘后决策、下一官方交易日开盘执行和 T+1。`assess` 从实际
+fills 和窗口末实际持仓标记构建交易段摘要。`enable_volume_limit=1` 会被拒绝，因为日终成交量在开盘时不可知。
+风险覆盖、`position_policy`、auxiliary/reference、择时/板块与 grouping 等组合仍不支持；checked-in Web
+reference 仍只提供 `curve`。
+
+完整 authoring contract 见 `strategies/API.md`；可执行参考为
+`strategy_library/generated/target_weight_reference.py`。
+
+---
+
 ### [web]
 
 ```ini

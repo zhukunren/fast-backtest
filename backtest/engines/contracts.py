@@ -78,6 +78,7 @@ class LedgerAssessmentSource:
     equity_curve: pd.DataFrame | None
     fills_df: pd.DataFrame
     risk_fills_df: pd.DataFrame
+    trade_segments_df: pd.DataFrame | None = None
 
 
 AssessmentSource: TypeAlias = SegmentAssessmentSource | LedgerAssessmentSource

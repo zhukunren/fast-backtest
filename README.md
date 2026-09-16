@@ -11,12 +11,12 @@ curated public candidate with `python tools\export_full_repo.py --clean`.
 
 **策略开发**
 - Codex 驱动的策略生成工作流，支持规则策略的快速迭代
-- 75 个可加载策略源码：73 个完整市场 panel、1 个单股、1 个固定配置；其中包含 27 个 Web 独立副本
+- 77 个直接策略源码 owner：75 个完整市场 panel、1 个单股、1 个固定配置；Web catalog 另有 27 个信号策略副本和 1 个受控动态目标仓位 adapter
 - 面板原生执行：完整市场数据作为对齐数组处理，最小化开销
 - 两种作者模式：规则/因子公式（分组 DataFrame）和专家数组路径
 
 **回测引擎**
-- 五种静态引擎预设：legacy、slot、slot_broker、broker、fixed_rebalance
+- 六种内置引擎预设：legacy、slot、slot_broker、broker、fixed_rebalance、target_weight
 - 三种运行模式：curve（净值曲线）、assess（交易评估）、single（单股测试）
 - Schema-v2 不可变结果：带原子发布的版本化 artifact generations
 - A 股语义：T+1、涨跌停、停牌、成交量限制
@@ -25,6 +25,14 @@ TopN 仅使用信号时点数据，成交约束由执行层统一处理。旧的
 `precheck_tradable_topn` / `PRECHECK_TRADABLE_TOPN` 配置已删除，使用前须移除。
 启用 PIT 股票池时，历史 ST 状态一次性对齐为按日资格列；排除新买入不删除持仓所需行情。
 具体边界见 [交易与数据合同](docs/handbook.md)。
+
+动态目标仓位正在按[重构计划](docs/architecture/DYNAMIC_TARGET_WEIGHT_REFACTOR_PLAN_2026-09-15.md)实施。
+`portfolio.engine=target_weight` 已接通标准 CLI 的 `curve` 与 `assess` 路径；checked-in Web reference 仍只开放
+`curve`：策略模块声明通用分配公式，框架在调仓日按实际账户计算绝对权重，于下一交易日开盘执行，并发布目标、
+意图、成交、持仓与逐日账户产物。`assess` 从实际 fills 和窗口末实际持仓标记构建交易段摘要。Web 详情将目标与
+实际仓位、现金、偏离和订单受阻原因分开显示。当前首版只支持收盘决策、`next_open` + T+1、无风险覆盖的 panel
+策略；严格开盘成交不使用日终成交量，`enable_volume_limit=1` 会拒绝。`single`、择时/板块/持仓政策等未适配能力
+仍明确拒绝，不能按完整动态组合支持宣传。
 
 **Web 策略库**
 - 策略目录：搜索、筛选、批量回测
@@ -134,11 +142,18 @@ objectives、固定 LLM/operator metadata，并先通过 `tools\eswa_protocol_au
 因子 CLI 和 Web 只读工作区仍与策略执行隔离。因子目录的 `config.ini` 是 RunContract 的权威配置，
 配置 canonical hash 会绑定运行身份；源码重复声明不一致时返回 `Invalid`。
 
+可用 `templates` 和 `scaffold-template` 从八种模板生成源码与配套配置；`report` 读取完整
+结果目录，按可比较合同与预测周期排名，并输出配对 Rank IC 统计诊断。具体命令见
+[因子研究快速入门](docs/FACTOR_RESEARCH_QUICKSTART.md)。
+
 ```powershell
 python tools\codex_factor.py check --module factor_library.generated.<name> --config <name>.config.ini
-python tools\codex_factor.py evaluate --module factor_library.generated.<name> --config <name>.config.ini --panel <panel.csv>
+python tools\codex_factor.py evaluate --module factor_library.generated.<name> --config <name>.config.ini --panel <panel.csv-or-parquet> --calendar <trade_calendar.csv-or-parquet> --output output\factor_runs\<name>
 python web\server.py
 ```
+
+评价结果包括日度 IC、分层标签收益/单调性/成员更替、中性化暴露诊断和跨 horizon 保留率；这些均是
+研究诊断，不是扣成本后的可执行组合净值。
 
 M5 示例位于 `web/factor_library/m5/`，只使用静态股票池 `300/301/688`，当前结果仍是
 `Diagnostic`，不能解释为真实绩效结论。
@@ -357,6 +372,30 @@ rebalance_frequency = month_start
 
 然后运行 `python main.py`
 
+## 动态目标仓位回测
+
+动态仓位由策略在每个调仓日根据实际账户生成绝对目标，不在 `[fixed_rebalance]` 填写静态权重。先查询能力、
+生成无信号/无槽位的 panel 策略，再用受保护的 `curve` 或 `assess` 合同运行：
+
+```powershell
+python tools\codex_strategy.py capabilities --runtime v1 --portfolio-engine target_weight --run-mode curve --id target_weight_decision --json
+python tools\codex_strategy.py scaffold --name <name> --profile panel --capability target_weight_decision --runtime v1 --portfolio-engine target_weight --run-mode curve
+python tools\codex_strategy.py backtest --module strategy_library.generated.target_weight_reference `
+  --start-time 20250102 --end-time 20250331 `
+  --target-weight-curve `
+  --override portfolio.max_single_position_pct=0.3
+python tools\codex_strategy.py backtest --module strategy_library.generated.target_weight_reference `
+  --start-time 20250102 --end-time 20250331 `
+  --target-weight-assess `
+  --override portfolio.max_single_position_pct=0.3
+```
+
+该路径固定为收盘决策、下一官方交易日开盘成交和 T+1。两种模式都会发布 `portfolio_targets.csv`、
+`portfolio_intents.csv`、`portfolio_fills.csv`、`portfolio_positions.csv`、`portfolio_daily_state.csv` 与
+`target_weight_program.json`；目标不等同于实际持仓。`assess` 还从实际成交和窗口末实际标记写出
+`trade_segments_summary.csv`。风险覆盖、择时/板块、PIT/reference、`position_policy`、grouping 和日终成交量
+参与率仍明确拒绝；checked-in Web reference 仍仅提供 `curve`。
+
 ## 发布检查
 
 完整 V1 工作区是唯一维护的实现和发布表面。
@@ -409,13 +448,13 @@ main.py → app/ → backtest/orchestration/ → engines/ → result/
 - `app/`：会话编排、配置校验、策略加载、引导
 - `backtest/orchestration/`：模式路由、信号 pipeline、引擎组合根
 - `backtest/panel_native/`：密封 panel、位置索引、只读列存储
-- `backtest/engines/`：五个静态引擎预设（不可变内置注册表）
+- `backtest/engines/`：六个不可变内置引擎预设，其中 `target_weight` 为策略驱动的动态账本路径
 - `backtest/result/`：Schema-v2 `RunResult` 与显式执行 artifacts
 - `strategies/`：策略 API、加载器、校验、模板
 - `strategy_library/`：具体策略（builtin/generated/custom/validated）
 - `data/`：行情读取器、交易日历、panel 快照
 - `web/`：Flask 后端 + Vue 3 前端
-- `tools/`：110 个 Python 工具（验证、基准、authoring、研究证据）
+- `tools/`：123 个 Python 工具（验证、基准、authoring、研究证据）
 
 **设计原则**
 - 性能优先：panel 一次密封，数组传递，惰性导入，130 模块预算（WP-46/47 owner split 后精确棘轮）
@@ -433,6 +472,7 @@ main.py → app/ → backtest/orchestration/ → engines/ → result/
 - **产品边界**：`docs/PRODUCT_BOUNDARY.md`
 - **工具索引**：`tools/INDEX.md`（110 个 Python 文件分类）
 - **论文材料**：`docs/paper_submission/README.md`
+- **中科院二区研究设计 V3**：[研究计划](docs/paper_submission/CAS_Q2_RESEARCH_PLAN_V3.md)与[执行交接](docs/paper_submission/CAS_Q2_EXECUTION_BRIEF_V3.md)；当前为待实施的反例缩减与修复效用研究，不是已完成实验。
 - **ESWA V4 实验协议**：`docs/paper_submission/ESWA_EXECUTABLE_PROTOCOL.md`
 
 ## 配置
@@ -453,7 +493,7 @@ exec_sell_timing = signal_close
 exec_allow_after_hours_fixed_price_sell = 1  # 仅限 300/301/688 股票池的盘后固定价格卖出假设
 
 [portfolio]
-engine = legacy  # legacy | slot | slot_broker | broker | fixed_rebalance
+engine = legacy  # legacy | slot | slot_broker | broker | fixed_rebalance | target_weight
 initial_capital = 1000000
 lot_size = 100
 
@@ -592,7 +632,7 @@ Web 特征公式的旧公共导入迁移见 [策略 API](strategies/API.md#具�
 
 ```python
 from factor_runtime import authoring_tools
-from web.domains.factors import create_template_blueprint
+from web.domains.factors import create_combined_factor_blueprint, create_template_blueprint
 
 app.register_blueprint(create_template_blueprint(repo_root, authoring=authoring_tools))
 ```

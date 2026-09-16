@@ -36,6 +36,7 @@ def project_assessment_summary(
             assess_stock_count=assess_stock_count,
             fills_df=assessment_source.fills_df,
             risk_fills_df=assessment_source.risk_fills_df,
+            trades_df=assessment_source.trade_segments_df,
         )
     else:
         raise DataValidationError(

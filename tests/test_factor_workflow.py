@@ -1,5 +1,10 @@
 """Tests for factor research workflow automation."""
 import pytest
+from dataclasses import replace
+import math
+
+import numpy as np
+import pandas as pd
 
 from factor_runtime.contracts import (
     FactorDefinition,
@@ -368,3 +373,89 @@ def test_factor_comparison_to_dict():
     assert data["horizon"] == 5
     assert data["ic_diff"] == 0.01
     assert data["significant"] is True
+
+
+def test_rolling_stats_sort_dates_preserve_missing_windows_and_use_sample_std():
+    records = [
+        {"trade_date": "2024-01-04", "ic": 0.4},
+        {"trade_date": "2024-01-02", "ic": None},
+        {"trade_date": "2024-01-01", "ic": 0.1},
+        {"trade_date": "2024-01-03", "ic": 0.2},
+    ]
+    stats = calculate_rolling_ic_stats(records, window=2)
+    assert [item["date"] for item in stats] == ["2024-01-02", "2024-01-03", "2024-01-04"]
+    assert stats[0]["rolling_mean_ic"] is None
+    assert stats[1]["rolling_ir"] is None
+    assert stats[2]["rolling_mean_ic"] == pytest.approx(0.3)
+    assert stats[2]["rolling_std_ic"] == pytest.approx(math.sqrt(0.02))
+    with pytest.raises(ValueError, match="unique dates"):
+        calculate_rolling_ic_stats(records + [records[0]], window=2)
+    with pytest.raises(ValueError, match="at least 2"):
+        calculate_rolling_ic_stats(records, window=0)
+
+
+def test_rank_and_report_keep_different_datasets_separate(sample_factor_result):
+    other = replace(sample_factor_result, run_contract=replace(sample_factor_result.run_contract, dataset_id="other"))
+    with pytest.raises(ValueError, match="contract mismatch"):
+        compare_factor_metrics(sample_factor_result, other)
+    with pytest.raises(ValueError, match="comparable"):
+        rank_factors_by_metric([sample_factor_result, other], "mean_ic")
+    report = generate_research_report([sample_factor_result, other])
+    assert len(report["comparison_groups"]) == 2
+    assert report["rankings"]["mean_ic"] == []
+    assert "5" in report["comparison_groups"][0]["rankings_by_horizon"]
+    variant = replace(sample_factor_result, run_contract=replace(
+        sample_factor_result.run_contract, factor_direction=-1, read_lookback=21,
+        preprocessing={"operations": ["zscore"]}, qualification_horizon=5,
+        thresholds={"min_mean_rank_ic": 0.05},
+    ))
+    assert len(compare_factor_metrics(sample_factor_result, variant)) == 2
+    assert len(generate_research_report([sample_factor_result, variant])["comparison_groups"]) == 1
+
+
+def test_rank_selects_common_horizon_and_drops_invalid_nonfinite(sample_factor_result):
+    other = replace(sample_factor_result, metrics=(sample_factor_result.metrics[1],))
+    ranked = rank_factors_by_metric([sample_factor_result, other], "mean_rank_ic")
+    assert [row["horizon"] for row in ranked] == [5, 5]
+    invalid = replace(sample_factor_result, classification="Invalid")
+    nonfinite = replace(sample_factor_result, metrics=(replace(sample_factor_result.metrics[0], mean_ic=float("nan")),))
+    assert rank_factors_by_metric([invalid, nonfinite], "mean_ic") == []
+    assert filter_qualified_factors([invalid, nonfinite], min_ic=0.01, classification=None) == []
+
+
+def test_paired_rank_ic_significance_uses_common_dates_and_hac(sample_factor_result):
+    dates = pd.bdate_range("2024-01-01", periods=80)
+    noise = np.random.default_rng(123).normal(0, 0.01, len(dates))
+    a_records = tuple({"trade_date": str(date.date()), "horizon": 5, "rank_ic": 0.04 + value} for date, value in zip(dates, noise))
+    b_records = tuple({"trade_date": str(date.date()), "horizon": 5, "rank_ic": 0.0} for date in dates[10:])
+    a = replace(sample_factor_result, daily_records=tuple(reversed(a_records)))
+    b = replace(sample_factor_result, daily_records=b_records)
+    comparison = compare_factor_metrics(a, b)[1]
+    assert comparison.test_status == "computed"
+    assert comparison.paired_dates == 70
+    assert comparison.hac_lags >= 4
+    assert comparison.significant
+    assert comparison.p_value < 0.05
+    assert comparison.paired_mean_rank_ic_diff == pytest.approx(float((0.04 + noise[10:]).mean()))
+    reverse = compare_factor_metrics(b, a)[1]
+    assert reverse.p_value == pytest.approx(comparison.p_value)
+    equal = compare_factor_metrics(a, a)[1]
+    assert equal.test_status == "degenerate_variance"
+    assert not equal.significant
+    assert equal.p_value is None
+    assert compare_factor_metrics(a, replace(b, daily_records=b_records[:5]))[1].test_status == "insufficient_samples"
+
+
+def test_result_artifacts_reject_mixed_run_identity(sample_factor_result, tmp_path):
+    import json
+    from factor_runtime.reporting import load_factor_result, write_factor_artifacts
+
+    write_factor_artifacts(sample_factor_result, tmp_path)
+    loaded = load_factor_result(tmp_path)
+    assert loaded.run_contract_hash == sample_factor_result.run_contract_hash
+    contract_path = tmp_path / "run_contract.json"
+    contract = json.loads(contract_path.read_text(encoding="utf-8"))
+    contract["dataset_id"] = "another-run"
+    contract_path.write_text(json.dumps(contract), encoding="utf-8")
+    with pytest.raises(ValueError, match="identity mismatch"):
+        load_factor_result(tmp_path)

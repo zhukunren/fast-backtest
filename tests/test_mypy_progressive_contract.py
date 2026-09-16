@@ -29,6 +29,16 @@ PROGRESSIVE_GROUPS = {
         "backtest/allocation/state.py",
         "backtest/allocation/transition.py",
     ),
+    "dynamic_target_weight": (
+        "backtest/engines/target_weight.py",
+        "backtest/portfolio_quotes.py",
+        "backtest/target_weight/assessment.py",
+        "backtest/target_weight/context.py",
+        "backtest/target_weight/decision.py",
+        "backtest/target_weight/orders.py",
+        "backtest/target_weight/runner.py",
+        "backtest/target_weight/schedule.py",
+    ),
     "evaluation_assess": (
         "backtest/evaluation/assess_broker_projection.py",
     ),

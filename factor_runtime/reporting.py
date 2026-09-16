@@ -28,6 +28,12 @@ def _write_json(path: Path, payload: object) -> None:
     )
 
 
+def invalidate_factor_handoff(output_dir: str | Path) -> None:
+    meta = Path(output_dir) / "web_generation" / "meta.json"
+    if meta.is_file():
+        _write_json(meta, {"schema_version": "factor-web-meta-v1", "status": "incomplete"})
+
+
 def write_factor_artifacts(
     result: FactorRunResult,
     output_dir: str | Path,
@@ -40,6 +46,7 @@ def write_factor_artifacts(
     """Write the stable artifact names required by the factor authoring contract."""
     root = Path(output_dir)
     root.mkdir(parents=True, exist_ok=True)
+    invalidate_factor_handoff(root)
     _write_json(root / "summary.json", {
         "schema_version": "factor-summary-v1",
         "classification": result.classification,
@@ -67,10 +74,10 @@ def write_factor_artifacts(
         "schema_version": "factor-metrics-v1",
         "metrics": [metric.to_dict() for metric in result.metrics],
     })
-    _write_json(root / "horizon_decay.json", {
-        "schema_version": "factor-horizon-decay-v1",
-        "metrics": [metric.to_dict() for metric in result.metrics],
-    })
+    horizon_decay = dict(result.horizon_decay)
+    horizon_decay.setdefault("schema_version", "factor-horizon-decay-v1")
+    horizon_decay.setdefault("metrics", [metric.to_dict() for metric in result.metrics])
+    _write_json(root / "horizon_decay.json", horizon_decay)
     _write_json(root / "exposure_report.json", {
         "schema_version": "factor-exposure-report-v1",
         **dict(result.exposure_report),
@@ -79,10 +86,13 @@ def write_factor_artifacts(
         "schema_version": "factor-daily-ic-v1",
         "records": list(result.daily_records),
     })
-    _write_json(root / "layer_returns.json", {
+    layer_returns = {
         "schema_version": "factor-layer-returns-v1",
         "records": list(result.layer_records),
-    })
+    }
+    if result.layer_analysis:
+        layer_returns["analysis"] = dict(result.layer_analysis)
+    _write_json(root / "layer_returns.json", layer_returns)
     _write_json(root / "factor_values.json", {
         "schema_version": "factor-values-v1",
         "records": list(result.factor_records),
@@ -173,7 +183,9 @@ def _read_factor_records(root: Path, json_name: str, parquet_name: str) -> tuple
         records = payload.get("records", payload)
         if not isinstance(records, list):
             raise ValueError(f"factor records must be a list: {json_path}")
-        return tuple(item for item in records if isinstance(item, dict))
+        if any(not isinstance(item, dict) for item in records):
+            raise ValueError(f"factor records must contain objects: {json_path}")
+        return tuple(records)
     parquet_path = root / parquet_name
     if parquet_path.is_file():
         import pandas as pd
@@ -188,8 +200,14 @@ def load_factor_result(path: str | Path) -> FactorRunResult:
     root = root_or_file if root_or_file.is_dir() else root_or_file.parent
     summary_path = root_or_file / "summary.json" if root_or_file.is_dir() else root_or_file
     summary = _read_json_file(summary_path)
+    if summary.get("status") == "Invalid":
+        raise ValueError("factor evaluation failed; old artifacts cannot be used as a result")
     if summary.get("schema_version") == "factor-run-result-v1":
-        return FactorRunResult.from_dict(summary)
+        result = FactorRunResult.from_dict(summary)
+        _validate_result_identity(result, summary)
+        return result
+    if summary.get("schema_version") != "factor-summary-v1":
+        raise ValueError("unsupported factor summary schema")
     required = (root / "run_contract.json", root / "factor_definition.json")
     missing = [str(item) for item in required if not item.is_file()]
     if missing:
@@ -198,9 +216,11 @@ def load_factor_result(path: str | Path) -> FactorRunResult:
     metrics = metrics_payload.get("metrics", metrics_payload)
     if not isinstance(metrics, list):
         raise ValueError("factor_metrics.json.metrics must be a list")
+    layer_payload = _read_json_file(root / "layer_returns.json") if (root / "layer_returns.json").is_file() else {}
+    horizon_decay = _read_json_file(root / "horizon_decay.json") if (root / "horizon_decay.json").is_file() else {}
     causality = _read_json_file(root / "causality.json") if (root / "causality.json").is_file() else {}
     exposure = _read_json_file(root / "exposure_report.json") if (root / "exposure_report.json").is_file() else {}
-    return FactorRunResult.from_dict({
+    result = FactorRunResult.from_dict({
         "schema_version": "factor-run-result-v1",
         "classification": summary.get("classification", "Diagnostic"),
         "run_contract": _read_json_file(root / "run_contract.json"),
@@ -211,8 +231,20 @@ def load_factor_result(path: str | Path) -> FactorRunResult:
         "factor_records": _read_factor_records(root, "factor_values.json", "factor_values.parquet"),
         "causality": causality,
         "exposure_report": exposure,
+        "layer_analysis": layer_payload.get("analysis", {}),
+        "horizon_decay": horizon_decay,
         "invalid_reasons": summary.get("invalid_reasons", []),
     })
+    _validate_result_identity(result, summary)
+    if summary.get("metrics") != [metric.to_dict() for metric in result.metrics]:
+        raise ValueError("factor summary and metrics artifact disagree")
+    return result
 
 
-__all__ = ["load_factor_result", "write_factor_artifacts"]
+def _validate_result_identity(result: FactorRunResult, summary: Mapping[str, Any]) -> None:
+    for key, actual in (("run_contract_hash", result.run_contract_hash), ("factor_definition_hash", result.factor_definition_hash)):
+        if summary.get(key) != actual:
+            raise ValueError(f"factor result identity mismatch: {key}")
+
+
+__all__ = ["invalidate_factor_handoff", "load_factor_result", "write_factor_artifacts"]

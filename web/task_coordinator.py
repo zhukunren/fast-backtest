@@ -165,15 +165,16 @@ class SharedProgressState:
     def _start_heartbeat(self, lease: TaskLease) -> None:
         stop = lease._heartbeat_stop
 
+        # A newly claimed lease must be live before its background thread gets
+        # its first time slice. Otherwise a very short test/deployment lease
+        # can expire while a loaded interpreter delays the first wait cycle.
+        if not self._renew_lease(lease):
+            self._stop_heartbeat(lease)
+            return
+
         def _heartbeat() -> None:
             while not stop.wait(self._heartbeat_sec):
-                payload = self._store.mutate(
-                    state_key=self._state_key,
-                    owner_token=lease._owner_token,
-                    task_id=lease.task_id,
-                    transform=lambda _progress: None,
-                )
-                if payload is None:
+                if not self._renew_lease(lease):
                     self._stop_heartbeat(lease)
                     return
 
@@ -182,6 +183,14 @@ class SharedProgressState:
             name=f"web-task-heartbeat-{self._state_key}",
             daemon=True,
         ).start()
+
+    def _renew_lease(self, lease: TaskLease) -> bool:
+        return self._store.mutate(
+            state_key=self._state_key,
+            owner_token=lease._owner_token,
+            task_id=lease.task_id,
+            transform=lambda _progress: None,
+        ) is not None
 
     @staticmethod
     def _stop_heartbeat(lease: TaskLease) -> None:

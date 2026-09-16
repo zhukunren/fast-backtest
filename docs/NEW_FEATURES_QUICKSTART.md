@@ -1,6 +1,9 @@
 # 因子研究系统新功能快速指南
 
 > 本指南介绍2026-09-07新增的因子研究功能
+>
+> 当前命令、八模板配置合同和分层/暴露/衰减结果说明以
+> [因子研究快速入门](FACTOR_RESEARCH_QUICKSTART.md) 为准。本页保留为当时的功能介绍。
 
 ## 🎯 新功能概览
 
@@ -259,7 +262,7 @@ python tools/codex_factor.py templates
 python tools/codex_factor.py scaffold-template momentum_template my_momentum
 
 # 3. 检查
-python tools/codex_factor.py check factor_library.generated.my_momentum
+python tools/codex_factor.py check --module factor_library.generated.my_momentum
 
 # 4. 评估
 python tools/codex_factor.py evaluate --module factor_library.generated.my_momentum --panel data.parquet

@@ -6,8 +6,10 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib import request as urllib_request
 
 from packaging.utils import canonicalize_name
+from packaging.version import InvalidVersion, Version
 
 if TYPE_CHECKING or __package__:
     from tools.audit_ci_constraints import parse_exact_pins
@@ -17,10 +19,17 @@ else:
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CONSTRAINTS = ROOT / "constraints-ci.txt"
 DEFAULT_POLICY = ROOT / "config/python-dependency-audit-policy.json"
+PIP_AUDIT_MAX_ATTEMPTS = 3
+PIP_AUDIT_REQUEST_TIMEOUT_SEC = 60
+OSV_QUERYBATCH_URL = "https://api.osv.dev/v1/querybatch"
 
 
 class PythonDependencyAuditError(RuntimeError):
     """Raised when pip-audit does not provide a complete, trustworthy report."""
+
+
+class _PipAuditUnavailableError(PythonDependencyAuditError):
+    """Raised when pip-audit exits without a machine-readable report."""
 
 
 def _require_mapping(value: object, *, label: str) -> dict[str, Any]:
@@ -154,6 +163,149 @@ def load_zero_vulnerability_policy(path: Path) -> dict[str, int]:
     return {"schema_version": 1, "maximum_vulnerabilities": maximum}
 
 
+def _osv_ecosystem_fixed_versions(ranges: object) -> set[str]:
+    if not isinstance(ranges, list):
+        raise PythonDependencyAuditError("OSV affected package ranges must be a list")
+    fixed_versions: set[str] = set()
+    for version_range in ranges:
+        if not isinstance(version_range, dict):
+            raise PythonDependencyAuditError("OSV version range must be an object")
+        if version_range.get("type") != "ECOSYSTEM":
+            continue
+        events = version_range.get("events")
+        if not isinstance(events, list):
+            raise PythonDependencyAuditError("OSV ecosystem range events must be a list")
+        for event in events:
+            if not isinstance(event, dict):
+                raise PythonDependencyAuditError("OSV ecosystem range event must be an object")
+            fixed = event.get("fixed")
+            if fixed is None:
+                continue
+            if not isinstance(fixed, str) or not fixed:
+                raise PythonDependencyAuditError("OSV fixed version must be a non-empty string")
+            try:
+                Version(fixed)
+            except InvalidVersion as exc:
+                raise PythonDependencyAuditError(
+                    f"OSV fixed version is invalid: {fixed!r}"
+                ) from exc
+            fixed_versions.add(fixed)
+        return fixed_versions
+    return fixed_versions
+
+
+def _osv_fix_versions(vulnerability: dict[str, Any], *, package_name: str) -> list[str]:
+    affected = vulnerability.get("affected")
+    if not isinstance(affected, list):
+        raise PythonDependencyAuditError("OSV vulnerability is missing its affected package list")
+
+    fixed_versions: set[str] = set()
+    for affected_package in affected:
+        if not isinstance(affected_package, dict):
+            raise PythonDependencyAuditError("OSV affected package entry must be an object")
+        package = affected_package.get("package")
+        if not isinstance(package, dict):
+            raise PythonDependencyAuditError("OSV affected package metadata must be an object")
+        name = package.get("name")
+        if not isinstance(name, str) or package.get("ecosystem") != "PyPI":
+            raise PythonDependencyAuditError("OSV affected package metadata is invalid")
+        if canonicalize_name(name) == package_name:
+            fixed_versions.update(_osv_ecosystem_fixed_versions(affected_package.get("ranges", [])))
+    return sorted(fixed_versions, key=Version)
+
+
+def _osv_vulnerability_record(
+    raw_vulnerability: object,
+    *,
+    package_name: str,
+) -> dict[str, Any] | None:
+    if not isinstance(raw_vulnerability, dict):
+        raise PythonDependencyAuditError("OSV vulnerability entry must be an object")
+    try:
+        schema_version = Version(str(raw_vulnerability.get("schema_version", "1.0.0")))
+    except InvalidVersion as exc:
+        raise PythonDependencyAuditError("OSV vulnerability schema version is invalid") from exc
+    if schema_version.major != 1:
+        raise PythonDependencyAuditError(
+            f"unsupported OSV vulnerability schema version: {schema_version}"
+        )
+    if raw_vulnerability.get("withdrawn") is not None:
+        return None
+    vulnerability_id = raw_vulnerability.get("id")
+    if not isinstance(vulnerability_id, str) or not vulnerability_id:
+        raise PythonDependencyAuditError("OSV vulnerability id must be a non-empty string")
+    aliases = raw_vulnerability.get("aliases", [])
+    if not isinstance(aliases, list) or any(not isinstance(alias, str) or not alias for alias in aliases):
+        raise PythonDependencyAuditError("OSV vulnerability aliases must be a list of non-empty strings")
+    return {
+        "id": vulnerability_id,
+        "aliases": aliases,
+        "fix_versions": _osv_fix_versions(raw_vulnerability, package_name=package_name),
+    }
+
+
+def _parse_osv_querybatch_report(
+    raw_response: object,
+    *,
+    expected_pins: dict[str, str],
+) -> dict[str, Any]:
+    if not isinstance(raw_response, dict):
+        raise PythonDependencyAuditError("OSV querybatch response must be a JSON object")
+    results = raw_response.get("results")
+    ordered_pins = sorted(expected_pins.items(), key=lambda item: item[0].casefold())
+    if not isinstance(results, list) or len(results) != len(ordered_pins):
+        raise PythonDependencyAuditError("OSV querybatch result count does not match constraints")
+
+    dependencies: list[dict[str, Any]] = []
+    for (name, version), raw_result in zip(ordered_pins, results, strict=True):
+        if not isinstance(raw_result, dict):
+            raise PythonDependencyAuditError("OSV querybatch result must be an object")
+        raw_vulnerabilities = raw_result.get("vulns", [])
+        if not isinstance(raw_vulnerabilities, list):
+            raise PythonDependencyAuditError("OSV querybatch vulnerabilities must be a list")
+        vulnerabilities = [
+            record
+            for raw_vulnerability in raw_vulnerabilities
+            if (record := _osv_vulnerability_record(raw_vulnerability, package_name=name))
+            is not None
+        ]
+        dependencies.append({"name": name, "version": version, "vulns": vulnerabilities})
+    return parse_pip_audit_report(
+        {"dependencies": dependencies, "fixes": []},
+        expected_pins=expected_pins,
+    )
+
+
+def _run_osv_querybatch_fallback(expected_pins: dict[str, str]) -> dict[str, Any]:
+    ordered_pins = sorted(expected_pins.items(), key=lambda item: item[0].casefold())
+    payload = json.dumps(
+        {
+            "queries": [
+                {"package": {"name": name, "ecosystem": "PyPI"}, "version": version}
+                for name, version in ordered_pins
+            ]
+        }
+    ).encode("utf-8")
+    last_error: OSError | TimeoutError | UnicodeError | json.JSONDecodeError | None = None
+    for _attempt in range(PIP_AUDIT_MAX_ATTEMPTS):
+        request = urllib_request.Request(
+            OSV_QUERYBATCH_URL,
+            data=payload,
+            headers={"Content-Type": "application/json", "Accept": "application/json"},
+        )
+        try:
+            with urllib_request.urlopen(request, timeout=PIP_AUDIT_REQUEST_TIMEOUT_SEC) as response:
+                raw_response = json.loads(response.read())
+        except (OSError, TimeoutError, UnicodeError, json.JSONDecodeError) as exc:
+            last_error = exc
+            continue
+        return _parse_osv_querybatch_report(raw_response, expected_pins=expected_pins)
+    assert last_error is not None
+    raise PythonDependencyAuditError(
+        f"OSV querybatch fallback failed after {PIP_AUDIT_MAX_ATTEMPTS} attempts: {last_error}"
+    ) from last_error
+
+
 def _run_pip_audit(
     constraints_path: Path,
     *,
@@ -178,32 +330,46 @@ def _run_pip_audit(
         "off",
         "--aliases",
         "on",
+        "--timeout",
+        str(PIP_AUDIT_REQUEST_TIMEOUT_SEC),
     ]
-    try:
-        completed = subprocess.run(
-            command,
-            cwd=ROOT,
-            capture_output=True,
-            check=False,
-            encoding="utf-8",
-            errors="replace",
-            timeout=300,
-        )
-    except subprocess.TimeoutExpired as exc:
-        raise PythonDependencyAuditError("pip-audit timed out after 300 seconds") from exc
-    except OSError as exc:
-        raise PythonDependencyAuditError(f"could not start pip-audit: {exc}") from exc
-    try:
-        raw_report = json.loads(completed.stdout)
-    except json.JSONDecodeError as exc:
-        detail = completed.stderr.strip() or completed.stdout.strip() or "no output"
-        raise PythonDependencyAuditError(f"pip-audit returned invalid JSON: {detail}") from exc
-    report = parse_pip_audit_report(raw_report, expected_pins=expected_pins)
-    expected_returncode = 1 if report["vulnerability_count"] else 0
-    if completed.returncode != expected_returncode:
-        detail = completed.stderr.strip() or f"exit code {completed.returncode}"
-        raise PythonDependencyAuditError(f"unexpected pip-audit status: {detail}")
-    return report
+
+    last_error: _PipAuditUnavailableError | None = None
+    for _attempt in range(PIP_AUDIT_MAX_ATTEMPTS):
+        try:
+            completed = subprocess.run(
+                command,
+                cwd=ROOT,
+                capture_output=True,
+                check=False,
+                encoding="utf-8",
+                errors="replace",
+                timeout=300,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise PythonDependencyAuditError("pip-audit timed out after 300 seconds") from exc
+        except OSError as exc:
+            raise PythonDependencyAuditError(f"could not start pip-audit: {exc}") from exc
+        try:
+            raw_report = json.loads(completed.stdout)
+        except json.JSONDecodeError:
+            detail = completed.stderr.strip() or completed.stdout.strip() or "no output"
+            last_error = _PipAuditUnavailableError(
+                f"pip-audit returned invalid JSON: {detail}"
+            )
+            continue
+        report = parse_pip_audit_report(raw_report, expected_pins=expected_pins)
+        expected_returncode = 1 if report["vulnerability_count"] else 0
+        if completed.returncode != expected_returncode:
+            detail = completed.stderr.strip() or f"exit code {completed.returncode}"
+            raise PythonDependencyAuditError(f"unexpected pip-audit status: {detail}")
+        return report
+
+    assert last_error is not None
+    raise _PipAuditUnavailableError(
+        f"pip-audit did not provide complete JSON after {PIP_AUDIT_MAX_ATTEMPTS} attempts: "
+        f"{last_error}"
+    ) from last_error
 
 
 def audit_python_dependencies(
@@ -221,11 +387,21 @@ def audit_python_dependencies(
     if not pins:
         raise PythonDependencyAuditError("constraints contain no dependency pins")
     policy = load_zero_vulnerability_policy(Path(policy_path))
-    report = _run_pip_audit(
-        constraints,
-        python_executable=python_executable or sys.executable,
-        expected_pins=pins,
-    )
+    try:
+        report = _run_pip_audit(
+            constraints,
+            python_executable=python_executable or sys.executable,
+            expected_pins=pins,
+        )
+        audit_backend = "pip-audit"
+    except _PipAuditUnavailableError as pip_audit_error:
+        try:
+            report = _run_osv_querybatch_fallback(pins)
+        except PythonDependencyAuditError as fallback_error:
+            raise PythonDependencyAuditError(
+                f"{pip_audit_error}; OSV querybatch fallback failed: {fallback_error}"
+            ) from fallback_error
+        audit_backend = "osv-querybatch-fallback"
     violations: list[dict[str, int | str]] = []
     if report["vulnerability_count"] > policy["maximum_vulnerabilities"]:
         violations.append(
@@ -241,6 +417,7 @@ def audit_python_dependencies(
         "constraints_path": str(constraints),
         "policy_path": str(Path(policy_path).resolve()),
         "vulnerability_service": "osv",
+        "audit_backend": audit_backend,
         "report": report,
         "violations": violations,
     }

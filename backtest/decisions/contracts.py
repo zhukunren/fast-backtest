@@ -7,10 +7,12 @@ from typing import TYPE_CHECKING, Mapping, TypeAlias
 import pandas as pd
 
 from backtest.pipeline_result import TradeSegmentsBuildResult
-from backtest.panel_native import QuoteStore, SelectionBatch
+from backtest.panel_native import ColumnStore, PricePanel, QuoteStore, SelectionBatch
 
 if TYPE_CHECKING:
     from strategies.portfolio import TargetWeightPlan
+    from strategies.protocol import StrategyPlan
+    from strategies.target_weights import ResolvedPortfolioPolicy
 
 DECISION_SCHEMA_VERSION = 4
 
@@ -36,6 +38,13 @@ class SignalDecisionArtifacts:
 class TargetWeightDecisionArtifacts:
     target_weights: Mapping[str, float]
     weight_schedule: Mapping[pd.Timestamp, Mapping[str, float]] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TargetWeightProgramArtifacts:
+    targets_df: pd.DataFrame
+    portfolio_policy: Mapping[str, object]
+    plan_hash: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,7 +75,21 @@ class TargetWeightDecision:
     trade_days: pd.DatetimeIndex | list[pd.Timestamp] | tuple[pd.Timestamp, ...] | None = None
 
 
-Decision: TypeAlias = DecisionBatch | TargetWeightDecision
+@dataclass(frozen=True, slots=True)
+class TargetWeightProgramDecision:
+    """Causal features plus a program evaluated against each actual account snapshot."""
+
+    identity: DecisionIdentity
+    plan: StrategyPlan
+    price_panel: PricePanel
+    column_store: ColumnStore
+    quote_store: QuoteStore
+    trade_days: pd.DatetimeIndex
+    policy: ResolvedPortfolioPolicy
+    parameters: Mapping[str, object]
+
+
+Decision: TypeAlias = DecisionBatch | TargetWeightDecision | TargetWeightProgramDecision
 
 
 __all__ = [
@@ -77,4 +100,6 @@ __all__ = [
     "SignalDecisionArtifacts",
     "TargetWeightDecision",
     "TargetWeightDecisionArtifacts",
+    "TargetWeightProgramArtifacts",
+    "TargetWeightProgramDecision",
 ]

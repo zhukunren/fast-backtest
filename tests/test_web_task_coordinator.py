@@ -346,3 +346,67 @@ def test_task_state_environment_contract(tmp_path: Path) -> None:
                 "WEB_TASK_HEARTBEAT_SEC": "5",
             }
         )
+
+
+def test_publication_and_task_takeover_share_atomic_ownership(tmp_path: Path) -> None:
+    path = tmp_path / "task-state.sqlite3"
+    owner = _state(path, "backtest", lease_timeout_sec=0.2, heartbeat_sec=10.0)
+    replacement = _state(path, "maintenance", lease_timeout_sec=0.2)
+    lease = owner.start_task(total=1)
+    assert lease is not None
+    entered = threading.Event()
+    release = threading.Event()
+    claimed = threading.Event()
+    results: list[object] = []
+    errors: list[BaseException] = []
+
+    def publish() -> None:
+        entered.set()
+        assert release.wait(3.0)
+
+    def worker() -> None:
+        try:
+            lease.publish(publish)
+        except BaseException as exc:
+            errors.append(exc)
+
+    def takeover() -> None:
+        results.append(replacement.start_task(total=1))
+        claimed.set()
+
+    worker_thread = threading.Thread(target=worker)
+    takeover_thread = threading.Thread(target=takeover)
+    worker_thread.start()
+    try:
+        assert entered.wait(2.0), errors
+        time.sleep(0.25)
+        takeover_thread.start()
+        assert not claimed.wait(0.1)
+    finally:
+        release.set()
+        worker_thread.join(3.0)
+        if takeover_thread.ident is not None:
+            takeover_thread.join(3.0)
+        lease._heartbeat_stop.set()
+    assert not errors
+    assert results == [None]
+    lease.finish()
+
+
+def test_expired_lease_cannot_publish_after_replacement(tmp_path: Path) -> None:
+    path = tmp_path / "task-state.sqlite3"
+    owner = _state(path, "backtest", lease_timeout_sec=0.2, heartbeat_sec=10.0)
+    lease = owner.start_task(total=1)
+    assert lease is not None
+    time.sleep(0.25)
+    replacement = _state(path, "backtest", lease_timeout_sec=0.2)
+    replacement_lease = replacement.start_task(total=1)
+    assert replacement_lease is not None
+    published: list[str] = []
+    try:
+        with pytest.raises(TaskOwnershipError, match="ownership lost"):
+            lease.publish(lambda: published.append("stale"))
+        assert published == []
+    finally:
+        lease._heartbeat_stop.set()
+        replacement_lease.finish()

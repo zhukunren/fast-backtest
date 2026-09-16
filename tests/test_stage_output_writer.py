@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -13,12 +14,17 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.reporting.artifact_outputs import write_run_result_outputs
+from backtest.artifacts import resolve_current_generation, write_run_result_artifacts
+from backtest.decisions import TargetWeightProgramArtifacts
+from core.exceptions import DataValidationError
 from backtest.reporting.stage_outputs import write_execution_outputs
 from backtest.pipeline_result import TradeSegmentsBuildResult
 from tests_support.run_result_factory import (
+    assess_result,
     curve_result,
     ledger_execution,
     signal_artifacts,
+    target_weight_execution,
     vectorized_execution,
 )
 
@@ -343,3 +349,114 @@ def test_artifact_output_writer_uses_benchmark_market_state_when_available(
     payload = json.loads((cfg.paths.signal_data.parent / "market_state.json").read_text(encoding="utf-8"))
     assert payload["source"] == "benchmark"
     assert payload["benchmark_label"] == "demo benchmark"
+
+
+def test_dynamic_result_publishes_targets_intents_and_actual_positions_separately(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr("backtest.reporting.artifact_outputs._write_market_state", lambda **kwargs: None)
+    cfg = _make_cfg(tmp_path / "dynamic", engine="target_weight")
+    targets = pd.DataFrame({"trade_date": ["2025-01-02"], "stock_code": ["AAA.SZ"], "target_weight": [0.8]})
+    intents = pd.DataFrame({"trade_date": ["2025-01-03"], "stock_code": ["AAA.SZ"], "qty": [800], "status": ["rejected"]})
+    positions = pd.DataFrame({"stock_code": ["BBB.SZ"], "qty": [100], "market_value": [1000.0], "actual_weight": [0.1]})
+    fills = pd.DataFrame(columns=["trade_date", "stock_code", "qty", "price"])
+    curve = pd.DataFrame({"trade_date": ["2025-01-03"], "sum_net_value": [1.0]})
+    execution = target_weight_execution(
+        targets_df=targets, intents_df=intents, positions_df=positions,
+        equity_curve=curve, fills_df=fills,
+        orders_df=intents, rejections_df=intents,
+        daily_state_df=pd.DataFrame({"trade_date": ["2025-01-03"], "equity": [10000.0]}),
+    )
+    program = TargetWeightProgramArtifacts(targets.copy(), {"max_gross_exposure": 0.8}, "dynamic-plan-hash")
+    result = curve_result(engine_id="target_weight", decision_artifacts=program, execution=execution, equity_curve=curve)
+
+    write_run_result_artifacts(cfg=cfg, result=result, defer_publish=False)
+
+    snapshot = resolve_current_generation(cfg.paths.signal_data.parent)
+    expected = {
+        "target_weight_targets": ("portfolio_targets.csv", targets),
+        "target_weight_intents": ("portfolio_intents.csv", intents),
+        "target_weight_positions": ("portfolio_positions.csv", positions),
+    }
+    for key, (filename, expected_frame) in expected.items():
+        paths = snapshot.paths_for_catalog(key)
+        assert len(paths) == 1
+        assert paths[0].name == filename
+        pd.testing.assert_frame_equal(pd.read_csv(paths[0]), expected_frame)
+    program_payload = json.loads(snapshot.paths_for_catalog("target_weight_program")[0].read_text(encoding="utf-8"))
+    assert program_payload["plan_hash"] == "dynamic-plan-hash"
+    assert program_payload["artifact_type"] == "target_weight_program"
+    assert program_payload["schema_version"] == 2
+    assert program_payload["portfolio_policy"] == {"max_gross_exposure": 0.8}
+    assert program_payload["targets_path"] == "net_value_unique_date/portfolio_targets.csv"
+    ledger_paths = {path.name: path for path in snapshot.paths_for_catalog("execution_ledger")}
+    assert set(ledger_paths) == {"portfolio_daily_state.csv", "portfolio_fills.csv", "portfolio_orders.csv", "portfolio_rejections.csv"}
+    assert ledger_paths["portfolio_fills.csv"].read_text(encoding="utf-8").strip() == ""
+    assert not snapshot.paths_for_catalog("execution_summary")
+    assert not snapshot.paths_for_catalog("decision_artifacts")
+    assert not snapshot.paths_for_catalog("trading_frames")
+    assert not snapshot.paths_for_catalog("processed_frames")
+
+
+def test_dynamic_writer_preserves_empty_artifact_schemas(tmp_path: Path) -> None:
+    cfg = _make_cfg(tmp_path, engine="target_weight")
+    execution = target_weight_execution(
+        targets_df=pd.DataFrame(columns=["trade_date", "stock_code", "target_weight"]),
+        intents_df=pd.DataFrame(columns=["trade_date", "stock_code", "requested_qty", "status"]),
+        positions_df=pd.DataFrame(columns=["stock_code", "qty", "actual_weight"]),
+    )
+
+    write_execution_outputs(cfg=cfg, execution=execution)
+
+    for filename, expected in (
+        ("portfolio_targets.csv", execution.targets_df),
+        ("portfolio_intents.csv", execution.intents_df),
+        ("portfolio_positions.csv", execution.positions_df),
+    ):
+        observed = pd.read_csv(cfg.paths.net_value_unique_date / filename)
+        assert observed.empty
+        assert list(observed.columns) == list(expected.columns)
+
+
+def test_dynamic_assess_writer_keeps_program_and_actual_ledger_artifacts(tmp_path: Path) -> None:
+    cfg = _make_cfg(tmp_path / "dynamic_assess", engine="target_weight")
+    targets = pd.DataFrame({"trade_date": ["2025-01-02"], "stock_code": ["AAA.SZ"], "target_weight": [0.3]})
+    execution = target_weight_execution(
+        targets_df=targets,
+        intents_df=pd.DataFrame(columns=["intent_id", "stock_code", "status"]),
+        positions_df=pd.DataFrame(columns=["stock_code", "qty", "last_price", "last_date"]),
+        equity_curve=pd.DataFrame({"trade_date": ["2025-01-03"], "sum_net_value": [1.02]}),
+        fills_df=pd.DataFrame(columns=["trade_date", "stock_code", "side", "qty", "price"]),
+        orders_df=pd.DataFrame(),
+        rejections_df=pd.DataFrame(),
+        daily_state_df=pd.DataFrame({"trade_date": ["2025-01-03"], "equity": [10200.0]}),
+        trade_segments_summary_df=pd.DataFrame({"实际交易段交易笔数": [1]}),
+    )
+    program = TargetWeightProgramArtifacts(targets.copy(), {"max_gross_exposure": 0.3}, "assess-plan")
+    result = assess_result(
+        engine_id="target_weight",
+        decision_artifacts=program,
+        execution=execution,
+        summary_df=pd.DataFrame({"交易笔数": [1]}),
+    )
+
+    sources = write_run_result_outputs(cfg=cfg, result=result)
+
+    paths = {source.relative_path for source in sources}
+    assert "signal_data/target_weight_program.json" in paths
+    assert "net_value_unique_date/portfolio_targets.csv" in paths
+    assert "net_value_unique_date/trade_segments_summary.csv" in paths
+    program_payload = json.loads((cfg.paths.signal_data / "target_weight_program.json").read_text(encoding="utf-8"))
+    assert program_payload["plan_hash"] == "assess-plan"
+
+
+def test_dynamic_writer_rejects_disagreement_between_decision_and_execution(tmp_path: Path) -> None:
+    cfg = _make_cfg(tmp_path, engine="target_weight")
+    targets = pd.DataFrame({"stock_code": ["AAA.SZ"], "target_weight": [0.8]})
+    execution = target_weight_execution(targets_df=targets, intents_df=pd.DataFrame(), positions_df=pd.DataFrame())
+    program = TargetWeightProgramArtifacts(targets.assign(target_weight=0.1), {}, "plan")
+    result = curve_result(engine_id="target_weight", decision_artifacts=program, execution=execution)
+
+    with pytest.raises(DataValidationError, match="targets disagree"):
+        write_run_result_outputs(cfg=cfg, result=result)
+    assert not cfg.paths.signal_data.exists()
+    with pytest.raises(DataValidationError, match="DataFrame positions_df"):
+        write_execution_outputs(cfg=cfg, execution=replace(execution, positions_df=None))

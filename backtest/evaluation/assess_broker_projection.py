@@ -6,7 +6,9 @@ cannot silently mix with risk-control summary policy.
 """
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Mapping
+import math
+from typing import Any, cast
 
 import pandas as pd
 
@@ -20,6 +22,97 @@ EMPTY_TRADE_COLUMNS = ("stock_code", "买入日", "卖出日", "盈亏")
 
 def _empty_trade_segments() -> pd.DataFrame:
     return pd.DataFrame(columns=list(EMPTY_TRADE_COLUMNS))
+
+
+def _normalize_terminal_marks(
+    terminal_marks: Mapping[str, tuple[object, object]] | None,
+) -> dict[str, tuple[pd.Timestamp, float]]:
+    """Validate explicit end-of-window marks for still-open broker lots."""
+    if terminal_marks is None:
+        return {}
+    if not isinstance(terminal_marks, Mapping):
+        raise DataValidationError("broker assess terminal_marks must be a mapping")
+
+    normalized: dict[str, tuple[pd.Timestamp, float]] = {}
+    for raw_code, raw_mark in terminal_marks.items():
+        code = str(raw_code or "").strip()
+        if not code:
+            raise DataValidationError("broker assess terminal mark has a blank stock_code")
+        if not isinstance(raw_mark, tuple) or len(raw_mark) != 2:
+            raise DataValidationError(
+                f"broker assess terminal mark must be (trade_date, price): {code}"
+            )
+        raw_date, raw_price = raw_mark
+        trade_date = pd.to_datetime(str(raw_date), errors="coerce")
+        try:
+            price = float(cast(Any, raw_price))
+        except (TypeError, ValueError, OverflowError):
+            price = math.nan
+        if (
+            pd.isna(trade_date)
+            or not math.isfinite(price)
+            or price <= 0
+        ):
+            raise DataValidationError(
+                f"broker assess terminal mark is invalid: {code}"
+            )
+        normalized[code] = (pd.Timestamp(str(trade_date)).normalize(), price)
+    return normalized
+
+
+def _append_terminal_trade_segment(
+    trades: list[dict[str, object]],
+    *,
+    stock_code: object,
+    group: pd.DataFrame,
+    open_qty: float,
+    open_cost_cash: float,
+    cycle_buy_cash: float,
+    cycle_sell_cash: float,
+    cycle_entry_date: pd.Timestamp | None,
+    terminal_marks: Mapping[str, tuple[pd.Timestamp, float]],
+    require_terminal_marks: bool,
+    logger: Any,
+    qty_eps: float,
+) -> None:
+    """Project an open lot at a validated end-of-window mark or its cost basis."""
+    if open_qty <= qty_eps:
+        return
+
+    stock_key = str(stock_code)
+    last_trade_date = pd.Timestamp(group["trade_date"].iloc[-1]).normalize()
+    terminal_mark = terminal_marks.get(stock_key)
+    if terminal_mark is None and require_terminal_marks:
+        raise DataValidationError(
+            f"broker assess requires a terminal mark for open position: {stock_code}"
+        )
+    if terminal_mark is None:
+        terminal_date = last_trade_date
+        terminal_value = open_cost_cash
+        log_warn(
+            "assess broker: 存在未平仓成交，按成本价估算强平 "
+            f"stock_code={stock_code} qty={open_qty:.4f}",
+            logger,
+        )
+    else:
+        terminal_date, terminal_price = terminal_mark
+        if terminal_date < last_trade_date:
+            raise DataValidationError(
+                f"broker assess terminal mark predates the final fill: {stock_code}"
+            )
+        terminal_value = open_qty * terminal_price
+    if cycle_entry_date is None or cycle_buy_cash <= qty_eps:
+        return
+
+    forced_sell_cash = cycle_sell_cash + terminal_value
+    trades.append(
+        {
+            "stock_code": stock_key,
+            "买入日": cycle_entry_date,
+            "卖出日": terminal_date,
+            "盈亏": float(forced_sell_cash / cycle_buy_cash - 1.0),
+        }
+    )
 
 
 def load_assess_broker_fills(
@@ -67,6 +160,8 @@ def build_assess_trades_from_broker_fills(
     *,
     risk_fills_df: pd.DataFrame | None = None,
     logger: Any = None,
+    terminal_marks: Mapping[str, tuple[object, object]] | None = None,
+    require_terminal_marks: bool = False,
 ) -> pd.DataFrame:
     """Reconstruct realized round trips from ordered broker fills.
 
@@ -78,6 +173,7 @@ def build_assess_trades_from_broker_fills(
         fills_df=fills_df,
         risk_fills_df=risk_fills_df,
     )
+    normalized_terminal_marks = _normalize_terminal_marks(terminal_marks)
     if normalized_fills.empty:
         return _empty_trade_segments()
 
@@ -203,22 +299,20 @@ def build_assess_trades_from_broker_fills(
                 cycle_buy_cash = 0.0
                 cycle_sell_cash = 0.0
 
-        if open_qty > qty_eps:
-            last_trade_date = pd.Timestamp(grp["trade_date"].iloc[-1]).normalize()
-            if cycle_entry_date is not None and cycle_buy_cash > qty_eps:
-                forced_sell_cash = cycle_sell_cash + open_cost_cash
-                trades.append(
-                    {
-                        "stock_code": str(stock_code),
-                        "买入日": cycle_entry_date,
-                        "卖出日": last_trade_date,
-                        "盈亏": float(forced_sell_cash / cycle_buy_cash - 1.0),
-                    }
-                )
-            log_warn(
-                f"assess broker: 存在未平仓成交，按成本价估算强平 stock_code={stock_code} qty={open_qty:.4f}",
-                logger,
-            )
+        _append_terminal_trade_segment(
+            trades,
+            stock_code=stock_code,
+            group=grp,
+            open_qty=open_qty,
+            open_cost_cash=open_cost_cash,
+            cycle_buy_cash=cycle_buy_cash,
+            cycle_sell_cash=cycle_sell_cash,
+            cycle_entry_date=cycle_entry_date,
+            terminal_marks=normalized_terminal_marks,
+            require_terminal_marks=require_terminal_marks,
+            logger=logger,
+            qty_eps=qty_eps,
+        )
 
     if not trades:
         return _empty_trade_segments()
@@ -234,6 +328,8 @@ def build_actual_trade_segments_from_broker(
     fills_df: pd.DataFrame | None = None,
     risk_fills_df: pd.DataFrame | None = None,
     logger: Any = None,
+    terminal_marks: Mapping[str, tuple[object, object]] | None = None,
+    require_terminal_marks: bool = False,
 ) -> pd.DataFrame:
     if fills_df is None:
         raise DataValidationError("broker trade segments require fills_df")
@@ -241,6 +337,8 @@ def build_actual_trade_segments_from_broker(
         fills_df,
         risk_fills_df=risk_fills_df,
         logger=logger,
+        terminal_marks=terminal_marks,
+        require_terminal_marks=require_terminal_marks,
     )
 
 

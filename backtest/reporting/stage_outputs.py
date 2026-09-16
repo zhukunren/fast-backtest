@@ -7,12 +7,19 @@ from typing import Mapping
 import pandas as pd
 
 from core.logging import log_info
+from core.exceptions import DataValidationError
 
 from backtest.artifacts.generation import ArtifactSource
+from backtest.artifacts.keys import (
+    TARGET_WEIGHT_INTENTS,
+    TARGET_WEIGHT_POSITIONS,
+    TARGET_WEIGHT_TARGETS,
+)
 from backtest.result import (
     ExecutionArtifacts,
     LedgerExecutionArtifacts,
     RebalanceExecutionArtifacts,
+    TargetWeightExecutionArtifacts,
     VectorizedExecutionArtifacts,
 )
 
@@ -118,6 +125,10 @@ def write_execution_outputs(*, cfg, execution: ExecutionArtifacts | None) -> tup
         return ()
 
     written: list[ArtifactSource] = []
+    if isinstance(execution, TargetWeightExecutionArtifacts):
+        for name in ("targets_df", "intents_df", "positions_df"):
+            if not isinstance(getattr(execution, name), pd.DataFrame):
+                raise DataValidationError(f"target_weight execution requires DataFrame {name}")
 
     trading_frames, processed_frames, equity_curve, segments_summary, risk_summary, risk_events = (
         _common_execution_frames(execution)
@@ -227,6 +238,15 @@ def write_execution_outputs(*, cfg, execution: ExecutionArtifacts | None) -> tup
                 catalog_key="execution_ledger",
             )
         )
+    if isinstance(execution, TargetWeightExecutionArtifacts):
+        for frame, filename, catalog_key in (
+            (execution.targets_df, "portfolio_targets.csv", TARGET_WEIGHT_TARGETS),
+            (execution.intents_df, "portfolio_intents.csv", TARGET_WEIGHT_INTENTS),
+            (execution.positions_df, "portfolio_positions.csv", TARGET_WEIGHT_POSITIONS),
+        ):
+            written.append(
+                _fixed_source(_write_csv(frame, output_dir / filename), catalog_key=catalog_key)
+            )
     return tuple(written)
 
 

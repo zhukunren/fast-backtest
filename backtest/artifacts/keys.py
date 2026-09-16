@@ -26,6 +26,10 @@ __all__ = [
     "SINGLE_SIGNAL",
     "SINGLE_TRADES",
     "STRATEGY_SPEC",
+    "TARGET_WEIGHT_INTENTS",
+    "TARGET_WEIGHT_POSITIONS",
+    "TARGET_WEIGHT_PROGRAM",
+    "TARGET_WEIGHT_TARGETS",
     "TRADING_FRAMES",
     "WEB_CACHE_DAILY_HOLDINGS",
     "WEB_CACHE_MARKET_STATE",
@@ -61,6 +65,10 @@ SINGLE_TRADES = "single_trades"
 
 # Strategy specification
 STRATEGY_SPEC = "strategy_spec"
+TARGET_WEIGHT_INTENTS = "target_weight_intents"
+TARGET_WEIGHT_POSITIONS = "target_weight_positions"
+TARGET_WEIGHT_PROGRAM = "target_weight_program"
+TARGET_WEIGHT_TARGETS = "target_weight_targets"
 
 # Trading data
 TRADING_FRAMES = "trading_frames"

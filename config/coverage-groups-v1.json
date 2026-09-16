@@ -106,6 +106,7 @@
         "backtest/metrics/**",
         "backtest/netvalue/**",
         "backtest/pipeline_result.py",
+        "backtest/portfolio_quotes.py",
         "backtest/raw_signal_events.py",
         "backtest/result/**",
         "backtest/risk_control.py",
@@ -124,6 +125,7 @@
         "backtest/topn_trade_segments.py",
         "backtest/trade_calendar.py",
         "backtest/trade_state_machine.py",
+        "backtest/target_weight/**",
         "trading/**"
       ],
       "floors": {

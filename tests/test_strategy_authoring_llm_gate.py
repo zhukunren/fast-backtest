@@ -103,6 +103,40 @@ def test_rendered_scaffolds_use_only_the_stable_strategy_api(
     )
 
 
+@pytest.mark.parametrize("profile", ["rule", "factor", "panel"])
+def test_dynamic_target_weight_scaffolds_use_only_the_stable_strategy_api(
+    profile: str,
+    tmp_path: Path,
+) -> None:
+    source = scaffold_module._render_strategy(
+        f"llm_dynamic_{profile}",
+        profile,
+        resolve_capabilities(profile, ["target_weight_decision"]),
+    )
+    tree = ast.parse(source)
+    implementation_imports = sorted(
+        {
+            node.module
+            for node in ast.walk(tree)
+            if isinstance(node, ast.ImportFrom)
+            and node.module is not None
+            and node.module.startswith(("backtest.", "strategies."))
+            and node.module != "strategies.api"
+        },
+        key=str.casefold,
+    )
+    assert implementation_imports == []
+    assert "def compute_signals(" not in source
+    assert "portfolio_num_j" not in source
+    assert "portfolio_num_i" not in source
+    assert "sort_spec" not in source
+
+    path = tmp_path / f"llm_dynamic_{profile}.py"
+    path.write_text(source, encoding="utf-8")
+    report = check_strategy_path(path, profile="draft")
+    assert report["ok"] is True
+
+
 def test_capability_registry_only_advertises_current_public_surfaces() -> None:
     payload = json.dumps(capability_payload(), ensure_ascii=True, sort_keys=True)
 

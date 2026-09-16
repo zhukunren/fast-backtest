@@ -21,13 +21,18 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _cost_config(*, enabled: bool = False, commission_rate: float = 0.0) -> SimpleNamespace:
+def _cost_config(
+    *,
+    enabled: bool = False,
+    commission_rate: float = 0.0,
+    slippage_bps: float = 0.0,
+) -> SimpleNamespace:
     return SimpleNamespace(
         enable=enabled,
         commission_rate=commission_rate,
         min_commission=0.0,
         stamp_duty_rate=0.0,
-        slippage_bps=0.0,
+        slippage_bps=slippage_bps,
         include_buy_commission=True,
         include_sell_commission=True,
     )
@@ -205,6 +210,28 @@ def test_entry_executor_preserves_broker_partial_fill_accounting() -> None:
     assert [fill.qty for fill in state.broker.fills] == [9]
     assert state.broker.position_qty("AAA.SZ") == 9
     assert state.broker.cash == pytest.approx(1.0)
+
+
+def test_entry_executor_enforces_position_budget_after_costs_and_slippage() -> None:
+    dates = pd.DatetimeIndex([pd.Timestamp("2024-01-02")])
+    state = _state(
+        dates,
+        cash=100_000.0,
+        cost_cfg=_cost_config(
+            enabled=True,
+            commission_rate=0.0003,
+            slippage_bps=100.0,
+        ),
+    )
+    state.max_gross_exposure = 0.5
+    state.max_single_position_pct = 0.5
+
+    _execute_entry(state, _plan(dates[0]), dates[0])
+
+    fill = state.broker.fills[0]
+    assert 0 < fill.qty < 5_000
+    assert float(state.broker.cash) >= 50_000.0
+    assert 100_000.0 - float(state.broker.cash) <= 50_000.0
 
 
 def test_entry_executor_records_market_risk_rejection_without_fill() -> None:

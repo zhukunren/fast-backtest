@@ -2,6 +2,9 @@
 
 Use this recipe to decide what a strategy hook should produce and what must stay in the framework.
 
+For `target_weight_decision`, use `target_weight.md` instead. Dynamic target
+strategies do not produce entry/exit signals or a `SignalBatch`.
+
 ## Author-owned stages
 
 1. Build causal features from information available at the signal timestamp.
@@ -31,7 +34,7 @@ Do not write `direction`, `buy_signal_raw`, `sell_signal_raw`, `buy_signal`, `se
 Use `stock_id_by_row`, grouped pandas operations, or equivalent array grouping for time-series calculations.
 Do not call `stock_slice()` from a formula, return a full DataFrame, or replace keys and OHLCV.
 
-`compute_signals(PanelView)` returns a `SignalBatch` with bool `buy_raw` and `sell_raw` arrays of the same
-length. The framework owns final signal columns and execution filters. A panel strategy requires a full
-price-panel source; missing prerequisites are configuration errors and execution never silently switches to
-the single-stock stage.
+For a normal signal panel, `compute_signals(PanelView)` returns a `SignalBatch` with bool `buy_raw` and
+`sell_raw` arrays of the same length. The framework owns final signal columns and execution filters. A panel
+strategy requires a full price-panel source; missing prerequisites are configuration errors and execution
+never silently switches to the single-stock stage.

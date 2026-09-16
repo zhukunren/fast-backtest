@@ -7,6 +7,7 @@ from quant_runtime.stores import BaseRef
 
 
 FACTOR_NAME = "value_template"
+FACTOR_PERIODS = 60
 UNIVERSE_MODE = "static_snapshot"
 UNIVERSE_PREFIXES = ("300", "301", "688")
 UNIVERSE_LABEL = "创业板 + 科创板"
@@ -40,9 +41,9 @@ def build_factor():
         (high,),
         output_name="high_60",
         node_id="high_60",
-        params={"window": 60, "min_periods": 30},
-        lookback=60,
-        warmup=60,
+        params={"window": FACTOR_PERIODS, "min_periods": max(1, FACTOR_PERIODS // 2)},
+        lookback=FACTOR_PERIODS,
+        warmup=FACTOR_PERIODS,
         scope="stock",
     )
 
@@ -54,8 +55,8 @@ def build_factor():
         (high_60, close),
         output_name="distance_from_high",
         node_id="distance_from_high",
-        lookback=60,
-        warmup=60,
+        lookback=FACTOR_PERIODS,
+        warmup=FACTOR_PERIODS,
         scope="stock",
     )
 
@@ -64,8 +65,8 @@ def build_factor():
         (distance_from_high, high_60),
         output_name="pct_from_high",
         node_id="pct_from_high",
-        lookback=60,
-        warmup=60,
+        lookback=FACTOR_PERIODS,
+        warmup=FACTOR_PERIODS,
         scope="stock",
     )
 
@@ -84,12 +85,12 @@ def build_factor():
         title="技术价值因子（距离高点）",
         hypothesis="距离近期高点较远的股票可能被低估，存在均值回归机会。",
         source_version="template-v1",
-        feature="(rolling_max(high, 60) - close) / rolling_max(high, 60)",
+        feature=f"(rolling_max(high, {FACTOR_PERIODS}) - close) / rolling_max(high, {FACTOR_PERIODS})",
         universe_mode=UNIVERSE_MODE,
         universe_label=UNIVERSE_LABEL,
         start_date="",
         end_date="",
-        read_lookback=60,
+        read_lookback=FACTOR_PERIODS,
         label_tail=20,
         observation_time="close",
         decision_time="next_open",

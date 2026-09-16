@@ -38,7 +38,13 @@ class Capability:
     execution_stage: str = ""
     recipe: str = ""
 
-    def to_payload(self, *, runtime_id: str | None = None) -> dict[str, Any]:
+    def to_payload(
+        self,
+        *,
+        runtime_id: str | None = None,
+        portfolio_engine: str | None = None,
+        run_mode: str | None = None,
+    ) -> dict[str, Any]:
         recipes = sorted(
             {item for item in (self.recipe, COMMON_FAILURES_RECIPE) if item},
             key=str.casefold,
@@ -72,7 +78,12 @@ class Capability:
             "recipes": recipes,
         }
         if runtime_id:
-            payload["runtime"] = _runtime_availability(self, runtime_id)
+            payload["runtime"] = _runtime_availability(
+                self,
+                runtime_id,
+                portfolio_engine=portfolio_engine,
+                run_mode=run_mode,
+            )
         return payload
 
 
@@ -423,7 +434,11 @@ _CAPABILITIES = (
     Capability(
         capability_id="target_weight_decision",
         title="Target-weight decision hook",
-        summary="Return per-symbol target weights for a compatible portfolio engine.",
+        summary=(
+            "Own absolute per-symbol target weights from a close decision on the "
+            "full daily panel; the target_weight engine executes them at the next open "
+            "for a curve or actual-ledger assess run."
+        ),
         profiles=_ALL_PROFILES,
         hooks=("build_target_weights",),
         author_hooks=("build_target_weights",),
@@ -434,12 +449,16 @@ _CAPABILITIES = (
         meta_keys=("portfolio_construction",),
         depends_on=("portfolio_construction",),
         required_runtime_capabilities=("target_weight_decision",),
+        accepted_panel_sources=("parquet",),
+        requires_full_panel=True,
+        required_input_columns=("trade_date", "stock_code", "open", "high", "low", "close", "volume"),
         execution_stage="portfolio_construction",
         prerequisites=(
-            "Use a non-top_n portfolio mode.",
-            "Return symbol-to-weight intent and leave fills, cash, costs, and lots to the engine.",
+            "Use execution_mode=panel and portfolio_construction.mode=target_weight; do not declare TopN/slot metadata or signal hooks.",
+            "Use portfolio.engine=target_weight with run_mode=curve for an equity curve or run_mode=assess for actual-ledger assessment; both use close decision and next-open execution.",
+            "For allocation_method=custom, return symbol-to-weight intent; leave fills, cash, costs, lots, and T+1 settlement to the engine.",
         ),
-        recipe="strategies/authoring/recipes/risk_controls.md",
+        recipe="strategies/authoring/recipes/target_weight.md",
     ),
     Capability(
         capability_id="time_series_rules",
@@ -502,8 +521,18 @@ _PROFILE_DEFAULTS = {
 }
 
 
-def _runtime_availability(capability: Capability, runtime_id: str) -> dict[str, Any]:
-    runtime = standard_runtime_payload(runtime_id)
+def _runtime_availability(
+    capability: Capability,
+    runtime_id: str,
+    *,
+    portfolio_engine: str | None = None,
+    run_mode: str | None = None,
+) -> dict[str, Any]:
+    runtime = standard_runtime_payload(
+        runtime_id,
+        portfolio_engine=portfolio_engine,
+        run_mode=run_mode,
+    )
     supported = set(runtime["supported_capabilities"])
     missing = sorted(
         set(capability.required_runtime_capabilities) - supported,
@@ -556,6 +585,8 @@ def capability_payload(
     capability_id: str | None = None,
     *,
     runtime_id: str | None = None,
+    portfolio_engine: str | None = None,
+    run_mode: str | None = None,
 ) -> dict[str, Any]:
     """Return a JSON-serializable registry payload or one capability record."""
     if capability_id is None:
@@ -567,19 +598,31 @@ def capability_payload(
                 for profile in SUPPORTED_PROFILES
             },
             "capabilities": [
-                _REGISTRY[item].to_payload(runtime_id=runtime_id)
+                _REGISTRY[item].to_payload(
+                    runtime_id=runtime_id,
+                    portfolio_engine=portfolio_engine,
+                    run_mode=run_mode,
+                )
                 for item in list_capabilities()
             ],
         }
         if runtime_id:
-            payload["runtime"] = standard_runtime_payload(runtime_id)
+            payload["runtime"] = standard_runtime_payload(
+                runtime_id,
+                portfolio_engine=portfolio_engine,
+                run_mode=run_mode,
+            )
         return payload
 
     normalized = str(capability_id or "").strip().casefold()
     capability = _REGISTRY.get(normalized)
     if capability is None:
         raise ValueError(f"Unknown strategy capability: {capability_id!r}")
-    payload = capability.to_payload(runtime_id=runtime_id)
+    payload = capability.to_payload(
+        runtime_id=runtime_id,
+        portfolio_engine=portfolio_engine,
+        run_mode=run_mode,
+    )
     payload["registry_version"] = REGISTRY_VERSION
     return payload
 
@@ -588,10 +631,17 @@ def unavailable_runtime_capabilities(
     capability_ids: Iterable[str] | str | None,
     *,
     runtime_id: str = STANDARD_RUNTIME_ID,
+    portfolio_engine: str | None = None,
+    run_mode: str | None = None,
 ) -> dict[str, tuple[str, ...]]:
     unavailable: dict[str, tuple[str, ...]] = {}
     for capability_id in _requested_ids(capability_ids):
-        availability = _runtime_availability(_REGISTRY[capability_id], runtime_id)
+        availability = _runtime_availability(
+            _REGISTRY[capability_id],
+            runtime_id,
+            portfolio_engine=portfolio_engine,
+            run_mode=run_mode,
+        )
         missing = tuple(availability["missing_capabilities"])
         if missing:
             unavailable[capability_id] = missing
@@ -644,6 +694,33 @@ def resolve_capabilities(
                 if dependency not in selected:
                     selected.add(dependency)
                     changed = True
+
+    if "target_weight_decision" in selected:
+        if "panel_signals" in requested_ids:
+            raise ValueError(
+                "target_weight_decision cannot be combined with panel_signals"
+            )
+        selected.discard("panel_signals")
+        unsupported = sorted(
+            selected.intersection(
+                {
+                    "board_membership",
+                    "board_timing",
+                    "drawdown_risk",
+                    "index_timing",
+                    "nav_risk",
+                    "point_in_time_data",
+                    "position_policy",
+                    "reference_series",
+                }
+            ),
+            key=str.casefold,
+        )
+        if unsupported:
+            raise ValueError(
+                "target_weight does not yet support capabilities: "
+                f"{unsupported}"
+            )
 
     for capability_id in sorted(selected, key=str.casefold):
         capability = _REGISTRY[capability_id]

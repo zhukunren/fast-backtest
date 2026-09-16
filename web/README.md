@@ -35,7 +35,9 @@ loopback，启用 threaded Flask 并固定 `use_reloader=False`；远程
   的策略代码属于“维护台”章节单独披露的高权限执行边界。
 
 统一因子运行时已在 `web/shared/` 和 `web/domains/factors/` 提供独立 factor schema、catalog/detail/compare、
-健康检查和 generation；`server.py` 注册只读 `/api/factors` 及 `/factors` 页面入口。因子目录的 `config.ini`
+健康检查和 generation；`server.py` 注册只读 `/api/factors` 及 `/factors` 页面入口。详情中的
+`/api/factors/<name>/ic`、`/layers`、`/exposures` 支持可选 `generation` 查询参数；衰减结果在 detail/
+compare payload 的 `horizon_decay` 内。因子目录的 `config.ini`
 由 `factor_runtime.config` 统一解析，固定 RunContract 的配置 canonical hash；配置或源码声明漂移会使当前
 generation 变为 stale/Invalid。因子运行、管理 activate 和 `/api/factor-runs` 当前仍拒绝请求，示例因子仅作为
 definition-only 示例发布，不得解读为绩效结论。canonical `/api/strategies`、策略页面和策略 cache release 保持独立；
@@ -69,11 +71,17 @@ web/strategy_library/
           position_changes.json
 ```
 
-27 个目录都独立拥有 `config.ini` 和 `strategy.py`，其中 `strategy.module = strategy.py`。源码 hash、
+28 个目录都独立拥有 `config.ini` 和 `strategy.py`，其中 27 个是信号策略，1 个是动态目标仓位参考策略；`strategy.module = strategy.py`。源码 hash、
 详情描述、缓存身份、健康检查和实际执行都由同一个 resolver 绑定到目录内源码；源码变化后必须同步
 更新 `strategy_description.json.source.sha256`，否则描述验证 fail closed。dotted
 `strategy_library.*` module、目录外路径和路径穿越会被拒绝。后台上传策略沿用同一目录所有权合同，
 覆盖、重命名和可恢复删除不会修改根 `strategy_library/`。
+
+动态 reference 的目录 adapter 只 re-export canonical `strategy_library.generated.target_weight_reference`，
+cache identity 同时绑定 adapter、canonical source 和动态执行约束。它只接受
+`portfolio.engine=target_weight`、`curve`、收盘决策/下一官方交易日开盘执行与 T+1；详情页的
+`daily_holdings.json` 以版本化 `dynamic_portfolio` 额外呈现目标、实际仓位、现金、偏离和订单受阻原因，
+而 `holdings_by_date` 仍只表示实际持仓。它不是通用动态策略编辑器，也不开放 assess、风险覆盖或日终量参与率。
 
 缓存 reader 只接受 `current.json` 指向且通过 manifest、READY、schema、大小和 SHA-256
 校验的 generation，不回退读取旧平面 `cache/`。失败回测也会原子发布仅含失败

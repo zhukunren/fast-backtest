@@ -7,6 +7,7 @@ from quant_runtime.stores import BaseRef
 
 
 FACTOR_NAME = "momentum_template"
+FACTOR_PERIODS = 20
 UNIVERSE_MODE = "static_snapshot"
 UNIVERSE_PREFIXES = ("300", "301", "688")  # ChiNext + STAR
 UNIVERSE_LABEL = "创业板 + 科创板"
@@ -37,9 +38,9 @@ def build_factor():
         (close,),
         output_name="momentum",
         node_id="momentum",
-        params={"periods": 20},  # 20-day momentum
-        lookback=20,
-        warmup=20,
+        params={"periods": FACTOR_PERIODS},
+        lookback=FACTOR_PERIODS,
+        warmup=FACTOR_PERIODS,
         scope="stock",  # Stock-level feature, no cross-sectional dependencies
     )
 
@@ -66,7 +67,7 @@ def build_factor():
         universe_label=UNIVERSE_LABEL,
         start_date="",
         end_date="",
-        read_lookback=20,
+        read_lookback=FACTOR_PERIODS,
         label_tail=20,
         observation_time="close",
         decision_time="next_open",

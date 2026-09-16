@@ -13,8 +13,8 @@ Last verified: 2026-09-06
 | --- | ---: | --- |
 | 超过 1200 行的受控 Python 文件 | 0 | 普通框架硬红线；不含 Codex 策略生产面 |
 | 圈复杂度超过 30 的受控函数 | 0 | 普通框架硬红线；不含 Codex 策略生产面 |
-| 500 行存量 | 23 个 / 15,721 行 | 2026-09-06 单次回测 DAG 导入/所有权收口后的精确基线；只能下降；不含 Codex 策略生产面 |
-| 复杂度 15 存量 | 24 个 / excess 69 / max 22 | 2026-09-05 技术债治理后的精确基线；只能下降；不含 Codex 策略生产面 |
+| 500 行存量 | 21 个 / 14,590 行 | 2026-09-16 缓存身份、运行时测试与公开导出职责收口后的精确基线；只能下降；不含 Codex 策略生产面 |
+| 复杂度 15 存量 | 23 个 / excess 66 / max 22 | 2026-09-16 Web 批量运行与公开导出职责收口后的精确基线；只能下降；不含 Codex 策略生产面 |
 | `legacy + curve` 本地运行时模块数 | 125 | 2026-08-31 WP-46/47 owner 拆分后的精确预算：新增 `data.panel_contract`、`backtest.allocation.transition`、`backtest.orchestration.result_projection` 等真实职责并退役 `backtest.ledger_rejections`；`assessment_projection` 保持惰性，不进入 legacy+curve footprint；后续上限只能下降，可选模式 denylist 为零例外 |
 
 500 行存量、复杂度热点数和最大值由 `WP-00` 在 clean commit
@@ -340,10 +340,13 @@ python -m pytest tests/test_runtime_import_footprint.py -q
 删除。后续独立迁移已把合同扩展并验证到全部 27 个活动 Web 策略和全部 69 个活动 V1 运行模块。
 
 当前未实现的策略能力不是旧版迁移缺口：PIT/reference 只有程序化 provider 可运行；
-`position_policy`、`portfolio_construction` 和策略 `build_target_weights` 仍仅有 schema/校验能力，标准
-V1 session 会 fail closed。若未来启用，必须建立明确的数据或 engine owner，不能恢复旧 helper、逐股
-fallback 或在 fixed-rebalance 中增加第二套隐式解释路径。single/assess、resolved config、typed cash、
-release-control 与生产部署分别按现有独立合同维护，也不纳入独立 V2/V3。
+`portfolio.engine=target_weight` 是已接通的受限例外，动态 panel 策略可在标准 CLI 的 `curve/assess` 中通过
+`build_target_weights` 或内置 allocation 生成绝对目标，并按 after-close/next-open/T+1 合同执行；`assess`
+从实际 fills 和最终标记的未平仓库存构建交易段。Web reference 仍仅 curve。`position_policy`、PIT/reference、
+风险覆盖及其他未适配组合仍在标准 V1 session fail closed。
+若未来扩展，必须建立明确的数据或 engine owner，不能恢复旧 helper、逐股 fallback 或在
+fixed-rebalance 中增加第二套隐式解释路径。single、resolved config、typed cash、release-control 与生产部署
+分别按现有独立合同维护，也不纳入独立 V2/V3。
 
 不得用拆分测试文件、增加薄 wrapper 或复制实现来抵消产品代码债务。第三方策略修改模块全局
 状态时仍需调用方串行化或进程隔离；框架不以仓库级全局锁掩盖该边界。

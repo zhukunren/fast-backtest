@@ -313,7 +313,8 @@ class ResourceBudget:
         with self._lock:
             if reservation._released:
                 raise RuntimeHostError("cannot expand a released reservation")
-            memory_after = self._active_memory_bytes + int(memory_bytes)
+            active_memory_after = self._active_memory_bytes + int(memory_bytes)
+            memory_after = active_memory_after + self._resident_memory_bytes
             cpu_after = self._active_cpu_tokens + int(cpu_tokens)
             memory_limit = self.capacity_memory_bytes
             if (memory_limit is not None and memory_after > memory_limit) or (
@@ -322,7 +323,7 @@ class ResourceBudget:
                 available_memory = (
                     "unlimited"
                     if memory_limit is None
-                    else str(max(0, memory_limit - self._active_memory_bytes))
+                    else str(max(0, memory_limit - self._active_memory_bytes - self._resident_memory_bytes))
                 )
                 raise ResourceBudgetError(
                     "runtime resource budget cannot expand reservation: "
@@ -330,7 +331,7 @@ class ResourceBudget:
                     f"available_memory={available_memory} requested_cpu={cpu_tokens} "
                     f"available_cpu={max(0, self.capacity_cpu_tokens - self._active_cpu_tokens)}"
                 )
-            self._active_memory_bytes = memory_after
+            self._active_memory_bytes = active_memory_after
             self._active_cpu_tokens = cpu_after
 
     def _release(self, reservation: ResourceReservation) -> None:

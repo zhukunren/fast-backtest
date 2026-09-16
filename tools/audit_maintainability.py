@@ -17,8 +17,8 @@ DEFAULT_LARGE_FILE_THRESHOLD = 500
 # Exact baseline after the single-backtest DAG split (2026-09-06). The scope
 # is fixed by ``maintainability_scope``; subsequent runs may only reduce these
 # values. Codex strategy production paths remain outside this ratchet.
-LARGE_FILE_COUNT_BUDGET = 22
-LARGE_FILE_LINES_BUDGET = 15_082
+LARGE_FILE_COUNT_BUDGET = 21
+LARGE_FILE_LINES_BUDGET = 14_590
 ACTIVE_SOURCE_ROOTS = {
     "app",
     "backtest",

@@ -166,10 +166,11 @@ class BrokerEntryExecutor:
             equity_for_budget * state.max_gross_exposure - invested_value,
             0.0,
         )
-        available_cash = max(
-            broker.cash * (1.0 - float(state.cfg.portfolio.cash_buffer_pct)),
+        cash_reserve = max(
+            float(broker.cash) * float(state.cfg.portfolio.cash_buffer_pct),
             0.0,
         )
+        available_cash = max(float(broker.cash) - cash_reserve, 0.0)
         remaining_buy_budget = min(available_cash, remaining_target)
         for entry_idx, plan in enumerate(entries):
             cycle_signal_row = self._entry_cycle_signal_row(plan)
@@ -260,6 +261,7 @@ class BrokerEntryExecutor:
                 stock_code=plan.stock_code,
                 price=preparation.price,
                 qty=quantity.qty,
+                cash_budget=budget,
             )
             if fill is not None:
                 state.filled_entry_cycles.add(cycle_signal_row)

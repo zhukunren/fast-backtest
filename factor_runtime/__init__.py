@@ -13,7 +13,9 @@ from .config import (
     bind_factor_definition,
     load_factor_config,
 )
+from .analysis import build_horizon_decay, build_layer_analysis
 from .evaluator import FactorEvaluator
+from .causality import verify_factor_prefix_causality, verify_feature_prefix_causality
 from .objective import QualificationObjective
 from .visualization import (
     create_factor_dashboard,
@@ -27,6 +29,10 @@ __all__ = [
     "FactorDefinition",
     "FactorEvaluationSpec",
     "FactorEvaluator",
+    "build_horizon_decay",
+    "build_layer_analysis",
+    "verify_factor_prefix_causality",
+    "verify_feature_prefix_causality",
     "FactorMetrics",
     "FactorRunResult",
     "QualificationObjective",

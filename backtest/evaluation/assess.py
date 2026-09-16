@@ -309,14 +309,18 @@ def build_assess_summary_from_broker(
     assess_stock_count: int,
     fills_df: pd.DataFrame | None = None,
     risk_fills_df: pd.DataFrame | None = None,
+    trades_df: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
     if fills_df is None:
         raise DataValidationError("broker assess 需要显式 fills_df。")
-    trades_df = build_assess_trades_from_broker_fills(
-        fills_df,
-        risk_fills_df=risk_fills_df,
-        logger=ctx.logger,
-    )
+    if trades_df is not None and not isinstance(trades_df, pd.DataFrame):
+        raise DataValidationError("broker assess trades_df 必须是 DataFrame。")
+    if trades_df is None:
+        trades_df = build_assess_trades_from_broker_fills(
+            fills_df,
+            risk_fills_df=risk_fills_df,
+            logger=ctx.logger,
+        )
     if trades_df.empty:
         return empty_assess_summary_df(assess_stock_count=assess_stock_count)
 

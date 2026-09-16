@@ -7,6 +7,7 @@ from quant_runtime.stores import BaseRef
 
 
 FACTOR_NAME = "volatility_template"
+FACTOR_PERIODS = 20
 UNIVERSE_MODE = "static_snapshot"
 UNIVERSE_PREFIXES = ("300", "301", "688")
 UNIVERSE_LABEL = "创业板 + 科创板"
@@ -48,9 +49,9 @@ def build_factor():
         (returns,),
         output_name="volatility_20",
         node_id="volatility_20",
-        params={"window": 20, "min_periods": 10},
-        lookback=21,  # 20 days + 1 for returns
-        warmup=21,
+        params={"window": FACTOR_PERIODS, "min_periods": max(1, FACTOR_PERIODS // 2)},
+        lookback=FACTOR_PERIODS + 1,
+        warmup=FACTOR_PERIODS + 1,
         scope="stock",
     )
 
@@ -69,12 +70,12 @@ def build_factor():
         title="历史波动率因子",
         hypothesis="波动率较低的股票可能获得更高的风险调整收益（低波动异象）。",
         source_version="template-v1",
-        feature="rolling_std(close.pct_change(1), 20)",
+        feature=f"rolling_std(close.pct_change(1), {FACTOR_PERIODS})",
         universe_mode=UNIVERSE_MODE,
         universe_label=UNIVERSE_LABEL,
         start_date="",
         end_date="",
-        read_lookback=21,
+        read_lookback=FACTOR_PERIODS + 1,
         label_tail=20,
         observation_time="close",
         decision_time="next_open",

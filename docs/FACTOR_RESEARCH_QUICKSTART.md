@@ -6,17 +6,17 @@
 
 ```powershell
 # 列出可用模板
-python -c "from factor_runtime.authoring_tools import list_templates; from pathlib import Path; templates = list_templates(Path.cwd()); print('\n'.join(f\"- {t['name']}: {t.get('title', 'N/A')}\" for t in templates if 'error' not in t))"
+python tools/codex_factor.py templates
 
 # 从动量模板创建新因子
-python -c "from factor_runtime.authoring_tools import scaffold_from_template; from pathlib import Path; result = scaffold_from_template('momentum_template', 'my_momentum_5', repo_root=Path.cwd(), overrides={'periods': 5, 'horizons': [1, 5]}); print(f\"Created: {result.get('output_path', 'error')}\")"
+python tools/codex_factor.py scaffold-template momentum_template my_momentum_5 --periods 5 --horizons 1,5
 ```
 
 ### 2. 检查和验证因子
 
 ```powershell
 # 检查因子源码（静态分析）
-python tools/codex_factor.py check factor_library.generated.my_momentum_5
+python tools/codex_factor.py check --module factor_library.generated.my_momentum_5
 
 # 查看可用字段
 python tools/codex_factor.py fields --configured
@@ -26,12 +26,16 @@ python tools/codex_factor.py fields --configured
 
 ```powershell
 # 运行因子评估
-python tools/codex_factor.py evaluate factor_library.generated.my_momentum_5 \
-    --start-date 2024-01-01 --end-date 2024-12-31
+python tools/codex_factor.py evaluate --module factor_library.generated.my_momentum_5 --panel data/panel.csv --calendar data/trade_calendar.csv --output output/factor_runs/my_momentum_5
 
 # 查看评估结果
-# 结果保存在 output/factor_runs/ 目录
+python tools/codex_factor.py report output/factor_runs/my_momentum_5 --output output/factor_research_report.json
 ```
+
+先在生成的 `factor_library/generated/my_momentum_5.config.ini` 设置评价日期与资格阈值，
+再提供本地 CSV/Parquet 行情与完整交易日历；CLI 日期与 horizons 参数只校验配置一致性，
+不会覆盖配置。`--periods` 修改模板的主窗口，MACD 对应慢 EMA，事件模板对应动量确认；
+`--horizons` 会同步标签尾部，旧目标周期被移除时改为最小的新周期。
 
 ### 4. 批量比较因子
 
@@ -76,6 +80,26 @@ for key, values in result["differences"].items():
 - **适用**：均值回归、超卖反弹
 - **参数**：调整回看窗口
 
+### RSI 均值回归 (rsi_template.py)
+- **假设**：低 RSI 的超卖股票存在反弹机会
+- **适用**：短期均值回归、震荡市场
+- **参数**：调整 RSI 周期；模板保留原始 RSI，以 `direction=-1` 选择低 RSI
+
+### MACD 趋势跟随 (macd_template.py)
+- **假设**：正的 MACD 柱状图确认趋势动量
+- **适用**：中期趋势跟随
+- **参数**：`--periods` 覆盖慢 EMA 周期
+
+### Bollinger 均值回归 (bollinger_template.py)
+- **假设**：靠近布林带下轨的股票可能向中轨回归
+- **适用**：震荡市场、超卖反弹
+- **参数**：`--periods` 覆盖均值和波动窗口；原始居中 `%B` 由 `direction=-1` 反向排序
+
+### 事件与动量确认 (event_driven_template.py)
+- **假设**：成交量突破同时具有正动量时，未来收益更强
+- **适用**：事件驱动筛选、催化剂确认
+- **参数**：`--periods` 覆盖动量确认窗口
+
 ## 常用工作流
 
 ### 工作流 1：单因子迭代
@@ -99,9 +123,9 @@ result = validate_factor_suite(modules, repo_root=Path.cwd())
 print(f"Valid: {result['valid']}/{result['total']}")
 
 # 3. 评估每个因子（使用 CLI）
-# python tools/codex_factor.py evaluate factor_library.generated.momentum_5d
-# python tools/codex_factor.py evaluate factor_library.generated.momentum_10d
-# python tools/codex_factor.py evaluate factor_library.generated.momentum_20d
+# python tools/codex_factor.py evaluate --module factor_library.generated.momentum_5d --panel data/panel.csv --output output/factor_runs/momentum_5d
+# python tools/codex_factor.py evaluate --module factor_library.generated.momentum_10d --panel data/panel.csv --output output/factor_runs/momentum_10d
+# python tools/codex_factor.py evaluate --module factor_library.generated.momentum_20d --panel data/panel.csv --output output/factor_runs/momentum_20d
 ```
 
 ### 工作流 2：多因子比较
@@ -242,12 +266,15 @@ factor_library/
 │   ├── momentum_template.py
 │   ├── volume_template.py
 │   ├── volatility_template.py
-│   └── value_template.py
+│   ├── value_template.py
+│   ├── rsi_template.py
+│   ├── macd_template.py
+│   ├── bollinger_template.py
+│   └── event_driven_template.py
 ├── generated/          # 生成的因子（可编辑）
 │   ├── m5.py
 │   ├── my_momentum_5.py
 │   └── ...
-└── examples/           # 研究示例（待添加）
 ```
 
 ## 因子研究最佳实践
@@ -266,6 +293,8 @@ factor_library/
 - IC 稳定性（时间维度）
 - 分层单调性（横截面）
 - 覆盖率（样本充足性）
+- 暴露中性化前后的相关性与解释度
+- 各预测期的 RankIC 保留率，而不是只看单一 horizon
 
 ### 4. 组合策略
 - 单因子稳定后再组合
@@ -277,12 +306,17 @@ factor_library/
 - 参数选择理由
 - 失败尝试也记录
 
-## 下一步
+## 已接通的研究能力
 
-1. **可视化**：添加 IC 时序图、分层收益热力图
-2. **因子组合**：多因子加权、正交化
-3. **统计检验**：IC 显著性 t 检验
-4. **Web 集成**：模板浏览器、在线对比
+1. **可视化**：`factor_runtime.visualization` 提供 IC 时序图、分层收益热力图和 dashboard。
+2. **因子组合**：`factor_runtime.combination` 提供加权组合、逐日正交化与相关性诊断。
+3. **比较报告**：相同数据/标签口径内按 horizon 排名；共同日期的配对 Rank IC 使用 HAC
+   正态近似诊断，样本不足或方差退化不输出 p 值，不等同于独立样本 t 检验或正式样本外证据。
+4. **Web 读取**：因子 catalog/detail/compare 只读入口支持周期选择与固定结果版本的明细读取。
+   模板 HTTP 服务由可选 host 显式注入；默认主站不开放在线评价或任务提交。
+   详情页的分层、暴露和衰减标签均基于结构化结果产物：分层展示 Q1-QN、单调性和成员更替；
+   暴露展示中性化前后相关性、R2 和残差；衰减展示相对保留率、趋势和可估的半保留周期。
+   这些是前瞻标签诊断，不能替代扣成本、可执行组合回测。
 
 ## 参考文档
 
@@ -311,5 +345,5 @@ A: 使用进程池或分布式任务队列（待实现）。
 
 ---
 
-**最后更新**: 2026-09-05
-**状态**: ✅ 已验证并测试通过
+**最后更新**: 2026-09-15
+**验证入口**: `python tools/factor_research_gate.py`

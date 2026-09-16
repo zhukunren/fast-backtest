@@ -6,10 +6,14 @@ from pathlib import Path
 from typing import Any
 
 from config.config_cache import compute_env_fingerprint
+from web.library_cache_signature import (
+    _cache_window_error,
+    _cached_meta_window as _extract_cached_meta_window,
+    _configured_backtest_window,
+    _date_overrides_change_config_window,
+)
 from web.library_evaluation_identity import EVALUATION_IDENTITY_SCHEMA_VERSION
 from web.library_metadata import (
-    _WEB_BACKTEST_END,
-    _WEB_BACKTEST_START,
     _expected_source_signature,
     _normalize_module_id,
     _normalize_yyyymmdd_text,
@@ -31,6 +35,12 @@ _SENSITIVE_OVERRIDE_KEY_PARTS = (
     "token",
 )
 
+_CANONICAL_WEB_REFERENCE_SOURCES = {
+    "strategy_library.generated.target_weight_reference": (
+        "strategy_library/generated/target_weight_reference.py"
+    ),
+}
+
 
 def _cache_override_value(key: Any, value: Any) -> str:
     text = str(value or "").strip()
@@ -51,15 +61,6 @@ def _cached_meta_matches_module(cached_meta: dict[str, Any], expected_module: An
     if not expected:
         return True
     return actual == expected
-
-
-def _configured_backtest_window(strat_cfg: dict[str, Any]) -> dict[str, str]:
-    start = _normalize_yyyymmdd_text(strat_cfg.get("backtest.start_time") or _WEB_BACKTEST_START) or _WEB_BACKTEST_START
-    end = _normalize_yyyymmdd_text(strat_cfg.get("backtest.end_time") or _WEB_BACKTEST_END) or _WEB_BACKTEST_END
-    return {
-        "start_time": start,
-        "end_time": end,
-    }
 
 
 def _cache_static_signature(strat_cfg: dict[str, Any]) -> dict[str, Any]:
@@ -150,6 +151,67 @@ def _cache_static_signature(strat_cfg: dict[str, Any]) -> dict[str, Any]:
         fixed_rebalance[key] = value
     if fixed_rebalance:
         static["fixed_rebalance"] = fixed_rebalance
+    canonical_source = str(
+        strat_cfg.get("strategy.canonical_source") or ""
+    ).strip()
+    if canonical_source:
+        relative_path = _CANONICAL_WEB_REFERENCE_SOURCES.get(canonical_source)
+        source_path = _project_root / relative_path if relative_path else None
+        static["canonical_strategy_source"] = {
+            "module": canonical_source,
+            "source": (
+                _source_file_signature(_project_root, source_path)
+                if source_path is not None
+                else {}
+            ),
+        }
+    if static["portfolio"]["engine"].casefold() == "target_weight":
+        static["target_weight"] = {
+            "execution": {
+                "signal_available_at": str(
+                    strat_cfg.get("run.signal_available_at") or ""
+                ).strip(),
+                "exec_buy_timing": str(
+                    strat_cfg.get("run.exec_buy_timing") or ""
+                ).strip(),
+                "exec_sell_timing": str(
+                    strat_cfg.get("run.exec_sell_timing") or ""
+                ).strip(),
+                "exec_shift_t1": _parse_bool_text(
+                    strat_cfg.get("run.exec_shift_t1")
+                ),
+                "exec_allow_intraday": _parse_bool_text(
+                    strat_cfg.get("run.exec_allow_intraday")
+                ),
+                "exec_allow_after_hours_fixed_price_sell": _parse_bool_text(
+                    strat_cfg.get("run.exec_allow_after_hours_fixed_price_sell")
+                ),
+            },
+            "portfolio": {
+                key: str(strat_cfg.get(f"portfolio.{key}") or "").strip()
+                for key in (
+                    "max_positions",
+                    "max_single_position_pct",
+                    "max_gross_exposure",
+                    "cash_buffer_pct",
+                    "allow_partial_fill",
+                    "lot_size",
+                    "force_close_mode",
+                )
+            },
+            "trade_constraints": {
+                key: str(strat_cfg.get(f"trade_constraints.{key}") or "").strip()
+                for key in (
+                    "enable_no_trade_day",
+                    "enable_limit",
+                    "limit_up_pct",
+                    "limit_down_pct",
+                    "enable_volume_limit",
+                    "max_participation_rate",
+                    "require_next_bar",
+                )
+            },
+        }
     return static
 
 
@@ -250,18 +312,6 @@ def _build_strategy_version_summary(
     }
 
 
-def _date_overrides_change_config_window(
-    strat_cfg: dict[str, Any],
-    date_overrides: dict[str, Any] | None,
-) -> bool:
-    if not isinstance(date_overrides, dict):
-        return False
-    configured = _configured_backtest_window(strat_cfg)
-    override_start = _normalize_yyyymmdd_text(date_overrides.get("start_time")) or configured["start_time"]
-    override_end = _normalize_yyyymmdd_text(date_overrides.get("end_time")) or configured["end_time"]
-    return override_start != configured["start_time"] or override_end != configured["end_time"]
-
-
 def _build_cache_config_signature(
     strat_cfg: dict[str, Any],
     *,
@@ -297,44 +347,6 @@ def _build_cache_config_signature(
         "effective_window": effective,
         "date_source": date_source,
     }
-
-
-def _cache_window_error(
-    signature: dict[str, Any],
-    strat_cfg: dict[str, Any],
-) -> str:
-    date_source = str(signature.get("date_source") or "")
-    if date_source not in {"config", "latest_available", "override"}:
-        return "缓存日期来源无效"
-    configured_window = signature.get("configured_window")
-    effective_window = signature.get("effective_window")
-    if configured_window != _configured_backtest_window(strat_cfg):
-        return "回测配置窗口不一致"
-    if not isinstance(effective_window, dict):
-        return "缓存缺少有效回测窗口"
-    normalized_effective = {
-        "start_time": _normalize_yyyymmdd_text(effective_window.get("start_time")),
-        "end_time": _normalize_yyyymmdd_text(effective_window.get("end_time")),
-    }
-    if (
-        normalized_effective != effective_window
-        or not normalized_effective["start_time"]
-        or not normalized_effective["end_time"]
-    ):
-        return "缓存有效回测窗口无效"
-    if normalized_effective["start_time"] > normalized_effective["end_time"]:
-        return "缓存有效回测窗口起始日晚于截止日"
-    if date_source == "config" and effective_window != configured_window:
-        return "缓存配置窗口与有效窗口不一致"
-    if date_source == "latest_available":
-        configured_start = str(configured_window.get("start_time") or "")
-        if effective_window["start_time"] != configured_start:
-            return "缓存最新可用窗口起始日不一致"
-        if effective_window["end_time"] > configured_window["end_time"]:
-            return "缓存最新可用窗口超出配置截止日"
-    if date_source == "override" and configured_window == effective_window:
-        return "缓存覆盖窗口未体现日期覆盖"
-    return ""
 
 
 def _current_cache_signature(
@@ -386,44 +398,8 @@ def _cache_signature_matches_config(
 
 
 def _cached_meta_window(cached_meta: dict[str, Any] | None) -> dict[str, str]:
-    if not isinstance(cached_meta, dict):
-        return {"start_time": "", "end_time": ""}
-
-    # The cache generation is the historical result that the Web library
-    # displays.  Prefer the window recorded with that generation, but retain
-    # support for older metadata that predates cache_config/evaluation_identity.
-    candidates: list[Any] = []
-    evaluation = cached_meta.get("evaluation_identity")
-    if isinstance(evaluation, dict):
-        candidates.extend(
-            evaluation.get(key)
-            for key in ("effective_window", "configured_window")
-        )
-    signature = cached_meta.get("cache_config")
-    if isinstance(signature, dict):
-        candidates.extend(
-            signature.get(key)
-            for key in ("effective_window", "configured_window")
-        )
-    candidates.extend(
-        cached_meta.get(key)
-        for key in ("effective_window", "configured_window", "evaluation_window", "backtest")
-    )
-
-    start = ""
-    end = ""
-    for window in candidates:
-        if not isinstance(window, dict):
-            continue
-        start = start or _normalize_yyyymmdd_text(
-            window.get("start_time") or window.get("start")
-        )
-        end = end or _normalize_yyyymmdd_text(
-            window.get("end_time") or window.get("end")
-        )
-        if start and end:
-            break
-    return {"start_time": start, "end_time": end}
+    """Return the historical cache window through the stable identity facade."""
+    return _extract_cached_meta_window(cached_meta)
 
 
 def _cache_signature_error(

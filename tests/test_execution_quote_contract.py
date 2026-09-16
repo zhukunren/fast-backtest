@@ -88,6 +88,25 @@ def test_session_volume_is_checked_by_execution_not_selection(volume):
     assert (ok, reason) == ((True, "ok") if volume == 1000.0 else (False, "no_trade_day"))
 
 
+def test_execution_phase_availability_overrides_session_volume_only_when_requested():
+    assert check_execution_quote(
+        price=10,
+        volume=0,
+        prev_close=10,
+        constraints=_constraints(),
+        side="buy",
+        execution_phase_available=True,
+    ) == (True, "ok")
+    assert check_execution_quote(
+        price=10,
+        volume=1000,
+        prev_close=10,
+        constraints=_constraints(),
+        side="buy",
+        execution_phase_available=False,
+    ) == (False, "no_trade_day")
+
+
 @pytest.mark.parametrize("later_close", [11.0, 10.9])
 def test_open_entry_remains_locked_even_if_limit_opens_later(later_close):
     code = "600001.SH"

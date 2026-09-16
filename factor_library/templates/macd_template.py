@@ -22,6 +22,9 @@ from quant_runtime.features import FeatureGraph
 from quant_runtime.stores import BaseRef
 
 
+FACTOR_PERIODS = 26  # Slow EMA span.
+
+
 def build_factor():
     """Build MACD trend following factor."""
     graph = FeatureGraph()
@@ -31,7 +34,7 @@ def build_factor():
 
     # MACD parameters
     fast_period = 12
-    slow_period = 26
+    slow_period = FACTOR_PERIODS
     signal_period = 9
 
     # Fast EMA (use rolling mean as approximation)
@@ -101,7 +104,7 @@ def build_factor():
         warmup=0,
     )
 
-    total_lookback = slow_period * 2 + signal_period * 2
+    total_lookback = max(fast_period, slow_period) * 2 + signal_period * 2
 
     definition = FactorDefinition(
         name="macd_template",

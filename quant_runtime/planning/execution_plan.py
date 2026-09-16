@@ -72,11 +72,12 @@ def _node_cache_key(
     *,
     parameters: Mapping[str, Any],
     upstream_key_digests: tuple[str, ...],
+    upstream_keys_complete: bool,
     identity: Mapping[str, Any] | None,
 ):
     """Build a complete pure-node identity, or disable caching conservatively."""
 
-    if identity is None or not node.pure or not node.deterministic:
+    if identity is None or not node.pure or not node.deterministic or not upstream_keys_complete:
         return None
     snapshot_identity = identity.get("snapshot_identity")
     row_space_identity = str(identity.get("row_space_identity") or "").strip()
@@ -113,6 +114,15 @@ def _node_cache_key(
         source_closure_sha256=source_closure,
         upstream_key_digests=upstream_key_digests,
         numeric_semantics={
+            "inputs": tuple(
+                {
+                    "type": type(ref).__name__,
+                    "name": ref.name,
+                    "node_id": ref.node_id if isinstance(ref, FeatureRef) else "",
+                    "dtype": ref.dtype,
+                }
+                for ref in node.inputs
+            ),
             "dtype": node.output_dtype,
             "null_policy": node.null_policy,
             "tie_policy": node.tie_policy,
@@ -307,7 +317,9 @@ class CompiledFeaturePlan:
                         ref.name if ref.name not in input_values else f"input_{index}"
                     ] = array
                 feature_inputs = tuple(
-                    ref for ref in node.inputs if isinstance(ref, FeatureRef)
+                    self.aliases.get(ref, ref)
+                    for ref in node.inputs
+                    if isinstance(ref, FeatureRef)
                 )
                 upstream_keys_complete = all(
                     ref in node_key_by_ref for ref in feature_inputs
@@ -352,6 +364,7 @@ class CompiledFeaturePlan:
                         node,
                         parameters=node.params,
                         upstream_key_digests=upstream_key_digests,
+                        upstream_keys_complete=upstream_keys_complete,
                         identity=node_cache_identity,
                     )
                     cache_method = (

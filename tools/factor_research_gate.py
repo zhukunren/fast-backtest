@@ -15,8 +15,11 @@ FACTOR_TESTS = tuple(
         (
             "tests/test_factor_authoring_tools.py",
             "tests/test_factor_config.py",
+            "tests/test_factor_combination.py",
             "tests/test_codex_factor_runtime.py",
             "tests/test_factor_runtime_evaluator.py",
+            "tests/test_factor_visualization.py",
+            "tests/test_factor_workflow.py",
             "tests/test_quant_cross_section_kernels.py",
             "tests/test_quant_runtime_contracts.py",
             "web/tests/test_factor_cache_generation.py",

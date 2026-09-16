@@ -10,7 +10,7 @@ from core.logging import close_run_logger, get_run_logger, log_kv
 from core.output_utils import clear_output_files
 from core.run_events import JsonlRunEventLogger, default_run_events_path, run_events_enabled_from_env
 from core.run_metadata import create_run_id
-from backtest.engines import ENGINE_REGISTRY
+from backtest.engines import ENGINE_REGISTRY, engine_registration
 from strategies.api import (
     RuntimeEnvironment,
     load_strategy_descriptor,
@@ -257,11 +257,25 @@ class RuntimeBootstrapService:
             raise RuntimeError("strategy descriptor is unavailable for the loaded strategy")
         spec = descriptor.spec
         risk_cfg = descriptor.risk_control
+        engine_id = getattr(getattr(ctx.cfg, "portfolio", None), "engine", "legacy")
+        run_mode = str(getattr(ctx.cfg.run, "run_mode", "curve") or "curve").strip().casefold()
+        registration = engine_registration(engine_id)
+        dynamic = bool(getattr(getattr(descriptor, "plan", None), "uses_target_weights", False))
+        dynamic_engine = (
+            registration.decision_kind == "target_weight"
+            and registration.decision_source == "strategy"
+        )
+        if dynamic and run_mode == "single":
+            raise ValueError("target_weight strategy does not support single mode")
+        if dynamic != dynamic_engine:
+            raise ValueError("strategy decision kind does not match portfolio engine")
         panel = getattr(ctx.cfg, "panel", None)
         runtime_environment = RuntimeEnvironment.standard_v1(
             panel_source=str(getattr(panel, "source", "parquet") or "parquet")
             .strip()
             .casefold(),
+            portfolio_engine=str(engine_id),
+            run_mode=run_mode,
         )
         ctx.strategy_runtime_requirements = preflight_strategy_requirements(
             spec=spec,

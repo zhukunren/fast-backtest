@@ -375,6 +375,49 @@ def test_label_graph_is_separate_from_feature_store() -> None:
         FeatureStore(row_space).register(label_ref, np.zeros(row_space.n_rows))
 
 
+def test_forward_labels_follow_explicit_calendar_across_missing_panel_dates() -> None:
+    panel = pd.DataFrame({
+        "stock_code": ["A", "A", "A"],
+        "trade_date": pd.to_datetime(["2025-01-02", "2025-01-06", "2025-01-07"]),
+        "close": [10.0, 12.0, 13.2],
+    })
+    row_space = RowSpace.from_frame(panel).with_horizons((1, 2))
+    original_calendar = row_space.calendar_dates
+    original_targets = row_space.target_rows_by_horizon[1].copy()
+    calendar = TradingCalendar.from_values([
+        "2025-01-02", "2025-01-03", "2025-01-06", "2025-01-07",
+    ])
+    base = BaseColumnStore(row_space)
+    close = BaseRef("close")
+    base.register(close, panel["close"].to_numpy())
+    base.seal()
+    graph = LabelGraph()
+    one_day = graph.add_forward_return(close, horizon=1)
+    two_days = graph.add_forward_return(close, horizon=2)
+    labels = LabelCompiler().compile(graph).execute(
+        base, row_space=row_space, calendar=calendar,
+    )
+
+    np.testing.assert_allclose(labels.get(one_day), [np.nan, 0.1, np.nan])
+    np.testing.assert_allclose(labels.get(two_days), [0.2, np.nan, np.nan])
+    exact_map = HorizonMap.build(row_space, calendar, 1)
+    assert exact_map.target_date_by_row == (None, "2025-01-07", None)
+    assert not exact_map.target_row_by_row.flags.writeable
+    assert row_space.calendar_dates == original_calendar
+    np.testing.assert_array_equal(row_space.target_rows_by_horizon[1], original_targets)
+
+
+def test_label_horizon_rejects_calendar_missing_a_panel_date() -> None:
+    row_space = RowSpace.from_frame(pd.DataFrame({
+        "stock_code": ["A", "A"],
+        "trade_date": pd.to_datetime(["2025-01-02", "2025-01-06"]),
+    }))
+    calendar = TradingCalendar.from_values(["2025-01-02", "2025-01-03"])
+
+    with pytest.raises(ContractError, match="2025-01-06"):
+        HorizonMap.build(row_space, calendar, 1)
+
+
 def test_run_contract_hash_changes_when_result_changing_identity_changes() -> None:
     evidence = UniverseEvidence(stock_snapshot_sha256="snapshot", stock_code_list_sha256="codes")
     first = RunContract(dataset_id="demo", horizons=(1, 5), universe=evidence)

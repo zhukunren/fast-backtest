@@ -164,6 +164,7 @@
 }
 
 .factor-filter-band select,
+.factor-horizon-select select,
 .factor-search {
   min-width: 0;
   min-height: 36px;
@@ -177,6 +178,20 @@
 
 .factor-filter-band select {
   padding: 0 28px 0 10px;
+}
+
+.factor-horizon-select {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  color: var(--ui-text-muted);
+  font-size: 12px;
+}
+
+.factor-horizon-select select {
+  min-width: 72px;
+  padding: 0 8px;
 }
 
 .factor-search {
@@ -612,6 +627,35 @@
   margin: 4px 0 0;
   font-family: var(--ui-font-mono);
   font-size: 12px;
+}
+
+.factor-compare-decay dd small {
+  display: block;
+  margin-top: 3px;
+  color: var(--ui-text-faint);
+  font-family: var(--ui-font-sans);
+  font-size: 10px;
+}
+
+.factor-analysis-summary {
+  margin: 0 0 12px;
+}
+
+.factor-analysis-note {
+  margin: 10px 0 12px;
+  color: var(--ui-text-faint);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.factor-analysis-breakdown {
+  margin-top: 18px;
+}
+
+.factor-analysis-breakdown h3 {
+  margin: 0 0 8px;
+  color: var(--ui-text-secondary);
+  font-size: 13px;
 }
 
 .factor-text-link {

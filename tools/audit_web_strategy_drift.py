@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import configparser
 import difflib
 import hashlib
 import json
@@ -111,8 +112,27 @@ def _row(root: Path, web_path: str, candidates: dict[str, list[str]], threshold:
     }
 
 
+def _is_signal_web_owner(root: Path, web_path: str) -> bool:
+    """Keep the signal-source drift baseline separate from target-weight owners."""
+    config_path = root / Path(web_path).parent / "config.ini"
+    parser = configparser.ConfigParser(
+        interpolation=None,
+        inline_comment_prefixes=("#", ";"),
+    )
+    try:
+        parser.read(config_path, encoding="utf-8")
+    except (configparser.Error, OSError, UnicodeError):
+        return True
+    engine = parser.get("portfolio", "engine", fallback="slot_broker")
+    return str(engine or "").strip().casefold() != "target_weight"
+
+
 def build_drift_report(root: Path = ROOT, *, threshold: float = STRATEGY_CLUSTER_SIMILARITY_LIMIT) -> dict[str, Any]:
-    web_paths = _repo_files(root, "web/strategy_library/*/strategy.py")
+    web_paths = [
+        path
+        for path in _repo_files(root, "web/strategy_library/*/strategy.py")
+        if _is_signal_web_owner(root, path)
+    ]
     candidates = _canonical_candidates(root)
     rows = [_row(root, path, candidates, threshold) for path in web_paths]
     similarities = [float(row["logic_similarity"]) for row in rows if row["logic_similarity"] is not None]

@@ -27,6 +27,14 @@ _REQUIRED_MANIFEST_ARTIFACTS = frozenset(
         "run_metadata",
     }
 )
+_DYNAMIC_TARGET_WEIGHT_ARTIFACTS = frozenset(
+    {
+        "target_weight_program",
+        "target_weight_targets",
+        "target_weight_intents",
+        "target_weight_positions",
+    }
+)
 
 
 def _write_json(path: Path, payload: dict[str, Any]) -> Path:
@@ -133,8 +141,26 @@ def _known_artifact_paths(
     }
     if getattr(ctx, "strategy_spec", None) is not None:
         known["strategy_spec"] = signal_dir / "strategy_spec.json"
+    if str(getattr(getattr(ctx.cfg, "portfolio", None), "engine", "")).strip().casefold() == "target_weight":
+        known.update({
+            "target_weight_program": signal_dir / "target_weight_program.json",
+            "target_weight_targets": net_value_dir / "portfolio_targets.csv",
+            "target_weight_intents": net_value_dir / "portfolio_intents.csv",
+            "target_weight_positions": net_value_dir / "portfolio_positions.csv",
+        })
     known.update(paths)
     return known
+
+
+def _required_artifacts(ctx: RuntimeContext) -> frozenset[str]:
+    engine = str(
+        getattr(getattr(ctx.cfg, "portfolio", None), "engine", "") or ""
+    ).strip().casefold()
+    return (
+        _REQUIRED_MANIFEST_ARTIFACTS | _DYNAMIC_TARGET_WEIGHT_ARTIFACTS
+        if engine == "target_weight"
+        else _REQUIRED_MANIFEST_ARTIFACTS
+    )
 
 
 def write_artifact_manifest(
@@ -148,11 +174,12 @@ def write_artifact_manifest(
         for name, path in _known_artifact_paths(ctx, paths).items()
         if name != "artifact_manifest"
     }
+    required_artifacts = _required_artifacts(ctx)
     entries = [
         _file_entry(
             name,
             path,
-            required=name in _REQUIRED_MANIFEST_ARTIFACTS,
+            required=name in required_artifacts,
         )
         for name, path in sorted(
             known.items(),
@@ -178,7 +205,7 @@ def write_artifact_manifest(
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "output_root": str(ctx.output_root),
         "required_artifacts": sorted(
-            _REQUIRED_MANIFEST_ARTIFACTS,
+            required_artifacts,
             key=str.casefold,
         ),
         "summary": {

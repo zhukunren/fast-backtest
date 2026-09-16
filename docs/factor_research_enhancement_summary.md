@@ -1,5 +1,12 @@
 # Factor Research Enhancement Summary
 
+## 当前状态（2026-09-15）
+
+下文保留 2026-09-04 的历史增强记录，不能作为当前能力清单或操作手册。当前 CLI 已接通八种模板、
+参数覆盖、源码/配置检查、评价与研究报告；组合、逐日正交化、可视化、分层分析、暴露中性化和
+horizon 衰减均已有实现。最新用法见[因子研究快速入门](FACTOR_RESEARCH_QUICKSTART.md)，统计、
+产物和接口合同见[因子运行时说明](../factor_runtime/README.md)。默认 Web 仍为只读研究入口。
+
 ## 已完成的改进
 
 ### 1. 文档完善 ✅
@@ -18,13 +25,17 @@
 
 ### 2. 因子模板库 ✅
 
-创建了 4 个开箱即用的因子模板：
+历史记录当时创建了 4 个模板；当前模板集已经扩展为 8 个：
 
 **factor_library/templates/**
 - `momentum_template.py` - 动量因子（价格趋势）
 - `volume_template.py` - 成交量因子（流动性确认）
 - `volatility_template.py` - 波动率因子（低波异象）
 - `value_template.py` - 技术价值因子（均值回归）
+- `rsi_template.py` - RSI 均值回归
+- `macd_template.py` - MACD 趋势跟随
+- `bollinger_template.py` - Bollinger 均值回归
+- `event_driven_template.py` - 事件与动量确认
 
 **factor_library/templates/README.md**
 - 每个模板的使用场景和自定义指南
@@ -135,7 +146,11 @@ print(f"Total factors: {report['total_factors']}")
 print(f"Classifications: {report['classification_counts']}")
 ```
 
-## 下一步建议
+## 历史下一步建议（已过时）
+
+以下项目是 2026-09-04 的历史规划，不构成当前待办：CLI 子命令、可视化、组合、技术指标模板、
+Web 只读比较、显著性诊断和 horizon 衰减均已接通。当前仍保留的产品边界是静态股票池证据和
+默认 Web 不执行评价/activate；性能优化、并行批量评价和容量研究需要单独任务与固定验证合同。
 
 ### 高优先级
 
@@ -234,7 +249,7 @@ docs/
 
 ### 修改文件
 
-无（所有改进都是新增文件，不修改现有代码）
+该节仅反映当时快照，当前源码已历经后续重构和合同收口，请不要据此判断文件所有权或变更范围。
 
 ## 兼容性
 
@@ -252,7 +267,7 @@ docs/
 - 模板发现使用懒加载
 - 测试在隔离环境运行
 
-## 后续集成
+## 历史集成建议（已完成或过时）
 
 建议集成到以下入口：
 

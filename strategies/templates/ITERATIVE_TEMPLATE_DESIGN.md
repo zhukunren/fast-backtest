@@ -1,6 +1,6 @@
 # Iterative Strategy Template
 
-`iterative_template.py` 是唯一默认策略起点。`curve` / `assess` 和默认作者接口都按完整 panel
+`iterative_template.py` 是普通 TopN 策略的唯一默认起点。`curve` / `assess` 的默认作者接口都按完整 panel
 执行：策略作者实现因果特征、买卖意图和候选优先级，batch helper 负责一次性投影为
 panel-native 数组，框架负责最终信号。作者可以自由增加指标、函数、类、模型和 `strategies.api` 公共调用；没有
 editable zone、指标数量、代码体积或复杂度上限。
@@ -63,6 +63,34 @@ def compute_signals(panel: PanelView) -> SignalBatch:
 需要单票运行时，显式改为 `execution_mode="single"` 并提供 `build_single_signals(frame)`；
 它不是 panel 模式的隐式回退。`fixed_rebalance` 只读取声明式目标权重配置；当前 V1 不调用策略
 `build_target_weights()` hook。
+
+## 动态目标权重路径
+
+动态权重不是把 `iterative_template.py` 的 buy/sell 信号改成权重列。它使用同一个
+`execution_mode="panel"`，但 `portfolio_construction.mode="target_weight"`，只实现
+`compute_features()`，不实现 `compute_signals()`，也不声明 `sort_spec`、`top_n` 或
+`portfolio_num_j/i`。它由 `portfolio.engine=target_weight` 的 `curve` 或 `assess` 运行，严格在收盘后决策、
+下一官方交易日开盘处理买卖，并由引擎处理 T+1、现金、成交约束、目标替换和 next-session retry。
+`curve` 投影账户净值曲线；`assess` 从实际 broker fills 和标记账户账本生成交易段评估。
+
+动态策略必须从 capability/scaffold 入口创建，并以可执行 reference 核对，而不是手动拼接普通模板：
+
+```powershell
+python tools/codex_strategy.py capabilities --runtime v1 --portfolio-engine target_weight --run-mode curve --id target_weight_decision --json
+python tools/codex_strategy.py scaffold --name <name> --profile panel --runtime v1 --portfolio-engine target_weight --run-mode curve --capability target_weight_decision
+python tools/codex_strategy.py capabilities --runtime v1 --portfolio-engine target_weight --run-mode assess --id target_weight_decision --json
+python tools/codex_strategy.py scaffold --name <name> --profile panel --runtime v1 --portfolio-engine target_weight --run-mode assess --capability target_weight_decision
+python tools/codex_strategy.py backtest --module strategy_library.generated.<name> --start-time 20250102 --end-time 20250331 --target-weight-assess --override portfolio.max_single_position_pct=0.3
+```
+
+内置 `equal_weight`、`score_weight` 和 `inverse_volatility` 分配消费 feature 输出；仅 custom allocation
+实现 `build_target_weights(context)`。它返回股票代码到绝对账户权重的映射；`{}` 表示清仓目标，`None`
+表示维持上一个目标/重试状态。`TargetWeightContext` 是只读账户快照，策略不能实现持仓、现金、撮合或费用
+状态机。参考实现是 `strategy_library.generated.target_weight_reference`。
+
+其他 portfolio engine、盘中或盘后固定价执行、risk overlays、position policy、PIT/reference、index/board
+timing、grouping 和普通 signal hooks 都不属于该动态合同，并会 fail closed。Web catalog 的
+`target_weight_reference` adapter 仍只支持 curve；CLI/programmatic assess 不会为它增加 Web assess 路径。
 
 `template.py`、`factor_template.py` 和 `examples/` 都是 `REFERENCE_ONLY` 公式型参考。不要把其中
 的公式、固定日期或章节边界当作默认策略结构。

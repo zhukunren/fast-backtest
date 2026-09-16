@@ -4,7 +4,7 @@ import datetime as dt
 import re
 from typing import List, Mapping, Tuple
 
-from core.portfolio_engine import normalize_portfolio_engine
+from core.enums import normalize_portfolio_engine
 
 VALID_FORCE_CLOSE_MODES = ("mark_to_market",)
 VALID_SIGNAL_AVAILABLE_AT = ("after_close", "before_close")
@@ -73,6 +73,30 @@ def _validate_fixed_rebalance_config(cfg, errors: List[str]) -> None:
     mark_price_col = str(getattr(fixed, "mark_price_col", "") or "").strip().lower()
     if mark_price_col not in {"open", "high", "low", "close"}:
         errors.append("fixed_rebalance.mark_price_col invalid: expected open/high/low/close.")
+
+
+def _validate_dynamic_target_weight_config(cfg, errors: List[str]) -> None:
+    run = cfg.run
+    expected_values = {
+        "signal_available_at": "after_close",
+        "exec_buy_timing": "next_open",
+        "exec_sell_timing": "next_open",
+    }
+    run_mode = str(getattr(run, "run_mode", "curve") or "curve").strip().casefold()
+    if run_mode not in {"curve", "assess"}:
+        errors.append("target_weight requires run.run_mode=curve/assess.")
+    for name, expected in expected_values.items():
+        actual = str(getattr(run, name, "") or "").strip().casefold()
+        if actual != expected:
+            errors.append(f"target_weight requires run.{name}={expected}.")
+    if _parse_bool(getattr(run, "exec_allow_intraday", False)):
+        errors.append("target_weight requires run.exec_allow_intraday=0.")
+    if not _parse_bool(getattr(run, "exec_shift_t1", False)):
+        errors.append("target_weight requires run.exec_shift_t1=1.")
+    if _parse_bool(getattr(run, "exec_allow_after_hours_fixed_price_sell", False)):
+        errors.append(
+            "target_weight requires run.exec_allow_after_hours_fixed_price_sell=0."
+        )
 
 
 def _validate_portfolio_config(
@@ -149,6 +173,12 @@ def _validate_portfolio_config(
             errors.append("portfolio.max_single_position_pct must be in (0,1].")
         if engine == "fixed_rebalance":
             _validate_fixed_rebalance_config(cfg, errors)
+        registration = engine_catalog.get(engine)
+        if (
+            getattr(registration, "decision_kind", None) == "target_weight"
+            and getattr(registration, "decision_source", None) == "strategy"
+        ):
+            _validate_dynamic_target_weight_config(cfg, errors)
     except Exception as e:
         errors.append(f"portfolio config invalid: {e}")
 

@@ -5,7 +5,7 @@ from typing import Any
 
 from backtest.result import RunResult
 from web.export_common import _normalize_initial_asset_hint
-from web.holdings import broker, common, slot_like
+from web.holdings import broker, common, slot_like, target_weight
 
 
 def _accounting_context(
@@ -56,15 +56,42 @@ def build_daily_holdings_payload(
             realized_cum_by_date=realized_cum_by_date,
             initial_asset_hint=initial_asset,
         )
-        return common.assemble_daily_holdings_payload(
+        payload = common.assemble_daily_holdings_payload(
             artifacts,
             holdings_by_date=enriched_holdings,
             summary_by_date=summary_by_date,
         )
+        return _with_dynamic_target_weight_projection(payload, artifacts)
 
     broker_holdings = broker.build_daily_holdings(artifacts)
     if not broker_holdings:
-        return None
+        dynamic_portfolio = target_weight.build_dynamic_portfolio_projection(artifacts)
+        if dynamic_portfolio is None:
+            return None
+        ordered_dates = common.resolve_holding_dates(
+            artifacts=artifacts,
+            holdings_by_date={},
+            summary_by_date={},
+        )
+        _, realized_cum_by_date = _accounting_context(
+            artifacts,
+            ordered_dates=ordered_dates,
+        )
+        summary_by_date = broker.build_daily_summary(
+            artifacts,
+            holdings_by_date={},
+            realized_cum_by_date=realized_cum_by_date,
+        )
+        payload = common.assemble_daily_holdings_payload(
+            artifacts,
+            holdings_by_date={},
+            summary_by_date=summary_by_date,
+        )
+        return {
+            **payload,
+            "portfolio_mode": "target_weight",
+            "dynamic_portfolio": dynamic_portfolio,
+        }
     ordered_dates = common.resolve_holding_dates(
         artifacts=artifacts,
         holdings_by_date=broker_holdings,
@@ -84,8 +111,23 @@ def build_daily_holdings_payload(
         holdings_by_date=enriched_holdings,
         realized_cum_by_date=realized_cum_by_date,
     )
-    return common.assemble_daily_holdings_payload(
+    payload = common.assemble_daily_holdings_payload(
         artifacts,
         holdings_by_date=enriched_holdings,
         summary_by_date=summary_by_date,
     )
+    return _with_dynamic_target_weight_projection(payload, artifacts)
+
+
+def _with_dynamic_target_weight_projection(
+    payload: dict[str, Any],
+    artifacts: RunResult,
+) -> dict[str, Any]:
+    dynamic_portfolio = target_weight.build_dynamic_portfolio_projection(artifacts)
+    if dynamic_portfolio is None:
+        return payload
+    return {
+        **payload,
+        "portfolio_mode": "target_weight",
+        "dynamic_portfolio": dynamic_portfolio,
+    }

@@ -23,7 +23,7 @@ horizons = (1, 5, 10, 20)
 - 技术面因子研究
 
 **自定义方向**：
-- 改变 `periods` 参数调整回看窗口（5日、10日、60日等）
+- 通过 `scaffold-template --periods` 覆盖 `FACTOR_PERIODS` 调整回看窗口（5日、10日、60日等）
 - 设置 `direction=-1` 用于反转因子
 - 添加预处理如 `preprocessing=("rank_average",)` 提高稳定性
 
@@ -97,8 +97,8 @@ horizons = (5, 10, 20)  # 价值因子通常用较长预测期
 
 ```python
 # 假设：RSI 超卖水平（<30）预示反弹机会
-feature = -RSI(14)  # 负号使低RSI对应高因子值
-direction = -1  # 买入超卖（低RSI）
+feature = RSI(14)  # 原始 RSI
+direction = -1  # 评价器反向排序，买入低 RSI（超卖）
 horizons = (1, 5, 10)
 ```
 
@@ -139,8 +139,8 @@ horizons = (1, 5, 10, 20)
 
 ```python
 # 假设：价格接近下轨时预示反弹
-feature = -(percent_b - 0.5)  # 下轨附近为正值
-direction = -1  # 买入下轨附近
+feature = percent_b - 0.5  # 原始居中 %B
+direction = -1  # 评价器反向排序，买入下轨附近
 horizons = (1, 5, 10)
 ```
 
@@ -192,9 +192,9 @@ python tools/codex_factor.py check --module factor_library.templates.momentum_te
 # 查看可用字段
 python tools/codex_factor.py fields --configured
 
-# 运行模板评估
+# 运行模板评估。日期、周期和阈值由模板的 .config.ini 权威控制。
 python tools/codex_factor.py evaluate --module factor_library.templates.momentum_template \
-    --panel <panel_path> --start-time 2024-01-01 --end-time 2024-12-31
+    --panel <panel_path> --calendar <trade_calendar_path> --output output/factor_runs/momentum_template
 ```
 
 ### 2. 基于模板创建新因子
@@ -211,18 +211,18 @@ python tools/codex_factor.py scaffold-template rsi_template my_rsi_6 --periods 6
 python tools/codex_factor.py scaffold-template macd_template my_macd
 ```
 
+`scaffold-template --periods` 只覆盖每个模板显式声明的 `FACTOR_PERIODS`：动量、成交量、
+波动率、技术价值和 Bollinger 使用主窗口；RSI 使用 RSI 窗口；MACD 使用慢 EMA；事件模板
+使用动量确认窗口。MACD 的快 EMA/信号线、Bollinger 的标准差倍数和事件阈值需要在生成源码中
+显式修改。`--direction` 与 `--horizons` 会同时生成匹配的 `config.ini`；horizons 改动会同步
+`label_tail`，若旧目标周期不再存在则目标周期改为最小的新 horizon。
+
+手动复制仅适合需要修改模板结构的场景。必须复制 `.py` 和对应 `.config.ini`，同时更新
+`FactorDefinition(name=...)`、`source_file`、标题、公式描述、周期、方向和其他重复声明；然后使用：
+
 ```powershell
-# 1. 复制模板到新文件
-cp factor_library/templates/momentum_template.py factor_library/generated/my_momentum.py
-
-# 2. 修改因子参数
-# - 改变 FACTOR_NAME
-# - 调整 periods, direction, preprocessing
-# - 更新 title 和 hypothesis
-
-# 3. 测试新因子
-python tools/codex_factor.py check factor_library.generated.my_momentum
-python tools/codex_factor.py evaluate factor_library.generated.my_momentum
+python tools/codex_factor.py check --module factor_library.generated.my_momentum --config factor_library/generated/my_momentum.config.ini
+python tools/codex_factor.py evaluate --module factor_library.generated.my_momentum --config factor_library/generated/my_momentum.config.ini --panel <panel_path> --calendar <trade_calendar_path> --output output/factor_runs/my_momentum
 ```
 
 ### 3. 组合多个特征
@@ -278,7 +278,8 @@ def build_factor():
 ```python
 definition = FactorDefinition(
     preprocessing=(
-        "rank_average",      # 横截面排序（0-1 百分位）
+        "rank_average",      # 横截面平均并列名次（从 1 开始）
+        "pct_rank",          # 横截面平均并列百分位（0-1）
         "winsorize",         # 1%/99% 去极值
         "zscore",            # 横截面标准化（均值0，标准差1）
         "winsorized_zscore", # 先去极值再标准化（推荐）
@@ -292,23 +293,26 @@ definition = FactorDefinition(
 模板可以添加中性化以控制暴露：
 
 ```python
-# 需要添加暴露特征
-industry = BaseRef("industry_code")  # 行业代码
-market_cap = BaseRef("total_mv")     # 总市值
-
-industry_dummies = graph.add("one_hot", (industry,), ...)
-log_mv = graph.add("log", (market_cap,), ...)
+# 仅当 panel 已提供数值 total_mv 和 industry_code 字段时声明这些控制列。
+market_cap = BaseRef("total_mv")
+industry = BaseRef("industry_code")
+log_mv = graph.add("log", (market_cap,), output_name="log_mv", node_id="log_mv")
+industry_group = graph.add("identity", (industry,), output_name="industry_group", node_id="industry_group")
 
 definition = FactorDefinition(
     primary=momentum,
-    exposure_refs=(industry_dummies, log_mv),  # 暴露特征
+    exposure_refs=(log_mv, industry_group),
     neutralization={
-        "min_samples": 3,       # 最小样本数
-        "rank_deficiency": "nan"  # 秩亏处理
+        "group_ref": "industry_group",  # 分组控制列，不进入连续回归矩阵
+        "min_samples": 10,
+        "rank_deficiency": "nan",
     },
     ...
 )
 ```
+
+需要加权回归时，再将一个已声明的数值 `FeatureRef` 命名为 `weight_ref`。连续暴露的系数和
+中性化前后相关性会写入 `exposure_report.json`；分组、权重和秩亏状态也会被记录。
 
 ## 评价参数调整
 
@@ -327,6 +331,16 @@ evaluation = FactorEvaluationSpec(
 - 高频数据：minimum_breadth=10+
 - 小股票池：minimum_breadth=5
 
+## 结果解读
+
+每个模板评价后都会写出 `daily_ic.json`、`layer_returns.json`、`exposure_report.json` 和
+`horizon_decay.json`。方向先作用于因子值，再生成 Q1 到 QN 分位：Q1 始终表示方向调整后最高的
+因子值。分层文件会记录 Q1-QN 标签收益差、单调性、完整分位日期和成员更替；暴露文件在启用
+中性化时记录拟合质量和前后相关性；衰减文件记录各预测期相对最短周期的 RankIC 保留率。
+
+这些都是前瞻标签研究诊断。多日 horizon 的标签重叠，分层累计收益和 Q1-QN 差不能解释为扣成本、
+可执行组合净值。完整字段和 Web 读取接口见 [Factor Runtime](../../factor_runtime/README.md)。
+
 ## 资格阈值（可选）
 
 ```python
@@ -338,7 +352,7 @@ definition = FactorDefinition(
         "min_coverage": 0.8,       # 覆盖率 > 80%
         "min_mean_long_short": 0.01,
     },
-    qualification_comparison="strict",  # "strict" 或 "lenient"
+    qualification_comparison="strict",  # "strict" 或 "inclusive"
     ...
 )
 ```

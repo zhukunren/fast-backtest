@@ -159,7 +159,12 @@ def _prepare_session_strategy(
     registration = engine_registration(
         getattr(getattr(cfg, "portfolio", None), "engine", "legacy")
     )
-    fixed_rebalance = registration.decision_kind == "target_weight"
+    fixed_rebalance = registration.decision_source == "config"
+    if (
+        fixed_rebalance
+        and bool(getattr(getattr(prepared_strategy_descriptor, "plan", None), "uses_target_weights", False))
+    ):
+        raise ValueError("strategy decision kind does not match portfolio engine")
     if not registration.requires_strategy:
         stage.value = "clear_outputs"
         _clear_session_outputs(ctx, bootstrap=bootstrap, event_logger=event_logger)

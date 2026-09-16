@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import logging
 import math
+from numbers import Real
 from typing import Dict, Literal, Optional
 
 from .order import Order, Fill, Position
@@ -29,6 +30,7 @@ class BrokerConfig:
     allow_partial_fill: bool = True
     cash_buffer_pct: float = 0.0
     max_positions: int = 0
+    enforce_t1: bool = False
 
 
 @dataclass
@@ -47,6 +49,8 @@ class SimpleBroker:
     orders: list[Order] = field(default_factory=list)
     fills: list[Fill] = field(default_factory=list)
     _missing_price_logs: set[tuple[str, str]] = field(default_factory=set, init=False, repr=False)
+    _settlement_date: str = field(default="", init=False, repr=False)
+    _unsettled_buys: Dict[str, int] = field(default_factory=dict, init=False, repr=False)
 
     def __post_init__(self) -> None:
         if self.cash <= 0:
@@ -59,6 +63,8 @@ class SimpleBroker:
         self.orders.clear()
         self.fills.clear()
         self._missing_price_logs.clear()
+        self._settlement_date = ""
+        self._unsettled_buys.clear()
 
     def _next_order_id(self) -> str:
         return f"order_{len(self.orders) + 1}"
@@ -67,7 +73,27 @@ class SimpleBroker:
         self.orders.append(order)
 
     def _record_fill(self, fill: Fill) -> None:
+        if self.cfg.enforce_t1:
+            self._advance_settlement(fill.trade_date)
+            if fill.side == "buy":
+                self._unsettled_buys[fill.stock_code] = self._unsettled_buys.get(fill.stock_code, 0) + int(fill.qty)
         self.fills.append(fill)
+
+    def _advance_settlement(self, trade_date: str) -> None:
+        from datetime import date
+
+        day = date.fromisoformat(trade_date).isoformat()
+        if day < self._settlement_date:
+            raise ValueError("broker settlement dates must be non-decreasing")
+        if day != self._settlement_date:
+            self._unsettled_buys.clear()
+            self._settlement_date = day
+
+    def sellable_qty(self, stock_code: str, *, trade_date: str) -> int:
+        if not self.cfg.enforce_t1:
+            return self.position_qty(stock_code)
+        self._advance_settlement(trade_date)
+        return max(0, self.position_qty(stock_code) - self._unsettled_buys.get(stock_code, 0))
 
     def record_skipped_order(
         self,
@@ -142,7 +168,18 @@ class SimpleBroker:
         stock_code: str,
         price: float,
         qty: int,
+        cash_budget: float | None = None,
     ) -> Optional[Fill]:
+        available_cash = float(self.cash)
+        if cash_budget is not None:
+            if isinstance(cash_budget, bool) or not isinstance(cash_budget, Real):
+                raise ValueError("cash_budget must be a real number")
+            budget = float(cash_budget)
+            if not math.isfinite(budget) or budget < 0:
+                raise ValueError("cash_budget must be finite and non-negative")
+            available_cash = min(available_cash, budget)
+        if self.cfg.enforce_t1:
+            self._advance_settlement(trade_date)
         request = normalize_buy_request(
             cfg=self.cfg,
             stock_code=stock_code,
@@ -158,7 +195,7 @@ class SimpleBroker:
             return None
         prepared = prepare_buy_execution(
             request,
-            cash=float(self.cash),
+            cash=available_cash,
             cost_cfg=self.cost_cfg,
             allow_partial_fill=bool(self.cfg.allow_partial_fill),
             stock_code=stock_code,
@@ -260,6 +297,8 @@ class SimpleBroker:
         qty: Optional[int] = None,
         note: str = "",
     ) -> Optional[Fill]:
+        if self.cfg.enforce_t1:
+            self._advance_settlement(trade_date)
         raw_price = _finite_positive_price(price)
         if raw_price is None:
             return None
@@ -284,10 +323,19 @@ class SimpleBroker:
             return None
 
         requested_qty = pos.qty if qty is None else min(int(qty), pos.qty)
+        available_qty = int(pos.qty)
+        settled_qty = requested_qty
+        if self.cfg.enforce_t1:
+            available_qty = self.sellable_qty(stock_code, trade_date=trade_date)
+            settled_qty = min(requested_qty, available_qty)
+            if settled_qty <= 0 < requested_qty:
+                self.record_skipped_order(trade_date=trade_date, stock_code=stock_code, side="sell",
+                                          qty=requested_qty, price=raw_price, reason="t_plus_one")
+                return None
         qty_to_sell = normalize_sell_qty(
             stock_code,
-            requested_qty,
-            position_qty=int(pos.qty),
+            settled_qty,
+            position_qty=available_qty,
             lot_size=max(int(self.cfg.lot_size or 1), 1),
         )
         if qty_to_sell <= 0:
@@ -313,18 +361,20 @@ class SimpleBroker:
         if updated_cash is None:
             return None
         order_id = self._next_order_id()
+        intent_qty = requested_qty if self.cfg.enforce_t1 else qty_to_sell
         self._record_order(
             Order(
                 order_id=order_id,
                 trade_date=trade_date,
                 stock_code=stock_code,
                 side="sell",
-                qty=qty_to_sell,
+                qty=intent_qty,
                 price=float(exec_price),
                 status="filled",
-                requested_qty=qty_to_sell,
+                requested_qty=intent_qty,
                 filled_qty=qty_to_sell,
-                remaining_qty=0,
+                remaining_qty=max(intent_qty - qty_to_sell, 0),
+                reason="t_plus_one" if settled_qty < requested_qty else "",
                 note=str(note or ""),
             )
         )
@@ -348,7 +398,7 @@ class SimpleBroker:
             total_cost=float(total_cost),
             cash_delta=float(proceeds),
             note=str(note or ""),
-            requested_qty=qty_to_sell,
+            requested_qty=intent_qty,
             raw_price=raw_price,
         )
         self._record_fill(fill)

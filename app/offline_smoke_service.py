@@ -6,7 +6,7 @@ import json
 import os
 import shutil
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from io import StringIO
@@ -16,7 +16,27 @@ from uuid import uuid4
 
 import pandas as pd
 
+from core.research_identity import stable_hash
+
 OFFLINE_SMOKE_STOCK_CODE = "300001.SZ"
+_OFFLINE_MANIFEST_VOLATILE_KEYS = frozenset(
+    {
+        "created_at_utc",
+        "updated_at_utc",
+        "generated_at",
+        "output",
+        "path",
+        "manifest_path",
+        "provenance",
+        "identity_hash",
+        "manifest_sha256",
+        "canonical_manifest_sha256",
+        "dataset_id",
+        "semantic_fingerprint",
+        "content_verified",
+        "declared_matches_content",
+    }
+)
 _PRICE_CSV = """trade_date,stock_code,open,high,low,close,volume
 20250102,300001.SZ,12.018,12.1382,11.88,12.0,1000000
 20250103,300001.SZ,12.3891,12.513,12.2478,12.3715,1012000
@@ -83,6 +103,58 @@ _PRICE_CSV = """trade_date,stock_code,open,high,low,close,volume
 20250331,300001.SZ,15.453,15.6133,15.2985,15.4587,1024000
 """
 OFFLINE_SMOKE_PRICE_ROW_COUNT = len(_PRICE_CSV.splitlines()) - 1
+
+
+def _offline_manifest_strip_volatile(value: object) -> object:
+    """Mirror the panel identity normalization without loading snapshot paths."""
+
+    if isinstance(value, Mapping):
+        return {
+            str(key): _offline_manifest_strip_volatile(item)
+            for key, item in sorted(value.items(), key=lambda item: str(item[0]).casefold())
+            if str(key).casefold() not in _OFFLINE_MANIFEST_VOLATILE_KEYS
+        }
+    if isinstance(value, (list, tuple)):
+        return [_offline_manifest_strip_volatile(item) for item in value]
+    if isinstance(value, (set, frozenset)):
+        return [
+            _offline_manifest_strip_volatile(item)
+            for item in sorted(value, key=lambda item: repr(item).casefold())
+        ]
+    if isinstance(value, Path):
+        return str(value)
+    return value
+
+
+def _offline_manifest_identity(manifest: Mapping[str, object]) -> dict[str, str]:
+    """Build schema-v3 stable identity fields for the deterministic fixture."""
+
+    source_config = _offline_manifest_strip_volatile(manifest.get("source_config", {}))
+    if not isinstance(source_config, Mapping):
+        raise ValueError("offline smoke manifest source_config must be an object")
+    source_config_hash = stable_hash(source_config)
+    canonical = _offline_manifest_strip_volatile(manifest)
+    if not isinstance(canonical, dict):
+        raise ValueError("offline smoke manifest must normalize to an object")
+    canonical.pop("source_config", None)
+    canonical["source_config_hash"] = source_config_hash
+    canonical_manifest_sha256 = stable_hash(canonical)
+    semantic = dict(canonical)
+    semantic.pop("file_sha256", None)
+    semantic.pop("content_sha256", None)
+    semantic_fingerprint = stable_hash(semantic)
+    content_sha256 = str(manifest.get("file_sha256") or manifest.get("content_sha256") or "")
+    return {
+        "source_config_hash": source_config_hash,
+        "semantic_fingerprint": semantic_fingerprint,
+        "dataset_id": stable_hash(
+            {
+                "semantic_fingerprint": semantic_fingerprint,
+                "content_sha256": content_sha256,
+            }
+        ),
+        "canonical_manifest_sha256": canonical_manifest_sha256,
+    }
 
 
 @dataclass(frozen=True, slots=True)
@@ -183,6 +255,7 @@ def build_offline_smoke_panel(sample_dir: Path, panel_path: Path) -> None:
             )
         },
     }
+    manifest.update(_offline_manifest_identity(manifest))
     panel_path.with_suffix(".manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2),
         encoding="utf-8",

@@ -6,7 +6,7 @@
   },
   "source": {
     "file": "strategy.py",
-    "sha256": "2883847c9a5910d39dfc7ba84780a8826f3c4937c295cf96d57f75dc41479c0b"
+    "sha256": "b83484957292e005f9fb99e841f9c21d2fa9d0dfec71ea31466f9d3b21e32fbe"
   },
   "profile": {
     "title": "横截面广度轮动",

@@ -62,7 +62,21 @@ class RuntimeEnvironment:
         available_input_columns: frozenset[str] | None = None,
         available_auxiliary_datasets: frozenset[str] | None = None,
         available_reference_symbols: frozenset[str] | None = None,
+        portfolio_engine: str | None = None,
+        run_mode: str | None = None,
     ) -> RuntimeEnvironment:
+        capabilities = STANDARD_RUNTIME_CAPABILITIES
+        if portfolio_engine is not None and run_mode is not None:
+            # Authoring contracts cannot import the engine registry: engine
+            # composition reaches assessment/context, which in turn loads
+            # strategy descriptors. The built-in target-weight contract is a
+            # stable product boundary, so this capability decision only needs
+            # the normalized identifier and the supported execution modes.
+            if (
+                (str(portfolio_engine or "").strip().casefold() or "legacy") == "target_weight"
+                and str(run_mode).strip().casefold() in {"curve", "assess"}
+            ):
+                capabilities = capabilities | {"target_weight_decision", "portfolio_construction"}
         return cls(
             engine=STANDARD_RUNTIME_ID,
             panel_source=panel_source,
@@ -70,7 +84,7 @@ class RuntimeEnvironment:
             available_input_columns=available_input_columns,
             available_auxiliary_datasets=available_auxiliary_datasets,
             available_reference_symbols=available_reference_symbols,
-            supported_capabilities=STANDARD_RUNTIME_CAPABILITIES,
+            supported_capabilities=capabilities,
         )
 
     @classmethod
@@ -118,19 +132,33 @@ class RuntimeEnvironment:
         )
 
 
-def standard_runtime_payload(runtime_id: str = STANDARD_RUNTIME_ID) -> dict[str, Any]:
+def standard_runtime_payload(
+    runtime_id: str = STANDARD_RUNTIME_ID,
+    *,
+    portfolio_engine: str | None = None,
+    run_mode: str | None = None,
+) -> dict[str, Any]:
     normalized = str(runtime_id or "").strip().casefold()
     if normalized != STANDARD_RUNTIME_ID:
         raise ValueError(
             f"unsupported runtime {runtime_id!r}; expected {STANDARD_RUNTIME_ID!r}"
         )
-    return {
+    environment = RuntimeEnvironment.standard_v1(
+        portfolio_engine=portfolio_engine,
+        run_mode=run_mode,
+    )
+    payload = {
         "id": STANDARD_RUNTIME_ID,
         "supported_capabilities": sorted(
-            STANDARD_RUNTIME_CAPABILITIES,
+            environment.supported_capabilities,
             key=str.casefold,
         ),
     }
+    if portfolio_engine is not None:
+        payload["portfolio_engine"] = str(portfolio_engine).strip().casefold()
+    if run_mode is not None:
+        payload["run_mode"] = str(run_mode).strip().casefold()
+    return payload
 
 
 @dataclass(frozen=True, slots=True)
@@ -208,6 +236,7 @@ def resolve_strategy_requirements(
 ) -> StrategyRequirements:
     raw_meta = _meta_for(strategy, meta)
     advanced = advanced_spec or AdvancedStrategySpec.from_meta(raw_meta)
+    dynamic = advanced.portfolio_construction.mode == "target_weight"
     execution_mode = str(raw_meta.get("execution_mode", "panel") or "panel").strip().casefold()
     if execution_mode not in {"panel", "single", "fixed_rebalance"}:
         issues = [
@@ -276,8 +305,10 @@ def resolve_strategy_requirements(
     has_panel_signals = strategy is not None and callable(getattr(strategy, "compute_signals", None))
     if execution_mode == "panel":
         require_hook("compute_features", "panel_features")
-        require_hook("compute_signals", "panel_signals")
-        stages.update({"panel_features", "panel_signals"})
+        stages.add("panel_features")
+        if not dynamic:
+            require_hook("compute_signals", "panel_signals")
+            stages.add("panel_signals")
     elif execution_mode == "single":
         require_hook("build_single_signals", "single_signals")
         stages.add("single_signals")
@@ -307,7 +338,23 @@ def resolve_strategy_requirements(
         capabilities.add("portfolio_construction")
         runtime_capabilities.add("portfolio_construction")
         stages.add("portfolio_construction")
-    if advanced.portfolio_construction.requires_target_weight_engine:
+    if dynamic:
+        capabilities.add("target_weight_decision")
+        runtime_capabilities.add("target_weight_decision")
+        if execution_mode != "panel":
+            issues.append(RequirementIssue("error", "target_weight_requires_panel", "target_weight requires execution_mode=panel"))
+        if strategy is not None:
+            from strategies.portfolio_allocation import resolve_target_weight_provider
+
+            try:
+                resolve_target_weight_provider(strategy, advanced.portfolio_construction)
+            except ValueError as exc:
+                issues.append(RequirementIssue("error", "target_weight_provider_invalid", str(exc)))
+        if advanced.portfolio_construction.allocation_method == "custom":
+            hooks.add("build_target_weights")
+        if has_panel_signals or callable(getattr(strategy, "build_single_signals", None)):
+            issues.append(RequirementIssue("error", "target_weight_signal_conflict", "target_weight cannot also declare signal hooks"))
+    elif advanced.portfolio_construction.requires_target_weight_engine:
         require_hook("build_target_weights", "target_weight_decision")
         runtime_capabilities.add("target_weight_decision")
     if advanced.auxiliary_data:
@@ -338,8 +385,9 @@ def resolve_strategy_requirements(
         runtime_capabilities.add("cross_section_transforms")
         stages.add("cross_section_transforms")
         produced.update(item.output_col for item in advanced.cross_section_transforms)
-        hooks.add("compute_signals")
-        if not has_panel_signals:
+        if not dynamic:
+            hooks.add("compute_signals")
+        if not has_panel_signals and not dynamic:
             issues.append(
                 RequirementIssue(
                     "error",

@@ -10,7 +10,7 @@ import pandas as pd
 import pytest
 
 from core.caching.plan_cache import ExecutionCache
-from quant_runtime.features import CustomKernel, FeatureGraph, ParamRef
+from quant_runtime.features import CustomKernel, FeatureGraph, FeatureNodeSpec, ParamRef
 from quant_runtime.planning import FeatureCompiler
 from quant_runtime.row_space import RowSpace
 from quant_runtime.stores import BaseColumnStore, BaseRef, FeatureRef
@@ -306,3 +306,106 @@ def test_compiled_plan_changes_input_identity_and_skips_opaque_kernel() -> None:
     opaque_stats = cache.stats()
     assert opaque_stats["node_miss_reasons"]["opaque_kernel"] == 1
     assert opaque_stats["node_entries"] == 6
+
+
+@pytest.mark.parametrize(
+    ("first_inputs", "second_inputs"),
+    [
+        (("close",), ("open",)),
+        (("close", "open"), ("open", "close")),
+        (("close", "feature"), ("feature", "close")),
+    ],
+    ids=("base_column", "base_order", "mixed_ref_order"),
+)
+def test_shared_cache_distinguishes_ordered_inputs_across_plans(first_inputs, second_inputs) -> None:
+    source = _feature_base_store()
+    base = BaseColumnStore(source.row_space)
+    close = source.get(BaseRef("close"))
+    base.register(BaseRef("close"), close)
+    base.register(BaseRef("open"), close + 100.0)
+    base.seal()
+    cache = ExecutionCache(max_node_entries=16)
+    results = []
+    for names in (first_inputs, second_inputs):
+        graph = FeatureGraph()
+        refs = {"close": BaseRef("close"), "open": BaseRef("open")}
+        if "feature" in names:
+            refs["feature"] = graph.add("identity", (refs["open"],), output_name="feature")
+        output = graph.add(
+            "identity" if len(names) == 1 else "subtract",
+            tuple(refs[name] for name in names),
+            output_name="score",
+        )
+        plan = FeatureCompiler().compile(graph)
+        expected = plan.execute(base).get(output)
+        actual = plan.execute(
+            base, node_cache=cache, node_cache_identity=_node_cache_identity(),
+        ).get(output)
+        np.testing.assert_array_equal(actual, expected)
+        results.append(actual)
+        computations = cache.stats()["node_computations"]
+        repeat = plan.execute(
+            base, node_cache=cache, node_cache_identity=_node_cache_identity(),
+        ).get(output)
+        np.testing.assert_array_equal(repeat, expected)
+        assert cache.stats()["node_computations"] == computations
+    assert not np.array_equal(*results)
+
+
+@pytest.mark.parametrize("skip_reason", ("impure_node", "nondeterministic_node", "opaque_kernel"))
+def test_uncacheable_ancestors_disable_descendant_cache(skip_reason: str) -> None:
+    base = _feature_base_store()
+    close = BaseRef("close")
+    graph = FeatureGraph()
+    changed = graph.add(
+        "add_scalar", (close,), output_name="changed", params={"scalar": ParamRef("offset")},
+    )
+    parent = FeatureRef("parent")
+    kernel = None
+    if skip_reason == "opaque_kernel":
+        kernel = CustomKernel("parent", _opaque_kernel, (changed,), parent)
+        object.__setattr__(kernel, "source_hash", "")
+    graph.add_node(FeatureNodeSpec(
+        node_id="parent",
+        operation_id="identity",
+        inputs=(changed,),
+        output=parent,
+        pure=skip_reason != "impure_node",
+        deterministic=skip_reason != "nondeterministic_node",
+        custom_kernel=kernel,
+    ))
+    child = graph.add("add_scalar", (parent,), output_name="child", params={"scalar": 10.0})
+    grandchild = graph.add("multiply_scalar", (child,), output_name="grandchild", params={"scalar": 2.0})
+    unrelated = graph.add("add_scalar", (close,), output_name="unrelated", params={"scalar": 7.0})
+    plan = FeatureCompiler().compile(graph)
+    cache = ExecutionCache(max_node_entries=16)
+    for offset in (1.0, 100.0, 100.0):
+        parameters = {"offset": offset}
+        expected = plan.execute(base, parameters=parameters)
+        actual = plan.execute(
+            base, parameters=parameters, node_cache=cache, node_cache_identity=_node_cache_identity(),
+        )
+        for ref in (parent, child, grandchild, unrelated):
+            np.testing.assert_array_equal(actual.get(ref), expected.get(ref))
+    stats = cache.stats()
+    assert stats["node_entries"] == 3
+    assert stats["node_hits"] == 3
+    assert stats["node_miss_reasons"][skip_reason] == 3
+    assert stats["node_miss_reasons"]["upstream_key_unavailable"] == 6
+
+
+def test_shared_cache_preserves_hits_through_feature_aliases() -> None:
+    base = _feature_base_store()
+    graph = FeatureGraph()
+    canonical = graph.add("identity", (BaseRef("close"),), output_name="canonical", node_id="a_canonical")
+    alias = graph.add("identity", (BaseRef("close"),), output_name="alias", node_id="z_alias")
+    output = graph.add("add_scalar", (alias,), output_name="score", params={"scalar": 10.0})
+    plan = FeatureCompiler().compile(graph)
+    assert plan.aliases[alias] == canonical
+    cache = ExecutionCache(max_node_entries=16)
+    for _ in range(2):
+        actual = plan.execute(base, node_cache=cache, node_cache_identity=_node_cache_identity())
+        np.testing.assert_array_equal(actual.get(output), base.get(BaseRef("close")) + 10.0)
+        np.testing.assert_array_equal(actual.get(alias), actual.get(canonical))
+    assert cache.stats()["node_computations"] == 2
+    assert cache.stats()["node_hits"] == 2

@@ -31,7 +31,7 @@ You do not need to remember the internal names. Tell the Agent what you want to 
 | Quality of signals and individual trades | Trade-quality evaluation (`assess`) |
 | Signal and execution behavior for one stock | Single-stock check (`single`) |
 
-## Five Portfolio Setups
+## Six Portfolio Setups
 
 The Agent chooses the appropriate setup. You only need the plain-language meaning:
 
@@ -42,8 +42,14 @@ The Agent chooses the appropriate setup. You only need the plain-language meanin
 | Slots plus execution records (`slot_broker`) | Slot rules together with trade accounting. |
 | Full trading ledger (`broker`) | Orders, fills, cash, positions, and risk changes. |
 | Target-weight rebalancing (`fixed_rebalance`) | Periodic allocation changes without a stock-selection strategy. |
+| Dynamic target weights (`target_weight`) | A panel strategy recalculates absolute account weights after close; the shared ledger executes changes at the next official open with T+1. |
 
-These are Agent execution choices, not a learning barrier. The Agent keeps comparison conditions consistent.
+`target_weight` supports the restricted `curve` and `assess` contracts in the standard session/CLI: it requires a
+strategy-owned dynamic target program, after-close decisions, next-open buys and sells, T+1, and mark-to-market at
+the window end. `assess` reconstructs actual-ledger trade segments from fills plus a final mark for any open inventory;
+it never treats a target as an executed position. The checked-in Web reference remains curve-only. Risk overlays,
+position policy, timing/board filters, and daily-volume participation limits remain unsupported. These are Agent
+execution choices, not a learning barrier. The Agent keeps comparison conditions consistent.
 
 ## What You Get
 

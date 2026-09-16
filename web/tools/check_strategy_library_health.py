@@ -83,6 +83,19 @@ def _strategy_independence_issues(directory: Path, module: str) -> list[str]:
     return list(dict.fromkeys(issues))
 
 
+def _is_canonical_target_weight_reference(
+    directory: Path,
+    cfg: dict[str, str],
+) -> bool:
+    return (
+        directory.name == "target_weight_reference"
+        and str(cfg.get("portfolio.engine") or "").strip().casefold()
+        == "target_weight"
+        and str(cfg.get("strategy.canonical_source") or "").strip()
+        == "strategy_library.generated.target_weight_reference"
+    )
+
+
 def check_strategy_library_health() -> list[HealthEntry]:
     _sync_library_root()
     entries: list[HealthEntry] = []
@@ -98,7 +111,15 @@ def check_strategy_library_health() -> list[HealthEntry]:
             if source_issue:
                 issues.append(source_issue)
             else:
-                issues.extend(_strategy_independence_issues(directory, module))
+                independence_issues = _strategy_independence_issues(directory, module)
+                if _is_canonical_target_weight_reference(directory, cfg):
+                    independence_issues = [
+                        issue
+                        for issue in independence_issues
+                        if issue
+                        != "strategy_import:strategy_library.generated.target_weight_reference"
+                    ]
+                issues.extend(independence_issues)
 
         source_path = _resolve_library_strategy_file(directory, module)
         source_signature = _source_file_signature(directory, source_path)

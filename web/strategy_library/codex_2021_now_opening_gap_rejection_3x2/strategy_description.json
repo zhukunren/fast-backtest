@@ -6,7 +6,7 @@
   },
   "source": {
     "file": "strategy.py",
-    "sha256": "107a783f3ed95d1fb5d7cb47dd9fcb16e00fd0e2d10d9bfff6c169cef5d666f6"
+    "sha256": "6b3fa6786f3e13ca0b9424e19b967d4487b5802caad714a8a9d87a441603c009"
   },
   "profile": {
     "title": "开盘缺口拒绝",

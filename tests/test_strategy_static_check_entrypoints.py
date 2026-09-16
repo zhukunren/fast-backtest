@@ -72,6 +72,32 @@ class Strategy(BaseStrategy):
 '''
 
 
+VALID_DYNAMIC_TARGET_SOURCE = '''
+import numpy as np
+from backtest.panel_native import FeatureBatch
+from strategies.base import BaseStrategy
+
+STRATEGY_META = {
+    "strategy_contract_version": "2.0",
+    "execution_mode": "panel",
+    "portfolio_construction": {
+        "mode": "target_weight",
+        "allocation_method": "custom",
+        "normalize_weights": False,
+    },
+}
+
+class Strategy(BaseStrategy):
+    STRATEGY_META = STRATEGY_META
+
+    def compute_features(self, panel):
+        return FeatureBatch(columns={"eligible": np.ones(panel.row_count, dtype=bool)})
+
+    def build_target_weights(self, context):
+        return {"AAA.SZ": 0.3}
+'''
+
+
 INDEPENDENT_PANEL_SOURCE = VALID_PANEL_SOURCE.replace(
     '    "portfolio_num_i": 1,',
     '''    "portfolio_num_i": 1,
@@ -134,6 +160,28 @@ def test_static_check_requires_both_panel_methods() -> None:
     )
 
     report = strategy_static_check.check_strategy_source(source)
+
+    assert report["ok"] is False
+    assert "strategy_class_hook_missing" in _codes(report)
+
+
+def test_static_check_accepts_dynamic_target_weight_without_signal_hook() -> None:
+    report = strategy_static_check.check_strategy_source(VALID_DYNAMIC_TARGET_SOURCE)
+
+    assert report["ok"] is True, report["issues"]
+    assert report["has_panel_features"] is True
+    assert report["has_panel_signals"] is False
+
+
+def test_static_check_requires_custom_dynamic_target_hook() -> None:
+    report = strategy_static_check.check_strategy_source(
+        VALID_DYNAMIC_TARGET_SOURCE.replace(
+            '''    def build_target_weights(self, context):
+        return {"AAA.SZ": 0.3}
+''',
+            "",
+        )
+    )
 
     assert report["ok"] is False
     assert "strategy_class_hook_missing" in _codes(report)

@@ -392,6 +392,34 @@ def _prepare_fixed_rebalance_fixture(
         asset_frame.to_csv(path, index=False)
 
 
+def _target_weight_smoke_overrides(descriptor) -> dict[str, object]:
+    """Use the public next-open contract for a dynamic portfolio fixture."""
+    construction = descriptor.advanced.portfolio_construction
+    if construction.mode != "target_weight":
+        raise ValueError("target-weight smoke overrides require mode=target_weight")
+    return {
+        "portfolio.engine": "target_weight",
+        # The strategy construction owns its tighter absolute limits. These
+        # neutral fixture limits must not reject a valid reference target.
+        "portfolio.max_positions": 0,
+        "portfolio.max_single_position_pct": 1.0,
+        "portfolio.max_gross_exposure": 1.0,
+        "portfolio.cash_buffer_pct": 0.0,
+        "portfolio.position_size_method": "equal",
+        "portfolio.enable_group_diversify": False,
+        "portfolio.force_close_mode": "mark_to_market",
+        "run.run_mode": "curve",
+        "run.signal_available_at": "after_close",
+        "run.exec_buy_timing": "next_open",
+        "run.exec_sell_timing": "next_open",
+        "run.exec_shift_t1": True,
+        "run.exec_allow_intraday": False,
+        "run.exec_allow_after_hours_fixed_price_sell": False,
+        # Strict next-open execution cannot consume the final daily volume.
+        "trade_constraints.enable_volume_limit": False,
+    }
+
+
 def _run_target_backtest(
     target: StrategyTarget,
     *,
@@ -435,7 +463,12 @@ def _run_target_backtest(
                     fixture,
                     target_weights=target_weights,
                 )
-            engine = "fixed_rebalance" if mode == "fixed_rebalance" else "legacy"
+            dynamic_target_weight = bool(getattr(descriptor.plan, "uses_target_weights", False))
+            engine = (
+                "target_weight"
+                if dynamic_target_weight
+                else "fixed_rebalance" if mode == "fixed_rebalance" else "legacy"
+            )
             cfg = apply_config_overrides(
                 get_config(reload=True),
                 {
@@ -460,6 +493,11 @@ def _run_target_backtest(
                     "portfolio.engine": engine,
                 },
             )
+            if dynamic_target_weight:
+                cfg = apply_config_overrides(
+                    cfg,
+                    _target_weight_smoke_overrides(descriptor),
+                )
             if mode == "fixed_rebalance":
                 fixed_overrides = {
                     "fixed_rebalance.target_weights": json.dumps(

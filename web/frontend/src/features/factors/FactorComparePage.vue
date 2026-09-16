@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ArrowLeft, AlertTriangle } from '@lucide/vue'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { fetchFactorCompare } from '../../api/factors'
-import type { FactorCompareResponse } from '../../types/factors'
+import type { FactorCompareResponse, FactorDecayMetric } from '../../types/factors'
 import { safeWorkspaceReturnTarget } from '../../app/researchRoutes'
 import FactorSeriesChart from './components/FactorSeriesChart.vue'
 import FactorStatusBadge from './components/FactorStatusBadge.vue'
@@ -11,9 +11,15 @@ const props = defineProps<{ names: string[]; returnTo?: string | null }>()
 const payload = ref<FactorCompareResponse | null>(null)
 const loading = ref(true)
 const error = ref('')
+let requestVersion = 0
 const validNames = computed(() => [...new Set(props.names.map(name => name.trim()).filter(Boolean))].slice(0, 4))
 const returnHref = computed(() => safeWorkspaceReturnTarget(props.returnTo || null, 'factors') || '/factors')
 const detailReturnTo = computed(() => encodeURIComponent(`${window.location.pathname}${window.location.search}`))
+function decayRows(name: string): FactorDecayMetric[] {
+  const decay = payload.value?.horizon_decay[name]
+  const rows: FactorDecayMetric[] = decay?.horizons?.length ? decay.horizons : decay?.metrics || []
+  return [...rows].sort((left, right) => left.horizon - right.horizon)
+}
 
 function metric(value: number | null, percent = false): string {
   if (value === null || !Number.isFinite(value)) return '--'
@@ -21,21 +27,27 @@ function metric(value: number | null, percent = false): string {
 }
 
 async function load() {
+  const request = ++requestVersion
+  loading.value = true
+  error.value = ''
+  payload.value = null
   if (validNames.value.length < 2) {
     error.value = '因子对比需要选择 2 至 4 个因子'
     loading.value = false
     return
   }
   try {
-    payload.value = await fetchFactorCompare(validNames.value)
+    const response = await fetchFactorCompare(validNames.value)
+    if (request === requestVersion) payload.value = response
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '因子对比加载失败'
+    if (request === requestVersion) error.value = cause instanceof Error ? cause.message : '因子对比加载失败'
   } finally {
-    loading.value = false
+    if (request === requestVersion) loading.value = false
   }
 }
 
-onMounted(() => void load())
+watch(() => validNames.value.join('\0'), () => void load(), { immediate: true })
+onBeforeUnmount(() => { ++requestVersion })
 </script>
 
 <template>
@@ -60,10 +72,10 @@ onMounted(() => void load())
       </div>
       <template v-if="payload.comparable">
         <section class="factor-detail-section"><h2>Horizon 衰减</h2>
-          <div class="factor-compare-decay"><article v-for="item in payload.items" :key="item.name"><h3>{{ item.title }}</h3><dl><div v-for="row in payload.horizon_decay[item.name]?.metrics || []" :key="row.horizon"><dt>{{ row.horizon }} 日</dt><dd>{{ metric(row.mean_rank_ic) }}</dd></div></dl></article></div>
+          <div class="factor-compare-decay"><article v-for="item in payload.items" :key="item.name"><h3>{{ item.title }}</h3><dl><div v-for="row in decayRows(item.name)" :key="row.horizon"><dt>{{ row.horizon }} 日</dt><dd>{{ metric(row.mean_rank_ic) }}<small v-if="row.rank_ic_retention !== undefined">保留 {{ metric(row.rank_ic_retention, true) }}</small></dd></div></dl></article></div>
         </section>
         <section class="factor-detail-section"><h2>每日 RankIC</h2>
-          <div class="factor-chart-grid"><article v-for="item in payload.items" :key="item.name"><h3>{{ item.title }}</h3><FactorSeriesChart :records="payload.daily_ic?.[item.name]?.records || []" :label="`${item.title} 每日 RankIC`" /></article></div>
+          <div class="factor-chart-grid"><article v-for="item in payload.items" :key="item.name"><h3>{{ item.title }} · {{ item.objective_horizon ?? '--' }} 日</h3><FactorSeriesChart :records="payload.daily_ic?.[item.name]?.records || []" :horizon="item.objective_horizon" :label="`${item.title} ${item.objective_horizon ?? '--'} 日每日 RankIC`" /></article></div>
         </section>
       </template>
     </template>

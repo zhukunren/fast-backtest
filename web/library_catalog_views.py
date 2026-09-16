@@ -54,7 +54,13 @@ def build_catalog_filters(entries: list[dict[str, Any]]) -> dict[str, list[dict[
         "families": families,
         "statuses": statuses,
         "styles": facet("style", all_label="全部风格"),
-        "portfolios": facet("portfolio", all_label="全部持仓"),
+        "portfolios": facet(
+            "portfolio",
+            all_label="全部持仓",
+            value_label=lambda value: "动态目标仓位"
+            if value == "target_weight"
+            else value,
+        ),
         "evaluation_windows": facet(
             "evaluation_window_label",
             all_label="全部评估区间",

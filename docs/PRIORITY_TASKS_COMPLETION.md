@@ -1,5 +1,8 @@
 # 因子研究高优先级任务完成报告
 
+> 历史完成报告。当前作者命令、模板集合、结果合同和 Web 边界以
+> [因子研究快速入门](FACTOR_RESEARCH_QUICKSTART.md) 为准。
+
 ## 执行日期
 2026-09-07
 
@@ -475,7 +478,7 @@ python tools/codex_factor.py scaffold-template rsi_template my_rsi_14
 
 ### 3. 检查因子
 ```bash
-python tools/codex_factor.py check factor_library.generated.my_rsi_14
+python tools/codex_factor.py check --module factor_library.generated.my_rsi_14
 ```
 
 ### 4. 评估因子

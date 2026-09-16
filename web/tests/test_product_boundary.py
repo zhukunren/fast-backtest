@@ -22,7 +22,7 @@ MODERN_CSP = (
 
 
 @pytest.mark.integration
-def test_all_library_strategies_use_slot_broker_and_canonical_config():
+def test_all_library_strategies_use_their_declared_engine_and_canonical_config():
     strategy_dirs = sorted(
         (
             directory
@@ -32,7 +32,8 @@ def test_all_library_strategies_use_slot_broker_and_canonical_config():
         key=lambda path: path.name.casefold(),
     )
 
-    assert len(strategy_dirs) == 27
+    assert len(strategy_dirs) == 28
+    dynamic_names: list[str] = []
     for strategy_dir in strategy_dirs:
         parser = configparser.ConfigParser(
             interpolation=None,
@@ -40,10 +41,18 @@ def test_all_library_strategies_use_slot_broker_and_canonical_config():
         )
         parser.read(str(strategy_dir / "config.ini"), encoding="utf-8")
 
-        assert parser.get("portfolio", "engine") == "slot_broker"
+        engine = parser.get("portfolio", "engine")
+        if engine == "target_weight":
+            dynamic_names.append(strategy_dir.name)
+            assert parser.get("run", "signal_available_at") == "after_close"
+            assert parser.get("run", "exec_buy_timing") == "next_open"
+            assert parser.get("run", "exec_sell_timing") == "next_open"
+        else:
+            assert engine == "slot_broker"
         assert not parser.has_section("panel")
         assert parser.get("strategy", "module") == "strategy.py"
         assert (strategy_dir / "strategy.py").is_file()
+    assert dynamic_names == ["target_weight_reference"]
 
 
 def test_deleted_strategies_are_absent_from_product_library():

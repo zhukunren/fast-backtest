@@ -30,8 +30,9 @@ from factor_runtime.config import (
     resolve_factor_config_path,
 )
 from factor_runtime.evaluator import FactorEvaluator
-from factor_runtime.input import availability_masks_from_frame
-from factor_runtime.reporting import load_factor_result, write_factor_artifacts
+from factor_runtime.causality import verify_factor_prefix_causality
+from factor_runtime.input import availability_masks_from_frame, read_factor_calendar, read_factor_panel
+from factor_runtime.reporting import invalidate_factor_handoff, load_factor_result, write_factor_artifacts
 from factor_runtime.workflow import generate_research_report
 from quant_runtime.contracts import RunContract
 from quant_runtime.labels import LabelCompiler, LabelGraph, TradingCalendar
@@ -88,7 +89,7 @@ def build_factor():
     )
     return graph, definition
 
-  FACTOR_FACTORY = build_factor
+FACTOR_FACTORY = build_factor
 '''
 
 
@@ -168,8 +169,10 @@ def command_templates() -> int:
                 "horizons": template.get("horizons", []),
             })
 
+    has_errors = any("error" in template for template in templates)
+    output["status"] = "error" if has_errors else "success"
     _json_dump(output)
-    return 0
+    return 1 if has_errors else 0
 
 
 def command_scaffold(name: str, *, force: bool) -> int:
@@ -228,7 +231,7 @@ def command_check(module: str, *, config_path: str | None = None) -> int:
                 raise ValueError("FactorDefinition.primary is not a graph output")
             payload = {
                 "status": "Passed",
-                "module": str(path.relative_to(ROOT)).replace("\\", "/"),
+                "module": path.relative_to(ROOT).as_posix() if path.is_relative_to(ROOT) else str(path),
                 "config": str(resolved_config.relative_to(ROOT)).replace("\\", "/")
                 if resolved_config.is_relative_to(ROOT)
                 else str(resolved_config),
@@ -244,18 +247,7 @@ def command_check(module: str, *, config_path: str | None = None) -> int:
 
 
 def _read_panel_file(path: Path) -> pd.DataFrame:
-    if path.suffix.casefold() == ".parquet":
-        frame = pd.read_parquet(path)
-    else:
-        frame = pd.read_csv(path)
-    required = {"trade_date", "stock_code"}
-    missing = sorted(required - set(frame.columns), key=str.casefold)
-    if missing:
-        raise ValueError(f"panel is missing columns: {missing}")
-    frame = frame.copy()
-    frame["trade_date"] = pd.to_datetime(frame["trade_date"], errors="raise").dt.normalize()
-    frame["stock_code"] = frame["stock_code"].map(lambda value: str(value).strip().upper())
-    return frame.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
+    return read_factor_panel(path)
 
 
 def _read_panel(frame: pd.DataFrame, *, config: FactorConfig, calendar_values: Sequence[object]) -> pd.DataFrame:
@@ -323,8 +315,12 @@ def command_scaffold_template(
     if direction is not None:
         overrides["direction"] = direction
 
-    if horizons:
-        overrides["horizons"] = [int(h.strip()) for h in horizons.split(",")]
+    if horizons is not None:
+        try:
+            overrides["horizons"] = [int(h.strip()) for h in horizons.split(",")]
+        except ValueError:
+            _json_dump({"status": "error", "message": "horizons must be comma-separated positive integers"})
+            return 1
 
     result = _authoring.scaffold_from_template(
         template_name,
@@ -340,6 +336,7 @@ def command_scaffold_template(
     _json_dump({
         "status": "success",
         "output_path": result["output_path"],
+        "config_path": result["config_path"],
         "module": result["module"],
         "source_lines": result["source_lines"],
     })
@@ -354,7 +351,7 @@ def command_compare(modules: list[str]) -> int:
 
     result = _authoring.compare_factor_definitions(modules, repo_root=ROOT)
     _json_dump(result)
-    return 0
+    return 1 if any("error" in factor for factor in result["factors"]) else 0
 
 
 def command_report(args: argparse.Namespace) -> int:
@@ -385,7 +382,11 @@ def command_report(args: argparse.Namespace) -> int:
         return 1
 
     output_path = Path(args.output) if args.output else None
-    report = generate_research_report(results, output_path=output_path)
+    try:
+        report = generate_research_report(results, output_path=output_path)
+    except Exception as exc:
+        _json_dump({"status": "error", "message": f"Failed to generate report: {exc}"})
+        return 1
 
     if output_path:
         _json_dump({
@@ -402,6 +403,7 @@ def command_report(args: argparse.Namespace) -> int:
 
 def command_evaluate(args: argparse.Namespace) -> int:
     try:
+        invalidate_factor_handoff(args.output)
         return _evaluate_factor(args)
     except Exception as exc:
         payload = {
@@ -432,16 +434,13 @@ def _evaluate_factor(args: argparse.Namespace) -> int:
     )
     _assert_cli_matches_config(args, config)
     raw_panel = _read_panel_file(Path(args.panel))
-    calendar_frame = (
-        pd.read_csv(args.calendar)
-        if args.calendar and str(args.calendar).casefold().endswith(".csv")
-        else None
-    )
     calendar_values = (
-        calendar_frame.iloc[:, 0].tolist()
-        if calendar_frame is not None
+        read_factor_calendar(Path(args.calendar))
+        if args.calendar
         else raw_panel["trade_date"].drop_duplicates().tolist()
     )
+    if set(raw_panel["trade_date"]) - set(calendar_values):
+        raise ValueError("trading calendar does not contain panel dates")
     panel = _read_panel(raw_panel, config=config, calendar_values=calendar_values)
     availability_masks = availability_masks_from_frame(panel, config.availability_fields)
     initial_row_space = RowSpace.from_frame(
@@ -469,6 +468,15 @@ def _evaluate_factor(args: argparse.Namespace) -> int:
     base_store.seal()
     feature_plan = FeatureCompiler().compile(graph)
     feature_store = feature_plan.execute(base_store)
+    causality = verify_factor_prefix_causality(
+        feature_plan=feature_plan,
+        feature_store=feature_store,
+        feature_refs=(definition.primary, *definition.exposure_refs),
+        frame=canonical_panel,
+        calendar_values=calendar_values,
+        row_space=row_space,
+        base_refs=tuple(ref for ref in base_store.refs if isinstance(ref, BaseRef)),
+    )
     label_graph = LabelGraph()
     benchmark_ref = BaseRef(config.benchmark) if config.benchmark else None
     label_refs = {
@@ -487,9 +495,11 @@ def _evaluate_factor(args: argparse.Namespace) -> int:
         calendar=TradingCalendar.from_values(calendar_values),
     )
     source_hash = hashlib.sha256(source_path.read_bytes()).hexdigest()
+    with Path(args.panel).open("rb") as panel_handle:
+        panel_hash = hashlib.file_digest(panel_handle, "sha256").hexdigest()
     contract = RunContract(
         dataset_id=Path(args.panel).name,
-        dataset_content_hash=hashlib.sha256(Path(args.panel).read_bytes()).hexdigest(),
+        dataset_content_hash=panel_hash,
         stock_snapshot_hash=universe.evidence.stock_snapshot_sha256,
         stock_code_list_hash=universe.evidence.stock_code_list_sha256,
         trading_calendar_identity=TradingCalendar.from_values(calendar_values).identity,
@@ -507,6 +517,7 @@ def _evaluate_factor(args: argparse.Namespace) -> int:
         label_refs_by_horizon=label_refs,
         run_contract=contract,
         objective=objective,
+        causality=causality,
     )
     artifact_paths = write_factor_artifacts(
         result,

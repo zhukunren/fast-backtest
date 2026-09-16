@@ -17,16 +17,20 @@ export function fetchFactorDetail(name: string): Promise<FactorDetailResponse> {
   return getJson<FactorDetailResponse>(`/api/factors/${encodeURIComponent(name)}`)
 }
 
-export function fetchFactorDailyIc(name: string): Promise<FactorDailyIcPayload> {
-  return getJson<FactorDailyIcPayload>(`/api/factors/${encodeURIComponent(name)}/ic`)
+function generationQuery(generation?: string): string {
+  return generation ? `?generation=${encodeURIComponent(generation)}` : ''
 }
 
-export function fetchFactorLayers(name: string): Promise<FactorLayersPayload> {
-  return getJson<FactorLayersPayload>(`/api/factors/${encodeURIComponent(name)}/layers`)
+export function fetchFactorDailyIc(name: string, generation?: string): Promise<FactorDailyIcPayload> {
+  return getJson<FactorDailyIcPayload>(`/api/factors/${encodeURIComponent(name)}/ic${generationQuery(generation)}`)
 }
 
-export function fetchFactorExposures(name: string): Promise<FactorExposurePayload> {
-  return getJson<FactorExposurePayload>(`/api/factors/${encodeURIComponent(name)}/exposures`)
+export function fetchFactorLayers(name: string, generation?: string): Promise<FactorLayersPayload> {
+  return getJson<FactorLayersPayload>(`/api/factors/${encodeURIComponent(name)}/layers${generationQuery(generation)}`)
+}
+
+export function fetchFactorExposures(name: string, generation?: string): Promise<FactorExposurePayload> {
+  return getJson<FactorExposurePayload>(`/api/factors/${encodeURIComponent(name)}/exposures${generationQuery(generation)}`)
 }
 
 export function fetchFactorCompare(names: string[]): Promise<FactorCompareResponse> {

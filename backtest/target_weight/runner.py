@@ -1,0 +1,167 @@
+"""Serial close decisions and next-session open execution for dynamic portfolios."""
+from __future__ import annotations
+
+from collections.abc import Mapping
+import math
+from types import MappingProxyType
+
+import pandas as pd
+
+from backtest.broker.engine import BrokerConfig, SimpleBroker
+from backtest.broker.snapshots import snapshot_positions
+from backtest.decisions import TargetWeightProgramDecision
+from backtest.ledger_contracts import DailySnapshot, validate_ledger_invariants
+from strategies.advanced import PortfolioConstructionSpec
+from strategies.target_weights import ResolvedPortfolioPolicy, target_turnover, validate_absolute_weights
+
+from .context import build_decision_context, mark_account
+from .decision import validate_target_weight_trade_constraints
+from .orders import TargetOrderBook, TargetSnapshot
+from .schedule import build_decision_schedule
+
+
+TARGET_ROW_COLUMNS = (
+    "decision_id", "target_id", "decision_date", "execution_date", "action", "stock_code",
+    "target_weight", "actual_weight", "target_cash_weight", "actual_cash_weight",
+    "target_turnover", "decision_cash", "decision_equity", "execution_status",
+)
+
+
+class TargetWeightRunner:
+    def __init__(self, program: TargetWeightProgramDecision, *, runtime_config, start_time: str, end_time: str) -> None:
+        self.program = program
+        self.cfg = runtime_config
+        validate_target_weight_trade_constraints(runtime_config.trade_constraints)
+        self.start = pd.Timestamp(start_time).normalize()
+        self.end = pd.Timestamp(end_time).normalize()
+        self.construction = PortfolioConstructionSpec.from_value(program.plan.mode_contract["portfolio_construction"])
+        expected_policy = ResolvedPortfolioPolicy.resolve(runtime_config.portfolio, self.construction)
+        if program.policy != expected_policy:
+            raise ValueError("target program policy does not match resolved account limits")
+        capital = float(runtime_config.portfolio.initial_capital)
+        if not math.isfinite(capital) or capital <= 0:
+            raise ValueError("target_weight initial_capital must be finite and positive")
+        self.broker = SimpleBroker(BrokerConfig(initial_cash=capital, lot_size=runtime_config.portfolio.lot_size,
+            allow_partial_fill=runtime_config.portfolio.allow_partial_fill,
+            max_positions=program.policy.max_positions, enforce_t1=True), runtime_config.transaction_cost)
+        self.book = TargetOrderBook(program, self.broker, runtime_config)
+        self.schedule = build_decision_schedule(program.trade_days, self.construction)
+        self.days = program.trade_days[(program.trade_days >= self.start) & (program.trade_days <= self.end)]
+        if len(self.days) == 0:
+            raise ValueError("target_weight execution window contains no official trading days")
+        self.pending: TargetSnapshot | None = None
+        self.last_target_weights: Mapping[str, float] = MappingProxyType({})
+        self.target_rows: list[dict] = []
+        self.daily_rows: list[dict] = []
+        self.position_snapshots: list[dict] = []
+        self.decision_count = 0
+        self._result = None
+
+    def _decide(self, day: pd.Timestamp) -> None:
+        execution_date = self.schedule[day]
+        feedback = tuple(intent.to_record() for intent in self.book.active)
+        context = build_decision_context(self.program, self.broker, day, execution_date=execution_date,
+            last_target_weights=self.last_target_weights, execution_feedback=feedback)
+        output = self.program.plan.execute_target_weights(context)
+        self.decision_count += 1
+        decision_id = f"decision_{self.decision_count}"
+        weights = self.last_target_weights
+        target_id = ""
+        turnover = 0.0
+        if output is not None:
+            weights = validate_absolute_weights(output, policy=self.program.policy,
+                actual_weights=context.actual_weights, known_codes=frozenset(self.program.quote_store.stock_codes))
+            target_id = f"target_{self.decision_count}"
+            market = context.market_slice
+            eligible = frozenset(market.loc[market["new_buy_eligible"], "stock_code"])
+            self.pending = TargetSnapshot(target_id, day, execution_date, weights, eligible)
+            self.last_target_weights = weights
+            turnover = target_turnover(weights, context.actual_weights)
+        codes = sorted(set(weights) | set(context.actual_weights), key=str.casefold) or [""]
+        for code in codes:
+            self.target_rows.append({
+                "decision_id": decision_id, "target_id": target_id, "decision_date": day,
+                "execution_date": execution_date, "action": "hold" if output is None else "replace",
+                "stock_code": code, "target_weight": weights.get(code, 0.0),
+                "actual_weight": context.actual_weights.get(code, 0.0),
+                "target_cash_weight": 1.0 - math.fsum(weights.values()),
+                "actual_cash_weight": context.cash / context.equity if context.equity else 1.0,
+                "target_turnover": turnover, "decision_cash": context.cash, "decision_equity": context.equity,
+                "execution_status": "outside_window" if execution_date is None or execution_date > self.end else "scheduled",
+            })
+
+    def _snapshot(self, day: pd.Timestamp, first_fill: int) -> None:
+        mark = mark_account(self.broker, self.program.quote_store, day, column="close")
+        capital = float(self.cfg.portfolio.initial_capital)
+        position_value = mark.equity - self.broker.cash
+        state = DailySnapshot(trade_date=day, equity=mark.equity, cash=self.broker.cash,
+            position_value=position_value, utilization_rate=position_value / mark.equity if mark.equity else 0.0,
+            net_value=mark.equity / capital).to_record()
+        traded_value = math.fsum(fill.qty * fill.price for fill in self.broker.fills[first_fill:])
+        state.update({"net_value": mark.equity / capital, "sum_net_value": mark.equity / capital,
+                      "actual_turnover": traded_value / mark.equity if mark.equity else 0.0,
+                      "position_count": len(self.broker.positions), "stale_price_count": len(mark.stale_codes)})
+        self.daily_rows.append(state)
+        positions = snapshot_positions(self.broker, close_map=dict(mark.prices),
+            current_quote_validity={code: code not in mark.stale_codes for code in self.broker.positions})
+        for position in positions:
+            code = position["stock_code"]
+            position.update({"actual_weight": position["qty"] * mark.prices[code] / mark.equity if mark.equity else 0.0,
+                             "target_weight": self.last_target_weights.get(code, 0.0),
+                             "avg_cost": self.broker.positions[code].avg_cost,
+                             "sellable_qty": self.broker.sellable_qty(code, trade_date=day.date().isoformat())})
+        self.position_snapshots.append({"trade_date": day.date().isoformat(), "equity": mark.equity,
+                                        "cash": self.broker.cash, "positions": positions})
+
+    def run(self):
+        if self._result is not None:
+            return self._result
+        first_position = int(self.program.trade_days.get_indexer([self.days[0]])[0])
+        if first_position > 0:
+            previous = self.program.trade_days[first_position - 1]
+            first_data = pd.Timestamp(self.program.price_panel.index.trade_dates.min())
+            if previous >= first_data and self.schedule.get(previous) == self.days[0]:
+                self._decide(previous)
+        for day in self.days:
+            first_fill = len(self.broker.fills)
+            opening = mark_account(self.broker, self.program.quote_store, day, column="open")
+            if self.pending is not None and self.pending.execution_date == day:
+                self.book.activate(self.pending, day, opening)
+                self.pending = None
+            self.book.execute_open(day)
+            self._snapshot(day, first_fill)
+            if day in self.schedule:
+                self._decide(day)
+        self.book.finish()
+        validate_ledger_invariants(self.broker.orders, self.broker.fills, self.daily_rows)
+        orders, fills, intents = self.book.frames()
+        equity = pd.DataFrame(self.daily_rows).sort_values("trade_date", kind="mergesort").reset_index(drop=True)
+        daily_return = equity["sum_net_value"].pct_change()
+        daily_return.iloc[0] = equity["sum_net_value"].iloc[0] - 1.0
+        equity["daily_return"] = daily_return.fillna(0.0)
+        positions = pd.DataFrame([{
+            "stock_code": code, "qty": position.qty, "avg_cost": position.avg_cost,
+            "last_price": position.last_price, "last_date": position.last_date,
+        } for code, position in sorted(self.broker.positions.items(), key=lambda item: item[0].casefold())],
+            columns=["stock_code", "qty", "avg_cost", "last_price", "last_date"])
+        from backtest.result import TargetWeightExecutionArtifacts, merge_ledger_rejections
+
+        self._result = TargetWeightExecutionArtifacts(
+            equity_curve=equity, orders_df=orders, fills_df=fills,
+            risk_orders_df=pd.DataFrame(), risk_fills_df=pd.DataFrame(),
+            rejections_df=merge_ledger_rejections(orders, None), daily_state_df=equity,
+            daily_position_snapshots=tuple(self.position_snapshots),
+            targets_df=(
+                pd.DataFrame(self.target_rows)
+                if self.target_rows else pd.DataFrame(columns=TARGET_ROW_COLUMNS)
+            ),
+            intents_df=intents,
+            positions_df=positions,
+            diagnostics={"decision_count": self.decision_count, "retry_policy": "next_session",
+                         "sizing": "frozen_open_or_last_known_close", "volume_assumption": "opening_phase_only"},
+        )
+        return self._result
+
+
+def run_target_weight_program(program: TargetWeightProgramDecision, *, runtime_config, start_time: str, end_time: str):
+    return TargetWeightRunner(program, runtime_config=runtime_config, start_time=start_time, end_time=end_time).run()

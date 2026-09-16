@@ -6,6 +6,7 @@ data fulfillment remain owned by the backtest and data layers.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import date
 import math
 from numbers import Integral, Real
 from types import MappingProxyType
@@ -194,28 +195,82 @@ class PortfolioConstructionSpec:
     max_single_weight: float | None = None
     max_turnover: float | None = None
     normalize_weights: bool = True
+    allocation_method: str = "custom"
+    eligibility_col: str = "eligible"
+    score_col: str = "score"
+    volatility_col: str = "volatility"
+    target_exposure: float = 1.0
+    max_positions: int = 0
+    retry_policy: str = "next_session"
+    decision_timing: str = "close"
+    execution_timing: str = "next_open"
+
+    def __post_init__(self) -> None:
+        if self.mode != "target_weight":
+            return
+        if self.normalize_weights is not False:
+            raise ValueError("target_weight uses absolute weights; normalize_weights must be false")
+        if self.allocation_method not in {"custom", "equal_weight", "score_weight", "inverse_volatility"}:
+            raise ValueError("unsupported target_weight allocation_method")
+        for name in ("cash_buffer", "target_exposure", "max_single_weight", "max_turnover"):
+            value = getattr(self, name)
+            if value is None and name in {"max_single_weight", "max_turnover"}:
+                continue
+            if isinstance(value, bool) or not isinstance(value, Real) or not math.isfinite(value):
+                raise ValueError(f"{name} must be a finite real number")
+            number = float(value)
+            if not 0 <= number <= 1:
+                raise ValueError(f"{name} must be between 0 and 1")
+            object.__setattr__(self, name, number)
+        if isinstance(self.max_positions, bool) or not isinstance(self.max_positions, Integral) or self.max_positions < 0:
+            raise ValueError("max_positions must be a non-negative integer")
+        object.__setattr__(self, "max_positions", int(self.max_positions))
+        for name in ("eligibility_col", "score_col", "volatility_col"):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value.strip() or value != value.strip():
+                raise ValueError(f"{name} must be a non-empty column name without surrounding whitespace")
+        if self.rebalance_frequency not in {"daily", "week_end", "month_end", "custom"}:
+            raise ValueError("target_weight rebalance_frequency must be daily/week_end/month_end/custom")
+        if self.retry_policy != "next_session":
+            raise ValueError("target_weight requires retry_policy=next_session")
+        if self.decision_timing != "close" or self.execution_timing != "next_open":
+            raise ValueError("target_weight requires decision_timing=close and execution_timing=next_open")
+        dates = tuple(self.rebalance_dates)
+        for value in dates:
+            try:
+                valid = isinstance(value, str) and date.fromisoformat(value).isoformat() == value
+            except ValueError:
+                valid = False
+            if not valid:
+                raise ValueError("rebalance_dates must contain ISO dates (YYYY-MM-DD)")
+        if len(set(dates)) != len(dates):
+            raise ValueError("rebalance_dates contains duplicate dates")
+        if (self.rebalance_frequency == "custom") != bool(dates):
+            raise ValueError("rebalance_dates must be non-empty exactly when rebalance_frequency=custom")
+        object.__setattr__(self, "rebalance_dates", tuple(sorted(dates)))
 
     @classmethod
     def from_value(cls, value: object) -> PortfolioConstructionSpec:
         raw = _require_mapping(value, field_name="portfolio_construction")
         frequency = str(raw.get("rebalance_frequency", "daily") or "daily").strip().casefold()
-        if frequency not in _REBALANCE_FREQUENCIES:
+        mode = str(raw.get("mode", "top_n") or "top_n").strip().casefold()
+        frequencies = {"daily", "week_end", "month_end", "custom"} if mode == "target_weight" else _REBALANCE_FREQUENCIES
+        if frequency not in frequencies:
             raise ValueError(
                 "rebalance_frequency must be one of "
-                f"{sorted(_REBALANCE_FREQUENCIES, key=str.casefold)}"
+                f"{sorted(frequencies, key=str.casefold)}"
             )
-        mode = str(raw.get("mode", "top_n") or "top_n").strip().casefold()
-        if mode not in {"equal_weight", "fixed_weight", "inverse_volatility", "score_weight", "top_n"}:
+        if mode not in {"equal_weight", "fixed_weight", "inverse_volatility", "score_weight", "top_n", "target_weight"}:
             raise ValueError(f"unsupported portfolio_construction mode: {mode!r}")
         cash_buffer = _finite_float(
-            raw.get("cash_buffer", 0.0) or 0.0,
+            raw.get("cash_buffer", 0.0) if mode == "target_weight" else (raw.get("cash_buffer", 0.0) or 0.0),
             field_name="cash_buffer",
         )
         max_single_weight = _optional_finite_float(
             raw.get("max_single_weight"), field_name="max_single_weight"
         )
         max_turnover = _optional_finite_float(raw.get("max_turnover"), field_name="max_turnover")
-        if not 0 <= cash_buffer < 1:
+        if not 0 <= cash_buffer <= 1 or (mode != "target_weight" and cash_buffer == 1):
             raise ValueError("cash_buffer must be between 0 (inclusive) and 1 (exclusive)")
         for field_name, number in (
             ("max_single_weight", max_single_weight),
@@ -223,17 +278,43 @@ class PortfolioConstructionSpec:
         ):
             if number is not None and not 0 <= number <= 1:
                 raise ValueError(f"{field_name} must be between 0 and 1")
-        normalize = raw.get("normalize_weights", True)
+        normalize = raw.get("normalize_weights", mode != "target_weight")
         if not isinstance(normalize, bool):
             raise ValueError("normalize_weights must be bool")
+        method = str(raw.get("allocation_method", "custom")).strip().casefold()
+        exposure = _finite_float(raw.get("target_exposure", 1.0), field_name="target_exposure")
+        count = raw.get("max_positions", 0)
+        retry = str(raw.get("retry_policy", "next_session")).strip().casefold()
+        if mode == "target_weight":
+            unknown = sorted(set(raw) - set(cls.__dataclass_fields__), key=str.casefold)
+            if unknown:
+                raise ValueError(f"unsupported target_weight configuration fields: {unknown}")
+            for name in ("cash_buffer", "target_exposure", "max_single_weight", "max_turnover"):
+                if name in raw and raw[name] is not None:
+                    if isinstance(raw[name], bool) or not isinstance(raw[name], Real):
+                        raise ValueError(f"{name} must be a real number")
+        dates = _string_tuple(raw.get("rebalance_dates"), field_name="rebalance_dates")
+        if mode == "target_weight" and isinstance(raw.get("rebalance_dates"), (list, tuple)):
+            dates = tuple(raw["rebalance_dates"])
+        elif mode == "target_weight" and isinstance(raw.get("rebalance_dates"), str):
+            dates = tuple(item.strip() for item in raw["rebalance_dates"].split(","))
         return cls(
             mode=mode,
             rebalance_frequency=frequency,
-            rebalance_dates=_string_tuple(raw.get("rebalance_dates"), field_name="rebalance_dates"),
+            rebalance_dates=dates,
             cash_buffer=cash_buffer,
             max_single_weight=max_single_weight,
             max_turnover=max_turnover,
             normalize_weights=normalize,
+            allocation_method=method,
+            eligibility_col=raw.get("eligibility_col", "eligible"),
+            score_col=raw.get("score_col", "score"),
+            volatility_col=raw.get("volatility_col", "volatility"),
+            target_exposure=exposure,
+            max_positions=count,
+            retry_policy=retry,
+            decision_timing=raw.get("decision_timing", "close"),
+            execution_timing=raw.get("execution_timing", "next_open"),
         )
 
     @property
@@ -255,7 +336,7 @@ class PortfolioConstructionSpec:
         )
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload = {
             "mode": self.mode,
             "rebalance_frequency": self.rebalance_frequency,
             "rebalance_dates": list(self.rebalance_dates),
@@ -264,6 +345,19 @@ class PortfolioConstructionSpec:
             "max_turnover": self.max_turnover,
             "normalize_weights": self.normalize_weights,
         }
+        if self.mode == "target_weight":
+            payload.update({
+                "allocation_method": self.allocation_method,
+                "eligibility_col": self.eligibility_col,
+                "score_col": self.score_col,
+                "volatility_col": self.volatility_col,
+                "target_exposure": self.target_exposure,
+                "max_positions": self.max_positions,
+                "retry_policy": self.retry_policy,
+                "decision_timing": self.decision_timing,
+                "execution_timing": self.execution_timing,
+            })
+        return payload
 
 
 @dataclass(frozen=True, slots=True)

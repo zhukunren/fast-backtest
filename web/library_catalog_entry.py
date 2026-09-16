@@ -123,13 +123,26 @@ def build_library_entry(directory: Path) -> dict[str, Any]:
     top_n = _parse_int_text(description_runtime.get("top_n"))
     portfolio_num_j = _parse_int_text(description_runtime.get("portfolio_num_j"))
     portfolio_num_i = _parse_int_text(description_runtime.get("portfolio_num_i"))
-    if top_n is None and portfolio_num_j is not None and portfolio_num_i is not None:
+    portfolio_engine = str(cfg.get("portfolio.engine") or "").strip().casefold()
+    is_dynamic_target_weight = portfolio_engine == "target_weight"
+    if (
+        not is_dynamic_target_weight
+        and top_n is None
+        and portfolio_num_j is not None
+        and portfolio_num_i is not None
+    ):
         top_n = portfolio_num_j * portfolio_num_i
-    portfolio_label = (
-        f"{portfolio_num_j}x{portfolio_num_i}"
-        if portfolio_num_j not in (None, "") and portfolio_num_i not in (None, "")
-        else None
-    )
+    if is_dynamic_target_weight:
+        top_n = None
+        portfolio_num_j = None
+        portfolio_num_i = None
+        portfolio_label = "动态目标仓位"
+    else:
+        portfolio_label = (
+            f"{portfolio_num_j}x{portfolio_num_i}"
+            if portfolio_num_j not in (None, "") and portfolio_num_i not in (None, "")
+            else None
+        )
     version_summary = library_cache_identity._build_strategy_version_summary(
         directory,
         cfg,
@@ -221,7 +234,10 @@ def build_library_entry(directory: Path) -> dict[str, Any]:
         "evaluation_window": metric_window,
         "evaluation_window_label": evaluation_window_label,
         "style": profile["style_label"],
-        "portfolio": portfolio_label,
+        "portfolio": "target_weight" if is_dynamic_target_weight else portfolio_label,
+        "portfolio_engine": portfolio_engine or None,
+        "portfolio_mode": "target_weight" if is_dynamic_target_weight else None,
+        "is_dynamic_target_weight": is_dynamic_target_weight,
         "timestamp": metric_meta.get("timestamp") if metric_meta else None,
         "duration_sec": metric_meta.get("duration_sec") if metric_meta else None,
         "start_time": start,

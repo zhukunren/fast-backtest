@@ -101,7 +101,15 @@ def test_active_strategies_load_through_the_v2_contract(
 
     assert str(strategy.STRATEGY_META.get("strategy_contract_version")) == "2.0"
     if mode == "panel":
-        assert {"compute_features", "compute_signals"} <= set(descriptor.hooks)
+        dynamic = bool(getattr(descriptor.plan, "uses_target_weights", False))
+        expected_hooks = {"compute_features"}
+        if not dynamic:
+            expected_hooks.add("compute_signals")
+        assert expected_hooks <= set(descriptor.hooks)
+        if dynamic:
+            assert "compute_signals" not in descriptor.hooks
+            assert descriptor.plan.output_boundaries.selection == ("target_weights",)
+            assert descriptor.plan.mode_contract["kind"] == "target_weight_program"
         assert not any(hasattr(strategy, name) for name in RETIRED_PANEL_NAMES)
         tree = ast.parse(source_path.read_text(encoding="utf-8"), filename=str(source_path))
         referenced_names = {

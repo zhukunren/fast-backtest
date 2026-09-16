@@ -12,7 +12,7 @@ from backtest.result import (
     compute_curve_metrics,
     merge_ledger_rejections,
 )
-from tests_support.run_result_factory import curve_result, ledger_execution
+from tests_support.run_result_factory import curve_result, ledger_execution, target_weight_execution
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
@@ -91,6 +91,31 @@ def test_run_result_has_no_legacy_optional_container_accessors() -> None:
     assert not hasattr(result, "artifacts")
     assert not hasattr(result, "net_value_df_or_none")
     assert not hasattr(result, "portfolio_fills_df_or_none")
+
+
+def test_dynamic_targets_keep_actual_ledger_and_trade_metrics_separate() -> None:
+    from backtest.decisions import TargetWeightProgramArtifacts
+    from backtest.orchestration.result_projection import execution_equity_curve, execution_trade_summary
+
+    curve = pd.DataFrame({"trade_date": pd.to_datetime(["2025-01-02"]), "sum_net_value": [1.0]})
+    targets = pd.DataFrame({"stock_code": ["AAA.SZ"], "target_weight": [0.8]})
+    positions = pd.DataFrame(columns=["stock_code", "qty", "market_value", "actual_weight"])
+    snapshots = ({"trade_date": "2025-01-02", "positions": ()},)
+    execution = target_weight_execution(
+        targets_df=targets, intents_df=pd.DataFrame({"stock_code": ["AAA.SZ"], "status": ["rejected"]}),
+        positions_df=positions, equity_curve=curve, daily_position_snapshots=snapshots,
+    )
+    program = TargetWeightProgramArtifacts(targets, {"max_gross_exposure": 0.8}, "test-plan")
+    result = curve_result(engine_id="target_weight", decision_artifacts=program, execution=execution, equity_curve=curve)
+
+    assert isinstance(execution, LedgerExecutionArtifacts)
+    assert execution_equity_curve(execution) is curve
+    assert execution_trade_summary(execution) is None
+    assert execution.fills_df.empty
+    assert execution.positions_df.empty
+    assert execution.daily_position_snapshots is snapshots
+    assert result.payload.decision_artifacts is program
+    assert result.payload.metrics.actual_segment_trade_count == 0
 
 
 def test_result_owner_merges_ledger_rejections_without_legacy_module() -> None:

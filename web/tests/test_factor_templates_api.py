@@ -6,6 +6,8 @@ from pathlib import Path
 import pytest
 from flask import Flask
 from factor_runtime import authoring_tools
+from factor_runtime.authoring import invoke_factor_factory
+from factor_runtime.config import bind_factor_definition, load_factor_config
 
 from web.domains.factors.templates import create_template_blueprint
 
@@ -20,33 +22,14 @@ def app(tmp_path: Path) -> Flask:
     generated_dir = repo_root / "factor_library" / "generated"
     generated_dir.mkdir(parents=True)
 
-    # Create a simple template
-    template_content = '''"""Momentum template factor."""
-from factor_runtime.core import FactorGraph, FactorDefinition
-
-FACTOR_NAME = "momentum_template"
-
-def factor_factory():
-    graph = FactorGraph()
-    graph.add_node("returns", params={"periods": 20})
-
-    definition = FactorDefinition(
-        name=FACTOR_NAME,
-        family="momentum",
-        title="Momentum Template",
-        hypothesis="Price momentum predicts returns",
-        direction=1,
-        evaluation={
-            "horizons": (1, 5, 10, 20),
-            "quantiles": 5,
-        },
-    )
-
-    return graph, definition
-'''
-    (templates_dir / "momentum_template.py").write_text(template_content, encoding="utf-8")
+    source_templates = Path(__file__).resolve().parents[2] / "factor_library" / "templates"
+    for name in ("momentum_template.py", "momentum_template.config.ini"):
+        (templates_dir / name).write_text(
+            (source_templates / name).read_text(encoding="utf-8"), encoding="utf-8"
+        )
 
     app = Flask(__name__)
+    app.config["FACTOR_TEST_REPO_ROOT"] = repo_root
     app.register_blueprint(create_template_blueprint(repo_root, authoring=authoring_tools))
     return app
 
@@ -72,17 +55,17 @@ def test_list_templates_includes_template_metadata(app: Flask) -> None:
     data = response.get_json()
     templates = {t["name"]: t for t in data["templates"]}
 
-    if "momentum_template" in templates:
-        template = templates["momentum_template"]
-        assert template["family"] == "momentum"
-        assert template["factor_name"] == "momentum_template"
-        assert "path" in template
-        assert "module" in template
+    template = templates["momentum_template"]
+    assert "error" not in template
+    assert template["family"] == "momentum"
+    assert template["factor_name"] == "momentum_template"
+    assert "path" in template
+    assert "module" in template
 
 
 def test_scaffold_requires_authentication(app: Flask) -> None:
     # Create app with authorization that denies
-    repo_root = Path(app.root_path).parent / "repo"
+    repo_root = app.config["FACTOR_TEST_REPO_ROOT"]
     app_with_auth = Flask(__name__)
     app_with_auth.register_blueprint(
         create_template_blueprint(repo_root, authoring=authoring_tools, authorize_write=lambda: False)
@@ -115,6 +98,12 @@ def test_scaffold_creates_factor_from_template(app: Flask) -> None:
     assert "output_path" in data
     assert "my_momentum" in data["output_path"]
     assert data["module"] == "factor_library.generated.my_momentum"
+    repo_root = app.config["FACTOR_TEST_REPO_ROOT"]
+    assert (repo_root / data["output_path"]).is_file()
+    config = load_factor_config(repo_root / data["config_path"])
+    _, _, definition = invoke_factor_factory(data["module"], repo_root=repo_root)
+    bind_factor_definition(definition, config)
+    assert definition.name == "my_momentum"
 
 
 def test_scaffold_with_overrides_applies_parameters(app: Flask) -> None:
@@ -135,6 +124,15 @@ def test_scaffold_with_overrides_applies_parameters(app: Flask) -> None:
     assert response.status_code == 201
     data = response.get_json()
     assert data["status"] == "success"
+    repo_root = app.config["FACTOR_TEST_REPO_ROOT"]
+    graph, _, definition = invoke_factor_factory(data["module"], repo_root=repo_root)
+    config = load_factor_config(repo_root / data["config_path"])
+    bind_factor_definition(definition, config)
+    assert graph.nodes[0].params["periods"] == 10
+    assert definition.read_lookback == 10
+    assert definition.direction == -1
+    assert definition.evaluation.horizons == (5, 10)
+    assert definition.label_tail == 10
 
 
 def test_scaffold_validates_required_fields(app: Flask) -> None:
@@ -233,13 +231,14 @@ def test_compare_definitions_returns_factor_comparison(app: Flask) -> None:
         "factor_library.templates.momentum_template"
     )
 
-    # This will fail to load the second module but should still return structure
     assert response.status_code == 200
     data = response.get_json()
     assert data["schema_version"] == "factor-comparison-v1"
     assert "factors" in data
     assert "count" in data
     assert "differences" in data
+    assert data["count"] == 2
+    assert all("error" not in factor for factor in data["factors"])
 
 
 def test_compare_definitions_handles_load_errors_gracefully(app: Flask) -> None:
@@ -254,6 +253,26 @@ def test_compare_definitions_handles_load_errors_gracefully(app: Flask) -> None:
     assert data["count"] == 2
     # Both should have errors
     assert all("error" in f for f in data["factors"])
+
+
+def test_scaffold_rejects_broken_factory_without_creating_artifacts(app: Flask) -> None:
+    repo_root = app.config["FACTOR_TEST_REPO_ROOT"]
+    template_path = repo_root / "factor_library" / "templates" / "momentum_template.py"
+    template_path.write_text(
+        template_path.read_text(encoding="utf-8").replace(
+            "return graph, definition", 'raise ValueError("broken factory")'
+        ),
+        encoding="utf-8",
+    )
+    response = app.test_client().post(
+        "/api/factors/scaffold",
+        json={"template_name": "momentum_template", "output_name": "broken_factor"},
+    )
+    assert response.status_code == 400
+    assert "broken factory" in response.get_json()["message"]
+    generated_dir = repo_root / "factor_library" / "generated"
+    assert not (generated_dir / "broken_factor.py").exists()
+    assert not (generated_dir / "broken_factor.config.ini").exists()
 
 
 def test_combined_blueprint_mounts_injected_authoring_and_preserves_auth(tmp_path: Path) -> None:

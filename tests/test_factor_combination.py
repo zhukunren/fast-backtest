@@ -1,6 +1,10 @@
 """Tests for factor combination module."""
 from __future__ import annotations
 
+from dataclasses import replace
+import json
+
+import numpy as np
 import pytest
 
 from factor_runtime.combination import (
@@ -313,3 +317,86 @@ def test_analyze_factor_correlation_insufficient_data() -> None:
 
     assert "error" in analysis
     assert "Insufficient factors" in analysis["error"]
+
+
+def _with_values(result: FactorRunResult, values: list[float]) -> FactorRunResult:
+    return replace(result, factor_records=tuple(
+        {"trade_date": f"2024-01-{index // 4 + 1:02d}", "stock_code": f"S{index % 4}", "value": value}
+        for index, value in enumerate(values)
+    ))
+
+
+@pytest.mark.parametrize("method", ["gram_schmidt", "pca"])
+def test_orthogonalization_is_per_date_and_cannot_rewrite_history(method: str) -> None:
+    first = _with_values(_make_factor_result("a", .1, .5, [.1, .2]), [1., 2., 4., 7.])
+    second = _with_values(_make_factor_result("b", .1, .5, [.2, .3]), [2., 5., 1., 3.])
+    history = orthogonalize_factors([first, second], method=method)
+    extended = orthogonalize_factors([
+        _with_values(first, [1., 2., 4., 7., 1000., -50., 80., 20.]),
+        _with_values(second, [2., 5., 1., 3., -90., 300., 200., -1.]),
+    ], method=method)
+    assert extended["fit_scope"] == "per_trade_date"
+    assert extended["records"][:4] == history["records"]
+    columns = history["component_names"]
+    matrix = np.array([[row[name] for name in columns] for row in history["records"]])
+    assert abs(float(np.dot(matrix[:, 0], matrix[:, 1]))) < 1e-12
+    shuffled = orthogonalize_factors([
+        replace(first, factor_records=tuple(reversed(first.factor_records))), second,
+    ], method=method)
+    assert shuffled["records"] == history["records"]
+
+
+def test_gram_schmidt_emits_zero_for_collinear_factor() -> None:
+    first = _with_values(_make_factor_result("a", .1, .5, [.1]), [1., 2., 4., 7.])
+    second = _with_values(_make_factor_result("b", .1, .5, [.1]), [3., 5., 9., 15.])
+    result = orthogonalize_factors([first, second])
+    assert [row["b"] for row in result["records"]] == [0., 0., 0., 0.]
+
+
+def test_combination_aligns_finite_unique_keys_and_sorts_output() -> None:
+    first = _with_values(_make_factor_result("a", .1, .5, [.1]), [1., np.inf, 4., 7.])
+    second = _with_values(_make_factor_result("b", .1, .5, [.1]), [2., 5., 1., 3.])
+    combined = combine_factors_weighted([
+        replace(first, factor_records=tuple(reversed(first.factor_records))), second,
+    ], weights=[2., 3.])
+    assert [row["stock_code"] for row in combined["records"]] == ["S0", "S2", "S3"]
+    np.testing.assert_allclose([row["value"] for row in combined["records"]], [1.6, 2.2, 4.6])
+    json.dumps(combined, allow_nan=False)
+
+
+@pytest.mark.parametrize("operation", [
+    combine_factors_weighted,
+    orthogonalize_factors,
+    lambda values: analyze_factor_correlation(values, horizon=1),
+])
+def test_factor_transforms_reject_duplicate_stock_date_keys(operation) -> None:
+    first = _with_values(_make_factor_result("a", .1, .5, [.1]), [1., 2., 4., 7.])
+    second = _with_values(_make_factor_result("b", .1, .5, [.1]), [2., 5., 1., 3.])
+    first = replace(first, factor_records=(*first.factor_records, first.factor_records[0]))
+    with pytest.raises(ValueError, match="duplicate stock-date"):
+        operation([first, second])
+
+
+def test_correlation_uses_one_basis_for_mixed_legacy_and_value_results() -> None:
+    first = _with_values(_make_factor_result("a", .1, .5, [.1, .2, .3]), [4., 1., 2., 8.])
+    second = _make_factor_result("b", .1, .5, [.2, .4, .6])
+    analysis = analyze_factor_correlation([first, second], horizon=1)
+    assert analysis["correlation_basis"] == "daily_rank_ic"
+    assert analysis["correlation_matrix"]["a"]["b"] == pytest.approx(1.)
+
+
+def test_correlation_with_constant_values_has_json_null_diagnostics() -> None:
+    first = _with_values(_make_factor_result("a", .1, .5, [.1]), [1., 1., 1., 1.])
+    second = _with_values(_make_factor_result("b", .1, .5, [.1]), [2., 5., 1., 3.])
+    analysis = analyze_factor_correlation([first, second], horizon=1)
+    assert analysis["summary"]["mean_abs_correlation"] is None
+    assert analysis["correlation_matrix"]["a"]["b"] is None
+    json.dumps(analysis, allow_nan=False)
+
+
+def test_optimization_rejects_duplicate_names_and_ignores_nonfinite_metrics() -> None:
+    first = _make_factor_result("a", .1, .5, [.1])
+    with pytest.raises(ValueError, match="unique"):
+        optimize_factor_weights([first, first], horizon=1)
+    second = _make_factor_result("b", np.inf, np.inf, [.1])
+    assert optimize_factor_weights([first, second], horizon=1, method="ic_weighted") == {"a": 1., "b": 0.}

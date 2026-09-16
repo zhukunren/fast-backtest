@@ -430,6 +430,16 @@ const CURRENT_HOLDING_SLOT_COLUMNS: TableColumn[] = [
   { key: 'position_ratio', label: '合计仓位', align: 'right' },
 ]
 
+const DYNAMIC_PORTFOLIO_COLUMNS: TableColumn[] = [
+  { key: 'stock', label: '股票' },
+  { key: 'target_weight', label: '目标仓位', align: 'right' },
+  { key: 'actual_weight', label: '实际仓位', align: 'right' },
+  { key: 'weight_deviation', label: '仓位偏离', align: 'right' },
+  { key: 'actual_qty', label: '实际股数', align: 'right' },
+  { key: 'actual_value', label: '实际市值', align: 'right' },
+  { key: 'close', label: '收盘价', align: 'right' },
+]
+
 const HOLDING_HISTORY_COLUMNS: TableColumn[] = [
   { key: 'date', label: '日期' },
   ...CURRENT_HOLDING_DETAIL_COLUMNS,
@@ -559,13 +569,18 @@ const cacheActualEndDate = computed(() => {
 const effectiveHoldings = computed<DailyHoldingsPayload | null>(() => (
   buildEffectiveDailyHoldings(holdings.value, cacheActualEndDate.value)
 ))
+const isDynamicTargetWeight = computed(() => (
+  String(effectiveHoldings.value?.portfolio_mode || '').trim().toLowerCase() === 'target_weight'
+))
 const holdingsDates = computed(() => effectiveHoldings.value?.dates ?? [])
 const latestHoldingDate = computed(() => holdingsDates.value.reduce((latest, date) => {
   if (!latest) return date
   return normalizeDateKey(date) > normalizeDateKey(latest) ? date : latest
 }, ''))
 const effectiveHoldingsView = computed<HoldingsCurrentView>(() => (
-  getEffectiveHoldingsCurrentView(holdingsDisplayMode.value, holdingsCurrentView.value)
+  isDynamicTargetWeight.value
+    ? 'stock'
+    : getEffectiveHoldingsCurrentView(holdingsDisplayMode.value, holdingsCurrentView.value)
 ))
 const holdingsStatusText = computed(() => {
   if (loading.value) return '正在加载每日持仓...'
@@ -579,6 +594,72 @@ const holdingsStatusText = computed(() => {
 const holdingsSummary = computed<DailyHoldingsSummary | null>(() => {
   if (!effectiveHoldings.value || !focusDate.value) return null
   return effectiveHoldings.value.summary_by_date?.[focusDate.value] ?? null
+})
+const dynamicPortfolioSnapshot = computed(() => {
+  if (!isDynamicTargetWeight.value || !focusDate.value) return null
+  return effectiveHoldings.value?.dynamic_portfolio?.snapshots_by_date?.[focusDate.value] ?? null
+})
+const dynamicPortfolioRows = computed<TableRow[]>(() => {
+  const rows = dynamicPortfolioSnapshot.value?.rows
+  if (!Array.isArray(rows)) return []
+  return rows
+    .map(row => {
+      const code = readString(row?.stock_code)
+      return {
+        stock: code || '-',
+        target_weight: formatPercent(row?.target_weight),
+        actual_weight: formatPercent(row?.actual_weight),
+        weight_deviation: formatSignedPercent(row?.weight_deviation),
+        actual_qty: formatInteger(row?.actual_qty),
+        actual_value: formatMoney(row?.actual_value),
+        close: formatPlainNumber(row?.close, 2),
+      }
+    })
+    .filter(row => row.stock !== '-')
+})
+const dynamicPortfolioReasons = computed(() => {
+  const reasons = dynamicPortfolioSnapshot.value?.deviation?.reasons
+  if (!Array.isArray(reasons)) return []
+  return Array.from(new Set(reasons.flatMap(item => {
+    if (!isRecord(item)) return []
+    const reason = readString(item.reason)
+    if (!reason) return []
+    const details = [
+      readString(item.stock_code),
+      readString(item.side),
+      readString(item.status),
+      reason,
+    ]
+    const remaining = readNumber(item.remaining_qty)
+    if (remaining != null) details.push(`剩余 ${formatInteger(remaining)} 股`)
+    return [details.filter(Boolean).join(' · ')]
+  })))
+})
+const dynamicPortfolioCashCards = computed(() => {
+  const snapshot = dynamicPortfolioSnapshot.value
+  const cash = snapshot?.cash
+  if (!cash) return []
+  return [
+    { label: '目标现金仓位', value: formatPercent(cash.target_weight), valueClass: '' },
+    { label: '实际现金仓位', value: formatPercent(cash.actual_weight), valueClass: '' },
+    { label: '现金仓位偏离', value: formatSignedPercent(cash.weight_deviation), valueClass: '' },
+    { label: '实际现金', value: formatMoney(cash.actual_value), valueClass: '' },
+    {
+      label: '总绝对偏离',
+      value: formatPercent(snapshot?.deviation?.absolute_weight),
+      valueClass: readNumber(snapshot?.deviation?.absolute_weight) ? 'metric-down' : '',
+    },
+  ]
+})
+const dynamicPortfolioNote = computed(() => {
+  const snapshot = dynamicPortfolioSnapshot.value
+  if (!snapshot) return '当前交易日没有动态目标快照。'
+  const details = [
+    snapshot.target_id ? `目标 ${snapshot.target_id}` : '',
+    snapshot.decision_date ? `决策日 ${snapshot.decision_date}` : '',
+    snapshot.execution_date ? `执行日 ${snapshot.execution_date}` : '',
+  ].filter(Boolean)
+  return details.join(' · ') || '当前交易日的目标与实际账户快照。'
 })
 const currentHoldingRawRows = computed<DailyHoldingRow[]>(() => {
   return getDailyHoldingsRowsForDate(effectiveHoldings.value, focusDate.value)
@@ -1397,12 +1478,18 @@ const visibleTradeRecordsForDistribution = computed(() => {
   return filtered.length ? filtered : null
 })
 
-const holdingsViewOptions = computed(() => ([
-  { value: 'detail' as HoldingsCurrentView, label: '原始明细' },
-  { value: 'stock' as HoldingsCurrentView, label: '按股票汇总' },
-  { value: 'slot' as HoldingsCurrentView, label: '按槽位汇总' },
-]))
-const showHoldingsViewToggle = computed(() => holdingsDisplayMode.value === 'pro')
+const holdingsViewOptions = computed(() => {
+  if (isDynamicTargetWeight.value) return []
+  return [
+    { value: 'detail' as HoldingsCurrentView, label: '原始明细' },
+    { value: 'stock' as HoldingsCurrentView, label: '按股票汇总' },
+    { value: 'slot' as HoldingsCurrentView, label: '按槽位汇总' },
+  ]
+})
+const showHoldingsViewToggle = computed(() => (
+  holdingsDisplayMode.value === 'pro' && !isDynamicTargetWeight.value
+))
+const showHoldingsSlotFilter = computed(() => !isDynamicTargetWeight.value)
 const showHoldingsHistory = computed(() => holdingsDisplayMode.value === 'pro')
 const showHoldingsExport = computed(() => holdingsDisplayMode.value === 'pro')
 const canExportFocusedHoldings = computed(() => Boolean(showHoldingsExport.value && focusDate.value && currentHoldingViewRows.value.length))
@@ -2462,6 +2549,12 @@ function formatSignalItem(item: LatestSignalItem): string {
   return item.name ? `${item.code} ${item.name}` : item.code
 }
 
+function formatSignedPercent(value: unknown): string {
+  const numeric = readNumber(value)
+  if (numeric == null) return '-'
+  return `${numeric > 0 ? '+' : ''}${formatPercent(numeric)}`
+}
+
 function resolveInitialFocusDate(payload: DailyHoldingsPayload | null): string {
   const dates = payload?.dates ?? []
   if (!dates.length) return ''
@@ -2937,6 +3030,7 @@ const detailPageContext = reactive({
   effectiveHoldingsView,
   holdingsViewOptions,
   showHoldingsViewToggle,
+  showHoldingsSlotFilter,
   showHoldingsHistory,
   showHoldingsExport,
   focusDate,
@@ -2962,6 +3056,12 @@ const detailPageContext = reactive({
   holdingsHeatmapSummary,
   flattenedHoldings,
   holdingHistoryColumns: HOLDING_HISTORY_COLUMNS,
+  isDynamicTargetWeight,
+  dynamicPortfolioNote,
+  dynamicPortfolioCashCards,
+  dynamicPortfolioRows,
+  dynamicPortfolioColumns: DYNAMIC_PORTFOLIO_COLUMNS,
+  dynamicPortfolioReasons,
   reviewMetricCards,
   reviewStockRows,
   reviewStocksSummary,

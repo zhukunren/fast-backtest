@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -48,6 +49,30 @@ def test_resolve_run_meta_path_defaults_to_pipeline_root(tmp_path: Path, monkeyp
     monkeypatch.chdir(tmp_path)
 
     assert resolve_run_meta_path() == Path("output") / "pipeline" / "run_meta" / "run-001.json"
+
+
+def test_dynamic_artifact_manifest_includes_distinct_target_and_actual_position_paths(tmp_path: Path) -> None:
+    from app.run_protocol.artifact_manifest import write_artifact_manifest
+
+    ctx = build_run_protocol_context(tmp_path)
+    ctx.cfg = replace(ctx.cfg, portfolio=replace(ctx.cfg.portfolio, engine="target_weight"))
+    manifest_path = Path(ctx.run_meta_dir) / "dynamic_artifact_manifest.json"
+
+    write_artifact_manifest(ctx, paths={"artifact_manifest": manifest_path})
+
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    entries = {item["name"]: item for item in manifest["artifacts"]}
+    expected = {
+        "target_weight_program": "target_weight_program.json",
+        "target_weight_targets": "portfolio_targets.csv",
+        "target_weight_intents": "portfolio_intents.csv",
+        "target_weight_positions": "portfolio_positions.csv",
+    }
+    for name, filename in expected.items():
+        assert Path(entries[name]["path"]).name == filename
+        assert entries[name]["required"] is True
+    assert entries["target_weight_targets"]["path"] != entries["target_weight_positions"]["path"]
+    assert set(expected) <= set(manifest["required_artifacts"])
 
 
 def test_build_compiled_plan_freezes_strategy_universe_and_hashes(tmp_path: Path) -> None:

@@ -598,10 +598,62 @@ export interface DailyHoldingsSummary extends Record<string, unknown> {
   holding_count?: number | null
 }
 
+export interface DynamicTargetPortfolioRow {
+  stock_code: string
+  target_weight?: number | null
+  actual_weight?: number | null
+  weight_deviation?: number | null
+  actual_qty?: number | null
+  actual_value?: number | null
+  close?: number | null
+}
+
+export interface DynamicTargetPortfolioDeviationReason {
+  stock_code?: string | null
+  side?: string | null
+  status?: string | null
+  reason?: string | null
+  target_id?: string | null
+  intent_id?: string | null
+  remaining_qty?: number | null
+}
+
+export interface DynamicTargetPortfolioCash {
+  target_weight?: number | null
+  actual_weight?: number | null
+  weight_deviation?: number | null
+  actual_value?: number | null
+}
+
+export interface DynamicTargetPortfolioSnapshot {
+  decision_id?: string | null
+  target_id?: string | null
+  decision_date?: string | null
+  execution_date?: string | null
+  action?: string | null
+  execution_status?: string | null
+  rows?: DynamicTargetPortfolioRow[]
+  cash?: DynamicTargetPortfolioCash | null
+  deviation?: {
+    absolute_weight?: number | null
+    under_target_weight?: number | null
+    over_target_weight?: number | null
+    reasons?: DynamicTargetPortfolioDeviationReason[]
+  } | null
+}
+
+export interface DynamicTargetPortfolioPayload {
+  schema_version?: number | string | null
+  mode?: string | null
+  snapshots_by_date?: Record<string, DynamicTargetPortfolioSnapshot>
+}
+
 export interface DailyHoldingsPayload {
   dates: string[]
   holdings_by_date: Record<string, DailyHoldingRow[]>
   summary_by_date: Record<string, DailyHoldingsSummary>
+  portfolio_mode?: string | null
+  dynamic_portfolio?: DynamicTargetPortfolioPayload | null
 }
 
 export interface DailyHoldingsSummaryPayload {

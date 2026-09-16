@@ -21,6 +21,22 @@ SHARED_PLAN_SCHEMA_VERSION = "shared-strategy-plan-v1"
 _PLAN_OUTPUT_STAGES = ("feature", "market", "raw_signal", "selection")
 
 
+def _freeze_contract(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return MappingProxyType({key: _freeze_contract(item) for key, item in value.items()})
+    if isinstance(value, (list, tuple)):
+        return tuple(_freeze_contract(item) for item in value)
+    return value
+
+
+def _serialize_contract(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return {key: _serialize_contract(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_serialize_contract(item) for item in value]
+    return value
+
+
 def _plan_owner(value: object) -> str:
     owner = str(value or "").replace("\\", "/").strip()
     if not owner:
@@ -180,7 +196,12 @@ class SharedStrategyPlan:
         object.__setattr__(self, "extension_capabilities", extensions)
         object.__setattr__(self, "graph_hash", str(self.graph_hash or "").strip())
         object.__setattr__(self, "plan_hash", str(self.plan_hash or "").strip())
-        object.__setattr__(self, "mode_contract", MappingProxyType(dict(self.mode_contract)))
+        mode_contract = self.mode_contract
+        if mode_contract.get("kind") == "target_weight_program":
+            mode_contract = _freeze_contract(mode_contract)
+        else:
+            mode_contract = MappingProxyType(dict(mode_contract))
+        object.__setattr__(self, "mode_contract", mode_contract)
 
     @property
     def nodes(self) -> tuple[Any, ...]:
@@ -203,7 +224,7 @@ class SharedStrategyPlan:
             },
             "transition": dict(self.transition),
             "extension_capabilities": list(self.extension_capabilities),
-            "mode_contract": dict(self.mode_contract),
+            "mode_contract": _serialize_contract(self.mode_contract),
             "feature_plan": (
                 self.feature_plan.to_dict()
                 if self.feature_plan is not None and hasattr(self.feature_plan, "to_dict")

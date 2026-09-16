@@ -129,10 +129,13 @@ def _default_boundaries(
 
     graph_outputs = dict(graph_boundaries or {})
     mode = str(execution_mode).strip().casefold()
+    from .target_weights import construction_for_strategy
+
+    dynamic = construction_for_strategy(strategy).mode == "target_weight"
     if mode == "single":
         raw_signal = ("single_signal",)
         selection: tuple[str, ...] = ()
-    elif mode == "fixed_rebalance":
+    elif mode == "fixed_rebalance" or dynamic:
         raw_signal = ()
         selection = ("target_weights",)
     else:
@@ -170,6 +173,23 @@ def _mode_contract(strategy: object, *, execution_mode: str) -> dict[str, Any]:
     """Describe a named mode while leaving stateful execution with its owner."""
 
     mode = str(execution_mode or "").strip().casefold()
+    from .target_weights import construction_for_strategy
+
+    construction = construction_for_strategy(strategy)
+    if construction.mode == "target_weight":
+        inputs = _declared_fields(strategy, "TARGET_WEIGHT_INPUT_FIELDS")
+        if construction.allocation_method != "custom":
+            inputs = (construction.eligibility_col,)
+            if construction.allocation_method == "score_weight":
+                inputs += (construction.score_col,)
+            elif construction.allocation_method == "inverse_volatility":
+                inputs += (construction.volatility_col,)
+        return {
+            "kind": "target_weight_program", "input_fields": list(inputs),
+            "output_fields": ["target_weights"], "account_feedback": "actual_close",
+            "portfolio_construction": construction.to_dict(),
+            "source_hash": _plan_callable_hash(getattr(strategy, "build_target_weights", None)),
+        }
     if mode == "single":
         return {
             "kind": "single_signal",

@@ -87,9 +87,9 @@ main.py
   `FeatureBatch`、`SignalBatch`、`SelectionBatch`、`QuoteStore`，以及数组型 market/filter/TopN 与
   最终 DataFrame 投影。
 - `backtest/decisions/`：由 `SelectionBatch + QuoteStore` 构成的 engine-level `DecisionBatch`，以及共享
-  `QuoteStore` 的 `TargetWeightDecision`。
-- `backtest/engines/`：`legacy/slot/slot_broker/broker/fixed_rebalance` 五个 preset 与不可变内置
-  registry；engine 不调用策略代码，不提供运行期注册或外部发现入口。
+  `QuoteStore` 的 `TargetWeightDecision` / 策略程序 `TargetWeightProgramDecision`。
+- `backtest/engines/`：`legacy/slot/slot_broker/broker/fixed_rebalance/target_weight` 六个 preset 与不可变
+  内置 registry；engine 不调用策略代码，不提供运行期注册或外部发现入口。
 - `backtest/result/`：schema-v2 `RunResult`、discriminated payload、显式 execution artifacts，以及
   orders 与 shadow rejections 的确定性合并；旧 `backtest/ledger_rejections.py` 薄模块已退役。
 - `backtest/pipeline_result.py`：编排内部的 batch、selection、allocation 和 trade-segment 合同。
@@ -189,17 +189,21 @@ web.library_runtime
 -> complete-panel signal batch result
 ```
 
-Web 只编排请求并读取已发布的 schema-v2 产物；策略源码的加载、合同校验和语义执行属于
-`app/` 与 V1 session owner。Web 不调用 descriptor loader、解释器、语义编译器或动态策略执行入口。
+Web 只经 session facade 编排请求并读取已发布的 schema-v2 产物；策略源码的加载、合同校验和语义执行属于
+`app/` 与 V1 session owner。Web 不直接调用 descriptor loader、解释器或语义编译器；动态 reference 仍由同一
+session owner 路由到 `target_weight` curve preset，Web catalog 不开放该 reference 的 `assess`。
 
-V1 只有三条策略决策路径；策略阶段统一由已加载 descriptor 的 `StrategyPlan` 承载：
+V1 有四条策略或组合决策路径；策略阶段统一由已加载 descriptor 的 `StrategyPlan` 承载：
 
-- `curve/assess`：要求 V1 session owner 加载的 strategy 通过 `StrategyPlan` 提供
+- 信号型 `curve/assess`：要求 V1 session owner 加载的 strategy 通过 `StrategyPlan` 提供
   `compute_features(PanelView) -> FeatureBatch` 和 `compute_signals(PanelView) -> SignalBatch`，返回与
   sealed panel 逐行对齐的一维数组；
 - `single`：要求 strategy 提供 `build_single_signals(frame)`，只处理指定单股；
 - `fixed_rebalance`：只读取声明式配置的目标权重，不构建信号，也不调用策略
   `build_target_weights(context)`。
+- `target_weight`：支持受限的 `curve/assess`；执行 descriptor-owned 无 signal 动态 panel plan，在每个调仓日以
+  实际账户 context 生成绝对目标，并于下一交易日开盘经共享 broker 执行。`assess` 从实际 fills 和窗口末
+  实际持仓标记生成 ledger assessment source。
 
 rule/factor scaffold 在一次完整 panel DataFrame 上表达 rolling/shift 公式，要求先按
 `stock_code`, `trade_date` 稳定排序并使用 grouped 操作；batch helper 只调用一次并写入与 panel 对齐的
@@ -212,12 +216,14 @@ panel 中的单股结果对照独立单股输入；`cross_section` 可以读取�
 等价断言。两种 scope 都必须通过完整 panel 流水线、输入顺序不变和 prefix causality 验证，并保持
 输入键、行序与 OHLCV 不变。
 
-当前活动 V1 清单包含 75 个可加载源码所有者：73 个 panel、1 个 single 和 1 个
-fixed-rebalance。73 个 panel 模块全部通过完整 panel 流水线、输入顺序不变和 prefix causality 测试；
-只有 `feature_scope=stock` 额外执行单股特征隔离测试。能力实例计数为：74 个 time-series rules、
-73 个 panel features、73 个 panel signals、40 个 extra price columns、30 个 market features、
+当前活动 V1 清单包含 77 个可加载源码所有者：75 个 panel、1 个 single 和 1 个
+fixed-rebalance。73 个信号型 panel 模块全部通过完整 panel 流水线、输入顺序不变和 prefix causality 测试；
+两个动态目标仓位程序使用共享 feature 与专用 close-decision/next-open 账本合同。只有 `feature_scope=stock`
+额外执行单股特征隔离测试。能力实例计数为：76 个 time-series rules、75 个 panel features、
+73 个 panel signals、40 个 extra price columns、30 个 market features、
 30 个 market breadth、23 个 index timing、13 个 market rank、1 个 board membership、2 个
-drawdown risk 和 1 个 single signal。该计数包含 27 个由 Web 目录独立拥有的源码副本；它统计可加载
+drawdown risk、2 个 portfolio construction、2 个 target-weight decision 和 1 个 single signal。该计数包含
+27 个由 Web 目录独立拥有的信号策略副本；动态目标仓位 Web adapter 指向一个既有加载 owner，不重复计入。它统计可加载
 所有者与测试面，不把副本解释成新的算法种类。
 
 列所有权固定为三段：`feature_scope=stock` 的 `compute_features` 只生成股票内派生列，
@@ -255,17 +261,20 @@ helper 做静态阻断。
 - execution/risk policy；
 - run-scoped services。
 
-`backtest.engines.registry.ENGINE_REGISTRY` 是五个 engine id、惰性 factory、supported modes、
+`backtest.engines.registry.ENGINE_REGISTRY` 是六个 engine id、惰性 factory、supported modes、
 requires-strategy、decision kind 和 execution kind 的唯一事实源；registry 由代码内固定声明构建为
 `MappingProxyType`，不扫描目录、环境、安装包或 entry point，也没有 `register_engine()`。配置组合层
 把同一冻结 registry 元数据传给 `core.config_validator`，发布验证与编排层不维护第二份 ID 白名单。
 
 `compose_engine()` 保留稳定入口并执行 registry lookup 与 factory identity 校验。`fixed_rebalance`
 只接受 `curve`；非法 mode/engine 组合在运行前失败。`legacy/slot/slot_broker` 使用 vectorized preset，
-`broker` 使用账本 preset，`fixed_rebalance` 使用目标权重 preset。factory 内部才导入具体 preset，
+`broker` 使用账本 preset，`fixed_rebalance` 使用配置目标权重 preset，`target_weight` 使用策略目标权重
+账本 preset。`target_weight` 仅接受 `curve/assess` 与 `after_close -> next_open` 的 T+1 合同，拒绝风险覆盖和
+未适配策略能力。它的 `assess` 使用实际 ledger fills 与终端实际持仓标记，严格开盘可交易性只使用开盘阶段可用信息；
+日成交量参与率因依赖日终量而明确拒绝。factory 内部才导入具体 preset，
 registry import 不加载可选 engine。preset 通过 `SegmentAssessmentSource` 或
 `LedgerAssessmentSource` 显式声明评估输入；evaluation 不读取配置中的 engine 名称。目标权重解析、
-行情装载和 decision 构建仍是 `fixed_rebalance` 的显式领域逻辑。
+行情装载和 decision 构建分别是 `fixed_rebalance` 与动态 `target_weight` 的显式领域逻辑。
 
 ## 5. 结果合同
 
@@ -396,8 +405,10 @@ payload/execution 生成净值、交易、订单、持仓和 market-state JSON�
 `backtest.reporting.write_run_result_outputs()` 统一投影，并返回本次实际写入的精确路径集合。
 
 每日持仓投影由 `web/export_holdings.py` 保留稳定入口并负责 execution 分派；内部
-`web/holdings/common.py`、`slot_like.py` 和 `broker.py` 分别拥有共享规范化/账户汇总、
-slot/legacy processed-frame 投影和 ledger snapshot/fill 投影。三个实现模块保持单向依赖，
+`web/holdings/common.py`、`slot_like.py`、`broker.py` 和 `target_weight.py` 分别拥有共享规范化/账户汇总、
+slot/legacy processed-frame、ledger snapshot/fill，以及动态目标/实际账户投影。动态 payload 以
+`portfolio_mode=target_weight` 和版本化 `dynamic_portfolio` 将目标、实际仓位、现金、偏离与拒单原因分开，
+不把目标表伪装成持仓表。实现模块保持单向依赖，
 不通过包级 compatibility re-export 暴露内部 helper。
 
 策略库元数据与运行时边界由两个 owner 组成：`web/library_metadata_contract.py` 负责本地源码
@@ -411,14 +422,15 @@ identity、目录边界和描述 manifest 的 schema/hash 校验；`web/library_
 `health.py` 负责源码与缓存健康状态。四个模块由 `server.py`、任务 owner 和报表入口按职责直接
 调用；生产包不存在聚合 `web.library` facade，也不通过 compatibility re-export 暴露第二套实现。
 
-全部 27 个 Web catalog 目录都在 `config.ini` 中声明目录内 `strategy.py`。共享 resolver 将 catalog、
+全部 28 个 Web catalog 目录都在 `config.ini` 中声明目录内 `strategy.py`。共享 resolver 将 catalog、
 详情描述、缓存 hash、健康检查和执行统一绑定到该目录源码，并拒绝 `strategy_library.*` dotted module、
 路径穿越或目录外文件。checked-in 条目与 admin uploads 使用同一 Web 侧所有权合同；维护台的覆盖、
 重命名和可恢复删除只修改目标目录。仓库不需要 publication manifest 或同步工具。
 
-所有 27 个 Web 产品的配置都固定为 `panel.source=parquet`，不存在产品级信号路径开关。全部活动
-Web 策略均提供当前 panel feature/signal hooks；V1 session owner 解析目录内 source 后直接
-进入统一 panel 路径。活动 Web 产品源码不定义或调用 `_add_features()`、
+27 个 Web 信号策略的配置都固定为 `panel.source=parquet`，不存在产品级信号路径开关；动态目标仓位参考策略
+以目录内受控 adapter re-export canonical source，并由缓存 identity 同时绑定 adapter 与 canonical hash。全部活动
+Web 策略均提供当前 panel feature/signal hooks 或动态目标 provider；V1 session owner 解析目录内 source 后直接
+进入对应的统一执行路径。活动 Web 产品源码不定义或调用 `_add_features()`、
 `_add_market_source_features()`，不暴露逐股批量信号函数，也没有信号阶段特征回退。2026-08-07 使用
 本地 Parquet 的有效窗口 `2026-01-01..2026-07-22` 经真实
 `web.library_runtime._run_single -> web.execution.execute_web_backtest` 链隔离复测，结果为
@@ -507,9 +519,9 @@ gate、14/14 Web cache 重建、`legacy + slot_broker` 两个产品 engine 的�
   `34913/42746 (81.68%)`，活动 overall floor 为 `84.70 / 70.30 / 81.05`；策略组实测
   `83.98 / 65.30 / 79.34`，floor 提高到 `83.80 / 65.10 / 79.10`。PIT、目标权重、行为因果性、
   trade segment 和不完整 OHLCV 均有直接契约测试，不再靠排除获得覆盖率。
-- 策略迁移：`test_web_strategy_panel_migration.py` 固定 75 个可加载源码所有者、模式/能力实例计数，以及每个
-  panel 策略的完整流水线、输入顺序不变和 prefix causality，并仅对 `feature_scope=stock` 执行单股
-  特征隔离；`test_retired_panel_paths.py` 固定无逐股
+- 策略迁移：`test_web_strategy_panel_migration_runtime.py` 固定 77 个直接定义的源码 owner、模式/能力实例计数，以及
+  73 个信号型 panel 策略的完整流水线、输入顺序不变和 prefix causality；动态目标仓位由专用账本回归覆盖，
+  并仅对 `feature_scope=stock` 执行单股特征隔离；`test_retired_panel_paths.py` 固定无逐股
   fallback、无旧 helper、无跨阶段回调和框架列所有权。真实 Web 21 策略 smoke 是数据支持的运行证据，
   不替代这些确定性合同测试。
 - 类型：严格 V1 contract Mypy（当前 15 个合同文件），以及按 contracts/result、metrics/slot broker、

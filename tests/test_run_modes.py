@@ -244,6 +244,7 @@ def test_assessment_sources_expose_algorithm_inputs_without_engine_names() -> No
         "equity_curve",
         "fills_df",
         "risk_fills_df",
+        "trade_segments_df",
     }
     assert "assessment_source" in EngineResult.__dataclass_fields__
 

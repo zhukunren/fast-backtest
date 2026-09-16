@@ -56,7 +56,8 @@ class _FactorRouteHandlers:
 
     def _resource(self, name: str, filename: str):
         try:
-            payload = self.library.resource(name, filename)
+            generation_id = str(request.args.get("generation") or "").strip() or None
+            payload = self.library.resource(name, filename, generation_id=generation_id)
         except ValueError as exc:
             return jsonify({"error": str(exc)}), 400
         except RuntimeError as exc:

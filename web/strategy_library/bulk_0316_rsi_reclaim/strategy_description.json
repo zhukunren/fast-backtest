@@ -6,7 +6,7 @@
   },
   "source": {
     "file": "strategy.py",
-    "sha256": "3bb267aab035166d800d084c2de6c7fe9bb41bbb613bb47627e6ae6af52dbbd0"
+    "sha256": "49d130f97cea3cfeacaec2e9be4047a5ef130dc198f4f1878bad96c5b6c8ff16"
   },
   "profile": {
     "title": "RSI回踩修复-双持仓快切",

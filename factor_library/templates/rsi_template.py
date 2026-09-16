@@ -22,6 +22,9 @@ from quant_runtime.features import FeatureGraph
 from quant_runtime.stores import BaseRef
 
 
+FACTOR_PERIODS = 14
+
+
 def build_factor():
     """Build RSI mean reversion factor."""
     graph = FeatureGraph()
@@ -73,7 +76,7 @@ def build_factor():
     )
 
     # Average gains and losses (EMA-like using rolling mean)
-    periods = 14
+    periods = FACTOR_PERIODS
     avg_gains = graph.add(
         "rolling_mean",
         (gains,),
@@ -94,41 +97,51 @@ def build_factor():
         warmup=periods,
     )
 
-    # Relative Strength (RS)
-    rs = graph.add(
-        "divide_safe",
+    # RSI = 100 * gains / (gains + losses); a flat window is neutral (50).
+    total_change = graph.add(
+        "add",
         (avg_gains, avg_losses),
-        output_name="rs",
-        node_id="rs",
-        params={"fill_value": 1.0},
+        output_name="total_change",
+        node_id="total_change",
+        params={},
         lookback=0,
         warmup=0,
     )
 
-    # RSI = 100 - (100 / (1 + RS))
-    one_plus_rs = graph.add(
-        "add_scalar",
-        (rs,),
-        output_name="one_plus_rs",
-        node_id="one_plus_rs",
-        params={"scalar": 1.0},
+    gain_share = graph.add(
+        "divide_safe",
+        (avg_gains, total_change),
+        output_name="gain_share",
+        node_id="gain_share",
+        params={"fill_value": 0.5},
         lookback=0,
         warmup=0,
     )
 
-    rsi_raw = graph.add(
-        "divide_scalar",
-        (one_plus_rs,),
-        output_name="rsi_intermediate",
-        node_id="rsi_intermediate",
-        params={"scalar": 100.0},
+    # divide_safe also fills missing inputs; restore NaN for unobserved windows.
+    observed_zero = graph.add(
+        "multiply_scalar",
+        (total_change,),
+        output_name="observed_zero",
+        node_id="observed_zero",
+        params={"scalar": 0.0},
+        lookback=0,
+        warmup=0,
+    )
+
+    observed_gain_share = graph.add(
+        "add",
+        (gain_share, observed_zero),
+        output_name="observed_gain_share",
+        node_id="observed_gain_share",
+        params={},
         lookback=0,
         warmup=0,
     )
 
     rsi = graph.add(
-        "subtract_from_scalar",
-        (rsi_raw,),
+        "multiply_scalar",
+        (observed_gain_share,),
         output_name="rsi",
         node_id="rsi",
         params={"scalar": 100.0},

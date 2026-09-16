@@ -262,6 +262,8 @@ class FactorRunResult:
     layer_records: tuple[Mapping[str, Any], ...]
     causality: Mapping[str, Any]
     exposure_report: Mapping[str, Any]
+    layer_analysis: Mapping[str, Any] = field(default_factory=dict)
+    horizon_decay: Mapping[str, Any] = field(default_factory=dict)
     factor_records: tuple[Mapping[str, Any], ...] = ()
     classification: str = "Diagnostic"
     invalid_reasons: tuple[str, ...] = ()
@@ -275,6 +277,8 @@ class FactorRunResult:
         object.__setattr__(self, "factor_records", tuple(dict(item) for item in self.factor_records))
         object.__setattr__(self, "causality", _freeze(self.causality))
         object.__setattr__(self, "exposure_report", _freeze(self.exposure_report))
+        object.__setattr__(self, "layer_analysis", _freeze(self.layer_analysis))
+        object.__setattr__(self, "horizon_decay", _freeze(self.horizon_decay))
         object.__setattr__(self, "invalid_reasons", tuple(str(item) for item in self.invalid_reasons))
 
     @property
@@ -303,6 +307,8 @@ class FactorRunResult:
             "factor_records": list(self.factor_records),
             "causality": self.causality,
             "exposure_report": self.exposure_report,
+            "layer_analysis": self.layer_analysis,
+            "horizon_decay": self.horizon_decay,
             "invalid_reasons": list(self.invalid_reasons),
         }
 
@@ -326,6 +332,8 @@ class FactorRunResult:
             factor_records=tuple(payload.get("factor_records", ())),
             causality=payload.get("causality", {}),
             exposure_report=payload.get("exposure_report", {}),
+            layer_analysis=payload.get("layer_analysis", {}),
+            horizon_decay=payload.get("horizon_decay", {}),
             classification=str(payload.get("classification") or "Diagnostic"),
             invalid_reasons=tuple(payload.get("invalid_reasons", ())),
         )

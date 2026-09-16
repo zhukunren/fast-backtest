@@ -68,6 +68,7 @@ def _profile_name(profile: str) -> str:
 
 
 def _strategy_meta(name: str, profile: str, selected: set[str]) -> dict[str, Any]:
+    dynamic = "target_weight_decision" in selected
     sort_column = "factor_value" if profile == "factor" else "candidate_priority"
     required_fields = list(_BASE_FIELDS)
     meta: dict[str, Any] = {
@@ -75,10 +76,15 @@ def _strategy_meta(name: str, profile: str, selected: set[str]) -> dict[str, Any
         "execution_mode": "panel",
         "name": name,
         "required_fields": required_fields,
-        "sort_spec": [f"-{sort_column}"],
-        "portfolio_num_j": 1,
-        "portfolio_num_i": 1,
     }
+    if not dynamic:
+        meta.update(
+            {
+                "sort_spec": [f"-{sort_column}"],
+                "portfolio_num_j": 1,
+                "portfolio_num_i": 1,
+            }
+        )
 
     if "research_contract" in selected:
         meta.update(
@@ -222,14 +228,26 @@ def _strategy_meta(name: str, profile: str, selected: set[str]) -> dict[str, Any
             "cooldown_after_exit_days": "__REQUIRED__",
         }
     if "portfolio_construction" in selected:
-        meta["portfolio_construction"] = {
-            "mode": "fixed_weight" if "target_weight_decision" in selected else "top_n",
+        construction = {
+            "mode": "target_weight" if dynamic else "top_n",
             "rebalance_frequency": "daily",
             "cash_buffer": 0.0,
             "max_single_weight": None,
             "max_turnover": None,
-            "normalize_weights": True,
+            "normalize_weights": not dynamic,
         }
+        if dynamic:
+            construction.update(
+                {
+                    "allocation_method": "custom",
+                    "target_exposure": 1.0,
+                    "max_positions": 0,
+                    "retry_policy": "next_session",
+                    "decision_timing": "close",
+                    "execution_timing": "next_open",
+                }
+            )
+        meta["portfolio_construction"] = construction
     if "typed_parameters" in selected:
         meta["strategy_parameter_specs"] = {
             "lookback": {
@@ -258,6 +276,8 @@ def _strategy_semantics(profile: str, selected: set[str]) -> dict[str, Any]:
                 "risk_profile": "__REQUIRED__",
             }
         )
+    if "target_weight_decision" in selected:
+        semantics["portfolio_semantics"] = "absolute_target_weight"
     return semantics
 
 
@@ -357,10 +377,37 @@ def _advanced_hooks(selected: set[str]) -> str:
     # </editable>'''
 
 
+def _dynamic_feature_hooks(profile: str) -> str:
+    if profile == "panel":
+        return '''def _compute_features(panel: PanelView) -> FeatureBatch:
+    # <editable id="panel_features">
+    raise NotImplementedError(
+        "__REQUIRED__: return a causal bool eligible array aligned to the full panel"
+    )
+    # </editable>'''
+    function_name = "factor_engine" if profile == "factor" else "feature_engine"
+    output_hint = "factor/eligibility" if profile == "factor" else "eligibility/score"
+    return f'''def {function_name}(df: pd.DataFrame) -> pd.DataFrame:
+    # <editable id="target_weight_features">
+    df = df.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
+    grouped = df.groupby("stock_code", sort=False)
+    _ = grouped
+    raise NotImplementedError(
+        "__REQUIRED__: produce a causal bool eligible column and optional {output_hint} columns"
+    )
+    # </editable>
+
+
+def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
+    return {function_name}(df)'''
+
+
 def _extra_imports(selected: set[str]) -> str:
     names: list[str] = []
     if "typed_parameters" in selected:
         names.append("resolve_declared_parameters")
+    if "target_weight_decision" in selected:
+        names.append("build_shared_panel_feature_graph")
     if not names:
         return ""
     return f"from strategies.api import {', '.join(names)}"
@@ -375,6 +422,38 @@ def _panel_hooks(profile: str) -> str:
             )
         )
     return ""
+
+
+def _dynamic_runtime_wiring(name: str, profile: str, *, advanced_wiring: str) -> str:
+    feature_body = (
+        "        return _compute_features(panel)"
+        if profile == "panel"
+        else '''        return compute_feature_batch(
+            panel,
+            _compute_panel_features,
+            strategy_meta=self.STRATEGY_META,
+        )'''
+    )
+    return f'''class Strategy(BaseStrategy):
+    STRATEGY_META = STRATEGY_META
+    STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
+    STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
+    STRATEGY_LIMITS = STRATEGY_LIMITS
+
+    def compute_features(self, panel: PanelView) -> FeatureBatch:
+{feature_body}
+
+{advanced_wiring}
+
+
+FEATURE_GRAPH = build_shared_panel_feature_graph(
+    Strategy,
+    graph_id="strategy_library.generated.{name}",
+    input_names=("open", "high", "low", "close", "volume"),
+    output_names=("eligible",),
+    output_dtypes={{"eligible": "bool"}},
+)
+Strategy.FEATURE_GRAPH = FEATURE_GRAPH'''
 
 
 def _runtime_wiring(profile: str, *, advanced_wiring: str) -> str:
@@ -438,8 +517,13 @@ def _read_skeleton(name: str) -> str:
 
 def _render_strategy(name: str, profile: str, capabilities: tuple[str, ...]) -> str:
     selected = set(capabilities)
+    dynamic = "target_weight_decision" in selected
     base = _read_skeleton("base.py.tmpl")
-    profile_hooks = "" if profile == "panel" else _read_skeleton(f"{profile}.py.tmpl")
+    profile_hooks = (
+        _dynamic_feature_hooks(profile)
+        if dynamic
+        else "" if profile == "panel" else _read_skeleton(f"{profile}.py.tmpl")
+    )
     advanced_wiring = (
         "    build_target_weights = staticmethod(build_target_weights)"
         if "target_weight_decision" in selected
@@ -456,13 +540,14 @@ def _render_strategy(name: str, profile: str, capabilities: tuple[str, ...]) -> 
         "{{STRATEGY_DESCRIPTION}}": _literal(_strategy_description(selected)),
         "{{STRATEGY_LIMITS}}": _literal(_strategy_limits()),
         "{{PROFILE_HOOKS}}": profile_hooks,
-        "{{PANEL_HOOKS}}": _panel_hooks(profile),
-        "{{MARKET_HOOKS}}": _market_hooks(selected, profile),
-        "{{TIMING_HOOKS}}": _timing_hooks(selected),
+        "{{PANEL_HOOKS}}": "" if dynamic else _panel_hooks(profile),
+        "{{MARKET_HOOKS}}": "" if dynamic else _market_hooks(selected, profile),
+        "{{TIMING_HOOKS}}": "" if dynamic else _timing_hooks(selected),
         "{{ADVANCED_HOOKS}}": _advanced_hooks(selected),
-        "{{RUNTIME_WIRING}}": _runtime_wiring(
-            profile,
-            advanced_wiring=advanced_wiring,
+        "{{RUNTIME_WIRING}}": (
+            _dynamic_runtime_wiring(name, profile, advanced_wiring=advanced_wiring)
+            if dynamic
+            else _runtime_wiring(profile, advanced_wiring=advanced_wiring)
         ),
     }
     rendered = base
@@ -501,6 +586,8 @@ def scaffold_strategy(
     force: bool = False,
     runtime_id: str = STANDARD_RUNTIME_ID,
     allow_unavailable_runtime: bool = False,
+    portfolio_engine: str | None = None,
+    run_mode: str | None = None,
 ) -> dict[str, Any]:
     """Generate one neutral strategy module and return its reproducible manifest."""
     strategy_name = _validate_strategy_name(name)
@@ -510,10 +597,17 @@ def scaffold_strategy(
         capabilities,
         excluded_capabilities,
     )
-    normalized_runtime_id = str(standard_runtime_payload(runtime_id)["id"])
+    runtime_payload = standard_runtime_payload(
+        runtime_id,
+        portfolio_engine=portfolio_engine,
+        run_mode=run_mode,
+    )
+    normalized_runtime_id = str(runtime_payload["id"])
     unavailable = unavailable_runtime_capabilities(
         resolved_capabilities,
         runtime_id=normalized_runtime_id,
+        portfolio_engine=portfolio_engine,
+        run_mode=run_mode,
     )
     if not isinstance(allow_unavailable_runtime, bool):
         raise TypeError("allow_unavailable_runtime must be a bool")
@@ -543,6 +637,8 @@ def scaffold_strategy(
         "name": strategy_name,
         "profile": normalized_profile,
         "runtime_id": normalized_runtime_id,
+        "portfolio_engine": str(portfolio_engine or "").strip().casefold(),
+        "run_mode": str(run_mode or "").strip().casefold(),
         "runtime_unavailable_capabilities": {
             key: list(value)
             for key, value in unavailable.items()

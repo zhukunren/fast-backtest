@@ -1,6 +1,7 @@
 """Reference-parity factor evaluator over aligned stores."""
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Mapping
 
@@ -13,6 +14,7 @@ from quant_runtime.row_space import RowSpace
 from quant_runtime.stores import FeatureStore, LabelRef, LabelStore
 
 from .contracts import FactorDefinition, FactorMetrics, FactorRunResult
+from .analysis import build_horizon_decay, build_layer_analysis
 from .objective import QualificationObjective
 
 
@@ -52,6 +54,175 @@ def _stable_descending_order(rows: np.ndarray, values: np.ndarray, row_space: Ro
     return rows[np.lexsort((codes, -values[rows]))]
 
 
+def _diagnostic_number(value: object) -> float | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        result = float(value)
+    except (TypeError, ValueError):
+        return None
+    return result if np.isfinite(result) else None
+
+
+def _causality_payload(
+    evidence: Mapping[str, object] | None,
+    *,
+    feature_store_sealed: bool,
+    label_store_sealed: bool,
+) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "status": "not_verified",
+        "feature_store_sealed": feature_store_sealed,
+        "label_store_sealed": label_store_sealed,
+        "future_labels_visible_to_feature_store": False,
+    }
+    if evidence is not None:
+        payload.update({str(key): value for key, value in evidence.items()})
+    status = str(payload.get("status") or "").strip().casefold()
+    if status not in {"passed", "failed", "not_verified"}:
+        payload["status"] = "failed"
+        payload["reason"] = "invalid_causality_status"
+    else:
+        payload["status"] = status
+    return payload
+
+
+def _neutralization_inputs(
+    definition: FactorDefinition,
+    feature_store: FeatureStore,
+    n_rows: int,
+) -> tuple[np.ndarray, np.ndarray | None, np.ndarray | None, int, str, tuple[str, ...]]:
+    settings = definition.neutralization
+    supported = {"min_samples", "rank_deficiency", "weight_ref", "group_ref"}
+    unknown = sorted(set(settings) - supported, key=str.casefold)
+    if unknown:
+        raise EvaluationError(f"unsupported neutralization settings: {unknown}")
+    if not definition.exposure_refs:
+        raise EvaluationError("neutralization requires exposure_refs")
+    refs_by_name = {ref.name: ref for ref in definition.exposure_refs}
+    if len(refs_by_name) != len(definition.exposure_refs):
+        raise EvaluationError("neutralization exposure_refs names must be unique")
+    selected_names = []
+    optional_values: list[np.ndarray | None] = []
+    for key in ("weight_ref", "group_ref"):
+        name = settings.get(key)
+        if name is None:
+            optional_values.append(None)
+            continue
+        if not isinstance(name, str) or name not in refs_by_name:
+            raise EvaluationError(f"neutralization.{key} must name a declared exposure_ref")
+        selected_names.append(name)
+        optional_values.append(np.asarray(feature_store.get(refs_by_name[name])))
+    if len(set(selected_names)) != len(selected_names):
+        raise EvaluationError("neutralization weight_ref and group_ref must be distinct")
+    continuous_refs = tuple(ref for ref in definition.exposure_refs if ref.name not in selected_names)
+    exposures = [np.asarray(feature_store.get(ref), dtype=float) for ref in continuous_refs]
+    matrix = np.column_stack(exposures) if exposures else np.empty((n_rows, 0))
+    try:
+        raw_samples = settings.get("min_samples", 3)
+        samples = int(raw_samples)
+        if float(raw_samples) != samples or samples < 1:
+            raise ValueError
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise EvaluationError("neutralization.min_samples must be a positive integer") from exc
+    deficiency = str(settings.get("rank_deficiency", "nan")).strip().casefold()
+    return matrix, optional_values[0], optional_values[1], samples, deficiency, tuple(ref.name for ref in continuous_refs)
+
+
+def _diagnostic_average(records: Iterable[Mapping[str, object]], key: str) -> float | None:
+    values = [_diagnostic_number(record.get(key)) for record in records]
+    finite = [value for value in values if value is not None]
+    return float(np.mean(finite)) if finite else None
+
+
+def _build_exposure_report(
+    diagnostics: Iterable[Mapping[str, object]],
+    *,
+    trade_dates: tuple[str, ...],
+    exposure_names: tuple[str, ...],
+    settings: Mapping[str, object],
+) -> dict[str, object]:
+    daily = [
+        {**dict(item), "trade_date": trade_dates[int(item["date_id"])]}
+        for item in diagnostics
+    ]
+    total_dates = len(daily)
+    fitted_dates = [item for item in daily if int(item.get("fitted_group_count") or 0) > 0]
+    fully_fitted_dates = [
+        item for item in fitted_dates
+        if int(item.get("fitted_group_count") or 0) == int(item.get("group_count") or 0)
+    ]
+    partial_dates = [
+        item
+        for item in fitted_dates
+        if int(item.get("fitted_group_count") or 0) != int(item.get("group_count") or 0)
+    ]
+    status_counts: dict[str, int] = {}
+    for item in daily:
+        raw_counts = item.get("status_counts")
+        if isinstance(raw_counts, Mapping):
+            for key, value in raw_counts.items():
+                status_counts[str(key)] = status_counts.get(str(key), 0) + int(value or 0)
+    exposures = []
+    for name in exposure_names:
+        pre: list[float] = []
+        post: list[float] = []
+        coefficients: list[float] = []
+        for item in daily:
+            correlations = item.get("exposure_correlations")
+            pair = correlations.get(name) if isinstance(correlations, Mapping) else None
+            if isinstance(pair, Mapping):
+                if (value := _diagnostic_number(pair.get("pre"))) is not None:
+                    pre.append(value)
+                if (value := _diagnostic_number(pair.get("post"))) is not None:
+                    post.append(value)
+            coefficient_map = item.get("mean_coefficients")
+            if isinstance(coefficient_map, Mapping) and (value := _diagnostic_number(coefficient_map.get(name))) is not None:
+                coefficients.append(value)
+        mean_abs_pre = float(np.mean(np.abs(pre))) if pre else None
+        mean_abs_post = float(np.mean(np.abs(post))) if post else None
+        exposures.append({
+            "name": name,
+            "correlation_dates": min(len(pre), len(post)),
+            "mean_pre_correlation": float(np.mean(pre)) if pre else None,
+            "mean_post_correlation": float(np.mean(post)) if post else None,
+            "mean_abs_pre_correlation": mean_abs_pre,
+            "mean_abs_post_correlation": mean_abs_post,
+            "mean_abs_correlation_reduction": (
+                mean_abs_pre - mean_abs_post if mean_abs_pre is not None and mean_abs_post is not None else None
+            ),
+            "coefficient_dates": len(coefficients),
+            "mean_coefficient": float(np.mean(coefficients)) if coefficients else None,
+        })
+    grouped = any(bool(item.get("grouped")) for item in daily)
+    weighted = any(bool(item.get("weighted")) for item in daily)
+    method = "grouped_" if grouped else ""
+    method += "weighted_" if weighted else ""
+    method += "cross_sectional_ols"
+    status = "not_available" if not fitted_dates else "partial" if partial_dates or len(fully_fitted_dates) < total_dates else "applied"
+    return {
+        "status": status,
+        "method": method,
+        "exposures": exposures,
+        "weight_ref": settings.get("weight_ref"),
+        "group_ref": settings.get("group_ref"),
+        "min_samples": settings.get("min_samples", 3),
+        "rank_deficiency": settings.get("rank_deficiency", "nan"),
+        "summary": {
+            "total_dates": total_dates,
+            "fitted_dates": len(fitted_dates),
+            "fully_fitted_dates": len(fully_fitted_dates),
+            "partial_dates": len(partial_dates),
+            "mean_r_squared": _diagnostic_average(fitted_dates, "r_squared"),
+            "mean_explained_variance": _diagnostic_average(fitted_dates, "explained_variance"),
+            "mean_residual_std": _diagnostic_average(fitted_dates, "residual_std"),
+            "mean_intercept": _diagnostic_average(fitted_dates, "mean_intercept"),
+            "status_counts": {key: status_counts[key] for key in sorted(status_counts, key=str.casefold)},
+        },
+        "daily": daily,
+    }
+
+
 @dataclass(frozen=True, slots=True)
 class FactorEvaluator:
     """Evaluate one FactorDefinition; no execution-engine dependency exists."""
@@ -66,11 +237,16 @@ class FactorEvaluator:
         label_refs_by_horizon: Mapping[int, LabelRef],
         run_contract,
         objective: QualificationObjective | None = None,
+        causality: Mapping[str, object] | None = None,
     ) -> FactorRunResult:
         if not isinstance(run_contract, RunContract):
             raise ContractError("run_contract must be RunContract")
+        if not isinstance(feature_store, FeatureStore):
+            raise ContractError("feature_store must be FeatureStore")
         if not isinstance(label_store, LabelStore):
             raise ContractError("label_store must be LabelStore")
+        if not feature_store.sealed or not label_store.sealed:
+            raise ContractError("factor evaluation requires sealed feature and label stores")
         if run_contract.horizons != definition.evaluation.horizons:
             raise ContractError("RunContract horizons do not match FactorDefinition evaluation horizons")
         if run_contract.quantiles != definition.evaluation.quantiles:
@@ -93,7 +269,7 @@ class FactorEvaluator:
         transform_rows_by_date = tuple(rows[base_mask[rows]] for rows in rows_by_date)
         for operation in definition.preprocessing:
             if operation in {"rank", "pct_rank", "rank_average"}:
-                values = rank_average(values, transform_rows_by_date)
+                values = rank_average(values, transform_rows_by_date, pct=operation == "pct_rank")
             elif operation == "winsorize":
                 values = winsorize(values, transform_rows_by_date)
             elif operation in {"zscore", "standardize"}:
@@ -104,20 +280,26 @@ class FactorEvaluator:
                 raise EvaluationError(f"unsupported factor preprocessing: {operation}")
         exposure_report: dict[str, object] = {"status": "not_requested", "daily": []}
         if definition.neutralization:
-            if not definition.exposure_refs:
-                raise EvaluationError("neutralization requires exposure_refs")
-            exposure_matrix = np.column_stack([
-                np.asarray(feature_store.get(ref), dtype=float) for ref in definition.exposure_refs
-            ])
+            exposure_matrix, weights, groups, min_samples, deficiency, exposure_names = _neutralization_inputs(
+                definition, feature_store, row_space.n_rows,
+            )
             neutralized = neutralize(
                 values,
                 exposure_matrix,
                 transform_rows_by_date,
-                min_samples=int(definition.neutralization.get("min_samples", 3)),
-                rank_deficiency=str(definition.neutralization.get("rank_deficiency", "nan")),
+                min_samples=min_samples,
+                rank_deficiency=deficiency,
+                weights=weights,
+                groups=groups,
+                exposure_names=exposure_names,
             )
             values = neutralized.residual
-            exposure_report = {"status": "applied", "daily": list(neutralized.diagnostics)}
+            exposure_report = _build_exposure_report(
+                neutralized.diagnostics,
+                trade_dates=row_space.trade_dates,
+                exposure_names=exposure_names,
+                settings=definition.neutralization,
+            )
         daily_records: list[dict[str, object]] = []
         layer_records: list[dict[str, object]] = []
         metrics: list[FactorMetrics] = []
@@ -147,6 +329,8 @@ class FactorEvaluator:
             daily_rank_ic: list[float] = []
             daily_long_short: list[float] = []
             valid_dates = 0
+            previous_layer_members: dict[int, frozenset[int]] | None = None
+            previous_layer_date: str | None = None
             for date_id, rows in enumerate(rows_by_date):
                 mask = base_mask[rows] & np.isfinite(values[rows]) & np.isfinite(label[rows])
                 valid_rows = rows[mask]
@@ -162,6 +346,8 @@ class FactorEvaluator:
                 if len(valid_rows) < definition.evaluation.minimum_breadth:
                     record["missing_reason"] = "insufficient_breadth"
                     daily_records.append(record)
+                    previous_layer_members = None
+                    previous_layer_date = None
                     continue
                 factor_values = values[valid_rows]
                 label_values = label[valid_rows]
@@ -180,10 +366,26 @@ class FactorEvaluator:
                     record["rank_ic"] = rank_ic
                 order = _stable_descending_order(valid_rows, values, row_space)
                 buckets = np.array_split(order, definition.evaluation.quantiles)
+                current_layer_members = {
+                    bucket: frozenset(int(row_space.asset_id_by_row[row]) for row in bucket_rows)
+                    for bucket, bucket_rows in enumerate(buckets, start=1)
+                }
                 layer_values: list[float | None] = []
                 for bucket, bucket_rows in enumerate(buckets, start=1):
                     layer_return = _mean(label[bucket_rows].tolist()) if len(bucket_rows) else None
                     layer_values.append(layer_return)
+                    current_members = current_layer_members[bucket]
+                    previous_members = (
+                        previous_layer_members.get(bucket) if previous_layer_members is not None else None
+                    )
+                    retained_count = (
+                        len(current_members & previous_members)
+                        if previous_members is not None and current_members else None
+                    )
+                    membership_turnover = (
+                        float(1.0 - retained_count / len(current_members))
+                        if retained_count is not None and current_members else None
+                    )
                     layer_records.append({
                         "trade_date": row_space.trade_dates[date_id],
                         "horizon": int(horizon),
@@ -192,6 +394,10 @@ class FactorEvaluator:
                         "count": int(len(bucket_rows)),
                         "equal_weight_return": layer_return,
                         "forward_return": layer_return,
+                        "previous_trade_date": previous_layer_date,
+                        "previous_count": len(previous_members) if previous_members is not None else None,
+                        "retained_count": retained_count,
+                        "membership_turnover": membership_turnover,
                     })
                 if len(layer_values) >= 2 and layer_values[0] is not None and layer_values[-1] is not None:
                     long_short = float(layer_values[0] - layer_values[-1])
@@ -199,6 +405,8 @@ class FactorEvaluator:
                     record["long_short"] = long_short
                 record["layers"] = layer_values
                 daily_records.append(record)
+                previous_layer_members = current_layer_members
+                previous_layer_date = row_space.trade_dates[date_id]
             metrics.append(
                 FactorMetrics(
                     horizon=int(horizon),
@@ -217,6 +425,18 @@ class FactorEvaluator:
             )
         selected_objective = objective or QualificationObjective()
         classification, invalid_reasons = selected_objective.classify(tuple(metrics))
+        layer_analysis = build_layer_analysis(layer_records)
+        horizon_decay = build_horizon_decay(metrics, layer_analysis)
+        causality_payload = _causality_payload(
+            causality,
+            feature_store_sealed=feature_store.sealed,
+            label_store_sealed=label_store.sealed,
+        )
+        if classification == "Passed" and causality_payload["status"] != "passed":
+            classification = "Invalid"
+            invalid_reasons = tuple(
+                (*invalid_reasons, f"causality_{causality_payload['status']}")
+            )
         return FactorRunResult(
             run_contract=run_contract,
             factor_definition=definition,
@@ -224,15 +444,13 @@ class FactorEvaluator:
             daily_records=tuple(daily_records),
             layer_records=tuple(layer_records),
             factor_records=tuple(factor_records),
-            causality={
-                "status": "passed",
-                "feature_phase_sealed_before_label_phase": True,
-                "future_labels_visible_to_feature_store": False,
-            },
+            causality=causality_payload,
             exposure_report=exposure_report,
+            layer_analysis=layer_analysis,
+            horizon_decay=horizon_decay,
             classification=classification,
             invalid_reasons=invalid_reasons,
         )
 
 
-__all__ = ["FactorEvaluator"]
+__all__ = ["FactorEvaluator", "build_horizon_decay", "build_layer_analysis"]

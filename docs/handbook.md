@@ -58,8 +58,8 @@ main.py
 
 `run_mode` 支持：
 
-- `curve`：完整 panel 信号 -> TopN -> 组合净值。
-- `assess`：完整 panel 信号 -> 交易段评估。
+- `curve`：完整 panel 决策 -> TopN 信号组合或动态目标权重 -> 组合净值。
+- `assess`：完整 panel 决策 -> 实际成交驱动的交易段评估。
 - `single`：`build_single_signals` -> 单票净值和可选图表。
 
 结果统一返回 schema-v2 `backtest.result.RunResult`。读侧先按 `CurvePayload`、`AssessPayload`
@@ -109,12 +109,21 @@ class Strategy(BaseStrategy):
 
 执行模式合同：
 
-- `curve` / `assess` 必须同时提供 `compute_features(panel)` 和 `compute_signals(panel)`，返回
+- 普通信号策略在 `curve` / `assess` 都必须提供 `compute_features(panel)` 和 `compute_signals(panel)`，返回
   `FeatureBatch` 和 `SignalBatch`；loader 将两者编译进唯一的 `LoadedStrategyDescriptor.plan`，框架只读取该合同，
-  不回退到另一条信号路径。
+  不回退到另一条信号路径。动态 `target_weight` 是下述无 signal、无槽位的显式例外。
 - `single` 只提供 `build_single_signals(df)`，输出标准原始信号列。
 - `fixed_rebalance` 只读取声明式目标权重配置，不需要信号 hook；当前 V1 不调用策略
   `build_target_weights(context)`。
+- `portfolio_construction.mode=target_weight` 使用无槽位、无 signal 的动态 panel plan；标准 session 的
+  `portfolio.engine=target_weight` 已支持 `curve` 与 `assess`。它在收盘后以隔离的实际账户 context 计算绝对目标，
+  在下一官方交易日开盘按 T+1 执行，并输出目标、意图、成交、持仓和逐日账户。`assess` 从实际 fills、费用现金流
+  与窗口末实际持仓标记构建交易段摘要。只支持 `after_close` 决策、`next_open` 买卖、T+1、无风险覆盖；
+  `single`、择时/板块、`position_policy` 和 auxiliary/reference provider 均在 preflight 拒绝。共享 broker 的
+  动态结算和现金预算不自动改变旧引擎语义。严格开盘路径的无交易检查只使用开盘阶段可用性，不读取当日最终成交量；
+  日成交量参与率限制 `enable_volume_limit=1` 会被动态引擎拒绝。Web catalog 的动态参考策略只走同一 `curve`
+  session 合同，详情页额外展示目标/实际仓位、现金、偏离和订单受阻原因。接线范围与验证进度见
+  [动态目标仓位计划](architecture/DYNAMIC_TARGET_WEIGHT_REFACTOR_PLAN_2026-09-15.md)。
 - 三种模式之间没有 fallback、兼容别名或双轨开关。
 - 所有 panel 公式的 rolling / shift / pct_change 前按 `stock_code`, `trade_date` 稳定排序；
   使用 `stock_id_by_row` 或 grouped 操作保持股票内时间顺序。框架不再提供逐股 DataFrame adapter。
@@ -124,10 +133,12 @@ class Strategy(BaseStrategy):
 - `sort_spec` 所需列必须存在且可排序。
 - 策略只返回位置对齐的 raw bool 意图；finalization、预检、TopN 和交易状态机在框架内执行。
 
-当前活动清单为 75 个可加载 V1 源码所有者：73 个 panel、1 个 single、1 个 fixed-rebalance；其中
-27 个 panel 模块是 Web 目录独立拥有的策略副本，不代表新增 27 种算法。73 个 panel 模块
-全部经过完整流水线、输入顺序不变和 prefix causality 测试；只有 `feature_scope=stock` 额外执行单股
-特征隔离测试。`stock` 的 feature 阶段只生成股票内特征，`cross_section` 可以生成依赖完整 panel 的
+当前活动清单为 77 个直接定义的 V1 源码 owner：75 个 panel、1 个 single、1 个 fixed-rebalance；其中
+27 个 panel 模块是 Web 目录独立拥有的信号策略副本。Web catalog 另有 1 个动态目标仓位 adapter，
+它受控 re-export canonical reference，不在 direct-class inventory 中重复计数。73 个信号型 panel 模块
+全部经过完整流水线、输入顺序不变和 prefix causality 测试；两个动态目标仓位程序使用共享 feature 与
+专用 close-decision/next-open 账本合同。只有 `feature_scope=stock` 额外执行单股特征隔离测试。`stock` 的
+feature 阶段只生成股票内特征，`cross_section` 可以生成依赖完整 panel 的
 横截面状态；声明式市场源和框架 rank/aggregate/cross-section 输出仍由各自所有者生成。signal 阶段只组合已有列并返回
 raw bool 意图及排序分数。仓库不保留 `_add_features()`、`_add_market_source_features()` 兼容别名，
 也不允许信号阶段重跑特征或策略自行 finalization。
@@ -240,10 +251,10 @@ validation 时进入任务；coverage、性能、回测可复现性和研究治�
 
 ## 7. A 股交易语义
 
-- V1 静态支持 `legacy`、`slot`、`slot_broker`、`broker`、`fixed_rebalance` 五个 engine id；不可变
+- V1 支持 `legacy`、`slot`、`slot_broker`、`broker`、`fixed_rebalance`、`target_weight` 六个内置 engine id；不可变
   built-in registry 统一拥有 ID、惰性 factory 和通用 capability，`single` 不进入组合 engine，
-  `fixed_rebalance` 只支持 `curve`。
-- `legacy/slot/slot_broker` 共享 vectorized preset，但由 preset 显式选择 close/cash 记账和账本投影；`broker` 使用订单、成交和持仓账本；`fixed_rebalance` 消费目标权重 Decision。
+  `fixed_rebalance` 只支持 `curve`，`target_weight` 只支持受限的 `curve/assess`。
+- `legacy/slot/slot_broker` 共享 vectorized preset，但由 preset 显式选择 close/cash 记账和账本投影；`broker` 使用订单、成交和持仓账本；`fixed_rebalance` 消费配置目标权重 Decision；`target_weight` 消费策略程序生成的目标权重并使用共享 broker 账本。
 - `fixed_rebalance` 在每次目标权重调仓前也应用共享 `trade_constraints`：停牌/无量、涨跌停和启用的成交量参与率会阻止或缩减对应成交；当日仍按可用收盘价估值。
 - `fixed_rebalance` 的目标数量先按当日开盘价冻结，再按订单 phase 执行。`open -> close` 时开盘卖出资金可用于收盘买入；`close -> open` 时收盘卖出资金不能提前用于开盘买入。成交价只允许 `open`/`close`，`high`/`low` 会被拒绝，因为不能定义因果执行阶段。
 - engine 通过 `SegmentAssessmentSource` 或 `LedgerAssessmentSource` 显式提供 assess 输入，评估与净值底层不再读取 engine 名称。
@@ -424,7 +435,7 @@ Web 回测/维护进度、owner lease 和互斥记录持久化到本地 SQLite�
 `WEB_TASK_HEARTBEAT_SEC` 默认 5 秒，`WEB_TASK_LEASE_TIMEOUT_SEC` 默认 120 秒。线程/任务协调不隔离
 策略全局状态；不可信策略和跨主机共享协调必须由部署层独立进程、容器或外部服务承担。
 
-全部 27 个 checked-in Web 条目都由各自目录独立拥有 `config.ini` 和 `strategy.py`；
+全部 28 个 checked-in Web 条目都由各自目录独立拥有 `config.ini` 和 `strategy.py`；其中 27 个是信号策略，1 个是动态目标仓位参考策略。
 `strategy.module` 固定为目录内相对路径 `strategy.py`。catalog、源码 hash、策略描述、缓存身份和
 实际执行都解析到该目录文件，不接受 `strategy_library.*` dotted module。`/admin` 安装策略沿用同一
 目录所有权合同，重命名、覆盖或可恢复删除只作用于目标 Web 目录，不修改根策略库。
@@ -435,7 +446,7 @@ Web 回测/维护进度、owner lease 和互斥记录持久化到本地 SQLite�
 source 绑定，不存在快照发布器或 publication manifest。源码发生任何变化时，必须在同一变更中刷新
 对应描述的 `source.sha256`；这只是描述合同更新，不得借机修改策略公式、阈值、排序或交易时点。
 
-27 个活动 Web 策略使用与前端相同的 `_run_single -> execute_web_backtest -> V1 session` 链验证。
+27 个活动 Web 信号策略使用与前端相同的 `_run_single -> execute_web_backtest -> V1 session` 链验证；动态目标仓位参考策略按其独立的 curve-only 合同验证。
 2026-08-07 在本地 Parquet 有效窗口 `2026-01-01..2026-07-22` 的隔离复测结果为
 `21 completed / 0 failed / 0 config_failed`；`no_signal` 在该检查中是合法执行结果，但本次没有出现。
 
@@ -444,8 +455,10 @@ source 绑定，不存在快照发布器或 publication manifest。源码发生�
 因子 Web owner 位于 `web/factor_library/<name>/`，由目录内 `factor.py`、`config.ini`、描述文件和独立
 generation root 共同组成。`config.ini` 是因子 RunContract 的权威输入；`factor_runtime.config` 负责
 defaults、invalid 校验、canonical hash 和源码/config mismatch。catalog、detail、health 读取同一 loader
-并在身份不一致时 fail closed。当前只提供因子 catalog/detail/compare 的只读面，evaluate、管理 activate、
-PortfolioExperiment 和 `/api/factor-runs` 仍拒绝请求。
+并在身份不一致时 fail closed。当前只提供因子 catalog/detail/compare 的只读面；detail generation 固定后，
+`/api/factors/<name>/ic`、`/layers` 和 `/exposures` 可用可选 `generation` 参数读取同一版本的重型产物，
+`horizon_decay` 位于 detail/compare payload。evaluate、管理 activate、PortfolioExperiment 和
+`/api/factor-runs` 仍拒绝请求。
 
 M5 是当前示例：股票池只接受 `300`、`301`、`688` 前缀，排除 `600` 等主板代码；generation
 `m5-example-v5` 的状态为 `healthy`、classification 为 `Diagnostic`，不能解读为真实绩效证据。

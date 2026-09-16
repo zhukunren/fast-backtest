@@ -1,9 +1,11 @@
 """Concise builders for schema-v2 run-result tests."""
 from __future__ import annotations
 
+from dataclasses import fields
+
 import pandas as pd
 
-from backtest.decisions import SignalDecisionArtifacts
+from backtest.decisions import SignalDecisionArtifacts, TargetWeightProgramArtifacts
 from backtest.result import (
     RUN_RESULT_SCHEMA_VERSION,
     AssessPayload,
@@ -16,6 +18,7 @@ from backtest.result import (
     RunRequestSummary,
     RunResult,
     SinglePayload,
+    TargetWeightExecutionArtifacts,
     VectorizedExecutionArtifacts,
     compute_curve_metrics,
 )
@@ -73,7 +76,7 @@ def curve_result(
     *,
     equity_curve: pd.DataFrame | None = None,
     engine_id: str = "legacy",
-    decision_artifacts: SignalDecisionArtifacts | None = None,
+    decision_artifacts: SignalDecisionArtifacts | TargetWeightProgramArtifacts | None = None,
     execution=None,
     metrics: CurveMetrics | None = None,
     signal_stock_count: int = 0,
@@ -106,16 +109,32 @@ def curve_result(
     )
 
 
+def target_weight_execution(
+    *,
+    targets_df: pd.DataFrame,
+    intents_df: pd.DataFrame,
+    positions_df: pd.DataFrame,
+    **kwargs,
+) -> TargetWeightExecutionArtifacts:
+    ledger = ledger_execution(**kwargs)
+    return TargetWeightExecutionArtifacts(
+        **{item.name: getattr(ledger, item.name) for item in fields(ledger)},
+        targets_df=targets_df,
+        intents_df=intents_df,
+        positions_df=positions_df,
+    )
+
+
 def assess_result(
     *,
     summary_df: pd.DataFrame | None = None,
     engine_id: str = "legacy",
-    decision_artifacts: SignalDecisionArtifacts | None = None,
+    decision_artifacts: SignalDecisionArtifacts | TargetWeightProgramArtifacts | None = None,
     execution=None,
     signal_stock_count: int = 0,
     run_id: str = "test-run",
 ) -> RunResult:
-    signals = decision_artifacts if decision_artifacts is not None else SignalDecisionArtifacts()
+    artifacts = decision_artifacts if decision_artifacts is not None else SignalDecisionArtifacts()
     return RunResult(
         schema_version=RUN_RESULT_SCHEMA_VERSION,
         identity=RunIdentity(run_id=run_id),
@@ -129,7 +148,7 @@ def assess_result(
         payload=AssessPayload(
             engine_id=engine_id,
             summary_df=summary_df,
-            decision_artifacts=signals,
+            decision_artifacts=artifacts,
             execution=execution,
         ),
         diagnostics=RunDiagnostics(values={}),
@@ -162,5 +181,6 @@ __all__ = [
     "ledger_execution",
     "signal_artifacts",
     "single_result",
+    "target_weight_execution",
     "vectorized_execution",
 ]

@@ -40,20 +40,12 @@ def _date_row_ranges(panel: PricePanel, workers: int) -> list[np.ndarray]:
     boundaries.append(date_count)
     rows: list[np.ndarray] = []
     for index in range(actual):
-        chunks = [
-            panel.index.date_rows(date_id)
-            for date_id in range(boundaries[index], boundaries[index + 1])
-        ]
+        chunks = [panel.index.date_rows(date_id) for date_id in range(boundaries[index], boundaries[index + 1])]
         rows.append(np.concatenate(chunks).astype(np.int64, copy=False))
     return rows
 
 
-def _invoke_signal_kernel(
-    panel: PricePanel,
-    store: ColumnStore,
-    kernel: object,
-    rows: np.ndarray,
-) -> tuple[np.ndarray, np.ndarray, dict[str, np.ndarray]]:
+def _invoke_signal_kernel(panel: PricePanel, store: ColumnStore, kernel: object, rows: np.ndarray) -> tuple[np.ndarray, np.ndarray, dict[str, np.ndarray]]:
     panel_view = PanelView(panel, store, rows)
     execute = getattr(kernel, "execute", None)
     result = execute(panel_view) if callable(execute) else kernel(panel_view)  # type: ignore[operator]
@@ -138,10 +130,7 @@ class DecisionProgramExecutor:
 
     def _has_explicit_stock_kernel(self) -> bool:
         plan = getattr(self.descriptor, "plan", None)
-        return bool(
-            getattr(plan, "feature_kernel", None) is not None
-            and callable(getattr(plan.feature_kernel, "execute", None))
-        )
+        return bool(getattr(plan, "feature_kernel", None) is not None and callable(getattr(plan.feature_kernel, "execute", None)))
 
     def _compute_stock_kernel_features(self, panel: PricePanel) -> ColumnStore:
         """Run an explicitly stock-local kernel once per complete stock history."""
@@ -282,9 +271,7 @@ class DecisionProgramExecutor:
         refs_by_name = {
             node.output.name: node.output for node in feature_plan.nodes
         }
-        refs_by_name.update(
-            {alias.name: alias for alias in getattr(feature_plan, "aliases", {})}
-        )
+        refs_by_name.update({alias.name: alias for alias in getattr(feature_plan, "aliases", {})})
         unknown = sorted(
             set(boundary_names).difference(refs_by_name),
             key=str.casefold,
@@ -351,18 +338,12 @@ class DecisionProgramExecutor:
         )
         return store
 
-    def execute_signal_stage(
-        self,
-        panel: PricePanel,
-        store: ColumnStore,
-    ) -> DecisionProgramExecutionResult:
-        """Apply full-panel stages and generate raw signals from features."""
+    def apply_market_stages(self, panel: PricePanel, store: ColumnStore) -> None:
+        """Apply causal market and cross-section features for either decision kind."""
         if panel is None:
             raise DataValidationError("decision program execution requires a sealed PricePanel")
         if store is None:
             raise DataValidationError("decision program signal stage requires a ColumnStore")
-        feature_names = store.names
-        panel_view = PanelView(panel, store)
         cross_section_started = time.perf_counter()
 
         if bool(getattr(self.spec, "use_market_features", False)):
@@ -410,6 +391,13 @@ class DecisionProgramExecutor:
                 started=cross_section_started,
             )
 
+    def execute_signal_stage(self, panel: PricePanel, store: ColumnStore) -> DecisionProgramExecutionResult:
+        """Apply full-panel stages and generate raw signals from features."""
+        if panel is None or store is None:
+            self.apply_market_stages(panel, store)
+        feature_names = store.names
+        panel_view = PanelView(panel, store)
+        self.apply_market_stages(panel, store)
         started = time.perf_counter()
         signal_kernel = getattr(self.descriptor.plan, "signal_kernel", None)
         if signal_kernel is not None:
@@ -438,10 +426,7 @@ class DecisionProgramExecutor:
                 ]
                 results = [future.result() for future in futures]
             else:
-                results = [
-                    _invoke_signal_kernel(panel, store, signal_kernel, block)
-                    for block in rows
-                ]
+                results = [_invoke_signal_kernel(panel, store, signal_kernel, block) for block in rows]
             buy_raw = np.empty(panel.row_count, dtype=bool)
             sell_raw = np.empty(panel.row_count, dtype=bool)
             coverage = np.zeros(panel.row_count, dtype=bool)

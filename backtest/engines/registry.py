@@ -1,4 +1,4 @@
-"""Immutable registry for the five built-in V1 portfolio engines."""
+"""Immutable registry for the built-in V1 portfolio engines."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -6,14 +6,14 @@ import re
 from types import MappingProxyType
 from typing import Callable, Iterable, Literal, Mapping, cast
 
-from core.enums import EngineId
+from core.enums import EngineId, normalize_portfolio_engine
 from core.exceptions import DataValidationError
-from core.portfolio_engine import normalize_portfolio_engine
 
 from .contracts import PortfolioEngine
 
 
 DecisionKind = Literal["signal", "target_weight"]
+DecisionSource = Literal["config", "strategy"]
 EngineFactory = Callable[[], PortfolioEngine]
 
 _SUPPORTED_MODES = frozenset({"curve", "assess"})
@@ -30,6 +30,7 @@ class EngineRegistration:
     decision_kind: DecisionKind
     execution_kinds: frozenset[str]
     requires_strategy: bool
+    decision_source: DecisionSource
 
     def __post_init__(self) -> None:
         normalized = normalize_portfolio_engine(self.engine_id)
@@ -45,14 +46,24 @@ class EngineRegistration:
             raise ValueError(f"engine {self.engine_id!r} has invalid supported modes")
         if self.decision_kind not in {"signal", "target_weight"}:
             raise ValueError(f"engine {self.engine_id!r} has an invalid decision kind")
+        if self.decision_source not in {"config", "strategy"}:
+            raise ValueError(f"engine {self.engine_id!r} has an invalid decision source")
         if not self.execution_kinds or not self.execution_kinds <= _EXECUTION_KINDS:
             raise ValueError(f"engine {self.engine_id!r} has invalid execution kinds")
         if not isinstance(self.requires_strategy, bool):
             raise ValueError(f"engine {self.engine_id!r} has an invalid requires_strategy flag")
+        if self.requires_strategy != (self.decision_source == "strategy"):
+            raise ValueError(f"engine {self.engine_id!r} has inconsistent capabilities")
         if self.decision_kind == "target_weight":
-            if self.requires_strategy or self.supported_modes != frozenset({"curve"}):
+            expected_modes = (
+                frozenset({"curve", "assess"})
+                if self.decision_source == "strategy"
+                else frozenset({"curve"})
+            )
+            if self.supported_modes != expected_modes:
                 raise ValueError(f"target-weight engine {self.engine_id!r} has inconsistent capabilities")
-            if self.execution_kinds != frozenset({"rebalance"}):
+            expected_execution = "rebalance" if self.decision_source == "config" else "ledger"
+            if self.execution_kinds != frozenset({expected_execution}):
                 raise ValueError(f"target-weight engine {self.engine_id!r} has inconsistent execution kinds")
         elif not self.requires_strategy or "rebalance" in self.execution_kinds:
             raise ValueError(f"signal engine {self.engine_id!r} has inconsistent capabilities")
@@ -88,6 +99,12 @@ def compose_fixed_rebalance_preset() -> PortfolioEngine:
     return cast(PortfolioEngine, FixedRebalancePreset())
 
 
+def compose_target_weight_preset() -> PortfolioEngine:
+    from .target_weight import TargetWeightPreset
+
+    return cast(PortfolioEngine, TargetWeightPreset())
+
+
 def build_engine_registry(
     registrations: Iterable[EngineRegistration],
 ) -> Mapping[str, EngineRegistration]:
@@ -112,6 +129,7 @@ _REGISTRATIONS = (
         decision_kind="signal",
         execution_kinds=frozenset({"vectorized"}),
         requires_strategy=True,
+        decision_source="strategy",
     ),
     EngineRegistration(
         engine_id=EngineId.SLOT.value,
@@ -121,6 +139,7 @@ _REGISTRATIONS = (
         decision_kind="signal",
         execution_kinds=frozenset({"vectorized"}),
         requires_strategy=True,
+        decision_source="strategy",
     ),
     EngineRegistration(
         engine_id=EngineId.SLOT_BROKER.value,
@@ -130,6 +149,7 @@ _REGISTRATIONS = (
         decision_kind="signal",
         execution_kinds=frozenset({"ledger"}),
         requires_strategy=True,
+        decision_source="strategy",
     ),
     EngineRegistration(
         engine_id=EngineId.BROKER.value,
@@ -139,6 +159,7 @@ _REGISTRATIONS = (
         decision_kind="signal",
         execution_kinds=frozenset({"ledger"}),
         requires_strategy=True,
+        decision_source="strategy",
     ),
     EngineRegistration(
         engine_id=EngineId.FIXED_REBALANCE.value,
@@ -148,6 +169,17 @@ _REGISTRATIONS = (
         decision_kind="target_weight",
         execution_kinds=frozenset({"rebalance"}),
         requires_strategy=False,
+        decision_source="config",
+    ),
+    EngineRegistration(
+        engine_id=EngineId.TARGET_WEIGHT.value,
+        api_version=1,
+        factory=compose_target_weight_preset,
+        supported_modes=frozenset({"curve", "assess"}),
+        decision_kind="target_weight",
+        execution_kinds=frozenset({"ledger"}),
+        requires_strategy=True,
+        decision_source="strategy",
     ),
 )
 
@@ -179,6 +211,7 @@ __all__ = [
     "ENGINE_IDS",
     "ENGINE_REGISTRY",
     "DecisionKind",
+    "DecisionSource",
     "EngineFactory",
     "EngineRegistration",
     "build_engine_registry",
@@ -188,5 +221,6 @@ __all__ = [
     "compose_legacy_preset",
     "compose_slot_broker_preset",
     "compose_slot_preset",
+    "compose_target_weight_preset",
     "engine_registration",
 ]

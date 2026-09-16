@@ -18,6 +18,17 @@ import {
 beforeEach(() => vi.clearAllMocks())
 
 describe('factor API endpoints', () => {
+  it('pins lazy resources to the selected generation', () => {
+    fetchFactorDailyIc('alpha', 'generation 1')
+    fetchFactorLayers('alpha', 'generation 1')
+    fetchFactorExposures('alpha', 'generation 1')
+    expect(http.getJson.mock.calls.map(call => call[0])).toEqual([
+      '/api/factors/alpha/ic?generation=generation%201',
+      '/api/factors/alpha/layers?generation=generation%201',
+      '/api/factors/alpha/exposures?generation=generation%201',
+    ])
+  })
+
   it('keeps factor detail resources on separate endpoints', () => {
     fetchFactorCatalog()
     fetchFactorDetail('alpha beta')

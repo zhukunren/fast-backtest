@@ -291,3 +291,87 @@ def test_log_strategy_contract_warns_when_risk_thresholds_out_of_order(monkeypat
             "contract-abc123",
         ),
     )
+
+
+@pytest.mark.parametrize(("engine_id", "run_mode", "supports_dynamic"), [
+    (None, None, False),
+    ("target_weight", None, False),
+    ("target_weight", "curve", True),
+    ("target_weight", "assess", True),
+    ("target_weight", "single", False),
+    ("legacy", "curve", False),
+    ("broker", "curve", False),
+    ("fixed_rebalance", "curve", False),
+])
+def test_runtime_capabilities_follow_registered_decision_source_and_mode(
+    engine_id, run_mode, supports_dynamic,
+) -> None:
+    runtime = bootstrap_module.RuntimeEnvironment.standard_v1(
+        panel_source="parquet", portfolio_engine=engine_id, run_mode=run_mode,
+    )
+    assert ("target_weight_decision" in runtime.supported_capabilities) is supports_dynamic
+    assert ("portfolio_construction" in runtime.supported_capabilities) is supports_dynamic
+    assert "cross_section_transforms" in runtime.supported_capabilities
+
+
+def _dynamic_strategy_context(*, engine_id="target_weight", run_mode="curve"):
+    from strategies.api import BaseStrategy, FeatureBatch, LoadedStrategyDescriptor
+
+    class DynamicStrategy(BaseStrategy):
+        STRATEGY_META = {
+            "strategy_contract_version": "2.0",
+            "execution_mode": "panel",
+            "portfolio_construction": {"mode": "target_weight"},
+        }
+        TARGET_WEIGHT_INPUT_FIELDS = ("close",)
+
+        def compute_features(self, panel):
+            return FeatureBatch(columns={})
+
+        def build_target_weights(self, context):
+            return None
+
+    strategy = DynamicStrategy()
+    descriptor = LoadedStrategyDescriptor.build(module_path="tests.dynamic_bootstrap", strategy=strategy)
+    ctx = _make_ctx()
+    ctx.cfg.panel = SimpleNamespace(source="parquet")
+    ctx.cfg.portfolio = SimpleNamespace(engine=engine_id)
+    ctx.cfg.run.run_mode = run_mode
+    ctx.strategy_descriptor = descriptor
+    return ctx, strategy
+
+
+def test_bootstrap_accepts_dynamic_strategy_on_registered_target_weight_route():
+    ctx, strategy = _dynamic_strategy_context()
+
+    spec, risk = bootstrap_module.RuntimeBootstrapService().log_strategy_contract(ctx, strategy)
+
+    assert spec is ctx.strategy_descriptor.spec
+    assert risk is ctx.strategy_descriptor.risk_control
+    assert ctx.strategy_runtime_requirements.ready
+    assert "target_weight_decision" in ctx.strategy_runtime_requirements.required_runtime_capabilities
+
+
+@pytest.mark.parametrize(("engine_id", "run_mode", "message"), [
+    ("legacy", "curve", "decision kind does not match"),
+    ("broker", "curve", "decision kind does not match"),
+    ("fixed_rebalance", "curve", "decision kind does not match"),
+    ("target_weight", "single", "does not support single"),
+    ("legacy", "single", "does not support single"),
+])
+def test_bootstrap_rejects_dynamic_strategy_on_incompatible_route(engine_id, run_mode, message):
+    ctx, strategy = _dynamic_strategy_context(engine_id=engine_id, run_mode=run_mode)
+
+    with pytest.raises(ValueError, match=message):
+        bootstrap_module.RuntimeBootstrapService().log_strategy_contract(ctx, strategy)
+
+
+def test_bootstrap_rejects_signal_strategy_on_dynamic_engine():
+    ctx = _make_ctx()
+    ctx.cfg.portfolio = SimpleNamespace(engine="target_weight")
+    ctx.cfg.run.run_mode = "curve"
+    strategy = object()
+    ctx.strategy_descriptor = SimpleNamespace(strategy=strategy, spec=object(), risk_control=object())
+
+    with pytest.raises(ValueError, match="decision kind does not match"):
+        bootstrap_module.RuntimeBootstrapService().log_strategy_contract(ctx, strategy)

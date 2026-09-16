@@ -1,12 +1,16 @@
 """Enhanced factor authoring tools for researchers."""
 from __future__ import annotations
 
+import ast
 import json
 from collections.abc import Mapping
-import importlib.util
 from pathlib import Path
 import re
+import tempfile
 from typing import Any
+
+from quant_runtime.features import FeatureGraph
+from quant_runtime.planning import FeatureCompiler
 
 from .authoring import (
     AuthoringCheck,
@@ -14,6 +18,8 @@ from .authoring import (
     invoke_factor_factory,
     load_factor_factory,
 )
+from .config import bind_factor_definition, load_factor_config, resolve_factor_config_path
+from .contracts import FactorDefinition
 
 
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,79}$")
@@ -66,54 +72,120 @@ def _definition_config(definition: Any, output_name: str) -> str:
     )
 
 
-def _load_generated_definition(path: Path, module_name: str) -> Any:
-    spec = importlib.util.spec_from_file_location(module_name, path)
-    if spec is None or spec.loader is None:
-        raise ImportError(f"cannot create module spec for generated factor: {path}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    factory = getattr(module, "FACTOR_FACTORY", None) or getattr(module, "build_factor", None)
-    if not callable(factory):
-        raise TypeError("generated factor must expose FACTOR_FACTORY or build_factor")
+def _load_generated_definition(path: Path) -> FactorDefinition:
+    factory, _, _ = load_factor_factory(str(path.resolve()), repo_root=path.parent)
     result = factory()
     if not isinstance(result, tuple) or len(result) != 2:
         raise TypeError("generated factor factory must return (FeatureGraph, FactorDefinition)")
-    return result[1]
+    graph, definition = result
+    if not isinstance(graph, FeatureGraph) or not isinstance(definition, FactorDefinition):
+        raise TypeError("generated factor factory must return (FeatureGraph, FactorDefinition)")
+    FeatureCompiler().compile(graph)
+    if definition.primary not in {node.output for node in graph.nodes}:
+        raise ValueError("FactorDefinition.primary is not a graph output")
+    return definition
 
 
-def _fallback_config(output_name: str) -> str:
-    """Keep scaffolding useful for syntax-only templates without a runtime factory."""
-    return (
-        "[factor]\n"
-        f"name = {output_name}\n"
-        f"title = {output_name}\n"
-        "family = custom\n"
-        f"source_file = {output_name}.py\n"
-        "feature =\n"
-        "universe_mode = static_snapshot\n"
-        "universe_prefixes =\n"
-        "universe_label = 静态股票快照\n"
-        "read_lookback = 0\n"
-        "label_tail = 1\n"
-        "observation_time = close\n"
-        "decision_time = next_open\n"
-        "label_price = close\n"
-        "horizons = 1\n"
-        "quantiles = 5\n"
-        "minimum_breadth = 2\n"
-        "direction = 1\n"
-        "preprocessing =\n"
-        "neutralization =\n"
-        "tie_policy = average_rank_stable_bucket\n"
-        "availability_fields =\n"
-        "missing_value_policy = drop\n"
-        "benchmark =\n"
-        "exact_horizon_policy = calendar_exact\n"
-        "missing_horizon_policy = nan\n"
-        "objective_horizon =\n"
-        "qualification_thresholds = {}\n"
-        "qualification_comparison = strict\n"
-    )
+def _load_configured_factor(module: str, repo_root: Path):
+    graph, path, definition = invoke_factor_factory(module, repo_root=repo_root)
+    plan = FeatureCompiler().compile(graph)
+    if definition.primary not in {node.output for node in graph.nodes}:
+        raise ValueError("FactorDefinition.primary is not a graph output")
+    config = load_factor_config(resolve_factor_config_path(path), expected_name=definition.name)
+    if config.source_file != path.name:
+        raise ValueError("config source_file does not match factor source")
+    return graph, bind_factor_definition(definition, config), plan
+
+
+def _normalize_overrides(overrides: Mapping[str, Any]) -> dict[str, Any]:
+    unknown = sorted(set(overrides) - {"periods", "direction", "horizons"}, key=str.casefold)
+    if unknown:
+        raise ValueError(f"unknown template overrides: {unknown}")
+    normalized = dict(overrides)
+    if "periods" in normalized:
+        periods = normalized["periods"]
+        if type(periods) is not int or periods <= 0:
+            raise ValueError("periods must be a positive integer")
+    if "direction" in normalized:
+        direction = normalized["direction"]
+        if type(direction) is not int or direction not in {-1, 1}:
+            raise ValueError("direction must be -1 or 1")
+    if "horizons" in normalized:
+        horizons = normalized["horizons"]
+        if not isinstance(horizons, (list, tuple)) or not horizons:
+            raise ValueError("horizons must be a non-empty sequence of positive integers")
+        if any(type(value) is not int or value <= 0 for value in horizons):
+            raise ValueError("horizons must contain positive integers")
+        normalized["horizons"] = tuple(sorted(set(horizons)))
+    return normalized
+
+
+def _render_template(source: str, output_name: str, overrides: Mapping[str, Any]) -> str:
+    """Edit AST-selected expressions while preserving template comments and formatting."""
+    tree = ast.parse(source)
+    replacements: list[tuple[ast.AST, str]] = []
+    assignments = {
+        target.id: node.value
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    }
+    if "FACTOR_NAME" in assignments:
+        replacements.append((assignments["FACTOR_NAME"], json.dumps(output_name)))
+    if "periods" in overrides:
+        if "FACTOR_PERIODS" not in assignments:
+            raise ValueError("template does not declare a FACTOR_PERIODS override")
+        replacements.append((assignments["FACTOR_PERIODS"], repr(overrides["periods"])))
+
+    definitions = [
+        node for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "FactorDefinition"
+    ]
+    if len(definitions) != 1:
+        raise ValueError("template must declare exactly one FactorDefinition")
+    keywords = {keyword.arg: keyword.value for keyword in definitions[0].keywords}
+    if "name" not in keywords:
+        raise ValueError("template FactorDefinition must declare name")
+    if not isinstance(keywords["name"], ast.Name) or keywords["name"].id != "FACTOR_NAME":
+        replacements.append((keywords["name"], json.dumps(output_name)))
+    if "direction" in overrides:
+        if "direction" not in keywords:
+            raise ValueError("template FactorDefinition must declare direction to override it")
+        replacements.append((keywords["direction"], repr(overrides["direction"])))
+    if "horizons" in overrides:
+        horizons = overrides["horizons"]
+        evaluation = keywords.get("evaluation")
+        if not isinstance(evaluation, ast.Call):
+            raise ValueError("template must declare an evaluation spec to override horizons")
+        evaluation_keywords = {keyword.arg: keyword.value for keyword in evaluation.keywords}
+        if "horizons" not in evaluation_keywords:
+            raise ValueError("template evaluation must declare horizons")
+        replacements.append((evaluation_keywords["horizons"], repr(horizons)))
+        if "label_tail" in keywords:
+            replacements.append((keywords["label_tail"], repr(max(horizons))))
+        objective = keywords.get("objective_horizon")
+        if objective is not None and ast.literal_eval(objective) not in (*horizons, None):
+            replacements.append((objective, repr(horizons[0])))
+
+    # AST columns are UTF-8 byte offsets, including in templates with Chinese text.
+    encoded = source.encode("utf-8")
+    offsets = [0]
+    for line in encoded.splitlines(keepends=True):
+        offsets.append(offsets[-1] + len(line))
+    edits = [
+        (
+            offsets[node.lineno - 1] + node.col_offset,
+            offsets[node.end_lineno - 1] + node.end_col_offset,
+            replacement.encode("utf-8"),
+        )
+        for node, replacement in replacements
+    ]
+    for start, end, replacement in sorted(edits, reverse=True):
+        encoded = encoded[:start] + replacement + encoded[end:]
+    return encoded.decode("utf-8")
 
 
 def list_templates(repo_root: Path) -> list[dict[str, Any]]:
@@ -127,14 +199,13 @@ def list_templates(repo_root: Path) -> list[dict[str, Any]]:
         return []
 
     templates = []
-    for path in sorted(templates_dir.glob("*.py")):
+    for path in sorted(templates_dir.glob("*.py"), key=lambda path: path.name.casefold()):
         if path.name.startswith("_") or path.name == "__init__.py":
             continue
 
         try:
             module = f"factor_library.templates.{path.stem}"
-            factory, _, imported = load_factor_factory(module, repo_root=repo_root)
-            graph, definition = factory()
+            definition = _load_generated_definition(path)
 
             templates.append({
                 "name": path.stem,
@@ -184,67 +255,42 @@ def scaffold_from_template(
         return {"status": "error", "message": f"Template not found: {template_name}"}
 
     output_path = repo_root / "factor_library" / "generated" / f"{output_name}.py"
-    if output_path.exists():
-        return {"status": "error", "message": f"Output file already exists: {output_path}"}
-
-    # Read template
-    source = template_path.read_text(encoding="utf-8")
-
-    # Apply basic overrides
-    overrides = overrides or {}
-
-    # Rename both constant-based and direct FactorDefinition declarations.
-    source = re.sub(
-        rf"(FACTOR_NAME\s*=\s*[\"']){re.escape(template_name)}([\"'])",
-        rf"\g<1>{output_name}\g<2>",
-        source,
-    )
-    source = re.sub(
-        rf"(name\s*=\s*[\"']){re.escape(template_name)}([\"'])",
-        rf"\g<1>{output_name}\g<2>",
-        source,
-    )
-
-    # Apply parameter overrides if provided
-    if "periods" in overrides:
-        source = source.replace(
-            'params={"periods": 20}',
-            f'params={{"periods": {overrides["periods"]}}}'
-        )
-
-    if "direction" in overrides:
-        source = source.replace(
-            "direction=1,",
-            f"direction={overrides['direction']},"
-        )
-
-    if "horizons" in overrides:
-        horizons_str = ", ".join(str(h) for h in overrides["horizons"])
-        source = source.replace(
-            "horizons=(1, 5, 10, 20)",
-            f"horizons=({horizons_str})"
-        )
-
-    # Ensure output directory exists
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    package_root = repo_root / "factor_library"
-    package_root.mkdir(parents=True, exist_ok=True)
-    for init_path in (package_root / "__init__.py", output_path.parent / "__init__.py"):
-        if not init_path.exists():
-            init_path.write_text("\"\"\"Factor library package.\"\"\"\n", encoding="utf-8")
-
-    # Write new factor
-    output_path.write_text(source, encoding="utf-8")
     config_path = output_path.with_suffix(".config.ini")
-
+    for path in (output_path, config_path):
+        if path.exists():
+            return {"status": "error", "message": f"Output file already exists: {path}"}
     try:
-        definition = _load_generated_definition(
-            output_path,
-            f"_factor_generated_{output_name}",
+        source = _render_template(
+            template_path.read_text(encoding="utf-8"),
+            output_name,
+            _normalize_overrides(overrides or {}),
         )
-        config_path.write_text(_definition_config(definition, output_name), encoding="utf-8")
-    except Exception:
-        config_path.write_text(_fallback_config(output_name), encoding="utf-8")
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".scaffold-", dir=output_path.parent) as temporary:
+            staged_path = Path(temporary) / output_path.name
+            staged_path.write_text(source, encoding="utf-8")
+            check = check_factor_source(str(staged_path.resolve()), repo_root=repo_root)
+            if not check.valid:
+                raise ValueError("; ".join(check.diagnostics))
+            definition = _load_generated_definition(staged_path)
+            config_source = _definition_config(definition, output_name)
+            staged_config = staged_path.with_suffix(".config.ini")
+            staged_config.write_text(config_source, encoding="utf-8")
+            config = load_factor_config(staged_config, expected_name=output_name)
+            bind_factor_definition(definition, config)
+        for init_path in (output_path.parent.parent / "__init__.py", output_path.parent / "__init__.py"):
+            if not init_path.exists():
+                init_path.write_text('"""Factor library package."""\n', encoding="utf-8")
+        with output_path.open("x", encoding="utf-8") as output_file:
+            output_file.write(source)
+        try:
+            with config_path.open("x", encoding="utf-8") as config_file:
+                config_file.write(config_source)
+        except OSError:
+            output_path.unlink()
+            raise
+    except Exception as exc:
+        return {"status": "error", "message": f"Failed to scaffold {template_name}: {exc}"}
 
     return {
         "status": "success",
@@ -277,7 +323,7 @@ def validate_factor_suite(
             if check.valid:
                 # Try to load and invoke
                 try:
-                    _, _, definition = invoke_factor_factory(module, repo_root=repo_root)
+                    _, definition, _ = _load_configured_factor(module, repo_root)
                     results.append({
                         "module": module,
                         "status": "valid",
@@ -327,7 +373,10 @@ def compare_factor_definitions(
 
     for module in modules:
         try:
-            _, _, definition = invoke_factor_factory(module, repo_root=repo_root)
+            check = check_factor_source(module, repo_root=repo_root)
+            if not check.valid:
+                raise ValueError("; ".join(check.diagnostics))
+            graph, definition, plan = _load_configured_factor(module, repo_root)
             factors.append({
                 "module": module,
                 "name": definition.name,
@@ -339,6 +388,14 @@ def compare_factor_definitions(
                 "universe_prefixes": list(definition.universe_prefixes),
                 "has_neutralization": bool(definition.neutralization),
                 "exposure_count": len(definition.exposure_refs),
+                "feature": definition.feature,
+                "read_lookback": definition.read_lookback,
+                "label_tail": definition.label_tail,
+                "objective_horizon": definition.objective_horizon,
+                "feature_graph_hash": plan.graph_hash,
+                "node_parameters": {
+                    node.node_id: _plain(node.params) for node in graph.canonical_topological_nodes()
+                },
             })
         except Exception as exc:
             factors.append({
@@ -348,13 +405,22 @@ def compare_factor_definitions(
 
     # Find differences
     if len(factors) > 1:
-        keys = ["direction", "horizons", "quantiles", "preprocessing", "universe_prefixes"]
+        keys = [
+            "direction", "horizons", "quantiles", "preprocessing", "universe_prefixes",
+            "feature", "read_lookback", "label_tail", "objective_horizon", "node_parameters",
+            "feature_graph_hash",
+        ]
         differences = {}
+        valid_factors = [factor for factor in factors if "name" in factor]
+        unique_names = len({factor["name"] for factor in valid_factors}) == len(valid_factors)
 
         for key in keys:
             values = [f.get(key) for f in factors if key in f]
             if len(set(str(v) for v in values)) > 1:
-                differences[key] = {f["name"]: f.get(key) for f in factors if "name" in f}
+                differences[key] = {
+                    factor["name"] if unique_names else factor["module"]: factor.get(key)
+                    for factor in valid_factors
+                }
     else:
         differences = {}
 

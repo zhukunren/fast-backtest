@@ -482,6 +482,83 @@ describe('StrategyDetailPage', () => {
     wrapper.unmount()
   })
 
+  it('shows dynamic targets separately from actual holdings without slot controls', async () => {
+    libraryApi.fetchLibraryHoldingsSummary.mockResolvedValueOnce({
+      view: 'summary',
+      dates: ['2025-01-06'],
+      summary_by_date: {
+        '2025-01-06': { asset: 10_000, cash: 7_100, position_value: 2_900, holding_count: 1 },
+      },
+      latest_date: '2025-01-06',
+      latest_holdings_preview: [{ slot: '组合', code: '000001.SZ', shares: 290, holding_value: 2_900 }],
+      summary: {
+        date_count: 1,
+        populated_date_count: 1,
+        holding_row_count: 1,
+        latest_holding_count: 1,
+      },
+    })
+    libraryApi.fetchLibraryHoldingsHistory.mockResolvedValueOnce({
+      portfolio_mode: 'target_weight',
+      dates: ['2025-01-06'],
+      holdings_by_date: {
+        '2025-01-06': [{ slot: '组合', code: '000001.SZ', shares: 290, holding_value: 2_900 }],
+      },
+      summary_by_date: {
+        '2025-01-06': { asset: 10_000, cash: 7_100, position_value: 2_900, holding_count: 1 },
+      },
+      dynamic_portfolio: {
+        schema_version: 1,
+        snapshots_by_date: {
+          '2025-01-06': {
+            target_id: 'target_1',
+            decision_date: '2025-01-03',
+            execution_date: '2025-01-06',
+            rows: [{
+              stock_code: '000001.SZ',
+              target_weight: 0.3,
+              actual_weight: 0.29,
+              weight_deviation: -0.01,
+              actual_qty: 290,
+              actual_value: 2_900,
+              close: 10,
+            }],
+            cash: {
+              target_weight: 0.7,
+              actual_weight: 0.71,
+              weight_deviation: 0.01,
+              actual_value: 7_100,
+            },
+            deviation: {
+              absolute_weight: 0.02,
+              reasons: [{
+                stock_code: '000001.SZ',
+                side: 'buy',
+                status: 'skipped',
+                reason: 'cash_buffer',
+                remaining_qty: 100,
+              }],
+            },
+          },
+        },
+      },
+    })
+
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.get('.detail-view-mode-button[aria-label="研究模式"]').trigger('click')
+    await wrapper.get('.research-main-tab[href="#holdings"]').trigger('click')
+    await flushPromises()
+
+    const panel = wrapper.get('.dynamic-target-portfolio')
+    expect(panel.text()).toContain('目标与实际仓位')
+    expect(panel.text()).toContain('目标 target_1')
+    expect(panel.text()).toContain('000001.SZ · buy · skipped · cash_buffer · 剩余 100 股')
+    expect(wrapper.text()).not.toContain('按槽位汇总')
+    expect(wrapper.find('[aria-label="筛选持仓槽位"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('shows only investor-facing buy and sell conditions', async () => {
     libraryApi.fetchLibraryDetail.mockResolvedValueOnce({
       ...detail,

@@ -87,6 +87,8 @@ _EXPORTS = {
     "TargetWeightFunction": ("strategies.protocol", "TargetWeightFunction"),
     "TargetWeightContext": ("strategies.portfolio", "TargetWeightContext"),
     "TargetWeightPlan": ("strategies.portfolio", "TargetWeightPlan"),
+    "ResolvedPortfolioPolicy": ("strategies.target_weights", "ResolvedPortfolioPolicy"),
+    "allocate_target_weights": ("strategies.portfolio_allocation", "allocate_target_weights"),
     "TimingSignalFunction": ("strategies.protocol", "TimingSignalFunction"),
     "SingleSignalFunction": ("strategies.protocol", "SingleSignalFunction"),
     "SingleSignalStrategyLike": ("strategies.protocol", "SingleSignalStrategyLike"),

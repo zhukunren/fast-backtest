@@ -326,6 +326,44 @@ def test_validate_config_rejects_non_mark_to_market_mode():
     assert not any("force_close_mode" in str(item) for item in warnings)
 
 
+@pytest.mark.parametrize("run_mode", ["curve", "assess"])
+def test_validate_config_accepts_dynamic_target_weight_without_fixed_weights(run_mode):
+    cfg = _make_cfg()
+    cfg.portfolio.engine = "target_weight"
+    cfg.run.run_mode = run_mode
+    cfg.run.exec_sell_timing = "next_open"
+    cfg.run.exec_shift_t1 = True
+    cfg.run.exec_allow_after_hours_fixed_price_sell = False
+
+    errors, _warnings = validate_config(cfg)
+
+    assert not any("portfolio.engine invalid" in str(item) for item in errors)
+    assert not any("target_weight requires" in str(item) for item in errors)
+    assert not any("fixed_rebalance." in str(item) for item in errors)
+
+
+@pytest.mark.parametrize(("name", "value", "expected"), [
+    ("run_mode", "single", "curve/assess"),
+    ("signal_available_at", "before_close", "after_close"),
+    ("exec_buy_timing", "signal_close", "next_open"),
+    ("exec_sell_timing", "signal_close", "next_open"),
+    ("exec_allow_intraday", True, "0"),
+    ("exec_shift_t1", False, "1"),
+    ("exec_allow_after_hours_fixed_price_sell", True, "0"),
+])
+def test_dynamic_target_weight_rejects_unsupported_execution_protocol(name, value, expected):
+    cfg = _make_cfg()
+    cfg.portfolio.engine = "target_weight"
+    cfg.run.run_mode = "curve"
+    cfg.run.exec_sell_timing = "next_open"
+    cfg.run.exec_allow_after_hours_fixed_price_sell = True
+    setattr(cfg.run, name, value)
+
+    errors, _warnings = validate_config(cfg)
+
+    _assert_contains(errors, f"target_weight requires run.{name}={expected}")
+
+
 def test_force_close_mode_defaults_to_mark_to_market() -> None:
     assert resolve_force_close_mode(SimpleNamespace(portfolio=SimpleNamespace())) == "mark_to_market"
 
