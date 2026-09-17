@@ -9,6 +9,7 @@ import pytest
 
 from tools import rewrite_acceptance_capture as capture
 from tools import rewrite_acceptance_capture_web_runner as web_runner
+from tools.rewrite_acceptance_capture_web_report import _finalize_web_side_report
 
 
 def _protocol(tmp_path: Path) -> tuple[Path, Path, Path]:
@@ -177,3 +178,40 @@ def test_web_worker_receives_absolute_spec_path_for_frozen_baseline_cwd(
 def test_web_worker_script_enables_isolated_staged_source_loading() -> None:
     assert '"ALLOW_UNSAFE_STRATEGY_PATH": "1"' in web_runner._WEB_WORKER_SCRIPT
     assert "session-owned directory contract" in web_runner._WEB_WORKER_SCRIPT
+    assert "stage_timings_sec" in web_runner._WEB_WORKER_SCRIPT
+
+
+def test_web_report_keeps_existing_stage_timings_with_raw_samples() -> None:
+    report = {
+        "owners": {
+            "web:alpha": {
+                "cases": {
+                    "warm": {
+                        "samples": [
+                            {
+                                "status": "completed",
+                                "financial_digest": "digest-a",
+                                "core_wall_sec": 2.0,
+                                "stage_timings_sec": {"engine_run": 0.5, "panel_load": 1.0},
+                            },
+                            {
+                                "status": "completed",
+                                "financial_digest": "digest-a",
+                                "core_wall_sec": 3.0,
+                                "stage_timings_sec": {"engine_run": 0.75, "panel_load": 1.25},
+                            },
+                        ]
+                    }
+                }
+            }
+        }
+    }
+
+    _finalize_web_side_report(report, financial_only=False)
+
+    performance = report["owners"]["web:alpha"]["cases"]["warm"]["performance"]
+    assert performance["backtest_wall_sec_samples"] == [2.0, 3.0]
+    assert performance["stage_timings_sec_samples"] == {
+        "engine_run": [0.5, 0.75],
+        "panel_load": [1.0, 1.25],
+    }

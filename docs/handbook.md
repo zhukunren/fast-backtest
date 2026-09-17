@@ -133,10 +133,9 @@ class Strategy(BaseStrategy):
 - `sort_spec` 所需列必须存在且可排序。
 - 策略只返回位置对齐的 raw bool 意图；finalization、预检、TopN 和交易状态机在框架内执行。
 
-当前活动清单为 77 个直接定义的 V1 源码 owner：75 个 panel、1 个 single、1 个 fixed-rebalance；其中
-27 个 panel 模块是 Web 目录独立拥有的信号策略副本。Web catalog 另有 1 个动态目标仓位 adapter，
-它受控 re-export canonical reference，不在 direct-class inventory 中重复计数。73 个信号型 panel 模块
-全部经过完整流水线、输入顺序不变和 prefix causality 测试；两个动态目标仓位程序使用共享 feature 与
+当前活动清单为 78 个直接定义的 V1 源码 owner：76 个 panel、1 个 single、1 个 fixed-rebalance；其中
+27 个 panel 模块是 Web 目录独立拥有的信号策略，另有 1 个独立的动态目标仓位参考策略。73 个信号型 panel 模块
+全部经过完整流水线、输入顺序不变和 prefix causality 测试；三个动态目标仓位程序使用共享 feature 与
 专用 close-decision/next-open 账本合同。只有 `feature_scope=stock` 额外执行单股特征隔离测试。`stock` 的
 feature 阶段只生成股票内特征，`cross_section` 可以生成依赖完整 panel 的
 横截面状态；声明式市场源和框架 rank/aggregate/cross-section 输出仍由各自所有者生成。signal 阶段只组合已有列并返回
@@ -556,9 +555,9 @@ portable gate summary；单份报告不会伪造 flaky rate，只有多次 JUnit
 `flakiness.status=measured` 并计算 flaky case rate。
 
 Web 策略源码漂移由 `python tools/audit_web_strategy_drift.py --check-baseline` 生成并校验诊断报告，基线保存在
-`config/web_strategy_drift_baseline.json`。报告要求每个 Web owner
-都有 canonical 对照，区分字节同步、源码漂移和规范化信号逻辑漂移；`--fail-on-logic-drift` 只在人工确认
-策略所有权或迁移计划后使用，不能用自动复制覆盖现有 owner。
+`config/web_strategy_drift_baseline.json`。报告要求每个 Web owner 都有独立参考对照，区分字节同步、源码漂移和
+规范化信号逻辑漂移；比较结果不是金融等价证明，也不授权自动复制、互相导入或抽取跨策略公共公式。每个策略模块
+保持独立所有权，`--fail-on-logic-drift` 只在人工确认保留或退役 owner 后使用。
 
 确认策略迁移或 owner 变更后，才允许显式运行
 `python tools/audit_web_strategy_drift.py --update-baseline` 更新基线，并同步提交对应策略回归和说明。

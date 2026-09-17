@@ -240,7 +240,7 @@ def _merge_worker_result(sample: dict[str, Any], capture_path: Path) -> dict[str
         if isinstance(worker_result, Mapping):
             for key in (
                 "status", "error", "financial_digest", "financial_payload_path",
-                "core_wall_sec", "output_contract", "source_identity",
+                "core_wall_sec", "stage_timings_sec", "output_contract", "source_identity",
             ):
                 if key in worker_result:
                     sample[key] = worker_result[key]

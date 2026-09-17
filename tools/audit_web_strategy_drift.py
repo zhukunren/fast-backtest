@@ -1,4 +1,4 @@
-"""Report canonical-source drift across directory-owned Web strategies."""
+"""Report differences between independent Web strategy owners and references."""
 from __future__ import annotations
 
 import argparse

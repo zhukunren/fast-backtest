@@ -77,8 +77,7 @@ web/strategy_library/
 `strategy_library.*` module、目录外路径和路径穿越会被拒绝。后台上传策略沿用同一目录所有权合同，
 覆盖、重命名和可恢复删除不会修改根 `strategy_library/`。
 
-动态 reference 的目录 adapter 只 re-export canonical `strategy_library.generated.target_weight_reference`，
-cache identity 同时绑定 adapter、canonical source 和动态执行约束。它只接受
+动态 reference 是目录内独立实现，cache identity 只绑定本地源码、配置和动态执行约束。它只接受
 `portfolio.engine=target_weight`、`curve`、收盘决策/下一官方交易日开盘执行与 T+1；详情页的
 `daily_holdings.json` 以版本化 `dynamic_portfolio` 额外呈现目标、实际仓位、现金、偏离和订单受阻原因，
 而 `holdings_by_date` 仍只表示实际持仓。它不是通用动态策略编辑器，也不开放 assess、风险覆盖或日终量参与率。

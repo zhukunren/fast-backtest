@@ -35,13 +35,6 @@ _SENSITIVE_OVERRIDE_KEY_PARTS = (
     "token",
 )
 
-_CANONICAL_WEB_REFERENCE_SOURCES = {
-    "strategy_library.generated.target_weight_reference": (
-        "strategy_library/generated/target_weight_reference.py"
-    ),
-}
-
-
 def _cache_override_value(key: Any, value: Any) -> str:
     text = str(value or "").strip()
     key_text = str(key).casefold().replace("-", "_")
@@ -151,20 +144,6 @@ def _cache_static_signature(strat_cfg: dict[str, Any]) -> dict[str, Any]:
         fixed_rebalance[key] = value
     if fixed_rebalance:
         static["fixed_rebalance"] = fixed_rebalance
-    canonical_source = str(
-        strat_cfg.get("strategy.canonical_source") or ""
-    ).strip()
-    if canonical_source:
-        relative_path = _CANONICAL_WEB_REFERENCE_SOURCES.get(canonical_source)
-        source_path = _project_root / relative_path if relative_path else None
-        static["canonical_strategy_source"] = {
-            "module": canonical_source,
-            "source": (
-                _source_file_signature(_project_root, source_path)
-                if source_path is not None
-                else {}
-            ),
-        }
     if static["portfolio"]["engine"].casefold() == "target_weight":
         static["target_weight"] = {
             "execution": {

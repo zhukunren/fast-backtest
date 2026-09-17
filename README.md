@@ -11,7 +11,7 @@ curated public candidate with `python tools\export_full_repo.py --clean`.
 
 **策略开发**
 - Codex 驱动的策略生成工作流，支持规则策略的快速迭代
-- 77 个直接策略源码 owner：75 个完整市场 panel、1 个单股、1 个固定配置；Web catalog 另有 27 个信号策略副本和 1 个受控动态目标仓位 adapter
+- 78 个直接策略源码 owner：76 个完整市场 panel、1 个单股、1 个固定配置；Web catalog 独立拥有 27 个信号策略和 1 个动态目标仓位参考策略
 - 面板原生执行：完整市场数据作为对齐数组处理，最小化开销
 - 两种作者模式：规则/因子公式（分组 DataFrame）和专家数组路径
 
@@ -374,8 +374,9 @@ rebalance_frequency = month_start
 
 ## 动态目标仓位回测
 
-动态仓位由策略在每个调仓日根据实际账户生成绝对目标，不在 `[fixed_rebalance]` 填写静态权重。先查询能力、
-生成无信号/无槽位的 panel 策略，再用受保护的 `curve` 或 `assess` 合同运行：
+动态仓位由策略在每个调仓日根据实际账户生成绝对目标，不在 `[fixed_rebalance]` 填写静态权重。它只适用于目标
+确实依赖现金、实际持仓或前次执行反馈的策略；静态权重使用 `fixed_rebalance`，普通选股使用信号型 TopN。
+先查询能力、生成无信号/无槽位的 panel 策略，再用受保护的 `curve` 或 `assess` 合同运行：
 
 ```powershell
 python tools\codex_strategy.py capabilities --runtime v1 --portfolio-engine target_weight --run-mode curve --id target_weight_decision --json

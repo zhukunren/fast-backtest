@@ -121,7 +121,7 @@ class _ActiveRun:
     cancellation: CancellationToken
     reservation: ResourceReservation | None = None
     snapshot_key: str = ""
-    cache_key: str = ""
+    cache_reservation_bytes: int = 0
     snapshot_created: bool = False
     plan_was_cached: bool = False
 
@@ -160,7 +160,8 @@ class RuntimeHost:
         self.snapshot_provider = snapshot_provider
         self._snapshots: dict[str, Any] = {}
         self._input_holds: dict[str, ResourceHold] = {}
-        self._cache_holds: dict[str, ResourceHold] = {}
+        self._cache_hold: ResourceHold | None = None
+        self._cache_account_lock = threading.RLock()
         self._serial_lock = threading.Lock()
         self._state_lock = threading.RLock()
         self._closed = False
@@ -169,6 +170,7 @@ class RuntimeHost:
         self._completed = 0
         self._failed = 0
         self._cancelled = 0
+        self.execution_cache.bind_memory_accountant(self._account_cache_memory)
 
     @property
     def resource_budget(self) -> ResourceBudget:
@@ -201,7 +203,6 @@ class RuntimeHost:
                 request=request,
                 cancellation=CancellationToken(),
                 snapshot_key=self._snapshot_key(request),
-                cache_key=request.cache_identity,
             )
             with self._state_lock:
                 if self._closed:
@@ -209,7 +210,6 @@ class RuntimeHost:
                 self._active = active
                 self._runs += 1
             resources: RuntimeResources | None = None
-            succeeded = False
             try:
                 active.cancellation.raise_if_cancelled()
                 reservation = self._reserve_for_request(active)
@@ -239,7 +239,6 @@ class RuntimeHost:
                 if self.closed:
                     raise RuntimeCancelledError("runtime host was closed during request")
                 self._retain_success_resources(active)
-                succeeded = True
                 with self._state_lock:
                     self._completed += 1
                 return result
@@ -254,11 +253,6 @@ class RuntimeHost:
             finally:
                 if active.reservation is not None:
                     active.reservation.release()
-                if not succeeded and not active.plan_was_cached:
-                    # Only a plan created by this failed request is disposable.
-                    # A reused plan belongs to the resident host and must
-                    # survive so the next isolated request can use it.
-                    self._discard_request_plan(request.plan_identity)
                 with self._state_lock:
                     if self._active is active:
                         self._active = None
@@ -310,7 +304,7 @@ class RuntimeHost:
                 "cancelled": self._cancelled,
                 "snapshot_leases": len(self._snapshots),
                 "input_holds": len(self._input_holds),
-                "cache_holds": len(self._cache_holds),
+                "cache_holds": int(self._cache_hold is not None),
             }
         stats["budget"] = self.budget.stats()
         stats["execution_cache"] = self.execution_cache.stats()
@@ -331,19 +325,30 @@ class RuntimeHost:
     def _reserve_for_request(self, active: _ActiveRun) -> ResourceReservation:
         request = active.request.resource_request
         snapshot_resident = self._input_holds.get(active.snapshot_key)
-        cache_resident = self._cache_holds.get(active.cache_key)
         reusable_input = snapshot_resident.memory_bytes if snapshot_resident is not None else 0
-        reusable_cache = cache_resident.memory_bytes if cache_resident is not None else 0
-        requested_memory = max(0, request.memory_bytes - reusable_input)
-        requested_memory += request.scratch_bytes
-        requested_memory += max(0, request.cache_bytes - reusable_cache)
-        # Reservation happens before opening a lease, mapping an array, or
-        # populating either cache.
-        return self.budget.reserve(
-            request,
-            run_id=active.request.run_id,
-            memory_bytes=requested_memory,
-        )
+        with self._cache_account_lock:
+            reusable_cache = self._cache_hold.memory_bytes if self._cache_hold is not None else 0
+            active.cache_reservation_bytes = max(0, request.cache_bytes - reusable_cache)
+            requested_memory = max(0, request.memory_bytes - reusable_input)
+            requested_memory += request.scratch_bytes + active.cache_reservation_bytes
+            return self.budget.reserve(request, run_id=active.request.run_id, memory_bytes=requested_memory)
+
+    def _account_cache_memory(self, memory_bytes: int) -> None:
+        with self._cache_account_lock:
+            active = self._active
+            reservation = active.reservation if active is not None else None
+            if reservation is not None and reservation.released:
+                reservation = None
+            previous = reservation.memory_bytes if reservation is not None else 0
+            self._cache_hold = self.budget.resize_resident(
+                self._cache_hold,
+                key="execution_cache",
+                memory_bytes=memory_bytes,
+                reservation=reservation,
+                transferable_bytes=active.cache_reservation_bytes if active is not None else 0,
+            )
+            if active is not None and reservation is not None:
+                active.cache_reservation_bytes -= previous - reservation.memory_bytes
 
     def _acquire_snapshot(self, request: RuntimeRequest, key: str) -> Any:
         existing = self._snapshots.get(key)
@@ -389,7 +394,6 @@ class RuntimeHost:
             return
         request = active.request.resource_request
         snapshot_key = active.snapshot_key
-        cache_key = active.cache_key
         if snapshot_key not in self._input_holds and request.memory_bytes:
             hold = reservation.promote(
                 key=f"input:{snapshot_key}",
@@ -397,11 +401,6 @@ class RuntimeHost:
             )
             if hold is not None:
                 self._input_holds[snapshot_key] = hold
-        if cache_key not in self._cache_holds and request.cache_bytes:
-            amount = min(request.cache_bytes, reservation.memory_bytes)
-            hold = reservation.promote(key=f"cache:{cache_key}", memory_bytes=amount)
-            if hold is not None:
-                self._cache_holds[cache_key] = hold
 
     def _discard_failed_resources(self, active: _ActiveRun) -> None:
         if active.snapshot_created:
@@ -424,9 +423,6 @@ class RuntimeHost:
                 # Cleanup must not replace the original run exception.
                 pass
 
-    def _discard_request_plan(self, cache_key: str) -> None:
-        self.plan_cache.remove(cache_key)
-
     def _release_all_owned_resources(self) -> None:
         leases = tuple(self._snapshots.values())
         try:
@@ -448,10 +444,11 @@ class RuntimeHost:
                     except Exception:
                         pass
         self._snapshots.clear()
-        for hold in [*self._input_holds.values(), *self._cache_holds.values()]:
+        self.execution_cache.clear()
+        self.execution_cache.bind_memory_accountant(None)
+        for hold in self._input_holds.values():
             hold.release()
         self._input_holds.clear()
-        self._cache_holds.clear()
 
 
 __all__ = [

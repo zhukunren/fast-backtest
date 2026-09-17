@@ -125,7 +125,7 @@ def test_phase_valuation_uses_open_and_explicit_stale_fallback_without_reading_c
     program = _program()
     mark = mark_account(broker, program.quote_store, "2025-01-06", column="open")
     assert mark.equity == 10_100.0
-    assert mark.prices == {"000001.SZ": 11.0, "000002.SZ": 21.0, "000003.SZ": 7.0}
+    assert mark.prices == {"000001.SZ": 11.0, "000003.SZ": 7.0}
     assert mark.stale_codes == ("000003.SZ",)
     assert broker.cash == 8300.0
     assert broker.positions["000001.SZ"].last_price == 11.0
@@ -254,7 +254,29 @@ def test_context_uses_indexed_current_rows_without_materializing_quote_history(m
     monkeypatch.setattr(type(program.quote_store), "to_frame", no_frame)
     context = _context(program, _broker())
     assert len(context.market_slice) == 2
-    assert seen_dates == [pd.Timestamp("2025-01-06")] * 2
+    assert seen_dates == [pd.Timestamp("2025-01-06")]
+
+
+def test_account_valuation_reads_only_held_quotes_without_scanning_the_market(monkeypatch):
+    program = _program()
+    broker = _broker()
+    broker.buy(trade_date="2025-01-03", stock_code="000001.SZ", price=10.0, qty=100)
+    quote_type = type(program.quote_store)
+    original = quote_type.position
+    observed = []
+
+    def position(quotes, code, day):
+        observed.append(code)
+        return original(quotes, code, day)
+
+    def reject_market_scan(*args, **kwargs):
+        raise AssertionError("account valuation must not scan all market rows")
+
+    monkeypatch.setattr(quote_type, "position", position)
+    monkeypatch.setattr(type(program.price_panel.index), "date_rows", reject_market_scan)
+    mark = mark_account(broker, program.quote_store, "2025-01-06", column="open")
+    assert mark.equity == 10_100.0
+    assert observed == ["000001.SZ"]
 
 
 def test_declared_inputs_fail_when_missing():

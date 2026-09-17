@@ -52,7 +52,7 @@ def mark_account(
     *,
     column: str,
 ) -> AccountMark:
-    """Value the broker using only this phase's prices and prior account marks."""
+    """Value actual positions using this phase's quotes and prior account marks."""
     timestamp = _decision_day(day)
     if column not in {"open", "close"}:
         raise DataValidationError("target-weight valuation phase must use open or close")
@@ -62,12 +62,7 @@ def mark_account(
         source = quotes.column(column)
     except KeyError as exc:
         raise DataValidationError(f"valuation requires quote column {column!r}") from exc
-    rows = _date_rows(quotes.index, timestamp)
-    prices = {
-        str(quotes.stock_code_by_row[row]): price
-        for row in rows
-        if (price := finite_positive_price(source[row])) is not None
-    }
+    prices: dict[str, float] = {}
     stale: list[str] = []
     for code in sorted(broker.positions, key=str.casefold):
         position = broker.positions[code]
@@ -77,12 +72,17 @@ def mark_account(
             continue
         if position.last_date is not None and pd.Timestamp(position.last_date) > timestamp:
             raise DataValidationError(f"broker position contains a future account mark: {code}")
-        if code not in prices:
+        try:
+            row = quotes.position(code, timestamp)
+        except KeyError:
+            row = -1
+        price = finite_positive_price(source[row]) if row >= 0 else None
+        if price is None:
             price = finite_positive_price(position.last_price)
             if price is None:
                 raise DataValidationError(f"non-zero position has no valid current or historical mark: {code}")
-            prices[code] = price
             stale.append(code)
+        prices[code] = price
     try:
         equity = broker.mark_to_market(prices, trade_date=timestamp.date().isoformat())
     except (OverflowError, ValueError) as exc:

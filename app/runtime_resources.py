@@ -281,6 +281,45 @@ class ResourceBudget:
                 rejected_reservations=self._rejected_reservations,
             )
 
+    def resize_resident(
+        self,
+        hold: ResourceHold | None,
+        *,
+        key: str,
+        memory_bytes: int,
+        reservation: ResourceReservation | None = None,
+        transferable_bytes: int = 0,
+    ) -> ResourceHold | None:
+        amount = int(memory_bytes)
+        if amount < 0 or transferable_bytes < 0:
+            raise ValueError("resident memory values must be non-negative")
+        with self._lock:
+            if hold is not None and (hold._budget is not self or hold.released):
+                raise RuntimeHostError("resident hold is not active in this budget")
+            if reservation is not None and (reservation._budget is not self or reservation.released):
+                raise RuntimeHostError("reservation is not active in this budget")
+            previous = hold.memory_bytes if hold is not None else 0
+            delta = amount - previous
+            transferred = (
+                min(max(0, delta), int(transferable_bytes), reservation.memory_bytes)
+                if reservation is not None else 0
+            )
+            used = self._active_memory_bytes + self._resident_memory_bytes + delta - transferred
+            if self.capacity_memory_bytes is not None and used > self.capacity_memory_bytes:
+                raise ResourceBudgetError("runtime resource budget cannot retain execution cache")
+            self._resident_memory_bytes += delta
+            self._active_memory_bytes -= transferred
+            if reservation is not None:
+                reservation.memory_bytes -= transferred
+            if amount == 0:
+                if hold is not None:
+                    hold._released = True
+                return None
+            if hold is None:
+                return ResourceHold(self, key=key, memory_bytes=amount)
+            hold.memory_bytes = amount
+            return hold
+
     def stats(self) -> dict[str, int | None]:
         snapshot = self.snapshot()
         return {

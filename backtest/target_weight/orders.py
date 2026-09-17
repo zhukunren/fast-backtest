@@ -304,8 +304,9 @@ class TargetOrderBook:
         available = max(0.0, min(self.broker.cash - self.policy.cash_buffer * mark.equity,
                                self.policy.max_gross_exposure * mark.equity - (mark.equity - self.broker.cash)))
         quantities = self._buy_quantities(candidates, available)
-        for intent, _, price in candidates:
-            mark = mark_account(self.broker, self.program.quote_store, day, column="open")
+        for candidate_index, (intent, _, price) in enumerate(candidates):
+            if candidate_index:
+                mark = mark_account(self.broker, self.program.quote_store, day, column="open")
             qty = self._risk_limited_qty(intent.stock_code, quantities[intent.intent_id], price, mark)
             reason = "" if qty else "cash_or_exposure_limit"
             if not self.cfg.portfolio.allow_partial_fill and qty < intent.remaining_qty:

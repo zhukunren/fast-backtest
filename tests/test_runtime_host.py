@@ -99,7 +99,7 @@ def test_runtime_request_freezes_parameters_and_separates_run_identity(tmp_path:
 
 
 def test_runtime_host_reuses_snapshot_and_plan_but_isolates_request_state(tmp_path: Path) -> None:
-    host = RuntimeHost(memory_budget_bytes=128)
+    host = RuntimeHost(memory_budget_bytes=512)
     leases: list[_Lease] = []
     snapshot_calls: list[str] = []
     plan_calls: list[str] = []
@@ -158,7 +158,10 @@ def test_runtime_host_reuses_snapshot_and_plan_but_isolates_request_state(tmp_pa
     assert observed[0][3] != observed[1][3]
     assert host.stats()["snapshot_leases"] == 1
     assert host.stats()["budget"]["active_memory_bytes"] == 0
+    assert host.stats()["budget"]["resident_memory_bytes"] == 64 + host.execution_cache.stats()["memory_bytes"]
+    host.execution_cache.clear()
     assert host.stats()["budget"]["resident_memory_bytes"] == 64
+    assert leases[0].close_calls == 0
 
     host.close()
     assert leases[0].close_calls == 1
@@ -407,7 +410,7 @@ def test_runtime_host_provider_and_failed_cleanup_paths(tmp_path: Path, monkeypa
     request = _request("provider", output_root=tmp_path, resource_request=ResourceRequest(memory_bytes=8, cache_bytes=8))
     assert host.run(request, runner=lambda resources: resources.snapshot) == "panel:provider"
     assert provider_calls == ["provider"]
-    assert host.stats()["budget"]["resident_memory_bytes"] == 16
+    assert host.stats()["budget"]["resident_memory_bytes"] == 8
 
     class _BadLease(_Lease):
         def close(self) -> None:

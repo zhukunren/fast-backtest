@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+import math
 import sys
 from pathlib import Path
 from typing import Any
@@ -87,6 +88,19 @@ def _finalize_web_side_report(side_report: dict[str, Any], *, financial_only: bo
                 ]
                 if core_values:
                     performance["backtest_wall_sec_samples"] = core_values
+                stage_timings: dict[str, list[float]] = {}
+                for item in samples:
+                    values = item.get("stage_timings_sec")
+                    if not isinstance(values, Mapping):
+                        continue
+                    for name, value in values.items():
+                        if isinstance(value, (int, float)) and math.isfinite(float(value)):
+                            stage_timings.setdefault(str(name), []).append(float(value))
+                if stage_timings:
+                    performance["stage_timings_sec_samples"] = {
+                        name: values
+                        for name, values in sorted(stage_timings.items(), key=lambda item: item[0].casefold())
+                    }
                 case_record.setdefault("performance", {})["sample_order"] = [
                     {"side": item.get("side"), "pair_index": item.get("pair_index")}
                     for item in samples

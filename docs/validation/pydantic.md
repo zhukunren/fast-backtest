@@ -71,19 +71,24 @@ artifact contract 或外部验证的既有要求。
 ## 常驻增量运行时方案的验收边界
 
 [`V1_RESIDENT_RUNTIME_LUNA_EXECUTION_PLAN_2026-09-09.md`](../architecture/V1_RESIDENT_RUNTIME_LUNA_EXECUTION_PLAN_2026-09-09.md)
-是当前待执行的文件级方案，不修改 Pydantic 开关。按 2026-09-09 用户授权，开发期先落代码并精简验收，
-L21 再集中全量门禁；旧 R0/R3 的前置校准与 1.5x/2.0x 收益要求不再生效。验收责任包括：
+是已执行的文件级方案记录，不修改 Pydantic 开关。2026-09-11 的 L21 `full/all` 门禁已完成；Web27 `_004`
+仍因资源不足只完成部分 paired case，正式 exact/performance 继续是 `DEFERRED_RESOURCE` / `NOT_MEASURED`。
+旧 R0/R3 的前置校准与 1.5x/2.0x 收益要求不再生效。验收责任包括：
 
-- 策略模块、作者合同、工具与接口允许迁移改写，不要求旧/新源码 hash 或 API schema 相同；分别冻结两侧源码闭包与工具版本，
-  以策略语义 ID、参数/输出无损映射对照。金融语义、能力与验证责任不因此放宽，不得用比较投影删除真实差异。
+- 策略模块保持独立所有权。参考实现只用于冻结两侧源码闭包与工具版本、以策略语义 ID 和参数/输出无损映射对照；
+  不自动同步源码、互相导入或抽取跨策略公共公式。金融语义、能力与验证责任不因此放宽，不得用比较投影删除真实差异。
 - 节点融合、缓存命中/失效、常驻请求和不同调度必须与固定输入下的完整重算 exact 对照，保留键、行序、OHLCV、
   因果性、信号、TopN、交易与 NAV；声明输出和 mandatory validation 不得被裁剪。
 - 节点缓存身份覆盖真实参数依赖、源码闭包、Panel/PIT/sidecar/股票池/窗口及数值语义；不透明扩展默认不做跨请求缓存或融合。
-- 常驻输入/缓存占用、所有 worker、源码更新隔离、取消、快照租约和 Windows 映射释放纳入资源与正确性专项测试；静态估算不是 OOM 保证。
+- 常驻输入/缓存占用、所有 worker、源码更新隔离、取消、快照租约和 Windows 映射释放纳入资源与正确性专项测试；
+  执行缓存按真实 retained bytes 计账并在替换、eviction、失效与 clear 时回收，静态估算不是 OOM 保证。
 - 首次启动、热数据新策略、完全命中、LLM 编辑回放和多任务吞吐分别报告；27 个 Web owner 使用自身冻结的有效配置、
   真实完整输入和独立旧源码 oracle，金融结果 exact、逐项端到端性能不下降，不要求预设加速倍数。
   `INCONCLUSIVE` 或缺输入/资源不能视为通过，`--quick` 和行级抽样都不构成性能证明。
 - LLM 回放固定语义修改序列而非同一源码补丁；主性能对照标为旧/新框架及策略表达的联合迁移收益，不冒充源码不变下的纯框架加速。
+- `backtest_wall_sec` 是一次完整测量 `_run_single()` 的耗时，包含输出发布；外层 `wall_sec` 还包含子进程、
+  staging 与 warmup。已完成的 `_004` 样本可证明局部性能回退，但不能从该总量直接归因；后续协议需保留每次
+  `stage_timings_sec` 并对成对样本聚合后再定位。
 - 开发期按 G0/G1 执行定向测试与受影响 owner 对照，L18/L20 集成点按 G2 验证全 27 个策略；quick 在指定集成点运行。
   规划器仍输出完整路由，但不默认 `--execute`，完整作者门禁、full_local、覆盖率、类型、全量前端和 release 验收登记到 L21。
 - 修改作者接口、模板、能力、工具或作者文档的完整 `llm_authoring_gate` 在 L21 必须执行；开发期专项检查不是其替代通过。
@@ -156,9 +161,9 @@ L21 再集中全量门禁；旧 R0/R3 的前置校准与 1.5x/2.0x 收益要求�
 - 历史 panel-native digest、性能配对和输入 SHA-256 报告属于已完成发布流程的归档证据，不再由当前
   checkout 的工具生成。当前性能验证使用 `perf_smoke.py`、`hotpath_smoke.py`、结构化 profile 和
   `benchmark_quant_runtime.py`；这些检查同样不受 Pydantic 抽样开关控制。
-- L15–L20 的 Web/root owner typed runtime 迁移和 fixture 合同已完成；L18/L20 的正式 Web27 配对因资源
-  预检不完整保留 `DEFERRED_RESOURCE`，因此真实 financial digest 和逐 owner 性能仍待 L21。一次性迁移
-  捕获、矩阵和证据登记工具不属于生产计算路径；当前 Web owner 合同由
+- L15–L20 的 Web/root owner typed runtime 迁移和 fixture 合同已完成；L21 `full/all` 门禁已完成，但 Web27 `_004`
+  因资源预检不完整保留 `DEFERRED_RESOURCE`，因此 27-owner 的真实 financial digest 和逐 owner 性能仍未完成。
+  一次性迁移捕获、矩阵和证据登记工具不属于生产计算路径；当前 Web owner 合同由
   `tests/test_web_strategy_panel_migration.py` 覆盖，不再维护第二套迁移 CLI。
 - 外部验证就绪协议同样不依赖行级开关。`docs/validation/external_validation.md` 固定行情快照身份、
   五引擎配对、券商对账、资源测量和三态分类；缺可信输入时只能报告

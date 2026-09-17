@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import hashlib
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -304,9 +303,7 @@ def test_dynamic_reference_is_a_local_web_catalog_entry_without_slots() -> None:
     entry = build_library_entry(directory)
 
     assert config["portfolio.engine"] == "target_weight"
-    assert config["strategy.canonical_source"] == (
-        "strategy_library.generated.target_weight_reference"
-    )
+    assert "strategy.canonical_source" not in config
     assert entry["portfolio_engine"] == "target_weight"
     assert entry["portfolio_mode"] == "target_weight"
     assert entry["is_dynamic_target_weight"] is True
@@ -314,28 +311,16 @@ def test_dynamic_reference_is_a_local_web_catalog_entry_without_slots() -> None:
     assert entry["top_n"] is None
     assert entry["portfolio_num_j"] is None
     assert entry["portfolio_num_i"] is None
-    canonical_path = (
-        Path(__file__).resolve().parents[2]
-        / "strategy_library"
-        / "generated"
-        / "target_weight_reference.py"
-    )
     signature = _cache_static_signature(config)
-    assert signature["canonical_strategy_source"] == {
-        "module": "strategy_library.generated.target_weight_reference",
-        "source": {
-            "file": "strategy_library/generated/target_weight_reference.py",
-            "sha256": hashlib.sha256(canonical_path.read_bytes()).hexdigest(),
-            "size": canonical_path.stat().st_size,
-        },
-    }
+    assert signature["module"] == "strategy.py"
+    assert "canonical_strategy_source" not in signature
 
     health_entry = next(
         item
         for item in health_tool.check_strategy_library_health()
         if item.name == "target_weight_reference"
     )
-    assert "strategy_import:strategy_library.generated.target_weight_reference" not in health_entry.issues
+    assert not any(issue.startswith("strategy_import:") for issue in health_entry.issues)
 
 
 def test_dynamic_reference_overrides_isolate_the_required_portfolio_contract(

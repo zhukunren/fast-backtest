@@ -1,6 +1,7 @@
 """Array contracts exchanged by panel-native strategy and selection stages."""
 from __future__ import annotations
 
+from bisect import bisect_left
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -233,7 +234,7 @@ class QuoteStore:
 
     def stock_id(self, stock_code: str) -> int:
         code = str(stock_code).strip().upper()
-        position = int(np.searchsorted(np.asarray(self.stock_codes, dtype=str), code))
+        position = bisect_left(self.stock_codes, code)
         if position >= len(self.stock_codes) or self.stock_codes[position] != code:
             raise KeyError(f"unknown stock_code: {stock_code}")
         return position

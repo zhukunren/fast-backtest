@@ -355,7 +355,7 @@ context 只暴露截至当前时点需要的截面和账户字段；逐日账户
 - [x] 添加 checked-in `target_weight_reference` Web owner，配置一次性声明动态组合合同；不兼容组合仍由 session preflight 拒绝。
 - [x] 更新 Web 配置白名单、catalog 描述、任务输入 fingerprint、缓存 identity、持仓投影和 metadata。
 - [x] 页面展示目标与实际仓位、现金、绝对偏离和结构化拒单原因；动态模式不显示槽位汇总/筛选控制。
-- [x] 在当前 Web 目录级源码合同下接入；local adapter 只 re-export canonical reference，缓存同时绑定两者源码 hash。
+- [x] 在当前 Web 目录级源码合同下接入；local strategy source 独立实现，缓存只绑定目录内源码和动态执行合同。
 - [x] 用 backend fixture、cache payload/metadata、catalog/loader 和前端详情 fixture 验证配置到展示链。
 
 退出条件：checked-in reference 可以配置、回测并查看动态组合，已有策略库和任务缓存行为保持基线。通用 Web
@@ -475,7 +475,7 @@ python tools/full_quality_gate.py --profile full --gate-set all --include-web-bu
   和 direct runner 均拒绝。`single`、风险覆盖、`position_policy`、auxiliary/reference、择时/板块/membership、
   signal grouping 和 position-size 覆盖仍未适配，必须明确拒绝而非降级。
 - Web reference 通过同一 session route 执行并发布版本化 `dynamic_portfolio`：目标、实际持仓、现金、偏离和
-  订单受阻原因彼此分离；缓存 identity 同时绑定动态执行约束与 canonical reference hash。页面不再将其显示为
+  订单受阻原因彼此分离；缓存 identity 绑定动态执行约束与目录内源码。页面不再将其显示为
   TopN 槽位策略。
 - 下一批完成 W00 剩余输入身份/基线冻结，并扩展风险等独立工作包；在每项有完整金融合同与验证前不扩大
   动态 runtime 支持面或将 Web reference 扩展到 assess。
@@ -507,3 +507,12 @@ python tools/full_quality_gate.py --profile full --gate-set all --include-web-bu
 - W07 仍是 `PARTIAL / RISK PENDING`：NAV/DD risk overlay、`position_policy`、高级 provider/
   timing/membership、日终成交量参与率和 Web assess 没有因为上述回归而放开。W10/W11 的 required
   CI、完整质量/覆盖率、正式容量与 Web27 paired wall/RSS 证据仍需独立关闭。
+
+### 2026-09-17 W08 独立 Web reference 与动态估值收敛记录
+
+- Web `target_weight_reference` 由目录内完整源码实现，移除根 `strategy_library` 导入、
+  `canonical_source` 配置、缓存双源码 identity 和健康检查豁免；它与 CLI reference 保持独立 owner。
+- 动态账户估值只查询实际持仓的 phase quote，首次买入复用调仓前 mark，后续买入才重算实际账户；
+  持仓、现金、T+1、费用和风险限制的账本合同不变。
+- owner 清单更新为 78 个直接源码（76 panel、1 single、1 fixed-rebalance），其中 Web 28 个
+  （27 signal、1 dynamic target-weight）。独立实现不以源码相似度作为金融等价证明。

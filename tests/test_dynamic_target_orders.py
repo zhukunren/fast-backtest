@@ -86,6 +86,33 @@ def test_absolute_thirty_percent_target_retains_seventy_percent_cash():
     assert intents.remaining_qty.tolist() == [0]
 
 
+def test_open_marks_once_per_buy_and_uses_actual_post_fill_cash(monkeypatch):
+    from backtest.target_weight import orders
+
+    prices = {code: {"2025-01-03": 10.0, "2025-01-06": 10.0}
+              for code in ("000001.SZ", "000002.SZ")}
+    book, broker = _book(prices, cost_overrides={
+        "transaction_cost.enable": True, "transaction_cost.commission_rate": 0.0,
+        "transaction_cost.min_commission": 5.0, "transaction_cost.slippage_bps": 0.0,
+        "transaction_cost.include_buy_commission": True,
+    })
+    _activate(book, {"000001.SZ": 0.5, "000002.SZ": 0.5})
+    original = orders.mark_account
+    observed = []
+
+    def record_mark(*args, **kwargs):
+        result = original(*args, **kwargs)
+        observed.append((broker.cash, result.equity, dict(result.prices)))
+        return result
+
+    monkeypatch.setattr(orders, "mark_account", record_mark)
+    book.execute_open(pd.Timestamp("2025-01-06"))
+
+    assert observed == [(10_000.0, 10_000.0, {}), (4_995.0, 9_995.0, {"000001.SZ": 10.0})]
+    assert [fill.qty for fill in broker.fills] == [500, 400]
+    assert broker.cash == 990.0
+
+
 def test_blocked_sell_does_not_fund_buys_and_actual_cash_is_shared_proportionally():
     prices = {code: {"2025-01-03": 10.0, "2025-01-06": 10.0} for code in ("000001.SZ", "000002.SZ", "000003.SZ")}
     book, broker = _book(prices, open_overrides={("000003.SZ", "2025-01-06"): 0.0})

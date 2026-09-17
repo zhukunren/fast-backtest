@@ -6,6 +6,7 @@ _WEB_WORKER_SCRIPT = r'''
 from __future__ import annotations
 
 import json
+import math
 import os
 from pathlib import Path
 import shutil
@@ -86,6 +87,11 @@ try:
             _write(payload_path, financial_payload)
             captured["financial_digest"] = digest
             captured["financial_payload_path"] = str(payload_path)
+            stage_timings = {}
+            for name, value in getattr(getattr(run_result, "timings_sec", {}), "items", lambda: ())():
+                if isinstance(value, (int, float)) and math.isfinite(float(value)):
+                    stage_timings[str(name)] = float(value)
+            captured["stage_timings_sec"] = dict(sorted(stage_timings.items()))
         return execution
 
     library_runtime.execute_web_backtest = capture_execute
@@ -163,6 +169,7 @@ try:
         "financial_digest": captured.get("financial_digest", ""),
         "financial_payload_path": captured.get("financial_payload_path", ""),
         "core_wall_sec": float(elapsed),
+        "stage_timings_sec": captured.get("stage_timings_sec", {}),
         "run_result": run_result,
         "output_contract": output_contract,
         "source_identity": source_identity,

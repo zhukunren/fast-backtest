@@ -6,7 +6,7 @@
   },
   "source": {
     "file": "strategy.py",
-    "sha256": "a997c0b756d847e4a618975fd697b6a21f5364dd70e66ea12db7d08bc1a8ee4f"
+    "sha256": "c4527a1ee8ebf502187ca651204e11189f7855ba5a3c88cf89b56b64bffd690f"
   },
   "profile": {
     "title": "动态目标仓位参考",

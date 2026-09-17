@@ -101,8 +101,8 @@ The Web app reads strategy entries from `web/strategy_library/<name>/` with:
 - `strategy.py`
 - `config.ini`
 
-The checked-in `target_weight_reference` is the one dynamic portfolio example. Its local adapter re-exports the
-canonical strategy source and the cache identity binds both source hashes. It supports only the constrained
+The checked-in `target_weight_reference` is the one dynamic portfolio example. Its local strategy source is
+independent and the cache identity binds that source with its execution contract. It supports only the constrained
 `target_weight` curve route: after-close decisions, next official-open execution, T+1, and actual ledger
 positions. The holdings detail separates target weights, actual weights, cash, deviations and blocked-order
 reasons; it does not reinterpret targets as holdings. Assess, risk overlays, generic dynamic editing and

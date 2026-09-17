@@ -1,6 +1,6 @@
 # 当前架构
 
-**更新日期**: 2026-09-09
+**更新日期**: 2026-09-17
 
 本文是主项目当前结构的事实源。历史计划不覆盖本文。
 
@@ -19,14 +19,22 @@ V1 逐股批量信号路径已完成破坏性退役；当前运行事实和允�
 
 后续效率改造见 [`V1_RESIDENT_RUNTIME_LUNA_EXECUTION_PLAN_2026-09-09.md`](./V1_RESIDENT_RUNTIME_LUNA_EXECUTION_PLAN_2026-09-09.md)。
 L00–L20 的代码已落地：panel 生产入口使用 descriptor-owned shared plan、`quant_runtime` 节点执行、
-节点缓存和统一 `RuntimeHost`；L21 的完整作者、质量、coverage、类型、前端、release 及 Web27 正式配对
-仍待完成。旧 R0/R3 的前置校准与倍数收益闸门不再阻塞编码，但不替代最终 exact 和性能验收。
-方案允许等价重写策略模块、作者合同、工具与接口，不要求新旧源码相同；这不改变当前已实现的 API 或金融语义。
+节点缓存和统一 `RuntimeHost`；2026-09-11 的 L21 `full/all` 本地门禁已完成。该历史门禁属于当时的
+worktree 证据，不能替代当前改动的验证；Web27 正式配对仍未完成。旧 R0/R3 的前置校准与倍数收益闸门
+不再阻塞编码，但不替代最终 exact 和性能验收。
 
 本轮 Web 策略迁移与后端专项回归已通过既有 fixture 合同；L20 定向门禁为 `164 passed / 2 skipped`，
-两项 quick 只证明测量链可用。L18 与 L20 的正式 Web27 配对均因资源预检不完整而保留
-`DEFERRED_RESOURCE`，因此 27 个 owner 的真实 exact 和逐策略性能仍不能在本文标为通过；既有策略目录、
-配置和 Web current generation 未被重写。完整结论待 L21 的正式配对和全量门禁。
+两项 quick 只证明测量链可用。L21 的 `full/all` 门禁已完成，但 Web27 `_004` 只完成 3 个 paired case，
+其余 51 个因资源预检记录为 `deferred_resource`。因此 27 个 owner 的真实 exact 和逐策略性能仍不能在
+本文标为通过；既有策略目录、配置和 Web current generation 未被重写。
+
+2026-09-17 的运行时改动只覆盖实际缓存预算与动态目标仓位的重复估值。股票池定义、价格口径和公司行为
+缺少可验证的数据样本，继续暂缓。历史 Web27 已完成样本记录了候选侧回退：`bulk_0215_rsi_reclaim` warm 的
+`backtest_wall_sec` 中位数为 `26.0259 -> 54.2888 s`，`bulk_0312_rsi_reclaim` cold 为
+`12.0452 -> 13.4406 s`，并有 USS/WSET 增长。前者计时的是一次完整的测量 `_run_single()`，包括输出发布；
+外层 `wall_sec` 还包含子进程、staging 和 warmup，不能当作纯热态内核时间。现有 profile 只保留在单样本
+run metadata，未按成对比较聚合，故该证据证明回退存在但不足以断言单一根因。后续冻结协议会在样本中保留
+`stage_timings_sec`，以便将 panel、feature、engine 和发布阶段同样成对分析。
 
 2026-08-28 Web namespace cutover 已收口：前端与后端只注册 `/api/strategies*` 和带 task id 的
 `/api/strategy-runs*`；`/api/library*`、`/api/compare/enhanced` 与全局 `/api/backtest/*` 均已退役。
@@ -64,7 +72,7 @@ main.py
    -> backtest/orchestration/   mode router and composition root
       -> backtest/panel_native/ sealed panel, aligned arrays and selection
       -> backtest/decisions/    immutable decision and quote contracts
-      -> backtest/engines/      five statically composed presets
+      -> backtest/engines/      six statically composed presets
       -> backtest/result/       schema-v2 run result contracts
       -> backtest/reporting/    artifact projection and explicit sources
       -> backtest/artifacts/    immutable generation publication and reading
@@ -216,15 +224,17 @@ panel 中的单股结果对照独立单股输入；`cross_section` 可以读取�
 等价断言。两种 scope 都必须通过完整 panel 流水线、输入顺序不变和 prefix causality 验证，并保持
 输入键、行序与 OHLCV 不变。
 
-当前活动 V1 清单包含 77 个可加载源码所有者：75 个 panel、1 个 single 和 1 个
+当前活动 V1 清单包含 78 个可加载源码所有者：76 个 panel、1 个 single 和 1 个
 fixed-rebalance。73 个信号型 panel 模块全部通过完整 panel 流水线、输入顺序不变和 prefix causality 测试；
-两个动态目标仓位程序使用共享 feature 与专用 close-decision/next-open 账本合同。只有 `feature_scope=stock`
-额外执行单股特征隔离测试。能力实例计数为：76 个 time-series rules、75 个 panel features、
+三个动态目标仓位程序使用共享 feature 与专用 close-decision/next-open 账本合同。只有 `feature_scope=stock`
+额外执行单股特征隔离测试。能力实例计数为：77 个 time-series rules、76 个 panel features、
 73 个 panel signals、40 个 extra price columns、30 个 market features、
 30 个 market breadth、23 个 index timing、13 个 market rank、1 个 board membership、2 个
-drawdown risk、2 个 portfolio construction、2 个 target-weight decision 和 1 个 single signal。该计数包含
-27 个由 Web 目录独立拥有的信号策略副本；动态目标仓位 Web adapter 指向一个既有加载 owner，不重复计入。它统计可加载
-所有者与测试面，不把副本解释成新的算法种类。
+drawdown risk、3 个 portfolio construction、3 个 target-weight decision 和 1 个 single signal。该计数包含
+27 个由 Web 目录独立拥有的信号策略和 1 个独立的动态目标仓位策略。它统计可加载
+所有者与测试面，不把目录所有者解释成新的算法种类。Web 与 `strategy_library/` 的同名实现只能作为
+独立参考对照：不得自动同步、互相导入或抽取跨策略公共公式；差异也不等于金融语义等价或不等价，仍须由
+各 owner 的 fixture、因果性和真实数据验收判断。
 
 列所有权固定为三段：`feature_scope=stock` 的 `compute_features` 只生成股票内派生列，
 `feature_scope=cross_section` 可以生成完整 panel 横截面状态；声明式市场源和框架根据
@@ -242,6 +252,9 @@ helper 做静态阻断。
   `TradeStateRuntime` 和 `NetValueRuntime`；可由调用方显式注入有界 `ExecutionCache` 复用带完整 identity
   的 feature/signal arrays，但不存在隐式全局 `RuntimeCache` 或逐股 price-frame cache。
   engine 所需的净值运行时、logger、run id 和输出根通过 `EngineServices` 显式贯通。
+- `RuntimeHost` 只为执行缓存保留一个聚合 resident hold。`ResourceRequest.cache_bytes` 是运行前预留估计；
+  feature/signal/node 的真实留存字节在写入、替换、LRU eviction、节点失效和 `clear()` 时同步调整预算，
+  不再按历史请求永久占用预算。
 - curve/assess 的 panel 执行只为 `feature_scope=stock` 创建完整股票历史分区线程任务；线程任务只执行
   `StrategyPlan` 的 `compute_features()`，所有 `compute_signals()` 都在主进程完整 panel 上执行，不创建逐股信号 kernel。
   第三方策略模块全局状态仍不承诺线程安全。
@@ -428,7 +441,7 @@ identity、目录边界和描述 manifest 的 schema/hash 校验；`web/library_
 重命名和可恢复删除只修改目标目录。仓库不需要 publication manifest 或同步工具。
 
 27 个 Web 信号策略的配置都固定为 `panel.source=parquet`，不存在产品级信号路径开关；动态目标仓位参考策略
-以目录内受控 adapter re-export canonical source，并由缓存 identity 同时绑定 adapter 与 canonical hash。全部活动
+也是目录内独立源码，缓存 identity 只绑定本地源码、配置和动态执行约束。全部活动
 Web 策略均提供当前 panel feature/signal hooks 或动态目标 provider；V1 session owner 解析目录内 source 后直接
 进入对应的统一执行路径。活动 Web 产品源码不定义或调用 `_add_features()`、
 `_add_market_source_features()`，不暴露逐股批量信号函数，也没有信号阶段特征回退。2026-08-07 使用
@@ -519,7 +532,7 @@ gate、14/14 Web cache 重建、`legacy + slot_broker` 两个产品 engine 的�
   `34913/42746 (81.68%)`，活动 overall floor 为 `84.70 / 70.30 / 81.05`；策略组实测
   `83.98 / 65.30 / 79.34`，floor 提高到 `83.80 / 65.10 / 79.10`。PIT、目标权重、行为因果性、
   trade segment 和不完整 OHLCV 均有直接契约测试，不再靠排除获得覆盖率。
-- 策略迁移：`test_web_strategy_panel_migration_runtime.py` 固定 77 个直接定义的源码 owner、模式/能力实例计数，以及
+- 策略迁移：`test_web_strategy_panel_migration_runtime.py` 固定 78 个直接定义的源码 owner、模式/能力实例计数，以及
   73 个信号型 panel 策略的完整流水线、输入顺序不变和 prefix causality；动态目标仓位由专用账本回归覆盖，
   并仅对 `feature_scope=stock` 执行单股特征隔离；`test_retired_panel_paths.py` 固定无逐股
   fallback、无旧 helper、无跨阶段回调和框架列所有权。真实 Web 21 策略 smoke 是数据支持的运行证据，

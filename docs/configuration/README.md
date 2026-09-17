@@ -180,8 +180,9 @@ fills 和窗口末实际持仓标记构建交易段摘要。`enable_volume_limit
 风险覆盖、`position_policy`、auxiliary/reference、择时/板块与 grouping 等组合仍不支持；checked-in Web
 reference 仍只提供 `curve`。
 
-完整 authoring contract 见 `strategies/API.md`；可执行参考为
-`strategy_library/generated/target_weight_reference.py`。
+完整 authoring contract 见 `strategies/API.md`；CLI 可执行参考为
+`strategy_library/generated/target_weight_reference.py`，Web 参考由
+`web/strategy_library/target_weight_reference/strategy.py` 独立拥有。
 
 ---
 
