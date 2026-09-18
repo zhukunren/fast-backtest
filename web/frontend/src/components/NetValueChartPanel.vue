@@ -23,6 +23,7 @@ import {
   resolveFixedAxisRange,
   resolveRangeIndices,
 } from '../utils/chart'
+import { isDarkMode } from '../stores/themeStore'
 
 interface SelectionState {
   startIndex: number
@@ -101,6 +102,7 @@ const selectionBoxPayload = ref<{
 } | null>(null)
 const rangeValue = ref<'all' | 10 | 60>('all')
 const visibleRange = ref<IndexRange | null>(null)
+const isLogScale = ref(false)
 const isBandVisible = ref(false)
 const isSelectionBoxVisible = ref(false)
 const isFullscreen = ref(false)
@@ -110,6 +112,7 @@ const crosshairStyle = ref<Record<string, string>>({
   left: '0px',
   top: '0px',
 })
+
 
 let chart: ECharts | null = null
 let dragState: DragState | null = null
@@ -224,6 +227,14 @@ watch(chartBaselineValue, async () => {
   renderChart()
 })
 
+watch(isFullscreen, async () => {
+  await nextTick()
+  chart?.resize()
+  const layout = buildOption()
+  chart?.setOption({ grid: layout.grid, legend: layout.legend })
+  if (activeSelection) syncSelectionOverlay(activeSelection)
+})
+
 watch(
   () => props.variant,
   async () => {
@@ -243,6 +254,19 @@ watch(
     }
   },
 )
+
+watch(
+  isDarkMode,
+  () => {
+    renderChart()
+  },
+)
+
+function toggleLogScale() {
+  isLogScale.value = !isLogScale.value
+  renderChart()
+}
+
 
 onMounted(() => {
   renderChart()
@@ -425,7 +449,7 @@ function buildOption(): EChartsOption {
       ? {
           type: 'scroll',
           data: legendData,
-          top: 2,
+          top: isFullscreen.value && props.showControls ? 88 : 2,
           left: 56,
           right: 36,
           itemWidth: 18,
@@ -463,7 +487,7 @@ function buildOption(): EChartsOption {
           {
             left: 56,
             right: 36,
-            top: 36,
+            top: isFullscreen.value && props.showControls ? 116 : 36,
             bottom: props.showDataZoom ? 104 : 68,
           },
           {
@@ -476,7 +500,7 @@ function buildOption(): EChartsOption {
       : {
           left: 56,
           right: 24,
-          top: (hasBenchmark || hasExcess) ? 56 : 28,
+          top: isFullscreen.value && props.showControls ? 116 : (hasBenchmark || hasExcess) ? 56 : 28,
           bottom: props.showDataZoom ? 48 : 22,
         },
     xAxis: isWorkbench ? [primaryXAxis, workbenchTimeAxis] : primaryXAxis,
@@ -661,16 +685,21 @@ function buildYAxisOption(value: 'all' | 10 | 60, range: IndexRange | null = nul
 }
 
 function buildChartYAxis(range: IndexRange | null = null) {
+  const isDark = isDarkMode.value
+  const gridColor = isDark ? 'rgba(255, 255, 255, 0.08)' : '#edf2f8'
+  const textColor = isDark ? '#94a3b8' : '#8494a8'
+  const badgeBg = isDark ? 'rgba(20, 25, 35, 0.9)' : 'rgba(255, 255, 255, 0.9)'
+
   const primaryAxis = {
-    type: 'value' as const,
+    type: isLogScale.value ? ('log' as const) : ('value' as const),
     gridIndex: 0,
     ...(buildYAxisOption(rangeValue.value, range) as Record<string, unknown>),
     axisPointer: props.variant === 'workbench' ? { label: { show: false } } : undefined,
     axisLabel: {
-      color: '#8494a8',
+      color: textColor,
       formatter: (value: number) => Number(value).toFixed(2),
     },
-    splitLine: { lineStyle: { color: '#edf2f8' } },
+    splitLine: { lineStyle: { color: gridColor } },
   }
   if (props.variant !== 'workbench') return primaryAxis
 
@@ -685,24 +714,25 @@ function buildChartYAxis(range: IndexRange | null = null) {
       nameRotate: 0,
       nameGap: -14,
       nameTextStyle: {
-        color: '#8494a8',
+        color: textColor,
         fontSize: 9,
         align: 'left' as const,
-        backgroundColor: 'rgba(255, 255, 255, 0.9)',
+        backgroundColor: badgeBg,
         borderRadius: 2,
         padding: [1, 3],
       },
       axisLabel: {
-        color: '#8494a8',
+        color: textColor,
         fontSize: 9,
         formatter: (value: number) => `${Math.round(Number(value) * 100)}%`,
       },
       axisTick: { show: false },
       axisLine: { show: false },
-      splitLine: { lineStyle: { color: '#edf2f8', type: 'dashed' as const } },
+      splitLine: { lineStyle: { color: gridColor, type: 'dashed' as const } },
     },
   ]
 }
+
 
 function escapeTooltipText(value: unknown): string {
   return String(value ?? '')
@@ -1306,20 +1336,16 @@ function attachSelectionHandlers() {
       </div>
     </div>
 
-    <div v-if="!hasChartData" class="empty-state detail-chart-empty">暂无回测数据</div>
-    <div
-      v-else
-      ref="chartWrapRef"
-      class="detail-chart-wrap"
-      :class="{ 'is-chart-fullscreen': isFullscreen }"
-    >
-      <div v-if="props.showControls || (props.variant === 'workbench' && props.showDataZoom)" class="net-value-chart-actions chart-overlay-actions">
+    <Teleport :to="chartWrapRef || 'body'" :disabled="!isFullscreen">
+      <div v-if="hasChartData && (props.showControls || (props.variant === 'workbench' && props.showDataZoom))" class="net-value-chart-actions chart-overlay-actions chart-panel-actions" :class="{ 'is-fullscreen-toolbar': isFullscreen }">
         <div v-if="props.showControls" class="detail-toolbar chart-control-row chart-range-row">
           <div class="range-chip-group" role="group" aria-label="净值显示区间">
             <button class="toolbar-btn" type="button" :class="{ active: rangeValue === 10 }" :aria-pressed="rangeValue === 10" @click="applyRange(10)">近10日</button>
             <button class="toolbar-btn" type="button" :class="{ active: rangeValue === 60 }" :aria-pressed="rangeValue === 60" @click="applyRange(60)">近60日</button>
             <button class="toolbar-btn" type="button" :class="{ active: rangeValue === 'all' }" :aria-pressed="rangeValue === 'all'" @click="applyRange('all')">全区间</button>
+            <button class="toolbar-btn log-scale-toggle" type="button" :class="{ active: isLogScale }" :aria-pressed="isLogScale" title="切换普通/对数坐标" @click="toggleLogScale">{{ isLogScale ? '对数' : '线性' }}</button>
           </div>
+
         </div>
         <div v-if="props.showControls" class="detail-toolbar chart-control-row chart-focus-row">
           <div class="chart-navigation-controls" role="group" aria-label="净值点导航">
@@ -1399,6 +1425,15 @@ function attachSelectionHandlers() {
           <RotateCcw :size="16" aria-hidden="true" />
         </button>
       </div>
+    </Teleport>
+
+    <div v-if="!hasChartData" class="empty-state detail-chart-empty">暂无回测数据</div>
+    <div
+      v-else
+      ref="chartWrapRef"
+      class="detail-chart-wrap"
+      :class="{ 'is-chart-fullscreen': isFullscreen }"
+    >
       <button
         v-if="isFullscreen"
         class="chart-icon-btn chart-inline-fullscreen-exit"

@@ -470,7 +470,7 @@ onMounted(() => void loadCatalog())
 .strategy-upload-button {
   border: 1px solid var(--accent);
   background: var(--accent);
-  color: #fff;
+  color: var(--ui-on-primary);
 }
 
 button:disabled {
@@ -695,7 +695,7 @@ button:disabled {
 .strategy-admin-dialog footer .is-primary {
   border: 1px solid var(--accent);
   background: var(--accent);
-  color: #fff;
+  color: var(--ui-on-primary);
 }
 
 .strategy-admin-dialog footer .is-danger {

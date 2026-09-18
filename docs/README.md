@@ -38,6 +38,7 @@ Last verified: 2026-09-17
 - [动态目标仓位重构计划](architecture/DYNAMIC_TARGET_WEIGHT_REFACTOR_PLAN_2026-09-15.md) - `IMPLEMENTING / CLI CURVE + ASSESS, WEB CURVE`：已实施绝对权重、无槽位编译、逐日 runner、共享 broker 的 T+1/买入预算与实际账本 `assess`；执行日 PIT 资格变化、受阻卖出恢复、方向性涨跌停和现金缩量均有账本回归。标准 CLI 支持 `curve/assess`，checked-in Web reference 仍仅 `curve`，风险覆盖和其他未适配组合能力仍明确拒绝。
 
 ### 开发指南
+- `web/README.md` - Web 浅色研究工作台：策略表格、筛选与对比、详情指标与净值图、手机布局及维护台。
 - **`docs/guides/VERIFICATION_GUIDE.md`** - 验证指南：决策树、门禁类型、验证级别
 - **`docs/TESTING.md`** - 测试指南：测试组织、编写测试、覆盖率要求
 - **`docs/strategy_development/README.md`** - 策略开发指南：Profile 选择、工作流程、示例

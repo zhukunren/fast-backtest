@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowUpRight, Play, Search, X } from '@lucide/vue'
+import { ArrowDown, ArrowUp, ArrowUpDown, ArrowUpRight, CheckCheck, List, Play, RefreshCw, Rows3, Search, SlidersHorizontal, X } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { fetchLibraryCatalog } from '../../api/strategies'
 import type { LibraryCatalogResponse, StrategyLibraryItem } from '../../types/library'
@@ -11,6 +11,7 @@ import {
   hasMeaningfulFilter,
   matchesCatalogStatus,
   sortCatalogItems,
+  type CatalogSortMode,
 } from './catalogModel'
 import CompareToolbar from './components/CompareToolbar.vue'
 import StrategyCard from './components/StrategyCard.vue'
@@ -22,6 +23,17 @@ const MAX_COMPARE_ITEMS = 4
 const CATALOG_SCROLL_KEY = 'strategy-library:scroll-position'
 
 const loading = ref(true)
+const compactRows = ref(false)
+const filtersExpanded = ref(false)
+const sortableColumns: { label: string; mode: CatalogSortMode }[] = [
+  { label: '累计收益', mode: 'return_desc' },
+  { label: '年化收益', mode: 'ann_return_desc' },
+  { label: '最大回撤', mode: 'drawdown_asc' },
+  { label: 'Sharpe', mode: 'sharpe_desc' },
+  { label: '胜率', mode: 'win_desc' },
+  { label: '交易数', mode: 'trades_desc' },
+  { label: '最近回测', mode: 'updated_desc' },
+]
 const error = ref('')
 const catalog = ref<LibraryCatalogResponse | null>(null)
 const {
@@ -175,7 +187,7 @@ const runDialogTargetText = computed(() => {
 })
 
 function currentCatalogPath(): string {
-  if (window.location.pathname !== '/') return '/'
+  if (!['/', '/strategies'].includes(window.location.pathname)) return '/strategies'
   return `${window.location.pathname}${window.location.search}`
 }
 
@@ -185,7 +197,7 @@ function buildDetailHref(name: string): string {
 }
 
 function recordCatalogScroll() {
-  if (window.location.pathname !== '/') return
+  if (!['/', '/strategies'].includes(window.location.pathname)) return
   try {
     window.sessionStorage.setItem(CATALOG_SCROLL_KEY, JSON.stringify({
       path: currentCatalogPath(),
@@ -399,28 +411,33 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="strategy-index" :class="{ 'has-compare-selection': selectedCompareItems.length > 0 }">
+  <section class="strategy-index" :class="{ 'has-compare-selection': selectedCompareItems.length > 0, 'is-compact': compactRows }">
     <header class="strategy-hero">
       <div>
         <p class="strategy-kicker">策略研究 / A股</p>
-        <h1>策略库</h1>
+        <h1>策略库 <span class="catalog-title-count">{{ loading ? '-' : items.length }}</span></h1>
         <p class="strategy-hero-meta">{{ countText }} · 最近回测 {{ latestUpdateText }}</p>
       </div>
-      <button
-        class="catalog-run-all"
-        type="button"
-        :disabled="loading || !items.length || backtestBusy"
-        @click="openBacktestDialog()"
-      >
-        <Play :size="15" fill="currentColor" aria-hidden="true" />
-        {{ backtestBusy ? '回测运行中' : '回测全部' }}
-      </button>
+      <div class="catalog-page-actions">
+        <button class="catalog-icon-button" type="button" title="刷新策略目录" aria-label="刷新策略目录" :disabled="loading" @click="loadCatalog">
+          <RefreshCw :size="17" :class="{ 'is-spinning': loading }" aria-hidden="true" />
+        </button>
+        <button
+          class="catalog-run-all"
+          type="button"
+          :disabled="loading || !items.length || backtestBusy"
+          @click="openBacktestDialog()"
+        >
+          <Play :size="15" fill="currentColor" aria-hidden="true" />
+          {{ backtestBusy ? '回测运行中' : '回测全部' }}
+        </button>
+      </div>
     </header>
 
     <section class="strategy-overview" aria-label="策略库概览">
       <div class="overview-metric">
         <span>策略总数</span>
-        <strong>{{ overview?.total ?? '-' }}</strong>
+        <strong>{{ overview?.total ?? (loading ? '-' : items.length) }}</strong>
         <small>{{ statusCounts.idle }} 个待处理</small>
       </div>
       <div class="overview-metric">
@@ -429,13 +446,13 @@ onBeforeUnmount(() => {
         <small>{{ completionRateText }} 覆盖</small>
       </div>
       <div class="overview-metric">
-        <span>本次失败</span>
-        <strong :class="statusCounts.failed ? 'metric-negative' : ''">{{ statusCounts.failed }}</strong>
+        <span>回测失败</span>
+        <strong :class="statusCounts.failed ? 'catalog-count-danger' : ''">{{ statusCounts.failed }}</strong>
         <small>{{ statusCounts.failed }} 个失败结果</small>
       </div>
       <div class="overview-metric">
         <span>评估口径</span>
-        <strong :class="catalogEvaluation.status === 'incompatible' ? 'metric-negative' : ''">
+        <strong :class="catalogEvaluation.status === 'incompatible' ? 'catalog-count-danger' : ''">
           {{ catalogEvaluation.status === 'comparable' ? '一致' : catalogEvaluation.status === 'incompatible' ? '不一致' : '待确认' }}
         </strong>
         <small>{{ catalogEvaluation.windowText || '等待评估身份' }}</small>
@@ -459,6 +476,7 @@ onBeforeUnmount(() => {
       :class="`is-${catalogEvaluation.status}`"
       aria-live="polite"
     >
+      <CheckCheck v-if="catalogEvaluation.status === 'comparable'" :size="16" aria-hidden="true" />
       <strong>{{ catalogEvaluation.label }}</strong>
       <span>{{ catalogEvaluation.detail }}</span>
       <span v-if="catalogEvaluation.windowText">评估区间：{{ catalogEvaluation.windowText }}</span>
@@ -483,8 +501,8 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <section class="catalog-toolbar" aria-label="筛选与排序">
-      <div class="catalog-filter-grid">
+    <section class="catalog-toolbar" :class="{ 'is-expanded': filtersExpanded }" aria-label="筛选与排序">
+      <div id="catalog-filter-grid" class="catalog-filter-grid">
         <label class="strategy-search">
           <span>搜索</span>
           <div class="search-control">
@@ -492,7 +510,7 @@ onBeforeUnmount(() => {
             <input v-model="searchQuery" type="search" placeholder="名称、代码或策略风格" />
           </div>
         </label>
-        <label v-if="showFamilyFilter">
+        <label v-if="showFamilyFilter" class="catalog-optional-filter">
           <span>来源</span>
           <select v-model="familyFilter">
             <option v-for="option in familyOptions" :key="option.value" :value="option.value">
@@ -508,7 +526,7 @@ onBeforeUnmount(() => {
             </option>
           </select>
         </label>
-        <label v-if="showStyleFilter">
+        <label v-if="showStyleFilter" class="catalog-optional-filter">
           <span>风格</span>
           <select v-model="styleFilter">
             <option v-for="option in styleOptions" :key="option.value" :value="option.value">
@@ -516,7 +534,7 @@ onBeforeUnmount(() => {
             </option>
           </select>
         </label>
-        <label v-if="showPortfolioFilter">
+        <label v-if="showPortfolioFilter" class="catalog-optional-filter">
           <span>持仓</span>
           <select v-model="portfolioFilter">
             <option v-for="option in portfolioOptions" :key="option.value" :value="option.value">
@@ -524,7 +542,7 @@ onBeforeUnmount(() => {
             </option>
           </select>
         </label>
-        <label v-if="showEvaluationWindowFilter">
+        <label v-if="showEvaluationWindowFilter" class="catalog-optional-filter">
           <span>评估区间</span>
           <select v-model="evaluationWindowFilter">
             <option v-for="option in evaluationWindowOptions" :key="option.value" :value="option.value">
@@ -549,8 +567,15 @@ onBeforeUnmount(() => {
         </label>
       </div>
       <div class="catalog-toolbar-meta">
-        <span>{{ countText }}</span>
+        <div class="catalog-result-count"><strong>策略表现</strong><span>{{ countText }}</span></div>
         <button v-if="hasActiveFilters" type="button" @click="resetFilters">清除筛选</button>
+        <button v-if="showFamilyFilter || showStyleFilter || showPortfolioFilter || showEvaluationWindowFilter" class="catalog-filter-toggle" type="button" :aria-expanded="filtersExpanded" aria-controls="catalog-filter-grid" @click="filtersExpanded = !filtersExpanded">
+          <SlidersHorizontal :size="15" aria-hidden="true" />筛选
+        </button>
+        <div class="catalog-density-control" role="group" aria-label="列表密度">
+          <button type="button" title="舒适视图" aria-label="舒适视图" :aria-pressed="!compactRows" @click="compactRows = false"><Rows3 :size="16" aria-hidden="true" /></button>
+          <button type="button" title="紧凑视图" aria-label="紧凑视图" :aria-pressed="compactRows" @click="compactRows = true"><List :size="16" aria-hidden="true" /></button>
+        </div>
       </div>
     </section>
 
@@ -588,13 +613,18 @@ onBeforeUnmount(() => {
     </div>
     <section v-else class="strategy-table-shell" role="table" aria-label="策略回测结果">
       <div class="strategy-table-head" role="row">
-        <span role="columnheader">策略 / 核心逻辑</span>
+        <span role="columnheader" :aria-sort="sortMode === 'name' ? 'ascending' : 'none'">
+          <button type="button" @click="sortMode = 'name'">策略名称<ArrowUpDown :size="12" aria-hidden="true" /></button>
+        </span>
         <span role="columnheader">净值走势</span>
-        <span role="columnheader">累计收益</span>
-        <span role="columnheader">最大回撤</span>
-        <span role="columnheader">胜率</span>
-        <span role="columnheader">交易数</span>
-        <span role="columnheader">最近回测</span>
+        <span v-for="column in sortableColumns" :key="column.mode" role="columnheader" :aria-sort="sortMode === column.mode ? (column.mode === 'drawdown_asc' ? 'ascending' : 'descending') : 'none'">
+          <button type="button" :class="{ 'is-sorted': sortMode === column.mode }" @click="sortMode = column.mode">
+            {{ column.label }}
+            <ArrowUp v-if="sortMode === column.mode && column.mode === 'drawdown_asc'" :size="12" aria-hidden="true" />
+            <ArrowDown v-else-if="sortMode === column.mode" :size="12" aria-hidden="true" />
+            <ArrowUpDown v-else :size="12" aria-hidden="true" />
+          </button>
+        </span>
         <span role="columnheader" class="sr-only">操作</span>
       </div>
       <div class="strategy-table-body" role="rowgroup">

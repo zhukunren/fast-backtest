@@ -2,22 +2,26 @@
   --ui-font-sans: "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
   --ui-font-mono: "Cascadia Mono", Consolas, "SFMono-Regular", monospace;
 
-  --ui-canvas: #f4f6f8;
+  --ui-canvas: #f5f6f8;
   --ui-surface: #ffffff;
-  --ui-surface-subtle: #f7f9fb;
-  --ui-surface-hover: #f3f7fc;
-  --ui-text: #171a21;
-  --ui-text-muted: #596579;
-  --ui-text-faint: #6f7a89;
-  --ui-border: #dfe5ec;
-  --ui-border-subtle: #edf1f5;
-  --ui-border-strong: #c9d2de;
+  --ui-surface-subtle: #f8f9fb;
+  --ui-surface-hover: #f0f5fa;
+  --ui-text: #20252d;
+  --ui-text-muted: #606976;
+  --ui-text-faint: #747d89;
+  --ui-border: #dfe3e9;
+  --ui-border-subtle: #edf0f4;
+  --ui-border-strong: #c5ccd6;
 
-  --ui-primary: #1769db;
-  --ui-primary-hover: #145fc7;
-  --ui-primary-active: #0f51ad;
-  --ui-primary-soft: #eaf2ff;
-  --ui-primary-border: #b9d0ef;
+  /* Official brand palette: https://www.dwzq.com.cn/ */
+  --ui-brand: #00337a;
+  --ui-accent: #0079c2;
+  --ui-primary: var(--ui-brand);
+  --ui-primary-hover: #00468f;
+  --ui-primary-active: #00285f;
+  --ui-primary-soft: #edf3fb;
+  --ui-primary-border: #b9cce5;
+  --ui-on-primary: #ffffff;
 
   --ui-market-up: #c43d35;
   --ui-market-up-soft: #fbefed;
@@ -33,12 +37,12 @@
   --ui-warning-soft: #fff7e9;
   --ui-warning-border: #ecd7ad;
 
-  --ui-sidebar: #0b1727;
-  --ui-sidebar-hover: #112135;
-  --ui-sidebar-active: #12243a;
-  --ui-sidebar-line: #1d2a3a;
-  --ui-sidebar-text: #d8e1eb;
-  --ui-sidebar-muted: #8796a8;
+  --ui-sidebar: #fbfcfd;
+  --ui-sidebar-hover: #eef3f8;
+  --ui-sidebar-active: #e8f0fa;
+  --ui-sidebar-line: #e2e7ee;
+  --ui-sidebar-text: #37445a;
+  --ui-sidebar-muted: #758092;
 
   --ui-radius-xs: 4px;
   --ui-radius-sm: 6px;
@@ -47,8 +51,8 @@
   --ui-shadow-panel: 0 2px 8px rgba(17, 24, 39, 0.04);
   --ui-shadow-raised: 0 8px 24px rgba(17, 24, 39, 0.08);
   --ui-shadow-overlay: 0 24px 70px rgba(17, 24, 39, 0.22);
-  --ui-focus-outline: rgba(23, 105, 219, 0.24);
-  --ui-focus-shadow: 0 0 0 3px rgba(23, 105, 219, 0.16);
+  --ui-focus-outline: rgba(0, 121, 194, 0.4);
+  --ui-focus-shadow: 0 0 0 3px rgba(0, 121, 194, 0.14);
 
   --ui-control-sm: 30px;
   --ui-control-md: 36px;
@@ -56,4 +60,53 @@
   --ui-header-height: 64px;
   --ui-transition: 150ms ease;
   font-family: var(--ui-font-sans);
+}
+
+:root[data-theme="dark"],
+:root.theme-dark {
+  --ui-canvas: #141619;
+  --ui-surface: #1c1f23;
+  --ui-surface-subtle: #23262b;
+  --ui-surface-hover: #2b3037;
+  --ui-text: #edf0f4;
+  --ui-text-muted: #adb5c0;
+  --ui-text-faint: #8b95a3;
+  --ui-border: #353a42;
+  --ui-border-subtle: #2b3036;
+  --ui-border-strong: #515966;
+
+  --ui-accent: #5ab6e5;
+  --ui-primary: #5ab6e5;
+  --ui-primary-hover: #82c9ee;
+  --ui-primary-active: #46a7d9;
+  --ui-primary-soft: rgba(0, 121, 194, 0.18);
+  --ui-primary-border: rgba(90, 182, 229, 0.4);
+  --ui-on-primary: #12212b;
+
+  --ui-market-up: #ef4444;
+  --ui-market-up-soft: rgba(239, 68, 68, 0.16);
+  --ui-market-down: #10b981;
+  --ui-market-down-soft: rgba(16, 185, 129, 0.16);
+  --ui-success: #10b981;
+  --ui-success-soft: rgba(16, 185, 129, 0.16);
+  --ui-success-border: rgba(16, 185, 129, 0.35);
+  --ui-danger: #f87171;
+  --ui-danger-soft: rgba(248, 113, 113, 0.16);
+  --ui-danger-border: rgba(248, 113, 113, 0.35);
+  --ui-warning: #f59e0b;
+  --ui-warning-soft: rgba(245, 158, 11, 0.16);
+  --ui-warning-border: rgba(245, 158, 11, 0.35);
+
+  --ui-sidebar: #191c20;
+  --ui-sidebar-hover: #252b33;
+  --ui-sidebar-active: #243445;
+  --ui-sidebar-line: #30363e;
+  --ui-sidebar-text: #e1e6ed;
+  --ui-sidebar-muted: #8b95a3;
+
+  --ui-shadow-panel: 0 2px 8px rgba(0, 0, 0, 0.35);
+  --ui-shadow-raised: 0 8px 24px rgba(0, 0, 0, 0.45);
+  --ui-shadow-overlay: 0 24px 70px rgba(0, 0, 0, 0.7);
+  --ui-focus-outline: rgba(90, 182, 229, 0.5);
+  --ui-focus-shadow: 0 0 0 3px rgba(90, 182, 229, 0.2);
 }

@@ -142,7 +142,7 @@ def test_web_responses_deny_cross_site_framing_and_sensitive_caching(monkeypatch
         lambda: {
             "mode": "prod",
             "css_urls": [],
-            "favicon_url": "/__frontend/favicon.svg",
+            "favicon_url": "/__frontend/brand/soochow-mark.png",
             "js_url": "/__frontend/main.js",
         },
     )
@@ -195,7 +195,7 @@ def test_legacy_selector_does_not_switch_frontend(monkeypatch):
         lambda: {
             "mode": "prod",
             "css_urls": [],
-            "favicon_url": "/__frontend/favicon.svg",
+            "favicon_url": "/__frontend/brand/soochow-mark.png",
             "js_url": "/__frontend/main.js",
         },
     )

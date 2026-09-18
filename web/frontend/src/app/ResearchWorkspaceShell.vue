@@ -1,8 +1,13 @@
 <script setup lang="ts">
-import { Activity, FlaskConical, Settings, Zap } from '@lucide/vue'
+import { Activity, FlaskConical, Settings } from '@lucide/vue'
 import { defineAsyncComponent, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
+import soochowLogo from '../assets/soochow-securities.png'
+import soochowLogoWhite from '../assets/soochow-securities-white.png'
 import FactorLibraryPage from '../features/factors/FactorLibraryPage.vue'
 import StrategyCatalogPage from '../features/catalog/StrategyLibraryPage.vue'
+import ThemeToggle from '../components/ThemeToggle.vue'
+import TaskCenterDrawer from '../components/TaskCenterDrawer.vue'
+import { initTheme } from '../stores/themeStore'
 import { isResearchPath, resolveResearchRoute } from './researchRoutes'
 
 const FactorDetailPage = defineAsyncComponent(() => import('../features/factors/FactorDetailPage.vue'))
@@ -17,6 +22,7 @@ watchEffect(() => {
   if (route.value.view === 'admin') document.title = '管理后台'
   else if (route.value.workspace === 'factors') document.title = route.value.view === 'catalog' ? '因子研究' : route.value.view === 'detail' ? '因子详情' : '因子对比'
   else document.title = route.value.view === 'catalog' ? '策略研究' : route.value.view === 'detail' ? '策略回测结果' : '策略对比'
+  document.title += ' | 东吴证券'
 })
 
 function syncRoute() {
@@ -37,6 +43,7 @@ function handleNavigation(event: MouseEvent) {
 }
 
 onMounted(() => {
+  initTheme()
   window.addEventListener('popstate', syncRoute)
   document.addEventListener('click', handleNavigation)
 })
@@ -49,9 +56,10 @@ onBeforeUnmount(() => {
 <template>
   <div class="research-shell" :data-workspace="route.workspace" :data-view="route.view">
     <header class="research-shell-header">
-      <a class="research-brand" href="/strategies" aria-label="进入策略研究">
-        <span class="research-brand-mark" aria-hidden="true"><Zap :size="17" fill="currentColor" /></span>
-        <span>急速回测</span>
+      <a class="research-brand" href="/strategies" aria-label="东吴证券量化研究工作台，进入策略研究">
+        <img class="research-brand-logo research-brand-logo-light" :src="soochowLogo" alt="东吴证券 SOOCHOW SECURITIES" width="160" height="35" />
+        <img class="research-brand-logo research-brand-logo-dark" :src="soochowLogoWhite" alt="" aria-hidden="true" width="160" height="35" />
+        <span class="research-brand-product">量化研究工作台</span>
       </a>
       <nav class="research-workspace-switch" aria-label="研究工作区">
         <a href="/strategies" :aria-current="route.workspace === 'strategies' && route.view !== 'admin' ? 'page' : undefined">
@@ -61,10 +69,15 @@ onBeforeUnmount(() => {
           <FlaskConical :size="16" />因子研究
         </a>
       </nav>
-      <a class="research-admin-link" href="/admin" :aria-current="route.view === 'admin' ? 'page' : undefined">
-        <Settings :size="16" /><span>管理后台</span>
-      </a>
+      <div class="research-header-right">
+        <TaskCenterDrawer />
+        <ThemeToggle />
+        <a class="research-admin-link" href="/admin" title="管理后台" :aria-current="route.view === 'admin' ? 'page' : undefined">
+          <Settings :size="16" /><span>管理后台</span>
+        </a>
+      </div>
     </header>
+
 
     <main class="research-shell-main" :class="[`is-${route.workspace}`, `is-${route.view}`]">
       <AdminPage v-if="route.view === 'admin'" />
@@ -75,7 +88,7 @@ onBeforeUnmount(() => {
         :return-to="route.returnTo"
       />
       <FactorLibraryPage v-else-if="route.workspace === 'factors'" />
-      <StrategyDetailPage v-else-if="route.view === 'detail'" :name="route.name" />
+      <StrategyDetailPage v-else-if="route.view === 'detail'" :name="route.name" :return-to="route.returnTo" />
       <StrategyComparePage v-else-if="route.view === 'compare'" :names="route.names" :return-to="route.returnTo" />
       <StrategyCatalogPage v-else />
     </main>

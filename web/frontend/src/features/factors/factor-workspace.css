@@ -23,7 +23,7 @@
 
 .factor-kicker {
   margin: 0;
-  color: #146c4c;
+  color: var(--ui-primary);
   font-family: var(--ui-font-mono);
   font-size: 11px;
   font-weight: 700;
@@ -76,14 +76,15 @@
 
 .factor-command {
   padding: 0 14px;
-  border-color: #1769db;
-  color: #fff;
-  background: #1769db;
+  border-color: var(--ui-primary);
+  color: var(--ui-on-primary);
+  background: var(--ui-primary);
 }
 
 .factor-command:hover:not(:disabled),
 .factor-command:focus-visible {
-  background: #145fc7;
+  border-color: var(--ui-primary-hover);
+  background: var(--ui-primary-hover);
 }
 
 .factor-icon-button {
@@ -267,17 +268,17 @@
   z-index: 1;
   top: 0;
   color: var(--ui-text-muted);
-  background: #f7f9fb;
+  background: var(--ui-surface-subtle);
   font-size: 11px;
   font-weight: 700;
 }
 
 .factor-table tbody tr:hover {
-  background: #f7faf9;
+  background: var(--ui-surface-hover);
 }
 
 .factor-table tbody tr.is-stale {
-  background: #fffaf1;
+  background: var(--ui-warning-soft);
 }
 
 .factor-table tr:last-child td {
@@ -292,7 +293,7 @@
 .factor-select-cell input {
   width: 16px;
   height: 16px;
-  accent-color: #1769db;
+  accent-color: var(--ui-primary);
 }
 
 .factor-name-cell {

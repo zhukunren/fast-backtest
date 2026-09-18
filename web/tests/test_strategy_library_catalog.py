@@ -38,21 +38,13 @@ def _write_library_strategy(
 ) -> None:
     strategy_dir = root / name
     strategy_dir.mkdir(parents=True, exist_ok=True)
-    config_text = f"""# 策略: {title}
-#
-# 说明: {summary}
-
-[strategy]
-module = {module}
-
-[backtest]
-start_time = 20240101
-end_time = 20241231
-offset_days = 120
-universe_prefixes = 300,301
-exclude_bj = 1
-exclude_st = 1
-"""
+    config_text = (
+        f"# 策略: {title}\n"
+        f"#\n"
+        f"# 说明: {summary}\n\n[strategy]\nmodule = {module}\n\n"
+        "[backtest]\nstart_time = 20240101\nend_time = 20241231\noffset_days = 120\n"
+        "universe_prefixes = 300,301\nexclude_bj = 1\nexclude_st = 1\n"
+    )
     (strategy_dir / "config.ini").write_text(config_text, encoding="utf-8")
     strategy_path = strategy_dir / "strategy.py"
     strategy_path.write_text(strategy_body.strip() + "\n", encoding="utf-8")
@@ -428,8 +420,9 @@ def test_catalog_metrics_follow_net_value_curve_baseline(tmp_path, monkeypatch):
 
 def test_index_prefers_vue_template_when_manifest_exists(tmp_path, monkeypatch):
     dist_root = tmp_path / "frontend_dist"
-    (dist_root / "favicon.svg").parent.mkdir(parents=True, exist_ok=True)
-    (dist_root / "favicon.svg").write_text("<svg></svg>", encoding="utf-8")
+    favicon_path = dist_root / "brand" / "soochow-mark.png"
+    favicon_path.parent.mkdir(parents=True, exist_ok=True)
+    favicon_path.write_bytes(b"\x89PNG\r\n\x1a\n")
     manifest_path = dist_root / ".vite" / "manifest.json"
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
     manifest_path.write_text(
@@ -453,10 +446,10 @@ def test_index_prefers_vue_template_when_manifest_exists(tmp_path, monkeypatch):
         assert response.status_code == 200
         text = response.get_data(as_text=True)
         assert 'id="app"' in text
-        assert 'href="/__frontend/favicon.svg"' in text
+        assert 'href="/__frontend/brand/soochow-mark.png"' in text
         assert "/__frontend/assets/app.js" in text
         assert "/__frontend/assets/app.css" in text
-        favicon = client.get("/__frontend/favicon.svg")
+        favicon = client.get("/__frontend/brand/soochow-mark.png")
         assert favicon.status_code == 200
 
 
@@ -503,6 +496,10 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
     root = Path(__file__).resolve().parents[1]
     echarts_source = (root / "frontend" / "src" / "lib" / "echarts.ts").read_text(encoding="utf-8")
     detail_source = (root / "frontend" / "src" / "features" / "detail" / "StrategyDetailPage.vue").read_text(encoding="utf-8")
+    detail_composables = root / "frontend" / "src" / "features" / "detail" / "composables"
+    detail_data_source = (detail_composables / "useStrategyData.ts").read_text(encoding="utf-8")
+    detail_holdings_source = (detail_composables / "useStrategyHoldings.ts").read_text(encoding="utf-8")
+    detail_performance_source = (detail_composables / "useStrategyPerformance.ts").read_text(encoding="utf-8")
     performance_source = (root / "frontend" / "src" / "features" / "detail" / "components" / "DetailPerformanceSection.vue").read_text(encoding="utf-8")
     compare_source = (root / "frontend" / "src" / "features" / "compare" / "StrategyComparePage.vue").read_text(encoding="utf-8")
     heatmap_source = (root / "frontend" / "src" / "components" / "HoldingsHeatmapPanel.vue").read_text(encoding="utf-8")
@@ -590,7 +587,10 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
     assert "research-sidebar" not in detail_source
     assert "right-rail" not in detail_source
     assert "detail-links-panel" not in detail_source
-    assert "strategy_description" in detail_source
+    assert "useStrategyData(" in detail_source
+    assert "useStrategyHoldings(" in detail_source
+    assert "useStrategyPerformance(" in detail_source
+    assert "strategy_description" in detail_data_source
     assert "execution_rules" not in detail_source
     assert "humanizeRuleText" not in detail_source
     assert ".strategy-workbench-v2" in workbench_style_source
@@ -606,16 +606,16 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
     assert "create_operations_blueprint" in server_source
     assert "/api/logs/tail" in operations_routes_source
 
-    assert "summary_by_date?.[date]" in detail_source
-    assert "summary?.position_value" in detail_source
-    assert "summary?.asset" in detail_source
-    assert "row['持仓日']" in detail_source
-    assert "row['hold_days']" in detail_source
-    assert "row['盈亏']" in detail_source
-    assert "inferHoldingDays(buyDate, sellDate)" in detail_source
-    assert "readRateValue(returnRateValue)" in detail_source
+    assert "summary_by_date?.[date]" in detail_holdings_source
+    assert "summary?.position_value" in detail_holdings_source
+    assert "summary?.asset" in detail_holdings_source
+    assert "row['持仓日']" in detail_performance_source
+    assert "row['hold_days']" in detail_performance_source
+    assert "row['盈亏']" in detail_performance_source
+    assert "inferHoldingDays(buyDate, sellDate)" in detail_performance_source
+    assert "readRateValue(returnRateValue)" in detail_performance_source
     assert "ReturnHeatmapPanel" in performance_source
-    assert ':baseline-value="activeRange === \'all\' ? 1 : null"' in detail_source
+    assert ':baseline-value="performanceState.activeRange.value === \'all\' ? 1 : null"' in detail_source
     assert "CompareReturnHeatmapPanel" in compare_source
     assert '<CompareReturnHeatmapPanel :strategies="heatmapStrategies" />' in compare_source
 

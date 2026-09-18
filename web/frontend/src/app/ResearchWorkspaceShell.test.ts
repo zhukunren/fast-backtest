@@ -29,7 +29,7 @@ describe('ResearchWorkspaceShell', () => {
     const wrapper = await mountAt('/factors?status=Passed')
     expect(wrapper.find('[data-page="factor-catalog"]').exists()).toBe(true)
     expect(wrapper.get('a[href="/factors"]').attributes('aria-current')).toBe('page')
-    expect(document.title).toBe('因子研究')
+    expect(document.title).toBe('因子研究 | 东吴证券')
 
     await wrapper.get('[data-page="factor-catalog"] a[href="/strategies"]').trigger('click', { button: 0 })
     await flushPromises()

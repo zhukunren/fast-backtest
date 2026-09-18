@@ -254,6 +254,102 @@ def build_daily_summary(
     return summary_by_date
 
 
+def _calculate_scale(
+    row_util: float | None,
+    row_effective_ratio: float | None,
+    portfolio_raw_ratio: float | None,
+    portfolio_effective_ratio: float | None,
+) -> float:
+    if (
+        row_util is not None
+        and row_effective_ratio is not None
+        and row_util > 1e-12
+        and abs(row_util - row_effective_ratio) > 1e-9
+    ):
+        return max(min(float(row_effective_ratio) / float(row_util), 1.0), 0.0)
+    if (
+        portfolio_raw_ratio is not None
+        and portfolio_effective_ratio is not None
+        and portfolio_raw_ratio > 1e-12
+        and abs(float(portfolio_raw_ratio) - float(portfolio_effective_ratio)) > 1e-9
+    ):
+        return max(min(float(portfolio_effective_ratio) / float(portfolio_raw_ratio), 1.0), 0.0)
+    return 1.0
+
+
+def _build_single_holding_row(
+    item: dict[str, Any],
+    metrics: dict[str, Any],
+    single_position_snapshot: bool,
+) -> dict[str, Any] | None:
+    shares = _clean_int(item.get("qty"))
+    close = _clean_float(item.get("close"))
+    raw_holding_value = _clean_float(item.get("holding_value_raw"))
+    if raw_holding_value is None and shares is not None and close is not None:
+        raw_holding_value = round(float(shares) * float(close), 2)
+    raw_asset = _clean_float(metrics.get("raw_asset"))
+    asset = _clean_float(metrics.get("asset"))
+    row_util = _clean_float(item.get("utilization_rate"))
+    row_effective_ratio = _clean_float(item.get("effective_position_ratio"))
+    portfolio_raw_ratio = _clean_float(metrics.get("portfolio_raw_ratio"))
+    portfolio_effective_ratio = _clean_float(metrics.get("portfolio_effective_ratio"))
+    has_ratio_context = any(
+        value is not None
+        for value in (row_util, row_effective_ratio, portfolio_raw_ratio, portfolio_effective_ratio)
+    )
+    if (
+        has_ratio_context
+        and row_util is None
+        and raw_holding_value is not None
+        and raw_asset is not None
+        and raw_asset > 1e-12
+    ):
+        row_util = float(raw_holding_value) / float(raw_asset)
+    if row_util is None and single_position_snapshot:
+        row_util = portfolio_raw_ratio
+    if row_effective_ratio is None and single_position_snapshot:
+        row_effective_ratio = portfolio_effective_ratio
+
+    scale = _calculate_scale(row_util, row_effective_ratio, portfolio_raw_ratio, portfolio_effective_ratio)
+    holding_value = _clean_float(item.get("holding_value"))
+    if holding_value is None and raw_holding_value is not None:
+        holding_value = round(float(raw_holding_value) * float(scale), 2)
+    if holding_value is None and close is None:
+        return None
+    if (
+        has_ratio_context
+        and row_effective_ratio is None
+        and holding_value is not None
+        and asset is not None
+        and asset > 1e-12
+    ):
+        row_effective_ratio = float(holding_value) / float(asset)
+    if has_ratio_context and row_util is None and row_effective_ratio is not None:
+        row_util = row_effective_ratio
+    slot = item.get("slot")
+    if not str(slot or "").strip():
+        slot_id = str(item.get("slot_id", "") or "").strip()
+        slot = _slot_label(slot_id) if slot_id else "组合"
+    shares_scaled = abs(scale - 1.0) > 1e-9
+    temp_rows: list[dict[str, Any]] = []
+    append_daily_holding_row(
+        rows=temp_rows,
+        slot=str(slot or "组合"),
+        code=item.get("stock_code"),
+        name=item.get("stock_name"),
+        direction=item.get("direction"),
+        close=close,
+        shares=shares if not shares_scaled else None,
+        original_shares=shares,
+        shares_scaled=shares_scaled,
+        holding_value=holding_value,
+        net_value=item.get("net_value", metrics.get("net_value")),
+        utilization_rate=row_util,
+        effective_position_ratio=row_effective_ratio,
+    )
+    return temp_rows[0] if temp_rows else None
+
+
 def build_daily_holdings(artifacts: RunResult) -> dict[str, list[dict[str, Any]]] | None:
     merged_df = net_value_frame(artifacts)
     if not isinstance(merged_df, pd.DataFrame) or merged_df.empty:
@@ -303,86 +399,13 @@ def build_daily_holdings(artifacts: RunResult) -> dict[str, list[dict[str, Any]]
         positions = [item for item in (snapshot.get("positions", []) or []) if isinstance(item, dict)]
         single_position_snapshot = len(positions) == 1
         for item in positions:
-            shares = _clean_int(item.get("qty"))
-            close = _clean_float(item.get("close"))
-            raw_holding_value = _clean_float(item.get("holding_value_raw"))
-            if raw_holding_value is None and shares is not None and close is not None:
-                raw_holding_value = round(float(shares) * float(close), 2)
-            raw_asset = _clean_float(metrics.get("raw_asset"))
-            asset = _clean_float(metrics.get("asset"))
-            row_util = _clean_float(item.get("utilization_rate"))
-            row_effective_ratio = _clean_float(item.get("effective_position_ratio"))
-            portfolio_raw_ratio = _clean_float(metrics.get("portfolio_raw_ratio"))
-            portfolio_effective_ratio = _clean_float(metrics.get("portfolio_effective_ratio"))
-            has_ratio_context = any(
-                value is not None
-                for value in (row_util, row_effective_ratio, portfolio_raw_ratio, portfolio_effective_ratio)
-            )
-            if (
-                has_ratio_context
-                and row_util is None
-                and raw_holding_value is not None
-                and raw_asset is not None
-                and raw_asset > 1e-12
-            ):
-                row_util = float(raw_holding_value) / float(raw_asset)
-            if row_util is None and single_position_snapshot:
-                row_util = portfolio_raw_ratio
-            if row_effective_ratio is None and single_position_snapshot:
-                row_effective_ratio = portfolio_effective_ratio
-            scale = 1.0
-            if (
-                row_util is not None
-                and row_effective_ratio is not None
-                and row_util > 1e-12
-                and abs(row_util - row_effective_ratio) > 1e-9
-            ):
-                scale = max(min(float(row_effective_ratio) / float(row_util), 1.0), 0.0)
-            elif (
-                portfolio_raw_ratio is not None
-                and portfolio_effective_ratio is not None
-                and portfolio_raw_ratio > 1e-12
-                and abs(float(portfolio_raw_ratio) - float(portfolio_effective_ratio)) > 1e-9
-            ):
-                scale = max(min(float(portfolio_effective_ratio) / float(portfolio_raw_ratio), 1.0), 0.0)
-            holding_value = _clean_float(item.get("holding_value"))
-            if holding_value is None and raw_holding_value is not None:
-                holding_value = round(float(raw_holding_value) * float(scale), 2)
-            if holding_value is None and close is None:
-                continue
-            if (
-                has_ratio_context
-                and row_effective_ratio is None
-                and holding_value is not None
-                and asset is not None
-                and asset > 1e-12
-            ):
-                row_effective_ratio = float(holding_value) / float(asset)
-            if has_ratio_context and row_util is None and row_effective_ratio is not None:
-                row_util = row_effective_ratio
-            slot = item.get("slot")
-            if not str(slot or "").strip():
-                slot_id = str(item.get("slot_id", "") or "").strip()
-                slot = _slot_label(slot_id) if slot_id else "组合"
-            shares_scaled = abs(scale - 1.0) > 1e-9
-            append_daily_holding_row(
-                rows=holdings,
-                slot=str(slot or "组合"),
-                code=item.get("stock_code"),
-                name=item.get("stock_name"),
-                direction=item.get("direction"),
-                close=close,
-                shares=shares if not shares_scaled else None,
-                original_shares=shares,
-                shares_scaled=shares_scaled,
-                holding_value=holding_value,
-                net_value=item.get("net_value", metrics.get("net_value")),
-                utilization_rate=row_util,
-                effective_position_ratio=row_effective_ratio,
-            )
+            row_dict = _build_single_holding_row(item, metrics, single_position_snapshot)
+            if row_dict is not None:
+                holdings.append(row_dict)
         if holdings:
             by_date[trade_date.strftime("%Y-%m-%d")] = holdings
     return by_date or None
+
 
 
 __all__ = [

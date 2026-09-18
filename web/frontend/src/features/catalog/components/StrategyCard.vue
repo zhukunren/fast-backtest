@@ -129,6 +129,8 @@ function recordDetailNavigation() {
 }
 
 const cumulativeReturnText = computed(() => hasUsableResult.value ? formatPercent(props.item.cum_return, true) : '-')
+const annualReturnText = computed(() => hasUsableResult.value ? formatPercent(props.item.ann_return, true) : '-')
+const sharpeText = computed(() => hasUsableResult.value && typeof props.item.sharpe === 'number' && Number.isFinite(props.item.sharpe) ? props.item.sharpe.toFixed(2) : '-')
 const maxDrawdownText = computed(() => hasUsableResult.value ? formatDrawdown(props.item.max_drawdown) : '-')
 const winRateText = computed(() => hasUsableResult.value ? formatPercent(props.item.win_rate) : '-')
 const tradeCountText = computed(() => hasUsableResult.value ? formatCount(props.item.trade_count) : '-')
@@ -137,12 +139,15 @@ const tradeCountText = computed(() => hasUsableResult.value ? formatCount(props.
 <template>
   <article class="strategy-record" role="row" :class="{ 'is-active': running, 'is-selected': selectedForCompare }">
     <div class="record-primary" role="cell">
+      <label class="record-compare-option" :class="{ 'is-selected': selectedForCompare }" :title="selectedForCompare ? `取消对比 ${title}` : `加入对比 ${title}`">
+        <input type="checkbox" :checked="selectedForCompare" :disabled="compareDisabled && !selectedForCompare" :aria-label="selectedForCompare ? `取消对比 ${title}` : `加入对比 ${title}`" @change="requestCompare" />
+      </label>
       <div class="record-rank" role="note" :title="rankLabel" :aria-label="rankLabel">
         {{ String(displayRank).padStart(2, '0') }}
       </div>
       <div class="record-identity">
         <div class="record-title-line">
-          <a :href="detailHref" @click="recordDetailNavigation">{{ title }}</a>
+          <a :href="detailHref" :title="title" @click="recordDetailNavigation">{{ title }}</a>
           <span class="library-status" :class="statusClass" :title="statusTitle">
             <span class="status-dot" aria-hidden="true"></span>
             {{ statusLabel }}
@@ -154,24 +159,10 @@ const tradeCountText = computed(() => hasUsableResult.value ? formatCount(props.
           >
             最近运行失败
           </span>
-          <label
-            class="record-compare-option"
-            :class="{ 'is-selected': selectedForCompare }"
-            :title="selectedForCompare ? `取消对比 ${title}` : `加入对比 ${title}`"
-          >
-            <input
-              type="checkbox"
-              :checked="selectedForCompare"
-              :disabled="compareDisabled && !selectedForCompare"
-              :aria-label="selectedForCompare ? `取消对比 ${title}` : `加入对比 ${title}`"
-              @change="requestCompare"
-            />
-            <span>对比</span>
-          </label>
         </div>
-        <p>{{ description }}</p>
+        <p :title="description">{{ description }}</p>
         <div class="record-tags" aria-label="策略属性">
-          <code>{{ item.name }}</code>
+          <code :title="item.name">{{ item.name }}</code>
           <span v-for="tag in tags" :key="tag">{{ tag }}</span>
         </div>
       </div>
@@ -190,14 +181,24 @@ const tradeCountText = computed(() => hasUsableResult.value ? formatCount(props.
 
     <div class="record-metric record-return" role="cell">
       <span class="record-label">累计收益</span>
-      <strong :class="positive ? 'metric-positive' : 'metric-negative'" :title="cumulativeReturnText">
+      <strong :class="cumulativeReturnText === '-' ? '' : positive ? 'metric-positive' : 'metric-negative'" :title="cumulativeReturnText">
         {{ cumulativeReturnText }}
       </strong>
     </div>
 
+    <div class="record-metric record-annual" role="cell">
+      <span class="record-label">年化收益</span>
+      <strong :class="annualReturnText === '-' ? '' : (item.ann_return ?? 0) >= 0 ? 'metric-positive' : 'metric-negative'" :title="annualReturnText">{{ annualReturnText }}</strong>
+    </div>
+
     <div class="record-metric record-drawdown" role="cell">
       <span class="record-label">最大回撤</span>
-      <strong class="metric-negative" :title="maxDrawdownText">{{ maxDrawdownText }}</strong>
+      <strong :class="maxDrawdownText === '-' ? '' : 'metric-negative'" :title="maxDrawdownText">{{ maxDrawdownText }}</strong>
+    </div>
+
+    <div class="record-metric record-sharpe" role="cell">
+      <span class="record-label">Sharpe</span>
+      <strong :title="sharpeText">{{ sharpeText }}</strong>
     </div>
 
     <div class="record-metric record-win" role="cell">
@@ -213,7 +214,7 @@ const tradeCountText = computed(() => hasUsableResult.value ? formatCount(props.
     <div class="record-meta" role="cell">
       <span class="record-label">最近回测</span>
       <time>{{ formatDate(item.timestamp) }}</time>
-      <small v-if="formatEvaluationWindow(item)">{{ formatEvaluationWindow(item) }}</small>
+      <small v-if="formatEvaluationWindow(item)" :title="formatEvaluationWindow(item)">{{ formatEvaluationWindow(item) }}</small>
     </div>
 
     <div class="record-actions" role="cell">
@@ -222,13 +223,14 @@ const tradeCountText = computed(() => hasUsableResult.value ? formatCount(props.
         type="button"
         :disabled="runDisabled"
         :aria-label="`回测 ${title}`"
+        :title="running ? `正在回测 ${title}` : `回测 ${title}`"
         @click="requestBacktest"
       >
         <Play :size="12" fill="currentColor" aria-hidden="true" />
-        {{ running ? '运行中' : '回测' }}
+        <span class="sr-only">{{ running ? '运行中' : '回测' }}</span>
       </button>
-      <a class="library-result-link" :href="detailHref" @click="recordDetailNavigation">
-        详情 <ArrowUpRight :size="13" aria-hidden="true" />
+      <a class="library-result-link" :href="detailHref" :title="`查看 ${title} 详情`" :aria-label="`查看 ${title} 详情`" @click="recordDetailNavigation">
+        <ArrowUpRight :size="16" aria-hidden="true" /><span class="sr-only">详情</span>
       </a>
     </div>
   </article>

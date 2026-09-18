@@ -232,13 +232,18 @@ describe('NetValueChartPanel', () => {
     })
     await flushPromises()
 
+    expect(wrapper.get('.chart-panel-actions').element.parentElement).toBe(wrapper.element)
     await wrapper.get('[aria-label="全屏查看图表"]').trigger('click')
+    await flushPromises()
     expect(wrapper.get('.detail-chart-wrap').classes()).toContain('is-chart-fullscreen')
+    expect(wrapper.find('.detail-chart-wrap .chart-panel-actions').exists()).toBe(true)
     expect(wrapper.findAll('.chart-fullscreen-btn')).toHaveLength(0)
     expect(wrapper.findAll('.chart-inline-fullscreen-exit')).toHaveLength(1)
 
     await wrapper.get('.chart-inline-fullscreen-exit').trigger('click')
+    await flushPromises()
     expect(wrapper.get('.detail-chart-wrap').classes()).not.toContain('is-chart-fullscreen')
+    expect(wrapper.get('.chart-panel-actions').element.parentElement).toBe(wrapper.element)
     expect(wrapper.findAll('[aria-label="全屏查看图表"]')).toHaveLength(1)
   })
 

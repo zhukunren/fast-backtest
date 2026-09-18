@@ -1,7 +1,7 @@
 export type Workspace = 'strategies' | 'factors'
 export type ResearchRoute =
   | { workspace: 'strategies'; view: 'catalog' }
-  | { workspace: 'strategies'; view: 'detail'; name: string }
+  | { workspace: 'strategies'; view: 'detail'; name: string; returnTo: string | null }
   | { workspace: 'strategies'; view: 'compare'; names: string[]; returnTo: string | null }
   | { workspace: 'factors'; view: 'catalog' }
   | { workspace: 'factors'; view: 'detail'; name: string; returnTo: string | null }
@@ -30,7 +30,7 @@ export function resolveResearchRoute(pathname: string, search = ''): ResearchRou
     return { workspace: 'strategies', view: 'compare', names: uniqueNames(search), returnTo: new URLSearchParams(search).get('returnTo') }
   }
   const strategyMatch = pathname.match(/^\/strategies\/([^/]+)\/?$/)
-  if (strategyMatch?.[1]) return { workspace: 'strategies', view: 'detail', name: safeDecode(strategyMatch[1]) }
+  if (strategyMatch?.[1]) return { workspace: 'strategies', view: 'detail', name: safeDecode(strategyMatch[1]), returnTo: new URLSearchParams(search).get('returnTo') }
   if (/^\/factors\/compare\/?$/.test(pathname)) {
     return { workspace: 'factors', view: 'compare', names: uniqueNames(search), returnTo: new URLSearchParams(search).get('returnTo') }
   }
@@ -55,7 +55,7 @@ export function safeWorkspaceReturnTarget(rawTarget: string | null, workspace: W
     if (target.origin !== window.location.origin) return null
     const allowed = workspace === 'factors'
       ? /^\/factors(?:\/compare)?\/?$/
-      : /^\/strategies(?:\/compare)?\/?$/
+      : /^(?:\/|\/strategies(?:\/compare)?\/?)$/
     if (!allowed.test(target.pathname)) return null
     return `${target.pathname}${target.search}${target.hash}`
   } catch {
@@ -64,5 +64,5 @@ export function safeWorkspaceReturnTarget(rawTarget: string | null, workspace: W
 }
 
 export function isResearchPath(pathname: string): boolean {
-  return /^\/(?:strategies|factors)(?:\/|$)/.test(pathname) || /^\/admin\/?$/.test(pathname)
+  return pathname === '/' || /^\/(?:strategies|factors)(?:\/|$)/.test(pathname) || /^\/admin\/?$/.test(pathname)
 }

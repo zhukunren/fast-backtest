@@ -19,7 +19,7 @@ def resolve_vue_entry(
         return {
             "mode": "dev",
             "css_urls": [],
-            "favicon_url": f"{dev_server}/favicon.svg",
+            "favicon_url": f"{dev_server}/brand/soochow-mark.png",
             "js_url": f"{dev_server}/src/main.ts",
         }
 
@@ -48,7 +48,7 @@ def resolve_vue_entry(
     return {
         "mode": "prod",
         "css_urls": css_urls,
-        "favicon_url": asset_url("favicon.svg"),
+        "favicon_url": asset_url("brand/soochow-mark.png"),
         "js_url": asset_url(js_file),
     }
 

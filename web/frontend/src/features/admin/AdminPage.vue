@@ -708,7 +708,7 @@ onBeforeUnmount(() => {
 .maintenance-button.is-primary {
   border: 1px solid var(--accent);
   background: var(--accent);
-  color: #ffffff;
+  color: var(--ui-on-primary);
 }
 
 .maintenance-button.is-secondary {

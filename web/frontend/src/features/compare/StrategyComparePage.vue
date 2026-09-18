@@ -271,7 +271,7 @@ function resolveCatalogReturnHref(): string {
   if (!rawTarget) return '/'
   try {
     const target = new URL(rawTarget, window.location.origin)
-    if (target.origin !== window.location.origin || target.pathname !== '/') return '/'
+    if (target.origin !== window.location.origin || !['/', '/strategies'].includes(target.pathname)) return '/'
     return `${target.pathname}${target.search}${target.hash}`
   } catch {
     return '/'

@@ -326,6 +326,18 @@ describe('StrategyDetailPage', () => {
     wrapper.unmount()
   })
 
+  it('returns to filtered catalogs and comparisons while rejecting external return links', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.setProps({ returnTo: '/strategies?q=Alpha&sort=return_desc' })
+    expect(wrapper.get('.workbench-library-link').attributes('href')).toBe('/strategies?q=Alpha&sort=return_desc')
+    await wrapper.setProps({ returnTo: '/strategies/compare?names=alpha,beta' })
+    expect(wrapper.get('.workbench-library-link').text()).toBe('返回策略对比')
+    await wrapper.setProps({ returnTo: 'https://example.com/strategies' })
+    expect(wrapper.get('.workbench-library-link').attributes('href')).toBe('/strategies')
+    wrapper.unmount()
+  })
+
   it('renders core detail data and loads supporting data independently', async () => {
     const wrapper = mountPage()
     expect(wrapper.text()).toContain('正在载入回测结果')

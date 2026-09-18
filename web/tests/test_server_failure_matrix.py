@@ -69,7 +69,7 @@ def test_vue_entry_requires_canonical_manifest_entry(tmp_path: Path) -> None:
     ) == {
         "mode": "prod",
         "css_urls": ["/assets/app.css"],
-        "favicon_url": "/assets/favicon.svg",
+        "favicon_url": "/assets/brand/soochow-mark.png",
         "js_url": "/assets/app.js",
     }
 

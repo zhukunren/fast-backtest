@@ -132,6 +132,25 @@ afterEach(() => {
 })
 
 describe('StrategyLibraryPage catalog workflow', () => {
+  it('keeps canonical catalog filters and table sorting when opening a strategy', async () => {
+    window.history.replaceState({}, '', '/strategies?q=Alpha')
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const sortButton = wrapper.findAll('.strategy-table-head button').find(button => button.text() === '累计收益')!
+    await sortButton.trigger('click')
+    expect(window.location.search).toContain('sort=return_desc')
+    expect(sortButton.element.parentElement?.getAttribute('aria-sort')).toBe('descending')
+    const href = new URL(wrapper.get('.record-title-line > a').attributes('href')!, window.location.origin)
+    expect(href.searchParams.get('returnTo')).toBe('/strategies?q=Alpha&sort=return_desc')
+
+    await wrapper.get('[aria-label="紧凑视图"]').trigger('click')
+    expect(wrapper.get('.strategy-index').classes()).toContain('is-compact')
+    expect(wrapper.get('[aria-label="紧凑视图"]').attributes('aria-pressed')).toBe('true')
+    expect(strategyTitles(wrapper)).toEqual(['Alpha 动量'])
+    wrapper.unmount()
+  })
+
   it('keeps the loading state observable, then renders the risk-adjusted catalog', async () => {
     const request = deferred<LibraryCatalogResponse>()
     libraryApi.fetchLibraryCatalog.mockReturnValueOnce(request.promise)

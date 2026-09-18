@@ -47,7 +47,7 @@ export function useCatalogQueryState() {
   let syncingFromHistory = false
 
   function syncUrlState() {
-    if (syncingFromHistory || window.location.pathname !== '/') return
+    if (syncingFromHistory || !['/', '/strategies'].includes(window.location.pathname)) return
     const url = new URL(window.location.href)
     setOptionalUrlParam(url.searchParams, 'q', searchQuery.value.trim(), '')
     setOptionalUrlParam(url.searchParams, 'family', familyFilter.value, DEFAULT_FILTER)
@@ -62,7 +62,7 @@ export function useCatalogQueryState() {
   }
 
   function applyStateFromHistory() {
-    if (window.location.pathname !== '/') return
+    if (!['/', '/strategies'].includes(window.location.pathname)) return
     const state = readCatalogState()
     syncingFromHistory = true
     searchQuery.value = state.query

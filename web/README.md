@@ -100,12 +100,15 @@ python web/tools/check_strategy_library_health.py --strict --json
 
 Vue 3 前端位于 `web/frontend/`：
 
-- `/`：策略列表、搜索、来源/状态筛选、排序、策略对比选择、单策略与批量回测。
+- `/` 或 `/strategies`：策略指标表格、搜索、来源/状态筛选、表头排序、策略对比选择、单策略与批量回测。
 - `/strategies/<name>`：指标、净值、收益分析、持仓、成交明细、重跑和导出。
 - `/strategies/compare?names=a,b`：2-4 个策略的净值、超额、收益热力图、相关性和核心指标对比。
 - `/admin`：受限策略安装/可恢复删除、使用 TuShare 更新 Panel、版本检查和 GitHub fast-forward 更新。
 
 首页通过轻量区间弹窗发起回测，并在运行期间显示统一进度；勾选 2-4 个策略后可进入独立对比页。
+工作台默认使用浅色主题。策略列表支持舒适/紧凑密度，手机上的次要筛选通过“筛选”展开；
+从详情返回时保留目录的搜索和排序条件。详情将核心指标集中在净值图上方，图表操作栏独立于绘图区，
+全屏时仍可切换区间和定位净值点。
 
 ```powershell
 cd web/frontend
