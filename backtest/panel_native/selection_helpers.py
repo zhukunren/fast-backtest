@@ -40,23 +40,12 @@ def coerce_aligned_flag(values: np.ndarray, *, name: str, row_count: int) -> np.
     return coerce_timing_flag_series(series, column_name=name, error_cls=DataValidationError).to_numpy(dtype=bool, copy=False)
 
 
-def _validate_sort_column(
-    values: np.ndarray,
-    *,
-    name: str,
-    rows: np.ndarray | None = None,
-) -> np.ndarray:
+def _validate_sort_column(values: np.ndarray, *, name: str) -> np.ndarray:
     array = np.asarray(values)
-    # float64 无需转换；直接取行，避免新增优化反而拖慢原生类型。
-    if array.dtype == np.float64:
-        return array if rows is None else array[rows]
     if np.issubdtype(array.dtype, np.bool_) or np.issubdtype(array.dtype, np.complexfloating):
         raise DataValidationError(f"TopN sort column {name!r} must contain real numbers")
     if not np.issubdtype(array.dtype, np.number):
         raise DataValidationError(f"TopN sort column {name!r} must contain numeric values")
-    # 类型校验保持在索引之前，但实际转换仅覆盖参与排序的行。
-    if rows is not None:
-        array = array[rows]
     return array.astype(np.float64, copy=False)
 
 
@@ -69,8 +58,8 @@ def _stable_sort_rows(
     ordered = np.asarray(rows, dtype=np.int64).copy()
     # date_rows starts in normalized stock-code order, the final tie-break.
     for name, ascending in reversed(sort_spec):
-        # 先取候选行，再转换类型；避免逐日重复转换整个 Panel。
-        values = _validate_sort_column(view.column(name), name=name, rows=ordered)
+        # 先取候选行，避免为每天的排序重复转换整个 Panel。
+        values = _validate_sort_column(view.column(name)[ordered], name=name)
         finite = np.isfinite(values)
         finite_positions = np.flatnonzero(finite)
         missing_positions = np.flatnonzero(~finite)
@@ -95,10 +84,8 @@ def _argpartition_candidate_rows(
     if len(ordered_rows) <= candidate_n:
         return ordered_rows
     primary_name, ascending = sort_spec[0]
-    # copy=False 在 dtype 不同时仍会复制，因此必须先缩小到当前候选行。
-    values = _validate_sort_column(
-        view.column(primary_name), name=primary_name, rows=ordered_rows,
-    )
+    # copy=False 不能避免 dtype 转换；只转换当前候选行。
+    values = _validate_sort_column(view.column(primary_name)[ordered_rows], name=primary_name)
     finite = np.isfinite(values)
     finite_positions = np.flatnonzero(finite)
     if len(finite_positions) < candidate_n:
