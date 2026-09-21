@@ -15,6 +15,10 @@ let requestVersion = 0
 const validNames = computed(() => [...new Set(props.names.map(name => name.trim()).filter(Boolean))].slice(0, 4))
 const returnHref = computed(() => safeWorkspaceReturnTarget(props.returnTo || null, 'factors') || '/factors')
 const detailReturnTo = computed(() => encodeURIComponent(`${window.location.pathname}${window.location.search}`))
+const compareHorizons = computed(() => {
+  const horizons = payload.value?.items.map(item => item.objective_horizon).filter((value): value is number => typeof value === 'number') || []
+  return [...new Set(horizons)].sort((left, right) => left - right).join(' / ') || '--'
+})
 function decayRows(name: string): FactorDecayMetric[] {
   const decay = payload.value?.horizon_decay[name]
   const rows: FactorDecayMetric[] = decay?.horizons?.length ? decay.horizons : decay?.metrics || []
@@ -58,6 +62,12 @@ onBeforeUnmount(() => { ++requestVersion })
         <div><p class="factor-kicker">FACTOR COMPARISON</p><h1 id="factor-compare-title">因子对比</h1><p class="factor-page-summary">{{ validNames.join(' · ') }}</p></div>
       </div>
     </header>
+    <section v-if="payload" class="factor-compare-context" aria-label="因子对比上下文">
+      <div><span>已选因子</span><strong>{{ payload.items.length }} 个</strong></div>
+      <div><span>合同状态</span><strong :class="payload.comparable ? 'is-positive' : 'is-warning'">{{ payload.comparable ? '可比' : '不可比' }}</strong></div>
+      <div><span>研究周期</span><strong>{{ compareHorizons }} 日</strong></div>
+      <a class="factor-text-link" :href="returnHref"><ArrowLeft :size="14" />返回因子库调整选择</a>
+    </section>
     <div v-if="loading" class="factor-state" aria-busy="true">正在校验因子合同...</div>
     <div v-else-if="error" class="factor-state is-error" role="alert"><strong>无法对比</strong><span>{{ error }}</span></div>
     <template v-else-if="payload">

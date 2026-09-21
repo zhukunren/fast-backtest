@@ -136,6 +136,12 @@ const selectedEvaluationWindow = computed(() => {
   const windows = selectedEntries.value.map(formatEvaluationWindow).filter(Boolean)
   return new Set(windows).size === 1 ? windows[0] : ''
 })
+const compareSectionLinks = [
+  { id: 'compare-score', label: '评分' },
+  { id: 'compare-curves', label: '净值曲线' },
+  { id: 'compare-heatmap', label: '收益热力图' },
+  { id: 'compare-correlation', label: '相关性' },
+]
 const enhancedCompareRows = computed<TableRow[]>(() => {
   const rows = enhancedCompare.value?.rankings ?? enhancedCompare.value?.strategies ?? []
   return rows.map((item, index) => ({
@@ -587,6 +593,11 @@ function formatNumber(value?: number | null, digits = 2): string {
         </span>
       </section>
 
+      <nav class="compare-section-nav" aria-label="对比分析导航">
+        <span>分析目录</span>
+        <a v-for="link in compareSectionLinks" :key="link.id" :href="`#${link.id}`">{{ link.label }}</a>
+      </nav>
+
       <div class="compare-summary-grid">
         <article
           v-for="item in selectedEntries"
@@ -623,7 +634,7 @@ function formatNumber(value?: number | null, digits = 2): string {
         </article>
       </div>
 
-      <section class="panel" :aria-busy="enhancedLoading">
+      <section id="compare-score" class="panel compare-analysis-section" :aria-busy="enhancedLoading">
         <header class="panel-head">
           <div>
             <h2 class="panel-title">增强对比评分</h2>
@@ -658,14 +669,14 @@ function formatNumber(value?: number | null, digits = 2): string {
         />
       </section>
 
-      <CompareChartsPanel :curves="curves" />
-      <CompareReturnHeatmapPanel :strategies="heatmapStrategies" />
+      <section id="compare-curves" class="compare-analysis-section"><CompareChartsPanel :curves="curves" /></section>
+      <section id="compare-heatmap" class="compare-analysis-section"><CompareReturnHeatmapPanel :strategies="heatmapStrategies" /></section>
 
-      <CorrelationMatrixPanel
+      <section id="compare-correlation" class="compare-analysis-section"><CorrelationMatrixPanel
         v-if="correlationData"
         :strategies="correlationData.strategies"
         :dates="correlationData.dates"
-      />
+      /></section>
     </template>
   </section>
 </template>

@@ -194,6 +194,7 @@ onBeforeUnmount(() => {
           @click="selectTab(tab.id)"
         >{{ tab.label }}</button>
       </nav>
+      <p class="factor-reading-hint"><span>当前视图：{{ tabs.find(tab => tab.id === activeTab)?.label }}</span><span>切换页签保留当前因子上下文</span></p>
 
       <div v-if="resourceLoading" class="factor-state is-inline" aria-busy="true">正在加载明细...</div>
       <div v-else-if="resourceError" class="factor-inline-error" role="alert">{{ resourceError }}</div>

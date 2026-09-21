@@ -50,6 +50,12 @@ const filteredItems = computed(() => {
     return (getter(right) ?? Number.NEGATIVE_INFINITY) - (getter(left) ?? Number.NEGATIVE_INFINITY)
   })
 })
+const factorOverview = computed(() => ({
+  total: items.value.length,
+  visible: filteredItems.value.length,
+  ready: items.value.filter(item => item.status === 'ready' || item.classification === 'Passed').length,
+  stale: items.value.filter(item => item.status === 'stale' || item.classification === 'Invalid').length,
+}))
 
 const running = computed(() => task.value?.status === 'pending' || task.value?.status === 'running')
 const returnTo = computed(() => encodeURIComponent(`${window.location.pathname}${window.location.search}`))
@@ -137,6 +143,13 @@ onBeforeUnmount(() => {
     </div>
     <div v-if="taskError" class="factor-inline-error" role="alert">{{ taskError }}</div>
 
+    <section class="factor-overview-strip" aria-label="因子目录概览">
+      <div><span>目录因子</span><strong>{{ loading ? '—' : factorOverview.total }}</strong><small>静态研究定义</small></div>
+      <div><span>当前可见</span><strong>{{ loading ? '—' : factorOverview.visible }}</strong><small>筛选后的结果</small></div>
+      <div><span>可用结果</span><strong class="is-positive">{{ loading ? '—' : factorOverview.ready }}</strong><small>可继续阅读证据</small></div>
+      <div><span>需要关注</span><strong :class="factorOverview.stale ? 'is-warning' : 'is-positive'">{{ loading ? '—' : factorOverview.stale }}</strong><small>{{ factorOverview.stale ? '状态已变化或过期' : '当前无异常' }}</small></div>
+    </section>
+
     <section class="factor-filter-band" aria-label="因子筛选">
       <label class="factor-search">
         <Search :size="16" aria-hidden="true" />
@@ -170,6 +183,7 @@ onBeforeUnmount(() => {
     </div>
     <div v-else-if="!filteredItems.length" class="factor-state">没有符合当前筛选条件的因子</div>
     <div v-else class="factor-table-wrap">
+      <div class="factor-table-meta"><span>显示 {{ filteredItems.length }} / {{ items.length }} 个因子</span><span>点击名称查看完整研究证据</span></div>
       <table class="factor-table">
         <thead>
           <tr>

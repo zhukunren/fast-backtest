@@ -317,6 +317,12 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
+      <nav class="maintenance-workflow" aria-label="维护流程">
+        <div class="is-current"><span>01</span><strong>检查</strong><small>确认当前版本、数据状态和工作区</small></div>
+        <div><span>02</span><strong>执行</strong><small>按需更新行情或快进 GitHub 版本</small></div>
+        <div><span>03</span><strong>验证</strong><small>查看任务日志和最终状态</small></div>
+      </nav>
+
       <div v-if="pageError" class="maintenance-feedback is-danger" role="alert">
         <XCircle :size="17" aria-hidden="true" />
         <span>{{ pageError }}</span>
@@ -516,6 +522,8 @@ onBeforeUnmount(() => {
   border-bottom: 1px solid var(--line);
   background: rgba(255, 255, 255, 0.68);
 }
+
+.maintenance-workflow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;border:1px solid var(--line);border-radius:6px;background:var(--line);overflow:hidden}.maintenance-workflow>div{display:grid;grid-template-columns:auto 1fr;column-gap:9px;align-items:center;padding:12px 15px;background:var(--surface)}.maintenance-workflow>div>span{grid-row:1/3;color:var(--ink-faint);font:600 11px var(--ui-font-mono)}.maintenance-workflow strong{font-size:12px;color:var(--ink)}.maintenance-workflow small{grid-column:2;color:var(--ink-soft);font-size:10px;line-height:1.5}.maintenance-workflow>div.is-current{background:var(--accent-soft)}.maintenance-workflow>div.is-current>span,.maintenance-workflow>div.is-current strong{color:var(--accent)}
 
 .maintenance-summary > div {
   min-width: 0;
@@ -998,5 +1006,7 @@ onBeforeUnmount(() => {
     align-items: stretch;
     flex-direction: column;
   }
+
+  .maintenance-workflow{grid-template-columns:1fr}.maintenance-workflow>div+div{border-top:1px solid var(--line)}
 }
 </style>
