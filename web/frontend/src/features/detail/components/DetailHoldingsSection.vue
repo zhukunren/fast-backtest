@@ -4,7 +4,6 @@ import { CalendarDays, ChevronLeft, ChevronRight, RefreshCw, WalletCards } from 
 import PanelSummaryCard from '../../../components/PanelSummaryCard.vue'
 import CollapsiblePanel from './CollapsiblePanel.vue'
 import DetailDataTable from './DetailDataTable.vue'
-import DetailSectionHeader from './DetailSectionHeader.vue'
 import { useDetailPageContext } from '../detailPageContext'
 
 const HoldingsHeatmapPanel = defineAsyncComponent(() => import('../../../components/HoldingsHeatmapPanel.vue'))
@@ -19,13 +18,6 @@ const context = useDetailPageContext()
     tabindex="-1"
     aria-label="历史持仓"
   >
-    <DetailSectionHeader
-      index="03"
-      title="历史持仓"
-      description="按交易日核对账户资产、持仓结构与当日成交。"
-    >
-      <template #icon><WalletCards :size="19" /></template>
-    </DetailSectionHeader>
 
     <section v-if="context.fullHoldingsLoading || context.fullTradesLoading || !context.fullHoldingsLoaded" class="panel compact-empty-panel overview-holdings-loading">
       <span v-if="context.fullHoldingsLoading || context.fullTradesLoading" class="strategy-data-spinner" aria-hidden="true"></span>
@@ -52,7 +44,7 @@ const context = useDetailPageContext()
     >
       <header class="panel-head holdings-panel-head">
         <div>
-          <h2 class="panel-title"><WalletCards :size="17" aria-hidden="true" />历史账户快照</h2>
+          <h2 class="panel-title"><WalletCards :size="17" aria-hidden="true" />持仓快照</h2>
           <p class="panel-note">{{ context.holdingsStatusText }}</p>
         </div>
         <div class="detail-toolbar holdings-toolbar">
@@ -114,6 +106,10 @@ const context = useDetailPageContext()
           >
             <ChevronRight :size="17" aria-hidden="true" />
           </button>
+        <div v-if="context.showHoldingsExport" class="holdings-export-actions">
+          <button class="secondary-btn" type="button" :disabled="!context.canExportFocusedHoldings" @click="context.exportFocusedHoldings('csv')">导出 CSV</button>
+          <button class="secondary-btn" type="button" :disabled="!context.canExportFocusedHoldings" @click="context.exportFocusedHoldings('xls')">导出 Excel</button>
+        </div>
         </div>
       </header>
 
@@ -121,18 +117,40 @@ const context = useDetailPageContext()
         <div class="detail-subsection-head">
           <h3>当日账户摘要</h3>
           <span class="panel-note">
-            {{ context.holdingsDisplayMode === 'simple' ? '展示模式聚焦总资产、今日盈亏、持仓盈亏与今日交易。' : '研究模式展示完整账户净值、资产、现金、持仓与盈亏口径。' }}
+            所选交易日的资产、现金、仓位与盈亏。
           </span>
         </div>
         <div class="detail-metric-strip">
           <PanelSummaryCard
-            v-for="card in context.holdingsSummaryCards"
+            v-for="card in context.holdingsSummaryCards.slice(0, 4)"
             :key="card.label"
             :label="card.label"
             :value="card.value"
             :value-class="card.valueClass"
           />
         </div>
+      </div>
+
+      <details v-if="context.holdingsSummaryCards.length > 4" class="account-extra-metrics">
+        <summary>盈亏与其他账户指标 <span>{{ context.holdingsSummaryCards.length - 4 }} 项</span></summary>
+        <div class="detail-metric-strip"><PanelSummaryCard v-for="card in context.holdingsSummaryCards.slice(4)" :key="card.label" :label="card.label" :value="card.value" :value-class="card.valueClass" /></div>
+      </details>
+
+      <div class="detail-subsection">
+        <div class="detail-subsection-head">
+          <h3>当日持仓</h3>
+          <span class="panel-note">{{ context.holdingsCurrentNote }}</span>
+        </div>
+
+        <DetailDataTable
+          :columns="context.currentHoldingColumns"
+          :rows="context.currentHoldingDisplayRows"
+          :empty-text="context.focusDate ? '该交易日没有持仓，视为当日空仓。' : '当前没有可定位的交易日。'"
+          aria-label="当日持仓"
+          sortable
+          column-chooser
+          sticky-first-column
+        />
       </div>
 
       <div v-if="context.isDynamicTargetWeight" class="detail-subsection dynamic-target-portfolio">
@@ -157,26 +175,6 @@ const context = useDetailPageContext()
           :rows="context.dynamicPortfolioRows"
           empty-text="当前交易日没有目标或实际仓位差异记录。"
           aria-label="目标与实际仓位"
-          sortable
-          column-chooser
-          sticky-first-column
-        />
-      </div>
-
-      <div class="detail-subsection">
-        <div class="detail-subsection-head">
-          <h3>当日持仓</h3>
-          <span class="panel-note">{{ context.holdingsCurrentNote }}</span>
-        </div>
-        <div v-if="context.showHoldingsExport" class="detail-toolbar detail-toolbar-inline detail-toolbar-subsection">
-          <button class="secondary-btn" type="button" :disabled="!context.canExportFocusedHoldings" @click="context.exportFocusedHoldings('csv')">导出 CSV</button>
-          <button class="secondary-btn" type="button" :disabled="!context.canExportFocusedHoldings" @click="context.exportFocusedHoldings('xls')">导出 Excel</button>
-        </div>
-        <DetailDataTable
-          :columns="context.currentHoldingColumns"
-          :rows="context.currentHoldingDisplayRows"
-          :empty-text="context.focusDate ? '该交易日没有持仓，视为当日空仓。' : '当前没有可定位的交易日。'"
-          aria-label="当日持仓"
           sortable
           column-chooser
           sticky-first-column

@@ -210,11 +210,6 @@ function mountPage() {
 async function expandStrategyRules(wrapper: ReturnType<typeof mountPage>) {
   await wrapper.get('.research-main-tab[href="#rules"]').trigger('click')
   await flushPromises()
-  const trigger = wrapper.get('#rules-conditions .collapsible-panel-trigger')
-  if (trigger.attributes('aria-expanded') !== 'true') {
-    await trigger.trigger('click')
-    await flushPromises()
-  }
   return wrapper.get('.strategy-rules-panel')
 }
 
@@ -437,12 +432,16 @@ describe('StrategyDetailPage', () => {
     const wrapper = mountPage()
     await flushPromises()
 
+    expect(wrapper.find('#overview').exists()).toBe(false)
+    const accountToggle = wrapper.findAll('.collapsible-panel-trigger').find(button => button.text().includes('最新账户与仓位'))!
+    await accountToggle.trigger('click')
+    await flushPromises()
     expect(wrapper.findAll('#overview')).toHaveLength(1)
     expect(wrapper.find('.overview-current-panel').exists()).toBe(true)
     expect(wrapper.find('.overview-holdings-panel').exists()).toBe(false)
     expect(wrapper.find('.performance-interval-panel').exists()).toBe(false)
     expect(wrapper.find('#rules-conditions').exists()).toBe(false)
-    expect(wrapper.findAll('.detail-view-mode-control')).toHaveLength(1)
+    expect(wrapper.findAll('.detail-view-mode-control')).toHaveLength(0)
     expect(wrapper.findAll('.rule-overview-card')).toHaveLength(0)
     expect(wrapper.find('.workbench-sidebar').exists()).toBe(false)
     const navigationLabels = wrapper.findAll('.repository-detail-tabs .research-main-tab').map(item => item.text())
@@ -455,13 +454,11 @@ describe('StrategyDetailPage', () => {
       '研究诊断',
     ])
 
-    expect(wrapper.get('.strategy-identity-overline').text()).toContain('策略说明')
-    expect(wrapper.get('.strategy-rule-jump').text()).toContain('查看规则说明')
-
-    await wrapper.get('.strategy-rule-jump').trigger('click')
+    expect(wrapper.get('.strategy-identity-overline').text()).toContain('研究档案')
+    await wrapper.get('.research-main-tab[href="#rules"]').trigger('click')
     await flushPromises()
-    expect(wrapper.get('#rules-conditions .collapsible-panel-trigger').attributes('aria-expanded')).toBe('true')
-    expect(wrapper.findAll('.rule-overview-card')).toHaveLength(2)
+    expect(wrapper.get('.strategy-rules-panel').isVisible()).toBe(true)
+    expect(wrapper.findAll('.investor-condition-section')).toHaveLength(2)
 
     await wrapper.get('.research-main-tab[href="#performance"]').trigger('click')
     await wrapper.get('select[aria-label="收益观察区间"]').setValue('3m')
@@ -601,7 +598,6 @@ describe('StrategyDetailPage', () => {
 
     const wrapper = mountPage()
     await flushPromises()
-    await wrapper.get('.detail-view-mode-button[aria-label="研究模式"]').trigger('click')
     await wrapper.get('.research-main-tab[href="#holdings"]').trigger('click')
     await flushPromises()
 
@@ -647,7 +643,7 @@ describe('StrategyDetailPage', () => {
     expect(panel.get('.strategy-indicator-section').text()).toContain('测试动量指标')
     expect(panel.get('.strategy-indicator-section').text()).toContain('R_N = 当前收盘价')
     expect(panel.get('.strategy-indicator-count').text()).toContain('1 项')
-    expect(wrapper.get('#rules').text()).toContain('完整买入、卖出与指标条件')
+    expect(wrapper.get('#rules').text()).toContain('策略逻辑')
     expect(panel.text()).not.toContain('组合净值降至')
     wrapper.unmount()
   })

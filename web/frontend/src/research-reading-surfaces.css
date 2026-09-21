@@ -1,0 +1,84 @@
+/* Companion workspaces use the same typography and open sections as the index. */
+.research-shell .task-drawer-panel{background:var(--ui-surface);border-left:1px solid var(--ui-border);box-shadow:-8px 0 35px rgba(35,66,94,.10)}
+.research-shell .task-drawer-header{padding:22px 24px;border-color:var(--ui-border)}
+.research-shell .task-drawer-title h3{font-size:16px;font-weight:500;color:var(--ui-text)}
+.research-shell .task-current-card{border:0;border-bottom:1px solid var(--ui-border);border-radius:0;box-shadow:none;background:transparent;padding:0 0 22px}
+.research-shell .task-card-title{font-size:13px;font-weight:500}
+.research-shell :is(.task-card-msg,.history-msg){font-size:12px;line-height:1.9;color:var(--ui-text-muted)}
+.research-shell .task-history-item{border:0;border-bottom:1px solid var(--ui-border-subtle);border-radius:0;background:transparent;padding:15px 0}
+.research-shell .history-title{font-size:12px;font-weight:500}
+.research-shell :is(.task-time,.history-time){font-size:10px;color:var(--ui-text-faint)}
+.research-shell-main.is-factors .factor-detail-section{padding:24px;background:var(--ui-surface);border:1px solid var(--ui-border);border-top:0;margin:0}
+.research-shell-main.is-factors .factor-detail-section>h2{font-size:14px;font-weight:500;color:var(--surface-heading);margin:0 0 22px}
+.research-shell-main.is-factors .factor-metric-strip{padding:20px 24px;margin:0 0 18px;background:var(--ui-surface);border:1px solid var(--ui-border);border-top:0}
+.research-shell-main.is-factors .factor-metric-strip>div{padding:0 20px;border-right:1px solid var(--ui-border-subtle);border-bottom:0}
+.research-shell-main.is-factors .factor-metric-strip>div:first-child{padding-left:0}
+.research-shell-main.is-factors .factor-metric-strip>div:last-child{border:0}
+.research-shell-main.is-factors .factor-metric-strip dt{font-size:10px;color:var(--ui-text-faint)}
+.research-shell-main.is-factors .factor-metric-strip dd{font:500 25px/1.4 "Bahnschrift","Segoe UI",sans-serif;color:var(--ui-text);margin:8px 0 0}
+.research-shell-main.is-factors .factor-tabs{gap:25px;border-bottom:1px solid var(--ui-border);margin:0;background:none}
+.research-shell-main.is-factors .factor-tabs button{font:400 12px/1.6 var(--ui-font-sans);padding:12px 0;border-radius:0;background:none;border:0;border-bottom:2px solid transparent;color:var(--surface-copy)}
+.research-shell-main.is-factors .factor-tabs button.is-active{border-bottom-color:#86b1d1;color:var(--ui-primary)}
+.research-shell-main.is-factors .factor-definition-grid{gap:22px 30px;margin:0}
+.research-shell-main.is-factors .factor-definition-grid>div{padding:0 0 18px;border-color:var(--ui-border-subtle)}
+.research-shell-main.is-factors .factor-definition-grid dt{font-size:11px;color:var(--ui-text-faint);margin-bottom:8px}
+.research-shell-main.is-factors .factor-definition-grid dd{font-size:12px;color:var(--surface-copy);font-weight:400}
+.research-shell-main.is-factors .factor-detail-section pre{background:var(--ui-surface-subtle);color:var(--surface-copy);border:0;border-radius:3px;font-size:11px;line-height:1.9}
+.research-shell-main:is(.is-compare,.is-factors,.is-admin){--surface-heading:#355473;--surface-copy:#73899e}
+:root:is([data-theme="dark"],.theme-dark) .research-shell-main:is(.is-compare,.is-factors,.is-admin){--surface-heading:#bfd2e3;--surface-copy:#9caec0}
+.research-shell-main:is(.is-compare,.is-factors,.is-admin) :is(.page-head,.factor-page-header,.factor-detail-header,.maintenance-header){background:transparent;border:0;border-radius:0;box-shadow:none;padding:0;margin:0 0 25px;gap:20px}
+.research-shell-main:is(.is-compare,.is-factors,.is-admin) :is(h1,.page-head h1,.factor-page-header h1,.factor-detail-header h1,.maintenance-header h1){color:var(--surface-heading);font-size:27px;line-height:1.5;font-weight:600;letter-spacing:0}
+.research-shell-main:is(.is-compare,.is-factors,.is-admin) :is(.eyebrow,.factor-kicker,.maintenance-kicker){color:var(--ui-text-faint);font:400 10px/1.6 var(--ui-font-sans);letter-spacing:.5px;margin-bottom:10px}
+.research-shell-main:is(.is-compare,.is-factors,.is-admin) :is(.intro,.factor-page-summary,.factor-detail-identity>p:last-child,.maintenance-header p:not(.maintenance-kicker)){font-size:12px;line-height:1.9;color:var(--surface-copy);font-weight:400;margin:10px 0 0;max-width:950px}
+.research-shell-main:is(.is-compare,.is-factors,.is-admin) :is(.primary-btn,.secondary-btn,.factor-command,.factor-row-command,.maintenance-button){min-height:32px;padding:6px 10px;font-size:11px;font-weight:400;border-radius:4px;box-shadow:none;gap:7px}
+.research-shell-main:is(.is-compare,.is-factors,.is-admin) :is(.panel,.factor-surface,.maintenance-panel){border:0;border-top:1px solid var(--ui-border);border-radius:0;box-shadow:none;background:var(--ui-surface);padding:23px 24px;margin:0}
+.research-shell-main:is(.is-compare,.is-factors,.is-admin) .panel::before{display:none}
+.research-shell-main:is(.is-compare,.is-factors,.is-admin) :is(.panel-head,.maintenance-panel-head){padding:0 0 19px;margin:0 0 15px;border:0;background:transparent;min-height:0}
+.research-shell-main:is(.is-compare,.is-factors,.is-admin) :is(.panel-title,.factor-section-heading h2,.maintenance-panel-head h2){font-size:14px;color:var(--surface-heading);font-weight:500;line-height:1.7}
+.research-shell-main:is(.is-compare,.is-factors,.is-admin) :is(.panel-note,.maintenance-panel-head p){font-size:11px;color:var(--ui-text-faint);line-height:1.8;margin-top:5px}
+.research-shell-main:is(.is-compare,.is-factors,.is-admin) :is(.compare-chart-card,.factor-metric-card){padding:0;border:0;border-radius:0;background:transparent;box-shadow:none}
+.research-shell-main.is-compare .detail-layout{gap:25px}
+.research-shell-main.is-compare .compare-page-head{align-items:flex-start;justify-content:space-between}
+.research-shell-main.is-compare .compare-page-head .page-side{background:none;border:0;box-shadow:none;padding:0}
+.research-shell-main.is-compare .page-count{font-size:11px;font-weight:400;color:var(--ui-text-faint)}
+.research-shell-main.is-compare .compare-chip{font-size:10px;font-weight:400;background:var(--ui-primary-soft);border:0;border-radius:3px;padding:4px 7px}
+.research-shell-main.is-compare .compare-chart-title{font-size:13px;font-weight:500;color:var(--surface-heading);margin:0 0 12px}
+.research-shell-main.is-compare .compare-chart-grid{gap:28px}
+.research-shell-main:is(.is-compare,.is-factors,.is-admin) .data-table-wrap{border:0;border-radius:0;background:transparent}
+.research-shell-main:is(.is-compare,.is-factors,.is-admin) .data-table th{padding:11px 12px;background:var(--ui-surface-subtle);color:var(--surface-copy);font-size:11px;font-weight:400;border:0;border-bottom:1px solid var(--ui-border-subtle)}
+.research-shell-main:is(.is-compare,.is-factors,.is-admin) .data-table td{padding:13px 12px;color:var(--surface-copy);font-size:12px;font-weight:400;border:0;border-bottom:1px solid var(--ui-border-subtle)}
+.research-shell-main:is(.is-compare,.is-factors,.is-admin) .data-table-sort-button{font-weight:400;font-size:11px;padding:0;border:0;background:none;min-height:20px}
+.research-shell-main:is(.is-compare,.is-factors,.is-admin) :is(.data-table-pagination,.factor-table-note){font-size:10px;color:var(--ui-text-faint);padding-top:13px}
+.research-shell-main.is-factors .factor-page{padding:28px 18px 25px}
+.research-shell-main.is-factors .factor-filter-bar{padding:15px;border:1px solid var(--ui-border);border-radius:5px;background:var(--ui-surface)}
+.research-shell-main.is-factors :is(.factor-filter-bar input,.factor-filter-bar select){font-size:11px;min-height:34px;border-color:var(--ui-border);border-radius:4px}
+.research-shell-main.is-factors .factor-table-panel{border:1px solid var(--ui-border);border-radius:0;box-shadow:none}
+.research-shell-main.is-factors .factor-table th{font-size:11px;font-weight:400;background:var(--ui-surface-subtle);padding:12px;color:var(--surface-copy)}
+.research-shell-main.is-factors .factor-table td{padding:18px 12px;font-size:12px;font-weight:400;color:var(--surface-copy)}
+.research-shell-main.is-factors .factor-name-link{font-size:14px;font-weight:500;color:var(--surface-heading)}
+.research-shell-main.is-factors .factor-code{font-size:10px;color:var(--ui-text-faint);font-family:"Segoe UI",sans-serif}
+.research-shell-main.is-factors .factor-status-badge{font-size:10px;font-weight:400;border-radius:3px;padding:2px 5px;border:0}
+.research-shell-main.is-factors :is(.factor-summary-strip,.factor-metrics-strip){border:0;border-bottom:1px solid var(--ui-border-subtle);background:var(--ui-surface);padding:22px 0}
+.research-shell-main.is-factors :is(.factor-summary-strip>div,.factor-metric-card){padding:0 21px;border-right:1px solid var(--ui-border-subtle)}
+.research-shell-main.is-factors :is(.factor-summary-strip strong,.factor-metric-card strong){font:500 25px/1.4 "Bahnschrift","Segoe UI",sans-serif;color:var(--ui-text)}
+.research-shell-main.is-factors :is(.factor-summary-strip span,.factor-metric-card span){font-size:10px;color:var(--ui-text-faint);font-weight:400}
+.research-shell-main.is-factors .factor-detail-tabs{gap:25px;padding:0;background:none;border:0;border-bottom:1px solid var(--ui-border)}
+.research-shell-main.is-factors .factor-detail-tabs button{font-size:12px;font-weight:400;padding:12px 0;border-radius:0;background:transparent}
+.research-shell-main.is-factors .factor-detail-tabs button.active{color:var(--ui-primary);border-bottom-color:#86b1d1}
+.research-shell-main.is-factors .factor-evidence-section{border:0;border-bottom:1px solid var(--ui-border-subtle);border-radius:0;padding:24px;background:var(--ui-surface);box-shadow:none}
+.research-shell-main.is-admin .maintenance-page{padding:28px 18px}
+.research-shell-main.is-admin .maintenance-summary{border:0;border-top:1px solid var(--ui-border);border-bottom:1px solid var(--ui-border);background:var(--ui-surface);border-radius:0;padding:20px 0;box-shadow:none}
+.research-shell-main.is-admin .maintenance-summary>div{border:0;border-right:1px solid var(--ui-border-subtle);padding:0 23px}
+.research-shell-main.is-admin .maintenance-summary strong{font-size:21px;font-weight:500;color:var(--surface-heading)}
+.research-shell-main.is-admin .maintenance-summary :is(span,small){font-size:11px;color:var(--ui-text-faint)}
+.research-shell-main.is-admin .maintenance-grid{gap:30px;margin-top:25px}
+.research-shell-main.is-admin :is(.maintenance-field>span,.maintenance-options label){font-size:12px;color:var(--surface-copy);font-weight:400}
+.research-shell-main.is-admin .maintenance-field :is(input,select){min-height:34px;border-radius:4px;border-color:var(--ui-border);font-size:12px}
+.research-shell-main.is-admin .maintenance-badge{font-size:10px;font-weight:400;padding:2px 6px;border-radius:3px}
+.research-shell-main.is-admin .maintenance-panel-actions{padding:18px 0 0;border-top:1px solid var(--ui-border-subtle);background:none;font-size:11px;color:var(--ui-text-faint)}
+.research-shell-main.is-admin .repository-details{font-size:12px;color:var(--surface-copy)}
+.research-shell-main.is-admin .repository-details dt{font-size:11px;color:var(--ui-text-faint)}
+.research-shell-main.is-admin .repository-guard{border:0;border-left:2px solid var(--ui-warning-border);border-radius:0;background:var(--ui-warning-soft);font-size:11px;line-height:1.9}
+.research-shell-main.is-admin .maintenance-results{border-radius:0;border:0;border-top:1px solid var(--ui-border);box-shadow:none}
+.research-shell-main.is-admin .maintenance-result{border:0;border-bottom:1px solid var(--ui-border-subtle);border-radius:0;background:transparent}
+@media(max-width:740px){.research-shell-main:is(.is-compare,.is-factors,.is-admin) :is(h1,.page-head h1,.factor-page-header h1,.factor-detail-header h1,.maintenance-header h1){font-size:24px}.research-shell-main:is(.is-compare,.is-factors,.is-admin) :is(.panel,.factor-surface,.maintenance-panel){padding:20px 15px}.research-shell-main.is-factors .factor-page,.research-shell-main.is-admin .maintenance-page{padding:24px 14px}.research-shell-main.is-compare .compare-chart-grid{grid-template-columns:1fr}.research-shell-main.is-admin .maintenance-summary>div{padding:0 13px}.research-shell-main.is-admin .maintenance-summary strong{font-size:18px}}

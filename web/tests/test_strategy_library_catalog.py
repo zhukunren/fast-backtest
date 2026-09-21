@@ -539,7 +539,7 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
     card_source = (root / "frontend" / "src" / "features" / "catalog" / "components" / "StrategyCard.vue").read_text(encoding="utf-8")
     catalog_page_source = (root / "frontend" / "src" / "features" / "catalog" / "StrategyLibraryPage.vue").read_text(encoding="utf-8")
     catalog_polling_source = (root / "frontend" / "src" / "features" / "catalog" / "useCatalogBacktestPolling.ts").read_text(encoding="utf-8")
-    workbench_style_source = (root / "frontend" / "src" / "features" / "detail" / "strategy-detail-workbench.css").read_text(encoding="utf-8")
+    workbench_style_source = (root / "frontend" / "src" / "features" / "detail" / "strategy-repository-detail.css").read_text(encoding="utf-8")
     server_source = (root / "server.py").read_text(encoding="utf-8")
     operations_routes_source = (root / "operations_routes.py").read_text(encoding="utf-8")
     server_runtime_source = (root / "server_runtime.py").read_text(encoding="utf-8")
@@ -624,8 +624,8 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
     assert "strategy_description" in detail_data_source
     assert "execution_rules" not in detail_source
     assert "humanizeRuleText" not in detail_source
-    assert ".strategy-workbench-v2" in workbench_style_source
-    assert ".strategy-logic-panel" in workbench_style_source
+    assert ".repository-detail" in workbench_style_source
+    assert ".investor-condition-grid" in workbench_style_source
     assert 'WEB_DEBUG", "0"' in server_runtime_source
     assert "WEB_SERVE_MODE" in server_runtime_source
     assert "DEFAULT_WEB_THREADS = 4" in server_runtime_source

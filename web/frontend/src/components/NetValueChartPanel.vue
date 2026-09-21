@@ -68,12 +68,16 @@ const props = withDefaults(defineProps<{
   note?: string
   showControls?: boolean
   showDataZoom?: boolean
+  showSummary?: boolean
+  presentation?: 'default' | 'editorial'
   variant?: ChartVariant
   baselineValue?: number | null
 }>(), {
   title: '净值走势图',
   showControls: true,
   showDataZoom: true,
+  showSummary: true,
+  presentation: 'default',
   variant: 'default',
   baselineValue: null,
 })
@@ -103,6 +107,8 @@ const selectionBoxPayload = ref<{
 const rangeValue = ref<'all' | 10 | 60>('all')
 const visibleRange = ref<IndexRange | null>(null)
 const isLogScale = ref(false)
+const comparisonVisible = ref(props.presentation !== 'editorial')
+watch(comparisonVisible, () => { renderChart() })
 const isBandVisible = ref(false)
 const isSelectionBoxVisible = ref(false)
 const isFullscreen = ref(false)
@@ -338,8 +344,8 @@ function disposeChart() {
 }
 
 function buildOption(): EChartsOption {
-  const hasBenchmark = chartData.value.benchmarkValues.length === chartData.value.dates.length
-  const hasExcess = chartData.value.excessValues.length === chartData.value.dates.length
+  const hasBenchmark = comparisonVisible.value && chartData.value.benchmarkValues.length === chartData.value.dates.length
+  const hasExcess = comparisonVisible.value && chartData.value.excessValues.length === chartData.value.dates.length
   const isWorkbench = props.variant === 'workbench'
   const palette = chartPalette.value
   const benchmarkSeriesName = isWorkbench
@@ -621,8 +627,7 @@ function buildWorkbenchValueScale(range: IndexRange | null): AxisScale {
   const visibleRange = normalizeIndexRange(range)
   const seriesValues = [
     chartData.value.values,
-    chartData.value.benchmarkValues,
-    chartData.value.excessValues,
+    ...(comparisonVisible.value ? [chartData.value.benchmarkValues, chartData.value.excessValues] : []),
   ]
   let minimum = 1
   let maximum = 1
@@ -1312,7 +1317,7 @@ function attachSelectionHandlers() {
 </script>
 
 <template>
-  <section class="panel net-value-chart-panel">
+  <section class="panel net-value-chart-panel" :class="{ 'chart-editorial': presentation === 'editorial' }">
     <header class="panel-head net-value-chart-head">
       <div class="net-value-chart-heading">
         <h2 class="panel-title"><ChartNoAxesCombined :size="17" aria-hidden="true" />{{ props.title }}</h2>
@@ -1320,7 +1325,7 @@ function attachSelectionHandlers() {
       </div>
     </header>
 
-    <div v-if="hasChartData && rangeSummary" class="net-value-chart-summary" role="group" aria-label="当前图表区间摘要">
+    <div v-if="props.showSummary && hasChartData && rangeSummary" class="net-value-chart-summary" role="group" aria-label="当前图表区间摘要">
       <div class="net-value-summary-item">
         <span class="net-value-summary-label">最新净值</span>
         <strong class="net-value-summary-value">
@@ -1349,12 +1354,14 @@ function attachSelectionHandlers() {
       <div v-if="hasChartData && (props.showControls || (props.variant === 'workbench' && props.showDataZoom))" class="net-value-chart-actions chart-overlay-actions chart-panel-actions" :class="{ 'is-fullscreen-toolbar': isFullscreen }">
         <div v-if="props.showControls" class="detail-toolbar chart-control-row chart-range-row">
           <div class="range-chip-group" role="group" aria-label="净值显示区间">
+            <slot name="range-controls">
             <button class="toolbar-btn" type="button" :class="{ active: rangeValue === 10 }" :aria-pressed="rangeValue === 10" @click="applyRange(10)">近10日</button>
             <button class="toolbar-btn" type="button" :class="{ active: rangeValue === 60 }" :aria-pressed="rangeValue === 60" @click="applyRange(60)">近60日</button>
             <button class="toolbar-btn" type="button" :class="{ active: rangeValue === 'all' }" :aria-pressed="rangeValue === 'all'" @click="applyRange('all')">全区间</button>
+            </slot>
             <button class="toolbar-btn log-scale-toggle" type="button" :class="{ active: isLogScale }" :aria-pressed="isLogScale" title="切换普通/对数坐标" @click="toggleLogScale">{{ isLogScale ? '对数' : '线性' }}</button>
           </div>
-
+          <button v-if="props.presentation === 'editorial' && (chartData.benchmarkValues.length || chartData.excessValues.length)" class="toolbar-btn chart-comparison-toggle" :class="{ active: comparisonVisible }" :aria-pressed="comparisonVisible" @click="comparisonVisible = !comparisonVisible">基准 / 超额</button>
         </div>
         <div v-if="props.showControls" class="detail-toolbar chart-control-row chart-focus-row">
           <div class="chart-navigation-controls" role="group" aria-label="净值点导航">

@@ -127,32 +127,6 @@
   box-shadow: var(--ui-shadow-raised);
 }
 
-.research-shell .strategy-workbench-v2 {
-  --detail-container-head: var(--ui-surface);
-  --detail-container-shadow: var(--ui-shadow-panel);
-}
-
-.research-shell .strategy-workbench-v2 .strategy-identity-title-row h1 {
-  color: var(--ui-text);
-  font-weight: 600;
-}
-
-.research-shell .strategy-workbench-v2 .panel-title {
-  font-weight: 600 !important;
-}
-
-.research-shell .strategy-workbench-v2 :is(.summary-card .value, .strategy-identity-meta strong) {
-  font-weight: 500;
-}
-
-.research-shell .strategy-workbench-v2 :is(.strategy-indicator-head h3, .strategy-indicator-card h4) {
-  font-weight: 600;
-}
-
-.research-shell .strategy-workbench-v2 .panel .data-table tbody tr:hover {
-  background: var(--ui-surface-hover) !important;
-}
-
 .research-shell .factor-table th {
   color: var(--ui-text-muted);
   font-weight: 500;

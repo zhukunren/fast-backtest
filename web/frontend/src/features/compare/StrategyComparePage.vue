@@ -170,7 +170,14 @@ async function loadPage() {
   enhancedController?.abort()
   enhancedRequestToken += 1
   const currentToken = ++loadToken
-  const normalized = normalizeNames(props.names)
+  let storedNames: string[] = []
+  if (!props.names.length) {
+    try {
+      const stored: unknown = JSON.parse(window.sessionStorage.getItem(COMPARE_SELECTION_KEY) || '[]')
+      if (Array.isArray(stored)) storedNames = stored.filter((name): name is string => typeof name === 'string').slice(0, 4)
+    } catch { /* A comparison can still be started with the visible picker. */ }
+  }
+  const normalized = normalizeNames(props.names.length ? props.names : storedNames)
   loading.value = true
   error.value = ''
   curves.value = null

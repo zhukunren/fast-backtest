@@ -98,6 +98,22 @@ beforeEach(() => {
 })
 
 describe('NetValueChartPanel', () => {
+  it('keeps the editorial view focused on strategy NAV and can reveal comparison curves', async () => {
+    const mock = createChart(dates)
+    chartApi.init.mockReturnValue(mock.chart)
+    const wrapper = mount(NetValueChartPanel, { props: { data: payload, focusDate: dates[5], variant: 'workbench', presentation: 'editorial', showSummary: false } })
+    await flushPromises()
+    expect(fullOption(mock.chart).series.map(series => series.id)).toEqual(['net-value-series', 'drawdown-risk-series'])
+    expect(wrapper.find('.net-value-chart-summary').exists()).toBe(false)
+    mock.chart.setOption.mockClear()
+    await wrapper.get('.chart-comparison-toggle').trigger('click')
+    await flushPromises()
+    const option = fullOption(mock.chart)
+    expect(option.series.map(series => series.id)).toEqual(['net-value-series', 'benchmark-series', 'excess-series', 'drawdown-risk-series'])
+    expect(option.series[0].data).toEqual(values)
+    expect(wrapper.get('.chart-comparison-toggle').attributes('aria-pressed')).toBe('true')
+    wrapper.unmount()
+  })
   it('builds benchmark, excess, accessibility, and range options from valid data', async () => {
     const mock = createChart(dates)
     chartApi.init.mockReturnValue(mock.chart)

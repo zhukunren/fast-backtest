@@ -41,11 +41,12 @@ const metrics = computed(() => [
 <template>
   <section class="metrics-dashboard" aria-label="核心指标仪表板" :aria-busy="loading || undefined">
     <dl class="dashboard-metrics">
-      <div v-for="metric in metrics" :key="metric.key" class="dashboard-metric" :data-metric="metric.key">
+      <div v-for="metric in metrics.slice(0, 6)" :key="metric.key" class="dashboard-metric" :data-metric="metric.key">
         <dt>{{ metric.label }}</dt>
         <dd :class="metric.tone" :title="loading ? undefined : metric.value">{{ loading ? '-' : metric.value }}</dd>
       </div>
     </dl>
+    <dl class="dashboard-secondary"><div v-for="metric in metrics.slice(6)" :key="metric.key" class="dashboard-metric" :data-metric="metric.key"><dt>{{ metric.label }}</dt><dd>{{ loading ? '-' : metric.value }}</dd></div></dl>
   </section>
 </template>
 
