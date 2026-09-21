@@ -80,7 +80,7 @@ onBeforeUnmount(() => {
           <FlaskConical :size="16" />因子研究
         </a>
       </nav>
-      <span class="repository-navigation-note">策略思想 · 研究证据 · 持续积累</span>
+      <span class="repository-navigation-note"><span></span>QUANTITATIVE RESEARCH</span>
     </div>
 
 

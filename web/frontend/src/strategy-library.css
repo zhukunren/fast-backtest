@@ -1,8 +1,3 @@
-.site-main-catalog {
-  width: min(1440px, calc(100% - 48px));
-  padding-top: 30px;
-}
-
 .strategy-index {
   --profit: var(--ui-market-up);
   --profit-soft: var(--ui-market-up-soft);
@@ -10,6 +5,165 @@
   --loss-soft: var(--ui-market-down-soft);
   --table-columns: minmax(320px, 1fr) 118px 104px 104px 100px 76px 80px 64px 112px 80px;
   gap: 0;
+}
+
+.catalog-run-all,
+.library-run-button,
+.dialog-primary,
+.dialog-secondary {
+  min-height: var(--ui-control-md);
+  border-radius: var(--ui-radius-sm);
+  padding: 7px 13px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 680;
+  letter-spacing: 0;
+}
+
+.catalog-run-all,
+.dialog-primary {
+  border: 1px solid var(--ui-primary);
+  background: var(--ui-primary);
+  color: var(--ui-on-primary);
+}
+
+.catalog-run-all:hover:not(:disabled),
+.dialog-primary:hover:not(:disabled) {
+  border-color: var(--ui-primary-hover);
+  background: var(--ui-primary-hover);
+}
+
+.catalog-run-all:disabled,
+.library-run-button:disabled,
+.dialog-primary:disabled,
+.dialog-secondary:disabled {
+  cursor: not-allowed;
+  opacity: 0.52;
+}
+
+.backtest-dialog-backdrop {
+  position: fixed;
+  z-index: 100;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(16, 27, 36, 0.5);
+  backdrop-filter: blur(3px);
+}
+
+.backtest-dialog {
+  width: min(520px, 100%);
+  overflow: hidden;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow-overlay);
+}
+
+.backtest-dialog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 22px 24px 18px;
+  border-bottom: 1px solid var(--ui-border);
+}
+
+.backtest-dialog-head h2 {
+  margin: 0;
+  color: var(--ui-text);
+  font-size: 20px;
+  line-height: 1.3;
+}
+
+.backtest-dialog-head > button {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 0;
+  border-radius: var(--ui-radius-xs);
+  background: transparent;
+  color: var(--ui-text-muted);
+  cursor: pointer;
+}
+
+.backtest-dialog-head > button:hover:not(:disabled) {
+  background: var(--ui-surface-subtle);
+  color: var(--ui-text);
+}
+
+.backtest-dialog-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 22px 24px 8px;
+}
+
+.backtest-dialog-fields label {
+  display: grid;
+  gap: 7px;
+  color: var(--ui-text-muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.backtest-dialog-fields input {
+  min-width: 0;
+  width: 100%;
+  height: 40px;
+  border: 1px solid var(--ui-border-strong);
+  border-radius: var(--ui-radius-sm);
+  outline: none;
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  padding: 0 10px;
+  font: inherit;
+  font-size: 13px;
+}
+
+.backtest-dialog-fields input:focus {
+  border-color: var(--ui-primary);
+  box-shadow: var(--ui-focus-shadow);
+}
+
+.backtest-dialog :is(button, input):focus-visible {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: 3px;
+}
+
+.backtest-dialog-error {
+  margin: 8px 24px 0;
+  color: var(--ui-danger);
+  font-size: 12px;
+}
+
+.backtest-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 20px 24px 22px;
+}
+
+.dialog-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+.dialog-secondary {
+  border: 1px solid var(--ui-border-strong);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  cursor: pointer;
+}
+
+.dialog-secondary:hover:not(:disabled) {
+  border-color: var(--ui-primary);
+  color: var(--ui-primary);
 }
 
 .strategy-index .metric-positive {
@@ -527,7 +681,7 @@
   border: 0;
   border-radius: 0;
   background: transparent;
-  color: var(--ink-soft);
+  color: var(--ui-text-muted);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -801,7 +955,7 @@
 .catalog-state p {
   max-width: 620px;
   margin: 0;
-  color: var(--ink-soft);
+  color: var(--ui-text-muted);
   font-size: 12px;
 }
 
@@ -849,7 +1003,7 @@
 
 .backtest-dialog {
   width: min(520px, 100%);
-  border-color: #d8dde4;
+  border-color: var(--ui-border);
   box-shadow: var(--ui-shadow-overlay);
 }
 
@@ -859,8 +1013,8 @@
 
 .backtest-dialog-head > div > p {
   margin: 0 0 7px;
-  color: var(--accent);
-  font-size: 10px;
+  color: var(--ui-accent);
+  font-size: 11px;
   font-weight: 750;
   line-height: 1.3;
 }
@@ -874,7 +1028,7 @@
   display: block;
   max-width: 410px;
   margin-top: 7px;
-  color: var(--ink-soft);
+  color: var(--ui-text-muted);
   font-size: 12px;
   line-height: 1.5;
 }

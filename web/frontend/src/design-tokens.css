@@ -2,28 +2,29 @@
   --ui-font-sans: "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
   --ui-font-mono: "Cascadia Mono", Consolas, "SFMono-Regular", monospace;
 
-  --ui-canvas: #f4f7fa;
+  color-scheme: light;
+  --ui-canvas: #f3f6fa;
   --ui-surface: #ffffff;
-  --ui-surface-subtle: #f7f9fc;
-  --ui-surface-hover: #f0f5fa;
-  --ui-text: #24394f;
-  --ui-text-muted: #60778c;
-  --ui-text-faint: #718599;
-  --ui-border: #dce5ee;
-  --ui-border-subtle: #e8eef4;
-  --ui-border-strong: #b7c9d9;
+  --ui-surface-subtle: #f8fafc;
+  --ui-surface-hover: #f1f6fb;
+  --ui-text: #203249;
+  --ui-text-muted: #566b82;
+  --ui-text-faint: #6b7d90;
+  --ui-border: #dfe7ef;
+  --ui-border-subtle: #e9eef3;
+  --ui-border-strong: #b9c9d8;
 
   /* Soochow blue, aligned with the index-browsing prototype. */
-  --ui-brand: #00468b;
-  --ui-accent: #087cba;
+  --ui-brand: #174f78;
+  --ui-accent: #087e8b;
   --ui-primary: var(--ui-brand);
-  --ui-primary-hover: #005b9f;
-  --ui-primary-active: #003b78;
-  --ui-primary-soft: #edf4fa;
-  --ui-primary-border: #aec9de;
+  --ui-primary-hover: #095679;
+  --ui-primary-active: #074762;
+  --ui-primary-soft: #eaf2fa;
+  --ui-primary-border: #afd0df;
   --ui-on-primary: #ffffff;
-  --ui-chart-line: #377fae;
-  --ui-chart-area: rgba(55, 127, 174, 0.08);
+  --ui-chart-line: #32839b;
+  --ui-chart-area: rgba(50, 131, 155, 0.09);
 
   --ui-market-up: #be414a;
   --ui-market-up-soft: #faeff0;
@@ -46,15 +47,15 @@
   --ui-sidebar-text: #3e5a73;
   --ui-sidebar-muted: #718599;
 
-  --ui-radius-xs: 4px;
-  --ui-radius-sm: 5px;
-  --ui-radius-md: 6px;
+  --ui-radius-xs: 6px;
+  --ui-radius-sm: 8px;
+  --ui-radius-md: 12px;
   --ui-radius-pill: 999px;
-  --ui-shadow-panel: 0 1px 3px rgba(36, 70, 100, 0.025);
-  --ui-shadow-raised: 0 6px 20px rgba(36, 70, 100, 0.07);
+  --ui-shadow-panel: 0 2px 5px rgba(25, 52, 80, 0.025), 0 8px 24px rgba(25, 52, 80, 0.025);
+  --ui-shadow-raised: 0 8px 30px rgba(25, 52, 80, 0.09);
   --ui-shadow-overlay: 0 20px 65px rgba(27, 57, 83, 0.18);
-  --ui-focus-outline: rgba(55, 127, 174, 0.45);
-  --ui-focus-shadow: 0 0 0 3px rgba(55, 127, 174, 0.12);
+  --ui-focus-outline: rgba(10, 99, 143, 0.46);
+  --ui-focus-shadow: 0 0 0 3px rgba(10, 99, 143, 0.13);
 
   --ui-control-sm: 30px;
   --ui-control-md: 36px;
@@ -66,30 +67,32 @@
 
 :root[data-theme="dark"],
 :root.theme-dark {
-  --ui-canvas: #141619;
-  --ui-surface: #1c1f23;
-  --ui-surface-subtle: #23262b;
-  --ui-surface-hover: #2b3037;
-  --ui-text: #edf0f4;
-  --ui-text-muted: #adb5c0;
-  --ui-text-faint: #8b95a3;
-  --ui-border: #353a42;
-  --ui-border-subtle: #2b3036;
-  --ui-border-strong: #515966;
+  color-scheme: dark;
+  --ui-canvas: #101923;
+  --ui-surface: #182431;
+  --ui-surface-subtle: #1d2c3b;
+  --ui-surface-hover: #233648;
+  --ui-text: #e6edf2;
+  --ui-text-muted: #a6b7c4;
+  --ui-text-faint: #8498a8;
+  --ui-border: #30414e;
+  --ui-border-subtle: #263640;
+  --ui-border-strong: #506575;
 
-  --ui-accent: #5ab6e5;
-  --ui-primary: #5ab6e5;
-  --ui-primary-hover: #82c9ee;
-  --ui-primary-active: #46a7d9;
-  --ui-primary-soft: rgba(0, 121, 194, 0.18);
-  --ui-primary-border: rgba(90, 182, 229, 0.4);
-  --ui-on-primary: #12212b;
+  --ui-brand: #65b7d5;
+  --ui-accent: #65b7d5;
+  --ui-primary: #65b7d5;
+  --ui-primary-hover: #85c9e0;
+  --ui-primary-active: #4ba4c5;
+  --ui-primary-soft: rgba(65, 157, 192, 0.15);
+  --ui-primary-border: rgba(101, 183, 213, 0.42);
+  --ui-on-primary: #0e2029;
   --ui-chart-line: #78b4df;
   --ui-chart-area: rgba(120, 180, 223, 0.12);
 
-  --ui-market-up: #ef4444;
+  --ui-market-up: #ff858c;
   --ui-market-up-soft: rgba(239, 68, 68, 0.16);
-  --ui-market-down: #10b981;
+  --ui-market-down: #52c9a9;
   --ui-market-down-soft: rgba(16, 185, 129, 0.16);
   --ui-success: #10b981;
   --ui-success-soft: rgba(16, 185, 129, 0.16);
@@ -108,9 +111,21 @@
   --ui-sidebar-text: #e1e6ed;
   --ui-sidebar-muted: #8b95a3;
 
-  --ui-shadow-panel: 0 2px 8px rgba(0, 0, 0, 0.35);
+  --ui-shadow-panel: 0 2px 8px rgba(0, 0, 0, 0.12);
   --ui-shadow-raised: 0 8px 24px rgba(0, 0, 0, 0.45);
   --ui-shadow-overlay: 0 24px 70px rgba(0, 0, 0, 0.7);
-  --ui-focus-outline: rgba(90, 182, 229, 0.5);
-  --ui-focus-shadow: 0 0 0 3px rgba(90, 182, 229, 0.2);
+  --ui-focus-outline: rgba(101, 183, 213, 0.58);
+  --ui-focus-shadow: 0 0 0 3px rgba(101, 183, 213, 0.18);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }

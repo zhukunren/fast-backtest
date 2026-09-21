@@ -4,6 +4,7 @@ import { computed } from 'vue'
 import type { StrategyLibraryItem } from '../../../types/library'
 import { catalogItemState, formatEvaluationWindow } from '../catalogModel'
 import StrategyPreviewPanel from './StrategyPreviewPanel.vue'
+import StrategySparkline from './StrategySparkline.vue'
 
 const props = defineProps<{
   item: StrategyLibraryItem
@@ -47,6 +48,10 @@ const updated = computed(() => {
       </div>
       <p v-if="state === 'failed' && item.error" class="index-entry-error" role="status">{{ item.error }}</p>
     </div>
+    <div class="index-entry-trend">
+      <template v-if="state === 'ready'"><span>净值走势</span><StrategySparkline :values="item.sparkline" :label="`${title}净值走势`" /></template>
+      <span v-else class="index-entry-trend-empty">等待回测结果</span>
+    </div>
     <div class="index-entry-metrics">
       <template v-if="state === 'ready'">
         <div><span>累计收益</span><strong :class="(item.cum_return || 0) >= 0 ? 'metric-positive' : 'metric-negative'">{{ pct(item.cum_return, true) }}</strong></div>
@@ -56,7 +61,7 @@ const updated = computed(() => {
       <span v-else class="index-entry-waiting">先读规则<br>等待可用回测结果</span>
       <div class="index-entry-actions">
         <button class="library-run-button" :disabled="runDisabled" :aria-label="`回测 ${title}`" :title="`回测 ${title}`" @click="emit('run', item.name)"><Play :size="13" aria-hidden="true" /></button>
-        <a class="library-result-link" :href="detailHref" :aria-label="`查看 ${title} 详情`" title="完整研究档案" @click="emit('openDetail', item.name)"><ArrowUpRight :size="16" aria-hidden="true" /></a>
+        <a class="library-result-link" :href="detailHref" :aria-label="`查看 ${title} 详情`" title="完整研究档案" @click="emit('openDetail', item.name)"><span>查看档案</span><ArrowUpRight :size="14" aria-hidden="true" /></a>
       </div>
     </div>
     <div v-if="expanded" :id="panelId" class="index-entry-expanded" role="region" :aria-label="`${title}研究摘要`">

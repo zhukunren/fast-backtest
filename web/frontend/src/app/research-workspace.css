@@ -1,16 +1,349 @@
-.research-shell{min-height:100vh;color:var(--ui-text);background:var(--ui-canvas);letter-spacing:0}
-.research-shell-header{position:relative;z-index:50;display:flex;align-items:center;gap:28px;height:72px;padding:0 32px;border-bottom:1px solid var(--ui-border);background:var(--ui-surface)}
-.research-brand,.research-admin-link,.research-workspace-switch a{display:inline-flex;align-items:center;gap:9px;min-height:34px;color:var(--ui-text-muted);text-decoration:none}
-.research-brand{flex-shrink:0;gap:21px}.research-brand-logo{display:block;flex-shrink:0;width:155px;height:35px;object-fit:contain}.research-brand-logo-dark{display:none}
-:root:is([data-theme="dark"],.theme-dark) .research-brand-logo-light{display:none}:root:is([data-theme="dark"],.theme-dark) .research-brand-logo-dark{display:block}
-.research-brand-product{padding-left:21px;border-left:1px solid var(--ui-border);color:var(--ui-primary);font-size:14px;font-weight:500;line-height:28px;white-space:nowrap}
-.repository-breadcrumb{display:flex;align-items:center;gap:15px;font-size:11px;color:var(--ui-text-faint)}.repository-breadcrumb i{font-style:normal;color:var(--ui-border-strong)}.repository-breadcrumb span:last-child{color:var(--ui-text-muted)}
-.research-header-right{display:flex;align-items:center;gap:11px;min-width:0;margin-left:auto}.research-admin-link{padding:0 5px;font-size:12px}.research-admin-link span{display:none}.research-admin-link:hover,.research-admin-link[aria-current="page"]{color:var(--ui-primary)}
-.repository-navigation{display:flex;align-items:center;justify-content:space-between;gap:20px;min-height:50px;padding:0 38px;background:var(--ui-surface);border-bottom:1px solid var(--ui-border)}
-.research-workspace-switch{display:flex;align-self:stretch;gap:35px}.research-workspace-switch a{position:relative;justify-content:center;padding:12px 0;font-size:12px;font-weight:500;white-space:nowrap}.research-workspace-switch a:hover,.research-workspace-switch a[aria-current="page"]{color:var(--ui-primary)}.research-workspace-switch a[aria-current="page"]::after{position:absolute;bottom:-1px;right:0;left:0;height:2px;background:var(--ui-primary);content:''}
-.repository-navigation-note{font-size:10px;color:var(--ui-text-faint)}.research-shell :is(button,a,input,select,summary):focus-visible{outline:2px solid var(--ui-primary);outline-offset:3px}
-.research-shell-main{width:min(100%,1580px);margin:0 auto;padding:28px 38px 24px;box-sizing:border-box}.research-shell-main.is-detail{width:min(100%,1580px);margin:0 auto;padding:25px 38px}.research-shell-main.is-factors,.research-shell-main.is-admin{padding:0 20px 24px}
-.repository-page-footer{display:flex;justify-content:space-between;gap:18px;border-top:1px solid var(--ui-border);padding:20px 0 0;margin-top:28px;color:var(--ui-text-faint);font-size:10px}
-@media(max-width:1100px){.repository-breadcrumb{display:none}.research-shell-header{padding-inline:24px}.research-shell-main,.research-shell-main.is-detail{padding-inline:24px}}
-@media(max-width:740px){.research-brand-product{display:none}.repository-navigation-note{display:none}.repository-navigation{padding-inline:20px}.research-workspace-switch{gap:27px}.research-shell-main,.research-shell-main.is-detail{padding:22px 18px}.research-shell-main.is-factors,.research-shell-main.is-admin{padding-inline:0}}
-@media(max-width:480px){.research-shell-header{height:64px;padding:0 15px;gap:10px}.research-brand-logo{width:134px;height:30px}.research-header-right{gap:5px}.research-header-right .task-trigger-text{display:none}.research-header-right .task-center-trigger{width:32px;justify-content:center;padding:0}.research-header-right .task-status-dot{position:absolute;top:3px;right:3px}.research-admin-link{padding:0}.research-workspace-switch{gap:24px;min-width:0}.research-workspace-switch a{font-size:11px;gap:6px}.repository-navigation{min-height:45px;padding-inline:15px}.research-shell-main,.research-shell-main.is-detail{padding:23px 14px}.repository-page-footer{font-size:9px;gap:12px}.research-shell-main.is-factors,.research-shell-main.is-admin{padding-inline:0}}
+.research-shell {
+  min-height: 100vh;
+  color: var(--ui-text);
+  background: var(--ui-canvas);
+  letter-spacing: 0;
+}
+
+.research-shell-header {
+  position: relative;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  height: 76px;
+  min-height: 76px;
+  padding: 0 clamp(20px, 3vw, 46px);
+  border-top: 0;
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--ui-surface);
+  box-shadow: none;
+}
+
+.research-brand,
+.research-admin-link,
+.research-workspace-switch a {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 34px;
+  color: var(--ui-text-muted);
+  text-decoration: none;
+}
+
+.research-brand {
+  flex-shrink: 0;
+  gap: 17px;
+}
+
+.research-brand-logo {
+  display: block;
+  flex-shrink: 0;
+  width: 156px;
+  height: 35px;
+  object-fit: contain;
+}
+
+.research-brand-logo-dark {
+  display: none;
+}
+
+:root:is([data-theme="dark"], .theme-dark) .research-brand-logo-light {
+  display: none;
+}
+
+:root:is([data-theme="dark"], .theme-dark) .research-brand-logo-dark {
+  display: block;
+}
+
+.research-brand-product {
+  padding-left: 17px;
+  border-left: 1px solid var(--ui-border);
+  color: var(--ui-brand);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  line-height: 28px;
+  white-space: nowrap;
+}
+
+.repository-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  color: var(--ui-text-faint);
+  font-size: 12px;
+}
+
+.repository-breadcrumb i {
+  color: var(--ui-border-strong);
+  font-style: normal;
+}
+
+.repository-breadcrumb span:last-child {
+  color: var(--ui-text-muted);
+}
+
+.research-header-right {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  margin-left: auto;
+}
+
+.research-header-right :is(.task-center-trigger, .theme-toggle-btn, .research-admin-link) {
+  border-radius: var(--ui-radius-xs);
+}
+
+.research-header-right .task-center-trigger {
+  height: 32px;
+  background: var(--ui-surface-subtle);
+}
+
+.research-admin-link {
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.research-admin-link span {
+  display: inline;
+}
+
+.research-admin-link:hover,
+.research-admin-link[aria-current="page"] {
+  color: var(--ui-primary);
+}
+
+.repository-navigation {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  min-height: 54px;
+  padding: 0 clamp(20px, 3vw, 46px);
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--ui-surface);
+  box-shadow: 0 1px 0 rgba(30, 60, 86, 0.025);
+}
+
+.research-workspace-switch {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  gap: 20px;
+}
+
+.research-workspace-switch a {
+  position: relative;
+  justify-content: center;
+  min-height: 54px;
+  gap: 7px;
+  margin-block: auto;
+  padding: 7px 8px;
+  border-radius: 0;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: color var(--ui-transition), background var(--ui-transition);
+}
+
+.research-workspace-switch a::after {
+  content: '';
+  position: absolute;
+  inset: auto 8px -1px;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: transparent;
+}
+
+.research-workspace-switch a:hover {
+  background: var(--ui-surface-hover);
+  color: var(--ui-primary);
+}
+
+.research-workspace-switch a[aria-current="page"] {
+  background: transparent;
+  color: var(--ui-primary);
+  font-weight: 700;
+}
+
+.research-workspace-switch a[aria-current="page"]::after {
+  background: var(--ui-primary);
+}
+
+.repository-navigation-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ui-text-faint);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+}
+
+.repository-navigation-note > span {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ui-accent);
+}
+
+.research-shell :is(button, a, input, select, summary):focus-visible {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: 3px;
+}
+
+.research-shell-main {
+  width: min(100%, 1640px);
+  margin: 0 auto;
+  padding: 32px clamp(20px, 3vw, 46px) 24px;
+  box-sizing: border-box;
+}
+
+.research-shell-main.is-detail {
+  width: min(100%, 1640px);
+  margin: 0 auto;
+  padding: 25px clamp(20px, 3vw, 46px);
+}
+
+.research-shell-main.is-factors,
+.research-shell-main.is-admin {
+  padding-inline: clamp(14px, 2vw, 28px);
+}
+
+.repository-page-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  margin-top: 34px;
+  padding-top: 16px;
+  border-top: 1px solid var(--ui-border);
+  color: var(--ui-text-faint);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}
+
+@media (max-width: 1100px) {
+  .repository-breadcrumb {
+    display: none;
+  }
+
+  .research-shell-header {
+    padding-inline: 24px;
+  }
+
+  .research-shell-main,
+  .research-shell-main.is-detail {
+    padding-inline: 24px;
+  }
+}
+
+@media (max-width: 740px) {
+  .research-admin-link span {
+    display: none;
+  }
+
+  .research-brand-product,
+  .repository-navigation-note {
+    display: none;
+  }
+
+  .repository-navigation {
+    padding-inline: 20px;
+  }
+
+  .research-workspace-switch {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .research-workspace-switch a {
+    flex: 1 1 0;
+    padding-inline: 8px;
+  }
+
+  .research-shell-main,
+  .research-shell-main.is-detail {
+    padding: 22px 18px;
+  }
+
+  .research-shell-main.is-factors,
+  .research-shell-main.is-admin {
+    padding-inline: 0;
+  }
+}
+
+@media (max-width: 480px) {
+  .research-shell-header {
+    height: 62px;
+    min-height: 62px;
+    padding: 0 14px;
+    gap: 10px;
+  }
+
+  .research-brand-logo {
+    width: 130px;
+    height: 29px;
+  }
+
+  .research-header-right {
+    gap: 5px;
+  }
+
+  .research-header-right .task-trigger-text {
+    display: none;
+  }
+
+  .research-header-right .task-center-trigger {
+    width: 32px;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .research-header-right .task-status-dot {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+  }
+
+  .research-admin-link {
+    padding: 0;
+  }
+
+  .research-workspace-switch {
+    gap: 4px;
+  }
+
+  .research-workspace-switch a {
+    font-size: 12px;
+    min-height: 48px;
+  }
+
+  .repository-navigation {
+    min-height: 46px;
+    padding-inline: 14px;
+  }
+
+  .research-shell-main,
+  .research-shell-main.is-detail {
+    padding: 23px 14px;
+  }
+
+  .repository-page-footer {
+    gap: 12px;
+    font-size: 10px;
+  }
+
+  .research-shell-main.is-factors,
+  .research-shell-main.is-admin {
+    padding-inline: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .research-shell * {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Activity, ListChecks, RefreshCw } from '@lucide/vue'
+import { Activity, ArrowDownRight, ArrowUpRight, ListChecks, RefreshCw } from '@lucide/vue'
 import PanelSummaryCard from '../../../components/PanelSummaryCard.vue'
 import CollapsiblePanel from './CollapsiblePanel.vue'
 import DetailDataTable from './DetailDataTable.vue'
@@ -52,22 +52,23 @@ const context = useDetailPageContext()
           >
             <div class="signal-card-head">
               <div>
-                <div class="signal-card-label">{{ card.label }}</div>
-                <div class="signal-card-date">{{ card.signal.date ? `最新日期：${card.signal.date}` : '暂无信号记录' }}</div>
+                <div class="signal-card-label"><span class="signal-direction-icon"><ArrowUpRight v-if="card.kind === 'buy'" :size="16" aria-hidden="true" /><ArrowDownRight v-else :size="16" aria-hidden="true" /></span>{{ card.label }}</div>
+                <div class="signal-card-date"><time v-if="card.signal.date">{{ card.signal.date }}</time><span v-else>暂无信号记录</span></div>
               </div>
-              <span class="status-pill">{{ card.signal.items.length }} 只</span>
+              <span class="signal-stock-count">{{ card.signal.items.length }} 只股票</span>
             </div>
-            <div class="signal-card-note">按最近一次{{ card.label }}日期聚合同一批股票。</div>
-            <div v-if="card.signal.items.length" class="signal-pills">
-              <span
+            <ul v-if="card.signal.items.length" class="signal-stock-list" :aria-label="card.label + '股票列表'">
+              <li
                 v-for="item in card.signal.items"
                 :key="item.code"
-                class="signal-pill"
+                class="signal-stock-row"
+                :title="context.formatSignalItem(item)"
               >
-                {{ context.formatSignalItem(item) }}
-              </span>
-            </div>
+                <strong>{{ item.name || item.code }}</strong><code v-if="item.name && item.name !== item.code">{{ item.code }}</code>
+              </li>
+            </ul>
             <div v-else class="signal-empty">{{ card.emptyText }}</div>
+            <p class="signal-card-note">按最近一次{{ card.kind === 'buy' ? '买入' : '卖出' }}日期汇总</p>
           </article>
         </div>
         <div v-else class="empty-state compact-empty-state detail-page-feedback">
