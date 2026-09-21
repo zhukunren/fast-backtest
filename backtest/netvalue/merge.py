@@ -25,34 +25,6 @@ from .positions import build_position_and_returns_cash_result, build_position_an
 from .result import NetValueMergeResult
 
 
-def _process_trading_frames(*args, **kwargs):
-    """Call the accounting owner with explicit dependencies.
-
-    Keeping the bindings at this facade preserves the historical patch points
-    while preventing module-global runtime mutation in ``merge_processing``.
-    """
-    kwargs.setdefault("position_cash_builder", build_position_and_returns_cash_result)
-    kwargs.setdefault("position_close_builder", build_position_and_returns_close_result)
-    kwargs.setdefault("risk_controller", apply_risk_control)
-    return _processing.process_trading_frames(*args, **kwargs)
-
-
-def _build_slot_broker_artifacts(*args, **kwargs):
-    return _artifacts.build_slot_broker_artifacts(*args, **kwargs)
-
-
-def _apply_slot_risk_accounting(*args, **kwargs):
-    return _artifacts.apply_slot_risk_accounting(*args, **kwargs)
-
-
-def _augment_cost_summary_with_risk(*args, **kwargs):
-    return _artifacts.augment_cost_summary_with_risk(*args, **kwargs)
-
-
-def _log_cost_summary(*args, **kwargs):
-    return _artifacts.log_cost_summary(*args, **kwargs)
-
-
 def _build_merge_result(
     *,
     merged_df: pd.DataFrame,
@@ -106,7 +78,7 @@ def merge_net_value_result_from_trading_dfs(
     if trade_days is None:
         raise DataValidationError("merge_net_value_result_from_trading_dfs 需要显式传入 trade_days。")
 
-    processed, raw_processed, accounting_results = _process_trading_frames(
+    processed, raw_processed, accounting_results = _processing.process_trading_frames(
         trading_dfs,
         quote_store=quote_store,
         cfg=cfg,
@@ -115,6 +87,9 @@ def merge_net_value_result_from_trading_dfs(
         risk_cfg=risk_cfg,
         accounting_mode=accounting_mode,
         net_value_runtime=net_value_runtime,
+        position_cash_builder=build_position_and_returns_cash_result,
+        position_close_builder=build_position_and_returns_close_result,
+        risk_controller=apply_risk_control,
     )
     if not processed:
         raise DataValidationError("processed 为空，无法合并净值。")
@@ -132,7 +107,7 @@ def merge_net_value_result_from_trading_dfs(
         ledger_risk_events_df,
         risk_daily_by_slot,
         no_cost_risk_daily_by_slot,
-    ) = _build_slot_broker_artifacts(
+    ) = _artifacts.build_slot_broker_artifacts(
         collect_ledger_artifacts=collect_ledger_artifacts,
         build_risk_accounting=build_risk_accounting,
         cfg=cfg,
@@ -144,7 +119,7 @@ def merge_net_value_result_from_trading_dfs(
     )
     initial_slot_capital = _slot_initial_capital(cfg, spec=spec)
     if build_risk_accounting:
-        _apply_slot_risk_accounting(processed, daily_accounting_by_slot=risk_daily_by_slot, initial_slot_capital=initial_slot_capital)
+        _artifacts.apply_slot_risk_accounting(processed, daily_accounting_by_slot=risk_daily_by_slot, initial_slot_capital=initial_slot_capital)
         _validate_processed_dates(processed, trade_days_idx=trade_days_idx)
     risk_summary_df = _build_risk_summary_df(processed) if risk_cfg.enabled else None
     risk_events_df = _build_risk_events_df(processed) if risk_cfg.enabled else None
@@ -157,13 +132,13 @@ def merge_net_value_result_from_trading_dfs(
     merge_sources = {name: _align_to_trade_calendar(df, trade_days_idx) for name, df in processed.items()}
     cost_df = _build_cost_summary_df(accounting_results)
     if build_risk_accounting:
-        cost_df = _augment_cost_summary_with_risk(
+        cost_df = _artifacts.augment_cost_summary_with_risk(
             cost_df,
             processed=processed,
             no_cost_daily_by_slot=no_cost_risk_daily_by_slot,
             initial_slot_capital=initial_slot_capital,
         )
-    _log_cost_summary(cost_df, quiet=bool(cfg.run.quiet))
+    _artifacts.log_cost_summary(cost_df, quiet=bool(cfg.run.quiet))
     if len(merge_sources) == 1:
         name, frame = next(iter(merge_sources.items()))
         merged_df = _build_single_merged_df(name, frame)

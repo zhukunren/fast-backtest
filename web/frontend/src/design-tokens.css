@@ -2,57 +2,59 @@
   --ui-font-sans: "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
   --ui-font-mono: "Cascadia Mono", Consolas, "SFMono-Regular", monospace;
 
-  --ui-canvas: #f5f6f8;
+  --ui-canvas: #f4f7fa;
   --ui-surface: #ffffff;
-  --ui-surface-subtle: #f8f9fb;
+  --ui-surface-subtle: #f7f9fc;
   --ui-surface-hover: #f0f5fa;
-  --ui-text: #20252d;
-  --ui-text-muted: #606976;
-  --ui-text-faint: #747d89;
-  --ui-border: #dfe3e9;
-  --ui-border-subtle: #edf0f4;
-  --ui-border-strong: #c5ccd6;
+  --ui-text: #24394f;
+  --ui-text-muted: #60778c;
+  --ui-text-faint: #718599;
+  --ui-border: #dce5ee;
+  --ui-border-subtle: #e8eef4;
+  --ui-border-strong: #b7c9d9;
 
-  /* Official brand palette: https://www.dwzq.com.cn/ */
-  --ui-brand: #00337a;
-  --ui-accent: #0079c2;
+  /* Soochow blue, aligned with the index-browsing prototype. */
+  --ui-brand: #00468b;
+  --ui-accent: #087cba;
   --ui-primary: var(--ui-brand);
-  --ui-primary-hover: #00468f;
-  --ui-primary-active: #00285f;
-  --ui-primary-soft: #edf3fb;
-  --ui-primary-border: #b9cce5;
+  --ui-primary-hover: #005b9f;
+  --ui-primary-active: #003b78;
+  --ui-primary-soft: #edf4fa;
+  --ui-primary-border: #aec9de;
   --ui-on-primary: #ffffff;
+  --ui-chart-line: #377fae;
+  --ui-chart-area: rgba(55, 127, 174, 0.08);
 
-  --ui-market-up: #c43d35;
-  --ui-market-up-soft: #fbefed;
-  --ui-market-down: #16815b;
-  --ui-market-down-soft: #eaf6f1;
-  --ui-success: #18794e;
-  --ui-success-soft: #e9f5ef;
-  --ui-success-border: #b9dcc8;
+  --ui-market-up: #be414a;
+  --ui-market-up-soft: #faeff0;
+  --ui-market-down: #208575;
+  --ui-market-down-soft: #edf6f3;
+  --ui-success: #267d6c;
+  --ui-success-soft: #edf6f2;
+  --ui-success-border: #c5dfd7;
   --ui-danger: #b42318;
   --ui-danger-soft: #faecea;
   --ui-danger-border: #efc3c5;
-  --ui-warning: #a15c07;
-  --ui-warning-soft: #fff7e9;
-  --ui-warning-border: #ecd7ad;
+  --ui-warning: #98703b;
+  --ui-warning-soft: #faf5ec;
+  --ui-warning-border: #e3d5bc;
 
-  --ui-sidebar: #fbfcfd;
-  --ui-sidebar-hover: #eef3f8;
-  --ui-sidebar-active: #e8f0fa;
-  --ui-sidebar-line: #e2e7ee;
-  --ui-sidebar-text: #37445a;
-  --ui-sidebar-muted: #758092;
+  --ui-sidebar: #ffffff;
+  --ui-sidebar-hover: #f0f5fa;
+  --ui-sidebar-active: #edf4fa;
+  --ui-sidebar-line: #dce5ee;
+  --ui-sidebar-text: #3e5a73;
+  --ui-sidebar-muted: #718599;
 
   --ui-radius-xs: 4px;
-  --ui-radius-sm: 6px;
-  --ui-radius-md: 8px;
+  --ui-radius-sm: 5px;
+  --ui-radius-md: 6px;
   --ui-radius-pill: 999px;
-  --ui-shadow-panel: 0 2px 8px rgba(17, 24, 39, 0.04);
-  --ui-shadow-raised: 0 8px 24px rgba(17, 24, 39, 0.08);
-  --ui-shadow-overlay: 0 24px 70px rgba(17, 24, 39, 0.22);
-  --ui-focus-outline: rgba(0, 121, 194, 0.4);
-  --ui-focus-shadow: 0 0 0 3px rgba(0, 121, 194, 0.14);
+  --ui-shadow-panel: 0 1px 3px rgba(36, 70, 100, 0.025);
+  --ui-shadow-raised: 0 6px 20px rgba(36, 70, 100, 0.07);
+  --ui-shadow-overlay: 0 20px 65px rgba(27, 57, 83, 0.18);
+  --ui-focus-outline: rgba(55, 127, 174, 0.45);
+  --ui-focus-shadow: 0 0 0 3px rgba(55, 127, 174, 0.12);
 
   --ui-control-sm: 30px;
   --ui-control-md: 36px;
@@ -82,6 +84,8 @@
   --ui-primary-soft: rgba(0, 121, 194, 0.18);
   --ui-primary-border: rgba(90, 182, 229, 0.4);
   --ui-on-primary: #12212b;
+  --ui-chart-line: #78b4df;
+  --ui-chart-area: rgba(120, 180, 223, 0.12);
 
   --ui-market-up: #ef4444;
   --ui-market-up-soft: rgba(239, 68, 68, 0.16);

@@ -1,8 +1,7 @@
 """Shared resource accounting for bounded panel worker waves.
 
-The execution support module owns partition execution while this module owns
-the pure planning contract.  Keeping the planner independent prevents the
-facade and support modules from importing each other.
+Owns worker planning, memory estimates, and reservation commits. Partition
+execution is separate and consumes the same planning contract.
 """
 from __future__ import annotations
 
@@ -12,6 +11,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+_LARGE_PANEL_ROW_THRESHOLD = 100_000
+_MAX_PARTITIONS = 32
 _PARALLEL_MEMORY_GUARD_ROWS = 1_000_000
 _PARALLEL_PARENT_MEMORY_RESERVE = 1 * 1024**3
 _PARALLEL_WORKER_MEMORY_RESERVE = 2 * 1024**3
@@ -275,6 +276,73 @@ def _parallel_plan_reason(
     return "; ".join(reasons) or None
 
 
+def _resolve_parallel_execution_plan(
+    requested_workers: int,
+    *,
+    panel_row_count: int,
+    units: int,
+    panel_frame: pd.DataFrame | None,
+    max_partitions: int,
+    scratch_bytes_per_row: int = 0,
+    threshold: int = _LARGE_PANEL_ROW_THRESHOLD,
+    runtime_resources=None,
+    inner_threads: int = 1,
+    auto_mode: bool = False,
+    observed_seconds: float | None = None,
+) -> ParallelExecutionPlan:
+    """Plan a bounded worker wave without changing the host reservation.
+
+    The execution entrypoint resolves worker configuration once. Callers reserve
+    CPU and scratch only after confirming a stage uses the wave.
+    """
+    requested = max(1, min(requested_workers, max(1, int(max_partitions))))
+    units = max(1, int(units))
+    threshold = max(0, int(threshold))
+    inner = max(1, int(inner_threads))
+    if requested <= 1:
+        return ParallelExecutionPlan(requested, 1, inner, 0, reason="requested workers <= 1")
+    if int(panel_row_count) < threshold:
+        return ParallelExecutionPlan(
+            requested,
+            1,
+            inner,
+            0,
+            reason=f"panel rows {panel_row_count} below threshold {threshold}",
+        )
+    if units <= 1:
+        return ParallelExecutionPlan(requested, 1, inner, 0, reason="panel has one execution unit")
+    if auto_mode and observed_seconds is not None and float(observed_seconds) < 0.05:
+        return ParallelExecutionPlan(
+            requested,
+            1,
+            inner,
+            0,
+            reason="auto scheduler kept a low-cost wave serial",
+        )
+    return resolve_parallel_execution_plan(
+        requested,
+        panel_row_count=panel_row_count,
+        units=units,
+        panel_frame=panel_frame,
+        max_partitions=max_partitions,
+        scratch_bytes_per_row=scratch_bytes_per_row,
+        runtime_resources=runtime_resources,
+        inner=inner,
+    )
+
+
+def _reserve_parallel_execution_plan(plan: ParallelExecutionPlan, runtime_resources) -> None:
+    if runtime_resources is None or plan.actual_workers <= 1:
+        return
+    reservation = getattr(runtime_resources, "reservation", None)
+    if reservation is None:
+        return
+    reservation.expand(
+        memory_bytes=plan.additional_memory_bytes,
+        cpu_tokens=plan.additional_cpu_tokens,
+    )
+
+
 def resolve_parallel_execution_plan(
     requested: int,
     *,
@@ -358,4 +426,6 @@ __all__ = [
     "_panel_frame_memory_bytes",
     "_parallel_worker_scratch_bytes",
     "_runtime_resource_handles",
+    "_resolve_parallel_execution_plan",
+    "_reserve_parallel_execution_plan",
 ]

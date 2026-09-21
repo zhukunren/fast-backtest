@@ -103,6 +103,22 @@ beforeEach(() => {
 })
 
 describe('StrategyComparePage', () => {
+  it('selects strategies from the live catalog when opened without names', async () => {
+    const wrapper = mountPage([])
+    await flushPromises()
+    await wrapper.get('.repository-pick-strategies').trigger('click')
+    await flushPromises()
+    const choices = wrapper.findAll('.repository-picker-list input[type="checkbox"]')
+    expect(choices).toHaveLength(2)
+    await choices[0].setValue(true)
+    expect(wrapper.get('.repository-compare-picker .primary-btn').attributes('disabled')).toBeDefined()
+    await choices[1].setValue(true)
+    await wrapper.get('.repository-compare-picker .primary-btn').trigger('click')
+    expect(new URLSearchParams(window.location.search).get('names')).toBe('alpha,beta')
+    expect(JSON.parse(window.sessionStorage.getItem('strategy-library:compare-selection') || '[]')).toEqual(['alpha', 'beta'])
+    expect(wrapper.find('.repository-compare-picker').exists()).toBe(false)
+    wrapper.unmount()
+  })
   it('rejects invalid selection counts before issuing API requests', async () => {
     const wrapper = mountPage(['alpha'])
     await flushPromises()

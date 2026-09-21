@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Activity, FlaskConical, Settings } from '@lucide/vue'
+import { FlaskConical, GitCompareArrows, LibraryBig, Settings } from '@lucide/vue'
 import { defineAsyncComponent, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
 import soochowLogo from '../assets/soochow-securities.png'
 import soochowLogoWhite from '../assets/soochow-securities-white.png'
@@ -59,24 +59,29 @@ onBeforeUnmount(() => {
       <a class="research-brand" href="/strategies" aria-label="东吴证券量化研究工作台，进入策略研究">
         <img class="research-brand-logo research-brand-logo-light" :src="soochowLogo" alt="东吴证券 SOOCHOW SECURITIES" width="160" height="35" />
         <img class="research-brand-logo research-brand-logo-dark" :src="soochowLogoWhite" alt="" aria-hidden="true" width="160" height="35" />
-        <span class="research-brand-product">量化研究工作台</span>
+        <span class="research-brand-product">量化研究</span>
       </a>
+      <div class="repository-breadcrumb"><span>研究中心</span><i>/</i><span>{{ route.view === 'admin' ? '管理后台' : route.workspace === 'factors' ? '因子研究' : '策略仓库' }}</span></div>
+      <div class="research-header-right">
+        <TaskCenterDrawer />
+        <ThemeToggle />
+        <a class="research-admin-link" href="/admin" title="管理后台" :aria-current="route.view === 'admin' ? 'page' : undefined"><Settings :size="16" /><span>管理后台</span></a>
+      </div>
+    </header>
+    <div class="repository-navigation">
       <nav class="research-workspace-switch" aria-label="研究工作区">
-        <a href="/strategies" :aria-current="route.workspace === 'strategies' && route.view !== 'admin' ? 'page' : undefined">
-          <Activity :size="16" />策略研究
+        <a href="/strategies" :aria-current="route.workspace === 'strategies' && ['catalog', 'detail'].includes(route.view) ? 'page' : undefined">
+          <LibraryBig :size="16" />策略库
+        </a>
+        <a href="/strategies/compare" :aria-current="route.workspace === 'strategies' && route.view === 'compare' ? 'page' : undefined">
+          <GitCompareArrows :size="16" />策略对比
         </a>
         <a href="/factors" :aria-current="route.workspace === 'factors' ? 'page' : undefined">
           <FlaskConical :size="16" />因子研究
         </a>
       </nav>
-      <div class="research-header-right">
-        <TaskCenterDrawer />
-        <ThemeToggle />
-        <a class="research-admin-link" href="/admin" title="管理后台" :aria-current="route.view === 'admin' ? 'page' : undefined">
-          <Settings :size="16" /><span>管理后台</span>
-        </a>
-      </div>
-    </header>
+      <span class="repository-navigation-note">策略思想 · 研究证据 · 持续积累</span>
+    </div>
 
 
     <main class="research-shell-main" :class="[`is-${route.workspace}`, `is-${route.view}`]">
@@ -91,6 +96,7 @@ onBeforeUnmount(() => {
       <StrategyDetailPage v-else-if="route.view === 'detail'" :name="route.name" :return-to="route.returnTo" />
       <StrategyComparePage v-else-if="route.view === 'compare'" :names="route.names" :return-to="route.returnTo" />
       <StrategyCatalogPage v-else />
+      <footer class="repository-page-footer"><span>东吴证券 · 量化策略研究</span><span>回测结果仅供研究使用</span></footer>
     </main>
   </div>
 </template>

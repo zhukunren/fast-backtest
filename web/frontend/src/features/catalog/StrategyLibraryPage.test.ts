@@ -6,6 +6,9 @@ import StrategyLibraryPage from './StrategyLibraryPage.vue'
 
 const libraryApi = vi.hoisted(() => ({
   fetchLibraryCatalog: vi.fn(),
+  fetchLibraryNetValue: vi.fn().mockResolvedValue({ dates: [], net_value: [] }),
+  fetchLibraryDetail: vi.fn().mockResolvedValue({}),
+  libraryExportUrl: vi.fn((format: string) => `/api/strategies/export?format=${format}`),
 }))
 
 const backtestApi = vi.hoisted(() => ({
@@ -113,7 +116,8 @@ function mountPage() {
 }
 
 function strategyTitles(wrapper: ReturnType<typeof mountPage>): string[] {
-  return wrapper.findAll('.record-title-line > a').map(link => link.text())
+  const entries = wrapper.findAll('.index-entry-toggle')
+  return entries.length ? entries.map(button => button.text()) : wrapper.findAll('.record-title-line > a').map(link => link.text())
 }
 
 beforeEach(() => {
@@ -137,12 +141,13 @@ describe('StrategyLibraryPage catalog workflow', () => {
     const wrapper = mountPage()
     await flushPromises()
 
+    await wrapper.findAll('button').find(button => button.text() === '全部指标')!.trigger('click')
     const sortButton = wrapper.findAll('.strategy-table-head button').find(button => button.text() === '累计收益')!
     await sortButton.trigger('click')
     expect(window.location.search).toContain('sort=return_desc')
     expect(sortButton.element.parentElement?.getAttribute('aria-sort')).toBe('descending')
     const href = new URL(wrapper.get('.record-title-line > a').attributes('href')!, window.location.origin)
-    expect(href.searchParams.get('returnTo')).toBe('/strategies?q=Alpha&sort=return_desc')
+    expect(href.searchParams.get('returnTo')).toBe('/strategies?q=Alpha&view=table&sort=return_desc')
 
     await wrapper.get('[aria-label="紧凑视图"]').trigger('click')
     expect(wrapper.get('.strategy-index').classes()).toContain('is-compact')
@@ -175,16 +180,17 @@ describe('StrategyLibraryPage catalog workflow', () => {
     expect(strategyTitles(wrapper)).toEqual(['Gamma 质量'])
     expect(window.location.search).toContain('q=gamma')
 
-    await wrapper.findAll('.catalog-filter-grid select')[0].setValue('reversal')
+    await wrapper.get('.catalog-filter-toggle').trigger('click')
+    await wrapper.get('select[aria-label="策略来源"]').setValue('reversal')
     expect(wrapper.text()).toContain('没有匹配的策略')
 
     await wrapper.findAll('button').find(button => button.text() === '清除筛选')!.trigger('click')
     expect(strategyTitles(wrapper)).toEqual(['Gamma 质量', 'Alpha 动量', 'Beta 反转'])
 
-    await wrapper.findAll('.catalog-filter-grid select')[1].setValue('completed')
+    await wrapper.get('select[aria-label="结果状态"]').setValue('completed')
     expect(strategyTitles(wrapper)).toEqual(['Gamma 质量', 'Alpha 动量'])
 
-    await wrapper.findAll('.catalog-filter-grid select')[2].setValue('drawdown_asc')
+    await wrapper.get('select[aria-label="策略排序"]').setValue('drawdown_asc')
     expect(strategyTitles(wrapper)).toEqual(['Gamma 质量', 'Alpha 动量'])
     expect(window.location.search).toContain('sort=drawdown_asc')
     wrapper.unmount()
@@ -429,6 +435,48 @@ describe('StrategyLibraryPage catalog workflow', () => {
 
     expect(wrapper.get('.catalog-run-all').text()).toContain('回测运行中')
     expect(backtestApi.fetchBacktestStatus).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
+  it('expands the live research summary inline and preserves keyboard selection', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const firstEntry = wrapper.findAll('.index-entry-toggle')[0]
+    expect(firstEntry.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.find('.strategy-preview-panel').exists()).toBe(false)
+    await firstEntry.trigger('click')
+    expect(firstEntry.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.find('.strategy-preview-panel.is-embedded').exists()).toBe(true)
+
+    // Initially Gamma is first in risk_adjusted sort (lowest drawdown)
+    expect(wrapper.find('.repository-index-entry.is-expanded').text()).toContain('Gamma 质量')
+
+    // Press 'j' to navigate to next strategy in sorted list (Alpha 动量)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j' }))
+    await flushPromises()
+    expect(wrapper.find('.repository-index-entry.is-expanded').text()).toContain('Alpha 动量')
+
+    // Press 'j' again to navigate to the third strategy (Beta 反转)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j' }))
+    await flushPromises()
+    expect(wrapper.find('.repository-index-entry.is-expanded').text()).toContain('Beta 反转')
+
+    // Press 'k' to navigate back to previous strategy (Alpha 动量)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k' }))
+    await flushPromises()
+    expect(wrapper.find('.repository-index-entry.is-expanded').text()).toContain('Alpha 动量')
+
+    // Press Space to toggle compare
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }))
+    await flushPromises()
+    expect(wrapper.find('.compare-toolbar').exists()).toBe(true)
+
+    // Escape collapses the inline summary without changing filters.
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    expect(wrapper.find('.strategy-preview-panel').exists()).toBe(false)
+
     wrapper.unmount()
   })
 })

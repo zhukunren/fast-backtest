@@ -216,15 +216,13 @@ def execute_panel_plan(
     from backtest.engines.decision_program_executor import DecisionProgramExecutor
 
     kernel_threads = getattr(cfg.performance, "kernel_threads", 1)
+    auto_mode = isinstance(kernel_threads, str) and kernel_threads.strip().casefold() == "auto"
     try:
-        requested_threads = resolve_worker_count(int(kernel_threads), default=1)
+        requested_threads = resolve_worker_count(-1 if auto_mode else int(kernel_threads), default=1)
     except (TypeError, ValueError):
-        if isinstance(kernel_threads, str) and kernel_threads.strip().casefold() == "auto":
-            requested_threads = resolve_worker_count(-1, default=1)
-        else:
-            raise ConfigurationError(
-                "performance.kernel_threads must be an integer, -1, or auto"
-            ) from None
+        raise ConfigurationError(
+            "performance.kernel_threads must be an integer, -1, or auto"
+        ) from None
     effective_threads = requested_threads
     if effective_threads <= 1:
         result = DecisionProgramExecutor(
@@ -238,13 +236,15 @@ def execute_panel_plan(
         ).execute(panel)
         return result.column_store, result.buy_raw, result.sell_raw, result.feature_names
 
-    from .engine_batch_parallel_support import (
+    from .engine_batch_parallel_common import (
         _LARGE_PANEL_ROW_THRESHOLD,
         _MAX_PARTITIONS,
-        _check_partition_safety,
-        _execute_stock_feature_partitions,
         _reserve_parallel_execution_plan,
         _resolve_parallel_execution_plan,
+    )
+    from .engine_batch_parallel_support import (
+        _check_partition_safety,
+        _execute_stock_feature_partitions,
     )
 
     stock_count = len(panel.index.stock_codes)
@@ -263,10 +263,11 @@ def execute_panel_plan(
         for node in feature_nodes
     )
     schedule = _resolve_parallel_execution_plan(
-        kernel_threads,
+        requested_threads,
         panel_row_count=panel.row_count,
         units=max(stock_count, date_count, panel.row_count),
         panel_frame=panel_frame,
+        auto_mode=auto_mode,
         max_partitions=max_partitions,
         scratch_bytes_per_row=scratch_bytes_per_row,
         threshold=int(

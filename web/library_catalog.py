@@ -157,15 +157,41 @@ def get_library_catalog_summary() -> dict[str, Any]:
 # Single-strategy detail reads
 # ---------------------------------------------------------------------------
 
+def _definition_detail(directory: Path) -> dict[str, Any] | None:
+    """Expose a registered strategy's rules without implying a backtest result."""
+    if not directory.is_dir() or not (directory / "config.ini").is_file():
+        return None
+    entry = _build_library_entry(directory)
+    for key in (
+        "cum_return", "ann_return", "max_drawdown", "sharpe", "calmar",
+        "win_rate", "trade_count", "final_net_value", "avg_trade_return",
+    ):
+        entry[key] = None
+    entry["sparkline"] = []
+    return {
+        "name": directory.name,
+        "view": "definition",
+        "status": entry.get("status", "idle"),
+        "status_label": entry.get("status_label", "待回测"),
+        "catalog_entry": entry,
+        "strategy_description": entry.get("strategy_description"),
+        "result": {},
+    }
+
+
 def get_library_detail(name: str) -> dict[str, Any] | None:
+    if not name or name in {".", ".."} or "/" in name or "\\" in name:
+        return None
     directory = LIBRARY_ROOT / name
+    if directory.resolve().parent != LIBRARY_ROOT.resolve():
+        return None
     cfg_path = directory / "config.ini"
     snapshot = library_cache._resolve_library_cache_snapshot(name)
     if snapshot is None:
-        return None
+        return _definition_detail(directory)
     meta = library_cache._read_cached_meta_raw(name, snapshot=snapshot)
     if meta is None:
-        return None
+        return _definition_detail(directory)
     cached_status = library_cache._cached_status(meta)
     detail = dict(meta)
     if cached_status in {"failed", "config_failed", "error"}:

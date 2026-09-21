@@ -186,6 +186,8 @@ function mountPage() {
     props: { name: 'alpha' },
     global: {
       stubs: {
+        BacktestPeriodDialog: false,
+        teleport: true,
         NetValueChartPanel: true,
         DrawdownChartPanel: true,
         ReturnHeatmapPanel: true,
@@ -194,6 +196,7 @@ function mountPage() {
         CollapsiblePanel: false,
         DetailSectionHeader: false,
         DetailOverviewSection: false,
+        DetailMetricsDashboard: false,
         DetailRulesSection: false,
         DetailPerformanceSection: false,
         DetailHoldingsSection: false,
@@ -205,6 +208,8 @@ function mountPage() {
 }
 
 async function expandStrategyRules(wrapper: ReturnType<typeof mountPage>) {
+  await wrapper.get('.research-main-tab[href="#rules"]').trigger('click')
+  await flushPromises()
   const trigger = wrapper.get('#rules-conditions .collapsible-panel-trigger')
   if (trigger.attributes('aria-expanded') !== 'true') {
     await trigger.trigger('click')
@@ -251,6 +256,41 @@ afterEach(() => {
 })
 
 describe('StrategyDetailPage', () => {
+  it('validates a chosen run window and submits only supported date overrides', async () => {
+    libraryApi.fetchLibraryDetail.mockResolvedValueOnce({ ...detail, catalog_entry: { ...detail.catalog_entry, start_time: '20240101', end_time: '20241231' } })
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.get('.rerun-command').trigger('click')
+    await flushPromises()
+    const inputs = wrapper.findAll('.backtest-dialog input[type="date"]')
+    expect((inputs[0].element as HTMLInputElement).value).toBe('2024-01-01')
+    await inputs[0].setValue('2025-01-01')
+    await wrapper.get('.backtest-dialog').trigger('submit')
+    expect(backtestApi.startBacktestRun).not.toHaveBeenCalled()
+    expect(wrapper.get('.backtest-dialog-error').text()).toContain('起始日期不能晚于截止日期')
+    await inputs[0].setValue('2024-03-01')
+    await inputs[1].setValue('2024-06-30')
+    await wrapper.get('.backtest-dialog').trigger('submit')
+    await flushPromises()
+    expect(backtestApi.startBacktestRun).toHaveBeenCalledWith({ names: ['alpha'], date_overrides: { alpha: { start_time: '20240301', end_time: '20240630' } } })
+    expect(wrapper.get('.backtest-dialog-error').text()).toContain('未返回可跟踪的任务标识')
+    wrapper.unmount()
+  })
+  it('opens live rules for a definition-only strategy without requesting missing result artifacts', async () => {
+    libraryApi.fetchLibraryDetail.mockResolvedValueOnce({ ...detail, view: 'definition', status: 'idle', status_label: '待回测', catalog_entry: { ...detail.catalog_entry, cache_status: 'missing', cum_return: null, trade_count: null } })
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.get('#repository-tab-rules').isVisible()).toBe(true)
+    expect(wrapper.get('#rules').text()).toContain('LLM 买入说明')
+    expect(libraryApi.fetchLibraryNetValue).not.toHaveBeenCalled()
+    expect(libraryApi.fetchLibraryTradeSummary).not.toHaveBeenCalled()
+    await wrapper.get('.research-main-tab[href="#details"]').trigger('click')
+    await wrapper.get('.research-main-tab[href="#review"]').trigger('click')
+    await flushPromises()
+    expect(libraryApi.fetchLibraryTradeRecords).not.toHaveBeenCalled()
+    expect(libraryApi.fetchLibraryReview).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
   it('shows strategy identity before slower research requests finish', async () => {
     let resolveNetValue!: (value: NetValuePayload) => void
     let resolveMetrics!: (value: LibraryMetricsResponse) => void
@@ -401,28 +441,29 @@ describe('StrategyDetailPage', () => {
     expect(wrapper.find('.overview-current-panel').exists()).toBe(true)
     expect(wrapper.find('.overview-holdings-panel').exists()).toBe(false)
     expect(wrapper.find('.performance-interval-panel').exists()).toBe(false)
-    expect(wrapper.get('#rules-conditions .collapsible-panel-trigger').attributes('aria-expanded')).toBe('false')
+    expect(wrapper.find('#rules-conditions').exists()).toBe(false)
     expect(wrapper.findAll('.detail-view-mode-control')).toHaveLength(1)
-    expect(wrapper.findAll('.rule-overview-card')).toHaveLength(2)
-
-    const navigationGroups = wrapper.findAll('.research-nav-divider').map(item => item.text())
-    expect(navigationGroups).toEqual(['核心判断', '执行核对', '研究验证'])
-    expect(wrapper.findAll('.detail-section-index').map(item => item.text())).toEqual(['01', '02', '03', '04', '05', '06'])
-
-    const navigationLabels = wrapper.findAll('.research-main-tab > span > strong').map(item => item.text())
+    expect(wrapper.findAll('.rule-overview-card')).toHaveLength(0)
+    expect(wrapper.find('.workbench-sidebar').exists()).toBe(false)
+    const navigationLabels = wrapper.findAll('.repository-detail-tabs .research-main-tab').map(item => item.text())
     expect(navigationLabels).toEqual([
-      '执行概览',
+      '绩效表现',
+      '持仓复盘',
+      '持仓快照',
+      '交易账本',
       '策略规则',
-      '历史持仓',
-      '成交账单',
-      '交易复盘',
-      '研究分析',
+      '研究诊断',
     ])
+
+    expect(wrapper.get('.strategy-identity-overline').text()).toContain('策略说明')
+    expect(wrapper.get('.strategy-rule-jump').text()).toContain('查看规则说明')
 
     await wrapper.get('.strategy-rule-jump').trigger('click')
     await flushPromises()
     expect(wrapper.get('#rules-conditions .collapsible-panel-trigger').attributes('aria-expanded')).toBe('true')
+    expect(wrapper.findAll('.rule-overview-card')).toHaveLength(2)
 
+    await wrapper.get('.research-main-tab[href="#performance"]').trigger('click')
     await wrapper.get('select[aria-label="收益观察区间"]').setValue('3m')
     await flushPromises()
     expect(wrapper.find('.performance-interval-panel').exists()).toBe(true)
@@ -490,6 +531,8 @@ describe('StrategyDetailPage', () => {
     expect(wrapper.get('.holdings-latest-button').text()).toContain('回到最新')
 
     expect(wrapper.find('.ledger-summary-panel').exists()).toBe(false)
+    await wrapper.get('.research-main-tab[href="#details"]').trigger('click')
+    await flushPromises()
     expect(wrapper.get('#details-summary').text()).toContain('没有可用的逐笔成交或订单记录')
     wrapper.unmount()
   })
@@ -604,7 +647,7 @@ describe('StrategyDetailPage', () => {
     expect(panel.get('.strategy-indicator-section').text()).toContain('测试动量指标')
     expect(panel.get('.strategy-indicator-section').text()).toContain('R_N = 当前收盘价')
     expect(panel.get('.strategy-indicator-count').text()).toContain('1 项')
-    expect(wrapper.get('#rules').text()).toContain('买入与卖出条件')
+    expect(wrapper.get('#rules').text()).toContain('完整买入、卖出与指标条件')
     expect(panel.text()).not.toContain('组合净值降至')
     wrapper.unmount()
   })
@@ -649,7 +692,7 @@ describe('StrategyDetailPage', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    const summaryText = wrapper.get('.showcase-metric-grid').text()
+    const summaryText = wrapper.get('.metrics-dashboard').text()
     expect(summaryText).toContain('-2.00%')
     expect(summaryText).toContain('-2.97%')
     expect(wrapper.find('net-value-chart-panel-stub').attributes('baseline-value')).toBe('1')
@@ -700,10 +743,14 @@ describe('StrategyDetailPage', () => {
 
     await wrapper.get('.rerun-command').trigger('click')
     await flushPromises()
+    await wrapper.get('.backtest-dialog').trigger('submit')
+    await flushPromises()
     expect(wrapper.get('.backtest-action-note').text()).toBe('启动失败：策略配置无效')
     expect(wrapper.get('.rerun-command').attributes('disabled')).toBeUndefined()
 
     await wrapper.get('.rerun-command').trigger('click')
+    await flushPromises()
+    await wrapper.get('.backtest-dialog').trigger('submit')
     await flushPromises()
 
     expect(backtestApi.startBacktestRun).toHaveBeenCalledTimes(2)
@@ -747,6 +794,8 @@ describe('StrategyDetailPage', () => {
     const initialDetailCalls = libraryApi.fetchLibraryDetail.mock.calls.length
 
     await wrapper.get('.rerun-command').trigger('click')
+    await flushPromises()
+    await wrapper.get('.backtest-dialog').trigger('submit')
     await flushPromises()
     expect(libraryApi.fetchLibraryDetail).toHaveBeenCalledTimes(initialDetailCalls + 1)
     expect(wrapper.get('.rerun-command').attributes('disabled')).toBeDefined()

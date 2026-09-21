@@ -4,7 +4,7 @@ import { computed } from 'vue'
 import type { StrategyLibraryItem } from '../../../types/library'
 import { catalogItemState, formatEvaluationWindow } from '../catalogModel'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   item: StrategyLibraryItem
   displayRank: number
   running: boolean
@@ -12,12 +12,16 @@ const props = defineProps<{
   selectedForCompare: boolean
   compareDisabled: boolean
   detailHref: string
-}>()
+  activeForPreview?: boolean
+}>(), {
+  activeForPreview: false,
+})
 
 const emit = defineEmits<{
   run: [name: string]
   toggleCompare: [name: string]
   openDetail: [name: string]
+  selectPreview: [name: string]
 }>()
 
 const title = computed(() => props.item.title || props.item.name)
@@ -128,6 +132,13 @@ function recordDetailNavigation() {
   emit('openDetail', props.item.name)
 }
 
+function handleRecordClick(event: MouseEvent) {
+  const target = event.target as HTMLElement | null
+  if (!target) return
+  if (target.closest('a, button, input, label')) return
+  emit('selectPreview', props.item.name)
+}
+
 const cumulativeReturnText = computed(() => hasUsableResult.value ? formatPercent(props.item.cum_return, true) : '-')
 const annualReturnText = computed(() => hasUsableResult.value ? formatPercent(props.item.ann_return, true) : '-')
 const sharpeText = computed(() => hasUsableResult.value && typeof props.item.sharpe === 'number' && Number.isFinite(props.item.sharpe) ? props.item.sharpe.toFixed(2) : '-')
@@ -137,7 +148,17 @@ const tradeCountText = computed(() => hasUsableResult.value ? formatCount(props.
 </script>
 
 <template>
-  <article class="strategy-record" role="row" :class="{ 'is-active': running, 'is-selected': selectedForCompare }">
+  <article
+    class="strategy-record"
+    role="row"
+    :class="{
+      'is-active': running,
+      'is-selected': selectedForCompare,
+      'is-preview-active': activeForPreview,
+    }"
+    tabindex="0"
+    @click="handleRecordClick"
+  >
     <div class="record-primary" role="cell">
       <label class="record-compare-option" :class="{ 'is-selected': selectedForCompare }" :title="selectedForCompare ? `取消对比 ${title}` : `加入对比 ${title}`">
         <input type="checkbox" :checked="selectedForCompare" :disabled="compareDisabled && !selectedForCompare" :aria-label="selectedForCompare ? `取消对比 ${title}` : `加入对比 ${title}`" @change="requestCompare" />

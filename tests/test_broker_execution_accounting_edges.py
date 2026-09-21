@@ -734,6 +734,70 @@ def test_broker_retries_later_same_stock_signal_after_unfilled_entry(tmp_path: P
     assert "no_trade_day" in result.orders_df["reason"].astype(str).tolist()
 
 
+@pytest.mark.parametrize(
+    ("allow_intraday", "shift_t1_sell", "sell_day", "sell_price"),
+    [
+        (False, False, "2024-01-08", 9.0),
+        (False, True, "2024-01-08", 9.0),
+        (True, True, "2024-01-08", 9.0),
+        (True, False, "2024-01-05", 11.0),
+    ],
+)
+def test_broker_retry_entry_respects_actual_fill_settlement(
+    tmp_path: Path,
+    allow_intraday: bool,
+    shift_t1_sell: bool,
+    sell_day: str,
+    sell_price: float,
+) -> None:
+    cfg = _make_cfg(tmp_path, enable_no_trade_day=True)
+    cfg.portfolio.force_close_mode = "mark_to_market"
+    policy = _make_policy(
+        allow_intraday=allow_intraday,
+        shift_t1_sell=shift_t1_sell,
+        sell_timing="signal_close",
+    )
+    trade_days = pd.to_datetime(["2024-01-03", "2024-01-04", "2024-01-05", "2024-01-08"])
+    signal_df = pd.DataFrame(
+        {
+            "trade_date": trade_days[:2],
+            "stock_code": ["000001.SZ"] * 2,
+            "score": [1.0, 1.0],
+        }
+    )
+    price_frame = pd.DataFrame(
+        {
+            "trade_date": trade_days,
+            "stock_code": ["000001.SZ"] * 4,
+            "open": [10.0, 10.0, 10.0, 9.0],
+            "high": [10.0, 10.0, 11.0, 9.0],
+            "low": [10.0, 10.0, 10.0, 9.0],
+            "close": [10.0, 10.0, 11.0, 9.0],
+            "volume": [1000.0, 0.0, 1000.0, 1000.0],
+            "direction": ["buy", "buy", "sell", ""],
+        }
+    )
+
+    result = run_broker_portfolio(
+        signal_df,
+        trade_days,
+        price_frames={"000001.SZ": price_frame},
+        cfg=cfg,
+        spec=_make_spec(),
+        execution_policy=policy,
+    )
+
+    fills = result.fills_df
+    assert fills["side"].tolist() == ["buy", "sell"]
+    assert pd.to_datetime(fills["trade_date"]).tolist() == [trade_days[2], pd.Timestamp(sell_day)]
+    assert fills["qty"].tolist() == [100, 100]
+    assert fills["price"].tolist() == [10.0, sell_price]
+    assert float(result.merged_df["net_value"].iloc[-1]) == pytest.approx(sell_price / 10.0)
+    reasons = result.orders_df["reason"].astype(str).tolist()
+    assert "no_trade_day" in reasons
+    assert ("t_plus_one" in reasons) == (shift_t1_sell or not allow_intraday)
+
+
 def test_assess_broker_uses_in_memory_empty_fills_when_stale_file_exists(tmp_path: Path):
     cfg = _make_cfg(tmp_path, enable_no_trade_day=True)
     spec = _make_spec()

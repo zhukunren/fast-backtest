@@ -1,0 +1,159 @@
+/* Shared visual treatment for the canonical index-browsing repository. */
+
+.research-shell .research-shell-header {
+  border-top-color: var(--ui-brand);
+  box-shadow: none;
+}
+
+.research-shell .research-workspace-switch a[aria-current="page"]::after {
+  background: var(--ui-primary);
+}
+
+.research-shell :is(.strategy-kicker, .factor-kicker) {
+  color: var(--ui-primary);
+  font-weight: 500;
+}
+
+.research-shell :is(.strategy-hero h1, .factor-page-header h1, .factor-detail-header h1) {
+  color: var(--ui-text);
+  font-weight: 600;
+}
+
+.research-shell :is(.overview-metric > span, .overview-leader > span) {
+  color: var(--ui-text-muted);
+  font-weight: 400;
+}
+
+.research-shell :is(.overview-metric > strong, .record-metric strong) {
+  font-weight: 500;
+}
+
+.research-shell :is(.record-title-line > a, .overview-leader strong, .factor-name-link) {
+  color: var(--ui-text);
+  font-weight: 600;
+}
+
+.research-shell :is(.record-title-line > a, .overview-leader > a, .factor-name-link):hover {
+  color: var(--ui-primary);
+  text-decoration-color: var(--ui-primary);
+}
+
+.research-shell .catalog-filter-grid :is(input, select) {
+  background-color: var(--ui-surface);
+  border-color: var(--ui-border);
+}
+
+.research-shell .catalog-filter-grid :is(input, select):hover {
+  border-color: var(--ui-border-strong);
+}
+
+.research-shell .catalog-filter-grid :is(input, select):focus {
+  border-color: var(--ui-primary);
+}
+
+.research-shell .strategy-table-head {
+  background: var(--ui-surface-subtle);
+  border-color: var(--ui-border);
+}
+
+.research-shell :is(.strategy-table-head > span, .strategy-table-head button, .catalog-filter-grid label > span) {
+  color: var(--ui-text-muted);
+  font-weight: 500;
+}
+
+.research-shell .record-rank {
+  color: var(--ui-text-faint);
+}
+
+.research-shell .record-tags code {
+  color: var(--ui-text-faint);
+}
+
+.research-shell .record-tags span {
+  color: var(--ui-text-muted);
+  border-color: var(--ui-border);
+}
+
+.research-shell .record-meta time {
+  color: var(--ui-text-muted);
+}
+
+.research-shell .record-meta small {
+  color: var(--ui-text-faint);
+}
+
+.research-shell .record-curve line {
+  stroke: var(--ui-border);
+}
+
+.research-shell .record-curve polygon:is(.is-positive, .is-negative) {
+  fill: var(--ui-chart-area);
+}
+
+.research-shell .record-curve polyline:is(.is-positive, .is-negative) {
+  stroke: var(--ui-chart-line);
+}
+
+.research-shell .record-curve circle:is(.is-positive, .is-negative) {
+  fill: var(--ui-chart-line);
+  stroke: var(--ui-chart-line);
+}
+
+.research-shell .library-status {
+  font-weight: 500;
+}
+
+.research-shell :is(.library-status.is-stale, .record-attempt-warning) {
+  color: var(--ui-warning);
+  background: var(--ui-warning-soft);
+}
+
+.research-shell .library-status.is-stale .status-dot {
+  background: var(--ui-warning);
+}
+
+.research-shell .library-status:not(.is-ready, .is-failed, .is-stale, .is-running) {
+  color: var(--ui-text-faint);
+  background: transparent;
+}
+
+.research-shell .library-result-link {
+  color: var(--ui-text-muted);
+}
+
+.research-shell .strategy-index .compare-toolbar {
+  background: var(--ui-surface);
+  border-color: var(--ui-primary-border);
+  box-shadow: var(--ui-shadow-raised);
+}
+
+.research-shell .strategy-workbench-v2 {
+  --detail-container-head: var(--ui-surface);
+  --detail-container-shadow: var(--ui-shadow-panel);
+}
+
+.research-shell .strategy-workbench-v2 .strategy-identity-title-row h1 {
+  color: var(--ui-text);
+  font-weight: 600;
+}
+
+.research-shell .strategy-workbench-v2 .panel-title {
+  font-weight: 600 !important;
+}
+
+.research-shell .strategy-workbench-v2 :is(.summary-card .value, .strategy-identity-meta strong) {
+  font-weight: 500;
+}
+
+.research-shell .strategy-workbench-v2 :is(.strategy-indicator-head h3, .strategy-indicator-card h4) {
+  font-weight: 600;
+}
+
+.research-shell .strategy-workbench-v2 .panel .data-table tbody tr:hover {
+  background: var(--ui-surface-hover) !important;
+}
+
+.research-shell .factor-table th {
+  color: var(--ui-text-muted);
+  font-weight: 500;
+}

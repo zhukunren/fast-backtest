@@ -158,17 +158,17 @@ const chartBaselineValue = computed(() => {
 const drawdownValues = computed(() => buildDrawdownValues(chartData.value.values, chartBaselineValue.value))
 const chartPalette = computed(() => props.variant === 'workbench'
   ? {
-      strategy: '#dc2626',
-      strategyArea: 'rgba(220, 38, 38, 0.06)',
-      benchmark: '#2563eb',
-      excess: '#64748b',
-      drawdown: '#0f766e',
-      drawdownArea: 'rgba(15, 118, 110, 0.16)',
+      strategy: isDarkMode.value ? '#78b4df' : '#377fae',
+      strategyArea: isDarkMode.value ? 'rgba(120, 180, 223, 0.12)' : 'rgba(55, 127, 174, 0.08)',
+      benchmark: isDarkMode.value ? '#b4c4d4' : '#9aabc0',
+      excess: isDarkMode.value ? '#8099ae' : '#60778c',
+      drawdown: isDarkMode.value ? '#59bea6' : '#208575',
+      drawdownArea: isDarkMode.value ? 'rgba(89, 190, 166, 0.16)' : 'rgba(32, 133, 117, 0.10)',
     }
   : {
-      strategy: '#2563eb',
-      strategyArea: 'rgba(37, 99, 235, 0.08)',
-      benchmark: '#64748b',
+      strategy: isDarkMode.value ? '#78b4df' : '#377fae',
+      strategyArea: isDarkMode.value ? 'rgba(120, 180, 223, 0.12)' : 'rgba(55, 127, 174, 0.08)',
+      benchmark: isDarkMode.value ? '#b4c4d4' : '#9aabc0',
       excess: '#0f766e',
       drawdown: '#0f766e',
       drawdownArea: 'rgba(15, 118, 110, 0.16)',
@@ -365,7 +365,7 @@ function buildOption(): EChartsOption {
         silent: true,
         symbol: 'none',
         lineStyle: { color: 'rgba(132, 148, 168, 0.5)', type: 'dashed' },
-        label: { color: '#8494a8', formatter: '1.00' },
+        label: { color: '#718599', formatter: '1.00' },
         data: [{ yAxis: 1 }],
       },
     },
@@ -415,12 +415,12 @@ function buildOption(): EChartsOption {
     boundaryGap: false,
     axisLabel: {
       show: !isWorkbench,
-      color: '#8494a8',
+      color: '#718599',
       rotate: isWorkbench ? 0 : 28,
       hideOverlap: true,
     },
     axisTick: { show: !isWorkbench },
-    axisLine: { lineStyle: { color: '#d9e2ec' } },
+    axisLine: { lineStyle: { color: '#dce5ee' } },
   }
   const workbenchTimeAxis = {
     type: 'category' as const,
@@ -428,7 +428,7 @@ function buildOption(): EChartsOption {
     data: chartData.value.dates,
     boundaryGap: false,
     axisLabel: {
-      color: '#8494a8',
+      color: '#718599',
       fontSize: 10,
       width: 64,
       overflow: 'truncate' as const,
@@ -437,7 +437,7 @@ function buildOption(): EChartsOption {
       showMaxLabel: true,
     },
     axisTick: { show: false },
-    axisLine: { lineStyle: { color: '#d9e2ec' } },
+    axisLine: { lineStyle: { color: '#dce5ee' } },
   }
   const zoomAxisIndex = isWorkbench ? [0, 1] : 0
 
@@ -454,7 +454,7 @@ function buildOption(): EChartsOption {
           right: 36,
           itemWidth: 18,
           itemHeight: 2,
-          textStyle: { color: '#586a80', fontSize: 12 },
+          textStyle: { color: '#60778c', fontSize: 12 },
         }
       : undefined,
     tooltip: {
@@ -515,10 +515,10 @@ function buildOption(): EChartsOption {
             height: 12,
             bottom: isWorkbench ? 16 : 14,
             showDetail: false,
-            borderColor: '#d9e2ec',
+            borderColor: '#dce5ee',
             fillerColor: 'rgba(37, 99, 235, 0.14)',
-            backgroundColor: 'rgba(217, 226, 236, 0.28)',
-            textStyle: { color: '#8494a8' },
+            backgroundColor: 'rgba(220, 229, 238, 0.28)',
+            textStyle: { color: '#718599' },
           },
         ]
       : undefined,
@@ -885,6 +885,15 @@ function renderChart() {
   attachSelectionHandlers()
   applyRange(rangeValue.value, props.variant !== 'workbench')
   attachDataZoomHandler()
+
+  chart.off('click')
+  chart.on('click', (params: unknown) => {
+    const record = params as Record<string, unknown> | null
+    const name = typeof record?.name === 'string' ? record.name : ''
+    if (name) {
+      emit('focusDate', name)
+    }
+  })
 
   const preferredIndex = props.focusDate ? chartData.value.dates.indexOf(props.focusDate) : -1
   const preferredFocusIndex = preferredIndex >= 0 ? preferredIndex : chartData.value.dates.length - 1

@@ -152,9 +152,9 @@ function buildOption(): EChartsOption {
       data: points.map(point => point.drawdown),
       showSymbol: false,
       smooth: false,
-      lineStyle: { width: 2, color: '#dc2626' },
-      itemStyle: { color: '#dc2626' },
-      areaStyle: { color: 'rgba(220, 38, 38, 0.12)' },
+      lineStyle: { width: 2, color: '#208575' },
+      itemStyle: { color: '#208575' },
+      areaStyle: { color: 'rgba(32, 133, 117, 0.10)' },
       markLine: {
         silent: true,
         symbol: 'none',
@@ -176,21 +176,21 @@ function buildOption(): EChartsOption {
       silent: true,
       lineStyle: { width: 0, opacity: 0 },
       itemStyle: {
-        color: '#b91c1c',
+        color: '#176c62',
         borderColor: '#ffffff',
         borderWidth: 2,
         shadowBlur: 6,
-        shadowColor: 'rgba(185, 28, 28, 0.28)',
+        shadowColor: 'rgba(23, 108, 98, 0.24)',
       },
       label: {
         show: !compact,
         position: deepestPointLabelPosition(),
         distance: 10,
-        color: '#991b1b',
+        color: '#176c62',
         fontSize: 11,
         fontWeight: 600,
         backgroundColor: 'rgba(255, 255, 255, 0.94)',
-        borderColor: '#fecaca',
+        borderColor: '#c5dfd7',
         borderWidth: 1,
         borderRadius: 4,
         padding: [4, 6],
@@ -225,9 +225,9 @@ function buildOption(): EChartsOption {
       data: points.map(point => point.date),
       boundaryGap: false,
       axisTick: { show: false },
-      axisLine: { lineStyle: { color: '#d9e2ec' } },
+      axisLine: { lineStyle: { color: '#dce5ee' } },
       axisLabel: {
-        color: '#8494a8',
+        color: '#718599',
         fontSize: compact ? 10 : 11,
         hideOverlap: true,
         interval: 'auto',
@@ -247,11 +247,11 @@ function buildOption(): EChartsOption {
       axisTick: { show: false },
       axisLine: { show: false },
       axisLabel: {
-        color: '#8494a8',
+        color: '#718599',
         fontSize: compact ? 10 : 11,
         formatter: (value: number) => `${Number(value).toFixed(0)}%`,
       },
-      splitLine: { lineStyle: { color: '#edf2f8', type: 'dashed' } },
+      splitLine: { lineStyle: { color: '#e8eef4', type: 'dashed' } },
     },
     series,
   }
@@ -333,7 +333,7 @@ function disposeChart() {
   align-items: baseline;
   justify-content: end;
   gap: 2px 8px;
-  color: #64748b;
+  color: var(--ui-text-muted);
   text-align: right;
 }
 
@@ -344,7 +344,7 @@ function disposeChart() {
 }
 
 .drawdown-summary strong {
-  color: #b91c1c;
+  color: var(--ui-market-down);
   font-size: 15px;
   font-weight: 700;
   line-height: 1.3;
@@ -352,7 +352,7 @@ function disposeChart() {
 
 .drawdown-summary time {
   grid-column: 1 / -1;
-  color: #8494a8;
+  color: var(--ui-text-faint);
 }
 
 .drawdown-chart-wrap {
@@ -360,7 +360,7 @@ function disposeChart() {
   margin: 0;
   border: 0;
   border-radius: 0;
-  background: #ffffff;
+  background: var(--ui-surface);
   cursor: default;
 }
 

@@ -6,6 +6,10 @@ from unittest.mock import patch
 import pandas as pd
 import pytest
 
+from backtest.context import validate_panel_context
+from backtest.engine_batch import run_backtest_all_stocks
+from backtest.orchestration.signal_pipeline import validate_panel_signal_context
+from core.exceptions import ConfigurationError, DataValidationError
 from backtest.engine_batch_support import (
     _backtest_stock_code_list,
     _build_stock_industry_map_from_df,
@@ -14,6 +18,7 @@ from backtest.engine_batch_support import (
     _normalized_nonempty_stock_codes,
     _should_attach_industry_to_signals,
     build_backtest_universe_df,
+    execute_panel_plan,
     resolve_backtest_universe,
 )
 
@@ -168,3 +173,74 @@ def test_resolve_backtest_universe_uses_explicit_runtime_symbols() -> None:
     assert resolution.stock_code_list == ("AAA.SZ", "BBB.SZ")
     assert resolution.source == "runtime.stock_code_list"
     assert resolution.metadata == {"input_count": 4, "resolved_count": 2}
+
+
+def _panel_context(*, dynamic=False):
+    strategy = SimpleNamespace(compute_features=lambda panel: None)
+    if not dynamic:
+        strategy.compute_signals = lambda panel: None
+    plan = SimpleNamespace(
+        execution_mode="panel", uses_target_weights=dynamic,
+        shared_plan=SimpleNamespace(
+            execution_mode="panel", feature_plan=SimpleNamespace(execute=lambda panel: None),
+        ),
+    )
+    return SimpleNamespace(
+        strategy=strategy, strategy_descriptor=SimpleNamespace(strategy=strategy, plan=plan),
+        strategy_plan=plan,
+    )
+
+
+@pytest.mark.parametrize("path,value,message", [
+    ("strategy_descriptor", None, "loaded strategy descriptor"),
+    ("strategy", None, "explicit strategy"),
+    ("strategy_descriptor.strategy", object(), "same strategy"),
+    ("strategy_descriptor.plan", None, "descriptor-owned strategy plan"),
+    ("strategy_descriptor.plan.execution_mode", "single", "strategy plan execution_mode"),
+    ("strategy_descriptor.plan.shared_plan", None, "descriptor-owned shared strategy plan"),
+    ("strategy_descriptor.plan.shared_plan.execution_mode", "single", "shared strategy plan execution_mode"),
+    ("strategy_plan", object(), "context.strategy_plan"),
+    ("strategy_descriptor.plan.shared_plan.feature_plan", None, "compiled shared feature plan"),
+    ("strategy.compute_features", None, "compute_features"),
+    ("strategy.compute_signals", None, "compute_signals"),
+    ("strategy_descriptor.plan.uses_target_weights", True, "decision kind"),
+])
+def test_panel_entrypoints_reject_invalid_context_before_loading_data(path, value, message):
+    ctx = _panel_context()
+    target = ctx
+    *parents, field = path.split(".")
+    for parent in parents:
+        target = getattr(target, parent)
+    setattr(target, field, value)
+    with pytest.raises(DataValidationError, match=message):
+        validate_panel_signal_context(ctx)
+    with pytest.raises(ConfigurationError, match=message):
+        run_backtest_all_stocks("20250102", "20250103", ctx=ctx)
+
+
+def test_panel_entrypoints_reject_missing_context():
+    with pytest.raises(DataValidationError, match="explicit context"):
+        validate_panel_signal_context(None)
+    with pytest.raises(ConfigurationError, match="explicit context"):
+        run_backtest_all_stocks("20250102", "20250103", ctx=None)
+
+
+@pytest.mark.parametrize("dynamic", [False, True])
+def test_panel_context_preserves_signal_and_target_weight_hooks(dynamic):
+    ctx = _panel_context(dynamic=dynamic)
+    assert validate_panel_context(ctx, requires_signals=not dynamic) == (ctx.strategy_descriptor, ctx.strategy)
+    with pytest.raises(DataValidationError, match="decision kind"):
+        validate_panel_context(ctx, requires_signals=dynamic)
+    ctx.strategy_plan.shared_plan.feature_plan = None
+    ctx.strategy_plan.author_hook_compatibility = True
+    assert validate_panel_context(ctx, requires_signals=not dynamic) == (ctx.strategy_descriptor, ctx.strategy)
+
+
+@pytest.mark.parametrize("threads", [0, -2, None, "invalid"])
+def test_panel_execution_rejects_invalid_worker_configuration(threads):
+    with pytest.raises(ConfigurationError, match="kernel_threads"):
+        execute_panel_plan(
+            panel=None, panel_frame=None, descriptor=None, strategy=None, spec=None,
+            cfg=SimpleNamespace(performance=SimpleNamespace(kernel_threads=threads)),
+            profile_timing=False, timings={},
+        )

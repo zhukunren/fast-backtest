@@ -9,11 +9,10 @@ from typing import Callable
 import numpy as np
 import pandas as pd
 
-from backtest.context import BacktestContext
+from backtest.context import BacktestContext, validate_panel_context
 from backtest.panel_native import PanelView, build_selection
 from backtest.pipeline_result import SignalPipelineResult
 from backtest.trade_calendar import normalize_trade_days_index
-from core.exceptions import DataValidationError
 from core.logging import log_warn
 from core import resolve_worker_count
 
@@ -26,59 +25,7 @@ class _SignalPipelineDeps:
 
 
 def validate_panel_signal_context(ctx: BacktestContext) -> None:
-    descriptor = ctx.strategy_descriptor
-    if descriptor is None:
-        raise DataValidationError(
-            "panel signal run requires the loaded strategy descriptor"
-        )
-    strategy = ctx.strategy
-    if strategy is None:
-        raise DataValidationError("panel signal run requires an explicit strategy")
-    if getattr(descriptor, "strategy", None) is not strategy:
-        raise DataValidationError(
-            "panel signal run requires descriptor and context to own the same strategy"
-        )
-    plan = getattr(descriptor, "plan", None)
-    if plan is None:
-        raise DataValidationError(
-            "panel signal run requires the descriptor-owned strategy plan"
-        )
-    if str(getattr(plan, "execution_mode", "")).strip().casefold() != "panel":
-        raise DataValidationError(
-            "panel signal run requires strategy plan execution_mode='panel'"
-        )
-    shared_plan = getattr(plan, "shared_plan", None)
-    if shared_plan is None:
-        raise DataValidationError(
-            "panel signal run requires the descriptor-owned shared strategy plan"
-        )
-    if str(getattr(shared_plan, "execution_mode", "")).strip().casefold() != "panel":
-        raise DataValidationError(
-            "panel signal run requires shared strategy plan execution_mode='panel'"
-        )
-    context_plan = getattr(ctx, "strategy_plan", None)
-    if context_plan is not None and context_plan is not plan:
-        raise DataValidationError(
-            "panel signal run requires context.strategy_plan to match descriptor.plan"
-        )
-    feature_plan = getattr(shared_plan, "feature_plan", None)
-    if (
-        not bool(getattr(plan, "author_hook_compatibility", False))
-        and (feature_plan is None or not callable(getattr(feature_plan, "execute", None)))
-    ):
-        raise DataValidationError(
-            "panel signal run requires a compiled shared feature plan"
-        )
-    missing_hooks = [
-        name
-        for name in ("compute_features", "compute_signals")
-        if not callable(getattr(strategy, name, None))
-    ]
-    if missing_hooks:
-        raise DataValidationError(
-            "unsupported panel contract; required callable hooks: "
-            + ", ".join(missing_hooks)
-        )
+    validate_panel_context(ctx, requires_signals=True)
 
 
 def _load_signal_pipeline_deps() -> _SignalPipelineDeps:

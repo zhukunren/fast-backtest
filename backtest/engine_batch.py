@@ -3,9 +3,10 @@ from __future__ import annotations
 
 import pandas as pd
 
-from core.exceptions import ConfigurationError
+from core.exceptions import ConfigurationError, DataValidationError
 from core.universe import UniverseResolution, build_config_universe_spec
 from data.trade_calendar import compute_trade_date_offset
+from .context import validate_panel_context
 
 from .engine_batch_support import (
     _backtest_stock_code_list,
@@ -20,67 +21,7 @@ from .engine_batch_support import (
 from .pipeline_result import BatchBacktestResult
 
 
-def _parallel_support_function(name: str):
-    from . import engine_batch_parallel_support
-
-    return getattr(engine_batch_parallel_support, name)
-
-
-def _check_partition_safety(*args, **kwargs):
-    return _parallel_support_function("_check_partition_safety")(*args, **kwargs)
-
-
-def _execute_stock_feature_partition(*args, **kwargs):
-    return _parallel_support_function("_execute_stock_feature_partition")(*args, **kwargs)
-
-
-def _memory_safe_kernel_threads(*args, **kwargs):
-    return _parallel_support_function("_memory_safe_kernel_threads")(*args, **kwargs)
-
-
-def _resolve_parallel_execution_plan(*args, **kwargs):
-    return _parallel_support_function("_resolve_parallel_execution_plan")(*args, **kwargs)
-
-
-def _reserve_parallel_execution_plan(*args, **kwargs):
-    return _parallel_support_function("_reserve_parallel_execution_plan")(*args, **kwargs)
-
-
-def _merge_stock_feature_partition_results(*args, **kwargs):
-    return _parallel_support_function("_merge_stock_feature_partition_results")(*args, **kwargs)
-
-
-def _partition_panel_by_stock_ranges(*args, **kwargs):
-    return _parallel_support_function("_partition_panel_by_stock_ranges")(*args, **kwargs)
-
-
-def _resolve_partition_count(*args, **kwargs):
-    return _parallel_support_function("_resolve_partition_count")(*args, **kwargs)
-
-
-def _should_use_parallel_partitioning(*args, **kwargs):
-    return _parallel_support_function("_should_use_parallel_partitioning")(*args, **kwargs)
-
-
 _PANEL_SOURCES = frozenset({"parquet"})
-
-
-def panel_source_from_env(cfg=None) -> str:
-    from data.market_panel import panel_source_from_env as _impl
-
-    return _impl(cfg)
-
-
-def panel_path_from_env(*, cfg=None) -> str:
-    from data.market_panel import panel_path_from_env as _impl
-
-    return _impl(cfg=cfg)
-
-
-def preload_panel_ohlcv_result(*args, **kwargs):
-    from data.market_panel import preload_panel_ohlcv_result as _impl
-
-    return _impl(*args, **kwargs)
 
 
 def _resolve_batch_window(start_time: str, end_time: str, *, cfg, trade_calendar_cache):
@@ -141,62 +82,6 @@ def _resolve_batch_universe(ctx, *, cfg) -> tuple[UniverseResolution, pd.DataFra
     )
 
 
-def _validate_panel_context(ctx, *, requires_signals: bool = True):
-    if ctx is None:
-        raise ConfigurationError("run_backtest_all_stocks 需要显式传入 ctx。")
-    descriptor = getattr(ctx, "strategy_descriptor", None)
-    strategy = getattr(ctx, "strategy", None)
-    if descriptor is None or strategy is None:
-        raise ConfigurationError("panel batch execution requires strategy and descriptor")
-    if getattr(descriptor, "strategy", None) is not strategy:
-        raise ConfigurationError(
-            "run context strategy must be the strategy owned by strategy_descriptor"
-        )
-    plan = getattr(descriptor, "plan", None)
-    if plan is None:
-        raise ConfigurationError(
-            "panel batch execution requires the descriptor-owned strategy plan"
-        )
-    if bool(getattr(plan, "uses_target_weights", False)) == requires_signals:
-        raise ConfigurationError("panel decision kind does not match the requested execution path")
-    if str(getattr(plan, "execution_mode", "")).strip().casefold() != "panel":
-        raise ConfigurationError(
-            "panel batch execution requires strategy plan execution_mode='panel'"
-        )
-    shared_plan = getattr(plan, "shared_plan", None)
-    if shared_plan is None:
-        raise ConfigurationError(
-            "panel batch execution requires the descriptor-owned shared strategy plan"
-        )
-    if str(getattr(shared_plan, "execution_mode", "")).strip().casefold() != "panel":
-        raise ConfigurationError(
-            "panel batch execution requires shared strategy plan execution_mode='panel'"
-        )
-    context_plan = getattr(ctx, "strategy_plan", None)
-    if context_plan is not None and context_plan is not plan:
-        raise ConfigurationError(
-            "panel batch execution requires context.strategy_plan to match descriptor.plan"
-        )
-    feature_plan = getattr(shared_plan, "feature_plan", None)
-    if (
-        not bool(getattr(plan, "author_hook_compatibility", False))
-        and (feature_plan is None or not callable(getattr(feature_plan, "execute", None)))
-    ):
-        raise ConfigurationError(
-            "panel batch execution requires a compiled shared feature plan"
-        )
-    missing_hooks = [
-        name
-        for name in (("compute_features", "compute_signals") if requires_signals else ("compute_features",))
-        if not callable(getattr(strategy, name, None))
-    ]
-    if missing_hooks:
-        raise ConfigurationError(
-            "panel batch execution requires callable hooks: " + ", ".join(missing_hooks)
-        )
-    return descriptor, strategy
-
-
 def _prepare_panel_batch(
     start_time: str,
     end_time: str,
@@ -205,9 +90,14 @@ def _prepare_panel_batch(
     ctx,
 ):
     """Resolve and seal shared feature inputs before either decision stage."""
-    descriptor, strategy = _validate_panel_context(ctx, requires_signals=requires_signals)
+    try:
+        descriptor, strategy = validate_panel_context(ctx, requires_signals=requires_signals)
+    except DataValidationError as exc:
+        raise ConfigurationError(str(exc)) from exc
     spec = getattr(ctx, "spec", None) or descriptor.spec
     cfg = ctx.cfg
+    from data.market_panel import panel_source_from_env
+
     source = panel_source_from_env(cfg)
     if source not in _PANEL_SOURCES:
         raise ConfigurationError("panel batch execution requires panel.source=parquet")
@@ -316,9 +206,6 @@ def run_target_weight_features(start_time: str, end_time: str, *, ctx):
 
 __all__ = [
     "build_backtest_universe_df",
-    "panel_path_from_env",
-    "panel_source_from_env",
-    "preload_panel_ohlcv_result",
     "resolve_backtest_stock_codes",
     "run_backtest_all_stocks",
     "run_target_weight_features",

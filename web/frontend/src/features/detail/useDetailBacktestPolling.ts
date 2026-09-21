@@ -273,20 +273,25 @@ export function useDetailBacktestPolling(options: UseDetailBacktestPollingOption
     if (trackedTaskId && !disposed) void pollStatus()
   }
 
-  async function rerunCurrentStrategy() {
-    if (backtestActionPending.value) return
+  async function rerunCurrentStrategy(dates?: { start_time?: string; end_time?: string }): Promise<boolean> {
+    if (backtestActionPending.value) return false
     backtestActionPending.value = true
     backtestActionMessage.value = ''
     let accepted = false
     try {
-      const response = await startBacktestRun({ names: [toValue(options.name)] })
+      const name = toValue(options.name)
+      const response = await startBacktestRun({ names: [name], ...(dates && Object.keys(dates).length ? { date_overrides: { [name]: dates } } : {}) })
       if (response.ok) {
+        if (!String(response.data?.progress?.task_id || '').trim()) {
+          backtestActionMessage.value = '启动失败：服务未返回可跟踪的任务标识。'
+          return false
+        }
         accepted = true
         beginTracking(response.data?.progress)
         backtestActionMessage.value = '回测任务已提交，正在等待执行结果。'
         ensurePolling()
         await pollStatus()
-        return
+        return true
       }
       if (response.status === 409 && response.data?.progress) {
         accepted = true
@@ -298,11 +303,11 @@ export function useDetailBacktestPolling(options: UseDetailBacktestPollingOption
           : '已有回测任务在运行，正在跟踪任务进度。'
         ensurePolling()
         await pollStatus()
-        return
+        return true
       }
       if (response.status === 409) {
         backtestActionMessage.value = '已有回测任务在运行，但未返回可跟踪的任务进度。'
-        return
+        return false
       }
       backtestActionMessage.value = response.data?.error
         ? `启动失败：${response.data.error}`
@@ -314,6 +319,7 @@ export function useDetailBacktestPolling(options: UseDetailBacktestPollingOption
     } finally {
       if (!accepted) backtestActionPending.value = false
     }
+    return false
   }
 
   onBeforeUnmount(() => {

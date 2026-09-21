@@ -258,6 +258,18 @@ helper 做静态阻断。
 - curve/assess 的 panel 执行只为 `feature_scope=stock` 创建完整股票历史分区线程任务；线程任务只执行
   `StrategyPlan` 的 `compute_features()`，所有 `compute_signals()` 都在主进程完整 panel 上执行，不创建逐股信号 kernel。
   第三方策略模块全局状态仍不承诺线程安全。
+- `backtest.engine_batch_parallel_common` 唯一拥有 worker 规划、panel/scratch 内存估算、
+  `ParallelExecutionPlan` 和资源预留；`engine_batch_parallel_support` 只负责分区资格、股票范围、任务执行和位置合并。
+  `engine_batch_support` 在并行路径按需导入两者，分区任务直接提交实现函数，不经 `engine_batch` 私有转发。
+  panel source/path/preload 的读取入口由 `data.market_panel` 唯一拥有，`engine_batch` 不再保留未使用的行情转发 facade。
+  线程配置由 `engine_batch_support.execute_panel_plan` 一次解析为 worker 数量与自动调度标记；
+  planner 只对已解析数量应用阈值和资源预算。内存估算只接收 `panel_frame`，不另传调用方预估字节数。
+  `backtest.context.validate_panel_context` 唯一拥有 descriptor/strategy/plan/shared-plan/hook 的 panel
+  上下文校验；调用方只指定是否需要信号，共享规则统一抛出 `DataValidationError`，批量入口转为
+  `ConfigurationError`。异常转换留在调用边界，规则不按调用方切换提示文案。
+  无消费者的 `engine_batch_parallel_plan` / `engine_batch_runtime` 兼容入口已删除。
+- `backtest.netvalue.merge` 直接调用 accounting 和 risk artifact owner，并在调用处显式传入
+  现金/收盘会计构造器与风控函数；公共合并入口保留，内部不再通过仅转发参数的私有函数。
 - run logger 由创建方持有并在成功、早退和异常路径统一关闭；run id 包含进程 id 和随机 nonce。
 - session 主链不调用进程级 reset，也没有仓库级 session `RLock`。
 - `runtime_lifecycle.reset.reset_runtime_state()` 只用于测试、批任务和显式生命周期边界；调用点持有固定函数清单并延迟导入目标，领域模块没有导入期自注册副作用。
@@ -405,10 +417,8 @@ snapshot freeze 先在 `<root>/.staging/<uuid>` 写完整 panel、manifest 和 R
   fixed rebalance、single 或 assess 专属模块。
 - 可选 engine 的包级公开 API 使用惰性导出；共享模块只允许在确认进入对应行为分支后导入
   可选实现，不能通过 `__init__.py` 重导出把整套实现带入默认路径。
-- `tests/test_runtime_import_footprint.py` 运行真实离线回测并检查禁入模块，同时把 V1 本地模块
-  数量门禁为 `125`。2026-08-31 的 owner 拆分新增真实的 `data.panel_contract`、
-  `backtest.allocation.transition` 和 `backtest.orchestration.result_projection`，并退役
-  `backtest.ledger_rejections`；相对旧预算的净增 2 个模块已记录为产品职责变化，
+- `tests/test_runtime_import_footprint.py` 运行真实离线回测并检查禁入模块；V1 本地模块数量上限
+  唯一定义在该测试的 `LEGACY_RUNTIME_MODULE_BUDGET`，迁移依据也在同一位置维护。
   `assessment_projection` 保持惰性且不进入 legacy+curve footprint，后续预算仍只允许降低。
 
 ## 7. Web 与输出

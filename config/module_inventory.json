@@ -38,7 +38,7 @@
       "owner": "backtest",
       "consumers": ["app", "strategies.api"],
       "tests": ["tests/test_run_modes.py", "tests/test_broker_execution_accounting_edges.py", "tests/test_broker_dynamic_settlement.py", "tests/test_panel_native_contracts.py", "tests/test_dynamic_target_weight_plan.py", "tests/test_dynamic_target_runner.py", "tests/test_dynamic_target_cli.py"],
-      "notes": "Panel-native decisions, execution engines, accounting, evaluation, reporting, and artifacts. The registered target_weight preset runs descriptor-owned dynamic panel programs through the standard curve/assess session/CLI path, with target, intent, fill, position, daily-account, and program artifacts. Assess reconstructs actual-ledger trade segments from fills plus final marks for open inventory; both modes are restricted to the documented after_close/next_open T+1 contract."
+      "notes": "Panel-native decisions, execution engines, accounting, evaluation, reporting, and artifacts. engine_batch_support resolves worker configuration once; engine_batch_parallel_common owns planning, frame memory estimates, and reservations. engine_batch_parallel_support executes partitions directly without the retired parallel_plan/runtime facades. context owns panel validation; netvalue.merge calls accounting and risk owners directly. The registered target_weight preset runs descriptor-owned dynamic panel programs through the standard curve/assess session/CLI path, with target, intent, fill, position, daily-account, and program artifacts. Assess reconstructs actual-ledger trade segments from fills plus final marks for open inventory; both modes are restricted to the documented after_close/next_open T+1 contract."
     },
     {
       "id": "v1.configuration",

@@ -230,6 +230,8 @@ def _prepare_broker_execution(
             lot_size=lot_size,
             allow_partial_fill=bool(cfg.portfolio.allow_partial_fill),
             cash_buffer_pct=float(cfg.portfolio.cash_buffer_pct),
+            # Retry entries can fill later than the static plan's entry date.
+            enforce_t1=(not allow_intraday or bool(getattr(execution_policy, "shift_t1_sell", False))),
         ),
         cost_cfg=cfg.transaction_cost,
     )

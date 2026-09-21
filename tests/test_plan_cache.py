@@ -41,7 +41,9 @@ class _StageCacheStrategy(BaseStrategy):
         )
 
 
-@pytest.mark.parametrize("threads,graph_enabled", [(1, False), (4, False), (1, True), (4, True)])
+@pytest.mark.parametrize("threads,graph_enabled", [
+    (1, False), (4, False), (1, True), (4, True), (-1, True), ("auto", True), ("4", True),
+])
 def test_feature_cache_rebuilds_signals_after_a_signal_key_miss(monkeypatch, threads, graph_enabled) -> None:
     frame = pd.DataFrame({
         "stock_code": ["000001.SZ"] * 3 + ["000002.SZ"] * 3,
@@ -67,7 +69,8 @@ def test_feature_cache_rebuilds_signals_after_a_signal_key_miss(monkeypatch, thr
     cfg = SimpleNamespace(performance=SimpleNamespace(
         kernel_threads=threads, parallel_partition_threshold=0, parallel_partition_max=4,
     ))
-    monkeypatch.setattr("backtest.engine_batch_parallel_support._memory_safe_kernel_threads", lambda *_a, **_kw: (threads, None))
+    monkeypatch.setattr("os.cpu_count", lambda: 4)
+    monkeypatch.setattr("backtest.engine_batch_parallel_common._memory_safe_kernel_threads", lambda _rows, requested, **_kw: (requested, None))
     store, buy, sell, feature_names = execute_panel_plan(
         panel=panel, panel_frame=frame, descriptor=descriptor, strategy=strategy,
         spec=spec, cfg=cfg, profile_timing=False, timings={},

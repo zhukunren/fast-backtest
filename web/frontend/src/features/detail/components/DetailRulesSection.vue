@@ -30,17 +30,17 @@ const ruleOverviewCards = computed(() => context.investorConditionSections.map(s
     id="rules"
     class="detail-section rules-section"
     tabindex="-1"
-    aria-label="策略规则"
+    aria-label="规则说明"
   >
     <DetailSectionHeader
       index="02"
-      title="策略规则"
-      description="理解策略在什么情况下入场、如何选择候选以及何时离场。"
+      title="规则说明"
+      description="按入场、候选筛选、持有和离场顺序查看策略的可执行条件。"
     >
       <template #icon><ListChecks :size="19" /></template>
     </DetailSectionHeader>
 
-    <div v-if="ruleOverviewCards.length" class="rules-overview-grid" aria-label="策略规则摘要">
+    <div v-if="ruleOverviewCards.length" class="rules-overview-grid" aria-label="规则说明摘要">
       <article
         v-for="section in ruleOverviewCards"
         :key="section.key"
@@ -63,7 +63,7 @@ const ruleOverviewCards = computed(() => context.investorConditionSections.map(s
     </div>
 
     <div v-if="ruleOverviewCards.length" class="rules-export-toolbar" aria-label="策略条件导出">
-      <span class="rules-export-label">导出规则</span>
+      <span class="rules-export-label">导出规则说明</span>
       <button
         class="secondary-btn"
         type="button"
@@ -93,7 +93,7 @@ const ruleOverviewCards = computed(() => context.investorConditionSections.map(s
       id="rules-conditions"
       class="detail-subsection-anchor rules-collapsible-panel"
       tabindex="-1"
-      title="完整买入与卖出条件"
+      title="完整买入、卖出与指标条件"
       :summary="rulesSummary"
       :model-value="context.expandedPanels.strategyRules"
       @update:model-value="context.setPanelExpanded('strategyRules', $event)"

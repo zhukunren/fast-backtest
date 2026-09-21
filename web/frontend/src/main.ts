@@ -4,5 +4,6 @@ import './style.css'
 import './frontend-redesign.css'
 import './strategy-library.css'
 import ResearchWorkspaceShell from './app/ResearchWorkspaceShell.vue'
+import './index-browsing-theme.css'
 
 createApp(ResearchWorkspaceShell).mount('#app')

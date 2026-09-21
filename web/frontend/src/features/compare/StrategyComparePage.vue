@@ -55,6 +55,40 @@ const props = defineProps<{
 const COMPARE_SELECTION_KEY = 'strategy-library:compare-selection'
 
 const loading = ref(true)
+const pickerOpen = ref(false)
+const pickerLoading = ref(false)
+const pickerError = ref('')
+const pickerQuery = ref('')
+const pickerItems = ref<StrategyLibraryItem[]>([])
+const pickerNames = ref<string[]>([])
+const visiblePickerItems = computed(() => pickerItems.value.filter(item => `${item.title || ''} ${item.name}`.toLowerCase().includes(pickerQuery.value.trim().toLowerCase())))
+let pickerController: AbortController | null = null
+
+async function openPicker() {
+  pickerOpen.value = true
+  pickerNames.value = normalizeNames(props.names).slice(0, 4)
+  pickerLoading.value = true
+  pickerError.value = ''
+  pickerController?.abort()
+  const controller = new AbortController()
+  pickerController = controller
+  try {
+    const data = await fetchLibraryCatalog(controller.signal)
+    if (controller.signal.aborted) return
+    pickerItems.value = data.items
+    pickerNames.value = pickerNames.value.filter(name => data.items.some(item => item.name === name))
+  } catch (error) {
+    if (!controller.signal.aborted) pickerError.value = error instanceof Error ? error.message : '策略目录加载失败'
+  } finally {
+    if (!controller.signal.aborted) pickerLoading.value = false
+  }
+}
+function confirmPicker() {
+  if (pickerNames.value.length < 2 || pickerNames.value.length > 4) return
+  persistCompareSelection(pickerNames.value)
+  pickerOpen.value = false
+  navigateWithinApp(buildComparePath(pickerNames.value))
+}
 const error = ref('')
 const enhancedLoading = ref(false)
 const enhancedError = ref('')
@@ -77,6 +111,7 @@ let pageController: AbortController | null = null
 let enhancedController: AbortController | null = null
 
 onBeforeUnmount(() => {
+  pickerController?.abort()
   loadToken += 1
   enhancedRequestToken += 1
   pageController?.abort()
@@ -338,7 +373,7 @@ function buildCompareCurves(names: string[], items: StrategyLibraryItem[], paylo
   const dates = dateSets.length
     ? Array.from(dateSets[0]).filter(date => dateSets.every(set => set.has(date))).sort((left, right) => left.localeCompare(right))
     : []
-  const palette = ['#2563eb', '#0f766e', '#c2410c', '#7c3aed']
+  const palette = ['#377fae', '#5e8aa5', '#208575', '#8c9caf']
   const benchmarkLabels = new Set<string>()
 
   const netSeries: CompareSeries[] = []
@@ -483,7 +518,15 @@ function formatNumber(value?: number | null, digits = 2): string {
   <section class="detail-layout">
     <div class="detail-page-nav">
       <a class="secondary-btn" :href="catalogReturnHref"><ArrowLeft :size="16" aria-hidden="true" />返回策略列表</a>
+      <button class="secondary-btn repository-pick-strategies" type="button" :aria-expanded="pickerOpen" aria-controls="repository-compare-picker" @click="pickerOpen ? pickerOpen = false : openPicker()"><SlidersHorizontal :size="15" />选择策略</button>
     </div>
+    <section v-if="pickerOpen" id="repository-compare-picker" class="repository-compare-picker" aria-label="选择对比策略">
+      <header><strong>选择 2–4 个策略</strong><input v-model="pickerQuery" type="search" aria-label="搜索对比策略" placeholder="搜索策略名称或标识" /></header>
+      <p v-if="pickerLoading" aria-live="polite">正在载入策略目录…</p>
+      <div v-else-if="pickerError" role="alert">{{ pickerError }}<button class="secondary-btn" @click="openPicker">重新加载</button></div>
+      <div v-else class="repository-picker-list"><label v-for="item in visiblePickerItems" :key="item.name"><input v-model="pickerNames" type="checkbox" :value="item.name" :disabled="!pickerNames.includes(item.name) && pickerNames.length >= 4" /><span>{{ item.title || item.name }}<small>{{ item.name }}</small></span><em>{{ item.status_label || '待回测' }}</em></label><p v-if="!visiblePickerItems.length">没有匹配的策略</p></div>
+      <footer><span>已选 {{ pickerNames.length }} / 4</span><button class="secondary-btn" @click="pickerOpen = false">取消</button><button class="primary-btn" :disabled="pickerLoading || Boolean(pickerError) || pickerNames.length < 2" @click="confirmPicker">开始对比</button></footer>
+    </section>
 
     <section v-if="loading" class="panel">
       <div class="loading-state detail-page-feedback">正在加载对比数据...</div>
@@ -619,3 +662,5 @@ function formatNumber(value?: number | null, digits = 2): string {
     </template>
   </section>
 </template>
+
+<style src="./repository-compare.css"></style>

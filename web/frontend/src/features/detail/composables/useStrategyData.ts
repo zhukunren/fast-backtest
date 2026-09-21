@@ -344,6 +344,7 @@ export function useStrategyData(getName: () => string) {
   }
 
   async function ensureFullDataForSection(sectionId: string, currentToken = loadToken) {
+    if (detail.value?.view === 'definition') return
     if (currentToken !== loadToken) return
     if (sectionId === 'holdings') {
       await Promise.all([loadFullHoldings(currentToken), loadFullTrades(currentToken)])
@@ -358,6 +359,7 @@ export function useStrategyData(getName: () => string) {
   }
 
   async function loadReviewData(currentToken: number) {
+    if (detail.value?.view === 'definition') return
     const name = getName()
     if (reviewDataLoading.value || review.value) return
     reviewDataLoading.value = true
@@ -412,6 +414,7 @@ export function useStrategyData(getName: () => string) {
 
     if (detailResult.status === 'fulfilled') {
       detail.value = detailResult.value
+
     }
 
     if (!detail.value) {
@@ -420,6 +423,13 @@ export function useStrategyData(getName: () => string) {
 
     loading.value = false
     if (!detail.value) return
+
+    if (detail.value.view === 'definition') {
+      netValue.value = { dates: [], net_value: [] }
+      metrics.value = {}
+      onFocusReady?.(null)
+      return
+    }
 
     void loadCoreData(currentToken)
     void loadSupportingSummary(currentToken, onFocusReady)

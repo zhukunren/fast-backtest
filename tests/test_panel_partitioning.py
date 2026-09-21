@@ -7,17 +7,18 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from backtest.engine_batch import (
+from backtest.engine_batch_parallel_support import (
     _check_partition_safety,
-    _memory_safe_kernel_threads,
-    _reserve_parallel_execution_plan,
-    _resolve_parallel_execution_plan,
     _should_use_parallel_partitioning,
 )
 from backtest.engines.panel_wave_executor import PanelWaveExecutor
 from backtest.engine_batch_parallel_common import (
-    _memory_safe_kernel_threads as _common_memory_safe_kernel_threads,
+    ParallelExecutionPlan,
+    _memory_safe_kernel_threads,
+    _panel_frame_memory_bytes,
     _parallel_worker_scratch_bytes,
+    _reserve_parallel_execution_plan,
+    _resolve_parallel_execution_plan,
     _runtime_resource_handles,
     resolve_parallel_execution_plan,
 )
@@ -254,8 +255,6 @@ def test_memory_guard_fails_closed_when_estimation_raises(monkeypatch):
 
 
 def test_sealed_panel_memory_estimate_matches_pandas_without_mutation():
-    from backtest.engine_batch_parallel_support import _panel_frame_memory_bytes
-
     frame = _make_test_panel(n_stocks=4, n_dates=3)
     frame["label"] = pd.Series(["行业", "longer label", None] * 4, dtype=object)
     frame["object_number"] = pd.Series([1, 2.0, np.nan] * 4, dtype=object)
@@ -403,14 +402,14 @@ def test_common_parallel_planner_covers_serial_memory_and_budget_paths(monkeypat
         "virtual_memory",
         lambda: SimpleNamespace(available=8 * 1024**3),
     )
-    assert _common_memory_safe_kernel_threads(10, 1) == (1, None)
-    assert _common_memory_safe_kernel_threads(10, 4, panel_frame=None) == (4, None)
+    assert _memory_safe_kernel_threads(10, 1) == (1, None)
+    assert _memory_safe_kernel_threads(10, 4, panel_frame=None) == (4, None)
     monkeypatch.setattr(
         psutil,
         "virtual_memory",
         lambda: SimpleNamespace(available=2 * 1024**3),
     )
-    limited_workers = _common_memory_safe_kernel_threads(2_000_000, 8, panel_frame=None)
+    limited_workers = _memory_safe_kernel_threads(2_000_000, 8, panel_frame=None)
     assert limited_workers[0] < 8
     assert limited_workers[1] and "限制" in limited_workers[1]
 
@@ -454,8 +453,31 @@ def test_common_parallel_planner_covers_serial_memory_and_budget_paths(monkeypat
         reservation.release()
 
 
-def test_parallel_planning_facade_exports_common_contract() -> None:
-    import backtest.engine_batch_parallel_plan as planning_facade
-
-    assert planning_facade.ParallelExecutionPlan.__name__ == "ParallelExecutionPlan"
-    assert callable(planning_facade.resolve_parallel_execution_plan)
+@pytest.mark.parametrize(
+    "requested,rows,units,threshold,auto_mode,observed,expected_workers",
+    [
+        (1, 20, 4, 0, False, None, 1),
+        (4, 20, 4, 21, False, None, 1),
+        (4, 20, 1, 0, False, None, 1),
+        (4, 20, 4, 0, True, 0.01, 1),
+        (4, 20, 4, 0, False, None, 4),
+        (4, 20, 4, 0, True, 0.1, 4),
+    ],
+)
+def test_parallel_plans_share_one_result_contract(
+    requested, rows, units, threshold, auto_mode, observed, expected_workers,
+) -> None:
+    plan = _resolve_parallel_execution_plan(
+        requested,
+        panel_row_count=rows,
+        units=units,
+        panel_frame=None,
+        max_partitions=4,
+        threshold=threshold,
+        auto_mode=auto_mode,
+        observed_seconds=observed,
+    )
+    assert type(plan) is ParallelExecutionPlan
+    assert plan.actual_workers == expected_workers
+    assert plan.cpu_tokens == expected_workers
+    assert (plan.scratch_bytes == 0) == (expected_workers == 1)

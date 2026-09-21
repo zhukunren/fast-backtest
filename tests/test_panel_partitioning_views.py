@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from backtest.engine_batch import (
+from backtest.engine_batch_parallel_support import (
     _merge_stock_feature_partition_results,
     _partition_panel_by_stock_ranges,
     _resolve_partition_count,
@@ -172,7 +172,7 @@ def test_stock_range_feature_tasks_receive_panel_views_without_dataframes():
             author_hook_compatibility=True,
         )
 
-    from backtest.engine_batch import _execute_stock_feature_partition
+    from backtest.engine_batch_parallel_support import _execute_stock_feature_partition
 
     start, stop, stock_start, stock_stop = (0, 4, 0, 1)
     result_start, result_stop, columns = _execute_stock_feature_partition(

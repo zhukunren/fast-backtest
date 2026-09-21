@@ -2,6 +2,11 @@
 
 Pydantic 行级校验用于数据审计和问题排查，不属于默认热路径。
 
+Web 索引浏览的详情读取区分回测结果与策略定义。已登记但没有可用 generation 的策略可返回
+`view: "definition"`：仅保留当前规则与配置，`result` 为空且绩效标量为空；未知策略保持 404。
+定义视图不回退读取旧缓存、不触发结果计算，也不改变 generation 的 manifest/READY 校验。
+相应 API、数据空态和按需加载验证由 `web/tests/test_strategy_library_catalog.py` 及前端目录/详情测试覆盖。
+
 因子 `config.ini` 不使用 Pydantic 行级抽样：它由 `factor_runtime.config` 做全量 schema 校验，并以
 canonical hash 作为 `RunContract` identity。配置字段、源码重复声明或已发布 generation 不一致时必须
 fail closed 为 `Invalid`/stale；这与下文的数据行质量审计是两个独立边界。
@@ -49,6 +54,11 @@ python tools/run_curated_regression.py --group gate
 - 回测指标 -> `BacktestMetrics`
 - 未来外部验证报告 -> `core.external_validation.ExternalValidationReport`；该模型始终严格校验，
   不受 `PYDANTIC_VALIDATE` 抽样开关影响。
+
+panel context 校验由 `backtest.context.validate_panel_context` 执行完整的 descriptor/strategy/plan/
+shared-plan/hook 检查，不受行级抽样开关影响。共享规则抛出 `DataValidationError`，批量入口只在边界
+转为 `ConfigurationError`；signal 与 target-weight 按各自需要验证 hook。`tests/test_engine_batch_support.py`
+覆盖两个入口拒绝不一致上下文、作者 hook 合同，以及非法线程配置。
 
 ## 破坏性运行时重构验收边界
 
@@ -309,7 +319,8 @@ artifact contract 或外部验证的既有要求。
   非空/正敞口及可选归一化语义；`tests/test_dynamic_target_weight_plan.py` 覆盖无槽位编译、provider
   互斥、只读配置和特征 prefix causality。二者加入完整作者门禁，不替代原有覆盖。
 - `tests/test_broker_dynamic_settlement.py` 覆盖仅由真实 fill 更新的可卖数量、当日加仓后的减仓、
-  reset、逆序日期拒绝及预算买入。`enforce_t1` 为显式 opt-in；`tests/test_dynamic_target_runner.py`
+  reset、逆序日期拒绝及预算买入。底层 `SimpleBroker` 的 `enforce_t1` 仍是显式 opt-in；direct
+  broker runner 会按非日内卖出或 `shift_t1_sell` 执行策略自动启用结算约束。`tests/test_dynamic_target_runner.py`
   覆盖官方交易日调度、收盘决策/次日开盘成交、数量冻结、重试、加减仓、清仓、窗口末和 prefix
   causality，并验证 `assess` 使用实际成交账本与终端实际标记处理未平仓库存。
 - `tests/test_dynamic_target_orders.py` 覆盖受阻卖出不预支资金、比例缩量后的剩余买单重试、PIT

@@ -116,6 +116,34 @@ def _write_library_strategy(
         )
 
 
+def test_registered_strategy_without_cache_exposes_rules_but_no_performance(tmp_path, monkeypatch):
+    project_root = tmp_path / "project"
+    library_root = project_root / "web" / "strategy_library"
+    _write_library_strategy(
+        library_root,
+        name="definition_only",
+        module="strategy.py",
+        title="尚未回测的策略",
+        summary="可以先阅读规则",
+        strategy_body="class Strategy:\n    STRATEGY_META = {}",
+    )
+    monkeypatch.setattr(library, "_project_root", project_root)
+    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    with app.test_client() as client:
+        response = client.get("/api/strategies/definition_only/detail")
+        assert response.status_code == 200
+        payload = response.get_json()
+        assert payload["view"] == "definition"
+        assert payload["result"] == {}
+        assert payload["catalog_entry"]["buy_logic"] == "测试买入说明"
+        assert payload["strategy_description"]["buy"] == ["测试买入条件"]
+        assert payload["catalog_entry"]["sparkline"] == []
+        for field in ("cum_return", "ann_return", "sharpe", "max_drawdown", "win_rate", "trade_count"):
+            assert payload["catalog_entry"][field] is None
+        assert client.get("/api/strategies/does_not_exist/detail").status_code == 404
+        assert client.get("/api/strategies/definition_only/net_value").status_code == 404
+
+
 def test_library_catalog_and_api_return_structured_catalog(tmp_path, monkeypatch):
     project_root = tmp_path / "project"
     library_root = project_root / "web" / "strategy_library"
@@ -564,7 +592,10 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
     assert "familyFilter" in catalog_page_source
     assert "statusFilter" in catalog_page_source
     assert "sortMode" in catalog_page_source
-    assert "v-for=\"(item, index) in filteredItems\"" in catalog_page_source
+    assert 'v-for="(item, index) in pageItems"' in catalog_page_source
+    assert "StrategyIndexEntry" in catalog_page_source
+    assert "StrategyResearchAside" in catalog_page_source
+    assert 'class="repository-detail-tabs"' in detail_source
     assert "fetchLogTail" not in catalog_page_source
     assert "startBacktestRun" in catalog_polling_source
     assert "fetchBacktestStatus" in catalog_polling_source
