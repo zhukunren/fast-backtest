@@ -17,7 +17,6 @@ jobs:
       PYTHONIOENCODING: utf-8
       PYTHONDONTWRITEBYTECODE: "1"
       MPLBACKEND: Agg
-      PUBLIC_CANDIDATE: ${{ runner.temp }}/full-public-${{ github.sha }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -32,6 +31,11 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: web/frontend/package-lock.json
+
+      - name: Prepare public candidate path
+        run: |
+          $candidate = Join-Path $env:RUNNER_TEMP "full-public-$env:GITHUB_SHA"
+          "PUBLIC_CANDIDATE=$candidate" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       # Do not install the internal checkout as an editable package. Otherwise
       # missing modules in the export can silently resolve from the source tree.
