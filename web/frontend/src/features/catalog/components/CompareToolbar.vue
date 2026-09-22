@@ -8,7 +8,6 @@ defineProps<{
   backtestStatusText: string
   canOpenCompare: boolean
   canRunSelected: boolean
-  canRunAll: boolean
 }>()
 
 defineEmits<{
@@ -16,7 +15,6 @@ defineEmits<{
   clear: []
   openCompare: []
   runSelected: []
-  runAll: []
 }>()
 </script>
 
@@ -48,13 +46,12 @@ defineEmits<{
 
     <div class="compare-toolbar-side">
       <span class="toolbar-status" aria-live="polite">{{ statusText }}</span>
-      <div class="toolbar-inline-status">
+      <div v-if="backtestStatusText !== '回测空闲'" class="toolbar-inline-status">
         <span class="toolbar-separator" aria-hidden="true"></span>
         <span class="toolbar-status" :class="{ busy: backtestStatusText !== '回测空闲' }">{{ backtestStatusText }}</span>
       </div>
       <div class="toolbar-actions">
         <button class="secondary-btn" type="button" :disabled="!canRunSelected" @click="$emit('runSelected')">回测已选</button>
-        <button class="secondary-btn" type="button" :disabled="!canRunAll" @click="$emit('runAll')">回测全部</button>
         <button class="secondary-btn" type="button" :disabled="!items.length" @click="$emit('clear')">清空</button>
         <button class="primary-btn" type="button" :disabled="!canOpenCompare" @click="$emit('openCompare')">开始对比</button>
       </div>

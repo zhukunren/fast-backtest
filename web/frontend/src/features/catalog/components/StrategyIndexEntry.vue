@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UserFacingMessage from '../../../components/UserFacingMessage.vue'
 import { ArrowUpRight, ChevronDown, Play } from '@lucide/vue'
 import { computed } from 'vue'
 import type { StrategyLibraryItem } from '../../../types/library'
@@ -46,7 +47,7 @@ const updated = computed(() => {
         <span>最近回测 {{ updated }}</span>
         <span v-if="item.latest_attempt_error" class="index-attempt-error" :title="item.latest_attempt_error">最近运行失败</span>
       </div>
-      <p v-if="state === 'failed' && item.error" class="index-entry-error" role="status">{{ item.error }}</p>
+      <p v-if="state === 'failed' && item.error" class="index-entry-error" role="status"><UserFacingMessage :message="item.error" fallback="这次回测未生成可用结果，请重新回测。" /></p>
     </div>
     <div class="index-entry-trend">
       <template v-if="state === 'ready'"><span>净值走势</span><StrategySparkline :values="item.sparkline" :label="`${title}净值走势`" /></template>

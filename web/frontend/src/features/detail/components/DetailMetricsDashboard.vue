@@ -36,17 +36,31 @@ const metrics = computed(() => [
   { key: 'trade_count', label: '交易次数', value: props.tradeCount !== null && Number.isFinite(props.tradeCount) ? Math.round(props.tradeCount).toLocaleString('zh-CN') : '-', tone: '' },
   { key: 'volatility', label: '年化波动', value: percent(props.volatility), tone: '' },
 ])
+const explanations: Record<string, string> = {
+  cum_return: '整个回测期间的总收益',
+  ann_return: '将回测收益折算为年收益率，不代表未来收益',
+  max_drawdown: '净值从历史高点到随后低点的最大跌幅',
+  sharpe: '夏普比率：衡量每单位波动对应的超额收益',
+  calmar: '卡玛比率：衡量年化收益相对于最大回撤的水平',
+  win_rate: '盈利交易占比，需结合单笔盈亏一起看',
+  trade_count: '回测统计的交易次数',
+  volatility: '收益波动程度的年化值',
+}
 </script>
 
 <template>
   <section class="metrics-dashboard" aria-label="核心指标仪表板" :aria-busy="loading || undefined">
-    <dl class="dashboard-metrics">
-      <div v-for="metric in metrics.slice(0, 6)" :key="metric.key" class="dashboard-metric" :data-metric="metric.key">
+    <dl class="dashboard-metrics dashboard-primary">
+      <div v-for="metric in metrics.slice(0, 3)" :key="metric.key" class="dashboard-metric" :data-metric="metric.key">
         <dt>{{ metric.label }}</dt>
         <dd :class="metric.tone" :title="loading ? undefined : metric.value">{{ loading ? '-' : metric.value }}</dd>
+        <dd class="metric-explanation">{{ explanations[metric.key] }}</dd>
       </div>
     </dl>
-    <dl class="dashboard-secondary"><div v-for="metric in metrics.slice(6)" :key="metric.key" class="dashboard-metric" :data-metric="metric.key"><dt>{{ metric.label }}</dt><dd>{{ loading ? '-' : metric.value }}</dd></div></dl>
+    <details class="dashboard-more">
+      <summary>更多指标与说明<span>风险收益比 · 胜率 · 交易次数</span></summary>
+      <dl class="dashboard-extended"><div v-for="metric in metrics.slice(3)" :key="metric.key" class="dashboard-metric" :data-metric="metric.key"><dt>{{ metric.label }}</dt><dd>{{ loading ? '-' : metric.value }}</dd><dd class="metric-explanation">{{ explanations[metric.key] }}</dd></div></dl>
+    </details>
   </section>
 </template>
 
@@ -56,9 +70,9 @@ const metrics = computed(() => [
   background: var(--ui-surface);
   letter-spacing: 0;
 }
-.dashboard-metrics {
+.dashboard-metrics.dashboard-primary {
   display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   margin: 0;
 }
 .dashboard-metric {
@@ -79,14 +93,20 @@ dd {
 }
 dd.is-up { color: var(--ui-market-up); }
 dd.is-down { color: var(--ui-market-down); }
+.metrics-dashboard .dashboard-metric .metric-explanation { margin: 8px 0 0; color: var(--ui-text-muted); font: 12px/1.7 var(--ui-font-sans); }
+.dashboard-more { padding: 12px 0; }
+.dashboard-more summary { cursor: pointer; color: var(--ui-primary); font-size: 12px; line-height: 1.8; }
+.dashboard-more summary span { margin-left: 16px; color: var(--ui-text-faint); }
+.dashboard-extended { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 18px 0 0; gap: 18px; }
+.metrics-dashboard .dashboard-extended .dashboard-metric { padding: 0; border: 0; }
+.metrics-dashboard .dashboard-extended dd:not(.metric-explanation) { font-size: 20px; }
 @media (max-width: 1380px) {
-  .dashboard-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .dashboard-metric { padding: 12px 14px; }
-  .dashboard-metric:nth-child(5) { border-left: 0; }
-  .dashboard-metric:nth-child(n + 5) { border-top: 1px solid var(--ui-border-subtle); }
   dd { font-size: 19px; }
 }
 @media (max-width: 600px) {
+  .dashboard-extended { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dashboard-more summary span { display: none; }
   .dashboard-metric { padding: 12px 9px; }
   dt { font-size: 11px; }
   dd { font-size: 15px; }

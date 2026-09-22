@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UserFacingMessage from './UserFacingMessage.vue'
 import { CheckCircle2, Clock, Loader2, PlayCircle, X, XCircle } from '@lucide/vue'
 import {
   clearFinishedTask,
@@ -70,7 +71,7 @@ function formatTime(timestamp?: number): string {
             <div class="task-progress-fill" :style="{ width: `${currentBacktestTask.percent}%` }"></div>
           </div>
 
-          <p class="task-card-msg">{{ currentBacktestTask.message || '运行中...' }}</p>
+          <p class="task-card-msg"><UserFacingMessage :message="currentBacktestTask.message || '运行中...'" :fallback="currentBacktestTask.status === 'running' ? '回测正在运行，可稍后查看结果。' : currentBacktestTask.status === 'completed' ? '任务已完成。' : '任务未能完成，请重试；若仍失败，请联系维护人员。'" /></p>
 
           <div v-if="currentBacktestTask.status !== 'running'" class="task-card-actions">
             <button class="task-clear-btn" type="button" @click="clearFinishedTask">清除已完成</button>
@@ -94,7 +95,7 @@ function formatTime(timestamp?: number): string {
                 </span>
               </div>
               <div class="history-item-bottom">
-                <span class="history-msg">{{ task.message }}</span>
+                <span class="history-msg"><UserFacingMessage :message="task.message || ''" :fallback="task.status === 'running' ? '回测正在运行，可稍后查看结果。' : task.status === 'completed' ? '任务已完成。' : '任务未能完成，请重试；若仍失败，请联系维护人员。'" /></span>
                 <span class="history-time">{{ formatTime(task.startedAt) }}</span>
               </div>
             </li>

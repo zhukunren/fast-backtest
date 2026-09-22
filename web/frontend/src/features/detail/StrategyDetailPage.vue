@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UserFacingMessage from '../../components/UserFacingMessage.vue'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, watch, watchEffect } from 'vue'
 import {
   ArrowLeft,
@@ -52,8 +53,12 @@ import {
   type DetailRangeId,
 } from './composables/useStrategyPerformance'
 import { useStrategyRulesAndSignals } from './composables/useStrategyRulesAndSignals'
+import { STOCK_DRILLDOWN, type StockSelection } from './stockDrilldown'
 
 const NetValueChartPanel = defineAsyncComponent(() => import('../../components/NetValueChartPanel.vue'))
+const BacktestHistoryPanel = defineAsyncComponent(() => import('./components/BacktestHistoryPanel.vue'))
+const StockDrilldownDrawer = defineAsyncComponent(() => import('./components/StockDrilldownDrawer.vue'))
+const stockSelection = ref<StockSelection | null>(null)
 
 const props = defineProps<{
   name: string
@@ -89,7 +94,7 @@ const DETAIL_SECTIONS: ReadonlyArray<DetailSectionNavItem> = [
 
 const DETAIL_SUBSECTIONS: ReadonlyArray<DetailSubsectionNavItem> = [
   { id: 'rules/conditions', sectionId: 'rules', label: '买卖条件', anchorId: 'rules-conditions', expandPanels: ['strategyRules'] },
-  { id: 'performance/distribution', sectionId: 'performance', label: '回撤与分布', anchorId: 'performance-distribution' },
+  { id: 'performance/distribution', sectionId: 'performance', label: '回撤与分布', anchorId: 'performance-distribution', expandPanels: ['tradeDistribution'] },
   { id: 'performance/risk', sectionId: 'performance', label: '风险研究', anchorId: 'performance-risk', expandPanels: ['advancedMetrics'] },
   { id: 'performance/cycles', sectionId: 'performance', label: '周期与市场', anchorId: 'performance-cycles', expandPanels: ['returnHeatmap'] },
   { id: 'holdings/current', sectionId: 'holdings', label: '当前持仓', anchorId: 'holdings-current' },
@@ -106,17 +111,20 @@ const DETAIL_SUBSECTIONS: ReadonlyArray<DetailSubsectionNavItem> = [
 const activeSection = ref('overview')
 const visitedSections = ref(new Set(['overview']))
 const activeSubsection = ref<string | null>(null)
+const currentSection = computed(() => DETAIL_SECTIONS.find(section => section.id === activeSection.value)!)
 const detailViewMode = ref<'simple' | 'advanced'>('advanced')
 const isResearchMode = computed(() => detailViewMode.value === 'advanced')
 
 
-const expandedPanels = ref<Record<string, boolean>>({
+const initialExpandedPanels: Record<string, boolean> = {
   strategyRules: true,
   accountOverview: false,
   advancedMetrics: false,
   metricsDetails: false,
   scoreDetails: false,
   marketState: false,
+  marketOverview: false,
+  dailyTrades: false,
   yearlyPerformance: false,
   returnHeatmap: false,
   holdingsHeatmap: false,
@@ -125,7 +133,8 @@ const expandedPanels = ref<Record<string, boolean>>({
   executionRecords: false,
   orderRecords: false,
   reviewStocks: false,
-})
+}
+const expandedPanels = ref({ ...initialExpandedPanels })
 
 function setPanelExpanded(panelId: string, expanded: boolean) {
   expandedPanels.value = {
@@ -135,10 +144,29 @@ function setPanelExpanded(panelId: string, expanded: boolean) {
   if (expanded) {
     if (panelId === 'holdingHistory' || panelId === 'holdingsHeatmap') {
       void dataState.ensureFullDataForSection('holdings')
-    } else if (panelId === 'executionRecords' || panelId === 'orderRecords') {
+    } else if (panelId === 'executionRecords' || panelId === 'orderRecords' || panelId === 'tradeDistribution') {
       void dataState.ensureFullDataForSection('details')
     }
   }
+}
+
+function returnToSectionTop() {
+  const navigation = document.getElementById('detail-navigation')
+  navigation?.scrollIntoView({ behavior: 'auto', block: 'start' })
+  document.getElementById(`repository-tab-control-${activeSection.value}`)?.focus({ preventScroll: true })
+}
+
+async function handleTabKeydown(event: KeyboardEvent, sectionId: string) {
+  const index = DETAIL_SECTIONS.findIndex(section => section.id === sectionId)
+  let next = index
+  if (event.key === 'ArrowRight') next = (index + 1) % DETAIL_SECTIONS.length
+  else if (event.key === 'ArrowLeft') next = (index - 1 + DETAIL_SECTIONS.length) % DETAIL_SECTIONS.length
+  else if (event.key === 'Home') next = 0
+  else if (event.key === 'End') next = DETAIL_SECTIONS.length - 1
+  else return
+  event.preventDefault()
+  await scrollToSection(DETAIL_SECTIONS[next]!.id)
+  document.getElementById(`repository-tab-control-${DETAIL_SECTIONS[next]!.id}`)?.focus({ preventScroll: true })
 }
 
 function setDetailViewMode(mode: 'simple' | 'advanced') {
@@ -308,8 +336,7 @@ async function scrollToSection(sectionId: string) {
   await nextTick()
   const el = document.getElementById('repository-tab-' + sectionId)
   if (el) {
-    const tabs = document.querySelector('.repository-detail-tabs')
-    if (tabs && tabs.getBoundingClientRect().top < 0) tabs.scrollIntoView({ behavior: 'auto', block: 'start' })
+    document.getElementById('detail-navigation')?.scrollIntoView({ behavior: 'auto', block: 'start' })
     el.focus({ preventScroll: true })
   }
   if (sectionId === 'review') {
@@ -351,16 +378,19 @@ function syncNavigationFromUrl() {
   if (rawHash) {
     const subsection = detailSubsectionById(rawHash)
     if (subsection) {
+      if (activeSubsection.value === subsection.id && activeSection.value === subsection.sectionId) return
       void scrollToSubsection(subsection.id)
       return
     }
     const matchingSection = DETAIL_SECTIONS.find(s => s.id === rawHash)
     if (matchingSection) {
+      if (activeSection.value === matchingSection.id && activeSubsection.value === null) return
       void scrollToSection(matchingSection.id)
       return
     }
   }
   if (tabParam && DETAIL_SECTIONS.some(s => s.id === tabParam)) {
+    if (activeSection.value === tabParam && activeSubsection.value === null) return
     void scrollToSection(tabParam)
   }
 }
@@ -387,6 +417,8 @@ watch(
   () => props.name,
   () => {
     resetBacktestTracking()
+    activeSection.value = 'overview'
+    expandedPanels.value = { ...initialExpandedPanels }
     visitedSections.value = new Set(['overview'])
     activeSubsection.value = null
     ledgerState.executionSearch.value = ''
@@ -545,6 +577,13 @@ const detailPageContext = reactive({
 })
 
 provide(DETAIL_PAGE_CONTEXT_KEY, detailPageContext as unknown as DetailPageContext)
+provide(STOCK_DRILLDOWN, (symbol, row, source) => {
+  const generation = source === 'holdings' ? dataState.holdings.value?.generation_id : dataState.trades.value?.generation_id
+  const rawDate = String(row['日期'] || row.date || row.trade_date || (source === 'holdings' ? holdingsState.focusDate.value : dataState.cacheActualEndDate.value) || '')
+  const key = rawDate.replaceAll('-', '').slice(0, 8)
+  stockSelection.value = { symbol, generation: generation || '', date: /^\d{8}$/.test(key) ? `${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6)}` : '' }
+})
+watch(() => props.name, () => { stockSelection.value = null })
 </script>
 
 <template>
@@ -586,18 +625,21 @@ provide(DETAIL_PAGE_CONTEXT_KEY, detailPageContext as unknown as DetailPageConte
         </div>
         <div class="strategy-identity-meta">
           <span class="status-pill" :class="dataState.detailStatusClass.value"><TriangleAlert v-if="dataState.detailStatusClass.value === 'status-failed'" :size="11" /><Info v-else-if="definitionOnly" :size="11" /><CircleCheck v-else :size="11" />{{ dataState.entry.value.status_label }}</span>
-          <code>{{ dataState.entry.value.name }}</code>
+
           <span v-if="dataState.detail.value?.catalog_entry?.style_label">{{ dataState.detail.value.catalog_entry.style_label }}</span>
           <span v-if="dataState.detail.value?.catalog_entry?.portfolio_label">{{ dataState.detail.value.catalog_entry.portfolio_label }}</span>
-          <span v-if="dataState.detail.value?.catalog_entry?.strategy_version">{{ dataState.detail.value.catalog_entry.strategy_version }}</span>
+
         </div>
         <p class="strategy-identity-description">{{ dataState.strategyDescription.value }}</p>
-        <div v-if="dataState.entry.value.error && dataState.detailStatusClass.value === 'status-failed'" class="strategy-failure-alert" role="alert"><strong>回测失败</strong><span>{{ dataState.entry.value.error }}</span></div>
-        <p v-if="backtestActionMessage" class="backtest-action-note" :class="backtestActionTone" aria-live="polite">{{ backtestActionMessage }}</p>
+        <div v-if="dataState.entry.value.error && dataState.detailStatusClass.value === 'status-failed'" class="strategy-failure-alert" role="alert"><strong>回测失败</strong><UserFacingMessage :message="dataState.entry.value.error" fallback="这次回测未生成可用结果，请重新回测；若仍失败，请联系维护人员。" /></div>
+        <p v-if="backtestActionMessage" class="backtest-action-note" :class="backtestActionTone" aria-live="polite"><UserFacingMessage :message="backtestActionMessage" fallback="回测未能完成，请重试；若仍失败，请联系维护人员。" /></p>
       </section>
+      <div id="detail-navigation" class="repository-detail-navigation">
       <nav class="repository-detail-tabs" aria-label="详情分区" role="tablist">
-        <a v-for="section in DETAIL_SECTIONS" :key="section.id" :id="'repository-tab-control-' + section.id" class="research-main-tab" :class="{ active: activeSection === section.id }" :href="'#' + section.id" role="tab" :aria-selected="activeSection === section.id" :aria-current="activeSection === section.id ? 'location' : undefined" :aria-controls="'repository-tab-' + section.id" @click.prevent="scrollToSection(section.id)">{{ section.label }}</a>
+        <a v-for="section in DETAIL_SECTIONS" :key="section.id" :id="'repository-tab-control-' + section.id" class="research-main-tab" :class="{ active: activeSection === section.id }" :href="'#' + section.id" role="tab" :tabindex="activeSection === section.id ? 0 : -1" @keydown="handleTabKeydown($event, section.id)" :aria-selected="activeSection === section.id" :aria-current="activeSection === section.id ? 'location' : undefined" :aria-controls="'repository-tab-' + section.id" @click.prevent="scrollToSection(section.id)">{{ section.label }}</a>
       </nav>
+      <div class="detail-location-bar"><span><strong>{{ currentSection.label }}</strong><span>{{ currentSection.note }}</span></span><button type="button" @click="returnToSectionTop">回到本页顶部</button></div>
+      </div>
             <div v-if="dataState.coreDataWarning.value" class="strategy-data-notice warning" role="alert">
               <span>{{ dataState.coreDataWarning.value }}</span>
               <button class="secondary-btn" type="button" @click="handlePageLoad">
@@ -657,6 +699,7 @@ provide(DETAIL_PAGE_CONTEXT_KEY, detailPageContext as unknown as DetailPageConte
               :show-summary="false"
               presentation="editorial"
               @focus-date="handleChartFocusDate"
+              @full-range="performanceState.setActiveRange('all')"
             >
               <template #range-controls><button v-for="option in DETAIL_RANGE_OPTIONS" :key="option.value" class="toolbar-btn" :class="{ active: performanceState.activeRange.value === option.value }" :aria-pressed="performanceState.activeRange.value === option.value" @click="performanceState.setActiveRange(option.value)">{{ option.label }}</button></template>
             </NetValueChartPanel>
@@ -667,6 +710,7 @@ provide(DETAIL_PAGE_CONTEXT_KEY, detailPageContext as unknown as DetailPageConte
 
           </div>
           <div v-if="!definitionOnly" class="repository-curve-actions"><span>{{ dataState.strategyCacheLabel.value }} · 更新于 {{ dataState.detailCreatedDate.value || '—' }}</span><button class="secondary-btn" :disabled="!canOpenShowcaseHolding" @click="openShowcaseHolding"><WalletCards :size="14" />查看 {{ showcaseHoldingTargetDate || '该日' }} 持仓</button><button class="secondary-btn" @click="scrollToSection('performance')"><ChartNoAxesCombined :size="14" />研究诊断</button></div>
+          <BacktestHistoryPanel :name="props.name" :revision="String(dataState.detail.value?.run_id || '')" />
           <CollapsiblePanel v-if="!definitionOnly" title="最新账户与仓位" :summary="dataState.detailCreatedDate.value || ''" :model-value="expandedPanels.accountOverview" @update:model-value="setPanelExpanded('accountOverview', $event)"><DetailOverviewSection /></CollapsiblePanel>
         </section>
         <section v-if="visitedSections.has('review')" v-show="activeSection === 'review'" id="repository-tab-review" class="repository-tab-panel" role="tabpanel" aria-labelledby="repository-tab-control-review" tabindex="-1"><DetailReviewSection v-if="!definitionOnly" /></section>
@@ -677,6 +721,7 @@ provide(DETAIL_PAGE_CONTEXT_KEY, detailPageContext as unknown as DetailPageConte
       </div>
     </template>
     <BacktestPeriodDialog :open="runDialogOpen" :title="dataState.pageTitle.value" :start="configuredStart" :end="configuredEnd" :pending="backtestActionPending" :error="runDialogError" @close="runDialogOpen = false" @submit="submitDetailRun" />
+    <StockDrilldownDrawer :name="props.name" :selection="stockSelection" @close="stockSelection = null" />
   </section>
 </template>
 

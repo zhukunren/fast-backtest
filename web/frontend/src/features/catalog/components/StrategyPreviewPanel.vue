@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UserFacingMessage from '../../../components/UserFacingMessage.vue'
 import {
   ArrowUpRight,
   Check,
@@ -313,7 +314,7 @@ const curveMetrics = computed(() => {
           <span>加载净值中...</span>
         </div>
         <div v-else-if="netValueError" class="preview-chart-error" role="alert">
-          <span>{{ netValueError }}</span>
+          <UserFacingMessage :message="netValueError" />
           <button type="button" @click="loadNetValue(item.name)">重新加载净值</button>
         </div>
         <div v-else-if="!curveMetrics" class="preview-chart-empty">
@@ -345,7 +346,7 @@ const curveMetrics = computed(() => {
     <!-- 策略信息与规则 -->
     <section class="preview-details-section" aria-label="策略信息">
       <p v-if="definitionLoading" class="preview-definition-state" aria-live="polite">正在载入策略规则…</p>
-      <div v-else-if="definitionError" class="preview-chart-error" role="alert"><span>{{ definitionError }}</span><button type="button" @click="loadDefinition">重新加载规则</button></div>
+      <div v-else-if="definitionError" class="preview-chart-error" role="alert"><UserFacingMessage :message="definitionError" /><button type="button" @click="loadDefinition">重新加载规则</button></div>
       <div class="preview-detail-row">
         <span class="preview-detail-label">策略描述</span>
         <p class="preview-detail-text">{{ summary }}</p>

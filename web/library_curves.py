@@ -206,7 +206,7 @@ def get_library_trades(
         return None
     if not isinstance(payload, dict):
         return None
-    return payload
+    return {**payload, "generation_id": snapshot.generation_id}
 
 
 def get_library_daily_holdings(
@@ -232,7 +232,7 @@ def get_library_daily_holdings(
         return None
     if not isinstance(payload.get("summary_by_date"), dict):
         return None
-    return payload
+    return {**payload, "generation_id": snapshot.generation_id}
 
 
 def get_library_position_changes(

@@ -148,7 +148,7 @@ export function useStrategyData(getName: () => string) {
   const strategyDescription = computed(() => {
     const description = strategyDescriptionManifest.value
     const profile = isRecord(description?.profile) ? description.profile : {}
-    return readString(profile.summary) || '未提供 LLM 策略描述'
+    return readString(profile.summary) || '暂无策略简介'
   })
 
   const cacheActualEndDate = computed(() => {
@@ -222,9 +222,9 @@ export function useStrategyData(getName: () => string) {
   const strategyCacheLabel = computed(() => {
     const catalogEntry = isRecord(detail.value?.catalog_entry) ? detail.value.catalog_entry : {}
     const status = readString(catalogEntry.cache_status).toLowerCase()
-    if (status === 'valid') return '缓存有效'
-    if (status === 'stale') return '缓存不可用'
-    return entry.value.status_label || '缓存状态未知'
+    if (status === 'valid') return '回测结果可用'
+    if (status === 'stale') return '回测结果不可用'
+    return entry.value.status_label || '暂无回测结果'
   })
 
   const strategyMetaItems = computed(() => [
@@ -418,7 +418,7 @@ export function useStrategyData(getName: () => string) {
     }
 
     if (!detail.value) {
-      error.value = '未找到该策略的缓存详情，请先确认策略名称有效并已完成回测。'
+      error.value = '暂时无法读取策略详情，请重试或返回策略库确认策略是否存在。'
     }
 
     loading.value = false

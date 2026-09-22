@@ -601,14 +601,14 @@ export function useStrategyPerformance(options: {
 
   const scoreDetailsSummary = computed(() => {
     const validRows = scoreComponentRows.value.filter(row => row.score !== '-')
-    return validRows.length ? `缓存全周期 · ${validRows.length} 个评分维度` : '缓存全周期 · 暂无评分拆解'
+    return validRows.length ? `回测全周期 · ${validRows.length} 个评分维度` : '回测全周期 · 暂无评分拆解'
   })
 
   const marketStateSummary = computed(() => {
     const labels = marketStateRows.value
       .map(row => String(row.label || '').trim())
       .filter(Boolean)
-    return labels.length ? `缓存全周期 · ${labels.join('/')} ${labels.length} 类` : '缓存全周期 · 暂无市场状态切片'
+    return labels.length ? `回测全周期 · ${labels.join('/')} ${labels.length} 类` : '回测全周期 · 暂无市场状态切片'
   })
 
   const yearlyPerformanceSummary = computed(() => {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UserFacingMessage from '../../../components/UserFacingMessage.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { fetchLibraryNetValue } from '../../../api/strategies'
 import type { NetValuePayload, StrategyLibraryItem } from '../../../types/library'
@@ -119,7 +120,7 @@ function stepFocus(step: number) { hoverIndex.value = null; selectedIndex.value 
 <template>
   <div ref="containerRef" class="focus-nav-chart" :aria-busy="loading">
     <div v-if="loading" class="focus-nav-placeholder" role="status">正在载入净值…</div>
-    <div v-else-if="error" class="focus-nav-placeholder" role="status"><span>{{ error }}</span><button type="button" @click="loadCurve">重新加载</button></div>
+    <div v-else-if="error" class="focus-nav-placeholder" role="status"><UserFacingMessage :message="error" /><button type="button" @click="loadCurve">重新加载</button></div>
     <template v-else-if="curve">
       <div class="focus-nav-readout"><span>{{ dates[index] }}</span><strong>{{ values[index]?.toFixed(4) }}<small>净值</small></strong></div>
       <div class="focus-nav-plot">

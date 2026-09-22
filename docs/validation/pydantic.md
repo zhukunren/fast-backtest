@@ -7,6 +7,17 @@ Web 索引浏览的详情读取区分回测结果与策略定义。已登记但�
 定义视图不回退读取旧缓存、不触发结果计算，也不改变 generation 的 manifest/READY 校验。
 相应 API、数据空态和按需加载验证由 `web/tests/test_strategy_library_catalog.py` 及前端目录/详情测试覆盖。
 
+前端信息分层保持原有计算和 URL 筛选合同。目录测试覆盖折叠状态下恢复和单独移除筛选、研究聚焦按需加载、
+对比数量约束与回测入口；指标组件测试覆盖收益和回撤格式、缺失值、加载状态以及更多指标说明。
+详情交互还覆盖旧子锚点打开折叠面板、键盘页签焦点、更换策略的请求隔离，以及工程错误默认摘要和
+按需展示原文。文案分层只影响显示，不改变失败状态、结果完整性检查或服务端错误内容。
+
+Web 历史研究接口逐个校验 immutable generation 的 manifest、READY 与产物完整性；固定版本请求失败返回
+404，不回退 current、不切换 current。成交／持仓完整响应携带 generation_id，个股穿透仅使用该版本的
+实际成交；当前本地 Panel 行情与历史回测数据身份未确认一致时明确说明。股票代码和日期范围在读取行情前
+校验。覆盖入口为 `web/tests/test_research_history.py`，前端历史情景、日期对齐、版本选择及抽屉交互测试。
+历史情景仅切片已有曲线；共同区间比较重新计算指标，缺数据身份不得宣称同源，失败结果不参与绩效比较。
+
 因子 `config.ini` 不使用 Pydantic 行级抽样：它由 `factor_runtime.config` 做全量 schema 校验，并以
 canonical hash 作为 `RunContract` identity。配置字段、源码重复声明或已发布 generation 不一致时必须
 fail closed 为 `Invalid`/stale；这与下文的数据行质量审计是两个独立边界。
@@ -392,3 +403,7 @@ formal run。实验入口、trajectory schema、候选 freeze 和一次性 OOS c
 broker 与分段评估共用加权统计，但风险比率来源独立。六种内置 preset 和各自受支持的
 curve/assess 组合须与工作区基线成对比较，不能用 owner 的 legacy 测试代替全部引擎。
 路由见 `config/change-impact.json` 与 `docs/CHANGE_RECIPES.md`。
+
+### Web 策略报告样本区间
+
+报告读取对应回测记录的 `strategy_meta.validation`（策略模块 `STRATEGY_META.validation` 快照），支持训练字段 `train_period` / `in_sample_period` / `is_period` 和测试字段 `test_period` / `out_of_sample_period` / `oos_period`。区间须为两个有效日期且起止有序；缺失显示“未披露”，错误显示“声明格式无效”。不得用回测区间或净值覆盖区间补填。整体回测指标不作为独立样本外结果。定向回归：`python -m pytest web/tests/test_library_reports.py web/tests/test_library_health_regressions.py`。

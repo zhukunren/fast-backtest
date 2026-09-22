@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UserFacingMessage from '../../components/UserFacingMessage.vue'
 import { ArrowDown, ArrowUp, ArrowUpDown, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, Download, List, Play, RefreshCw, Rows3, Search, SlidersHorizontal, X } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { fetchLibraryCatalog, libraryExportUrl } from '../../api/strategies'
@@ -28,6 +29,7 @@ const CATALOG_SCROLL_KEY = 'strategy-library:scroll-position'
 const loading = ref(true)
 const compactRows = ref(false)
 const filtersExpanded = ref(false)
+const researchAsideExpanded = ref(false)
 const sortableColumns: { label: string; mode: CatalogSortMode }[] = [
   { label: '累计收益', mode: 'return_desc' },
   { label: '年化收益', mode: 'ann_return_desc' },
@@ -88,7 +90,6 @@ const {
   busy: backtestBusy,
   percent: backtestPercent,
   statusText: backtestStatusText,
-  statusTitle: backtestStatusTitle,
   submit: submitBacktestRun,
   syncStatus: syncBacktestStatus,
 } = useCatalogBacktestPolling({
@@ -145,6 +146,18 @@ const showStatusFilter = computed(() => hasMeaningfulFilter(statusOptions.value)
 const showStyleFilter = computed(() => hasMeaningfulFilter(styleOptions.value))
 const showPortfolioFilter = computed(() => hasMeaningfulFilter(portfolioOptions.value))
 const showEvaluationWindowFilter = computed(() => hasMeaningfulFilter(evaluationWindowOptions.value))
+const activeFilters = computed(() => [
+  { key: 'search', label: '搜索', state: searchQuery, options: [], fallback: '' },
+  { key: 'style', label: '风格', state: styleFilter, options: styleOptions.value, fallback: 'all' },
+  { key: 'portfolio', label: '持仓', state: portfolioFilter, options: portfolioOptions.value, fallback: 'all' },
+  { key: 'status', label: '状态', state: statusFilter, options: statusOptions.value, fallback: 'all' },
+  { key: 'family', label: '来源', state: familyFilter, options: familyOptions.value, fallback: 'all' },
+  { key: 'window', label: '区间', state: evaluationWindowFilter, options: evaluationWindowOptions.value, fallback: 'all' },
+].filter(filter => filter.state.value.trim() !== filter.fallback).map(filter => ({
+  key: filter.key,
+  label: `${filter.label}：${filter.options.find(option => option.value === filter.state.value)?.label || filter.state.value.trim()}`,
+  clear: () => { filter.state.value = filter.fallback },
+})))
 
 const countText = computed(() => {
   if (loading.value) return '正在同步策略目录'
@@ -152,14 +165,6 @@ const countText = computed(() => {
   const visible = filteredItems.value.length
   return visible === total ? `${total} 个策略` : `显示 ${visible} / ${total} 个策略`
 })
-const hasActiveFilters = computed(() => Boolean(
-  searchQuery.value.trim()
-  || familyFilter.value !== 'all'
-  || statusFilter.value !== 'all'
-  || styleFilter.value !== 'all'
-  || portfolioFilter.value !== 'all'
-  || evaluationWindowFilter.value !== 'all',
-))
 const latestUpdateText = computed(() => formatDate(overview.value?.latest_timestamp) || '暂无回测记录')
 const statusCounts = computed(() => {
   const derived = deriveCatalogStatusCounts(items.value)
@@ -500,7 +505,7 @@ onBeforeUnmount(() => {
 <template>
   <section class="strategy-index repository-index" :class="{ 'has-compare-selection': selectedCompareItems.length > 0, 'is-compact': compactRows, 'is-table-view': !indexView }">
     <header class="strategy-hero">
-      <div><p class="strategy-kicker"><span></span>STRATEGY RESEARCH</p><h1>策略研究索引<span class="strategy-title-mark">.</span></h1><p class="strategy-hero-meta">从策略逻辑到回测表现，让每一次研究有据可循。</p></div>
+      <div><p class="strategy-kicker"><span></span>STRATEGY RESEARCH</p><h1>策略库<span class="strategy-title-mark">.</span></h1><p class="strategy-hero-meta">点击策略名称看摘要，勾选 2–4 个策略做对比。</p></div>
       <div class="catalog-page-actions">
         <button class="catalog-icon-button" title="刷新策略目录" aria-label="刷新策略目录" :disabled="loading" @click="loadCatalog"><RefreshCw :size="16" :class="{ 'is-spinning': loading }" /></button>
         <details ref="exportMenu" class="repository-menu"><summary><Download :size="14" />导出目录<ChevronDown :size="12" /></summary><div><a :href="libraryExportUrl('csv')" download @click="closeExportMenu">导出 CSV</a><a :href="libraryExportUrl('json')" download @click="closeExportMenu">导出 JSON</a></div></details>
@@ -508,28 +513,33 @@ onBeforeUnmount(() => {
       </div>
     </header>
     <StrategyCatalogOverview :total="items.length" :valid="statusCounts.valid" :idle="statusCounts.idle" :attention="statusCounts.failed + statusCounts.stale" :latest-update="latestUpdateText" :loading="loading" :unavailable="Boolean(error)" />
-    <section v-if="backtestProgress.running || backtestMessage" class="catalog-run-status" aria-live="polite"><div class="catalog-run-status-copy"><span class="run-status-indicator" :class="{ 'is-running': backtestProgress.running }"></span><strong>{{ backtestProgress.running ? '正在回测' : '回测状态' }}</strong><span :title="backtestStatusTitle || undefined">{{ backtestStatusText }}</span></div><div v-if="backtestProgress.running" class="catalog-run-progress" role="progressbar" aria-label="回测进度" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="Math.round(backtestPercent)"><span :style="{ width: backtestPercent + '%' }"></span></div></section>
+    <section v-if="backtestProgress.running || backtestMessage" class="catalog-run-status" aria-live="polite"><div class="catalog-run-status-copy"><span class="run-status-indicator" :class="{ 'is-running': backtestProgress.running }"></span><strong>{{ backtestProgress.running ? '正在回测' : '回测状态' }}</strong><span ><UserFacingMessage :message="backtestStatusText" fallback="回测未能完成，请重试；若仍失败，请联系维护人员。" /></span></div><div v-if="backtestProgress.running" class="catalog-run-progress" role="progressbar" aria-label="回测进度" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="Math.round(backtestPercent)"><span :style="{ width: backtestPercent + '%' }"></span></div></section>
 
     <section class="catalog-toolbar" :class="{ 'is-expanded': filtersExpanded }" aria-label="筛选与排序">
       <div id="catalog-filter-grid" class="catalog-filter-grid">
         <label class="strategy-search"><span class="sr-only">搜索策略</span><div class="search-control"><Search :size="16" /><input v-model="searchQuery" type="search" placeholder="搜索策略名称、标识或摘要" /></div></label>
-        <label v-if="showStyleFilter"><span class="sr-only">策略风格</span><select v-model="styleFilter" aria-label="策略风格"><option v-for="option in styleOptions" :key="option.value" :value="option.value">{{ option.label }}</option></select></label>
-        <label v-if="showPortfolioFilter"><span class="sr-only">持仓方式</span><select v-model="portfolioFilter" aria-label="持仓方式"><option v-for="option in portfolioOptions" :key="option.value" :value="option.value">{{ option.label }}</option></select></label>
-        <button class="catalog-filter-toggle" :aria-expanded="filtersExpanded" aria-controls="repository-more-filters" @click="filtersExpanded = !filtersExpanded"><SlidersHorizontal :size="15" />筛选</button>
-        <label v-if="showStatusFilter" class="repository-status-filter"><span class="sr-only">结果状态</span><select v-model="statusFilter" aria-label="结果状态"><option v-for="option in statusOptions" :key="option.value" :value="option.value">{{ option.label }}</option></select></label>
+        <button class="catalog-filter-toggle" :aria-expanded="filtersExpanded" aria-controls="repository-more-filters" @click="filtersExpanded = !filtersExpanded"><SlidersHorizontal :size="15" />{{ filtersExpanded ? '收起筛选' : '筛选' }}<span v-if="activeFilters.length"> · {{ activeFilters.length }}</span></button>
         <label class="repository-sort-filter"><span class="sr-only">策略排序</span><select v-model="sortMode" aria-label="策略排序"><option value="risk_adjusted">风险调整优先</option><option value="return_desc">累计收益</option><option value="ann_return_desc">年化收益</option><option value="drawdown_asc">最大回撤</option><option value="sharpe_desc">Sharpe</option><option value="calmar_desc">Calmar</option><option value="win_desc">胜率</option><option value="trades_desc">交易数</option><option value="updated_desc">最近回测</option><option value="name">策略名称</option></select></label>
       </div>
       <div v-show="filtersExpanded" id="repository-more-filters" class="repository-more-filters">
+        <label v-if="showStyleFilter">策略风格<select v-model="styleFilter" aria-label="策略风格"><option v-for="option in styleOptions" :key="option.value" :value="option.value">{{ option.label }}</option></select></label>
+        <label v-if="showPortfolioFilter">持仓方式<select v-model="portfolioFilter" aria-label="持仓方式"><option v-for="option in portfolioOptions" :key="option.value" :value="option.value">{{ option.label }}</option></select></label>
+        <label v-if="showStatusFilter">结果状态<select v-model="statusFilter" aria-label="结果状态"><option v-for="option in statusOptions" :key="option.value" :value="option.value">{{ option.label }}</option></select></label>
         <label v-if="showFamilyFilter">策略来源<select v-model="familyFilter" aria-label="策略来源"><option v-for="option in familyOptions" :key="option.value" :value="option.value">{{ option.label }}</option></select></label>
         <label v-if="showEvaluationWindowFilter">评估区间<select v-model="evaluationWindowFilter" aria-label="评估区间"><option v-for="option in evaluationWindowOptions" :key="option.value" :value="option.value">{{ option.label }}</option></select></label>
-        <span v-if="!showFamilyFilter && !showEvaluationWindowFilter">当前目录没有更多可筛选的分类。</span>
+        <span v-if="!showStyleFilter && !showPortfolioFilter && !showStatusFilter && !showFamilyFilter && !showEvaluationWindowFilter">当前目录没有更多可筛选的分类。</span>
+      </div>
+      <div v-if="activeFilters.length" class="catalog-active-filters" aria-label="当前筛选条件">
+        <span>已筛选</span>
+        <button v-for="filter in activeFilters" :key="filter.key" type="button" :aria-label="`移除${filter.label}`" @click="filter.clear"><span>{{ filter.label }}</span><X :size="12" aria-hidden="true" /></button>
+        <button class="repository-reset" type="button" @click="resetFilters">清除筛选</button>
       </div>
     </section>
-    <div class="repository-index-tools"><span class="catalog-result-count"><span class="catalog-section-marker"></span>{{ countText }}</span><div><button v-if="hasActiveFilters" class="repository-reset" @click="resetFilters">清除筛选</button><div class="repository-view-control" role="group" aria-label="目录展示方式"><button :aria-pressed="indexView" @click="indexView = true"><List :size="14" aria-hidden="true" />策略索引</button><button :aria-pressed="!indexView" @click="indexView = false"><Rows3 :size="14" aria-hidden="true" />全部指标</button></div><div v-if="!indexView" class="catalog-density-control" role="group" aria-label="列表密度"><button title="舒适视图" aria-label="舒适视图" :aria-pressed="!compactRows" @click="compactRows = false"><Rows3 :size="15" /></button><button title="紧凑视图" aria-label="紧凑视图" :aria-pressed="compactRows" @click="compactRows = true"><List :size="15" /></button></div></div></div>
-    <div class="repository-catalog-layout">
+    <div class="repository-index-tools"><span class="catalog-result-count"><span class="catalog-section-marker"></span>{{ countText }}</span><div><button v-if="indexView" class="catalog-aside-toggle" type="button" :aria-expanded="researchAsideExpanded" aria-controls="catalog-research-aside" @click="researchAsideExpanded = !researchAsideExpanded">{{ researchAsideExpanded ? '收起研究聚焦' : '展开研究聚焦' }}<ChevronDown :size="14" aria-hidden="true" /></button><div class="repository-view-control" role="group" aria-label="目录展示方式"><button :aria-pressed="indexView" @click="indexView = true"><List :size="14" aria-hidden="true" />策略索引</button><button :aria-pressed="!indexView" @click="indexView = false"><Rows3 :size="14" aria-hidden="true" />全部指标</button></div><div v-if="!indexView" class="catalog-density-control" role="group" aria-label="列表密度"><button title="舒适视图" aria-label="舒适视图" :aria-pressed="!compactRows" @click="compactRows = false"><Rows3 :size="15" /></button><button title="紧凑视图" aria-label="紧凑视图" :aria-pressed="compactRows" @click="compactRows = true"><List :size="15" /></button></div></div></div>
+    <div class="repository-catalog-layout" :class="{ 'is-focused': !researchAsideExpanded }">
       <div class="repository-catalog-content">
         <div v-if="loading" class="repository-index-loading" aria-label="正在加载策略"><div v-for="index in 5" :key="index" class="skeleton-row"><span></span><span></span><span></span></div></div>
-        <div v-else-if="error" class="catalog-state catalog-state-error" role="alert"><strong>策略目录加载失败</strong><p>{{ error }}</p><button @click="loadCatalog">重新加载</button></div>
+        <div v-else-if="error" class="catalog-state catalog-state-error" role="alert"><strong>策略目录加载失败</strong><p><UserFacingMessage :message="error" /></p><button @click="loadCatalog">重新加载</button></div>
         <div v-else-if="!items.length" class="catalog-state"><strong>策略库为空</strong><p>可在管理后台导入项目支持的策略。</p><a href="/admin">打开管理后台</a></div>
         <div v-else-if="!filteredItems.length" class="catalog-state"><strong>没有匹配的策略</strong><p>调整关键词或筛选条件后重试。</p><button @click="resetFilters">清除筛选</button></div>
         <section v-else-if="indexView" class="repository-index-list" aria-label="策略研究索引"><div class="repository-index-head"><span>策略 / RESEARCH INDEX</span><span>点击名称，原位展开研究摘要</span></div>
@@ -575,9 +585,9 @@ onBeforeUnmount(() => {
         <footer v-if="!loading && !error && filteredItems.length" class="repository-pagination"><span>显示 {{ (page - 1) * pageSize + 1 }}–{{ Math.min(page * pageSize, filteredItems.length) }} / {{ filteredItems.length }}</span><div><select v-model.number="pageSize" aria-label="每页条数" @change="page = 1"><option :value="8">8 条 / 页</option><option :value="16">16 条 / 页</option><option :value="32">32 条 / 页</option></select><button :disabled="page <= 1" aria-label="上一页" @click="page--"><ChevronLeft :size="15" /></button><button v-for="number in pageCount" :key="number" :aria-current="number === page ? 'page' : undefined" :aria-label="'第 ' + number + ' 页'" @click="page = number">{{ number }}</button><button :disabled="page >= pageCount" aria-label="下一页" @click="page++"><ChevronRight :size="15" /></button></div></footer>
         <div v-if="hasEvaluationSummary" class="catalog-evaluation-notice" :class="'is-' + catalogEvaluation.status"><CheckCheck v-if="catalogEvaluation.status === 'comparable'" :size="15" /><span>{{ catalogEvaluation.label }} · {{ catalogEvaluation.windowText || catalogEvaluation.detail }}</span></div>
       </div>
-      <StrategyResearchAside v-if="indexView" :strategies="featuredStrategies" :styles="styleOptions" :style-filter="styleFilter" :loading="loading" @style="styleFilter = $event" @open-detail="recordCatalogScroll" />
+      <div v-if="indexView" v-show="researchAsideExpanded" id="catalog-research-aside"><StrategyResearchAside v-if="researchAsideExpanded" :strategies="featuredStrategies" :styles="styleOptions" :style-filter="styleFilter" :loading="loading" @style="styleFilter = $event" @open-detail="recordCatalogScroll" /></div>
     </div>
-    <CompareToolbar v-if="selectedCompareItems.length" :items="selectedCompareItems" :status-text="compareStatusText" :backtest-status-text="compareBacktestStatusText" :can-open-compare="canOpenCompare" :can-run-selected="canRunSelected" :can-run-all="canRunAll" @remove="removeCompareItem" @clear="clearCompareSelection" @open-compare="openComparePage" @run-selected="openBacktestDialog(selectedCompareItems)" @run-all="openBacktestDialog()" />
+    <CompareToolbar v-if="selectedCompareItems.length" :items="selectedCompareItems" :status-text="compareStatusText" :backtest-status-text="compareBacktestStatusText" :can-open-compare="canOpenCompare" :can-run-selected="canRunSelected" @remove="removeCompareItem" @clear="clearCompareSelection" @open-compare="openComparePage" @run-selected="openBacktestDialog(selectedCompareItems)" />
     <Teleport to="body">
       <div v-if="runDialogOpen" class="backtest-dialog-backdrop" @mousedown.self="closeBacktestDialog">
         <section
@@ -609,7 +619,7 @@ onBeforeUnmount(() => {
               <input v-model="runEndDate" type="date" :disabled="actionPending" />
             </label>
           </div>
-          <p v-if="runDialogError" id="backtest-dialog-error" class="backtest-dialog-error" role="alert">{{ runDialogError }}</p>
+          <p v-if="runDialogError" id="backtest-dialog-error" class="backtest-dialog-error" role="alert"><UserFacingMessage :message="runDialogError" fallback="回测提交失败，请重试；若仍失败，请联系维护人员。" /></p>
 
           <footer class="backtest-dialog-actions">
             <button class="dialog-secondary" type="button" :disabled="actionPending" @click="closeBacktestDialog">取消</button>

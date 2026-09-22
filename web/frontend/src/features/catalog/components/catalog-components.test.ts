@@ -110,7 +110,6 @@ describe('CompareToolbar', () => {
         backtestStatusText: '回测运行中',
         canOpenCompare: false,
         canRunSelected: false,
-        canRunAll: false,
       },
     })
 

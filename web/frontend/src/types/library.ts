@@ -475,6 +475,7 @@ export type TableValue = string | number | boolean | null | undefined
 export type TableRow = Record<string, TableValue>
 
 export interface TradesPayload {
+  generation_id?: string
   columns?: string[]
   records?: TableRow[]
   execution_columns?: string[]
@@ -649,6 +650,7 @@ export interface DynamicTargetPortfolioPayload {
 }
 
 export interface DailyHoldingsPayload {
+  generation_id?: string
   dates: string[]
   holdings_by_date: Record<string, DailyHoldingRow[]>
   summary_by_date: Record<string, DailyHoldingsSummary>

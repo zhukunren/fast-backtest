@@ -56,6 +56,12 @@ export default defineConfig(({ command }) => ({
           if (normalized.includes('/node_modules/zrender/')) {
             return 'vendor-zrender'
           }
+          if (
+            normalized.includes('/node_modules/echarts/lib/chart/candlestick/')
+            || normalized.includes('/node_modules/echarts/lib/chart/scatter/')
+          ) {
+            return 'vendor-echarts-stock'
+          }
           if (normalized.includes('/node_modules/echarts/lib/chart/')) {
             return 'vendor-echarts-charts'
           }

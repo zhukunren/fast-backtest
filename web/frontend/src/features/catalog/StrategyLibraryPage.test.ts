@@ -136,6 +136,52 @@ afterEach(() => {
 })
 
 describe('StrategyLibraryPage catalog workflow', () => {
+  it('shows restored filters while collapsed and removes one without clearing the others', async () => {
+    window.history.replaceState({}, '', '/strategies?q=动量&family=momentum&status=completed')
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.get('#repository-more-filters').isVisible()).toBe(false)
+    expect(wrapper.get('[aria-label="当前筛选条件"]').text()).toContain('来源：动量')
+    expect(strategyTitles(wrapper)).toEqual(['Gamma 质量', 'Alpha 动量'])
+    await wrapper.get('button[aria-label="移除搜索：动量"]').trigger('click')
+    expect(window.location.search).not.toContain('q=')
+    expect(window.location.search).toContain('family=momentum')
+    expect(window.location.search).toContain('status=completed')
+    expect(wrapper.get('[aria-label="当前筛选条件"]').findAll('button')).toHaveLength(3)
+
+    await wrapper.get('.catalog-filter-toggle').trigger('click')
+    expect(wrapper.get('select[aria-label="结果状态"]').isVisible()).toBe(true)
+    await wrapper.get('.catalog-filter-toggle').trigger('click')
+    expect(wrapper.get('[aria-label="当前筛选条件"]').isVisible()).toBe(true)
+    await wrapper.get('.catalog-active-filters .repository-reset').trigger('click')
+    expect(wrapper.find('[aria-label="当前筛选条件"]').exists()).toBe(false)
+    expect(strategyTitles(wrapper)).toHaveLength(3)
+    wrapper.unmount()
+  })
+
+  it('loads the research aside only on request and keeps comparison focused on selected strategies', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.find('.repository-research-aside').exists()).toBe(false)
+    expect(libraryApi.fetchLibraryNetValue).not.toHaveBeenCalled()
+    await wrapper.get('.catalog-aside-toggle').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.repository-research-aside').exists()).toBe(true)
+    expect(wrapper.get('.catalog-aside-toggle').attributes('aria-expanded')).toBe('true')
+    await wrapper.get('.catalog-aside-toggle').trigger('click')
+    expect(wrapper.find('.repository-research-aside').exists()).toBe(false)
+
+    await wrapper.get('input[aria-label="加入对比 Alpha 动量"]').setValue(true)
+    expect(wrapper.get('.compare-toolbar').text()).not.toContain('回测全部')
+    expect(wrapper.get('.compare-toolbar').text()).not.toContain('回测空闲')
+    expect(wrapper.get('.compare-toolbar .primary-btn').attributes('disabled')).toBeDefined()
+    await wrapper.get('input[aria-label="加入对比 Gamma 质量"]').setValue(true)
+    expect(wrapper.get('.compare-toolbar .primary-btn').attributes('disabled')).toBeUndefined()
+    expect(wrapper.find('.catalog-run-all').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('keeps canonical catalog filters and table sorting when opening a strategy', async () => {
     window.history.replaceState({}, '', '/strategies?q=Alpha')
     const wrapper = mountPage()

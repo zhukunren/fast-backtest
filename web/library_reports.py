@@ -77,6 +77,21 @@ def _find_catalog_entry(name: str) -> dict[str, Any] | None:
     return None
 
 
+def _report_period(validation: dict[str, Any], keys: tuple[str, ...]) -> str:
+    value = next((validation[key] for key in keys if key in validation), None)
+    if value is None:
+        return "未披露"
+    if not isinstance(value, (list, tuple)) or len(value) != 2:
+        return "声明格式无效"
+    try:
+        dates = [datetime.strptime(str(part).replace("-", ""), "%Y%m%d").date() for part in value]
+    except (ValueError, TypeError):
+        return "声明格式无效"
+    if dates[0] > dates[1]:
+        return "声明格式无效（起始日期晚于结束日期）"
+    return f"{dates[0].isoformat()} 至 {dates[1].isoformat()}"
+
+
 def build_strategy_markdown_report(name: str) -> str | None:
     entry = _find_catalog_entry(name)
     detail = get_library_detail(name)
@@ -87,16 +102,34 @@ def build_strategy_markdown_report(name: str) -> str | None:
     result = detail.get("result", {}) if isinstance(detail, dict) else {}
     metrics = compute_derived_metrics(name) or {}
     analysis = compute_library_strategy_analysis(name)
+    strategy_meta = detail.get("strategy_meta", {}) if isinstance(detail, dict) else {}
+    validation = strategy_meta.get("validation", {}) if isinstance(strategy_meta, dict) else {}
+    validation = validation if isinstance(validation, dict) else {}
 
     title = str(entry.get("title") or name)
     lines = [
-        f"# {title}",
+        f"# {title} — 策略研究报告",
         "",
-        f"- 策略名称：`{name}`",
-        f"- 状态：{entry.get('status_label') or entry.get('status') or '-'}",
-        f"- 模块：`{entry.get('module') or '-'}`",
-        f"- 回测区间：{entry.get('start_time') or '-'} 至 {entry.get('end_time') or '-'}",
-        f"- 生成时间：{datetime.now().isoformat(timespec='seconds')}",
+        "## 报告基本信息",
+        "",
+        "| 项目 | 内容 |",
+        "| --- | --- |",
+        f"| 策略标识 | `{name}` |",
+        f"| 运行状态 | {entry.get('status_label') or entry.get('status') or '-'} |",
+        f"| 策略模块 | `{entry.get('module') or '-'}` |",
+        f"| 策略版本 | {entry.get('strategy_version') or '未披露'} |",
+        f"| 回测区间 | {entry.get('start_time') or '-'} 至 {entry.get('end_time') or '-'} |",
+        f"| 报告生成时间 | {datetime.now().isoformat(timespec='seconds')} |",
+        "",
+        "## 样本设计与评估口径",
+        "",
+        "| 样本类型 | 策略模块声明区间 |",
+        "| --- | --- |",
+        f"| 训练样本区间 | {_report_period(validation, ('train_period', 'in_sample_period', 'is_period'))} |",
+        f"| 测试样本区间 | {_report_period(validation, ('test_period', 'out_of_sample_period', 'oos_period'))} |",
+        "",
+        "区间来源：本次回测保存的策略模块元数据（STRATEGY_META.validation）。未披露表示回测记录未提供该声明，不以回测区间或净值覆盖区间推断。",
+        "训练、测试区间属于模块声明；下列绩效对应本次回测整体区间，不代表单独的样本外测试结果。",
         "",
         "## 绩效摘要",
         "",
@@ -121,7 +154,7 @@ def build_strategy_markdown_report(name: str) -> str | None:
             "## 研究诊断",
             "",
             f"- 研究评分：{_report_number(score.get('value'), 1)} / 100（{score.get('grade') or '-'}）",
-            f"- 样本区间：{quality.get('start_date') or '-'} 至 {quality.get('end_date') or '-'}，共 {quality.get('date_count') or 0} 个净值点",
+            f"- 净值数据覆盖区间：{quality.get('start_date') or '-'} 至 {quality.get('end_date') or '-'}，共 {quality.get('date_count') or 0} 个净值点",
             f"- 每日持仓覆盖率：{_report_pct(quality.get('holding_coverage'))}",
             f"- 正收益交易日占比：{_report_pct(return_profile.get('positive_day_ratio'))}",
             "",
@@ -158,11 +191,19 @@ def build_strategy_markdown_report(name: str) -> str | None:
         ])
 
     lines.extend([
-        "## 缓存治理",
+        "## 数据来源与可追溯信息",
         "",
         f"- 缓存状态：{entry.get('cache_status') or '-'}",
         f"- 缓存原因：{entry.get('cache_reason') or '-'}",
         f"- 缓存区间：{entry.get('cache_actual_start_time') or '-'} 至 {entry.get('cache_actual_end_time') or '-'}",
+        f"- 回测运行标识：{entry.get('run_id') or '-'}",
+        f"- 回测源码指纹：{entry.get('run_source_hash') or '-'}",
+        f"- 回测配置指纹：{entry.get('run_config_hash') or '-'}",
+        "",
+        "## 指标说明",
+        "",
+        "收益率、回撤与胜率以百分比列示；最大回撤以负值表示。缺失指标以“-”表示，不按零值处理。",
+        "研究评分与诊断标签为系统辅助分析结果，应结合样本覆盖、交易数量及数据状态阅读。",
     ])
     return "\n".join(lines).rstrip() + "\n"
 

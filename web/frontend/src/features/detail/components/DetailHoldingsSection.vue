@@ -144,6 +144,7 @@ const context = useDetailPageContext()
 
         <DetailDataTable
           :columns="context.currentHoldingColumns"
+          stock-source="holdings"
           :rows="context.currentHoldingDisplayRows"
           :empty-text="context.focusDate ? '该交易日没有持仓，视为当日空仓。' : '当前没有可定位的交易日。'"
           aria-label="当日持仓"
@@ -172,6 +173,7 @@ const context = useDetailPageContext()
         </div>
         <DetailDataTable
           :columns="context.dynamicPortfolioColumns"
+          stock-source="holdings"
           :rows="context.dynamicPortfolioRows"
           empty-text="当前交易日没有目标或实际仓位差异记录。"
           aria-label="目标与实际仓位"
@@ -181,33 +183,33 @@ const context = useDetailPageContext()
         />
       </div>
 
-      <div class="detail-subsection">
-        <div class="detail-subsection-head">
-          <h3>当日交易记录</h3>
-          <span class="panel-note">默认使用逐笔成交账单，已包含风控减仓、加仓与恢复记录。</span>
-        </div>
-        <div v-if="context.dailyTradeRows.length" class="detail-metric-strip">
-          <PanelSummaryCard
-            v-for="card in context.dailyTradeCards"
-            :key="card.label"
-            :label="card.label"
-            :value="card.value"
+      <CollapsiblePanel title="当日交易记录" :summary="`${context.dailyTradeRows.length} 笔成交`" :model-value="context.expandedPanels.dailyTrades" @update:model-value="context.setPanelExpanded('dailyTrades', $event)">
+        <div class="detail-subsection">
+          <p class="panel-note">逐笔成交包含风控减仓、加仓与恢复记录。</p>
+          <div v-if="context.dailyTradeRows.length" class="detail-metric-strip">
+            <PanelSummaryCard
+              v-for="card in context.dailyTradeCards"
+              :key="card.label"
+              :label="card.label"
+              :value="card.value"
+            />
+          </div>
+          <DetailDataTable
+            v-if="context.dailyTradeRows.length"
+            :columns="context.dailyTradeColumns"
+            stock-source="trades"
+            :rows="context.dailyTradeRows"
+            empty-text="当前焦点日没有逐笔成交记录。"
+            aria-label="当日交易记录"
+            sortable
+            column-chooser
+            sticky-first-column
           />
+          <div v-else class="empty-state compact-empty-state detail-page-feedback">
+            所选日期没有逐笔成交记录。
+          </div>
         </div>
-        <DetailDataTable
-          v-if="context.dailyTradeRows.length"
-          :columns="context.dailyTradeColumns"
-          :rows="context.dailyTradeRows"
-          empty-text="当前焦点日没有逐笔成交记录。"
-          aria-label="当日交易记录"
-          sortable
-          column-chooser
-          sticky-first-column
-        />
-        <div v-else class="empty-state compact-empty-state detail-page-feedback">
-          所选日期没有逐笔成交记录。
-        </div>
-      </div>
+      </CollapsiblePanel>
 
     </section>
 
@@ -259,6 +261,7 @@ const context = useDetailPageContext()
           </div>
           <DetailDataTable
             :columns="context.holdingHistoryColumns"
+            stock-source="holdings"
             :rows="context.holdingHistoryDisplayRows"
             :empty-text="context.holdingHistoryEmptyText"
             :row-key="context.holdingHistoryRowKey"

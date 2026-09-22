@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UserFacingMessage from '../../../components/UserFacingMessage.vue'
 import { defineAsyncComponent } from 'vue'
 import {
   Activity,
@@ -56,7 +57,7 @@ const context = useDetailPageContext()
       </div>
     </section>
 
-    <div class="detail-primary-grid performance-research-grid">
+    <div class="detail-drilldown-stack">
       <section class="panel risk-card insight-panel overview-risk-panel">
         <header class="panel-head">
           <div>
@@ -94,11 +95,11 @@ const context = useDetailPageContext()
               >
                 <TriangleAlert v-if="item.severity === 'danger' || item.severity === 'warning'" :size="16" aria-hidden="true" />
                 <Info v-else :size="16" aria-hidden="true" />
-                <span>{{ item.label }}</span>
+                <UserFacingMessage :message="item.label" fallback="此项研究检查未通过，当前结果需核实。" />
               </div>
               <div v-for="item in context.researchWarnings" :key="item.code" class="diagnostic-info">
                 <Info :size="16" aria-hidden="true" />
-                <span>{{ item.label }}</span>
+                <UserFacingMessage :message="item.label" fallback="此项研究检查未通过，当前结果需核实。" />
               </div>
               <div v-if="!context.displayResearchDiagnostics.length && !context.researchWarnings.length" class="diagnostic-ok">
                 <BadgeCheck :size="16" aria-hidden="true" />
@@ -112,68 +113,71 @@ const context = useDetailPageContext()
           </div>
         </div>
         <div v-else class="empty-state compact-empty-state detail-page-feedback">
-          暂无研究分析缓存。
+          暂无研究分析结果。
         </div>
       </section>
 
-      <section class="panel overview-regime-panel">
-        <header class="panel-head">
-          <div>
-            <h2 class="panel-title"><ChartNoAxesCombined :size="17" aria-hidden="true" />市场适应性</h2>
-            <p class="panel-note">全周期按市场状态拆分收益、超额与回撤。</p>
+      <CollapsiblePanel title="市场适应性" summary="查看不同市场状态下的收益与回撤" :model-value="context.expandedPanels.marketOverview" @update:model-value="context.setPanelExpanded('marketOverview', $event)">
+        <section class="panel overview-regime-panel">
+          <p class="panel-note">全周期按市场状态拆分收益、超额与回撤。</p>
+          <div v-if="context.marketStateBars.length" class="overview-regime-list">
+            <article v-for="item in context.marketStateBars" :key="item.label" class="overview-regime-row">
+              <div class="overview-regime-heading">
+                <span><i :class="`is-${item.tone}`"></i>{{ item.label }}</span>
+                <small>{{ item.dayCount }} 天 · {{ item.percentage.toFixed(1) }}%</small>
+              </div>
+              <dl class="overview-regime-metrics">
+                <div>
+                  <dt>策略收益</dt>
+                  <dd :class="context.metricTrendClass(item.returnValue)">{{ item.returnText }}</dd>
+                </div>
+                <div>
+                  <dt>超额收益</dt>
+                  <dd>{{ item.excessReturnText }}</dd>
+                </div>
+                <div>
+                  <dt>最大回撤</dt>
+                  <dd class="metric-down">{{ item.maxDrawdownText }}</dd>
+                </div>
+              </dl>
+              <div class="overview-regime-track" aria-hidden="true">
+                <i :class="`is-${item.tone}`" :style="{ width: `${item.percentage}%` }"></i>
+              </div>
+            </article>
           </div>
-        </header>
-        <div v-if="context.marketStateBars.length" class="overview-regime-list">
-          <article v-for="item in context.marketStateBars" :key="item.label" class="overview-regime-row">
-            <div class="overview-regime-heading">
-              <span><i :class="`is-${item.tone}`"></i>{{ item.label }}</span>
-              <small>{{ item.dayCount }} 天 · {{ item.percentage.toFixed(1) }}%</small>
-            </div>
-            <dl class="overview-regime-metrics">
-              <div>
-                <dt>策略收益</dt>
-                <dd :class="context.metricTrendClass(item.returnValue)">{{ item.returnText }}</dd>
-              </div>
-              <div>
-                <dt>超额收益</dt>
-                <dd>{{ item.excessReturnText }}</dd>
-              </div>
-              <div>
-                <dt>最大回撤</dt>
-                <dd class="metric-down">{{ item.maxDrawdownText }}</dd>
-              </div>
-            </dl>
-            <div class="overview-regime-track" aria-hidden="true">
-              <i :class="`is-${item.tone}`" :style="{ width: `${item.percentage}%` }"></i>
-            </div>
-          </article>
-        </div>
-        <div v-else class="empty-state compact-empty-state detail-page-feedback">暂无市场状态切片。</div>
-      </section>
-    </div>
-
-    <div
-      id="performance-distribution"
-      class="detail-primary-grid performance-secondary-grid detail-subsection-anchor"
-      tabindex="-1"
-    >
-      <template v-if="context.performanceChartsActivated && context.fullTradesLoaded">
-        <DrawdownChartPanel
-          :data="context.visibleNetValue"
-          :baseline-value="context.activeRange === 'all' ? 1 : null"
-        />
-
-        <TradeDistributionPanel
-          :trades="context.visibleTradeRecordsForDistribution"
-          title="交易分布"
-        />
-      </template>
-      <template v-else>
-        <section v-for="index in 2" :key="index" class="panel overview-holdings-loading" aria-hidden="true">
-          <span class="strategy-data-spinner"></span>
+          <div v-else class="empty-state compact-empty-state detail-page-feedback">暂无市场状态切片。</div>
         </section>
-      </template>
+      </CollapsiblePanel>
     </div>
+
+    <CollapsiblePanel
+      id="performance-distribution"
+      class="detail-subsection-anchor"
+      tabindex="-1"
+      title="回撤与交易分布"
+      summary="查看回撤过程、单笔盈亏与持仓时间分布"
+      :model-value="context.expandedPanels.tradeDistribution"
+      @update:model-value="context.setPanelExpanded('tradeDistribution', $event)"
+    >
+      <div class="detail-primary-grid performance-secondary-grid">
+        <template v-if="context.performanceChartsActivated && context.fullTradesLoaded">
+          <DrawdownChartPanel
+            :data="context.visibleNetValue"
+            :baseline-value="context.activeRange === 'all' ? 1 : null"
+          />
+
+          <TradeDistributionPanel
+            :trades="context.visibleTradeRecordsForDistribution"
+            title="交易分布"
+          />
+        </template>
+        <template v-else>
+          <section v-for="index in 2" :key="index" class="panel overview-holdings-loading" aria-hidden="true">
+            <span class="strategy-data-spinner"></span>
+          </section>
+        </template>
+      </div>
+    </CollapsiblePanel>
 
     <div v-if="context.isResearchMode" class="detail-drilldown-stack">
       <CollapsiblePanel

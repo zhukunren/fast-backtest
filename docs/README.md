@@ -38,7 +38,10 @@ Last verified: 2026-09-17
 - [动态目标仓位重构计划](architecture/DYNAMIC_TARGET_WEIGHT_REFACTOR_PLAN_2026-09-15.md) - `IMPLEMENTING / CLI CURVE + ASSESS, WEB CURVE`：已实施绝对权重、无槽位编译、逐日 runner、共享 broker 的 T+1/买入预算与实际账本 `assess`；执行日 PIT 资格变化、受阻卖出恢复、方向性涨跌停和现金缩量均有账本回归。标准 CLI 支持 `curve/assess`，checked-in Web reference 仍仅 `curve`，风险覆盖和其他未适配组合能力仍明确拒绝。
 
 ### 开发指南
-- `web/README.md` - 正式索引浏览策略仓库：原位预览、研究聚焦大图与切换、净值图直接矩形框选统计、日期精确选择、筛选分页、六页签详情、双栏规则、成交／订单账本、任务回测及维护台。
+
+Web 阅读体验与故障提示分层见 `web/README.md`：固定页签、手机双行导航、按需展开、子锚点兼容及技术详情入口。
+
+- `web/README.md` - 正式索引浏览策略仓库：精简首页、按需筛选与研究聚焦、可移除条件标签、分层指标说明、原位预览、净值框选与历史情景、双版本回测比较、个股 K 线成交穿透、筛选分页、六页签详情、双栏规则、成交／订单账本、任务回测及维护台。
 - **`docs/guides/VERIFICATION_GUIDE.md`** - 验证指南：决策树、门禁类型、验证级别
 - **`docs/TESTING.md`** - 测试指南：测试组织、编写测试、覆盖率要求
 - **`docs/strategy_development/README.md`** - 策略开发指南：Profile 选择、工作流程、示例
@@ -206,3 +209,5 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `docs/archive/README.md` - 已删除历史文档的 Git 取回方法和替代入口。
 - `D:\项目\engine_v2\README.md` - 位于主项目上级目录的独立 V2 项目；其测试和发布在 sibling 项目内维护。
 - `D:\项目\engine_v3\README.md` - 位于主项目上级目录的独立 V3 项目；其测试和发布在 sibling 项目内维护。
+
+策略报告导出：报告基本信息、样本设计、绩效摘要及数据追溯由 `web/library_reports.py` 生成；区间口径见 [验证协议](validation/pydantic.md)。

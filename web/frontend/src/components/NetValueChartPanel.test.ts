@@ -98,6 +98,19 @@ beforeEach(() => {
 })
 
 describe('NetValueChartPanel', () => {
+  it('selects a historical scenario into the existing range statistics and zoom', async () => {
+    const scenarioDates = ['2024-01-02', '2024-01-03', '2024-02-08', '2024-02-09']
+    const mock = createChart(scenarioDates)
+    chartApi.init.mockReturnValue(mock.chart)
+    const wrapper = mount(NetValueChartPanel, { props: { data: { dates: scenarioDates, net_value: [1, .8, .9, 1] }, focusDate: scenarioDates[0], variant: 'workbench', presentation: 'editorial' } })
+    const button = wrapper.findAll('button').find(item => item.text() === '历史情景')!
+    await button.trigger('click')
+    expect(wrapper.emitted('fullRange')).toHaveLength(1)
+    await wrapper.get('[aria-label="2024 微盘流动性冲击，完整覆盖"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[aria-label="区间分析结果"]').text()).toContain('-10.00%')
+    expect(wrapper.get('[aria-label="区间分析结果"]').text()).toContain('-20.00%')
+  })
   it('toggles comparison curves independently while preserving the displayed range', async () => {
     const mock = createChart(dates)
     chartApi.init.mockReturnValue(mock.chart)

@@ -328,6 +328,7 @@ function resolveCellPresentation(column: DataTableColumn, value: TableValue, row
               :style="columnStyle(column)"
               :data-label="column.label"
             >
+              <slot name="cell" :column="column" :row="row" :value="row[column.key]">
               <span
                 v-if="resolveCellPresentation(column, row[column.key], row).badgeClass"
                 class="trade-tag"
@@ -336,6 +337,7 @@ function resolveCellPresentation(column: DataTableColumn, value: TableValue, row
                 {{ formatCell(row[column.key]) }}
               </span>
               <span v-else>{{ formatCell(row[column.key]) }}</span>
+              </slot>
             </td>
           </tr>
         </tbody>

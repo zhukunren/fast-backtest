@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UserFacingMessage from './UserFacingMessage.vue'
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { Play, X } from '@lucide/vue'
 
@@ -43,7 +44,7 @@ function keydown(event: KeyboardEvent) {
       <form ref="panel" class="backtest-dialog" role="dialog" aria-modal="true" aria-labelledby="detail-run-title" @submit.prevent="submit" @keydown="keydown">
         <header class="backtest-dialog-head"><div><p>回测区间</p><h2 id="detail-run-title">回测 {{ title }}</h2><span>日期留空时使用策略配置区间。</span></div><button type="button" aria-label="关闭回测窗口" :disabled="pending" @click="emit('close')"><X :size="18" /></button></header>
         <div class="backtest-dialog-fields"><label><span>起始日期</span><input ref="first" v-model="startDate" type="date" :disabled="pending" /></label><label><span>截止日期</span><input v-model="endDate" type="date" :disabled="pending" /></label></div>
-        <p v-if="validation || error" class="backtest-dialog-error" role="alert">{{ validation || error }}</p>
+        <p v-if="validation || error" class="backtest-dialog-error" role="alert"><UserFacingMessage :message="validation || error || ''" fallback="回测提交失败，请重试；若仍失败，请联系维护人员。" /></p>
         <footer class="backtest-dialog-actions"><button class="dialog-secondary" type="button" :disabled="pending" @click="emit('close')">取消</button><button class="dialog-primary" type="submit" :disabled="pending"><Play :size="14" />{{ pending ? '提交中…' : '开始回测' }}</button></footer>
       </form>
     </div>

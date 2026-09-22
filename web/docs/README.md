@@ -8,7 +8,9 @@
 - `web/docs/WORKFLOW_RULES.md` - Web 子系统修改规则。
 - Web 策略库按当前 generation 展示历史回测结果；源码或配置变化不会单独使结果过期，策略对比只要求回测起止区间一致。
 - `mark_to_market` 窗口末只生成估值；Web cache generation 始终从当前 `RunResult` 生成，已有 generation
-  仅通过管理命令审计或回切。
+  可在详情页只读比较；只有管理命令执行审计或回切，查看历史不会修改 current。
+- 净值历史情景、双版本回测比较及个股 K 线成交抽屉的使用和 API 见 `web/README.md`；成交穿透绑定
+  表格的 generation，行情明确使用当前本地 Panel，不宣称历史行情版本一致。
 - `web/shared/`、`web/domains/factors/` 与 `web/frontend/src/app/` 已由 `server.py` 提供策略/因子只读双工作区；
   因子 evaluate、管理和交易执行仍未开放。M5 是静态股票池下的 definition-only Diagnostic 示例，边界见
   `web/README.md`。

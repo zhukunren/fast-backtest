@@ -24,7 +24,7 @@ const ruleCount = computed(() => context.investorConditionSections.reduce((total
       <section v-if="context.investorIndicators.length" class="strategy-indicator-section" aria-labelledby="strategy-indicators-title">
         <header class="strategy-indicator-head"><div><h3 id="strategy-indicators-title">指标说明</h3><p>展开查看计算方式、参数与规则中的作用。</p></div><span class="strategy-indicator-count">{{ context.investorIndicators.length }} 项</span></header>
         <div class="strategy-indicator-grid">
-          <details v-for="(indicator, index) in context.investorIndicators" :key="indicator.name" class="strategy-indicator-card" :open="index === 0">
+          <details v-for="(indicator, index) in context.investorIndicators" :key="indicator.name" class="strategy-indicator-card">
             <summary><span class="indicator-order">{{ String(index + 1).padStart(2, '0') }}</span><div><h4>{{ indicator.name }}</h4><p v-if="indicator.purpose">{{ indicator.purpose }}</p></div><ChevronDown :size="15" /></summary>
             <div class="indicator-reading-body">
               <dl class="strategy-indicator-facts">

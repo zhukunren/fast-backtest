@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { CircleCheck, Clock3, Layers3, ScanLine } from '@lucide/vue'
-
 defineProps<{
   total: number
   valid: number
@@ -13,22 +11,23 @@ defineProps<{
 </script>
 
 <template>
-  <section class="catalog-overview" aria-label="策略目录概况" :aria-busy="loading">
-    <div class="catalog-overview-item">
-      <span class="catalog-overview-icon"><Layers3 :size="18" aria-hidden="true" /></span>
-      <div><span class="catalog-overview-label">全部策略</span><strong>{{ loading || unavailable ? '—' : total }}<small v-if="!loading && !unavailable">份</small></strong><p>持续积累的研究档案</p></div>
-    </div>
-    <div class="catalog-overview-item is-ready">
-      <span class="catalog-overview-icon"><CircleCheck :size="18" aria-hidden="true" /></span>
-      <div><span class="catalog-overview-label">可用回测结果</span><strong>{{ loading || unavailable ? '—' : valid }}<small v-if="!loading && !unavailable">份</small></strong><p>查看表现与交易证据</p></div>
-    </div>
-    <div class="catalog-overview-item" :class="{ 'needs-attention': !unavailable && attention > 0 }">
-      <span class="catalog-overview-icon"><ScanLine :size="18" aria-hidden="true" /></span>
-      <div><span class="catalog-overview-label">待回测策略</span><strong>{{ loading || unavailable ? '—' : idle }}<small v-if="!loading && !unavailable">份</small></strong><p>{{ loading ? '正在同步目录…' : unavailable ? '目录暂不可用' : attention ? `另有 ${attention} 份结果需关注` : '从策略规则开始探索' }}</p></div>
-    </div>
-    <div class="catalog-overview-item is-update">
-      <span class="catalog-overview-icon"><Clock3 :size="18" aria-hidden="true" /></span>
-      <div><span class="catalog-overview-label">最近回测</span><strong>{{ loading || unavailable ? '—' : latestUpdate }}</strong><p>目录中最近的结果记录</p></div>
-    </div>
+  <section class="catalog-overview-summary" aria-label="策略目录概况" :aria-busy="loading">
+    <span v-if="loading">正在同步策略目录…</span>
+    <span v-else-if="unavailable">目录暂不可用，请重试加载。</span>
+    <template v-else>
+      <span>共 <strong>{{ total }}</strong> 个策略</span>
+      <span><strong>{{ valid }}</strong> 个有回测结果</span>
+      <span v-if="idle">{{ idle }} 个待回测</span>
+      <span v-if="attention" class="needs-attention">{{ attention }} 个结果需关注</span>
+      <span class="catalog-last-update">最近回测：{{ latestUpdate }}</span>
+    </template>
   </section>
 </template>
+
+<style scoped>
+.catalog-overview-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; margin: 0 0 20px; padding: 12px 0; border-block: 1px solid var(--ui-border-subtle); color: var(--ui-text-muted); font-size: 12px; line-height: 1.7; }
+strong { color: var(--ui-text); font-weight: 600; }
+.needs-attention { color: var(--ui-warning); }
+.catalog-last-update { margin-left: auto; color: var(--ui-text-faint); }
+@media (max-width: 600px) { .catalog-last-update { flex-basis: 100%; margin-left: 0; } }
+</style>

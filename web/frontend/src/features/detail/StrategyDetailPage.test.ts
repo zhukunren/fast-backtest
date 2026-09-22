@@ -187,6 +187,7 @@ function mountPage() {
     global: {
       stubs: {
         BacktestPeriodDialog: false,
+        UserFacingMessage: false,
         teleport: true,
         NetValueChartPanel: true,
         DrawdownChartPanel: true,
@@ -697,7 +698,40 @@ describe('StrategyDetailPage', () => {
     await wrapper.get('.research-main-tab[href="#performance"]').trigger('click')
     await flushPromises()
 
+    expect(wrapper.find('drawdown-chart-panel-stub').exists()).toBe(false)
+    await wrapper.get('#performance-distribution .collapsible-panel-trigger').trigger('click')
+    await flushPromises()
     expect(wrapper.find('drawdown-chart-panel-stub').attributes('baseline-value')).toBe('1')
+    wrapper.unmount()
+  })
+
+  it('restores a deep link to its folded panel and provides a keyboard return point', async () => {
+    window.history.replaceState({}, '', '/strategies/alpha#performance/distribution')
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.get('.detail-location-bar').text()).toContain('研究诊断')
+    expect(wrapper.get('#performance-distribution .collapsible-panel-trigger').attributes('aria-expanded')).toBe('true')
+    expect(wrapper.get('#repository-tab-control-performance').attributes('tabindex')).toBe('0')
+    expect(wrapper.findAll('.repository-tab-panel').filter(panel => panel.isVisible())).toHaveLength(1)
+    await wrapper.get('#repository-tab-control-performance').trigger('keydown', { key: 'Home' })
+    await flushPromises()
+    expect(wrapper.get('#repository-tab-control-overview').attributes('aria-selected')).toBe('true')
+    expect(document.activeElement?.id).toBe('repository-tab-control-overview')
+    await wrapper.get('.detail-location-bar button').trigger('click')
+    expect(document.activeElement?.id).toBe('repository-tab-control-overview')
+    wrapper.unmount()
+  })
+
+  it('shows a useful failure message while keeping raw integrity errors behind a disclosure', async () => {
+    const message = 'manifest sha256 mismatch: v1-schema-v2/artifact_generations/'
+    libraryApi.fetchLibraryDetail.mockResolvedValueOnce({ ...detail, status: 'failed', error: message })
+    const wrapper = mountPage()
+    await flushPromises()
+    const alert = wrapper.get('.strategy-failure-alert')
+    expect(alert.text()).toContain('这次回测未生成可用结果')
+    expect(alert.text()).not.toContain('manifest')
+    await alert.get('button').trigger('click')
+    expect(alert.text()).toContain(message)
     wrapper.unmount()
   })
 
@@ -706,7 +740,7 @@ describe('StrategyDetailPage', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    expect(wrapper.get('[role="alert"]').text()).toContain('未找到该策略的缓存详情')
+    expect(wrapper.get('[role="alert"]').text()).toContain('暂时无法读取策略详情')
     expect(libraryApi.fetchLibraryTradeRecords).not.toHaveBeenCalled()
 
     await wrapper.findAll('button').find(button => button.text().includes('重新加载'))!.trigger('click')

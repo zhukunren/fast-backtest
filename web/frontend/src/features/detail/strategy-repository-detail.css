@@ -343,3 +343,32 @@
 .repository-detail .plot-selection-stats { position: absolute; z-index: 9; margin: 0; }
 .repository-detail .plot-selection-stats.is-docked { position: static; width: 100%; margin: 12px 0 0; }
 .repository-detail .plot-selection-stats.is-fullscreen-docked { position: absolute; left: 16px; right: 16px; bottom: 12px; width: auto; max-height: 34vh; overflow-y: auto; margin: 0; }
+
+/* Keep the current section and a return point visible during long research reads. */
+.repository-detail-navigation { position: sticky; top: 0; z-index: 24; background: var(--ui-surface); }
+.detail-location-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 24px; border: 1px solid var(--ui-border); border-top: 0; background: var(--ui-surface); font-size: 12px; color: var(--ui-text-muted); }
+.detail-location-bar > span { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.detail-location-bar strong { font-weight: 500; color: var(--ui-text); }
+.detail-location-bar button { flex: none; min-height: 30px; border: 0; background: transparent; color: var(--ui-primary); font: inherit; cursor: pointer; }
+.repository-detail :is(.repository-tab-panel, .detail-subsection-anchor) { scroll-margin-top: 120px; }
+.repository-detail .repository-detail-tabs a:focus-visible { outline: 2px solid var(--ui-primary); outline-offset: -2px; }
+.repository-detail .performance-secondary-grid { margin: 0; }
+@media (max-width: 600px) {
+  .detail-location-bar { padding: 6px 16px; }
+  .detail-location-bar > span > span { display: none; }
+}
+
+/* Visual acceptance: keep all six destinations visible on narrow screens. */
+.repository-detail .overview-risk-panel .risk-fact-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.repository-detail .overview-risk-panel .research-panel-body { gap: 8px; }
+.repository-detail .overview-risk-panel .risk-score-row { padding-bottom: 12px; }
+.repository-detail .overview-risk-panel .risk-fact-grid { padding-bottom: 12px; }
+@media (max-width: 600px) {
+  .repository-detail .repository-detail-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 10px; padding: 0 12px; overflow: visible; }
+  .repository-detail .repository-detail-tabs a { justify-content: center; min-height: 40px; padding: 8px 0; font-size: 12px; }
+  .repository-detail :is(.repository-tab-panel, .detail-subsection-anchor) { scroll-margin-top: 160px; }
+  .repository-detail .overview-risk-panel .risk-fact-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 740px) {
+  .repository-detail .holdings-toolbar { flex: 0 1 auto; }
+}

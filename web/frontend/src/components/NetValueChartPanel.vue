@@ -29,6 +29,7 @@ import {
 } from '../utils/chart'
 import { isDarkMode } from '../stores/themeStore'
 import ChartIntervalPanel from './ChartIntervalPanel.vue'
+import HistoricalScenarioPanel from './HistoricalScenarioPanel.vue'
 import ChartSelectionStats from './ChartSelectionStats.vue'
 import { buildNavSelectionStats } from '../utils/navSelection'
 
@@ -91,7 +92,20 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   focusDate: [date: string]
+  fullRange: []
 }>()
+
+const showScenarios = ref(false)
+function toggleScenarios() {
+  showScenarios.value = !showScenarios.value
+  if (showScenarios.value) emit('fullRange')
+}
+function selectScenario(range: IndexRange) {
+  selectAnalysisRange(range, false)
+  showScenarios.value = false
+  showIntervalEditor.value = true
+  zoomToAnalysisRange()
+}
 
 const chartWrapRef = ref<HTMLDivElement | null>(null)
 const chartRef = ref<HTMLDivElement | null>(null)
@@ -1717,6 +1731,7 @@ function attachSelectionHandlers() {
             <button type="button" :aria-pressed="interactionMode === 'inspect'" @click="interactionMode = 'inspect'"><MousePointer2 :size="14" aria-hidden="true" />十字光标</button>
             <button type="button" :aria-pressed="interactionMode === 'select'" @click="interactionMode = 'select'"><ScanLine :size="14" aria-hidden="true" />框选统计</button>
             <button type="button" :aria-pressed="showIntervalEditor" @click="showIntervalEditor = !showIntervalEditor"><CalendarRange :size="14" aria-hidden="true" />日期范围</button>
+            <button type="button" :aria-expanded="showScenarios" @click="toggleScenarios"><CalendarRange :size="14" aria-hidden="true" />历史情景</button>
           </div>
           <div class="chart-view-tools" role="group" aria-label="净值图表视图">
             <button class="toolbar-btn log-scale-toggle" type="button" :aria-pressed="isLogScale" title="切换普通/对数坐标" @click="toggleLogScale">{{ isLogScale ? '对数坐标' : '线性坐标' }}</button>
@@ -1821,6 +1836,7 @@ function attachSelectionHandlers() {
     </Teleport>
 
     <Teleport :to="chartWrapRef || 'body'" :disabled="!isFullscreen">
+      <HistoricalScenarioPanel v-if="presentation === 'editorial' && showScenarios && hasChartData" :class="{ 'is-fullscreen-scenarios': isFullscreen }" :dates="chartData.dates" @select="selectScenario" @close="showScenarios = false" />
       <ChartIntervalPanel v-if="presentation === 'editorial' && showIntervalEditor && hasChartData"
         :class="{ 'is-fullscreen-analysis': isFullscreen }"
         :dates="chartData.dates" :values="chartData.values" :range="analysisRange" :status="analysisStatus"
