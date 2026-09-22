@@ -160,17 +160,12 @@ describe('StrategyLibraryPage catalog workflow', () => {
     wrapper.unmount()
   })
 
-  it('loads the research aside only on request and keeps comparison focused on selected strategies', async () => {
+  it('shows the research focus beside the index and keeps comparison focused on selected strategies', async () => {
     const wrapper = mountPage()
     await flushPromises()
-    expect(wrapper.find('.repository-research-aside').exists()).toBe(false)
-    expect(libraryApi.fetchLibraryNetValue).not.toHaveBeenCalled()
-    await wrapper.get('.catalog-aside-toggle').trigger('click')
-    await flushPromises()
     expect(wrapper.find('.repository-research-aside').exists()).toBe(true)
-    expect(wrapper.get('.catalog-aside-toggle').attributes('aria-expanded')).toBe('true')
-    await wrapper.get('.catalog-aside-toggle').trigger('click')
-    expect(wrapper.find('.repository-research-aside').exists()).toBe(false)
+    expect(wrapper.get('.repository-catalog-layout').classes()).not.toContain('is-focused')
+    expect(libraryApi.fetchLibraryNetValue).toHaveBeenCalled()
 
     await wrapper.get('input[aria-label="加入对比 Alpha 动量"]').setValue(true)
     expect(wrapper.get('.compare-toolbar').text()).not.toContain('回测全部')
@@ -187,7 +182,7 @@ describe('StrategyLibraryPage catalog workflow', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    await wrapper.findAll('button').find(button => button.text() === '全部指标')!.trigger('click')
+    await wrapper.findAll('button').find(button => button.text() === '指标表')!.trigger('click')
     const sortButton = wrapper.findAll('.strategy-table-head button').find(button => button.text() === '累计收益')!
     await sortButton.trigger('click')
     expect(window.location.search).toContain('sort=return_desc')

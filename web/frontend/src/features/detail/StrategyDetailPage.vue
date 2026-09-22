@@ -85,8 +85,8 @@ interface DetailSubsectionNavItem {
 
 const DETAIL_SECTIONS: ReadonlyArray<DetailSectionNavItem> = [
   { id: 'overview', label: '绩效表现', note: '净值与最新账户' },
-  { id: 'review', label: '持仓复盘', note: '信号与个股贡献' },
-  { id: 'holdings', label: '持仓快照', note: '历史账户与仓位' },
+  { id: 'review', label: '交易复盘', note: '信号与个股贡献' },
+  { id: 'holdings', label: '持仓与仓位', note: '当前账户与历史快照' },
   { id: 'details', label: '交易账本', note: '逐笔成交与订单' },
   { id: 'rules', label: '策略规则', note: '买入、卖出与指标' },
   { id: 'performance', label: '研究诊断', note: '风险、分布与归因' },
@@ -101,7 +101,7 @@ const DETAIL_SUBSECTIONS: ReadonlyArray<DetailSubsectionNavItem> = [
   { id: 'holdings/history', sectionId: 'holdings', label: '历史持仓', anchorId: 'holdings-history', expandPanels: ['holdingHistory'] },
   { id: 'holdings/heatmap', sectionId: 'holdings', label: '持仓热力', anchorId: 'holdings-heatmap', expandPanels: ['holdingsHeatmap'] },
   { id: 'review/signals', sectionId: 'review', label: '最近信号', anchorId: 'review-signals' },
-  { id: 'review/holdings', sectionId: 'review', label: '持仓复盘', anchorId: 'review-holdings' },
+  { id: 'review/holdings', sectionId: 'review', label: '持仓贡献', anchorId: 'review-holdings' },
   { id: 'review/stocks', sectionId: 'review', label: '个股复盘', anchorId: 'review-stocks', expandPanels: ['reviewStocks'] },
   { id: 'details/summary', sectionId: 'details', label: '账单摘要', anchorId: 'details-summary' },
   { id: 'details/executions', sectionId: 'details', label: '逐笔成交', anchorId: 'details-executions', expandPanels: ['executionRecords'] },
@@ -616,11 +616,13 @@ watch(() => props.name, () => { stockSelection.value = null })
         <div class="repository-title-line">
           <div><p class="strategy-identity-overline">策略库 / 研究档案</p><h1 id="strategy-detail-title">{{ dataState.pageTitle.value }}</h1></div>
           <div class="research-topbar-actions">
-            <details class="repository-result-information"><summary><Fingerprint :size="14" />结果信息</summary><dl><div v-for="item in resultInformation" :key="item.label"><dt>{{ item.label }}</dt><dd>{{ item.value }}</dd></div></dl></details>
-            <a v-if="!definitionOnly" class="secondary-btn command-download" :href="dataState.strategyReportUrl.value" target="_blank" rel="noreferrer" aria-label="查看报告（新窗口）"><ReceiptText :size="14" />策略报告</a>
-            <button class="secondary-btn detail-compare-button" :aria-pressed="inComparison" :disabled="!inComparison && comparisonNames.length >= 4" @click="toggleComparison(props.name)"><GitCompareArrows :size="14" />{{ inComparison ? '移出对比' : '加入对比' }}</button>
+            <a v-if="!definitionOnly" class="primary-btn command-download" :href="dataState.strategyReportUrl.value" target="_blank" rel="noreferrer" aria-label="查看报告（新窗口）"><ReceiptText :size="14" />策略报告</a>
             <button class="secondary-btn rerun-command" type="button" aria-label="设置回测区间" :disabled="backtestActionPending" @click="openRunDialog"><RefreshCw v-if="backtestActionPending" :size="14" class="is-spinning" /><Play v-else :size="13" />{{ rerunButtonText }}</button>
-            <button class="secondary-btn icon-btn command-refresh" aria-label="刷新数据" title="刷新数据" @click="handlePageLoad"><RefreshCw :size="14" /></button>
+            <span class="research-topbar-secondary" aria-label="其他操作">
+              <details class="repository-result-information"><summary><Fingerprint :size="14" />结果信息</summary><dl><div v-for="item in resultInformation" :key="item.label"><dt>{{ item.label }}</dt><dd>{{ item.value }}</dd></div></dl></details>
+              <button class="secondary-btn detail-compare-button" :aria-pressed="inComparison" :disabled="!inComparison && comparisonNames.length >= 4" @click="toggleComparison(props.name)"><GitCompareArrows :size="14" />{{ inComparison ? '移出对比' : '加入对比' }}</button>
+              <button class="secondary-btn icon-btn command-refresh" aria-label="刷新数据" title="刷新数据" @click="handlePageLoad"><RefreshCw :size="14" /></button>
+            </span>
           </div>
         </div>
         <div class="strategy-identity-meta">

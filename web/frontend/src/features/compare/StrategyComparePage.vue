@@ -136,6 +136,50 @@ const selectedEvaluationWindow = computed(() => {
   const windows = selectedEntries.value.map(formatEvaluationWindow).filter(Boolean)
   return new Set(windows).size === 1 ? windows[0] : ''
 })
+interface CompareConclusionItem {
+  label: string
+  title: string
+  value: string
+  detail: string
+}
+
+const compareQuickConclusion = computed<{ items: CompareConclusionItem[]; sentence: string }>(() => {
+  const entries = selectedEntries.value
+  const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
+  const highestReturn = entries.filter(item => finite(item.cum_return)).sort((left, right) => Number(right.cum_return) - Number(left.cum_return))[0]
+  const lowestDrawdown = entries.filter(item => finite(item.max_drawdown)).sort((left, right) => Math.abs(Number(left.max_drawdown)) - Math.abs(Number(right.max_drawdown)))[0]
+  const riskMetric = entries.some(item => finite(item.calmar)) ? 'calmar' : 'sharpe'
+  const bestRiskAdjusted = entries.filter(item => finite(item[riskMetric])).sort((left, right) => Number(right[riskMetric]) - Number(left[riskMetric]))[0]
+  const items: CompareConclusionItem[] = []
+  if (highestReturn) {
+    items.push({
+      label: '累计收益最高',
+      title: highestReturn.title || highestReturn.name,
+      value: formatPercent(highestReturn.cum_return),
+      detail: '按当前共同评估区间',
+    })
+  }
+  if (lowestDrawdown) {
+    items.push({
+      label: '最大回撤最小',
+      title: lowestDrawdown.title || lowestDrawdown.name,
+      value: formatDrawdown(lowestDrawdown.max_drawdown),
+      detail: '回撤绝对值较低',
+    })
+  }
+  if (bestRiskAdjusted) {
+    items.push({
+      label: riskMetric === 'calmar' ? 'Calmar 最优' : 'Sharpe 最优',
+      title: bestRiskAdjusted.title || bestRiskAdjusted.name,
+      value: formatNumber(bestRiskAdjusted[riskMetric], 2),
+      detail: riskMetric === 'calmar' ? '收益与回撤的综合参考' : '收益与波动的综合参考',
+    })
+  }
+  const sentence = items.length
+    ? `先看这 ${items.length} 项结果，再进入曲线和明细分析。`
+    : '当前指标不足以生成摘要，请直接查看下方对比数据。'
+  return { items, sentence }
+})
 const compareSectionLinks = [
   { id: 'compare-score', label: '评分' },
   { id: 'compare-curves', label: '净值曲线' },
@@ -591,6 +635,26 @@ function formatNumber(value?: number | null, digits = 2): string {
         <span v-if="evaluationComparison.windowText || selectedEvaluationWindow">
           共同评估区间：{{ evaluationComparison.windowText || selectedEvaluationWindow }}
         </span>
+      </section>
+
+      <section v-if="compareQuickConclusion.items.length" class="compare-conclusion" aria-label="对比结论">
+        <header class="compare-conclusion-head">
+          <div>
+            <h2>先看结论</h2>
+            <p>{{ compareQuickConclusion.sentence }}</p>
+          </div>
+          <span>{{ selectedEntries.length }} 个策略 · {{ selectedEvaluationWindow || '区间待确认' }}</span>
+        </header>
+        <dl class="compare-conclusion-grid">
+          <div v-for="item in compareQuickConclusion.items" :key="item.label">
+            <dt>{{ item.label }}</dt>
+            <dd>
+              <strong>{{ item.title }}</strong>
+              <span>{{ item.value }}</span>
+              <small>{{ item.detail }}</small>
+            </dd>
+          </div>
+        </dl>
       </section>
 
       <nav class="compare-section-nav" aria-label="对比分析导航">

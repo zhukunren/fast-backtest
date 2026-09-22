@@ -14,7 +14,8 @@
 .repository-title-line{display:flex;justify-content:space-between;align-items:flex-start;gap:22px}
 .repository-detail .strategy-identity-overline{font-size:11px;color:var(--ui-text-faint);margin:0 0 11px}
 .repository-detail #strategy-detail-title{color:var(--reading-ink);font-size:30px;line-height:1.5;font-weight:650;margin:0}
-.repository-detail .research-topbar-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding-top:2px}
+.repository-detail .research-topbar-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;padding-top:2px}
+.repository-detail .research-topbar-secondary{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding-left:8px;border-left:1px solid var(--ui-border-subtle)}
 .repository-detail .research-topbar-actions .icon-btn{width:30px;padding:0;background:transparent;border-color:transparent}
 .repository-detail .strategy-identity-meta{display:flex;flex-wrap:wrap;gap:8px 13px;align-items:center;margin:10px 0 0;padding:0;border:0;background:transparent}
 .repository-detail .strategy-identity-meta :is(span,code){color:var(--ui-text-faint);font-size:11px;font-weight:400}
@@ -182,7 +183,7 @@
   .repository-detail .chart-editorial>.detail-chart-wrap{grid-column:1}
 }
 @media(max-width:1100px){
-  .repository-title-line{flex-wrap:wrap;gap:14px}.repository-detail .research-topbar-actions{padding:0}
+  .repository-title-line{flex-wrap:wrap;gap:14px}.repository-detail .research-topbar-actions{width:100%;flex-basis:100%;justify-content:flex-start;padding:0}.repository-detail .research-topbar-secondary{border-left:0;padding-left:0}
   .repository-detail .dashboard-metrics{grid-template-columns:repeat(3,minmax(0,1fr));gap:23px 0}
   .repository-detail .dashboard-metric:nth-child(3){border-right:0}.repository-detail .dashboard-metric:nth-child(4){padding-left:0}
   .repository-detail .strategy-indicator-facts{grid-template-columns:minmax(0,1fr);gap:16px}

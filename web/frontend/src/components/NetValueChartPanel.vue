@@ -240,6 +240,19 @@ const chartPalette = computed(() => props.variant === 'workbench'
       drawdown: '#0f766e',
       drawdownArea: 'rgba(15, 118, 110, 0.16)',
     })
+const chartTooltipPalette = computed(() => isDarkMode.value
+  ? {
+      backgroundColor: 'rgba(25, 41, 55, 0.96)',
+      borderColor: 'rgba(148, 163, 184, 0.36)',
+      textColor: '#e6f0f7',
+      shadow: '0 8px 24px rgba(0, 0, 0, 0.28)',
+    }
+  : {
+      backgroundColor: '#ffffff',
+      borderColor: '#c8d9e5',
+      textColor: '#24415c',
+      shadow: '0 8px 24px rgba(35, 74, 103, 0.14)',
+    })
 const chartNote = computed(() => {
   if (!hasChartData.value) return '当前策略还没有可展示的净值曲线。'
   const parts = ['十字光标会同步每日持仓焦点。']
@@ -535,10 +548,11 @@ function buildOption(): EChartsOption {
       trigger: 'axis',
       triggerOn: 'none',
       alwaysShowContent: false,
-      backgroundColor: 'rgba(15, 23, 42, 0.88)',
-      borderColor: 'rgba(148, 163, 184, 0.24)',
+      backgroundColor: chartTooltipPalette.value.backgroundColor,
+      borderColor: chartTooltipPalette.value.borderColor,
       borderWidth: 1,
-      textStyle: { color: '#e2e8f0' },
+      textStyle: { color: chartTooltipPalette.value.textColor },
+      extraCssText: `border-radius: 4px; box-shadow: ${chartTooltipPalette.value.shadow};`,
       axisPointer: { type: 'none' },
       formatter: isWorkbench ? formatWorkbenchTooltip : undefined,
       valueFormatter: (value: unknown) => {

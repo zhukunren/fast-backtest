@@ -29,7 +29,6 @@ const CATALOG_SCROLL_KEY = 'strategy-library:scroll-position'
 const loading = ref(true)
 const compactRows = ref(false)
 const filtersExpanded = ref(false)
-const researchAsideExpanded = ref(false)
 const sortableColumns: { label: string; mode: CatalogSortMode }[] = [
   { label: '累计收益', mode: 'return_desc' },
   { label: '年化收益', mode: 'ann_return_desc' },
@@ -535,8 +534,8 @@ onBeforeUnmount(() => {
         <button class="repository-reset" type="button" @click="resetFilters">清除筛选</button>
       </div>
     </section>
-    <div class="repository-index-tools"><span class="catalog-result-count"><span class="catalog-section-marker"></span>{{ countText }}</span><div><button v-if="indexView" class="catalog-aside-toggle" type="button" :aria-expanded="researchAsideExpanded" aria-controls="catalog-research-aside" @click="researchAsideExpanded = !researchAsideExpanded">{{ researchAsideExpanded ? '收起研究聚焦' : '展开研究聚焦' }}<ChevronDown :size="14" aria-hidden="true" /></button><div class="repository-view-control" role="group" aria-label="目录展示方式"><button :aria-pressed="indexView" @click="indexView = true"><List :size="14" aria-hidden="true" />策略索引</button><button :aria-pressed="!indexView" @click="indexView = false"><Rows3 :size="14" aria-hidden="true" />全部指标</button></div><div v-if="!indexView" class="catalog-density-control" role="group" aria-label="列表密度"><button title="舒适视图" aria-label="舒适视图" :aria-pressed="!compactRows" @click="compactRows = false"><Rows3 :size="15" /></button><button title="紧凑视图" aria-label="紧凑视图" :aria-pressed="compactRows" @click="compactRows = true"><List :size="15" /></button></div></div></div>
-    <div class="repository-catalog-layout" :class="{ 'is-focused': !researchAsideExpanded }">
+    <div class="repository-index-tools"><span class="catalog-result-count"><span class="catalog-section-marker"></span>{{ countText }}</span><div><div class="repository-view-control" role="group" aria-label="目录展示方式"><button :aria-pressed="indexView" @click="indexView = true"><List :size="14" aria-hidden="true" />策略索引</button><button :aria-pressed="!indexView" @click="indexView = false"><Rows3 :size="14" aria-hidden="true" />指标表</button></div><div v-if="!indexView" class="catalog-density-control" role="group" aria-label="列表密度"><button title="舒适视图" aria-label="舒适视图" :aria-pressed="!compactRows" @click="compactRows = false"><Rows3 :size="15" /></button><button title="紧凑视图" aria-label="紧凑视图" :aria-pressed="compactRows" @click="compactRows = true"><List :size="15" /></button></div></div></div>
+    <div class="repository-catalog-layout">
       <div class="repository-catalog-content">
         <div v-if="loading" class="repository-index-loading" aria-label="正在加载策略"><div v-for="index in 5" :key="index" class="skeleton-row"><span></span><span></span><span></span></div></div>
         <div v-else-if="error" class="catalog-state catalog-state-error" role="alert"><strong>策略目录加载失败</strong><p><UserFacingMessage :message="error" /></p><button @click="loadCatalog">重新加载</button></div>
@@ -585,7 +584,7 @@ onBeforeUnmount(() => {
         <footer v-if="!loading && !error && filteredItems.length" class="repository-pagination"><span>显示 {{ (page - 1) * pageSize + 1 }}–{{ Math.min(page * pageSize, filteredItems.length) }} / {{ filteredItems.length }}</span><div><select v-model.number="pageSize" aria-label="每页条数" @change="page = 1"><option :value="8">8 条 / 页</option><option :value="16">16 条 / 页</option><option :value="32">32 条 / 页</option></select><button :disabled="page <= 1" aria-label="上一页" @click="page--"><ChevronLeft :size="15" /></button><button v-for="number in pageCount" :key="number" :aria-current="number === page ? 'page' : undefined" :aria-label="'第 ' + number + ' 页'" @click="page = number">{{ number }}</button><button :disabled="page >= pageCount" aria-label="下一页" @click="page++"><ChevronRight :size="15" /></button></div></footer>
         <div v-if="hasEvaluationSummary" class="catalog-evaluation-notice" :class="'is-' + catalogEvaluation.status"><CheckCheck v-if="catalogEvaluation.status === 'comparable'" :size="15" /><span>{{ catalogEvaluation.label }} · {{ catalogEvaluation.windowText || catalogEvaluation.detail }}</span></div>
       </div>
-      <div v-if="indexView" v-show="researchAsideExpanded" id="catalog-research-aside"><StrategyResearchAside v-if="researchAsideExpanded" :strategies="featuredStrategies" :styles="styleOptions" :style-filter="styleFilter" :loading="loading" @style="styleFilter = $event" @open-detail="recordCatalogScroll" /></div>
+      <StrategyResearchAside v-if="indexView" :strategies="featuredStrategies" :styles="styleOptions" :style-filter="styleFilter" :loading="loading" @style="styleFilter = $event" @open-detail="recordCatalogScroll" />
     </div>
     <CompareToolbar v-if="selectedCompareItems.length" :items="selectedCompareItems" :status-text="compareStatusText" :backtest-status-text="compareBacktestStatusText" :can-open-compare="canOpenCompare" :can-run-selected="canRunSelected" @remove="removeCompareItem" @clear="clearCompareSelection" @open-compare="openComparePage" @run-selected="openBacktestDialog(selectedCompareItems)" />
     <Teleport to="body">

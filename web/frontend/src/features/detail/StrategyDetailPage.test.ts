@@ -448,8 +448,8 @@ describe('StrategyDetailPage', () => {
     const navigationLabels = wrapper.findAll('.repository-detail-tabs .research-main-tab').map(item => item.text())
     expect(navigationLabels).toEqual([
       '绩效表现',
-      '持仓复盘',
-      '持仓快照',
+      '交易复盘',
+      '持仓与仓位',
       '交易账本',
       '策略规则',
       '研究诊断',

@@ -134,6 +134,9 @@ describe('StrategyComparePage', () => {
 
     expect(wrapper.find('.loading-state').exists()).toBe(false)
     expect(wrapper.get('h1').text()).toBe('净值与超额对比')
+    expect(wrapper.get('.compare-conclusion').text()).toContain('先看结论')
+    expect(wrapper.get('.compare-conclusion').text()).toContain('累计收益最高')
+    expect(wrapper.get('.compare-conclusion').text()).toContain('Alpha 动量')
     expect(wrapper.findAll('.compare-summary-card')).toHaveLength(2)
     expect(wrapper.text()).toContain('Alpha 动量')
     expect(wrapper.text()).toContain('20.00%')

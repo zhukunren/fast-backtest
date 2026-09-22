@@ -63,6 +63,10 @@ type NetValueOption = {
   legend?: { data: string[] }
   tooltip: {
     triggerOn: string
+    backgroundColor: string
+    borderColor: string
+    textStyle: { color: string }
+    extraCssText: string
     formatter?: (params: unknown) => string
     valueFormatter: (value: unknown) => string
     position: (
@@ -270,6 +274,10 @@ describe('NetValueChartPanel', () => {
     expect(mock.chart.dispatchAction).toHaveBeenCalledWith({ type: 'hideTip' })
 
     expect(option.tooltip.triggerOn).toBe('none')
+    expect(option.tooltip.backgroundColor).toBe('#ffffff')
+    expect(option.tooltip.borderColor).toBe('#c8d9e5')
+    expect(option.tooltip.textStyle.color).toBe('#24415c')
+    expect(option.tooltip.extraCssText).toContain('border-radius: 4px')
     expect(option.tooltip.valueFormatter(1.23456)).toBe('1.2346')
     expect(option.tooltip.valueFormatter('invalid')).toBe('-')
     expect(option.tooltip.position([790, 10], null, null, null, { contentSize: [200, 100], viewSize: [800, 500] })).toEqual([588, 12])
