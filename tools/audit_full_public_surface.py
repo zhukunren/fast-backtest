@@ -15,6 +15,10 @@ REQUIRED_FILES = (
     "README_CN.md",
     "LICENSE",
     "requirements.txt",
+    "quant_runtime/__init__.py",
+    "factor_runtime/__init__.py",
+    "factor_library/__init__.py",
+    "factor_library/generated/__init__.py",
     "config/config.example.ini",
     "config/config.ini",
     "main.py",
@@ -160,6 +164,11 @@ def _is_forbidden(relative: str) -> bool:
         return True
     if relative == "config/config.local.ini":
         return True
+    if relative.startswith("factor_library/"):
+        return relative not in {
+            "factor_library/__init__.py",
+            "factor_library/generated/__init__.py",
+        }
     if relative.startswith("web/strategy_library/"):
         allowed = {
             "web/strategy_library/public_offline_smoke/config.ini",

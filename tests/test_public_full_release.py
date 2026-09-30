@@ -37,6 +37,10 @@ def test_full_public_include_policy_excludes_private_boundaries() -> None:
     assert public_export._include("factor_library/__init__.py")
     assert public_export._include("factor_library/generated/__init__.py")
     assert not public_export._include("factor_library/generated/private_factor.py")
+    assert public_audit._is_forbidden("factor_library/generated/private_factor.py")
+    assert public_audit._is_forbidden("factor_library/generated/private_factor.config.ini")
+    assert not public_audit._is_forbidden("factor_library/__init__.py")
+    assert not public_audit._is_forbidden("factor_library/generated/__init__.py")
 
 
 def test_committed_file_bytes_ignore_dirty_worktree(tmp_path: Path, monkeypatch) -> None:

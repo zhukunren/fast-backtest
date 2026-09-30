@@ -181,6 +181,7 @@ def test_feature_entrypoint_keeps_prefix_causality_without_precomputing_targets(
     from config import apply_config_overrides, get_config
     from core.exceptions import ConfigurationError
     from core.execution_policy import get_execution_policy
+    from data.timing_readers import create_board_member_cache
     from strategies.api import build_shared_panel_feature_graph
     import data.market_panel as market_panel
 
@@ -202,7 +203,7 @@ def test_feature_entrypoint_keeps_prefix_causality_without_precomputing_targets(
     descriptor = _descriptor(strategy)
     dates = pd.bdate_range("2025-01-02", periods=4)
     frame = pd.DataFrame([
-        {"stock_code": code, "trade_date": day, "open": price, "high": price + 1,
+        {"stock_code": code, "stock_name": f"Fixture {code}", "trade_date": day, "open": price, "high": price + 1,
          "low": price - 1, "close": price, "volume": 10_000.0}
         for code, price in (("000001.SZ", 10.0), ("000002.SZ", 20.0)) for day in dates
     ])
@@ -212,6 +213,7 @@ def test_feature_entrypoint_keeps_prefix_causality_without_precomputing_targets(
     })
     ctx = create_backtest_context(cfg=cfg, spec=descriptor.spec, strategy=strategy,
         strategy_descriptor=descriptor, execution_policy=get_execution_policy(cfg),
+        board_member_cache=create_board_member_cache(member_dict={}),
         stock_code_list=("000001.SZ", "000002.SZ"))
     loaded = frame
     monkeypatch.setattr(market_panel, "read_price_panel", lambda *args, **kwargs: loaded.copy(deep=True))
