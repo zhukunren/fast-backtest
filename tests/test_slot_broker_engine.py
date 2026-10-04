@@ -19,17 +19,13 @@ from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
 from backtest.netvalue.positions import build_position_and_returns_cash_result
 from backtest.netvalue.result import PositionAccountingResult
 from backtest.slot_broker import _build_slot_snapshot_by_date
-from core.execution_policy import ExecutionPolicy
-from core.execution_policy import get_execution_policy
+from core.execution_policy import ExecutionPolicy, get_execution_policy
 from strategies.spec import get_strategy_risk_config, get_strategy_spec
-from tests_support.slot_broker_engine import (
-    DummyStrategy,
-    make_processed_df as _make_processed_df,
-    make_slot_broker_cfg as _make_slot_broker_cfg,
-    make_slot_like_cfg as _make_slot_like_cfg,
-    make_trading_df as _make_trading_df,
-)
-
+from tests_support.slot_broker_engine import DummyStrategy
+from tests_support.slot_broker_engine import make_processed_df as _make_processed_df
+from tests_support.slot_broker_engine import make_slot_broker_cfg as _make_slot_broker_cfg
+from tests_support.slot_broker_engine import make_slot_like_cfg as _make_slot_like_cfg
+from tests_support.slot_broker_engine import make_trading_df as _make_trading_df
 
 pytestmark = pytest.mark.integration
 
@@ -43,12 +39,13 @@ def test_merge_uses_cash_accounting_for_slot_broker_engine():
     trading = {"df_1_1": _make_trading_df()}
     processed_df = _make_processed_df()
 
-    with patch(
-        "backtest.netvalue.merge.build_position_and_returns_cash_result",
-        return_value=PositionAccountingResult(frame=processed_df),
-    ) as cash_mock, patch(
-        "backtest.netvalue.merge.build_position_and_returns_close_result"
-    ) as close_mock:
+    with (
+        patch(
+            "backtest.netvalue.merge.build_position_and_returns_cash_result",
+            return_value=PositionAccountingResult(frame=processed_df),
+        ) as cash_mock,
+        patch("backtest.netvalue.merge.build_position_and_returns_close_result") as close_mock,
+    ):
         result = merge_net_value_result_from_trading_dfs(
             trading,
             accounting_mode="cash",
@@ -71,23 +68,16 @@ def test_assess_uses_cash_accounting_for_slot_broker_engine():
     spec = get_strategy_spec(module=strategy)
     risk_cfg = get_strategy_risk_config(module=strategy)
     policy = get_execution_policy(cfg)
-    ctx = create_backtest_context(
-        cfg=cfg,
-        spec=spec,
-        execution_policy=policy,
-        risk_cfg=risk_cfg,
-    )
+    ctx = create_backtest_context(cfg=cfg, spec=spec, execution_policy=policy, risk_cfg=risk_cfg)
     trading_df = _make_trading_df()
     processed_df = _make_processed_df()
 
-    with patch("backtest.evaluation.assess.add_position_and_returns_cash", return_value=processed_df) as cash_mock, patch(
-        "backtest.evaluation.assess.add_position_and_returns_close_auto"
-    ) as close_mock:
+    with (
+        patch("backtest.evaluation.assess.add_position_and_returns_cash", return_value=processed_df) as cash_mock,
+        patch("backtest.evaluation.assess.add_position_and_returns_close_auto") as close_mock,
+    ):
         summary_df = build_assess_summary_from_segments(
-            ctx,
-            {"df_1_1": trading_df},
-            assess_stock_count=1,
-            accounting_mode="cash",
+            ctx, {"df_1_1": trading_df}, assess_stock_count=1, accounting_mode="cash"
         )
 
     assert cash_mock.called
@@ -100,10 +90,7 @@ def test_cash_accounting_result_exposes_slot_fill_events():
     policy = get_execution_policy(cfg)
 
     result = build_position_and_returns_cash_result(
-        _make_trading_df(),
-        initial_capital=1000000.0,
-        execution_policy=policy,
-        cfg=cfg,
+        _make_trading_df(), initial_capital=1000000.0, execution_policy=policy, cfg=cfg
     )
 
     fills_df = result.fills_df
@@ -121,19 +108,13 @@ def test_cash_accounting_result_exposes_slot_fill_events():
 
 def test_cash_accounting_result_exposes_skipped_slot_order_events():
     base_cfg = _make_slot_broker_cfg()
-    cfg = replace(
-        base_cfg,
-        trade_constraints=replace(base_cfg.trade_constraints, enable_no_trade_day=True),
-    )
+    cfg = replace(base_cfg, trade_constraints=replace(base_cfg.trade_constraints, enable_no_trade_day=True))
     policy = get_execution_policy(cfg)
     trading_df = _make_trading_df()
     trading_df.loc[2, ["open", "high", "low", "close", "volume"]] = [10.0, 10.0, 10.0, 10.0, 0.0]
 
     result = build_position_and_returns_cash_result(
-        trading_df,
-        initial_capital=1000000.0,
-        execution_policy=policy,
-        cfg=cfg,
+        trading_df, initial_capital=1000000.0, execution_policy=policy, cfg=cfg
     )
 
     orders_df = result.orders_df
@@ -209,10 +190,7 @@ def test_slot_like_merge_rolls_single_position_cap_with_slot_equity(engine: str)
         transaction_cost=replace(base_cfg.transaction_cost, enable=False),
     )
     policy = ExecutionPolicy(
-        buy_timing="next_open",
-        sell_timing="signal_close",
-        shift_t1_sell=False,
-        allow_intraday=True,
+        buy_timing="next_open", sell_timing="signal_close", shift_t1_sell=False, allow_intraday=True
     )
     spec = SimpleNamespace(portfolio_num_j=1, portfolio_num_i=4)
     risk_cfg = SimpleNamespace(enabled=False)

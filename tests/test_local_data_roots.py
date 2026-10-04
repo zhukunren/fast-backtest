@@ -12,7 +12,6 @@ if str(ROOT) not in sys.path:
 from data.local_source import _get_local_data_dir as get_local_source_dir
 from tests_support import temporary_env
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -22,13 +21,7 @@ def test_local_data_dir_prefers_local_data_dir_env_over_sample_data_dir(tmp_path
     local_dir.mkdir(parents=True)
     sample_dir.mkdir(parents=True)
 
-    with temporary_env(
-        {
-            "LOCAL_DATA_DIR": str(local_dir),
-            "SAMPLE_DATA_DIR": str(sample_dir),
-        },
-        reload_config=False,
-    ):
+    with temporary_env({"LOCAL_DATA_DIR": str(local_dir), "SAMPLE_DATA_DIR": str(sample_dir)}, reload_config=False):
         assert get_local_source_dir() == local_dir.resolve()
 
 
@@ -36,11 +29,5 @@ def test_local_data_dir_uses_sample_data_dir_when_local_data_dir_absent(tmp_path
     sample_dir = tmp_path / "local_source_sample"
     sample_dir.mkdir(parents=True)
 
-    with temporary_env(
-        {
-            "LOCAL_DATA_DIR": None,
-            "SAMPLE_DATA_DIR": str(sample_dir),
-        },
-        reload_config=False,
-    ):
+    with temporary_env({"LOCAL_DATA_DIR": None, "SAMPLE_DATA_DIR": str(sample_dir)}, reload_config=False):
         assert get_local_source_dir() == sample_dir.resolve()

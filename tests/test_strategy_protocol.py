@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import numpy as np
 import pandas as pd
 import pytest
-from types import SimpleNamespace
 
 from backtest.panel_native import ColumnStore, FeatureBatch, PanelView, PricePanel, SignalBatch
 from core.exceptions import StrategyError
@@ -13,11 +14,10 @@ from strategies.protocol import (
     PanelFeatureStrategyLike,
     PanelSignalStrategyLike,
     SingleSignalStrategyLike,
-    StrategyPlan,
-    StrategyLike,
     StockFeatureKernel,
+    StrategyLike,
+    StrategyPlan,
 )
-
 
 pytestmark = pytest.mark.unit
 
@@ -27,10 +27,7 @@ class _MetaOnlyStrategy:
 
 
 class _PanelStrategy(BaseStrategy):
-    STRATEGY_META = {
-        "strategy_contract_version": "2.0",
-        "execution_mode": "panel",
-    }
+    STRATEGY_META = {"strategy_contract_version": "2.0", "execution_mode": "panel"}
     STRATEGY_SEMANTICS = {"strategy_type": "trend_following"}
     STRATEGY_DESCRIPTION = {"ranking": "Rank by score."}
     STRATEGY_LIMITS = {"max_rolling_window": 250}
@@ -47,10 +44,7 @@ class _PanelStrategy(BaseStrategy):
 
 
 class _SingleStrategy(BaseStrategy):
-    STRATEGY_META = {
-        "strategy_contract_version": "2.0",
-        "execution_mode": "single",
-    }
+    STRATEGY_META = {"strategy_contract_version": "2.0", "execution_mode": "single"}
 
     def build_single_signals(self, frame: pd.DataFrame) -> pd.DataFrame:
         return frame.copy()
@@ -63,9 +57,7 @@ class _StockKernel:
     parallel_safe = True
 
     def execute(self, panel: PanelView) -> FeatureBatch:
-        return FeatureBatch(
-            columns={"kernel_feature": np.asarray(panel.column("close"), dtype=float).copy()}
-        )
+        return FeatureBatch(columns={"kernel_feature": np.asarray(panel.column("close"), dtype=float).copy()})
 
 
 class _RecordingStockKernel:
@@ -79,9 +71,7 @@ class _RecordingStockKernel:
 
     def execute(self, panel: PanelView) -> FeatureBatch:
         self.calls.append((panel.row_count, tuple(panel.column("stock_code"))))
-        return FeatureBatch(
-            columns={"kernel_feature": np.asarray(panel.column("close"), dtype=float).copy()}
-        )
+        return FeatureBatch(columns={"kernel_feature": np.asarray(panel.column("close"), dtype=float).copy()})
 
 
 def test_strategy_like_keeps_execution_hooks_optional() -> None:
@@ -141,10 +131,7 @@ def test_strategy_plan_compiles_each_execution_mode_without_wrapper_selection() 
 
     single = _SingleStrategy()
     single_plan = StrategyPlan.compile(
-        module_path="tests.single",
-        strategy=single,
-        execution_mode="single",
-        hooks=("build_single_signals",),
+        module_path="tests.single", strategy=single, execution_mode="single", hooks=("build_single_signals",)
     )
     assert single_plan.execution_mode == "single"
     assert single_plan.single_stage.__self__ is single
@@ -154,20 +141,13 @@ def test_strategy_plan_compiles_each_execution_mode_without_wrapper_selection() 
 
 def test_strategy_plan_rejects_missing_mode_hook() -> None:
     with pytest.raises(StrategyError, match="requires callable hook"):
-        StrategyPlan.compile(
-            module_path="tests.invalid",
-            strategy=_MetaOnlyStrategy(),
-            execution_mode="panel",
-        )
+        StrategyPlan.compile(module_path="tests.invalid", strategy=_MetaOnlyStrategy(), execution_mode="panel")
 
 
 def test_stock_feature_kernel_is_explicitly_marked_for_parallel_execution() -> None:
     assert isinstance(_StockKernel(), StockFeatureKernel)
     plan = StrategyPlan.compile(
-        module_path="tests.kernel",
-        strategy=_PanelStrategy(),
-        execution_mode="panel",
-        feature_kernel=_StockKernel(),
+        module_path="tests.kernel", strategy=_PanelStrategy(), execution_mode="panel", feature_kernel=_StockKernel()
     )
 
     assert plan.parallel_feature_safe is True
@@ -204,16 +184,10 @@ def test_feature_graph_orders_mixed_scope_nodes_and_binds_implementation_identit
     )
 
     plan = StrategyPlan.compile(
-        module_path="tests.mixed_graph",
-        strategy=_PanelStrategy(),
-        execution_mode="panel",
-        feature_graph=graph,
+        module_path="tests.mixed_graph", strategy=_PanelStrategy(), execution_mode="panel", feature_graph=graph
     )
 
-    assert [node.node_id for node in graph.topological_nodes()] == [
-        "stock_features",
-        "market_rank",
-    ]
+    assert [node.node_id for node in graph.topological_nodes()] == ["stock_features", "market_rank"]
     assert plan.feature_graph is graph
     assert plan.to_dict()["feature_graph"]["nodes"][1]["scope"] == "date"
     assert plan.plan_hash
@@ -221,18 +195,8 @@ def test_feature_graph_orders_mixed_scope_nodes_and_binds_implementation_identit
 
 def test_feature_graph_rejects_dependency_cycles() -> None:
     graph = FeatureGraph()
-    graph.add(
-        node_id="first",
-        outputs=("first",),
-        inputs=("second",),
-        kernel=_StockKernel(),
-    )
-    graph.add(
-        node_id="second",
-        outputs=("second",),
-        inputs=("first",),
-        kernel=_StockKernel(),
-    )
+    graph.add(node_id="first", outputs=("first",), inputs=("second",), kernel=_StockKernel())
+    graph.add(node_id="second", outputs=("second",), inputs=("first",), kernel=_StockKernel())
 
     with pytest.raises(StrategyError, match="dependency cycle"):
         graph.topological_nodes()
@@ -244,49 +208,30 @@ def test_standard_stock_and_date_kernels_preserve_positional_semantics() -> None
     dates = pd.date_range("2024-01-01", periods=4, freq="D")
     frame = pd.DataFrame(
         [
-            {
-                "stock_code": code,
-                "trade_date": date,
-                "close": float(stock_index + date_index + 1),
-            }
+            {"stock_code": code, "trade_date": date, "close": float(stock_index + date_index + 1)}
             for stock_index, code in enumerate(("000001.SZ", "000002.SZ"))
             for date_index, date in enumerate(dates)
         ]
     )
     panel = PricePanel.from_frame(frame)
     store = ColumnStore(panel)
-    pct_kernel = StandardStockKernel(
-        operation="pct_change",
-        input_names=("close",),
-        output_name="ret_1",
-        periods=1,
-    )
+    pct_kernel = StandardStockKernel(operation="pct_change", input_names=("close",), output_name="ret_1", periods=1)
     actual_pct = pct_kernel.execute(PanelView(panel, store)).columns["ret_1"]
-    expected_pct = (
-        frame["close"].groupby(frame["stock_code"], sort=False).pct_change()
-        .to_numpy(dtype=float)
-    )
+    expected_pct = frame["close"].groupby(frame["stock_code"], sort=False).pct_change().to_numpy(dtype=float)
     assert np.array_equal(actual_pct, expected_pct, equal_nan=True)
 
-    rank_kernel = StandardDateKernel(
-        operation="rank",
-        input_name="close",
-        output_name="rank",
-        ascending=False,
-    )
+    rank_kernel = StandardDateKernel(operation="rank", input_name="close", output_name="rank", ascending=False)
     actual_rank = rank_kernel.execute(PanelView(panel, store)).columns["rank"]
-    expected_rank = frame["close"].groupby(frame["trade_date"], sort=False).rank(
-        ascending=False,
-        method="average",
-    ).to_numpy(dtype=float)
+    expected_rank = (
+        frame["close"]
+        .groupby(frame["trade_date"], sort=False)
+        .rank(ascending=False, method="average")
+        .to_numpy(dtype=float)
+    )
     assert np.array_equal(actual_rank, expected_rank, equal_nan=True)
 
     group_rank_kernel = StandardDateKernel(
-        operation="rank",
-        input_name="close",
-        group_input_name="stock_code",
-        output_name="group_rank",
-        ascending=True,
+        operation="rank", input_name="close", group_input_name="stock_code", output_name="group_rank", ascending=True
     )
     group_rank = group_rank_kernel.execute(PanelView(panel, store)).columns["group_rank"]
     assert group_rank.tolist() == [1.0] * len(frame)
@@ -296,30 +241,16 @@ def test_plan_identity_changes_when_kernel_implementation_changes() -> None:
     from strategies.native_kernels import StandardStockKernel
 
     first = StandardStockKernel(
-        operation="pct_change",
-        input_names=("close",),
-        output_name="return",
-        periods=1,
-        kernel_id="same-declared-id",
+        operation="pct_change", input_names=("close",), output_name="return", periods=1, kernel_id="same-declared-id"
     )
     second = StandardStockKernel(
-        operation="pct_change",
-        input_names=("close",),
-        output_name="return",
-        periods=5,
-        kernel_id="same-declared-id",
+        operation="pct_change", input_names=("close",), output_name="return", periods=5, kernel_id="same-declared-id"
     )
     first_plan = StrategyPlan.compile(
-        module_path="tests.kernel_identity",
-        strategy=_PanelStrategy(),
-        execution_mode="panel",
-        feature_kernel=first,
+        module_path="tests.kernel_identity", strategy=_PanelStrategy(), execution_mode="panel", feature_kernel=first
     )
     second_plan = StrategyPlan.compile(
-        module_path="tests.kernel_identity",
-        strategy=_PanelStrategy(),
-        execution_mode="panel",
-        feature_kernel=second,
+        module_path="tests.kernel_identity", strategy=_PanelStrategy(), execution_mode="panel", feature_kernel=second
     )
 
     assert first_plan.plan_hash != second_plan.plan_hash
@@ -338,10 +269,7 @@ def test_stock_feature_kernel_is_called_once_per_complete_stock_history() -> Non
     kernel = _RecordingStockKernel()
     strategy = _PanelStrategy()
     plan = StrategyPlan.compile(
-        module_path="tests.recording_kernel",
-        strategy=strategy,
-        execution_mode="panel",
-        feature_kernel=kernel,
+        module_path="tests.recording_kernel", strategy=strategy, execution_mode="panel", feature_kernel=kernel
     )
 
     from backtest.engines.decision_program_executor import DecisionProgramExecutor
@@ -355,10 +283,7 @@ def test_stock_feature_kernel_is_called_once_per_complete_stock_history() -> Non
         timings={},
     ).compute_features(panel)
 
-    assert kernel.calls == [
-        (3, ("000001.SZ",) * 3),
-        (3, ("000002.SZ",) * 3),
-    ]
+    assert kernel.calls == [(3, ("000001.SZ",) * 3), (3, ("000002.SZ",) * 3)]
     assert result.column("kernel_feature").tolist() == [1.0] * 3 + [2.0] * 3
 
 

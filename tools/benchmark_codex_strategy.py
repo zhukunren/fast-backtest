@@ -1,4 +1,5 @@
 """CLI benchmark for the retained market-feature strategy owner."""
+
 from __future__ import annotations
 
 import argparse
@@ -18,11 +19,21 @@ def run_benchmark_strategy() -> None:
         print("[WARN] 测试不完整，无法对比")
         return
     descriptions = {1: "单线程基准", 24: "24线程请求（按内存保护实际启用）"}
-    results = [{"config": descriptions[row["kernel_threads"]], "kernel_threads": row["kernel_threads"],
-                "median_time": row["median_time_s"], "times": row["times"], "samples": row["samples"]} for row in measured]
-    payload = {"strategy": strategy,
-               "note": "market_features=True, stock-feature partitioning with full-panel market stage",
-               "results": results}
+    results = [
+        {
+            "config": descriptions[row["kernel_threads"]],
+            "kernel_threads": row["kernel_threads"],
+            "median_time": row["median_time_s"],
+            "times": row["times"],
+            "samples": row["samples"],
+        }
+        for row in measured
+    ]
+    payload = {
+        "strategy": strategy,
+        "note": "market_features=True, stock-feature partitioning with full-panel market stage",
+        "results": results,
+    }
     output = Path("benchmark_codex_strategy_results.json")
     output.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"结果已保存到: {output}")
@@ -30,7 +41,9 @@ def run_benchmark_strategy() -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Benchmark stock-feature partitioning for the canonical market-feature strategy.")
+    parser = argparse.ArgumentParser(
+        description="Benchmark stock-feature partitioning for the canonical market-feature strategy."
+    )
     parser.parse_args(argv)
     run_benchmark_strategy()
     return 0

@@ -1,6 +1,7 @@
 """
 Trade-calendar normalization and clipping helpers.
 """
+
 from __future__ import annotations
 
 import pandas as pd
@@ -10,17 +11,13 @@ from core.exceptions import DataValidationError
 
 
 def normalize_trade_days(
-    days: list[pd.Timestamp] | pd.DataFrame | None,
-    *,
-    name: str = "trade_days",
+    days: list[pd.Timestamp] | pd.DataFrame | None, *, name: str = "trade_days"
 ) -> list[pd.Timestamp]:
     return normalize_trade_days_index(days, name=name).to_list()
 
 
 def normalize_trade_days_index(
-    days: pd.DatetimeIndex | list[pd.Timestamp] | pd.DataFrame | None,
-    *,
-    name: str = "trade_days",
+    days: pd.DatetimeIndex | list[pd.Timestamp] | pd.DataFrame | None, *, name: str = "trade_days"
 ) -> pd.DatetimeIndex:
     if days is None:
         raise DataValidationError(f"{name} 不能为空。")
@@ -45,10 +42,7 @@ def normalize_trade_days_index(
 
 
 def extract_frame_date_range(
-    df: pd.DataFrame | None,
-    *,
-    date_col: str = COL_TRADE_DATE,
-    name: str = "signal_df",
+    df: pd.DataFrame | None, *, date_col: str = COL_TRADE_DATE, name: str = "signal_df"
 ) -> tuple[pd.Timestamp, pd.Timestamp] | None:
     if df is None or df.empty:
         return None
@@ -62,11 +56,7 @@ def extract_frame_date_range(
 
 
 def clip_trade_days_to_range(
-    days: list[pd.Timestamp],
-    *,
-    start: pd.Timestamp,
-    end: pd.Timestamp,
-    name: str = "trade_days",
+    days: list[pd.Timestamp], *, start: pd.Timestamp, end: pd.Timestamp, name: str = "trade_days"
 ) -> list[pd.Timestamp]:
     start = pd.Timestamp(start).normalize()
     end = pd.Timestamp(end).normalize()
@@ -78,9 +68,4 @@ def clip_trade_days_to_range(
     return clipped
 
 
-__all__ = [
-    "clip_trade_days_to_range",
-    "extract_frame_date_range",
-    "normalize_trade_days",
-    "normalize_trade_days_index",
-]
+__all__ = ["clip_trade_days_to_range", "extract_frame_date_range", "normalize_trade_days", "normalize_trade_days_index"]

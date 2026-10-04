@@ -5,20 +5,19 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pandas as pd
+
 from tests_support import temporary_env
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tests_support.panel_native_fixtures import (
-    build_trade_segments_from_frames as build_trade_segments,
-)
 from backtest.pipeline_result import AllocationBuildResult
 from config import get_config
 from core.execution_policy import get_execution_policy
-from strategies.spec import get_strategy_spec
 from strategies.api import BaseStrategy
+from strategies.spec import get_strategy_spec
+from tests_support.panel_native_fixtures import build_trade_segments_from_frames as build_trade_segments
 
 
 class ReentryStrategy(BaseStrategy):
@@ -30,6 +29,7 @@ class ReentryStrategy(BaseStrategy):
         "use_board_timing": False,
         "require_board_member": False,
     }
+
 
 @contextmanager
 def _with_env(
@@ -150,16 +150,9 @@ def test_allocator_keeps_full_trade_calendar_for_next_open_signal_on_penultimate
         spec = get_strategy_spec(module=strategy)
         policy = get_execution_policy(cfg)
 
-        trade_days = pd.to_datetime(
-            ["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-06"]
-        ).tolist()
+        trade_days = pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-06"]).tolist()
         signal_df = pd.DataFrame(
-            {
-                "trade_date": [pd.Timestamp("2024-01-05")],
-                "stock_code": ["AAA.SZ"],
-                "direction": ["buy"],
-                "score": [1.0],
-            }
+            {"trade_date": [pd.Timestamp("2024-01-05")], "stock_code": ["AAA.SZ"], "direction": ["buy"], "score": [1.0]}
         )
         price_frames["AAA.SZ"] = pd.DataFrame(
             {
@@ -197,12 +190,7 @@ def test_allocator_supports_signal_close_entry_on_final_trade_day():
 
         trade_days = pd.to_datetime(["2024-01-02", "2024-01-03"]).tolist()
         signal_df = pd.DataFrame(
-            {
-                "trade_date": [pd.Timestamp("2024-01-03")],
-                "stock_code": ["AAA.SZ"],
-                "direction": ["buy"],
-                "score": [1.0],
-            }
+            {"trade_date": [pd.Timestamp("2024-01-03")], "stock_code": ["AAA.SZ"], "direction": ["buy"], "score": [1.0]}
         )
         price_frames["AAA.SZ"] = pd.DataFrame(
             {
@@ -244,12 +232,7 @@ def test_allocator_signal_close_uses_current_bar_tradability_check():
 
         trade_days = pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]).tolist()
         signal_df = pd.DataFrame(
-            {
-                "trade_date": [pd.Timestamp("2024-01-02")],
-                "stock_code": ["AAA.SZ"],
-                "direction": ["buy"],
-                "score": [1.0],
-            }
+            {"trade_date": [pd.Timestamp("2024-01-02")], "stock_code": ["AAA.SZ"], "direction": ["buy"], "score": [1.0]}
         )
         price_frames["AAA.SZ"] = pd.DataFrame(
             {

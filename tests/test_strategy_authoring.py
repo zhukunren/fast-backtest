@@ -18,25 +18,17 @@ from strategies.descriptor import LoadedStrategyDescriptor
 from strategies.spec import get_strategy_spec
 from strategies.timing import INDEX_TIMING_COLUMNS
 
-
 pytestmark = pytest.mark.unit
 
 
-def _scaffold(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    name: str,
-    **kwargs,
-) -> tuple[dict[str, object], Path]:
+def _scaffold(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, **kwargs) -> tuple[dict[str, object], Path]:
     generated = tmp_path / "strategy_library" / "generated"
     monkeypatch.setattr(scaffold_module, "GENERATED_STRATEGY_DIR", generated)
     result = scaffold_strategy(name, **kwargs)
     return result, Path(result["path"])
 
 
-def test_authoring_security_remains_blocking_when_ast_diagnostics_are_skipped(
-    tmp_path: Path,
-) -> None:
+def test_authoring_security_remains_blocking_when_ast_diagnostics_are_skipped(tmp_path: Path) -> None:
     path = tmp_path / "unsafe.py"
     path.write_text("import pathlib\n", encoding="utf-8")
 
@@ -77,15 +69,10 @@ def test_capability_registry_is_sorted_and_uses_current_panel_surfaces() -> None
     records = {item["id"]: item for item in runtime_payload["capabilities"]}
     assert records["cross_section_transforms"]["runtime"]["status"] == "available"
     assert records["portfolio_construction"]["runtime"]["status"] == "unavailable"
-    assert records["portfolio_construction"]["runtime"]["missing_capabilities"] == [
-        "portfolio_construction"
-    ]
+    assert records["portfolio_construction"]["runtime"]["missing_capabilities"] == ["portfolio_construction"]
 
     dynamic_payload = capability_payload(
-        "target_weight_decision",
-        runtime_id="v1",
-        portfolio_engine="target_weight",
-        run_mode="curve",
+        "target_weight_decision", runtime_id="v1", portfolio_engine="target_weight", run_mode="curve"
     )
     assert dynamic_payload["runtime"]["status"] == "available"
     assert dynamic_payload["runtime"]["missing_capabilities"] == []
@@ -106,10 +93,7 @@ def test_capability_registry_is_sorted_and_uses_current_panel_surfaces() -> None
         "strategies/authoring/recipes/target_weight.md",
     ]
     assess_payload = capability_payload(
-        "target_weight_decision",
-        runtime_id="v1",
-        portfolio_engine="target_weight",
-        run_mode="assess",
+        "target_weight_decision", runtime_id="v1", portfolio_engine="target_weight", run_mode="assess"
     )
     assert assess_payload["runtime"]["status"] == "available"
 
@@ -147,16 +131,9 @@ def test_rule_profile_can_request_market_rank_without_switching_authoring_profil
 
 @pytest.mark.parametrize("profile", ["rule", "factor", "panel"])
 def test_scaffold_profiles_emit_their_declared_authoring_path(
-    profile: str,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    profile: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    result, path = _scaffold(
-        tmp_path,
-        monkeypatch,
-        f"candidate_{profile}",
-        profile=profile,
-    )
+    result, path = _scaffold(tmp_path, monkeypatch, f"candidate_{profile}", profile=profile)
     source = path.read_text(encoding="utf-8")
 
     assert result["manifest"]["profile"] == profile
@@ -185,43 +162,26 @@ def test_scaffold_profiles_emit_their_declared_authoring_path(
 
 
 def test_index_timing_defaults_request_only_stable_akshare_ohlcv(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     result, path = _scaffold(
-        tmp_path,
-        monkeypatch,
-        "candidate_index_timing",
-        profile="rule",
-        capabilities=["index_timing"],
+        tmp_path, monkeypatch, "candidate_index_timing", profile="rule", capabilities=["index_timing"]
     )
     source = path.read_text(encoding="utf-8")
 
     assert "index_timing" in result["manifest"]["capabilities"]
-    assert INDEX_TIMING_COLUMNS == (
-        "trade_date",
-        "close",
-        "volume",
-        "high",
-        "low",
-        "open",
-    )
+    assert INDEX_TIMING_COLUMNS == ("trade_date", "close", "volume", "high", "low", "open")
     assert "'amount'" not in source
 
 
 def test_scaffold_blocks_runtime_unavailable_capability_without_explicit_opt_in(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     generated = tmp_path / "strategy_library" / "generated"
     monkeypatch.setattr(scaffold_module, "GENERATED_STRATEGY_DIR", generated)
 
     with pytest.raises(ValueError, match="cannot execute selected capabilities"):
-        scaffold_strategy(
-            "candidate_portfolio_schema",
-            profile="rule",
-            capabilities=["portfolio_construction"],
-        )
+        scaffold_strategy("candidate_portfolio_schema", profile="rule", capabilities=["portfolio_construction"])
 
     result = scaffold_strategy(
         "candidate_portfolio_schema",
@@ -239,10 +199,7 @@ def test_scaffold_blocks_runtime_unavailable_capability_without_explicit_opt_in(
 @pytest.mark.parametrize("profile", ["rule", "factor", "panel"])
 @pytest.mark.parametrize("run_mode", ["curve", "assess"])
 def test_dynamic_target_weight_scaffold_has_no_signal_or_slot_contract(
-    profile: str,
-    run_mode: str,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    profile: str, run_mode: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     result, path = _scaffold(
         tmp_path,
@@ -272,38 +229,24 @@ def test_dynamic_target_weight_scaffold_has_no_signal_or_slot_contract(
     exec(compile(source, str(path), "exec"), namespace)
     strategy_type = namespace["Strategy"]
     descriptor = LoadedStrategyDescriptor.build(
-        module_path=f"tests.dynamic_scaffold_{profile}",
-        strategy=strategy_type(),
+        module_path=f"tests.dynamic_scaffold_{profile}", strategy=strategy_type()
     )
     assert descriptor.plan.uses_target_weights
     assert descriptor.plan.feature_plan is not None
 
 
 def test_dynamic_target_weight_scaffold_remains_unavailable_without_explicit_engine_context(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     generated = tmp_path / "strategy_library" / "generated"
     monkeypatch.setattr(scaffold_module, "GENERATED_STRATEGY_DIR", generated)
 
     with pytest.raises(ValueError, match="cannot execute selected capabilities"):
-        scaffold_strategy(
-            "dynamic_unbound",
-            profile="panel",
-            capabilities=["target_weight_decision"],
-        )
+        scaffold_strategy("dynamic_unbound", profile="panel", capabilities=["target_weight_decision"])
 
 
-def test_scaffold_normalizes_the_standard_runtime_identifier(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    result, _path = _scaffold(
-        tmp_path,
-        monkeypatch,
-        "candidate_normalized_runtime",
-        runtime_id=" V1 ",
-    )
+def test_scaffold_normalizes_the_standard_runtime_identifier(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    result, _path = _scaffold(tmp_path, monkeypatch, "candidate_normalized_runtime", runtime_id=" V1 ")
 
     assert result["manifest"]["runtime_id"] == "v1"
 
@@ -349,25 +292,15 @@ def _execute_scaffold(source: str, *, module_name: str) -> dict[str, object]:
     return namespace
 
 
-def _rank_completed_features(
-    namespace: dict[str, object],
-    frame: pd.DataFrame,
-) -> tuple[pd.DataFrame, ColumnStore]:
+def _rank_completed_features(namespace: dict[str, object], frame: pd.DataFrame) -> tuple[pd.DataFrame, ColumnStore]:
     strategy_type = namespace["Strategy"]
     spec = get_strategy_spec(module=strategy_type)
-    normalized = frame.sort_values(
-        ["stock_code", "trade_date"],
-        kind="mergesort",
-    ).reset_index(drop=True)
+    normalized = frame.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
     panel = PricePanel.from_frame(normalized)
     store = ColumnStore(panel)
     strategy = strategy_type()
     store.register_features(strategy.compute_features(PanelView(panel, store)))
-    apply_market_features(
-        panel,
-        store,
-        spec=spec,
-    )
+    apply_market_features(panel, store, spec=spec)
     return panel.quote_store(store.columns).to_frame(), store
 
 
@@ -375,30 +308,31 @@ def test_panel_market_rank_scaffold_executes_direct_full_panel_sequence() -> Non
     capabilities = resolve_capabilities("panel", ["market_rank"])
     source = scaffold_module._render_strategy("candidate_panel_rank", "panel", capabilities)
     source = source.replace(
-        '''    raise NotImplementedError(
+        """    raise NotImplementedError(
         "__REQUIRED__: return causal aligned feature arrays without changing the panel"
-    )''',
-        '''    return FeatureBatch(
+    )""",
+        """    return FeatureBatch(
         columns={"alpha": np.asarray(panel.column("close"), dtype=float).copy()}
-    )''',
+    )""",
     ).replace(
-        '''    raise NotImplementedError(
+        """    raise NotImplementedError(
         "__REQUIRED__: return aligned raw buy/sell arrays and candidate-priority columns"
-    )''',
-        '''    rank = np.asarray(panel.column("alpha_rank"), dtype=float)
+    )""",
+        """    rank = np.asarray(panel.column("alpha_rank"), dtype=float)
     return SignalBatch(
         buy_raw=rank == 1,
         sell_raw=np.zeros(panel.row_count, dtype=bool),
         columns={"candidate_priority": -rank.copy()},
-    )''',
+    )""",
     )
     namespace = _execute_scaffold(source, module_name="candidate_panel_rank")
     strategy = namespace["Strategy"]()
     panel = _market_rank_panel().sample(frac=1.0, random_state=20260805).reset_index(drop=True)
-    expected_keys = panel.sort_values(
-        ["stock_code", "trade_date"],
-        kind="mergesort",
-    ).reset_index(drop=True).loc[:, ["trade_date", "stock_code"]]
+    expected_keys = (
+        panel.sort_values(["stock_code", "trade_date"], kind="mergesort")
+        .reset_index(drop=True)
+        .loc[:, ["trade_date", "stock_code"]]
+    )
 
     ranked, store = _rank_completed_features(namespace, panel)
     price_panel = PricePanel.from_frame(ranked.loc[:, list(_market_rank_panel().columns)])
@@ -407,10 +341,7 @@ def test_panel_market_rank_scaffold_executes_direct_full_panel_sequence() -> Non
         signal_store.register(name, ranked[name].to_numpy(copy=True), owner="test")
     signals = strategy.compute_signals(PanelView(price_panel, signal_store))
 
-    pd.testing.assert_frame_equal(
-        ranked.loc[:, ["trade_date", "stock_code"]],
-        expected_keys,
-    )
+    pd.testing.assert_frame_equal(ranked.loc[:, ["trade_date", "stock_code"]], expected_keys)
     assert "alpha" in store.names
     assert set(ranked["alpha_rank"]) == {1, 2}
     assert signals.buy_raw[ranked["alpha_rank"].eq(1).to_numpy()].all()
@@ -418,45 +349,41 @@ def test_panel_market_rank_scaffold_executes_direct_full_panel_sequence() -> Non
 
 
 @pytest.mark.parametrize("profile", ["rule", "factor"])
-def test_adapter_profiles_execute_complete_panel_market_sources_before_rank(
-    profile: str,
-) -> None:
+def test_adapter_profiles_execute_complete_panel_market_sources_before_rank(profile: str) -> None:
     capabilities = resolve_capabilities(profile, ["market_rank"])
     source = scaffold_module._render_strategy(f"candidate_{profile}_rank", profile, capabilities)
-    source = source.replace(
-        '    raise NotImplementedError("__REQUIRED__: implement causal stock-local features on the complete panel")',
-        '''    out = df.copy()
+    source = (
+        source.replace(
+            '    raise NotImplementedError("__REQUIRED__: implement causal stock-local features on the complete panel")',
+            """    out = df.copy()
     out["alpha"] = pd.to_numeric(out["close"], errors="coerce")
-    return out''',
-    ).replace(
-        '    raise NotImplementedError("__REQUIRED__: implement a causal factor_value column on the complete panel")',
-        '''    out = df.copy()
+    return out""",
+        )
+        .replace(
+            '    raise NotImplementedError("__REQUIRED__: implement a causal factor_value column on the complete panel")',
+            """    out = df.copy()
     out["factor_value"] = pd.to_numeric(out["close"], errors="coerce")
     out["alpha"] = out["factor_value"]
-    return out''',
-    ).replace(
-        '''    raise NotImplementedError(
+    return out""",
+        )
+        .replace(
+            """    raise NotImplementedError(
         "__REQUIRED__: produce every declared rank, aggregate, and passthrough source column"
-    )''',
-        "    return df.copy()",
+    )""",
+            "    return df.copy()",
+        )
     )
     namespace = _execute_scaffold(source, module_name=f"candidate_{profile}_rank")
     ranked, store = _rank_completed_features(namespace, _market_rank_panel())
 
     assert "market_feature_sources" in source
     assert "compute_feature_batch(" in source
-    assert ranked.groupby("stock_code", sort=False)["alpha"].count().to_dict() == {
-        "000001.SZ": 2,
-        "000002.SZ": 2,
-    }
+    assert ranked.groupby("stock_code", sort=False)["alpha"].count().to_dict() == {"000001.SZ": 2, "000002.SZ": 2}
     assert "alpha" in store.names
     assert set(ranked["alpha_rank"]) == {1, 2}
 
 
-def test_scaffold_refuses_implicit_overwrite(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_scaffold_refuses_implicit_overwrite(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _result, path = _scaffold(tmp_path, monkeypatch, "candidate_alpha")
 
     with pytest.raises(FileExistsError):

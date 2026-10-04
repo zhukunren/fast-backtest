@@ -3,39 +3,23 @@
 These objects describe strategy intent. Stateful execution and point-in-time
 data fulfillment remain owned by the backtest and data layers.
 """
+
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from datetime import date
-import math
 from numbers import Integral, Real
 from types import MappingProxyType
 from typing import Any, Mapping
 
-
 ADVANCED_CONTRACT_VERSION = "2.0"
 _PARAMETER_KINDS = frozenset({"bool", "choice", "float", "int", "str"})
 _REBALANCE_FREQUENCIES = frozenset({"calendar", "daily", "month_end", "month_start", "weekly"})
-_CROSS_SECTION_METHODS = frozenset(
-    {"neutralize", "pct_rank", "rank", "winsorize", "winsorized_zscore", "zscore"}
-)
+_CROSS_SECTION_METHODS = frozenset({"neutralize", "pct_rank", "rank", "winsorize", "winsorized_zscore", "zscore"})
 _JOIN_POLICIES = frozenset({"asof_backward", "exact"})
-_DEFAULT_INDEX_TIMING_COLUMNS = (
-    "trade_date",
-    "close",
-    "volume",
-    "high",
-    "low",
-    "open",
-)
-_DEFAULT_BOARD_TIMING_COLUMNS = (
-    "trade_date",
-    "close",
-    "volume",
-    "open",
-    "high",
-    "low",
-)
+_DEFAULT_INDEX_TIMING_COLUMNS = ("trade_date", "close", "volume", "high", "low", "open")
+_DEFAULT_BOARD_TIMING_COLUMNS = ("trade_date", "close", "volume", "open", "high", "low")
 _RESERVED_OUTPUT_FIELDS = frozenset(
     {
         "trade_date",
@@ -134,22 +118,13 @@ class PositionPolicySpec:
         spec = cls(
             min_hold_days=_non_negative_int(raw.get("min_hold_days"), field_name="min_hold_days"),
             max_hold_days=(
-                None
-                if max_hold_raw is None
-                else _non_negative_int(max_hold_raw, field_name="max_hold_days")
+                None if max_hold_raw is None else _non_negative_int(max_hold_raw, field_name="max_hold_days")
             ),
-            stop_loss_return=_optional_finite_float(
-                raw.get("stop_loss_return"), field_name="stop_loss_return"
-            ),
-            take_profit_return=_optional_finite_float(
-                raw.get("take_profit_return"), field_name="take_profit_return"
-            ),
-            trailing_drawdown=_optional_finite_float(
-                raw.get("trailing_drawdown"), field_name="trailing_drawdown"
-            ),
+            stop_loss_return=_optional_finite_float(raw.get("stop_loss_return"), field_name="stop_loss_return"),
+            take_profit_return=_optional_finite_float(raw.get("take_profit_return"), field_name="take_profit_return"),
+            trailing_drawdown=_optional_finite_float(raw.get("trailing_drawdown"), field_name="trailing_drawdown"),
             cooldown_after_exit_days=_non_negative_int(
-                raw.get("cooldown_after_exit_days"),
-                field_name="cooldown_after_exit_days",
+                raw.get("cooldown_after_exit_days"), field_name="cooldown_after_exit_days"
             ),
         )
         if spec.max_hold_days is not None and spec.max_hold_days < spec.min_hold_days:
@@ -222,7 +197,11 @@ class PortfolioConstructionSpec:
             if not 0 <= number <= 1:
                 raise ValueError(f"{name} must be between 0 and 1")
             object.__setattr__(self, name, number)
-        if isinstance(self.max_positions, bool) or not isinstance(self.max_positions, Integral) or self.max_positions < 0:
+        if (
+            isinstance(self.max_positions, bool)
+            or not isinstance(self.max_positions, Integral)
+            or self.max_positions < 0
+        ):
             raise ValueError("max_positions must be a non-negative integer")
         object.__setattr__(self, "max_positions", int(self.max_positions))
         for name in ("eligibility_col", "score_col", "volatility_col"):
@@ -254,28 +233,22 @@ class PortfolioConstructionSpec:
         raw = _require_mapping(value, field_name="portfolio_construction")
         frequency = str(raw.get("rebalance_frequency", "daily") or "daily").strip().casefold()
         mode = str(raw.get("mode", "top_n") or "top_n").strip().casefold()
-        frequencies = {"daily", "week_end", "month_end", "custom"} if mode == "target_weight" else _REBALANCE_FREQUENCIES
+        frequencies = (
+            {"daily", "week_end", "month_end", "custom"} if mode == "target_weight" else _REBALANCE_FREQUENCIES
+        )
         if frequency not in frequencies:
-            raise ValueError(
-                "rebalance_frequency must be one of "
-                f"{sorted(frequencies, key=str.casefold)}"
-            )
+            raise ValueError(f"rebalance_frequency must be one of {sorted(frequencies, key=str.casefold)}")
         if mode not in {"equal_weight", "fixed_weight", "inverse_volatility", "score_weight", "top_n", "target_weight"}:
             raise ValueError(f"unsupported portfolio_construction mode: {mode!r}")
         cash_buffer = _finite_float(
             raw.get("cash_buffer", 0.0) if mode == "target_weight" else (raw.get("cash_buffer", 0.0) or 0.0),
             field_name="cash_buffer",
         )
-        max_single_weight = _optional_finite_float(
-            raw.get("max_single_weight"), field_name="max_single_weight"
-        )
+        max_single_weight = _optional_finite_float(raw.get("max_single_weight"), field_name="max_single_weight")
         max_turnover = _optional_finite_float(raw.get("max_turnover"), field_name="max_turnover")
         if not 0 <= cash_buffer <= 1 or (mode != "target_weight" and cash_buffer == 1):
             raise ValueError("cash_buffer must be between 0 (inclusive) and 1 (exclusive)")
-        for field_name, number in (
-            ("max_single_weight", max_single_weight),
-            ("max_turnover", max_turnover),
-        ):
+        for field_name, number in (("max_single_weight", max_single_weight), ("max_turnover", max_turnover)):
             if number is not None and not 0 <= number <= 1:
                 raise ValueError(f"{field_name} must be between 0 and 1")
         normalize = raw.get("normalize_weights", mode != "target_weight")
@@ -346,17 +319,19 @@ class PortfolioConstructionSpec:
             "normalize_weights": self.normalize_weights,
         }
         if self.mode == "target_weight":
-            payload.update({
-                "allocation_method": self.allocation_method,
-                "eligibility_col": self.eligibility_col,
-                "score_col": self.score_col,
-                "volatility_col": self.volatility_col,
-                "target_exposure": self.target_exposure,
-                "max_positions": self.max_positions,
-                "retry_policy": self.retry_policy,
-                "decision_timing": self.decision_timing,
-                "execution_timing": self.execution_timing,
-            })
+            payload.update(
+                {
+                    "allocation_method": self.allocation_method,
+                    "eligibility_col": self.eligibility_col,
+                    "score_col": self.score_col,
+                    "volatility_col": self.volatility_col,
+                    "target_exposure": self.target_exposure,
+                    "max_positions": self.max_positions,
+                    "retry_policy": self.retry_policy,
+                    "decision_timing": self.decision_timing,
+                    "execution_timing": self.execution_timing,
+                }
+            )
         return payload
 
 
@@ -379,55 +354,33 @@ class AuxiliaryDataSpec:
         fields = _string_tuple(raw.get("fields"), field_name=f"auxiliary_data[{index}].fields")
         if not fields:
             raise ValueError(f"auxiliary_data[{index}].fields is required")
-        fields = tuple(
-            _validate_output_name(
-                name,
-                field_name=f"auxiliary_data[{index}].fields",
-            )
-            for name in fields
-        )
+        fields = tuple(_validate_output_name(name, field_name=f"auxiliary_data[{index}].fields") for name in fields)
         join_policy = str(raw.get("join_policy", "asof_backward") or "asof_backward").strip().casefold()
         if join_policy not in _JOIN_POLICIES:
             raise ValueError(f"unsupported auxiliary join_policy: {join_policy!r}")
         required = raw.get("required", True)
         if not isinstance(required, bool):
             raise ValueError(f"auxiliary_data[{index}].required must be bool")
-        safe_dataset = "".join(
-            char if char.isalnum() else "_"
-            for char in dataset
-        ).strip("_") or "auxiliary"
+        safe_dataset = "".join(char if char.isalnum() else "_" for char in dataset).strip("_") or "auxiliary"
         default_available_output = f"{safe_dataset}_available_at"
         key_columns = _string_tuple(
-            raw.get("key_columns", ("stock_code",)),
-            field_name=f"auxiliary_data[{index}].key_columns",
+            raw.get("key_columns", ("stock_code",)), field_name=f"auxiliary_data[{index}].key_columns"
         )
         available_at_column = str(raw.get("available_at_column", "available_at") or "").strip()
         if not available_at_column:
             raise ValueError(f"auxiliary_data[{index}].available_at_column is required")
-        available_at_output_col = str(
-            raw.get("available_at_output_col", default_available_output) or ""
-        ).strip()
+        available_at_output_col = str(raw.get("available_at_output_col", default_available_output) or "").strip()
         if available_at_output_col:
             available_at_output_col = _validate_output_name(
-                available_at_output_col,
-                field_name=f"auxiliary_data[{index}].available_at_output_col",
+                available_at_output_col, field_name=f"auxiliary_data[{index}].available_at_output_col"
             )
-        source_collisions = sorted(
-            set(fields) & {*key_columns, available_at_column},
-            key=str.casefold,
-        )
+        source_collisions = sorted(set(fields) & {*key_columns, available_at_column}, key=str.casefold)
         if source_collisions:
-            raise ValueError(
-                f"auxiliary_data[{index}] fields overlap source keys: {source_collisions}"
-            )
+            raise ValueError(f"auxiliary_data[{index}] fields overlap source keys: {source_collisions}")
         if available_at_column in key_columns:
-            raise ValueError(
-                f"auxiliary_data[{index}].available_at_column cannot also be a key column"
-            )
+            raise ValueError(f"auxiliary_data[{index}].available_at_column cannot also be a key column")
         if available_at_output_col in fields:
-            raise ValueError(
-                f"auxiliary_data[{index}].available_at_output_col overlaps a data field"
-            )
+            raise ValueError(f"auxiliary_data[{index}].available_at_output_col overlaps a data field")
         return cls(
             dataset=dataset,
             fields=fields,
@@ -475,21 +428,9 @@ class ReferenceSeriesSpec:
         if not output_prefix:
             raise ValueError(f"reference_series[{index}].output_prefix is required")
         for field_name in fields:
-            _validate_output_name(
-                f"{output_prefix}{field_name}",
-                field_name=f"reference_series[{index}].output_prefix",
-            )
-        _validate_output_name(
-            f"{output_prefix}available_at",
-            field_name=f"reference_series[{index}].output_prefix",
-        )
-        return cls(
-            name=name,
-            symbol=symbol,
-            fields=fields,
-            output_prefix=output_prefix,
-            join_policy=join_policy,
-        )
+            _validate_output_name(f"{output_prefix}{field_name}", field_name=f"reference_series[{index}].output_prefix")
+        _validate_output_name(f"{output_prefix}available_at", field_name=f"reference_series[{index}].output_prefix")
+        return cls(name=name, symbol=symbol, fields=fields, output_prefix=output_prefix, join_policy=join_policy)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -519,13 +460,8 @@ class CrossSectionTransformSpec:
         output = str(raw.get("output_col", "") or "").strip()
         method = str(raw.get("method", "") or "").strip().casefold()
         if not source or not output or method not in _CROSS_SECTION_METHODS:
-            raise ValueError(
-                f"cross_section_transforms[{index}] requires source_col/output_col and a supported method"
-            )
-        output = _validate_output_name(
-            output,
-            field_name=f"cross_section_transforms[{index}].output_col",
-        )
+            raise ValueError(f"cross_section_transforms[{index}] requires source_col/output_col and a supported method")
+        output = _validate_output_name(output, field_name=f"cross_section_transforms[{index}].output_col")
         ascending = raw.get("ascending", False)
         if not isinstance(ascending, bool):
             raise ValueError(f"cross_section_transforms[{index}].ascending must be bool")
@@ -534,36 +470,23 @@ class CrossSectionTransformSpec:
         if not 0 <= lower < upper <= 1:
             raise ValueError("cross-section quantiles must satisfy 0 <= lower < upper <= 1")
         exposure_cols = _string_tuple(
-            raw.get("exposure_cols"),
-            field_name=f"cross_section_transforms[{index}].exposure_cols",
+            raw.get("exposure_cols"), field_name=f"cross_section_transforms[{index}].exposure_cols"
         )
-        group_by = _string_tuple(
-            raw.get("group_by"),
-            field_name=f"cross_section_transforms[{index}].group_by",
-        )
-        forbidden_groups = sorted(
-            set(group_by) & {"trade_date", "stock_code"},
-            key=str.casefold,
-        )
+        group_by = _string_tuple(raw.get("group_by"), field_name=f"cross_section_transforms[{index}].group_by")
+        forbidden_groups = sorted(set(group_by) & {"trade_date", "stock_code"}, key=str.casefold)
         if forbidden_groups:
             raise ValueError(
                 f"cross_section_transforms[{index}].group_by contains implicit or "
                 f"non-cross-sectional keys: {forbidden_groups}"
             )
         if source == output:
-            raise ValueError(
-                f"cross_section_transforms[{index}].output_col must differ from source_col"
-            )
+            raise ValueError(f"cross_section_transforms[{index}].output_col must differ from source_col")
         if method == "neutralize" and not exposure_cols:
             raise ValueError(f"cross_section_transforms[{index}] neutralize requires exposure_cols")
         if method != "neutralize" and exposure_cols:
-            raise ValueError(
-                f"cross_section_transforms[{index}].exposure_cols is only valid for neutralize"
-            )
+            raise ValueError(f"cross_section_transforms[{index}].exposure_cols is only valid for neutralize")
         if source in exposure_cols:
-            raise ValueError(
-                f"cross_section_transforms[{index}].source_col cannot be an exposure_col"
-            )
+            raise ValueError(f"cross_section_transforms[{index}].source_col cannot be an exposure_col")
         return cls(
             source_col=source,
             output_col=output,
@@ -608,13 +531,8 @@ class StrategyParameterSpec:
         minimum = _optional_finite_float(raw.get("min"), field_name=f"{name}.min")
         maximum = _optional_finite_float(raw.get("max"), field_name=f"{name}.max")
         if kind not in {"float", "int"} and (minimum is not None or maximum is not None):
-            raise ValueError(
-                f"strategy parameter {name!r} min/max are only valid for numeric types"
-            )
-        if kind == "int" and any(
-            bound is not None and not bound.is_integer()
-            for bound in (minimum, maximum)
-        ):
+            raise ValueError(f"strategy parameter {name!r} min/max are only valid for numeric types")
+        if kind == "int" and any(bound is not None and not bound.is_integer() for bound in (minimum, maximum)):
             raise ValueError(f"strategy parameter {name!r} integer bounds must be whole numbers")
         if minimum is not None and maximum is not None and minimum > maximum:
             raise ValueError(f"strategy parameter {name!r} has min > max")
@@ -629,9 +547,7 @@ class StrategyParameterSpec:
             if not choices:
                 raise ValueError(f"strategy parameter {name!r} choices must not be empty")
         elif choices:
-            raise ValueError(
-                f"strategy parameter {name!r} choices are only valid for type='choice'"
-            )
+            raise ValueError(f"strategy parameter {name!r} choices are only valid for type='choice'")
         if "default" not in raw:
             raise ValueError(f"strategy parameter {name!r} default is required")
         default = raw.get("default")
@@ -705,19 +621,14 @@ class IndexTimingSpec:
         if enabled and not code:
             raise ValueError("index_code is required when use_index_timing=True")
         columns = _string_tuple(
-            meta.get("index_timing_columns", _DEFAULT_INDEX_TIMING_COLUMNS),
-            field_name="index_timing_columns",
+            meta.get("index_timing_columns", _DEFAULT_INDEX_TIMING_COLUMNS), field_name="index_timing_columns"
         )
         if enabled and ("trade_date" not in columns or "close" not in columns):
             raise ValueError("index_timing_columns must contain trade_date and close")
         return cls(enabled=enabled, index_code=code, columns=columns)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "enabled": self.enabled,
-            "index_code": self.index_code,
-            "columns": list(self.columns),
-        }
+        return {"enabled": self.enabled, "index_code": self.index_code, "columns": list(self.columns)}
 
 
 @dataclass(frozen=True, slots=True)
@@ -731,26 +642,19 @@ class BoardTimingSpec:
     def from_meta(cls, meta: Mapping[str, Any]) -> BoardTimingSpec:
         enabled = meta.get("use_board_timing", False)
         codes = _string_tuple(
-            meta.get("board_index_code", meta.get("board_index_codes")),
-            field_name="board_index_codes",
+            meta.get("board_index_code", meta.get("board_index_codes")), field_name="board_index_codes"
         )
         membership = meta.get("require_board_member", bool(codes))
         if not isinstance(enabled, bool) or not isinstance(membership, bool):
             raise ValueError("use_board_timing and require_board_member must be bool")
         columns = _string_tuple(
-            meta.get("board_timing_columns", _DEFAULT_BOARD_TIMING_COLUMNS),
-            field_name="board_timing_columns",
+            meta.get("board_timing_columns", _DEFAULT_BOARD_TIMING_COLUMNS), field_name="board_timing_columns"
         )
         if enabled and not codes:
             raise ValueError("board_index_codes is required when use_board_timing=True")
         if enabled and ("trade_date" not in columns or "close" not in columns):
             raise ValueError("board_timing_columns must contain trade_date and close")
-        return cls(
-            enabled=enabled,
-            board_index_codes=codes,
-            columns=columns,
-            require_board_member=membership,
-        )
+        return cls(enabled=enabled, board_index_codes=codes, columns=columns, require_board_member=membership)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -771,9 +675,7 @@ class AdvancedStrategySpec:
     auxiliary_data: tuple[AuxiliaryDataSpec, ...] = ()
     reference_series: tuple[ReferenceSeriesSpec, ...] = ()
     cross_section_transforms: tuple[CrossSectionTransformSpec, ...] = ()
-    parameters: Mapping[str, StrategyParameterSpec] = field(
-        default_factory=lambda: MappingProxyType({})
-    )
+    parameters: Mapping[str, StrategyParameterSpec] = field(default_factory=lambda: MappingProxyType({}))
 
     @classmethod
     def from_meta(cls, meta: Mapping[str, Any] | None) -> AdvancedStrategySpec:
@@ -781,10 +683,7 @@ class AdvancedStrategySpec:
         auxiliary_raw = raw.get("auxiliary_data_specs", ()) or ()
         reference_raw = raw.get("reference_series_specs", ()) or ()
         transforms_raw = raw.get("cross_section_transform_specs", ()) or ()
-        parameters_raw = _require_mapping(
-            raw.get("strategy_parameter_specs"),
-            field_name="strategy_parameter_specs",
-        )
+        parameters_raw = _require_mapping(raw.get("strategy_parameter_specs"), field_name="strategy_parameter_specs")
         for field_name, value in (
             ("auxiliary_data_specs", auxiliary_raw),
             ("reference_series_specs", reference_raw),
@@ -797,16 +696,13 @@ class AdvancedStrategySpec:
             for name, value in sorted(parameters_raw.items(), key=lambda item: str(item[0]).casefold())
         }
         auxiliary_data = tuple(
-            AuxiliaryDataSpec.from_value(value, index=index)
-            for index, value in enumerate(auxiliary_raw)
+            AuxiliaryDataSpec.from_value(value, index=index) for index, value in enumerate(auxiliary_raw)
         )
         reference_series = tuple(
-            ReferenceSeriesSpec.from_value(value, index=index)
-            for index, value in enumerate(reference_raw)
+            ReferenceSeriesSpec.from_value(value, index=index) for index, value in enumerate(reference_raw)
         )
         cross_section_transforms = tuple(
-            CrossSectionTransformSpec.from_value(value, index=index)
-            for index, value in enumerate(transforms_raw)
+            CrossSectionTransformSpec.from_value(value, index=index) for index, value in enumerate(transforms_raw)
         )
         declared_outputs = [
             *(
@@ -822,14 +718,7 @@ class AdvancedStrategySpec:
             ),
             *(item.output_col for item in cross_section_transforms),
         ]
-        duplicates = sorted(
-            {
-                name
-                for name in declared_outputs
-                if declared_outputs.count(name) > 1
-            },
-            key=str.casefold,
-        )
+        duplicates = sorted({name for name in declared_outputs if declared_outputs.count(name) > 1}, key=str.casefold)
         if duplicates:
             raise ValueError(f"advanced strategy output columns must be unique: {duplicates}")
         contract_version = str(raw.get("strategy_contract_version") or "").strip()
@@ -843,9 +732,7 @@ class AdvancedStrategySpec:
             index_timing=IndexTimingSpec.from_meta(raw),
             board_timing=BoardTimingSpec.from_meta(raw),
             position_policy=PositionPolicySpec.from_value(raw.get("position_policy")),
-            portfolio_construction=PortfolioConstructionSpec.from_value(
-                raw.get("portfolio_construction")
-            ),
+            portfolio_construction=PortfolioConstructionSpec.from_value(raw.get("portfolio_construction")),
             auxiliary_data=auxiliary_data,
             reference_series=reference_series,
             cross_section_transforms=cross_section_transforms,
@@ -861,18 +748,13 @@ class AdvancedStrategySpec:
             "portfolio_construction": self.portfolio_construction.to_dict(),
             "auxiliary_data_specs": [item.to_dict() for item in self.auxiliary_data],
             "reference_series_specs": [item.to_dict() for item in self.reference_series],
-            "cross_section_transform_specs": [
-                item.to_dict() for item in self.cross_section_transforms
-            ],
-            "strategy_parameter_specs": {
-                name: spec.to_dict() for name, spec in self.parameters.items()
-            },
+            "cross_section_transform_specs": [item.to_dict() for item in self.cross_section_transforms],
+            "strategy_parameter_specs": {name: spec.to_dict() for name, spec in self.parameters.items()},
         }
 
 
 def resolve_strategy_parameters(
-    specs: Mapping[str, StrategyParameterSpec],
-    overrides: Mapping[str, Any] | None = None,
+    specs: Mapping[str, StrategyParameterSpec], overrides: Mapping[str, Any] | None = None
 ) -> Mapping[str, Any]:
     raw_overrides = dict(overrides or {})
     unknown = sorted(set(raw_overrides) - set(specs), key=str.casefold)

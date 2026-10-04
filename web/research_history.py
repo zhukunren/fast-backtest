@@ -1,11 +1,12 @@
 """Read-only, generation-pinned research views. Never activate a generation."""
+
 from __future__ import annotations
 
-from datetime import date
 import json
 import math
-from pathlib import Path
 import re
+from datetime import date
+from pathlib import Path
 from typing import Any
 
 from backtest.artifacts import ArtifactGenerationError
@@ -57,7 +58,8 @@ def generation_summary(snapshot: WebCacheSnapshot) -> dict[str, Any]:
     values = curve.get("net_value", [])
     usable = (
         _cached_status(meta) in ("", "ok", "success", "completed")
-        and len(dates) >= 2 and len(dates) == len(values)
+        and len(dates) >= 2
+        and len(dates) == len(values)
         and all(isinstance(v, (int, float)) and math.isfinite(v) and v > 0 for v in values)
     )
     return {
@@ -123,10 +125,15 @@ def stock_executions(snapshot: WebCacheSnapshot, symbol: str, start: str, end: s
         price, shares = row.get("成交价"), row.get("股数")
         if not isinstance(price, (int, float)) or not math.isfinite(price) or price <= 0:
             continue
-        result.append({
-            "date": day, "side": "buy" if row["方向"] == "买入" else "sell",
-            "price": price, "shares": shares, "source": str(row.get("来源") or "策略"),
-        })
+        result.append(
+            {
+                "date": day,
+                "side": "buy" if row["方向"] == "买入" else "sell",
+                "price": price,
+                "shares": shares,
+                "source": str(row.get("来源") or "策略"),
+            }
+        )
     return sorted(result, key=lambda item: item["date"])
 
 
@@ -139,8 +146,11 @@ def load_stock_prices(symbol: str, start: str, end: str) -> dict[str, Any]:
     path = _resolve_panel_path(None, cfg=cfg)
     manifest = PANEL_CONTRACT.load_manifest(path) or {}
     panel = read_price_panel_from_parquet(
-        [symbol], start_date=start.replace("-", ""), end_date=end.replace("-", ""),
-        columns=["stock_code", "trade_date", "open", "high", "low", "close", "volume"], cfg=cfg,
+        [symbol],
+        start_date=start.replace("-", ""),
+        end_date=end.replace("-", ""),
+        columns=["stock_code", "trade_date", "open", "high", "low", "close", "volume"],
+        cfg=cfg,
     )
     bars = []
     for row in panel.sort_values("trade_date").itertuples(index=False):
@@ -149,7 +159,8 @@ def load_stock_prices(symbol: str, start: str, end: str) -> dict[str, Any]:
             continue
         bars.append({"date": row.trade_date.strftime("%Y-%m-%d"), "ohlc": values[:4], "volume": values[4]})
     return {
-        "bars": bars, "price_adjustment": str(manifest.get("price_adjustment") or "unknown"),
+        "bars": bars,
+        "price_adjustment": str(manifest.get("price_adjustment") or "unknown"),
         "data_as_of": str(manifest.get("max_trade_date") or ""),
         "data_hash": str(manifest.get("canonical_manifest_sha256") or ""),
     }

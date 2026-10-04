@@ -1,4 +1,5 @@
 """Decision dates derived exclusively from the official trading calendar."""
+
 from __future__ import annotations
 
 import pandas as pd
@@ -8,8 +9,7 @@ from strategies.advanced import PortfolioConstructionSpec
 
 
 def build_decision_schedule(
-    trade_days: pd.DatetimeIndex,
-    construction: PortfolioConstructionSpec,
+    trade_days: pd.DatetimeIndex, construction: PortfolioConstructionSpec
 ) -> dict[pd.Timestamp, pd.Timestamp | None]:
     """Map close decisions to the next official session's open.
 
@@ -20,8 +20,11 @@ def build_decision_schedule(
     """
     days = pd.DatetimeIndex(trade_days)
     if (
-        days.hasnans or days.tz is not None or not days.is_unique
-        or not days.is_monotonic_increasing or not days.equals(days.normalize())
+        days.hasnans
+        or days.tz is not None
+        or not days.is_unique
+        or not days.is_monotonic_increasing
+        or not days.equals(days.normalize())
     ):
         raise DataValidationError("official trade_days must be sorted unique timezone-naive dates")
     if construction.mode != "target_weight":

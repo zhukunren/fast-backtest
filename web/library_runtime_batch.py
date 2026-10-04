@@ -4,6 +4,7 @@ The owner receives the single-strategy runner and preflight callbacks explicitly
 That keeps task state, stock-basic scope and failure publication independent from
 the execution implementation while preserving the existing runtime seams.
 """
+
 from __future__ import annotations
 
 import threading
@@ -33,32 +34,19 @@ def _run_library_backtest_batch_worker(
                 progress_task.set_current(name)
 
                 try:
-                    per_strategy_dates = (
-                        date_overrides.get(name)
-                        if isinstance(date_overrides, dict)
-                        else None
-                    )
+                    per_strategy_dates = date_overrides.get(name) if isinstance(date_overrides, dict) else None
                     preflight_window = preflight_windows.get(name)
                     with task_lease_scope(progress_task):
                         if preflight_window is None:
-                            result = run_single_fn(
-                                name,
-                                date_overrides=per_strategy_dates,
-                            )
+                            result = run_single_fn(name, date_overrides=per_strategy_dates)
                         else:
                             result = run_single_fn(
-                                name,
-                                date_overrides=per_strategy_dates,
-                                preflight_window=preflight_window,
+                                name, date_overrides=per_strategy_dates, preflight_window=preflight_window
                             )
                 except TaskOwnershipError:
                     raise
                 except Exception as exc:
-                    per_strategy_dates = (
-                        date_overrides.get(name)
-                        if isinstance(date_overrides, dict)
-                        else None
-                    )
+                    per_strategy_dates = date_overrides.get(name) if isinstance(date_overrides, dict) else None
                     with task_lease_scope(progress_task):
                         failure_error = publish_failure_fn(
                             name,
@@ -66,12 +54,7 @@ def _run_library_backtest_batch_worker(
                             date_overrides=per_strategy_dates,
                             preflight_window=preflight_windows.get(name),
                         )
-                    result = {
-                        "name": name,
-                        "status": "failed",
-                        "error": failure_error,
-                        "duration_sec": 0.0,
-                    }
+                    result = {"name": name, "status": "failed", "error": failure_error, "duration_sec": 0.0}
                     log_event_fn(
                         "ERROR",
                         "backtest_batch",
@@ -86,10 +69,7 @@ def _run_library_backtest_batch_worker(
                 completed_count += 1
     except TaskOwnershipError as exc:
         log_event_fn(
-            "WARNING",
-            "backtest_batch",
-            "Library backtest worker stopped after task ownership loss",
-            error=str(exc),
+            "WARNING", "backtest_batch", "Library backtest worker stopped after task ownership loss", error=str(exc)
         )
     except Exception as exc:
         error = str(exc) or type(exc).__name__
@@ -106,11 +86,7 @@ def _run_library_backtest_batch_worker(
             try:
                 progress_task.checkpoint()
                 progress_task.set_current(name)
-                per_strategy_dates = (
-                    date_overrides.get(name)
-                    if isinstance(date_overrides, dict)
-                    else None
-                )
+                per_strategy_dates = date_overrides.get(name) if isinstance(date_overrides, dict) else None
                 with task_lease_scope(progress_task):
                     failure_error = publish_failure_fn(
                         name,
@@ -119,13 +95,7 @@ def _run_library_backtest_batch_worker(
                         preflight_window=preflight_windows.get(name),
                     )
                 progress_task.append_result(
-                    {
-                        "name": name,
-                        "status": "failed",
-                        "error": failure_error,
-                        "duration_sec": 0.0,
-                    },
-                    deep=True,
+                    {"name": name, "status": "failed", "error": failure_error, "duration_sec": 0.0}, deep=True
                 )
             except TaskOwnershipError as ownership_error:
                 log_event_fn(
@@ -139,10 +109,7 @@ def _run_library_backtest_batch_worker(
         if stock_basic_cache is not None:
             stats = stock_basic_cache.stats().to_dict()
             log_event_fn(
-                "WARNING" if stats["error"] else "INFO",
-                "backtest_batch",
-                "Batch stock_basic cache summary",
-                **stats,
+                "WARNING" if stats["error"] else "INFO", "backtest_batch", "Batch stock_basic cache summary", **stats
             )
         try:
             progress = progress_task.finish(deep=True)
@@ -162,8 +129,7 @@ def _run_library_backtest_batch_worker(
             for item in results
             if isinstance(item, dict)
             and (
-                str(item.get("status") or "").strip().lower()
-                in {"failed", "config_failed", "error"}
+                str(item.get("status") or "").strip().lower() in {"failed", "config_failed", "error"}
                 or bool(str(item.get("error") or "").strip())
             )
         )
@@ -205,13 +171,7 @@ def start_library_backtest_batch(
     progress_task = progress_state.start_task(total=len(names))
     if progress_task is None:
         return False
-    log_event_fn(
-        "INFO",
-        "backtest_batch",
-        "Library backtest batch started",
-        strategy_count=len(names),
-        names=names,
-    )
+    log_event_fn("INFO", "backtest_batch", "Library backtest batch started", strategy_count=len(names), names=names)
 
     def _worker() -> None:
         _run_library_backtest_batch_worker(

@@ -1,8 +1,9 @@
 """Shared schema and value helpers for web artifact exporters."""
+
 from __future__ import annotations
 
-from collections.abc import Mapping
 import math
+from collections.abc import Mapping
 from typing import Any
 
 import pandas as pd
@@ -16,14 +17,40 @@ from backtest.result import (
 )
 
 EXECUTION_COLUMNS = [
-    "日期", "组合", "股票代码", "方向", "股数", "成交价", "手续费", "印花税", "滑点",
-    "手续费+印花税", "资金变动", "来源", "原仓位", "目标仓位", "风控原因", "净值风控",
-    "回撤风控", "备注",
+    "日期",
+    "组合",
+    "股票代码",
+    "方向",
+    "股数",
+    "成交价",
+    "手续费",
+    "印花税",
+    "滑点",
+    "手续费+印花税",
+    "资金变动",
+    "来源",
+    "原仓位",
+    "目标仓位",
+    "风控原因",
+    "净值风控",
+    "回撤风控",
+    "备注",
 ]
 
 ORDER_COLUMNS = [
-    "日期", "组合", "订单号", "股票代码", "方向", "委托股数", "成交股数", "价格",
-    "状态", "原因", "来源", "价格类型", "备注",
+    "日期",
+    "组合",
+    "订单号",
+    "股票代码",
+    "方向",
+    "委托股数",
+    "成交股数",
+    "价格",
+    "状态",
+    "原因",
+    "来源",
+    "价格类型",
+    "备注",
 ]
 
 

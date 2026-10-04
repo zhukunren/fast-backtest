@@ -25,9 +25,8 @@ from app.diagnostics.multi_start import (
 from app.diagnostics.snapshot import build_diagnostic_snapshot
 from app.diagnostics_service import BacktestDiagnosticsService
 from app.run_summary_service import RunSummaryService
-from tests_support.run_result_factory import curve_result
 from config import apply_config_overrides, get_config
-
+from tests_support.run_result_factory import curve_result
 
 pytestmark = pytest.mark.integration
 
@@ -67,10 +66,7 @@ def test_collect_and_write_diagnostics_writes_json_and_updates_meta(tmp_path: Pa
     ctx = _make_ctx(tmp_path)
     result = curve_result(
         equity_curve=pd.DataFrame(
-            {
-                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
-                "sum_net_value": [1.0, 1.1],
-            }
+            {"trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]), "sum_net_value": [1.0, 1.1]}
         ),
         signal_stock_count=3,
     )
@@ -83,11 +79,7 @@ def test_collect_and_write_diagnostics_writes_json_and_updates_meta(tmp_path: Pa
     }
 
     with patch("app.diagnostics.single_run.build_backtest_single_run_report", return_value=fake_report):
-        service.collect_and_write(
-            ctx,
-            result,
-            ensure_meta=lambda: ctx.meta,
-        )
+        service.collect_and_write(ctx, result, ensure_meta=lambda: ctx.meta)
 
     assert ctx.diagnostic_path is not None
     assert ctx.diagnostic_path.exists()
@@ -110,10 +102,7 @@ def test_print_final_summary_outputs_diagnostics_path(tmp_path: Path):
 
     result = curve_result(
         equity_curve=pd.DataFrame(
-            {
-                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
-                "sum_net_value": [1.0, 1.1],
-            }
+            {"trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]), "sum_net_value": [1.0, 1.1]}
         ),
         signal_stock_count=2,
     )
@@ -129,11 +118,7 @@ def test_print_final_summary_outputs_diagnostics_path(tmp_path: Path):
 def test_build_diagnostic_snapshot_filters_issue_types() -> None:
     snapshot = build_diagnostic_snapshot(
         {
-            "issues": [
-                {"issue_type": "multi_start_unstable"},
-                {"issue_type": ""},
-                "bad_item",
-            ],
+            "issues": [{"issue_type": "multi_start_unstable"}, {"issue_type": ""}, "bad_item"],
             "feedback_lines": [" line_a ", "", "line_b"],
             "concentration": {"top1_slot_profit_share": 0.8},
             "multi_start": {"robust_score": -0.2},
@@ -171,11 +156,7 @@ def test_resolve_multi_start_report_kwargs_coerces_and_defaults() -> None:
 
 def test_multi_start_rerun_cfg_disables_nested_diagnostics(tmp_path: Path) -> None:
     cfg = apply_config_overrides(
-        get_config(reload=True),
-        {
-            "diagnostics.enabled": "1",
-            "diagnostics.multi_start_enabled": "1",
-        },
+        get_config(reload=True), {"diagnostics.enabled": "1", "diagnostics.multi_start_enabled": "1"}
     )
 
     rerun_cfg = build_multi_start_rerun_cfg(cfg, root_dir=tmp_path)
@@ -192,19 +173,12 @@ def test_multi_start_rerun_cfg_disables_nested_diagnostics(tmp_path: Path) -> No
 
 def test_run_multi_start_window_metrics_uses_session_runner_and_selector_config() -> None:
     cfg = apply_config_overrides(
-        get_config(reload=True),
-        {
-            "diagnostics.enabled": "1",
-            "diagnostics.multi_start_enabled": "1",
-        },
+        get_config(reload=True), {"diagnostics.enabled": "1", "diagnostics.multi_start_enabled": "1"}
     )
     result = curve_result(
         equity_curve=pd.DataFrame(
-            {
-                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
-                "sum_net_value": [1.0, 1.1],
-            }
-        ),
+            {"trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]), "sum_net_value": [1.0, 1.1]}
+        )
     )
     captured: list[tuple[object, dict[str, object]]] = []
 
@@ -213,10 +187,7 @@ def test_run_multi_start_window_metrics_uses_session_runner_and_selector_config(
         return SimpleNamespace(ctx=SimpleNamespace(meta={"extra": {"status": "completed"}}), result=result)
 
     metrics = run_multi_start_window_metrics(
-        cfg=cfg,
-        start_time="20240102",
-        end_time="20240103",
-        session_runner=_session_runner,
+        cfg=cfg, start_time="20240102", end_time="20240103", session_runner=_session_runner
     )
 
     assert captured == [
@@ -240,16 +211,12 @@ def test_run_multi_start_window_metrics_surfaces_session_failure_reason() -> Non
     def _session_runner(*, cfg, overrides):
         _ = cfg, overrides
         return SimpleNamespace(
-            ctx=SimpleNamespace(meta={"extra": {"reason": "session_engine:v2: missing approval"}}),
-            result=None,
+            ctx=SimpleNamespace(meta={"extra": {"reason": "session_engine:v2: missing approval"}}), result=None
         )
 
     with pytest.raises(RuntimeError, match="session_engine:v2: missing approval"):
         run_multi_start_window_metrics(
-            cfg=cfg,
-            start_time="20240102",
-            end_time="20240103",
-            session_runner=_session_runner,
+            cfg=cfg, start_time="20240102", end_time="20240103", session_runner=_session_runner
         )
 
 
@@ -266,12 +233,7 @@ def test_multi_start_rerun_service_attaches_multi_start_summary(tmp_path: Path):
         "issues": [],
         "feedback_lines": [],
     }
-    merged_df = pd.DataFrame(
-        {
-            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
-            "sum_net_value": [1.0, 1.1],
-        }
-    )
+    merged_df = pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]), "sum_net_value": [1.0, 1.1]})
     fake_summary = {
         "enabled": True,
         "window_count": 3,
@@ -290,12 +252,10 @@ def test_multi_start_rerun_service_attaches_multi_start_summary(tmp_path: Path):
 
     with patch.object(service.multi_start, "run_window_metrics", return_value={"cum_return": 0.1}):
         with patch("app.diagnostics.multi_start.tempfile.TemporaryDirectory", _fake_tempdir):
-            with patch("app.diagnostics.multi_start.build_backtest_multi_start_summary", return_value=fake_summary) as summary_mock:
-                report = service.multi_start.maybe_attach(
-                    base_report,
-                    merged_df=merged_df,
-                    ctx=ctx,
-                )
+            with patch(
+                "app.diagnostics.multi_start.build_backtest_multi_start_summary", return_value=fake_summary
+            ) as summary_mock:
+                report = service.multi_start.maybe_attach(base_report, merged_df=merged_df, ctx=ctx)
 
     assert report["multi_start"]["robust_score"] == -0.1
     assert summary_mock.call_args.kwargs["multi_start_enabled"] is True

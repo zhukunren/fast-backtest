@@ -18,12 +18,7 @@ def stub_tushare_trade_calendar(monkeypatch, trade_days: Iterable[object]) -> No
     days = days.drop_duplicates().sort_values()
 
     def _cached_days(
-        cal_start: str,
-        cal_end: str,
-        exchange: str,
-        calendar_path,
-        *,
-        cache=None,
+        cal_start: str, cal_end: str, exchange: str, calendar_path, *, cache=None
     ) -> tuple[pd.Timestamp, ...]:
         del exchange, calendar_path, cache
         start = pd.to_datetime(cal_start, format="%Y%m%d", errors="raise").normalize()

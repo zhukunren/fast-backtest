@@ -7,24 +7,17 @@ from types import SimpleNamespace
 
 import pandas as pd
 
-from backtest.allocation.allocator import (
-    _initialize_allocation_state,
-    _prepare_allocation_inputs,
-)
+from backtest.allocation.allocator import _initialize_allocation_state, _prepare_allocation_inputs
 from backtest.allocation.state import AllocationResultProjector
 from backtest.allocation.transition import AllocationTransitionOwner
 from tests_support.panel_native_fixtures import make_panel_selection
-
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def _runtime(*, allow_missing_stock_data: bool = False):
     cfg = SimpleNamespace(
-        run=SimpleNamespace(
-            allow_missing_stock_data=allow_missing_stock_data,
-            quiet=True,
-        ),
+        run=SimpleNamespace(allow_missing_stock_data=allow_missing_stock_data, quiet=True),
         portfolio=SimpleNamespace(
             diversify_group_by="none",
             enable_group_diversify=False,
@@ -42,10 +35,7 @@ def _runtime(*, allow_missing_stock_data: bool = False):
         ),
     )
     execution_policy = SimpleNamespace(
-        buy_timing="next_open",
-        sell_timing="signal_close",
-        shift_t1_sell=False,
-        allow_intraday=False,
+        buy_timing="next_open", sell_timing="signal_close", shift_t1_sell=False, allow_intraday=False
     )
     spec = SimpleNamespace(portfolio_num_j=1, portfolio_num_i=1)
     return cfg, execution_policy, spec
@@ -65,19 +55,9 @@ def _prepared_owner(*, allow_missing_stock_data: bool = False):
             "direction": ["buy", "sell", ""],
         }
     )
-    selected = pd.DataFrame(
-        {
-            "trade_date": [trade_days[0]],
-            "stock_code": ["AAA.SZ"],
-        }
-    )
-    panel, selection = make_panel_selection(
-        {"AAA.SZ": price_frame},
-        selected,
-    )
-    cfg, execution_policy, spec = _runtime(
-        allow_missing_stock_data=allow_missing_stock_data
-    )
+    selected = pd.DataFrame({"trade_date": [trade_days[0]], "stock_code": ["AAA.SZ"]})
+    panel, selection = make_panel_selection({"AAA.SZ": price_frame}, selected)
+    cfg, execution_policy, spec = _runtime(allow_missing_stock_data=allow_missing_stock_data)
     inputs = _prepare_allocation_inputs(
         selection=selection,
         quote_store=panel.quote_store(),
@@ -87,12 +67,7 @@ def _prepared_owner(*, allow_missing_stock_data: bool = False):
         spec=spec,
     )
     state, diagnostics = _initialize_allocation_state(inputs)
-    return (
-        AllocationTransitionOwner(inputs, state, diagnostics),
-        state,
-        diagnostics,
-        trade_days,
-    )
+    return (AllocationTransitionOwner(inputs, state, diagnostics), state, diagnostics, trade_days)
 
 
 def test_transition_owner_assigns_segment_and_schedules_revisit() -> None:
@@ -122,9 +97,7 @@ def test_transition_owner_is_noop_when_no_slot_is_scheduled() -> None:
 
 
 def test_transition_owner_rolls_forward_empty_slot_after_missing_price() -> None:
-    owner, state, diagnostics, trade_days = _prepared_owner(
-        allow_missing_stock_data=True
-    )
+    owner, state, diagnostics, trade_days = _prepared_owner(allow_missing_stock_data=True)
 
     def missing_price(_code: str):
         raise KeyError("missing")
@@ -157,11 +130,7 @@ def test_allocation_result_projector_preserves_frames_and_diagnostics() -> None:
 def test_allocation_transition_owner_keeps_one_way_dependency() -> None:
     def imported_modules(relative_path: str) -> set[str]:
         tree = ast.parse((ROOT / relative_path).read_text(encoding="utf-8"))
-        return {
-            node.module
-            for node in ast.walk(tree)
-            if isinstance(node, ast.ImportFrom) and node.module is not None
-        }
+        return {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module is not None}
 
     transition_imports = imported_modules("backtest/allocation/transition.py")
     state_imports = imported_modules("backtest/allocation/state.py")
@@ -178,9 +147,6 @@ def test_allocation_implementation_files_stay_below_500_lines() -> None:
         "backtest/allocation/state.py",
         "backtest/allocation/transition.py",
     )
-    line_counts = {
-        path: len((ROOT / path).read_text(encoding="utf-8").splitlines())
-        for path in relative_paths
-    }
+    line_counts = {path: len((ROOT / path).read_text(encoding="utf-8").splitlines()) for path in relative_paths}
 
     assert {path: lines for path, lines in line_counts.items() if lines >= 500} == {}

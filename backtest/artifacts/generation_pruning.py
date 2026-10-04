@@ -20,7 +20,6 @@ from .generation import (
 )
 from .protocols import GENERATION_PROTOCOL_VERSION, RELEASE_ID
 
-
 _PENDING_NAME = ".pending.json"
 _READY_NAME = "READY.json"
 _PIN_NAME = "PIN"
@@ -62,8 +61,7 @@ def _tree_size(path: Path) -> int:
     total = 0
     for current, directories, files in os.walk(path, topdown=True, followlinks=False):
         directories[:] = sorted(
-            [name for name in directories if not _path_is_link(Path(current) / name)],
-            key=str.casefold,
+            [name for name in directories if not _path_is_link(Path(current) / name)], key=str.casefold
         )
         for name in sorted(files, key=str.casefold):
             child = Path(current) / name
@@ -111,11 +109,7 @@ def _current_generation_id_for_prune(output_root: Path) -> tuple[str, str]:
         return "", f"{type(exc).__name__}: {exc}"
 
 
-def _generation_prune_entry(
-    generation_dir: Path,
-    *,
-    generation_id: str,
-) -> dict[str, Any]:
+def _generation_prune_entry(generation_dir: Path, *, generation_id: str) -> dict[str, Any]:
     ready_path = generation_dir / _READY_NAME
     entry: dict[str, Any] = {
         "kind": "generation",
@@ -170,10 +164,7 @@ def _staging_prune_entry(staging_dir: Path, *, now: float) -> dict[str, Any]:
 
 
 def _collect_staging_prune_entries(
-    release_root: Path,
-    *,
-    now: float,
-    stale_staging_seconds: float,
+    release_root: Path, *, now: float, stale_staging_seconds: float
 ) -> list[dict[str, Any]]:
     staging: list[dict[str, Any]] = []
     staging_root = release_root / ".staging"
@@ -256,11 +247,7 @@ def plan_generation_prune(
         if generation_id in keep_ids:
             item["reasons"].append("keep_last")
 
-    staging = _collect_staging_prune_entries(
-        release_root,
-        now=now_epoch,
-        stale_staging_seconds=stale_staging_seconds,
-    )
+    staging = _collect_staging_prune_entries(release_root, now=now_epoch, stale_staging_seconds=stale_staging_seconds)
 
     all_entries = generations + staging
     candidates = [item for item in all_entries if not item["reasons"]]
@@ -333,20 +320,10 @@ def prune_artifact_generations(
             if item["kind"] == "generation":
                 live_current, live_error = _current_generation_id_for_prune(Path(report["output_root"]))
                 if live_error:
-                    newly_protected.append(
-                        {
-                            **item,
-                            "reasons": ["current_pointer_unreadable_at_apply"],
-                        }
-                    )
+                    newly_protected.append({**item, "reasons": ["current_pointer_unreadable_at_apply"]})
                     continue
                 if live_current and not _generation_dir(Path(report["output_root"]), live_current).is_dir():
-                    newly_protected.append(
-                        {
-                            **item,
-                            "reasons": ["current_pointer_target_missing_at_apply"],
-                        }
-                    )
+                    newly_protected.append({**item, "reasons": ["current_pointer_target_missing_at_apply"]})
                     continue
                 if live_current == str(item["generation_id"]):
                     newly_protected.append({**item, "reasons": ["current_at_apply"]})
@@ -367,8 +344,7 @@ def prune_artifact_generations(
     report["dry_run"] = False
     report["removed"] = removed
     report["protected"] = sorted(
-        [*report["protected"], *newly_protected],
-        key=lambda item: (str(item["kind"]), str(item["path"]).casefold()),
+        [*report["protected"], *newly_protected], key=lambda item: (str(item["kind"]), str(item["path"]).casefold())
     )
     report["summary"]["removed_count"] = len(removed)
     report["summary"]["removed_size_bytes"] = sum(int(item["size_bytes"]) for item in removed)

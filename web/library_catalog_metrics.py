@@ -1,4 +1,5 @@
 """Metric normalization and comparable-window derivation for the Web catalog."""
+
 from __future__ import annotations
 
 import math
@@ -40,7 +41,9 @@ def parse_metric(value: Any) -> float | None:
 def derive_comparable_metrics(result: dict[str, Any], window: dict[str, str]) -> dict[str, float | None]:
     cum_return = parse_metric(result.get("cum_return"))
     drawdown = parse_metric(result.get("max_drawdown"))
-    ann_return = parse_metric(result.get("ann_return") if result.get("ann_return") is not None else result.get("annualized_return"))
+    ann_return = parse_metric(
+        result.get("ann_return") if result.get("ann_return") is not None else result.get("annualized_return")
+    )
     if ann_return is None and cum_return is not None and 1.0 + cum_return > 0:
         try:
             start = datetime.strptime(window.get("start_time", ""), "%Y%m%d")

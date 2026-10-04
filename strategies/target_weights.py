@@ -1,13 +1,15 @@
 """Absolute target-weight contracts; no account mutation or implicit normalization."""
+
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
-import math
 from numbers import Integral, Real
 from types import MappingProxyType
 
 from .advanced import PortfolioConstructionSpec
+
 
 def construction_for_strategy(strategy: object) -> PortfolioConstructionSpec:
     meta = getattr(strategy, "STRATEGY_META", {})
@@ -42,7 +44,11 @@ class ResolvedPortfolioPolicy:
             object.__setattr__(self, name, number)
         if self.max_gross_exposure > 1 - self.cash_buffer + 1e-12:
             raise ValueError("max_gross_exposure conflicts with cash_buffer")
-        if isinstance(self.max_positions, bool) or not isinstance(self.max_positions, Integral) or self.max_positions < 0:
+        if (
+            isinstance(self.max_positions, bool)
+            or not isinstance(self.max_positions, Integral)
+            or self.max_positions < 0
+        ):
             raise ValueError("max_positions must be a non-negative integer")
         object.__setattr__(self, "max_positions", int(self.max_positions))
 
@@ -59,6 +65,7 @@ class ResolvedPortfolioPolicy:
     def resolve(cls, portfolio: object, construction: PortfolioConstructionSpec) -> ResolvedPortfolioPolicy:
         if construction.mode != "target_weight":
             raise ValueError("absolute portfolio policy requires mode=target_weight")
+
         def fraction(name: str, default: float) -> float:
             value = finite_weight(getattr(portfolio, name, default), name=name)
             if value > 1:
@@ -67,8 +74,10 @@ class ResolvedPortfolioPolicy:
 
         cash = max(fraction("cash_buffer_pct", 0.0), construction.cash_buffer)
         gross = min(fraction("max_gross_exposure", 1.0), 1.0 - cash, construction.target_exposure)
-        single = min(fraction("max_single_position_pct", 1.0), construction.max_single_weight
-                     if construction.max_single_weight is not None else 1.0)
+        single = min(
+            fraction("max_single_position_pct", 1.0),
+            construction.max_single_weight if construction.max_single_weight is not None else 1.0,
+        )
         count = getattr(portfolio, "max_positions", 0)
         if isinstance(count, bool) or not isinstance(count, Integral) or count < 0:
             raise ValueError("max_positions must be a non-negative integer")
@@ -84,8 +93,11 @@ def target_turnover(weights: Mapping[str, float], actual: Mapping[str, float]) -
 
 
 def validate_absolute_weights(
-    weights: object, *, policy: ResolvedPortfolioPolicy,
-    actual_weights: Mapping[str, float], known_codes: frozenset[str],
+    weights: object,
+    *,
+    policy: ResolvedPortfolioPolicy,
+    actual_weights: Mapping[str, float],
+    known_codes: frozenset[str],
 ) -> Mapping[str, float]:
     if not isinstance(weights, Mapping):
         raise ValueError("target weights must be a mapping; None alone means no new target")

@@ -11,19 +11,12 @@ from typing import Any
 
 import pandas as pd
 
-from core.exceptions import DataValidationError
-
-from .decisions import (
-    DecisionIdentity,
-    TargetWeightDecision,
-    TargetWeightDecisionArtifacts,
-)
 from backtest.panel_native import PricePanel, QuoteStore
-from backtest.static_allocation_contracts import (
-    normalize_target_weights,
-    validate_explicit_trade_days,
-)
+from backtest.static_allocation_contracts import normalize_target_weights, validate_explicit_trade_days
+from core.exceptions import DataValidationError
 from strategies.portfolio import TargetWeightPlan, validate_target_weights
+
+from .decisions import DecisionIdentity, TargetWeightDecision, TargetWeightDecisionArtifacts
 
 
 def _coerce_weight_mapping(payload: Mapping[object, object]) -> dict[str, float]:
@@ -67,9 +60,7 @@ def _parse_weight_assignments(text: str) -> dict[str, float]:
         elif ":" in part:
             raw_code, raw_weight = part.split(":", 1)
         else:
-            raise DataValidationError(
-                "fixed_rebalance.target_weights must be JSON or code=weight pairs."
-            )
+            raise DataValidationError("fixed_rebalance.target_weights must be JSON or code=weight pairs.")
         code = raw_code.strip().upper()
         if not code:
             raise DataValidationError("fixed_rebalance.target_weights contains an empty symbol.")
@@ -118,19 +109,11 @@ def parse_fixed_rebalance_dates(raw: object) -> tuple[str, ...]:
 
 
 def load_fixed_rebalance_quote_store(
-    codes: list[str],
-    *,
-    cfg,
-    symbol_type: str,
-    start_date: str | None,
-    end_date: str | None,
+    codes: list[str], *, cfg, symbol_type: str, start_date: str | None, end_date: str | None
 ) -> QuoteStore:
     from data.market_data import preload_ohlcv_frames
 
-    requested = sorted(
-        {str(code).strip().upper() for code in codes if str(code).strip()},
-        key=str.casefold,
-    )
+    requested = sorted({str(code).strip().upper() for code in codes if str(code).strip()}, key=str.casefold)
     frames = preload_ohlcv_frames(
         requested,
         symbol_type=symbol_type,
@@ -154,9 +137,7 @@ def load_fixed_rebalance_quote_store(
         normalized_frames.append(frame)
     from data.panel_contract import PANEL_CONTRACT
 
-    panel_frame = PANEL_CONTRACT.normalize_frame(
-        pd.concat(normalized_frames, ignore_index=True)
-    )
+    panel_frame = PANEL_CONTRACT.normalize_frame(pd.concat(normalized_frames, ignore_index=True))
     return PricePanel.from_frame(panel_frame).quote_store()
 
 
@@ -170,30 +151,19 @@ def build_target_weight_decision(
 ) -> TargetWeightDecision:
     fixed_cfg = getattr(cfg, "fixed_rebalance", None)
     base_dir = Path(getattr(getattr(cfg, "paths", None), "repo_root", "."))
-    weights = parse_fixed_rebalance_weights(
-        getattr(fixed_cfg, "target_weights", ""),
-        base_dir=base_dir,
-    )
+    weights = parse_fixed_rebalance_weights(getattr(fixed_cfg, "target_weights", ""), base_dir=base_dir)
     symbol_type = str(getattr(fixed_cfg, "symbol_type", "stock") or "stock").strip().lower()
     if symbol_type not in {"stock", "index", "etf"}:
         raise DataValidationError(f"fixed_rebalance.symbol_type must be stock/index/etf, got {symbol_type!r}")
 
     official_trade_days = validate_explicit_trade_days(
-        trade_days,
-        start_date=start_time,
-        end_date=end_time,
-        name="fixed_rebalance.trade_days",
+        trade_days, start_date=start_time, end_date=end_time, name="fixed_rebalance.trade_days"
     )
 
-    rebalance_frequency = str(
-        getattr(fixed_cfg, "rebalance_frequency", "month_start") or "month_start"
-    )
-    rebalance_dates = parse_fixed_rebalance_dates(
-        getattr(fixed_cfg, "rebalance_dates", "")
-    )
+    rebalance_frequency = str(getattr(fixed_cfg, "rebalance_frequency", "month_start") or "month_start")
+    rebalance_dates = parse_fixed_rebalance_dates(getattr(fixed_cfg, "rebalance_dates", ""))
     effective_weights = normalize_target_weights(
-        weights,
-        normalize=bool(getattr(fixed_cfg, "normalize_weights", False)),
+        weights, normalize=bool(getattr(fixed_cfg, "normalize_weights", False))
     )
     target_weight_plan: TargetWeightPlan = validate_target_weights(
         effective_weights,
@@ -206,18 +176,10 @@ def build_target_weight_decision(
     )
 
     quote_store = load_fixed_rebalance_quote_store(
-        sorted(weights, key=str.casefold),
-        cfg=cfg,
-        symbol_type=symbol_type,
-        start_date=start_time,
-        end_date=end_time,
+        sorted(weights, key=str.casefold), cfg=cfg, symbol_type=symbol_type, start_date=start_time, end_date=end_time
     )
     if logger is not None:
-        logger.info(
-            "fixed_rebalance decision built symbols=%d trade_days=%d",
-            len(weights),
-            len(official_trade_days),
-        )
+        logger.info("fixed_rebalance decision built symbols=%d trade_days=%d", len(weights), len(official_trade_days))
     immutable_weights = MappingProxyType(dict(weights))
     return TargetWeightDecision(
         identity=DecisionIdentity(source="config.fixed_rebalance"),

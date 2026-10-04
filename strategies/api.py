@@ -1,9 +1,9 @@
 """Lazy, stable public API for strategy modules."""
+
 from __future__ import annotations
 
 from importlib import import_module
 from typing import Any
-
 
 _EXPORTS = {
     "ADVANCED_CONTRACT_VERSION": ("strategies.advanced", "ADVANCED_CONTRACT_VERSION"),
@@ -23,10 +23,7 @@ _EXPORTS = {
     "LoadedStrategyCache": ("strategies.runtime_resolver", "LoadedStrategyCache"),
     "MarketAggregateSpec": ("strategies.spec", "MarketAggregateSpec"),
     "MarketRankSpec": ("strategies.spec", "MarketRankSpec"),
-    "NativeStockFeatureKernel": (
-        "strategies.native_feature_runtime",
-        "NativeStockFeatureKernel",
-    ),
+    "NativeStockFeatureKernel": ("strategies.native_feature_runtime", "NativeStockFeatureKernel"),
     "FeatureBatch": ("core.panel_contracts", "FeatureBatch"),
     "FeatureGraph": ("strategies.protocol", "FeatureGraph"),
     "FeatureNodeSpec": ("strategies.protocol", "FeatureNodeSpec"),
@@ -38,10 +35,7 @@ _EXPORTS = {
     "SharedFeatureGraph": ("strategies.protocol", "SharedFeatureGraph"),
     "SharedFeatureNodeSpec": ("strategies.protocol", "SharedFeatureNodeSpec"),
     "SharedFeatureRef": ("strategies.protocol", "SharedFeatureRef"),
-    "build_shared_panel_feature_graph": (
-        "strategies.shared_feature_adapter",
-        "build_shared_panel_feature_graph",
-    ),
+    "build_shared_panel_feature_graph": ("strategies.shared_feature_adapter", "build_shared_panel_feature_graph"),
     "PlanOutputBoundaries": ("strategies.protocol", "PlanOutputBoundaries"),
     "ColumnStore": ("core.panel_native", "ColumnStore"),
     "PanelView": ("core.panel_native", "PanelView"),
@@ -50,10 +44,7 @@ _EXPORTS = {
     "SelectionBatch": ("core.panel_contracts", "SelectionBatch"),
     "SignalBatch": ("core.panel_contracts", "SignalBatch"),
     "PanelFeatureFunction": ("strategies.protocol", "PanelFeatureFunction"),
-    "PANEL_EXECUTION_STAGES": (
-        "strategies.authoring.requirements",
-        "PANEL_EXECUTION_STAGES",
-    ),
+    "PANEL_EXECUTION_STAGES": ("strategies.authoring.requirements", "PANEL_EXECUTION_STAGES"),
     "PANEL_SORTED_ATTR": ("core.invariants", "PANEL_SORTED_ATTR"),
     "PanelSignalFunction": ("strategies.protocol", "PanelSignalFunction"),
     "PLAN_SCHEMA_VERSION": ("strategies.protocol", "PLAN_SCHEMA_VERSION"),
@@ -63,14 +54,8 @@ _EXPORTS = {
     "ReferenceSeriesSpec": ("strategies.advanced", "ReferenceSeriesSpec"),
     "RiskControlSpec": ("strategies.spec", "RiskControlSpec"),
     "RuntimeEnvironment": ("strategies.authoring.requirements", "RuntimeEnvironment"),
-    "STANDARD_RUNTIME_CAPABILITIES": (
-        "strategies.authoring.requirements",
-        "STANDARD_RUNTIME_CAPABILITIES",
-    ),
-    "STANDARD_RUNTIME_ID": (
-        "strategies.authoring.requirements",
-        "STANDARD_RUNTIME_ID",
-    ),
+    "STANDARD_RUNTIME_CAPABILITIES": ("strategies.authoring.requirements", "STANDARD_RUNTIME_CAPABILITIES"),
+    "STANDARD_RUNTIME_ID": ("strategies.authoring.requirements", "STANDARD_RUNTIME_ID"),
     "StrategyLike": ("strategies.protocol", "StrategyLike"),
     "SignalKernel": ("strategies.protocol", "SignalKernel"),
     "StandardDateKernel": ("strategies.native_kernels", "StandardDateKernel"),
@@ -96,24 +81,12 @@ _EXPORTS = {
     "coerce_signal_bool_array": ("strategies.signals", "coerce_signal_bool_array"),
     "compute_feature_batch": ("strategies.frame_compute", "compute_feature_batch"),
     "compute_signal_batch": ("strategies.frame_compute", "compute_signal_batch"),
-    "apply_cross_section_transforms": (
-        "strategies.market_features",
-        "apply_cross_section_transforms",
-    ),
-    "apply_declared_data_inputs": (
-        "strategies.point_in_time",
-        "apply_declared_data_inputs",
-    ),
+    "apply_cross_section_transforms": ("strategies.market_features", "apply_cross_section_transforms"),
+    "apply_declared_data_inputs": ("strategies.point_in_time", "apply_declared_data_inputs"),
     "build_board_time_ok": ("strategies.timing", "build_board_time_ok"),
     "build_index_time_ok": ("strategies.timing", "build_index_time_ok"),
-    "clear_loaded_strategy_cache": (
-        "strategies.runtime_resolver",
-        "clear_loaded_strategy_cache",
-    ),
-    "create_loaded_strategy_cache": (
-        "strategies.runtime_resolver",
-        "create_loaded_strategy_cache",
-    ),
+    "clear_loaded_strategy_cache": ("strategies.runtime_resolver", "clear_loaded_strategy_cache"),
+    "create_loaded_strategy_cache": ("strategies.runtime_resolver", "create_loaded_strategy_cache"),
     "field_catalog_payload": ("strategies.authoring.fields", "field_catalog_payload"),
     "field_definition": ("strategies.authoring.fields", "field_definition"),
     "finalize_signals": ("strategies.signals", "finalize_signals"),
@@ -126,45 +99,21 @@ _EXPORTS = {
     "load_strategy": ("strategies.strategy_loader", "load_strategy"),
     "load_strategy_descriptor": ("strategies.strategy_loader", "load_strategy_descriptor"),
     "load_strategy_cached": ("strategies.runtime_resolver", "load_strategy_cached"),
-    "load_strategy_descriptor_cached": (
-        "strategies.runtime_resolver",
-        "load_strategy_descriptor_cached",
-    ),
+    "load_strategy_descriptor_cached": ("strategies.runtime_resolver", "load_strategy_descriptor_cached"),
     "preprocess_ohlcv": ("strategies.signals", "preprocess_ohlcv"),
-    "preflight_strategy_requirements": (
-        "strategies.authoring.requirements",
-        "preflight_strategy_requirements",
-    ),
+    "preflight_strategy_requirements": ("strategies.authoring.requirements", "preflight_strategy_requirements"),
     "point_in_time_join": ("strategies.point_in_time", "point_in_time_join"),
     "point_in_time_join_many": ("strategies.point_in_time", "point_in_time_join_many"),
     "align_reference_series": ("strategies.point_in_time", "align_reference_series"),
-    "probe_strategy_behavior": (
-        "strategies.authoring.behavioral",
-        "probe_strategy_behavior",
-    ),
+    "probe_strategy_behavior": ("strategies.authoring.behavioral", "probe_strategy_behavior"),
     "read_board_timing_frame": ("strategies.timing", "read_board_timing_frame"),
     "read_index_timing_frame": ("strategies.timing", "read_index_timing_frame"),
     "resolve_backtest_window": ("strategies.timing", "resolve_backtest_window"),
-    "resolve_declared_parameters": (
-        "strategies.advanced",
-        "resolve_declared_parameters",
-    ),
-    "resolve_main_limit_percent_for_strategy": (
-        "strategies.timing",
-        "resolve_main_limit_percent_for_strategy",
-    ),
-    "resolve_strategy_requirements": (
-        "strategies.authoring.requirements",
-        "resolve_strategy_requirements",
-    ),
-    "resolve_strategy_parameters": (
-        "strategies.advanced",
-        "resolve_strategy_parameters",
-    ),
-    "standard_runtime_payload": (
-        "strategies.authoring.requirements",
-        "standard_runtime_payload",
-    ),
+    "resolve_declared_parameters": ("strategies.advanced", "resolve_declared_parameters"),
+    "resolve_main_limit_percent_for_strategy": ("strategies.timing", "resolve_main_limit_percent_for_strategy"),
+    "resolve_strategy_requirements": ("strategies.authoring.requirements", "resolve_strategy_requirements"),
+    "resolve_strategy_parameters": ("strategies.advanced", "resolve_strategy_parameters"),
+    "standard_runtime_payload": ("strategies.authoring.requirements", "standard_runtime_payload"),
     "resolve_strategy": ("strategies.runtime_resolver", "resolve_strategy"),
     "validate_sort_spec_columns": ("strategies.validation", "validate_sort_spec_columns"),
     "validate_target_weights": ("strategies.portfolio", "validate_target_weights"),

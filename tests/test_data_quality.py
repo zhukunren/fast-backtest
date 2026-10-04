@@ -10,10 +10,9 @@ from core.data_quality import (
     audit_panel_manifest_payload,
     check_point_in_time_frame,
     check_price_frame_quality,
+    write_data_quality_report,
 )
 from core.pit_data_quality import check_pit_dataset_frame
-from core.data_quality import write_data_quality_report
-
 
 pytestmark = pytest.mark.unit
 
@@ -119,11 +118,7 @@ def test_check_pit_dataset_frame_reports_order_duplicate_interval_and_future_err
     )
     duplicated = pd.concat([frame, frame.iloc[[1]]], ignore_index=True)
 
-    report = check_pit_dataset_frame(
-        duplicated,
-        source="industry",
-        trade_date_col="trade_date",
-    )
+    report = check_pit_dataset_frame(duplicated, source="industry", trade_date_col="trade_date")
     codes = {issue.code for issue in report.issues}
 
     assert report.ok is False

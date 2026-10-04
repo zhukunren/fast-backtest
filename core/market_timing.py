@@ -38,8 +38,7 @@ class BoardMemberCache:
             import logging as _logging
 
             _logging.getLogger(__name__).warning(
-                "board_members_not_found: %s (not in ths_index_member_dict.json), returning empty set",
-                code,
+                "board_members_not_found: %s (not in ths_index_member_dict.json), returning empty set", code
             )
             cached_members: set[str] = set()
         else:
@@ -82,11 +81,7 @@ class IndexTimingCache:
         *,
         cache_key_scope: tuple[str, str, int] | None = None,
     ) -> pd.DataFrame:
-        cache_key = _build_timing_cache_key(
-            build_time_ok,
-            stock_code,
-            cache_key_scope=cache_key_scope,
-        )
+        cache_key = _build_timing_cache_key(build_time_ok, stock_code, cache_key_scope=cache_key_scope)
         cached = self._cache.get(cache_key)
         if cached is None:
             cached = _normalize_timing_frame(build_time_ok(stock_code))
@@ -98,6 +93,7 @@ class IndexTimingCache:
 
     def size(self) -> int:
         return len(self._cache)
+
 
 def create_index_timing_cache() -> IndexTimingCache:
     """Create an isolated index-timing cache for tests or explicit embedding."""
@@ -155,17 +151,12 @@ def align_timing_signal(timing_ok: pd.Series, df: pd.DataFrame) -> pd.Series:
             timing_ok = timing_ok.reset_index(drop=True)
             timing_ok.index = df.index
         else:
-            raise ValueError(
-                "timing_ok must align with df: "
-                f"len(timing_ok)={len(timing_ok)} len(df)={len(df)}"
-            )
+            raise ValueError(f"timing_ok must align with df: len(timing_ok)={len(timing_ok)} len(df)={len(df)}")
 
     return _coerce_timing_flag_series(timing_ok, column_name="time_ok")
 
 
-def _resolve_timing_cache_key_scope(
-    cache_key_scope: tuple[str, str, int] | None = None,
-) -> tuple[str, str, int]:
+def _resolve_timing_cache_key_scope(cache_key_scope: tuple[str, str, int] | None = None) -> tuple[str, str, int]:
     if cache_key_scope is None:
         raise ConfigurationError("timing cache 需要显式传入 cache_key_scope。")
     start_time, end_time, offset_days = cache_key_scope
@@ -207,11 +198,7 @@ def _resolve_cached_timing_index_frame(
     cache: IndexTimingCache,
     cache_key_scope: tuple[str, str, int],
 ) -> pd.DataFrame:
-    return cache.get_or_build(
-        build_time_ok,
-        stock_code,
-        cache_key_scope=cache_key_scope,
-    )
+    return cache.get_or_build(build_time_ok, stock_code, cache_key_scope=cache_key_scope)
 
 
 def apply_timing_filter(
@@ -249,16 +236,10 @@ def apply_timing_filter(
                 stock_code = codes[0]
 
         index_df = _resolve_cached_timing_index_frame(
-            build_time_ok,
-            stock_code,
-            cache=timing_cache,
-            cache_key_scope=cache_key_scope,
+            build_time_ok, stock_code, cache=timing_cache, cache_key_scope=cache_key_scope
         )
 
-        idx_series = pd.Series(
-            index_df["time_ok"].to_numpy(dtype=bool),
-            index=index_df[COL_TRADE_DATE],
-        )
+        idx_series = pd.Series(index_df["time_ok"].to_numpy(dtype=bool), index=index_df[COL_TRADE_DATE])
         timing_ok = align_timing_signal(idx_series, df)
         df["time_ok"] = timing_ok
         return timing_ok.astype(bool)

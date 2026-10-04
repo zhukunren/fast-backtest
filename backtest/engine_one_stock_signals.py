@@ -1,16 +1,17 @@
 """
 Signal/state-machine helpers for the single-stock backtest pipeline.
 """
+
 from __future__ import annotations
 
-from collections.abc import Mapping
 import time
+from collections.abc import Mapping
 
 import numpy as np
 import pandas as pd
 
+from backtest.raw_signal_events import filter_raw_signal_events
 from config import session_config_scope
-from core.dataframe_schema import normalize_signal_output
 from core.constants import (
     COL_STOCK_CODE,
     COL_TRADE_DATE,
@@ -22,15 +23,11 @@ from core.constants import (
     SIGNAL_COL_SELL,
     SIGNAL_COL_SELL_RAW,
 )
+from core.dataframe_schema import normalize_signal_output
 from core.exceptions import DataValidationError, StrategyError
-from core.invariants import (
-    assert_price_frame_preserved,
-    capture_price_frame_invariants,
-    ensure_trade_date_normalized,
-)
+from core.invariants import assert_price_frame_preserved, capture_price_frame_invariants, ensure_trade_date_normalized
 from core.schema import SIGNAL_NORMALIZED_ATTR, SIGNAL_SORTED_DATE_CODE_ATTR
 from strategies.spec import StrategySpec
-from backtest.raw_signal_events import filter_raw_signal_events
 
 
 def _canonicalize_raw_signal_cols(df_in: pd.DataFrame) -> pd.DataFrame:
@@ -73,9 +70,7 @@ def _validate_trade_frame_contract(df: pd.DataFrame, *, stock_code: str) -> pd.D
 
 
 def _attach_signal_payload_industry(
-    signal_payload: pd.DataFrame,
-    *,
-    stock_industry_map: Mapping[str, object] | None = None,
+    signal_payload: pd.DataFrame, *, stock_industry_map: Mapping[str, object] | None = None
 ) -> pd.DataFrame:
     if (
         stock_industry_map is None
@@ -133,10 +128,7 @@ def _build_signal_payload(
     if SIGNAL_COL_DIRECTION in signal_payload.columns:
         signal_payload = signal_payload.copy()
         signal_payload[SIGNAL_COL_DIRECTION] = DIRECTION_BUY
-    signal_payload = _attach_signal_payload_industry(
-        signal_payload,
-        stock_industry_map=stock_industry_map,
-    )
+    signal_payload = _attach_signal_payload_industry(signal_payload, stock_industry_map=stock_industry_map)
     signal_payload.attrs[SIGNAL_NORMALIZED_ATTR] = True
     signal_payload.attrs[SIGNAL_SORTED_DATE_CODE_ATTR] = True
     return signal_df, signal_payload
@@ -214,11 +206,7 @@ def _apply_single_signal_builder(
         if df.empty:
             return None, t_signal_builder_sec, t_state_machine_sec, t1_stats, "single_signals_empty"
 
-    df = normalize_signal_output(
-        df,
-        sort_spec=spec.sort_spec,
-        assume_signal_normalized=True,
-    )
+    df = normalize_signal_output(df, sort_spec=spec.sort_spec, assume_signal_normalized=True)
 
     sort_cols = [col for col, _asc in spec.sort_spec if col and str(col).lower() not in {COL_TRADE_DATE}]
     missing_cols = [col for col in sort_cols if col not in df.columns]
@@ -230,7 +218,4 @@ def _apply_single_signal_builder(
     return df, t_signal_builder_sec, t_state_machine_sec, t1_stats, None
 
 
-__all__ = [
-    "_apply_single_signal_builder",
-    "_build_signal_payload",
-]
+__all__ = ["_apply_single_signal_builder", "_build_signal_payload"]

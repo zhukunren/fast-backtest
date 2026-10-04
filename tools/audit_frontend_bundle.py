@@ -10,11 +10,7 @@ DEFAULT_DIST_ROOT = ROOT / "web" / "frontend" / "dist"
 DEFAULT_MAX_JS_BYTES = 500_000
 
 
-def audit_frontend_bundle(
-    dist_root: Path,
-    *,
-    max_js_bytes: int = DEFAULT_MAX_JS_BYTES,
-) -> dict[str, Any]:
+def audit_frontend_bundle(dist_root: Path, *, max_js_bytes: int = DEFAULT_MAX_JS_BYTES) -> dict[str, Any]:
     root = Path(dist_root)
     manifest_path = root / ".vite" / "manifest.json"
     violations: list[dict[str, Any]] = []
@@ -42,11 +38,7 @@ def audit_frontend_bundle(
         path = root / relative
         if not path.is_file():
             violations.append(
-                {
-                    "kind": "frontend_manifest_asset_missing",
-                    "name": relative,
-                    "manifest_path": str(manifest_path),
-                }
+                {"kind": "frontend_manifest_asset_missing", "name": relative, "manifest_path": str(manifest_path)}
             )
             continue
         records.append({"name": relative, "size_bytes": path.stat().st_size})
@@ -84,10 +76,7 @@ def main(argv: list[str] | None = None) -> int:
     payload = audit_frontend_bundle(args.dist_root, max_js_bytes=args.max_js_bytes)
     if args.json_out is not None:
         args.json_out.parent.mkdir(parents=True, exist_ok=True)
-        args.json_out.write_text(
-            json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True),
-            encoding="utf-8",
-        )
+        args.json_out.write_text(json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True), encoding="utf-8")
     if payload["ok"]:
         print(
             f"[OK] frontend bundle: chunks={payload['chunk_count']} "

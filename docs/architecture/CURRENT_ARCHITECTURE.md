@@ -1,8 +1,13 @@
 # 当前架构
 
-**更新日期**: 2026-09-17
+**更新日期**: 2026-10-04
 
 本文是主项目当前结构的事实源。历史计划不覆盖本文。
+
+Web `/codex` 策略生产由 `web/codex_routes.py`、`codex_service.py` 与独立 SDK worker 所有。
+SDK 使用本机 ChatGPT/Codex 账号，只读工作目录并返回结构化候选；后端固定日期、槽位及绩效目标，
+调用 canonical 作者回测并以真实 `summary.json` 反馈迭代。生成与回测/维护共享 SQLite 互斥和租约，
+达标候选经过已有安装校验进入独立 Web 目录；正式缓存仍使用既有两段导出。使用与权限边界见 `web/README.md`。
 
 配套的项目分层架构图和核心函数调用关系图见
 [`docs/architecture/DIAGRAMS.md`](./DIAGRAMS.md)。
@@ -33,8 +38,17 @@ worktree 证据，不能替代当前改动的验证；Web27 正式配对仍未�
 `backtest_wall_sec` 中位数为 `26.0259 -> 54.2888 s`，`bulk_0312_rsi_reclaim` cold 为
 `12.0452 -> 13.4406 s`，并有 USS/WSET 增长。前者计时的是一次完整的测量 `_run_single()`，包括输出发布；
 外层 `wall_sec` 还包含子进程、staging 和 warmup，不能当作纯热态内核时间。现有 profile 只保留在单样本
-run metadata，未按成对比较聚合，故该证据证明回退存在但不足以断言单一根因。后续冻结协议会在样本中保留
-`stage_timings_sec`，以便将 panel、feature、engine 和发布阶段同样成对分析。
+run metadata，未按成对比较聚合，故该证据证明回退存在但不足以断言单一根因。当前验收采集器在隔离进程内
+启用 `PROFILE_TIMING=1`，保留 `RunResult.timings_sec`，并测量 `web_execution`、`web_export` 和
+`library_publication` 三个调用边界。warmup 后清空计数；阶段缺测保留对应 pair 位置为 null，不能补零。
+`web_execution` 包含首次 Web 导出，内核与边界计时可能重叠，不能相加或仅凭阶段增长断言因果关系。
+
+配对比较按 owner/cold/warm 分别输出阶段中位数、差值和每对差值，并按阶段秒数增长排序调查优先级。
+报告的 `architecture_decision` 为 `BLOCK`（财务 exact 或原有整体性能门禁失败）、`DEFER`（验收或完整
+阶段证据不足）或 `ACCEPT`（所选 owner/case 的财务 exact、整体性能和阶段证据均满足）。阶段回退用于调查，
+不替代 backtest/wall/WSET/USS 的非回退门槛；所选子集的 ACCEPT 不代表 Web27 全量通过。
+架构决策入口可加 `--require-architecture-evidence`：BLOCK 返回 1，DEFER 返回 2，ACCEPT 返回 0。
+历史缺测报告只能重新分析已有样本，不能反推缺失阶段或改写为通过。
 
 2026-08-28 Web namespace cutover 已收口：前端与后端只注册 `/api/strategies*` 和带 task id 的
 `/api/strategy-runs*`；`/api/library*`、`/api/compare/enhanced` 与全局 `/api/backtest/*` 均已退役。
@@ -255,6 +269,23 @@ helper 做静态阻断。
 - `RuntimeHost` 只为执行缓存保留一个聚合 resident hold。`ResourceRequest.cache_bytes` 是运行前预留估计；
   feature/signal/node 的真实留存字节在写入、替换、LRU eviction、节点失效和 `clear()` 时同步调整预算，
   不再按历史请求永久占用预算。
+- `ExecutionCache` 默认最多保留 128 个节点，节点字节预算仍为 64 MiB；节点数和字节数同时限制 LRU。
+  `FeatureStore` 内部可借用该缓存已冻结、独立拥有且 dtype 匹配的只读数组，避免缓存命中后的第二次复制；
+  作者 `register()` 仍复制输入，dtype 转换仍生成独立数组。缓存清空或淘汰不改变已返回结果的寿命。
+- 共享 feature plan 的输出边界不再整体禁用融合：请求的中间列、export、alias 和多消费者仍是保留边界。
+  当缓存未提供或节点缓存身份缺失时可融合同一行的纯算术链；有效节点缓存身份仍走逐节点缓存，保留独立失效与复用。
+  融合维持逐算子的 dtype、NaN 和舍入顺序，只减少中间 store 登记与复制，尚不是一次遍历的机器码融合。
+  本次源码快照、阶段 profile 和诊断数据保存于 `output/tools/performance_tuning_20261003/`；
+  合成特征诊断和离线结果对照不替代 Web27 的真实窗口验收，正式重试仍受 4.5 GiB 启动内存保护。
+- `quant_runtime.planning.node_execution` 统一拥有节点缓存身份与批次寿命，`parallel_execution` 按节点 scope
+  调度完整股票历史块或安全日期批次。混合 stock/date 策略不再因全局 feature_scope 而把全部特征留在串行区。
+  股票任务直接填充预分配的独立输出区间；日期统计通过 `quant_runtime.cross_section.date_reduction` 一次建立
+  分组与广播索引，只打包需要的派生列。原生归约释放 GIL，日期历史补偿状态仍在 barrier 后顺序推进。
+  原始作者登记继续复制输入，未知/不安全 kernel 保持串行，失败不转入其他执行链重试，资源预算不绕过。
+  原生依赖组合固定见 `constraints-ci.txt`，实际执行任务与阶段计时见 `docs/parallelization.md`。
+- 2026-10-04 的依赖升级采用 Numba 0.68.0 / llvmlite 0.50.0，支持当前 Python 3.12 的 NumPy 2.5.3；
+  CI 保留 NumPy 2.4.6 以覆盖 Python 3.11。原生后端导入、专项 exact 与作者门禁均须按升级后环境重新验证。
+  安装与支持范围见 `README.md`，锁定闭包与依赖漏洞审计仍使用既有 required gate。
 - curve/assess 的 panel 执行只为 `feature_scope=stock` 创建完整股票历史分区线程任务；线程任务只执行
   `StrategyPlan` 的 `compute_features()`，所有 `compute_signals()` 都在主进程完整 panel 上执行，不创建逐股信号 kernel。
   第三方策略模块全局状态仍不承诺线程安全。
@@ -434,11 +465,29 @@ slot/legacy processed-frame、ledger snapshot/fill，以及动态目标/实际�
 不把目标表伪装成持仓表。实现模块保持单向依赖，
 不通过包级 compatibility re-export 暴露内部 helper。
 
-策略库元数据与运行时边界由两个 owner 组成：`web/library_metadata_contract.py` 负责本地源码
-identity、目录边界和描述 manifest 的 schema/hash 校验；`web/library_runtime_batch.py` 负责批量回测
-的日期预检、progress lease、stock-basic scope、worker 收尾和失败状态发布。`web/library_metadata.py`
-保留目录级 facade，`web/library_runtime.py` 保留单策略执行、缓存 identity 和稳定批量入口；二者通过
-显式 callback 接线，不复制 catalog/detail/health 或 schema-v2 缓存语义。
+策略库元数据与运行时边界分别由以下 owner 管理：`web/library_metadata_contract.py` 负责本地源码
+identity、目录边界和描述 manifest 的 schema/hash 校验；`web/library_runtime_batch.py` 保留原有顺序
+批量入口、progress lease、stock-basic scope、收尾和失败状态发布。`web/library_metadata.py` 保留
+目录级 facade，`web/library_runtime.py` 保留单策略执行、缓存 identity 和日期预检。
+
+Web API 使用 `web/backtest_queue.py` 在同一 SQLite task store 中持久化独立 task id、有限队列和
+跨本机 WSGI 进程的 worker 槽位；排队及运行请求均与维护任务互斥。同一策略不能重复入队。
+`web/library_queue_runtime.py` 调度 `web/library_worker_process.py` 的独立子进程，并按请求输入顺序
+提交结果；`web/library_worker.py` 在同一请求内复用基础配置、股票列表和一个有界 RuntimeHost。
+进程消息由 `web/library_worker_contract.py` 的 version 1 setup/job/shutdown/result 合同拥有，编码和接收
+均校验版本、字段、日期、预算及有限数值；重复 JSON 键和非有限 JSON 常量被拒绝。子进程拒绝 task 不匹配
+及重放 job，父进程验证结果的 task/job/name 后才消费文件。队列通过 `LibraryWorkerHandle` /
+`LibraryWorkerFactory` Protocol 调度；worker 通过 `TaskLease.worker_binding()` 与
+`SharedProgressState.attach_worker()` 传递所有权，使用公开的 `run_library_strategy` / `publish_library_failure`
+执行和发布失败。状态存储通过 `task_store` 暴露，租约导出和重新附着都检查当前 owner。
+每次策略执行仍使用新的 session/context，worker 不跨请求复用。默认最多 2 个 worker，内部线程
+为 1；只有外层上限为 1 时才接受显式内部线程配置。内存未知或预算不足时不启动新进程，
+超时和取消均清理所属进程树，清理完成后释放槽位及维护互斥。配置与 API 见 `web/README.md`。
+
+两段导出保留：`execute_web_backtest()` 先调用 `export_run()` 写本轮 Web 数据，随后
+`_run_single()` 在有效 task lease 内保存策略 CSV 并发布正式 immutable generation。
+取消请求与 publication 的 owner 检查在 SQLite 事务内排序；过期或已取消 owner 不能更新正式缓存。
+这些 owner 不复制 catalog/detail/health 或 schema-v2 缓存语义，也不提供不可信策略沙箱。
 
 策略库洞察实现位于 `web/insights/`：`metrics.py` 负责派生指标，
 `strategy_analysis.py` 负责策略/市场态分析和增强比较，`holding_review.py` 负责持仓交易复盘，

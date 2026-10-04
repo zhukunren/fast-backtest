@@ -1,10 +1,10 @@
 """Momentum factor template - price-based momentum indicators."""
+
 from __future__ import annotations
 
 from factor_runtime import FactorDefinition, FactorEvaluationSpec
 from quant_runtime.features import FeatureGraph
 from quant_runtime.stores import BaseRef
-
 
 FACTOR_NAME = "test_momentum_cli"
 UNIVERSE_MODE = "static_snapshot"

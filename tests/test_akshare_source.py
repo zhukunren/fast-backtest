@@ -8,13 +8,8 @@ import pytest
 
 import data.akshare_source as akshare_source
 import data.timing_readers as timing_readers
-from data.akshare_source import (
-    _akshare_symbol,
-    read_board_index_daily_from_akshare,
-    read_index_daily_from_akshare,
-)
+from data.akshare_source import _akshare_symbol, read_board_index_daily_from_akshare, read_index_daily_from_akshare
 from tests_support import temporary_env
-
 
 pytestmark = pytest.mark.unit
 
@@ -46,26 +41,15 @@ def test_akshare_index_reader_maps_symbol_and_normalizes_chinese_columns(monkeyp
     monkeypatch.setattr(
         akshare_source,
         "_load_akshare",
-        lambda: SimpleNamespace(
-            stock_zh_index_daily_em=_read,
-            stock_zh_index_daily=lambda **kwargs: pd.DataFrame(),
-        ),
+        lambda: SimpleNamespace(stock_zh_index_daily_em=_read, stock_zh_index_daily=lambda **kwargs: pd.DataFrame()),
     )
 
     frame = read_index_daily_from_akshare(
-        "399006.SZ",
-        start_date="20240102",
-        end_date="20240103",
-        columns=["trade_date", "close", "volume"],
+        "399006.SZ", start_date="20240102", end_date="20240103", columns=["trade_date", "close", "volume"]
     )
 
-    assert calls == [
-        {"symbol": "sz399006", "start_date": "20240102", "end_date": "20240103"}
-    ]
-    assert frame["trade_date"].tolist() == [
-        pd.Timestamp("2024-01-02"),
-        pd.Timestamp("2024-01-03"),
-    ]
+    assert calls == [{"symbol": "sz399006", "start_date": "20240102", "end_date": "20240103"}]
+    assert frame["trade_date"].tolist() == [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03")]
     assert frame["close"].tolist() == [101.0, 102.0]
 
 
@@ -82,17 +66,11 @@ def test_akshare_index_reader_uses_akshare_sina_fallback(monkeypatch) -> None:
     monkeypatch.setattr(
         akshare_source,
         "_load_akshare",
-        lambda: SimpleNamespace(
-            stock_zh_index_daily_em=_em,
-            stock_zh_index_daily=_sina,
-        ),
+        lambda: SimpleNamespace(stock_zh_index_daily_em=_em, stock_zh_index_daily=_sina),
     )
 
     frame = read_index_daily_from_akshare(
-        "000300.SH",
-        start_date="20240102",
-        end_date="20240102",
-        columns=["trade_date", "close"],
+        "000300.SH", start_date="20240102", end_date="20240102", columns=["trade_date", "close"]
     )
 
     assert calls == ["sh000300"]
@@ -112,17 +90,11 @@ def test_akshare_index_reader_uses_fallback_when_primary_schema_is_invalid(monke
     monkeypatch.setattr(
         akshare_source,
         "_load_akshare",
-        lambda: SimpleNamespace(
-            stock_zh_index_daily_em=_em,
-            stock_zh_index_daily=_sina,
-        ),
+        lambda: SimpleNamespace(stock_zh_index_daily_em=_em, stock_zh_index_daily=_sina),
     )
 
     frame = read_index_daily_from_akshare(
-        "000300.SH",
-        start_date="20240102",
-        end_date="20240102",
-        columns=["trade_date", "close"],
+        "000300.SH", start_date="20240102", end_date="20240102", columns=["trade_date", "close"]
     )
 
     assert calls == ["sh000300"]
@@ -136,17 +108,10 @@ def test_akshare_index_reader_accepts_iso_date_arguments(monkeypatch) -> None:
         calls.append(kwargs)
         return pd.DataFrame({"date": ["2024-01-02"], "close": [100.0]})
 
-    monkeypatch.setattr(
-        akshare_source,
-        "_load_akshare",
-        lambda: SimpleNamespace(stock_zh_index_daily_em=_read),
-    )
+    monkeypatch.setattr(akshare_source, "_load_akshare", lambda: SimpleNamespace(stock_zh_index_daily_em=_read))
 
     frame = read_index_daily_from_akshare(
-        "000300.SH",
-        start_date="2024-01-02",
-        end_date="2024-01-02",
-        columns=["trade_date", "close"],
+        "000300.SH", start_date="2024-01-02", end_date="2024-01-02", columns=["trade_date", "close"]
     )
 
     assert calls == [{"symbol": "sh000300", "start_date": "20240102", "end_date": "20240102"}]
@@ -157,13 +122,9 @@ def test_timing_reader_prefers_local_index_fixture(monkeypatch, tmp_path: Path) 
     local_dir = tmp_path / "sample"
     prices_dir = local_dir / "prices"
     prices_dir.mkdir(parents=True)
-    pd.DataFrame(
-        {
-            "trade_date": ["20240102"],
-            "stock_code": ["399006.SZ"],
-            "close": [100.0],
-        }
-    ).to_csv(prices_dir / "399006.SZ.csv", index=False)
+    pd.DataFrame({"trade_date": ["20240102"], "stock_code": ["399006.SZ"], "close": [100.0]}).to_csv(
+        prices_dir / "399006.SZ.csv", index=False
+    )
     monkeypatch.setattr(
         akshare_source,
         "read_index_daily_from_akshare",
@@ -187,12 +148,7 @@ def test_timing_reader_finds_akshare_prefixed_local_index_fixture(monkeypatch, t
     local_dir = tmp_path / "sample"
     prices_dir = local_dir / "prices"
     prices_dir.mkdir(parents=True)
-    pd.DataFrame(
-        {
-            "trade_date": ["20240102"],
-            "close": [101.0],
-        }
-    ).to_csv(prices_dir / "sz399006.csv", index=False)
+    pd.DataFrame({"trade_date": ["20240102"], "close": [101.0]}).to_csv(prices_dir / "sz399006.csv", index=False)
     monkeypatch.setattr(
         akshare_source,
         "read_index_daily_from_akshare",
@@ -265,10 +221,7 @@ def test_board_index_reader_resolves_ths_code_with_akshare(monkeypatch) -> None:
     )
 
     frame = read_board_index_daily_from_akshare(
-        "881270.TI",
-        start_date="2024-01-02",
-        end_date="2024-01-02",
-        columns=["trade_date", "close", "volume"],
+        "881270.TI", start_date="2024-01-02", end_date="2024-01-02", columns=["trade_date", "close", "volume"]
     )
 
     assert calls == [{"symbol": "新能源", "start_date": "20240102", "end_date": "20240102"}]
@@ -280,19 +233,10 @@ def test_board_timing_reader_uses_akshare_instead_of_mysql(monkeypatch) -> None:
 
     def _read(code, **kwargs):
         seen.append((code, kwargs))
-        return pd.DataFrame(
-            {
-                "trade_date": [pd.Timestamp("2024-01-02")],
-                "close": [101.0],
-            }
-        )
+        return pd.DataFrame({"trade_date": [pd.Timestamp("2024-01-02")], "close": [101.0]})
 
     monkeypatch.setattr(akshare_source, "read_board_index_daily_from_akshare", _read)
-    monkeypatch.setattr(
-        timing_readers,
-        "_get_local_data_dir",
-        lambda: None,
-    )
+    monkeypatch.setattr(timing_readers, "_get_local_data_dir", lambda: None)
 
     frame = timing_readers.read_board_index_for_timing(
         "881270.TI",
@@ -304,14 +248,7 @@ def test_board_timing_reader_uses_akshare_instead_of_mysql(monkeypatch) -> None:
     )
 
     assert seen == [
-        (
-            "881270.TI",
-            {
-                "start_date": "20240102",
-                "end_date": "20240102",
-                "columns": ["trade_date", "close"],
-            },
-        )
+        ("881270.TI", {"start_date": "20240102", "end_date": "20240102", "columns": ["trade_date", "close"]})
     ]
     assert frame["close"].tolist() == [101.0]
 
@@ -320,9 +257,7 @@ def test_board_timing_reader_prefers_local_fixture(monkeypatch, tmp_path: Path) 
     local_dir = tmp_path / "sample"
     prices_dir = local_dir / "prices"
     prices_dir.mkdir(parents=True)
-    pd.DataFrame(
-        {"trade_date": ["20240102"], "close": [99.0]}
-    ).to_csv(prices_dir / "ti881270.csv", index=False)
+    pd.DataFrame({"trade_date": ["20240102"], "close": [99.0]}).to_csv(prices_dir / "ti881270.csv", index=False)
     monkeypatch.setattr(
         akshare_source,
         "read_board_index_daily_from_akshare",

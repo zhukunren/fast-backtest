@@ -1,6 +1,7 @@
 """
 策略动态加载器
 """
+
 from __future__ import annotations
 
 import importlib
@@ -24,22 +25,13 @@ logger = logging.getLogger(__name__)
 # Module resolution (merged from module_resolver.py)
 # ---------------------------------------------------------------------------
 
+
 def _looks_like_file_path(module_path: str) -> bool:
-    return (
-        "/" in module_path
-        or "\\" in module_path
-        or module_path.endswith(".py")
-    )
+    return "/" in module_path or "\\" in module_path or module_path.endswith(".py")
 
 
 def _allow_unsafe_strategy_path_enabled() -> bool:
-    return os.environ.get("ALLOW_UNSAFE_STRATEGY_PATH", "").strip().lower() in {
-        "1",
-        "true",
-        "yes",
-        "y",
-        "on",
-    }
+    return os.environ.get("ALLOW_UNSAFE_STRATEGY_PATH", "").strip().lower() in {"1", "true", "yes", "y", "on"}
 
 
 def _is_path_within_root(path: Path, root: Path) -> bool:
@@ -82,14 +74,10 @@ def import_strategy_module(module_path: str, *, reload_module: bool = False) -> 
         resolved = path.resolve()
         root = Path.cwd().resolve()
         allow_unsafe = _allow_unsafe_strategy_path_enabled()
-        if not _is_repo_scoped_strategy_path(
-            resolved,
-            root=root,
-        ):
+        if not _is_repo_scoped_strategy_path(resolved, root=root):
             if not allow_unsafe:
                 raise PermissionError(
-                    f"策略模块路径不在项目目录内：{resolved}。"
-                    "如需加载外部路径，请设置 ALLOW_UNSAFE_STRATEGY_PATH=1。"
+                    f"策略模块路径不在项目目录内：{resolved}。如需加载外部路径，请设置 ALLOW_UNSAFE_STRATEGY_PATH=1。"
                 )
             logger.warning("loading_strategy_outside_repo path=%s", resolved)
 
@@ -106,12 +94,8 @@ def import_strategy_module(module_path: str, *, reload_module: bool = False) -> 
 # Strategy loading & validation
 # ---------------------------------------------------------------------------
 
-def load_strategy(
-    module_path: str,
-    *,
-    engine: str = "v1",
-    reload_module: bool = False,
-) -> BaseStrategy:
+
+def load_strategy(module_path: str, *, engine: str = "v1", reload_module: bool = False) -> BaseStrategy:
     """
     动态加载策略模块
 
@@ -122,18 +106,11 @@ def load_strategy(
     返回:
         BaseStrategy 实例
     """
-    return load_strategy_descriptor(
-        module_path,
-        engine=engine,
-        reload_module=reload_module,
-    ).strategy
+    return load_strategy_descriptor(module_path, engine=engine, reload_module=reload_module).strategy
 
 
 def load_strategy_descriptor(
-    module_path: str,
-    *,
-    engine: str = "v1",
-    reload_module: bool = False,
+    module_path: str, *, engine: str = "v1", reload_module: bool = False
 ) -> LoadedStrategyDescriptor:
     """Load and parse one strategy module into a reusable descriptor."""
     if str(engine or "v1").strip().lower() != "v1":
@@ -141,12 +118,7 @@ def load_strategy_descriptor(
     module: Any = import_strategy_module(module_path, reload_module=reload_module)
     strategy = _load_v1_strategy(module, module_path=module_path)
     contract = validate_strategy(strategy)
-    return LoadedStrategyDescriptor.build(
-        module_path=module_path,
-        strategy=strategy,
-        module=module,
-        contract=contract,
-    )
+    return LoadedStrategyDescriptor.build(module_path=module_path, strategy=strategy, module=module, contract=contract)
 
 
 def _load_v1_strategy(module: ModuleType, *, module_path: str) -> BaseStrategy:
@@ -154,10 +126,7 @@ def _load_v1_strategy(module: ModuleType, *, module_path: str) -> BaseStrategy:
     if isinstance(strategy_cls, type) and issubclass(strategy_cls, BaseStrategy):
         return strategy_cls()
 
-    raise ValueError(
-        f"策略模块格式不正确: {module_path}\n"
-        "需要定义 class Strategy(BaseStrategy)"
-    )
+    raise ValueError(f"策略模块格式不正确: {module_path}\n需要定义 class Strategy(BaseStrategy)")
 
 
 def validate_strategy(strategy: BaseStrategy) -> CompleteStrategySpec:
@@ -176,8 +145,7 @@ def validate_strategy(strategy: BaseStrategy) -> CompleteStrategySpec:
         mode = str(meta.get("execution_mode", "panel") or "panel").strip().casefold()
         label = "panel contract" if mode == "panel" else "strategy contract"
         raise ValueError(
-            f"unsupported {label}: expected {ADVANCED_CONTRACT_VERSION!r}, "
-            f"got {contract_version or '<missing>'!r}"
+            f"unsupported {label}: expected {ADVANCED_CONTRACT_VERSION!r}, got {contract_version or '<missing>'!r}"
         )
     semantics = getattr(strategy, "STRATEGY_SEMANTICS", {})
     if semantics is not None and not isinstance(semantics, dict):
@@ -192,23 +160,14 @@ def validate_strategy(strategy: BaseStrategy) -> CompleteStrategySpec:
     from .authoring.requirements import resolve_strategy_requirements
 
     requirements = resolve_strategy_requirements(
-        spec=contract.strategy,
-        strategy=strategy,
-        advanced_spec=contract.advanced,
+        spec=contract.strategy, strategy=strategy, advanced_spec=contract.advanced
     )
     if not requirements.ready:
         details = "; ".join(
-            f"{issue.code}: {issue.message}"
-            for issue in requirements.issues
-            if issue.severity == "error"
+            f"{issue.code}: {issue.message}" for issue in requirements.issues if issue.severity == "error"
         )
         raise ValueError(f"invalid strategy requirements: {details}")
     return contract
 
 
-__all__ = [
-    "import_strategy_module",
-    "load_strategy",
-    "load_strategy_descriptor",
-    "validate_strategy",
-]
+__all__ = ["import_strategy_module", "load_strategy", "load_strategy_descriptor", "validate_strategy"]

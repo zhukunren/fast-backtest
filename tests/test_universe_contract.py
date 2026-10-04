@@ -9,7 +9,6 @@ import pytest
 from backtest.engine_batch_support import resolve_backtest_universe
 from core.universe import build_config_universe_spec, universe_code_hash
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -67,10 +66,7 @@ def test_resolve_backtest_universe_from_config_filters_stock_basic() -> None:
 
 
 def test_resolve_backtest_universe_from_runtime_stock_code_list() -> None:
-    resolution = resolve_backtest_universe(
-        cfg=_cfg(),
-        stock_code_list=[" aaa.sz ", "", None, "bbb.sz", "AAA.SZ"],
-    )
+    resolution = resolve_backtest_universe(cfg=_cfg(), stock_code_list=[" aaa.sz ", "", None, "bbb.sz", "AAA.SZ"])
 
     assert resolution.source == "runtime.stock_code_list"
     assert resolution.spec.kind == "runtime_symbols"

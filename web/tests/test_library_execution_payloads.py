@@ -23,9 +23,7 @@ def _vectorized_run_result(
     trade_segments_df: pd.DataFrame | None = None,
 ):
     execution = vectorized_execution(
-        equity_curve=equity_curve,
-        processed_frames=processed_frames,
-        trade_segments_df=trade_segments_df,
+        equity_curve=equity_curve, processed_frames=processed_frames, trade_segments_df=trade_segments_df
     )
     return curve_result(equity_curve=equity_curve, execution=execution)
 
@@ -49,74 +47,71 @@ def _ledger_run_result(
     )
     return curve_result(equity_curve=equity_curve, engine_id="broker", execution=execution)
 
+
 def test_build_trades_payload_includes_execution_and_risk_rows_for_broker():
-    equity_curve = pd.DataFrame({
+    equity_curve = pd.DataFrame(
+        {
             "trade_date": ["2024-01-02", "2024-01-03", "2024-01-04"],
             "sum_net_value": [1.0, 0.98, 1.01],
             "final_position_ratio": [1.0, 0.8, 1.0],
             "risk_state": ["normal", "warning", "normal"],
             "dd_state": ["normal", "warning", "normal"],
-        })
-    fills_df = pd.DataFrame([
-                {
-                    "order_id": "O1",
-                    "trade_date": "2024-01-02",
-                    "stock_code": "300001.SZ",
-                    "side": "buy",
-                    "qty": 100,
-                    "price": 10.12,
-                    "commission": 5.0,
-                    "stamp_tax": 0.0,
-                    "slippage_cost": 0.32,
-                    "total_cost": 5.32,
-                    "cash_delta": -1017.32,
-                    "note": "",
-                },
-                {
-                    "order_id": "O2",
-                    "trade_date": "2024-01-04",
-                    "stock_code": "300001.SZ",
-                    "side": "sell",
-                    "qty": 100,
-                    "price": 10.55,
-                    "commission": 5.0,
-                    "stamp_tax": 1.06,
-                    "slippage_cost": 0.28,
-                    "total_cost": 6.34,
-                    "cash_delta": 1048.66,
-                    "note": "止盈卖出",
-                },
-                {
-                    "order_id": "risk_1",
-                    "trade_date": "2024-01-03",
-                    "stock_code": "300001.SZ",
-                    "side": "sell",
-                    "qty": 20,
-                    "price": 9.8,
-                    "commission": 5.0,
-                    "stamp_tax": 0.196,
-                    "slippage_cost": 0.04,
-                    "total_cost": 5.196,
-                    "cash_delta": 190.804,
-                    "note": "回撤风控触发；风控调仓 组合仓位 1.0000 -> 0.8000；回撤风控 WARNING",
-                    "source": "risk",
-                    "before_ratio": 1.0,
-                    "after_ratio": 0.8,
-                    "risk_reason": "回撤风控触发",
-                    "risk_state": "NORMAL",
-                    "dd_state": "WARNING",
-                },
-            ])
-    trade_segments_df = pd.DataFrame({
-                "股票代码": ["300001.SZ"],
-                "买入日期": ["20240102"],
-                "卖出日期": ["20240104"],
-            })
-    run_result = _ledger_run_result(
-        equity_curve=equity_curve,
-        fills_df=fills_df,
-        trade_segments_df=trade_segments_df,
+        }
     )
+    fills_df = pd.DataFrame(
+        [
+            {
+                "order_id": "O1",
+                "trade_date": "2024-01-02",
+                "stock_code": "300001.SZ",
+                "side": "buy",
+                "qty": 100,
+                "price": 10.12,
+                "commission": 5.0,
+                "stamp_tax": 0.0,
+                "slippage_cost": 0.32,
+                "total_cost": 5.32,
+                "cash_delta": -1017.32,
+                "note": "",
+            },
+            {
+                "order_id": "O2",
+                "trade_date": "2024-01-04",
+                "stock_code": "300001.SZ",
+                "side": "sell",
+                "qty": 100,
+                "price": 10.55,
+                "commission": 5.0,
+                "stamp_tax": 1.06,
+                "slippage_cost": 0.28,
+                "total_cost": 6.34,
+                "cash_delta": 1048.66,
+                "note": "止盈卖出",
+            },
+            {
+                "order_id": "risk_1",
+                "trade_date": "2024-01-03",
+                "stock_code": "300001.SZ",
+                "side": "sell",
+                "qty": 20,
+                "price": 9.8,
+                "commission": 5.0,
+                "stamp_tax": 0.196,
+                "slippage_cost": 0.04,
+                "total_cost": 5.196,
+                "cash_delta": 190.804,
+                "note": "回撤风控触发；风控调仓 组合仓位 1.0000 -> 0.8000；回撤风控 WARNING",
+                "source": "risk",
+                "before_ratio": 1.0,
+                "after_ratio": 0.8,
+                "risk_reason": "回撤风控触发",
+                "risk_state": "NORMAL",
+                "dd_state": "WARNING",
+            },
+        ]
+    )
+    trade_segments_df = pd.DataFrame({"股票代码": ["300001.SZ"], "买入日期": ["20240102"], "卖出日期": ["20240104"]})
+    run_result = _ledger_run_result(equity_curve=equity_curve, fills_df=fills_df, trade_segments_df=trade_segments_df)
 
     payload = build_trades_payload(run_result)
 
@@ -141,7 +136,8 @@ def test_build_trades_payload_includes_execution_and_risk_rows_for_broker():
 def test_build_trades_payload_builds_vectorized_execution_rows():
     run_result = _vectorized_run_result(
         processed_frames={
-                "df_2_1_with_returns": pd.DataFrame({
+            "df_2_1_with_returns": pd.DataFrame(
+                {
                     "trade_date": ["2024-01-02", "2024-01-03", "2024-01-04"],
                     "stock_code": ["300001.SZ", "300001.SZ", "300001.SZ"],
                     "shares": [0, 100, 0],
@@ -151,8 +147,9 @@ def test_build_trades_payload_builds_vectorized_execution_rows():
                     "stamp_tax": [0.0, 0.0, 1.08],
                     "slippage_cost": [0.0, 0.2, 0.3],
                     "total_cost": [0.0, 5.2, 6.78],
-                })
-            },
+                }
+            )
+        }
     )
 
     payload = build_trades_payload(run_result)
@@ -171,13 +168,15 @@ def test_build_trades_payload_builds_vectorized_execution_rows():
 def test_build_trades_payload_builds_vectorized_execution_rows_without_shares():
     run_result = _vectorized_run_result(
         processed_frames={
-                "df_1_1_with_returns": pd.DataFrame({
+            "df_1_1_with_returns": pd.DataFrame(
+                {
                     "trade_date": ["2024-01-02", "2024-01-03", "2024-01-04"],
                     "stock_code": ["300001.SZ", "300001.SZ", "300001.SZ"],
                     "buy_price": [None, 10.0, None],
                     "sell_price": [None, None, 10.8],
-                })
-            },
+                }
+            )
+        }
     )
 
     payload = build_trades_payload(run_result)
@@ -191,47 +190,52 @@ def test_build_trades_payload_builds_vectorized_execution_rows_without_shares():
 
 
 def test_build_trades_payload_uses_per_stock_risk_fills_when_present():
-    fills_df = pd.DataFrame([
-        {
-            "order_id": "order_1",
-            "trade_date": "2024-01-02",
-            "stock_code": "300001.SZ",
-            "side": "buy",
-            "qty": 100,
-            "price": 10.0,
-            "commission": 5.0,
-            "stamp_tax": 0.0,
-            "slippage_cost": 0.2,
-            "total_cost": 5.0,
-            "cash_delta": -1005.0,
-            "note": "",
-            "source": "strategy",
-        }
-    ])
-    risk_fills_df = pd.DataFrame([
-        {
-            "order_id": "risk_1",
-            "trade_date": "2024-01-03",
-            "stock_code": "300001.SZ",
-            "side": "sell",
-            "qty": 20,
-            "price": 9.8,
-            "commission": 5.0,
-            "stamp_tax": 0.196,
-            "slippage_cost": 0.04,
-            "total_cost": 5.196,
-            "cash_delta": 190.804,
-            "note": "回撤风控触发；风控调仓 组合仓位 1.0000 -> 0.8000",
-            "source": "risk",
-            "before_ratio": 1.0,
-            "after_ratio": 0.8,
-            "risk_reason": "回撤风控触发",
-            "risk_state": "NORMAL",
-            "dd_state": "WARNING",
-        }
-    ])
+    fills_df = pd.DataFrame(
+        [
+            {
+                "order_id": "order_1",
+                "trade_date": "2024-01-02",
+                "stock_code": "300001.SZ",
+                "side": "buy",
+                "qty": 100,
+                "price": 10.0,
+                "commission": 5.0,
+                "stamp_tax": 0.0,
+                "slippage_cost": 0.2,
+                "total_cost": 5.0,
+                "cash_delta": -1005.0,
+                "note": "",
+                "source": "strategy",
+            }
+        ]
+    )
+    risk_fills_df = pd.DataFrame(
+        [
+            {
+                "order_id": "risk_1",
+                "trade_date": "2024-01-03",
+                "stock_code": "300001.SZ",
+                "side": "sell",
+                "qty": 20,
+                "price": 9.8,
+                "commission": 5.0,
+                "stamp_tax": 0.196,
+                "slippage_cost": 0.04,
+                "total_cost": 5.196,
+                "cash_delta": 190.804,
+                "note": "回撤风控触发；风控调仓 组合仓位 1.0000 -> 0.8000",
+                "source": "risk",
+                "before_ratio": 1.0,
+                "after_ratio": 0.8,
+                "risk_reason": "回撤风控触发",
+                "risk_state": "NORMAL",
+                "dd_state": "WARNING",
+            }
+        ]
+    )
 
-    equity_curve = pd.DataFrame({
+    equity_curve = pd.DataFrame(
+        {
             "trade_date": ["2024-01-02", "2024-01-03"],
             "sum_net_value": [1.0, 0.99],
             "final_position_ratio": [1.0, 0.8],
@@ -239,12 +243,9 @@ def test_build_trades_payload_uses_per_stock_risk_fills_when_present():
             "utilization_rate_raw": [1.0, 1.0],
             "risk_state": ["normal", "warning"],
             "dd_state": ["normal", "warning"],
-        })
-    run_result = _ledger_run_result(
-        equity_curve=equity_curve,
-        fills_df=fills_df,
-        risk_fills_df=risk_fills_df,
+        }
     )
+    run_result = _ledger_run_result(equity_curve=equity_curve, fills_df=fills_df, risk_fills_df=risk_fills_df)
 
     payload = build_trades_payload(run_result)
 
@@ -259,23 +260,25 @@ def test_build_trades_payload_uses_per_stock_risk_fills_when_present():
 
 
 def test_build_trades_payload_uses_slot_labels_for_broker_execution_rows():
-    fills_df = pd.DataFrame([
-        {
-            "order_id": "order_1",
-            "slot_id": "df_2_1",
-            "trade_date": "2024-01-03",
-            "stock_code": "300001.SZ",
-            "side": "buy",
-            "qty": 100,
-            "price": 10.0,
-            "commission": 5.0,
-            "stamp_tax": 0.0,
-            "slippage_cost": 0.2,
-            "total_cost": 5.2,
-            "cash_delta": -1005.2,
-            "source": "strategy",
-        }
-    ])
+    fills_df = pd.DataFrame(
+        [
+            {
+                "order_id": "order_1",
+                "slot_id": "df_2_1",
+                "trade_date": "2024-01-03",
+                "stock_code": "300001.SZ",
+                "side": "buy",
+                "qty": 100,
+                "price": 10.0,
+                "commission": 5.0,
+                "stamp_tax": 0.0,
+                "slippage_cost": 0.2,
+                "total_cost": 5.2,
+                "cash_delta": -1005.2,
+                "source": "strategy",
+            }
+        ]
+    )
     run_result = _ledger_run_result(fills_df=fills_df)
 
     payload = build_trades_payload(run_result)
@@ -285,28 +288,30 @@ def test_build_trades_payload_uses_slot_labels_for_broker_execution_rows():
 
 
 def test_build_trades_payload_sorts_broker_execution_rows_by_numeric_order_suffix():
-    fills_df = pd.DataFrame([
-                {
-                    "order_id": "order_10",
-                    "trade_date": "2024-01-03",
-                    "stock_code": "300010.SZ",
-                    "side": "buy",
-                    "qty": 100,
-                    "price": 10.0,
-                    "note": "later",
-                    "source": "strategy",
-                },
-                {
-                    "order_id": "order_2",
-                    "trade_date": "2024-01-03",
-                    "stock_code": "300002.SZ",
-                    "side": "buy",
-                    "qty": 100,
-                    "price": 9.5,
-                    "note": "earlier",
-                    "source": "strategy",
-                },
-            ])
+    fills_df = pd.DataFrame(
+        [
+            {
+                "order_id": "order_10",
+                "trade_date": "2024-01-03",
+                "stock_code": "300010.SZ",
+                "side": "buy",
+                "qty": 100,
+                "price": 10.0,
+                "note": "later",
+                "source": "strategy",
+            },
+            {
+                "order_id": "order_2",
+                "trade_date": "2024-01-03",
+                "stock_code": "300002.SZ",
+                "side": "buy",
+                "qty": 100,
+                "price": 9.5,
+                "note": "earlier",
+                "source": "strategy",
+            },
+        ]
+    )
     run_result = _ledger_run_result(fills_df=fills_df)
 
     payload = build_trades_payload(run_result)

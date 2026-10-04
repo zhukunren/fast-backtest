@@ -16,17 +16,15 @@ from core.panel_identity import (
     semantic_fingerprint,
     source_config_hash,
 )
-from core.research_identity import strategy_source_identity
 from core.panel_snapshot import publish_panel_snapshot
-
+from core.research_identity import strategy_source_identity
 
 pytestmark = pytest.mark.unit
 
 
 def _cfg(path: Path) -> SimpleNamespace:
     return SimpleNamespace(
-        panel=SimpleNamespace(source="parquet", path=str(path)),
-        paths=SimpleNamespace(repo_root=path.parent),
+        panel=SimpleNamespace(source="parquet", path=str(path)), paths=SimpleNamespace(repo_root=path.parent)
     )
 
 
@@ -49,15 +47,7 @@ def _write_panel_pair(root: Path, *, created_at: str, output: str) -> Path:
             "source_db": "stock_data",
             "output": output,
             "path": output,
-            "columns": [
-                "trade_date",
-                "stock_code",
-                "open",
-                "high",
-                "low",
-                "close",
-                "volume",
-            ],
+            "columns": ["trade_date", "stock_code", "open", "high", "low", "close", "volume"],
         },
         "output": output,
         "file_sha256": content_sha256,
@@ -66,37 +56,22 @@ def _write_panel_pair(root: Path, *, created_at: str, output: str) -> Path:
         "min_trade_date": "2024-01-02",
         "max_trade_date": "2024-01-02",
         "duplicate_keys": 0,
-        "columns": [
-            "trade_date",
-            "stock_code",
-            "open",
-            "high",
-            "low",
-            "close",
-            "volume",
-        ],
+        "columns": ["trade_date", "stock_code", "open", "high", "low", "close", "volume"],
     }
     manifest["source_config_hash"] = source_config_hash(manifest)
     manifest["semantic_fingerprint"] = semantic_fingerprint(manifest)
     manifest["dataset_id"] = dataset_id_for_manifest(manifest)
     manifest["canonical_manifest_sha256"] = canonical_manifest_hash(manifest)
-    panel_path.with_suffix(".manifest.json").write_text(
-        json.dumps(manifest, ensure_ascii=True),
-        encoding="utf-8",
-    )
+    panel_path.with_suffix(".manifest.json").write_text(json.dumps(manifest, ensure_ascii=True), encoding="utf-8")
     return panel_path
 
 
 def test_panel_identity_ignores_manifest_timestamp_and_absolute_path(tmp_path: Path) -> None:
     first = _write_panel_pair(
-        tmp_path / "first",
-        created_at="2026-08-18T00:00:00+00:00",
-        output="D:/first/stock_daily.parquet",
+        tmp_path / "first", created_at="2026-08-18T00:00:00+00:00", output="D:/first/stock_daily.parquet"
     )
     second = _write_panel_pair(
-        tmp_path / "second",
-        created_at="2026-08-19T12:34:56+00:00",
-        output="E:/moved/stock_daily.parquet",
+        tmp_path / "second", created_at="2026-08-19T12:34:56+00:00", output="E:/moved/stock_daily.parquet"
     )
 
     first_identity = panel_data_identity(_cfg(first), verify_content=False)
@@ -150,9 +125,7 @@ def test_normal_panel_identity_does_not_hash_panel_content(monkeypatch, tmp_path
 
 def test_obsolete_manifest_warns_for_normal_run_and_fails_strict(tmp_path: Path) -> None:
     panel_path = _write_panel_pair(
-        tmp_path / "panel",
-        created_at="2026-08-18T00:00:00+00:00",
-        output="stock_daily.parquet",
+        tmp_path / "panel", created_at="2026-08-18T00:00:00+00:00", output="stock_daily.parquet"
     )
     manifest_path = panel_path.with_suffix(".manifest.json")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -199,9 +172,7 @@ def test_strict_panel_identity_rejects_missing_panel_or_manifest(tmp_path: Path)
 
 def test_strict_panel_identity_rejects_missing_declared_content_hash(tmp_path: Path) -> None:
     panel_path = _write_panel_pair(
-        tmp_path / "panel",
-        created_at="2026-08-18T00:00:00+00:00",
-        output="stock_daily.parquet",
+        tmp_path / "panel", created_at="2026-08-18T00:00:00+00:00", output="stock_daily.parquet"
     )
     manifest_path = panel_path.with_suffix(".manifest.json")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -214,9 +185,7 @@ def test_strict_panel_identity_rejects_missing_declared_content_hash(tmp_path: P
 
 def test_strict_panel_identity_rejects_missing_stable_manifest_fields(tmp_path: Path) -> None:
     panel_path = _write_panel_pair(
-        tmp_path / "panel",
-        created_at="2026-08-18T00:00:00+00:00",
-        output="stock_daily.parquet",
+        tmp_path / "panel", created_at="2026-08-18T00:00:00+00:00", output="stock_daily.parquet"
     )
     manifest_path = panel_path.with_suffix(".manifest.json")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -229,9 +198,7 @@ def test_strict_panel_identity_rejects_missing_stable_manifest_fields(tmp_path: 
 
 def test_manifest_stable_identity_mismatch_warns_normally_and_fails_strict(tmp_path: Path) -> None:
     panel_path = _write_panel_pair(
-        tmp_path / "panel",
-        created_at="2026-08-18T00:00:00+00:00",
-        output="stock_daily.parquet",
+        tmp_path / "panel", created_at="2026-08-18T00:00:00+00:00", output="stock_daily.parquet"
     )
     manifest_path = panel_path.with_suffix(".manifest.json")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -258,8 +225,7 @@ def test_strict_panel_identity_rejects_malformed_manifest(tmp_path: Path) -> Non
 
 def test_strict_panel_identity_requires_canonical_parquet_source(tmp_path: Path) -> None:
     cfg = SimpleNamespace(
-        panel=SimpleNamespace(source="summary_table", path="summary_table"),
-        paths=SimpleNamespace(repo_root=tmp_path),
+        panel=SimpleNamespace(source="summary_table", path="summary_table"), paths=SimpleNamespace(repo_root=tmp_path)
     )
 
     with pytest.raises(DataIdentityError, match="requires panel.source=parquet"):
@@ -268,15 +234,9 @@ def test_strict_panel_identity_requires_canonical_parquet_source(tmp_path: Path)
 
 def test_snapshot_current_is_resolved_and_invalid_pointer_fails_closed(tmp_path: Path) -> None:
     source = _write_panel_pair(
-        tmp_path / "source",
-        created_at="2026-08-18T00:00:00+00:00",
-        output="stock_daily.parquet",
+        tmp_path / "source", created_at="2026-08-18T00:00:00+00:00", output="stock_daily.parquet"
     )
-    snapshot = publish_panel_snapshot(
-        source,
-        source.with_suffix(".manifest.json"),
-        tmp_path / "snapshots",
-    )
+    snapshot = publish_panel_snapshot(source, source.with_suffix(".manifest.json"), tmp_path / "snapshots")
     cfg = _cfg(tmp_path / "snapshots")
     identity = panel_data_identity(cfg, verify_content=False)
     assert identity["dataset_id"] == snapshot.dataset_id

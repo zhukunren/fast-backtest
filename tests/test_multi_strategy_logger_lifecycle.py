@@ -6,23 +6,19 @@ from unittest.mock import patch
 import pandas as pd
 import pytest
 
+import core.logging as core_logging
 from backtest.result import CurveMetrics
 from config import get_config
-import core.logging as core_logging
 from core.execution_policy import get_execution_policy
 from tests_support.run_result_factory import curve_result
 from tools.multi_strategy_backtest import BatchRuntimeOptions, run_one
-
 
 _MODULE = "strategy_library.generated.alpha"
 
 
 def _runtime_options() -> BatchRuntimeOptions:
     return BatchRuntimeOptions(
-        write_run_metadata=False,
-        write_running_metadata=False,
-        write_logs=True,
-        git_snapshot=None,
+        write_run_metadata=False, write_running_metadata=False, write_logs=True, git_snapshot=None
     )
 
 
@@ -41,26 +37,13 @@ def _completed_result():
 
 
 def _descriptor(strategy):
-    return SimpleNamespace(
-        strategy=strategy,
-        spec={"top_n": 1},
-        risk_control={"enable_nv": False},
-    )
+    return SimpleNamespace(strategy=strategy, spec={"top_n": 1}, risk_control={"enable_nv": False})
 
 
 @pytest.mark.parametrize(
-    ("failure_phase", "expected_status"),
-    [
-        (None, "completed"),
-        ("descriptor", "load_failed"),
-        ("run", "failed"),
-    ],
+    ("failure_phase", "expected_status"), [(None, "completed"), ("descriptor", "load_failed"), ("run", "failed")]
 )
-def test_run_one_closes_owned_logger_exactly_once_on_all_result_paths(
-    tmp_path,
-    failure_phase,
-    expected_status,
-):
+def test_run_one_closes_owned_logger_exactly_once_on_all_result_paths(tmp_path, failure_phase, expected_status):
     base_cfg = get_config(reload=True)
     base_policy = get_execution_policy(base_cfg)
     out_root = tmp_path / "alpha"
@@ -109,14 +92,8 @@ def test_run_one_preserves_result_and_cleanup_when_logger_close_raises(tmp_path)
         patch("tools.multi_strategy_backtest.prepare_env", return_value=out_root),
         patch("tools.multi_strategy_backtest.reset_runtime_state"),
         patch("tools.multi_strategy_backtest.get_run_logger", return_value=owned_logger),
-        patch(
-            "core.logging.close_run_logger",
-            side_effect=RuntimeError("close failed"),
-        ) as close_logger,
-        patch(
-            "tools.multi_strategy_backtest.load_strategy_descriptor",
-            side_effect=ValueError("load failed"),
-        ),
+        patch("core.logging.close_run_logger", side_effect=RuntimeError("close failed")) as close_logger,
+        patch("tools.multi_strategy_backtest.load_strategy_descriptor", side_effect=ValueError("load failed")),
         patch("tools.multi_strategy_backtest._remove_path") as remove_path,
     ):
         result = run_one(
@@ -151,10 +128,7 @@ def test_run_one_does_not_mask_unhandled_error_when_logger_close_raises(tmp_path
         patch("tools.multi_strategy_backtest.prepare_env", return_value=out_root),
         patch("tools.multi_strategy_backtest.reset_runtime_state"),
         patch("tools.multi_strategy_backtest.get_run_logger", return_value=owned_logger),
-        patch(
-            "core.logging.close_run_logger",
-            side_effect=RuntimeError("close failed"),
-        ) as close_logger,
+        patch("core.logging.close_run_logger", side_effect=RuntimeError("close failed")) as close_logger,
         patch("tools.multi_strategy_backtest.load_strategy_descriptor", return_value=descriptor),
         patch("tools.multi_strategy_backtest.run_backtest", return_value=_InvalidResult()),
         patch("tools.multi_strategy_backtest._remove_path") as remove_path,

@@ -8,11 +8,7 @@ from config import get_config
 
 
 class DummyStrategy:
-    STRATEGY_META = {
-        "sort_spec": ["stock_code"],
-        "portfolio_num_j": 1,
-        "portfolio_num_i": 1,
-    }
+    STRATEGY_META = {"sort_spec": ["stock_code"], "portfolio_num_j": 1, "portfolio_num_i": 1}
 
 
 def make_slot_broker_cfg():
@@ -21,10 +17,7 @@ def make_slot_broker_cfg():
 
 def make_slot_like_cfg(engine: str = "slot_broker"):
     cfg = get_config()
-    portfolio_cfg = replace(
-        cfg.portfolio,
-        engine=engine,
-    )
+    portfolio_cfg = replace(cfg.portfolio, engine=engine)
     return replace(cfg, portfolio=portfolio_cfg)
 
 

@@ -1,4 +1,5 @@
 """Explicit decision contracts passed to portfolio engines."""
+
 from .contracts import (
     Decision,
     DecisionBatch,

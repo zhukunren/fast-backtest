@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+
 from tests_support import temporary_env
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -12,23 +13,16 @@ if str(ROOT) not in sys.path:
 
 from config import get_config
 from core.execution_policy import get_execution_policy
-from strategies.spec import get_strategy_spec
 from strategies.api import BaseStrategy
-from tests_support.panel_native_fixtures import (
-    run_broker_portfolio_from_frames as run_broker_portfolio,
-)
-
+from strategies.spec import get_strategy_spec
+from tests_support.panel_native_fixtures import run_broker_portfolio_from_frames as run_broker_portfolio
 
 pytestmark = pytest.mark.integration
 
 
 class DummyStrategy(BaseStrategy):
-    STRATEGY_META = {
-        "sort_spec": ["-score"],
-        "portfolio_num_j": 1,
-        "portfolio_num_i": 1,
-        "top_n": 1,
-    }
+    STRATEGY_META = {"sort_spec": ["-score"], "portfolio_num_j": 1, "portfolio_num_i": 1, "top_n": 1}
+
 
 def _build_env_overrides() -> dict[str, str]:
     return {
@@ -114,13 +108,7 @@ def test_broker_rebuy_after_sell_same_day() -> None:
         policy = get_execution_policy(cfg)
 
         result = run_broker_portfolio(
-            signal_df,
-            trade_days,
-            price_frames=price_frames,
-            logger=None,
-            cfg=cfg,
-            spec=spec,
-            execution_policy=policy,
+            signal_df, trade_days, price_frames=price_frames, logger=None, cfg=cfg, spec=spec, execution_policy=policy
         )
 
         fills = result.fills_df
@@ -141,4 +129,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

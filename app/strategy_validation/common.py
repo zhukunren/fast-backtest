@@ -49,10 +49,4 @@ def get_nested_value(payload: Mapping[str, Any] | None, path: str) -> Any:
     return node
 
 
-__all__ = [
-    "ensure_dict",
-    "get_nested_value",
-    "serialize_dataclass",
-    "slugify",
-    "to_float",
-]
+__all__ = ["ensure_dict", "get_nested_value", "serialize_dataclass", "slugify", "to_float"]

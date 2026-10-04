@@ -1,12 +1,7 @@
 <script setup lang="ts">
 import { ArrowLeft, CheckCircle2, RefreshCw } from '@lucide/vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import {
-  fetchFactorDailyIc,
-  fetchFactorDetail,
-  fetchFactorExposures,
-  fetchFactorLayers,
-} from '../../api/factors'
+import { fetchFactorDailyIc, fetchFactorDetail, fetchFactorExposures, fetchFactorLayers } from '../../api/factors'
 import type {
   FactorDailyIcPayload,
   FactorDecayMetric,
@@ -47,18 +42,33 @@ const tabs: Array<{ id: DetailTab; label: string }> = [
 ]
 
 const item = computed(() => detail.value?.item ?? null)
-const dailyHorizons = computed(() => [...new Set([
-  ...(item.value?.objective_horizon === null || item.value?.objective_horizon === undefined ? [] : [item.value.objective_horizon]),
-  ...(dailyIc.value?.records.map(record => record.horizon) || []),
-])].sort((left, right) => left - right))
-const dailyRecords = computed(() => (dailyIc.value?.records || [])
-  .filter(record => record.horizon === selectedHorizon.value)
-  .slice()
-  .sort((left, right) => left.horizon - right.horizon || left.trade_date.localeCompare(right.trade_date)))
-const layerRecords = computed(() => (layers.value?.records || []).slice()
-  .sort((left, right) => left.horizon - right.horizon || left.trade_date.localeCompare(right.trade_date) || left.layer - right.layer))
-const layerAnalyses = computed(() => (layers.value?.analysis?.horizons || []).slice()
-  .sort((left, right) => left.horizon - right.horizon))
+const dailyHorizons = computed(() =>
+  [
+    ...new Set([
+      ...(item.value?.objective_horizon === null || item.value?.objective_horizon === undefined
+        ? []
+        : [item.value.objective_horizon]),
+      ...(dailyIc.value?.records.map((record) => record.horizon) || []),
+    ]),
+  ].sort((left, right) => left - right),
+)
+const dailyRecords = computed(() =>
+  (dailyIc.value?.records || [])
+    .filter((record) => record.horizon === selectedHorizon.value)
+    .slice()
+    .sort((left, right) => left.horizon - right.horizon || left.trade_date.localeCompare(right.trade_date)),
+)
+const layerRecords = computed(() =>
+  (layers.value?.records || [])
+    .slice()
+    .sort(
+      (left, right) =>
+        left.horizon - right.horizon || left.trade_date.localeCompare(right.trade_date) || left.layer - right.layer,
+    ),
+)
+const layerAnalyses = computed(() =>
+  (layers.value?.analysis?.horizons || []).slice().sort((left, right) => left.horizon - right.horizon),
+)
 const decayRows = computed<FactorDecayMetric[]>(() => {
   const payload = detail.value?.horizon_decay
   const rows = payload?.horizons?.length ? payload.horizons : payload?.metrics || []
@@ -67,10 +77,9 @@ const decayRows = computed<FactorDecayMetric[]>(() => {
 const decaySummary = computed(() => detail.value?.horizon_decay?.summary)
 const exposureRows = computed(() => exposures.value?.exposures || [])
 const exposureSummary = computed(() => exposures.value?.summary)
-const returnHref = computed(() => safeWorkspaceReturnTarget(
-  new URLSearchParams(window.location.search).get('returnTo'),
-  'factors',
-) || '/factors')
+const returnHref = computed(
+  () => safeWorkspaceReturnTarget(new URLSearchParams(window.location.search).get('returnTo'), 'factors') || '/factors',
+)
 
 function metric(value: number | null | undefined, percent = false): string {
   if (typeof value !== 'number' || !Number.isFinite(value)) return '--'
@@ -116,7 +125,12 @@ async function selectTab(tab: DetailTab) {
   resourceError.value = ''
   resourceLoading.value = false
   if (loading.value || !item.value) return
-  if (!((tab === 'ic' && !dailyIc.value) || (tab === 'layers' && !layers.value) || (tab === 'exposures' && !exposures.value))) return
+  if (!(
+    (tab === 'ic' && !dailyIc.value) ||
+    (tab === 'layers' && !layers.value) ||
+    (tab === 'exposures' && !exposures.value)
+  ))
+    return
   const isCurrent = () => request === resourceRequest && detailVersion === detailRequest && name === props.name
   resourceLoading.value = true
   try {
@@ -140,10 +154,14 @@ async function selectTab(tab: DetailTab) {
   }
 }
 
-watch(() => props.name, () => {
-  activeTab.value = 'overview'
-  void loadDetail()
-}, { immediate: true })
+watch(
+  () => props.name,
+  () => {
+    activeTab.value = 'overview'
+    void loadDetail()
+  },
+  { immediate: true },
+)
 onBeforeUnmount(() => {
   ++detailRequest
   ++resourceRequest
@@ -159,7 +177,9 @@ onBeforeUnmount(() => {
     </div>
     <template v-else>
       <header class="factor-detail-header">
-        <a class="factor-icon-button" :href="returnHref" title="返回因子库" aria-label="返回因子库"><ArrowLeft :size="18" /></a>
+        <a class="factor-icon-button" :href="returnHref" title="返回因子库" aria-label="返回因子库"
+          ><ArrowLeft :size="18"
+        /></a>
         <div class="factor-detail-identity">
           <p class="factor-kicker">{{ item.family }} · {{ item.name }}</p>
           <div class="factor-title-row">
@@ -168,7 +188,9 @@ onBeforeUnmount(() => {
           </div>
           <p>{{ item.hypothesis }}</p>
         </div>
-        <button type="button" class="factor-icon-button" title="刷新详情" aria-label="刷新详情" @click="loadDetail"><RefreshCw :size="17" /></button>
+        <button type="button" class="factor-icon-button" title="刷新详情" aria-label="刷新详情" @click="loadDetail">
+          <RefreshCw :size="17" />
+        </button>
       </header>
 
       <div class="factor-evidence-banner">
@@ -177,11 +199,26 @@ onBeforeUnmount(() => {
       </div>
 
       <dl class="factor-metric-strip">
-        <div><dt>目标周期</dt><dd>{{ item.objective_horizon ?? '--' }} 日</dd></div>
-        <div><dt>Mean RankIC</dt><dd>{{ metric(item.mean_rank_ic) }}</dd></div>
-        <div><dt>RankIC IR</dt><dd>{{ metric(item.rank_ic_ir) }}</dd></div>
-        <div><dt>多空收益</dt><dd>{{ metric(item.mean_long_short, true) }}</dd></div>
-        <div><dt>覆盖率</dt><dd>{{ metric(item.coverage, true) }}</dd></div>
+        <div>
+          <dt>目标周期</dt>
+          <dd>{{ item.objective_horizon ?? '--' }} 日</dd>
+        </div>
+        <div>
+          <dt>Mean RankIC</dt>
+          <dd>{{ metric(item.mean_rank_ic) }}</dd>
+        </div>
+        <div>
+          <dt>RankIC IR</dt>
+          <dd>{{ metric(item.rank_ic_ir) }}</dd>
+        </div>
+        <div>
+          <dt>多空收益</dt>
+          <dd>{{ metric(item.mean_long_short, true) }}</dd>
+        </div>
+        <div>
+          <dt>覆盖率</dt>
+          <dd>{{ metric(item.coverage, true) }}</dd>
+        </div>
       </dl>
 
       <nav class="factor-tabs" aria-label="因子详情视图">
@@ -192,9 +229,14 @@ onBeforeUnmount(() => {
           :class="{ 'is-active': activeTab === tab.id }"
           :aria-current="activeTab === tab.id ? 'page' : undefined"
           @click="selectTab(tab.id)"
-        >{{ tab.label }}</button>
+        >
+          {{ tab.label }}
+        </button>
       </nav>
-      <p class="factor-reading-hint"><span>当前视图：{{ tabs.find(tab => tab.id === activeTab)?.label }}</span><span>切换页签保留当前因子上下文</span></p>
+      <p class="factor-reading-hint">
+        <span>当前视图：{{ tabs.find((tab) => tab.id === activeTab)?.label }}</span
+        ><span>切换页签保留当前因子上下文</span>
+      </p>
 
       <div v-if="resourceLoading" class="factor-state is-inline" aria-busy="true">正在加载明细...</div>
       <div v-else-if="resourceError" class="factor-inline-error" role="alert">{{ resourceError }}</div>
@@ -202,24 +244,78 @@ onBeforeUnmount(() => {
       <section v-if="activeTab === 'overview'" class="factor-detail-section">
         <h2>研究摘要</h2>
         <dl class="factor-definition-grid">
-          <div><dt>方向</dt><dd>{{ detail?.run_contract?.factor_direction === -1 ? '数值越低越优' : '数值越高越优' }}</dd></div>
-          <div><dt>股票池范围</dt><dd>{{ item.universe_scope || '静态股票快照' }}</dd></div>
-          <div><dt>预处理</dt><dd>{{ Object.keys(detail?.run_contract?.preprocessing || {}).length ? '已配置' : '未配置' }}</dd></div>
-          <div><dt>中性化</dt><dd>{{ item.neutralization_state }}</dd></div>
-          <div><dt>有效日期</dt><dd>{{ item.valid_dates }}</dd></div>
-          <div><dt>研究窗口</dt><dd>{{ item.evaluation_window.start_date || '--' }} 至 {{ item.evaluation_window.end_date || '--' }}</dd></div>
-          <div><dt>源码版本</dt><dd>{{ item.source_version }}</dd></div>
+          <div>
+            <dt>方向</dt>
+            <dd>{{ detail?.run_contract?.factor_direction === -1 ? '数值越低越优' : '数值越高越优' }}</dd>
+          </div>
+          <div>
+            <dt>股票池范围</dt>
+            <dd>{{ item.universe_scope || '静态股票快照' }}</dd>
+          </div>
+          <div>
+            <dt>预处理</dt>
+            <dd>{{ Object.keys(detail?.run_contract?.preprocessing || {}).length ? '已配置' : '未配置' }}</dd>
+          </div>
+          <div>
+            <dt>中性化</dt>
+            <dd>{{ item.neutralization_state }}</dd>
+          </div>
+          <div>
+            <dt>有效日期</dt>
+            <dd>{{ item.valid_dates }}</dd>
+          </div>
+          <div>
+            <dt>研究窗口</dt>
+            <dd>{{ item.evaluation_window.start_date || '--' }} 至 {{ item.evaluation_window.end_date || '--' }}</dd>
+          </div>
+          <div>
+            <dt>源码版本</dt>
+            <dd>{{ item.source_version }}</dd>
+          </div>
         </dl>
       </section>
 
       <section v-else-if="activeTab === 'ic'" class="factor-detail-section">
-        <div class="factor-section-heading"><div><h2>每日 IC / RankIC</h2><p>{{ dailyRecords.length }} 个观测</p></div>
-          <label class="factor-horizon-select">周期 <select v-model="selectedHorizon" aria-label="IC 周期"><option v-for="horizon in dailyHorizons" :key="horizon" :value="horizon">{{ horizon }} 日</option></select></label>
+        <div class="factor-section-heading">
+          <div>
+            <h2>每日 IC / RankIC</h2>
+            <p>{{ dailyRecords.length }} 个观测</p>
+          </div>
+          <label class="factor-horizon-select"
+            >周期
+            <select v-model="selectedHorizon" aria-label="IC 周期">
+              <option v-for="horizon in dailyHorizons" :key="horizon" :value="horizon">{{ horizon }} 日</option>
+            </select></label
+          >
         </div>
-        <FactorSeriesChart :records="dailyRecords" :horizon="selectedHorizon" field="rank_ic" :label="`${selectedHorizon ?? '--'} 日每日 RankIC 序列`" />
+        <FactorSeriesChart
+          :records="dailyRecords"
+          :horizon="selectedHorizon"
+          field="rank_ic"
+          :label="`${selectedHorizon ?? '--'} 日每日 RankIC 序列`"
+        />
         <div class="factor-table-wrap compact">
-          <table class="factor-table"><thead><tr><th>日期</th><th>周期</th><th>样本</th><th>IC</th><th>RankIC</th><th>缺失原因</th></tr></thead>
-            <tbody><tr v-for="record in dailyRecords" :key="`${record.trade_date}-${record.horizon}`"><td>{{ record.trade_date }}</td><td>{{ record.horizon }}</td><td>{{ record.count ?? '--' }}</td><td>{{ metric(record.ic) }}</td><td>{{ metric(record.rank_ic) }}</td><td>{{ record.missing_reason || '--' }}</td></tr></tbody>
+          <table class="factor-table">
+            <thead>
+              <tr>
+                <th>日期</th>
+                <th>周期</th>
+                <th>样本</th>
+                <th>IC</th>
+                <th>RankIC</th>
+                <th>缺失原因</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="record in dailyRecords" :key="`${record.trade_date}-${record.horizon}`">
+                <td>{{ record.trade_date }}</td>
+                <td>{{ record.horizon }}</td>
+                <td>{{ record.count ?? '--' }}</td>
+                <td>{{ metric(record.ic) }}</td>
+                <td>{{ metric(record.rank_ic) }}</td>
+                <td>{{ record.missing_reason || '--' }}</td>
+              </tr>
+            </tbody>
           </table>
         </div>
       </section>
@@ -227,65 +323,239 @@ onBeforeUnmount(() => {
       <section v-else-if="activeTab === 'decay'" class="factor-detail-section">
         <h2>Horizon 衰减</h2>
         <dl v-if="decaySummary" class="factor-definition-grid factor-analysis-summary">
-          <div><dt>参考周期</dt><dd>{{ decaySummary.reference_horizon ?? '--' }} 日</dd></div>
-          <div><dt>峰值周期</dt><dd>{{ decaySummary.peak_mean_rank_ic_horizon ?? '--' }} 日</dd></div>
-          <div><dt>趋势</dt><dd>{{ decaySummary.rank_ic_trend || '--' }}</dd></div>
-          <div><dt>半保留周期</dt><dd>{{ decaySummary.estimated_half_retention_horizon?.toFixed(1) ?? '--' }} 日</dd></div>
+          <div>
+            <dt>参考周期</dt>
+            <dd>{{ decaySummary.reference_horizon ?? '--' }} 日</dd>
+          </div>
+          <div>
+            <dt>峰值周期</dt>
+            <dd>{{ decaySummary.peak_mean_rank_ic_horizon ?? '--' }} 日</dd>
+          </div>
+          <div>
+            <dt>趋势</dt>
+            <dd>{{ decaySummary.rank_ic_trend || '--' }}</dd>
+          </div>
+          <div>
+            <dt>半保留周期</dt>
+            <dd>{{ decaySummary.estimated_half_retention_horizon?.toFixed(1) ?? '--' }} 日</dd>
+          </div>
         </dl>
         <p v-if="decaySummary?.label" class="factor-analysis-note">{{ decaySummary.label }}</p>
-        <div class="factor-table-wrap compact"><table class="factor-table"><thead><tr><th>周期</th><th>Mean RankIC</th><th>相对保留</th><th>相对变化</th><th>多空</th><th>分层单调性</th><th>覆盖率</th></tr></thead>
-          <tbody><tr v-for="row in decayRows" :key="row.horizon"><td>{{ row.horizon }} 日</td><td>{{ metric(row.mean_rank_ic) }}</td><td>{{ metric(row.rank_ic_retention, true) }}</td><td>{{ metric(row.rank_ic_delta_from_reference) }}</td><td>{{ metric(row.mean_long_short, true) }}</td><td>{{ metric(row.mean_high_to_low_spearman) }}</td><td>{{ metric(row.coverage, true) }}</td></tr></tbody>
-        </table></div>
+        <div class="factor-table-wrap compact">
+          <table class="factor-table">
+            <thead>
+              <tr>
+                <th>周期</th>
+                <th>Mean RankIC</th>
+                <th>相对保留</th>
+                <th>相对变化</th>
+                <th>多空</th>
+                <th>分层单调性</th>
+                <th>覆盖率</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in decayRows" :key="row.horizon">
+                <td>{{ row.horizon }} 日</td>
+                <td>{{ metric(row.mean_rank_ic) }}</td>
+                <td>{{ metric(row.rank_ic_retention, true) }}</td>
+                <td>{{ metric(row.rank_ic_delta_from_reference) }}</td>
+                <td>{{ metric(row.mean_long_short, true) }}</td>
+                <td>{{ metric(row.mean_high_to_low_spearman) }}</td>
+                <td>{{ metric(row.coverage, true) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <section v-else-if="activeTab === 'layers'" class="factor-detail-section">
         <h2>分层收益</h2>
-        <div v-if="layerAnalyses.length" class="factor-table-wrap compact"><table class="factor-table"><thead><tr><th>周期</th><th>完整分位日</th><th>Q1 平均标签收益</th><th>QN 平均标签收益</th><th>Q1-QN</th><th>单调性</th><th>Q1 成员更替</th></tr></thead>
-          <tbody><tr v-for="analysis in layerAnalyses" :key="analysis.horizon"><td>{{ analysis.horizon }} 日</td><td>{{ analysis.complete_quantile_dates }}/{{ analysis.total_dates }}</td><td>{{ metric(layerEdge(analysis, 'high')?.mean_forward_return, true) }}</td><td>{{ metric(layerEdge(analysis, 'low')?.mean_forward_return, true) }}</td><td>{{ metric(analysis.long_short.mean_forward_return, true) }}</td><td>{{ metric(analysis.monotonicity.mean_high_to_low_spearman) }}</td><td>{{ metric(layerEdge(analysis, 'high')?.mean_membership_turnover, true) }}</td></tr></tbody>
-        </table></div>
-        <p v-if="layerAnalyses.some(item => item.overlapping_forward_labels)" class="factor-analysis-note">分层收益使用前瞻标签；大于 1 日的周期存在重叠，所有累计或分层结果仅用于因子诊断，不代表可交易净值。</p>
+        <div v-if="layerAnalyses.length" class="factor-table-wrap compact">
+          <table class="factor-table">
+            <thead>
+              <tr>
+                <th>周期</th>
+                <th>完整分位日</th>
+                <th>Q1 平均标签收益</th>
+                <th>QN 平均标签收益</th>
+                <th>Q1-QN</th>
+                <th>单调性</th>
+                <th>Q1 成员更替</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="analysis in layerAnalyses" :key="analysis.horizon">
+                <td>{{ analysis.horizon }} 日</td>
+                <td>{{ analysis.complete_quantile_dates }}/{{ analysis.total_dates }}</td>
+                <td>{{ metric(layerEdge(analysis, 'high')?.mean_forward_return, true) }}</td>
+                <td>{{ metric(layerEdge(analysis, 'low')?.mean_forward_return, true) }}</td>
+                <td>{{ metric(analysis.long_short.mean_forward_return, true) }}</td>
+                <td>{{ metric(analysis.monotonicity.mean_high_to_low_spearman) }}</td>
+                <td>{{ metric(layerEdge(analysis, 'high')?.mean_membership_turnover, true) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p v-if="layerAnalyses.some((item) => item.overlapping_forward_labels)" class="factor-analysis-note">
+          分层收益使用前瞻标签；大于 1 日的周期存在重叠，所有累计或分层结果仅用于因子诊断，不代表可交易净值。
+        </p>
         <div v-for="analysis in layerAnalyses" :key="`summary-${analysis.horizon}`" class="factor-analysis-breakdown">
           <h3>{{ analysis.horizon }} 日分位汇总</h3>
-          <div class="factor-table-wrap compact"><table class="factor-table"><thead><tr><th>分位</th><th>观测</th><th>平均标签收益</th><th>标签 IR</th><th>正收益率</th><th>累计标签收益</th><th>成员更替</th></tr></thead>
-            <tbody><tr v-for="row in analysis.layers" :key="row.layer"><td>Q{{ row.layer }}</td><td>{{ row.observations }}</td><td>{{ metric(row.mean_forward_return, true) }}</td><td>{{ metric(row.return_ir) }}</td><td>{{ metric(row.positive_return_ratio, true) }}</td><td>{{ metric(row.compounded_forward_label_return, true) }}</td><td>{{ metric(row.mean_membership_turnover, true) }}</td></tr></tbody>
-          </table></div>
+          <div class="factor-table-wrap compact">
+            <table class="factor-table">
+              <thead>
+                <tr>
+                  <th>分位</th>
+                  <th>观测</th>
+                  <th>平均标签收益</th>
+                  <th>标签 IR</th>
+                  <th>正收益率</th>
+                  <th>累计标签收益</th>
+                  <th>成员更替</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in analysis.layers" :key="row.layer">
+                  <td>Q{{ row.layer }}</td>
+                  <td>{{ row.observations }}</td>
+                  <td>{{ metric(row.mean_forward_return, true) }}</td>
+                  <td>{{ metric(row.return_ir) }}</td>
+                  <td>{{ metric(row.positive_return_ratio, true) }}</td>
+                  <td>{{ metric(row.compounded_forward_label_return, true) }}</td>
+                  <td>{{ metric(row.mean_membership_turnover, true) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
-        <div class="factor-table-wrap compact"><table class="factor-table"><thead><tr><th>日期</th><th>周期</th><th>层</th><th>样本</th><th>等权收益</th></tr></thead>
-          <tbody><tr v-for="row in layerRecords" :key="`${row.trade_date}-${row.horizon}-${row.layer}`"><td>{{ row.trade_date }}</td><td>{{ row.horizon }}</td><td>{{ row.layer }}</td><td>{{ row.count ?? '--' }}</td><td>{{ metric(row.equal_weight_return, true) }}</td></tr></tbody>
-        </table></div>
+        <div class="factor-table-wrap compact">
+          <table class="factor-table">
+            <thead>
+              <tr>
+                <th>日期</th>
+                <th>周期</th>
+                <th>层</th>
+                <th>样本</th>
+                <th>等权收益</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in layerRecords" :key="`${row.trade_date}-${row.horizon}-${row.layer}`">
+                <td>{{ row.trade_date }}</td>
+                <td>{{ row.horizon }}</td>
+                <td>{{ row.layer }}</td>
+                <td>{{ row.count ?? '--' }}</td>
+                <td>{{ metric(row.equal_weight_return, true) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <section v-else-if="activeTab === 'exposures'" class="factor-detail-section">
         <h2>暴露与中性化</h2>
         <p class="factor-section-status">{{ exposures?.status || item.neutralization_state }}</p>
         <dl v-if="exposureSummary" class="factor-definition-grid factor-analysis-summary">
-          <div><dt>拟合日期</dt><dd>{{ exposureSummary.fitted_dates }}/{{ exposureSummary.total_dates }}</dd></div>
-          <div><dt>完整拟合</dt><dd>{{ exposureSummary.fully_fitted_dates }}</dd></div>
-          <div><dt>部分拟合</dt><dd>{{ exposureSummary.partial_dates }}</dd></div>
-          <div><dt>平均 R²</dt><dd>{{ metric(exposureSummary.mean_r_squared) }}</dd></div>
-          <div><dt>残差标准差</dt><dd>{{ metric(exposureSummary.mean_residual_std) }}</dd></div>
-          <div><dt>平均截距</dt><dd>{{ metric(exposureSummary.mean_intercept) }}</dd></div>
+          <div>
+            <dt>拟合日期</dt>
+            <dd>{{ exposureSummary.fitted_dates }}/{{ exposureSummary.total_dates }}</dd>
+          </div>
+          <div>
+            <dt>完整拟合</dt>
+            <dd>{{ exposureSummary.fully_fitted_dates }}</dd>
+          </div>
+          <div>
+            <dt>部分拟合</dt>
+            <dd>{{ exposureSummary.partial_dates }}</dd>
+          </div>
+          <div>
+            <dt>平均 R²</dt>
+            <dd>{{ metric(exposureSummary.mean_r_squared) }}</dd>
+          </div>
+          <div>
+            <dt>残差标准差</dt>
+            <dd>{{ metric(exposureSummary.mean_residual_std) }}</dd>
+          </div>
+          <div>
+            <dt>平均截距</dt>
+            <dd>{{ metric(exposureSummary.mean_intercept) }}</dd>
+          </div>
         </dl>
-        <div v-if="exposureRows.length" class="factor-table-wrap compact"><table class="factor-table"><thead><tr><th>暴露</th><th>中性化前相关</th><th>中性化后相关</th><th>绝对相关下降</th><th>平均系数</th><th>样本日期</th></tr></thead>
-          <tbody><tr v-for="row in exposureRows" :key="row.name"><td>{{ row.name }}</td><td>{{ metric(row.mean_pre_correlation) }}</td><td>{{ metric(row.mean_post_correlation) }}</td><td>{{ metric(row.mean_abs_correlation_reduction) }}</td><td>{{ metric(row.mean_coefficient) }}</td><td>{{ row.correlation_dates }}</td></tr></tbody>
-        </table></div>
-        <div v-if="exposures?.daily?.length" class="factor-table-wrap compact"><table class="factor-table"><thead><tr><th>日期</th><th>状态</th><th>候选样本</th><th>拟合样本</th><th>R²</th><th>残差标准差</th></tr></thead>
-          <tbody><tr v-for="row in exposures.daily" :key="String(row.trade_date)"><td>{{ row.trade_date || '--' }}</td><td>{{ row.status || '--' }}</td><td>{{ row.candidate_samples ?? '--' }}</td><td>{{ row.fitted_samples ?? '--' }}</td><td>{{ metric(typeof row.r_squared === 'number' ? row.r_squared : null) }}</td><td>{{ metric(typeof row.residual_std === 'number' ? row.residual_std : null) }}</td></tr></tbody>
-        </table></div>
+        <div v-if="exposureRows.length" class="factor-table-wrap compact">
+          <table class="factor-table">
+            <thead>
+              <tr>
+                <th>暴露</th>
+                <th>中性化前相关</th>
+                <th>中性化后相关</th>
+                <th>绝对相关下降</th>
+                <th>平均系数</th>
+                <th>样本日期</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in exposureRows" :key="row.name">
+                <td>{{ row.name }}</td>
+                <td>{{ metric(row.mean_pre_correlation) }}</td>
+                <td>{{ metric(row.mean_post_correlation) }}</td>
+                <td>{{ metric(row.mean_abs_correlation_reduction) }}</td>
+                <td>{{ metric(row.mean_coefficient) }}</td>
+                <td>{{ row.correlation_dates }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div v-if="exposures?.daily?.length" class="factor-table-wrap compact">
+          <table class="factor-table">
+            <thead>
+              <tr>
+                <th>日期</th>
+                <th>状态</th>
+                <th>候选样本</th>
+                <th>拟合样本</th>
+                <th>R²</th>
+                <th>残差标准差</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in exposures.daily" :key="String(row.trade_date)">
+                <td>{{ row.trade_date || '--' }}</td>
+                <td>{{ row.status || '--' }}</td>
+                <td>{{ row.candidate_samples ?? '--' }}</td>
+                <td>{{ row.fitted_samples ?? '--' }}</td>
+                <td>{{ metric(typeof row.r_squared === 'number' ? row.r_squared : null) }}</td>
+                <td>{{ metric(typeof row.residual_std === 'number' ? row.residual_std : null) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <section v-else-if="activeTab === 'contract'" class="factor-detail-section">
-        <h2>RunContract</h2><pre>{{ JSON.stringify(detail?.run_contract || {}, null, 2) }}</pre>
+        <h2>RunContract</h2>
+        <pre>{{ JSON.stringify(detail?.run_contract || {}, null, 2) }}</pre>
       </section>
 
       <section v-else-if="activeTab === 'validity'" class="factor-detail-section">
-        <h2>有效性检查</h2><pre>{{ JSON.stringify(detail?.causality || {}, null, 2) }}</pre>
+        <h2>有效性检查</h2>
+        <pre>{{ JSON.stringify(detail?.causality || {}, null, 2) }}</pre>
       </section>
 
       <section v-else class="factor-detail-section">
         <h2>Generations</h2>
-        <ul class="factor-generation-list"><li v-for="generation in detail?.generations || []" :key="generation"><code>{{ generation }}</code><span :class="{ 'is-current': generation === item.generation }">{{ generation === item.generation ? '当前' : 'Ready' }}</span></li></ul>
-        <div v-if="detail?.latest_attempt" class="factor-attempt"><strong>Latest attempt</strong><pre>{{ JSON.stringify(detail.latest_attempt, null, 2) }}</pre></div>
+        <ul class="factor-generation-list">
+          <li v-for="generation in detail?.generations || []" :key="generation">
+            <code>{{ generation }}</code
+            ><span :class="{ 'is-current': generation === item.generation }">{{
+              generation === item.generation ? '当前' : 'Ready'
+            }}</span>
+          </li>
+        </ul>
+        <div v-if="detail?.latest_attempt" class="factor-attempt">
+          <strong>Latest attempt</strong>
+          <pre>{{ JSON.stringify(detail.latest_attempt, null, 2) }}</pre>
+        </div>
       </section>
     </template>
   </section>

@@ -58,7 +58,9 @@ export function useFactorQueryState() {
     horizon.value = state.horizon
     neutralization.value = state.neutralization
     sort.value = state.sort
-    queueMicrotask(() => { fromHistory = false })
+    queueMicrotask(() => {
+      fromHistory = false
+    })
   }
 
   function reset() {

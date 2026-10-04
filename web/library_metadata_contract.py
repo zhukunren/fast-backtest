@@ -1,4 +1,5 @@
 """Web strategy source identity and authored-description contract owner."""
+
 from __future__ import annotations
 
 import hashlib
@@ -10,14 +11,7 @@ from typing import Any
 _STRATEGY_DESCRIPTION_MANIFEST_NAME = "strategy_description.json"
 _STRATEGY_DESCRIPTION_SCHEMA_VERSION = 2
 _CANONICAL_STRATEGY_MODULE_PREFIX = "strategy_library."
-_DESCRIPTION_PROFILE_FIELDS = (
-    "title",
-    "summary",
-    "buy_logic",
-    "sell_logic",
-    "position_text",
-    "style_label",
-)
+_DESCRIPTION_PROFILE_FIELDS = ("title", "summary", "buy_logic", "sell_logic", "position_text", "style_label")
 _FAMILY_SPECS: tuple[tuple[str, str, str], ...] = (
     ("strategy_library.builtin", "builtin", "内置"),
     ("strategy_library.generated", "generated", "生成"),
@@ -97,13 +91,7 @@ def source_file_signature(directory: Path, source_path: Path | None) -> dict[str
 
 
 def stable_payload_hash(payload: Any) -> str:
-    text = json.dumps(
-        payload,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-        default=str,
-    )
+    text = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
@@ -112,17 +100,11 @@ def short_hash(value: Any, length: int = 12) -> str:
     return text[:length] if text else ""
 
 
-def expected_source_signature(
-    directory: Path | None,
-    strat_cfg: dict[str, Any],
-) -> dict[str, Any]:
+def expected_source_signature(directory: Path | None, strat_cfg: dict[str, Any]) -> dict[str, Any]:
     if directory is None:
         return {}
     module = strat_cfg.get("strategy.module")
-    return source_file_signature(
-        directory,
-        resolve_library_strategy_file(directory, module),
-    )
+    return source_file_signature(directory, resolve_library_strategy_file(directory, module))
 
 
 def normalize_module_id(module: Any) -> str:
@@ -155,10 +137,7 @@ def family_info(module: str) -> tuple[str, str]:
 
 
 def description_result(
-    status: str,
-    diagnostics: list[str],
-    *,
-    manifest: dict[str, Any] | None = None,
+    status: str, diagnostics: list[str], *, manifest: dict[str, Any] | None = None
 ) -> dict[str, Any]:
     return {
         "status": status,
@@ -185,9 +164,7 @@ def validate_runtime(runtime: Any) -> list[str]:
     failures: list[str] = []
     for field in ("top_n", "portfolio_num_j", "portfolio_num_i"):
         value = runtime.get(field)
-        if value is not None and (
-            isinstance(value, bool) or not isinstance(value, int) or value <= 0
-        ):
+        if value is not None and (isinstance(value, bool) or not isinstance(value, int) or value <= 0):
             failures.append(f"runtime.{field} 必须是正整数")
     for field in ("use_index_timing", "use_board_timing", "require_board_member"):
         value = runtime.get(field)
@@ -262,29 +239,19 @@ def validate_indicators(indicators: Any) -> list[str]:
     return failures
 
 
-def read_strategy_description_manifest(
-    directory: Path,
-    source_path: Path | None,
-) -> dict[str, Any]:
+def read_strategy_description_manifest(directory: Path, source_path: Path | None) -> dict[str, Any]:
     """Read and verify one authored description against its local source."""
     manifest_path = directory / _STRATEGY_DESCRIPTION_MANIFEST_NAME
     if not manifest_path.is_file():
-        return description_result(
-            "missing",
-            [f"缺少 {_STRATEGY_DESCRIPTION_MANIFEST_NAME}"],
-        )
+        return description_result("missing", [f"缺少 {_STRATEGY_DESCRIPTION_MANIFEST_NAME}"])
     try:
         raw = json.loads(manifest_path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
         return description_result(
-            "invalid",
-            [f"{_STRATEGY_DESCRIPTION_MANIFEST_NAME} JSON 格式无效：第 {exc.lineno} 行"],
+            "invalid", [f"{_STRATEGY_DESCRIPTION_MANIFEST_NAME} JSON 格式无效：第 {exc.lineno} 行"]
         )
     except (OSError, UnicodeError) as exc:
-        return description_result(
-            "unavailable",
-            [f"无法读取 {_STRATEGY_DESCRIPTION_MANIFEST_NAME}：{exc}"],
-        )
+        return description_result("unavailable", [f"无法读取 {_STRATEGY_DESCRIPTION_MANIFEST_NAME}：{exc}"])
     if not isinstance(raw, dict):
         return description_result("invalid", ["策略描述顶层必须是对象"])
 
@@ -294,8 +261,8 @@ def read_strategy_description_manifest(
     authoring = raw.get("authoring")
     if not isinstance(authoring, dict):
         failures.append("authoring 必须是对象")
-    elif authoring.get("method") != "llm_source_review":
-        failures.append("authoring.method 必须为 llm_source_review")
+    elif authoring.get("method") not in ("llm_source_review", "user_fixed_allocation"):
+        failures.append("authoring.method 必须为 llm_source_review 或 user_fixed_allocation")
     failures.extend(validate_profile(raw.get("profile")))
     failures.extend(validate_runtime(raw.get("runtime")))
     failures.extend(validate_investor_explanation(raw.get("investor_explanation")))
@@ -317,9 +284,7 @@ def read_strategy_description_manifest(
     if resolved_source_path is None or expected_file is None:
         failures.append("策略源码不存在，无法绑定描述")
     elif declared_file != expected_file:
-        failures.append(
-            f"source.file={declared_file or '<empty>'} 与策略文件 {expected_file} 不一致"
-        )
+        failures.append(f"source.file={declared_file or '<empty>'} 与策略文件 {expected_file} 不一致")
     if failures:
         return description_result("invalid", failures)
 
@@ -329,10 +294,7 @@ def read_strategy_description_manifest(
     except OSError as exc:
         return description_result("unavailable", [f"无法读取策略源码：{exc}"])
     if actual_sha256 != declared_sha256:
-        return description_result(
-            "stale",
-            ["策略描述的 source.sha256 与当前策略源码不一致"],
-        )
+        return description_result("stale", ["策略描述的 source.sha256 与当前策略源码不一致"])
     return description_result("verified", [], manifest=raw)
 
 

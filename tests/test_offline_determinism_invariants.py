@@ -1,24 +1,21 @@
 from __future__ import annotations
 
-from contextlib import contextmanager
 from collections.abc import Iterator
+from contextlib import contextmanager
 
 import pandas as pd
 import pytest
 
-from tests_support.panel_native_fixtures import (
-    build_trade_segments_from_frames as build_trade_segments,
-)
 from backtest.metrics.engine_metrics_trade_ops import TradeBuildResult, build_trades_result_from_signals
 from backtest.pipeline_result import AllocationBuildResult
 from config import get_config
 from core.execution_policy import ExecutionPolicy, get_execution_policy
 from core.normalizers import normalize_and_sort_df
 from core.research_identity import stable_hash
-from strategies.spec import get_strategy_spec
 from strategies.api import BaseStrategy
+from strategies.spec import get_strategy_spec
 from tests_support import temporary_env
-
+from tests_support.panel_native_fixtures import build_trade_segments_from_frames as build_trade_segments
 
 pytestmark = pytest.mark.unit
 
@@ -48,14 +45,11 @@ class TwoSlotDeterminismStrategy(BaseStrategy):
         "require_board_member": False,
     }
 
+
 def _normalize_trade_result(result: TradeBuildResult) -> dict[str, object]:
     trades = result.trades_df.loc[:, TRADE_SCHEMA].copy()
     trades["卖出日"] = pd.to_datetime(trades["卖出日"], errors="raise").dt.normalize()
-    trades = normalize_and_sort_df(
-        trades,
-        date_col="买入日",
-        sort_cols=["买入日", "卖出日"],
-    )
+    trades = normalize_and_sort_df(trades, date_col="买入日", sort_cols=["买入日", "卖出日"])
     trade_records = [
         {
             "entry_date": pd.Timestamp(entry_date).strftime("%Y-%m-%d"),
@@ -90,18 +84,11 @@ def _normalize_trade_result(result: TradeBuildResult) -> dict[str, object]:
             )
         )
         direction_records = [
-            {
-                "trade_date": pd.Timestamp(trade_date).strftime("%Y-%m-%d"),
-                "direction": str(direction),
-            }
+            {"trade_date": pd.Timestamp(trade_date).strftime("%Y-%m-%d"), "direction": str(direction)}
             for trade_date, direction in directions.itertuples(index=False, name=None)
         ]
 
-    return {
-        "schema": TRADE_SCHEMA,
-        "trades": trade_records,
-        "direction_override": direction_records,
-    }
+    return {"schema": TRADE_SCHEMA, "trades": trade_records, "direction_override": direction_records}
 
 
 def _allocation_price_frame(code: str, trade_days: list[pd.Timestamp]) -> pd.DataFrame:
@@ -147,9 +134,7 @@ def _allocator_environment() -> Iterator[None]:
 
 
 def _run_allocator(
-    signal_df: pd.DataFrame,
-    price_frames: dict[str, pd.DataFrame],
-    trade_days: list[pd.Timestamp],
+    signal_df: pd.DataFrame, price_frames: dict[str, pd.DataFrame], trade_days: list[pd.Timestamp]
 ) -> AllocationBuildResult:
     cfg = get_config()
     strategy = TwoSlotDeterminismStrategy()
@@ -197,11 +182,7 @@ def _normalize_allocation_result(result: AllocationBuildResult) -> dict[str, obj
         ]
         slots.append({"slot_id": slot_id, "rows": records})
 
-    return {
-        "schema": ALLOCATION_SCHEMA,
-        "slots": slots,
-        "diagnostics": dict(result.diagnostics or {}),
-    }
+    return {"schema": ALLOCATION_SCHEMA, "slots": slots, "diagnostics": dict(result.diagnostics or {})}
 
 
 def test_trade_metrics_normalized_hash_is_repeatable_and_row_order_invariant() -> None:
@@ -215,10 +196,7 @@ def test_trade_metrics_normalized_hash_is_repeatable_and_row_order_invariant() -
         }
     )
     policy = ExecutionPolicy(
-        buy_timing="signal_close",
-        sell_timing="signal_close",
-        shift_t1_sell=False,
-        allow_intraday=False,
+        buy_timing="signal_close", sell_timing="signal_close", shift_t1_sell=False, allow_intraday=False
     )
     shuffled = frame.iloc[[4, 0, 5, 2, 1, 3]].reset_index(drop=True)
 
@@ -243,22 +221,16 @@ def test_allocator_normalized_hash_is_repeatable_and_input_order_invariant() -> 
             {"trade_date": trade_days[0], "stock_code": "AAA.SZ", "direction": "buy", "score": 2.0},
         ]
     )
-    price_frames = {
-        code: _allocation_price_frame(code, trade_days)
-        for code in ["AAA.SZ", "BBB.SZ"]
-    }
+    price_frames = {code: _allocation_price_frame(code, trade_days) for code in ["AAA.SZ", "BBB.SZ"]}
     shuffled_signals = signal_df.iloc[::-1].reset_index(drop=True)
     shuffled_prices = {
-        code: price_frames[code].iloc[[2, 0, 3, 1]].reset_index(drop=True)
-        for code in ["BBB.SZ", "AAA.SZ"]
+        code: price_frames[code].iloc[[2, 0, 3, 1]].reset_index(drop=True) for code in ["BBB.SZ", "AAA.SZ"]
     }
 
     with _allocator_environment():
         results = [
             _run_allocator(
-                source_signals.copy(),
-                {code: frame.copy() for code, frame in source_prices.items()},
-                trade_days,
+                source_signals.copy(), {code: frame.copy() for code, frame in source_prices.items()}, trade_days
             )
             for source_signals, source_prices in (
                 (signal_df, price_frames),
@@ -270,10 +242,7 @@ def test_allocator_normalized_hash_is_repeatable_and_input_order_invariant() -> 
     payloads = [_normalize_allocation_result(result) for result in results]
     hashes = [stable_hash(payload) for payload in payloads]
     buy_codes = [
-        row["stock_code"]
-        for slot in payloads[0]["slots"]
-        for row in slot["rows"]
-        if row["direction"] == "buy"
+        row["stock_code"] for slot in payloads[0]["slots"] for row in slot["rows"] if row["direction"] == "buy"
     ]
 
     assert buy_codes == ["AAA.SZ", "BBB.SZ"]

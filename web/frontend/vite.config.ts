@@ -7,11 +7,13 @@ export function isSameOriginDevRequest(origin: string | undefined, devServerAddr
   }
   try {
     const parsed = new URL(origin)
-    return parsed.protocol === 'http:'
-      && parsed.pathname === '/'
-      && parsed.search === ''
-      && parsed.hash === ''
-      && parsed.host.toLowerCase() === devServerAddress.toLowerCase()
+    return (
+      parsed.protocol === 'http:' &&
+      parsed.pathname === '/' &&
+      parsed.search === '' &&
+      parsed.hash === '' &&
+      parsed.host.toLowerCase() === devServerAddress.toLowerCase()
+    )
   } catch {
     return false
   }
@@ -57,8 +59,8 @@ export default defineConfig(({ command }) => ({
             return 'vendor-zrender'
           }
           if (
-            normalized.includes('/node_modules/echarts/lib/chart/candlestick/')
-            || normalized.includes('/node_modules/echarts/lib/chart/scatter/')
+            normalized.includes('/node_modules/echarts/lib/chart/candlestick/') ||
+            normalized.includes('/node_modules/echarts/lib/chart/scatter/')
           ) {
             return 'vendor-echarts-stock'
           }
@@ -71,16 +73,10 @@ export default defineConfig(({ command }) => ({
           if (normalized.includes('/node_modules/echarts/lib/coord/')) {
             return 'vendor-echarts-coordinates'
           }
-          if (
-            normalized.includes('/node_modules/echarts/')
-            || normalized.includes('/src/lib/echarts.ts')
-          ) {
+          if (normalized.includes('/node_modules/echarts/') || normalized.includes('/src/lib/echarts.ts')) {
             return 'vendor-echarts-core'
           }
-          if (
-            normalized.includes('node_modules/vue')
-            || normalized.includes('node_modules/@vue')
-          ) {
+          if (normalized.includes('node_modules/vue') || normalized.includes('node_modules/@vue')) {
             return 'vendor-vue'
           }
           return undefined

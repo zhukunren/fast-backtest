@@ -1,8 +1,9 @@
 """Declarative causal feature graph."""
+
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import re
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Iterable, Mapping
 
@@ -11,7 +12,6 @@ from core.research_identity import stable_hash
 
 from ..exceptions import CausalityError, ContractError
 from ..stores import BaseRef, FeatureRef, LabelRef
-
 
 Ref = BaseRef | FeatureRef
 
@@ -34,9 +34,7 @@ class ParamRef:
     def __post_init__(self) -> None:
         name = str(self.name or "").strip()
         if not name or _PARAMETER_NAME.fullmatch(name) is None:
-            raise ContractError(
-                "parameter reference names must match [A-Za-z_][A-Za-z0-9_.-]*"
-            )
+            raise ContractError("parameter reference names must match [A-Za-z_][A-Za-z0-9_.-]*")
         if name.casefold().startswith(("label.", "future.", "forward.")):
             raise CausalityError(f"future-label parameter reference is not allowed: {name!r}")
         object.__setattr__(self, "name", name)
@@ -68,12 +66,7 @@ def collect_parameter_dependencies(value: Any) -> tuple[str, ...]:
     return tuple(sorted(found, key=str.casefold))
 
 
-def resolve_parameter_refs(
-    value: Any,
-    parameters: Mapping[str, Any],
-    *,
-    path: str = "params",
-) -> Any:
+def resolve_parameter_refs(value: Any, parameters: Mapping[str, Any], *, path: str = "params") -> Any:
     """Resolve explicit parameter references without evaluating author code."""
 
     if isinstance(value, ParamRef):
@@ -81,31 +74,23 @@ def resolve_parameter_refs(
             raise ContractError(f"missing value for parameter reference {value.name!r} at {path}")
         return parameters[value.name]
     if isinstance(value, Mapping):
-        return {
-            key: resolve_parameter_refs(child, parameters, path=f"{path}.{key}")
-            for key, child in value.items()
-        }
+        return {key: resolve_parameter_refs(child, parameters, path=f"{path}.{key}") for key, child in value.items()}
     if isinstance(value, list):
         return [resolve_parameter_refs(child, parameters, path=f"{path}[{index}]") for index, child in enumerate(value)]
     if isinstance(value, tuple):
         return tuple(
-            resolve_parameter_refs(child, parameters, path=f"{path}[{index}]")
-            for index, child in enumerate(value)
+            resolve_parameter_refs(child, parameters, path=f"{path}[{index}]") for index, child in enumerate(value)
         )
     if isinstance(value, (set, frozenset)):
-        return type(value)(
-            resolve_parameter_refs(child, parameters, path=f"{path}[]")
-            for child in value
-        )
+        return type(value)(resolve_parameter_refs(child, parameters, path=f"{path}[]") for child in value)
     return value
 
 
 def _freeze(value: Any) -> Any:
     if isinstance(value, Mapping):
-        return MappingProxyType({
-            str(key): _freeze(item)
-            for key, item in sorted(value.items(), key=lambda item: str(item[0]).casefold())
-        })
+        return MappingProxyType(
+            {str(key): _freeze(item) for key, item in sorted(value.items(), key=lambda item: str(item[0]).casefold())}
+        )
     if isinstance(value, (list, tuple)):
         return tuple(_freeze(item) for item in value)
     return value
@@ -173,7 +158,11 @@ class FeatureNodeSpec:
         object.__setattr__(self, "operation_id", operation_id)
         object.__setattr__(self, "inputs", tuple(self.inputs))
         object.__setattr__(self, "params", _freeze(self.params))
-        object.__setattr__(self, "required_raw_fields", tuple(sorted({str(item) for item in self.required_raw_fields}, key=str.casefold)))
+        object.__setattr__(
+            self,
+            "required_raw_fields",
+            tuple(sorted({str(item) for item in self.required_raw_fields}, key=str.casefold)),
+        )
         object.__setattr__(self, "lookback", int(self.lookback))
         object.__setattr__(self, "warmup", int(self.warmup))
         object.__setattr__(self, "scope", scope)
@@ -418,16 +407,7 @@ class FeatureGraph:
 
     @property
     def parameter_dependencies(self) -> tuple[str, ...]:
-        return tuple(
-            sorted(
-                {
-                    name
-                    for node in self._nodes
-                    for name in node.parameter_dependencies
-                },
-                key=str.casefold,
-            )
-        )
+        return tuple(sorted({name for node in self._nodes for name in node.parameter_dependencies}, key=str.casefold))
 
     def to_dict(self) -> dict[str, object]:
         nodes = self._canonical_topological_nodes()
@@ -463,11 +443,7 @@ def node_to_dict(node: FeatureNodeSpec) -> dict[str, object]:
         "node_id": node.node_id,
         "operation_id": node.operation_id,
         "inputs": [
-            {
-                "type": type(ref).__name__,
-                "name": ref.name,
-                "node_id": getattr(ref, "node_id", ""),
-            }
+            {"type": type(ref).__name__, "name": ref.name, "node_id": getattr(ref, "node_id", "")}
             for ref in node.inputs
         ],
         "output": {"name": node.output.name, "node_id": node.output.node_id},

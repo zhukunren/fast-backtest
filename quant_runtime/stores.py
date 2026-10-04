@@ -1,8 +1,9 @@
 """Position-aligned, owner-specific column stores."""
+
 from __future__ import annotations
 
-from dataclasses import dataclass
 from collections.abc import Mapping
+from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Iterable
 
@@ -113,9 +114,7 @@ class _ColumnStore:
         if self._sealed:
             raise OwnershipError("sealed column store cannot be modified")
         if not isinstance(ref, self._ref_type):
-            raise OwnershipError(
-                f"{type(self).__name__} accepts {self._ref_type.__name__}, got {type(ref).__name__}"
-            )
+            raise OwnershipError(f"{type(self).__name__} accepts {self._ref_type.__name__}, got {type(ref).__name__}")
         if ref in self._columns:
             raise OwnershipError(f"column already registered: {ref}")
         dtype = getattr(ref, "dtype", None)
@@ -134,9 +133,7 @@ class _ColumnStore:
         if self._sealed:
             raise OwnershipError("sealed column store cannot be modified")
         if not isinstance(alias, self._ref_type) or not isinstance(canonical, self._ref_type):
-            raise OwnershipError(
-                f"{type(self).__name__} aliases must use {self._ref_type.__name__} refs"
-            )
+            raise OwnershipError(f"{type(self).__name__} aliases must use {self._ref_type.__name__} refs")
         if alias in self._columns:
             raise OwnershipError(f"column already registered: {alias}")
         try:
@@ -186,11 +183,7 @@ class BaseColumnStore(_ColumnStore):
     _ref_type = BaseRef
 
     @classmethod
-    def borrowed(
-        cls,
-        row_space: object,
-        columns: Iterable[tuple[BaseRef, object]],
-    ) -> "BaseColumnStore":
+    def borrowed(cls, row_space: object, columns: Iterable[tuple[BaseRef, object]]) -> "BaseColumnStore":
         """Build a sealed store over already sealed read-only arrays."""
 
         store = cls(row_space)
@@ -202,9 +195,7 @@ class BaseColumnStore(_ColumnStore):
             if array.ndim != 1 or len(array) != length:
                 raise ContractError(f"borrowed base column {ref.name!r} is not row aligned")
             if array.flags.writeable:
-                raise OwnershipError(
-                    f"borrowed base column {ref.name!r} must already be read-only"
-                )
+                raise OwnershipError(f"borrowed base column {ref.name!r} must already be read-only")
             if ref in store._columns:
                 raise OwnershipError(f"column already registered: {ref}")
             store._columns[ref] = array
@@ -229,6 +220,20 @@ class FeatureStore(_ColumnStore):
             raise OwnershipError("FeatureStore cannot own LabelRef")
         return super().register(ref, values)
 
+    def _register_runtime_output(self, ref: FeatureRef, array: np.ndarray) -> None:
+        """Borrow an owned immutable cache/partition result; author registration still copies."""
+        if self._sealed:
+            raise OwnershipError("sealed column store cannot be modified")
+        if not isinstance(ref, FeatureRef):
+            raise OwnershipError("cached feature output must use FeatureRef")
+        if ref in self._columns:
+            raise OwnershipError(f"column already registered: {ref}")
+        if array.ndim != 1 or len(array) != int(self.row_space.n_rows):
+            raise ContractError(f"cached feature {ref.name!r} is not row aligned")
+        if array.dtype != np.dtype(ref.dtype) or array.flags.writeable or not array.flags.owndata:
+            raise OwnershipError(f"cached feature {ref.name!r} must own read-only storage with its declared dtype")
+        self._columns[ref] = array
+
 
 class LabelStore(_ColumnStore):
     """Future labels only; no FeatureRef conversion is provided."""
@@ -241,11 +246,4 @@ class LabelStore(_ColumnStore):
         return super().register(ref, values)
 
 
-__all__ = [
-    "BaseColumnStore",
-    "BaseRef",
-    "FeatureRef",
-    "FeatureStore",
-    "LabelRef",
-    "LabelStore",
-]
+__all__ = ["BaseColumnStore", "BaseRef", "FeatureRef", "FeatureStore", "LabelRef", "LabelStore"]

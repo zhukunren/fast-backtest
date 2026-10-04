@@ -87,6 +87,7 @@ HARD_RULES:
   market_rank_specs and market_aggregate_specs so the framework can build the
   full panel first.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -97,12 +98,11 @@ from strategies.api import (
     FeatureBatch,
     PanelView,
     SignalBatch,
-    build_board_time_ok as _build_board_time_ok,
     build_index_time_ok,
     compute_feature_batch,
     compute_signal_batch,
 )
-
+from strategies.api import build_board_time_ok as _build_board_time_ok
 
 # SWITCH_GUIDE:
 # - use_market_features=False:
@@ -145,10 +145,7 @@ STRATEGY_META = {
         "locked": False,
         "notes": "No hard-coded symbols; the runner supplies the actual UniverseSpec.",
     },
-    "validation": {
-        "train_period": ["2020-01-01", "2023-12-31"],
-        "test_period": ["2024-01-01", "2025-12-31"],
-    },
+    "validation": {"train_period": ["2020-01-01", "2023-12-31"], "test_period": ["2024-01-01", "2025-12-31"]},
     "expected_market_regimes": ["trend", "risk_on"],
     "sort_spec": ["-score"],
     "portfolio_num_j": 5,
@@ -174,10 +171,7 @@ STRATEGY_META = {
     "use_board_timing": False,
     "require_board_member": False,
     "board_index_codes": [],
-    "risk_control": {
-        "enable_nv": False,
-        "enable_dd": False,
-    },
+    "risk_control": {"enable_nv": False, "enable_dd": False},
 }
 
 
@@ -294,8 +288,11 @@ def feature_engine(df: pd.DataFrame) -> pd.DataFrame:
     df["ma20"] = grouped["close"].rolling(20, min_periods=20).mean().reset_index(level=0, drop=True)
     df["ma60"] = grouped["close"].rolling(60, min_periods=60).mean().reset_index(level=0, drop=True)
     df["volatility_20"] = (
-        df["ret_1"].groupby(df["stock_code"], sort=False)
-        .rolling(20, min_periods=20).std().reset_index(level=0, drop=True)
+        df["ret_1"]
+        .groupby(df["stock_code"], sort=False)
+        .rolling(20, min_periods=20)
+        .std()
+        .reset_index(level=0, drop=True)
     )
     df["volume_ma20"] = grouped["volume"].rolling(20, min_periods=20).mean().reset_index(level=0, drop=True)
     df["volume_ratio"] = (df["volume"] / df["volume_ma20"]).replace([np.inf, -np.inf], np.nan)
@@ -303,8 +300,7 @@ def feature_engine(df: pd.DataFrame) -> pd.DataFrame:
     if "net_mf_amount" in df.columns:
         net_mf = pd.to_numeric(df["net_mf_amount"], errors="coerce")
         df["moneyflow_5"] = (
-            net_mf.groupby(df["stock_code"], sort=False)
-            .rolling(5, min_periods=5).sum().reset_index(level=0, drop=True)
+            net_mf.groupby(df["stock_code"], sort=False).rolling(5, min_periods=5).sum().reset_index(level=0, drop=True)
         )
     else:
         df["moneyflow_5"] = 0.0
@@ -328,19 +324,16 @@ def market_feature_sources(df: pd.DataFrame) -> pd.DataFrame:
     # ad-hoc groupby("trade_date") cross-sectional calculations; declare those
     # transforms through the market feature contract instead.
     trend_quality = (df["ma20"] / df["ma60"] - 1.0).replace([np.inf, -np.inf], np.nan)
-    momentum_quality = (0.6 * df["momentum_20"] + 0.4 * df["momentum_60"]).replace(
-        [np.inf, -np.inf],
-        np.nan,
-    )
+    momentum_quality = (0.6 * df["momentum_20"] + 0.4 * df["momentum_60"]).replace([np.inf, -np.inf], np.nan)
     liquidity_quality = (df["volume_ratio"] - 1.0).clip(lower=-0.5, upper=2.0)
     volatility_penalty = df["volatility_20"].clip(lower=0.0, upper=0.15)
 
     df["mf_rank_score"] = (
-        0.45 * momentum_quality
-        + 0.35 * trend_quality
-        + 0.15 * liquidity_quality
-        - 0.20 * volatility_penalty
-    ).replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
+        (0.45 * momentum_quality + 0.35 * trend_quality + 0.15 * liquidity_quality - 0.20 * volatility_penalty)
+        .replace([np.inf, -np.inf], np.nan)
+        .fillna(-1e9)
+        .astype(float)
+    )
 
     ret_1 = pd.to_numeric(df["ret_1"], errors="coerce")
     df["mf_is_up"] = (ret_1 > 0).where(ret_1.notna(), np.nan).astype(float)
@@ -389,7 +382,7 @@ def entry_exit_rules(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFra
         if output_col in df.columns:
             breadth_ok &= pd.to_numeric(df[output_col], errors="coerce").fillna(0.0) >= 0.45
 
-    df["entry_gate"] = (enough_history & tradable_volume & volatility_ok & liquidity_ok & rank_ok & breadth_ok)
+    df["entry_gate"] = enough_history & tradable_volume & volatility_ok & liquidity_ok & rank_ok & breadth_ok
     buy_cond = df["entry_gate"] & trend_ok & momentum_ok
     sell_cond = (df["ma20"] < df["ma60"]) | (df["momentum_20"] < -0.05) | (~volatility_ok)
 
@@ -413,12 +406,7 @@ def priority_score(df: pd.DataFrame, buy_cond: pd.Series, sell_cond: pd.Series) 
     liquidity_score = (df["volume_ratio"] - 1.0).clip(lower=-0.5, upper=2.0)
     volatility_penalty = df["volatility_20"].clip(lower=0.0, upper=0.15)
 
-    raw_score = (
-        0.35 * trend_score
-        + 0.45 * momentum_score
-        + 0.15 * liquidity_score
-        - 0.20 * volatility_penalty
-    )
+    raw_score = 0.35 * trend_score + 0.45 * momentum_score + 0.15 * liquidity_score - 0.20 * volatility_penalty
 
     pct_col = _first_declared_pct_rank_col()
     if bool(STRATEGY_META.get("use_market_features", False)) and pct_col and pct_col in df.columns:
@@ -438,11 +426,7 @@ def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.D
         "momentum_20",
         "volatility_20",
         "volume_ratio",
-        *(
-            _declared_market_output_columns()
-            if bool(STRATEGY_META.get("use_market_features", False))
-            else ()
-        ),
+        *(_declared_market_output_columns() if bool(STRATEGY_META.get("use_market_features", False)) else ()),
     }
     missing = sorted(required - set(df.columns), key=str.casefold)
     if missing:
@@ -477,17 +461,13 @@ def build_board_timing_signal(board_df: pd.DataFrame) -> pd.Series:
 
 def build_time_ok(stock_code: str) -> pd.DataFrame:
     return build_index_time_ok(
-        strategy_meta=STRATEGY_META,
-        build_index_timing_signal=build_index_timing_signal,
-        stock_code=stock_code,
+        strategy_meta=STRATEGY_META, build_index_timing_signal=build_index_timing_signal, stock_code=stock_code
     )
 
 
 def build_board_time_ok(board_code: str) -> pd.DataFrame:
     return _build_board_time_ok(
-        strategy_meta=STRATEGY_META,
-        build_board_timing_signal=build_board_timing_signal,
-        board_code=board_code,
+        strategy_meta=STRATEGY_META, build_board_timing_signal=build_board_timing_signal, board_code=board_code
     )
 
 
@@ -496,14 +476,12 @@ class Strategy(BaseStrategy):
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
     STRATEGY_LIMITS = STRATEGY_LIMITS
+
     def compute_features(self, panel: PanelView) -> FeatureBatch:
-        return compute_feature_batch(
-            panel,
-            _compute_panel_features,
-            strategy_meta=self.STRATEGY_META,
-        )
+        return compute_feature_batch(panel, _compute_panel_features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_panel_signals)
+
     build_time_ok = staticmethod(build_time_ok)
     build_board_time_ok = staticmethod(build_board_time_ok)

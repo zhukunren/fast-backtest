@@ -14,39 +14,33 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tests_support.run_result_factory import curve_result  # noqa: E402
-from app.strategy_validation.models import StrategyValidationCase, StrategyValidationProtocol  # noqa: E402
-from app.strategy_validation.runner import run_validation_case  # noqa: E402
+from app.offline_smoke_service import (
+    OFFLINE_SMOKE_STOCK_CODE,
+    materialize_offline_smoke_data,
+    offline_smoke_environment,
+)  # noqa: E402
 from app.strategy_validation.gates import build_verdict, evaluate_gates  # noqa: E402
+from app.strategy_validation.models import StrategyValidationCase, StrategyValidationProtocol  # noqa: E402
 from app.strategy_validation.protocol import load_protocol, protocol_to_dict  # noqa: E402
+from app.strategy_validation.runner import run_validation_case  # noqa: E402
 from app.strategy_validation_service import StrategyValidationService  # noqa: E402
 from config import apply_config_overrides, get_config  # noqa: E402
-from core.research_campaign import (  # noqa: E402
-    freeze_shortlist,
-    get_campaign,
-    initialize_campaign,
-    register_candidate,
-)
-from core.research_identity import stable_hash, strategy_source_identity  # noqa: E402
 from core.panel_identity import (
     canonical_manifest_hash,
     dataset_id_for_manifest,
     semantic_fingerprint,
     source_config_hash,
 )
-from app.offline_smoke_service import (
-    OFFLINE_SMOKE_STOCK_CODE,
-    materialize_offline_smoke_data,
-    offline_smoke_environment,
-)  # noqa: E402
+from core.research_campaign import freeze_shortlist, get_campaign, initialize_campaign, register_candidate  # noqa: E402
+from core.research_identity import stable_hash, strategy_source_identity  # noqa: E402
 from tests_support import stub_tushare_trade_calendar  # noqa: E402
-
+from tests_support.run_result_factory import curve_result  # noqa: E402
 
 pytestmark = pytest.mark.integration
 
 
 def _strict_generated_strategy_source(name: str = "sealed") -> str:
-    return f'''
+    return f"""
 from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
 from strategies.api import BaseStrategy, compute_feature_batch, compute_signal_batch
 
@@ -89,7 +83,7 @@ class Strategy(BaseStrategy):
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_signals)
-'''
+"""
 
 
 def _write_identity_panel(tmp_path: Path) -> Path:
@@ -136,10 +130,7 @@ def _write_identity_panel(tmp_path: Path) -> Path:
     manifest["semantic_fingerprint"] = semantic_fingerprint(manifest)
     manifest["dataset_id"] = dataset_id_for_manifest(manifest)
     manifest["canonical_manifest_sha256"] = canonical_manifest_hash(manifest)
-    panel_path.with_suffix(".manifest.json").write_text(
-        json.dumps(manifest, ensure_ascii=True),
-        encoding="utf-8",
-    )
+    panel_path.with_suffix(".manifest.json").write_text(json.dumps(manifest, ensure_ascii=True), encoding="utf-8")
     return panel_path
 
 
@@ -173,10 +164,7 @@ def _promotion_session(*, strategy, tmp_path: Path):
     )
     result = curve_result(
         equity_curve=pd.DataFrame(
-            {
-                "trade_date": pd.to_datetime(["2025-01-02", "2025-01-03"]),
-                "sum_net_value": [1.0, 1.01],
-            }
+            {"trade_date": pd.to_datetime(["2025-01-02", "2025-01-03"]), "sum_net_value": [1.0, 1.01]}
         )
     )
 
@@ -210,11 +198,7 @@ def test_load_protocol_parses_cases_and_gates(tmp_path):
                 "version": "test-v1",
                 "description": "test protocol",
                 "promotion_target": "strategy_library.validated",
-                "defaults": {
-                    "overrides": {
-                        "run.compute_metrics": False,
-                    }
-                },
+                "defaults": {"overrides": {"run.compute_metrics": False}},
                 "cases": [
                     {
                         "name": "base_full",
@@ -222,9 +206,7 @@ def test_load_protocol_parses_cases_and_gates(tmp_path):
                         "start_time": "20240101",
                         "end_time": "20241231",
                         "gate_required": True,
-                        "overrides": {
-                            "diagnostics.multi_start_enabled": True,
-                        },
+                        "overrides": {"diagnostics.multi_start_enabled": True},
                     },
                     {
                         "name": "cost_stress_full",
@@ -232,9 +214,7 @@ def test_load_protocol_parses_cases_and_gates(tmp_path):
                         "start_time": "20240101",
                         "end_time": "20241231",
                         "gate_required": True,
-                        "overrides": {
-                            "transaction_cost.enable": True,
-                        },
+                        "overrides": {"transaction_cost.enable": True},
                     },
                 ],
                 "gates": [
@@ -304,16 +284,8 @@ def test_evaluate_gates_and_build_verdict_support_threshold_and_relative_drop():
             "gate_required": True,
             "status": "completed",
             "error": "",
-            "result": {
-                "final_net_value": 1.50,
-                "cum_return": 0.50,
-                "actual_segment_trade_count": 40,
-            },
-            "diagnostics": {
-                "concentration": {
-                    "top1_slot_profit_share": 0.84,
-                }
-            },
+            "result": {"final_net_value": 1.50, "cum_return": 0.50, "actual_segment_trade_count": 40},
+            "diagnostics": {"concentration": {"top1_slot_profit_share": 0.84}},
             "meta": {"audit": {"status": "pass"}},
         },
         "cost_stress_full": {
@@ -321,11 +293,7 @@ def test_evaluate_gates_and_build_verdict_support_threshold_and_relative_drop():
             "gate_required": True,
             "status": "completed",
             "error": "",
-            "result": {
-                "final_net_value": 1.32,
-                "cum_return": 0.32,
-                "actual_segment_trade_count": 33,
-            },
+            "result": {"final_net_value": 1.32, "cum_return": 0.32, "actual_segment_trade_count": 33},
             "diagnostics": {},
             "meta": {"audit": {"status": "pass"}},
         },
@@ -338,9 +306,7 @@ def test_evaluate_gates_and_build_verdict_support_threshold_and_relative_drop():
             "diagnostics": {},
         },
     }
-    protocol = load_protocol(
-        ROOT / "docs" / "validation" / "strategy_validation_protocol_template.json"
-    )
+    protocol = load_protocol(ROOT / "docs" / "validation" / "strategy_validation_protocol_template.json")
     gates = (
         next(item for item in protocol.gates if item.name == "base_trade_count"),
         next(item for item in protocol.gates if item.name == "base_top1_concentration_cap"),
@@ -362,27 +328,12 @@ def test_evaluate_gates_and_build_verdict_support_threshold_and_relative_drop():
     assert len(verdict["warn_gate_failures"]) == 1
 
 
-@pytest.mark.parametrize(
-    "audit_meta",
-    [{"audit": {"status": "fail"}}, {"audit": {"status": "error"}}, {}],
-)
+@pytest.mark.parametrize("audit_meta", [{"audit": {"status": "fail"}}, {"audit": {"status": "error"}}, {}])
 def test_build_verdict_rejects_failed_or_missing_required_audit(audit_meta) -> None:
     protocol = StrategyValidationProtocol(
-        version="v1",
-        description="",
-        promotion_target="strategy_library.validated",
-        defaults={},
-        cases=(),
-        gates=(),
+        version="v1", description="", promotion_target="strategy_library.validated", defaults={}, cases=(), gates=()
     )
-    case_results = {
-        "required": {
-            "status": "completed",
-            "gate_required": True,
-            "error": "",
-            "meta": audit_meta,
-        }
-    }
+    case_results = {"required": {"status": "completed", "gate_required": True, "error": "", "meta": audit_meta}}
 
     verdict = build_verdict(case_results, [], protocol)
 
@@ -414,9 +365,7 @@ def test_evaluate_gates_supports_walk_forward_group_gates():
             "diagnostics": {},
         },
     }
-    gates = load_protocol(
-        ROOT / "docs" / "validation" / "strategy_validation_protocol_template.json"
-    ).gates
+    gates = load_protocol(ROOT / "docs" / "validation" / "strategy_validation_protocol_template.json").gates
     group_gates = (
         type(gates[0])(
             name="wf_return_fraction",
@@ -466,8 +415,7 @@ def test_run_validation_case_reads_failed_reason_from_session_meta(monkeypatch, 
         overrides={},
     )
     cfg = SimpleNamespace(
-        backtest=SimpleNamespace(start_time="20240101", end_time="20240131"),
-        paths=SimpleNamespace(repo_root=tmp_path),
+        backtest=SimpleNamespace(start_time="20240101", end_time="20240131"), paths=SimpleNamespace(repo_root=tmp_path)
     )
     outcome = SimpleNamespace(
         result=None,
@@ -485,8 +433,7 @@ def test_run_validation_case_reads_failed_reason_from_session_meta(monkeypatch, 
         "app.strategy_validation.runner.apply_config_overrides",
         lambda base_cfg, overrides: SimpleNamespace(
             backtest=SimpleNamespace(
-                start_time=overrides["backtest.start_time"],
-                end_time=overrides["backtest.end_time"],
+                start_time=overrides["backtest.start_time"], end_time=overrides["backtest.end_time"]
             ),
             paths=base_cfg.paths,
         ),
@@ -523,18 +470,11 @@ def test_run_validation_case_reaches_v1_session_with_case_overrides(tmp_path: Pa
         overrides={"diagnostics.enabled": False},
     )
     cfg = apply_config_overrides(
-        get_config(reload=True),
-        {
-            "diagnostics.enabled": "1",
-            "diagnostics.multi_start_enabled": "1",
-        },
+        get_config(reload=True), {"diagnostics.enabled": "1", "diagnostics.multi_start_enabled": "1"}
     )
     run_result = curve_result(
         equity_curve=pd.DataFrame(
-            {
-                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
-                "sum_net_value": [1.0, 1.1],
-            }
+            {"trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]), "sum_net_value": [1.0, 1.1]}
         )
     )
     captured: dict[str, object] = {}
@@ -558,12 +498,7 @@ def test_run_validation_case_reaches_v1_session_with_case_overrides(tmp_path: Pa
         )
 
     result = run_validation_case(
-        session=_session,
-        base_cfg=cfg,
-        module="strategies.demo",
-        protocol=protocol,
-        case=case,
-        root_dir=tmp_path,
+        session=_session, base_cfg=cfg, module="strategies.demo", protocol=protocol, case=case, root_dir=tmp_path
     )
 
     assert result["status"] == "completed"
@@ -575,13 +510,9 @@ def test_run_validation_case_reaches_v1_session_with_case_overrides(tmp_path: Pa
 
 
 def test_strategy_validation_service_v1_runtime_smoke_uses_offline_fixture(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    stub_tushare_trade_calendar(
-        monkeypatch,
-        pd.bdate_range("2025-01-02", "2025-03-31"),
-    )
+    stub_tushare_trade_calendar(monkeypatch, pd.bdate_range("2025-01-02", "2025-03-31"))
     protocol = StrategyValidationProtocol(
         version="v1",
         description="runtime smoke",
@@ -646,18 +577,12 @@ def test_validation_security_preflight_skips_strategy_execution(tmp_path: Path) 
         ),
         gates=(),
     )
-    cfg = SimpleNamespace(
-        paths=SimpleNamespace(repo_root=tmp_path),
-        panel=SimpleNamespace(source="parquet", path=""),
-    )
+    cfg = SimpleNamespace(paths=SimpleNamespace(repo_root=tmp_path), panel=SimpleNamespace(source="parquet", path=""))
 
     report = StrategyValidationService(
-        session=lambda *args, **kwargs: pytest.fail("unsafe strategy must not execute"),
+        session=lambda *args, **kwargs: pytest.fail("unsafe strategy must not execute")
     ).run(
-        base_cfg=cfg,
-        module="strategy_library.generated.unsafe",
-        protocol=protocol,
-        output_root=tmp_path / "validation",
+        base_cfg=cfg, module="strategy_library.generated.unsafe", protocol=protocol, output_root=tmp_path / "validation"
     )
 
     assert report["summary"]["passed"] is False
@@ -669,7 +594,7 @@ def test_generated_diagnostic_is_draft_and_explicit_promotion_is_strict(tmp_path
     strategy_path = tmp_path / "strategy_library" / "generated" / "incomplete.py"
     strategy_path.parent.mkdir(parents=True)
     strategy_path.write_text(
-        '''
+        """
 from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
 from strategies.api import BaseStrategy, compute_feature_batch, compute_signal_batch
 
@@ -703,7 +628,7 @@ class Strategy(BaseStrategy):
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_signals)
-''',
+""",
         encoding="utf-8",
     )
     protocol = StrategyValidationProtocol(
@@ -714,10 +639,7 @@ class Strategy(BaseStrategy):
         cases=(),
         gates=(),
     )
-    cfg = SimpleNamespace(
-        paths=SimpleNamespace(repo_root=tmp_path),
-        panel=SimpleNamespace(source="parquet", path=""),
-    )
+    cfg = SimpleNamespace(paths=SimpleNamespace(repo_root=tmp_path), panel=SimpleNamespace(source="parquet", path=""))
 
     report = StrategyValidationService().run(
         base_cfg=cfg,
@@ -750,14 +672,11 @@ class Strategy(BaseStrategy):
     )
 
 
-def test_promotion_rejects_static_valid_source_with_runtime_contract_mutation(
-    tmp_path: Path,
-) -> None:
+def test_promotion_rejects_static_valid_source_with_runtime_contract_mutation(tmp_path: Path) -> None:
     strategy_path = tmp_path / "strategy_library" / "generated" / "runtime_mutated.py"
     strategy_path.parent.mkdir(parents=True)
     strategy_path.write_text(
-        _strict_generated_strategy_source("runtime_mutated")
-        + '\nStrategy.STRATEGY_META.pop("hypothesis")\n',
+        _strict_generated_strategy_source("runtime_mutated") + '\nStrategy.STRATEGY_META.pop("hypothesis")\n',
         encoding="utf-8",
     )
     namespace = runpy.run_path(str(strategy_path))
@@ -771,9 +690,7 @@ def test_promotion_rejects_static_valid_source_with_runtime_contract_mutation(
         },
     )
 
-    report = StrategyValidationService(
-        session=_promotion_session(strategy=strategy, tmp_path=tmp_path),
-    ).run(
+    report = StrategyValidationService(session=_promotion_session(strategy=strategy, tmp_path=tmp_path)).run(
         base_cfg=cfg,
         module="strategy_library.generated.runtime_mutated",
         protocol=_promotion_protocol(),
@@ -796,10 +713,7 @@ def test_promotion_rejects_static_valid_source_with_runtime_contract_mutation(
 def test_promotion_accepts_static_and_runtime_contract_pass(tmp_path: Path) -> None:
     strategy_path = tmp_path / "strategy_library" / "generated" / "runtime_valid.py"
     strategy_path.parent.mkdir(parents=True)
-    strategy_path.write_text(
-        _strict_generated_strategy_source("runtime_valid"),
-        encoding="utf-8",
-    )
+    strategy_path.write_text(_strict_generated_strategy_source("runtime_valid"), encoding="utf-8")
     namespace = runpy.run_path(str(strategy_path))
     strategy = namespace["Strategy"]()
     cfg = apply_config_overrides(
@@ -811,9 +725,7 @@ def test_promotion_accepts_static_and_runtime_contract_pass(tmp_path: Path) -> N
         },
     )
 
-    report = StrategyValidationService(
-        session=_promotion_session(strategy=strategy, tmp_path=tmp_path),
-    ).run(
+    report = StrategyValidationService(session=_promotion_session(strategy=strategy, tmp_path=tmp_path)).run(
         base_cfg=cfg,
         module="strategy_library.generated.runtime_valid",
         protocol=_promotion_protocol(),
@@ -847,19 +759,11 @@ def test_validation_preflight_rejects_strategy_source_outside_repo(tmp_path: Pat
         cases=(),
         gates=(),
     )
-    cfg = SimpleNamespace(
-        paths=SimpleNamespace(repo_root=repo_root),
-        panel=SimpleNamespace(source="parquet", path=""),
-    )
+    cfg = SimpleNamespace(paths=SimpleNamespace(repo_root=repo_root), panel=SimpleNamespace(source="parquet", path=""))
 
     report = StrategyValidationService(
-        session=lambda *args, **kwargs: pytest.fail("external strategy must not execute"),
-    ).run(
-        base_cfg=cfg,
-        module=str(external_path),
-        protocol=protocol,
-        output_root=repo_root / "output" / "validation",
-    )
+        session=lambda *args, **kwargs: pytest.fail("external strategy must not execute")
+    ).run(base_cfg=cfg, module=str(external_path), protocol=protocol, output_root=repo_root / "output" / "validation")
 
     codes = {item["code"] for item in report["summary"]["preflight_failures"]}
     assert report["summary"]["passed"] is False
@@ -876,20 +780,12 @@ def test_validation_rejects_protocol_campaign_db_outside_managed_output(tmp_path
         gates=(),
         research_governance={"campaign_db": str(tmp_path / "outside.sqlite3")},
     )
-    cfg = SimpleNamespace(
-        paths=SimpleNamespace(repo_root=tmp_path),
-        panel=SimpleNamespace(source="parquet", path=""),
-    )
+    cfg = SimpleNamespace(paths=SimpleNamespace(repo_root=tmp_path), panel=SimpleNamespace(source="parquet", path=""))
     output_root = tmp_path / "output" / "validation"
 
     with pytest.raises(ValueError, match="campaign DB must be inside"):
-        StrategyValidationService(
-            session=lambda *args, **kwargs: pytest.fail("unsafe governance must fail first"),
-        ).run(
-            base_cfg=cfg,
-            module="strategy_library.generated.unused",
-            protocol=protocol,
-            output_root=output_root,
+        StrategyValidationService(session=lambda *args, **kwargs: pytest.fail("unsafe governance must fail first")).run(
+            base_cfg=cfg, module="strategy_library.generated.unused", protocol=protocol, output_root=output_root
         )
 
     assert not (tmp_path / "outside.sqlite3").exists()
@@ -900,10 +796,7 @@ def test_validation_campaign_db_precedence_and_protocol_fallback(tmp_path: Path)
     strategy_path = tmp_path / "strategy_library" / "generated" / "db_paths.py"
     strategy_path.parent.mkdir(parents=True)
     strategy_path.write_text(_strict_generated_strategy_source("db_paths"), encoding="utf-8")
-    cfg = SimpleNamespace(
-        paths=SimpleNamespace(repo_root=tmp_path),
-        panel=SimpleNamespace(source="parquet", path=""),
-    )
+    cfg = SimpleNamespace(paths=SimpleNamespace(repo_root=tmp_path), panel=SimpleNamespace(source="parquet", path=""))
     explicit_db = tmp_path / "output" / "codex_campaigns" / "explicit.sqlite3"
     protocol_db = tmp_path / "output" / "codex_campaigns" / "protocol.sqlite3"
     outside_db = tmp_path / "outside.sqlite3"
@@ -982,17 +875,9 @@ def test_sealed_holdout_uses_preregistered_bonferroni_budget(monkeypatch, tmp_pa
         familywise_alpha=0.05,
     )
     register_candidate(
-        campaign_db,
-        campaign_id="sealed-campaign",
-        candidate_id="candidate-a",
-        source_sha256=source_sha,
-        module=module,
+        campaign_db, campaign_id="sealed-campaign", candidate_id="candidate-a", source_sha256=source_sha, module=module
     )
-    freeze_shortlist(
-        campaign_db,
-        campaign_id="sealed-campaign",
-        candidate_ids=["candidate-a"],
-    )
+    freeze_shortlist(campaign_db, campaign_id="sealed-campaign", candidate_ids=["candidate-a"])
     cfg = SimpleNamespace(
         paths=SimpleNamespace(repo_root=tmp_path),
         panel=SimpleNamespace(source="parquet", path=str(_write_identity_panel(tmp_path))),
@@ -1007,13 +892,7 @@ def test_sealed_holdout_uses_preregistered_bonferroni_budget(monkeypatch, tmp_pa
             "status": "completed",
             "error": "",
             "result": {"positive_mean_p_value": 0.004},
-            "contract_check": {
-                "ok": True,
-                "status": "pass",
-                "strict": True,
-                "evaluated": True,
-                "issues": [],
-            },
+            "contract_check": {"ok": True, "status": "pass", "strict": True, "evaluated": True, "issues": []},
             "diagnostics": {},
             "diagnostics_snapshot": {},
             "meta": {
@@ -1024,10 +903,7 @@ def test_sealed_holdout_uses_preregistered_bonferroni_budget(monkeypatch, tmp_pa
             "artifacts": {},
         }
 
-    monkeypatch.setattr(
-        "app.strategy_validation_service.run_validation_case",
-        _sealed_case,
-    )
+    monkeypatch.setattr("app.strategy_validation_service.run_validation_case", _sealed_case)
 
     report = StrategyValidationService().run(
         base_cfg=cfg,
@@ -1080,22 +956,14 @@ def test_sealed_holdout_without_frozen_candidate_does_not_execute(tmp_path: Path
         gates=(),
         research_governance={"role": "sealed_holdout"},
     )
-    cfg = SimpleNamespace(
-        paths=SimpleNamespace(repo_root=tmp_path),
-        panel=SimpleNamespace(source="parquet", path=""),
-    )
+    cfg = SimpleNamespace(paths=SimpleNamespace(repo_root=tmp_path), panel=SimpleNamespace(source="parquet", path=""))
 
     report = StrategyValidationService(
-        session=lambda *args, **kwargs: pytest.fail("unclaimed sealed holdout must not execute"),
+        session=lambda *args, **kwargs: pytest.fail("unclaimed sealed holdout must not execute")
     ).run(
-        base_cfg=cfg,
-        module="strategy_library.generated.sealed",
-        protocol=protocol,
-        output_root=tmp_path / "validation",
+        base_cfg=cfg, module="strategy_library.generated.sealed", protocol=protocol, output_root=tmp_path / "validation"
     )
 
     assert report["summary"]["passed"] is False
     assert report["cases"][0]["status"] == "skipped"
-    assert {
-        item["code"] for item in report["summary"]["preflight_failures"]
-    } == {"sealed_holdout_identity_required"}
+    assert {item["code"] for item in report["summary"]["preflight_failures"]} == {"sealed_holdout_identity_required"}

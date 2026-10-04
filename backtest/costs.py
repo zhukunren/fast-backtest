@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-from collections.abc import Mapping, Sequence
 import math
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any, Literal
 
 from trading.lot_rules import buy_min_qty, buy_qty_step, normalize_buy_qty
 from trading.market_rules import round_price_to_tick
-
 
 Side = Literal["buy", "sell"]
 
@@ -187,13 +186,7 @@ def calc_trade_costs(
     return CostBreakdown(commission=commission, stamp_tax=stamp_tax, slippage_cost=0.0, total=total)
 
 
-def cost_from_config(
-    cfg,
-    *,
-    side: Side,
-    notional: float,
-    slippage_cost: float = 0.0,
-) -> CostBreakdown:
+def cost_from_config(cfg, *, side: Side, notional: float, slippage_cost: float = 0.0) -> CostBreakdown:
     tc = _resolve_tc(cfg)
     if tc is None:
         return CostBreakdown(commission=0.0, stamp_tax=0.0, slippage_cost=slippage_cost, total=0.0)
@@ -209,10 +202,7 @@ def cost_from_config(
     if slippage_cost:
         total = breakdown.total + slippage_cost
         return CostBreakdown(
-            commission=breakdown.commission,
-            stamp_tax=breakdown.stamp_tax,
-            slippage_cost=slippage_cost,
-            total=total,
+            commission=breakdown.commission, stamp_tax=breakdown.stamp_tax, slippage_cost=slippage_cost, total=total
         )
     return breakdown
 
@@ -277,10 +267,7 @@ def calculate_execution_cost(
     tc = _resolve_tc(cfg)
     slippage_bps = 0.0
     if enabled:
-        slippage_bps_value = _nonnegative_finite(
-            getattr(tc, "slippage_bps", None),
-            default=None,
-        )
+        slippage_bps_value = _nonnegative_finite(getattr(tc, "slippage_bps", None), default=None)
         if slippage_bps_value is None:
             return None
         slippage_bps = slippage_bps_value
@@ -316,23 +303,14 @@ def calculate_execution_cost(
             include_sell_commission=bool(getattr(tc, "include_sell_commission", True)),
         )
     else:
-        base_breakdown = CostBreakdown(
-            commission=0.0,
-            stamp_tax=0.0,
-            slippage_cost=0.0,
-            total=0.0,
-        )
+        base_breakdown = CostBreakdown(commission=0.0, stamp_tax=0.0, slippage_cost=0.0, total=0.0)
     costs = CostBreakdown(
         commission=float(base_breakdown.commission),
         stamp_tax=float(base_breakdown.stamp_tax),
         slippage_cost=float(slippage_cost),
         total=float(base_breakdown.total),
     )
-    cash_delta = (
-        -(notional + costs.fee_total)
-        if normalized_side == "buy"
-        else notional - costs.fee_total
-    )
+    cash_delta = -(notional + costs.fee_total) if normalized_side == "buy" else notional - costs.fee_total
     if not math.isfinite(cash_delta):
         return None
     return ExecutionCost(
@@ -376,11 +354,7 @@ def max_affordable_execution(
     best: ExecutionCost | None = None
     while left <= right:
         middle = (left + right) // 2
-        candidate_qty = normalize_buy_qty(
-            stock_code,
-            middle * step,
-            lot_size=lot,
-        )
+        candidate_qty = normalize_buy_qty(stock_code, middle * step, lot_size=lot)
         candidate = calculate_execution_cost(
             raw_price,
             side="buy",
@@ -402,8 +376,10 @@ def fill_totals(rows: Sequence[Mapping[str, Any]]) -> dict[str, float | int]:
     totals = {
         name: sum(float(row.get(field, 0.0) or 0.0) for row in rows)
         for name, field in (
-            ("commission", "commission"), ("stamp_tax", "stamp_tax"),
-            ("slippage_cost", "slippage_cost"), ("fee_cost", "total_cost"),
+            ("commission", "commission"),
+            ("stamp_tax", "stamp_tax"),
+            ("slippage_cost", "slippage_cost"),
+            ("fee_cost", "total_cost"),
         )
     }
     return {

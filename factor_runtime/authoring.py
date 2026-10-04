@@ -1,4 +1,5 @@
 """Small, deterministic factor authoring facade used by the candidate CLI."""
+
 from __future__ import annotations
 
 import ast
@@ -6,14 +7,13 @@ import hashlib
 import importlib
 import importlib.util
 import re
+import sys
 from dataclasses import dataclass
 from pathlib import Path
-import sys
 from types import ModuleType
 from typing import Any
 
 from quant_runtime.exceptions import ContractError
-
 
 FORBIDDEN_SOURCE_PATTERNS = (
     re.compile(r"\.shift\s*\(\s*-\d"),

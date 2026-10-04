@@ -46,6 +46,7 @@ python tools/multi_strategy_backtest.py --n-jobs -1
 - Panel 行数达到 `parallel_partition_threshold`；
 - 至少存在两个可独立计算的股票或交易日单元；
 - 股票内阶段使用显式安全 kernel，或处于已验证的 legacy `feature_scope="stock"` 迁移适配；
+  shared plan 按节点 scope 调度，混合策略中的 stock 节点也可分股执行；
 - 日期/横截面阶段只使用完整交易日截面；
 - 节点声明 `deterministic=True`、`parallel_safe=True`，且资源预算允许并行。
 
@@ -53,13 +54,23 @@ python tools/multi_strategy_backtest.py --n-jobs -1
 
 - 输入必须已经按 `stock_code`, `trade_date` 稳定升序排列；
 - 一只股票的完整历史只能属于一个分区；
-- 分区通过浅切片共享父进程 Panel 的只读列，不复制完整 DataFrame；
+- shared stock 分区通过连续切片共享只读输入，只构造局部股票 offset/id，不重建完整 PanelIndex；
 - 节点按依赖图拓扑顺序执行；每个并行 wave 完成后才进入下一个 wave；
 - stock 节点保留每只股票的完整历史；date/date-group 节点保留完整交易日截面；
 - 特征结果在父进程按 canonical row position 合并，并严格校验列名、长度和 dtype；
 - market rank、aggregate、breadth 和 cross-section transforms 可按日期块并行；
 - 显式 `SignalKernel` 可按 row/date block 并行，普通 `compute_signals()` 仍按顺序执行；
 - allocation、broker、现金、持仓、风险和 NAV 继续按交易日顺序执行。
+
+共享执行器把多输出 kernel 当作一个计算批次，在完整股票历史块中一次求出关联输出，
+由各任务写入互不重叠的预分配区间，barrier 后才发布只读结果。整段 node cache 身份、
+独立失效、dtype、输入保护和 warm 命中仍由同一个共享计划拥有，不另建分区缓存或第二套引擎。
+
+日期阶段先建立稳定 date-major 分组，每个完整日期块只打包所需派生列一次，再计算所有请求的
+截面统计与排名。已验证的原生 reducer 释放 GIL，保留稳定并列排名与补偿样本方差的运算顺序；
+任意作者 reducer 默认保持其原始回调，不能自动替换。跨日期的补偿 rolling 状态在 barrier 后按完整
+日期序列推进，不在 halo 边界重新初始化。广播复用同一行到日期的位置映射，并只物化声明输出及依赖。
+需要历史状态的 native date kernel 必须提供显式 `parallel_builder`，否则保留完整上下文执行。
 
 ```ini
 [performance]
@@ -94,6 +105,14 @@ profile 只求值声明输出及其依赖，同次调用内复用公共中间列
 内置 Numba/native kernel 使用持久化编译缓存，但每个新进程的首次调用仍可能承担编译成本。性能验收必须
 分别记录 cold-start 与 warm-run，短 Panel 或简单公式可能因编译、线程调度和结果合并而变慢；不能用一次
 短任务的 native 运行时间宣称整体加速。
+
+实际 worker 数以 `panel_parallel_workers` 为准，执行证据另读 `batch_shared_parallel_stock_tasks`、
+`batch_shared_parallel_date_tasks` 和各自阶段秒数；这些计时包含在 feature 总耗时内，不能再次相加。
+线程配置或存在 DAG 不能替代真实执行计数。普通信号 hook 仍只调用一次，报告发布和资金状态仍顺序执行。
+当前原生环境使用 `constraints-ci.txt` 的 NumPy 2.4.6 / Numba 0.68.0 / llvmlite 0.50.0；Python 3.12
+也支持已验证的 NumPy 2.5.3。历史 Numba 0.65.1 拒绝 NumPy 2.5，导致 Python/Pandas 回退；当前
+要求 Numba `>=0.68,<0.69`、NumPy `<2.6`，CI 的 NumPy 2.4.6 同时支持 Python 3.11。
+`strategies.native_feature_runtime.native_backend_status()` 可报告后端与导入错误。
 
 ## Feature DAG
 

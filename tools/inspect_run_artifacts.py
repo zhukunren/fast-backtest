@@ -1,4 +1,5 @@
 """Inspect protocol artifacts for one completed backtest run."""
+
 from __future__ import annotations
 
 import argparse
@@ -8,14 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from backtest.artifacts import GenerationSnapshot, resolve_current_generation, resolve_generation
-from backtest.artifacts.keys import (
-    ARTIFACT_MANIFEST,
-    COMPILED_PLAN,
-    RESEARCH_AUDIT,
-    ROBUSTNESS_REPORT,
-    RUN_METADATA,
-)
-
+from backtest.artifacts.keys import ARTIFACT_MANIFEST, COMPILED_PLAN, RESEARCH_AUDIT, ROBUSTNESS_REPORT, RUN_METADATA
 
 _PROTOCOL_META_KEYS = {
     "compiled_plan_path": ("compiled_plan", COMPILED_PLAN),
@@ -44,7 +38,9 @@ def _json_safe(value: Any) -> Any:
     if isinstance(value, Path):
         return str(value)
     if isinstance(value, dict):
-        return {str(key): _json_safe(item) for key, item in sorted(value.items(), key=lambda item: str(item[0]).casefold())}
+        return {
+            str(key): _json_safe(item) for key, item in sorted(value.items(), key=lambda item: str(item[0]).casefold())
+        }
     if isinstance(value, (list, tuple, set)):
         return [_json_safe(item) for item in value]
     return value
@@ -64,11 +60,7 @@ def _hash_file(path: Path) -> str:
 
 
 def _check(checks: list[dict[str, Any]], *, name: str, status: str, message: str, detail: Any = None) -> None:
-    row: dict[str, Any] = {
-        "name": str(name),
-        "status": str(status),
-        "message": str(message),
-    }
+    row: dict[str, Any] = {"name": str(name), "status": str(status), "message": str(message)}
     if detail is not None:
         row["detail"] = detail
     checks.append(row)
@@ -129,11 +121,7 @@ def _inspect_compiled_plan(path: Path, payload: dict[str, Any], checks: list[dic
 
 
 def _inspect_manifest(
-    path: Path,
-    payload: dict[str, Any],
-    checks: list[dict[str, Any]],
-    *,
-    verify_file_paths: bool = True,
+    path: Path, payload: dict[str, Any], checks: list[dict[str, Any]], *, verify_file_paths: bool = True
 ) -> None:
     artifacts = payload.get("artifacts")
     if not isinstance(artifacts, list):
@@ -148,15 +136,30 @@ def _inspect_manifest(
     required = payload.get("required_artifacts")
     if not isinstance(required, list):
         required = ["audit_research", "compiled_plan", "robustness", "run_metadata"]
-        _check(checks, name="artifact_manifest.required_artifacts", status="warn", message="required_artifacts missing; using defaults")
+        _check(
+            checks,
+            name="artifact_manifest.required_artifacts",
+            status="warn",
+            message="required_artifacts missing; using defaults",
+        )
 
     for name in sorted((str(item) for item in required), key=str.casefold):
         entry = by_name.get(name)
         if not isinstance(entry, dict):
-            _check(checks, name=f"artifact_manifest.{name}", status="fail", message=f"required artifact missing from manifest: {name}")
+            _check(
+                checks,
+                name=f"artifact_manifest.{name}",
+                status="fail",
+                message=f"required artifact missing from manifest: {name}",
+            )
             continue
         if not bool(entry.get("exists")):
-            _check(checks, name=f"artifact_manifest.{name}", status="fail", message=f"required artifact does not exist: {entry.get('path')}")
+            _check(
+                checks,
+                name=f"artifact_manifest.{name}",
+                status="fail",
+                message=f"required artifact does not exist: {entry.get('path')}",
+            )
             continue
         _check(checks, name=f"artifact_manifest.{name}", status="pass", message="required artifact exists")
 
@@ -169,10 +172,20 @@ def _inspect_manifest(
         artifact_path = Path(path_text)
         if not bool(entry.get("exists")):
             if bool(entry.get("required")):
-                _check(checks, name=f"artifact_manifest.{name}.exists", status="fail", message=f"required artifact missing: {path_text}")
+                _check(
+                    checks,
+                    name=f"artifact_manifest.{name}.exists",
+                    status="fail",
+                    message=f"required artifact missing: {path_text}",
+                )
             continue
         if not artifact_path.is_file():
-            _check(checks, name=f"artifact_manifest.{name}.exists", status="fail", message=f"manifest says exists but file is missing: {path_text}")
+            _check(
+                checks,
+                name=f"artifact_manifest.{name}.exists",
+                status="fail",
+                message=f"manifest says exists but file is missing: {path_text}",
+            )
             continue
         expected_hash = entry.get("sha256")
         if not expected_hash:
@@ -199,7 +212,12 @@ def _inspect_audit(payload: dict[str, Any], checks: list[dict[str, Any]]) -> Non
     elif audit_status == "pass":
         _check(checks, name="audit_research.status", status="pass", message="research audit status is pass")
     else:
-        _check(checks, name="audit_research.status", status="warn", message=f"unknown research audit status: {audit_status}")
+        _check(
+            checks,
+            name="audit_research.status",
+            status="warn",
+            message=f"unknown research audit status: {audit_status}",
+        )
 
     sections = payload.get("sections")
     if not isinstance(sections, dict):
@@ -208,7 +226,9 @@ def _inspect_audit(payload: dict[str, Any], checks: list[dict[str, Any]]) -> Non
     for name in ("static", "pre_run", "post_run"):
         section = sections.get(name)
         if not isinstance(section, dict):
-            _check(checks, name=f"audit_research.sections.{name}", status="warn", message=f"missing audit section: {name}")
+            _check(
+                checks, name=f"audit_research.sections.{name}", status="warn", message=f"missing audit section: {name}"
+            )
             continue
         status = str(section.get("status") or "").casefold()
         issue_count = int(section.get("issue_count") or 0)
@@ -228,10 +248,7 @@ def _inspect_audit(payload: dict[str, Any], checks: list[dict[str, Any]]) -> Non
             )
         elif status == "pass":
             _check(
-                checks,
-                name=f"audit_research.sections.{name}",
-                status="pass",
-                message=f"{name} audit section passed",
+                checks, name=f"audit_research.sections.{name}", status="pass", message=f"{name} audit section passed"
             )
         else:
             _check(
@@ -261,7 +278,9 @@ def inspect_run_artifacts(
         _check(checks, name="run_metadata.artifacts", status="pass", message="run metadata artifacts object exists")
 
     loaded_protocol_artifacts: dict[str, dict[str, Any]] = {}
-    for meta_key, (logical_name, artifact_type) in sorted(_PROTOCOL_META_KEYS.items(), key=lambda item: item[0].casefold()):
+    for meta_key, (logical_name, artifact_type) in sorted(
+        _PROTOCOL_META_KEYS.items(), key=lambda item: item[0].casefold()
+    ):
         override_path = (protocol_paths or {}).get(logical_name)
         raw_path = str(override_path or artifacts.get(meta_key) or "").strip()
         if not raw_path:
@@ -291,12 +310,7 @@ def inspect_run_artifacts(
         if logical_name == "compiled_plan":
             _inspect_compiled_plan(path, payload, checks)
         elif logical_name == "artifact_manifest":
-            _inspect_manifest(
-                path,
-                payload,
-                checks,
-                verify_file_paths=verify_protocol_manifest_paths,
-            )
+            _inspect_manifest(path, payload, checks, verify_file_paths=verify_protocol_manifest_paths)
 
     audit = loaded_protocol_artifacts.get("audit_research")
     if isinstance(audit, dict):
@@ -319,11 +333,7 @@ def inspect_run_artifacts(
         "ok": fail_count == 0,
         "run_id": run_id,
         "run_meta_path": str(run_meta_path),
-        "summary": {
-            "pass": pass_count,
-            "warn": warn_count,
-            "fail": fail_count,
-        },
+        "summary": {"pass": pass_count, "warn": warn_count, "fail": fail_count},
         "checks": checks,
     }
 
@@ -337,10 +347,7 @@ def _single_generation_path(snapshot: GenerationSnapshot, catalog_key: str) -> P
     return paths[0]
 
 
-def inspect_artifact_generation(
-    output_root: str | Path,
-    generation_id: str | None = None,
-) -> dict[str, Any]:
+def inspect_artifact_generation(output_root: str | Path, generation_id: str | None = None) -> dict[str, Any]:
     snapshot = (
         resolve_generation(Path(output_root), generation_id)
         if str(generation_id or "").strip()
@@ -411,22 +418,13 @@ def main(argv: list[str] | None = None) -> int:
         if str(args.generation_root or "").strip():
             generation_id = str(args.target or "").strip()
             payload = inspect_artifact_generation(
-                args.generation_root,
-                None if generation_id.casefold() in {"", "current"} else generation_id,
+                args.generation_root, None if generation_id.casefold() in {"", "current"} else generation_id
             )
         else:
-            run_meta_path = resolve_run_meta_path(
-                args.target,
-                run_meta_dir=args.run_meta_dir or None,
-            )
+            run_meta_path = resolve_run_meta_path(args.target, run_meta_dir=args.run_meta_dir or None)
             payload = inspect_run_artifacts(run_meta_path)
     except Exception as exc:
-        payload = {
-            "ok": False,
-            "error": str(exc),
-            "summary": {"pass": 0, "warn": 0, "fail": 1},
-            "checks": [],
-        }
+        payload = {"ok": False, "error": str(exc), "summary": {"pass": 0, "warn": 0, "fail": 1}, "checks": []}
     text = json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True)
     if str(args.json_out or "").strip():
         out = Path(str(args.json_out))

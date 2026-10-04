@@ -10,26 +10,13 @@ const context = useDetailPageContext()
 </script>
 
 <template>
-  <section
-    id="review"
-    class="detail-section"
-    tabindex="-1"
-    aria-label="交易复盘"
-  >
-    <DetailSectionHeader
-      index="05"
-      title="交易复盘"
-      description="回看最近信号、持仓周期和主要个股贡献。"
-    >
+  <section id="review" class="detail-section" tabindex="-1" aria-label="交易复盘">
+    <DetailSectionHeader index="05" title="交易复盘" description="回看最近信号、持仓周期和主要个股贡献。">
       <template #icon><ListChecks :size="19" /></template>
     </DetailSectionHeader>
 
     <div class="detail-primary-grid review-primary-grid">
-      <section
-        id="review-signals"
-        class="panel recent-signals-panel detail-subsection-anchor"
-        tabindex="-1"
-      >
+      <section id="review-signals" class="panel recent-signals-panel detail-subsection-anchor" tabindex="-1">
         <header class="panel-head">
           <div>
             <h2 class="panel-title"><Activity :size="17" aria-hidden="true" />最近信号</h2>
@@ -44,16 +31,21 @@ const context = useDetailPageContext()
           v-else-if="context.latestSignalData.buy.items.length || context.latestSignalData.sell.items.length"
           class="signal-grid"
         >
-          <article
-            v-for="card in context.latestSignalCards"
-            :key="card.label"
-            class="signal-card"
-            :class="card.kind"
-          >
+          <article v-for="card in context.latestSignalCards" :key="card.label" class="signal-card" :class="card.kind">
             <div class="signal-card-head">
               <div>
-                <div class="signal-card-label"><span class="signal-direction-icon"><ArrowUpRight v-if="card.kind === 'buy'" :size="16" aria-hidden="true" /><ArrowDownRight v-else :size="16" aria-hidden="true" /></span>{{ card.label }}</div>
-                <div class="signal-card-date"><time v-if="card.signal.date">{{ card.signal.date }}</time><span v-else>暂无信号记录</span></div>
+                <div class="signal-card-label">
+                  <span class="signal-direction-icon"
+                    ><ArrowUpRight v-if="card.kind === 'buy'" :size="16" aria-hidden="true" /><ArrowDownRight
+                      v-else
+                      :size="16"
+                      aria-hidden="true" /></span
+                  >{{ card.label }}
+                </div>
+                <div class="signal-card-date">
+                  <time v-if="card.signal.date">{{ card.signal.date }}</time
+                  ><span v-else>暂无信号记录</span>
+                </div>
               </div>
               <span class="signal-stock-count">{{ card.signal.items.length }} 只股票</span>
             </div>
@@ -64,23 +56,18 @@ const context = useDetailPageContext()
                 class="signal-stock-row"
                 :title="context.formatSignalItem(item)"
               >
-                <strong>{{ item.name || item.code }}</strong><code v-if="item.name && item.name !== item.code">{{ item.code }}</code>
+                <strong>{{ item.name || item.code }}</strong
+                ><code v-if="item.name && item.name !== item.code">{{ item.code }}</code>
               </li>
             </ul>
             <div v-else class="signal-empty">{{ card.emptyText }}</div>
             <p class="signal-card-note">按最近一次{{ card.kind === 'buy' ? '买入' : '卖出' }}日期汇总</p>
           </article>
         </div>
-        <div v-else class="empty-state compact-empty-state detail-page-feedback">
-          暂无买入或卖出信号记录。
-        </div>
+        <div v-else class="empty-state compact-empty-state detail-page-feedback">暂无买入或卖出信号记录。</div>
       </section>
 
-      <section
-        id="review-holdings"
-        class="panel review-panel detail-subsection-anchor"
-        tabindex="-1"
-      >
+      <section id="review-holdings" class="panel review-panel detail-subsection-anchor" tabindex="-1">
         <header class="panel-head">
           <div>
             <h2 class="panel-title"><ListChecks :size="17" aria-hidden="true" />持仓交易复盘</h2>
@@ -107,9 +94,7 @@ const context = useDetailPageContext()
             />
           </div>
         </div>
-        <div v-else class="empty-state compact-empty-state detail-page-feedback">
-          暂无持仓交易复盘数据。
-        </div>
+        <div v-else class="empty-state compact-empty-state detail-page-feedback">暂无持仓交易复盘数据。</div>
       </section>
     </div>
 

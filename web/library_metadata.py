@@ -4,6 +4,7 @@ Strategy meaning is authored outside the Web subsystem.  This module only
 validates and exposes ``strategy_description.json``; it never parses strategy
 source code to infer metadata or execution semantics.
 """
+
 from __future__ import annotations
 
 import configparser
@@ -12,7 +13,6 @@ import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Any
-
 
 _project_root = Path(__file__).resolve().parent.parent
 _web_root = Path(__file__).resolve().parent
@@ -25,14 +25,7 @@ _WEB_BACKTEST_END = "20261231"
 _STRATEGY_DESCRIPTION_MANIFEST_NAME = "strategy_description.json"
 _STRATEGY_DESCRIPTION_SCHEMA_VERSION = 2
 _CANONICAL_STRATEGY_MODULE_PREFIX = "strategy_library."
-_DESCRIPTION_PROFILE_FIELDS = (
-    "title",
-    "summary",
-    "buy_logic",
-    "sell_logic",
-    "position_text",
-    "style_label",
-)
+_DESCRIPTION_PROFILE_FIELDS = ("title", "summary", "buy_logic", "sell_logic", "position_text", "style_label")
 
 _FAMILY_SPECS: tuple[tuple[str, str, str], ...] = (
     ("strategy_library.builtin", "builtin", "内置"),
@@ -99,10 +92,7 @@ class BacktestWindowError(ValueError):
 
 def _parse_strategy_config(cfg_path: Path) -> dict[str, str]:
     """Parse a strategy-local config into flattened ``section.key`` values."""
-    parser = configparser.ConfigParser(
-        interpolation=None,
-        inline_comment_prefixes=("#", ";"),
-    )
+    parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
     try:
         parser.read(str(cfg_path), encoding="utf-8")
     except (configparser.Error, OSError, UnicodeError):
@@ -117,10 +107,7 @@ def _parse_strategy_config(cfg_path: Path) -> dict[str, str]:
 def _strategy_config_parse_error(cfg_path: Path) -> str:
     if not cfg_path.is_file():
         return ""
-    parser = configparser.ConfigParser(
-        interpolation=None,
-        inline_comment_prefixes=("#", ";"),
-    )
+    parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
     try:
         parser.read(str(cfg_path), encoding="utf-8")
     except (configparser.Error, OSError, UnicodeError) as exc:
@@ -189,9 +176,7 @@ def _require_valid_yyyymmdd(value: Any, *, field: str) -> str:
             raise ValueError
         return datetime.strptime(normalized, "%Y%m%d").strftime("%Y%m%d")
     except (TypeError, ValueError):
-        raise BacktestWindowError(
-            f"回测日期格式无效: {field}={value!r}"
-        ) from None
+        raise BacktestWindowError(f"回测日期格式无效: {field}={value!r}") from None
 
 
 def _today_yyyymmdd() -> str:
@@ -199,11 +184,7 @@ def _today_yyyymmdd() -> str:
 
 
 def _min_yyyymmdd_text(*values: Any) -> str:
-    normalized = [
-        text
-        for value in values
-        if (text := _normalize_yyyymmdd_text(value))
-    ]
+    normalized = [text for value in values if (text := _normalize_yyyymmdd_text(value))]
     return min(normalized) if normalized else ""
 
 
@@ -223,8 +204,7 @@ def _latest_trade_calendar_day(start_date: str, end_date: str) -> str:
         raise BacktestWindowError(f"交易日历获取失败: {exc}") from exc
     if calendar is None or calendar.empty or "cal_date" not in calendar.columns:
         raise BacktestWindowError(
-            "trade_cal 为空: "
-            f"exchange={exchange!r} start_date={start_date!r} end_date={end_date!r}"
+            f"trade_cal 为空: exchange={exchange!r} start_date={start_date!r} end_date={end_date!r}"
         )
     try:
         normalized = []
@@ -239,13 +219,11 @@ def _latest_trade_calendar_day(start_date: str, end_date: str) -> str:
         normalized.sort()
     except (AttributeError, IndexError, TypeError, ValueError):
         raise BacktestWindowError(
-            "trade_cal 无有效 cal_date: "
-            f"start_date={start_date!r} end_date={end_date!r}"
+            f"trade_cal 无有效 cal_date: start_date={start_date!r} end_date={end_date!r}"
         ) from None
     if not normalized or normalized[-1] < start_date:
         raise BacktestWindowError(
-            "trade_cal 在请求区间内没有交易日: "
-            f"exchange={exchange!r} start_date={start_date!r} end_date={end_date!r}"
+            f"trade_cal 在请求区间内没有交易日: exchange={exchange!r} start_date={start_date!r} end_date={end_date!r}"
         )
     return normalized[-1]
 
@@ -269,13 +247,10 @@ def _probe_latest_panel_data_date(start_date: str, end_date: str) -> str:
     try:
         candidate = datetime.strptime(candidate, "%Y%m%d").strftime("%Y%m%d")
     except (TypeError, ValueError):
-        raise BacktestWindowError(
-            f"panel manifest max_trade_date 无效: {panel_latest!r}"
-        ) from None
+        raise BacktestWindowError(f"panel manifest max_trade_date 无效: {panel_latest!r}") from None
     if candidate < start_date:
         raise BacktestWindowError(
-            "panel manifest 最新日期早于回测起始日: "
-            f"max_trade_date={candidate!r} start_date={start_date!r}"
+            f"panel manifest 最新日期早于回测起始日: max_trade_date={candidate!r} start_date={start_date!r}"
         )
     return candidate
 
@@ -293,36 +268,26 @@ def validate_backtest_window(start_time: Any, end_time: Any) -> None:
     start_date = _require_valid_yyyymmdd(start_time, field="start_date")
     end_date = _require_valid_yyyymmdd(end_time, field="end_date")
     if start_date > end_date:
-        raise BacktestWindowError(
-            f"回测日期范围无效: start_date={start_date!r} end_date={end_date!r}"
-        )
+        raise BacktestWindowError(f"回测日期范围无效: start_date={start_date!r} end_date={end_date!r}")
     _latest_trade_calendar_day(start_date, end_date)
 
 
 def _resolve_effective_backtest_window(
-    strat_cfg: dict[str, Any] | None = None,
-    date_overrides: dict[str, Any] | None = None,
+    strat_cfg: dict[str, Any] | None = None, date_overrides: dict[str, Any] | None = None
 ) -> dict[str, str]:
     strat_cfg = strat_cfg or {}
     date_overrides = date_overrides or {}
     start_time = _require_valid_yyyymmdd(
-        date_overrides.get("start_time")
-        or strat_cfg.get("backtest.start_time")
-        or _WEB_BACKTEST_START,
+        date_overrides.get("start_time") or strat_cfg.get("backtest.start_time") or _WEB_BACKTEST_START,
         field="start_date",
     )
     requested_end = _require_valid_yyyymmdd(
-        date_overrides.get("end_time")
-        or strat_cfg.get("backtest.end_time")
-        or _WEB_BACKTEST_END,
-        field="end_date",
+        date_overrides.get("end_time") or strat_cfg.get("backtest.end_time") or _WEB_BACKTEST_END, field="end_date"
     )
     latest_end = _resolve_latest_backtest_end_time(start_time)
     effective_end = _min_yyyymmdd_text(requested_end, latest_end) or requested_end or latest_end
     if start_time and effective_end and start_time > effective_end:
-        raise BacktestWindowError(
-            f"回测有效日期范围无效: start_date={start_time!r} end_date={effective_end!r}"
-        )
+        raise BacktestWindowError(f"回测有效日期范围无效: start_date={start_time!r} end_date={effective_end!r}")
     return {"start_time": start_time, "end_time": effective_end}
 
 
@@ -337,12 +302,7 @@ def _resolve_module_file(module: str) -> Path | None:
     ):
         return None
     parts = module.split(".")
-    if any(
-        not part
-        or part.startswith("_")
-        or re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", part) is None
-        for part in parts
-    ):
+    if any(not part or part.startswith("_") or re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", part) is None for part in parts):
         return None
     project_root = _project_root.resolve()
     path = _project_root.joinpath(*parts).with_suffix(".py")
@@ -363,19 +323,12 @@ def _relative_source_path(source_path: Path | None) -> str | None:
         return str(source_path)
 
 
-def _read_strategy_description_manifest(
-    directory: Path,
-    source_path: Path | None,
-) -> dict[str, Any]:
+def _read_strategy_description_manifest(directory: Path, source_path: Path | None) -> dict[str, Any]:
     return _metadata_contract.read_strategy_description_manifest(directory, source_path)
 
 
 def _build_strategy_profile(
-    *,
-    directory: Path,
-    notes: dict[str, str],
-    source_path: Path | None,
-    fallback_title: str,
+    *, directory: Path, notes: dict[str, str], source_path: Path | None, fallback_title: str
 ) -> dict[str, Any]:
     description = _read_strategy_description_manifest(directory, source_path)
     status = str(description["status"])

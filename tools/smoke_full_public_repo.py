@@ -1,4 +1,5 @@
 """Run the clean-checkout smoke required by the V1 full public edition."""
+
 from __future__ import annotations
 
 import argparse
@@ -22,22 +23,25 @@ def main(argv: list[str] | None = None) -> int:
     env.update({"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
     _run([sys.executable, "tools/audit_full_public_surface.py"], env=env)
     _run([sys.executable, "-m", "pytest", "tests/test_offline_smoke.py", "tests/test_basic.py", "-q"], env=env)
-    _run([sys.executable, "-m", "compileall", "-q", "app", "backtest", "config", "core", "data", "strategies", "web"], env=env)
+    _run(
+        [sys.executable, "-m", "compileall", "-q", "app", "backtest", "config", "core", "data", "strategies", "web"],
+        env=env,
+    )
 
     if not args.skip_web_build:
         _run([_npm(), "ci"], cwd=ROOT / "web" / "frontend", env=env)
-        _run(
-            [_npm(), "run", "audit:dependencies"],
-            cwd=ROOT / "web" / "frontend",
-            env=env,
-        )
+        _run([_npm(), "run", "audit:dependencies"], cwd=ROOT / "web" / "frontend", env=env)
         if not args.skip_frontend_tests:
             _run([_npm(), "run", "test:unit"], cwd=ROOT / "web" / "frontend", env=env)
             _run([_npm(), "run", "test:coverage:all"], cwd=ROOT / "web" / "frontend", env=env)
             _run([_npm(), "run", "typecheck"], cwd=ROOT / "web" / "frontend", env=env)
         _run([_npm(), "run", "build"], cwd=ROOT / "web" / "frontend", env=env)
 
-    _run([sys.executable, "tools/smoke_full_public_repo.py", "--skip-web-build", "--skip-frontend-tests"], env=env, nested=True)
+    _run(
+        [sys.executable, "tools/smoke_full_public_repo.py", "--skip-web-build", "--skip-frontend-tests"],
+        env=env,
+        nested=True,
+    )
     _check_web_app(require_frontend=not args.skip_web_build)
     print(f"[OK] full public repository smoke: {ROOT}")
     return 0
@@ -66,8 +70,7 @@ def _check_web_app(*, require_frontend: bool) -> None:
     expected_frontend_status = 200 if require_frontend else 503
     if frontend.status_code != expected_frontend_status:
         raise RuntimeError(
-            f"Web frontend entry returned HTTP {frontend.status_code}; "
-            f"expected {expected_frontend_status}"
+            f"Web frontend entry returned HTTP {frontend.status_code}; expected {expected_frontend_status}"
         )
 
 
@@ -75,13 +78,7 @@ def _npm() -> str:
     return "npm.cmd" if os.name == "nt" else "npm"
 
 
-def _run(
-    command: list[str],
-    *,
-    env: dict[str, str],
-    cwd: Path = ROOT,
-    nested: bool = False,
-) -> None:
+def _run(command: list[str], *, env: dict[str, str], cwd: Path = ROOT, nested: bool = False) -> None:
     if nested:
         return
     print(f"[RUN] {' '.join(command)}")

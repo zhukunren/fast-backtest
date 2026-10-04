@@ -5,15 +5,18 @@ import type { ECharts, EChartsOption } from '../lib/echarts'
 import type { ReturnHeatmapData, ReturnHeatmapMetricMode } from '../utils/returnHeatmap'
 import { formatReturnHeatmapPercent } from '../utils/returnHeatmap'
 
-const props = withDefaults(defineProps<{
-  data: ReturnHeatmapData | null
-  metricMode: ReturnHeatmapMetricMode
-  maxAbs?: number | null
-  height?: number
-}>(), {
-  maxAbs: null,
-  height: 460,
-})
+const props = withDefaults(
+  defineProps<{
+    data: ReturnHeatmapData | null
+    metricMode: ReturnHeatmapMetricMode
+    maxAbs?: number | null
+    height?: number
+  }>(),
+  {
+    maxAbs: null,
+    height: 460,
+  },
+)
 
 const chartRef = ref<HTMLDivElement | null>(null)
 const chartAriaLabel = computed(() => {
@@ -110,9 +113,7 @@ function buildOption(): EChartsOption {
       data: props.data.xAxisLabels,
       axisLabel: {
         color: '#8494a8',
-        interval: isCompact
-          ? (props.data.xAxisLabels.length > 12 ? 3 : 0)
-          : (props.data.xAxisLabels.length > 20 ? 3 : 0),
+        interval: isCompact ? (props.data.xAxisLabels.length > 12 ? 3 : 0) : props.data.xAxisLabels.length > 20 ? 3 : 0,
         fontSize: isCompact ? 10 : 12,
       },
       axisLine: { lineStyle: { color: '#d9e2ec' } },
@@ -178,7 +179,13 @@ function renderChart() {
 </script>
 
 <template>
-  <div ref="chartRef" class="return-heatmap-chart" role="img" :aria-label="chartAriaLabel" :style="{ height: `${height}px` }"></div>
+  <div
+    ref="chartRef"
+    class="return-heatmap-chart"
+    role="img"
+    :aria-label="chartAriaLabel"
+    :style="{ height: `${height}px` }"
+  ></div>
 </template>
 
 <style scoped>

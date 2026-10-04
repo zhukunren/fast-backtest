@@ -3,40 +3,32 @@ from __future__ import annotations
 import sys
 from contextlib import contextmanager
 from pathlib import Path
+
 import pandas as pd
+
 from tests_support import temporary_env
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
 from config import get_config
 from core.execution_policy import get_execution_policy
-from strategies.spec import get_strategy_risk_config, get_strategy_spec
 from strategies.api import BaseStrategy
-from tests_support.panel_native_fixtures import (
-    build_trade_segments_from_frames as build_trade_segments,
-    run_broker_portfolio_from_frames as run_broker_portfolio,
-)
-from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
+from strategies.spec import get_strategy_risk_config, get_strategy_spec
+from tests_support.panel_native_fixtures import build_trade_segments_from_frames as build_trade_segments
+from tests_support.panel_native_fixtures import run_broker_portfolio_from_frames as run_broker_portfolio
 
 
 class DummyStrategy(BaseStrategy):
-    STRATEGY_META = {
-        "sort_spec": ["-score"],
-        "portfolio_num_j": 1,
-        "portfolio_num_i": 1,
-    }
+    STRATEGY_META = {"sort_spec": ["-score"], "portfolio_num_j": 1, "portfolio_num_i": 1}
+
 
 def _build_inputs():
     trade_days = pd.date_range("2024-01-02", periods=3, freq="D")
     signal_df = pd.DataFrame(
-        {
-            "trade_date": [trade_days[0]],
-            "stock_code": ["000001.SZ"],
-            "score": [1.0],
-            "direction": ["buy"],
-        }
+        {"trade_date": [trade_days[0]], "stock_code": ["000001.SZ"], "score": [1.0], "direction": ["buy"]}
     )
     price_df = pd.DataFrame(
         {
@@ -170,4 +162,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

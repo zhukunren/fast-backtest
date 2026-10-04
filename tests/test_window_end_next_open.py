@@ -6,16 +6,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pandas as pd
+
 from tests_support import temporary_env
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tests_support.panel_native_fixtures import (
-    build_trade_segments_from_frames as build_trade_segments,
-    run_broker_portfolio_from_frames as run_broker_portfolio,
-)
 from backtest.netvalue.positions import (
     add_position_and_returns_cash,
     add_position_and_returns_close_auto,
@@ -24,9 +21,11 @@ from backtest.netvalue.positions import (
 )
 from backtest.pipeline_result import AllocationBuildResult
 from config import get_config
-from strategies.spec import get_strategy_spec
 from core.execution_policy import get_execution_policy
 from strategies.api import BaseStrategy
+from strategies.spec import get_strategy_spec
+from tests_support.panel_native_fixtures import build_trade_segments_from_frames as build_trade_segments
+from tests_support.panel_native_fixtures import run_broker_portfolio_from_frames as run_broker_portfolio
 
 
 class AllocatorStrategy(BaseStrategy):
@@ -39,12 +38,10 @@ class AllocatorStrategy(BaseStrategy):
         "require_board_member": False,
     }
 
+
 class BrokerStrategy(BaseStrategy):
-    STRATEGY_META = {
-        "sort_spec": ["stock_code"],
-        "portfolio_num_j": 1,
-        "portfolio_num_i": 1,
-    }
+    STRATEGY_META = {"sort_spec": ["stock_code"], "portfolio_num_j": 1, "portfolio_num_i": 1}
+
 
 @contextmanager
 def _with_env(*, engine: str, sell_timing: str = "signal_close", tc_enable: str = "0", no_trade_day: str = "0"):
@@ -156,14 +153,7 @@ def test_allocator_preserves_full_trade_window_for_next_open():
         d3 = pd.Timestamp("2025-02-28")
         trade_days = [d0, d1, d2, d3]
 
-        signal_df = pd.DataFrame(
-            {
-                "trade_date": [d0],
-                "stock_code": ["AAA.SZ"],
-                "direction": ["buy"],
-                "score": [1.0],
-            }
-        )
+        signal_df = pd.DataFrame({"trade_date": [d0], "stock_code": ["AAA.SZ"], "direction": ["buy"], "score": [1.0]})
         price_frames["AAA.SZ"] = pd.DataFrame(
             {
                 "trade_date": trade_days,
@@ -275,11 +265,7 @@ def test_legacy_next_open_marks_final_position_without_exit():
             }
         )
 
-        accounting = build_position_and_returns_close_result(
-            df,
-            execution_policy=policy,
-            cfg=cfg,
-        )
+        accounting = build_position_and_returns_close_result(df, execution_policy=policy, cfg=cfg)
         out = accounting.frame
 
         assert int(out["position"].iloc[-1]) == 1
@@ -308,10 +294,7 @@ def test_slot_next_open_marks_final_position_without_exit():
         )
 
         accounting = build_position_and_returns_cash_result(
-            df,
-            initial_capital=1000.0,
-            execution_policy=policy,
-            cfg=cfg,
+            df, initial_capital=1000.0, execution_policy=policy, cfg=cfg
         )
         out = accounting.frame
 
@@ -331,12 +314,7 @@ def test_slot_next_open_sell_uses_following_open_from_allocator_segment():
         policy = get_execution_policy(cfg)
         trade_days = pd.date_range("2025-02-25", periods=4, freq="D")
         signal_df = pd.DataFrame(
-            {
-                "trade_date": [trade_days[0]],
-                "stock_code": ["AAA.SZ"],
-                "direction": ["buy"],
-                "score": [1.0],
-            }
+            {"trade_date": [trade_days[0]], "stock_code": ["AAA.SZ"], "direction": ["buy"], "score": [1.0]}
         )
         price_frames = {
             "AAA.SZ": pd.DataFrame(
@@ -362,10 +340,7 @@ def test_slot_next_open_sell_uses_following_open_from_allocator_segment():
             spec=spec,
         )
         out = add_position_and_returns_cash(
-            allocation.trading_dfs["df_1_1"],
-            initial_capital=1000.0,
-            execution_policy=policy,
-            cfg=cfg,
+            allocation.trading_dfs["df_1_1"], initial_capital=1000.0, execution_policy=policy, cfg=cfg
         )
 
         assert pd.to_datetime(allocation.trading_dfs["df_1_1"]["trade_date"]).tolist() == list(trade_days)
@@ -381,12 +356,7 @@ def test_allocator_marks_signal_close_position_at_window_end_with_later_prices()
         policy = get_execution_policy(cfg)
         trade_days = pd.to_datetime(["2025-02-25", "2025-02-26"])
         signal_df = pd.DataFrame(
-            {
-                "trade_date": [trade_days[0]],
-                "stock_code": ["AAA.SZ"],
-                "direction": ["buy"],
-                "score": [1.0],
-            }
+            {"trade_date": [trade_days[0]], "stock_code": ["AAA.SZ"], "direction": ["buy"], "score": [1.0]}
         )
         price_frames = {
             "AAA.SZ": pd.DataFrame(
@@ -430,13 +400,7 @@ def test_broker_filters_window_end_signals_and_returns_flat_curve():
         d0 = pd.Timestamp("2025-02-27")
         d1 = pd.Timestamp("2025-02-28")
         trade_days = [d0, d1]
-        signal_df = pd.DataFrame(
-            {
-                "trade_date": [d1],
-                "stock_code": ["AAA.SZ"],
-                "direction": ["buy"],
-            }
-        )
+        signal_df = pd.DataFrame({"trade_date": [d1], "stock_code": ["AAA.SZ"], "direction": ["buy"]})
         price_frames["AAA.SZ"] = pd.DataFrame(
             {
                 "trade_date": trade_days,

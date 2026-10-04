@@ -9,7 +9,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -44,10 +43,7 @@ def _load_weight_schedule(raw: str | None) -> dict[str, dict[str, float]] | None
     for raw_date, raw_weights in payload.items():
         if not isinstance(raw_weights, dict):
             raise ValueError("weight schedule values must be JSON objects: {stock_code: weight}.")
-        out[str(raw_date).strip()] = {
-            str(code).strip().upper(): float(weight)
-            for code, weight in raw_weights.items()
-        }
+        out[str(raw_date).strip()] = {str(code).strip().upper(): float(weight) for code, weight in raw_weights.items()}
     return out
 
 
@@ -59,12 +55,7 @@ def _resolve_output_dir(raw: str | None) -> Path:
 
 
 def _load_quote_store(
-    codes: list[str],
-    *,
-    cfg,
-    symbol_type: str,
-    start_date: str | None = None,
-    end_date: str | None = None,
+    codes: list[str], *, cfg, symbol_type: str, start_date: str | None = None, end_date: str | None = None
 ) -> Any:
     from backtest.fixed_rebalance_runner import load_fixed_rebalance_quote_store
 
@@ -88,7 +79,6 @@ def _write_metadata(path: Path, payload: dict[str, Any]) -> None:
 
 
 def run(args: argparse.Namespace) -> dict[str, Any]:
-    from config import get_config
     from backtest.fixed_rebalance_runner import parse_fixed_rebalance_dates
     from backtest.signal.inputs import get_trade_days
     from backtest.static_allocation import (
@@ -96,32 +86,20 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         StaticAllocationCostConfig,
         run_static_allocation_backtest,
     )
+    from config import get_config
 
     weights = _load_weights(args.weights)
     weight_schedule = _load_weight_schedule(args.weight_schedule)
     cfg = get_config()
     if not args.start or not args.end:
         raise ValueError("--start and --end are required to load the local trade calendar.")
-    trade_days = get_trade_days(
-        args.start,
-        args.end,
-        exchange=cfg.tushare.exchange or "",
-        cfg=cfg,
-    )
+    trade_days = get_trade_days(args.start, args.end, exchange=cfg.tushare.exchange or "", cfg=cfg)
     symbol_type = str(getattr(args, "symbol_type", "stock") or "stock")
     load_codes = sorted(
-        {
-            *weights,
-            *(code for scheduled in (weight_schedule or {}).values() for code in scheduled),
-        },
-        key=str.casefold,
+        {*weights, *(code for scheduled in (weight_schedule or {}).values() for code in scheduled)}, key=str.casefold
     )
     quote_store = _load_quote_store(
-        load_codes,
-        cfg=cfg,
-        symbol_type=symbol_type,
-        start_date=args.start,
-        end_date=args.end,
+        load_codes, cfg=cfg, symbol_type=symbol_type, start_date=args.start, end_date=args.end
     )
     result = run_static_allocation_backtest(
         quote_store,
@@ -195,22 +173,22 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=(
             "Example:\n"
             "  python tools/run_static_allocation_backtest.py "
-            "--weights '{\"510300.SH\":0.075,\"510500.SH\":0.075,\"513500.SH\":0.075,"
-            "\"513100.SH\":0.075,\"511010.SH\":0.15,\"511260.SH\":0.40,"
-            "\"518880.SH\":0.075,\"159985.SZ\":0.075}'"
+            '--weights \'{"510300.SH":0.075,"510500.SH":0.075,"513500.SH":0.075,'
+            '"513100.SH":0.075,"511010.SH":0.15,"511260.SH":0.40,'
+            '"518880.SH":0.075,"159985.SZ":0.075}\''
         ),
     )
     parser.add_argument("--weights", required=True, help="JSON object or path to JSON file: {stock_code: weight}.")
     parser.add_argument(
-        "--weight-schedule",
-        default="",
-        help="Optional JSON object or path: {effective_date: {stock_code: weight}}.",
+        "--weight-schedule", default="", help="Optional JSON object or path: {effective_date: {stock_code: weight}}."
     )
     parser.add_argument("--symbol-type", choices=["stock", "index", "etf"], default="stock")
     parser.add_argument("--start", required=True, help="Start date, e.g. 20200101 or 2020-01-01.")
     parser.add_argument("--end", required=True, help="End date, e.g. 20251231 or 2025-12-31.")
     parser.add_argument("--rebalance-frequency", default="month_start")
-    parser.add_argument("--rebalance-dates", default="", help="Comma/space separated dates or JSON list for custom dates.")
+    parser.add_argument(
+        "--rebalance-dates", default="", help="Comma/space separated dates or JSON list for custom dates."
+    )
     parser.add_argument("--initial-capital", type=float, default=1_000_000.0)
     parser.add_argument("--lot-size", type=int, default=100)
     parser.add_argument("--cash-buffer-pct", type=float, default=0.0)
@@ -218,9 +196,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--min-commission", type=float, default=0.0)
     parser.add_argument("--stamp-duty-rate", type=float, default=0.0)
     parser.add_argument("--slippage-bps", type=float, default=0.0)
-    parser.add_argument("--normalize-weights", action="store_true", help="Normalize weights instead of requiring sum=1.")
+    parser.add_argument(
+        "--normalize-weights", action="store_true", help="Normalize weights instead of requiring sum=1."
+    )
     parser.add_argument("--no-cost", action="store_true", help="Disable transaction costs.")
-    parser.add_argument("--out-dir", default=None, help="Output directory. Defaults to output/static_allocation/<run_id>.")
+    parser.add_argument(
+        "--out-dir", default=None, help="Output directory. Defaults to output/static_allocation/<run_id>."
+    )
     return parser
 
 

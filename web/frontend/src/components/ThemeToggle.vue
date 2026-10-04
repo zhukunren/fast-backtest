@@ -44,7 +44,10 @@ const labelText = computed(() => {
   border-radius: var(--ui-radius-sm);
   font-size: 12px;
   cursor: pointer;
-  transition: background var(--ui-transition), border-color var(--ui-transition), color var(--ui-transition);
+  transition:
+    background var(--ui-transition),
+    border-color var(--ui-transition),
+    color var(--ui-transition);
 }
 
 .theme-toggle-btn:hover {

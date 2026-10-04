@@ -11,21 +11,17 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import main as main_module
 import app
+import main as main_module
 import web.__main__ as web_main_module
 from app.offline_smoke_service import materialize_offline_smoke_data, offline_smoke_environment
 from tests_support import stub_tushare_trade_calendar
-
 
 pytestmark = pytest.mark.unit
 
 
 def _install_offline_smoke_calendar(monkeypatch: pytest.MonkeyPatch) -> None:
-    stub_tushare_trade_calendar(
-        monkeypatch,
-        pd.bdate_range("2025-01-02", "2025-03-31"),
-    )
+    stub_tushare_trade_calendar(monkeypatch, pd.bdate_range("2025-01-02", "2025-03-31"))
 
 
 def test_main_entrypoint_loads_run_application_lazily(monkeypatch) -> None:

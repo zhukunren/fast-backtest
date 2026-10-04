@@ -1,4 +1,5 @@
 """Shared low-level helpers for price-frame cache implementations."""
+
 from __future__ import annotations
 
 from collections.abc import Iterable
@@ -59,18 +60,11 @@ def coerce_price_cache_trade_dates(series: pd.Series) -> pd.Series:
 
 
 def _can_use_ordered_datetime_slice(trade_dates: pd.Series) -> bool:
-    return bool(
-        pd.api.types.is_datetime64_any_dtype(trade_dates)
-        and trade_dates.is_monotonic_increasing
-    )
+    return bool(pd.api.types.is_datetime64_any_dtype(trade_dates) and trade_dates.is_monotonic_increasing)
 
 
 def _slice_ordered_datetime_frame(
-    df: pd.DataFrame,
-    trade_dates: pd.Series,
-    *,
-    start_date: object,
-    end_date: object,
+    df: pd.DataFrame, trade_dates: pd.Series, *, start_date: object, end_date: object
 ) -> pd.DataFrame:
     values = trade_dates.to_numpy(dtype="datetime64[ns]", copy=False)
     start_ts = parse_price_cache_trade_day_np(start_date)
@@ -81,22 +75,13 @@ def _slice_ordered_datetime_frame(
 
 
 def slice_price_frame_by_date(
-    df: pd.DataFrame,
-    *,
-    stock_code: str,
-    start_date: object,
-    end_date: object,
+    df: pd.DataFrame, *, stock_code: str, start_date: object, end_date: object
 ) -> pd.DataFrame:
     if COL_TRADE_DATE not in df.columns:
         raise DataValidationError(f"{stock_code}: price_cache 缺少 trade_date 列。")
     trade_dates_raw = df[COL_TRADE_DATE]
     if _can_use_ordered_datetime_slice(trade_dates_raw):
-        return _slice_ordered_datetime_frame(
-            df,
-            trade_dates_raw,
-            start_date=start_date,
-            end_date=end_date,
-        )
+        return _slice_ordered_datetime_frame(df, trade_dates_raw, start_date=start_date, end_date=end_date)
     start_ts = parse_price_cache_trade_day(start_date)
     end_ts = parse_price_cache_trade_day(end_date)
     trade_dates = coerce_price_cache_trade_dates(trade_dates_raw)

@@ -20,9 +20,7 @@ export function resolveRangeIndices(dates: string[], value: unknown): RangeIndic
   if (!Array.isArray(dates) || !dates.length) return null
   const normalized = normalizeRangeValue(value)
   const endIndex = dates.length - 1
-  const startIndex = normalized === 'all'
-    ? 0
-    : Math.max(0, endIndex - normalized + 1)
+  const startIndex = normalized === 'all' ? 0 : Math.max(0, endIndex - normalized + 1)
   return { startIndex, endIndex }
 }
 
@@ -46,7 +44,11 @@ export function resolveFixedAxisRange(values: number[], range: unknown): { min: 
   }
 }
 
-export function computeSelectionValueRange(values: number[], startIndex: number, endIndex: number): { yMin: number; yMax: number } | null {
+export function computeSelectionValueRange(
+  values: number[],
+  startIndex: number,
+  endIndex: number,
+): { yMin: number; yMax: number } | null {
   const slice = values
     .slice(startIndex, endIndex + 1)
     .map(Number)
@@ -56,15 +58,17 @@ export function computeSelectionValueRange(values: number[], startIndex: number,
   let yMin = Math.min(...slice)
   let yMax = Math.max(...slice)
   const spread = yMax - yMin
-  const padding = spread > 0
-    ? spread * 0.08
-    : Math.max(Math.abs(yMax || 1) * 0.02, 0.01)
+  const padding = spread > 0 ? spread * 0.08 : Math.max(Math.abs(yMax || 1) * 0.02, 0.01)
   yMin -= padding
   yMax += padding
   return { yMin, yMax }
 }
 
-export function computeSliceMetrics(values: number[], startIndex: number, endIndex: number): { returnRate: number; maxDrawdown: number } | null {
+export function computeSliceMetrics(
+  values: number[],
+  startIndex: number,
+  endIndex: number,
+): { returnRate: number; maxDrawdown: number } | null {
   const slice = values
     .slice(startIndex, endIndex + 1)
     .map(Number)

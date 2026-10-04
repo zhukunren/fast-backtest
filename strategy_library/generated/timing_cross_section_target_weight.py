@@ -1,4 +1,5 @@
 """Dynamic target-weight strategy with market timing, cross-sectional ranking, and time-series indicators."""
+
 from __future__ import annotations
 
 import math
@@ -7,13 +8,7 @@ from typing import Mapping
 import numpy as np
 import pandas as pd
 
-from strategies.api import (
-    BaseStrategy,
-    FeatureBatch,
-    PanelView,
-    TargetWeightContext,
-)
-
+from strategies.api import BaseStrategy, FeatureBatch, PanelView, TargetWeightContext
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -66,12 +61,7 @@ class Strategy(BaseStrategy):
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
 
-    TARGET_WEIGHT_INPUT_FIELDS = (
-        "momentum_20",
-        "volatility_20",
-        "trend_ok",
-        "market_breadth",
-    )
+    TARGET_WEIGHT_INPUT_FIELDS = ("momentum_20", "volatility_20", "trend_ok", "market_breadth")
 
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         """Compute time-series indicators and cross-sectional market breadth across the panel."""
@@ -79,11 +69,7 @@ class Strategy(BaseStrategy):
         stock_code = np.asarray(panel.column("stock_code"))
         trade_date = pd.to_datetime(panel.column("trade_date"))
 
-        df = pd.DataFrame({
-            "trade_date": trade_date,
-            "stock_code": stock_code,
-            "close": close,
-        })
+        df = pd.DataFrame({"trade_date": trade_date, "stock_code": stock_code, "close": close})
 
         # --- 1. 时序指标（Time-Series Indicators）---
         # 个股 20 日收益率（动量）
@@ -105,12 +91,14 @@ class Strategy(BaseStrategy):
         date_breadth = df.groupby("trade_date")["trend_ok"].transform("mean")
         df["market_breadth"] = date_breadth
 
-        return FeatureBatch(columns={
-            "momentum_20": np.nan_to_num(df["momentum_20"].to_numpy(dtype=float), nan=0.0),
-            "volatility_20": np.nan_to_num(df["volatility_20"].to_numpy(dtype=float), nan=0.0),
-            "trend_ok": df["trend_ok"].to_numpy(dtype=bool),
-            "market_breadth": np.nan_to_num(df["market_breadth"].to_numpy(dtype=float), nan=0.0),
-        })
+        return FeatureBatch(
+            columns={
+                "momentum_20": np.nan_to_num(df["momentum_20"].to_numpy(dtype=float), nan=0.0),
+                "volatility_20": np.nan_to_num(df["volatility_20"].to_numpy(dtype=float), nan=0.0),
+                "trend_ok": df["trend_ok"].to_numpy(dtype=bool),
+                "market_breadth": np.nan_to_num(df["market_breadth"].to_numpy(dtype=float), nan=0.0),
+            }
+        )
 
     def build_target_weights(self, context: TargetWeightContext) -> Mapping[str, float] | None:
         """
@@ -159,9 +147,7 @@ class Strategy(BaseStrategy):
         candidates["cs_score"] = candidates["momentum_20"] / candidates["volatility_20"]
 
         # 截取横截面评分最高的 Top 5 标的
-        top_candidates = candidates.sort_values(
-            by=["cs_score", "stock_code"], ascending=[False, True]
-        ).head(5)
+        top_candidates = candidates.sort_values(by=["cs_score", "stock_code"], ascending=[False, True]).head(5)
 
         # -------------------------------------------------------------
         # 4. 横截面逆波动率分配（Inverse-Volatility Allocation）

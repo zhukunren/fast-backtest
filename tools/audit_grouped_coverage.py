@@ -11,27 +11,27 @@ try:
         DEFAULT_MANIFEST,
         METRIC_NAMES,
         ROOT,
-        _classification as _classification,
         _coverage_relative_path,
         _normalized_relative_path,
         _sorted_strings,
-        collect_tracked_product_files as collect_tracked_product_files,
         load_json_object,
-        validate_manifest as validate_manifest,
     )
+    from coverage_grouping import _classification as _classification
+    from coverage_grouping import collect_tracked_product_files as collect_tracked_product_files
+    from coverage_grouping import validate_manifest as validate_manifest
 except ModuleNotFoundError:
     from tools.coverage_grouping import (
         DEFAULT_MANIFEST,
         METRIC_NAMES,
         ROOT,
-        _classification as _classification,
         _coverage_relative_path,
         _normalized_relative_path,
         _sorted_strings,
-        collect_tracked_product_files as collect_tracked_product_files,
         load_json_object,
-        validate_manifest as validate_manifest,
     )
+    from tools.coverage_grouping import _classification as _classification
+    from tools.coverage_grouping import collect_tracked_product_files as collect_tracked_product_files
+    from tools.coverage_grouping import validate_manifest as validate_manifest
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,11 +47,7 @@ class CoverageCounts:
         return 100.0 if self.total == 0 else (100.0 * self.covered / self.total)
 
     def as_dict(self) -> dict[str, int | float]:
-        return {
-            "covered": self.covered,
-            "total": self.total,
-            "percent": round(self.percent, 2),
-        }
+        return {"covered": self.covered, "total": self.total, "percent": round(self.percent, 2)}
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,9 +70,7 @@ class FileCoverage:
 
 
 def _coverage_files(
-    coverage_payload: Mapping[str, Any],
-    *,
-    root: Path,
+    coverage_payload: Mapping[str, Any], *, root: Path
 ) -> tuple[dict[str, FileCoverage], list[dict[str, Any]]]:
     violations: list[dict[str, Any]] = []
     meta = coverage_payload.get("meta")
@@ -96,13 +90,7 @@ def _coverage_files(
             continue
         folded = path.casefold()
         if folded in folded_paths:
-            violations.append(
-                {
-                    "kind": "duplicate_coverage_path",
-                    "path": path,
-                    "other_path": folded_paths[folded],
-                }
-            )
+            violations.append({"kind": "duplicate_coverage_path", "path": path, "other_path": folded_paths[folded]})
             continue
         folded_paths[folded] = path
         if not isinstance(raw_record, Mapping) or not isinstance(raw_record.get("summary"), Mapping):
@@ -110,14 +98,8 @@ def _coverage_files(
             continue
         summary = raw_record["summary"]
         try:
-            statement = CoverageCounts(
-                covered=int(summary["covered_lines"]),
-                total=int(summary["num_statements"]),
-            )
-            branch = CoverageCounts(
-                covered=int(summary["covered_branches"]),
-                total=int(summary["num_branches"]),
-            )
+            statement = CoverageCounts(covered=int(summary["covered_lines"]), total=int(summary["num_statements"]))
+            branch = CoverageCounts(covered=int(summary["covered_branches"]), total=int(summary["num_branches"]))
         except (KeyError, TypeError, ValueError) as exc:
             violations.append(
                 {"kind": "invalid_coverage_counts", "path": path, "detail": f"{type(exc).__name__}: {exc}"}
@@ -153,12 +135,7 @@ def _metrics(record: FileCoverage) -> dict[str, dict[str, int | float]]:
     return {metric: record.metric(metric).as_dict() for metric in METRIC_NAMES}
 
 
-def _floor_violations(
-    *,
-    scope: str,
-    record: FileCoverage,
-    floors: Mapping[str, Any],
-) -> list[dict[str, Any]]:
+def _floor_violations(*, scope: str, record: FileCoverage, floors: Mapping[str, Any]) -> list[dict[str, Any]]:
     violations: list[dict[str, Any]] = []
     for metric in METRIC_NAMES:
         actual = record.metric(metric).percent
@@ -184,17 +161,12 @@ def audit_grouped_coverage(
     tracked_paths: Sequence[str] | None = None,
     enforce_floor_ratchets: bool = True,
 ) -> dict[str, Any]:
-    manifest_errors = validate_manifest(
-        manifest,
-        enforce_floor_ratchets=enforce_floor_ratchets,
-    )
+    manifest_errors = validate_manifest(manifest, enforce_floor_ratchets=enforce_floor_ratchets)
     if manifest_errors:
         return {
             "ok": False,
             "schema_version": 1,
-            "violations": [
-                {"kind": "invalid_manifest", "detail": detail} for detail in manifest_errors
-            ],
+            "violations": [{"kind": "invalid_manifest", "detail": detail} for detail in manifest_errors],
         }
 
     inventory = manifest["inventory"]
@@ -209,9 +181,7 @@ def audit_grouped_coverage(
         return {
             "ok": False,
             "schema_version": 1,
-            "violations": [
-                {"kind": "inventory_collection_failed", "detail": f"{type(exc).__name__}: {exc}"}
-            ],
+            "violations": [{"kind": "inventory_collection_failed", "detail": f"{type(exc).__name__}: {exc}"}],
         }
 
     grouped, exclusions, violations = _classification(manifest, product_paths)
@@ -232,9 +202,7 @@ def audit_grouped_coverage(
         if folded in excluded_paths:
             violations.append({"kind": "excluded_file_present_in_coverage", "path": path})
 
-    normalized_coverage = {
-        tracked_by_folded.get(path.casefold(), path): record for path, record in coverage.items()
-    }
+    normalized_coverage = {tracked_by_folded.get(path.casefold(), path): record for path, record in coverage.items()}
     group_policies = {str(group["name"]): group for group in manifest["groups"]}
     group_results: list[dict[str, Any]] = []
     overall_paths: list[str] = []
@@ -251,17 +219,13 @@ def audit_grouped_coverage(
                 "files": paths,
                 "metrics": _metrics(aggregate),
                 "floors": {metric: float(policy["floors"][metric]) for metric in METRIC_NAMES},
-                "next_targets": {
-                    metric: float(policy["next_targets"][metric]) for metric in METRIC_NAMES
-                },
+                "next_targets": {metric: float(policy["next_targets"][metric]) for metric in METRIC_NAMES},
             }
         )
 
     overall_record = _aggregate(_sorted_strings(overall_paths), normalized_coverage)
     overall_policy = manifest["overall"]
-    violations.extend(
-        _floor_violations(scope="overall", record=overall_record, floors=overall_policy["floors"])
-    )
+    violations.extend(_floor_violations(scope="overall", record=overall_record, floors=overall_policy["floors"]))
     violations.sort(
         key=lambda item: (
             str(item.get("kind") or "").casefold(),
@@ -283,9 +247,7 @@ def audit_grouped_coverage(
             "file_count": len(overall_paths),
             "metrics": _metrics(overall_record),
             "floors": {metric: float(overall_policy["floors"][metric]) for metric in METRIC_NAMES},
-            "next_targets": {
-                metric: float(overall_policy["next_targets"][metric]) for metric in METRIC_NAMES
-            },
+            "next_targets": {metric: float(overall_policy["next_targets"][metric]) for metric in METRIC_NAMES},
         },
         "groups": group_results,
         "violations": violations,
@@ -324,19 +286,12 @@ def main(argv: list[str] | None = None) -> int:
         coverage_payload = load_json_object(args.coverage_json, label="coverage report")
         payload = audit_grouped_coverage(root=ROOT, manifest=manifest, coverage_payload=coverage_payload)
     except ValueError as exc:
-        payload = {
-            "ok": False,
-            "schema_version": 1,
-            "violations": [{"kind": "invalid_input", "detail": str(exc)}],
-        }
+        payload = {"ok": False, "schema_version": 1, "violations": [{"kind": "invalid_input", "detail": str(exc)}]}
 
     if args.json_out is not None:
         output = args.json_out if args.json_out.is_absolute() else ROOT / args.json_out
         output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(
-            json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True),
-            encoding="utf-8",
-        )
+        output.write_text(json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True), encoding="utf-8")
     if payload["ok"]:
         if not args.quiet:
             _print_scope({"name": "overall", **payload["overall"]})

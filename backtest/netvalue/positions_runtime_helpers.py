@@ -1,13 +1,15 @@
 """Execution timing, quote normalization, and JIT runtime helpers."""
+
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
 from core.constants import COL_TRADE_DATE, DIRECTION_BUY, DIRECTION_SELL
-from core.logging import log_warn
 from core.invariants import ensure_trade_date_normalized
+from core.logging import log_warn
 from core.returns_calculator import defer_entry_day_signal_close_exits
+
 from .close_jit import compile_close_return_jit
 from .quote_utils import is_valid_quote_price
 
@@ -134,7 +136,9 @@ def _apply_pending_open_exit_returns(
     mark_close_arr: np.ndarray,
 ) -> np.ndarray:
     out = np.asarray(daily_return, dtype="float64").copy()
-    for idx in np.flatnonzero(np.asarray(sell_exec, dtype=bool) & (np.asarray(exit_price_types, dtype=object) == "open")):
+    for idx in np.flatnonzero(
+        np.asarray(sell_exec, dtype=bool) & (np.asarray(exit_price_types, dtype=object) == "open")
+    ):
         if idx <= 0:
             out[idx] = 0.0
             continue
@@ -163,12 +167,7 @@ def _prepare_trade_frame(df: pd.DataFrame, *, date_col: str = COL_TRADE_DATE) ->
 
 
 def _build_entry_exit_from_direction(
-    direction: pd.Series,
-    *,
-    buy_timing: str,
-    sell_timing: str,
-    allow_intraday: bool,
-    shift_t1_sell: bool = False,
+    direction: pd.Series, *, buy_timing: str, sell_timing: str, allow_intraday: bool, shift_t1_sell: bool = False
 ) -> tuple[np.ndarray, np.ndarray, bool]:
     buy_timing = str(buy_timing).strip().lower() or "next_open"
     if buy_timing == "signal_close":
@@ -180,21 +179,20 @@ def _build_entry_exit_from_direction(
         allow_intraday = False
     else:
         exit_ = direction.eq(DIRECTION_SELL).fillna(False).to_numpy(dtype=bool, copy=True)
-        exit_ = defer_entry_day_signal_close_exits(entry, exit_, allow_intraday=allow_intraday, shift_t1_sell=shift_t1_sell)
+        exit_ = defer_entry_day_signal_close_exits(
+            entry, exit_, allow_intraday=allow_intraday, shift_t1_sell=shift_t1_sell
+        )
     return entry, exit_, allow_intraday
 
 
 def _normalize_buy_timing(execution_policy) -> str:
-    buy_timing = str(getattr(execution_policy, "buy_timing", "")).strip().lower() if execution_policy is not None else ""
+    buy_timing = (
+        str(getattr(execution_policy, "buy_timing", "")).strip().lower() if execution_policy is not None else ""
+    )
     return buy_timing or "next_open"
 
 
-def _buy_exec_price_series(
-    df: pd.DataFrame,
-    *,
-    buy_exec: pd.Series | np.ndarray,
-    buy_timing: str,
-) -> pd.Series:
+def _buy_exec_price_series(df: pd.DataFrame, *, buy_exec: pd.Series | np.ndarray, buy_timing: str) -> pd.Series:
     price_col = "close" if str(buy_timing).strip().lower() == "signal_close" else "open"
     buy_exec_ser = pd.Series(buy_exec, index=df.index, dtype=bool)
     prices = pd.to_numeric(df[price_col], errors="coerce")

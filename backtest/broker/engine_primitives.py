@@ -1,4 +1,5 @@
 """Numeric and execution-price primitives for the broker engine."""
+
 from __future__ import annotations
 
 import math

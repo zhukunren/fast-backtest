@@ -15,17 +15,10 @@ def test_cli_dry_run_state_is_published_to_data_owner(monkeypatch) -> None:
     runtime = runner.UpdateRuntime.from_namespace(vars(data_entry))
     runner.configure_runtime(runtime)
 
-    assert runner.cli_main(
-        [
-            "--start-date",
-            "20260101",
-            "--end-date",
-            "20260131",
-            "--dry-run",
-            "--codes",
-            "000001.SZ",
-        ]
-    ) == 0
+    assert (
+        runner.cli_main(["--start-date", "20260101", "--end-date", "20260131", "--dry-run", "--codes", "000001.SZ"])
+        == 0
+    )
 
     assert seen["code_lists"] == {"stock": ["000001.SZ"]}
     assert runtime.dry_run is True

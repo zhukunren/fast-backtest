@@ -8,11 +8,7 @@ import pandas as pd
 import pytest
 
 from backtest.panel_native import ColumnStore, FeatureBatch, PanelView, PricePanel
-from backtest.panel_native.selection import (
-    build_selection,
-    finalize_raw_signals,
-    select_topn_rows,
-)
+from backtest.panel_native.selection import build_selection, finalize_raw_signals, select_topn_rows
 from backtest.panel_native.selection_helpers import _argpartition_candidate_rows, _stable_sort_rows
 
 
@@ -40,9 +36,7 @@ def _cfg(
     candidate_factor: float = 1.5,
 ) -> SimpleNamespace:
     return SimpleNamespace(
-        run=SimpleNamespace(
-            topn_candidate_factor=candidate_factor,
-        ),
+        run=SimpleNamespace(topn_candidate_factor=candidate_factor),
         trade_constraints=SimpleNamespace(
             require_next_bar=require_next_bar,
             enable_no_trade_day=enable_no_trade_day,
@@ -61,9 +55,7 @@ def test_finalize_raw_signals_applies_window_timing_and_terminal_rules() -> None
     frame = pd.DataFrame(
         {
             "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ", "BBB.SZ", "BBB.SZ"],
-            "trade_date": pd.to_datetime(
-                ["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-02", "2024-01-04"]
-            ),
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-02", "2024-01-04"]),
             "open": [10.0] * 5,
             "high": [10.0] * 5,
             "low": [10.0] * 5,
@@ -149,9 +141,15 @@ def test_topn_is_invariant_to_future_execution_data(future) -> None:
     panel, store = _price_panel(frame)
     raw = panel.index.trade_dates == np.datetime64("2024-01-02", "ns")
     selection = build_selection(
-        panel, store, buy_raw=raw, sell_raw=np.zeros(panel.row_count, dtype=bool),
-        spec=_spec(top_n=1), cfg=_cfg(candidate_factor=1), execution_policy=_policy("next_open"),
-        start_eval="2024-01-02", end_eval="2024-01-04",
+        panel,
+        store,
+        buy_raw=raw,
+        sell_raw=np.zeros(panel.row_count, dtype=bool),
+        spec=_spec(top_n=1),
+        cfg=_cfg(candidate_factor=1),
+        execution_policy=_policy("next_open"),
+        start_eval="2024-01-02",
+        end_eval="2024-01-04",
     )
     assert panel.stock_code_by_row[selection.selected_rows].tolist() == ["600001.SH"]
     assert len(selection.buy_rows) == 2
@@ -162,13 +160,7 @@ def test_stable_topn_uses_multi_key_stock_tiebreak_and_nan_last() -> None:
     panel, store = _ranking_panel()
     rows = np.arange(panel.row_count, dtype=np.int64)
 
-    candidates, selected, diagnostics = select_topn_rows(
-        panel,
-        store,
-        rows,
-        spec=_spec(),
-        cfg=_cfg(),
-    )
+    candidates, selected, diagnostics = select_topn_rows(panel, store, rows, spec=_spec(), cfg=_cfg())
 
     assert candidates.tolist() == [2, 0, 4, 5, 3, 1]
     assert selected.tolist() == [2, 0, 5, 3]
@@ -179,22 +171,10 @@ def test_stable_topn_uses_multi_key_stock_tiebreak_and_nan_last() -> None:
 def test_stable_topn_parallel_wave_matches_sequential() -> None:
     panel, store = _ranking_panel()
     rows = np.arange(panel.row_count, dtype=np.int64)
-    sequential = select_topn_rows(
-        panel,
-        store,
-        rows,
-        spec=_spec(),
-        cfg=_cfg(),
-    )
+    sequential = select_topn_rows(panel, store, rows, spec=_spec(), cfg=_cfg())
     with ThreadPoolExecutor(max_workers=2, thread_name_prefix="test-selection") as executor:
         parallel = select_topn_rows(
-            panel,
-            store,
-            rows,
-            spec=_spec(),
-            cfg=_cfg(),
-            parallel_executor=executor,
-            parallel_workers=2,
+            panel, store, rows, spec=_spec(), cfg=_cfg(), parallel_executor=executor, parallel_workers=2
         )
 
     assert np.array_equal(sequential[0], parallel[0])
@@ -226,12 +206,7 @@ def test_build_selection_keeps_arrays_internal_and_filters_trade_days() -> None:
 
 
 @pytest.mark.parametrize(
-    "sort_spec",
-    [
-        (("score", False),),
-        (("score", True), ("quality", False)),
-        (("score", False), ("quality", True)),
-    ],
+    "sort_spec", [(("score", False),), (("score", True), ("quality", False)), (("score", False), ("quality", True))]
 )
 def test_argpartition_topn_boundary_matches_full_stable_sort(sort_spec) -> None:
     rng = np.random.default_rng(20260901)
@@ -261,10 +236,7 @@ def test_argpartition_topn_boundary_matches_full_stable_sort(sort_spec) -> None:
 
     full = _stable_sort_rows(rows, view=panel_view, sort_spec=list(sort_spec))[:candidate_n]
     bounded_rows = _argpartition_candidate_rows(
-        rows,
-        view=panel_view,
-        sort_spec=list(sort_spec),
-        candidate_n=candidate_n,
+        rows, view=panel_view, sort_spec=list(sort_spec), candidate_n=candidate_n
     )
     bounded = _stable_sort_rows(bounded_rows, view=panel_view, sort_spec=list(sort_spec))[:candidate_n]
 

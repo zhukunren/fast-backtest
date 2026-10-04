@@ -22,13 +22,7 @@ import type {
   TradesPayload,
   TradeSummaryPayload,
 } from '../../../types/library'
-import {
-  formatDateText,
-  isRecord,
-  normalizeDateKey,
-  readNumber,
-  readString,
-} from '../detailFormatters'
+import { formatDateText, isRecord, normalizeDateKey, readNumber, readString } from '../detailFormatters'
 
 export interface DetailEntryView {
   name: string
@@ -45,7 +39,9 @@ export interface DetailEntryView {
 }
 
 function statusClass(status: string): string {
-  const normalized = String(status || '').trim().toLowerCase()
+  const normalized = String(status || '')
+    .trim()
+    .toLowerCase()
   if (normalized === 'completed' || normalized === 'cached') return 'status-completed'
   if (normalized === 'failed' || normalized === 'config_failed' || normalized === 'error') return 'status-failed'
   if (normalized === 'no_signal') return 'status-no-signal'
@@ -64,11 +60,20 @@ function mergeDetailEntry(payload: LibraryDetailResponse | null, fallbackName: s
     status_label: readString(data.status_label) || readString(catalogEntry.status_label) || '策略详情',
     timestamp: readString(data.timestamp) || readString(catalogEntry.timestamp) || null,
     cum_return: readNumber(data.cum_return) ?? readNumber(catalogEntry.cum_return) ?? readNumber(result.cum_return),
-    max_drawdown: readNumber(data.max_drawdown) ?? readNumber(catalogEntry.max_drawdown) ?? readNumber(result.max_drawdown),
-    win_rate: readNumber(data.win_rate) ?? readNumber(catalogEntry.win_rate) ?? readNumber(result.actual_segment_win_rate),
-    trade_count: readNumber(data.trade_count) ?? readNumber(catalogEntry.trade_count) ?? readNumber(result.actual_segment_trade_count),
-    final_net_value: readNumber(data.final_net_value) ?? readNumber(catalogEntry.final_net_value) ?? readNumber(result.final_net_value),
-    error: readString(data.error) || readString(catalogEntry.error) || readString(extra.error) || readString(result.error),
+    max_drawdown:
+      readNumber(data.max_drawdown) ?? readNumber(catalogEntry.max_drawdown) ?? readNumber(result.max_drawdown),
+    win_rate:
+      readNumber(data.win_rate) ?? readNumber(catalogEntry.win_rate) ?? readNumber(result.actual_segment_win_rate),
+    trade_count:
+      readNumber(data.trade_count) ??
+      readNumber(catalogEntry.trade_count) ??
+      readNumber(result.actual_segment_trade_count),
+    final_net_value:
+      readNumber(data.final_net_value) ??
+      readNumber(catalogEntry.final_net_value) ??
+      readNumber(result.final_net_value),
+    error:
+      readString(data.error) || readString(catalogEntry.error) || readString(extra.error) || readString(result.error),
   }
 }
 
@@ -97,9 +102,7 @@ function projectHoldingsSummary(summary: DailyHoldingsSummaryPayload): DailyHold
   const latestDate = summary.latest_date || summary.dates[summary.dates.length - 1] || ''
   return {
     dates: summary.dates,
-    holdings_by_date: latestDate
-      ? { [latestDate]: summary.latest_holdings_preview }
-      : {},
+    holdings_by_date: latestDate ? { [latestDate]: summary.latest_holdings_preview } : {},
     summary_by_date: summary.summary_by_date,
   }
 }
@@ -155,23 +158,18 @@ export function useStrategyData(getName: () => string) {
     const catalogEntry = isRecord(detail.value?.catalog_entry) ? detail.value.catalog_entry : {}
     const cacheConfig = isRecord(detail.value?.cache_config) ? detail.value.cache_config : {}
     const effectiveWindow = isRecord(cacheConfig.effective_window) ? cacheConfig.effective_window : {}
-    return normalizeDateKey(
-      readString(catalogEntry.cache_actual_end_time)
-        || readString(effectiveWindow.end_time),
-    )
+    return normalizeDateKey(readString(catalogEntry.cache_actual_end_time) || readString(effectiveWindow.end_time))
   })
 
-  const netValueDates = computed(() => (
-    Array.isArray(netValue.value?.dates) ? netValue.value.dates.map(String) : []
-  ))
+  const netValueDates = computed(() => (Array.isArray(netValue.value?.dates) ? netValue.value.dates.map(String) : []))
 
   const detailCreatedDate = computed(() => {
     const catalogEntry = isRecord(detail.value?.catalog_entry) ? detail.value.catalog_entry : {}
     return formatDateText(
-      readString(catalogEntry.created_at)
-        || readString(catalogEntry.create_time)
-        || readString(detail.value?.timestamp)
-        || netValueDates.value[0],
+      readString(catalogEntry.created_at) ||
+        readString(catalogEntry.create_time) ||
+        readString(detail.value?.timestamp) ||
+        netValueDates.value[0],
     )
   })
 
@@ -179,11 +177,12 @@ export function useStrategyData(getName: () => string) {
     const catalogEntry = isRecord(detail.value?.catalog_entry) ? detail.value.catalog_entry : {}
     const config = isRecord(detail.value?.config) ? detail.value.config : {}
     const portfolio = isRecord(config.portfolio) ? config.portfolio : {}
-    const rawValue = readNumber(catalogEntry.initial_cash)
-      ?? readNumber(catalogEntry.initial_capital)
-      ?? readNumber(detail.value?.initial_cash)
-      ?? readNumber(detail.value?.initial_capital)
-      ?? readNumber(portfolio.initial_capital)
+    const rawValue =
+      readNumber(catalogEntry.initial_cash) ??
+      readNumber(catalogEntry.initial_capital) ??
+      readNumber(detail.value?.initial_cash) ??
+      readNumber(detail.value?.initial_capital) ??
+      readNumber(portfolio.initial_capital)
     return rawValue == null
       ? '-'
       : rawValue.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -191,11 +190,13 @@ export function useStrategyData(getName: () => string) {
 
   const benchmarkLabel = computed(() => {
     const catalogEntry = isRecord(detail.value?.catalog_entry) ? detail.value.catalog_entry : {}
-    return readString(netValue.value?.benchmark_label)
-      || readString(netValue.value?.benchmark_name)
-      || readString(catalogEntry.benchmark_label)
-      || readString(catalogEntry.benchmark)
-      || '基准'
+    return (
+      readString(netValue.value?.benchmark_label) ||
+      readString(netValue.value?.benchmark_name) ||
+      readString(catalogEntry.benchmark_label) ||
+      readString(catalogEntry.benchmark) ||
+      '基准'
+    )
   })
 
   const benchmarkDisplayText = computed(() => {
@@ -208,9 +209,7 @@ export function useStrategyData(getName: () => string) {
 
   const strategyPortfolioText = computed(() => {
     const catalogEntry = isRecord(detail.value?.catalog_entry) ? detail.value.catalog_entry : {}
-    return readString(catalogEntry.portfolio_label)
-      || readString(catalogEntry.position_text)
-      || '-'
+    return readString(catalogEntry.portfolio_label) || readString(catalogEntry.position_text) || '-'
   })
 
   const strategyFrequencyText = computed(() => {
@@ -260,7 +259,10 @@ export function useStrategyData(getName: () => string) {
     }
   }
 
-  async function loadSupportingSummary(currentToken: number, onFocusReady?: (payload: DailyHoldingsPayload | null) => void) {
+  async function loadSupportingSummary(
+    currentToken: number,
+    onFocusReady?: (payload: DailyHoldingsPayload | null) => void,
+  ) {
     const name = getName()
     supportingDataLoading.value = true
     supportingDataError.value = ''
@@ -406,15 +408,12 @@ export function useStrategyData(getName: () => string) {
     fullTradesRequest = null
     fullHoldingsRequest = null
 
-    const detailResult = await Promise.allSettled([
-      fetchLibraryDetail(name),
-    ]).then(results => results[0])
+    const detailResult = await Promise.allSettled([fetchLibraryDetail(name)]).then((results) => results[0])
 
     if (currentToken !== loadToken) return
 
     if (detailResult.status === 'fulfilled') {
       detail.value = detailResult.value
-
     }
 
     if (!detail.value) {

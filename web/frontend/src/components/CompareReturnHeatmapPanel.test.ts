@@ -52,10 +52,7 @@ describe('CompareReturnHeatmapPanel', () => {
     let charts = wrapper.findAllComponents(ReturnHeatmapChart)
     expect(charts).toHaveLength(2)
     expect(charts[1].props('maxAbs')).toBe(charts[0].props('maxAbs'))
-    expect(wrapper.findAll('.compare-chart-title').map(item => item.text())).toEqual([
-      '策略 Alpha',
-      '策略 Beta',
-    ])
+    expect(wrapper.findAll('.compare-chart-title').map((item) => item.text())).toEqual(['策略 Alpha', '策略 Beta'])
     expect(wrapper.findAll('.heatmap-stub')[0].attributes()).toBeDefined()
 
     const buttons = wrapper.findAll('button')

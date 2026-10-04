@@ -1,4 +1,5 @@
 """Context and order-rejection primitives for cash execution."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -8,6 +9,7 @@ import numpy as np
 
 from core.constants import FLOAT_TOLERANCE
 from trading.lot_rules import normalize_buy_qty
+
 from ..constraints import check_execution_quote
 from ..costs import apply_slippage
 from ..ledger_contracts import FillEvent, OrderIntent
@@ -210,8 +212,7 @@ def buy_qty(ctx: CashExecutionContext, *, code: str | None, budget: float, price
 
 
 def untradable_reason(
-    ctx: CashExecutionContext, *, idx: int, price: float, side: str,
-    stock_code: str | None, stock_name: str | None,
+    ctx: CashExecutionContext, *, idx: int, price: float, side: str, stock_code: str | None, stock_name: str | None
 ) -> str | None:
     allowed, reason = check_execution_quote(
         price=price,
@@ -225,8 +226,42 @@ def untradable_reason(
     return None if allowed else reason
 
 
-def skip_order(ctx: CashExecutionContext, *, idx: int, side: str, qty: int, price: float, reason: str, cash: float, shares: int, price_type: str) -> None:
-    ctx.append_order_event(idx=idx, side=side, qty=qty, filled_qty=0, price=price, status="skipped", reason=reason, cash_before=cash, cash_after=cash, shares_before=shares, shares_after=shares, exec_price_type=price_type)
+def skip_order(
+    ctx: CashExecutionContext,
+    *,
+    idx: int,
+    side: str,
+    qty: int,
+    price: float,
+    reason: str,
+    cash: float,
+    shares: int,
+    price_type: str,
+) -> None:
+    ctx.append_order_event(
+        idx=idx,
+        side=side,
+        qty=qty,
+        filled_qty=0,
+        price=price,
+        status="skipped",
+        reason=reason,
+        cash_before=cash,
+        cash_after=cash,
+        shares_before=shares,
+        shares_after=shares,
+        exec_price_type=price_type,
+    )
 
 
-__all__ = ["CashExecutionContext", "buy_budget", "buy_qty", "execution_price", "last_valid_mark_price", "previous_close", "resolve_text", "skip_order", "untradable_reason"]
+__all__ = [
+    "CashExecutionContext",
+    "buy_budget",
+    "buy_qty",
+    "execution_price",
+    "last_valid_mark_price",
+    "previous_close",
+    "resolve_text",
+    "skip_order",
+    "untradable_reason",
+]

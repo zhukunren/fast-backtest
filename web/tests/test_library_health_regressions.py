@@ -12,11 +12,11 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import web.library_metadata as metadata
+from strategies.source_policy import find_strategy_dependency_issues
 from tests_support.library_owners import library
 from tests_support.web_cache import publish_web_cache_fixture
-import web.library_metadata as metadata
 from web.server import app
-from strategies.source_policy import find_strategy_dependency_issues
 from web.tools import check_strategy_library_health as health_tool
 
 
@@ -27,17 +27,10 @@ def test_strategy_library_health_does_not_flag_window_mismatch_as_invalid(tmp_pa
     cache_dir.mkdir(parents=True, exist_ok=True)
     (strategy_dir / "strategy.py").write_text("STRATEGY_META = {}\n", encoding="utf-8")
     (strategy_dir / "config.ini").write_text(
-        "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20240101\n",
-        encoding="utf-8",
+        "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20240101\n", encoding="utf-8"
     )
     (cache_dir / "meta.json").write_text(
-        json.dumps(
-            {
-                "strategy_module": "strategy.py",
-                "backtest": {"start_time": "20210101"},
-            },
-            ensure_ascii=False,
-        ),
+        json.dumps({"strategy_module": "strategy.py", "backtest": {"start_time": "20210101"}}, ensure_ascii=False),
         encoding="utf-8",
     )
     publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir, with_cache_config=False)
@@ -80,12 +73,10 @@ def test_strategy_library_health_rejects_cross_strategy_dependency(tmp_path, mon
     strategy_dir = library_root / "dependent_strategy"
     strategy_dir.mkdir(parents=True)
     (strategy_dir / "strategy.py").write_text(
-        "from strategy_library.generated import another_strategy\nSTRATEGY_META = {}\n",
-        encoding="utf-8",
+        "from strategy_library.generated import another_strategy\nSTRATEGY_META = {}\n", encoding="utf-8"
     )
     (strategy_dir / "config.ini").write_text(
-        "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20240101\n",
-        encoding="utf-8",
+        "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20240101\n", encoding="utf-8"
     )
     monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
     monkeypatch.setattr(health_tool, "LIBRARY_ROOT", library_root)
@@ -104,8 +95,7 @@ def test_strategy_dependency_policy_rejects_externalized_project_logic(tmp_path)
     shared_module.write_text("def market_state():\n    return True\n", encoding="utf-8")
 
     issues = find_strategy_dependency_issues(
-        "from shared_strategy_features import market_state\n",
-        project_root=project_root,
+        "from shared_strategy_features import market_state\n", project_root=project_root
     )
 
     assert issues == ["non_framework_project_import:shared_strategy_features"]
@@ -153,22 +143,24 @@ def test_library_strategy_export_health_and_report_api(tmp_path, monkeypatch):
     cache_dir.mkdir(parents=True, exist_ok=True)
     (strategy_dir / "strategy.py").write_text("STRATEGY_META = {'top_n': 3}\n", encoding="utf-8")
     (strategy_dir / "config.ini").write_text(
-        "\n".join([
-            "# Strategy: Demo Strategy",
-            "#",
-            "# Purpose: research analysis API regression",
-            "",
-            "[strategy]",
-            "module = strategy.py",
-            "",
-            "[backtest]",
-            "start_time = 20240101",
-            "end_time = 20240108",
-            "offset_days = 120",
-            "universe_prefixes = 300,301",
-            "exclude_bj = 1",
-            "exclude_st = 1",
-        ]),
+        "\n".join(
+            [
+                "# Strategy: Demo Strategy",
+                "#",
+                "# Purpose: research analysis API regression",
+                "",
+                "[strategy]",
+                "module = strategy.py",
+                "",
+                "[backtest]",
+                "start_time = 20240101",
+                "end_time = 20240108",
+                "offset_days = 120",
+                "universe_prefixes = 300,301",
+                "exclude_bj = 1",
+                "exclude_st = 1",
+            ]
+        ),
         encoding="utf-8",
     )
     (cache_dir / "meta.json").write_text(
@@ -200,13 +192,7 @@ def test_library_strategy_export_health_and_report_api(tmp_path, monkeypatch):
     (cache_dir / "net_value.json").write_text(
         json.dumps(
             {
-                "dates": [
-                    "2024-01-02",
-                    "2024-01-03",
-                    "2024-01-04",
-                    "2024-01-05",
-                    "2024-01-08",
-                ],
+                "dates": ["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-08"],
                 "net_value": [1.0, 1.02, 1.01, 1.05, 1.08],
                 "drawdown": [0.0, 0.0, -0.009804, 0.0, 0.0],
             },

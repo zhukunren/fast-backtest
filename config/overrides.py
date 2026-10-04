@@ -14,13 +14,7 @@ def _parse_bool(value: Any) -> bool:
     return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
 
 
-def _coerce_override_value(
-    cfg: AppConfig,
-    *,
-    field_name: str,
-    current: Any,
-    value: Any,
-) -> Any:
+def _coerce_override_value(cfg: AppConfig, *, field_name: str, current: Any, value: Any) -> Any:
     if value is None:
         return None
     if isinstance(current, bool):
@@ -78,10 +72,7 @@ def _apply_section_overrides(cfg: AppConfig, section_name: str, raw_updates: Map
             continue
         current_value = getattr(current_section, field_name)
         coerced_value = _coerce_override_value(
-            current_cfg,
-            field_name=field_name,
-            current=current_value,
-            value=raw_updates[field_name],
+            current_cfg, field_name=field_name, current=current_value, value=raw_updates[field_name]
         )
         current_section = replace(current_section, **{field_name: coerced_value})
         current_cfg = replace(current_cfg, **{section_name: current_section})

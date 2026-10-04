@@ -1,6 +1,7 @@
 """
 Universe and generic time-slice helpers.
 """
+
 from __future__ import annotations
 
 import datetime as dt
@@ -11,12 +12,7 @@ import pandas as pd
 
 from core.exceptions import DataSourceError, DataValidationError
 
-from .catalog_paths import (
-    prepared_bundle_guidance,
-    resolve_stock_basic_path,
-    validate_sidecar_bundle,
-)
-
+from .catalog_paths import prepared_bundle_guidance, resolve_stock_basic_path, validate_sidecar_bundle
 
 ConfigLoader = Callable[[], object]
 
@@ -25,10 +21,7 @@ def _promote_local_stock_basic_aliases(data: pd.DataFrame) -> pd.DataFrame:
     columns = list(data.columns)
     folded = {str(column).strip().casefold(): column for column in columns}
     renames: dict[object, str] = {}
-    for target, aliases in (
-        ("stock_code", ("stock_code", "ts_code")),
-        ("stock_name", ("stock_name", "name")),
-    ):
+    for target, aliases in (("stock_code", ("stock_code", "ts_code")), ("stock_name", ("stock_name", "name"))):
         if target in columns:
             continue
         for alias in aliases:
@@ -59,11 +52,9 @@ def _normalize_local_stock_basic_frame(data: pd.DataFrame, *, path) -> pd.DataFr
     data["stock_code"] = stock_codes.loc[keep].astype(str)
     data["stock_name"] = stock_names.loc[keep].fillna("").astype(str)
     data = data.drop_duplicates(subset=["stock_code"], keep="last")
-    return data.sort_values(
-        "stock_code",
-        key=lambda series: series.str.casefold(),
-        kind="mergesort",
-    ).reset_index(drop=True)
+    return data.sort_values("stock_code", key=lambda series: series.str.casefold(), kind="mergesort").reset_index(
+        drop=True
+    )
 
 
 def _parse_select_time_boundary(value):
@@ -93,12 +84,7 @@ def _coerce_select_time_trade_dates(td: pd.Series) -> pd.Series:
     return pd.to_datetime(td_str, errors="raise")
 
 
-def _select_time_from_trade_date_column(
-    df: pd.DataFrame,
-    *,
-    start: pd.Timestamp,
-    end: pd.Timestamp,
-) -> pd.DataFrame:
+def _select_time_from_trade_date_column(df: pd.DataFrame, *, start: pd.Timestamp, end: pd.Timestamp) -> pd.DataFrame:
     df2 = df.copy()
     td_dt = _coerce_select_time_trade_dates(df2["trade_date"])
 
@@ -112,12 +98,7 @@ def _select_time_from_trade_date_column(
     return df2.loc[mask]
 
 
-def _select_time_from_datetime_index(
-    df: pd.DataFrame,
-    *,
-    start: pd.Timestamp,
-    end: pd.Timestamp,
-) -> pd.DataFrame:
+def _select_time_from_datetime_index(df: pd.DataFrame, *, start: pd.Timestamp, end: pd.Timestamp) -> pd.DataFrame:
     idx = df.index
     if pd.isna(idx).any():
         raise DataValidationError("索引包含 NaT，无法按时间筛选。")
@@ -130,16 +111,11 @@ def _read_local_stock_basic(local_dir) -> pd.DataFrame:
 
 def _read_stock_basic_path(path) -> pd.DataFrame:
     if not path.exists():
-        raise DataSourceError(
-            f"本地 stock_basic.csv 不存在: {path}。{prepared_bundle_guidance()}"
-        )
+        raise DataSourceError(f"本地 stock_basic.csv 不存在: {path}。{prepared_bundle_guidance()}")
     return _normalize_local_stock_basic_frame(pd.read_csv(path), path=path)
 
 
-def _resolve_select_time_window(
-    start_time,
-    end_time,
-) -> tuple[pd.Timestamp, pd.Timestamp]:
+def _resolve_select_time_window(start_time, end_time) -> tuple[pd.Timestamp, pd.Timestamp]:
     start = _parse_select_time_boundary(start_time)
     end = _parse_select_time_boundary(end_time)
     if start > end:
@@ -147,12 +123,7 @@ def _resolve_select_time_window(
     return start, end
 
 
-def _select_time_by_frame_structure(
-    df: pd.DataFrame,
-    *,
-    start: pd.Timestamp,
-    end: pd.Timestamp,
-) -> pd.DataFrame:
+def _select_time_by_frame_structure(df: pd.DataFrame, *, start: pd.Timestamp, end: pd.Timestamp) -> pd.DataFrame:
     if "trade_date" in df.columns:
         return _select_time_from_trade_date_column(df, start=start, end=end)
 
@@ -176,11 +147,7 @@ def get_all_stocks(*, cfg, config_loader: ConfigLoader | None = None) -> pd.Data
     return data
 
 
-def select_time(
-    df: pd.DataFrame,
-    start_time: str = "20230101",
-    end_time: str = "20240910",
-) -> pd.DataFrame:
+def select_time(df: pd.DataFrame, start_time: str = "20230101", end_time: str = "20240910") -> pd.DataFrame:
     """
     Filter dataframe rows by [start_time, end_time].
     """

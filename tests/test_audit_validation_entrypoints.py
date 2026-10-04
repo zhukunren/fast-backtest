@@ -18,7 +18,6 @@ import tools.maintainability_scope as maintainability_scope  # noqa: E402
 import tools.performance_budget as performance_budget  # noqa: E402
 import tools.run_long_window_validation as run_long_window_validation  # noqa: E402
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -35,10 +34,7 @@ pytestmark = pytest.mark.unit
 def test_strategy_implementations_are_exempt_from_maintainability_gates(path: str) -> None:
     assert maintainability_scope.is_strategy_implementation_path(path) is True
     assert (
-        maintainability_scope.is_gated_python_path(
-            path,
-            active_roots=audit_maintainability.ACTIVE_SOURCE_ROOTS,
-        )
+        maintainability_scope.is_gated_python_path(path, active_roots=audit_maintainability.ACTIVE_SOURCE_ROOTS)
         is False
     )
 
@@ -62,10 +58,10 @@ def test_strategy_implementations_are_exempt_from_maintainability_gates(path: st
 )
 def test_codex_strategy_production_surfaces_are_exempt_from_maintainability_gates(path: str) -> None:
     assert maintainability_scope.is_codex_strategy_production_path(path) is True
-    assert maintainability_scope.is_gated_python_path(
-        path,
-        active_roots=audit_maintainability.ACTIVE_SOURCE_ROOTS,
-    ) is False
+    assert (
+        maintainability_scope.is_gated_python_path(path, active_roots=audit_maintainability.ACTIVE_SOURCE_ROOTS)
+        is False
+    )
 
 
 @pytest.mark.parametrize(
@@ -84,10 +80,9 @@ def test_codex_strategy_production_surfaces_are_exempt_from_maintainability_gate
 def test_framework_and_arbitrary_paths_remain_in_maintainability_gates(path: str) -> None:
     assert maintainability_scope.is_strategy_implementation_path(path) is False
     assert maintainability_scope.is_codex_strategy_production_path(path) is False
-    assert maintainability_scope.is_gated_python_path(
-        path,
-        active_roots=audit_maintainability.ACTIVE_SOURCE_ROOTS,
-    ) is True
+    assert (
+        maintainability_scope.is_gated_python_path(path, active_roots=audit_maintainability.ACTIVE_SOURCE_ROOTS) is True
+    )
 
 
 def test_maintainability_scope_policy_keeps_legacy_reason_alias() -> None:
@@ -99,8 +94,7 @@ def test_maintainability_scope_policy_keeps_legacy_reason_alias() -> None:
 
 
 def test_maintainability_scope_skips_individually_inaccessible_paths(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     readable = tmp_path / "app" / "readable.py"
     blocked = tmp_path / "app" / "blocked.py"
@@ -118,17 +112,10 @@ def test_maintainability_scope_skips_individually_inaccessible_paths(
     monkeypatch.setattr(
         maintainability_scope.subprocess,
         "run",
-        lambda *args, **kwargs: type(
-            "Completed",
-            (),
-            {"stdout": "app/readable.py\napp/blocked.py\n"},
-        )(),
+        lambda *args, **kwargs: type("Completed", (), {"stdout": "app/readable.py\napp/blocked.py\n"})(),
     )
 
-    assert maintainability_scope.collect_gated_python_files(
-        tmp_path,
-        active_roots=("app",),
-    ) == [readable]
+    assert maintainability_scope.collect_gated_python_files(tmp_path, active_roots=("app",)) == [readable]
 
 
 def test_maintainability_audit_detects_unbudgeted_oversize_files() -> None:
@@ -143,12 +130,7 @@ def test_maintainability_audit_detects_unbudgeted_oversize_files() -> None:
 
     assert payload["ok"] is False
     assert payload["violations"] == [
-        {
-            "kind": "unbudgeted_oversize_file",
-            "path": "new/big_file.py",
-            "lines": 1300,
-            "line_limit": 1200,
-        }
+        {"kind": "unbudgeted_oversize_file", "path": "new/big_file.py", "lines": 1300, "line_limit": 1200}
     ]
 
 
@@ -171,21 +153,12 @@ def test_complexity_audit_rejects_new_growth_and_stale_budgets() -> None:
     ]
 
     payload = audit_complexity.evaluate_complexity(
-        records,
-        threshold=30,
-        budgets={
-            "core/old.py::old_hotspot": 40,
-            "core/resolved.py::resolved_hotspot": 35,
-        },
+        records, threshold=30, budgets={"core/old.py::old_hotspot": 40, "core/resolved.py::resolved_hotspot": 35}
     )
 
     kinds = {item["kind"] for item in payload["violations"]}
     assert payload["ok"] is False
-    assert kinds == {
-        "unbudgeted_complexity",
-        "complexity_budget_exceeded",
-        "stale_complexity_budget",
-    }
+    assert kinds == {"unbudgeted_complexity", "complexity_budget_exceeded", "stale_complexity_budget"}
 
 
 def test_long_window_validation_dry_run_writes_report(tmp_path, capsys) -> None:

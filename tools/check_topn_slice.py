@@ -50,17 +50,13 @@ def _candidate_default_paths() -> list[Path]:
     )
     candidates.extend(
         sorted(
-            Path("output/agent_strategy_runs").glob(
-                "*/runtime/signal_data/merged_signals.csv"
-            ),
+            Path("output/agent_strategy_runs").glob("*/runtime/signal_data/merged_signals.csv"),
             key=lambda path: str(path).casefold(),
         )
     )
     candidates.extend(
         sorted(
-            Path("output/tools").glob(
-                "*/current/strategies/*/signal_data/merged_signals.csv"
-            ),
+            Path("output/tools").glob("*/current/strategies/*/signal_data/merged_signals.csv"),
             key=lambda path: str(path).casefold(),
         )
     )
@@ -91,10 +87,7 @@ def _resolve_input_path(path_arg: str | None) -> Path:
 
 def _write_json(path: Path, payload: dict[str, Any]) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(payload, allow_nan=False, ensure_ascii=True, indent=2, sort_keys=True),
-        encoding="utf-8",
-    )
+    path.write_text(json.dumps(payload, allow_nan=False, ensure_ascii=True, indent=2, sort_keys=True), encoding="utf-8")
     return path
 
 
@@ -124,11 +117,9 @@ def _nearest_dates(df: pd.DataFrame, target_date: pd.Timestamp, *, limit: int = 
         return pd.DataFrame(columns=["trade_date", "rows"])
     grouped = df.groupby("trade_date", sort=True).size().reset_index(name="rows")
     grouped["distance_days"] = (grouped["trade_date"] - target_date).abs().dt.days
-    grouped = grouped.sort_values(
-        ["distance_days", "trade_date"],
-        ascending=[True, True],
-        kind="mergesort",
-    ).head(max(1, int(limit)))
+    grouped = grouped.sort_values(["distance_days", "trade_date"], ascending=[True, True], kind="mergesort").head(
+        max(1, int(limit))
+    )
     grouped["trade_date"] = grouped["trade_date"].dt.strftime("%Y-%m-%d")
     return grouped.loc[:, ["trade_date", "rows"]].reset_index(drop=True)
 
@@ -200,15 +191,9 @@ def main() -> int:
     parser.add_argument("--date", required=True, help="目标交易日，格式 `YYYY-MM-DD`。")
     parser.add_argument("--top", type=int, default=10, help="最多显示多少行。")
     parser.add_argument(
-        "--path",
-        default=None,
-        help="可选：手工指定 `merged_signals.csv` 路径；默认自动从配置和常见输出目录中寻找。",
+        "--path", default=None, help="可选：手工指定 `merged_signals.csv` 路径；默认自动从配置和常见输出目录中寻找。"
     )
-    parser.add_argument(
-        "--json-out",
-        default=None,
-        help="可选：把结构化切片结果写到一个 JSON 文件。",
-    )
+    parser.add_argument("--json-out", default=None, help="可选：把结构化切片结果写到一个 JSON 文件。")
     args = parser.parse_args()
     if args.top <= 0:
         parser.error("--top must be a positive integer")
@@ -229,17 +214,11 @@ def main() -> int:
             print(_load_pandas().DataFrame(nearest_dates).to_string(index=False))
         return 1
     if report["status"] == "topn_slice_incomplete":
-        print(
-            f"TopN incomplete for {report['trade_date']}: "
-            f"rows={report['rows']} top={report['top']}"
-        )
+        print(f"TopN incomplete for {report['trade_date']}: rows={report['rows']} top={report['top']}")
         print(_load_pandas().DataFrame(report["preview"]))
         return 1
 
-    print(
-        f"TopN complete for {report['trade_date']}: "
-        f"rows={report['rows']} top={report['top']}"
-    )
+    print(f"TopN complete for {report['trade_date']}: rows={report['rows']} top={report['top']}")
     print(_load_pandas().DataFrame(report["preview"]))
     return 0
 

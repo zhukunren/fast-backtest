@@ -8,7 +8,6 @@ import pytest
 
 import tools.hotpath_smoke as hotpath_smoke
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -38,18 +37,12 @@ def _report(
         "rows": rows,
         "repeat": repeat,
         "benchmark_rounds": benchmark_rounds,
-        "measurement_protocol": hotpath_smoke._measurement_protocol(
-            warmup=warmup,
-            min_sample_ms=min_sample_ms,
-        ),
+        "measurement_protocol": hotpath_smoke._measurement_protocol(warmup=warmup, min_sample_ms=min_sample_ms),
         "cases": case_results,
     }
 
 
-def test_hotpath_smoke_canonical_update_aggregates_multiple_rounds(
-    tmp_path: Path,
-    monkeypatch,
-) -> None:
+def test_hotpath_smoke_canonical_update_aggregates_multiple_rounds(tmp_path: Path, monkeypatch) -> None:
     baseline_path = tmp_path / "canonical.json"
     out_path = tmp_path / "capture.json"
     reports = [
@@ -64,11 +57,7 @@ def test_hotpath_smoke_canonical_update_aggregates_multiple_rounds(
     ]
     aggregate = hotpath_smoke._aggregate_benchmark_reports(reports)
     monkeypatch.setattr(hotpath_smoke, "DEFAULT_BASELINE_PATH", baseline_path)
-    monkeypatch.setattr(
-        hotpath_smoke,
-        "run_hotpath_benchmark",
-        lambda **_kwargs: aggregate,
-    )
+    monkeypatch.setattr(hotpath_smoke, "run_hotpath_benchmark", lambda **_kwargs: aggregate)
 
     rc = hotpath_smoke.main(["--update-baseline", "--json-out", str(out_path)])
 
@@ -79,10 +68,7 @@ def test_hotpath_smoke_canonical_update_aggregates_multiple_rounds(
     assert all(result["elapsed_ms"] == 1.0 for result in baseline["cases"].values())
 
 
-def test_hotpath_smoke_main_fails_closed_without_creating_missing_baseline(
-    tmp_path: Path,
-    capsys,
-) -> None:
+def test_hotpath_smoke_main_fails_closed_without_creating_missing_baseline(tmp_path: Path, capsys) -> None:
     baseline_path = tmp_path / "missing_baseline.json"
 
     rc = hotpath_smoke.main(
@@ -127,14 +113,10 @@ def test_hotpath_smoke_rejects_missing_invalid_and_mismatched_baselines() -> Non
     missing = hotpath_smoke.compare_hotpath_baseline(payload, None, tolerance_pct=50.0)
     invalid = hotpath_smoke.compare_hotpath_baseline(payload, {}, tolerance_pct=50.0)
     mismatched_cases = hotpath_smoke.compare_hotpath_baseline(
-        payload,
-        _report({"price_slice": 1.0}),
-        tolerance_pct=50.0,
+        payload, _report({"price_slice": 1.0}), tolerance_pct=50.0
     )
     mismatched_parameters = hotpath_smoke.compare_hotpath_baseline(
-        payload,
-        _report({"price_normalize": 2.0, "price_slice": 1.0}, rows=21),
-        tolerance_pct=50.0,
+        payload, _report({"price_normalize": 2.0, "price_slice": 1.0}, rows=21), tolerance_pct=50.0
     )
 
     assert missing["ok"] is False
@@ -154,11 +136,7 @@ def test_hotpath_smoke_rejects_schema_v1_and_protocol_mismatch() -> None:
     different_protocol = _report({"price_slice": 1.0}, warmup=3)
 
     old = hotpath_smoke.compare_hotpath_baseline(payload, old_baseline, tolerance_pct=50.0)
-    mismatch = hotpath_smoke.compare_hotpath_baseline(
-        payload,
-        different_protocol,
-        tolerance_pct=50.0,
-    )
+    mismatch = hotpath_smoke.compare_hotpath_baseline(payload, different_protocol, tolerance_pct=50.0)
 
     assert old["ok"] is False
     assert old["status"] == "invalid_baseline"
@@ -171,11 +149,7 @@ def test_hotpath_smoke_rejects_non_numeric_protocol_duration() -> None:
     payload = _report({"price_slice": 1.0})
     payload["measurement_protocol"]["minimum_sample_ms"] = True
 
-    comparison = hotpath_smoke.compare_hotpath_baseline(
-        payload,
-        _report({"price_slice": 1.0}),
-        tolerance_pct=50.0,
-    )
+    comparison = hotpath_smoke.compare_hotpath_baseline(payload, _report({"price_slice": 1.0}), tolerance_pct=50.0)
 
     assert comparison["ok"] is False
     assert comparison["status"] == "invalid_current"
@@ -186,11 +160,7 @@ def test_hotpath_smoke_allows_zero_process_cpu_diagnostic() -> None:
     payload = _report({"price_slice": 1.0})
     payload["cases"]["price_slice"]["batch_process_cpu_ms"] = [0.0]
 
-    comparison = hotpath_smoke.compare_hotpath_baseline(
-        payload,
-        payload,
-        tolerance_pct=50.0,
-    )
+    comparison = hotpath_smoke.compare_hotpath_baseline(payload, payload, tolerance_pct=50.0)
 
     assert comparison["ok"] is True
 
@@ -200,11 +170,7 @@ def test_hotpath_smoke_rejects_invalid_process_cpu_diagnostic(value: object) -> 
     payload = _report({"price_slice": 1.0})
     payload["cases"]["price_slice"]["batch_process_cpu_ms"] = [value]
 
-    comparison = hotpath_smoke.compare_hotpath_baseline(
-        payload,
-        _report({"price_slice": 1.0}),
-        tolerance_pct=50.0,
-    )
+    comparison = hotpath_smoke.compare_hotpath_baseline(payload, _report({"price_slice": 1.0}), tolerance_pct=50.0)
 
     assert comparison["ok"] is False
     assert comparison["status"] == "invalid_current"
@@ -216,11 +182,7 @@ def test_hotpath_smoke_rejects_inconsistent_batched_measurement(field: str) -> N
     payload = _report({"price_slice": 1.0})
     payload["cases"]["price_slice"][field] = [0]
 
-    comparison = hotpath_smoke.compare_hotpath_baseline(
-        payload,
-        _report({"price_slice": 1.0}),
-        tolerance_pct=50.0,
-    )
+    comparison = hotpath_smoke.compare_hotpath_baseline(payload, _report({"price_slice": 1.0}), tolerance_pct=50.0)
 
     assert comparison["ok"] is False
     assert comparison["status"] == "invalid_current"
@@ -229,9 +191,7 @@ def test_hotpath_smoke_rejects_inconsistent_batched_measurement(field: str) -> N
 
 def test_hotpath_smoke_rejects_non_positive_case_measurements() -> None:
     comparison = hotpath_smoke.compare_hotpath_baseline(
-        _report({"price_slice": 1.0}),
-        _report({"price_slice": 0.0}),
-        tolerance_pct=50.0,
+        _report({"price_slice": 1.0}), _report({"price_slice": 0.0}), tolerance_pct=50.0
     )
 
     assert comparison["ok"] is False
@@ -242,9 +202,7 @@ def test_hotpath_smoke_rejects_non_positive_case_measurements() -> None:
 @pytest.mark.parametrize("tolerance_pct", [-1.0, float("nan"), float("inf")])
 def test_hotpath_smoke_rejects_invalid_tolerance(tolerance_pct: float) -> None:
     comparison = hotpath_smoke.compare_hotpath_baseline(
-        _report({"price_slice": 1.0}),
-        _report({"price_slice": 1.0}),
-        tolerance_pct=tolerance_pct,
+        _report({"price_slice": 1.0}), _report({"price_slice": 1.0}), tolerance_pct=tolerance_pct
     )
 
     assert comparison["ok"] is False

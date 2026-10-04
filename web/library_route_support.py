@@ -8,11 +8,7 @@ from flask import Response, jsonify
 
 
 def library_json_response(
-    name: object,
-    *,
-    valid_name: Callable[[object], bool],
-    loader: Callable[[str], Any],
-    missing_error: str,
+    name: object, *, valid_name: Callable[[object], bool], loader: Callable[[str], Any], missing_error: str
 ):
     if not valid_name(name):
         return jsonify({"error": "invalid name"}), 400
@@ -22,20 +18,13 @@ def library_json_response(
     return jsonify(data)
 
 
-def library_export_response(
-    export_format: object,
-    *,
-    build_csv: Callable[[], str],
-    build_json: Callable[[], Any],
-):
+def library_export_response(export_format: object, *, build_csv: Callable[[], str], build_json: Callable[[], Any]):
     normalized = str(export_format or "json").strip().lower()
     if normalized == "csv":
         return Response(
             build_csv(),
             mimetype="text/csv; charset=utf-8",
-            headers={
-                "Content-Disposition": "attachment; filename=strategy_library_catalog.csv",
-            },
+            headers={"Content-Disposition": "attachment; filename=strategy_library_catalog.csv"},
         )
     if normalized == "json":
         return jsonify(build_json())
@@ -43,11 +32,7 @@ def library_export_response(
 
 
 def library_report_response(
-    name: object,
-    *,
-    valid_name: Callable[[object], bool],
-    loader: Callable[[str], str | None],
-    response_format: object,
+    name: object, *, valid_name: Callable[[object], bool], loader: Callable[[str], str | None], response_format: object
 ):
     if not valid_name(name):
         return jsonify({"error": "invalid name"}), 400
@@ -59,18 +44,12 @@ def library_report_response(
     return Response(
         content,
         mimetype="text/markdown; charset=utf-8",
-        headers={
-            "Content-Disposition": f"inline; filename={name}_strategy_report.md",
-        },
+        headers={"Content-Disposition": f"inline; filename={name}_strategy_report.md"},
     )
 
 
 def library_config_response(
-    name: object,
-    *,
-    valid_name: Callable[[object], bool],
-    library_root: Path,
-    redact: Callable[[str], str],
+    name: object, *, valid_name: Callable[[object], bool], library_root: Path, redact: Callable[[str], str]
 ):
     if not valid_name(name):
         return jsonify({"error": "invalid name"}), 400
@@ -83,9 +62,4 @@ def library_config_response(
         return jsonify({"error": "read error"}), 500
 
 
-__all__ = [
-    "library_config_response",
-    "library_export_response",
-    "library_json_response",
-    "library_report_response",
-]
+__all__ = ["library_config_response", "library_export_response", "library_json_response", "library_report_response"]

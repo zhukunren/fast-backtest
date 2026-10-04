@@ -1,4 +1,5 @@
 """Read-only derived columns and quote access over sealed panels."""
+
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -7,6 +8,7 @@ from types import MappingProxyType
 import numpy as np
 
 from core.exceptions import StrategyError
+
 from .panel_contracts import DecisionBatch, FeatureBatch, QuoteStore, SignalBatch
 from .panel_storage import PricePanel, _readonly
 
@@ -50,14 +52,10 @@ class ColumnStore:
             )
         for base in self._panel.columns.values():
             if np.shares_memory(array, base):
-                raise StrategyError(
-                    f"{owner} column {column!r} shares writable storage with a base column"
-                )
+                raise StrategyError(f"{owner} column {column!r} shares writable storage with a base column")
         for existing_name, existing in self._columns.items():
             if np.shares_memory(array, existing):
-                raise StrategyError(
-                    f"{owner} column {column!r} shares storage with {existing_name!r}"
-                )
+                raise StrategyError(f"{owner} column {column!r} shares storage with {existing_name!r}")
         sealed = _readonly(array)
         self._columns[column] = sealed
         return sealed
@@ -90,16 +88,14 @@ class ColumnStore:
         array = np.asarray(values)
         if array.ndim != 1 or len(array) != self._panel.row_count:
             raise StrategyError(
-                f"compute_signals {name} must have length {self._panel.row_count}; "
-                f"got shape={array.shape}"
+                f"compute_signals {name} must have length {self._panel.row_count}; got shape={array.shape}"
             )
         if array.dtype != np.dtype(bool):
             raise StrategyError(f"compute_signals {name} must use bool dtype")
         for base in self._panel.columns.values():
             if np.shares_memory(array, base):
-                raise StrategyError(
-                    f"compute_signals {name} shares storage with a base column"
-                )
+                raise StrategyError(f"compute_signals {name} shares storage with a base column")
         return _readonly(array)
+
 
 __all__ = ["ColumnStore", "QuoteStore"]

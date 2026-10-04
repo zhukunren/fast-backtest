@@ -2,9 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch
-from strategies.api import build_shared_panel_feature_graph
-
+from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, build_shared_panel_feature_graph
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -22,9 +20,7 @@ class Strategy(BaseStrategy):
     USE_SHARED_FEATURE_PLAN = True
 
     def compute_features(self, panel: PanelView) -> FeatureBatch:
-        return FeatureBatch(
-            columns={"score": np.ones(panel.row_count, dtype=np.float64)}
-        )
+        return FeatureBatch(columns={"score": np.ones(panel.row_count, dtype=np.float64)})
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         buy = np.zeros(panel.row_count, dtype=bool)
@@ -43,9 +39,6 @@ class Strategy(BaseStrategy):
 
 
 FEATURE_GRAPH = build_shared_panel_feature_graph(
-    Strategy,
-    graph_id="builtin.offline_smoke",
-    input_names=(),
-    output_names=("score",),
+    Strategy, graph_id="builtin.offline_smoke", input_names=(), output_names=("score",)
 )
 Strategy.FEATURE_GRAPH = FEATURE_GRAPH

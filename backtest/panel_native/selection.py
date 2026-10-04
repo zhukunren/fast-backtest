@@ -1,25 +1,24 @@
 """Signal-time finalization and deterministic TopN ranking."""
+
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable
 from concurrent.futures import Executor
-import math
 
 import numpy as np
 import pandas as pd
 
 from core.exceptions import DataValidationError
-from core.schema import normalize_sort_spec
-
 from core.panel_contracts import SelectionBatch
 from core.panel_native import ColumnStore, PanelView, PricePanel
-from .selection_helpers import (
-    buy_timing as _buy_timing,
-    coerce_aligned_flag as _coerce_aligned_flag,
-    normalized_timestamp as _normalized_timestamp,
-    readonly as _readonly,
-    select_date_rows as _select_date_rows,
-)
+from core.schema import normalize_sort_spec
+
+from .selection_helpers import buy_timing as _buy_timing
+from .selection_helpers import coerce_aligned_flag as _coerce_aligned_flag
+from .selection_helpers import normalized_timestamp as _normalized_timestamp
+from .selection_helpers import readonly as _readonly
+from .selection_helpers import select_date_rows as _select_date_rows
 
 
 def finalize_raw_signals(
@@ -61,14 +60,8 @@ def finalize_raw_signals(
     view = PanelView(panel, store)
     if bool(getattr(spec, "use_index_timing", False)):
         if "time_ok" not in view.column_names:
-            raise DataValidationError(
-                "panel-native index timing requires an aligned time_ok column"
-            )
-        buy &= _coerce_aligned_flag(
-            view.column("time_ok"),
-            name="time_ok",
-            row_count=row_count,
-        )
+            raise DataValidationError("panel-native index timing requires an aligned time_ok column")
+        buy &= _coerce_aligned_flag(view.column("time_ok"), name="time_ok", row_count=row_count)
     if additional_buy_mask is not None:
         mask = np.asarray(additional_buy_mask)
         if mask.dtype != np.dtype(bool) or mask.ndim != 1 or len(mask) != row_count:
@@ -84,20 +77,14 @@ def finalize_raw_signals(
     return (
         _readonly(buy, dtype=np.dtype(bool)),
         _readonly(sell, dtype=np.dtype(bool)),
-        {
-            "inside_window_rows": int(inside.sum()),
-            "terminal_buy_removed": terminal_removed,
-            "buy_timing": timing,
-        },
+        {"inside_window_rows": int(inside.sum()), "terminal_buy_removed": terminal_removed, "buy_timing": timing},
     )
 
 
 def _candidate_factor(cfg) -> float:
     value = float(getattr(getattr(cfg, "run", None), "topn_candidate_factor", 1.0) or 1.0)
     if not math.isfinite(value) or value < 1.0:
-        raise DataValidationError(
-            f"topn_candidate_factor={value!r} must be finite and >= 1.0"
-        )
+        raise DataValidationError(f"topn_candidate_factor={value!r} must be finite and >= 1.0")
     return value
 
 
@@ -128,41 +115,20 @@ def select_topn_rows(
         from .selection_parallel import select_date_results
 
         date_results = select_date_results(
-            panel,
-            view,
-            row_mask,
-            sort_spec,
-            candidate_n,
-            top_n,
-            executor=parallel_executor,
-            workers=parallel_workers,
+            panel, view, row_mask, sort_spec, candidate_n, top_n, executor=parallel_executor, workers=parallel_workers
         )
     else:
         date_results = [
-            _select_date_rows(
-                panel,
-                view,
-                row_mask,
-                sort_spec,
-                candidate_n,
-                top_n,
-                date_id,
-            )
+            _select_date_rows(panel, view, row_mask, sort_spec, candidate_n, top_n, date_id)
             for date_id in range(len(panel.index.date_offsets) - 1)
         ]
     candidates = [item[1] for item in date_results if len(item[1])]
     selected = [item[2] for item in date_results if len(item[2])]
     daily_counts = [item[3] for item in date_results if item[3] is not None]
     candidate_rows = (
-        np.concatenate(candidates).astype(np.int64, copy=False)
-        if candidates
-        else np.empty(0, dtype=np.int64)
+        np.concatenate(candidates).astype(np.int64, copy=False) if candidates else np.empty(0, dtype=np.int64)
     )
-    selected_rows = (
-        np.concatenate(selected).astype(np.int64, copy=False)
-        if selected
-        else np.empty(0, dtype=np.int64)
-    )
+    selected_rows = np.concatenate(selected).astype(np.int64, copy=False) if selected else np.empty(0, dtype=np.int64)
     return (
         _readonly(candidate_rows, dtype=np.dtype(np.int64)),
         _readonly(selected_rows, dtype=np.dtype(np.int64)),
@@ -194,17 +160,12 @@ def build_selection(
     additional_mask = board_keep_mask
     view = PanelView(panel, store)
     if additional_mask is None and bool(
-        getattr(spec, "use_board_timing", False)
-        or getattr(spec, "require_board_member", False)
+        getattr(spec, "use_board_timing", False) or getattr(spec, "require_board_member", False)
     ):
         if "board_time_ok" not in view.column_names:
-            raise DataValidationError(
-                "panel-native board filtering requires an aligned board_time_ok column"
-            )
+            raise DataValidationError("panel-native board filtering requires an aligned board_time_ok column")
         additional_mask = _coerce_aligned_flag(
-            view.column("board_time_ok"),
-            name="board_time_ok",
-            row_count=panel.row_count,
+            view.column("board_time_ok"), name="board_time_ok", row_count=panel.row_count
         )
     final_buy, final_sell, final_diagnostics = finalize_raw_signals(
         panel,
@@ -220,8 +181,7 @@ def build_selection(
     buy_rows = np.flatnonzero(final_buy).astype(np.int64, copy=False)
     if trade_days is not None:
         allowed_days = np.asarray(
-            [np.datetime64(pd.Timestamp(value).normalize(), "ns") for value in trade_days],
-            dtype="datetime64[ns]",
+            [np.datetime64(pd.Timestamp(value).normalize(), "ns") for value in trade_days], dtype="datetime64[ns]"
         )
         buy_rows = buy_rows[np.isin(panel.index.trade_dates[buy_rows], allowed_days)]
     candidate_rows, selected_rows, topn_diagnostics = select_topn_rows(
@@ -239,15 +199,8 @@ def build_selection(
         selected_rows=selected_rows,
         final_buy=final_buy,
         final_sell=final_sell,
-        diagnostics={
-            "finalization": final_diagnostics,
-            "topn": topn_diagnostics,
-        },
+        diagnostics={"finalization": final_diagnostics, "topn": topn_diagnostics},
     )
 
 
-__all__ = [
-    "build_selection",
-    "finalize_raw_signals",
-    "select_topn_rows",
-]
+__all__ = ["build_selection", "finalize_raw_signals", "select_topn_rows"]

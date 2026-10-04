@@ -1,33 +1,30 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-from contextlib import nullcontext
 from collections.abc import Sequence
+from contextlib import nullcontext
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from config import AppConfig, apply_config_overrides
 from backtest.artifacts import ArtifactPolicy, output_run_lock
 from backtest.orchestration import run_backtest
 from backtest.result import CurvePayload, RunResult
+from config import AppConfig, apply_config_overrides
 from core.logging import close_run_logger
 from strategies.spec import RiskControlSpec
 
-from .diagnostics_service import BacktestDiagnosticsService
 from .backtest_session_failures import record_unhandled_session_failure as _record_unhandled_session_failure_impl
+from .backtest_session_workflow import SessionWorkflowHooks
+from .backtest_session_workflow import run_backtest_session_impl as _run_backtest_session_workflow
+from .diagnostics_service import BacktestDiagnosticsService
 from .run_summary_service import RunSummaryService
 from .runtime import RuntimeContext
 from .runtime_bootstrap_service import RuntimeBootstrapService
 from .runtime_host import RuntimeHost, RuntimeResources
 from .runtime_request import ResourceRequest, RuntimeRequest
 from .runtime_service import get_runtime_host
-from .backtest_session_workflow import SessionWorkflowHooks, run_backtest_session_impl as _run_backtest_session_workflow
-from .session_metadata import (
-    read_session_meta_status,
-    write_completed_metadata_or_fail as write_completed_metadata,
-    write_failed_metadata,
-    write_running_metadata,
-)
+from .session_metadata import read_session_meta_status, write_failed_metadata, write_running_metadata
+from .session_metadata import write_completed_metadata_or_fail as write_completed_metadata
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,10 +35,7 @@ class BacktestSessionOutcome:
 
 
 def _outcome(
-    ctx: RuntimeContext,
-    *,
-    strategy: object | None = None,
-    result: RunResult | None = None,
+    ctx: RuntimeContext, *, strategy: object | None = None, result: RunResult | None = None
 ) -> BacktestSessionOutcome:
     return BacktestSessionOutcome(ctx=ctx, strategy=strategy, result=result)
 
@@ -53,31 +47,18 @@ def _session_output_lock(ctx: RuntimeContext):
         # Lightweight service tests may use a context stub without filesystem
         # paths. Production RuntimeContext instances always carry this root.
         return nullcontext()
-    return output_run_lock(
-        Path(output_root),
-        run_id=str(getattr(ctx, "run_id", "") or ""),
-        purpose="backtest_session",
-    )
+    return output_run_lock(Path(output_root), run_id=str(getattr(ctx, "run_id", "") or ""), purpose="backtest_session")
 
 
 def _write_session_running_metadata(ctx: RuntimeContext) -> dict[str, Any]:
-    return write_running_metadata(
-        ctx,
-        strategy_meta=ctx.strategy_spec,
-        risk_cfg=ctx.risk_cfg,
-    )
+    return write_running_metadata(ctx, strategy_meta=ctx.strategy_spec, risk_cfg=ctx.risk_cfg)
 
 
 def _make_running_meta_callback(ctx: RuntimeContext) -> Callable[[], dict[str, Any]]:
     return lambda: _write_session_running_metadata(ctx)
 
 
-def _bind_strategy_runtime_context(
-    ctx: RuntimeContext,
-    *,
-    spec,
-    risk_cfg,
-) -> Callable[[], dict[str, Any]]:
+def _bind_strategy_runtime_context(ctx: RuntimeContext, *, spec, risk_cfg) -> Callable[[], dict[str, Any]]:
     ctx.strategy_spec = spec
     ctx.risk_cfg = risk_cfg
     ensure_meta = _make_running_meta_callback(ctx)
@@ -86,18 +67,11 @@ def _bind_strategy_runtime_context(
 
 
 def _bind_runtime_universe(
-    ctx: RuntimeContext,
-    *,
-    stock_code_list: Sequence[str] | None,
-    fixed_rebalance: bool,
+    ctx: RuntimeContext, *, stock_code_list: Sequence[str] | None, fixed_rebalance: bool
 ) -> tuple[str, ...] | None:
     from .pit_session import bind_runtime_universe
 
-    return bind_runtime_universe(
-        ctx,
-        stock_code_list=stock_code_list,
-        fixed_rebalance=fixed_rebalance,
-    )
+    return bind_runtime_universe(ctx, stock_code_list=stock_code_list, fixed_rebalance=fixed_rebalance)
 
 
 def _emit_session_progress(ctx: RuntimeContext, *, stage: str, message: str) -> None:
@@ -111,12 +85,7 @@ def _emit_session_progress(ctx: RuntimeContext, *, stage: str, message: str) -> 
     ctx.raw_print(message)
 
 
-def _record_unhandled_session_failure(
-    ctx: RuntimeContext,
-    exc: Exception,
-    *,
-    stage: str,
-) -> None:
+def _record_unhandled_session_failure(ctx: RuntimeContext, exc: Exception, *, stage: str) -> None:
     _record_unhandled_session_failure_impl(
         ctx,
         exc,
@@ -143,17 +112,9 @@ def _disabled_risk_policy() -> RiskControlSpec:
 
 
 def _complete_successful_session(
-    ctx: RuntimeContext,
-    *,
-    strategy: object | None,
-    result: RunResult,
+    ctx: RuntimeContext, *, strategy: object | None, result: RunResult
 ) -> BacktestSessionOutcome:
-    meta = write_completed_metadata(
-        ctx,
-        result=result,
-        strategy_meta=ctx.strategy_spec,
-        risk_cfg=ctx.risk_cfg,
-    )
+    meta = write_completed_metadata(ctx, result=result, strategy_meta=ctx.strategy_spec, risk_cfg=ctx.risk_cfg)
     ctx.logger.info("run_complete run_id=%s duration=%.2f", ctx.run_id, meta["duration_sec"])
     event_logger = getattr(ctx, "event_logger", None)
     if event_logger is not None:
@@ -208,17 +169,10 @@ def _run_backtest_execution(
         event_logger = getattr(ctx, "event_logger", None)
         if event_logger is not None:
             event_logger.emit(
-                "run_failed",
-                stage=failure_stage,
-                status="failed",
-                error_type=type(exc).__name__,
-                error=str(exc),
+                "run_failed", stage=failure_stage, status="failed", error_type=type(exc).__name__, error=str(exc)
             )
         ctx.meta = write_failed_metadata(
-            ctx,
-            reason=f"{failure_stage}: {exc}",
-            strategy_meta=ctx.strategy_spec,
-            risk_cfg=ctx.risk_cfg,
+            ctx, reason=f"{failure_stage}: {exc}", strategy_meta=ctx.strategy_spec, risk_cfg=ctx.risk_cfg
         )
         ctx.warn_collector.emit_summary(ctx.raw_print)
         raise
@@ -294,25 +248,14 @@ def run_backtest_session(
         raise ValueError("runtime_host owns execution_cache; pass no external cache")
 
     request = runtime_request or RuntimeRequest.for_session(
-        cfg,
-        output_policy=artifact_policy,
-        resource_request=resource_request,
-        descriptor=prepared_strategy_descriptor,
+        cfg, output_policy=artifact_policy, resource_request=resource_request, descriptor=prepared_strategy_descriptor
     )
     # A request supplied by this API already has the caller's config object;
     # preserving that identity keeps the existing embedding/test seam intact.
     # An externally constructed RuntimeRequest remains authoritative and uses
     # its own frozen config copy.
-    session_cfg = (
-        cfg
-        if runtime_request is None
-        else (request.config if request.config is not None else cfg)
-    )
-    session_artifact_policy = (
-        request.output_policy
-        if request.output_policy is not None
-        else artifact_policy
-    )
+    session_cfg = cfg if runtime_request is None else (request.config if request.config is not None else cfg)
+    session_artifact_policy = request.output_policy if request.output_policy is not None else artifact_policy
 
     def _host_runner(resources: RuntimeResources) -> BacktestSessionOutcome:
         descriptor = prepared_strategy_descriptor or request.descriptor
@@ -373,6 +316,7 @@ def run_backtest_session_with_overrides(
         runtime_request=runtime_request,
         resource_request=resource_request,
     )
+
 
 __all__ = [
     "BacktestSessionOutcome",

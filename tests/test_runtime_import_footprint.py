@@ -1,24 +1,14 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
-
 ROOT = Path(__file__).resolve().parents[1]
-RUNTIME_ROOTS = {
-    "app",
-    "backtest",
-    "config",
-    "core",
-    "data",
-    "runtime_lifecycle",
-    "strategies",
-    "trading",
-}
+RUNTIME_ROOTS = {"app", "backtest", "config", "core", "data", "runtime_lifecycle", "strategies", "trading"}
 OPTIONAL_MODULES = {
     "backtest.broker",
     "backtest.broker.engine",
@@ -111,17 +101,10 @@ for name, module in tuple(sys.modules.items()):
 print('RUNTIME_IMPORTS=' + json.dumps(sorted(modules)))
 """
     completed = subprocess.run(
-        [sys.executable, "-c", script],
-        cwd=str(ROOT),
-        capture_output=True,
-        text=True,
-        check=True,
+        [sys.executable, "-c", script], cwd=str(ROOT), capture_output=True, text=True, check=True
     )
     prefix = "RUNTIME_IMPORTS="
-    payload = next(
-        (line[len(prefix) :] for line in completed.stdout.splitlines() if line.startswith(prefix)),
-        None,
-    )
+    payload = next((line[len(prefix) :] for line in completed.stdout.splitlines() if line.startswith(prefix)), None)
     if payload is None:
         raise AssertionError(f"runtime import probe produced no payload: {completed.stdout!r}")
     return set(json.loads(payload))

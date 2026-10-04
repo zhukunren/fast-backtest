@@ -6,6 +6,7 @@ view is sealed as contiguous ``.npy`` arrays, its positional indexes are
 stored alongside the data, and later requests map those arrays without
 decoding or sorting the Parquet input again.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -22,15 +23,11 @@ import numpy as np
 import pandas as pd
 
 from core.exceptions import DataValidationError
-from core.panel_identity import (
-    DataIdentityError,
-    canonical_manifest_hash,
-    validate_manifest_identity_contract,
-)
+from core.invariants import PANEL_SORTED_ATTR
+from core.panel_identity import DataIdentityError, canonical_manifest_hash, validate_manifest_identity_contract
 from core.panel_native import PricePanel
 from core.panel_snapshot import PanelSnapshotError, resolve_panel_snapshot
 from core.research_identity import stable_hash
-from core.invariants import PANEL_SORTED_ATTR
 
 HOT_PANEL_PROTOCOL_VERSION = 1
 HOT_PANEL_ARTIFACT_TYPE = "panel_hot_snapshot"
@@ -143,9 +140,7 @@ class PanelHotLease:
 
 
 def _json_bytes(payload: Mapping[str, Any]) -> bytes:
-    return (json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n").encode(
-        "utf-8"
-    )
+    return (json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
 
 def _write_json_atomic(path: Path, payload: Mapping[str, Any]) -> None:
@@ -365,9 +360,7 @@ def _verify_source_content(panel_path: Path, source: Mapping[str, Any]) -> None:
         raise PanelHotStoreError("source panel has no content identity")
     actual = _source_content_hash(panel_path)
     if actual != declared:
-        raise PanelHotStoreError(
-            f"source panel content hash mismatch: expected={declared} actual={actual}"
-        )
+        raise PanelHotStoreError(f"source panel content hash mismatch: expected={declared} actual={actual}")
 
 
 def _requested_columns(columns: Any) -> list[str]:
@@ -435,9 +428,7 @@ def _as_storage_array(name: str, values: Any) -> np.ndarray:
             width = max((len(value) for value in text.tolist()), default=1)
             array = np.asarray(text, dtype=f"<U{max(width, 1)}")
         else:
-            raise PanelHotStoreError(
-                f"panel column {name!r} has object dtype and cannot be memory mapped"
-            )
+            raise PanelHotStoreError(f"panel column {name!r} has object dtype and cannot be memory mapped")
     if array.dtype.kind not in {"b", "i", "u", "f", "c", "m", "M", "S", "U"}:
         raise PanelHotStoreError(f"panel column {name!r} has unsupported dtype {array.dtype}")
     return np.ascontiguousarray(array)

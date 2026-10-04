@@ -1,10 +1,13 @@
 """Typed buy preparation and fill submission for the direct broker engine."""
+
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
 import numpy as np
 import pandas as pd
+
+from trading.lot_rules import normalize_buy_qty
 
 from ..constraints import check_execution_quote, max_trade_qty
 from .engine import _finite_positive_price
@@ -22,7 +25,6 @@ from .execution_contracts import (
 )
 from .plan import EntryRetryIntent, TradePlan
 from .portfolio_allocator import allocate_code_weights
-from trading.lot_rules import normalize_buy_qty
 
 
 class BrokerEntryExecutor:
@@ -31,12 +33,7 @@ class BrokerEntryExecutor:
     def __init__(self, state: BrokerExecutionState) -> None:
         self.state = state
 
-    def plans_for_phase(
-        self,
-        *,
-        date: pd.Timestamp,
-        phase: str,
-    ) -> list[TradePlan | EntryRetryIntent]:
+    def plans_for_phase(self, *, date: pd.Timestamp, phase: str) -> list[TradePlan | EntryRetryIntent]:
         state = self.state
         plans: list[TradePlan | EntryRetryIntent] = [
             *state.entries_by_date.get(date, ()),
@@ -45,10 +42,7 @@ class BrokerEntryExecutor:
         plans.sort(key=lambda item: (int(item.priority), item.stock_code))
         return plans_for_phase(plans, price_attr="entry_price_type", phase=phase)
 
-    def _build_entry_scores(
-        self,
-        entries: Sequence[TradePlan | EntryRetryIntent],
-    ) -> np.ndarray | None:
+    def _build_entry_scores(self, entries: Sequence[TradePlan | EntryRetryIntent]) -> np.ndarray | None:
         state = self.state
         if not state.score_col or state.score_values is None:
             return None
@@ -60,12 +54,7 @@ class BrokerEntryExecutor:
             return None
         return converted.to_numpy(dtype=np.float64, copy=False)
 
-    def prepare_entry_context(
-        self,
-        plan: TradePlan | EntryRetryIntent,
-        *,
-        date_np: np.datetime64,
-    ) -> EntryPreparation:
+    def prepare_entry_context(self, plan: TradePlan | EntryRetryIntent, *, date_np: np.datetime64) -> EntryPreparation:
         state = self.state
         meta = state.price_meta.get(plan.stock_code)
         if meta is None:
@@ -90,12 +79,7 @@ class BrokerEntryExecutor:
         return EntryPreparation(row, price, None if allowed else reason)
 
     def prepare_entry_quantity(
-        self,
-        plan: TradePlan | EntryRetryIntent,
-        *,
-        row: PriceRow,
-        price: float,
-        budget: float,
+        self, plan: TradePlan | EntryRetryIntent, *, row: PriceRow, price: float, budget: float
     ) -> QuantityPreparation:
         state = self.state
         valid_price = _finite_positive_price(price)
@@ -105,11 +89,7 @@ class BrokerEntryExecutor:
             return QuantityPreparation(0, "qty<=0")
         if valid_price is None or not np.isfinite(valid_budget) or valid_budget <= 0:
             return QuantityPreparation(0, "qty<=0")
-        requested_qty = normalize_buy_qty(
-            plan.stock_code,
-            int(valid_budget // valid_price),
-            lot_size=state.lot_size,
-        )
+        requested_qty = normalize_buy_qty(plan.stock_code, int(valid_budget // valid_price), lot_size=state.lot_size)
         if requested_qty <= 0:
             return QuantityPreparation(0, "below_lot_size")
         qty = requested_qty
@@ -124,10 +104,7 @@ class BrokerEntryExecutor:
             )
             qty = min(qty, max_qty) if max_qty > 0 else 0
         if qty <= 0:
-            return QuantityPreparation(
-                0,
-                "volume_limit" if constraints.enable_volume_limit else "qty<=0",
-            )
+            return QuantityPreparation(0, "volume_limit" if constraints.enable_volume_limit else "qty<=0")
         return QuantityPreparation(qty, None)
 
     @staticmethod
@@ -155,21 +132,11 @@ class BrokerEntryExecutor:
         state = self.state
         broker = state.broker
         scores_today = self._build_entry_scores(entries)
-        positions_left = (
-            state.max_positions - len(broker.positions)
-            if state.max_positions > 0
-            else None
-        )
+        positions_left = state.max_positions - len(broker.positions) if state.max_positions > 0 else None
         if positions_left is not None and positions_left <= 0:
             return
-        remaining_target = max(
-            equity_for_budget * state.max_gross_exposure - invested_value,
-            0.0,
-        )
-        cash_reserve = max(
-            float(broker.cash) * float(state.cfg.portfolio.cash_buffer_pct),
-            0.0,
-        )
+        remaining_target = max(equity_for_budget * state.max_gross_exposure - invested_value, 0.0)
+        cash_reserve = max(float(broker.cash) * float(state.cfg.portfolio.cash_buffer_pct), 0.0)
         available_cash = max(float(broker.cash) - cash_reserve, 0.0)
         remaining_buy_budget = min(available_cash, remaining_target)
         for entry_idx, plan in enumerate(entries):
@@ -187,17 +154,11 @@ class BrokerEntryExecutor:
                     reason="already_holding",
                 )
                 continue
-            positions_left = (
-                state.max_positions - len(broker.positions)
-                if state.max_positions > 0
-                else None
-            )
+            positions_left = state.max_positions - len(broker.positions) if state.max_positions > 0 else None
             if (positions_left is not None and positions_left <= 0) or remaining_buy_budget <= 0:
                 break
             remaining_entries = entries[entry_idx:]
-            slots_for_weights = (
-                positions_left if positions_left is not None else len(remaining_entries)
-            )
+            slots_for_weights = positions_left if positions_left is not None else len(remaining_entries)
             remaining_scores = scores_today[entry_idx:] if scores_today is not None else None
             weights = allocate_code_weights(
                 (item.stock_code for item in remaining_entries),
@@ -231,19 +192,11 @@ class BrokerEntryExecutor:
                     or preparation.price
                 )
                 existing_value = float(position.qty) * float(ref_price)
-            remaining_allowance = max(
-                equity_for_budget * state.max_single_position_pct - existing_value,
-                0.0,
-            )
+            remaining_allowance = max(equity_for_budget * state.max_single_position_pct - existing_value, 0.0)
             budget = min(budget, remaining_allowance)
             if budget <= 0:
                 continue
-            quantity = self.prepare_entry_quantity(
-                plan,
-                row=preparation.row,
-                price=preparation.price,
-                budget=budget,
-            )
+            quantity = self.prepare_entry_quantity(plan, row=preparation.row, price=preparation.price, budget=budget)
             if quantity.qty <= 0:
                 record_skipped_execution(
                     state,
@@ -265,10 +218,7 @@ class BrokerEntryExecutor:
             )
             if fill is not None:
                 state.filled_entry_cycles.add(cycle_signal_row)
-                remaining_buy_budget = max(
-                    remaining_buy_budget - max(cash_before - float(broker.cash), 0.0),
-                    0.0,
-                )
+                remaining_buy_budget = max(remaining_buy_budget - max(cash_before - float(broker.cash), 0.0), 0.0)
 
 
 __all__ = ["BrokerEntryExecutor"]

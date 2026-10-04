@@ -40,15 +40,8 @@ full_quality_gate = _load_tool("full_quality_gate")
 
 
 def test_full_quality_gate_separates_required_and_additional_steps() -> None:
-    required = full_quality_gate.run_full_quality_gate(
-        profile="ci",
-        dry_run=True,
-    )
-    additional = full_quality_gate.run_full_quality_gate(
-        profile="ci",
-        gate_set="additional",
-        dry_run=True,
-    )
+    required = full_quality_gate.run_full_quality_gate(profile="ci", dry_run=True)
+    additional = full_quality_gate.run_full_quality_gate(profile="ci", gate_set="additional", dry_run=True)
     required_names = [step["name"] for step in required["steps"]]
     additional_names = [step["name"] for step in additional["steps"]]
 
@@ -62,10 +55,7 @@ def test_full_quality_gate_separates_required_and_additional_steps() -> None:
 
 
 def test_full_quality_gate_quick_collects_complete_web_suite() -> None:
-    payload = full_quality_gate.run_full_quality_gate(
-        profile="quick",
-        dry_run=True,
-    )
+    payload = full_quality_gate.run_full_quality_gate(profile="quick", dry_run=True)
     web_step = next(step for step in payload["steps"] if step["name"] == "web_backend_regressions")
 
     assert web_step["command"][-2:] == ["web/tests", "-q"]
@@ -82,14 +72,7 @@ def test_full_quality_gate_worktree_hash_disables_git_textconv(monkeypatch) -> N
 
     quality_gate_runtime._dirty_worktree_sha256()
 
-    assert calls[0] == (
-        "diff",
-        "--binary",
-        "--no-ext-diff",
-        "--no-textconv",
-        "HEAD",
-        "--",
-    )
+    assert calls[0] == ("diff", "--binary", "--no-ext-diff", "--no-textconv", "HEAD", "--")
 
 
 def test_full_quality_gate_records_identity_duration_and_test_summary(monkeypatch) -> None:
@@ -188,20 +171,11 @@ def test_full_quality_gate_fails_when_worktree_changes_during_run(monkeypatch) -
     assert stability["summary"]["end_worktree_sha256"] == "worktree-b"
 
 
-@pytest.mark.parametrize(
-    "executable",
-    (r"C:\runtime\pypy3.exe", "/opt/runtime/custom-interpreter"),
-)
-def test_portable_command_replaces_current_python_with_nonstandard_basename(
-    executable: str,
-    monkeypatch,
-) -> None:
+@pytest.mark.parametrize("executable", (r"C:\runtime\pypy3.exe", "/opt/runtime/custom-interpreter"))
+def test_portable_command_replaces_current_python_with_nonstandard_basename(executable: str, monkeypatch) -> None:
     monkeypatch.setattr(quality_gate_runtime.sys, "executable", executable)
 
-    command = quality_gate_runtime.portable_command(
-        (executable, "-m", "pytest"),
-        python_token=PYTHON_TOKEN,
-    )
+    command = quality_gate_runtime.portable_command((executable, "-m", "pytest"), python_token=PYTHON_TOKEN)
 
     assert command == [PYTHON_TOKEN, "-m", "pytest"]
 
@@ -232,10 +206,7 @@ def test_full_quality_gate_summary_extracts_coverage_and_multiple_pytest_states(
         "2 failed, 1373 passed, 4 skipped in 10.0s\nTOTAL 100 20 80%\n"
     )
 
-    assert summary == {
-        "pytest": {"failed": 2, "passed": 1373, "skipped": 4},
-        "coverage_percent": 80.0,
-    }
+    assert summary == {"pytest": {"failed": 2, "passed": 1373, "skipped": 4}, "coverage_percent": 80.0}
 
 
 def test_full_quality_gate_summary_extracts_grouped_raw_coverage_counts() -> None:
@@ -295,22 +266,19 @@ def test_full_quality_gate_emits_non_console_characters_safely(capsys) -> None:
 
 
 def test_full_quality_gate_uses_platform_npm_shim() -> None:
-    payload = full_quality_gate.run_full_quality_gate(
-        profile="quick",
-        dry_run=True,
-        include_web_build=True,
-    )
+    payload = full_quality_gate.run_full_quality_gate(profile="quick", dry_run=True, include_web_build=True)
     test_step = next(step for step in payload["steps"] if step["name"] == "web_frontend_unit_tests")
-    dependency_step = next(
-        step for step in payload["steps"] if step["name"] == "web_frontend_dependency_audit"
-    )
-    all_source_step = next(
-        step for step in payload["steps"] if step["name"] == "web_frontend_all_source_coverage"
-    )
+    format_step = next(step for step in payload["steps"] if step["name"] == "web_frontend_format")
+    python_format_step = next(step for step in payload["steps"] if step["name"] == "active_source_format")
+    dependency_step = next(step for step in payload["steps"] if step["name"] == "web_frontend_dependency_audit")
+    all_source_step = next(step for step in payload["steps"] if step["name"] == "web_frontend_all_source_coverage")
     web_step = next(step for step in payload["steps"] if step["name"] == "web_frontend_build")
     bundle_step = next(step for step in payload["steps"] if step["name"] == "web_frontend_bundle_audit")
     expected = "npm.cmd" if full_quality_gate.os.name == "nt" else "npm"
 
+    assert format_step["command"] == [expected, "run", "format:check"]
+    assert format_step["cwd"] == "web/frontend"
+    assert python_format_step["command"][1:5] == ["-m", "ruff", "format", "--check"]
     assert test_step["command"] == [expected, "run", "test:unit"]
     assert test_step["cwd"] == "web/frontend"
     assert all_source_step["command"] == [expected, "run", "test:coverage:all"]
@@ -318,11 +286,9 @@ def test_full_quality_gate_uses_platform_npm_shim() -> None:
     assert web_step["command"] == [expected, "run", "build"]
     assert web_step["cwd"] == "web/frontend"
     names = [step["name"] for step in payload["steps"]]
-    assert dependency_step["command"][1:3] == [
-        "tools/audit_frontend_dependencies.py",
-        "--json-out",
-    ]
+    assert dependency_step["command"][1:3] == ["tools/audit_frontend_dependencies.py", "--json-out"]
     assert names.index("web_frontend_dependency_audit") < names.index("web_frontend_unit_tests")
+    assert names.index("web_frontend_format") < names.index("web_frontend_unit_tests")
     assert names.index("web_frontend_unit_tests") < names.index("web_frontend_all_source_coverage")
     assert names.index("web_frontend_all_source_coverage") < names.index("web_frontend_build")
     assert names.index("web_frontend_build") < names.index("web_frontend_bundle_audit")
@@ -350,10 +316,7 @@ def test_full_quality_gate_reports_missing_executable(monkeypatch) -> None:
 
 
 def test_full_quality_gate_dry_run_serializes_portable_python_and_temp_paths() -> None:
-    payload = full_quality_gate.run_full_quality_gate(
-        profile="ci",
-        dry_run=True,
-    )
+    payload = full_quality_gate.run_full_quality_gate(profile="ci", dry_run=True)
     python_token = payload["identity"]["python"]["executable"]
     commands = [step["command"] for step in payload["steps"]]
 
@@ -371,6 +334,7 @@ def test_full_ci_installs_dev_tools_and_runs_scoped_static_checks() -> None:
 
     assert 'python -m pip install --no-build-isolation -e ".[dev]" -c constraints-ci.txt' in workflow
     assert "python -m ruff check" in workflow
+    assert "python -m ruff format --check" in workflow
     assert "strategy_library" in workflow
     assert "npm ci" in workflow
     assert "--gate-set required" in workflow
@@ -385,9 +349,7 @@ def test_full_ci_installs_dev_tools_and_runs_scoped_static_checks() -> None:
 
 
 def test_additional_gates_are_decoupled_from_product_push_and_pr_ci() -> None:
-    workflow = (
-        ROOT / ".github" / "workflows" / "additional-quality-gates.yml"
-    ).read_text(encoding="utf-8")
+    workflow = (ROOT / ".github" / "workflows" / "additional-quality-gates.yml").read_text(encoding="utf-8")
 
     assert "schedule:" in workflow
     assert "workflow_dispatch:" in workflow
@@ -412,9 +374,7 @@ def test_frontend_all_source_coverage_gate_is_fail_closed() -> None:
     package = json.loads((ROOT / "web" / "frontend" / "package.json").read_text(encoding="utf-8"))
     config = (ROOT / "web" / "frontend" / "vitest.all.config.ts").read_text(encoding="utf-8")
 
-    assert package["scripts"]["test:coverage:all"] == (
-        "vitest run --config vitest.all.config.ts --coverage"
-    )
+    assert package["scripts"]["test:coverage:all"] == ("vitest run --config vitest.all.config.ts --coverage")
     assert "include: ['src/**/*.{ts,vue}']" in config
     assert "statements: 70" in config
     assert "branches: 60" in config
@@ -450,19 +410,12 @@ def test_workflow_actions_are_immutable_and_token_permissions_are_minimal() -> N
         assert action_lines, path
         for line in action_lines:
             ref = line.split("@", 1)[1].split()[0]
-            assert len(ref) == 40 and all(char in "0123456789abcdef" for char in ref), (
-                path,
-                line,
-            )
-        assert workflow.count("persist-credentials: false") == workflow.count(
-            "uses: actions/checkout@"
-        ), path
+            assert len(ref) == 40 and all(char in "0123456789abcdef" for char in ref), (path, line)
+        assert workflow.count("persist-credentials: false") == workflow.count("uses: actions/checkout@"), path
 
 
 def test_full_public_workflow_validates_the_complete_workspace() -> None:
-    workflow = (ROOT / ".github" / "workflows" / "full-public-ci.yml").read_text(
-        encoding="utf-8"
-    )
+    workflow = (ROOT / ".github" / "workflows" / "full-public-ci.yml").read_text(encoding="utf-8")
 
     assert "python tools/audit_full_public_surface.py" in workflow
     assert "python tools/smoke_full_public_repo.py" in workflow

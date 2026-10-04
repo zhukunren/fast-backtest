@@ -6,8 +6,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from backtest.netvalue.cash_quotes import build_cash_quote_resolver
 from backtest.netvalue.cash_execution import build_last_valid_mark_prices, last_valid_mark_price
+from backtest.netvalue.cash_quotes import build_cash_quote_resolver
 from backtest.netvalue.positions import (
     add_position_and_returns,
     add_position_and_returns_close,
@@ -18,7 +18,6 @@ from config import get_config
 from core.execution_policy import ExecutionPolicy, get_execution_policy
 from tests_support import temporary_env
 from tests_support.panel_native_fixtures import make_quote_store
-
 
 pytestmark = pytest.mark.unit
 
@@ -107,9 +106,7 @@ def test_slot_invalid_window_close_marks_to_last_valid_price_without_forced_sale
         policy = get_execution_policy(cfg)
         result = build_position_and_returns_cash_result(
             _cash_frame(
-                opens=[10.0, 10.0, 12.0, 13.0],
-                closes=[10.0, 10.0, 12.0, invalid_close],
-                directions=["buy", "", "", ""],
+                opens=[10.0, 10.0, 12.0, 13.0], closes=[10.0, 10.0, 12.0, invalid_close], directions=["buy", "", "", ""]
             ),
             initial_capital=100.0,
             execution_policy=policy,
@@ -133,11 +130,7 @@ def test_slot_invalid_buy_price_never_creates_a_fill(invalid_open: float) -> Non
         cfg = get_config()
         policy = get_execution_policy(cfg)
         result = build_position_and_returns_cash_result(
-            _cash_frame(
-                opens=[10.0, invalid_open, 12.0],
-                closes=[10.0, 11.0, 12.0],
-                directions=["buy", "", ""],
-            ),
+            _cash_frame(opens=[10.0, invalid_open, 12.0], closes=[10.0, 11.0, 12.0], directions=["buy", "", ""]),
             initial_capital=100.0,
             execution_policy=policy,
             cfg=cfg,
@@ -156,11 +149,7 @@ def test_slot_missing_first_close_does_not_mark_a_position_from_its_open() -> No
         cfg = get_config()
         policy = get_execution_policy(cfg)
         result = build_position_and_returns_cash_result(
-            _cash_frame(
-                opens=[10.0, 10.0, 12.0],
-                closes=[10.0, np.nan, 12.0],
-                directions=["buy", "", ""],
-            ),
+            _cash_frame(opens=[10.0, 10.0, 12.0], closes=[10.0, np.nan, 12.0], directions=["buy", "", ""]),
             initial_capital=100.0,
             execution_policy=policy,
             cfg=cfg,
@@ -181,25 +170,13 @@ def test_first_valid_open_seeds_marks_when_no_close_is_available() -> None:
 
 
 def test_slot_and_legacy_keep_a_finite_mark_after_next_open_buy_without_close() -> None:
-    frame = _cash_frame(
-        opens=[10.0, 11.0],
-        closes=[np.nan, np.nan],
-        directions=["buy", ""],
-    )
-    policy = ExecutionPolicy(
-        buy_timing="next_open",
-        sell_timing="next_open",
-        shift_t1_sell=False,
-        allow_intraday=False,
-    )
+    frame = _cash_frame(opens=[10.0, 11.0], closes=[np.nan, np.nan], directions=["buy", ""])
+    policy = ExecutionPolicy(buy_timing="next_open", sell_timing="next_open", shift_t1_sell=False, allow_intraday=False)
 
     with _with_env(PORTFOLIO_ENGINE="slot"):
         cfg = get_config()
         slot_out = build_position_and_returns_cash_result(
-            frame,
-            initial_capital=100.0,
-            execution_policy=policy,
-            cfg=cfg,
+            frame, initial_capital=100.0, execution_policy=policy, cfg=cfg
         ).frame
         legacy_out = add_position_and_returns(frame, execution_policy=policy, cfg=cfg)
 
@@ -211,20 +188,11 @@ def test_slot_and_legacy_keep_a_finite_mark_after_next_open_buy_without_close() 
 
 
 def test_cash_accounting_publishes_its_valuation_mark_for_shadow_ledgers() -> None:
-    policy = ExecutionPolicy(
-        buy_timing="next_open",
-        sell_timing="next_open",
-        shift_t1_sell=False,
-        allow_intraday=False,
-    )
+    policy = ExecutionPolicy(buy_timing="next_open", sell_timing="next_open", shift_t1_sell=False, allow_intraday=False)
     with _with_env(PORTFOLIO_ENGINE="slot"):
         cfg = get_config()
         out = build_position_and_returns_cash_result(
-            _cash_frame(
-                opens=[10.0, 20.0],
-                closes=[10.0, np.nan],
-                directions=["buy", ""],
-            ),
+            _cash_frame(opens=[10.0, 20.0], closes=[10.0, np.nan], directions=["buy", ""]),
             initial_capital=100.0,
             execution_policy=policy,
             cfg=cfg,
@@ -239,18 +207,9 @@ def test_slot_cash_prefers_frame_pre_close_on_adjustment_day() -> None:
     with _with_env(TC_LIMIT_ENABLE="1"):
         cfg = get_config()
         policy = get_execution_policy(cfg)
-        frame = _cash_frame(
-            opens=[20.0, 11.0, 10.0],
-            closes=[20.0, 11.0, 10.0],
-            directions=["buy", "", ""],
-        )
+        frame = _cash_frame(opens=[20.0, 11.0, 10.0], closes=[20.0, 11.0, 10.0], directions=["buy", "", ""])
         frame["pre_close"] = [float("nan"), 10.0, 11.0]
-        result = build_position_and_returns_cash_result(
-            frame,
-            initial_capital=100.0,
-            execution_policy=policy,
-            cfg=cfg,
-        )
+        result = build_position_and_returns_cash_result(frame, initial_capital=100.0, execution_policy=policy, cfg=cfg)
 
     assert result.fills_df.empty
     assert result.orders_df["status"].tolist() == ["skipped"]
@@ -261,16 +220,8 @@ def test_slot_cash_resolver_pre_close_overrides_scheduled_adjustment_day_quote()
     with _with_env(TC_LIMIT_ENABLE="1"):
         cfg = get_config()
         policy = get_execution_policy(cfg)
-        frame = _cash_frame(
-            opens=[20.0, 20.0, 10.0],
-            closes=[20.0, 20.0, 10.0],
-            directions=["buy", "", ""],
-        )
-        held_quotes = _cash_frame(
-            opens=[20.0, 11.0, 10.0],
-            closes=[20.0, 11.0, 10.0],
-            directions=["buy", "", ""],
-        )
+        frame = _cash_frame(opens=[20.0, 20.0, 10.0], closes=[20.0, 20.0, 10.0], directions=["buy", "", ""])
+        held_quotes = _cash_frame(opens=[20.0, 11.0, 10.0], closes=[20.0, 11.0, 10.0], directions=["buy", "", ""])
         held_quotes["pre_close"] = [float("nan"), 10.0, 11.0]
         result = build_position_and_returns_cash_result(
             frame,
@@ -287,12 +238,7 @@ def test_slot_cash_resolver_pre_close_overrides_scheduled_adjustment_day_quote()
 
 @pytest.mark.parametrize("invalid_open", [0.0, -1.0, np.nan], ids=["zero", "negative", "nan"])
 def test_legacy_next_open_exit_waits_for_valid_open(invalid_open: float) -> None:
-    policy = ExecutionPolicy(
-        buy_timing="next_open",
-        sell_timing="next_open",
-        shift_t1_sell=False,
-        allow_intraday=False,
-    )
+    policy = ExecutionPolicy(buy_timing="next_open", sell_timing="next_open", shift_t1_sell=False, allow_intraday=False)
     with _with_env(PORTFOLIO_ENGINE="legacy"):
         cfg = get_config()
         frame = pd.DataFrame(
@@ -315,10 +261,7 @@ def test_legacy_next_open_exit_waits_for_valid_open(invalid_open: float) -> None
 @pytest.mark.parametrize("invalid_close", [0.0, -1.0, np.nan], ids=["zero", "negative", "nan"])
 def test_legacy_signal_close_invalid_exit_retries_at_next_open_and_jit_matches(invalid_close: float) -> None:
     policy = ExecutionPolicy(
-        buy_timing="next_open",
-        sell_timing="signal_close",
-        shift_t1_sell=False,
-        allow_intraday=False,
+        buy_timing="next_open", sell_timing="signal_close", shift_t1_sell=False, allow_intraday=False
     )
     with _with_env(PORTFOLIO_ENGINE="legacy"):
         cfg = get_config()
@@ -330,12 +273,7 @@ def test_legacy_signal_close_invalid_exit_retries_at_next_open_and_jit_matches(i
                 "direction": ["buy", "", "sell", ""],
             }
         )
-        out = add_position_and_returns_close(
-            frame,
-            execution_policy=policy,
-            apply_costs=False,
-            cfg=cfg,
-        )
+        out = add_position_and_returns_close(frame, execution_policy=policy, apply_costs=False, cfg=cfg)
         try:
             jit_out = add_position_and_returns_close_jit(frame)
         except Exception as exc:  # pragma: no cover - depends on optional numba

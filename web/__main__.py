@@ -10,5 +10,6 @@ def _load_web_server_main() -> Callable[[], None]:
 
     return main
 
+
 if __name__ == "__main__":
     _load_web_server_main()()

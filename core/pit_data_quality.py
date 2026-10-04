@@ -1,4 +1,5 @@
 """Data-quality audit for bitemporal point-in-time datasets."""
+
 from __future__ import annotations
 
 from typing import Iterable
@@ -7,13 +8,7 @@ import pandas as pd
 
 from core.constants import COL_STOCK_CODE
 
-from .data_quality import (
-    DataQualityIssue,
-    DataQualityReport,
-    _add_issue,
-    _parse_date_series,
-    _safe_sample,
-)
+from .data_quality import DataQualityIssue, DataQualityReport, _add_issue, _parse_date_series, _safe_sample
 
 
 def check_pit_dataset_frame(
@@ -80,9 +75,7 @@ def check_pit_dataset_frame(
         (available_at_col, available_at, False),
     ):
         raw = work[column]
-        raw_missing = raw.isna() | raw.astype(str).str.strip().str.casefold().isin(
-            {"", "nat", "none", "null", "nan"}
-        )
+        raw_missing = raw.isna() | raw.astype(str).str.strip().str.casefold().isin({"", "nat", "none", "null", "nan"})
         invalid = parsed.isna() & ~raw_missing
         if invalid.any():
             _add_issue(
@@ -126,7 +119,9 @@ def check_pit_dataset_frame(
             code="duplicate_pit_key",
             message="PIT dataset contains duplicate normalized bitemporal keys",
             count=int(duplicate_mask.sum()),
-            sample=_safe_sample(work.loc[duplicate_mask], [*keys, effective_from_col, effective_to_col, available_at_col]),
+            sample=_safe_sample(
+                work.loc[duplicate_mask], [*keys, effective_from_col, effective_to_col, available_at_col]
+            ),
         )
 
     if trade_date_col:

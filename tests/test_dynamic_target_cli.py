@@ -11,7 +11,6 @@ from backtest.artifacts import resolve_current_generation
 from tools.agent_strategy_backtest import main as agent_backtest_main
 from tools.agent_strategy_backtest import run_agent_strategy_backtest
 
-
 pytestmark = pytest.mark.integration
 
 
@@ -30,9 +29,7 @@ def _dynamic_overrides(*, run_mode: str = "curve") -> dict[str, object]:
     }
 
 
-def test_dynamic_target_weight_agent_run_publishes_target_and_actual_artifacts(
-    tmp_path: Path,
-) -> None:
+def test_dynamic_target_weight_agent_run_publishes_target_and_actual_artifacts(tmp_path: Path) -> None:
     output_dir = tmp_path / "dynamic_run"
     runtime_root = output_dir / "runtime"
     materialize_offline_smoke_data(runtime_root)
@@ -81,8 +78,7 @@ def test_dynamic_target_weight_agent_run_publishes_target_and_actual_artifacts(
 
 
 def test_dynamic_target_weight_worker_flag_runs_the_supported_curve_contract(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     output_dir = tmp_path / "dynamic_flag_run"
     runtime_root = output_dir / "runtime"
@@ -92,13 +88,19 @@ def test_dynamic_target_weight_worker_flag_runs_the_supported_curve_contract(
 
     rc = agent_backtest_main(
         [
-            "--module", "strategy_library.generated.target_weight_reference",
-            "--start-time", "20250102",
-            "--end-time", "20250331",
-            "--output-dir", str(output_dir),
-            "--panel-path", str(panel_path),
+            "--module",
+            "strategy_library.generated.target_weight_reference",
+            "--start-time",
+            "20250102",
+            "--end-time",
+            "20250331",
+            "--output-dir",
+            str(output_dir),
+            "--panel-path",
+            str(panel_path),
             "--target-weight-curve",
-            "--override", "portfolio.max_single_position_pct=0.3",
+            "--override",
+            "portfolio.max_single_position_pct=0.3",
         ]
     )
 
@@ -113,8 +115,7 @@ def test_dynamic_target_weight_worker_flag_runs_the_supported_curve_contract(
 
 
 def test_dynamic_target_weight_worker_assess_flag_uses_actual_ledger_assessment(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     output_dir = tmp_path / "dynamic_assess_run"
     runtime_root = output_dir / "runtime"
@@ -124,13 +125,19 @@ def test_dynamic_target_weight_worker_assess_flag_uses_actual_ledger_assessment(
 
     rc = agent_backtest_main(
         [
-            "--module", "strategy_library.generated.target_weight_reference",
-            "--start-time", "20250102",
-            "--end-time", "20250331",
-            "--output-dir", str(output_dir),
-            "--panel-path", str(panel_path),
+            "--module",
+            "strategy_library.generated.target_weight_reference",
+            "--start-time",
+            "20250102",
+            "--end-time",
+            "20250331",
+            "--output-dir",
+            str(output_dir),
+            "--panel-path",
+            str(panel_path),
             "--target-weight-assess",
-            "--override", "portfolio.max_single_position_pct=0.3",
+            "--override",
+            "portfolio.max_single_position_pct=0.3",
         ]
     )
 

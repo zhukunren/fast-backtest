@@ -1,4 +1,5 @@
 """Strategy-level research diagnostics and comparisons."""
+
 from __future__ import annotations
 
 from typing import Any
@@ -30,20 +31,12 @@ from web.library_curves import (
 )
 
 
-def compute_library_strategy_analysis(
-    name: str,
-    *,
-    snapshot: WebCacheSnapshot | None = None,
-) -> dict[str, Any] | None:
+def compute_library_strategy_analysis(name: str, *, snapshot: WebCacheSnapshot | None = None) -> dict[str, Any] | None:
     """基于本地缓存生成可复现的策略研究诊断，不依赖数据库。"""
     snapshot = snapshot or _resolve_library_cache_snapshot(name)
     if snapshot is None:
         return None
-    nv_data = get_library_net_value(
-        name,
-        snapshot=snapshot,
-        include_benchmark=False,
-    )
+    nv_data = get_library_net_value(name, snapshot=snapshot, include_benchmark=False)
     if not isinstance(nv_data, dict):
         return None
     points = _extract_net_value_points(nv_data)
@@ -80,15 +73,10 @@ def compute_library_strategy_analysis(
     quarterly_stats = _build_period_stats(points, period="quarter", limit=12)
     positive_months = sum(1 for item in monthly_stats if (item.get("return") or 0) > 0)
     positive_month_ratio = positive_months / len(monthly_stats) if monthly_stats else None
-    positive_day_ratio = (
-        sum(1 for value in daily_returns if value > 0) / len(daily_returns)
-        if daily_returns
-        else None
+    positive_day_ratio = sum(1 for value in daily_returns if value > 0) / len(daily_returns) if daily_returns else None
+    market_state = get_library_market_state(name, snapshot=snapshot) or _compute_market_state_from_nv_data(
+        nv_data, name=name
     )
-    market_state = get_library_market_state(
-        name,
-        snapshot=snapshot,
-    ) or _compute_market_state_from_nv_data(nv_data, name=name)
 
     ann_return = _coerce_finite_float(metrics.get("ann_return"))
     sharpe = _coerce_finite_float(metrics.get("sharpe"))
@@ -100,53 +88,32 @@ def compute_library_strategy_analysis(
     if warnings:
         diagnostics.append(
             _analysis_diagnostic(
-                "small_sample",
-                "样本偏少",
-                "warning",
-                "研究结论应以扩大回测区间或增加交易样本后再确认。",
+                "small_sample", "样本偏少", "warning", "研究结论应以扩大回测区间或增加交易样本后再确认。"
             )
         )
     if cum_return < 0:
         diagnostics.append(
             _analysis_diagnostic(
-                "negative_return",
-                "累计收益为负",
-                "danger",
-                "当前有效缓存区间内策略净值低于起始水平。",
+                "negative_return", "累计收益为负", "danger", "当前有效缓存区间内策略净值低于起始水平。"
             )
         )
     if abs(max_drawdown) >= 0.25:
         diagnostics.append(
             _analysis_diagnostic(
-                "high_drawdown",
-                "回撤偏高",
-                "danger",
-                "最大回撤超过 25%，需要复核仓位、止损或择时约束。",
+                "high_drawdown", "回撤偏高", "danger", "最大回撤超过 25%，需要复核仓位、止损或择时约束。"
             )
         )
     if sharpe is not None and sharpe < 0.5:
         diagnostics.append(
-            _analysis_diagnostic(
-                "low_sharpe",
-                "风险调整收益偏弱",
-                "warning",
-                "夏普比率低于 0.5，净值波动质量不足。",
-            )
+            _analysis_diagnostic("low_sharpe", "风险调整收益偏弱", "warning", "夏普比率低于 0.5，净值波动质量不足。")
         )
     if win_rate is not None and win_rate < 0.45:
         diagnostics.append(
             _analysis_diagnostic(
-                "low_win_rate",
-                "胜率偏低",
-                "warning",
-                "可识别盈亏样本胜率低于 45%，建议复核买卖点与过滤条件。",
+                "low_win_rate", "胜率偏低", "warning", "可识别盈亏样本胜率低于 45%，建议复核买卖点与过滤条件。"
             )
         )
-    if (
-        concentration is not None
-        and concentration >= 0.8
-        and trade_profile["pnl_sample_count"] >= 5
-    ):
+    if concentration is not None and concentration >= 0.8 and trade_profile["pnl_sample_count"] >= 5:
         diagnostics.append(
             _analysis_diagnostic(
                 "profit_concentration",
@@ -155,28 +122,16 @@ def compute_library_strategy_analysis(
                 "前 20% 盈利交易贡献超过 80%，需要验证收益是否依赖少数样本。",
             )
         )
-    if (
-        positive_month_ratio is not None
-        and positive_month_ratio < 0.45
-        and len(monthly_stats) >= 4
-    ):
+    if positive_month_ratio is not None and positive_month_ratio < 0.45 and len(monthly_stats) >= 4:
         diagnostics.append(
             _analysis_diagnostic(
-                "low_positive_month_ratio",
-                "月度稳定性不足",
-                "warning",
-                "最近月度样本中正收益月份占比低于 45%。",
+                "low_positive_month_ratio", "月度稳定性不足", "warning", "最近月度样本中正收益月份占比低于 45%。"
             )
         )
     if market_state:
         trend_states = market_state.get("states", {}).get("trend", [])
         bear_state = next(
-            (
-                item
-                for item in trend_states
-                if isinstance(item, dict) and item.get("state") == "bear"
-            ),
-            None,
+            (item for item in trend_states if isinstance(item, dict) and item.get("state") == "bear"), None
         )
         if (
             isinstance(bear_state, dict)
@@ -228,19 +183,11 @@ def compute_library_strategy_analysis(
             "max_drawdown": round(max_drawdown, 6),
             "sharpe": round(sharpe, 4) if sharpe is not None else None,
             "calmar": round(calmar, 4) if calmar is not None else None,
-            "positive_day_ratio": (
-                round(positive_day_ratio, 6) if positive_day_ratio is not None else None
-            ),
-            "positive_month_ratio": (
-                round(positive_month_ratio, 6) if positive_month_ratio is not None else None
-            ),
+            "positive_day_ratio": (round(positive_day_ratio, 6) if positive_day_ratio is not None else None),
+            "positive_month_ratio": (round(positive_month_ratio, 6) if positive_month_ratio is not None else None),
         },
         "trade_profile": trade_profile,
-        "period_stats": {
-            "yearly": yearly_stats,
-            "quarterly": quarterly_stats,
-            "monthly": monthly_stats,
-        },
+        "period_stats": {"yearly": yearly_stats, "quarterly": quarterly_stats, "monthly": monthly_stats},
         "market_state": market_state,
         "diagnostics": diagnostics,
     }
@@ -269,9 +216,7 @@ def compute_enhanced_compare(names: list[str]) -> dict[str, Any] | None:
         return None
 
     catalog_items = {
-        str(item.get("name")): item
-        for item in get_library_catalog().get("items", [])
-        if isinstance(item, dict)
+        str(item.get("name")): item for item in get_library_catalog().get("items", []) if isinstance(item, dict)
     }
     return_maps: dict[str, dict[str, float]] = {}
     strategies: list[dict[str, Any]] = []
@@ -281,22 +226,12 @@ def compute_enhanced_compare(names: list[str]) -> dict[str, Any] | None:
         snapshot = _resolve_library_cache_snapshot(name)
         if snapshot is None:
             errors.append(
-                {
-                    "name": name,
-                    "code": "cache_unavailable",
-                    "message": "no current cache generation is available",
-                }
+                {"name": name, "code": "cache_unavailable", "message": "no current cache generation is available"}
             )
             continue
         nv_data = get_library_net_value(name, snapshot=snapshot)
         if not isinstance(nv_data, dict):
-            errors.append(
-                {
-                    "name": name,
-                    "code": "net_value_unavailable",
-                    "message": "net-value data is unavailable",
-                }
-            )
+            errors.append({"name": name, "code": "net_value_unavailable", "message": "net-value data is unavailable"})
             continue
         curve = normalize_compare_curve(nv_data)
         if curve is None:
@@ -328,11 +263,7 @@ def compute_enhanced_compare(names: list[str]) -> dict[str, Any] | None:
         return_profile = analysis.get("return_profile") if isinstance(analysis, dict) else {}
         trade_profile = analysis.get("trade_profile") if isinstance(analysis, dict) else {}
         market_state = analysis.get("market_state") if isinstance(analysis, dict) else None
-        trend_states = (
-            market_state.get("states", {}).get("trend", [])
-            if isinstance(market_state, dict)
-            else []
-        )
+        trend_states = market_state.get("states", {}).get("trend", []) if isinstance(market_state, dict) else []
         item = catalog_items.get(name, {})
         row = {
             "name": name,
@@ -340,40 +271,20 @@ def compute_enhanced_compare(names: list[str]) -> dict[str, Any] | None:
             "score": score.get("value") if isinstance(score, dict) else None,
             "grade": score.get("grade") if isinstance(score, dict) else "",
             "cum_return": (
-                return_profile.get("cum_return")
-                if isinstance(return_profile, dict)
-                else item.get("cum_return")
+                return_profile.get("cum_return") if isinstance(return_profile, dict) else item.get("cum_return")
             ),
-            "ann_return": (
-                return_profile.get("ann_return")
-                if isinstance(return_profile, dict)
-                else None
-            ),
+            "ann_return": (return_profile.get("ann_return") if isinstance(return_profile, dict) else None),
             "max_drawdown": (
-                return_profile.get("max_drawdown")
-                if isinstance(return_profile, dict)
-                else item.get("max_drawdown")
+                return_profile.get("max_drawdown") if isinstance(return_profile, dict) else item.get("max_drawdown")
             ),
-            "sharpe": (
-                return_profile.get("sharpe") if isinstance(return_profile, dict) else None
-            ),
-            "calmar": (
-                return_profile.get("calmar") if isinstance(return_profile, dict) else None
-            ),
+            "sharpe": (return_profile.get("sharpe") if isinstance(return_profile, dict) else None),
+            "calmar": (return_profile.get("calmar") if isinstance(return_profile, dict) else None),
             "positive_month_ratio": (
-                return_profile.get("positive_month_ratio")
-                if isinstance(return_profile, dict)
-                else None
+                return_profile.get("positive_month_ratio") if isinstance(return_profile, dict) else None
             ),
-            "win_rate": (
-                trade_profile.get("win_rate")
-                if isinstance(trade_profile, dict)
-                else item.get("win_rate")
-            ),
+            "win_rate": (trade_profile.get("win_rate") if isinstance(trade_profile, dict) else item.get("win_rate")),
             "trade_count": (
-                trade_profile.get("record_count")
-                if isinstance(trade_profile, dict)
-                else item.get("trade_count")
+                trade_profile.get("record_count") if isinstance(trade_profile, dict) else item.get("trade_count")
             ),
             "market_states": trend_states,
         }
@@ -387,39 +298,25 @@ def compute_enhanced_compare(names: list[str]) -> dict[str, Any] | None:
             left_map = return_maps.get(str(left["name"]), {})
             right_map = return_maps.get(str(right["name"]), {})
             common_dates = sorted(set(left_map) & set(right_map), key=str.casefold)
-            corr = _correlation(
-                [left_map[date] for date in common_dates],
-                [right_map[date] for date in common_dates],
-            )
+            corr = _correlation([left_map[date] for date in common_dates], [right_map[date] for date in common_dates])
             row.append(corr)
         matrix.append(row)
 
     common_dates = (
-        sorted(
-            set.intersection(*(set(return_maps[name]) for name in return_maps)),
-            key=str.casefold,
-        )
+        sorted(set.intersection(*(set(return_maps[name]) for name in return_maps)), key=str.casefold)
         if len(return_maps) >= 2
         else []
     )
     equal_weight_values = [1.0]
     for date in common_dates:
-        day_returns = [
-            return_maps[name][date] for name in return_maps if date in return_maps[name]
-        ]
+        day_returns = [return_maps[name][date] for name in return_maps if date in return_maps[name]]
         if day_returns:
-            equal_weight_values.append(
-                equal_weight_values[-1] * (1.0 + sum(day_returns) / len(day_returns))
-            )
+            equal_weight_values.append(equal_weight_values[-1] * (1.0 + sum(day_returns) / len(day_returns)))
     rankings = sorted(
         strategies,
         key=lambda item: (
             -float(item.get("score") if item.get("score") is not None else -1.0),
-            -float(
-                item.get("cum_return")
-                if item.get("cum_return") is not None
-                else -999.0
-            ),
+            -float(item.get("cum_return") if item.get("cum_return") is not None else -999.0),
             str(item.get("name") or "").casefold(),
         ),
     )
@@ -437,10 +334,7 @@ def compute_enhanced_compare(names: list[str]) -> dict[str, Any] | None:
         "strategy_windows": strategy_windows,
         "strategies": strategies,
         "rankings": rankings,
-        "correlation_matrix": {
-            "names": [item["name"] for item in strategies],
-            "values": matrix,
-        },
+        "correlation_matrix": {"names": [item["name"] for item in strategies], "values": matrix},
         "equal_weight": {
             "dates": [_display_yyyymmdd(date) for date in common_dates],
             "net_value": [round(value, 6) for value in equal_weight_values[1:]],
@@ -450,11 +344,7 @@ def compute_enhanced_compare(names: list[str]) -> dict[str, Any] | None:
             "return": (
                 max(
                     strategies,
-                    key=lambda item: float(
-                        item.get("cum_return")
-                        if item.get("cum_return") is not None
-                        else -999.0
-                    ),
+                    key=lambda item: float(item.get("cum_return") if item.get("cum_return") is not None else -999.0),
                 )
                 if strategies
                 else None
@@ -463,11 +353,7 @@ def compute_enhanced_compare(names: list[str]) -> dict[str, Any] | None:
                 min(
                     strategies,
                     key=lambda item: abs(
-                        float(
-                            item.get("max_drawdown")
-                            if item.get("max_drawdown") is not None
-                            else 999.0
-                        )
+                        float(item.get("max_drawdown") if item.get("max_drawdown") is not None else 999.0)
                     ),
                 )
                 if strategies

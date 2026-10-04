@@ -4,6 +4,7 @@
 本包只保留主回测/因子链所需的数据读取、交易日历与股票池辅助能力。
 研究策略、参数搜索脚本与因子研究辅助模块已从主项目移除。
 """
+
 from __future__ import annotations
 
 _EXPORTS: dict[str, str] = {

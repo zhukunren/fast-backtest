@@ -1,25 +1,21 @@
 """Tests for factor research workflow automation."""
-import pytest
-from dataclasses import replace
+
 import math
+from dataclasses import replace
 
 import numpy as np
 import pandas as pd
+import pytest
 
-from factor_runtime.contracts import (
-    FactorDefinition,
-    FactorEvaluationSpec,
-    FactorMetrics,
-    FactorRunResult,
-)
+from factor_runtime.contracts import FactorDefinition, FactorEvaluationSpec, FactorMetrics, FactorRunResult
 from factor_runtime.workflow import (
     FactorComparison,
-    compare_factor_metrics,
-    rank_factors_by_metric,
-    filter_qualified_factors,
-    extract_daily_ic_series,
     calculate_rolling_ic_stats,
+    compare_factor_metrics,
+    extract_daily_ic_series,
+    filter_qualified_factors,
     generate_research_report,
+    rank_factors_by_metric,
 )
 from quant_runtime.contracts import RunContract
 from quant_runtime.stores import FeatureRef
@@ -83,11 +79,13 @@ def sample_factor_result(sample_metrics):
         run_contract=run_contract,
         factor_definition=definition,
         metrics=tuple(sample_metrics),
-        daily_records=tuple([
-            {"trade_date": "2024-01-02", "horizon": 1, "ic": 0.05, "rank_ic": 0.06},
-            {"trade_date": "2024-01-03", "horizon": 1, "ic": 0.03, "rank_ic": 0.04},
-            {"trade_date": "2024-01-04", "horizon": 1, "ic": 0.02, "rank_ic": 0.03},
-        ]),
+        daily_records=tuple(
+            [
+                {"trade_date": "2024-01-02", "horizon": 1, "ic": 0.05, "rank_ic": 0.06},
+                {"trade_date": "2024-01-03", "horizon": 1, "ic": 0.03, "rank_ic": 0.04},
+                {"trade_date": "2024-01-04", "horizon": 1, "ic": 0.02, "rank_ic": 0.03},
+            ]
+        ),
         layer_records=tuple(),
         causality={"status": "passed"},
         exposure_report={"status": "not_requested"},
@@ -252,11 +250,7 @@ def test_filter_qualified_factors(sample_factor_result):
     assert len(qualified) == 3  # factors 2, 3, 4 have IC >= 0.03
 
     # Filter with IC and classification
-    qualified_passed = filter_qualified_factors(
-        results,
-        min_ic=0.03,
-        classification="Passed",
-    )
+    qualified_passed = filter_qualified_factors(results, min_ic=0.03, classification="Passed")
 
     assert len(qualified_passed) == 3  # Same three pass both criteria
 
@@ -273,10 +267,7 @@ def test_extract_daily_ic_series(sample_factor_result):
 
 def test_calculate_rolling_ic_stats():
     """Test rolling IC statistics calculation."""
-    daily_records = [
-        {"trade_date": f"2024-01-{i:02d}", "ic": 0.01 * i, "rank_ic": 0.02 * i}
-        for i in range(1, 31)
-    ]
+    daily_records = [{"trade_date": f"2024-01-{i:02d}", "ic": 0.01 * i, "rank_ic": 0.02 * i} for i in range(1, 31)]
 
     rolling_stats = calculate_rolling_ic_stats(daily_records, window=5)
 
@@ -333,7 +324,7 @@ def test_generate_research_report(sample_factor_result, tmp_path):
     assert report["total_factors"] == 4
     assert "classification_counts" in report
     assert report["classification_counts"]["Passed"] == 2  # sample + factor_1
-    assert report["classification_counts"]["Unmet"] == 2   # factor_0 + factor_2
+    assert report["classification_counts"]["Unmet"] == 2  # factor_0 + factor_2
 
     assert "family_counts" in report
     assert report["family_counts"]["momentum"] == 3  # Original + factor_0, factor_2
@@ -347,6 +338,7 @@ def test_generate_research_report(sample_factor_result, tmp_path):
     assert output_path.exists()
 
     import json
+
     saved_report = json.loads(output_path.read_text(encoding="utf-8"))
     assert saved_report["total_factors"] == 4
 
@@ -404,11 +396,17 @@ def test_rank_and_report_keep_different_datasets_separate(sample_factor_result):
     assert len(report["comparison_groups"]) == 2
     assert report["rankings"]["mean_ic"] == []
     assert "5" in report["comparison_groups"][0]["rankings_by_horizon"]
-    variant = replace(sample_factor_result, run_contract=replace(
-        sample_factor_result.run_contract, factor_direction=-1, read_lookback=21,
-        preprocessing={"operations": ["zscore"]}, qualification_horizon=5,
-        thresholds={"min_mean_rank_ic": 0.05},
-    ))
+    variant = replace(
+        sample_factor_result,
+        run_contract=replace(
+            sample_factor_result.run_contract,
+            factor_direction=-1,
+            read_lookback=21,
+            preprocessing={"operations": ["zscore"]},
+            qualification_horizon=5,
+            thresholds={"min_mean_rank_ic": 0.05},
+        ),
+    )
     assert len(compare_factor_metrics(sample_factor_result, variant)) == 2
     assert len(generate_research_report([sample_factor_result, variant])["comparison_groups"]) == 1
 
@@ -426,7 +424,9 @@ def test_rank_selects_common_horizon_and_drops_invalid_nonfinite(sample_factor_r
 def test_paired_rank_ic_significance_uses_common_dates_and_hac(sample_factor_result):
     dates = pd.bdate_range("2024-01-01", periods=80)
     noise = np.random.default_rng(123).normal(0, 0.01, len(dates))
-    a_records = tuple({"trade_date": str(date.date()), "horizon": 5, "rank_ic": 0.04 + value} for date, value in zip(dates, noise))
+    a_records = tuple(
+        {"trade_date": str(date.date()), "horizon": 5, "rank_ic": 0.04 + value} for date, value in zip(dates, noise)
+    )
     b_records = tuple({"trade_date": str(date.date()), "horizon": 5, "rank_ic": 0.0} for date in dates[10:])
     a = replace(sample_factor_result, daily_records=tuple(reversed(a_records)))
     b = replace(sample_factor_result, daily_records=b_records)
@@ -448,6 +448,7 @@ def test_paired_rank_ic_significance_uses_common_dates_and_hac(sample_factor_res
 
 def test_result_artifacts_reject_mixed_run_identity(sample_factor_result, tmp_path):
     import json
+
     from factor_runtime.reporting import load_factor_result, write_factor_artifacts
 
     write_factor_artifacts(sample_factor_result, tmp_path)

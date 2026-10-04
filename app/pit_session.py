@@ -1,14 +1,11 @@
 """Session binding for an explicitly selected PIT universe snapshot."""
+
 from __future__ import annotations
 
 from collections.abc import Sequence
 from typing import Any
 
-from core.universe import (
-    UniverseResolution,
-    build_config_universe_spec,
-    build_fixed_rebalance_universe_resolution,
-)
+from core.universe import UniverseResolution, build_config_universe_spec, build_fixed_rebalance_universe_resolution
 
 
 def _attach_universe_to_meta(ctx: Any) -> None:
@@ -27,9 +24,7 @@ def _attach_universe_to_meta(ctx: Any) -> None:
     if not isinstance(data_identity, dict):
         data_identity = {}
     data_identity["universe_resolution"] = {
-        key: universe.get(key)
-        for key in ("source", "stock_count", "stock_code_hash", "metadata")
-        if key in universe
+        key: universe.get(key) for key in ("source", "stock_count", "stock_code_hash", "metadata") if key in universe
     }
     meta["data_identity"] = data_identity
 
@@ -40,10 +35,7 @@ def _can_resolve_config_universe(cfg: Any) -> bool:
 
 
 def bind_runtime_universe(
-    ctx: Any,
-    *,
-    stock_code_list: Sequence[str] | None,
-    fixed_rebalance: bool,
+    ctx: Any, *, stock_code_list: Sequence[str] | None, fixed_rebalance: bool
 ) -> tuple[str, ...] | None:
     if fixed_rebalance:
         ctx.universe_resolution = build_fixed_rebalance_universe_resolution(cfg=ctx.cfg)
@@ -79,9 +71,7 @@ def bind_runtime_universe(
     from backtest.engine_batch_support import resolve_backtest_universe
 
     resolution = resolve_backtest_universe(
-        cfg=ctx.cfg,
-        stock_code_list=stock_code_list,
-        strategy_spec=ctx.strategy_spec,
+        cfg=ctx.cfg, stock_code_list=stock_code_list, strategy_spec=ctx.strategy_spec
     )
     ctx.universe_resolution = resolution
     _attach_universe_to_meta(ctx)

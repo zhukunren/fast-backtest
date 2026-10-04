@@ -1,21 +1,23 @@
 """Feature graph validation, topological ordering and CSE."""
+
 from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
-from core.research_identity import stable_hash
+
 from core.array_ops import topological_order
+from core.research_identity import stable_hash
 
 from ..exceptions import CausalityError, ContractError
 from ..features.graph import (
     FeatureGraph,
     FeatureNodeSpec,
     collect_parameter_dependencies,
-    resolve_parameter_refs,
     node_to_dict,
+    resolve_parameter_refs,
 )
-from ..features.kernels import ArrayBatchKernel, SUPPORTED_STANDARD_OPERATIONS
+from ..features.kernels import SUPPORTED_STANDARD_OPERATIONS, ArrayBatchKernel
 from ..stores import BaseRef, FeatureRef, LabelRef
 from .execution_plan import CompiledFeaturePlan
 from .fusion import build_fusion_blocks
@@ -23,9 +25,7 @@ from .memory_plan import MemoryPlan
 
 
 def _is_batch_kernel(kernel: object | None) -> bool:
-    return isinstance(kernel, ArrayBatchKernel) or callable(
-        getattr(kernel, "execute_batch", None)
-    )
+    return isinstance(kernel, ArrayBatchKernel) or callable(getattr(kernel, "execute_batch", None))
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,11 +105,7 @@ class FeatureCompiler:
             dependencies_for_node = collect_parameter_dependencies(node.params)
             if resolved_values is not None and dependencies_for_node:
                 node = node.with_params(
-                    resolve_parameter_refs(
-                        node.params,
-                        resolved_values,
-                        path=f"{node.node_id}.params",
-                    )
+                    resolve_parameter_refs(node.params, resolved_values, path=f"{node.node_id}.params")
                 )
             parameter_dependencies[node.node_id] = dependencies_for_node
             fingerprint = node.fingerprint()
@@ -129,17 +125,9 @@ class FeatureCompiler:
         memory_plan = MemoryPlan.from_nodes(
             tuple(canonical_nodes),
             aliases=aliases,
-            retained_outputs=(
-                node.output.name
-                for node in canonical_nodes
-                if node.export
-            ),
+            retained_outputs=(node.output.name for node in canonical_nodes if node.export),
         )
-        fusion_blocks = build_fusion_blocks(
-            tuple(canonical_nodes),
-            use_counts=memory_plan.use_counts,
-            aliases=aliases,
-        )
+        fusion_blocks = build_fusion_blocks(tuple(canonical_nodes), use_counts=memory_plan.use_counts, aliases=aliases)
         return CompiledFeaturePlan(
             nodes=tuple(canonical_nodes),
             aliases=aliases,
@@ -158,11 +146,7 @@ class FeatureCompiler:
     ) -> dict[str, object]:
         """Compile and return the stable plan explanation in one call."""
 
-        return self.compile(
-            graph,
-            parameters=parameters,
-            parameter_values=parameter_values,
-        ).explain()
+        return self.compile(graph, parameters=parameters, parameter_values=parameter_values).explain()
 
 
 __all__ = ["FeatureCompiler"]

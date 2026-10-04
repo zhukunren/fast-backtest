@@ -15,16 +15,17 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tests_support.library_owners import library
-from tests_support.run_result_factory import curve_result
 import web.run_config as run_config
 import web.server as server_module
+from tests_support.library_owners import library
+from tests_support.run_result_factory import curve_result
 from web import library_metadata
 from web.server import app
 
 
 def _snapshot_progress() -> dict:
     return library.get_progress()
+
 
 def test_resolve_latest_backtest_end_time_clips_to_latest_panel_data(monkeypatch):
     monkeypatch.setattr(library, "_today_yyyymmdd", lambda: "20260319")
@@ -36,9 +37,7 @@ def test_resolve_latest_backtest_end_time_clips_to_latest_panel_data(monkeypatch
     assert end_time == "20260318"
 
 
-def test_resolve_latest_backtest_end_time_fails_closed_on_missing_panel_data(
-    monkeypatch,
-):
+def test_resolve_latest_backtest_end_time_fails_closed_on_missing_panel_data(monkeypatch):
     monkeypatch.setattr(library, "_today_yyyymmdd", lambda: "20260319")
     monkeypatch.setattr(library, "_latest_trade_calendar_day", lambda start_date, end_date: "20260319")
 
@@ -70,9 +69,7 @@ def test_start_library_backtest_rejects_empty_calendar_before_worker(tmp_path, m
     strategy_dir = library_root / "demo"
     strategy_dir.mkdir(parents=True)
     (strategy_dir / "config.ini").write_text(
-        "[strategy]\nmodule = strategy.py\n"
-        "[backtest]\nstart_time = 20260822\nend_time = 20260822\n",
-        encoding="utf-8",
+        "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20260822\nend_time = 20260822\n", encoding="utf-8"
     )
     (strategy_dir / "strategy.py").write_text("STRATEGY_META = {}\n", encoding="utf-8")
 
@@ -116,11 +113,7 @@ def test_latest_trade_calendar_day_passes_resolved_config(monkeypatch) -> None:
     monkeypatch.setattr(data, "get_trade_calendar", _calendar)
 
     assert library_metadata._latest_trade_calendar_day("20240101", "20260319") == "20260319"
-    assert captured == {
-        "start_date": "20240101",
-        "end_date": "20260319",
-        "cfg": cfg,
-    }
+    assert captured == {"start_date": "20240101", "end_date": "20260319", "cfg": cfg}
 
 
 def test_resolve_module_file_rejects_path_traversal_and_private_parts(tmp_path, monkeypatch):
@@ -190,7 +183,7 @@ def test_reset_progress_state_clears_library_progress():
 
 def test_write_json_atomic_replaces_target_and_cleans_temp_files(tmp_path):
     target = tmp_path / "meta.json"
-    target.write_text("{\"stale\": true}", encoding="utf-8")
+    target.write_text('{"stale": true}', encoding="utf-8")
 
     library._write_json_atomic(target, {"fresh": True})
 
@@ -200,12 +193,7 @@ def test_write_json_atomic_replaces_target_and_cleans_temp_files(tmp_path):
 
 def test_export_cache_writes_all_json_outputs_via_atomic_helper(tmp_path, monkeypatch):
     run_result = curve_result(
-        equity_curve=pd.DataFrame(
-            {
-                "trade_date": pd.to_datetime(["2024-01-02"]),
-                "sum_net_value": [1.0],
-            }
-        )
+        equity_curve=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]})
     )
     cache_dir = tmp_path / "cache"
     writes: list[str] = []
@@ -216,16 +204,14 @@ def test_export_cache_writes_all_json_outputs_via_atomic_helper(tmp_path, monkey
         path.write_text(json.dumps(payload, ensure_ascii=False, default=default), encoding="utf-8")
 
     monkeypatch.setattr(library, "_write_json_atomic", fake_write_json_atomic)
-    monkeypatch.setattr(library, "build_net_value_payload", lambda artifacts_arg: {"dates": ["2024-01-02"], "net_value": [1.0]})
+    monkeypatch.setattr(
+        library, "build_net_value_payload", lambda artifacts_arg: {"dates": ["2024-01-02"], "net_value": [1.0]}
+    )
     monkeypatch.setattr(library, "build_trades_payload", lambda artifacts_arg: {"records": []})
     monkeypatch.setattr(
         library,
         "build_daily_holdings_payload",
-        lambda artifacts_arg, **kwargs: {
-            "dates": ["2024-01-02"],
-            "holdings_by_date": {},
-            "summary_by_date": {},
-        },
+        lambda artifacts_arg, **kwargs: {"dates": ["2024-01-02"], "holdings_by_date": {}, "summary_by_date": {}},
     )
     monkeypatch.setattr(
         library,
@@ -333,10 +319,7 @@ def test_build_library_run_overrides_applies_explicit_date_overrides(tmp_path):
             "backtest.end_time": "20241231",
         },
         output_root=tmp_path,
-        date_overrides={
-            "start_time": "20240201",
-            "end_time": "20240229",
-        },
+        date_overrides={"start_time": "20240201", "end_time": "20240229"},
     )
 
     assert overrides["backtest.start_time"] == "20240201"
@@ -376,9 +359,7 @@ def test_cache_static_signature_tracks_library_data_source_keys():
     )
 
     assert signature["panel"] == {"source": "parquet"}
-    assert signature["mysql"] == {
-        "daily_fields": ["amount", "net_mf_amount", "pre_close", "pct_chg"]
-    }
+    assert signature["mysql"] == {"daily_fields": ["amount", "net_mf_amount", "pre_close", "pct_chg"]}
 
 
 def test_cache_static_signature_does_not_store_sensitive_strategy_overrides():

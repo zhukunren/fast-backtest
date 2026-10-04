@@ -9,9 +9,9 @@
 # ============================================================================
 
 # 交易方向常量
-DIRECTION_BUY = "buy"       # 买入
-DIRECTION_SELL = "sell"     # 卖出
-DIRECTION_NONE = ""         # 无信号
+DIRECTION_BUY = "buy"  # 买入
+DIRECTION_SELL = "sell"  # 卖出
+DIRECTION_NONE = ""  # 无信号
 
 # 所有有效的方向值
 VALID_DIRECTIONS = {DIRECTION_BUY, DIRECTION_SELL, DIRECTION_NONE}
@@ -40,11 +40,11 @@ COL_UNIVERSE_ELIGIBLE = "__universe_eligible"
 # 阶段3 - 最终方向:
 #   - direction: 最终交易方向，值为 "buy" / "sell" / ""
 
-SIGNAL_COL_BUY_RAW = "buy_signal_raw"        # 原始买入信号
-SIGNAL_COL_SELL_RAW = "sell_signal_raw"      # 原始卖出信号
-SIGNAL_COL_BUY = "buy_signal"                # 过滤后的买入信号
-SIGNAL_COL_SELL = "sell_signal"              # 卖出信号
-SIGNAL_COL_DIRECTION = "direction"           # 最终交易方向
+SIGNAL_COL_BUY_RAW = "buy_signal_raw"  # 原始买入信号
+SIGNAL_COL_SELL_RAW = "sell_signal_raw"  # 原始卖出信号
+SIGNAL_COL_BUY = "buy_signal"  # 过滤后的买入信号
+SIGNAL_COL_SELL = "sell_signal"  # 卖出信号
+SIGNAL_COL_DIRECTION = "direction"  # 最终交易方向
 
 # 所有必需的原始信号列
 SIGNAL_COLS_RAW = {SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW}
@@ -105,9 +105,9 @@ POSITION_UTILIZATION_THRESHOLD = 0.999999
 STOP_LOSS_THRESHOLD = -0.07  # 7% 停损
 
 # 回撤风控阈值（负值）
-DEFAULT_WARN_DD = -0.05       # 警告回撤
-DEFAULT_DANGER_DD = -0.08     # 危险回撤
-DEFAULT_LOCK_DD = -0.12       # 锁定回撤
+DEFAULT_WARN_DD = -0.05  # 警告回撤
+DEFAULT_DANGER_DD = -0.08  # 危险回撤
+DEFAULT_LOCK_DD = -0.12  # 锁定回撤
 
 # 浮点容差
 FLOAT_TOLERANCE = 1e-9

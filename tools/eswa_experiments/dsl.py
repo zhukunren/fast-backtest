@@ -1,4 +1,5 @@
 """A small, closed strategy language shared by LLM and non-LLM operators."""
+
 from __future__ import annotations
 
 import hashlib
@@ -8,7 +9,6 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
-
 
 MODULE_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,79}$")
 SIGNALS = ("momentum", "mean_reversion", "breakout")
@@ -89,7 +89,9 @@ def validate_grammar(grammar: Mapping[str, Any]) -> dict[str, Any]:
     for item in _grammar_values(grammar, "portfolio_shapes"):
         if not isinstance(item, list) or len(item) != 2:
             raise DslError("grammar.portfolio_shapes values must be [j, i]")
-        shapes.append([_int(item[0], field="grammar.portfolio_shapes[j]"), _int(item[1], field="grammar.portfolio_shapes[i]")])
+        shapes.append(
+            [_int(item[0], field="grammar.portfolio_shapes[j]"), _int(item[1], field="grammar.portfolio_shapes[i]")]
+        )
     volume_filters = _grammar_values(grammar, "volume_filters")
     if any(not isinstance(item, bool) for item in volume_filters):
         raise DslError("grammar.volume_filters must contain booleans")
@@ -243,7 +245,10 @@ def _source_for(spec: StrategyDslSpec, *, name: str, grammar_version: str) -> st
         "board_index_codes": [],
         "hypothesis": f"{spec.signal} with lookback {spec.lookback} under the frozen ESWA DSL.",
         "universe_assumption": {"source": "protocol", "locked": True, "notes": "bound by experiment manifest"},
-        "validation": {"train_period": ["PROTOCOL_IS_START", "PROTOCOL_IS_END"], "test_period": ["PROTOCOL_OOS_START", "PROTOCOL_OOS_END"]},
+        "validation": {
+            "train_period": ["PROTOCOL_IS_START", "PROTOCOL_IS_END"],
+            "test_period": ["PROTOCOL_OOS_START", "PROTOCOL_OOS_END"],
+        },
     }
     semantics = {"strategy_type": "rule", "market": "A_share", "timeframe": "daily"}
     return f'''"""Generated candidate compiled from the frozen ESWA strategy DSL."""
@@ -347,7 +352,9 @@ def compile_strategy(
     if not MODULE_NAME_RE.fullmatch(module_name):
         raise DslError(f"invalid generated module name: {module_name}")
     target_path.parent.mkdir(parents=True, exist_ok=True)
-    target_path.write_text(_source_for(candidate, name=module_name, grammar_version=resolved["version"]), encoding="utf-8")
+    target_path.write_text(
+        _source_for(candidate, name=module_name, grammar_version=resolved["version"]), encoding="utf-8"
+    )
     return target_path
 
 

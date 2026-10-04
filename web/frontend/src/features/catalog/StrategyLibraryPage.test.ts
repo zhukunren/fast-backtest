@@ -117,7 +117,9 @@ function mountPage() {
 
 function strategyTitles(wrapper: ReturnType<typeof mountPage>): string[] {
   const entries = wrapper.findAll('.index-entry-toggle')
-  return entries.length ? entries.map(button => button.text()) : wrapper.findAll('.record-title-line > a').map(link => link.text())
+  return entries.length
+    ? entries.map((button) => button.text())
+    : wrapper.findAll('.record-title-line > a').map((link) => link.text())
 }
 
 beforeEach(() => {
@@ -182,8 +184,11 @@ describe('StrategyLibraryPage catalog workflow', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    await wrapper.findAll('button').find(button => button.text() === '指标表')!.trigger('click')
-    const sortButton = wrapper.findAll('.strategy-table-head button').find(button => button.text() === '累计收益')!
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === '指标表')!
+      .trigger('click')
+    const sortButton = wrapper.findAll('.strategy-table-head button').find((button) => button.text() === '累计收益')!
     await sortButton.trigger('click')
     expect(window.location.search).toContain('sort=return_desc')
     expect(sortButton.element.parentElement?.getAttribute('aria-sort')).toBe('descending')
@@ -225,7 +230,10 @@ describe('StrategyLibraryPage catalog workflow', () => {
     await wrapper.get('select[aria-label="策略来源"]').setValue('reversal')
     expect(wrapper.text()).toContain('没有匹配的策略')
 
-    await wrapper.findAll('button').find(button => button.text() === '清除筛选')!.trigger('click')
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === '清除筛选')!
+      .trigger('click')
     expect(strategyTitles(wrapper)).toEqual(['Gamma 质量', 'Alpha 动量', 'Beta 反转'])
 
     await wrapper.get('select[aria-label="结果状态"]').setValue('completed')
@@ -238,14 +246,15 @@ describe('StrategyLibraryPage catalog workflow', () => {
   })
 
   it('recovers from a catalog request failure through the visible retry command', async () => {
-    libraryApi.fetchLibraryCatalog
-      .mockRejectedValueOnce(new Error('目录服务不可用'))
-      .mockResolvedValueOnce(catalog)
+    libraryApi.fetchLibraryCatalog.mockRejectedValueOnce(new Error('目录服务不可用')).mockResolvedValueOnce(catalog)
     const wrapper = mountPage()
     await flushPromises()
 
     expect(wrapper.get('[role="alert"]').text()).toContain('目录服务不可用')
-    await wrapper.findAll('button').find(button => button.text() === '重新加载')!.trigger('click')
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === '重新加载')!
+      .trigger('click')
     await flushPromises()
 
     expect(strategyTitles(wrapper)).toHaveLength(3)
@@ -269,7 +278,9 @@ describe('StrategyLibraryPage catalog workflow', () => {
     expect(wrapper.get('.catalog-run-all').text()).toContain('回测运行中')
     expect(wrapper.get('.catalog-run-all').attributes('disabled')).toBeDefined()
     expect(wrapper.get('[role="progressbar"]').attributes('aria-valuenow')).toBe('33')
-    expect(wrapper.findAll('.library-run-button').every(button => button.attributes('disabled') !== undefined)).toBe(true)
+    expect(wrapper.findAll('.library-run-button').every((button) => button.attributes('disabled') !== undefined)).toBe(
+      true,
+    )
     expect(wrapper.text()).toContain('1/3 · Alpha 动量 · 5 秒')
     wrapper.unmount()
   })
@@ -277,23 +288,30 @@ describe('StrategyLibraryPage catalog workflow', () => {
   it('submits the selected strategy and refreshes the catalog after success', async () => {
     const submitRequest = deferred<{ ok: boolean; status: number; data: BacktestRunResponse | null }>()
     backtestApi.startBacktestRun.mockReturnValueOnce(submitRequest.promise)
-    backtestApi.fetchBacktestStatus
-      .mockResolvedValueOnce({
-        running: false,
-        task_id: 'task-alpha',
-        total: 1,
-        completed: 1,
-        results: [{ name: 'alpha', status: 'completed' }],
-      })
+    backtestApi.fetchBacktestStatus.mockResolvedValueOnce({
+      running: false,
+      task_id: 'task-alpha',
+      total: 1,
+      completed: 1,
+      results: [{ name: 'alpha', status: 'completed' }],
+    })
     const wrapper = mountPage()
     await flushPromises()
 
     await wrapper.get('button[aria-label="回测 Alpha 动量"]').trigger('click')
     expect(wrapper.get('[role="dialog"]').text()).toContain('Alpha 动量')
     expect((wrapper.findAll('input[type="date"]')[0].element as HTMLInputElement).value).toBe('2024-01-01')
-    await wrapper.findAll('button').find(button => button.text() === '开始回测')!.trigger('click')
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === '开始回测')!
+      .trigger('click')
 
-    expect(wrapper.findAll('button').find(button => button.text() === '提交中...')?.attributes('disabled')).toBeDefined()
+    expect(
+      wrapper
+        .findAll('button')
+        .find((button) => button.text() === '提交中...')
+        ?.attributes('disabled'),
+    ).toBeDefined()
     submitRequest.resolve({
       ok: true,
       status: 202,
@@ -330,7 +348,10 @@ describe('StrategyLibraryPage catalog workflow', () => {
       expect((dateInputs[0].element as HTMLInputElement).value).toBe('2024-01-01')
       expect((dateInputs[1].element as HTMLInputElement).value).toBe('2024-12-31')
 
-      await wrapper.findAll('button').find(button => button.text() === '开始回测')!.trigger('click')
+      await wrapper
+        .findAll('button')
+        .find((button) => button.text() === '开始回测')!
+        .trigger('click')
       await flushPromises()
 
       expect(backtestApi.startBacktestRun).toHaveBeenCalledWith({
@@ -353,23 +374,25 @@ describe('StrategyLibraryPage catalog workflow', () => {
         status: 202,
         data: { progress: { running: true, task_id: 'task-beta', total: 1, completed: 0, current: 'beta' } },
       })
-    backtestApi.fetchBacktestStatus
-      .mockResolvedValueOnce({
-        running: false,
-        task_id: 'task-beta',
-        total: 1,
-        completed: 1,
-        results: [{ name: 'beta', status: 'completed' }],
-      })
+    backtestApi.fetchBacktestStatus.mockResolvedValueOnce({
+      running: false,
+      task_id: 'task-beta',
+      total: 1,
+      completed: 1,
+      results: [{ name: 'beta', status: 'completed' }],
+    })
     const wrapper = mountPage()
     await flushPromises()
 
     await wrapper.get('button[aria-label="回测 Beta 反转"]').trigger('click')
-    await wrapper.findAll('button').find(button => button.text() === '开始回测')!.trigger('click')
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === '开始回测')!
+      .trigger('click')
     await flushPromises()
 
     expect(wrapper.get('.backtest-dialog-error').text()).toBe('配置无效')
-    const retryButton = wrapper.findAll('button').find(button => button.text() === '开始回测')!
+    const retryButton = wrapper.findAll('button').find((button) => button.text() === '开始回测')!
     expect(retryButton.attributes('disabled')).toBeUndefined()
 
     await retryButton.trigger('click')
@@ -425,7 +448,10 @@ describe('StrategyLibraryPage catalog workflow', () => {
     const wrapper = mountPage()
     await flushPromises()
     await wrapper.get('.catalog-run-all').trigger('click')
-    await wrapper.findAll('button').find(button => button.text() === '开始回测')!.trigger('click')
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === '开始回测')!
+      .trigger('click')
     await flushPromises()
 
     expect(libraryApi.fetchLibraryCatalog).toHaveBeenCalledTimes(1)
@@ -448,15 +474,13 @@ describe('StrategyLibraryPage catalog workflow', () => {
   it('does not let an older status request stop a newly submitted task', async () => {
     window.sessionStorage.setItem('jshs.strategyRunTaskId', 'task-old')
     const initialStatus = deferred<{ running: boolean }>()
-    backtestApi.fetchBacktestStatus
-      .mockReturnValueOnce(initialStatus.promise)
-      .mockResolvedValueOnce({
-        running: true,
-        task_id: 'task-new',
-        total: 1,
-        completed: 0,
-        current: 'alpha',
-      })
+    backtestApi.fetchBacktestStatus.mockReturnValueOnce(initialStatus.promise).mockResolvedValueOnce({
+      running: true,
+      task_id: 'task-new',
+      total: 1,
+      completed: 0,
+      current: 'alpha',
+    })
     backtestApi.startBacktestRun.mockResolvedValueOnce({
       ok: true,
       status: 202,
@@ -468,7 +492,10 @@ describe('StrategyLibraryPage catalog workflow', () => {
     const wrapper = mountPage()
     await flushPromises()
     await wrapper.get('button[aria-label="回测 Alpha 动量"]').trigger('click')
-    await wrapper.findAll('button').find(button => button.text() === '开始回测')!.trigger('click')
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === '开始回测')!
+      .trigger('click')
     await flushPromises()
 
     initialStatus.resolve({ running: false })

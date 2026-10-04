@@ -1,13 +1,14 @@
 """Canonical strategy metadata, runtime, risk, and advanced contracts."""
+
 from __future__ import annotations
 
-from collections.abc import Mapping
 import hashlib
 import json
 import os
+import tempfile
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-import tempfile
 from types import MappingProxyType
 from typing import Any
 
@@ -27,7 +28,6 @@ from .advanced import (
     StrategyParameterSpec,
     resolve_strategy_parameters,
 )
-
 
 COMPLETE_SPEC_SCHEMA_VERSION = "3.0"
 
@@ -57,11 +57,7 @@ class MarketAggregateSpec:
     agg: str
 
     def to_dict(self) -> dict:
-        return {
-            "source_col": str(self.source_col),
-            "output_col": str(self.output_col),
-            "agg": str(self.agg),
-        }
+        return {"source_col": str(self.source_col), "output_col": str(self.output_col), "agg": str(self.agg)}
 
 
 @dataclass(frozen=True)
@@ -195,7 +191,9 @@ def _optional_float(value: Any, *, field: str, default: float) -> float:
         raise ConfigurationError(f"{field} 无法解析为 float: {value!r}") from None
 
 
-def _parse_ratio_tuple(value: Any, *, field: str, default: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
+def _parse_ratio_tuple(
+    value: Any, *, field: str, default: tuple[float, float, float, float]
+) -> tuple[float, float, float, float]:
     if value is None:
         return default
     if isinstance(value, str):
@@ -281,9 +279,7 @@ def parse_price_columns(raw: Any) -> tuple[str, ...]:
     elif isinstance(raw, (list, tuple, set)):
         tokens = [str(item).strip() for item in raw]
     else:
-        raise ConfigurationError(
-            f"price_columns 类型不支持: {type(raw).__name__} (支持 str/list/tuple/set)"
-        )
+        raise ConfigurationError(f"price_columns 类型不支持: {type(raw).__name__} (支持 str/list/tuple/set)")
     out: list[str] = []
     seen: set[str] = set()
     for token in tokens:
@@ -306,9 +302,7 @@ def parse_string_columns(raw: Any, *, field: str) -> tuple[str, ...]:
     elif isinstance(raw, (list, tuple, set)):
         tokens = [str(item).strip() for item in raw]
     else:
-        raise ConfigurationError(
-            f"{field} 类型不支持: {type(raw).__name__} (支持 str/list/tuple/set)"
-        )
+        raise ConfigurationError(f"{field} 类型不支持: {type(raw).__name__} (支持 str/list/tuple/set)")
     out: list[str] = []
     seen: set[str] = set()
     for token in tokens:
@@ -334,9 +328,7 @@ def _normalize_json_value(value: Any, *, field: str) -> Any:
         return out
     if isinstance(value, (list, tuple)):
         return [_normalize_json_value(item, field=f"{field}[]") for item in value]
-    raise ConfigurationError(
-        f"{field} 包含不支持 JSON 序列化的值: {type(value).__name__}"
-    )
+    raise ConfigurationError(f"{field} 包含不支持 JSON 序列化的值: {type(value).__name__}")
 
 
 def _optional_json_object(value: Any, *, field: str) -> dict[str, Any]:
@@ -368,9 +360,7 @@ def _required_string(value: Any, *, field: str) -> str:
 
 def _parse_market_rank_spec_item(raw: Any, *, index: int) -> MarketRankSpec:
     if not isinstance(raw, dict):
-        raise ConfigurationError(
-            f"market_rank_specs[{index}] 类型不支持: {type(raw).__name__} (需要 dict)"
-        )
+        raise ConfigurationError(f"market_rank_specs[{index}] 类型不支持: {type(raw).__name__} (需要 dict)")
     prefix = f"market_rank_specs[{index}]"
     required_keys = ("feature_col", "rank_col", "pct_col", "count_col", "ascending")
     missing = [key for key in required_keys if key not in raw]
@@ -386,26 +376,16 @@ def _parse_market_rank_spec_item(raw: Any, *, index: int) -> MarketRankSpec:
 
 
 _MARKET_AGGREGATE_AGGS = {"mean", "sum", "median", "count", "min", "max", "std"}
-_MARKET_FEATURE_INTERNAL_COLUMNS = {
-    "__market_rank_row_order__",
-    "__risk_portfolio_position_ratio_input__",
-}
+_MARKET_FEATURE_INTERNAL_COLUMNS = {"__market_rank_row_order__", "__risk_portfolio_position_ratio_input__"}
 _MARKET_FEATURE_RESERVED_COLUMNS = frozenset(
     str(column).casefold()
-    for column in (
-        *OHLCV_COLS,
-        *SIGNAL_COLS_ALL,
-        RISK_COL_NEXT_UP_LIMIT_OK,
-        *_MARKET_FEATURE_INTERNAL_COLUMNS,
-    )
+    for column in (*OHLCV_COLS, *SIGNAL_COLS_ALL, RISK_COL_NEXT_UP_LIMIT_OK, *_MARKET_FEATURE_INTERNAL_COLUMNS)
 )
 
 
 def _parse_market_aggregate_spec_item(raw: Any, *, index: int) -> MarketAggregateSpec:
     if not isinstance(raw, dict):
-        raise ConfigurationError(
-            f"market_aggregate_specs[{index}] 类型不支持: {type(raw).__name__} (需要 dict)"
-        )
+        raise ConfigurationError(f"market_aggregate_specs[{index}] 类型不支持: {type(raw).__name__} (需要 dict)")
     prefix = f"market_aggregate_specs[{index}]"
     required_keys = ("source_col", "output_col", "agg")
     missing = [key for key in required_keys if key not in raw]
@@ -426,9 +406,7 @@ def parse_market_aggregate_specs(raw: Any) -> tuple[MarketAggregateSpec, ...]:
     if raw is None:
         return ()
     if not isinstance(raw, (list, tuple)):
-        raise ConfigurationError(
-            f"market_aggregate_specs 类型不支持: {type(raw).__name__} (需要 list/tuple)"
-        )
+        raise ConfigurationError(f"market_aggregate_specs 类型不支持: {type(raw).__name__} (需要 list/tuple)")
     specs = tuple(_parse_market_aggregate_spec_item(item, index=idx) for idx, item in enumerate(raw))
     seen_output_cols: set[str] = set()
     for spec in specs:
@@ -445,25 +423,17 @@ def parse_market_rank_specs(raw: Any, *, use_market_features: bool) -> tuple[Mar
             raise ConfigurationError("use_market_features=True 时必须配置非空 market_rank_specs。")
         return ()
     if not isinstance(raw, (list, tuple)):
-        raise ConfigurationError(
-            f"market_rank_specs 类型不支持: {type(raw).__name__} (需要 list/tuple)"
-        )
+        raise ConfigurationError(f"market_rank_specs 类型不支持: {type(raw).__name__} (需要 list/tuple)")
     specs = tuple(_parse_market_rank_spec_item(item, index=idx) for idx, item in enumerate(raw))
     if use_market_features and not specs:
         raise ConfigurationError("use_market_features=True 时必须配置非空 market_rank_specs。")
     seen_output_cols: set[str] = set()
     feature_col_keys = {spec.feature_col.casefold() for spec in specs}
     for spec in specs:
-        for field_name, col in (
-            ("rank_col", spec.rank_col),
-            ("pct_col", spec.pct_col),
-            ("count_col", spec.count_col),
-        ):
+        for field_name, col in (("rank_col", spec.rank_col), ("pct_col", spec.pct_col), ("count_col", spec.count_col)):
             key = col.casefold()
             if key in feature_col_keys:
-                raise ConfigurationError(
-                    f"market_rank_specs {field_name} 不能与 feature_col 重名: {col!r}"
-                )
+                raise ConfigurationError(f"market_rank_specs {field_name} 不能与 feature_col 重名: {col!r}")
             if key in seen_output_cols:
                 raise ConfigurationError(f"market_rank_specs 输出列重复: {col!r}")
             seen_output_cols.add(key)
@@ -526,9 +496,7 @@ def validate_market_feature_specs(
         ):
             key = col.casefold()
             if key in source_keys:
-                raise ConfigurationError(
-                    f"market_rank_specs {field_name} 不能与市场特征源列重名: {col!r}"
-                )
+                raise ConfigurationError(f"market_rank_specs {field_name} 不能与市场特征源列重名: {col!r}")
             if key in output_cols:
                 raise ConfigurationError(f"市场特征输出列重复: {col!r}")
             output_cols[key] = col
@@ -626,14 +594,8 @@ def validate_strategy_contract(spec: StrategySpec, *, strict: bool = False) -> d
             )
         )
     else:
-        train_period = _period_value(
-            validation,
-            ("train_period", "in_sample_period", "is_period"),
-        )
-        test_period = _period_value(
-            validation,
-            ("test_period", "out_of_sample_period", "oos_period"),
-        )
+        train_period = _period_value(validation, ("train_period", "in_sample_period", "is_period"))
+        test_period = _period_value(validation, ("test_period", "out_of_sample_period", "oos_period"))
         if train_period is None:
             issues.append(
                 _contract_issue(
@@ -722,63 +684,41 @@ def _build_risk_config_from_meta(meta: dict[str, Any]) -> RiskControlSpec:
     )
 
     warn_dd = _optional_float(risk.get("warn_dd", risk.get("risk_warn_dd")), field="risk.warn_dd", default=-0.10)
-    danger_dd = _optional_float(risk.get("danger_dd", risk.get("risk_danger_dd")), field="risk.danger_dd", default=-0.20)
+    danger_dd = _optional_float(
+        risk.get("danger_dd", risk.get("risk_danger_dd")), field="risk.danger_dd", default=-0.20
+    )
     lock_dd = _optional_float(risk.get("lock_dd", risk.get("risk_lock_dd")), field="risk.lock_dd", default=-0.30)
     nv_warn = _optional_float(
         risk.get("nv_warn", risk.get("nv_warning", risk.get("risk_nv_warn", risk.get("risk_nv_warning")))),
         field="risk.nv_warn",
         default=0.9,
     )
-    nv_danger = _optional_float(
-        risk.get("nv_danger", risk.get("risk_nv_danger")),
-        field="risk.nv_danger",
-        default=0.8,
-    )
-    nv_clear = _optional_float(
-        risk.get("nv_clear", risk.get("risk_nv_clear")),
-        field="risk.nv_clear",
-        default=0.5,
-    )
+    nv_danger = _optional_float(risk.get("nv_danger", risk.get("risk_nv_danger")), field="risk.nv_danger", default=0.8)
+    nv_clear = _optional_float(risk.get("nv_clear", risk.get("risk_nv_clear")), field="risk.nv_clear", default=0.5)
 
     nv_ratio_normal = _optional_float(
-        risk.get("nv_ratio_normal", risk.get("risk_nv_ratio_normal")),
-        field="risk.nv_ratio_normal",
-        default=1.0,
+        risk.get("nv_ratio_normal", risk.get("risk_nv_ratio_normal")), field="risk.nv_ratio_normal", default=1.0
     )
     nv_ratio_warning = _optional_float(
-        risk.get("nv_ratio_warning", risk.get("risk_nv_ratio_warning")),
-        field="risk.nv_ratio_warning",
-        default=0.8,
+        risk.get("nv_ratio_warning", risk.get("risk_nv_ratio_warning")), field="risk.nv_ratio_warning", default=0.8
     )
     nv_ratio_danger = _optional_float(
-        risk.get("nv_ratio_danger", risk.get("risk_nv_ratio_danger")),
-        field="risk.nv_ratio_danger",
-        default=0.5,
+        risk.get("nv_ratio_danger", risk.get("risk_nv_ratio_danger")), field="risk.nv_ratio_danger", default=0.5
     )
     nv_ratio_clear = _optional_float(
-        risk.get("nv_ratio_clear", risk.get("risk_nv_ratio_clear")),
-        field="risk.nv_ratio_clear",
-        default=0.3,
+        risk.get("nv_ratio_clear", risk.get("risk_nv_ratio_clear")), field="risk.nv_ratio_clear", default=0.3
     )
     dd_ratio_normal = _optional_float(
-        risk.get("dd_ratio_normal", risk.get("risk_dd_ratio_normal")),
-        field="risk.dd_ratio_normal",
-        default=1.0,
+        risk.get("dd_ratio_normal", risk.get("risk_dd_ratio_normal")), field="risk.dd_ratio_normal", default=1.0
     )
     dd_ratio_warning = _optional_float(
-        risk.get("dd_ratio_warning", risk.get("risk_dd_ratio_warning")),
-        field="risk.dd_ratio_warning",
-        default=0.8,
+        risk.get("dd_ratio_warning", risk.get("risk_dd_ratio_warning")), field="risk.dd_ratio_warning", default=0.8
     )
     dd_ratio_danger = _optional_float(
-        risk.get("dd_ratio_danger", risk.get("risk_dd_ratio_danger")),
-        field="risk.dd_ratio_danger",
-        default=0.5,
+        risk.get("dd_ratio_danger", risk.get("risk_dd_ratio_danger")), field="risk.dd_ratio_danger", default=0.5
     )
     dd_ratio_lock = _optional_float(
-        risk.get("dd_ratio_lock", risk.get("risk_dd_ratio_lock")),
-        field="risk.dd_ratio_lock",
-        default=0.3,
+        risk.get("dd_ratio_lock", risk.get("risk_dd_ratio_lock")), field="risk.dd_ratio_lock", default=0.3
     )
 
     nv_ratios = _parse_ratio_tuple(
@@ -814,10 +754,7 @@ def get_strategy_risk_config(*, module: Any) -> RiskControlSpec:
 
 
 def validate_board_timing_config(
-    *,
-    use_board_timing: bool,
-    board_index_codes: tuple[str, ...],
-    require_board_member: bool,
+    *, use_board_timing: bool, board_index_codes: tuple[str, ...], require_board_member: bool
 ) -> None:
     if use_board_timing and (not require_board_member) and (not board_index_codes):
         raise ConfigurationError(
@@ -850,11 +787,7 @@ def _build_strategy_spec_from_meta(meta: dict[str, Any]) -> StrategySpec:
 
     construction = PortfolioConstructionSpec.from_value(meta.get("portfolio_construction"))
     dynamic = construction.mode == "target_weight"
-    missing = [
-        k
-        for k in ("sort_spec", "portfolio_num_j", "portfolio_num_i")
-        if k not in meta and not dynamic
-    ]
+    missing = [k for k in ("sort_spec", "portfolio_num_j", "portfolio_num_i") if k not in meta and not dynamic]
     if missing:
         raise StrategyError(f"STRATEGY_META 缺少字段: {missing}")
 
@@ -870,31 +803,20 @@ def _build_strategy_spec_from_meta(meta: dict[str, Any]) -> StrategySpec:
         top_n_val = _require_int(raw_top_n, field="top_n", min_value=1)
         if top_n_val != top_n:
             raise ConfigurationError(
-                f"top_n 已由 portfolio_num_j*portfolio_num_i 推导，"
-                f"无需显式配置（当前推导为 {top_n}，收到 {top_n_val}）"
+                f"top_n 已由 portfolio_num_j*portfolio_num_i 推导，无需显式配置（当前推导为 {top_n}，收到 {top_n_val}）"
             )
     sort_spec = () if dynamic else parse_sort_spec(meta.get("sort_spec"))
     price_columns = parse_price_columns(meta.get("price_columns", meta.get("required_price_columns")))
     use_index_timing = _require_bool(meta.get("use_index_timing", False), field="use_index_timing")
     use_board_timing = _require_bool(meta.get("use_board_timing", False), field="use_board_timing")
     use_market_features = _optional_bool(meta.get("use_market_features"), field="use_market_features", default=False)
-    feature_scope = _optional_string(
-        meta.get("feature_scope"),
-        field="feature_scope",
-        default="stock",
-    ).casefold()
+    feature_scope = _optional_string(meta.get("feature_scope"), field="feature_scope", default="stock").casefold()
     if feature_scope not in {"stock", "cross_section"}:
-        raise ConfigurationError(
-            "feature_scope 必须为 'stock' 或 'cross_section'。"
-        )
+        raise ConfigurationError("feature_scope 必须为 'stock' 或 'cross_section'。")
     market_aggregate_specs = parse_market_aggregate_specs(meta.get("market_aggregate_specs"))
-    market_rank_specs = parse_market_rank_specs(
-        meta.get("market_rank_specs"),
-        use_market_features=False,
-    )
+    market_rank_specs = parse_market_rank_specs(meta.get("market_rank_specs"), use_market_features=False)
     market_feature_passthrough_cols = parse_string_columns(
-        meta.get("market_feature_passthrough_cols"),
-        field="market_feature_passthrough_cols",
+        meta.get("market_feature_passthrough_cols"), field="market_feature_passthrough_cols"
     )
     validate_market_feature_specs(
         use_market_features=use_market_features,
@@ -910,42 +832,25 @@ def _build_strategy_spec_from_meta(meta: dict[str, Any]) -> StrategySpec:
     else:
         board_token_list = []
     board_tokens = tuple(dict.fromkeys(board_token_list))  # 去重保持顺序
-    require_board_member = _require_bool(meta.get("require_board_member", bool(board_tokens)), field="require_board_member")
+    require_board_member = _require_bool(
+        meta.get("require_board_member", bool(board_tokens)), field="require_board_member"
+    )
     validate_board_timing_config(
-        use_board_timing=use_board_timing,
-        board_index_codes=board_tokens,
-        require_board_member=require_board_member,
+        use_board_timing=use_board_timing, board_index_codes=board_tokens, require_board_member=require_board_member
     )
-    name = _optional_string(
-        _first_present(meta, ("name", "strategy_name")),
-        field="name",
-        default="",
-    )
+    name = _optional_string(_first_present(meta, ("name", "strategy_name")), field="name", default="")
     hypothesis = _optional_string(
-        _first_present(meta, ("hypothesis", "research_hypothesis")),
-        field="hypothesis",
-        default="",
+        _first_present(meta, ("hypothesis", "research_hypothesis")), field="hypothesis", default=""
     )
     required_fields = parse_string_columns(
-        _first_present(meta, ("required_fields", "input_columns")),
-        field="required_fields",
+        _first_present(meta, ("required_fields", "input_columns")), field="required_fields"
     )
-    universe_assumption = _optional_json_object(
-        meta.get("universe_assumption"),
-        field="universe_assumption",
-    )
-    validation = _optional_json_object(
-        _first_present(meta, ("validation", "validation_plan")),
-        field="validation",
-    )
+    universe_assumption = _optional_json_object(meta.get("universe_assumption"), field="universe_assumption")
+    validation = _optional_json_object(_first_present(meta, ("validation", "validation_plan")), field="validation")
     expected_market_regimes = parse_string_columns(
-        _first_present(meta, ("expected_market_regimes", "expected_market_regime")),
-        field="expected_market_regimes",
+        _first_present(meta, ("expected_market_regimes", "expected_market_regime")), field="expected_market_regimes"
     )
-    runtime_parameters = _optional_json_object(
-        meta.get("runtime_parameters"),
-        field="runtime_parameters",
-    )
+    runtime_parameters = _optional_json_object(meta.get("runtime_parameters"), field="runtime_parameters")
 
     return StrategySpec(
         top_n=top_n,
@@ -990,8 +895,7 @@ def get_advanced_strategy_spec(*, module: Any) -> AdvancedStrategySpec:
 
 
 def resolve_complete_strategy_parameters(
-    strategy_spec: StrategySpec,
-    advanced_spec: AdvancedStrategySpec,
+    strategy_spec: StrategySpec, advanced_spec: AdvancedStrategySpec
 ) -> Mapping[str, Any]:
     overrides = dict(strategy_spec.runtime_parameters or {})
     if not advanced_spec.parameters:
@@ -999,10 +903,7 @@ def resolve_complete_strategy_parameters(
     return resolve_strategy_parameters(advanced_spec.parameters, overrides)
 
 
-def get_complete_strategy_specs(
-    *,
-    module: Any,
-) -> tuple[StrategySpec, RiskControlSpec, AdvancedStrategySpec]:
+def get_complete_strategy_specs(*, module: Any) -> tuple[StrategySpec, RiskControlSpec, AdvancedStrategySpec]:
     complete = get_complete_strategy_spec(module=module)
     return complete.strategy, complete.risk_control, complete.advanced
 
@@ -1012,9 +913,7 @@ class CompleteStrategySpec:
     strategy: StrategySpec
     risk_control: RiskControlSpec
     advanced: AdvancedStrategySpec
-    resolved_parameters: Mapping[str, Any] = field(
-        default_factory=lambda: MappingProxyType({})
-    )
+    resolved_parameters: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
     schema_version: str = COMPLETE_SPEC_SCHEMA_VERSION
 
     def to_dict(self) -> dict[str, Any]:
@@ -1028,12 +927,7 @@ class CompleteStrategySpec:
 
     @property
     def contract_hash(self) -> str:
-        payload = json.dumps(
-            self.to_dict(),
-            ensure_ascii=True,
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode("utf-8")
+        payload = json.dumps(self.to_dict(), ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode("utf-8")
         return hashlib.sha256(payload).hexdigest()
 
 
@@ -1053,12 +947,7 @@ def get_complete_strategy_spec(*, module: Any) -> CompleteStrategySpec:
 def _write_json_atomic(path: str | Path, payload: Mapping[str, Any]) -> None:
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    handle, temporary_name = tempfile.mkstemp(
-        dir=target.parent,
-        prefix=f".{target.name}.",
-        suffix=".tmp",
-        text=True,
-    )
+    handle, temporary_name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp", text=True)
     temporary = Path(temporary_name)
     try:
         with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as stream:

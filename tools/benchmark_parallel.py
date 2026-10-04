@@ -1,14 +1,15 @@
 """Measure stock partition requests using the real CLI in fresh processes."""
+
 from __future__ import annotations
 
 import argparse
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_STRATEGY = "strategy_library.builtin.offline_smoke"
@@ -16,18 +17,25 @@ DEFAULT_STRATEGY = "strategy_library.builtin.offline_smoke"
 
 def measure_cli_sample(kernel_threads: int, *, strategy_module: str, timeout: int) -> dict:
     env = os.environ.copy()
-    env.update(KERNEL_THREADS=str(kernel_threads), PARALLEL_PARTITION_THRESHOLD="50000", STRATEGY_MODULE=strategy_module)
+    env.update(
+        KERNEL_THREADS=str(kernel_threads), PARALLEL_PARTITION_THRESHOLD="50000", STRATEGY_MODULE=strategy_module
+    )
     started = time.perf_counter()
     try:
-        result = subprocess.run([sys.executable, "main.py"], cwd=ROOT, env=env,
-                                capture_output=True, text=True, timeout=timeout)
+        result = subprocess.run(
+            [sys.executable, "main.py"], cwd=ROOT, env=env, capture_output=True, text=True, timeout=timeout
+        )
     except (OSError, subprocess.TimeoutExpired) as exc:
         return {"error": str(exc)}
     if result.returncode:
         return {"error": f"exit={result.returncode}: {result.stderr[:200]}"}
     workers = sorted({int(value) for value in re.findall(r"effective_workers=(\d+)", result.stdout + result.stderr)})
-    return {"wall_sec": time.perf_counter() - started, "effective_workers": workers,
-            "phase": "fresh_process", "worker_observation": "logged_memory_guard" if workers else "not_reported"}
+    return {
+        "wall_sec": time.perf_counter() - started,
+        "effective_workers": workers,
+        "phase": "fresh_process",
+        "worker_observation": "logged_memory_guard" if workers else "not_reported",
+    }
 
 
 def run_single_benchmark(kernel_threads: int, run_num: int) -> float | None:
@@ -45,8 +53,14 @@ def measure_thread_configs(thread_configs, *, strategy_module: str, timeout: int
         print(f"requested_workers={workers}: {samples}")
         if times:
             # Preserve the historical upper-middle statistic for partial samples.
-            results.append({"kernel_threads": workers, "median_time_s": sorted(times)[len(times) // 2],
-                            "times": times, "samples": samples})
+            results.append(
+                {
+                    "kernel_threads": workers,
+                    "median_time_s": sorted(times)[len(times) // 2],
+                    "times": times,
+                    "samples": samples,
+                }
+            )
     return results
 
 
@@ -58,9 +72,13 @@ def run_benchmark() -> None:
     baseline = next((row for row in results if row["kernel_threads"] == 1), results[0])["median_time_s"]
     best = min(results, key=lambda row: row["median_time_s"])
     payload = {
-        "baseline_time_s": baseline, "results": results,
-        "best_config": {"kernel_threads": best["kernel_threads"], "speedup": baseline / best["median_time_s"],
-                        "time_s": best["median_time_s"]},
+        "baseline_time_s": baseline,
+        "results": results,
+        "best_config": {
+            "kernel_threads": best["kernel_threads"],
+            "speedup": baseline / best["median_time_s"],
+            "time_s": best["median_time_s"],
+        },
     }
     Path("benchmark_parallel_results.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
     print("Saved benchmark_parallel_results.json; fresh-process CLI timings include startup and configured I/O.")

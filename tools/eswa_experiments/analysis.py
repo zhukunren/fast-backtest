@@ -1,4 +1,5 @@
 """Result extraction from the append-only ESWA experiment artifacts."""
+
 from __future__ import annotations
 
 import json
@@ -146,9 +147,7 @@ def _validate_result_rows(
 
 
 def _build_comparisons(
-    protocol: Mapping[str, Any],
-    budget_rows: Sequence[Mapping[str, Any]],
-    primary_budget: int,
+    protocol: Mapping[str, Any], budget_rows: Sequence[Mapping[str, Any]], primary_budget: int
 ) -> tuple[list[dict[str, Any]], dict[str, float]]:
     conditions = [str(item["id"]) for item in protocol["conditions"]]
     comparisons: list[dict[str, Any]] = []
@@ -158,10 +157,7 @@ def _build_comparisons(
             continue
         key = f"{right}_vs_{left}_success_b{primary_budget}"
         comparison = summarize_paired_budget_rows(
-            budget_rows,
-            left_condition=left,
-            right_condition=right,
-            budget=primary_budget,
+            budget_rows, left_condition=left, right_condition=right, budget=primary_budget
         )
         comparison["comparison_id"] = key
         comparisons.append(comparison)

@@ -4,14 +4,14 @@ The runtime still projects these values to the established schema-v2
 DataFrames.  These contracts make the event/snapshot boundary explicit so a
 caller cannot accidentally use a daily mark as an order or fill.
 """
+
 from __future__ import annotations
 
-from dataclasses import dataclass
 import math
+from dataclasses import dataclass
 from typing import Any, Iterable, Literal, Mapping
 
 from core.exceptions import DataValidationError
-
 
 Side = Literal["buy", "sell"]
 OrderStatus = Literal["new", "filled", "rejected", "skipped"]
@@ -55,16 +55,13 @@ class OrderIntent:
         if status not in {"new", "filled", "rejected", "skipped"}:
             raise DataValidationError(f"unsupported order status: {self.status!r}")
         if requested < 0 or filled < 0 or filled > requested:
-            raise DataValidationError(
-                f"invalid order quantities: requested={requested}, filled={filled}"
-            )
+            raise DataValidationError(f"invalid order quantities: requested={requested}, filled={filled}")
         if status == "filled" and filled <= 0:
             raise DataValidationError("a filled order must have a positive filled_qty")
         remaining = requested - filled if self.remaining_qty is None else int(self.remaining_qty)
         if remaining < 0 or filled + remaining != requested:
             raise DataValidationError(
-                f"invalid order remaining quantity: requested={requested}, "
-                f"filled={filled}, remaining={remaining}"
+                f"invalid order remaining quantity: requested={requested}, filled={filled}, remaining={remaining}"
             )
         object.__setattr__(self, "side", side)
         object.__setattr__(self, "status", status)
@@ -177,15 +174,10 @@ class FillEvent:
             raise DataValidationError("fill price must be positive")
         requested = qty if self.requested_qty is None else int(self.requested_qty)
         if requested < qty:
-            raise DataValidationError(
-                f"fill qty cannot exceed requested qty: {qty}>{requested}"
-            )
+            raise DataValidationError(f"fill qty cannot exceed requested qty: {qty}>{requested}")
         if self.cash_before is not None and self.cash_after is not None:
             if not math.isclose(
-                float(self.cash_after),
-                float(self.cash_before) + float(self.cash_delta),
-                rel_tol=0.0,
-                abs_tol=1e-8,
+                float(self.cash_after), float(self.cash_before) + float(self.cash_delta), rel_tol=0.0, abs_tol=1e-8
             ):
                 raise DataValidationError("fill cash_before + cash_delta != cash_after")
         object.__setattr__(self, "side", side)
@@ -237,11 +229,7 @@ class DailySnapshot:
     positions: tuple[Mapping[str, object], ...] = ()
 
     def __post_init__(self) -> None:
-        values = {
-            "cash": self.cash,
-            "position_value": self.position_value,
-            "equity": self.equity,
-        }
+        values = {"cash": self.cash, "position_value": self.position_value, "equity": self.equity}
         for name, value in values.items():
             try:
                 number = float(value)
@@ -252,10 +240,7 @@ class DailySnapshot:
         if float(self.cash) < -1e-8 or float(self.position_value) < -1e-8:
             raise DataValidationError("snapshot cash and position_value must be non-negative")
         if not math.isclose(
-            float(self.equity),
-            float(self.cash) + float(self.position_value),
-            rel_tol=0.0,
-            abs_tol=1e-7,
+            float(self.equity), float(self.cash) + float(self.position_value), rel_tol=0.0, abs_tol=1e-7
         ):
             raise DataValidationError("snapshot equity != cash + position_value")
         if self.net_value is not None and not math.isfinite(float(self.net_value)):
@@ -312,10 +297,7 @@ class RiskEvent:
             raise DataValidationError("risk event quantities must be integers") from exc
         if requested_qty < 0 or filled_qty < 0 or filled_qty > requested_qty:
             raise DataValidationError("risk event quantities must be non-negative and additive")
-        for name, value in (
-            ("before_ratio", self.before_ratio),
-            ("after_ratio", self.after_ratio),
-        ):
+        for name, value in (("before_ratio", self.before_ratio), ("after_ratio", self.after_ratio)):
             if value is None:
                 continue
             try:
@@ -364,9 +346,7 @@ def _index_orders(orders: Iterable[object]) -> dict[str, object]:
 
 
 def _collect_fill_links(
-    fills: Iterable[object],
-    *,
-    order_by_id: Mapping[str, object],
+    fills: Iterable[object], *, order_by_id: Mapping[str, object]
 ) -> tuple[dict[str, int], dict[str, int]]:
     filled_by_order: dict[str, int] = {}
     quantities: dict[str, int] = {}
@@ -390,33 +370,21 @@ def _collect_fill_links(
     return filled_by_order, quantities
 
 
-def _validate_fill_totals(
-    *,
-    order_by_id: Mapping[str, object],
-    filled_by_order: Mapping[str, int],
-) -> None:
+def _validate_fill_totals(*, order_by_id: Mapping[str, object], filled_by_order: Mapping[str, int]) -> None:
     for order_id, filled_qty in filled_by_order.items():
         declared = _record_value(order_by_id[order_id], "filled_qty", None)
         if declared is not None and filled_qty > int(declared):
-            raise DataValidationError(
-                f"fills exceed order filled_qty for {order_id!r}: "
-                f"{filled_qty}>{declared}"
-            )
+            raise DataValidationError(f"fills exceed order filled_qty for {order_id!r}: {filled_qty}>{declared}")
     for order_id, order in order_by_id.items():
         status = str(_record_value(order, "status", "")).strip().lower()
         if status != "filled":
             continue
         declared = _record_value(order, "filled_qty", None)
-        expected = int(
-            _record_value(order, "qty", 0)
-            if declared is None
-            else declared
-        )
+        expected = int(_record_value(order, "qty", 0) if declared is None else declared)
         actual = filled_by_order.get(order_id, 0)
         if actual != expected:
             raise DataValidationError(
-                f"filled order does not have matching fills for {order_id!r}: "
-                f"{actual}!={expected}"
+                f"filled order does not have matching fills for {order_id!r}: {actual}!={expected}"
             )
 
 
@@ -445,28 +413,17 @@ def _validate_snapshots(snapshots: Iterable[object]) -> None:
 
 
 def validate_ledger_invariants(
-    orders: Iterable[object],
-    fills: Iterable[object],
-    snapshots: Iterable[object] = (),
+    orders: Iterable[object], fills: Iterable[object], snapshots: Iterable[object] = ()
 ) -> None:
     """Validate order/fill links, non-negative holdings, and snapshots."""
     order_by_id = _index_orders(orders)
-    filled_by_order, quantities = _collect_fill_links(
-        fills,
-        order_by_id=order_by_id,
-    )
-    _validate_fill_totals(
-        order_by_id=order_by_id,
-        filled_by_order=filled_by_order,
-    )
+    filled_by_order, quantities = _collect_fill_links(fills, order_by_id=order_by_id)
+    _validate_fill_totals(order_by_id=order_by_id, filled_by_order=filled_by_order)
     _validate_position_quantities(quantities)
     _validate_snapshots(snapshots)
 
 
-def validate_risk_event_links(
-    events: Iterable[object],
-    risk_fills: Iterable[object],
-) -> None:
+def validate_risk_event_links(events: Iterable[object], risk_fills: Iterable[object]) -> None:
     """Require every risk fill to have exactly one execution event."""
 
     event_list = list(events)
@@ -482,12 +439,18 @@ def validate_risk_event_links(
         order_id = str(_record_value(fill, "order_id", "")).strip()
         linked = events_by_order.get(order_id, [])
         if len(linked) != 1:
-            raise DataValidationError(
-                f"risk fill must have one reduce/recover event: {order_id!r}"
-            )
+            raise DataValidationError(f"risk fill must have one reduce/recover event: {order_id!r}")
 
 
 __all__ = [
-    "DailySnapshot", "FillEvent", "OrderIntent", "OrderStatus", "RejectEvent",
-    "RiskEvent", "RiskEventType", "Side", "validate_ledger_invariants", "validate_risk_event_links",
+    "DailySnapshot",
+    "FillEvent",
+    "OrderIntent",
+    "OrderStatus",
+    "RejectEvent",
+    "RiskEvent",
+    "RiskEventType",
+    "Side",
+    "validate_ledger_invariants",
+    "validate_risk_event_links",
 ]

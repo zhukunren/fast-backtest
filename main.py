@@ -8,7 +8,6 @@ from collections.abc import Callable
 
 
 def _load_run_application() -> Callable[[], int]:
-    
     from app import run_application
 
     return run_application
@@ -20,5 +19,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
-

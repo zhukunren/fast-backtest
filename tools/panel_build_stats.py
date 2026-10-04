@@ -1,8 +1,9 @@
 """Stable contracts and aggregation state for Panel builds."""
+
 from __future__ import annotations
 
-from dataclasses import dataclass
 import re
+from dataclasses import dataclass
 
 import pandas as pd
 
@@ -12,7 +13,6 @@ from data.incomplete_ohlcv import (
     IncompleteOhlcvAuditAccumulator,
 )
 from data.local_source import _coerce_trade_date_series
-
 
 DEFAULT_OUTPUT = "data/panel_cache/stock_daily.parquet"
 DEFAULT_COLUMNS = ("trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount")
@@ -138,8 +138,18 @@ class StatsAccumulator:
 
 
 __all__ = [
-    "BuildStats", "DEFAULT_COLUMNS", "DEFAULT_OUTPUT", "NUMERIC_COLUMNS", "REQUIRED_COLUMNS",
-    "STOCK_BASIC_FILENAME", "STOCK_CODE_RE", "STOCK_TABLE_RE", "StatsAccumulator",
-    "TRADE_CALENDAR_FILENAME", "TUSHARE_META_COLUMNS", "TUSHARE_STOCK_BASIC_FIELDS",
-    "TUSHARE_TRADE_CAL_FIELDS", "VerifyStats",
+    "BuildStats",
+    "DEFAULT_COLUMNS",
+    "DEFAULT_OUTPUT",
+    "NUMERIC_COLUMNS",
+    "REQUIRED_COLUMNS",
+    "STOCK_BASIC_FILENAME",
+    "STOCK_CODE_RE",
+    "STOCK_TABLE_RE",
+    "StatsAccumulator",
+    "TRADE_CALENDAR_FILENAME",
+    "TUSHARE_META_COLUMNS",
+    "TUSHARE_STOCK_BASIC_FIELDS",
+    "TUSHARE_TRADE_CAL_FIELDS",
+    "VerifyStats",
 ]

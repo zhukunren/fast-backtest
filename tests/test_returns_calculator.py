@@ -55,11 +55,7 @@ def test_add_position_and_returns_close_auto_skips_close_jit_loader_when_disable
     cfg = SimpleNamespace(performance=SimpleNamespace(net_value_jit=False))
     policy = SimpleNamespace(buy_timing="next_open", sell_timing="signal_close", allow_intraday=False)
 
-    out = netvalue_positions.add_position_and_returns_close_auto(
-        df,
-        execution_policy=policy,
-        cfg=cfg,
-    )
+    out = netvalue_positions.add_position_and_returns_close_auto(df, execution_policy=policy, cfg=cfg)
 
     assert "net_value" in out.columns
     assert float(out["net_value"].iloc[-1]) > 0.0

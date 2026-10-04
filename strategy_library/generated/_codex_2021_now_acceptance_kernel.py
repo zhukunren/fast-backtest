@@ -7,11 +7,7 @@ import numpy as np
 import pandas as pd
 
 from strategies.api import PANEL_SORTED_ATTR
-
-from strategy_library.generated.codex_2024_now_ret400_win55_2x2 import (
-    FEATURE_COLUMNS,
-    REPEAT_FAILURE_CODES,
-)
+from strategy_library.generated.codex_2024_now_ret400_win55_2x2 import FEATURE_COLUMNS, REPEAT_FAILURE_CODES
 
 
 @dataclass(frozen=True)
@@ -59,16 +55,7 @@ def _base_meta(params: AcceptanceParams) -> dict[str, Any]:
     return {
         "name": params.name,
         "hypothesis": params.hypothesis,
-        "required_fields": [
-            "trade_date",
-            "stock_code",
-            "open",
-            "high",
-            "low",
-            "close",
-            "volume",
-            "amount",
-        ],
+        "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
         "universe_assumption": {
             "source": "config.backtest",
             "locked": True,
@@ -157,10 +144,7 @@ def _description(params: AcceptanceParams) -> dict[str, str]:
     }
 
 
-def _build_raw_signal_conditions(
-    df: pd.DataFrame,
-    params: AcceptanceParams,
-) -> tuple[pd.Series, pd.Series, pd.Series]:
+def _build_raw_signal_conditions(df: pd.DataFrame, params: AcceptanceParams) -> tuple[pd.Series, pd.Series, pd.Series]:
     growth_board = df["stock_code"].astype(str).str.startswith(("300", "301", "688"))
     stock_quality_ok = ~df["stock_code"].astype(str).str.upper().isin(REPEAT_FAILURE_CODES)
     breadth_ok = (
@@ -216,9 +200,7 @@ def _build_raw_signal_conditions(
     score = (
         df["mf_acceptance_score"].fillna(-1e9)
         + params.score_ret5_weight * df["ret_5"].clip(lower=-0.10, upper=0.80).fillna(0.0)
-        + params.score_amount_weight * np.log1p(
-            df["amount_ratio"].clip(lower=0.0, upper=8.0)
-        ).fillna(0.0)
+        + params.score_amount_weight * np.log1p(df["amount_ratio"].clip(lower=0.0, upper=8.0)).fillna(0.0)
         + params.score_breadth_weight * df["market_strong_ratio"].clip(lower=0.0, upper=0.30).fillna(0.0)
         - params.score_rank_penalty * df["accept_rank"].fillna(999.0)
     )
@@ -232,8 +214,7 @@ def _build_raw_signal_conditions(
 
 
 def compute_raw_signals_for_params(
-    panel: pd.DataFrame,
-    params: AcceptanceParams,
+    panel: pd.DataFrame, params: AcceptanceParams
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     missing = sorted(set(FEATURE_COLUMNS) - set(panel.columns), key=str.casefold)
     if missing:
@@ -241,33 +222,12 @@ def compute_raw_signals_for_params(
     if panel.attrs.get(PANEL_SORTED_ATTR) is True:
         out = panel.copy(deep=False)
     else:
-        out = panel.sort_values(
-            ["stock_code", "trade_date"],
-            kind="mergesort",
-        ).reset_index(drop=True).copy()
+        out = panel.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
     buy_cond, sell_cond, score = _build_raw_signal_conditions(out, params)
-    out["score"] = (
-        pd.to_numeric(score, errors="coerce")
-        .replace([np.inf, -np.inf], np.nan)
-        .fillna(-1e9)
-        .astype(float)
-    )
-    keep_cols = [
-        "trade_date",
-        "stock_code",
-        "open",
-        "high",
-        "low",
-        "close",
-        "volume",
-        "amount",
-        "score",
-    ]
+    out["score"] = pd.to_numeric(score, errors="coerce").replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
+    keep_cols = ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount", "score"]
     if "stock_name" in out.columns:
         keep_cols.append("stock_name")
-    result = out.loc[
-        :,
-        [col for col in keep_cols if col in out.columns],
-    ]
+    result = out.loc[:, [col for col in keep_cols if col in out.columns]]
     result.attrs[PANEL_SORTED_ATTR] = True
     return buy_cond.fillna(False), sell_cond.fillna(False), result

@@ -1,6 +1,7 @@
 """
 Raw signal filtering before portfolio assignment.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -9,12 +10,7 @@ from typing import Type
 import numpy as np
 import pandas as pd
 
-from core.constants import (
-    COL_STOCK_CODE,
-    COL_TRADE_DATE,
-    SIGNAL_COL_BUY_RAW,
-    SIGNAL_COL_SELL_RAW,
-)
+from core.constants import COL_STOCK_CODE, COL_TRADE_DATE, SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW
 from core.exceptions import DataValidationError
 from core.timing_flags import coerce_timing_flag_series
 from strategies.signals import coerce_signal_bool_array
@@ -27,11 +23,7 @@ class RawSignalEvents:
     inside_window: np.ndarray | None
 
 
-def _terminal_buy_mask(
-    frame: pd.DataFrame,
-    *,
-    end_eval: pd.Timestamp | None,
-) -> np.ndarray:
+def _terminal_buy_mask(frame: pd.DataFrame, *, end_eval: pd.Timestamp | None) -> np.ndarray:
     if frame.empty:
         return np.zeros(0, dtype=bool)
     dates = frame[COL_TRADE_DATE]
@@ -86,21 +78,18 @@ def filter_raw_signal_events(
     )
 
     if getattr(spec, "use_index_timing", False) and "time_ok" in frame.columns:
-        time_ok = coerce_timing_flag_series(
-            frame["time_ok"],
-            column_name="time_ok",
-            error_cls=error_cls,
-        ).to_numpy(dtype=bool, copy=False)
+        time_ok = coerce_timing_flag_series(frame["time_ok"], column_name="time_ok", error_cls=error_cls).to_numpy(
+            dtype=bool, copy=False
+        )
         if len(time_ok) != len(buy):
             raise error_cls(f"time_ok 长度与信号不一致（{len(time_ok)} vs {len(buy)}）。")
         buy &= time_ok
 
     inside = None
     if start_eval is not None and end_eval is not None:
-        inside = (
-            (frame[COL_TRADE_DATE] >= start_eval)
-            & (frame[COL_TRADE_DATE] <= end_eval)
-        ).to_numpy(dtype=bool, copy=False)
+        inside = ((frame[COL_TRADE_DATE] >= start_eval) & (frame[COL_TRADE_DATE] <= end_eval)).to_numpy(
+            dtype=bool, copy=False
+        )
         buy &= inside
         sell &= inside
 

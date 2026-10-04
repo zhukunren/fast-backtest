@@ -1,13 +1,13 @@
 """Stable financial result projection for rewrite acceptance reports."""
+
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import fields, is_dataclass
 import hashlib
 import json
 import math
+from collections.abc import Mapping
+from dataclasses import fields, is_dataclass
 from pathlib import Path
-
 
 _NON_FINANCIAL_COLUMNS = frozenset(
     {
@@ -52,17 +52,10 @@ def _canonical_pandas_value(value: object) -> object:
         return {"__timestamp__": value.isoformat()}
     if not isinstance(value, pd.DataFrame):
         return _UNHANDLED
-    columns = [
-        column
-        for column in value.columns
-        if str(column) not in _NON_FINANCIAL_COLUMNS
-    ]
+    columns = [column for column in value.columns if str(column) not in _NON_FINANCIAL_COLUMNS]
     filtered = value.loc[:, columns]
     rows = [
-        {
-            str(column): _canonical_financial_value(item)
-            for column, item in zip(filtered.columns, row)
-        }
+        {str(column): _canonical_financial_value(item) for column, item in zip(filtered.columns, row)}
         for row in filtered.itertuples(index=False, name=None)
     ]
     return {
@@ -94,10 +87,7 @@ def _canonical_financial_value(value: object) -> object:
     if isinstance(value, (list, tuple)):
         return [_canonical_financial_value(item) for item in value]
     if isinstance(value, (set, frozenset)):
-        return [
-            _canonical_financial_value(item)
-            for item in sorted(value, key=lambda item: repr(item).casefold())
-        ]
+        return [_canonical_financial_value(item) for item in sorted(value, key=lambda item: repr(item).casefold())]
     normalized = _canonical_numpy_value(value)
     if normalized is not _UNHANDLED:
         return normalized
@@ -105,10 +95,7 @@ def _canonical_financial_value(value: object) -> object:
     if normalized is not _UNHANDLED:
         return normalized
     if is_dataclass(value):
-        return {
-            field.name: _canonical_financial_value(getattr(value, field.name))
-            for field in fields(value)
-        }
+        return {field.name: _canonical_financial_value(getattr(value, field.name)) for field in fields(value)}
     to_dict = getattr(value, "to_dict", None)
     if callable(to_dict):
         try:
@@ -178,12 +165,7 @@ def financial_payload_from_result(result: object) -> dict[str, object]:
 def financial_digest_from_result(result: object) -> tuple[str, dict[str, object]]:
     """Return an exact digest and the payload used to compute it."""
     payload = financial_payload_from_result(result)
-    encoded = json.dumps(
-        payload,
-        ensure_ascii=True,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
+    encoded = json.dumps(payload, ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest(), payload
 
 

@@ -1,17 +1,16 @@
 from __future__ import annotations
 
-from dataclasses import FrozenInstanceError, replace
 import json
-from pathlib import Path
 import subprocess
 import sys
+from dataclasses import FrozenInstanceError, replace
+from pathlib import Path
 
 import pytest
 
 from backtest.engines import ENGINE_IDS, ENGINE_REGISTRY, compose_engine
 from backtest.engines.registry import EngineRegistration, build_engine_registry
 from core.exceptions import DataValidationError
-
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,8 +32,24 @@ def test_builtin_engine_capabilities_and_factory_identities_are_explicit() -> No
         "slot": (1, {"curve", "assess"}, "signal", "strategy", {"vectorized"}, True, "compose_slot_preset"),
         "slot_broker": (1, {"curve", "assess"}, "signal", "strategy", {"ledger"}, True, "compose_slot_broker_preset"),
         "broker": (1, {"curve", "assess"}, "signal", "strategy", {"ledger"}, True, "compose_broker_preset"),
-        "fixed_rebalance": (1, {"curve"}, "target_weight", "config", {"rebalance"}, False, "compose_fixed_rebalance_preset"),
-        "target_weight": (1, {"curve", "assess"}, "target_weight", "strategy", {"ledger"}, True, "compose_target_weight_preset"),
+        "fixed_rebalance": (
+            1,
+            {"curve"},
+            "target_weight",
+            "config",
+            {"rebalance"},
+            False,
+            "compose_fixed_rebalance_preset",
+        ),
+        "target_weight": (
+            1,
+            {"curve", "assess"},
+            "target_weight",
+            "strategy",
+            {"ledger"},
+            True,
+            "compose_target_weight_preset",
+        ),
     }
     actual = {
         engine_id: (
@@ -84,20 +99,14 @@ def test_engine_registry_rejects_duplicates_normalization_and_capability_drift()
         ({"requires_strategy": 1}, "invalid requires_strategy flag"),
     ],
 )
-def test_engine_registration_rejects_invalid_field_contracts(
-    changes: dict[str, object],
-    message: str,
-) -> None:
+def test_engine_registration_rejects_invalid_field_contracts(changes: dict[str, object], message: str) -> None:
     with pytest.raises(ValueError, match=message):
         replace(ENGINE_REGISTRY["legacy"], **changes)
 
 
 def test_engine_registration_rejects_inconsistent_execution_capabilities() -> None:
     with pytest.raises(ValueError, match="inconsistent execution kinds"):
-        replace(
-            ENGINE_REGISTRY["fixed_rebalance"],
-            execution_kinds=frozenset({"vectorized"}),
-        )
+        replace(ENGINE_REGISTRY["fixed_rebalance"], execution_kinds=frozenset({"vectorized"}))
     with pytest.raises(ValueError, match="inconsistent capabilities"):
         replace(ENGINE_REGISTRY["legacy"], requires_strategy=False)
     with pytest.raises(ValueError, match="inconsistent capabilities"):
@@ -147,11 +156,7 @@ print(json.dumps({
 }))
 """
     completed = subprocess.run(
-        [sys.executable, "-c", script],
-        cwd=str(ROOT),
-        capture_output=True,
-        text=True,
-        check=True,
+        [sys.executable, "-c", script], cwd=str(ROOT), capture_output=True, text=True, check=True
     )
     assert completed.stderr == ""
     assert json.loads(completed.stdout) == {

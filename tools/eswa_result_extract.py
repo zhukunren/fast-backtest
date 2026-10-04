@@ -1,4 +1,5 @@
 """Extract publication-ready summaries from an ESWA experiment output directory."""
+
 from __future__ import annotations
 
 import argparse

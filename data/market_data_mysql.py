@@ -1,4 +1,5 @@
 """Private MySQL execution helpers for the market-data reader facade."""
+
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
@@ -23,13 +24,7 @@ from .market_data_frames import (
     _ths_index_daily_table_candidates,
     _thsindex_member_table_name,
 )
-from .mysql_support import (
-    TableNotFoundError,
-    _format_sa_error,
-    _get_mysql_engine,
-    _quote_sql_identifier,
-)
-
+from .mysql_support import TableNotFoundError, _format_sa_error, _get_mysql_engine, _quote_sql_identifier
 
 ConfigLoader = Callable[[], object]
 
@@ -57,10 +52,7 @@ def _is_missing_column_validation_error(exc: Exception) -> bool:
 
 
 def _missing_mysql_engine_message(context: _MysqlReadContext) -> str:
-    return (
-        f"MySQL engine 为空: db={context.db_name!r} "
-        f"{context.code_label}={context.code_value!r}"
-    )
+    return f"MySQL engine 为空: db={context.db_name!r} {context.code_label}={context.code_value!r}"
 
 
 def _require_mysql_engine(
@@ -97,11 +89,7 @@ def _build_mysql_read_runtime(
     return engine, where, params
 
 
-def _empty_mysql_result_message(
-    context: _MysqlReadContext,
-    *,
-    table_name: str,
-) -> str:
+def _empty_mysql_result_message(context: _MysqlReadContext, *, table_name: str) -> str:
     return (
         f"MySQL 查询结果为空: db={context.db_name!r} table={table_name!r} "
         f"{context.code_label}={context.code_value!r} "
@@ -109,52 +97,34 @@ def _empty_mysql_result_message(
     )
 
 
-def _raise_empty_mysql_result(
-    context: _MysqlReadContext,
-    *,
-    table_name: str,
-) -> None:
+def _raise_empty_mysql_result(context: _MysqlReadContext, *, table_name: str) -> None:
     raise PriceDataError(_empty_mysql_result_message(context, table_name=table_name))
 
 
-def _ensure_nonempty_mysql_result(
-    df: pd.DataFrame,
-    context: _MysqlReadContext,
-    *,
-    table_name: str,
-) -> pd.DataFrame:
+def _ensure_nonempty_mysql_result(df: pd.DataFrame, context: _MysqlReadContext, *, table_name: str) -> pd.DataFrame:
     if df.empty:
         _raise_empty_mysql_result(context, table_name=table_name)
     return df
 
 
 def _finalize_nonempty_mysql_trade_date_frame(
-    df: pd.DataFrame,
-    context: _MysqlReadContext,
-    *,
-    table_name: str,
+    df: pd.DataFrame, context: _MysqlReadContext, *, table_name: str
 ) -> pd.DataFrame:
     df = _ensure_nonempty_mysql_result(df, context, table_name=table_name)
     return _normalize_mysql_trade_date_frame(df)
 
 
 def _raise_mysql_query_error(
-    context: _MysqlReadContext,
-    *,
-    exc: Exception,
-    table_name: str,
-    wanted_cols: Sequence[str] | None,
+    context: _MysqlReadContext, *, exc: Exception, table_name: str, wanted_cols: Sequence[str] | None
 ) -> NoReturn:
     err_msg = _format_sa_error(exc)
     if _is_mysql_table_missing_error(err_msg):
         raise FileNotFoundError(
-            f"MySQL 表不存在: db={context.db_name!r} table={table_name!r} "
-            f"{context.code_label}={context.code_value!r}"
+            f"MySQL 表不存在: db={context.db_name!r} table={table_name!r} {context.code_label}={context.code_value!r}"
         ) from exc
     if wanted_cols is not None and _is_mysql_unknown_column_error(err_msg):
         raise DataValidationError(
-            f"MySQL 查询列不存在: db={context.db_name!r} "
-            f"table={table_name!r} wanted_cols={wanted_cols}"
+            f"MySQL 查询列不存在: db={context.db_name!r} table={table_name!r} wanted_cols={wanted_cols}"
         ) from exc
     raise DataSourceError(
         f"MySQL 查询失败: db={context.db_name!r} table={table_name!r} "
@@ -177,12 +147,7 @@ def _read_mysql_query_frame(
 
         return pd.read_sql(text(query), con=engine, params=params or None)
     except SQLAlchemyError as exc:
-        _raise_mysql_query_error(
-            context,
-            exc=exc,
-            table_name=table_name,
-            wanted_cols=wanted_cols,
-        )
+        _raise_mysql_query_error(context, exc=exc, table_name=table_name, wanted_cols=wanted_cols)
 
 
 def _probe_ths_index_mysql_candidates(
@@ -203,11 +168,7 @@ def _probe_ths_index_mysql_candidates(
         table_ident = _quote_sql_identifier(table_name, kind="table", allow_dot=True)
         for raw_cols in col_candidates:
             wanted_cols, cols_sql = _resolve_mysql_select_columns(raw_cols)
-            query = _build_mysql_select_query(
-                table_ident=table_ident,
-                cols_sql=cols_sql,
-                where=where,
-            )
+            query = _build_mysql_select_query(table_ident=table_ident, cols_sql=cols_sql, where=where)
             try:
                 df = query_reader(
                     context=context,
@@ -244,8 +205,7 @@ def _probe_ths_index_mysql_candidates(
             ) from last_table_not_found
         raise last_table_not_found
     raise DataSourceError(
-        f"MySQL 查询失败: db={context.db_name!r} "
-        f"{context.code_label}={context.code_value!r} 未知原因"
+        f"MySQL 查询失败: db={context.db_name!r} {context.code_label}={context.code_value!r} 未知原因"
     )
 
 
@@ -259,18 +219,9 @@ def _read_daily_mysql(
     query_reader: Callable[..., pd.DataFrame],
 ) -> pd.DataFrame:
     engine, where, params = runtime_builder(context, cfg=cfg, config_loader=config_loader)
-    table_name, wanted_cols, query = _build_daily_mysql_query_context(
-        context.code_value,
-        columns=columns,
-        where=where,
-    )
+    table_name, wanted_cols, query = _build_daily_mysql_query_context(context.code_value, columns=columns, where=where)
     df = query_reader(
-        context=context,
-        query=query,
-        engine=engine,
-        params=params,
-        table_name=table_name,
-        wanted_cols=wanted_cols,
+        context=context, query=query, engine=engine, params=params, table_name=table_name, wanted_cols=wanted_cols
     )
     df = _finalize_nonempty_mysql_trade_date_frame(df, context, table_name=table_name)
     return _finalize_daily_frame(df)
@@ -297,20 +248,11 @@ def _read_thsindex_daily_mysql(
         params=params,
         query_reader=query_reader,
     )
-    df = _finalize_nonempty_mysql_trade_date_frame(
-        df,
-        context,
-        table_name=used_table_name,
-    )
+    df = _finalize_nonempty_mysql_trade_date_frame(df, context, table_name=used_table_name)
     return _finalize_ths_index_daily_frame(df, used_columns)
 
 
-def _ensure_thsindex_member_mysql_table_exists(
-    context: _MysqlReadContext,
-    *,
-    engine,
-    table_name: str,
-) -> None:
+def _ensure_thsindex_member_mysql_table_exists(context: _MysqlReadContext, *, engine, table_name: str) -> None:
     with engine.connect() as conn:
         from sqlalchemy import text
 
@@ -326,17 +268,11 @@ def _ensure_thsindex_member_mysql_table_exists(
             {"db": context.db_name, "tbl": table_name},
         ).fetchone()
         if not exists:
-            raise TableNotFoundError(
-                f"表不存在: {context.db_name}.{table_name} (由 {context.code_value} 映射)"
-            )
+            raise TableNotFoundError(f"表不存在: {context.db_name}.{table_name} (由 {context.code_value} 映射)")
 
 
 def _read_thsindex_member_mysql(
-    context: _MysqlReadContext,
-    *,
-    cfg,
-    config_loader: ConfigLoader | None,
-    require_engine: Callable[..., object],
+    context: _MysqlReadContext, *, cfg, config_loader: ConfigLoader | None, require_engine: Callable[..., object]
 ) -> pd.DataFrame:
     table_name = _thsindex_member_table_name(context.code_value)
     table_ident = _quote_sql_identifier(table_name, kind="table")

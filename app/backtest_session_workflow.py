@@ -1,22 +1,24 @@
 """Execution workflow for a resident backtest session."""
+
 from __future__ import annotations
 
+import inspect
+from collections.abc import Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass
-from collections.abc import Sequence
-import inspect
 from typing import Any, Callable
 
 from backtest.artifacts import ArtifactPolicy
 from backtest.engines import engine_registration
 from config import AppConfig, session_config_scope
 from core.runtime_flags import runtime_flags_scope
+
 from .console import WarningCollector
 from .diagnostics_service import BacktestDiagnosticsService
 from .run_summary_service import RunSummaryService
+from .runtime_bootstrap_service import RuntimeBootstrapService
 from .runtime_host import RuntimeHost, RuntimeResources
 from .runtime_request import RuntimeRequest
-from .runtime_bootstrap_service import RuntimeBootstrapService
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,12 +94,7 @@ def _build_session_context(
             build_kwargs["run_id"] = runtime_request.run_id
         if "output_root" in supported:
             build_kwargs["output_root"] = runtime_request.output_root
-    ctx = bootstrap.build_runtime(
-        cfg,
-        raw_print=raw_print,
-        warn_collector=warn_collector,
-        **build_kwargs,
-    )
+    ctx = bootstrap.build_runtime(cfg, raw_print=raw_print, warn_collector=warn_collector, **build_kwargs)
     if runtime_request is not None:
         ctx.runtime_request = runtime_request
     if runtime_resources is not None:
@@ -105,21 +102,13 @@ def _build_session_context(
     ctx.execution_cache = (
         execution_cache
         if execution_cache is not None
-        else (
-            runtime_resources.execution_cache
-            if runtime_resources is not None
-            else None
-        )
+        else (runtime_resources.execution_cache if runtime_resources is not None else None)
     )
     return ctx
 
 
 def _load_session_strategy(
-    ctx: Any,
-    *,
-    bootstrap: RuntimeBootstrapService,
-    runtime_request: RuntimeRequest | None,
-    stage: _FailureStage,
+    ctx: Any, *, bootstrap: RuntimeBootstrapService, runtime_request: RuntimeRequest | None, stage: _FailureStage
 ) -> object | None:
     stage.value = "load_strategy"
     load_kwargs: dict[str, Any] = {}
@@ -133,12 +122,7 @@ def _load_session_strategy(
     return bootstrap.load_strategy_or_fail(ctx, **load_kwargs)
 
 
-def _clear_session_outputs(
-    ctx: Any,
-    *,
-    bootstrap: RuntimeBootstrapService,
-    event_logger: Any,
-) -> None:
+def _clear_session_outputs(ctx: Any, *, bootstrap: RuntimeBootstrapService, event_logger: Any) -> None:
     with _session_span(event_logger, "clear_outputs"):
         bootstrap.clear_outputs_if_needed(ctx)
 
@@ -156,13 +140,10 @@ def _prepare_session_strategy(
     hooks: SessionWorkflowHooks,
 ) -> _SessionPreparation:
     stage.value = "engine_registration"
-    registration = engine_registration(
-        getattr(getattr(cfg, "portfolio", None), "engine", "legacy")
-    )
+    registration = engine_registration(getattr(getattr(cfg, "portfolio", None), "engine", "legacy"))
     fixed_rebalance = registration.decision_source == "config"
-    if (
-        fixed_rebalance
-        and bool(getattr(getattr(prepared_strategy_descriptor, "plan", None), "uses_target_weights", False))
+    if fixed_rebalance and bool(
+        getattr(getattr(prepared_strategy_descriptor, "plan", None), "uses_target_weights", False)
     ):
         raise ValueError("strategy decision kind does not match portfolio engine")
     if not registration.requires_strategy:
@@ -170,11 +151,7 @@ def _prepare_session_strategy(
         _clear_session_outputs(ctx, bootstrap=bootstrap, event_logger=event_logger)
         ctx.logger.info("strategy_load_skipped engine=fixed_rebalance")
         return _SessionPreparation(
-            ready=True,
-            fixed_rebalance=fixed_rebalance,
-            strategy=None,
-            spec=None,
-            risk_cfg=hooks.disabled_risk_policy(),
+            ready=True, fixed_rebalance=fixed_rebalance, strategy=None, spec=None, risk_cfg=hooks.disabled_risk_policy()
         )
 
     if (prepared_strategy is None) != (prepared_strategy_descriptor is None):
@@ -185,21 +162,12 @@ def _prepare_session_strategy(
         strategy = prepared_strategy
         ctx.strategy_descriptor = prepared_strategy_descriptor
     else:
-        strategy = _load_session_strategy(
-            ctx,
-            bootstrap=bootstrap,
-            runtime_request=runtime_request,
-            stage=stage,
-        )
+        strategy = _load_session_strategy(ctx, bootstrap=bootstrap, runtime_request=runtime_request, stage=stage)
     if strategy is None:
         if event_logger is not None:
             event_logger.emit("run_failed", stage="load_strategy", status="failed")
         return _SessionPreparation(
-            ready=False,
-            fixed_rebalance=fixed_rebalance,
-            strategy=None,
-            spec=None,
-            risk_cfg=None,
+            ready=False, fixed_rebalance=fixed_rebalance, strategy=None, spec=None, risk_cfg=None
         )
 
     stage.value = "clear_outputs"
@@ -208,11 +176,7 @@ def _prepare_session_strategy(
     with _session_span(event_logger, "strategy_contract"):
         spec, risk_cfg = bootstrap.log_strategy_contract(ctx, strategy)
     return _SessionPreparation(
-        ready=True,
-        fixed_rebalance=fixed_rebalance,
-        strategy=strategy,
-        spec=spec,
-        risk_cfg=risk_cfg,
+        ready=True, fixed_rebalance=fixed_rebalance, strategy=strategy, spec=spec, risk_cfg=risk_cfg
     )
 
 
@@ -227,27 +191,13 @@ def _resolve_session_universe(
     risk_cfg: Any,
 ) -> tuple[Callable[..., Any], Sequence[str] | None]:
     stage.value = "running_metadata"
-    ensure_meta = hooks.bind_strategy_runtime_context(
-        ctx,
-        spec=spec,
-        risk_cfg=risk_cfg,
-    )
+    ensure_meta = hooks.bind_strategy_runtime_context(ctx, spec=spec, risk_cfg=risk_cfg)
     stage.value = "universe_resolution"
-    hooks.emit_session_progress(
-        ctx,
-        stage=stage.value,
-        message="[RUN] 正在解析回测股票池...",
-    )
-    resolved = hooks.bind_runtime_universe(
-        ctx,
-        stock_code_list=stock_code_list,
-        fixed_rebalance=fixed_rebalance,
-    )
+    hooks.emit_session_progress(ctx, stage=stage.value, message="[RUN] 正在解析回测股票池...")
+    resolved = hooks.bind_runtime_universe(ctx, stock_code_list=stock_code_list, fixed_rebalance=fixed_rebalance)
     if resolved is not None:
         hooks.emit_session_progress(
-            ctx,
-            stage="universe_resolved",
-            message=f"[RUN] 股票池解析完成: stocks={len(resolved)}",
+            ctx, stage="universe_resolved", message=f"[RUN] 股票池解析完成: stocks={len(resolved)}"
         )
     return ensure_meta, resolved
 
@@ -265,11 +215,7 @@ def _execute_session_backtest(
     hooks: SessionWorkflowHooks,
 ) -> Any:
     stage.value = "run_backtest"
-    hooks.emit_session_progress(
-        ctx,
-        stage=stage.value,
-        message="[RUN] 正在执行回测...",
-    )
+    hooks.emit_session_progress(ctx, stage=stage.value, message="[RUN] 正在执行回测...")
     with _session_span(getattr(ctx, "event_logger", None), stage.value):
         return hooks.run_backtest_execution(
             ctx,
@@ -293,11 +239,7 @@ def _collect_session_diagnostics(
     hooks: SessionWorkflowHooks,
 ) -> None:
     stage.value = "diagnostics"
-    hooks.emit_session_progress(
-        ctx,
-        stage=stage.value,
-        message="[RUN] 回测计算完成，正在整理结果...",
-    )
+    hooks.emit_session_progress(ctx, stage=stage.value, message="[RUN] 回测计算完成，正在整理结果...")
     with _session_span(getattr(ctx, "event_logger", None), stage.value):
         diagnostics.collect_and_write(ctx, result, ensure_meta=ensure_meta)
 
@@ -352,27 +294,13 @@ def _run_session_body(
         hooks=hooks,
     )
     _collect_session_diagnostics(
-        ctx,
-        result,
-        diagnostics=diagnostics,
-        ensure_meta=ensure_meta,
-        stage=stage,
-        hooks=hooks,
+        ctx, result, diagnostics=diagnostics, ensure_meta=ensure_meta, stage=stage, hooks=hooks
     )
     _print_session_summary(
-        ctx,
-        result,
-        summary=summary,
-        print_summary=print_summary,
-        ensure_meta=ensure_meta,
-        stage=stage,
+        ctx, result, summary=summary, print_summary=print_summary, ensure_meta=ensure_meta, stage=stage
     )
     stage.value = "complete_metadata"
-    return hooks.complete_successful_session(
-        ctx,
-        strategy=preparation.strategy,
-        result=result,
-    )
+    return hooks.complete_successful_session(ctx, strategy=preparation.strategy, result=result)
 
 
 def run_backtest_session_impl(
@@ -394,9 +322,7 @@ def run_backtest_session_impl(
 ) -> Any:
     bootstrap = bootstrap or RuntimeBootstrapService()
     summary = summary or RunSummaryService()
-    diagnostics = diagnostics or BacktestDiagnosticsService(
-        session_runner=_make_diagnostic_session_runner(hooks)
-    )
+    diagnostics = diagnostics or BacktestDiagnosticsService(session_runner=_make_diagnostic_session_runner(hooks))
     artifact_policy = ArtifactPolicy.coerce(artifact_policy)
     ctx = _build_session_context(
         cfg,
@@ -411,11 +337,7 @@ def run_backtest_session_impl(
         with (
             hooks.session_output_lock(ctx),
             session_config_scope(cfg),
-            runtime_flags_scope(
-                quiet=bool(cfg.run.quiet),
-                tag_log_path=ctx.tag_log_path,
-                sync_env=False,
-            ),
+            runtime_flags_scope(quiet=bool(cfg.run.quiet), tag_log_path=ctx.tag_log_path, sync_env=False),
         ):
             stage.value = "run_start"
             event_logger = getattr(ctx, "event_logger", None)

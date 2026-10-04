@@ -13,12 +13,9 @@ from backtest.slot_broker_risk_primitives import (
     valuation_price,
 )
 from core.exceptions import DataValidationError
-from tests_support.slot_broker import (
-    cost_config as _cost_config,
-    primitive_day as _primitive_day,
-    primitive_state as _primitive_state,
-)
-
+from tests_support.slot_broker import cost_config as _cost_config
+from tests_support.slot_broker import primitive_day as _primitive_day
+from tests_support.slot_broker import primitive_state as _primitive_state
 
 pytestmark = pytest.mark.unit
 
@@ -65,19 +62,9 @@ def test_slot_primitives_normalize_empty_and_missing_inputs() -> None:
 
 
 @pytest.mark.parametrize(
-    ("volume", "expected_trade_price"),
-    [
-        (None, 10.0),
-        (1000.0, 10.0),
-        (0.0, 0.0),
-        (-1.0, 0.0),
-        (float("nan"), 10.0),
-    ],
+    ("volume", "expected_trade_price"), [(None, 10.0), (1000.0, 10.0), (0.0, 0.0), (-1.0, 0.0), (float("nan"), 10.0)]
 )
-def test_slot_snapshot_marks_only_current_valid_quotes(
-    volume: float | None,
-    expected_trade_price: float,
-) -> None:
+def test_slot_snapshot_marks_only_current_valid_quotes(volume: float | None, expected_trade_price: float) -> None:
     frame = pd.DataFrame(
         {
             "trade_date": ["2024-01-03"],
@@ -132,12 +119,7 @@ def test_slot_day_context_builds_reason_and_state_note() -> None:
             "dd_state": "NORMAL",
         }
     )
-    day = build_risk_day_context(
-        slot_id="slot_2",
-        row=row,
-        raw_positions={},
-        raw_util_col="utilization_rate",
-    )
+    day = build_risk_day_context(slot_id="slot_2", row=row, raw_positions={}, raw_util_col="utilization_rate")
     assert day.slot_id == "slot_2"
     assert day.trade_date_text == "2024-01-03"
     assert day.raw_ratio == pytest.approx(1.0)
@@ -160,13 +142,7 @@ def test_slot_execution_row_without_costs_is_cash_conserving() -> None:
     day = _primitive_day()
     state = _primitive_state()
     row = build_risk_fill_row(
-        day,
-        state,
-        stock_code="AAA.SZ",
-        side="buy",
-        qty=10,
-        raw_price=10.0,
-        cost_cfg=_cost_config(enable=False),
+        day, state, stock_code="AAA.SZ", side="buy", qty=10, raw_price=10.0, cost_cfg=_cost_config(enable=False)
     )
     assert row is not None
     assert row["cash_delta"] == pytest.approx(-100.0)
@@ -197,19 +173,19 @@ def test_slot_execution_row_applies_slippage_and_fee_components() -> None:
 def test_slot_execution_row_rejects_invalid_price_and_quantity() -> None:
     day = _primitive_day()
     state = _primitive_state()
-    assert build_risk_fill_row(day, state, stock_code="AAA.SZ", side="buy", qty=0, raw_price=10.0, cost_cfg=None) is None
+    assert (
+        build_risk_fill_row(day, state, stock_code="AAA.SZ", side="buy", qty=0, raw_price=10.0, cost_cfg=None) is None
+    )
     assert build_risk_fill_row(day, state, stock_code="AAA.SZ", side="buy", qty=1, raw_price=0.0, cost_cfg=None) is None
-    assert build_risk_fill_row(day, state, stock_code="AAA.SZ", side="sell", qty=1, raw_price=float("nan"), cost_cfg=None) is None
+    assert (
+        build_risk_fill_row(day, state, stock_code="AAA.SZ", side="sell", qty=1, raw_price=float("nan"), cost_cfg=None)
+        is None
+    )
 
 
 def test_slot_append_risk_fill_updates_cash_position_and_order_sequence() -> None:
     state = _primitive_state()
-    fill = {
-        "stock_code": "AAA.SZ",
-        "side": "buy",
-        "qty": 10,
-        "cash_after": 900.0,
-    }
+    fill = {"stock_code": "AAA.SZ", "side": "buy", "qty": 10, "cash_after": 900.0}
     append_risk_fill(state, fill)
     assert state.quantities == {"AAA.SZ": 10}
     assert state.cash == pytest.approx(900.0)
@@ -220,15 +196,7 @@ def test_slot_append_risk_fill_updates_cash_position_and_order_sequence() -> Non
 def test_slot_append_risk_fill_rejects_oversell() -> None:
     state = _primitive_state(qty={"AAA.SZ": 5})
     with pytest.raises(DataValidationError, match="超过"):
-        append_risk_fill(
-            state,
-            {
-                "stock_code": "AAA.SZ",
-                "side": "sell",
-                "qty": 6,
-                "cash_after": 1000.0,
-            },
-        )
+        append_risk_fill(state, {"stock_code": "AAA.SZ", "side": "sell", "qty": 6, "cash_after": 1000.0})
 
 
 def test_slot_append_risk_fill_ignores_unknown_side() -> None:

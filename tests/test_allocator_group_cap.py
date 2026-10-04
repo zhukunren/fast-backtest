@@ -6,21 +6,20 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+
 from tests_support import temporary_env
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tests_support.panel_native_fixtures import (
-    build_trade_segments_from_frames as build_trade_segments,
-)
 from backtest.pipeline_result import AllocationBuildResult
 from config import get_config
 from core.exceptions import DataValidationError
 from core.execution_policy import get_execution_policy
-from strategies.spec import get_strategy_spec
 from strategies.api import BaseStrategy
+from strategies.spec import get_strategy_spec
+from tests_support.panel_native_fixtures import build_trade_segments_from_frames as build_trade_segments
 
 
 class GroupCapStrategy(BaseStrategy):
@@ -32,6 +31,7 @@ class GroupCapStrategy(BaseStrategy):
         "use_board_timing": False,
         "require_board_member": False,
     }
+
 
 @contextmanager
 def _with_env(*, enable_group_diversify: bool, group_by: str, max_per_group_per_day: int, fallback: str):
@@ -93,12 +93,7 @@ def _build_signal_df(rows: list[dict]) -> tuple[pd.DataFrame, list[pd.Timestamp]
 
 
 def _run_allocator(
-    *,
-    enable_group_diversify: bool = True,
-    group_by: str,
-    max_per_group_per_day: int,
-    fallback: str,
-    rows: list[dict],
+    *, enable_group_diversify: bool = True, group_by: str, max_per_group_per_day: int, fallback: str, rows: list[dict]
 ) -> AllocationBuildResult:
     with _with_env(
         enable_group_diversify=enable_group_diversify,
@@ -143,11 +138,7 @@ def test_group_cap_strict_leaves_slot_empty_when_unique_groups_exhausted():
         ],
     )
 
-    assert _entry_codes_by_slot(out) == {
-        "df_1_1": ["300001.SZ"],
-        "df_1_2": ["688001.SH"],
-        "df_1_3": [],
-    }
+    assert _entry_codes_by_slot(out) == {"df_1_1": ["300001.SZ"], "df_1_2": ["688001.SH"], "df_1_3": []}
 
 
 def test_group_cap_relax_backfills_deferred_same_group_candidate():
@@ -162,11 +153,7 @@ def test_group_cap_relax_backfills_deferred_same_group_candidate():
         ],
     )
 
-    assert _entry_codes_by_slot(out) == {
-        "df_1_1": ["300001.SZ"],
-        "df_1_2": ["688001.SH"],
-        "df_1_3": ["300002.SZ"],
-    }
+    assert _entry_codes_by_slot(out) == {"df_1_1": ["300001.SZ"], "df_1_2": ["688001.SH"], "df_1_3": ["300002.SZ"]}
 
 
 def test_group_cap_supports_custom_signal_column():
@@ -181,11 +168,7 @@ def test_group_cap_supports_custom_signal_column():
         ],
     )
 
-    assert _entry_codes_by_slot(out) == {
-        "df_1_1": ["300001.SZ"],
-        "df_1_2": ["301001.SZ"],
-        "df_1_3": [],
-    }
+    assert _entry_codes_by_slot(out) == {"df_1_1": ["300001.SZ"], "df_1_2": ["301001.SZ"], "df_1_3": []}
 
 
 def test_group_cap_master_switch_disables_diversification_even_if_suboptions_are_set():
@@ -201,11 +184,7 @@ def test_group_cap_master_switch_disables_diversification_even_if_suboptions_are
         ],
     )
 
-    assert _entry_codes_by_slot(out) == {
-        "df_1_1": ["300001.SZ"],
-        "df_1_2": ["300002.SZ"],
-        "df_1_3": ["688001.SH"],
-    }
+    assert _entry_codes_by_slot(out) == {"df_1_1": ["300001.SZ"], "df_1_2": ["300002.SZ"], "df_1_3": ["688001.SH"]}
 
 
 @pytest.mark.parametrize("group_by", ["code_prefix", "market"])

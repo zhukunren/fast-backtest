@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pytest
 
-
 ROOT = Path(__file__).resolve().parents[1]
 EXPECTED_COMMIT = "a" * 40
 PYTHON_SHA256 = "1" * 64
@@ -49,18 +48,12 @@ def _valid_report(*, require_topn_slice: bool = False) -> dict:
         "version": "3.12.0",
     }
     required_specs = validator.required_step_specs(
-        profile="ci",
-        gate_set=gate_set,
-        require_web_build=True,
-        require_topn_slice=require_topn_slice,
+        profile="ci", gate_set=gate_set, require_web_build=True, require_topn_slice=require_topn_slice
     )
     steps = [
         {
             "name": spec.name,
-            "command": quality_gate_runtime.portable_command(
-                spec.command,
-                python_token=PYTHON_TOKEN,
-            ),
+            "command": quality_gate_runtime.portable_command(spec.command, python_token=PYTHON_TOKEN),
             "cwd": spec.cwd or ".",
             "ok": True,
             "returncode": 0,
@@ -80,13 +73,7 @@ def _valid_report(*, require_topn_slice: bool = False) -> dict:
                 "input_sha256": "1" * 64,
                 "input_size_bytes": 123,
                 "rows": 10,
-                "preview": [
-                    {
-                        "trade_date": "2025-05-16",
-                        "stock_code": f"300{index:03d}.SZ",
-                    }
-                    for index in range(1, 11)
-                ],
+                "preview": [{"trade_date": "2025-05-16", "stock_code": f"300{index:03d}.SZ"} for index in range(1, 11)],
             }
         }
     return {
@@ -128,11 +115,9 @@ def test_validate_full_gate_report_accepts_clean_current_evidence() -> None:
     assert "web_frontend_unit_tests" in result["required_steps"]
     assert "web_frontend_all_source_coverage" in result["required_steps"]
     assert "worktree_stability" in result["required_steps"]
-    assert {
-        "grouped_coverage_audit",
-        "llm_authoring_gate",
-        "v1_progressive_type_check",
-    }.issubset(result["required_steps"])
+    assert {"grouped_coverage_audit", "llm_authoring_gate", "v1_progressive_type_check"}.issubset(
+        result["required_steps"]
+    )
 
 
 def test_validate_full_gate_report_rejects_wrong_profile() -> None:
@@ -154,13 +139,9 @@ def test_validate_full_gate_report_rejects_wrong_sha() -> None:
 
 
 @pytest.mark.parametrize(
-    ("identity_key", "expected_code"),
-    (("identity", "start_identity_dirty"), ("identity_end", "end_identity_dirty")),
+    ("identity_key", "expected_code"), (("identity", "start_identity_dirty"), ("identity_end", "end_identity_dirty"))
 )
-def test_validate_full_gate_report_rejects_dirty_identity(
-    identity_key: str,
-    expected_code: str,
-) -> None:
+def test_validate_full_gate_report_rejects_dirty_identity(identity_key: str, expected_code: str) -> None:
     report = _valid_report()
     report[identity_key]["git"]["dirty"] = True
 
@@ -245,22 +226,14 @@ def test_validate_full_gate_report_accepts_cross_platform_npm_and_cwd_separators
 
 @pytest.mark.parametrize(
     "replacement_run_id",
-    (
-        "not-a-uuid",
-        "0" * 32,
-        "11111111111111118111111111111111",
-        "11111111111141110111111111111111",
-    ),
+    ("not-a-uuid", "0" * 32, "11111111111111118111111111111111", "11111111111141110111111111111111"),
 )
 def test_validate_full_gate_report_rejects_non_uuid4_gate_temp_root(replacement_run_id: str) -> None:
     report = _valid_report()
     step = next(step for step in report["steps"] if step["name"] == "full_v1_tests")
     report_arg = next(arg for arg in step["command"] if str(arg).startswith("--cov-report=json:"))
     original_run_id = report_arg.removeprefix("--cov-report=json:gate-tmp://").split("/", 1)[0]
-    step["command"][step["command"].index(report_arg)] = report_arg.replace(
-        original_run_id,
-        replacement_run_id,
-    )
+    step["command"][step["command"].index(report_arg)] = report_arg.replace(original_run_id, replacement_run_id)
 
     assert "step_command_mismatch" in _error_codes(_validate(report))
 
@@ -271,9 +244,7 @@ def test_validate_full_gate_report_rejects_different_valid_gate_temp_roots() -> 
     coverage_path = step["command"][step["command"].index("--coverage-json") + 1]
     original_run_id = coverage_path.removeprefix("gate-tmp://").split("/", 1)[0]
     replacement_run_id = "22222222222242228222222222222222"
-    step["command"] = [
-        str(value).replace(original_run_id, replacement_run_id) for value in step["command"]
-    ]
+    step["command"] = [str(value).replace(original_run_id, replacement_run_id) for value in step["command"]]
 
     codes = _error_codes(_validate(report))
 
@@ -325,11 +296,7 @@ def test_validate_full_gate_report_rejects_relative_python_identity(identity_key
 def test_validate_full_gate_report_rejects_python_identity_change() -> None:
     report = _valid_report()
     report["identity_end"]["python"].update(
-        {
-            "executable": f"python-sha256:{'2' * 64}:456",
-            "executable_sha256": "2" * 64,
-            "executable_size_bytes": 456,
-        }
+        {"executable": f"python-sha256:{'2' * 64}:456", "executable_sha256": "2" * 64, "executable_size_bytes": 456}
     )
 
     assert "python_identity_mismatch" in _error_codes(_validate(report))
@@ -387,14 +354,7 @@ def test_validate_full_gate_report_cli_accepts_valid_report(tmp_path: Path) -> N
     report_path.write_text(json.dumps(_valid_report()), encoding="utf-8")
 
     rc = validator.main(
-        [
-            str(report_path),
-            "--expected-profile",
-            "ci",
-            "--expected-commit",
-            EXPECTED_COMMIT,
-            "--require-web-build",
-        ]
+        [str(report_path), "--expected-profile", "ci", "--expected-commit", EXPECTED_COMMIT, "--require-web-build"]
     )
 
     assert rc == 0
@@ -402,10 +362,7 @@ def test_validate_full_gate_report_cli_accepts_valid_report(tmp_path: Path) -> N
 
 def test_validate_full_gate_report_cli_accepts_required_topn_slice(tmp_path: Path) -> None:
     report_path = tmp_path / "ci-topn.json"
-    report_path.write_text(
-        json.dumps(_valid_report(require_topn_slice=True)),
-        encoding="utf-8",
-    )
+    report_path.write_text(json.dumps(_valid_report(require_topn_slice=True)), encoding="utf-8")
 
     rc = validator.main(
         [
@@ -424,10 +381,7 @@ def test_validate_full_gate_report_cli_accepts_required_topn_slice(tmp_path: Pat
     assert rc == 0
 
 
-def test_validate_full_gate_report_cli_rejects_missing_required_topn_slice(
-    tmp_path: Path,
-    capsys,
-) -> None:
+def test_validate_full_gate_report_cli_rejects_missing_required_topn_slice(tmp_path: Path, capsys) -> None:
     report_path = tmp_path / "ci-missing-topn.json"
     report_path.write_text(json.dumps(_valid_report()), encoding="utf-8")
 
@@ -456,14 +410,7 @@ def test_validate_full_gate_report_cli_rejects_wrong_sha(tmp_path: Path) -> None
     report_path.write_text(json.dumps(_valid_report()), encoding="utf-8")
 
     rc = validator.main(
-        [
-            str(report_path),
-            "--expected-profile",
-            "ci",
-            "--expected-commit",
-            "b" * 40,
-            "--require-web-build",
-        ]
+        [str(report_path), "--expected-profile", "ci", "--expected-commit", "b" * 40, "--require-web-build"]
     )
 
     assert rc == 1
@@ -474,14 +421,7 @@ def test_validate_full_gate_report_cli_rejects_latest_name(tmp_path: Path) -> No
     report_path.write_text(json.dumps(_valid_report()), encoding="utf-8")
 
     rc = validator.main(
-        [
-            str(report_path),
-            "--expected-profile",
-            "ci",
-            "--expected-commit",
-            EXPECTED_COMMIT,
-            "--require-web-build",
-        ]
+        [str(report_path), "--expected-profile", "ci", "--expected-commit", EXPECTED_COMMIT, "--require-web-build"]
     )
 
     assert rc == 1
@@ -490,9 +430,7 @@ def test_validate_full_gate_report_cli_rejects_latest_name(tmp_path: Path) -> No
 def test_full_ci_validates_sha_bound_report_before_upload() -> None:
     workflow = (ROOT / ".github" / "workflows" / "full-ci.yml").read_text(encoding="utf-8")
     validation = workflow.index("python tools/validate_full_gate_report.py")
-    upload = workflow.index(
-        "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02"
-    )
+    upload = workflow.index("actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02")
 
     assert "--expected-profile ci" in workflow
     assert "--expected-commit ${{ github.sha }}" in workflow

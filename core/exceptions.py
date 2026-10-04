@@ -1,6 +1,7 @@
 """
 价格数据异常 - 细化错误类型以支持精确捕获
 """
+
 from __future__ import annotations
 
 

@@ -50,10 +50,7 @@ def test_runtime_reset_can_keep_strategy_module_cache_while_clearing_other_runti
         def reset_runtime_state(self) -> None:
             strategy_reset_calls.append("called")
 
-    executed = reset_runtime_state(
-        strategy=Strategy(),
-        clear_strategy_cache=False,
-    )
+    executed = reset_runtime_state(strategy=Strategy(), clear_strategy_cache=False)
     second = load_strategy_cached("strategy_library.builtin.offline_smoke")
 
     assert "strategies.runtime_resolver.clear_loaded_strategy_cache" not in executed

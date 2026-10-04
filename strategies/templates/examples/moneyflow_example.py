@@ -5,6 +5,7 @@ direct-panel fixture illustrates optional field declarations; its formula,
 parameters, and layout are not authoring constraints. Inspect configured fields
 with `python tools/codex_strategy.py fields --configured` when needed.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -19,7 +20,6 @@ from strategies.api import (
     compute_feature_batch,
     compute_signal_batch,
 )
-
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -48,43 +48,33 @@ STRATEGY_META = {
 }
 
 
-def _build_panel_frame(
-    df: pd.DataFrame,
-) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+def _build_panel_frame(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     df = df.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
     grouped = df.groupby("stock_code", sort=False)
 
     df["ret_5"] = grouped["close"].pct_change(5)
-    df["ma20"] = (
-        grouped["close"].rolling(20, min_periods=20).mean().reset_index(level=0, drop=True)
-    )
+    df["ma20"] = grouped["close"].rolling(20, min_periods=20).mean().reset_index(level=0, drop=True)
     df["amount"] = pd.to_numeric(df["amount"], errors="raise").fillna(0.0)
-    df["net_mf_amount"] = pd.to_numeric(
-        df["net_mf_amount"], errors="raise"
-    ).fillna(0.0)
+    df["net_mf_amount"] = pd.to_numeric(df["net_mf_amount"], errors="raise").fillna(0.0)
 
     amount_wan = (df["amount"] / 10.0).replace(0.0, np.nan)
-    df["net_mf_rate"] = (df["net_mf_amount"] / amount_wan * 100.0).replace(
-        [np.inf, -np.inf], np.nan
-    )
+    df["net_mf_rate"] = (df["net_mf_amount"] / amount_wan * 100.0).replace([np.inf, -np.inf], np.nan)
     df["net_mf_amount_ma5"] = (
-        df["net_mf_amount"].groupby(df["stock_code"], sort=False)
+        df["net_mf_amount"]
+        .groupby(df["stock_code"], sort=False)
         .rolling(5, min_periods=5)
         .mean()
         .reset_index(level=0, drop=True)
     )
     df["net_mf_rate_ma5"] = (
-        df["net_mf_rate"].groupby(df["stock_code"], sort=False)
+        df["net_mf_rate"]
+        .groupby(df["stock_code"], sort=False)
         .rolling(5, min_periods=5)
         .mean()
         .reset_index(level=0, drop=True)
     )
 
-    raw_score = (
-        0.8 * df["ret_5"]
-        + 0.002 * df["net_mf_rate_ma5"]
-        + 0.00001 * df["net_mf_amount_ma5"]
-    )
+    raw_score = 0.8 * df["ret_5"] + 0.002 * df["net_mf_rate_ma5"] + 0.00001 * df["net_mf_amount_ma5"]
     df["score"] = raw_score.replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
 
     buy_cond = (df["close"] > df["ma20"]) & (df["ret_5"] > 0) & (df["net_mf_rate_ma5"] > 0)
@@ -99,20 +89,15 @@ def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
     return _build_panel_frame(panel)[2]
 
 
-def _compute_panel_signals(
-    panel: pd.DataFrame,
-) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+def _compute_panel_signals(panel: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     return _build_panel_frame(panel)
 
 
 class Strategy(BaseStrategy):
     STRATEGY_META = STRATEGY_META
+
     def compute_features(self, panel: PanelView) -> FeatureBatch:
-        return compute_feature_batch(
-            panel,
-            _compute_panel_features,
-            strategy_meta=self.STRATEGY_META,
-        )
+        return compute_feature_batch(panel, _compute_panel_features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_panel_signals)

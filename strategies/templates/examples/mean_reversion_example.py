@@ -4,6 +4,7 @@ Use `strategies/templates/iterative_template.py` as the unique default. This
 direct-panel example exists for illustration and regression; its hypothesis,
 formula, parameters, and layout are not authoring constraints.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -18,7 +19,6 @@ from strategies.api import (
     compute_feature_batch,
     compute_signal_batch,
 )
-
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -35,22 +35,17 @@ STRATEGY_META = {
 }
 
 
-def _build_panel_frame(
-    df: pd.DataFrame,
-) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+def _build_panel_frame(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     df = df.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
     grouped = df.groupby("stock_code", sort=False)
 
     df["ret_1"] = grouped["close"].pct_change(1)
     df["ret_5"] = grouped["close"].pct_change(5)
-    df["ma20"] = (
-        grouped["close"].rolling(20, min_periods=20).mean().reset_index(level=0, drop=True)
-    )
-    df["ma60"] = (
-        grouped["close"].rolling(60, min_periods=60).mean().reset_index(level=0, drop=True)
-    )
+    df["ma20"] = grouped["close"].rolling(20, min_periods=20).mean().reset_index(level=0, drop=True)
+    df["ma60"] = grouped["close"].rolling(60, min_periods=60).mean().reset_index(level=0, drop=True)
     df["vol_20"] = (
-        df["ret_1"].groupby(df["stock_code"], sort=False)
+        df["ret_1"]
+        .groupby(df["stock_code"], sort=False)
         .rolling(20, min_periods=20)
         .std()
         .reset_index(level=0, drop=True)
@@ -79,20 +74,15 @@ def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
     return _build_panel_frame(panel)[2]
 
 
-def _compute_panel_signals(
-    panel: pd.DataFrame,
-) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+def _compute_panel_signals(panel: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     return _build_panel_frame(panel)
 
 
 class Strategy(BaseStrategy):
     STRATEGY_META = STRATEGY_META
+
     def compute_features(self, panel: PanelView) -> FeatureBatch:
-        return compute_feature_batch(
-            panel,
-            _compute_panel_features,
-            strategy_meta=self.STRATEGY_META,
-        )
+        return compute_feature_batch(panel, _compute_panel_features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_panel_signals)

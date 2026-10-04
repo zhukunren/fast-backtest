@@ -1,0 +1,382 @@
+from __future__ import annotations
+
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+
+from web import library_queue_runtime
+from web.backtest_queue import BacktestQueueError, WebBacktestQueue, WebWorkerSettings
+from web.task_coordinator import SharedProgressState, SQLiteTaskStore, TaskOwnershipError
+
+pytestmark = pytest.mark.integration
+
+
+@pytest.fixture
+def owner(tmp_path):
+    return WebBacktestQueue(SQLiteTaskStore(tmp_path / "tasks.sqlite3", lease_timeout_sec=30))
+
+
+def test_admission_is_shared_bounded_and_preserves_older_task_ids(owner):
+    settings = WebWorkerSettings(capacity=2, target_capacity=3)
+    first = owner.enqueue(["alpha", "beta"], settings)
+    second_owner = WebBacktestQueue(owner.store)
+    second = second_owner.enqueue(["gamma"], settings)
+    try:
+        assert owner.get(first.task_id)["names"] == ["alpha", "beta"]
+        assert owner.get(second.task_id)["status"] == "queued"
+        with pytest.raises(BacktestQueueError, match="queue_full") as caught:
+            second_owner.enqueue(["delta"], settings)
+        assert caught.value.status_code == 429
+        first.cancel()
+        with pytest.raises(BacktestQueueError, match="already_queued"):
+            owner.enqueue(["gamma"], settings)
+        with pytest.raises(BacktestQueueError, match="target_capacity"):
+            owner.enqueue(["a", "b", "c"], settings)
+        assert owner.get(first.task_id)["status"] == "cancelled"
+    finally:
+        if owner.get(first.task_id)["running"]:
+            first.cancel()
+        second.cancel()
+
+
+def test_competing_admission_and_worker_slots_are_atomic(owner):
+    settings = WebWorkerSettings(workers=2, capacity=1)
+    barrier = threading.Barrier(2)
+
+    def admit(name):
+        barrier.wait()
+        try:
+            return WebBacktestQueue(owner.store).enqueue([name], settings)
+        except BacktestQueueError:
+            return None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        leases = list(pool.map(admit, ["alpha", "beta"]))
+    assert sum(lease is not None for lease in leases) == 1
+    lease = next(lease for lease in leases if lease is not None)
+    slots = []
+    try:
+        assert owner.claim_slot(lease, settings, None) is None
+        assert owner.claim_slot(lease, settings, settings.memory_bytes) is None
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            slots = list(pool.map(lambda _: owner.claim_slot(lease, settings, 32 * 1024**3), range(4)))
+        assert sum(slot is not None for slot in slots) == 2
+    finally:
+        for slot in slots:
+            if slot:
+                owner.release_slot(slot)
+        lease.cancel()
+
+
+def test_queue_keeps_maintenance_excluded_until_cancellation_cleanup(owner):
+    maintenance = SharedProgressState(store=owner.store, state_key="maintenance", current_key="current")
+    lease = owner.enqueue(["alpha"], WebWorkerSettings())
+    try:
+        assert maintenance.start_task(total=1) is None
+        owner.request_cancel(lease.task_id)
+        assert maintenance.start_task(total=1) is None
+        writes = []
+        attached = owner._state(lease.task_id).attach_task_lease(task_id=lease.task_id, owner_token=lease._owner_token)
+        with pytest.raises(TaskOwnershipError, match="cancellation"):
+            attached.publish(lambda: writes.append("stale"))
+        assert writes == []
+        lease.cancel()
+        next_task = maintenance.start_task(total=1)
+        assert next_task is not None
+        with pytest.raises(BacktestQueueError, match="maintenance"):
+            owner.enqueue(["beta"], WebWorkerSettings())
+        next_task.finish()
+    finally:
+        if owner.get(lease.task_id)["running"]:
+            lease.cancel()
+
+
+def test_stale_worker_cannot_publish_after_lease_expiry(owner):
+    lease = owner.enqueue(["alpha"], WebWorkerSettings())
+    attached = owner._state(lease.task_id).attach_task_lease(task_id=lease.task_id, owner_token=lease._owner_token)
+    lease._state._stop_heartbeat(lease)
+    connection = owner.store._connect()
+    try:
+        connection.execute(
+            "UPDATE web_task_state SET updated_at = 1, payload_json = json_set(payload_json, '$.updated_at', 1)"
+        )
+    finally:
+        connection.close()
+    replacement = owner.enqueue(["alpha"], WebWorkerSettings())
+    try:
+        with pytest.raises(TaskOwnershipError):
+            attached.publish(lambda: pytest.fail("stale owner published"))
+        assert owner.get(lease.task_id)["failed"] is True
+        assert owner.get(replacement.task_id)["running"] is True
+    finally:
+        replacement.cancel()
+
+
+def test_expired_slot_is_pruned_and_cancellation_cannot_revive_the_lease(owner):
+    settings = WebWorkerSettings(workers=1)
+    lease = owner.enqueue(["alpha"], settings)
+    slot = owner.claim_slot(lease, settings, 32 * 1024**3)
+    assert slot is not None
+    lease._state._stop_heartbeat(lease)
+    connection = owner.store._connect()
+    try:
+        connection.execute(
+            "UPDATE web_task_state SET updated_at = 1, payload_json = json_set(payload_json, '$.updated_at', 1)"
+        )
+    finally:
+        connection.close()
+    assert owner.request_cancel(lease.task_id)["status"] == "failed"
+    assert not owner.get(lease.task_id)["running"]
+    assert owner.slot_count() == 0
+    replacement = owner.enqueue(["alpha"], settings)
+    try:
+        replacement.finish()
+        assert owner.request_cancel(replacement.task_id)["status"] == "failed"
+    finally:
+        if owner.get(replacement.task_id)["running"]:
+            replacement.cancel()
+
+
+def test_heartbeat_start_failure_releases_admission(owner, monkeypatch):
+    monkeypatch.setattr(
+        SharedProgressState, "_start_heartbeat", lambda *args: (_ for _ in ()).throw(OSError("thread start failed"))
+    )
+    with pytest.raises(OSError, match="thread start failed"):
+        owner.enqueue(["alpha"], WebWorkerSettings())
+    assert owner.latest()["status"] == "cancelled"
+    assert owner.latest(active_only=True) is None
+
+
+def test_resident_workers_reuse_slots_and_emit_input_order(owner, monkeypatch):
+    created = []
+
+    class Worker:
+        def __init__(self, *, slot, **kwargs):
+            self.slot = slot
+            self.name = ""
+            self.jobs = []
+            self.closed = False
+            created.append(self)
+
+        def submit(self, name, dates, window):
+            self.name = name
+            self.jobs.append(name)
+            self.ticks = 0
+
+        def poll(self, timeout):
+            self.ticks += 1
+            if self.name == "alpha" and self.ticks < 5:
+                return None
+            return {"name": self.name, "status": "completed", "duration_sec": 0.01}
+
+        def close(self, *, force=False):
+            self.closed = True
+
+    monkeypatch.setattr(library_queue_runtime, "available_memory_bytes", lambda: 32 * 1024**3)
+    lease = owner.enqueue(["alpha", "beta", "gamma"], WebWorkerSettings())
+    library_queue_runtime.run_queued_library_task(
+        owner=owner,
+        lease=lease,
+        names=["alpha", "beta", "gamma"],
+        dates={},
+        windows={},
+        settings=WebWorkerSettings(),
+        worker_factory=Worker,
+    )
+    progress = owner.get(lease.task_id)
+    assert progress["status"] == "completed"
+    assert [item["name"] for item in progress["results"]] == ["alpha", "beta", "gamma"]
+    assert len(created) == 2
+    assert created[1].jobs == ["beta", "gamma"]
+    assert all(worker.closed for worker in created)
+    assert owner.slot_count() == 0
+
+
+def test_cancellation_stops_owned_workers_before_releasing_exclusion(owner, monkeypatch):
+    entered = threading.Event()
+    cleaned = threading.Event()
+    maintenance = SharedProgressState(store=owner.store, state_key="maintenance", current_key="current")
+
+    class Worker:
+        def __init__(self, *, slot, **kwargs):
+            self.slot = slot
+            self.name = ""
+
+        def submit(self, name, *args):
+            self.name = name
+            entered.set()
+
+        def poll(self, *args):
+            return None
+
+        def close(self, *, force=False):
+            assert force
+            assert maintenance.start_task(total=1) is None
+            cleaned.set()
+
+    monkeypatch.setattr(library_queue_runtime, "available_memory_bytes", lambda: 32 * 1024**3)
+    lease = owner.enqueue(["alpha"], WebWorkerSettings())
+    thread = threading.Thread(
+        target=library_queue_runtime.run_queued_library_task,
+        kwargs={
+            "owner": owner,
+            "lease": lease,
+            "names": ["alpha"],
+            "dates": {},
+            "windows": {},
+            "settings": WebWorkerSettings(),
+            "worker_factory": Worker,
+        },
+    )
+    thread.start()
+    try:
+        assert entered.wait(5)
+        owner.request_cancel(lease.task_id)
+        thread.join(5)
+        assert not thread.is_alive()
+        assert cleaned.is_set()
+        assert owner.get(lease.task_id)["status"] == "cancelled"
+        assert owner.slot_count() == 0
+    finally:
+        owner.request_cancel(lease.task_id)
+        thread.join(5)
+
+
+@pytest.mark.parametrize("failure", ["memory", "startup", "timeout"])
+def test_failed_admission_or_process_does_not_leave_a_live_task(owner, monkeypatch, failure):
+    class Worker:
+        def __init__(self, *, slot, **kwargs):
+            if failure == "startup":
+                raise OSError("cannot start")
+            self.slot = slot
+            self.name = ""
+
+        def submit(self, name, *args):
+            self.name = name
+
+        def poll(self, *args):
+            raise TimeoutError("worker timeout")
+
+        def close(self, **kwargs):
+            pass
+
+    published = []
+    monkeypatch.setattr(
+        library_queue_runtime, "available_memory_bytes", lambda: None if failure == "memory" else 32 * 1024**3
+    )
+    monkeypatch.setattr(
+        library_queue_runtime,
+        "_failure",
+        lambda name, exc, *args: published.append(name) or {"name": name, "status": "failed", "error": str(exc)},
+    )
+    settings = WebWorkerSettings(resource_wait_sec=0.01)
+    lease = owner.enqueue(["alpha", "beta"], settings)
+    library_queue_runtime.run_queued_library_task(
+        owner=owner,
+        lease=lease,
+        names=["alpha", "beta"],
+        dates={},
+        windows={},
+        settings=settings,
+        worker_factory=Worker,
+    )
+    assert owner.get(lease.task_id)["status"] == "failed"
+    assert published == ["alpha", "beta"]
+    assert owner.slot_count() == 0
+
+
+def test_internal_parallelism_requires_an_explicit_single_outer_worker(monkeypatch):
+    monkeypatch.setenv("WEB_BACKTEST_WORKERS", "2")
+    monkeypatch.setenv("WEB_BACKTEST_KERNEL_THREADS", "4")
+    assert WebWorkerSettings.from_environment().kernel_threads == 1
+    monkeypatch.setenv("WEB_BACKTEST_WORKERS", "1")
+    assert WebWorkerSettings.from_environment().kernel_threads == min(4, __import__("os").cpu_count() or 1)
+    monkeypatch.setenv("WEB_BACKTEST_TIMEOUT_SEC", "nan")
+    with pytest.raises(ValueError, match="finite"):
+        WebWorkerSettings.from_environment()
+
+
+@pytest.mark.parametrize("name", ["WEB_BACKTEST_WORKERS", "WEB_BACKTEST_QUEUE_CAPACITY", "WEB_BACKTEST_KERNEL_THREADS"])
+def test_fractional_worker_limits_are_rejected(monkeypatch, name):
+    monkeypatch.setenv(name, "1.5")
+    with pytest.raises(ValueError, match="integer"):
+        WebWorkerSettings.from_environment()
+
+
+def test_time_with_all_slots_occupied_does_not_consume_resource_wait(owner, monkeypatch):
+    settings = WebWorkerSettings(workers=1, resource_wait_sec=0.2)
+    holder = owner.enqueue(["alpha"], settings)
+    slot = owner.claim_slot(holder, settings, 32 * 1024**3)
+    assert slot is not None
+    waiting = owner.enqueue(["beta"], settings)
+    monkeypatch.setattr(library_queue_runtime, "available_memory_bytes", lambda: None)
+    monkeypatch.setattr(
+        library_queue_runtime,
+        "_failure",
+        lambda name, exc, *args: {"name": name, "status": "failed", "error": str(exc)},
+    )
+    thread = threading.Thread(
+        target=library_queue_runtime.run_queued_library_task,
+        kwargs={"owner": owner, "lease": waiting, "names": ["beta"], "dates": {}, "windows": {}, "settings": settings},
+    )
+    thread.start()
+    try:
+        time.sleep(0.4)
+        assert owner.get(waiting.task_id)["running"]
+        owner.release_slot(slot)
+        holder.cancel()
+        time.sleep(0.05)
+        assert owner.get(waiting.task_id)["running"]
+        thread.join(5)
+        assert not thread.is_alive()
+        assert owner.get(waiting.task_id)["status"] == "failed"
+    finally:
+        owner.release_slot(slot)
+        if owner.get(holder.task_id)["running"]:
+            holder.cancel()
+        owner.request_cancel(waiting.task_id)
+        thread.join(5)
+
+
+def test_routes_return_the_submitted_task_and_authenticate_cancellation(owner, monkeypatch):
+    from web import server
+
+    leases = []
+    settings = WebWorkerSettings(capacity=2)
+
+    def submit(names, **kwargs):
+        lease = owner.enqueue(names, settings)
+        leases.append(lease)
+        return owner.get(lease.task_id)
+
+    monkeypatch.setenv("WEB_ADMIN_TOKEN", "queue-test-token")
+    monkeypatch.setattr(server, "start_library_backtest", submit)
+    monkeypatch.setattr(server, "get_library_run_progress", owner.get)
+    monkeypatch.setattr(server, "cancel_library_run", owner.request_cancel)
+    monkeypatch.setattr(server, "is_backtest_running", lambda: True)
+    monkeypatch.setattr(
+        server, "get_library_catalog", lambda: {"items": [{"name": name} for name in ("alpha", "beta", "gamma")]}
+    )
+    monkeypatch.setattr(server, "get_backtest_progress", lambda: {"task_id": "someone-elses-task", "running": True})
+    headers = {"X-Web-Admin-Token": "queue-test-token"}
+    try:
+        with server.app.test_client() as client:
+            first = client.post("/api/strategy-runs", json={"names": ["alpha"]}, headers=headers)
+            second = client.post("/api/strategy-runs", json={"names": ["beta"]}, headers=headers)
+            assert first.status_code == second.status_code == 202
+            task_id = first.get_json()["progress"]["task_id"]
+            assert task_id == leases[0].task_id
+            assert client.get(f"/api/strategy-runs/{task_id}", headers=headers).get_json()["names"] == ["alpha"]
+            full = client.post("/api/strategy-runs", json={"names": ["gamma"]}, headers=headers)
+            assert full.status_code == 429
+            assert client.post(f"/api/strategy-runs/{task_id}/cancel").status_code == 401
+            cancel = client.post(f"/api/strategy-runs/{task_id}/cancel", headers=headers)
+            assert cancel.status_code == 202
+            assert cancel.get_json()["cancellation_requested"] is True
+            assert "no-store" in cancel.headers["Cache-Control"]
+            assert client.post("/api/strategy-runs/missing/cancel", headers=headers).status_code == 404
+    finally:
+        for lease in leases:
+            lease.cancel()

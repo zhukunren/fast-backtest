@@ -18,13 +18,62 @@ function createChart() {
 }
 
 const trades = [
-  { stock_code: '000001.SZ', stock_name: 'A', entry_date: '20250106', exit_date: '20250107', holding_days: 1, return_rate: 0.1 },
-  { stock_code: '000002.SZ', stock_name: 'B', entry_date: '2025-01-07', exit_date: '2025-01-09', holding_days: 2, return_rate: -0.05 },
-  { stock_code: '000003.SZ', stock_name: 'C', entry_date: '2025/03/09', exit_date: '2025/03/13', holding_days: 4, return_rate: 0.2 },
-  { stock_code: '000004.SZ', stock_name: 'D', entry_date: '2025-03-10T09:30:00', exit_date: '2025-03-18', holding_days: 8, return_rate: 0 },
-  { stock_code: '000005.SZ', stock_name: 'E', entry_date: '20250311', exit_date: '20250401', holding_days: 16, return_rate: 0.03 },
-  { stock_code: '000006.SZ', stock_name: 'F', entry_date: '2025-03-12', exit_date: '2025-05-01', holding_days: 31, return_rate: -0.02 },
-  { stock_code: '000007.SZ', stock_name: 'G', entry_date: '2025/03/13', exit_date: '2025/06/01', holding_days: 61, return_rate: 0.07 },
+  {
+    stock_code: '000001.SZ',
+    stock_name: 'A',
+    entry_date: '20250106',
+    exit_date: '20250107',
+    holding_days: 1,
+    return_rate: 0.1,
+  },
+  {
+    stock_code: '000002.SZ',
+    stock_name: 'B',
+    entry_date: '2025-01-07',
+    exit_date: '2025-01-09',
+    holding_days: 2,
+    return_rate: -0.05,
+  },
+  {
+    stock_code: '000003.SZ',
+    stock_name: 'C',
+    entry_date: '2025/03/09',
+    exit_date: '2025/03/13',
+    holding_days: 4,
+    return_rate: 0.2,
+  },
+  {
+    stock_code: '000004.SZ',
+    stock_name: 'D',
+    entry_date: '2025-03-10T09:30:00',
+    exit_date: '2025-03-18',
+    holding_days: 8,
+    return_rate: 0,
+  },
+  {
+    stock_code: '000005.SZ',
+    stock_name: 'E',
+    entry_date: '20250311',
+    exit_date: '20250401',
+    holding_days: 16,
+    return_rate: 0.03,
+  },
+  {
+    stock_code: '000006.SZ',
+    stock_name: 'F',
+    entry_date: '2025-03-12',
+    exit_date: '2025-05-01',
+    holding_days: 31,
+    return_rate: -0.02,
+  },
+  {
+    stock_code: '000007.SZ',
+    stock_name: 'G',
+    entry_date: '2025/03/13',
+    exit_date: '2025/06/01',
+    holding_days: 61,
+    return_rate: 0.07,
+  },
 ]
 
 type DistributionOption = {
@@ -98,7 +147,7 @@ describe('TradeDistributionPanel', () => {
     option = chart.setOption.mock.calls.at(-1)?.[0] as DistributionOption
     expect(option.xAxis.data).toEqual(['1天', '2-3天', '4-7天', '8-15天', '16-30天', '31-60天', '60天+'])
     expect(option.series[0].data).toEqual([1, 1, 1, 1, 1, 1, 1])
-    expect(option.series[1].data.map(value => Number(value.toFixed(6)))).toEqual([10, -5, 20, 0, 3, -2, 7])
+    expect(option.series[1].data.map((value) => Number(value.toFixed(6)))).toEqual([10, -5, 20, 0, 3, -2, 7])
     expect(wrapper.get('[role="img"]').attributes('aria-label')).toContain('当前按持仓天数统计7笔交易')
 
     await wrapper.findAll('.toolbar-btn')[0].trigger('click')
@@ -141,8 +190,22 @@ describe('TradeDistributionPanel', () => {
     chartApi.init.mockReturnValue(chart)
     const malformed = [
       ...trades.slice(0, 1),
-      { stock_code: 'bad-1', stock_name: 'bad', entry_date: '2025-13-10', exit_date: '2025-01-01', holding_days: 0, return_rate: 1 },
-      { stock_code: 'bad-2', stock_name: 'bad', entry_date: 'not-a-date', exit_date: '2025-01-01', holding_days: -3, return_rate: 1 },
+      {
+        stock_code: 'bad-1',
+        stock_name: 'bad',
+        entry_date: '2025-13-10',
+        exit_date: '2025-01-01',
+        holding_days: 0,
+        return_rate: 1,
+      },
+      {
+        stock_code: 'bad-2',
+        stock_name: 'bad',
+        entry_date: 'not-a-date',
+        exit_date: '2025-01-01',
+        holding_days: -3,
+        return_rate: 1,
+      },
     ]
     const wrapper = mount(TradeDistributionPanel, { props: { trades: malformed } })
     await flushPromises()

@@ -1,5 +1,5 @@
-from pathlib import Path
 import sys
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -14,7 +14,6 @@ from backtest.netvalue import positions as nvp
 from backtest.netvalue.positions import add_position_and_returns_close, add_position_and_returns_close_jit
 from config import get_config
 from core.constants import DIRECTION_BUY, DIRECTION_SELL
-
 
 pytestmark = pytest.mark.unit
 
@@ -34,15 +33,7 @@ def _make_df() -> pd.DataFrame:
             "stock_code": ["AAA.SZ"] * 7,
             "open": [10.0, 11.0, 10.5, 12.0, 11.0, 10.8, 11.2],
             "close": [10.2, 11.5, 10.0, 11.8, 10.7, 11.0, 11.3],
-            "direction": [
-                DIRECTION_BUY.upper(),
-                "",
-                DIRECTION_SELL.upper(),
-                DIRECTION_BUY,
-                "",
-                DIRECTION_SELL,
-                "",
-            ],
+            "direction": [DIRECTION_BUY.upper(), "", DIRECTION_SELL.upper(), DIRECTION_BUY, "", DIRECTION_SELL, ""],
         }
     )
 
@@ -76,12 +67,7 @@ def test_net_value_positions_close_jit_matches_python_when_numba_available() -> 
 
     cfg = get_config()
     policy = type("Policy", (), {"sell_timing": "signal_close", "allow_intraday": False})()
-    out_py = add_position_and_returns_close(
-        _make_df(),
-        execution_policy=policy,
-        apply_costs=False,
-        cfg=cfg,
-    )
+    out_py = add_position_and_returns_close(_make_df(), execution_policy=policy, apply_costs=False, cfg=cfg)
     out_jit = add_position_and_returns_close_jit(_make_df(), allow_intraday=False, runtime=runtime)
 
     _assert_matching_outputs(out_py, out_jit)
@@ -91,11 +77,7 @@ def test_net_value_positions_close_jit_invokes_dedicated_kernel(monkeypatch: pyt
     calls: list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, bool]] = []
 
     def compiled(
-        open_arr: np.ndarray,
-        close_arr: np.ndarray,
-        entry_arr: np.ndarray,
-        exit_arr: np.ndarray,
-        allow_intraday: bool,
+        open_arr: np.ndarray, close_arr: np.ndarray, entry_arr: np.ndarray, exit_arr: np.ndarray, allow_intraday: bool
     ):
         calls.append((open_arr, close_arr, entry_arr, exit_arr, allow_intraday))
         n = len(open_arr)
@@ -122,9 +104,7 @@ def test_net_value_positions_close_jit_invokes_dedicated_kernel(monkeypatch: pyt
     assert out["net_value"].tolist() == pytest.approx(np.linspace(1.01, 1.07, len(out)).tolist())
 
 
-def test_net_value_positions_close_jit_uses_python_path_for_pending_open_exit(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_net_value_positions_close_jit_uses_python_path_for_pending_open_exit(monkeypatch: pytest.MonkeyPatch) -> None:
     def compiled(*_args, **_kwargs):
         raise AssertionError("pending open exits must not use the close-only JIT kernel")
 

@@ -34,32 +34,14 @@ REQUIRED_PRODUCT_ROOTS = frozenset(
     }
 )
 REQUIRED_COVERAGE_SOURCES = REQUIRED_PRODUCT_ROOTS
-ALLOWED_EXCLUSION_PATTERNS = frozenset(
-    {
-        "strategy_library/generated/**",
-        "web/strategy_library/**",
-        "web/tests/**",
-    }
-)
+ALLOWED_EXCLUSION_PATTERNS = frozenset({"strategy_library/generated/**", "web/strategy_library/**", "web/tests/**"})
 COVERAGE_FLOOR_RATCHETS: Mapping[str, Mapping[str, float]] = {
     "overall": {"statement": 84.70, "branch": 70.30, "combined": 81.05},
     "config_contracts": {"statement": 84.91, "branch": 72.50, "combined": 81.90},
     "data_cache": {"statement": 86.30, "branch": 76.10, "combined": 83.65},
-    "execution_netvalue_trading": {
-        "statement": 87.80,
-        "branch": 70.70,
-        "combined": 83.50,
-    },
-    "orchestration_allocation": {
-        "statement": 87.50,
-        "branch": 70.90,
-        "combined": 83.30,
-    },
-    "strategies_runtime_static_checks": {
-        "statement": 83.80,
-        "branch": 65.10,
-        "combined": 79.10,
-    },
+    "execution_netvalue_trading": {"statement": 87.80, "branch": 70.70, "combined": 83.50},
+    "orchestration_allocation": {"statement": 87.50, "branch": 70.90, "combined": 83.30},
+    "strategies_runtime_static_checks": {"statement": 83.80, "branch": 65.10, "combined": 79.10},
     "web_backend": {"statement": 81.90, "branch": 69.10, "combined": 78.50},
 }
 
@@ -168,10 +150,7 @@ def _validate_floor_ratchets(manifest: Mapping[str, Any], errors: list[str]) -> 
             if isinstance(actual, bool) or not isinstance(actual, (int, float)):
                 continue
             if float(actual) != expected_value:
-                errors.append(
-                    f"{field}.{metric} must equal the V1 ratchet "
-                    f"{expected_value}, got {float(actual)}"
-                )
+                errors.append(f"{field}.{metric} must equal the V1 ratchet {expected_value}, got {float(actual)}")
 
 
 def _validate_inventory_paths(inventory: Mapping[str, Any], field: str, errors: list[str]) -> None:
@@ -266,11 +245,7 @@ def _validate_groups(groups: Any, errors: list[str]) -> None:
                 except ValueError as exc:
                     errors.append(str(exc))
         floors = _validate_metric_policy(raw.get("floors"), field=f"groups[{index}].floors", errors=errors)
-        targets = _validate_metric_policy(
-            raw.get("next_targets"),
-            field=f"groups[{index}].next_targets",
-            errors=errors,
-        )
+        targets = _validate_metric_policy(raw.get("next_targets"), field=f"groups[{index}].next_targets", errors=errors)
         for metric in METRIC_NAMES:
             if metric in floors and metric in targets and targets[metric] < floors[metric]:
                 errors.append(f"group {name!r} next_targets.{metric} is below its floor")
@@ -287,11 +262,7 @@ def _validate_groups(groups: Any, errors: list[str]) -> None:
         errors.append("unexpected groups: " + ", ".join(unexpected_groups))
 
 
-def validate_manifest(
-    manifest: Mapping[str, Any],
-    *,
-    enforce_floor_ratchets: bool = True,
-) -> list[str]:
+def validate_manifest(manifest: Mapping[str, Any], *, enforce_floor_ratchets: bool = True) -> list[str]:
     errors: list[str] = []
     if manifest.get("schema_version") != 1:
         errors.append("schema_version must equal 1")
@@ -303,11 +274,7 @@ def validate_manifest(
         errors.append("overall must be an object")
     else:
         floors = _validate_metric_policy(overall.get("floors"), field="overall.floors", errors=errors)
-        targets = _validate_metric_policy(
-            overall.get("next_targets"),
-            field="overall.next_targets",
-            errors=errors,
-        )
+        targets = _validate_metric_policy(overall.get("next_targets"), field="overall.next_targets", errors=errors)
         for metric in METRIC_NAMES:
             if metric in floors and metric in targets and targets[metric] < floors[metric]:
                 errors.append(f"overall.next_targets.{metric} is below its floor")
@@ -325,27 +292,15 @@ def coverage_sources_from_manifest(path: Path = DEFAULT_MANIFEST) -> tuple[str, 
     return tuple(_normalized_relative_path(value) for value in inventory["coverage_sources"])
 
 
-def collect_tracked_product_files(
-    *,
-    root: Path,
-    product_roots: Sequence[str],
-) -> list[str]:
+def collect_tracked_product_files(*, root: Path, product_roots: Sequence[str]) -> list[str]:
     roots = {value.casefold() for value in product_roots}
     paths: list[str] = []
     commands = (
         ("tracked", ["git", "ls-files", "-z", "--", "*.py"]),
-        (
-            "untracked",
-            ["git", "ls-files", "--others", "--exclude-standard", "-z", "--", "*.py"],
-        ),
+        ("untracked", ["git", "ls-files", "--others", "--exclude-standard", "-z", "--", "*.py"]),
     )
     for inventory_kind, command in commands:
-        completed = subprocess.run(
-            command,
-            cwd=str(root),
-            capture_output=True,
-            check=False,
-        )
+        completed = subprocess.run(command, cwd=str(root), capture_output=True, check=False)
         if completed.returncode != 0:
             stderr = completed.stderr.decode("utf-8", errors="replace").strip()
             detail = stderr or f"rc={completed.returncode}"
@@ -354,10 +309,7 @@ def collect_tracked_product_files(
             if not raw:
                 continue
             path = _normalized_relative_path(raw.decode("utf-8", errors="surrogateescape"))
-            if (
-                path.split("/", 1)[0].casefold() in roots
-                and (root / Path(path)).is_file()
-            ):
+            if path.split("/", 1)[0].casefold() in roots and (root / Path(path)).is_file():
                 paths.append(path)
     return sorted(set(paths), key=lambda value: (value.casefold(), value))
 
@@ -383,26 +335,16 @@ def _record_exclusion(
         violations.append({"kind": "protected_strategy_exclusion", "path": path})
     selected = exclusions[matched[0]]
     excluded_records.append(
-        {
-            "path": path,
-            "pattern": str(selected["pattern"]),
-            "reason": str(selected["reason"]).strip(),
-        }
+        {"path": path, "pattern": str(selected["pattern"]), "reason": str(selected["reason"]).strip()}
     )
     return True
 
 
-def _matching_groups(
-    path: str,
-    groups: Sequence[Mapping[str, Any]],
-    group_pattern_hits: list[list[int]],
-) -> list[str]:
+def _matching_groups(path: str, groups: Sequence[Mapping[str, Any]], group_pattern_hits: list[list[int]]) -> list[str]:
     matched_groups: list[str] = []
     for group_index, group in enumerate(groups):
         matches = [
-            pattern_index
-            for pattern_index, pattern in enumerate(group["patterns"])
-            if _matches(path, str(pattern))
+            pattern_index for pattern_index, pattern in enumerate(group["patterns"]) if _matches(path, str(pattern))
         ]
         for pattern_index in matches:
             group_pattern_hits[group_index][pattern_index] += 1
@@ -424,18 +366,11 @@ def _append_stale_policy_violations(
     for group_index, group in enumerate(groups):
         for pattern_index, pattern in enumerate(group["patterns"]):
             if group_pattern_hits[group_index][pattern_index] == 0:
-                violations.append(
-                    {
-                        "kind": "stale_group_pattern",
-                        "group": str(group["name"]),
-                        "pattern": str(pattern),
-                    }
-                )
+                violations.append({"kind": "stale_group_pattern", "group": str(group["name"]), "pattern": str(pattern)})
 
 
 def _classification(
-    manifest: Mapping[str, Any],
-    tracked_paths: Sequence[str],
+    manifest: Mapping[str, Any], tracked_paths: Sequence[str]
 ) -> tuple[dict[str, list[str]], list[dict[str, Any]], list[dict[str, Any]]]:
     inventory = manifest["inventory"]
     exclusions = list(inventory["exclusions"])
@@ -453,19 +388,11 @@ def _classification(
         if not matched_groups:
             violations.append({"kind": "ungrouped_product_file", "path": path})
         elif len(matched_groups) > 1:
-            violations.append(
-                {"kind": "multiply_grouped_product_file", "path": path, "groups": matched_groups}
-            )
+            violations.append({"kind": "multiply_grouped_product_file", "path": path, "groups": matched_groups})
         else:
             grouped[matched_groups[0]].append(path)
 
-    _append_stale_policy_violations(
-        exclusions,
-        groups,
-        exclusion_hits,
-        group_pattern_hits,
-        violations,
-    )
+    _append_stale_policy_violations(exclusions, groups, exclusion_hits, group_pattern_hits, violations)
     for paths in grouped.values():
         paths.sort(key=str.casefold)
     excluded_records.sort(key=lambda item: str(item["path"]).casefold())

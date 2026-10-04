@@ -1,4 +1,5 @@
 """Trading-calendar exact target row maps."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
@@ -60,7 +61,8 @@ class HorizonMap:
         if missing_dates:
             raise ContractError(f"trading calendar does not contain panel dates: {missing_dates[:3]}")
         calendar_rows = (
-            row_space if row_space.calendar_dates == calendar.dates
+            row_space
+            if row_space.calendar_dates == calendar.dates
             else replace(row_space, calendar_dates=calendar.dates, target_rows_by_horizon={})
         )
         target = calendar_rows.with_horizons((int(horizon),)).target_rows_by_horizon[int(horizon)]

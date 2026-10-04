@@ -6,11 +6,10 @@ from pathlib import Path
 import pytest
 
 import web.admin_routes as admin_routes
-from tests_support.library_owners import library
 import web.server as server
+from tests_support.library_owners import library
 from web.request_security import redact_ini_secrets
 from web.server import app
-
 
 ROOT = Path(__file__).resolve().parents[2]
 MODERN_CSP = (
@@ -35,10 +34,7 @@ def test_all_library_strategies_use_their_declared_engine_and_canonical_config()
     assert len(strategy_dirs) == 28
     dynamic_names: list[str] = []
     for strategy_dir in strategy_dirs:
-        parser = configparser.ConfigParser(
-            interpolation=None,
-            inline_comment_prefixes=("#", ";"),
-        )
+        parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
         parser.read(str(strategy_dir / "config.ini"), encoding="utf-8")
 
         engine = parser.get("portfolio", "engine")
@@ -104,12 +100,7 @@ def test_admin_strategy_rename_route_forwards_json_payload(monkeypatch):
 
     def fake_rename(name: str, **kwargs):
         calls.append((name, kwargs))
-        return {
-            "old_name": name,
-            "name": kwargs["new_name"],
-            "title": kwargs["title"],
-            "renamed": True,
-        }
+        return {"old_name": name, "name": kwargs["new_name"], "title": kwargs["title"], "renamed": True}
 
     monkeypatch.setattr(admin_routes, "rename_strategy", fake_rename)
     client = app.test_client()
@@ -279,10 +270,7 @@ SENSITIVE_REQUESTS = (
 )
 
 
-@pytest.mark.parametrize(
-    "path",
-    ("/api/strategies/bad$name/config", "/api/strategy-runs/task-probe"),
-)
+@pytest.mark.parametrize("path", ("/api/strategies/bad$name/config", "/api/strategy-runs/task-probe"))
 def test_config_and_backtest_status_share_auth_and_no_store(monkeypatch, path):
     monkeypatch.setenv("WEB_ADMIN_TOKEN", "test-secret")
 
@@ -329,12 +317,7 @@ def test_sensitive_api_uses_shared_configured_token(monkeypatch, method, path, p
 
     with app.test_client() as client:
         unauthorized = client.open(path, method=method, json=payload)
-        authorized = client.open(
-            path,
-            method=method,
-            json=payload,
-            headers={"X-Web-Admin-Token": "test-secret"},
-        )
+        authorized = client.open(path, method=method, json=payload, headers={"X-Web-Admin-Token": "test-secret"})
 
     assert unauthorized.status_code == 401
     assert unauthorized.get_json()["error"] == "admin_auth_required"
@@ -343,11 +326,7 @@ def test_sensitive_api_uses_shared_configured_token(monkeypatch, method, path, p
 
 @pytest.mark.parametrize(
     ("method", "path", "payload"),
-    SENSITIVE_REQUESTS
-    + (
-        ("GET", "/api/admin/status", None),
-        ("POST", "/api/admin/version-update/run", {}),
-    ),
+    SENSITIVE_REQUESTS + (("GET", "/api/admin/status", None), ("POST", "/api/admin/version-update/run", {})),
 )
 def test_sensitive_api_rejects_cross_site_browser_requests(monkeypatch, method, path, payload):
     monkeypatch.delenv("WEB_ADMIN_TOKEN", raising=False)
@@ -355,12 +334,7 @@ def test_sensitive_api_rejects_cross_site_browser_requests(monkeypatch, method, 
     monkeypatch.delenv("WEB_CORS_ORIGINS", raising=False)
 
     with app.test_client() as client:
-        response = client.open(
-            path,
-            method=method,
-            json=payload,
-            headers={"Origin": "https://attacker.example"},
-        )
+        response = client.open(path, method=method, json=payload, headers={"Origin": "https://attacker.example"})
 
     assert response.status_code == 403
     assert response.get_json()["error"] == "cross_site_request_rejected"
@@ -373,11 +347,7 @@ def test_loopback_admin_rejects_dns_rebinding_origin(monkeypatch):
 
     with app.test_client() as client:
         response = client.post(
-            "/api/admin/version-update/run",
-            headers={
-                "Host": "attacker.example",
-                "Origin": "http://attacker.example",
-            },
+            "/api/admin/version-update/run", headers={"Host": "attacker.example", "Origin": "http://attacker.example"}
         )
 
     assert response.status_code == 403
@@ -390,9 +360,7 @@ def test_loopback_proxy_cannot_authorize_external_host_without_token(monkeypatch
 
     with app.test_client() as client:
         response = client.get(
-            "/api/logs",
-            headers={"Host": "public.example"},
-            environ_overrides={"REMOTE_ADDR": "127.0.0.1"},
+            "/api/logs", headers={"Host": "public.example"}, environ_overrides={"REMOTE_ADDR": "127.0.0.1"}
         )
 
     assert response.status_code == 403
@@ -405,11 +373,7 @@ def test_sensitive_api_accepts_loopback_request_hosts_without_token(monkeypatch,
     monkeypatch.delenv("WEB_HOST", raising=False)
 
     with app.test_client() as client:
-        response = client.get(
-            "/api/logs",
-            headers={"Host": host},
-            environ_overrides={"REMOTE_ADDR": "127.0.0.1"},
-        )
+        response = client.get("/api/logs", headers={"Host": host}, environ_overrides={"REMOTE_ADDR": "127.0.0.1"})
 
     assert response.status_code not in {401, 403, 503}
 
@@ -424,10 +388,7 @@ def test_remote_admin_accepts_valid_token_and_explicit_browser_origin(monkeypatc
     with app.test_client() as client:
         response = client.post(
             "/api/admin/version-update/run",
-            headers={
-                "Origin": "https://console.example",
-                "X-Web-Admin-Token": "test-secret",
-            },
+            headers={"Origin": "https://console.example", "X-Web-Admin-Token": "test-secret"},
         )
 
     assert response.status_code == 200
@@ -440,11 +401,7 @@ def test_tls_proxy_same_origin_uses_only_explicit_public_origin(monkeypatch):
     monkeypatch.setenv("WEB_SERVE_MODE", "production")
     monkeypatch.setenv("WEB_PUBLIC_ORIGIN", "https://console.example")
     monkeypatch.delenv("WEB_CORS_ORIGINS", raising=False)
-    monkeypatch.setattr(
-        server,
-        "get_backtest_progress",
-        lambda: {"task_id": "task-probe", "running": False},
-    )
+    monkeypatch.setattr(server, "get_backtest_progress", lambda: {"task_id": "task-probe", "running": False})
 
     with app.test_client() as client:
         response = client.get(
@@ -491,10 +448,7 @@ def test_forwarded_for_does_not_turn_remote_request_into_loopback(monkeypatch):
     with app.test_client() as client:
         response = client.get(
             "/api/strategy-runs/task-probe",
-            headers={
-                "Host": "127.0.0.1:5000",
-                "X-Forwarded-For": "127.0.0.1",
-            },
+            headers={"Host": "127.0.0.1:5000", "X-Forwarded-For": "127.0.0.1"},
             environ_overrides={"REMOTE_ADDR": "203.0.113.10"},
         )
 
@@ -509,10 +463,7 @@ def test_loopback_admin_accepts_same_origin_and_cli_requests(monkeypatch):
     monkeypatch.setattr(admin_routes, "start_version_update", lambda: True)
 
     with app.test_client() as client:
-        same_origin = client.post(
-            "/api/admin/version-update/run",
-            headers={"Origin": "http://localhost"},
-        )
+        same_origin = client.post("/api/admin/version-update/run", headers={"Origin": "http://localhost"})
         cli_request = client.post("/api/admin/version-update/run")
 
     assert same_origin.status_code == 200
@@ -529,10 +480,4 @@ def test_builtin_server_enables_threads_and_disables_reloader(monkeypatch):
 
     server.main()
 
-    assert observed == {
-        "host": "127.0.0.1",
-        "port": 5100,
-        "debug": True,
-        "threaded": True,
-        "use_reloader": False,
-    }
+    assert observed == {"host": "127.0.0.1", "port": 5100, "debug": True, "threaded": True, "use_reloader": False}

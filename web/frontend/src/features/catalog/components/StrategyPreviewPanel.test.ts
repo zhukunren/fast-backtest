@@ -33,7 +33,9 @@ const mockItem: StrategyLibraryItem = {
 
 describe('StrategyPreviewPanel', () => {
   beforeEach(() => {
-    libraryApi.fetchLibraryDetail.mockResolvedValue({ catalog_entry: { buy_logic: '真实接口返回的买入条件', sell_logic: '真实接口返回的卖出条件' } })
+    libraryApi.fetchLibraryDetail.mockResolvedValue({
+      catalog_entry: { buy_logic: '真实接口返回的买入条件', sell_logic: '真实接口返回的卖出条件' },
+    })
     libraryApi.fetchLibraryNetValue.mockResolvedValue({
       dates: ['2024-01-02', '2024-06-30', '2024-12-31'],
       net_value: [1.0, 1.15, 1.32],
@@ -94,7 +96,13 @@ describe('StrategyPreviewPanel', () => {
   })
 
   it('does not request or display result metrics for a definition-only strategy', async () => {
-    const wrapper = mount(StrategyPreviewPanel, { props: { item: { ...mockItem, status: 'idle', cache_status: 'missing' }, detailHref: '/strategies/beta_trend', embedded: true } })
+    const wrapper = mount(StrategyPreviewPanel, {
+      props: {
+        item: { ...mockItem, status: 'idle', cache_status: 'missing' },
+        detailHref: '/strategies/beta_trend',
+        embedded: true,
+      },
+    })
     await flushPromises()
     expect(libraryApi.fetchLibraryNetValue).not.toHaveBeenCalled()
     expect(wrapper.find('.preview-svg-chart').exists()).toBe(false)

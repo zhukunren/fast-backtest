@@ -11,8 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.evaluation.assess import build_assess_summary_from_segments
 from backtest.context import create_backtest_context
+from backtest.evaluation.assess import build_assess_summary_from_segments
 from core.local_artifact_paths import pytest_workspace_root
 
 
@@ -73,10 +73,7 @@ def _make_spec():
 
 def _make_policy():
     return SimpleNamespace(
-        buy_timing="next_open",
-        sell_timing="signal_close",
-        shift_t1_sell=False,
-        allow_intraday=False,
+        buy_timing="next_open", sell_timing="signal_close", shift_t1_sell=False, allow_intraday=False
     )
 
 
@@ -97,12 +94,7 @@ def test_assess_summary_applies_risk_position_weighting():
         nv_ratios=(1.0, 0.8, 0.5, 0.3),
         dd_ratios=(1.0, 0.8, 0.5, 0.3),
     )
-    ctx = create_backtest_context(
-        cfg=cfg,
-        spec=spec,
-        execution_policy=policy,
-        risk_cfg=risk_cfg,
-    )
+    ctx = create_backtest_context(cfg=cfg, spec=spec, execution_policy=policy, risk_cfg=risk_cfg)
 
     trading_df = pd.DataFrame(
         {
@@ -124,10 +116,7 @@ def test_assess_summary_applies_risk_position_weighting():
         }
     )
     risk_weighted_df = pd.DataFrame(
-        {
-            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
-            "final_position_ratio": [1.0, 0.0],
-        }
+        {"trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]), "final_position_ratio": [1.0, 0.0]}
     )
     patches = [
         patch("backtest.evaluation.assess.build_assess_trades_from_processed_df", return_value=trades_df),
@@ -138,10 +127,7 @@ def test_assess_summary_applies_risk_position_weighting():
         p.start()
     try:
         out = build_assess_summary_from_segments(
-            ctx,
-            {"df_1_1": trading_df},
-            assess_stock_count=1,
-            accounting_mode="close",
+            ctx, {"df_1_1": trading_df}, assess_stock_count=1, accounting_mode="close"
         )
     finally:
         for p in reversed(patches):
@@ -175,12 +161,7 @@ def test_assess_summary_handles_duplicate_trade_dates_from_segments():
         nv_ratios=(1.0, 0.8, 0.5, 0.3),
         dd_ratios=(1.0, 0.8, 0.5, 0.3),
     )
-    ctx = create_backtest_context(
-        cfg=cfg,
-        spec=spec,
-        execution_policy=policy,
-        risk_cfg=risk_cfg,
-    )
+    ctx = create_backtest_context(cfg=cfg, spec=spec, execution_policy=policy, risk_cfg=risk_cfg)
 
     trading_df = pd.DataFrame(
         {
@@ -197,12 +178,7 @@ def test_assess_summary_handles_duplicate_trade_dates_from_segments():
         }
     )
 
-    out = build_assess_summary_from_segments(
-        ctx,
-        {"df_1_1": trading_df},
-        assess_stock_count=2,
-        accounting_mode="close",
-    )
+    out = build_assess_summary_from_segments(ctx, {"df_1_1": trading_df}, assess_stock_count=2, accounting_mode="close")
 
     assert isinstance(out, pd.DataFrame)
     assert int(out.loc[0, "交易笔数"]) == 2
@@ -235,12 +211,7 @@ def test_assess_summary_uses_processed_slot_trades_for_partial_sell_roundtrip():
         nv_ratios=(1.0, 0.8, 0.5, 0.3),
         dd_ratios=(1.0, 0.8, 0.5, 0.3),
     )
-    ctx = create_backtest_context(
-        cfg=cfg,
-        spec=spec,
-        execution_policy=policy,
-        risk_cfg=risk_cfg,
-    )
+    ctx = create_backtest_context(cfg=cfg, spec=spec, execution_policy=policy, risk_cfg=risk_cfg)
 
     trading_df = pd.DataFrame(
         {
@@ -255,12 +226,7 @@ def test_assess_summary_uses_processed_slot_trades_for_partial_sell_roundtrip():
         }
     )
 
-    out = build_assess_summary_from_segments(
-        ctx,
-        {"df_1_1": trading_df},
-        assess_stock_count=1,
-        accounting_mode="cash",
-    )
+    out = build_assess_summary_from_segments(ctx, {"df_1_1": trading_df}, assess_stock_count=1, accounting_mode="cash")
 
     assert isinstance(out, pd.DataFrame)
     assert int(out.loc[0, "交易笔数"]) == 1

@@ -13,13 +13,8 @@ from uuid import RFC_4122, UUID
 
 ROOT = Path(__file__).resolve().parents[1]
 _GATE_TMP_UUID_RE = re.compile(r"^[0-9a-f]{32}$", flags=re.IGNORECASE)
-_PYTHON_EXECUTABLE_RE = re.compile(
-    r"^python(?:\d+(?:\.\d+)*)?(?:\.exe)?$",
-    flags=re.IGNORECASE,
-)
-_PYTHON_IDENTITY_RE = re.compile(
-    r"^python-sha256:(?P<sha256>[0-9a-f]{64}):(?P<size>[1-9][0-9]*)$"
-)
+_PYTHON_EXECUTABLE_RE = re.compile(r"^python(?:\d+(?:\.\d+)*)?(?:\.exe)?$", flags=re.IGNORECASE)
+_PYTHON_IDENTITY_RE = re.compile(r"^python-sha256:(?P<sha256>[0-9a-f]{64}):(?P<size>[1-9][0-9]*)$")
 _GATE_TMP_SCHEME = "gate-tmp://"
 _WINDOWS_HOST_PATH_RE = re.compile(r"(?i)(?:^|[^A-Za-z0-9])(?:[A-Z]:[\\/]|\\\\)")
 _FORWARD_UNC_HOST_PATH_RE = re.compile(r"(?:^|[^A-Za-z0-9:/])//[^/]")
@@ -47,20 +42,13 @@ class _GitCommandError(RuntimeError):
 def _git_bytes(*args: str) -> bytes:
     command = ["git", *args]
     try:
-        completed = _subprocess_run(
-            command,
-            cwd=str(ROOT),
-            capture_output=True,
-            check=False,
-        )
+        completed = _subprocess_run(command, cwd=str(ROOT), capture_output=True, check=False)
     except OSError as exc:
         raise _GitCommandError(f"{command!r} failed: {type(exc).__name__}: {exc}") from exc
     if completed.returncode != 0:
         raw_stderr = completed.stderr or b""
         stderr = (
-            raw_stderr.decode("utf-8", errors="replace")
-            if isinstance(raw_stderr, bytes)
-            else str(raw_stderr)
+            raw_stderr.decode("utf-8", errors="replace") if isinstance(raw_stderr, bytes) else str(raw_stderr)
         ).strip()
         detail = f": {stderr[:500]}" if stderr else ""
         raise _GitCommandError(f"{command!r} returned {completed.returncode}{detail}")
@@ -77,11 +65,7 @@ def _worktree_sha256(diff: bytes, raw_untracked: bytes) -> str:
     digest = hashlib.sha256()
     digest.update(diff)
     untracked = sorted(
-        (
-            item.decode("utf-8", errors="surrogateescape")
-            for item in raw_untracked.split(b"\0")
-            if item
-        ),
+        (item.decode("utf-8", errors="surrogateescape") for item in raw_untracked.split(b"\0") if item),
         key=str.casefold,
     )
     for relative in untracked:
@@ -90,9 +74,7 @@ def _worktree_sha256(diff: bytes, raw_untracked: bytes) -> str:
         try:
             digest.update((ROOT / relative).read_bytes())
         except OSError as exc:
-            raise _GitCommandError(
-                f"cannot hash untracked file {relative!r}: {type(exc).__name__}: {exc}"
-            ) from exc
+            raise _GitCommandError(f"cannot hash untracked file {relative!r}: {type(exc).__name__}: {exc}") from exc
     return digest.hexdigest()
 
 
@@ -140,11 +122,7 @@ def _failed_python_identity(exc: Exception) -> dict[str, Any]:
     }
 
 
-def _failed_run_identity(
-    exc: Exception,
-    *,
-    python_identity: Mapping[str, Any] | None = None,
-) -> dict[str, Any]:
+def _failed_run_identity(exc: Exception, *, python_identity: Mapping[str, Any] | None = None) -> dict[str, Any]:
     if python_identity is None:
         try:
             python_identity = _python_identity()
@@ -174,14 +152,7 @@ def collect_run_identity() -> dict[str, Any]:
         commit = _git_output("rev-parse", "HEAD")
         branch = _git_output("rev-parse", "--abbrev-ref", "HEAD")
         status = _git_output("status", "--porcelain=v1", "--untracked-files=all")
-        diff = _git_bytes(
-            "diff",
-            "--binary",
-            "--no-ext-diff",
-            "--no-textconv",
-            "HEAD",
-            "--",
-        )
+        diff = _git_bytes("diff", "--binary", "--no-ext-diff", "--no-textconv", "HEAD", "--")
         raw_untracked = _git_bytes("ls-files", "--others", "--exclude-standard", "-z")
         if not commit or not branch:
             raise _GitCommandError("Git commit and branch must be non-empty")
@@ -253,15 +224,10 @@ def json_out_preflight_error(path: Path) -> str:
     if completed.returncode == 0:
         return ""
     if completed.returncode == 1:
-        return (
-            "--json-out inside the repository must be Git-ignored before the gate starts: "
-            f"{relative.as_posix()}"
-        )
+        return f"--json-out inside the repository must be Git-ignored before the gate starts: {relative.as_posix()}"
     raw_stderr = completed.stderr or b""
     stderr = (
-        raw_stderr.decode("utf-8", errors="replace")
-        if isinstance(raw_stderr, bytes)
-        else str(raw_stderr)
+        raw_stderr.decode("utf-8", errors="replace") if isinstance(raw_stderr, bytes) else str(raw_stderr)
     ).strip()
     detail = f": {stderr[:500]}" if stderr else ""
     return f"git check-ignore failed with return code {completed.returncode}{detail}"
@@ -352,17 +318,10 @@ def portable_command(command: tuple[str, ...], *, python_token: str) -> list[str
         first = python_token
     else:
         first = command[0] if command else ""
-    return [
-        first if index == 0 else portable_gate_tmp_arg(value)
-        for index, value in enumerate(command)
-    ]
+    return [first if index == 0 else portable_gate_tmp_arg(value) for index, value in enumerate(command)]
 
 
-def _normalized_command(
-    command: list[str],
-    *,
-    expected: tuple[str, ...],
-) -> tuple[str, ...]:
+def _normalized_command(command: list[str], *, expected: tuple[str, ...]) -> tuple[str, ...]:
     normalized: list[str] = []
     for index, value in enumerate(command):
         expected_value = expected[index] if index < len(expected) else ""
@@ -416,12 +375,7 @@ def host_path_locations(value: Any, *, location: str = "report") -> list[str]:
     if isinstance(value, str):
         if any(
             pattern.search(value)
-            for pattern in (
-                _WINDOWS_HOST_PATH_RE,
-                _FORWARD_UNC_HOST_PATH_RE,
-                _POSIX_HOST_PATH_RE,
-                _FILE_URI_RE,
-            )
+            for pattern in (_WINDOWS_HOST_PATH_RE, _FORWARD_UNC_HOST_PATH_RE, _POSIX_HOST_PATH_RE, _FILE_URI_RE)
         ):
             found.append(location)
     elif isinstance(value, Mapping):

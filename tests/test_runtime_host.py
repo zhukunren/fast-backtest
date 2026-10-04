@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-from pathlib import Path
 import threading
 import time
+from dataclasses import dataclass
+from pathlib import Path
 
 import pytest
 
@@ -15,17 +15,10 @@ from app.runtime_host import (
     RuntimeHostError,
     RuntimePlanCache,
 )
-from app.runtime_request import (
-    ResourceRequest,
-    RuntimeRequest,
-)
+from app.runtime_request import ResourceRequest, RuntimeRequest
+from app.runtime_resources import CancellationToken, ResourceBudget, _invoke
+from app.runtime_resources import RuntimeHostError as ResourceRuntimeHostError
 from app.runtime_service import close_runtime_host, get_runtime_host
-from app.runtime_resources import (
-    CancellationToken,
-    ResourceBudget,
-    RuntimeHostError as ResourceRuntimeHostError,
-    _invoke,
-)
 
 
 @dataclass
@@ -73,11 +66,7 @@ def _request(
 
 def test_runtime_request_freezes_parameters_and_separates_run_identity(tmp_path: Path) -> None:
     parameters = {"threshold": {"value": 0.1}}
-    request = _request(
-        "run-a",
-        output_root=tmp_path / "a",
-        parameters=parameters,
-    )
+    request = _request("run-a", output_root=tmp_path / "a", parameters=parameters)
     changed = RuntimeRequest(
         run_id="run-b",
         snapshot_lease_identity=request.snapshot_lease_identity,
@@ -248,16 +237,9 @@ def test_runtime_host_failed_reuse_keeps_resident_plan_and_snapshot(tmp_path: Pa
         plan_factory=compile_plan,
     )
 
-    assert host.run(first, runner=lambda resources: resources.compiled_plan) == {
-        "compiled_for": "reuse-first"
-    }
+    assert host.run(first, runner=lambda resources: resources.compiled_plan) == {"compiled_for": "reuse-first"}
     with pytest.raises(RuntimeError, match="second request failed"):
-        host.run(
-            second,
-            runner=lambda _resources: (_ for _ in ()).throw(
-                RuntimeError("second request failed")
-            ),
-        )
+        host.run(second, runner=lambda _resources: (_ for _ in ()).throw(RuntimeError("second request failed")))
 
     after_failure = host.stats()
     assert after_failure["snapshot_leases"] == 1
@@ -265,9 +247,7 @@ def test_runtime_host_failed_reuse_keeps_resident_plan_and_snapshot(tmp_path: Pa
     assert after_failure["budget"]["resident_memory_bytes"] == 32
     assert lease.close_calls == 0
 
-    assert host.run(third, runner=lambda resources: resources.compiled_plan) == {
-        "compiled_for": "reuse-first"
-    }
+    assert host.run(third, runner=lambda resources: resources.compiled_plan) == {"compiled_for": "reuse-first"}
     assert snapshot_calls == ["reuse-first"]
     assert plan_calls == ["reuse-first"]
 
@@ -278,11 +258,7 @@ def test_runtime_host_failed_reuse_keeps_resident_plan_and_snapshot(tmp_path: Pa
 def test_runtime_host_cancel_releases_owned_state() -> None:
     host = RuntimeHost(memory_budget_bytes=64)
     lease = _Lease("cancelled")
-    request = _request(
-        "cancelled",
-        resource_request=ResourceRequest(memory_bytes=16),
-        snapshot_lease=lease,
-    )
+    request = _request("cancelled", resource_request=ResourceRequest(memory_bytes=16), snapshot_lease=lease)
 
     def cancel_inside(resources):
         assert host.cancel("cancelled") is True
@@ -330,10 +306,7 @@ def test_resource_budget_reservation_promotion_expansion_and_cleanup() -> None:
     assert _invoke(lambda value: value + 1, 1) == 2
 
     budget = ResourceBudget(memory_bytes=100, cpu_tokens=2)
-    reservation = budget.reserve(
-        ResourceRequest(memory_bytes=40, cpu_tokens=1),
-        run_id="budget",
-    )
+    reservation = budget.reserve(ResourceRequest(memory_bytes=40, cpu_tokens=1), run_id="budget")
     hold = reservation.promote(key="resident", memory_bytes=10)
     assert hold is not None
     assert hold.released is False
@@ -381,10 +354,7 @@ def test_runtime_host_validates_inputs_and_resolves_plan_sources(tmp_path: Path)
     assert host.get_or_compile_plan(generated, factory=lambda: {"v": 2}) == {"v": 2}
     assert host.get_or_compile_plan(generated, factory=lambda: pytest.fail("cache miss")) == {"v": 2}
 
-    descriptor_request = _request(
-        "descriptor",
-        output_root=tmp_path,
-    )
+    descriptor_request = _request("descriptor", output_root=tmp_path)
     descriptor_request = RuntimeRequest(
         **{
             name: getattr(descriptor_request, name)
@@ -407,7 +377,9 @@ def test_runtime_host_provider_and_failed_cleanup_paths(tmp_path: Path, monkeypa
         return _Lease("provider")
 
     host = RuntimeHost(memory_budget_bytes=64, snapshot_provider=provider)
-    request = _request("provider", output_root=tmp_path, resource_request=ResourceRequest(memory_bytes=8, cache_bytes=8))
+    request = _request(
+        "provider", output_root=tmp_path, resource_request=ResourceRequest(memory_bytes=8, cache_bytes=8)
+    )
     assert host.run(request, runner=lambda resources: resources.snapshot) == "panel:provider"
     assert provider_calls == ["provider"]
     assert host.stats()["budget"]["resident_memory_bytes"] == 8
@@ -419,16 +391,9 @@ def test_runtime_host_provider_and_failed_cleanup_paths(tmp_path: Path, monkeypa
 
     bad = _BadLease("bad")
     reset_calls: list[object] = []
-    monkeypatch.setattr(
-        "runtime_lifecycle.reset.reset_runtime_state",
-        lambda **kwargs: reset_calls.append(kwargs),
-    )
+    monkeypatch.setattr("runtime_lifecycle.reset.reset_runtime_state", lambda **kwargs: reset_calls.append(kwargs))
     failed = _request(
-        "failed-cleanup",
-        snapshot="bad-panel",
-        output_root=tmp_path,
-        snapshot_lease=bad,
-        runtime_state_owner=object(),
+        "failed-cleanup", snapshot="bad-panel", output_root=tmp_path, snapshot_lease=bad, runtime_state_owner=object()
     )
     with pytest.raises(RuntimeError, match="boom"):
         host.run(failed, runner=lambda _resources: (_ for _ in ()).throw(RuntimeError("boom")))

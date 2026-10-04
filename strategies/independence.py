@@ -1,20 +1,11 @@
 """Public signal-logic identity helpers shared by strategy audits."""
+
 from __future__ import annotations
 
 import ast
 
-
 STRATEGY_CLUSTER_SIMILARITY_LIMIT = 0.92
-ALPHA_LOGIC_MARKERS = (
-    "buy",
-    "candidate",
-    "entry",
-    "priority",
-    "rank",
-    "score",
-    "sell",
-    "signal",
-)
+ALPHA_LOGIC_MARKERS = ("buy", "candidate", "entry", "priority", "rank", "score", "sell", "signal")
 ALPHA_WRAPPER_NAMES = frozenset(
     {
         "build_board_time_ok",
@@ -38,11 +29,7 @@ def _contains_alpha_marker(node: ast.AST) -> bool:
             values = (child.attr,)
         elif isinstance(child, ast.Constant) and isinstance(child.value, str):
             values = (child.value,)
-        if any(
-            marker in value.casefold()
-            for value in values
-            for marker in ALPHA_LOGIC_MARKERS
-        ):
+        if any(marker in value.casefold() for value in values for marker in ALPHA_LOGIC_MARKERS):
             return True
     return False
 
@@ -75,7 +62,4 @@ def normalized_signal_logic_tokens(tree: ast.AST) -> tuple[str, ...]:
     return tuple(tokens)
 
 
-__all__ = [
-    "STRATEGY_CLUSTER_SIMILARITY_LIMIT",
-    "normalized_signal_logic_tokens",
-]
+__all__ = ["STRATEGY_CLUSTER_SIMILARITY_LIMIT", "normalized_signal_logic_tokens"]

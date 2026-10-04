@@ -32,7 +32,6 @@ from core.market_timing import (
 )
 from data.timing_readers import get_all_board_codes, get_board_members
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -51,17 +50,11 @@ def _board_cache_scope() -> tuple[str, str, int]:
 def test_get_board_time_series_cached_coerces_string_flags() -> None:
     def build_board_time_ok(_board_code: str) -> pd.DataFrame:
         return pd.DataFrame(
-            {
-                COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]),
-                "board_time_ok": ["false", "1"],
-            }
+            {COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]), "board_time_ok": ["false", "1"]}
         )
 
     series = get_board_time_series_cached(
-        build_board_time_ok,
-        "BK001",
-        cache=create_board_time_cache(),
-        cache_key_scope=_board_cache_scope(),
+        build_board_time_ok, "BK001", cache=create_board_time_cache(), cache_key_scope=_board_cache_scope()
     )
 
     assert series.tolist() == [False, True]
@@ -69,36 +62,22 @@ def test_get_board_time_series_cached_coerces_string_flags() -> None:
 
 def test_build_board_time_series_accepts_time_ok_alias_and_keeps_last_duplicate() -> None:
     board_df = pd.DataFrame(
-        {
-            COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-02", "2024-01-03"]),
-            "time_ok": ["false", "true", "0"],
-        }
+        {COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-02", "2024-01-03"]), "time_ok": ["false", "true", "0"]}
     )
 
     series = _build_board_time_series(board_df, board_code="BK001")
 
-    assert series.index.tolist() == [
-        pd.Timestamp("2024-01-02"),
-        pd.Timestamp("2024-01-03"),
-    ]
+    assert series.index.tolist() == [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03")]
     assert series.tolist() == [True, False]
 
 
 def test_get_board_time_series_cached_rejects_invalid_flag_value() -> None:
     def build_board_time_ok(_board_code: str) -> pd.DataFrame:
-        return pd.DataFrame(
-            {
-                COL_TRADE_DATE: pd.to_datetime(["2024-01-02"]),
-                "board_time_ok": ["maybe"],
-            }
-        )
+        return pd.DataFrame({COL_TRADE_DATE: pd.to_datetime(["2024-01-02"]), "board_time_ok": ["maybe"]})
 
     with pytest.raises(DataValidationError, match="board_time_ok"):
         get_board_time_series_cached(
-            build_board_time_ok,
-            "BK001",
-            cache=create_board_time_cache(),
-            cache_key_scope=_board_cache_scope(),
+            build_board_time_ok, "BK001", cache=create_board_time_cache(), cache_key_scope=_board_cache_scope()
         )
 
 
@@ -108,24 +87,15 @@ def test_get_board_time_series_cached_reuses_same_builder_and_board_code() -> No
     def build_board_time_ok(board_code: str) -> pd.DataFrame:
         seen_board_codes.append(board_code)
         return pd.DataFrame(
-            {
-                COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]),
-                "board_time_ok": [True, False],
-            }
+            {COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]), "board_time_ok": [True, False]}
         )
 
     board_cache = create_board_time_cache()
     first = get_board_time_series_cached(
-        build_board_time_ok,
-        "BK001",
-        cache=board_cache,
-        cache_key_scope=_board_cache_scope(),
+        build_board_time_ok, "BK001", cache=board_cache, cache_key_scope=_board_cache_scope()
     )
     second = get_board_time_series_cached(
-        build_board_time_ok,
-        "BK001",
-        cache=board_cache,
-        cache_key_scope=_board_cache_scope(),
+        build_board_time_ok, "BK001", cache=board_cache, cache_key_scope=_board_cache_scope()
     )
 
     assert seen_board_codes == ["BK001"]
@@ -137,34 +107,18 @@ def test_get_board_time_series_cached_does_not_share_across_builder_functions() 
 
     def build_board_time_ok_a(board_code: str) -> pd.DataFrame:
         seen.append(("a", board_code))
-        return pd.DataFrame(
-            {
-                COL_TRADE_DATE: pd.to_datetime(["2024-01-02"]),
-                "board_time_ok": [True],
-            }
-        )
+        return pd.DataFrame({COL_TRADE_DATE: pd.to_datetime(["2024-01-02"]), "board_time_ok": [True]})
 
     def build_board_time_ok_b(board_code: str) -> pd.DataFrame:
         seen.append(("b", board_code))
-        return pd.DataFrame(
-            {
-                COL_TRADE_DATE: pd.to_datetime(["2024-01-02"]),
-                "board_time_ok": [False],
-            }
-        )
+        return pd.DataFrame({COL_TRADE_DATE: pd.to_datetime(["2024-01-02"]), "board_time_ok": [False]})
 
     board_cache = create_board_time_cache()
     series_a = get_board_time_series_cached(
-        build_board_time_ok_a,
-        "BK001",
-        cache=board_cache,
-        cache_key_scope=_board_cache_scope(),
+        build_board_time_ok_a, "BK001", cache=board_cache, cache_key_scope=_board_cache_scope()
     )
     series_b = get_board_time_series_cached(
-        build_board_time_ok_b,
-        "BK001",
-        cache=board_cache,
-        cache_key_scope=_board_cache_scope(),
+        build_board_time_ok_b, "BK001", cache=board_cache, cache_key_scope=_board_cache_scope()
     )
 
     assert seen == [("a", "BK001"), ("b", "BK001")]
@@ -174,23 +128,10 @@ def test_get_board_time_series_cached_does_not_share_across_builder_functions() 
 
 def test_build_board_time_cache_key_separates_backtest_windows() -> None:
     def build_board_time_ok(_board_code: str) -> pd.DataFrame:
-        return pd.DataFrame(
-            {
-                COL_TRADE_DATE: pd.to_datetime(["2024-01-02"]),
-                "board_time_ok": [True],
-            }
-        )
+        return pd.DataFrame({COL_TRADE_DATE: pd.to_datetime(["2024-01-02"]), "board_time_ok": [True]})
 
-    first = _build_board_time_cache_key(
-        build_board_time_ok,
-        "BK001",
-        cache_key_scope=("20240101", "20240131", 5),
-    )
-    second = _build_board_time_cache_key(
-        build_board_time_ok,
-        "BK001",
-        cache_key_scope=("20240201", "20240228", 5),
-    )
+    first = _build_board_time_cache_key(build_board_time_ok, "BK001", cache_key_scope=("20240101", "20240131", 5))
+    second = _build_board_time_cache_key(build_board_time_ok, "BK001", cache_key_scope=("20240201", "20240228", 5))
 
     assert first != second
 
@@ -201,24 +142,15 @@ def test_get_board_time_series_cached_reuses_same_window() -> None:
     def build_board_time_ok(board_code: str) -> pd.DataFrame:
         seen_board_codes.append(board_code)
         return pd.DataFrame(
-            {
-                COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]),
-                "board_time_ok": [True, False],
-            }
+            {COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]), "board_time_ok": [True, False]}
         )
 
     board_cache = create_board_time_cache()
     first = get_board_time_series_cached(
-        build_board_time_ok,
-        "BK001",
-        cache=board_cache,
-        cache_key_scope=_board_cache_scope(),
+        build_board_time_ok, "BK001", cache=board_cache, cache_key_scope=_board_cache_scope()
     )
     second = get_board_time_series_cached(
-        build_board_time_ok,
-        "BK001",
-        cache=board_cache,
-        cache_key_scope=_board_cache_scope(),
+        build_board_time_ok, "BK001", cache=board_cache, cache_key_scope=_board_cache_scope()
     )
 
     assert seen_board_codes == ["BK001"]
@@ -231,24 +163,15 @@ def test_get_board_time_series_cached_separates_backtest_windows() -> None:
     def build_board_time_ok(board_code: str) -> pd.DataFrame:
         seen_board_codes.append(board_code)
         return pd.DataFrame(
-            {
-                COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]),
-                "board_time_ok": [True, False],
-            }
+            {COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]), "board_time_ok": [True, False]}
         )
 
     board_cache = create_board_time_cache()
     get_board_time_series_cached(
-        build_board_time_ok,
-        "BK001",
-        cache=board_cache,
-        cache_key_scope=("20240101", "20240131", 5),
+        build_board_time_ok, "BK001", cache=board_cache, cache_key_scope=("20240101", "20240131", 5)
     )
     get_board_time_series_cached(
-        build_board_time_ok,
-        "BK001",
-        cache=board_cache,
-        cache_key_scope=("20240201", "20240228", 5),
+        build_board_time_ok, "BK001", cache=board_cache, cache_key_scope=("20240201", "20240228", 5)
     )
 
     assert seen_board_codes == ["BK001", "BK001"]
@@ -261,29 +184,14 @@ def test_timing_and_board_cache_scopes_are_explicit() -> None:
 
     def build_time_ok(stock_code: str) -> pd.DataFrame:
         seen_timing.append(stock_code)
-        return pd.DataFrame(
-            {
-                COL_TRADE_DATE: pd.to_datetime(["2024-01-02"]),
-                "time_ok": [True],
-            }
-        )
+        return pd.DataFrame({COL_TRADE_DATE: pd.to_datetime(["2024-01-02"]), "time_ok": [True]})
 
     def build_board_time_ok(board_code: str) -> pd.DataFrame:
         seen_board.append(board_code)
-        return pd.DataFrame(
-            {
-                COL_TRADE_DATE: pd.to_datetime(["2024-01-02"]),
-                "board_time_ok": [True],
-            }
-        )
+        return pd.DataFrame({COL_TRADE_DATE: pd.to_datetime(["2024-01-02"]), "board_time_ok": [True]})
 
     apply_timing_filter(
-        pd.DataFrame(
-            {
-                COL_TRADE_DATE: pd.to_datetime(["2024-01-02"]),
-                COL_STOCK_CODE: ["AAA.SZ"],
-            }
-        ),
+        pd.DataFrame({COL_TRADE_DATE: pd.to_datetime(["2024-01-02"]), COL_STOCK_CODE: ["AAA.SZ"]}),
         build_time_ok=build_time_ok,
         use_index_timing=True,
         apply_filter=True,
@@ -291,10 +199,7 @@ def test_timing_and_board_cache_scopes_are_explicit() -> None:
         cache_key_scope=build_timing_cache_scope(cfg),
     )
     get_board_time_series_cached(
-        build_board_time_ok,
-        "BK001",
-        cache=create_board_time_cache(),
-        cache_key_scope=build_board_time_cache_scope(cfg),
+        build_board_time_ok, "BK001", cache=create_board_time_cache(), cache_key_scope=build_board_time_cache_scope(cfg)
     )
 
     assert seen_timing == ["AAA.SZ"]
@@ -306,33 +211,15 @@ def test_index_and_board_cache_can_be_isolated_per_call() -> None:
     board_cache = create_board_time_cache()
 
     def build_time_ok(_stock_code: str) -> pd.DataFrame:
-        return pd.DataFrame(
-            {
-                COL_TRADE_DATE: pd.to_datetime(["2024-01-02"]),
-                "time_ok": [True],
-            }
-        )
+        return pd.DataFrame({COL_TRADE_DATE: pd.to_datetime(["2024-01-02"]), "time_ok": [True]})
 
     def build_board_time_ok(_board_code: str) -> pd.DataFrame:
-        return pd.DataFrame(
-            {
-                COL_TRADE_DATE: pd.to_datetime(["2024-01-02"]),
-                "board_time_ok": [True],
-            }
-        )
+        return pd.DataFrame({COL_TRADE_DATE: pd.to_datetime(["2024-01-02"]), "board_time_ok": [True]})
 
     _resolve_cached_timing_index_frame(
-        build_time_ok,
-        "AAA.SZ",
-        cache=timing_cache,
-        cache_key_scope=_timing_cache_scope(),
+        build_time_ok, "AAA.SZ", cache=timing_cache, cache_key_scope=_timing_cache_scope()
     )
-    get_board_time_series_cached(
-        build_board_time_ok,
-        "BK001",
-        cache=board_cache,
-        cache_key_scope=_board_cache_scope(),
-    )
+    get_board_time_series_cached(build_board_time_ok, "BK001", cache=board_cache, cache_key_scope=_board_cache_scope())
 
     assert get_timing_cache_size(cache=timing_cache) == 1
     assert get_board_time_cache_size(cache=board_cache) == 1

@@ -1,11 +1,11 @@
 """
 Evaluation helpers.
 """
+
 from __future__ import annotations
 
 from importlib import import_module
 from typing import Any
-
 
 _LAZY_IMPORTS = {
     "build_assess_summary_from_broker": (".assess", "build_assess_summary_from_broker"),
@@ -27,8 +27,5 @@ def __getattr__(name: str) -> Any:
 def __dir__() -> list[str]:
     return sorted(set(globals()) | set(__all__))
 
-__all__ = [
-    "build_assess_summary_from_broker",
-    "build_assess_summary_from_segments",
-    "load_assess_broker_fills",
-]
+
+__all__ = ["build_assess_summary_from_broker", "build_assess_summary_from_segments", "load_assess_broker_fills"]

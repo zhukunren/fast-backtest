@@ -1,4 +1,5 @@
 """Risk target planning and strategy-fill replay for slot accounts."""
+
 from __future__ import annotations
 
 import math
@@ -8,16 +9,12 @@ import pandas as pd
 
 from core.exceptions import DataValidationError
 from trading.lot_rules import buy_qty_step
+
 from .broker.shadow_costs import apply_shadow_strategy_fills as _apply_strategy_fills
 from .risk_lot_rules import feasible_risk_target_quantity as _feasible_target_quantity
 from .risk_lot_rules import normalize_risk_sell_qty as _normalize_risk_sell_qty
 from .slot_broker_risk_execution import build_risk_fill_row
-from .slot_broker_risk_primitives import (
-    RiskDayContext,
-    SlotShadowState,
-    trade_price,
-    valuation_price,
-)
+from .slot_broker_risk_primitives import RiskDayContext, SlotShadowState, trade_price, valuation_price
 
 
 def append_risk_fill(state: SlotShadowState, fill: dict[str, object]) -> None:
@@ -73,11 +70,7 @@ def replay_strategy_fills(
 
 
 def project_post_sell_account(
-    state: SlotShadowState,
-    day: RiskDayContext,
-    desired: dict[str, int],
-    *,
-    cost_cfg: Any,
+    state: SlotShadowState, day: RiskDayContext, desired: dict[str, int], *, cost_cfg: Any
 ) -> tuple[float, float, float]:
     cash = float(state.cash)
     position_value = 0.0
@@ -90,13 +83,7 @@ def project_post_sell_account(
             if price <= 0:
                 return math.nan, math.nan, math.nan
             projected = build_risk_fill_row(
-                day,
-                state,
-                stock_code=stock_code,
-                side="sell",
-                qty=sell_qty,
-                raw_price=price,
-                cost_cfg=cost_cfg,
+                day, state, stock_code=stock_code, side="sell", qty=sell_qty, raw_price=price, cost_cfg=cost_cfg
             )
             if projected is None:
                 return math.nan, math.nan, math.nan
@@ -106,12 +93,7 @@ def project_post_sell_account(
 
 
 def position_ratio_tolerance(
-    state: SlotShadowState,
-    day: RiskDayContext,
-    quantities: dict[str, int],
-    *,
-    lot_size: int,
-    equity: float,
+    state: SlotShadowState, day: RiskDayContext, quantities: dict[str, int], *, lot_size: int, equity: float
 ) -> float:
     if equity <= 0:
         return 0.0
@@ -124,12 +106,7 @@ def position_ratio_tolerance(
 
 
 def adjust_targets_for_sell_costs(
-    state: SlotShadowState,
-    day: RiskDayContext,
-    desired: dict[str, int],
-    *,
-    lot_size: int,
-    cost_cfg: Any,
+    state: SlotShadowState, day: RiskDayContext, desired: dict[str, int], *, lot_size: int, cost_cfg: Any
 ) -> dict[str, int]:
     adjusted = dict(desired)
     max_iterations = sum(max(int(qty), 0) for qty in state.quantities.values()) + 1
@@ -160,26 +137,19 @@ def adjust_targets_for_sell_costs(
         current_target = min(int(adjusted.get(stock_code, 0) or 0), int(state.quantities.get(stock_code, 0) or 0))
         position_qty = int(state.quantities.get(stock_code, 0) or 0)
         sell_qty = _normalize_risk_sell_qty(
-            stock_code,
-            position_qty - current_target + 1,
-            position_qty=position_qty,
-            lot_size=lot_size,
+            stock_code, position_qty - current_target + 1, position_qty=position_qty, lot_size=lot_size
         )
         next_target = position_qty - sell_qty
         if next_target > 0:
             adjusted[stock_code] = next_target
         else:
             adjusted.pop(stock_code, None)
-    raise DataValidationError(f"{day.slot_id} {day.trade_date.strftime('%Y-%m-%d')}: 风控目标无法同时满足非负现金与仓位上限。")
+    raise DataValidationError(
+        f"{day.slot_id} {day.trade_date.strftime('%Y-%m-%d')}: 风控目标无法同时满足非负现金与仓位上限。"
+    )
 
 
-def desired_quantities(
-    state: SlotShadowState,
-    day: RiskDayContext,
-    *,
-    lot_size: int,
-    cost_cfg: Any,
-) -> dict[str, int]:
+def desired_quantities(state: SlotShadowState, day: RiskDayContext, *, lot_size: int, cost_cfg: Any) -> dict[str, int]:
     current_position_value = sum(
         int(qty) * valuation_price(state, day, stock_code)
         for stock_code, qty in sorted(state.quantities.items(), key=lambda item: item[0].casefold())

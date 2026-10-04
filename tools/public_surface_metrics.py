@@ -1,11 +1,11 @@
 """Build deterministic counts for the supported public surface."""
+
 from __future__ import annotations
 
 import ast
 from collections.abc import Iterable
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
-
 
 ROUTE_DECORATOR_NAMES = frozenset({"delete", "get", "head", "options", "patch", "post", "put", "route"})
 EXCLUDED_WEB_PREFIXES = ("web/data/", "web/strategy_library/", "web/tests/")
@@ -34,9 +34,7 @@ def _web_source_files(root: Path) -> list[Path]:
 
 def _is_route_decorator(node: ast.AST) -> bool:
     return (
-        isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr in ROUTE_DECORATOR_NAMES
+        isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ROUTE_DECORATOR_NAMES
     )
 
 
@@ -45,11 +43,7 @@ def _route_declaration_count(tree: ast.AST) -> int:
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             count += sum(_is_route_decorator(item) for item in node.decorator_list)
-        elif (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr == "add_url_rule"
-        ):
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "add_url_rule":
             count += 1
     return count
 
@@ -70,12 +64,7 @@ def _route_declarations(root: Path) -> tuple[dict[str, int], list[str]]:
     return dict(sorted(counts.items(), key=lambda item: item[0].casefold())), failures
 
 
-def _declared_paths(
-    root: Path,
-    values: Iterable[object],
-    *,
-    label: str,
-) -> tuple[list[str], list[str]]:
+def _declared_paths(root: Path, values: Iterable[object], *, label: str) -> tuple[list[str], list[str]]:
     paths = sorted((_normalize(str(value)) for value in values), key=str.casefold)
     failures: list[str] = []
     if len(paths) != len(set(paths)):
@@ -109,11 +98,7 @@ def collect_public_surface_metrics(
     root = Path(root).resolve()
     public_cli, cli_failures = _declared_paths(root, public_cli_paths, label="public CLI")
     facades, facade_failures = _declared_paths(root, facade_modules, label="facade modules")
-    compatibility, compatibility_failures = _declared_paths(
-        root,
-        compatibility_entries,
-        label="compatibility entries",
-    )
+    compatibility, compatibility_failures = _declared_paths(root, compatibility_entries, label="compatibility entries")
     route_counts, route_failures = _route_declarations(root)
     return {
         "public_cli_count": len(public_cli),

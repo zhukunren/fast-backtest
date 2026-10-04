@@ -6,9 +6,8 @@ import warnings
 from pathlib import Path
 from typing import Any, Mapping
 
-from core.research_identity import sha256_file, stable_hash
 from core.panel_snapshot_paths import resolve_current_panel_path
-
+from core.research_identity import sha256_file, stable_hash
 
 _VOLATILE_MANIFEST_KEYS = frozenset(
     {
@@ -88,13 +87,7 @@ def validate_manifest_identity_contract(payload: Mapping[str, Any]) -> dict[str,
     """Return the current source config or reject an obsolete manifest schema."""
 
     _validate_manifest_schema(payload)
-    for key in (
-        "file_sha256",
-        "source_config_hash",
-        "semantic_fingerprint",
-        "dataset_id",
-        "canonical_manifest_sha256",
-    ):
+    for key in ("file_sha256", "source_config_hash", "semantic_fingerprint", "dataset_id", "canonical_manifest_sha256"):
         value = payload.get(key)
         if not isinstance(value, str) or not value.strip():
             raise DataIdentityError(
@@ -115,9 +108,7 @@ def validate_manifest_identity_contract(payload: Mapping[str, Any]) -> dict[str,
         "canonical_manifest_sha256": expected_canonical,
     }
     mismatches = [
-        key
-        for key, expected in declared_values.items()
-        if str(payload.get(key) or "").strip().casefold() != expected
+        key for key, expected in declared_values.items() if str(payload.get(key) or "").strip().casefold() != expected
     ]
     if mismatches:
         raise DataIdentityError(
@@ -225,8 +216,7 @@ def _validate_identity_request(source: str, raw_path: str, *, verify_content: bo
         return
     if source != "parquet":
         raise DataIdentityError(
-            "strict panel identity verification requires panel.source=parquet; "
-            f"configured source={source or '<empty>'}"
+            f"strict panel identity verification requires panel.source=parquet; configured source={source or '<empty>'}"
         )
     if not raw_path:
         raise DataIdentityError("strict panel identity verification requires a configured panel path")
@@ -276,9 +266,7 @@ def _read_panel_manifest(manifest_path: Path, *, verify_content: bool) -> dict[s
         if verify_content:
             raise DataIdentityError(f"panel manifest is invalid: {manifest_path}: {exc}") from None
         warnings.warn(
-            f"panel manifest unavailable for stable identity: {manifest_path}: {exc}",
-            RuntimeWarning,
-            stacklevel=3,
+            f"panel manifest unavailable for stable identity: {manifest_path}: {exc}", RuntimeWarning, stacklevel=3
         )
         return {}
     if isinstance(payload, dict):
@@ -307,9 +295,7 @@ def _manifest_identity_values(manifest_payload: Mapping[str, Any]) -> dict[str, 
 
 def _declared_manifest_identity(manifest_payload: Mapping[str, Any]) -> dict[str, str]:
     return {
-        "canonical_manifest_sha256": str(manifest_payload.get("canonical_manifest_sha256") or "")
-        .strip()
-        .casefold(),
+        "canonical_manifest_sha256": str(manifest_payload.get("canonical_manifest_sha256") or "").strip().casefold(),
         "semantic_fingerprint": str(manifest_payload.get("semantic_fingerprint") or "").strip().casefold(),
         "source_config_hash": str(manifest_payload.get("source_config_hash") or "").strip().casefold(),
         "dataset_id": str(manifest_payload.get("dataset_id") or "").strip().casefold(),
@@ -317,10 +303,7 @@ def _declared_manifest_identity(manifest_payload: Mapping[str, Any]) -> dict[str
 
 
 def _apply_manifest_identity(
-    identity: dict[str, Any],
-    manifest_payload: Mapping[str, Any],
-    *,
-    verify_content: bool,
+    identity: dict[str, Any], manifest_payload: Mapping[str, Any], *, verify_content: bool
 ) -> None:
     try:
         values = _manifest_identity_values(manifest_payload)
@@ -331,11 +314,7 @@ def _apply_manifest_identity(
         identity["declared_content_sha256"] = declared
         identity["content_sha256"] = declared
         identity["manifest_consistent"] = False
-        warnings.warn(
-            f"panel manifest cannot provide stable identity: {exc}",
-            RuntimeWarning,
-            stacklevel=3,
-        )
+        warnings.warn(f"panel manifest cannot provide stable identity: {exc}", RuntimeWarning, stacklevel=3)
         return
     identity.update(values)
     declared_stable = _declared_manifest_identity(manifest_payload)
@@ -353,10 +332,7 @@ def _apply_manifest_identity(
     identity["manifest_consistent"] = not inconsistent
     if not inconsistent:
         return
-    message = (
-        "panel manifest stable identity fields disagree with canonical values: "
-        + ", ".join(inconsistent)
-    )
+    message = "panel manifest stable identity fields disagree with canonical values: " + ", ".join(inconsistent)
     if verify_content:
         raise DataIdentityError(message)
     warnings.warn(message, RuntimeWarning, stacklevel=3)
@@ -364,16 +340,10 @@ def _apply_manifest_identity(
 
 def _warn_empty_manifest(manifest_path: Path) -> None:
     if manifest_path.exists():
-        warnings.warn(
-            f"panel manifest has no object payload: {manifest_path}",
-            RuntimeWarning,
-            stacklevel=3,
-        )
+        warnings.warn(f"panel manifest has no object payload: {manifest_path}", RuntimeWarning, stacklevel=3)
         return
     warnings.warn(
-        f"panel manifest is missing; stable identity is metadata-only: {manifest_path}",
-        RuntimeWarning,
-        stacklevel=3,
+        f"panel manifest is missing; stable identity is metadata-only: {manifest_path}", RuntimeWarning, stacklevel=3
     )
 
 
@@ -384,18 +354,12 @@ def _apply_identity_fallback(identity: dict[str, Any], source: str) -> None:
     semantic = stable_hash(fallback)
     identity["semantic_fingerprint"] = semantic
     identity["dataset_id"] = stable_hash(
-        {
-            "semantic_fingerprint": semantic,
-            "content_sha256": identity["content_sha256"],
-        }
+        {"semantic_fingerprint": semantic, "content_sha256": identity["content_sha256"]}
     )
 
 
 def _verify_panel_content(
-    identity: dict[str, Any],
-    panel_path: Path,
-    manifest_path: Path,
-    manifest_payload: Mapping[str, Any],
+    identity: dict[str, Any], panel_path: Path, manifest_path: Path, manifest_payload: Mapping[str, Any]
 ) -> None:
     if not manifest_payload:
         raise DataIdentityError(f"panel manifest is missing or invalid: {manifest_path}")
@@ -408,19 +372,12 @@ def _verify_panel_content(
     identity["declared_matches_content"] = declared == actual
     if declared != actual:
         raise DataIdentityError(
-            "panel manifest file_sha256 does not match panel content: "
-            f"declared={declared} actual={actual}"
+            f"panel manifest file_sha256 does not match panel content: declared={declared} actual={actual}"
         )
 
 
-def _finalize_panel_identity(
-    identity: dict[str, Any],
-    configured_path: Path,
-    raw_path: str,
-) -> dict[str, Any]:
-    identity["immutable_snapshot"] = bool(
-        configured_path.is_dir() and (configured_path / "current.json").is_file()
-    )
+def _finalize_panel_identity(identity: dict[str, Any], configured_path: Path, raw_path: str) -> dict[str, Any]:
+    identity["immutable_snapshot"] = bool(configured_path.is_dir() and (configured_path / "current.json").is_file())
     identity_payload = {
         "dataset_id": identity["dataset_id"],
         "semantic_fingerprint": identity["semantic_fingerprint"],
@@ -444,16 +401,10 @@ def panel_data_identity(cfg: Any, *, verify_content: bool) -> dict[str, Any]:
     identity = _new_panel_identity(source, raw_path, panel_path)
     _validate_identity_request(source, raw_path, verify_content=verify_content)
     if _pit_snapshot_is_configured(cfg):
-        from core.pit_identity import (
-            pit_snapshot_identity_from_config,
-            stable_pit_snapshot_identity,
-        )
+        from core.pit_identity import pit_snapshot_identity_from_config, stable_pit_snapshot_identity
 
         try:
-            pit_identity = pit_snapshot_identity_from_config(
-                cfg,
-                verify_content=verify_content,
-            )
+            pit_identity = pit_snapshot_identity_from_config(cfg, verify_content=verify_content)
         except Exception as exc:
             raise DataIdentityError(f"PIT snapshot identity is invalid: {exc}") from exc
         if pit_identity is not None:

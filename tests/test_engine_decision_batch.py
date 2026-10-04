@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from pathlib import Path
 import re
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -14,27 +14,17 @@ from backtest.engines.vectorized import VectorizedPreset
 from core.exceptions import DataValidationError
 from core.panel_contracts import DecisionBatch as RawDecisionBatch
 
-
 ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.unit
 
 
 def _signal_request(engine_id: str, decision: object) -> SimpleNamespace:
     return SimpleNamespace(
-        engine_spec=SimpleNamespace(
-            engine_id=engine_id,
-            strategy_spec=object(),
-            runtime_config=SimpleNamespace(),
-        ),
+        engine_spec=SimpleNamespace(engine_id=engine_id, strategy_spec=object(), runtime_config=SimpleNamespace()),
         decision=decision,
         execution_policy=object(),
         risk_policy=object(),
-        services=SimpleNamespace(
-            logger=None,
-            run_id=None,
-            output_root=None,
-            net_value_runtime=None,
-        ),
+        services=SimpleNamespace(logger=None, run_id=None, output_root=None, net_value_runtime=None),
         run_spec=SimpleNamespace(mode="curve"),
     )
 
@@ -55,23 +45,15 @@ def _engine_decision() -> DecisionBatch:
         }
     )
     panel, selection = make_panel_selection(
-        {"AAA.SZ": frame},
-        pd.DataFrame({"trade_date": [dates[0]], "stock_code": ["AAA.SZ"]}),
+        {"AAA.SZ": frame}, pd.DataFrame({"trade_date": [dates[0]], "stock_code": ["AAA.SZ"]})
     )
     return DecisionBatch(
-        identity=DecisionIdentity(source="test"),
-        selection=selection,
-        quote_store=panel.quote_store(),
-        trade_days=dates,
+        identity=DecisionIdentity(source="test"), selection=selection, quote_store=panel.quote_store(), trade_days=dates
     )
 
 
 def test_signal_presets_reject_raw_panel_decision_batch() -> None:
-    raw = RawDecisionBatch(
-        buy_raw=np.zeros(1, dtype=bool),
-        sell_raw=np.zeros(1, dtype=bool),
-        columns={},
-    )
+    raw = RawDecisionBatch(buy_raw=np.zeros(1, dtype=bool), sell_raw=np.zeros(1, dtype=bool), columns={})
 
     with pytest.raises(DataValidationError, match="requires DecisionBatch"):
         VectorizedPreset("legacy").run(_signal_request("legacy", raw))

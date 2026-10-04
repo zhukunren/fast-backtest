@@ -13,7 +13,6 @@ if str(ROOT) not in sys.path:
 from data.market_data import read_thsindex_daily_from_mysql
 from tests_support import temporary_env
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -49,20 +48,12 @@ def test_read_thsindex_local_source_accepts_ts_code_alias(tmp_path: Path) -> Non
     local_dir = tmp_path / "sample"
     prices_dir = local_dir / "prices"
     prices_dir.mkdir(parents=True)
-    pd.DataFrame(
-        {
-            "trade_date": ["20240102"],
-            "ts_code": ["883300.TI"],
-            "close": [10.6],
-        }
-    ).to_csv(prices_dir / "883300.TI.csv", index=False)
+    pd.DataFrame({"trade_date": ["20240102"], "ts_code": ["883300.TI"], "close": [10.6]}).to_csv(
+        prices_dir / "883300.TI.csv", index=False
+    )
 
     with temporary_env({"LOCAL_DATA_DIR": str(local_dir)}, reload_config=False):
-        df = read_thsindex_daily_from_mysql(
-            "883300.TI",
-            columns=["trade_date", "ths_index_code", "close"],
-            cfg=None,
-        )
+        df = read_thsindex_daily_from_mysql("883300.TI", columns=["trade_date", "ths_index_code", "close"], cfg=None)
 
     assert df.columns.tolist() == ["trade_date", "ths_index_code", "close"]
     assert df["ths_index_code"].tolist() == ["883300.TI"]

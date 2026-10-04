@@ -3,6 +3,7 @@
 Implementation ownership is split between primitive validation, historical
 providers, and versioned snapshot IO. Existing imports remain stable here.
 """
+
 from __future__ import annotations
 
 from .pit_primitives import (
@@ -24,13 +25,7 @@ from .pit_providers import (
     PITUniverseResolution,
     UniverseProvider,
 )
-from .pit_snapshot import (
-    PitSnapshot,
-    configured_pit_snapshot,
-    join_pit_frame,
-    load_pit_snapshot,
-)
-
+from .pit_snapshot import PitSnapshot, configured_pit_snapshot, join_pit_frame, load_pit_snapshot
 
 __all__ = [
     "CorporateActionProvider",

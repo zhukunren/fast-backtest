@@ -56,6 +56,11 @@
       "docs/handbook.md",
       "CONTRIBUTING.md"
     ],
+    "code_style": [
+      "docs/CHANGE_RECIPES.md",
+      "docs/handbook.md",
+      "web/frontend/README.md"
+    ],
     "unknown": [
       "docs/CHANGE_RECIPES.md",
       "docs/handbook.md"
@@ -72,7 +77,7 @@
         "strategy_library/validated/*.py",
         "web/strategy_library/**/strategy.py"
       ],
-      "local_gates": ["ruff", "strategy_backtest"],
+      "local_gates": ["ruff", "python_format", "strategy_backtest"],
       "notes": "Run the real target backtest for the current strategy iteration. Do not save an invalid run as a qualified result."
     },
     {
@@ -97,13 +102,15 @@
         "tools/llm_authoring_gate.py",
         "tools/strategy_backtest_smoke.py",
         "tools/strategy_static_check.py",
+        "tools/validate_strategy.py",
+        "tools/validate_strategy_spec.py",
         "tests/test_codex_strategy*.py",
         "tests/test_strategy_authoring*.py",
         "tests/test_strategy_static_check*.py",
         "tests/test_strategy_template*.py",
         "tests/test_strategy_validation_service.py"
       ],
-      "local_gates": ["ruff", "authoring"],
+      "local_gates": ["ruff", "python_format", "authoring"],
       "notes": "The authoring contract remains a local gate; a compile-only or single strategy backtest is not a replacement."
     },
     {
@@ -142,13 +149,14 @@
         "web/library_runtime.py",
         "web/library_runtime_batch.py"
       ],
-      "local_gates": ["ruff", "offline_smoke", "perf", "hotpath", "topn"],
+      "local_gates": ["ruff", "python_format", "offline_smoke", "perf", "hotpath", "topn"],
       "notes": "TopN is required only when the change can alter selection, portfolio, or net-value output. Changes under backtest/broker or backtest/allocation also require focused ledger/state-transition tests, financial digest coverage, and progressive Mypy."
     },
     {
       "id": "framework_runtime",
       "label": "V1 framework or data runtime",
       "patterns": [
+        "main.py",
         "app/**",
         "backtest/**",
         "core/**",
@@ -175,7 +183,7 @@
         "runtime_lifecycle/**",
         "trading/**"
       ],
-      "local_gates": ["ruff", "offline_smoke", "perf"],
+      "local_gates": ["ruff", "python_format", "offline_smoke", "perf"],
       "notes": "Use the targeted tests identified by the change owner in addition to the offline smoke."
     },
     {
@@ -184,7 +192,7 @@
       "patterns": [
         "web/frontend/**"
       ],
-      "local_gates": ["frontend_unit"],
+      "local_gates": ["frontend_format", "frontend_unit"],
       "notes": "A frontend build is a CI gate; run it locally when changing build configuration or release assets."
     },
     {
@@ -192,6 +200,7 @@
       "label": "Web backend, API, or catalog",
       "patterns": [
         "web/*.py",
+        "web/codex-sdk-requirements.txt",
         "web/domains/**",
         "web/factor_library/**",
         "web/insights/**",
@@ -203,7 +212,7 @@
         "web/docs/**",
         "web/frontend_entry.py"
       ],
-      "local_gates": ["ruff", "web_tests"],
+      "local_gates": ["ruff", "python_format", "web_tests"],
       "notes": "Frontend source has its own rule; backend changes use the Web regression suite."
     },
     {
@@ -212,13 +221,14 @@
       "patterns": [
         "config/**",
         "config.ini",
+        "web/codex-sdk-requirements.txt",
         "config/*.ini",
         "config/*.json",
         "config/*.toml",
         "config/*.yaml",
         "config/*.yml"
       ],
-      "local_gates": ["ruff", "config_contract", "offline_smoke"],
+      "local_gates": ["ruff", "python_format", "config_contract", "offline_smoke"],
       "notes": "Configuration changes are not documentation-only; verify the affected runtime semantics."
     },
     {
@@ -251,7 +261,7 @@
         "web/tests/**",
         "conftest.py"
       ],
-      "local_gates": ["ruff", "changed_tests"],
+      "local_gates": ["ruff", "python_format", "changed_tests"],
       "notes": "Run changed test files first; CI still runs the complete suite and coverage floors."
     },
     {
@@ -266,8 +276,21 @@
         "docs/paper_submission/ESWA_EXECUTABLE_PROTOCOL.md",
         "docs/paper_submission/eswa_experiment_protocol_pilot.json"
       ],
-      "local_gates": ["ruff", "docs_contract", "offline_smoke", "strategy_backtest", "authoring", "perf"],
+      "local_gates": ["ruff", "python_format", "docs_contract", "offline_smoke", "strategy_backtest", "authoring", "perf"],
       "notes": "Research runner changes require protocol tests, the real V1 offline chain, and authoring/performance diagnostics; pilot output is not financial evidence."
+    },
+    {
+      "id": "code_style",
+      "label": "formatter configuration and editor conventions",
+      "patterns": [
+        ".editorconfig",
+        ".gitattributes",
+        "pyproject.toml",
+        "web/frontend/.prettier*",
+        "web/frontend/package*.json"
+      ],
+      "local_gates": ["ruff", "python_format", "frontend_format", "governance_tests"],
+      "notes": "Verify both formatter configurations and gate routing. Existing correctness, coverage, type, and performance gates remain required."
     },
     {
       "id": "governance",
@@ -278,6 +301,17 @@
         "tools/full_quality_gate.py",
         "tools/run_curated_regression.py",
         "tools/quality_gate_*.py",
+        "tools/coverage_grouping.py",
+        "tools/build_validation_protocol.py",
+        "tools/compare_experiments.py",
+        "tools/inspect_run_artifacts.py",
+        "tools/list_experiments.py",
+        "tools/manage_artifact_generations.py",
+        "tools/manage_panel_snapshots.py",
+        "tools/performance_budget.py",
+        "tools/hotpath_protocol.py",
+        "tools/retired_panel_path_gate.py",
+        "tools/run_long_window_validation.py",
         "tools/change_surface_metrics.py",
         "tools/test_run_metrics.py",
         "tools/public_surface_metrics.py",
@@ -308,6 +342,7 @@
         "tools/strategy_migration_web_runtime_pair.py",
         "tools/strategy_migration_equivalence.py",
         "tools/validate_full_gate_report.py",
+        "tools/validate_external_validation_report.py",
         "tools/build_web27_protocol.py",
         "tools/build_web27_protocol_support.py",
         "tools/rewrite_acceptance.py",
@@ -352,7 +387,7 @@
         "pytest.ini",
         "mypy*.ini"
       ],
-      "local_gates": ["ruff", "governance_tests", "full_local"],
+      "local_gates": ["ruff", "python_format", "governance_tests", "full_local"],
       "notes": "Changes to the verification system require a local broad check and the full CI workflow."
     }
   ]

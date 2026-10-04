@@ -1,18 +1,12 @@
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from datetime import date, datetime
-import math
 from typing import Any
 
 
-def parse_bounded_int(
-    raw: object,
-    *,
-    label: str,
-    minimum: int = 1,
-    maximum: int = 200,
-) -> int:
+def parse_bounded_int(raw: object, *, label: str, minimum: int = 1, maximum: int = 200) -> int:
     try:
         value = int(raw)
     except (TypeError, ValueError) as exc:
@@ -31,11 +25,7 @@ def normalize_client_log_event(data: object) -> tuple[str, str, str, str, dict[s
     return message, level, event, page, fields if isinstance(fields, dict) else {}
 
 
-def parse_compare_names(
-    raw: object,
-    *,
-    valid_name: Callable[[object], bool],
-) -> list[str]:
+def parse_compare_names(raw: object, *, valid_name: Callable[[object], bool]) -> list[str]:
     names = [name.strip() for name in str(raw or "").split(",") if name.strip()]
     if len(names) < 2:
         raise ValueError("need 2-4 unique strategy names")
@@ -92,9 +82,4 @@ def normalize_compare_curve(payload: dict[str, Any]) -> dict[str, float] | None:
     return dict(sorted(points.items()))
 
 
-__all__ = [
-    "normalize_client_log_event",
-    "normalize_compare_curve",
-    "parse_bounded_int",
-    "parse_compare_names",
-]
+__all__ = ["normalize_client_log_event", "normalize_compare_curve", "parse_bounded_int", "parse_compare_names"]

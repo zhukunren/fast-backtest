@@ -2,11 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tests_support.factor_web_fixture import (
-    build_factor_artifacts,
-    build_factor_owner,
-    publish_factor,
-)
+from tests_support.factor_web_fixture import build_factor_artifacts, build_factor_owner, publish_factor
 from web.domains.factors.catalog import FactorLibrary
 from web.domains.factors.generation import FactorGenerationStore
 
@@ -44,19 +40,14 @@ def test_factor_compare_refuses_incomparable_run_contracts(tmp_path: Path) -> No
     FactorGenerationStore(factor_dir).publish("generation-b", source)
     comparison = FactorLibrary(root).compare(["factor_a", "factor_b"])
     assert comparison["comparable"] is False
-    assert comparison["diagnostics"] == [
-        {"code": "contract_mismatch", "fields": ["dataset_id"]}
-    ]
+    assert comparison["diagnostics"] == [{"code": "contract_mismatch", "fields": ["dataset_id"]}]
     assert "daily_ic" not in comparison
 
 
 def test_factor_health_rejects_description_source_mismatch_and_external_source_config(tmp_path: Path) -> None:
     root = tmp_path / "factor-library"
     factor_dir = build_factor_owner(root)
-    (factor_dir / "config.ini").write_text(
-        "[factor]\nsource_file = ../outside.py\n",
-        encoding="utf-8",
-    )
+    (factor_dir / "config.ini").write_text("[factor]\nsource_file = ../outside.py\n", encoding="utf-8")
     health = FactorLibrary(root).health("quality_factor")
     assert health["status"] == "invalid"
     assert any("non-owned factor source" in issue for issue in health["issues"])
@@ -67,8 +58,7 @@ def test_factor_config_change_invalidates_current_contract_and_catalog_result(tm
     factor_dir = publish_factor(root)
     original = (factor_dir / "config.ini").read_text(encoding="utf-8")
     (factor_dir / "config.ini").write_text(
-        original.replace("universe_prefixes =\n", "universe_prefixes = 600\n"),
-        encoding="utf-8",
+        original.replace("universe_prefixes =\n", "universe_prefixes = 600\n"), encoding="utf-8"
     )
     health = FactorLibrary(root).health("quality_factor")
     item = FactorLibrary(root).item("quality_factor")

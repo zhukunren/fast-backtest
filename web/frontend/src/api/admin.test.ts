@@ -117,35 +117,25 @@ describe('admin API', () => {
 
     fetchMock.mockResolvedValueOnce(jsonResponse({ ok: true, deleted: true }))
     await deleteStrategy('alpha/beta 中文', 'secret')
-    expect(fetchMock).toHaveBeenLastCalledWith(
-      '/api/admin/strategies/alpha%2Fbeta%20%E4%B8%AD%E6%96%87',
-      {
-        method: 'DELETE',
-        headers: {
-          Accept: 'application/json',
-          'X-Web-Admin-Token': 'secret',
-        },
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/admin/strategies/alpha%2Fbeta%20%E4%B8%AD%E6%96%87', {
+      method: 'DELETE',
+      headers: {
+        Accept: 'application/json',
+        'X-Web-Admin-Token': 'secret',
       },
-    )
+    })
 
     fetchMock.mockResolvedValueOnce(jsonResponse({ ok: true, strategy: { name: 'beta' } }))
-    await renameStrategy(
-      'alpha/beta 中文',
-      { name: 'renamed_alpha', title: '重命名策略' },
-      'secret',
-    )
-    expect(fetchMock).toHaveBeenLastCalledWith(
-      '/api/admin/strategies/alpha%2Fbeta%20%E4%B8%AD%E6%96%87',
-      {
-        method: 'PATCH',
-        body: JSON.stringify({ name: 'renamed_alpha', title: '重命名策略' }),
-        headers: {
-          Accept: 'application/json',
-          'Content-Type': 'application/json',
-          'X-Web-Admin-Token': 'secret',
-        },
+    await renameStrategy('alpha/beta 中文', { name: 'renamed_alpha', title: '重命名策略' }, 'secret')
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/admin/strategies/alpha%2Fbeta%20%E4%B8%AD%E6%96%87', {
+      method: 'PATCH',
+      body: JSON.stringify({ name: 'renamed_alpha', title: '重命名策略' }),
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        'X-Web-Admin-Token': 'secret',
       },
-    )
+    })
   })
 
   it.each([

@@ -1,17 +1,12 @@
 """Small policy helpers for broker assessment summaries."""
+
 from __future__ import annotations
 
 import pandas as pd
 
 
 def assess_nv_ratio(
-    value: float,
-    *,
-    enabled: bool,
-    warn: float,
-    danger: float,
-    clear: float,
-    ratios: tuple[float, float, float, float],
+    value: float, *, enabled: bool, warn: float, danger: float, clear: float, ratios: tuple[float, float, float, float]
 ) -> float:
     if not enabled:
         return 1.0

@@ -1,4 +1,5 @@
 """Cached curve, trade, and holding readers for the web library."""
+
 from __future__ import annotations
 
 import json
@@ -8,30 +9,14 @@ from typing import Any
 from config import get_config
 from web.cache_generation import WebCacheSnapshot
 from web.cache_payload_contracts import normalize_net_value_payload
-from web.library_cache import (
-    _cache_current_for_config,
-    _resolve_library_cache_snapshot,
-    _snapshot_artifact_path,
-)
-from web.library_metadata import (
-    _BENCHMARK_DISPLAY_CODE,
-    _BENCHMARK_NAME,
-    _BENCHMARK_SOURCE_CODES,
-)
+from web.library_cache import _cache_current_for_config, _resolve_library_cache_snapshot, _snapshot_artifact_path
+from web.library_metadata import _BENCHMARK_DISPLAY_CODE, _BENCHMARK_NAME, _BENCHMARK_SOURCE_CODES
 
 
-def _read_benchmark_daily(
-    symbol_code: str,
-    trade_dates: list[str],
-    *,
-    start_date: str,
-    end_date: str,
-):
+def _read_benchmark_daily(symbol_code: str, trade_dates: list[str], *, start_date: str, end_date: str):
     import pandas as pd
 
-    request_df = pd.DataFrame({
-        "trade_date": pd.to_datetime(trade_dates, errors="coerce"),
-    })
+    request_df = pd.DataFrame({"trade_date": pd.to_datetime(trade_dates, errors="coerce")})
 
     from data.timing_readers import read_index_for_timing
 
@@ -55,20 +40,10 @@ def _round_curve_values(values: Any) -> list[float]:
     return rounded
 
 
-def _load_benchmark_frame(
-    request_dates: list[str],
-    *,
-    start_date: str,
-    end_date: str,
-) -> tuple[Any, str]:
+def _load_benchmark_frame(request_dates: list[str], *, start_date: str, end_date: str) -> tuple[Any, str]:
     for source_code in _BENCHMARK_SOURCE_CODES:
         try:
-            candidate = _read_benchmark_daily(
-                source_code,
-                request_dates,
-                start_date=start_date,
-                end_date=end_date,
-            )
+            candidate = _read_benchmark_daily(source_code, request_dates, start_date=start_date, end_date=end_date)
         except Exception:
             continue
         if candidate is None or candidate.empty:
@@ -79,9 +54,7 @@ def _load_benchmark_frame(
     return None, ""
 
 
-def _build_benchmark_curves(
-    payload: dict[str, Any],
-) -> dict[str, Any]:
+def _build_benchmark_curves(payload: dict[str, Any]) -> dict[str, Any]:
     validated = normalize_net_value_payload(payload)
     if validated is None:
         return {}
@@ -108,20 +81,13 @@ def _build_benchmark_curves(
     end_date = sorted_dates.iloc[-1].strftime("%Y%m%d")
     request_dates = sorted_dates.dt.strftime("%Y-%m-%d").tolist()
 
-    benchmark_df, benchmark_source_code = _load_benchmark_frame(
-        request_dates,
-        start_date=start_date,
-        end_date=end_date,
-    )
+    benchmark_df, benchmark_source_code = _load_benchmark_frame(request_dates, start_date=start_date, end_date=end_date)
 
     if benchmark_df is None:
         return {}
 
     try:
-        benchmark_df["trade_date"] = pd.to_datetime(
-            benchmark_df["trade_date"],
-            errors="coerce",
-        ).dt.normalize()
+        benchmark_df["trade_date"] = pd.to_datetime(benchmark_df["trade_date"], errors="coerce").dt.normalize()
         benchmark_df["close"] = pd.to_numeric(benchmark_df["close"], errors="coerce")
     except Exception:
         return {}
@@ -158,10 +124,7 @@ def _build_benchmark_curves(
 
 
 def get_library_net_value(
-    name: str,
-    *,
-    snapshot: WebCacheSnapshot | None = None,
-    include_benchmark: bool = True,
+    name: str, *, snapshot: WebCacheSnapshot | None = None, include_benchmark: bool = True
 ) -> dict[str, Any] | None:
     snapshot = snapshot or _resolve_library_cache_snapshot(name)
     if snapshot is None or not _cache_current_for_config(name, snapshot=snapshot):
@@ -178,22 +141,14 @@ def get_library_net_value(
     payload = normalize_net_value_payload(payload)
     if payload is None:
         return None
-    enriched = (
-        _build_benchmark_curves(payload)
-        if include_benchmark
-        else {}
-    )
+    enriched = _build_benchmark_curves(payload) if include_benchmark else {}
     if enriched:
         payload = dict(payload)
         payload.update(enriched)
     return payload
 
 
-def get_library_trades(
-    name: str,
-    *,
-    snapshot: WebCacheSnapshot | None = None,
-) -> dict[str, Any] | None:
+def get_library_trades(name: str, *, snapshot: WebCacheSnapshot | None = None) -> dict[str, Any] | None:
     snapshot = snapshot or _resolve_library_cache_snapshot(name)
     if snapshot is None or not _cache_current_for_config(name, snapshot=snapshot):
         return None
@@ -209,11 +164,7 @@ def get_library_trades(
     return {**payload, "generation_id": snapshot.generation_id}
 
 
-def get_library_daily_holdings(
-    name: str,
-    *,
-    snapshot: WebCacheSnapshot | None = None,
-) -> dict[str, Any] | None:
+def get_library_daily_holdings(name: str, *, snapshot: WebCacheSnapshot | None = None) -> dict[str, Any] | None:
     snapshot = snapshot or _resolve_library_cache_snapshot(name)
     if snapshot is None or not _cache_current_for_config(name, snapshot=snapshot):
         return None
@@ -235,11 +186,7 @@ def get_library_daily_holdings(
     return {**payload, "generation_id": snapshot.generation_id}
 
 
-def get_library_position_changes(
-    name: str,
-    *,
-    snapshot: WebCacheSnapshot | None = None,
-) -> list[dict[str, Any]] | None:
+def get_library_position_changes(name: str, *, snapshot: WebCacheSnapshot | None = None) -> list[dict[str, Any]] | None:
     """获取策略的仓位变化事件记录。"""
     snapshot = snapshot or _resolve_library_cache_snapshot(name)
     if snapshot is None or not _cache_current_for_config(name, snapshot=snapshot):
@@ -259,11 +206,7 @@ def get_library_position_changes(
     return [item for item in records if isinstance(item, dict)]
 
 
-def get_library_market_state(
-    name: str,
-    *,
-    snapshot: WebCacheSnapshot | None = None,
-) -> dict[str, Any] | None:
+def get_library_market_state(name: str, *, snapshot: WebCacheSnapshot | None = None) -> dict[str, Any] | None:
     snapshot = snapshot or _resolve_library_cache_snapshot(name)
     if snapshot is None or not _cache_current_for_config(name, snapshot=snapshot):
         return None

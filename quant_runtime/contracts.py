@@ -1,8 +1,9 @@
 """Stable identities shared by factor and strategy research runs."""
+
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import re
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Literal, Mapping
 
@@ -16,10 +17,9 @@ def _freeze_mapping(value: Mapping[str, Any] | None) -> Mapping[str, Any]:
         return MappingProxyType({})
     if not isinstance(value, Mapping):
         raise TypeError("contract mapping fields must be mappings")
-    return MappingProxyType({
-        str(key): _freeze_value(item)
-        for key, item in sorted(value.items(), key=lambda item: str(item[0]).casefold())
-    })
+    return MappingProxyType(
+        {str(key): _freeze_value(item) for key, item in sorted(value.items(), key=lambda item: str(item[0]).casefold())}
+    )
 
 
 def _freeze_value(value: Any) -> Any:
@@ -148,7 +148,9 @@ class RunContract:
         if direction not in {-1, 1}:
             raise ValueError("factor_direction must be -1 or 1")
         object.__setattr__(self, "factor_direction", direction)
-        prefixes = tuple(sorted({str(item).strip() for item in self.universe_prefixes if str(item).strip()}, key=str.casefold))
+        prefixes = tuple(
+            sorted({str(item).strip() for item in self.universe_prefixes if str(item).strip()}, key=str.casefold)
+        )
         object.__setattr__(self, "universe_prefixes", prefixes)
         horizons = tuple(sorted({int(item) for item in self.horizons}))
         if not horizons or any(item <= 0 for item in horizons):
@@ -160,13 +162,7 @@ class RunContract:
             raise ValueError("minimum_breadth must be at least 2")
         object.__setattr__(self, "quantiles", int(self.quantiles))
         object.__setattr__(self, "minimum_breadth", int(self.minimum_breadth))
-        for name in (
-            "preprocessing",
-            "neutralization",
-            "grouping",
-            "metric_definitions",
-            "thresholds",
-        ):
+        for name in ("preprocessing", "neutralization", "grouping", "metric_definitions", "thresholds"):
             object.__setattr__(self, name, _freeze_mapping(getattr(self, name)))
         if self.qualification_horizon is not None:
             horizon = int(self.qualification_horizon)

@@ -13,7 +13,6 @@ if str(ROOT) not in sys.path:
 from config.loader_utils import pick_bool, pick_float, pick_int, pick_raw, pick_text, split_csv_items
 from config.parsing import parse_bool, parse_float, parse_int, pick_env, resolve_path
 
-
 pytestmark = pytest.mark.unit
 
 

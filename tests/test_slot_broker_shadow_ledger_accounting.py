@@ -11,15 +11,12 @@ from backtest.slot_broker_risk_planning import (
     project_post_sell_account,
 )
 from core.exceptions import DataValidationError
-from tests_support.slot_broker import (
-    cost_config as _cost_config,
-    primitive_day as _primitive_day,
-    primitive_state as _primitive_state,
-    raw_frame as _raw_frame,
-    risk_frame as _risk_frame,
-    strategy_buy_fill as _strategy_buy_fill,
-)
-
+from tests_support.slot_broker import cost_config as _cost_config
+from tests_support.slot_broker import primitive_day as _primitive_day
+from tests_support.slot_broker import primitive_state as _primitive_state
+from tests_support.slot_broker import raw_frame as _raw_frame
+from tests_support.slot_broker import risk_frame as _risk_frame
+from tests_support.slot_broker import strategy_buy_fill as _strategy_buy_fill
 
 pytestmark = pytest.mark.unit
 
@@ -27,11 +24,7 @@ pytestmark = pytest.mark.unit
 def test_slot_shadow_ledger_honors_disabled_transaction_costs() -> None:
     dates = ["2024-01-02", "2024-01-03"]
     disabled_cost_cfg = _cost_config(
-        enable=False,
-        commission_rate=0.01,
-        min_commission=5.0,
-        stamp_duty_rate=0.01,
-        slippage_bps=100.0,
+        enable=False, commission_rate=0.01, min_commission=5.0, stamp_duty_rate=0.01, slippage_bps=100.0
     )
     strategy_fills = pd.DataFrame(
         [
@@ -58,16 +51,11 @@ def test_slot_shadow_ledger_honors_disabled_transaction_costs() -> None:
         ]
     )
     result = build_slot_broker_risk_fill_result(
-        raw_processed_dfs={
-            "slot_1": _raw_frame(dates, shares=[100, 0], closes=[10.0, 10.0]),
-        },
+        raw_processed_dfs={"slot_1": _raw_frame(dates, shares=[100, 0], closes=[10.0, 10.0])},
         risk_processed_dfs={
             "slot_1": _risk_frame(
-                dates,
-                raw_ratios=[1.0, 0.0],
-                effective_ratios=[0.5, 0.0],
-                risk_states=["REDUCE_50", "REDUCE_50"],
-            ),
+                dates, raw_ratios=[1.0, 0.0], effective_ratios=[0.5, 0.0], risk_states=["REDUCE_50", "REDUCE_50"]
+            )
         },
         strategy_fills_dfs={"slot_1": strategy_fills},
         initial_slot_capital=1000.0,
@@ -113,13 +101,7 @@ def test_slot_shadow_ledger_uses_cash_mark_for_open_buy_without_close() -> None:
 
     result = build_slot_broker_risk_fill_result(
         raw_processed_dfs={"slot_1": raw},
-        risk_processed_dfs={
-            "slot_1": _risk_frame(
-                dates,
-                raw_ratios=[0.0, 1.0],
-                effective_ratios=[0.0, 1.0],
-            )
-        },
+        risk_processed_dfs={"slot_1": _risk_frame(dates, raw_ratios=[0.0, 1.0], effective_ratios=[0.0, 1.0])},
         strategy_fills_dfs={"slot_1": strategy_fills},
         initial_slot_capital=100.0,
         lot_size=1,
@@ -137,29 +119,13 @@ def test_slot_shadow_ledger_uses_cash_mark_for_open_buy_without_close() -> None:
 
 
 @pytest.mark.parametrize("cash_delta", [float("nan"), float("inf"), -float("inf")])
-def test_slot_shadow_ledger_rejects_non_finite_strategy_cash_delta(
-    cash_delta: float,
-) -> None:
+def test_slot_shadow_ledger_rejects_non_finite_strategy_cash_delta(cash_delta: float) -> None:
     dates = ["2024-01-02"]
     with pytest.raises(DataValidationError, match="cash_delta"):
         build_slot_broker_risk_fill_result(
-            raw_processed_dfs={
-                "slot_1": _raw_frame(dates, shares=[100], closes=[10.0]),
-            },
-            risk_processed_dfs={
-                "slot_1": _risk_frame(
-                    dates,
-                    raw_ratios=[1.0],
-                    effective_ratios=[1.0],
-                ),
-            },
-            strategy_fills_dfs={
-                "slot_1": _strategy_buy_fill(
-                    trade_date=dates[0],
-                    qty=100,
-                    cash_delta=cash_delta,
-                ),
-            },
+            raw_processed_dfs={"slot_1": _raw_frame(dates, shares=[100], closes=[10.0])},
+            risk_processed_dfs={"slot_1": _risk_frame(dates, raw_ratios=[1.0], effective_ratios=[1.0])},
+            strategy_fills_dfs={"slot_1": _strategy_buy_fill(trade_date=dates[0], qty=100, cash_delta=cash_delta)},
             initial_slot_capital=1000.0,
             lot_size=1,
             allow_partial_fill=True,
@@ -178,9 +144,7 @@ def test_empty_day_then_rotation_replays_strategy_fills_without_residual_positio
         }
     )
     risk = _risk_frame(
-        [str(value.date()) for value in dates],
-        raw_ratios=[1.0, 0.0, 1.0],
-        effective_ratios=[1.0, 0.0, 1.0],
+        [str(value.date()) for value in dates], raw_ratios=[1.0, 0.0, 1.0], effective_ratios=[1.0, 0.0, 1.0]
     )
     strategy_fills = pd.DataFrame(
         [
@@ -281,7 +245,7 @@ def test_slot_shadow_target_uses_equity_and_rotation_cannot_create_leverage() ->
                 raw_ratios=[1.0, 1.0, 1.0],
                 effective_ratios=[0.5, 0.5, 1.0],
                 risk_states=["REDUCE_50", "REDUCE_50", "NORMAL"],
-            ),
+            )
         },
         strategy_fills_dfs={"slot_1": strategy_fills},
         initial_slot_capital=1000.0,
@@ -305,17 +269,36 @@ def test_slot_shadow_target_uses_equity_and_rotation_cannot_create_leverage() ->
 
 def test_slot_rotation_accounts_for_minimum_commission_before_targeting() -> None:
     dates = ["2024-01-02", "2024-01-03"]
-    cost_cfg = _cost_config(
-        enable=True,
-        min_commission=5.0,
-        include_buy_commission=False,
-        include_sell_commission=True,
-    )
+    cost_cfg = _cost_config(enable=True, min_commission=5.0, include_buy_commission=False, include_sell_commission=True)
     strategy_fills = pd.DataFrame(
         [
-            {"_slot_event_seq": 1, "trade_date": dates[0], "stock_code": "AAA.SZ", "side": "buy", "qty": 100, "price": 10.0, "cash_delta": -1000.0},
-            {"_slot_event_seq": 2, "trade_date": dates[1], "stock_code": "AAA.SZ", "side": "sell", "qty": 100, "price": 10.0, "cash_delta": 995.0},
-            {"_slot_event_seq": 3, "trade_date": dates[1], "stock_code": "BBB.SZ", "side": "buy", "qty": 100, "price": 9.95, "cash_delta": -995.0},
+            {
+                "_slot_event_seq": 1,
+                "trade_date": dates[0],
+                "stock_code": "AAA.SZ",
+                "side": "buy",
+                "qty": 100,
+                "price": 10.0,
+                "cash_delta": -1000.0,
+            },
+            {
+                "_slot_event_seq": 2,
+                "trade_date": dates[1],
+                "stock_code": "AAA.SZ",
+                "side": "sell",
+                "qty": 100,
+                "price": 10.0,
+                "cash_delta": 995.0,
+            },
+            {
+                "_slot_event_seq": 3,
+                "trade_date": dates[1],
+                "stock_code": "BBB.SZ",
+                "side": "buy",
+                "qty": 100,
+                "price": 9.95,
+                "cash_delta": -995.0,
+            },
         ]
     )
     raw_frame = _raw_frame(dates, shares=[100, 100], closes=[10.0, 9.95])
@@ -324,10 +307,7 @@ def test_slot_rotation_accounts_for_minimum_commission_before_targeting() -> Non
         raw_processed_dfs={"slot_1": raw_frame},
         risk_processed_dfs={
             "slot_1": _risk_frame(
-                dates,
-                raw_ratios=[1.0, 1.0],
-                effective_ratios=[0.5, 1.0],
-                risk_states=["REDUCE_50", "NORMAL"],
+                dates, raw_ratios=[1.0, 1.0], effective_ratios=[0.5, 1.0], risk_states=["REDUCE_50", "NORMAL"]
             )
         },
         strategy_fills_dfs={"slot_1": strategy_fills},
@@ -350,24 +330,13 @@ def test_slot_rotation_accounts_for_minimum_commission_before_targeting() -> Non
 def test_slot_position_ratio_tolerance_uses_smallest_lot_value() -> None:
     day = _primitive_day()
     state = _primitive_state(qty={"AAA.SZ": 10})
-    assert position_ratio_tolerance(
-        state,
-        day,
-        {"AAA.SZ": 10},
-        lot_size=1,
-        equity=1000.0,
-    ) == pytest.approx(0.01)
+    assert position_ratio_tolerance(state, day, {"AAA.SZ": 10}, lot_size=1, equity=1000.0) == pytest.approx(0.01)
 
 
 def test_slot_project_post_sell_account_includes_sell_proceeds() -> None:
     day = _primitive_day()
     state = _primitive_state(cash=0.0, qty={"AAA.SZ": 100})
-    cash, position_value, equity = project_post_sell_account(
-        state,
-        day,
-        {},
-        cost_cfg=None,
-    )
+    cash, position_value, equity = project_post_sell_account(state, day, {}, cost_cfg=None)
     assert cash == pytest.approx(1000.0)
     assert position_value == pytest.approx(0.0)
     assert equity == pytest.approx(1000.0)
@@ -376,13 +345,7 @@ def test_slot_project_post_sell_account_includes_sell_proceeds() -> None:
 def test_slot_adjust_targets_keeps_existing_target_when_constraints_are_met() -> None:
     day = _primitive_day(ratio=1.0)
     state = _primitive_state(cash=0.0, qty={"AAA.SZ": 100})
-    adjusted = adjust_targets_for_sell_costs(
-        state,
-        day,
-        {"AAA.SZ": 100},
-        lot_size=1,
-        cost_cfg=None,
-    )
+    adjusted = adjust_targets_for_sell_costs(state, day, {"AAA.SZ": 100}, lot_size=1, cost_cfg=None)
     assert adjusted == {"AAA.SZ": 100}
 
 

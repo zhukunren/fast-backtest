@@ -8,7 +8,6 @@ import pandas as pd
 
 from backtest.panel_native import ColumnStore, PanelView, PricePanel
 
-
 _STRATEGY_PATH = (
     Path(__file__).resolve().parents[1]
     / "strategy_library"

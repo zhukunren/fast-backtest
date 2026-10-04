@@ -3,8 +3,8 @@ from __future__ import annotations
 import pandas as pd
 
 from core.invariants import ensure_trade_date_normalized
-from .ledger_contracts import validate_ledger_invariants
 
+from .ledger_contracts import validate_ledger_invariants
 
 _FILL_COLUMNS = [
     "order_id",
@@ -88,10 +88,7 @@ def _normalize_slot_order_frame(slot_id: str, df: pd.DataFrame | None) -> pd.Dat
         out["filled_qty"] = (
             pd.to_numeric(out.get("qty"), errors="coerce")
             .fillna(0)
-            .where(
-                out["status"].astype(str).str.strip().str.lower().eq("filled"),
-                0,
-            )
+            .where(out["status"].astype(str).str.strip().str.lower().eq("filled"), 0)
             .astype(int)
         )
     if "requested_qty" not in out.columns:
@@ -125,9 +122,7 @@ def build_slot_broker_risk_orders(risk_fills_df: pd.DataFrame | None) -> pd.Data
 
 
 def build_slot_broker_orders_and_fills(
-    *,
-    slot_orders: dict[str, pd.DataFrame] | None,
-    slot_fills: dict[str, pd.DataFrame] | None,
+    *, slot_orders: dict[str, pd.DataFrame] | None, slot_fills: dict[str, pd.DataFrame] | None
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     order_map = slot_orders if isinstance(slot_orders, dict) else {}
     fill_map = slot_fills if isinstance(slot_fills, dict) else {}
@@ -149,7 +144,9 @@ def build_slot_broker_orders_and_fills(
 
     if fill_frames:
         fills_df = pd.concat(fill_frames, ignore_index=True)
-        fills_df = fills_df.sort_values(["trade_date", "slot_id", "_slot_event_seq"], kind="mergesort").reset_index(drop=True)
+        fills_df = fills_df.sort_values(["trade_date", "slot_id", "_slot_event_seq"], kind="mergesort").reset_index(
+            drop=True
+        )
         fills_df["order_id"] = [f"order_{idx}" for idx in range(1, len(fills_df) + 1)]
         fills_df = fills_df.loc[:, [col for col in _FILL_COLUMNS if col in fills_df.columns]]
     else:
@@ -157,22 +154,20 @@ def build_slot_broker_orders_and_fills(
 
     if order_frames:
         orders_df = pd.concat(order_frames, ignore_index=True)
-        orders_df = orders_df.sort_values(["trade_date", "slot_id", "_slot_event_seq"], kind="mergesort").reset_index(drop=True)
+        orders_df = orders_df.sort_values(["trade_date", "slot_id", "_slot_event_seq"], kind="mergesort").reset_index(
+            drop=True
+        )
         orders_df["order_id"] = [f"order_{idx}" for idx in range(1, len(orders_df) + 1)]
         if not fills_df.empty and "status" in orders_df.columns:
             filled_order_ids = orders_df.loc[
-                orders_df["status"].astype(str).str.strip().str.lower().eq("filled"),
-                "order_id",
+                orders_df["status"].astype(str).str.strip().str.lower().eq("filled"), "order_id"
             ].tolist()
             if len(filled_order_ids) == len(fills_df):
                 fills_df["order_id"] = filled_order_ids
         orders_df = orders_df.loc[:, [col for col in _ORDER_COLUMNS if col in orders_df.columns]]
         for slot_id, slot_orders in orders_df.groupby("slot_id", sort=False):
             slot_fills = fills_df.loc[fills_df["slot_id"].eq(slot_id)]
-            validate_ledger_invariants(
-                slot_orders.to_dict(orient="records"),
-                slot_fills.to_dict(orient="records"),
-            )
+            validate_ledger_invariants(slot_orders.to_dict(orient="records"), slot_fills.to_dict(orient="records"))
         return orders_df, fills_df
 
     if fill_frames:
@@ -204,10 +199,7 @@ def build_slot_broker_orders_and_fills(
         orders_df = orders_df.loc[:, _ORDER_COLUMNS]
         for slot_id, slot_orders in orders_df.groupby("slot_id", sort=False):
             slot_fills = fills_df.loc[fills_df["slot_id"].eq(slot_id)]
-            validate_ledger_invariants(
-                slot_orders.to_dict(orient="records"),
-                slot_fills.to_dict(orient="records"),
-            )
+            validate_ledger_invariants(slot_orders.to_dict(orient="records"), slot_fills.to_dict(orient="records"))
         return orders_df, fills_df
 
     return _empty_order_df(), fills_df

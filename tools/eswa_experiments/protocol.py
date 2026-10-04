@@ -1,4 +1,5 @@
 """Validation and identity for a frozen ESWA experiment protocol."""
+
 from __future__ import annotations
 
 import hashlib
@@ -8,8 +9,8 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from .protocol_common import (
-    ProtocolError,
     REQUIRED_BUDGETS,
+    ProtocolError,
     _require_mapping,
     _require_sha256,
     canonical_json,

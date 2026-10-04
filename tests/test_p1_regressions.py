@@ -32,10 +32,7 @@ def test_benchmark_close_to_close() -> None:
     df = _price_df()
     df["direction"] = ["", "", ""]
     policy = ExecutionPolicy(
-        buy_timing="next_open",
-        sell_timing="signal_close",
-        shift_t1_sell=False,
-        allow_intraday=False,
+        buy_timing="next_open", sell_timing="signal_close", shift_t1_sell=False, allow_intraday=False
     )
     metrics, _, _ = backtest_results(df, execution_policy=policy)
     expected = df["close"].iloc[-1] / df["close"].iloc[0] - 1
@@ -49,10 +46,7 @@ def test_t1_stats_not_doubled_in_backtest_results() -> None:
         df = _price_df()
         df["direction"] = ["buy", "sell", ""]
         policy = ExecutionPolicy(
-            buy_timing="next_open",
-            sell_timing="signal_close",
-            shift_t1_sell=True,
-            allow_intraday=False,
+            buy_timing="next_open", sell_timing="signal_close", shift_t1_sell=True, allow_intraday=False
         )
         backtest_results(df, execution_policy=policy)
         stats = get_t1_stats(clear=True)

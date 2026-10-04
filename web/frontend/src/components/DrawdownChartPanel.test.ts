@@ -61,10 +61,7 @@ describe('DrawdownChartPanel', () => {
     expect(wrapper.get('[role="img"]').attributes('aria-label')).toContain('2025-01-01至other')
 
     const option = renderedOption(chart)
-    expect(option.series.map(series => series.id)).toEqual([
-      'drawdown-series',
-      'deepest-drawdown-series',
-    ])
+    expect(option.series.map((series) => series.id)).toEqual(['drawdown-series', 'deepest-drawdown-series'])
     expect(option.series[0].data[0]).toBe(0)
     expect(option.series[0].data[1]).toBeCloseTo(-20)
     expect(option.series[0].data[2]).toBe(0)

@@ -16,10 +16,7 @@ if str(ROOT) not in sys.path:
 
 from tests_support.library_owners import library
 from tests_support.run_result_factory import curve_result, ledger_execution
-from web.cache_generation import (
-    resolve_current_web_cache,
-    resolve_latest_web_cache_attempt,
-)
+from web.cache_generation import resolve_current_web_cache, resolve_latest_web_cache_attempt
 
 
 def _write_strategy(strategy_dir: Path, config: str = "[strategy]\nmodule = strategy.py\n") -> None:
@@ -35,8 +32,7 @@ def test_first_failure_is_current_and_catalog_reports_failure(tmp_path, monkeypa
     cache_dir.mkdir(parents=True, exist_ok=True)
     _write_strategy(strategy_dir)
     (cache_dir / "net_value.json").write_text(
-        json.dumps({"dates": ["2024-01-02"], "net_value": [1.23]}, ensure_ascii=False),
-        encoding="utf-8",
+        json.dumps({"dates": ["2024-01-02"], "net_value": [1.23]}, ensure_ascii=False), encoding="utf-8"
     )
 
     monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
@@ -68,9 +64,7 @@ def test_first_failure_is_current_and_catalog_reports_failure(tmp_path, monkeypa
     assert latest_pointer["status"] == "failed"
     assert latest_pointer["error"] == "database unavailable"
     assert latest_pointer["activated"] is True
-    failure_meta = json.loads(
-        latest_snapshot.artifact_path("meta.json").read_text(encoding="utf-8")
-    )
+    failure_meta = json.loads(latest_snapshot.artifact_path("meta.json").read_text(encoding="utf-8"))
     assert failure_meta["strategy_module"] == "strategy.py"
     assert failure_meta["extra"]["status"] == "failed"
     assert failure_meta["extra"]["error"] == "database unavailable"
@@ -97,19 +91,13 @@ def test_failed_rerun_replaces_last_known_good_current(tmp_path, monkeypatch):
     library_root = tmp_path / "strategy_library"
     strategy_dir = library_root / "demo"
     _write_strategy(
-        strategy_dir,
-        "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20240101\nend_time = 20240103\n",
+        strategy_dir, "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20240101\nend_time = 20240103\n"
     )
     equity_curve = pd.DataFrame(
-        {
-            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
-            "sum_net_value": [1.0, 1.1],
-        }
+        {"trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]), "sum_net_value": [1.0, 1.1]}
     )
     fake_result = curve_result(
-        run_id="successful-run",
-        equity_curve=equity_curve,
-        execution=ledger_execution(equity_curve=equity_curve),
+        run_id="successful-run", equity_curve=equity_curve, execution=ledger_execution(equity_curve=equity_curve)
     )
     calls = 0
 

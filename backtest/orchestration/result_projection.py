@@ -1,4 +1,5 @@
 """Typed result and artifact projections used by the run-mode router."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -10,11 +11,7 @@ import pandas as pd
 from backtest.context import BacktestContext
 from backtest.decisions import SignalDecisionArtifacts
 from backtest.pipeline_result import SignalPipelineResult, TradeSegmentsBuildResult
-from backtest.result import (
-    LedgerExecutionArtifacts,
-    RebalanceExecutionArtifacts,
-    VectorizedExecutionArtifacts,
-)
+from backtest.result import LedgerExecutionArtifacts, RebalanceExecutionArtifacts, VectorizedExecutionArtifacts
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,10 +23,7 @@ class SignalArtifactsProjection:
 
 
 def execution_equity_curve(execution: object) -> pd.DataFrame | None:
-    if isinstance(
-        execution,
-        (VectorizedExecutionArtifacts, LedgerExecutionArtifacts, RebalanceExecutionArtifacts),
-    ):
+    if isinstance(execution, (VectorizedExecutionArtifacts, LedgerExecutionArtifacts, RebalanceExecutionArtifacts)):
         return execution.equity_curve
     return None
 
@@ -44,12 +38,7 @@ def _quote_store(pipeline: SignalPipelineResult):
     return pipeline.price_panel.quote_store(pipeline.column_store.columns)
 
 
-def _project_stock_results(
-    *,
-    cfg: Any,
-    ctx: BacktestContext,
-    pipeline: SignalPipelineResult,
-) -> list[object]:
+def _project_stock_results(*, cfg: Any, ctx: BacktestContext, pipeline: SignalPipelineResult) -> list[object]:
     from backtest.metrics.engine_metrics import backtest_results
     from backtest.panel_native import build_basic_stock_summaries, project_selection_from_quotes
 
@@ -89,10 +78,7 @@ def project_signal_artifacts(
 ) -> SignalArtifactsProjection:
     """Project panel-native decisions into the stable artifact contract."""
     if not write_outputs:
-        return SignalArtifactsProjection(
-            artifacts=SignalDecisionArtifacts(),
-            stock_results=[],
-        )
+        return SignalArtifactsProjection(artifacts=SignalDecisionArtifacts(), stock_results=[])
 
     from backtest.panel_native import project_daily_summary, project_selection_frame
 
@@ -103,25 +89,16 @@ def project_signal_artifacts(
         artifacts=SignalDecisionArtifacts(
             backtest_summary_df=pd.DataFrame(stock_results) if stock_results else None,
             selected_df=project_selection_frame(
-                pipeline.price_panel,
-                pipeline.column_store,
-                selection,
-                selection.selected_rows,
+                pipeline.price_panel, pipeline.column_store, selection, selection.selected_rows
             ),
             candidate_df=(
                 project_selection_frame(
-                    pipeline.price_panel,
-                    pipeline.column_store,
-                    selection,
-                    selection.candidate_rows,
+                    pipeline.price_panel, pipeline.column_store, selection, selection.candidate_rows
                 )
                 if candidate_factor > 1.0
                 else None
             ),
-            daily_summary_df=project_daily_summary(
-                pipeline.price_panel,
-                selection,
-            ),
+            daily_summary_df=project_daily_summary(pipeline.price_panel, selection),
             topn_segments=topn_segments,
         ),
         stock_results=stock_results,
@@ -129,18 +106,9 @@ def project_signal_artifacts(
 
 
 def build_topn_artifact_segments(
-    *,
-    cfg: Any,
-    ctx: BacktestContext,
-    pipeline: SignalPipelineResult,
-    write_outputs: bool,
-    timer: Any,
+    *, cfg: Any, ctx: BacktestContext, pipeline: SignalPipelineResult, write_outputs: bool, timer: Any
 ) -> TradeSegmentsBuildResult | None:
-    if not (
-        write_outputs
-        and bool(cfg.run.build_topn_trade_segments_report)
-        and len(pipeline.selection.selected_rows)
-    ):
+    if not (write_outputs and bool(cfg.run.build_topn_trade_segments_report) and len(pipeline.selection.selected_rows)):
         return None
     from backtest.allocation.trade_extraction import build_all_trade_segments
 
@@ -154,13 +122,7 @@ def build_topn_artifact_segments(
         )
 
 
-def maybe_plot_equity_curve(
-    *,
-    cfg: Any,
-    equity_curve: pd.DataFrame | None,
-    write_outputs: bool,
-    timer: Any,
-) -> None:
+def maybe_plot_equity_curve(*, cfg: Any, equity_curve: pd.DataFrame | None, write_outputs: bool, timer: Any) -> None:
     if not (
         write_outputs
         and bool(cfg.run.plot_net_value)

@@ -4,6 +4,7 @@ Core enums for type-safe primitive values.
 Replaces string literals for run_mode, engine_id, and status values
 throughout the codebase to reduce primitive obsession and improve type safety.
 """
+
 from __future__ import annotations
 
 from enum import Enum

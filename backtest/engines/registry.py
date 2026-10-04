@@ -1,8 +1,9 @@
 """Immutable registry for the built-in V1 portfolio engines."""
+
 from __future__ import annotations
 
-from dataclasses import dataclass
 import re
+from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Callable, Iterable, Literal, Mapping, cast
 
@@ -10,7 +11,6 @@ from core.enums import EngineId, normalize_portfolio_engine
 from core.exceptions import DataValidationError
 
 from .contracts import PortfolioEngine
-
 
 DecisionKind = Literal["signal", "target_weight"]
 DecisionSource = Literal["config", "strategy"]
@@ -56,9 +56,7 @@ class EngineRegistration:
             raise ValueError(f"engine {self.engine_id!r} has inconsistent capabilities")
         if self.decision_kind == "target_weight":
             expected_modes = (
-                frozenset({"curve", "assess"})
-                if self.decision_source == "strategy"
-                else frozenset({"curve"})
+                frozenset({"curve", "assess"}) if self.decision_source == "strategy" else frozenset({"curve"})
             )
             if self.supported_modes != expected_modes:
                 raise ValueError(f"target-weight engine {self.engine_id!r} has inconsistent capabilities")
@@ -105,9 +103,7 @@ def compose_target_weight_preset() -> PortfolioEngine:
     return cast(PortfolioEngine, TargetWeightPreset())
 
 
-def build_engine_registry(
-    registrations: Iterable[EngineRegistration],
-) -> Mapping[str, EngineRegistration]:
+def build_engine_registry(registrations: Iterable[EngineRegistration]) -> Mapping[str, EngineRegistration]:
     registry: dict[str, EngineRegistration] = {}
     for registration in registrations:
         if not isinstance(registration, EngineRegistration):
@@ -192,18 +188,14 @@ def engine_registration(engine_id: object) -> EngineRegistration:
     try:
         return ENGINE_REGISTRY[normalized]
     except KeyError as exc:
-        raise DataValidationError(
-            f"unsupported portfolio engine {normalized!r}; expected one of {ENGINE_IDS}"
-        ) from exc
+        raise DataValidationError(f"unsupported portfolio engine {normalized!r}; expected one of {ENGINE_IDS}") from exc
 
 
 def compose_engine(engine_id: object) -> PortfolioEngine:
     registration = engine_registration(engine_id)
     engine = registration.factory()
     if normalize_portfolio_engine(getattr(engine, "engine_id", None)) != registration.engine_id:
-        raise DataValidationError(
-            f"engine factory identity mismatch for {registration.engine_id!r}"
-        )
+        raise DataValidationError(f"engine factory identity mismatch for {registration.engine_id!r}")
     return engine
 
 

@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
 import socket
 import struct
 import threading
 import time
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -36,7 +36,6 @@ from app.runtime_transport_protocol import (
     _require_port,
     _require_positive_limit,
 )
-
 
 pytestmark = pytest.mark.integration
 
@@ -70,13 +69,10 @@ def test_runtime_transport_connect_status_run_and_shutdown(tmp_path: Path) -> No
         )
 
     server = RuntimeTransportServer(
-        host=host,
-        run_handler=run_handler,
-        runtime_identity={"source_sha256": "source-v1", "dependencies": "deps-v1"},
+        host=host, run_handler=run_handler, runtime_identity={"source_sha256": "source-v1", "dependencies": "deps-v1"}
     ).start()
     client = RuntimeTransportClient(
-        server.endpoint,
-        expected_runtime_identity={"source_sha256": "source-v1", "dependencies": "deps-v1"},
+        server.endpoint, expected_runtime_identity={"source_sha256": "source-v1", "dependencies": "deps-v1"}
     )
 
     try:
@@ -158,10 +154,7 @@ def test_runtime_transport_rejects_auth_version_and_identity_mismatch() -> None:
             bad_token.status()
         assert auth_error.value.code == "authentication_failed"
 
-        mismatched = RuntimeTransportClient(
-            server.endpoint,
-            expected_runtime_identity={"source_sha256": "source-v2"},
-        )
+        mismatched = RuntimeTransportClient(server.endpoint, expected_runtime_identity={"source_sha256": "source-v2"})
         with pytest.raises(RuntimeTransportIncompatibleError):
             mismatched.connect()
 
@@ -205,10 +198,7 @@ def test_runtime_transport_handler_errors_are_not_success(tmp_path: Path) -> Non
     def fail_handler(_payload, _host):
         raise ValueError("handler boom")
 
-    server = RuntimeTransportServer(
-        host=RuntimeHost(memory_budget_bytes=64),
-        run_handler=fail_handler,
-    ).start()
+    server = RuntimeTransportServer(host=RuntimeHost(memory_budget_bytes=64), run_handler=fail_handler).start()
     client = RuntimeTransportClient(server.endpoint)
     try:
         with pytest.raises(RuntimeTransportRemoteError) as error:
@@ -221,15 +211,10 @@ def test_runtime_transport_handler_errors_are_not_success(tmp_path: Path) -> Non
 
 def test_runtime_transport_rejects_non_loopback_endpoint_and_server_exit() -> None:
     with pytest.raises(ValueError, match="loopback"):
-        RuntimeTransportEndpoint(
-            host="0.0.0.0",
-            port=12345,
-            token="token",
-        )
+        RuntimeTransportEndpoint(host="0.0.0.0", port=12345, token="token")
 
     server = RuntimeTransportServer(
-        host=RuntimeHost(memory_budget_bytes=64),
-        run_handler=lambda _payload, _host: {"ok": True},
+        host=RuntimeHost(memory_budget_bytes=64), run_handler=lambda _payload, _host: {"ok": True}
     ).start()
     client = RuntimeTransportClient(server.endpoint)
     server.stop()
@@ -255,10 +240,7 @@ def test_runtime_transport_protocol_helpers_validate_frames_and_callbacks() -> N
     observed: list[object] = []
     assert _invoke_handler(lambda: "zero", {"value": 1}, None) == "zero"
     assert _invoke_handler(lambda payload: payload["value"], {"value": 2}, None) == 2
-    assert _invoke_handler(lambda payload, host: (payload, host), {"value": 3}, "host") == (
-        {"value": 3},
-        "host",
-    )
+    assert _invoke_handler(lambda payload, host: (payload, host), {"value": 3}, "host") == ({"value": 3}, "host")
     assert _invoke_handler(lambda *args: len(args), {"value": 4}, "host") == 2
     observed.append(RuntimeTransportAuthenticationError("bad").code)
     assert observed == ["authentication_failed"]
@@ -285,12 +267,7 @@ def test_runtime_transport_protocol_helpers_validate_frames_and_callbacks() -> N
 
 
 def test_runtime_transport_endpoint_roundtrip_and_protocol_errors() -> None:
-    endpoint = RuntimeTransportEndpoint(
-        host="127.0.0.1",
-        port=12345,
-        token="token",
-        server_id="server",
-    )
+    endpoint = RuntimeTransportEndpoint(host="127.0.0.1", port=12345, token="token", server_id="server")
     restored = RuntimeTransportEndpoint.from_dict(endpoint.to_dict())
     assert restored == endpoint
     with pytest.raises(RuntimeTransportIncompatibleError):
@@ -348,11 +325,7 @@ def test_runtime_request_freeze_identity_and_validation_edges(tmp_path: Path) ->
 
     cfg = SimpleNamespace(
         panel=SimpleNamespace(
-            source="parquet",
-            path="panel.parquet",
-            pit_snapshot_root="",
-            pit_snapshot_id="",
-            pit_snapshot_version="",
+            source="parquet", path="panel.parquet", pit_snapshot_root="", pit_snapshot_id="", pit_snapshot_version=""
         ),
         strategy=SimpleNamespace(module="tests.strategy"),
         backtest=SimpleNamespace(start_time="2024-01-01", end_time="2024-01-31"),

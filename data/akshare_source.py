@@ -1,4 +1,5 @@
 """Normalized AkShare readers used by runtime index consumers."""
+
 from __future__ import annotations
 
 import re
@@ -8,12 +9,8 @@ import pandas as pd
 
 from core.exceptions import DataSourceError, DataValidationError
 
-
 _INDEX_CODE_RE = re.compile(r"^(?P<code>\d{6})(?:\.(?P<market>SZ|SH|BJ|CSI))?$", re.IGNORECASE)
-_BOARD_CODE_RE = re.compile(
-    r"^(?P<code>\d{6})(?:\.(?:TI|THS))?$",
-    re.IGNORECASE,
-)
+_BOARD_CODE_RE = re.compile(r"^(?P<code>\d{6})(?:\.(?:TI|THS))?$", re.IGNORECASE)
 _COLUMN_ALIASES = {
     "日期": "trade_date",
     "date": "trade_date",
@@ -93,22 +90,13 @@ def _load_akshare():
     return ak
 
 
-def _fetch_index_frame(
-    symbol: str,
-    *,
-    start_date: str,
-    end_date: str,
-) -> pd.DataFrame:
+def _fetch_index_frame(symbol: str, *, start_date: str, end_date: str) -> pd.DataFrame:
     ak = _load_akshare()
     attempts: list[str] = []
     readers = (
         (
             "stock_zh_index_daily_em",
-            lambda: ak.stock_zh_index_daily_em(
-                symbol=symbol,
-                start_date=start_date,
-                end_date=end_date,
-            ),
+            lambda: ak.stock_zh_index_daily_em(symbol=symbol, start_date=start_date, end_date=end_date),
         ),
         ("stock_zh_index_daily", lambda: ak.stock_zh_index_daily(symbol=symbol)),
     )
@@ -123,10 +111,7 @@ def _fetch_index_frame(
             continue
         # A transient vendor/schema change should not prevent the Sina
         # fallback from serving a valid frame.
-        normalized_names = {
-            str(column).strip().casefold()
-            for column in frame.columns
-        }
+        normalized_names = {str(column).strip().casefold() for column in frame.columns}
         if not (
             normalized_names & {"trade_date", "date", "日期", "交易日期"}
             and normalized_names & {"close", "收盘", "收盘价"}
@@ -154,12 +139,7 @@ def _normalize_requested_columns(columns: Iterable[str] | None) -> list[str] | N
 
 
 def _normalize_index_frame(
-    frame: pd.DataFrame,
-    *,
-    symbol_code: str,
-    start_date: str,
-    end_date: str,
-    columns: Iterable[str] | None,
+    frame: pd.DataFrame, *, symbol_code: str, start_date: str, end_date: str, columns: Iterable[str] | None
 ) -> pd.DataFrame:
     work = frame.copy()
     renamed: dict[object, str] = {}
@@ -171,9 +151,7 @@ def _normalize_index_frame(
     work = work.rename(columns=renamed)
     missing = [column for column in ("trade_date", "close") if column not in work.columns]
     if missing:
-        raise DataValidationError(
-            f"AkShare 指数行情缺少列: {missing}; columns={list(frame.columns)}"
-        )
+        raise DataValidationError(f"AkShare 指数行情缺少列: {missing}; columns={list(frame.columns)}")
 
     work["trade_date"] = pd.to_datetime(work["trade_date"], errors="coerce").dt.normalize()
     for column in _NUMERIC_COLUMNS:
@@ -188,17 +166,12 @@ def _normalize_index_frame(
     work = work.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
     if work.empty:
         raise DataSourceError(
-            f"AkShare 指数行情在请求区间内为空: symbol={symbol_code!r} "
-            f"start_date={start_date} end_date={end_date}"
+            f"AkShare 指数行情在请求区间内为空: symbol={symbol_code!r} start_date={start_date} end_date={end_date}"
         )
 
     requested = _normalize_requested_columns(columns)
     if requested is None:
-        requested = [
-            column
-            for column in ("trade_date", "stock_code", *_NUMERIC_COLUMNS)
-            if column in work.columns
-        ]
+        requested = [column for column in ("trade_date", "stock_code", *_NUMERIC_COLUMNS) if column in work.columns]
     missing_requested = [column for column in requested if column not in work.columns]
     if missing_requested:
         raise DataValidationError(f"AkShare 指数行情缺少请求列: {missing_requested}")
@@ -206,30 +179,16 @@ def _normalize_index_frame(
 
 
 def read_index_daily_from_akshare(
-    symbol_code: str,
-    *,
-    start_date: str,
-    end_date: str,
-    columns: Iterable[str] | None = None,
+    symbol_code: str, *, start_date: str, end_date: str, columns: Iterable[str] | None = None
 ) -> pd.DataFrame:
     symbol = _akshare_symbol(symbol_code)
     normalized_start = _normalize_akshare_date(start_date, name="start_date")
     normalized_end = _normalize_akshare_date(end_date, name="end_date")
     if normalized_start > normalized_end:
-        raise DataValidationError(
-            f"start_date 不能晚于 end_date: {start_date!r} > {end_date!r}"
-        )
-    frame = _fetch_index_frame(
-        symbol,
-        start_date=normalized_start,
-        end_date=normalized_end,
-    )
+        raise DataValidationError(f"start_date 不能晚于 end_date: {start_date!r} > {end_date!r}")
+    frame = _fetch_index_frame(symbol, start_date=normalized_start, end_date=normalized_end)
     return _normalize_index_frame(
-        frame,
-        symbol_code=symbol_code,
-        start_date=normalized_start,
-        end_date=normalized_end,
-        columns=columns,
+        frame, symbol_code=symbol_code, start_date=normalized_start, end_date=normalized_end, columns=columns
     )
 
 
@@ -252,10 +211,7 @@ def _board_name_candidates(ak, board_code: str) -> list[tuple[str, str]]:
         return [("industry", text), ("concept", text)] if text else []
 
     candidates: list[tuple[str, str]] = []
-    readers = (
-        ("industry", "stock_board_industry_name_ths"),
-        ("concept", "stock_board_concept_name_ths"),
-    )
+    readers = (("industry", "stock_board_industry_name_ths"), ("concept", "stock_board_concept_name_ths"))
     for kind, reader_name in readers:
         reader = getattr(ak, reader_name, None)
         if not callable(reader):
@@ -275,12 +231,7 @@ def _board_name_candidates(ak, board_code: str) -> list[tuple[str, str]]:
             None,
         )
         name_column = next(
-            (
-                column
-                for column in names.columns
-                if str(column).strip().casefold() in {"name", "名称", "板块名称"}
-            ),
-            None,
+            (column for column in names.columns if str(column).strip().casefold() in {"name", "名称", "板块名称"}), None
         )
         if code_column is None or name_column is None:
             continue
@@ -293,19 +244,11 @@ def _board_name_candidates(ak, board_code: str) -> list[tuple[str, str]]:
     return candidates
 
 
-def _fetch_board_index_frame(
-    board_code: str,
-    *,
-    start_date: str,
-    end_date: str,
-) -> pd.DataFrame:
+def _fetch_board_index_frame(board_code: str, *, start_date: str, end_date: str) -> pd.DataFrame:
     ak = _load_akshare()
     candidates = _board_name_candidates(ak, board_code)
     attempts: list[str] = []
-    readers = {
-        "industry": "stock_board_industry_index_ths",
-        "concept": "stock_board_concept_index_ths",
-    }
+    readers = {"industry": "stock_board_industry_index_ths", "concept": "stock_board_concept_index_ths"}
     for kind, name in candidates:
         reader_name = readers[kind]
         reader = getattr(ak, reader_name, None)
@@ -322,40 +265,21 @@ def _fetch_board_index_frame(
             continue
         return frame.copy()
     detail = "; ".join(attempts) or "board code was not found in AkShare THS catalogs"
-    raise DataSourceError(
-        f"AkShare 板块指数行情获取失败: board_code={board_code!r}; {detail}"
-    )
+    raise DataSourceError(f"AkShare 板块指数行情获取失败: board_code={board_code!r}; {detail}")
 
 
 def read_board_index_daily_from_akshare(
-    board_code: str,
-    *,
-    start_date: str,
-    end_date: str,
-    columns: Iterable[str] | None = None,
+    board_code: str, *, start_date: str, end_date: str, columns: Iterable[str] | None = None
 ) -> pd.DataFrame:
     """Read THS industry/concept index daily bars through AkShare."""
     normalized_start = _normalize_akshare_date(start_date, name="start_date")
     normalized_end = _normalize_akshare_date(end_date, name="end_date")
     if normalized_start > normalized_end:
-        raise DataValidationError(
-            f"start_date 不能晚于 end_date: {start_date!r} > {end_date!r}"
-        )
-    frame = _fetch_board_index_frame(
-        board_code,
-        start_date=normalized_start,
-        end_date=normalized_end,
-    )
+        raise DataValidationError(f"start_date 不能晚于 end_date: {start_date!r} > {end_date!r}")
+    frame = _fetch_board_index_frame(board_code, start_date=normalized_start, end_date=normalized_end)
     return _normalize_index_frame(
-        frame,
-        symbol_code=board_code,
-        start_date=normalized_start,
-        end_date=normalized_end,
-        columns=columns,
+        frame, symbol_code=board_code, start_date=normalized_start, end_date=normalized_end, columns=columns
     )
 
 
-__all__ = [
-    "read_board_index_daily_from_akshare",
-    "read_index_daily_from_akshare",
-]
+__all__ = ["read_board_index_daily_from_akshare", "read_index_daily_from_akshare"]

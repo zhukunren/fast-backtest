@@ -8,7 +8,6 @@ import backtest.metrics.engine_metrics_trade_ops as trade_ops
 from core.constants import DIRECTION_BUY, DIRECTION_NONE, DIRECTION_SELL, SIGNAL_COL_DIRECTION, STOP_LOSS_THRESHOLD
 from core.execution_policy import ExecutionPolicy
 
-
 TRADE_COLUMNS = ["买入日", "买入价", "卖出日", "卖出价", "持仓日", "盈亏", "买入原因", "卖出原因"]
 
 
@@ -20,18 +19,12 @@ def _policy(
     allow_intraday: bool = False,
 ) -> ExecutionPolicy:
     return ExecutionPolicy(
-        buy_timing=buy_timing,
-        sell_timing=sell_timing,
-        shift_t1_sell=shift_t1_sell,
-        allow_intraday=allow_intraday,
+        buy_timing=buy_timing, sell_timing=sell_timing, shift_t1_sell=shift_t1_sell, allow_intraday=allow_intraday
     )
 
 
 def _price_frame(
-    directions: list[str],
-    *,
-    opens: list[float] | None = None,
-    closes: list[float] | None = None,
+    directions: list[str], *, opens: list[float] | None = None, closes: list[float] | None = None
 ) -> pd.DataFrame:
     count = len(directions)
     dates = pd.date_range("2026-01-05", periods=count, freq="D")
@@ -39,14 +32,7 @@ def _price_frame(
         opens = [10.0 + pos for pos in range(count)]
     if closes is None:
         closes = [10.5 + pos for pos in range(count)]
-    return pd.DataFrame(
-        {
-            "trade_date": dates,
-            "open": opens,
-            "close": closes,
-            SIGNAL_COL_DIRECTION: directions,
-        }
-    )
+    return pd.DataFrame({"trade_date": dates, "open": opens, "close": closes, SIGNAL_COL_DIRECTION: directions})
 
 
 def _expected_trade(
@@ -76,14 +62,7 @@ def _expected_trade(
 
 
 @pytest.mark.parametrize(
-    (
-        "buy_timing",
-        "sell_timing",
-        "entry_pos",
-        "entry_price",
-        "exit_pos",
-        "exit_price",
-    ),
+    ("buy_timing", "sell_timing", "entry_pos", "entry_price", "exit_pos", "exit_price"),
     [
         pytest.param("next_open", "signal_close", 1, 11.0, 3, 13.5, id="next-open-to-signal-close"),
         pytest.param("next_open", "next_open", 1, 11.0, 4, 14.0, id="next-open-to-next-open"),
@@ -92,20 +71,13 @@ def _expected_trade(
     ],
 )
 def test_trade_result_characterizes_all_execution_timing_pairs(
-    buy_timing: str,
-    sell_timing: str,
-    entry_pos: int,
-    entry_price: float,
-    exit_pos: int,
-    exit_price: float,
+    buy_timing: str, sell_timing: str, entry_pos: int, entry_price: float, exit_pos: int, exit_price: float
 ) -> None:
     frame = _price_frame([DIRECTION_BUY, DIRECTION_NONE, DIRECTION_NONE, DIRECTION_SELL, DIRECTION_NONE])
     dates = frame["trade_date"]
 
     result = trade_ops.build_trades_result_from_signals(
-        frame,
-        stock_code="TIMING",
-        execution_policy=_policy(buy_timing=buy_timing, sell_timing=sell_timing),
+        frame, stock_code="TIMING", execution_policy=_policy(buy_timing=buy_timing, sell_timing=sell_timing)
     )
 
     expected = _expected_trade(
@@ -128,9 +100,7 @@ def test_trade_result_sorts_input_and_returns_stable_schema_and_trade_order() ->
     frame = sorted_frame.iloc[[4, 0, 5, 2, 1, 3]].reset_index(drop=True)
 
     result = trade_ops.build_trades_result_from_signals(
-        frame,
-        stock_code="SORTED",
-        execution_policy=_policy(buy_timing="signal_close", sell_timing="signal_close"),
+        frame, stock_code="SORTED", execution_policy=_policy(buy_timing="signal_close", sell_timing="signal_close")
     )
 
     expected = pd.concat(
@@ -164,9 +134,7 @@ def test_t1_sell_moves_entry_day_sell_to_next_session() -> None:
     dates = frame["trade_date"]
 
     result = trade_ops.build_trades_result_from_signals(
-        frame,
-        stock_code="T1",
-        execution_policy=_policy(shift_t1_sell=True, allow_intraday=True),
+        frame, stock_code="T1", execution_policy=_policy(shift_t1_sell=True, allow_intraday=True)
     )
 
     expected = _expected_trade(
@@ -194,9 +162,7 @@ def test_terminal_signal_close_buy_is_marked_without_terminal_trade() -> None:
 def test_unclosed_next_open_position_is_marked_without_terminal_trade() -> None:
     frame = _price_frame([DIRECTION_BUY, DIRECTION_NONE, DIRECTION_NONE, DIRECTION_NONE])
     result = trade_ops.build_trades_result_from_signals(
-        frame,
-        stock_code="UNCLOSED",
-        execution_policy=_policy(sell_timing="next_open"),
+        frame, stock_code="UNCLOSED", execution_policy=_policy(sell_timing="next_open")
     )
 
     assert result.trades_df.empty
@@ -220,9 +186,7 @@ def test_terminal_next_open_buy_and_orphan_sells_report_exact_diagnostic_counts(
 
     assert result.trades_df.empty
     assert result.direction_override is None
-    assert warnings == [
-        "[WARN] build_trades_from_signals: 末日买信号无法T+1执行 1; 无持仓卖信号 2 stock=DIAGNOSTIC"
-    ]
+    assert warnings == ["[WARN] build_trades_from_signals: 末日买信号无法T+1执行 1; 无持仓卖信号 2 stock=DIAGNOSTIC"]
 
 
 def test_stop_loss_threshold_emits_override_at_signal_bar_not_next_open_exit() -> None:

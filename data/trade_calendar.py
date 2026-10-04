@@ -1,4 +1,5 @@
 """Local trading-calendar helpers."""
+
 from __future__ import annotations
 
 import datetime as dt
@@ -10,12 +11,7 @@ from typing import Callable
 import pandas as pd
 
 from core.exceptions import DataSourceError, DataValidationError
-from data.catalog_paths import (
-    prepared_bundle_guidance,
-    resolve_trade_calendar_path,
-    validate_sidecar_bundle,
-)
-
+from data.catalog_paths import prepared_bundle_guidance, resolve_trade_calendar_path, validate_sidecar_bundle
 
 ConfigLoader = Callable[[], object]
 
@@ -42,26 +38,17 @@ class TradeCalendarCache:
     """Own trade-day cache and clamp-warning state for one runtime scope."""
 
     def __init__(self) -> None:
-        self._trade_days: dict[
-            tuple[str, str, str, str, int, int],
-            tuple[pd.Timestamp, ...],
-        ] = {}
+        self._trade_days: dict[tuple[str, str, str, str, int, int], tuple[pd.Timestamp, ...]] = {}
         self.offset_clamp_warned = False
 
     def get_trade_days(
-        self,
-        cal_start: str,
-        cal_end: str,
-        exchange: str,
-        calendar_path: Path,
+        self, cal_start: str, cal_end: str, exchange: str, calendar_path: Path
     ) -> tuple[pd.Timestamp, ...]:
         path = calendar_path.resolve()
         try:
             stat = path.stat()
         except FileNotFoundError:
-            raise DataSourceError(
-                f"本地 trade_calendar.csv 不存在: {path}。{prepared_bundle_guidance()}"
-            ) from None
+            raise DataSourceError(f"本地 trade_calendar.csv 不存在: {path}。{prepared_bundle_guidance()}") from None
         key = (cal_start, cal_end, exchange, str(path), stat.st_mtime_ns, stat.st_size)
         cached = self._trade_days.get(key)
         if cached is None:
@@ -100,12 +87,7 @@ def _should_log_offset_clamp(enabled: bool | None) -> bool:
     return bool(enabled)
 
 
-def _format_offset_clamp_warning(
-    *,
-    stock_code: str | None,
-    start_day: pd.Timestamp,
-    end_day: pd.Timestamp,
-) -> str:
+def _format_offset_clamp_warning(*, stock_code: str | None, start_day: pd.Timestamp, end_day: pd.Timestamp) -> str:
     code_label = f" stock_code={stock_code}" if stock_code else ""
     return (
         "[WARN] offset_days 超出交易日历范围，已使用可用边界："
@@ -142,10 +124,7 @@ def _resolved_cfg(cfg, config_loader: ConfigLoader | None):
 
 
 def _resolve_calendar_runtime(
-    *,
-    cfg=None,
-    exchange: str = "",
-    config_loader: ConfigLoader | None = None,
+    *, cfg=None, exchange: str = "", config_loader: ConfigLoader | None = None
 ) -> tuple[str, Path, object | None]:
     resolved_cfg = _resolved_cfg(cfg, config_loader)
     configured_exchange = getattr(getattr(resolved_cfg, "tushare", None), "exchange", "")
@@ -159,18 +138,12 @@ def _parse_calendar_dates(values: pd.Series, *, path: Path) -> pd.Series:
     compact_mask = raw.str.fullmatch(r"\d{8}")
     parsed = pd.Series(pd.NaT, index=raw.index, dtype="datetime64[ns]")
     if bool(compact_mask.any()):
-        parsed.loc[compact_mask] = pd.to_datetime(
-            raw.loc[compact_mask],
-            format="%Y%m%d",
-            errors="coerce",
-        )
+        parsed.loc[compact_mask] = pd.to_datetime(raw.loc[compact_mask], format="%Y%m%d", errors="coerce")
     if bool((~compact_mask).any()):
         parsed.loc[~compact_mask] = pd.to_datetime(raw.loc[~compact_mask], errors="coerce")
     if bool(parsed.isna().any()):
         bad = raw.loc[parsed.isna()].head(5).tolist()
-        raise DataValidationError(
-            f"本地 trade_calendar.csv 的 cal_date 无法解析: {bad} file={path}"
-        )
+        raise DataValidationError(f"本地 trade_calendar.csv 的 cal_date 无法解析: {bad} file={path}")
     return parsed.dt.normalize()
 
 
@@ -201,17 +174,9 @@ def _normalize_exchange(value: object) -> str:
     return _EXCHANGE_ALIASES.get(text, text)
 
 
-def _read_local_trade_calendar(
-    path: Path,
-    *,
-    start_date: str,
-    end_date: str,
-    exchange: str = "",
-) -> pd.DataFrame:
+def _read_local_trade_calendar(path: Path, *, start_date: str, end_date: str, exchange: str = "") -> pd.DataFrame:
     if not path.is_file():
-        raise DataSourceError(
-            f"本地 trade_calendar.csv 不存在: {path}。{prepared_bundle_guidance()}"
-        )
+        raise DataSourceError(f"本地 trade_calendar.csv 不存在: {path}。{prepared_bundle_guidance()}")
     try:
         frame = pd.read_csv(path, dtype=str)
     except Exception as exc:
@@ -256,35 +221,15 @@ def get_trade_calendar(
 ) -> pd.DataFrame:
     """Read open trading days from the local distributed calendar sidecar."""
     del token
-    exchange_val, path, _ = _resolve_calendar_runtime(
-        cfg=cfg,
-        exchange=exchange,
-        config_loader=config_loader,
-    )
-    return _read_local_trade_calendar(
-        path,
-        start_date=start_date,
-        end_date=end_date,
-        exchange=exchange_val,
-    )
+    exchange_val, path, _ = _resolve_calendar_runtime(cfg=cfg, exchange=exchange, config_loader=config_loader)
+    return _read_local_trade_calendar(path, start_date=start_date, end_date=end_date, exchange=exchange_val)
 
 
-def _load_trade_days(
-    cal_start: str,
-    cal_end: str,
-    exchange: str,
-    calendar_path: Path,
-) -> tuple[pd.Timestamp, ...]:
-    calendar = _read_local_trade_calendar(
-        calendar_path,
-        start_date=cal_start,
-        end_date=cal_end,
-        exchange=exchange,
-    )
+def _load_trade_days(cal_start: str, cal_end: str, exchange: str, calendar_path: Path) -> tuple[pd.Timestamp, ...]:
+    calendar = _read_local_trade_calendar(calendar_path, start_date=cal_start, end_date=cal_end, exchange=exchange)
     if calendar.empty:
         raise DataSourceError(
-            f"trade_cal 为空: exchange={exchange!r} start_date={cal_start!r} end_date={cal_end!r} "
-            f"file={calendar_path}"
+            f"trade_cal 为空: exchange={exchange!r} start_date={cal_start!r} end_date={cal_end!r} file={calendar_path}"
         )
     days = pd.to_datetime(calendar["cal_date"], errors="raise").dt.normalize()
     days = days.dropna().drop_duplicates().sort_values(kind="mergesort")
@@ -296,12 +241,7 @@ def _load_trade_days(
 
 
 def _cached_trade_days(
-    cal_start: str,
-    cal_end: str,
-    exchange: str,
-    calendar_path: Path,
-    *,
-    cache: TradeCalendarCache | None = None,
+    cal_start: str, cal_end: str, exchange: str, calendar_path: Path, *, cache: TradeCalendarCache | None = None
 ) -> tuple[pd.Timestamp, ...]:
     cache_state = _TRADE_CALENDAR_CACHE_STATE if cache is None else cache
     return cache_state.get_trade_days(cal_start, cal_end, exchange, calendar_path)
@@ -348,9 +288,7 @@ def compute_trade_date_offset(
     auto_start = start_ts - pd.Timedelta(days=buffer_days)
     auto_end = end_ts + pd.Timedelta(days=buffer_days)
     exchange_val, calendar_path, resolved_cfg = _resolve_calendar_runtime(
-        cfg=cfg,
-        exchange=exchange,
-        config_loader=config_loader,
+        cfg=cfg, exchange=exchange, config_loader=config_loader
     )
 
     tushare_cfg = getattr(resolved_cfg, "tushare", None)
@@ -365,24 +303,14 @@ def compute_trade_date_offset(
     cal_start_str = cal_start_ts.strftime("%Y%m%d")
     cal_end_str = cal_end_ts.strftime("%Y%m%d")
     calendar_cache_state = _TRADE_CALENDAR_CACHE_STATE if calendar_cache is None else calendar_cache
-    trade_days = _cached_trade_days(
-        cal_start_str,
-        cal_end_str,
-        exchange_val,
-        calendar_path,
-        cache=calendar_cache_state,
-    )
+    trade_days = _cached_trade_days(cal_start_str, cal_end_str, exchange_val, calendar_path, cache=calendar_cache_state)
 
     start_idx = bisect_left(trade_days, start_ts)
     if start_idx >= len(trade_days):
-        raise DataValidationError(
-            f"start_time 超出交易日历范围: start_time={start_time!r} cal_end={cal_end_str!r}"
-        )
+        raise DataValidationError(f"start_time 超出交易日历范围: start_time={start_time!r} cal_end={cal_end_str!r}")
     end_idx = bisect_right(trade_days, end_ts) - 1
     if end_idx < 0:
-        raise DataValidationError(
-            f"end_time 早于交易日历范围: end_time={end_time!r} cal_start={cal_start_str!r}"
-        )
+        raise DataValidationError(f"end_time 早于交易日历范围: end_time={end_time!r} cal_start={cal_start_str!r}")
 
     start_offset_idx = start_idx - offset_days
     end_offset_idx = end_idx + offset_days
@@ -403,10 +331,7 @@ def compute_trade_date_offset(
                     )
                 )
 
-    return (
-        trade_days[start_offset_idx].strftime("%Y%m%d"),
-        trade_days[end_offset_idx].strftime("%Y%m%d"),
-    )
+    return (trade_days[start_offset_idx].strftime("%Y%m%d"), trade_days[end_offset_idx].strftime("%Y%m%d"))
 
 
 def get_trade_days_cached(
@@ -427,18 +352,8 @@ def get_trade_days_cached(
 
     cal_start_str = start_ts.strftime("%Y%m%d")
     cal_end_str = end_ts.strftime("%Y%m%d")
-    exchange_val, calendar_path, _ = _resolve_calendar_runtime(
-        cfg=cfg,
-        exchange=exchange,
-        config_loader=config_loader,
-    )
-    trade_days = _cached_trade_days(
-        cal_start_str,
-        cal_end_str,
-        exchange_val,
-        calendar_path,
-        cache=calendar_cache,
-    )
+    exchange_val, calendar_path, _ = _resolve_calendar_runtime(cfg=cfg, exchange=exchange, config_loader=config_loader)
+    trade_days = _cached_trade_days(cal_start_str, cal_end_str, exchange_val, calendar_path, cache=calendar_cache)
     return [day for day in trade_days if start_ts <= day <= end_ts]
 
 

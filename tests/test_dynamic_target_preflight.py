@@ -17,7 +17,6 @@ from core.execution_policy import get_execution_policy
 from strategies.descriptor import LoadedStrategyDescriptor
 from strategy_library.generated.target_weight_reference import Strategy as ReferenceStrategy
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -47,15 +46,9 @@ def _strategy(*, meta_updates: dict | None = None, hooks: dict | None = None):
 
 
 def _context(*, config_updates: dict | None = None, strategy=None):
-    cfg = apply_config_overrides(
-        get_config(reload=True),
-        {**_DYNAMIC_OVERRIDES, **(config_updates or {})},
-    )
+    cfg = apply_config_overrides(get_config(reload=True), {**_DYNAMIC_OVERRIDES, **(config_updates or {})})
     strategy = strategy or _strategy()
-    descriptor = LoadedStrategyDescriptor.build(
-        module_path="tests.dynamic_target_preflight",
-        strategy=strategy,
-    )
+    descriptor = LoadedStrategyDescriptor.build(module_path="tests.dynamic_target_preflight", strategy=strategy)
     return create_backtest_context(
         cfg=cfg,
         spec=descriptor.spec,
@@ -85,30 +78,21 @@ def test_dynamic_target_preflight_accepts_the_supported_execution_contract(run_m
         ({"portfolio.position_size_method": "volatility"}, "position_size_method overrides"),
     ],
 )
-def test_dynamic_target_preflight_rejects_unsupported_runtime_configuration(
-    updates: dict,
-    message: str,
-) -> None:
+def test_dynamic_target_preflight_rejects_unsupported_runtime_configuration(updates: dict, message: str) -> None:
     with pytest.raises(DataValidationError, match=message):
         validate_target_weight_context(_context(config_updates=updates))
 
 
 def test_dynamic_target_preflight_rejects_daily_volume_participation_limit() -> None:
     with pytest.raises(DataValidationError, match="daily-volume participation"):
-        validate_target_weight_context(
-            _context(config_updates={"trade_constraints.enable_volume_limit": True})
-        )
+        validate_target_weight_context(_context(config_updates={"trade_constraints.enable_volume_limit": True}))
 
 
 def test_target_weight_preset_rejects_daily_volume_participation_limit() -> None:
     context = _context(config_updates={"trade_constraints.enable_volume_limit": True})
     request = SimpleNamespace(
         run_spec=SimpleNamespace(mode="curve", start_time="20250102", end_time="20250103"),
-        engine_spec=SimpleNamespace(
-            engine_id="target_weight",
-            runtime_config=context.cfg,
-            strategy_spec=object(),
-        ),
+        engine_spec=SimpleNamespace(engine_id="target_weight", runtime_config=context.cfg, strategy_spec=object()),
         decision=TargetWeightProgramDecision(
             identity=DecisionIdentity(source="tests.dynamic_target_preflight"),
             plan=object(),
@@ -132,11 +116,7 @@ def test_target_weight_preset_rejects_daily_volume_participation_limit() -> None
     [
         ({"risk": {"enable_nv": True}}, None, "NAV/drawdown risk overlays"),
         ({"risk_dd_enabled": True}, None, "NAV/drawdown risk overlays"),
-        (
-            {"use_index_timing": True},
-            {"build_time_ok": staticmethod(lambda stock_code: None)},
-            "index/board timing",
-        ),
+        ({"use_index_timing": True}, {"build_time_ok": staticmethod(lambda stock_code: None)}, "index/board timing"),
         (
             {"use_board_timing": True, "board_index_codes": ["TEST"]},
             {"build_board_time_ok": staticmethod(lambda board_code: None)},
@@ -146,42 +126,23 @@ def test_target_weight_preset_rejects_daily_volume_participation_limit() -> None
     ],
 )
 def test_dynamic_target_preflight_rejects_unadapted_strategy_capabilities(
-    meta_updates: dict,
-    hooks: dict | None,
-    message: str,
+    meta_updates: dict, hooks: dict | None, message: str
 ) -> None:
     with pytest.raises(DataValidationError, match=message):
-        validate_target_weight_context(
-            _context(strategy=_strategy(meta_updates=meta_updates, hooks=hooks))
-        )
+        validate_target_weight_context(_context(strategy=_strategy(meta_updates=meta_updates, hooks=hooks)))
 
 
 def test_dynamic_target_preflight_rejects_descriptor_plan_construction_mismatch() -> None:
     context = _context()
     descriptor = context.strategy_descriptor
     assert descriptor is not None
-    altered_construction = replace(
-        descriptor.advanced.portfolio_construction,
-        target_exposure=0.1,
+    altered_construction = replace(descriptor.advanced.portfolio_construction, target_exposure=0.1)
+    altered_contract = replace(
+        descriptor.contract, advanced=replace(descriptor.contract.advanced, portfolio_construction=altered_construction)
     )
-    altered_contract = replace(descriptor.contract, advanced=replace(
-        descriptor.contract.advanced,
-        portfolio_construction=altered_construction,
-    ))
-    altered_plan = replace(
-        descriptor.plan,
-        contract_hash=altered_contract.contract_hash,
-    )
-    altered_descriptor = replace(
-        descriptor,
-        contract=altered_contract,
-        plan=altered_plan,
-    )
-    mismatched_context = replace(
-        context,
-        strategy_descriptor=altered_descriptor,
-        strategy_plan=altered_plan,
-    )
+    altered_plan = replace(descriptor.plan, contract_hash=altered_contract.contract_hash)
+    altered_descriptor = replace(descriptor, contract=altered_contract, plan=altered_plan)
+    mismatched_context = replace(context, strategy_descriptor=altered_descriptor, strategy_plan=altered_plan)
 
     with pytest.raises(DataValidationError, match="does not match its compiled plan"):
         validate_target_weight_context(mismatched_context)

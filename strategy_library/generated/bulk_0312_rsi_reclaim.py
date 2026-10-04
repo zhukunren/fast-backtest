@@ -1,17 +1,19 @@
 from __future__ import annotations
-from strategies.api import build_shared_panel_feature_graph
-from strategies.api import resolve_backtest_window
-from data.timing_readers import (
-    read_index_for_timing,
-)
 
-from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
-from strategies.api import BaseStrategy
-from strategies.api import compute_feature_batch, compute_signal_batch
 import numpy as np
 import pandas as pd
+
+from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
 from core.dataframe_utils import normalize_columns, parse_trade_date, validate_required_columns
-from strategies.api import apply_guardrails
+from data.timing_readers import read_index_for_timing
+from strategies.api import (
+    BaseStrategy,
+    apply_guardrails,
+    build_shared_panel_feature_graph,
+    compute_feature_batch,
+    compute_signal_batch,
+    resolve_backtest_window,
+)
 
 """Auto-generated bulk strategy 312: rsi reclaim."""
 
@@ -159,11 +161,7 @@ class Strategy(BaseStrategy):
     STRATEGY_META = STRATEGY_META
 
     def compute_features(self, panel: PanelView) -> FeatureBatch:
-        return compute_feature_batch(
-            panel,
-            _compute_panel_features,
-            strategy_meta=self.STRATEGY_META,
-        )
+        return compute_feature_batch(panel, _compute_panel_features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_panel_signals)
@@ -173,8 +171,8 @@ class Strategy(BaseStrategy):
 
 FEATURE_GRAPH = build_shared_panel_feature_graph(
     Strategy,
-    graph_id='strategy_library.generated.bulk_0312_rsi_reclaim',
-    input_names=('open', 'high', 'low', 'close', 'volume',),
-    output_names=('em', 'es', 'rf', 'rs', 'r1', 'r5', 'ls', 'vm', 'vr', 'score',),
+    graph_id="strategy_library.generated.bulk_0312_rsi_reclaim",
+    input_names=("open", "high", "low", "close", "volume"),
+    output_names=("em", "es", "rf", "rs", "r1", "r5", "ls", "vm", "vr", "score"),
 )
 Strategy.FEATURE_GRAPH = FEATURE_GRAPH

@@ -1,23 +1,20 @@
 from __future__ import annotations
-from strategies.api import build_shared_panel_feature_graph
-
-from strategies.api import resolve_backtest_window
-from data.timing_readers import read_index_for_timing
 
 import numpy as np
 import pandas as pd
 
-from core.dataframe_utils import (
-    normalize_columns,
-    parse_trade_date,
-    validate_required_columns,
-)
 from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
-from strategies.api import BaseStrategy
-from strategies.api import compute_feature_batch, compute_signal_batch
-from strategies.api import apply_guardrails
-from strategies.api import PANEL_SORTED_ATTR
-
+from core.dataframe_utils import normalize_columns, parse_trade_date, validate_required_columns
+from data.timing_readers import read_index_for_timing
+from strategies.api import (
+    PANEL_SORTED_ATTR,
+    BaseStrategy,
+    apply_guardrails,
+    build_shared_panel_feature_graph,
+    compute_feature_batch,
+    compute_signal_batch,
+    resolve_backtest_window,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -117,26 +114,15 @@ def _prepare_panel_frame(panel: pd.DataFrame) -> tuple[pd.DataFrame, bool]:
         raise ValueError(f"panel column is reserved: {_PANEL_ROW_ORDER}")
     duplicate_mask = out.duplicated(["stock_code", "trade_date"], keep=False)
     if bool(duplicate_mask.any()):
-        sample = (
-            out.loc[duplicate_mask, ["stock_code", "trade_date"]]
-            .head(10)
-            .to_dict(orient="records")
-        )
+        sample = out.loc[duplicate_mask, ["stock_code", "trade_date"]].head(10).to_dict(orient="records")
         raise ValueError(f"panel has duplicate stock_code+trade_date rows: {sample}")
     out[_PANEL_ROW_ORDER] = np.arange(len(out), dtype="int64")
-    out = out.sort_values(
-        ["stock_code", "trade_date", _PANEL_ROW_ORDER],
-        kind="mergesort",
-    ).reset_index(drop=True)
+    out = out.sort_values(["stock_code", "trade_date", _PANEL_ROW_ORDER], kind="mergesort").reset_index(drop=True)
     return out, source_marked_sorted
 
 
 def _restore_panel_order(out: pd.DataFrame, *, source_marked_sorted: bool) -> pd.DataFrame:
-    out = (
-        out.sort_values(_PANEL_ROW_ORDER, kind="mergesort")
-        .drop(columns=[_PANEL_ROW_ORDER])
-        .reset_index(drop=True)
-    )
+    out = out.sort_values(_PANEL_ROW_ORDER, kind="mergesort").drop(columns=[_PANEL_ROW_ORDER]).reset_index(drop=True)
     if source_marked_sorted:
         out.attrs[PANEL_SORTED_ATTR] = True
     else:
@@ -145,16 +131,9 @@ def _restore_panel_order(out: pd.DataFrame, *, source_marked_sorted: bool) -> pd
 
 
 def _restore_signal_order(
-    buy_raw: pd.Series,
-    sell_raw: pd.Series,
-    out: pd.DataFrame,
-    *,
-    source_marked_sorted: bool,
+    buy_raw: pd.Series, sell_raw: pd.Series, out: pd.DataFrame, *, source_marked_sorted: bool
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
-    positions = np.argsort(
-        out[_PANEL_ROW_ORDER].to_numpy(copy=False),
-        kind="stable",
-    )
+    positions = np.argsort(out[_PANEL_ROW_ORDER].to_numpy(copy=False), kind="stable")
     return (
         buy_raw.iloc[positions].reset_index(drop=True),
         sell_raw.iloc[positions].reset_index(drop=True),
@@ -163,20 +142,10 @@ def _restore_signal_order(
 
 
 def _group_rolling_mean(grouped, column: str, window: int) -> pd.Series:
-    return (
-        grouped[column]
-        .rolling(window, min_periods=window)
-        .mean()
-        .reset_index(level=0, drop=True)
-    )
+    return grouped[column].rolling(window, min_periods=window).mean().reset_index(level=0, drop=True)
 
 
-def _group_shifted_rolling_max(
-    out: pd.DataFrame,
-    grouped,
-    column: str,
-    window: int,
-) -> pd.Series:
+def _group_shifted_rolling_max(out: pd.DataFrame, grouped, column: str, window: int) -> pd.Series:
     shifted = grouped[column].shift(1)
     return (
         shifted.groupby(out["stock_code"], sort=False)
@@ -205,37 +174,23 @@ def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
     out["high_20_prior"] = _group_shifted_rolling_max(out, grouped, "high", 20)
     out["vol_ma_20"] = _group_rolling_mean(grouped, "volume", 20)
     out["vol_ma_30"] = _group_rolling_mean(grouped, "volume", 30)
-    out["vol_ratio20"] = (out["volume"] / out["vol_ma_20"]).replace(
-        [np.inf, -np.inf], np.nan
-    )
-    out["vol_ratio"] = (out["volume"] / out["vol_ma_30"]).replace(
-        [np.inf, -np.inf], np.nan
-    )
+    out["vol_ratio20"] = (out["volume"] / out["vol_ma_20"]).replace([np.inf, -np.inf], np.nan)
+    out["vol_ratio"] = (out["volume"] / out["vol_ma_30"]).replace([np.inf, -np.inf], np.nan)
     out["range_pct"] = (out["high"] - out["low"]) / out["close"]
 
     candle_range = (out["high"] - out["low"]).replace(0, np.nan)
-    out["close_pos"] = ((out["close"] - out["low"]) / candle_range).replace(
-        [np.inf, -np.inf], np.nan
-    )
-    out["body_pct"] = ((out["close"] - out["open"]) / candle_range).replace(
-        [np.inf, -np.inf], np.nan
-    )
+    out["close_pos"] = ((out["close"] - out["low"]) / candle_range).replace([np.inf, -np.inf], np.nan)
+    out["body_pct"] = ((out["close"] - out["open"]) / candle_range).replace([np.inf, -np.inf], np.nan)
     body_abs = (out["close"] - out["open"]).abs()
     out["body_pct_abs"] = (body_abs / candle_range).replace([np.inf, -np.inf], np.nan)
     lower_shadow = (out[["open", "close"]].min(axis=1) - out["low"]).clip(lower=0)
     upper_shadow = (out["high"] - out[["open", "close"]].max(axis=1)).clip(lower=0)
-    out["lower_shadow_pct"] = (lower_shadow / candle_range).replace(
-        [np.inf, -np.inf], np.nan
-    )
-    out["upper_shadow_pct"] = (upper_shadow / candle_range).replace(
-        [np.inf, -np.inf], np.nan
-    )
+    out["lower_shadow_pct"] = (lower_shadow / candle_range).replace([np.inf, -np.inf], np.nan)
+    out["upper_shadow_pct"] = (upper_shadow / candle_range).replace([np.inf, -np.inf], np.nan)
     return _restore_panel_order(out, source_marked_sorted=source_marked_sorted)
 
 
-def _compute_panel_signals(
-    panel: pd.DataFrame,
-) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+def _compute_panel_signals(panel: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     missing = sorted(set(_PANEL_FEATURE_COLUMNS) - set(panel.columns), key=str.casefold)
     if missing:
         raise ValueError(f"panel signal stage is missing declared feature columns: {missing}")
@@ -262,11 +217,7 @@ def _compute_panel_signals(
         - 0.5 * out["upper_shadow_pct"].clip(lower=0.0, upper=1.0)
     )
 
-    pull_trend = (
-        (out["ma_fast"] > out["ma_mid"])
-        & (out["ma_mid"] > out["ma_slow"])
-        & (out["ret_60"] > 0.05)
-    )
+    pull_trend = (out["ma_fast"] > out["ma_mid"]) & (out["ma_mid"] > out["ma_slow"]) & (out["ret_60"] > 0.05)
     pull_drop = (out["ret_1"] <= -0.028) & (out["ret_1"] >= -0.046)
     pull_shape = (
         (out["range_pct"] >= 0.06)
@@ -287,71 +238,38 @@ def _compute_panel_signals(
         & (out["ret_5"] >= 0.22)
         & (out["prev_ret_1"] >= 0.035)
     )
-    chase_candle = (
-        (out["close_pos"] >= 0.72)
-        & (out["body_pct"] >= 0.35)
-        & (out["upper_shadow_pct"] <= 0.22)
-    )
-    chase_raw = (
-        is_2026
-        & chase_breakout
-        & chase_trend
-        & chase_accel
-        & chase_candle
-        & (out["vol_ratio20"] >= 1.2)
-    )
+    chase_candle = (out["close_pos"] >= 0.72) & (out["body_pct"] >= 0.35) & (out["upper_shadow_pct"] <= 0.22)
+    chase_raw = is_2026 & chase_breakout & chase_trend & chase_accel & chase_candle & (out["vol_ratio20"] >= 1.2)
     chase_recent = chase_raw.groupby(codes, sort=False).shift(1)
     chase_recent = (
-        chase_recent.groupby(codes, sort=False)
-        .rolling(5, min_periods=1)
-        .sum()
-        .reset_index(level=0, drop=True)
+        chase_recent.groupby(codes, sort=False).rolling(5, min_periods=1).sum().reset_index(level=0, drop=True)
     )
     chase_buy = chase_raw & (chase_recent.fillna(0) <= 0)
 
     out["score"] = np.where(chase_buy, 4.0 + chase_score, pull_score)
     out["score"] = (
-        pd.to_numeric(out["score"], errors="coerce")
-        .replace([np.inf, -np.inf], np.nan)
-        .fillna(-1e9)
-        .astype(float)
+        pd.to_numeric(out["score"], errors="coerce").replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
     )
     buy_cond = (pull_buy | chase_buy).fillna(False)
     pull_exit = pull_buy.groupby(codes, sort=False).shift(5)
     chase_exit = chase_buy.groupby(codes, sort=False).shift(5)
     take_profit = out["ret_3"] >= 0.04
-    stop_loss = (
-        (out["ret_1"] <= -0.043)
-        | (out["ret_3"] <= -0.052)
-        | (out["close"] < out["ma_fast"])
-    )
+    stop_loss = (out["ret_1"] <= -0.043) | (out["ret_3"] <= -0.052) | (out["close"] < out["ma_fast"])
     sell_cond = (pull_exit | chase_exit | take_profit | stop_loss).fillna(False)
-    buy_raw, sell_raw, out = apply_guardrails(
-        out,
-        buy_cond,
-        sell_cond,
-        STRATEGY_META["sort_spec"],
-    )
-    return _restore_signal_order(
-        buy_raw,
-        sell_raw,
-        out,
-        source_marked_sorted=source_marked_sorted,
-    )
+    buy_raw, sell_raw, out = apply_guardrails(out, buy_cond, sell_cond, STRATEGY_META["sort_spec"])
+    return _restore_signal_order(buy_raw, sell_raw, out, source_marked_sorted=source_marked_sorted)
 
 
 class Strategy(BaseStrategy):
     USE_SHARED_FEATURE_PLAN = True
     STRATEGY_META = STRATEGY_META
+
     def compute_features(self, panel: PanelView) -> FeatureBatch:
-        return compute_feature_batch(
-            panel,
-            _compute_panel_features,
-            strategy_meta=self.STRATEGY_META,
-        )
+        return compute_feature_batch(panel, _compute_panel_features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_panel_signals)
+
     build_time_ok = staticmethod(build_time_ok)
 
 
@@ -359,6 +277,31 @@ FEATURE_GRAPH = build_shared_panel_feature_graph(
     Strategy,
     graph_id="strategy_library.generated.codex_chase_dd_control_breakout",
     input_names=("open", "high", "low", "close", "volume"),
-    output_names=("ret_1", "ret_3", "ret_5", "ret_20", "ret_60", "prev_ret_1", "ma5", "ma10", "ma_fast", "ma_mid", "ma_slow", "ma20", "ma60", "high_20_prior", "vol_ma_20", "vol_ma_30", "vol_ratio20", "vol_ratio", "range_pct", "close_pos", "body_pct", "body_pct_abs", "lower_shadow_pct", "upper_shadow_pct"),
+    output_names=(
+        "ret_1",
+        "ret_3",
+        "ret_5",
+        "ret_20",
+        "ret_60",
+        "prev_ret_1",
+        "ma5",
+        "ma10",
+        "ma_fast",
+        "ma_mid",
+        "ma_slow",
+        "ma20",
+        "ma60",
+        "high_20_prior",
+        "vol_ma_20",
+        "vol_ma_30",
+        "vol_ratio20",
+        "vol_ratio",
+        "range_pct",
+        "close_pos",
+        "body_pct",
+        "body_pct_abs",
+        "lower_shadow_pct",
+        "upper_shadow_pct",
+    ),
 )
 Strategy.FEATURE_GRAPH = FEATURE_GRAPH

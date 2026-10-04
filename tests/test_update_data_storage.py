@@ -6,7 +6,6 @@ import pytest
 import tools.update_data as data_entry
 from tools import update_data_storage as storage
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -72,11 +71,7 @@ def _settings(*, dry_run: bool = False, batch_size: int = 2) -> storage.StorageS
 
 
 def _pool(connection: _Connection) -> storage.ConnectionPools:
-    return storage.ConnectionPools(
-        1,
-        settings_provider=lambda: _settings(),
-        connect_fn=lambda **_kwargs: connection,
-    )
+    return storage.ConnectionPools(1, settings_provider=lambda: _settings(), connect_fn=lambda **_kwargs: connection)
 
 
 def test_storage_policy_helpers_are_deterministic() -> None:
@@ -104,12 +99,14 @@ def test_write_df_to_mysql_normalizes_rows_and_uses_injected_pool() -> None:
     pool = _pool(connection)
     cache: dict[str, dict[str, str]] = {}
     logs: list[object] = []
-    frame = pd.DataFrame({
-        "ts_code": ["000001.SZ", "000001.SZ", "000001.SZ"],
-        "trade_date": ["2024-01-02", "bad-date", "2024-01-03"],
-        "close": [10.0, 11.0, 12.0],
-        "empty_column": [None, None, None],
-    })
+    frame = pd.DataFrame(
+        {
+            "ts_code": ["000001.SZ", "000001.SZ", "000001.SZ"],
+            "trade_date": ["2024-01-02", "bad-date", "2024-01-03"],
+            "close": [10.0, 11.0, 12.0],
+            "empty_column": [None, None, None],
+        }
+    )
 
     written = storage.write_df_to_mysql(
         "000001.SZ",
@@ -138,11 +135,7 @@ def test_write_df_to_mysql_dry_run_skips_connection_and_reports_rows() -> None:
     connection = _Connection(cursor)
     pool = _pool(connection)
     logs: list[object] = []
-    frame = pd.DataFrame({
-        "ts_code": ["000001.SZ"],
-        "trade_date": ["2024-01-02"],
-        "close": [10.0],
-    })
+    frame = pd.DataFrame({"ts_code": ["000001.SZ"], "trade_date": ["2024-01-02"], "close": [10.0]})
 
     written = storage.write_df_to_mysql(
         "000001.SZ",
@@ -174,12 +167,7 @@ def test_update_data_adapter_reads_current_storage_settings(monkeypatch) -> None
     monkeypatch.setattr(data_entry, "DRY_RUN", True)
 
     result = data_entry.write_df_to_mysql(
-        "000001.SZ",
-        "stock_data",
-        "000001_sz",
-        pd.DataFrame(),
-        ["ts_code"],
-        only_update_missing=True,
+        "000001.SZ", "stock_data", "000001_sz", pd.DataFrame(), ["ts_code"], only_update_missing=True
     )
 
     settings = captured["settings"]
@@ -203,22 +191,14 @@ def test_update_data_writer_reaches_storage_owner(monkeypatch) -> None:
     connection = _Connection(cursor)
     pool = _pool(connection)
     logs: list[object] = []
-    frame = pd.DataFrame({
-        "ts_code": ["000001.SZ"],
-        "trade_date": ["2024-01-02"],
-        "close": [10.0],
-    })
+    frame = pd.DataFrame({"ts_code": ["000001.SZ"], "trade_date": ["2024-01-02"], "close": [10.0]})
     data_entry._TABLE_SCHEMA_CACHE.clear()
     monkeypatch.setattr(data_entry, "DB_POOLS", pool)
     monkeypatch.setattr(data_entry, "DRY_RUN", False)
     monkeypatch.setattr(data_entry, "_log", logs.append)
 
     written = data_entry.write_df_to_mysql(
-        "000001.SZ",
-        "stock_data",
-        "000001_sz",
-        frame,
-        ["ts_code", "trade_date", "close"],
+        "000001.SZ", "stock_data", "000001_sz", frame, ["ts_code", "trade_date", "close"]
     )
 
     assert written == 1

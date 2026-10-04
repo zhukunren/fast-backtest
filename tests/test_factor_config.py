@@ -18,7 +18,6 @@ from quant_runtime.row_space import RowSpace
 from quant_runtime.stores import FeatureRef
 from quant_runtime.universe import StaticSnapshotUniverseProvider
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -52,7 +51,7 @@ def _write_config(path: Path, *, extra: str = "") -> None:
         "exact_horizon_policy = calendar_exact\n"
         "missing_horizon_policy = nan\n"
         "objective_horizon = 5\n"
-        "qualification_thresholds = {\"min_mean_rank_ic\": 0.02}\n"
+        'qualification_thresholds = {"min_mean_rank_ic": 0.02}\n'
         "qualification_comparison = strict\n"
         f"{extra}",
         encoding="utf-8",
@@ -82,10 +81,7 @@ def test_factor_config_loader_normalizes_sections_order_and_lists(tmp_path: Path
     first_path = tmp_path / "first.ini"
     second_path = tmp_path / "second.ini"
     _write_config(first_path)
-    _write_config(
-        second_path,
-        extra="\n[qualification]\nmin_mean_rank_ic = 0.02\n",
-    )
+    _write_config(second_path, extra="\n[qualification]\nmin_mean_rank_ic = 0.02\n")
     first = load_factor_config(first_path)
     second = load_factor_config(second_path)
     assert first.to_dict() == second.to_dict()
@@ -96,8 +92,7 @@ def test_factor_config_loader_normalizes_sections_order_and_lists(tmp_path: Path
 
 
 @pytest.mark.parametrize(
-    "legacy_field",
-    ["mode", "prefixes", "label", "start", "end", "lookback", "tail", "strict", "thresholds", "source"],
+    "legacy_field", ["mode", "prefixes", "label", "start", "end", "lookback", "tail", "strict", "thresholds", "source"]
 )
 def test_factor_config_mapping_rejects_legacy_field_aliases(legacy_field: str) -> None:
     with pytest.raises(FactorConfigError, match="unsupported factor config fields"):
@@ -114,12 +109,7 @@ def test_factor_config_mapping_rejects_legacy_field_aliases(legacy_field: str) -
         ("factor", "source", "factor.py"),
     ],
 )
-def test_factor_config_ini_rejects_legacy_field_aliases(
-    tmp_path: Path,
-    section: str,
-    field: str,
-    value: str,
-) -> None:
+def test_factor_config_ini_rejects_legacy_field_aliases(tmp_path: Path, section: str, field: str, value: str) -> None:
     path = tmp_path / "legacy.ini"
     _write_config(path, extra=f"\n[{section}]\n{field} = {value}\n")
 
@@ -162,11 +152,7 @@ def test_factor_config_rejects_invalid_values(tmp_path: Path, field: str, value:
         "qualification_thresholds": '{"min_mean_rank_ic": 0.02}',
     }[field]
     path.write_text(
-        path.read_text(encoding="utf-8").replace(
-            f"{field} = {original}",
-            f"{field} = {value}",
-        ),
-        encoding="utf-8",
+        path.read_text(encoding="utf-8").replace(f"{field} = {original}", f"{field} = {value}"), encoding="utf-8"
     )
     with pytest.raises(FactorConfigError, match=message):
         load_factor_config(path)
@@ -177,20 +163,15 @@ def test_factor_config_hash_and_run_contract_change_when_config_changes(tmp_path
     _write_config(path)
     first = load_factor_config(path)
     first_contract = RunContract(
-        dataset_id="demo",
-        config_canonical_hash=first.config_canonical_hash,
-        universe=UniverseEvidence(),
+        dataset_id="demo", config_canonical_hash=first.config_canonical_hash, universe=UniverseEvidence()
     )
     changed = path.read_text(encoding="utf-8").replace(
-        "universe_prefixes = 688,300,301",
-        "universe_prefixes = 300,301,600,688",
+        "universe_prefixes = 688,300,301", "universe_prefixes = 300,301,600,688"
     )
     path.write_text(changed, encoding="utf-8")
     second = load_factor_config(path)
     second_contract = RunContract(
-        dataset_id="demo",
-        config_canonical_hash=second.config_canonical_hash,
-        universe=UniverseEvidence(),
+        dataset_id="demo", config_canonical_hash=second.config_canonical_hash, universe=UniverseEvidence()
     )
     assert first.config_canonical_hash != second.config_canonical_hash
     assert first_contract.identity_hash() != second_contract.identity_hash()
@@ -221,16 +202,12 @@ def test_source_definition_mismatch_fails_closed() -> None:
 def test_m5_config_drives_universe_and_excludes_main_board() -> None:
     config = load_factor_config(ROOT / "web/factor_library/m5/config.ini", expected_name="m5")
     frame = pd.DataFrame(
-        {
-            "stock_code": ["300001.SZ", "301001.SZ", "688001.SH", "600001.SH"],
-            "trade_date": ["2024-01-02"] * 4,
-        }
+        {"stock_code": ["300001.SZ", "301001.SZ", "688001.SH", "600001.SH"], "trade_date": ["2024-01-02"] * 4}
     )
     row_space = RowSpace.from_frame(frame)
-    universe = StaticSnapshotUniverseProvider(
-        row_space.stock_codes,
-        code_prefixes=config.universe_prefixes,
-    ).resolve(row_space)
+    universe = StaticSnapshotUniverseProvider(row_space.stock_codes, code_prefixes=config.universe_prefixes).resolve(
+        row_space
+    )
     selected = {
         row_space.stock_codes[int(asset_id)]
         for row, asset_id in enumerate(row_space.asset_id_by_row)
@@ -249,8 +226,10 @@ def test_shared_read_contract_preserves_defaults_precedence_and_identity(tmp_pat
     from core.factor_config import load_factor_config as read_config
 
     path = tmp_path / "config.ini"
-    path.write_text("[factor]\nname = demo\nhorizons = 1,5\nquantiles = 7\n"
-                    "[evaluation]\nhorizons =\nquantiles = 3\n", encoding="utf-8")
+    path.write_text(
+        "[factor]\nname = demo\nhorizons = 1,5\nquantiles = 7\n[evaluation]\nhorizons =\nquantiles = 3\n",
+        encoding="utf-8",
+    )
     shared = read_config(path)
     owned = load_factor_config(path)
     assert owned == FactorConfig(name="demo", horizons=(1, 5), quantiles=3)

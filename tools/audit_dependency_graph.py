@@ -1,4 +1,5 @@
 """Audit local import dependencies for cycles in the active product surface."""
+
 from __future__ import annotations
 
 import argparse
@@ -7,7 +8,6 @@ import json
 import subprocess
 from pathlib import Path, PurePosixPath
 from typing import Iterable, Mapping
-
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_ROOTS = frozenset(
@@ -100,7 +100,11 @@ def imported_module_names(path: Path, *, module: str, local_modules: set[str]) -
         if isinstance(node, ast.Import):
             names.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
-            base = _resolve_relative(module, node.level, node.module, is_package=path.name == "__init__.py") if node.level else node.module
+            base = (
+                _resolve_relative(module, node.level, node.module, is_package=path.name == "__init__.py")
+                if node.level
+                else node.module
+            )
             if not base:
                 continue
             aliases = [alias.name for alias in node.names if alias.name != "*"]
@@ -201,7 +205,9 @@ def main(argv: list[str] | None = None) -> int:
     payload = audit_dependency_graph(ROOT)
     if args.json_out is not None:
         args.json_out.parent.mkdir(parents=True, exist_ok=True)
-        args.json_out.write_text(json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        args.json_out.write_text(
+            json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
     if payload["cycles"]:
         for cycle in payload["cycles"]:
             print(f"[FAIL] dependency cycle: {' -> '.join(cycle)}")

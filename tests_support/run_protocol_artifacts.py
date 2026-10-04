@@ -40,18 +40,10 @@ def build_risk_control_spec() -> RiskControlSpec:
     )
 
 
-def build_run_protocol_context(
-    tmp_path: Path,
-    *,
-    strategy_file: Path | None = None,
-) -> SimpleNamespace:
+def build_run_protocol_context(tmp_path: Path, *, strategy_file: Path | None = None) -> SimpleNamespace:
     cfg = get_config(reload=True)
     output_root = tmp_path / "run_out"
-    strategy_module = (
-        str(strategy_file)
-        if strategy_file is not None
-        else "strategy_library.builtin.breakout_20"
-    )
+    strategy_module = str(strategy_file) if strategy_file is not None else "strategy_library.builtin.breakout_20"
     cfg = replace(
         cfg,
         paths=replace(
@@ -102,8 +94,4 @@ def build_run_protocol_context(
     )
 
 
-__all__ = [
-    "build_risk_control_spec",
-    "build_run_protocol_context",
-    "build_strategy_spec",
-]
+__all__ = ["build_risk_control_spec", "build_run_protocol_context", "build_strategy_spec"]

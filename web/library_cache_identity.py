@@ -1,4 +1,5 @@
 """Cache identity contracts for the Web strategy library."""
+
 from __future__ import annotations
 
 import hashlib
@@ -8,10 +9,10 @@ from typing import Any
 from config.config_cache import compute_env_fingerprint
 from web.library_cache_signature import (
     _cache_window_error,
-    _cached_meta_window as _extract_cached_meta_window,
     _configured_backtest_window,
     _date_overrides_change_config_window,
 )
+from web.library_cache_signature import _cached_meta_window as _extract_cached_meta_window
 from web.library_evaluation_identity import EVALUATION_IDENTITY_SCHEMA_VERSION
 from web.library_metadata import (
     _expected_source_signature,
@@ -26,14 +27,8 @@ from web.library_metadata import (
     _stable_payload_hash,
 )
 
+_SENSITIVE_OVERRIDE_KEY_PARTS = ("access_key", "api_key", "password", "secret", "token")
 
-_SENSITIVE_OVERRIDE_KEY_PARTS = (
-    "access_key",
-    "api_key",
-    "password",
-    "secret",
-    "token",
-)
 
 def _cache_override_value(key: Any, value: Any) -> str:
     text = str(value or "").strip()
@@ -77,9 +72,7 @@ def _cache_static_signature(strat_cfg: dict[str, Any]) -> dict[str, Any]:
             "engine": str(strat_cfg.get("portfolio.engine") or "").strip(),
             "initial_capital": str(strat_cfg.get("portfolio.initial_capital") or "").strip(),
         },
-        "transaction_cost": {
-            "enable": _parse_bool_text(strat_cfg.get("transaction_cost.enable")),
-        },
+        "transaction_cost": {"enable": _parse_bool_text(strat_cfg.get("transaction_cost.enable"))},
         # Keep every strategy-local override in the identity.  The selected
         # cost and execution switches are not limited to the small legacy
         # subset below, and silently omitting one makes an old curve look
@@ -97,10 +90,7 @@ def _cache_static_signature(strat_cfg: dict[str, Any]) -> dict[str, Any]:
         _project_root / "config.local.ini",
     )
     static["global_config_files"] = {
-        str(path.relative_to(_project_root)).replace("\\", "/"): _source_file_signature(
-            path.parent,
-            path,
-        )
+        str(path.relative_to(_project_root)).replace("\\", "/"): _source_file_signature(path.parent, path)
         for path in config_paths
         if path.is_file()
     }
@@ -109,17 +99,11 @@ def _cache_static_signature(strat_cfg: dict[str, Any]) -> dict[str, Any]:
     # cache metadata while still invalidating a result after an override.
     static["environment_fingerprint"] = compute_env_fingerprint()
     if "panel.source" in strat_cfg:
-        static["panel"] = {
-            "source": str(strat_cfg.get("panel.source") or "").strip(),
-        }
+        static["panel"] = {"source": str(strat_cfg.get("panel.source") or "").strip()}
     if "mysql.daily_fields" in strat_cfg:
-        static.setdefault("mysql", {})["daily_fields"] = _split_csv_text(
-            strat_cfg.get("mysql.daily_fields")
-        )
+        static.setdefault("mysql", {})["daily_fields"] = _split_csv_text(strat_cfg.get("mysql.daily_fields"))
     if "mysql.etf_db" in strat_cfg:
-        static.setdefault("mysql", {})["etf_db"] = str(
-            strat_cfg.get("mysql.etf_db") or ""
-        ).strip()
+        static.setdefault("mysql", {})["etf_db"] = str(strat_cfg.get("mysql.etf_db") or "").strip()
 
     fixed_rebalance_keys = (
         "target_weights",
@@ -147,21 +131,11 @@ def _cache_static_signature(strat_cfg: dict[str, Any]) -> dict[str, Any]:
     if static["portfolio"]["engine"].casefold() == "target_weight":
         static["target_weight"] = {
             "execution": {
-                "signal_available_at": str(
-                    strat_cfg.get("run.signal_available_at") or ""
-                ).strip(),
-                "exec_buy_timing": str(
-                    strat_cfg.get("run.exec_buy_timing") or ""
-                ).strip(),
-                "exec_sell_timing": str(
-                    strat_cfg.get("run.exec_sell_timing") or ""
-                ).strip(),
-                "exec_shift_t1": _parse_bool_text(
-                    strat_cfg.get("run.exec_shift_t1")
-                ),
-                "exec_allow_intraday": _parse_bool_text(
-                    strat_cfg.get("run.exec_allow_intraday")
-                ),
+                "signal_available_at": str(strat_cfg.get("run.signal_available_at") or "").strip(),
+                "exec_buy_timing": str(strat_cfg.get("run.exec_buy_timing") or "").strip(),
+                "exec_sell_timing": str(strat_cfg.get("run.exec_sell_timing") or "").strip(),
+                "exec_shift_t1": _parse_bool_text(strat_cfg.get("run.exec_shift_t1")),
+                "exec_allow_intraday": _parse_bool_text(strat_cfg.get("run.exec_allow_intraday")),
                 "exec_allow_after_hours_fixed_price_sell": _parse_bool_text(
                     strat_cfg.get("run.exec_allow_after_hours_fixed_price_sell")
                 ),
@@ -204,14 +178,10 @@ def _build_strategy_version_summary(
 ) -> dict[str, Any]:
     source_signature = _source_file_signature(directory, source_path)
     static_signature = _cache_static_signature(strat_cfg)
-    config_hash = _stable_payload_hash({
-        "static": static_signature,
-        "configured_window": _configured_backtest_window(strat_cfg),
-    })
-    version_hash = _stable_payload_hash({
-        "source": source_signature,
-        "config_hash": config_hash,
-    })
+    config_hash = _stable_payload_hash(
+        {"static": static_signature, "configured_window": _configured_backtest_window(strat_cfg)}
+    )
+    version_hash = _stable_payload_hash({"source": source_signature, "config_hash": config_hash})
 
     cached_signature = {}
     if isinstance(cached_meta, dict):
@@ -224,23 +194,13 @@ def _build_strategy_version_summary(
     cached_window = cached_signature.get("configured_window") if isinstance(cached_signature, dict) else {}
     cached_config_hash = ""
     if cached_static or cached_window:
-        cached_config_hash = _stable_payload_hash({
-            "static": cached_static,
-            "configured_window": cached_window,
-        })
+        cached_config_hash = _stable_payload_hash({"static": cached_static, "configured_window": cached_window})
 
     version_changed = bool(
         cached_meta is not None
         and (
-            (
-                source_signature
-                and isinstance(cached_source, dict)
-                and cached_source != source_signature
-            )
-            or (
-                cached_config_hash
-                and cached_config_hash != config_hash
-            )
+            (source_signature and isinstance(cached_source, dict) and cached_source != source_signature)
+            or (cached_config_hash and cached_config_hash != config_hash)
         )
     )
 
@@ -329,10 +289,7 @@ def _build_cache_config_signature(
 
 
 def _current_cache_signature(
-    cached_meta: dict[str, Any],
-    strat_cfg: dict[str, Any],
-    *,
-    directory: Path | None = None,
+    cached_meta: dict[str, Any], strat_cfg: dict[str, Any], *, directory: Path | None = None
 ) -> tuple[bool, str]:
     expected_module = strat_cfg.get("strategy.module", "")
     if expected_module and not _cached_meta_matches_module(cached_meta, expected_module):
@@ -367,10 +324,7 @@ def _current_cache_signature(
 
 
 def _cache_signature_matches_config(
-    cached_meta: dict[str, Any],
-    strat_cfg: dict[str, Any],
-    *,
-    directory: Path | None = None,
+    cached_meta: dict[str, Any], strat_cfg: dict[str, Any], *, directory: Path | None = None
 ) -> bool:
     matches, _ = _current_cache_signature(cached_meta, strat_cfg, directory=directory)
     return matches
@@ -382,10 +336,7 @@ def _cached_meta_window(cached_meta: dict[str, Any] | None) -> dict[str, str]:
 
 
 def _cache_signature_error(
-    cached_meta: dict[str, Any] | None,
-    strat_cfg: dict[str, Any],
-    *,
-    directory: Path | None = None,
+    cached_meta: dict[str, Any] | None, strat_cfg: dict[str, Any], *, directory: Path | None = None
 ) -> str:
     if not isinstance(cached_meta, dict):
         return "缺少 meta.json"

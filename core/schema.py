@@ -3,9 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Iterable, List, Tuple
 
-from core.constants import COL_TRADE_DATE, COL_STOCK_CODE, SIGNAL_COL_DIRECTION
+from core.constants import COL_STOCK_CODE, COL_TRADE_DATE, SIGNAL_COL_DIRECTION
 from core.exceptions import DataValidationError
-
 
 SIGNAL_NORMALIZED_ATTR = "_normalized_signal_frame"
 SIGNAL_SORTED_DATE_CODE_ATTR = "_sorted_date_code"

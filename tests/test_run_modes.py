@@ -13,42 +13,22 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.context import create_backtest_context
 from backtest.artifacts import ArtifactPolicy
-from backtest.decisions import (
-    DecisionBatch,
-    DecisionIdentity,
-    TargetWeightDecision,
-    TargetWeightDecisionArtifacts,
-)
-from backtest.engines import (
-    EngineResult,
-    LedgerAssessmentSource,
-    SegmentAssessmentSource,
-)
+from backtest.context import create_backtest_context
+from backtest.decisions import DecisionBatch, DecisionIdentity, TargetWeightDecision, TargetWeightDecisionArtifacts
+from backtest.engines import EngineResult, LedgerAssessmentSource, SegmentAssessmentSource
 from backtest.orchestration import BacktestOrchestrator, run_backtest
-from backtest.pipeline_result import SignalPipelineResult
-from backtest.result import (
-    AssessPayload,
-    CurvePayload,
-    RebalanceExecutionArtifacts,
-    SinglePayload,
-)
-from core.exceptions import DataSourceError, DataValidationError
 from backtest.panel_native import ColumnStore
+from backtest.pipeline_result import SignalPipelineResult
+from backtest.result import AssessPayload, CurvePayload, RebalanceExecutionArtifacts, SinglePayload
+from core.exceptions import DataSourceError, DataValidationError
 from tests_support.panel_native_fixtures import make_panel_selection, make_quote_store
 from tests_support.run_result_factory import ledger_execution, vectorized_execution
-
 
 pytestmark = pytest.mark.integration
 
 
-def _make_cfg(
-    tmp_path: Path,
-    *,
-    mode: str = "curve",
-    engine: str = "legacy",
-):
+def _make_cfg(tmp_path: Path, *, mode: str = "curve", engine: str = "legacy"):
     return SimpleNamespace(
         run=SimpleNamespace(
             run_mode=mode,
@@ -60,11 +40,7 @@ def _make_cfg(
         ),
         backtest=SimpleNamespace(default_stock_code="000001.SZ"),
         portfolio=SimpleNamespace(
-            engine=engine,
-            initial_capital=1_000_000.0,
-            lot_size=100,
-            cash_buffer_pct=0.0,
-            allow_partial_fill=True,
+            engine=engine, initial_capital=1_000_000.0, lot_size=100, cash_buffer_pct=0.0, allow_partial_fill=True
         ),
         performance=SimpleNamespace(net_value_jit=False),
         transaction_cost=SimpleNamespace(
@@ -78,10 +54,7 @@ def _make_cfg(
         ),
         trade_constraints=SimpleNamespace(),
         strategy=SimpleNamespace(module="strategy_library.builtin.__not_loaded__"),
-        fixed_rebalance=SimpleNamespace(
-            symbol_type="stock",
-            rebalance_frequency="monthly",
-        ),
+        fixed_rebalance=SimpleNamespace(symbol_type="stock", rebalance_frequency="monthly"),
         tushare=SimpleNamespace(exchange="SSE", token="test-token"),
         paths=SimpleNamespace(
             repo_root=tmp_path,
@@ -94,20 +67,12 @@ def _make_cfg(
 
 
 def _make_spec():
-    return SimpleNamespace(
-        top_n=1,
-        sort_spec=[("score", False)],
-        portfolio_num_j=1,
-        portfolio_num_i=1,
-    )
+    return SimpleNamespace(top_n=1, sort_spec=[("score", False)], portfolio_num_j=1, portfolio_num_i=1)
 
 
 def _make_policy():
     return SimpleNamespace(
-        buy_timing="next_open",
-        sell_timing="signal_close",
-        shift_t1_sell=False,
-        allow_intraday=False,
+        buy_timing="next_open", sell_timing="signal_close", shift_t1_sell=False, allow_intraday=False
     )
 
 
@@ -119,22 +84,13 @@ def _identity_panel(panel: pd.DataFrame) -> pd.DataFrame:
     return panel
 
 
-_PANEL_STRATEGY = SimpleNamespace(
-    compute_features=lambda panel: None,
-    compute_signals=lambda panel: None,
-)
-_PANEL_DESCRIPTOR = SimpleNamespace(
-    strategy=_PANEL_STRATEGY,
-    contract=object(),
-)
+_PANEL_STRATEGY = SimpleNamespace(compute_features=lambda panel: None, compute_signals=lambda panel: None)
+_PANEL_DESCRIPTOR = SimpleNamespace(strategy=_PANEL_STRATEGY, contract=object())
 _SINGLE_STRATEGY = SimpleNamespace(build_single_signals=_identity_panel)
 
 
 def _panel_runtime_kwargs() -> dict[str, object]:
-    return {
-        "strategy": _PANEL_STRATEGY,
-        "strategy_descriptor": _PANEL_DESCRIPTOR,
-    }
+    return {"strategy": _PANEL_STRATEGY, "strategy_descriptor": _PANEL_DESCRIPTOR}
 
 
 def _pipeline_with_topn(*, stock_codes: tuple[object, ...] = ("000001.SZ",)) -> SignalPipelineResult:
@@ -148,12 +104,7 @@ def _pipeline_with_topn(*, stock_codes: tuple[object, ...] = ("000001.SZ",)) -> 
         }
     )
     valid_codes = sorted(
-        {
-            str(code).strip().upper()
-            for code in stock_codes
-            if code is not None and str(code).strip()
-        },
-        key=str.casefold,
+        {str(code).strip().upper() for code in stock_codes if code is not None and str(code).strip()}, key=str.casefold
     )
     price_frames = {
         code: pd.DataFrame(
@@ -170,8 +121,7 @@ def _pipeline_with_topn(*, stock_codes: tuple[object, ...] = ("000001.SZ",)) -> 
         for code in valid_codes
     }
     native_selected = topn_df.loc[
-        topn_df["stock_code"].notna()
-        & topn_df["stock_code"].astype(str).str.strip().ne("")
+        topn_df["stock_code"].notna() & topn_df["stock_code"].astype(str).str.strip().ne("")
     ].drop_duplicates(["trade_date", "stock_code"])
     panel, selection = make_panel_selection(price_frames, native_selected)
     return SignalPipelineResult(
@@ -197,18 +147,8 @@ def _pipeline_without_topn() -> SignalPipelineResult:
         }
     )
     empty = pd.DataFrame(columns=["trade_date", "stock_code", "score"])
-    candidate = pd.DataFrame(
-        {
-            "trade_date": [trade_days[0]],
-            "stock_code": ["000001.SZ"],
-            "score": [1.0],
-        }
-    )
-    panel, selection = make_panel_selection(
-        {"000001.SZ": price_frame},
-        empty,
-        candidate_df=candidate,
-    )
+    candidate = pd.DataFrame({"trade_date": [trade_days[0]], "stock_code": ["000001.SZ"], "score": [1.0]})
+    panel, selection = make_panel_selection({"000001.SZ": price_frame}, empty, candidate_df=candidate)
     return SignalPipelineResult(
         selection=selection,
         price_panel=panel,
@@ -236,10 +176,7 @@ class _RecordingEngine:
 
 
 def test_assessment_sources_expose_algorithm_inputs_without_engine_names() -> None:
-    assert set(SegmentAssessmentSource.__dataclass_fields__) == {
-        "trading_frames",
-        "accounting_mode",
-    }
+    assert set(SegmentAssessmentSource.__dataclass_fields__) == {"trading_frames", "accounting_mode"}
     assert set(LedgerAssessmentSource.__dataclass_fields__) == {
         "equity_curve",
         "fills_df",
@@ -260,13 +197,7 @@ def test_assessment_sources_expose_algorithm_inputs_without_engine_names() -> No
     ],
 )
 def test_orchestrator_validates_route_contracts(
-    tmp_path: Path,
-    mode: str,
-    engine: str,
-    spec,
-    risk_policy,
-    panel_contract: bool,
-    message: str,
+    tmp_path: Path, mode: str, engine: str, spec, risk_policy, panel_contract: bool, message: str
 ) -> None:
     cfg = _make_cfg(tmp_path, mode=mode, engine=engine)
     ctx = create_backtest_context(
@@ -278,11 +209,7 @@ def test_orchestrator_validates_route_contracts(
     )
 
     with pytest.raises(DataValidationError, match=message):
-        BacktestOrchestrator(
-            ctx=ctx,
-            start_time="20240101",
-            end_time="20240131",
-        )
+        BacktestOrchestrator(ctx=ctx, start_time="20240101", end_time="20240131")
 
 
 def test_curve_mode_builds_explicit_engine_request_and_discriminated_result(tmp_path: Path) -> None:
@@ -292,12 +219,7 @@ def test_curve_mode_builds_explicit_engine_request_and_discriminated_result(tmp_
     policy = _make_policy()
     risk_policy = _make_risk_policy()
     pipeline = _pipeline_with_topn()
-    equity_curve = pd.DataFrame(
-        {
-            "trade_date": pipeline.trade_days,
-            "sum_net_value": [1.0, 1.1],
-        }
-    )
+    equity_curve = pd.DataFrame({"trade_date": pipeline.trade_days, "sum_net_value": [1.0, 1.1]})
     execution = vectorized_execution(
         equity_curve=equity_curve,
         trading_frames={"df_1_1": pd.DataFrame({"trade_date": pipeline.trade_days})},
@@ -305,13 +227,10 @@ def test_curve_mode_builds_explicit_engine_request_and_discriminated_result(tmp_
     )
     engine = _RecordingEngine(engine_id="slot", execution=execution)
 
-    with patch(
-        "backtest.orchestration.runner.SignalDecisionPipeline.run",
-        return_value=pipeline,
-    ), patch(
-        "backtest.orchestration.runner.compose_engine",
-        return_value=engine,
-    ) as compose_mock:
+    with (
+        patch("backtest.orchestration.runner.SignalDecisionPipeline.run", return_value=pipeline),
+        patch("backtest.orchestration.runner.compose_engine", return_value=engine) as compose_mock,
+    ):
         result = run_backtest(
             "20240101",
             "20240131",
@@ -353,10 +272,10 @@ def test_curve_mode_returns_explicit_empty_payload_without_composing_engine(tmp_
     cfg = _make_cfg(tmp_path)
     pipeline = _pipeline_without_topn()
 
-    with patch(
-        "backtest.orchestration.runner.SignalDecisionPipeline.run",
-        return_value=pipeline,
-    ), patch("backtest.orchestration.runner.compose_engine") as compose_mock:
+    with (
+        patch("backtest.orchestration.runner.SignalDecisionPipeline.run", return_value=pipeline),
+        patch("backtest.orchestration.runner.compose_engine") as compose_mock,
+    ):
         result = run_backtest(
             "20240101",
             "20240131",
@@ -380,10 +299,7 @@ def test_assess_mode_passes_strategy_and_risk_fills_explicitly(tmp_path: Path) -
     cfg = _make_cfg(tmp_path, mode="assess", engine="broker")
     pipeline = _pipeline_with_topn(stock_codes=("000001.SZ", None, "000001.SZ"))
     equity_curve = pd.DataFrame(
-        {
-            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
-            "sum_net_value": [1.0, 0.99],
-        }
+        {"trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]), "sum_net_value": [1.0, 0.99]}
     )
     fills_df = pd.DataFrame(
         {
@@ -404,36 +320,22 @@ def test_assess_mode_passes_strategy_and_risk_fills_explicitly(tmp_path: Path) -
             "source": ["risk"],
         }
     )
-    execution = ledger_execution(
-        equity_curve=equity_curve,
-        fills_df=fills_df,
-        risk_fills_df=risk_fills_df,
-    )
+    execution = ledger_execution(equity_curve=equity_curve, fills_df=fills_df, risk_fills_df=risk_fills_df)
     engine = _RecordingEngine(
         engine_id="broker",
         execution=execution,
         assessment_source=LedgerAssessmentSource(
-            equity_curve=equity_curve,
-            fills_df=fills_df,
-            risk_fills_df=risk_fills_df,
+            equity_curve=equity_curve, fills_df=fills_df, risk_fills_df=risk_fills_df
         ),
     )
     summary_df = pd.DataFrame({"评估股票数": [1], "交易笔数": [1]})
 
-    with patch(
-        "backtest.orchestration.runner.SignalDecisionPipeline.run",
-        return_value=pipeline,
-    ), patch(
-        "backtest.orchestration.runner.compose_engine",
-        return_value=engine,
-    ), patch.object(
-        BacktestOrchestrator,
-        "_evaluate_topn_segments",
-        return_value=(pd.DataFrame(), pd.DataFrame()),
-    ), patch(
-        "backtest.evaluation.assess.build_assess_summary_from_broker",
-        return_value=summary_df,
-    ) as summary_mock:
+    with (
+        patch("backtest.orchestration.runner.SignalDecisionPipeline.run", return_value=pipeline),
+        patch("backtest.orchestration.runner.compose_engine", return_value=engine),
+        patch.object(BacktestOrchestrator, "_evaluate_topn_segments", return_value=(pd.DataFrame(), pd.DataFrame())),
+        patch("backtest.evaluation.assess.build_assess_summary_from_broker", return_value=summary_df) as summary_mock,
+    ):
         result = run_backtest(
             "20240101",
             "20240131",
@@ -456,10 +358,10 @@ def test_assess_mode_passes_strategy_and_risk_fills_explicitly(tmp_path: Path) -
 def test_assess_mode_without_topn_does_not_compose_engine(tmp_path: Path) -> None:
     cfg = _make_cfg(tmp_path, mode="assess", engine="broker")
 
-    with patch(
-        "backtest.orchestration.runner.SignalDecisionPipeline.run",
-        return_value=_pipeline_without_topn(),
-    ), patch("backtest.orchestration.runner.compose_engine") as compose_mock:
+    with (
+        patch("backtest.orchestration.runner.SignalDecisionPipeline.run", return_value=_pipeline_without_topn()),
+        patch("backtest.orchestration.runner.compose_engine") as compose_mock,
+    ):
         result = run_backtest(
             "20240101",
             "20240131",
@@ -478,16 +380,12 @@ def test_assess_mode_without_topn_does_not_compose_engine(tmp_path: Path) -> Non
 
 def test_single_mode_returns_single_payload_without_composing_portfolio_engine(tmp_path: Path) -> None:
     cfg = _make_cfg(tmp_path, mode="single")
-    frame = pd.DataFrame(
-        {
-            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
-            "close": [10.0, 10.5],
-        }
-    )
+    frame = pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]), "close": [10.0, 10.5]})
 
-    with patch("backtest.single_runner.run_single_stock", return_value=frame), patch(
-        "backtest.orchestration.runner.compose_engine"
-    ) as compose_mock:
+    with (
+        patch("backtest.single_runner.run_single_stock", return_value=frame),
+        patch("backtest.orchestration.runner.compose_engine") as compose_mock,
+    ):
         result = run_backtest(
             "20240101",
             "20240131",
@@ -536,12 +434,7 @@ def test_fixed_rebalance_bypasses_signal_pipeline_and_strategy_contract(tmp_path
         artifacts=TargetWeightDecisionArtifacts(target_weights={"510300.SH": 1.0}),
         trade_days=trade_days,
     )
-    equity_curve = pd.DataFrame(
-        {
-            "trade_date": quote_store.trade_days,
-            "sum_net_value": [1.0, 1.02],
-        }
-    )
+    equity_curve = pd.DataFrame({"trade_date": quote_store.trade_days, "sum_net_value": [1.0, 1.02]})
     execution = RebalanceExecutionArtifacts(
         equity_curve=equity_curve,
         orders_df=pd.DataFrame(),
@@ -551,18 +444,14 @@ def test_fixed_rebalance_bypasses_signal_pipeline_and_strategy_contract(tmp_path
     )
     engine = _RecordingEngine(engine_id="fixed_rebalance", execution=execution)
 
-    with patch(
-        "backtest.signal.inputs.get_trade_days",
-        return_value=list(trade_days),
-    ) as calendar_mock, patch(
-        "backtest.fixed_rebalance_runner.build_target_weight_decision",
-        return_value=decision,
-    ) as decision_mock, patch(
-        "backtest.orchestration.runner.compose_engine",
-        return_value=engine,
-    ), patch(
-        "backtest.orchestration.runner.SignalDecisionPipeline.run",
-        side_effect=AssertionError("fixed_rebalance must bypass signal pipeline"),
+    with (
+        patch("backtest.signal.inputs.get_trade_days", return_value=list(trade_days)) as calendar_mock,
+        patch("backtest.fixed_rebalance_runner.build_target_weight_decision", return_value=decision) as decision_mock,
+        patch("backtest.orchestration.runner.compose_engine", return_value=engine),
+        patch(
+            "backtest.orchestration.runner.SignalDecisionPipeline.run",
+            side_effect=AssertionError("fixed_rebalance must bypass signal pipeline"),
+        ),
     ):
         result = run_backtest(
             "20240101",
@@ -610,25 +499,16 @@ def test_curve_plotting_receives_explicit_equity_curve(tmp_path: Path) -> None:
     cfg = _make_cfg(tmp_path)
     cfg.run.plot_net_value = True
     pipeline = _pipeline_with_topn()
-    equity_curve = pd.DataFrame(
-        {"trade_date": pipeline.trade_days, "sum_net_value": [1.0, 1.05]}
-    )
-    engine = _RecordingEngine(
-        engine_id="legacy",
-        execution=vectorized_execution(equity_curve=equity_curve),
-    )
+    equity_curve = pd.DataFrame({"trade_date": pipeline.trade_days, "sum_net_value": [1.0, 1.05]})
+    engine = _RecordingEngine(engine_id="legacy", execution=vectorized_execution(equity_curve=equity_curve))
 
-    with patch(
-        "backtest.orchestration.runner.SignalDecisionPipeline.run",
-        return_value=pipeline,
-    ), patch(
-        "backtest.orchestration.runner.compose_engine",
-        return_value=engine,
-    ), patch(
-        "strategies.spec.write_complete_strategy_spec",
-    ), patch(
-        "backtest.artifacts.write_run_result_artifacts",
-    ), patch("backtest.netvalue.plot.plot_net_value") as plot_mock:
+    with (
+        patch("backtest.orchestration.runner.SignalDecisionPipeline.run", return_value=pipeline),
+        patch("backtest.orchestration.runner.compose_engine", return_value=engine),
+        patch("strategies.spec.write_complete_strategy_spec"),
+        patch("backtest.artifacts.write_run_result_artifacts"),
+        patch("backtest.netvalue.plot.plot_net_value") as plot_mock,
+    ):
         run_backtest(
             "20240101",
             "20240131",
@@ -648,12 +528,11 @@ def test_output_boundary_receives_only_run_result(tmp_path: Path) -> None:
     cfg.run.profile_timing = True
     pipeline = _pipeline_without_topn()
 
-    with patch(
-        "backtest.orchestration.runner.SignalDecisionPipeline.run",
-        return_value=pipeline,
-    ), patch("strategies.spec.write_complete_strategy_spec"), patch(
-        "backtest.reporting.artifact_outputs.write_run_result_outputs"
-    ) as output_mock:
+    with (
+        patch("backtest.orchestration.runner.SignalDecisionPipeline.run", return_value=pipeline),
+        patch("strategies.spec.write_complete_strategy_spec"),
+        patch("backtest.reporting.artifact_outputs.write_run_result_outputs") as output_mock,
+    ):
         result = run_backtest(
             "20240101",
             "20240131",
@@ -670,14 +549,10 @@ def test_output_boundary_receives_only_run_result(tmp_path: Path) -> None:
     assert result.timings_sec["artifact_projection"] > 0
 
 
-def test_artifact_policy_none_and_full_preserve_financial_results(
-    tmp_path: Path,
-) -> None:
+def test_artifact_policy_none_and_full_preserve_financial_results(tmp_path: Path) -> None:
     cfg = _make_cfg(tmp_path)
     pipeline = _pipeline_with_topn()
-    equity_curve = pd.DataFrame(
-        {"trade_date": pipeline.trade_days, "sum_net_value": [1.0, 1.075]}
-    )
+    equity_curve = pd.DataFrame({"trade_date": pipeline.trade_days, "sum_net_value": [1.0, 1.075]})
     execution = vectorized_execution(
         equity_curve=equity_curve,
         trading_frames={"df_1_1": pd.DataFrame({"trade_date": pipeline.trade_days})},
@@ -692,51 +567,31 @@ def test_artifact_policy_none_and_full_preserve_financial_results(
         "risk_cfg": _make_risk_policy(),
         **_panel_runtime_kwargs(),
     }
-    with patch(
-        "backtest.orchestration.runner.SignalDecisionPipeline.run",
-        return_value=pipeline,
-    ), patch(
-        "backtest.orchestration.runner.compose_engine",
-        return_value=engine,
-    ), patch(
-        "backtest.panel_native.projection.project_selection_frame",
-        side_effect=AssertionError("ArtifactPolicy.NONE projected selected signals"),
-    ), patch(
-        "backtest.panel_native.projection.project_daily_summary",
-        side_effect=AssertionError("ArtifactPolicy.NONE projected daily summary"),
+    with (
+        patch("backtest.orchestration.runner.SignalDecisionPipeline.run", return_value=pipeline),
+        patch("backtest.orchestration.runner.compose_engine", return_value=engine),
+        patch(
+            "backtest.panel_native.projection.project_selection_frame",
+            side_effect=AssertionError("ArtifactPolicy.NONE projected selected signals"),
+        ),
+        patch(
+            "backtest.panel_native.projection.project_daily_summary",
+            side_effect=AssertionError("ArtifactPolicy.NONE projected daily summary"),
+        ),
     ):
-        none_result = run_backtest(
-            "20240101",
-            "20240131",
-            artifact_policy=ArtifactPolicy.NONE,
-            **common,
-        )
+        none_result = run_backtest("20240101", "20240131", artifact_policy=ArtifactPolicy.NONE, **common)
 
-    with patch(
-        "backtest.orchestration.runner.SignalDecisionPipeline.run",
-        return_value=pipeline,
-    ), patch(
-        "backtest.orchestration.runner.compose_engine",
-        return_value=engine,
-    ), patch(
-        "strategies.spec.write_complete_strategy_spec",
-    ), patch(
-        "backtest.artifacts.write_run_result_artifacts",
+    with (
+        patch("backtest.orchestration.runner.SignalDecisionPipeline.run", return_value=pipeline),
+        patch("backtest.orchestration.runner.compose_engine", return_value=engine),
+        patch("strategies.spec.write_complete_strategy_spec"),
+        patch("backtest.artifacts.write_run_result_artifacts"),
     ):
-        full_result = run_backtest(
-            "20240101",
-            "20240131",
-            artifact_policy=ArtifactPolicy.FULL,
-            **common,
-        )
+        full_result = run_backtest("20240101", "20240131", artifact_policy=ArtifactPolicy.FULL, **common)
 
     assert isinstance(none_result.payload, CurvePayload)
     assert isinstance(full_result.payload, CurvePayload)
-    pd.testing.assert_frame_equal(
-        none_result.payload.equity_curve,
-        full_result.payload.equity_curve,
-        check_exact=True,
-    )
+    pd.testing.assert_frame_equal(none_result.payload.equity_curve, full_result.payload.equity_curve, check_exact=True)
     assert none_result.payload.metrics == full_result.payload.metrics
     assert none_result.payload.execution is full_result.payload.execution
     assert none_result.request.signal_stock_count == full_result.request.signal_stock_count
@@ -758,26 +613,14 @@ def test_summary_metrics_do_not_log_execution_metrics_from_stock_rows(tmp_path: 
         logger=logger,
         **_panel_runtime_kwargs(),
     )
-    orchestrator = BacktestOrchestrator(
-        ctx=ctx,
-        start_time="20240101",
-        end_time="20240131",
-    )
+    orchestrator = BacktestOrchestrator(ctx=ctx, start_time="20240101", end_time="20240131")
     names: list[str] = []
 
     with patch(
-        "backtest.orchestration.runner.log_metric",
-        side_effect=lambda name, logger=None, **kwargs: names.append(name),
+        "backtest.orchestration.runner.log_metric", side_effect=lambda name, logger=None, **kwargs: names.append(name)
     ):
         orchestrator._print_backtest_summary_stats(
-            [
-                {
-                    "交易笔数": 2,
-                    "收益率为正的交易笔数": 1,
-                    "单笔平均收益率*交易笔数": 0.1,
-                    "实际交易段交易笔数": 999,
-                }
-            ]
+            [{"交易笔数": 2, "收益率为正的交易笔数": 1, "单笔平均收益率*交易笔数": 0.1, "实际交易段交易笔数": 999}]
         )
 
     assert names == ["signal_stock_count", "trade_count", "avg_trade_return", "win_rate"]

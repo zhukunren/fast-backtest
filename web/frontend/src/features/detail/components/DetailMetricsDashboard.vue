@@ -27,13 +27,31 @@ function tone(value: number | null): string {
 }
 
 const metrics = computed(() => [
-  { key: 'cum_return', label: '累计收益', value: percent(props.cumulativeReturn, true), tone: tone(props.cumulativeReturn) },
+  {
+    key: 'cum_return',
+    label: '累计收益',
+    value: percent(props.cumulativeReturn, true),
+    tone: tone(props.cumulativeReturn),
+  },
   { key: 'ann_return', label: '年化收益', value: percent(props.annualReturn, true), tone: tone(props.annualReturn) },
-  { key: 'max_drawdown', label: '最大回撤', value: percent(props.maxDrawdown === null ? null : -Math.abs(props.maxDrawdown)), tone: tone(props.maxDrawdown === null ? null : -Math.abs(props.maxDrawdown)) },
+  {
+    key: 'max_drawdown',
+    label: '最大回撤',
+    value: percent(props.maxDrawdown === null ? null : -Math.abs(props.maxDrawdown)),
+    tone: tone(props.maxDrawdown === null ? null : -Math.abs(props.maxDrawdown)),
+  },
   { key: 'sharpe', label: 'Sharpe', value: number(props.sharpe), tone: '' },
   { key: 'calmar', label: 'Calmar', value: number(props.calmar), tone: '' },
   { key: 'win_rate', label: '交易胜率', value: percent(props.winRate), tone: '' },
-  { key: 'trade_count', label: '交易次数', value: props.tradeCount !== null && Number.isFinite(props.tradeCount) ? Math.round(props.tradeCount).toLocaleString('zh-CN') : '-', tone: '' },
+  {
+    key: 'trade_count',
+    label: '交易次数',
+    value:
+      props.tradeCount !== null && Number.isFinite(props.tradeCount)
+        ? Math.round(props.tradeCount).toLocaleString('zh-CN')
+        : '-',
+    tone: '',
+  },
   { key: 'volatility', label: '年化波动', value: percent(props.volatility), tone: '' },
 ])
 const explanations: Record<string, string> = {
@@ -59,7 +77,13 @@ const explanations: Record<string, string> = {
     </dl>
     <details class="dashboard-more">
       <summary>更多指标与说明<span>风险收益比 · 胜率 · 交易次数</span></summary>
-      <dl class="dashboard-extended"><div v-for="metric in metrics.slice(3)" :key="metric.key" class="dashboard-metric" :data-metric="metric.key"><dt>{{ metric.label }}</dt><dd>{{ loading ? '-' : metric.value }}</dd><dd class="metric-explanation">{{ explanations[metric.key] }}</dd></div></dl>
+      <dl class="dashboard-extended">
+        <div v-for="metric in metrics.slice(3)" :key="metric.key" class="dashboard-metric" :data-metric="metric.key">
+          <dt>{{ metric.label }}</dt>
+          <dd>{{ loading ? '-' : metric.value }}</dd>
+          <dd class="metric-explanation">{{ explanations[metric.key] }}</dd>
+        </div>
+      </dl>
     </details>
   </section>
 </template>
@@ -79,8 +103,13 @@ const explanations: Record<string, string> = {
   min-width: 0;
   padding: 18px 14px;
 }
-.dashboard-metric + .dashboard-metric { border-left: 1px solid var(--ui-border-subtle); }
-dt { color: var(--ui-text-muted); font-size: 12px; }
+.dashboard-metric + .dashboard-metric {
+  border-left: 1px solid var(--ui-border-subtle);
+}
+dt {
+  color: var(--ui-text-muted);
+  font-size: 12px;
+}
 dd {
   margin: 7px 0 0;
   color: var(--ui-text);
@@ -91,24 +120,66 @@ dd {
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
-dd.is-up { color: var(--ui-market-up); }
-dd.is-down { color: var(--ui-market-down); }
-.metrics-dashboard .dashboard-metric .metric-explanation { margin: 8px 0 0; color: var(--ui-text-muted); font: 12px/1.7 var(--ui-font-sans); }
-.dashboard-more { padding: 12px 0; }
-.dashboard-more summary { cursor: pointer; color: var(--ui-primary); font-size: 12px; line-height: 1.8; }
-.dashboard-more summary span { margin-left: 16px; color: var(--ui-text-faint); }
-.dashboard-extended { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 18px 0 0; gap: 18px; }
-.metrics-dashboard .dashboard-extended .dashboard-metric { padding: 0; border: 0; }
-.metrics-dashboard .dashboard-extended dd:not(.metric-explanation) { font-size: 20px; }
+dd.is-up {
+  color: var(--ui-market-up);
+}
+dd.is-down {
+  color: var(--ui-market-down);
+}
+.metrics-dashboard .dashboard-metric .metric-explanation {
+  margin: 8px 0 0;
+  color: var(--ui-text-muted);
+  font: 12px/1.7 var(--ui-font-sans);
+}
+.dashboard-more {
+  padding: 12px 0;
+}
+.dashboard-more summary {
+  cursor: pointer;
+  color: var(--ui-primary);
+  font-size: 12px;
+  line-height: 1.8;
+}
+.dashboard-more summary span {
+  margin-left: 16px;
+  color: var(--ui-text-faint);
+}
+.dashboard-extended {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 18px 0 0;
+  gap: 18px;
+}
+.metrics-dashboard .dashboard-extended .dashboard-metric {
+  padding: 0;
+  border: 0;
+}
+.metrics-dashboard .dashboard-extended dd:not(.metric-explanation) {
+  font-size: 20px;
+}
 @media (max-width: 1380px) {
-  .dashboard-metric { padding: 12px 14px; }
-  dd { font-size: 19px; }
+  .dashboard-metric {
+    padding: 12px 14px;
+  }
+  dd {
+    font-size: 19px;
+  }
 }
 @media (max-width: 600px) {
-  .dashboard-extended { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .dashboard-more summary span { display: none; }
-  .dashboard-metric { padding: 12px 9px; }
-  dt { font-size: 11px; }
-  dd { font-size: 15px; }
+  .dashboard-extended {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dashboard-more summary span {
+    display: none;
+  }
+  .dashboard-metric {
+    padding: 12px 9px;
+  }
+  dt {
+    font-size: 11px;
+  }
+  dd {
+    font-size: 15px;
+  }
 }
 </style>

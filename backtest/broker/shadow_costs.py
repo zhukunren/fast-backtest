@@ -1,4 +1,5 @@
 """Public facade for deterministic broker shadow-cost artifacts."""
+
 from __future__ import annotations
 
 import pandas as pd
@@ -20,7 +21,9 @@ def build_shadow_strategy_fills_frame(rows: list[dict[str, object]]) -> pd.DataF
     )
     frame["_publish_order"] = pd.to_numeric(order_number, errors="coerce")
     frame = frame.sort_values(["trade_date", "_publish_order", "_publish_seq"], kind="mergesort")
-    return frame.drop(columns=["_slot_event_seq", "_publish_order", "_publish_seq"], errors="ignore").reset_index(drop=True)
+    return frame.drop(columns=["_slot_event_seq", "_publish_order", "_publish_seq"], errors="ignore").reset_index(
+        drop=True
+    )
 
 
 def build_shadow_strategy_rejections_frame(rows: list[dict[str, object]]) -> pd.DataFrame:

@@ -1,22 +1,16 @@
 from __future__ import annotations
 
 import os
-import warnings
 import uuid
+import warnings
 from pathlib import Path
 
 import pytest
 
 from core.local_artifact_paths import pytest_workspace_root as _pytest_workspace_root
-from tests_support.pytest_logging import close_file_handlers_under
 from tests_support.env import ProductEnvironmentIsolation, isolate_product_environment
-from tests_support.pytest_temp import (
-    ManagedPytestRun,
-    PytestTempCleanupError,
-    is_ci_environment,
-    start_managed_run,
-)
-
+from tests_support.pytest_logging import close_file_handlers_under
+from tests_support.pytest_temp import ManagedPytestRun, PytestTempCleanupError, is_ci_environment, start_managed_run
 
 _MANAGED_RUN_ATTRIBUTE = "_repository_managed_pytest_run"
 _ENV_ISOLATION_ATTRIBUTE = "_repository_product_environment_isolation"
@@ -42,10 +36,7 @@ def _configure_safe_dead_symlink_cleanup() -> None:
         try:
             original(root)
         except PermissionError as exc:
-            message = (
-                f"pytest dead-symlink cleanup failed for {Path(root).absolute()}: "
-                f"{type(exc).__name__}: {exc}"
-            )
+            message = f"pytest dead-symlink cleanup failed for {Path(root).absolute()}: {type(exc).__name__}: {exc}"
             if is_ci_environment():
                 raise PermissionError(message) from exc
             warnings.warn(message, pytest.PytestWarning, stacklevel=2)
@@ -62,27 +53,18 @@ def pytest_configure(config) -> None:
     isolation = isolate_product_environment(Path(config.rootpath))
     setattr(config, _ENV_ISOLATION_ATTRIBUTE, isolation)
     if config.option.basetemp is not None:
-        os.environ["WEB_TASK_STATE_DB"] = str(
-            Path(config.option.basetemp) / "web_task_state.sqlite3"
-        )
+        os.environ["WEB_TASK_STATE_DB"] = str(Path(config.option.basetemp) / "web_task_state.sqlite3")
         return
     try:
-        managed_run = start_managed_run(
-            Path(config.rootpath),
-            base_root=_pytest_workspace_root(),
-        )
+        managed_run = start_managed_run(Path(config.rootpath), base_root=_pytest_workspace_root())
     except PytestTempCleanupError as exc:
         raise pytest.UsageError(str(exc)) from exc
     except OSError as exc:
         temp_root = _pytest_workspace_root()
-        raise pytest.UsageError(
-            f"pytest temp setup failed for {temp_root.absolute()}: {exc}"
-        ) from exc
+        raise pytest.UsageError(f"pytest temp setup failed for {temp_root.absolute()}: {exc}") from exc
     setattr(config, _MANAGED_RUN_ATTRIBUTE, managed_run)
     config.option.basetemp = str(managed_run.run_dir)
-    os.environ["WEB_TASK_STATE_DB"] = str(
-        managed_run.run_dir / "web_task_state.sqlite3"
-    )
+    os.environ["WEB_TASK_STATE_DB"] = str(managed_run.run_dir / "web_task_state.sqlite3")
 
 
 @pytest.hookimpl(tryfirst=True)
@@ -92,18 +74,14 @@ def pytest_sessionstart(session) -> None:
         return
     factory = getattr(session.config, "_tmp_path_factory", None)
     if factory is None or not hasattr(factory, "_basetemp"):
-        raise pytest.UsageError(
-            "unsupported pytest TempPathFactory contract; use the supported pytest 8.x release"
-        )
+        raise pytest.UsageError("unsupported pytest TempPathFactory contract; use the supported pytest 8.x release")
     expected = managed_run.run_dir.resolve()
     given_basetemp = getattr(factory, "_given_basetemp", None)
     if given_basetemp is None:
         raise pytest.UsageError("pytest did not retain the managed basetemp")
     given = Path(given_basetemp).resolve()
     if given != expected:
-        raise pytest.UsageError(
-            f"pytest basetemp ownership mismatch: expected {expected}, got {given}"
-        )
+        raise pytest.UsageError(f"pytest basetemp ownership mismatch: expected {expected}, got {given}")
     # The directory already exists and is marker-protected; avoid pytest deleting
     # and recreating it with process-local Windows ACLs on first tmp_path use.
     factory._basetemp = expected
@@ -112,11 +90,7 @@ def pytest_sessionstart(session) -> None:
 @pytest.fixture
 def tmp_path(request) -> Path:
     managed_run = _managed_run(request.config)
-    base = (
-        managed_run.run_dir
-        if managed_run is not None
-        else request.config._tmp_path_factory.getbasetemp()
-    )
+    base = managed_run.run_dir if managed_run is not None else request.config._tmp_path_factory.getbasetemp()
     path = base / f"tmp_path_{uuid.uuid4().hex[:12]}"
     path.mkdir()
     return path
@@ -129,9 +103,7 @@ def pytest_unconfigure(config) -> None:
         if managed_run is not None:
             close_file_handlers_under(managed_run.run_dir)
             try:
-                managed_run.close(
-                    warning_sink=lambda message: warnings.warn(message, pytest.PytestWarning)
-                )
+                managed_run.close(warning_sink=lambda message: warnings.warn(message, pytest.PytestWarning))
             except PytestTempCleanupError as exc:
                 warnings.warn(str(exc), pytest.PytestWarning, stacklevel=2)
                 raise pytest.UsageError(str(exc)) from exc

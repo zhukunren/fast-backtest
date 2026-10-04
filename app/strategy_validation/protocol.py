@@ -6,11 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from .common import ensure_dict, serialize_dataclass, to_float
-from .models import (
-    StrategyValidationCase,
-    StrategyValidationGate,
-    StrategyValidationProtocol,
-)
+from .models import StrategyValidationCase, StrategyValidationGate, StrategyValidationProtocol
 
 
 def _parse_stock_code_list(raw: Any) -> tuple[str, ...] | None:
@@ -118,10 +114,7 @@ def load_protocol(path: str | Path) -> StrategyValidationProtocol:
         defaults=ensure_dict(payload.get("defaults"), label="protocol.defaults"),
         cases=tuple(cases),
         gates=tuple(gates),
-        research_governance=ensure_dict(
-            payload.get("research_governance"),
-            label="protocol.research_governance",
-        ),
+        research_governance=ensure_dict(payload.get("research_governance"), label="protocol.research_governance"),
     )
 
 

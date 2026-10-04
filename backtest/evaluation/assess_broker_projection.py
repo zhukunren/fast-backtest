@@ -4,10 +4,11 @@ This owner deliberately stops at realized trade segments.  Weighting and summary
 aggregation remain in :mod:`backtest.evaluation.assess`, so broker accounting
 cannot silently mix with risk-control summary policy.
 """
+
 from __future__ import annotations
 
-from collections.abc import Mapping
 import math
+from collections.abc import Mapping
 from typing import Any, cast
 
 import pandas as pd
@@ -15,7 +16,6 @@ import pandas as pd
 from core.exceptions import DataValidationError
 from core.invariants import ensure_trade_date_normalized
 from core.logging import log_warn
-
 
 EMPTY_TRADE_COLUMNS = ("stock_code", "买入日", "卖出日", "盈亏")
 
@@ -39,23 +39,15 @@ def _normalize_terminal_marks(
         if not code:
             raise DataValidationError("broker assess terminal mark has a blank stock_code")
         if not isinstance(raw_mark, tuple) or len(raw_mark) != 2:
-            raise DataValidationError(
-                f"broker assess terminal mark must be (trade_date, price): {code}"
-            )
+            raise DataValidationError(f"broker assess terminal mark must be (trade_date, price): {code}")
         raw_date, raw_price = raw_mark
         trade_date = pd.to_datetime(str(raw_date), errors="coerce")
         try:
             price = float(cast(Any, raw_price))
         except (TypeError, ValueError, OverflowError):
             price = math.nan
-        if (
-            pd.isna(trade_date)
-            or not math.isfinite(price)
-            or price <= 0
-        ):
-            raise DataValidationError(
-                f"broker assess terminal mark is invalid: {code}"
-            )
+        if pd.isna(trade_date) or not math.isfinite(price) or price <= 0:
+            raise DataValidationError(f"broker assess terminal mark is invalid: {code}")
         normalized[code] = (pd.Timestamp(str(trade_date)).normalize(), price)
     return normalized
 
@@ -83,23 +75,15 @@ def _append_terminal_trade_segment(
     last_trade_date = pd.Timestamp(group["trade_date"].iloc[-1]).normalize()
     terminal_mark = terminal_marks.get(stock_key)
     if terminal_mark is None and require_terminal_marks:
-        raise DataValidationError(
-            f"broker assess requires a terminal mark for open position: {stock_code}"
-        )
+        raise DataValidationError(f"broker assess requires a terminal mark for open position: {stock_code}")
     if terminal_mark is None:
         terminal_date = last_trade_date
         terminal_value = open_cost_cash
-        log_warn(
-            "assess broker: 存在未平仓成交，按成本价估算强平 "
-            f"stock_code={stock_code} qty={open_qty:.4f}",
-            logger,
-        )
+        log_warn(f"assess broker: 存在未平仓成交，按成本价估算强平 stock_code={stock_code} qty={open_qty:.4f}", logger)
     else:
         terminal_date, terminal_price = terminal_mark
         if terminal_date < last_trade_date:
-            raise DataValidationError(
-                f"broker assess terminal mark predates the final fill: {stock_code}"
-            )
+            raise DataValidationError(f"broker assess terminal mark predates the final fill: {stock_code}")
         terminal_value = open_qty * terminal_price
     if cycle_entry_date is None or cycle_buy_cash <= qty_eps:
         return
@@ -116,9 +100,7 @@ def _append_terminal_trade_segment(
 
 
 def load_assess_broker_fills(
-    *,
-    fills_df: pd.DataFrame | None = None,
-    risk_fills_df: pd.DataFrame | None = None,
+    *, fills_df: pd.DataFrame | None = None, risk_fills_df: pd.DataFrame | None = None
 ) -> pd.DataFrame:
     """Validate and combine in-memory strategy and risk fills.
 
@@ -142,10 +124,7 @@ def load_assess_broker_fills(
 
     frames = [
         frame
-        for frame in (
-            base_df,
-            risk_fills_df if isinstance(risk_fills_df, pd.DataFrame) else None,
-        )
+        for frame in (base_df, risk_fills_df if isinstance(risk_fills_df, pd.DataFrame) else None)
         if isinstance(frame, pd.DataFrame)
     ]
     if not frames:
@@ -169,10 +148,7 @@ def build_assess_trades_from_broker_fills(
     is projected at cost, which keeps assessment neutral while retaining the
     explicit warning used by the previous assess implementation.
     """
-    normalized_fills = load_assess_broker_fills(
-        fills_df=fills_df,
-        risk_fills_df=risk_fills_df,
-    )
+    normalized_fills = load_assess_broker_fills(fills_df=fills_df, risk_fills_df=risk_fills_df)
     normalized_terminal_marks = _normalize_terminal_marks(terminal_marks)
     if normalized_fills.empty:
         return _empty_trade_segments()
@@ -215,10 +191,7 @@ def build_assess_trades_from_broker_fills(
     fallback_cash.loc[sell_mask] = notional.loc[sell_mask] - total_cost.loc[sell_mask]
     norm["fill_cash_flow"] = cash_delta.where(cash_delta.notna(), fallback_cash)
     norm = norm.loc[
-        norm["stock_code"].ne("")
-        & norm["side"].isin(["buy", "sell"])
-        & (norm["qty"] > 0)
-        & (norm["price"] > 0)
+        norm["stock_code"].ne("") & norm["side"].isin(["buy", "sell"]) & (norm["qty"] > 0) & (norm["price"] > 0)
     ].copy()
     if norm.empty:
         return _empty_trade_segments()
@@ -235,10 +208,7 @@ def build_assess_trades_from_broker_fills(
     qty_eps = 1e-8
     groups = sorted(norm.groupby("stock_code", sort=False), key=lambda kv: str(kv[0]).casefold())
     for stock_code, group in groups:
-        grp = group.sort_values(
-            ["trade_date", "_order_num", "_seq"],
-            kind="mergesort",
-        ).reset_index(drop=True)
+        grp = group.sort_values(["trade_date", "_order_num", "_seq"], kind="mergesort").reset_index(drop=True)
         open_qty = 0.0
         open_cost_cash = 0.0
         cycle_buy_cash = 0.0

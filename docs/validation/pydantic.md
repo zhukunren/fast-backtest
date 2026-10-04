@@ -2,6 +2,47 @@
 
 Pydantic 行级校验用于数据审计和问题排查，不属于默认热路径。
 
+Web Codex 生产请求固定日期、组合引擎、运行模式、适用的槽位/权重/调仓参数、目标和有界轮数。
+能力 API 从引擎注册表提供六种组合与 curve/assess/single 三种模式，拒绝不兼容搭配和无关参数。
+源码在执行前经过编译、静态风险及依赖合同筛查，真实 canonical `summary.json` 必须完成、包含通过或警告级的审计及有效合同，
+并将实际会话配置输出为 `execution_contract`，逐项核对引擎、模式、日期、费用、过滤与适用的组合参数。
+动态仓位还核对实际 descriptor 的仓位合同；固定组合核对配置决策与执行产物权重一致，不能以此通过 promotion。
+固定配置的说明来源记为 `authoring.method=user_fixed_allocation`，保留同样的源码 hash 和完整说明字段校验。
+固定组合和单股的显式代码进入真实回测前，也必须通过本机股票目录的存在性与 ST/北交所准入校验。
+组合净值模式目标通过才可安装；交易评估仅接受胜率目标并提供源码/配置下载；单股调试无绩效达标目标，
+必须产出有限正净值才标记 `validated`，不能安装或记为组合达标。固定组合总权重必须为 100%，无自动归一化。
+缺失或格式错误的证据不放行，回撤与胜率必须为 0-1 的有限数值，布尔值不能作为绩效。金融不变量、未来数据或合同错误
+即使收益达标也不能成为合格结果。安装再次核对已回测源码 hash，并复用维护台包/LLM 描述绑定校验。
+`web/tests/test_codex_service.py` 验证全部 12 种受支持的引擎/模式搭配的真实离线 canonical 回测、配置安装或模式拒绝，
+以及条件固定、无效候选反馈、首次达标停止、单股验证停止、固定组合绕过 SDK、取消和源码变更拒绝安装，
+并覆盖 SDK 发送失败、超时、取消、响应归属/格式/大小错误后的进程清理；SDK 响应最多 4 MiB，接收队列有界。
+`web/tests/test_codex_routes.py` 验证敏感鉴权、Origin、登录仅限本机及 no-store。真实 SDK 生成需要本机账号
+完成官方登录；模拟 SDK 测试不代表真实模型生产验证。提示词包含公共 API、能力地图和完整 wiring 参考，
+按所选接口提供 TopN、动态目标仓位或单股参考。默认组合仍为 `slot_broker`，所有任务启用费用、排除 ST/北交所，
+模型不得在迭代中改变用户选择。静态筛查和进程生命周期管理不构成恶意代码沙箱。
+
+Web 批量任务的并发验证必须同时检查任务租约、进程超时/取消、结果发布 owner 和金融结果
+exact。外层 worker 默认有界，单次回测内部线程默认保持 1；任何提高并发度的部署参数都必须
+以固定输入的配对测量为依据，不能把 quick smoke 当作真实性能非回退证据。
+`web/tests/test_library_queue_runtime.py` 覆盖跨 owner 的原子容量/槽位限制、维护互斥、取消禁止发布、
+租约失效和结果顺序；`web/tests/test_library_worker_process.py` 使用独立离线输入及策略输出目录，
+验证两个请求的真实并行及结果隔离、进程复用、两段导出与原有顺序入口的金融产物 exact，以及取消、
+超时、父进程 EOF 对所属进程树的清理。小 fixture 通过不等于正式 Web27 配对验收完成。
+
+`web/library_worker_contract.py` 定义 version 1 的 setup/job/shutdown/result 类型合同。发送与接收均验证
+版本、严格字段、日期窗口、正整数预算与非负有限耗时；日期 override 可只含 start 或 end，preflight
+窗口必须完整。重复 JSON 键、未知字段/版本、NaN/Infinity 和错误结果状态会被拒绝。父进程以 task/job/name
+核对结果归属，子进程拒绝重放 job；`web/tests/test_library_worker_contract.py` 覆盖这些边界以及公共租约
+binding 的同 owner 附着、失效和错误 owner 拒绝。worker 句柄、工厂及合同模块纳入 progressive Mypy。
+
+Web 配对性能采集在隔离 worker 内启用 profile，warmup 后清空阶段及边界计数。汇总保留 pair 位置，
+阶段缺失或非法值记录 null；带 `sample_order` 的报告必须具有正确 side、唯一且对齐的 pair_index。
+比较按 owner/case 输出 `performance.stage_analysis`；重叠的内核和导出/发布边界耗时不可相加。
+`architecture_decision` 的 BLOCK/DEFER/ACCEPT 由原有 exact、总耗时/内存门槛及阶段证据完整性决定，
+阶段增长只列为调查优先级，不增加或放宽原有性能阈值。`--require-architecture-evidence` 在 DEFER 时
+返回 2。`tests/test_rewrite_acceptance_capture.py` 和 `tests/test_rewrite_acceptance_compare.py` 覆盖实际
+边界计时、warmup 排除、缺测位置、错序样本和决策；旧报告与 quick 都不能替代正式 Web27 证据。
+
 Web 索引浏览的详情读取区分回测结果与策略定义。已登记但没有可用 generation 的策略可返回
 `view: "definition"`：仅保留当前规则与配置，`result` 为空且绩效标量为空；未知策略保持 404。
 定义视图不回退读取旧缓存、不触发结果计算，也不改变 generation 的 manifest/READY 校验。
@@ -168,6 +209,19 @@ artifact contract 或外部验证的既有要求。
   的金融结果对照。
   `tests/test_parallel_integration.py` 使用隔离的本地数据与输出目录，确认并行分支实际执行并比较金融
   payload/digest；不得以执行本机 `main.py` 成功或产生 stdout 代替确定性验证。
+- 节点缓存与融合的优化必须保留数组所有权和完整身份：`tests/test_execution_cache_nodes.py` 覆盖默认
+  多节点 warm 复用、64 MiB 字节上限、淘汰/clear 后的结果寿命、dtype 转换与作者输入隔离；
+  `tests/test_quant_runtime_contracts.py` 覆盖输出边界下的融合、中间列保留，以及身份缺失时的缓存绕过计数。
+  有效节点缓存身份仍按节点执行，不把融合结果冒充单节点缓存。诊断性源码快照对照必须绑定改动前源码，
+  报告中区分合成内核计时、离线完整回测和 Web27 真实窗口；quick 或小样本收益不得标为正式全量性能通过。
+- 共享分阶段调度的专项合同由 `tests/test_shared_feature_parallel.py` 覆盖：真实 Web stock/date 计划的
+  单线程与 2/4 worker exact、股票完整历史与缺失日期、NaN/Inf、dtype、实际多线程执行、warm 缓存复用、
+  失败传播，以及原生日期块对独立参考归约的并列排名/大数小波动 exact。跨日期补偿状态不得按固定 halo
+  重启；不能把 unknown kernel 或任意自定义 reducer 当成已验证的原生算子。性能对照绑定同一 NumPy/Numba
+  版本，先排除 JIT 不可用导致的 Python 回退，再比较实际阶段执行计数；线程数配置本身不构成加速证据。
+- 依赖升级验证使用 Numba 0.68.0 / llvmlite 0.50.0，分别核对 NumPy 2.4.6 和 Python 3.12 下的
+  NumPy 2.5.3；CI 继续固定 NumPy 2.4.6 以保留 Python 3.11 支持。依赖升级不覆盖旧性能报告，
+  新原生后端需重新执行专项 exact、offline smoke 与作者门禁；不能把成功导入等同于结果一致。
 - 不完整必需 OHLCV 策略也不依赖 Pydantic 抽样。`panel.incomplete_ohlcv_policy=drop_warn` 是默认兼容
   模式，必须在丢弃前生成含输入/保留/丢弃行数、必需列和有界确定性样本的结构化诊断；`reject` 在任一
   不完整行上失败。全部行无效时两种模式都失败。读取结果通过 DataFrame attrs 暴露诊断，panel builder
@@ -242,6 +296,15 @@ artifact contract 或外部验证的既有要求。
   `tests + web/tests -m "not external_evidence"`、coverage、类型、authoring 和 Web 发布检查；
   `additional` 是支撑证据合同，运行 canonical perf/hotpath 及带 `external_evidence` marker 的外部验证测试。
   普通 push/PR 不能用 additional 结果替代 required，发布报告使用 `gate_set=all`。
+- 代码格式是独立的 required 检查：`active_source_format` 使用固定版本 Ruff 的
+  `format --check`；`--include-web-build` 添加 `web_frontend_format`，使用锁定的 Prettier
+  `format:check`。规划器分别路由 `python_format` / `frontend_format`，格式配置变更检查两侧。
+  formatter 只固定排版；导入排序、命名由 Ruff lint 检查，策略既有 lint 豁免保持，格式检查
+  覆盖策略源码。格式通过不能代替 schema、因果性、金融结果或既有质量门禁。
+  格式迁移只允许下调物理行数棘轮；文件数、行数阈值和复杂度上限不得为了排版放宽。
+- pre-commit 的 `verify_changed.py --staged --ruff-only` 按 UTF-16 命令长度分批检查 staged Python
+  路径，避免 Windows 大批量提交超过进程命令长度限制。全部路径仍进入 Ruff，任一批失败即阻断提交；
+  分批不修改检查规则、文件范围或 required CI。
 - pytest 在测试模块导入前隔离继承的产品配置和动态 credential 环境键，并把 Web task SQLite 绑定到本次
   basetemp；需要验证环境覆盖的测试必须用 `monkeypatch` 或 `temporary_env` 显式设置，不能依赖宿主残留值。
 - `python tools/llm_authoring_gate.py` 是独立于 Pydantic 行级开关的长期作者能力门禁。它固定检查
@@ -390,7 +453,10 @@ formal run。实验入口、trajectory schema、候选 freeze 和一次性 OOS c
 参考期、保留率、趋势和半保留阈值。上述研究统计不作为可执行净值或正式样本外证据。
 
 `core.array_ops` 的确定性分组、稳定并列排名、有限样本 rolling 与拓扑排序由
-`tests/test_array_ops.py` 及策略/因子专项共同检查。因子只读配置合同还须与因子运行配置保持
+`tests/test_array_ops.py` 及策略/因子专项共同检查。rolling 备用路径使用按股票边界限制的 Pandas
+窗口与补偿累积，即使 Numba 不可用也须与原始作者公式逐项 exact；测试覆盖非有限值、组边界与 prefix 因果性。
+Web 配对验收的 worker 只从选定源码树解析产品模块，不允许 editable-install finder 从当前 checkout
+补入 baseline 缺失模块；导入归属检查使用实际路径包含关系。因子只读配置合同还须与因子运行配置保持
 默认值、section 优先级、规范哈希和运行字段一致，Web 不导入因子执行对象。
 
 `core.factor_authoring.FactorAuthoring` 是结构化服务合同，不是新的数据转换层。

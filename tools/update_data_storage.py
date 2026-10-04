@@ -4,6 +4,7 @@ The command entrypoint still owns runtime configuration and logging.  This
 module owns the database policy and accepts those runtime values explicitly so
 schema/upsert behavior can be tested without a live MySQL server.
 """
+
 from __future__ import annotations
 
 import re
@@ -15,7 +16,6 @@ from typing import Any
 
 import pandas as pd
 from pymysql import connect
-
 
 Logger = Callable[[Any], None]
 ConnectionFactory = Callable[..., Any]
@@ -57,19 +57,48 @@ def dtype_for(col: str) -> str | None:
     if name == "adj_factor":
         return "DECIMAL(20,6)"
     if name in {
-        "volume", "week_volume", "month_volume",
-        "total_share", "float_share", "free_share",
-        "buy_sm_vol", "sell_sm_vol", "buy_md_vol", "sell_md_vol",
-        "buy_lg_vol", "sell_lg_vol", "buy_elg_vol", "sell_elg_vol",
-        "net_mf_vol", "selling", "buying", "rqyl", "rqchl", "rqmcl",
+        "volume",
+        "week_volume",
+        "month_volume",
+        "total_share",
+        "float_share",
+        "free_share",
+        "buy_sm_vol",
+        "sell_sm_vol",
+        "buy_md_vol",
+        "sell_md_vol",
+        "buy_lg_vol",
+        "sell_lg_vol",
+        "buy_elg_vol",
+        "sell_elg_vol",
+        "net_mf_vol",
+        "selling",
+        "buying",
+        "rqyl",
+        "rqchl",
+        "rqmcl",
     }:
         return "BIGINT"
     if name in {
-        "amount", "total_mv", "circ_mv", "float_mv",
-        "net_mf_amount", "net_amount", "buy_sm_amount", "sell_sm_amount",
-        "buy_md_amount", "sell_md_amount", "buy_lg_amount", "sell_lg_amount",
-        "buy_elg_amount", "sell_elg_amount", "rzye", "rqye", "rzmre",
-        "rzche", "rzrqye",
+        "amount",
+        "total_mv",
+        "circ_mv",
+        "float_mv",
+        "net_mf_amount",
+        "net_amount",
+        "buy_sm_amount",
+        "sell_sm_amount",
+        "buy_md_amount",
+        "sell_md_amount",
+        "buy_lg_amount",
+        "sell_lg_amount",
+        "buy_elg_amount",
+        "sell_elg_amount",
+        "rzye",
+        "rqye",
+        "rzmre",
+        "rzche",
+        "rzrqye",
     }:
         return "DECIMAL(20,2)"
     return "DECIMAL(20,4)"
@@ -188,7 +217,7 @@ def df_to_db_values(df: pd.DataFrame, cols: list[str]) -> list[list[Any]]:
 
 def chunk_iter(seq: list[Any], size: int):
     for start in range(0, len(seq), max(1, int(size))):
-        yield seq[start:start + max(1, int(size))]
+        yield seq[start : start + max(1, int(size))]
 
 
 class ConnectionPools:
@@ -232,17 +261,11 @@ class ConnectionPools:
             self.pools[db] = queue
 
     def get(self, db: str, timeout: float | None = None) -> Any:
-        wait_timeout = (
-            self._settings_provider().db_pool_get_timeout
-            if timeout is None
-            else float(timeout)
-        )
+        wait_timeout = self._settings_provider().db_pool_get_timeout if timeout is None else float(timeout)
         try:
             conn = self.pools[db].get(timeout=max(0.1, wait_timeout))
         except Empty as exc:
-            raise RuntimeError(
-                f"数据库连接池耗尽：{db}，等待 {wait_timeout}s 后仍无可用连接"
-            ) from exc
+            raise RuntimeError(f"数据库连接池耗尽：{db}，等待 {wait_timeout}s 后仍无可用连接") from exc
 
         try:
             conn.ping(reconnect=True)
@@ -331,11 +354,7 @@ def write_df_to_mysql(
     try:
         cursor = conn.cursor()
         ensure_schema(conn, db_name, table, keep_cols, schema_cache=schema_cache)
-        sql = sql_builder(
-            table,
-            keep_cols,
-            settings.only_update_missing,
-        )
+        sql = sql_builder(table, keep_cols, settings.only_update_missing)
         data = values_builder(reset, keep_cols)
         for batch in chunker(data, settings.batch_size):
             cursor.executemany(sql, batch)

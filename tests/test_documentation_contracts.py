@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import configparser
 import ast
+import configparser
 import sys
 from pathlib import Path
 
@@ -56,14 +56,8 @@ RETIRED_INTERNAL_DOCS = (
     ROOT / "docs" / "architecture" / "UNIFIED_FACTOR_RESEARCH_RUNTIME_BREAKING_REFACTOR_PLAN_2026-08-25.md",
     ROOT / "docs" / "architecture" / "V1_UNIFIED_BREAKING_CUTOVER_PLAN_2026-07-28.md",
     ROOT / "docs" / "architecture" / "V1_DEBT_ARCHITECTURE_IMPLEMENTATION_PLAN_2026-07-24.md",
-    ROOT
-    / "docs"
-    / "architecture"
-    / "V1_BREAKING_REFACTOR_EXECUTION_PLAN_2026-07-28.md",
-    ROOT
-    / "docs"
-    / "architecture"
-    / "PANEL_ONLY_STRATEGY_CUTOVER_PLAN_2026-07-28.md",
+    ROOT / "docs" / "architecture" / "V1_BREAKING_REFACTOR_EXECUTION_PLAN_2026-07-28.md",
+    ROOT / "docs" / "architecture" / "PANEL_ONLY_STRATEGY_CUTOVER_PLAN_2026-07-28.md",
     ROOT / "docs" / "agent" / "CODEX_STRATEGY_ITERATION_REDESIGN_PROPOSAL.md",
     ROOT / "docs" / "claude改进计划" / "PRACTICAL_IMPROVEMENT_PLAN_2026-08-24.md",
     ROOT / "docs" / "claude改进计划" / "REFACTORING_INDEX.md",
@@ -146,9 +140,7 @@ def test_active_docs_point_to_current_source_of_truth() -> None:
 
 def test_v1_debt_closeout_has_persistent_evidence_contract() -> None:
     _require_full_workspace()
-    closeout = _read(
-        ROOT / "docs" / "architecture" / "V1_DEBT_ARCHITECTURE_CLOSEOUT_2026-07-25.md"
-    )
+    closeout = _read(ROOT / "docs" / "architecture" / "V1_DEBT_ARCHITECTURE_CLOSEOUT_2026-07-25.md")
 
     assert "v1-debt-architecture-closeout-2026-07-25" in closeout
     assert "annotated Git tag" in closeout

@@ -1,4 +1,5 @@
 """CLI owner for versioned bitemporal PIT dataset audits."""
+
 from __future__ import annotations
 
 import argparse
@@ -16,15 +17,10 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--effective-from-col", default="effective_from", help="有效起始日列。")
     parser.add_argument("--effective-to-col", default="effective_to", help="有效结束日列。")
     parser.add_argument(
-        "--allow-open-ended",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="是否允许 effective_to 为空。",
+        "--allow-open-ended", action=argparse.BooleanOptionalAction, default=True, help="是否允许 effective_to 为空。"
     )
     parser.add_argument(
-        "--reference-trade-date-col",
-        default="",
-        help="可选：用于校验 available_at <= trade_date 的列名。",
+        "--reference-trade-date-col", default="", help="可选：用于校验 available_at <= trade_date 的列名。"
     )
 
 
@@ -66,13 +62,7 @@ def run_pit_dataset_audit(
             "source": str(input_path),
             "ok": False,
             "issues": [
-                {
-                    "severity": "error",
-                    "code": "pit_dataset_read_failed",
-                    "message": str(exc),
-                    "count": 1,
-                    "sample": [],
-                }
+                {"severity": "error", "code": "pit_dataset_read_failed", "message": str(exc), "count": 1, "sample": []}
             ],
         }
     return {
@@ -102,9 +92,7 @@ def run_target(
         payload = run_pit_dataset_audit(
             input_path=input_path,
             key_columns=tuple(
-                item.strip()
-                for item in str(args.key_columns or "stock_code").split(",")
-                if item.strip()
+                item.strip() for item in str(args.key_columns or "stock_code").split(",") if item.strip()
             ),
             effective_from_col=str(args.effective_from_col or "effective_from"),
             effective_to_col=str(args.effective_to_col or "effective_to"),

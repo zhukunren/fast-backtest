@@ -1,4 +1,5 @@
 """Compare structured performance reports against a small JSON budget."""
+
 from __future__ import annotations
 
 import argparse
@@ -7,12 +8,7 @@ import math
 from pathlib import Path
 from typing import Any, Mapping
 
-
-DEFAULT_BUDGET: dict[str, Any] = {
-    "max_elapsed_sec": None,
-    "max_regression_pct": 20.0,
-    "stages": {},
-}
+DEFAULT_BUDGET: dict[str, Any] = {"max_elapsed_sec": None, "max_regression_pct": 20.0, "stages": {}}
 
 
 def _load_json(path: Path) -> dict[str, Any]:
@@ -56,10 +52,7 @@ def _stage_timings(payload: Mapping[str, Any]) -> dict[str, float]:
 
 
 def evaluate_performance_budget(
-    *,
-    report: Mapping[str, Any],
-    budget: Mapping[str, Any] | None = None,
-    baseline: Mapping[str, Any] | None = None,
+    *, report: Mapping[str, Any], budget: Mapping[str, Any] | None = None, baseline: Mapping[str, Any] | None = None
 ) -> dict[str, Any]:
     budget = dict(DEFAULT_BUDGET | dict(budget or {}))
     elapsed = _comparison_elapsed(report)
@@ -71,13 +64,7 @@ def evaluate_performance_budget(
     if elapsed is None:
         violations.append({"kind": "missing_elapsed", "message": "report does not contain elapsed seconds"})
     elif max_elapsed is not None and elapsed > max_elapsed:
-        violations.append(
-            {
-                "kind": "elapsed_budget_exceeded",
-                "elapsed_sec": elapsed,
-                "max_elapsed_sec": max_elapsed,
-            }
-        )
+        violations.append({"kind": "elapsed_budget_exceeded", "elapsed_sec": elapsed, "max_elapsed_sec": max_elapsed})
 
     if elapsed is not None and baseline_elapsed is not None and baseline_elapsed > 0 and max_regression_pct is not None:
         regression_pct = (elapsed / baseline_elapsed - 1.0) * 100.0

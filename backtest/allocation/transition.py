@@ -1,4 +1,5 @@
 """Typed candidate and slot transitions for rolling allocation."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -7,13 +8,7 @@ from typing import Any, cast
 import numpy as np
 import pandas as pd
 
-from core.constants import (
-    COL_STOCK_CODE,
-    COL_TRADE_DATE,
-    DIRECTION_BUY,
-    DIRECTION_SELL,
-    SIGNAL_COL_DIRECTION,
-)
+from core.constants import COL_STOCK_CODE, COL_TRADE_DATE, DIRECTION_BUY, DIRECTION_SELL, SIGNAL_COL_DIRECTION
 
 from .state import (
     AllocationDiagnostics,
@@ -42,10 +37,7 @@ def _select_next_candidate_signal(
             code, group_key = signals[sig_idx]
             sig_idx += 1
             if check_group is not None:
-                ok, _ = check_group(
-                    group_key=group_key,
-                    group_assign_count=group_assign_count,
-                )
+                ok, _ = check_group(group_key=group_key, group_assign_count=group_assign_count)
                 if not ok:
                     deferred_inc += 1
                     if group_cap_fallback == "relax":
@@ -53,39 +45,14 @@ def _select_next_candidate_signal(
                     else:
                         strict_reject_inc += 1
                     continue
-            return (
-                (code, group_key),
-                False,
-                sig_idx,
-                deferred_idx,
-                deferred_inc,
-                strict_reject_inc,
-            )
+            return ((code, group_key), False, sig_idx, deferred_idx, deferred_inc, strict_reject_inc)
 
-        if (
-            use_group_cap
-            and group_cap_fallback == "relax"
-            and deferred_idx < len(deferred_signals)
-        ):
+        if use_group_cap and group_cap_fallback == "relax" and deferred_idx < len(deferred_signals):
             candidate = deferred_signals[deferred_idx]
             deferred_idx += 1
-            return (
-                candidate,
-                True,
-                sig_idx,
-                deferred_idx,
-                deferred_inc,
-                strict_reject_inc,
-            )
+            return (candidate, True, sig_idx, deferred_idx, deferred_inc, strict_reject_inc)
 
-        return (
-            None,
-            False,
-            sig_idx,
-            deferred_idx,
-            deferred_inc,
-            strict_reject_inc,
-        )
+        return (None, False, sig_idx, deferred_idx, deferred_inc, strict_reject_inc)
 
 
 def _append_empty_slot_row(rows: list[dict], *, next_date: pd.Timestamp) -> None:
@@ -197,22 +164,9 @@ def _write_assigned_segment(
         last_row["pre_close"] = previous_closes[idx] if previous_closes is not None else np.nan
         last_row["stock_name"] = stock_names[idx] if stock_names is not None else ""
         if seg_end > idx:
-            _append_segment_rows(
-                rows,
-                meta,
-                idx + 1,
-                seg_end,
-                defer_sell_to_end=defer_sell_to_end,
-            )
+            _append_segment_rows(rows, meta, idx + 1, seg_end, defer_sell_to_end=defer_sell_to_end)
         return
-    _append_segment_rows(
-        rows,
-        meta,
-        idx,
-        seg_end,
-        force_buy_at_start=True,
-        defer_sell_to_end=defer_sell_to_end,
-    )
+    _append_segment_rows(rows, meta, idx, seg_end, force_buy_at_start=True, defer_sell_to_end=defer_sell_to_end)
 
 
 def apply_assigned_candidate(
@@ -245,12 +199,7 @@ def apply_assigned_candidate(
 
 
 def resolve_assignable_price_meta(
-    code: str,
-    *,
-    date_np: np.datetime64,
-    buy_timing: str,
-    allow_missing_stock_data: bool,
-    get_price_meta,
+    code: str, *, date_np: np.datetime64, buy_timing: str, allow_missing_stock_data: bool, get_price_meta
 ) -> tuple[dict[str, Any] | None, int | None, int | None, str | None]:
     try:
         meta = get_price_meta(code)
@@ -305,10 +254,7 @@ def resolve_assignable_segment(
         return None, None, None, False, False, reason, None
 
     seg_end, window_end_mark, defer_sell_to_end = resolve_segment_end(
-        meta,
-        idx=idx,
-        last_allowed_idx=last_allowed_idx,
-        sell_timing=sell_timing,
+        meta, idx=idx, last_allowed_idx=last_allowed_idx, sell_timing=sell_timing
     )
     if seg_end < idx:
         return None, None, None, False, False, "missing_price", None
@@ -336,46 +282,35 @@ class AllocationTransitionOwner:
         state = self.state
         diagnostics = self.diagnostics
         while True:
-            (
-                candidate,
-                relax_phase,
-                state.sig_idx,
-                state.deferred_idx,
-                deferred_inc,
-                strict_reject_inc,
-            ) = _select_next_candidate_signal(
-                signals=signals,
-                sig_idx=state.sig_idx,
-                deferred_signals=state.deferred_signals,
-                deferred_idx=state.deferred_idx,
-                use_group_cap=inputs.use_group_cap,
-                group_cap_fallback=inputs.group_cap_fallback,
-                check_group=state.check_group,
-                group_assign_count=state.group_assign_count,
+            (candidate, relax_phase, state.sig_idx, state.deferred_idx, deferred_inc, strict_reject_inc) = (
+                _select_next_candidate_signal(
+                    signals=signals,
+                    sig_idx=state.sig_idx,
+                    deferred_signals=state.deferred_signals,
+                    deferred_idx=state.deferred_idx,
+                    use_group_cap=inputs.use_group_cap,
+                    group_cap_fallback=inputs.group_cap_fallback,
+                    check_group=state.check_group,
+                    group_assign_count=state.group_assign_count,
+                )
             )
             diagnostics.group_cap_deferred += deferred_inc
             diagnostics.group_cap_strict_reject += strict_reject_inc
             if candidate is None:
                 return False
             code, group_key = candidate
-            (
-                meta,
-                idx,
-                seg_end,
-                _window_end_mark,
-                _defer_sell_to_end,
-                skip_reason,
-                warn_reason,
-            ) = resolve_assignable_segment(
-                code,
-                date_np=date_np,
-                buy_timing=inputs.buy_timing,
-                sell_timing=inputs.sell_timing,
-                allow_missing_stock_data=inputs.allow_missing_stock_data,
-                cons_cfg=inputs.cons_cfg,
-                get_price_meta=state.get_price_meta,
-                check_meta=state.check_meta,
-                resolve_segment_end=state.resolve_segment_end,
+            (meta, idx, seg_end, _window_end_mark, _defer_sell_to_end, skip_reason, warn_reason) = (
+                resolve_assignable_segment(
+                    code,
+                    date_np=date_np,
+                    buy_timing=inputs.buy_timing,
+                    sell_timing=inputs.sell_timing,
+                    allow_missing_stock_data=inputs.allow_missing_stock_data,
+                    cons_cfg=inputs.cons_cfg,
+                    get_price_meta=state.get_price_meta,
+                    check_meta=state.check_meta,
+                    resolve_segment_end=state.resolve_segment_end,
+                )
             )
             if skip_reason is not None:
                 diagnostics.record_skip(skip_reason)
@@ -415,21 +350,14 @@ class AllocationTransitionOwner:
         last_row = rows[-1]
         stock_code = last_row[COL_STOCK_CODE]
         row_is_empty = stock_code is None or stock_code == ""
-        allow_reentry = (
-            not row_is_empty
-            and last_row[SIGNAL_COL_DIRECTION] == DIRECTION_SELL
-        )
+        allow_reentry = not row_is_empty and last_row[SIGNAL_COL_DIRECTION] == DIRECTION_SELL
         can_open_today = inputs.empty_reentry_mode == "fill_all" or (
             eligible_open_slots is not None and slot_idx in eligible_open_slots
         )
         assigned = False
         if can_open_today and (row_is_empty or allow_reentry):
             assigned = self._assign_next_candidate(
-                rows=rows,
-                last_row=last_row,
-                row_is_empty=row_is_empty,
-                date_np=date_np,
-                signals=signals,
+                rows=rows, last_row=last_row, row_is_empty=row_is_empty, date_np=date_np, signals=signals
             )
         _finalize_slot_for_day(
             assigned=assigned,
@@ -470,14 +398,8 @@ class AllocationTransitionOwner:
                 next_date=next_date,
                 eligible_open_slots=eligible_open_slots,
             )
-        if (
-            inputs.slot_assignment_mode == "round_robin"
-            and signals
-            and len(slots) > 1
-        ):
-            state.round_robin_cursor = (
-                state.round_robin_cursor + 1
-            ) % len(state.keys)
+        if inputs.slot_assignment_mode == "round_robin" and signals and len(slots) > 1:
+            state.round_robin_cursor = (state.round_robin_cursor + 1) % len(state.keys)
 
 
 __all__ = [

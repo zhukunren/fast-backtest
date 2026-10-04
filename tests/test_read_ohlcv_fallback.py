@@ -1,25 +1,23 @@
 import os
-from pathlib import Path
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import pandas as pd
 import pytest
+
 # Ensure repo root is on sys.path when running from tests/.
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tests_support import build_price_frame
+from core.caching.price_l2 import PriceParquetL2Cache
 from core.exceptions import DataValidationError, PriceCacheError
 from core.local_artifact_paths import pytest_workspace_root
-from core.caching.price_l2 import PriceParquetL2Cache
 from data import market_data
-from data.market_data_frames import (
-    _build_ohlcv_keep_columns,
-    _build_ohlcv_mysql_probe_columns,
-)
+from data.market_data_frames import _build_ohlcv_keep_columns, _build_ohlcv_mysql_probe_columns
+from tests_support import build_price_frame
 from tests_support.env import temporary_env
 
 
@@ -45,18 +43,13 @@ def test_read_ohlcv_mysql_fallback_drops_stock_name_when_column_missing(default_
     ) -> pd.DataFrame:
         calls.append(list(columns or []))
         if columns and "stock_name" in columns:
-            raise DataValidationError(
-                "MySQL 查询列不存在: db='stock_data' table='AAA_SZ' wanted_cols=['stock_name']"
-            )
+            raise DataValidationError("MySQL 查询列不存在: db='stock_data' table='AAA_SZ' wanted_cols=['stock_name']")
         return _make_df()
 
     with patch("data.market_data._build_mysql_l2_cache_bundle", return_value=(None, "off", False)):
         with patch("data.market_data.read_daily_from_mysql", side_effect=fake_read_daily):
             df = market_data.read_ohlcv_from_mysql(
-                "AAA.SZ",
-                start_date="20240101",
-                end_date="20240131",
-                cfg=default_cfg,
+                "AAA.SZ", start_date="20240101", end_date="20240131", cfg=default_cfg
             )
 
     assert calls == [
@@ -88,10 +81,7 @@ def test_probe_ohlcv_availability_reads_mysql_row_counts() -> None:
             with patch("data.market_data._require_mysql_engine", return_value=object()):
                 with patch("data.market_data._read_mysql_query_frame", side_effect=fake_read_query):
                     availability = market_data.probe_ohlcv_availability(
-                        ["AAA.SZ", "BBB.SZ", "CCC.SZ"],
-                        start_date="20240101",
-                        end_date="20240131",
-                        cfg=cfg,
+                        ["AAA.SZ", "BBB.SZ", "CCC.SZ"], start_date="20240101", end_date="20240131", cfg=cfg
                     )
 
     assert availability == {"AAA.SZ": True, "BBB.SZ": False, "CCC.SZ": False}
@@ -101,9 +91,7 @@ def test_probe_ohlcv_availability_reads_mysql_row_counts() -> None:
 
 
 def test_build_ohlcv_mysql_probe_columns_preserves_stock_name_then_volume_fallback_order() -> None:
-    assert _build_ohlcv_mysql_probe_columns(
-        ["trade_date", "stock_code", "open", "high", "low", "close"]
-    ) == [
+    assert _build_ohlcv_mysql_probe_columns(["trade_date", "stock_code", "open", "high", "low", "close"]) == [
         ["trade_date", "stock_code", "open", "high", "low", "close", "stock_name", "volume"],
         ["trade_date", "stock_code", "open", "high", "low", "close", "stock_name", "vol"],
         ["trade_date", "stock_code", "open", "high", "low", "close", "volume"],
@@ -126,10 +114,7 @@ def test_build_ohlcv_keep_columns_preserves_base_then_optional_output_columns() 
         }
     )
 
-    assert _build_ohlcv_keep_columns(
-        df,
-        ["trade_date", "stock_code", "open", "high", "low", "close"],
-    ) == [
+    assert _build_ohlcv_keep_columns(df, ["trade_date", "stock_code", "open", "high", "low", "close"]) == [
         "trade_date",
         "stock_code",
         "open",
@@ -211,8 +196,7 @@ def test_read_ohlcv_uses_configured_mysql_daily_fields() -> None:
 
 
 def test_read_ohlcv_mysql_l2_read_stale_uses_cache_when_window_covered(
-    tmp_path: Path,
-    default_cfg: SimpleNamespace,
+    tmp_path: Path, default_cfg: SimpleNamespace
 ) -> None:
     l2_cache = PriceParquetL2Cache(tmp_path / "mysql_l2")
     l2_cache.write("AAA.SZ", _make_df().assign(direction=""), source_csv_path=None)
@@ -220,10 +204,7 @@ def test_read_ohlcv_mysql_l2_read_stale_uses_cache_when_window_covered(
     with patch("data.market_data._build_mysql_l2_cache_bundle", return_value=(l2_cache, "read_stale", True)):
         with patch("data.market_data.read_daily_from_mysql", side_effect=AssertionError("should not hit mysql")):
             df = market_data.read_ohlcv_from_mysql(
-                "AAA.SZ",
-                start_date="20240102",
-                end_date="20240103",
-                cfg=default_cfg,
+                "AAA.SZ", start_date="20240102", end_date="20240103", cfg=default_cfg
             )
 
     assert df["trade_date"].dt.strftime("%Y%m%d").tolist() == ["20240102", "20240103"]
@@ -231,8 +212,7 @@ def test_read_ohlcv_mysql_l2_read_stale_uses_cache_when_window_covered(
 
 
 def test_read_ohlcv_mysql_l2_read_stale_falls_back_when_window_not_covered(
-    tmp_path: Path,
-    default_cfg: SimpleNamespace,
+    tmp_path: Path, default_cfg: SimpleNamespace
 ) -> None:
     l2_cache = PriceParquetL2Cache(tmp_path / "mysql_l2")
     l2_cache.write("AAA.SZ", _make_df().assign(direction=""), source_csv_path=None)
@@ -253,20 +233,14 @@ def test_read_ohlcv_mysql_l2_read_stale_falls_back_when_window_not_covered(
     with patch("data.market_data._build_mysql_l2_cache_bundle", return_value=(l2_cache, "read_stale", False)):
         with patch("data.market_data.read_daily_from_mysql", side_effect=fake_read_daily):
             df = market_data.read_ohlcv_from_mysql(
-                "AAA.SZ",
-                start_date="20240101",
-                end_date="20240103",
-                cfg=default_cfg,
+                "AAA.SZ", start_date="20240101", end_date="20240103", cfg=default_cfg
             )
 
     assert calls[:1] == [["trade_date", "stock_code", "open", "high", "low", "close", "stock_name", "volume"]]
     assert df["close"].tolist() == [10.2, 11.2]
 
 
-def test_read_ohlcv_mysql_l2_write_through_populates_cache(
-    tmp_path: Path,
-    default_cfg: SimpleNamespace,
-) -> None:
+def test_read_ohlcv_mysql_l2_write_through_populates_cache(tmp_path: Path, default_cfg: SimpleNamespace) -> None:
     l2_cache = PriceParquetL2Cache(tmp_path / "mysql_l2")
 
     def fake_read_daily(
@@ -283,10 +257,7 @@ def test_read_ohlcv_mysql_l2_write_through_populates_cache(
     with patch("data.market_data._build_mysql_l2_cache_bundle", return_value=(l2_cache, "write_through", True)):
         with patch("data.market_data.read_daily_from_mysql", side_effect=fake_read_daily):
             df = market_data.read_ohlcv_from_mysql(
-                "AAA.SZ",
-                start_date="20240102",
-                end_date="20240103",
-                cfg=default_cfg,
+                "AAA.SZ", start_date="20240102", end_date="20240103", cfg=default_cfg
             )
 
     assert df["close"].tolist() == [10.2, 11.2]
@@ -311,10 +282,7 @@ def test_read_ohlcv_drops_incomplete_mysql_rows(default_cfg: SimpleNamespace) ->
         with patch("data.market_data._build_mysql_l2_cache_bundle", return_value=(None, "off", False)):
             with patch("data.market_data.read_daily_from_mysql", return_value=dirty):
                 df = market_data.read_ohlcv_from_mysql(
-                    "AAA.SZ",
-                    start_date="20240101",
-                    end_date="20240131",
-                    cfg=default_cfg,
+                    "AAA.SZ", start_date="20240101", end_date="20240131", cfg=default_cfg
                 )
 
     assert df["trade_date"].dt.strftime("%Y%m%d").tolist() == ["20240102", "20240104"]
@@ -325,9 +293,7 @@ def test_read_ohlcv_drops_incomplete_mysql_rows(default_cfg: SimpleNamespace) ->
 
 def test_build_mysql_l2_cache_bundle_requires_explicit_stale_policy_and_global_l2_flag(tmp_path: Path) -> None:
     cfg = type(
-        "Cfg",
-        (),
-        {"paths": type("Paths", (), {"data_root": tmp_path, "stock_data": tmp_path / "stock_data"})()},
+        "Cfg", (), {"paths": type("Paths", (), {"data_root": tmp_path, "stock_data": tmp_path / "stock_data"})()}
     )()
 
     with temporary_env({"PRICE_L2_CACHE": "1", "PRICE_L2_MYSQL_MODE": "read_stale"}, reload_config=False):
@@ -367,19 +333,14 @@ def test_read_ohlcv_mysql_fallback_promotes_vol_alias_to_volume(default_cfg: Sim
     ) -> pd.DataFrame:
         calls.append(list(columns or []))
         if columns and "volume" in columns:
-            raise DataValidationError(
-                "MySQL 查询列不存在: db='stock_data' table='AAA_SZ' wanted_cols=['volume']"
-            )
+            raise DataValidationError("MySQL 查询列不存在: db='stock_data' table='AAA_SZ' wanted_cols=['volume']")
         df = _make_df().rename(columns={"volume": "vol"})
         return df
 
     with patch("data.market_data._build_mysql_l2_cache_bundle", return_value=(None, "off", False)):
         with patch("data.market_data.read_daily_from_mysql", side_effect=fake_read_daily):
             df = market_data.read_ohlcv_from_mysql(
-                "AAA.SZ",
-                start_date="20240101",
-                end_date="20240131",
-                cfg=default_cfg,
+                "AAA.SZ", start_date="20240101", end_date="20240131", cfg=default_cfg
             )
 
     assert calls == [
@@ -414,12 +375,7 @@ def test_read_ohlcv_mysql_fallback_reraises_last_missing_column_error(default_cf
                 DataValidationError,
                 match=r"wanted_cols=\['trade_date', 'stock_code', 'open', 'high', 'low', 'close', 'vol'\]",
             ):
-                market_data.read_ohlcv_from_mysql(
-                    "AAA.SZ",
-                    start_date="20240101",
-                    end_date="20240131",
-                    cfg=default_cfg,
-                )
+                market_data.read_ohlcv_from_mysql("AAA.SZ", start_date="20240101", end_date="20240131", cfg=default_cfg)
 
     assert calls == [
         ["trade_date", "stock_code", "open", "high", "low", "close", "stock_name", "volume"],
@@ -429,44 +385,26 @@ def test_read_ohlcv_mysql_fallback_reraises_last_missing_column_error(default_cf
     ]
 
 
-def test_try_read_local_ohlcv_frame_reads_full_local_frame_then_applies_finalizer(
-    default_cfg: SimpleNamespace,
-) -> None:
+def test_try_read_local_ohlcv_frame_reads_full_local_frame_then_applies_finalizer(default_cfg: SimpleNamespace) -> None:
     local_df = pd.DataFrame({"trade_date": ["2024-01-02"], "stock_code": ["AAA.SZ"]})
     finalized = pd.DataFrame({"trade_date": ["2024-01-02"], "stock_code": ["AAA.SZ"], "close": [10.2]})
     base_cols = ["trade_date", "stock_code", "open", "high", "low", "close"]
 
-    with patch("data.market_data._try_read_local_market_daily", return_value=local_df) as local_mock, patch(
-        "data.market_data._finalize_ohlcv_frame",
-        return_value=finalized,
-    ) as finalize_mock, patch("data.market_data._get_local_data_dir", return_value=pytest_workspace_root() / "fake_local_data"), patch(
-        "data.market_data._read_local_daily",
-        return_value=local_df,
-    ) as read_local_mock, patch(
-        "data.market_data._build_local_l2_cache_bundle",
-        return_value=(None, False, False),
+    with (
+        patch("data.market_data._try_read_local_market_daily", return_value=local_df) as local_mock,
+        patch("data.market_data._finalize_ohlcv_frame", return_value=finalized) as finalize_mock,
+        patch("data.market_data._get_local_data_dir", return_value=pytest_workspace_root() / "fake_local_data"),
+        patch("data.market_data._read_local_daily", return_value=local_df) as read_local_mock,
+        patch("data.market_data._build_local_l2_cache_bundle", return_value=(None, False, False)),
     ):
-        df = market_data.read_ohlcv_from_mysql(
-            "AAA.SZ",
-            start_date="20240101",
-            end_date="20240131",
-            cfg=default_cfg,
-        )
+        df = market_data.read_ohlcv_from_mysql("AAA.SZ", start_date="20240101", end_date="20240131", cfg=default_cfg)
 
     assert df is finalized
     local_mock.assert_not_called()
     read_local_mock.assert_called_once_with(
-        pytest_workspace_root() / "fake_local_data",
-        "AAA.SZ",
-        start_date="20240101",
-        end_date="20240131",
-        columns=None,
+        pytest_workspace_root() / "fake_local_data", "AAA.SZ", start_date="20240101", end_date="20240131", columns=None
     )
-    finalize_mock.assert_called_once_with(
-        local_df,
-        base_cols,
-        incomplete_ohlcv_policy="drop_warn",
-    )
+    finalize_mock.assert_called_once_with(local_df, base_cols, incomplete_ohlcv_policy="drop_warn")
 
 
 def _make_df() -> pd.DataFrame:
@@ -491,9 +429,7 @@ def _fake_read_daily(
     cfg=None,
 ) -> pd.DataFrame:
     if columns and "stock_name" in columns:
-        raise DataValidationError(
-            "MySQL 查询列不存在: db='stock_data' table='AAA_SZ' wanted_cols=['stock_name']"
-        )
+        raise DataValidationError("MySQL 查询列不存在: db='stock_data' table='AAA_SZ' wanted_cols=['stock_name']")
     return _make_df()
 
 
@@ -503,12 +439,7 @@ def main() -> None:
         paths=SimpleNamespace(data_root=ROOT, stock_data=ROOT / "stock_data"),
     )
     with patch("data.market_data.read_daily_from_mysql", side_effect=_fake_read_daily):
-        df = market_data.read_ohlcv_from_mysql(
-            "AAA.SZ",
-            start_date="20240101",
-            end_date="20240131",
-            cfg=cfg,
-        )
+        df = market_data.read_ohlcv_from_mysql("AAA.SZ", start_date="20240101", end_date="20240131", cfg=cfg)
 
     if "stock_name" in df.columns:
         raise AssertionError("stock_name should be dropped when missing")
@@ -538,10 +469,7 @@ def test_read_ohlcv_local_source_reads_once_without_column_probe(default_cfg: Si
         with patch("data.market_data._build_local_l2_cache_bundle", return_value=(None, False, False)):
             with patch("data.market_data._read_local_daily", side_effect=_fake_read_local):
                 df = market_data.read_ohlcv_from_mysql(
-                    "AAA.SZ",
-                    start_date="20240101",
-                    end_date="20240131",
-                    cfg=default_cfg,
+                    "AAA.SZ", start_date="20240101", end_date="20240131", cfg=default_cfg
                 )
 
     assert len(calls) == 1
@@ -551,10 +479,7 @@ def test_read_ohlcv_local_source_reads_once_without_column_probe(default_cfg: Si
     assert df["volume"].tolist() == [1000, 1200]
 
 
-def test_read_ohlcv_local_source_uses_parquet_l2_when_fresh(
-    tmp_path: Path,
-    default_cfg: SimpleNamespace,
-) -> None:
+def test_read_ohlcv_local_source_uses_parquet_l2_when_fresh(tmp_path: Path, default_cfg: SimpleNamespace) -> None:
     local_dir = tmp_path / "sample"
     prices_dir = local_dir / "prices"
     prices_dir.mkdir(parents=True)
@@ -571,10 +496,7 @@ def test_read_ohlcv_local_source_uses_parquet_l2_when_fresh(
         with patch("data.market_data._build_local_l2_cache_bundle", return_value=(l2_cache, True, False)):
             with patch("data.market_data._read_local_daily", side_effect=_fail_read_local):
                 df = market_data.read_ohlcv_from_mysql(
-                    "AAA.SZ",
-                    start_date="20240103",
-                    end_date="20240103",
-                    cfg=default_cfg,
+                    "AAA.SZ", start_date="20240103", end_date="20240103", cfg=default_cfg
                 )
 
     assert df["trade_date"].dt.strftime("%Y%m%d").tolist() == ["20240103"]
@@ -596,9 +518,7 @@ def test_read_ohlcv_local_l2_uses_injected_config_loader(tmp_path: Path) -> None
     def _load_cfg():
         loaded.append("called")
         return type(
-            "Cfg",
-            (),
-            {"paths": type("Paths", (), {"data_root": tmp_path, "stock_data": tmp_path / "stock_data"})()},
+            "Cfg", (), {"paths": type("Paths", (), {"data_root": tmp_path, "stock_data": tmp_path / "stock_data"})()}
         )()
 
     with patch.dict(
@@ -607,11 +527,7 @@ def test_read_ohlcv_local_l2_uses_injected_config_loader(tmp_path: Path) -> None
         clear=False,
     ):
         df = market_data.read_ohlcv_from_mysql(
-            "AAA.SZ",
-            start_date="20240103",
-            end_date="20240103",
-            cfg=None,
-            config_loader=_load_cfg,
+            "AAA.SZ", start_date="20240103", end_date="20240103", cfg=None, config_loader=_load_cfg
         )
 
     assert loaded == ["called"]
@@ -619,9 +535,7 @@ def test_read_ohlcv_local_l2_uses_injected_config_loader(tmp_path: Path) -> None
 
 
 def test_read_ohlcv_local_l2_parse_error_logs_and_falls_back(
-    tmp_path: Path,
-    caplog,
-    default_cfg: SimpleNamespace,
+    tmp_path: Path, caplog, default_cfg: SimpleNamespace
 ) -> None:
     local_dir = tmp_path / "sample"
     prices_dir = local_dir / "prices"
@@ -638,10 +552,7 @@ def test_read_ohlcv_local_l2_parse_error_logs_and_falls_back(
         with patch("data.market_data._build_local_l2_cache_bundle", return_value=(_BrokenL2(), True, False)):
             with caplog.at_level("WARNING", logger="data.market_data"):
                 df = market_data.read_ohlcv_from_mysql(
-                    "AAA.SZ",
-                    start_date="20240103",
-                    end_date="20240103",
-                    cfg=default_cfg,
+                    "AAA.SZ", start_date="20240103", end_date="20240103", cfg=default_cfg
                 )
 
     assert df["close"].tolist() == [11.2]
@@ -649,8 +560,7 @@ def test_read_ohlcv_local_l2_parse_error_logs_and_falls_back(
 
 
 def test_read_ohlcv_local_l2_permission_error_raises_price_cache_error(
-    tmp_path: Path,
-    default_cfg: SimpleNamespace,
+    tmp_path: Path, default_cfg: SimpleNamespace
 ) -> None:
     local_dir = tmp_path / "sample"
     prices_dir = local_dir / "prices"
@@ -665,18 +575,10 @@ def test_read_ohlcv_local_l2_permission_error_raises_price_cache_error(
     with patch.dict(os.environ, {"LOCAL_DATA_DIR": str(local_dir)}, clear=False):
         with patch("data.market_data._build_local_l2_cache_bundle", return_value=(_PermissionDeniedL2(), True, False)):
             with pytest.raises(PriceCacheError, match="local_ohlcv L2 缓存读取失败 AAA\\.SZ"):
-                market_data.read_ohlcv_from_mysql(
-                    "AAA.SZ",
-                    start_date="20240103",
-                    end_date="20240103",
-                    cfg=default_cfg,
-                )
+                market_data.read_ohlcv_from_mysql("AAA.SZ", start_date="20240103", end_date="20240103", cfg=default_cfg)
 
 
-def test_read_ohlcv_local_source_writes_parquet_l2_after_csv_read(
-    tmp_path: Path,
-    default_cfg: SimpleNamespace,
-) -> None:
+def test_read_ohlcv_local_source_writes_parquet_l2_after_csv_read(tmp_path: Path, default_cfg: SimpleNamespace) -> None:
     local_dir = tmp_path / "sample"
     prices_dir = local_dir / "prices"
     prices_dir.mkdir(parents=True)
@@ -688,10 +590,7 @@ def test_read_ohlcv_local_source_writes_parquet_l2_after_csv_read(
     with patch.dict(os.environ, {"LOCAL_DATA_DIR": str(local_dir)}, clear=False):
         with patch("data.market_data._build_local_l2_cache_bundle", return_value=(l2_cache, False, True)):
             df = market_data.read_ohlcv_from_mysql(
-                "AAA.SZ",
-                start_date="20240101",
-                end_date="20240131",
-                cfg=default_cfg,
+                "AAA.SZ", start_date="20240101", end_date="20240131", cfg=default_cfg
             )
 
     assert df["volume"].tolist() == [1000, 1200]
@@ -700,8 +599,7 @@ def test_read_ohlcv_local_source_writes_parquet_l2_after_csv_read(
 
 
 def test_read_ohlcv_local_source_writes_full_l2_even_when_request_window_is_short(
-    tmp_path: Path,
-    default_cfg: SimpleNamespace,
+    tmp_path: Path, default_cfg: SimpleNamespace
 ) -> None:
     local_dir = tmp_path / "sample"
     prices_dir = local_dir / "prices"
@@ -723,10 +621,7 @@ def test_read_ohlcv_local_source_writes_full_l2_even_when_request_window_is_shor
     with patch.dict(os.environ, {"LOCAL_DATA_DIR": str(local_dir)}, clear=False):
         with patch("data.market_data._build_local_l2_cache_bundle", return_value=(l2_cache, False, True)):
             df = market_data.read_ohlcv_from_mysql(
-                "AAA.SZ",
-                start_date="20240103",
-                end_date="20240103",
-                cfg=default_cfg,
+                "AAA.SZ", start_date="20240103", end_date="20240103", cfg=default_cfg
             )
 
     assert df["trade_date"].dt.strftime("%Y%m%d").tolist() == ["20240103"]
@@ -741,10 +636,7 @@ def test_read_ohlcv_local_source_promotes_vol_and_preserves_stock_name(default_c
         with patch("data.market_data._build_local_l2_cache_bundle", return_value=(None, False, False)):
             with patch("data.market_data._read_local_daily", return_value=local_df):
                 df = market_data.read_ohlcv_from_mysql(
-                    "AAA.SZ",
-                    start_date="20240101",
-                    end_date="20240131",
-                    cfg=default_cfg,
+                    "AAA.SZ", start_date="20240101", end_date="20240131", cfg=default_cfg
                 )
 
     assert df.columns.tolist() == [

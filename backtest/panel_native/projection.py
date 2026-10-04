@@ -1,4 +1,5 @@
 """DataFrame projections for reports and remaining portfolio consumers."""
+
 from __future__ import annotations
 
 from collections.abc import Iterable
@@ -15,37 +16,21 @@ from core.constants import (
     SIGNAL_COL_SELL,
     SIGNAL_COL_SELL_RAW,
 )
-from core.schema import (
-    SIGNAL_NORMALIZED_ATTR,
-    SIGNAL_SORTED_DATE_CODE_ATTR,
-)
-
 from core.panel_contracts import SelectionBatch
 from core.panel_native import ColumnStore, PricePanel, QuoteStore
+from core.schema import SIGNAL_NORMALIZED_ATTR, SIGNAL_SORTED_DATE_CODE_ATTR
 
 
 def project_selection_frame(
-    panel: PricePanel,
-    store: ColumnStore,
-    selection: SelectionBatch,
-    rows: np.ndarray | Iterable[int],
+    panel: PricePanel, store: ColumnStore, selection: SelectionBatch, rows: np.ndarray | Iterable[int]
 ) -> pd.DataFrame:
-    return project_selection_from_quotes(
-        panel.quote_store(store.columns),
-        selection,
-        rows,
-    )
+    return project_selection_from_quotes(panel.quote_store(store.columns), selection, rows)
 
 
 def project_selection_from_quotes(
-    quotes: QuoteStore,
-    selection: SelectionBatch,
-    rows: np.ndarray | Iterable[int],
+    quotes: QuoteStore, selection: SelectionBatch, rows: np.ndarray | Iterable[int]
 ) -> pd.DataFrame:
-    positions = np.asarray(
-        list(rows) if not isinstance(rows, np.ndarray) else rows,
-        dtype=np.int64,
-    )
+    positions = np.asarray(list(rows) if not isinstance(rows, np.ndarray) else rows, dtype=np.int64)
     columns = quotes.columns
     frame = pd.DataFrame({name: values[positions] for name, values in columns.items()})
     buy = selection.final_buy[positions]
@@ -63,15 +48,10 @@ def project_selection_from_quotes(
     return frame
 
 
-def project_daily_summary(
-    panel: PricePanel,
-    selection: SelectionBatch,
-) -> pd.DataFrame:
+def project_daily_summary(panel: PricePanel, selection: SelectionBatch) -> pd.DataFrame:
     rows = selection.diagnostics.get("topn", {}).get("daily_counts", ())
     if not rows:
-        return pd.DataFrame(
-            columns=["trade_date", "signal_cnt", "candidate_cnt", "top_cnt"]
-        )
+        return pd.DataFrame(columns=["trade_date", "signal_cnt", "candidate_cnt", "top_cnt"])
     dates = panel.index.unique_trade_dates
     return pd.DataFrame(
         {
@@ -83,10 +63,7 @@ def project_daily_summary(
     )
 
 
-def build_basic_stock_summaries(
-    panel: PricePanel,
-    selection: SelectionBatch,
-) -> list[dict[str, object]]:
+def build_basic_stock_summaries(panel: PricePanel, selection: SelectionBatch) -> list[dict[str, object]]:
     summaries: list[dict[str, object]] = []
     for stock_id, code in enumerate(panel.index.stock_codes):
         stock_slice = panel.index.stock_slice(stock_id)

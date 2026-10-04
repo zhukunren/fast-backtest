@@ -11,12 +11,11 @@ from tools.build_summary_table import (
     SourceColumn,
     SourceTable,
     _build_target_columns,
-    _normalize_tushare_stock_basic_frame,
     _load_tushare_stock_basic,
-    build_parser,
+    _normalize_tushare_stock_basic_frame,
     build_insert_select_sql,
+    build_parser,
 )
-
 
 pytestmark = pytest.mark.unit
 
@@ -60,15 +59,10 @@ def test_insert_select_prefers_tushare_stock_basic_metadata() -> None:
     )
 
     columns = _build_target_columns(
-        [source],
-        requested_columns=("trade_date", "open", "name", "area", "industry", "list_date", "symbol"),
+        [source], requested_columns=("trade_date", "open", "name", "area", "industry", "list_date", "symbol")
     )
     sql, params = build_insert_select_sql(
-        source_table=source,
-        target_table="stock_daily_all",
-        target_columns=columns,
-        start_date=None,
-        end_date=None,
+        source_table=source, target_table="stock_daily_all", target_columns=columns, start_date=None, end_date=None
     )
 
     assert ":meta_name AS `name`" in sql

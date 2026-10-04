@@ -1,14 +1,15 @@
 """Central policy for incomplete required OHLCV rows."""
+
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-import json
+
 import pandas as pd
 
 from core.exceptions import DataValidationError
 from core.logging import log_warn
-
 
 DEFAULT_INCOMPLETE_OHLCV_POLICY = "drop_warn"
 INCOMPLETE_OHLCV_POLICIES = frozenset({"drop_warn", "reject"})
@@ -102,7 +103,11 @@ class IncompleteOhlcvDiagnostic:
 class IncompleteOhlcvDataError(DataValidationError):
     def __init__(self, diagnostic: IncompleteOhlcvDiagnostic) -> None:
         self.diagnostic = diagnostic
-        label = "all required OHLCV rows are incomplete" if diagnostic.all_rows_invalid else "incomplete OHLCV rows rejected"
+        label = (
+            "all required OHLCV rows are incomplete"
+            if diagnostic.all_rows_invalid
+            else "incomplete OHLCV rows rejected"
+        )
         payload = json.dumps(diagnostic.to_dict(), ensure_ascii=True, sort_keys=True, separators=(",", ":"))
         super().__init__(f"{label}: {payload}")
 
@@ -114,11 +119,7 @@ def _required_columns(frame: pd.DataFrame, requested: Sequence[str] | None) -> t
 
 
 def _error_samples(
-    frame: pd.DataFrame,
-    invalid_mask: pd.Series,
-    required_columns: tuple[str, ...],
-    *,
-    sample_limit: int,
+    frame: pd.DataFrame, invalid_mask: pd.Series, required_columns: tuple[str, ...], *, sample_limit: int
 ) -> tuple[Mapping[str, object], ...]:
     samples: list[dict[str, object]] = []
     for position in invalid_mask.to_numpy().nonzero()[0]:
@@ -135,10 +136,7 @@ def _error_samples(
     return tuple(samples[:sample_limit])
 
 
-def attach_incomplete_ohlcv_diagnostic(
-    frame: pd.DataFrame,
-    diagnostic: IncompleteOhlcvDiagnostic,
-) -> pd.DataFrame:
+def attach_incomplete_ohlcv_diagnostic(frame: pd.DataFrame, diagnostic: IncompleteOhlcvDiagnostic) -> pd.DataFrame:
     frame.attrs[INCOMPLETE_OHLCV_DIAGNOSTIC_ATTR] = diagnostic.to_dict()
     return frame
 
@@ -162,9 +160,7 @@ def apply_incomplete_ohlcv_policy(
     for column in required:
         out[column] = pd.to_numeric(out[column], errors="coerce")
     invalid_mask = (
-        out.loc[:, list(required)].isna().any(axis=1)
-        if required
-        else pd.Series(False, index=out.index, dtype=bool)
+        out.loc[:, list(required)].isna().any(axis=1) if required else pd.Series(False, index=out.index, dtype=bool)
     )
     dropped_rows = int(invalid_mask.sum())
     input_rows = int(len(out))
@@ -185,12 +181,7 @@ def apply_incomplete_ohlcv_policy(
         kept_rows=kept_rows,
         dropped_rows=dropped_rows,
         required_columns=required,
-        error_samples=_error_samples(
-            out,
-            invalid_mask,
-            required,
-            sample_limit=int(sample_limit),
-        ),
+        error_samples=_error_samples(out, invalid_mask, required, sample_limit=int(sample_limit)),
     )
     if dropped_rows and (resolved_policy == "reject" or diagnostic.all_rows_invalid):
         raise IncompleteOhlcvDataError(diagnostic)
@@ -235,9 +226,7 @@ class IncompleteOhlcvAuditAccumulator:
             input_rows=self.input_rows,
             kept_rows=self.kept_rows,
             dropped_rows=self.dropped_rows,
-            required_columns=tuple(
-                name for name in REQUIRED_OHLCV_COLUMNS if name in self.required_columns
-            ),
+            required_columns=tuple(name for name in REQUIRED_OHLCV_COLUMNS if name in self.required_columns),
             error_samples=tuple(self.error_samples),
         )
 

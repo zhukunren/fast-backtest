@@ -1,4 +1,5 @@
 """Static lifetime information for compiled feature outputs."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -35,14 +36,10 @@ class MemoryPlan:
         external_consumers: Mapping[str, int] | None = None,
     ) -> "MemoryPlan":
         positions = {node.node_id: index for index, node in enumerate(nodes)}
-        output_positions = {
-            node.output.name: index for index, node in enumerate(nodes)
-        }
+        output_positions = {node.output.name: index for index, node in enumerate(nodes)}
         output_names = {node.output.name for node in nodes}
         use_counts: dict[str, int] = {name: 0 for name in output_names}
-        last_use: dict[str, int] = {
-            node.output.name: index for index, node in enumerate(nodes)
-        }
+        last_use: dict[str, int] = {node.output.name: index for index, node in enumerate(nodes)}
 
         alias_by_name: dict[str, str] = {}
         for alias, canonical in (aliases or {}).items():
@@ -56,20 +53,12 @@ class MemoryPlan:
                 current = alias_by_name[current]
             return current
 
-        retained = {
-            canonical_name(str(name).strip())
-            for name in retained_outputs
-            if str(name).strip()
-        }
+        retained = {canonical_name(str(name).strip()) for name in retained_outputs if str(name).strip()}
         # An alias is a public graph output in the current authoring contract.
         # Keep its canonical array until aliases are registered on the result
         # store, even when the first CSE occurrence was marked internal.
         retained.update(canonical_name(name) for name in alias_by_name)
-        retained.update(
-            node.output.name
-            for node in nodes
-            if bool(node.export)
-        )
+        retained.update(node.output.name for node in nodes if bool(node.export))
 
         for index, node in enumerate(nodes):
             for ref in node.inputs:

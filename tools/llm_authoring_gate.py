@@ -1,4 +1,5 @@
 """Durable gate for Codex strategy and candidate factor authoring workflows."""
+
 from __future__ import annotations
 
 import argparse
@@ -8,7 +9,6 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -74,28 +74,19 @@ def build_gate_steps(*, skip_offline_smoke: bool = False) -> tuple[GateStep, ...
 
 def _write_json(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True),
-        encoding="utf-8",
-    )
+    path.write_text(json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True), encoding="utf-8")
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description=(
-            "Verify the V1 strategy authoring surface and candidate factor runtime authoring contracts."
-        )
+        description=("Verify the V1 strategy authoring surface and candidate factor runtime authoring contracts.")
     )
     parser.add_argument(
         "--skip-offline-smoke",
         action="store_true",
         help="Skip the offline engine run when a parent gate runs it separately.",
     )
-    parser.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="Print the fixed commands without running them.",
-    )
+    parser.add_argument("--dry-run", action="store_true", help="Print the fixed commands without running them.")
     parser.add_argument("--json-out", default="", help="Optional structured report path.")
     return parser
 
@@ -103,42 +94,21 @@ def build_arg_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_arg_parser().parse_args(argv)
     steps = build_gate_steps(skip_offline_smoke=bool(args.skip_offline_smoke))
-    report: dict[str, Any] = {
-        "schema_version": 1,
-        "ok": False,
-        "status": "pending",
-        "steps": [],
-    }
+    report: dict[str, Any] = {"schema_version": 1, "ok": False, "status": "pending", "steps": []}
 
     if bool(args.dry_run):
         for step in steps:
             print(step.display_command)
-            report["steps"].append(
-                {
-                    "name": step.name,
-                    "command": step.display_command,
-                    "returncode": None,
-                    "ok": None,
-                }
-            )
+            report["steps"].append({"name": step.name, "command": step.display_command, "returncode": None, "ok": None})
         report["ok"] = True
         report["status"] = "dry_run"
     else:
         for step in steps:
             print(f"[RUN] {step.name}: {step.display_command}")
-            completed = subprocess.run(
-                list(step.command),
-                cwd=str(ROOT),
-                check=False,
-            )
+            completed = subprocess.run(list(step.command), cwd=str(ROOT), check=False)
             ok = completed.returncode == 0
             report["steps"].append(
-                {
-                    "name": step.name,
-                    "command": step.display_command,
-                    "returncode": int(completed.returncode),
-                    "ok": ok,
-                }
+                {"name": step.name, "command": step.display_command, "returncode": int(completed.returncode), "ok": ok}
             )
             if not ok:
                 report["status"] = "failed"
@@ -153,10 +123,7 @@ def main(argv: list[str] | None = None) -> int:
         print("[OK] LLM authoring gate passed")
         return 0
     print("[FAIL] LLM authoring gate failed")
-    failed = next(
-        (item for item in report["steps"] if item.get("ok") is False),
-        None,
-    )
+    failed = next((item for item in report["steps"] if item.get("ok") is False), None)
     return int(failed["returncode"]) if failed is not None else 1
 
 

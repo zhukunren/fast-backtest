@@ -1,4 +1,5 @@
 """Schema discovery and SQL generation for the summary-table builder."""
+
 from __future__ import annotations
 
 import re
@@ -8,11 +9,25 @@ from typing import Mapping, Sequence
 
 from data.mysql_support import _quote_sql_identifier
 
-
 _FRONT_COLUMNS = (
-    "stock_code", "ts_code", "symbol", "name", "area", "industry", "list_date",
-    "trade_date", "open", "high", "low", "close", "pre_close", "change",
-    "pct_chg", "volume", "vol", "amount",
+    "stock_code",
+    "ts_code",
+    "symbol",
+    "name",
+    "area",
+    "industry",
+    "list_date",
+    "trade_date",
+    "open",
+    "high",
+    "low",
+    "close",
+    "pre_close",
+    "change",
+    "pct_chg",
+    "volume",
+    "vol",
+    "amount",
 )
 _KEY_COLUMNS = {"stock_code", "trade_date"}
 _INTEGER_TYPES = ("tinyint", "smallint", "mediumint", "int", "bigint")
@@ -160,9 +175,7 @@ def _quote_columns(columns: Sequence[str]) -> str:
 
 
 def build_target_columns(
-    source_tables: Sequence[SourceTable],
-    *,
-    requested_columns: tuple[str, ...] | None,
+    source_tables: Sequence[SourceTable], *, requested_columns: tuple[str, ...] | None
 ) -> list[TargetColumn]:
     requested = set(requested_columns or ())
     sql_types: dict[str, str] = {"stock_code": "VARCHAR(20)", "ts_code": "VARCHAR(20)", "trade_date": "DATE"}
@@ -177,14 +190,20 @@ def build_target_columns(
         for col_name, col in source.columns.items():
             if col_name == "stock_code":
                 continue
-            if requested_columns is not None and col_name not in requested and col_name not in {"ts_code", "trade_date"}:
+            if (
+                requested_columns is not None
+                and col_name not in requested
+                and col_name not in {"ts_code", "trade_date"}
+            ):
                 continue
             existing = sql_types.get(col_name)
             sql_types[col_name] = col.sql_type if existing is None else merge_sql_types(existing, col.sql_type)
         volume_col = source.columns.get("volume") or source.columns.get("vol")
         if volume_col is not None and (requested_columns is None or "volume" in requested):
             existing = sql_types.get("volume")
-            sql_types["volume"] = volume_col.sql_type if existing is None else merge_sql_types(existing, volume_col.sql_type)
+            sql_types["volume"] = (
+                volume_col.sql_type if existing is None else merge_sql_types(existing, volume_col.sql_type)
+            )
     return [TargetColumn(name=name, sql_type=sql_types[name]) for name in _front_sorted_columns(tuple(sql_types))]
 
 
@@ -253,10 +272,13 @@ def build_insert_select_sql(
                 else f"{_quote_sql_identifier(source_col.source_name, kind='column')} AS {col_ident}"
             )
     update_cols = [name for name in target_col_names if name not in _KEY_COLUMNS]
-    update_sql = ", ".join(
-        f"{_quote_sql_identifier(name, kind='column')} = VALUES({_quote_sql_identifier(name, kind='column')})"
-        for name in update_cols
-    ) or "`stock_code` = `stock_code`"
+    update_sql = (
+        ", ".join(
+            f"{_quote_sql_identifier(name, kind='column')} = VALUES({_quote_sql_identifier(name, kind='column')})"
+            for name in update_cols
+        )
+        or "`stock_code` = `stock_code`"
+    )
     clauses = ["`trade_date` IS NOT NULL"]
     params: dict[str, object] = {}
     if start_date is not None:
@@ -278,7 +300,12 @@ def build_insert_select_sql(
 
 
 __all__ = [
-    "SourceColumn", "SourceTable", "TargetColumn", "build_create_table_sql",
-    "build_insert_select_sql", "build_target_columns", "merge_sql_types",
+    "SourceColumn",
+    "SourceTable",
+    "TargetColumn",
+    "build_create_table_sql",
+    "build_insert_select_sql",
+    "build_target_columns",
+    "merge_sql_types",
     "normalize_sql_type",
 ]

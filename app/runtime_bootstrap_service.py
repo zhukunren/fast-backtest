@@ -3,6 +3,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
+from backtest.engines import ENGINE_REGISTRY, engine_registration
 from config import AppConfig
 from core.config_validator import validate_config
 from core.execution_policy import get_execution_policy
@@ -10,12 +11,7 @@ from core.logging import close_run_logger, get_run_logger, log_kv
 from core.output_utils import clear_output_files
 from core.run_events import JsonlRunEventLogger, default_run_events_path, run_events_enabled_from_env
 from core.run_metadata import create_run_id
-from backtest.engines import ENGINE_REGISTRY, engine_registration
-from strategies.api import (
-    RuntimeEnvironment,
-    load_strategy_descriptor,
-    preflight_strategy_requirements,
-)
+from strategies.api import RuntimeEnvironment, load_strategy_descriptor, preflight_strategy_requirements
 
 from .console import WarningCollector
 from .runtime import RuntimeContext
@@ -23,15 +19,10 @@ from .session_metadata import write_failed_metadata
 
 
 def _build_runtime_layout(
-    cfg: AppConfig,
-    *,
-    run_id: str,
-    output_root: str | Path | None = None,
+    cfg: AppConfig, *, run_id: str, output_root: str | Path | None = None
 ) -> tuple[Path, Path, Path]:
     resolved_output_root = (
-        Path(output_root).expanduser().resolve()
-        if output_root is not None
-        else Path(cfg.paths.signal_data).parent
+        Path(output_root).expanduser().resolve() if output_root is not None else Path(cfg.paths.signal_data).parent
     )
     run_meta_dir = resolved_output_root / "run_meta"
     # Run logs are evidence and must not share the retention-managed
@@ -50,12 +41,7 @@ def _emit_config_validation_messages(ctx: RuntimeContext, *, warnings: list[str]
 
 
 def _mark_bootstrap_failed(ctx: RuntimeContext, *, reason: str) -> None:
-    ctx.meta = write_failed_metadata(
-        ctx,
-        reason=reason,
-        strategy_meta=None,
-        risk_cfg=None,
-    )
+    ctx.meta = write_failed_metadata(ctx, reason=reason, strategy_meta=None, risk_cfg=None)
     ctx.warn_collector.emit_summary(ctx.raw_print)
 
 
@@ -91,17 +77,8 @@ def _universe_prefix_summary(cfg: AppConfig) -> str:
     return ",".join(cfg.backtest.universe_prefixes) or "ALL"
 
 
-def _emit_strategy_load_failure(
-    ctx: RuntimeContext,
-    exc: Exception,
-    *,
-    stage: str,
-) -> None:
-    ctx.logger.exception(
-        "strategy_load_failed module=%s stage=%s",
-        ctx.cfg.strategy.module,
-        stage,
-    )
+def _emit_strategy_load_failure(ctx: RuntimeContext, exc: Exception, *, stage: str) -> None:
+    ctx.logger.exception("strategy_load_failed module=%s stage=%s", ctx.cfg.strategy.module, stage)
     ctx.raw_print(f"[ERROR] 无法加载策略: {exc}")
     ctx.raw_print("请检查 config.ini 的 [strategy] module 配置或 STRATEGY_MODULE 环境变量")
     _mark_bootstrap_failed(ctx, reason=f"load_strategy.{stage}: {exc}")
@@ -137,9 +114,7 @@ class RuntimeBootstrapService:
     ) -> RuntimeContext:
         resolved_run_id = str(run_id or create_run_id())
         resolved_output_root, run_meta_dir, log_path = _build_runtime_layout(
-            cfg,
-            run_id=resolved_run_id,
-            output_root=output_root,
+            cfg, run_id=resolved_run_id, output_root=output_root
         )
         logger = get_run_logger(resolved_run_id, log_path.parent)
         try:
@@ -227,17 +202,10 @@ class RuntimeBootstrapService:
             self.print_info(ctx, "开始清理输出目录...")
             clear_output_files(ctx.cfg)
 
-    def load_strategy_or_fail(
-        self,
-        ctx: RuntimeContext,
-        *,
-        reload_module: bool = True,
-    ):
+    def load_strategy_or_fail(self, ctx: RuntimeContext, *, reload_module: bool = True):
         try:
             descriptor = load_strategy_descriptor(
-                ctx.cfg.strategy.module,
-                engine="v1",
-                reload_module=bool(reload_module),
+                ctx.cfg.strategy.module, engine="v1", reload_module=bool(reload_module)
             )
             ctx.strategy_descriptor = descriptor
             strategy = descriptor.strategy
@@ -247,11 +215,7 @@ class RuntimeBootstrapService:
             _emit_strategy_load_failure(ctx, exc, stage="loader")
             return None
 
-    def log_strategy_contract(
-        self,
-        ctx: RuntimeContext,
-        strategy,
-    ):
+    def log_strategy_contract(self, ctx: RuntimeContext, strategy):
         descriptor = ctx.strategy_descriptor
         if descriptor is None or descriptor.strategy is not strategy:
             raise RuntimeError("strategy descriptor is unavailable for the loaded strategy")
@@ -261,27 +225,19 @@ class RuntimeBootstrapService:
         run_mode = str(getattr(ctx.cfg.run, "run_mode", "curve") or "curve").strip().casefold()
         registration = engine_registration(engine_id)
         dynamic = bool(getattr(getattr(descriptor, "plan", None), "uses_target_weights", False))
-        dynamic_engine = (
-            registration.decision_kind == "target_weight"
-            and registration.decision_source == "strategy"
-        )
+        dynamic_engine = registration.decision_kind == "target_weight" and registration.decision_source == "strategy"
         if dynamic and run_mode == "single":
             raise ValueError("target_weight strategy does not support single mode")
         if dynamic != dynamic_engine:
             raise ValueError("strategy decision kind does not match portfolio engine")
         panel = getattr(ctx.cfg, "panel", None)
         runtime_environment = RuntimeEnvironment.standard_v1(
-            panel_source=str(getattr(panel, "source", "parquet") or "parquet")
-            .strip()
-            .casefold(),
+            panel_source=str(getattr(panel, "source", "parquet") or "parquet").strip().casefold(),
             portfolio_engine=str(engine_id),
             run_mode=run_mode,
         )
         ctx.strategy_runtime_requirements = preflight_strategy_requirements(
-            spec=spec,
-            strategy=strategy,
-            advanced_spec=descriptor.advanced,
-            runtime=runtime_environment,
+            spec=spec, strategy=strategy, advanced_spec=descriptor.advanced, runtime=runtime_environment
         )
         _warn_risk_threshold_order(ctx, risk_cfg)
 

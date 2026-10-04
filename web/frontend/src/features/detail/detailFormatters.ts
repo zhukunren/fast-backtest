@@ -222,11 +222,15 @@ export function buildHoldingStockText(codeValue: unknown, nameValue: unknown, pn
 
 export function buildSlotStockListText(items: unknown, fallbackText: unknown): string {
   if (Array.isArray(items) && items.length) {
-    return items.map(item => buildHoldingStockText(
-      isRecord(item) ? item.code : '',
-      isRecord(item) ? item.name : '',
-      isRecord(item) ? item.unrealized_pnl : null,
-    )).join('；')
+    return items
+      .map((item) =>
+        buildHoldingStockText(
+          isRecord(item) ? item.code : '',
+          isRecord(item) ? item.name : '',
+          isRecord(item) ? item.unrealized_pnl : null,
+        ),
+      )
+      .join('；')
   }
   const fallback = String(fallbackText || '').trim()
   return fallback || '-'

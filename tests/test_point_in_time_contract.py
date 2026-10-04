@@ -12,7 +12,6 @@ from strategies.point_in_time import (
     point_in_time_join_many,
 )
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -70,11 +69,7 @@ def test_point_in_time_join_is_keyed_backward_asof_without_future_leakage() -> N
 def test_point_in_time_join_exact_only_matches_same_date() -> None:
     panel = _panel()
     auxiliary = pd.DataFrame(
-        {
-            "stock_code": ["AAA.SZ", "BBB.SZ"],
-            "published_at": ["2024-01-03", "2024-01-03"],
-            "quality": [1.0, 2.0],
-        }
+        {"stock_code": ["AAA.SZ", "BBB.SZ"], "published_at": ["2024-01-03", "2024-01-03"], "quality": [1.0, 2.0]}
     )
 
     joined = point_in_time_join(panel, auxiliary, _spec(join_policy="exact"))
@@ -101,11 +96,7 @@ def test_point_in_time_join_rejects_duplicate_normalized_key_date() -> None:
 def test_point_in_time_join_required_data_must_be_present_and_available() -> None:
     empty = pd.DataFrame(columns=["stock_code", "published_at", "quality"])
     future_only = pd.DataFrame(
-        {
-            "stock_code": ["AAA.SZ", "BBB.SZ"],
-            "published_at": ["2025-01-01", "2025-01-01"],
-            "quality": [1.0, 2.0],
-        }
+        {"stock_code": ["AAA.SZ", "BBB.SZ"], "published_at": ["2025-01-01", "2025-01-01"], "quality": [1.0, 2.0]}
     )
 
     with pytest.raises(ValueError, match="required auxiliary dataset is empty"):
@@ -118,11 +109,7 @@ def test_point_in_time_join_preserves_rows_order_index_ohlcv_and_attrs() -> None
     panel = _panel()
     before = panel.copy(deep=True)
     auxiliary = pd.DataFrame(
-        {
-            "stock_code": ["AAA.SZ", "BBB.SZ"],
-            "published_at": ["2024-01-01", "2024-01-01"],
-            "quality": [1.0, 2.0],
-        }
+        {"stock_code": ["AAA.SZ", "BBB.SZ"], "published_at": ["2024-01-01", "2024-01-01"], "quality": [1.0, 2.0]}
     )
 
     joined = point_in_time_join(panel, auxiliary, _spec())
@@ -136,32 +123,17 @@ def test_point_in_time_join_preserves_rows_order_index_ohlcv_and_attrs() -> None
 def test_point_in_time_join_many_aligns_each_reference_date_independently() -> None:
     panel = _panel()
     fundamentals = pd.DataFrame(
-        {
-            "stock_code": ["AAA.SZ", "BBB.SZ"],
-            "published_at": ["2024-01-02", "2024-01-02"],
-            "quality": [1.0, 2.0],
-        }
+        {"stock_code": ["AAA.SZ", "BBB.SZ"], "published_at": ["2024-01-02", "2024-01-02"], "quality": [1.0, 2.0]}
     )
     risk = pd.DataFrame(
-        {
-            "stock_code": ["AAA.SZ", "BBB.SZ"],
-            "published_at": ["2024-01-04", "2024-01-03"],
-            "risk_score": [0.1, 0.2],
-        }
+        {"stock_code": ["AAA.SZ", "BBB.SZ"], "published_at": ["2024-01-04", "2024-01-03"], "risk_score": [0.1, 0.2]}
     )
 
     joined = point_in_time_join_many(
         panel,
         [
             (_spec(), fundamentals),
-            (
-                _spec(
-                    dataset="risk",
-                    fields=["risk_score"],
-                    available_at_output_col="risk_available_at",
-                ),
-                risk,
-            ),
+            (_spec(dataset="risk", fields=["risk_score"], available_at_output_col="risk_available_at"), risk),
         ],
     )
 
@@ -181,12 +153,7 @@ def test_strategy_data_inputs_normalize_and_validate_nested_mappings() -> None:
     assert dict(empty.references) == {}
     assert StrategyDataInputs.from_value(empty) is empty
 
-    resolved = StrategyDataInputs.from_value(
-        {
-            "auxiliary": {" fundamentals ": frame},
-            "references": {"csi300": frame},
-        }
-    )
+    resolved = StrategyDataInputs.from_value({"auxiliary": {" fundamentals ": frame}, "references": {"csi300": frame}})
     assert list(resolved.auxiliary) == ["fundamentals"]
     assert list(resolved.references) == ["CSI300"]
 
@@ -204,13 +171,7 @@ def test_strategy_data_inputs_normalize_and_validate_nested_mappings() -> None:
 
 def test_point_in_time_join_rejects_invalid_keys_dates_columns_and_outputs() -> None:
     panel = _panel()
-    auxiliary = pd.DataFrame(
-        {
-            "stock_code": ["AAA.SZ"],
-            "published_at": ["2024-01-01"],
-            "quality": [1.0],
-        }
-    )
+    auxiliary = pd.DataFrame({"stock_code": ["AAA.SZ"], "published_at": ["2024-01-01"], "quality": [1.0]})
 
     with pytest.raises(TypeError, match="pandas.DataFrame"):
         point_in_time_join(panel, object(), _spec())
@@ -234,28 +195,13 @@ def test_point_in_time_join_supports_optional_empty_keyless_and_empty_panel_inpu
     panel = _panel()
     optional_empty = pd.DataFrame(columns=["published_at", "quality"])
     optional = point_in_time_join(
-        panel,
-        optional_empty,
-        _spec(
-            key_columns=[],
-            required=False,
-            available_at_output_col="",
-        ),
+        panel, optional_empty, _spec(key_columns=[], required=False, available_at_output_col="")
     )
     assert optional["quality"].isna().all()
     assert "fundamentals_available_at" not in optional
 
-    reference = pd.DataFrame(
-        {
-            "published_at": ["2024-01-02", "2024-01-04"],
-            "quality": [1.0, 2.0],
-        }
-    )
-    aligned = point_in_time_join(
-        panel,
-        reference,
-        _spec(key_columns=[]),
-    )
+    reference = pd.DataFrame({"published_at": ["2024-01-02", "2024-01-04"], "quality": [1.0, 2.0]})
+    aligned = point_in_time_join(panel, reference, _spec(key_columns=[]))
     assert aligned["quality"].tolist() == [1.0, 1.0, 2.0, 1.0]
 
     empty_panel = panel.iloc[0:0].copy()
@@ -276,11 +222,7 @@ def test_point_in_time_join_supports_multiple_key_columns() -> None:
         }
     )
 
-    joined = point_in_time_join(
-        panel,
-        auxiliary,
-        _spec(key_columns=["stock_code", "industry"]),
-    )
+    joined = point_in_time_join(panel, auxiliary, _spec(key_columns=["stock_code", "industry"]))
 
     assert joined["quality"].tolist() == [1.0, 2.0, 1.0, 2.0]
 
@@ -288,12 +230,7 @@ def test_point_in_time_join_supports_multiple_key_columns() -> None:
 def test_reference_series_alignment_filters_symbol_and_rejects_bad_inputs() -> None:
     panel = _panel()
     spec = ReferenceSeriesSpec.from_value(
-        {
-            "name": "benchmark",
-            "symbol": "CSI300",
-            "fields": ["close"],
-            "output_prefix": "benchmark_",
-        }
+        {"name": "benchmark", "symbol": "CSI300", "fields": ["close"], "output_prefix": "benchmark_"}
     )
     reference = pd.DataFrame(
         {
@@ -307,11 +244,7 @@ def test_reference_series_alignment_filters_symbol_and_rejects_bad_inputs() -> N
     assert aligned["benchmark_close"].tolist() == [1.0, 1.0, 2.0, 1.0]
     assert (aligned["benchmark_available_at"].dropna() <= aligned["trade_date"]).all()
 
-    without_symbol = align_reference_series(
-        panel,
-        reference.drop(columns="symbol").iloc[1:].copy(),
-        spec.to_dict(),
-    )
+    without_symbol = align_reference_series(panel, reference.drop(columns="symbol").iloc[1:].copy(), spec.to_dict())
     assert without_symbol["benchmark_close"].tolist() == [1.0, 1.0, 2.0, 1.0]
 
     with pytest.raises(ValueError, match="contains no rows"):
@@ -323,12 +256,7 @@ def test_reference_series_alignment_filters_symbol_and_rejects_bad_inputs() -> N
 def test_reference_series_alignment_honors_later_visibility_without_future_leakage() -> None:
     panel = _panel()
     spec = ReferenceSeriesSpec.from_value(
-        {
-            "name": "benchmark",
-            "symbol": "CSI300",
-            "fields": ["close"],
-            "output_prefix": "benchmark_",
-        }
+        {"name": "benchmark", "symbol": "CSI300", "fields": ["close"], "output_prefix": "benchmark_"}
     )
     reference = pd.DataFrame(
         {
@@ -349,53 +277,25 @@ def test_reference_series_alignment_honors_later_visibility_without_future_leaka
 
 def test_apply_declared_data_inputs_enforces_required_sources_and_order() -> None:
     auxiliary_spec = AuxiliaryDataSpec.from_value(_spec())
-    optional_spec = AuxiliaryDataSpec.from_value(
-        _spec(dataset="optional", fields=["optional_score"], required=False)
-    )
+    optional_spec = AuxiliaryDataSpec.from_value(_spec(dataset="optional", fields=["optional_score"], required=False))
     reference_spec = ReferenceSeriesSpec.from_value(
-        {
-            "name": "benchmark",
-            "symbol": "CSI300",
-            "fields": ["close"],
-            "output_prefix": "benchmark_",
-        }
+        {"name": "benchmark", "symbol": "CSI300", "fields": ["close"], "output_prefix": "benchmark_"}
     )
-    advanced = AdvancedStrategySpec(
-        auxiliary_data=(auxiliary_spec, optional_spec),
-        reference_series=(reference_spec,),
-    )
+    advanced = AdvancedStrategySpec(auxiliary_data=(auxiliary_spec, optional_spec), reference_series=(reference_spec,))
     fundamentals = pd.DataFrame(
-        {
-            "stock_code": ["AAA.SZ", "BBB.SZ"],
-            "published_at": ["2024-01-01", "2024-01-01"],
-            "quality": [1.0, 2.0],
-        }
+        {"stock_code": ["AAA.SZ", "BBB.SZ"], "published_at": ["2024-01-01", "2024-01-01"], "quality": [1.0, 2.0]}
     )
-    benchmark = pd.DataFrame(
-        {
-            "trade_date": ["2024-01-01", "2024-01-04"],
-            "close": [100.0, 102.0],
-        }
-    )
+    benchmark = pd.DataFrame({"trade_date": ["2024-01-01", "2024-01-04"], "close": [100.0, 102.0]})
 
     with pytest.raises(TypeError, match="advanced must be"):
         apply_declared_data_inputs(_panel(), object(), None)
     with pytest.raises(ValueError, match="required auxiliary dataset was not supplied"):
         apply_declared_data_inputs(_panel(), advanced, {"references": {"CSI300": benchmark}})
     with pytest.raises(ValueError, match="required reference series was not supplied"):
-        apply_declared_data_inputs(
-            _panel(),
-            advanced,
-            {"auxiliary": {"fundamentals": fundamentals}},
-        )
+        apply_declared_data_inputs(_panel(), advanced, {"auxiliary": {"fundamentals": fundamentals}})
 
     joined = apply_declared_data_inputs(
-        _panel(),
-        advanced,
-        {
-            "auxiliary": {"fundamentals": fundamentals},
-            "references": {"csi300": benchmark},
-        },
+        _panel(), advanced, {"auxiliary": {"fundamentals": fundamentals}, "references": {"csi300": benchmark}}
     )
     assert joined["quality"].tolist() == [1.0, 2.0, 1.0, 2.0]
     assert joined["benchmark_close"].tolist() == [100.0, 100.0, 102.0, 100.0]

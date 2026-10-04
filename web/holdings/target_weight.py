@@ -1,4 +1,5 @@
 """Read-only Web projections for strategy-driven target-weight portfolios."""
+
 from __future__ import annotations
 
 import math
@@ -10,7 +11,6 @@ import pandas as pd
 from backtest.result import CurvePayload, RunResult, TargetWeightExecutionArtifacts
 from web.export_common import _clean_float, _clean_int, _normalize_holding_code_text
 from web.holdings.common import normalize_trade_date_key
-
 
 DYNAMIC_PORTFOLIO_SCHEMA_VERSION = 1
 
@@ -41,9 +41,7 @@ def _target_execution(artifacts: RunResult) -> TargetWeightExecutionArtifacts | 
     return execution if isinstance(execution, TargetWeightExecutionArtifacts) else None
 
 
-def _target_records_by_execution_date(
-    execution: TargetWeightExecutionArtifacts,
-) -> dict[str, dict[str, Any]]:
+def _target_records_by_execution_date(execution: TargetWeightExecutionArtifacts) -> dict[str, dict[str, Any]]:
     targets = execution.targets_df
     if not isinstance(targets, pd.DataFrame) or targets.empty:
         return {}
@@ -60,10 +58,7 @@ def _target_records_by_execution_date(
         work["_decision_date"] = work["decision_date"].map(normalize_trade_date_key)
     else:
         work["_decision_date"] = ""
-    work = work.sort_values(
-        ["_execution_date", "_decision_date", "_row_order"],
-        kind="mergesort",
-    )
+    work = work.sort_values(["_execution_date", "_decision_date", "_row_order"], kind="mergesort")
 
     records: dict[str, dict[str, Any]] = {}
     for execution_date, group in work.groupby("_execution_date", sort=False):
@@ -156,9 +151,7 @@ def _fallback_target(snapshot: Mapping[str, Any]) -> dict[str, Any] | None:
     }
 
 
-def _rejections_by_date(
-    execution: TargetWeightExecutionArtifacts,
-) -> dict[str, list[dict[str, Any]]]:
+def _rejections_by_date(execution: TargetWeightExecutionArtifacts) -> dict[str, list[dict[str, Any]]]:
     orders = execution.orders_df
     if not isinstance(orders, pd.DataFrame) or orders.empty or "trade_date" not in orders.columns:
         return {}
@@ -223,10 +216,7 @@ def build_dynamic_portfolio_projection(artifacts: RunResult) -> dict[str, Any] |
                 and _text(next_target.get("action")) == "hold"
                 and active_target is not None
             ):
-                next_target = {
-                    **next_target,
-                    "target_id": _text(active_target.get("target_id")),
-                }
+                next_target = {**next_target, "target_id": _text(active_target.get("target_id"))}
             active_target = next_target
             target_index += 1
         snapshot = snapshots_by_date[date_key]
@@ -245,9 +235,7 @@ def build_dynamic_portfolio_projection(artifacts: RunResult) -> dict[str, Any] |
 
         actual, equity, cash_value = _actual_positions(snapshot)
         if cash_value is None and equity is not None:
-            marked_value = math.fsum(
-                float(item["actual_value"] or 0.0) for item in actual.values()
-            )
+            marked_value = math.fsum(float(item["actual_value"] or 0.0) for item in actual.values())
             cash_value = round(float(equity) - marked_value, 2)
         actual_cash_weight = (
             _weight(float(cash_value) / float(equity))
@@ -274,16 +262,10 @@ def build_dynamic_portfolio_projection(artifacts: RunResult) -> dict[str, Any] |
 
         target_id = _text(target.get("target_id"))
         rejections = [
-            row
-            for row in rejection_rows.get(date_key, [])
-            if not target_id or row.get("target_id") in {"", target_id}
+            row for row in rejection_rows.get(date_key, []) if not target_id or row.get("target_id") in {"", target_id}
         ]
-        under_target = math.fsum(
-            max(row["target_weight"] - row["actual_weight"], 0.0) for row in rows
-        )
-        over_target = math.fsum(
-            max(row["actual_weight"] - row["target_weight"], 0.0) for row in rows
-        )
+        under_target = math.fsum(max(row["target_weight"] - row["actual_weight"], 0.0) for row in rows)
+        over_target = math.fsum(max(row["actual_weight"] - row["target_weight"], 0.0) for row in rows)
         projection[date_key] = {
             "decision_id": _text(target.get("decision_id")),
             "target_id": target_id,
@@ -295,9 +277,7 @@ def build_dynamic_portfolio_projection(artifacts: RunResult) -> dict[str, Any] |
             "cash": {
                 "target_weight": _weight(target.get("target_cash_weight")),
                 "actual_weight": actual_cash_weight,
-                "weight_deviation": _weight(
-                    actual_cash_weight - _weight(target.get("target_cash_weight"))
-                ),
+                "weight_deviation": _weight(actual_cash_weight - _weight(target.get("target_cash_weight"))),
                 "actual_value": cash_value,
             },
             "deviation": {

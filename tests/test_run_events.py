@@ -7,7 +7,6 @@ import pytest
 
 from core.run_events import JsonlRunEventLogger, read_run_event_tail, summarize_run_events
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -49,12 +48,7 @@ def test_read_run_event_tail_returns_entries_and_stage_summary(tmp_path: Path) -
 
     assert payload["file"] == "events.jsonl"
     assert payload["lines"] == 10
-    assert [entry["event"] for entry in payload["entries"]] == [
-        "run_start",
-        "stage_start",
-        "stage_end",
-        "run_complete",
-    ]
+    assert [entry["event"] for entry in payload["entries"]] == ["run_start", "stage_start", "stage_end", "run_complete"]
     summary = payload["summary"]
     assert summary["run_id"] == "run-1"
     assert summary["status"] == "completed"

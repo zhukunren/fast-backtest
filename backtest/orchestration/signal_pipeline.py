@@ -1,9 +1,10 @@
 """Panel-native signal decision pipeline; engines never call strategy code."""
+
 from __future__ import annotations
 
-from dataclasses import dataclass
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
+from dataclasses import dataclass
 from typing import Callable
 
 import numpy as np
@@ -13,8 +14,8 @@ from backtest.context import BacktestContext, validate_panel_context
 from backtest.panel_native import PanelView, build_selection
 from backtest.pipeline_result import SignalPipelineResult
 from backtest.trade_calendar import normalize_trade_days_index
-from core.logging import log_warn
 from core import resolve_worker_count
+from core.logging import log_warn
 
 from .mode_runners import StageTimer
 
@@ -31,20 +32,11 @@ def validate_panel_signal_context(ctx: BacktestContext) -> None:
 def _load_signal_pipeline_deps() -> _SignalPipelineDeps:
     from backtest.engine_batch import run_backtest_all_stocks
 
-    return _SignalPipelineDeps(
-        run_backtest_all_stocks=run_backtest_all_stocks,
-    )
+    return _SignalPipelineDeps(run_backtest_all_stocks=run_backtest_all_stocks)
 
 
 class SignalDecisionPipeline:
-    def __init__(
-        self,
-        *,
-        ctx: BacktestContext,
-        start_time: str,
-        end_time: str,
-        timer: StageTimer,
-    ) -> None:
+    def __init__(self, *, ctx: BacktestContext, start_time: str, end_time: str, timer: StageTimer) -> None:
         validate_panel_signal_context(ctx)
         self.ctx = ctx
         self.start_time = start_time
@@ -84,22 +76,16 @@ class SignalDecisionPipeline:
             timing_cache=timing_cache,
         )
         if "time_ok" not in PanelView(batch.price_panel, batch.column_store).column_names:
-            batch.column_store.register(
-                "time_ok",
-                mask,
-                owner="framework_timing",
-            )
+            batch.column_store.register("time_ok", mask, owner="framework_timing")
 
     def _board_keep_mask(self, batch) -> np.ndarray | None:
         spec = self.ctx.spec
-        if not bool(
-            getattr(spec, "use_board_timing", False)
-            or getattr(spec, "require_board_member", False)
-        ):
+        if not bool(getattr(spec, "use_board_timing", False) or getattr(spec, "require_board_member", False)):
             return None
-        from backtest.signal.board_cache import create_board_time_cache
         from backtest.panel_native.filters import resolve_board_keep_mask
+        from backtest.signal.board_cache import create_board_time_cache
         from data.timing_readers import create_board_member_cache
+
         board_time_cache = getattr(self.ctx, "board_time_cache", None)
         if board_time_cache is None and bool(getattr(spec, "use_board_timing", False)):
             board_time_cache = create_board_time_cache()
@@ -129,14 +115,7 @@ class SignalDecisionPipeline:
         )
 
     def _empty_result(
-        self,
-        *,
-        warning: str,
-        event: str | None,
-        log_empty_info: bool,
-        batch,
-        selection,
-        trade_days: pd.DatetimeIndex,
+        self, *, warning: str, event: str | None, log_empty_info: bool, batch, selection, trade_days: pd.DatetimeIndex
     ) -> SignalPipelineResult:
         log_warn(warning, self.logger)
         if log_empty_info and event and self.logger is not None:
@@ -151,37 +130,16 @@ class SignalDecisionPipeline:
 
     def _selection_executor(self, panel) -> tuple[object, int]:
         """Create one bounded selection wave when the input is large enough."""
-        requested = resolve_worker_count(
-            int(getattr(self.ctx.cfg.performance, "kernel_threads", 1)),
-            default=1,
-        )
-        threshold = int(
-            getattr(
-                self.ctx.cfg.performance,
-                "parallel_partition_threshold",
-                100_000,
-            )
-        )
+        requested = resolve_worker_count(int(getattr(self.ctx.cfg.performance, "kernel_threads", 1)), default=1)
+        threshold = int(getattr(self.ctx.cfg.performance, "parallel_partition_threshold", 100_000))
         date_count = len(panel.index.date_offsets) - 1
-        max_workers = max(
-            1,
-            int(getattr(self.ctx.cfg.performance, "parallel_partition_max", 32)),
-        )
+        max_workers = max(1, int(getattr(self.ctx.cfg.performance, "parallel_partition_max", 32)))
         workers = min(requested, max_workers, date_count)
         if requested <= 1 or panel.row_count < threshold or date_count <= 1 or workers < 2:
             return nullcontext(None), 1
-        return ThreadPoolExecutor(
-            max_workers=workers,
-            thread_name_prefix="panel-selection",
-        ), workers
+        return ThreadPoolExecutor(max_workers=workers, thread_name_prefix="panel-selection"), workers
 
-    def run(
-        self,
-        *,
-        no_signal_warning: str,
-        topn_empty_warning: str,
-        log_empty_info: bool,
-    ) -> SignalPipelineResult:
+    def run(self, *, no_signal_warning: str, topn_empty_warning: str, log_empty_info: bool) -> SignalPipelineResult:
         deps = _load_signal_pipeline_deps()
         with self.timer.measure("backtest_all_stocks"):
             batch = deps.run_backtest_all_stocks(

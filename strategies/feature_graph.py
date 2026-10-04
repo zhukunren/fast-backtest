@@ -1,15 +1,15 @@
 """Node-level feature graph contracts for composite panel strategies."""
+
 from __future__ import annotations
 
-from collections.abc import Iterable
-from dataclasses import dataclass
 import hashlib
 import inspect
+from collections.abc import Iterable
+from dataclasses import dataclass
 from importlib import import_module
 
-from core.exceptions import StrategyError
 from core.array_ops import topological_order
-
+from core.exceptions import StrategyError
 
 ParamRef: object
 
@@ -70,9 +70,7 @@ class FeatureNodeSpec:
         if backend not in {"python", "vectorized", "numpy", "numba", "native"}:
             raise StrategyError(f"feature node {node_id} has unsupported backend: {backend!r}")
         if bool(self.parallel_safe) and backend == "python":
-            raise StrategyError(
-                f"feature node {node_id} parallel_safe requires a non-Python backend"
-            )
+            raise StrategyError(f"feature node {node_id} parallel_safe requires a non-Python backend")
         for name, value in (
             ("lookback", self.lookback),
             ("warmup", self.warmup),
@@ -92,9 +90,7 @@ class FeatureNodeSpec:
         object.__setattr__(self, "backend", backend)
         object.__setattr__(self, "scratch_bytes_per_row", int(self.scratch_bytes_per_row))
         object.__setattr__(
-            self,
-            "source_hash",
-            str(self.source_hash or "").strip() or kernel_implementation_hash(self.kernel),
+            self, "source_hash", str(self.source_hash or "").strip() or kernel_implementation_hash(self.kernel)
         )
 
     @property
@@ -189,17 +185,9 @@ class FeatureGraph:
         return self.add_node(node)
 
     def topological_nodes(self) -> tuple[FeatureNodeSpec, ...]:
-        by_output = {
-            output: node
-            for node in self._nodes
-            for output in node.output_names
-        }
+        by_output = {output: node for node in self._nodes for output in node.output_names}
         dependencies = {
-            node.node_id: {
-                by_output[name].node_id
-                for name in node.input_names
-                if name in by_output
-            }
+            node.node_id: {by_output[name].node_id for name in node.input_names if name in by_output}
             for node in self._nodes
         }
         by_id = {node.node_id: node for node in self._nodes}
@@ -214,10 +202,7 @@ class FeatureGraph:
         return hashlib.sha256(repr(payload).encode("utf-8")).hexdigest()
 
     def to_dict(self) -> dict[str, object]:
-        return {
-            "graph_hash": self.graph_hash,
-            "nodes": [node.to_dict() for node in self.topological_nodes()],
-        }
+        return {"graph_hash": self.graph_hash, "nodes": [node.to_dict() for node in self.topological_nodes()]}
 
 
 __all__ = ["FeatureGraph", "FeatureNodeSpec", "ParamRef", "kernel_implementation_hash"]

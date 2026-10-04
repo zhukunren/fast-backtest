@@ -1,10 +1,11 @@
 """Execution owners for the supported V1 backtest modes."""
+
 from __future__ import annotations
 
+import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-import time
 from typing import Any, Iterator, Mapping, Protocol
 
 import numpy as np
@@ -14,13 +15,7 @@ from backtest.context import BacktestContext
 from backtest.decisions import Decision, SignalDecisionArtifacts
 from backtest.engines import EngineResult
 from backtest.pipeline_result import SignalPipelineResult, TradeSegmentsBuildResult
-from backtest.result import (
-    AssessPayload,
-    CurvePayload,
-    RunResult,
-    SinglePayload,
-    compute_curve_metrics,
-)
+from backtest.result import AssessPayload, CurvePayload, RunResult, SinglePayload, compute_curve_metrics
 from core.exceptions import DataValidationError
 
 
@@ -46,10 +41,7 @@ class StageTimer:
         return [f"{name}={self.times[name]:.2f}s" for name in sorted(self.times, key=str.casefold)]
 
     def snapshot(self) -> dict[str, float]:
-        return {
-            name: float(self.times[name])
-            for name in sorted(self.times, key=str.casefold)
-        }
+        return {name: float(self.times[name]) for name in sorted(self.times, key=str.casefold)}
 
     def add_many(self, timings: dict[str, float] | None) -> None:
         if not (self.enabled and isinstance(timings, dict)):
@@ -74,28 +66,17 @@ class ModeRuntime(Protocol):
     timer: Any
 
     def _base_result(
-        self,
-        *,
-        payload: Any,
-        signal_stock_count: int,
-        diagnostics: Mapping[str, object] | None = None,
+        self, *, payload: Any, signal_stock_count: int, diagnostics: Mapping[str, object] | None = None
     ) -> RunResult: ...
 
     def _run_signal_pipeline(
-        self,
-        *,
-        no_signal_warning: str,
-        topn_empty_warning: str,
-        log_empty_info: bool,
+        self, *, no_signal_warning: str, topn_empty_warning: str, log_empty_info: bool
     ) -> SignalPipelineResult: ...
 
     def _signal_stock_count(self, pipeline: SignalPipelineResult) -> int: ...
 
     def _project_signal_artifacts(
-        self,
-        pipeline: SignalPipelineResult,
-        *,
-        topn_segments: TradeSegmentsBuildResult | None = None,
+        self, pipeline: SignalPipelineResult, *, topn_segments: TradeSegmentsBuildResult | None = None
     ) -> SignalDecisionArtifacts: ...
 
     def _signal_decision(self, pipeline: SignalPipelineResult) -> Decision: ...
@@ -103,16 +84,10 @@ class ModeRuntime(Protocol):
     def _quote_store(self, pipeline: SignalPipelineResult) -> Any: ...
 
     def _evaluate_topn_segments(
-        self,
-        pipeline: SignalPipelineResult,
+        self, pipeline: SignalPipelineResult
     ) -> tuple[pd.DataFrame | None, pd.DataFrame | None]: ...
 
-    def _run_engine(
-        self,
-        decision: Decision,
-        *,
-        nested_stage: str | None = None,
-    ) -> EngineResult: ...
+    def _run_engine(self, decision: Decision, *, nested_stage: str | None = None) -> EngineResult: ...
 
 
 def build_assess_stock_scope(selection: Any, quote_store: Any) -> tuple[set[str] | None, int]:
@@ -149,10 +124,7 @@ def run_single(runtime: ModeRuntime) -> RunResult:
         logger=runtime.logger,
     )
     count = 1 if isinstance(frame, pd.DataFrame) and not frame.empty else 0
-    return runtime._base_result(
-        payload=SinglePayload(frame=frame),
-        signal_stock_count=count,
-    )
+    return runtime._base_result(payload=SinglePayload(frame=frame), signal_stock_count=count)
 
 
 def run_fixed_rebalance(runtime: ModeRuntime) -> RunResult:
@@ -180,20 +152,13 @@ def run_fixed_rebalance(runtime: ModeRuntime) -> RunResult:
 
     engine_result = runtime._run_engine(decision, nested_stage="fixed_rebalance")
     with runtime.timer.measure("result_projection"):
-        from .result_projection import (
-            execution_equity_curve,
-            log_curve_metrics,
-            maybe_plot_equity_curve,
-        )
+        from .result_projection import execution_equity_curve, log_curve_metrics, maybe_plot_equity_curve
 
         execution = engine_result.execution
         equity_curve = execution_equity_curve(execution)
         metrics = compute_curve_metrics(equity_curve)
         maybe_plot_equity_curve(
-            cfg=runtime.cfg,
-            equity_curve=equity_curve,
-            write_outputs=runtime.write_outputs,
-            timer=runtime.timer,
+            cfg=runtime.cfg, equity_curve=equity_curve, write_outputs=runtime.write_outputs, timer=runtime.timer
         )
         log_curve_metrics(logger=runtime.logger, run_id=runtime.ctx.run_id, metrics=metrics)
         payload = CurvePayload(
@@ -204,9 +169,7 @@ def run_fixed_rebalance(runtime: ModeRuntime) -> RunResult:
             execution=execution,
         )
     return runtime._base_result(
-        payload=payload,
-        signal_stock_count=len(decision.target_weights),
-        diagnostics=engine_result.diagnostics,
+        payload=payload, signal_stock_count=len(decision.target_weights), diagnostics=engine_result.diagnostics
     )
 
 
@@ -228,10 +191,7 @@ def run_curve(runtime: ModeRuntime) -> RunResult:
                 metrics=None,
                 execution=None,
             )
-            return runtime._base_result(
-                payload=payload,
-                signal_stock_count=signal_stock_count,
-            )
+            return runtime._base_result(payload=payload, signal_stock_count=signal_stock_count)
         decision = runtime._signal_decision(pipeline)
 
     engine_result = runtime._run_engine(decision)
@@ -246,15 +206,9 @@ def run_curve(runtime: ModeRuntime) -> RunResult:
 
         execution = engine_result.execution
         equity_curve = execution_equity_curve(execution)
-        metrics = compute_curve_metrics(
-            equity_curve,
-            trade_segments_summary_df=execution_trade_summary(execution),
-        )
+        metrics = compute_curve_metrics(equity_curve, trade_segments_summary_df=execution_trade_summary(execution))
         maybe_plot_equity_curve(
-            cfg=runtime.cfg,
-            equity_curve=equity_curve,
-            write_outputs=runtime.write_outputs,
-            timer=runtime.timer,
+            cfg=runtime.cfg, equity_curve=equity_curve, write_outputs=runtime.write_outputs, timer=runtime.timer
         )
         log_curve_metrics(logger=runtime.logger, run_id=runtime.ctx.run_id, metrics=metrics)
         topn_segments = build_topn_artifact_segments(
@@ -264,10 +218,7 @@ def run_curve(runtime: ModeRuntime) -> RunResult:
             write_outputs=runtime.write_outputs,
             timer=runtime.timer,
         )
-        artifacts = runtime._project_signal_artifacts(
-            pipeline,
-            topn_segments=topn_segments,
-        )
+        artifacts = runtime._project_signal_artifacts(pipeline, topn_segments=topn_segments)
         payload = CurvePayload(
             engine_id=runtime.engine_id,
             decision_artifacts=artifacts,
@@ -276,9 +227,7 @@ def run_curve(runtime: ModeRuntime) -> RunResult:
             execution=execution,
         )
     return runtime._base_result(
-        payload=payload,
-        signal_stock_count=signal_stock_count,
-        diagnostics=engine_result.diagnostics,
+        payload=payload, signal_stock_count=signal_stock_count, diagnostics=engine_result.diagnostics
     )
 
 
@@ -294,9 +243,7 @@ def run_dynamic_target_weight(runtime: ModeRuntime) -> RunResult:
     if not isinstance(execution, TargetWeightExecutionArtifacts):
         raise DataValidationError("target_weight preset returned an incompatible result")
     artifacts = TargetWeightProgramArtifacts(
-        targets_df=execution.targets_df,
-        portfolio_policy=program.policy.to_dict(),
-        plan_hash=program.plan.plan_hash,
+        targets_df=execution.targets_df, portfolio_policy=program.policy.to_dict(), plan_hash=program.plan.plan_hash
     )
     stock_count = int(execution.fills_df["stock_code"].nunique()) if not execution.fills_df.empty else 0
     if runtime.mode == "assess":
@@ -314,18 +261,12 @@ def run_dynamic_target_weight(runtime: ModeRuntime) -> RunResult:
             )
             payload = AssessPayload(
                 engine_id=runtime.engine_id,
-                summary_df=(
-                    summary_df
-                    if isinstance(summary_df, pd.DataFrame) and not summary_df.empty
-                    else None
-                ),
+                summary_df=(summary_df if isinstance(summary_df, pd.DataFrame) and not summary_df.empty else None),
                 decision_artifacts=artifacts,
                 execution=execution,
             )
         return runtime._base_result(
-            payload=payload,
-            signal_stock_count=stock_count,
-            diagnostics=engine_result.diagnostics,
+            payload=payload, signal_stock_count=stock_count, diagnostics=engine_result.diagnostics
         )
     if runtime.mode != "curve":
         raise DataValidationError("target_weight supports only curve or assess mode")
@@ -363,16 +304,11 @@ def run_assess(runtime: ModeRuntime) -> RunResult:
 
         topn_segments_df, topn_segments_summary_df = runtime._evaluate_topn_segments(pipeline)
         topn_segments = TradeSegmentsBuildResult.from_frames(
-            topn_trade_segments_df=topn_segments_df,
-            topn_trade_segments_summary_df=topn_segments_summary_df,
+            topn_trade_segments_df=topn_segments_df, topn_trade_segments_summary_df=topn_segments_summary_df
         )
-        artifacts = runtime._project_signal_artifacts(
-            pipeline,
-            topn_segments=topn_segments,
-        )
+        artifacts = runtime._project_signal_artifacts(pipeline, topn_segments=topn_segments)
         _assess_stock_codes, assess_stock_count = build_assess_stock_scope(
-            pipeline.selection,
-            runtime._quote_store(pipeline),
+            pipeline.selection, runtime._quote_store(pipeline)
         )
         summary_df = project_assessment_summary(
             runtime.ctx,
@@ -383,18 +319,12 @@ def run_assess(runtime: ModeRuntime) -> RunResult:
         )
         payload = AssessPayload(
             engine_id=runtime.engine_id,
-            summary_df=(
-                summary_df
-                if isinstance(summary_df, pd.DataFrame) and not summary_df.empty
-                else None
-            ),
+            summary_df=(summary_df if isinstance(summary_df, pd.DataFrame) and not summary_df.empty else None),
             decision_artifacts=artifacts,
             execution=engine_result.execution,
         )
     return runtime._base_result(
-        payload=payload,
-        signal_stock_count=assess_stock_count,
-        diagnostics=engine_result.diagnostics,
+        payload=payload, signal_stock_count=assess_stock_count, diagnostics=engine_result.diagnostics
     )
 
 

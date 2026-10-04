@@ -8,25 +8,20 @@ import pandas as pd
 import pytest
 
 from config import apply_config_overrides, get_config
-from tests_support.run_result_factory import curve_result, target_weight_execution
 from strategies.strategy_loader import load_strategy_descriptor
+from tests_support.run_result_factory import curve_result, target_weight_execution
+from web import library_runtime
 from web.cache_payload_contracts import validate_payload
 from web.exporter import build_daily_holdings_payload
 from web.library_cache_identity import _cache_static_signature
 from web.library_cache_publication import _enrich_meta_with_run_result
 from web.library_catalog_entry import build_library_entry
 from web.library_metadata import _parse_strategy_config
-from web import library_runtime
 from web.run_config import build_library_run_overrides
 from web.tools import check_strategy_library_health as health_tool
 
 
-def _dynamic_execution(
-    *,
-    positions: list[dict[str, object]],
-    cash: float,
-    orders: pd.DataFrame | None = None,
-):
+def _dynamic_execution(*, positions: list[dict[str, object]], cash: float, orders: pd.DataFrame | None = None):
     curve = pd.DataFrame(
         {
             "trade_date": pd.to_datetime(["2025-01-02"]),
@@ -69,19 +64,11 @@ def _dynamic_execution(
         equity_curve=curve,
         orders_df=orders if isinstance(orders, pd.DataFrame) else pd.DataFrame(),
         daily_position_snapshots=(
-            {
-                "trade_date": "2025-01-02",
-                "equity": 1000.0,
-                "cash": cash,
-                "positions": positions,
-            },
+            {"trade_date": "2025-01-02", "equity": 1000.0, "cash": cash, "positions": positions},
         ),
     )
     return curve_result(
-        engine_id="target_weight",
-        equity_curve=curve,
-        execution=execution,
-        run_id="dynamic-web-fixture",
+        engine_id="target_weight", equity_curve=curve, execution=execution, run_id="dynamic-web-fixture"
     )
 
 
@@ -104,20 +91,8 @@ def test_dynamic_holdings_payload_keeps_targets_actuals_cash_and_rejections() ->
         cash=650.0,
         orders=orders,
         positions=[
-            {
-                "stock_code": "AAA.SZ",
-                "qty": 20,
-                "close": 10.0,
-                "actual_weight": 0.2,
-                "target_weight": 0.3,
-            },
-            {
-                "stock_code": "CCC.SZ",
-                "qty": 10,
-                "close": 10.0,
-                "actual_weight": 0.1,
-                "target_weight": 0.0,
-            },
+            {"stock_code": "AAA.SZ", "qty": 20, "close": 10.0, "actual_weight": 0.2, "target_weight": 0.3},
+            {"stock_code": "CCC.SZ", "qty": 10, "close": 10.0, "actual_weight": 0.1, "target_weight": 0.0},
         ],
     )
 
@@ -129,11 +104,7 @@ def test_dynamic_holdings_payload_keeps_targets_actuals_cash_and_rejections() ->
     assert dynamic["schema_version"] == 1
     snapshot = dynamic["snapshots_by_date"]["2025-01-02"]
     assert snapshot["target_id"] == "target_1"
-    assert [row["stock_code"] for row in snapshot["rows"]] == [
-        "AAA.SZ",
-        "BBB.SZ",
-        "CCC.SZ",
-    ]
+    assert [row["stock_code"] for row in snapshot["rows"]] == ["AAA.SZ", "BBB.SZ", "CCC.SZ"]
     assert snapshot["rows"] == [
         {
             "stock_code": "AAA.SZ",
@@ -181,10 +152,7 @@ def test_dynamic_holdings_payload_keeps_targets_actuals_cash_and_rejections() ->
             "remaining_qty": 100,
         }
     ]
-    assert [row["code"] for row in payload["holdings_by_date"]["2025-01-02"]] == [
-        "AAA.SZ",
-        "CCC.SZ",
-    ]
+    assert [row["code"] for row in payload["holdings_by_date"]["2025-01-02"]] == ["AAA.SZ", "CCC.SZ"]
 
 
 def test_dynamic_holdings_payload_keeps_all_cash_snapshots_visible() -> None:
@@ -208,16 +176,11 @@ def test_dynamic_holdings_cache_contract_and_result_metadata_are_explicit(tmp_pa
     path = tmp_path / "daily_holdings.json"
     path.write_text(json.dumps(payload), encoding="utf-8")
 
-    spec = SimpleNamespace(
-        filename="daily_holdings.json",
-        artifact_type="daily_holdings",
-    )
+    spec = SimpleNamespace(filename="daily_holdings.json", artifact_type="daily_holdings")
     assert validate_payload(path, spec)["dynamic_portfolio"]["mode"] == "target_weight"
 
     malformed = json.loads(path.read_text(encoding="utf-8"))
-    malformed["dynamic_portfolio"]["snapshots_by_date"]["2025-01-02"]["cash"][
-        "actual_weight"
-    ] = "NaN"
+    malformed["dynamic_portfolio"]["snapshots_by_date"]["2025-01-02"]["cash"]["actual_weight"] = "NaN"
     path.write_text(json.dumps(malformed), encoding="utf-8")
     with pytest.raises(Exception, match="must be finite"):
         validate_payload(path, spec)
@@ -287,12 +250,8 @@ def test_dynamic_web_config_is_forwarded_and_fingerprinted(tmp_path: Path) -> No
         "max_participation_rate": "0.05",
         "require_next_bar": "1",
     }
-    assert signature != _cache_static_signature(
-        {**config, "portfolio.max_gross_exposure": "0.5"}
-    )
-    assert signature != _cache_static_signature(
-        {**config, "trade_constraints.enable_volume_limit": "1"}
-    )
+    assert signature != _cache_static_signature({**config, "portfolio.max_gross_exposure": "0.5"})
+    assert signature != _cache_static_signature({**config, "trade_constraints.enable_volume_limit": "1"})
 
 
 def test_dynamic_reference_is_a_local_web_catalog_entry_without_slots() -> None:
@@ -316,32 +275,20 @@ def test_dynamic_reference_is_a_local_web_catalog_entry_without_slots() -> None:
     assert "canonical_strategy_source" not in signature
 
     health_entry = next(
-        item
-        for item in health_tool.check_strategy_library_health()
-        if item.name == "target_weight_reference"
+        item for item in health_tool.check_strategy_library_health() if item.name == "target_weight_reference"
     )
     assert not any(issue.startswith("strategy_import:") for issue in health_entry.issues)
 
 
-def test_dynamic_reference_overrides_isolate_the_required_portfolio_contract(
-    tmp_path: Path,
-) -> None:
+def test_dynamic_reference_overrides_isolate_the_required_portfolio_contract(tmp_path: Path) -> None:
     root = Path(__file__).resolve().parents[1]
-    config = _parse_strategy_config(
-        root / "strategy_library" / "target_weight_reference" / "config.ini"
-    )
+    config = _parse_strategy_config(root / "strategy_library" / "target_weight_reference" / "config.ini")
     inherited = apply_config_overrides(
         get_config(reload=True),
-        {
-            "portfolio.position_size_method": "volatility",
-            "portfolio.enable_group_diversify": True,
-        },
+        {"portfolio.position_size_method": "volatility", "portfolio.enable_group_diversify": True},
     )
 
-    resolved = apply_config_overrides(
-        inherited,
-        build_library_run_overrides(config, output_root=tmp_path),
-    )
+    resolved = apply_config_overrides(inherited, build_library_run_overrides(config, output_root=tmp_path))
 
     assert resolved.portfolio.position_size_method == "equal"
     assert resolved.portfolio.enable_group_diversify is False
@@ -357,21 +304,13 @@ def test_dynamic_reference_loads_through_the_local_web_strategy_contract() -> No
     assert descriptor.plan.execution_mode == "panel"
 
 
-def test_dynamic_reference_runtime_forwards_its_full_execution_contract(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_dynamic_reference_runtime_forwards_its_full_execution_contract(monkeypatch: pytest.MonkeyPatch) -> None:
     captured: dict[str, object] = {}
     monkeypatch.setattr(library_runtime, "get_config", lambda reload=True: object())
     monkeypatch.setattr(
-        library_runtime.library_evaluation_identity,
-        "_resolved_execution_config",
-        lambda *args, **kwargs: {},
+        library_runtime.library_evaluation_identity, "_resolved_execution_config", lambda *args, **kwargs: {}
     )
-    monkeypatch.setattr(
-        library_runtime.library_cache_publication,
-        "_write_failure_cache",
-        lambda *args, **kwargs: None,
-    )
+    monkeypatch.setattr(library_runtime.library_cache_publication, "_write_failure_cache", lambda *args, **kwargs: None)
 
     def execute(*, base_cfg, overrides):
         captured.update(overrides)
@@ -380,14 +319,11 @@ def test_dynamic_reference_runtime_forwards_its_full_execution_contract(
     monkeypatch.setattr(library_runtime, "execute_web_backtest", execute)
 
     result = library_runtime._run_single(
-        "target_weight_reference",
-        preflight_window={"start_time": "20250102", "end_time": "20250331"},
+        "target_weight_reference", preflight_window={"start_time": "20250102", "end_time": "20250331"}
     )
 
     assert result["status"] == "config_failed"
-    assert str(captured["strategy.module"]).endswith(
-        "web\\strategy_library\\target_weight_reference\\strategy.py"
-    )
+    assert str(captured["strategy.module"]).endswith("web\\strategy_library\\target_weight_reference\\strategy.py")
     assert captured["portfolio.engine"] == "target_weight"
     assert captured["portfolio.force_close_mode"] == "mark_to_market"
     assert captured["portfolio.position_size_method"] == "equal"

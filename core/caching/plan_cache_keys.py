@@ -1,12 +1,13 @@
 """Immutable identities and value normalization for execution caches."""
+
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass, field
 import math
-from pathlib import Path
 import sys
 import threading
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
@@ -14,10 +15,10 @@ import numpy as np
 
 from core.research_identity import stable_hash
 
-
 PLAN_CACHE_SCHEMA_VERSION = 1
 NODE_CACHE_KEY_SCHEMA_VERSION = 1
 DEFAULT_NODE_CACHE_BYTES = 64 * 1024 * 1024
+
 
 def _required_text(value: object, *, name: str) -> str:
     text = str(value or "").strip()
@@ -32,10 +33,7 @@ def _freeze_identity(value: Any) -> Any:
         return MappingProxyType(
             {
                 str(key): _freeze_identity(item)
-                for key, item in sorted(
-                    value.items(),
-                    key=lambda item: str(item[0]).casefold(),
-                )
+                for key, item in sorted(value.items(), key=lambda item: str(item[0]).casefold())
             }
         )
     if isinstance(value, (list, tuple)):
@@ -54,12 +52,7 @@ def _freeze_identity(value: Any) -> Any:
     return repr(value)
 
 
-def _require_identity_mapping(
-    value: object,
-    *,
-    name: str,
-    required_keys: tuple[str, ...] = (),
-) -> Mapping[str, Any]:
+def _require_identity_mapping(value: object, *, name: str, required_keys: tuple[str, ...] = ()) -> Mapping[str, Any]:
     if not isinstance(value, Mapping):
         raise TypeError(f"{name} must be a mapping for cache identity")
     frozen = _freeze_identity(value)
@@ -119,29 +112,24 @@ class NodeCacheKey:
             ),
         )
         window = _require_identity_mapping(self.window, name="window")
-        numeric_semantics = _require_identity_mapping(
-            self.numeric_semantics,
-            name="numeric_semantics",
-        )
-        output_schema = _require_identity_mapping(
-            self.output_schema,
-            name="output_schema",
-        )
+        numeric_semantics = _require_identity_mapping(self.numeric_semantics, name="numeric_semantics")
+        output_schema = _require_identity_mapping(self.output_schema, name="output_schema")
         if int(self.schema_version) < 1:
             raise ValueError("schema_version must be >= 1")
         if not isinstance(self.upstream_key_digests, (list, tuple)):
             raise TypeError("upstream_key_digests must be a sequence")
-        upstream = tuple(
-            _required_text(item, name="upstream_key_digest")
-            for item in self.upstream_key_digests
-        )
+        upstream = tuple(_required_text(item, name="upstream_key_digest") for item in self.upstream_key_digests)
         object.__setattr__(self, "snapshot_identity", snapshot)
-        object.__setattr__(self, "row_space_identity", _required_text(self.row_space_identity, name="row_space_identity"))
+        object.__setattr__(
+            self, "row_space_identity", _required_text(self.row_space_identity, name="row_space_identity")
+        )
         object.__setattr__(self, "window", window)
         object.__setattr__(self, "operation_id", _required_text(self.operation_id, name="operation_id"))
         object.__setattr__(self, "operation_version", _required_text(self.operation_version, name="operation_version"))
         object.__setattr__(self, "parameter_digest", _required_text(self.parameter_digest, name="parameter_digest"))
-        object.__setattr__(self, "source_closure_sha256", _required_text(self.source_closure_sha256, name="source_closure_sha256"))
+        object.__setattr__(
+            self, "source_closure_sha256", _required_text(self.source_closure_sha256, name="source_closure_sha256")
+        )
         object.__setattr__(self, "upstream_key_digests", upstream)
         object.__setattr__(self, "numeric_semantics", numeric_semantics)
         object.__setattr__(self, "output_schema", output_schema)
@@ -182,10 +170,7 @@ def _freeze_node_value(value: Any) -> Any:
     """Copy a node result and expose mutable containers as read-only values."""
     if isinstance(value, Mapping):
         frozen: dict[str, Any] = {}
-        for raw_key, item in sorted(
-            value.items(),
-            key=lambda pair: str(pair[0]).casefold(),
-        ):
+        for raw_key, item in sorted(value.items(), key=lambda pair: str(pair[0]).casefold()):
             key = str(raw_key)
             if key in frozen:
                 raise ValueError(f"duplicate node result key: {key!r}")
@@ -206,8 +191,7 @@ def _freeze_node_value(value: Any) -> Any:
     if value is None or isinstance(value, (str, bytes, int, float, bool)):
         return value
     raise TypeError(
-        "node result values must be mappings, arrays, sequences, sets, or scalars; "
-        f"got {type(value).__name__}"
+        f"node result values must be mappings, arrays, sequences, sets, or scalars; got {type(value).__name__}"
     )
 
 
@@ -222,13 +206,10 @@ def _node_value_bytes(value: Any, *, _seen: set[int] | None = None) -> int:
         return int(value.nbytes) + sys.getsizeof(value)
     if isinstance(value, Mapping):
         return sys.getsizeof(value) + sum(
-            _node_value_bytes(key, _seen=seen) + _node_value_bytes(item, _seen=seen)
-            for key, item in value.items()
+            _node_value_bytes(key, _seen=seen) + _node_value_bytes(item, _seen=seen) for key, item in value.items()
         )
     if isinstance(value, (tuple, list, set, frozenset)):
-        return sys.getsizeof(value) + sum(
-            _node_value_bytes(item, _seen=seen) for item in value
-        )
+        return sys.getsizeof(value) + sum(_node_value_bytes(item, _seen=seen) for item in value)
     return sys.getsizeof(value)
 
 
@@ -287,15 +268,9 @@ class FeatureCacheKey:
 
     def __post_init__(self) -> None:
         object.__setattr__(
-            self,
-            "strategy_plan_hash",
-            _required_text(self.strategy_plan_hash, name="strategy_plan_hash"),
+            self, "strategy_plan_hash", _required_text(self.strategy_plan_hash, name="strategy_plan_hash")
         )
-        object.__setattr__(
-            self,
-            "parameters_hash",
-            _required_text(self.parameters_hash, name="parameters_hash"),
-        )
+        object.__setattr__(self, "parameters_hash", _required_text(self.parameters_hash, name="parameters_hash"))
 
     @property
     def digest(self) -> str:
@@ -317,11 +292,7 @@ class SignalCacheKey:
     parameters_hash: str
 
     def __post_init__(self) -> None:
-        for name in (
-            "feature_key_digest",
-            "strategy_plan_hash",
-            "parameters_hash",
-        ):
+        for name in ("feature_key_digest", "strategy_plan_hash", "parameters_hash"):
             object.__setattr__(self, name, _required_text(getattr(self, name), name=name))
 
     @property
@@ -351,19 +322,13 @@ class CachedSignalBatch:
 def _freeze_array(values: object, *, row_count: int, name: str) -> np.ndarray:
     array = np.asarray(values)
     if array.ndim != 1 or len(array) != int(row_count):
-        raise ValueError(
-            f"cached array {name!r} must have length {row_count}; got {array.shape}"
-        )
+        raise ValueError(f"cached array {name!r} must have length {row_count}; got {array.shape}")
     frozen = np.array(array, copy=True, order="C")
     frozen.setflags(write=False)
     return frozen
 
 
-def _freeze_columns(
-    columns: Mapping[str, object],
-    *,
-    row_count: int,
-) -> Mapping[str, np.ndarray]:
+def _freeze_columns(columns: Mapping[str, object], *, row_count: int) -> Mapping[str, np.ndarray]:
     frozen: dict[str, np.ndarray] = {}
     for raw_name, values in columns.items():
         name = str(raw_name).strip()

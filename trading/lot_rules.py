@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import math
 
-
 STAR_MIN_BUY_QTY = 200
 STAR_BUY_STEP = 1
 
@@ -48,13 +47,7 @@ def normalize_buy_qty(stock_code: str | None, qty: object, *, lot_size: int = 10
     return (q // step) * step
 
 
-def normalize_sell_qty(
-    stock_code: str | None,
-    qty: object,
-    *,
-    position_qty: int,
-    lot_size: int = 100,
-) -> int:
+def normalize_sell_qty(stock_code: str | None, qty: object, *, position_qty: int, lot_size: int = 100) -> int:
     q = min(_to_int_qty(qty), _to_int_qty(position_qty))
     if q <= 0:
         return 0

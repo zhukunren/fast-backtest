@@ -12,10 +12,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.exceptions import ConfigurationError
 import config.app_config as app_config
 from config.config_cache import TRACKED_CONFIG_ENV_KEYS
-
+from core.exceptions import ConfigurationError
 
 pytestmark = pytest.mark.unit
 
@@ -136,14 +135,7 @@ def test_get_config_tracks_price_l2_env_keys(monkeypatch) -> None:
     assert second == {"price_l2_cache": "1"}
 
 
-@pytest.mark.parametrize(
-    "env_key",
-    [
-        "OFFSET_DAYS",
-        "BENCHMARK_SOURCE_CODES",
-        "MYSQL_DAILY_FIELDS",
-    ],
-)
+@pytest.mark.parametrize("env_key", ["OFFSET_DAYS", "BENCHMARK_SOURCE_CODES", "MYSQL_DAILY_FIELDS"])
 def test_get_config_reloads_for_all_config_env_keys(monkeypatch, env_key: str) -> None:
     cache = app_config.create_config_cache()
     monkeypatch.setattr(app_config, "load_config", lambda: {env_key: os.environ.get(env_key, "")})
@@ -180,10 +172,7 @@ def test_get_config_tracks_dynamic_password_env_only_when_present(monkeypatch, t
     repo_root = tmp_path / "repo"
     config_dir.mkdir(parents=True)
     repo_root.mkdir(parents=True)
-    (config_dir / "config.ini").write_text(
-        "[mysql]\npassword_env = CUSTOM_DB_PASSWORD\n",
-        encoding="utf-8",
-    )
+    (config_dir / "config.ini").write_text("[mysql]\npassword_env = CUSTOM_DB_PASSWORD\n", encoding="utf-8")
     values = iter(["cfg-a", "cfg-b", "cfg-c"])
     cache = app_config.create_config_cache()
 
@@ -273,8 +262,7 @@ def _load_with_local_override(monkeypatch, tmp_path: Path, local_text: str):
     config_dir.mkdir(parents=True)
     repo_root.mkdir(parents=True)
     (config_dir / "config.ini").write_text(
-        (ROOT / "config" / "config.ini").read_text(encoding="utf-8"),
-        encoding="utf-8",
+        (ROOT / "config" / "config.ini").read_text(encoding="utf-8"), encoding="utf-8"
     )
     (config_dir / "config.local.ini").write_text(local_text, encoding="utf-8")
     monkeypatch.setattr(app_config, "_resolve_config_roots", lambda: (config_dir, repo_root))
@@ -301,14 +289,11 @@ def _expand_override(base_text: str, override_text: str) -> str:
 
 
 def test_quickstart_override_is_small_and_semantically_equivalent_to_expanded_config(
-    monkeypatch,
-    tmp_path: Path,
+    monkeypatch, tmp_path: Path
 ) -> None:
     quickstart = (ROOT / "config" / "config.quickstart.ini").read_text(encoding="utf-8")
     non_comment_values = [
-        line
-        for line in quickstart.splitlines()
-        if line.strip() and not line.lstrip().startswith(("#", "["))
+        line for line in quickstart.splitlines() if line.strip() and not line.lstrip().startswith(("#", "["))
     ]
     assert len(non_comment_values) <= 20
     assert not any(
@@ -318,11 +303,7 @@ def test_quickstart_override_is_small_and_semantically_equivalent_to_expanded_co
 
     base_text = (ROOT / "config" / "config.ini").read_text(encoding="utf-8")
     minimal = _load_with_local_override(monkeypatch, tmp_path / "minimal", quickstart)
-    expanded = _load_with_local_override(
-        monkeypatch,
-        tmp_path / "expanded",
-        _expand_override(base_text, quickstart),
-    )
+    expanded = _load_with_local_override(monkeypatch, tmp_path / "expanded", _expand_override(base_text, quickstart))
 
     assert minimal.backtest.start_time == expanded.backtest.start_time
     assert minimal.backtest.end_time == expanded.backtest.end_time
@@ -359,8 +340,7 @@ def test_mysql_daily_fields_are_loaded_from_config(monkeypatch, tmp_path: Path) 
     config_dir.mkdir(parents=True)
     repo_root.mkdir(parents=True)
     (config_dir / "config.ini").write_text(
-        "[mysql]\ndaily_fields = amount, net_amount, net_amount_rate\n",
-        encoding="utf-8",
+        "[mysql]\ndaily_fields = amount, net_amount, net_amount_rate\n", encoding="utf-8"
     )
 
     app_config.clear_config_cache()
@@ -377,8 +357,7 @@ def test_panel_config_is_loaded_from_config_and_env(monkeypatch, tmp_path: Path)
     config_dir.mkdir(parents=True)
     repo_root.mkdir(parents=True)
     (config_dir / "config.ini").write_text(
-        "[panel]\nsource = parquet\npath = data/panel_cache/test_stock_daily\n"
-        "incomplete_ohlcv_policy = reject\n",
+        "[panel]\nsource = parquet\npath = data/panel_cache/test_stock_daily\nincomplete_ohlcv_policy = reject\n",
         encoding="utf-8",
     )
 

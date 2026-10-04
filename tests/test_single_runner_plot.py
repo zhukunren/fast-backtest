@@ -19,12 +19,7 @@ def test_plot_single_stock_outputs_writes_candlestick_html(tmp_path):
         paths=SimpleNamespace(signal_data=str(tmp_path / "signal_data")),
         backtest=SimpleNamespace(start_time="20240101", end_time="20240131"),
     )
-    equity_curve = pd.DataFrame(
-        {
-            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
-            "equity": [1.0, 1.02],
-        }
-    )
+    equity_curve = pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]), "equity": [1.0, 1.02]})
     price_df = pd.DataFrame(
         {
             "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),

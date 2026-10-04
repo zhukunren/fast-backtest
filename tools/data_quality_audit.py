@@ -1,4 +1,5 @@
 """Run explicit data-quality audit checks with validation enabled."""
+
 from __future__ import annotations
 
 import argparse
@@ -12,7 +13,6 @@ from typing import Any
 
 import pandas as pd
 
-
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -21,8 +21,8 @@ from core.data_quality import (  # noqa: E402
     audit_panel_manifest_payload,
     check_point_in_time_frame,
     check_price_frame_quality,
+    read_panel_manifest,  # noqa: E402
 )
-from core.data_quality import read_panel_manifest  # noqa: E402
 from core.research_identity import sha256_file  # noqa: E402
 from tools.data_quality_targets import build_audit_command, build_audit_env  # noqa: E402
 from tools.pit_data_quality_audit import add_arguments as add_pit_dataset_arguments  # noqa: E402
@@ -45,10 +45,7 @@ def _iter_price_csv_files(input_path: Path) -> list[Path]:
 
 
 def run_price_frame_quality_audit(
-    *,
-    input_path: Path,
-    max_files: int = 0,
-    max_abs_daily_return: float = 0.5,
+    *, input_path: Path, max_files: int = 0, max_abs_daily_return: float = 0.5
 ) -> dict[str, Any]:
     files = _iter_price_csv_files(input_path)
     if max_files > 0:
@@ -57,26 +54,14 @@ def run_price_frame_quality_audit(
     for path in files:
         try:
             df = pd.read_csv(path)
-            report = check_price_frame_quality(
-                df,
-                source=str(path),
-                max_abs_daily_return=max_abs_daily_return,
-            )
+            report = check_price_frame_quality(df, source=str(path), max_abs_daily_return=max_abs_daily_return)
             payload = report.to_dict()
         except Exception as exc:
             payload = {
                 "artifact_type": "data_quality_report",
                 "source": str(path),
                 "ok": False,
-                "issues": [
-                    {
-                        "severity": "error",
-                        "code": "read_failed",
-                        "message": str(exc),
-                        "count": 1,
-                        "sample": [],
-                    }
-                ],
+                "issues": [{"severity": "error", "code": "read_failed", "message": str(exc), "count": 1, "sample": []}],
             }
         reports.append(payload)
     failed = [report for report in reports if not bool(report.get("ok"))]
@@ -124,10 +109,7 @@ def _panel_path_from_manifest(manifest_path: Path, payload: dict[str, Any]) -> P
         declared_path = Path(declared)
         if declared_path.is_absolute():
             return declared_path.resolve()
-        candidates = (
-            (manifest_path.parent / declared_path).resolve(),
-            (ROOT / declared_path).resolve(),
-        )
+        candidates = ((manifest_path.parent / declared_path).resolve(), (ROOT / declared_path).resolve())
         for candidate in candidates:
             if candidate.is_file():
                 return candidate
@@ -136,18 +118,12 @@ def _panel_path_from_manifest(manifest_path: Path, payload: dict[str, Any]) -> P
     suffix = ".manifest.json"
     name = manifest_path.name
     if name.casefold().endswith(suffix):
-        return manifest_path.with_name(f"{name[:-len(suffix)]}.parquet")
+        return manifest_path.with_name(f"{name[: -len(suffix)]}.parquet")
     return manifest_path.with_suffix(".parquet")
 
 
 def _identity_issue(*, code: str, message: str) -> dict[str, Any]:
-    return {
-        "severity": "error",
-        "code": str(code),
-        "message": str(message),
-        "count": 1,
-        "sample": [],
-    }
+    return {"severity": "error", "code": str(code), "message": str(message), "count": 1, "sample": []}
 
 
 def _append_identity_issue(report: dict[str, Any], *, code: str, message: str) -> None:
@@ -159,11 +135,7 @@ def _append_identity_issue(report: dict[str, Any], *, code: str, message: str) -
     report["ok"] = False
 
 
-def run_panel_manifest_audit(
-    *,
-    input_path: Path,
-    required_columns: tuple[str, ...],
-) -> dict[str, Any]:
+def run_panel_manifest_audit(*, input_path: Path, required_columns: tuple[str, ...]) -> dict[str, Any]:
     if str(input_path).strip() in {"", "."}:
         input_path = ROOT / "data" / "panel_cache" / "stock_daily.parquet"
     input_path = input_path.resolve()
@@ -185,8 +157,7 @@ def run_panel_manifest_audit(
             "ok": False,
             "issues": [
                 _identity_issue(
-                    code="manifest_file_missing",
-                    message=f"panel manifest file does not exist: {manifest_path}",
+                    code="manifest_file_missing", message=f"panel manifest file does not exist: {manifest_path}"
                 )
             ],
         }
@@ -242,8 +213,7 @@ def run_panel_manifest_audit(
                 "ok": False,
                 "issues": [
                     _identity_issue(
-                        code="manifest_read_failed",
-                        message=f"failed to read panel manifest {manifest_path}: {exc}",
+                        code="manifest_read_failed", message=f"failed to read panel manifest {manifest_path}: {exc}"
                     )
                 ],
             }
@@ -259,19 +229,11 @@ def run_panel_manifest_audit(
     }
 
 
-def run_point_in_time_audit(
-    *,
-    input_path: Path,
-    trade_date_col: str,
-    available_at_col: str,
-) -> dict[str, Any]:
+def run_point_in_time_audit(*, input_path: Path, trade_date_col: str, available_at_col: str) -> dict[str, Any]:
     try:
         df = _read_tabular(input_path)
         report = check_point_in_time_frame(
-            df,
-            source=str(input_path),
-            trade_date_col=trade_date_col,
-            available_at_col=available_at_col,
+            df, source=str(input_path), trade_date_col=trade_date_col, available_at_col=available_at_col
         )
         report_payload = report.to_dict()
     except Exception as exc:
@@ -307,9 +269,7 @@ def _write_json(path: Path, payload: dict[str, Any]) -> None:
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="运行显式数据质量审计，并临时打开 Pydantic 记录级校验。",
-    )
+    parser = argparse.ArgumentParser(description="运行显式数据质量审计，并临时打开 Pydantic 记录级校验。")
     parser.add_argument(
         "--target",
         choices=(
@@ -334,38 +294,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=int(os.environ.get("PYDANTIC_VALIDATE_SAMPLE", "200") or "200"),
         help="Pydantic 抽样行数；<=0 表示全量。",
     )
-    parser.add_argument(
-        "--json-out",
-        default="",
-        help="可选：写出审计摘要 JSON。",
-    )
+    parser.add_argument("--json-out", default="", help="可选：写出审计摘要 JSON。")
     parser.add_argument(
         "--input",
         default="",
         help="price-frame-quality 目标的 CSV 文件或目录；默认使用 LOCAL_DATA_DIR/SAMPLE_DATA_DIR。",
     )
+    parser.add_argument("--max-files", type=int, default=0, help="price-frame-quality 最多检查文件数；0 表示不限。")
     parser.add_argument(
-        "--max-files",
-        type=int,
-        default=0,
-        help="price-frame-quality 最多检查文件数；0 表示不限。",
+        "--max-abs-daily-return", type=float, default=0.5, help="price-frame-quality 的单日收盘收益绝对值告警阈值。"
     )
-    parser.add_argument(
-        "--max-abs-daily-return",
-        type=float,
-        default=0.5,
-        help="price-frame-quality 的单日收盘收益绝对值告警阈值。",
-    )
-    parser.add_argument(
-        "--trade-date-col",
-        default="trade_date",
-        help="point-in-time 目标的交易日期列名。",
-    )
-    parser.add_argument(
-        "--available-at-col",
-        default="available_at",
-        help="point-in-time 目标的数据可见时间列名。",
-    )
+    parser.add_argument("--trade-date-col", default="trade_date", help="point-in-time 目标的交易日期列名。")
+    parser.add_argument("--available-at-col", default="available_at", help="point-in-time 目标的数据可见时间列名。")
     add_pit_dataset_arguments(parser)
     parser.add_argument(
         "--required-columns",
@@ -409,8 +349,7 @@ def main(argv: list[str] | None = None) -> int:
     if normalized_target == "panel-manifest":
         required_columns = tuple(item.strip() for item in str(args.required_columns or "").split(",") if item.strip())
         payload = run_panel_manifest_audit(
-            input_path=_resolve_input_path(args.input),
-            required_columns=required_columns,
+            input_path=_resolve_input_path(args.input), required_columns=required_columns
         )
         if args.json_out:
             _write_json(Path(args.json_out), payload)
@@ -438,11 +377,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{status} data_quality_audit target={args.target} input={payload.get('input_path', '')}")
         return 0 if payload["ok"] else 1
     if normalized_target == "pit-dataset":
-        return run_pit_dataset_target(
-            args,
-            resolve_input_path=_resolve_input_path,
-            write_json=_write_json,
-        )
+        return run_pit_dataset_target(args, resolve_input_path=_resolve_input_path, write_json=_write_json)
     command = build_audit_command(target=args.target)
     env = build_audit_env(sample_size=args.sample_size)
     completed = subprocess.run(command, cwd=str(ROOT), env=env, check=False)

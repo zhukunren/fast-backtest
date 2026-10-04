@@ -1,0 +1,164 @@
+"""Resident strategy worker protocol; only the parent can start this process."""
+
+from __future__ import annotations
+
+import faulthandler
+import os
+import queue
+import select
+import signal
+import subprocess
+import sys
+import threading
+import time
+from contextlib import closing
+
+from web.library_worker_contract import (
+    WorkerCommand,
+    WorkerJob,
+    WorkerProtocolError,
+    WorkerResult,
+    WorkerSetup,
+    WorkerShutdown,
+    decode_command,
+    encode_message,
+    parse_message,
+)
+
+
+def _exit_worker(code: int) -> None:
+    # Parent EOF must also stop descendants that a trusted strategy started.
+    if os.name == "nt":
+        try:
+            subprocess.run(
+                ["taskkill", "/PID", str(os.getpid()), "/T", "/F"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except OSError:
+            pass
+    elif os.getpgrp() == os.getpid():
+        os.killpg(os.getpid(), signal.SIGKILL)
+    os._exit(code)
+
+
+def _read_commands(commands: queue.Queue[WorkerCommand]) -> None:
+    descriptor = sys.stdin.fileno()
+    pending = b""
+    if os.name == "nt":
+        import ctypes
+        import msvcrt
+        from ctypes import wintypes
+
+        peek = ctypes.WinDLL("kernel32", use_last_error=True).PeekNamedPipe
+        peek.argtypes = [
+            wintypes.HANDLE,
+            wintypes.LPVOID,
+            wintypes.DWORD,
+            wintypes.LPVOID,
+            ctypes.POINTER(wintypes.DWORD),
+            wintypes.LPVOID,
+        ]
+        peek.restype = wintypes.BOOL
+        handle = msvcrt.get_osfhandle(descriptor)
+    while True:
+        if os.name == "nt":
+            available = wintypes.DWORD()
+            if not peek(handle, None, 0, None, ctypes.byref(available), None):
+                _exit_worker(0 if ctypes.get_last_error() in {109, 232} else 1)
+            if not available.value:
+                time.sleep(0.05)
+                continue
+            length = min(available.value, 4096)
+        else:
+            if not select.select([descriptor], [], [], 0.1)[0]:
+                continue
+            length = 4096
+        # Blocking reads in a Windows CRT stdin thread can deadlock NumPy's
+        # DLL initialization. Peek first so this read never waits for input.
+        try:
+            chunk = os.read(descriptor, length)
+        except OSError:
+            _exit_worker(1)
+        if not chunk:
+            _exit_worker(0)
+        pending += chunk
+        while b"\n" in pending:
+            line, pending = pending.split(b"\n", 1)
+            try:
+                commands.put(decode_command(parse_message(line)))
+            except (ValueError, TypeError):
+                _exit_worker(1)
+
+
+def main() -> None:
+    commands: queue.Queue[WorkerCommand] = queue.Queue(maxsize=2)
+    threading.Thread(target=_read_commands, args=(commands,), daemon=True).start()
+    setup = commands.get()
+    if not isinstance(setup, WorkerSetup):
+        raise WorkerProtocolError("worker setup must be the first message")
+    print(f"Web strategy worker initializing pid={os.getpid()}", flush=True)
+    faulthandler.dump_traceback_later(30)
+    from app.runtime_host import RuntimeHost
+    from config import get_config
+    from web import library_cache_publication, library_metadata, library_runtime
+    from web.batch_stock_basic import batch_stock_basic_scope
+    from web.task_coordinator import SharedProgressState, TaskOwnershipError
+    from web.task_lease import task_lease_scope
+
+    library_root = setup.library_root.resolve()
+    for module in (library_metadata, library_runtime, library_cache_publication):
+        module.LIBRARY_ROOT = library_root
+
+    lease = SharedProgressState.attach_worker(setup.binding)
+    base_cfg = get_config(reload=True)
+    faulthandler.cancel_dump_traceback_later()
+    print(f"Web strategy worker ready pid={os.getpid()}", flush=True)
+    last_job_id = 0
+    with closing(RuntimeHost(memory_budget_bytes=setup.memory_bytes, cpu_tokens=setup.kernel_threads)) as host:
+        with batch_stock_basic_scope() as stock_cache:
+            while True:
+                job = commands.get()
+                if isinstance(job, WorkerShutdown) and job.task_id == lease.task_id:
+                    return
+                if not isinstance(job, WorkerJob) or job.task_id != lease.task_id or job.job_id <= last_job_id:
+                    raise WorkerProtocolError("unexpected or replayed worker job")
+                last_job_id = job.job_id
+                print(f"Web strategy worker running name={job.name}", flush=True)
+                try:
+                    lease.checkpoint()
+                    with task_lease_scope(lease):
+                        result = library_runtime.run_library_strategy(
+                            job.name,
+                            date_overrides=job.date_overrides,
+                            preflight_window=job.preflight_window,
+                            base_cfg=base_cfg,
+                            runtime_host=host,
+                        )
+                    result["worker"] = {
+                        "pid": os.getpid(),
+                        "kernel_threads": setup.kernel_threads,
+                        "stock_basic_cache": stock_cache.stats().to_dict(),
+                        "runtime_cache": host.execution_cache.stats(),
+                    }
+                except TaskOwnershipError:
+                    return
+                except Exception as exc:
+                    result = {
+                        "name": job.name,
+                        "status": "failed",
+                        "error": str(exc),
+                        "duration_sec": 0.0,
+                        "publication_required": True,
+                    }
+                message = WorkerResult.from_run_result(job, result)
+                path = job.result_path
+                temporary = path.with_suffix(".tmp")
+                temporary.write_text(encode_message(message), encoding="utf-8")
+                temporary.replace(path)
+
+
+if __name__ == "__main__":
+    main()

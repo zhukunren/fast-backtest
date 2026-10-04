@@ -6,25 +6,22 @@ candidate module.
 """
 
 from __future__ import annotations
-from strategies.api import build_shared_panel_feature_graph
 
-from functools import lru_cache
 import os
+from functools import lru_cache
 
 import numpy as np
 import pandas as pd
 
-from core.dataframe_utils import (
-    normalize_columns,
-    parse_trade_date,
-    validate_required_columns,
-)
+from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
+from core.dataframe_utils import normalize_columns, parse_trade_date, validate_required_columns
 from core.invariants import PANEL_SORTED_ATTR
 from data.timing_readers import read_index_for_timing
-from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
-from strategies.api import BaseStrategy
-from strategies.api import compute_feature_batch, compute_signal_batch
 from strategies.api import (
+    BaseStrategy,
+    build_shared_panel_feature_graph,
+    compute_feature_batch,
+    compute_signal_batch,
     resolve_backtest_window,
     resolve_main_limit_percent_for_strategy,
 )
@@ -225,12 +222,7 @@ FEATURE_COLUMNS = (
     "pullback_8",
     "limit_touch",
 )
-MARKET_SIGNAL_COLUMNS = (
-    "breadth_pos_ratio",
-    "breadth_median_ret",
-    "breadth_strong_ratio",
-    "breadth_weak_ratio",
-)
+MARKET_SIGNAL_COLUMNS = ("breadth_pos_ratio", "breadth_median_ret", "breadth_strong_ratio", "breadth_weak_ratio")
 SIGNAL_INPUT_COLUMNS = (*FEATURE_COLUMNS, *MARKET_SIGNAL_COLUMNS)
 _PANEL_SORTED_ATTR = "_cvsr_sorted_stock_code_trade_date"
 _BAD_REGIME_MONTHS: set[str] = set()
@@ -250,7 +242,12 @@ def _group_rolling_max(grouped, column: str, window: int) -> pd.Series:
 
 def _group_shifted_rolling_sum(panel: pd.DataFrame, grouped, column: str, window: int) -> pd.Series:
     shifted = grouped[column].shift(1)
-    return shifted.groupby(panel["stock_code"], sort=False).rolling(window, min_periods=1).sum().reset_index(level=0, drop=True)
+    return (
+        shifted.groupby(panel["stock_code"], sort=False)
+        .rolling(window, min_periods=1)
+        .sum()
+        .reset_index(level=0, drop=True)
+    )
 
 
 def _allowed_regime_mask(dates: pd.Series) -> pd.Series:
@@ -259,10 +256,7 @@ def _allowed_regime_mask(dates: pd.Series) -> pd.Series:
 
 
 def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
-    already_sorted = (
-        panel.attrs.get(_PANEL_SORTED_ATTR) is True
-        or panel.attrs.get(PANEL_SORTED_ATTR) is True
-    )
+    already_sorted = panel.attrs.get(_PANEL_SORTED_ATTR) is True or panel.attrs.get(PANEL_SORTED_ATTR) is True
     panel = panel.copy(deep=False)
     panel = normalize_columns(panel)
     panel = parse_trade_date(panel)
@@ -307,9 +301,24 @@ def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
     panel["dev20"] = close / panel["ma20"] - 1.0
     panel["dev60"] = close / panel["ma60"] - 1.0
 
-    panel["amount_ma20"] = amount.groupby(panel["stock_code"], sort=False).rolling(20, min_periods=20).mean().reset_index(level=0, drop=True)
-    panel["volume_ma20"] = volume.groupby(panel["stock_code"], sort=False).rolling(20, min_periods=20).mean().reset_index(level=0, drop=True)
-    panel["volume_ma30"] = volume.groupby(panel["stock_code"], sort=False).rolling(30, min_periods=30).mean().reset_index(level=0, drop=True)
+    panel["amount_ma20"] = (
+        amount.groupby(panel["stock_code"], sort=False)
+        .rolling(20, min_periods=20)
+        .mean()
+        .reset_index(level=0, drop=True)
+    )
+    panel["volume_ma20"] = (
+        volume.groupby(panel["stock_code"], sort=False)
+        .rolling(20, min_periods=20)
+        .mean()
+        .reset_index(level=0, drop=True)
+    )
+    panel["volume_ma30"] = (
+        volume.groupby(panel["stock_code"], sort=False)
+        .rolling(30, min_periods=30)
+        .mean()
+        .reset_index(level=0, drop=True)
+    )
     panel["vol_ratio20"] = (volume / panel["volume_ma20"]).replace([np.inf, -np.inf], np.nan)
     panel["vol_ratio30"] = (volume / panel["volume_ma30"]).replace([np.inf, -np.inf], np.nan)
 
@@ -338,20 +347,27 @@ def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
     panel["lower_shadow_pct"] = (lower_shadow / candle_range).replace([np.inf, -np.inf], np.nan)
 
     pullback_window = int(PARAMS["pullback_lookback"])
-    panel["prior_high_8"] = _group_rolling_max(grouped, "high", pullback_window).groupby(panel["stock_code"], sort=False).shift(1)
-    panel["prior_low_8"] = _group_rolling_min(grouped, "low", pullback_window).groupby(panel["stock_code"], sort=False).shift(1)
+    panel["prior_high_8"] = (
+        _group_rolling_max(grouped, "high", pullback_window).groupby(panel["stock_code"], sort=False).shift(1)
+    )
+    panel["prior_low_8"] = (
+        _group_rolling_min(grouped, "low", pullback_window).groupby(panel["stock_code"], sort=False).shift(1)
+    )
     panel["prior_high_10"] = _group_rolling_max(grouped, "high", 10).groupby(panel["stock_code"], sort=False).shift(1)
     panel["prior_high_20"] = _group_rolling_max(grouped, "high", 20).groupby(panel["stock_code"], sort=False).shift(1)
     panel["pullback_8"] = close / panel["prior_high_8"] - 1.0
 
     base_main_pct = resolve_main_limit_percent_for_strategy()
     name_series = panel["stock_name"] if "stock_name" in panel.columns else None
-    limit_pct = infer_limit_percent_series(
-        panel["stock_code"].astype(str),
-        base_main_pct=base_main_pct,
-        name_series=name_series,
-    ) / 100.0
-    panel["limit_touch"] = (high / prev_close - 1.0 >= (limit_pct - float(PARAMS["avoid_limit_touch_tol"]))).fillna(False)
+    limit_pct = (
+        infer_limit_percent_series(
+            panel["stock_code"].astype(str), base_main_pct=base_main_pct, name_series=name_series
+        )
+        / 100.0
+    )
+    panel["limit_touch"] = (high / prev_close - 1.0 >= (limit_pct - float(PARAMS["avoid_limit_touch_tol"]))).fillna(
+        False
+    )
 
     panel["mf_breadth_is_up"] = (panel["ret_1"] > 0.0).astype(float)
     panel["mf_breadth_ret_1"] = panel["ret_1"]
@@ -364,15 +380,8 @@ def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
 def _raw_buy_setup(df: pd.DataFrame) -> pd.Series:
     allowed_regime = _allowed_regime_mask(df["trade_date"])
 
-    pull_trend = (
-        (df["ma20"] > df["ma60"])
-        & (df["ma60"] > df["ma120"])
-        & (df["ret_60"] > 0.05)
-    )
-    pull_drop = (
-        (df["ret_1"] >= float(PARAMS["pull_ret1_min"]))
-        & (df["ret_1"] <= float(PARAMS["pull_ret1_max"]))
-    )
+    pull_trend = (df["ma20"] > df["ma60"]) & (df["ma60"] > df["ma120"]) & (df["ret_60"] > 0.05)
+    pull_drop = (df["ret_1"] >= float(PARAMS["pull_ret1_min"])) & (df["ret_1"] <= float(PARAMS["pull_ret1_max"]))
     pull_shape = (
         (df["range_pct"] >= 0.06)
         & (df["body_abs"] >= 0.285)
@@ -395,9 +404,8 @@ def _raw_buy_setup(df: pd.DataFrame) -> pd.Series:
         & (df["ma20"] >= df["ma60"] * 0.94)
     )
     squeeze_ok = (df["atr_ratio_slow"] <= df["atr_squeeze_low"]) | (df["squeeze_ratio"] >= 0.92)
-    pullback_ok = (
-        (df["pullback_8"] >= float(PARAMS["pullback_min"]))
-        & (df["pullback_8"] <= float(PARAMS["pullback_max"]))
+    pullback_ok = (df["pullback_8"] >= float(PARAMS["pullback_min"])) & (
+        df["pullback_8"] <= float(PARAMS["pullback_max"])
     )
     candle_ok = (
         (df["range_pct"] >= float(PARAMS["range_min"]))
@@ -406,9 +414,8 @@ def _raw_buy_setup(df: pd.DataFrame) -> pd.Series:
         & (df["body_abs"] >= float(PARAMS["body_abs_min"]))
         & (df["upper_shadow_pct"] <= float(PARAMS["upper_shadow_max"]))
     )
-    activity_ok = (
-        (df["vol_ratio20"] >= float(PARAMS["vol_ratio_min"]))
-        & (df["amount_ma20"] >= float(PARAMS["amount_ma20_min"]))
+    activity_ok = (df["vol_ratio20"] >= float(PARAMS["vol_ratio_min"])) & (
+        df["amount_ma20"] >= float(PARAMS["amount_ma20_min"])
     )
     squeeze_reversal = squeeze_context & squeeze_ok & pullback_ok & candle_ok & activity_ok
 
@@ -447,18 +454,13 @@ def _add_market_signal_context(panel: pd.DataFrame) -> None:
     )
     panel["_raw_setup"] = _raw_buy_setup(panel).astype(bool)
     panel["recent_signal_count"] = _group_shifted_rolling_sum(
-        panel,
-        panel.groupby("stock_code", sort=False),
-        "_raw_setup",
-        int(PARAMS["cooldown_days"]),
+        panel, panel.groupby("stock_code", sort=False), "_raw_setup", int(PARAMS["cooldown_days"])
     )
 
 
 def _build_raw_signal_conditions(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.Series]:
     setup = df["_raw_setup"] if "_raw_setup" in df.columns else _raw_buy_setup(df)
-    entry_day_ok = (
-        df["recent_signal_count"].fillna(0.0) <= 0.0
-    )
+    entry_day_ok = df["recent_signal_count"].fillna(0.0) <= 0.0
     buy_cond = (setup & entry_day_ok).fillna(False)
 
     displacement_mask = (
@@ -494,15 +496,13 @@ def _build_raw_signal_conditions(df: pd.DataFrame) -> tuple[pd.Series, pd.Series
         - 0.5 * df["upper_shadow_pct"].clip(lower=0.0, upper=1.0)
     )
     score = pd.Series(
-        np.where(displacement_mask.fillna(False), displacement_score, squeeze_style_score),
-        index=df.index,
+        np.where(displacement_mask.fillna(False), displacement_score, squeeze_style_score), index=df.index
     )
 
     buy_bool = pd.Series(buy_cond, index=df.index, copy=False).fillna(False).astype(bool)
     if "stock_code" in df.columns:
         time_exit = buy_bool.groupby(df["stock_code"], sort=False).shift(
-            int(PARAMS["exit_hold_days"]),
-            fill_value=False,
+            int(PARAMS["exit_hold_days"]), fill_value=False
         )
     else:
         time_exit = buy_bool.shift(int(PARAMS["exit_hold_days"]), fill_value=False)
@@ -517,16 +517,11 @@ def _build_raw_signal_conditions(df: pd.DataFrame) -> tuple[pd.Series, pd.Series
     return buy_cond, sell_cond, score
 
 
-def _compute_panel_signals(
-    panel: pd.DataFrame,
-) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+def _compute_panel_signals(panel: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     missing = sorted(set(SIGNAL_INPUT_COLUMNS) - set(panel.columns), key=str.casefold)
     if missing:
         raise ValueError(f"panel signal stage is missing declared feature columns: {missing}")
-    if (
-        panel.attrs.get(_PANEL_SORTED_ATTR) is True
-        or panel.attrs.get(PANEL_SORTED_ATTR) is True
-    ):
+    if panel.attrs.get(_PANEL_SORTED_ATTR) is True or panel.attrs.get(PANEL_SORTED_ATTR) is True:
         out = panel.copy(deep=False)
     else:
         out = panel.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
@@ -535,17 +530,7 @@ def _compute_panel_signals(
     buy_cond, sell_cond, score = _build_raw_signal_conditions(out)
     out["score"] = pd.to_numeric(score, errors="coerce").replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
 
-    keep_cols = [
-        "trade_date",
-        "stock_code",
-        "open",
-        "high",
-        "low",
-        "close",
-        "volume",
-        "amount",
-        "score",
-    ]
+    keep_cols = ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount", "score"]
     if "stock_name" in out.columns:
         keep_cols.append("stock_name")
     result = out.loc[:, [col for col in keep_cols if col in out.columns]]
@@ -556,15 +541,13 @@ def _compute_panel_signals(
 class Strategy(BaseStrategy):
     USE_SHARED_FEATURE_PLAN = True
     STRATEGY_META = STRATEGY_META
+
     def compute_features(self, panel: PanelView) -> FeatureBatch:
-        return compute_feature_batch(
-            panel,
-            _compute_panel_features,
-            strategy_meta=self.STRATEGY_META,
-        )
+        return compute_feature_batch(panel, _compute_panel_features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_panel_signals)
+
     build_time_ok = staticmethod(build_time_ok)
 
 
@@ -572,6 +555,49 @@ FEATURE_GRAPH = build_shared_panel_feature_graph(
     Strategy,
     graph_id="strategy_library.validated.codex_volatility_squeeze_reversal_2x2",
     input_names=("open", "high", "low", "close", "volume", "amount"),
-    output_names=("ret_1", "ret_2", "ret_3", "ret_5", "ret_20", "ret_60", "ret_120", "prev_ret_1", "gap_pct", "ma5", "ma10", "ma20", "ma60", "ma120", "dev20", "dev60", "amount_ma20", "volume_ma20", "volume_ma30", "vol_ratio20", "vol_ratio30", "tr_pct", "atr_ratio20", "atr_ratio_slow", "atr_squeeze_low", "squeeze_ratio", "range_pct", "close_pos", "body_pct", "body_abs", "upper_shadow_pct", "lower_shadow_pct", "prior_high_8", "prior_low_8", "prior_high_10", "prior_high_20", "pullback_8", "limit_touch", "mf_breadth_is_up", "mf_breadth_ret_1", "mf_breadth_is_strong", "mf_breadth_is_weak"),
+    output_names=(
+        "ret_1",
+        "ret_2",
+        "ret_3",
+        "ret_5",
+        "ret_20",
+        "ret_60",
+        "ret_120",
+        "prev_ret_1",
+        "gap_pct",
+        "ma5",
+        "ma10",
+        "ma20",
+        "ma60",
+        "ma120",
+        "dev20",
+        "dev60",
+        "amount_ma20",
+        "volume_ma20",
+        "volume_ma30",
+        "vol_ratio20",
+        "vol_ratio30",
+        "tr_pct",
+        "atr_ratio20",
+        "atr_ratio_slow",
+        "atr_squeeze_low",
+        "squeeze_ratio",
+        "range_pct",
+        "close_pos",
+        "body_pct",
+        "body_abs",
+        "upper_shadow_pct",
+        "lower_shadow_pct",
+        "prior_high_8",
+        "prior_low_8",
+        "prior_high_10",
+        "prior_high_20",
+        "pullback_8",
+        "limit_touch",
+        "mf_breadth_is_up",
+        "mf_breadth_ret_1",
+        "mf_breadth_is_strong",
+        "mf_breadth_is_weak",
+    ),
 )
 Strategy.FEATURE_GRAPH = FEATURE_GRAPH

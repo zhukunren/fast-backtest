@@ -24,19 +24,8 @@ def test_risk_control_next_open_daily_return() -> None:
             "direction": ["buy", "sell", "", ""],
         }
     )
-    policy = ExecutionPolicy(
-        buy_timing="next_open",
-        sell_timing="next_open",
-        shift_t1_sell=False,
-        allow_intraday=False,
-    )
-    out = apply_risk_control(
-        df,
-        execution_policy=policy,
-        enable_nv=False,
-        enable_dd=False,
-        allow_intraday=False,
-    )
+    policy = ExecutionPolicy(buy_timing="next_open", sell_timing="next_open", shift_t1_sell=False, allow_intraday=False)
+    out = apply_risk_control(df, execution_policy=policy, enable_nv=False, enable_dd=False, allow_intraday=False)
     expected_entry = df["close"].iloc[1] / df["open"].iloc[1] - 1.0
     expected_exit = df["open"].iloc[2] / df["close"].iloc[1] - 1.0
     assert np.isclose(out["daily_return"].iloc[1], expected_entry, atol=1e-12, rtol=0.0)
@@ -56,20 +45,9 @@ def test_risk_control_rebuilds_nan_daily_return_with_cost_rate() -> None:
             "cost_rate": [0.0, 0.0, 0.0, 0.002],
         }
     )
-    policy = ExecutionPolicy(
-        buy_timing="next_open",
-        sell_timing="next_open",
-        shift_t1_sell=False,
-        allow_intraday=False,
-    )
+    policy = ExecutionPolicy(buy_timing="next_open", sell_timing="next_open", shift_t1_sell=False, allow_intraday=False)
 
-    out = apply_risk_control(
-        df,
-        execution_policy=policy,
-        enable_nv=False,
-        enable_dd=False,
-        allow_intraday=False,
-    )
+    out = apply_risk_control(df, execution_policy=policy, enable_nv=False, enable_dd=False, allow_intraday=False)
 
     expected_exit = (1.0 + raw_exit) * (1.0 - 0.002) - 1.0
     assert out["daily_return"].notna().all()

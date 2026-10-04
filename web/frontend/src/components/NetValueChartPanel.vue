@@ -69,26 +69,29 @@ interface RangeSummary {
 
 type ChartVariant = 'default' | 'workbench'
 
-const props = withDefaults(defineProps<{
-  data: NetValuePayload | null
-  focusDate: string
-  title?: string
-  note?: string
-  showControls?: boolean
-  showDataZoom?: boolean
-  showSummary?: boolean
-  presentation?: 'default' | 'editorial'
-  variant?: ChartVariant
-  baselineValue?: number | null
-}>(), {
-  title: '净值走势图',
-  showControls: true,
-  showDataZoom: true,
-  showSummary: true,
-  presentation: 'default',
-  variant: 'default',
-  baselineValue: null,
-})
+const props = withDefaults(
+  defineProps<{
+    data: NetValuePayload | null
+    focusDate: string
+    title?: string
+    note?: string
+    showControls?: boolean
+    showDataZoom?: boolean
+    showSummary?: boolean
+    presentation?: 'default' | 'editorial'
+    variant?: ChartVariant
+    baselineValue?: number | null
+  }>(),
+  {
+    title: '净值走势图',
+    showControls: true,
+    showDataZoom: true,
+    showSummary: true,
+    presentation: 'default',
+    variant: 'default',
+    baselineValue: null,
+  },
+)
 
 const emit = defineEmits<{
   focusDate: [date: string]
@@ -139,10 +142,19 @@ const selectionShape = ref<SelectionState | null>(null)
 const analysisStatus = ref('')
 const plotArea = ref({ left: 56, top: 24, right: 36, bottom: 104, width: 0, height: 0 })
 const statsDocked = computed(() => plotArea.value.width < 560)
-let intervalPointer: { id: number; startIndex: number; startX: number; startY: number; startValue: number; moved: boolean } | null = null
+let intervalPointer: {
+  id: number
+  startIndex: number
+  startX: number
+  startY: number
+  startValue: number
+  moved: boolean
+} | null = null
 const hoveredIndex = ref<number | null>(null)
 const isFocusPinned = ref(false)
-watch([benchmarkVisible, excessVisible], () => { renderChart(true) })
+watch([benchmarkVisible, excessVisible], () => {
+  renderChart(true)
+})
 watch(interactionMode, async () => {
   intervalPointer = null
   intervalPreview.value = null
@@ -152,8 +164,13 @@ watch(interactionMode, async () => {
   await nextTick()
   refreshChartLayout()
 })
-watch([analysisRange, statsDocked, showIntervalEditor], async () => { await nextTick(); refreshChartLayout() })
-watch(showIntervalEditor, open => { if (open && !analysisRange.value) analyzeVisibleRange() })
+watch([analysisRange, statsDocked, showIntervalEditor], async () => {
+  await nextTick()
+  refreshChartLayout()
+})
+watch(showIntervalEditor, (open) => {
+  if (open && !analysisRange.value) analyzeVisibleRange()
+})
 const isBandVisible = ref(false)
 const isSelectionBoxVisible = ref(false)
 const isFullscreen = ref(false)
@@ -164,7 +181,6 @@ const crosshairStyle = ref<Record<string, string>>({
   top: '0px',
 })
 
-
 let chart: ECharts | null = null
 let dragState: DragState | null = null
 let activeSelection: SelectionState | null = null
@@ -174,7 +190,9 @@ const lastFocusedIndex = ref(-1)
 const chartData = computed(() => {
   const dates = Array.isArray(props.data?.dates) ? props.data?.dates?.map(String) : []
   const netValues = Array.isArray(props.data?.net_value) ? props.data.net_value.map(Number).filter(Number.isFinite) : []
-  const benchmarkValues = Array.isArray(props.data?.benchmark_net_value) ? props.data.benchmark_net_value.map(Number) : []
+  const benchmarkValues = Array.isArray(props.data?.benchmark_net_value)
+    ? props.data.benchmark_net_value.map(Number)
+    : []
   const excessValues = Array.isArray(props.data?.excess_net_value) ? props.data.excess_net_value.map(Number) : []
   const hasSameLength = dates.length > 0 && netValues.length === dates.length
   const safeDates = hasSameLength ? dates : []
@@ -188,10 +206,13 @@ const chartData = computed(() => {
 })
 
 const hasChartData = computed(() => chartData.value.dates.length > 0)
-const selectionStats = computed(() => buildNavSelectionStats(
-  chartData.value.dates, chartData.value.values,
-  !statsDocked.value && intervalPreview.value ? intervalPreview.value : analysisRange.value,
-))
+const selectionStats = computed(() =>
+  buildNavSelectionStats(
+    chartData.value.dates,
+    chartData.value.values,
+    !statsDocked.value && intervalPreview.value ? intervalPreview.value : analysisRange.value,
+  ),
+)
 const focusedPoint = computed(() => {
   if (!chartData.value.dates.length) return null
   const index = clamp(
@@ -214,7 +235,7 @@ const drawdownValues = computed(() => buildDrawdownValues(chartData.value.values
 const inspectedPoint = computed(() => {
   const index = hoveredIndex.value ?? focusedPoint.value?.index
   if (index == null || !chartData.value.dates[index]) return null
-  const finite = (value: number | undefined) => value != null && Number.isFinite(value) ? value.toFixed(4) : '—'
+  const finite = (value: number | undefined) => (value != null && Number.isFinite(value) ? value.toFixed(4) : '—')
   return {
     date: chartData.value.dates[index],
     value: finite(chartData.value.values[index]),
@@ -223,36 +244,40 @@ const inspectedPoint = computed(() => {
     drawdown: drawdownValues.value[index],
   }
 })
-const chartPalette = computed(() => props.variant === 'workbench'
-  ? {
-      strategy: isDarkMode.value ? '#78b4df' : '#377fae',
-      strategyArea: isDarkMode.value ? 'rgba(120, 180, 223, 0.12)' : 'rgba(55, 127, 174, 0.08)',
-      benchmark: isDarkMode.value ? '#b4c4d4' : '#9aabc0',
-      excess: isDarkMode.value ? '#8099ae' : '#60778c',
-      drawdown: isDarkMode.value ? '#59bea6' : '#208575',
-      drawdownArea: isDarkMode.value ? 'rgba(89, 190, 166, 0.16)' : 'rgba(32, 133, 117, 0.10)',
-    }
-  : {
-      strategy: isDarkMode.value ? '#78b4df' : '#377fae',
-      strategyArea: isDarkMode.value ? 'rgba(120, 180, 223, 0.12)' : 'rgba(55, 127, 174, 0.08)',
-      benchmark: isDarkMode.value ? '#b4c4d4' : '#9aabc0',
-      excess: '#0f766e',
-      drawdown: '#0f766e',
-      drawdownArea: 'rgba(15, 118, 110, 0.16)',
-    })
-const chartTooltipPalette = computed(() => isDarkMode.value
-  ? {
-      backgroundColor: 'rgba(25, 41, 55, 0.96)',
-      borderColor: 'rgba(148, 163, 184, 0.36)',
-      textColor: '#e6f0f7',
-      shadow: '0 8px 24px rgba(0, 0, 0, 0.28)',
-    }
-  : {
-      backgroundColor: '#ffffff',
-      borderColor: '#c8d9e5',
-      textColor: '#24415c',
-      shadow: '0 8px 24px rgba(35, 74, 103, 0.14)',
-    })
+const chartPalette = computed(() =>
+  props.variant === 'workbench'
+    ? {
+        strategy: isDarkMode.value ? '#78b4df' : '#377fae',
+        strategyArea: isDarkMode.value ? 'rgba(120, 180, 223, 0.12)' : 'rgba(55, 127, 174, 0.08)',
+        benchmark: isDarkMode.value ? '#b4c4d4' : '#9aabc0',
+        excess: isDarkMode.value ? '#8099ae' : '#60778c',
+        drawdown: isDarkMode.value ? '#59bea6' : '#208575',
+        drawdownArea: isDarkMode.value ? 'rgba(89, 190, 166, 0.16)' : 'rgba(32, 133, 117, 0.10)',
+      }
+    : {
+        strategy: isDarkMode.value ? '#78b4df' : '#377fae',
+        strategyArea: isDarkMode.value ? 'rgba(120, 180, 223, 0.12)' : 'rgba(55, 127, 174, 0.08)',
+        benchmark: isDarkMode.value ? '#b4c4d4' : '#9aabc0',
+        excess: '#0f766e',
+        drawdown: '#0f766e',
+        drawdownArea: 'rgba(15, 118, 110, 0.16)',
+      },
+)
+const chartTooltipPalette = computed(() =>
+  isDarkMode.value
+    ? {
+        backgroundColor: 'rgba(25, 41, 55, 0.96)',
+        borderColor: 'rgba(148, 163, 184, 0.36)',
+        textColor: '#e6f0f7',
+        shadow: '0 8px 24px rgba(0, 0, 0, 0.28)',
+      }
+    : {
+        backgroundColor: '#ffffff',
+        borderColor: '#c8d9e5',
+        textColor: '#24415c',
+        shadow: '0 8px 24px rgba(35, 74, 103, 0.14)',
+      },
+)
 const chartNote = computed(() => {
   if (!hasChartData.value) return '当前策略还没有可展示的净值曲线。'
   const parts = ['十字光标会同步每日持仓焦点。']
@@ -265,17 +290,19 @@ const chartNote = computed(() => {
   return parts.join(' · ')
 })
 const displayChartNote = computed(() => props.note ?? chartNote.value)
-const rangeSummary = computed(() => buildRangeSummary(
-  visibleRange.value ?? resolveRangeIndices(chartData.value.dates, rangeValue.value),
-  chartData.value.values,
-  chartBaselineValue.value,
-))
+const rangeSummary = computed(() =>
+  buildRangeSummary(
+    visibleRange.value ?? resolveRangeIndices(chartData.value.dates, rangeValue.value),
+    chartData.value.values,
+    chartBaselineValue.value,
+  ),
+)
 const isWorkbenchZoomed = computed(() => {
   if (props.variant !== 'workbench' || !visibleRange.value) return false
   const fullRange = resolveRangeIndices(chartData.value.dates, 'all')
   return Boolean(
-    fullRange
-    && (visibleRange.value.startIndex > fullRange.startIndex || visibleRange.value.endIndex < fullRange.endIndex),
+    fullRange &&
+    (visibleRange.value.startIndex > fullRange.startIndex || visibleRange.value.endIndex < fullRange.endIndex),
   )
 })
 const chartAriaLabel = computed(() => {
@@ -324,7 +351,7 @@ watch(
 
 watch(
   () => props.focusDate,
-  value => {
+  (value) => {
     if (props.variant === 'workbench') return
     if (!value || !chartData.value.dates.length) return
     const index = chartData.value.dates.indexOf(value)
@@ -334,18 +361,14 @@ watch(
   },
 )
 
-watch(
-  isDarkMode,
-  () => {
-    renderChart(true)
-  },
-)
+watch(isDarkMode, () => {
+  renderChart(true)
+})
 
 function toggleLogScale() {
   isLogScale.value = !isLogScale.value
   renderChart(true)
 }
-
 
 onMounted(() => {
   renderChart()
@@ -421,13 +444,18 @@ function buildOption(): EChartsOption {
   const hasBenchmark = benchmarkVisible.value && chartData.value.benchmarkValues.length === chartData.value.dates.length
   const hasExcess = excessVisible.value && chartData.value.excessValues.length === chartData.value.dates.length
   const isWorkbench = props.variant === 'workbench'
-  const fullscreenPlotTop = props.presentation === 'editorial'
-    ? Math.ceil((chartWrapRef.value?.querySelector('.chart-interaction-toolbar')?.getBoundingClientRect().height || 90) + 36)
-    : 116
+  const fullscreenPlotTop =
+    props.presentation === 'editorial'
+      ? Math.ceil(
+          (chartWrapRef.value?.querySelector('.chart-interaction-toolbar')?.getBoundingClientRect().height || 90) + 36,
+        )
+      : 116
   const hasDockedPanel = showIntervalEditor.value || (statsDocked.value && analysisRange.value)
   const dockedPanelSelector = showIntervalEditor.value ? '.chart-analysis-panel' : '.plot-selection-stats'
-  const analysisOffset = isFullscreen.value && props.presentation === 'editorial' && hasDockedPanel
-    ? Math.ceil((chartWrapRef.value?.querySelector(dockedPanelSelector)?.getBoundingClientRect().height || 240) + 24) : 0
+  const analysisOffset =
+    isFullscreen.value && props.presentation === 'editorial' && hasDockedPanel
+      ? Math.ceil((chartWrapRef.value?.querySelector(dockedPanelSelector)?.getBoundingClientRect().height || 240) + 24)
+      : 0
   const palette = chartPalette.value
   const benchmarkSeriesName = isWorkbench
     ? chartData.value.benchmarkLabel.replace(/\s+\d{6}\.(?:SZ|SH)$/i, '')
@@ -532,18 +560,19 @@ function buildOption(): EChartsOption {
     animation: false,
     aria: { enabled: true, decal: { show: false }, label: { description: chartAriaLabel.value } },
     axisPointer: isWorkbench ? { link: [{ xAxisIndex: [0, 1] }] } : undefined,
-    legend: props.presentation !== 'editorial' && legendData.length > 1
-      ? {
-          type: 'scroll',
-          data: legendData,
-          top: isFullscreen.value && props.showControls ? 88 : 2,
-          left: 56,
-          right: 36,
-          itemWidth: 18,
-          itemHeight: 2,
-          textStyle: { color: '#60778c', fontSize: 12 },
-        }
-      : undefined,
+    legend:
+      props.presentation !== 'editorial' && legendData.length > 1
+        ? {
+            type: 'scroll',
+            data: legendData,
+            top: isFullscreen.value && props.showControls ? 88 : 2,
+            left: 56,
+            right: 36,
+            itemWidth: 18,
+            itemHeight: 2,
+            textStyle: { color: '#60778c', fontSize: 12 },
+          }
+        : undefined,
     tooltip: {
       trigger: 'axis',
       triggerOn: 'none',
@@ -575,7 +604,12 @@ function buildOption(): EChartsOption {
           {
             left: 56,
             right: 36,
-            top: isFullscreen.value && props.showControls ? fullscreenPlotTop : props.presentation === 'editorial' ? 24 : 36,
+            top:
+              isFullscreen.value && props.showControls
+                ? fullscreenPlotTop
+                : props.presentation === 'editorial'
+                  ? 24
+                  : 36,
             bottom: (props.showDataZoom ? 104 : 68) + analysisOffset,
           },
           {
@@ -588,7 +622,7 @@ function buildOption(): EChartsOption {
       : {
           left: 56,
           right: 24,
-          top: isFullscreen.value && props.showControls ? fullscreenPlotTop : (hasBenchmark || hasExcess) ? 56 : 28,
+          top: isFullscreen.value && props.showControls ? fullscreenPlotTop : hasBenchmark || hasExcess ? 56 : 28,
           bottom: (props.showDataZoom ? 48 : 22) + analysisOffset,
         },
     xAxis: isWorkbench ? [primaryXAxis, workbenchTimeAxis] : primaryXAxis,
@@ -596,8 +630,12 @@ function buildOption(): EChartsOption {
     dataZoom: props.showDataZoom
       ? [
           {
-            id: 'detail-zoom-inside', type: 'inside', xAxisIndex: zoomAxisIndex,
-            ...(props.presentation === 'editorial' ? { disabled: interactionMode.value === 'select', zoomOnMouseWheel: 'ctrl', moveOnMouseMove: false } : {}),
+            id: 'detail-zoom-inside',
+            type: 'inside',
+            xAxisIndex: zoomAxisIndex,
+            ...(props.presentation === 'editorial'
+              ? { disabled: interactionMode.value === 'select', zoomOnMouseWheel: 'ctrl', moveOnMouseMove: false }
+              : {}),
           },
           {
             id: 'detail-zoom-slider',
@@ -619,11 +657,11 @@ function buildOption(): EChartsOption {
 
 function buildDrawdownValues(values: number[], initialValue: number | null = null): number[] {
   let peak = initialValue != null && initialValue > 0 ? initialValue : Number.NEGATIVE_INFINITY
-  return values.map(rawValue => {
+  return values.map((rawValue) => {
     const value = Number(rawValue)
     if (!Number.isFinite(value)) return 0
     peak = Math.max(peak, value)
-    return peak > 0 ? Math.min(0, (value / peak) - 1) : 0
+    return peak > 0 ? Math.min(0, value / peak - 1) : 0
   })
 }
 
@@ -636,12 +674,8 @@ function buildRangeSummary(range: IndexRange | null, values: number[], baseline:
 
   const startValue = Number(values[safeRange.startIndex])
   const latestValue = Number(values[safeRange.endIndex])
-  const returnBaseline = safeRange.startIndex === 0 && baseline != null && baseline > 0
-    ? baseline
-    : startValue
-  const returnRate = returnBaseline > 0 && Number.isFinite(latestValue)
-    ? (latestValue / returnBaseline) - 1
-    : null
+  const returnBaseline = safeRange.startIndex === 0 && baseline != null && baseline > 0 ? baseline : startValue
+  const returnRate = returnBaseline > 0 && Number.isFinite(latestValue) ? latestValue / returnBaseline - 1 : null
 
   const slice = values
     .slice(safeRange.startIndex, safeRange.endIndex + 1)
@@ -653,7 +687,7 @@ function buildRangeSummary(range: IndexRange | null, values: number[], baseline:
     let minimum = 0
     for (const value of slice) {
       peak = Math.max(peak, value)
-      if (peak > 0) minimum = Math.min(minimum, (value / peak) - 1)
+      if (peak > 0) minimum = Math.min(minimum, value / peak - 1)
     }
     maxDrawdown = minimum
   }
@@ -692,15 +726,7 @@ function buildNiceStep(rawStep: number): number {
   const exponent = Math.floor(Math.log10(rawStep))
   const magnitude = 10 ** exponent
   const fraction = rawStep / magnitude
-  const niceFraction = fraction <= 1
-    ? 1
-    : fraction <= 2
-      ? 2
-      : fraction <= 2.5
-        ? 2.5
-        : fraction <= 5
-          ? 5
-          : 10
+  const niceFraction = fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 2.5 ? 2.5 : fraction <= 5 ? 5 : 10
   return niceFraction * magnitude
 }
 
@@ -732,8 +758,8 @@ function buildWorkbenchValueScale(range: IndexRange | null): AxisScale {
   const paddedMinimum = minimum - padding
   const paddedMaximum = maximum + padding
   const interval = buildNiceStep((paddedMaximum - paddedMinimum) / 5)
-  const axisMinimum = 1 + (Math.floor((paddedMinimum - 1) / interval) * interval)
-  const axisMaximum = 1 + (Math.ceil((paddedMaximum - 1) / interval) * interval)
+  const axisMinimum = 1 + Math.floor((paddedMinimum - 1) / interval) * interval
+  const axisMaximum = 1 + Math.ceil((paddedMaximum - 1) / interval) * interval
 
   return {
     min: roundAxisValue(axisMinimum),
@@ -824,7 +850,6 @@ function buildChartYAxis(range: IndexRange | null = null) {
   ]
 }
 
-
 function escapeTooltipText(value: unknown): string {
   return String(value ?? '')
     .replaceAll('&', '&amp;')
@@ -849,7 +874,7 @@ function resolveTooltipDataIndex(rawParams: unknown): number {
 function resolveTooltipSeriesNames(rawParams: unknown): Set<string> | null {
   const params = Array.isArray(rawParams) ? rawParams : [rawParams]
   const names = params
-    .map(param => {
+    .map((param) => {
       if (!param || typeof param !== 'object') return null
       const seriesName = (param as { seriesName?: unknown }).seriesName
       return typeof seriesName === 'string' && seriesName ? seriesName : null
@@ -870,20 +895,24 @@ function formatWorkbenchTooltip(rawParams: unknown): string {
       formatter: (value: number) => value.toFixed(4),
     },
     ...(chartData.value.benchmarkValues.length
-      ? [{
-          label: chartData.value.benchmarkLabel.replace(/\s+\d{6}\.(?:SZ|SH)$/i, ''),
-          value: chartData.value.benchmarkValues[index],
-          color: palette.benchmark,
-          formatter: (value: number) => value.toFixed(4),
-        }]
+      ? [
+          {
+            label: chartData.value.benchmarkLabel.replace(/\s+\d{6}\.(?:SZ|SH)$/i, ''),
+            value: chartData.value.benchmarkValues[index],
+            color: palette.benchmark,
+            formatter: (value: number) => value.toFixed(4),
+          },
+        ]
       : []),
     ...(chartData.value.excessValues.length
-      ? [{
-          label: '超额曲线',
-          value: chartData.value.excessValues[index],
-          color: palette.excess,
-          formatter: (value: number) => value.toFixed(4),
-        }]
+      ? [
+          {
+            label: '超额曲线',
+            value: chartData.value.excessValues[index],
+            color: palette.excess,
+            formatter: (value: number) => value.toFixed(4),
+          },
+        ]
       : []),
     {
       label: '回撤',
@@ -891,24 +920,24 @@ function formatWorkbenchTooltip(rawParams: unknown): string {
       color: palette.drawdown,
       formatter: (value: number) => formatDrawdown(value),
     },
-  ].filter(row => (
-    Number.isFinite(Number(row.value))
-    && (visibleSeriesNames == null || visibleSeriesNames.has(row.label))
-  ))
+  ].filter(
+    (row) => Number.isFinite(Number(row.value)) && (visibleSeriesNames == null || visibleSeriesNames.has(row.label)),
+  )
 
   return [
     `<div style="margin-bottom:6px;font-weight:700">${escapeTooltipText(chartData.value.dates[index])}</div>`,
-    ...rows.map(row => (
-      `<div style="display:flex;min-width:190px;align-items:center;justify-content:space-between;gap:16px">`
-      + `<span><i style="display:inline-block;width:8px;height:8px;margin-right:7px;border-radius:50%;background:${row.color}"></i>${escapeTooltipText(row.label)}</span>`
-      + `<strong>${escapeTooltipText(row.formatter(Number(row.value)))}</strong>`
-      + '</div>'
-    )),
+    ...rows.map(
+      (row) =>
+        `<div style="display:flex;min-width:190px;align-items:center;justify-content:space-between;gap:16px">` +
+        `<span><i style="display:inline-block;width:8px;height:8px;margin-right:7px;border-radius:50%;background:${row.color}"></i>${escapeTooltipText(row.label)}</span>` +
+        `<strong>${escapeTooltipText(row.formatter(Number(row.value)))}</strong>` +
+        '</div>',
+    ),
   ].join('')
 }
 
 function asEventRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object' ? value as Record<string, unknown> : null
+  return value && typeof value === 'object' ? (value as Record<string, unknown>) : null
 }
 
 function resolveZoomIndex(rawValue: unknown, rawPercent: unknown, fallback: number): number {
@@ -947,10 +976,11 @@ function handleDataZoom(rawEvent: unknown) {
   const nextRange = resolveDataZoomRange(rawEvent)
   if (!nextRange) return
   if (
-    visibleRange.value
-    && visibleRange.value.startIndex === nextRange.startIndex
-    && visibleRange.value.endIndex === nextRange.endIndex
-  ) return
+    visibleRange.value &&
+    visibleRange.value.startIndex === nextRange.startIndex &&
+    visibleRange.value.endIndex === nextRange.endIndex
+  )
+    return
   visibleRange.value = nextRange
   if (props.presentation === 'editorial') {
     hoveredIndex.value = null
@@ -1072,9 +1102,9 @@ function focusIndex(index: number) {
   const safeIndex = clamp(Math.round(index), 0, chartData.value.dates.length - 1)
   const currentRange = visibleRange.value
   if (
-    props.showDataZoom
-    && currentRange
-    && (safeIndex < currentRange.startIndex || safeIndex > currentRange.endIndex)
+    props.showDataZoom &&
+    currentRange &&
+    (safeIndex < currentRange.startIndex || safeIndex > currentRange.endIndex)
   ) {
     const total = chartData.value.dates.length
     const span = Math.max(2, Math.min(total, currentRange.endIndex - currentRange.startIndex + 1))
@@ -1111,8 +1141,16 @@ function updateVisibleRange(range: IndexRange, showTooltip = true) {
       yAxis: buildChartYAxis(safeRange),
       dataZoom: props.showDataZoom
         ? [
-            { id: 'detail-zoom-inside', startValue: chartData.value.dates[safeRange.startIndex], endValue: chartData.value.dates[safeRange.endIndex] },
-            { id: 'detail-zoom-slider', startValue: chartData.value.dates[safeRange.startIndex], endValue: chartData.value.dates[safeRange.endIndex] },
+            {
+              id: 'detail-zoom-inside',
+              startValue: chartData.value.dates[safeRange.startIndex],
+              endValue: chartData.value.dates[safeRange.endIndex],
+            },
+            {
+              id: 'detail-zoom-slider',
+              startValue: chartData.value.dates[safeRange.startIndex],
+              endValue: chartData.value.dates[safeRange.endIndex],
+            },
           ]
         : [],
     })
@@ -1134,9 +1172,8 @@ function zoomChart(direction: 1 | -1, anchorIndex?: number) {
   const total = chartData.value.dates.length
   const currentRange = visibleRange.value ?? { startIndex: 0, endIndex: total - 1 }
   const currentSpan = currentRange.endIndex - currentRange.startIndex + 1
-  const nextSpan = direction > 0
-    ? Math.max(2, Math.floor(currentSpan * 0.7))
-    : Math.min(total, Math.ceil(currentSpan / 0.7))
+  const nextSpan =
+    direction > 0 ? Math.max(2, Math.floor(currentSpan * 0.7)) : Math.min(total, Math.ceil(currentSpan / 0.7))
   if (nextSpan === currentSpan) return
   const anchor = anchorIndex ?? focusedPoint.value?.index ?? currentRange.endIndex
   const maxStart = Math.max(0, total - nextSpan)
@@ -1205,8 +1242,16 @@ function applyRange(value: 'all' | 10 | 60, showTooltip = true) {
     yAxis: buildChartYAxis(range),
     dataZoom: props.showDataZoom
       ? [
-          { id: 'detail-zoom-inside', startValue: chartData.value.dates[range.startIndex], endValue: chartData.value.dates[range.endIndex] },
-          { id: 'detail-zoom-slider', startValue: chartData.value.dates[range.startIndex], endValue: chartData.value.dates[range.endIndex] },
+          {
+            id: 'detail-zoom-inside',
+            startValue: chartData.value.dates[range.startIndex],
+            endValue: chartData.value.dates[range.endIndex],
+          },
+          {
+            id: 'detail-zoom-slider',
+            startValue: chartData.value.dates[range.startIndex],
+            endValue: chartData.value.dates[range.endIndex],
+          },
         ]
       : [],
   })
@@ -1227,7 +1272,12 @@ function updatePlotArea() {
   const element = chartRef.value
   if (!wrap || !element) return
   const grids = buildOption().grid
-  const grid = (Array.isArray(grids) ? grids[0] : grids) as { left?: number; right?: number; top?: number; bottom?: number }
+  const grid = (Array.isArray(grids) ? grids[0] : grids) as {
+    left?: number
+    right?: number
+    top?: number
+    bottom?: number
+  }
   const width = element.clientWidth || wrap.clientWidth
   const height = element.clientHeight || wrap.clientHeight
   const left = Number(grid.left) || 56
@@ -1243,8 +1293,10 @@ function updatePlotArea() {
 }
 
 const intervalSurfaceStyle = computed(() => ({
-  left: `${plotArea.value.left}px`, right: `${plotArea.value.right}px`,
-  top: `${plotArea.value.top}px`, bottom: `${plotArea.value.bottom}px`,
+  left: `${plotArea.value.left}px`,
+  right: `${plotArea.value.right}px`,
+  top: `${plotArea.value.top}px`,
+  bottom: `${plotArea.value.bottom}px`,
 }))
 const intervalBandStyle = computed(() => {
   const frame = plotArea.value
@@ -1254,10 +1306,12 @@ const intervalBandStyle = computed(() => {
   const startIndex = pending ?? range!.startIndex
   const endIndex = pending ?? range!.endIndex
   const offsetX = chartRef.value?.offsetLeft || 0
-  const start = Number(chart.convertToPixel({ xAxisIndex: 0 }, chartData.value.dates[startIndex])) + offsetX - frame.left
+  const start =
+    Number(chart.convertToPixel({ xAxisIndex: 0 }, chartData.value.dates[startIndex])) + offsetX - frame.left
   const end = Number(chart.convertToPixel({ xAxisIndex: 0 }, chartData.value.dates[endIndex])) + offsetX - frame.left
   if (![start, end].every(Number.isFinite) || end < 0 || start > frame.width) return null
-  let top = 0, bottom = frame.height
+  let top = 0,
+    bottom = frame.height
   if (pending == null && range) {
     const offsetY = chartRef.value?.offsetTop || 0
     top = Number(chart.convertToPixel({ yAxisIndex: 0 }, range.yMax)) + offsetY - frame.top
@@ -1268,7 +1322,12 @@ const intervalBandStyle = computed(() => {
     bottom = clamp(Math.max(top + minimumHeight, bottom), 0, frame.height)
   }
   const left = clamp(start, 0, frame.width)
-  return { left: `${left}px`, width: `${Math.max(3, clamp(end, 0, frame.width) - left)}px`, top: `${top}px`, height: `${bottom - top}px` }
+  return {
+    left: `${left}px`,
+    width: `${Math.max(3, clamp(end, 0, frame.width) - left)}px`,
+    top: `${top}px`,
+    height: `${bottom - top}px`,
+  }
 })
 const selectionStatsStyle = computed(() => {
   if (statsDocked.value || !chartWrapRef.value) return {}
@@ -1280,14 +1339,26 @@ const selectionStatsStyle = computed(() => {
   const chartHeight = chartWrapRef.value.clientHeight
   const boxLeft = frame.left + (band ? parseFloat(band.left) : 0)
   const boxRight = boxLeft + (band ? parseFloat(band.width) : frame.width)
-  const left = boxRight + width + 20 <= chartWidth ? boxRight + 10 : boxLeft - width - 10 >= 8 ? boxLeft - width - 10 : chartWidth - width - 12
-  return { width: `${width}px`, left: `${Math.max(8, left)}px`, top: `${clamp(frame.top + (band ? parseFloat(band.top) : 0), 8, Math.max(8, chartHeight - cardHeight - 12))}px` }
+  const left =
+    boxRight + width + 20 <= chartWidth
+      ? boxRight + 10
+      : boxLeft - width - 10 >= 8
+        ? boxLeft - width - 10
+        : chartWidth - width - 12
+  return {
+    width: `${width}px`,
+    left: `${Math.max(8, left)}px`,
+    top: `${clamp(frame.top + (band ? parseFloat(band.top) : 0), 8, Math.max(8, chartHeight - cardHeight - 12))}px`,
+  }
 })
 
 function selectAnalysisRange(range: IndexRange, notifyFocus = true) {
   const startIndex = clamp(Math.min(range.startIndex, range.endIndex), 0, chartData.value.dates.length - 1)
   const endIndex = clamp(Math.max(range.startIndex, range.endIndex), 0, chartData.value.dates.length - 1)
-  if (endIndex <= startIndex) { analysisStatus.value = '请再选择一个不同的交易日作为终点。'; return }
+  if (endIndex <= startIndex) {
+    analysisStatus.value = '请再选择一个不同的交易日作为终点。'
+    return
+  }
   const values = chartData.value.values.slice(startIndex, endIndex + 1)
   pendingIntervalStart.value = null
   intervalPreview.value = null
@@ -1316,15 +1387,22 @@ function zoomToAnalysisRange() {
 function intervalIndexAtPointer(event: PointerEvent | WheelEvent): number {
   if (!chart || !chartRef.value) return -1
   const rect = chartRef.value.getBoundingClientRect()
-  const x = clamp(event.clientX - rect.left, plotArea.value.left - chartRef.value.offsetLeft, plotArea.value.left - chartRef.value.offsetLeft + plotArea.value.width)
+  const x = clamp(
+    event.clientX - rect.left,
+    plotArea.value.left - chartRef.value.offsetLeft,
+    plotArea.value.left - chartRef.value.offsetLeft + plotArea.value.width,
+  )
   const index = resolveDataIndex(chart.convertFromPixel({ xAxisIndex: 0 }, x))
   return index < 0 ? -1 : clamp(index, 0, chartData.value.dates.length - 1)
 }
 
 function intervalValueAtPointer(event: PointerEvent): number {
   if (!chart || !chartRef.value) return 0
-  const y = clamp(event.clientY - chartRef.value.getBoundingClientRect().top,
-    plotArea.value.top - chartRef.value.offsetTop, plotArea.value.top - chartRef.value.offsetTop + plotArea.value.height)
+  const y = clamp(
+    event.clientY - chartRef.value.getBoundingClientRect().top,
+    plotArea.value.top - chartRef.value.offsetTop,
+    plotArea.value.top - chartRef.value.offsetTop + plotArea.value.height,
+  )
   return Number(chart.convertFromPixel({ yAxisIndex: 0 }, y))
 }
 
@@ -1336,7 +1414,14 @@ function startIntervalPointer(event: PointerEvent) {
   event.preventDefault()
   hideTooltip()
   hoveredIndex.value = null
-  intervalPointer = { id: event.pointerId, startIndex: index, startX: event.clientX, startY: event.clientY, startValue: value, moved: false }
+  intervalPointer = {
+    id: event.pointerId,
+    startIndex: index,
+    startX: event.clientX,
+    startY: event.clientY,
+    startValue: value,
+    moved: false,
+  }
   const surface = event.currentTarget as HTMLElement
   surface.focus({ preventScroll: true })
   surface.setPointerCapture?.(event.pointerId)
@@ -1354,13 +1439,16 @@ function moveIntervalPointer(event: PointerEvent) {
   const index = intervalIndexAtPointer(event)
   const value = intervalValueAtPointer(event)
   if (index < 0 || !Number.isFinite(value)) return
-  if (Math.max(Math.abs(event.clientX - intervalPointer.startX), Math.abs(event.clientY - intervalPointer.startY)) >= 5) intervalPointer.moved = true
+  if (Math.max(Math.abs(event.clientX - intervalPointer.startX), Math.abs(event.clientY - intervalPointer.startY)) >= 5)
+    intervalPointer.moved = true
   if (!intervalPointer.moved) return
   releaseFocus()
   pendingIntervalStart.value = null
   intervalPreview.value = {
-    startIndex: Math.min(intervalPointer.startIndex, index), endIndex: Math.max(intervalPointer.startIndex, index),
-    yMin: Math.min(intervalPointer.startValue, value), yMax: Math.max(intervalPointer.startValue, value),
+    startIndex: Math.min(intervalPointer.startIndex, index),
+    endIndex: Math.max(intervalPointer.startIndex, index),
+    yMin: Math.min(intervalPointer.startValue, value),
+    yMax: Math.max(intervalPointer.startValue, value),
   }
   analysisStatus.value = `${chartData.value.dates[intervalPreview.value.startIndex]} 至 ${chartData.value.dates[intervalPreview.value.endIndex]}，松开保留统计。`
 }
@@ -1375,10 +1463,18 @@ function finishIntervalPointer(event: PointerEvent) {
   if (index < 0) return
   if (pointer.moved) {
     intervalPreview.value = null
-    if (index === pointer.startIndex || !Number.isFinite(value)) { analysisStatus.value = '请横向框选至少两个交易日。'; return }
+    if (index === pointer.startIndex || !Number.isFinite(value)) {
+      analysisStatus.value = '请横向框选至少两个交易日。'
+      return
+    }
     pendingIntervalStart.value = null
     analysisStatus.value = ''
-    applySelection({ startIndex: Math.min(pointer.startIndex, index), endIndex: Math.max(pointer.startIndex, index), yMin: Math.min(pointer.startValue, value), yMax: Math.max(pointer.startValue, value) })
+    applySelection({
+      startIndex: Math.min(pointer.startIndex, index),
+      endIndex: Math.max(pointer.startIndex, index),
+      yMin: Math.min(pointer.startValue, value),
+      yMax: Math.max(pointer.startValue, value),
+    })
   } else if (interactionMode.value === 'inspect') {
     if (isFocusPinned.value && index === lastFocusedIndex.value) releaseFocus()
     else {
@@ -1398,7 +1494,10 @@ function finishIntervalPointer(event: PointerEvent) {
 function leaveIntervalPointer() {
   if (intervalPointer) return
   hoveredIndex.value = null
-  if (!isFocusPinned.value) { hideTooltip(); hideCrosshair() }
+  if (!isFocusPinned.value) {
+    hideTooltip()
+    hideCrosshair()
+  }
 }
 
 function handlePlotWheel(event: WheelEvent) {
@@ -1460,9 +1559,10 @@ function selectionPixels(selection: SelectionState) {
   const topRaw = Number(chart.convertToPixel({ yAxisIndex: 0 }, selection.yMax))
   const bottomRaw = Number(chart.convertToPixel({ yAxisIndex: 0 }, selection.yMin))
   if (![leftRaw, rightRaw, topRaw, bottomRaw].every(Number.isFinite)) return null
-  const step = selection.endIndex > selection.startIndex
-    ? Math.abs(rightRaw - leftRaw) / Math.max(1, selection.endIndex - selection.startIndex)
-    : 16
+  const step =
+    selection.endIndex > selection.startIndex
+      ? Math.abs(rightRaw - leftRaw) / Math.max(1, selection.endIndex - selection.startIndex)
+      : 16
   const xPadding = Math.max(8, step / 2)
   return {
     left: leftRaw - xPadding,
@@ -1488,19 +1588,24 @@ function applySelection(selection: SelectionState, notifyFocus = true) {
 
   activeSelection = selection
   selectionShape.value = selection
-  if (props.presentation === 'editorial') analysisRange.value = { startIndex: selection.startIndex, endIndex: selection.endIndex }
+  if (props.presentation === 'editorial')
+    analysisRange.value = { startIndex: selection.startIndex, endIndex: selection.endIndex }
   chart?.setOption({
-    series: [{
-      id: 'net-value-series',
-      markArea: {
-        silent: true,
-        itemStyle: { color: 'rgba(37, 99, 235, 0.10)' },
-        data: [[
-          { xAxis: chartData.value.dates[selection.startIndex], yAxis: selection.yMax },
-          { xAxis: chartData.value.dates[selection.endIndex], yAxis: selection.yMin },
-        ]],
+    series: [
+      {
+        id: 'net-value-series',
+        markArea: {
+          silent: true,
+          itemStyle: { color: 'rgba(37, 99, 235, 0.10)' },
+          data: [
+            [
+              { xAxis: chartData.value.dates[selection.startIndex], yAxis: selection.yMax },
+              { xAxis: chartData.value.dates[selection.endIndex], yAxis: selection.yMin },
+            ],
+          ],
+        },
       },
-    }],
+    ],
   })
   syncSelectionOverlay(selection)
   selectionBoxPayload.value = {
@@ -1520,7 +1625,13 @@ function applySelection(selection: SelectionState, notifyFocus = true) {
   isSelectionBoxVisible.value = true
   syncFocusToIndex(selection.endIndex)
   if (notifyFocus) emitFocusDate(selection.endIndex)
-  if (notifyFocus && props.presentation === 'editorial' && statsDocked.value && !isFullscreen.value && !showIntervalEditor.value) {
+  if (
+    notifyFocus &&
+    props.presentation === 'editorial' &&
+    statsDocked.value &&
+    !isFullscreen.value &&
+    !showIntervalEditor.value
+  ) {
     void nextTick(() => {
       const card = chartWrapRef.value?.parentElement?.querySelector<HTMLElement>('.plot-selection-stats')
       const bounds = card?.getBoundingClientRect()
@@ -1548,7 +1659,12 @@ function syncFocusToPixel(x: number): number {
   const safeX = clamp(x, 0, chartWrapRef.value.clientWidth)
   const rawIndex = chart.convertFromPixel({ xAxisIndex: 0 }, safeX)
   const resolvedIndex = resolveDataIndex(rawIndex)
-  const focusIndex = resolvedIndex >= 0 ? resolvedIndex : (lastFocusedIndex.value >= 0 ? lastFocusedIndex.value : chartData.value.dates.length - 1)
+  const focusIndex =
+    resolvedIndex >= 0
+      ? resolvedIndex
+      : lastFocusedIndex.value >= 0
+        ? lastFocusedIndex.value
+        : chartData.value.dates.length - 1
   lastFocusedIndex.value = focusIndex
   emitFocusDate(focusIndex)
   return focusIndex
@@ -1587,7 +1703,7 @@ function attachSelectionHandlers() {
   chartRef.value?.removeEventListener('contextmenu', handleContextMenu, true)
   chartRef.value?.addEventListener('contextmenu', handleContextMenu, true)
 
-  zr.on('mousedown', event => {
+  zr.on('mousedown', (event) => {
     if (props.presentation === 'editorial') return
     const pointerEvent = event.event as MouseEvent | undefined
     if (pointerEvent && typeof pointerEvent.button === 'number' && pointerEvent.button !== 0) return
@@ -1607,7 +1723,7 @@ function attachSelectionHandlers() {
     updateSelectionBand(event.offsetX, event.offsetY, event.offsetX, event.offsetY)
   })
 
-  zr.on('mousemove', event => {
+  zr.on('mousemove', (event) => {
     if (chart?.containPixel({ gridIndex: 0 }, [event.offsetX, event.offsetY])) {
       if (props.presentation === 'editorial') previewPointAtPixel(event.offsetX, event.offsetY)
       else syncFocusToPixel(event.offsetX)
@@ -1618,7 +1734,7 @@ function attachSelectionHandlers() {
     updateSelectionBand(dragState.startX, dragState.startY, dragState.currentX, dragState.currentY)
   })
 
-  zr.on('click', event => {
+  zr.on('click', (event) => {
     const pointerEvent = event.event as MouseEvent | undefined
     if (pointerEvent && typeof pointerEvent.button === 'number' && pointerEvent.button !== 0) return
     if (!chart?.containPixel({ gridIndex: 0 }, [event.offsetX, event.offsetY])) return
@@ -1661,8 +1777,10 @@ function attachSelectionHandlers() {
     if (startIndex < 0 || endIndex < 0) return
     startIndex = clamp(startIndex, 0, chartData.value.dates.length - 1)
     endIndex = clamp(endIndex, 0, chartData.value.dates.length - 1)
-    if (endIndex <= startIndex) { isBandVisible.value = false; return }
-
+    if (endIndex <= startIndex) {
+      isBandVisible.value = false
+      return
+    }
 
     const yTopRaw = Number(chart.convertFromPixel({ yAxisIndex: 0 }, topPixel))
     const yBottomRaw = Number(chart.convertFromPixel({ yAxisIndex: 0 }, bottomPixel))
@@ -1678,9 +1796,15 @@ function attachSelectionHandlers() {
 
   zr.on('globalout', () => {
     if (props.presentation === 'editorial') {
-      if (dragState) { dragState = null; isBandVisible.value = false }
+      if (dragState) {
+        dragState = null
+        isBandVisible.value = false
+      }
       hoveredIndex.value = null
-      if (!isFocusPinned.value) { hideTooltip(); hideCrosshair() }
+      if (!isFocusPinned.value) {
+        hideTooltip()
+        hideCrosshair()
+      }
       return
     }
     if (!chartData.value.dates.length) return
@@ -1691,7 +1815,11 @@ function attachSelectionHandlers() {
 </script>
 
 <template>
-  <section class="panel net-value-chart-panel" :class="{ 'chart-editorial': presentation === 'editorial' }" @keydown.esc="handleChartKeydown">
+  <section
+    class="panel net-value-chart-panel"
+    :class="{ 'chart-editorial': presentation === 'editorial' }"
+    @keydown.esc="handleChartKeydown"
+  >
     <header class="panel-head net-value-chart-head">
       <div class="net-value-chart-heading">
         <h2 class="panel-title"><ChartNoAxesCombined :size="17" aria-hidden="true" />{{ props.title }}</h2>
@@ -1699,7 +1827,12 @@ function attachSelectionHandlers() {
       </div>
     </header>
 
-    <div v-if="props.showSummary && hasChartData && rangeSummary" class="net-value-chart-summary" role="group" aria-label="当前图表区间摘要">
+    <div
+      v-if="props.showSummary && hasChartData && rangeSummary"
+      class="net-value-chart-summary"
+      role="group"
+      aria-label="当前图表区间摘要"
+    >
       <div class="net-value-summary-item">
         <span class="net-value-summary-label">最新净值</span>
         <strong class="net-value-summary-value">
@@ -1725,48 +1858,173 @@ function attachSelectionHandlers() {
     </div>
 
     <Teleport :to="chartWrapRef || 'body'" :disabled="!isFullscreen">
-      <div v-if="presentation === 'editorial' && hasChartData && showControls" class="net-value-chart-actions chart-panel-actions chart-interaction-toolbar" :class="{ 'is-fullscreen-toolbar': isFullscreen }">
+      <div
+        v-if="presentation === 'editorial' && hasChartData && showControls"
+        class="net-value-chart-actions chart-panel-actions chart-interaction-toolbar"
+        :class="{ 'is-fullscreen-toolbar': isFullscreen }"
+      >
         <div class="chart-toolbar-primary">
           <div class="range-chip-group" role="group" aria-label="净值显示区间">
             <slot name="range-controls">
-              <button class="toolbar-btn" type="button" :class="{ active: rangeValue === 10 }" :aria-pressed="rangeValue === 10" @click="applyRange(10)">近10日</button>
-              <button class="toolbar-btn" type="button" :class="{ active: rangeValue === 60 }" :aria-pressed="rangeValue === 60" @click="applyRange(60)">近60日</button>
-              <button class="toolbar-btn" type="button" :class="{ active: rangeValue === 'all' }" :aria-pressed="rangeValue === 'all'" @click="applyRange('all')">全区间</button>
+              <button
+                class="toolbar-btn"
+                type="button"
+                :class="{ active: rangeValue === 10 }"
+                :aria-pressed="rangeValue === 10"
+                @click="applyRange(10)"
+              >
+                近10日
+              </button>
+              <button
+                class="toolbar-btn"
+                type="button"
+                :class="{ active: rangeValue === 60 }"
+                :aria-pressed="rangeValue === 60"
+                @click="applyRange(60)"
+              >
+                近60日
+              </button>
+              <button
+                class="toolbar-btn"
+                type="button"
+                :class="{ active: rangeValue === 'all' }"
+                :aria-pressed="rangeValue === 'all'"
+                @click="applyRange('all')"
+              >
+                全区间
+              </button>
             </slot>
           </div>
           <div class="chart-series-controls" role="group" aria-label="显示的净值曲线">
             <span class="chart-series-label"><i :style="{ background: chartPalette.strategy }"></i>策略净值</span>
-            <button v-if="chartData.benchmarkValues.length" type="button" class="chart-series-toggle" :aria-pressed="benchmarkVisible" :title="chartData.benchmarkLabel" @click="benchmarkVisible = !benchmarkVisible"><i :style="{ background: chartPalette.benchmark }"></i>基准</button>
-            <button v-if="chartData.excessValues.length" type="button" class="chart-series-toggle" :aria-pressed="excessVisible" @click="excessVisible = !excessVisible"><i :style="{ background: chartPalette.excess }"></i>超额</button>
+            <button
+              v-if="chartData.benchmarkValues.length"
+              type="button"
+              class="chart-series-toggle"
+              :aria-pressed="benchmarkVisible"
+              :title="chartData.benchmarkLabel"
+              @click="benchmarkVisible = !benchmarkVisible"
+            >
+              <i :style="{ background: chartPalette.benchmark }"></i>基准
+            </button>
+            <button
+              v-if="chartData.excessValues.length"
+              type="button"
+              class="chart-series-toggle"
+              :aria-pressed="excessVisible"
+              @click="excessVisible = !excessVisible"
+            >
+              <i :style="{ background: chartPalette.excess }"></i>超额
+            </button>
           </div>
         </div>
         <div class="chart-toolbar-secondary">
           <div class="chart-interaction-modes" role="group" aria-label="图表交互模式">
-            <button type="button" :aria-pressed="interactionMode === 'inspect'" @click="interactionMode = 'inspect'"><MousePointer2 :size="14" aria-hidden="true" />十字光标</button>
-            <button type="button" :aria-pressed="interactionMode === 'select'" @click="interactionMode = 'select'"><ScanLine :size="14" aria-hidden="true" />框选统计</button>
-            <button type="button" :aria-pressed="showIntervalEditor" @click="showIntervalEditor = !showIntervalEditor"><CalendarRange :size="14" aria-hidden="true" />日期范围</button>
-            <button type="button" :aria-expanded="showScenarios" @click="toggleScenarios"><CalendarRange :size="14" aria-hidden="true" />历史情景</button>
+            <button type="button" :aria-pressed="interactionMode === 'inspect'" @click="interactionMode = 'inspect'">
+              <MousePointer2 :size="14" aria-hidden="true" />十字光标
+            </button>
+            <button type="button" :aria-pressed="interactionMode === 'select'" @click="interactionMode = 'select'">
+              <ScanLine :size="14" aria-hidden="true" />框选统计
+            </button>
+            <button type="button" :aria-pressed="showIntervalEditor" @click="showIntervalEditor = !showIntervalEditor">
+              <CalendarRange :size="14" aria-hidden="true" />日期范围
+            </button>
+            <button type="button" :aria-expanded="showScenarios" @click="toggleScenarios">
+              <CalendarRange :size="14" aria-hidden="true" />历史情景
+            </button>
           </div>
           <div class="chart-view-tools" role="group" aria-label="净值图表视图">
-            <button class="toolbar-btn log-scale-toggle" type="button" :aria-pressed="isLogScale" title="切换普通/对数坐标" @click="toggleLogScale">{{ isLogScale ? '对数坐标' : '线性坐标' }}</button>
+            <button
+              class="toolbar-btn log-scale-toggle"
+              type="button"
+              :aria-pressed="isLogScale"
+              title="切换普通/对数坐标"
+              @click="toggleLogScale"
+            >
+              {{ isLogScale ? '对数坐标' : '线性坐标' }}
+            </button>
             <template v-if="showDataZoom">
-              <button class="chart-icon-btn" type="button" aria-label="缩小显示区间" title="放大" @click="zoomChart(1)"><ZoomIn :size="16" aria-hidden="true" /></button>
-              <button class="chart-icon-btn" type="button" aria-label="扩大显示区间" title="缩小" @click="zoomChart(-1)"><ZoomOut :size="16" aria-hidden="true" /></button>
-              <button class="chart-reset-view" type="button" aria-label="恢复全区间" :disabled="!isWorkbenchZoomed && !selectionBoxPayload" @click="applyRange('all', false)"><RotateCcw :size="14" aria-hidden="true" />重置视图</button>
+              <button class="chart-icon-btn" type="button" aria-label="缩小显示区间" title="放大" @click="zoomChart(1)">
+                <ZoomIn :size="16" aria-hidden="true" />
+              </button>
+              <button
+                class="chart-icon-btn"
+                type="button"
+                aria-label="扩大显示区间"
+                title="缩小"
+                @click="zoomChart(-1)"
+              >
+                <ZoomOut :size="16" aria-hidden="true" />
+              </button>
+              <button
+                class="chart-reset-view"
+                type="button"
+                aria-label="恢复全区间"
+                :disabled="!isWorkbenchZoomed && !selectionBoxPayload"
+                @click="applyRange('all', false)"
+              >
+                <RotateCcw :size="14" aria-hidden="true" />重置视图
+              </button>
             </template>
-            <button v-if="!isFullscreen" class="chart-icon-btn chart-fullscreen-btn" type="button" aria-label="全屏查看图表" title="全屏查看图表" @click="toggleFullscreen"><Maximize2 :size="16" aria-hidden="true" /></button>
+            <button
+              v-if="!isFullscreen"
+              class="chart-icon-btn chart-fullscreen-btn"
+              type="button"
+              aria-label="全屏查看图表"
+              title="全屏查看图表"
+              @click="toggleFullscreen"
+            >
+              <Maximize2 :size="16" aria-hidden="true" />
+            </button>
           </div>
         </div>
       </div>
-      <div v-else-if="hasChartData && (props.showControls || (props.variant === 'workbench' && props.showDataZoom))" class="net-value-chart-actions chart-overlay-actions chart-panel-actions" :class="{ 'is-fullscreen-toolbar': isFullscreen }">
+      <div
+        v-else-if="hasChartData && (props.showControls || (props.variant === 'workbench' && props.showDataZoom))"
+        class="net-value-chart-actions chart-overlay-actions chart-panel-actions"
+        :class="{ 'is-fullscreen-toolbar': isFullscreen }"
+      >
         <div v-if="props.showControls" class="detail-toolbar chart-control-row chart-range-row">
           <div class="range-chip-group" role="group" aria-label="净值显示区间">
             <slot name="range-controls">
-            <button class="toolbar-btn" type="button" :class="{ active: rangeValue === 10 }" :aria-pressed="rangeValue === 10" @click="applyRange(10)">近10日</button>
-            <button class="toolbar-btn" type="button" :class="{ active: rangeValue === 60 }" :aria-pressed="rangeValue === 60" @click="applyRange(60)">近60日</button>
-            <button class="toolbar-btn" type="button" :class="{ active: rangeValue === 'all' }" :aria-pressed="rangeValue === 'all'" @click="applyRange('all')">全区间</button>
+              <button
+                class="toolbar-btn"
+                type="button"
+                :class="{ active: rangeValue === 10 }"
+                :aria-pressed="rangeValue === 10"
+                @click="applyRange(10)"
+              >
+                近10日
+              </button>
+              <button
+                class="toolbar-btn"
+                type="button"
+                :class="{ active: rangeValue === 60 }"
+                :aria-pressed="rangeValue === 60"
+                @click="applyRange(60)"
+              >
+                近60日
+              </button>
+              <button
+                class="toolbar-btn"
+                type="button"
+                :class="{ active: rangeValue === 'all' }"
+                :aria-pressed="rangeValue === 'all'"
+                @click="applyRange('all')"
+              >
+                全区间
+              </button>
             </slot>
-            <button class="toolbar-btn log-scale-toggle" type="button" :class="{ active: isLogScale }" :aria-pressed="isLogScale" title="切换普通/对数坐标" @click="toggleLogScale">{{ isLogScale ? '对数' : '线性' }}</button>
+            <button
+              class="toolbar-btn log-scale-toggle"
+              type="button"
+              :class="{ active: isLogScale }"
+              :aria-pressed="isLogScale"
+              title="切换普通/对数坐标"
+              @click="toggleLogScale"
+            >
+              {{ isLogScale ? '对数' : '线性' }}
+            </button>
           </div>
         </div>
         <div v-if="props.showControls" class="detail-toolbar chart-control-row chart-focus-row">
@@ -1804,14 +2062,33 @@ function attachSelectionHandlers() {
             </button>
           </div>
           <div v-if="props.showDataZoom" class="chart-zoom-controls" role="group" aria-label="净值图表缩放">
-            <button class="chart-icon-btn" type="button" aria-label="缩小显示区间" title="缩小显示区间" @click="zoomChart(1)">
+            <button
+              class="chart-icon-btn"
+              type="button"
+              aria-label="缩小显示区间"
+              title="缩小显示区间"
+              @click="zoomChart(1)"
+            >
               <ZoomIn :size="16" aria-hidden="true" />
             </button>
-            <button class="chart-icon-btn" type="button" aria-label="扩大显示区间" title="扩大显示区间" @click="zoomChart(-1)">
+            <button
+              class="chart-icon-btn"
+              type="button"
+              aria-label="扩大显示区间"
+              title="扩大显示区间"
+              @click="zoomChart(-1)"
+            >
               <ZoomOut :size="16" aria-hidden="true" />
             </button>
           </div>
-          <button class="secondary-btn chart-selection-cancel" type="button" :disabled="!selectionBoxPayload" @click="clearSelection">取消框选</button>
+          <button
+            class="secondary-btn chart-selection-cancel"
+            type="button"
+            :disabled="!selectionBoxPayload"
+            @click="clearSelection"
+          >
+            取消框选
+          </button>
           <button
             v-if="props.showControls && !isFullscreen"
             class="chart-icon-btn chart-fullscreen-btn"
@@ -1850,25 +2127,80 @@ function attachSelectionHandlers() {
     </Teleport>
 
     <Teleport :to="chartWrapRef || 'body'" :disabled="!isFullscreen">
-      <HistoricalScenarioPanel v-if="presentation === 'editorial' && showScenarios && hasChartData" :class="{ 'is-fullscreen-scenarios': isFullscreen }" :dates="chartData.dates" @select="selectScenario" @close="showScenarios = false" />
-      <ChartIntervalPanel v-if="presentation === 'editorial' && showIntervalEditor && hasChartData"
+      <HistoricalScenarioPanel
+        v-if="presentation === 'editorial' && showScenarios && hasChartData"
+        :class="{ 'is-fullscreen-scenarios': isFullscreen }"
+        :dates="chartData.dates"
+        @select="selectScenario"
+        @close="showScenarios = false"
+      />
+      <ChartIntervalPanel
+        v-if="presentation === 'editorial' && showIntervalEditor && hasChartData"
         :class="{ 'is-fullscreen-analysis': isFullscreen }"
-        :dates="chartData.dates" :values="chartData.values" :range="analysisRange" :status="analysisStatus"
-        @select="selectAnalysisRange" @current="analyzeVisibleRange" @recent="analyzeRecentRange"
-        @zoom="zoomToAnalysisRange" @clear="clearSelection" @close="showIntervalEditor = false" />
+        :dates="chartData.dates"
+        :values="chartData.values"
+        :range="analysisRange"
+        :status="analysisStatus"
+        @select="selectAnalysisRange"
+        @current="analyzeVisibleRange"
+        @recent="analyzeRecentRange"
+        @zoom="zoomToAnalysisRange"
+        @clear="clearSelection"
+        @close="showIntervalEditor = false"
+      />
     </Teleport>
 
-    <div v-if="presentation === 'editorial' && inspectedPoint" class="chart-point-inspector" :class="{ 'is-pinned': isFocusPinned }">
-      <div class="chart-inspector-date"><span>{{ isFocusPinned ? '已固定日期' : hoveredIndex !== null ? '悬停预览' : '当前日期' }}</span><strong>{{ inspectedPoint.date }}</strong></div>
-      <div><span>策略净值</span><strong>{{ inspectedPoint.value }}</strong></div>
-      <div v-if="benchmarkVisible && chartData.benchmarkValues.length"><span>基准净值</span><strong>{{ inspectedPoint.benchmark }}</strong></div>
-      <div v-if="excessVisible && chartData.excessValues.length"><span>超额净值</span><strong>{{ inspectedPoint.excess }}</strong></div>
-      <div><span>当日回撤</span><strong class="metric-negative">{{ inspectedPoint.drawdown == null ? '—' : formatSummaryDrawdown(inspectedPoint.drawdown) }}</strong></div>
+    <div
+      v-if="presentation === 'editorial' && inspectedPoint"
+      class="chart-point-inspector"
+      :class="{ 'is-pinned': isFocusPinned }"
+    >
+      <div class="chart-inspector-date">
+        <span>{{ isFocusPinned ? '已固定日期' : hoveredIndex !== null ? '悬停预览' : '当前日期' }}</span
+        ><strong>{{ inspectedPoint.date }}</strong>
+      </div>
+      <div>
+        <span>策略净值</span><strong>{{ inspectedPoint.value }}</strong>
+      </div>
+      <div v-if="benchmarkVisible && chartData.benchmarkValues.length">
+        <span>基准净值</span><strong>{{ inspectedPoint.benchmark }}</strong>
+      </div>
+      <div v-if="excessVisible && chartData.excessValues.length">
+        <span>超额净值</span><strong>{{ inspectedPoint.excess }}</strong>
+      </div>
+      <div>
+        <span>当日回撤</span
+        ><strong class="metric-negative">{{
+          inspectedPoint.drawdown == null ? '—' : formatSummaryDrawdown(inspectedPoint.drawdown)
+        }}</strong>
+      </div>
       <div class="chart-inspector-navigation" role="group" aria-label="净值点导航">
-        <button class="chart-icon-btn" type="button" aria-label="上一个净值点" title="上一个交易日" :disabled="!focusedPoint || focusedPoint.index <= 0" @click="moveFocus(-1)"><ChevronLeft :size="15" aria-hidden="true" /></button>
-        <button type="button" aria-label="定位到最新净值" title="定位到最新净值" @click="focusLatest"><LocateFixed :size="14" aria-hidden="true" />最新</button>
-        <button class="chart-icon-btn" type="button" aria-label="下一个净值点" title="下一个交易日" :disabled="!focusedPoint || focusedPoint.index >= chartData.dates.length - 1" @click="moveFocus(1)"><ChevronRight :size="15" aria-hidden="true" /></button>
-        <button v-if="isFocusPinned" class="chart-unpin" type="button" aria-label="解除日期固定" @click="releaseFocus"><Pin :size="13" aria-hidden="true" />解除固定</button>
+        <button
+          class="chart-icon-btn"
+          type="button"
+          aria-label="上一个净值点"
+          title="上一个交易日"
+          :disabled="!focusedPoint || focusedPoint.index <= 0"
+          @click="moveFocus(-1)"
+        >
+          <ChevronLeft :size="15" aria-hidden="true" />
+        </button>
+        <button type="button" aria-label="定位到最新净值" title="定位到最新净值" @click="focusLatest">
+          <LocateFixed :size="14" aria-hidden="true" />最新
+        </button>
+        <button
+          class="chart-icon-btn"
+          type="button"
+          aria-label="下一个净值点"
+          title="下一个交易日"
+          :disabled="!focusedPoint || focusedPoint.index >= chartData.dates.length - 1"
+          @click="moveFocus(1)"
+        >
+          <ChevronRight :size="15" aria-hidden="true" />
+        </button>
+        <button v-if="isFocusPinned" class="chart-unpin" type="button" aria-label="解除日期固定" @click="releaseFocus">
+          <Pin :size="13" aria-hidden="true" />解除固定
+        </button>
       </div>
     </div>
 
@@ -1877,7 +2209,10 @@ function attachSelectionHandlers() {
       v-else
       ref="chartWrapRef"
       class="detail-chart-wrap"
-      :class="{ 'is-chart-fullscreen': isFullscreen, 'is-selecting-range': presentation === 'editorial' && interactionMode === 'select' }"
+      :class="{
+        'is-chart-fullscreen': isFullscreen,
+        'is-selecting-range': presentation === 'editorial' && interactionMode === 'select',
+      }"
     >
       <button
         v-if="isFullscreen"
@@ -1911,16 +2246,48 @@ function attachSelectionHandlers() {
         :style="{ top: crosshairStyle.top }"
         aria-hidden="true"
       ></div>
-      <div v-if="isBandVisible && presentation !== 'editorial'" class="detail-selection-band" :style="selectionBandStyle"></div>
-      <div v-if="presentation === 'editorial'" class="interval-range-surface" :style="intervalSurfaceStyle" :data-mode="interactionMode"
-        role="group" aria-label="净值图交互区：拖动框选统计，单击定位日期" tabindex="0" aria-keyshortcuts="ArrowLeft ArrowRight Home End + - Escape"
-        @pointerdown.stop="startIntervalPointer" @pointermove.stop="moveIntervalPointer" @pointerup.stop="finishIntervalPointer"
-        @pointerleave="leaveIntervalPointer" @pointercancel="cancelIntervalPointer" @lostpointercapture="cancelIntervalPointer"
-        @wheel="handlePlotWheel" @keydown="handleChartKeydown" @contextmenu.prevent="clearSelection" @dblclick="applyRange('all', false)">
-        <div v-if="intervalBandStyle" class="interval-range-band" :class="{ 'is-preview': intervalPreview }" :style="intervalBandStyle"></div>
-        <span v-if="pendingIntervalStart != null || (interactionMode === 'select' && !analysisRange && !intervalPreview)" class="interval-range-instruction">{{ pendingIntervalStart == null ? '拖动框选，或点击两个端点' : '起点已选，点击终点完成统计' }}</span>
+      <div
+        v-if="isBandVisible && presentation !== 'editorial'"
+        class="detail-selection-band"
+        :style="selectionBandStyle"
+      ></div>
+      <div
+        v-if="presentation === 'editorial'"
+        class="interval-range-surface"
+        :style="intervalSurfaceStyle"
+        :data-mode="interactionMode"
+        role="group"
+        aria-label="净值图交互区：拖动框选统计，单击定位日期"
+        tabindex="0"
+        aria-keyshortcuts="ArrowLeft ArrowRight Home End + - Escape"
+        @pointerdown.stop="startIntervalPointer"
+        @pointermove.stop="moveIntervalPointer"
+        @pointerup.stop="finishIntervalPointer"
+        @pointerleave="leaveIntervalPointer"
+        @pointercancel="cancelIntervalPointer"
+        @lostpointercapture="cancelIntervalPointer"
+        @wheel="handlePlotWheel"
+        @keydown="handleChartKeydown"
+        @contextmenu.prevent="clearSelection"
+        @dblclick="applyRange('all', false)"
+      >
+        <div
+          v-if="intervalBandStyle"
+          class="interval-range-band"
+          :class="{ 'is-preview': intervalPreview }"
+          :style="intervalBandStyle"
+        ></div>
+        <span
+          v-if="pendingIntervalStart != null || (interactionMode === 'select' && !analysisRange && !intervalPreview)"
+          class="interval-range-instruction"
+          >{{ pendingIntervalStart == null ? '拖动框选，或点击两个端点' : '起点已选，点击终点完成统计' }}</span
+        >
       </div>
-      <div v-if="presentation !== 'editorial' && isSelectionBoxVisible && selectionBoxPayload" class="detail-selection-box" :style="selectionBoxStyle">
+      <div
+        v-if="presentation !== 'editorial' && isSelectionBoxVisible && selectionBoxPayload"
+        class="detail-selection-box"
+        :style="selectionBoxStyle"
+      >
         <p class="detail-selection-title">框选区间</p>
         <div class="detail-selection-row">
           <span>时间区间</span>
@@ -1941,15 +2308,30 @@ function attachSelectionHandlers() {
       </div>
     </div>
     <Teleport :to="chartWrapRef || 'body'" :disabled="!isFullscreen && statsDocked">
-      <ChartSelectionStats v-if="presentation === 'editorial' && selectionStats && !showIntervalEditor"
-        class="plot-selection-stats" :class="{ 'is-docked': statsDocked, 'is-fullscreen-docked': isFullscreen && statsDocked }"
-        :style="selectionStatsStyle" :stats="selectionStats" :preview="Boolean(intervalPreview)" :can-zoom="showDataZoom"
-        @clear="clearSelection" @zoom="zoomToAnalysisRange" />
+      <ChartSelectionStats
+        v-if="presentation === 'editorial' && selectionStats && !showIntervalEditor"
+        class="plot-selection-stats"
+        :class="{ 'is-docked': statsDocked, 'is-fullscreen-docked': isFullscreen && statsDocked }"
+        :style="selectionStatsStyle"
+        :stats="selectionStats"
+        :preview="Boolean(intervalPreview)"
+        :can-zoom="showDataZoom"
+        @clear="clearSelection"
+        @zoom="zoomToAnalysisRange"
+      />
     </Teleport>
     <Teleport :to="chartWrapRef || 'body'" :disabled="!isFullscreen">
-    <div v-if="presentation === 'editorial' && hasChartData" class="chart-interaction-footer" :class="{ 'is-fullscreen-summary': isFullscreen }">
-      <p class="chart-interaction-hint" aria-live="polite"><MousePointer2 :size="13" aria-hidden="true" /><span>{{ analysisStatus || '左键拖动框选统计，单击定位；右键 / Esc 清除，Ctrl + 滚轮缩放，双击复位。' }}</span></p>
-    </div>
+      <div
+        v-if="presentation === 'editorial' && hasChartData"
+        class="chart-interaction-footer"
+        :class="{ 'is-fullscreen-summary': isFullscreen }"
+      >
+        <p class="chart-interaction-hint" aria-live="polite">
+          <MousePointer2 :size="13" aria-hidden="true" /><span>{{
+            analysisStatus || '左键拖动框选统计，单击定位；右键 / Esc 清除，Ctrl + 滚轮缩放，双击复位。'
+          }}</span>
+        </p>
+      </div>
     </Teleport>
   </section>
 </template>

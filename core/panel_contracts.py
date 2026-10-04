@@ -1,4 +1,5 @@
 """Array contracts exchanged by panel-native strategy and selection stages."""
+
 from __future__ import annotations
 
 from bisect import bisect_left
@@ -78,23 +79,11 @@ class SelectionBatch:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "buy_rows", _freeze_array(self.buy_rows, dtype=np.dtype(np.int64)))
-        object.__setattr__(
-            self,
-            "candidate_rows",
-            _freeze_array(self.candidate_rows, dtype=np.dtype(np.int64)),
-        )
-        object.__setattr__(
-            self,
-            "selected_rows",
-            _freeze_array(self.selected_rows, dtype=np.dtype(np.int64)),
-        )
+        object.__setattr__(self, "candidate_rows", _freeze_array(self.candidate_rows, dtype=np.dtype(np.int64)))
+        object.__setattr__(self, "selected_rows", _freeze_array(self.selected_rows, dtype=np.dtype(np.int64)))
         object.__setattr__(self, "final_buy", _freeze_array(self.final_buy, dtype=np.dtype(bool)))
         object.__setattr__(self, "final_sell", _freeze_array(self.final_sell, dtype=np.dtype(bool)))
-        object.__setattr__(
-            self,
-            "diagnostics",
-            MappingProxyType(dict(self.diagnostics)),
-        )
+        object.__setattr__(self, "diagnostics", MappingProxyType(dict(self.diagnostics)))
 
 
 class PanelView:
@@ -102,12 +91,7 @@ class PanelView:
 
     __slots__ = ("_panel", "_store", "_rows", "_row_slice")
 
-    def __init__(
-        self,
-        panel: Any,
-        store: Any,
-        rows: Iterable[int] | np.ndarray | None = None,
-    ) -> None:
+    def __init__(self, panel: Any, store: Any, rows: Iterable[int] | np.ndarray | None = None) -> None:
         self._panel = panel
         self._store = store
         if rows is None:
@@ -117,19 +101,13 @@ class PanelView:
         positions = np.asarray(rows, dtype=np.int64)
         if positions.ndim != 1:
             raise DataValidationError("panel view rows must be one-dimensional")
-        if len(positions) and (
-            positions.min() < 0 or positions.max() >= panel.row_count
-        ):
+        if len(positions) and (positions.min() < 0 or positions.max() >= panel.row_count):
             raise DataValidationError("panel view rows are out of bounds")
         positions = np.ascontiguousarray(positions)
         positions.setflags(write=False)
         self._rows = positions
         contiguous = len(positions) <= 1 or bool(np.all(np.diff(positions) == 1))
-        self._row_slice = (
-            slice(int(positions[0]), int(positions[-1]) + 1)
-            if contiguous and len(positions)
-            else None
-        )
+        self._row_slice = slice(int(positions[0]), int(positions[-1]) + 1) if contiguous and len(positions) else None
 
     @property
     def row_positions(self) -> np.ndarray:
@@ -191,18 +169,13 @@ class PanelView:
             raise IndexError(f"stock_id out of range: {stock_id}")
         expected = np.arange(positions[0], positions[-1] + 1, dtype=np.int64)
         if not np.array_equal(positions, expected):
-            raise DataValidationError(
-                "subset PanelView stock_slice requires contiguous stock rows"
-            )
+            raise DataValidationError("subset PanelView stock_slice requires contiguous stock rows")
         return slice(int(positions[0]), int(positions[-1]) + 1)
 
     def date_rows(self, date_id: int) -> np.ndarray:
         if self._rows is None:
             return self._panel.index.date_rows(date_id)
-        positions = np.flatnonzero(self.date_id_by_row == int(date_id)).astype(
-            np.int64,
-            copy=False,
-        )
+        positions = np.flatnonzero(self.date_id_by_row == int(date_id)).astype(np.int64, copy=False)
         if not len(positions):
             raise IndexError(f"date_id out of range: {date_id}")
         return positions
@@ -240,11 +213,7 @@ class QuoteStore:
         return position
 
     def stock_slice(self, stock_code_or_id: str | int) -> slice:
-        stock_id = (
-            self.stock_id(stock_code_or_id)
-            if isinstance(stock_code_or_id, str)
-            else int(stock_code_or_id)
-        )
+        stock_id = self.stock_id(stock_code_or_id) if isinstance(stock_code_or_id, str) else int(stock_code_or_id)
         return self.index.stock_slice(stock_id)
 
     def position(self, stock_code: str, trade_date: object) -> int:
@@ -257,10 +226,7 @@ class QuoteStore:
         return int(stock_slice.start or 0) + local
 
     def next_rows(self, rows: Iterable[int]) -> np.ndarray:
-        positions = np.asarray(
-            list(rows) if not isinstance(rows, np.ndarray) else rows,
-            dtype=np.int64,
-        )
+        positions = np.asarray(list(rows) if not isinstance(rows, np.ndarray) else rows, dtype=np.int64)
         if positions.ndim != 1:
             raise DataValidationError("quote row positions must be one-dimensional")
         if len(positions) and (positions.min() < 0 or positions.max() >= self.index.row_count):
@@ -268,24 +234,16 @@ class QuoteStore:
         return self.index.next_row_by_row[positions]
 
     def to_frame(
-        self,
-        rows: np.ndarray | Iterable[int] | None = None,
-        *,
-        columns: Iterable[str] | None = None,
+        self, rows: np.ndarray | Iterable[int] | None = None, *, columns: Iterable[str] | None = None
     ) -> pd.DataFrame:
         positions = (
             np.arange(self.index.row_count, dtype=np.int64)
             if rows is None
-            else np.asarray(
-                list(rows) if not isinstance(rows, np.ndarray) else rows,
-                dtype=np.int64,
-            )
+            else np.asarray(list(rows) if not isinstance(rows, np.ndarray) else rows, dtype=np.int64)
         )
         if positions.ndim != 1:
             raise DataValidationError("quote row positions must be one-dimensional")
-        if len(positions) and (
-            positions.min() < 0 or positions.max() >= self.index.row_count
-        ):
+        if len(positions) and (positions.min() < 0 or positions.max() >= self.index.row_count):
             raise DataValidationError("quote row position is out of bounds")
         names = list(columns) if columns is not None else list(self.columns)
         missing = sorted(set(names) - set(self.columns), key=str.casefold)
@@ -294,11 +252,4 @@ class QuoteStore:
         return pd.DataFrame({name: self.columns[name][positions] for name in names})
 
 
-__all__ = [
-    "DecisionBatch",
-    "FeatureBatch",
-    "PanelView",
-    "QuoteStore",
-    "SelectionBatch",
-    "SignalBatch",
-]
+__all__ = ["DecisionBatch", "FeatureBatch", "PanelView", "QuoteStore", "SelectionBatch", "SignalBatch"]

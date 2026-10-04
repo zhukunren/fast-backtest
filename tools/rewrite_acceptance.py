@@ -1,10 +1,11 @@
 """Capture and compare paired reports for the destructive runtime rewrite."""
+
 from __future__ import annotations
 
 import argparse
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 from typing import Any, Mapping
 
 if __package__ in {None, ""}:
@@ -41,24 +42,38 @@ def _load_report(path: Path) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError(f"acceptance report must be an object: {path}")
     if payload.get("schema_version") != REPORT_SCHEMA_VERSION:
-        raise ValueError(
-            f"acceptance report schema must be {REPORT_SCHEMA_VERSION}: {path}"
-        )
+        raise ValueError(f"acceptance report schema must be {REPORT_SCHEMA_VERSION}: {path}")
     return payload
 
 
 def _write_json(path: Path, payload: Mapping[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True),
-        encoding="utf-8",
-    )
+    path.write_text(json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True), encoding="utf-8")
+
+
+def _print_architecture_decision(result: Mapping[str, Any]) -> None:
+    decision = result.get("architecture_decision", {})
+    print(f"[ARCHITECTURE {decision.get('status', 'DEFER')}] {decision.get('reason', 'evidence_missing')}")
+    for item in decision.get("investigation_priorities", ())[:5]:
+        print(
+            f"[STAGE] {item['owner']} {item['case']} {item['stage']} "
+            f"{item['baseline_median_sec']:.6f} -> {item['candidate_median_sec']:.6f}s "
+            f"delta={item['median_delta_sec']:+.6f}s"
+        )
+
+
+def _comparison_exit_code(result: Mapping[str, Any], *, require_architecture_evidence: bool) -> int:
+    if result["status"] == "FAIL":
+        return 1
+    if result["status"] == "INCONCLUSIVE" or (
+        require_architecture_evidence and result.get("architecture_decision", {}).get("status") != "ACCEPT"
+    ):
+        return 2
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        description="Compare exact financial digests and paired rewrite wall/RSS reports."
-    )
+    parser = argparse.ArgumentParser(description="Compare exact financial digests and paired rewrite wall/RSS reports.")
     parser.add_argument("--baseline", type=Path, default=None)
     parser.add_argument("--candidate", type=Path, default=None)
     parser.add_argument("--web-protocol", type=Path, default=None)
@@ -68,9 +83,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--cases", nargs="+", choices=WEB_CASES, default=None)
     parser.add_argument("--financial-only", action="store_true")
     parser.add_argument(
-        "--capture-offline",
-        action="store_true",
-        help="Capture the fixed token-free offline workload into --json-out.",
+        "--capture-offline", action="store_true", help="Capture the fixed token-free offline workload into --json-out."
     )
     parser.add_argument(
         "--capture-owners",
@@ -82,6 +95,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--end", default="20250331")
     parser.add_argument("--paired-runs", type=int, default=15)
     parser.add_argument("--all-owners", action="store_true")
+    parser.add_argument(
+        "--require-architecture-evidence",
+        action="store_true",
+        help="Return 2 unless overall acceptance and complete paired stage evidence allow ACCEPT.",
+    )
     parser.add_argument("--json-out", type=Path, default=None)
     args = parser.parse_args(argv)
 
@@ -104,29 +122,28 @@ def main(argv: list[str] | None = None) -> int:
             comparison = report.get("comparison", {})
             print(
                 f"[{report['status']}] web27 rewrite_acceptance "
-                f"owners={len(report.get('selected_owner_ids', ())) } "
-                f"cases={','.join(report.get('cases', ())) }"
+                f"owners={len(report.get('selected_owner_ids', ()))} "
+                f"cases={','.join(report.get('cases', ()))}"
             )
             for finding in comparison.get("findings", ()) if isinstance(comparison, Mapping) else ():
                 print(json.dumps(finding, ensure_ascii=True, sort_keys=True))
-            return 0 if report["status"] == "PASS" else (2 if report["status"] == "INCONCLUSIVE" else 1)
+            _print_architecture_decision(comparison)
+            return _comparison_exit_code(comparison, require_architecture_evidence=args.require_architecture_evidence)
         if args.capture_offline:
+            if args.require_architecture_evidence:
+                parser.error("--require-architecture-evidence requires comparison or --web-protocol")
             if args.json_out is None:
                 parser.error("--capture-offline requires --json-out")
             report = capture_offline_report(args.json_out, paired_runs=int(args.paired_runs))
-            print(
-                f"[CAPTURED] rewrite_acceptance paired_runs={args.paired_runs} "
-                f"output={args.json_out}"
-            )
+            print(f"[CAPTURED] rewrite_acceptance paired_runs={args.paired_runs} output={args.json_out}")
             return 0 if report.get("status") == "captured" else 1
         if args.capture_owners:
+            if args.require_architecture_evidence:
+                parser.error("--require-architecture-evidence requires comparison or --web-protocol")
             if args.json_out is None:
                 parser.error("--capture-owners requires --json-out")
             report = capture_owner_report(
-                args.json_out,
-                include_web=not bool(args.no_web),
-                start=str(args.start),
-                end=str(args.end),
+                args.json_out, include_web=not bool(args.no_web), start=str(args.start), end=str(args.end)
             )
             print(f"[CAPTURED] rewrite_acceptance owners output={args.json_out}")
             return 0 if report.get("status") == "captured" else 1
@@ -149,7 +166,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     for finding in result["findings"]:
         print(json.dumps(finding, ensure_ascii=True, sort_keys=True))
-    return 0 if result["status"] == "PASS" else (2 if result["status"] == "INCONCLUSIVE" else 1)
+    _print_architecture_decision(result)
+    return _comparison_exit_code(result, require_architecture_evidence=args.require_architecture_evidence)
 
 
 if __name__ == "__main__":

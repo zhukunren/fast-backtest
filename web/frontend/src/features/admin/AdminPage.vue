@@ -49,9 +49,9 @@ const taskResults = computed(() => maintenance.value.results ?? [])
 const taskPercent = computed(() => {
   const total = Number(maintenance.value.total || 0)
   const completed = Number(maintenance.value.completed || 0)
-  return total ? Math.min(100, Math.max(0, completed / total * 100)) : 0
+  return total ? Math.min(100, Math.max(0, (completed / total) * 100)) : 0
 })
-const taskTitle = computed(() => maintenance.value.task_kind === 'version_update' ? '版本更新' : '数据更新')
+const taskTitle = computed(() => (maintenance.value.task_kind === 'version_update' ? '版本更新' : '数据更新'))
 const taskStatusText = computed(() => {
   if (maintenance.value.running) {
     const completed = Number(maintenance.value.completed || 0)
@@ -62,7 +62,7 @@ const taskStatusText = computed(() => {
       .join(' · ')
   }
   if (!taskResults.value.length) return '空闲'
-  const failed = taskResults.value.filter(result => result.status === 'failed').length
+  const failed = taskResults.value.filter((result) => result.status === 'failed').length
   return failed ? `完成，${failed} 项失败` : '已完成'
 })
 const repositoryStateLabel = computed(() => {
@@ -82,12 +82,10 @@ const repositoryStateClass = computed(() => {
 const canStartDataUpdate = computed(() => {
   return !maintenance.value.running && !submitting.value
 })
-const canStartVersionUpdate = computed(() => Boolean(
-  repository.value?.can_update
-  && !maintenance.value.running
-  && !submitting.value,
-))
-const restartRequired = computed(() => taskResults.value.some(result => result.restart_required))
+const canStartVersionUpdate = computed(() =>
+  Boolean(repository.value?.can_update && !maintenance.value.running && !submitting.value),
+)
+const restartRequired = computed(() => taskResults.value.some((result) => result.restart_required))
 
 function formatDuration(value?: number): string {
   const seconds = Number(value || 0)
@@ -167,7 +165,7 @@ async function syncTaskStatus() {
       ensurePolling()
     } else if (wasRunning) {
       stopPolling()
-      actionMessage.value = taskResults.value.some(result => result.status === 'failed')
+      actionMessage.value = taskResults.value.some((result) => result.status === 'failed')
         ? `${taskTitle.value}完成，但存在失败项。`
         : `${taskTitle.value}已完成。`
       await loadStatus()
@@ -196,10 +194,13 @@ async function submitDataUpdate() {
   pageError.value = ''
   actionMessage.value = ''
   try {
-    const response = await startDataUpdate({
-      dry_run: dryRun.value,
-      max_workers: Number(maxWorkers.value),
-    }, adminToken.value)
+    const response = await startDataUpdate(
+      {
+        dry_run: dryRun.value,
+        max_workers: Number(maxWorkers.value),
+      },
+      adminToken.value,
+    )
     maintenance.value = response.progress || { running: true, task_kind: 'data_update' }
     actionMessage.value = '数据更新任务已提交。'
     ensurePolling()
@@ -250,7 +251,10 @@ function resultLabel(result: MaintenanceTaskResult): string {
 }
 
 function resultOutput(result: MaintenanceTaskResult): string {
-  return [result.stdout_tail, result.stderr_tail].map(value => String(value || '').trim()).filter(Boolean).join('\n')
+  return [result.stdout_tail, result.stderr_tail]
+    .map((value) => String(value || '').trim())
+    .filter(Boolean)
+    .join('\n')
 }
 
 function handleKeydown(event: KeyboardEvent) {
@@ -343,7 +347,10 @@ onBeforeUnmount(() => {
               <Database :size="19" aria-hidden="true" />
               <h2 id="data-update-title">更新数据</h2>
             </div>
-            <span class="maintenance-badge" :class="maintenance.running && maintenance.task_kind === 'data_update' ? 'is-update' : 'is-ready'">
+            <span
+              class="maintenance-badge"
+              :class="maintenance.running && maintenance.task_kind === 'data_update' ? 'is-update' : 'is-ready'"
+            >
               {{ maintenance.running && maintenance.task_kind === 'data_update' ? '运行中' : '可用' }}
             </span>
           </header>
@@ -381,12 +388,30 @@ onBeforeUnmount(() => {
 
           <div class="repository-details">
             <dl>
-              <div><dt>当前分支</dt><dd>{{ repository?.branch || '-' }}</dd></div>
-              <div><dt>当前提交</dt><dd class="is-mono">{{ shortRevision(repository?.revision) }}</dd></div>
-              <div><dt>更新目标</dt><dd>{{ repository?.target_ref || '-' }}</dd></div>
-              <div><dt>远端提交</dt><dd class="is-mono">{{ shortRevision(repository?.target_revision) }}</dd></div>
-              <div><dt>领先 / 落后</dt><dd>{{ repository?.ahead ?? '-' }} / {{ repository?.behind ?? '-' }}</dd></div>
-              <div><dt>工作区</dt><dd>{{ repository?.dirty ? `${repository.dirty_count || 0} 项改动` : '干净' }}</dd></div>
+              <div>
+                <dt>当前分支</dt>
+                <dd>{{ repository?.branch || '-' }}</dd>
+              </div>
+              <div>
+                <dt>当前提交</dt>
+                <dd class="is-mono">{{ shortRevision(repository?.revision) }}</dd>
+              </div>
+              <div>
+                <dt>更新目标</dt>
+                <dd>{{ repository?.target_ref || '-' }}</dd>
+              </div>
+              <div>
+                <dt>远端提交</dt>
+                <dd class="is-mono">{{ shortRevision(repository?.target_revision) }}</dd>
+              </div>
+              <div>
+                <dt>领先 / 落后</dt>
+                <dd>{{ repository?.ahead ?? '-' }} / {{ repository?.behind ?? '-' }}</dd>
+              </div>
+              <div>
+                <dt>工作区</dt>
+                <dd>{{ repository?.dirty ? `${repository.dirty_count || 0} 项改动` : '干净' }}</dd>
+              </div>
             </dl>
 
             <div class="repository-guard">
@@ -397,7 +422,12 @@ onBeforeUnmount(() => {
 
           <footer class="maintenance-panel-actions version-actions">
             <span>{{ repository?.update_available ? '检测到新提交' : '执行时将重新检查远端' }}</span>
-            <button class="maintenance-button is-primary" type="button" :disabled="!canStartVersionUpdate" @click="openVersionDialog">
+            <button
+              class="maintenance-button is-primary"
+              type="button"
+              :disabled="!canStartVersionUpdate"
+              @click="openVersionDialog"
+            >
               <Download :size="15" aria-hidden="true" />
               检查并更新
             </button>
@@ -412,7 +442,11 @@ onBeforeUnmount(() => {
         @error="showChildError"
       />
 
-      <section v-if="maintenance.running || taskResults.length" class="maintenance-results" aria-labelledby="maintenance-results-title">
+      <section
+        v-if="maintenance.running || taskResults.length"
+        class="maintenance-results"
+        aria-labelledby="maintenance-results-title"
+      >
         <header>
           <div>
             <ServerCog :size="19" aria-hidden="true" />
@@ -420,7 +454,15 @@ onBeforeUnmount(() => {
           </div>
           <span>{{ taskStatusText }}</span>
         </header>
-        <div v-if="maintenance.running" class="maintenance-progress" role="progressbar" aria-label="维护任务进度" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="Math.round(taskPercent)">
+        <div
+          v-if="maintenance.running"
+          class="maintenance-progress"
+          role="progressbar"
+          aria-label="维护任务进度"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          :aria-valuenow="Math.round(taskPercent)"
+        >
           <span :style="{ width: `${taskPercent}%` }"></span>
         </div>
         <div class="maintenance-result-list">
@@ -452,12 +494,30 @@ onBeforeUnmount(() => {
             </button>
           </header>
           <dl>
-            <div><dt>当前</dt><dd class="is-mono">{{ shortRevision(repository?.revision) }}</dd></div>
-            <div><dt>目标</dt><dd>{{ repository?.target_ref || '-' }}</dd></div>
+            <div>
+              <dt>当前</dt>
+              <dd class="is-mono">{{ shortRevision(repository?.revision) }}</dd>
+            </div>
+            <div>
+              <dt>目标</dt>
+              <dd>{{ repository?.target_ref || '-' }}</dd>
+            </div>
           </dl>
           <footer>
-            <button class="maintenance-button is-secondary" type="button" :disabled="submitting" @click="closeVersionDialog">取消</button>
-            <button class="maintenance-button is-primary" type="button" :disabled="submitting" @click="confirmVersionUpdate">
+            <button
+              class="maintenance-button is-secondary"
+              type="button"
+              :disabled="submitting"
+              @click="closeVersionDialog"
+            >
+              取消
+            </button>
+            <button
+              class="maintenance-button is-primary"
+              type="button"
+              :disabled="submitting"
+              @click="confirmVersionUpdate"
+            >
               <Download :size="15" aria-hidden="true" />
               {{ submitting ? '提交中' : '确认更新' }}
             </button>
@@ -523,7 +583,45 @@ onBeforeUnmount(() => {
   background: rgba(255, 255, 255, 0.68);
 }
 
-.maintenance-workflow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;border:1px solid var(--line);border-radius:6px;background:var(--line);overflow:hidden}.maintenance-workflow>div{display:grid;grid-template-columns:auto 1fr;column-gap:9px;align-items:center;padding:12px 15px;background:var(--surface)}.maintenance-workflow>div>span{grid-row:1/3;color:var(--ink-faint);font:600 11px var(--ui-font-mono)}.maintenance-workflow strong{font-size:12px;color:var(--ink)}.maintenance-workflow small{grid-column:2;color:var(--ink-soft);font-size:10px;line-height:1.5}.maintenance-workflow>div.is-current{background:var(--accent-soft)}.maintenance-workflow>div.is-current>span,.maintenance-workflow>div.is-current strong{color:var(--accent)}
+.maintenance-workflow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--line);
+  overflow: hidden;
+}
+.maintenance-workflow > div {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 9px;
+  align-items: center;
+  padding: 12px 15px;
+  background: var(--surface);
+}
+.maintenance-workflow > div > span {
+  grid-row: 1/3;
+  color: var(--ink-faint);
+  font: 600 11px var(--ui-font-mono);
+}
+.maintenance-workflow strong {
+  font-size: 12px;
+  color: var(--ink);
+}
+.maintenance-workflow small {
+  grid-column: 2;
+  color: var(--ink-soft);
+  font-size: 10px;
+  line-height: 1.5;
+}
+.maintenance-workflow > div.is-current {
+  background: var(--accent-soft);
+}
+.maintenance-workflow > div.is-current > span,
+.maintenance-workflow > div.is-current strong {
+  color: var(--accent);
+}
 
 .maintenance-summary > div {
   min-width: 0;
@@ -828,7 +926,7 @@ onBeforeUnmount(() => {
 }
 
 .is-mono {
-  font-family: Consolas, "Cascadia Mono", monospace;
+  font-family: Consolas, 'Cascadia Mono', monospace;
 }
 
 .maintenance-feedback {
@@ -892,7 +990,10 @@ onBeforeUnmount(() => {
   background: #151922;
   color: #e5e9f0;
   padding: 10px 12px;
-  font: 12px/1.55 Consolas, "Cascadia Mono", monospace;
+  font:
+    12px/1.55 Consolas,
+    'Cascadia Mono',
+    monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -1007,6 +1108,11 @@ onBeforeUnmount(() => {
     flex-direction: column;
   }
 
-  .maintenance-workflow{grid-template-columns:1fr}.maintenance-workflow>div+div{border-top:1px solid var(--line)}
+  .maintenance-workflow {
+    grid-template-columns: 1fr;
+  }
+  .maintenance-workflow > div + div {
+    border-top: 1px solid var(--line);
+  }
 }
 </style>

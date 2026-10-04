@@ -8,9 +8,8 @@ import pytest
 
 from backtest.context import create_backtest_context
 from backtest.engine_batch import run_backtest_all_stocks
-from core.caching.plan_cache import (
-    ExecutionCache,
-)
+from config import apply_config_overrides, get_config
+from core.caching.plan_cache import ExecutionCache
 from core.caching.plan_cache_keys import (
     CachedSignalBatch,
     FeatureCacheKey,
@@ -23,13 +22,11 @@ from core.caching.plan_cache_keys import (
     _node_value_bytes,
     _require_identity_mapping,
 )
-from config import apply_config_overrides, get_config
 from core.execution_policy import get_execution_policy
+from core.panel_contracts import FeatureBatch, SignalBatch
 from strategies.api import load_strategy_descriptor
 from strategies.base import BaseStrategy
-from core.panel_contracts import FeatureBatch, SignalBatch
 from tools.rewrite_acceptance import compare_reports, financial_digest_from_result
-
 
 pytestmark = pytest.mark.unit
 
@@ -40,10 +37,7 @@ class _StageCacheStrategy(BaseStrategy):
 
     def compute_signals(self, panel):
         feature = panel.column("feature")
-        return SignalBatch(
-            buy_raw=feature > 0, sell_raw=feature < 0,
-            columns={"score": feature + 1.0},
-        )
+        return SignalBatch(buy_raw=feature > 0, sell_raw=feature < 0, columns={"score": feature + 1.0})
 
 
 def test_batch_reuses_node_cache_only_for_the_same_panel_identity(monkeypatch) -> None:
@@ -86,12 +80,7 @@ def test_batch_reuses_node_cache_only_for_the_same_panel_identity(monkeypatch) -
     )
 
     cfg = apply_config_overrides(
-        get_config(reload=True),
-        {
-            "mysql.daily_fields": (),
-            "backtest.offset_days": 0,
-            "run.quiet": True,
-        },
+        get_config(reload=True), {"mysql.daily_fields": (), "backtest.offset_days": 0, "run.quiet": True}
     )
     descriptor = load_strategy_descriptor("strategy_library.builtin.offline_smoke")
     cache = ExecutionCache()
@@ -105,16 +94,8 @@ def test_batch_reuses_node_cache_only_for_the_same_panel_identity(monkeypatch) -
         execution_cache=cache,
     )
 
-    first = run_backtest_all_stocks(
-        dates[0].strftime("%Y%m%d"),
-        dates[-1].strftime("%Y%m%d"),
-        ctx=ctx,
-    )
-    second = run_backtest_all_stocks(
-        dates[0].strftime("%Y%m%d"),
-        dates[-1].strftime("%Y%m%d"),
-        ctx=ctx,
-    )
+    first = run_backtest_all_stocks(dates[0].strftime("%Y%m%d"), dates[-1].strftime("%Y%m%d"), ctx=ctx)
+    second = run_backtest_all_stocks(dates[0].strftime("%Y%m%d"), dates[-1].strftime("%Y%m%d"), ctx=ctx)
 
     assert len(read_calls) == 2
     stats = cache.stats()
@@ -126,11 +107,7 @@ def test_batch_reuses_node_cache_only_for_the_same_panel_identity(monkeypatch) -
     assert np.array_equal(first.buy_raw, second.buy_raw)
     assert np.array_equal(first.sell_raw, second.sell_raw)
     for name in first.column_store.names:
-        assert np.array_equal(
-            first.column_store.columns[name],
-            second.column_store.columns[name],
-            equal_nan=True,
-        )
+        assert np.array_equal(first.column_store.columns[name], second.column_store.columns[name], equal_nan=True)
 
 
 def _acceptance_report(*, digest: str = "digest-a", wall: list[float] | None = None) -> dict:
@@ -155,58 +132,35 @@ def _acceptance_report(*, digest: str = "digest-a", wall: list[float] | None = N
 
 
 def test_rewrite_acceptance_requires_exact_financial_digest_and_paired_performance() -> None:
-    passed = compare_reports(
-        _acceptance_report(),
-        _acceptance_report(),
-        paired_runs=3,
-        require_all_owners=True,
-    )
+    passed = compare_reports(_acceptance_report(), _acceptance_report(), paired_runs=3, require_all_owners=True)
     assert passed["status"] == "PASS"
     assert passed["financial_exact"] is True
 
     drifted = compare_reports(
-        _acceptance_report(),
-        _acceptance_report(digest="digest-b"),
-        paired_runs=3,
-        require_all_owners=True,
+        _acceptance_report(), _acceptance_report(digest="digest-b"), paired_runs=3, require_all_owners=True
     )
     assert drifted["status"] == "FAIL"
     assert drifted["findings"][0]["code"] == "financial_digest_mismatch"
 
     incomplete = compare_reports(
-        _acceptance_report(),
-        _acceptance_report(wall=[1.0]),
-        paired_runs=3,
-        require_all_owners=True,
+        _acceptance_report(), _acceptance_report(wall=[1.0]), paired_runs=3, require_all_owners=True
     )
     assert incomplete["status"] == "INCONCLUSIVE"
 
     unstable = _acceptance_report()
     unstable["owners"]["strategy_library.example"]["digest_stable"] = False
-    unstable["owners"]["strategy_library.example"]["financial_digest_samples"] = [
-        "digest-a",
-        "digest-b",
-        "digest-a",
-    ]
-    unstable_result = compare_reports(
-        unstable,
-        _acceptance_report(),
-        paired_runs=3,
-        require_all_owners=True,
-    )
+    unstable["owners"]["strategy_library.example"]["financial_digest_samples"] = ["digest-a", "digest-b", "digest-a"]
+    unstable_result = compare_reports(unstable, _acceptance_report(), paired_runs=3, require_all_owners=True)
     assert unstable_result["status"] == "FAIL"
     assert unstable_result["findings"][0]["code"] == "financial_digest_unstable"
 
 
 def test_financial_digest_projection_preserves_first_difference_context() -> None:
-
     baseline_result = SimpleNamespace(
         request=SimpleNamespace(mode="curve"),
         payload=SimpleNamespace(
             engine_id="legacy",
-            equity_curve=pd.DataFrame(
-                {"trade_date": ["2024-01-02"], "sum_net_value": [1.0]}
-            ),
+            equity_curve=pd.DataFrame({"trade_date": ["2024-01-02"], "sum_net_value": [1.0]}),
             metrics=SimpleNamespace(final_net_value=1.0),
         ),
     )
@@ -214,9 +168,7 @@ def test_financial_digest_projection_preserves_first_difference_context() -> Non
         request=SimpleNamespace(mode="curve"),
         payload=SimpleNamespace(
             engine_id="legacy",
-            equity_curve=pd.DataFrame(
-                {"trade_date": ["2024-01-02"], "sum_net_value": [1.1]}
-            ),
+            equity_curve=pd.DataFrame({"trade_date": ["2024-01-02"], "sum_net_value": [1.1]}),
             metrics=SimpleNamespace(final_net_value=1.1),
         ),
     )
@@ -227,12 +179,7 @@ def test_financial_digest_projection_preserves_first_difference_context() -> Non
     baseline["owners"]["strategy_library.example"]["financial_payload"] = baseline_payload
     candidate["owners"]["strategy_library.example"]["financial_payload"] = candidate_payload
 
-    compared = compare_reports(
-        baseline,
-        candidate,
-        paired_runs=3,
-        require_all_owners=True,
-    )
+    compared = compare_reports(baseline, candidate, paired_runs=3, require_all_owners=True)
 
     finding = compared["findings"][0]
     assert compared["status"] == "FAIL"
@@ -273,12 +220,7 @@ def test_rewrite_acceptance_rejects_candidate_only_performance_owner() -> None:
     candidate = _acceptance_report()
     candidate["owners"]["candidate-only"] = candidate["owners"]["strategy_library.example"]
 
-    compared = compare_reports(
-        baseline,
-        candidate,
-        paired_runs=3,
-        require_all_owners=False,
-    )
+    compared = compare_reports(baseline, candidate, paired_runs=3, require_all_owners=False)
 
     assert compared["status"] == "FAIL"
     assert any(item["code"] == "owner_set_mismatch" for item in compared["findings"])
@@ -357,9 +299,7 @@ def test_plan_cache_key_contracts_freeze_identity_and_arrays() -> None:
     frozen = _freeze_identity({"set": {2, 1}, "nan": float("nan")})
     assert list(frozen["set"]) == [1, 2]
     assert frozen["nan"] == "nan"
-    result = _freeze_node_value(
-        {"values": [1, 2], "array": np.asarray([1.0, 2.0])}
-    )
+    result = _freeze_node_value({"values": [1, 2], "array": np.asarray([1.0, 2.0])})
     assert result["values"] == (1, 2)
     assert result["array"].flags.writeable is False
     assert _node_value_bytes(result) > 0
@@ -373,4 +313,6 @@ def test_plan_cache_key_contracts_freeze_identity_and_arrays() -> None:
     assert columns["score"].flags.writeable is False
     with pytest.raises(ValueError, match="blank"):
         _freeze_columns({" ": [1]}, row_count=1)
-    assert isinstance(CachedSignalBatch((), (), columns, np.array([True, False]), np.array([False, True])), CachedSignalBatch)
+    assert isinstance(
+        CachedSignalBatch((), (), columns, np.array([True, False]), np.array([False, True])), CachedSignalBatch
+    )

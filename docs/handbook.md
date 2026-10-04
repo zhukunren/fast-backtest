@@ -2,7 +2,7 @@
 
 ## 1. 项目定位
 
-本项目是性能优先的 A 股日线级回测系统。主项目只保留 V1 引擎，不再把研究脚本、生成式 Web 链路或 replacement 逻辑混入主执行链。
+本项目是性能优先的 A 股日线级回测系统。主项目只保留 V1 引擎，Web Codex 生产任务调用 canonical 作者工具，不把研究脚本或 replacement 逻辑混入主执行链。
 
 V2、V3 已迁移到主项目上级目录的 sibling 项目 `../engine_v2/`、`../engine_v3/`，作为独立项目维护；主项目不依赖它们的文件。
 
@@ -172,10 +172,11 @@ validation 时进入任务；coverage、性能、回测可复现性和研究治�
   `assessment_projection` 统一拥有显式 assessment source 到 summary 的分派；`runner` 保留模式路由、
   生命周期和输出发布顺序。
 - `web.library_metadata_contract` 统一拥有本地源码 identity、目录边界和描述 manifest 的
-  schema/hash fail-closed 校验；`web.library_runtime_batch` 统一拥有批量回测日期预检、progress lease、
-  stock-basic scope、worker 收尾和失败状态发布。`web.library_metadata`、`web.library_runtime` 保留
-  目录/单策略 facade 与稳定 API，并通过显式 callback 接线，不复制 catalog/detail/health 或 schema-v2
-  缓存语义。
+  schema/hash fail-closed 校验；`web.library_runtime_batch` 保留顺序批量入口与 progress lease。
+  Web API 的有限队列和全局 worker 槽位由 `web.backtest_queue` 管理，`web.library_queue_runtime`
+  调度独立进程；worker 在同一请求内复用股票列表和有界 RuntimeHost，每策略有独立 session/context。
+  `web.library_metadata`、`web.library_runtime` 保留目录/单策略 facade、日期预检与发布合同，
+  不复制 catalog/detail/health 或 schema-v2 缓存语义。
 - `PricePanel` 在读取边界一次规范化并 seal 行情；`PanelIndex` 固定 stock/date offset、日期排列和同股
   next-row 关系。
 - `ColumnStore` 只登记与 panel 等长的只读派生数组；`QuoteStore` 在组合执行中复用相同索引，不再拆出
@@ -247,6 +248,10 @@ validation 时进入任务；coverage、性能、回测可复现性和研究治�
 - `tools/rewrite_acceptance.py --capture-offline` 生成固定 offline workload 的 financial digest、首差异
   payload 和配对 wall/backtest-wall/process-tree RSS 报告；比较模式对 workload/identity/owner 集合
   fail closed，并要求 digest exact、digest 稳定和性能中位数不超过 baseline。
+- Web 配对采集保留内核 profile、首次 Web 导出与正式缓存发布边界，warmup 不进入阶段样本。
+  比较输出 `performance.stage_analysis` 和 `architecture_decision`，按 owner/cold/warm 记录差值与调查顺序；
+  重叠计时不能相加，缺测不能补零。架构门禁加 `--require-architecture-evidence`，证据不足返回 2。
+  所选子集通过不能代表完整 Web27，旧样本不能反推缺测阶段。合同见 `docs/validation/pydantic.md`。
 
 ## 7. A 股交易语义
 
@@ -399,7 +404,9 @@ Web 的主产品面仍是策略库：
 - 策略研究 API 的 canonical namespace 是 `/api/strategies`，enhanced compare 使用
   `/api/strategies/compare/enhanced`。旧 `/api/library*` 与 `/api/compare/enhanced` 已退役并返回 404。
 - 策略回测通过 `POST /api/strategy-runs` 提交，响应返回不可变 task id；状态只能通过
-  `GET /api/strategy-runs/<task_id>` 查询。旧全局 `/api/backtest/run` 和 `/api/backtest/status` 已退役。
+  `GET /api/strategy-runs/<task_id>` 查询；`POST /api/strategy-runs/<task_id>/cancel` 请求取消，
+  使用同一敏感 API 授权。历史任务可独立查询，队列超限返回 429，同一策略重复入队返回 409。
+  旧全局 `/api/backtest/run` 和 `/api/backtest/status` 已退役。
 - 首页负责策略搜索、来源/状态筛选、排序和结果概览，并通过轻量弹窗发起单策略或全部策略回测。
 - 首页统一展示回测进度，任务运行期间禁用重复提交，完成后自动刷新结果。
 - 详情页展示指标、净值、收益、持仓和成交明细，并提供单策略重跑与导出。
@@ -407,6 +414,7 @@ Web 的主产品面仍是策略库：
 - 读取 `web/strategy_library/<name>/config.ini` 和 `strategy.py`。
 - 通过主项目 V1 session facade 执行回测。
 - schema-v2 cache 先进入 staging，严格校验 payload、manifest、READY、大小和 SHA-256 后才原子切换 current；reader 不回退到旧平面缓存。
+- 每策略仍先导出本轮 Web run 数据，再保存策略结果 CSV 并发布正式 cache generation；取消或失效租约禁止正式发布。
 
 `/admin` 提供受限维护台，可安装经过校验的 `.py/.zip` 策略、执行可恢复删除，以及触发固定的
 行情/panel 和 GitHub fast-forward 更新。策略源码必须通过路径、大小、静态风险筛查与合同校验；覆盖和
@@ -424,15 +432,20 @@ TLS 反代必须显式配置 `WEB_PUBLIC_ORIGIN=https://...`；授权不读取 `
 development 模式只允许 loopback；远程部署必须设置 `WEB_SERVE_MODE=production`、关闭 debug、配置
 至少 32 字符 token，并使用受控线程数的 Waitress。
 
-Web 不包含生成终端、替代引擎接口或研究脚本入口。
+Web `/codex` 使用官方 SDK、本机账号和结构化源码返回，后端以固定条件调用 canonical 作者回测，
+达标后经过现有包校验安装。全部 API 使用敏感鉴权；登录只允许服务器本机发起，账号凭据只在服务端。
+任务、取消及资源限制见 `web/README.md`。Web 不包含生成终端、替代引擎接口或研究脚本入口。
 
 Web 回测/维护进度、owner lease 和互斥记录持久化到本地 SQLite，默认路径为
-`output/web/task_state.sqlite3`；它用于本地审计、异常恢复和阻止 stale owner 写入，不构成受支持的
+`web/data/task_state.sqlite3`；它用于本地审计、异常恢复和阻止 stale owner 写入，不构成受支持的
 跨主机协调或策略隔离合同。内置启动器使用单进程：development 启用 threaded Flask 并固定
 `use_reloader=False`，production 的 Waitress 线程数由 `WEB_THREADS` 控制，默认 4、范围 1 至 64。
-同机外部 WSGI worker 只有共享 `WEB_TASK_STATE_DB` 时才受 SQLite owner lease 和事务互斥协调；
+同机外部 WSGI worker 必须共享 `WEB_TASK_STATE_DB` 和 worker 配置，才受全局槽位、owner lease 和事务互斥协调；
 `WEB_TASK_HEARTBEAT_SEC` 默认 5 秒，`WEB_TASK_LEASE_TIMEOUT_SEC` 默认 120 秒。线程/任务协调不隔离
-策略全局状态；不可信策略和跨主机共享协调必须由部署层独立进程、容器或外部服务承担。
+策略全局状态。Web 回测使用独立进程，默认最多 2 个 worker、每进程 2 GiB 预算和父进程 1 GiB 预留，
+默认内部线程为 1；内存未知或不足时排队等待，不关闭内存保护。取消先禁止发布，再清理所属进程树，
+最后释放槽位和维护互斥。参数与运维方式见 `web/README.md`；不可信策略和跨主机共享协调必须由部署层
+独立进程、容器或外部服务承担。
 
 全部 28 个 checked-in Web 条目都由各自目录独立拥有 `config.ini` 和 `strategy.py`；其中 27 个是信号策略，1 个是动态目标仓位参考策略。
 `strategy.module` 固定为目录内相对路径 `strategy.py`。catalog、源码 hash、策略描述、缓存身份和
@@ -440,7 +453,7 @@ Web 回测/维护进度、owner lease 和互斥记录持久化到本地 SQLite�
 目录所有权合同，重命名、覆盖或可恢复删除只作用于目标 Web 目录，不修改根策略库。
 
 策略作者的唯一公共入口、完整合同和高级能力边界见 `strategies/API.md`。
-`strategy_description.json` 由 Web 外部的 LLM 源码审阅流程生成；Web 只读取结构化描述并校验
+`strategy_description.json` 由 LLM 源码审阅流程生成，SDK 面板也随候选返回说明；Web 只读取结构化描述并校验
 目录内源码 SHA-256，不解释或从 AST 推导策略语义。full gate 直接校验 Web 配置、描述与本地
 source 绑定，不存在快照发布器或 publication manifest。源码发生任何变化时，必须在同一变更中刷新
 对应描述的 `source.sha256`；这只是描述合同更新，不得借机修改策略公式、阈值、排序或交易时点。
@@ -522,6 +535,34 @@ python tools/verify_changed.py --execute
 定向测试、专项 gate、权威文档和 required CI 计划。默认只规划，不启动重型命令；`--execute` 只运行可
 自动化的本地 gate，策略目标回测等手工项会明确列出。未映射路径 fail closed，要求本地
 `python tools/full_quality_gate.py --profile quick --gate-set required`。
+
+代码风格由根目录 `.editorconfig`、`pyproject.toml` 和前端 `.prettierrc.json` 固定；
+`.gitattributes` 固定 Python 与前端文本源码的 LF，避免 Windows checkout 改回 CRLF。
+Python 使用 UTF-8、LF、4 空格、双引号和 120 字符目标行宽，Ruff 检查导入分组/排序、类名和
+函数/参数命名；长字符串和注释不为了满足行宽机械拆分。具体策略保留原有 lint 豁免，但源码格式
+仍由 Ruff formatter 检查，不改变 draft 回测和金融不变量合同。尾随逗号不强制展开可容纳的参数或
+容器，避免排版无谓增加文件行数。Ruff 固定为 CI 同版 `0.12.7`。
+前端使用 2 空格、单引号、无分号和 120 字符目标行宽，由锁定的 Prettier 统一 TypeScript、Vue、
+CSS 和 HTML。类型检查、测试与覆盖率继续使用现有工具。
+
+```powershell
+$python_sources = @(
+    'app', 'backtest', 'config', 'conftest.py', 'core', 'data', 'factor_library', 'factor_runtime', 'main.py',
+    'quant_runtime', 'runtime_lifecycle', 'strategies', 'strategy_library', 'tests', 'tests_support',
+    'tools', 'trading', 'web'
+)
+python -m ruff check --select I --fix @python_sources
+python -m ruff format @python_sources
+python -m ruff check @python_sources
+python -m ruff format --check @python_sources
+npm --prefix web/frontend run format
+npm --prefix web/frontend run format:check
+```
+
+变更规划器为 Python 变更选择 `python_format`，为前端变更选择 `frontend_format`。
+格式配置变更同时检查两侧。required CI 和 `full_quality_gate` 的 `active_source_format`
+运行 Python 格式检查；`--include-web-build` 在前端单测前运行 `web_frontend_format`。
+这些检查不会改写文件，格式修复命令需要显式执行。
 
 `full_quality_gate` 有两个显式集合：`required` 固定包含产品正确性、全量产品测试、覆盖率、类型和前端
 发布检查，由 `.github/workflows/full-ci.yml` 在每次 push/PR 运行；`additional` 固定包含 canonical

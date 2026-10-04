@@ -1,4 +1,5 @@
 """CLI for the executable ESWA experiment protocol."""
+
 from __future__ import annotations
 
 import argparse
@@ -33,9 +34,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--protocol", required=True, help="Path to a resolved experiment protocol JSON.")
     parser.add_argument("--output-dir", required=True, help="Dedicated output directory below output/.")
-    parser.add_argument("--plan-only", action="store_true", help="Validate and write the execution plan without evaluating candidates.")
+    parser.add_argument(
+        "--plan-only", action="store_true", help="Validate and write the execution plan without evaluating candidates."
+    )
     parser.add_argument("--objective-limit", type=int, default=None, help="Limit objectives for pilot protocols only.")
-    parser.add_argument("--operator-command", default="", help="External JSON operator command used when a condition requests external_llm.")
+    parser.add_argument(
+        "--operator-command",
+        default="",
+        help="External JSON operator command used when a condition requests external_llm.",
+    )
     return parser
 
 
@@ -64,7 +71,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 + "\n",
                 encoding="utf-8",
             )
-            (output / "execution_plan.json").write_text(json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            (output / "execution_plan.json").write_text(
+                json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+            )
         else:
             payload = run_experiment(
                 args.protocol,

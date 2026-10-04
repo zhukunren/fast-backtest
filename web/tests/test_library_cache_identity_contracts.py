@@ -6,7 +6,6 @@ import pytest
 
 import web.library_cache_identity as cache_identity
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -42,9 +41,7 @@ def _cfg(**updates: str) -> dict[str, str]:
 
 def _valid_signature(cfg: dict[str, str], *, date_source: str = "config") -> dict[str, object]:
     signature = cache_identity._build_cache_config_signature(
-        cfg,
-        effective_window={"start_time": "20240101", "end_time": "20241231"},
-        date_overrides=None,
+        cfg, effective_window={"start_time": "20240101", "end_time": "20241231"}, date_overrides=None
     )
     signature["date_source"] = date_source
     return signature
@@ -90,21 +87,14 @@ def test_cache_override_and_static_signature_preserve_semantic_identity() -> Non
     ],
 )
 def test_cached_module_matching_is_fail_closed(expected: str, actual: str, result: bool) -> None:
-    assert cache_identity._cached_meta_matches_module(
-        {"strategy_module": actual}, expected
-    ) is result
+    assert cache_identity._cached_meta_matches_module({"strategy_module": actual}, expected) is result
 
 
 def test_strategy_version_summary_distinguishes_current_verified_and_changed(tmp_path: Path) -> None:
     source = tmp_path / "strategy.py"
     source.write_text("def compute_signals(frame):\n    return frame\n", encoding="utf-8")
     cfg = _cfg()
-    current = cache_identity._build_strategy_version_summary(
-        tmp_path,
-        cfg,
-        source_path=source,
-        cached_meta=None,
-    )
+    current = cache_identity._build_strategy_version_summary(tmp_path, cfg, source_path=source, cached_meta=None)
     assert current["version_status"] == "current"
     assert current["source_sha256"]
 
@@ -118,22 +108,14 @@ def test_strategy_version_summary_distinguishes_current_verified_and_changed(tmp
         "git": {"commit": "abc", "describe": "tag", "dirty": False},
     }
     verified = cache_identity._build_strategy_version_summary(
-        tmp_path,
-        cfg,
-        source_path=source,
-        cached_meta=cached,
-        cache_status="valid",
+        tmp_path, cfg, source_path=source, cached_meta=cached, cache_status="valid"
     )
     assert verified["version_status"] == "verified"
     assert verified["run_id"] == "run-1"
     assert verified["git_commit"] == "abc"
 
     changed = cache_identity._build_strategy_version_summary(
-        tmp_path,
-        {**cfg, "backtest.offset_days": "3"},
-        source_path=source,
-        cached_meta=cached,
-        cache_status="failed",
+        tmp_path, {**cfg, "backtest.offset_days": "3"}, source_path=source, cached_meta=cached, cache_status="failed"
     )
     assert changed["version_status"] == "changed"
 
@@ -150,13 +132,11 @@ def test_strategy_version_summary_distinguishes_current_verified_and_changed(tmp
 def test_cache_config_signature_tracks_override_latest_and_config_windows() -> None:
     cfg = _cfg()
     configured = cache_identity._build_cache_config_signature(
-        cfg,
-        effective_window={"start_time": "2024-01-01", "end_time": "2024-12-31"},
+        cfg, effective_window={"start_time": "2024-01-01", "end_time": "2024-12-31"}
     )
     assert configured["date_source"] == "config"
     latest = cache_identity._build_cache_config_signature(
-        cfg,
-        effective_window={"start_time": "20240101", "end_time": "20241130"},
+        cfg, effective_window={"start_time": "20240101", "end_time": "20241130"}
     )
     assert latest["date_source"] == "latest_available"
     override = cache_identity._build_cache_config_signature(
@@ -207,25 +187,42 @@ def test_cache_window_error_rejects_invalid_metadata(signature: dict[str, object
 
 def test_cache_window_error_checks_latest_and_override_semantics() -> None:
     cfg = _cfg()
-    base = {
-        "configured_window": {"start_time": "20240101", "end_time": "20241231"},
-    }
-    assert cache_identity._cache_window_error(
-        {**base, "date_source": "config", "effective_window": {"start_time": "20240101", "end_time": "20241130"}},
-        cfg,
-    ) == "缓存配置窗口与有效窗口不一致"
-    assert cache_identity._cache_window_error(
-        {**base, "date_source": "latest_available", "effective_window": {"start_time": "20240201", "end_time": "20241130"}},
-        cfg,
-    ) == "缓存最新可用窗口起始日不一致"
-    assert cache_identity._cache_window_error(
-        {**base, "date_source": "latest_available", "effective_window": {"start_time": "20240101", "end_time": "20250101"}},
-        cfg,
-    ) == "缓存最新可用窗口超出配置截止日"
-    assert cache_identity._cache_window_error(
-        {**base, "date_source": "override", "effective_window": base["configured_window"]},
-        cfg,
-    ) == "缓存覆盖窗口未体现日期覆盖"
+    base = {"configured_window": {"start_time": "20240101", "end_time": "20241231"}}
+    assert (
+        cache_identity._cache_window_error(
+            {**base, "date_source": "config", "effective_window": {"start_time": "20240101", "end_time": "20241130"}},
+            cfg,
+        )
+        == "缓存配置窗口与有效窗口不一致"
+    )
+    assert (
+        cache_identity._cache_window_error(
+            {
+                **base,
+                "date_source": "latest_available",
+                "effective_window": {"start_time": "20240201", "end_time": "20241130"},
+            },
+            cfg,
+        )
+        == "缓存最新可用窗口起始日不一致"
+    )
+    assert (
+        cache_identity._cache_window_error(
+            {
+                **base,
+                "date_source": "latest_available",
+                "effective_window": {"start_time": "20240101", "end_time": "20250101"},
+            },
+            cfg,
+        )
+        == "缓存最新可用窗口超出配置截止日"
+    )
+    assert (
+        cache_identity._cache_window_error(
+            {**base, "date_source": "override", "effective_window": base["configured_window"]}, cfg
+        )
+        == "缓存覆盖窗口未体现日期覆盖"
+    )
 
 
 def test_current_cache_signature_checks_each_identity_component() -> None:
@@ -271,6 +268,6 @@ def test_cached_window_and_signature_error_keep_legacy_metadata_diagnostics() ->
     }
     assert cache_identity._cache_signature_error(None, cfg) == "缺少 meta.json"
     assert cache_identity._cache_signature_error({"strategy_module": ""}, cfg) == "缓存缺少策略模块信息"
-    assert cache_identity._cache_signature_error(
-        {"strategy_module": "strategy_library.other"}, cfg
-    ).startswith("策略模块不一致")
+    assert cache_identity._cache_signature_error({"strategy_module": "strategy_library.other"}, cfg).startswith(
+        "策略模块不一致"
+    )

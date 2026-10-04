@@ -4,18 +4,21 @@ import { computed } from 'vue'
 import type { StrategyLibraryItem } from '../../../types/library'
 import { catalogItemState, formatEvaluationWindow } from '../catalogModel'
 
-const props = withDefaults(defineProps<{
-  item: StrategyLibraryItem
-  displayRank: number
-  running: boolean
-  runDisabled: boolean
-  selectedForCompare: boolean
-  compareDisabled: boolean
-  detailHref: string
-  activeForPreview?: boolean
-}>(), {
-  activeForPreview: false,
-})
+const props = withDefaults(
+  defineProps<{
+    item: StrategyLibraryItem
+    displayRank: number
+    running: boolean
+    runDisabled: boolean
+    selectedForCompare: boolean
+    compareDisabled: boolean
+    detailHref: string
+    activeForPreview?: boolean
+  }>(),
+  {
+    activeForPreview: false,
+  },
+)
 
 const emit = defineEmits<{
   run: [name: string]
@@ -28,18 +31,22 @@ const title = computed(() => props.item.title || props.item.name)
 const description = computed(() => props.item.summary || '未提供 LLM 策略描述')
 const itemState = computed(() => catalogItemState(props.item))
 const hasUsableResult = computed(() => props.running || itemState.value === 'ready')
-const positive = computed(() => hasUsableResult.value && typeof props.item.cum_return === 'number' && props.item.cum_return >= 0)
+const positive = computed(
+  () => hasUsableResult.value && typeof props.item.cum_return === 'number' && props.item.cum_return >= 0,
+)
 const rankLabel = computed(() => `当前排序第 ${props.displayRank} 名`)
 const latestAttemptFailed = computed(() => {
-  const status = String(props.item.latest_attempt_status || '').trim().toLowerCase()
+  const status = String(props.item.latest_attempt_status || '')
+    .trim()
+    .toLowerCase()
   return status === 'failed' || status === 'config_failed' || status === 'error' || status.includes('failed')
 })
 const latestAttemptTitle = computed(() => {
   if (!latestAttemptFailed.value) return ''
-  const reason = String(props.item.latest_attempt_error || '').replace(/\s+/g, ' ').trim()
-  return reason
-    ? `最近一次回测失败：${reason}`
-    : '最近一次回测失败。'
+  const reason = String(props.item.latest_attempt_error || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return reason ? `最近一次回测失败：${reason}` : '最近一次回测失败。'
 })
 const statusLabel = computed(() => {
   if (props.running) return '回测中'
@@ -51,7 +58,9 @@ const statusLabel = computed(() => {
   return '待回测'
 })
 const statusTitle = computed(() => {
-  const itemError = String(props.item.error || '').replace(/\s+/g, ' ').trim()
+  const itemError = String(props.item.error || '')
+    .replace(/\s+/g, ' ')
+    .trim()
   if (!props.running && itemState.value === 'failed' && itemError) {
     return `${statusLabel.value}：${itemError}`
   }
@@ -66,18 +75,15 @@ const statusClass = computed(() => {
   if (itemState.value === 'failed') return 'is-failed'
   return 'is-idle'
 })
-const tags = computed(() => [
-  props.item.style_label,
-  props.item.portfolio_label,
-]
-  .map(value => String(value || '').trim())
-  .filter((value, index, values) => value && values.indexOf(value) === index)
-  .slice(0, 3))
+const tags = computed(() =>
+  [props.item.style_label, props.item.portfolio_label]
+    .map((value) => String(value || '').trim())
+    .filter((value, index, values) => value && values.indexOf(value) === index)
+    .slice(0, 3),
+)
 const sparkline = computed(() => {
   if (!hasUsableResult.value) return null
-  const values = (Array.isArray(props.item.sparkline) ? props.item.sparkline : [])
-    .map(Number)
-    .filter(Number.isFinite)
+  const values = (Array.isArray(props.item.sparkline) ? props.item.sparkline : []).map(Number).filter(Number.isFinite)
   if (values.length < 2) return null
 
   const min = Math.min(...values, 1)
@@ -87,7 +93,7 @@ const sparkline = computed(() => {
     x: (index / (values.length - 1)) * 100,
     y: 31 - ((value - min) / range) * 26,
   }))
-  const points = coordinates.map(point => `${point.x.toFixed(2)},${point.y.toFixed(2)}`).join(' ')
+  const points = coordinates.map((point) => `${point.x.toFixed(2)},${point.y.toFixed(2)}`).join(' ')
   const areaPoints = `0,34 ${points} 100,34`
   const baselineY = 31 - ((1 - min) / range) * 26
   const lastPoint = coordinates.at(-1)
@@ -139,12 +145,16 @@ function handleRecordClick(event: MouseEvent) {
   emit('selectPreview', props.item.name)
 }
 
-const cumulativeReturnText = computed(() => hasUsableResult.value ? formatPercent(props.item.cum_return, true) : '-')
-const annualReturnText = computed(() => hasUsableResult.value ? formatPercent(props.item.ann_return, true) : '-')
-const sharpeText = computed(() => hasUsableResult.value && typeof props.item.sharpe === 'number' && Number.isFinite(props.item.sharpe) ? props.item.sharpe.toFixed(2) : '-')
-const maxDrawdownText = computed(() => hasUsableResult.value ? formatDrawdown(props.item.max_drawdown) : '-')
-const winRateText = computed(() => hasUsableResult.value ? formatPercent(props.item.win_rate) : '-')
-const tradeCountText = computed(() => hasUsableResult.value ? formatCount(props.item.trade_count) : '-')
+const cumulativeReturnText = computed(() => (hasUsableResult.value ? formatPercent(props.item.cum_return, true) : '-'))
+const annualReturnText = computed(() => (hasUsableResult.value ? formatPercent(props.item.ann_return, true) : '-'))
+const sharpeText = computed(() =>
+  hasUsableResult.value && typeof props.item.sharpe === 'number' && Number.isFinite(props.item.sharpe)
+    ? props.item.sharpe.toFixed(2)
+    : '-',
+)
+const maxDrawdownText = computed(() => (hasUsableResult.value ? formatDrawdown(props.item.max_drawdown) : '-'))
+const winRateText = computed(() => (hasUsableResult.value ? formatPercent(props.item.win_rate) : '-'))
+const tradeCountText = computed(() => (hasUsableResult.value ? formatCount(props.item.trade_count) : '-'))
 </script>
 
 <template>
@@ -160,8 +170,18 @@ const tradeCountText = computed(() => hasUsableResult.value ? formatCount(props.
     @click="handleRecordClick"
   >
     <div class="record-primary" role="cell">
-      <label class="record-compare-option" :class="{ 'is-selected': selectedForCompare }" :title="selectedForCompare ? `取消对比 ${title}` : `加入对比 ${title}`">
-        <input type="checkbox" :checked="selectedForCompare" :disabled="compareDisabled && !selectedForCompare" :aria-label="selectedForCompare ? `取消对比 ${title}` : `加入对比 ${title}`" @change="requestCompare" />
+      <label
+        class="record-compare-option"
+        :class="{ 'is-selected': selectedForCompare }"
+        :title="selectedForCompare ? `取消对比 ${title}` : `加入对比 ${title}`"
+      >
+        <input
+          type="checkbox"
+          :checked="selectedForCompare"
+          :disabled="compareDisabled && !selectedForCompare"
+          :aria-label="selectedForCompare ? `取消对比 ${title}` : `加入对比 ${title}`"
+          @change="requestCompare"
+        />
       </label>
       <div class="record-rank" role="note" :title="rankLabel" :aria-label="rankLabel">
         {{ String(displayRank).padStart(2, '0') }}
@@ -173,11 +193,7 @@ const tradeCountText = computed(() => hasUsableResult.value ? formatCount(props.
             <span class="status-dot" aria-hidden="true"></span>
             {{ statusLabel }}
           </span>
-          <span
-            v-if="latestAttemptFailed && !running"
-            class="record-attempt-warning"
-            :title="latestAttemptTitle"
-          >
+          <span v-if="latestAttemptFailed && !running" class="record-attempt-warning" :title="latestAttemptTitle">
             最近运行失败
           </span>
         </div>
@@ -202,19 +218,28 @@ const tradeCountText = computed(() => hasUsableResult.value ? formatCount(props.
 
     <div class="record-metric record-return" role="cell">
       <span class="record-label">累计收益</span>
-      <strong :class="cumulativeReturnText === '-' ? '' : positive ? 'metric-positive' : 'metric-negative'" :title="cumulativeReturnText">
+      <strong
+        :class="cumulativeReturnText === '-' ? '' : positive ? 'metric-positive' : 'metric-negative'"
+        :title="cumulativeReturnText"
+      >
         {{ cumulativeReturnText }}
       </strong>
     </div>
 
     <div class="record-metric record-annual" role="cell">
       <span class="record-label">年化收益</span>
-      <strong :class="annualReturnText === '-' ? '' : (item.ann_return ?? 0) >= 0 ? 'metric-positive' : 'metric-negative'" :title="annualReturnText">{{ annualReturnText }}</strong>
+      <strong
+        :class="annualReturnText === '-' ? '' : (item.ann_return ?? 0) >= 0 ? 'metric-positive' : 'metric-negative'"
+        :title="annualReturnText"
+        >{{ annualReturnText }}</strong
+      >
     </div>
 
     <div class="record-metric record-drawdown" role="cell">
       <span class="record-label">最大回撤</span>
-      <strong :class="maxDrawdownText === '-' ? '' : 'metric-negative'" :title="maxDrawdownText">{{ maxDrawdownText }}</strong>
+      <strong :class="maxDrawdownText === '-' ? '' : 'metric-negative'" :title="maxDrawdownText">{{
+        maxDrawdownText
+      }}</strong>
     </div>
 
     <div class="record-metric record-sharpe" role="cell">
@@ -235,7 +260,9 @@ const tradeCountText = computed(() => hasUsableResult.value ? formatCount(props.
     <div class="record-meta" role="cell">
       <span class="record-label">最近回测</span>
       <time>{{ formatDate(item.timestamp) }}</time>
-      <small v-if="formatEvaluationWindow(item)" :title="formatEvaluationWindow(item)">{{ formatEvaluationWindow(item) }}</small>
+      <small v-if="formatEvaluationWindow(item)" :title="formatEvaluationWindow(item)">{{
+        formatEvaluationWindow(item)
+      }}</small>
     </div>
 
     <div class="record-actions" role="cell">
@@ -250,7 +277,13 @@ const tradeCountText = computed(() => hasUsableResult.value ? formatCount(props.
         <Play :size="12" fill="currentColor" aria-hidden="true" />
         <span class="sr-only">{{ running ? '运行中' : '回测' }}</span>
       </button>
-      <a class="library-result-link" :href="detailHref" :title="`查看 ${title} 详情`" :aria-label="`查看 ${title} 详情`" @click="recordDetailNavigation">
+      <a
+        class="library-result-link"
+        :href="detailHref"
+        :title="`查看 ${title} 详情`"
+        :aria-label="`查看 ${title} 详情`"
+        @click="recordDetailNavigation"
+      >
         <ArrowUpRight :size="16" aria-hidden="true" /><span class="sr-only">详情</span>
       </a>
     </div>

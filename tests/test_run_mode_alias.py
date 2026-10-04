@@ -6,7 +6,6 @@ import pytest
 
 from config.sections import build_run
 
-
 pytestmark = pytest.mark.unit
 
 

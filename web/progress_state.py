@@ -1,14 +1,14 @@
 """
 Shared progress-state helpers for Web background runners.
 """
+
 from __future__ import annotations
 
-import time
-import threading
 import copy
+import threading
+import time
 from itertools import count
 from typing import Any, Mapping
-
 
 _TASK_COUNTER = count(1)
 
@@ -37,10 +37,7 @@ def _update_task_age(progress: dict[str, Any]) -> None:
 
 
 def empty_progress(
-    *,
-    current_key: str,
-    include_error: bool = False,
-    include_task_metadata: bool = False,
+    *, current_key: str, include_error: bool = False, include_task_metadata: bool = False
 ) -> dict[str, Any]:
     progress = {
         "running": False,
@@ -71,9 +68,7 @@ def start_progress(
     task_id: str | None = None,
 ) -> dict[str, Any]:
     progress = empty_progress(
-        current_key=current_key,
-        include_error=include_error,
-        include_task_metadata=include_task_metadata,
+        current_key=current_key, include_error=include_error, include_task_metadata=include_task_metadata
     )
     progress["running"] = True
     progress["total"] = total
@@ -119,8 +114,7 @@ def finish_progress(progress: dict[str, Any], *, current_key: str) -> dict[str, 
     if total > 0 and (completed != total or result_count != total):
         progress["failed"] = True
         progress["error"] = (
-            "task finished before all work completed: "
-            f"completed={completed} results={result_count} total={total}"
+            f"task finished before all work completed: completed={completed} results={result_count} total={total}"
         )
     elif failed_results:
         progress["failed"] = True
@@ -150,21 +144,13 @@ def cancel_progress(progress: dict[str, Any], *, current_key: str, reason: str =
 class ProgressState:
     """Own mutable background-run progress for one Web runner."""
 
-    def __init__(
-        self,
-        *,
-        current_key: str,
-        include_error: bool = False,
-        include_task_metadata: bool = False,
-    ) -> None:
+    def __init__(self, *, current_key: str, include_error: bool = False, include_task_metadata: bool = False) -> None:
         self._current_key = current_key
         self._include_error = include_error
         self._include_task_metadata = include_task_metadata
         self._lock = threading.Lock()
         self._progress = empty_progress(
-            current_key=current_key,
-            include_error=include_error,
-            include_task_metadata=include_task_metadata,
+            current_key=current_key, include_error=include_error, include_task_metadata=include_task_metadata
         )
 
     def empty(self) -> dict[str, Any]:

@@ -17,22 +17,15 @@ from backtest.netvalue.result import PositionAccountingResult
 from config import get_config
 from core.execution_policy import ExecutionPolicy, get_execution_policy
 from strategies.spec import get_strategy_risk_config, get_strategy_spec
-from tests_support.net_value_merge import (
-    make_trading_df as _make_trading_df,
-    merge_options as _merge_options,
-)
-
+from tests_support.net_value_merge import make_trading_df as _make_trading_df
+from tests_support.net_value_merge import merge_options as _merge_options
 
 pytestmark = pytest.mark.integration
 
 
 def test_merge_actual_trade_segment_summary_uses_pre_risk_trade_details():
     class DummyStrategy:
-        STRATEGY_META = {
-            "sort_spec": ["stock_code"],
-            "portfolio_num_j": 1,
-            "portfolio_num_i": 1,
-        }
+        STRATEGY_META = {"sort_spec": ["stock_code"], "portfolio_num_j": 1, "portfolio_num_i": 1}
 
     strategy = DummyStrategy()
     cfg = get_config()
@@ -52,14 +45,8 @@ def test_merge_actual_trade_segment_summary_uses_pre_risk_trade_details():
         nv_ratios=getattr(risk_cfg_base, "nv_ratios", (1.0, 0.8, 0.5, 0.3)),
         dd_ratios=getattr(risk_cfg_base, "dd_ratios", (1.0, 0.8, 0.5, 0.3)),
     )
-    trade_days = [
-        pd.Timestamp("2024-01-02"),
-        pd.Timestamp("2024-01-03"),
-        pd.Timestamp("2024-01-04"),
-    ]
-    trading = {
-        "df_1_1": _make_trading_df(trade_days, with_dup=False),
-    }
+    trade_days = [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03"), pd.Timestamp("2024-01-04")]
+    trading = {"df_1_1": _make_trading_df(trade_days, with_dup=False)}
 
     processed_before_risk = pd.DataFrame(
         {
@@ -85,12 +72,9 @@ def test_merge_actual_trade_segment_summary_uses_pre_risk_trade_details():
     patch_target = "backtest.netvalue.merge.build_position_and_returns_close_result"
     if engine_id in {"slot", "slot_broker"}:
         patch_target = "backtest.netvalue.merge.build_position_and_returns_cash_result"
-    with patch(
-        patch_target,
-        return_value=PositionAccountingResult(frame=processed_before_risk),
-    ), patch(
-        "backtest.netvalue.merge.apply_risk_control",
-        return_value=processed_after_risk,
+    with (
+        patch(patch_target, return_value=PositionAccountingResult(frame=processed_before_risk)),
+        patch("backtest.netvalue.merge.apply_risk_control", return_value=processed_after_risk),
     ):
         result = merge_net_value_result_from_trading_dfs(
             trading,
@@ -114,21 +98,12 @@ def test_merge_actual_trade_segment_summary_uses_pre_risk_trade_details():
 
 def test_merge_rebuilds_nan_daily_return_before_risk_control():
     class DummyStrategy:
-        STRATEGY_META = {
-            "sort_spec": ["stock_code"],
-            "portfolio_num_j": 1,
-            "portfolio_num_i": 1,
-        }
+        STRATEGY_META = {"sort_spec": ["stock_code"], "portfolio_num_j": 1, "portfolio_num_i": 1}
 
     strategy = DummyStrategy()
     cfg = get_config()
     spec = get_strategy_spec(module=strategy)
-    policy = ExecutionPolicy(
-        buy_timing="next_open",
-        sell_timing="next_open",
-        shift_t1_sell=False,
-        allow_intraday=False,
-    )
+    policy = ExecutionPolicy(buy_timing="next_open", sell_timing="next_open", shift_t1_sell=False, allow_intraday=False)
     risk_cfg_base = get_strategy_risk_config(module=strategy)
     risk_cfg = SimpleNamespace(
         enabled=True,
@@ -149,9 +124,7 @@ def test_merge_rebuilds_nan_daily_return_before_risk_control():
         pd.Timestamp("2024-01-04"),
         pd.Timestamp("2024-01-05"),
     ]
-    trading = {
-        "df_1_1": _make_trading_df(trade_days, with_dup=False),
-    }
+    trading = {"df_1_1": _make_trading_df(trade_days, with_dup=False)}
     processed_before_risk = pd.DataFrame(
         {
             "trade_date": pd.to_datetime(trade_days),
@@ -173,10 +146,7 @@ def test_merge_rebuilds_nan_daily_return_before_risk_control():
     if engine_id in {"slot", "slot_broker"}:
         patch_target = "backtest.netvalue.merge.build_position_and_returns_cash_result"
 
-    with patch(
-        patch_target,
-        return_value=PositionAccountingResult(frame=processed_before_risk),
-    ):
+    with patch(patch_target, return_value=PositionAccountingResult(frame=processed_before_risk)):
         result = merge_net_value_result_from_trading_dfs(
             trading,
             **_merge_options(engine_id),
@@ -194,11 +164,7 @@ def test_merge_rebuilds_nan_daily_return_before_risk_control():
 
 def test_merge_preserves_explicit_trade_days_after_trailing_empty_prices():
     class DummyStrategy:
-        STRATEGY_META = {
-            "sort_spec": ["stock_code"],
-            "portfolio_num_j": 1,
-            "portfolio_num_i": 2,
-        }
+        STRATEGY_META = {"sort_spec": ["stock_code"], "portfolio_num_j": 1, "portfolio_num_i": 2}
 
     strategy = DummyStrategy()
     cfg = get_config()
@@ -271,11 +237,7 @@ def test_merge_preserves_explicit_trade_days_after_trailing_empty_prices():
 
 def main():
     class DummyStrategy:
-        STRATEGY_META = {
-            "sort_spec": ["stock_code"],
-            "portfolio_num_j": 1,
-            "portfolio_num_i": 1,
-        }
+        STRATEGY_META = {"sort_spec": ["stock_code"], "portfolio_num_j": 1, "portfolio_num_i": 1}
 
     strategy = DummyStrategy()
     cfg = get_config()

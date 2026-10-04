@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from contextlib import closing
 import json
 import sqlite3
+from contextlib import closing
 
 import pytest
 
@@ -18,20 +18,20 @@ from core.research_campaign import (
 )
 from tools import codex_campaign
 
-
 pytestmark = pytest.mark.unit
 
 
 def test_campaign_db_path_is_confined_to_research_output(tmp_path) -> None:
     allowed = tmp_path / "output" / "codex_campaigns" / "nested" / "campaign.sqlite3"
 
-    assert resolve_campaign_db_path(
-        "output/codex_campaigns/nested/campaign.sqlite3",
-        repo_root=tmp_path,
-    ) == allowed.resolve()
-    assert resolve_campaign_db_path(None, repo_root=tmp_path) == (
-        tmp_path / "output" / "codex_campaigns" / "campaigns.sqlite3"
-    ).resolve()
+    assert (
+        resolve_campaign_db_path("output/codex_campaigns/nested/campaign.sqlite3", repo_root=tmp_path)
+        == allowed.resolve()
+    )
+    assert (
+        resolve_campaign_db_path(None, repo_root=tmp_path)
+        == (tmp_path / "output" / "codex_campaigns" / "campaigns.sqlite3").resolve()
+    )
     with pytest.raises(ValueError, match="campaign DB must be inside"):
         resolve_campaign_db_path(tmp_path / "outside.sqlite3", repo_root=tmp_path)
     with pytest.raises(ValueError, match="must name a file"):
@@ -102,11 +102,7 @@ def test_codex_campaign_cli_computes_canonical_protocol_hash(tmp_path, capsys) -
 def test_campaign_enforces_candidate_budget_and_immutable_source(tmp_path) -> None:
     db_path = tmp_path / "campaigns.sqlite3"
     initialize_campaign(
-        db_path,
-        campaign_id="research-1",
-        max_candidates=2,
-        sealed_protocol_sha256="2" * 64,
-        familywise_alpha=0.05,
+        db_path, campaign_id="research-1", max_candidates=2, sealed_protocol_sha256="2" * 64, familywise_alpha=0.05
     )
 
     first = register_candidate(
@@ -185,12 +181,7 @@ def test_campaign_enforces_candidate_budget_and_immutable_source(tmp_path) -> No
 
 def test_frozen_shortlist_allows_one_holdout_for_frozen_source(tmp_path) -> None:
     db_path = tmp_path / "campaigns.sqlite3"
-    initialize_campaign(
-        db_path,
-        campaign_id="research-1",
-        max_candidates=3,
-        sealed_protocol_sha256="2" * 64,
-    )
+    initialize_campaign(db_path, campaign_id="research-1", max_candidates=3, sealed_protocol_sha256="2" * 64)
     register_candidate(
         db_path,
         campaign_id="research-1",
@@ -205,11 +196,7 @@ def test_frozen_shortlist_allows_one_holdout_for_frozen_source(tmp_path) -> None
         source_sha256="b" * 64,
         module="strategy_library.generated.b",
     )
-    frozen = freeze_shortlist(
-        db_path,
-        campaign_id="research-1",
-        candidate_ids=["candidate-a"],
-    )
+    frozen = freeze_shortlist(db_path, campaign_id="research-1", candidate_ids=["candidate-a"])
 
     assert frozen["status"] == "frozen"
     with pytest.raises(ValueError, match="new candidates are not allowed"):
@@ -268,12 +255,7 @@ def test_frozen_shortlist_allows_one_holdout_for_frozen_source(tmp_path) -> None
             validation_run_id="validation-a-again",
         )
 
-    complete_holdout(
-        db_path,
-        campaign_id="research-1",
-        candidate_id="candidate-a",
-        decision="PASS",
-    )
+    complete_holdout(db_path, campaign_id="research-1", candidate_id="candidate-a", decision="PASS")
     snapshot = get_campaign(db_path, campaign_id="research-1")
     assert snapshot["holdout_evaluations"][0]["status"] == "completed"
     assert snapshot["holdout_evaluations"][0]["decision"] == "PASS"

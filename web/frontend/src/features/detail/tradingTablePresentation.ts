@@ -74,11 +74,15 @@ function parseSignedValue(value: TableValue): number | null {
 }
 
 function isProfitLossColumn(column: TradingTableColumn): boolean {
-  const label = String(column.label || column.key || '').trim().toLowerCase()
-  return label.includes('盈亏')
-    || label.includes('收益率')
-    || label.includes('收益')
-    || label.includes('return')
-    || label.includes('profit')
-    || label.includes('pnl')
+  const label = String(column.label || column.key || '')
+    .trim()
+    .toLowerCase()
+  return (
+    label.includes('盈亏') ||
+    label.includes('收益率') ||
+    label.includes('收益') ||
+    label.includes('return') ||
+    label.includes('profit') ||
+    label.includes('pnl')
+  )
 }

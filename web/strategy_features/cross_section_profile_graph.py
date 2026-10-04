@@ -1,18 +1,14 @@
 """Feature graph construction for cross-sectional profiles."""
+
 from __future__ import annotations
 
 from collections.abc import Sequence
 from functools import partial
 
-from strategies.api import (
-    SharedFeatureGraph as FeatureGraph,
-    SharedFeatureNodeSpec as FeatureNodeSpec,
-    SharedFeatureRef as FeatureRef,
-)
-from strategies.native_feature_runtime import (
-    make_native_date_feature_node,
-    make_native_stock_feature_graph,
-)
+from strategies.api import SharedFeatureGraph as FeatureGraph
+from strategies.api import SharedFeatureNodeSpec as FeatureNodeSpec
+from strategies.api import SharedFeatureRef as FeatureRef
+from strategies.native_feature_runtime import make_native_date_feature_node, make_native_stock_feature_graph
 
 from .cross_section_profile_date import _date_state_features
 from .cross_section_profile_shared import (
@@ -31,19 +27,11 @@ from .cross_section_profile_stock import _cross_section_stock_features
 
 
 def _make_date_wave_graph(
-    *,
-    kernel_id: str,
-    family: str,
-    stock_output_names: Sequence[str],
-    date_output_names: Sequence[str],
+    *, kernel_id: str, family: str, stock_output_names: Sequence[str], date_output_names: Sequence[str]
 ) -> FeatureGraph:
     stock_names = tuple(stock_output_names)
     date_names = tuple(date_output_names)
-    stock_builder = partial(
-        _cross_section_stock_features,
-        output_names=stock_names,
-        family=family,
-    )
+    stock_builder = partial(_cross_section_stock_features, output_names=stock_names, family=family)
     graph = make_native_stock_feature_graph(
         kernel_id=f"{kernel_id}_stock",
         input_names=("stock_code", "open", "high", "low", "close", "volume", "amount"),
@@ -52,17 +40,14 @@ def _make_date_wave_graph(
         lookback=120,
         warmup=120,
     )
-    date_builder = partial(
-        _date_state_features,
-        family=family,
-        output_names=date_names,
-    )
+    date_builder = partial(_date_state_features, family=family, output_names=date_names)
     date_kernel = make_native_date_feature_node(
         kernel_id=f"{kernel_id}_date",
         input_names=stock_names,
         output_names=date_names,
         builder=date_builder,
         halo=20,
+        parallel_builder=date_builder,
     )
     stock_refs = tuple(node.output for node in graph.nodes)
 
@@ -81,6 +66,7 @@ def _make_date_wave_graph(
                 custom_kernel=date_kernel,
                 row_space="panel",
                 pure=True,
+                scratch_bytes_per_row=16,
                 export=True,
                 output_stage="feature",
             )

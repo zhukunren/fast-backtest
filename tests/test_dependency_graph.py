@@ -4,8 +4,12 @@ from pathlib import Path
 
 import pytest
 
-from tools.audit_dependency_graph import audit_dependency_graph, build_dependency_graph, collect_source_files, find_cycles
-
+from tools.audit_dependency_graph import (
+    audit_dependency_graph,
+    build_dependency_graph,
+    collect_source_files,
+    find_cycles,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -22,12 +26,7 @@ def test_active_product_dependency_graph_is_acyclic() -> None:
 
 
 def test_find_cycles_returns_strongly_connected_components() -> None:
-    graph = {
-        "a": ("b",),
-        "b": ("c",),
-        "c": ("a",),
-        "isolated": (),
-    }
+    graph = {"a": ("b",), "b": ("c",), "c": ("a",), "isolated": ()}
 
     assert find_cycles(graph) == [("a", "b", "c")]
 
@@ -79,24 +78,47 @@ def test_shared_runtime_does_not_import_business_implementations() -> None:
                 violations.append((module, dependency))
     assert violations == []
     from strategies.api import _EXPORTS
+
     assert all(_business_owner(module) == "shared" for module, _ in _EXPORTS.values())
 
 
 def test_web_uses_shared_session_services_without_importing_cli_entry() -> None:
     graph = build_dependency_graph(collect_source_files(ROOT), root=ROOT)
-    imported_app = {dep for module, deps in graph.items() if module.startswith("web.") and ".tests." not in module for dep in deps if dep == "app" or dep.startswith("app.")}
-    assert imported_app == {"app.backtest_session_service", "app.session_metadata"}
+    imported_app = {
+        dep
+        for module, deps in graph.items()
+        if module.startswith("web.") and ".tests." not in module
+        for dep in deps
+        if dep == "app" or dep.startswith("app.")
+    }
+    assert imported_app == {"app.backtest_session_service", "app.session_metadata", "app.runtime_host"}
+    runtime_host_consumers = {
+        module
+        for module, deps in graph.items()
+        if module.startswith("web.") and ".tests." not in module and "app.runtime_host" in deps
+    }
+    assert runtime_host_consumers == {"web.library_worker"}
 
 
 def test_factor_runtime_does_not_import_cli_or_web_implementations() -> None:
     graph = build_dependency_graph(collect_source_files(ROOT), root=ROOT)
-    violations = [(module, dep) for module, deps in graph.items() if _business_owner(module) == "factor" for dep in deps if _business_owner(dep) in {"web", "daily_cli"}]
+    violations = [
+        (module, dep)
+        for module, deps in graph.items()
+        if _business_owner(module) == "factor"
+        for dep in deps
+        if _business_owner(dep) in {"web", "daily_cli"}
+    ]
     assert violations == []
 
 
 def test_business_subsystems_do_not_import_peer_implementations() -> None:
     graph = build_dependency_graph(collect_source_files(ROOT), root=ROOT)
-    violations = [(module, dep) for module, deps in graph.items()
-                  if _business_owner(module) != "shared" and ".tests." not in module
-                  for dep in deps if _business_owner(dep) not in {"shared", _business_owner(module)}]
+    violations = [
+        (module, dep)
+        for module, deps in graph.items()
+        if _business_owner(module) != "shared" and ".tests." not in module
+        for dep in deps
+        if _business_owner(dep) not in {"shared", _business_owner(module)}
+    ]
     assert violations == []

@@ -1,28 +1,20 @@
 from __future__ import annotations
 
-from strategies.api import resolve_backtest_window
-
-from data.timing_readers import (
-    read_index_for_timing,
-)
-
-from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
-from strategies.api import BaseStrategy
-from strategies.api import compute_feature_batch, compute_signal_batch
-
 import numpy as np
 import pandas as pd
-from core.dataframe_utils import (
-    normalize_columns,
-    parse_trade_date,
-    validate_required_columns,
+
+from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
+from core.dataframe_utils import normalize_columns, parse_trade_date, validate_required_columns
+from data.timing_readers import read_index_for_timing
+from strategies.api import (
+    PANEL_SORTED_ATTR,
+    BaseStrategy,
+    apply_guardrails,
+    compute_feature_batch,
+    compute_signal_batch,
+    resolve_backtest_window,
 )
-from strategies.api import apply_guardrails
-from web.strategy_features.profiles import (
-    TREND_MOMENTUM_OUTPUTS,
-    make_standard_ohlcv_feature_graph,
-)
-from strategies.api import PANEL_SORTED_ATTR
+from web.strategy_features.profiles import TREND_MOMENTUM_OUTPUTS, make_standard_ohlcv_feature_graph
 
 # ==========================================================
 # AI 策略元信息（允许 AI 修改）
@@ -81,6 +73,7 @@ FEATURE_GRAPH = make_standard_ohlcv_feature_graph(
 # - 策略只返回 raw buy/sell；direction、标准 signal 和 next_up_limit_ok 由框架 finalization 写入
 # ==========================================================
 
+
 # ==========================================================
 # AI 择时函数（固定名称，AI 决策择时逻辑）
 # - 仅修改 build_time_ok中的<editable> 区域
@@ -93,9 +86,9 @@ def build_time_ok(stock_code: str) -> pd.DataFrame:
     stock_code = str(stock_code or "").strip().upper()
     if not stock_code:
         stock_code = "UNKNOWN"
-    #<editable id="index_code">
+    # <editable id="index_code">
     index_code = "399006.SZ"
-    #</editable>
+    # </editable>
     index_df = read_index_for_timing(
         index_code,
         pd.DataFrame(),
@@ -112,13 +105,13 @@ def build_time_ok(stock_code: str) -> pd.DataFrame:
     index_df = index_df.copy()
     index_df["trade_date"] = pd.to_datetime(index_df["trade_date"], errors="raise").dt.normalize()
     index_df = index_df.sort_values("trade_date", kind="mergesort")
-    #<editable id="timing_filter">
+    # <editable id="timing_filter">
     index_df["close"] = pd.to_numeric(index_df["close"], errors="raise")
     index_df["ret10"] = index_df["close"].pct_change(10)
     index_df["ret20"] = index_df["close"].pct_change(20)
     idx_signal = (index_df["ret10"] > -0.0800) & (index_df["ret20"] > -0.1200)
     index_df["time_ok"] = idx_signal.fillna(False).astype(bool)
-    #</editable>
+    # </editable>
     return index_df
 
 
@@ -153,26 +146,15 @@ def _prepare_panel_frame(panel: pd.DataFrame) -> tuple[pd.DataFrame, bool]:
         raise ValueError(f"panel column is reserved: {_PANEL_ROW_ORDER}")
     duplicate_mask = out.duplicated(["stock_code", "trade_date"], keep=False)
     if bool(duplicate_mask.any()):
-        sample = (
-            out.loc[duplicate_mask, ["stock_code", "trade_date"]]
-            .head(10)
-            .to_dict(orient="records")
-        )
+        sample = out.loc[duplicate_mask, ["stock_code", "trade_date"]].head(10).to_dict(orient="records")
         raise ValueError(f"panel has duplicate stock_code+trade_date rows: {sample}")
     out[_PANEL_ROW_ORDER] = np.arange(len(out), dtype="int64")
-    out = out.sort_values(
-        ["stock_code", "trade_date", _PANEL_ROW_ORDER],
-        kind="mergesort",
-    ).reset_index(drop=True)
+    out = out.sort_values(["stock_code", "trade_date", _PANEL_ROW_ORDER], kind="mergesort").reset_index(drop=True)
     return out, source_marked_sorted
 
 
 def _restore_panel_order(out: pd.DataFrame, *, source_marked_sorted: bool) -> pd.DataFrame:
-    out = (
-        out.sort_values(_PANEL_ROW_ORDER, kind="mergesort")
-        .drop(columns=[_PANEL_ROW_ORDER])
-        .reset_index(drop=True)
-    )
+    out = out.sort_values(_PANEL_ROW_ORDER, kind="mergesort").drop(columns=[_PANEL_ROW_ORDER]).reset_index(drop=True)
     if source_marked_sorted:
         out.attrs[PANEL_SORTED_ATTR] = True
     else:
@@ -181,16 +163,9 @@ def _restore_panel_order(out: pd.DataFrame, *, source_marked_sorted: bool) -> pd
 
 
 def _restore_signal_order(
-    buy_raw: pd.Series,
-    sell_raw: pd.Series,
-    out: pd.DataFrame,
-    *,
-    source_marked_sorted: bool,
+    buy_raw: pd.Series, sell_raw: pd.Series, out: pd.DataFrame, *, source_marked_sorted: bool
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
-    positions = np.argsort(
-        out[_PANEL_ROW_ORDER].to_numpy(copy=False),
-        kind="stable",
-    )
+    positions = np.argsort(out[_PANEL_ROW_ORDER].to_numpy(copy=False), kind="stable")
     return (
         buy_raw.iloc[positions].reset_index(drop=True),
         sell_raw.iloc[positions].reset_index(drop=True),
@@ -199,12 +174,7 @@ def _restore_signal_order(
 
 
 def _group_rolling_mean(grouped, column: str, window: int) -> pd.Series:
-    return (
-        grouped[column]
-        .rolling(window, min_periods=window)
-        .mean()
-        .reset_index(level=0, drop=True)
-    )
+    return grouped[column].rolling(window, min_periods=window).mean().reset_index(level=0, drop=True)
 
 
 def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
@@ -217,9 +187,7 @@ def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
     for window in (1, 3, 5, 20, 60):
         out[f"ret_{window}"] = close / grouped["close"].shift(window) - 1.0
     out["vol_ma_30"] = _group_rolling_mean(grouped, "volume", 30)
-    out["vol_ratio"] = (out["volume"] / out["vol_ma_30"]).replace(
-        [np.inf, -np.inf], np.nan
-    )
+    out["vol_ratio"] = (out["volume"] / out["vol_ma_30"]).replace([np.inf, -np.inf], np.nan)
     out["ma_fast_slope"] = out["ma_fast"] - grouped["ma_fast"].shift(3)
     out["range_pct"] = (out["high"] - out["low"]) / out["close"]
     candle_range = (out["high"] - out["low"]).replace(0, np.nan)
@@ -250,9 +218,7 @@ def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
     return _restore_panel_order(out, source_marked_sorted=source_marked_sorted)
 
 
-def _compute_panel_signals(
-    panel: pd.DataFrame,
-) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+def _compute_panel_signals(panel: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     missing = sorted(set(_PANEL_FEATURE_COLUMNS) - set(panel.columns), key=str.casefold)
     if missing:
         raise ValueError(f"panel signal stage is missing declared feature columns: {missing}")
@@ -275,11 +241,7 @@ def _compute_panel_signals(
     )
     out["score"] = raw_score.replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
 
-    trend_ok = (
-        (out["ma_fast"] > out["ma_mid"])
-        & (out["ma_mid"] > out["ma_slow"])
-        & (out["ret_60"] > 0.0500)
-    )
+    trend_ok = (out["ma_fast"] > out["ma_mid"]) & (out["ma_mid"] > out["ma_slow"]) & (out["ret_60"] > 0.0500)
     drop_ok = (out["ret_1"] <= -0.0280) & (out["ret_1"] >= -0.0460)
     range_ok = out["range_pct"] >= 0.06
     shape_ok = (
@@ -288,29 +250,13 @@ def _compute_panel_signals(
         & (out["upper_shadow_pct"] <= 0.2600)
         & (out["close_pos"] >= 0.0200)
     )
-    buy_cond = (
-        trend_ok & drop_ok & range_ok & shape_ok & (out["vol_ratio"] >= 1.6250)
-    ).fillna(False)
+    buy_cond = (trend_ok & drop_ok & range_ok & shape_ok & (out["vol_ratio"] >= 1.6250)).fillna(False)
     time_exit = buy_cond.groupby(codes, sort=False).shift(4)
     take_profit = (out["ret_1"] >= 0.0120) | (out["ret_3"] >= 0.0260)
-    stop_loss = (
-        (out["ret_1"] <= -0.0430)
-        | (out["ret_3"] <= -0.0520)
-        | (out["close"] < out["ma_fast"])
-    )
+    stop_loss = (out["ret_1"] <= -0.0430) | (out["ret_3"] <= -0.0520) | (out["close"] < out["ma_fast"])
     sell_cond = (time_exit | take_profit | stop_loss).fillna(False)
-    buy_raw, sell_raw, out = apply_guardrails(
-        out,
-        buy_cond,
-        sell_cond,
-        STRATEGY_META["sort_spec"],
-    )
-    return _restore_signal_order(
-        buy_raw,
-        sell_raw,
-        out,
-        source_marked_sorted=source_marked_sorted,
-    )
+    buy_raw, sell_raw, out = apply_guardrails(out, buy_cond, sell_cond, STRATEGY_META["sort_spec"])
+    return _restore_signal_order(buy_raw, sell_raw, out, source_marked_sorted=source_marked_sorted)
 
 
 # ==========================================================
@@ -322,12 +268,9 @@ class Strategy(BaseStrategy):
     USE_SHARED_FEATURE_PLAN = True
 
     def compute_features(self, panel: PanelView) -> FeatureBatch:
-        return compute_feature_batch(
-            panel,
-            _compute_panel_features,
-            strategy_meta=self.STRATEGY_META,
-        )
+        return compute_feature_batch(panel, _compute_panel_features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_panel_signals)
+
     build_time_ok = staticmethod(build_time_ok)

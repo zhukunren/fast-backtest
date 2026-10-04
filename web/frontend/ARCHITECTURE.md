@@ -54,12 +54,14 @@ web/frontend/
 ### 组件类型
 
 #### 1. 页面组件 (views/)
+
 - 顶层路由组件
 - 协调子组件
 - 通过 API 获取数据
 - 管理页面级状态
 
 **示例：**
+
 ```vue
 <script setup>
 import { ref, onMounted } from 'vue'
@@ -85,16 +87,19 @@ onMounted(() => {
 ```
 
 #### 2. 布局组件 (components/layout/)
+
 - Header, Footer, Sidebar
 - 结构性页面元素
 - 导航和全局 UI
 
 #### 3. 功能组件 (components/features/)
+
 - 回测运行器、策略查看器、报告渲染器
 - 自包含功能模块
 - 业务逻辑封装
 
 #### 4. UI 组件 (components/ui/)
+
 - Button, Card, Table, Chart
 - 可复用展示组件
 - 无业务逻辑
@@ -113,12 +118,14 @@ onMounted(() => {
 ### Pinia Stores
 
 位于 `src/stores/`：
+
 - `backtest.js` - 回测执行状态
 - `strategies.js` - 策略目录
 - `reports.js` - 生成的报告
 - `auth.js` - 认证状态（如适用）
 
 **示例 store：**
+
 ```javascript
 import { defineStore } from 'pinia'
 import * as backtestApi from '@/api/backtest'
@@ -127,19 +134,19 @@ export const useBacktestStore = defineStore('backtest', {
   state: () => ({
     running: false,
     currentResult: null,
-    strategies: []
+    strategies: [],
   }),
-  
+
   getters: {
     isRunning: (state) => state.running,
-    hasResult: (state) => state.currentResult !== null
+    hasResult: (state) => state.currentResult !== null,
   },
-  
+
   actions: {
     async loadStrategies() {
       this.strategies = await backtestApi.getStrategies()
     },
-    
+
     async runBacktest(strategyName, period) {
       this.running = true
       try {
@@ -148,8 +155,8 @@ export const useBacktestStore = defineStore('backtest', {
       } finally {
         this.running = false
       }
-    }
-  }
+    },
+  },
 })
 ```
 
@@ -176,6 +183,7 @@ backtestStore.runBacktest('my_strategy', '2024-01-01:2024-12-31')
 路由定义在 `src/router/index.js`。
 
 **主要路由：**
+
 - `/` - 首页/仪表板
 - `/strategies` - 策略目录
 - `/backtest` - 回测运行器
@@ -183,6 +191,7 @@ backtestStore.runBacktest('my_strategy', '2024-01-01:2024-12-31')
 - `/admin` - 管理面板（如适用）
 
 **路由配置示例：**
+
 ```javascript
 import { createRouter, createWebHistory } from 'vue-router'
 import Home from '@/views/Home.vue'
@@ -193,16 +202,16 @@ const routes = [
   { path: '/', name: 'Home', component: Home },
   { path: '/strategies', name: 'Strategies', component: Strategies },
   { path: '/backtest', name: 'Backtest', component: Backtest },
-  { 
-    path: '/reports/:id', 
-    name: 'Report', 
-    component: () => import('@/views/Report.vue')  // 懒加载
-  }
+  {
+    path: '/reports/:id',
+    name: 'Report',
+    component: () => import('@/views/Report.vue'), // 懒加载
+  },
 ]
 
 const router = createRouter({
   history: createWebHistory(),
-  routes
+  routes,
 })
 
 export default router
@@ -213,24 +222,26 @@ export default router
 ## API 集成
 
 API 客户端在 `src/api/`：
+
 - `backtest.js` - 回测端点
 - `strategies.js` - 策略端点
 - `reports.js` - 报告端点
 
 **基础配置：**
+
 ```javascript
 import axios from 'axios'
 
 const client = axios.create({
-  baseURL: '/api',  // Vite dev server 代理
+  baseURL: '/api', // Vite dev server 代理
   timeout: 30000,
   headers: {
-    'Content-Type': 'application/json'
-  }
+    'Content-Type': 'application/json',
+  },
 })
 
 // 请求拦截器（如需要添加 token）
-client.interceptors.request.use(config => {
+client.interceptors.request.use((config) => {
   const token = localStorage.getItem('auth_token')
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
@@ -240,17 +251,18 @@ client.interceptors.request.use(config => {
 
 // 响应拦截器（错误处理）
 client.interceptors.response.use(
-  response => response.data,
-  error => {
+  (response) => response.data,
+  (error) => {
     console.error('API Error:', error)
     return Promise.reject(error)
-  }
+  },
 )
 
 export default client
 ```
 
 **API 模块示例：**
+
 ```javascript
 import client from './client'
 
@@ -261,7 +273,7 @@ export async function getStrategies() {
 export async function runBacktest(strategyName, period) {
   return client.post('/backtest/run', {
     strategy: strategyName,
-    period: period
+    period: period,
   })
 }
 
@@ -289,16 +301,17 @@ npm run dev
 Vite 自动代理 `/api` 到后端：
 
 **vite.config.js:**
+
 ```javascript
 export default {
   server: {
     proxy: {
       '/api': {
-        target: 'http://localhost:8080',  // Flask 后端
-        changeOrigin: true
-      }
-    }
-  }
+        target: 'http://localhost:8080', // Flask 后端
+        changeOrigin: true,
+      },
+    },
+  },
 }
 ```
 
@@ -323,6 +336,7 @@ npm test
 **测试位置：** `src/**/*.spec.js` 或 `tests/unit/`
 
 **示例测试：**
+
 ```javascript
 import { describe, it, expect } from 'vitest'
 import { mount } from '@vue/test-utils'
@@ -331,7 +345,7 @@ import MyComponent from '@/components/MyComponent.vue'
 describe('MyComponent', () => {
   it('renders properly', () => {
     const wrapper = mount(MyComponent, {
-      props: { title: 'Test' }
+      props: { title: 'Test' },
     })
     expect(wrapper.text()).toContain('Test')
   })
@@ -351,6 +365,7 @@ npm run test:e2e
 ### 代码分割
 
 路由通过 `defineAsyncComponent` 懒加载：
+
 ```javascript
 {
   path: '/reports/:id',
@@ -361,17 +376,17 @@ npm run test:e2e
 ### 图表懒加载
 
 重型图表库按需加载：
+
 ```javascript
-const ChartComponent = defineAsyncComponent(() =>
-  import('@/components/features/Chart.vue')
-)
+const ChartComponent = defineAsyncComponent(() => import('@/components/features/Chart.vue'))
 ```
 
 ### API 缓存
 
 遵循 Cache-Control 头：
+
 ```javascript
-client.interceptors.response.use(response => {
+client.interceptors.response.use((response) => {
   // 缓存策略列表等不频繁变化的数据
   if (response.config.url === '/strategies') {
     localStorage.setItem('strategies_cache', JSON.stringify(response.data))
@@ -387,6 +402,7 @@ client.interceptors.response.use(response => {
 ### 全局样式
 
 位于 `src/assets/styles/`：
+
 - `main.css` - 全局样式
 - `variables.css` - CSS 变量
 - `reset.css` - 样式重置
@@ -394,6 +410,7 @@ client.interceptors.response.use(response => {
 ### 组件样式
 
 使用 `<style scoped>`：
+
 ```vue
 <style scoped>
 .my-component {
@@ -405,6 +422,7 @@ client.interceptors.response.use(response => {
 ### CSS 变量
 
 定义在 `variables.css`：
+
 ```css
 :root {
   --color-primary: #3b82f6;
@@ -415,6 +433,7 @@ client.interceptors.response.use(response => {
 ```
 
 使用：
+
 ```css
 .button {
   background: var(--color-primary);
@@ -429,6 +448,7 @@ client.interceptors.response.use(response => {
 见 `web/SECURITY.md` 了解安全模型、token 管理和 CORS 配置。
 
 **关键点：**
+
 - Token 存储在 `localStorage`（仅内部网络模式）
 - CORS 配置限制允许的 origins
 - 输入验证在前端和后端都进行

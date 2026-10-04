@@ -1,6 +1,7 @@
 """
 Configuration enums for run mode and engine selection.
 """
+
 from __future__ import annotations
 
 from enum import Enum
@@ -54,7 +55,4 @@ class EngineId(str, Enum):
     """Strategy-driven target weight preset with an execution ledger"""
 
 
-__all__ = [
-    "RunMode",
-    "EngineId",
-]
+__all__ = ["RunMode", "EngineId"]

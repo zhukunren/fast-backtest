@@ -2,12 +2,7 @@
 Shared helpers for deterministic test fixtures.
 """
 
-__all__ = [
-    "build_price_frame",
-    "stub_tushare_trade_calendar",
-    "temporary_env",
-    "write_local_market_dataset",
-]
+__all__ = ["build_price_frame", "stub_tushare_trade_calendar", "temporary_env", "write_local_market_dataset"]
 
 
 def __getattr__(name: str):

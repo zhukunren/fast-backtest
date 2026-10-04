@@ -1,4 +1,5 @@
 """Daily accounting projection for the broker risk shadow ledger."""
+
 from __future__ import annotations
 
 import math
@@ -7,17 +8,14 @@ from typing import Any
 import pandas as pd
 
 from core.constants import COL_TRADE_DATE
-from ..ledger_contracts import DailySnapshot
+
 from ..costs import fill_totals
+from ..ledger_contracts import DailySnapshot
 from .risk_fill_primitives import RiskDay, RiskLedger, trade_price
 
 
 def record_daily_accounting(
-    ledger: RiskLedger,
-    day: RiskDay,
-    *,
-    emitted_rows: list[dict[str, Any]],
-    strategy_rows: list[dict[str, Any]],
+    ledger: RiskLedger, day: RiskDay, *, emitted_rows: list[dict[str, Any]], strategy_rows: list[dict[str, Any]]
 ) -> None:
     for code, item in day.raw_positions.items():
         price = float(pd.to_numeric(item.get("close", item.get("trade_price", 0.0)), errors="coerce") or 0.0)

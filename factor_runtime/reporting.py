@@ -1,11 +1,12 @@
 """Structured factor artifacts for offline authoring and later Web publication."""
+
 from __future__ import annotations
 
-import json
 import hashlib
+import json
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
-from collections.abc import Mapping
 from typing import Any
 
 from .contracts import FactorRunResult
@@ -23,8 +24,7 @@ def _json_default(value: Any) -> Any:
 
 def _write_json(path: Path, payload: object) -> None:
     path.write_text(
-        json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True, default=_json_default) + "\n",
-        encoding="utf-8",
+        json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True, default=_json_default) + "\n", encoding="utf-8"
     )
 
 
@@ -47,56 +47,51 @@ def write_factor_artifacts(
     root = Path(output_dir)
     root.mkdir(parents=True, exist_ok=True)
     invalidate_factor_handoff(root)
-    _write_json(root / "summary.json", {
-        "schema_version": "factor-summary-v1",
-        "classification": result.classification,
-        "run_contract_hash": result.run_contract_hash,
-        "config_canonical_hash": result.run_contract.config_canonical_hash,
-        "factor_definition_hash": result.factor_definition_hash,
-        "evidence": result.evidence.to_dict(),
-        "metrics": [metric.to_dict() for metric in result.metrics],
-        "invalid_reasons": list(result.invalid_reasons),
-    })
+    _write_json(
+        root / "summary.json",
+        {
+            "schema_version": "factor-summary-v1",
+            "classification": result.classification,
+            "run_contract_hash": result.run_contract_hash,
+            "config_canonical_hash": result.run_contract.config_canonical_hash,
+            "factor_definition_hash": result.factor_definition_hash,
+            "evidence": result.evidence.to_dict(),
+            "metrics": [metric.to_dict() for metric in result.metrics],
+            "invalid_reasons": list(result.invalid_reasons),
+        },
+    )
     _write_json(root / "run_contract.json", result.run_contract.to_dict())
     _write_json(root / "factor_definition.json", result.factor_definition.to_dict())
-    _write_json(root / "execution_stages.json", {
-        "feature_compile": "passed",
-        "feature_execution": "passed",
-        "label_compile": "passed",
-        "label_execution": "passed",
-        "evaluation": result.classification.casefold(),
-    })
-    _write_json(root / "causality.json", {
-        "schema_version": "factor-causality-v1",
-        **dict(result.causality),
-    })
-    _write_json(root / "factor_metrics.json", {
-        "schema_version": "factor-metrics-v1",
-        "metrics": [metric.to_dict() for metric in result.metrics],
-    })
+    _write_json(
+        root / "execution_stages.json",
+        {
+            "feature_compile": "passed",
+            "feature_execution": "passed",
+            "label_compile": "passed",
+            "label_execution": "passed",
+            "evaluation": result.classification.casefold(),
+        },
+    )
+    _write_json(root / "causality.json", {"schema_version": "factor-causality-v1", **dict(result.causality)})
+    _write_json(
+        root / "factor_metrics.json",
+        {"schema_version": "factor-metrics-v1", "metrics": [metric.to_dict() for metric in result.metrics]},
+    )
     horizon_decay = dict(result.horizon_decay)
     horizon_decay.setdefault("schema_version", "factor-horizon-decay-v1")
     horizon_decay.setdefault("metrics", [metric.to_dict() for metric in result.metrics])
     _write_json(root / "horizon_decay.json", horizon_decay)
-    _write_json(root / "exposure_report.json", {
-        "schema_version": "factor-exposure-report-v1",
-        **dict(result.exposure_report),
-    })
-    _write_json(root / "daily_ic.json", {
-        "schema_version": "factor-daily-ic-v1",
-        "records": list(result.daily_records),
-    })
-    layer_returns = {
-        "schema_version": "factor-layer-returns-v1",
-        "records": list(result.layer_records),
-    }
+    _write_json(
+        root / "exposure_report.json", {"schema_version": "factor-exposure-report-v1", **dict(result.exposure_report)}
+    )
+    _write_json(root / "daily_ic.json", {"schema_version": "factor-daily-ic-v1", "records": list(result.daily_records)})
+    layer_returns = {"schema_version": "factor-layer-returns-v1", "records": list(result.layer_records)}
     if result.layer_analysis:
         layer_returns["analysis"] = dict(result.layer_analysis)
     _write_json(root / "layer_returns.json", layer_returns)
-    _write_json(root / "factor_values.json", {
-        "schema_version": "factor-values-v1",
-        "records": list(result.factor_records),
-    })
+    _write_json(
+        root / "factor_values.json", {"schema_version": "factor-values-v1", "records": list(result.factor_records)}
+    )
     try:
         import pandas as pd
 
@@ -124,11 +119,14 @@ def write_factor_artifacts(
     _write_json(root / "factor_description.json", description_payload)
     description_hash = hashlib.sha256((root / "factor_description.json").read_bytes()).hexdigest()
     resolved_config_hash = str(config_hash or hashlib.sha256(str(config).encode("utf-8")).hexdigest())
-    _write_json(root / "source_identity.json", {
-        "source_sha256": resolved_source_hash,
-        "config_canonical_hash": result.run_contract.config_canonical_hash,
-        "source_present": bool(source),
-    })
+    _write_json(
+        root / "source_identity.json",
+        {
+            "source_sha256": resolved_source_hash,
+            "config_canonical_hash": result.run_contract.config_canonical_hash,
+            "source_present": bool(source),
+        },
+    )
 
     # Keep the Web handoff isolated from local diagnostic artifacts. The
     # generation source contains exactly the nine files accepted by the Web
@@ -147,19 +145,22 @@ def write_factor_artifacts(
     ):
         source_path = root / ("summary.json" if filename == "factor_summary.json" else filename)
         (web_root / filename).write_bytes(source_path.read_bytes())
-    _write_json(web_root / "meta.json", {
-        "schema_version": "factor-web-meta-v1",
-        "status": "completed",
-        "generated_at": datetime.now(timezone.utc).isoformat(),
-        "run_contract_hash": result.run_contract_hash,
-        "factor_definition_hash": result.factor_definition_hash,
-        "source_identity": {
-            "factor_sha256": resolved_source_hash,
-            "config_sha256": resolved_config_hash,
-            "config_canonical_hash": result.run_contract.config_canonical_hash,
-            "description_sha256": description_hash,
+    _write_json(
+        web_root / "meta.json",
+        {
+            "schema_version": "factor-web-meta-v1",
+            "status": "completed",
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "run_contract_hash": result.run_contract_hash,
+            "factor_definition_hash": result.factor_definition_hash,
+            "source_identity": {
+                "factor_sha256": resolved_source_hash,
+                "config_sha256": resolved_config_hash,
+                "config_canonical_hash": result.run_contract.config_canonical_hash,
+                "description_sha256": description_hash,
+            },
         },
-    })
+    )
     return {
         "summary": str(root / "summary.json"),
         "run_contract": str(root / "run_contract.json"),
@@ -220,21 +221,23 @@ def load_factor_result(path: str | Path) -> FactorRunResult:
     horizon_decay = _read_json_file(root / "horizon_decay.json") if (root / "horizon_decay.json").is_file() else {}
     causality = _read_json_file(root / "causality.json") if (root / "causality.json").is_file() else {}
     exposure = _read_json_file(root / "exposure_report.json") if (root / "exposure_report.json").is_file() else {}
-    result = FactorRunResult.from_dict({
-        "schema_version": "factor-run-result-v1",
-        "classification": summary.get("classification", "Diagnostic"),
-        "run_contract": _read_json_file(root / "run_contract.json"),
-        "factor_definition": _read_json_file(root / "factor_definition.json"),
-        "metrics": metrics,
-        "daily_records": _read_factor_records(root, "daily_ic.json", "daily_ic.parquet"),
-        "layer_records": _read_factor_records(root, "layer_returns.json", "layer_returns.parquet"),
-        "factor_records": _read_factor_records(root, "factor_values.json", "factor_values.parquet"),
-        "causality": causality,
-        "exposure_report": exposure,
-        "layer_analysis": layer_payload.get("analysis", {}),
-        "horizon_decay": horizon_decay,
-        "invalid_reasons": summary.get("invalid_reasons", []),
-    })
+    result = FactorRunResult.from_dict(
+        {
+            "schema_version": "factor-run-result-v1",
+            "classification": summary.get("classification", "Diagnostic"),
+            "run_contract": _read_json_file(root / "run_contract.json"),
+            "factor_definition": _read_json_file(root / "factor_definition.json"),
+            "metrics": metrics,
+            "daily_records": _read_factor_records(root, "daily_ic.json", "daily_ic.parquet"),
+            "layer_records": _read_factor_records(root, "layer_returns.json", "layer_returns.parquet"),
+            "factor_records": _read_factor_records(root, "factor_values.json", "factor_values.parquet"),
+            "causality": causality,
+            "exposure_report": exposure,
+            "layer_analysis": layer_payload.get("analysis", {}),
+            "horizon_decay": horizon_decay,
+            "invalid_reasons": summary.get("invalid_reasons", []),
+        }
+    )
     _validate_result_identity(result, summary)
     if summary.get("metrics") != [metric.to_dict() for metric in result.metrics]:
         raise ValueError("factor summary and metrics artifact disagree")
@@ -242,7 +245,10 @@ def load_factor_result(path: str | Path) -> FactorRunResult:
 
 
 def _validate_result_identity(result: FactorRunResult, summary: Mapping[str, Any]) -> None:
-    for key, actual in (("run_contract_hash", result.run_contract_hash), ("factor_definition_hash", result.factor_definition_hash)):
+    for key, actual in (
+        ("run_contract_hash", result.run_contract_hash),
+        ("factor_definition_hash", result.factor_definition_hash),
+    ):
         if summary.get(key) != actual:
             raise ValueError(f"factor result identity mismatch: {key}")
 

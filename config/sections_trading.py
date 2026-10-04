@@ -1,6 +1,7 @@
 """
 Trading and portfolio config section loaders.
 """
+
 from __future__ import annotations
 
 import configparser
@@ -13,49 +14,25 @@ _PORTFOLIO_SIGNAL_ALLOCATION_SECTION = "portfolio_signal_allocation"
 
 
 def _pick_section_bool(
-    parser: configparser.ConfigParser,
-    section: str,
-    option: str,
-    *,
-    env: str,
-    fallback: str,
-    default: bool,
+    parser: configparser.ConfigParser, section: str, option: str, *, env: str, fallback: str, default: bool
 ) -> bool:
     return pick_bool(parser, section, option, env=env, fallback=fallback, default=default)
 
 
 def _pick_section_float(
-    parser: configparser.ConfigParser,
-    section: str,
-    option: str,
-    *,
-    env: str,
-    fallback: str,
-    default: float,
+    parser: configparser.ConfigParser, section: str, option: str, *, env: str, fallback: str, default: float
 ) -> float:
     return pick_float(parser, section, option, env=env, fallback=fallback, default=default)
 
 
 def _pick_section_int(
-    parser: configparser.ConfigParser,
-    section: str,
-    option: str,
-    *,
-    env: str,
-    fallback: str,
-    default: int,
+    parser: configparser.ConfigParser, section: str, option: str, *, env: str, fallback: str, default: int
 ) -> int:
     return pick_int(parser, section, option, env=env, fallback=fallback, default=default)
 
 
 def _pick_section_text(
-    parser: configparser.ConfigParser,
-    section: str,
-    option: str,
-    *,
-    env: str,
-    fallback: str,
-    lower: bool = False,
+    parser: configparser.ConfigParser, section: str, option: str, *, env: str, fallback: str, lower: bool = False
 ) -> str:
     return pick_text(parser, section, option, env=env, fallback=fallback, default=fallback, lower=lower)
 
@@ -64,36 +41,16 @@ def build_transaction_cost(parser: configparser.ConfigParser) -> TransactionCost
     return TransactionCostConfig(
         enable=_pick_section_bool(parser, "transaction_cost", "enable", env="TC_ENABLE", fallback="0", default=False),
         commission_rate=_pick_section_float(
-            parser,
-            "transaction_cost",
-            "commission_rate",
-            env="TC_COMMISSION_RATE",
-            fallback="0.0003",
-            default=0.0003,
+            parser, "transaction_cost", "commission_rate", env="TC_COMMISSION_RATE", fallback="0.0003", default=0.0003
         ),
         min_commission=_pick_section_float(
-            parser,
-            "transaction_cost",
-            "min_commission",
-            env="TC_MIN_COMMISSION",
-            fallback="5",
-            default=5.0,
+            parser, "transaction_cost", "min_commission", env="TC_MIN_COMMISSION", fallback="5", default=5.0
         ),
         stamp_duty_rate=_pick_section_float(
-            parser,
-            "transaction_cost",
-            "stamp_duty_rate",
-            env="TC_STAMP_DUTY_RATE",
-            fallback="0.001",
-            default=0.001,
+            parser, "transaction_cost", "stamp_duty_rate", env="TC_STAMP_DUTY_RATE", fallback="0.001", default=0.001
         ),
         slippage_bps=_pick_section_float(
-            parser,
-            "transaction_cost",
-            "slippage_bps",
-            env="TC_SLIPPAGE_BPS",
-            fallback="5",
-            default=5.0,
+            parser, "transaction_cost", "slippage_bps", env="TC_SLIPPAGE_BPS", fallback="5", default=5.0
         ),
         include_buy_commission=_pick_section_bool(
             parser,
@@ -117,12 +74,7 @@ def build_transaction_cost(parser: configparser.ConfigParser) -> TransactionCost
 def build_portfolio(parser: configparser.ConfigParser) -> PortfolioConfig:
     return PortfolioConfig(
         engine=_pick_section_text(
-            parser,
-            _PORTFOLIO_SECTION,
-            "engine",
-            env="PORTFOLIO_ENGINE",
-            fallback="slot_broker",
-            lower=True,
+            parser, _PORTFOLIO_SECTION, "engine", env="PORTFOLIO_ENGINE", fallback="slot_broker", lower=True
         ),
         empty_reentry_mode=_pick_section_text(
             parser,
@@ -188,12 +140,7 @@ def build_portfolio(parser: configparser.ConfigParser) -> PortfolioConfig:
             lower=True,
         ),
         max_positions=_pick_section_int(
-            parser,
-            _PORTFOLIO_SECTION,
-            "max_positions",
-            env="PORTFOLIO_MAX_POSITIONS",
-            fallback="0",
-            default=0,
+            parser, _PORTFOLIO_SECTION, "max_positions", env="PORTFOLIO_MAX_POSITIONS", fallback="0", default=0
         ),
         max_single_position_pct=_pick_section_float(
             parser,
@@ -228,12 +175,7 @@ def build_portfolio(parser: configparser.ConfigParser) -> PortfolioConfig:
             default=True,
         ),
         lot_size=_pick_section_int(
-            parser,
-            _PORTFOLIO_SECTION,
-            "lot_size",
-            env="PORTFOLIO_LOT_SIZE",
-            fallback="100",
-            default=100,
+            parser, _PORTFOLIO_SECTION, "lot_size", env="PORTFOLIO_LOT_SIZE", fallback="100", default=100
         ),
         force_close_mode=_pick_section_text(
             parser,
@@ -250,66 +192,28 @@ def build_fixed_rebalance(parser: configparser.ConfigParser) -> FixedRebalanceCo
     section = "fixed_rebalance"
     return FixedRebalanceConfig(
         target_weights=_pick_section_text(
-            parser,
-            section,
-            "target_weights",
-            env="FIXED_REBALANCE_TARGET_WEIGHTS",
-            fallback="",
+            parser, section, "target_weights", env="FIXED_REBALANCE_TARGET_WEIGHTS", fallback=""
         ),
         symbol_type=_pick_section_text(
-            parser,
-            section,
-            "symbol_type",
-            env="FIXED_REBALANCE_SYMBOL_TYPE",
-            fallback="stock",
-            lower=True,
+            parser, section, "symbol_type", env="FIXED_REBALANCE_SYMBOL_TYPE", fallback="stock", lower=True
         ),
         rebalance_frequency=_pick_section_text(
-            parser,
-            section,
-            "rebalance_frequency",
-            env="FIXED_REBALANCE_FREQUENCY",
-            fallback="month_start",
-            lower=True,
+            parser, section, "rebalance_frequency", env="FIXED_REBALANCE_FREQUENCY", fallback="month_start", lower=True
         ),
         rebalance_dates=_pick_section_text(
-            parser,
-            section,
-            "rebalance_dates",
-            env="FIXED_REBALANCE_DATES",
-            fallback="",
+            parser, section, "rebalance_dates", env="FIXED_REBALANCE_DATES", fallback=""
         ),
         buy_price_col=_pick_section_text(
-            parser,
-            section,
-            "buy_price_col",
-            env="FIXED_REBALANCE_BUY_PRICE_COL",
-            fallback="open",
-            lower=True,
+            parser, section, "buy_price_col", env="FIXED_REBALANCE_BUY_PRICE_COL", fallback="open", lower=True
         ),
         sell_price_col=_pick_section_text(
-            parser,
-            section,
-            "sell_price_col",
-            env="FIXED_REBALANCE_SELL_PRICE_COL",
-            fallback="open",
-            lower=True,
+            parser, section, "sell_price_col", env="FIXED_REBALANCE_SELL_PRICE_COL", fallback="open", lower=True
         ),
         mark_price_col=_pick_section_text(
-            parser,
-            section,
-            "mark_price_col",
-            env="FIXED_REBALANCE_MARK_PRICE_COL",
-            fallback="close",
-            lower=True,
+            parser, section, "mark_price_col", env="FIXED_REBALANCE_MARK_PRICE_COL", fallback="close", lower=True
         ),
         normalize_weights=_pick_section_bool(
-            parser,
-            section,
-            "normalize_weights",
-            env="FIXED_REBALANCE_NORMALIZE_WEIGHTS",
-            fallback="0",
-            default=False,
+            parser, section, "normalize_weights", env="FIXED_REBALANCE_NORMALIZE_WEIGHTS", fallback="0", default=False
         ),
     )
 
@@ -317,44 +221,19 @@ def build_fixed_rebalance(parser: configparser.ConfigParser) -> FixedRebalanceCo
 def build_trade_constraints(parser: configparser.ConfigParser) -> TradeConstraintConfig:
     return TradeConstraintConfig(
         enable_no_trade_day=_pick_section_bool(
-            parser,
-            "trade_constraints",
-            "enable_no_trade_day",
-            env="TC_NO_TRADE_DAY",
-            fallback="1",
-            default=True,
+            parser, "trade_constraints", "enable_no_trade_day", env="TC_NO_TRADE_DAY", fallback="1", default=True
         ),
         enable_limit=_pick_section_bool(
-            parser,
-            "trade_constraints",
-            "enable_limit",
-            env="TC_LIMIT_ENABLE",
-            fallback="1",
-            default=True,
+            parser, "trade_constraints", "enable_limit", env="TC_LIMIT_ENABLE", fallback="1", default=True
         ),
         limit_up_pct=_pick_section_float(
-            parser,
-            "trade_constraints",
-            "limit_up_pct",
-            env="TC_LIMIT_UP_PCT",
-            fallback="0.098",
-            default=0.098,
+            parser, "trade_constraints", "limit_up_pct", env="TC_LIMIT_UP_PCT", fallback="0.098", default=0.098
         ),
         limit_down_pct=_pick_section_float(
-            parser,
-            "trade_constraints",
-            "limit_down_pct",
-            env="TC_LIMIT_DOWN_PCT",
-            fallback="0.098",
-            default=0.098,
+            parser, "trade_constraints", "limit_down_pct", env="TC_LIMIT_DOWN_PCT", fallback="0.098", default=0.098
         ),
         enable_volume_limit=_pick_section_bool(
-            parser,
-            "trade_constraints",
-            "enable_volume_limit",
-            env="TC_VOLUME_LIMIT",
-            fallback="0",
-            default=False,
+            parser, "trade_constraints", "enable_volume_limit", env="TC_VOLUME_LIMIT", fallback="0", default=False
         ),
         max_participation_rate=_pick_section_float(
             parser,
@@ -365,19 +244,9 @@ def build_trade_constraints(parser: configparser.ConfigParser) -> TradeConstrain
             default=0.05,
         ),
         require_next_bar=_pick_section_bool(
-            parser,
-            "trade_constraints",
-            "require_next_bar",
-            env="TC_REQUIRE_NEXT_BAR",
-            fallback="1",
-            default=True,
+            parser, "trade_constraints", "require_next_bar", env="TC_REQUIRE_NEXT_BAR", fallback="1", default=True
         ),
     )
 
 
-__all__ = [
-    "build_fixed_rebalance",
-    "build_portfolio",
-    "build_trade_constraints",
-    "build_transaction_cost",
-]
+__all__ = ["build_fixed_rebalance", "build_portfolio", "build_trade_constraints", "build_transaction_cost"]

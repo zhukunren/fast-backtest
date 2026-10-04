@@ -5,6 +5,7 @@ candidates. It keeps strategy authoring under ``strategy_library/generated``,
 uses the existing V1 session service, and writes machine-readable artifacts for
 future agent workflows without introducing another backtest implementation.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -23,21 +24,9 @@ if str(ROOT) not in sys.path:
 GENERATED_DIR = ROOT / "strategy_library" / "generated"
 DEFAULT_OUTPUT_ROOT = ROOT / "output" / "agent_strategy_runs"
 SENSITIVE_KEY_PARTS = ("password", "passwd", "pwd", "secret", "token", "api_key", "apikey")
-FIRST_CLASS_EVIDENCE = (
-    "source_code",
-    "run_metadata",
-    "logs",
-    "csv_artifacts",
-    "json_artifacts",
-)
+FIRST_CLASS_EVIDENCE = ("source_code", "run_metadata", "logs", "csv_artifacts", "json_artifacts")
 PROTECTED_OVERRIDE_KEYS = frozenset(
-    {
-        "strategy.module",
-        "backtest.start_time",
-        "backtest.end_time",
-        "panel.path",
-        "panel.source",
-    }
+    {"strategy.module", "backtest.start_time", "backtest.end_time", "panel.path", "panel.source"}
 )
 PROTECTED_OVERRIDE_PREFIXES = ("paths.", "mysql.", "tushare.")
 DRAFT_STATIC_CHECK_PROFILE = "draft"
@@ -120,45 +109,27 @@ _TARGET_WEIGHT_EXECUTION_OVERRIDES: dict[str, Any] = {
 }
 
 
-def target_weight_execution_overrides(
-    *,
-    run_mode: str,
-    overrides: Mapping[str, Any] | None = None,
-) -> dict[str, Any]:
+def target_weight_execution_overrides(*, run_mode: str, overrides: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """Merge a supported dynamic execution contract without silent conflicts."""
     mode = str(run_mode or "").strip().casefold()
     if mode not in {"curve", "assess"}:
         raise ValueError(f"target_weight run_mode must be curve or assess: {run_mode!r}")
-    expected_overrides = {
-        **_TARGET_WEIGHT_EXECUTION_OVERRIDES,
-        "run.run_mode": mode,
-    }
+    expected_overrides = {**_TARGET_WEIGHT_EXECUTION_OVERRIDES, "run.run_mode": mode}
     supplied = dict(overrides or {})
     conflicts = sorted(
-        (
-            key
-            for key, expected in expected_overrides.items()
-            if key in supplied and supplied[key] != expected
-        ),
+        (key for key, expected in expected_overrides.items() if key in supplied and supplied[key] != expected),
         key=str.casefold,
     )
     if conflicts:
-        raise ValueError(
-            f"--target-weight-{mode} conflicts with --override values: "
-            f"{conflicts}"
-        )
+        raise ValueError(f"--target-weight-{mode} conflicts with --override values: {conflicts}")
     return {**expected_overrides, **supplied}
 
 
-def target_weight_curve_overrides(
-    overrides: Mapping[str, Any] | None = None,
-) -> dict[str, Any]:
+def target_weight_curve_overrides(overrides: Mapping[str, Any] | None = None) -> dict[str, Any]:
     return target_weight_execution_overrides(run_mode="curve", overrides=overrides)
 
 
-def target_weight_assess_overrides(
-    overrides: Mapping[str, Any] | None = None,
-) -> dict[str, Any]:
+def target_weight_assess_overrides(overrides: Mapping[str, Any] | None = None) -> dict[str, Any]:
     return target_weight_execution_overrides(run_mode="assess", overrides=overrides)
 
 
@@ -213,12 +184,7 @@ def default_output_dir(module: str) -> Path:
     return DEFAULT_OUTPUT_ROOT / f"{_module_slug(module)}_{create_run_id()}"
 
 
-def build_precheck(
-    module: str,
-    path: Path,
-    *,
-    allow_outside_generated: bool,
-) -> dict[str, Any]:
+def build_precheck(module: str, path: Path, *, allow_outside_generated: bool) -> dict[str, Any]:
     exists = path.exists()
     in_generated = _is_relative_to(path, GENERATED_DIR)
     ok = bool(exists and (allow_outside_generated or in_generated))
@@ -249,11 +215,7 @@ def run_static_check(path: Path, *, profile: str = DRAFT_STATIC_CHECK_PROFILE) -
     return check_strategy_path(path, profile=profile)
 
 
-def _resolve_static_check_profile(
-    *,
-    skip_static_check: bool,
-    promotion_check: bool = False,
-) -> str:
+def _resolve_static_check_profile(*, skip_static_check: bool, promotion_check: bool = False) -> str:
     selected = sum(bool(value) for value in (skip_static_check, promotion_check))
     if selected > 1:
         raise ValueError("--promotion and --skip-static-check are mutually exclusive")
@@ -320,11 +282,7 @@ def _load_runtime_host():
     return get_runtime_host()
 
 
-def _runtime_session_kwargs(
-    run_backtest_session_with_overrides,
-    *,
-    get_runtime_host,
-) -> dict[str, Any]:
+def _runtime_session_kwargs(run_backtest_session_with_overrides, *, get_runtime_host) -> dict[str, Any]:
     """Add the resident host when the injected session supports it."""
 
     try:
@@ -334,8 +292,7 @@ def _runtime_session_kwargs(
     except (TypeError, ValueError):
         parameters = {}
     supports_host = "runtime_host" in parameters or any(
-        parameter.kind == parameter.VAR_KEYWORD
-        for parameter in parameters.values()
+        parameter.kind == parameter.VAR_KEYWORD for parameter in parameters.values()
     )
     return {"runtime_host": get_runtime_host()} if supports_host else {}
 
@@ -348,10 +305,7 @@ def _runtime_accepts_keyword(function: object, name: str) -> bool:
         parameters = inspect.signature(function).parameters
     except (TypeError, ValueError):
         return False
-    return name in parameters or any(
-        parameter.kind == parameter.VAR_KEYWORD
-        for parameter in parameters.values()
-    )
+    return name in parameters or any(parameter.kind == parameter.VAR_KEYWORD for parameter in parameters.values())
 
 
 def _dynamic_execution_artifact_policy(overrides: Mapping[str, Any]) -> str | None:
@@ -363,6 +317,18 @@ def _metrics_from_result(result: Any) -> dict[str, Any]:
     if result is None:
         return {}
     payload = getattr(result, "payload", None)
+    from backtest.result import SinglePayload, compute_curve_metrics
+
+    if isinstance(payload, SinglePayload):
+        metrics = compute_curve_metrics(payload.frame)
+        final_net_value = getattr(metrics, "final_net_value", None)
+        return {
+            "mode": "single",
+            "cum_return": None if final_net_value is None else final_net_value - 1,
+            "final_net_value": final_net_value,
+            "max_drawdown": getattr(metrics, "max_drawdown", None),
+            "duration_sec": getattr(result, "duration_sec", None),
+        }
     payload_metrics = getattr(payload, "metrics", None)
     if payload_metrics is not None:
         request = getattr(result, "request", None)
@@ -370,26 +336,14 @@ def _metrics_from_result(result: Any) -> dict[str, Any]:
         base_metrics = {
             "mode": getattr(request, "mode", ""),
             "final_net_value": final_net_value,
-            "cum_return": (
-                None
-                if final_net_value is None
-                else float(final_net_value) - 1.0
-            ),
+            "cum_return": (None if final_net_value is None else float(final_net_value) - 1.0),
             "max_drawdown": getattr(payload_metrics, "max_drawdown", None),
             "signal_stock_count": getattr(request, "signal_stock_count", 0),
             "duration_sec": getattr(result, "duration_sec", None),
-            "actual_segment_trade_count": getattr(
-                payload_metrics, "actual_segment_trade_count", 0
-            ),
-            "actual_segment_avg_trade_return": getattr(
-                payload_metrics, "actual_segment_avg_trade_return", 0.0
-            ),
-            "actual_segment_win_rate": getattr(
-                payload_metrics, "actual_segment_win_rate", 0.0
-            ),
-            "stage_timings_sec": dict(
-                getattr(result, "timings_sec", {}) or {}
-            ),
+            "actual_segment_trade_count": getattr(payload_metrics, "actual_segment_trade_count", 0),
+            "actual_segment_avg_trade_return": getattr(payload_metrics, "actual_segment_avg_trade_return", 0.0),
+            "actual_segment_win_rate": getattr(payload_metrics, "actual_segment_win_rate", 0.0),
+            "stage_timings_sec": dict(getattr(result, "timings_sec", {}) or {}),
         }
         try:
             from tools.eswa_experiments.objectives import summarize_metrics, turnover_from_execution
@@ -398,8 +352,7 @@ def _metrics_from_result(result: Any) -> dict[str, Any]:
                 getattr(payload, "equity_curve", None),
                 base_metrics=base_metrics,
                 turnover=turnover_from_execution(
-                    getattr(payload, "execution", None),
-                    getattr(payload, "equity_curve", None),
+                    getattr(payload, "execution", None), getattr(payload, "equity_curve", None)
                 ),
             )
             for key in ("annualized_return", "sharpe", "sortino", "calmar", "turnover"):
@@ -424,24 +377,14 @@ def _metrics_from_result(result: Any) -> dict[str, Any]:
         try:
             from backtest.result import compute_curve_metrics
 
-            curve_metrics = compute_curve_metrics(
-                getattr(getattr(payload, "execution", None), "equity_curve", None)
-            )
+            curve_metrics = compute_curve_metrics(getattr(getattr(payload, "execution", None), "equity_curve", None))
         except Exception:
             curve_metrics = None
-        final_net_value = (
-            getattr(curve_metrics, "final_net_value", None)
-            if curve_metrics is not None
-            else None
-        )
+        final_net_value = getattr(curve_metrics, "final_net_value", None) if curve_metrics is not None else None
         return {
             "mode": getattr(request, "mode", ""),
             "final_net_value": final_net_value,
-            "cum_return": (
-                None
-                if final_net_value is None
-                else float(final_net_value) - 1.0
-            ),
+            "cum_return": (None if final_net_value is None else float(final_net_value) - 1.0),
             "max_drawdown": getattr(curve_metrics, "max_drawdown", None),
             "signal_stock_count": getattr(request, "signal_stock_count", 0),
             "duration_sec": getattr(result, "duration_sec", None),
@@ -481,7 +424,9 @@ def _strategy_spec_from_descriptor(descriptor: Any) -> dict[str, Any]:
         spec = descriptor.spec
         risk_cfg = descriptor.risk_control
         payload = spec.to_dict() if callable(getattr(spec, "to_dict", None)) else _json_safe(spec)
-        payload["risk_control"] = risk_cfg.to_dict() if callable(getattr(risk_cfg, "to_dict", None)) else _json_safe(risk_cfg)
+        payload["risk_control"] = (
+            risk_cfg.to_dict() if callable(getattr(risk_cfg, "to_dict", None)) else _json_safe(risk_cfg)
+        )
         return payload
     except Exception as exc:
         return {"error": str(exc)}
@@ -517,6 +462,83 @@ def _contract_check_from_descriptor(descriptor: Any, *, strict: bool) -> dict[st
                     "message": f"{type(exc).__name__}: {exc}",
                 }
             ],
+        }
+
+
+def _execution_contract_from_context(ctx: Any) -> dict[str, Any]:
+    """Publish effective settings resolved by the real session."""
+    fields = {
+        "run": (
+            "run_mode",
+            "signal_available_at",
+            "exec_buy_timing",
+            "exec_sell_timing",
+            "exec_shift_t1",
+            "exec_allow_intraday",
+            "exec_allow_after_hours_fixed_price_sell",
+        ),
+        "portfolio": (
+            "engine",
+            "force_close_mode",
+            "position_size_method",
+            "enable_group_diversify",
+            "max_positions",
+            "max_gross_exposure",
+            "max_single_position_pct",
+        ),
+        "backtest": ("exclude_bj", "exclude_st", "default_stock_code"),
+        "transaction_cost": ("enable",),
+        "trade_constraints": ("enable_volume_limit",),
+        "fixed_rebalance": (
+            "target_weights",
+            "symbol_type",
+            "rebalance_frequency",
+            "normalize_weights",
+            "rebalance_dates",
+            "buy_price_col",
+            "sell_price_col",
+            "mark_price_col",
+        ),
+    }
+    config = getattr(ctx, "cfg", None)
+    return {
+        f"{section}.{field}": _json_safe(getattr(owner, field))
+        for section, names in fields.items()
+        if (owner := getattr(config, section, None)) is not None
+        for field in names
+        if hasattr(owner, field)
+    }
+
+
+def _fixed_allocation_contract(result: Any, *, strict: bool) -> dict[str, Any]:
+    """Validate the configuration decision consumed by the fixed allocation engine."""
+    from backtest.result import CurvePayload, RebalanceExecutionArtifacts
+    from strategies.api import validate_target_weights
+
+    try:
+        payload = result.payload
+        if strict or not isinstance(payload, CurvePayload) or payload.engine_id != "fixed_rebalance":
+            raise ValueError("fixed allocation requires curve; promotion requires a strategy descriptor")
+        if not isinstance(payload.execution, RebalanceExecutionArtifacts):
+            raise ValueError("fixed allocation execution artifacts are unavailable")
+        weights = dict(payload.decision_artifacts.target_weights)
+        validate_target_weights(weights, construction={"mode": "fixed_weight", "normalize_weights": False})
+        if weights != dict(payload.execution.diagnostics["target_weights"]):
+            raise ValueError("fixed allocation decision and execution weights differ")
+        return {
+            "ok": True,
+            "status": "pass",
+            "strict": False,
+            "source": "config.fixed_rebalance",
+            "target_weights": weights,
+            "issues": [],
+        }
+    except Exception as exc:
+        return {
+            "ok": False,
+            "status": "fail",
+            "strict": strict,
+            "issues": [{"severity": "error", "code": "fixed_allocation_contract_invalid", "message": str(exc)}],
         }
 
 
@@ -558,9 +580,7 @@ def _compact_issues(raw_issues: Any, *, max_items: int = 50) -> list[dict[str, A
         if not isinstance(issue, dict):
             continue
         item = {
-            key: issue.get(key)
-            for key in ("severity", "code", "message", "phase", "source", "path")
-            if key in issue
+            key: issue.get(key) for key in ("severity", "code", "message", "phase", "source", "path") if key in issue
         }
         if item:
             compact.append(item)
@@ -655,11 +675,7 @@ def _runtime_protocol_from_meta(meta: Mapping[str, Any] | None) -> dict[str, Any
         }
 
     raw_experiment_registry = meta.get("experiment_registry")
-    experiment_registry = (
-        raw_experiment_registry
-        if isinstance(raw_experiment_registry, dict)
-        else {}
-    )
+    experiment_registry = raw_experiment_registry if isinstance(raw_experiment_registry, dict) else {}
     return {
         "universe": universe if isinstance(universe, dict) else {},
         "audit": _compact_audit(audit_source if isinstance(audit_source, Mapping) else None),
@@ -680,7 +696,9 @@ def _contract_has_errors(contract_check: Mapping[str, Any] | None) -> bool:
     if not isinstance(contract_check, Mapping):
         return False
     issues = contract_check.get("issues")
-    return isinstance(issues, list) and any(str(item.get("severity") or "").casefold() == "error" for item in issues if isinstance(item, dict))
+    return isinstance(issues, list) and any(
+        str(item.get("severity") or "").casefold() == "error" for item in issues if isinstance(item, dict)
+    )
 
 
 def _derive_iteration_suggestion(
@@ -843,15 +861,7 @@ def evaluate_objective(
     checks: list[dict[str, Any]] = []
 
     def _add(name: str, actual: Any, op: str, threshold: Any, passed: bool) -> None:
-        checks.append(
-            {
-                "name": name,
-                "actual": actual,
-                "operator": op,
-                "threshold": threshold,
-                "passed": bool(passed),
-            }
-        )
+        checks.append({"name": name, "actual": actual, "operator": op, "threshold": threshold, "passed": bool(passed)})
 
     if min_return is not None:
         actual = metrics.get("cum_return")
@@ -861,18 +871,25 @@ def evaluate_objective(
         _add("max_drawdown", actual, "<=", max_drawdown, actual is not None and float(actual) <= float(max_drawdown))
     if min_win_rate is not None:
         actual = metrics.get("actual_segment_win_rate")
-        _add("actual_segment_win_rate", actual, ">=", min_win_rate, actual is not None and float(actual) >= float(min_win_rate))
+        _add(
+            "actual_segment_win_rate",
+            actual,
+            ">=",
+            min_win_rate,
+            actual is not None and float(actual) >= float(min_win_rate),
+        )
     if min_slots is not None:
         min_j, min_i = min_slots
         actual_j = strategy_spec.get("portfolio_num_j")
         actual_i = strategy_spec.get("portfolio_num_i")
-        passed = (
-            actual_j is not None
-            and actual_i is not None
-            and int(actual_j) >= min_j
-            and int(actual_i) >= min_i
+        passed = actual_j is not None and actual_i is not None and int(actual_j) >= min_j and int(actual_i) >= min_i
+        _add(
+            "portfolio_slots",
+            {"portfolio_num_j": actual_j, "portfolio_num_i": actual_i},
+            ">=",
+            {"portfolio_num_j": min_j, "portfolio_num_i": min_i},
+            passed,
         )
-        _add("portfolio_slots", {"portfolio_num_j": actual_j, "portfolio_num_i": actual_i}, ">=", {"portfolio_num_j": min_j, "portfolio_num_i": min_i}, passed)
 
     requested = {
         "min_return": min_return,
@@ -882,12 +899,7 @@ def evaluate_objective(
     }
     requested = {key: value for key, value in requested.items() if value is not None}
     unmet = [item["name"] for item in checks if not item["passed"]]
-    return {
-        "requested": requested,
-        "checks": checks,
-        "passed": None if not checks else not unmet,
-        "unmet": unmet,
-    }
+    return {"requested": requested, "checks": checks, "passed": None if not checks else not unmet, "unmet": unmet}
 
 
 def _failure_payload(
@@ -934,23 +946,14 @@ def _initial_stage_status() -> dict[str, dict[str, Any]]:
     }
 
 
-def _finish_failure(
-    *,
-    output_dir: Path,
-    stages: Mapping[str, Any],
-    **kwargs: Any,
-) -> dict[str, Any]:
+def _finish_failure(*, output_dir: Path, stages: Mapping[str, Any], **kwargs: Any) -> dict[str, Any]:
     payload = _failure_payload(output_dir=output_dir, stages=stages, **kwargs)
     _write_json(output_dir / "execution_stages.json", stages)
     _write_json(output_dir / "summary.json", payload)
     return payload
 
 
-def _runtime_failure_details(
-    meta: Mapping[str, Any] | None,
-    *,
-    fallback: Exception | None = None,
-) -> dict[str, str]:
+def _runtime_failure_details(meta: Mapping[str, Any] | None, *, fallback: Exception | None = None) -> dict[str, str]:
     extra = meta.get("extra") if isinstance(meta, Mapping) else None
     reason = str(extra.get("reason") or "") if isinstance(extra, Mapping) else ""
     prefix = reason.partition(":")[0].strip().casefold()
@@ -979,8 +982,7 @@ def _latest_runtime_meta(output_dir: Path) -> dict[str, Any]:
     if not run_meta_dir.is_dir():
         return {}
     candidates = sorted(
-        (path for path in run_meta_dir.glob("*.json") if path.is_file()),
-        key=lambda path: str(path).casefold(),
+        (path for path in run_meta_dir.glob("*.json") if path.is_file()), key=lambda path: str(path).casefold()
     )
     return _read_json_file(candidates[-1]) if candidates else {}
 
@@ -1006,8 +1008,7 @@ def _run_agent_strategy_backtest_once(
 ) -> dict[str, Any]:
     module, path = resolve_strategy_target(module_or_path)
     static_check_profile = _resolve_static_check_profile(
-        skip_static_check=bool(skip_static_check),
-        promotion_check=bool(promotion_check),
+        skip_static_check=bool(skip_static_check), promotion_check=bool(promotion_check)
     )
     out_dir = Path(output_dir) if output_dir is not None else default_output_dir(module)
     out_dir = out_dir.resolve()
@@ -1031,7 +1032,9 @@ def _run_agent_strategy_backtest_once(
             "min_return": min_return,
             "max_drawdown": max_drawdown,
             "min_win_rate": min_win_rate,
-            "min_slots": None if min_slots is None else {"portfolio_num_j": min_slots[0], "portfolio_num_i": min_slots[1]},
+            "min_slots": None
+            if min_slots is None
+            else {"portfolio_num_j": min_slots[0], "portfolio_num_i": min_slots[1]},
         },
     }
     _write_json(out_dir / "request.json", request_payload)
@@ -1183,27 +1186,16 @@ def _run_agent_strategy_backtest_once(
 
     try:
         base_cfg = get_config(reload=True)
-        session_kwargs: dict[str, Any] = {
-            "raw_print": lambda *args, **kwargs: None,
-            "print_summary": False,
-        }
+        session_kwargs: dict[str, Any] = {"raw_print": lambda *args, **kwargs: None, "print_summary": False}
         if stock_code_list is not None:
             session_kwargs["stock_code_list"] = tuple(stock_code_list)
         session_kwargs.update(
-            _runtime_session_kwargs(
-                run_backtest_session_with_overrides,
-                get_runtime_host=_load_runtime_host,
-            )
+            _runtime_session_kwargs(run_backtest_session_with_overrides, get_runtime_host=_load_runtime_host)
         )
         artifact_policy = _dynamic_execution_artifact_policy(overrides)
         if artifact_policy is not None:
-            if not _runtime_accepts_keyword(
-                run_backtest_session_with_overrides,
-                "artifact_policy",
-            ):
-                raise RuntimeError(
-                    "target_weight requires a session entrypoint with artifact_policy support"
-                )
+            if not _runtime_accepts_keyword(run_backtest_session_with_overrides, "artifact_policy"):
+                raise RuntimeError("target_weight requires a session entrypoint with artifact_policy support")
             session_kwargs["artifact_policy"] = artifact_policy
         outcome = run_backtest_session_with_overrides(base_cfg, overrides, **session_kwargs)
     except Exception as exc:
@@ -1237,10 +1229,10 @@ def _run_agent_strategy_backtest_once(
     metrics = _metrics_from_result(result)
     strategy_spec = _strategy_spec_from_descriptor(descriptor)
     promotion_mode = static_check_profile == PROMOTION_STATIC_CHECK_PROFILE
-    contract_check = _contract_check_from_descriptor(
-        descriptor,
-        strict=bool(promotion_mode),
-    )
+    contract_check = _contract_check_from_descriptor(descriptor, strict=bool(promotion_mode))
+    execution_contract = _execution_contract_from_context(ctx)
+    if execution_contract.get("portfolio.engine") == "fixed_rebalance":
+        contract_check = _fixed_allocation_contract(result, strict=bool(promotion_mode))
     runtime_meta = _runtime_meta_from_ctx(ctx)
     runtime_protocol = _runtime_protocol_from_meta(runtime_meta)
     objective = evaluate_objective(
@@ -1260,11 +1252,7 @@ def _run_agent_strategy_backtest_once(
     ok = result is not None
     if not ok:
         failure = _runtime_failure_details(runtime_meta)
-        stages["framework"] = {
-            "status": "fail",
-            "failure_stage": failure["stage"],
-            "error": failure["reason"],
-        }
+        stages["framework"] = {"status": "fail", "failure_stage": failure["stage"], "error": failure["reason"]}
         payload = _finish_failure(
             status=failure["status"],
             reason=failure["reason"],
@@ -1293,13 +1281,9 @@ def _run_agent_strategy_backtest_once(
         return payload
 
     stages["framework"] = {"status": "pass"}
-    promotion_contract_failed = bool(
-        promotion_mode and contract_check.get("ok") is False
-    )
+    promotion_contract_failed = bool(promotion_mode and contract_check.get("ok") is False)
     if promotion_mode:
-        stages["promotion_contract"] = {
-            "status": "fail" if promotion_contract_failed else "pass"
-        }
+        stages["promotion_contract"] = {"status": "fail" if promotion_contract_failed else "pass"}
     suggestion_payload = _with_advisory_suggestion_fields(
         _derive_iteration_suggestion(
             runtime_ok=bool(ok),
@@ -1312,11 +1296,7 @@ def _run_agent_strategy_backtest_once(
     payload = {
         "ok": not promotion_contract_failed,
         "status": "promotion_contract_failed" if promotion_contract_failed else "completed",
-        "reason": (
-            "runtime strategy contract failed promotion checks"
-            if promotion_contract_failed
-            else ""
-        ),
+        "reason": ("runtime strategy contract failed promotion checks" if promotion_contract_failed else ""),
         "failure_stage": "promotion_contract" if promotion_contract_failed else "",
         "failure_code": "promotion_contract_failed" if promotion_contract_failed else "",
         "error_type": "",
@@ -1331,6 +1311,10 @@ def _run_agent_strategy_backtest_once(
         "metrics": metrics,
         "strategy_spec": strategy_spec,
         "contract_check": contract_check,
+        "execution_contract": execution_contract,
+        "portfolio_construction": _json_safe(descriptor.advanced.portfolio_construction.to_dict())
+        if descriptor is not None and hasattr(descriptor, "advanced")
+        else {},
         "universe": runtime_protocol.get("universe", {}),
         "audit": runtime_protocol.get("audit", {}),
         "robustness": runtime_protocol.get("robustness", {}),
@@ -1377,8 +1361,7 @@ def run_agent_strategy_backtest(
     campaign_db: str | Path | None = None,
 ) -> dict[str, Any]:
     static_check_profile = _resolve_static_check_profile(
-        skip_static_check=bool(skip_static_check),
-        promotion_check=bool(promotion_check),
+        skip_static_check=bool(skip_static_check), promotion_check=bool(promotion_check)
     )
     campaign_id = str(campaign_id or "").strip()
     candidate_id = str(candidate_id or "").strip()
@@ -1386,9 +1369,7 @@ def run_agent_strategy_backtest(
     if not db_path.is_absolute():
         db_path = ROOT / db_path
     module, path = resolve_strategy_target(module_or_path)
-    effective_output_dir = (
-        Path(output_dir) if output_dir is not None else default_output_dir(module)
-    ).resolve()
+    effective_output_dir = (Path(output_dir) if output_dir is not None else default_output_dir(module)).resolve()
 
     def _campaign_precheck_failure(reason: str) -> dict[str, Any]:
         effective_output_dir.mkdir(parents=True, exist_ok=True)
@@ -1438,18 +1419,12 @@ def run_agent_strategy_backtest(
         if not candidate_id:
             return _campaign_precheck_failure("candidate_id is required when campaign_id is set")
         if not source_hash:
-            return _campaign_precheck_failure(
-                "candidate source must exist before campaign registration"
-            )
+            return _campaign_precheck_failure("candidate source must exist before campaign registration")
         try:
             from core.research_campaign import register_candidate
 
             register_candidate(
-                db_path,
-                campaign_id=campaign_id,
-                candidate_id=candidate_id,
-                source_sha256=source_hash,
-                module=module,
+                db_path, campaign_id=campaign_id, candidate_id=candidate_id, source_sha256=source_hash, module=module
             )
         except Exception as exc:
             return _campaign_precheck_failure(str(exc))
@@ -1472,10 +1447,7 @@ def run_agent_strategy_backtest(
         min_slots=min_slots,
         stock_code_list=stock_code_list,
     )
-    payload["identity"] = {
-        "strategy_source_sha256": source_hash,
-        "strategy_module": module,
-    }
+    payload["identity"] = {"strategy_source_sha256": source_hash, "strategy_module": module}
     payload["research_governance"] = {
         "role": "discovery",
         "campaign_id": campaign_id,
@@ -1516,7 +1488,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--module", required=True, help="Strategy module or repo-relative .py path.")
     parser.add_argument("--start-time", required=True, help="Backtest start date, YYYYMMDD.")
     parser.add_argument("--end-time", required=True, help="Backtest end date, YYYYMMDD.")
-    parser.add_argument("--output-dir", default="", help="Artifact directory; defaults under output/agent_strategy_runs/.")
+    parser.add_argument(
+        "--output-dir", default="", help="Artifact directory; defaults under output/agent_strategy_runs/."
+    )
     parser.add_argument("--panel-source", default="parquet", choices=["parquet"])
     parser.add_argument("--panel-path", default="", help="Optional panel.path override.")
     parser.add_argument("--profile-timing", action="store_true", help="Enable stage timing in run config.")
@@ -1549,10 +1523,16 @@ def build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Skip AST diagnostics only; compile and source-security checks still run.",
     )
-    parser.add_argument("--override", action="append", default=[], help="Extra config override key=value. Sensitive keys are rejected.")
-    parser.add_argument("--min-return", type=float, default=None, help="Optional minimum cumulative return, e.g. 4.0 for +400%%.")
+    parser.add_argument(
+        "--override", action="append", default=[], help="Extra config override key=value. Sensitive keys are rejected."
+    )
+    parser.add_argument(
+        "--min-return", type=float, default=None, help="Optional minimum cumulative return, e.g. 4.0 for +400%%."
+    )
     parser.add_argument("--max-drawdown", type=float, default=None, help="Optional maximum drawdown, e.g. 0.35.")
-    parser.add_argument("--min-win-rate", type=float, default=None, help="Optional minimum actual segment win rate, e.g. 0.55.")
+    parser.add_argument(
+        "--min-win-rate", type=float, default=None, help="Optional minimum actual segment win rate, e.g. 0.55."
+    )
     parser.add_argument("--min-slots", default="", help="Optional minimum portfolio slots as JxI, e.g. 2x2.")
     parser.add_argument("--campaign-id", default="", help="Pre-registered Codex search campaign id.")
     parser.add_argument("--candidate-id", default="", help="Candidate id, immutable within the campaign.")
@@ -1594,15 +1574,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             campaign_db=(Path(args.campaign_db) if str(args.campaign_db).strip() else None),
         )
     except Exception as exc:
-        payload = {
-            "ok": False,
-            "status": "argument_failed",
-            "reason": str(exc),
-        }
+        payload = {"ok": False, "status": "argument_failed", "reason": str(exc)}
         payload.update(
-            _with_advisory_suggestion_fields(
-                _failure_iteration_suggestion(status="argument_failed", reason=str(exc))
-            )
+            _with_advisory_suggestion_fields(_failure_iteration_suggestion(status="argument_failed", reason=str(exc)))
         )
     if args is not None and str(getattr(args, "json_out", "") or "").strip():
         _write_json(Path(args.json_out), payload)

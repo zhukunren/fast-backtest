@@ -1,12 +1,12 @@
 """Assessment-source dispatch at the orchestration result boundary."""
+
 from __future__ import annotations
 
 import pandas as pd
 
-from core.exceptions import DataValidationError
-
 from backtest.context import BacktestContext
 from backtest.engines import LedgerAssessmentSource, SegmentAssessmentSource
+from core.exceptions import DataValidationError
 
 
 def project_assessment_summary(
@@ -39,13 +39,8 @@ def project_assessment_summary(
             trades_df=assessment_source.trade_segments_df,
         )
     else:
-        raise DataValidationError(
-            f"engine {engine_id!r} did not provide an assessment source"
-        )
-    return assess.attach_topn_trade_segments_summary(
-        summary_df,
-        topn_summary_df,
-    )
+        raise DataValidationError(f"engine {engine_id!r} did not provide an assessment source")
+    return assess.attach_topn_trade_segments_summary(summary_df, topn_summary_df)
 
 
 __all__ = ["project_assessment_summary"]

@@ -1,10 +1,10 @@
 """Shared validation primitives for hot-path timing reports."""
+
 from __future__ import annotations
 
-from copy import deepcopy
 import math
+from copy import deepcopy
 from typing import Any
-
 
 HOTPATH_REPORT_SCHEMA_VERSION = 2
 
@@ -28,11 +28,7 @@ def _measurement_protocol(*, warmup: int, min_sample_ms: float) -> dict[str, obj
 
 
 def _failed_comparison(status: str, *, reason: str, **details: Any) -> dict[str, Any]:
-    return {
-        "ok": False,
-        "status": status,
-        "failures": [{"reason": reason, **details}],
-    }
+    return {"ok": False, "status": status, "failures": [{"reason": reason, **details}]}
 
 
 def _positive_int(payload: dict[str, Any], field: str) -> int:
@@ -75,18 +71,12 @@ def _validated_tolerance(value: object) -> float | None:
 
 
 def _validate_measurement_protocol(
-    report: dict[str, Any],
-    *,
-    label: str,
+    report: dict[str, Any], *, label: str
 ) -> tuple[dict[str, object] | None, dict[str, Any] | None]:
     protocol = report.get("measurement_protocol")
     expected_fields = {*_MEASUREMENT_PROTOCOL_FIXED_FIELDS, "minimum_sample_ms", "warmup_calls"}
     if not isinstance(protocol, dict) or set(protocol) != expected_fields:
-        return None, _failed_comparison(
-            f"invalid_{label}",
-            reason="invalid_measurement_protocol",
-            report=label,
-        )
+        return None, _failed_comparison(f"invalid_{label}", reason="invalid_measurement_protocol", report=label)
     for field, expected in _MEASUREMENT_PROTOCOL_FIXED_FIELDS.items():
         if protocol.get(field) != expected:
             return None, _failed_comparison(
@@ -111,20 +101,11 @@ def _validate_measurement_protocol(
 
 
 def _validate_case_measurement(
-    result: object,
-    *,
-    case: str,
-    label: str,
-    repeat: int,
-    minimum_sample_ms: float,
+    result: object, *, case: str, label: str, repeat: int, minimum_sample_ms: float
 ) -> dict[str, Any] | None:
     if not isinstance(result, dict):
         return _failed_comparison(
-            f"invalid_{label}",
-            reason="invalid_case_measurement",
-            report=label,
-            case=case,
-            field="case",
+            f"invalid_{label}", reason="invalid_case_measurement", report=label, case=case, field="case"
         )
     elapsed_ms = _positive_finite(result.get("elapsed_ms"))
     result_rows = result.get("result_rows")
@@ -147,11 +128,7 @@ def _validate_case_measurement(
         or len(iterations) != repeat
     ):
         return _failed_comparison(
-            f"invalid_{label}",
-            reason="invalid_case_measurement",
-            report=label,
-            case=case,
-            field="sample_shape",
+            f"invalid_{label}", reason="invalid_case_measurement", report=label, case=case, field="sample_shape"
         )
 
     normalized_samples: list[float] = []
@@ -181,50 +158,25 @@ def _validate_case_measurement(
             )
         normalized_samples.append(sample_ms)
 
-    if not math.isclose(
-        elapsed_ms,
-        min(normalized_samples),
-        rel_tol=1e-6,
-        abs_tol=2e-6,
-    ):
+    if not math.isclose(elapsed_ms, min(normalized_samples), rel_tol=1e-6, abs_tol=2e-6):
         return _failed_comparison(
-            f"invalid_{label}",
-            reason="invalid_case_measurement",
-            report=label,
-            case=case,
-            field="elapsed_ms",
+            f"invalid_{label}", reason="invalid_case_measurement", report=label, case=case, field="elapsed_ms"
         )
     return None
 
 
 def _validate_round_capture(
-    report: dict[str, Any],
-    *,
-    label: str,
-    case_names: set[str],
-    benchmark_rounds: int,
+    report: dict[str, Any], *, label: str, case_names: set[str], benchmark_rounds: int
 ) -> dict[str, Any] | None:
     capture = report.get("round_capture")
     if benchmark_rounds == 1:
         if capture is None:
             return None
-        return _failed_comparison(
-            f"invalid_{label}",
-            reason="unexpected_round_capture",
-            report=label,
-        )
+        return _failed_comparison(f"invalid_{label}", reason="unexpected_round_capture", report=label)
     if benchmark_rounds < 3 or benchmark_rounds % 2 == 0 or not isinstance(capture, dict):
-        return _failed_comparison(
-            f"invalid_{label}",
-            reason="invalid_round_capture",
-            report=label,
-        )
+        return _failed_comparison(f"invalid_{label}", reason="invalid_round_capture", report=label)
     if set(capture) != {"aggregation", "case_elapsed_ms", "rounds"}:
-        return _failed_comparison(
-            f"invalid_{label}",
-            reason="invalid_round_capture",
-            report=label,
-        )
+        return _failed_comparison(f"invalid_{label}", reason="invalid_round_capture", report=label)
     elapsed_by_case = capture.get("case_elapsed_ms")
     if (
         capture.get("aggregation") != ROUND_CAPTURE_AGGREGATION
@@ -232,47 +184,28 @@ def _validate_round_capture(
         or not isinstance(elapsed_by_case, dict)
         or set(elapsed_by_case) != case_names
     ):
-        return _failed_comparison(
-            f"invalid_{label}",
-            reason="invalid_round_capture",
-            report=label,
-        )
+        return _failed_comparison(f"invalid_{label}", reason="invalid_round_capture", report=label)
     cases = report.get("cases")
     assert isinstance(cases, dict)
     for case in sorted(case_names, key=str.casefold):
         values = elapsed_by_case.get(case)
         if not isinstance(values, list) or len(values) != benchmark_rounds:
-            return _failed_comparison(
-                f"invalid_{label}",
-                reason="invalid_round_capture",
-                report=label,
-                case=case,
-            )
+            return _failed_comparison(f"invalid_{label}", reason="invalid_round_capture", report=label, case=case)
         normalized = [_positive_finite(value) for value in values]
         elapsed_ms = _positive_finite(cases[case].get("elapsed_ms"))
         if (
             elapsed_ms is None
             or any(value is None for value in normalized)
             or not math.isclose(
-                elapsed_ms,
-                min(value for value in normalized if value is not None),
-                rel_tol=1e-6,
-                abs_tol=2e-6,
+                elapsed_ms, min(value for value in normalized if value is not None), rel_tol=1e-6, abs_tol=2e-6
             )
         ):
-            return _failed_comparison(
-                f"invalid_{label}",
-                reason="invalid_round_capture",
-                report=label,
-                case=case,
-            )
+            return _failed_comparison(f"invalid_{label}", reason="invalid_round_capture", report=label, case=case)
     return None
 
 
 def _validate_hotpath_report(
-    report: dict[str, Any],
-    *,
-    label: str,
+    report: dict[str, Any], *, label: str
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
     schema_version = report.get("schema_version")
     if (
@@ -310,19 +243,12 @@ def _validate_hotpath_report(
         return None, _failed_comparison(f"invalid_{label}", reason="invalid_case_name")
     for case, result in cases.items():
         measurement_failure = _validate_case_measurement(
-            result,
-            case=case,
-            label=label,
-            repeat=repeat,
-            minimum_sample_ms=float(protocol["minimum_sample_ms"]),
+            result, case=case, label=label, repeat=repeat, minimum_sample_ms=float(protocol["minimum_sample_ms"])
         )
         if measurement_failure is not None:
             return None, measurement_failure
     capture_failure = _validate_round_capture(
-        report,
-        label=label,
-        case_names=set(cases),
-        benchmark_rounds=benchmark_rounds,
+        report, label=label, case_names=set(cases), benchmark_rounds=benchmark_rounds
     )
     if capture_failure is not None:
         return None, capture_failure
@@ -348,11 +274,7 @@ def _case_elapsed(payload: dict[str, Any], case: str) -> float:
 
 
 def _compare_case_timings(
-    payload: dict[str, Any],
-    baseline: dict[str, Any],
-    *,
-    case_names: set[str],
-    tolerance_pct: float,
+    payload: dict[str, Any], baseline: dict[str, Any], *, case_names: set[str], tolerance_pct: float
 ) -> list[dict[str, Any]]:
     failures: list[dict[str, Any]] = []
     for case in sorted(case_names, key=str.casefold):
@@ -360,12 +282,7 @@ def _compare_case_timings(
         baseline_ms = _case_elapsed(baseline, case)
         if current_ms <= 0 or baseline_ms <= 0:
             failures.append(
-                {
-                    "reason": "invalid_elapsed_ms",
-                    "case": case,
-                    "current_ms": current_ms,
-                    "baseline_ms": baseline_ms,
-                }
+                {"reason": "invalid_elapsed_ms", "case": case, "current_ms": current_ms, "baseline_ms": baseline_ms}
             )
             continue
         allowed_ms = baseline_ms * (1.0 + tolerance_pct / 100.0)
@@ -392,10 +309,7 @@ def _aggregate_benchmark_reports(reports: list[dict[str, Any]]) -> dict[str, Any
         rows = _positive_int(report, "rows")
         repeat = _positive_int(report, "repeat")
         benchmark_rounds = _positive_int(report, "benchmark_rounds")
-        protocol, protocol_failure = _validate_measurement_protocol(
-            report,
-            label=f"capture_round_{index + 1}",
-        )
+        protocol, protocol_failure = _validate_measurement_protocol(report, label=f"capture_round_{index + 1}")
         cases = report.get("cases")
         if (
             report.get("schema_version") != HOTPATH_REPORT_SCHEMA_VERSION
@@ -411,12 +325,7 @@ def _aggregate_benchmark_reports(reports: list[dict[str, Any]]) -> dict[str, Any
             raise ValueError(f"invalid benchmark capture report at round {index + 1}")
 
         round_case_names = set(cases)
-        signature = (
-            rows,
-            repeat,
-            tuple(sorted(protocol.items())),
-            tuple(sorted(round_case_names, key=str.casefold)),
-        )
+        signature = (rows, repeat, tuple(sorted(protocol.items())), tuple(sorted(round_case_names, key=str.casefold)))
         if reference_signature is None:
             reference_signature = signature
             case_names = round_case_names

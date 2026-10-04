@@ -1,12 +1,13 @@
 """Process-safe serialization for shared V1 output roots."""
+
 from __future__ import annotations
 
-from contextlib import contextmanager
 import json
 import os
-from pathlib import Path
 import threading
 import time
+from contextlib import contextmanager
+from pathlib import Path
 from typing import Iterator
 
 
@@ -95,12 +96,7 @@ def _write_owner(handle, *, run_id: str | None, purpose: str) -> None:
 
 
 @contextmanager
-def output_run_lock(
-    output_root: Path | str,
-    *,
-    run_id: str | None = None,
-    purpose: str = "run",
-) -> Iterator[None]:
+def output_run_lock(output_root: Path | str, *, run_id: str | None = None, purpose: str = "run") -> Iterator[None]:
     """Serialize writers that retain backwards-compatible fixed output paths."""
     root = Path(output_root).resolve()
     root.mkdir(parents=True, exist_ok=True)
@@ -127,10 +123,7 @@ def output_run_lock(
                 handle.flush()
             while not _try_lock(handle):
                 if time.monotonic() >= deadline:
-                    raise OutputRunLockTimeout(
-                        "timed out waiting for shared backtest output root: "
-                        f"{root}"
-                    )
+                    raise OutputRunLockTimeout(f"timed out waiting for shared backtest output root: {root}")
                 time.sleep(0.05)
             try:
                 _write_owner(handle, run_id=run_id, purpose=purpose)

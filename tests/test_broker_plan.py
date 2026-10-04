@@ -1,6 +1,7 @@
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+
 import pandas as pd
 import pytest
 
@@ -9,12 +10,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tests_support.panel_native_fixtures import (
-    build_trade_plan_from_frames as build_trade_plan,
-)
 from core.constants import DIRECTION_BUY, DIRECTION_SELL
 from core.exceptions import DataValidationError
-
+from tests_support.panel_native_fixtures import build_trade_plan_from_frames as build_trade_plan
 
 pytestmark = pytest.mark.integration
 
@@ -51,10 +49,7 @@ def _make_policy(
     allow_intraday: bool = False,
 ):
     return SimpleNamespace(
-        buy_timing=buy_timing,
-        sell_timing=sell_timing,
-        shift_t1_sell=shift_t1_sell,
-        allow_intraday=allow_intraday,
+        buy_timing=buy_timing, sell_timing=sell_timing, shift_t1_sell=shift_t1_sell, allow_intraday=allow_intraday
     )
 
 
@@ -69,22 +64,13 @@ def _run_case(
 ) -> None:
     price_df = _make_price_df()
     price_frames = {"AAA.SZ": price_df}
-    signal_df = pd.DataFrame(
-        {
-            "trade_date": [price_df.loc[0, "trade_date"]],
-            "stock_code": ["AAA.SZ"],
-        }
-    )
+    signal_df = pd.DataFrame({"trade_date": [price_df.loc[0, "trade_date"]], "stock_code": ["AAA.SZ"]})
     trade_days = price_df["trade_date"].tolist()
     cfg = _make_cfg()
     policy = _make_policy(buy_timing=buy_timing, sell_timing=sell_timing)
 
     plans = build_trade_plan(
-        signal_df,
-        trade_days=trade_days,
-        price_frames=price_frames,
-        execution_policy=policy,
-        cfg=cfg,
+        signal_df, trade_days=trade_days, price_frames=price_frames, execution_policy=policy, cfg=cfg
     )
 
     if len(plans) != 1:
@@ -141,10 +127,7 @@ def test_build_trade_plan_dedups_continuous_topn_signals() -> None:
         }
     )
     signal_df = pd.DataFrame(
-        {
-            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
-            "stock_code": ["AAA.SZ", "AAA.SZ"],
-        }
+        {"trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]), "stock_code": ["AAA.SZ", "AAA.SZ"]}
     )
     plans = build_trade_plan(
         signal_df,
@@ -162,12 +145,7 @@ def test_build_trade_plan_dedups_continuous_topn_signals() -> None:
 
 def test_build_trade_plan_invalid_buy_timing_raises() -> None:
     price_df = _make_price_df()
-    signal_df = pd.DataFrame(
-        {
-            "trade_date": [price_df.loc[0, "trade_date"]],
-            "stock_code": ["AAA.SZ"],
-        }
-    )
+    signal_df = pd.DataFrame({"trade_date": [price_df.loc[0, "trade_date"]], "stock_code": ["AAA.SZ"]})
 
     with pytest.raises(DataValidationError):
         build_trade_plan(
@@ -181,12 +159,7 @@ def test_build_trade_plan_invalid_buy_timing_raises() -> None:
 
 def test_build_trade_plan_rejects_signal_dates_outside_trade_days() -> None:
     price_df = _make_price_df()
-    signal_df = pd.DataFrame(
-        {
-            "trade_date": [pd.Timestamp("2024-01-04")],
-            "stock_code": ["AAA.SZ"],
-        }
-    )
+    signal_df = pd.DataFrame({"trade_date": [pd.Timestamp("2024-01-04")], "stock_code": ["AAA.SZ"]})
 
     with pytest.raises(DataValidationError):
         build_trade_plan(
@@ -210,12 +183,7 @@ def test_build_trade_plan_clips_exit_to_trade_days_window() -> None:
             "direction": [DIRECTION_BUY, "", "", ""],
         }
     )
-    signal_df = pd.DataFrame(
-        {
-            "trade_date": [pd.Timestamp("2024-01-02")],
-            "stock_code": ["AAA.SZ"],
-        }
-    )
+    signal_df = pd.DataFrame({"trade_date": [pd.Timestamp("2024-01-02")], "stock_code": ["AAA.SZ"]})
 
     plans = build_trade_plan(
         signal_df,
@@ -243,12 +211,7 @@ def test_build_trade_plan_marks_window_end_without_exit() -> None:
             "direction": [DIRECTION_BUY, "", ""],
         }
     )
-    signal_df = pd.DataFrame(
-        {
-            "trade_date": [pd.Timestamp("2024-01-02")],
-            "stock_code": ["AAA.SZ"],
-        }
-    )
+    signal_df = pd.DataFrame({"trade_date": [pd.Timestamp("2024-01-02")], "stock_code": ["AAA.SZ"]})
     cfg = _make_cfg()
     cfg.portfolio.force_close_mode = "mark_to_market"
 

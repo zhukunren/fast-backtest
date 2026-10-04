@@ -1,4 +1,5 @@
 """Pure analysis projections for factor layers and horizon retention."""
+
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
@@ -62,7 +63,7 @@ def _pearson(first: np.ndarray, second: np.ndarray) -> float | None:
         return None
     first_centered = first - float(np.mean(first))
     second_centered = second - float(np.mean(second))
-    denominator = float(np.sqrt(np.sum(first_centered ** 2) * np.sum(second_centered ** 2)))
+    denominator = float(np.sqrt(np.sum(first_centered**2) * np.sum(second_centered**2)))
     return float(np.sum(first_centered * second_centered) / denominator) if denominator > 0.0 else None
 
 
@@ -120,54 +121,53 @@ def build_layer_analysis(layer_records: Iterable[Mapping[str, object]]) -> dict[
 
         for layer in expected_layers:
             records = [entries[layer] for _, entries in sorted(records_by_date.items()) if layer in entries]
-            return_summary = _finite_summary(
-                (record.get("equal_weight_return") for record in records), compound=True,
-            )
+            return_summary = _finite_summary((record.get("equal_weight_return") for record in records), compound=True)
             turnover = [
-                value
-                for record in records
-                if (value := _number(record.get("membership_turnover"))) is not None
+                value for record in records if (value := _number(record.get("membership_turnover"))) is not None
             ]
             counts = [
                 int(value)
                 for record in records
                 if (value := _number(record.get("count"))) is not None and value >= 0 and value.is_integer()
             ]
-            layers.append({
-                "layer": layer,
-                **return_summary,
-                "mean_member_count": float(np.mean(counts)) if counts else None,
-                "membership_turnover_observations": len(turnover),
-                "mean_membership_turnover": float(np.mean(turnover)) if turnover else None,
-            })
+            layers.append(
+                {
+                    "layer": layer,
+                    **return_summary,
+                    "mean_member_count": float(np.mean(counts)) if counts else None,
+                    "membership_turnover_observations": len(turnover),
+                    "mean_membership_turnover": float(np.mean(turnover)) if turnover else None,
+                }
+            )
 
         spread_summary = _finite_summary(spreads, compound=False)
-        horizons.append({
-            "horizon": horizon,
-            "overlapping_forward_labels": horizon > 1,
-            "total_dates": len(records_by_date),
-            "complete_quantile_dates": complete_dates,
-            "partial_quantile_dates": partial_dates,
-            "quantiles": expected_layers,
-            "layers": layers,
-            "long_short": {
-                **spread_summary,
-                "compounded_forward_label_return": None,
-                "label": "Q1 minus QN; label-return diagnostic, not executable PnL",
-            },
-            "monotonicity": {
-                "valid_dates": len(monotonicity),
-                "mean_high_to_low_spearman": float(np.mean(monotonicity)) if monotonicity else None,
-                "positive_ratio": float(np.mean(np.asarray(monotonicity) > 0.0)) if monotonicity else None,
-                "label": "Spearman correlation between high-to-low quantile order and forward label returns",
-            },
-        })
+        horizons.append(
+            {
+                "horizon": horizon,
+                "overlapping_forward_labels": horizon > 1,
+                "total_dates": len(records_by_date),
+                "complete_quantile_dates": complete_dates,
+                "partial_quantile_dates": partial_dates,
+                "quantiles": expected_layers,
+                "layers": layers,
+                "long_short": {
+                    **spread_summary,
+                    "compounded_forward_label_return": None,
+                    "label": "Q1 minus QN; label-return diagnostic, not executable PnL",
+                },
+                "monotonicity": {
+                    "valid_dates": len(monotonicity),
+                    "mean_high_to_low_spearman": float(np.mean(monotonicity)) if monotonicity else None,
+                    "positive_ratio": float(np.mean(np.asarray(monotonicity) > 0.0)) if monotonicity else None,
+                    "label": "Spearman correlation between high-to-low quantile order and forward label returns",
+                },
+            }
+        )
     return {"schema_version": "factor-layer-analysis-v1", "horizons": horizons}
 
 
 def build_horizon_decay(
-    metrics: Iterable[FactorMetrics],
-    layer_analysis: Mapping[str, object] | None = None,
+    metrics: Iterable[FactorMetrics], layer_analysis: Mapping[str, object] | None = None
 ) -> dict[str, object]:
     """Project cross-horizon retention while retaining the original metric rows."""
     ordered = sorted(metrics, key=lambda item: item.horizon)
@@ -189,29 +189,33 @@ def build_horizon_decay(
             finite_rank_ic.append((metric.horizon, rank_ic))
         layer = layer_by_horizon.get(metric.horizon, {})
         monotonicity = layer.get("monotonicity", {}) if isinstance(layer, Mapping) else {}
-        rows.append({
-            **metric.to_dict(),
-            "overlapping_forward_labels": metric.horizon > 1,
-            "rank_ic_delta_from_reference": (
-                rank_ic - reference_rank_ic if rank_ic is not None and reference_rank_ic is not None else None
-            ),
-            "rank_ic_retention": (
-                rank_ic / reference_rank_ic
-                if rank_ic is not None and reference_rank_ic not in {None, 0.0}
-                else None
-            ),
-            "mean_ic_delta_from_reference": (
-                mean_ic - reference_mean_ic if mean_ic is not None and reference_mean_ic is not None else None
-            ),
-            "mean_ic_retention": (
-                mean_ic / reference_mean_ic
-                if mean_ic is not None and reference_mean_ic not in {None, 0.0}
-                else None
-            ),
-            "mean_high_to_low_spearman": (
-                _number(monotonicity.get("mean_high_to_low_spearman")) if isinstance(monotonicity, Mapping) else None
-            ),
-        })
+        rows.append(
+            {
+                **metric.to_dict(),
+                "overlapping_forward_labels": metric.horizon > 1,
+                "rank_ic_delta_from_reference": (
+                    rank_ic - reference_rank_ic if rank_ic is not None and reference_rank_ic is not None else None
+                ),
+                "rank_ic_retention": (
+                    rank_ic / reference_rank_ic
+                    if rank_ic is not None and reference_rank_ic not in {None, 0.0}
+                    else None
+                ),
+                "mean_ic_delta_from_reference": (
+                    mean_ic - reference_mean_ic if mean_ic is not None and reference_mean_ic is not None else None
+                ),
+                "mean_ic_retention": (
+                    mean_ic / reference_mean_ic
+                    if mean_ic is not None and reference_mean_ic not in {None, 0.0}
+                    else None
+                ),
+                "mean_high_to_low_spearman": (
+                    _number(monotonicity.get("mean_high_to_low_spearman"))
+                    if isinstance(monotonicity, Mapping)
+                    else None
+                ),
+            }
+        )
 
     slope = None
     trend = "unavailable"
@@ -234,9 +238,9 @@ def build_horizon_decay(
                     half_retention = float(horizon)
                 else:
                     ratio = (0.5 - previous_retention) / (retention - previous_retention)
-                    half_retention = float(np.exp(
-                        np.log(previous_horizon) + ratio * (np.log(horizon) - np.log(previous_horizon))
-                    ))
+                    half_retention = float(
+                        np.exp(np.log(previous_horizon) + ratio * (np.log(horizon) - np.log(previous_horizon)))
+                    )
                 break
             previous_horizon, previous_retention = horizon, retention
     return {

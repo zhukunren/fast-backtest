@@ -1,4 +1,5 @@
 """Common metric definitions and directional objective gaps."""
+
 from __future__ import annotations
 
 import math
@@ -7,7 +8,6 @@ from typing import Any, Mapping, Sequence
 
 import numpy as np
 import pandas as pd
-
 
 METRIC_NAMES = frozenset(
     {
@@ -109,13 +109,7 @@ class ObjectiveSpec:
             else:
                 passed = math.isclose(actual, self.target, rel_tol=0.0, abs_tol=self.gap_scale)
                 gap = abs(actual - self.target) / self.gap_scale
-        return {
-            **self.to_dict(),
-            "actual": actual,
-            "passed": passed,
-            "gap": gap,
-            "missing_metric": actual is None,
-        }
+        return {**self.to_dict(), "actual": actual, "passed": passed, "gap": gap, "missing_metric": actual is None}
 
 
 def _curve_values(equity_curve: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
@@ -129,8 +123,7 @@ def _curve_values(equity_curve: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
         dates = pd.to_datetime(work.index, errors="raise")
         work = work.assign(_metric_date=dates).sort_values("_metric_date", kind="mergesort")
     value_column = next(
-        (name for name in ("sum_net_value", "net_value", "portfolio_value", "equity") if name in work.columns),
-        None,
+        (name for name in ("sum_net_value", "net_value", "portfolio_value", "equity") if name in work.columns), None
     )
     if value_column is None:
         raise ObjectiveError("equity curve has no supported value column")
@@ -142,10 +135,7 @@ def _curve_values(equity_curve: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
 
 
 def summarize_metrics(
-    equity_curve: pd.DataFrame | None,
-    *,
-    base_metrics: Mapping[str, Any] | None = None,
-    turnover: float | None = None,
+    equity_curve: pd.DataFrame | None, *, base_metrics: Mapping[str, Any] | None = None, turnover: float | None = None
 ) -> dict[str, float | int | None]:
     """Return one metric vocabulary for curve and validation reports.
 
@@ -209,7 +199,15 @@ def turnover_from_execution(execution: Any, equity_curve: pd.DataFrame | None) -
         return None
     if not isinstance(equity_curve, pd.DataFrame) or equity_curve.empty:
         return None
-    value_column = "equity" if "equity" in equity_curve.columns else "sum_net_value" if "sum_net_value" in equity_curve.columns else "net_value" if "net_value" in equity_curve.columns else ""
+    value_column = (
+        "equity"
+        if "equity" in equity_curve.columns
+        else "sum_net_value"
+        if "sum_net_value" in equity_curve.columns
+        else "net_value"
+        if "net_value" in equity_curve.columns
+        else ""
+    )
     if not value_column:
         return None
     equity = pd.to_numeric(equity_curve[value_column], errors="coerce").replace([np.inf, -np.inf], np.nan).dropna()
@@ -219,8 +217,7 @@ def turnover_from_execution(execution: Any, equity_curve: pd.DataFrame | None) -
 
 
 def evaluate_objectives(
-    objectives: Sequence[ObjectiveSpec | Mapping[str, Any]],
-    metrics: Mapping[str, Any],
+    objectives: Sequence[ObjectiveSpec | Mapping[str, Any]], metrics: Mapping[str, Any]
 ) -> dict[str, Any]:
     resolved = [item if isinstance(item, ObjectiveSpec) else ObjectiveSpec.from_mapping(item) for item in objectives]
     evaluated = [item.evaluate(metrics) for item in resolved]

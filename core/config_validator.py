@@ -53,11 +53,24 @@ def _validate_fixed_rebalance_config(cfg, errors: List[str]) -> None:
     frequency = str(getattr(fixed, "rebalance_frequency", "month_start") or "month_start").strip().lower()
     custom_dates = str(getattr(fixed, "rebalance_dates", "") or "").strip()
     valid_freq = {
-        "month_start", "monthly", "month",
-        "quarter_start", "quarterly", "quarter", "q",
-        "year_start", "yearly", "annual", "year", "y",
-        "daily", "day", "every_day",
-        "custom", "fixed_dates", "dates",
+        "month_start",
+        "monthly",
+        "month",
+        "quarter_start",
+        "quarterly",
+        "quarter",
+        "q",
+        "year_start",
+        "yearly",
+        "annual",
+        "year",
+        "y",
+        "daily",
+        "day",
+        "every_day",
+        "custom",
+        "fixed_dates",
+        "dates",
     }
     if frequency not in valid_freq:
         errors.append("fixed_rebalance.rebalance_frequency invalid.")
@@ -94,51 +107,39 @@ def _validate_dynamic_target_weight_config(cfg, errors: List[str]) -> None:
     if not _parse_bool(getattr(run, "exec_shift_t1", False)):
         errors.append("target_weight requires run.exec_shift_t1=1.")
     if _parse_bool(getattr(run, "exec_allow_after_hours_fixed_price_sell", False)):
-        errors.append(
-            "target_weight requires run.exec_allow_after_hours_fixed_price_sell=0."
-        )
+        errors.append("target_weight requires run.exec_allow_after_hours_fixed_price_sell=0.")
 
 
 def _validate_portfolio_config(
-    cfg,
-    errors: List[str],
-    warnings: List[str],
-    *,
-    engine_catalog: Mapping[str, object],
+    cfg, errors: List[str], warnings: List[str], *, engine_catalog: Mapping[str, object]
 ) -> None:
     try:
         engine = normalize_portfolio_engine(cfg.portfolio.engine)
-        empty_reentry_mode = str(getattr(cfg.portfolio, "empty_reentry_mode", "fill_all") or "").strip().lower() or "fill_all"
-        slot_assignment_mode = str(getattr(cfg.portfolio, "slot_assignment_mode", "fixed") or "").strip().lower() or "fixed"
+        empty_reentry_mode = (
+            str(getattr(cfg.portfolio, "empty_reentry_mode", "fill_all") or "").strip().lower() or "fill_all"
+        )
+        slot_assignment_mode = (
+            str(getattr(cfg.portfolio, "slot_assignment_mode", "fixed") or "").strip().lower() or "fixed"
+        )
         enable_group_diversify = _parse_bool(getattr(cfg.portfolio, "enable_group_diversify", False), default=False)
         diversify_group_by = str(getattr(cfg.portfolio, "diversify_group_by", "none") or "").strip()
         diversify_group_by_norm = diversify_group_by.lower()
         group_cap_fallback = str(getattr(cfg.portfolio, "group_cap_fallback", "relax") or "").strip().lower() or "relax"
         force_close_mode = (
-            str(getattr(cfg.portfolio, "force_close_mode", "mark_to_market") or "")
-            .strip()
-            .lower()
-            or "mark_to_market"
+            str(getattr(cfg.portfolio, "force_close_mode", "mark_to_market") or "").strip().lower() or "mark_to_market"
         )
         max_per_group_per_day = int(getattr(cfg.portfolio, "max_per_group_per_day", 0) or 0)
         if engine not in engine_catalog:
             expected = "/".join(engine_catalog)
             errors.append(f"portfolio.engine invalid: {engine!r} (expected {expected})")
         if empty_reentry_mode not in {"fill_all", "staggered"}:
-            errors.append(
-                "portfolio.empty_reentry_mode invalid: "
-                f"{empty_reentry_mode!r} (expected fill_all/staggered)"
-            )
+            errors.append(f"portfolio.empty_reentry_mode invalid: {empty_reentry_mode!r} (expected fill_all/staggered)")
         if slot_assignment_mode not in {"fixed", "round_robin"}:
             errors.append(
-                "portfolio.slot_assignment_mode invalid: "
-                f"{slot_assignment_mode!r} (expected fixed/round_robin)"
+                f"portfolio.slot_assignment_mode invalid: {slot_assignment_mode!r} (expected fixed/round_robin)"
             )
         if group_cap_fallback not in {"relax", "strict"}:
-            errors.append(
-                "portfolio.group_cap_fallback invalid: "
-                f"{group_cap_fallback!r} (expected relax/strict)"
-            )
+            errors.append(f"portfolio.group_cap_fallback invalid: {group_cap_fallback!r} (expected relax/strict)")
         if force_close_mode not in VALID_FORCE_CLOSE_MODES:
             expected = "/".join(VALID_FORCE_CLOSE_MODES)
             errors.append(f"portfolio.force_close_mode invalid: {force_close_mode!r} (expected {expected})")
@@ -157,9 +158,7 @@ def _validate_portfolio_config(
             warnings.append(
                 "portfolio.enable_group_diversify=1 but max_per_group_per_day=0; daily group cap is disabled."
             )
-        if (not enable_group_diversify) and (
-            diversify_group_by_norm != "none" or max_per_group_per_day > 0
-        ):
+        if (not enable_group_diversify) and (diversify_group_by_norm != "none" or max_per_group_per_day > 0):
             warnings.append(
                 "portfolio.enable_group_diversify=0; diversify_group_by/max_per_group_per_day/group_cap_fallback are ignored."
             )
@@ -195,14 +194,10 @@ def _validate_parallel_config(cfg, errors: List[str]) -> None:
             errors.append(f"performance.{field_name} invalid: {exc}")
             workers = 1
         if workers == 0 or workers < -1:
-            errors.append(
-                f"performance.{field_name} must be >= 1 or -1 (use all available cores)."
-            )
+            errors.append(f"performance.{field_name} must be >= 1 or -1 (use all available cores).")
 
     try:
-        threshold = int(
-            getattr(performance, "parallel_partition_threshold", 100_000)
-        )
+        threshold = int(getattr(performance, "parallel_partition_threshold", 100_000))
     except Exception as exc:
         errors.append(f"performance.parallel_partition_threshold invalid: {exc}")
         threshold = 0
@@ -210,9 +205,7 @@ def _validate_parallel_config(cfg, errors: List[str]) -> None:
         errors.append("performance.parallel_partition_threshold must be >= 0.")
 
     try:
-        max_partitions = int(
-            getattr(performance, "parallel_partition_max", 32)
-        )
+        max_partitions = int(getattr(performance, "parallel_partition_max", 32))
     except Exception as exc:
         errors.append(f"performance.parallel_partition_max invalid: {exc}")
         max_partitions = 2
@@ -225,9 +218,7 @@ def _validate_backtest_dates(cfg, errors: List[str]) -> None:
         start = _parse_date(cfg.backtest.start_time)
         end = _parse_date(cfg.backtest.end_time)
         if start > end:
-            errors.append(
-                f"start_time > end_time ({cfg.backtest.start_time} > {cfg.backtest.end_time})"
-            )
+            errors.append(f"start_time > end_time ({cfg.backtest.start_time} > {cfg.backtest.end_time})")
     except Exception as e:
         errors.append(f"invalid backtest date range: {e}")
 
@@ -267,9 +258,7 @@ def _validate_transaction_cost(cfg, warnings: List[str], errors: List[str]) -> N
             errors.append("transaction_cost min_commission must be non-negative.")
         engine = normalize_portfolio_engine(getattr(cfg.portfolio, "engine", "legacy"))
         if tc.enable and engine == "legacy" and tc.min_commission > 0:
-            warnings.append(
-                "transaction_cost enabled with engine=legacy; min_commission will be approximated."
-            )
+            warnings.append("transaction_cost enabled with engine=legacy; min_commission will be approximated.")
     except Exception as e:
         warnings.append(f"transaction_cost config invalid: {e}")
 
@@ -291,17 +280,12 @@ def _validate_execution_policy(cfg, errors: List[str]) -> None:
 
         get_execution_policy(cfg)
         signal_available_at = (
-            str(getattr(cfg.run, "signal_available_at", "after_close") or "")
-            .strip()
-            .lower()
-            .replace("-", "_")
+            str(getattr(cfg.run, "signal_available_at", "after_close") or "").strip().lower().replace("-", "_")
             or "after_close"
         )
         if signal_available_at not in VALID_SIGNAL_AVAILABLE_AT:
             expected = "/".join(VALID_SIGNAL_AVAILABLE_AT)
-            errors.append(
-                f"run.signal_available_at invalid: {signal_available_at!r} (expected {expected})"
-            )
+            errors.append(f"run.signal_available_at invalid: {signal_available_at!r} (expected {expected})")
         elif signal_available_at != "before_close":
             buy_timing = str(getattr(cfg.run, "exec_buy_timing", "")).strip().lower()
             sell_timing = str(getattr(cfg.run, "exec_sell_timing", "")).strip().lower()
@@ -313,8 +297,7 @@ def _validate_execution_policy(cfg, errors: List[str]) -> None:
                 )
             if sell_timing == "signal_close":
                 allow_after_hours = _parse_bool(
-                    getattr(cfg.run, "exec_allow_after_hours_fixed_price_sell", False),
-                    default=False,
+                    getattr(cfg.run, "exec_allow_after_hours_fixed_price_sell", False), default=False
                 )
                 if not allow_after_hours:
                     errors.append(
@@ -332,23 +315,14 @@ def _validate_execution_policy(cfg, errors: List[str]) -> None:
         errors.append(f"invalid execution policy: {e}")
 
 
-def validate_config(
-    cfg,
-    *,
-    engine_catalog: Mapping[str, object],
-) -> Tuple[List[str], List[str]]:
+def validate_config(cfg, *, engine_catalog: Mapping[str, object]) -> Tuple[List[str], List[str]]:
     errors: List[str] = []
     warnings: List[str] = []
     _validate_backtest_dates(cfg, errors)
     _append_runtime_warnings(cfg, errors, warnings)
     _validate_parallel_config(cfg, errors)
     _validate_transaction_cost(cfg, warnings, errors)
-    _validate_portfolio_config(
-        cfg,
-        errors,
-        warnings,
-        engine_catalog=engine_catalog,
-    )
+    _validate_portfolio_config(cfg, errors, warnings, engine_catalog=engine_catalog)
     _validate_trade_constraints(cfg, warnings, errors)
     _validate_execution_policy(cfg, errors)
     return errors, warnings

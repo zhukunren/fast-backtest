@@ -1,4 +1,5 @@
 """Browser page and built-frontend routes."""
+
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -52,6 +53,8 @@ def create_page_blueprint(services: PageRouteServices) -> Blueprint:
 
     @blueprint.route("/admin")
     @blueprint.route("/admin/")
+    @blueprint.route("/codex")
+    @blueprint.route("/codex/")
     def admin_page():
         return render_frontend_entry()
 
@@ -61,11 +64,7 @@ def create_page_blueprint(services: PageRouteServices) -> Blueprint:
         if not dist_root.is_dir():
             return "frontend build not found", 404
         is_hashed_asset = filename.startswith("assets/")
-        response = send_from_directory(
-            dist_root,
-            filename,
-            max_age=31_536_000 if is_hashed_asset else None,
-        )
+        response = send_from_directory(dist_root, filename, max_age=31_536_000 if is_hashed_asset else None)
         if is_hashed_asset:
             response.cache_control.public = True
             response.cache_control.max_age = 31_536_000

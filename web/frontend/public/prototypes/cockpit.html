@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#171a1a" />
+    <title>图表驾驶舱型 - 量化研究视觉原型</title>
+    <link rel="stylesheet" href="./prototype.css" />
+    <script src="./prototype.js" defer></script>
+  </head>
+  <body class="prototype cockpit">
+    <header class="proto-topbar">
+      <a class="proto-logo" href="./index.html" aria-label="返回视觉原型选择">
+        <img src="/brand/soochow-mark.png" alt="东吴证券" width="32" height="32" />
+        <span><strong>东吴证券</strong><small>量化研究</small></span>
+      </a>
+      <nav class="proto-nav" aria-label="原型内导航">
+        <a href="#cockpit-watch">策略组</a>
+        <a href="#cockpit-chart" aria-current="page">图表驾驶舱</a>
+        <a href="#cockpit-orders">交易事件</a>
+      </nav>
+      <div class="proto-top-actions">
+        <span class="status-dot">风险状态稳定</span>
+        <span class="top-utility mono">研究窗口已对齐</span>
+        <a class="proto-link-button" href="./index.html">方案选择</a>
+      </div>
+    </header>
+
+    <main class="prototype-main">
+      <section class="workspace-titlebar" aria-labelledby="cockpit-title">
+        <div>
+          <p class="eyebrow">PERFORMANCE DECISION COCKPIT</p>
+          <h1 id="cockpit-title">风险收益驾驶舱</h1>
+          <p>将策略曲线、当日市场状态、事件和交易记录围绕一个可比较的图表焦点组织。</p>
+        </div>
+        <div class="workspace-actions">
+          <button class="proto-button" type="button">打开对比矩阵</button>
+          <button class="proto-button is-primary" type="button" data-choice="cockpit">选择此方向</button>
+        </div>
+      </section>
+
+      <section class="cockpit-commandbar" aria-label="驾驶舱控制">
+        <label for="cockpit-strategy"
+          ><span>当前策略</span
+          ><select id="cockpit-strategy">
+            <option>深度缺口反转</option>
+            <option>成长板缺口承接</option>
+            <option>日内错价修复</option>
+          </select></label
+        >
+        <label for="cockpit-benchmark"
+          ><span>比较基准</span
+          ><select id="cockpit-benchmark">
+            <option>成长板综合基准</option>
+            <option>创业板指</option>
+            <option>沪深 300</option>
+          </select></label
+        >
+        <label for="cockpit-layer"
+          ><span>图表图层</span
+          ><select id="cockpit-layer">
+            <option>净值 + 回撤事件</option>
+            <option>净值 + 买卖标记</option>
+            <option>净值 + 市场状态</option>
+          </select></label
+        >
+        <div>
+          <button class="proto-button" type="button">保存视图</button
+          ><button class="proto-button is-primary" type="button">框选分析</button>
+        </div>
+      </section>
+
+      <section class="cockpit-layout">
+        <aside id="cockpit-watch" class="cockpit-watch" aria-labelledby="cockpit-watch-title">
+          <header class="cockpit-watch-head">
+            <h2 id="cockpit-watch-title">比较策略组</h2>
+            <span>3 / 4 已选</span>
+          </header>
+          <div class="cockpit-watch-list" data-active-list>
+            <button class="cockpit-watch-row" type="button" aria-pressed="true">
+              <span><strong>深度缺口反转</strong><small>年化 +78.13% | 回撤 -8.91%</small></span
+              ><b class="value-up">+375.96%</b>
+            </button>
+            <button class="cockpit-watch-row" type="button" aria-pressed="false">
+              <span><strong>成长板缺口承接</strong><small>年化 +80.61% | 回撤 -9.66%</small></span
+              ><b class="value-up">+394.03%</b>
+            </button>
+            <button class="cockpit-watch-row" type="button" aria-pressed="false">
+              <span><strong>日内错价修复</strong><small>年化 +71.44% | 回撤 -10.12%</small></span
+              ><b class="value-up">+329.17%</b>
+            </button>
+            <button class="cockpit-watch-row" type="button" aria-pressed="false">
+              <span><strong>横截面广度轮动</strong><small>年化 +39.77% | 回撤 -5.02%</small></span
+              ><b class="value-up">+147.16%</b>
+            </button>
+          </div>
+        </aside>
+
+        <section class="cockpit-center" aria-label="图表焦点">
+          <section id="cockpit-chart" class="chart-surface" aria-labelledby="cockpit-chart-title">
+            <header class="chart-header">
+              <div>
+                <h2 id="cockpit-chart-title">深度缺口反转 - 净值、事件与基准</h2>
+                <p>
+                  当前位置 <span class="mono value-up">4.7596</span> <span class="muted">|</span>
+                  <span data-range-copy>2024-01 至 2026-09</span>
+                </p>
+              </div>
+              <div class="range-switcher" data-range-group aria-label="驾驶舱查看区间">
+                <button type="button" aria-pressed="false" data-range data-range-copy="最近 3 个月">3M</button>
+                <button type="button" aria-pressed="false" data-range data-range-copy="最近 6 个月">6M</button>
+                <button type="button" aria-pressed="false" data-range data-range-copy="今年以来">YTD</button>
+                <button type="button" aria-pressed="true" data-range data-range-copy="2024-01 至 2026-09">ALL</button>
+              </div>
+            </header>
+            <svg class="line-chart" viewBox="0 0 760 311" role="img" aria-label="策略净值、基准和关键事件的图表">
+              <path class="chart-grid-line" d="M48 33H732M48 91H732M48 149H732M48 207H732M48 265H732" fill="none" />
+              <path class="chart-grid-line" d="M48 16V265M219 16V265M390 16V265M561 16V265M732 16V265" fill="none" />
+              <path d="M94 16V265M292 16V265M490 16V265M659 16V265" stroke="rgba(214,174,88,.28)" stroke-width="1" />
+              <path
+                class="chart-area-primary"
+                d="M48 246 L66 239 L85 244 L103 226 L122 235 L141 213 L160 219 L179 198 L198 208 L217 181 L236 193 L255 169 L274 178 L293 147 L312 161 L331 138 L350 152 L370 121 L389 134 L409 107 L428 117 L447 94 L466 110 L485 79 L505 91 L524 67 L543 81 L562 56 L581 68 L600 45 L619 59 L638 32 L657 44 L676 22 L696 36 L714 17 L732 8 L732 265 L48 265 Z"
+              />
+              <path
+                class="chart-line-secondary"
+                d="M48 248 L66 245 L85 238 L103 240 L122 229 L141 231 L160 220 L179 225 L198 211 L217 216 L236 202 L255 208 L274 193 L293 199 L312 183 L331 187 L350 174 L370 181 L389 166 L409 171 L428 158 L447 164 L466 151 L485 158 L505 143 L524 149 L543 136 L562 140 L581 127 L600 135 L619 121 L638 126 L657 114 L676 119 L696 105 L714 112 L732 96"
+              />
+              <path
+                class="chart-line-primary"
+                d="M48 246 L66 239 L85 244 L103 226 L122 235 L141 213 L160 219 L179 198 L198 208 L217 181 L236 193 L255 169 L274 178 L293 147 L312 161 L331 138 L350 152 L370 121 L389 134 L409 107 L428 117 L447 94 L466 110 L485 79 L505 91 L524 67 L543 81 L562 56 L581 68 L600 45 L619 59 L638 32 L657 44 L676 22 L696 36 L714 17 L732 8"
+              />
+              <circle class="chart-event" cx="293" cy="147" r="5" />
+              <circle cx="490" cy="79" r="5" fill="#1d2120" stroke="#d6ae58" stroke-width="2" />
+              <circle cx="659" cy="44" r="5" fill="#1d2120" stroke="#ff8686" stroke-width="2" />
+              <text class="chart-axis-copy" x="7" y="37">400%</text>
+              <text class="chart-axis-copy" x="7" y="95">300%</text>
+              <text class="chart-axis-copy" x="7" y="153">200%</text>
+              <text class="chart-axis-copy" x="7" y="211">100%</text>
+              <text class="chart-axis-copy" x="20" y="269">0%</text>
+              <text class="chart-axis-copy" x="48" y="296">2024-01</text>
+              <text class="chart-axis-copy" x="205" y="296">2024-09</text>
+              <text class="chart-axis-copy" x="376" y="296">2025-05</text>
+              <text class="chart-axis-copy" x="547" y="296">2026-01</text>
+              <text class="chart-axis-copy" x="692" y="296">2026-09</text>
+            </svg>
+          </section>
+
+          <section class="cockpit-events" aria-label="关键图表事件">
+            <article class="cockpit-event">
+              <span>2025-02-10</span><b>回撤修复开始</b><small>缺口修复信号重新放量，策略与基准的收益差扩大。</small>
+            </article>
+            <article class="cockpit-event">
+              <span>2025-11-14</span><b>收益差阶段高点</b><small>累计超额达到 173.2%，后续进入回撤控制观察区。</small>
+            </article>
+            <article class="cockpit-event">
+              <span>2026-06-22</span><b>组合集中度上升</b><small>前三持仓权重接近阈值，图表中保留风险标记。</small>
+            </article>
+          </section>
+        </section>
+
+        <aside class="cockpit-insight" aria-labelledby="cockpit-insight-title">
+          <header class="cockpit-insight-head">
+            <h2 id="cockpit-insight-title">决策提示</h2>
+            <span>实时摘要</span>
+          </header>
+          <div class="cockpit-insight-list">
+            <article class="cockpit-insight-item">
+              <span class="insight-type">PERFORMANCE</span>
+              <h3>策略仍位于比较组前列</h3>
+              <p>累计收益不是唯一优势，风险调整后收益也领先于当前选中的其他策略。</p>
+            </article>
+            <article class="cockpit-insight-item is-watch">
+              <span class="insight-type">MARKET STATE</span>
+              <h3>成长板流动性降温</h3>
+              <p>当前市场环境未否定策略信号，但需要重点关注有效成交和修复幅度。</p>
+            </article>
+            <article class="cockpit-insight-item is-risk">
+              <span class="insight-type">RISK EVENT</span>
+              <h3>集中度接近观察线</h3>
+              <p>前三持仓 57.4%，低于约束上限；若权重继续上升，应打开持仓层复核。</p>
+            </article>
+          </div>
+        </aside>
+      </section>
+
+      <section id="cockpit-orders" class="cockpit-orders" aria-labelledby="cockpit-orders-title">
+        <header class="cockpit-orders-head">
+          <h2 id="cockpit-orders-title">图表事件对应的执行记录</h2>
+          <span>固定所属 generation</span>
+        </header>
+        <div class="data-table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>日期</th>
+                <th>事件</th>
+                <th>标的</th>
+                <th>动作</th>
+                <th class="number">成交价</th>
+                <th class="number">成交数量</th>
+                <th class="number">对净值影响</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="mono">2025-02-10</td>
+                <td>回撤修复</td>
+                <td class="mono">300750.SZ</td>
+                <td>买入</td>
+                <td class="number">182.40</td>
+                <td class="number">8,600</td>
+                <td class="number value-up">+0.74%</td>
+              </tr>
+              <tr>
+                <td class="mono">2025-11-14</td>
+                <td>超额高点</td>
+                <td class="mono">688256.SH</td>
+                <td>持有</td>
+                <td class="number">-</td>
+                <td class="number">-</td>
+                <td class="number value-up">+1.12%</td>
+              </tr>
+              <tr>
+                <td class="mono">2026-06-22</td>
+                <td>集中度观察</td>
+                <td class="mono">301308.SZ</td>
+                <td>买入</td>
+                <td class="number">126.80</td>
+                <td class="number">6,100</td>
+                <td class="number value-down">-0.18%</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <footer class="prototype-footer">
+        <span>图表驾驶舱型原型：以比较、择时和风险事件为主；事件与执行表为视觉样例</span
+        ><a href="./terminal.html">查看数据终端型</a>
+      </footer>
+    </main>
+  </body>
+</html>

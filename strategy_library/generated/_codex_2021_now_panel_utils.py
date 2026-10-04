@@ -1,4 +1,5 @@
 """Small panel-only helpers shared by the restored 2021 strategy family."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -6,7 +7,6 @@ import pandas as pd
 
 from core.dataframe_utils import normalize_columns, parse_trade_date, validate_required_columns
 from strategies.api import PANEL_SORTED_ATTR
-
 
 _PANEL_ROW_ORDER = "__codex_panel_row_order__"
 
@@ -27,27 +27,16 @@ def prepare_panel(panel: pd.DataFrame) -> tuple[pd.DataFrame, bool]:
     out["amount"] = pd.to_numeric(out["amount"], errors="raise")
     duplicate_mask = out.duplicated(["stock_code", "trade_date"], keep=False)
     if bool(duplicate_mask.any()):
-        sample = (
-            out.loc[duplicate_mask, ["trade_date", "stock_code"]]
-            .head(10)
-            .to_dict(orient="records")
-        )
+        sample = out.loc[duplicate_mask, ["trade_date", "stock_code"]].head(10).to_dict(orient="records")
         raise ValueError(f"panel has duplicate stock_code+trade_date rows: {sample}")
     out[_PANEL_ROW_ORDER] = np.arange(len(out), dtype="int64")
-    out = out.sort_values(
-        ["stock_code", "trade_date", _PANEL_ROW_ORDER],
-        kind="mergesort",
-    ).reset_index(drop=True)
+    out = out.sort_values(["stock_code", "trade_date", _PANEL_ROW_ORDER], kind="mergesort").reset_index(drop=True)
     return out, source_marked_sorted
 
 
 def restore_panel_order(out: pd.DataFrame, *, source_marked_sorted: bool) -> pd.DataFrame:
     """Restore the caller's row order while preserving the sorted marker contract."""
-    result = (
-        out.sort_values(_PANEL_ROW_ORDER, kind="mergesort")
-        .drop(columns=[_PANEL_ROW_ORDER])
-        .reset_index(drop=True)
-    )
+    result = out.sort_values(_PANEL_ROW_ORDER, kind="mergesort").drop(columns=[_PANEL_ROW_ORDER]).reset_index(drop=True)
     if source_marked_sorted:
         result.attrs[PANEL_SORTED_ATTR] = True
     else:
@@ -71,13 +60,7 @@ def group_rolling_max(grouped, column: str, window: int) -> pd.Series:
     return grouped[column].rolling(window, min_periods=window).max().reset_index(level=0, drop=True)
 
 
-def group_shifted_rolling(
-    values: pd.Series,
-    stock_codes: pd.Series,
-    window: int,
-    *,
-    operation: str,
-) -> pd.Series:
+def group_shifted_rolling(values: pd.Series, stock_codes: pd.Series, window: int, *, operation: str) -> pd.Series:
     shifted = values.groupby(stock_codes, sort=False).shift(1)
     grouped = shifted.groupby(stock_codes, sort=False)
     rolling = grouped.rolling(window, min_periods=window)

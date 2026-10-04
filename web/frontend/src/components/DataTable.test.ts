@@ -11,7 +11,7 @@ const sortableColumns = [
 ]
 
 function bodyRows(wrapper: ReturnType<typeof mount>): string[][] {
-  return wrapper.findAll('tbody tr').map(row => row.findAll('td').map(cell => cell.text()))
+  return wrapper.findAll('tbody tr').map((row) => row.findAll('td').map((cell) => cell.text()))
 }
 
 describe('DataTable', () => {
@@ -58,18 +58,18 @@ describe('DataTable', () => {
     const returnSort = wrapper.get('button[title="按收益率排序"]')
     await returnSort.trigger('click')
     expect(wrapper.findAll('th')[1].attributes('aria-sort')).toBe('ascending')
-    expect(bodyRows(wrapper).map(row => row[0])).toEqual(['策略 3', '策略 2', '策略 1', '策略 10'])
+    expect(bodyRows(wrapper).map((row) => row[0])).toEqual(['策略 3', '策略 2', '策略 1', '策略 10'])
 
     await returnSort.trigger('click')
     expect(wrapper.findAll('th')[1].attributes('aria-sort')).toBe('descending')
-    expect(bodyRows(wrapper).map(row => row[0])).toEqual(['策略 10', '策略 2', '策略 1', '策略 3'])
+    expect(bodyRows(wrapper).map((row) => row[0])).toEqual(['策略 10', '策略 2', '策略 1', '策略 3'])
 
     await returnSort.trigger('click')
     expect(wrapper.findAll('th')[1].attributes('aria-sort')).toBe('none')
-    expect(bodyRows(wrapper).map(row => row[0])).toEqual(originalRows.map(row => row.name))
+    expect(bodyRows(wrapper).map((row) => row[0])).toEqual(originalRows.map((row) => row.name))
 
     await wrapper.get('button[title="按名称排序"]').trigger('click')
-    expect(bodyRows(wrapper).map(row => row[0])).toEqual(['策略 1', '策略 2', '策略 3', '策略 10'])
+    expect(bodyRows(wrapper).map((row) => row[0])).toEqual(['策略 1', '策略 2', '策略 3', '策略 10'])
   })
 
   it('paginates sorted data and resets the page when its inputs change', async () => {
@@ -92,17 +92,17 @@ describe('DataTable', () => {
 
     expect(wrapper.get('.data-table-page-status').text()).toBe('第 1-2 条，共 4 条 · 第 1/2 页')
     expect(wrapper.get('nav').attributes('aria-label')).toBe('候选策略分页')
-    expect(wrapper.findAll('select option').map(option => option.text())).toEqual(['2', '3'])
+    expect(wrapper.findAll('select option').map((option) => option.text())).toEqual(['2', '3'])
     expect(wrapper.get('button[aria-label="上一页"]').attributes('disabled')).toBeDefined()
 
     await wrapper.get('button[aria-label="下一页"]').trigger('click')
-    expect(bodyRows(wrapper).map(row => row[0])).toEqual(['B', 'A'])
+    expect(bodyRows(wrapper).map((row) => row[0])).toEqual(['B', 'A'])
     expect(wrapper.get('.data-table-page-status').text()).toContain('第 3-4 条')
     expect(keyResolver).toHaveBeenCalledWith(expect.objectContaining({ name: 'B' }), 2)
 
     await wrapper.get('button[title="按收益率排序"]').trigger('click')
     expect(wrapper.get('.data-table-page-status').text()).toContain('第 1/2 页')
-    expect(bodyRows(wrapper).map(row => row[0])).toEqual(['A', 'B'])
+    expect(bodyRows(wrapper).map((row) => row[0])).toEqual(['A', 'B'])
 
     await wrapper.get('select[aria-label="每页显示行数"]').setValue('3')
     expect(wrapper.get('.data-table-page-status').text()).toBe('第 1-3 条，共 4 条 · 第 1/2 页')
@@ -128,23 +128,23 @@ describe('DataTable', () => {
       },
     })
 
-    expect(wrapper.findAll('th').map(header => header.text())).toEqual(['名称', '状态'])
+    expect(wrapper.findAll('th').map((header) => header.text())).toEqual(['名称', '状态'])
     const checkboxes = wrapper.findAll('input[type="checkbox"]')
     expect((checkboxes[1].element as HTMLInputElement).checked).toBe(false)
 
     await checkboxes[1].setValue(true)
-    expect(wrapper.findAll('th').map(header => header.text())).toEqual(['名称', '收益', '状态'])
+    expect(wrapper.findAll('th').map((header) => header.text())).toEqual(['名称', '收益', '状态'])
 
     await wrapper.get('button[title="按名称排序"]').trigger('click')
     await wrapper.findAll('input[type="checkbox"]')[0].setValue(false)
-    expect(wrapper.findAll('th').map(header => header.text())).toEqual(['收益', '状态'])
+    expect(wrapper.findAll('th').map((header) => header.text())).toEqual(['收益', '状态'])
 
     await wrapper.findAll('input[type="checkbox"]')[1].setValue(false)
-    expect(wrapper.findAll('th').map(header => header.text())).toEqual(['状态'])
+    expect(wrapper.findAll('th').map((header) => header.text())).toEqual(['状态'])
     const remaining = wrapper.findAll('input[type="checkbox"]')[2]
     expect(remaining.attributes('disabled')).toBeDefined()
     await remaining.trigger('change')
-    expect(wrapper.findAll('th').map(header => header.text())).toEqual(['状态'])
+    expect(wrapper.findAll('th').map((header) => header.text())).toEqual(['状态'])
 
     await wrapper.setProps({
       columns: [
@@ -153,7 +153,7 @@ describe('DataTable', () => {
       ],
       rows: [{ status: '已成交', direction: '买入' }],
     })
-    expect(wrapper.findAll('th').map(header => header.text())).toEqual(['状态', '方向'])
+    expect(wrapper.findAll('th').map((header) => header.text())).toEqual(['状态', '方向'])
   })
 
   it('maps trading values to semantic tags and profit/loss states', () => {
@@ -168,10 +168,46 @@ describe('DataTable', () => {
       { key: 'pnl', label: '盈亏' },
     ]
     const rows = [
-      { direction: '买入', source: '风控', status: '已成交', reason: '风险恢复', priceType: 'open', risk: 'WARNING', position: '50%', pnl: '+12.5%' },
-      { direction: '卖出', source: '策略', status: '已拒绝', reason: '触发止损', priceType: 'close', risk: 'DANGER', position: '0%', pnl: '-1,200' },
-      { direction: '观望', source: '其他', status: '已跳过', reason: '-', priceType: 'vwap', risk: 'LOCK', position: true, pnl: 0 },
-      { direction: '', source: '', status: '已取消', reason: '', priceType: '', risk: 'NORMAL', position: false, pnl: Number.NaN },
+      {
+        direction: '买入',
+        source: '风控',
+        status: '已成交',
+        reason: '风险恢复',
+        priceType: 'open',
+        risk: 'WARNING',
+        position: '50%',
+        pnl: '+12.5%',
+      },
+      {
+        direction: '卖出',
+        source: '策略',
+        status: '已拒绝',
+        reason: '触发止损',
+        priceType: 'close',
+        risk: 'DANGER',
+        position: '0%',
+        pnl: '-1,200',
+      },
+      {
+        direction: '观望',
+        source: '其他',
+        status: '已跳过',
+        reason: '-',
+        priceType: 'vwap',
+        risk: 'LOCK',
+        position: true,
+        pnl: 0,
+      },
+      {
+        direction: '',
+        source: '',
+        status: '已取消',
+        reason: '',
+        priceType: '',
+        risk: 'NORMAL',
+        position: false,
+        pnl: Number.NaN,
+      },
       { direction: '-', source: '-', status: '未知', reason: '-', priceType: '-', risk: '-', position: '-', pnl: '-' },
     ]
     const wrapper = mount(DataTable, {
@@ -182,25 +218,27 @@ describe('DataTable', () => {
       },
     })
 
-    const classes = wrapper.findAll('.trade-tag').map(tag => tag.classes())
-    expect(classes).toEqual(expect.arrayContaining([
-      expect.arrayContaining(['buy']),
-      expect.arrayContaining(['sell']),
-      expect.arrayContaining(['risk']),
-      expect.arrayContaining(['strategy']),
-      expect.arrayContaining(['order-filled']),
-      expect.arrayContaining(['order-rejected']),
-      expect.arrayContaining(['order-skipped']),
-      expect.arrayContaining(['order-cancelled']),
-      expect.arrayContaining(['risk-recover']),
-      expect.arrayContaining(['risk-trigger']),
-      expect.arrayContaining(['price-open']),
-      expect.arrayContaining(['price-close']),
-      expect.arrayContaining(['state-warning']),
-      expect.arrayContaining(['state-danger']),
-      expect.arrayContaining(['state-lock']),
-      expect.arrayContaining(['ratio']),
-    ]))
+    const classes = wrapper.findAll('.trade-tag').map((tag) => tag.classes())
+    expect(classes).toEqual(
+      expect.arrayContaining([
+        expect.arrayContaining(['buy']),
+        expect.arrayContaining(['sell']),
+        expect.arrayContaining(['risk']),
+        expect.arrayContaining(['strategy']),
+        expect.arrayContaining(['order-filled']),
+        expect.arrayContaining(['order-rejected']),
+        expect.arrayContaining(['order-skipped']),
+        expect.arrayContaining(['order-cancelled']),
+        expect.arrayContaining(['risk-recover']),
+        expect.arrayContaining(['risk-trigger']),
+        expect.arrayContaining(['price-open']),
+        expect.arrayContaining(['price-close']),
+        expect.arrayContaining(['state-warning']),
+        expect.arrayContaining(['state-danger']),
+        expect.arrayContaining(['state-lock']),
+        expect.arrayContaining(['ratio']),
+      ]),
+    )
     expect(wrapper.findAll('td.trade-profit')).toHaveLength(1)
     expect(wrapper.findAll('td.trade-loss')).toHaveLength(1)
     expect(wrapper.findAll('td.trade-neutral')).toHaveLength(1)
@@ -222,6 +260,6 @@ describe('DataTable', () => {
     expect(wrapper.get('[role="region"]').attributes('aria-label')).toBe('数据表格')
     expect(wrapper.get('caption').classes()).toContain('is-visually-hidden')
     expect(wrapper.get('.data-table-wrap').classes()).toContain('compact')
-    expect(wrapper.findAll('th').every(header => header.attributes('style') === undefined)).toBe(true)
+    expect(wrapper.findAll('th').every((header) => header.attributes('style') === undefined)).toBe(true)
   })
 })

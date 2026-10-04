@@ -12,43 +12,36 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.result import CurvePayload, VectorizedExecutionArtifacts
-from config import get_config
+import web.execution as web_execution
+import web.exporter as web_exporter
 from app.offline_smoke_service import (
     OFFLINE_SMOKE_STOCK_CODE,
     materialize_offline_smoke_data,
     offline_smoke_environment,
 )
+from backtest.result import CurvePayload, VectorizedExecutionArtifacts
+from config import get_config
 from tests_support import stub_tushare_trade_calendar
 from tests_support.run_result_factory import curve_result
-import web.exporter as web_exporter
-import web.execution as web_execution
-
 
 pytestmark = pytest.mark.unit
 
 
 def _install_offline_smoke_calendar(monkeypatch: pytest.MonkeyPatch) -> None:
-    stub_tushare_trade_calendar(
-        monkeypatch,
-        pd.bdate_range("2025-01-02", "2025-03-31"),
-    )
+    stub_tushare_trade_calendar(monkeypatch, pd.bdate_range("2025-01-02", "2025-03-31"))
 
 
 def test_execute_web_backtest_returns_completed_with_explicit_result(monkeypatch) -> None:
     merged_df = pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.1]})
     run_result = curve_result(equity_curve=merged_df)
     outcome = SimpleNamespace(
-        result=run_result,
-        ctx=SimpleNamespace(run_id="web_run", meta={"extra": {"status": "completed"}}),
+        result=run_result, ctx=SimpleNamespace(run_id="web_run", meta={"extra": {"status": "completed"}})
     )
     export_calls: list[tuple[str, object]] = []
 
     monkeypatch.setattr(web_execution, "run_backtest_session_with_overrides", lambda *args, **kwargs: outcome)
     monkeypatch.setattr(
-        web_execution,
-        "export_run",
-        lambda run_id, *, run_result, cfg=None: export_calls.append((run_id, run_result)),
+        web_execution, "export_run", lambda run_id, *, run_result, cfg=None: export_calls.append((run_id, run_result))
     )
 
     execution_result = web_execution.execute_web_backtest(base_cfg=object(), overrides={})
@@ -63,8 +56,7 @@ def test_execute_web_backtest_returns_completed_with_explicit_result(monkeypatch
 def test_execute_web_backtest_rejects_unsupported_result_contract(monkeypatch) -> None:
     run_result = SimpleNamespace(payload=None)
     outcome = SimpleNamespace(
-        result=run_result,
-        ctx=SimpleNamespace(run_id="web_run", meta={"extra": {"status": "completed"}}),
+        result=run_result, ctx=SimpleNamespace(run_id="web_run", meta={"extra": {"status": "completed"}})
     )
 
     monkeypatch.setattr(web_execution, "run_backtest_session_with_overrides", lambda *args, **kwargs: outcome)
@@ -80,10 +72,7 @@ def test_execute_web_backtest_rejects_unsupported_result_contract(monkeypatch) -
 def test_execute_web_backtest_uses_reason_for_config_failed(monkeypatch) -> None:
     outcome = SimpleNamespace(
         result=None,
-        ctx=SimpleNamespace(
-            run_id="web_run",
-            meta={"extra": {"reason": "config_validation: missing strategy.module"}},
-        ),
+        ctx=SimpleNamespace(run_id="web_run", meta={"extra": {"reason": "config_validation: missing strategy.module"}}),
     )
 
     monkeypatch.setattr(web_execution, "run_backtest_session_with_overrides", lambda *args, **kwargs: outcome)
@@ -100,8 +89,7 @@ def test_execute_web_backtest_returns_failed_when_meta_status_failed(monkeypatch
     outcome = SimpleNamespace(
         result=run_result,
         ctx=SimpleNamespace(
-            run_id="web_run",
-            meta={"extra": {"status": "failed", "reason": "backtest_failed: empty signal set"}},
+            run_id="web_run", meta={"extra": {"status": "failed", "reason": "backtest_failed: empty signal set"}}
         ),
     )
 
@@ -135,8 +123,7 @@ def test_execute_web_backtest_passes_overrides_to_v1_session(monkeypatch) -> Non
     monkeypatch.setattr(web_execution, "export_run", lambda *args, **kwargs: None)
 
     execution_result = web_execution.execute_web_backtest(
-        base_cfg=cfg,
-        overrides={"strategy.module": "strategies.demo"},
+        base_cfg=cfg, overrides={"strategy.module": "strategies.demo"}
     )
 
     assert execution_result.status == "completed"

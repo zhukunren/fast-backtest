@@ -1,6 +1,7 @@
 """
 Trade state machine and T+1 shift statistics.
 """
+
 from __future__ import annotations
 
 import threading
@@ -59,10 +60,7 @@ class TradeStateRuntime:
 
         @njit(cache=True)
         def _compiled_trade_state_machine(
-            buy_raw: np.ndarray,
-            sell_raw: np.ndarray,
-            shift_t1_sell: bool,
-            allow_terminal_buy: bool,
+            buy_raw: np.ndarray, sell_raw: np.ndarray, shift_t1_sell: bool, allow_terminal_buy: bool
         ) -> tuple[np.ndarray, np.ndarray, int, int]:
             n = len(buy_raw)
             buy_trade = np.zeros(n, dtype=np.bool_)
@@ -246,10 +244,7 @@ def apply_trade_state_machine(
     if apply_trade_state_machine_jit is not None:
         try:
             buy_trade, sell_trade, shift_cnt, shift_fail_cnt = apply_trade_state_machine_jit(
-                buy_raw,
-                sell_raw,
-                bool(shift_t1_sell),
-                bool(allow_terminal_buy),
+                buy_raw, sell_raw, bool(shift_t1_sell), bool(allow_terminal_buy)
             )
             if collect_stats:
                 stats.shift_total += int(shift_cnt)

@@ -5,36 +5,28 @@ The service writes JSON Lines into output/logs/web by default and exposes
 small read helpers for Flask API endpoints. Logging must never block the
 backtest path, so write failures are swallowed by log_event().
 """
+
 from __future__ import annotations
 
-from collections import deque
-from datetime import datetime
 import json
 import logging
 import math
 import os
-from pathlib import Path
 import re
 import threading
+from collections import deque
+from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from core.local_artifact_paths import operational_log_dir
-
 
 _LOGGER_NAME = "web.log_service"
 _SAFE_LOG_FILE = re.compile(r"^[A-Za-z0-9_.-]+\.jsonl$")
 _MAX_TEXT_LENGTH = 2000
 _MAX_LIST_ITEMS = 80
 _MAX_DICT_ITEMS = 120
-_SENSITIVE_KEY_PARTS = (
-    "password",
-    "passwd",
-    "secret",
-    "token",
-    "api_key",
-    "access_key",
-    "credential",
-)
+_SENSITIVE_KEY_PARTS = ("password", "passwd", "secret", "token", "api_key", "access_key", "credential")
 
 _lock = threading.RLock()
 _configured_log_path: Path | None = None
@@ -97,19 +89,13 @@ def _sanitize_value(value: Any, *, depth: int = 0) -> Any:
                 result[text_key] = _sanitize_value(item, depth=depth + 1)
         return result
     if isinstance(value, (list, tuple)):
-        result = [
-            _sanitize_value(item, depth=depth + 1)
-            for item in list(value)[:_MAX_LIST_ITEMS]
-        ]
+        result = [_sanitize_value(item, depth=depth + 1) for item in list(value)[:_MAX_LIST_ITEMS]]
         if len(value) > _MAX_LIST_ITEMS:
             result.append({"__truncated__": True})
         return result
     if isinstance(value, set):
         items = sorted(value, key=lambda item: str(item).casefold())
-        result = [
-            _sanitize_value(item, depth=depth + 1)
-            for item in items[:_MAX_LIST_ITEMS]
-        ]
+        result = [_sanitize_value(item, depth=depth + 1) for item in items[:_MAX_LIST_ITEMS]]
         if len(items) > _MAX_LIST_ITEMS:
             result.append({"__truncated__": True})
         return result
@@ -130,11 +116,7 @@ def _normalize_level(level: str | int | None) -> tuple[int, str]:
 
 def get_log_dir() -> Path:
     raw = str(os.environ.get("WEB_LOG_DIR") or "").strip()
-    return (
-        Path(raw).expanduser().resolve()
-        if raw
-        else operational_log_dir("web")
-    )
+    return Path(raw).expanduser().resolve() if raw else operational_log_dir("web")
 
 
 def _current_log_path() -> Path:
@@ -219,11 +201,13 @@ def list_log_files(limit: int | None = 50) -> list[dict[str, Any]]:
             stat = path.stat()
         except OSError:
             continue
-        files.append({
-            "name": name,
-            "size": stat.st_size,
-            "modified_time": datetime.fromtimestamp(stat.st_mtime).isoformat(timespec="seconds"),
-        })
+        files.append(
+            {
+                "name": name,
+                "size": stat.st_size,
+                "modified_time": datetime.fromtimestamp(stat.st_mtime).isoformat(timespec="seconds"),
+            }
+        )
 
     if limit is not None and limit > 0:
         files = files[-limit:]
@@ -281,11 +265,7 @@ def read_log_tail(filename: str | None = None, *, lines: int = 200) -> dict[str,
     line_count = _safe_lines(lines)
     path = _resolve_log_file(filename)
     if path is None:
-        return {
-            "file": "",
-            "lines": line_count,
-            "entries": [],
-        }
+        return {"file": "", "lines": line_count, "entries": []}
 
     tail: deque[str] = deque(maxlen=line_count)
     with path.open("r", encoding="utf-8") as handle:
@@ -294,17 +274,7 @@ def read_log_tail(filename: str | None = None, *, lines: int = 200) -> dict[str,
             if line:
                 tail.append(line)
 
-    return {
-        "file": path.name,
-        "lines": line_count,
-        "entries": [_parse_log_line(line) for line in tail],
-    }
+    return {"file": path.name, "lines": line_count, "entries": [_parse_log_line(line) for line in tail]}
 
 
-__all__ = [
-    "get_log_dir",
-    "get_web_logger",
-    "list_log_files",
-    "log_event",
-    "read_log_tail",
-]
+__all__ = ["get_log_dir", "get_web_logger", "list_log_files", "log_event", "read_log_tail"]

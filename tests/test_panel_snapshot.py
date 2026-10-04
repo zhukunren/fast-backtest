@@ -7,6 +7,12 @@ from types import SimpleNamespace
 
 import pytest
 
+from core.panel_identity import (
+    canonical_manifest_hash,
+    dataset_id_for_manifest,
+    semantic_fingerprint,
+    source_config_hash,
+)
 from core.panel_snapshot import (
     PanelSnapshotError,
     activate_panel_snapshot,
@@ -15,14 +21,7 @@ from core.panel_snapshot import (
     resolve_panel_snapshot,
     version_path,
 )
-from core.panel_identity import (
-    canonical_manifest_hash,
-    dataset_id_for_manifest,
-    semantic_fingerprint,
-    source_config_hash,
-)
 from data.market_panel import _resolve_panel_path
-
 
 pytestmark = pytest.mark.unit
 
@@ -31,10 +30,7 @@ def _source(root: Path, content: bytes) -> tuple[Path, Path]:
     root.mkdir(parents=True)
     panel = root / "stock_daily.parquet"
     panel.write_bytes(content)
-    sidecars = {
-        "stock_basic": root / "stock_basic.csv",
-        "trade_calendar": root / "trade_calendar.csv",
-    }
+    sidecars = {"stock_basic": root / "stock_basic.csv", "trade_calendar": root / "trade_calendar.csv"}
     sidecars["stock_basic"].write_text("stock_code,stock_name\nAAA.SZ,AAA\n", encoding="utf-8")
     sidecars["trade_calendar"].write_text("cal_date,is_open\n20240102,1\n", encoding="utf-8")
     manifest = panel.with_suffix(".manifest.json")
@@ -50,15 +46,7 @@ def _source(root: Path, content: bytes) -> tuple[Path, Path]:
             "source": "mysql_tables",
             "source_table": "mysql_stock_tables",
             "source_db": "stock_data",
-            "columns": [
-                "trade_date",
-                "stock_code",
-                "open",
-                "high",
-                "low",
-                "close",
-                "volume",
-            ],
+            "columns": ["trade_date", "stock_code", "open", "high", "low", "close", "volume"],
         },
         "output": str(panel),
         "file_sha256": hashlib.sha256(content).hexdigest(),
@@ -67,21 +55,9 @@ def _source(root: Path, content: bytes) -> tuple[Path, Path]:
         "min_trade_date": "2024-01-02",
         "max_trade_date": "2024-01-02",
         "duplicate_keys": 0,
-        "columns": [
-            "trade_date",
-            "stock_code",
-            "open",
-            "high",
-            "low",
-            "close",
-            "volume",
-        ],
+        "columns": ["trade_date", "stock_code", "open", "high", "low", "close", "volume"],
         "sidecars": {
-            name: {
-                "file": path.name,
-                "file_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-                "rows": 1,
-            }
+            name: {"file": path.name, "file_sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "rows": 1}
             for name, path in sidecars.items()
         },
     }

@@ -1,9 +1,10 @@
 """Explicit extension contract for non-DSL feature calculations."""
+
 from __future__ import annotations
 
-from dataclasses import dataclass
 import hashlib
 import inspect
+from dataclasses import dataclass
 from typing import Callable, Mapping
 
 import numpy as np
@@ -29,16 +30,7 @@ class CustomKernel:
             raise ContractError("custom kernel_id is required")
         if not callable(self.function):
             raise ContractError("custom kernel function must be callable")
-        forbidden_names = {
-            "open",
-            "os",
-            "pathlib",
-            "requests",
-            "socket",
-            "subprocess",
-            "urlopen",
-            "environ",
-        }
+        forbidden_names = {"open", "os", "pathlib", "requests", "socket", "subprocess", "urlopen", "environ"}
         code = getattr(self.function, "__code__", None)
         if code is not None and forbidden_names.intersection(code.co_names):
             raise CausalityError("CustomKernel cannot perform file, network, process, or environment I/O")
@@ -76,9 +68,7 @@ class CustomKernel:
             raise ExecutionError(f"custom kernel {self.kernel_id} failed: {exc}") from exc
         output = np.asarray(result, dtype=self.dtype)
         if output.ndim != 1 or len(output) != int(row_space.n_rows):
-            raise ContractError(
-                f"custom kernel {self.kernel_id} must return one array of length {row_space.n_rows}"
-            )
+            raise ContractError(f"custom kernel {self.kernel_id} must return one array of length {row_space.n_rows}")
         owned = np.array(output, copy=True)
         owned.setflags(write=False)
         return owned

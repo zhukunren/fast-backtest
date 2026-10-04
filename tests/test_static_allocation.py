@@ -20,7 +20,6 @@ from backtest.static_allocation import (
 from core.exceptions import DataValidationError
 from tests_support.panel_native_fixtures import make_quote_store
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -75,9 +74,7 @@ def test_static_allocation_rebalances_month_start_to_target_weights() -> None:
         make_quote_store(frames),
         StaticAllocationConfig(
             target_weights={"AAA.SH": 0.5, "BBB.SH": 0.5},
-            trade_days=pd.DatetimeIndex(
-                ["2024-01-02", "2024-01-03", "2024-02-01", "2024-02-02"]
-            ),
+            trade_days=pd.DatetimeIndex(["2024-01-02", "2024-01-03", "2024-02-01", "2024-02-02"]),
             initial_capital=10_000.0,
             lot_size=1,
             cost=StaticAllocationCostConfig(enable=False),
@@ -95,14 +92,7 @@ def test_static_allocation_rebalances_month_start_to_target_weights() -> None:
 
 
 def test_static_allocation_applies_double_side_commission_cost() -> None:
-    frames = {
-        "AAA.SH": _price_frame(
-            "AAA.SH",
-            ["2024-01-02", "2024-01-03"],
-            [10.0, 10.0],
-            [10.0, 10.0],
-        )
-    }
+    frames = {"AAA.SH": _price_frame("AAA.SH", ["2024-01-02", "2024-01-03"], [10.0, 10.0], [10.0, 10.0])}
 
     result = run_static_allocation_backtest(
         make_quote_store(frames),
@@ -112,10 +102,7 @@ def test_static_allocation_applies_double_side_commission_cost() -> None:
             initial_capital=10_000.0,
             lot_size=1,
             cost=StaticAllocationCostConfig(
-                enable=True,
-                commission_rate=0.0003,
-                min_commission=0.0,
-                stamp_duty_rate=0.0,
+                enable=True, commission_rate=0.0003, min_commission=0.0, stamp_duty_rate=0.0
             ),
         ),
     )
@@ -136,11 +123,8 @@ def test_static_allocation_requires_weights_sum_to_one_by_default() -> None:
 def test_static_allocation_custom_rebalance_dates_roll_to_next_trade_day() -> None:
     frames = {
         "AAA.SH": _price_frame(
-            "AAA.SH",
-            ["2024-01-02", "2024-01-03", "2024-02-01"],
-            [10.0, 10.0, 10.0],
-            [10.0, 10.0, 10.0],
-        ),
+            "AAA.SH", ["2024-01-02", "2024-01-03", "2024-02-01"], [10.0, 10.0, 10.0], [10.0, 10.0, 10.0]
+        )
     }
 
     result = run_static_allocation_backtest(
@@ -157,9 +141,7 @@ def test_static_allocation_custom_rebalance_dates_roll_to_next_trade_day() -> No
     )
 
     rebalanced_dates = (
-        result.merged_df.loc[result.merged_df["rebalance"], "trade_date"]
-        .dt.strftime("%Y-%m-%d")
-        .tolist()
+        result.merged_df.loc[result.merged_df["rebalance"], "trade_date"].dt.strftime("%Y-%m-%d").tolist()
     )
     assert rebalanced_dates == ["2024-01-02", "2024-01-03"]
 
@@ -172,24 +154,15 @@ def test_static_allocation_supports_effective_dated_target_weight_schedule() -> 
             [10.0, 10.0, 10.0, 10.0],
             [10.0, 10.0, 10.0, 10.0],
         ),
-        "BBB.SH": _price_frame(
-            "BBB.SH",
-            ["2024-02-01", "2024-02-02"],
-            [10.0, 10.0],
-            [10.0, 10.0],
-        ),
+        "BBB.SH": _price_frame("BBB.SH", ["2024-02-01", "2024-02-02"], [10.0, 10.0], [10.0, 10.0]),
     }
 
     result = run_static_allocation_backtest(
         make_quote_store(frames),
         StaticAllocationConfig(
             target_weights={"AAA.SH": 1.0},
-            trade_days=pd.DatetimeIndex(
-                ["2024-01-02", "2024-01-03", "2024-02-01", "2024-02-02"]
-            ),
-            target_weight_schedule={
-                "2024-02-01": {"AAA.SH": 0.5, "BBB.SH": 0.5},
-            },
+            trade_days=pd.DatetimeIndex(["2024-01-02", "2024-01-03", "2024-02-01", "2024-02-02"]),
+            target_weight_schedule={"2024-02-01": {"AAA.SH": 0.5, "BBB.SH": 0.5}},
             initial_capital=10_000.0,
             lot_size=1,
             cost=StaticAllocationCostConfig(enable=False),
@@ -216,21 +189,9 @@ def test_static_allocation_supports_effective_dated_target_weight_schedule() -> 
         (["2024-01-01"], "2024-01-02", "2024-01-03", "outside the requested window"),
     ],
 )
-def test_static_allocation_validates_explicit_trade_day_axis(
-    trade_days,
-    start_date,
-    end_date,
-    message: str,
-) -> None:
+def test_static_allocation_validates_explicit_trade_day_axis(trade_days, start_date, end_date, message: str) -> None:
     quotes = make_quote_store(
-        {
-            "AAA.SH": _price_frame(
-                "AAA.SH",
-                ["2024-01-02", "2024-01-03"],
-                [10.0, 10.0],
-                [10.0, 10.0],
-            )
-        }
+        {"AAA.SH": _price_frame("AAA.SH", ["2024-01-02", "2024-01-03"], [10.0, 10.0], [10.0, 10.0])}
     )
 
     with pytest.raises(DataValidationError, match=message):
@@ -249,23 +210,13 @@ def test_static_allocation_validates_explicit_trade_day_axis(
 
 
 def test_static_allocation_keeps_official_rebalance_axis_when_quotes_are_missing() -> None:
-    official_trade_days = pd.DatetimeIndex(
-        ["2024-01-02", "2024-01-03", "2024-02-01", "2024-02-02"]
-    )
+    official_trade_days = pd.DatetimeIndex(["2024-01-02", "2024-01-03", "2024-02-01", "2024-02-02"])
     quotes = make_quote_store(
         {
             "AAA.SH": _price_frame(
-                "AAA.SH",
-                ["2024-01-02", "2024-02-01", "2024-02-02"],
-                [10.0, 10.0, 10.0],
-                [10.0, 10.0, 10.0],
+                "AAA.SH", ["2024-01-02", "2024-02-01", "2024-02-02"], [10.0, 10.0, 10.0], [10.0, 10.0, 10.0]
             ),
-            "BBB.SH": _price_frame(
-                "BBB.SH",
-                ["2024-01-02", "2024-02-02"],
-                [10.0, 10.0],
-                [10.0, 10.0],
-            ),
+            "BBB.SH": _price_frame("BBB.SH", ["2024-01-02", "2024-02-02"], [10.0, 10.0], [10.0, 10.0]),
         }
     )
 
@@ -287,26 +238,13 @@ def test_static_allocation_keeps_official_rebalance_axis_when_quotes_are_missing
         pd.Timestamp("2024-02-01"),
     ]
     assert float(
-        result.merged_df.loc[
-            result.merged_df["trade_date"].eq(pd.Timestamp("2024-01-03")),
-            "weight_AAA.SH",
-        ].iloc[0]
+        result.merged_df.loc[result.merged_df["trade_date"].eq(pd.Timestamp("2024-01-03")), "weight_AAA.SH"].iloc[0]
     ) == pytest.approx(1.0)
-    assert result.fills_df.loc[
-        result.fills_df["stock_code"].eq("BBB.SH")
-        & result.fills_df["side"].eq("buy")
-    ].empty
+    assert result.fills_df.loc[result.fills_df["stock_code"].eq("BBB.SH") & result.fills_df["side"].eq("buy")].empty
 
 
 def test_static_allocation_defers_rebalance_on_no_trade_day() -> None:
-    frames = {
-        "AAA.SH": _price_frame(
-            "AAA.SH",
-            ["2024-01-02", "2024-01-03"],
-            [10.0, 10.0],
-            [10.0, 10.0],
-        )
-    }
+    frames = {"AAA.SH": _price_frame("AAA.SH", ["2024-01-02", "2024-01-03"], [10.0, 10.0], [10.0, 10.0])}
     frames["AAA.SH"].loc[0, "volume"] = 0.0
 
     result = run_static_allocation_backtest(
@@ -340,12 +278,7 @@ def test_static_allocation_blocks_limit_locked_buy_and_sell() -> None:
                 "volume": [1_000_000.0, 1_000_000.0],
             }
         ),
-        "BBB.SH": _price_frame(
-            "BBB.SH",
-            ["2024-01-02", "2024-01-03"],
-            [10.0, 10.0],
-            [10.0, 10.0],
-        ),
+        "BBB.SH": _price_frame("BBB.SH", ["2024-01-02", "2024-01-03"], [10.0, 10.0], [10.0, 10.0]),
     }
 
     result = run_static_allocation_backtest(
@@ -369,14 +302,7 @@ def test_static_allocation_blocks_limit_locked_buy_and_sell() -> None:
 
 
 def test_static_allocation_applies_volume_limit_to_rebalance_fill() -> None:
-    frames = {
-        "AAA.SH": _price_frame(
-            "AAA.SH",
-            ["2024-01-02"],
-            [10.0],
-            [10.0],
-        )
-    }
+    frames = {"AAA.SH": _price_frame("AAA.SH", ["2024-01-02"], [10.0], [10.0])}
     frames["AAA.SH"].loc[0, "volume"] = 50.0
 
     result = run_static_allocation_backtest(
@@ -388,10 +314,7 @@ def test_static_allocation_applies_volume_limit_to_rebalance_fill() -> None:
             lot_size=1,
             rebalance_frequency="daily",
             cost=StaticAllocationCostConfig(enable=False),
-            trade_constraints=_trade_constraints(
-                enable_volume_limit=True,
-                max_participation_rate=1.0,
-            ),
+            trade_constraints=_trade_constraints(enable_volume_limit=True, max_participation_rate=1.0),
         ),
     )
 

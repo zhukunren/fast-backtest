@@ -1,16 +1,21 @@
 """Mapping, validation, and lease operations for hot panel views."""
+
 from __future__ import annotations
 
-from collections.abc import Mapping
 import os
 import time
+from collections.abc import Mapping
 from typing import Any
 from uuid import uuid4
 
 import numpy as np
 
 from core.panel_native import PricePanel
+
 from .panel_hot_store_support import (
+    _INDEX_ARRAY_NAMES,
+    _INDEX_DTYPES,
+    _REQUIRED_COLUMNS,
     HOT_CURRENT_NAME,
     HOT_MANIFEST_NAME,
     HOT_PANEL_ARTIFACT_TYPE,
@@ -22,11 +27,8 @@ from .panel_hot_store_support import (
     PanelHotLease,
     PanelHotSnapshot,
     PanelHotStoreError,
-    _INDEX_ARRAY_NAMES,
-    _INDEX_DTYPES,
-    _MappedView,
-    _REQUIRED_COLUMNS,
     _load_json,
+    _MappedView,
     _safe_child,
     _sha256_file,
     _validate_hex_id,
@@ -47,9 +49,7 @@ class PanelHotStoreMappingMixin:
             raise PanelHotStoreError("hot current pointer manifest hash mismatch")
         if snapshot.manifest.get("source", {}).get("dataset_id") != identity["source_dataset_id"]:
             raise PanelHotStoreError("hot current source dataset identity mismatch")
-        if snapshot.manifest.get("source", {}).get("stat_signature") != identity.get(
-            "source_stat_signature", {}
-        ):
+        if snapshot.manifest.get("source", {}).get("stat_signature") != identity.get("source_stat_signature", {}):
             raise PanelHotStoreError("hot current source mutation marker mismatch")
         if snapshot.manifest.get("view") != identity["view"]:
             raise PanelHotStoreError("hot current window/universe identity mismatch")
@@ -62,9 +62,7 @@ class PanelHotStoreMappingMixin:
     def _resolve_version(self, view_id: str, version_id: str, *, verify_content: bool) -> PanelHotSnapshot:
         version_id = _validate_hex_id(version_id, label="hot version_id")
         version_dir = _safe_child(
-            self.root,
-            self.views_root / view_id / HOT_VERSIONS_DIR / version_id,
-            label="hot version",
+            self.root, self.views_root / view_id / HOT_VERSIONS_DIR / version_id, label="hot version"
         )
         manifest_path = version_dir / HOT_MANIFEST_NAME
         ready_path = version_dir / HOT_READY_NAME
@@ -73,7 +71,10 @@ class PanelHotStoreMappingMixin:
         manifest = _load_json(manifest_path, label="hot manifest")
         ready = _load_json(ready_path, label="hot READY marker")
         self._validate_manifest(manifest, view_id=view_id, version_id=version_id)
-        if ready.get("artifact_type") != HOT_PANEL_READY_TYPE or int(ready.get("protocol_version", -1)) != HOT_PANEL_PROTOCOL_VERSION:
+        if (
+            ready.get("artifact_type") != HOT_PANEL_READY_TYPE
+            or int(ready.get("protocol_version", -1)) != HOT_PANEL_PROTOCOL_VERSION
+        ):
             raise PanelHotStoreError("hot READY marker is invalid")
         if str(ready.get("view_id")) != view_id or str(ready.get("version_id")) != version_id:
             raise PanelHotStoreError("hot READY identity mismatch")
@@ -151,11 +152,7 @@ class PanelHotStoreMappingMixin:
         mapped = self._mapped.get(key)
         if mapped is None:
             arrays = self._map_arrays(snapshot)
-            mapped = _MappedView(
-                snapshot=snapshot,
-                arrays=arrays,
-                panel=self._panel_from_arrays(snapshot, arrays),
-            )
+            mapped = _MappedView(snapshot=snapshot, arrays=arrays, panel=self._panel_from_arrays(snapshot, arrays))
             self._mapped[key] = mapped
         lease_dir = snapshot.version_dir / ".leases"
         lease_dir.mkdir(parents=True, exist_ok=True)

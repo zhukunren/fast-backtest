@@ -1,4 +1,5 @@
 """Prefix-causality evidence for factor feature plans."""
+
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -13,15 +14,8 @@ from quant_runtime.stores import BaseColumnStore, BaseRef, FeatureRef, FeatureSt
 
 def _row_keys(row_space: RowSpace) -> tuple[tuple[str, str], ...]:
     return tuple(
-        (
-            row_space.stock_codes[int(asset_id)],
-            row_space.trade_dates[int(date_id)],
-        )
-        for asset_id, date_id in zip(
-            row_space.asset_id_by_row,
-            row_space.date_id_by_row,
-            strict=True,
-        )
+        (row_space.stock_codes[int(asset_id)], row_space.trade_dates[int(date_id)])
+        for asset_id, date_id in zip(row_space.asset_id_by_row, row_space.date_id_by_row, strict=True)
     )
 
 
@@ -29,14 +23,7 @@ def _prefix_date_ids(date_count: int, *, max_checks: int) -> tuple[int, ...]:
     if date_count < 2:
         return ()
     count = min(max(1, int(max_checks)), date_count - 1)
-    return tuple(
-        sorted(
-            {
-                int(value)
-                for value in np.linspace(0, date_count - 2, num=count, dtype=np.int64)
-            }
-        )
-    )
+    return tuple(sorted({int(value) for value in np.linspace(0, date_count - 2, num=count, dtype=np.int64)}))
 
 
 def _normalized_frame(frame: pd.DataFrame) -> pd.DataFrame:
@@ -62,15 +49,8 @@ def _prefix_row_space(
         for code, date in zip(frame["stock_code"], frame["trade_date"], strict=True)
     )
     source_rows = np.asarray([source_rows_by_key[key] for key in keys], dtype=np.int64)
-    masks = {
-        name: values[source_rows]
-        for name, values in source_row_space.availability_masks.items()
-    }
-    eligibility = (
-        None
-        if source_row_space.eligibility_mask is None
-        else source_row_space.eligibility_mask[source_rows]
-    )
+    masks = {name: values[source_rows] for name, values in source_row_space.availability_masks.items()}
+    eligibility = None if source_row_space.eligibility_mask is None else source_row_space.eligibility_mask[source_rows]
     return RowSpace.from_frame(
         frame,
         trading_dates=calendar_dates,
@@ -80,12 +60,7 @@ def _prefix_row_space(
     )
 
 
-def _prefix_base_store(
-    frame: pd.DataFrame,
-    *,
-    row_space: RowSpace,
-    base_refs: Sequence[BaseRef],
-) -> BaseColumnStore:
+def _prefix_base_store(frame: pd.DataFrame, *, row_space: RowSpace, base_refs: Sequence[BaseRef]) -> BaseColumnStore:
     frame_keys = tuple(
         (str(code), pd.Timestamp(date).strftime("%Y-%m-%d"))
         for code, date in zip(frame["stock_code"], frame["trade_date"], strict=True)
@@ -129,18 +104,10 @@ def verify_feature_prefix_causality(
     )
     full_keys = _row_keys(row_space)
     if len(source_keys) != row_space.n_rows or set(source_keys) != set(full_keys):
-        return {
-            "status": "failed",
-            "reason": "row_space_mismatch",
-            "checks": (),
-        }
+        return {"status": "failed", "reason": "row_space_mismatch", "checks": ()}
     date_ids = _prefix_date_ids(row_space.n_dates, max_checks=max_checks)
     if not date_ids:
-        return {
-            "status": "not_verified",
-            "reason": "insufficient_history",
-            "checks": (),
-        }
+        return {"status": "not_verified", "reason": "insufficient_history", "checks": ()}
     calendar = pd.DatetimeIndex(pd.to_datetime(list(calendar_values), errors="raise")).normalize()
     calendar = calendar.unique().sort_values()
     source_rows_by_key = {key: index for index, key in enumerate(full_keys)}
@@ -159,11 +126,7 @@ def verify_feature_prefix_causality(
                 source_rows_by_key=source_rows_by_key,
                 calendar_dates=prefix_calendar,
             )
-            prefix_store = _prefix_base_store(
-                prefix,
-                row_space=prefix_row_space,
-                base_refs=base_refs,
-            )
+            prefix_store = _prefix_base_store(prefix, row_space=prefix_row_space, base_refs=base_refs)
             prefix_features = feature_plan.execute(prefix_store, parameters=parameters)
             actual = np.asarray(prefix_features.get(feature_ref), dtype=float)
             keys = _row_keys(prefix_row_space)
@@ -194,11 +157,7 @@ def verify_feature_prefix_causality(
                 "checks": tuple(checks),
             }
 
-    return {
-        "status": "passed",
-        "checks": tuple(checks),
-        "feature_ref": feature_ref.name,
-    }
+    return {"status": "passed", "checks": tuple(checks), "feature_ref": feature_ref.name}
 
 
 def verify_factor_prefix_causality(

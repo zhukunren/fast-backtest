@@ -15,13 +15,7 @@ from backtest.panel_native import (
     apply_cross_section_transforms,
     apply_market_features,
 )
-from core.constants import (
-    DIRECTION_BUY,
-    DIRECTION_SELL,
-    SIGNAL_COL_BUY_RAW,
-    SIGNAL_COL_DIRECTION,
-    SIGNAL_COL_SELL_RAW,
-)
+from core.constants import DIRECTION_BUY, DIRECTION_SELL, SIGNAL_COL_BUY_RAW, SIGNAL_COL_DIRECTION, SIGNAL_COL_SELL_RAW
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,22 +43,12 @@ class StrategyPanelRun:
 
 
 def run_panel_strategy(
-    strategy: object,
-    frame: pd.DataFrame,
-    *,
-    spec: object | None = None,
-    cross_section_specs: object = (),
+    strategy: object, frame: pd.DataFrame, *, spec: object | None = None, cross_section_specs: object = ()
 ) -> StrategyPanelRun:
     normalized = frame.copy(deep=True)
     normalized["stock_code"] = normalized["stock_code"].astype(str).str.strip().str.upper()
-    normalized["trade_date"] = pd.to_datetime(
-        normalized["trade_date"], errors="raise"
-    ).dt.normalize()
-    normalized.sort_values(
-        ["stock_code", "trade_date"],
-        kind="mergesort",
-        inplace=True,
-    )
+    normalized["trade_date"] = pd.to_datetime(normalized["trade_date"], errors="raise").dt.normalize()
+    normalized.sort_values(["stock_code", "trade_date"], kind="mergesort", inplace=True)
     normalized.reset_index(drop=True, inplace=True)
     panel = PricePanel.from_frame(normalized)
     store = ColumnStore(panel)
@@ -94,22 +78,15 @@ def make_quote_store(price_frames: Mapping[str, pd.DataFrame]) -> QuoteStore:
     for code in sorted(price_frames, key=str.casefold):
         frame = price_frames[code].copy()
         frame["stock_code"] = str(code).strip().upper()
-        frame["trade_date"] = pd.to_datetime(
-            frame["trade_date"], errors="raise"
-        ).dt.normalize()
+        frame["trade_date"] = pd.to_datetime(frame["trade_date"], errors="raise").dt.normalize()
         frames.append(frame.sort_values("trade_date", kind="mergesort"))
     if not frames:
         raise ValueError("price_frames must be non-empty")
-    return PricePanel.from_frame(
-        pd.concat(frames, ignore_index=True, sort=False)
-    ).quote_store()
+    return PricePanel.from_frame(pd.concat(frames, ignore_index=True, sort=False)).quote_store()
 
 
 def make_panel_selection(
-    price_frames: Mapping[str, pd.DataFrame],
-    signal_df: pd.DataFrame,
-    *,
-    candidate_df: pd.DataFrame | None = None,
+    price_frames: Mapping[str, pd.DataFrame], signal_df: pd.DataFrame, *, candidate_df: pd.DataFrame | None = None
 ) -> tuple[PricePanel, SelectionBatch]:
     frames: list[pd.DataFrame] = []
     for code in sorted(price_frames, key=str.casefold):
@@ -134,20 +111,14 @@ def make_panel_selection(
     key_to_values: dict[tuple[pd.Timestamp, str], dict[str, object]] = {}
     for source in reversed(sources):
         normalized = source.copy()
-        normalized["trade_date"] = pd.to_datetime(
-            normalized["trade_date"], errors="raise"
-        ).dt.normalize()
+        normalized["trade_date"] = pd.to_datetime(normalized["trade_date"], errors="raise").dt.normalize()
         normalized["stock_code"] = normalized["stock_code"].astype(str).str.strip().str.upper()
         for row in normalized.itertuples(index=False):
             key = (
                 pd.Timestamp(getattr(row, "trade_date")).normalize(),
                 str(getattr(row, "stock_code")).strip().upper(),
             )
-            key_to_values[key] = {
-                column: getattr(row, column)
-                for column in value_columns
-                if hasattr(row, column)
-            }
+            key_to_values[key] = {column: getattr(row, column) for column in value_columns if hasattr(row, column)}
     panel_keys = list(
         zip(
             pd.to_datetime(panel_frame["trade_date"]).dt.normalize(),
@@ -155,17 +126,12 @@ def make_panel_selection(
         )
     )
     for column in value_columns:
-        panel_frame[column] = [
-            key_to_values.get(key, {}).get(column, np.nan)
-            for key in panel_keys
-        ]
+        panel_frame[column] = [key_to_values.get(key, {}).get(column, np.nan) for key in panel_keys]
 
     panel = PricePanel.from_frame(panel_frame)
     row_by_key = {
         (pd.Timestamp(date).normalize(), str(code).strip().upper()): row
-        for row, (date, code) in enumerate(
-            zip(panel.index.trade_dates, panel.stock_code_by_row)
-        )
+        for row, (date, code) in enumerate(zip(panel.index.trade_dates, panel.stock_code_by_row))
     }
 
     def _positions(source: pd.DataFrame | None) -> np.ndarray:
@@ -188,10 +154,7 @@ def make_panel_selection(
 
     selected_rows = _positions(signal_df)
     candidate_only = _positions(candidate_df)
-    candidate_rows = np.asarray(
-        list(dict.fromkeys(selected_rows.tolist() + candidate_only.tolist())),
-        dtype=np.int64,
-    )
+    candidate_rows = np.asarray(list(dict.fromkeys(selected_rows.tolist() + candidate_only.tolist())), dtype=np.int64)
     directions = panel.columns.get(SIGNAL_COL_DIRECTION)
     if directions is None:
         final_buy = np.zeros(panel.row_count, dtype=bool)
@@ -221,21 +184,13 @@ def make_panel_selection(
     return panel, selection
 
 
-def _order_signal_fixture(
-    signal_df: pd.DataFrame,
-    *,
-    spec: object | None,
-) -> pd.DataFrame:
+def _order_signal_fixture(signal_df: pd.DataFrame, *, spec: object | None) -> pd.DataFrame:
     sort_spec = tuple(getattr(spec, "sort_spec", ()) or ())
     if not sort_spec:
         return signal_df
     normalized = signal_df.copy()
-    normalized["trade_date"] = pd.to_datetime(
-        normalized["trade_date"], errors="raise"
-    ).dt.normalize()
-    normalized["stock_code"] = (
-        normalized["stock_code"].astype(str).str.strip().str.upper()
-    )
+    normalized["trade_date"] = pd.to_datetime(normalized["trade_date"], errors="raise").dt.normalize()
+    normalized["stock_code"] = normalized["stock_code"].astype(str).str.strip().str.upper()
     columns = ["trade_date"]
     ascending = [True]
     for name, is_ascending in sort_spec:
@@ -246,44 +201,27 @@ def _order_signal_fixture(
     if "stock_code" not in columns:
         columns.append("stock_code")
         ascending.append(True)
-    return normalized.sort_values(
-        columns,
-        ascending=ascending,
-        kind="mergesort",
-        na_position="last",
-    ).reset_index(drop=True)
+    return normalized.sort_values(columns, ascending=ascending, kind="mergesort", na_position="last").reset_index(
+        drop=True
+    )
 
 
 def make_panel_decision_inputs(
-    price_frames: Mapping[str, pd.DataFrame],
-    signal_df: pd.DataFrame,
-    *,
-    candidate_df: pd.DataFrame | None = None,
+    price_frames: Mapping[str, pd.DataFrame], signal_df: pd.DataFrame, *, candidate_df: pd.DataFrame | None = None
 ) -> tuple[SelectionBatch, QuoteStore]:
     """Convert compact DataFrame fixtures at the test boundary only."""
-    panel, selection = make_panel_selection(
-        price_frames,
-        signal_df,
-        candidate_df=candidate_df,
-    )
+    panel, selection = make_panel_selection(price_frames, signal_df, candidate_df=candidate_df)
     return selection, panel.quote_store()
 
 
 def build_trade_segments_from_frames(
-    *,
-    signal_df: pd.DataFrame,
-    price_frames: Mapping[str, pd.DataFrame],
-    **kwargs: object,
+    *, signal_df: pd.DataFrame, price_frames: Mapping[str, pd.DataFrame], **kwargs: object
 ):
     from backtest.allocation.allocator import build_trade_segments
 
     ordered = _order_signal_fixture(signal_df, spec=kwargs.get("spec"))
     selection, quotes = make_panel_decision_inputs(price_frames, ordered)
-    return build_trade_segments(
-        selection=selection,
-        quote_store=quotes,
-        **kwargs,
-    )
+    return build_trade_segments(selection=selection, quote_store=quotes, **kwargs)
 
 
 def run_broker_portfolio_from_frames(
@@ -298,28 +236,14 @@ def run_broker_portfolio_from_frames(
 
     ordered = _order_signal_fixture(signal_df, spec=kwargs.get("spec"))
     ordered_candidates = (
-        _order_signal_fixture(candidate_df, spec=kwargs.get("spec"))
-        if candidate_df is not None
-        else None
+        _order_signal_fixture(candidate_df, spec=kwargs.get("spec")) if candidate_df is not None else None
     )
-    selection, quotes = make_panel_decision_inputs(
-        price_frames,
-        ordered,
-        candidate_df=ordered_candidates,
-    )
-    return run_broker_portfolio(
-        selection,
-        quotes,
-        trade_days,
-        **kwargs,
-    )
+    selection, quotes = make_panel_decision_inputs(price_frames, ordered, candidate_df=ordered_candidates)
+    return run_broker_portfolio(selection, quotes, trade_days, **kwargs)
 
 
 def build_trade_plan_from_frames(
-    signal_df: pd.DataFrame,
-    *,
-    price_frames: Mapping[str, pd.DataFrame],
-    **kwargs: object,
+    signal_df: pd.DataFrame, *, price_frames: Mapping[str, pd.DataFrame], **kwargs: object
 ):
     from backtest.broker.plan import build_trade_plan
 
@@ -329,24 +253,16 @@ def build_trade_plan_from_frames(
 
 
 def evaluate_topn_signal_trade_segments_from_frames(
-    topn_df: pd.DataFrame,
-    *,
-    price_frames: Mapping[str, pd.DataFrame],
-    **kwargs: object,
+    topn_df: pd.DataFrame, *, price_frames: Mapping[str, pd.DataFrame], **kwargs: object
 ):
-    from backtest.evaluation.topn_signal_segments import (
-        evaluate_topn_signal_trade_segments,
-    )
+    from backtest.evaluation.topn_signal_segments import evaluate_topn_signal_trade_segments
 
     selection, quotes = make_panel_decision_inputs(price_frames, topn_df)
     return evaluate_topn_signal_trade_segments(selection, quotes, **kwargs)
 
 
 def build_all_trade_segments_from_frames(
-    signal_df: pd.DataFrame,
-    *,
-    price_frames: Mapping[str, pd.DataFrame],
-    **kwargs: object,
+    signal_df: pd.DataFrame, *, price_frames: Mapping[str, pd.DataFrame], **kwargs: object
 ):
     from backtest.allocation.trade_extraction import build_all_trade_segments
 

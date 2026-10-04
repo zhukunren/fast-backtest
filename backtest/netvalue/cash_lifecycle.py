@@ -11,20 +11,15 @@ from core.constants import FLOAT_TOLERANCE
 from core.exceptions import DataValidationError
 
 from .cash_execution import (
-    _CashExecutionContext,
     _build_context,
+    _CashExecutionContext,
     _execute_buy,
     _execute_sell,
-    last_valid_mark_price,
     _resolve_text,
     _skip_order,
+    last_valid_mark_price,
 )
-from .cash_quotes import (
-    CashQuoteResolver,
-    ScheduledCashQuote,
-    replace_with_held_quote,
-    restore_scheduled_quote,
-)
+from .cash_quotes import CashQuoteResolver, ScheduledCashQuote, replace_with_held_quote, restore_scheduled_quote
 
 
 @dataclass(slots=True)
@@ -71,23 +66,13 @@ def _apply_resolved_pre_close(
 
 
 def _resolve_execution_row(
-    ctx: _CashExecutionContext,
-    *,
-    idx: int,
-    state: _CashExecutionState,
-    quote_resolver: CashQuoteResolver | None,
+    ctx: _CashExecutionContext, *, idx: int, state: _CashExecutionState, quote_resolver: CashQuoteResolver | None
 ) -> _ExecutionRow:
     stock_code = _resolve_text(ctx.stock_code_arr, idx) or None
     stock_name = _resolve_text(ctx.stock_name_arr, idx) or None
     trade_date = _resolve_text(ctx.trade_date_arr, idx)
     active_stock_code = state.active_stock_code
-    _apply_resolved_pre_close(
-        ctx,
-        idx=idx,
-        stock_code=stock_code,
-        trade_date=trade_date,
-        quote_resolver=quote_resolver,
-    )
+    _apply_resolved_pre_close(ctx, idx=idx, stock_code=stock_code, trade_date=trade_date, quote_resolver=quote_resolver)
     if state.shares <= 0 or ctx.stock_code_arr is None or not active_stock_code:
         return _ExecutionRow(stock_code, stock_name, trade_date)
     if stock_code == active_stock_code:
@@ -110,12 +95,7 @@ def _resolve_execution_row(
             "slot cash executor cannot resolve held stock quote: "
             f"held={active_stock_code!r}, trade_date={trade_date!r}."
         )
-    scheduled_quote = replace_with_held_quote(
-        ctx,
-        idx=idx,
-        active_stock_code=active_stock_code,
-        held_quote=held_quote,
-    )
+    scheduled_quote = replace_with_held_quote(ctx, idx=idx, active_stock_code=active_stock_code, held_quote=held_quote)
     return _ExecutionRow(
         active_stock_code,
         held_quote.stock_name or None,
@@ -135,11 +115,7 @@ def _normalize_flat_state(ctx: _CashExecutionContext, state: _CashExecutionState
     state.active_stock_code = None
 
 
-def _ensure_active_stock_code(
-    ctx: _CashExecutionContext,
-    state: _CashExecutionState,
-    row: _ExecutionRow,
-) -> None:
+def _ensure_active_stock_code(ctx: _CashExecutionContext, state: _CashExecutionState, row: _ExecutionRow) -> None:
     if state.shares > 0 and ctx.stock_code_arr is not None and state.active_stock_code is None:
         state.active_stock_code = row.stock_code
 
@@ -174,35 +150,25 @@ def _execute_requested_buy(
 ) -> None:
     if not buy_exec:
         return
-    (
-        state.cash,
-        state.shares,
-        state.cycle_buy_cash,
-        state.cycle_sell_cash,
-        state.active_stock_code,
-        buy_filled,
-    ) = _execute_buy(
-        ctx,
-        idx=idx,
-        stock_code=row.stock_code,
-        stock_name=row.stock_name,
-        cash=state.cash,
-        shares=state.shares,
-        cycle_buy_cash=state.cycle_buy_cash,
-        cycle_sell_cash=state.cycle_sell_cash,
-        active_stock_code=state.active_stock_code,
+    (state.cash, state.shares, state.cycle_buy_cash, state.cycle_sell_cash, state.active_stock_code, buy_filled) = (
+        _execute_buy(
+            ctx,
+            idx=idx,
+            stock_code=row.stock_code,
+            stock_name=row.stock_name,
+            cash=state.cash,
+            shares=state.shares,
+            cycle_buy_cash=state.cycle_buy_cash,
+            cycle_sell_cash=state.cycle_sell_cash,
+            active_stock_code=state.active_stock_code,
+        )
     )
     if buy_filled and pending_sell_on_buy:
         state.pending_sell = True
         state.pending_sell_price_type = "open"
 
 
-def _skip_untradable_held_sell(
-    ctx: _CashExecutionContext,
-    *,
-    idx: int,
-    state: _CashExecutionState,
-) -> None:
+def _skip_untradable_held_sell(ctx: _CashExecutionContext, *, idx: int, state: _CashExecutionState) -> None:
     price_type = state.pending_sell_price_type if state.pending_sell else ctx.default_sell_price_type
     raw_price = ctx.open_arr[idx] if price_type == "open" else ctx.close_arr[idx]
     _skip_order(
@@ -221,12 +187,7 @@ def _skip_untradable_held_sell(
 
 
 def _execute_requested_sell(
-    ctx: _CashExecutionContext,
-    *,
-    idx: int,
-    row: _ExecutionRow,
-    state: _CashExecutionState,
-    sell_exec: bool,
+    ctx: _CashExecutionContext, *, idx: int, row: _ExecutionRow, state: _CashExecutionState, sell_exec: bool
 ) -> None:
     if not sell_exec or state.shares <= 0:
         return
@@ -278,11 +239,7 @@ def _finalize_execution_row(
 
 
 def _record_execution_state(
-    *,
-    idx: int,
-    state: _CashExecutionState,
-    shares_arr: np.ndarray | None,
-    cash_arr: np.ndarray | None,
+    *, idx: int, state: _CashExecutionState, shares_arr: np.ndarray | None, cash_arr: np.ndarray | None
 ) -> None:
     if shares_arr is None or cash_arr is None:
         return
@@ -375,12 +332,7 @@ def simulate_cash_execution(
 
     for idx in range(n):
         _normalize_flat_state(ctx, state)
-        row = _resolve_execution_row(
-            ctx,
-            idx=idx,
-            state=state,
-            quote_resolver=quote_resolver,
-        )
+        row = _resolve_execution_row(ctx, idx=idx, state=state, quote_resolver=quote_resolver)
         _ensure_active_stock_code(ctx, state, row)
         entry_requested = bool(entry[idx]) and not row.displaced
         exit_requested = bool(exit_[idx]) or state.pending_sell
@@ -395,34 +347,13 @@ def simulate_cash_execution(
             normalized_sell_timing=normalized_sell_timing,
         )
         _execute_requested_buy(
-            ctx,
-            idx=idx,
-            row=row,
-            state=state,
-            buy_exec=buy_exec,
-            pending_sell_on_buy=pending_sell_on_buy,
+            ctx, idx=idx, row=row, state=state, buy_exec=buy_exec, pending_sell_on_buy=pending_sell_on_buy
         )
-        _execute_requested_sell(
-            ctx,
-            idx=idx,
-            row=row,
-            state=state,
-            sell_exec=sell_exec,
-        )
+        _execute_requested_sell(ctx, idx=idx, row=row, state=state, sell_exec=sell_exec)
         _finalize_execution_row(
-            ctx,
-            idx=idx,
-            row=row,
-            state=state,
-            entry=entry,
-            suppressed_signal_indices=suppressed_signal_indices,
+            ctx, idx=idx, row=row, state=state, entry=entry, suppressed_signal_indices=suppressed_signal_indices
         )
-        _record_execution_state(
-            idx=idx,
-            state=state,
-            shares_arr=shares_arr,
-            cash_arr=cash_arr,
-        )
+        _record_execution_state(idx=idx, state=state, shares_arr=shares_arr, cash_arr=cash_arr)
 
     if collect_arrays and n > 0 and state.shares > 0 and state.cycle_buy_cash > FLOAT_TOLERANCE:
         assert trade_return_arr is not None

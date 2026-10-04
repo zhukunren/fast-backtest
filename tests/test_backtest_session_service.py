@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import logging
 import json
+import logging
 import os
 import sys
 import time
@@ -20,14 +20,12 @@ from config import get_session_config
 from core.run_events import JsonlRunEventLogger
 from tests_support.run_result_factory import curve_result
 
-
 pytestmark = pytest.mark.integration
 
 
 def _make_cfg() -> SimpleNamespace:
     return SimpleNamespace(
-        run=SimpleNamespace(quiet=True),
-        backtest=SimpleNamespace(start_time="20240101", end_time="20240131"),
+        run=SimpleNamespace(quiet=True), backtest=SimpleNamespace(start_time="20240101", end_time="20240131")
     )
 
 
@@ -57,9 +55,7 @@ class _BootstrapStub:
         self.spec = spec
         self.risk_cfg = risk_cfg
         self.execution_policy = execution_policy
-        self.ctx.strategy_descriptor = (
-            None if strategy is None else SimpleNamespace(strategy=strategy)
-        )
+        self.ctx.strategy_descriptor = None if strategy is None else SimpleNamespace(strategy=strategy)
 
     def build_runtime(self, cfg, *, raw_print, warn_collector):
         _ = raw_print, warn_collector
@@ -114,10 +110,7 @@ class _SummaryStub:
 def test_run_backtest_session_reuses_same_running_meta_callback(monkeypatch) -> None:
     cfg = _make_cfg()
     ctx = _make_ctx(cfg)
-    strategy = SimpleNamespace(
-        build_panel_features=lambda panel: panel,
-        build_panel_signals=lambda panel: panel,
-    )
+    strategy = SimpleNamespace(build_panel_features=lambda panel: panel, build_panel_signals=lambda panel: panel)
     spec = SimpleNamespace(top_n=3)
     risk_cfg = SimpleNamespace(enabled=False)
     execution_policy = SimpleNamespace(name="policy")
@@ -126,9 +119,7 @@ def test_run_backtest_session_reuses_same_running_meta_callback(monkeypatch) -> 
     summary = _SummaryStub()
 
     fake_result = curve_result(
-        equity_curve=pd.DataFrame(
-            {"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]}
-        )
+        equity_curve=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]})
     )
 
     running_meta_calls: list[tuple[object, object]] = []
@@ -159,20 +150,13 @@ def test_run_backtest_session_reuses_same_running_meta_callback(monkeypatch) -> 
     assert diagnostics.ensure_meta is summary.ensure_meta
     assert diagnostics.meta_payload == {"extra": {"status": "running"}}
     assert summary.meta_payload == {"extra": {"status": "running"}}
-    assert running_meta_calls == [
-        (spec, risk_cfg),
-        (spec, risk_cfg),
-        (spec, risk_cfg),
-    ]
+    assert running_meta_calls == [(spec, risk_cfg), (spec, risk_cfg), (spec, risk_cfg)]
 
 
 def test_run_backtest_session_binds_config_without_mutating_runtime_env(monkeypatch) -> None:
     cfg = _make_cfg()
     ctx = _make_ctx(cfg)
-    strategy = SimpleNamespace(
-        build_panel_features=lambda panel: panel,
-        build_panel_signals=lambda panel: panel,
-    )
+    strategy = SimpleNamespace(build_panel_features=lambda panel: panel, build_panel_signals=lambda panel: panel)
     bootstrap = _BootstrapStub(
         ctx,
         strategy=strategy,
@@ -190,11 +174,7 @@ def test_run_backtest_session_binds_config_without_mutating_runtime_env(monkeypa
         return fake_result
 
     monkeypatch.setattr(session_service, "write_running_metadata", lambda *args, **kwargs: {})
-    monkeypatch.setattr(
-        session_service,
-        "write_completed_metadata",
-        lambda *args, **kwargs: {"duration_sec": 0.0},
-    )
+    monkeypatch.setattr(session_service, "write_completed_metadata", lambda *args, **kwargs: {"duration_sec": 0.0})
     monkeypatch.setattr(session_service, "run_backtest", _fake_run)
     monkeypatch.setenv("RUN_QUIET", "outer-quiet")
     monkeypatch.setenv("TAG_LOG_PATH", "outer-log")
@@ -219,10 +199,7 @@ def test_run_backtest_session_returns_empty_outcome_on_validation_failure() -> N
     ctx = _make_ctx(cfg)
     bootstrap = _BootstrapStub(
         ctx,
-        strategy=SimpleNamespace(
-            build_panel_features=lambda panel: panel,
-            build_panel_signals=lambda panel: panel,
-        ),
+        strategy=SimpleNamespace(build_panel_features=lambda panel: panel, build_panel_signals=lambda panel: panel),
         spec=SimpleNamespace(top_n=3),
         risk_cfg=SimpleNamespace(enabled=False),
         execution_policy=SimpleNamespace(name="policy"),
@@ -276,18 +253,12 @@ def test_run_backtest_session_fixed_rebalance_skips_strategy_load(monkeypatch) -
     cfg.portfolio = SimpleNamespace(engine="fixed_rebalance")
     ctx = _make_ctx(cfg)
     bootstrap = _BootstrapStub(
-        ctx,
-        strategy=None,
-        spec=None,
-        risk_cfg=None,
-        execution_policy=SimpleNamespace(name="policy"),
+        ctx, strategy=None, spec=None, risk_cfg=None, execution_policy=SimpleNamespace(name="policy")
     )
     clear_calls = []
     run_calls: list[dict[str, object]] = []
     fake_result = curve_result(
-        equity_curve=pd.DataFrame(
-            {"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]}
-        ),
+        equity_curve=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]}),
         engine_id="fixed_rebalance",
     )
 
@@ -337,19 +308,14 @@ def test_run_backtest_session_writes_jsonl_run_events(monkeypatch, tmp_path) -> 
     cfg = _make_cfg()
     ctx = _make_ctx(cfg)
     ctx.event_logger = JsonlRunEventLogger(path=tmp_path / "events.jsonl", run_id=ctx.run_id)
-    strategy = SimpleNamespace(
-        build_panel_features=lambda panel: panel,
-        build_panel_signals=lambda panel: panel,
-    )
+    strategy = SimpleNamespace(build_panel_features=lambda panel: panel, build_panel_signals=lambda panel: panel)
     spec = SimpleNamespace(top_n=3)
     risk_cfg = SimpleNamespace(enabled=False)
     execution_policy = SimpleNamespace(name="policy")
     bootstrap = _BootstrapStub(ctx, strategy, spec, risk_cfg, execution_policy)
 
     fake_result = curve_result(
-        equity_curve=pd.DataFrame(
-            {"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]}
-        )
+        equity_curve=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]})
     )
 
     monkeypatch.setattr(
@@ -387,10 +353,7 @@ def test_run_backtest_session_prints_error_when_engine_fails(monkeypatch) -> Non
     printed: list[str] = []
     ctx = _make_ctx(cfg)
     ctx.raw_print = lambda *args, **kwargs: printed.append(" ".join(str(arg) for arg in args))
-    strategy = SimpleNamespace(
-        build_panel_features=lambda panel: panel,
-        build_panel_signals=lambda panel: panel,
-    )
+    strategy = SimpleNamespace(build_panel_features=lambda panel: panel, build_panel_signals=lambda panel: panel)
     spec = SimpleNamespace(top_n=3)
     risk_cfg = SimpleNamespace(enabled=False)
     execution_policy = SimpleNamespace(name="policy")
@@ -407,9 +370,7 @@ def test_run_backtest_session_prints_error_when_engine_fails(monkeypatch) -> Non
         lambda ctx_arg, *, reason, strategy_meta=None, risk_cfg=None: {"extra": {"status": "failed", "reason": reason}},
     )
     monkeypatch.setattr(
-        session_service,
-        "run_backtest",
-        lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("database offline")),
+        session_service, "run_backtest", lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("database offline"))
     )
 
     with pytest.raises(RuntimeError, match="database offline"):
@@ -429,18 +390,13 @@ def test_run_backtest_session_prints_error_when_engine_fails(monkeypatch) -> Non
 def test_run_backtest_session_uses_v1_orchestrator_directly(monkeypatch) -> None:
     cfg = _make_cfg()
     ctx = _make_ctx(cfg)
-    strategy = SimpleNamespace(
-        build_panel_features=lambda panel: panel,
-        build_panel_signals=lambda panel: panel,
-    )
+    strategy = SimpleNamespace(build_panel_features=lambda panel: panel, build_panel_signals=lambda panel: panel)
     spec = SimpleNamespace(top_n=3)
     risk_cfg = SimpleNamespace(enabled=False)
     execution_policy = SimpleNamespace(name="policy")
     bootstrap = _BootstrapStub(ctx, strategy, spec, risk_cfg, execution_policy)
     fake_result = curve_result(
-        equity_curve=pd.DataFrame(
-            {"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]}
-        )
+        equity_curve=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]})
     )
     calls: list[dict[str, object]] = []
 
@@ -454,6 +410,7 @@ def test_run_backtest_session_uses_v1_orchestrator_directly(monkeypatch) -> None
         "write_completed_metadata",
         lambda ctx_arg, *, result, strategy_meta=None, risk_cfg=None: {"duration_sec": 1.0},
     )
+
     def _fake_run_backtest(*args, **kwargs):
         calls.append({"args": args, "kwargs": dict(kwargs)})
         return fake_result
@@ -484,18 +441,13 @@ def test_run_backtest_session_uses_v1_orchestrator_directly(monkeypatch) -> None
 def test_run_backtest_session_binds_runtime_stock_code_universe(monkeypatch) -> None:
     cfg = _make_cfg()
     ctx = _make_ctx(cfg)
-    strategy = SimpleNamespace(
-        build_panel_features=lambda panel: panel,
-        build_panel_signals=lambda panel: panel,
-    )
+    strategy = SimpleNamespace(build_panel_features=lambda panel: panel, build_panel_signals=lambda panel: panel)
     spec = SimpleNamespace(top_n=3, universe_assumption={"type": "runtime_symbols"})
     risk_cfg = SimpleNamespace(enabled=False)
     execution_policy = SimpleNamespace(name="policy")
     bootstrap = _BootstrapStub(ctx, strategy, spec, risk_cfg, execution_policy)
     fake_result = curve_result(
-        equity_curve=pd.DataFrame(
-            {"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]}
-        )
+        equity_curve=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]})
     )
     calls: list[dict[str, object]] = []
 
@@ -538,10 +490,7 @@ def test_run_backtest_session_emits_terminal_progress_for_long_runs(monkeypatch)
     printed: list[str] = []
     ctx = _make_ctx(cfg)
     ctx.raw_print = lambda *args, **kwargs: printed.append(" ".join(str(arg) for arg in args))
-    strategy = SimpleNamespace(
-        build_panel_features=lambda panel: panel,
-        build_panel_signals=lambda panel: panel,
-    )
+    strategy = SimpleNamespace(build_panel_features=lambda panel: panel, build_panel_signals=lambda panel: panel)
     spec = SimpleNamespace(top_n=3, universe_assumption={"type": "runtime_symbols"})
     bootstrap = _BootstrapStub(
         ctx,
@@ -557,11 +506,7 @@ def test_run_backtest_session_emits_terminal_progress_for_long_runs(monkeypatch)
         "write_running_metadata",
         lambda ctx_arg, *, strategy_meta, risk_cfg=None: {"extra": {"status": "running"}},
     )
-    monkeypatch.setattr(
-        session_service,
-        "write_completed_metadata",
-        lambda *args, **kwargs: {"duration_sec": 1.0},
-    )
+    monkeypatch.setattr(session_service, "write_completed_metadata", lambda *args, **kwargs: {"duration_sec": 1.0})
     monkeypatch.setattr(session_service, "run_backtest", lambda *args, **kwargs: fake_result)
 
     outcome = session_service.run_backtest_session(
@@ -588,10 +533,7 @@ def test_run_backtest_session_marks_universe_resolution_failure(monkeypatch) -> 
     printed: list[str] = []
     ctx = _make_ctx(cfg)
     ctx.raw_print = lambda *args, **kwargs: printed.append(" ".join(str(arg) for arg in args))
-    strategy = SimpleNamespace(
-        build_panel_features=lambda panel: panel,
-        build_panel_signals=lambda panel: panel,
-    )
+    strategy = SimpleNamespace(build_panel_features=lambda panel: panel, build_panel_signals=lambda panel: panel)
     spec = SimpleNamespace(top_n=3)
     bootstrap = _BootstrapStub(
         ctx,
@@ -609,9 +551,7 @@ def test_run_backtest_session_marks_universe_resolution_failure(monkeypatch) -> 
     monkeypatch.setattr(
         session_service,
         "write_failed_metadata",
-        lambda ctx_arg, *, reason, strategy_meta=None, risk_cfg=None: {
-            "extra": {"status": "failed", "reason": reason}
-        },
+        lambda ctx_arg, *, reason, strategy_meta=None, risk_cfg=None: {"extra": {"status": "failed", "reason": reason}},
     )
 
     def _raise_universe_failure(*args, **kwargs):
@@ -631,10 +571,7 @@ def test_run_backtest_session_marks_universe_resolution_failure(monkeypatch) -> 
         )
 
     assert ctx.meta == {
-        "extra": {
-            "status": "failed",
-            "reason": "universe_resolution: RuntimeError: stock source unavailable",
-        }
+        "extra": {"status": "failed", "reason": "universe_resolution: RuntimeError: stock source unavailable"}
     }
     assert printed == [
         "[ERROR] 回测失败 [universe_resolution]: RuntimeError: stock source unavailable",

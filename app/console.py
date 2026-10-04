@@ -96,10 +96,7 @@ class PrintHook:
             return self._raw_print
 
         self._orig_stdout = sys.stdout
-        self._stdout_wrapper = _TaggedStdout(
-            stream=self._orig_stdout,
-            hook=self,
-        )
+        self._stdout_wrapper = _TaggedStdout(stream=self._orig_stdout, hook=self)
         sys.stdout = self._stdout_wrapper
         self._token = _PRINT_HOOK_ACTIVE.set(True)
 
@@ -129,10 +126,7 @@ class PrintHook:
         self._raw_print = None
 
 
-_PRINT_HOOK_ACTIVE: contextvars.ContextVar[bool] = contextvars.ContextVar(
-    "print_hook_active",
-    default=False,
-)
+_PRINT_HOOK_ACTIVE: contextvars.ContextVar[bool] = contextvars.ContextVar("print_hook_active", default=False)
 
 
 class _TaggedStdout:

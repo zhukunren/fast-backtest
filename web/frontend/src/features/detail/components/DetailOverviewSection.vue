@@ -7,17 +7,8 @@ const context = useDetailPageContext()
 </script>
 
 <template>
-  <section
-    id="overview"
-    class="detail-section current-status-section"
-    tabindex="-1"
-    aria-label="执行概览"
-  >
-    <DetailSectionHeader
-      index="01"
-      title="执行概览"
-      description="先确认当前账户状态、最新仓位和最近一次交易动作。"
-    >
+  <section id="overview" class="detail-section current-status-section" tabindex="-1" aria-label="执行概览">
+    <DetailSectionHeader index="01" title="执行概览" description="先确认当前账户状态、最新仓位和最近一次交易动作。">
       <template #icon><Activity :size="19" /></template>
     </DetailSectionHeader>
 
@@ -40,11 +31,7 @@ const context = useDetailPageContext()
       <div v-if="context.supportingDataLoading" class="overview-holdings-loading">
         <span class="strategy-data-spinner" aria-hidden="true"></span>正在载入当前状态...
       </div>
-      <div
-        v-else
-        class="overview-current-grid"
-        :class="{ 'has-exposure': context.overviewExposureRows.length }"
-      >
+      <div v-else class="overview-current-grid" :class="{ 'has-exposure': context.overviewExposureRows.length }">
         <div class="overview-current-summary">
           <div class="overview-current-facts">
             <article v-for="fact in context.overviewExecutionFacts" :key="fact.label">
@@ -73,7 +60,11 @@ const context = useDetailPageContext()
           </div>
         </div>
 
-        <section v-if="context.overviewExposureRows.length" class="overview-current-exposure" aria-label="当前持仓权重前五">
+        <section
+          v-if="context.overviewExposureRows.length"
+          class="overview-current-exposure"
+          aria-label="当前持仓权重前五"
+        >
           <header>
             <h3>持仓权重前 5</h3>
             <span>{{ context.overviewExposureRows.length }} 只</span>

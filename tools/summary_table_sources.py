@@ -1,17 +1,18 @@
 """Source table discovery and TuShare metadata for summary-table builds."""
+
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from datetime import date, datetime
-import re
 from typing import Mapping, Sequence
 
 import pandas as pd
 
 from core.exceptions import DataSourceError, DataValidationError
 from data.tushare_client import create_tushare_client, redact_tushare_error, resolve_required_tushare_token
-from .summary_table_schema import SourceColumn, SourceTable, normalize_sql_type
 
+from .summary_table_schema import SourceColumn, SourceTable, normalize_sql_type
 
 TUSHARE_STOCK_BASIC_FIELDS = "ts_code,symbol,name,area,industry,list_date"
 _STOCK_TABLE_RE = re.compile(r"^(?P<code>\d{6})_(?P<market>sz|sh|bj)$", re.IGNORECASE)
@@ -41,9 +42,7 @@ def parse_include_tables(raw: str | None, *, split_csv) -> set[str] | None:
     tables: set[str] = set()
     for value in values:
         tables.add(
-            value.lower()
-            if stock_code_from_table(value) is not None
-            else table_name_from_stock_code(value).lower()
+            value.lower() if stock_code_from_table(value) is not None else table_name_from_stock_code(value).lower()
         )
     return tables
 
@@ -111,8 +110,7 @@ def metadata_include_tables(metadata_by_stock: Mapping[str, Mapping[str, object]
 
 
 def attach_source_metadata(
-    source_tables: Sequence[SourceTable],
-    metadata_by_stock: Mapping[str, Mapping[str, object]],
+    source_tables: Sequence[SourceTable], metadata_by_stock: Mapping[str, Mapping[str, object]]
 ) -> list[SourceTable]:
     if not metadata_by_stock:
         return list(source_tables)
@@ -128,12 +126,7 @@ def attach_source_metadata(
 
 
 def discover_source_table_names(
-    engine,
-    *,
-    db_name: str,
-    target_table: str,
-    include_tables: set[str] | None,
-    limit: int,
+    engine, *, db_name: str, target_table: str, include_tables: set[str] | None, limit: int
 ) -> list[str]:
     from sqlalchemy import text
 
@@ -202,9 +195,7 @@ def load_source_tables(engine, *, db_name: str, table_names: Sequence[str]) -> l
             target_name = source_name.lower()
             if target_name not in columns:
                 columns[target_name] = SourceColumn(
-                    name=target_name,
-                    source_name=source_name,
-                    sql_type=normalize_sql_type(row, target_name=target_name),
+                    name=target_name, source_name=source_name, sql_type=normalize_sql_type(row, target_name=target_name)
                 )
         if "trade_date" in columns:
             out.append(SourceTable(table_name=table_name, stock_code=stock_code, columns=columns))
@@ -212,8 +203,15 @@ def load_source_tables(engine, *, db_name: str, table_names: Sequence[str]) -> l
 
 
 __all__ = [
-    "SourceColumn", "SourceTable", "attach_source_metadata", "discover_source_table_names",
-    "load_source_tables", "load_tushare_stock_basic", "metadata_include_tables",
-    "normalize_tushare_stock_basic_frame", "parse_include_tables", "stock_code_from_table",
+    "SourceColumn",
+    "SourceTable",
+    "attach_source_metadata",
+    "discover_source_table_names",
+    "load_source_tables",
+    "load_tushare_stock_basic",
+    "metadata_include_tables",
+    "normalize_tushare_stock_basic_frame",
+    "parse_include_tables",
+    "stock_code_from_table",
     "table_name_from_stock_code",
 ]

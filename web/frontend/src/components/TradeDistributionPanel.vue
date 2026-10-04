@@ -13,16 +13,19 @@ interface Trade {
   return_rate: number
 }
 
-const props = withDefaults(defineProps<{
-  trades: Trade[] | null
-  title?: string
-  note?: string
-  showControls?: boolean
-}>(), {
-  title: '交易分布分析',
-  note: '按不同维度统计交易次数和平均收益率',
-  showControls: true,
-})
+const props = withDefaults(
+  defineProps<{
+    trades: Trade[] | null
+    title?: string
+    note?: string
+    showControls?: boolean
+  }>(),
+  {
+    title: '交易分布分析',
+    note: '按不同维度统计交易次数和平均收益率',
+    showControls: true,
+  },
+)
 
 const chartRef = ref<HTMLDivElement | null>(null)
 const viewMode = ref<'month' | 'weekday' | 'holding_days'>('month')
@@ -32,7 +35,7 @@ let chart: ECharts | null = null
 const processedData = computed(() => {
   if (!Array.isArray(props.trades) || !props.trades.length) return null
 
-  const trades = props.trades.filter(t => t.entry_date && t.exit_date)
+  const trades = props.trades.filter((t) => t.entry_date && t.exit_date)
   if (!trades.length) return null
 
   return {
@@ -45,9 +48,7 @@ const processedData = computed(() => {
 const hasData = computed(() => processedData.value !== null)
 const zeroTradeMonthLabels = computed(() => {
   if (viewMode.value !== 'month') return []
-  return processedData.value?.byMonth
-    .filter(item => item.count === 0)
-    .map(item => item.month) || []
+  return processedData.value?.byMonth.filter((item) => item.count === 0).map((item) => item.month) || []
 })
 const chartAriaLabel = computed(() => {
   const modeLabels = {
@@ -63,8 +64,7 @@ function parseTradeDate(value: string): Date | null {
   const text = String(value || '').trim()
   if (!text) return null
 
-  const match = text.match(/^(\d{4})(\d{2})(\d{2})(?:\D|$)/)
-    || text.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:\D|$)/)
+  const match = text.match(/^(\d{4})(\d{2})(\d{2})(?:\D|$)/) || text.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:\D|$)/)
   if (!match) return null
 
   const year = Number(match[1])
@@ -81,8 +81,8 @@ function formatMonthKey(value: string): string {
   const text = String(value || '').trim()
   const date = parseTradeDate(value)
   if (!date) {
-    const monthMatch = text.match(/^(\d{4})(\d{2})(?:\d{2})?(?:\D|$)/)
-      || text.match(/^(\d{4})[-/](\d{1,2})(?:[-/]\d{1,2})?(?:\D|$)/)
+    const monthMatch =
+      text.match(/^(\d{4})(\d{2})(?:\d{2})?(?:\D|$)/) || text.match(/^(\d{4})[-/](\d{1,2})(?:[-/]\d{1,2})?(?:\D|$)/)
     if (!monthMatch) return text.slice(0, 7)
     const year = Number(monthMatch[1])
     const month = Number(monthMatch[2])
@@ -95,7 +95,9 @@ function formatMonthKey(value: string): string {
 }
 
 function monthKeyToIndex(month: string): number | null {
-  const match = String(month || '').trim().match(/^(\d{4})-(\d{2})$/)
+  const match = String(month || '')
+    .trim()
+    .match(/^(\d{4})-(\d{2})$/)
   if (!match) return null
   const year = Number(match[1])
   const monthNumber = Number(match[2])
@@ -121,7 +123,7 @@ function formatDistributionAxisLabel(value: string): string {
 function computeMonthDistribution(trades: Trade[]) {
   const monthMap = new Map<string, { count: number; avgReturn: number; totalReturn: number }>()
 
-  trades.forEach(t => {
+  trades.forEach((t) => {
     const month = formatMonthKey(t.entry_date)
     if (!month) return
     const current = monthMap.get(month) || { count: 0, avgReturn: 0, totalReturn: 0 }
@@ -155,7 +157,7 @@ function computeWeekdayDistribution(trades: Trade[]) {
   const weekdayNames = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
   const weekdayMap = new Map<number, { count: number; totalReturn: number }>()
 
-  trades.forEach(t => {
+  trades.forEach((t) => {
     const date = parseTradeDate(t.entry_date)
     if (!date) return
     const weekday = date.getDay()
@@ -188,9 +190,9 @@ function computeHoldingDaysDistribution(trades: Trade[]) {
 
   const bucketMap = new Map<string, { count: number; totalReturn: number }>()
 
-  trades.forEach(t => {
+  trades.forEach((t) => {
     const days = t.holding_days || 0
-    const bucket = buckets.find(b => days >= b.min && days <= b.max)
+    const bucket = buckets.find((b) => days >= b.min && days <= b.max)
     if (!bucket) return
 
     const current = bucketMap.get(bucket.label) || { count: 0, totalReturn: 0 }
@@ -199,7 +201,7 @@ function computeHoldingDaysDistribution(trades: Trade[]) {
     bucketMap.set(bucket.label, current)
   })
 
-  return buckets.map(b => {
+  return buckets.map((b) => {
     const stats = bucketMap.get(b.label) || { count: 0, totalReturn: 0 }
     return {
       label: b.label,
@@ -246,19 +248,19 @@ function buildOption(): EChartsOption {
 
   if (viewMode.value === 'month') {
     const data = processedData.value.byMonth
-    xData = data.map(d => d.month)
-    countData = data.map(d => d.count)
-    returnData = data.map(d => d.avgReturn * 100)
+    xData = data.map((d) => d.month)
+    countData = data.map((d) => d.count)
+    returnData = data.map((d) => d.avgReturn * 100)
   } else if (viewMode.value === 'weekday') {
     const data = processedData.value.byWeekday
-    xData = data.map(d => d.weekday)
-    countData = data.map(d => d.count)
-    returnData = data.map(d => d.avgReturn * 100)
+    xData = data.map((d) => d.weekday)
+    countData = data.map((d) => d.count)
+    returnData = data.map((d) => d.avgReturn * 100)
   } else {
     const data = processedData.value.byHoldingDays
-    xData = data.map(d => d.label)
-    countData = data.map(d => d.count)
-    returnData = data.map(d => d.avgReturn * 100)
+    xData = data.map((d) => d.label)
+    countData = data.map((d) => d.count)
+    returnData = data.map((d) => d.avgReturn * 100)
   }
 
   return {

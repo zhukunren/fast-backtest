@@ -9,13 +9,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tests_support.panel_native_fixtures import (
-    build_trade_segments_from_frames as build_trade_segments,
-)
 from backtest.pipeline_result import AllocationBuildResult
 from core.execution_policy import get_execution_policy
 from strategies.spec import get_strategy_spec
-
+from tests_support.panel_native_fixtures import build_trade_segments_from_frames as build_trade_segments
 
 pytestmark = pytest.mark.integration
 
@@ -112,12 +109,7 @@ def test_allocator_starts_segment_from_selected_later_buy_candidate():
         pd.Timestamp("2024-01-08"),
     ]
     signal_df = pd.DataFrame(
-        {
-            "trade_date": [trade_days[1]],
-            "stock_code": ["AAA.SZ"],
-            "direction": ["buy"],
-            "score": [1.0],
-        }
+        {"trade_date": [trade_days[1]], "stock_code": ["AAA.SZ"], "direction": ["buy"], "score": [1.0]}
     )
     price_frames = {
         "AAA.SZ": pd.DataFrame(
@@ -165,12 +157,7 @@ def test_allocator_uses_sell_signal_event_for_segment_exit():
         pd.Timestamp("2024-01-05"),
     ]
     signal_df = pd.DataFrame(
-        {
-            "trade_date": [trade_days[0]],
-            "stock_code": ["AAA.SZ"],
-            "direction": ["buy"],
-            "score": [1.0],
-        }
+        {"trade_date": [trade_days[0]], "stock_code": ["AAA.SZ"], "direction": ["buy"], "score": [1.0]}
     )
     price_frames = {
         "AAA.SZ": pd.DataFrame(

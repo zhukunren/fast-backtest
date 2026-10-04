@@ -1,4 +1,5 @@
 """Strategy-fill replay engine for broker shadow ledgers."""
+
 from __future__ import annotations
 
 import math
@@ -9,6 +10,7 @@ import pandas as pd
 
 from core.exceptions import DataValidationError
 from trading.lot_rules import buy_qty_step, normalize_buy_qty
+
 from ..costs import calculate_execution_cost, is_cost_enabled
 
 _CASH_TOLERANCE = 1e-9
@@ -55,13 +57,17 @@ def _applied_fill_row(
             "cash_before": float(cash_before),
             "cash_after": float(cash_before + cash_delta),
             "shares_before": int(shares_before),
-            "shares_after": int(shares_before + applied_qty) if side == "buy" else int(max(shares_before - applied_qty, 0)),
+            "shares_after": int(shares_before + applied_qty)
+            if side == "buy"
+            else int(max(shares_before - applied_qty, 0)),
         }
     )
     return row
 
 
-def _rejected_fill_row(fill: dict[str, Any], *, side: str, reason: str, cash_before: float, shares_before: int) -> dict[str, Any]:
+def _rejected_fill_row(
+    fill: dict[str, Any], *, side: str, reason: str, cash_before: float, shares_before: int
+) -> dict[str, Any]:
     requested_qty = max(int(fill.get("qty", 0) or 0), 0)
     row = {key: value for key, value in fill.items() if key not in {"_seq", "_order_num"}}
     row.update(
@@ -89,17 +95,14 @@ def _execution_price(fill: dict[str, Any]) -> float:
     return price if math.isfinite(price) and price > 0 else 0.0
 
 
-def _partial_fill_costs(fill: dict[str, Any], *, side: str, qty: int, cost_cfg: Any) -> tuple[float, float, float, float] | None:
+def _partial_fill_costs(
+    fill: dict[str, Any], *, side: str, qty: int, cost_cfg: Any
+) -> tuple[float, float, float, float] | None:
     price = _execution_price(fill)
     if qty <= 0 or price <= 0:
         return None
     execution = calculate_execution_cost(
-        price,
-        side=side,
-        qty=qty,
-        cfg=cost_cfg,
-        cost_enabled=is_cost_enabled(cost_cfg),
-        execution_price=price,
+        price, side=side, qty=qty, cfg=cost_cfg, cost_enabled=is_cost_enabled(cost_cfg), execution_price=price
     )
     if execution is None:
         return None
@@ -112,12 +115,7 @@ def _partial_fill_costs(fill: dict[str, Any], *, side: str, qty: int, cost_cfg: 
 
 
 def _max_affordable_buy_qty(
-    fill: dict[str, Any],
-    *,
-    cash: float,
-    cost_cfg: Any,
-    lot_size: int,
-    buy_guard: _BuyGuard | None,
+    fill: dict[str, Any], *, cash: float, cost_cfg: Any, lot_size: int, buy_guard: _BuyGuard | None
 ) -> tuple[int, tuple[float, float, float, float] | None, str]:
     code = str(fill.get("stock_code", "")).strip()
     requested_qty = max(int(fill.get("qty", 0) or 0), 0)
@@ -164,34 +162,79 @@ def _max_affordable_buy_qty(
     return (best_qty, best_costs, candidate_reason) if best_qty > 0 else (0, None, candidate_reason)
 
 
-def _reject_shadow_fill(rejected_rows: list[dict[str, Any]], fill: dict[str, Any], *, side: str, reason: str, cash: float, shares: int) -> None:
+def _reject_shadow_fill(
+    rejected_rows: list[dict[str, Any]], fill: dict[str, Any], *, side: str, reason: str, cash: float, shares: int
+) -> None:
     rejected_rows.append(_rejected_fill_row(fill, side=side, reason=reason, cash_before=cash, shares_before=shares))
 
 
-def _apply_buy_shadow_fill(ledger: Any, fill: dict[str, Any], *, code: str, qty: int, cash_delta: float, cost_cfg: Any, lot_size: int, allow_partial_fill: bool, buy_guard: _BuyGuard | None, rejected_rows: list[dict[str, Any]], applied_rows: list[dict[str, Any]]) -> None:
+def _apply_buy_shadow_fill(
+    ledger: Any,
+    fill: dict[str, Any],
+    *,
+    code: str,
+    qty: int,
+    cash_delta: float,
+    cost_cfg: Any,
+    lot_size: int,
+    allow_partial_fill: bool,
+    buy_guard: _BuyGuard | None,
+    rejected_rows: list[dict[str, Any]],
+    applied_rows: list[dict[str, Any]],
+) -> None:
     cash_before = float(ledger.cash)
     current_qty = int(ledger.qty.get(code, 0) or 0)
     if cash_delta >= -_CASH_TOLERANCE:
-        _reject_shadow_fill(rejected_rows, fill, side="buy", reason="invalid_cash_delta", cash=cash_before, shares=current_qty)
+        _reject_shadow_fill(
+            rejected_rows, fill, side="buy", reason="invalid_cash_delta", cash=cash_before, shares=current_qty
+        )
         return
-    full_rejection = "insufficient_cash" if cash_before + cash_delta < -_CASH_TOLERANCE else str(buy_guard(fill, qty, cash_delta) or "") if buy_guard is not None else ""
+    full_rejection = (
+        "insufficient_cash"
+        if cash_before + cash_delta < -_CASH_TOLERANCE
+        else str(buy_guard(fill, qty, cash_delta) or "")
+        if buy_guard is not None
+        else ""
+    )
     if not full_rejection:
         ledger.qty[code] = current_qty + qty
         ledger.cash += cash_delta
         price = _execution_price(fill)
         if price > 0:
             ledger.last_prices[code] = price
-        applied_rows.append(_applied_fill_row(fill, side="buy", applied_qty=qty, cash_before=cash_before, cash_delta=cash_delta, shares_before=current_qty))
+        applied_rows.append(
+            _applied_fill_row(
+                fill,
+                side="buy",
+                applied_qty=qty,
+                cash_before=cash_before,
+                cash_delta=cash_delta,
+                shares_before=current_qty,
+            )
+        )
         return
     if not allow_partial_fill:
-        _reject_shadow_fill(rejected_rows, fill, side="buy", reason=full_rejection, cash=cash_before, shares=current_qty)
+        _reject_shadow_fill(
+            rejected_rows, fill, side="buy", reason=full_rejection, cash=cash_before, shares=current_qty
+        )
         return
     if _execution_price(fill) <= 0:
-        _reject_shadow_fill(rejected_rows, fill, side="buy", reason="invalid_price", cash=cash_before, shares=current_qty)
+        _reject_shadow_fill(
+            rejected_rows, fill, side="buy", reason="invalid_price", cash=cash_before, shares=current_qty
+        )
         return
-    buy_qty, costs, limiting_reason = _max_affordable_buy_qty(fill, cash=cash_before, cost_cfg=cost_cfg, lot_size=lot_size, buy_guard=buy_guard)
+    buy_qty, costs, limiting_reason = _max_affordable_buy_qty(
+        fill, cash=cash_before, cost_cfg=cost_cfg, lot_size=lot_size, buy_guard=buy_guard
+    )
     if buy_qty <= 0 or costs is None:
-        _reject_shadow_fill(rejected_rows, fill, side="buy", reason=limiting_reason or full_rejection, cash=cash_before, shares=current_qty)
+        _reject_shadow_fill(
+            rejected_rows,
+            fill,
+            side="buy",
+            reason=limiting_reason or full_rejection,
+            cash=cash_before,
+            shares=current_qty,
+        )
         return
     applied_cash_delta, commission, stamp_tax, fee_cost = costs
     ledger.qty[code] = current_qty + buy_qty
@@ -199,17 +242,50 @@ def _apply_buy_shadow_fill(ledger: Any, fill: dict[str, Any], *, code: str, qty:
     price = _execution_price(fill)
     if price > 0:
         ledger.last_prices[code] = price
-    applied_rows.append(_applied_fill_row(fill, side="buy", applied_qty=buy_qty, cash_before=cash_before, cash_delta=applied_cash_delta, shares_before=current_qty, commission=commission, stamp_tax=stamp_tax, fee_cost=fee_cost, reason="partial_fill", constraint_reason=limiting_reason or full_rejection))
+    applied_rows.append(
+        _applied_fill_row(
+            fill,
+            side="buy",
+            applied_qty=buy_qty,
+            cash_before=cash_before,
+            cash_delta=applied_cash_delta,
+            shares_before=current_qty,
+            commission=commission,
+            stamp_tax=stamp_tax,
+            fee_cost=fee_cost,
+            reason="partial_fill",
+            constraint_reason=limiting_reason or full_rejection,
+        )
+    )
 
 
-def _apply_sell_shadow_fill(ledger: Any, fill: dict[str, Any], *, code: str, qty: int, cash_delta: float, cost_cfg: Any, rejected_rows: list[dict[str, Any]], applied_rows: list[dict[str, Any]]) -> None:
+def _apply_sell_shadow_fill(
+    ledger: Any,
+    fill: dict[str, Any],
+    *,
+    code: str,
+    qty: int,
+    cash_delta: float,
+    cost_cfg: Any,
+    rejected_rows: list[dict[str, Any]],
+    applied_rows: list[dict[str, Any]],
+) -> None:
     current_qty = int(ledger.qty.get(code, 0) or 0)
     if cash_delta <= _CASH_TOLERANCE:
-        _reject_shadow_fill(rejected_rows, fill, side="sell", reason="invalid_cash_delta", cash=float(ledger.cash), shares=current_qty)
+        _reject_shadow_fill(
+            rejected_rows, fill, side="sell", reason="invalid_cash_delta", cash=float(ledger.cash), shares=current_qty
+        )
         return
     sell_qty = min(current_qty, qty)
     if sell_qty <= 0:
-        _reject_shadow_fill(rejected_rows, fill, side="sell", reason="insufficient_position", cash=float(ledger.cash), shares=current_qty)
+        _reject_shadow_fill(
+            rejected_rows,
+            fill,
+            side="sell",
+            reason="insufficient_position",
+            cash=float(ledger.cash),
+            shares=current_qty,
+        )
         return
     remaining_qty = current_qty - sell_qty
     if remaining_qty > 0:
@@ -222,11 +298,22 @@ def _apply_sell_shadow_fill(ledger: Any, fill: dict[str, Any], *, code: str, qty
         price = _execution_price(fill)
         if price > 0:
             ledger.last_prices[code] = price
-        applied_rows.append(_applied_fill_row(fill, side="sell", applied_qty=sell_qty, cash_before=cash_before, cash_delta=cash_delta, shares_before=current_qty))
+        applied_rows.append(
+            _applied_fill_row(
+                fill,
+                side="sell",
+                applied_qty=sell_qty,
+                cash_before=cash_before,
+                cash_delta=cash_delta,
+                shares_before=current_qty,
+            )
+        )
         return
     costs = _partial_fill_costs(fill, side="sell", qty=sell_qty, cost_cfg=cost_cfg)
     if costs is None:
-        _reject_shadow_fill(rejected_rows, fill, side="sell", reason="invalid_price", cash=float(ledger.cash), shares=current_qty)
+        _reject_shadow_fill(
+            rejected_rows, fill, side="sell", reason="invalid_price", cash=float(ledger.cash), shares=current_qty
+        )
         if current_qty > 0:
             ledger.qty[code] = current_qty
         else:
@@ -237,7 +324,21 @@ def _apply_sell_shadow_fill(ledger: Any, fill: dict[str, Any], *, code: str, qty
     price = _execution_price(fill)
     if price > 0:
         ledger.last_prices[code] = price
-    applied_rows.append(_applied_fill_row(fill, side="sell", applied_qty=sell_qty, cash_before=cash_before, cash_delta=applied_cash_delta, shares_before=current_qty, commission=commission, stamp_tax=stamp_tax, fee_cost=fee_cost, reason="partial_fill", constraint_reason="insufficient_position"))
+    applied_rows.append(
+        _applied_fill_row(
+            fill,
+            side="sell",
+            applied_qty=sell_qty,
+            cash_before=cash_before,
+            cash_delta=applied_cash_delta,
+            shares_before=current_qty,
+            commission=commission,
+            stamp_tax=stamp_tax,
+            fee_cost=fee_cost,
+            reason="partial_fill",
+            constraint_reason="insufficient_position",
+        )
+    )
 
 
 def apply_shadow_strategy_fills(
@@ -265,9 +366,30 @@ def apply_shadow_strategy_fills(
         if not math.isfinite(cash_delta):
             raise DataValidationError("broker 风控影子账本的策略成交 cash_delta 必须为有限数值。")
         if side == "buy":
-            _apply_buy_shadow_fill(ledger, fill, code=code, qty=qty, cash_delta=cash_delta, cost_cfg=cost_cfg, lot_size=lot_size, allow_partial_fill=allow_partial_fill, buy_guard=buy_guard, rejected_rows=rejected_rows, applied_rows=applied_rows)
+            _apply_buy_shadow_fill(
+                ledger,
+                fill,
+                code=code,
+                qty=qty,
+                cash_delta=cash_delta,
+                cost_cfg=cost_cfg,
+                lot_size=lot_size,
+                allow_partial_fill=allow_partial_fill,
+                buy_guard=buy_guard,
+                rejected_rows=rejected_rows,
+                applied_rows=applied_rows,
+            )
         elif side == "sell":
-            _apply_sell_shadow_fill(ledger, fill, code=code, qty=qty, cash_delta=cash_delta, cost_cfg=cost_cfg, rejected_rows=rejected_rows, applied_rows=applied_rows)
+            _apply_sell_shadow_fill(
+                ledger,
+                fill,
+                code=code,
+                qty=qty,
+                cash_delta=cash_delta,
+                cost_cfg=cost_cfg,
+                rejected_rows=rejected_rows,
+                applied_rows=applied_rows,
+            )
     return applied_rows
 
 

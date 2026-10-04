@@ -1,4 +1,5 @@
 """Immutable candidate freeze and one-claim OOS evaluation."""
+
 from __future__ import annotations
 
 import hashlib
@@ -9,7 +10,6 @@ from typing import Any, Mapping
 
 from .protocol import ProtocolError, load_protocol, resolve_protocol_file, stable_hash
 from .runner_support import _engine_overrides, _input_identity
-
 
 FREEZE_SCHEMA_VERSION = 1
 
@@ -48,7 +48,9 @@ def _stored_repo_path(raw: str) -> Path:
 def _write_json(path: Path, payload: Mapping[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(dict(payload), ensure_ascii=True, indent=2, sort_keys=True, default=str) + "\n", encoding="utf-8")
+    temporary.write_text(
+        json.dumps(dict(payload), ensure_ascii=True, indent=2, sort_keys=True, default=str) + "\n", encoding="utf-8"
+    )
     temporary.replace(path)
 
 
@@ -134,11 +136,7 @@ def _load_freeze(path: str | Path) -> dict[str, Any]:
     return payload
 
 
-def run_frozen_oos(
-    protocol_path: str | Path,
-    freeze_path: str | Path,
-    output_dir: str | Path,
-) -> dict[str, Any]:
+def run_frozen_oos(protocol_path: str | Path, freeze_path: str | Path, output_dir: str | Path) -> dict[str, Any]:
     protocol_file = Path(protocol_path).expanduser().resolve()
     protocol = load_protocol(protocol_file)
     freeze = _load_freeze(freeze_path)

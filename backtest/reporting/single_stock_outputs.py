@@ -14,12 +14,7 @@ def _write_csv(frame: pd.DataFrame, path: Path) -> Path:
 
 
 def write_single_stock_outputs(
-    *,
-    cfg,
-    stock_code: str,
-    signal_payload: pd.DataFrame,
-    price_df: pd.DataFrame,
-    trades_df: pd.DataFrame,
+    *, cfg, stock_code: str, signal_payload: pd.DataFrame, price_df: pd.DataFrame, trades_df: pd.DataFrame
 ) -> tuple[Path, ...]:
     """Persist all single-stock frames after computation has completed."""
     return (

@@ -7,16 +7,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from core.constants import (
-    SIGNAL_COL_BUY_RAW,
-    SIGNAL_COL_DIRECTION,
-    SIGNAL_COL_SELL_RAW,
-)
+from core.constants import SIGNAL_COL_BUY_RAW, SIGNAL_COL_DIRECTION, SIGNAL_COL_SELL_RAW
 from strategies.api import PANEL_SORTED_ATTR
-from strategies.strategy_loader import load_strategy_descriptor
 from strategies.spec import get_strategy_spec
+from strategies.strategy_loader import load_strategy_descriptor
 from tests_support.panel_native_fixtures import run_panel_strategy
-
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATED_PRODUCTS = frozenset(
@@ -27,15 +22,7 @@ MIGRATED_PRODUCTS = frozenset(
         "codex_fresh_accel_chase_breakout",
     }
 )
-KEY_AND_OHLCV = (
-    "trade_date",
-    "stock_code",
-    "open",
-    "high",
-    "low",
-    "close",
-    "volume",
-)
+KEY_AND_OHLCV = ("trade_date", "stock_code", "open", "high", "low", "close", "volume")
 
 
 def _canonical_cases() -> tuple[tuple[str, str], ...]:
@@ -94,22 +81,11 @@ def _panel(rows: int = 140) -> pd.DataFrame:
 
 def _assert_price_contract(expected: pd.DataFrame, actual: pd.DataFrame) -> None:
     assert len(actual) == len(expected)
-    pd.testing.assert_frame_equal(
-        actual.loc[:, KEY_AND_OHLCV],
-        expected.loc[:, KEY_AND_OHLCV],
-        check_exact=True,
-    )
+    pd.testing.assert_frame_equal(actual.loc[:, KEY_AND_OHLCV], expected.loc[:, KEY_AND_OHLCV], check_exact=True)
 
 
-@pytest.mark.parametrize(
-    ("product_name", "module_name"),
-    PRODUCT_CASES,
-    ids=[name for name, _ in PRODUCT_CASES],
-)
-def test_publication_products_expose_stateless_panel_contract(
-    product_name: str,
-    module_name: str,
-) -> None:
+@pytest.mark.parametrize(("product_name", "module_name"), PRODUCT_CASES, ids=[name for name, _ in PRODUCT_CASES])
+def test_publication_products_expose_stateless_panel_contract(product_name: str, module_name: str) -> None:
     strategy = load_strategy_descriptor(module_name, reload_module=True).strategy
     assert callable(getattr(strategy, "compute_features", None))
     assert callable(getattr(strategy, "compute_signals", None))
@@ -130,11 +106,7 @@ def test_publication_products_expose_stateless_panel_contract(
 
     signals = first_run.signal_frame()
     _assert_price_contract(panel, signals)
-    assert {
-        SIGNAL_COL_BUY_RAW,
-        SIGNAL_COL_SELL_RAW,
-        SIGNAL_COL_DIRECTION,
-    } <= set(signals.columns)
+    assert {SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW, SIGNAL_COL_DIRECTION} <= set(signals.columns)
     sort_columns = tuple(column for column, _ascending in spec.sort_spec)
     assert sort_columns
     assert set(sort_columns) <= set(signals.columns)
@@ -150,10 +122,7 @@ def test_publication_products_expose_stateless_panel_contract(
     [case for case in PRODUCT_CASES if case[0] in MIGRATED_PRODUCTS],
     ids=[name for name, _ in PRODUCT_CASES if name in MIGRATED_PRODUCTS],
 )
-def test_migrated_panel_results_match_isolated_panel_groups(
-    product_name: str,
-    module_name: str,
-) -> None:
+def test_migrated_panel_results_match_isolated_panel_groups(product_name: str, module_name: str) -> None:
     strategy = load_strategy_descriptor(module_name, reload_module=True).strategy
     spec = get_strategy_spec(module=strategy)
     panel = _panel()
@@ -165,23 +134,9 @@ def test_migrated_panel_results_match_isolated_panel_groups(
     assert pd.isna(second_first["ret_1"]), product_name
 
     for stock_code, stock_frame in panel.groupby("stock_code", sort=False):
-        isolated = run_panel_strategy(
-            strategy,
-            stock_frame.reset_index(drop=True).copy(),
-            spec=spec,
-        ).signal_frame()
+        isolated = run_panel_strategy(strategy, stock_frame.reset_index(drop=True).copy(), spec=spec).signal_frame()
         panel_stock = signals.loc[signals["stock_code"].eq(stock_code)].reset_index(drop=True)
-        for column in (
-            "score",
-            SIGNAL_COL_BUY_RAW,
-            SIGNAL_COL_SELL_RAW,
-            SIGNAL_COL_DIRECTION,
-        ):
+        for column in ("score", SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW, SIGNAL_COL_DIRECTION):
             pd.testing.assert_series_equal(
-                panel_stock[column],
-                isolated[column],
-                check_names=False,
-                check_exact=False,
-                rtol=1e-12,
-                atol=1e-12,
+                panel_stock[column], isolated[column], check_names=False, check_exact=False, rtol=1e-12, atol=1e-12
             )

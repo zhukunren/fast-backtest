@@ -1,19 +1,23 @@
 """Cost and balance projection shared by portfolio and slot risk ledgers."""
+
 from __future__ import annotations
 
-from collections.abc import Callable
 import math
+from collections.abc import Callable
 from typing import Any
 
 from trading.lot_rules import normalize_buy_qty
+
 from .costs import calculate_execution_cost, is_cost_enabled, max_affordable_execution
 
 
-def build_risk_fill_row(*, ledger: Any, day: Any, code: str, side: str, qty: int, price: float, cost_cfg: Any) -> dict[str, Any] | None:
+def build_risk_fill_row(
+    *, ledger: Any, day: Any, code: str, side: str, qty: int, price: float, cost_cfg: Any
+) -> dict[str, Any] | None:
     if qty <= 0 or not math.isfinite(price) or price <= 0:
         return None
     execution = calculate_execution_cost(
-        price, side=side, qty=qty, cfg=cost_cfg, cost_enabled=is_cost_enabled(cost_cfg),
+        price, side=side, qty=qty, cfg=cost_cfg, cost_enabled=is_cost_enabled(cost_cfg)
     )
     if execution is None:
         return None
@@ -39,27 +43,41 @@ def build_risk_fill_row(*, ledger: Any, day: Any, code: str, side: str, qty: int
     }
 
 
-def new_risk_row(ledger: Any, day: Any, *, code: str, side: str, qty: int, price: float, cost_cfg: Any) -> dict[str, Any] | None:
+def new_risk_row(
+    ledger: Any, day: Any, *, code: str, side: str, qty: int, price: float, cost_cfg: Any
+) -> dict[str, Any] | None:
     row = build_risk_fill_row(ledger=ledger, day=day, code=code, side=side, qty=qty, price=price, cost_cfg=cost_cfg)
     if row is None:
         return None
-    if side == "buy" and any(str(previous.get("stock_code", "")).strip() == code and str(previous.get("side", "")).strip().lower() == "sell" for previous in ledger.rows):
+    if side == "buy" and any(
+        str(previous.get("stock_code", "")).strip() == code and str(previous.get("side", "")).strip().lower() == "sell"
+        for previous in ledger.rows
+    ):
         _, separator, suffix = str(row.get("note", "") or "").partition("；")
         row["risk_reason"] = "风控恢复"
         row["note"] = f"风控恢复{separator}{suffix}" if separator else "风控恢复"
     shares_before = int(ledger.qty.get(code, 0) or 0)
-    row.update({
-        "cash_before": float(ledger.cash),
-        "cash_after": float(ledger.cash + float(row["cash_delta"])),
-        "shares_before": shares_before,
-        "shares_after": shares_before + qty if side == "buy" else max(shares_before - qty, 0),
-    })
+    row.update(
+        {
+            "cash_before": float(ledger.cash),
+            "cash_after": float(ledger.cash + float(row["cash_delta"])),
+            "shares_before": shares_before,
+            "shares_after": shares_before + qty if side == "buy" else max(shares_before - qty, 0),
+        }
+    )
     return row
 
 
 def affordable_risk_quantity(
-    *, cash: float, code: str, qty: int, price: float, lot_size: int,
-    allow_partial_fill: bool, cost_cfg: Any, accepts_quantity: Callable[[int], bool],
+    *,
+    cash: float,
+    code: str,
+    qty: int,
+    price: float,
+    lot_size: int,
+    allow_partial_fill: bool,
+    cost_cfg: Any,
+    accepts_quantity: Callable[[int], bool],
 ) -> int:
     if not math.isfinite(price) or price <= 0:
         return 0
@@ -68,15 +86,18 @@ def affordable_risk_quantity(
         return 0
     qty = normalized_qty
     if allow_partial_fill:
-        probe = calculate_execution_cost(
-            price, side="buy", qty=1, cfg=cost_cfg, cost_enabled=is_cost_enabled(cost_cfg),
-        )
+        probe = calculate_execution_cost(price, side="buy", qty=1, cfg=cost_cfg, cost_enabled=is_cost_enabled(cost_cfg))
         if probe is None:
             return 0
         execution = max_affordable_execution(
-            cash=cash, qty_limit=qty, lot_size=lot_size,
-            raw_price=probe.execution_price, execution_price=probe.execution_price,
-            cfg=cost_cfg, stock_code=code, cost_enabled=is_cost_enabled(cost_cfg),
+            cash=cash,
+            qty_limit=qty,
+            lot_size=lot_size,
+            raw_price=probe.execution_price,
+            execution_price=probe.execution_price,
+            cfg=cost_cfg,
+            stock_code=code,
+            cost_enabled=is_cost_enabled(cost_cfg),
         )
         qty = int(execution.qty) if execution is not None else 0
         while qty > 0:

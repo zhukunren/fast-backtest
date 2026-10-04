@@ -1,4 +1,5 @@
 """Cost and sizing helpers for net-value cash execution."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -7,18 +8,11 @@ from core.constants import FLOAT_TOLERANCE
 from core.exceptions import ConfigurationError
 from trading.lot_rules import normalize_buy_qty
 
-from ..costs import (
-    calculate_execution_cost,
-    legacy_cost_rate,
-    max_affordable_execution,
-)
+from ..costs import calculate_execution_cost, legacy_cost_rate, max_affordable_execution
 
 
 def _trade_cost_rates_from_config(cfg) -> tuple[float, float]:
-    return (
-        legacy_cost_rate(cfg, side="buy"),
-        legacy_cost_rate(cfg, side="sell"),
-    )
+    return (legacy_cost_rate(cfg, side="buy"), legacy_cost_rate(cfg, side="sell"))
 
 
 def _require_portfolio_fraction(value: object, *, name: str) -> float:
@@ -32,10 +26,7 @@ def _require_portfolio_fraction(value: object, *, name: str) -> float:
 
 
 def _resolve_slot_like_single_position_ratio(
-    *,
-    initial_capital: float,
-    portfolio_initial_capital: float | None,
-    max_single_position_pct: float,
+    *, initial_capital: float, portfolio_initial_capital: float | None, max_single_position_pct: float
 ) -> float:
     """Translate portfolio-level cap into a slot-level rolling cap ratio."""
     slot_capital = float(initial_capital)
@@ -53,24 +44,13 @@ def _resolve_slot_like_single_position_ratio(
 
 
 def _calc_order_costs(
-    *,
-    qty: int,
-    exec_price: float,
-    raw_price: float,
-    side: str,
-    cfg,
-    cost_enabled: bool,
+    *, qty: int, exec_price: float, raw_price: float, side: str, cfg, cost_enabled: bool
 ) -> tuple[float, float, float, float, float]:
     if qty <= 0:
         return 0.0, 0.0, 0.0, 0.0, 0.0
 
     execution = calculate_execution_cost(
-        raw_price,
-        side=side,
-        qty=qty,
-        cfg=cfg,
-        cost_enabled=cost_enabled,
-        execution_price=exec_price,
+        raw_price, side=side, qty=qty, cfg=cfg, cost_enabled=cost_enabled, execution_price=exec_price
     )
     if execution is None:
         return 0.0, 0.0, 0.0, 0.0, 0.0

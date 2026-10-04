@@ -7,23 +7,16 @@ from typing import Any
 
 from strategies.code_security import validate_strategy_code_security
 
-
 DRAFT_CHECK_PROFILE = "draft"
 PROMOTION_CHECK_PROFILE = "promotion"
 SKIPPED_CHECK_PROFILE = "skipped"
-CHECK_PROFILES = (
-    DRAFT_CHECK_PROFILE,
-    PROMOTION_CHECK_PROFILE,
-    SKIPPED_CHECK_PROFILE,
-)
+CHECK_PROFILES = (DRAFT_CHECK_PROFILE, PROMOTION_CHECK_PROFILE, SKIPPED_CHECK_PROFILE)
 
 
 def normalize_check_profile(profile: str) -> str:
     value = str(profile or DRAFT_CHECK_PROFILE).strip().casefold()
     if value not in CHECK_PROFILES:
-        raise ValueError(
-            f"unsupported strategy check profile {profile!r}; expected one of {CHECK_PROFILES}"
-        )
+        raise ValueError(f"unsupported strategy check profile {profile!r}; expected one of {CHECK_PROFILES}")
     return value
 
 
@@ -31,12 +24,7 @@ def _compile_source(source: str, *, path: Path) -> dict[str, Any]:
     try:
         compile(source, str(path), "exec", dont_inherit=True)
     except Exception as exc:
-        return {
-            "ok": False,
-            "status": "fail",
-            "error_type": type(exc).__name__,
-            "error": str(exc),
-        }
+        return {"ok": False, "status": "fail", "error_type": type(exc).__name__, "error": str(exc)}
     return {"ok": True, "status": "pass", "error_type": "", "error": ""}
 
 
@@ -53,12 +41,7 @@ def _check_source_security(source: str, *, path: Path) -> dict[str, Any]:
                 "error": message,
                 "reason": "source must compile before AST security screening can run",
             }
-        return {
-            "ok": False,
-            "status": "fail",
-            "error_type": type(exc).__name__,
-            "error": message,
-        }
+        return {"ok": False, "status": "fail", "error_type": type(exc).__name__, "error": message}
     return {"ok": True, "status": "pass", "error_type": "", "error": ""}
 
 
@@ -72,19 +55,12 @@ def check_strategy_path(path: str | Path, *, profile: str = DRAFT_CHECK_PROFILE)
 
     skipped = selected == SKIPPED_CHECK_PROFILE
     if skipped:
-        static_payload: dict[str, Any] = {
-            "ok": True,
-            "strategy_count": 0,
-            "reports": [],
-        }
+        static_payload: dict[str, Any] = {"ok": True, "strategy_count": 0, "reports": []}
         static_diagnostics_ok: bool | None = None
     else:
         from strategies.static_check import check_strategy_files
 
-        static_payload = check_strategy_files(
-            (resolved,),
-            strict_authoring=selected == PROMOTION_CHECK_PROFILE,
-        )
+        static_payload = check_strategy_files((resolved,), strict_authoring=selected == PROMOTION_CHECK_PROFILE)
         static_diagnostics_ok = bool(static_payload.get("ok"))
 
     blocking_issues: list[dict[str, str]] = []
@@ -103,10 +79,7 @@ def check_strategy_path(path: str | Path, *, profile: str = DRAFT_CHECK_PROFILE)
             if not isinstance(report, dict):
                 continue
             for issue in report.get("issues", []) or []:
-                if (
-                    isinstance(issue, dict)
-                    and str(issue.get("severity") or "").casefold() == "error"
-                ):
+                if isinstance(issue, dict) and str(issue.get("severity") or "").casefold() == "error":
                     blocking_issues.append(dict(issue))
 
     if selected == PROMOTION_CHECK_PROFILE and not compile_check["ok"]:

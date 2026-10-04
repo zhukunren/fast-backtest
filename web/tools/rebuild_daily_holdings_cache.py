@@ -34,8 +34,8 @@ from backtest.result import (
     VectorizedExecutionArtifacts,
     compute_curve_metrics,
 )
-from web.exporter import build_daily_holdings_payload
 from web.cache_generation import publish_web_cache_generation, resolve_current_web_cache
+from web.exporter import build_daily_holdings_payload
 
 
 @dataclass(slots=True)
@@ -49,9 +49,7 @@ class RebuildResult:
 def _write_json_atomic(path: Path, payload: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(payload, ensure_ascii=False)
-    tmp_path = path.with_name(
-        f".{path.name}.{os.getpid()}.{threading.get_ident()}.{time.time_ns()}.tmp"
-    )
+    tmp_path = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.{time.time_ns()}.tmp")
     try:
         tmp_path.write_text(text, encoding="utf-8")
         tmp_path.replace(path)
@@ -111,20 +109,13 @@ def _load_run_result(strategy_dir: Path) -> RunResult:
         engine_id = "slot_broker"
     else:
         execution = VectorizedExecutionArtifacts(
-            equity_curve=merged_df,
-            trading_frames={},
-            processed_frames=return_frames,
+            equity_curve=merged_df, trading_frames={}, processed_frames=return_frames
         )
         engine_id = "slot"
     return RunResult(
         schema_version=RUN_RESULT_SCHEMA_VERSION,
         identity=RunIdentity(run_id=f"rebuild:{strategy_dir.name}"),
-        request=RunRequestSummary(
-            mode="curve",
-            engine_id=engine_id,
-            start_time="",
-            end_time="",
-        ),
+        request=RunRequestSummary(mode="curve", engine_id=engine_id, start_time="", end_time=""),
         payload=CurvePayload(
             engine_id=engine_id,
             decision_artifacts=None,
@@ -152,9 +143,7 @@ def _load_initial_asset_hint(strategy_dir: Path) -> float | None:
     if not isinstance(meta, dict):
         return None
     value = (
-        meta.get("config", {})
-        .get("portfolio", {})
-        .get("initial_capital")
+        meta.get("config", {}).get("portfolio", {}).get("initial_capital")
         if isinstance(meta.get("config"), dict)
         else None
     )
@@ -171,18 +160,12 @@ def rebuild_strategy_daily_holdings(name: str) -> RebuildResult:
         raise FileNotFoundError(f"策略目录不存在: {strategy_dir}")
 
     run_result = _load_run_result(strategy_dir)
-    payload = build_daily_holdings_payload(
-        run_result,
-        initial_asset_hint=_load_initial_asset_hint(strategy_dir),
-    )
+    payload = build_daily_holdings_payload(run_result, initial_asset_hint=_load_initial_asset_hint(strategy_dir))
     if not isinstance(payload, dict) or not payload:
         raise ValueError(f"无法重建每日持仓缓存: {name}")
 
     current = resolve_current_web_cache(strategy_dir)
-    generation_id = (
-        f"{current.generation_id}.holdings."
-        f"{datetime.now().strftime('%Y%m%d%H%M%S%f')}"
-    )
+    generation_id = f"{current.generation_id}.holdings.{datetime.now().strftime('%Y%m%d%H%M%S%f')}"
     with tempfile.TemporaryDirectory(prefix=".web-cache-holdings-", dir=str(strategy_dir)) as temp_dir:
         materialized = Path(temp_dir)
         for source_path in sorted(current.cache_dir.glob("*.json"), key=lambda path: path.name.casefold()):
@@ -198,12 +181,7 @@ def rebuild_strategy_daily_holdings(name: str) -> RebuildResult:
         if isinstance(rows, list):
             holding_row_count += len(rows)
 
-    return RebuildResult(
-        name=name,
-        output_path=output_path,
-        date_count=len(dates),
-        holding_row_count=holding_row_count,
-    )
+    return RebuildResult(name=name, output_path=output_path, date_count=len(dates), holding_row_count=holding_row_count)
 
 
 def _resolve_strategy_names(selected: list[str] | None) -> list[str]:
@@ -211,10 +189,7 @@ def _resolve_strategy_names(selected: list[str] | None) -> list[str]:
         return sorted({str(name).strip() for name in selected if str(name).strip()}, key=str.casefold)
     if not LIBRARY_ROOT.is_dir():
         return []
-    return sorted(
-        [path.name for path in LIBRARY_ROOT.iterdir() if path.is_dir()],
-        key=str.casefold,
-    )
+    return sorted([path.name for path in LIBRARY_ROOT.iterdir() if path.is_dir()], key=str.casefold)
 
 
 def main(argv: list[str] | None = None) -> int:

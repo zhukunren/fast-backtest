@@ -6,7 +6,13 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from factor_runtime import FactorDefinition, FactorEvaluationSpec, FactorEvaluator, FactorMetrics, QualificationObjective
+from factor_runtime import (
+    FactorDefinition,
+    FactorEvaluationSpec,
+    FactorEvaluator,
+    FactorMetrics,
+    QualificationObjective,
+)
 from factor_runtime.evaluator import build_horizon_decay, build_layer_analysis
 from quant_runtime.contracts import RunContract, UniverseEvidence
 from quant_runtime.exceptions import ContractError, EvaluationError
@@ -31,10 +37,10 @@ def _fixture() -> tuple[RowSpace, FeatureStore, object, object]:
     base.seal()
     label_graph = LabelGraph()
     label_ref = label_graph.add_forward_return(close, horizon=1, output_name="forward_1")
-    labels = LabelCompiler().compile(label_graph).execute(
-        base,
-        row_space=row_space,
-        calendar=TradingCalendar.from_values(dates),
+    labels = (
+        LabelCompiler()
+        .compile(label_graph)
+        .execute(base, row_space=row_space, calendar=TradingCalendar.from_values(dates))
     )
     feature_store = FeatureStore(row_space)
     factor_ref = FeatureRef("factor_value", node_id="factor_value")
@@ -42,11 +48,7 @@ def _fixture() -> tuple[RowSpace, FeatureStore, object, object]:
     feature_store.register(factor_ref, factor_values)
     feature_store.seal()
     contract = RunContract(
-        dataset_id="synthetic",
-        horizons=(1,),
-        quantiles=3,
-        minimum_breadth=3,
-        universe=UniverseEvidence(),
+        dataset_id="synthetic", horizons=(1,), quantiles=3, minimum_breadth=3, universe=UniverseEvidence()
     )
     definition = FactorDefinition(
         name="synthetic_perfect",
@@ -84,11 +86,32 @@ def test_factor_evaluator_matches_perfect_positive_rank_signal_and_layers() -> N
 
 def test_layer_analysis_separates_partial_dates_and_membership_turnover() -> None:
     records = [
-        {"trade_date": "2024-01-01", "horizon": 1, "layer": 1, "count": 2, "equal_weight_return": .1},
-        {"trade_date": "2024-01-01", "horizon": 1, "layer": 2, "count": 2, "equal_weight_return": .0},
-        {"trade_date": "2024-01-02", "horizon": 1, "layer": 1, "count": 2, "equal_weight_return": .2, "membership_turnover": .5},
-        {"trade_date": "2024-01-02", "horizon": 1, "layer": 2, "count": 2, "equal_weight_return": -.1, "membership_turnover": .0},
-        {"trade_date": "2024-01-03", "horizon": 1, "layer": 1, "count": 2, "equal_weight_return": .3, "membership_turnover": .5},
+        {"trade_date": "2024-01-01", "horizon": 1, "layer": 1, "count": 2, "equal_weight_return": 0.1},
+        {"trade_date": "2024-01-01", "horizon": 1, "layer": 2, "count": 2, "equal_weight_return": 0.0},
+        {
+            "trade_date": "2024-01-02",
+            "horizon": 1,
+            "layer": 1,
+            "count": 2,
+            "equal_weight_return": 0.2,
+            "membership_turnover": 0.5,
+        },
+        {
+            "trade_date": "2024-01-02",
+            "horizon": 1,
+            "layer": 2,
+            "count": 2,
+            "equal_weight_return": -0.1,
+            "membership_turnover": 0.0,
+        },
+        {
+            "trade_date": "2024-01-03",
+            "horizon": 1,
+            "layer": 1,
+            "count": 2,
+            "equal_weight_return": 0.3,
+            "membership_turnover": 0.5,
+        },
         {"trade_date": "2024-01-03", "horizon": 1, "layer": 2, "count": 0, "equal_weight_return": None},
     ]
     analysis = build_layer_analysis(records)
@@ -96,10 +119,10 @@ def test_layer_analysis_separates_partial_dates_and_membership_turnover() -> Non
     assert horizon["complete_quantile_dates"] == 2
     assert horizon["partial_quantile_dates"] == 1
     assert horizon["monotonicity"]["mean_high_to_low_spearman"] == pytest.approx(1.0)
-    assert horizon["long_short"]["mean_forward_return"] == pytest.approx(.2)
+    assert horizon["long_short"]["mean_forward_return"] == pytest.approx(0.2)
     first_layer = horizon["layers"][0]
-    assert first_layer["mean_forward_return"] == pytest.approx(.2)
-    assert first_layer["mean_membership_turnover"] == pytest.approx(.5)
+    assert first_layer["mean_forward_return"] == pytest.approx(0.2)
+    assert first_layer["mean_membership_turnover"] == pytest.approx(0.5)
     assert first_layer["compounded_forward_label_return"] == pytest.approx((1.1 * 1.2 * 1.3) - 1)
     with pytest.raises(ValueError, match="duplicate layer"):
         build_layer_analysis([*records, records[0]])
@@ -107,22 +130,22 @@ def test_layer_analysis_separates_partial_dates_and_membership_turnover() -> Non
 
 def test_horizon_decay_projects_retention_trend_and_layer_monotonicity() -> None:
     metrics = (
-        FactorMetrics(1, .1, .1, 1., 1., .02, 10, 10, 1., .6),
-        FactorMetrics(5, .06, .06, .8, .8, .01, 10, 10, 1., .6),
-        FactorMetrics(10, .04, .04, .6, .6, .005, 10, 10, 1., .5),
+        FactorMetrics(1, 0.1, 0.1, 1.0, 1.0, 0.02, 10, 10, 1.0, 0.6),
+        FactorMetrics(5, 0.06, 0.06, 0.8, 0.8, 0.01, 10, 10, 1.0, 0.6),
+        FactorMetrics(10, 0.04, 0.04, 0.6, 0.6, 0.005, 10, 10, 1.0, 0.5),
     )
     layer_analysis = {
         "horizons": [
-            {"horizon": 1, "monotonicity": {"mean_high_to_low_spearman": .8}},
-            {"horizon": 5, "monotonicity": {"mean_high_to_low_spearman": .5}},
-            {"horizon": 10, "monotonicity": {"mean_high_to_low_spearman": .2}},
-        ],
+            {"horizon": 1, "monotonicity": {"mean_high_to_low_spearman": 0.8}},
+            {"horizon": 5, "monotonicity": {"mean_high_to_low_spearman": 0.5}},
+            {"horizon": 10, "monotonicity": {"mean_high_to_low_spearman": 0.2}},
+        ]
     }
     decay = build_horizon_decay(metrics, layer_analysis)
     assert decay["metrics"] == [metric.to_dict() for metric in metrics]
-    assert decay["horizons"][1]["rank_ic_retention"] == pytest.approx(.6)
-    assert decay["horizons"][2]["rank_ic_retention"] == pytest.approx(.4)
-    assert decay["horizons"][1]["mean_high_to_low_spearman"] == pytest.approx(.5)
+    assert decay["horizons"][1]["rank_ic_retention"] == pytest.approx(0.6)
+    assert decay["horizons"][2]["rank_ic_retention"] == pytest.approx(0.4)
+    assert decay["horizons"][1]["mean_high_to_low_spearman"] == pytest.approx(0.5)
     assert decay["summary"]["rank_ic_trend"] == "decaying"
     assert 5 < decay["summary"]["estimated_half_retention_horizon"] < 10
 
@@ -171,12 +194,19 @@ def test_evaluator_percentile_rank_preserves_actual_percentiles() -> None:
     label_ref, contract, definition = metadata
     definition = replace(definition, preprocessing=("pct_rank",))
     result = FactorEvaluator().evaluate(
-        definition=definition, feature_store=features, label_store=labels, row_space=row_space,
-        label_refs_by_horizon={1: label_ref}, run_contract=contract,
+        definition=definition,
+        feature_store=features,
+        label_store=labels,
+        row_space=row_space,
+        label_refs_by_horizon={1: label_ref},
+        run_contract=contract,
     )
-    first_day = {record["stock_code"]: record["value"] for record in result.factor_records
-                 if record["trade_date"] == "2024-01-01"}
-    assert first_day == {"A": 1., "B": 2 / 3, "C": 1 / 3}
+    first_day = {
+        record["stock_code"]: record["value"]
+        for record in result.factor_records
+        if record["trade_date"] == "2024-01-01"
+    }
+    assert first_day == {"A": 1.0, "B": 2 / 3, "C": 1 / 3}
 
 
 @pytest.mark.parametrize("unsealed_store", ["feature", "label"])
@@ -189,8 +219,12 @@ def test_evaluator_requires_sealed_stores(unsealed_store: str) -> None:
         labels = LabelStore(row_space, [(label_ref, labels.get(label_ref))])
     with pytest.raises(ContractError, match="sealed"):
         FactorEvaluator().evaluate(
-            definition=definition, feature_store=features, label_store=labels, row_space=row_space,
-            label_refs_by_horizon={1: label_ref}, run_contract=contract,
+            definition=definition,
+            feature_store=features,
+            label_store=labels,
+            row_space=row_space,
+            label_refs_by_horizon={1: label_ref},
+            run_contract=contract,
         )
 
 
@@ -198,17 +232,19 @@ def _neutralization_fixture():
     panel = pd.DataFrame({"stock_code": [f"S{i}" for i in range(8)], "trade_date": ["2024-01-01"] * 8})
     rows = RowSpace.from_frame(panel)
     primary, exposure, weight, group = [FeatureRef(name) for name in ("factor", "size", "weight", "industry")]
-    values = np.array([1., 2., 5., 4., 3., 8., 6., 10.])
-    exposures = np.array([1., 2., 3., 4., 1., 2., 3., 4.])
-    weights = np.array([1., 2., 1., 3., 2., 1., 3., 1.])
-    groups = np.array([1.] * 4 + [2.] * 4)
+    values = np.array([1.0, 2.0, 5.0, 4.0, 3.0, 8.0, 6.0, 10.0])
+    exposures = np.array([1.0, 2.0, 3.0, 4.0, 1.0, 2.0, 3.0, 4.0])
+    weights = np.array([1.0, 2.0, 1.0, 3.0, 2.0, 1.0, 3.0, 1.0])
+    groups = np.array([1.0] * 4 + [2.0] * 4)
     features = FeatureStore(rows, [(primary, values), (exposure, exposures), (weight, weights), (group, groups)])
     features.seal()
     label = LabelRef("future")
-    labels = LabelStore(rows, [(label, np.arange(8.))])
+    labels = LabelStore(rows, [(label, np.arange(8.0))])
     labels.seal()
     definition = FactorDefinition(
-        name="neutralized", primary=primary, exposure_refs=(exposure, weight, group),
+        name="neutralized",
+        primary=primary,
+        exposure_refs=(exposure, weight, group),
         neutralization={"weight_ref": "weight", "group_ref": "industry", "min_samples": 3},
     )
     return rows, features, labels, label, definition, values, exposures, weights
@@ -217,8 +253,12 @@ def _neutralization_fixture():
 def test_evaluator_executes_grouped_weighted_neutralization_from_declared_refs() -> None:
     rows, features, labels, label, definition, values, exposures, weights = _neutralization_fixture()
     result = FactorEvaluator().evaluate(
-        definition=definition, feature_store=features, label_store=labels, row_space=rows,
-        label_refs_by_horizon={1: label}, run_contract=RunContract(dataset_id="neutralization"),
+        definition=definition,
+        feature_store=features,
+        label_store=labels,
+        row_space=rows,
+        label_refs_by_horizon={1: label},
+        run_contract=RunContract(dataset_id="neutralization"),
     )
     expected = np.empty(8)
     for indexes in (np.arange(4), np.arange(4, 8)):
@@ -242,18 +282,24 @@ def test_evaluator_executes_grouped_weighted_neutralization_from_declared_refs()
     assert "feature_phase_sealed_before_label_phase" not in result.causality
 
 
-@pytest.mark.parametrize("settings, message", [
-    ({"unknown": 1}, "unsupported neutralization"),
-    ({"weight_ref": "undeclared"}, "declared exposure_ref"),
-    ({"group_ref": "factor"}, "declared exposure_ref"),
-    ({"min_samples": 1.5}, "positive integer"),
-])
+@pytest.mark.parametrize(
+    "settings, message",
+    [
+        ({"unknown": 1}, "unsupported neutralization"),
+        ({"weight_ref": "undeclared"}, "declared exposure_ref"),
+        ({"group_ref": "factor"}, "declared exposure_ref"),
+        ({"min_samples": 1.5}, "positive integer"),
+    ],
+)
 def test_evaluator_rejects_ignored_or_undeclared_neutralization_options(settings, message: str) -> None:
     rows, features, labels, label, definition, *_ = _neutralization_fixture()
     with pytest.raises(EvaluationError, match=message):
         FactorEvaluator().evaluate(
-            definition=replace(definition, neutralization=settings), feature_store=features,
-            label_store=labels, row_space=rows, label_refs_by_horizon={1: label},
+            definition=replace(definition, neutralization=settings),
+            feature_store=features,
+            label_store=labels,
+            row_space=rows,
+            label_refs_by_horizon={1: label},
             run_contract=RunContract(dataset_id="neutralization"),
         )
 
@@ -264,18 +310,20 @@ def test_rsi_template_matches_rolling_reference_and_preserves_warmup(monkeypatch
 
     monkeypatch.setattr(rsi_template, "FACTOR_PERIODS", 3)
     prices = {
-        "DOWN": [20., 19., 18., 17., 16., 15., 14., 13.],
-        "FLAT": [10.] * 8,
-        "GAP": [10., 11., 12., np.nan, 14., 15., 16., 17.],
-        "MIXED": [10., 12., 11., 15., 13., 14., 18., 17.],
-        "UP": [10., 11., 12., 13., 14., 15., 16., 17.],
+        "DOWN": [20.0, 19.0, 18.0, 17.0, 16.0, 15.0, 14.0, 13.0],
+        "FLAT": [10.0] * 8,
+        "GAP": [10.0, 11.0, 12.0, np.nan, 14.0, 15.0, 16.0, 17.0],
+        "MIXED": [10.0, 12.0, 11.0, 15.0, 13.0, 14.0, 18.0, 17.0],
+        "UP": [10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0],
     }
     dates = pd.date_range("2024-01-01", periods=8)
-    panel = pd.DataFrame([
-        {"stock_code": code, "trade_date": date, "close": price}
-        for code, values in sorted(prices.items())
-        for date, price in zip(dates, values)
-    ])
+    panel = pd.DataFrame(
+        [
+            {"stock_code": code, "trade_date": date, "close": price}
+            for code, values in sorted(prices.items())
+            for date, price in zip(dates, values)
+        ]
+    )
     rows = RowSpace.from_frame(panel)
     base = BaseColumnStore(rows, [(BaseRef("close"), panel["close"].to_numpy())])
     base.seal()
@@ -286,9 +334,9 @@ def test_rsi_template_matches_rolling_reference_and_preserves_warmup(monkeypatch
         gains = delta.clip(lower=0).rolling(3, min_periods=3).mean()
         losses = (-delta.clip(upper=0)).rolling(3, min_periods=3).mean()
         expected = 100 * gains / (gains + losses)
-        expected = expected.mask((gains + losses).eq(0), 50.)
-        np.testing.assert_allclose(result[index * 8:(index + 1) * 8], expected, equal_nan=True, err_msg=code)
-    assert result[3] == 0.
-    assert result[8 + 3] == 50.
-    assert result[4 * 8 + 3] == 100.
+        expected = expected.mask((gains + losses).eq(0), 50.0)
+        np.testing.assert_allclose(result[index * 8 : (index + 1) * 8], expected, equal_nan=True, err_msg=code)
+    assert result[3] == 0.0
+    assert result[8 + 3] == 50.0
+    assert result[4 * 8 + 3] == 100.0
     assert definition.read_lookback == 4

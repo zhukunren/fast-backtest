@@ -6,20 +6,20 @@ from typing import Any, Iterable, Sequence
 import pandas as pd
 
 from core.constants import (
-    COL_TRADE_DATE,
     COL_STOCK_CODE,
+    COL_TRADE_DATE,
     DIRECTION_BUY,
-    DIRECTION_SELL,
     DIRECTION_NONE,
+    DIRECTION_SELL,
     VALID_DIRECTIONS,
 )
 from core.exceptions import DataValidationError
 from core.invariants import ensure_trade_date_normalized
 
-
 # ---------------------------------------------------------------------------
 # DataFrame-level normalizers
 # ---------------------------------------------------------------------------
+
 
 def normalize_and_sort_df(
     df: pd.DataFrame,
@@ -84,6 +84,7 @@ def dedup_by_date_code(
 # Value-level normalizers & predicates  (originally core/validators.py)
 # ---------------------------------------------------------------------------
 
+
 def normalize_direction(value: Any, *, strict: bool = False) -> str:
     """
     统一 direction 取值：
@@ -115,11 +116,7 @@ def normalize_direction(value: Any, *, strict: bool = False) -> str:
 
 def normalize_direction_series(series: pd.Series) -> pd.Series:
     """批量标准化 direction 列为小写字符串（不做严格校验）。"""
-    if (
-        series.dtype == object
-        and not series.hasnans
-        and set(series.unique()).issubset(VALID_DIRECTIONS)
-    ):
+    if series.dtype == object and not series.hasnans and set(series.unique()).issubset(VALID_DIRECTIONS):
         return series
     return series.fillna("").astype(str).str.strip().str.lower()
 

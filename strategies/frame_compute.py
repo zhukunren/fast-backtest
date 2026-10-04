@@ -5,6 +5,7 @@ strategies readable while ensuring a formula is invoked exactly once for the
 sealed panel.  Time-series formulas must enforce their own ``stock_code``
 boundaries with grouped operations.
 """
+
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator, Mapping
@@ -14,8 +15,6 @@ from threading import Lock
 import numpy as np
 import pandas as pd
 
-from core.panel_contracts import FeatureBatch, SignalBatch
-from core.panel_native import PanelView
 from core.constants import (
     COL_STOCK_CODE,
     COL_TRADE_DATE,
@@ -28,8 +27,9 @@ from core.constants import (
 )
 from core.exceptions import StrategyError
 from core.invariants import PANEL_SORTED_ATTR
+from core.panel_contracts import FeatureBatch, SignalBatch
+from core.panel_native import PanelView
 from strategies.signals import coerce_signal_bool_array
-
 
 FrameBuilder = Callable[[pd.DataFrame], object]
 _BUILDER_COW_LOCK = Lock()
@@ -71,19 +71,12 @@ def _isolated_builder_frame(source: pd.DataFrame) -> Iterator[pd.DataFrame]:
                     pd.set_option("mode.copy_on_write", _BUILDER_COW_ORIGINAL)
 
 
-def frame_from_view(
-    panel: PanelView,
-    *,
-    columns: Iterable[str] | None = None,
-) -> pd.DataFrame:
+def frame_from_view(panel: PanelView, *, columns: Iterable[str] | None = None) -> pd.DataFrame:
     names = tuple(columns) if columns is not None else panel.column_names
     missing = sorted(set(names) - set(panel.column_names), key=str.casefold)
     if missing:
         raise StrategyError(f"strategy frame input is missing columns: {missing}")
-    frame = pd.DataFrame(
-        {name: panel.column(name) for name in names},
-        copy=False,
-    )
+    frame = pd.DataFrame({name: panel.column(name) for name in names}, copy=False)
     # PricePanel is sealed in canonical stock/date order.  Preserve that
     # fact for formula helpers so they do not repeat a full-panel sort (which
     # can allocate hundreds of MiB for multi-million-row backtests).
@@ -95,10 +88,7 @@ def _framework_output_columns(meta: Mapping[str, object]) -> frozenset[str]:
     output: set[str] = set(SIGNAL_COLS_ALL)
     for raw in meta.get("market_rank_specs", ()) or ():
         getter = raw.get if isinstance(raw, Mapping) else lambda name, default=None: getattr(raw, name, default)
-        output.update(
-            str(getter(name, "") or "").strip()
-            for name in ("rank_col", "pct_col", "count_col")
-        )
+        output.update(str(getter(name, "") or "").strip() for name in ("rank_col", "pct_col", "count_col"))
     for raw in meta.get("market_aggregate_specs", ()) or ():
         getter = raw.get if isinstance(raw, Mapping) else lambda name, default=None: getattr(raw, name, default)
         output.add(str(getter("output_col", "") or "").strip())
@@ -111,12 +101,7 @@ def _framework_output_columns(meta: Mapping[str, object]) -> frozenset[str]:
 def _with_default_index(frame: pd.DataFrame) -> pd.DataFrame:
     """Normalize an output index without copying all data blocks."""
     index = frame.index
-    if (
-        isinstance(index, pd.RangeIndex)
-        and index.start == 0
-        and index.step == 1
-        and index.stop == len(frame)
-    ):
+    if isinstance(index, pd.RangeIndex) and index.start == 0 and index.step == 1 and index.stop == len(frame):
         return frame
     # A shallow frame plus index replacement preserves positional semantics
     # while avoiding the eager block consolidation performed by reset_index.
@@ -125,30 +110,17 @@ def _with_default_index(frame: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def _validate_result_alignment(
-    source: pd.DataFrame,
-    result: object,
-    *,
-    stage: str,
-) -> pd.DataFrame:
+def _validate_result_alignment(source: pd.DataFrame, result: object, *, stage: str) -> pd.DataFrame:
     if not isinstance(result, pd.DataFrame):
         raise StrategyError(f"{stage} formula must return pandas.DataFrame")
     if len(result) != len(source):
-        raise StrategyError(
-            f"{stage} formula must preserve row count ({len(source)} vs {len(result)})"
-        )
+        raise StrategyError(f"{stage} formula must preserve row count ({len(source)} vs {len(result)})")
     normalized = _with_default_index(result)
     source = _with_default_index(source)
-    missing_keys = sorted(
-        {COL_TRADE_DATE, COL_STOCK_CODE} - set(normalized.columns),
-        key=str.casefold,
-    )
+    missing_keys = sorted({COL_TRADE_DATE, COL_STOCK_CODE} - set(normalized.columns), key=str.casefold)
     if missing_keys:
         raise StrategyError(f"{stage} formula removed panel keys: {missing_keys}")
-    shared_columns = sorted(
-        set(source.columns).intersection(normalized.columns),
-        key=str.casefold,
-    )
+    shared_columns = sorted(set(source.columns).intersection(normalized.columns), key=str.casefold)
     for name in shared_columns:
         if not source[name].equals(normalized[name]):
             ownership = "panel key" if name in {COL_TRADE_DATE, COL_STOCK_CODE} else "input"
@@ -156,12 +128,7 @@ def _validate_result_alignment(
     return normalized
 
 
-def _feature_columns(
-    source: pd.DataFrame,
-    result: pd.DataFrame,
-    *,
-    forbidden: frozenset[str],
-) -> dict[str, np.ndarray]:
+def _feature_columns(source: pd.DataFrame, result: pd.DataFrame, *, forbidden: frozenset[str]) -> dict[str, np.ndarray]:
     source_arrays = [source[name].to_numpy(copy=False) for name in source.columns]
     extracted: dict[str, np.ndarray] = {}
     for name in result.columns:
@@ -180,46 +147,25 @@ def _feature_columns(
     return extracted
 
 
-def _signal_result(
-    source: pd.DataFrame,
-    built: object,
-) -> tuple[pd.DataFrame, object | None, object | None]:
+def _signal_result(source: pd.DataFrame, built: object) -> tuple[pd.DataFrame, object | None, object | None]:
     if isinstance(built, tuple) and len(built) == 3:
         buy_raw, sell_raw, result = built
-        return (
-            _validate_result_alignment(source, result, stage="compute_signals"),
-            buy_raw,
-            sell_raw,
-        )
-    return (
-        _validate_result_alignment(source, built, stage="compute_signals"),
-        None,
-        None,
-    )
+        return (_validate_result_alignment(source, result, stage="compute_signals"), buy_raw, sell_raw)
+    return (_validate_result_alignment(source, built, stage="compute_signals"), None, None)
 
 
 def _coerce_raw_signals(
-    result: pd.DataFrame,
-    buy_raw: object | None,
-    sell_raw: object | None,
+    result: pd.DataFrame, buy_raw: object | None, sell_raw: object | None
 ) -> tuple[np.ndarray, np.ndarray]:
     if buy_raw is not None or sell_raw is not None:
         if buy_raw is None or sell_raw is None:
-            raise StrategyError(
-                "compute_signals formula must return both buy and sell conditions"
-            )
+            raise StrategyError("compute_signals formula must return both buy and sell conditions")
         return (
             coerce_signal_bool_array(
-                buy_raw,
-                column_name=SIGNAL_COL_BUY_RAW,
-                expected_index=result.index,
-                error_cls=StrategyError,
+                buy_raw, column_name=SIGNAL_COL_BUY_RAW, expected_index=result.index, error_cls=StrategyError
             ),
             coerce_signal_bool_array(
-                sell_raw,
-                column_name=SIGNAL_COL_SELL_RAW,
-                expected_index=result.index,
-                error_cls=StrategyError,
+                sell_raw, column_name=SIGNAL_COL_SELL_RAW, expected_index=result.index, error_cls=StrategyError
             ),
         )
     if SIGNAL_COL_BUY_RAW in result.columns and SIGNAL_COL_SELL_RAW in result.columns:
@@ -244,8 +190,7 @@ def _coerce_raw_signals(
             directions.eq(DIRECTION_SELL).to_numpy(dtype=bool, copy=False),
         )
     raise StrategyError(
-        "compute_signals formula must return raw conditions or produce "
-        "buy_signal_raw and sell_signal_raw"
+        "compute_signals formula must return raw conditions or produce buy_signal_raw and sell_signal_raw"
     )
 
 
@@ -261,20 +206,11 @@ def compute_feature_batch(
     with _isolated_builder_frame(source) as isolated:
         built = builder(isolated)
     result = _validate_result_alignment(source, built, stage="compute_features")
-    return FeatureBatch(
-        columns=_feature_columns(
-            source,
-            result,
-            forbidden=_framework_output_columns(strategy_meta),
-        )
-    )
+    return FeatureBatch(columns=_feature_columns(source, result, forbidden=_framework_output_columns(strategy_meta)))
 
 
 def compute_signal_batch(
-    panel: PanelView,
-    builder: FrameBuilder,
-    *,
-    input_columns: Iterable[str] | None = None,
+    panel: PanelView, builder: FrameBuilder, *, input_columns: Iterable[str] | None = None
 ) -> SignalBatch:
     """Build aligned signal arrays from one complete panel invocation."""
     source = frame_from_view(panel, columns=input_columns)
@@ -288,21 +224,9 @@ def compute_signal_batch(
     sell_raw = np.array(sell_raw, dtype=bool, copy=True)
     columns = {
         str(name): values
-        for name, values in _feature_columns(
-            source,
-            result,
-            forbidden=frozenset(SIGNAL_COLS_ALL),
-        ).items()
+        for name, values in _feature_columns(source, result, forbidden=frozenset(SIGNAL_COLS_ALL)).items()
     }
-    return SignalBatch(
-        buy_raw=buy_raw,
-        sell_raw=sell_raw,
-        columns=columns,
-    )
+    return SignalBatch(buy_raw=buy_raw, sell_raw=sell_raw, columns=columns)
 
 
-__all__ = [
-    "compute_feature_batch",
-    "compute_signal_batch",
-    "frame_from_view",
-]
+__all__ = ["compute_feature_batch", "compute_signal_batch", "frame_from_view"]

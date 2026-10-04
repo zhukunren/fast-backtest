@@ -26,7 +26,7 @@ function readCatalogState(): CatalogQuerySnapshot {
     style: params.get('style') || DEFAULT_FILTER,
     portfolio: params.get('portfolio') || DEFAULT_FILTER,
     evaluationWindow: params.get('evaluation_window') || DEFAULT_FILTER,
-    sort: VALID_SORT_MODES.has(requestedSort) ? requestedSort as CatalogSortMode : DEFAULT_CATALOG_SORT,
+    sort: VALID_SORT_MODES.has(requestedSort) ? (requestedSort as CatalogSortMode) : DEFAULT_CATALOG_SORT,
   }
 }
 
@@ -78,12 +78,9 @@ export function useCatalogQueryState() {
   }
 
   function normalizeLoadedFilters(filters: LibraryCatalogResponse['filters']) {
-    const normalize = (
-      value: string,
-      options: LibraryCatalogResponse['filters']['families'] | undefined,
-    ) => {
+    const normalize = (value: string, options: LibraryCatalogResponse['filters']['families'] | undefined) => {
       if (!hasMeaningfulFilter(options)) return DEFAULT_FILTER
-      const values = new Set((options ?? []).map(option => option.value))
+      const values = new Set((options ?? []).map((option) => option.value))
       return values.has(value) ? value : DEFAULT_FILTER
     }
     familyFilter.value = normalize(familyFilter.value, filters.families)

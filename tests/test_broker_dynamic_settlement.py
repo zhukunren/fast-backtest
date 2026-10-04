@@ -7,7 +7,6 @@ import pytest
 
 from backtest.broker.engine import BrokerConfig, SimpleBroker
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -60,8 +59,7 @@ def test_invalid_budget_does_not_mutate_account_or_settlement(budget):
     broker = _broker()
     broker.buy(trade_date="2025-01-03", stock_code="000001.SZ", price=10, qty=100)
     with pytest.raises(ValueError, match="real number"):
-        broker.buy(trade_date="2025-01-06", stock_code="000001.SZ", price=10,
-                   qty=100, cash_budget=budget)
+        broker.buy(trade_date="2025-01-06", stock_code="000001.SZ", price=10, qty=100, cash_budget=budget)
     assert broker.cash == 99_000
     assert broker.position_qty("000001.SZ") == 100
     assert len(broker.orders) == len(broker.fills) == 1

@@ -67,10 +67,7 @@ def test_warning_summary_uses_flushed_tag_log_count(tmp_path, monkeypatch, capsy
     logger = _RecordingLogger()
     logger.handlers = [handler]
     tag_log = tmp_path / "tag.log"
-    tag_log.write_text(
-        "one print_tag first\nignored\ntwo print_tag second\n",
-        encoding="utf-8",
-    )
+    tag_log.write_text("one print_tag first\nignored\ntwo print_tag second\n", encoding="utf-8")
     monkeypatch.setattr(console_module, "get_tag_log_path", lambda: tag_log)
     messages: list[str] = []
 
@@ -81,9 +78,7 @@ def test_warning_summary_uses_flushed_tag_log_count(tmp_path, monkeypatch, capsy
     assert capsys.readouterr().err == ""
 
 
-def test_warning_summary_falls_back_to_memory_when_log_cannot_be_read(
-    tmp_path, monkeypatch, capsys
-) -> None:
+def test_warning_summary_falls_back_to_memory_when_log_cannot_be_read(tmp_path, monkeypatch, capsys) -> None:
     class BrokenHandler:
         def flush(self) -> None:
             raise OSError("flush failed")
@@ -113,22 +108,14 @@ def test_warning_summary_is_silent_without_messages(monkeypatch) -> None:
 
 
 @pytest.mark.parametrize(
-    ("text", "expected"),
-    [
-        (" [WARN] detail", "[WARN]"),
-        ("plain", ""),
-        ("[] empty", ""),
-        ("[broken", ""),
-    ],
+    ("text", "expected"), [(" [WARN] detail", "[WARN]"), ("plain", ""), ("[] empty", ""), ("[broken", "")]
 )
 def test_print_hook_extracts_only_complete_nonempty_tags(text: str, expected: str) -> None:
     assert PrintHook._extract_tag(text) == expected
 
 
 @pytest.mark.parametrize("suppress_info", [False, True])
-def test_print_hook_collects_tags_and_preserves_errors(
-    suppress_info: bool, monkeypatch
-) -> None:
+def test_print_hook_collects_tags_and_preserves_errors(suppress_info: bool, monkeypatch) -> None:
     destination = io.StringIO()
     monkeypatch.setattr(sys, "stdout", destination)
     collector = WarningCollector()
@@ -148,10 +135,7 @@ def test_print_hook_collects_tags_and_preserves_errors(
         hook.restore()
         hook.restore()
 
-    assert collector.warn_messages == [
-        ("[WARN]", "[WARN] collected"),
-        ("[INFO]", "[INFO] partial"),
-    ]
+    assert collector.warn_messages == [("[WARN]", "[WARN] collected"), ("[INFO]", "[INFO] partial")]
     output = destination.getvalue()
     assert "[ERROR] visible\n" in output
     assert "raw\n" in output
@@ -188,8 +172,7 @@ def test_tagged_stdout_tolerates_underlying_flush_failure() -> None:
             raise OSError("closed")
 
     stream = console_module._TaggedStdout(
-        stream=BrokenStream(),
-        hook=PrintHook(suppress_info=False, warn_collector=WarningCollector()),
+        stream=BrokenStream(), hook=PrintHook(suppress_info=False, warn_collector=WarningCollector())
     )
 
     stream.flush()

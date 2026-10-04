@@ -1,4 +1,5 @@
 """Feature graph contracts and deterministic kernels."""
+
 from .custom_kernel import CustomKernel
 from .graph import (
     FeatureGraph,

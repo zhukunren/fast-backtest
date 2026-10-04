@@ -13,9 +13,21 @@ export interface GenerationSummary {
   engine: string
   parameters: Record<string, unknown>
 }
-export interface GenerationDetail extends GenerationSummary { curve: NetValuePayload | null }
-export interface GenerationHistory { current: string; items: GenerationSummary[]; invalid_count: number }
-export interface StockExecution { date: string; side: 'buy' | 'sell'; price: number; shares: number | null; source: string }
+export interface GenerationDetail extends GenerationSummary {
+  curve: NetValuePayload | null
+}
+export interface GenerationHistory {
+  current: string
+  items: GenerationSummary[]
+  invalid_count: number
+}
+export interface StockExecution {
+  date: string
+  side: 'buy' | 'sell'
+  price: number
+  shares: number | null
+  source: string
+}
 export interface StockHistory {
   generation_id: string
   symbol: string
@@ -26,6 +38,19 @@ export interface StockHistory {
   executions: StockExecution[]
 }
 const base = (name: string) => `/api/strategies/${encodeURIComponent(name)}/generations`
-export const fetchGenerationHistory = (name: string, signal?: AbortSignal) => getJson<GenerationHistory>(base(name), signal)
-export const fetchGeneration = (name: string, id: string, signal?: AbortSignal) => getJson<GenerationDetail>(`${base(name)}/${encodeURIComponent(id)}`, signal)
-export const fetchStockHistory = (name: string, id: string, symbol: string, start: string, end: string, signal?: AbortSignal) => getJson<StockHistory>(`${base(name)}/${encodeURIComponent(id)}/stocks/${encodeURIComponent(symbol)}?${new URLSearchParams({ start, end })}`, signal)
+export const fetchGenerationHistory = (name: string, signal?: AbortSignal) =>
+  getJson<GenerationHistory>(base(name), signal)
+export const fetchGeneration = (name: string, id: string, signal?: AbortSignal) =>
+  getJson<GenerationDetail>(`${base(name)}/${encodeURIComponent(id)}`, signal)
+export const fetchStockHistory = (
+  name: string,
+  id: string,
+  symbol: string,
+  start: string,
+  end: string,
+  signal?: AbortSignal,
+) =>
+  getJson<StockHistory>(
+    `${base(name)}/${encodeURIComponent(id)}/stocks/${encodeURIComponent(symbol)}?${new URLSearchParams({ start, end })}`,
+    signal,
+  )

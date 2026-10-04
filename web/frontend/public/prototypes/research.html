@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f0f3f4" />
+    <title>研究简报型 - 量化研究视觉原型</title>
+    <link rel="stylesheet" href="./prototype.css" />
+    <script src="./prototype.js" defer></script>
+  </head>
+  <body class="prototype research">
+    <header class="proto-topbar">
+      <a class="proto-logo" href="./index.html" aria-label="返回视觉原型选择">
+        <img src="/brand/soochow-mark.png" alt="东吴证券" width="32" height="32" />
+        <span><strong>东吴证券</strong><small>量化研究</small></span>
+      </a>
+      <nav class="proto-nav" aria-label="原型内导航">
+        <a href="#brief" aria-current="page">研究摘要</a>
+        <a href="#performance">绩效证据</a>
+        <a href="#evidence">持仓证据</a>
+      </nav>
+      <div class="proto-top-actions">
+        <span class="status-dot">结果可用</span>
+        <span class="top-utility mono">最近回测 2026-09-21</span>
+        <a class="proto-link-button" href="./index.html">方案选择</a>
+      </div>
+    </header>
+
+    <main class="prototype-main">
+      <section class="workspace-titlebar" aria-labelledby="research-title">
+        <div>
+          <p class="eyebrow">STRATEGY RESEARCH NOTE</p>
+          <h1 id="research-title">策略研究档案</h1>
+          <p>先给出可以被复核的结论，再沿着净值、持仓和规则证据进入细节。</p>
+        </div>
+        <div class="workspace-actions">
+          <button class="proto-button" type="button">导出研究摘要</button>
+          <button class="proto-button is-primary" type="button" data-choice="research">选择此方向</button>
+        </div>
+      </section>
+
+      <div class="research-body-grid">
+        <aside class="research-contents" aria-label="研究档案目录">
+          <h2>本次研究</h2>
+          <p>深度缺口反转<br /><span class="mono">codex_2021_now_deep_gap_reversal_3x2</span></p>
+          <a href="#brief" aria-current="page">研究结论</a>
+          <a href="#performance">收益与回撤</a>
+          <a href="#evidence">持仓证据</a>
+          <a href="#method">方法与约束</a>
+        </aside>
+
+        <section class="research-content">
+          <article id="brief" class="research-brief" aria-labelledby="brief-title">
+            <div class="research-brief-main">
+              <p class="eyebrow">CURRENT READOUT</p>
+              <h2 id="brief-title">收益领先且回撤受控，建议进入组合层对比</h2>
+              <p>
+                在当前统一回测窗口内，策略的累计收益和风险调整后收益均处于可用策略前列。近期市场活跃度回落，但策略的成交量与收盘位置约束仍在发挥作用，暂未看到风险特征失真。
+              </p>
+              <div class="research-actions">
+                <button class="proto-button is-primary" type="button">加入策略对比</button>
+                <button class="proto-button" type="button">打开完整档案</button>
+              </div>
+            </div>
+            <aside class="research-conclusion" aria-label="研究结论摘要">
+              <span class="section-kicker">风险调整评估</span>
+              <strong class="conclusion-value">可比较</strong>
+              <h3>继续观察，允许进入对比池</h3>
+              <p>主要风险在于成长板成交收缩后的信号密度下降，而不是历史回撤的扩张。</p>
+            </aside>
+          </article>
+
+          <dl class="metric-strip" aria-label="策略核心指标">
+            <div>
+              <dt>累计收益</dt>
+              <dd class="value-up">+375.96%</dd>
+            </div>
+            <div>
+              <dt>年化收益</dt>
+              <dd class="value-up">+78.13%</dd>
+            </div>
+            <div>
+              <dt>最大回撤</dt>
+              <dd class="value-down">-8.91%</dd>
+            </div>
+            <div>
+              <dt>交易次数</dt>
+              <dd>96</dd>
+            </div>
+          </dl>
+
+          <section id="performance" class="research-chart-section chart-surface" aria-labelledby="research-chart-title">
+            <header class="chart-header">
+              <div>
+                <h2 id="research-chart-title">净值与基准表现</h2>
+                <p>同一窗口下的累计净值，图中标记为关键研究节点。</p>
+              </div>
+              <div class="line-legend" aria-label="图例">
+                <span class="legend-primary"><i></i>策略净值</span>
+                <span class="legend-secondary"><i></i>基准净值</span>
+              </div>
+            </header>
+            <svg class="line-chart" viewBox="0 0 760 225" role="img" aria-label="深度缺口反转和基准净值的累计收益曲线">
+              <path class="chart-grid-line" d="M47 24H732M47 67H732M47 110H732M47 153H732M47 196H732" fill="none" />
+              <path class="chart-grid-line" d="M47 12V196M218 12V196M389 12V196M560 12V196M732 12V196" fill="none" />
+              <path
+                class="chart-area-primary"
+                d="M47 181 L66 177 L84 169 L102 173 L120 155 L139 160 L157 143 L175 151 L194 132 L213 140 L231 119 L250 126 L269 106 L288 114 L306 93 L325 102 L344 81 L363 91 L382 70 L401 76 L420 63 L439 75 L458 52 L477 61 L496 43 L515 52 L534 33 L553 44 L572 29 L591 37 L610 23 L629 31 L649 16 L669 25 L689 12 L711 17 L732 9 L732 196 L47 196 Z"
+              />
+              <path
+                class="chart-line-secondary"
+                d="M47 182 L66 179 L84 177 L102 171 L120 173 L139 167 L157 165 L175 158 L194 161 L213 154 L231 156 L250 148 L269 151 L288 143 L306 146 L325 138 L344 141 L363 131 L382 136 L401 129 L420 131 L439 122 L458 126 L477 116 L496 121 L515 111 L534 115 L553 105 L572 109 L591 98 L610 102 L629 93 L649 97 L669 88 L689 92 L711 83 L732 79"
+              />
+              <path
+                class="chart-line-primary"
+                d="M47 181 L66 177 L84 169 L102 173 L120 155 L139 160 L157 143 L175 151 L194 132 L213 140 L231 119 L250 126 L269 106 L288 114 L306 93 L325 102 L344 81 L363 91 L382 70 L401 76 L420 63 L439 75 L458 52 L477 61 L496 43 L515 52 L534 33 L553 44 L572 29 L591 37 L610 23 L629 31 L649 16 L669 25 L689 12 L711 17 L732 9"
+              />
+              <circle class="chart-event" cx="306" cy="93" r="4" />
+              <circle class="chart-event" cx="572" cy="29" r="4" />
+              <text class="chart-axis-copy" x="7" y="28">400%</text>
+              <text class="chart-axis-copy" x="7" y="71">300%</text>
+              <text class="chart-axis-copy" x="7" y="114">200%</text>
+              <text class="chart-axis-copy" x="7" y="157">100%</text>
+              <text class="chart-axis-copy" x="20" y="200">0%</text>
+              <text class="chart-axis-copy" x="47" y="216">2024-01</text>
+              <text class="chart-axis-copy" x="205" y="216">2024-09</text>
+              <text class="chart-axis-copy" x="376" y="216">2025-05</text>
+              <text class="chart-axis-copy" x="547" y="216">2026-01</text>
+              <text class="chart-axis-copy" x="692" y="216">2026-09</text>
+            </svg>
+          </section>
+
+          <section class="research-analysis-grid">
+            <article id="evidence" class="research-evidence" aria-labelledby="evidence-title">
+              <header class="research-evidence-head">
+                <div>
+                  <p class="section-kicker">HOLDINGS EVIDENCE</p>
+                  <h2 id="evidence-title">当前持仓证明了什么</h2>
+                </div>
+                <span>持仓日期 2026-09-14</span>
+              </header>
+              <div class="data-table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>标的</th>
+                      <th>名称</th>
+                      <th class="number">权重</th>
+                      <th class="number">当日盈亏</th>
+                      <th>进入组合的信号</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td class="mono">300750.SZ</td>
+                      <td>宁德时代</td>
+                      <td class="number">21.8%</td>
+                      <td class="number value-up">+2.31%</td>
+                      <td>成交活跃，收盘接近高位</td>
+                    </tr>
+                    <tr>
+                      <td class="mono">688256.SH</td>
+                      <td>寒武纪</td>
+                      <td class="number">18.6%</td>
+                      <td class="number value-up">+1.78%</td>
+                      <td>缺口回补后趋势延续</td>
+                    </tr>
+                    <tr>
+                      <td class="mono">301308.SZ</td>
+                      <td>江波龙</td>
+                      <td class="number">17.0%</td>
+                      <td class="number value-down">-0.64%</td>
+                      <td>低开修复，波动可控</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </article>
+
+            <aside id="method" class="research-method" aria-labelledby="method-title">
+              <header class="research-method-head">
+                <div>
+                  <p class="section-kicker">METHOD</p>
+                  <h2 id="method-title">策略约束</h2>
+                </div>
+                <button class="proto-button" type="button" aria-expanded="false" data-toggle-target="#method-detail">
+                  查看执行细节
+                </button>
+              </header>
+              <div class="research-method-copy">
+                <div><b>触发形态</b><span>明显低开后，盘中买盘吸收且收盘重新靠近当日高位。</span></div>
+                <div><b>市场过滤</b><span>仅在成交放量、活跃或高波动修复的市场环境中执行。</span></div>
+                <div><b>组合约束</b><span>同日候选按综合分数排序，组合持仓上限为 4 只。</span></div>
+              </div>
+              <div id="method-detail" class="research-method-detail" hidden>
+                <span>执行节奏：收盘决策，下一官方交易日开盘执行。</span>
+                <span>交易约束：保留停牌、无量、涨跌停和 next bar 校验。</span>
+                <span>研究身份：当前窗口与当前源码、配置和数据版本绑定。</span>
+              </div>
+            </aside>
+          </section>
+        </section>
+      </div>
+
+      <footer class="prototype-footer">
+        <span>研究简报型原型：以可审阅的结论和证据链为主；持仓表为视觉样例</span
+        ><a href="./cockpit.html">查看图表驾驶舱型</a>
+      </footer>
+    </main>
+  </body>
+</html>

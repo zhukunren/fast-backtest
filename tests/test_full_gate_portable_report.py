@@ -6,7 +6,6 @@ from pathlib import Path
 
 import pytest
 
-
 ROOT = Path(__file__).resolve().parents[1]
 EXPECTED_COMMIT = "a" * 40
 PYTHON_SHA256 = "1" * 64
@@ -50,10 +49,7 @@ def _valid_report() -> dict:
     steps = [
         {
             "name": spec.name,
-            "command": quality_gate_runtime.portable_command(
-                spec.command,
-                python_token=PYTHON_TOKEN,
-            ),
+            "command": quality_gate_runtime.portable_command(spec.command, python_token=PYTHON_TOKEN),
             "cwd": spec.cwd or ".",
             "ok": True,
             "returncode": 0,
@@ -75,10 +71,7 @@ def _valid_report() -> dict:
 
 def _error_codes(report: dict) -> set[str]:
     result = validator.validate_full_gate_report(
-        report,
-        expected_profile="ci",
-        expected_commit=EXPECTED_COMMIT,
-        require_web_build=False,
+        report, expected_profile="ci", expected_commit=EXPECTED_COMMIT, require_web_build=False
     )
     return {str(error["code"]) for error in result["errors"]}
 
@@ -90,11 +83,7 @@ def _error_codes(report: dict) -> set[str]:
         ("executable_size_bytes", 456, "invalid_identity_python_size"),
     ),
 )
-def test_portable_report_rejects_python_token_metadata_mismatch(
-    field: str,
-    value: object,
-    expected_code: str,
-) -> None:
+def test_portable_report_rejects_python_token_metadata_mismatch(field: str, value: object, expected_code: str) -> None:
     report = _valid_report()
     report["identity"]["python"][field] = value
 
@@ -120,10 +109,7 @@ def test_portable_report_rejects_host_paths_anywhere(host_path: str) -> None:
     assert "host_path_in_report" in _error_codes(report)
 
 
-@pytest.mark.parametrize(
-    "host_path",
-    (r"\\server\share\evidence.json", "/home/alice/repo/evidence.json"),
-)
+@pytest.mark.parametrize("host_path", (r"\\server\share\evidence.json", "/home/alice/repo/evidence.json"))
 def test_portable_report_rejects_host_paths_in_mapping_keys(host_path: str) -> None:
     report = _valid_report()
     report["metadata"] = {host_path: "redacted"}
@@ -141,10 +127,7 @@ def test_portable_report_rejects_host_paths_in_mapping_keys(host_path: str) -> N
         ("error", "Git identity collection failed"),
     ),
 )
-def test_portable_report_rejects_noncanonical_clean_git_identity(
-    field: str,
-    value: object,
-) -> None:
+def test_portable_report_rejects_noncanonical_clean_git_identity(field: str, value: object) -> None:
     report = _valid_report()
     for identity_key in ("identity", "identity_end"):
         report[identity_key]["git"][field] = value

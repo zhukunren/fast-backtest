@@ -1,10 +1,11 @@
 """
 Backtest shared context.
 """
+
 from __future__ import annotations
 
-from dataclasses import dataclass
 import logging
+from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
@@ -12,22 +13,21 @@ from core.exceptions import DataValidationError
 from core.run_metadata import create_run_id
 
 if TYPE_CHECKING:
+    from backtest.artifacts import ArtifactPolicy
     from backtest.netvalue.positions import NetValueRuntime
+    from backtest.signal.board_cache import BoardTimeCache
     from backtest.trade_state_machine import TradeStateRuntime
     from config.models import AppConfig
+    from core.caching.plan_cache import ExecutionCache
     from core.execution_policy import ExecutionPolicy
     from core.market_timing import BoardMemberCache, IndexTimingCache
-    from backtest.artifacts import ArtifactPolicy
-    from strategies.protocol import StrategyLike
+    from core.universe import UniverseResolution
+    from data.pit_contract import PitSnapshot
+    from data.trade_calendar import TradeCalendarCache
     from strategies.descriptor import LoadedStrategyDescriptor
     from strategies.point_in_time import StrategyDataInputs
+    from strategies.protocol import StrategyLike, StrategyPlan
     from strategies.spec import RiskControlSpec, StrategySpec
-    from core.universe import UniverseResolution
-    from data.trade_calendar import TradeCalendarCache
-    from data.pit_contract import PitSnapshot
-    from backtest.signal.board_cache import BoardTimeCache
-    from strategies.protocol import StrategyPlan
-    from core.caching.plan_cache import ExecutionCache
 
 
 @dataclass(frozen=True)
@@ -58,9 +58,7 @@ class BacktestContext:
 
 
 def validate_panel_context(
-    ctx: BacktestContext | None,
-    *,
-    requires_signals: bool,
+    ctx: BacktestContext | None, *, requires_signals: bool
 ) -> tuple[LoadedStrategyDescriptor, StrategyLike]:
     """Validate shared panel invariants before feature or signal execution."""
     if ctx is None:
@@ -72,9 +70,7 @@ def validate_panel_context(
     if strategy is None:
         raise DataValidationError("panel execution requires an explicit strategy")
     if getattr(descriptor, "strategy", None) is not strategy:
-        raise DataValidationError(
-            "panel execution requires descriptor and context to own the same strategy"
-        )
+        raise DataValidationError("panel execution requires descriptor and context to own the same strategy")
     plan = getattr(descriptor, "plan", None)
     if plan is None:
         raise DataValidationError("panel execution requires the descriptor-owned strategy plan")
@@ -91,23 +87,14 @@ def validate_panel_context(
     if context_plan is not None and context_plan is not plan:
         raise DataValidationError("panel execution requires context.strategy_plan to match descriptor.plan")
     feature_plan = getattr(shared_plan, "feature_plan", None)
-    if (
-        not bool(getattr(plan, "author_hook_compatibility", False))
-        and (feature_plan is None or not callable(getattr(feature_plan, "execute", None)))
+    if not bool(getattr(plan, "author_hook_compatibility", False)) and (
+        feature_plan is None or not callable(getattr(feature_plan, "execute", None))
     ):
         raise DataValidationError("panel execution requires a compiled shared feature plan")
-    hook_names = (
-        ("compute_features", "compute_signals")
-        if requires_signals
-        else ("compute_features",)
-    )
-    missing_hooks = [
-        name for name in hook_names if not callable(getattr(strategy, name, None))
-    ]
+    hook_names = ("compute_features", "compute_signals") if requires_signals else ("compute_features",)
+    missing_hooks = [name for name in hook_names if not callable(getattr(strategy, name, None))]
     if missing_hooks:
-        raise DataValidationError(
-            "unsupported panel contract; required callable hooks: " + ", ".join(missing_hooks)
-        )
+        raise DataValidationError("unsupported panel contract; required callable hooks: " + ", ".join(missing_hooks))
     return descriptor, strategy
 
 
@@ -136,35 +123,26 @@ def create_backtest_context(
     defer_artifact_publish: bool = False,
     pit_snapshot: PitSnapshot | None = None,
 ) -> BacktestContext:
+    from backtest.artifacts import ArtifactPolicy
     from backtest.netvalue.positions import create_net_value_runtime
     from backtest.signal.board_cache import create_board_time_cache
     from backtest.trade_state_machine import create_trade_state_runtime
     from core.market_timing import create_index_timing_cache
-    from data.trade_calendar import create_trade_calendar_cache
     from data.timing_readers import create_board_member_cache
-
-    from backtest.artifacts import ArtifactPolicy
+    from data.trade_calendar import create_trade_calendar_cache
     from strategies.protocol import StrategyPlan
 
     run_mode = str(getattr(getattr(cfg, "run", None), "run_mode", "curve") or "curve")
     strategy_descriptor = _ensure_panel_author_hook_plan(
-        strategy_descriptor,
-        strategy=strategy,
-        spec=spec,
-        cfg=cfg,
-        run_mode=run_mode,
+        strategy_descriptor, strategy=strategy, spec=spec, cfg=cfg, run_mode=run_mode
     )
     strategy_plan = getattr(strategy_descriptor, "plan", None)
     if strategy_plan is None and run_mode.strip().casefold() == "single":
         if strategy is None:
-            raise DataValidationError(
-                "single run requires an explicit strategy for StrategyPlan compilation"
-            )
+            raise DataValidationError("single run requires an explicit strategy for StrategyPlan compilation")
         descriptor_strategy = getattr(strategy_descriptor, "strategy", None)
         if descriptor_strategy is not None and descriptor_strategy is not strategy:
-            raise DataValidationError(
-                "single run requires descriptor and context to own the same strategy"
-            )
+            raise DataValidationError("single run requires descriptor and context to own the same strategy")
         module_path = str(
             getattr(strategy_descriptor, "module_path", "")
             or getattr(getattr(cfg, "strategy", None), "module", "")
@@ -180,8 +158,7 @@ def create_backtest_context(
             feature_kernel=getattr(strategy, "FEATURE_KERNEL", None),
             feature_scope=str(getattr(spec, "feature_scope", "stock") or "stock"),
             legacy_stock_parallel_safe=(
-                str(getattr(spec, "feature_scope", "stock") or "stock").strip().casefold()
-                == "stock"
+                str(getattr(spec, "feature_scope", "stock") or "stock").strip().casefold() == "stock"
             ),
             feature_graph=getattr(strategy, "FEATURE_GRAPH", None),
             signal_kernel=getattr(strategy, "SIGNAL_KERNEL", None),
@@ -196,9 +173,7 @@ def create_backtest_context(
         timing_cache=timing_cache if timing_cache is not None else create_index_timing_cache(),
         board_member_cache=board_member_cache if board_member_cache is not None else create_board_member_cache(),
         board_time_cache=board_time_cache if board_time_cache is not None else create_board_time_cache(),
-        trade_state_runtime=(
-            trade_state_runtime if trade_state_runtime is not None else create_trade_state_runtime()
-        ),
+        trade_state_runtime=(trade_state_runtime if trade_state_runtime is not None else create_trade_state_runtime()),
         trade_calendar_cache=(
             trade_calendar_cache if trade_calendar_cache is not None else create_trade_calendar_cache()
         ),
@@ -219,12 +194,7 @@ def create_backtest_context(
 
 
 def _ensure_panel_author_hook_plan(
-    descriptor: object | None,
-    *,
-    strategy: object | None,
-    spec: object | None,
-    cfg: object,
-    run_mode: str,
+    descriptor: object | None, *, strategy: object | None, spec: object | None, cfg: object, run_mode: str
 ) -> object | None:
     """Compile the explicit compatibility plan for direct author-hook callers.
 

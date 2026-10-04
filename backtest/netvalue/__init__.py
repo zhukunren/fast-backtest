@@ -1,11 +1,11 @@
 """
 Net value package.
 """
+
 from __future__ import annotations
 
 from importlib import import_module
 from typing import Any
-
 
 _LAZY_IMPORTS = {
     "merge_net_value_result_from_trading_dfs": (".merge", "merge_net_value_result_from_trading_dfs"),
@@ -32,6 +32,7 @@ def __getattr__(name: str) -> Any:
 
 def __dir__() -> list[str]:
     return sorted(set(globals()) | set(__all__))
+
 
 __all__ = [
     "merge_net_value_result_from_trading_dfs",

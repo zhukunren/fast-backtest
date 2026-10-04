@@ -11,6 +11,7 @@ Last verified: 2026-09-08
 - 版本化策略源码与配置。
 - Web 策略目录、详情、比较、回测、导出和 cache generation。
 - 受限 Web 维护台：经校验的策略安装/可恢复删除、固定行情/panel 更新和 GitHub fast-forward 版本更新。
+- 经鉴权的 `/codex` 策略生产面板：官方 SDK、本机账号、结构化候选、固定条件 canonical 回测迭代和达标安装。
 - 从已跟踪文件生成并独立验证的完整 V1 公共源码候选。
 
 不属于主产品线的内容：
@@ -18,7 +19,7 @@ Last verified: 2026-09-08
 - `../engine_v2/` 和 `../engine_v3/`；二者位于主项目上级目录，是独立项目，主项目不得 import、配置或调用。
 - publication control plane、生成语料、review bundle 或外部实验编排。
 - ESWA V4 的实验搜索、统计提取和 OOS freeze；它是可选研究证据面，不是标准 V1 session 或生产收益认证。
-- 已移除的研究与生成式运行面。
+- 已移除的研究与生成终端运行面；SDK 面板仅支持上文固定的 V1 作者流程。
 - 通用任意文件写入/命令执行 API 或非 fast-forward 版本切换；可信管理员上传并运行策略代码是下文
   单独披露的高权限边界，不属于不可信代码执行能力。
 - 未经 loopback 限制或 `WEB_ADMIN_TOKEN` 鉴权的远程维护调用。

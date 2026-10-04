@@ -7,6 +7,7 @@ from backtest.broker.risk_overlay import daily_return_from_net_value
 
 pytestmark = pytest.mark.integration
 
+
 def test_broker_daily_return_includes_first_net_value_gap() -> None:
     daily_return = daily_return_from_net_value(pd.Series([0.9901, 1.0891]))
 

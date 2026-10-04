@@ -4,17 +4,17 @@ This module contains the immutable plan envelope and its output boundaries.
 It deliberately has no dependency on the protocol facade or the lowering
 implementation so that strategy loading remains a one-way dependency.
 """
+
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass
 import hashlib
 import inspect
+from collections.abc import Mapping
+from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
 from core.exceptions import StrategyError
-
 
 PLAN_SCHEMA_VERSION = "strategy-plan-v1"
 SHARED_PLAN_SCHEMA_VERSION = "shared-strategy-plan-v1"
@@ -97,9 +97,7 @@ class PlanOutputBoundaries:
                 key = name.casefold()
                 previous = owners.get(key)
                 if previous is not None:
-                    raise StrategyError(
-                        f"plan output {name!r} has mixed stage ownership: {previous} and {stage}"
-                    )
+                    raise StrategyError(f"plan output {name!r} has mixed stage ownership: {previous} and {stage}")
                 owners[key] = stage
         for stage, names in normalized.items():
             object.__setattr__(self, stage, names)
@@ -110,11 +108,7 @@ class PlanOutputBoundaries:
             return cls()
         aliases = {"raw_signals": "raw_signal", "target_weights": "selection"}
         unknown = sorted(
-            {
-                str(key)
-                for key in value
-                if str(key) not in _PLAN_OUTPUT_STAGES and str(key) not in aliases
-            },
+            {str(key) for key in value if str(key) not in _PLAN_OUTPUT_STAGES and str(key) not in aliases},
             key=str.casefold,
         )
         if unknown:
@@ -163,9 +157,7 @@ class SharedStrategyPlan:
     def __post_init__(self) -> None:
         schema = str(self.schema_version or "").strip()
         if schema != SHARED_PLAN_SCHEMA_VERSION:
-            raise StrategyError(
-                f"unsupported shared strategy plan schema: {schema or '<missing>'!r}"
-            )
+            raise StrategyError(f"unsupported shared strategy plan schema: {schema or '<missing>'!r}")
         mode = str(self.execution_mode or "").strip().casefold()
         if mode not in {"panel", "single", "fixed_rebalance"}:
             raise StrategyError(f"unsupported shared strategy plan mode: {mode!r}")
@@ -179,14 +171,7 @@ class SharedStrategyPlan:
         }
         transition = {str(key): value for key, value in self.transition.items()}
         extensions = tuple(
-            sorted(
-                {
-                    str(item).strip()
-                    for item in self.extension_capabilities
-                    if str(item).strip()
-                },
-                key=str.casefold,
-            )
+            sorted({str(item).strip() for item in self.extension_capabilities if str(item).strip()}, key=str.casefold)
         )
         object.__setattr__(self, "schema_version", schema)
         object.__setattr__(self, "owner", str(self.owner or "").strip())
@@ -218,10 +203,7 @@ class SharedStrategyPlan:
             "graph_hash": self.graph_hash,
             "plan_hash": self.plan_hash,
             "output_boundaries": self.output_boundaries.to_dict(),
-            "parameter_dependencies": {
-                node_id: list(names)
-                for node_id, names in self.parameter_dependencies.items()
-            },
+            "parameter_dependencies": {node_id: list(names) for node_id, names in self.parameter_dependencies.items()},
             "transition": dict(self.transition),
             "extension_capabilities": list(self.extension_capabilities),
             "mode_contract": _serialize_contract(self.mode_contract),
@@ -233,9 +215,4 @@ class SharedStrategyPlan:
         }
 
 
-__all__ = [
-    "PLAN_SCHEMA_VERSION",
-    "SHARED_PLAN_SCHEMA_VERSION",
-    "PlanOutputBoundaries",
-    "SharedStrategyPlan",
-]
+__all__ = ["PLAN_SCHEMA_VERSION", "SHARED_PLAN_SCHEMA_VERSION", "PlanOutputBoundaries", "SharedStrategyPlan"]

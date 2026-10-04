@@ -1,4 +1,5 @@
 """Future-label graph executed after feature sealing."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -9,7 +10,7 @@ import numpy as np
 
 from core.research_identity import stable_hash
 
-from ..exceptions import ContractError, CausalityError
+from ..exceptions import CausalityError, ContractError
 from ..stores import BaseColumnStore, BaseRef, FeatureRef, LabelRef, LabelStore
 from .horizons import HorizonMap, TradingCalendar
 
@@ -89,13 +90,7 @@ class CompiledLabelPlan:
     nodes: tuple[LabelNodeSpec, ...]
     graph_hash: str
 
-    def execute(
-        self,
-        base_store: BaseColumnStore,
-        *,
-        row_space: object,
-        calendar: TradingCalendar,
-    ) -> LabelStore:
+    def execute(self, base_store: BaseColumnStore, *, row_space: object, calendar: TradingCalendar) -> LabelStore:
         if not base_store.sealed:
             raise ContractError("BaseColumnStore must be sealed before label execution")
         output = LabelStore(row_space)

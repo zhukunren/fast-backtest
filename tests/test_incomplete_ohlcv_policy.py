@@ -13,7 +13,6 @@ from data.incomplete_ohlcv import (
 )
 from data.market_data_frames import _finalize_ohlcv_frame
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -32,11 +31,7 @@ def _mixed_frame() -> pd.DataFrame:
 
 
 def test_drop_warn_filters_mixed_rows_and_emits_structured_diagnostic(capsys) -> None:
-    cleaned, diagnostic = apply_incomplete_ohlcv_policy(
-        _mixed_frame(),
-        policy="drop_warn",
-        source="unit-test",
-    )
+    cleaned, diagnostic = apply_incomplete_ohlcv_policy(_mixed_frame(), policy="drop_warn", source="unit-test")
 
     assert cleaned["stock_code"].tolist() == ["AAA.SZ"]
     assert diagnostic.to_dict() == cleaned.attrs[INCOMPLETE_OHLCV_DIAGNOSTIC_ATTR]
@@ -54,9 +49,7 @@ def test_drop_warn_filters_mixed_rows_and_emits_structured_diagnostic(capsys) ->
 
 
 def test_diagnostic_samples_are_deterministic_after_input_reordering() -> None:
-    _, first = apply_incomplete_ohlcv_policy(
-        _mixed_frame(), policy="drop_warn", source="unit-test", emit_warning=False
-    )
+    _, first = apply_incomplete_ohlcv_policy(_mixed_frame(), policy="drop_warn", source="unit-test", emit_warning=False)
     _, second = apply_incomplete_ohlcv_policy(
         _mixed_frame().iloc[::-1], policy="drop_warn", source="unit-test", emit_warning=False
     )
@@ -66,11 +59,7 @@ def test_diagnostic_samples_are_deterministic_after_input_reordering() -> None:
 
 def test_reject_fails_on_any_incomplete_row_with_structured_diagnostic() -> None:
     with pytest.raises(IncompleteOhlcvDataError) as excinfo:
-        apply_incomplete_ohlcv_policy(
-            _mixed_frame(),
-            policy="reject",
-            source="unit-test",
-        )
+        apply_incomplete_ohlcv_policy(_mixed_frame(), policy="reject", source="unit-test")
 
     diagnostic = excinfo.value.diagnostic
     assert diagnostic.outcome == "rejected"
@@ -102,24 +91,16 @@ def test_market_data_finalizer_uses_the_central_policy_and_preserves_diagnostic(
     assert cleaned["stock_code"].tolist() == ["AAA.SZ"]
     assert cleaned.attrs[INCOMPLETE_OHLCV_DIAGNOSTIC_ATTR]["dropped_rows"] == 2
     with pytest.raises(IncompleteOhlcvDataError):
-        _finalize_ohlcv_frame(
-            _mixed_frame(),
-            base_columns,
-            incomplete_ohlcv_policy="reject",
-        )
+        _finalize_ohlcv_frame(_mixed_frame(), base_columns, incomplete_ohlcv_policy="reject")
 
 
 def test_policy_rejects_unknown_mode_and_invalid_sample_limit() -> None:
     with pytest.raises(ValueError, match="must be one of"):
         apply_incomplete_ohlcv_policy(_mixed_frame(), policy="silent_drop", source="unit-test")
     with pytest.raises(ValueError, match="positive integer"):
-        apply_incomplete_ohlcv_policy(
-            _mixed_frame(), policy="drop_warn", source="unit-test", sample_limit=0
-        )
+        apply_incomplete_ohlcv_policy(_mixed_frame(), policy="drop_warn", source="unit-test", sample_limit=0)
     with pytest.raises(ValueError, match="positive integer"):
-        apply_incomplete_ohlcv_policy(
-            _mixed_frame(), policy="drop_warn", source="unit-test", sample_limit=True
-        )
+        apply_incomplete_ohlcv_policy(_mixed_frame(), policy="drop_warn", source="unit-test", sample_limit=True)
     with pytest.raises(TypeError, match="pandas.DataFrame"):
         apply_incomplete_ohlcv_policy(object(), source="unit-test")
 
@@ -127,20 +108,13 @@ def test_policy_rejects_unknown_mode_and_invalid_sample_limit() -> None:
 def test_clean_and_columnless_inputs_keep_all_rows_without_warning(capsys) -> None:
     clean = _mixed_frame().iloc[[1]].copy()
     cleaned, diagnostic = apply_incomplete_ohlcv_policy(clean, source="unit-test")
-    pd.testing.assert_frame_equal(
-        cleaned.reset_index(drop=True),
-        clean.reset_index(drop=True),
-        check_dtype=False,
-    )
+    pd.testing.assert_frame_equal(cleaned.reset_index(drop=True), clean.reset_index(drop=True), check_dtype=False)
     assert diagnostic.outcome == "clean"
     assert diagnostic.all_rows_invalid is False
     assert capsys.readouterr().out == ""
 
     no_ohlcv = clean.loc[:, ["trade_date", "stock_code"]]
-    unchanged, columnless_diagnostic = apply_incomplete_ohlcv_policy(
-        no_ohlcv,
-        source="unit-test",
-    )
+    unchanged, columnless_diagnostic = apply_incomplete_ohlcv_policy(no_ohlcv, source="unit-test")
     assert unchanged.equals(no_ohlcv)
     assert columnless_diagnostic.required_columns == ()
 
@@ -152,11 +126,7 @@ def test_configured_policy_defaults_and_reads_panel_setting() -> None:
 
 
 def test_diagnostic_round_trip_and_accumulator_are_deterministic() -> None:
-    _, first = apply_incomplete_ohlcv_policy(
-        _mixed_frame(),
-        source="first",
-        emit_warning=False,
-    )
+    _, first = apply_incomplete_ohlcv_policy(_mixed_frame(), source="first", emit_warning=False)
     assert IncompleteOhlcvDiagnostic.from_value(first) is first
     restored = IncompleteOhlcvDiagnostic.from_value(first.to_dict())
     assert restored.to_dict() == first.to_dict()

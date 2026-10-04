@@ -54,9 +54,7 @@ def test_empty_cfg_token_uses_explicit_config_loader(monkeypatch) -> None:
 def test_environment_token_precedes_configured_token(monkeypatch) -> None:
     monkeypatch.setenv("TUSHARE_TOKEN", "environment-token")
 
-    token = resolve_required_tushare_token(
-        cfg=SimpleNamespace(tushare=SimpleNamespace(token="example-token")),
-    )
+    token = resolve_required_tushare_token(cfg=SimpleNamespace(tushare=SimpleNamespace(token="example-token")))
 
     assert token == "environment-token"
 
@@ -100,9 +98,7 @@ def test_production_tushare_calls_never_use_sdk_credential_fallback() -> None:
     for source_root_name in sorted(production_roots, key=str.casefold):
         source_root = root / source_root_name
         for current, dirnames, filenames in os.walk(
-            source_root,
-            topdown=True,
-            onerror=lambda exc: walk_errors.append(str(exc)),
+            source_root, topdown=True, onerror=lambda exc: walk_errors.append(str(exc))
         ):
             current_path = Path(current)
             excluded = {"__pycache__", "tests"}
@@ -114,16 +110,13 @@ def test_production_tushare_calls_never_use_sdk_credential_fallback() -> None:
                 (
                     name
                     for name in dirnames
-                    if name.casefold() not in excluded
-                    and not name.casefold().startswith(".pytest_tmp")
+                    if name.casefold() not in excluded and not name.casefold().startswith(".pytest_tmp")
                 ),
                 key=str.casefold,
             )
             for filename in sorted(filenames, key=str.casefold):
                 if filename.casefold().endswith(".py"):
-                    relative_paths.append(
-                        (current_path / filename).relative_to(root).as_posix()
-                    )
+                    relative_paths.append((current_path / filename).relative_to(root).as_posix())
 
     assert walk_errors == []
     violations: list[str] = []

@@ -33,12 +33,7 @@ def _snapshots(dates: list[pd.Timestamp], *, current_quote_valid: bool = True):
         {
             "trade_date": date,
             "positions": [
-                {
-                    "stock_code": "AAA.SZ",
-                    "qty": 100,
-                    "close": 10.0,
-                    "current_quote_valid": current_quote_valid,
-                }
+                {"stock_code": "AAA.SZ", "qty": 100, "close": 10.0, "current_quote_valid": current_quote_valid}
             ],
         }
         for date in dates
@@ -94,11 +89,7 @@ def _costs() -> SimpleNamespace:
 def test_risk_reduce_and_recovery_are_explicit_and_accounted_once() -> None:
     dates = list(pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]))
     result = build_synthetic_risk_fill_result(
-        df_out=_risk_frame(
-            dates,
-            effective_ratios=[1.0, 0.5, 1.0],
-            risk_states=["NORMAL", "REDUCE_50", "NORMAL"],
-        ),
+        df_out=_risk_frame(dates, effective_ratios=[1.0, 0.5, 1.0], risk_states=["NORMAL", "REDUCE_50", "NORMAL"]),
         fills_df=_strategy_buy(dates[0]),
         daily_position_snapshots=_snapshots(dates),
         initial_cash=1000.0,
@@ -110,26 +101,15 @@ def test_risk_reduce_and_recovery_are_explicit_and_accounted_once() -> None:
     assert result.fills_df["side"].tolist() == ["sell", "buy"]
     assert result.fills_df["qty"].tolist() == [50, 50]
     events = result.risk_events_df
-    assert events["event_type"].tolist() == [
-        "state_transition",
-        "reduce",
-        "state_transition",
-        "recover",
-    ]
+    assert events["event_type"].tolist() == ["state_transition", "reduce", "state_transition", "recover"]
     assert events.loc[events["event_type"] == "reduce", "order_id"].notna().all()
     assert events.loc[events["event_type"] == "recover", "order_id"].notna().all()
-    validate_risk_event_links(
-        events.to_dict(orient="records"),
-        result.fills_df.to_dict(orient="records"),
-    )
+    validate_risk_event_links(events.to_dict(orient="records"), result.fills_df.to_dict(orient="records"))
     for row in result.daily_accounting_df.itertuples(index=False):
         assert row.cash >= 0
         assert row.position_value >= 0
         assert row.equity == pytest.approx(row.cash + row.position_value)
-    assert [
-        int(snapshot["positions"][0]["qty"])
-        for snapshot in result.daily_position_snapshots
-    ] == [100, 50, 100]
+    assert [int(snapshot["positions"][0]["qty"]) for snapshot in result.daily_position_snapshots] == [100, 50, 100]
 
 
 def test_risk_constraint_rejection_is_event_without_risk_fill() -> None:
@@ -147,11 +127,7 @@ def test_risk_constraint_rejection_is_event_without_risk_fill() -> None:
         }
     )
     result = build_synthetic_risk_fill_result(
-        df_out=_risk_frame(
-            dates,
-            effective_ratios=[1.0, 0.5],
-            risk_states=["NORMAL", "REDUCE_50"],
-        ),
+        df_out=_risk_frame(dates, effective_ratios=[1.0, 0.5], risk_states=["NORMAL", "REDUCE_50"]),
         fills_df=_strategy_buy(dates[0]),
         daily_position_snapshots=snapshots,
         initial_cash=1000.0,
@@ -162,9 +138,7 @@ def test_risk_constraint_rejection_is_event_without_risk_fill() -> None:
     )
 
     assert result.fills_df.empty
-    rejected = result.risk_events_df.loc[
-        result.risk_events_df["event_type"].eq("reject")
-    ]
+    rejected = result.risk_events_df.loc[result.risk_events_df["event_type"].eq("reject")]
     assert rejected["reason"].tolist() == ["no_trade_day"]
     assert rejected["requested_qty"].tolist() == [50]
     accounting = result.daily_accounting_df.iloc[-1]
@@ -196,18 +170,9 @@ def test_strategy_order_projection_matches_effective_risk_replay() -> None:
             },
         ]
     )
-    effective_fills = pd.DataFrame(
-        [{"order_id": "order_1", "qty": 60}]
-    )
+    effective_fills = pd.DataFrame([{"order_id": "order_1", "qty": 60}])
     risk_rejections = pd.DataFrame(
-        [
-            {
-                "order_id": "order_2",
-                "requested_qty": 100,
-                "qty": 100,
-                "reason": "risk_position_cap",
-            }
-        ]
+        [{"order_id": "order_2", "requested_qty": 100, "qty": 100, "reason": "risk_position_cap"}]
     )
 
     projected = project_strategy_orders(orders, effective_fills, risk_rejections)

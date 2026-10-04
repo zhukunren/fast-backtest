@@ -1,4 +1,5 @@
 """Validate dynamic sessions and prepare their causal feature program."""
+
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -15,9 +16,7 @@ from strategies.target_weights import ResolvedPortfolioPolicy
 def validate_target_weight_trade_constraints(trade_constraints: object) -> None:
     """Reject daily-volume constraints that are unavailable at the opening phase."""
     if bool(getattr(trade_constraints, "enable_volume_limit", False)):
-        raise DataValidationError(
-            "target_weight next_open does not support daily-volume participation limits"
-        )
+        raise DataValidationError("target_weight next_open does not support daily-volume participation limits")
 
 
 def validate_target_weight_context(ctx):
@@ -39,34 +38,37 @@ def validate_target_weight_context(ctx):
         )
     validate_target_weight_trade_constraints(cfg.trade_constraints)
     execution = ctx.execution_policy
-    if (execution.buy_timing != "next_open" or execution.sell_timing != "next_open"
-            or execution.allow_intraday or not execution.shift_t1_sell
-            or cfg.run.signal_available_at != "after_close" or cfg.run.exec_allow_after_hours_fixed_price_sell):
-        raise DataValidationError("target_weight requires after_close decisions, next_open execution and T+1 without intraday/after-hours execution")
+    if (
+        execution.buy_timing != "next_open"
+        or execution.sell_timing != "next_open"
+        or execution.allow_intraday
+        or not execution.shift_t1_sell
+        or cfg.run.signal_available_at != "after_close"
+        or cfg.run.exec_allow_after_hours_fixed_price_sell
+    ):
+        raise DataValidationError(
+            "target_weight requires after_close decisions, next_open execution and T+1 without intraday/after-hours execution"
+        )
     if ctx.risk_cfg is None or ctx.risk_cfg.enabled or descriptor.risk_control.enabled:
         raise DataValidationError("target_weight does not yet support NAV/drawdown risk overlays")
     advanced = descriptor.advanced
     plan_construction = plan.mode_contract.get("portfolio_construction")
     if not isinstance(plan_construction, Mapping):
-        raise DataValidationError(
-            "target_weight descriptor construction does not match its compiled plan"
-        )
+        raise DataValidationError("target_weight descriptor construction does not match its compiled plan")
     try:
         planned_construction = PortfolioConstructionSpec.from_value(plan_construction)
     except (TypeError, ValueError) as exc:
-        raise DataValidationError(
-            "target_weight descriptor construction does not match its compiled plan"
-        ) from exc
+        raise DataValidationError("target_weight descriptor construction does not match its compiled plan") from exc
     if planned_construction != advanced.portfolio_construction:
-        raise DataValidationError(
-            "target_weight descriptor construction does not match its compiled plan"
-        )
+        raise DataValidationError("target_weight descriptor construction does not match its compiled plan")
     if advanced.position_policy.enabled or advanced.auxiliary_data or advanced.reference_series:
         raise DataValidationError("target_weight does not yet support position_policy or auxiliary/reference providers")
     if ctx.spec.use_index_timing or ctx.spec.use_board_timing or ctx.spec.require_board_member:
         raise DataValidationError("target_weight does not yet support index/board timing or membership filters")
     if cfg.portfolio.enable_group_diversify or cfg.portfolio.position_size_method != "equal":
-        raise DataValidationError("target_weight allocation cannot be combined with signal grouping or position_size_method overrides")
+        raise DataValidationError(
+            "target_weight allocation cannot be combined with signal grouping or position_size_method overrides"
+        )
     if cfg.portfolio.force_close_mode != "mark_to_market":
         raise DataValidationError("target_weight requires portfolio.force_close_mode=mark_to_market")
     ResolvedPortfolioPolicy.resolve(cfg.portfolio, advanced.portfolio_construction)
@@ -81,13 +83,21 @@ def build_target_weight_program(ctx, *, start_time: str, end_time: str) -> Targe
     panel, store, _, _ = run_target_weight_features(start_time, end_time, ctx=ctx)
     if panel.row_count == 0:
         raise DataValidationError("target_weight requires a non-empty feature panel")
-    calendar = pd.DatetimeIndex(get_trade_days(
-        ctx.cfg.tushare.trade_cal_start, ctx.cfg.tushare.trade_cal_end,
-        exchange=ctx.cfg.tushare.exchange, cfg=ctx.cfg, calendar_cache=ctx.trade_calendar_cache,
-    ))
+    calendar = pd.DatetimeIndex(
+        get_trade_days(
+            ctx.cfg.tushare.trade_cal_start,
+            ctx.cfg.tushare.trade_cal_end,
+            exchange=ctx.cfg.tushare.exchange,
+            cfg=ctx.cfg,
+            calendar_cache=ctx.trade_calendar_cache,
+        )
+    )
     return TargetWeightProgramDecision(
         identity=DecisionIdentity(source=descriptor.module_path, source_hash=descriptor.plan.plan_hash),
-        plan=descriptor.plan, price_panel=panel, column_store=store, quote_store=panel.quote_store(store.columns),
+        plan=descriptor.plan,
+        price_panel=panel,
+        column_store=store,
+        quote_store=panel.quote_store(store.columns),
         trade_days=calendar,
         policy=ResolvedPortfolioPolicy.resolve(ctx.cfg.portfolio, descriptor.advanced.portfolio_construction),
         parameters=MappingProxyType(dict(descriptor.parameters)),

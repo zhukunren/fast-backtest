@@ -4,8 +4,7 @@ from pathlib import Path
 
 from strategies import static_check
 
-
-INDEPENDENT_SOURCE = '''
+INDEPENDENT_SOURCE = """
 from strategies.api import BaseStrategy
 
 STRATEGY_META = {
@@ -29,7 +28,7 @@ class Strategy(BaseStrategy):
 
     def compute_signals(self, panel):
         return panel
-'''
+"""
 
 
 def test_reference_scan_rejects_completed_signal_logic_reuse(tmp_path: Path) -> None:
@@ -37,33 +36,22 @@ def test_reference_scan_rejects_completed_signal_logic_reuse(tmp_path: Path) -> 
     reference = tmp_path / "completed_strategy.py"
     target.write_text(INDEPENDENT_SOURCE, encoding="utf-8")
     reference.write_text(
-        INDEPENDENT_SOURCE.replace("new_breakout_family", "completed_breakout_family"),
-        encoding="utf-8",
+        INDEPENDENT_SOURCE.replace("new_breakout_family", "completed_breakout_family"), encoding="utf-8"
     )
 
     report = static_check.check_strategy_files(
-        (target,),
-        enforce_independence=True,
-        independence_reference_paths=(reference,),
+        (target,), enforce_independence=True, independence_reference_paths=(reference,)
     )
 
     assert report["ok"] is False
-    assert "completed_strategy_cluster_reuse" in {
-        issue["code"] for issue in report["independence_issues"]
-    }
+    assert "completed_strategy_cluster_reuse" in {issue["code"] for issue in report["independence_issues"]}
     assert report["independence_reference_count"] == 1
 
 
 def test_cli_reference_discovery_excludes_the_target_web_mirror() -> None:
     target = Path("strategy_library/generated/codex_2021_now_intraday_repair_reclaim_3x2.py")
     references = static_check._repository_independence_references((target,))
-    assert all(
-        not (
-            path.parent.name == target.stem
-            and path.name == "strategy.py"
-        )
-        for path in references
-    )
+    assert all(not (path.parent.name == target.stem and path.name == "strategy.py") for path in references)
 
 
 def test_new_web_strategy_set_passes_repository_independence_gate() -> None:
@@ -74,10 +62,7 @@ def test_new_web_strategy_set_passes_repository_independence_gate() -> None:
         "codex_2021_now_breadth_rotation_leaders_3x2",
         "codex_2021_now_index_confirmed_acceleration_3x2",
     )
-    paths = tuple(
-        Path("strategy_library/generated") / f"{name}.py"
-        for name in names
-    )
+    paths = tuple(Path("strategy_library/generated") / f"{name}.py" for name in names)
     report = static_check.check_strategy_files(
         paths,
         enforce_independence=True,

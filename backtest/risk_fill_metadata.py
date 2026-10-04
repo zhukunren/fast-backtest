@@ -1,14 +1,9 @@
 """Shared labels for synthetic risk-ledger fills."""
+
 from __future__ import annotations
 
 
-def resolve_risk_reason(
-    *,
-    before_ratio: float,
-    after_ratio: float,
-    risk_state: str,
-    dd_state: str,
-) -> str:
+def resolve_risk_reason(*, before_ratio: float, after_ratio: float, risk_state: str, dd_state: str) -> str:
     normalized_risk_state = str(risk_state or "").strip().upper()
     normalized_dd_state = str(dd_state or "").strip().upper()
     if after_ratio > before_ratio + 1e-12:

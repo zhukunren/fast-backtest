@@ -4,30 +4,33 @@ The cache is deliberately explicit and in-memory. A caller owns its lifetime,
 so strategy workers cannot accidentally share mutable state through a process
 global. Cached arrays are copied once and then exposed read-only.
 """
+
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
 import threading
+from collections.abc import Callable, Mapping
 from typing import Any
 
 import numpy as np
 
+from core.research_identity import stable_hash
+
 from .plan_cache_keys import (
-    CachedSignalBatch,
     DEFAULT_NODE_CACHE_BYTES,
-    FeatureCacheKey,
-    NodeCacheKey,
     NODE_CACHE_KEY_SCHEMA_VERSION,
     PLAN_CACHE_SCHEMA_VERSION,
+    CachedSignalBatch,
+    FeatureCacheKey,
+    NodeCacheKey,
     PanelSnapshotKey,
     SignalCacheKey,
-    _NodeFlight,
     _freeze_array,
     _freeze_columns,
     _freeze_node_value,
     _node_value_bytes,
+    _NodeFlight,
 )
-from core.research_identity import stable_hash
+
 
 class ExecutionCache:
     """Explicit bounded cache for feature and signal plan results."""
@@ -37,7 +40,7 @@ class ExecutionCache:
         *,
         max_feature_entries: int = 2,
         max_signal_entries: int = 2,
-        max_node_entries: int = 2,
+        max_node_entries: int = 128,
         max_node_bytes: int = DEFAULT_NODE_CACHE_BYTES,
     ) -> None:
         if (
@@ -92,8 +95,7 @@ class ExecutionCache:
         signal_values = self._signals if signals is None else signals
         node_values = self._nodes if nodes is None else nodes
         amount = sum(
-            _node_value_bytes(value, _seen=seen)
-            for value in (*feature_values.values(), *node_values.values())
+            _node_value_bytes(value, _seen=seen) for value in (*feature_values.values(), *node_values.values())
         )
         for signal in signal_values.values():
             amount += _node_value_bytes(signal.columns, _seen=seen)
@@ -121,23 +123,14 @@ class ExecutionCache:
         with self._lock:
             self._node_stats["computations"] += 1
 
-    def get_features(
-        self,
-        key: FeatureCacheKey,
-    ) -> Mapping[str, np.ndarray] | None:
+    def get_features(self, key: FeatureCacheKey) -> Mapping[str, np.ndarray] | None:
         with self._lock:
             value = self._features.get(key)
             self._hits["feature"] += int(value is not None)
             self._misses["feature"] += int(value is None)
             return value
 
-    def put_features(
-        self,
-        key: FeatureCacheKey,
-        columns: Mapping[str, object],
-        *,
-        row_count: int,
-    ) -> None:
+    def put_features(self, key: FeatureCacheKey, columns: Mapping[str, object], *, row_count: int) -> None:
         value = _freeze_columns(columns, row_count=row_count)
         with self._lock:
             features = dict(self._features)
@@ -237,10 +230,7 @@ class ExecutionCache:
             removed.append(previous)
         retained = self._node_bytes - sum(_node_value_bytes(item) for item in removed)
         evictions = 0
-        while nodes and (
-            len(nodes) >= self.max_node_entries
-            or retained + size > self.max_node_bytes
-        ):
+        while nodes and (len(nodes) >= self.max_node_entries or retained + size > self.max_node_bytes):
             oldest = nodes.pop(next(iter(nodes)))
             retained -= _node_value_bytes(oldest)
             removed.append(oldest)

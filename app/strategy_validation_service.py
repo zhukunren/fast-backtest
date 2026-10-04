@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Callable
 
 from config import AppConfig
-from core.run_metadata import create_run_id
+from core.panel_identity import DataIdentityError, panel_data_identity
 from core.research_campaign import (
     DEFAULT_CAMPAIGN_DB,
     claim_holdout,
@@ -16,11 +16,8 @@ from core.research_campaign import (
     register_candidate,
     resolve_campaign_db_path,
 )
-from core.panel_identity import DataIdentityError, panel_data_identity
-from core.research_identity import (
-    stable_hash,
-    strategy_source_identity,
-)
+from core.research_identity import stable_hash, strategy_source_identity
+from core.run_metadata import create_run_id
 
 from .backtest_session_service import BacktestSessionOutcome, run_backtest_session
 from .strategy_validation.gates import build_verdict, evaluate_gates
@@ -34,10 +31,7 @@ from .strategy_validation.trust import build_validation_preflight
 class StrategyValidationService:
     """Run structured validation cases for a strategy module."""
 
-    def __init__(
-        self,
-        session: Callable[..., BacktestSessionOutcome] | None = None,
-    ) -> None:
+    def __init__(self, session: Callable[..., BacktestSessionOutcome] | None = None) -> None:
         self.session = session or run_backtest_session
 
     @staticmethod
@@ -60,11 +54,7 @@ class StrategyValidationService:
         root_dir = (
             Path(output_root)
             if output_root is not None
-            else default_output_root(
-                base_cfg,
-                run_id=run_id,
-                module=module,
-            )
+            else default_output_root(base_cfg, run_id=run_id, module=module)
         )
         protocol_payload = protocol_to_dict(protocol)
         protocol_sha256 = stable_hash(protocol_payload)
@@ -87,11 +77,7 @@ class StrategyValidationService:
         source_identity = strategy_source_identity(module, repo_root=repo_root)
         role = str(governance_spec.get("role") or "diagnostic").strip().casefold()
         validation_profile = "promotion" if bool(promotion) or role == "sealed_holdout" else "draft"
-        preflight = build_validation_preflight(
-            module,
-            repo_root=repo_root,
-            profile=validation_profile,
-        )
+        preflight = build_validation_preflight(module, repo_root=repo_root, profile=validation_profile)
         effective_campaign_id = str(campaign_id or governance_spec.get("campaign_id") or "").strip()
         effective_candidate_id = str(candidate_id or governance_spec.get("candidate_id") or "").strip()
         governance_issues: list[dict[str, str]] = []
@@ -126,18 +112,11 @@ class StrategyValidationService:
 
         verify_data_content = validation_profile == "promotion" and bool(preflight.get("ok"))
         try:
-            data_identity = panel_data_identity(
-                base_cfg,
-                verify_content=verify_data_content,
-            )
+            data_identity = panel_data_identity(base_cfg, verify_content=verify_data_content)
         except DataIdentityError as exc:
             preflight["issues"] = [
                 *(preflight.get("issues") or []),
-                {
-                    "severity": "error",
-                    "code": "panel_data_identity_invalid",
-                    "message": str(exc),
-                },
+                {"severity": "error", "code": "panel_data_identity_invalid", "message": str(exc)},
             ]
             preflight["ok"] = False
             preflight["status"] = "fail"
@@ -333,12 +312,7 @@ class StrategyValidationService:
             "cases": [case_results[case.name] for case in protocol.cases],
             "gates": gate_results,
         }
-        write_validation_report(
-            root_dir=root_dir,
-            protocol=protocol,
-            module=module,
-            report=report,
-        )
+        write_validation_report(root_dir=root_dir, protocol=protocol, module=module, report=report)
         return report
 
 

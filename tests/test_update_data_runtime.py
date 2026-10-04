@@ -5,7 +5,6 @@ import pytest
 import tools.update_data as data_entry
 from tools.update_data_runtime import UpdateRuntime
 
-
 pytestmark = pytest.mark.unit
 
 

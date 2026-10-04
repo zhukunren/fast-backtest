@@ -1,4 +1,5 @@
 """Accounting and risk-control processing for net-value merge."""
+
 from __future__ import annotations
 
 from typing import Dict, Literal
@@ -6,10 +7,11 @@ from typing import Dict, Literal
 import pandas as pd
 
 from core.exceptions import DataValidationError
+
+from ..risk_control import apply_risk_control
+from .merge_helpers import slot_initial_capital
 from .positions import build_position_and_returns_cash_result, build_position_and_returns_close_result
 from .result import PositionAccountingResult
-from .merge_helpers import slot_initial_capital
-from ..risk_control import apply_risk_control
 
 
 def process_trading_frames(
@@ -25,11 +27,7 @@ def process_trading_frames(
     position_cash_builder=build_position_and_returns_cash_result,
     position_close_builder=build_position_and_returns_close_result,
     risk_controller=apply_risk_control,
-) -> tuple[
-    dict[str, pd.DataFrame],
-    dict[str, pd.DataFrame],
-    dict[str, PositionAccountingResult],
-]:
+) -> tuple[dict[str, pd.DataFrame], dict[str, pd.DataFrame], dict[str, PositionAccountingResult]]:
     processed: dict[str, pd.DataFrame] = {}
     raw_processed: dict[str, pd.DataFrame] = {}
     accounting_results: dict[str, PositionAccountingResult] = {}
@@ -50,10 +48,7 @@ def process_trading_frames(
             )
         else:
             accounting_result = position_close_builder(
-                df,
-                execution_policy=execution_policy,
-                cfg=cfg,
-                runtime=net_value_runtime,
+                df, execution_policy=execution_policy, cfg=cfg, runtime=net_value_runtime
             )
         processed_df = accounting_result.frame
         accounting_results[name] = accounting_result
@@ -75,7 +70,9 @@ def process_trading_frames(
                 dd_ratios=risk_cfg.dd_ratios,
                 daily_return_scope="portfolio" if cash_accounting else "invested",
                 portfolio_position_ratio=(
-                    pd.to_numeric(processed_df["utilization_rate"], errors="raise").to_numpy(dtype="float64", copy=False)
+                    pd.to_numeric(processed_df["utilization_rate"], errors="raise").to_numpy(
+                        dtype="float64", copy=False
+                    )
                     if cash_accounting
                     else None
                 ),

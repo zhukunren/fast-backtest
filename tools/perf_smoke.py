@@ -8,6 +8,7 @@
 - 使用本地快速诊断（不比较或更新正式基线）：`python tools/perf_smoke.py --quick`
 - 更新基线：`python tools/perf_smoke.py --update-baseline`
 - 指定自定义命令：`python tools/perf_smoke.py --cmd python tools/profile_backtest.py --case offline_smoke`"""
+
 from __future__ import annotations
 
 import argparse
@@ -22,22 +23,17 @@ from statistics import median
 
 import psutil
 
-
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.local_artifact_paths import performance_workspace_root  # noqa: E402
 
-
 DEFAULT_RSS_TOLERANCE_PCT = 5.0
 RSS_POLL_INTERVAL_SEC = 0.01
 
 
-def _process_tree_rss_bytes(
-    root_process: psutil.Process,
-    known_processes: dict[int, psutil.Process],
-) -> int:
+def _process_tree_rss_bytes(root_process: psutil.Process, known_processes: dict[int, psutil.Process]) -> int:
     """Return the current RSS sum for the root process and observed descendants."""
     try:
         descendants = root_process.children(recursive=True)
@@ -62,16 +58,10 @@ def _run(cmd: list[str], *, env: dict | None = None) -> tuple[int, float, int]:
     known_processes = {root_process.pid: root_process}
     peak_rss_bytes = 0
     while True:
-        peak_rss_bytes = max(
-            peak_rss_bytes,
-            _process_tree_rss_bytes(root_process, known_processes),
-        )
+        peak_rss_bytes = max(peak_rss_bytes, _process_tree_rss_bytes(root_process, known_processes))
         returncode = child.poll()
         if returncode is not None:
-            peak_rss_bytes = max(
-                peak_rss_bytes,
-                _process_tree_rss_bytes(root_process, known_processes),
-            )
+            peak_rss_bytes = max(peak_rss_bytes, _process_tree_rss_bytes(root_process, known_processes))
             break
         time.sleep(RSS_POLL_INTERVAL_SEC)
     elapsed = time.perf_counter() - t0
@@ -148,12 +138,7 @@ def _resolve_perf_output_root() -> Path:
     return ROOT / "output" / "tools" / "perf_smoke"
 
 
-def _run_with_optional_warmup(
-    cmd: list[str],
-    *,
-    env: dict[str, str],
-    warmup_runs: int,
-) -> tuple[int, float, int]:
+def _run_with_optional_warmup(cmd: list[str], *, env: dict[str, str], warmup_runs: int) -> tuple[int, float, int]:
     for _ in range(max(int(warmup_runs), 0)):
         rc, _, _ = _run(cmd, env=env)
         if rc != 0:
@@ -162,10 +147,7 @@ def _run_with_optional_warmup(
 
 
 def _sample_comparison_elapsed(sample: dict) -> float:
-    record = {
-        "elapsed_sec": sample.get("elapsed_sec"),
-        "profile": sample.get("profile"),
-    }
+    record = {"elapsed_sec": sample.get("elapsed_sec"), "profile": sample.get("profile")}
     value, _source = _resolve_comparison_elapsed(record)
     return value
 
@@ -176,12 +158,7 @@ def _median_positive(values: list[float]) -> float:
 
 
 def _build_sample_record(
-    *,
-    index: int,
-    cmd: list[str],
-    elapsed: float,
-    peak_rss_bytes: int,
-    profile_json_path: Path,
+    *, index: int, cmd: list[str], elapsed: float, peak_rss_bytes: int, profile_json_path: Path
 ) -> dict:
     profile_payload = _load_json(profile_json_path)
     sample = {
@@ -194,10 +171,7 @@ def _build_sample_record(
     if profile_payload is not None:
         sample["profile"] = profile_payload
     comparison_elapsed, comparison_source = _resolve_comparison_elapsed(
-        {
-            "elapsed_sec": elapsed,
-            "profile": profile_payload,
-        }
+        {"elapsed_sec": elapsed, "profile": profile_payload}
     )
     sample["comparison_elapsed_sec"] = comparison_elapsed
     sample["comparison_source"] = comparison_source
@@ -215,16 +189,8 @@ def main(argv: list[str] | None = None) -> int:
             "  python tools/perf_smoke.py --cmd python tools/profile_backtest.py --case offline_smoke"
         ),
     )
-    parser.add_argument(
-        "--baseline",
-        default=str(ROOT / "tools" / "perf_baseline.json"),
-        help="性能基线 JSON 路径。",
-    )
-    parser.add_argument(
-        "--update-baseline",
-        action="store_true",
-        help="用本次运行结果更新基线。",
-    )
+    parser.add_argument("--baseline", default=str(ROOT / "tools" / "perf_baseline.json"), help="性能基线 JSON 路径。")
+    parser.add_argument("--update-baseline", action="store_true", help="用本次运行结果更新基线。")
     parser.add_argument(
         "--tolerance-pct",
         type=float,
@@ -238,20 +204,11 @@ def main(argv: list[str] | None = None) -> int:
         help="相对基线允许的子进程树峰值 RSS 增长百分比。",
     )
     parser.add_argument(
-        "--skip-rss-check",
-        action="store_true",
-        help="仅用于诊断自定义命令；默认质量门禁不得跳过 RSS 比较。",
+        "--skip-rss-check", action="store_true", help="仅用于诊断自定义命令；默认质量门禁不得跳过 RSS 比较。"
     )
+    parser.add_argument("--cmd", nargs="+", default=None, help="可选：自定义要执行的性能命令。")
     parser.add_argument(
-        "--cmd",
-        nargs="+",
-        default=None,
-        help="可选：自定义要执行的性能命令。",
-    )
-    parser.add_argument(
-        "--case",
-        default=os.environ.get("PERF_SMOKE_CASE", "offline_smoke"),
-        help="默认 profile 命令使用的 case 名称。",
+        "--case", default=os.environ.get("PERF_SMOKE_CASE", "offline_smoke"), help="默认 profile 命令使用的 case 名称。"
     )
     parser.add_argument(
         "--warmup-runs",
@@ -294,16 +251,13 @@ def main(argv: list[str] | None = None) -> int:
     samples: list[dict] = []
     for index in range(repeat_runs):
         profile_json_path = run_tmp_root / f"profile_{index + 1}.json"
-        cmd = list(args.cmd) if args.cmd else _default_profile_command(
-            profile_json_path=profile_json_path,
-            case=args.case,
+        cmd = (
+            list(args.cmd)
+            if args.cmd
+            else _default_profile_command(profile_json_path=profile_json_path, case=args.case)
         )
         if index == 0:
-            rc, elapsed, peak_rss_bytes = _run_with_optional_warmup(
-                cmd,
-                env=env,
-                warmup_runs=args.warmup_runs,
-            )
+            rc, elapsed, peak_rss_bytes = _run_with_optional_warmup(cmd, env=env, warmup_runs=args.warmup_runs)
         else:
             rc, elapsed, peak_rss_bytes = _run(cmd, env=env)
         if rc != 0:
@@ -321,11 +275,11 @@ def main(argv: list[str] | None = None) -> int:
 
     elapsed = _median_positive([float(sample["elapsed_sec"]) for sample in samples])
     comparison_elapsed = _median_positive([_sample_comparison_elapsed(sample) for sample in samples])
-    comparison_peak_rss_bytes = int(
-        _median_positive([float(sample["peak_rss_bytes"]) for sample in samples])
-    )
+    comparison_peak_rss_bytes = int(_median_positive([float(sample["peak_rss_bytes"]) for sample in samples]))
     peak_rss_sample_max_bytes = max(int(sample["peak_rss_bytes"]) for sample in samples)
-    comparison_source = "median_sample" if repeat_runs > 1 else str(samples[0].get("comparison_source") or "elapsed_sec")
+    comparison_source = (
+        "median_sample" if repeat_runs > 1 else str(samples[0].get("comparison_source") or "elapsed_sec")
+    )
     profile_payload = samples[-1].get("profile")
     cmd = list(samples[-1]["command"])
 

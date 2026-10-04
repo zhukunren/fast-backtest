@@ -1,11 +1,11 @@
 """Machine-readable capability registry for Codex-authored strategies."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Iterable
 
 from .requirements import STANDARD_RUNTIME_ID, standard_runtime_payload
-
 
 REGISTRY_VERSION = "2.0"
 SCHEMA_VERSION = "2.0"
@@ -39,16 +39,9 @@ class Capability:
     recipe: str = ""
 
     def to_payload(
-        self,
-        *,
-        runtime_id: str | None = None,
-        portfolio_engine: str | None = None,
-        run_mode: str | None = None,
+        self, *, runtime_id: str | None = None, portfolio_engine: str | None = None, run_mode: str | None = None
     ) -> dict[str, Any]:
-        recipes = sorted(
-            {item for item in (self.recipe, COMMON_FAILURES_RECIPE) if item},
-            key=str.casefold,
-        )
+        recipes = sorted({item for item in (self.recipe, COMMON_FAILURES_RECIPE) if item}, key=str.casefold)
         payload = {
             "id": self.capability_id,
             "title": self.title,
@@ -57,10 +50,7 @@ class Capability:
             "default_profiles": list(self.default_profiles),
             "hooks": list(self.hooks),
             "author_hooks": list(self.author_hooks),
-            "author_hooks_by_profile": {
-                profile: list(hooks)
-                for profile, hooks in self.author_hooks_by_profile
-            },
+            "author_hooks_by_profile": {profile: list(hooks) for profile, hooks in self.author_hooks_by_profile},
             "framework_surfaces": list(self.framework_surfaces),
             "meta_keys": list(self.meta_keys),
             "depends_on": list(self.depends_on),
@@ -79,10 +69,7 @@ class Capability:
         }
         if runtime_id:
             payload["runtime"] = _runtime_availability(
-                self,
-                runtime_id,
-                portfolio_engine=portfolio_engine,
-                run_mode=run_mode,
+                self, runtime_id, portfolio_engine=portfolio_engine, run_mode=run_mode
             )
         return payload
 
@@ -293,10 +280,7 @@ _CAPABILITIES = (
         default_profiles=("panel",),
         hooks=("compute_features",),
         author_hooks=("compute_features",),
-        framework_surfaces=(
-            "strategies.api.BaseStrategy",
-            "strategies.api.FeatureBatch",
-        ),
+        framework_surfaces=("strategies.api.BaseStrategy", "strategies.api.FeatureBatch"),
         accepted_panel_sources=("parquet",),
         requires_full_panel=True,
         required_input_columns=("trade_date", "stock_code", "open", "high", "low", "close", "volume"),
@@ -333,10 +317,7 @@ _CAPABILITIES = (
         title="Point-in-time auxiliary data",
         summary="Join auxiliary observations only after their declared availability date.",
         profiles=_ALL_PROFILES,
-        framework_surfaces=(
-            "strategies.api.AuxiliaryDataSpec",
-            "strategies.api.point_in_time_join",
-        ),
+        framework_surfaces=("strategies.api.AuxiliaryDataSpec", "strategies.api.point_in_time_join"),
         meta_keys=("auxiliary_data_specs",),
         required_runtime_capabilities=("point_in_time_data",),
         accepted_panel_sources=("parquet",),
@@ -356,10 +337,7 @@ _CAPABILITIES = (
         title="Declarative portfolio construction",
         summary="Declare rebalance, cash, concentration, normalization, and turnover policy.",
         profiles=_ALL_PROFILES,
-        framework_surfaces=(
-            "strategies.api.PortfolioConstructionSpec",
-            "strategies.api.validate_target_weights",
-        ),
+        framework_surfaces=("strategies.api.PortfolioConstructionSpec", "strategies.api.validate_target_weights"),
         meta_keys=("portfolio_construction",),
         required_runtime_capabilities=("portfolio_construction",),
         execution_stage="portfolio_construction",
@@ -389,10 +367,7 @@ _CAPABILITIES = (
         title="Point-in-time reference series",
         summary="Align declared benchmark, index, macro, or asset series by availability date.",
         profiles=_ALL_PROFILES,
-        framework_surfaces=(
-            "strategies.api.ReferenceSeriesSpec",
-            "strategies.api.align_reference_series",
-        ),
+        framework_surfaces=("strategies.api.ReferenceSeriesSpec", "strategies.api.align_reference_series"),
         meta_keys=("reference_series_specs",),
         required_runtime_capabilities=("reference_series_injection",),
         accepted_panel_sources=("parquet",),
@@ -442,10 +417,7 @@ _CAPABILITIES = (
         profiles=_ALL_PROFILES,
         hooks=("build_target_weights",),
         author_hooks=("build_target_weights",),
-        framework_surfaces=(
-            "strategies.api.TargetWeightContext",
-            "strategies.api.BaseStrategy",
-        ),
+        framework_surfaces=("strategies.api.TargetWeightContext", "strategies.api.BaseStrategy"),
         meta_keys=("portfolio_construction",),
         depends_on=("portfolio_construction",),
         required_runtime_capabilities=("target_weight_decision",),
@@ -493,10 +465,7 @@ _CAPABILITIES = (
         title="Typed strategy parameters",
         summary="Declare validated defaults, bounds, choices, and reproducible runtime overrides.",
         profiles=_ALL_PROFILES,
-        framework_surfaces=(
-            "strategies.api.StrategyParameterSpec",
-            "strategies.api.resolve_strategy_parameters",
-        ),
+        framework_surfaces=("strategies.api.StrategyParameterSpec", "strategies.api.resolve_strategy_parameters"),
         meta_keys=("strategy_parameter_specs", "runtime_parameters"),
         execution_stage="parameter_resolution",
         prerequisites=(
@@ -512,52 +481,30 @@ if tuple(sorted(_REGISTRY, key=str.casefold)) != tuple(item.capability_id for it
     raise RuntimeError("Capability registry must be sorted by capability id.")
 
 _PROFILE_DEFAULTS = {
-    profile: tuple(
-        item.capability_id
-        for item in _CAPABILITIES
-        if profile in item.default_profiles
-    )
+    profile: tuple(item.capability_id for item in _CAPABILITIES if profile in item.default_profiles)
     for profile in SUPPORTED_PROFILES
 }
 
 
 def _runtime_availability(
-    capability: Capability,
-    runtime_id: str,
-    *,
-    portfolio_engine: str | None = None,
-    run_mode: str | None = None,
+    capability: Capability, runtime_id: str, *, portfolio_engine: str | None = None, run_mode: str | None = None
 ) -> dict[str, Any]:
-    runtime = standard_runtime_payload(
-        runtime_id,
-        portfolio_engine=portfolio_engine,
-        run_mode=run_mode,
-    )
+    runtime = standard_runtime_payload(runtime_id, portfolio_engine=portfolio_engine, run_mode=run_mode)
     supported = set(runtime["supported_capabilities"])
-    missing = sorted(
-        set(capability.required_runtime_capabilities) - supported,
-        key=str.casefold,
-    )
+    missing = sorted(set(capability.required_runtime_capabilities) - supported, key=str.casefold)
     status = "available" if not missing else "unavailable"
     reason = (
         "runtime contract is available; data and configuration prerequisites still apply"
         if not missing
         else f"runtime does not provide required capabilities: {missing}"
     )
-    return {
-        "id": runtime["id"],
-        "status": status,
-        "missing_capabilities": missing,
-        "reason": reason,
-    }
+    return {"id": runtime["id"], "status": status, "missing_capabilities": missing, "reason": reason}
 
 
 def _require_profile(profile: str) -> str:
     normalized = str(profile or "").strip().casefold()
     if normalized not in SUPPORTED_PROFILES:
-        raise ValueError(
-            f"Unknown strategy profile {profile!r}; expected one of {list(SUPPORTED_PROFILES)}"
-        )
+        raise ValueError(f"Unknown strategy profile {profile!r}; expected one of {list(SUPPORTED_PROFILES)}")
     return normalized
 
 
@@ -565,11 +512,7 @@ def _requested_ids(requested: Iterable[str] | str | None) -> tuple[str, ...]:
     if requested is None:
         return ()
     raw_items = requested.split(",") if isinstance(requested, str) else requested
-    normalized = {
-        str(item).strip().casefold()
-        for item in raw_items
-        if str(item).strip()
-    }
+    normalized = {str(item).strip().casefold() for item in raw_items if str(item).strip()}
     unknown = sorted(normalized - set(_REGISTRY), key=str.casefold)
     if unknown:
         raise ValueError(f"Unknown strategy capabilities: {unknown}")
@@ -594,23 +537,16 @@ def capability_payload(
             "schema_version": SCHEMA_VERSION,
             "registry_version": REGISTRY_VERSION,
             "profiles": {
-                profile: {"default_capabilities": list(_PROFILE_DEFAULTS[profile])}
-                for profile in SUPPORTED_PROFILES
+                profile: {"default_capabilities": list(_PROFILE_DEFAULTS[profile])} for profile in SUPPORTED_PROFILES
             },
             "capabilities": [
-                _REGISTRY[item].to_payload(
-                    runtime_id=runtime_id,
-                    portfolio_engine=portfolio_engine,
-                    run_mode=run_mode,
-                )
+                _REGISTRY[item].to_payload(runtime_id=runtime_id, portfolio_engine=portfolio_engine, run_mode=run_mode)
                 for item in list_capabilities()
             ],
         }
         if runtime_id:
             payload["runtime"] = standard_runtime_payload(
-                runtime_id,
-                portfolio_engine=portfolio_engine,
-                run_mode=run_mode,
+                runtime_id, portfolio_engine=portfolio_engine, run_mode=run_mode
             )
         return payload
 
@@ -618,11 +554,7 @@ def capability_payload(
     capability = _REGISTRY.get(normalized)
     if capability is None:
         raise ValueError(f"Unknown strategy capability: {capability_id!r}")
-    payload = capability.to_payload(
-        runtime_id=runtime_id,
-        portfolio_engine=portfolio_engine,
-        run_mode=run_mode,
-    )
+    payload = capability.to_payload(runtime_id=runtime_id, portfolio_engine=portfolio_engine, run_mode=run_mode)
     payload["registry_version"] = REGISTRY_VERSION
     return payload
 
@@ -637,10 +569,7 @@ def unavailable_runtime_capabilities(
     unavailable: dict[str, tuple[str, ...]] = {}
     for capability_id in _requested_ids(capability_ids):
         availability = _runtime_availability(
-            _REGISTRY[capability_id],
-            runtime_id,
-            portfolio_engine=portfolio_engine,
-            run_mode=run_mode,
+            _REGISTRY[capability_id], runtime_id, portfolio_engine=portfolio_engine, run_mode=run_mode
         )
         missing = tuple(availability["missing_capabilities"])
         if missing:
@@ -649,9 +578,7 @@ def unavailable_runtime_capabilities(
 
 
 def resolve_capabilities(
-    profile: str,
-    requested: Iterable[str] | str | None = (),
-    excluded: Iterable[str] | str | None = (),
+    profile: str, requested: Iterable[str] | str | None = (), excluded: Iterable[str] | str | None = ()
 ) -> tuple[str, ...]:
     """Resolve profile defaults and hard dependencies, then validate constraints."""
     normalized_profile = _require_profile(profile)
@@ -665,8 +592,7 @@ def resolve_capabilities(
     unavailable_exclusions = sorted(excluded_ids - selected, key=str.casefold)
     if unavailable_exclusions:
         raise ValueError(
-            "Cannot exclude capabilities that are not selected by the profile or request: "
-            f"{unavailable_exclusions}"
+            f"Cannot exclude capabilities that are not selected by the profile or request: {unavailable_exclusions}"
         )
     required_defaults = {"time_series_rules"}
     if normalized_profile == "panel":
@@ -688,18 +614,14 @@ def resolve_capabilities(
                 )
             for dependency in capability.depends_on:
                 if dependency in excluded_ids:
-                    raise ValueError(
-                        f"Capability {capability_id!r} requires excluded dependency {dependency!r}"
-                    )
+                    raise ValueError(f"Capability {capability_id!r} requires excluded dependency {dependency!r}")
                 if dependency not in selected:
                     selected.add(dependency)
                     changed = True
 
     if "target_weight_decision" in selected:
         if "panel_signals" in requested_ids:
-            raise ValueError(
-                "target_weight_decision cannot be combined with panel_signals"
-            )
+            raise ValueError("target_weight_decision cannot be combined with panel_signals")
         selected.discard("panel_signals")
         unsupported = sorted(
             selected.intersection(
@@ -717,22 +639,14 @@ def resolve_capabilities(
             key=str.casefold,
         )
         if unsupported:
-            raise ValueError(
-                "target_weight does not yet support capabilities: "
-                f"{unsupported}"
-            )
+            raise ValueError(f"target_weight does not yet support capabilities: {unsupported}")
 
     for capability_id in sorted(selected, key=str.casefold):
         capability = _REGISTRY[capability_id]
         if normalized_profile not in capability.profiles:
-            raise ValueError(
-                f"Dependency {capability_id!r} is not available for profile {normalized_profile!r}"
-            )
+            raise ValueError(f"Dependency {capability_id!r} is not available for profile {normalized_profile!r}")
         if capability.requires_any and not selected.intersection(capability.requires_any):
-            raise ValueError(
-                f"Capability {capability_id!r} requires at least one of "
-                f"{list(capability.requires_any)}"
-            )
+            raise ValueError(f"Capability {capability_id!r} requires at least one of {list(capability.requires_any)}")
         conflicts = sorted(selected.intersection(capability.conflicts_with), key=str.casefold)
         if conflicts:
             raise ValueError(f"Capability {capability_id!r} conflicts with {conflicts}")

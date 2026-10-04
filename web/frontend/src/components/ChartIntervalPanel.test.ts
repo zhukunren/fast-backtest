@@ -2,7 +2,12 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import ChartIntervalPanel from './ChartIntervalPanel.vue'
 
-const props = { dates: ['2025-01-03', '2025-01-06', '2025-01-07'], values: [1, 1.1, .99], range: { startIndex: 0, endIndex: 2 }, status: '' }
+const props = {
+  dates: ['2025-01-03', '2025-01-06', '2025-01-07'],
+  values: [1, 1.1, 0.99],
+  range: { startIndex: 0, endIndex: 2 },
+  status: '',
+}
 
 describe('ChartIntervalPanel', () => {
   it('reports drawdown and return from the selected interval and maps weekends to actual trading days', async () => {

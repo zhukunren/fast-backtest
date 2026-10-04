@@ -1,18 +1,15 @@
 """Run-mode router and static portfolio-engine composition root."""
+
 from __future__ import annotations
 
+import time
 from dataclasses import replace
 from pathlib import Path
-import time
 from types import MappingProxyType
 from typing import Mapping
 
 import numpy as np
 import pandas as pd
-
-from core.exceptions import DataValidationError
-from core.logging import log_info, log_metric, log_warn
-from strategies.protocol import StrategyLike
 
 from backtest.artifacts import ArtifactPolicy
 from backtest.context import BacktestContext, create_backtest_context
@@ -36,29 +33,18 @@ from backtest.result import (
     RunRequestSummary,
     RunResult,
 )
+from core.exceptions import DataValidationError
+from core.logging import log_info, log_metric, log_warn
+from strategies.protocol import StrategyLike
 
-from .mode_runners import (
-    StageTimer,
-    build_assess_stock_scope,
-    run_assess,
-    run_curve,
-    run_fixed_rebalance,
-    run_single,
-)
+from .mode_runners import StageTimer, build_assess_stock_scope, run_assess, run_curve, run_fixed_rebalance, run_single
 from .signal_pipeline import SignalDecisionPipeline, validate_panel_signal_context
-
 
 _build_assess_stock_scope = build_assess_stock_scope
 
 
 class BacktestOrchestrator:
-    def __init__(
-        self,
-        *,
-        ctx: BacktestContext,
-        start_time: str,
-        end_time: str,
-    ) -> None:
+    def __init__(self, *, ctx: BacktestContext, start_time: str, end_time: str) -> None:
         self.ctx = ctx
         self.start_time = start_time
         self.end_time = end_time
@@ -80,19 +66,12 @@ class BacktestOrchestrator:
             if dynamic or self.engine_id == "target_weight":
                 raise DataValidationError("target_weight strategy does not support single mode")
             strategy = self.ctx.strategy
-            if self.ctx.spec is None or not callable(
-                getattr(strategy, "build_single_signals", None)
-            ):
-                raise DataValidationError(
-                    "single run requires strategy spec and callable build_single_signals"
-                )
+            if self.ctx.spec is None or not callable(getattr(strategy, "build_single_signals", None)):
+                raise DataValidationError("single run requires strategy spec and callable build_single_signals")
             return
         registration = engine_registration(self.engine_id)
         self._engine_registration = registration
-        dynamic_engine = (
-            registration.decision_kind == "target_weight"
-            and registration.decision_source == "strategy"
-        )
+        dynamic_engine = registration.decision_kind == "target_weight" and registration.decision_source == "strategy"
         if dynamic != dynamic_engine:
             raise DataValidationError("strategy decision kind does not match portfolio engine")
         if self.mode not in registration.supported_modes:
@@ -112,11 +91,7 @@ class BacktestOrchestrator:
     def run(self) -> RunResult:
         from backtest.artifacts import output_run_lock
 
-        with output_run_lock(
-            self.output_root,
-            run_id=self.ctx.run_id,
-            purpose="backtest_run",
-        ):
+        with output_run_lock(self.output_root, run_id=self.ctx.run_id, purpose="backtest_run"):
             return self._run_locked()
 
     def _run_locked(self) -> RunResult:
@@ -137,23 +112,14 @@ class BacktestOrchestrator:
         else:
             result = run_curve(self)
         # The live read-only view keeps the writer and caller on the same RunResult instance.
-        result = replace(
-            result,
-            timings_sec=MappingProxyType(self.timer.times),
-            duration_sec=time.time() - started_at,
-        )
+        result = replace(result, timings_sec=MappingProxyType(self.timer.times), duration_sec=time.time() - started_at)
         if self.write_outputs:
             from backtest.artifacts import write_run_result_artifacts
+
             with self.timer.measure("artifact_projection"):
-                write_run_result_artifacts(
-                    cfg=self.cfg,
-                    result=result,
-                    defer_publish=self.ctx.defer_artifact_publish,
-                )
+                write_run_result_artifacts(cfg=self.cfg, result=result, defer_publish=self.ctx.defer_artifact_publish)
             result = replace(
-                result,
-                timings_sec=MappingProxyType(self.timer.times),
-                duration_sec=time.time() - started_at,
+                result, timings_sec=MappingProxyType(self.timer.times), duration_sec=time.time() - started_at
             )
         self._print_timing_summary()
         return result
@@ -171,10 +137,7 @@ class BacktestOrchestrator:
         return int(len(np.unique(stock_ids)))
 
     def _project_signal_artifacts(
-        self,
-        pipeline: SignalPipelineResult,
-        *,
-        topn_segments: TradeSegmentsBuildResult | None = None,
+        self, pipeline: SignalPipelineResult, *, topn_segments: TradeSegmentsBuildResult | None = None
     ) -> SignalDecisionArtifacts:
         if not self.write_outputs:
             return SignalDecisionArtifacts()
@@ -195,20 +158,13 @@ class BacktestOrchestrator:
             return projection.artifacts
 
     def _base_result(
-        self,
-        *,
-        payload,
-        signal_stock_count: int,
-        diagnostics: Mapping[str, object] | None = None,
+        self, *, payload, signal_stock_count: int, diagnostics: Mapping[str, object] | None = None
     ) -> RunResult:
         strategy = self.ctx.strategy
         strategy_name = type(strategy).__name__ if strategy is not None else None
         return RunResult(
             schema_version=RUN_RESULT_SCHEMA_VERSION,
-            identity=RunIdentity(
-                run_id=str(self.ctx.run_id or ""),
-                strategy_name=strategy_name,
-            ),
+            identity=RunIdentity(run_id=str(self.ctx.run_id or ""), strategy_name=strategy_name),
             request=RunRequestSummary(
                 mode=self.mode,
                 engine_id=None if self.mode == "single" else self.engine_id,
@@ -223,28 +179,16 @@ class BacktestOrchestrator:
         )
 
     def _run_signal_pipeline(
-        self,
-        *,
-        no_signal_warning: str,
-        topn_empty_warning: str,
-        log_empty_info: bool,
+        self, *, no_signal_warning: str, topn_empty_warning: str, log_empty_info: bool
     ) -> SignalPipelineResult:
         pipeline = SignalDecisionPipeline(
-            ctx=self.ctx,
-            start_time=self.start_time,
-            end_time=self.end_time,
-            timer=self.timer,
+            ctx=self.ctx, start_time=self.start_time, end_time=self.end_time, timer=self.timer
         )
         return pipeline.run(
-            no_signal_warning=no_signal_warning,
-            topn_empty_warning=topn_empty_warning,
-            log_empty_info=log_empty_info,
+            no_signal_warning=no_signal_warning, topn_empty_warning=topn_empty_warning, log_empty_info=log_empty_info
         )
 
-    def _signal_decision(
-        self,
-        pipeline: SignalPipelineResult,
-    ) -> DecisionBatch:
+    def _signal_decision(self, pipeline: SignalPipelineResult) -> DecisionBatch:
         if not len(pipeline.selection.selected_rows):
             raise DataValidationError("DecisionBatch requires selected signals and trade days")
         source = type(self.ctx.strategy).__name__ if self.ctx.strategy is not None else "strategy"
@@ -255,12 +199,7 @@ class BacktestOrchestrator:
             trade_days=pipeline.trade_days,
         )
 
-    def _run_engine(
-        self,
-        decision: Decision,
-        *,
-        nested_stage: str | None = None,
-    ) -> EngineResult:
+    def _run_engine(self, decision: Decision, *, nested_stage: str | None = None) -> EngineResult:
         """Run the statically composed engine with shared timing semantics."""
         with self.timer.measure("engine_run"):
             if nested_stage is None:
@@ -272,11 +211,7 @@ class BacktestOrchestrator:
         if self.ctx.risk_cfg is None:
             raise DataValidationError("engine request requires risk policy")
         return EngineRequest(
-            run_spec=RunSpec(
-                mode=self.mode,
-                start_time=self.start_time,
-                end_time=self.end_time,
-            ),
+            run_spec=RunSpec(mode=self.mode, start_time=self.start_time, end_time=self.end_time),
             engine_spec=EngineSpec(
                 engine_id=self.engine_id,
                 runtime_config=EngineRuntimeConfig.from_app_config(self.cfg),
@@ -294,8 +229,7 @@ class BacktestOrchestrator:
         )
 
     def _evaluate_topn_segments(
-        self,
-        pipeline: SignalPipelineResult,
+        self, pipeline: SignalPipelineResult
     ) -> tuple[pd.DataFrame | None, pd.DataFrame | None]:
         from backtest.evaluation.topn_signal_segments import evaluate_topn_signal_trade_segments
 
@@ -339,16 +273,11 @@ class BacktestOrchestrator:
             return
         descriptor = self.ctx.strategy_descriptor
         if descriptor is None:
-            raise DataValidationError(
-                "strategy output requires the loaded strategy descriptor"
-            )
+            raise DataValidationError("strategy output requires the loaded strategy descriptor")
         from strategies.spec import write_complete_strategy_spec
 
         Path(self.cfg.paths.signal_data).mkdir(parents=True, exist_ok=True)
-        write_complete_strategy_spec(
-            Path(self.cfg.paths.signal_data) / "strategy_spec.json",
-            descriptor.contract,
-        )
+        write_complete_strategy_spec(Path(self.cfg.paths.signal_data) / "strategy_spec.json", descriptor.contract)
 
     def _print_backtest_summary_stats(self, items: list[object]) -> None:
         rows = [item for item in items if isinstance(item, dict)]

@@ -1,4 +1,5 @@
 """Project slot and legacy processed frames into daily holdings."""
+
 from __future__ import annotations
 
 from typing import Any
@@ -28,9 +29,7 @@ from web.holdings.common import (
 )
 
 
-def build_cost_snapshots(
-    artifacts: RunResult,
-) -> dict[str, dict[tuple[str, str], dict[str, Any]]]:
+def build_cost_snapshots(artifacts: RunResult) -> dict[str, dict[tuple[str, str], dict[str, Any]]]:
     out: dict[str, dict[tuple[str, str], dict[str, Any]]] = {}
     for slot_name, df in _sorted_return_frames(artifacts):
         if (
@@ -43,11 +42,7 @@ def build_cost_snapshots(
         slot_label = _slot_label(slot_name)
         work = df.copy()
         work["trade_date"] = pd.to_datetime(work["trade_date"], errors="coerce")
-        work = (
-            work.dropna(subset=["trade_date"])
-            .sort_values("trade_date", kind="mergesort")
-            .reset_index(drop=True)
-        )
+        work = work.dropna(subset=["trade_date"]).sort_values("trade_date", kind="mergesort").reset_index(drop=True)
         if work.empty:
             continue
         current_code = ""
@@ -85,14 +80,10 @@ def _terminal_rows(df: pd.DataFrame) -> pd.DataFrame:
     work["_row_seq"] = pd.Series(range(len(work)), index=work.index, dtype="int64")
     work = work.sort_values(["trade_date", "_row_seq"], kind="mergesort")
     terminal = work.groupby("trade_date", sort=False, group_keys=False).tail(1).copy()
-    return terminal.sort_values(["trade_date", "_row_seq"], kind="mergesort").drop(
-        columns=["_row_seq"]
-    )
+    return terminal.sort_values(["trade_date", "_row_seq"], kind="mergesort").drop(columns=["_row_seq"])
 
 
-def _collect_account_metrics_by_date(
-    artifacts: RunResult,
-) -> dict[str, dict[str, Any]]:
+def _collect_account_metrics_by_date(artifacts: RunResult) -> dict[str, dict[str, Any]]:
     by_date: dict[str, dict[str, Any]] = {}
     for _, df in _sorted_return_frames(artifacts):
         if not isinstance(df, pd.DataFrame) or df.empty or "trade_date" not in df.columns:
@@ -116,10 +107,7 @@ def _collect_account_metrics_by_date(
                 },
             )
             asset = _clean_float(row.get("equity"))
-            effective_ratio = row.get(
-                "effective_position_ratio",
-                row.get("utilization_rate"),
-            )
+            effective_ratio = row.get("effective_position_ratio", row.get("utilization_rate"))
             position_value = normalize_holding_value(
                 position_value_abs=row.get("position_value_abs"),
                 equity=row.get("equity"),
@@ -180,17 +168,10 @@ def build_daily_summary(
     merged_df = net_value_frame(artifacts)
     merged_metrics: dict[str, dict[str, Any]] = {}
     ordered_dates: list[str] = []
-    if (
-        isinstance(merged_df, pd.DataFrame)
-        and not merged_df.empty
-        and "trade_date" in merged_df.columns
-    ):
+    if isinstance(merged_df, pd.DataFrame) and not merged_df.empty and "trade_date" in merged_df.columns:
         work = merged_df.copy()
         work["trade_date"] = pd.to_datetime(work["trade_date"], errors="coerce")
-        work = work.dropna(subset=["trade_date"]).sort_values(
-            "trade_date",
-            kind="mergesort",
-        )
+        work = work.dropna(subset=["trade_date"]).sort_values("trade_date", kind="mergesort")
         for _, row in work.iterrows():
             date_key = normalize_trade_date_key(row.get("trade_date"))
             if not date_key:
@@ -231,9 +212,7 @@ def build_daily_summary(
         if asset is None and slot_metrics.get("has_asset"):
             asset = round(float(slot_metrics["asset"]), 2)
         cash = (
-            round(float(asset) - float(position_value), 2)
-            if asset is not None and position_value is not None
-            else None
+            round(float(asset) - float(position_value), 2) if asset is not None and position_value is not None else None
         )
         if cash is None and slot_metrics.get("has_cash"):
             cash = round(float(slot_metrics["cash"]), 2)
@@ -248,11 +227,7 @@ def build_daily_summary(
 
         if asset is not None:
             daily_pnl = 0.0 if prev_asset is None else float(asset) - float(prev_asset)
-            cum_pnl = (
-                float(asset) - float(initial_asset)
-                if initial_asset is not None
-                else None
-            )
+            cum_pnl = float(asset) - float(initial_asset) if initial_asset is not None else None
             prev_asset = float(asset)
         else:
             daily_pnl = None
@@ -260,8 +235,7 @@ def build_daily_summary(
 
         realized_pnl = (
             _clean_float(realized_cum_by_date.get(date_key))
-            if isinstance(realized_cum_by_date, dict)
-            and date_key in realized_cum_by_date
+            if isinstance(realized_cum_by_date, dict) and date_key in realized_cum_by_date
             else (
                 round(float(cum_pnl) - float(unrealized_pnl), 2)
                 if cum_pnl is not None and unrealized_pnl is not None
@@ -276,11 +250,7 @@ def build_daily_summary(
                 daily_return = float(asset) / prev_for_return - 1.0
 
         summary_by_date[date_key] = build_daily_summary_row(
-            net_value=(
-                net_value
-                if net_value is not None
-                else average_holding_net_value(rows)
-            ),
+            net_value=(net_value if net_value is not None else average_holding_net_value(rows)),
             asset=asset,
             cash=cash,
             position_value=position_value,
@@ -295,9 +265,7 @@ def build_daily_summary(
 
 
 def build_daily_holdings(
-    artifacts: RunResult,
-    *,
-    initial_asset_hint: Any = None,
+    artifacts: RunResult, *, initial_asset_hint: Any = None
 ) -> dict[str, list[dict[str, Any]]] | None:
     optional_columns = (
         "stock_name",
@@ -363,32 +331,18 @@ def build_daily_holdings(
 
     raw_ratio = pd.to_numeric(all_df["utilization_rate_raw"], errors="coerce")
     effective_ratio_source = all_df["effective_position_ratio"].where(
-        all_df["effective_position_ratio"].notna(),
-        all_df["utilization_rate"],
+        all_df["effective_position_ratio"].notna(), all_df["utilization_rate"]
     )
     if "position" in all_df.columns:
-        effective_ratio_source = effective_ratio_source.where(
-            effective_ratio_source.notna(),
-            all_df["position"],
-        )
+        effective_ratio_source = effective_ratio_source.where(effective_ratio_source.notna(), all_df["position"])
     effective_ratio = pd.to_numeric(effective_ratio_source, errors="coerce")
     share_series = pd.to_numeric(all_df["shares"], errors="coerce")
-    scaled_mask = (
-        raw_ratio.notna()
-        & effective_ratio.notna()
-        & ((raw_ratio - effective_ratio).abs() > 1e-9)
-    )
-    slot_initial_asset = _resolve_slot_initial_asset_hint(
-        initial_asset_hint,
-        len(frames),
-    )
+    scaled_mask = raw_ratio.notna() & effective_ratio.notna() & ((raw_ratio - effective_ratio).abs() > 1e-9)
+    slot_initial_asset = _resolve_slot_initial_asset_hint(initial_asset_hint, len(frames))
     resolved_equity = pd.to_numeric(all_df["equity"], errors="coerce")
     if slot_initial_asset is not None:
         net_value_series = pd.to_numeric(all_df["net_value"], errors="coerce")
-        resolved_equity = resolved_equity.where(
-            resolved_equity.notna(),
-            net_value_series * float(slot_initial_asset),
-        )
+        resolved_equity = resolved_equity.where(resolved_equity.notna(), net_value_series * float(slot_initial_asset))
     all_df["original_shares"] = share_series
     all_df["shares_scaled"] = scaled_mask
     all_df["shares"] = share_series.where(~scaled_mask)
@@ -405,9 +359,7 @@ def build_daily_holdings(
         axis=1,
     )
 
-    all_df = all_df.sort_values(["trade_date", "slot"], kind="mergesort").reset_index(
-        drop=True
-    )
+    all_df = all_df.sort_values(["trade_date", "slot"], kind="mergesort").reset_index(drop=True)
     all_df["trade_date"] = all_df["trade_date"].dt.strftime("%Y-%m-%d")
 
     by_date: dict[str, list[dict[str, Any]]] = {}
@@ -434,8 +386,4 @@ def build_daily_holdings(
     return by_date or None
 
 
-__all__ = [
-    "build_cost_snapshots",
-    "build_daily_holdings",
-    "build_daily_summary",
-]
+__all__ = ["build_cost_snapshots", "build_daily_holdings", "build_daily_summary"]

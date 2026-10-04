@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import builtins
-from dataclasses import replace
 import os
-from pathlib import Path
 import subprocess
+from dataclasses import replace
+from pathlib import Path
 from unittest.mock import patch
 
 from config import get_config
@@ -17,19 +17,11 @@ def test_git_snapshot_counts_each_porcelain_status_kind(tmp_path: Path) -> None:
         ("rev-parse", "--abbrev-ref", "HEAD"): "main",
         ("describe", "--tags", "--always", "--dirty"): "abc123-dirty",
         ("status", "--porcelain"): "\n".join(
-            (
-                " M unstaged.py",
-                "?? untracked.py",
-                "M  staged.py",
-                "MM staged-and-unstaged.py",
-            )
+            (" M unstaged.py", "?? untracked.py", "M  staged.py", "MM staged-and-unstaged.py")
         ),
     }
 
-    with patch(
-        "core.run_metadata._run_git",
-        side_effect=lambda repo_root, args: responses[tuple(args)],
-    ):
+    with patch("core.run_metadata._run_git", side_effect=lambda repo_root, args: responses[tuple(args)]):
         snapshot = _git_snapshot(tmp_path)
 
     assert snapshot == {
@@ -43,10 +35,7 @@ def test_git_snapshot_counts_each_porcelain_status_kind(tmp_path: Path) -> None:
 
 def test_run_git_preserves_porcelain_leading_space(tmp_path: Path) -> None:
     completed = subprocess.CompletedProcess(
-        args=["git", "status", "--porcelain"],
-        returncode=0,
-        stdout=" M unstaged.py\r\n",
-        stderr="",
+        args=["git", "status", "--porcelain"], returncode=0, stdout=" M unstaged.py\r\n", stderr=""
     )
 
     with patch("core.run_metadata.subprocess.run", return_value=completed):
@@ -57,29 +46,15 @@ def test_run_git_preserves_porcelain_leading_space(tmp_path: Path) -> None:
 
 def test_git_snapshot_fails_closed_when_status_command_fails(tmp_path: Path) -> None:
     completed_calls = (
+        subprocess.CompletedProcess(args=["git", "rev-parse", "HEAD"], returncode=0, stdout="abc123\n", stderr=""),
         subprocess.CompletedProcess(
-            args=["git", "rev-parse", "HEAD"],
-            returncode=0,
-            stdout="abc123\n",
-            stderr="",
+            args=["git", "rev-parse", "--abbrev-ref", "HEAD"], returncode=0, stdout="main\n", stderr=""
         ),
         subprocess.CompletedProcess(
-            args=["git", "rev-parse", "--abbrev-ref", "HEAD"],
-            returncode=0,
-            stdout="main\n",
-            stderr="",
+            args=["git", "describe", "--tags", "--always", "--dirty"], returncode=0, stdout="abc123\n", stderr=""
         ),
         subprocess.CompletedProcess(
-            args=["git", "describe", "--tags", "--always", "--dirty"],
-            returncode=0,
-            stdout="abc123\n",
-            stderr="",
-        ),
-        subprocess.CompletedProcess(
-            args=["git", "status", "--porcelain"],
-            returncode=128,
-            stdout="",
-            stderr="fatal: status unavailable\n",
+            args=["git", "status", "--porcelain"], returncode=128, stdout="", stderr="fatal: status unavailable\n"
         ),
     )
 
@@ -215,11 +190,7 @@ def test_build_run_metadata_collects_data_manifest_when_explicitly_enabled():
     cfg = get_config(reload=True)
     fake_manifest = {"source": "local", "prices_dir": {"file_count": 1}}
 
-    with patch.dict(
-        os.environ,
-        {"LOCAL_DATA_DIR": "/tmp/example", "RUN_META_DATA_MANIFEST": "1"},
-        clear=False,
-    ):
+    with patch.dict(os.environ, {"LOCAL_DATA_DIR": "/tmp/example", "RUN_META_DATA_MANIFEST": "1"}, clear=False):
         with patch("core.run_metadata._build_data_manifest", return_value=fake_manifest) as manifest_mock:
             meta = build_run_metadata(
                 cfg,
@@ -234,10 +205,7 @@ def test_build_run_metadata_collects_data_manifest_when_explicitly_enabled():
     manifest_mock.assert_called_once()
 
 
-def test_data_manifest_collection_does_not_write_into_input_directory_by_default(
-    monkeypatch,
-    tmp_path: Path,
-) -> None:
+def test_data_manifest_collection_does_not_write_into_input_directory_by_default(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setenv("LOCAL_DATA_DIR", str(tmp_path))
     monkeypatch.delenv("DATA_MANIFEST_WRITE", raising=False)
 
@@ -252,14 +220,7 @@ def test_data_manifest_collection_does_not_write_into_input_directory_by_default
 def test_build_run_metadata_includes_price_l2_cache_manifest_when_enabled(tmp_path):
     cfg = get_config(reload=True)
 
-    with patch.dict(
-        os.environ,
-        {
-            "PRICE_L2_CACHE": "1",
-            "PRICE_L2_CACHE_DIR": str(tmp_path / "l2"),
-        },
-        clear=False,
-    ):
+    with patch.dict(os.environ, {"PRICE_L2_CACHE": "1", "PRICE_L2_CACHE_DIR": str(tmp_path / "l2")}, clear=False):
         meta = build_run_metadata(
             cfg,
             run_id="test_run",
@@ -277,9 +238,7 @@ def test_build_run_metadata_includes_price_l2_cache_manifest_when_enabled(tmp_pa
 def test_build_run_metadata_masks_sensitive_nested_config_values():
     cfg = get_config(reload=True)
     cfg = replace(
-        cfg,
-        mysql=replace(cfg.mysql, password="SECRET_DB_PW"),
-        tushare=replace(cfg.tushare, token="SECRET_TS_TOKEN"),
+        cfg, mysql=replace(cfg.mysql, password="SECRET_DB_PW"), tushare=replace(cfg.tushare, token="SECRET_TS_TOKEN")
     )
 
     meta = build_run_metadata(

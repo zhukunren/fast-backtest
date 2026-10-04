@@ -1,4 +1,5 @@
 """Universe and industry helpers for panel batch execution."""
+
 from __future__ import annotations
 
 import time
@@ -12,11 +13,7 @@ from core import resolve_worker_count
 from core.caching.price_frame import normalize_price_cache_code
 from core.exceptions import ConfigurationError, DataValidationError
 from core.logging import log_info, log_warn
-from core.universe import (
-    UniverseResolution,
-    build_config_universe_spec,
-    build_runtime_symbols_universe_spec,
-)
+from core.universe import UniverseResolution, build_config_universe_spec, build_runtime_symbols_universe_spec
 from data import get_all_stocks
 from trading.market_rules import is_st_name
 
@@ -44,15 +41,11 @@ def _should_attach_industry_to_signals(cfg) -> bool:
         return False
     if not bool(getattr(portfolio_cfg, "enable_group_diversify", False)):
         return False
-    group_by = str(
-        getattr(portfolio_cfg, "diversify_group_by", "none") or ""
-    ).strip().lower()
+    group_by = str(getattr(portfolio_cfg, "diversify_group_by", "none") or "").strip().lower()
     return group_by == "industry"
 
 
-def _normalize_stock_industry_frame(
-    universe_df: pd.DataFrame,
-) -> pd.DataFrame | None:
+def _normalize_stock_industry_frame(universe_df: pd.DataFrame) -> pd.DataFrame | None:
     if universe_df is None or universe_df.empty:
         return None
     if "stock_code" not in universe_df.columns or "industry" not in universe_df.columns:
@@ -65,9 +58,7 @@ def _normalize_stock_industry_frame(
 
 
 def _build_stock_industry_map_from_df(
-    universe_df: pd.DataFrame,
-    *,
-    stock_code_list: list[str] | None = None,
+    universe_df: pd.DataFrame, *, stock_code_list: list[str] | None = None
 ) -> dict[str, object]:
     work_df = _normalize_stock_industry_frame(universe_df)
     if work_df is None:
@@ -81,35 +72,20 @@ def _build_stock_industry_map_from_df(
     work_df = work_df.drop_duplicates(subset=["stock_code"], keep="first")
     return {
         stock_code: industry
-        for stock_code, industry in work_df[["stock_code", "industry"]].itertuples(
-            index=False,
-            name=None,
-        )
+        for stock_code, industry in work_df[["stock_code", "industry"]].itertuples(index=False, name=None)
     }
 
 
 def _load_stock_industry_map(
-    *,
-    cfg,
-    stock_code_list: list[str],
-    universe_df: pd.DataFrame | None = None,
+    *, cfg, stock_code_list: list[str], universe_df: pd.DataFrame | None = None
 ) -> dict[str, object]:
     if not stock_code_list:
         return {}
     source = get_all_stocks(cfg=cfg) if universe_df is None else universe_df
-    return _build_stock_industry_map_from_df(
-        source,
-        stock_code_list=stock_code_list,
-    )
+    return _build_stock_industry_map_from_df(source, stock_code_list=stock_code_list)
 
 
-def _record_stage(
-    timings: dict[str, float],
-    *,
-    enabled: bool,
-    name: str,
-    started: float,
-) -> None:
+def _record_stage(timings: dict[str, float], *, enabled: bool, name: str, started: float) -> None:
     if enabled:
         timings[name] = timings.get(name, 0.0) + (time.perf_counter() - started)
 
@@ -134,27 +110,23 @@ def load_and_seal_panel(
 
     preload_started = time.perf_counter()
     panel_frame = read_price_panel(
-        requested_codes,
-        start_date=start_read,
-        end_date=end_read,
-        columns=getattr(spec, "price_columns", None),
-        cfg=cfg,
+        requested_codes, start_date=start_read, end_date=end_read, columns=getattr(spec, "price_columns", None), cfg=cfg
     )
     _record_stage(timings, enabled=profile_timing, name="panel_load", started=preload_started)
     if panel_frame is None or panel_frame.empty:
         raise DataValidationError(f"panel.source={source} 未读取到任何行情")
     if pit_snapshot is not None:
         panel_frame = pit_snapshot.universe_provider().annotate_panel(
-            panel_frame,
-            stock_codes=requested_codes,
-            exclude_st=bool(cfg.backtest.exclude_st),
+            panel_frame, stock_codes=requested_codes, exclude_st=bool(cfg.backtest.exclude_st)
         )
     elif "stock_name" not in panel_frame.columns:
         names_frame = get_all_stocks(cfg=cfg) if universe_df is None else universe_df
         if "stock_name" in names_frame.columns:
-            names = names_frame.assign(
-                stock_code=names_frame["stock_code"].map(_normalize_stock_code_key)
-            ).drop_duplicates("stock_code").set_index("stock_code")["stock_name"]
+            names = (
+                names_frame.assign(stock_code=names_frame["stock_code"].map(_normalize_stock_code_key))
+                .drop_duplicates("stock_code")
+                .set_index("stock_code")["stock_name"]
+            )
             panel_frame["stock_name"] = panel_frame["stock_code"].map(names)
     advanced = descriptor.advanced
     if advanced.auxiliary_data or advanced.reference_series:
@@ -163,17 +135,8 @@ def load_and_seal_panel(
         if pit_snapshot is not None:
             strategy_data_inputs = pit_snapshot.strategy_data_inputs(advanced)
         started = time.perf_counter()
-        panel_frame = apply_declared_data_inputs(
-            panel_frame,
-            advanced,
-            strategy_data_inputs,
-        )
-        _record_stage(
-            timings,
-            enabled=profile_timing,
-            name="panel_align_declared_inputs",
-            started=started,
-        )
+        panel_frame = apply_declared_data_inputs(panel_frame, advanced, strategy_data_inputs)
+        _record_stage(timings, enabled=profile_timing, name="panel_align_declared_inputs", started=started)
     if pit_snapshot is not None and _should_attach_industry_to_signals(cfg):
         panel_frame = pit_snapshot.industry_provider().join_panel(panel_frame)
     elif stock_industry_map is not None and "industry" not in panel_frame.columns:
@@ -191,11 +154,7 @@ def load_and_seal_panel(
             f"missing={len(missing_codes)} sample={', '.join(missing_codes[:5])}"
         )
     if stock_industry_map is not None:
-        stock_industry_map = {
-            code: stock_industry_map[code]
-            for code in panel_codes
-            if code in stock_industry_map
-        }
+        stock_industry_map = {code: stock_industry_map[code] for code in panel_codes if code in stock_industry_map}
     return panel, panel_frame, stock_industry_map
 
 
@@ -220,9 +179,7 @@ def execute_panel_plan(
     try:
         requested_threads = resolve_worker_count(-1 if auto_mode else int(kernel_threads), default=1)
     except (TypeError, ValueError):
-        raise ConfigurationError(
-            "performance.kernel_threads must be an integer, -1, or auto"
-        ) from None
+        raise ConfigurationError("performance.kernel_threads must be an integer, -1, or auto") from None
     effective_threads = requested_threads
     if effective_threads <= 1:
         result = DecisionProgramExecutor(
@@ -242,10 +199,7 @@ def execute_panel_plan(
         _reserve_parallel_execution_plan,
         _resolve_parallel_execution_plan,
     )
-    from .engine_batch_parallel_support import (
-        _check_partition_safety,
-        _execute_stock_feature_partitions,
-    )
+    from .engine_batch_parallel_support import _check_partition_safety, _execute_stock_feature_partitions
 
     stock_count = len(panel.index.stock_codes)
     date_count = len(panel.index.date_offsets) - 1
@@ -258,10 +212,7 @@ def execute_panel_plan(
         shared_plan = getattr(plan, "shared_plan", None)
         feature_plan = getattr(shared_plan, "feature_plan", None)
     feature_nodes = tuple(getattr(feature_plan, "nodes", ()))
-    scratch_bytes_per_row = sum(
-        max(0, int(getattr(node, "scratch_bytes_per_row", 0)))
-        for node in feature_nodes
-    )
+    scratch_bytes_per_row = sum(max(0, int(getattr(node, "scratch_bytes_per_row", 0))) for node in feature_nodes)
     schedule = _resolve_parallel_execution_plan(
         requested_threads,
         panel_row_count=panel.row_count,
@@ -270,9 +221,7 @@ def execute_panel_plan(
         auto_mode=auto_mode,
         max_partitions=max_partitions,
         scratch_bytes_per_row=scratch_bytes_per_row,
-        threshold=int(
-            getattr(cfg.performance, "parallel_partition_threshold", _LARGE_PANEL_ROW_THRESHOLD)
-        ),
+        threshold=int(getattr(cfg.performance, "parallel_partition_threshold", _LARGE_PANEL_ROW_THRESHOLD)),
         runtime_resources=runtime_resources,
     )
     effective_threads = schedule.actual_workers
@@ -303,27 +252,23 @@ def execute_panel_plan(
         and bool(getattr(signal_kernel, "deterministic", False))
         and bool(getattr(signal_kernel, "parallel_safe", False))
     )
-    threshold = int(
-        getattr(cfg.performance, "parallel_partition_threshold", _LARGE_PANEL_ROW_THRESHOLD)
-    )
+    threshold = int(getattr(cfg.performance, "parallel_partition_threshold", _LARGE_PANEL_ROW_THRESHOLD))
     stock_partition_safe, partition_reason = _check_partition_safety(descriptor, spec)
     stock_partition_candidate = bool(
-        effective_threads > 1
-        and panel.row_count >= threshold
-        and stock_count > 1
-        and stock_partition_safe
+        effective_threads > 1 and panel.row_count >= threshold and stock_count > 1 and stock_partition_safe
+    )
+    shared_feature_parallel = bool(
+        panel.row_count >= threshold
+        and max(stock_count, date_count) > 1
+        and bool(getattr(feature_plan, "partition_parallel_safe", False))
     )
     stage_parallel_candidate = bool(
         effective_threads > 1
         and panel.row_count >= threshold
         and date_count > 1
-        and bool(
-            getattr(spec, "use_market_features", False)
-            or cross_section_transforms
-            or signal_kernel_parallel
-        )
+        and bool(getattr(spec, "use_market_features", False) or cross_section_transforms or signal_kernel_parallel)
     )
-    if not (stock_partition_candidate or stage_parallel_candidate):
+    if not (stock_partition_candidate or stage_parallel_candidate or shared_feature_parallel):
         if requested_threads != 1 and memory_reason:
             log_info(f"共享 panel 计算保持串行: {memory_reason}")
         elif requested_threads != 1 and partition_reason:
@@ -348,19 +293,17 @@ def execute_panel_plan(
         timings["panel_parallel_cpu_tokens"] = float(schedule.cpu_tokens)
         timings["panel_parallel_scratch_bytes"] = float(schedule.scratch_bytes)
     log_info(
-        "shared panel signal stages enabled by unified budget scheduler "
+        "shared panel feature/signal stages enabled by unified budget scheduler "
         f"(requested_kernel_threads={schedule.requested_workers}, workers={worker_count}, "
         f"cpu_tokens={schedule.cpu_tokens}, scratch_bytes={schedule.scratch_bytes}, "
         f"cross_section_parallel={stage_parallel_candidate}"
+        + f", shared_feature_parallel={shared_feature_parallel}"
         + (f", limited_reason={schedule.reason}" if schedule.reason else "")
         + ")"
     )
     from concurrent.futures import ThreadPoolExecutor
 
-    with ThreadPoolExecutor(
-        max_workers=worker_count,
-        thread_name_prefix="panel-signal",
-    ) as executor:
+    with ThreadPoolExecutor(max_workers=worker_count, thread_name_prefix="panel-signal") as executor:
         parallel_started = time.perf_counter()
         executor_kwargs = {
             "descriptor": descriptor,
@@ -368,13 +311,13 @@ def execute_panel_plan(
             "spec": spec,
             "profile_timing": profile_timing,
             "timings": timings,
-            "parallel_executor": executor if stage_parallel_candidate else None,
-            "parallel_workers": worker_count if stage_parallel_candidate else 1,
+            "parallel_executor": executor if stage_parallel_candidate or shared_feature_parallel else None,
+            "parallel_workers": worker_count if stage_parallel_candidate or shared_feature_parallel else 1,
             "parallel_signal_stages": stage_parallel_candidate,
             "execution_cache": execution_cache,
             "node_cache_identity": node_cache_identity,
         }
-        if stock_partition_candidate:
+        if stock_partition_candidate and not shared_feature_parallel:
             feature_store = _execute_stock_feature_partitions(
                 panel=panel,
                 descriptor=descriptor,
@@ -383,24 +326,11 @@ def execute_panel_plan(
                 worker_count=worker_count,
                 executor=executor,
             )
-            _record_stage(
-                timings,
-                enabled=profile_timing,
-                name="batch_panel_build_features",
-                started=parallel_started,
-            )
-            result = DecisionProgramExecutor(**executor_kwargs).execute_signal_stage(
-                panel,
-                feature_store,
-            )
+            _record_stage(timings, enabled=profile_timing, name="batch_panel_build_features", started=parallel_started)
+            result = DecisionProgramExecutor(**executor_kwargs).execute_signal_stage(panel, feature_store)
         else:
             result = DecisionProgramExecutor(**executor_kwargs).execute(panel)
-        _record_stage(
-            timings,
-            enabled=profile_timing,
-            name="batch_panel_parallel_execution",
-            started=parallel_started,
-        )
+        _record_stage(timings, enabled=profile_timing, name="batch_panel_parallel_execution", started=parallel_started)
     column_store, buy_raw, sell_raw = result.column_store, result.buy_raw, result.sell_raw
     return column_store, buy_raw, sell_raw, result.feature_names
 
@@ -435,26 +365,16 @@ def resolve_backtest_stock_codes(*, cfg) -> list[str]:
 
 
 def resolve_backtest_universe(
-    *,
-    cfg,
-    stock_code_list: Iterable[object] | None = None,
-    strategy_spec: object | None = None,
+    *, cfg, stock_code_list: Iterable[object] | None = None, strategy_spec: object | None = None
 ) -> UniverseResolution:
     if stock_code_list is not None:
         raw_codes = list(stock_code_list)
         normalized_codes = tuple(_normalized_nonempty_stock_codes(raw_codes))
         return UniverseResolution(
-            spec=build_runtime_symbols_universe_spec(
-                symbols=normalized_codes,
-                cfg=cfg,
-                strategy_spec=strategy_spec,
-            ),
+            spec=build_runtime_symbols_universe_spec(symbols=normalized_codes, cfg=cfg, strategy_spec=strategy_spec),
             stock_code_list=normalized_codes,
             source="runtime.stock_code_list",
-            metadata={
-                "input_count": len(raw_codes),
-                "resolved_count": len(normalized_codes),
-            },
+            metadata={"input_count": len(raw_codes), "resolved_count": len(normalized_codes)},
         )
 
     universe_df = build_backtest_universe_df(cfg=cfg)
@@ -463,10 +383,7 @@ def resolve_backtest_universe(
         spec=build_config_universe_spec(cfg=cfg, strategy_spec=strategy_spec),
         stock_code_list=stock_codes,
         source="config.backtest",
-        metadata={
-            "stock_basic_rows_after_filters": int(len(universe_df)),
-            "resolved_count": len(stock_codes),
-        },
+        metadata={"stock_basic_rows_after_filters": int(len(universe_df)), "resolved_count": len(stock_codes)},
     )
 
 

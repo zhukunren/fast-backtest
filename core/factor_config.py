@@ -1,17 +1,16 @@
 """Shared factor configuration read contract; evaluation stays with its owner."""
+
 from __future__ import annotations
 
 import configparser
 import json
 import math
+import re
 from dataclasses import dataclass, field, fields
 from pathlib import Path
-import re
 from typing import Any, Mapping
 
 from core.research_identity import stable_hash
-
-
 
 FACTOR_CONFIG_SCHEMA_VERSION = "factor-config-v1"
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,79}$")
@@ -19,9 +18,7 @@ _UNIVERSE_MODES = frozenset({"static_snapshot"})
 _OBSERVATION_TIMES = frozenset({"open", "close", "before_close", "after_close"})
 _DECISION_TIMES = frozenset({"same_open", "same_close", "next_open", "next_close"})
 _LABEL_PRICES = frozenset({"open", "high", "low", "close", "adj_open", "adj_high", "adj_low", "adj_close"})
-_THRESHOLD_KEYS = frozenset(
-    {"min_mean_rank_ic", "min_rank_ic_ir", "min_coverage", "min_mean_long_short"}
-)
+_THRESHOLD_KEYS = frozenset({"min_mean_rank_ic", "min_rank_ic_ir", "min_coverage", "min_mean_long_short"})
 _DEFAULT_UNIVERSE_LABEL = "静态股票快照"
 
 
@@ -67,8 +64,15 @@ def _at_least_int(value: Any, *, field_name: str, minimum: int, default: int, er
     return result
 
 
-def _choice(value: Any, *, field_name: str, choices: set[str] | frozenset[str],
-            default: str = "", lowercase: bool = False, error: str = "") -> str:
+def _choice(
+    value: Any,
+    *,
+    field_name: str,
+    choices: set[str] | frozenset[str],
+    default: str = "",
+    lowercase: bool = False,
+    error: str = "",
+) -> str:
     selected = _text(value, field_name=field_name) or default
     if lowercase:
         selected = selected.casefold()
@@ -106,8 +110,7 @@ def _normal_date(value: Any, *, field_name: str) -> str:
 def _freeze(value: Any) -> Any:
     if isinstance(value, Mapping):
         return {
-            str(key): _freeze(item)
-            for key, item in sorted(value.items(), key=lambda item: str(item[0]).casefold())
+            str(key): _freeze(item) for key, item in sorted(value.items(), key=lambda item: str(item[0]).casefold())
         }
     if isinstance(value, (list, tuple)):
         return tuple(_freeze(item) for item in value)
@@ -226,14 +229,17 @@ class FactorConfigData:
         if "/" in source_file or not source_file.casefold().endswith(".py"):
             raise FactorConfigError("factor.source_file must be one local Python basename")
         object.__setattr__(self, "source_file", source_file)
-        universe_mode = _choice(self.universe_mode, field_name="universe_mode", choices=_UNIVERSE_MODES,
-                                lowercase=True, error="universe_mode must be static_snapshot")
+        universe_mode = _choice(
+            self.universe_mode,
+            field_name="universe_mode",
+            choices=_UNIVERSE_MODES,
+            lowercase=True,
+            error="universe_mode must be static_snapshot",
+        )
         object.__setattr__(self, "universe_mode", universe_mode)
         object.__setattr__(self, "universe_prefixes", _csv(self.universe_prefixes, field_name="universe_prefixes"))
         object.__setattr__(
-            self,
-            "universe_label",
-            _text(self.universe_label, field_name="universe_label") or _DEFAULT_UNIVERSE_LABEL,
+            self, "universe_label", _text(self.universe_label, field_name="universe_label") or _DEFAULT_UNIVERSE_LABEL
         )
         start_date = _normal_date(self.start_date, field_name="start_date")
         end_date = _normal_date(self.end_date, field_name="end_date")
@@ -241,8 +247,13 @@ class FactorConfigData:
             raise FactorConfigError("start_date must not be after end_date")
         object.__setattr__(self, "start_date", start_date)
         object.__setattr__(self, "end_date", end_date)
-        read_lookback = _at_least_int(self.read_lookback, field_name="read_lookback", minimum=0,
-                                    default=0, error="read_lookback must be non-negative")
+        read_lookback = _at_least_int(
+            self.read_lookback,
+            field_name="read_lookback",
+            minimum=0,
+            default=0,
+            error="read_lookback must be non-negative",
+        )
         object.__setattr__(self, "read_lookback", read_lookback)
         horizons = _csv(self.horizons, field_name="horizons")
         try:
@@ -252,8 +263,13 @@ class FactorConfigData:
         if not normalized_horizons or any(item <= 0 for item in normalized_horizons):
             raise FactorConfigError("horizons must contain positive integers")
         object.__setattr__(self, "horizons", normalized_horizons)
-        label_tail = _at_least_int(self.label_tail, field_name="label_tail", minimum=max(normalized_horizons),
-                                 default=max(normalized_horizons), error="label_tail must be at least the maximum horizon")
+        label_tail = _at_least_int(
+            self.label_tail,
+            field_name="label_tail",
+            minimum=max(normalized_horizons),
+            default=max(normalized_horizons),
+            error="label_tail must be at least the maximum horizon",
+        )
         object.__setattr__(self, "label_tail", label_tail)
         for field_name, choices in (
             ("observation_time", _OBSERVATION_TIMES),
@@ -262,10 +278,16 @@ class FactorConfigData:
         ):
             value = _choice(getattr(self, field_name), field_name=field_name, choices=choices, lowercase=True)
             object.__setattr__(self, field_name, value)
-        quantiles = _at_least_int(self.quantiles, field_name="quantiles", minimum=2,
-                                 default=5, error="quantiles must be at least 2")
-        minimum_breadth = _at_least_int(self.minimum_breadth, field_name="minimum_breadth", minimum=2,
-                                      default=2, error="minimum_breadth must be at least 2")
+        quantiles = _at_least_int(
+            self.quantiles, field_name="quantiles", minimum=2, default=5, error="quantiles must be at least 2"
+        )
+        minimum_breadth = _at_least_int(
+            self.minimum_breadth,
+            field_name="minimum_breadth",
+            minimum=2,
+            default=2,
+            error="minimum_breadth must be at least 2",
+        )
         object.__setattr__(self, "quantiles", quantiles)
         object.__setattr__(self, "minimum_breadth", minimum_breadth)
         direction = _parse_int(self.direction, field_name="direction", default=1)
@@ -279,19 +301,41 @@ class FactorConfigData:
         if rank_deficiency not in {"nan", "zero", "allow"}:
             raise FactorConfigError("neutralization.rank_deficiency must be nan, zero, or allow")
         object.__setattr__(self, "neutralization", neutralization)
-        tie_policy = _choice(self.tie_policy, field_name="tie_policy", choices={"average_rank_stable_bucket"},
-                             default="average_rank_stable_bucket", lowercase=True,
-                             error=f"unsupported tie_policy: {_text(self.tie_policy, field_name='tie_policy').casefold()}")
+        tie_policy = _choice(
+            self.tie_policy,
+            field_name="tie_policy",
+            choices={"average_rank_stable_bucket"},
+            default="average_rank_stable_bucket",
+            lowercase=True,
+            error=f"unsupported tie_policy: {_text(self.tie_policy, field_name='tie_policy').casefold()}",
+        )
         object.__setattr__(self, "tie_policy", tie_policy)
-        object.__setattr__(self, "availability_fields", _csv(self.availability_fields, field_name="availability_fields"))
-        missing_policy = _choice(self.missing_value_policy, field_name="missing_value_policy", choices={"drop", "nan", "error"},
-                                 default="drop", error="missing_value_policy must be drop, nan, or error")
+        object.__setattr__(
+            self, "availability_fields", _csv(self.availability_fields, field_name="availability_fields")
+        )
+        missing_policy = _choice(
+            self.missing_value_policy,
+            field_name="missing_value_policy",
+            choices={"drop", "nan", "error"},
+            default="drop",
+            error="missing_value_policy must be drop, nan, or error",
+        )
         object.__setattr__(self, "missing_value_policy", missing_policy)
         object.__setattr__(self, "benchmark", _text(self.benchmark, field_name="benchmark"))
-        exact_policy = _choice(self.exact_horizon_policy, field_name="exact_horizon_policy", choices={"calendar_exact"},
-                               default="calendar_exact", error="exact_horizon_policy must be calendar_exact")
-        missing_horizon_policy = _choice(self.missing_horizon_policy, field_name="missing_horizon_policy", choices={"nan", "error"},
-                                         default="nan", error="missing_horizon_policy must be nan or error")
+        exact_policy = _choice(
+            self.exact_horizon_policy,
+            field_name="exact_horizon_policy",
+            choices={"calendar_exact"},
+            default="calendar_exact",
+            error="exact_horizon_policy must be calendar_exact",
+        )
+        missing_horizon_policy = _choice(
+            self.missing_horizon_policy,
+            field_name="missing_horizon_policy",
+            choices={"nan", "error"},
+            default="nan",
+            error="missing_horizon_policy must be nan or error",
+        )
         object.__setattr__(self, "exact_horizon_policy", exact_policy)
         object.__setattr__(self, "missing_horizon_policy", missing_horizon_policy)
         objective_horizon = _parse_int(self.objective_horizon, field_name="objective_horizon", default=None)
@@ -328,7 +372,6 @@ class FactorConfigData:
             **{item.name: plain_config_value(getattr(self, item.name)) for item in fields(FactorConfigData)},
         }
 
-
     def run_contract_fields(self) -> dict[str, Any]:
         return {
             "config_canonical_hash": self.config_canonical_hash,
@@ -341,10 +384,7 @@ class FactorConfigData:
             "label_price": self.label_price,
             "factor_direction": self.direction,
             "universe_prefixes": self.universe_prefixes,
-            "preprocessing": {
-                "operations": self.preprocessing,
-                "missing_value_policy": self.missing_value_policy,
-            },
+            "preprocessing": {"operations": self.preprocessing, "missing_value_policy": self.missing_value_policy},
             "neutralization": self.neutralization,
             "grouping": {
                 "universe_mode": self.universe_mode,
@@ -370,7 +410,6 @@ class FactorConfigData:
             "thresholds": self.qualification_thresholds,
             "comparison": self.qualification_comparison,
         }
-
 
     @classmethod
     def from_mapping(cls, payload: Mapping[str, Any]) -> "FactorConfigData":
@@ -400,25 +439,36 @@ _SECTION_ALLOWED: dict[str, frozenset[str]] = {
     "time": frozenset({"observation_time", "decision_time", "label_price"}),
     "evaluation": frozenset(
         {
-            "horizons", "quantiles", "minimum_breadth", "direction", "preprocessing", "neutralization",
-            "tie_policy", "availability_fields", "missing_value_policy", "benchmark", "exact_horizon_policy",
+            "horizons",
+            "quantiles",
+            "minimum_breadth",
+            "direction",
+            "preprocessing",
+            "neutralization",
+            "tie_policy",
+            "availability_fields",
+            "missing_value_policy",
+            "benchmark",
+            "exact_horizon_policy",
             "missing_horizon_policy",
         }
     ),
     "qualification": frozenset(
         {
-            "objective_horizon", "qualification_thresholds", "qualification_comparison",
-            "min_mean_rank_ic", "min_rank_ic_ir", "min_coverage", "min_mean_long_short",
+            "objective_horizon",
+            "qualification_thresholds",
+            "qualification_comparison",
+            "min_mean_rank_ic",
+            "min_rank_ic_ir",
+            "min_coverage",
+            "min_mean_long_short",
         }
     ),
 }
 
 
 def _parser_values(path: Path) -> dict[str, dict[str, str]]:
-    parser_kwargs = {
-        "interpolation": None,
-        "inline_comment_prefixes": ("#", ";"),
-    }
+    parser_kwargs = {"interpolation": None, "inline_comment_prefixes": ("#", ";")}
     parser = configparser.ConfigParser(**parser_kwargs, strict=True)
     duplicate_section_error: configparser.DuplicateSectionError | None = None
     try:
@@ -458,7 +508,9 @@ def _parser_values(path: Path) -> dict[str, dict[str, str]]:
     return values
 
 
-def load_factor_config(path: str | Path, *, expected_name: str | None = None, config_type: type[FactorConfigData] = FactorConfigData) -> FactorConfigData:
+def load_factor_config(
+    path: str | Path, *, expected_name: str | None = None, config_type: type[FactorConfigData] = FactorConfigData
+) -> FactorConfigData:
     """Load and validate one factor-owned config.ini."""
     resolved = Path(path).resolve()
     if not resolved.is_file():
@@ -485,4 +537,10 @@ def load_factor_config(path: str | Path, *, expected_name: str | None = None, co
     return config
 
 
-__all__ = ["FACTOR_CONFIG_SCHEMA_VERSION", "FactorConfigData", "FactorConfigError", "load_factor_config", "plain_config_value"]
+__all__ = [
+    "FACTOR_CONFIG_SCHEMA_VERSION",
+    "FactorConfigData",
+    "FactorConfigError",
+    "load_factor_config",
+    "plain_config_value",
+]

@@ -1,4 +1,5 @@
 """Strategy library source and cache health diagnostics."""
+
 from __future__ import annotations
 
 from typing import Any
@@ -73,11 +74,7 @@ def get_library_health() -> dict[str, Any]:
                 issues.append(source_issue)
 
         snapshot, generation_diag = _resolve_library_cache_context(directory.name)
-        diag = _diagnose_library_cache(
-            directory.name,
-            snapshot=snapshot,
-            generation_diag=generation_diag,
-        )
+        diag = _diagnose_library_cache(directory.name, snapshot=snapshot, generation_diag=generation_diag)
         cache_status = str(diag.get("cache_status") or "missing")
         cache_reason = str(diag.get("cache_reason") or "")
         if cache_status == "missing":
@@ -92,11 +89,7 @@ def get_library_health() -> dict[str, Any]:
                 ("trades.json", "missing_trades"),
                 ("daily_holdings.json", "missing_daily_holdings"),
             ):
-                artifact_path = (
-                    _snapshot_artifact_path(snapshot, filename)
-                    if snapshot is not None
-                    else None
-                )
+                artifact_path = _snapshot_artifact_path(snapshot, filename) if snapshot is not None else None
                 if artifact_path is None or not artifact_path.is_file():
                     issues.append(issue)
 
@@ -112,9 +105,7 @@ def get_library_health() -> dict[str, Any]:
                     cfg,
                     source_path=_resolve_library_strategy_file(directory, module),
                     cached_meta=(
-                        _read_cached_meta_raw(directory.name, snapshot=snapshot)
-                        if snapshot is not None
-                        else None
+                        _read_cached_meta_raw(directory.name, snapshot=snapshot) if snapshot is not None else None
                     ),
                     cache_status=cache_status,
                 ),

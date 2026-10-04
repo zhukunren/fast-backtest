@@ -2,21 +2,21 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from tools.verify_changed import (
     MANIFEST_PATH,
-    _decode_git_path,
     _changed_test_paths,
+    _decode_git_path,
     _python_paths,
+    _runnable_gate,
     build_plan,
     collect_changed_paths,
     load_manifest,
     plan_payload,
-    _runnable_gate,
 )
-
 
 pytestmark = pytest.mark.unit
 
@@ -47,9 +47,12 @@ def test_change_impact_manifest_is_well_formed_and_unique() -> None:
         ("tools/check_topn_slice.py", {"governance_tests", "full_local"}),
         ("tools/benchmark_quant_runtime.py", {"governance_tests", "full_local"}),
         (".gitignore", {"governance_tests", "full_local"}),
+        (".editorconfig", {"python_format", "frontend_format", "governance_tests"}),
+        ("pyproject.toml", {"python_format", "frontend_format", "full_local"}),
+        ("web/frontend/.prettierrc.json", {"frontend_format", "frontend_unit"}),
         ("cleanup_cache.ps1", {"governance_tests", "full_local"}),
         ("strategy_library/generated/demo.py", {"strategy_backtest"}),
-        ("web/frontend/src/app/ResearchWorkspaceShell.vue", {"frontend_unit"}),
+        ("web/frontend/src/app/ResearchWorkspaceShell.vue", {"frontend_format", "frontend_unit"}),
     ),
 )
 def test_build_plan_routes_common_change_surfaces(path: str, expected_gates: set[str]) -> None:
@@ -72,13 +75,7 @@ def test_unknown_paths_fail_closed_to_local_full_gate() -> None:
 
 def test_plan_payload_reports_change_surface_metrics() -> None:
     payload = plan_payload(
-        build_plan(
-            [
-                "backtest/panel_native/selection.py",
-                "tests/test_verify_changed.py",
-                "docs/README.md",
-            ]
-        )
+        build_plan(["backtest/panel_native/selection.py", "tests/test_verify_changed.py", "docs/README.md"])
     )
 
     assert payload["change_surface"] == {
@@ -95,7 +92,7 @@ def test_plan_payload_reports_change_surface_metrics() -> None:
             "hotpath_runtime": ["backtest/panel_native/selection.py"],
             "tests": ["tests/test_verify_changed.py"],
         },
-        "local_gate_count": 7,
+        "local_gate_count": 8,
         "authority_doc_count": 5,
         "unknown_path_count": 0,
     }
@@ -163,10 +160,7 @@ def test_collection_excludes_known_runtime_artifacts(monkeypatch, tmp_path: Path
 
     monkeypatch.setattr("tools.verify_changed._git_output", fake_git_output)
 
-    assert collect_changed_paths(tmp_path) == (
-        "tests/test_example.py",
-        "web/library_runtime.py",
-    )
+    assert collect_changed_paths(tmp_path) == ("tests/test_example.py", "web/library_runtime.py")
 
 
 def test_unreadable_python_paths_remain_in_validation_scope(monkeypatch) -> None:
@@ -179,12 +173,8 @@ def test_unreadable_python_paths_remain_in_validation_scope(monkeypatch) -> None
 
     monkeypatch.setattr(Path, "is_file", failing_is_file)
 
-    assert _python_paths(("core/unreadable.py",), existing_only=True) == (
-        "core/unreadable.py",
-    )
-    assert _changed_test_paths(("tests/unreadable.py",)) == (
-        "tests/unreadable.py",
-    )
+    assert _python_paths(("core/unreadable.py",), existing_only=True) == ("core/unreadable.py",)
+    assert _changed_test_paths(("tests/unreadable.py",)) == ("tests/unreadable.py",)
 
 
 def test_manifest_file_is_valid_json() -> None:
@@ -192,3 +182,39 @@ def test_manifest_file_is_valid_json() -> None:
 
     assert payload["schema_version"] == 1
     assert payload["default_rule"] == "unknown"
+
+
+def test_ruff_only_batches_large_staged_path_sets(monkeypatch) -> None:
+    from tools import verify_changed
+
+    paths = tuple(f"strategies/generated/{'long_strategy_name_' * 5}{index}.py" for index in range(1000))
+    commands = []
+    monkeypatch.setattr(verify_changed, "collect_changed_paths", lambda **kwargs: paths)
+    monkeypatch.setattr(verify_changed, "_python_paths", lambda values, **kwargs: values)
+
+    def run(command, **kwargs):
+        assert len(verify_changed.subprocess.list2cmdline(command).encode("utf-16-le")) <= 32000
+        commands.append(command)
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(verify_changed.subprocess, "run", run)
+    assert verify_changed.main(["--staged", "--ruff-only"]) == 0
+    assert len(commands) > 1
+    assert tuple(path for command in commands for path in command[4:]) == paths
+
+
+def test_ruff_only_propagates_batch_failure(monkeypatch) -> None:
+    from tools import verify_changed
+
+    paths = tuple(f"strategies/generated/{'long_strategy_name_' * 5}{index}.py" for index in range(1000))
+    commands = []
+    monkeypatch.setattr(verify_changed, "collect_changed_paths", lambda **kwargs: paths)
+    monkeypatch.setattr(verify_changed, "_python_paths", lambda values, **kwargs: values)
+
+    def run(command, **kwargs):
+        commands.append(command)
+        return SimpleNamespace(returncode=2)
+
+    monkeypatch.setattr(verify_changed.subprocess, "run", run)
+    assert verify_changed.main(["--staged", "--ruff-only"]) == 2
+    assert len(commands) == 1

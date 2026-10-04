@@ -3,18 +3,10 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from core.dataframe_utils import (
-    normalize_columns,
-    parse_trade_date,
-    validate_required_columns,
-)
 from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
-from strategies.api import BaseStrategy
-from strategies.api import compute_feature_batch, compute_signal_batch
-from web.strategy_features.profiles import (
-    make_post_burst_feature_graph,
-)
-
+from core.dataframe_utils import normalize_columns, parse_trade_date, validate_required_columns
+from strategies.api import BaseStrategy, compute_feature_batch, compute_signal_batch
+from web.strategy_features.profiles import make_post_burst_feature_graph
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -71,9 +63,7 @@ STRATEGY_META = {
     },
 }
 
-FEATURE_GRAPH = make_post_burst_feature_graph(
-    kernel_id="codex_post_burst_quiet_reclaim_native_features",
-)
+FEATURE_GRAPH = make_post_burst_feature_graph(kernel_id="codex_post_burst_quiet_reclaim_native_features")
 
 
 STRATEGY_SEMANTICS = {
@@ -96,10 +86,7 @@ STRATEGY_DESCRIPTION = {
 }
 
 
-STRATEGY_LIMITS = {
-    "max_rolling_window": 120,
-    "max_conditions": 80,
-}
+STRATEGY_LIMITS = {"max_rolling_window": 120, "max_conditions": 80}
 
 
 STOCK_FEATURE_COLUMNS = (
@@ -159,10 +146,7 @@ MARKET_FEATURE_SOURCE_COLUMNS = (
     "mf_growth_ret_5",
     "mf_growth_ret_20",
 )
-MARKET_RANK_SOURCE_COLUMNS = (
-    "pbqr_score_xs",
-    "burst_score_xs",
-)
+MARKET_RANK_SOURCE_COLUMNS = ("pbqr_score_xs", "burst_score_xs")
 MARKET_SIGNAL_COLUMNS = (
     "pbqr_rank",
     "burst_rank",
@@ -190,18 +174,9 @@ def _group_shifted_rolling_max(panel: pd.DataFrame, grouped, column: str, window
     )
 
 
-def _group_shifted_rolling_max_values(
-    values: pd.Series,
-    stock_codes: pd.Series,
-    window: int,
-) -> pd.Series:
+def _group_shifted_rolling_max_values(values: pd.Series, stock_codes: pd.Series, window: int) -> pd.Series:
     shifted = values.groupby(stock_codes, sort=False).shift(1)
-    return (
-        shifted.groupby(stock_codes, sort=False)
-        .rolling(window, min_periods=1)
-        .max()
-        .reset_index(level=0, drop=True)
-    )
+    return shifted.groupby(stock_codes, sort=False).rolling(window, min_periods=1).max().reset_index(level=0, drop=True)
 
 
 def _add_candle_features(df: pd.DataFrame, grouped) -> None:
@@ -226,9 +201,7 @@ def _add_seed_features(df: pd.DataFrame) -> None:
     )
     df["burst_seed"] = burst_seed.fillna(False).astype(bool)
     codes = df["stock_code"]
-    seed_recent = _group_shifted_rolling_max_values(
-        df["burst_seed"], codes, 5
-    ).fillna(False).astype(bool)
+    seed_recent = _group_shifted_rolling_max_values(df["burst_seed"], codes, 5).fillna(False).astype(bool)
     df["seed_lookback"] = seed_recent
     for col in ("ret_1", "ret_3", "ret_5", "close_pos", "vol_ratio"):
         seed_value = df[col].where(df["burst_seed"])
@@ -420,10 +393,7 @@ def _build_raw_signal_conditions(df: pd.DataFrame) -> tuple[pd.Series, pd.Series
 
     recent_buy = buy_cond.groupby(df["stock_code"], sort=False).shift(1, fill_value=False)
     recent_buy = (
-        recent_buy.groupby(df["stock_code"], sort=False)
-        .rolling(3, min_periods=1)
-        .sum()
-        .reset_index(level=0, drop=True)
+        recent_buy.groupby(df["stock_code"], sort=False).rolling(3, min_periods=1).sum().reset_index(level=0, drop=True)
     )
     buy_cond = buy_cond & (recent_buy.fillna(0.0) <= 0.0)
 
@@ -443,9 +413,7 @@ def _build_raw_signal_conditions(df: pd.DataFrame) -> tuple[pd.Series, pd.Series
     return buy_bool, sell_cond, score
 
 
-def _compute_panel_signals(
-    panel: pd.DataFrame,
-) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+def _compute_panel_signals(panel: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     missing = sorted(set(SIGNAL_INPUT_COLUMNS) - set(panel.columns), key=str.casefold)
     if missing:
         raise ValueError(f"panel signal stage is missing declared feature columns: {missing}")
@@ -456,17 +424,7 @@ def _compute_panel_signals(
     _add_market_adjusted_scores(out)
     buy_cond, sell_cond, score = _build_raw_signal_conditions(out)
     out["score"] = pd.to_numeric(score, errors="coerce").replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
-    keep_cols = [
-        "trade_date",
-        "stock_code",
-        "open",
-        "high",
-        "low",
-        "close",
-        "volume",
-        "amount",
-        "score",
-    ]
+    keep_cols = ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount", "score"]
     if "stock_name" in out.columns:
         keep_cols.append("stock_name")
     result = out.loc[:, [col for col in keep_cols if col in out.columns]]
@@ -481,12 +439,9 @@ class Strategy(BaseStrategy):
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
     STRATEGY_LIMITS = STRATEGY_LIMITS
+
     def compute_features(self, panel: PanelView) -> FeatureBatch:
-        return compute_feature_batch(
-            panel,
-            _compute_panel_features,
-            strategy_meta=self.STRATEGY_META,
-        )
+        return compute_feature_batch(panel, _compute_panel_features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_panel_signals)

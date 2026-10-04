@@ -3,8 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch
-from strategies.api import build_shared_panel_feature_graph
+from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, build_shared_panel_feature_graph
 
 
 class Strategy(BaseStrategy):
@@ -19,10 +18,7 @@ class Strategy(BaseStrategy):
         "use_index_timing": False,
         "use_board_timing": False,
         "require_board_member": False,
-        "risk_control": {
-            "enable_nv": False,
-            "enable_dd": False,
-        },
+        "risk_control": {"enable_nv": False, "enable_dd": False},
     }
 
     def compute_features(self, panel: PanelView) -> FeatureBatch:
@@ -34,36 +30,23 @@ class Strategy(BaseStrategy):
 
         ret10 = close.groupby(stock_ids, sort=False).pct_change(10)
         ret40 = close.groupby(stock_ids, sort=False).pct_change(40)
-        breakout = close / (
-            high.groupby(stock_ids, sort=False)
-            .rolling(40, min_periods=40)
-            .max()
-            .reset_index(level=0, drop=True)
-        ) - 1.0
-        drawup = close / (
-            low.groupby(stock_ids, sort=False)
-            .rolling(20, min_periods=20)
-            .min()
-            .reset_index(level=0, drop=True)
-        ) - 1.0
+        breakout = (
+            close
+            / (high.groupby(stock_ids, sort=False).rolling(40, min_periods=40).max().reset_index(level=0, drop=True))
+            - 1.0
+        )
+        drawup = (
+            close
+            / (low.groupby(stock_ids, sort=False).rolling(20, min_periods=20).min().reset_index(level=0, drop=True))
+            - 1.0
+        )
         vol_ratio = volume / (
-            volume.groupby(stock_ids, sort=False)
-            .rolling(20, min_periods=20)
-            .mean()
-            .reset_index(level=0, drop=True)
+            volume.groupby(stock_ids, sort=False).rolling(20, min_periods=20).mean().reset_index(level=0, drop=True)
         )
 
-        momentum = np.select(
-            [ret40.gt(0.18), ret40.lt(0.02)],
-            ["ai_acceleration", "ai_reset"],
-            default="ai_rotation",
-        )
+        momentum = np.select([ret40.gt(0.18), ret40.lt(0.02)], ["ai_acceleration", "ai_reset"], default="ai_rotation")
         volatility = np.where(drawup.gt(0.18), "extended", "balanced")
-        cluster_id = (
-            pd.Series(momentum).astype(str)
-            + "_"
-            + pd.Series(volatility).astype(str)
-        )
+        cluster_id = pd.Series(momentum).astype(str) + "_" + pd.Series(volatility).astype(str)
 
         score = (
             ret10.fillna(0.0) * 0.35
@@ -86,10 +69,7 @@ class Strategy(BaseStrategy):
         ret40 = np.asarray(panel.column("ai_ret40"), dtype=float)
         breakout = np.asarray(panel.column("ai_breakout"), dtype=float)
         return SignalBatch(
-            buy_raw=np.asarray(
-                (ret10 > 0.0) & (ret40 > 0.05) & (breakout > -0.08),
-                dtype=bool,
-            ),
+            buy_raw=np.asarray((ret10 > 0.0) & (ret40 > 0.05) & (breakout > -0.08), dtype=bool),
             sell_raw=np.asarray((ret10 < -0.08) | (ret40 < -0.02), dtype=bool),
             columns={},
         )

@@ -1,10 +1,10 @@
 """M5: five-trading-day close momentum for ChiNext and STAR stocks."""
+
 from __future__ import annotations
 
 from factor_runtime import FactorDefinition, FactorEvaluationSpec
 from quant_runtime.features import FeatureGraph
 from quant_runtime.stores import BaseRef
-
 
 FACTOR_NAME = "m5"
 UNIVERSE_MODE = "static_snapshot"
@@ -30,11 +30,7 @@ def build_factor():
         primary=m5,
         direction=1,
         universe_prefixes=UNIVERSE_PREFIXES,
-        evaluation=FactorEvaluationSpec(
-            horizons=(1, 5, 10, 20),
-            quantiles=5,
-            minimum_breadth=5,
-        ),
+        evaluation=FactorEvaluationSpec(horizons=(1, 5, 10, 20), quantiles=5, minimum_breadth=5),
         family="momentum",
         title="M5 五日动量",
         hypothesis="过去 5 个交易日收盘收益为正且更高的创业板/科创板股票，作为横截面动量候选。",

@@ -5,21 +5,19 @@ descriptor also builds a quant-runtime plan while loading so new consumers can
 inspect one typed identity.  No execution exception is allowed to select the
 legacy graph; the transition is explicit in ``SharedStrategyPlan.transition``.
 """
+
 from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from core.research_identity import stable_hash
-from strategies.api import (
-    SharedArrayBatchKernel as ArrayBatchKernel,
-    SharedArrayPanelView as ArrayPanelView,
-    SharedBaseRef as BaseRef,
-    SharedFeatureCompiler as FeatureCompiler,
-    SharedFeatureGraph,
-    SharedFeatureNodeSpec,
-    SharedFeatureRef as FeatureRef,
-)
+from strategies.api import SharedArrayBatchKernel as ArrayBatchKernel
+from strategies.api import SharedArrayPanelView as ArrayPanelView
+from strategies.api import SharedBaseRef as BaseRef
+from strategies.api import SharedFeatureCompiler as FeatureCompiler
+from strategies.api import SharedFeatureGraph, SharedFeatureNodeSpec
+from strategies.api import SharedFeatureRef as FeatureRef
 
 from .plan_contracts import PlanOutputBoundaries, SharedStrategyPlan, _plan_callable_hash
 
@@ -61,12 +59,7 @@ _STANDARD_OPERATIONS = frozenset(
 )
 
 
-def _run_legacy_kernel(
-    values: Mapping[str, Any],
-    row_space: object,
-    *,
-    kernel: object,
-) -> Mapping[str, object]:
+def _run_legacy_kernel(values: Mapping[str, Any], row_space: object, *, kernel: object) -> Mapping[str, object]:
     panel = ArrayPanelView(values, row_space)
     execute = getattr(kernel, "execute", None)
     result = execute(panel) if callable(execute) else kernel(panel)  # type: ignore[operator]
@@ -99,10 +92,7 @@ def _market_outputs(strategy: object) -> tuple[str, ...]:
     names: list[str] = []
     for raw in meta.get("market_rank_specs", ()) or ():
         if isinstance(raw, Mapping):
-            names.extend(
-                str(raw.get(key) or "").strip()
-                for key in ("rank_col", "pct_col", "count_col")
-            )
+            names.extend(str(raw.get(key) or "").strip() for key in ("rank_col", "pct_col", "count_col"))
     for raw in meta.get("market_aggregate_specs", ()) or ():
         if isinstance(raw, Mapping):
             names.append(str(raw.get("output_col") or "").strip())
@@ -160,13 +150,7 @@ def _declared_fields(strategy: object, name: str) -> tuple[str, ...]:
             values = tuple(value)
         except TypeError:
             return ()
-    return tuple(
-        dict.fromkeys(
-            str(item).strip()
-            for item in values
-            if str(item).strip()
-        )
-    )
+    return tuple(dict.fromkeys(str(item).strip() for item in values if str(item).strip()))
 
 
 def _mode_contract(strategy: object, *, execution_mode: str) -> dict[str, Any]:
@@ -185,8 +169,10 @@ def _mode_contract(strategy: object, *, execution_mode: str) -> dict[str, Any]:
             elif construction.allocation_method == "inverse_volatility":
                 inputs += (construction.volatility_col,)
         return {
-            "kind": "target_weight_program", "input_fields": list(inputs),
-            "output_fields": ["target_weights"], "account_feedback": "actual_close",
+            "kind": "target_weight_program",
+            "input_fields": list(inputs),
+            "output_fields": ["target_weights"],
+            "account_feedback": "actual_close",
             "portfolio_construction": construction.to_dict(),
             "source_hash": _plan_callable_hash(getattr(strategy, "build_target_weights", None)),
         }
@@ -195,16 +181,10 @@ def _mode_contract(strategy: object, *, execution_mode: str) -> dict[str, Any]:
             "kind": "single_signal",
             "input_fields": list(_declared_fields(strategy, "SINGLE_SIGNAL_INPUT_FIELDS")),
             "output_fields": list(_declared_fields(strategy, "SINGLE_SIGNAL_OUTPUT_FIELDS")),
-            "source_hash": _plan_callable_hash(
-                getattr(strategy, "build_single_signals", None)
-            ),
+            "source_hash": _plan_callable_hash(getattr(strategy, "build_single_signals", None)),
         }
     if mode == "fixed_rebalance":
-        contract: dict[str, Any] = {
-            "kind": "fixed_rebalance",
-            "input_fields": [],
-            "output_fields": ["target_weights"],
-        }
+        contract: dict[str, Any] = {"kind": "fixed_rebalance", "input_fields": [], "output_fields": ["target_weights"]}
         target_plan = getattr(strategy, "TARGET_WEIGHT_PLAN", None)
         to_dict = getattr(target_plan, "to_dict", None)
         if callable(to_dict):
@@ -212,37 +192,26 @@ def _mode_contract(strategy: object, *, execution_mode: str) -> dict[str, Any]:
         schedule_plans = getattr(strategy, "TARGET_WEIGHT_SCHEDULE_PLANS", None)
         if isinstance(schedule_plans, Mapping):
             schedule: dict[str, Any] = {}
-            for raw_date, plan in sorted(
-                schedule_plans.items(),
-                key=lambda item: str(item[0]).casefold(),
-            ):
+            for raw_date, plan in sorted(schedule_plans.items(), key=lambda item: str(item[0]).casefold()):
                 plan_to_dict = getattr(plan, "to_dict", None)
-                schedule[str(raw_date)] = (
-                    plan_to_dict() if callable(plan_to_dict) else plan
-                )
+                schedule[str(raw_date)] = plan_to_dict() if callable(plan_to_dict) else plan
             contract["target_weight_schedule"] = schedule
         return contract
     return {}
 
 
-def _lower_legacy_graph(
-    graph: LegacyFeatureGraph,
-) -> tuple[object, tuple[str, ...], tuple[str, ...]]:
+def _lower_legacy_graph(graph: LegacyFeatureGraph) -> tuple[object, tuple[str, ...], tuple[str, ...]]:
     shared_graph = SharedFeatureGraph()
     feature_refs: dict[str, FeatureRef] = {}
     extension_capabilities: set[str] = set()
 
     for legacy_node in graph.topological_nodes():
-        input_refs = tuple(
-            feature_refs.get(name, BaseRef(name))
-            for name in legacy_node.input_names
-        )
+        input_refs = tuple(feature_refs.get(name, BaseRef(name)) for name in legacy_node.input_names)
         operation = _kernel_operation(legacy_node.kernel)
         is_standard = (
             len(legacy_node.output_names) == 1
             and operation in _STANDARD_OPERATIONS
-            and str(getattr(legacy_node.kernel, "output_name", ""))
-            == legacy_node.output_names[0]
+            and str(getattr(legacy_node.kernel, "output_name", "")) == legacy_node.output_names[0]
         )
         batch_kernel = None
         if not is_standard:
@@ -253,9 +222,7 @@ def _lower_legacy_graph(
                 inputs=input_refs,
                 output_names=legacy_node.output_names,
                 executor=lambda values, row_space, kernel=legacy_node.kernel: _run_legacy_kernel(
-                    values,
-                    row_space,
-                    kernel=kernel,
+                    values, row_space, kernel=kernel
                 ),
                 source_hash=str(legacy_node.implementation_hash or ""),
             )
@@ -296,16 +263,11 @@ def _lower_legacy_graph(
     # Preserve the author graph's feature column order at the public boundary.
     # The compiler may use a deterministic topological order internally, but
     # legacy panel consumers observe the order emitted by the feature hook.
-    return compiled, tuple(feature_refs), tuple(
-        sorted(extension_capabilities, key=str.casefold)
-    )
+    return compiled, tuple(feature_refs), tuple(sorted(extension_capabilities, key=str.casefold))
 
 
 def _compile_shared_graph(
-    feature_graph: object | None,
-    *,
-    parameters: Mapping[str, Any] | None,
-    allow_legacy: bool = False,
+    feature_graph: object | None, *, parameters: Mapping[str, Any] | None, allow_legacy: bool = False
 ) -> tuple[object | None, Mapping[str, tuple[str, ...]], tuple[str, ...], bool]:
     if feature_graph is None:
         return None, {}, (), False
@@ -318,9 +280,7 @@ def _compile_shared_graph(
         for node in feature_graph.nodes:
             if node.export:
                 staged.setdefault(node.output_stage, []).append(node.output.name)
-        return compiled, {
-            stage: tuple(names) for stage, names in staged.items()
-        }, (), False
+        return compiled, {stage: tuple(names) for stage, names in staged.items()}, (), False
     if allow_legacy:
         # Keep the authoring-only graph outside the resident runtime import
         # closure.  It is loaded only for the explicit migration compatibility
@@ -354,9 +314,7 @@ def lower_strategy_plan(
 
     mode = str(execution_mode or "").strip().casefold()
     compiled, graph_boundaries, extensions, legacy_graph = _compile_shared_graph(
-        feature_graph,
-        parameters=parameters,
-        allow_legacy=bool(_allow_legacy),
+        feature_graph, parameters=parameters, allow_legacy=bool(_allow_legacy)
     )
     boundaries = _default_boundaries(
         strategy=strategy,
@@ -367,11 +325,7 @@ def lower_strategy_plan(
     dependencies = getattr(compiled, "parameter_dependencies", {}) if compiled is not None else {}
     graph_hash = str(getattr(compiled, "graph_hash", "") or "")
     transition = {
-        "source_owner": (
-            "strategies.feature_graph"
-            if legacy_graph
-            else "strategy_hooks"
-        ),
+        "source_owner": ("strategies.feature_graph" if legacy_graph else "strategy_hooks"),
         "target_owner": "quant_runtime.planning.FeatureCompiler",
         "lowering_owner": "strategies.plan_lowering.lower_strategy_plan",
         "exit_owner": "quant_runtime.planning",
@@ -385,9 +339,7 @@ def lower_strategy_plan(
         "graph_hash": graph_hash,
         "feature_plan": compiled.to_dict() if compiled is not None else None,
         "output_boundaries": boundaries.to_dict(),
-        "parameter_dependencies": {
-            node_id: list(names) for node_id, names in dependencies.items()
-        },
+        "parameter_dependencies": {node_id: list(names) for node_id, names in dependencies.items()},
         "transition": transition,
         "extensions": list(extensions),
         "mode_contract": _mode_contract(strategy, execution_mode=mode),

@@ -5,15 +5,16 @@ The updater stores one table per stock, for example ``000001_sz``. This tool
 materializes those rows into one table keyed by ``(stock_code, trade_date)`` so
 later full-market reads and cross-sectional features can scan one table.
 """
+
 from __future__ import annotations
 
 import argparse
 import re
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import date, datetime
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Mapping, Sequence
 
@@ -36,19 +37,18 @@ from tools.summary_table_schema import (  # noqa: E402
     SourceTable,
     TargetColumn,
     build_insert_select_sql,
-    build_target_columns as _build_target_columns,
 )
-from tools.summary_table_sources import (  # noqa: E402
-    attach_source_metadata as _attach_source_metadata,
-    discover_source_table_names as _discover_source_table_names,
-    load_source_tables as _load_source_tables,
-    load_tushare_stock_basic as _load_tushare_stock_basic,
-    metadata_include_tables as _metadata_include_tables,
+from tools.summary_table_schema import build_target_columns as _build_target_columns
+from tools.summary_table_sources import attach_source_metadata as _attach_source_metadata  # noqa: E402
+from tools.summary_table_sources import discover_source_table_names as _discover_source_table_names
+from tools.summary_table_sources import load_source_tables as _load_source_tables
+from tools.summary_table_sources import load_tushare_stock_basic as _load_tushare_stock_basic
+from tools.summary_table_sources import metadata_include_tables as _metadata_include_tables
+from tools.summary_table_sources import (
     normalize_tushare_stock_basic_frame as _normalize_tushare_stock_basic_frame,  # noqa: F401
-    parse_include_tables as _parse_include_tables_from_sources,
 )
+from tools.summary_table_sources import parse_include_tables as _parse_include_tables_from_sources
 from tools.summary_table_target import ensure_target_table as _ensure_target_table  # noqa: E402
-
 
 DEFAULT_TARGET_TABLE = "stock_daily_all"
 _SQL_IDENTIFIER_RE = re.compile(r"^[A-Za-z0-9_]+$")
@@ -129,10 +129,7 @@ def _build_engine_for_workers(db_name: str, *, cfg, workers: int):
 
     def _new_engine(mysql_cfg):
         return create_engine(
-            mysql_cfg.sqlalchemy_url(db_name),
-            pool_pre_ping=True,
-            pool_size=pool_size,
-            max_overflow=max_overflow,
+            mysql_cfg.sqlalchemy_url(db_name), pool_pre_ping=True, pool_size=pool_size, max_overflow=max_overflow
         )
 
     def _probe(engine_obj) -> None:
@@ -285,11 +282,7 @@ def _run_insert_threaded(
             result = future.result()
             completed += 1
             affected_total += result.affected_rows
-            if not quiet and (
-                completed == 1
-                or completed == len(source_tables)
-                or completed % progress_every == 0
-            ):
+            if not quiet and (completed == 1 or completed == len(source_tables) or completed % progress_every == 0):
                 print(
                     f"[{completed}/{len(source_tables)}] {source.table_name} -> {target_table} "
                     f"affected={result.affected_rows} elapsed={result.elapsed_sec:.2f}s"
@@ -302,17 +295,21 @@ def _read_target_counts(engine, *, target_table: str) -> Mapping[str, object]:
 
     target_ident = _quote_sql_identifier(target_table, kind="table")
     with engine.connect() as conn:
-        row = conn.execute(
-            text(
-                f"""
+        row = (
+            conn.execute(
+                text(
+                    f"""
                 SELECT COUNT(*) AS row_count,
                        COUNT(DISTINCT stock_code) AS stock_count,
                        MIN(trade_date) AS min_trade_date,
                        MAX(trade_date) AS max_trade_date
                 FROM {target_ident}
                 """
+                )
             )
-        ).mappings().one()
+            .mappings()
+            .one()
+        )
     return dict(row)
 
 
@@ -360,20 +357,13 @@ def build_summary_table(args: argparse.Namespace) -> BuildResult:
         f"replace={bool(args.replace)} "
         f"stock_list_source={stock_list_source} stock_list_count={len(stock_metadata) or 'mysql_tables'}"
     )
-    print(
-        "summary_table_sources_head "
-        + ", ".join(f"{src.table_name}:{src.stock_code}" for src in source_tables[:8])
-    )
+    print("summary_table_sources_head " + ", ".join(f"{src.table_name}:{src.stock_code}" for src in source_tables[:8]))
     if args.dry_run:
         print("DRY RUN: 未写入数据库；加 --execute 才会创建/更新目标表。")
         return BuildResult(len(source_tables), len(target_columns), 0, time.perf_counter() - started)
 
     _ensure_target_table(
-        engine,
-        db_name=db_name,
-        target_table=target_table,
-        columns=target_columns,
-        replace=bool(args.replace),
+        engine, db_name=db_name, target_table=target_table, columns=target_columns, replace=bool(args.replace)
     )
 
     progress_every = max(1, int(args.progress_every or 1))
@@ -392,10 +382,7 @@ def build_summary_table(args: argparse.Namespace) -> BuildResult:
     if workers <= 1:
         affected_total = _run_insert_serial(**insert_kwargs)
     else:
-        affected_total = _run_insert_threaded(
-            **insert_kwargs,
-            workers=workers,
-        )
+        affected_total = _run_insert_threaded(**insert_kwargs, workers=workers)
 
     if args.verify:
         counts = _read_target_counts(engine, target_table=target_table)
@@ -418,10 +405,12 @@ def build_summary_table(args: argparse.Namespace) -> BuildResult:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="逐个读取 MySQL 单股表，聚合为 stock_code/trade_date 主键的全市场总表。",
+        description="逐个读取 MySQL 单股表，聚合为 stock_code/trade_date 主键的全市场总表。"
     )
     parser.add_argument("--db", default="", help="源库/目标库，默认读取 config.ini 的 mysql.stock_db。")
-    parser.add_argument("--target-table", default=DEFAULT_TARGET_TABLE, help=f"目标总表名，默认 {DEFAULT_TARGET_TABLE}。")
+    parser.add_argument(
+        "--target-table", default=DEFAULT_TARGET_TABLE, help=f"目标总表名，默认 {DEFAULT_TARGET_TABLE}。"
+    )
     parser.add_argument(
         "--stock-list-source",
         choices=["tushare", "mysql_tables"],
@@ -435,7 +424,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--limit", type=int, default=0, help="最多处理多少张单股表；0 表示不限。")
     parser.add_argument("--start-date", default="", help="可选起始交易日，YYYYMMDD 或 YYYY-MM-DD。")
     parser.add_argument("--end-date", default="", help="可选结束交易日，YYYYMMDD 或 YYYY-MM-DD。")
-    parser.add_argument("--columns", default="", help="可选字段白名单，逗号分隔；stock_code/ts_code/trade_date 会自动保留。")
+    parser.add_argument(
+        "--columns", default="", help="可选字段白名单，逗号分隔；stock_code/ts_code/trade_date 会自动保留。"
+    )
     parser.add_argument("--replace", dest="replace", action="store_true", help="写入前先 DROP 目标表并重建（默认）。")
     parser.add_argument("--no-replace", dest="replace", action="store_false", help="不重建目标表，按主键增量 upsert。")
     parser.add_argument("--execute", dest="dry_run", action="store_false", help="实际创建/更新目标表。")

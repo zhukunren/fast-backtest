@@ -11,6 +11,7 @@ is a normal TopN reference: PIT inputs and position policies remain unavailable
 here. Dynamic target weights are documented separately because they use the
 dedicated target_weight execution path rather than this signal path.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -22,13 +23,12 @@ from strategies.api import (
     PanelView,
     SignalBatch,
     apply_guardrails,
-    build_board_time_ok as _build_board_time_ok,
     build_index_time_ok,
     compute_feature_batch,
     compute_signal_batch,
     resolve_declared_parameters,
 )
-
+from strategies.api import build_board_time_ok as _build_board_time_ok
 
 # This is a complete, runnable metadata contract. The timing switches remain
 # off so the local panel fixture does not need an external index provider; the
@@ -41,34 +41,16 @@ STRATEGY_META = {
     "hypothesis": (
         "Causal trend, liquidity, volatility, and market breadth features can rank a diversified daily TopN basket."
     ),
-    "required_fields": [
-        "trade_date",
-        "stock_code",
-        "open",
-        "high",
-        "low",
-        "close",
-        "volume",
-        "amount",
-        "pct_chg",
-    ],
+    "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount", "pct_chg"],
     "price_columns": ["amount", "pct_chg"],
     "universe_assumption": {
         "source": "runtime",
         "locked": False,
         "notes": "The runner supplies the actual A-share universe and excludes symbols according to runtime policy.",
     },
-    "validation": {
-        "train_period": ["2020-01-01", "2023-12-31"],
-        "test_period": ["2024-01-01", "2025-12-31"],
-    },
+    "validation": {"train_period": ["2020-01-01", "2023-12-31"], "test_period": ["2024-01-01", "2025-12-31"]},
     "expected_market_regimes": ["trend", "risk_on", "range_bound"],
-    "sort_spec": [
-        "-showcase_score",
-        "+momentum_rank",
-        "+liquidity_rank",
-        "-mf_volume_ratio",
-    ],
+    "sort_spec": ["-showcase_score", "+momentum_rank", "+liquidity_rank", "-mf_volume_ratio"],
     "portfolio_num_j": 3,
     "portfolio_num_i": 2,
     "use_market_features": True,
@@ -96,25 +78,12 @@ STRATEGY_META = {
         },
     ],
     "market_aggregate_specs": [
-        {
-            "source_col": "mf_is_up",
-            "output_col": "market_up_ratio",
-            "agg": "mean",
-        },
-        {
-            "source_col": "mf_breakout",
-            "output_col": "market_breakout_count",
-            "agg": "sum",
-        },
+        {"source_col": "mf_is_up", "output_col": "market_up_ratio", "agg": "mean"},
+        {"source_col": "mf_breakout", "output_col": "market_breakout_count", "agg": "sum"},
     ],
     "market_feature_passthrough_cols": ["mf_volume_ratio", "mf_return_5"],
     "cross_section_transform_specs": [
-        {
-            "source_col": "mf_momentum",
-            "output_col": "cs_momentum_pct",
-            "method": "pct_rank",
-            "ascending": False,
-        },
+        {"source_col": "mf_momentum", "output_col": "cs_momentum_pct", "method": "pct_rank", "ascending": False},
         {
             "source_col": "mf_liquidity",
             "output_col": "cs_liquidity_z",
@@ -181,30 +150,13 @@ STRATEGY_META = {
     },
     "runtime_parameters": {},
     "index_code": "399006.SZ",
-    "index_timing_columns": [
-        "trade_date",
-        "close",
-        "volume",
-        "high",
-        "low",
-        "open",
-    ],
+    "index_timing_columns": ["trade_date", "close", "volume", "high", "low", "open"],
     "use_index_timing": False,
     "board_index_codes": [],
-    "board_timing_columns": [
-        "trade_date",
-        "close",
-        "volume",
-        "open",
-        "high",
-        "low",
-    ],
+    "board_timing_columns": ["trade_date", "close", "volume", "open", "high", "low"],
     "use_board_timing": False,
     "require_board_member": False,
-    "risk_control": {
-        "enable_nv": False,
-        "enable_dd": False,
-    },
+    "risk_control": {"enable_nv": False, "enable_dd": False},
 }
 
 PARAMETERS = resolve_declared_parameters(STRATEGY_META)
@@ -214,13 +166,7 @@ STRATEGY_SEMANTICS = {
     "holding_period": "medium",
     "market": "A_share",
     "timeframe": "daily",
-    "primary_signals": [
-        "trend",
-        "momentum",
-        "liquidity",
-        "volatility",
-        "market_breadth",
-    ],
+    "primary_signals": ["trend", "momentum", "liquidity", "volatility", "market_breadth"],
     "risk_profile": "balanced",
 }
 
@@ -271,10 +217,7 @@ def _rolling_std(frame: pd.DataFrame, column: str, window: int) -> pd.Series:
 
 def feature_engine(df: pd.DataFrame) -> pd.DataFrame:
     """Build all stock-local features before any full-panel market stage."""
-    out = df.sort_values(
-        ["stock_code", "trade_date"],
-        kind="mergesort",
-    ).reset_index(drop=True).copy()
+    out = df.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
     grouped = out.groupby("stock_code", sort=False)
     momentum_window = int(PARAMETERS["momentum_lookback"])
     fast_window = int(PARAMETERS["fast_window"])
@@ -288,38 +231,28 @@ def feature_engine(df: pd.DataFrame) -> pd.DataFrame:
     out["ma_slow"] = _rolling_mean(out, "close", slow_window)
     out["volatility_20"] = _rolling_std(out, "ret_1", 20)
     out["volume_ma20"] = _rolling_mean(out, "volume", 20)
-    out["volume_ratio"] = (
-        pd.to_numeric(out["volume"], errors="coerce") / out["volume_ma20"]
-    ).replace([np.inf, -np.inf], np.nan)
+    out["volume_ratio"] = (pd.to_numeric(out["volume"], errors="coerce") / out["volume_ma20"]).replace(
+        [np.inf, -np.inf], np.nan
+    )
     out["amount_ma20"] = _rolling_mean(out, "amount", 20)
-    out["amount_ratio"] = (
-        pd.to_numeric(out["amount"], errors="coerce") / out["amount_ma20"]
-    ).replace([np.inf, -np.inf], np.nan)
+    out["amount_ratio"] = (pd.to_numeric(out["amount"], errors="coerce") / out["amount_ma20"]).replace(
+        [np.inf, -np.inf], np.nan
+    )
     out["prior_high_20"] = out.groupby("stock_code", sort=False)["high"].transform(
         lambda values: values.shift(1).rolling(20, min_periods=20).max()
     )
-    out["trend_gap"] = (
-        out["ma_fast"] / out["ma_slow"] - 1.0
-    ).replace([np.inf, -np.inf], np.nan)
+    out["trend_gap"] = (out["ma_fast"] / out["ma_slow"] - 1.0).replace([np.inf, -np.inf], np.nan)
     return out
 
 
 def market_feature_sources(df: pd.DataFrame) -> pd.DataFrame:
     """Produce only stock-local sources consumed by the framework market stage."""
     out = df.copy()
-    out["mf_momentum"] = (
-        0.70 * out["ret_momentum"] + 0.30 * out["ret_5"]
-    ).replace([np.inf, -np.inf], np.nan)
-    out["mf_liquidity"] = (
-        0.60 * out["volume_ratio"] + 0.40 * out["amount_ratio"]
-    ).replace([np.inf, -np.inf], np.nan)
-    out["mf_low_volatility"] = out["volatility_20"].replace(
-        [np.inf, -np.inf], np.nan
-    )
+    out["mf_momentum"] = (0.70 * out["ret_momentum"] + 0.30 * out["ret_5"]).replace([np.inf, -np.inf], np.nan)
+    out["mf_liquidity"] = (0.60 * out["volume_ratio"] + 0.40 * out["amount_ratio"]).replace([np.inf, -np.inf], np.nan)
+    out["mf_low_volatility"] = out["volatility_20"].replace([np.inf, -np.inf], np.nan)
     out["mf_is_up"] = out["ret_1"].gt(0.0).where(out["ret_1"].notna(), False).astype(float)
-    out["mf_breakout"] = (
-        out["close"] > out["prior_high_20"]
-    ).fillna(False).astype(float)
+    out["mf_breakout"] = (out["close"] > out["prior_high_20"]).fillna(False).astype(float)
     out["mf_volume_ratio"] = out["volume_ratio"].fillna(0.0).clip(lower=0.0).astype(float)
     out["mf_return_5"] = out["ret_5"].replace([np.inf, -np.inf], np.nan)
     return out
@@ -355,18 +288,10 @@ def _required_signal_columns() -> tuple[str, ...]:
     )
 
 
-def _compute_panel_signals(
-    df: pd.DataFrame,
-) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     """Combine injected framework columns into raw intent and TopN priority."""
-    out = df.sort_values(
-        ["stock_code", "trade_date"],
-        kind="mergesort",
-    ).reset_index(drop=True).copy()
-    missing = sorted(
-        set(_required_signal_columns()) - set(out.columns),
-        key=str.casefold,
-    )
+    out = df.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
+    missing = sorted(set(_required_signal_columns()) - set(out.columns), key=str.casefold)
     if missing:
         raise ValueError(f"capability showcase signal stage is missing columns: {missing}")
 
@@ -390,25 +315,12 @@ def _compute_panel_signals(
     liquidity_ok = pd.to_numeric(out["amount_ratio"], errors="coerce") > 0.80
     volatility_ok = pd.to_numeric(out["volatility_20"], errors="coerce") < 0.12
     rank_ok = (
-        (momentum_pct <= rank_cutoff)
-        & (liquidity_pct <= rank_cutoff)
-        & (low_vol_pct <= min(0.60, rank_cutoff + 0.20))
+        (momentum_pct <= rank_cutoff) & (liquidity_pct <= rank_cutoff) & (low_vol_pct <= min(0.60, rank_cutoff + 0.20))
     )
-    breadth_ok = (
-        (market_up_ratio >= breadth_floor)
-        & (breakout_count >= breakout_floor)
-    )
-    reported_return_ok = out["reported_return_1"].notna() & (
-        out["reported_return_1"] > -0.08
-    )
+    breadth_ok = (market_up_ratio >= breadth_floor) & (breakout_count >= breakout_floor)
+    reported_return_ok = out["reported_return_1"].notna() & (out["reported_return_1"] > -0.08)
     buy_cond = (
-        history_ok
-        & trend_ok
-        & liquidity_ok
-        & volatility_ok
-        & rank_ok
-        & breadth_ok
-        & reported_return_ok
+        history_ok & trend_ok & liquidity_ok & volatility_ok & rank_ok & breadth_ok & reported_return_ok
     ).fillna(False)
     sell_cond = (
         (out["trend_gap"] < -0.01)
@@ -449,17 +361,13 @@ def build_board_timing_signal(board_df: pd.DataFrame) -> pd.Series:
 
 def build_time_ok(stock_code: str) -> pd.DataFrame:
     return build_index_time_ok(
-        strategy_meta=STRATEGY_META,
-        build_index_timing_signal=build_index_timing_signal,
-        stock_code=stock_code,
+        strategy_meta=STRATEGY_META, build_index_timing_signal=build_index_timing_signal, stock_code=stock_code
     )
 
 
 def build_board_time_ok(board_code: str) -> pd.DataFrame:
     return _build_board_time_ok(
-        strategy_meta=STRATEGY_META,
-        build_board_timing_signal=build_board_timing_signal,
-        board_code=board_code,
+        strategy_meta=STRATEGY_META, build_board_timing_signal=build_board_timing_signal, board_code=board_code
     )
 
 
@@ -470,11 +378,7 @@ class Strategy(BaseStrategy):
     STRATEGY_LIMITS = STRATEGY_LIMITS
 
     def compute_features(self, panel: PanelView) -> FeatureBatch:
-        return compute_feature_batch(
-            panel,
-            _compute_panel_features,
-            strategy_meta=self.STRATEGY_META,
-        )
+        return compute_feature_batch(panel, _compute_panel_features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_panel_signals)

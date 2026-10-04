@@ -9,7 +9,6 @@ from strategies.strategy_loader import load_strategy_descriptor
 from strategies.templates import capability_showcase, factor_template, template
 from tests_support.panel_native_fixtures import run_panel_strategy
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -48,9 +47,7 @@ def _multi_stock_frame(rows: int = 90) -> pd.DataFrame:
 def _capability_showcase_frame(rows: int = 140) -> pd.DataFrame:
     dates = pd.bdate_range("2024-01-02", periods=rows)
     frames: list[pd.DataFrame] = []
-    for offset, stock_code in enumerate(
-        ("000001.SZ", "000002.SZ", "600001.SH", "600002.SH")
-    ):
+    for offset, stock_code in enumerate(("000001.SZ", "000002.SZ", "600001.SH", "600002.SH")):
         step = np.arange(rows, dtype="float64")
         close = (10.0 + step * 0.08 + np.sin(step / 6.0) * 0.12) * (1.0 + offset * 0.03)
         open_ = close * (1.0 - 0.002 * np.cos(step / 5.0))
@@ -86,9 +83,7 @@ def _capability_showcase_frame(rows: int = 140) -> pd.DataFrame:
         "strategies.templates.examples.moneyflow_example",
     ),
 )
-def test_panel_examples_accept_multiple_stocks_on_the_same_dates(
-    module_name: str,
-) -> None:
+def test_panel_examples_accept_multiple_stocks_on_the_same_dates(module_name: str) -> None:
     descriptor = load_strategy_descriptor(module_name)
     ordered = _multi_stock_frame()
     shuffled = ordered.sample(frac=1.0, random_state=20260807).reset_index(drop=True)
@@ -112,9 +107,7 @@ def test_panel_examples_accept_multiple_stocks_on_the_same_dates(
 
 
 def test_moneyflow_example_declares_and_uses_canonical_raw_fields() -> None:
-    descriptor = load_strategy_descriptor(
-        "strategies.templates.examples.moneyflow_example"
-    )
+    descriptor = load_strategy_descriptor("strategies.templates.examples.moneyflow_example")
 
     assert descriptor.spec.price_columns == ("amount", "net_mf_amount")
     assert descriptor.spec.required_fields == (
@@ -146,9 +139,7 @@ def test_moneyflow_example_declares_and_uses_canonical_raw_fields() -> None:
 
 
 def test_moneyflow_example_does_not_fallback_to_noncanonical_aliases() -> None:
-    descriptor = load_strategy_descriptor(
-        "strategies.templates.examples.moneyflow_example"
-    )
+    descriptor = load_strategy_descriptor("strategies.templates.examples.moneyflow_example")
     frame = _moneyflow_frame().drop(columns="net_mf_amount")
     frame["net_amount"] = 100.0
 
@@ -162,9 +153,7 @@ def test_moneyflow_example_does_not_fallback_to_noncanonical_aliases() -> None:
 
 
 def test_capability_showcase_exposes_complete_v1_panel_wiring() -> None:
-    descriptor = load_strategy_descriptor(
-        "strategies.templates.capability_showcase"
-    )
+    descriptor = load_strategy_descriptor("strategies.templates.capability_showcase")
     spec = get_strategy_spec(module=capability_showcase)
     advanced = get_advanced_strategy_spec(module=capability_showcase)
 
@@ -196,16 +185,10 @@ def test_capability_showcase_exposes_complete_v1_panel_wiring() -> None:
     source = _capability_showcase_frame()
     shuffled = source.sample(frac=1.0, random_state=20260904).reset_index(drop=True)
     expected = run_panel_strategy(
-        descriptor.strategy,
-        source,
-        spec=spec,
-        cross_section_specs=advanced.cross_section_transforms,
+        descriptor.strategy, source, spec=spec, cross_section_specs=advanced.cross_section_transforms
     ).signal_frame()
     actual = run_panel_strategy(
-        descriptor.strategy,
-        shuffled,
-        spec=spec,
-        cross_section_specs=advanced.cross_section_transforms,
+        descriptor.strategy, shuffled, spec=spec, cross_section_specs=advanced.cross_section_transforms
     ).signal_frame()
 
     pd.testing.assert_frame_equal(actual, expected)
@@ -232,16 +215,10 @@ def test_capability_showcase_exposes_complete_v1_panel_wiring() -> None:
 
 @pytest.mark.parametrize(
     ("module", "builder_name", "expected_feature"),
-    (
-        (template, "feature_engine", "momentum_20"),
-        (factor_template, "_add_factor_features", "factor_value"),
-    ),
+    ((template, "feature_engine", "momentum_20"), (factor_template, "_add_factor_features", "factor_value")),
 )
 def test_reference_template_feature_formula_runs_only_in_feature_stage(
-    monkeypatch: pytest.MonkeyPatch,
-    module: object,
-    builder_name: str,
-    expected_feature: str,
+    monkeypatch: pytest.MonkeyPatch, module: object, builder_name: str, expected_feature: str
 ) -> None:
     original = getattr(module, builder_name)
     calls = 0
@@ -253,11 +230,7 @@ def test_reference_template_feature_formula_runs_only_in_feature_stage(
 
     monkeypatch.setattr(module, builder_name, counted)
     strategy = module.Strategy()
-    run = run_panel_strategy(
-        strategy,
-        _multi_stock_frame(),
-        spec=get_strategy_spec(module=strategy),
-    )
+    run = run_panel_strategy(strategy, _multi_stock_frame(), spec=get_strategy_spec(module=strategy))
 
     assert calls == 1
     assert expected_feature in run.feature_names

@@ -1,19 +1,20 @@
 """
 Data/window/output helpers for the single-stock backtest pipeline.
 """
+
 from __future__ import annotations
 
-from collections.abc import Mapping
 import time
+from collections.abc import Mapping
 from typing import Any
 
 import pandas as pd
 
+from core.caching.price_frame import slice_price_frame_by_date
 from core.constants import COL_TRADE_DATE, DEFAULT_TRADE_CALENDAR_MISSING_WARN_RATIO
 from core.exceptions import DataValidationError, PriceDataError
 from core.logging import log_info
 from core.price_data_errors import is_expected_missing_price_data_error
-from core.caching.price_frame import slice_price_frame_by_date
 from data import compute_trade_date_offset, get_trade_days_cached, read_ohlcv_from_mysql
 
 
@@ -102,11 +103,7 @@ def _resolve_trade_calendar_warn_ratio(cfg) -> float:
 
 
 def _collect_warmup_shortfall(
-    df: pd.DataFrame,
-    *,
-    stock_code: str,
-    start_eval: pd.Timestamp | None,
-    offset_days: int,
+    df: pd.DataFrame, *, stock_code: str, start_eval: pd.Timestamp | None, offset_days: int
 ) -> dict | None:
     if offset_days <= 0 or COL_TRADE_DATE not in df.columns or start_eval is None:
         return None
@@ -177,26 +174,15 @@ def _resolve_trade_window(
 
 
 def _slice_mapping_price_cache_frame(
-    cached_df: pd.DataFrame,
-    *,
-    stock_code: str,
-    start_time_read: str,
-    end_time_read: str,
+    cached_df: pd.DataFrame, *, stock_code: str, start_time_read: str, end_time_read: str
 ) -> pd.DataFrame:
     return slice_price_frame_by_date(
-        cached_df,
-        stock_code=stock_code,
-        start_date=start_time_read,
-        end_date=end_time_read,
+        cached_df, stock_code=stock_code, start_date=start_time_read, end_date=end_time_read
     )
 
 
 def _read_cached_price_frame(
-    *,
-    price_cache: Any | None,
-    stock_code: str,
-    start_time_read: str,
-    end_time_read: str,
+    *, price_cache: Any | None, stock_code: str, start_time_read: str, end_time_read: str
 ) -> pd.DataFrame | None:
     if price_cache is None:
         return None
@@ -217,27 +203,16 @@ def _read_cached_price_frame(
     if has_slice_df:
         return cached_df.reset_index(drop=True)
     return _slice_mapping_price_cache_frame(
-        cached_df,
-        stock_code=stock_code,
-        start_time_read=start_time_read,
-        end_time_read=end_time_read,
+        cached_df, stock_code=stock_code, start_time_read=start_time_read, end_time_read=end_time_read
     )
 
 
 def _read_price_df(
-    *,
-    stock_code: str,
-    start_time_read: str,
-    end_time_read: str,
-    cfg=None,
-    price_cache: Any | None = None,
+    *, stock_code: str, start_time_read: str, end_time_read: str, cfg=None, price_cache: Any | None = None
 ) -> tuple[pd.DataFrame, float]:
     t_read_start = time.perf_counter()
     df = _read_cached_price_frame(
-        price_cache=price_cache,
-        stock_code=stock_code,
-        start_time_read=start_time_read,
-        end_time_read=end_time_read,
+        price_cache=price_cache, stock_code=stock_code, start_time_read=start_time_read, end_time_read=end_time_read
     )
     if df is not None:
         if df.empty:
@@ -250,11 +225,7 @@ def _read_price_df(
         for symbol_type in _candidate_symbol_types(stock_code):
             try:
                 df = read_ohlcv_from_mysql(
-                    stock_code,
-                    symbol_type,
-                    start_date=start_time_read,
-                    end_date=end_time_read,
-                    cfg=cfg,
+                    stock_code, symbol_type, start_date=start_time_read, end_date=end_time_read, cfg=cfg
                 )
                 break
             except Exception as exc:

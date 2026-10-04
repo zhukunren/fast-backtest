@@ -1,6 +1,7 @@
 """
 Local CSV data source helpers.
 """
+
 from __future__ import annotations
 
 import os
@@ -15,14 +16,8 @@ from core.exceptions import DataSourceError, DataValidationError, PriceDataError
 from .trade_calendar import _parse_date_yyyymmdd_or_iso
 
 _YYYYMMDD_RE = re.compile(r"\d{8}")
-_PREFIXED_SYMBOL_RE = re.compile(
-    r"^(?P<market>sh|sz|bj|csi|ti|ths)(?P<code>\d{6})$",
-    re.IGNORECASE,
-)
-_SUFFIXED_SYMBOL_RE = re.compile(
-    r"^(?P<code>\d{6})\.(?P<market>SH|SZ|BJ|CSI|TI|THS)$",
-    re.IGNORECASE,
-)
+_PREFIXED_SYMBOL_RE = re.compile(r"^(?P<market>sh|sz|bj|csi|ti|ths)(?P<code>\d{6})$", re.IGNORECASE)
+_SUFFIXED_SYMBOL_RE = re.compile(r"^(?P<code>\d{6})\.(?P<market>SH|SZ|BJ|CSI|TI|THS)$", re.IGNORECASE)
 
 
 def _get_local_data_dir() -> Path | None:
@@ -81,12 +76,7 @@ def _local_symbol_aliases(symbol_code: str) -> list[str]:
 def _local_price_path_candidates(local_dir: Path, symbol_code: str) -> list[Path]:
     aliases = _local_symbol_aliases(symbol_code)
     candidates = [
-        path
-        for alias in aliases
-        for path in (
-            local_dir / "prices" / f"{alias}.csv",
-            local_dir / f"{alias}.csv",
-        )
+        path for alias in aliases for path in (local_dir / "prices" / f"{alias}.csv", local_dir / f"{alias}.csv")
     ]
     candidates.extend(
         path
@@ -195,11 +185,7 @@ def _normalize_local_trade_date_order(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def _filter_local_trade_date_window(
-    df: pd.DataFrame,
-    trade_dates: pd.Series,
-    *,
-    start_ts: pd.Timestamp | None,
-    end_ts: pd.Timestamp | None,
+    df: pd.DataFrame, trade_dates: pd.Series, *, start_ts: pd.Timestamp | None, end_ts: pd.Timestamp | None
 ) -> tuple[pd.DataFrame, pd.Series]:
     if start_ts is not None:
         mask = trade_dates.ge(start_ts)
@@ -255,20 +241,10 @@ def _read_local_daily(
             df = df.loc[mask].copy()
             td_raw = td_raw.loc[mask]
         trade_dates = pd.to_datetime(td_raw, format="%Y%m%d", errors="raise")
-        df, trade_dates = _filter_local_trade_date_window(
-            df,
-            trade_dates,
-            start_ts=start_ts,
-            end_ts=end_ts,
-        )
+        df, trade_dates = _filter_local_trade_date_window(df, trade_dates, start_ts=start_ts, end_ts=end_ts)
     else:
         trade_dates = pd.to_datetime(td_raw, errors="raise")
-        df, trade_dates = _filter_local_trade_date_window(
-            df,
-            trade_dates,
-            start_ts=start_ts,
-            end_ts=end_ts,
-        )
+        df, trade_dates = _filter_local_trade_date_window(df, trade_dates, start_ts=start_ts, end_ts=end_ts)
     if trade_dates.isna().any():
         bad = df.loc[trade_dates.isna()].head(5).to_dict(orient="records")
         raise DataValidationError(f"本地行情 trade_date 存在 NaT: {bad}")
@@ -286,10 +262,7 @@ def _read_local_daily(
 
 
 def _probe_local_ohlcv_availability(
-    symbol_codes: tuple[str, ...],
-    *,
-    start_date: Optional[str],
-    end_date: Optional[str],
+    symbol_codes: tuple[str, ...], *, start_date: Optional[str], end_date: Optional[str]
 ) -> dict[str, bool]:
     local_dir = _get_local_data_dir()
     if local_dir is None:
@@ -298,11 +271,7 @@ def _probe_local_ohlcv_availability(
     for symbol in symbol_codes:
         try:
             frame = _read_local_daily(
-                local_dir,
-                symbol,
-                start_date=start_date,
-                end_date=end_date,
-                columns=["trade_date"],
+                local_dir, symbol, start_date=start_date, end_date=end_date, columns=["trade_date"]
             )
         except (FileNotFoundError, PriceDataError):
             out[symbol] = False

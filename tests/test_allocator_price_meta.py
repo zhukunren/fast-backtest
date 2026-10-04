@@ -29,9 +29,6 @@ def _price_df(dates: list[str]) -> pd.DataFrame:
         (["2024-01-02", "2024-01-02"], "duplicate stock_code\\+trade_date"),
     ],
 )
-def test_price_panel_rejects_dates_that_break_positional_lookup(
-    dates: list[str],
-    message: str,
-) -> None:
+def test_price_panel_rejects_dates_that_break_positional_lookup(dates: list[str], message: str) -> None:
     with pytest.raises(DataValidationError, match=message):
         PricePanel.from_frame(_price_df(dates))

@@ -1,27 +1,18 @@
 """Loopback server and client for the resident runtime transport."""
+
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
 import os
 import secrets
 import socket
 import threading
 import uuid
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from .runtime_host import RuntimeHost
 from .runtime_transport_protocol import (
     _ACTIONS,
-    _TransportRequestHandler,
-    _TransportTCPServer,
-    _decode_frame,
-    _encode_frame,
-    _invoke_handler,
-    _is_loopback_host,
-    _json_bytes,
-    _require_loopback_host,
-    _require_port,
-    _require_positive_limit,
     DEFAULT_MAX_MESSAGE_BYTES,
     DEFAULT_MAX_RUN_PAYLOAD_BYTES,
     DEFAULT_SOCKET_TIMEOUT_SECONDS,
@@ -35,6 +26,16 @@ from .runtime_transport_protocol import (
     RuntimeTransportProtocolError,
     RuntimeTransportRemoteError,
     RuntimeTransportUnavailableError,
+    _decode_frame,
+    _encode_frame,
+    _invoke_handler,
+    _is_loopback_host,
+    _json_bytes,
+    _require_loopback_host,
+    _require_port,
+    _require_positive_limit,
+    _TransportRequestHandler,
+    _TransportTCPServer,
 )
 
 
@@ -61,14 +62,8 @@ class RuntimeTransportServer:
         self.run_handler = run_handler
         if run_handler is not None and not callable(run_handler):
             raise TypeError("run_handler must be callable")
-        self.max_message_bytes = _require_positive_limit(
-            max_message_bytes,
-            name="max_message_bytes",
-        )
-        self.max_run_payload_bytes = _require_positive_limit(
-            max_run_payload_bytes,
-            name="max_run_payload_bytes",
-        )
+        self.max_message_bytes = _require_positive_limit(max_message_bytes, name="max_message_bytes")
+        self.max_run_payload_bytes = _require_positive_limit(max_run_payload_bytes, name="max_run_payload_bytes")
         self.socket_timeout_seconds = float(socket_timeout_seconds)
         if self.socket_timeout_seconds <= 0:
             raise ValueError("socket_timeout_seconds must be > 0")
@@ -112,9 +107,7 @@ class RuntimeTransportServer:
             if self._serve_thread is not None and self._serve_thread.is_alive():
                 return self
             thread = threading.Thread(
-                target=self.serve_forever,
-                name=f"resident-runtime-{self.server_id[:8]}",
-                daemon=True,
+                target=self.serve_forever, name=f"resident-runtime-{self.server_id[:8]}", daemon=True
             )
             self._serve_thread = thread
             thread.start()
@@ -165,21 +158,13 @@ class RuntimeTransportServer:
     def __exit__(self, exc_type: object, exc: object, traceback: object) -> None:
         self.stop()
 
-    def _error_response(
-        self,
-        request_id: str,
-        exc: RuntimeTransportError,
-    ) -> dict[str, object]:
+    def _error_response(self, request_id: str, exc: RuntimeTransportError) -> dict[str, object]:
         return {
             "protocol": RUNTIME_TRANSPORT_NAME,
             "protocol_version": RUNTIME_TRANSPORT_VERSION,
             "request_id": request_id,
             "ok": False,
-            "error": {
-                "code": exc.code,
-                "type": type(exc).__name__,
-                "message": str(exc),
-            },
+            "error": {"code": exc.code, "type": type(exc).__name__, "message": str(exc)},
         }
 
     def _success_response(self, request_id: str, result: Mapping[str, Any]) -> dict[str, object]:
@@ -209,21 +194,14 @@ class RuntimeTransportServer:
         except Exception as exc:
             response = self._error_response(
                 request_id,
-                RuntimeTransportError(
-                    f"transport server error: {type(exc).__name__}: {exc}",
-                    code="server_error",
-                ),
+                RuntimeTransportError(f"transport server error: {type(exc).__name__}: {exc}", code="server_error"),
             )
         try:
             connection.sendall(_encode_frame(response, max_message_bytes=self.max_message_bytes))
         except (OSError, RuntimeTransportError):
             return
         if str(message.get("action") or "").strip().casefold() == "shutdown" and response.get("ok"):
-            threading.Thread(
-                target=self.stop,
-                name="resident-runtime-shutdown",
-                daemon=True,
-            ).start()
+            threading.Thread(target=self.stop, name="resident-runtime-shutdown", daemon=True).start()
 
     def _validate_request(self, message: Mapping[str, Any]) -> tuple[str, str, Mapping[str, Any]]:
         if str(message.get("protocol") or "") != RUNTIME_TRANSPORT_NAME:
@@ -304,22 +282,17 @@ class RuntimeTransportServer:
                 code = "handler_failed"
                 if type(exc).__name__ == "RuntimeCancelledError":
                     code = "cancelled"
-                raise RuntimeTransportError(
-                    f"runtime run failed: {type(exc).__name__}: {exc}",
-                    code=code,
-                ) from exc
+                raise RuntimeTransportError(f"runtime run failed: {type(exc).__name__}: {exc}", code=code) from exc
             if result is None:
                 return {"completed": True, "run_id": run_id}
             if not isinstance(result, Mapping):
-                raise RuntimeTransportError(
-                    "runtime run handler must return a JSON object",
-                    code="invalid_run_result",
-                )
+                raise RuntimeTransportError("runtime run handler must return a JSON object", code="invalid_run_result")
             _json_bytes(result)
             return dict(result)
         finally:
             with self._state_lock:
                 self._active_requests.pop(request_id, None)
+
 
 class RuntimeTransportClient:
     """Short-lived socket client for one :class:`RuntimeTransportEndpoint`."""
@@ -347,19 +320,12 @@ class RuntimeTransportClient:
         self.timeout_seconds = float(timeout_seconds)
         if self.timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be > 0")
-        self.max_message_bytes = _require_positive_limit(
-            max_message_bytes,
-            name="max_message_bytes",
-        )
+        self.max_message_bytes = _require_positive_limit(max_message_bytes, name="max_message_bytes")
         self.expected_runtime_identity = dict(expected_runtime_identity or {})
         _json_bytes(self.expected_runtime_identity)
 
     def request(
-        self,
-        action: str,
-        payload: Mapping[str, Any] | None = None,
-        *,
-        request_id: str | None = None,
+        self, action: str, payload: Mapping[str, Any] | None = None, *, request_id: str | None = None
     ) -> Mapping[str, Any]:
         normalized_action = str(action or "").strip().casefold()
         if normalized_action not in _ACTIONS:
@@ -376,27 +342,19 @@ class RuntimeTransportClient:
         frame = _encode_frame(message, max_message_bytes=self.max_message_bytes)
         try:
             connection = socket.create_connection(
-                (self.endpoint.host, self.endpoint.port),
-                timeout=self.timeout_seconds,
+                (self.endpoint.host, self.endpoint.port), timeout=self.timeout_seconds
             )
         except (OSError, socket.timeout) as exc:
-            raise RuntimeTransportUnavailableError(
-                f"unable to connect to runtime transport: {exc}"
-            ) from exc
+            raise RuntimeTransportUnavailableError(f"unable to connect to runtime transport: {exc}") from exc
         with connection:
             connection.settimeout(self.timeout_seconds)
             try:
                 connection.sendall(frame)
-                response = _decode_frame(
-                    connection,
-                    max_message_bytes=self.max_message_bytes,
-                )
+                response = _decode_frame(connection, max_message_bytes=self.max_message_bytes)
             except RuntimeTransportError:
                 raise
             except (OSError, socket.timeout) as exc:
-                raise RuntimeTransportUnavailableError(
-                    f"runtime transport request failed: {exc}"
-                ) from exc
+                raise RuntimeTransportUnavailableError(f"runtime transport request failed: {exc}") from exc
         self._validate_response(response, request_id)
         if not bool(response.get("ok")):
             error = response.get("error")
@@ -420,9 +378,7 @@ class RuntimeTransportClient:
         except (TypeError, ValueError) as exc:
             raise RuntimeTransportProtocolError("runtime response has no protocol version") from exc
         if version != RUNTIME_TRANSPORT_VERSION:
-            raise RuntimeTransportIncompatibleError(
-                f"runtime response protocol version {version} is unsupported"
-            )
+            raise RuntimeTransportIncompatibleError(f"runtime response protocol version {version} is unsupported")
         if str(response.get("request_id") or "") != request_id:
             raise RuntimeTransportProtocolError("runtime response request_id does not match")
 
@@ -431,9 +387,7 @@ class RuntimeTransportClient:
         if self.expected_runtime_identity:
             actual = result.get("runtime_identity")
             if actual != self.expected_runtime_identity:
-                raise RuntimeTransportIncompatibleError(
-                    "runtime source/dependency identity does not match the client"
-                )
+                raise RuntimeTransportIncompatibleError("runtime source/dependency identity does not match the client")
         return result
 
     def status(self) -> Mapping[str, Any]:

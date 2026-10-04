@@ -15,24 +15,17 @@ from tests.test_import_boundaries import (
     _run_python_json,
 )
 
-
 pytestmark = pytest.mark.integration
 
 
 def test_strategy_author_modules_use_only_strategies_api() -> None:
     author_files = [
         *sorted((ROOT / "strategy_library").rglob("*.py"), key=lambda path: str(path).casefold()),
-        *sorted(
-            (ROOT / "web" / "strategy_library").rglob("*.py"),
-            key=lambda path: str(path).casefold(),
-        ),
+        *sorted((ROOT / "web" / "strategy_library").rglob("*.py"), key=lambda path: str(path).casefold()),
         ROOT / "strategies" / "templates" / "factor_template.py",
         ROOT / "strategies" / "templates" / "iterative_template.py",
         ROOT / "strategies" / "templates" / "template.py",
-        *sorted(
-            (ROOT / "strategies" / "templates" / "examples").rglob("*.py"),
-            key=lambda path: str(path).casefold(),
-        ),
+        *sorted((ROOT / "strategies" / "templates" / "examples").rglob("*.py"), key=lambda path: str(path).casefold()),
     ]
     violations: list[str] = []
     for path in author_files:
@@ -41,8 +34,7 @@ def test_strategy_author_modules_use_only_strategies_api() -> None:
         forbidden = sorted(
             module
             for module in _absolute_imported_modules(path)
-            if _module_matches_prefix(module, "strategies")
-            and module != "strategies.api"
+            if _module_matches_prefix(module, "strategies") and module != "strategies.api"
         )
         if forbidden:
             violations.append(f"{path.relative_to(ROOT)} -> {forbidden}")
@@ -65,14 +57,13 @@ def test_main_project_code_has_no_static_research_imports():
     ]
     for base in targets:
         for path in sorted(
-            (p for p in base.rglob("*.py") if not _is_ignored_source_scan_path(p)),
-            key=lambda p: str(p).casefold(),
+            (p for p in base.rglob("*.py") if not _is_ignored_source_scan_path(p)), key=lambda p: str(p).casefold()
         ):
             imported = _imported_modules(path)
             assert all(not module.startswith("research") for module in imported), str(path.relative_to(ROOT))
-            assert all(
-                not module.startswith("projects." + "factor_research") for module in imported
-            ), str(path.relative_to(ROOT))
+            assert all(not module.startswith("projects." + "factor_research") for module in imported), str(
+                path.relative_to(ROOT)
+            )
 
 
 def test_main_project_v2_bridge_entrypoints_stay_removed() -> None:
@@ -96,16 +87,7 @@ def test_engine_v2_source_does_not_import_main_project_packages() -> None:
     v2_src = ROOT.parent / "engine_v2" / "src"
     if not v2_src.is_dir():
         pytest.skip("external engine_v2 project not present")
-    forbidden_prefixes = (
-        "app",
-        "backtest",
-        "config",
-        "core",
-        "data",
-        "strategies",
-        "trading",
-        "web",
-    )
+    forbidden_prefixes = ("app", "backtest", "config", "core", "data", "strategies", "trading", "web")
     violations: list[str] = []
     for path in sorted(v2_src.rglob("*.py"), key=lambda p: str(p).casefold()):
         imported = _absolute_imported_modules(path)
@@ -125,11 +107,7 @@ def test_web_entrypoints_use_direct_web_owners_without_library_facade():
     server_imported = _imported_modules(ROOT / "web" / "server.py")
     execution_imported = _imported_modules(ROOT / "web" / "execution.py")
 
-    assert {
-        "web.library_catalog",
-        "web.library_curves",
-        "web.library_runtime",
-    } <= server_imported
+    assert {"web.library_catalog", "web.library_curves", "web.library_runtime"} <= server_imported
     assert "app.backtest_session_service" in execution_imported
 
 
@@ -170,11 +148,7 @@ print(json.dumps({
 """
     )
 
-    assert state == {
-        "app": False,
-        "config": False,
-        "backtest.orchestration": False,
-    }
+    assert state == {"app": False, "config": False, "backtest.orchestration": False}
 
 
 def test_web_module_entry_import_stays_lightweight() -> None:
@@ -191,11 +165,7 @@ print(json.dumps({
 """
     )
 
-    assert state == {
-        "web.server": False,
-        "web.library": False,
-        "config": False,
-    }
+    assert state == {"web.server": False, "web.library": False, "config": False}
 
 
 def test_validate_strategy_tool_import_stays_lightweight() -> None:
@@ -212,11 +182,7 @@ print(json.dumps({
 """
     )
 
-    assert state == {
-        "config": False,
-        "app.strategy_validation_service": False,
-        "backtest.orchestration": False,
-    }
+    assert state == {"config": False, "app.strategy_validation_service": False, "backtest.orchestration": False}
 
 
 def test_check_topn_slice_tool_import_stays_lightweight() -> None:
@@ -232,10 +198,7 @@ print(json.dumps({
 """
     )
 
-    assert state == {
-        "config": False,
-        "pandas": False,
-    }
+    assert state == {"config": False, "pandas": False}
 
 
 def test_run_curated_regression_tool_import_stays_lightweight() -> None:
@@ -253,12 +216,7 @@ print(json.dumps({
 """
     )
 
-    assert state == {
-        "config": False,
-        "backtest.orchestration": False,
-        "pandas": False,
-        "pytest": False,
-    }
+    assert state == {"config": False, "backtest.orchestration": False, "pandas": False, "pytest": False}
 
 
 def test_session_metadata_updates_are_centralized_in_helper():
@@ -340,18 +298,11 @@ def test_core_strategies_package_has_no_concrete_strategy_tiers() -> None:
 
 
 def test_agent_tooling_directories_are_not_tracked_source() -> None:
-    completed = subprocess.run(
-        ["git", "ls-files"],
-        cwd=str(ROOT),
-        capture_output=True,
-        text=True,
-        check=True,
-    )
+    completed = subprocess.run(["git", "ls-files"], cwd=str(ROOT), capture_output=True, text=True, check=True)
     offenders = [
         path
         for path in completed.stdout.splitlines()
-        if (ROOT / path).exists()
-        and ("/.codex/" in path.replace("\\", "/") or "/.claude/" in path.replace("\\", "/"))
+        if (ROOT / path).exists() and ("/.codex/" in path.replace("\\", "/") or "/.claude/" in path.replace("\\", "/"))
     ]
     assert offenders == []
 
@@ -388,11 +339,7 @@ def test_source_tree_uses_dataframe_schema_for_heavy_normalizers() -> None:
         for node in ast.walk(tree):
             if not isinstance(node, ast.ImportFrom) or node.module != "core.schema":
                 continue
-            heavy_names = sorted(
-                alias.name
-                for alias in node.names
-                if alias.name in forbidden_names
-            )
+            heavy_names = sorted(alias.name for alias in node.names if alias.name in forbidden_names)
             if heavy_names:
                 violations.append(f"{path.relative_to(ROOT)} -> {heavy_names}")
     assert violations == []

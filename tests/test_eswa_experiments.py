@@ -9,10 +9,15 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
+from tools.eswa_experiments import freeze as freeze_module
 from tools.eswa_experiments.analysis import extract_results
 from tools.eswa_experiments.dsl import DEFAULT_GRAMMAR, DslError, StrategyDslSpec, compile_strategy, sample_strategy
-from tools.eswa_experiments import freeze as freeze_module
-from tools.eswa_experiments.objectives import ObjectiveSpec, evaluate_objectives, summarize_metrics, turnover_from_execution
+from tools.eswa_experiments.objectives import (
+    ObjectiveSpec,
+    evaluate_objectives,
+    summarize_metrics,
+    turnover_from_execution,
+)
 from tools.eswa_experiments.operators import IterativeOperator
 from tools.eswa_experiments.protocol import ProtocolError, load_protocol, stable_hash
 from tools.eswa_experiments.runner import build_execution_plan, run_experiment
@@ -25,7 +30,6 @@ from tools.eswa_experiments.statistics import (
     summarize_paired_budget_rows,
 )
 from tools.eswa_experiments.trajectory import TrajectoryEvent, TrajectoryWriter
-
 
 ROOT = Path(__file__).resolve().parents[1]
 PILOT_PROTOCOL = ROOT / "docs" / "paper_submission" / "eswa_experiment_protocol_pilot.json"
@@ -55,8 +59,7 @@ def test_formal_protocol_requires_a_pit_snapshot(tmp_path: Path) -> None:
 
 
 def test_formal_freeze_binds_input_identity_and_allows_one_oos_claim(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     candidate = ROOT / "strategy_library" / "generated" / "codex_post_burst_quiet_reclaim.py"
     assert candidate.is_file()
@@ -214,9 +217,7 @@ def test_objective_gap_and_common_metrics() -> None:
     assert result["passed"] is False
     assert result["objectives"][0]["gap"] == pytest.approx(1.0)
 
-    execution = SimpleNamespace(
-        fills_df=pd.DataFrame({"qty": [10, 20], "price": [10.0, 5.0]})
-    )
+    execution = SimpleNamespace(fills_df=pd.DataFrame({"qty": [10, 20], "price": [10.0, 5.0]}))
     assert turnover_from_execution(execution, pd.DataFrame({"equity": [100.0, 110.0]})) == pytest.approx(200.0 / 105.0)
 
 
@@ -271,11 +272,7 @@ def test_cli_entrypoints_load_when_run_as_scripts() -> None:
         "tools/eswa_result_extract.py",
     ):
         completed = subprocess.run(
-            [sys.executable, script, "--help"],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            check=False,
+            [sys.executable, script, "--help"], cwd=ROOT, capture_output=True, text=True, check=False
         )
         assert completed.returncode == 0, (script, completed.stdout, completed.stderr)
 
@@ -359,11 +356,6 @@ def test_paired_budget_summary_requires_complete_pairs() -> None:
         {"objective_id": "o1", "replicate": 1, "condition": "one_shot", "budget": 20, "success": False},
         {"objective_id": "o1", "replicate": 1, "condition": "iterative", "budget": 20, "success": True},
     ]
-    summary = summarize_paired_budget_rows(
-        rows,
-        left_condition="one_shot",
-        right_condition="iterative",
-        budget=20,
-    )
+    summary = summarize_paired_budget_rows(rows, left_condition="one_shot", right_condition="iterative", budget=20)
     assert summary["pair_count"] == 1
     assert summary["mcnemar"]["risk_difference"] == pytest.approx(1.0)

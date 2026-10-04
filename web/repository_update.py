@@ -1,4 +1,5 @@
 """Fail-closed GitHub fast-forward updates for the Web maintenance console."""
+
 from __future__ import annotations
 
 import os
@@ -21,7 +22,6 @@ from web.maintenance_common import (
     start_maintenance_task,
 )
 from web.task_coordinator import TaskOwnershipError
-
 
 _REMOTE_NAME = "origin"
 _SAFE_BRANCH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$")
@@ -87,21 +87,11 @@ def _configured_update_branch(current_branch: str) -> str:
         branch = configured
     else:
         remote_head = _git_text(
-            "symbolic-ref",
-            "--quiet",
-            "--short",
-            f"refs/remotes/{_REMOTE_NAME}/HEAD",
-            required=False,
+            "symbolic-ref", "--quiet", "--short", f"refs/remotes/{_REMOTE_NAME}/HEAD", required=False
         )
         prefix = f"{_REMOTE_NAME}/"
-        branch = remote_head[len(prefix):] if remote_head.startswith(prefix) else current_branch
-    if (
-        not branch
-        or not _SAFE_BRANCH.fullmatch(branch)
-        or ".." in branch
-        or "@{" in branch
-        or branch.endswith(".lock")
-    ):
+        branch = remote_head[len(prefix) :] if remote_head.startswith(prefix) else current_branch
+    if not branch or not _SAFE_BRANCH.fullmatch(branch) or ".." in branch or "@{" in branch or branch.endswith(".lock"):
         raise MaintenanceRequestError("GitHub 更新分支配置无效", status_code=500)
     return branch
 
@@ -212,9 +202,7 @@ def start_version_update() -> bool:
         failed_count = 0
         try:
             fetch_task = MaintenanceTask(
-                "git_fetch",
-                "获取 GitHub 最新版本",
-                ("git", "fetch", "--prune", _REMOTE_NAME, update_branch),
+                "git_fetch", "获取 GitHub 最新版本", ("git", "fetch", "--prune", _REMOTE_NAME, update_branch)
             )
             checkpoint_task(task_lease)
             task_lease.set_current(fetch_task.label)
@@ -223,10 +211,7 @@ def start_version_update() -> bool:
             task_lease.append_result(fetch_result, deep=True)
             if fetch_result["status"] == "failed":
                 failed_count += 1
-                task_lease.append_result(
-                    _skipped_update_result("GitHub 获取失败，未修改本地文件。"),
-                    deep=True,
-                )
+                task_lease.append_result(_skipped_update_result("GitHub 获取失败，未修改本地文件。"), deep=True)
                 return
 
             checkpoint_task(task_lease)
@@ -245,20 +230,24 @@ def start_version_update() -> bool:
                     "restart_required": False,
                 }
             elif ahead:
-                result = {**_skipped_update_result("本地分支与 GitHub 版本已分叉，未修改本地文件。"), "status": "failed"}
+                result = {
+                    **_skipped_update_result("本地分支与 GitHub 版本已分叉，未修改本地文件。"),
+                    "status": "failed",
+                }
             else:
-                result = run_command(MaintenanceTask(
-                    "git_fast_forward",
-                    "应用最新版本",
-                    ("git", "merge", "--ff-only", target_ref),
-                ), timeout=120.0)
+                result = run_command(
+                    MaintenanceTask("git_fast_forward", "应用最新版本", ("git", "merge", "--ff-only", target_ref)),
+                    timeout=120.0,
+                )
                 if result["status"] == "completed":
                     new_revision = _git_text("rev-parse", "HEAD", required=False)
-                    result.update({
-                        "previous_revision": previous_revision,
-                        "revision": new_revision,
-                        "restart_required": new_revision != previous_revision,
-                    })
+                    result.update(
+                        {
+                            "previous_revision": previous_revision,
+                            "revision": new_revision,
+                            "restart_required": new_revision != previous_revision,
+                        }
+                    )
             if result["status"] == "failed":
                 failed_count += 1
             checkpoint_task(task_lease)
@@ -273,17 +262,10 @@ def start_version_update() -> bool:
                 pass
         except TaskOwnershipError as exc:
             log_event(
-                "WARNING",
-                "maintenance",
-                "Version update worker stopped after task ownership loss",
-                error=str(exc),
+                "WARNING", "maintenance", "Version update worker stopped after task ownership loss", error=str(exc)
             )
         finally:
-            finish_task(
-                "version_update",
-                failed_count=failed_count,
-                task_lease=task_lease,
-            )
+            finish_task("version_update", failed_count=failed_count, task_lease=task_lease)
 
     try:
         threading.Thread(target=_worker, name="web-version-update", daemon=True).start()

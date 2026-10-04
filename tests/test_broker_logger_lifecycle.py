@@ -6,19 +6,14 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
+import core.logging as core_logging
 from backtest.broker import runner
 from backtest.broker.result import BrokerPortfolioResult
-import core.logging as core_logging
 from tests_support.panel_native_fixtures import make_panel_selection
 
 
 def _run_kwargs(tmp_path: Path) -> dict[str, object]:
-    signal_df = pd.DataFrame(
-        {
-            "trade_date": [pd.Timestamp("2024-01-02")],
-            "stock_code": ["000001.SZ"],
-        }
-    )
+    signal_df = pd.DataFrame({"trade_date": [pd.Timestamp("2024-01-02")], "stock_code": ["000001.SZ"]})
     price_frame = pd.DataFrame(
         {
             "trade_date": [pd.Timestamp("2024-01-02")],
@@ -62,8 +57,7 @@ def _track_owned_logger(monkeypatch: pytest.MonkeyPatch) -> tuple[object, list[o
 
 
 def test_run_broker_portfolio_preserves_success_when_owned_logger_close_fails(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     owned_logger, close_calls = _track_owned_logger(monkeypatch)
 
@@ -76,11 +70,7 @@ def test_run_broker_portfolio_preserves_success_when_owned_logger_close_fails(
     expected = _empty_result()
     monkeypatch.setattr(runner, "_prepare_broker_execution", lambda *args, **kwargs: prepared)
     monkeypatch.setattr(runner, "_run_broker_days", lambda value: None)
-    monkeypatch.setattr(
-        runner,
-        "BrokerResultProjector",
-        lambda value: SimpleNamespace(build=lambda: expected),
-    )
+    monkeypatch.setattr(runner, "BrokerResultProjector", lambda value: SimpleNamespace(build=lambda: expected))
 
     result = runner.run_broker_portfolio(**_run_kwargs(tmp_path))
 
@@ -89,8 +79,7 @@ def test_run_broker_portfolio_preserves_success_when_owned_logger_close_fails(
 
 
 def test_run_broker_portfolio_closes_owned_logger_after_early_result(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     owned_logger, close_calls = _track_owned_logger(monkeypatch)
     expected = _empty_result()
@@ -103,8 +92,7 @@ def test_run_broker_portfolio_closes_owned_logger_after_early_result(
 
 
 def test_run_broker_portfolio_preserves_original_error_when_owned_logger_close_fails(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     owned_logger, close_calls = _track_owned_logger(monkeypatch)
 
@@ -124,21 +112,12 @@ def test_run_broker_portfolio_preserves_original_error_when_owned_logger_close_f
     assert close_calls == [owned_logger]
 
 
-def test_run_broker_portfolio_does_not_close_external_logger(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
+def test_run_broker_portfolio_does_not_close_external_logger(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     external_logger = object()
     expected = _empty_result()
+    monkeypatch.setattr(runner, "get_run_logger", lambda *args, **kwargs: pytest.fail("external logger must be reused"))
     monkeypatch.setattr(
-        runner,
-        "get_run_logger",
-        lambda *args, **kwargs: pytest.fail("external logger must be reused"),
-    )
-    monkeypatch.setattr(
-        core_logging,
-        "close_run_logger",
-        lambda value: pytest.fail("external logger must not be closed"),
+        core_logging, "close_run_logger", lambda value: pytest.fail("external logger must not be closed")
     )
     monkeypatch.setattr(runner, "_prepare_broker_execution", lambda *args, **kwargs: expected)
     kwargs = _run_kwargs(tmp_path)

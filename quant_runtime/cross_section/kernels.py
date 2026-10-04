@@ -1,4 +1,5 @@
 """Deterministic rank, transform and neutralization kernels."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -7,6 +8,7 @@ from typing import Iterable
 import numpy as np
 
 from core.array_ops import rank_values
+
 from ..exceptions import ContractError
 
 
@@ -15,12 +17,7 @@ def _date_rows(rows_by_date: Iterable[np.ndarray]) -> Iterable[np.ndarray]:
         yield np.asarray(rows, dtype=np.int64)
 
 
-def rank_average(
-    values: np.ndarray,
-    rows_by_date: Iterable[np.ndarray],
-    *,
-    pct: bool = False,
-) -> np.ndarray:
+def rank_average(values: np.ndarray, rows_by_date: Iterable[np.ndarray], *, pct: bool = False) -> np.ndarray:
     """Average-tie rank, 1-based within each date, with NaN preservation."""
     source = np.asarray(values, dtype=float)
     result = np.full(len(source), np.nan, dtype=float)
@@ -36,11 +33,7 @@ def rank_average(
 
 
 def winsorize(
-    values: np.ndarray,
-    rows_by_date: Iterable[np.ndarray],
-    *,
-    lower: float = 0.01,
-    upper: float = 0.99,
+    values: np.ndarray, rows_by_date: Iterable[np.ndarray], *, lower: float = 0.01, upper: float = 0.99
 ) -> np.ndarray:
     if not 0 <= lower <= upper <= 1:
         raise ContractError("winsorize bounds must satisfy 0 <= lower <= upper <= 1")
@@ -57,12 +50,7 @@ def winsorize(
     return result
 
 
-def zscore(
-    values: np.ndarray,
-    rows_by_date: Iterable[np.ndarray],
-    *,
-    ddof: int = 0,
-) -> np.ndarray:
+def zscore(values: np.ndarray, rows_by_date: Iterable[np.ndarray], *, ddof: int = 0) -> np.ndarray:
     if int(ddof) < 0:
         raise ContractError("zscore ddof must be non-negative")
     source = np.asarray(values, dtype=float)
@@ -100,10 +88,12 @@ def bucketize(
             order = valid_rows[np.argsort(source[valid_rows], kind="mergesort")]
         else:
             order = valid_rows[
-                np.lexsort((
-                    np.asarray([codes[int(asset_id_by_row[row])] for row in valid_rows], dtype=object),
-                    source[valid_rows],
-                ))
+                np.lexsort(
+                    (
+                        np.asarray([codes[int(asset_id_by_row[row])] for row in valid_rows], dtype=object),
+                        source[valid_rows],
+                    )
+                )
             ]
         groups = np.array_split(order, int(quantiles))
         for bucket, group in enumerate(groups, start=1):
@@ -151,12 +141,7 @@ def _exposure_names(exposure_names: Iterable[str] | None, width: int) -> tuple[s
     return normalized
 
 
-def _diagnostic_weights(
-    rows: np.ndarray,
-    weights: np.ndarray | None,
-    *,
-    scale: float,
-) -> np.ndarray:
+def _diagnostic_weights(rows: np.ndarray, weights: np.ndarray | None, *, scale: float) -> np.ndarray:
     if weights is None:
         return np.ones(len(rows), dtype=float)
     return np.asarray(weights[rows], dtype=float) / scale
@@ -176,11 +161,7 @@ def _weighted_mean_and_std(values: np.ndarray, weights: np.ndarray) -> tuple[flo
     return _finite_float(mean), _finite_float(np.sqrt(variance))
 
 
-def _weighted_correlation(
-    left: np.ndarray,
-    right: np.ndarray,
-    weights: np.ndarray,
-) -> float | None:
+def _weighted_correlation(left: np.ndarray, right: np.ndarray, weights: np.ndarray) -> float | None:
     if len(left) < 2:
         return None
     left_mean, _ = _weighted_mean_and_std(left, weights)
@@ -191,8 +172,8 @@ def _weighted_correlation(
         total_weight = float(np.sum(weights))
         left_delta = left - left_mean
         right_delta = right - right_mean
-        left_variance = float(np.sum(weights * left_delta ** 2) / total_weight)
-        right_variance = float(np.sum(weights * right_delta ** 2) / total_weight)
+        left_variance = float(np.sum(weights * left_delta**2) / total_weight)
+        right_variance = float(np.sum(weights * right_delta**2) / total_weight)
         covariance = float(np.sum(weights * left_delta * right_delta) / total_weight)
         denominator = float(np.sqrt(left_variance * right_variance))
         correlation = covariance / denominator if denominator > 0 else np.nan
@@ -248,10 +229,10 @@ def neutralize(
             if np.issubdtype(group_values.dtype, np.number):
                 valid &= np.isfinite(group_values[rows])
             else:
-                valid &= np.asarray([
-                    value is not None and value == value and bool(str(value).strip())
-                    for value in group_values[rows]
-                ], dtype=bool)
+                valid &= np.asarray(
+                    [value is not None and value == value and bool(str(value).strip()) for value in group_values[rows]],
+                    dtype=bool,
+                )
         candidate_rows = rows[valid]
         date_diag: dict[str, object] = {
             "date_id": date_id,
@@ -282,10 +263,7 @@ def neutralize(
             "coefficient_status": "not_available",
             "mean_intercept": None,
             "mean_coefficients": {name: None for name in names},
-            "exposure_correlations": {
-                name: {"pre": None, "post": None}
-                for name in names
-            },
+            "exposure_correlations": {name: {"pre": None, "post": None} for name in names},
         }
         if group_values is None:
             group_sets = (candidate_rows,) if len(candidate_rows) else ()
@@ -351,7 +329,7 @@ def neutralize(
             with np.errstate(over="ignore", invalid="ignore"):
                 group_mean, _ = _weighted_mean_and_std(y, diagnostic_weights)
                 if group_mean is not None:
-                    total_sse += float(np.sum(diagnostic_weights * group_residual ** 2))
+                    total_sse += float(np.sum(diagnostic_weights * group_residual**2))
                     total_sst += float(np.sum(diagnostic_weights * (y - group_mean) ** 2))
         fitted_samples = sum(len(group_rows) for group_rows in fitted_rows)
         date_diag["fitted_samples"] = int(fitted_samples)
@@ -399,11 +377,4 @@ def neutralize(
     return NeutralizationResult(residual, tuple(diagnostics))
 
 
-__all__ = [
-    "NeutralizationResult",
-    "bucketize",
-    "neutralize",
-    "rank_average",
-    "winsorize",
-    "zscore",
-]
+__all__ = ["NeutralizationResult", "bucketize", "neutralize", "rank_average", "winsorize", "zscore"]

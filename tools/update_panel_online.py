@@ -3,6 +3,7 @@
 Existing panels are refreshed with TuShare ``daily(trade_date=...)``.  A
 missing panel falls back to a full per-stock ``pro_bar`` build.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -25,46 +26,37 @@ if str(ROOT) not in sys.path:
 
 from config import get_config  # noqa: E402
 from core.exceptions import DataSourceError, DataValidationError  # noqa: E402
-from data.incomplete_ohlcv import (  # noqa: E402
-    configured_incomplete_ohlcv_policy,
-)
+from data.incomplete_ohlcv import configured_incomplete_ohlcv_policy  # noqa: E402
 from data.local_source import _coerce_trade_date_series  # noqa: E402
 from data.tushare_client import (  # noqa: E402
     create_tushare_client,
     redact_tushare_error,
     resolve_required_tushare_token,
 )
-from tools.panel_build_outputs import (  # noqa: E402
-    normalize_panel_frame as _normalize_panel_frame,
-    stats as _stats,
-    verify_panel_parquet,
-)
+from tools.panel_build_config import resolve_tushare_timeout  # noqa: E402
+from tools.panel_build_outputs import normalize_panel_frame as _normalize_panel_frame  # noqa: E402
+from tools.panel_build_outputs import stats as _stats
+from tools.panel_build_outputs import verify_panel_parquet
 from tools.panel_build_runtime import PanelBuildSink as _PanelBuildSink  # noqa: E402
-from tools.panel_build_sources import (  # noqa: E402
-    manifest_path as _manifest_path,
-    normalize_columns as _normalize_columns,
-    parse_include_stock_codes as _parse_include_stock_codes,
-    select_tushare_stock_rows as _select_tushare_stock_rows,
-)
+from tools.panel_build_sources import manifest_path as _manifest_path  # noqa: E402
+from tools.panel_build_sources import normalize_columns as _normalize_columns
+from tools.panel_build_sources import parse_include_stock_codes as _parse_include_stock_codes
+from tools.panel_build_sources import select_tushare_stock_rows as _select_tushare_stock_rows
 from tools.panel_build_stats import (  # noqa: E402
     DEFAULT_COLUMNS,
     DEFAULT_OUTPUT,
     TUSHARE_STOCK_BASIC_FIELDS,
     TUSHARE_TRADE_CAL_FIELDS,
     VerifyStats,
-    StatsAccumulator as _StatsAccumulator,
 )
-from tools.panel_online_io import (  # noqa: E402
-    atomic_write_frame as _atomic_write_frame,
-    cleanup_sidecars as _cleanup_sidecars,
-    load_existing as _load_existing,
-    merge_frames as _merge,
-    publish_sidecars as _publish_sidecars,
-    stage_sidecars as _stage_sidecars,
-    write_manifest as _write_manifest,
-)
-from tools.panel_build_config import resolve_tushare_timeout  # noqa: E402
-
+from tools.panel_build_stats import StatsAccumulator as _StatsAccumulator
+from tools.panel_online_io import atomic_write_frame as _atomic_write_frame  # noqa: E402
+from tools.panel_online_io import cleanup_sidecars as _cleanup_sidecars
+from tools.panel_online_io import load_existing as _load_existing
+from tools.panel_online_io import merge_frames as _merge
+from tools.panel_online_io import publish_sidecars as _publish_sidecars
+from tools.panel_online_io import stage_sidecars as _stage_sidecars
+from tools.panel_online_io import write_manifest as _write_manifest
 
 TUSHARE_DAILY_FIELDS = "ts_code,trade_date,open,high,low,close,pre_close,change,pct_chg,vol,amount"
 TUSHARE_PRO_BAR_MAX_ROWS = int(os.getenv("PANEL_TUSHARE_MAX_ROWS", "6000"))
@@ -73,13 +65,9 @@ TUSHARE_RETRY_ATTEMPTS = max(1, int(os.getenv("PANEL_TUSHARE_RETRY_ATTEMPTS", "3
 TUSHARE_RETRY_DELAY_SEC = max(0.0, float(os.getenv("PANEL_TUSHARE_RETRY_DELAY_SEC", "1.0")))
 TUSHARE_RETRY_BACKOFF = max(1.0, float(os.getenv("PANEL_TUSHARE_RETRY_BACKOFF", "2.0")))
 TUSHARE_RETRY_MAX_DELAY_SEC = max(
-    TUSHARE_RETRY_DELAY_SEC,
-    float(os.getenv("PANEL_TUSHARE_RETRY_MAX_DELAY_SEC", "30.0")),
+    TUSHARE_RETRY_DELAY_SEC, float(os.getenv("PANEL_TUSHARE_RETRY_MAX_DELAY_SEC", "30.0"))
 )
-TUSHARE_MIN_INTERVAL_SEC = max(
-    0.0,
-    float(os.getenv("PANEL_TUSHARE_MIN_INTERVAL_SEC", "0.2")),
-)
+TUSHARE_MIN_INTERVAL_SEC = max(0.0, float(os.getenv("PANEL_TUSHARE_MIN_INTERVAL_SEC", "0.2")))
 
 
 class _CallLimiter:
@@ -104,9 +92,7 @@ def _resolve_output_path(raw: str, *, cfg) -> Path:
     path = Path(str(raw or DEFAULT_OUTPUT).strip())
     if path.is_absolute():
         return path
-    repo_root = getattr(cfg, "repo_root", None) or getattr(
-        getattr(cfg, "paths", None), "repo_root", None
-    )
+    repo_root = getattr(cfg, "repo_root", None) or getattr(getattr(cfg, "paths", None), "repo_root", None)
     base = Path(repo_root) if repo_root is not None else Path.cwd()
     return (base / path).resolve()
 
@@ -146,16 +132,11 @@ def _call_with_retry(operation, *, label: str, token: str):
             last_error = exc
             if attempt >= TUSHARE_RETRY_ATTEMPTS:
                 break
-            delay = min(
-                TUSHARE_RETRY_MAX_DELAY_SEC,
-                TUSHARE_RETRY_DELAY_SEC * (TUSHARE_RETRY_BACKOFF ** (attempt - 1)),
-            )
+            delay = min(TUSHARE_RETRY_MAX_DELAY_SEC, TUSHARE_RETRY_DELAY_SEC * (TUSHARE_RETRY_BACKOFF ** (attempt - 1)))
             if delay > 0:
                 time.sleep(delay)
     message = redact_tushare_error(last_error, token=token)
-    raise DataSourceError(
-        f"{label}失败，已重试 {TUSHARE_RETRY_ATTEMPTS} 次: {message}"
-    ) from None
+    raise DataSourceError(f"{label}失败，已重试 {TUSHARE_RETRY_ATTEMPTS} 次: {message}") from None
 
 
 def _client(cfg, *, timeout: float | None, token: str):
@@ -168,11 +149,7 @@ def _client(cfg, *, timeout: float | None, token: str):
 
 def _stock_basic(pro, *, token: str) -> pd.DataFrame:
     frame = _call_with_retry(
-        lambda: pro.stock_basic(
-            exchange="",
-            list_status="L",
-            fields=TUSHARE_STOCK_BASIC_FIELDS,
-        ),
+        lambda: pro.stock_basic(exchange="", list_status="L", fields=TUSHARE_STOCK_BASIC_FIELDS),
         label="TuShare stock_basic 获取",
         token=token,
     )
@@ -184,19 +161,17 @@ def _stock_basic(pro, *, token: str) -> pd.DataFrame:
     work = work.loc[work["ts_code"].str.match(r"^\d{6}\.(SZ|SH|BJ)$", case=False)].copy()
     if work.empty:
         raise DataSourceError("TuShare stock_basic 没有正常上市的 A 股")
-    return work.drop_duplicates("ts_code", keep="last").sort_values(
-        "ts_code", key=lambda values: values.str.casefold(), kind="mergesort"
-    ).reset_index(drop=True)
+    return (
+        work.drop_duplicates("ts_code", keep="last")
+        .sort_values("ts_code", key=lambda values: values.str.casefold(), kind="mergesort")
+        .reset_index(drop=True)
+    )
 
 
 def _trade_calendar(pro, *, exchange: str, start_date: str, end_date: str, token: str) -> pd.DataFrame:
     frame = _call_with_retry(
         lambda: pro.trade_cal(
-            exchange=exchange,
-            start_date=start_date,
-            end_date=end_date,
-            is_open="1",
-            fields=TUSHARE_TRADE_CAL_FIELDS,
+            exchange=exchange, start_date=start_date, end_date=end_date, is_open="1", fields=TUSHARE_TRADE_CAL_FIELDS
         ),
         label="TuShare trade_cal 获取",
         token=token,
@@ -205,9 +180,7 @@ def _trade_calendar(pro, *, exchange: str, start_date: str, end_date: str, token
         raise DataSourceError("TuShare trade_cal 未返回有效交易日历")
     work = frame.copy()
     work["cal_date"] = pd.to_datetime(
-        work["cal_date"].astype(str).str.strip(),
-        format="%Y%m%d",
-        errors="raise",
+        work["cal_date"].astype(str).str.strip(), format="%Y%m%d", errors="raise"
     ).dt.strftime("%Y%m%d")
     if "is_open" in work.columns:
         work = work.loc[work["is_open"].astype(str).str.strip().eq("1")].copy()
@@ -244,29 +217,17 @@ def _pro_bar(pro, *, stock_code: str, start_date: str, end_date: str, columns: l
     import tushare as ts
 
     frame = _call_with_retry(
-        lambda: ts.pro_bar(
-            api=pro,
-            ts_code=stock_code,
-            start_date=start_date,
-            end_date=end_date,
-            freq="D",
-            asset="E",
-        ),
+        lambda: ts.pro_bar(api=pro, ts_code=stock_code, start_date=start_date, end_date=end_date, freq="D", asset="E"),
         label=f"TuShare pro_bar 获取 {stock_code} {start_date}~{end_date}",
         token=token,
     )
     return _normalize_daily_frame(frame, columns=columns)
 
 
-def _pro_bar_range(pro, *, stock_code: str, start_date: str, end_date: str, columns: list[str], token: str, depth: int = 0) -> pd.DataFrame:
-    frame = _pro_bar(
-        pro,
-        stock_code=stock_code,
-        start_date=start_date,
-        end_date=end_date,
-        columns=columns,
-        token=token,
-    )
+def _pro_bar_range(
+    pro, *, stock_code: str, start_date: str, end_date: str, columns: list[str], token: str, depth: int = 0
+) -> pd.DataFrame:
+    frame = _pro_bar(pro, stock_code=stock_code, start_date=start_date, end_date=end_date, columns=columns, token=token)
     if len(frame) < TUSHARE_PRO_BAR_MAX_ROWS or depth >= TUSHARE_PRO_BAR_MAX_DEPTH or start_date >= end_date:
         return frame
     start = pd.Timestamp(start_date)
@@ -276,17 +237,35 @@ def _pro_bar_range(pro, *, stock_code: str, start_date: str, end_date: str, colu
     right_start = (middle + pd.Timedelta(days=1)).strftime("%Y%m%d")
     combined = pd.concat(
         [
-            _pro_bar_range(pro, stock_code=stock_code, start_date=start_date, end_date=left_end, columns=columns, token=token, depth=depth + 1),
-            _pro_bar_range(pro, stock_code=stock_code, start_date=right_start, end_date=end_date, columns=columns, token=token, depth=depth + 1),
+            _pro_bar_range(
+                pro,
+                stock_code=stock_code,
+                start_date=start_date,
+                end_date=left_end,
+                columns=columns,
+                token=token,
+                depth=depth + 1,
+            ),
+            _pro_bar_range(
+                pro,
+                stock_code=stock_code,
+                start_date=right_start,
+                end_date=end_date,
+                columns=columns,
+                token=token,
+                depth=depth + 1,
+            ),
         ],
         ignore_index=True,
     )
     if combined.empty:
         return pd.DataFrame(columns=columns)
     combined["trade_date"] = _coerce_trade_date_series(combined["trade_date"])
-    return combined.drop_duplicates(["stock_code", "trade_date"], keep="last").sort_values(
-        ["stock_code", "trade_date"], kind="mergesort"
-    ).reset_index(drop=True)
+    return (
+        combined.drop_duplicates(["stock_code", "trade_date"], keep="last")
+        .sort_values(["stock_code", "trade_date"], kind="mergesort")
+        .reset_index(drop=True)
+    )
 
 
 def _full_build(*, args, cfg, pro, token, stock_rows, columns, output, start_date, end_date) -> VerifyStats:
@@ -300,12 +279,12 @@ def _full_build(*, args, cfg, pro, token, stock_rows, columns, output, start_dat
             raise DataSourceError(f"写入 Parquet panel 需要 pyarrow: {exc}") from exc
     workers = _resolve_workers(args.workers, count=len(stock_rows))
     tmp = output.with_name(f".{output.name}.online-{os.getpid()}-{time.time_ns()}")
-    worker_args = argparse.Namespace(
-        dry_run=args.dry_run,
-        quiet=args.quiet,
-        progress_every=args.progress_every,
+    worker_args = argparse.Namespace(dry_run=args.dry_run, quiet=args.quiet, progress_every=args.progress_every)
+    stats = _StatsAccumulator(
+        columns,
+        incomplete_ohlcv_policy=configured_incomplete_ohlcv_policy(cfg),
+        audit_source="tools.update_panel_online",
     )
-    stats = _StatsAccumulator(columns, incomplete_ohlcv_policy=configured_incomplete_ohlcv_policy(cfg), audit_source="tools.update_panel_online")
     sink = _PanelBuildSink(
         pa=pa,
         pq=pq,
@@ -320,7 +299,9 @@ def _full_build(*, args, cfg, pro, token, stock_rows, columns, output, start_dat
 
     def fetch(meta):
         code = str(meta.get("ts_code") or "").strip().upper()
-        return code, _pro_bar_range(pro, stock_code=code, start_date=start_date, end_date=end_date, columns=columns, token=token)
+        return code, _pro_bar_range(
+            pro, stock_code=code, start_date=start_date, end_date=end_date, columns=columns, token=token
+        )
 
     try:
         if workers <= 1:
@@ -351,20 +332,25 @@ def update_panel(args: argparse.Namespace):
     policy = configured_incomplete_ohlcv_policy(cfg)
     output = _resolve_output_path(args.output, cfg=cfg)
     requested_columns = _normalize_columns(
-        [item.strip() for item in str(args.columns or "").split(",") if item.strip()]
-        or list(DEFAULT_COLUMNS)
+        [item.strip() for item in str(args.columns or "").split(",") if item.strip()] or list(DEFAULT_COLUMNS)
     )
     requested_mode = str(args.mode or "auto").strip().lower()
     existing = None
     manifest = None
-    if requested_mode == "incremental" or (requested_mode == "auto" and output.is_file() and _manifest_path(output).is_file()):
+    if requested_mode == "incremental" or (
+        requested_mode == "auto" and output.is_file() and _manifest_path(output).is_file()
+    ):
         existing, manifest = _load_existing(output, policy=policy)
         mode = "incremental"
     else:
         mode = "full"
     tushare_cfg = getattr(cfg, "tushare", None)
-    calendar_start = _normalize_date(args.calendar_start or getattr(tushare_cfg, "trade_cal_start", "") or "19900101", field="calendar_start")
-    calendar_end = _normalize_date(args.calendar_end or getattr(tushare_cfg, "trade_cal_end", "") or "20351231", field="calendar_end")
+    calendar_start = _normalize_date(
+        args.calendar_start or getattr(tushare_cfg, "trade_cal_start", "") or "19900101", field="calendar_start"
+    )
+    calendar_end = _normalize_date(
+        args.calendar_end or getattr(tushare_cfg, "trade_cal_end", "") or "20351231", field="calendar_end"
+    )
     if mode == "incremental":
         max_date = _normalize_date(manifest.get("max_trade_date"), field="manifest.max_trade_date")
         default_start = (pd.Timestamp(max_date) + pd.Timedelta(days=1)).strftime("%Y%m%d")
@@ -379,20 +365,39 @@ def update_panel(args: argparse.Namespace):
     token = resolve_required_tushare_token(cfg=cfg)
     pro = _client(cfg, timeout=resolve_tushare_timeout(args.tushare_timeout), token=token)
     stock_basic = _stock_basic(pro, token=token)
-    stock_rows = _select_tushare_stock_rows(stock_basic, include=_parse_include_stock_codes(args.include), stock_limit=max(0, int(args.stock_limit or 0)))
-    trade_calendar = _trade_calendar(pro, exchange=str(getattr(tushare_cfg, "exchange", "") or ""), start_date=calendar_start, end_date=calendar_end, token=token)
+    stock_rows = _select_tushare_stock_rows(
+        stock_basic, include=_parse_include_stock_codes(args.include), stock_limit=max(0, int(args.stock_limit or 0))
+    )
+    trade_calendar = _trade_calendar(
+        pro,
+        exchange=str(getattr(tushare_cfg, "exchange", "") or ""),
+        start_date=calendar_start,
+        end_date=calendar_end,
+        token=token,
+    )
     if mode == "incremental":
         columns = list(existing.columns)
-        dates = sorted({str(value) for value in trade_calendar.loc[trade_calendar["cal_date"].between(start_date, end_date), "cal_date"]})
+        dates = sorted(
+            {
+                str(value)
+                for value in trade_calendar.loc[trade_calendar["cal_date"].between(start_date, end_date), "cal_date"]
+            }
+        )
         incoming_frames = []
         workers = _resolve_workers(args.workers, count=max(1, len(dates)))
         if workers <= 1:
             incoming_frames = [_daily(pro, trade_date=date, columns=columns, token=token) for date in dates]
         else:
             with ThreadPoolExecutor(max_workers=workers) as executor:
-                futures = [executor.submit(_daily, pro, trade_date=date, columns=columns, token=token) for date in dates]
+                futures = [
+                    executor.submit(_daily, pro, trade_date=date, columns=columns, token=token) for date in dates
+                ]
                 incoming_frames = [future.result() for future in futures]
-        incoming = pd.concat([frame for frame in incoming_frames if not frame.empty], ignore_index=True) if any(not frame.empty for frame in incoming_frames) else pd.DataFrame(columns=columns)
+        incoming = (
+            pd.concat([frame for frame in incoming_frames if not frame.empty], ignore_index=True)
+            if any(not frame.empty for frame in incoming_frames)
+            else pd.DataFrame(columns=columns)
+        )
         merged = _merge(existing, incoming) if not incoming.empty else existing
         normalized = _normalize_panel_frame(merged, incomplete_ohlcv_policy=policy)
         _atomic_write_frame(normalized, output, dry_run=args.dry_run)
@@ -400,7 +405,17 @@ def update_panel(args: argparse.Namespace):
         source = "tushare_daily"
     else:
         columns = requested_columns
-        stats = _full_build(args=args, cfg=cfg, pro=pro, token=token, stock_rows=stock_rows, columns=columns, output=output, start_date=start_date, end_date=end_date)
+        stats = _full_build(
+            args=args,
+            cfg=cfg,
+            pro=pro,
+            token=token,
+            stock_rows=stock_rows,
+            columns=columns,
+            output=output,
+            start_date=start_date,
+            end_date=end_date,
+        )
         source = "tushare_pro_bar"
     verify = verify_panel_parquet(output, incomplete_ohlcv_policy=policy) if args.verify and not args.dry_run else None
     sidecars = None
@@ -408,7 +423,15 @@ def update_panel(args: argparse.Namespace):
         sidecars, staged = _stage_sidecars(output, stock_basic, trade_calendar)
         try:
             _publish_sidecars(staged)
-            _write_manifest(output=output, stats=verify or stats, sidecars=sidecars, source=source, mode=mode, start_date=start_date, end_date=end_date)
+            _write_manifest(
+                output=output,
+                stats=verify or stats,
+                sidecars=sidecars,
+                source=source,
+                mode=mode,
+                start_date=start_date,
+                end_date=end_date,
+            )
         finally:
             _cleanup_sidecars(staged)
     result = {

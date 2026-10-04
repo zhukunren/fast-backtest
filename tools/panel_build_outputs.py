@@ -1,4 +1,5 @@
 """Validation, manifest and sidecar output for Panel builds."""
+
 from __future__ import annotations
 
 import json
@@ -24,22 +25,21 @@ from data.incomplete_ohlcv import (
     attach_incomplete_ohlcv_diagnostic,
 )
 from data.local_source import _coerce_trade_date_series
+
+from .panel_build_sources import dataset_path
 from .panel_build_stats import (
     NUMERIC_COLUMNS,
     REQUIRED_COLUMNS,
     STOCK_BASIC_FILENAME,
-    TUSHARE_META_COLUMNS,
     TRADE_CALENDAR_FILENAME,
+    TUSHARE_META_COLUMNS,
     StatsAccumulator,
     VerifyStats,
 )
-from .panel_build_sources import dataset_path
 
 
 def normalize_panel_frame(
-    df: pd.DataFrame,
-    *,
-    incomplete_ohlcv_policy: str = DEFAULT_INCOMPLETE_OHLCV_POLICY,
+    df: pd.DataFrame, *, incomplete_ohlcv_policy: str = DEFAULT_INCOMPLETE_OHLCV_POLICY
 ) -> pd.DataFrame:
     missing = sorted(set(REQUIRED_COLUMNS) - set(df.columns), key=str.casefold)
     if missing:
@@ -53,9 +53,7 @@ def normalize_panel_frame(
     for col in [col for col in out.columns if col in NUMERIC_COLUMNS]:
         out[col] = pd.to_numeric(out[col], errors="coerce").astype("float64")
     out, diagnostic = apply_incomplete_ohlcv_policy(
-        out,
-        policy=incomplete_ohlcv_policy,
-        source="tools.build_panel_parquet",
+        out, policy=incomplete_ohlcv_policy, source="tools.build_panel_parquet"
     )
     for col in [col for col in out.columns if col in TUSHARE_META_COLUMNS or col == "stock_code"]:
         out[col] = out[col].astype("string")
@@ -78,7 +76,9 @@ def stats(df: pd.DataFrame, *, incomplete_ohlcv_policy: str = DEFAULT_INCOMPLETE
     return acc.snapshot()
 
 
-def verify_panel_parquet(path: str | Path, *, incomplete_ohlcv_policy: str = DEFAULT_INCOMPLETE_OHLCV_POLICY) -> VerifyStats:
+def verify_panel_parquet(
+    path: str | Path, *, incomplete_ohlcv_policy: str = DEFAULT_INCOMPLETE_OHLCV_POLICY
+) -> VerifyStats:
     panel_path = Path(path)
     if not panel_path.exists():
         raise DataSourceError(f"Parquet panel 路径不存在: {panel_path}")
@@ -162,7 +162,9 @@ def write_panel_manifest(
     return payload
 
 
-def write_panel_sidecars(*, dataset_path: Path, stock_basic: pd.DataFrame, trade_calendar: pd.DataFrame) -> dict[str, dict[str, object]]:
+def write_panel_sidecars(
+    *, dataset_path: Path, stock_basic: pd.DataFrame, trade_calendar: pd.DataFrame
+) -> dict[str, dict[str, object]]:
     paths = {
         "stock_basic": dataset_path.parent / STOCK_BASIC_FILENAME,
         "trade_calendar": dataset_path.parent / TRADE_CALENDAR_FILENAME,
@@ -177,7 +179,12 @@ def write_panel_sidecars(*, dataset_path: Path, stock_basic: pd.DataFrame, trade
             os.replace(tmp, path)
         finally:
             tmp.unlink(missing_ok=True)
-        result[name] = {"file": path.name, "path": str(path), "file_sha256": sha256_file(path), "rows": int(len(frames[name]))}
+        result[name] = {
+            "file": path.name,
+            "path": str(path),
+            "file_sha256": sha256_file(path),
+            "rows": int(len(frames[name])),
+        }
     return result
 
 

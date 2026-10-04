@@ -1,20 +1,17 @@
 """Broker trade-plan construction from panel-native row positions."""
+
 from __future__ import annotations
 
-from dataclasses import dataclass
 import logging
+from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
 
+from backtest.panel_native import QuoteStore, SelectionBatch
 from core.exceptions import ConfigurationError, DataValidationError
 
-from backtest.panel_native import QuoteStore, SelectionBatch
-
-from ..execution_semantics import (
-    iterate_trade_windows_from_flags,
-    resolve_execution_semantics,
-)
+from ..execution_semantics import iterate_trade_windows_from_flags, resolve_execution_semantics
 from ..trade_calendar import normalize_trade_days_index
 from ..trade_state_machine import apply_trade_state_machine
 
@@ -87,9 +84,7 @@ def ordered_selection_rows(
         outside = np.unique(dates[~np.isin(dates, allowed_days)])
         if len(outside):
             sample = [pd.Timestamp(value).strftime("%Y-%m-%d") for value in outside[:5]]
-            raise DataValidationError(
-                f"{source_name} rows contain dates outside trade_days: {sample}"
-            )
+            raise DataValidationError(f"{source_name} rows contain dates outside trade_days: {sample}")
         for row, date in zip(rows.tolist(), dates):
             position = int(row)
             if position in seen:
@@ -104,17 +99,8 @@ def ordered_selection_rows(
             seen.add(position)
             by_date.setdefault(date, []).append(position)
 
-    ordered = [
-        row
-        for date in allowed_days
-        for row in by_date.get(date, ())
-    ]
-    return (
-        np.asarray(ordered, dtype=np.int64),
-        trade_days_idx,
-        dropped_selected,
-        dropped_candidate,
-    )
+    ordered = [row for date in allowed_days for row in by_date.get(date, ())]
+    return (np.asarray(ordered, dtype=np.int64), trade_days_idx, dropped_selected, dropped_candidate)
 
 
 def build_trade_plan(
@@ -132,11 +118,7 @@ def build_trade_plan(
         raise ConfigurationError("build_trade_plan 需要显式传入 execution_policy。")
     semantics = resolve_execution_semantics(execution_policy)
     signal_rows, trade_days_idx, _, _ = ordered_selection_rows(
-        selection,
-        quotes,
-        trade_days=trade_days,
-        buy_timing=semantics.buy_timing,
-        include_candidates=include_candidates,
+        selection, quotes, trade_days=trade_days, buy_timing=semantics.buy_timing, include_candidates=include_candidates
     )
     if not len(signal_rows):
         return []
@@ -202,13 +184,7 @@ def build_trade_plan(
                 )
             )
 
-    plans.sort(
-        key=lambda item: (
-            item.entry_date,
-            rank_by_row.get(item.signal_row, 10**9),
-            item.stock_code,
-        )
-    )
+    plans.sort(key=lambda item: (item.entry_date, rank_by_row.get(item.signal_row, 10**9), item.stock_code))
     return plans
 
 
@@ -234,11 +210,7 @@ def build_entry_retry_intents(
         raise ConfigurationError("build_entry_retry_intents 需要显式传入 execution_policy。")
     semantics = resolve_execution_semantics(execution_policy)
     signal_rows, trade_days_idx, _, _ = ordered_selection_rows(
-        selection,
-        quotes,
-        trade_days=trade_days,
-        buy_timing=semantics.buy_timing,
-        include_candidates=include_candidates,
+        selection, quotes, trade_days=trade_days, buy_timing=semantics.buy_timing, include_candidates=include_candidates
     )
     if not len(signal_rows):
         return []
@@ -307,20 +279,8 @@ def build_entry_retry_intents(
                 )
             )
 
-    intents.sort(
-        key=lambda item: (
-            item.entry_date,
-            rank_by_row.get(item.signal_row, 10**9),
-            item.stock_code,
-        )
-    )
+    intents.sort(key=lambda item: (item.entry_date, rank_by_row.get(item.signal_row, 10**9), item.stock_code))
     return intents
 
 
-__all__ = [
-    "EntryRetryIntent",
-    "TradePlan",
-    "build_entry_retry_intents",
-    "build_trade_plan",
-    "ordered_selection_rows",
-]
+__all__ = ["EntryRetryIntent", "TradePlan", "build_entry_retry_intents", "build_trade_plan", "ordered_selection_rows"]

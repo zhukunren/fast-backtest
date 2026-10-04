@@ -1,4 +1,5 @@
 """Operational log and run-event API routes."""
+
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -52,14 +53,7 @@ def create_operations_blueprint(services: OperationsRouteServices) -> Blueprint:
             message, level, event, page, fields = normalize_client_log_event(data)
         except ValueError as exc:
             return jsonify({"error": str(exc)}), 400
-        services.log_event(
-            level,
-            "client",
-            message,
-            event=event,
-            page=page,
-            fields=fields,
-        )
+        services.log_event(level, "client", message, event=event, page=page, fields=fields)
         return jsonify({"ok": True})
 
     @blueprint.get("/api/run_events")

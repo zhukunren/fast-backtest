@@ -1,4 +1,5 @@
 """Bounded stock/date/row waves for pure panel computations."""
+
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -38,11 +39,7 @@ def _stock_row_ranges(panel: PricePanel, workers: int) -> list[np.ndarray]:
         boundaries.append(max(lower, min(candidate, upper)))
     boundaries.append(stock_count)
     return [
-        np.arange(
-            int(offsets[boundaries[index]]),
-            int(offsets[boundaries[index + 1]]),
-            dtype=np.int64,
-        )
+        np.arange(int(offsets[boundaries[index]]), int(offsets[boundaries[index + 1]]), dtype=np.int64)
         for index in range(actual)
     ]
 
@@ -63,19 +60,12 @@ def _date_row_ranges(panel: PricePanel, workers: int) -> list[np.ndarray]:
     boundaries.append(date_count)
     rows: list[np.ndarray] = []
     for index in range(actual):
-        chunks = [
-            panel.index.date_rows(date_id)
-            for date_id in range(boundaries[index], boundaries[index + 1])
-        ]
+        chunks = [panel.index.date_rows(date_id) for date_id in range(boundaries[index], boundaries[index + 1])]
         rows.append(np.concatenate(chunks).astype(np.int64, copy=False))
     return rows
 
 
-def _date_row_blocks(
-    panel: PricePanel,
-    workers: int,
-    halo: int,
-) -> list[tuple[np.ndarray, np.ndarray]]:
+def _date_row_blocks(panel: PricePanel, workers: int, halo: int) -> list[tuple[np.ndarray, np.ndarray]]:
     date_count = len(panel.index.date_offsets) - 1
     if date_count == 0:
         empty = np.empty(0, dtype=np.int64)
@@ -116,20 +106,14 @@ def _invoke_kernel(kernel: object, panel: PanelView) -> object:
 
 
 def _invoke_feature_node(
-    panel: PricePanel,
-    store: ColumnStore,
-    node: FeatureNodeSpec,
-    input_rows: np.ndarray,
-    target_rows: np.ndarray,
+    panel: PricePanel, store: ColumnStore, node: FeatureNodeSpec, input_rows: np.ndarray, target_rows: np.ndarray
 ) -> tuple[np.ndarray, dict[str, np.ndarray]]:
     result = _invoke_kernel(node.kernel, PanelView(panel, store, input_rows))
     if not hasattr(result, "columns") or not isinstance(result.columns, Mapping):
         raise DataValidationError(f"feature node {node.node_id} must return FeatureBatch")
     names = tuple(str(name) for name in result.columns)
     if names != node.output_names:
-        raise DataValidationError(
-            f"feature node {node.node_id} returned columns {names}; expected {node.output_names}"
-        )
+        raise DataValidationError(f"feature node {node.node_id} returned columns {names}; expected {node.output_names}")
     columns: dict[str, np.ndarray] = {}
     for name in node.output_names:
         values = np.asarray(result.columns[name], dtype=node.output_dtype)
@@ -155,9 +139,7 @@ class _WaveColumnStore:
 
     @property
     def names(self) -> tuple[str, ...]:
-        return self._base.names + tuple(
-            name for name in self._columns if name not in self._base.names
-        )
+        return self._base.names + tuple(name for name in self._columns if name not in self._base.names)
 
     def column(self, name: str) -> np.ndarray:
         if name in self._columns:
@@ -196,18 +178,13 @@ def _invoke_feature_block(
             if len(values) == len(input_rows) and len(input_rows) != len(target_rows):
                 values = values[np.isin(input_rows, target_rows)]
             if len(values) != len(target_rows):
-                raise DataValidationError(
-                    f"feature node {node.node_id} output {name!r} has invalid target length"
-                )
+                raise DataValidationError(f"feature node {node.node_id} output {name!r} has invalid target length")
             output_buffers[name][target_rows] = values
     return target_rows
 
 
 def _invoke_signal_kernel(
-    panel: PricePanel,
-    store: ColumnStore,
-    kernel: SignalKernel,
-    rows: np.ndarray,
+    panel: PricePanel, store: ColumnStore, kernel: SignalKernel, rows: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray, dict[str, np.ndarray]]:
     result = _invoke_kernel(kernel, PanelView(panel, store, rows))
     if not hasattr(result, "buy_raw") or not hasattr(result, "sell_raw"):
@@ -239,18 +216,9 @@ class PanelWaveExecutor:
         self.workers = max(1, int(workers))
 
     def _node_blocks(self, panel: PricePanel, node: FeatureNodeSpec) -> list[tuple[np.ndarray, np.ndarray]]:
-        parallel = bool(
-            self.executor is not None
-            and self.workers > 1
-            and node.deterministic
-            and node.parallel_safe
-        )
+        parallel = bool(self.executor is not None and self.workers > 1 and node.deterministic and node.parallel_safe)
         if node.scope == "stock":
-            rows = (
-                _stock_row_ranges(panel, self.workers)
-                if parallel
-                else [np.arange(panel.row_count, dtype=np.int64)]
-            )
+            rows = _stock_row_ranges(panel, self.workers) if parallel else [np.arange(panel.row_count, dtype=np.int64)]
             return [(item, item) for item in rows]
         if node.scope in {"date", "date_group"}:
             return _date_row_blocks(panel, self.workers if parallel else 1, node.halo)
@@ -307,9 +275,7 @@ class PanelWaveExecutor:
         return waves
 
     def _wave_blocks(
-        self,
-        panel: PricePanel,
-        nodes: tuple[FeatureNodeSpec, ...],
+        self, panel: PricePanel, nodes: tuple[FeatureNodeSpec, ...]
     ) -> list[tuple[np.ndarray, np.ndarray]]:
         kind = self._partition_kind(nodes[0])
         parallel = bool(
@@ -325,12 +291,7 @@ class PanelWaveExecutor:
             return _date_row_blocks(panel, workers, halo)
         return [(rows, rows) for rows in _row_ranges(panel.row_count, workers)]
 
-    def execute_feature_wave(
-        self,
-        panel: PricePanel,
-        store: ColumnStore,
-        nodes: tuple[FeatureNodeSpec, ...],
-    ) -> None:
+    def execute_feature_wave(self, panel: PricePanel, store: ColumnStore, nodes: tuple[FeatureNodeSpec, ...]) -> None:
         blocks = self._wave_blocks(panel, nodes)
         parallel = bool(
             self.executor is not None
@@ -339,34 +300,19 @@ class PanelWaveExecutor:
             and all(node.deterministic and node.parallel_safe for node in nodes)
         )
         output_buffers = {
-            name: np.empty(panel.row_count, dtype=node.output_dtype)
-            for node in nodes
-            for name in node.output_names
+            name: np.empty(panel.row_count, dtype=node.output_dtype) for node in nodes for name in node.output_names
         }
         if parallel:
             futures = [
                 self.executor.submit(
-                    _invoke_feature_block,
-                    panel,
-                    store,
-                    nodes,
-                    input_rows,
-                    target_rows,
-                    output_buffers,
+                    _invoke_feature_block, panel, store, nodes, input_rows, target_rows, output_buffers
                 )
                 for input_rows, target_rows in blocks
             ]
             results = [future.result() for future in futures]
         else:
             results = [
-                _invoke_feature_block(
-                    panel,
-                    store,
-                    nodes,
-                    input_rows,
-                    target_rows,
-                    output_buffers,
-                )
+                _invoke_feature_block(panel, store, nodes, input_rows, target_rows, output_buffers)
                 for input_rows, target_rows in blocks
             ]
         coverage = np.zeros(panel.row_count, dtype=bool)
@@ -380,12 +326,7 @@ class PanelWaveExecutor:
             for name in node.output_names:
                 store.register(name, output_buffers[name], owner=f"feature_wave:{node.node_id}")
 
-    def execute_feature_node(
-        self,
-        panel: PricePanel,
-        store: ColumnStore,
-        node: FeatureNodeSpec,
-    ) -> None:
+    def execute_feature_node(self, panel: PricePanel, store: ColumnStore, node: FeatureNodeSpec) -> None:
         blocks = self._node_blocks(panel, node)
         parallel = bool(
             self.executor is not None
@@ -396,38 +337,27 @@ class PanelWaveExecutor:
         )
         if parallel:
             futures = [
-                self.executor.submit(
-                    _invoke_feature_node,
-                    panel,
-                    store,
-                    node,
-                    input_rows,
-                    target_rows,
-                )
+                self.executor.submit(_invoke_feature_node, panel, store, node, input_rows, target_rows)
                 for input_rows, target_rows in blocks
             ]
             results = [future.result() for future in futures]
         else:
             results = [
-                _invoke_feature_node(panel, store, node, input_rows, target_rows)
-                for input_rows, target_rows in blocks
+                _invoke_feature_node(panel, store, node, input_rows, target_rows) for input_rows, target_rows in blocks
             ]
         coverage = np.zeros(panel.row_count, dtype=bool)
         merged: dict[str, np.ndarray] = {}
         expected_dtypes: dict[str, np.dtype] = {}
         for rows, columns in results:
             if len(rows) and bool(coverage[rows].any()):
-                raise DataValidationError(
-                    f"feature node {node.node_id} returned overlapping row blocks"
-                )
+                raise DataValidationError(f"feature node {node.node_id} returned overlapping row blocks")
             coverage[rows] = True
             for name in node.output_names:
                 values = np.asarray(columns[name])
                 dtype = expected_dtypes.setdefault(name, values.dtype)
                 if values.dtype != dtype:
                     raise DataValidationError(
-                        f"feature node {node.node_id} output {name!r} changed dtype "
-                        "across row blocks"
+                        f"feature node {node.node_id} output {name!r} changed dtype across row blocks"
                     )
                 if name not in merged:
                     merged[name] = np.empty(panel.row_count, dtype=dtype)
@@ -450,16 +380,10 @@ class PanelWaveExecutor:
                 self.execute_feature_node(panel, store, wave[0])
         return store
 
-    def execute_signal_kernel(
-        self,
-        panel: PricePanel,
-        store: ColumnStore,
-    ) -> tuple[np.ndarray, np.ndarray]:
+    def execute_signal_kernel(self, panel: PricePanel, store: ColumnStore) -> tuple[np.ndarray, np.ndarray]:
         kernel = getattr(self.descriptor.plan, "signal_kernel", None)
         if kernel is None:
-            raise DataValidationError(
-                "signal kernel execution requires a declared SIGNAL_KERNEL"
-            )
+            raise DataValidationError("signal kernel execution requires a declared SIGNAL_KERNEL")
         scope = str(getattr(kernel, "scope", "row") or "row").strip().casefold()
         parallel = bool(
             self.executor is not None
@@ -473,22 +397,10 @@ class PanelWaveExecutor:
             else _row_ranges(panel.row_count, self.workers if parallel else 1)
         )
         if parallel and len(rows) > 1:
-            futures = [
-                self.executor.submit(
-                    _invoke_signal_kernel,
-                    panel,
-                    store,
-                    kernel,
-                    block,
-                )
-                for block in rows
-            ]
+            futures = [self.executor.submit(_invoke_signal_kernel, panel, store, kernel, block) for block in rows]
             results = [future.result() for future in futures]
         else:
-            results = [
-                _invoke_signal_kernel(panel, store, kernel, block)
-                for block in rows
-            ]
+            results = [_invoke_signal_kernel(panel, store, kernel, block) for block in rows]
         coverage = np.zeros(panel.row_count, dtype=bool)
         buy = np.empty(panel.row_count, dtype=bool)
         sell = np.empty(panel.row_count, dtype=bool)
@@ -509,9 +421,7 @@ class PanelWaveExecutor:
             for name, values in block_columns.items():
                 dtype = expected_dtypes.setdefault(name, values.dtype)
                 if values.dtype != dtype:
-                    raise DataValidationError(
-                        f"signal kernel output {name!r} changed dtype across row blocks"
-                    )
+                    raise DataValidationError(f"signal kernel output {name!r} changed dtype across row blocks")
                 if name not in columns:
                     columns[name] = np.empty(panel.row_count, dtype=dtype)
                 columns[name][block] = values
@@ -519,9 +429,7 @@ class PanelWaveExecutor:
             raise DataValidationError("signal kernel did not cover the full panel row space")
         from core.panel_contracts import SignalBatch
 
-        return store.register_signals(
-            SignalBatch(buy_raw=buy, sell_raw=sell, columns=columns)
-        )
+        return store.register_signals(SignalBatch(buy_raw=buy, sell_raw=sell, columns=columns))
 
 
 __all__ = ["PanelWaveExecutor"]

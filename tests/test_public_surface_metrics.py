@@ -9,7 +9,6 @@ from tools.change_surface_metrics import aggregate_change_surface_metrics
 from tools.change_surface_metrics import main as change_surface_metrics_main
 from tools.public_surface_metrics import collect_public_surface_metrics
 
-
 ROOT = Path(__file__).resolve().parents[1]
 INVENTORY_PATH = ROOT / "config" / "module_inventory.json"
 
@@ -47,15 +46,11 @@ def create(blueprint):
     )
     (web_root / "tests").mkdir()
     (web_root / "tests" / "test_routes.py").write_text(
-        '@app.get("/ignored")\ndef ignored():\n    return {}\n',
-        encoding="utf-8",
+        '@app.get("/ignored")\ndef ignored():\n    return {}\n', encoding="utf-8"
     )
 
     actual = collect_public_surface_metrics(
-        root=tmp_path,
-        public_cli_paths=[],
-        facade_modules=[],
-        compatibility_entries=[],
+        root=tmp_path, public_cli_paths=[], facade_modules=[], compatibility_entries=[]
     )
 
     assert actual["route_declaration_count"] == 2
@@ -87,9 +82,7 @@ def test_surface_metrics_rejects_absolute_declared_paths(tmp_path: Path) -> None
         compatibility_entries=[],
     )
 
-    assert actual["failures"] == [
-        "facade modules contains an invalid relative path: 'C:/workspace/facade.py'"
-    ]
+    assert actual["failures"] == ["facade modules contains an invalid relative path: 'C:/workspace/facade.py'"]
 
 
 def test_aggregate_change_surface_metrics_reports_averages_and_delta() -> None:
@@ -134,31 +127,18 @@ def test_aggregate_change_surface_metrics_reports_averages_and_delta() -> None:
     assert trend["first"]["python_module_count"] == 1
     assert trend["latest"]["python_module_count"] == 3
     assert trend["delta_latest_minus_first"]["python_module_count"] == 2
-    assert trend["samples"] == [
-        samples[0]["change_surface"],
-        samples[1]["change_surface"],
-    ]
+    assert trend["samples"] == [samples[0]["change_surface"], samples[1]["change_surface"]]
 
 
 def test_aggregate_change_surface_metrics_rejects_invalid_samples() -> None:
     with pytest.raises(ValueError, match="non-negative integer"):
-        aggregate_change_surface_metrics(
-            [
-                {
-                    "change_surface": {
-                        "changed_path_count": True,
-                    }
-                }
-            ]
-        )
+        aggregate_change_surface_metrics([{"change_surface": {"changed_path_count": True}}])
 
     with pytest.raises(ValueError, match="at least one"):
         aggregate_change_surface_metrics([])
 
 
-def test_aggregate_change_surface_history_outputs_sorted_cross_change_trend(
-    tmp_path: Path,
-) -> None:
+def test_aggregate_change_surface_history_outputs_sorted_cross_change_trend(tmp_path: Path) -> None:
     first = tmp_path / "a-plan.json"
     second = tmp_path / "b-plan.json"
     output = tmp_path / "current-plan.json"
@@ -195,15 +175,7 @@ def test_aggregate_change_surface_history_outputs_sorted_cross_change_trend(
         encoding="utf-8",
     )
 
-    assert change_surface_metrics_main(
-        [
-            "--plan",
-            str(second),
-            str(first),
-            "--json-out",
-            str(output),
-        ]
-    ) == 0
+    assert change_surface_metrics_main(["--plan", str(second), str(first), "--json-out", str(output)]) == 0
     payload = json.loads(output.read_text(encoding="utf-8"))
     trend = payload
 

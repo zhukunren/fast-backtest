@@ -7,19 +7,8 @@ import pytest
 
 from tools.retired_panel_path_gate import scan as scan_retired_panel_paths
 
-
 ROOT = Path(__file__).resolve().parents[1]
-PRODUCTION_ROOTS = (
-    "app",
-    "backtest",
-    "config",
-    "core",
-    "data",
-    "strategies",
-    "strategy_library",
-    "tools",
-    "web",
-)
+PRODUCTION_ROOTS = ("app", "backtest", "config", "core", "data", "strategies", "strategy_library", "tools", "web")
 RETIRED_MODULES = frozenset(
     {
         "backtest.engine_batch_panel",
@@ -34,8 +23,7 @@ RETIRED_MODULES = frozenset(
     }
 )
 RETIRED_FILES = tuple(
-    ROOT / Path(*module.split(".")).with_suffix(".py")
-    for module in sorted(RETIRED_MODULES, key=str.casefold)
+    ROOT / Path(*module.split(".")).with_suffix(".py") for module in sorted(RETIRED_MODULES, key=str.casefold)
 )
 RETIRED_RUNTIME_NAMES = frozenset(
     {
@@ -49,11 +37,7 @@ RETIRED_RUNTIME_NAMES = frozenset(
         "signal_frames",
     }
 )
-IDENTIFIER_ENFORCEMENT_ALLOWLIST = frozenset(
-    {
-        "strategies/static_check.py",
-    }
-)
+IDENTIFIER_ENFORCEMENT_ALLOWLIST = frozenset({"strategies/static_check.py"})
 
 pytestmark = pytest.mark.unit
 
@@ -64,11 +48,7 @@ def _production_python_files() -> tuple[Path, ...]:
         base = ROOT / root_name
         for path in sorted(base.rglob("*.py"), key=lambda item: str(item).casefold()):
             relative = path.relative_to(ROOT).as_posix()
-            if (
-                "/tests/" in f"/{relative}/"
-                or "/web_cache/" in f"/{relative}/"
-                or relative.startswith("web/data/")
-            ):
+            if "/tests/" in f"/{relative}/" or "/web_cache/" in f"/{relative}/" or relative.startswith("web/data/"):
                 continue
             paths.append(path)
     return tuple(sorted(paths, key=lambda item: str(item).casefold()))
@@ -107,9 +87,7 @@ def test_production_import_graph_and_identifiers_do_not_restore_retired_paths() 
         if relative in IDENTIFIER_ENFORCEMENT_ALLOWLIST:
             continue
         names = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
-        names.update(
-            node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)
-        )
+        names.update(node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute))
         retired_names = sorted(names & RETIRED_RUNTIME_NAMES, key=str.casefold)
         if retired_names:
             failures.append(f"{relative}: retired identifiers={retired_names}")
@@ -138,11 +116,7 @@ def test_production_guardrail_calls_do_not_restore_signal_dataframes() -> None:
             if not isinstance(value, ast.Call) or _call_name(value) != "apply_guardrails":
                 continue
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-            valid = (
-                len(targets) == 1
-                and isinstance(targets[0], (ast.Tuple, ast.List))
-                and len(targets[0].elts) == 3
-            )
+            valid = len(targets) == 1 and isinstance(targets[0], (ast.Tuple, ast.List)) and len(targets[0].elts) == 3
             if not valid:
                 failures.append(
                     f"{relative}:{getattr(node, 'lineno', '?')}: "
@@ -155,9 +129,7 @@ def test_panel_native_retirement_gate_passes() -> None:
     assert scan_retired_panel_paths(ROOT) == ()
 
 
-def test_retirement_gate_rejects_frame_builder_loops_and_multiple_calls(
-    tmp_path: Path,
-) -> None:
+def test_retirement_gate_rejects_frame_builder_loops_and_multiple_calls(tmp_path: Path) -> None:
     frame_path = tmp_path / "strategies" / "frame_compute.py"
     frame_path.parent.mkdir(parents=True)
     frame_path.write_text(
@@ -178,9 +150,7 @@ def compute_signal_batch(panel, builder):
     assert any("compute_signal_batch must call builder exactly once; got 0" in item for item in failures)
 
 
-def test_retirement_gate_rejects_panel_mode_and_stock_slice_formula_calls(
-    tmp_path: Path,
-) -> None:
+def test_retirement_gate_rejects_panel_mode_and_stock_slice_formula_calls(tmp_path: Path) -> None:
     frame_path = tmp_path / "strategies" / "frame_compute.py"
     frame_path.parent.mkdir(parents=True)
     frame_path.write_text(
@@ -223,9 +193,7 @@ class Strategy:
     assert any("retired helper '_compute_stock_signals'" in item for item in failures)
 
 
-def test_retirement_gate_rejects_unresolved_and_cross_module_private_helpers(
-    tmp_path: Path,
-) -> None:
+def test_retirement_gate_rejects_unresolved_and_cross_module_private_helpers(tmp_path: Path) -> None:
     frame_path = tmp_path / "strategies" / "frame_compute.py"
     frame_path.parent.mkdir(parents=True)
     frame_path.write_text(
@@ -257,20 +225,14 @@ class Strategy:
     failures = scan_retired_panel_paths(tmp_path)
 
     assert any("removed private helper call '_add_features' is forbidden" in item for item in failures)
+    assert any("panel strategy cannot call the single-stock preprocess_ohlcv helper" in item for item in failures)
     assert any(
-        "panel strategy cannot call the single-stock preprocess_ohlcv helper" in item
-        for item in failures
-    )
-    assert any(
-        "cross-module private helper call shared_strategy._compute_panel_signals is forbidden"
-        in item
+        "cross-module private helper call shared_strategy._compute_panel_signals is forbidden" in item
         for item in failures
     )
 
 
-def test_retirement_gate_rejects_stage_fallback_and_framework_output_ownership(
-    tmp_path: Path,
-) -> None:
+def test_retirement_gate_rejects_stage_fallback_and_framework_output_ownership(tmp_path: Path) -> None:
     frame_path = tmp_path / "strategies" / "frame_compute.py"
     frame_path.parent.mkdir(parents=True)
     frame_path.write_text(
@@ -325,9 +287,7 @@ class Strategy:
     assert any("framework-owned market column 'market_pos_ratio'" in item for item in failures)
 
 
-def test_retirement_gate_parses_output_specs_without_literal_entire_meta(
-    tmp_path: Path,
-) -> None:
+def test_retirement_gate_parses_output_specs_without_literal_entire_meta(tmp_path: Path) -> None:
     frame_path = tmp_path / "strategies" / "frame_compute.py"
     frame_path.parent.mkdir(parents=True)
     frame_path.write_text(

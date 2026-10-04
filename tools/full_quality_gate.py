@@ -11,22 +11,22 @@ from time import perf_counter
 from typing import Any
 
 try:
-    from quality_gate_plan import build_gate_commands
     from quality_gate_output import ANSI_ESCAPE_RE, summarize_gate_step
     from quality_gate_output import summarize_command_output as summarize_command_output
+    from quality_gate_plan import build_gate_commands
+    from quality_gate_runtime import GateCommand as GateCommand
     from quality_gate_runtime import (
-        GateCommand as GateCommand,
         collect_run_identity,
         identity_collection_ok,
         json_out_preflight_error,
         portable_command,
     )
 except ModuleNotFoundError:
-    from tools.quality_gate_plan import build_gate_commands
     from tools.quality_gate_output import ANSI_ESCAPE_RE, summarize_gate_step
     from tools.quality_gate_output import summarize_command_output as summarize_command_output
+    from tools.quality_gate_plan import build_gate_commands
+    from tools.quality_gate_runtime import GateCommand as GateCommand
     from tools.quality_gate_runtime import (
-        GateCommand as GateCommand,
         collect_run_identity,
         identity_collection_ok,
         json_out_preflight_error,
@@ -46,18 +46,12 @@ def _emit_process_output(stdout: str, stderr: str) -> None:
         if not value:
             continue
         output_encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
-        safe_value = value.encode(output_encoding, errors="replace").decode(
-            output_encoding,
-            errors="replace",
-        )
+        safe_value = value.encode(output_encoding, errors="replace").decode(output_encoding, errors="replace")
         print(safe_value, end="" if safe_value.endswith("\n") else "\n")
 
 
 def _required_failure_state(
-    spec: GateCommand,
-    *,
-    step_ok: bool,
-    deferred_failure: str | None,
+    spec: GateCommand, *, step_ok: bool, deferred_failure: str | None
 ) -> tuple[str | None, str | None]:
     if deferred_failure and spec.name == "test_run_metrics":
         return deferred_failure, deferred_failure
@@ -80,10 +74,7 @@ def run_full_quality_gate(
     gate_started = perf_counter()
     identity = collect_run_identity()
     commands = build_gate_commands(
-        profile=profile,
-        gate_set=gate_set,
-        include_topn_slice=include_topn_slice,
-        include_web_build=include_web_build,
+        profile=profile, gate_set=gate_set, include_topn_slice=include_topn_slice, include_web_build=include_web_build
     )
     results: list[dict[str, Any]] = []
     deferred_failure: str | None = None
@@ -208,10 +199,7 @@ def run_full_quality_gate(
         stderr = str(completed.stderr or "")
         _emit_process_output(stdout, stderr)
         summary, evidence_error = summarize_gate_step(
-            spec,
-            returncode=int(completed.returncode),
-            stdout=stdout,
-            stderr=stderr,
+            spec, returncode=int(completed.returncode), stdout=stdout, stderr=stderr
         )
         step_ok = completed.returncode == 0 and not evidence_error
         item = {
@@ -230,9 +218,7 @@ def run_full_quality_gate(
             item["output_tail"] = ANSI_ESCAPE_RE.sub("", "\n".join((stdout, stderr)))[-4000:]
         results.append(item)
         deferred_failure, immediate_failure = _required_failure_state(
-            spec,
-            step_ok=step_ok,
-            deferred_failure=deferred_failure,
+            spec, step_ok=step_ok, deferred_failure=deferred_failure
         )
         if immediate_failure:
             return finish(ok=False, status="failed", failed_step=immediate_failure)
@@ -272,10 +258,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     if args.json_out is not None:
         args.json_out.parent.mkdir(parents=True, exist_ok=True)
-        args.json_out.write_text(
-            json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True),
-            encoding="utf-8",
-        )
+        args.json_out.write_text(json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True), encoding="utf-8")
     print(json.dumps({"ok": payload["ok"], "status": payload["status"]}, ensure_ascii=True, sort_keys=True))
     return 0 if payload["ok"] else 1
 

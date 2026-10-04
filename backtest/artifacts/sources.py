@@ -1,4 +1,5 @@
 """Map configured output files to stable artifact-generation paths."""
+
 from __future__ import annotations
 
 from pathlib import Path, PurePosixPath
@@ -29,13 +30,7 @@ def _relative_output_path(cfg, artifact_path: Path) -> str:
         raise ArtifactGenerationError(f"artifact source is outside configured output roots: {path}") from exc
 
 
-def artifact_source_from_output_path(
-    cfg,
-    path: Path,
-    *,
-    catalog_key: str,
-    required: bool = True,
-) -> ArtifactSource:
+def artifact_source_from_output_path(cfg, path: Path, *, catalog_key: str, required: bool = True) -> ArtifactSource:
     artifact_path = Path(path)
     return ArtifactSource(
         path=artifact_path,

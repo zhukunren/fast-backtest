@@ -1,10 +1,6 @@
 from __future__ import annotations
 
-from web.cache_compatibility import (
-    build_projected_meta,
-    is_compatible_previous_meta,
-    projection_metadata,
-)
+from web.cache_compatibility import build_projected_meta, is_compatible_previous_meta, projection_metadata
 
 
 def _meta(*, source_sha256: str = "source") -> dict[str, object]:
@@ -38,10 +34,7 @@ def test_cache_identity_requires_same_source_and_data_identity() -> None:
 
 
 def test_projection_metadata_is_explicitly_non_execution() -> None:
-    projection = projection_metadata(
-        previous_generation_id="generation-1",
-        strategy_source_sha256="source",
-    )
+    projection = projection_metadata(previous_generation_id="generation-1", strategy_source_sha256="source")
     assert projection["kind"] == "historical_terminal_result_compatibility"
     assert projection["execution_semantics"] == "mark_to_market"
     assert projection["execution_ledger"] == "projection_only"
@@ -51,10 +44,7 @@ def test_projected_meta_keeps_current_identity_and_previous_result_fields() -> N
     current = _meta()
     previous = {**_meta(), "result": {"final_net_value": 1.25}}
     projected = build_projected_meta(
-        current,
-        previous,
-        previous_generation_id="generation-1",
-        strategy_source_sha256="source",
+        current, previous, previous_generation_id="generation-1", strategy_source_sha256="source"
     )
     assert projected["result"] == {"final_net_value": 1.25}
     assert projected["cache_config"] == current["cache_config"]

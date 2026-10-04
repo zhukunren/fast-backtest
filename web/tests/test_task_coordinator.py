@@ -1,19 +1,14 @@
 from __future__ import annotations
 
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-import threading
 
-from flask import Flask
 import pytest
+from flask import Flask
 
 from web import admin_routes, maintenance_common, task_states
-from web.task_coordinator import (
-    SharedProgressState,
-    SQLiteTaskStore,
-    resolve_task_state_path,
-)
-
+from web.task_coordinator import SharedProgressState, SQLiteTaskStore, resolve_task_state_path
 
 pytestmark = pytest.mark.integration
 
@@ -54,7 +49,7 @@ def test_explicit_task_state_database_override_is_preserved() -> None:
 
 @pytest.mark.parametrize(("method", "path", "service_name", "payload"), _STRATEGY_MUTATIONS)
 def test_strategy_mutation_holds_exclusive_task_lease(
-    admin_task_app, monkeypatch, method, path, service_name, payload,
+    admin_task_app, monkeypatch, method, path, service_name, payload
 ) -> None:
     app, backtest, maintenance = admin_task_app
     entered = threading.Event()
@@ -97,7 +92,7 @@ def test_strategy_mutation_holds_exclusive_task_lease(
 @pytest.mark.parametrize(("method", "path", "service_name", "payload"), _STRATEGY_MUTATIONS)
 @pytest.mark.parametrize("unexpected", (False, True))
 def test_strategy_mutation_releases_lease_after_service_error(
-    admin_task_app, monkeypatch, method, path, service_name, payload, unexpected,
+    admin_task_app, monkeypatch, method, path, service_name, payload, unexpected
 ) -> None:
     app, backtest, maintenance = admin_task_app
 
@@ -138,7 +133,7 @@ def test_invalid_strategy_rename_payload_releases_lease(admin_task_app) -> None:
 
 @pytest.mark.parametrize(("method", "path", "service_name", "payload"), _STRATEGY_MUTATIONS)
 def test_strategy_mutation_rejects_existing_backtest(
-    admin_task_app, monkeypatch, method, path, service_name, payload,
+    admin_task_app, monkeypatch, method, path, service_name, payload
 ) -> None:
     app, backtest, maintenance = admin_task_app
     calls = []

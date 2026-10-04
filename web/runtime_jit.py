@@ -6,11 +6,11 @@ recompile the same kernels repeatedly and contend on Numba's disk cache.  Web
 execution keeps the core package untouched and installs these wrappers once
 per process instead.
 """
+
 from __future__ import annotations
 
 import threading
 from typing import Any
-
 
 _INSTALL_LOCK = threading.Lock()
 _CLOSE_LOCK = threading.Lock()
@@ -39,6 +39,7 @@ def _compile_without_disk_cache(compiler, *args):
     with _NUMBA_PATCH_LOCK:
         try:
             import numba
+
             original_njit = numba.njit
         except Exception:
             return compiler(*args)

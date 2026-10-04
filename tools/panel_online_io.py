@@ -1,4 +1,5 @@
 """Shared atomic I/O for the online Panel updater."""
+
 from __future__ import annotations
 
 import json
@@ -20,11 +21,7 @@ from core.panel_identity import (
 from core.research_identity import sha256_file
 from tools.panel_build_outputs import normalize_panel_frame as _normalize_panel_frame
 from tools.panel_build_sources import manifest_path as _manifest_path
-from tools.panel_build_stats import (
-    STOCK_BASIC_FILENAME,
-    TRADE_CALENDAR_FILENAME,
-    VerifyStats,
-)
+from tools.panel_build_stats import STOCK_BASIC_FILENAME, TRADE_CALENDAR_FILENAME, VerifyStats
 
 
 def atomic_write_frame(frame: pd.DataFrame, output: Path, *, dry_run: bool) -> None:
@@ -53,9 +50,11 @@ def merge_frames(existing: pd.DataFrame, incoming: pd.DataFrame) -> pd.DataFrame
                 work[column] = pd.NA
         frames.append(work.loc[:, columns])
     merged = pd.concat(frames, ignore_index=True)
-    return merged.drop_duplicates(["stock_code", "trade_date"], keep="last").sort_values(
-        ["stock_code", "trade_date"], kind="mergesort"
-    ).reset_index(drop=True)
+    return (
+        merged.drop_duplicates(["stock_code", "trade_date"], keep="last")
+        .sort_values(["stock_code", "trade_date"], kind="mergesort")
+        .reset_index(drop=True)
+    )
 
 
 def load_existing(output: Path, *, policy: str) -> tuple[pd.DataFrame, dict[str, object]]:
@@ -166,10 +165,7 @@ def write_manifest(
     tmp = path.with_name(f".{path.name}.online-{os.getpid()}-{time.time_ns()}")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-        )
+        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         os.replace(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)

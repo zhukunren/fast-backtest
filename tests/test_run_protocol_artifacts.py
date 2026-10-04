@@ -23,19 +23,14 @@ from backtest.artifacts import (
     resolve_current_generation,
     stage_artifact_generation,
 )
-from strategies.spec import StrategySpec
 from core.universe import UniverseResolution, UniverseSpec
+from strategies.spec import StrategySpec
 from tests_support.run_protocol_artifacts import (
     build_risk_control_spec,
     build_run_protocol_context,
     build_strategy_spec,
 )
-from tools.inspect_run_artifacts import (
-    inspect_artifact_generation,
-    inspect_run_artifacts,
-    resolve_run_meta_path,
-)
-
+from tools.inspect_run_artifacts import inspect_artifact_generation, inspect_run_artifacts, resolve_run_meta_path
 
 pytestmark = pytest.mark.unit
 
@@ -172,9 +167,7 @@ def test_build_research_audit_includes_strategy_contract_warnings(tmp_path: Path
 
     assert audit["strategy_contract_check"]["status"] == "warn"
     assert any(
-        issue["code"] == "missing_hypothesis"
-        and issue["phase"] == "pre_run"
-        and issue["source"] == "strategy_contract"
+        issue["code"] == "missing_hypothesis" and issue["phase"] == "pre_run" and issue["source"] == "strategy_contract"
         for issue in audit["issues"]
     )
 
@@ -191,18 +184,10 @@ def test_build_research_audit_warns_on_universe_assumption_mismatch(tmp_path: Pa
         require_board_member=False,
         portfolio_num_j=2,
         portfolio_num_i=1,
-        universe_assumption={
-            "prefixes": ["688"],
-            "filters": {"exclude_st": True},
-        },
+        universe_assumption={"prefixes": ["688"], "filters": {"exclude_st": True}},
     )
     ctx.universe_resolution = UniverseResolution(
-        spec=UniverseSpec(
-            kind="config_filters",
-            source="config.backtest",
-            prefixes=("300",),
-            exclude_st=False,
-        ),
+        spec=UniverseSpec(kind="config_filters", source="config.backtest", prefixes=("300",), exclude_st=False),
         stock_code_list=("300001.SZ",),
         source="config.backtest",
     )
@@ -215,25 +200,12 @@ def test_build_research_audit_warns_on_universe_assumption_mismatch(tmp_path: Pa
     assert audit["strategy_universe_check"]["status"] == "warn"
 
 
-def test_completed_protocol_artifact_write_order_is_stable(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_completed_protocol_artifact_write_order_is_stable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     ctx = build_run_protocol_context(tmp_path)
     events: list[str] = []
     compiled_plan = {"compiled_plan_hash": "plan-hash"}
-    audit_report = {
-        "status": "warn",
-        "issue_count": 1,
-        "warning_count": 1,
-        "error_count": 0,
-        "section_summary": [],
-    }
-    robustness_report = {
-        "status": "not_run",
-        "multi_start_enabled": False,
-        "multi_start": None,
-    }
+    audit_report = {"status": "warn", "issue_count": 1, "warning_count": 1, "error_count": 0, "section_summary": []}
+    robustness_report = {"status": "not_run", "multi_start_enabled": False, "multi_start": None}
 
     def _build_compiled_plan(ctx, meta):
         events.append("build_compiled_plan")
@@ -254,39 +226,16 @@ def test_completed_protocol_artifact_write_order_is_stable(
     def _record_run_experiment(ctx, result, audit, **kwargs):
         events.append("record_run_experiment")
         assert audit is audit_report
-        assert kwargs == {
-            "compiled_plan": compiled_plan,
-            "robustness_report": robustness_report,
-        }
+        assert kwargs == {"compiled_plan": compiled_plan, "robustness_report": robustness_report}
         return None
 
-    monkeypatch.setattr(
-        run_protocol_artifacts_module,
-        "build_compiled_plan",
-        _build_compiled_plan,
-    )
-    monkeypatch.setattr(
-        run_protocol_artifacts_module,
-        "build_research_audit",
-        _build_research_audit,
-    )
-    monkeypatch.setattr(
-        run_protocol_artifacts_module,
-        "build_robustness_report",
-        _build_robustness_report,
-    )
+    monkeypatch.setattr(run_protocol_artifacts_module, "build_compiled_plan", _build_compiled_plan)
+    monkeypatch.setattr(run_protocol_artifacts_module, "build_research_audit", _build_research_audit)
+    monkeypatch.setattr(run_protocol_artifacts_module, "build_robustness_report", _build_robustness_report)
     monkeypatch.setattr(run_protocol_artifacts_module, "_write_json", _write_json)
-    monkeypatch.setattr(
-        run_protocol_artifacts_module,
-        "record_run_experiment",
-        _record_run_experiment,
-    )
+    monkeypatch.setattr(run_protocol_artifacts_module, "record_run_experiment", _record_run_experiment)
 
-    paths = run_protocol_artifacts_module.write_completed_run_protocol_artifacts(
-        ctx,
-        meta={},
-        result=None,
-    )
+    paths = run_protocol_artifacts_module.write_completed_run_protocol_artifacts(ctx, meta={}, result=None)
 
     assert events == [
         "build_compiled_plan",
@@ -297,20 +246,12 @@ def test_completed_protocol_artifact_write_order_is_stable(
         "write:run_protocol_test_robustness.json",
         "record_run_experiment",
     ]
-    assert list(paths) == [
-        "compiled_plan",
-        "audit_research",
-        "robustness",
-        "artifact_manifest",
-    ]
+    assert list(paths) == ["compiled_plan", "audit_research", "robustness", "artifact_manifest"]
 
 
 def test_write_completed_metadata_writes_protocol_artifacts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     ctx = build_run_protocol_context(tmp_path)
-    ctx.diagnostic_report = {
-        "multi_start": {"robust_score": 0.2, "window_count": 2},
-        "issues": [],
-    }
+    ctx.diagnostic_report = {"multi_start": {"robust_score": 0.2, "window_count": 2}, "issues": []}
     result = SimpleNamespace(
         final_net_value=1.23,
         max_drawdown=0.1,
@@ -328,12 +269,7 @@ def test_write_completed_metadata_writes_protocol_artifacts(tmp_path: Path, monk
         },
     )
 
-    meta = write_completed_metadata(
-        ctx,
-        result=result,
-        strategy_meta=ctx.strategy_spec,
-        risk_cfg=ctx.risk_cfg,
-    )
+    meta = write_completed_metadata(ctx, result=result, strategy_meta=ctx.strategy_spec, risk_cfg=ctx.risk_cfg)
 
     artifacts = meta["artifacts"]
     for key in ("compiled_plan_path", "audit_research_path", "robustness_path", "artifact_manifest_path"):
@@ -364,8 +300,7 @@ def test_write_completed_metadata_writes_protocol_artifacts(tmp_path: Path, monk
 
 
 def test_inspect_run_artifacts_detects_compiled_plan_hash_mismatch(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ctx = build_run_protocol_context(tmp_path)
     result = SimpleNamespace(
@@ -377,15 +312,9 @@ def test_inspect_run_artifacts_detects_compiled_plan_hash_mismatch(
         stage_timings_or_empty=lambda: {},
     )
     monkeypatch.setattr(
-        "app.run_protocol_artifacts.record_run_experiment",
-        lambda ctx, result, audit_report, **kwargs: None,
+        "app.run_protocol_artifacts.record_run_experiment", lambda ctx, result, audit_report, **kwargs: None
     )
-    meta = write_completed_metadata(
-        ctx,
-        result=result,
-        strategy_meta=ctx.strategy_spec,
-        risk_cfg=ctx.risk_cfg,
-    )
+    meta = write_completed_metadata(ctx, result=result, strategy_meta=ctx.strategy_spec, risk_cfg=ctx.risk_cfg)
     compiled_plan_path = Path(meta["artifacts"]["compiled_plan_path"])
     plan = json.loads(compiled_plan_path.read_text(encoding="utf-8"))
     plan["strategy_module"] = "tampered.strategy"
@@ -398,8 +327,7 @@ def test_inspect_run_artifacts_detects_compiled_plan_hash_mismatch(
 
 
 def test_completed_metadata_atomically_publishes_pending_run_generation(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ctx = build_run_protocol_context(tmp_path)
     core_path = ctx.cfg.paths.signal_data / "merged_signals.csv"
@@ -410,20 +338,13 @@ def test_completed_metadata_atomically_publishes_pending_run_generation(
         ctx.run_id,
         (
             ArtifactSource(
-                path=core_path,
-                relative_path="signal_data/merged_signals.csv",
-                catalog_key="decision_artifacts",
+                path=core_path, relative_path="signal_data/merged_signals.csv", catalog_key="decision_artifacts"
             ),
         ),
     )
     monkeypatch.setattr("app.run_protocol_artifacts.record_run_experiment", lambda *args, **kwargs: None)
 
-    meta = write_completed_metadata(
-        ctx,
-        result=None,
-        strategy_meta=ctx.strategy_spec,
-        risk_cfg=ctx.risk_cfg,
-    )
+    meta = write_completed_metadata(ctx, result=None, strategy_meta=ctx.strategy_spec, risk_cfg=ctx.risk_cfg)
 
     snapshot = resolve_current_generation(ctx.output_root)
     catalog_keys = {item["catalog_key"] for item in snapshot.manifest["artifacts"]}
@@ -457,8 +378,7 @@ def test_completed_metadata_atomically_publishes_pending_run_generation(
 
 
 def test_protocol_failure_aborts_pending_generation_without_switching_current(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ctx = build_run_protocol_context(tmp_path)
     core_path = ctx.cfg.paths.signal_data / "merged_signals.csv"
@@ -469,9 +389,7 @@ def test_protocol_failure_aborts_pending_generation_without_switching_current(
         ctx.run_id,
         (
             ArtifactSource(
-                path=core_path,
-                relative_path="signal_data/merged_signals.csv",
-                catalog_key="decision_artifacts",
+                path=core_path, relative_path="signal_data/merged_signals.csv", catalog_key="decision_artifacts"
             ),
         ),
     )

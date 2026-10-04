@@ -124,7 +124,9 @@
 }
 
 /* Catalog surfaces share the same hierarchy in light and dark themes. */
-.research-shell .repository-index { gap: 0; }
+.research-shell .repository-index {
+  gap: 0;
+}
 .research-shell .repository-index .strategy-hero {
   min-height: 106px;
   align-items: center;
@@ -139,9 +141,10 @@
   margin: 0 0 10px;
   color: var(--ui-text-muted);
   font: 600 10px/1.4 var(--ui-font-mono);
-  letter-spacing: .14em;
+  letter-spacing: 0.14em;
 }
-.strategy-kicker > span, .catalog-section-marker {
+.strategy-kicker > span,
+.catalog-section-marker {
   width: 5px;
   height: 14px;
   border-radius: 2px;
@@ -153,9 +156,12 @@
   font-size: clamp(28px, 2.6vw, 36px);
   font-weight: 650;
   line-height: 1.25;
-  letter-spacing: -.025em;
+  letter-spacing: -0.025em;
 }
-.strategy-title-mark { color: var(--ui-accent); margin-left: 3px; }
+.strategy-title-mark {
+  color: var(--ui-accent);
+  margin-left: 3px;
+}
 .research-shell .repository-index .strategy-hero-meta {
   max-width: none;
   margin-top: 10px;
@@ -163,7 +169,9 @@
   font-size: 13px;
   line-height: 1.7;
 }
-.research-shell .repository-index .catalog-page-actions { gap: 8px; }
+.research-shell .repository-index .catalog-page-actions {
+  gap: 8px;
+}
 .research-shell .repository-index :is(.catalog-icon-button, .repository-menu summary) {
   min-height: 38px;
   border: 1px solid var(--ui-border);
@@ -171,10 +179,16 @@
   background: var(--ui-surface);
   color: var(--ui-text-muted);
   font-size: 12px;
-  transition: background var(--ui-transition), border-color var(--ui-transition);
+  transition:
+    background var(--ui-transition),
+    border-color var(--ui-transition);
 }
-.research-shell .repository-index .catalog-icon-button { width: 38px; }
-.research-shell .repository-index .repository-menu summary { padding-inline: 14px; }
+.research-shell .repository-index .catalog-icon-button {
+  width: 38px;
+}
+.research-shell .repository-index .repository-menu summary {
+  padding-inline: 14px;
+}
 .research-shell .repository-index :is(.catalog-icon-button:hover:not(:disabled), .repository-menu summary:hover) {
   border-color: var(--ui-primary-border);
   background: var(--ui-primary-soft);
@@ -190,8 +204,14 @@
   background: var(--ui-primary-hover);
   color: var(--ui-on-primary);
 }
-.research-shell .repository-menu > div { border-radius: var(--ui-radius-sm); padding: 6px; }
-.research-shell .repository-menu > div :is(a, button) { font-size: 12px; border-radius: 5px; }
+.research-shell .repository-menu > div {
+  border-radius: var(--ui-radius-sm);
+  padding: 6px;
+}
+.research-shell .repository-menu > div :is(a, button) {
+  font-size: 12px;
+  border-radius: 5px;
+}
 .catalog-overview {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(220px, 1.15fr);
@@ -202,9 +222,19 @@
   box-shadow: var(--ui-shadow-panel);
   margin-bottom: 24px;
 }
-.catalog-overview-item { display: flex; align-items: flex-start; gap: 14px; padding: 0 24px; min-width: 0; }
-.catalog-overview-item + .catalog-overview-item { border-left: 1px solid var(--ui-border-subtle); }
-.catalog-overview-item > div { min-width: 0; }
+.catalog-overview-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 0 24px;
+  min-width: 0;
+}
+.catalog-overview-item + .catalog-overview-item {
+  border-left: 1px solid var(--ui-border-subtle);
+}
+.catalog-overview-item > div {
+  min-width: 0;
+}
 .catalog-overview-icon {
   display: grid;
   place-items: center;
@@ -215,20 +245,44 @@
   background: var(--ui-primary-soft);
   color: var(--ui-primary);
 }
-.catalog-overview-label { color: var(--ui-text-muted); font-size: 12px; }
+.catalog-overview-label {
+  color: var(--ui-text-muted);
+  font-size: 12px;
+}
 .catalog-overview-item strong {
   display: block;
   color: var(--ui-text);
-  font: 600 32px/1.4 'Bahnschrift', var(--ui-font-sans);
+  font:
+    600 32px/1.4 'Bahnschrift',
+    var(--ui-font-sans);
   font-variant-numeric: tabular-nums;
   margin: 5px 0 2px;
   overflow-wrap: anywhere;
 }
-.catalog-overview-item strong small { font: 400 12px var(--ui-font-sans); color: var(--ui-text-faint); margin-left: 8px; }
-.catalog-overview-item p { margin: 0; color: var(--ui-text-faint); font-size: 11px; line-height: 1.7; }
-.catalog-overview-item.is-ready .catalog-overview-icon { color: var(--ui-success); background: var(--ui-success-soft); }
-.catalog-overview-item.needs-attention p { color: var(--ui-warning); }
-.catalog-overview-item.is-update strong { font-size: 19px; min-height: 45px; display: flex; align-items: center; }
+.catalog-overview-item strong small {
+  font: 400 12px var(--ui-font-sans);
+  color: var(--ui-text-faint);
+  margin-left: 8px;
+}
+.catalog-overview-item p {
+  margin: 0;
+  color: var(--ui-text-faint);
+  font-size: 11px;
+  line-height: 1.7;
+}
+.catalog-overview-item.is-ready .catalog-overview-icon {
+  color: var(--ui-success);
+  background: var(--ui-success-soft);
+}
+.catalog-overview-item.needs-attention p {
+  color: var(--ui-warning);
+}
+.catalog-overview-item.is-update strong {
+  font-size: 19px;
+  min-height: 45px;
+  display: flex;
+  align-items: center;
+}
 .research-shell .repository-index .catalog-toolbar {
   display: block;
   margin: 0;
@@ -238,9 +292,20 @@
   background: var(--ui-surface);
   box-shadow: var(--ui-shadow-panel);
 }
-.research-shell .repository-index .catalog-filter-grid { display: flex; flex-wrap: wrap; gap: 10px; }
-.research-shell .repository-index .catalog-filter-grid label { flex: 1 1 120px; max-width: 170px; }
-.research-shell .repository-index .catalog-filter-grid .strategy-search { flex: 2 1 240px; max-width: none; min-width: 180px; }
+.research-shell .repository-index .catalog-filter-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.research-shell .repository-index .catalog-filter-grid label {
+  flex: 1 1 120px;
+  max-width: 170px;
+}
+.research-shell .repository-index .catalog-filter-grid .strategy-search {
+  flex: 2 1 240px;
+  max-width: none;
+  min-width: 180px;
+}
 .research-shell .repository-index .catalog-filter-grid :is(input, select),
 .research-shell .repository-index .catalog-filter-toggle {
   min-height: 40px;
@@ -251,20 +316,39 @@
   background: var(--ui-surface-subtle);
   color: var(--ui-text-muted);
 }
-.research-shell .repository-index .catalog-filter-grid input[type=search] { font-size: 13px; padding-left: 36px; }
+.research-shell .repository-index .catalog-filter-grid input[type='search'] {
+  font-size: 13px;
+  padding-left: 36px;
+}
 .research-shell .repository-index .catalog-filter-grid :is(input, select):focus {
   background: var(--ui-surface);
   border-color: var(--ui-primary);
 }
-.research-shell .repository-index .catalog-filter-toggle[aria-expanded=true] {
+.research-shell .repository-index .catalog-filter-toggle[aria-expanded='true'] {
   background: var(--ui-primary-soft);
   color: var(--ui-primary);
   border-color: var(--ui-primary-border);
 }
-.research-shell .repository-more-filters, .research-shell .repository-more-filters select { font-size: 12px; }
-.research-shell .repository-index-tools { min-height: 70px; padding: 17px 2px; flex-wrap: wrap; }
-.research-shell .catalog-result-count { display: inline-flex; align-items: center; gap: 9px; font-size: 13px; font-weight: 600; }
-.research-shell .repository-index-tools > div { gap: 8px; flex-wrap: wrap; }
+.research-shell .repository-more-filters,
+.research-shell .repository-more-filters select {
+  font-size: 12px;
+}
+.research-shell .repository-index-tools {
+  min-height: 70px;
+  padding: 17px 2px;
+  flex-wrap: wrap;
+}
+.research-shell .catalog-result-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.research-shell .repository-index-tools > div {
+  gap: 8px;
+  flex-wrap: wrap;
+}
 .research-shell .repository-view-control {
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-sm);
@@ -280,14 +364,20 @@
   font-size: 12px;
   border-radius: 5px;
 }
-.research-shell .repository-view-control button[aria-pressed=true] {
+.research-shell .repository-view-control button[aria-pressed='true'] {
   background: var(--ui-surface);
-  box-shadow: 0 1px 4px rgba(25, 52, 80, .07);
+  box-shadow: 0 1px 4px rgba(25, 52, 80, 0.07);
   color: var(--ui-primary);
   font-weight: 600;
 }
-.research-shell .repository-reset { font-size: 12px; min-height: 32px; }
-.research-shell .repository-catalog-layout { grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; }
+.research-shell .repository-reset {
+  font-size: 12px;
+  min-height: 32px;
+}
+.research-shell .repository-catalog-layout {
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 24px;
+}
 .research-shell .repository-index-list {
   overflow: hidden;
   border: 1px solid var(--ui-border);
@@ -305,39 +395,124 @@
   color: var(--ui-text-faint);
   font-size: 11px;
 }
-.research-shell .repository-index-head > span:first-child { font-weight: 600; color: var(--ui-text-muted); }
+.research-shell .repository-index-head > span:first-child {
+  font-weight: 600;
+  color: var(--ui-text-muted);
+}
 .research-shell .repository-index-entry {
   grid-template-columns: 30px minmax(0, 1fr) 106px 166px;
   gap: 18px;
   padding: 24px 22px 24px 16px;
   border-bottom: 1px solid var(--ui-border-subtle);
 }
-.research-shell .repository-index-entry:last-child { border-bottom: 0; }
-.research-shell .repository-index-entry:hover { background: var(--ui-surface-hover); }
-.research-shell .repository-index-entry.is-selected { background: var(--ui-primary-soft); box-shadow: inset 3px 0 var(--ui-primary); }
-.research-shell .repository-index-entry.is-expanded { background: var(--ui-surface-subtle); box-shadow: inset 3px 0 var(--ui-primary); }
-.research-shell .index-entry-order { color: var(--ui-text-faint); font: 400 14px/1.5 var(--ui-font-mono); gap: 22px; }
-.research-shell .index-entry-order input { width: 16px; height: 16px; }
-.research-shell .index-entry-order input:disabled { cursor: not-allowed; }
-.research-shell .index-entry-kind { font-size: 11px; gap: 8px; }
-.research-shell .index-entry-kind > span:first-child { background: var(--ui-primary-soft); color: var(--ui-primary); padding: 2px 7px; border-radius: 4px; }
-.research-shell .index-entry-copy h2 { margin: 10px 0 8px; }
-.research-shell .index-entry-toggle { color: var(--ui-text); font-size: 17px; font-weight: 650; line-height: 1.6; }
-.research-shell .index-entry-toggle:hover { color: var(--ui-primary); }
-.research-shell .index-entry-toggle svg { color: var(--ui-text-faint); }
-.research-shell .index-entry-description { max-width: 700px; color: var(--ui-text-muted); font-size: 12px; line-height: 1.85; }
-.research-shell .index-entry-meta { font-size: 11px; gap: 10px; margin-top: 13px; }
-.research-shell .repository-status { font-size: 11px; }
-.research-shell .repository-status i { width: 6px; height: 6px; }
-.index-entry-trend { align-self: center; min-width: 0; color: var(--ui-text-faint); font-size: 10px; }
-.index-entry-trend .repository-sparkline { margin: 10px 0 0; }
-.index-entry-trend .repository-curve-empty { font-size: 11px; padding: 12px 0; }
-.research-shell .index-entry-metrics { border-left-color: var(--ui-border-subtle); padding-left: 18px; gap: 8px; }
-.research-shell .index-entry-metrics > div > span { color: var(--ui-text-faint); font-size: 11px; white-space: nowrap; }
-.research-shell .index-entry-metrics strong { font: 500 14px/1.4 'Bahnschrift', var(--ui-font-sans); font-variant-numeric: tabular-nums; }
-.research-shell .index-entry-metrics > div:first-child strong { font-size: 20px; }
-.research-shell .index-entry-waiting { font-size: 12px; }
-.research-shell .index-entry-actions { gap: 6px; margin-top: 6px; }
+.research-shell .repository-index-entry:last-child {
+  border-bottom: 0;
+}
+.research-shell .repository-index-entry:hover {
+  background: var(--ui-surface-hover);
+}
+.research-shell .repository-index-entry.is-selected {
+  background: var(--ui-primary-soft);
+  box-shadow: inset 3px 0 var(--ui-primary);
+}
+.research-shell .repository-index-entry.is-expanded {
+  background: var(--ui-surface-subtle);
+  box-shadow: inset 3px 0 var(--ui-primary);
+}
+.research-shell .index-entry-order {
+  color: var(--ui-text-faint);
+  font: 400 14px/1.5 var(--ui-font-mono);
+  gap: 22px;
+}
+.research-shell .index-entry-order input {
+  width: 16px;
+  height: 16px;
+}
+.research-shell .index-entry-order input:disabled {
+  cursor: not-allowed;
+}
+.research-shell .index-entry-kind {
+  font-size: 11px;
+  gap: 8px;
+}
+.research-shell .index-entry-kind > span:first-child {
+  background: var(--ui-primary-soft);
+  color: var(--ui-primary);
+  padding: 2px 7px;
+  border-radius: 4px;
+}
+.research-shell .index-entry-copy h2 {
+  margin: 10px 0 8px;
+}
+.research-shell .index-entry-toggle {
+  color: var(--ui-text);
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1.6;
+}
+.research-shell .index-entry-toggle:hover {
+  color: var(--ui-primary);
+}
+.research-shell .index-entry-toggle svg {
+  color: var(--ui-text-faint);
+}
+.research-shell .index-entry-description {
+  max-width: 700px;
+  color: var(--ui-text-muted);
+  font-size: 12px;
+  line-height: 1.85;
+}
+.research-shell .index-entry-meta {
+  font-size: 11px;
+  gap: 10px;
+  margin-top: 13px;
+}
+.research-shell .repository-status {
+  font-size: 11px;
+}
+.research-shell .repository-status i {
+  width: 6px;
+  height: 6px;
+}
+.index-entry-trend {
+  align-self: center;
+  min-width: 0;
+  color: var(--ui-text-faint);
+  font-size: 10px;
+}
+.index-entry-trend .repository-sparkline {
+  margin: 10px 0 0;
+}
+.index-entry-trend .repository-curve-empty {
+  font-size: 11px;
+  padding: 12px 0;
+}
+.research-shell .index-entry-metrics {
+  border-left-color: var(--ui-border-subtle);
+  padding-left: 18px;
+  gap: 8px;
+}
+.research-shell .index-entry-metrics > div > span {
+  color: var(--ui-text-faint);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.research-shell .index-entry-metrics strong {
+  font:
+    500 14px/1.4 'Bahnschrift',
+    var(--ui-font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.research-shell .index-entry-metrics > div:first-child strong {
+  font-size: 20px;
+}
+.research-shell .index-entry-waiting {
+  font-size: 12px;
+}
+.research-shell .index-entry-actions {
+  gap: 6px;
+  margin-top: 6px;
+}
 .research-shell .repository-index .index-entry-actions :is(.library-run-button, .library-result-link) {
   min-height: 32px;
   border: 1px solid var(--ui-border);
@@ -345,16 +520,46 @@
   color: var(--ui-text-muted);
   background: var(--ui-surface);
 }
-.research-shell .repository-index .index-entry-actions .library-run-button { width: 32px; }
-.research-shell .repository-index .index-entry-actions .library-result-link { width: auto; gap: 4px; padding: 0 8px; font-size: 11px; }
-.research-shell .index-entry-expanded { padding: 22px 0 0; }
-.research-shell .repository-pagination { padding: 18px 2px; font-size: 12px; flex-wrap: wrap; }
-.research-shell .repository-pagination > div { flex-wrap: wrap; }
-.research-shell .repository-pagination button { min-width: 32px; min-height: 32px; font-size: 12px; border-radius: 6px; }
-.research-shell .repository-pagination button[aria-current=page] { background: var(--ui-primary); color: var(--ui-on-primary); }
-.research-shell .repository-pagination button:hover:not(:disabled, [aria-current=page]) { background: var(--ui-border-subtle); }
-.research-shell .repository-pagination select { font-size: 12px; min-height: 32px; }
-.research-shell .repository-index .catalog-evaluation-notice { font-size: 11px; }
+.research-shell .repository-index .index-entry-actions .library-run-button {
+  width: 32px;
+}
+.research-shell .repository-index .index-entry-actions .library-result-link {
+  width: auto;
+  gap: 4px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+.research-shell .index-entry-expanded {
+  padding: 22px 0 0;
+}
+.research-shell .repository-pagination {
+  padding: 18px 2px;
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+.research-shell .repository-pagination > div {
+  flex-wrap: wrap;
+}
+.research-shell .repository-pagination button {
+  min-width: 32px;
+  min-height: 32px;
+  font-size: 12px;
+  border-radius: 6px;
+}
+.research-shell .repository-pagination button[aria-current='page'] {
+  background: var(--ui-primary);
+  color: var(--ui-on-primary);
+}
+.research-shell .repository-pagination button:hover:not(:disabled, [aria-current='page']) {
+  background: var(--ui-border-subtle);
+}
+.research-shell .repository-pagination select {
+  font-size: 12px;
+  min-height: 32px;
+}
+.research-shell .repository-index .catalog-evaluation-notice {
+  font-size: 11px;
+}
 .research-shell .repository-research-aside {
   position: sticky;
   top: 24px;
@@ -380,98 +585,384 @@
   letter-spacing: 0;
   font-weight: 600;
 }
-.repository-margin-title small { margin-left: auto; font: 400 9px var(--ui-font-mono); letter-spacing: .08em; color: var(--ui-text-faint); }
-.research-shell .repository-featured-result { padding: 22px 20px; border-bottom-color: var(--ui-border-subtle); }
-.research-shell .repository-eyebrow { font-size: 11px; }
-.research-shell .repository-featured-result h3 { font-size: 16px; line-height: 1.7; margin: 10px 0 8px; color: var(--ui-text); overflow-wrap: anywhere; }
-.research-shell .repository-featured-result p { font-size: 11px; }
-.research-shell .repository-featured-return { flex-direction: column; align-items: flex-start; gap: 0; margin-top: 14px; }
-.research-shell .repository-featured-return > span { font-size: 11px; }
-.research-shell .repository-featured-return strong { font-size: 30px; font-variant-numeric: tabular-nums; }
-.research-shell .repository-featured-open { display: flex; justify-content: space-between; min-height: 38px; margin-top: 18px; padding: 8px 12px; font-size: 12px; border-radius: var(--ui-radius-sm); }
-.research-shell .repository-taxonomy { padding: 20px; margin: 0; }
-.research-shell .repository-taxonomy h3 { font-size: 12px; font-weight: 600; margin-bottom: 12px; }
-.research-shell .repository-taxonomy button { padding: 10px; border-radius: 6px; margin: 2px 0; transition: background var(--ui-transition); }
-.research-shell .repository-taxonomy button:hover, .research-shell .repository-taxonomy button.active { background: var(--ui-primary-soft); color: var(--ui-primary); }
-.research-shell .repository-taxonomy button b { min-width: 22px; padding: 1px 5px; border-radius: 4px; background: var(--ui-surface-subtle); text-align: center; }
-.research-shell .repository-editor-note { display: flex; align-items: flex-start; gap: 10px; padding: 18px 20px; margin: 0; border-top: 1px solid var(--ui-border-subtle); background: var(--ui-surface-subtle); font-size: 11px; line-height: 1.9; }
-.repository-editor-note svg { flex: none; margin-top: 3px; color: var(--ui-accent); }
-.repository-editor-note p { margin: 0; }
-.repository-editor-note strong { display: block; color: var(--ui-text-muted); font-size: 12px; margin-bottom: 4px; }
-.research-shell .repository-index .catalog-run-status { margin: 0 0 20px; }
-.research-shell .repository-index .strategy-table-shell { border-radius: var(--ui-radius-md); box-shadow: var(--ui-shadow-panel); }
-.research-shell .repository-index .catalog-state { padding: 64px 24px; border-radius: var(--ui-radius-md); }
-.research-shell .repository-index .compare-toolbar { border-radius: var(--ui-radius-md); border-color: var(--ui-primary-border); box-shadow: var(--ui-shadow-overlay); }
+.repository-margin-title small {
+  margin-left: auto;
+  font: 400 9px var(--ui-font-mono);
+  letter-spacing: 0.08em;
+  color: var(--ui-text-faint);
+}
+.research-shell .repository-featured-result {
+  padding: 22px 20px;
+  border-bottom-color: var(--ui-border-subtle);
+}
+.research-shell .repository-eyebrow {
+  font-size: 11px;
+}
+.research-shell .repository-featured-result h3 {
+  font-size: 16px;
+  line-height: 1.7;
+  margin: 10px 0 8px;
+  color: var(--ui-text);
+  overflow-wrap: anywhere;
+}
+.research-shell .repository-featured-result p {
+  font-size: 11px;
+}
+.research-shell .repository-featured-return {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+  margin-top: 14px;
+}
+.research-shell .repository-featured-return > span {
+  font-size: 11px;
+}
+.research-shell .repository-featured-return strong {
+  font-size: 30px;
+  font-variant-numeric: tabular-nums;
+}
+.research-shell .repository-featured-open {
+  display: flex;
+  justify-content: space-between;
+  min-height: 38px;
+  margin-top: 18px;
+  padding: 8px 12px;
+  font-size: 12px;
+  border-radius: var(--ui-radius-sm);
+}
+.research-shell .repository-taxonomy {
+  padding: 20px;
+  margin: 0;
+}
+.research-shell .repository-taxonomy h3 {
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+.research-shell .repository-taxonomy button {
+  padding: 10px;
+  border-radius: 6px;
+  margin: 2px 0;
+  transition: background var(--ui-transition);
+}
+.research-shell .repository-taxonomy button:hover,
+.research-shell .repository-taxonomy button.active {
+  background: var(--ui-primary-soft);
+  color: var(--ui-primary);
+}
+.research-shell .repository-taxonomy button b {
+  min-width: 22px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--ui-surface-subtle);
+  text-align: center;
+}
+.research-shell .repository-editor-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 18px 20px;
+  margin: 0;
+  border-top: 1px solid var(--ui-border-subtle);
+  background: var(--ui-surface-subtle);
+  font-size: 11px;
+  line-height: 1.9;
+}
+.repository-editor-note svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--ui-accent);
+}
+.repository-editor-note p {
+  margin: 0;
+}
+.repository-editor-note strong {
+  display: block;
+  color: var(--ui-text-muted);
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+.research-shell .repository-index .catalog-run-status {
+  margin: 0 0 20px;
+}
+.research-shell .repository-index .strategy-table-shell {
+  border-radius: var(--ui-radius-md);
+  box-shadow: var(--ui-shadow-panel);
+}
+.research-shell .repository-index .catalog-state {
+  padding: 64px 24px;
+  border-radius: var(--ui-radius-md);
+}
+.research-shell .repository-index .compare-toolbar {
+  border-radius: var(--ui-radius-md);
+  border-color: var(--ui-primary-border);
+  box-shadow: var(--ui-shadow-overlay);
+}
 @media (max-width: 1280px) {
-  .catalog-overview-item { padding: 0 18px; gap: 10px; }
-  .catalog-overview-icon { width: 32px; height: 32px; }
-  .research-shell .repository-catalog-layout { grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; }
-  .research-shell .repository-index-entry { grid-template-columns: 26px minmax(0, 1fr) 166px; gap: 14px; padding-inline: 14px; }
-  .index-entry-trend { display: none; }
-  .research-shell .index-entry-metrics { padding-left: 14px; }
+  .catalog-overview-item {
+    padding: 0 18px;
+    gap: 10px;
+  }
+  .catalog-overview-icon {
+    width: 32px;
+    height: 32px;
+  }
+  .research-shell .repository-catalog-layout {
+    grid-template-columns: minmax(0, 1fr) 300px;
+    gap: 20px;
+  }
+  .research-shell .repository-index-entry {
+    grid-template-columns: 26px minmax(0, 1fr) 166px;
+    gap: 14px;
+    padding-inline: 14px;
+  }
+  .index-entry-trend {
+    display: none;
+  }
+  .research-shell .index-entry-metrics {
+    padding-left: 14px;
+  }
 }
 @media (max-width: 1000px) {
-  .catalog-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0; }
-  .catalog-overview-item { padding: 20px; }
-  .catalog-overview-item:nth-child(3) { border-left: 0; }
-  .catalog-overview-item:nth-child(n+3) { border-top: 1px solid var(--ui-border-subtle); }
-  .research-shell .repository-catalog-layout { display: block; }
-  .research-shell .repository-research-aside { display: grid; grid-template-columns: 1fr 1fr; position: static; gap: 0; margin-top: 24px; }
-  .research-shell .repository-margin-title, .research-shell .repository-editor-note { grid-column: 1 / -1; }
-  .research-shell .repository-featured-result { border: 0; border-right: 1px solid var(--ui-border-subtle); }
-  .research-shell .repository-featured-result .repository-sparkline { max-width: 260px; }
-  .research-shell .repository-taxonomy { padding: 22px 20px; }
-  .research-shell .repository-index .catalog-filter-grid label { max-width: none; }
+  .catalog-overview {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 0;
+  }
+  .catalog-overview-item {
+    padding: 20px;
+  }
+  .catalog-overview-item:nth-child(3) {
+    border-left: 0;
+  }
+  .catalog-overview-item:nth-child(n + 3) {
+    border-top: 1px solid var(--ui-border-subtle);
+  }
+  .research-shell .repository-catalog-layout {
+    display: block;
+  }
+  .research-shell .repository-research-aside {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    position: static;
+    gap: 0;
+    margin-top: 24px;
+  }
+  .research-shell .repository-margin-title,
+  .research-shell .repository-editor-note {
+    grid-column: 1 / -1;
+  }
+  .research-shell .repository-featured-result {
+    border: 0;
+    border-right: 1px solid var(--ui-border-subtle);
+  }
+  .research-shell .repository-featured-result .repository-sparkline {
+    max-width: 260px;
+  }
+  .research-shell .repository-taxonomy {
+    padding: 22px 20px;
+  }
+  .research-shell .repository-index .catalog-filter-grid label {
+    max-width: none;
+  }
 }
 @media (max-width: 640px) {
-  .research-shell .repository-index .strategy-hero { flex-wrap: wrap; gap: 18px; padding-bottom: 22px; }
-  .research-shell .repository-index .catalog-page-actions { width: 100%; justify-content: flex-start; }
-  .research-shell .repository-index .strategy-hero-meta { font-size: 12px; }
-  .catalog-overview { margin-bottom: 18px; }
-  .catalog-overview-item { padding: 16px; gap: 0; }
-  .catalog-overview-icon { display: none; }
-  .catalog-overview-item strong { font-size: 28px; }
-  .catalog-overview-item.is-update strong { font-size: 16px; min-height: 39px; }
-  .catalog-overview-item p { font-size: 10px; }
-  .research-shell .repository-index .catalog-toolbar { padding: 12px; }
-  .research-shell .repository-index .catalog-filter-grid { gap: 8px; }
-  .research-shell .repository-index .catalog-filter-grid .strategy-search { flex: 1 1 100%; min-width: 0; }
-  .research-shell .repository-index .catalog-filter-grid label { flex: 1 1 100px; }
+  .research-shell .repository-index .strategy-hero {
+    flex-wrap: wrap;
+    gap: 18px;
+    padding-bottom: 22px;
+  }
+  .research-shell .repository-index .catalog-page-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .research-shell .repository-index .strategy-hero-meta {
+    font-size: 12px;
+  }
+  .catalog-overview {
+    margin-bottom: 18px;
+  }
+  .catalog-overview-item {
+    padding: 16px;
+    gap: 0;
+  }
+  .catalog-overview-icon {
+    display: none;
+  }
+  .catalog-overview-item strong {
+    font-size: 28px;
+  }
+  .catalog-overview-item.is-update strong {
+    font-size: 16px;
+    min-height: 39px;
+  }
+  .catalog-overview-item p {
+    font-size: 10px;
+  }
+  .research-shell .repository-index .catalog-toolbar {
+    padding: 12px;
+  }
+  .research-shell .repository-index .catalog-filter-grid {
+    gap: 8px;
+  }
+  .research-shell .repository-index .catalog-filter-grid .strategy-search {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .research-shell .repository-index .catalog-filter-grid label {
+    flex: 1 1 100px;
+  }
   .research-shell .repository-index .catalog-filter-grid .repository-status-filter,
-  .research-shell .repository-index .catalog-filter-grid .repository-sort-filter { flex: 1 1 40%; margin-left: 0; }
-  .research-shell .repository-index-head { padding-inline: 16px; }
-  .research-shell .repository-index-head > span:last-child { display: none; }
-  .research-shell .repository-index-entry { grid-template-columns: 22px minmax(0, 1fr); padding: 20px 14px; gap: 12px; }
-  .research-shell .index-entry-order { font-size: 12px; }
-  .research-shell .index-entry-toggle { font-size: 16px; }
-  .research-shell .index-entry-kind { font-size: 10px; gap: 5px; }
-  .research-shell .index-entry-meta { font-size: 10px; gap: 8px; }
-  .research-shell .index-entry-metrics { grid-column: 2; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 0; border-top: 1px solid var(--ui-border-subtle); padding: 14px 0 0; gap: 10px; }
-  .research-shell .index-entry-metrics > div:not(.index-entry-actions) { display: block; width: auto; }
-  .research-shell .index-entry-metrics > div > span { font-size: 10px; }
-  .research-shell .index-entry-metrics strong, .research-shell .index-entry-metrics > div:first-child strong { display: block; font-size: 14px; margin-top: 3px; }
-  .research-shell .index-entry-actions { grid-column: 1 / -1; margin: 0; }
-  .research-shell .index-entry-waiting { display: block; grid-column: 1 / -1; text-align: left; font-size: 11px; }
-  .research-shell .index-entry-waiting br { display: none; }
-  .research-shell .index-entry-expanded { grid-column: 1 / -1; padding-top: 18px; }
-  .research-shell .repository-index .strategy-preview-panel.is-embedded { display: flex; flex-direction: column; }
-  .research-shell .repository-research-aside { grid-template-columns: 1fr; }
-  .research-shell .repository-featured-result { border-right: 0; border-bottom: 1px solid var(--ui-border-subtle); }
-  .research-shell .repository-featured-return strong { font-size: 30px; }
-  .research-shell .repository-pagination { font-size: 11px; gap: 10px; }
-  .research-shell .repository-view-control button { padding-inline: 9px; font-size: 11px; }
+  .research-shell .repository-index .catalog-filter-grid .repository-sort-filter {
+    flex: 1 1 40%;
+    margin-left: 0;
+  }
+  .research-shell .repository-index-head {
+    padding-inline: 16px;
+  }
+  .research-shell .repository-index-head > span:last-child {
+    display: none;
+  }
+  .research-shell .repository-index-entry {
+    grid-template-columns: 22px minmax(0, 1fr);
+    padding: 20px 14px;
+    gap: 12px;
+  }
+  .research-shell .index-entry-order {
+    font-size: 12px;
+  }
+  .research-shell .index-entry-toggle {
+    font-size: 16px;
+  }
+  .research-shell .index-entry-kind {
+    font-size: 10px;
+    gap: 5px;
+  }
+  .research-shell .index-entry-meta {
+    font-size: 10px;
+    gap: 8px;
+  }
+  .research-shell .index-entry-metrics {
+    grid-column: 2;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    border: 0;
+    border-top: 1px solid var(--ui-border-subtle);
+    padding: 14px 0 0;
+    gap: 10px;
+  }
+  .research-shell .index-entry-metrics > div:not(.index-entry-actions) {
+    display: block;
+    width: auto;
+  }
+  .research-shell .index-entry-metrics > div > span {
+    font-size: 10px;
+  }
+  .research-shell .index-entry-metrics strong,
+  .research-shell .index-entry-metrics > div:first-child strong {
+    display: block;
+    font-size: 14px;
+    margin-top: 3px;
+  }
+  .research-shell .index-entry-actions {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+  .research-shell .index-entry-waiting {
+    display: block;
+    grid-column: 1 / -1;
+    text-align: left;
+    font-size: 11px;
+  }
+  .research-shell .index-entry-waiting br {
+    display: none;
+  }
+  .research-shell .index-entry-expanded {
+    grid-column: 1 / -1;
+    padding-top: 18px;
+  }
+  .research-shell .repository-index .strategy-preview-panel.is-embedded {
+    display: flex;
+    flex-direction: column;
+  }
+  .research-shell .repository-research-aside {
+    grid-template-columns: 1fr;
+  }
+  .research-shell .repository-featured-result {
+    border-right: 0;
+    border-bottom: 1px solid var(--ui-border-subtle);
+  }
+  .research-shell .repository-featured-return strong {
+    font-size: 30px;
+  }
+  .research-shell .repository-pagination {
+    font-size: 11px;
+    gap: 10px;
+  }
+  .research-shell .repository-view-control button {
+    padding-inline: 9px;
+    font-size: 11px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .research-shell .repository-taxonomy button { transition: none; }
+  .research-shell .repository-taxonomy button {
+    transition: none;
+  }
 }
 
-.featured-carousel-title { min-height: 76px; }
-.featured-carousel { display: grid; grid-template-columns: 30px minmax(0, 1fr) 30px; align-items: center; gap: 6px; min-height: 34px; margin: 8px 0 0; }
-.featured-carousel .repository-sparkline { margin: 14px 0; }
-.featured-carousel .repository-curve-empty { text-align: center; }
-.featured-carousel-arrow { display: grid; place-items: center; width: 30px; height: 34px; padding: 0; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-xs); color: var(--ui-text-muted); background: var(--ui-surface); cursor: pointer; transition: background var(--ui-transition), color var(--ui-transition); }
-.featured-carousel-arrow:hover:not(:disabled) { background: var(--ui-primary-soft); color: var(--ui-primary); border-color: var(--ui-primary-border); }
-.featured-carousel-arrow:disabled { cursor: default; opacity: .35; }
-.featured-carousel-position { display: flex; justify-content: center; gap: 7px; color: var(--ui-primary); font: 600 11px var(--ui-font-mono); font-variant-numeric: tabular-nums; }
-.featured-carousel-position span { color: var(--ui-text-faint); font-weight: 400; }
-.repository-featured-result:focus-visible { outline: 2px solid var(--ui-primary); outline-offset: -3px; }
+.featured-carousel-title {
+  min-height: 76px;
+}
+.featured-carousel {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) 30px;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  margin: 8px 0 0;
+}
+.featured-carousel .repository-sparkline {
+  margin: 14px 0;
+}
+.featured-carousel .repository-curve-empty {
+  text-align: center;
+}
+.featured-carousel-arrow {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-xs);
+  color: var(--ui-text-muted);
+  background: var(--ui-surface);
+  cursor: pointer;
+  transition:
+    background var(--ui-transition),
+    color var(--ui-transition);
+}
+.featured-carousel-arrow:hover:not(:disabled) {
+  background: var(--ui-primary-soft);
+  color: var(--ui-primary);
+  border-color: var(--ui-primary-border);
+}
+.featured-carousel-arrow:disabled {
+  cursor: default;
+  opacity: 0.35;
+}
+.featured-carousel-position {
+  display: flex;
+  justify-content: center;
+  gap: 7px;
+  color: var(--ui-primary);
+  font: 600 11px var(--ui-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.featured-carousel-position span {
+  color: var(--ui-text-faint);
+  font-weight: 400;
+}
+.repository-featured-result:focus-visible {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: -3px;
+}

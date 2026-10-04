@@ -12,7 +12,6 @@ from backtest.panel_native import ColumnStore, PanelView, PricePanel
 from core.exceptions import StrategyError
 from strategies.frame_compute import _isolated_builder_frame, compute_feature_batch, compute_signal_batch
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -137,11 +136,7 @@ def test_frame_compute_rejects_feature_row_filtering() -> None:
 
     view, _store = _view()
     with pytest.raises(StrategyError, match="preserve row count"):
-        compute_feature_batch(
-            view,
-            feature_sources,
-            strategy_meta={"sort_spec": ["-score"]},
-        )
+        compute_feature_batch(view, feature_sources, strategy_meta={"sort_spec": ["-score"]})
 
 
 def test_feature_builder_runs_once_and_returns_panel_aligned_values() -> None:
@@ -154,17 +149,10 @@ def test_feature_builder_runs_once_and_returns_panel_aligned_values() -> None:
         out["panel_feature"] = np.arange(len(out), dtype="float64")
         return out
 
-    batch = compute_feature_batch(
-        view,
-        builder,
-        strategy_meta={},
-    )
+    batch = compute_feature_batch(view, builder, strategy_meta={})
 
     assert calls == [(view.row_count, ("000001.SZ", "000002.SZ"))]
-    np.testing.assert_array_equal(
-        batch.columns["panel_feature"],
-        np.arange(view.row_count, dtype="float64"),
-    )
+    np.testing.assert_array_equal(batch.columns["panel_feature"], np.arange(view.row_count, dtype="float64"))
 
 
 def test_signal_builder_runs_once_and_preserves_row_alignment() -> None:
@@ -197,11 +185,7 @@ def test_panel_builder_rejects_rewritten_price_columns() -> None:
         return frame
 
     with pytest.raises(StrategyError, match="changed input column 'close'"):
-        compute_feature_batch(
-            view,
-            builder,
-            strategy_meta={},
-        )
+        compute_feature_batch(view, builder, strategy_meta={})
 
     np.testing.assert_array_equal(view.column("close"), original_close)
 

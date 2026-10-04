@@ -1,4 +1,5 @@
 """Factor catalog routes and explicitly gated factor mutations."""
+
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -7,7 +8,6 @@ from pathlib import Path
 from flask import Blueprint, jsonify, request
 
 from core.factor_authoring import FactorAuthoring
-
 from web.shared.task_coordinator import ResearchTaskCoordinator, ResourceBusyError
 
 from .catalog import FactorLibrary
@@ -30,9 +30,7 @@ class _FactorRouteHandlers:
 
     def catalog(self):
         payload = self.library.catalog()
-        payload["capabilities"] = {
-            "evaluation": self.authorize_run is None,
-        }
+        payload["capabilities"] = {"evaluation": self.authorize_run is None}
         return jsonify(payload)
 
     def health(self):
@@ -89,9 +87,7 @@ class _FactorRouteHandlers:
             return jsonify({"error": f"unknown factors: {unknown}"}), 400
         try:
             task = self.coordinator.submit(
-                kind="factor_evaluation",
-                target_names=names,
-                run_contract_hash=str(body.get("run_contract_hash") or ""),
+                kind="factor_evaluation", target_names=names, run_contract_hash=str(body.get("run_contract_hash") or "")
             )
         except (ValueError, ResourceBusyError) as exc:
             return jsonify({"error": str(exc)}), 409
@@ -113,12 +109,7 @@ def create_factor_blueprint(
     authorize_run: Callable[[], bool] | None = None,
     authorize_admin: Callable[[], bool] | None = None,
 ) -> Blueprint:
-    handlers = _FactorRouteHandlers(
-        library,
-        coordinator,
-        authorize_run=authorize_run,
-        authorize_admin=authorize_admin,
-    )
+    handlers = _FactorRouteHandlers(library, coordinator, authorize_run=authorize_run, authorize_admin=authorize_admin)
     blueprint = Blueprint("factors", __name__)
     blueprint.add_url_rule("/api/factors", "factor_catalog", handlers.catalog, methods=["GET"])
     blueprint.add_url_rule("/api/factors/health", "factor_health", handlers.health, methods=["GET"])
@@ -126,12 +117,7 @@ def create_factor_blueprint(
     blueprint.add_url_rule("/api/factors/<name>", "factor_detail", handlers.detail, methods=["GET"])
     blueprint.add_url_rule("/api/factors/<name>/ic", "factor_ic", handlers.ic, methods=["GET"])
     blueprint.add_url_rule("/api/factors/<name>/layers", "factor_layers", handlers.layers, methods=["GET"])
-    blueprint.add_url_rule(
-        "/api/factors/<name>/exposures",
-        "factor_exposures",
-        handlers.exposures,
-        methods=["GET"],
-    )
+    blueprint.add_url_rule("/api/factors/<name>/exposures", "factor_exposures", handlers.exposures, methods=["GET"])
     blueprint.add_url_rule("/api/factor-runs", "submit_factor_run", handlers.submit, methods=["POST"])
     blueprint.add_url_rule(
         "/api/factors/<name>/generations/<generation_id>/activate",
@@ -179,9 +165,7 @@ def create_combined_factor_blueprint(
     )
 
     template_blueprint = create_template_blueprint(
-        web_root.parent,
-        authoring=authoring,
-        authorize_write=authorize_write,
+        web_root.parent, authoring=authoring, authorize_write=authorize_write
     )
 
     main_blueprint.register_blueprint(template_blueprint)

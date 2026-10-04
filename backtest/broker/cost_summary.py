@@ -1,4 +1,5 @@
 """Auditable transaction-cost summary for the direct broker engine."""
+
 from __future__ import annotations
 
 import math
@@ -25,10 +26,7 @@ def _side_count(frame: pd.DataFrame, side: str) -> int:
     return int(normalized.eq(side).sum())
 
 
-def _strategy_totals(
-    merged_df: pd.DataFrame,
-    fills_df: pd.DataFrame,
-) -> dict[str, float | int]:
+def _strategy_totals(merged_df: pd.DataFrame, fills_df: pd.DataFrame) -> dict[str, float | int]:
     shadow_columns = {
         "strategy_buy_count",
         "strategy_sell_count",
@@ -61,10 +59,7 @@ def _strategy_totals(
     }
 
 
-def _risk_totals(
-    merged_df: pd.DataFrame,
-    risk_fills_df: pd.DataFrame,
-) -> dict[str, float | int]:
+def _risk_totals(merged_df: pd.DataFrame, risk_fills_df: pd.DataFrame) -> dict[str, float | int]:
     if {"risk_fee_cost", "risk_total_cost"}.issubset(merged_df.columns):
         return {
             "buy_count": int(_sum_column(merged_df, "risk_buy_count")),
@@ -125,9 +120,7 @@ def build_broker_cost_summary(
     post_net_value = _terminal_net_value(merged_df)
     pre_net_value = post_net_value + total_cost / capital
     cost_drag_pct = (
-        (1.0 - post_net_value / pre_net_value) * 100.0
-        if math.isfinite(pre_net_value) and pre_net_value
-        else math.nan
+        (1.0 - post_net_value / pre_net_value) * 100.0 if math.isfinite(pre_net_value) and pre_net_value else math.nan
     )
 
     row = {

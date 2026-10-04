@@ -12,7 +12,6 @@ if str(ROOT) not in sys.path:
 from app.offline_smoke_service import run_offline_smoke_backtest
 from backtest.result import CurvePayload
 
-
 pytestmark = [pytest.mark.e2e, pytest.mark.slow]
 
 

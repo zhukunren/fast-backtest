@@ -20,17 +20,12 @@ from core.exceptions import ConfigurationError
 from strategies.api import LoadedStrategyDescriptor
 from tests_support.run_result_factory import assess_result
 
-
 pytestmark = pytest.mark.unit
 
 
 def test_build_universe_summary_line_reflects_configured_scope_and_filters() -> None:
     cfg = SimpleNamespace(
-        backtest=SimpleNamespace(
-            universe_prefixes=("300", "301", "688"),
-            exclude_bj=True,
-            exclude_st=True,
-        )
+        backtest=SimpleNamespace(universe_prefixes=("300", "301", "688"), exclude_bj=True, exclude_st=True)
     )
 
     assert build_universe_summary_line(cfg) == "回测范围: 创业板、科创板（排除北交所、排除ST）"
@@ -41,8 +36,7 @@ def test_print_final_summary_for_assess_mode_outputs_aggregate_metrics():
     service = RunSummaryService()
     ctx = SimpleNamespace(
         cfg=SimpleNamespace(
-            run=SimpleNamespace(run_mode="assess"),
-            backtest=SimpleNamespace(start_time="20240101", end_time="20251231"),
+            run=SimpleNamespace(run_mode="assess"), backtest=SimpleNamespace(start_time="20240101", end_time="20251231")
         ),
         start_ts=time.time() - 1,
         run_id="test_run",
@@ -86,10 +80,7 @@ def test_print_final_summary_for_assess_mode_outputs_aggregate_metrics():
         ]
     )
 
-    service.print_final_summary(
-        ctx,
-        assess_result(summary_df=summary_df),
-    )
+    service.print_final_summary(ctx, assess_result(summary_df=summary_df))
 
     text = "\n".join(outputs)
     assert "评估股票数: 2" in text
@@ -108,8 +99,7 @@ def test_print_final_summary_for_assess_mode_prefers_explicit_stock_count_column
     service = RunSummaryService()
     ctx = SimpleNamespace(
         cfg=SimpleNamespace(
-            run=SimpleNamespace(run_mode="assess"),
-            backtest=SimpleNamespace(start_time="20240101", end_time="20251231"),
+            run=SimpleNamespace(run_mode="assess"), backtest=SimpleNamespace(start_time="20240101", end_time="20251231")
         ),
         start_ts=time.time() - 1,
         run_id="test_run",
@@ -132,10 +122,7 @@ def test_print_final_summary_for_assess_mode_prefers_explicit_stock_count_column
         ]
     )
 
-    service.print_final_summary(
-        ctx,
-        assess_result(summary_df=summary_df),
-    )
+    service.print_final_summary(ctx, assess_result(summary_df=summary_df))
 
     text = "\n".join(outputs)
     assert "评估股票数: 128" in text
@@ -192,25 +179,19 @@ def test_strategy_descriptor_rejects_invalid_risk_config() -> None:
             "sort_spec": ["-score"],
             "portfolio_num_j": 1,
             "portfolio_num_i": 1,
-            "risk_control": {
-                "enable_nv": "invalid_bool",
-            },
-        },
+            "risk_control": {"enable_nv": "invalid_bool"},
+        }
     )
 
     with pytest.raises(ConfigurationError, match=r"risk\.enable_nv.*bool"):
-        LoadedStrategyDescriptor.build(
-            module_path="tests.invalid_risk_strategy",
-            strategy=strategy,
-        )
+        LoadedStrategyDescriptor.build(module_path="tests.invalid_risk_strategy", strategy=strategy)
 
 
 def test_print_final_summary_rejects_non_run_result() -> None:
     service = RunSummaryService()
     ctx = SimpleNamespace(
         cfg=SimpleNamespace(
-            run=SimpleNamespace(run_mode="curve"),
-            backtest=SimpleNamespace(start_time="20240101", end_time="20240131"),
+            run=SimpleNamespace(run_mode="curve"), backtest=SimpleNamespace(start_time="20240101", end_time="20240131")
         ),
         start_ts=time.time(),
         run_id="bad_input",

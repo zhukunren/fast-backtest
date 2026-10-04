@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from types import SimpleNamespace
-import sys
 
 import pandas as pd
 import pytest
@@ -11,16 +11,11 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tests_support.panel_native_fixtures import (
-    run_broker_portfolio_from_frames as run_broker_portfolio,
-)
 from core.exceptions import DataValidationError
-from tests_support.broker_fixtures import (
-    make_broker_cfg as _make_cfg,
-    make_broker_spec as _make_spec,
-    make_execution_policy as _make_policy,
-)
-
+from tests_support.broker_fixtures import make_broker_cfg as _make_cfg
+from tests_support.broker_fixtures import make_broker_spec as _make_spec
+from tests_support.broker_fixtures import make_execution_policy as _make_policy
+from tests_support.panel_native_fixtures import run_broker_portfolio_from_frames as run_broker_portfolio
 
 pytestmark = pytest.mark.integration
 
@@ -37,14 +32,7 @@ def test_broker_applies_risk_control_when_enabled(tmp_path: Path):
     d3 = pd.Timestamp("2024-01-05")
     d4 = pd.Timestamp("2024-01-08")
     trade_days = [d0, d1, d2, d3, d4]
-    signal_df = pd.DataFrame(
-        {
-            "trade_date": [d0],
-            "stock_code": ["AAA.SZ"],
-            "direction": ["buy"],
-            "score": [1.0],
-        }
-    )
+    signal_df = pd.DataFrame({"trade_date": [d0], "stock_code": ["AAA.SZ"], "direction": ["buy"], "score": [1.0]})
     price_frames["AAA.SZ"] = pd.DataFrame(
         {
             "trade_date": trade_days,
@@ -73,13 +61,7 @@ def test_broker_applies_risk_control_when_enabled(tmp_path: Path):
     )
 
     result = run_broker_portfolio(
-        signal_df,
-        trade_days,
-        price_frames=price_frames,
-        cfg=cfg,
-        spec=spec,
-        execution_policy=policy,
-        risk_cfg=risk_cfg,
+        signal_df, trade_days, price_frames=price_frames, cfg=cfg, spec=spec, execution_policy=policy, risk_cfg=risk_cfg
     )
 
     out = result.merged_df
@@ -91,11 +73,7 @@ def test_broker_applies_risk_control_when_enabled(tmp_path: Path):
 
 def test_broker_risk_control_keeps_effective_utilization_when_position_not_full(tmp_path: Path):
     cfg = _make_cfg(tmp_path, max_gross_exposure=1.0)
-    spec = SimpleNamespace(
-        sort_spec=[("score", False)],
-        portfolio_num_j=1,
-        portfolio_num_i=1,
-    )
+    spec = SimpleNamespace(sort_spec=[("score", False)], portfolio_num_j=1, portfolio_num_i=1)
     policy = _make_policy()
     price_frames: dict[str, pd.DataFrame] = {}
 
@@ -103,14 +81,7 @@ def test_broker_risk_control_keeps_effective_utilization_when_position_not_full(
     d1 = pd.Timestamp("2024-01-03")
     d2 = pd.Timestamp("2024-01-04")
     trade_days = [d0, d1, d2]
-    signal_df = pd.DataFrame(
-        {
-            "trade_date": [d0],
-            "stock_code": ["AAA.SZ"],
-            "direction": ["buy"],
-            "score": [1.0],
-        }
-    )
+    signal_df = pd.DataFrame({"trade_date": [d0], "stock_code": ["AAA.SZ"], "direction": ["buy"], "score": [1.0]})
     price_frames["AAA.SZ"] = pd.DataFrame(
         {
             "trade_date": trade_days,
@@ -139,13 +110,7 @@ def test_broker_risk_control_keeps_effective_utilization_when_position_not_full(
     )
 
     result = run_broker_portfolio(
-        signal_df,
-        trade_days,
-        price_frames=price_frames,
-        cfg=cfg,
-        spec=spec,
-        execution_policy=policy,
-        risk_cfg=risk_cfg,
+        signal_df, trade_days, price_frames=price_frames, cfg=cfg, spec=spec, execution_policy=policy, risk_cfg=risk_cfg
     )
 
     out = result.merged_df
@@ -167,14 +132,7 @@ def test_broker_intraday_sell_respects_allow_intraday_false(tmp_path: Path):
     d1 = pd.Timestamp("2024-01-03")
     d2 = pd.Timestamp("2024-01-04")
     trade_days = [d0, d1, d2]
-    signal_df = pd.DataFrame(
-        {
-            "trade_date": [d0],
-            "stock_code": ["AAA.SZ"],
-            "direction": ["buy"],
-            "score": [1.0],
-        }
-    )
+    signal_df = pd.DataFrame({"trade_date": [d0], "stock_code": ["AAA.SZ"], "direction": ["buy"], "score": [1.0]})
     price_frames["AAA.SZ"] = pd.DataFrame(
         {
             "trade_date": trade_days,
@@ -189,12 +147,7 @@ def test_broker_intraday_sell_respects_allow_intraday_false(tmp_path: Path):
     )
 
     result = run_broker_portfolio(
-        signal_df,
-        trade_days,
-        price_frames=price_frames,
-        cfg=cfg,
-        spec=spec,
-        execution_policy=policy,
+        signal_df, trade_days, price_frames=price_frames, cfg=cfg, spec=spec, execution_policy=policy
     )
 
     fills = result.fills_df
@@ -213,14 +166,7 @@ def test_broker_intraday_sell_respects_allow_intraday_true(tmp_path: Path):
     d1 = pd.Timestamp("2024-01-03")
     d2 = pd.Timestamp("2024-01-04")
     trade_days = [d0, d1, d2]
-    signal_df = pd.DataFrame(
-        {
-            "trade_date": [d0],
-            "stock_code": ["AAA.SZ"],
-            "direction": ["buy"],
-            "score": [1.0],
-        }
-    )
+    signal_df = pd.DataFrame({"trade_date": [d0], "stock_code": ["AAA.SZ"], "direction": ["buy"], "score": [1.0]})
     price_frames["AAA.SZ"] = pd.DataFrame(
         {
             "trade_date": trade_days,
@@ -235,12 +181,7 @@ def test_broker_intraday_sell_respects_allow_intraday_true(tmp_path: Path):
     )
 
     result = run_broker_portfolio(
-        signal_df,
-        trade_days,
-        price_frames=price_frames,
-        cfg=cfg,
-        spec=spec,
-        execution_policy=policy,
+        signal_df, trade_days, price_frames=price_frames, cfg=cfg, spec=spec, execution_policy=policy
     )
 
     fills = result.fills_df
@@ -249,13 +190,7 @@ def test_broker_intraday_sell_respects_allow_intraday_true(tmp_path: Path):
     assert pd.Timestamp(sells[0]).normalize() == d1
 
 
-@pytest.mark.parametrize(
-    ("field", "value"),
-    [
-        ("max_gross_exposure", 0.0),
-        ("max_single_position_pct", 0.0),
-    ],
-)
+@pytest.mark.parametrize(("field", "value"), [("max_gross_exposure", 0.0), ("max_single_position_pct", 0.0)])
 def test_broker_rejects_invalid_portfolio_caps(tmp_path: Path, field: str, value: float):
     kwargs = {field: value}
     cfg = _make_cfg(tmp_path, **kwargs)
@@ -266,14 +201,7 @@ def test_broker_rejects_invalid_portfolio_caps(tmp_path: Path, field: str, value
     d0 = pd.Timestamp("2024-01-02")
     d1 = pd.Timestamp("2024-01-03")
     trade_days = [d0, d1]
-    signal_df = pd.DataFrame(
-        {
-            "trade_date": [d0],
-            "stock_code": ["AAA.SZ"],
-            "direction": ["buy"],
-            "score": [1.0],
-        }
-    )
+    signal_df = pd.DataFrame({"trade_date": [d0], "stock_code": ["AAA.SZ"], "direction": ["buy"], "score": [1.0]})
     price_frames["AAA.SZ"] = pd.DataFrame(
         {
             "trade_date": trade_days,
@@ -289,10 +217,5 @@ def test_broker_rejects_invalid_portfolio_caps(tmp_path: Path, field: str, value
 
     with pytest.raises(DataValidationError, match=field):
         run_broker_portfolio(
-            signal_df,
-            trade_days,
-            price_frames=price_frames,
-            cfg=cfg,
-            spec=spec,
-            execution_policy=policy,
+            signal_df, trade_days, price_frames=price_frames, cfg=cfg, spec=spec, execution_policy=policy
         )

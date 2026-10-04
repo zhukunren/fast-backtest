@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import sys
 import json
+import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
@@ -12,7 +12,6 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from data import mysql_support
-
 
 pytestmark = pytest.mark.unit
 
@@ -25,12 +24,7 @@ class _FakeSQLAlchemyError(Exception):
 
 class _FakeMysqlCfg:
     def __init__(
-        self,
-        prefix: str,
-        *,
-        user: str = "user",
-        password: str = "password",
-        allow_local_auth_fallback: bool = False,
+        self, prefix: str, *, user: str = "user", password: str = "password", allow_local_auth_fallback: bool = False
     ) -> None:
         self.prefix = prefix
         self.user = user
@@ -89,23 +83,12 @@ def test_get_mysql_engine_uses_conservative_single_connection_pool_and_url_cache
     second = mysql_support._get_mysql_engine("stock_data", cfg=cfg)
 
     assert first is second
-    assert create_calls == [
-        (
-            "mysql://primary/stock_data",
-            {
-                "pool_pre_ping": True,
-                "pool_size": 1,
-                "max_overflow": 0,
-            },
-        )
-    ]
+    assert create_calls == [("mysql://primary/stock_data", {"pool_pre_ping": True, "pool_size": 1, "max_overflow": 0})]
     assert seen_queries == ["SELECT 1"]
     assert mysql_support._MYSQL_ENGINE_CACHE == {"mysql://primary/stock_data": first}
 
 
-def test_get_mysql_engine_accepts_injected_config_loader(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_get_mysql_engine_accepts_injected_config_loader(monkeypatch: pytest.MonkeyPatch) -> None:
     create_calls: list[str] = []
 
     class _FakeConnection:
@@ -186,9 +169,7 @@ def test_mysql_config_diagnostics_redacts_password_and_lists_databases() -> None
         )
     )
 
-    mysql_support._MYSQL_ENGINE_CACHE[
-        "mysql+pymysql://tester:cache_secret@db.local:3306/stock_data"
-    ] = object()
+    mysql_support._MYSQL_ENGINE_CACHE["mysql+pymysql://tester:cache_secret@db.local:3306/stock_data"] = object()
 
     diag = mysql_support.mysql_config_diagnostics(cfg=cfg)
 
@@ -224,8 +205,7 @@ def test_mysql_config_diagnostics_accepts_injected_config_loader() -> None:
 
 
 def test_get_mysql_engine_falls_back_to_file_cfg_after_access_denied(
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     create_calls: list[str] = []
     seen_queries: list[tuple[str, str]] = []
@@ -259,10 +239,7 @@ def test_get_mysql_engine_falls_back_to_file_cfg_after_access_denied(
     _install_fake_sqlalchemy(monkeypatch, fake_create_engine)
 
     primary_cfg = _FakeMysqlCfg(
-        "mysql://primary",
-        user="bad_user",
-        password="bad_password",
-        allow_local_auth_fallback=True,
+        "mysql://primary", user="bad_user", password="bad_password", allow_local_auth_fallback=True
     )
     fallback_cfg = _FakeMysqlCfg("mysql://fallback", user="good_user", password="good_password")
     monkeypatch.setattr(mysql_support, "_load_mysql_cfg_from_files", lambda: fallback_cfg)
@@ -307,9 +284,7 @@ def test_get_mysql_engine_does_not_read_file_fallback_unless_explicitly_enabled(
     assert fallback_calls == []
 
 
-def test_get_mysql_engine_does_not_fallback_for_non_auth_sqlalchemy_errors(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_get_mysql_engine_does_not_fallback_for_non_auth_sqlalchemy_errors(monkeypatch: pytest.MonkeyPatch) -> None:
     fallback_calls: list[str] = []
 
     class _FakeConnection:
@@ -343,16 +318,13 @@ def test_get_mysql_engine_does_not_fallback_for_non_auth_sqlalchemy_errors(
     assert mysql_support._MYSQL_ENGINE_CACHE == {}
 
 
-def test_get_mysql_engine_redacts_password_in_non_auth_connection_errors(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_get_mysql_engine_redacts_password_in_non_auth_connection_errors(monkeypatch: pytest.MonkeyPatch) -> None:
     class _FakeConnection:
         def __enter__(self):
             raise _FakeSQLAlchemyError(
                 "connect failed",
                 orig=(
-                    "could not connect to "
-                    "mysql+pymysql://tester:plain_secret@localhost:3306/stock_data?charset=utf8mb4"
+                    "could not connect to mysql+pymysql://tester:plain_secret@localhost:3306/stock_data?charset=utf8mb4"
                 ),
             )
 
@@ -386,9 +358,7 @@ def test_format_sa_error_prefers_orig_and_falls_back_when_orig_missing_or_blank(
         pass
 
     assert (
-        mysql_support._format_sa_error(
-            _FakeSQLAlchemyError("wrapped message", orig="Access denied for user")
-        )
+        mysql_support._format_sa_error(_FakeSQLAlchemyError("wrapped message", orig="Access denied for user"))
         == "Access denied for user"
     )
     assert mysql_support._format_sa_error(_FakeSQLAlchemyError("wrapped message", orig="")) == "wrapped message"
@@ -435,12 +405,7 @@ def test_get_mysql_engine_does_not_retry_fallback_when_file_cfg_credentials_matc
         return _FakeEngine()
 
     _install_fake_sqlalchemy(monkeypatch, fake_create_engine)
-    primary_cfg = _FakeMysqlCfg(
-        "mysql://primary",
-        user="tester",
-        password="secret",
-        allow_local_auth_fallback=True,
-    )
+    primary_cfg = _FakeMysqlCfg("mysql://primary", user="tester", password="secret", allow_local_auth_fallback=True)
     fallback_cfg = _FakeMysqlCfg("mysql://fallback", user="tester", password="secret")
     monkeypatch.setattr(mysql_support, "_load_mysql_cfg_from_files", lambda: fallback_cfg)
 

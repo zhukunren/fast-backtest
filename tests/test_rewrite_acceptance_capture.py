@@ -3,6 +3,8 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -63,14 +65,7 @@ def _protocol(tmp_path: Path) -> tuple[Path, Path, Path]:
             "measurement_environment": {},
         },
         "inputs": {
-            "files": [
-                {
-                    "role": role,
-                    "frozen_path": str(path),
-                    "sha256": digest(path),
-                }
-                for role, path in files.items()
-            ]
+            "files": [{"role": role, "frozen_path": str(path), "sha256": digest(path)} for role, path in files.items()]
         },
         "owners": [owner],
     }
@@ -91,8 +86,7 @@ def test_select_web_protocol_owners_accepts_stable_name_and_rejects_duplicates(t
 
 
 def test_web_protocol_pair_interleaves_sides_and_financial_only_keeps_raw_samples(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     protocol_path, baseline_root, candidate_root = _protocol(tmp_path)
     calls: list[tuple[str, str, int]] = []
@@ -145,8 +139,7 @@ def test_web_protocol_pair_interleaves_sides_and_financial_only_keeps_raw_sample
 
 
 def test_web_worker_receives_absolute_spec_path_for_frozen_baseline_cwd(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     spec_path = tmp_path / "nested" / "worker_spec.json"
     spec_path.parent.mkdir()
@@ -211,7 +204,97 @@ def test_web_report_keeps_existing_stage_timings_with_raw_samples() -> None:
 
     performance = report["owners"]["web:alpha"]["cases"]["warm"]["performance"]
     assert performance["backtest_wall_sec_samples"] == [2.0, 3.0]
-    assert performance["stage_timings_sec_samples"] == {
-        "engine_run": [0.5, 0.75],
-        "panel_load": [1.0, 1.25],
+    assert performance["stage_timings_sec_samples"] == {"engine_run": [0.5, 0.75], "panel_load": [1.0, 1.25]}
+
+
+def test_stage_aggregation_preserves_missing_pair_positions() -> None:
+    report = {
+        "owners": {
+            "web:alpha": {
+                "cases": {
+                    "warm": {
+                        "samples": [
+                            {"status": "completed", "financial_digest": "a", "stage_timings_sec": {"engine_run": 1.0}},
+                            {"status": "completed", "financial_digest": "a", "stage_timings_sec": {"web_export": 2.0}},
+                            {"status": "completed", "financial_digest": "a", "stage_timings_sec": {"engine_run": True}},
+                        ]
+                    }
+                }
+            }
+        }
     }
+    _finalize_web_side_report(report, financial_only=False)
+    stages = report["owners"]["web:alpha"]["cases"]["warm"]["performance"]["stage_timings_sec_samples"]
+    assert stages == {"engine_run": [1.0, None, None], "web_export": [None, 2.0, None]}
+
+
+def test_worker_measures_export_and_publication_boundaries_excluding_warmup(tmp_path: Path) -> None:
+    source_root = tmp_path / "source"
+    files = {
+        "web/__init__.py": "",
+        "tools/__init__.py": "",
+        "tools/rewrite_acceptance_projection.py": "def financial_digest_from_result(result):\n    return 'digest', {}\n",
+        "web/library_cache.py": "",
+        "web/library_catalog.py": "",
+        "web/library_metadata.py": "",
+        "web/library_cache_publication.py": "def _publish_cache(*args):\n    pass\n",
+        "web/execution.py": """from types import SimpleNamespace
+def export_run():
+    pass
+def execute_web_backtest():
+    export_run()
+    return SimpleNamespace(status='completed', error=None, run_result=SimpleNamespace(timings_sec={'engine_run': 0.5}))
+""",
+        "web/library_runtime.py": """import itertools
+import os
+import time
+from web.execution import execute_web_backtest
+from web import library_cache_publication
+time.perf_counter = itertools.count().__next__
+def _run_single(*args, **kwargs):
+    assert os.environ['PROFILE_TIMING'] == '1'
+    execute_web_backtest()
+    library_cache_publication._publish_cache()
+    return {'status': 'completed'}
+""",
+    }
+    for relative, source in files.items():
+        path = source_root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(source, encoding="utf-8")
+    capture_path = tmp_path / "capture.json"
+    spec_path = tmp_path / "spec.json"
+    spec_path.write_text(
+        json.dumps(
+            {
+                "source_root": str(source_root),
+                "stage_root": str(tmp_path / "stage"),
+                "data_root": str(tmp_path / "data"),
+                "price_panel": str(tmp_path / "panel.parquet"),
+                "capture_path": str(capture_path),
+                "payload_path": str(tmp_path / "payload.json"),
+                "owner_name": "alpha",
+                "window": {},
+                "warmup": True,
+            }
+        ),
+        encoding="utf-8",
+    )
+    process = subprocess.run(
+        [sys.executable, "-c", web_runner._WEB_WORKER_SCRIPT, str(spec_path)],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert process.returncode == 0, process.stderr
+    sample = json.loads(capture_path.read_text(encoding="utf-8"))
+    assert sample["source_identity"]["import_isolation_ok"], sample["source_identity"]["foreign_product_imports"]
+    assert sample["status"] == "completed", sample
+    assert sample["stage_timings_sec"] == {
+        "engine_run": 0.5,
+        "web_export": 1.0,
+        "web_execution": 3.0,
+        "library_publication": 1.0,
+    }
+    assert sample["source_identity"]["import_isolation_ok"] is True

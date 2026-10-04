@@ -5,6 +5,7 @@ Usage after a backtest run:
     from web.exporter import export_run
     export_run(run_id, run_result=result)
 """
+
 from __future__ import annotations
 
 import json
@@ -25,13 +26,7 @@ from core.artifact_schema import (
     TRADES_SCHEMA_VERSION,
     artifact_schema_fields,
 )
-from web.export_common import (
-    EXECUTION_COLUMNS,
-    ORDER_COLUMNS,
-    _resolved_trades_df,
-    _safe_float,
-    _sorted_return_frames,
-)
+from web.export_common import EXECUTION_COLUMNS, ORDER_COLUMNS, _resolved_trades_df, _safe_float, _sorted_return_frames
 from web.export_execution import _build_execution_payload, _build_order_rows_from_portfolio_orders
 from web.export_holdings import build_daily_holdings_payload
 
@@ -54,12 +49,7 @@ def _df_to_json_safe(df: pd.DataFrame) -> list[dict[str, Any]]:
                 rec[col] = val.strftime("%Y-%m-%d")
             elif hasattr(val, "item"):
                 scalar = val.item()
-                rec[col] = (
-                    None
-                    if isinstance(scalar, (int, float))
-                    and not math.isfinite(float(scalar))
-                    else scalar
-                )
+                rec[col] = None if isinstance(scalar, (int, float)) and not math.isfinite(float(scalar)) else scalar
             elif isinstance(val, (int, float)) and not math.isfinite(float(val)):
                 rec[col] = None
             else:
@@ -112,10 +102,7 @@ def build_net_value_payload(result: RunResult) -> dict[str, Any] | None:
         util = pd.to_numeric(df["utilization_rate"], errors="coerce").fillna(0.0)
         data["utilization"] = [round(_safe_float(v), 4) for v in util]
 
-    nv_cols = [
-        c for c in df.columns
-        if c.endswith("_net_value") and c not in ("sum_net_value", "avg_net_value")
-    ]
+    nv_cols = [c for c in df.columns if c.endswith("_net_value") and c not in ("sum_net_value", "avg_net_value")]
     if nv_cols:
         data["portfolios"] = {}
         for col in nv_cols:
@@ -129,32 +116,19 @@ def build_market_state_payload(result: RunResult, *, name: str = "", cfg=None) -
     nv_data = build_net_value_payload(result)
     if not isinstance(nv_data, dict):
         return None
-    benchmark_payload = (
-        build_benchmark_curves_from_net_value_payload(nv_data, cfg=cfg)
-        if cfg is not None
-        else {}
-    )
+    benchmark_payload = build_benchmark_curves_from_net_value_payload(nv_data, cfg=cfg) if cfg is not None else {}
     if benchmark_payload:
         nv_data = {**nv_data, **benchmark_payload}
     payload = compute_market_state_from_net_value_payload(nv_data, name=name)
     if isinstance(payload, dict):
-        payload = {
-            **artifact_schema_fields("market_state", MARKET_STATE_SCHEMA_VERSION),
-            **payload,
-        }
+        payload = {**artifact_schema_fields("market_state", MARKET_STATE_SCHEMA_VERSION), **payload}
     return payload
 
 
 def build_trades_payload(result: RunResult) -> dict[str, Any] | None:
-    payload: dict[str, Any] = {
-        **artifact_schema_fields("trades", TRADES_SCHEMA_VERSION),
-    }
+    payload: dict[str, Any] = {**artifact_schema_fields("trades", TRADES_SCHEMA_VERSION)}
     result_payload = result.payload
-    execution = (
-        result_payload.execution
-        if isinstance(result_payload, (CurvePayload, AssessPayload))
-        else None
-    )
+    execution = result_payload.execution if isinstance(result_payload, (CurvePayload, AssessPayload)) else None
     stage_diagnostics = getattr(execution, "diagnostics", None)
     if isinstance(stage_diagnostics, dict) and stage_diagnostics:
         payload["diagnostics"] = stage_diagnostics
@@ -190,9 +164,18 @@ def build_positions_payload(result: RunResult) -> list[dict[str, Any]]:
     for name, df in _sorted_return_frames(result):
         keep_cols = []
         for col in (
-            "trade_date", "stock_code", "direction", "open", "close",
-            "net_value", "position", "buy_trade", "sell_trade",
-            "return_pct", "utilization_rate", "effective_position_ratio",
+            "trade_date",
+            "stock_code",
+            "direction",
+            "open",
+            "close",
+            "net_value",
+            "position",
+            "buy_trade",
+            "sell_trade",
+            "return_pct",
+            "utilization_rate",
+            "effective_position_ratio",
         ):
             if col in df.columns:
                 keep_cols.append(col)
@@ -209,10 +192,7 @@ def build_positions_cache_payload(result: RunResult) -> dict[str, Any] | None:
     records = build_positions_payload(result)
     if not records:
         return None
-    return {
-        **artifact_schema_fields("positions", ARTIFACT_SCHEMA_VERSION),
-        "records": records,
-    }
+    return {**artifact_schema_fields("positions", ARTIFACT_SCHEMA_VERSION), "records": records}
 
 
 def build_position_changes_payload(result: RunResult) -> dict[str, Any] | None:
@@ -225,9 +205,7 @@ def build_position_changes_payload(result: RunResult) -> dict[str, Any] | None:
 
     work = events.copy()
     sort_columns = [
-        column
-        for column in ("trade_date", "date", "trigger_date", "end_date", "portfolio")
-        if column in work.columns
+        column for column in ("trade_date", "date", "trigger_date", "end_date", "portfolio") if column in work.columns
     ]
     for column in sort_columns:
         if "date" in column:
@@ -238,10 +216,7 @@ def build_position_changes_payload(result: RunResult) -> dict[str, Any] | None:
     records = _df_to_json_safe(work)
     if not records:
         return None
-    return {
-        **artifact_schema_fields("position_changes", ARTIFACT_SCHEMA_VERSION),
-        "records": records,
-    }
+    return {**artifact_schema_fields("position_changes", ARTIFACT_SCHEMA_VERSION), "records": records}
 
 
 def _write_json_if_present(path: Path, payload: Any) -> None:
@@ -254,12 +229,7 @@ def _write_json_if_present(path: Path, payload: Any) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
 
-def export_run(
-    run_id: str,
-    *,
-    run_result: RunResult,
-    cfg=None,
-) -> Path:
+def export_run(run_id: str, *, run_result: RunResult, cfg=None) -> Path:
     """
     Export run artifacts to web/data/{run_id}/ as JSON files.
 

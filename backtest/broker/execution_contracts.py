@@ -1,4 +1,5 @@
 """Shared typed state and quote primitives for broker order owners."""
+
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
@@ -9,6 +10,7 @@ import numpy as np
 import pandas as pd
 
 from backtest.panel_native import QuoteStore
+
 from .engine import SimpleBroker, _finite_positive_price
 from .plan import EntryRetryIntent, TradePlan
 
@@ -95,13 +97,9 @@ def build_price_meta(quotes: QuoteStore, code: str) -> PriceMeta:
         "stock_name": None,
     }
     if "pre_close" in quotes.columns:
-        meta["pre_close"] = np.asarray(
-            quotes.column("pre_close")[stock_slice], dtype=np.float64
-        )
+        meta["pre_close"] = np.asarray(quotes.column("pre_close")[stock_slice], dtype=np.float64)
     if "volume" in quotes.columns:
-        meta["volume"] = np.asarray(
-            quotes.column("volume")[stock_slice], dtype=np.float64
-        )
+        meta["volume"] = np.asarray(quotes.column("volume")[stock_slice], dtype=np.float64)
     if "stock_name" in quotes.columns:
         meta["stock_name"] = quotes.column("stock_name")[stock_slice]
     return meta
@@ -191,16 +189,9 @@ def execution_phase(price_type: str) -> str:
 
 
 def plans_for_phase(
-    plans: Sequence[TradePlan | EntryRetryIntent],
-    *,
-    price_attr: str,
-    phase: str,
+    plans: Sequence[TradePlan | EntryRetryIntent], *, price_attr: str, phase: str
 ) -> list[TradePlan | EntryRetryIntent]:
-    return [
-        plan
-        for plan in plans
-        if execution_phase(str(getattr(plan, price_attr))) == phase
-    ]
+    return [plan for plan in plans if execution_phase(str(getattr(plan, price_attr))) == phase]
 
 
 def record_skipped_execution(
@@ -214,12 +205,7 @@ def record_skipped_execution(
     reason: str,
 ) -> None:
     state.broker.record_skipped_order(
-        trade_date=str(date.date()),
-        stock_code=stock_code,
-        side=side,
-        qty=qty,
-        price=price,
-        reason=reason,
+        trade_date=str(date.date()), stock_code=stock_code, side=side, qty=qty, price=price, reason=reason
     )
 
 

@@ -1,21 +1,22 @@
 """Tests for factor authoring tools."""
-import pytest
+
 import json
 import os
-from pathlib import Path
 import py_compile
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from factor_runtime.authoring import invoke_factor_factory, load_factor_factory
-from factor_runtime.config import bind_factor_definition, load_factor_config
 from factor_runtime.authoring_tools import (
+    compare_factor_definitions,
     list_templates,
     scaffold_from_template,
     validate_factor_suite,
-    compare_factor_definitions,
 )
+from factor_runtime.config import bind_factor_definition, load_factor_config
 
 
 @pytest.fixture
@@ -61,16 +62,9 @@ def test_scaffold_from_template_basic(repo_root, tmp_path):
     if not original_template.exists():
         pytest.skip("momentum_template.py not found")
 
-    (templates_dir / "momentum_template.py").write_text(
-        original_template.read_text(encoding="utf-8"),
-        encoding="utf-8"
-    )
+    (templates_dir / "momentum_template.py").write_text(original_template.read_text(encoding="utf-8"), encoding="utf-8")
 
-    result = scaffold_from_template(
-        "momentum_template",
-        "my_momentum",
-        repo_root=tmp_path,
-    )
+    result = scaffold_from_template("momentum_template", "my_momentum", repo_root=tmp_path)
 
     assert result["status"] == "success"
     assert "output_path" in result
@@ -96,20 +90,13 @@ def test_scaffold_with_overrides(repo_root, tmp_path):
     if not original_template.exists():
         pytest.skip("momentum_template.py not found")
 
-    (templates_dir / "momentum_template.py").write_text(
-        original_template.read_text(encoding="utf-8"),
-        encoding="utf-8"
-    )
+    (templates_dir / "momentum_template.py").write_text(original_template.read_text(encoding="utf-8"), encoding="utf-8")
 
     result = scaffold_from_template(
         "momentum_template",
         "fast_momentum",
         repo_root=tmp_path,
-        overrides={
-            "periods": 5,
-            "direction": -1,
-            "horizons": [1, 5],
-        },
+        overrides={"periods": 5, "direction": -1, "horizons": [1, 5]},
     )
 
     assert result["status"] == "success"
@@ -127,9 +114,7 @@ def test_scaffold_with_overrides(repo_root, tmp_path):
 
 def test_validate_factor_suite(repo_root):
     """Test batch factor validation."""
-    modules = [
-        "factor_library.generated.m5",
-    ]
+    modules = ["factor_library.generated.m5"]
 
     # Add templates if they exist
     templates_dir = repo_root / "factor_library" / "templates"
@@ -206,36 +191,21 @@ def test_scaffold_duplicate_error(repo_root, tmp_path):
     if not original_template.exists():
         pytest.skip("momentum_template.py not found")
 
-    (templates_dir / "momentum_template.py").write_text(
-        original_template.read_text(encoding="utf-8"),
-        encoding="utf-8"
-    )
+    (templates_dir / "momentum_template.py").write_text(original_template.read_text(encoding="utf-8"), encoding="utf-8")
 
     # Create first time - should succeed
-    result1 = scaffold_from_template(
-        "momentum_template",
-        "duplicate_test",
-        repo_root=tmp_path,
-    )
+    result1 = scaffold_from_template("momentum_template", "duplicate_test", repo_root=tmp_path)
     assert result1["status"] == "success"
 
     # Try again - should fail
-    result2 = scaffold_from_template(
-        "momentum_template",
-        "duplicate_test",
-        repo_root=tmp_path,
-    )
+    result2 = scaffold_from_template("momentum_template", "duplicate_test", repo_root=tmp_path)
     assert result2["status"] == "error"
     assert "already exists" in result2["message"]
 
 
 def test_scaffold_missing_template_error(repo_root, tmp_path):
     """Test error handling for missing template."""
-    result = scaffold_from_template(
-        "nonexistent_template",
-        "new_factor",
-        repo_root=tmp_path,
-    )
+    result = scaffold_from_template("nonexistent_template", "new_factor", repo_root=tmp_path)
 
     assert result["status"] == "error"
     assert "not found" in result["message"]
@@ -282,32 +252,46 @@ def test_all_templates_scaffold_check_and_evaluate(
     assert json.loads(capsys.readouterr().out)["status"] == "Passed"
 
     dates = pd.bdate_range("2024-01-01", periods=80)
-    panel = pd.DataFrame([
-        {
-            "trade_date": date,
-            "stock_code": f"30000{stock}.SZ",
-            "close": 10 + stock + day * (0.03 + stock * 0.01) + np.sin(day * 0.7 + stock),
-            "high": 12 + stock + day * (0.03 + stock * 0.01) + np.sin(day * 0.7 + stock),
-            "volume": 100 + (day * (stock + 1)) % 43,
-        }
-        for stock in range(6)
-        for day, date in enumerate(dates)
-    ])
+    panel = pd.DataFrame(
+        [
+            {
+                "trade_date": date,
+                "stock_code": f"30000{stock}.SZ",
+                "close": 10 + stock + day * (0.03 + stock * 0.01) + np.sin(day * 0.7 + stock),
+                "high": 12 + stock + day * (0.03 + stock * 0.01) + np.sin(day * 0.7 + stock),
+                "volume": 100 + (day * (stock + 1)) % 43,
+            }
+            for stock in range(6)
+            for day, date in enumerate(dates)
+        ]
+    )
     panel_path = tmp_path / "panel.csv"
     panel.to_csv(panel_path, index=False)
     output = tmp_path / "result"
-    assert codex_factor.main([
-        "evaluate", "--module", str(source_path), "--panel", str(panel_path), "--output", str(output)
-    ]) == 0
+    assert (
+        codex_factor.main(
+            ["evaluate", "--module", str(source_path), "--panel", str(panel_path), "--output", str(output)]
+        )
+        == 0
+    )
     evaluated = json.loads(capsys.readouterr().out)
     assert evaluated["status"] in {"Passed", "Unmet", "Diagnostic"}
     assert (output / "summary.json").is_file()
 
 
-@pytest.mark.parametrize("overrides", [
-    {"periods": 0}, {"periods": 1.5}, {"direction": 0}, {"direction": True},
-    {"horizons": []}, {"horizons": [0]}, {"horizons": [1.5]}, {"unknown": 5},
-])
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"periods": 0},
+        {"periods": 1.5},
+        {"direction": 0},
+        {"direction": True},
+        {"horizons": []},
+        {"horizons": [0]},
+        {"horizons": [1.5]},
+        {"unknown": 5},
+    ],
+)
 def test_invalid_overrides_create_no_output(repo_root, tmp_path, overrides):
     templates_dir = tmp_path / "factor_library" / "templates"
     templates_dir.mkdir(parents=True)
@@ -410,21 +394,19 @@ def test_compare_exposes_period_changes_and_suite_rejects_config_drift(repo_root
     (templates_dir / original.name).write_text(original.read_text(encoding="utf-8"), encoding="utf-8")
     modules = []
     for name, periods in (("fast", 5), ("slow", 10)):
-        result = scaffold_from_template(
-            "momentum_template", name, repo_root=tmp_path, overrides={"periods": periods}
-        )
+        result = scaffold_from_template("momentum_template", name, repo_root=tmp_path, overrides={"periods": periods})
         assert result["status"] == "success"
         modules.append(result["module"])
     comparison = compare_factor_definitions(modules, repo_root=tmp_path)
     assert comparison["differences"]["read_lookback"] == {"fast": 5, "slow": 10}
     assert comparison["differences"]["node_parameters"] == {
-        "fast": {"momentum": {"periods": 5}}, "slow": {"momentum": {"periods": 10}}
+        "fast": {"momentum": {"periods": 5}},
+        "slow": {"momentum": {"periods": 10}},
     }
     assert validate_factor_suite(modules, repo_root=tmp_path)["valid"] == 2
     config_path = tmp_path / "factor_library" / "generated" / "fast.config.ini"
     config_path.write_text(
-        config_path.read_text(encoding="utf-8").replace("direction = 1", "direction = -1"),
-        encoding="utf-8",
+        config_path.read_text(encoding="utf-8").replace("direction = 1", "direction = -1"), encoding="utf-8"
     )
     validation = validate_factor_suite(modules, repo_root=tmp_path)
     assert validation["valid"] == 1

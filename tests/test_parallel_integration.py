@@ -1,18 +1,18 @@
 """Isolated subprocess integration tests for panel feature parallelism."""
+
 from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import textwrap
+from pathlib import Path
 
 import pandas as pd
 import pytest
 
 from app.offline_smoke_service import materialize_offline_smoke_data, offline_smoke_environment
-
 
 pytestmark = pytest.mark.integration
 ROOT = Path(__file__).resolve().parents[1]
@@ -71,8 +71,14 @@ def _run(env, *, workers, threshold=0, strategy="strategy_library.builtin.offlin
         PYTHONIOENCODING="utf-8",
     )
     completed = subprocess.run(
-        [sys.executable, "-c", _CHILD], cwd=ROOT, env=child_env,
-        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
+        [sys.executable, "-c", _CHILD],
+        cwd=ROOT,
+        env=child_env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=30,
     )
     assert completed.returncode == 0, completed.stdout + completed.stderr
     return json.loads(completed.stdout.splitlines()[-1])

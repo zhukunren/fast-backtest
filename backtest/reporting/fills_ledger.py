@@ -1,11 +1,10 @@
 """Unified fill-ledger projection across broker and vectorized engines."""
+
 from __future__ import annotations
 
 from typing import Any
 
 import pandas as pd
-
-from core.artifact_schema import FILLS_LEDGER_SCHEMA_VERSION, artifact_schema_fields
 
 from backtest.result import (
     AssessPayload,
@@ -14,7 +13,7 @@ from backtest.result import (
     RunResult,
     VectorizedExecutionArtifacts,
 )
-
+from core.artifact_schema import FILLS_LEDGER_SCHEMA_VERSION, artifact_schema_fields
 
 FILLS_LEDGER_COLUMNS = [
     "trade_date",
@@ -176,10 +175,7 @@ def _rows_from_vectorized_frames(result: RunResult) -> list[dict[str, Any]]:
     execution = _execution_from_result(result)
     if not isinstance(execution, VectorizedExecutionArtifacts):
         return rows
-    for slot_name, df in sorted(
-        execution.processed_frames.items(),
-        key=lambda item: str(item[0]).casefold(),
-    ):
+    for slot_name, df in sorted(execution.processed_frames.items(), key=lambda item: str(item[0]).casefold()):
         if not isinstance(df, pd.DataFrame) or df.empty:
             continue
         required = {"trade_date", "stock_code", "buy_price", "sell_price"}
@@ -191,11 +187,7 @@ def _rows_from_vectorized_frames(result: RunResult) -> list[dict[str, Any]]:
         work = work.dropna(subset=["trade_date"]).sort_values("trade_date", kind="mergesort").reset_index(drop=True)
         if work.empty:
             continue
-        shares = (
-            pd.to_numeric(work["shares"], errors="coerce").fillna(0.0)
-            if "shares" in work.columns
-            else None
-        )
+        shares = pd.to_numeric(work["shares"], errors="coerce").fillna(0.0) if "shares" in work.columns else None
         prev_shares = shares.shift(1).fillna(0.0) if isinstance(shares, pd.Series) else None
         buy_price = pd.to_numeric(work["buy_price"], errors="coerce")
         sell_price = pd.to_numeric(work["sell_price"], errors="coerce")

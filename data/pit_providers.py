@@ -1,4 +1,5 @@
 """Historical providers backed by validated point-in-time frames."""
+
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
@@ -14,8 +15,8 @@ from core.invariants import capture_price_frame_invariants
 from trading.market_rules import is_st_name
 
 from .pit_primitives import (
-    PITDatasetSpec,
     PITContractError,
+    PITDatasetSpec,
     assert_panel_preserved,
     frame_identity,
     json_safe,
@@ -23,7 +24,6 @@ from .pit_primitives import (
     parse_pit_dates,
     validate_pit_frame,
 )
-
 
 _FALSE_VALUES = frozenset({"0", "0.0", "false", "no", "off", "n", "inactive", "delisted", "d"})
 _STOCK_CODE_KEYS = frozenset({"stock_code", "ts_code", "symbol", "ticker"})
@@ -47,12 +47,9 @@ class PITDataProvider:
         self.snapshot_identity = MappingProxyType(dict(snapshot_identity or {}))
 
     def _date(self, value: Any) -> pd.Timestamp:
-        parsed = parse_pit_dates(
-            pd.Series([value]),
-            source=self.source,
-            column="trade_date",
-            allow_missing=False,
-        ).iloc[0]
+        parsed = parse_pit_dates(pd.Series([value]), source=self.source, column="trade_date", allow_missing=False).iloc[
+            0
+        ]
         return pd.Timestamp(parsed)
 
     def _key_tuple(self, values: Any) -> tuple[str, ...]:
@@ -84,12 +81,11 @@ class PITDataProvider:
         missing = sorted({"trade_date", *keys} - set(panel.columns), key=str.casefold)
         if missing:
             raise PITContractError(f"PIT panel is missing columns: {missing}")
-        query = pd.DataFrame({
-            column: normalize_pit_keys(panel[column], column=column, source=self.source).to_numpy()
-            for column in keys
-        })
+        query = pd.DataFrame(
+            {column: normalize_pit_keys(panel[column], column=column, source=self.source).to_numpy() for column in keys}
+        )
         dates = parse_pit_dates(
-            panel["trade_date"], source=self.source, column="trade_date", allow_missing=False,
+            panel["trade_date"], source=self.source, column="trade_date", allow_missing=False
         ).to_numpy(dtype="datetime64[ns]")
         positions = np.full(len(panel), -1, dtype=np.int64)
         starts = self.frame[self.spec.effective_from_column].to_numpy(dtype="datetime64[ns]")
@@ -102,8 +98,8 @@ class PITDataProvider:
             row_dates = dates[rows]
             for record in record_groups.get(key, ()):
                 left = int(np.searchsorted(row_dates, max(starts[record], available[record]), side="left"))
-                right = len(rows) if np.isnat(ends[record]) else int(
-                    np.searchsorted(row_dates, ends[record], side="right")
+                right = (
+                    len(rows) if np.isnat(ends[record]) else int(np.searchsorted(row_dates, ends[record], side="right"))
                 )
                 positions[rows[left:right]] = record
         return positions
@@ -174,37 +170,36 @@ class UniverseProvider(PITDataProvider):
     """Resolve historical eligibility while preserving execution quote rows."""
 
     def candidate_codes(
-        self,
-        *,
-        stock_codes: Iterable[object] | None = None,
-        prefixes: Iterable[object] = (),
-        exclude_bj: bool = False,
+        self, *, stock_codes: Iterable[object] | None = None, prefixes: Iterable[object] = (), exclude_bj: bool = False
     ) -> tuple[str, ...]:
         """Return the load set; time-varying membership/ST is NOT a code filter."""
         allowed = None if stock_codes is None else {self._key_tuple(code)[0] for code in stock_codes}
-        prefix_values = tuple(sorted(
-            {str(value).strip().upper() for value in prefixes if str(value).strip()},
-            key=str.casefold,
-        ))
+        prefix_values = tuple(
+            sorted({str(value).strip().upper() for value in prefixes if str(value).strip()}, key=str.casefold)
+        )
         codes = self.frame[self.spec.key_columns[0]].drop_duplicates()
-        return tuple(sorted((
-            code for code in codes
-            if (allowed is None or code in allowed)
-            and (not prefix_values or code.startswith(prefix_values))
-            and (not exclude_bj or "BJ" not in code)
-        ), key=str.casefold))
+        return tuple(
+            sorted(
+                (
+                    code
+                    for code in codes
+                    if (allowed is None or code in allowed)
+                    and (not prefix_values or code.startswith(prefix_values))
+                    and (not exclude_bj or "BJ" not in code)
+                ),
+                key=str.casefold,
+            )
+        )
 
     def _eligible_mask(
-        self, records: pd.DataFrame, *,
-        stock_codes: Iterable[object] | None, exclude_st: bool,
+        self, records: pd.DataFrame, *, stock_codes: Iterable[object] | None, exclude_st: bool
     ) -> pd.Series:
         code_column = self.spec.key_columns[0]
         active = records[code_column].notna()
         if stock_codes is not None:
             active &= records[code_column].isin({self._key_tuple(code)[0] for code in stock_codes})
         member_column = next(
-            (column for column in ("is_member", "active", "listed") if column in records.columns),
-            None,
+            (column for column in ("is_member", "active", "listed") if column in records.columns), None
         )
         if member_column is not None:
             membership = records[member_column].astype("string").str.strip().str.casefold()
@@ -221,8 +216,7 @@ class UniverseProvider(PITDataProvider):
         return active.astype(bool)
 
     def annotate_panel(
-        self, panel: pd.DataFrame, *,
-        stock_codes: Iterable[object] | None = None, exclude_st: bool = False,
+        self, panel: pd.DataFrame, *, stock_codes: Iterable[object] | None = None, exclude_st: bool = False
     ) -> pd.DataFrame:
         """Attach one aligned eligibility column and historical names, without deleting OHLCV."""
         positions = self._record_positions(panel)
@@ -235,16 +229,12 @@ class UniverseProvider(PITDataProvider):
         out[COL_UNIVERSE_ELIGIBLE] = eligible.to_numpy(dtype=bool)
         name_column = next((column for column in ("stock_name", "name") if column in records.columns), None)
         # Never fill historical metadata from today's static stock_basic.
-        out["stock_name"] = (
-            records[name_column].fillna("").astype(str).to_numpy()
-            if name_column is not None else ""
-        )
+        out["stock_name"] = records[name_column].fillna("").astype(str).to_numpy() if name_column is not None else ""
         assert_panel_preserved(expected, out, source="PIT universe annotation")
         return out
 
     def resolve(
-        self, trade_date: Any, *,
-        stock_codes: Iterable[object] | None = None, exclude_st: bool = False,
+        self, trade_date: Any, *, stock_codes: Iterable[object] | None = None, exclude_st: bool = False
     ) -> PITUniverseResolution:
         records = self.frame_as_of(trade_date, stock_codes=stock_codes, exclude_st=exclude_st)
         return PITUniverseResolution(
@@ -254,25 +244,18 @@ class UniverseProvider(PITDataProvider):
         )
 
     def frame_as_of(
-        self, trade_date: Any, *,
-        stock_codes: Iterable[object] | None = None, exclude_st: bool = False,
+        self, trade_date: Any, *, stock_codes: Iterable[object] | None = None, exclude_st: bool = False
     ) -> pd.DataFrame:
         records = self.records_as_of(trade_date)
         eligible = self._eligible_mask(records, stock_codes=stock_codes, exclude_st=exclude_st)
-        return records.loc[eligible].sort_values(
-            list(self.spec.key_columns), kind="mergesort",
-        ).reset_index(drop=True)
+        return records.loc[eligible].sort_values(list(self.spec.key_columns), kind="mergesort").reset_index(drop=True)
 
 
 class IndustryProvider(PITDataProvider):
     """Resolve an industry or theme mapping by historical effective date."""
 
     def resolve(
-        self,
-        trade_date: Any,
-        *,
-        stock_codes: Iterable[object] | None = None,
-        industry_column: str = "industry",
+        self, trade_date: Any, *, stock_codes: Iterable[object] | None = None, industry_column: str = "industry"
     ) -> dict[str, Any]:
         if industry_column not in self.frame.columns:
             raise PITContractError(f"industry dataset is missing {industry_column!r}")
@@ -299,10 +282,14 @@ class CorporateActionProvider(PITDataProvider):
         if stock_code is not None:
             for column, expected in zip(self.spec.key_columns, self._key_tuple(stock_code), strict=True):
                 mask &= work[column].astype(str).eq(expected)
-        return work.loc[mask].sort_values(
-            [*self.spec.key_columns, self.spec.effective_from_column, self.spec.available_at_column],
-            kind="mergesort",
-        ).reset_index(drop=True)
+        return (
+            work.loc[mask]
+            .sort_values(
+                [*self.spec.key_columns, self.spec.effective_from_column, self.spec.available_at_column],
+                kind="mergesort",
+            )
+            .reset_index(drop=True)
+        )
 
 
 __all__ = [

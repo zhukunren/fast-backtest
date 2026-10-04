@@ -1,4 +1,5 @@
 """Deterministic summary, calendar, and source-frame helpers for net-value merge."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -8,6 +9,7 @@ from core.constants import COL_TRADE_DATE, POSITION_UTILIZATION_THRESHOLD
 from core.exceptions import DataValidationError
 from core.invariants import ensure_trade_date_normalized
 from core.logging import log_warn
+
 from .result import PositionAccountingResult
 
 _UTILIZATION_COL_CANDIDATES = (
@@ -41,7 +43,11 @@ def summarize_risk_control(name: str, df: pd.DataFrame) -> dict:
 
 
 def build_risk_summary_df(processed: dict[str, pd.DataFrame]) -> pd.DataFrame | None:
-    rows = [summarize_risk_control(name, df) for name, df in processed.items() if isinstance(df, pd.DataFrame) and not df.empty]
+    rows = [
+        summarize_risk_control(name, df)
+        for name, df in processed.items()
+        if isinstance(df, pd.DataFrame) and not df.empty
+    ]
     return pd.DataFrame(rows) if rows else None
 
 
@@ -53,10 +59,20 @@ def build_risk_events(name: str, df: pd.DataFrame) -> list[dict]:
         if "trade_date" in df.columns
         else pd.Series(pd.to_datetime(df.index, errors="raise").normalize())
     )
-    util_col = next((column for column in ("effective_position_ratio", "utilization_rate", "final_position_ratio", "position") if column in df.columns), None)
+    util_col = next(
+        (
+            column
+            for column in ("effective_position_ratio", "utilization_rate", "final_position_ratio", "position")
+            if column in df.columns
+        ),
+        None,
+    )
     if util_col is None:
         return []
-    active = pd.to_numeric(df[util_col], errors="coerce").fillna(1.0).to_numpy(dtype="float64") < POSITION_UTILIZATION_THRESHOLD
+    active = (
+        pd.to_numeric(df[util_col], errors="coerce").fillna(1.0).to_numpy(dtype="float64")
+        < POSITION_UTILIZATION_THRESHOLD
+    )
     if not active.any():
         return []
     risk_state = df["risk_state"].astype(str).to_numpy() if "risk_state" in df.columns else None
@@ -108,7 +124,15 @@ def build_cost_summary_df(accounting_results: dict[str, PositionAccountingResult
         return None
     cost_df = pd.DataFrame(sorted(rows, key=lambda row: str(row["portfolio"]).casefold()))
     cost_df["cost_drag_pct"] = pd.to_numeric(cost_df["cost_drag"], errors="coerce") * 100.0
-    columns = ["portfolio", "buy_cnt", "sell_cnt", "net_value_pre_cost", "net_value_post_cost", "cost_drag_pct", "cost_rate_sum"]
+    columns = [
+        "portfolio",
+        "buy_cnt",
+        "sell_cnt",
+        "net_value_pre_cost",
+        "net_value_post_cost",
+        "cost_drag_pct",
+        "cost_rate_sum",
+    ]
     return cost_df.loc[:, [column for column in columns if column in cost_df.columns]]
 
 
@@ -192,7 +216,11 @@ def strategy_fills_without_costs(slot_fills: dict[str, pd.DataFrame]) -> dict[st
         out = frame.copy()
         qty = pd.to_numeric(out["qty"], errors="raise").astype(int)
         exec_price = pd.to_numeric(out["price"], errors="raise")
-        slippage_cost = pd.to_numeric(out["slippage_cost"], errors="coerce").fillna(0.0) if "slippage_cost" in out.columns else pd.Series(0.0, index=out.index, dtype="float64")
+        slippage_cost = (
+            pd.to_numeric(out["slippage_cost"], errors="coerce").fillna(0.0)
+            if "slippage_cost" in out.columns
+            else pd.Series(0.0, index=out.index, dtype="float64")
+        )
         per_share_slippage = slippage_cost / qty.where(qty > 0, 1)
         side = out["side"].astype(str).str.strip().str.lower()
         raw_price = exec_price.copy()

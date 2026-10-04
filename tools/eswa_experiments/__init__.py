@@ -1,7 +1,7 @@
 """Executable research contracts for the ESWA experiment protocol."""
 
-from .audit import audit_protocol
 from .analysis import extract_results
+from .audit import audit_protocol
 from .dsl import DEFAULT_GRAMMAR, StrategyDslSpec, compile_strategy, sample_strategy
 from .freeze import freeze_candidate, run_frozen_oos
 from .objectives import ObjectiveSpec, evaluate_objectives, summarize_metrics, turnover_from_execution

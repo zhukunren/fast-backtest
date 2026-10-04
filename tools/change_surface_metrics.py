@@ -1,11 +1,11 @@
 """Build structured metrics for one or more validation change surfaces."""
+
 from __future__ import annotations
 
 import argparse
 import json
 from pathlib import Path
 from typing import Any, Iterable, Mapping
-
 
 SURFACE_METRIC_FIELDS = (
     "changed_path_count",
@@ -32,19 +32,11 @@ def build_change_surface_metrics(
     modules = sorted(set(python_module_paths), key=str.casefold)
     tests = sorted(set(test_file_paths), key=str.casefold)
     owners = sorted(
-        {
-            rule_id
-            for rule_ids in matched_rules.values()
-            for rule_id in rule_ids
-            if rule_id != "unknown"
-        },
+        {rule_id for rule_ids in matched_rules.values() for rule_id in rule_ids if rule_id != "unknown"},
         key=str.casefold,
     )
     paths_by_owner = {
-        owner: sorted(
-            (path for path, rule_ids in matched_rules.items() if owner in rule_ids),
-            key=str.casefold,
-        )
+        owner: sorted((path for path, rule_ids in matched_rules.items() if owner in rule_ids), key=str.casefold)
         for owner in owners
     }
     unknown = tuple(unknown_paths)
@@ -71,33 +63,22 @@ def _surface_sample(value: Mapping[str, Any], *, index: int) -> dict[str, int]:
     for field in SURFACE_METRIC_FIELDS:
         number = surface.get(field)
         if type(number) is not int or number < 0:
-            raise ValueError(
-                f"change surface sample {index}.{field} must be a non-negative integer"
-            )
+            raise ValueError(f"change surface sample {index}.{field} must be a non-negative integer")
         sample[field] = number
     return sample
 
 
-def aggregate_change_surface_metrics(
-    reports: Iterable[Mapping[str, Any]],
-) -> dict[str, Any]:
+def aggregate_change_surface_metrics(reports: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     """Aggregate plan payloads into deterministic cross-change trend metrics."""
-    samples = [
-        _surface_sample(report, index=index)
-        for index, report in enumerate(reports)
-    ]
+    samples = [_surface_sample(report, index=index) for index, report in enumerate(reports)]
     if not samples:
         raise ValueError("at least one change surface sample is required")
     first = samples[0]
     latest = samples[-1]
     averages = {
-        field: round(sum(sample[field] for sample in samples) / len(samples), 3)
-        for field in SURFACE_METRIC_FIELDS
+        field: round(sum(sample[field] for sample in samples) / len(samples), 3) for field in SURFACE_METRIC_FIELDS
     }
-    delta = {
-        field: latest[field] - first[field]
-        for field in SURFACE_METRIC_FIELDS
-    }
+    delta = {field: latest[field] - first[field] for field in SURFACE_METRIC_FIELDS}
     return {
         "schema_version": 1,
         "sample_count": len(samples),
@@ -128,9 +109,7 @@ def aggregate_change_surface_history(paths: Iterable[str | Path]) -> dict[str, A
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        description="Aggregate cross-change metrics from verify_changed JSON plans."
-    )
+    parser = argparse.ArgumentParser(description="Aggregate cross-change metrics from verify_changed JSON plans.")
     parser.add_argument("--plan", nargs="+", type=Path, required=True)
     parser.add_argument("--json-out", type=Path, default=None)
     args = parser.parse_args(argv)
@@ -141,10 +120,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.json_out is not None:
         args.json_out.parent.mkdir(parents=True, exist_ok=True)
-        args.json_out.write_text(
-            json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True),
-            encoding="utf-8",
-        )
+        args.json_out.write_text(json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True), encoding="utf-8")
     averages = payload["averages"]
     print(
         f"[OK] change surface metrics: samples={payload['sample_count']} "

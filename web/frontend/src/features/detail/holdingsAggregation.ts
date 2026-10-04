@@ -41,9 +41,7 @@ function isDailyHoldingRow(value: unknown): value is DailyHoldingRow {
 
 function sanitizeHoldingRows(value: unknown): DailyHoldingRow[] {
   if (!Array.isArray(value)) return []
-  return value
-    .filter(isDailyHoldingRow)
-    .map(row => ({ ...row }))
+  return value.filter(isDailyHoldingRow).map((row) => ({ ...row }))
 }
 
 function comparableDateKey(value: unknown): string {
@@ -60,21 +58,23 @@ export function buildEffectiveDailyHoldings(
   const cutoff = comparableDateKey(endDate)
   const sourceHoldings = isRecord(payload.holdings_by_date) ? payload.holdings_by_date : {}
   const sourceSummaries = isRecord(payload.summary_by_date) ? payload.summary_by_date : {}
-  const sourceDates = Array.isArray(payload.dates) && payload.dates.length
-    ? payload.dates
-    : Array.from(new Set([
-      ...Object.keys(sourceHoldings),
-      ...Object.keys(sourceSummaries),
-    ])).sort((left, right) => left.localeCompare(right))
-  const dates = Array.from(new Set(
-    sourceDates
-      .map(value => String(value || '').trim())
-      .filter(Boolean)
-      .filter((date) => {
-        const dateKey = comparableDateKey(date)
-        return !cutoff || Boolean(dateKey && dateKey <= cutoff)
-      }),
-  ))
+  const sourceDates =
+    Array.isArray(payload.dates) && payload.dates.length
+      ? payload.dates
+      : Array.from(new Set([...Object.keys(sourceHoldings), ...Object.keys(sourceSummaries)])).sort((left, right) =>
+          left.localeCompare(right),
+        )
+  const dates = Array.from(
+    new Set(
+      sourceDates
+        .map((value) => String(value || '').trim())
+        .filter(Boolean)
+        .filter((date) => {
+          const dateKey = comparableDateKey(date)
+          return !cutoff || Boolean(dateKey && dateKey <= cutoff)
+        }),
+    ),
+  )
 
   const holdingsByDate: Record<string, DailyHoldingRow[]> = {}
   const summaryByDate: Record<string, DailyHoldingsSummary> = {}
@@ -112,18 +112,24 @@ function resolveHoldingRatioValue(row: DailyHoldingRow): number | null {
 }
 
 function aggregationPositionRatio(row: DailyHoldingRow): number | null {
-  const normalized = asFiniteNumber((row as DailyHoldingRow & { __agg_position_ratio?: number | null }).__agg_position_ratio)
+  const normalized = asFiniteNumber(
+    (row as DailyHoldingRow & { __agg_position_ratio?: number | null }).__agg_position_ratio,
+  )
   if (normalized != null) return normalized
   return resolveHoldingRatioValue(row)
 }
 
 export function normalizeHoldingsDisplayMode(value: unknown): HoldingsDisplayMode {
-  const text = String(value || '').trim().toLowerCase()
+  const text = String(value || '')
+    .trim()
+    .toLowerCase()
   return text === 'pro' ? 'pro' : 'simple'
 }
 
 export function normalizeHoldingsCurrentView(value: unknown): HoldingsCurrentView {
-  const text = String(value || '').trim().toLowerCase()
+  const text = String(value || '')
+    .trim()
+    .toLowerCase()
   if (text === 'stock' || text === 'slot') return text
   return 'detail'
 }
@@ -136,7 +142,9 @@ export function getEffectiveHoldingsCurrentView(
 }
 
 export function normalizeHoldingDirection(value: unknown): 'buy' | 'sell' | 'hold' {
-  const text = String(value || '').trim().toLowerCase()
+  const text = String(value || '')
+    .trim()
+    .toLowerCase()
   if (text === 'buy' || text === '买入') return 'buy'
   if (text === 'sell' || text === '卖出') return 'sell'
   return 'hold'
@@ -156,13 +164,13 @@ function normalizeHoldingScaledFlag(value: unknown): boolean {
   return text === '1' || text === 'true' || text === 'yes'
 }
 
-export function holdingSharesScaled(row: Pick<DailyHoldingRow, 'shares_scaled' | 'shares' | 'original_shares'>): boolean {
+export function holdingSharesScaled(
+  row: Pick<DailyHoldingRow, 'shares_scaled' | 'shares' | 'original_shares'>,
+): boolean {
   if (normalizeHoldingScaledFlag(row.shares_scaled)) return true
   const shares = asFiniteNumber(row.shares)
   const originalShares = asFiniteNumber(row.original_shares)
-  return shares != null
-    && originalShares != null
-    && Math.round(shares) !== Math.round(originalShares)
+  return shares != null && originalShares != null && Math.round(shares) !== Math.round(originalShares)
 }
 
 function estimateHoldingQuantity(row: DailyHoldingRow): number | null {
@@ -182,7 +190,7 @@ function estimateHoldingQuantity(row: DailyHoldingRow): number | null {
 }
 
 function summarizeHoldingText(values: string[], limit = 3): string {
-  const safeValues = Array.from(new Set(values.map(item => String(item || '').trim()).filter(Boolean)))
+  const safeValues = Array.from(new Set(values.map((item) => String(item || '').trim()).filter(Boolean)))
   if (!safeValues.length) return '-'
   if (safeValues.length <= limit) return safeValues.join('、')
   return `${safeValues.slice(0, limit).join('、')} 等${safeValues.length}项`
@@ -203,27 +211,28 @@ function normalizeHoldingRowsForAggregation(rows: unknown): DailyHoldingRow[] {
   for (const groupRows of slotGroups.values()) {
     if (groupRows.length <= 1) continue
     const ratios = groupRows
-      .map(row => asFiniteNumber((row as DailyHoldingRow & { __agg_position_ratio?: number | null }).__agg_position_ratio))
+      .map((row) =>
+        asFiniteNumber((row as DailyHoldingRow & { __agg_position_ratio?: number | null }).__agg_position_ratio),
+      )
       .filter((value): value is number => value != null)
     if (ratios.length !== groupRows.length) continue
-    const roundedRatios = new Set(ratios.map(value => value.toFixed(10)))
+    const roundedRatios = new Set(ratios.map((value) => value.toFixed(10)))
     if (roundedRatios.size !== 1) continue
     const slotRatio = ratios[0] ?? 0
-    const holdingValues = groupRows.map(row => asFiniteNumber(row.holding_value))
-    const hasHoldingValues = holdingValues.every(value => value != null && value >= 0)
-    const numericHoldingValues = hasHoldingValues ? holdingValues as number[] : []
-    const totalHoldingValue = hasHoldingValues
-      ? numericHoldingValues.reduce((sum, value) => sum + value, 0)
-      : 0
+    const holdingValues = groupRows.map((row) => asFiniteNumber(row.holding_value))
+    const hasHoldingValues = holdingValues.every((value) => value != null && value >= 0)
+    const numericHoldingValues = hasHoldingValues ? (holdingValues as number[]) : []
+    const totalHoldingValue = hasHoldingValues ? numericHoldingValues.reduce((sum, value) => sum + value, 0) : 0
     if (totalHoldingValue > 1e-9) {
       groupRows.forEach((row, index) => {
         const holdingValue = numericHoldingValues[index] || 0
-        ;(row as DailyHoldingRow & { __agg_position_ratio?: number | null }).__agg_position_ratio = slotRatio * holdingValue / totalHoldingValue
+        ;(row as DailyHoldingRow & { __agg_position_ratio?: number | null }).__agg_position_ratio =
+          (slotRatio * holdingValue) / totalHoldingValue
       })
       continue
     }
     const evenRatio = slotRatio / groupRows.length
-    groupRows.forEach(row => {
+    groupRows.forEach((row) => {
       ;(row as DailyHoldingRow & { __agg_position_ratio?: number | null }).__agg_position_ratio = evenRatio
     })
   }
@@ -239,26 +248,29 @@ export function getDailyHoldingsRowsForDate(payload: DailyHoldingsPayload | null
 
 export function buildHoldingsRowsByStock(rows: DailyHoldingRow[]): StockAggregatedHoldingRow[] {
   const normalizedRows = normalizeHoldingRowsForAggregation(rows)
-  const groups = new Map<string, {
-    code: string
-    name: string
-    slots: Set<string>
-    close: number | null
-    shares: number
-    sharesComplete: boolean
-    originalShares: number
-    originalSharesComplete: boolean
-    sharesScaled: boolean
-    costValue: number
-    hasCostValue: boolean
-    holdingValue: number
-    hasHoldingValue: boolean
-    unrealizedPnl: number
-    hasUnrealizedPnl: boolean
-    positionRatio: number
-    hasPositionRatio: boolean
-    costQty: number
-  }>()
+  const groups = new Map<
+    string,
+    {
+      code: string
+      name: string
+      slots: Set<string>
+      close: number | null
+      shares: number
+      sharesComplete: boolean
+      originalShares: number
+      originalSharesComplete: boolean
+      sharesScaled: boolean
+      costValue: number
+      hasCostValue: boolean
+      holdingValue: number
+      hasHoldingValue: boolean
+      unrealizedPnl: number
+      hasUnrealizedPnl: boolean
+      positionRatio: number
+      hasPositionRatio: boolean
+      costQty: number
+    }
+  >()
   for (const row of normalizedRows) {
     const code = String(row.code || '').trim()
     if (!code) continue
@@ -324,67 +336,84 @@ export function buildHoldingsRowsByStock(rows: DailyHoldingRow[]): StockAggregat
     if (qtyForCost != null && qtyForCost > 0) group.costQty += qtyForCost
   }
 
-  return Array.from(groups.values()).map(group => {
-    const costValue = group.hasCostValue ? roundHoldingNumber(group.costValue, 2) : null
-    const holdingValue = group.hasHoldingValue ? roundHoldingNumber(group.holdingValue, 2) : null
-    const unrealizedPnl = group.hasUnrealizedPnl
-      ? roundHoldingNumber(group.unrealizedPnl, 2)
-      : (group.hasHoldingValue && group.hasCostValue ? roundHoldingNumber(group.holdingValue - group.costValue, 2) : null)
-    const unrealizedPnlPct = costValue != null && costValue !== 0 && unrealizedPnl != null
-      ? roundHoldingNumber(unrealizedPnl / costValue, 6)
-      : null
-    return {
-      code: group.code,
-      name: group.name,
-      slots_text: summarizeHoldingText(Array.from(group.slots).sort((left, right) => left.localeCompare(right, 'zh-CN'))),
-      slot_count: group.slots.size,
-      close: group.close != null ? roundHoldingNumber(group.close, 2) : null,
-      cost_price: group.hasCostValue && group.costQty > 1e-9 ? roundHoldingNumber(group.costValue / group.costQty, 4) : null,
-      shares: group.sharesComplete ? Math.round(group.shares) : null,
-      original_shares: group.originalSharesComplete ? Math.round(group.originalShares) : null,
-      shares_scaled: group.sharesScaled,
-      cost_value: costValue,
-      holding_value: holdingValue,
-      unrealized_pnl: unrealizedPnl,
-      unrealized_pnl_pct: unrealizedPnlPct,
-      position_ratio: group.hasPositionRatio ? roundHoldingNumber(group.positionRatio, 4) : null,
-    }
-  }).sort((left, right) => {
-    const leftPnl = asFiniteNumber(left.unrealized_pnl)
-    const rightPnl = asFiniteNumber(right.unrealized_pnl)
-    if (leftPnl != null && rightPnl != null && leftPnl !== rightPnl) return leftPnl - rightPnl
-    return String(left.code || '').localeCompare(String(right.code || ''), 'zh-CN')
-  })
+  return Array.from(groups.values())
+    .map((group) => {
+      const costValue = group.hasCostValue ? roundHoldingNumber(group.costValue, 2) : null
+      const holdingValue = group.hasHoldingValue ? roundHoldingNumber(group.holdingValue, 2) : null
+      const unrealizedPnl = group.hasUnrealizedPnl
+        ? roundHoldingNumber(group.unrealizedPnl, 2)
+        : group.hasHoldingValue && group.hasCostValue
+          ? roundHoldingNumber(group.holdingValue - group.costValue, 2)
+          : null
+      const unrealizedPnlPct =
+        costValue != null && costValue !== 0 && unrealizedPnl != null
+          ? roundHoldingNumber(unrealizedPnl / costValue, 6)
+          : null
+      return {
+        code: group.code,
+        name: group.name,
+        slots_text: summarizeHoldingText(
+          Array.from(group.slots).sort((left, right) => left.localeCompare(right, 'zh-CN')),
+        ),
+        slot_count: group.slots.size,
+        close: group.close != null ? roundHoldingNumber(group.close, 2) : null,
+        cost_price:
+          group.hasCostValue && group.costQty > 1e-9 ? roundHoldingNumber(group.costValue / group.costQty, 4) : null,
+        shares: group.sharesComplete ? Math.round(group.shares) : null,
+        original_shares: group.originalSharesComplete ? Math.round(group.originalShares) : null,
+        shares_scaled: group.sharesScaled,
+        cost_value: costValue,
+        holding_value: holdingValue,
+        unrealized_pnl: unrealizedPnl,
+        unrealized_pnl_pct: unrealizedPnlPct,
+        position_ratio: group.hasPositionRatio ? roundHoldingNumber(group.positionRatio, 4) : null,
+      }
+    })
+    .sort((left, right) => {
+      const leftPnl = asFiniteNumber(left.unrealized_pnl)
+      const rightPnl = asFiniteNumber(right.unrealized_pnl)
+      if (leftPnl != null && rightPnl != null && leftPnl !== rightPnl) return leftPnl - rightPnl
+      return String(left.code || '').localeCompare(String(right.code || ''), 'zh-CN')
+    })
 }
 
 export function buildHoldingsRowsBySlot(rows: DailyHoldingRow[]): SlotAggregatedHoldingRow[] {
   const normalizedRows = normalizeHoldingRowsForAggregation(rows)
-  const groups = new Map<string, {
-    slot: string
-    stocks: Set<string>
-    stockItems: Map<string, { code: string, name: string, unrealized_pnl: number | null, has_unrealized_pnl: boolean }>
-    shares: number
-    sharesComplete: boolean
-    originalShares: number
-    originalSharesComplete: boolean
-    sharesScaled: boolean
-    costValue: number
-    hasCostValue: boolean
-    holdingValue: number
-    hasHoldingValue: boolean
-    unrealizedPnl: number
-    hasUnrealizedPnl: boolean
-    positionRatio: number
-    hasPositionRatio: boolean
-    netValue: number | null
-  }>()
+  const groups = new Map<
+    string,
+    {
+      slot: string
+      stocks: Set<string>
+      stockItems: Map<
+        string,
+        { code: string; name: string; unrealized_pnl: number | null; has_unrealized_pnl: boolean }
+      >
+      shares: number
+      sharesComplete: boolean
+      originalShares: number
+      originalSharesComplete: boolean
+      sharesScaled: boolean
+      costValue: number
+      hasCostValue: boolean
+      holdingValue: number
+      hasHoldingValue: boolean
+      unrealizedPnl: number
+      hasUnrealizedPnl: boolean
+      positionRatio: number
+      hasPositionRatio: boolean
+      netValue: number | null
+    }
+  >()
   for (const row of normalizedRows) {
     const slot = String(row.slot || '').trim() || '组合'
     if (!groups.has(slot)) {
       groups.set(slot, {
         slot,
         stocks: new Set<string>(),
-        stockItems: new Map<string, { code: string, name: string, unrealized_pnl: number | null, has_unrealized_pnl: boolean }>(),
+        stockItems: new Map<
+          string,
+          { code: string; name: string; unrealized_pnl: number | null; has_unrealized_pnl: boolean }
+        >(),
         shares: 0,
         sharesComplete: true,
         originalShares: 0,
@@ -455,37 +484,49 @@ export function buildHoldingsRowsBySlot(rows: DailyHoldingRow[]): SlotAggregated
     if (group.netValue == null && netValue != null) group.netValue = netValue
   }
 
-  return Array.from(groups.values()).map(group => {
-    const costValue = group.hasCostValue ? roundHoldingNumber(group.costValue, 2) : null
-    const holdingValue = group.hasHoldingValue ? roundHoldingNumber(group.holdingValue, 2) : null
-    const unrealizedPnl = group.hasUnrealizedPnl
-      ? roundHoldingNumber(group.unrealizedPnl, 2)
-      : (group.hasHoldingValue && group.hasCostValue ? roundHoldingNumber(group.holdingValue - group.costValue, 2) : null)
-    const unrealizedPnlPct = costValue != null && costValue !== 0 && unrealizedPnl != null
-      ? roundHoldingNumber(unrealizedPnl / costValue, 6)
-      : null
-    return {
-      slot: group.slot,
-      stock_count: group.stocks.size,
-      stocks_text: summarizeHoldingText(Array.from(group.stocks).sort((left, right) => left.localeCompare(right, 'zh-CN'))),
-      stock_items: Array.from(group.stockItems.values())
-        .map(item => ({
-          code: item.code,
-          name: item.name,
-          unrealized_pnl: item.has_unrealized_pnl ? roundHoldingNumber(item.unrealized_pnl, 2) : null,
-        }))
-        .sort((left, right) => `${String(left.code || '')} ${String(left.name || '')}`.localeCompare(`${String(right.code || '')} ${String(right.name || '')}`, 'zh-CN')),
-      shares: group.sharesComplete ? Math.round(group.shares) : null,
-      original_shares: group.originalSharesComplete ? Math.round(group.originalShares) : null,
-      shares_scaled: group.sharesScaled,
-      cost_value: costValue,
-      holding_value: holdingValue,
-      unrealized_pnl: unrealizedPnl,
-      unrealized_pnl_pct: unrealizedPnlPct,
-      nv: group.netValue != null ? roundHoldingNumber(group.netValue, 4) : null,
-      position_ratio: group.hasPositionRatio ? roundHoldingNumber(group.positionRatio, 4) : null,
-    }
-  }).sort((left, right) => String(left.slot || '').localeCompare(String(right.slot || ''), 'zh-CN'))
+  return Array.from(groups.values())
+    .map((group) => {
+      const costValue = group.hasCostValue ? roundHoldingNumber(group.costValue, 2) : null
+      const holdingValue = group.hasHoldingValue ? roundHoldingNumber(group.holdingValue, 2) : null
+      const unrealizedPnl = group.hasUnrealizedPnl
+        ? roundHoldingNumber(group.unrealizedPnl, 2)
+        : group.hasHoldingValue && group.hasCostValue
+          ? roundHoldingNumber(group.holdingValue - group.costValue, 2)
+          : null
+      const unrealizedPnlPct =
+        costValue != null && costValue !== 0 && unrealizedPnl != null
+          ? roundHoldingNumber(unrealizedPnl / costValue, 6)
+          : null
+      return {
+        slot: group.slot,
+        stock_count: group.stocks.size,
+        stocks_text: summarizeHoldingText(
+          Array.from(group.stocks).sort((left, right) => left.localeCompare(right, 'zh-CN')),
+        ),
+        stock_items: Array.from(group.stockItems.values())
+          .map((item) => ({
+            code: item.code,
+            name: item.name,
+            unrealized_pnl: item.has_unrealized_pnl ? roundHoldingNumber(item.unrealized_pnl, 2) : null,
+          }))
+          .sort((left, right) =>
+            `${String(left.code || '')} ${String(left.name || '')}`.localeCompare(
+              `${String(right.code || '')} ${String(right.name || '')}`,
+              'zh-CN',
+            ),
+          ),
+        shares: group.sharesComplete ? Math.round(group.shares) : null,
+        original_shares: group.originalSharesComplete ? Math.round(group.originalShares) : null,
+        shares_scaled: group.sharesScaled,
+        cost_value: costValue,
+        holding_value: holdingValue,
+        unrealized_pnl: unrealizedPnl,
+        unrealized_pnl_pct: unrealizedPnlPct,
+        nv: group.netValue != null ? roundHoldingNumber(group.netValue, 4) : null,
+        position_ratio: group.hasPositionRatio ? roundHoldingNumber(group.positionRatio, 4) : null,
+      }
+    })
+    .sort((left, right) => String(left.slot || '').localeCompare(String(right.slot || ''), 'zh-CN'))
 }
 
 export function flattenDailyHoldings(payload: DailyHoldingsPayload | null): DailyHoldingHistoryRow[] {
@@ -542,7 +583,9 @@ export function normalizeHoldingsSlotFilterValue(value: unknown, payload: DailyH
 }
 
 export function normalizeHoldingsDirectionFilterValue(value: unknown): 'all' | 'buy' | 'sell' | 'hold' {
-  const text = String(value || '').trim().toLowerCase()
+  const text = String(value || '')
+    .trim()
+    .toLowerCase()
   if (text === 'buy' || text === 'sell' || text === 'hold') return text
   return 'all'
 }
@@ -555,18 +598,16 @@ export function historyRowMatchesFilters(
     directionFilter: 'all' | 'buy' | 'sell' | 'hold'
   },
 ): boolean {
-  const searchValue = String(options.searchValue || '').trim().toLowerCase()
+  const searchValue = String(options.searchValue || '')
+    .trim()
+    .toLowerCase()
   const slotFilter = String(options.slotFilter || 'all').trim()
   const directionFilter = normalizeHoldingsDirectionFilterValue(options.directionFilter)
   if (slotFilter !== 'all' && String(row.slot || '') !== slotFilter) return false
   if (directionFilter !== 'all' && normalizeHoldingDirection(row.dir) !== directionFilter) return false
   if (!searchValue) return true
-  const haystack = [
-    row.trade_date,
-    row.slot,
-    row.code,
-    row.name,
-    holdingDirectionLabel(row.dir),
-  ].join(' ').toLowerCase()
+  const haystack = [row.trade_date, row.slot, row.code, row.name, holdingDirectionLabel(row.dir)]
+    .join(' ')
+    .toLowerCase()
   return haystack.includes(searchValue)
 }

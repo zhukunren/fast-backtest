@@ -51,11 +51,16 @@ def _result_payload(result: Any) -> dict[str, Any]:
     net_value_df = payload.equity_curve
     if hasattr(net_value_df, "columns") and len(net_value_df) > 1:
         value_col = next(
-            (name for name in ("sum_net_value", "net_value", "portfolio_value") if name in net_value_df.columns),
-            None,
+            (name for name in ("sum_net_value", "net_value", "portfolio_value") if name in net_value_df.columns), None
         )
         if value_col is not None:
-            returns = net_value_df[value_col].astype(float).pct_change().replace([float("inf"), float("-inf")], float("nan")).dropna()
+            returns = (
+                net_value_df[value_col]
+                .astype(float)
+                .pct_change()
+                .replace([float("inf"), float("-inf")], float("nan"))
+                .dropna()
+            )
             count = int(len(returns))
             mean = float(returns.mean()) if count else None
             std = float(returns.std(ddof=1)) if count > 1 else None
@@ -96,13 +101,7 @@ def _serialize_mapping(mapping: Mapping[str, Any]) -> dict[str, Any]:
 
 def _strategy_contract_check(descriptor: Any, *, strict: bool) -> dict[str, Any]:
     if descriptor is None:
-        return {
-            "ok": None,
-            "status": "not_evaluated",
-            "strict": bool(strict),
-            "evaluated": False,
-            "issues": [],
-        }
+        return {"ok": None, "status": "not_evaluated", "strict": bool(strict), "evaluated": False, "issues": []}
     try:
         from strategies.api import validate_strategy_contract
 
@@ -148,10 +147,7 @@ def run_validation_case(
     cfg = apply_config_overrides(base_cfg, merged_overrides)
 
     outcome = session(
-        cfg,
-        raw_print=lambda *args, **kwargs: None,
-        print_summary=False,
-        stock_code_list=case.stock_code_list,
+        cfg, raw_print=lambda *args, **kwargs: None, print_summary=False, stock_code_list=case.stock_code_list
     )
     run_meta_path = outcome.ctx.run_meta_dir / f"{outcome.ctx.run_id}.json"
     diagnostic_path = outcome.ctx.diagnostic_path
@@ -169,8 +165,7 @@ def run_validation_case(
     if outcome.result is None:
         error_reason = read_session_meta_reason(meta, default="backtest_session_failed")
     contract_check = _strategy_contract_check(
-        getattr(outcome.ctx, "strategy_descriptor", None),
-        strict=bool(strict_contract),
+        getattr(outcome.ctx, "strategy_descriptor", None), strict=bool(strict_contract)
     )
 
     return {
@@ -179,10 +174,7 @@ def run_validation_case(
         "gate_required": bool(case.gate_required),
         "status": "completed" if outcome.result is not None else "failed",
         "error": error_reason,
-        "window": {
-            "start_time": cfg.backtest.start_time,
-            "end_time": cfg.backtest.end_time,
-        },
+        "window": {"start_time": cfg.backtest.start_time, "end_time": cfg.backtest.end_time},
         "overrides": _serialize_mapping(merged_overrides),
         "stock_code_list": list(case.stock_code_list or ()),
         "result": _result_payload(outcome.result),

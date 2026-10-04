@@ -1,19 +1,14 @@
 from __future__ import annotations
-from strategies.api import build_shared_panel_feature_graph
 
 import pandas as pd
 
 from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
-from strategies.api import BaseStrategy
-from strategies.api import compute_feature_batch, compute_signal_batch
+from strategies.api import BaseStrategy, build_shared_panel_feature_graph, compute_feature_batch, compute_signal_batch
 from strategy_library.generated._codex_2021_now_acceptance_kernel import (
     AcceptanceParams,
     compute_raw_signals_for_params,
 )
-from strategy_library.generated.codex_2024_now_ret400_win55_2x2 import (
-    compute_acceptance_features,
-)
-
+from strategy_library.generated.codex_2024_now_ret400_win55_2x2 import compute_acceptance_features
 
 PARAMS = AcceptanceParams(
     style="acceptance_quality_3x2",
@@ -112,9 +107,7 @@ STRATEGY_DESCRIPTION = {
 STRATEGY_LIMITS = {"max_rolling_window": 60, "max_conditions": 80}
 
 
-def _compute_panel_signals(
-    panel: pd.DataFrame,
-) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+def _compute_panel_signals(panel: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     return compute_raw_signals_for_params(panel, PARAMS)
 
 
@@ -124,20 +117,47 @@ class Strategy(BaseStrategy):
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
     STRATEGY_LIMITS = STRATEGY_LIMITS
+
     def compute_features(self, panel: PanelView) -> FeatureBatch:
-        return compute_feature_batch(
-            panel,
-            compute_acceptance_features,
-            strategy_meta=self.STRATEGY_META,
-        )
+        return compute_feature_batch(panel, compute_acceptance_features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_panel_signals)
 
+
 FEATURE_GRAPH = build_shared_panel_feature_graph(
     Strategy,
     graph_id="strategy_library.generated.codex_2021_now_acceptance_quality_3x2",
-    input_names=("open", "high", "low", "close", "volume", "amount",),
-    output_names=("ret_1", "ret_2", "ret_3", "ret_5", "ret_10", "ret_20", "prev_ret_1", "ma5", "ma10", "ma20", "ma60", "vol_ma20", "amount_ma20", "vol_ratio", "amount_ratio", "ma20_slope5", "range_pct", "close_pos", "body_pct", "upper_shadow_pct", "gap_pct", "intraday_ret", "mf_acceptance_score", "mf_growth_is_up", "mf_growth_is_strong", "mf_growth_is_limit_like", "mf_growth_ret_5", "mf_growth_ret_20",),
+    input_names=("open", "high", "low", "close", "volume", "amount"),
+    output_names=(
+        "ret_1",
+        "ret_2",
+        "ret_3",
+        "ret_5",
+        "ret_10",
+        "ret_20",
+        "prev_ret_1",
+        "ma5",
+        "ma10",
+        "ma20",
+        "ma60",
+        "vol_ma20",
+        "amount_ma20",
+        "vol_ratio",
+        "amount_ratio",
+        "ma20_slope5",
+        "range_pct",
+        "close_pos",
+        "body_pct",
+        "upper_shadow_pct",
+        "gap_pct",
+        "intraday_ret",
+        "mf_acceptance_score",
+        "mf_growth_is_up",
+        "mf_growth_is_strong",
+        "mf_growth_is_limit_like",
+        "mf_growth_ret_5",
+        "mf_growth_ret_20",
+    ),
 )
 Strategy.FEATURE_GRAPH = FEATURE_GRAPH

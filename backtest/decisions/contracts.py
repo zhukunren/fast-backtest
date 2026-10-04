@@ -1,4 +1,5 @@
 """Decision and market-data contracts for V1 portfolio engines."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -6,8 +7,8 @@ from typing import TYPE_CHECKING, Mapping, TypeAlias
 
 import pandas as pd
 
-from backtest.pipeline_result import TradeSegmentsBuildResult
 from backtest.panel_native import ColumnStore, PricePanel, QuoteStore, SelectionBatch
+from backtest.pipeline_result import TradeSegmentsBuildResult
 
 if TYPE_CHECKING:
     from strategies.portfolio import TargetWeightPlan

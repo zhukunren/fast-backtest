@@ -1,4 +1,5 @@
 """Shared input, identity, and trajectory helpers for the ESWA runner."""
+
 from __future__ import annotations
 
 import hashlib
@@ -19,7 +20,6 @@ from .protocol import (
     verify_file_identity,
 )
 from .trajectory import TrajectoryEvent
-
 
 MODULE_NAME_RE = re.compile(r"[^a-z0-9_]+")
 
@@ -75,10 +75,7 @@ def _input_identity(protocol: ExperimentProtocol, protocol_path: Path) -> tuple[
 
             pit_root = resolve_protocol_file(protocol_path, pit["root"])
             pit_identity = pit_snapshot_from_root(
-                pit_root,
-                snapshot_id=str(pit["snapshot_id"]),
-                expected_version=str(pit["version"]),
-                verify_content=True,
+                pit_root, snapshot_id=str(pit["snapshot_id"]), expected_version=str(pit["version"]), verify_content=True
             )
         except Exception as exc:
             raise ProtocolError(f"data.pit_snapshot is not usable: {exc}") from exc
@@ -180,8 +177,7 @@ def _feedback(objective_result: Mapping[str, Any], metrics: Mapping[str, Any]) -
     return {
         "weakest_metric": weakest_metric,
         "objective_gap": next(
-            (item.get("gap") for item in objective_result.get("objectives", []) if item.get("gap") is not None),
-            None,
+            (item.get("gap") for item in objective_result.get("objectives", []) if item.get("gap") is not None), None
         ),
         "metrics": dict(metrics),
     }

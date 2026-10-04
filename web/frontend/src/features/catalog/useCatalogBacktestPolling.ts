@@ -19,7 +19,9 @@ interface SubmitBacktestResult {
 }
 
 function normalizeMessage(value: unknown): string {
-  return String(value || '').replace(/\s+/g, ' ').trim()
+  return String(value || '')
+    .replace(/\s+/g, ' ')
+    .trim()
 }
 
 function truncateMessage(value: string, maxLength: number): string {
@@ -29,9 +31,10 @@ function truncateMessage(value: string, maxLength: number): string {
 
 function isSuccessfulResult(result: BacktestRunResult): boolean {
   if (!result || typeof result !== 'object') return false
-  const status = String(result.status || '').trim().toLowerCase()
-  return !normalizeMessage(result.error)
-    && (status === 'completed' || status === 'cached' || status === 'no_signal')
+  const status = String(result.status || '')
+    .trim()
+    .toLowerCase()
+  return !normalizeMessage(result.error) && (status === 'completed' || status === 'cached' || status === 'no_signal')
 }
 
 function isFailedResult(result: BacktestRunResult): boolean {
@@ -72,9 +75,9 @@ export function useCatalogBacktestPolling(options: UseCatalogBacktestPollingOpti
     if (elapsed > 0) parts.push(`${elapsed.toFixed(0)} 秒`)
     return parts.join(' · ')
   })
-  const statusTitle = computed(() => progress.value.running
-    ? statusText.value
-    : messageTitle.value || statusText.value)
+  const statusTitle = computed(() =>
+    progress.value.running ? statusText.value : messageTitle.value || statusText.value,
+  )
 
   function setMessage(text: string, title = text) {
     message.value = text
@@ -85,9 +88,7 @@ export function useCatalogBacktestPolling(options: UseCatalogBacktestPollingOpti
     if (value.cancelled) {
       const completed = Number(value.completed || 0)
       const total = Number(value.total || 0)
-      const text = total > 0
-        ? `回测已取消，已完成 ${completed}/${total} 个策略。`
-        : '回测已取消。'
+      const text = total > 0 ? `回测已取消，已完成 ${completed}/${total} 个策略。` : '回测已取消。'
       return { text, title: text }
     }
 
@@ -96,11 +97,11 @@ export function useCatalogBacktestPolling(options: UseCatalogBacktestPollingOpti
     const results = Array.isArray(value.results) ? value.results : []
     const progressError = normalizeMessage(value.error)
     if (
-      !Number.isInteger(total)
-      || total <= 0
-      || !Number.isInteger(completed)
-      || completed !== total
-      || results.length !== total
+      !Number.isInteger(total) ||
+      total <= 0 ||
+      !Number.isInteger(completed) ||
+      completed !== total ||
+      results.length !== total
     ) {
       const detail = progressError ? `：${truncateMessage(progressError, 88)}` : ''
       const text = `回测失败：任务未完整结束（已完成 ${Number.isFinite(completed) ? completed : 0}/${Number.isFinite(total) ? total : 0}）。${detail}`
@@ -117,15 +118,12 @@ export function useCatalogBacktestPolling(options: UseCatalogBacktestPollingOpti
       return { text, title: text }
     }
 
-    const firstFailure = failedResults.find(result => normalizeMessage(result.error)) || failedResults[0]
+    const firstFailure = failedResults.find((result) => normalizeMessage(result.error)) || failedResults[0]
     const resultName = normalizeMessage(firstFailure?.name || firstFailure?.module)
     const title = options.resolveStrategyTitle(resultName)
-    const strategyLabel = title && resultName && title !== resultName
-      ? `${title}（${resultName}）`
-      : title || resultName || '未知策略'
-    const reason = normalizeMessage(firstFailure?.error)
-      || normalizeMessage(firstFailure?.status)
-      || '未返回错误详情'
+    const strategyLabel =
+      title && resultName && title !== resultName ? `${title}（${resultName}）` : title || resultName || '未知策略'
+    const reason = normalizeMessage(firstFailure?.error) || normalizeMessage(firstFailure?.status) || '未返回错误详情'
     const prefix = `回测失败：${failedResults.length} 个策略失败：`
     return {
       text: `${prefix}${truncateMessage(strategyLabel, 36)}：${truncateMessage(reason, 88)}`,
@@ -137,7 +135,9 @@ export function useCatalogBacktestPolling(options: UseCatalogBacktestPollingOpti
     return [
       index,
       String(result.name || result.module || '').trim(),
-      String(result.status || '').trim().toLowerCase(),
+      String(result.status || '')
+        .trim()
+        .toLowerCase(),
       String(result.duration_sec ?? ''),
       String(result.error || '').trim(),
     ].join('|')
@@ -184,13 +184,11 @@ export function useCatalogBacktestPolling(options: UseCatalogBacktestPollingOpti
       if (disposed || requestEpoch !== trackingEpoch) return
       const nextTaskId = String(nextProgress.task_id || '').trim()
       const hasSettledTask = Boolean(
-        nextTaskId
-        && !nextProgress.running
-        && (
-          (Array.isArray(nextProgress.results) && nextProgress.results.length > 0)
-          || Boolean(nextProgress.failed)
-          || Boolean(normalizeMessage(nextProgress.error))
-        ),
+        nextTaskId &&
+        !nextProgress.running &&
+        ((Array.isArray(nextProgress.results) && nextProgress.results.length > 0) ||
+          Boolean(nextProgress.failed) ||
+          Boolean(normalizeMessage(nextProgress.error))),
       )
       if (trackingActive && trackedTaskId && nextTaskId !== trackedTaskId) {
         trackingActive = false

@@ -16,6 +16,7 @@ from tests_support.library_owners import library
 from tests_support.web_cache import publish_web_cache_fixture
 from web.server import app
 
+
 def test_market_state_score_review_and_enhanced_compare_api(tmp_path, monkeypatch):
     library_root = tmp_path / "strategy_library"
 
@@ -103,14 +104,9 @@ def test_market_state_score_review_and_enhanced_compare_api(tmp_path, monkeypatc
             encoding="utf-8",
         )
         (cache_dir / "position_changes.json").write_text(
-            json.dumps([{"trade_date": "2024-01-05", "reason": "risk"}], ensure_ascii=False),
-            encoding="utf-8",
+            json.dumps([{"trade_date": "2024-01-05", "reason": "risk"}], ensure_ascii=False), encoding="utf-8"
         )
-        publish_web_cache_fixture(
-            strategy_dir,
-            flat_cache_dir=cache_dir,
-            generation_id=f"fixture-{name}",
-        )
+        publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir, generation_id=f"fixture-{name}")
 
     write_strategy("demo_a", [1.0, 1.03, 1.01, 1.06, 1.04])
     write_strategy("demo_b", [1.0, 0.99, 1.0, 1.01, 1.02])
@@ -144,11 +140,7 @@ def test_market_state_score_review_and_enhanced_compare_api(tmp_path, monkeypatc
     assert compare["names"] == ["demo_a", "demo_b"]
     assert compare["omitted"] == ["missing"]
     assert compare["errors"] == [
-        {
-            "name": "missing",
-            "code": "cache_unavailable",
-            "message": "no current cache generation is available",
-        }
+        {"name": "missing", "code": "cache_unavailable", "message": "no current cache generation is available"}
     ]
     assert compare["evaluation_window"] == {
         "basis": "shared_daily_returns",
@@ -165,9 +157,7 @@ def test_market_state_score_review_and_enhanced_compare_api(tmp_path, monkeypatc
         payload = response.get_json()
         assert payload["overview"]["unique_stock_count"] == 2
 
-        compare_response = client.get(
-            "/api/strategies/compare/enhanced?names=demo_a,missing,demo_b"
-        )
+        compare_response = client.get("/api/strategies/compare/enhanced?names=demo_a,missing,demo_b")
         assert compare_response.status_code == 200
         compare_payload = compare_response.get_json()
         assert compare_payload["omitted"] == ["missing"]
@@ -193,22 +183,13 @@ def test_enhanced_compare_keeps_zero_return_and_drawdown_as_real_values(tmp_path
                     "strategy_module": "strategy.py",
                     "backtest": {"start_time": "20240101", "end_time": "20240103"},
                     "extra": {"status": "completed"},
-                    "result": {
-                        "cum_return": values[-1] - 1.0,
-                        "max_drawdown": min(0.0, values[-1] - 1.0),
-                    },
+                    "result": {"cum_return": values[-1] - 1.0, "max_drawdown": min(0.0, values[-1] - 1.0)},
                 }
             ),
             encoding="utf-8",
         )
         (cache_dir / "net_value.json").write_text(
-            json.dumps(
-                {
-                    "dates": ["2024-01-02", "2024-01-03"],
-                    "net_value": values,
-                }
-            ),
-            encoding="utf-8",
+            json.dumps({"dates": ["2024-01-02", "2024-01-03"], "net_value": values}), encoding="utf-8"
         )
         publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir, generation_id=f"run-{name}")
 
@@ -222,56 +203,33 @@ def test_enhanced_compare_keeps_zero_return_and_drawdown_as_real_values(tmp_path
     assert result["best"]["drawdown"]["name"] == "zero"
 
 
-def test_enhanced_compare_excludes_unpaired_first_observation_from_daily_returns(
-    tmp_path,
-    monkeypatch,
-):
+def test_enhanced_compare_excludes_unpaired_first_observation_from_daily_returns(tmp_path, monkeypatch):
     library_root = tmp_path / "strategy_library"
     cases = {
-        "early": (
-            ["2024-01-02", "2024-01-03", "2024-01-04"],
-            [1.0, 1.0, 2.0],
-        ),
-        "late": (
-            ["2024-01-03", "2024-01-04", "2024-01-05"],
-            [2.0, 2.0, 2.0],
-        ),
+        "early": (["2024-01-02", "2024-01-03", "2024-01-04"], [1.0, 1.0, 2.0]),
+        "late": (["2024-01-03", "2024-01-04", "2024-01-05"], [2.0, 2.0, 2.0]),
     }
     for name, (dates, values) in cases.items():
         strategy_dir = library_root / name
         cache_dir = strategy_dir / "cache"
         cache_dir.mkdir(parents=True)
-        (strategy_dir / "strategy.py").write_text(
-            "STRATEGY_META = {}\n",
-            encoding="utf-8",
-        )
+        (strategy_dir / "strategy.py").write_text("STRATEGY_META = {}\n", encoding="utf-8")
         (strategy_dir / "config.ini").write_text(
-            "[strategy]\nmodule = strategy.py\n"
-            "[backtest]\nstart_time = 20240101\nend_time = 20240105\n",
+            "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20240101\nend_time = 20240105\n",
             encoding="utf-8",
         )
         (cache_dir / "meta.json").write_text(
             json.dumps(
                 {
                     "strategy_module": "strategy.py",
-                    "backtest": {
-                        "start_time": "20240101",
-                        "end_time": "20240105",
-                    },
+                    "backtest": {"start_time": "20240101", "end_time": "20240105"},
                     "extra": {"status": "completed"},
                 }
             ),
             encoding="utf-8",
         )
-        (cache_dir / "net_value.json").write_text(
-            json.dumps({"dates": dates, "net_value": values}),
-            encoding="utf-8",
-        )
-        publish_web_cache_fixture(
-            strategy_dir,
-            flat_cache_dir=cache_dir,
-            generation_id=f"run-{name}",
-        )
+        (cache_dir / "net_value.json").write_text(json.dumps({"dates": dates, "net_value": values}), encoding="utf-8")
+        publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir, generation_id=f"run-{name}")
 
     monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
     monkeypatch.setattr(library, "_read_benchmark_daily", lambda *args, **kwargs: None)

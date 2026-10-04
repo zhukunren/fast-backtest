@@ -1,4 +1,5 @@
 """Explicit request/result contracts for statically composed V1 engines."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass

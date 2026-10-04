@@ -1,36 +1,24 @@
 """Build and persist the completed run protocol artifact set."""
+
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
 
 from backtest.artifacts import ArtifactSource, artifact_source_from_output_path
-from backtest.artifacts.keys import (
-    ARTIFACT_MANIFEST,
-    COMPILED_PLAN,
-    EXPERIMENTS,
-    RESEARCH_AUDIT,
-    ROBUSTNESS_REPORT,
-)
+from backtest.artifacts.keys import ARTIFACT_MANIFEST, COMPILED_PLAN, EXPERIMENTS, RESEARCH_AUDIT, ROBUSTNESS_REPORT
 
 from .run_protocol.artifact_manifest import _write_json, write_artifact_manifest
 from .run_protocol.compiled_plan import build_compiled_plan
-from .run_protocol.experiment_record import (
-    build_robustness_report,
-    record_run_experiment,
-)
+from .run_protocol.experiment_record import build_robustness_report, record_run_experiment
 from .run_protocol.research_audit import build_research_audit
 from .runtime import RuntimeContext
-
 
 RUN_PROTOCOL_SCHEMA_VERSION = 2
 
 
 def write_completed_run_protocol_artifacts(
-    ctx: RuntimeContext,
-    *,
-    meta: dict[str, Any],
-    result: object | None,
+    ctx: RuntimeContext, *, meta: dict[str, Any], result: object | None
 ) -> dict[str, ArtifactSource]:
     run_meta_dir = Path(ctx.run_meta_dir)
     output_paths = {
@@ -49,11 +37,7 @@ def write_completed_run_protocol_artifacts(
     _write_json(output_paths["robustness"], robustness_report)
 
     experiment_result = record_run_experiment(
-        ctx,
-        result,
-        audit_report,
-        compiled_plan=compiled_plan,
-        robustness_report=robustness_report,
+        ctx, result, audit_report, compiled_plan=compiled_plan, robustness_report=robustness_report
     )
     if isinstance(experiment_result, dict):
         experiments_jsonl = experiment_result.get("experiments_jsonl")
@@ -72,11 +56,7 @@ def write_completed_run_protocol_artifacts(
         "best_candidates": EXPERIMENTS,
     }
     sources = {
-        name: artifact_source_from_output_path(
-            ctx.cfg,
-            path,
-            catalog_key=catalog_keys[name],
-        )
+        name: artifact_source_from_output_path(ctx.cfg, path, catalog_key=catalog_keys[name])
         for name, path in output_paths.items()
     }
 
@@ -119,10 +99,7 @@ def write_completed_run_protocol_artifacts(
         meta["experiment_registry"] = {
             "ok": bool(experiment_result.get("ok")),
             "experiments_jsonl": experiment_result.get("experiments_jsonl", ""),
-            "best_candidates_json": experiment_result.get(
-                "best_candidates_json",
-                "",
-            ),
+            "best_candidates_json": experiment_result.get("best_candidates_json", ""),
             "error": experiment_result.get("error", ""),
         }
     return sources

@@ -22,10 +22,7 @@ def make_broker_cfg(
     paths.net_value_unique_date.mkdir(parents=True, exist_ok=True)
 
     return SimpleNamespace(
-        run=SimpleNamespace(
-            allow_missing_stock_data=allow_missing_stock_data,
-            topn_candidate_factor=1.0,
-        ),
+        run=SimpleNamespace(allow_missing_stock_data=allow_missing_stock_data, topn_candidate_factor=1.0),
         paths=paths,
         portfolio=SimpleNamespace(
             initial_capital=1000.0,
@@ -59,22 +56,12 @@ def make_broker_cfg(
 
 
 def make_broker_spec():
-    return SimpleNamespace(
-        sort_spec=[("score", False)],
-        portfolio_num_j=1,
-        portfolio_num_i=2,
-    )
+    return SimpleNamespace(sort_spec=[("score", False)], portfolio_num_j=1, portfolio_num_i=2)
 
 
 def make_execution_policy(
-    *,
-    allow_intraday: bool = False,
-    shift_t1_sell: bool = False,
-    sell_timing: str = "signal_close",
+    *, allow_intraday: bool = False, shift_t1_sell: bool = False, sell_timing: str = "signal_close"
 ):
     return SimpleNamespace(
-        buy_timing="next_open",
-        sell_timing=sell_timing,
-        shift_t1_sell=shift_t1_sell,
-        allow_intraday=allow_intraday,
+        buy_timing="next_open", sell_timing=sell_timing, shift_t1_sell=shift_t1_sell, allow_intraday=allow_intraday
     )

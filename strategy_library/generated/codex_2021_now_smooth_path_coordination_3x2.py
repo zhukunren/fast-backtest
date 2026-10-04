@@ -1,20 +1,22 @@
 from __future__ import annotations
-from strategies.api import build_shared_panel_feature_graph
 
 import numpy as np
 import pandas as pd
 
 from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
-from strategies.api import BaseStrategy
-from strategies.api import compute_feature_batch, compute_signal_batch
-from strategies.api import PANEL_SORTED_ATTR
+from strategies.api import (
+    PANEL_SORTED_ATTR,
+    BaseStrategy,
+    build_shared_panel_feature_graph,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 from strategy_library.generated.codex_2024_now_ret400_win55_2x2 import (
     FEATURE_COLUMNS,
     REPEAT_FAILURE_CODES,
     STRATEGY_LIMITS,
     compute_acceptance_features,
 )
-
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -30,10 +32,7 @@ STRATEGY_META = {
         "locked": False,
         "notes": "Uses 300/301/688 prefixes; historical ST and board membership are incomplete.",
     },
-    "validation": {
-        "train_period": ["2021-01-01", "2024-12-31"],
-        "test_period": ["2025-01-01", "2026-07-27"],
-    },
+    "validation": {"train_period": ["2021-01-01", "2024-12-31"], "test_period": ["2025-01-01", "2026-07-27"]},
     "expected_market_regimes": ["orderly_trend", "broad_recovery", "controlled_momentum"],
     "sort_spec": ["-smooth_priority"],
     "portfolio_num_j": 3,
@@ -53,7 +52,7 @@ STRATEGY_META = {
             "pct_col": "smooth_pct_rank",
             "count_col": "smooth_rank_count",
             "ascending": False,
-        }
+        },
     ],
     "market_aggregate_specs": [
         {"source_col": "mf_growth_is_up", "output_col": "market_pos_ratio", "agg": "mean"},
@@ -95,15 +94,19 @@ def _smooth_score(df: pd.DataFrame) -> pd.Series:
     daily_spike = (ret_1 - ret_5 / 5.0).abs().clip(upper=0.20)
     turnover_penalty = (pd.to_numeric(df["vol_ratio"], errors="coerce") - 1.8).clip(lower=0.0, upper=4.0)
     return (
-        1.60 * ret_3.clip(lower=-0.08, upper=0.45).fillna(0.0)
-        + 1.80 * ret_5.clip(lower=-0.12, upper=0.65).fillna(0.0)
-        + 1.20 * ret_10.clip(lower=-0.15, upper=0.90).fillna(0.0)
-        + 0.75 * ret_20.clip(lower=-0.20, upper=1.20).fillna(0.0)
-        + 0.65 * pd.to_numeric(df["close_pos"], errors="coerce").clip(0.0, 1.0).fillna(0.0)
-        - 1.50 * daily_spike.fillna(0.20)
-        - 0.70 * pd.to_numeric(df["upper_shadow_pct"], errors="coerce").clip(0.0, 1.0).fillna(1.0)
-        - 0.12 * turnover_penalty.fillna(4.0)
-    ).replace([np.inf, -np.inf], np.nan).fillna(-1e9)
+        (
+            1.60 * ret_3.clip(lower=-0.08, upper=0.45).fillna(0.0)
+            + 1.80 * ret_5.clip(lower=-0.12, upper=0.65).fillna(0.0)
+            + 1.20 * ret_10.clip(lower=-0.15, upper=0.90).fillna(0.0)
+            + 0.75 * ret_20.clip(lower=-0.20, upper=1.20).fillna(0.0)
+            + 0.65 * pd.to_numeric(df["close_pos"], errors="coerce").clip(0.0, 1.0).fillna(0.0)
+            - 1.50 * daily_spike.fillna(0.20)
+            - 0.70 * pd.to_numeric(df["upper_shadow_pct"], errors="coerce").clip(0.0, 1.0).fillna(1.0)
+            - 0.12 * turnover_penalty.fillna(4.0)
+        )
+        .replace([np.inf, -np.inf], np.nan)
+        .fillna(-1e9)
+    )
 
 
 def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
@@ -150,10 +153,7 @@ def _build_conditions(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.Series
     buy_cond = (growth_board & stock_quality_ok & breadth_ok & trend_ok & coordinated_path).fillna(False)
     recent_buy = buy_cond.groupby(df["stock_code"], sort=False).shift(1, fill_value=False)
     recent_buy = (
-        recent_buy.groupby(df["stock_code"], sort=False)
-        .rolling(2, min_periods=1)
-        .sum()
-        .reset_index(level=0, drop=True)
+        recent_buy.groupby(df["stock_code"], sort=False).rolling(2, min_periods=1).sum().reset_index(level=0, drop=True)
     )
     buy_cond = buy_cond & (recent_buy.fillna(0.0) <= 0.0)
 
@@ -173,9 +173,7 @@ def _build_conditions(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.Series
     return buy_bool, sell_cond, priority
 
 
-def _compute_panel_signals(
-    panel: pd.DataFrame,
-) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+def _compute_panel_signals(panel: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     required = (*FEATURE_COLUMNS, "mf_smooth_score", "smooth_rank")
     missing = sorted(set(required) - set(panel.columns), key=str.casefold)
     if missing:
@@ -186,17 +184,7 @@ def _compute_panel_signals(
         out = panel.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
     buy_cond, sell_cond, priority = _build_conditions(out)
     out["smooth_priority"] = pd.to_numeric(priority, errors="coerce").fillna(-1e9).astype(float)
-    keep_cols = [
-        "trade_date",
-        "stock_code",
-        "open",
-        "high",
-        "low",
-        "close",
-        "volume",
-        "amount",
-        "smooth_priority",
-    ]
+    keep_cols = ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount", "smooth_priority"]
     if "stock_name" in out.columns:
         keep_cols.append("stock_name")
     result = out.loc[:, [col for col in keep_cols if col in out.columns]]
@@ -210,12 +198,9 @@ class Strategy(BaseStrategy):
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
     STRATEGY_LIMITS = STRATEGY_LIMITS
+
     def compute_features(self, panel: PanelView) -> FeatureBatch:
-        return compute_feature_batch(
-            panel,
-            _compute_panel_features,
-            strategy_meta=self.STRATEGY_META,
-        )
+        return compute_feature_batch(panel, _compute_panel_features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_panel_signals)
@@ -225,6 +210,36 @@ FEATURE_GRAPH = build_shared_panel_feature_graph(
     Strategy,
     graph_id="strategy_library.generated.codex_2021_now_smooth_path_coordination_3x2",
     input_names=("open", "high", "low", "close", "volume", "amount"),
-    output_names=("ret_1", "ret_2", "ret_3", "ret_5", "ret_10", "ret_20", "prev_ret_1", "ma5", "ma10", "ma20", "ma60", "vol_ma20", "amount_ma20", "vol_ratio", "amount_ratio", "ma20_slope5", "range_pct", "close_pos", "body_pct", "upper_shadow_pct", "gap_pct", "intraday_ret", "mf_acceptance_score", "mf_growth_is_up", "mf_growth_is_strong", "mf_growth_is_limit_like", "mf_growth_ret_5", "mf_growth_ret_20", "mf_smooth_score"),
+    output_names=(
+        "ret_1",
+        "ret_2",
+        "ret_3",
+        "ret_5",
+        "ret_10",
+        "ret_20",
+        "prev_ret_1",
+        "ma5",
+        "ma10",
+        "ma20",
+        "ma60",
+        "vol_ma20",
+        "amount_ma20",
+        "vol_ratio",
+        "amount_ratio",
+        "ma20_slope5",
+        "range_pct",
+        "close_pos",
+        "body_pct",
+        "upper_shadow_pct",
+        "gap_pct",
+        "intraday_ret",
+        "mf_acceptance_score",
+        "mf_growth_is_up",
+        "mf_growth_is_strong",
+        "mf_growth_is_limit_like",
+        "mf_growth_ret_5",
+        "mf_growth_ret_20",
+        "mf_smooth_score",
+    ),
 )
 Strategy.FEATURE_GRAPH = FEATURE_GRAPH

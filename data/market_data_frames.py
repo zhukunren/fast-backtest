@@ -1,4 +1,5 @@
 """Frame normalization and SQL query helpers for market-data readers."""
+
 from __future__ import annotations
 
 from typing import Optional
@@ -15,6 +16,7 @@ from .incomplete_ohlcv import (
 from .local_source import _coerce_trade_date_series
 from .mysql_support import _quote_sql_identifier
 from .trade_calendar import _parse_date_yyyymmdd_or_iso
+
 
 def _normalize_ths_index_code_column(df: pd.DataFrame) -> pd.DataFrame:
     if "ths_index_code" in df.columns:
@@ -115,11 +117,7 @@ def _normalize_daily_requested_columns(columns: Optional[list[str]]) -> list[str
     return _dedupe_requested_columns(_ensure_trade_date_requested(raw_cols))
 
 
-def _normalize_ths_index_requested_columns(
-    columns: Optional[list[str]],
-    *,
-    code_column: str,
-) -> list[str]:
+def _normalize_ths_index_requested_columns(columns: Optional[list[str]], *, code_column: str) -> list[str]:
     if columns is None:
         return []
 
@@ -135,9 +133,7 @@ def _normalize_ths_index_requested_columns(
     return _dedupe_requested_columns(_ensure_trade_date_requested(raw_cols))
 
 
-def _build_ths_index_mysql_column_candidates(
-    columns: Optional[list[str]],
-) -> list[list[str] | None]:
+def _build_ths_index_mysql_column_candidates(columns: Optional[list[str]]) -> list[list[str] | None]:
     if columns is None:
         return [None]
 
@@ -162,9 +158,7 @@ def _build_ths_index_volume_fallback_candidates(raw_cols: list[str]) -> list[lis
 
     candidates: list[list[str]] = []
     if has_volume and not has_vol:
-        candidates.append(
-            ["vol" if str(c).lower() == "volume" else c for c in raw_cols]
-        )
+        candidates.append(["vol" if str(c).lower() == "volume" else c for c in raw_cols])
     if has_volume:
         candidates.append([c for c in raw_cols if str(c).lower() != "volume"])
     if has_vol:
@@ -190,10 +184,7 @@ def _finalize_daily_frame(df: pd.DataFrame) -> pd.DataFrame:
     return _promote_volume_alias_column(df)
 
 
-def _finalize_ths_index_daily_frame(
-    df: pd.DataFrame,
-    columns: Optional[list[str]],
-) -> pd.DataFrame:
+def _finalize_ths_index_daily_frame(df: pd.DataFrame, columns: Optional[list[str]]) -> pd.DataFrame:
     df = _normalize_ths_index_code_column(df)
     df = _promote_volume_alias_column(df)
     return _select_ths_index_columns(df, columns)
@@ -220,17 +211,12 @@ def _require_ohlcv_base_columns(df: pd.DataFrame, base_cols: list[str]) -> None:
 
 
 def _finalize_ohlcv_frame(
-    df: pd.DataFrame,
-    base_cols: list[str],
-    *,
-    incomplete_ohlcv_policy: str = DEFAULT_INCOMPLETE_OHLCV_POLICY,
+    df: pd.DataFrame, base_cols: list[str], *, incomplete_ohlcv_policy: str = DEFAULT_INCOMPLETE_OHLCV_POLICY
 ) -> pd.DataFrame:
     df = _promote_volume_alias_column(df)
     _require_ohlcv_base_columns(df, base_cols)
     cleaned, diagnostic = apply_incomplete_ohlcv_policy(
-        df,
-        policy=incomplete_ohlcv_policy,
-        source="data.market_data_frames",
+        df, policy=incomplete_ohlcv_policy, source="data.market_data_frames"
     )
     out = cleaned.loc[:, _build_ohlcv_keep_columns(cleaned, base_cols)]
     return attach_incomplete_ohlcv_diagnostic(out, diagnostic)
@@ -258,8 +244,7 @@ def _normalize_mysql_trade_date_frame(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def _build_trade_date_where_clause(
-    start_ts: pd.Timestamp | None,
-    end_ts: pd.Timestamp | None,
+    start_ts: pd.Timestamp | None, end_ts: pd.Timestamp | None
 ) -> tuple[list[str], dict[str, str]]:
     where: list[str] = []
     params: dict[str, str] = {}
@@ -273,29 +258,21 @@ def _build_trade_date_where_clause(
 
 
 def _build_trade_date_query_window(
-    start_date: Optional[str],
-    end_date: Optional[str],
+    start_date: Optional[str], end_date: Optional[str]
 ) -> tuple[list[str], dict[str, str]]:
     start_ts = _parse_date_yyyymmdd_or_iso(start_date)
     end_ts = _parse_date_yyyymmdd_or_iso(end_date)
     return _build_trade_date_where_clause(start_ts, end_ts)
 
 
-def _build_mysql_select_query(
-    *,
-    table_ident: str,
-    cols_sql: str,
-    where: list[str],
-) -> str:
+def _build_mysql_select_query(*, table_ident: str, cols_sql: str, where: list[str]) -> str:
     query = f"SELECT {cols_sql} FROM {table_ident}"
     if where:
         query += " WHERE " + " AND ".join(where)
     return query
 
 
-def _resolve_mysql_select_columns(
-    columns: Optional[list[str]],
-) -> tuple[list[str] | None, str]:
+def _resolve_mysql_select_columns(columns: Optional[list[str]]) -> tuple[list[str] | None, str]:
     if columns is None:
         return None, "*"
     wanted_cols = _dedupe_requested_columns(columns)
@@ -311,10 +288,7 @@ def _normalize_symbol_table_name(symbol_code: str) -> str:
 
 
 def _build_daily_mysql_query_context(
-    symbol_code: str,
-    *,
-    columns: Optional[list[str]],
-    where: list[str],
+    symbol_code: str, *, columns: Optional[list[str]], where: list[str]
 ) -> tuple[str, list[str] | None, str]:
     table_name = _normalize_symbol_table_name(symbol_code)
     table_ident = _quote_sql_identifier(table_name, kind="table")
@@ -322,15 +296,9 @@ def _build_daily_mysql_query_context(
     wanted_cols: list[str] | None = None
     cols_sql = "*"
     if columns is not None:
-        wanted_cols, cols_sql = _resolve_mysql_select_columns(
-            _normalize_daily_requested_columns(columns)
-        )
+        wanted_cols, cols_sql = _resolve_mysql_select_columns(_normalize_daily_requested_columns(columns))
 
-    query = _build_mysql_select_query(
-        table_ident=table_ident,
-        cols_sql=cols_sql,
-        where=where,
-    )
+    query = _build_mysql_select_query(table_ident=table_ident, cols_sql=cols_sql, where=where)
     return table_name, wanted_cols, query
 
 
@@ -361,16 +329,8 @@ def _build_ohlcv_mysql_probe_columns(base_cols: list[str]) -> list[list[str]]:
     return candidates
 
 
-def _build_mysql_coverage_query_context(
-    symbol_code: str,
-    *,
-    where: list[str],
-) -> tuple[str, str]:
+def _build_mysql_coverage_query_context(symbol_code: str, *, where: list[str]) -> tuple[str, str]:
     table_name = _normalize_symbol_table_name(symbol_code)
     table_ident = _quote_sql_identifier(table_name, kind="table")
-    query = _build_mysql_select_query(
-        table_ident=table_ident,
-        cols_sql="COUNT(*) AS row_count",
-        where=where,
-    )
+    query = _build_mysql_select_query(table_ident=table_ident, cols_sql="COUNT(*) AS row_count", where=where)
     return table_name, query

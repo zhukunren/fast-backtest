@@ -1,6 +1,7 @@
 """
 Shared web-side backtest execution helpers.
 """
+
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -34,11 +35,7 @@ def _default_runtime_host():
 
 
 def execute_web_backtest(
-    *,
-    base_cfg,
-    overrides: Mapping[str, Any],
-    stock_code_list: tuple[str, ...] | None = None,
-    runtime_host=None,
+    *, base_cfg, overrides: Mapping[str, Any], stock_code_list: tuple[str, ...] | None = None, runtime_host=None
 ) -> WebExecutionResult:
     try:
         install_shared_jit_dispatchers()
@@ -57,23 +54,13 @@ def execute_web_backtest(
             reason = read_session_meta_reason(meta)
             status = "config_failed" if reason.startswith("config_validation") else "failed"
             return WebExecutionResult(
-                status=status,
-                error=reason,
-                meta=meta,
-                outcome=outcome,
-                run_result=None,
-                merged_df=None,
+                status=status, error=reason, meta=meta, outcome=outcome, run_result=None, merged_df=None
             )
         if run_result is None:
             reason = read_session_meta_reason(meta)
             status = "config_failed" if reason.startswith("config_validation") else "failed"
             return WebExecutionResult(
-                status=status,
-                error=reason,
-                meta=meta,
-                outcome=outcome,
-                run_result=None,
-                merged_df=None,
+                status=status, error=reason, meta=meta, outcome=outcome, run_result=None, merged_df=None
             )
 
         if not isinstance(run_result, RunResult):
@@ -87,11 +74,7 @@ def execute_web_backtest(
             )
 
         try:
-            export_run(
-                outcome.ctx.run_id,
-                run_result=run_result,
-                cfg=getattr(outcome.ctx, "cfg", None),
-            )
+            export_run(outcome.ctx.run_id, run_result=run_result, cfg=getattr(outcome.ctx, "cfg", None))
         except Exception as exc:
             log_event(
                 "WARNING",
@@ -117,12 +100,7 @@ def execute_web_backtest(
                 error = None
 
         return WebExecutionResult(
-            status=status,
-            error=error,
-            meta=meta,
-            outcome=outcome,
-            run_result=run_result,
-            merged_df=merged_df,
+            status=status, error=error, meta=meta, outcome=outcome, run_result=run_result, merged_df=merged_df
         )
     except Exception as exc:
         log_event(
@@ -133,11 +111,8 @@ def execute_web_backtest(
             exception_type=type(exc).__name__,
         )
         return WebExecutionResult(
-            status="failed",
-            error=str(exc),
-            meta={},
-            outcome=None,
-            run_result=None,
-            merged_df=None,
+            status="failed", error=str(exc), meta={}, outcome=None, run_result=None, merged_df=None
         )
+
+
 __all__ = ["WebExecutionResult", "execute_web_backtest"]

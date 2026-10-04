@@ -1,4 +1,5 @@
 """Bounded archive extraction for Web strategy uploads."""
+
 from __future__ import annotations
 
 import re
@@ -8,7 +9,6 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from web.maintenance_common import MaintenanceRequestError
-
 
 MAX_ZIP_TOTAL_BYTES = 50 * 1024 * 1024
 MAX_ZIP_FILES = 400
@@ -63,7 +63,11 @@ def select_zip_payload_root(extract_dir: Path) -> Path:
     children = sorted(extract_dir.iterdir(), key=lambda path: path.name.casefold())
     files = [path for path in children if path.is_file()]
     directories = [path for path in children if path.is_dir()]
-    return directories[0] if not (extract_dir / "config.ini").is_file() and len(directories) == 1 and not files else extract_dir
+    return (
+        directories[0]
+        if not (extract_dir / "config.ini").is_file() and len(directories) == 1 and not files
+        else extract_dir
+    )
 
 
 def materialize_zip_payload(source_root: Path, target_dir: Path) -> None:

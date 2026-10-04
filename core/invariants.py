@@ -6,9 +6,8 @@ import numpy as np
 import pandas as pd
 from pandas.api.extensions import ExtensionArray
 
-from core.constants import FLOAT_TOLERANCE, VALID_DIRECTIONS, COL_TRADE_DATE, SIGNAL_COL_DIRECTION
+from core.constants import COL_TRADE_DATE, FLOAT_TOLERANCE, SIGNAL_COL_DIRECTION, VALID_DIRECTIONS
 from core.exceptions import DataValidationError
-
 
 _PRICE_KEY_COLUMNS = ("trade_date", "stock_code")
 _PRICE_VALUE_COLUMNS = ("open", "high", "low", "close", "volume")
@@ -26,10 +25,7 @@ class PriceFrameInvariants:
 
 
 def capture_price_frame_invariants(
-    df: pd.DataFrame,
-    *,
-    include_price_values: bool = True,
-    error_cls: type[Exception] = DataValidationError,
+    df: pd.DataFrame, *, include_price_values: bool = True, error_cls: type[Exception] = DataValidationError
 ) -> PriceFrameInvariants:
     """Capture engine-owned row keys and OHLCV before strategy code runs."""
     required = set(_PRICE_KEY_COLUMNS)
@@ -60,26 +56,18 @@ def assert_price_frame_preserved(
         raise error_cls(f"{source} must return a pandas DataFrame")
     if len(actual) != expected.row_count:
         raise error_cls(
-            f"{source} must preserve input row count "
-            f"({expected.row_count} expected, {len(actual)} returned)"
+            f"{source} must preserve input row count ({expected.row_count} expected, {len(actual)} returned)"
         )
 
-    required = [
-        col
-        for col in expected.columns
-        if not allow_price_projection or col in _PRICE_KEY_COLUMNS
-    ]
+    required = [col for col in expected.columns if not allow_price_projection or col in _PRICE_KEY_COLUMNS]
     missing = [col for col in required if col not in actual.columns]
     if missing:
         raise error_cls(f"{source} must preserve input columns: {missing}")
 
     compared_columns = [col for col in expected.columns if col in actual.columns]
-    expected_by_column = dict(
-        zip(expected.columns, zip(expected.dtypes, expected.values, strict=True), strict=True)
-    )
+    expected_by_column = dict(zip(expected.columns, zip(expected.dtypes, expected.values, strict=True), strict=True))
     preserved = {
-        col: actual[col].dtype == expected_by_column[col][0]
-        and actual[col].array.equals(expected_by_column[col][1])
+        col: actual[col].dtype == expected_by_column[col][0] and actual[col].array.equals(expected_by_column[col][1])
         for col in compared_columns
     }
     if not all(preserved[col] for col in _PRICE_KEY_COLUMNS):
@@ -94,12 +82,7 @@ def assert_price_frame_preserved(
         raise error_cls(f"{source} must preserve input OHLCV values: changed {changed}")
 
 
-def assert_sorted_unique(
-    df: pd.DataFrame,
-    by: str | list[str],
-    *,
-    name: str = "index",
-) -> None:
+def assert_sorted_unique(df: pd.DataFrame, by: str | list[str], *, name: str = "index") -> None:
     """断言按给定键升序且唯一。"""
     if isinstance(by, str):
         series = df[by]
@@ -118,10 +101,7 @@ def assert_sorted_unique(
 
 
 def ensure_trade_date_normalized(
-    df: pd.DataFrame,
-    col: str = COL_TRADE_DATE,
-    *,
-    require_unique: bool = False,
+    df: pd.DataFrame, col: str = COL_TRADE_DATE, *, require_unique: bool = False
 ) -> pd.DataFrame:
     """规范化 trade_date 列为日期且无 NaT。可选校验唯一性。"""
     if col not in df.columns:

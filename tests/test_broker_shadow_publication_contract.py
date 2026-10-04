@@ -9,16 +9,10 @@ from backtest.broker.risk_fills import build_synthetic_risk_fill_result
 from backtest.reporting.stage_outputs import _merge_ledger_frames
 from backtest.slot_broker_risk_fills import build_slot_broker_risk_fill_result
 
-
 pytestmark = pytest.mark.unit
 
 
-def _risk_frame(
-    dates: list[str],
-    *,
-    raw_ratios: list[float],
-    effective_ratios: list[float],
-) -> pd.DataFrame:
+def _risk_frame(dates: list[str], *, raw_ratios: list[float], effective_ratios: list[float]) -> pd.DataFrame:
     return pd.DataFrame(
         {
             "trade_date": pd.to_datetime(dates),
@@ -71,11 +65,7 @@ def _assert_never_oversold(fills: pd.DataFrame) -> None:
 def test_direct_publication_truncates_strategy_exit_after_risk_sale() -> None:
     dates = ["2024-01-02", "2024-01-03"]
     result = build_synthetic_risk_fill_result(
-        df_out=_risk_frame(
-            dates,
-            raw_ratios=[1.0, 0.0],
-            effective_ratios=[30.0 / 99.0, 0.0],
-        ),
+        df_out=_risk_frame(dates, raw_ratios=[1.0, 0.0], effective_ratios=[30.0 / 99.0, 0.0]),
         fills_df=pd.DataFrame(
             [
                 _fill(
@@ -99,10 +89,7 @@ def test_direct_publication_truncates_strategy_exit_after_risk_sale() -> None:
             ]
         ),
         daily_position_snapshots=[
-            {
-                "trade_date": dates[0],
-                "positions": [{"stock_code": "AAA.SZ", "qty": 99, "close": 10.0}],
-            },
+            {"trade_date": dates[0], "positions": [{"stock_code": "AAA.SZ", "qty": 99, "close": 10.0}]},
             {"trade_date": dates[1], "positions": []},
         ],
         initial_cash=990.0,
@@ -156,14 +143,8 @@ def _rotation_result():
             ]
         ),
         daily_position_snapshots=[
-            {
-                "trade_date": dates[0],
-                "positions": [{"stock_code": "AAA.SZ", "qty": 100, "close": 10.0}],
-            },
-            {
-                "trade_date": dates[1],
-                "positions": [{"stock_code": "BBB.SZ", "qty": 100, "close": 10.0}],
-            },
+            {"trade_date": dates[0], "positions": [{"stock_code": "AAA.SZ", "qty": 100, "close": 10.0}]},
+            {"trade_date": dates[1], "positions": [{"stock_code": "BBB.SZ", "qty": 100, "close": 10.0}]},
         ],
         initial_cash=1000.0,
         lot_size=1,
@@ -217,10 +198,7 @@ def test_strategy_cost_fields_have_identical_nonzero_slippage_semantics_across_e
         df_out=_risk_frame([date], raw_ratios=[ratio], effective_ratios=[ratio]),
         fills_df=pd.DataFrame([strategy_fill]),
         daily_position_snapshots=[
-            {
-                "trade_date": date,
-                "positions": [{"stock_code": "AAA.SZ", "qty": 10, "close": 10.0}],
-            }
+            {"trade_date": date, "positions": [{"stock_code": "AAA.SZ", "qty": 10, "close": 10.0}]}
         ],
         initial_cash=initial_cash,
         lot_size=1,
@@ -230,17 +208,10 @@ def test_strategy_cost_fields_have_identical_nonzero_slippage_semantics_across_e
     slot = build_slot_broker_risk_fill_result(
         raw_processed_dfs={
             "slot_1": pd.DataFrame(
-                {
-                    "trade_date": pd.to_datetime([date]),
-                    "stock_code": ["AAA.SZ"],
-                    "shares": [10],
-                    "close": [10.0],
-                }
+                {"trade_date": pd.to_datetime([date]), "stock_code": ["AAA.SZ"], "shares": [10], "close": [10.0]}
             )
         },
-        risk_processed_dfs={
-            "slot_1": _risk_frame([date], raw_ratios=[ratio], effective_ratios=[ratio])
-        },
+        risk_processed_dfs={"slot_1": _risk_frame([date], raw_ratios=[ratio], effective_ratios=[ratio])},
         strategy_fills_dfs={"slot_1": pd.DataFrame([strategy_fill])},
         initial_slot_capital=initial_cash,
         lot_size=1,

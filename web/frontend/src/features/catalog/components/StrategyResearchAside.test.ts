@@ -3,13 +3,24 @@ import { describe, expect, it } from 'vitest'
 import StrategyResearchAside from './StrategyResearchAside.vue'
 
 const strategies = [
-  { item: { name: 'alpha', title: '趋势策略', cum_return: 0.12, sparkline: [1, 1.12] }, detailHref: '/strategies/alpha?returnTo=%2F' },
-  { item: { name: 'beta', title: '反转策略', cum_return: -0.02, sparkline: [1, 0.98] }, detailHref: '/strategies/beta?returnTo=%2F' },
+  {
+    item: { name: 'alpha', title: '趋势策略', cum_return: 0.12, sparkline: [1, 1.12] },
+    detailHref: '/strategies/alpha?returnTo=%2F',
+  },
+  {
+    item: { name: 'beta', title: '反转策略', cum_return: -0.02, sparkline: [1, 0.98] },
+    detailHref: '/strategies/beta?returnTo=%2F',
+  },
 ]
-const mountAside = (entries = strategies) => mount(StrategyResearchAside, {
-  props: { strategies: entries, styles: [], styleFilter: 'all', loading: false },
-  global: { stubs: { StrategyFocusChart: { props: ['item'], template: '<div data-test="focus-curve" :data-strategy="item.name" />' } } },
-})
+const mountAside = (entries = strategies) =>
+  mount(StrategyResearchAside, {
+    props: { strategies: entries, styles: [], styleFilter: 'all', loading: false },
+    global: {
+      stubs: {
+        StrategyFocusChart: { props: ['item'], template: '<div data-test="focus-curve" :data-strategy="item.name" />' },
+      },
+    },
+  })
 
 describe('StrategyResearchAside', () => {
   it('cycles in both directions and keeps the title, curve, return and detail link together', async () => {

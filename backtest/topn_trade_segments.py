@@ -1,6 +1,7 @@
 """
 Shared TopN signal and trade-segment helpers.
 """
+
 from __future__ import annotations
 
 import pandas as pd
@@ -11,15 +12,7 @@ from core.invariants import ensure_trade_date_normalized
 
 from .evaluation.trade_segment_summary import build_trade_segments_summary_df
 
-
-_DETAIL_COLS = [
-    COL_TRADE_DATE,
-    COL_STOCK_CODE,
-    "buy_date",
-    "sell_date",
-    "trade_return",
-    "segment_rows",
-]
+_DETAIL_COLS = [COL_TRADE_DATE, COL_STOCK_CODE, "buy_date", "sell_date", "trade_return", "segment_rows"]
 
 
 def empty_topn_trade_segments_df() -> pd.DataFrame:
@@ -39,11 +32,7 @@ def empty_topn_trade_segments_summary_df() -> pd.DataFrame:
     )
 
 
-def normalize_topn_signal_df(
-    df: pd.DataFrame | None,
-    *,
-    drop_empty_codes: bool = False,
-) -> pd.DataFrame:
+def normalize_topn_signal_df(df: pd.DataFrame | None, *, drop_empty_codes: bool = False) -> pd.DataFrame:
     if df is None or df.empty:
         if isinstance(df, pd.DataFrame):
             return pd.DataFrame(columns=list(df.columns))
@@ -60,11 +49,7 @@ def normalize_topn_signal_df(
         if out.empty:
             return pd.DataFrame(columns=list(df.columns))
     elif (out[COL_STOCK_CODE] == "").any():
-        bad = (
-            out.loc[out[COL_STOCK_CODE] == "", [COL_TRADE_DATE, COL_STOCK_CODE]]
-            .head(5)
-            .to_dict(orient="records")
-        )
+        bad = out.loc[out[COL_STOCK_CODE] == "", [COL_TRADE_DATE, COL_STOCK_CODE]].head(5).to_dict(orient="records")
         raise DataValidationError(f"输入 df.stock_code 存在空值（示例：{bad}）")
 
     out = out.sort_values([COL_TRADE_DATE, COL_STOCK_CODE], kind="mergesort").reset_index(drop=True)
@@ -89,13 +74,7 @@ def finalize_topn_trade_segments_df(trades_df: pd.DataFrame | None) -> pd.DataFr
 def build_topn_trade_segments_summary_df(trades_df: pd.DataFrame) -> pd.DataFrame:
     if trades_df is None or trades_df.empty or "trade_return" not in trades_df.columns:
         return empty_topn_trade_segments_summary_df()
-    summary_input = trades_df.rename(
-        columns={
-            "buy_date": "买入日",
-            "sell_date": "卖出日",
-            "trade_return": "盈亏",
-        }
-    )
+    summary_input = trades_df.rename(columns={"buy_date": "买入日", "sell_date": "卖出日", "trade_return": "盈亏"})
     return build_trade_segments_summary_df(summary_input, prefix="TopN后交易段")
 
 

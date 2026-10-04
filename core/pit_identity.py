@@ -1,4 +1,5 @@
 """Stable identities and fail-closed loading rules for PIT data snapshots."""
+
 from __future__ import annotations
 
 import hashlib
@@ -7,8 +8,6 @@ import os
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
-
-
 
 PIT_IDENTITY_SCHEMA_VERSION = 1
 _MANIFEST_NAMES = ("manifest.json", "pit_manifest.json")
@@ -28,12 +27,7 @@ _VOLATILE_KEYS = frozenset(
         "manifest_sha256",
     }
 )
-_ROOT_KEYS = (
-    "pit_snapshot_root",
-    "snapshot_root",
-    "pit_root",
-    "data_snapshot_root",
-)
+_ROOT_KEYS = ("pit_snapshot_root", "snapshot_root", "pit_root", "data_snapshot_root")
 _ID_KEYS = ("pit_snapshot_id", "snapshot_id", "dataset_id")
 _VERSION_KEYS = ("pit_snapshot_version", "snapshot_version", "version")
 
@@ -47,8 +41,7 @@ def _json_safe(value: Any) -> Any:
         return str(value)
     if isinstance(value, Mapping):
         return {
-            str(key): _json_safe(item)
-            for key, item in sorted(value.items(), key=lambda item: str(item[0]).casefold())
+            str(key): _json_safe(item) for key, item in sorted(value.items(), key=lambda item: str(item[0]).casefold())
         }
     if isinstance(value, (list, tuple, set, frozenset)):
         values = [_json_safe(item) for item in value]
@@ -60,11 +53,7 @@ def _json_safe(value: Any) -> Any:
 
 def _stable_hash(value: Any) -> str:
     encoded = json.dumps(
-        _json_safe(value),
-        ensure_ascii=True,
-        sort_keys=True,
-        separators=(",", ":"),
-        default=str,
+        _json_safe(value), ensure_ascii=True, sort_keys=True, separators=(",", ":"), default=str
     ).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
 
@@ -124,18 +113,9 @@ def _configured_pit_values(cfg: Any | None) -> tuple[str, str, str]:
             snapshot_id = snapshot_id or _first_value(obj, _ID_KEYS)
             version = version or _first_value(obj, _VERSION_KEYS)
         else:
-            root = root or _first_value(
-                {key: getattr(obj, key, "") for key in _ROOT_KEYS},
-                _ROOT_KEYS,
-            )
-            snapshot_id = snapshot_id or _first_value(
-                {key: getattr(obj, key, "") for key in _ID_KEYS},
-                _ID_KEYS,
-            )
-            version = version or _first_value(
-                {key: getattr(obj, key, "") for key in _VERSION_KEYS},
-                _VERSION_KEYS,
-            )
+            root = root or _first_value({key: getattr(obj, key, "") for key in _ROOT_KEYS}, _ROOT_KEYS)
+            snapshot_id = snapshot_id or _first_value({key: getattr(obj, key, "") for key in _ID_KEYS}, _ID_KEYS)
+            version = version or _first_value({key: getattr(obj, key, "") for key in _VERSION_KEYS}, _VERSION_KEYS)
 
     root = root or str(os.environ.get("PIT_SNAPSHOT_ROOT") or "").strip()
     snapshot_id = snapshot_id or str(os.environ.get("PIT_SNAPSHOT_ID") or "").strip()
@@ -155,11 +135,7 @@ def _safe_child(base: Path, raw_path: str, *, label: str) -> Path:
     return candidate
 
 
-def _manifest_location(
-    root: Path,
-    *,
-    snapshot_id: str = "",
-) -> tuple[Path, Path, dict[str, Any]]:
+def _manifest_location(root: Path, *, snapshot_id: str = "") -> tuple[Path, Path, dict[str, Any]]:
     """Resolve a root/current pointer to ``(manifest, dataset_base, pointer)``."""
     root = root.expanduser().resolve()
     if root.is_file():
@@ -185,10 +161,7 @@ def _manifest_location(
         return manifest_path, manifest_path.parent, pointer
 
     if selected_id:
-        candidates = (
-            root / "versions" / selected_id,
-            root / selected_id,
-        )
+        candidates = (root / "versions" / selected_id, root / selected_id)
         for candidate in candidates:
             if not candidate.is_dir():
                 continue
@@ -196,9 +169,7 @@ def _manifest_location(
                 manifest_path = candidate / name
                 if manifest_path.is_file():
                     return manifest_path, candidate, pointer
-        raise PitIdentityError(
-            f"PIT snapshot version is missing: root={root} snapshot_id={selected_id!r}"
-        )
+        raise PitIdentityError(f"PIT snapshot version is missing: root={root} snapshot_id={selected_id!r}")
 
     for name in _MANIFEST_NAMES:
         manifest_path = root / name
@@ -208,10 +179,9 @@ def _manifest_location(
 
 
 def _manifest_snapshot_id(payload: Mapping[str, Any], *, pointer: Mapping[str, Any]) -> str:
-    return _first_value(
-        payload,
-        ("snapshot_id", "dataset_id", "id"),
-    ) or _first_value(pointer, ("snapshot_id", "dataset_id", "id"))
+    return _first_value(payload, ("snapshot_id", "dataset_id", "id")) or _first_value(
+        pointer, ("snapshot_id", "dataset_id", "id")
+    )
 
 
 def _manifest_version(payload: Mapping[str, Any]) -> str:
@@ -260,9 +230,7 @@ def pit_snapshot_identity(payload: Mapping[str, Any], *, pointer: Mapping[str, A
     for raw_name, raw_dataset in datasets_payload.items():
         if not isinstance(raw_dataset, Mapping):
             raise PitIdentityError(f"PIT dataset entry must be an object: {raw_name!r}")
-        declared_sha256 = str(
-            raw_dataset.get("sha256") or raw_dataset.get("file_sha256") or ""
-        ).strip().casefold()
+        declared_sha256 = str(raw_dataset.get("sha256") or raw_dataset.get("file_sha256") or "").strip().casefold()
         if len(declared_sha256) != 64:
             raise PitIdentityError(f"PIT dataset sha256 is required: {raw_name!r}")
         dataset_identity = _stable_hash(
@@ -317,11 +285,7 @@ def stable_pit_snapshot_identity(value: Mapping[str, Any]) -> dict[str, Any]:
         "industry_dataset",
         "corporate_action_dataset",
     )
-    return {
-        key: _json_safe(value[key])
-        for key in keys
-        if key in value
-    }
+    return {key: _json_safe(value[key]) for key in keys if key in value}
 
 
 def _role_dataset_identity(datasets: Mapping[str, Any], role: str) -> dict[str, Any] | None:
@@ -333,11 +297,7 @@ def _role_dataset_identity(datasets: Mapping[str, Any], role: str) -> dict[str, 
 
 
 def pit_snapshot_from_root(
-    root: str | Path,
-    *,
-    snapshot_id: str = "",
-    expected_version: str = "",
-    verify_content: bool = False,
+    root: str | Path, *, snapshot_id: str = "", expected_version: str = "", verify_content: bool = False
 ) -> dict[str, Any]:
     manifest_path, dataset_base, pointer = _manifest_location(Path(root), snapshot_id=snapshot_id)
     try:
@@ -357,9 +317,9 @@ def pit_snapshot_from_root(
         raise PitIdentityError(
             f"PIT snapshot version mismatch: expected={expected_version!r} actual={identity['version']!r}"
         )
-    pointer_manifest = str(
-        pointer.get("manifest_sha256") or pointer.get("canonical_manifest_sha256") or ""
-    ).strip().casefold()
+    pointer_manifest = (
+        str(pointer.get("manifest_sha256") or pointer.get("canonical_manifest_sha256") or "").strip().casefold()
+    )
     if pointer_manifest and pointer_manifest != identity["manifest_sha256"]:
         raise PitIdentityError("PIT current pointer manifest identity mismatch")
 
@@ -397,9 +357,7 @@ def pit_snapshot_identity_from_config(cfg: Any | None, *, verify_content: bool =
     root, snapshot_id, version = _configured_pit_values(cfg)
     if not root:
         if snapshot_id or version:
-            raise PitIdentityError(
-                "PIT snapshot id/version requires an explicit PIT_SNAPSHOT_ROOT"
-            )
+            raise PitIdentityError("PIT snapshot id/version requires an explicit PIT_SNAPSHOT_ROOT")
         return None
     root_path = Path(root).expanduser()
     if not root_path.is_absolute():
@@ -408,10 +366,7 @@ def pit_snapshot_identity_from_config(cfg: Any | None, *, verify_content: bool =
             repo_root = getattr(cfg, "repo_root", None)
         root_path = (Path(repo_root) if repo_root is not None else Path.cwd()) / root_path
     return pit_snapshot_from_root(
-        root_path,
-        snapshot_id=snapshot_id,
-        expected_version=version,
-        verify_content=verify_content,
+        root_path, snapshot_id=snapshot_id, expected_version=version, verify_content=verify_content
     )
 
 

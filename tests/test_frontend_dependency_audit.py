@@ -22,11 +22,7 @@ def _raw_report(*, moderate: int = 0, high: int = 0) -> dict[str, object]:
         vulnerabilities["unsafe-package"] = {
             "severity": "high",
             "isDirect": True,
-            "via": [
-                {"source": 1002, "title": "second"},
-                {"source": 1001, "title": "first"},
-                "transitive-package",
-            ],
+            "via": [{"source": 1002, "title": "second"}, {"source": 1001, "title": "first"}, "transitive-package"],
         }
     if moderate:
         vulnerabilities["moderate-package"] = {
@@ -38,26 +34,13 @@ def _raw_report(*, moderate: int = 0, high: int = 0) -> dict[str, object]:
         "auditReportVersion": 2,
         "vulnerabilities": vulnerabilities,
         "metadata": {
-            "vulnerabilities": {
-                "info": 0,
-                "low": 0,
-                "moderate": moderate,
-                "high": high,
-                "critical": 0,
-                "total": total,
-            }
+            "vulnerabilities": {"info": 0, "low": 0, "moderate": moderate, "high": high, "critical": 0, "total": total}
         },
     }
 
 
 def _zero_policy() -> dict[str, object]:
-    maximums = {
-        "info": 0,
-        "low": 0,
-        "moderate": 0,
-        "high": 0,
-        "critical": 0,
-    }
+    maximums = {"info": 0, "low": 0, "moderate": 0, "high": 0, "critical": 0}
     return {
         "schema_version": 1,
         "scopes": {
@@ -86,20 +69,11 @@ def test_parse_npm_audit_report_emits_deterministic_advisory_details() -> None:
 def test_zero_policy_rejects_new_full_and_production_vulnerabilities() -> None:
     reports = {
         "all": parse_npm_audit_report(_raw_report(high=1), scope="all"),
-        "production": parse_npm_audit_report(
-            _raw_report(moderate=1),
-            scope="production",
-        ),
+        "production": parse_npm_audit_report(_raw_report(moderate=1), scope="production"),
     }
 
     assert evaluate_policy(reports, _zero_policy()) == [
-        {
-            "kind": "vulnerability_budget_exceeded",
-            "scope": "all",
-            "severity": "high",
-            "actual": 1,
-            "maximum": 0,
-        },
+        {"kind": "vulnerability_budget_exceeded", "scope": "all", "severity": "high", "actual": 1, "maximum": 0},
         {
             "kind": "vulnerability_budget_exceeded",
             "scope": "production",
@@ -123,24 +97,15 @@ def test_parse_npm_audit_report_fails_closed_on_inconsistent_metadata() -> None:
 
 
 def test_dependency_audit_policy_file_is_zero_budget_and_machine_readable() -> None:
-    policy_path = (
-        Path(__file__).resolve().parents[1]
-        / "web"
-        / "frontend"
-        / "dependency-audit-policy.json"
-    )
+    policy_path = Path(__file__).resolve().parents[1] / "web" / "frontend" / "dependency-audit-policy.json"
     policy = json.loads(policy_path.read_text(encoding="utf-8"))
 
-    reports = {
-        scope: parse_npm_audit_report(_raw_report(), scope=scope)
-        for scope in ("all", "production")
-    }
+    reports = {scope: parse_npm_audit_report(_raw_report(), scope=scope) for scope in ("all", "production")}
     assert evaluate_policy(reports, policy) == []
 
 
 def test_audit_frontend_dependencies_runs_full_and_production_scopes(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     frontend_root = tmp_path / "frontend"
     frontend_root.mkdir()
@@ -152,20 +117,11 @@ def test_audit_frontend_dependencies_runs_full_and_production_scopes(
     def fake_run(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
         assert _kwargs["timeout"] == 300
         commands.append(command)
-        return subprocess.CompletedProcess(
-            command,
-            0,
-            stdout=json.dumps(_raw_report()),
-            stderr="",
-        )
+        return subprocess.CompletedProcess(command, 0, stdout=json.dumps(_raw_report()), stderr="")
 
     monkeypatch.setattr(audit_module.subprocess, "run", fake_run)
 
-    payload = audit_frontend_dependencies(
-        frontend_root,
-        policy_path,
-        npm_executable="npm",
-    )
+    payload = audit_frontend_dependencies(frontend_root, policy_path, npm_executable="npm")
 
     assert payload["ok"] is True
     assert commands == [
@@ -175,8 +131,7 @@ def test_audit_frontend_dependencies_runs_full_and_production_scopes(
 
 
 def test_audit_frontend_dependencies_rejects_inconsistent_npm_exit_status(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     frontend_root = tmp_path / "frontend"
     frontend_root.mkdir()
@@ -185,38 +140,23 @@ def test_audit_frontend_dependencies_rejects_inconsistent_npm_exit_status(
     policy_path.write_text(json.dumps(_zero_policy()), encoding="utf-8")
 
     def fake_run(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
-        return subprocess.CompletedProcess(
-            command,
-            2,
-            stdout=json.dumps(_raw_report()),
-            stderr="registry unavailable",
-        )
+        return subprocess.CompletedProcess(command, 2, stdout=json.dumps(_raw_report()), stderr="registry unavailable")
 
     monkeypatch.setattr(audit_module.subprocess, "run", fake_run)
 
     with pytest.raises(DependencyAuditError, match="unexpected npm audit status"):
-        audit_frontend_dependencies(
-            frontend_root,
-            policy_path,
-            npm_executable="npm",
-        )
+        audit_frontend_dependencies(frontend_root, policy_path, npm_executable="npm")
 
 
 @pytest.mark.parametrize(
     ("raised", "match"),
     [
-        (
-            subprocess.TimeoutExpired(["npm", "audit"], timeout=300),
-            "npm audit timed out for all after 300 seconds",
-        ),
+        (subprocess.TimeoutExpired(["npm", "audit"], timeout=300), "npm audit timed out for all after 300 seconds"),
         (OSError("executable unavailable"), "could not start npm audit for all"),
     ],
 )
 def test_audit_frontend_dependencies_fails_closed_when_npm_cannot_complete(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    raised: BaseException,
-    match: str,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, raised: BaseException, match: str
 ) -> None:
     frontend_root = tmp_path / "frontend"
     frontend_root.mkdir()
@@ -230,8 +170,4 @@ def test_audit_frontend_dependencies_fails_closed_when_npm_cannot_complete(
     monkeypatch.setattr(audit_module.subprocess, "run", fake_run)
 
     with pytest.raises(DependencyAuditError, match=match):
-        audit_frontend_dependencies(
-            frontend_root,
-            policy_path,
-            npm_executable="npm",
-        )
+        audit_frontend_dependencies(frontend_root, policy_path, npm_executable="npm")

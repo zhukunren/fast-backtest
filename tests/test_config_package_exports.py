@@ -12,7 +12,6 @@ if str(ROOT) not in sys.path:
 import config
 import config.models as config_models
 
-
 pytestmark = pytest.mark.unit
 
 

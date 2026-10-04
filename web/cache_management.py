@@ -1,14 +1,12 @@
 """Health inspection and retention operations for Web cache generations."""
+
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
 
 from backtest.artifacts import ArtifactGenerationError
-from backtest.artifacts.generation_pruning import (
-    plan_generation_prune,
-    prune_artifact_generations,
-)
+from backtest.artifacts.generation_pruning import plan_generation_prune, prune_artifact_generations
 from web.cache_generation import (
     invalidate_web_cache_snapshot_cache,
     resolve_current_web_cache,
@@ -34,9 +32,7 @@ def inspect_current_web_cache(strategy_dir: Path) -> dict[str, Any]:
         "latest_attempt_error": str(latest.get("error") or latest_error),
         "latest_attempt_activated": bool(latest.get("activated")),
         "latest_attempt_evaluation_id": str(latest.get("evaluation_id") or ""),
-        "latest_attempt_evaluation_context_id": str(
-            latest.get("evaluation_context_id") or ""
-        ),
+        "latest_attempt_evaluation_context_id": str(latest.get("evaluation_context_id") or ""),
         "latest_attempt_run_kind": str(latest.get("run_kind") or ""),
     }
     try:
@@ -108,8 +104,4 @@ def prune_web_cache_generations(
     return report
 
 
-__all__ = [
-    "inspect_current_web_cache",
-    "plan_web_cache_prune",
-    "prune_web_cache_generations",
-]
+__all__ = ["inspect_current_web_cache", "plan_web_cache_prune", "prune_web_cache_generations"]

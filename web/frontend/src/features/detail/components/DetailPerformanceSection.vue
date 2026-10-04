@@ -1,15 +1,7 @@
 <script setup lang="ts">
 import UserFacingMessage from '../../../components/UserFacingMessage.vue'
 import { defineAsyncComponent } from 'vue'
-import {
-  Activity,
-  BadgeCheck,
-  ChartNoAxesCombined,
-  CircleCheck,
-  Info,
-  ShieldCheck,
-  TriangleAlert,
-} from '@lucide/vue'
+import { Activity, BadgeCheck, ChartNoAxesCombined, CircleCheck, Info, ShieldCheck, TriangleAlert } from '@lucide/vue'
 import CollapsiblePanel from './CollapsiblePanel.vue'
 import DetailDataTable from './DetailDataTable.vue'
 import DetailSectionHeader from './DetailSectionHeader.vue'
@@ -23,20 +15,13 @@ const context = useDetailPageContext()
 </script>
 
 <template>
-  <section
-    id="performance"
-    class="detail-section"
-    tabindex="-1"
-    aria-label="研究分析"
-  >
-    <DetailSectionHeader
-      index="06"
-      title="研究分析"
-      description="从风险、交易分布、样本质量和市场适应性验证策略。"
-    >
+  <section id="performance" class="detail-section" tabindex="-1" aria-label="研究分析">
+    <DetailSectionHeader index="06" title="研究分析" description="从风险、交易分布、样本质量和市场适应性验证策略。">
       <template #icon><ChartNoAxesCombined :size="19" /></template>
       <template #actions>
-        <span class="section-context-chip">{{ context.activeRangeOption.label }} · {{ context.visibleDateRangeText }}</span>
+        <span class="section-context-chip"
+          >{{ context.activeRangeOption.label }} · {{ context.visibleDateRangeText }}</span
+        >
       </template>
     </DetailSectionHeader>
 
@@ -69,7 +54,9 @@ const context = useDetailPageContext()
         <div v-if="context.analysis" class="research-panel-body">
           <div class="risk-score-row">
             <div>
-              <strong :class="context.researchScoreClass">{{ context.formatPlainNumber(context.researchScore?.value, 1) }}</strong>
+              <strong :class="context.researchScoreClass">{{
+                context.formatPlainNumber(context.researchScore?.value, 1)
+              }}</strong>
               <span>研究评分</span>
             </div>
             <div>
@@ -93,7 +80,11 @@ const context = useDetailPageContext()
                 :key="item.code"
                 :class="`diagnostic-${item.severity || 'info'}`"
               >
-                <TriangleAlert v-if="item.severity === 'danger' || item.severity === 'warning'" :size="16" aria-hidden="true" />
+                <TriangleAlert
+                  v-if="item.severity === 'danger' || item.severity === 'warning'"
+                  :size="16"
+                  aria-hidden="true"
+                />
                 <Info v-else :size="16" aria-hidden="true" />
                 <UserFacingMessage :message="item.label" fallback="此项研究检查未通过，当前结果需核实。" />
               </div>
@@ -101,7 +92,10 @@ const context = useDetailPageContext()
                 <Info :size="16" aria-hidden="true" />
                 <UserFacingMessage :message="item.label" fallback="此项研究检查未通过，当前结果需核实。" />
               </div>
-              <div v-if="!context.displayResearchDiagnostics.length && !context.researchWarnings.length" class="diagnostic-ok">
+              <div
+                v-if="!context.displayResearchDiagnostics.length && !context.researchWarnings.length"
+                class="diagnostic-ok"
+              >
                 <BadgeCheck :size="16" aria-hidden="true" />
                 <span>暂无显著风险标签</span>
               </div>
@@ -112,12 +106,15 @@ const context = useDetailPageContext()
             </div>
           </div>
         </div>
-        <div v-else class="empty-state compact-empty-state detail-page-feedback">
-          暂无研究分析结果。
-        </div>
+        <div v-else class="empty-state compact-empty-state detail-page-feedback">暂无研究分析结果。</div>
       </section>
 
-      <CollapsiblePanel title="市场适应性" summary="查看不同市场状态下的收益与回撤" :model-value="context.expandedPanels.marketOverview" @update:model-value="context.setPanelExpanded('marketOverview', $event)">
+      <CollapsiblePanel
+        title="市场适应性"
+        summary="查看不同市场状态下的收益与回撤"
+        :model-value="context.expandedPanels.marketOverview"
+        @update:model-value="context.setPanelExpanded('marketOverview', $event)"
+      >
         <section class="panel overview-regime-panel">
           <p class="panel-note">全周期按市场状态拆分收益、超额与回撤。</p>
           <div v-if="context.marketStateBars.length" class="overview-regime-list">
@@ -166,10 +163,7 @@ const context = useDetailPageContext()
             :baseline-value="context.activeRange === 'all' ? 1 : null"
           />
 
-          <TradeDistributionPanel
-            :trades="context.visibleTradeRecordsForDistribution"
-            title="交易分布"
-          />
+          <TradeDistributionPanel :trades="context.visibleTradeRecordsForDistribution" title="交易分布" />
         </template>
         <template v-else>
           <section v-for="index in 2" :key="index" class="panel overview-holdings-loading" aria-hidden="true">

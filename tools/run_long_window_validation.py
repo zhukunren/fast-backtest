@@ -24,14 +24,7 @@ def _resolve_output_path(raw: str | None, *, default_name: str) -> Path:
 
 
 def build_profile_command(args: argparse.Namespace, *, profile_out: Path) -> list[str]:
-    command = [
-        sys.executable,
-        "tools/profile_backtest.py",
-        "--case",
-        str(args.case),
-        "--json-out",
-        str(profile_out),
-    ]
+    command = [sys.executable, "tools/profile_backtest.py", "--case", str(args.case), "--json-out", str(profile_out)]
     optional_pairs = (
         ("--start-date", args.start_date),
         ("--end-date", args.end_date),
@@ -107,7 +100,9 @@ def main(argv: list[str] | None = None) -> int:
         report["status"] = "skipped" if args.allow_skip_on_error else "failed"
         report["ok"] = bool(args.allow_skip_on_error)
         _write_json(report_out, report)
-        print(f"[{ 'SKIP' if args.allow_skip_on_error else 'FAIL' }] long-window profile exited {profile_completed.returncode}")
+        print(
+            f"[{'SKIP' if args.allow_skip_on_error else 'FAIL'}] long-window profile exited {profile_completed.returncode}"
+        )
         return 0 if args.allow_skip_on_error else int(profile_completed.returncode)
 
     if budget_command is not None:
@@ -153,7 +148,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Return success with status=skipped if the profile command fails, useful on machines without DB access.",
     )
-    parser.add_argument("--dry-run", action="store_true", help="Write and print the planned command without running it.")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="Write and print the planned command without running it."
+    )
     return parser
 
 

@@ -1,11 +1,11 @@
 """
 Allocation package.
 """
+
 from __future__ import annotations
 
 from importlib import import_module
 from typing import Any
-
 
 _LAZY_IMPORTS = {
     "build_trade_segments": (".allocator", "build_trade_segments"),
@@ -27,8 +27,5 @@ def __getattr__(name: str) -> Any:
 def __dir__() -> list[str]:
     return sorted(set(globals()) | set(__all__))
 
-__all__ = [
-    "build_trade_segments",
-    "extract_trade_segment",
-    "build_all_trade_segments",
-]
+
+__all__ = ["build_trade_segments", "extract_trade_segment", "build_all_trade_segments"]

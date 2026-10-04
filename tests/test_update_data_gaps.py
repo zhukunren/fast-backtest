@@ -10,7 +10,6 @@ import tools.update_data as data_entry
 from tools import update_data_runner as runner
 from tools.update_data_gaps import GapRuntime, inspect_missing_trade_dates, prepare_update_context, verify_gap_backfill
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -74,15 +73,7 @@ def test_inspect_missing_trade_dates_filters_suspensions_and_keeps_empty_rows() 
     )
 
     result = inspect_missing_trade_dates(
-        object(),
-        "stock_data",
-        "000001_sz",
-        "000001.SZ",
-        "stock",
-        "20240101",
-        "20240105",
-        jan5,
-        runtime=runtime,
+        object(), "stock_data", "000001_sz", "000001.SZ", "stock", "20240101", "20240105", jan5, runtime=runtime
     )
 
     assert result["scan_start"] == jan2
@@ -165,10 +156,7 @@ def test_verify_gap_backfill_reports_remaining_dates() -> None:
         logs=logs,
     )
     ctx = SimpleNamespace(
-        db_name="stock_data",
-        table="000001_sz",
-        symbol_code="000001.SZ",
-        gap_info={"missing_dates": [jan2, jan3]},
+        db_name="stock_data", table="000001_sz", symbol_code="000001.SZ", gap_info={"missing_dates": [jan2, jan3]}
     )
 
     verify_gap_backfill(ctx, runtime=runtime)
@@ -191,14 +179,7 @@ def test_runner_gap_adapter_uses_bound_runtime_dependencies(monkeypatch) -> None
     monkeypatch.setattr(runner, "get_suspended_trade_dates", lambda *args: {jan3})
 
     result = runner.inspect_missing_trade_dates(
-        object(),
-        "stock_data",
-        "000001_sz",
-        "000001.SZ",
-        "stock",
-        "20240101",
-        "20240103",
-        jan3,
+        object(), "stock_data", "000001_sz", "000001.SZ", "stock", "20240101", "20240103", jan3
     )
 
     assert result["missing_dates"] == []

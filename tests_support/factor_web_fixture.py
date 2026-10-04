@@ -1,4 +1,5 @@
 """Builders for candidate Web factor generation tests."""
+
 from __future__ import annotations
 
 import hashlib
@@ -145,18 +146,14 @@ def build_factor_artifacts(
         source / "daily_ic.json",
         {
             "schema_version": "factor-daily-ic-v1",
-            "records": [
-                {"trade_date": "2024-01-02", "horizon": 5, "ic": 0.1, "rank_ic": mean_rank_ic}
-            ],
+            "records": [{"trade_date": "2024-01-02", "horizon": 5, "ic": 0.1, "rank_ic": mean_rank_ic}],
         },
     )
     write_json(
         source / "layer_returns.json",
         {
             "schema_version": "factor-layer-returns-v1",
-            "records": [
-                {"trade_date": "2024-01-02", "horizon": 5, "layer": 1, "equal_weight_return": 0.02}
-            ],
+            "records": [{"trade_date": "2024-01-02", "horizon": 5, "layer": 1, "equal_weight_return": 0.02}],
         },
     )
     write_json(source / "horizon_decay.json", {"schema_version": "factor-horizon-decay-v1", "metrics": [metric]})
@@ -164,19 +161,12 @@ def build_factor_artifacts(
         source / "exposure_report.json",
         {"schema_version": "factor-exposure-report-v1", "status": "not_requested", "daily": []},
     )
-    write_json(
-        source / "causality.json",
-        {"schema_version": "factor-causality-v1", "status": "passed", "checks": []},
-    )
+    write_json(source / "causality.json", {"schema_version": "factor-causality-v1", "status": "passed", "checks": []})
     return source
 
 
 def publish_factor(
-    root: Path,
-    *,
-    name: str = "quality_factor",
-    generation_id: str = "generation-1",
-    dataset_id: str = "dataset-a",
+    root: Path, *, name: str = "quality_factor", generation_id: str = "generation-1", dataset_id: str = "dataset-a"
 ) -> Path:
     factor_dir = build_factor_owner(root, name)
     source = build_factor_artifacts(root, factor_dir, dataset_id=dataset_id)
@@ -184,10 +174,4 @@ def publish_factor(
     return factor_dir
 
 
-__all__ = [
-    "build_factor_artifacts",
-    "build_factor_owner",
-    "publish_factor",
-    "sha256_file",
-    "write_json",
-]
+__all__ = ["build_factor_artifacts", "build_factor_owner", "publish_factor", "sha256_file", "write_json"]

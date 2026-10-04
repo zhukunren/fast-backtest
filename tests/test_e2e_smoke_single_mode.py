@@ -9,9 +9,9 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 import pytest
-from tests_support import build_price_frame, temporary_env, write_local_market_dataset
 
 from backtest.artifacts.keys import SINGLE_PRICE, SINGLE_SIGNAL, SINGLE_TRADES
+from tests_support import build_price_frame, temporary_env, write_local_market_dataset
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -86,18 +86,16 @@ def test_e2e_smoke_single_mode_runs_full_pipeline(tmp_path: Path):
         _prepare_sample_data(sample_dir)
 
         with _with_env(sample_dir):
-            from backtest.orchestration import run_backtest
             from backtest.artifacts import ArtifactPolicy, resolve_current_generation
+            from backtest.orchestration import run_backtest
             from backtest.result import SinglePayload
             from config import apply_config_overrides, get_config
             from core.execution_policy import get_execution_policy
             from strategies.api import load_strategy_descriptor
 
-            cfg = apply_config_overrides(
-                get_config(reload=True),
-                {"mysql.daily_fields": ()},
-            )
+            cfg = apply_config_overrides(get_config(reload=True), {"mysql.daily_fields": ()})
             descriptor = load_strategy_descriptor(cfg.strategy.module)
+
             def _build_single_signals(frame: pd.DataFrame) -> pd.DataFrame:
                 out = frame.sort_values("trade_date", kind="mergesort").reset_index(drop=True).copy()
                 out["score"] = out["close"].pct_change().fillna(0.0)
@@ -109,10 +107,7 @@ def test_e2e_smoke_single_mode_runs_full_pipeline(tmp_path: Path):
                 return out
 
             strategy = SimpleNamespace(build_single_signals=_build_single_signals)
-            single_descriptor = SimpleNamespace(
-                strategy=strategy,
-                contract=descriptor.contract,
-            )
+            single_descriptor = SimpleNamespace(strategy=strategy, contract=descriptor.contract)
             spec = descriptor.spec
             execution_policy = get_execution_policy(cfg)
             risk_cfg = descriptor.risk_control

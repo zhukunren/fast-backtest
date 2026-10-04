@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pytest
 
-
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS_ROOT = ROOT / "tools"
 INDEX_PATH = TOOLS_ROOT / "INDEX.md"
@@ -37,9 +36,7 @@ def test_tools_index_covers_every_python_file() -> None:
 
 def test_tools_index_links_resolve() -> None:
     missing = [
-        target
-        for target in sorted(_indexed_python_targets(), key=str.casefold)
-        if not (TOOLS_ROOT / target).is_file()
+        target for target in sorted(_indexed_python_targets(), key=str.casefold) if not (TOOLS_ROOT / target).is_file()
     ]
 
     assert missing == []
@@ -47,10 +44,7 @@ def test_tools_index_links_resolve() -> None:
 
 def test_tools_index_inventory_counts_stay_current() -> None:
     paths = sorted(TOOLS_ROOT.rglob("*.py"), key=lambda item: str(item).casefold())
-    direct_count = sum(
-        bool(MAIN_GUARD_RE.search(path.read_text(encoding="utf-8-sig")))
-        for path in paths
-    )
+    direct_count = sum(bool(MAIN_GUARD_RE.search(path.read_text(encoding="utf-8-sig"))) for path in paths)
     index_text = INDEX_PATH.read_text(encoding="utf-8")
 
     assert f"覆盖 {len(paths)} 个 Python 文件" in index_text

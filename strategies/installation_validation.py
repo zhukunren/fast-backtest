@@ -1,4 +1,5 @@
 """Validation contract for installing a complete strategy package."""
+
 from __future__ import annotations
 
 import tokenize
@@ -27,24 +28,25 @@ def _read_source(path: Path) -> str:
         raise StrategyInstallationValidationError(f"策略源码读取失败：{exc}") from exc
 
 
-def _validate_source(path: Path, *, require_strategy_contract: bool) -> dict[str, Any]:
-    source = _read_source(path)
+def validate_strategy_source(
+    source: str, *, source_name: str = "<strategy>", require_strategy_contract: bool = False
+) -> dict[str, Any]:
+    """Screen an in-memory authoring candidate using the package source policy."""
     try:
-        compile(source, str(path), "exec")
-        validate_strategy_code_security(source, source=str(path))
+        compile(source, source_name, "exec")
+        validate_strategy_code_security(source, source=source_name)
     except (SyntaxError, ValueError) as exc:
         raise StrategyInstallationValidationError(f"策略源码校验失败：{exc}") from exc
 
     dependency_issues = find_strategy_dependency_issues(source)
     if dependency_issues:
         raise StrategyInstallationValidationError(
-            "策略必须自包含，指标与信号计算不得依赖外部策略逻辑："
-            + "；".join(dependency_issues[:5])
+            "策略必须自包含，指标与信号计算不得依赖外部策略逻辑：" + "；".join(dependency_issues[:5])
         )
     if not require_strategy_contract:
         return {"ok": True, "issues": []}
 
-    report = check_strategy_source(source, path=str(path))
+    report = check_strategy_source(source, path=source_name)
     if not report.get("ok"):
         errors = [
             str(issue.get("message") or issue.get("code") or "unknown error")
@@ -53,6 +55,12 @@ def _validate_source(path: Path, *, require_strategy_contract: bool) -> dict[str
         ]
         raise StrategyInstallationValidationError("策略合同校验失败：" + "；".join(errors[:5]))
     return report
+
+
+def _validate_source(path: Path, *, require_strategy_contract: bool) -> dict[str, Any]:
+    return validate_strategy_source(
+        _read_source(path), source_name=str(path), require_strategy_contract=require_strategy_contract
+    )
 
 
 def validate_strategy_package(directory: Path, source_path: Path) -> dict[str, Any]:
@@ -65,9 +73,7 @@ def validate_strategy_package(directory: Path, source_path: Path) -> dict[str, A
     auxiliary_files = [path for path in python_files if path.resolve() != source_resolved]
     if auxiliary_files:
         names = "、".join(str(path.relative_to(directory)) for path in auxiliary_files[:5])
-        raise StrategyInstallationValidationError(
-            f"每个策略只能包含一个自包含的 Python 模块：{names}"
-        )
+        raise StrategyInstallationValidationError(f"每个策略只能包含一个自包含的 Python 模块：{names}")
     if not source_path.is_file():
         raise StrategyInstallationValidationError("策略源码不存在")
 
@@ -85,4 +91,5 @@ __all__ = [
     "StrategyInstallationValidationError",
     "strategy_dependency_diagnostics",
     "validate_strategy_package",
+    "validate_strategy_source",
 ]

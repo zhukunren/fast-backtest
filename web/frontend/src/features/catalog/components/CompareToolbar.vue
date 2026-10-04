@@ -24,11 +24,7 @@ defineEmits<{
       <p class="compare-toolbar-title">策略对比</p>
       <div class="compare-chip-list">
         <template v-if="items.length">
-          <span
-            v-for="item in items"
-            :key="item.name"
-            class="compare-chip"
-          >
+          <span v-for="item in items" :key="item.name" class="compare-chip">
             <span>{{ item.title || item.name }}</span>
             <button
               type="button"
@@ -48,12 +44,18 @@ defineEmits<{
       <span class="toolbar-status" aria-live="polite">{{ statusText }}</span>
       <div v-if="backtestStatusText !== '回测空闲'" class="toolbar-inline-status">
         <span class="toolbar-separator" aria-hidden="true"></span>
-        <span class="toolbar-status" :class="{ busy: backtestStatusText !== '回测空闲' }">{{ backtestStatusText }}</span>
+        <span class="toolbar-status" :class="{ busy: backtestStatusText !== '回测空闲' }">{{
+          backtestStatusText
+        }}</span>
       </div>
       <div class="toolbar-actions">
-        <button class="secondary-btn" type="button" :disabled="!canRunSelected" @click="$emit('runSelected')">回测已选</button>
+        <button class="secondary-btn" type="button" :disabled="!canRunSelected" @click="$emit('runSelected')">
+          回测已选
+        </button>
         <button class="secondary-btn" type="button" :disabled="!items.length" @click="$emit('clear')">清空</button>
-        <button class="primary-btn" type="button" :disabled="!canOpenCompare" @click="$emit('openCompare')">开始对比</button>
+        <button class="primary-btn" type="button" :disabled="!canOpenCompare" @click="$emit('openCompare')">
+          开始对比
+        </button>
       </div>
     </div>
   </section>

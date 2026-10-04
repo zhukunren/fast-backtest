@@ -34,10 +34,7 @@ quality_gate_runtime = sys.modules[full_quality_gate.collect_run_identity.__modu
 
 
 def test_full_quality_gate_dry_run_contains_expected_steps() -> None:
-    payload = full_quality_gate.run_full_quality_gate(
-        profile="quick",
-        dry_run=True,
-    )
+    payload = full_quality_gate.run_full_quality_gate(profile="quick", dry_run=True)
     names = [step["name"] for step in payload["steps"]]
 
     assert payload["ok"]
@@ -62,10 +59,7 @@ def test_active_source_lint_excludes_web_runtime_data() -> None:
 
 
 def test_full_quality_gate_ci_includes_complete_workspace_checks() -> None:
-    payload = full_quality_gate.run_full_quality_gate(
-        profile="ci",
-        dry_run=True,
-    )
+    payload = full_quality_gate.run_full_quality_gate(profile="ci", dry_run=True)
     names = [step["name"] for step in payload["steps"]]
     full_v1 = next(step for step in payload["steps"] if step["name"] == "full_v1_tests")
 
@@ -94,13 +88,9 @@ def test_full_quality_gate_ci_includes_complete_workspace_checks() -> None:
     assert metrics["command"][-2] == "--json-out"
     assert metrics["command"][-1].startswith("gate-tmp://")
     planned_full_v1 = next(
-        command
-        for command in full_quality_gate.build_gate_commands(profile="ci")
-        if command.name == "full_v1_tests"
+        command for command in full_quality_gate.build_gate_commands(profile="ci") if command.name == "full_v1_tests"
     )
-    planned_coverage_arg = next(
-        arg for arg in planned_full_v1.command if arg.startswith("--cov-report=json:")
-    )
+    planned_coverage_arg = next(arg for arg in planned_full_v1.command if arg.startswith("--cov-report=json:"))
     coverage_path = Path(planned_coverage_arg.removeprefix("--cov-report=json:"))
     assert not coverage_path.resolve().is_relative_to(ROOT.resolve())
     assert coverage_path.parts[-5:-3] == ("_pytest_tmp", "full_quality_gate")
@@ -117,9 +107,7 @@ def test_full_quality_gate_ci_includes_complete_workspace_checks() -> None:
 
 
 def test_full_quality_gate_reuses_full_pytest_coverage_json_for_group_audit() -> None:
-    commands = full_quality_gate.build_gate_commands(
-        profile="ci",
-    )
+    commands = full_quality_gate.build_gate_commands(profile="ci")
     full_v1 = next(command for command in commands if command.name == "full_v1_tests")
     grouped = next(command for command in commands if command.name == "grouped_coverage_audit")
     report_arg = next(arg for arg in full_v1.command if arg.startswith("--cov-report=json:"))
@@ -133,28 +121,16 @@ def test_full_quality_gate_reuses_full_pytest_coverage_json_for_group_audit() ->
 
 
 def test_full_quality_gate_topn_slice_is_opt_in_with_fixed_command() -> None:
-    without_topn = full_quality_gate.build_gate_commands(
-        profile="ci",
-    )
+    without_topn = full_quality_gate.build_gate_commands(profile="ci")
     assert "topn_slice" not in {command.name for command in without_topn}
 
     payload = full_quality_gate.run_full_quality_gate(
-        profile="ci",
-        gate_set="additional",
-        dry_run=True,
-        include_topn_slice=True,
+        profile="ci", gate_set="additional", dry_run=True, include_topn_slice=True
     )
     names = [step["name"] for step in payload["steps"]]
     topn = next(step for step in payload["steps"] if step["name"] == "topn_slice")
 
-    assert topn["command"][1:7] == [
-        "tools/check_topn_slice.py",
-        "--date",
-        "2025-05-16",
-        "--top",
-        "10",
-        "--json-out",
-    ]
+    assert topn["command"][1:7] == ["tools/check_topn_slice.py", "--date", "2025-05-16", "--top", "10", "--json-out"]
     topn_json = Path(topn["command"][7])
     assert topn_json.name == "topn-slice.json"
     assert topn["command"][7].startswith("gate-tmp://")
@@ -187,14 +163,7 @@ def _mock_git_run(*, failed_args: tuple[str, ...] | None = None):
         ("rev-parse", "HEAD"): b"a" * 40 + b"\n",
         ("rev-parse", "--abbrev-ref", "HEAD"): b"main\n",
         ("status", "--porcelain=v1", "--untracked-files=all"): b" M tracked.py\n",
-        (
-            "diff",
-            "--binary",
-            "--no-ext-diff",
-            "--no-textconv",
-            "HEAD",
-            "--",
-        ): b"diff-content",
+        ("diff", "--binary", "--no-ext-diff", "--no-textconv", "HEAD", "--"): b"diff-content",
         ("ls-files", "--others", "--exclude-standard", "-z"): b"",
     }
 
@@ -220,35 +189,21 @@ def test_full_quality_gate_identity_preserves_porcelain_status_columns(monkeypat
 
     assert identity["git"]["collection_ok"] is True
     assert identity["git"]["dirty"] is True
-    assert identity["git"]["status_sha256"] == hashlib.sha256(
-        b" M tracked.py"
-    ).hexdigest()
+    assert identity["git"]["status_sha256"] == hashlib.sha256(b" M tracked.py").hexdigest()
 
 
 @pytest.mark.parametrize(
     "failed_args",
     [
         ("status", "--porcelain=v1", "--untracked-files=all"),
-        (
-            "diff",
-            "--binary",
-            "--no-ext-diff",
-            "--no-textconv",
-            "HEAD",
-            "--",
-        ),
+        ("diff", "--binary", "--no-ext-diff", "--no-textconv", "HEAD", "--"),
         ("ls-files", "--others", "--exclude-standard", "-z"),
     ],
 )
 def test_full_quality_gate_identity_fails_closed_when_git_command_fails(
-    monkeypatch,
-    failed_args: tuple[str, ...],
+    monkeypatch, failed_args: tuple[str, ...]
 ) -> None:
-    monkeypatch.setattr(
-        quality_gate_runtime,
-        "_subprocess_run",
-        _mock_git_run(failed_args=failed_args),
-    )
+    monkeypatch.setattr(quality_gate_runtime, "_subprocess_run", _mock_git_run(failed_args=failed_args))
 
     identity = full_quality_gate.collect_run_identity()
 
@@ -259,18 +214,10 @@ def test_full_quality_gate_identity_fails_closed_when_git_command_fails(
 
 
 def test_full_quality_gate_identity_failure_cannot_pass_stability(monkeypatch) -> None:
-    failed_identity = quality_gate_runtime._failed_run_identity(
-        RuntimeError("identity unavailable")
-    )
-    monkeypatch.setattr(
-        full_quality_gate,
-        "collect_run_identity",
-        lambda: failed_identity,
-    )
+    failed_identity = quality_gate_runtime._failed_run_identity(RuntimeError("identity unavailable"))
+    monkeypatch.setattr(full_quality_gate, "collect_run_identity", lambda: failed_identity)
 
-    payload = full_quality_gate.run_full_quality_gate(
-        profile="quick",
-    )
+    payload = full_quality_gate.run_full_quality_gate(profile="quick")
 
     assert payload["ok"] is False
     assert payload["failed_step"] == "worktree_stability"
@@ -287,10 +234,7 @@ def test_full_quality_gate_json_out_preflight_allows_ignored_or_external_paths()
     assert full_quality_gate.json_out_preflight_error(external) == ""
 
 
-def test_full_quality_gate_cli_rejects_unignored_repository_json_out_before_run(
-    monkeypatch,
-    capsys,
-) -> None:
+def test_full_quality_gate_cli_rejects_unignored_repository_json_out_before_run(monkeypatch, capsys) -> None:
     unsafe = ROOT / "full-gate-unignored-test-report.json"
     monkeypatch.setattr(
         full_quality_gate,
@@ -313,14 +257,8 @@ def _topn_evidence(input_path: Path, *, input_sha256: str | None = None) -> dict
 
 
 def _write_topn_input(path: Path) -> None:
-    rows = [
-        f"2025-05-16,300{index:03d}.SZ,{1.0 - index / 100:.2f}"
-        for index in range(1, 11)
-    ]
-    path.write_text(
-        "trade_date,stock_code,score\n" + "\n".join(rows) + "\n",
-        encoding="utf-8",
-    )
+    rows = [f"2025-05-16,300{index:03d}.SZ,{1.0 - index / 100:.2f}" for index in range(1, 11)]
+    path.write_text("trade_date,stock_code,score\n" + "\n".join(rows) + "\n", encoding="utf-8")
 
 
 @pytest.fixture
@@ -358,9 +296,7 @@ def _run_fake_topn_gate(monkeypatch, json_out: Path) -> dict:
 
 
 def test_full_quality_gate_embeds_verified_topn_structured_output(
-    tmp_path: Path,
-    monkeypatch,
-    repository_topn_dir: Path,
+    tmp_path: Path, monkeypatch, repository_topn_dir: Path
 ) -> None:
     input_path = repository_topn_dir / "merged_signals.csv"
     _write_topn_input(input_path)
@@ -401,17 +337,12 @@ def test_full_quality_gate_embeds_verified_topn_structured_output(
 
 
 def test_full_quality_gate_rejects_topn_hash_not_matching_input(
-    tmp_path: Path,
-    monkeypatch,
-    repository_topn_dir: Path,
+    tmp_path: Path, monkeypatch, repository_topn_dir: Path
 ) -> None:
     input_path = repository_topn_dir / "merged_signals.csv"
     _write_topn_input(input_path)
     json_out = tmp_path / "topn.json"
-    json_out.write_text(
-        json.dumps(_topn_evidence(input_path, input_sha256="0" * 64)),
-        encoding="utf-8",
-    )
+    json_out.write_text(json.dumps(_topn_evidence(input_path, input_sha256="0" * 64)), encoding="utf-8")
     spec = full_quality_gate.GateCommand(
         "topn_slice",
         (
@@ -443,9 +374,7 @@ def test_full_quality_gate_rejects_topn_hash_not_matching_input(
 
 
 def test_full_quality_gate_rejects_topn_rows_not_matching_canonical_input(
-    tmp_path: Path,
-    monkeypatch,
-    repository_topn_dir: Path,
+    tmp_path: Path, monkeypatch, repository_topn_dir: Path
 ) -> None:
     input_path = repository_topn_dir / "merged_signals.csv"
     _write_topn_input(input_path)
@@ -462,17 +391,12 @@ def test_full_quality_gate_rejects_topn_rows_not_matching_canonical_input(
 
 
 def test_full_quality_gate_rejects_topn_preview_not_in_canonical_order(
-    tmp_path: Path,
-    monkeypatch,
-    repository_topn_dir: Path,
+    tmp_path: Path, monkeypatch, repository_topn_dir: Path
 ) -> None:
     input_path = repository_topn_dir / "merged_signals.csv"
     _write_topn_input(input_path)
     evidence = _topn_evidence(input_path)
-    evidence["preview"][0], evidence["preview"][1] = (
-        evidence["preview"][1],
-        evidence["preview"][0],
-    )
+    evidence["preview"][0], evidence["preview"][1] = (evidence["preview"][1], evidence["preview"][0])
     json_out = tmp_path / "forged-preview.json"
     json_out.write_text(json.dumps(evidence), encoding="utf-8")
 

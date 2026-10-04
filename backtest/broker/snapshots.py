@@ -1,8 +1,9 @@
 """End-of-day broker position snapshots used by risk reconstruction."""
+
 from __future__ import annotations
 
 import math
-from typing import Any, TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -29,10 +30,7 @@ def _execution_pre_close(meta: dict[str, Any], idx: int) -> float | None:
 
 
 def build_current_quote_validity(
-    price_meta: dict[str, dict[str, Any]],
-    *,
-    codes: list[str] | tuple[str, ...],
-    date_np: np.datetime64,
+    price_meta: dict[str, dict[str, Any]], *, codes: list[str] | tuple[str, ...], date_np: np.datetime64
 ) -> dict[str, bool]:
     validity: dict[str, bool] = {}
     for code in codes:
@@ -56,10 +54,7 @@ def build_current_quote_validity(
 
 
 def build_execution_state(
-    price_meta: dict[str, dict[str, Any]],
-    *,
-    codes: list[str] | tuple[str, ...],
-    date_np: np.datetime64,
+    price_meta: dict[str, dict[str, Any]], *, codes: list[str] | tuple[str, ...], date_np: np.datetime64
 ) -> dict[str, dict[str, Any]]:
     """Return the raw bar fields required to validate a synthetic risk fill."""
     states: dict[str, dict[str, Any]] = {}
@@ -96,10 +91,7 @@ def snapshot_positions(
     execution_state_by_code: dict[str, dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    for code, position in sorted(
-        broker.positions.items(),
-        key=lambda item: str(item[0]).casefold(),
-    ):
+    for code, position in sorted(broker.positions.items(), key=lambda item: str(item[0]).casefold()):
         qty = int(getattr(position, "qty", 0) or 0)
         if qty <= 0:
             continue
@@ -112,10 +104,10 @@ def snapshot_positions(
             if current_quote_validity is not None
             else math.isfinite(current_price) and current_price > 0
         )
-        price = current_price if math.isfinite(current_price) and current_price > 0 else getattr(
-            position,
-            "last_price",
-            None,
+        price = (
+            current_price
+            if math.isfinite(current_price) and current_price > 0
+            else getattr(position, "last_price", None)
         )
         row: dict[str, Any] = {
             "stock_code": str(code),

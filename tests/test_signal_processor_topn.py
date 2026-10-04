@@ -17,18 +17,13 @@ from backtest.signal.board_cache import create_board_time_cache
 from core.exceptions import ConfigurationError, DataValidationError
 from core.market_timing import create_board_member_cache, create_index_timing_cache
 
-
 pytestmark = pytest.mark.integration
 
 
 def _cfg(*, candidate_factor: float = 1.0) -> SimpleNamespace:
     return SimpleNamespace(
         run=SimpleNamespace(topn_candidate_factor=candidate_factor),
-        backtest=SimpleNamespace(
-            start_time="20240101",
-            end_time="20240131",
-            offset_days=0,
-        ),
+        backtest=SimpleNamespace(start_time="20240101", end_time="20240131", offset_days=0),
     )
 
 
@@ -50,9 +45,7 @@ def _spec(
 
 def _panel(**extra_columns: list[object]) -> tuple[PricePanel, ColumnStore]:
     payload: dict[str, object] = {
-        "trade_date": pd.to_datetime(
-            ["2024-01-02", "2024-01-03", "2024-01-02", "2024-01-03"]
-        ),
+        "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-02", "2024-01-03"]),
         "stock_code": ["AAA.SZ", "AAA.SZ", "BBB.SZ", "BBB.SZ"],
         "open": [10.0, 10.1, 20.0, 20.1],
         "high": [10.2, 10.3, 20.2, 20.3],
@@ -70,11 +63,7 @@ def test_panel_native_topn_orders_each_date_without_frame_concat() -> None:
     panel, store = _panel()
 
     candidates, selected, diagnostics = select_topn_rows(
-        panel,
-        store,
-        np.arange(panel.row_count, dtype=np.int64),
-        spec=_spec(),
-        cfg=_cfg(),
+        panel, store, np.arange(panel.row_count, dtype=np.int64), spec=_spec(), cfg=_cfg()
     )
 
     assert candidates.tolist() == [0, 2, 3, 1]
@@ -95,35 +84,19 @@ def test_panel_native_topn_rejects_candidate_factor_below_one() -> None:
         )
 
 
-@pytest.mark.parametrize(
-    "score",
-    [
-        [True, False, True, False],
-        ["10.0", "1.0", "7.0", "2.0"],
-    ],
-)
+@pytest.mark.parametrize("score", [[True, False, True, False], ["10.0", "1.0", "7.0", "2.0"]])
 def test_panel_native_topn_rejects_non_numeric_sort_columns(score: list[object]) -> None:
     panel, store = _panel(score=score)
 
     with pytest.raises(DataValidationError, match="TopN sort column 'score'"):
-        select_topn_rows(
-            panel,
-            store,
-            np.arange(panel.row_count, dtype=np.int64),
-            spec=_spec(top_n=1),
-            cfg=_cfg(),
-        )
+        select_topn_rows(panel, store, np.arange(panel.row_count, dtype=np.int64), spec=_spec(top_n=1), cfg=_cfg())
 
 
 def test_index_timing_reuses_precomputed_aligned_column() -> None:
     panel, store = _panel(time_ok=["true", "false", "1", "0"])
 
     mask = resolve_index_timing_mask(
-        panel,
-        store,
-        strategy=SimpleNamespace(),
-        cfg=_cfg(),
-        timing_cache=create_index_timing_cache(),
+        panel, store, strategy=SimpleNamespace(), cfg=_cfg(), timing_cache=create_index_timing_cache()
     )
 
     assert mask.tolist() == [True, False, True, False]
@@ -136,19 +109,10 @@ def test_index_timing_uses_explicit_strategy_and_aligns_by_date() -> None:
     class _TimingStrategy:
         @staticmethod
         def build_time_ok(_code: str) -> pd.DataFrame:
-            return pd.DataFrame(
-                {
-                    "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
-                    "time_ok": [True, False],
-                }
-            )
+            return pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]), "time_ok": [True, False]})
 
     mask = resolve_index_timing_mask(
-        panel,
-        store,
-        strategy=_TimingStrategy(),
-        cfg=_cfg(),
-        timing_cache=create_index_timing_cache(),
+        panel, store, strategy=_TimingStrategy(), cfg=_cfg(), timing_cache=create_index_timing_cache()
     )
 
     assert mask.tolist() == [True, False, True, False]
@@ -177,10 +141,7 @@ def test_board_timing_rejects_multi_board_precomputed_flag_without_builder() -> 
         resolve_board_keep_mask(
             panel,
             store,
-            spec=_spec(
-                use_board_timing=True,
-                board_index_codes=("BK001", "BK002"),
-            ),
+            spec=_spec(use_board_timing=True, board_index_codes=("BK001", "BK002")),
             strategy=SimpleNamespace(),
             cfg=_cfg(),
             board_time_cache=create_board_time_cache(),
@@ -215,17 +176,11 @@ def test_board_timing_raises_when_all_board_builders_fail() -> None:
         resolve_board_keep_mask(
             panel,
             store,
-            spec=_spec(
-                use_board_timing=True,
-                require_board_member=True,
-                board_index_codes=("BK001", "BK002"),
-            ),
+            spec=_spec(use_board_timing=True, require_board_member=True, board_index_codes=("BK001", "BK002")),
             strategy=_TimingStrategy(),
             cfg=_cfg(),
             board_time_cache=create_board_time_cache(),
-            board_member_cache=create_board_member_cache(
-                {"BK001": ["AAA.SZ"], "BK002": ["AAA.SZ"]}
-            ),
+            board_member_cache=create_board_member_cache({"BK001": ["AAA.SZ"], "BK002": ["AAA.SZ"]}),
         )
 
 
@@ -238,26 +193,17 @@ def test_board_timing_keeps_successful_board_when_another_fails() -> None:
             if board_code == "BK001":
                 raise RuntimeError("boom")
             return pd.DataFrame(
-                {
-                    "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
-                    "board_time_ok": [True, False],
-                }
+                {"trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]), "board_time_ok": [True, False]}
             )
 
     mask = resolve_board_keep_mask(
         panel,
         store,
-        spec=_spec(
-            use_board_timing=True,
-            require_board_member=True,
-            board_index_codes=("BK001", "BK002"),
-        ),
+        spec=_spec(use_board_timing=True, require_board_member=True, board_index_codes=("BK001", "BK002")),
         strategy=_TimingStrategy(),
         cfg=_cfg(),
         board_time_cache=create_board_time_cache(),
-        board_member_cache=create_board_member_cache(
-            {"BK001": ["AAA.SZ"], "BK002": ["AAA.SZ"]}
-        ),
+        board_member_cache=create_board_member_cache({"BK001": ["AAA.SZ"], "BK002": ["AAA.SZ"]}),
     )
 
     assert mask.tolist() == [True, False, False, False]
@@ -268,9 +214,5 @@ def test_timing_flags_reject_invalid_precomputed_values() -> None:
 
     with pytest.raises(DataValidationError, match="time_ok"):
         resolve_index_timing_mask(
-            panel,
-            store,
-            strategy=SimpleNamespace(),
-            cfg=_cfg(),
-            timing_cache=create_index_timing_cache(),
+            panel, store, strategy=SimpleNamespace(), cfg=_cfg(), timing_cache=create_index_timing_cache()
         )

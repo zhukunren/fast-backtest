@@ -1,4 +1,5 @@
 """Bounded, read-only history and security drilldown API."""
+
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -7,8 +8,8 @@ from pathlib import Path
 from flask import Blueprint, jsonify, request
 
 from backtest.artifacts import ArtifactGenerationError
-from web.cache_generation import resolve_web_cache_generation
 from web import research_history
+from web.cache_generation import resolve_web_cache_generation
 
 
 def create_research_blueprint(root: Callable[[], Path], valid_name: Callable[[object], bool]) -> Blueprint:

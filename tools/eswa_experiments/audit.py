@@ -1,4 +1,5 @@
 """Go/no-go checks for an executable ESWA protocol."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -14,16 +15,32 @@ def audit_protocol(protocol_path: str | Path) -> dict[str, Any]:
     try:
         protocol = load_protocol(path)
     except ProtocolError as exc:
-        return {"status": "blocked", "protocol": str(path), "checks": [{"id": "protocol", "status": "fail", "detail": str(exc)}]}
+        return {
+            "status": "blocked",
+            "protocol": str(path),
+            "checks": [{"id": "protocol", "status": "fail", "detail": str(exc)}],
+        }
 
     checks.append({"id": "protocol", "status": "pass", "detail": protocol.protocol_sha256})
     objectives = protocol.payload["objectives"]
     if protocol.role == "formal" and len(objectives) < 30:
-        checks.append({"id": "objective_count", "status": "fail", "detail": "formal protocols require at least 30 explicit objectives"})
+        checks.append(
+            {
+                "id": "objective_count",
+                "status": "fail",
+                "detail": "formal protocols require at least 30 explicit objectives",
+            }
+        )
     else:
         checks.append({"id": "objective_count", "status": "pass", "detail": len(objectives)})
     if protocol.role == "formal" and protocol.replicates < 3:
-        checks.append({"id": "replicates", "status": "fail", "detail": "formal protocols require at least 3 replicates per objective and condition"})
+        checks.append(
+            {
+                "id": "replicates",
+                "status": "fail",
+                "detail": "formal protocols require at least 3 replicates per objective and condition",
+            }
+        )
     else:
         checks.append({"id": "replicates", "status": "pass", "detail": protocol.replicates})
     operator_failures: list[str] = []
@@ -43,19 +60,35 @@ def audit_protocol(protocol_path: str | Path) -> dict[str, Any]:
         }
     )
     if int(protocol.payload["statistics"]["primary_budget"]) not in protocol.budgets:
-        checks.append({"id": "primary_budget", "status": "fail", "detail": "statistics.primary_budget is not one of budgets"})
+        checks.append(
+            {"id": "primary_budget", "status": "fail", "detail": "statistics.primary_budget is not one of budgets"}
+        )
     else:
-        checks.append({"id": "primary_budget", "status": "pass", "detail": protocol.payload["statistics"]["primary_budget"]})
+        checks.append(
+            {"id": "primary_budget", "status": "pass", "detail": protocol.payload["statistics"]["primary_budget"]}
+        )
     try:
         identity, codes = _input_identity(protocol, path)
         checks.append({"id": "input_identity", "status": "pass", "detail": identity})
-        checks.append({"id": "universe", "status": "pass", "detail": {"count": len(codes), "sha256": identity["universe"]["sha256"]}})
+        checks.append(
+            {
+                "id": "universe",
+                "status": "pass",
+                "detail": {"count": len(codes), "sha256": identity["universe"]["sha256"]},
+            }
+        )
     except ProtocolError as exc:
         checks.append({"id": "input_identity", "status": "fail", "detail": str(exc)})
         identity = {}
 
     if protocol.role == "pilot" and not bool(protocol.payload["data"].get("pit_required")):
-        checks.append({"id": "research_boundary", "status": "warn", "detail": "pilot protocol does not establish point-in-time universe evidence"})
+        checks.append(
+            {
+                "id": "research_boundary",
+                "status": "warn",
+                "detail": "pilot protocol does not establish point-in-time universe evidence",
+            }
+        )
     else:
         checks.append({"id": "research_boundary", "status": "pass", "detail": "PIT snapshot is required by protocol"})
     failures = [item for item in checks if item["status"] == "fail"]

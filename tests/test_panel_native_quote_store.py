@@ -7,7 +7,6 @@ import pytest
 from core.exceptions import DataValidationError
 from tests_support.panel_native_fixtures import make_quote_store
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -16,9 +15,7 @@ def _quotes():
         {
             "AAA.SZ": pd.DataFrame(
                 {
-                    "trade_date": pd.to_datetime(
-                        ["2024-01-02", "2024-01-04", "2024-01-05"]
-                    ),
+                    "trade_date": pd.to_datetime(["2024-01-02", "2024-01-04", "2024-01-05"]),
                     "open": [10.0, 10.4, 10.5],
                     "high": [10.2, 10.6, 10.7],
                     "low": [9.9, 10.3, 10.4],
@@ -57,12 +54,7 @@ def test_quote_store_lookup_truth_table_preserves_stock_boundaries() -> None:
 
 
 @pytest.mark.parametrize(
-    "rows",
-    [
-        np.array([-1], dtype=np.int64),
-        np.array([5], dtype=np.int64),
-        np.array([[0]], dtype=np.int64),
-    ],
+    "rows", [np.array([-1], dtype=np.int64), np.array([5], dtype=np.int64), np.array([[0]], dtype=np.int64)]
 )
 def test_quote_store_rejects_invalid_positional_queries(rows: np.ndarray) -> None:
     quotes = _quotes()
@@ -77,10 +69,7 @@ def test_quote_store_projection_is_narrow_ordered_and_does_not_mutate_storage() 
     close = quotes.column("close")
     assert close.flags.writeable is False
 
-    projected = quotes.to_frame(
-        np.array([4, 0, 3], dtype=np.int64),
-        columns=("trade_date", "stock_code", "close"),
-    )
+    projected = quotes.to_frame(np.array([4, 0, 3], dtype=np.int64), columns=("trade_date", "stock_code", "close"))
     assert projected["stock_code"].tolist() == ["BBB.SZ", "AAA.SZ", "BBB.SZ"]
     assert projected["close"].tolist() == [20.6, 10.1, 20.1]
     projected.loc[0, "close"] = -1.0

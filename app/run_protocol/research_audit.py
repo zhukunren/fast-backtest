@@ -1,4 +1,5 @@
 """Build static, pre-run, and post-run research audit evidence."""
+
 from __future__ import annotations
 
 import importlib.util
@@ -6,19 +7,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from core.artifact_schema import (
-    RESEARCH_AUDIT_SCHEMA_VERSION,
-    artifact_schema_fields,
-)
+from core.artifact_schema import RESEARCH_AUDIT_SCHEMA_VERSION, artifact_schema_fields
 
 from ..runtime import RuntimeContext
 from .experiment_record import _run_result_metrics
 
 
 def _strategy_source_path(ctx: RuntimeContext) -> Path | None:
-    module_name = str(
-        getattr(getattr(ctx.cfg, "strategy", None), "module", "") or ""
-    ).strip()
+    module_name = str(getattr(getattr(ctx.cfg, "strategy", None), "module", "") or "").strip()
     if not module_name:
         return None
     raw_path = Path(module_name)
@@ -49,9 +45,7 @@ def _strategy_source_path(ctx: RuntimeContext) -> Path | None:
 
 
 def _static_strategy_audit(ctx: RuntimeContext) -> dict[str, Any] | None:
-    engine = str(
-        getattr(getattr(ctx.cfg, "portfolio", None), "engine", "") or ""
-    ).strip().lower()
+    engine = str(getattr(getattr(ctx.cfg, "portfolio", None), "engine", "") or "").strip().lower()
     if engine == "fixed_rebalance":
         return None
     source_path = _strategy_source_path(ctx)
@@ -66,20 +60,12 @@ def _static_strategy_audit(ctx: RuntimeContext) -> dict[str, Any] | None:
         return {
             "ok": False,
             "path": str(source_path),
-            "issues": [
-                {
-                    "severity": "warning",
-                    "code": "static_strategy_audit_failed",
-                    "message": str(exc),
-                }
-            ],
+            "issues": [{"severity": "warning", "code": "static_strategy_audit_failed", "message": str(exc)}],
         }
 
 
 def _strategy_contract_audit(ctx: RuntimeContext) -> dict[str, Any] | None:
-    engine = str(
-        getattr(getattr(ctx.cfg, "portfolio", None), "engine", "") or ""
-    ).strip().lower()
+    engine = str(getattr(getattr(ctx.cfg, "portfolio", None), "engine", "") or "").strip().lower()
     if engine == "fixed_rebalance":
         return None
     strategy_spec = getattr(ctx, "strategy_spec", None)
@@ -93,13 +79,7 @@ def _strategy_contract_audit(ctx: RuntimeContext) -> dict[str, Any] | None:
         return {
             "ok": False,
             "status": "warn",
-            "issues": [
-                {
-                    "severity": "warning",
-                    "code": "strategy_contract_audit_failed",
-                    "message": str(exc),
-                }
-            ],
+            "issues": [{"severity": "warning", "code": "strategy_contract_audit_failed", "message": str(exc)}],
         }
 
 
@@ -112,9 +92,7 @@ def _normalize_symbol_set(values: Any) -> set[str]:
         raw_items = list(values)
     else:
         return set()
-    return {
-        str(item).strip().upper() for item in raw_items if str(item).strip()
-    }
+    return {str(item).strip().upper() for item in raw_items if str(item).strip()}
 
 
 def _assumption_filters(assumption: dict[str, Any]) -> dict[str, Any]:
@@ -135,11 +113,13 @@ def _assumption_string_tuple(value: Any) -> tuple[str, ...]:
 
 
 def _universe_mismatch_severity(assumption: dict[str, Any]) -> str:
-    return "error" if bool(
-        assumption.get("universe_locked")
-        or assumption.get("locked")
-        or assumption.get("require_exact_universe")
-    ) else "warning"
+    return (
+        "error"
+        if bool(
+            assumption.get("universe_locked") or assumption.get("locked") or assumption.get("require_exact_universe")
+        )
+        else "warning"
+    )
 
 
 def _strategy_universe_audit(ctx: RuntimeContext) -> dict[str, Any] | None:
@@ -157,8 +137,7 @@ def _strategy_universe_audit(ctx: RuntimeContext) -> dict[str, Any] | None:
                     "severity": "warning",
                     "code": "runtime_universe_missing",
                     "message": (
-                        "Strategy declares universe_assumption, but runtime universe "
-                        "resolution is unavailable."
+                        "Strategy declares universe_assumption, but runtime universe resolution is unavailable."
                     ),
                 }
             ],
@@ -196,10 +175,7 @@ def _strategy_universe_audit(ctx: RuntimeContext) -> dict[str, Any] | None:
         )
 
     filters = _assumption_filters(assumption)
-    for key, runtime_attr in (
-        ("exclude_bj", "exclude_bj"),
-        ("exclude_st", "exclude_st"),
-    ):
+    for key, runtime_attr in (("exclude_bj", "exclude_bj"), ("exclude_st", "exclude_st")):
         if key not in filters:
             continue
         expected = bool(filters.get(key))
@@ -216,17 +192,14 @@ def _strategy_universe_audit(ctx: RuntimeContext) -> dict[str, Any] | None:
             )
 
     if bool(assumption.get("universe_locked") or assumption.get("locked")) and not (
-        expected_symbols
-        or expected_prefixes
-        or {"exclude_bj", "exclude_st"} & set(filters)
+        expected_symbols or expected_prefixes or {"exclude_bj", "exclude_st"} & set(filters)
     ):
         _append_issue(
             issues,
             severity="warning",
             code="universe_locked_without_verifiable_fields",
             message=(
-                "Strategy locks universe assumptions, but no supported "
-                "symbols/prefixes/filter fields were declared."
+                "Strategy locks universe assumptions, but no supported symbols/prefixes/filter fields were declared."
             ),
         )
 
@@ -234,44 +207,18 @@ def _strategy_universe_audit(ctx: RuntimeContext) -> dict[str, Any] | None:
         "ok": not any(str(issue.get("severity")) == "error" for issue in issues),
         "status": _audit_status(issues),
         "issues": issues,
-        "runtime_universe": resolution.to_dict()
-        if callable(getattr(resolution, "to_dict", None))
-        else None,
+        "runtime_universe": resolution.to_dict() if callable(getattr(resolution, "to_dict", None)) else None,
     }
 
 
-def _append_issue(
-    issues: list[dict[str, Any]],
-    *,
-    severity: str,
-    code: str,
-    message: str,
-) -> None:
-    issues.append(
-        {
-            "severity": str(severity),
-            "code": str(code),
-            "message": str(message),
-        }
-    )
+def _append_issue(issues: list[dict[str, Any]], *, severity: str, code: str, message: str) -> None:
+    issues.append({"severity": str(severity), "code": str(code), "message": str(message)})
 
 
 def _issue_counts(issues: list[dict[str, Any]]) -> dict[str, int]:
-    error_count = sum(
-        1
-        for issue in issues
-        if str(issue.get("severity") or "").casefold() == "error"
-    )
-    warning_count = sum(
-        1
-        for issue in issues
-        if str(issue.get("severity") or "").casefold() == "warning"
-    )
-    return {
-        "issue_count": len(issues),
-        "warning_count": warning_count,
-        "error_count": error_count,
-    }
+    error_count = sum(1 for issue in issues if str(issue.get("severity") or "").casefold() == "error")
+    warning_count = sum(1 for issue in issues if str(issue.get("severity") or "").casefold() == "warning")
+    return {"issue_count": len(issues), "warning_count": warning_count, "error_count": error_count}
 
 
 def _audit_status(issues: list[dict[str, Any]]) -> str:
@@ -283,41 +230,22 @@ def _audit_status(issues: list[dict[str, Any]]) -> str:
     return "pass"
 
 
-def _audit_section(
-    name: str,
-    issues: list[dict[str, Any]],
-    *,
-    details: dict[str, Any] | None = None,
-) -> dict[str, Any]:
+def _audit_section(name: str, issues: list[dict[str, Any]], *, details: dict[str, Any] | None = None) -> dict[str, Any]:
     counts = _issue_counts(issues)
-    section = {
-        "name": str(name),
-        "status": _audit_status(issues),
-        **counts,
-        "issues": issues,
-    }
+    section = {"name": str(name), "status": _audit_status(issues), **counts, "issues": issues}
     if isinstance(details, dict) and details:
         section["details"] = details
     return section
 
 
-def _tag_issue(
-    issue: dict[str, Any],
-    *,
-    phase: str,
-    source: str,
-) -> dict[str, Any]:
+def _tag_issue(issue: dict[str, Any], *, phase: str, source: str) -> dict[str, Any]:
     out = dict(issue)
     out.setdefault("phase", phase)
     out.setdefault("source", source)
     return out
 
 
-def build_research_audit(
-    ctx: RuntimeContext,
-    meta: dict[str, Any],
-    result: object | None,
-) -> dict[str, Any]:
+def build_research_audit(ctx: RuntimeContext, meta: dict[str, Any], result: object | None) -> dict[str, Any]:
     static_issues: list[dict[str, Any]] = []
     pre_run_issues: list[dict[str, Any]] = []
     post_run_issues: list[dict[str, Any]] = []
@@ -325,35 +253,17 @@ def build_research_audit(
     if isinstance(static_report, dict):
         for issue in static_report.get("issues", []) or []:
             if isinstance(issue, dict):
-                static_issues.append(
-                    _tag_issue(
-                        issue,
-                        phase="static",
-                        source="strategy_static_check",
-                    )
-                )
+                static_issues.append(_tag_issue(issue, phase="static", source="strategy_static_check"))
     strategy_contract_report = _strategy_contract_audit(ctx)
     if isinstance(strategy_contract_report, dict):
         for issue in strategy_contract_report.get("issues", []) or []:
             if isinstance(issue, dict):
-                pre_run_issues.append(
-                    _tag_issue(
-                        issue,
-                        phase="pre_run",
-                        source="strategy_contract",
-                    )
-                )
+                pre_run_issues.append(_tag_issue(issue, phase="pre_run", source="strategy_contract"))
     strategy_universe_report = _strategy_universe_audit(ctx)
     if isinstance(strategy_universe_report, dict):
         for issue in strategy_universe_report.get("issues", []) or []:
             if isinstance(issue, dict):
-                pre_run_issues.append(
-                    _tag_issue(
-                        issue,
-                        phase="pre_run",
-                        source="strategy_universe",
-                    )
-                )
+                pre_run_issues.append(_tag_issue(issue, phase="pre_run", source="strategy_universe"))
 
     git = meta.get("git") if isinstance(meta, dict) else None
     if isinstance(git, dict) and bool(git.get("dirty")):
@@ -388,17 +298,12 @@ def build_research_audit(
             )
 
     trade_constraints = getattr(ctx.cfg, "trade_constraints", None)
-    if trade_constraints is not None and not bool(
-        getattr(trade_constraints, "require_next_bar", True)
-    ):
+    if trade_constraints is not None and not bool(getattr(trade_constraints, "require_next_bar", True)):
         _append_issue(
             pre_run_issues,
             severity="warning",
             code="require_next_bar_disabled",
-            message=(
-                "require_next_bar is disabled; missing next-bar data can pass "
-                "with warnings."
-            ),
+            message=("require_next_bar is disabled; missing next-bar data can pass with warnings."),
         )
 
     if "data_manifest" not in meta:
@@ -409,9 +314,7 @@ def build_research_audit(
             message="Run metadata does not include a data manifest.",
         )
 
-    if not bool(
-        getattr(getattr(ctx.cfg, "diagnostics", None), "multi_start_enabled", False)
-    ):
+    if not bool(getattr(getattr(ctx.cfg, "diagnostics", None), "multi_start_enabled", False)):
         _append_issue(
             pre_run_issues,
             severity="warning",
@@ -432,10 +335,7 @@ def build_research_audit(
             post_run_issues,
             severity="warning",
             code="diagnostics_reported_issues",
-            message=(
-                f"Diagnostics reported {int(diagnostics.get('issue_count') or 0)} "
-                "issue(s)."
-            ),
+            message=(f"Diagnostics reported {int(diagnostics.get('issue_count') or 0)} issue(s)."),
         )
 
     if result is not None and _run_result_metrics(result)["final_net_value"] is None:
@@ -446,25 +346,15 @@ def build_research_audit(
             message="Run result did not produce final_net_value.",
         )
 
-    pre_run_issues = [
-        _tag_issue(issue, phase="pre_run", source="run_protocol")
-        for issue in pre_run_issues
-    ]
-    post_run_issues = [
-        _tag_issue(issue, phase="post_run", source="run_protocol")
-        for issue in post_run_issues
-    ]
+    pre_run_issues = [_tag_issue(issue, phase="pre_run", source="run_protocol") for issue in pre_run_issues]
+    post_run_issues = [_tag_issue(issue, phase="post_run", source="run_protocol") for issue in post_run_issues]
     issues = [*static_issues, *pre_run_issues, *post_run_issues]
     counts = _issue_counts(issues)
     sections = {
         "static": _audit_section(
             "static",
             static_issues,
-            details=(
-                {"strategy_static_check": static_report}
-                if isinstance(static_report, dict)
-                else None
-            ),
+            details=({"strategy_static_check": static_report} if isinstance(static_report, dict) else None),
         ),
         "pre_run": _audit_section("pre_run", pre_run_issues),
         "post_run": _audit_section("post_run", post_run_issues),
@@ -485,10 +375,7 @@ def build_research_audit(
                 "warning_count": section["warning_count"],
                 "error_count": section["error_count"],
             }
-            for name, section in sorted(
-                sections.items(),
-                key=lambda item: item[0].casefold(),
-            )
+            for name, section in sorted(sections.items(), key=lambda item: item[0].casefold())
         ],
         "static_strategy_check": static_report,
         "strategy_contract_check": strategy_contract_report,

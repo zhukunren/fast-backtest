@@ -82,7 +82,7 @@
       "status": "core",
       "owner": "quant_runtime shared plan and node execution",
       "consumers": ["app", "backtest", "strategies", "web", "tests"],
-      "tests": ["tests/test_quant_runtime_contracts.py", "tests/test_plan_cache.py", "tests/test_web_strategy_panel_migration.py", "tests/test_import_boundaries.py"],
+      "tests": ["tests/test_quant_runtime_contracts.py", "tests/test_plan_cache.py", "tests/test_web_strategy_panel_migration.py", "tests/test_shared_feature_parallel.py", "tests/test_import_boundaries.py"],
       "notes": "Descriptor-owned shared feature plans, canonical graph nodes, typed stores, node cache contracts, and resident strategy execution support."
     },
     {
@@ -178,8 +178,8 @@
       "status": "core",
       "owner": "web backend",
       "consumers": ["browser", "web task workers"],
-      "tests": ["web/tests/test_server_runtime.py", "web/tests/test_library_runtime_contracts.py", "web/tests/test_product_boundary.py"],
-      "notes": "Flask composition, API, catalog, task coordination, artifact projection, and maintenance boundary."
+      "tests": ["web/tests/test_server_runtime.py", "web/tests/test_library_runtime_contracts.py", "web/tests/test_product_boundary.py", "web/tests/test_library_queue_runtime.py", "web/tests/test_library_worker_process.py"],
+      "notes": "Flask composition, API, catalog, bounded resident worker queue, task coordination, artifact projection, and maintenance boundary."
     },
     {
       "id": "test.python",
@@ -232,22 +232,24 @@
       "web_owners": 28
     },
     "tests": {
-      "python_files": 352,
-      "root_tests": 311,
-      "web_tests": 41
+      "python_files": 360,
+      "root_tests": 312,
+      "web_tests": 48
     }
   },
   "public_surface_metrics": {
     "public_cli_count": 35,
-    "route_declaration_count": 52,
+    "route_declaration_count": 67,
     "route_declarations_by_file": {
       "web/admin_routes.py": 7,
+      "web/codex_routes.py": 9,
       "web/domains/factors/routes.py": 9,
       "web/domains/factors/templates.py": 3,
       "web/operations_routes.py": 5,
-      "web/page_routes.py": 16,
+      "web/page_routes.py": 18,
+      "web/research_routes.py": 3,
       "web/shared/routes.py": 2,
-      "web/strategy_routes.py": 10
+      "web/strategy_routes.py": 11
     },
     "facade_module_count": 15,
     "facade_modules": [

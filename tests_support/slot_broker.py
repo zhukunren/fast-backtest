@@ -6,7 +6,6 @@ import pandas as pd
 
 from backtest.slot_broker_risk_primitives import RiskDayContext, SlotShadowState
 
-
 RISK_FILL_COLUMNS = [
     "order_id",
     "slot_id",
@@ -57,13 +56,7 @@ def cost_config(
     )
 
 
-def raw_frame(
-    dates: list[str],
-    *,
-    shares: list[int],
-    closes: list[float],
-    stock_code: str = "AAA.SZ",
-) -> pd.DataFrame:
+def raw_frame(dates: list[str], *, shares: list[int], closes: list[float], stock_code: str = "AAA.SZ") -> pd.DataFrame:
     return pd.DataFrame(
         {
             "trade_date": pd.to_datetime(dates),
@@ -110,11 +103,7 @@ def strategy_buy_fill(*, trade_date: str, qty: int, cash_delta: float) -> pd.Dat
     )
 
 
-def primitive_day(
-    *,
-    ratio: float = 0.5,
-    positions: dict[str, dict[str, object]] | None = None,
-) -> RiskDayContext:
+def primitive_day(*, ratio: float = 0.5, positions: dict[str, dict[str, object]] | None = None) -> RiskDayContext:
     return RiskDayContext(
         slot_id="slot_1",
         trade_date=pd.Timestamp("2024-01-03"),
@@ -128,14 +117,5 @@ def primitive_day(
     )
 
 
-def primitive_state(
-    *,
-    cash: float = 1000.0,
-    qty: dict[str, int] | None = None,
-) -> SlotShadowState:
-    return SlotShadowState(
-        cash=cash,
-        initial_capital=1000.0,
-        next_order_idx=1,
-        quantities=dict(qty or {}),
-    )
+def primitive_state(*, cash: float = 1000.0, qty: dict[str, int] | None = None) -> SlotShadowState:
+    return SlotShadowState(cash=cash, initial_capital=1000.0, next_order_idx=1, quantities=dict(qty or {}))

@@ -4,14 +4,8 @@ import numpy as np
 import pandas as pd
 
 from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
-from strategies.api import BaseStrategy
-from strategies.api import compute_feature_batch, compute_signal_batch
-from web.strategy_features.profiles import (
-    ACCEPTANCE_OUTPUTS,
-    make_standard_ohlcv_feature_graph,
-)
-from strategies.api import PANEL_SORTED_ATTR
-
+from strategies.api import PANEL_SORTED_ATTR, BaseStrategy, compute_feature_batch, compute_signal_batch
+from web.strategy_features.profiles import ACCEPTANCE_OUTPUTS, make_standard_ohlcv_feature_graph
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -20,16 +14,7 @@ STRATEGY_META = {
         "High-quality impulse acceptance days on the STAR Market and ChiNext, "
         "confirmed by broad growth-board participation, can sustain short-horizon continuation."
     ),
-    "required_fields": [
-        "trade_date",
-        "stock_code",
-        "open",
-        "high",
-        "low",
-        "close",
-        "volume",
-        "amount",
-    ],
+    "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
     "universe_assumption": {
         "source": "config.backtest",
         "locked": True,
@@ -49,16 +34,7 @@ STRATEGY_META = {
         "short holding windows with next-bar liquidity",
     ],
     "sort_spec": ["-score"],
-    "price_columns": [
-        "trade_date",
-        "stock_code",
-        "open",
-        "high",
-        "low",
-        "close",
-        "volume",
-        "amount",
-    ],
+    "price_columns": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
     "use_index_timing": False,
     "use_board_timing": False,
     "board_index_codes": [],
@@ -81,22 +57,8 @@ STRATEGY_META = {
         {"source_col": "mf_growth_ret_20", "output_col": "market_median_ret_20", "agg": "median"},
     ],
     "market_feature_passthrough_cols": [],
-    "index_timing_columns": [
-        "trade_date",
-        "close",
-        "volume",
-        "high",
-        "low",
-        "open",
-    ],
-    "board_timing_columns": [
-        "trade_date",
-        "close",
-        "volume",
-        "open",
-        "high",
-        "low",
-    ],
+    "index_timing_columns": ["trade_date", "close", "volume", "high", "low", "open"],
+    "board_timing_columns": ["trade_date", "close", "volume", "open", "high", "low"],
     "portfolio_num_j": 3,
     "portfolio_num_i": 2,
     "risk_control": {
@@ -150,10 +112,7 @@ STRATEGY_DESCRIPTION = {
 }
 
 
-STRATEGY_LIMITS = {
-    "max_rolling_window": 60,
-    "max_conditions": 80,
-}
+STRATEGY_LIMITS = {"max_rolling_window": 60, "max_conditions": 80}
 
 
 FEATURE_COLUMNS = (
@@ -267,11 +226,7 @@ def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
             out = out.reset_index(drop=True)
     else:
         out = out.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
-    missing = [
-        col
-        for col in ("open", "high", "low", "close", "volume", "stock_code")
-        if col not in out.columns
-    ]
+    missing = [col for col in ("open", "high", "low", "close", "volume", "stock_code") if col not in out.columns]
     if missing:
         raise ValueError(f"panel is missing required columns: {missing}")
     if "amount" not in out.columns:
@@ -342,10 +297,7 @@ def _build_raw_signal_conditions(df: pd.DataFrame) -> tuple[pd.Series, pd.Series
     buy_cond = (growth_board & stock_quality_ok & breadth_ok & trend_ok & acceptance_day).fillna(False)
     recent_buy = buy_cond.groupby(df["stock_code"], sort=False).shift(1, fill_value=False)
     recent_buy = (
-        recent_buy.groupby(df["stock_code"], sort=False)
-        .rolling(2, min_periods=1)
-        .sum()
-        .reset_index(level=0, drop=True)
+        recent_buy.groupby(df["stock_code"], sort=False).rolling(2, min_periods=1).sum().reset_index(level=0, drop=True)
     )
     buy_cond = buy_cond & (recent_buy.fillna(0.0) <= 0.0)
 
@@ -364,9 +316,7 @@ def _build_raw_signal_conditions(df: pd.DataFrame) -> tuple[pd.Series, pd.Series
     return buy_bool, sell_cond, score
 
 
-def _compute_panel_signals(
-    panel: pd.DataFrame,
-) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+def _compute_panel_signals(panel: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     missing = sorted(set(FEATURE_COLUMNS) - set(panel.columns), key=str.casefold)
     if missing:
         raise ValueError(f"panel signal stage is missing declared feature columns: {missing}")
@@ -376,17 +326,7 @@ def _compute_panel_signals(
         out = panel.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
     buy_cond, sell_cond, score = _build_raw_signal_conditions(out)
     out["score"] = pd.to_numeric(score, errors="coerce").replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
-    keep_cols = [
-        "trade_date",
-        "stock_code",
-        "open",
-        "high",
-        "low",
-        "close",
-        "volume",
-        "amount",
-        "score",
-    ]
+    keep_cols = ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount", "score"]
     if "stock_name" in out.columns:
         keep_cols.append("stock_name")
     result = out.loc[:, [col for col in keep_cols if col in out.columns]]
@@ -401,12 +341,9 @@ class Strategy(BaseStrategy):
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
     STRATEGY_LIMITS = STRATEGY_LIMITS
+
     def compute_features(self, panel: PanelView) -> FeatureBatch:
-        return compute_feature_batch(
-            panel,
-            _compute_panel_features,
-            strategy_meta=self.STRATEGY_META,
-        )
+        return compute_feature_batch(panel, _compute_panel_features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_panel_signals)

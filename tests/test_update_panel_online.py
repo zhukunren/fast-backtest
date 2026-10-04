@@ -10,17 +10,12 @@ import tushare
 
 import tools.update_panel_online as online
 
-
 pytestmark = pytest.mark.unit
 
 
 def _cfg(tmp_path):
     return SimpleNamespace(
-        tushare=SimpleNamespace(
-            exchange="SSE",
-            trade_cal_start="20240101",
-            trade_cal_end="20240131",
-        ),
+        tushare=SimpleNamespace(exchange="SSE", trade_cal_start="20240101", trade_cal_end="20240131"),
         paths=SimpleNamespace(repo_root=tmp_path),
         panel=SimpleNamespace(incomplete_ohlcv_policy="drop_warn"),
     )
@@ -64,7 +59,10 @@ def test_online_update_uses_daily_after_existing_manifest(monkeypatch, tmp_path)
     existing.to_parquet(output, index=False)
     policy = "drop_warn"
     stats = online._stats(existing, incomplete_ohlcv_policy=policy)
-    sidecars = {"stock_basic": {"file": "stock_basic.csv", "file_sha256": "", "rows": 1}, "trade_calendar": {"file": "trade_calendar.csv", "file_sha256": "", "rows": 2}}
+    sidecars = {
+        "stock_basic": {"file": "stock_basic.csv", "file_sha256": "", "rows": 1},
+        "trade_calendar": {"file": "trade_calendar.csv", "file_sha256": "", "rows": 2},
+    }
     online._write_manifest(
         output=output,
         stats=stats,
@@ -79,15 +77,9 @@ def test_online_update_uses_daily_after_existing_manifest(monkeypatch, tmp_path)
     monkeypatch.setattr(online, "resolve_required_tushare_token", lambda cfg=None: "token")
     monkeypatch.setattr(online, "resolve_tushare_timeout", lambda value: 30.0)
     monkeypatch.setattr(online, "_client", lambda *args, **kwargs: object())
+    monkeypatch.setattr(online, "_stock_basic", lambda *args, **kwargs: pd.DataFrame({"ts_code": ["000001.SZ"]}))
     monkeypatch.setattr(
-        online,
-        "_stock_basic",
-        lambda *args, **kwargs: pd.DataFrame({"ts_code": ["000001.SZ"]}),
-    )
-    monkeypatch.setattr(
-        online,
-        "_trade_calendar",
-        lambda *args, **kwargs: pd.DataFrame({"cal_date": ["20240102", "20240103"]}),
+        online, "_trade_calendar", lambda *args, **kwargs: pd.DataFrame({"cal_date": ["20240102", "20240103"]})
     )
     dates: list[str] = []
 
@@ -170,12 +162,14 @@ def test_online_full_fetch_uses_pro_bar(monkeypatch) -> None:
         token="token",
     )
 
-    assert calls == [{
-        "api": pro,
-        "ts_code": "000001.SZ",
-        "start_date": "20240101",
-        "end_date": "20240131",
-        "freq": "D",
-        "asset": "E",
-    }]
+    assert calls == [
+        {
+            "api": pro,
+            "ts_code": "000001.SZ",
+            "start_date": "20240101",
+            "end_date": "20240131",
+            "freq": "D",
+            "asset": "E",
+        }
+    ]
     assert frame["volume"].tolist() == [100.0]

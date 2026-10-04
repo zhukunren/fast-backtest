@@ -11,15 +11,7 @@ MARKETPLACE_PATH = ROOT / "marketplace.json"
 CONVENTIONAL_MARKETPLACE_PATH = ROOT / ".agents" / "plugins" / "marketplace.json"
 REFERENCE_SKELETON = PLUGIN_ROOT / "skills" / "strategy-research" / "references" / "panel_strategy_skeleton.py"
 
-FORBIDDEN_PARTS = {
-    ".env",
-    ".git",
-    "data",
-    "output",
-    "credentials",
-    "secrets",
-    "mcp",
-}
+FORBIDDEN_PARTS = {".env", ".git", "data", "output", "credentials", "secrets", "mcp"}
 
 
 def test_manifest_has_a_supported_skills_only_shape() -> None:
@@ -40,24 +32,13 @@ def test_marketplace_entry_points_to_the_plugin() -> None:
     assert conventional == marketplace
     assert marketplace["name"] == "jshs-local"
     assert marketplace["plugins"][0]["name"] == PLUGIN_ROOT.name
-    assert marketplace["plugins"][0]["source"] == {
-        "source": "local",
-        "path": "./plugins/jshs-strategy-research",
-    }
-    assert marketplace["plugins"][0]["policy"] == {
-        "installation": "AVAILABLE",
-        "authentication": "ON_INSTALL",
-    }
+    assert marketplace["plugins"][0]["source"] == {"source": "local", "path": "./plugins/jshs-strategy-research"}
+    assert marketplace["plugins"][0]["policy"] == {"installation": "AVAILABLE", "authentication": "ON_INSTALL"}
 
 
 def test_skill_bundle_is_self_contained_and_documented() -> None:
-    skill_roots = sorted(
-        path for path in (PLUGIN_ROOT / "skills").iterdir() if path.is_dir()
-    )
-    assert [path.name for path in skill_roots] == [
-        "jshs-workspace-setup",
-        "strategy-research",
-    ]
+    skill_roots = sorted(path for path in (PLUGIN_ROOT / "skills").iterdir() if path.is_dir())
+    assert [path.name for path in skill_roots] == ["jshs-workspace-setup", "strategy-research"]
 
     for skill_root in skill_roots:
         skill_path = skill_root / "SKILL.md"
@@ -81,11 +62,7 @@ def test_reference_skeleton_explains_the_interface_without_shipping_a_strategy()
 
 
 def test_bundle_has_no_runtime_or_sensitive_payloads() -> None:
-    bundle_paths = sorted(
-        path.relative_to(PLUGIN_ROOT).as_posix()
-        for path in PLUGIN_ROOT.rglob("*")
-        if path.is_file()
-    )
+    bundle_paths = sorted(path.relative_to(PLUGIN_ROOT).as_posix() for path in PLUGIN_ROOT.rglob("*") if path.is_file())
     assert bundle_paths
     for relative in bundle_paths:
         parts = set(Path(relative).parts)

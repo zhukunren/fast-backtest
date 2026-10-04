@@ -1,4 +1,5 @@
 """Canonical required/additional command plans for the full quality gate."""
+
 from __future__ import annotations
 
 import os
@@ -15,14 +16,18 @@ except ModuleNotFoundError:
 
 from core.local_artifact_paths import pytest_workspace_root
 
-
 ROOT = Path(__file__).resolve().parents[1]
 ACTIVE_LINT_PATHS = (
     "app",
     "backtest",
     "config",
+    "conftest.py",
     "core",
     "data",
+    "factor_library",
+    "factor_runtime",
+    "main.py",
+    "quant_runtime",
     "runtime_lifecycle",
     "strategies",
     "strategy_library",
@@ -38,10 +43,7 @@ def _required_base_commands(gate_tmp_root: Path) -> list[GateCommand]:
     return [
         GateCommand("full_release_audit", (sys.executable, "tools/audit_full_release.py")),
         GateCommand("module_inventory_audit", (sys.executable, "tools/audit_module_inventory.py")),
-        GateCommand(
-            "web_strategy_drift",
-            (sys.executable, "tools/audit_web_strategy_drift.py", "--check-baseline"),
-        ),
+        GateCommand("web_strategy_drift", (sys.executable, "tools/audit_web_strategy_drift.py", "--check-baseline")),
         GateCommand("dependency_graph", (sys.executable, "tools/audit_dependency_graph.py")),
         GateCommand("ci_constraints_audit", (sys.executable, "tools/audit_ci_constraints.py")),
         GateCommand(
@@ -103,14 +105,11 @@ def _required_base_commands(gate_tmp_root: Path) -> list[GateCommand]:
             ),
         ),
         GateCommand(
-            "research_trust_tests",
-            (sys.executable, "tools/run_curated_regression.py", "--group", "research_trust"),
+            "research_trust_tests", (sys.executable, "tools/run_curated_regression.py", "--group", "research_trust")
         ),
-        GateCommand(
-            "llm_authoring_gate",
-            (sys.executable, "tools/llm_authoring_gate.py", "--skip-offline-smoke"),
-        ),
+        GateCommand("llm_authoring_gate", (sys.executable, "tools/llm_authoring_gate.py", "--skip-offline-smoke")),
         GateCommand("active_source_lint", (sys.executable, "-m", "ruff", "check", *ACTIVE_LINT_PATHS)),
+        GateCommand("active_source_format", (sys.executable, "-m", "ruff", "format", "--check", *ACTIVE_LINT_PATHS)),
         GateCommand("offline_smoke", (sys.executable, "tests/test_offline_smoke.py")),
         GateCommand(
             "strategy_static",
@@ -187,8 +186,7 @@ def _coverage_commands(gate_tmp_root: Path) -> list[GateCommand]:
             (sys.executable, "-m", "mypy", "--config-file", "config/mypy-v1-progressive.ini"),
         ),
         GateCommand(
-            "v1_contract_type_check",
-            (sys.executable, "-m", "mypy", "--config-file", "config/mypy-v1-contracts.ini"),
+            "v1_contract_type_check", (sys.executable, "-m", "mypy", "--config-file", "config/mypy-v1-contracts.ini")
         ),
     ]
 
@@ -207,16 +205,7 @@ def _additional_commands(profile: str, gate_tmp_root: Path) -> list[GateCommand]
         GateCommand("hotpath_smoke", (sys.executable, "tools/hotpath_smoke.py")),
         GateCommand(
             "external_evidence_tests",
-            (
-                sys.executable,
-                "-m",
-                "pytest",
-                "tests",
-                "web/tests",
-                "-m",
-                "external_evidence",
-                "-q",
-            ),
+            (sys.executable, "-m", "pytest", "tests", "web/tests", "-m", "external_evidence", "-q"),
         ),
     ]
 
@@ -234,6 +223,7 @@ def _web_commands(gate_tmp_root: Path) -> list[GateCommand]:
                 str(gate_tmp_root / "frontend-dependency-audit.json"),
             ),
         ),
+        GateCommand("web_frontend_format", (npm, "run", "format:check"), cwd=frontend_cwd),
         GateCommand("web_frontend_unit_tests", (npm, "run", "test:unit"), cwd=frontend_cwd),
         GateCommand("web_frontend_all_source_coverage", (npm, "run", "test:coverage:all"), cwd=frontend_cwd),
         GateCommand("web_frontend_build", (npm, "run", "build"), cwd=frontend_cwd),
@@ -242,11 +232,7 @@ def _web_commands(gate_tmp_root: Path) -> list[GateCommand]:
 
 
 def build_gate_commands(
-    *,
-    profile: str,
-    gate_set: str = "required",
-    include_topn_slice: bool = False,
-    include_web_build: bool = False,
+    *, profile: str, gate_set: str = "required", include_topn_slice: bool = False, include_web_build: bool = False
 ) -> list[GateCommand]:
     if gate_set not in {"required", "additional", "all"}:
         raise ValueError(f"unsupported gate_set: {gate_set}")

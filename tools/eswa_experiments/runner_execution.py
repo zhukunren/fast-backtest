@@ -1,4 +1,5 @@
 """Candidate evaluation loop for the ESWA matched-budget runner."""
+
 from __future__ import annotations
 
 import json
@@ -173,23 +174,14 @@ def _propose_candidate(
             f"eswa_{context.protocol.experiment_id}_{objective_id}_{condition_id}_{replicate}_{iteration}"
         )
         candidate_path = context.output / "candidates" / f"{module_name}_{proposal.spec.sha256[:8]}.py"
-        compile_strategy(
-            proposal.spec,
-            candidate_path,
-            name=module_name,
-            grammar=context.grammar,
-        )
+        compile_strategy(proposal.spec, candidate_path, name=module_name, grammar=context.grammar)
     except Exception as exc:
         return None, None, str(exc)
     return proposal, candidate_path, None
 
 
 def _evaluate_candidate(
-    context: SearchContext,
-    *,
-    candidate_path: Path,
-    candidate_output: Path,
-    objective: ObjectiveSpec,
+    context: SearchContext, *, candidate_path: Path, candidate_output: Path, objective: ObjectiveSpec
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], str, float]:
     started = time.perf_counter()
     try:
@@ -255,7 +247,11 @@ def _candidate_event(
             "llm_version": version,
             "prompt_version": prompt,
             "metrics": dict(metrics),
-            "constraint_status": "passed" if objective_result.get("passed") else "unmet" if candidate_status == "evaluated" else "invalid",
+            "constraint_status": "passed"
+            if objective_result.get("passed")
+            else "unmet"
+            if candidate_status == "evaluated"
+            else "invalid",
             "modification_type": proposal.modification_type,
             "execution_time_sec": elapsed,
             "token_cost": proposal.token_cost,
@@ -270,11 +266,7 @@ def _candidate_event(
 
 
 def _run_replicate(
-    context: SearchContext,
-    *,
-    objective: ObjectiveSpec,
-    condition: Mapping[str, Any],
-    replicate: int,
+    context: SearchContext, *, objective: ObjectiveSpec, condition: Mapping[str, Any], replicate: int
 ) -> None:
     objective_id = objective.objective_id
     condition_id = str(condition["id"])
@@ -353,10 +345,7 @@ def _run_replicate(
         seen_candidates.add(candidate_key)
         candidate_output = context.output / "runs" / _slug(run_id) / f"candidate_{attempts:03d}"
         payload, metrics, objective_result, candidate_status, elapsed = _evaluate_candidate(
-            context,
-            candidate_path=candidate_path,
-            candidate_output=candidate_output,
-            objective=objective,
+            context, candidate_path=candidate_path, candidate_output=candidate_output, objective=objective
         )
         consumed_budget += 1
         context.counts["candidate_evaluations"] += 1
@@ -425,12 +414,7 @@ def run_search(context: SearchContext, objectives: Sequence[Mapping[str, Any]]) 
         for condition in context.protocol.payload["conditions"]:
             for replicate in range(1, context.protocol.replicates + 1):
                 context.counts["runs"] += 1
-                _run_replicate(
-                    context,
-                    objective=objective,
-                    condition=condition,
-                    replicate=replicate,
-                )
+                _run_replicate(context, objective=objective, condition=condition, replicate=replicate)
 
 
 __all__ = ["SearchContext", "run_search"]

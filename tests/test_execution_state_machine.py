@@ -7,7 +7,6 @@ import pytest
 from backtest.execution_state_machine import ExecutionPhase, ExecutionStateMachine
 from core.exceptions import DataValidationError
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -22,10 +21,7 @@ def test_execution_state_machine_submits_each_phase_in_date_order() -> None:
 
     machine = ExecutionStateMachine(
         trade_days=("2024-01-03", "2024-01-04"),
-        phases=(
-            ExecutionPhase("open", record("open")),
-            ExecutionPhase("close", record("close")),
-        ),
+        phases=(ExecutionPhase("open", record("open")), ExecutionPhase("close", record("close"))),
     )
 
     machine.run()
@@ -42,8 +38,7 @@ def test_execution_state_machine_submits_each_phase_in_date_order() -> None:
 def test_execution_state_machine_rejects_non_monotonic_days() -> None:
     with pytest.raises(DataValidationError, match="strictly increasing"):
         ExecutionStateMachine(
-            trade_days=("2024-01-04", "2024-01-03"),
-            phases=(ExecutionPhase("snapshot", lambda *_args: None),),
+            trade_days=("2024-01-04", "2024-01-03"), phases=(ExecutionPhase("snapshot", lambda *_args: None),)
         )
 
 

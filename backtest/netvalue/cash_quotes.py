@@ -75,11 +75,7 @@ def _stale_quote(index: _PriceFrameIndex, position: int) -> CashQuote:
 
 
 def replace_with_held_quote(
-    ctx: _CashExecutionContext,
-    *,
-    idx: int,
-    active_stock_code: str,
-    held_quote: CashQuote,
+    ctx: _CashExecutionContext, *, idx: int, active_stock_code: str, held_quote: CashQuote
 ) -> ScheduledCashQuote:
     scheduled_quote: ScheduledCashQuote = (
         ctx.open_arr[idx],
@@ -105,12 +101,7 @@ def replace_with_held_quote(
     return scheduled_quote
 
 
-def restore_scheduled_quote(
-    ctx: _CashExecutionContext,
-    *,
-    idx: int,
-    scheduled_quote: ScheduledCashQuote,
-) -> None:
+def restore_scheduled_quote(ctx: _CashExecutionContext, *, idx: int, scheduled_quote: ScheduledCashQuote) -> None:
     (
         ctx.open_arr[idx],
         ctx.high_arr[idx],
@@ -141,11 +132,7 @@ def _index_quote_store(code: str, quotes: QuoteStore) -> _PriceFrameIndex:
         previous_closes[1:] = closes[:-1]
     if "pre_close" in quotes.columns:
         supplied = np.asarray(quotes.column("pre_close")[stock_slice], dtype=np.float64)
-        previous_closes = np.where(
-            np.isfinite(supplied) & (supplied > 0),
-            supplied,
-            previous_closes,
-        )
+        previous_closes = np.where(np.isfinite(supplied) & (supplied > 0), supplied, previous_closes)
     names = quotes.columns.get("stock_name")
     return _PriceFrameIndex(
         dates=dates,
@@ -162,9 +149,7 @@ def _index_quote_store(code: str, quotes: QuoteStore) -> _PriceFrameIndex:
     )
 
 
-def build_cash_quote_resolver(
-    quote_store: QuoteStore | None,
-) -> CashQuoteResolver | None:
+def build_cash_quote_resolver(quote_store: QuoteStore | None) -> CashQuoteResolver | None:
     if quote_store is None:
         return None
 

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from pathlib import Path
 import sys
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -11,14 +11,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.broker.runner import run_broker_portfolio
-from tests_support.broker_fixtures import (
-    make_broker_cfg as _make_cfg,
-    make_broker_spec as _make_spec,
-    make_execution_policy as _make_policy,
-)
+from tests_support.broker_fixtures import make_broker_cfg as _make_cfg
+from tests_support.broker_fixtures import make_broker_spec as _make_spec
+from tests_support.broker_fixtures import make_execution_policy as _make_policy
 from tests_support.panel_native_fixtures import make_panel_selection
 from trading.market_rules import limit_price
-
 
 pytestmark = pytest.mark.integration
 
@@ -33,18 +30,9 @@ def _run_broker_native(
     execution_policy,
     candidate_df: pd.DataFrame | None = None,
 ):
-    panel, selection = make_panel_selection(
-        price_frames,
-        signal_df,
-        candidate_df=candidate_df,
-    )
+    panel, selection = make_panel_selection(price_frames, signal_df, candidate_df=candidate_df)
     return run_broker_portfolio(
-        selection,
-        panel.quote_store(),
-        trade_days,
-        cfg=cfg,
-        spec=spec,
-        execution_policy=execution_policy,
+        selection, panel.quote_store(), trade_days, cfg=cfg, spec=spec, execution_policy=execution_policy
     )
 
 
@@ -60,14 +48,7 @@ def test_broker_volume_limit_zero_volume_blocks_buy(tmp_path: Path):
     d1 = pd.Timestamp("2024-01-03")
     d2 = pd.Timestamp("2024-01-04")
     trade_days = [d0, d1, d2]
-    signal_df = pd.DataFrame(
-        {
-            "trade_date": [d0],
-            "stock_code": ["AAA.SZ"],
-            "direction": ["buy"],
-            "score": [1.0],
-        }
-    )
+    signal_df = pd.DataFrame({"trade_date": [d0], "stock_code": ["AAA.SZ"], "direction": ["buy"], "score": [1.0]})
     price_frames = {
         "AAA.SZ": pd.DataFrame(
             {
@@ -84,12 +65,7 @@ def test_broker_volume_limit_zero_volume_blocks_buy(tmp_path: Path):
     }
 
     result = _run_broker_native(
-        signal_df,
-        trade_days,
-        price_frames=price_frames,
-        cfg=cfg,
-        spec=spec,
-        execution_policy=policy,
+        signal_df, trade_days, price_frames=price_frames, cfg=cfg, spec=spec, execution_policy=policy
     )
 
     fills = result.fills_df
@@ -108,22 +84,8 @@ def test_broker_topn_candidate_backfills_when_max_positions_one(tmp_path: Path):
     d1 = pd.Timestamp("2024-01-03")
     d2 = pd.Timestamp("2024-01-04")
     trade_days = [d0, d1, d2]
-    signal_df = pd.DataFrame(
-        {
-            "trade_date": [d0],
-            "stock_code": ["AAA.SZ"],
-            "direction": ["buy"],
-            "score": [2.0],
-        }
-    )
-    candidate_df = pd.DataFrame(
-        {
-            "trade_date": [d0],
-            "stock_code": ["BBB.SZ"],
-            "direction": ["buy"],
-            "score": [1.0],
-        }
-    )
+    signal_df = pd.DataFrame({"trade_date": [d0], "stock_code": ["AAA.SZ"], "direction": ["buy"], "score": [2.0]})
+    candidate_df = pd.DataFrame({"trade_date": [d0], "stock_code": ["BBB.SZ"], "direction": ["buy"], "score": [1.0]})
     price_frames = {
         "AAA.SZ": pd.DataFrame(
             {
@@ -166,6 +128,7 @@ def test_broker_topn_candidate_backfills_when_max_positions_one(tmp_path: Path):
     buy_codes = fills.loc[fills["side"].astype(str).str.lower().eq("buy"), "stock_code"].astype(str).tolist()
     assert buy_codes == ["BBB.SZ"]
 
+
 def test_broker_plans_but_zero_fills_records_skipped_execution(tmp_path: Path):
     cfg = _make_cfg(tmp_path, enable_no_trade_day=True)
     spec = _make_spec()
@@ -175,14 +138,7 @@ def test_broker_plans_but_zero_fills_records_skipped_execution(tmp_path: Path):
     d0 = pd.Timestamp("2024-01-02")
     d1 = pd.Timestamp("2024-01-03")
     trade_days = [d0, d1]
-    signal_df = pd.DataFrame(
-        {
-            "trade_date": [d0],
-            "stock_code": ["AAA.SZ"],
-            "direction": ["buy"],
-            "score": [1.0],
-        }
-    )
+    signal_df = pd.DataFrame({"trade_date": [d0], "stock_code": ["AAA.SZ"], "direction": ["buy"], "score": [1.0]})
     price_frames["AAA.SZ"] = pd.DataFrame(
         {
             "trade_date": trade_days,
@@ -197,12 +153,7 @@ def test_broker_plans_but_zero_fills_records_skipped_execution(tmp_path: Path):
     )
 
     result = _run_broker_native(
-        signal_df,
-        trade_days,
-        price_frames=price_frames,
-        cfg=cfg,
-        spec=spec,
-        execution_policy=policy,
+        signal_df, trade_days, price_frames=price_frames, cfg=cfg, spec=spec, execution_policy=policy
     )
 
     assert result.orders_df is not None
@@ -268,12 +219,7 @@ def test_broker_next_open_buy_no_trade_day_falls_back_to_next_candidate(tmp_path
     }
 
     result = _run_broker_native(
-        signal_df,
-        trade_days,
-        price_frames=price_frames,
-        cfg=cfg,
-        spec=spec,
-        execution_policy=policy,
+        signal_df, trade_days, price_frames=price_frames, cfg=cfg, spec=spec, execution_policy=policy
     )
 
     fills = result.fills_df
@@ -295,12 +241,7 @@ def test_broker_next_open_limit_locked_buy_falls_back_to_next_candidate(tmp_path
     prev_close = 10.0
     limit_up_close = limit_price(prev_close, cfg.trade_constraints.limit_up_pct, side="up")
     signal_df = pd.DataFrame(
-        {
-            "trade_date": [d0, d0],
-            "stock_code": ["AAA.SZ", "BBB.SZ"],
-            "direction": ["buy", "buy"],
-            "score": [2.0, 1.0],
-        }
+        {"trade_date": [d0, d0], "stock_code": ["AAA.SZ", "BBB.SZ"], "direction": ["buy", "buy"], "score": [2.0, 1.0]}
     )
     price_frames = {
         "AAA.SZ": pd.DataFrame(
@@ -330,12 +271,7 @@ def test_broker_next_open_limit_locked_buy_falls_back_to_next_candidate(tmp_path
     }
 
     result = _run_broker_native(
-        signal_df,
-        trade_days,
-        price_frames=price_frames,
-        cfg=cfg,
-        spec=spec,
-        execution_policy=policy,
+        signal_df, trade_days, price_frames=price_frames, cfg=cfg, spec=spec, execution_policy=policy
     )
 
     fills = result.fills_df

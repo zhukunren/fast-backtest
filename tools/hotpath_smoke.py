@@ -1,4 +1,5 @@
 """Small local hot-path timing checks for core price-frame operations."""
+
 from __future__ import annotations
 
 import argparse
@@ -18,9 +19,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.dataframe_schema import normalize_price_frame
-from core.caching.price_l2 import PriceParquetL2Cache
 from core.caching.price_frame import slice_price_frame_by_date
+from core.caching.price_l2 import PriceParquetL2Cache
+from core.dataframe_schema import normalize_price_frame
 from core.local_artifact_paths import temporary_workspace_dir
 from tools.hotpath_protocol import (
     HOTPATH_REPORT_SCHEMA_VERSION,
@@ -40,6 +41,7 @@ DEFAULT_WARMUP = 3
 DEFAULT_MIN_SAMPLE_MS = 100.0
 DEFAULT_BENCHMARK_ROUNDS = 3
 
+
 def _build_price_frame(*, rows: int, code: str = "AAA.SZ", include_direction: bool = True) -> pd.DataFrame:
     dates = pd.bdate_range("2024-01-02", periods=max(int(rows), 1))
     payload: dict[str, object] = {
@@ -56,13 +58,7 @@ def _build_price_frame(*, rows: int, code: str = "AAA.SZ", include_direction: bo
     return pd.DataFrame(payload)
 
 
-def _time_call(
-    fn: Callable[[], object],
-    *,
-    repeat: int,
-    warmup: int,
-    min_sample_ms: float,
-) -> dict[str, object]:
+def _time_call(fn: Callable[[], object], *, repeat: int, warmup: int, min_sample_ms: float) -> dict[str, object]:
     repeat_count = int(repeat)
     warmup_count = int(warmup)
     minimum_ms = float(min_sample_ms)
@@ -132,18 +128,11 @@ def _write_json(path: Path, payload: dict[str, Any]) -> None:
 
 
 def compare_hotpath_baseline(
-    payload: dict[str, Any],
-    baseline: dict[str, Any] | None,
-    *,
-    tolerance_pct: float,
+    payload: dict[str, Any], baseline: dict[str, Any] | None, *, tolerance_pct: float
 ) -> dict[str, Any]:
     tolerance = _validated_tolerance(tolerance_pct)
     if tolerance is None:
-        return _failed_comparison(
-            "invalid_tolerance",
-            reason="invalid_tolerance_pct",
-            observed=tolerance_pct,
-        )
+        return _failed_comparison("invalid_tolerance", reason="invalid_tolerance_pct", observed=tolerance_pct)
     if baseline is None:
         return _failed_comparison("missing_baseline", reason="baseline_not_found")
     current_report, current_failure = _validate_hotpath_report(payload, label="current")
@@ -192,12 +181,7 @@ def compare_hotpath_baseline(
             unexpected_in_baseline=sorted(baseline_case_names - current_case_names, key=str.casefold),
         )
 
-    failures = _compare_case_timings(
-        payload,
-        baseline,
-        case_names=current_case_names,
-        tolerance_pct=tolerance,
-    )
+    failures = _compare_case_timings(payload, baseline, case_names=current_case_names, tolerance_pct=tolerance)
     return {
         "ok": not failures,
         "status": (
@@ -225,11 +209,7 @@ def run_hotpath_cases(
     for case in cases:
         if case == "price_normalize":
             results[case] = _time_call(
-                lambda: normalize_price_frame(
-                    base.copy(),
-                    stock_code="AAA.SZ",
-                    source="hotpath_smoke",
-                ),
+                lambda: normalize_price_frame(base.copy(), stock_code="AAA.SZ", source="hotpath_smoke"),
                 repeat=repeat,
                 warmup=warmup,
                 min_sample_ms=min_sample_ms,
@@ -237,10 +217,7 @@ def run_hotpath_cases(
         elif case == "price_slice":
             results[case] = _time_call(
                 lambda: slice_price_frame_by_date(
-                    normalized,
-                    stock_code="AAA.SZ",
-                    start_date="20240115",
-                    end_date="20240215",
+                    normalized, stock_code="AAA.SZ", start_date="20240115", end_date="20240215"
                 ),
                 repeat=repeat,
                 warmup=warmup,
@@ -266,31 +243,16 @@ def run_hotpath_cases(
         "rows": int(rows),
         "repeat": int(repeat),
         "benchmark_rounds": 1,
-        "measurement_protocol": _measurement_protocol(
-            warmup=warmup,
-            min_sample_ms=min_sample_ms,
-        ),
+        "measurement_protocol": _measurement_protocol(warmup=warmup, min_sample_ms=min_sample_ms),
         "cases": results,
     }
 
 
 def run_hotpath_benchmark(
-    *,
-    cases: tuple[str, ...],
-    rows: int,
-    repeat: int,
-    warmup: int,
-    min_sample_ms: float,
-    benchmark_rounds: int,
+    *, cases: tuple[str, ...], rows: int, repeat: int, warmup: int, min_sample_ms: float, benchmark_rounds: int
 ) -> dict[str, object]:
     reports = [
-        run_hotpath_cases(
-            cases=cases,
-            rows=rows,
-            repeat=repeat,
-            warmup=warmup,
-            min_sample_ms=min_sample_ms,
-        )
+        run_hotpath_cases(cases=cases, rows=rows, repeat=repeat, warmup=warmup, min_sample_ms=min_sample_ms)
         for _ in range(benchmark_rounds)
     ]
     if len(reports) == 1:
@@ -309,9 +271,7 @@ def _parse_cases(raw: str) -> tuple[str, ...]:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="运行本地核心 hot-path smoke timing。")
     parser.add_argument(
-        "--quick",
-        action="store_true",
-        help="快速诊断：运行两个轻量 case，不读取或更新 canonical baseline。",
+        "--quick", action="store_true", help="快速诊断：运行两个轻量 case，不读取或更新 canonical baseline。"
     )
     parser.add_argument("--case", default="all", help="逗号分隔 case；默认 all。")
     parser.add_argument("--rows", type=int, default=DEFAULT_ROWS, help="生成的本地价格行数。")
@@ -319,10 +279,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--rounds", type=int, default=DEFAULT_BENCHMARK_ROUNDS, help="完整 case 集的采样轮数。")
     parser.add_argument("--warmup", type=int, default=DEFAULT_WARMUP, help="每个 case 正式采样前的预热调用数。")
     parser.add_argument(
-        "--min-sample-ms",
-        type=float,
-        default=DEFAULT_MIN_SAMPLE_MS,
-        help="每个正式批量样本的最低计时时长（毫秒）。",
+        "--min-sample-ms", type=float, default=DEFAULT_MIN_SAMPLE_MS, help="每个正式批量样本的最低计时时长（毫秒）。"
     )
     parser.add_argument("--max-ms", type=float, default=0.0, help="可选：任一 case 的汇总耗时超过该值则失败。")
     parser.add_argument("--baseline", default=str(DEFAULT_BASELINE_PATH), help="hotpath baseline JSON 路径。")
@@ -382,11 +339,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     baseline_path = Path(args.baseline)
     out_path = Path(args.json_out) if args.json_out else None
-    if (
-        out_path is not None
-        and out_path.resolve() == baseline_path.resolve()
-        and not args.update_baseline
-    ):
+    if out_path is not None and out_path.resolve() == baseline_path.resolve() and not args.update_baseline:
         print("[FAIL] hotpath json-out cannot overwrite baseline without --update-baseline")
         return 2
     canonical_update = args.update_baseline and baseline_path.resolve() == DEFAULT_BASELINE_PATH.resolve()

@@ -4,26 +4,19 @@ import ast
 import inspect
 from pathlib import Path
 
-from tests.test_import_boundaries import (
-    _assert_no_forbidden_import_prefixes,
-    _imported_modules,
-)
+from tests.test_import_boundaries import _assert_no_forbidden_import_prefixes, _imported_modules
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_domain_layers_do_not_depend_on_application_entrypoints() -> None:
     _assert_no_forbidden_import_prefixes(
-        base_dirs=("backtest", "data", "strategies", "strategy_library", "trading"),
-        forbidden_prefixes=("app", "web"),
+        base_dirs=("backtest", "data", "strategies", "strategy_library", "trading"), forbidden_prefixes=("app", "web")
     )
 
 
 def test_application_layer_does_not_depend_on_tool_entrypoints() -> None:
-    _assert_no_forbidden_import_prefixes(
-        base_dirs=("app",),
-        forbidden_prefixes=("tools",),
-    )
+    _assert_no_forbidden_import_prefixes(base_dirs=("app",), forbidden_prefixes=("tools",))
 
 
 def test_backtest_csv_writes_are_owned_by_reporting_layer() -> None:
@@ -39,12 +32,7 @@ def test_backtest_csv_writes_are_owned_by_reporting_layer() -> None:
 
 
 def test_low_level_netvalue_and_evaluation_do_not_dispatch_on_engine_names() -> None:
-    forbidden_tokens = (
-        "portfolio.engine",
-        "engine_id",
-        "is_slot_like_portfolio_engine",
-        "normalize_portfolio_engine",
-    )
+    forbidden_tokens = ("portfolio.engine", "engine_id", "is_slot_like_portfolio_engine", "normalize_portfolio_engine")
     violations: list[str] = []
     for relative_dir in ("backtest/netvalue", "backtest/evaluation"):
         base = ROOT / relative_dir
@@ -62,12 +50,7 @@ def test_web_holdings_projection_modules_keep_one_way_dependencies() -> None:
     broker_imports = _imported_modules(ROOT / "web" / "holdings" / "broker.py")
     slot_like_imports = _imported_modules(ROOT / "web" / "holdings" / "slot_like.py")
 
-    assert common_imports.isdisjoint(
-        {
-            "web.holdings.broker",
-            "web.holdings.slot_like",
-        }
-    )
+    assert common_imports.isdisjoint({"web.holdings.broker", "web.holdings.slot_like"})
     assert "web.holdings.slot_like" not in broker_imports
     assert "web.holdings.broker" not in slot_like_imports
 
@@ -76,18 +59,12 @@ def test_web_holdings_package_has_no_compatibility_reexports() -> None:
     package_path = ROOT / "web" / "holdings" / "__init__.py"
     tree = ast.parse(package_path.read_text(encoding="utf-8"))
 
-    imports = [
-        node
-        for node in ast.walk(tree)
-        if isinstance(node, (ast.Import, ast.ImportFrom))
-    ]
+    imports = [node for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom))]
     assigned_names = {
         target.id
         for node in ast.walk(tree)
         if isinstance(node, (ast.Assign, ast.AnnAssign))
-        for target in (
-            node.targets if isinstance(node, ast.Assign) else (node.target,)
-        )
+        for target in (node.targets if isinstance(node, ast.Assign) else (node.target,))
         if isinstance(target, ast.Name)
     }
 
@@ -104,8 +81,7 @@ def test_web_holdings_implementation_files_stay_below_500_lines() -> None:
     )
 
     line_counts = {
-        path.as_posix(): len((ROOT / path).read_text(encoding="utf-8").splitlines())
-        for path in relative_paths
+        path.as_posix(): len((ROOT / path).read_text(encoding="utf-8").splitlines()) for path in relative_paths
     }
 
     assert {path: lines for path, lines in line_counts.items() if lines >= 500} == {}
@@ -119,10 +95,7 @@ def test_web_insights_modules_keep_one_way_dependencies() -> None:
         "health": ROOT / "web" / "insights" / "health.py",
     }
     peer_modules = {f"web.insights.{name}" for name in module_paths}
-    imports = {
-        name: _imported_modules(path) & peer_modules
-        for name, path in module_paths.items()
-    }
+    imports = {name: _imported_modules(path) & peer_modules for name, path in module_paths.items()}
 
     assert imports == {
         "metrics": set(),
@@ -136,18 +109,12 @@ def test_web_insights_package_has_no_compatibility_reexports() -> None:
     package_path = ROOT / "web" / "insights" / "__init__.py"
     tree = ast.parse(package_path.read_text(encoding="utf-8"))
 
-    imports = [
-        node
-        for node in ast.walk(tree)
-        if isinstance(node, (ast.Import, ast.ImportFrom))
-    ]
+    imports = [node for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom))]
     assigned_names = {
         target.id
         for node in ast.walk(tree)
         if isinstance(node, (ast.Assign, ast.AnnAssign))
-        for target in (
-            node.targets if isinstance(node, ast.Assign) else (node.target,)
-        )
+        for target in (node.targets if isinstance(node, ast.Assign) else (node.target,))
         if isinstance(target, ast.Name)
     }
 
@@ -165,8 +132,7 @@ def test_web_insights_implementation_files_stay_below_500_lines() -> None:
 
     assert not (ROOT / "web" / "library_insights.py").exists()
     line_counts = {
-        path.as_posix(): len((ROOT / path).read_text(encoding="utf-8").splitlines())
-        for path in relative_paths
+        path.as_posix(): len((ROOT / path).read_text(encoding="utf-8").splitlines()) for path in relative_paths
     }
     assert {path: lines for path, lines in line_counts.items() if lines >= 500} == {}
 
@@ -207,10 +173,7 @@ def test_run_protocol_modules_keep_one_way_dependencies() -> None:
         "artifact_manifest": ROOT / "app" / "run_protocol" / "artifact_manifest.py",
     }
     peer_modules = set(module_paths)
-    imports = {
-        name: _imported_modules(path) & peer_modules
-        for name, path in module_paths.items()
-    }
+    imports = {name: _imported_modules(path) & peer_modules for name, path in module_paths.items()}
 
     assert imports == {
         "compiled_plan": set(),
@@ -219,27 +182,21 @@ def test_run_protocol_modules_keep_one_way_dependencies() -> None:
         "artifact_manifest": {"compiled_plan"},
     }
     orchestrator_imports = _imported_modules(ROOT / "app" / "run_protocol_artifacts.py")
-    assert orchestrator_imports & {
+    assert orchestrator_imports & {f"run_protocol.{name}" for name in module_paths} == {
         f"run_protocol.{name}" for name in module_paths
-    } == {f"run_protocol.{name}" for name in module_paths}
+    }
 
 
 def test_run_protocol_package_has_no_compatibility_reexports() -> None:
     package_path = ROOT / "app" / "run_protocol" / "__init__.py"
     tree = ast.parse(package_path.read_text(encoding="utf-8"))
 
-    imports = [
-        node
-        for node in ast.walk(tree)
-        if isinstance(node, (ast.Import, ast.ImportFrom))
-    ]
+    imports = [node for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom))]
     assigned_names = {
         target.id
         for node in ast.walk(tree)
         if isinstance(node, (ast.Assign, ast.AnnAssign))
-        for target in (
-            node.targets if isinstance(node, ast.Assign) else (node.target,)
-        )
+        for target in (node.targets if isinstance(node, ast.Assign) else (node.target,))
         if isinstance(target, ast.Name)
     }
 
@@ -256,8 +213,7 @@ def test_run_protocol_implementation_files_stay_below_500_lines() -> None:
         Path("app/run_protocol/artifact_manifest.py"),
     )
     line_counts = {
-        path.as_posix(): len((ROOT / path).read_text(encoding="utf-8").splitlines())
-        for path in relative_paths
+        path.as_posix(): len((ROOT / path).read_text(encoding="utf-8").splitlines()) for path in relative_paths
     }
 
     assert {path: lines for path, lines in line_counts.items() if lines >= 500} == {}
@@ -310,8 +266,7 @@ def test_market_data_implementation_files_stay_below_500_lines() -> None:
         Path("data/mysql_support.py"),
     )
     line_counts = {
-        path.as_posix(): len((ROOT / path).read_text(encoding="utf-8").splitlines())
-        for path in relative_paths
+        path.as_posix(): len((ROOT / path).read_text(encoding="utf-8").splitlines()) for path in relative_paths
     }
 
     assert not (ROOT / "data" / "preload_support.py").exists()
@@ -323,21 +278,35 @@ def test_market_data_public_reader_signatures_stay_stable() -> None:
 
     expected_parameters = {
         "read_daily_from_mysql": (
-            "symbol_code", "symbol_type", "start_date", "end_date", "columns", "cfg", "config_loader"
+            "symbol_code",
+            "symbol_type",
+            "start_date",
+            "end_date",
+            "columns",
+            "cfg",
+            "config_loader",
         ),
         "read_thsindex_daily_from_mysql": (
-            "ths_index_code", "start_date", "end_date", "columns", "cfg", "config_loader"
+            "ths_index_code",
+            "start_date",
+            "end_date",
+            "columns",
+            "cfg",
+            "config_loader",
         ),
         "read_thsindex_member_from_mysql": ("ths_index_code", "cfg", "config_loader"),
-        "read_ohlcv_from_mysql": (
-            "symbol_code", "symbol_type", "start_date", "end_date", "cfg", "config_loader"
-        ),
-        "probe_ohlcv_availability": (
-            "symbol_codes", "symbol_type", "start_date", "end_date", "cfg", "config_loader"
-        ),
+        "read_ohlcv_from_mysql": ("symbol_code", "symbol_type", "start_date", "end_date", "cfg", "config_loader"),
+        "probe_ohlcv_availability": ("symbol_codes", "symbol_type", "start_date", "end_date", "cfg", "config_loader"),
         "preload_ohlcv_frames": (
-            "symbol_codes", "symbol_type", "start_date", "end_date", "cfg", "config_loader",
-            "allow_missing", "progress_desc", "show_progress"
+            "symbol_codes",
+            "symbol_type",
+            "start_date",
+            "end_date",
+            "cfg",
+            "config_loader",
+            "allow_missing",
+            "progress_desc",
+            "show_progress",
         ),
     }
     for name, parameter_names in expected_parameters.items():

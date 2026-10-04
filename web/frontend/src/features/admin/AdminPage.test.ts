@@ -87,7 +87,7 @@ function mountPage() {
 }
 
 function buttonByText(wrapper: ReturnType<typeof mountPage>, text: string) {
-  const button = wrapper.findAll('button').find(candidate => candidate.text().includes(text))
+  const button = wrapper.findAll('button').find((candidate) => candidate.text().includes(text))
   if (!button) throw new Error(`button not found: ${text}`)
   return button
 }
@@ -159,10 +159,13 @@ describe('AdminPage', () => {
     await wrapper.get('.maintenance-form').trigger('submit')
     await flushPromises()
 
-    expect(adminApi.startDataUpdate).toHaveBeenCalledWith({
-      dry_run: true,
-      max_workers: 6,
-    }, 'stored-token')
+    expect(adminApi.startDataUpdate).toHaveBeenCalledWith(
+      {
+        dry_run: true,
+        max_workers: 6,
+      },
+      'stored-token',
+    )
     expect(wrapper.get('.maintenance-feedback.is-success').text()).toContain('数据更新任务已提交')
     expect(wrapper.get('[data-strategy-panel]').attributes('data-busy')).toBe('true')
   })
@@ -199,7 +202,14 @@ describe('AdminPage', () => {
           results: [
             { task: 'stock', label: '股票', status: 'completed', duration_sec: 12, stdout_tail: 'done' },
             { task: 'index', label: '指数', status: 'skipped', duration_sec: 0 },
-            { task: 'panel', label: 'Panel', status: 'failed', duration_sec: 2, stderr_tail: 'build failed', restart_required: true },
+            {
+              task: 'panel',
+              label: 'Panel',
+              status: 'failed',
+              duration_sec: 2,
+              stderr_tail: 'build failed',
+              restart_required: true,
+            },
           ],
         },
       })
@@ -224,7 +234,11 @@ describe('AdminPage', () => {
     expect(adminApi.fetchAdminStatus).toHaveBeenCalledTimes(2)
     expect(wrapper.get('.maintenance-feedback.is-success').text()).toContain('完成，但存在失败项')
     expect(wrapper.findAll('.maintenance-result')).toHaveLength(3)
-    expect(wrapper.findAll('.maintenance-result .maintenance-badge').map(item => item.text())).toEqual(['完成', '跳过', '失败'])
+    expect(wrapper.findAll('.maintenance-result .maintenance-badge').map((item) => item.text())).toEqual([
+      '完成',
+      '跳过',
+      '失败',
+    ])
     expect(wrapper.text()).toContain('done')
     expect(wrapper.text()).toContain('build failed')
     expect(wrapper.text()).toContain('新版本已写入，重启 Web 服务后生效')
@@ -272,7 +286,7 @@ describe('AdminPage', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    const badge = wrapper.findAll('.maintenance-badge').find(item => item.text() === label)
+    const badge = wrapper.findAll('.maintenance-badge').find((item) => item.text() === label)
     expect(badge?.classes()).toContain(expectedClass)
     expect(buttonByText(wrapper, '检查并更新').attributes('disabled')).toBeDefined()
   })

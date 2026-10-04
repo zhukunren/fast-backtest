@@ -1,10 +1,10 @@
 """Explicit dependency container for the data update runner."""
+
 from __future__ import annotations
 
 from collections.abc import Callable, MutableMapping
 from dataclasses import dataclass, field
 from typing import Any
-
 
 OWNER_NAME_BY_FIELD: dict[str, str] = {
     "apply_symbol_meta": "_apply_symbol_meta",
@@ -108,10 +108,7 @@ class UpdateRuntime:
         missing = [name for name in REQUIRED_OWNER_NAMES if name not in namespace]
         if missing:
             raise RuntimeError(f"update runtime dependencies missing: {', '.join(missing)}")
-        values = {
-            field_name: namespace[owner_name]
-            for field_name, owner_name in OWNER_NAME_BY_FIELD.items()
-        }
+        values = {field_name: namespace[owner_name] for field_name, owner_name in OWNER_NAME_BY_FIELD.items()}
         return cls(**values, owner_namespace=namespace)
 
     def publish(self, *field_names: str) -> None:

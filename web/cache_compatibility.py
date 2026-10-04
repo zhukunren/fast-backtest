@@ -1,4 +1,5 @@
 """Compatibility projection for preserving historical Web cache results."""
+
 from __future__ import annotations
 
 import copy
@@ -10,7 +11,6 @@ from typing import Any, Mapping
 from backtest.artifacts import ArtifactGenerationError
 from web.cache_generation import WebCacheSnapshot, resolve_current_web_cache
 from web.cache_payload_contracts import meta_status
-
 
 COMPATIBILITY_SCHEMA_VERSION = 1
 PROJECTION_KEY = "cache_projection"
@@ -37,13 +37,9 @@ _PRESERVED_META_KEYS = (
     "library_strategy",
     "universe",
 )
-_SENSITIVE_KEYS = frozenset(
-    {"token", "secret", "api_key", "password", "access_key", "secret_key"}
-)
+_SENSITIVE_KEYS = frozenset({"token", "secret", "api_key", "password", "access_key", "secret_key"})
 _OPERATIONAL_CONFIG_KEYS = frozenset({"clear_outputs"})
-_STATIC_PROVENANCE_KEYS = frozenset(
-    {"environment_fingerprint", "global_config_files"}
-)
+_STATIC_PROVENANCE_KEYS = frozenset({"environment_fingerprint", "global_config_files"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,24 +48,13 @@ class WebCacheCompatibility:
     previous_meta: dict[str, Any]
 
 
-def _normalize_identity_config(
-    value: Any,
-    *,
-    key: str = "",
-    drop_keys: frozenset[str] = frozenset(),
-) -> Any:
+def _normalize_identity_config(value: Any, *, key: str = "", drop_keys: frozenset[str] = frozenset()) -> Any:
     if str(key).casefold() in _SENSITIVE_KEYS:
         return "<redacted>"
     if isinstance(value, Mapping):
         return {
-            str(raw_key): _normalize_identity_config(
-                raw_value,
-                key=str(raw_key),
-                drop_keys=drop_keys,
-            )
-            for raw_key, raw_value in sorted(
-                value.items(), key=lambda item: str(item[0]).casefold()
-            )
+            str(raw_key): _normalize_identity_config(raw_value, key=str(raw_key), drop_keys=drop_keys)
+            for raw_key, raw_value in sorted(value.items(), key=lambda item: str(item[0]).casefold())
             if str(raw_key).casefold() not in drop_keys
         }
     if isinstance(value, (list, tuple)):
@@ -91,35 +76,26 @@ def _cache_identity(meta: Mapping[str, Any]) -> dict[str, Any] | None:
     return {
         "strategy_module": str(meta.get("strategy_module") or ""),
         "status": meta_status(meta),
-        "static": _normalize_identity_config(
-            cache_config.get("static"), drop_keys=_STATIC_PROVENANCE_KEYS
-        ),
+        "static": _normalize_identity_config(cache_config.get("static"), drop_keys=_STATIC_PROVENANCE_KEYS),
         "source": copy.deepcopy(cache_config.get("source")),
         "configured_window": copy.deepcopy(cache_config.get("configured_window")),
         "effective_window": copy.deepcopy(cache_config.get("effective_window")),
         "date_source": str(cache_config.get("date_source") or ""),
-        "data_cutoff": copy.deepcopy(
-            cache_config.get("data_cutoff") or evaluation.get("data_cutoff")
-        ),
+        "data_cutoff": copy.deepcopy(cache_config.get("data_cutoff") or evaluation.get("data_cutoff")),
         "data_manifest_hash": str(evaluation.get("data_manifest_hash") or ""),
         "resolved_config": _normalize_identity_config(
-            evaluation.get("resolved_config") or {},
-            drop_keys=_OPERATIONAL_CONFIG_KEYS,
+            evaluation.get("resolved_config") or {}, drop_keys=_OPERATIONAL_CONFIG_KEYS
         ),
     }
 
 
-def is_compatible_previous_meta(
-    previous_meta: Mapping[str, Any], current_meta: Mapping[str, Any]
-) -> bool:
+def is_compatible_previous_meta(previous_meta: Mapping[str, Any], current_meta: Mapping[str, Any]) -> bool:
     previous = _cache_identity(previous_meta)
     current = _cache_identity(current_meta)
     return previous is not None and previous == current
 
 
-def _same_non_source_identity(
-    previous_meta: Mapping[str, Any], current_meta: Mapping[str, Any]
-) -> bool:
+def _same_non_source_identity(previous_meta: Mapping[str, Any], current_meta: Mapping[str, Any]) -> bool:
     previous = _cache_identity(previous_meta)
     current = _cache_identity(current_meta)
     if previous is None or current is None:
@@ -134,9 +110,7 @@ def resolve_compatible_previous_cache(
 ) -> WebCacheCompatibility | None:
     try:
         snapshot = resolve_current_web_cache(strategy_dir, force_validate=True)
-        previous_meta = json.loads(
-            snapshot.artifact_path("meta.json").read_text(encoding="utf-8")
-        )
+        previous_meta = json.loads(snapshot.artifact_path("meta.json").read_text(encoding="utf-8"))
         if not isinstance(previous_meta, dict):
             return None
         if is_compatible_previous_meta(previous_meta, current_meta):
@@ -145,15 +119,9 @@ def resolve_compatible_previous_cache(
         current_cache = current_meta.get("cache_config")
         current_source = current_cache.get("source") if isinstance(current_cache, Mapping) else None
         migration_source = (
-            str(projection.get("strategy_source_sha256") or "")
-            if isinstance(projection, Mapping)
-            else ""
+            str(projection.get("strategy_source_sha256") or "") if isinstance(projection, Mapping) else ""
         )
-        current_source_sha256 = (
-            str(current_source.get("sha256") or "")
-            if isinstance(current_source, Mapping)
-            else ""
-        )
+        current_source_sha256 = str(current_source.get("sha256") or "") if isinstance(current_source, Mapping) else ""
         if (
             not isinstance(projection, Mapping)
             or not migration_source
@@ -166,9 +134,7 @@ def resolve_compatible_previous_cache(
         return None
 
 
-def projection_metadata(
-    *, previous_generation_id: str, strategy_source_sha256: str = ""
-) -> dict[str, Any]:
+def projection_metadata(*, previous_generation_id: str, strategy_source_sha256: str = "") -> dict[str, Any]:
     payload: dict[str, Any] = {
         "schema_version": COMPATIBILITY_SCHEMA_VERSION,
         "kind": "historical_terminal_result_compatibility",
@@ -200,24 +166,18 @@ def build_projected_meta(
     if not strategy_source_sha256 and isinstance(previous_projection, Mapping):
         strategy_source_sha256 = str(previous_projection.get("strategy_source_sha256") or "")
     projected[PROJECTION_KEY] = projection_metadata(
-        previous_generation_id=previous_generation_id,
-        strategy_source_sha256=strategy_source_sha256,
+        previous_generation_id=previous_generation_id, strategy_source_sha256=strategy_source_sha256
     )
     return projected
 
 
-def copy_projected_artifacts(
-    compatibility: WebCacheCompatibility, target_dir: Path
-) -> tuple[str, ...]:
+def copy_projected_artifacts(compatibility: WebCacheCompatibility, target_dir: Path) -> tuple[str, ...]:
     previous_projection = compatibility.previous_meta.get(PROJECTION_KEY)
     source_sha256 = (
-        str(previous_projection.get("strategy_source_sha256") or "")
-        if isinstance(previous_projection, Mapping)
-        else ""
+        str(previous_projection.get("strategy_source_sha256") or "") if isinstance(previous_projection, Mapping) else ""
     )
     marker = projection_metadata(
-        previous_generation_id=compatibility.snapshot.generation_id,
-        strategy_source_sha256=source_sha256,
+        previous_generation_id=compatibility.snapshot.generation_id, strategy_source_sha256=source_sha256
     )
     copied: list[str] = []
     target_dir.mkdir(parents=True, exist_ok=True)
@@ -231,9 +191,7 @@ def copy_projected_artifacts(
                 continue
             payload = copy.deepcopy(payload)
             payload[PROJECTION_KEY] = copy.deepcopy(marker)
-            (target_dir / filename).write_text(
-                json.dumps(payload, ensure_ascii=False), encoding="utf-8"
-            )
+            (target_dir / filename).write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
             copied.append(filename)
         except (ArtifactGenerationError, OSError, TypeError, ValueError, KeyError):
             continue

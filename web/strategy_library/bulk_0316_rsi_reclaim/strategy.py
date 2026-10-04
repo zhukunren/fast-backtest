@@ -1,20 +1,19 @@
 from __future__ import annotations
-from strategies.api import resolve_backtest_window
-from data.timing_readers import (
-    read_index_for_timing,
-)
 
-from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
-from strategies.api import BaseStrategy
-from strategies.api import compute_feature_batch, compute_signal_batch
 import numpy as np
 import pandas as pd
+
+from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
 from core.dataframe_utils import normalize_columns, parse_trade_date, validate_required_columns
-from strategies.api import apply_guardrails
-from web.strategy_features.profiles import (
-    build_bulk_rsi_signals,
-    make_bulk_rsi_feature_graph,
+from data.timing_readers import read_index_for_timing
+from strategies.api import (
+    BaseStrategy,
+    apply_guardrails,
+    compute_feature_batch,
+    compute_signal_batch,
+    resolve_backtest_window,
 )
+from web.strategy_features.profiles import build_bulk_rsi_signals, make_bulk_rsi_feature_graph
 
 """Auto-generated bulk strategy 316: rsi reclaim."""
 
@@ -80,11 +79,7 @@ STRATEGY_META = {
 }
 
 FEATURE_GRAPH = make_bulk_rsi_feature_graph(
-    kernel_id="bulk_0316_rsi_reclaim_native_features",
-    fast_span=33,
-    slow_span=58,
-    rsi_long=25,
-    volume_window=19,
+    kernel_id="bulk_0316_rsi_reclaim_native_features", fast_span=33, slow_span=58, rsi_long=25, volume_window=19
 )
 
 
@@ -172,22 +167,13 @@ class Strategy(BaseStrategy):
     USE_SHARED_FEATURE_PLAN = True
 
     def compute_features(self, panel: PanelView) -> FeatureBatch:
-        return compute_feature_batch(
-            panel,
-            _compute_panel_features,
-            strategy_meta=self.STRATEGY_META,
-        )
+        return compute_feature_batch(panel, _compute_panel_features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(
             panel,
             lambda frame: build_bulk_rsi_signals(
-                frame,
-                fast_span=33,
-                rsi_entry=37,
-                rsi_exit=59,
-                holding_period=3,
-                sort_spec=STRATEGY_META["sort_spec"],
+                frame, fast_span=33, rsi_entry=37, rsi_exit=59, holding_period=3, sort_spec=STRATEGY_META["sort_spec"]
             ),
         )
 

@@ -8,7 +8,6 @@ import pytest
 
 from web import library_curves
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -17,18 +16,13 @@ def test_web_benchmark_delegates_to_runtime_index_reader(monkeypatch) -> None:
 
     def _read(symbol_code, request_df, **kwargs):
         calls.append({"symbol_code": symbol_code, **kwargs})
-        return pd.DataFrame(
-            {"trade_date": [pd.Timestamp("2024-01-02")], "close": [100.0]}
-        )
+        return pd.DataFrame({"trade_date": [pd.Timestamp("2024-01-02")], "close": [100.0]})
 
     monkeypatch.setattr("data.timing_readers.read_index_for_timing", _read)
     monkeypatch.setattr(library_curves, "get_config", lambda reload=True: SimpleNamespace())
 
     frame = library_curves._read_benchmark_daily(
-        "399006.SZ",
-        ["2024-01-02"],
-        start_date="20240102",
-        end_date="20240102",
+        "399006.SZ", ["2024-01-02"], start_date="20240102", end_date="20240102"
     )
 
     assert frame["close"].tolist() == [100.0]
@@ -48,11 +42,6 @@ def test_web_benchmark_does_not_import_tushare(monkeypatch) -> None:
     monkeypatch.setattr(library_curves, "get_config", lambda reload=True: SimpleNamespace())
 
     with pytest.raises(FileNotFoundError, match="missing"):
-        library_curves._read_benchmark_daily(
-            "399006.SZ",
-            ["2024-01-02"],
-            start_date="20240102",
-            end_date="20240102",
-        )
+        library_curves._read_benchmark_daily("399006.SZ", ["2024-01-02"], start_date="20240102", end_date="20240102")
 
     assert calls == []

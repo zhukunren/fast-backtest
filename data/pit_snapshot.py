@@ -1,4 +1,5 @@
 """Versioned PIT snapshot loading and strategy-input materialization."""
+
 from __future__ import annotations
 
 import json
@@ -9,18 +10,10 @@ from typing import Any
 
 import pandas as pd
 
-from core.pit_identity import (
-    pit_snapshot_from_root,
-    pit_snapshot_identity_from_config,
-)
+from core.pit_identity import pit_snapshot_from_root, pit_snapshot_identity_from_config
 
-from .pit_primitives import PITDatasetSpec, PITContractError, validate_pit_frame
-from .pit_providers import (
-    CorporateActionProvider,
-    IndustryProvider,
-    PITDataProvider,
-    UniverseProvider,
-)
+from .pit_primitives import PITContractError, PITDatasetSpec, validate_pit_frame
+from .pit_providers import CorporateActionProvider, IndustryProvider, PITDataProvider, UniverseProvider
 
 
 def _read_manifest(path: Path) -> dict[str, Any]:
@@ -45,10 +38,7 @@ def _read_dataset(path: Path, *, fmt: str, name: str) -> pd.DataFrame:
 
 
 def _resolved_spec(
-    name: str,
-    entry: Mapping[str, Any],
-    override: PITDatasetSpec | Mapping[str, Any] | None,
-    frame: pd.DataFrame,
+    name: str, entry: Mapping[str, Any], override: PITDatasetSpec | Mapping[str, Any] | None, frame: pd.DataFrame
 ) -> PITDatasetSpec:
     raw = override.to_dict() if isinstance(override, PITDatasetSpec) else dict(override or {})
     raw.setdefault("name", name)
@@ -99,18 +89,10 @@ class PitSnapshot:
 
     @classmethod
     def open(
-        cls,
-        root: str | Path,
-        *,
-        snapshot_id: str = "",
-        expected_version: str = "",
-        verify_content: bool = True,
+        cls, root: str | Path, *, snapshot_id: str = "", expected_version: str = "", verify_content: bool = True
     ) -> "PitSnapshot":
         identity = pit_snapshot_from_root(
-            root,
-            snapshot_id=snapshot_id,
-            expected_version=expected_version,
-            verify_content=verify_content,
+            root, snapshot_id=snapshot_id, expected_version=expected_version, verify_content=verify_content
         )
         manifest_path = Path(str(identity["manifest_path"]))
         return cls(
@@ -130,21 +112,14 @@ class PitSnapshot:
             raise PITContractError(f"PIT dataset entry is invalid: {name}")
         return entry
 
-    def load_dataset(
-        self,
-        name: str,
-        *,
-        spec: PITDatasetSpec | Mapping[str, Any] | None = None,
-    ) -> pd.DataFrame:
+    def load_dataset(self, name: str, *, spec: PITDatasetSpec | Mapping[str, Any] | None = None) -> pd.DataFrame:
         entry = self.dataset_entry(name)
         path_text = self.dataset_paths.get(name)
         if not path_text:
             raise PITContractError(f"PIT snapshot has no resolved path for dataset: {name}")
         path = Path(path_text)
         frame = _read_dataset(
-            path,
-            fmt=str(entry.get("format") or path.suffix.lstrip(".") or "csv").strip().casefold(),
-            name=name,
+            path, fmt=str(entry.get("format") or path.suffix.lstrip(".") or "csv").strip().casefold(), name=name
         )
         expected_rows = entry.get("rows")
         if expected_rows is not None and int(expected_rows) != len(frame):
@@ -165,11 +140,7 @@ class PitSnapshot:
         path_text = self.dataset_paths.get(name)
         if not path_text:
             raise PITContractError(f"PIT snapshot has no resolved path for dataset: {name}")
-        frame = _read_dataset(
-            Path(path_text),
-            fmt=str(entry.get("format") or "csv").strip().casefold(),
-            name=name,
-        )
+        frame = _read_dataset(Path(path_text), fmt=str(entry.get("format") or "csv").strip().casefold(), name=name)
         value_columns = tuple(str(field).strip() for field in fields if str(field).strip())
         required = {"trade_date", "available_at", *value_columns}
         missing = sorted(required - set(frame.columns), key=str.casefold)
@@ -178,8 +149,12 @@ class PitSnapshot:
         if frame.empty:
             raise PITContractError(f"required PIT reference dataset is empty: {name}")
         out = frame.loc[:, ["trade_date", "available_at", *value_columns]].copy()
-        out["trade_date"] = pd.to_datetime(out["trade_date"], errors="coerce", utc=True).dt.tz_convert(None).dt.normalize()
-        out["available_at"] = pd.to_datetime(out["available_at"], errors="coerce", utc=True).dt.tz_convert(None).dt.normalize()
+        out["trade_date"] = (
+            pd.to_datetime(out["trade_date"], errors="coerce", utc=True).dt.tz_convert(None).dt.normalize()
+        )
+        out["available_at"] = (
+            pd.to_datetime(out["available_at"], errors="coerce", utc=True).dt.tz_convert(None).dt.normalize()
+        )
         if out[["trade_date", "available_at"]].isna().any().any():
             raise PITContractError(f"PIT reference dataset contains invalid dates: {name}")
         if out["available_at"].gt(out["trade_date"]).any():
@@ -208,30 +183,17 @@ class PitSnapshot:
             )
             if selected is None:
                 raise PITContractError(f"PIT reference dataset was not supplied: {spec.symbol}")
-            references[spec.symbol.strip().upper()] = self.load_reference_dataset(
-                str(selected),
-                fields=spec.fields,
-            )
+            references[spec.symbol.strip().upper()] = self.load_reference_dataset(str(selected), fields=spec.fields)
         # The strategy layer normalizes this mapping into its typed input
         # container. Keeping the data owner independent avoids a data ->
         # strategy import cycle and preserves the layer boundary contract.
         return {"auxiliary": auxiliary, "references": references}
 
-    def provider(
-        self,
-        name: str,
-        *,
-        spec: PITDatasetSpec | Mapping[str, Any] | None = None,
-    ) -> PITDataProvider:
+    def provider(self, name: str, *, spec: PITDatasetSpec | Mapping[str, Any] | None = None) -> PITDataProvider:
         entry = self.dataset_entry(name)
         frame = self.load_dataset(name, spec=spec)
         parsed = _resolved_spec(name, entry, spec, frame)
-        return PITDataProvider(
-            frame,
-            spec=parsed,
-            source=f"pit.{name}",
-            snapshot_identity=self.identity,
-        )
+        return PITDataProvider(frame, spec=parsed, source=f"pit.{name}", snapshot_identity=self.identity)
 
     def _provider(self, name: str, provider_type: type[PITDataProvider]) -> PITDataProvider:
         entry = self.dataset_entry(name)
@@ -259,17 +221,10 @@ class PitSnapshot:
 
 
 def load_pit_snapshot(
-    root: str | Path,
-    *,
-    snapshot_id: str = "",
-    expected_version: str = "",
-    verify_content: bool = True,
+    root: str | Path, *, snapshot_id: str = "", expected_version: str = "", verify_content: bool = True
 ) -> PitSnapshot:
     return PitSnapshot.open(
-        root,
-        snapshot_id=snapshot_id,
-        expected_version=expected_version,
-        verify_content=verify_content,
+        root, snapshot_id=snapshot_id, expected_version=expected_version, verify_content=verify_content
     )
 
 
@@ -294,8 +249,7 @@ def join_pit_frame(
     available_at_output_col: str = "",
 ) -> pd.DataFrame:
     return PITDataProvider(frame, spec=spec, source=source).join_panel(
-        panel,
-        available_at_output_col=available_at_output_col,
+        panel, available_at_output_col=available_at_output_col
     )
 
 

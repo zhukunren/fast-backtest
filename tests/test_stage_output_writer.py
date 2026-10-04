@@ -13,12 +13,12 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.reporting.artifact_outputs import write_run_result_outputs
 from backtest.artifacts import resolve_current_generation, write_run_result_artifacts
 from backtest.decisions import TargetWeightProgramArtifacts
-from core.exceptions import DataValidationError
-from backtest.reporting.stage_outputs import write_execution_outputs
 from backtest.pipeline_result import TradeSegmentsBuildResult
+from backtest.reporting.artifact_outputs import write_run_result_outputs
+from backtest.reporting.stage_outputs import write_execution_outputs
+from core.exceptions import DataValidationError
 from tests_support.run_result_factory import (
     assess_result,
     curve_result,
@@ -46,10 +46,10 @@ def test_stage_output_writer_persists_vectorized_stage_outputs(tmp_path: Path) -
     cfg = _make_cfg(tmp_path, engine="legacy")
     execution = vectorized_execution(
         equity_curve=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.02]}),
-        trading_frames={"df_1_1": pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "stock_code": ["AAA.SZ"]})},
-        processed_frames={
-            "df_1_1": pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "net_value": [1.01]})
+        trading_frames={
+            "df_1_1": pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "stock_code": ["AAA.SZ"]})
         },
+        processed_frames={"df_1_1": pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "net_value": [1.01]})},
         trade_segments_summary_df=pd.DataFrame({"实际交易段交易笔数": [1]}),
         risk_control_summary_df=pd.DataFrame({"portfolio": ["df_1_1"], "max_drawdown": [-0.1]}),
         risk_control_events_df=pd.DataFrame({"portfolio": ["df_1_1"], "duration_days": [1]}),
@@ -113,9 +113,7 @@ def test_stage_output_writer_persists_portfolio_daily_state_csv(tmp_path: Path, 
 @pytest.mark.parametrize("engine", ["broker", "slot_broker"])
 def test_stage_output_writer_persists_portfolio_rejections_csv(tmp_path: Path, engine: str) -> None:
     cfg = _make_cfg(tmp_path, engine=engine)
-    rejections_df = pd.DataFrame(
-        [{"order_id": "order_1", "status": "skipped", "reason": "limit_locked"}]
-    )
+    rejections_df = pd.DataFrame([{"order_id": "order_1", "status": "skipped", "reason": "limit_locked"}])
     execution = ledger_execution(
         equity_curve=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]}),
         orders_df=pd.DataFrame(),
@@ -248,8 +246,12 @@ def test_artifact_output_writer_persists_signal_and_topn_outputs(tmp_path: Path)
         ),
         topn_segments=TradeSegmentsBuildResult.from_frames(
             all_trade_dates_df=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "stock_code": ["AAA.SZ"]}),
-            report_df=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "stock_code": ["AAA.SZ"], "status": ["ok"]}),
-            topn_trade_segments_df=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "stock_code": ["AAA.SZ"]}),
+            report_df=pd.DataFrame(
+                {"trade_date": pd.to_datetime(["2024-01-02"]), "stock_code": ["AAA.SZ"], "status": ["ok"]}
+            ),
+            topn_trade_segments_df=pd.DataFrame(
+                {"trade_date": pd.to_datetime(["2024-01-02"]), "stock_code": ["AAA.SZ"]}
+            ),
             topn_trade_segments_summary_df=pd.DataFrame({"TopN后交易段交易笔数": [1]}),
         ),
     )
@@ -288,10 +290,7 @@ def test_fixed_rebalance_result_does_not_publish_stale_strategy_spec(tmp_path: P
     stale_spec.parent.mkdir(parents=True, exist_ok=True)
     stale_spec.write_text('{"stale": true}', encoding="utf-8")
 
-    sources = write_run_result_outputs(
-        cfg=cfg,
-        result=curve_result(engine_id="fixed_rebalance"),
-    )
+    sources = write_run_result_outputs(cfg=cfg, result=curve_result(engine_id="fixed_rebalance"))
 
     assert all(source.relative_path != "signal_data/strategy_spec.json" for source in sources)
 
@@ -322,25 +321,16 @@ def test_artifact_output_writer_prints_and_persists_market_state(tmp_path: Path,
     assert payload["states"]["trend"]
 
 
-def test_artifact_output_writer_uses_benchmark_market_state_when_available(
-    tmp_path: Path,
-    monkeypatch,
-) -> None:
+def test_artifact_output_writer_uses_benchmark_market_state_when_available(tmp_path: Path, monkeypatch) -> None:
     values = [1.0, 1.04, 1.08, 1.05, 1.0, 0.96]
     monkeypatch.setattr(
         "backtest.reporting.artifact_outputs.build_benchmark_curves_from_net_value_payload",
-        lambda payload, *, cfg=None: {
-            "benchmark_label": "demo benchmark",
-            "benchmark_net_value": values,
-        },
+        lambda payload, *, cfg=None: {"benchmark_label": "demo benchmark", "benchmark_net_value": values},
     )
     cfg = _make_cfg(tmp_path / "pipeline", engine="legacy")
     result = curve_result(
         equity_curve=pd.DataFrame(
-            {
-                "trade_date": pd.date_range("2024-01-02", periods=len(values), freq="D"),
-                "sum_net_value": values,
-            }
+            {"trade_date": pd.date_range("2024-01-02", periods=len(values), freq="D"), "sum_net_value": values}
         )
     )
 
@@ -355,18 +345,26 @@ def test_dynamic_result_publishes_targets_intents_and_actual_positions_separatel
     monkeypatch.setattr("backtest.reporting.artifact_outputs._write_market_state", lambda **kwargs: None)
     cfg = _make_cfg(tmp_path / "dynamic", engine="target_weight")
     targets = pd.DataFrame({"trade_date": ["2025-01-02"], "stock_code": ["AAA.SZ"], "target_weight": [0.8]})
-    intents = pd.DataFrame({"trade_date": ["2025-01-03"], "stock_code": ["AAA.SZ"], "qty": [800], "status": ["rejected"]})
+    intents = pd.DataFrame(
+        {"trade_date": ["2025-01-03"], "stock_code": ["AAA.SZ"], "qty": [800], "status": ["rejected"]}
+    )
     positions = pd.DataFrame({"stock_code": ["BBB.SZ"], "qty": [100], "market_value": [1000.0], "actual_weight": [0.1]})
     fills = pd.DataFrame(columns=["trade_date", "stock_code", "qty", "price"])
     curve = pd.DataFrame({"trade_date": ["2025-01-03"], "sum_net_value": [1.0]})
     execution = target_weight_execution(
-        targets_df=targets, intents_df=intents, positions_df=positions,
-        equity_curve=curve, fills_df=fills,
-        orders_df=intents, rejections_df=intents,
+        targets_df=targets,
+        intents_df=intents,
+        positions_df=positions,
+        equity_curve=curve,
+        fills_df=fills,
+        orders_df=intents,
+        rejections_df=intents,
         daily_state_df=pd.DataFrame({"trade_date": ["2025-01-03"], "equity": [10000.0]}),
     )
     program = TargetWeightProgramArtifacts(targets.copy(), {"max_gross_exposure": 0.8}, "dynamic-plan-hash")
-    result = curve_result(engine_id="target_weight", decision_artifacts=program, execution=execution, equity_curve=curve)
+    result = curve_result(
+        engine_id="target_weight", decision_artifacts=program, execution=execution, equity_curve=curve
+    )
 
     write_run_result_artifacts(cfg=cfg, result=result, defer_publish=False)
 
@@ -388,7 +386,12 @@ def test_dynamic_result_publishes_targets_intents_and_actual_positions_separatel
     assert program_payload["portfolio_policy"] == {"max_gross_exposure": 0.8}
     assert program_payload["targets_path"] == "net_value_unique_date/portfolio_targets.csv"
     ledger_paths = {path.name: path for path in snapshot.paths_for_catalog("execution_ledger")}
-    assert set(ledger_paths) == {"portfolio_daily_state.csv", "portfolio_fills.csv", "portfolio_orders.csv", "portfolio_rejections.csv"}
+    assert set(ledger_paths) == {
+        "portfolio_daily_state.csv",
+        "portfolio_fills.csv",
+        "portfolio_orders.csv",
+        "portfolio_rejections.csv",
+    }
     assert ledger_paths["portfolio_fills.csv"].read_text(encoding="utf-8").strip() == ""
     assert not snapshot.paths_for_catalog("execution_summary")
     assert not snapshot.paths_for_catalog("decision_artifacts")

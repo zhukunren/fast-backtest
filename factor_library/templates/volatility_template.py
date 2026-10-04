@@ -1,10 +1,10 @@
 """Volatility-based factor template - risk and volatility indicators."""
+
 from __future__ import annotations
 
 from factor_runtime import FactorDefinition, FactorEvaluationSpec
 from quant_runtime.features import FeatureGraph
 from quant_runtime.stores import BaseRef
-
 
 FACTOR_NAME = "volatility_template"
 FACTOR_PERIODS = 20
@@ -61,11 +61,7 @@ def build_factor():
         direction=-1,  # -1 = long low volatility (low volatility anomaly)
         universe_prefixes=UNIVERSE_PREFIXES,
         preprocessing=("winsorize", "zscore"),  # Remove outliers and standardize
-        evaluation=FactorEvaluationSpec(
-            horizons=(1, 5, 10, 20),
-            quantiles=5,
-            minimum_breadth=5,
-        ),
+        evaluation=FactorEvaluationSpec(horizons=(1, 5, 10, 20), quantiles=5, minimum_breadth=5),
         family="volatility",
         title="历史波动率因子",
         hypothesis="波动率较低的股票可能获得更高的风险调整收益（低波动异象）。",

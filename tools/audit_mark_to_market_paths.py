@@ -1,4 +1,5 @@
 """Audit active execution code for retired terminal-close branches."""
+
 from __future__ import annotations
 
 import argparse
@@ -6,15 +7,9 @@ import json
 from pathlib import Path
 from typing import Any
 
-
 ROOT = Path(__file__).resolve().parents[1]
 _ACTIVE_ROOTS = ("app", "backtest", "config", "core", "data", "strategies", "trading", "web")
-_LEGACY_TOKENS = (
-    "tradable_only",
-    "forced_window_close",
-    "force_sell_at_end",
-    "exit_is_forced",
-)
+_LEGACY_TOKENS = ("tradable_only", "forced_window_close", "force_sell_at_end", "exit_is_forced")
 _COMPATIBILITY_FILES = {
     "backtest/force_close.py",
     "config/models.py",
@@ -29,11 +24,7 @@ def _source_files(root: Path) -> list[Path]:
         base = root / name
         if not base.is_dir():
             continue
-        paths.extend(
-            path
-            for path in base.rglob("*.py")
-            if path.is_file() and "__pycache__" not in path.parts
-        )
+        paths.extend(path for path in base.rglob("*.py") if path.is_file() and "__pycache__" not in path.parts)
     return sorted(set(paths), key=lambda path: str(path.relative_to(root)).casefold())
 
 
@@ -62,7 +53,9 @@ def audit(root: Path = ROOT) -> dict[str, Any]:
     try:
         merge_source = merge_path.read_text(encoding="utf-8")
     except (OSError, UnicodeError) as exc:
-        violations.append({"path": "backtest/netvalue/merge.py", "line": 0, "token": "read_failed", "message": str(exc)})
+        violations.append(
+            {"path": "backtest/netvalue/merge.py", "line": 0, "token": "read_failed", "message": str(exc)}
+        )
     else:
         if "setattr(" in merge_source:
             violations.append({"path": "backtest/netvalue/merge.py", "line": 0, "token": "runtime_setattr"})
@@ -71,10 +64,14 @@ def audit(root: Path = ROOT) -> dict[str, Any]:
     try:
         selection_source = selection_path.read_text(encoding="utf-8")
     except (OSError, UnicodeError) as exc:
-        violations.append({"path": "backtest/panel_native/selection.py", "line": 0, "token": "read_failed", "message": str(exc)})
+        violations.append(
+            {"path": "backtest/panel_native/selection.py", "line": 0, "token": "read_failed", "message": str(exc)}
+        )
     else:
         if "np.argpartition" not in selection_source:
-            violations.append({"path": "backtest/panel_native/selection.py", "line": 0, "token": "missing_argpartition_topn"})
+            violations.append(
+                {"path": "backtest/panel_native/selection.py", "line": 0, "token": "missing_argpartition_topn"}
+            )
 
     return {
         "schema_version": 1,

@@ -16,18 +16,13 @@ from trading.market_rules import (
     infer_limit_pct,
     infer_limit_percent_series,
     limit_price,
-    round_price_to_tick,
     resolve_main_limit_percent,
+    round_price_to_tick,
 )
 
 
 def test_infer_limit_pct_with_stock_name() -> None:
-    up, down = infer_limit_pct(
-        "000725.SZ",
-        base_up_pct=0.098,
-        base_down_pct=0.098,
-        stock_name="ST京东方A",
-    )
+    up, down = infer_limit_pct("000725.SZ", base_up_pct=0.098, base_down_pct=0.098, stock_name="ST京东方A")
     assert np.isclose(up, LIMIT_UP_PCT_ST)
     assert np.isclose(down, LIMIT_UP_PCT_ST)
 
@@ -35,11 +30,7 @@ def test_infer_limit_pct_with_stock_name() -> None:
 def test_infer_limit_series_with_name_fallback() -> None:
     code_series = pd.Series(["000001.SZ", "000002.SZ"])
     name_series = pd.Series(["平安银行", "*ST测试"])
-    out = infer_limit_percent_series(
-        code_series,
-        base_main_pct=9.8,
-        name_series=name_series,
-    )
+    out = infer_limit_percent_series(code_series, base_main_pct=9.8, name_series=name_series)
     assert np.isclose(float(out.iloc[0]), 9.8)
     assert np.isclose(float(out.iloc[1]), LIMIT_UP_PERCENT_ST)
 

@@ -13,15 +13,14 @@ from pathlib import Path
 
 import pytest
 
+from core.local_artifact_paths import pytest_workspace_root
 from tests_support.pytest_contract_probes import (
     CONCURRENT_TEMP_PROBE,
     ENVIRONMENT_ISOLATION_PROBE,
     FAILED_CLOSE_PROBE,
     TEMP_PROBE,
 )
-from core.local_artifact_paths import pytest_workspace_root
 from tests_support.pytest_temp import ACTIVE_MARKER_SUFFIX, cleanup_stale_entries
-
 
 ROOT = Path(__file__).resolve().parents[1]
 PYTEST_INI = ROOT / "pytest.ini"
@@ -50,6 +49,7 @@ raise SystemExit(
 )
 """
 
+
 def _subprocess_env(**updates: str) -> dict[str, str]:
     env = os.environ.copy()
     env.update(updates)
@@ -60,13 +60,7 @@ def _subprocess_env(**updates: str) -> dict[str, str]:
 
 @pytest.fixture
 def repository_probe_file(request: pytest.FixtureRequest) -> Path:
-    probe_dir = (
-        ROOT
-        / "output"
-        / "tools"
-        / "wp02_contract"
-        / f"{os.getpid()}_{uuid.uuid4().hex}"
-    )
+    probe_dir = ROOT / "output" / "tools" / "wp02_contract" / f"{os.getpid()}_{uuid.uuid4().hex}"
     probe_dir.mkdir(parents=True)
     path = probe_dir / "test_probe.py"
 
@@ -99,18 +93,11 @@ def _run_collection(output_path: Path, *paths: str) -> tuple[str, ...]:
     return tuple(nodeids)
 
 
-def _run_temp_probe(
-    probe_file: Path,
-    output_path: Path,
-    *pytest_args: str,
-) -> dict[str, str]:
+def _run_temp_probe(probe_file: Path, output_path: Path, *pytest_args: str) -> dict[str, str]:
     completed = subprocess.run(
         [sys.executable, "-m", "pytest", "-q", *pytest_args, str(probe_file)],
         cwd=str(ROOT),
-        env=_subprocess_env(
-            PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
-            WP02_TEMP_PROBE_OUT=str(output_path),
-        ),
+        env=_subprocess_env(PYTEST_DISABLE_PLUGIN_AUTOLOAD="1", WP02_TEMP_PROBE_OUT=str(output_path)),
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -157,18 +144,13 @@ def _run_environment_probe(probe_file: Path, output_path: Path) -> dict[str, obj
 
 
 def _run_failed_close_probe(
-    probe_file: Path,
-    output_path: Path,
-    *,
-    ci: bool,
+    probe_file: Path, output_path: Path, *, ci: bool
 ) -> tuple[subprocess.CompletedProcess[str], dict[str, str]]:
     completed = subprocess.run(
         [sys.executable, "-m", "pytest", "-q", str(probe_file)],
         cwd=str(ROOT),
         env=_subprocess_env(
-            CI="true" if ci else "false",
-            PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
-            WP02_TEMP_PROBE_OUT=str(output_path),
+            CI="true" if ci else "false", PYTEST_DISABLE_PLUGIN_AUTOLOAD="1", WP02_TEMP_PROBE_OUT=str(output_path)
         ),
         capture_output=True,
         text=True,
@@ -177,9 +159,7 @@ def _run_failed_close_probe(
         timeout=120,
     )
     assert output_path.is_file(), (
-        "cleanup-failure probe did not reach its test body\n"
-        f"stdout:\n{completed.stdout}\n"
-        f"stderr:\n{completed.stderr}"
+        f"cleanup-failure probe did not reach its test body\nstdout:\n{completed.stdout}\nstderr:\n{completed.stderr}"
     )
     payload = json.loads(output_path.read_text(encoding="utf-8"))
     assert isinstance(payload, dict)
@@ -193,11 +173,7 @@ def _top_level_temp_names(prefix: str) -> tuple[str, ...]:
         return ()
     return tuple(
         sorted(
-            (
-                entry.name
-                for entry in DEFAULT_TEMP_ROOT.iterdir()
-                if entry.is_dir() and entry.name.startswith(prefix)
-            ),
+            (entry.name for entry in DEFAULT_TEMP_ROOT.iterdir() if entry.is_dir() and entry.name.startswith(prefix)),
             key=str.casefold,
         )
     )
@@ -211,9 +187,7 @@ def _top_level_marker_names() -> tuple[str, ...]:
             (
                 entry.name
                 for entry in DEFAULT_TEMP_ROOT.iterdir()
-                if entry.is_file()
-                and entry.name.startswith(".run_")
-                and entry.name.endswith(ACTIVE_MARKER_SUFFIX)
+                if entry.is_file() and entry.name.startswith(".run_") and entry.name.endswith(ACTIVE_MARKER_SUFFIX)
             ),
             key=str.casefold,
         )
@@ -225,8 +199,7 @@ def _active_marker_for(run_dir: Path) -> Path:
 
 
 def _release_and_collect_processes(
-    processes: list[subprocess.Popen[str]],
-    release_file: Path,
+    processes: list[subprocess.Popen[str]], release_file: Path
 ) -> list[tuple[int, str, str]]:
     release_error: OSError | None = None
     try:
@@ -266,32 +239,20 @@ def test_pytest_ini_defines_the_single_full_collection_scope() -> None:
 @pytest.mark.integration
 def test_default_collection_matches_explicit_full_collection(tmp_path: Path) -> None:
     default_nodeids = _run_collection(tmp_path / "default-nodeids.json")
-    explicit_nodeids = _run_collection(
-        tmp_path / "explicit-nodeids.json",
-        "tests",
-        "web/tests",
-    )
+    explicit_nodeids = _run_collection(tmp_path / "explicit-nodeids.json", "tests", "web/tests")
 
     assert default_nodeids == explicit_nodeids
 
 
 @pytest.mark.integration
-def test_explicit_basetemp_is_respected(
-    tmp_path: Path,
-    repository_probe_file: Path,
-) -> None:
+def test_explicit_basetemp_is_respected(tmp_path: Path, repository_probe_file: Path) -> None:
     probe_file = repository_probe_file
     probe_file.write_text(TEMP_PROBE, encoding="utf-8")
     explicit_basetemp = tmp_path / "caller-owned-basetemp"
     before_runs = set(_top_level_temp_names("run_"))
     before_markers = set(_top_level_marker_names())
 
-    payload = _run_temp_probe(
-        probe_file,
-        tmp_path / "explicit-result.json",
-        "--basetemp",
-        str(explicit_basetemp),
-    )
+    payload = _run_temp_probe(probe_file, tmp_path / "explicit-result.json", "--basetemp", str(explicit_basetemp))
 
     assert Path(payload["basetemp"]) == explicit_basetemp.resolve()
     Path(payload["tmp_path"]).relative_to(explicit_basetemp.resolve())
@@ -301,14 +262,10 @@ def test_explicit_basetemp_is_respected(
 
 @pytest.mark.integration
 def test_pytest_clears_inherited_product_environment_before_test_imports(
-    tmp_path: Path,
-    repository_probe_file: Path,
+    tmp_path: Path, repository_probe_file: Path
 ) -> None:
     repository_probe_file.write_text(ENVIRONMENT_ISOLATION_PROBE, encoding="utf-8")
-    payload = _run_environment_probe(
-        repository_probe_file,
-        tmp_path / "environment-isolation.json",
-    )
+    payload = _run_environment_probe(repository_probe_file, tmp_path / "environment-isolation.json")
 
     assert payload["portfolio_engine"] is None
     assert payload["web_admin_token"] is None
@@ -318,18 +275,12 @@ def test_pytest_clears_inherited_product_environment_before_test_imports(
 
 
 @pytest.mark.integration
-def test_consecutive_default_sessions_leave_no_orphan_temp_dirs(
-    tmp_path: Path,
-    repository_probe_file: Path,
-) -> None:
+def test_consecutive_default_sessions_leave_no_orphan_temp_dirs(tmp_path: Path, repository_probe_file: Path) -> None:
     probe_file = repository_probe_file
     probe_file.write_text(TEMP_PROBE, encoding="utf-8")
     before_tmp_paths = set(_top_level_temp_names("tmp_path_"))
 
-    payloads = [
-        _run_temp_probe(probe_file, tmp_path / f"default-result-{index}.json")
-        for index in range(2)
-    ]
+    payloads = [_run_temp_probe(probe_file, tmp_path / f"default-result-{index}.json") for index in range(2)]
 
     run_dirs = [Path(payload["basetemp"]) for payload in payloads]
     assert run_dirs[0] != run_dirs[1]
@@ -339,17 +290,13 @@ def test_consecutive_default_sessions_leave_no_orphan_temp_dirs(
         Path(payload["tmp_path"]).relative_to(run_dir)
         assert not run_dir.exists(), f"completed pytest run was not cleaned: {run_dir}"
 
-    added_tmp_paths = sorted(
-        set(_top_level_temp_names("tmp_path_")) - before_tmp_paths,
-        key=str.casefold,
-    )
+    added_tmp_paths = sorted(set(_top_level_temp_names("tmp_path_")) - before_tmp_paths, key=str.casefold)
     assert added_tmp_paths == []
 
 
 @pytest.mark.integration
 def test_concurrent_default_sessions_are_isolated_and_fully_cleaned(
-    tmp_path: Path,
-    repository_probe_file: Path,
+    tmp_path: Path, repository_probe_file: Path
 ) -> None:
     process_count = 4
     probe_file = repository_probe_file
@@ -382,18 +329,12 @@ def test_concurrent_default_sessions_are_isolated_and_fully_cleaned(
             )
         deadline = time.monotonic() + 30
         while not all(path.is_file() for path in ready_paths):
-            if time.monotonic() >= deadline or any(
-                process.poll() is not None for process in processes
-            ):
+            if time.monotonic() >= deadline or any(process.poll() is not None for process in processes):
                 break
             time.sleep(0.02)
 
         all_ready = all(path.is_file() for path in ready_paths)
-        active_payloads = (
-            [json.loads(path.read_text(encoding="utf-8")) for path in ready_paths]
-            if all_ready
-            else []
-        )
+        active_payloads = [json.loads(path.read_text(encoding="utf-8")) for path in ready_paths] if all_ready else []
         missing_while_active: list[str] = []
         for payload in active_payloads:
             run_dir = Path(payload["basetemp"])
@@ -411,10 +352,7 @@ def test_concurrent_default_sessions_are_isolated_and_fully_cleaned(
     assert missing_while_active == []
     assert all(returncode == 0 for returncode, _, _ in process_results), diagnostics
 
-    payloads = [
-        json.loads(output_path.read_text(encoding="utf-8"))
-        for output_path in output_paths
-    ]
+    payloads = [json.loads(output_path.read_text(encoding="utf-8")) for output_path in output_paths]
     run_dirs = [Path(payload["basetemp"]) for payload in payloads]
     assert len(set(run_dirs)) == process_count
     for payload, run_dir in zip(payloads, run_dirs, strict=True):
@@ -430,19 +368,14 @@ def test_concurrent_default_sessions_are_isolated_and_fully_cleaned(
 
 
 @pytest.mark.integration
-def test_teardown_delete_failure_warns_locally_and_fails_in_ci(
-    tmp_path: Path,
-    repository_probe_file: Path,
-) -> None:
+def test_teardown_delete_failure_warns_locally_and_fails_in_ci(tmp_path: Path, repository_probe_file: Path) -> None:
     probe_file = repository_probe_file
     probe_file.write_text(FAILED_CLOSE_PROBE, encoding="utf-8")
     leftover_paths: list[Path] = []
 
     try:
         local_completed, local_payload = _run_failed_close_probe(
-            probe_file,
-            tmp_path / "local-close-failure.json",
-            ci=False,
+            probe_file, tmp_path / "local-close-failure.json", ci=False
         )
         local_run = Path(local_payload["basetemp"])
         leftover_paths.extend((local_run, _active_marker_for(local_run)))
@@ -456,11 +389,7 @@ def test_teardown_delete_failure_warns_locally_and_fails_in_ci(
         assert all(not path.exists() for path in leftover_paths)
         leftover_paths.clear()
 
-        ci_completed, ci_payload = _run_failed_close_probe(
-            probe_file,
-            tmp_path / "ci-close-failure.json",
-            ci=True,
-        )
+        ci_completed, ci_payload = _run_failed_close_probe(probe_file, tmp_path / "ci-close-failure.json", ci=True)
         ci_run = Path(ci_payload["basetemp"])
         leftover_paths.extend((ci_run, _active_marker_for(ci_run)))
         ci_output = f"{ci_completed.stdout}\n{ci_completed.stderr}"

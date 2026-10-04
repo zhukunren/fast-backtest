@@ -1,20 +1,20 @@
 """Opening-gap rejection strategy for STAR Market and ChiNext."""
+
 from __future__ import annotations
-from strategies.api import build_shared_panel_feature_graph
 
 import numpy as np
 import pandas as pd
 
 from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
-from strategies.api import BaseStrategy
-from strategies.api import compute_feature_batch, compute_signal_batch
-from strategies.api import build_board_time_ok as _build_board_time_ok
-from strategies.api import build_index_time_ok
-from strategy_library.generated._codex_2021_now_panel_utils import (
-    prepare_panel,
-    restore_panel_order,
+from strategies.api import (
+    BaseStrategy,
+    build_index_time_ok,
+    build_shared_panel_feature_graph,
+    compute_feature_batch,
+    compute_signal_batch,
 )
-
+from strategies.api import build_board_time_ok as _build_board_time_ok
+from strategy_library.generated._codex_2021_now_panel_utils import prepare_panel, restore_panel_order
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -24,26 +24,8 @@ STRATEGY_META = {
         "finishing near the session high can mean-revert over several days when "
         "market-wide volume expansion or oversold turbulence confirms forced selling."
     ),
-    "required_fields": [
-        "trade_date",
-        "stock_code",
-        "open",
-        "high",
-        "low",
-        "close",
-        "volume",
-        "amount",
-    ],
-    "price_columns": [
-        "trade_date",
-        "stock_code",
-        "open",
-        "high",
-        "low",
-        "close",
-        "volume",
-        "amount",
-    ],
+    "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
+    "price_columns": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
     "universe_assumption": {
         "source": "config.backtest",
         "locked": True,
@@ -67,41 +49,13 @@ STRATEGY_META = {
     "use_market_features": True,
     "market_rank_specs": [],
     "market_aggregate_specs": [
-        {
-            "source_col": "mf_volume_ratio",
-            "output_col": "market_median_volume_ratio",
-            "agg": "median",
-        },
-        {
-            "source_col": "mf_ret_20",
-            "output_col": "market_median_ret_20",
-            "agg": "median",
-        },
-        {
-            "source_col": "mf_ret_1",
-            "output_col": "market_ret_1_std",
-            "agg": "std",
-        },
-        {
-            "source_col": "mf_is_limit_like",
-            "output_col": "market_limit_ratio",
-            "agg": "mean",
-        },
-        {
-            "source_col": "mf_gap",
-            "output_col": "market_median_gap",
-            "agg": "median",
-        },
-        {
-            "source_col": "mf_close_pos",
-            "output_col": "market_median_close_pos",
-            "agg": "median",
-        },
-        {
-            "source_col": "mf_ret_5",
-            "output_col": "market_median_ret_5",
-            "agg": "median",
-        },
+        {"source_col": "mf_volume_ratio", "output_col": "market_median_volume_ratio", "agg": "median"},
+        {"source_col": "mf_ret_20", "output_col": "market_median_ret_20", "agg": "median"},
+        {"source_col": "mf_ret_1", "output_col": "market_ret_1_std", "agg": "std"},
+        {"source_col": "mf_is_limit_like", "output_col": "market_limit_ratio", "agg": "mean"},
+        {"source_col": "mf_gap", "output_col": "market_median_gap", "agg": "median"},
+        {"source_col": "mf_close_pos", "output_col": "market_median_close_pos", "agg": "median"},
+        {"source_col": "mf_ret_5", "output_col": "market_median_ret_5", "agg": "median"},
     ],
     "market_feature_passthrough_cols": [],
     "use_index_timing": False,
@@ -176,11 +130,15 @@ def _compute_panel_formula_features(panel: pd.DataFrame) -> pd.DataFrame:
     )
     out["volume_ratio"] = _safe_ratio(volume, out["volume_base_20"])
     out["candidate_priority"] = (
-        1.50 * out["intraday_ret"].clip(lower=-0.05, upper=0.20).fillna(0.0)
-        - 0.80 * out["gap_pct"].clip(lower=-0.12, upper=0.05).fillna(0.0)
-        + 0.40 * out["close_pos"].clip(lower=0.0, upper=1.0).fillna(0.0)
-        + 0.20 * out["ret_20"].clip(lower=-0.30, upper=0.80).fillna(0.0)
-    ).replace([np.inf, -np.inf], np.nan).fillna(-1.0e9)
+        (
+            1.50 * out["intraday_ret"].clip(lower=-0.05, upper=0.20).fillna(0.0)
+            - 0.80 * out["gap_pct"].clip(lower=-0.12, upper=0.05).fillna(0.0)
+            + 0.40 * out["close_pos"].clip(lower=0.0, upper=1.0).fillna(0.0)
+            + 0.20 * out["ret_20"].clip(lower=-0.30, upper=0.80).fillna(0.0)
+        )
+        .replace([np.inf, -np.inf], np.nan)
+        .fillna(-1.0e9)
+    )
     out["mf_volume_ratio"] = out["volume_ratio"]
     out["mf_ret_20"] = out["ret_20"]
     out["mf_ret_1"] = out["ret_1"]
@@ -192,10 +150,7 @@ def _compute_panel_formula_features(panel: pd.DataFrame) -> pd.DataFrame:
 
 
 def _market_series(out: pd.DataFrame, name: str) -> pd.Series:
-    return pd.to_numeric(
-        out.get(name, pd.Series(np.nan, index=out.index)),
-        errors="coerce",
-    )
+    return pd.to_numeric(out.get(name, pd.Series(np.nan, index=out.index)), errors="coerce")
 
 
 def build_opening_gap_regime_signal(out: pd.DataFrame) -> pd.Series:
@@ -211,17 +166,12 @@ def build_opening_gap_regime_signal(out: pd.DataFrame) -> pd.Series:
     ret20_ma20_prior = median_ret_20.shift(1).rolling(20, min_periods=20).mean()
     volatility_ma5_prior = ret_1_std.shift(1).rolling(5, min_periods=5).mean()
     ret20_ma3_prior = median_ret_20.shift(1).rolling(3, min_periods=3).mean()
-    close_pos_ma10_prior = (
-        median_close_pos.shift(1).rolling(10, min_periods=10).mean()
-    )
+    close_pos_ma10_prior = median_close_pos.shift(1).rolling(10, min_periods=10).mean()
     gap_ma20_prior = median_gap.shift(1).rolling(20, min_periods=20).mean()
 
     active_volume = median_volume > 1.374124
 
-    limit_cycle = (
-        (median_volume <= 1.374124)
-        & (limit_ma20_prior > 0.037792)
-    )
+    limit_cycle = (median_volume <= 1.374124) & (limit_ma20_prior > 0.037792)
 
     turbulent_base = (
         (median_volume <= 1.374124)
@@ -235,14 +185,8 @@ def build_opening_gap_regime_signal(out: pd.DataFrame) -> pd.Series:
         | (
             (ret20_ma3_prior > -0.117013)
             & (
-                (
-                    (close_pos_ma10_prior <= 0.520454)
-                    & (gap_ma20_prior > 0.000017)
-                )
-                | (
-                    (close_pos_ma10_prior > 0.520454)
-                    & (median_ret_5 <= 0.018448)
-                )
+                ((close_pos_ma10_prior <= 0.520454) & (gap_ma20_prior > 0.000017))
+                | ((close_pos_ma10_prior > 0.520454) & (median_ret_5 <= 0.018448))
             )
         )
     )
@@ -250,9 +194,7 @@ def build_opening_gap_regime_signal(out: pd.DataFrame) -> pd.Series:
     return (active_volume | limit_cycle | turbulent_reversal).fillna(False)
 
 
-def _compute_panel_signals(
-    df: pd.DataFrame,
-) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     required = {
         "amount_base_20",
         "candidate_priority",
@@ -309,17 +251,13 @@ def build_board_timing_signal(board_df: pd.DataFrame) -> pd.Series:
 
 def build_time_ok(stock_code: str) -> pd.DataFrame:
     return build_index_time_ok(
-        strategy_meta=STRATEGY_META,
-        build_index_timing_signal=build_index_timing_signal,
-        stock_code=stock_code,
+        strategy_meta=STRATEGY_META, build_index_timing_signal=build_index_timing_signal, stock_code=stock_code
     )
 
 
 def build_board_time_ok(board_code: str) -> pd.DataFrame:
     return _build_board_time_ok(
-        strategy_meta=STRATEGY_META,
-        build_board_timing_signal=build_board_timing_signal,
-        board_code=board_code,
+        strategy_meta=STRATEGY_META, build_board_timing_signal=build_board_timing_signal, board_code=board_code
     )
 
 
@@ -329,30 +267,43 @@ class Strategy(BaseStrategy):
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
     STRATEGY_LIMITS = STRATEGY_LIMITS
+
     def compute_features(self, panel: PanelView) -> FeatureBatch:
-        return compute_feature_batch(
-            panel,
-            compute_opening_gap_features,
-            strategy_meta=self.STRATEGY_META,
-        )
+        return compute_feature_batch(panel, compute_opening_gap_features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_panel_signals)
+
     build_time_ok = staticmethod(build_time_ok)
     build_board_time_ok = staticmethod(build_board_time_ok)
 
 
-__all__ = [
-    "Strategy",
-    "build_opening_gap_regime_signal",
-    "compute_opening_gap_features",
-]
+__all__ = ["Strategy", "build_opening_gap_regime_signal", "compute_opening_gap_features"]
 
 
 FEATURE_GRAPH = build_shared_panel_feature_graph(
     Strategy,
     graph_id="strategy_library.generated.codex_2021_now_opening_gap_rejection_3x2",
     input_names=("open", "high", "low", "close", "volume", "amount"),
-    output_names=("ret_1", "ret_5", "ret_20", "gap_pct", "intraday_ret", "close_pos", "lower_shadow_pct", "volume_base_20", "amount_base_20", "volume_ratio", "candidate_priority", "mf_volume_ratio", "mf_ret_20", "mf_ret_1", "mf_is_limit_like", "mf_gap", "mf_close_pos", "mf_ret_5"),
+    output_names=(
+        "ret_1",
+        "ret_5",
+        "ret_20",
+        "gap_pct",
+        "intraday_ret",
+        "close_pos",
+        "lower_shadow_pct",
+        "volume_base_20",
+        "amount_base_20",
+        "volume_ratio",
+        "candidate_priority",
+        "mf_volume_ratio",
+        "mf_ret_20",
+        "mf_ret_1",
+        "mf_is_limit_like",
+        "mf_gap",
+        "mf_close_pos",
+        "mf_ret_5",
+    ),
 )
 Strategy.FEATURE_GRAPH = FEATURE_GRAPH

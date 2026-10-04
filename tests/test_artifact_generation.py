@@ -2,23 +2,23 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
 from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
 from types import SimpleNamespace
-import threading
 
 import pytest
 
 from backtest.artifacts import (
     ARTIFACT_CATALOG,
     GENERATION_PROTOCOL_VERSION,
-    ArtifactPathRule,
     ArtifactGenerationError,
+    ArtifactPathRule,
     ArtifactSource,
     ArtifactSpec,
     activate_generation,
-    current_pointer_path,
     build_artifact_catalog,
+    current_pointer_path,
     has_pending_generation,
     list_ready_generations,
     publish_artifact_generation,
@@ -32,30 +32,19 @@ from backtest.artifacts.protocols import (
     GENERATION_RULE_IMMUTABLE_COPY,
     MEDIA_TYPE_CSV,
     MEDIA_TYPE_JSON,
-    MEDIA_TYPE_JSONL,
     MEDIA_TYPE_JSON_JSONL,
+    MEDIA_TYPE_JSONL,
     MEDIA_TYPE_TEXT,
 )
-
 
 pytestmark = pytest.mark.unit
 
 
-def _source(
-    tmp_path: Path,
-    relative_path: str,
-    content: str,
-    *,
-    catalog_key: str,
-) -> ArtifactSource:
+def _source(tmp_path: Path, relative_path: str, content: str, *, catalog_key: str) -> ArtifactSource:
     source = tmp_path / "sources" / Path(*Path(relative_path).parts)
     source.parent.mkdir(parents=True, exist_ok=True)
     source.write_text(content, encoding="utf-8")
-    return ArtifactSource(
-        path=source,
-        relative_path=relative_path,
-        catalog_key=catalog_key,
-    )
+    return ArtifactSource(path=source, relative_path=relative_path, catalog_key=catalog_key)
 
 
 def _rewrite_generation_manifest(snapshot, mutate) -> None:
@@ -63,16 +52,10 @@ def _rewrite_generation_manifest(snapshot, mutate) -> None:
     ready_path = snapshot.generation_dir / "READY.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     mutate(manifest)
-    manifest_path.write_text(
-        json.dumps(manifest, ensure_ascii=True, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=True, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     ready = json.loads(ready_path.read_text(encoding="utf-8"))
     ready["manifest_sha256"] = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
-    ready_path.write_text(
-        json.dumps(ready, ensure_ascii=True, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
+    ready_path.write_text(json.dumps(ready, ensure_ascii=True, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
 def test_artifact_catalog_declares_owner_version_writer_reader_and_generation_rule() -> None:
@@ -85,7 +68,13 @@ def test_artifact_catalog_declares_owner_version_writer_reader_and_generation_ru
         assert entry.reader
         assert entry.generation_rule in {GENERATION_RULE_IMMUTABLE_COPY, GENERATION_RULE_EXTERNAL_APPEND_ONLY}
         assert entry.catalog_key == key
-        assert entry.media_type in {MEDIA_TYPE_CSV, MEDIA_TYPE_JSON, MEDIA_TYPE_JSONL, MEDIA_TYPE_JSON_JSONL, MEDIA_TYPE_TEXT}
+        assert entry.media_type in {
+            MEDIA_TYPE_CSV,
+            MEDIA_TYPE_JSON,
+            MEDIA_TYPE_JSONL,
+            MEDIA_TYPE_JSON_JSONL,
+            MEDIA_TYPE_TEXT,
+        }
         assert entry.cardinality in {"one", "optional_one", "many"}
         assert entry.path_rule.patterns
     assert ARTIFACT_CATALOG["run_events"].generation_rule == GENERATION_RULE_EXTERNAL_APPEND_ONLY
@@ -121,10 +110,7 @@ def test_artifact_registry_and_specs_are_frozen_and_self_validating() -> None:
     ],
 )
 def test_artifact_path_rule_rejects_malformed_contracts(
-    kind: str,
-    patterns: tuple[str, ...],
-    excluded_suffixes: tuple[str, ...],
-    message: str,
+    kind: str, patterns: tuple[str, ...], excluded_suffixes: tuple[str, ...], message: str
 ) -> None:
     with pytest.raises(ValueError, match=message):
         ArtifactPathRule(kind, patterns, excluded_suffixes)  # type: ignore[arg-type]
@@ -143,10 +129,7 @@ def test_artifact_path_rule_rejects_malformed_contracts(
         ({"path_rule": None}, "no valid path rule"),
     ],
 )
-def test_artifact_spec_rejects_invalid_contract_fields(
-    changes: dict[str, object],
-    message: str,
-) -> None:
+def test_artifact_spec_rejects_invalid_contract_fields(changes: dict[str, object], message: str) -> None:
     with pytest.raises(ValueError, match=message):
         replace(ARTIFACT_CATALOG["market_state"], **changes)
 
@@ -196,10 +179,7 @@ def test_artifact_spec_rejects_invalid_fields() -> None:
 def test_generation_is_invisible_until_ready_manifest_and_current_pointer_publish(tmp_path: Path) -> None:
     output_root = tmp_path / "output"
     source = _source(
-        tmp_path,
-        "signal_data/merged_signals.csv",
-        "stock_code\n300001.SZ\n",
-        catalog_key="decision_artifacts",
+        tmp_path, "signal_data/merged_signals.csv", "stock_code\n300001.SZ\n", catalog_key="decision_artifacts"
     )
 
     staging_dir = stage_artifact_generation(output_root, "run-a", [source])
@@ -215,16 +195,7 @@ def test_generation_is_invisible_until_ready_manifest_and_current_pointer_publis
         "stock_code\n300001.SZ\n"
     )
     assert [
-        {
-            key: item[key]
-            for key in (
-                "relative_path",
-                "catalog_key",
-                "owner",
-                "schema_version",
-                "required",
-            )
-        }
+        {key: item[key] for key in ("relative_path", "catalog_key", "owner", "schema_version", "required")}
         for item in snapshot.manifest["artifacts"]
     ] == [
         {
@@ -240,36 +211,23 @@ def test_generation_is_invisible_until_ready_manifest_and_current_pointer_publis
 
 def test_generation_manifest_is_independent_of_source_enumeration_order(tmp_path: Path) -> None:
     sources = [
-        _source(
-            tmp_path,
-            "signal_data/merged_signals.csv",
-            "z",
-            catalog_key="decision_artifacts",
-        ),
+        _source(tmp_path, "signal_data/merged_signals.csv", "z", catalog_key="decision_artifacts"),
         _source(tmp_path, "market_state.json", "{}", catalog_key="market_state"),
-        _source(
-            tmp_path,
-            "signal_data/all_trade_dates.csv",
-            "a",
-            catalog_key="decision_artifacts",
-        ),
+        _source(tmp_path, "signal_data/all_trade_dates.csv", "a", catalog_key="decision_artifacts"),
     ]
     snapshots = []
-    for generation_id, ordered_sources in (
-        ("run-forward", sources),
-        ("run-reverse", list(reversed(sources))),
-    ):
+    for generation_id, ordered_sources in (("run-forward", sources), ("run-reverse", list(reversed(sources)))):
         output_root = tmp_path / generation_id
         stage_artifact_generation(output_root, generation_id, ordered_sources)
         snapshots.append(publish_artifact_generation(output_root, generation_id))
 
     first_paths = [item["relative_path"] for item in snapshots[0].manifest["artifacts"]]
     second_paths = [item["relative_path"] for item in snapshots[1].manifest["artifacts"]]
-    assert first_paths == second_paths == [
-        "market_state.json",
-        "signal_data/all_trade_dates.csv",
-        "signal_data/merged_signals.csv",
-    ]
+    assert (
+        first_paths
+        == second_paths
+        == ["market_state.json", "signal_data/all_trade_dates.csv", "signal_data/merged_signals.csv"]
+    )
     assert snapshots[0].manifest["summary"] == snapshots[1].manifest["summary"]
     assert snapshots[0].manifest["artifacts"] == snapshots[1].manifest["artifacts"]
 
@@ -284,25 +242,16 @@ def test_generation_manifest_is_independent_of_source_enumeration_order(tmp_path
     ],
 )
 def test_generation_reader_rejects_artifact_contract_and_integrity_corruption(
-    tmp_path: Path,
-    field: str,
-    value: object,
-    message: str,
+    tmp_path: Path, field: str, value: object, message: str
 ) -> None:
     output_root = tmp_path / field
     source = _source(
-        tmp_path,
-        "signal_data/merged_signals.csv",
-        "trade_date,stock_code\n",
-        catalog_key="decision_artifacts",
+        tmp_path, "signal_data/merged_signals.csv", "trade_date,stock_code\n", catalog_key="decision_artifacts"
     )
     stage_artifact_generation(output_root, "run-a", [source])
     snapshot = publish_artifact_generation(output_root, "run-a")
 
-    _rewrite_generation_manifest(
-        snapshot,
-        lambda manifest: manifest["artifacts"][0].__setitem__(field, value),
-    )
+    _rewrite_generation_manifest(snapshot, lambda manifest: manifest["artifacts"][0].__setitem__(field, value))
 
     with pytest.raises(ArtifactGenerationError, match=message):
         resolve_generation(output_root, "run-a")
@@ -311,10 +260,7 @@ def test_generation_reader_rejects_artifact_contract_and_integrity_corruption(
 def test_generation_reader_rejects_duplicate_manifest_paths(tmp_path: Path) -> None:
     output_root = tmp_path / "output"
     source = _source(
-        tmp_path,
-        "signal_data/merged_signals.csv",
-        "trade_date,stock_code\n",
-        catalog_key="decision_artifacts",
+        tmp_path, "signal_data/merged_signals.csv", "trade_date,stock_code\n", catalog_key="decision_artifacts"
     )
     stage_artifact_generation(output_root, "run-a", [source])
     snapshot = publish_artifact_generation(output_root, "run-a")
@@ -337,10 +283,7 @@ def test_generation_reader_rejects_duplicate_manifest_paths(tmp_path: Path) -> N
     ],
 )
 def test_generation_reader_classifies_ready_marker_corruption(
-    tmp_path: Path,
-    field: str,
-    value: object,
-    message: str,
+    tmp_path: Path, field: str, value: object, message: str
 ) -> None:
     output_root = tmp_path / field
     source = _source(tmp_path, "market_state.json", "{}", catalog_key="market_state")
@@ -357,21 +300,11 @@ def test_generation_reader_classifies_ready_marker_corruption(
 
 def test_generation_hash_failure_does_not_replace_current_and_cleans_staging(tmp_path: Path) -> None:
     output_root = tmp_path / "output"
-    first = _source(
-        tmp_path,
-        "signal_data/merged_signals.csv",
-        "first",
-        catalog_key="decision_artifacts",
-    )
+    first = _source(tmp_path, "signal_data/merged_signals.csv", "first", catalog_key="decision_artifacts")
     stage_artifact_generation(output_root, "run-a", [first])
     publish_artifact_generation(output_root, "run-a")
 
-    second = _source(
-        tmp_path,
-        "signal_data/merged_signals.csv",
-        "second",
-        catalog_key="decision_artifacts",
-    )
+    second = _source(tmp_path, "signal_data/merged_signals.csv", "second", catalog_key="decision_artifacts")
     staging_dir = stage_artifact_generation(output_root, "run-b", [second])
     (staging_dir / "signal_data" / "merged_signals.csv").write_text("tampered", encoding="utf-8")
 
@@ -400,12 +333,7 @@ def test_generation_reader_rejects_unsupported_current_pointer_version(tmp_path:
 def test_ready_generation_can_be_reactivated_for_atomic_rollback(tmp_path: Path) -> None:
     output_root = tmp_path / "output"
     for generation_id, content in (("run-a", "first"), ("run-b", "second")):
-        source = _source(
-            tmp_path,
-            "signal_data/merged_signals.csv",
-            content,
-            catalog_key="decision_artifacts",
-        )
+        source = _source(tmp_path, "signal_data/merged_signals.csv", content, catalog_key="decision_artifacts")
         stage_artifact_generation(output_root, generation_id, [source])
         publish_artifact_generation(output_root, generation_id)
 
@@ -413,9 +341,12 @@ def test_ready_generation_can_be_reactivated_for_atomic_rollback(tmp_path: Path)
     rollback = activate_generation(output_root, "run-a")
 
     assert rollback.generation_id == "run-a"
-    assert resolve_current_generation(output_root).artifact_path(
-        "signal_data/merged_signals.csv"
-    ).read_text(encoding="utf-8") == "first"
+    assert (
+        resolve_current_generation(output_root)
+        .artifact_path("signal_data/merged_signals.csv")
+        .read_text(encoding="utf-8")
+        == "first"
+    )
     assert list_ready_generations(output_root) == ("run-a", "run-b")
 
 
@@ -423,11 +354,7 @@ def test_generation_rejects_path_traversal(tmp_path: Path) -> None:
     output_root = tmp_path / "output"
     source_path = tmp_path / "source.csv"
     source_path.write_text("value", encoding="utf-8")
-    source = ArtifactSource(
-        path=source_path,
-        relative_path="../outside.csv",
-        catalog_key="decision_artifacts",
-    )
+    source = ArtifactSource(path=source_path, relative_path="../outside.csv", catalog_key="decision_artifacts")
 
     with pytest.raises(ArtifactGenerationError, match="relative path"):
         stage_artifact_generation(output_root, "run-a", [source])
@@ -436,11 +363,7 @@ def test_generation_rejects_path_traversal(tmp_path: Path) -> None:
 def test_generation_rejects_catalog_key_path_mismatch(tmp_path: Path) -> None:
     source_path = tmp_path / "source.json"
     source_path.write_text("{}", encoding="utf-8")
-    source = ArtifactSource(
-        path=source_path,
-        relative_path="market_state.json",
-        catalog_key="run_metadata",
-    )
+    source = ArtifactSource(path=source_path, relative_path="market_state.json", catalog_key="run_metadata")
 
     with pytest.raises(ArtifactGenerationError, match="not allowed"):
         stage_artifact_generation(tmp_path / "output", "run-a", (source,))
@@ -452,11 +375,7 @@ def test_generation_rejects_catalog_cardinality_overflow(tmp_path: Path) -> None
         source_path = tmp_path / f"{run_id}.json"
         source_path.write_text("{}", encoding="utf-8")
         sources.append(
-            ArtifactSource(
-                path=source_path,
-                relative_path=f"run_meta/{run_id}.json",
-                catalog_key="run_metadata",
-            )
+            ArtifactSource(path=source_path, relative_path=f"run_meta/{run_id}.json", catalog_key="run_metadata")
         )
 
     with pytest.raises(ArtifactGenerationError, match="cardinality exceeded"):
@@ -465,9 +384,7 @@ def test_generation_rejects_catalog_cardinality_overflow(tmp_path: Path) -> None
 
 @pytest.mark.parametrize("defer_publish", [False, True])
 def test_runtime_facade_publishes_direct_runs_and_defers_session_runs(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    defer_publish: bool,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, defer_publish: bool
 ) -> None:
     output_root = tmp_path / "output"
     paths = SimpleNamespace(
@@ -489,22 +406,13 @@ def test_runtime_facade_publishes_direct_runs_and_defers_session_runs(
         calls.append((cfg, result))
         return (
             ArtifactSource(
-                path=artifact_path,
-                relative_path="signal_data/merged_signals.csv",
-                catalog_key="decision_artifacts",
+                path=artifact_path, relative_path="signal_data/merged_signals.csv", catalog_key="decision_artifacts"
             ),
         )
 
-    monkeypatch.setattr(
-        "backtest.reporting.artifact_outputs.write_run_result_outputs",
-        _write_outputs,
-    )
+    monkeypatch.setattr("backtest.reporting.artifact_outputs.write_run_result_outputs", _write_outputs)
 
-    snapshot = write_run_result_artifacts(
-        cfg=cfg,
-        result=result,
-        defer_publish=defer_publish,
-    )
+    snapshot = write_run_result_artifacts(cfg=cfg, result=result, defer_publish=defer_publish)
 
     assert calls == [(cfg, result)]
     assert has_pending_generation(output_root, "run-a") is defer_publish
@@ -513,8 +421,7 @@ def test_runtime_facade_publishes_direct_runs_and_defers_session_runs(
 
 
 def test_runtime_facade_serializes_shared_output_projection_per_generation(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     output_root = tmp_path / "output"
     paths = SimpleNamespace(
@@ -543,23 +450,16 @@ def test_runtime_facade_serializes_shared_output_projection_per_generation(
             second_writer_started.set()
         return (
             ArtifactSource(
-                path=artifact_path,
-                relative_path="signal_data/merged_signals.csv",
-                catalog_key="decision_artifacts",
+                path=artifact_path, relative_path="signal_data/merged_signals.csv", catalog_key="decision_artifacts"
             ),
         )
 
-    monkeypatch.setattr(
-        "backtest.reporting.artifact_outputs.write_run_result_outputs",
-        _write_outputs,
-    )
+    monkeypatch.setattr("backtest.reporting.artifact_outputs.write_run_result_outputs", _write_outputs)
 
     def _run(run_id: str) -> None:
         try:
             write_run_result_artifacts(
-                cfg=cfg,
-                result=SimpleNamespace(identity=SimpleNamespace(run_id=run_id)),
-                defer_publish=False,
+                cfg=cfg, result=SimpleNamespace(identity=SimpleNamespace(run_id=run_id)), defer_publish=False
             )
         except Exception as exc:  # pragma: no cover - reported by assertion below
             failures.append(exc)
@@ -577,9 +477,15 @@ def test_runtime_facade_serializes_shared_output_projection_per_generation(
     assert not first.is_alive()
     assert not second.is_alive()
     assert not failures
-    assert resolve_generation(output_root, "run-a").artifact_path(
-        "signal_data/merged_signals.csv"
-    ).read_text(encoding="utf-8") == "run-a"
-    assert resolve_generation(output_root, "run-b").artifact_path(
-        "signal_data/merged_signals.csv"
-    ).read_text(encoding="utf-8") == "run-b"
+    assert (
+        resolve_generation(output_root, "run-a")
+        .artifact_path("signal_data/merged_signals.csv")
+        .read_text(encoding="utf-8")
+        == "run-a"
+    )
+    assert (
+        resolve_generation(output_root, "run-b")
+        .artifact_path("signal_data/merged_signals.csv")
+        .read_text(encoding="utf-8")
+        == "run-b"
+    )

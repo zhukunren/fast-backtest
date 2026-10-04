@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from core.exceptions import DataValidationError
 
-
 MARK_TO_MARKET_MODE = "mark_to_market"
 VALID_FORCE_CLOSE_MODES = (MARK_TO_MARKET_MODE,)
 

@@ -252,12 +252,12 @@ function buildCurrentHoldingDisplayRows(
   dateKey: string,
 ): TableRow[] {
   if (view === 'stock') {
-    return rows.map(row => buildStockHoldingDisplayRow(row as StockAggregatedHoldingRow, mode === 'simple'))
+    return rows.map((row) => buildStockHoldingDisplayRow(row as StockAggregatedHoldingRow, mode === 'simple'))
   }
   if (view === 'slot') {
-    return rows.map(row => buildSlotHoldingDisplayRow(row as SlotAggregatedHoldingRow))
+    return rows.map((row) => buildSlotHoldingDisplayRow(row as SlotAggregatedHoldingRow))
   }
-  return rows.map(row => buildDetailHoldingDisplayRow(row as DailyHoldingRow, dateKey))
+  return rows.map((row) => buildDetailHoldingDisplayRow(row as DailyHoldingRow, dateKey))
 }
 
 function csvEscapeCell(value: unknown): string {
@@ -274,7 +274,7 @@ const HTML_ESCAPE_MAP: Record<string, string> = {
 }
 
 function htmlEscapeCell(value: unknown): string {
-  return String(value ?? '').replace(/[&<>"']/g, char => HTML_ESCAPE_MAP[char] || char)
+  return String(value ?? '').replace(/[&<>"']/g, (char) => HTML_ESCAPE_MAP[char] || char)
 }
 
 function downloadTextFile(filename: string, content: string, mimeType: string) {
@@ -298,7 +298,7 @@ function buildTableCsv(rows: ReadonlyArray<Record<string, unknown>>, columnKeys?
   const columns = columnKeys?.length ? columnKeys : Object.keys(rows[0])
   return `\uFEFF${[
     columns.map(csvEscapeCell).join(','),
-    ...rows.map(row => columns.map(column => csvEscapeCell(row[column])).join(',')),
+    ...rows.map((row) => columns.map((column) => csvEscapeCell(row[column])).join(',')),
   ].join('\r\n')}`
 }
 
@@ -324,10 +324,10 @@ function buildHoldingsExcelHtml(rows: Array<Record<string, string | number | nul
       <body>
         <table>
           <thead>
-            <tr>${columns.map(column => `<th>${htmlEscapeCell(column)}</th>`).join('')}</tr>
+            <tr>${columns.map((column) => `<th>${htmlEscapeCell(column)}</th>`).join('')}</tr>
           </thead>
           <tbody>
-            ${rows.map(row => `<tr>${columns.map(column => `<td>${htmlEscapeCell(row[column])}</td>`).join('')}</tr>`).join('')}
+            ${rows.map((row) => `<tr>${columns.map((column) => `<td>${htmlEscapeCell(row[column])}</td>`).join('')}</tr>`).join('')}
           </tbody>
         </table>
       </body>
@@ -385,26 +385,31 @@ export function useStrategyHoldings(options: {
     }, 150)
   })
 
-  const effectiveHoldings = computed<DailyHoldingsPayload | null>(() => (
-    buildEffectiveDailyHoldings(holdings.value, cacheActualEndDate.value)
-  ))
+  const effectiveHoldings = computed<DailyHoldingsPayload | null>(() =>
+    buildEffectiveDailyHoldings(holdings.value, cacheActualEndDate.value),
+  )
 
-  const isDynamicTargetWeight = computed(() => (
-    String(effectiveHoldings.value?.portfolio_mode || '').trim().toLowerCase() === 'target_weight'
-  ))
+  const isDynamicTargetWeight = computed(
+    () =>
+      String(effectiveHoldings.value?.portfolio_mode || '')
+        .trim()
+        .toLowerCase() === 'target_weight',
+  )
 
   const holdingsDates = computed(() => effectiveHoldings.value?.dates ?? [])
 
-  const latestHoldingDate = computed(() => holdingsDates.value.reduce((latest, date) => {
-    if (!latest) return date
-    return normalizeDateKey(date) > normalizeDateKey(latest) ? date : latest
-  }, ''))
+  const latestHoldingDate = computed(() =>
+    holdingsDates.value.reduce((latest, date) => {
+      if (!latest) return date
+      return normalizeDateKey(date) > normalizeDateKey(latest) ? date : latest
+    }, ''),
+  )
 
-  const effectiveHoldingsView = computed<HoldingsCurrentView>(() => (
+  const effectiveHoldingsView = computed<HoldingsCurrentView>(() =>
     isDynamicTargetWeight.value
       ? 'stock'
-      : getEffectiveHoldingsCurrentView(holdingsDisplayMode.value, holdingsCurrentView.value)
-  ))
+      : getEffectiveHoldingsCurrentView(holdingsDisplayMode.value, holdingsCurrentView.value),
+  )
 
   const holdingsStatusText = computed(() => {
     if (loading.value) return '正在加载每日持仓...'
@@ -421,11 +426,11 @@ export function useStrategyHoldings(options: {
     return effectiveHoldings.value.summary_by_date?.[focusDate.value] ?? null
   })
 
-function formatSignedPercent(value: unknown): string {
-  const numeric = readNumber(value)
-  if (numeric == null) return '-'
-  return `${numeric > 0 ? '+' : ''}${formatPercent(numeric)}`
-}
+  function formatSignedPercent(value: unknown): string {
+    const numeric = readNumber(value)
+    if (numeric == null) return '-'
+    return `${numeric > 0 ? '+' : ''}${formatPercent(numeric)}`
+  }
 
   const dynamicPortfolioSnapshot = computed(() => {
     if (!isDynamicTargetWeight.value || !focusDate.value) return null
@@ -436,7 +441,7 @@ function formatSignedPercent(value: unknown): string {
     const rows = dynamicPortfolioSnapshot.value?.rows
     if (!Array.isArray(rows)) return []
     return rows
-      .map(row => {
+      .map((row) => {
         const code = readString(row?.stock_code)
         return {
           stock: code || '-',
@@ -448,26 +453,25 @@ function formatSignedPercent(value: unknown): string {
           close: formatPlainNumber(row?.close, 2),
         }
       })
-      .filter(row => row.stock !== '-')
+      .filter((row) => row.stock !== '-')
   })
 
   const dynamicPortfolioReasons = computed(() => {
     const reasons = dynamicPortfolioSnapshot.value?.deviation?.reasons
     if (!Array.isArray(reasons)) return []
-    return Array.from(new Set(reasons.flatMap(item => {
-      if (!isRecord(item)) return []
-      const reason = readString(item.reason)
-      if (!reason) return []
-      const details = [
-        readString(item.stock_code),
-        readString(item.side),
-        readString(item.status),
-        reason,
-      ]
-      const remaining = readNumber(item.remaining_qty)
-      if (remaining != null) details.push(`剩余 ${formatInteger(remaining)} 股`)
-      return [details.filter(Boolean).join(' · ')]
-    })))
+    return Array.from(
+      new Set(
+        reasons.flatMap((item) => {
+          if (!isRecord(item)) return []
+          const reason = readString(item.reason)
+          if (!reason) return []
+          const details = [readString(item.stock_code), readString(item.side), readString(item.status), reason]
+          const remaining = readNumber(item.remaining_qty)
+          if (remaining != null) details.push(`剩余 ${formatInteger(remaining)} 股`)
+          return [details.filter(Boolean).join(' · ')]
+        }),
+      ),
+    )
   })
 
   const dynamicPortfolioCashCards = computed(() => {
@@ -498,11 +502,13 @@ function formatSignedPercent(value: unknown): string {
     return details.join(' · ') || '当前交易日的目标与实际账户快照。'
   })
 
-  const currentHoldingRawRows = computed<DailyHoldingRow[]>(() => (
-    getDailyHoldingsRowsForDate(effectiveHoldings.value, focusDate.value)
-  ))
+  const currentHoldingRawRows = computed<DailyHoldingRow[]>(() =>
+    getDailyHoldingsRowsForDate(effectiveHoldings.value, focusDate.value),
+  )
 
-  const currentHoldingViewRows = computed<Array<DailyHoldingRow | StockAggregatedHoldingRow | SlotAggregatedHoldingRow>>(() => {
+  const currentHoldingViewRows = computed<
+    Array<DailyHoldingRow | StockAggregatedHoldingRow | SlotAggregatedHoldingRow>
+  >(() => {
     const rows = currentHoldingRawRows.value
     if (effectiveHoldingsView.value === 'stock') {
       return buildHoldingsRowsByStock(rows)
@@ -513,14 +519,14 @@ function formatSignedPercent(value: unknown): string {
     return rows
   })
 
-  const currentHoldingDisplayRows = computed<TableRow[]>(() => (
+  const currentHoldingDisplayRows = computed<TableRow[]>(() =>
     buildCurrentHoldingDisplayRows(
       currentHoldingViewRows.value,
       effectiveHoldingsView.value,
       holdingsDisplayMode.value,
       focusDate.value,
-    )
-  ))
+    ),
+  )
 
   const currentHoldingColumns = computed<TableColumn[]>(() => {
     if (effectiveHoldingsView.value === 'stock') {
@@ -543,13 +549,13 @@ function formatSignedPercent(value: unknown): string {
     ]
   })
 
-  const showHoldingsViewToggle = computed(() => (
-    holdingsDisplayMode.value === 'pro' && !isDynamicTargetWeight.value
-  ))
+  const showHoldingsViewToggle = computed(() => holdingsDisplayMode.value === 'pro' && !isDynamicTargetWeight.value)
   const showHoldingsSlotFilter = computed(() => !isDynamicTargetWeight.value)
   const showHoldingsHistory = computed(() => holdingsDisplayMode.value === 'pro')
   const showHoldingsExport = computed(() => holdingsDisplayMode.value === 'pro')
-  const canExportFocusedHoldings = computed(() => Boolean(showHoldingsExport.value && focusDate.value && currentHoldingViewRows.value.length))
+  const canExportFocusedHoldings = computed(() =>
+    Boolean(showHoldingsExport.value && focusDate.value && currentHoldingViewRows.value.length),
+  )
 
   const holdingsCurrentNote = computed(() => {
     if (!focusDate.value) return '当前没有可定位的交易日。'
@@ -566,15 +572,17 @@ function formatSignedPercent(value: unknown): string {
   const holdingHistoryFilteredRows = computed<DailyHoldingHistoryRow[]>(() => {
     const slotFilter = normalizeHoldingsSlotFilterValue(holdingsSlotFilter.value, effectiveHoldings.value)
     const directionFilter = normalizeHoldingsDirectionFilterValue(holdingsDirectionFilter.value)
-    return holdingHistoryRows.value.filter(row => historyRowMatchesFilters(row, {
-      searchValue: holdingsHistorySearch.value,
-      slotFilter,
-      directionFilter,
-    }))
+    return holdingHistoryRows.value.filter((row) =>
+      historyRowMatchesFilters(row, {
+        searchValue: holdingsHistorySearch.value,
+        slotFilter,
+        directionFilter,
+      }),
+    )
   })
 
   const holdingHistoryDisplayRows = computed<TableRow[]>(() => {
-    return holdingHistoryFilteredRows.value.map(row => buildDetailHoldingDisplayRow(row, row.trade_date || ''))
+    return holdingHistoryFilteredRows.value.map((row) => buildDetailHoldingDisplayRow(row, row.trade_date || ''))
   })
 
   const latestHoldingsSummary = computed<DailyHoldingsSummary | null>(() => {
@@ -595,7 +603,7 @@ function formatSignedPercent(value: unknown): string {
     const asset = readNumber(latestHoldingsSummary.value?.asset)
     if (positionValue != null && asset != null && asset > 0) return positionValue / asset
     const ratios = overviewHoldingStockRows.value
-      .map(row => readNumber(row.position_ratio))
+      .map((row) => readNumber(row.position_ratio))
       .filter((value): value is number => value != null)
     return ratios.length ? ratios.reduce((sum, value) => sum + value, 0) : null
   })
@@ -611,12 +619,10 @@ function formatSignedPercent(value: unknown): string {
   const overviewExposureRows = computed<DetailExposureRow[]>(() => {
     const asset = readNumber(latestHoldingsSummary.value?.asset)
     return overviewHoldingStockRows.value
-      .map(row => {
+      .map((row) => {
         const holdingValue = readNumber(row.holding_value)
         const fallbackRatio = readNumber(row.position_ratio)
-        const weight = holdingValue != null && asset != null && asset > 0
-          ? holdingValue / asset
-          : fallbackRatio
+        const weight = holdingValue != null && asset != null && asset > 0 ? holdingValue / asset : fallbackRatio
         const code = readString(row.code)
         const name = readString(row.name)
         return {
@@ -626,7 +632,7 @@ function formatSignedPercent(value: unknown): string {
           value: formatMoney(holdingValue),
         }
       })
-      .filter(row => row.weight > 0)
+      .filter((row) => row.weight > 0)
       .sort((left, right) => right.weight - left.weight)
       .slice(0, 5)
   })
@@ -669,7 +675,6 @@ function formatSignedPercent(value: unknown): string {
     if (!overviewHoldingStockRows.value.length) return { label: '当前空仓', tone: 'is-idle' }
     return { label: '持仓运行中', tone: 'is-active' }
   })
-
 
   const holdingHistoryNote = computed(() => {
     if (!effectiveHoldings.value) return '当前策略还没有可展示的按日持仓历史表。'
@@ -721,22 +726,24 @@ function formatSignedPercent(value: unknown): string {
 
   const focusDateIndex = computed(() => holdingsDates.value.indexOf(focusDate.value))
   const canShiftBackward = computed(() => focusDateIndex.value > 0)
-  const canShiftForward = computed(() => focusDateIndex.value >= 0 && focusDateIndex.value < holdingsDates.value.length - 1)
+  const canShiftForward = computed(
+    () => focusDateIndex.value >= 0 && focusDateIndex.value < holdingsDates.value.length - 1,
+  )
 
   const dailyTradeRows = computed<TableRow[]>(() => {
     const records = Array.isArray(trades.value?.execution_records) ? trades.value.execution_records : []
     if (!focusDate.value) return []
     const targetDate = normalizeDateKey(focusDate.value)
-    return records.filter(record => normalizeDateKey(record['日期']) === targetDate)
+    return records.filter((record) => normalizeDateKey(record['日期']) === targetDate)
   })
 
   const dailyTradeSummary = computed(() => buildDailyTradeSummary(dailyTradeRows.value))
 
   const dailyTradeColumns = computed<TableColumn[]>(() => {
     const rawColumns = Array.isArray(trades.value?.execution_columns) ? trades.value.execution_columns : []
-    if (rawColumns.length) return rawColumns.map(column => ({ key: column, label: column }))
+    if (rawColumns.length) return rawColumns.map((column) => ({ key: column, label: column }))
     const sample = dailyTradeRows.value[0]
-    return sample ? Object.keys(sample).map(column => ({ key: column, label: column })) : []
+    return sample ? Object.keys(sample).map((column) => ({ key: column, label: column })) : []
   })
 
   const dailyTradeCards = computed(() => {
@@ -745,8 +752,16 @@ function formatSignedPercent(value: unknown): string {
       { label: '当日记录', value: `${summary.recordCount} 条`, valueClass: '' },
       { label: '当日买入', value: `${summary.buyCount} 条`, valueClass: '' },
       { label: '当日卖出', value: `${summary.sellCount} 条`, valueClass: '' },
-      { label: '当日风控/调仓', value: `${summary.riskCount} 条`, valueClass: summary.riskCount > 0 ? 'metric-down' : '' },
-      { label: '当日净资金变动', value: formatSignedMoney(summary.netCashDelta), valueClass: metricTrendClass(summary.netCashDelta) },
+      {
+        label: '当日风控/调仓',
+        value: `${summary.riskCount} 条`,
+        valueClass: summary.riskCount > 0 ? 'metric-down' : '',
+      },
+      {
+        label: '当日净资金变动',
+        value: formatSignedMoney(summary.netCashDelta),
+        valueClass: metricTrendClass(summary.netCashDelta),
+      },
       { label: '当日手续费+印花税', value: formatMoney(summary.totalCost), valueClass: '' },
     ]
   })
@@ -755,8 +770,16 @@ function formatSignedPercent(value: unknown): string {
     if (holdingsDisplayMode.value === 'simple') {
       return [
         { label: '总资产', value: formatMoney(holdingsSummary.value?.asset), valueClass: '' },
-        { label: '今日盈亏', value: formatSignedMoney(holdingsSummary.value?.daily_pnl), valueClass: metricTrendClass(holdingsSummary.value?.daily_pnl) },
-        { label: '持仓盈亏', value: formatSignedMoney(holdingsSummary.value?.unrealized_pnl), valueClass: metricTrendClass(holdingsSummary.value?.unrealized_pnl) },
+        {
+          label: '今日盈亏',
+          value: formatSignedMoney(holdingsSummary.value?.daily_pnl),
+          valueClass: metricTrendClass(holdingsSummary.value?.daily_pnl),
+        },
+        {
+          label: '持仓盈亏',
+          value: formatSignedMoney(holdingsSummary.value?.unrealized_pnl),
+          valueClass: metricTrendClass(holdingsSummary.value?.unrealized_pnl),
+        },
         { label: '今日交易', value: `${dailyTradeSummary.value.recordCount} 笔`, valueClass: '' },
       ]
     }
@@ -765,11 +788,31 @@ function formatSignedPercent(value: unknown): string {
       { label: '总资产', value: formatMoney(holdingsSummary.value?.asset), valueClass: '' },
       { label: '现金', value: formatMoney(holdingsSummary.value?.cash), valueClass: '' },
       { label: '持仓市值', value: formatMoney(holdingsSummary.value?.position_value), valueClass: '' },
-      { label: '累计盈亏', value: formatSignedMoney(holdingsSummary.value?.cum_pnl), valueClass: metricTrendClass(holdingsSummary.value?.cum_pnl) },
-      { label: '当日盈亏', value: formatSignedMoney(holdingsSummary.value?.daily_pnl), valueClass: metricTrendClass(holdingsSummary.value?.daily_pnl) },
-      { label: '已实现盈亏', value: formatSignedMoney(holdingsSummary.value?.realized_pnl), valueClass: metricTrendClass(holdingsSummary.value?.realized_pnl) },
-      { label: '浮动盈亏', value: formatSignedMoney(holdingsSummary.value?.unrealized_pnl), valueClass: metricTrendClass(holdingsSummary.value?.unrealized_pnl) },
-      { label: '当日收益率', value: formatPercent(holdingsSummary.value?.daily_return), valueClass: metricTrendClass(holdingsSummary.value?.daily_return) },
+      {
+        label: '累计盈亏',
+        value: formatSignedMoney(holdingsSummary.value?.cum_pnl),
+        valueClass: metricTrendClass(holdingsSummary.value?.cum_pnl),
+      },
+      {
+        label: '当日盈亏',
+        value: formatSignedMoney(holdingsSummary.value?.daily_pnl),
+        valueClass: metricTrendClass(holdingsSummary.value?.daily_pnl),
+      },
+      {
+        label: '已实现盈亏',
+        value: formatSignedMoney(holdingsSummary.value?.realized_pnl),
+        valueClass: metricTrendClass(holdingsSummary.value?.realized_pnl),
+      },
+      {
+        label: '浮动盈亏',
+        value: formatSignedMoney(holdingsSummary.value?.unrealized_pnl),
+        valueClass: metricTrendClass(holdingsSummary.value?.unrealized_pnl),
+      },
+      {
+        label: '当日收益率',
+        value: formatPercent(holdingsSummary.value?.daily_return),
+        valueClass: metricTrendClass(holdingsSummary.value?.daily_return),
+      },
       { label: '持仓数量', value: formatInteger(holdingsSummary.value?.holding_count), valueClass: '' },
     ]
   })
@@ -802,7 +845,7 @@ function formatSignedPercent(value: unknown): string {
   function buildFocusedExportData(dateKey: string): Array<Record<string, string | number | null>> {
     const safeView = effectiveHoldingsView.value
     if (safeView === 'stock') {
-      return (currentHoldingViewRows.value as StockAggregatedHoldingRow[]).map(row => ({
+      return (currentHoldingViewRows.value as StockAggregatedHoldingRow[]).map((row) => ({
         日期: dateKey,
         视图: holdingsCurrentViewLabel(safeView),
         股票代码: String(row.code || ''),
@@ -816,7 +859,9 @@ function formatSignedPercent(value: unknown): string {
           shares_scaled: row.shares_scaled,
           shares: row.shares,
           original_shares: row.original_shares,
-        }) ? '风控缩放' : '',
+        })
+          ? '风控缩放'
+          : '',
         成本市值: row.cost_value ?? null,
         持仓市值: row.holding_value ?? null,
         浮动盈亏: row.unrealized_pnl ?? null,
@@ -825,7 +870,7 @@ function formatSignedPercent(value: unknown): string {
       }))
     }
     if (safeView === 'slot') {
-      return (currentHoldingViewRows.value as SlotAggregatedHoldingRow[]).map(row => ({
+      return (currentHoldingViewRows.value as SlotAggregatedHoldingRow[]).map((row) => ({
         日期: dateKey,
         视图: holdingsCurrentViewLabel(safeView),
         槽位: String(row.slot || ''),
@@ -837,7 +882,9 @@ function formatSignedPercent(value: unknown): string {
           shares_scaled: row.shares_scaled,
           shares: row.shares,
           original_shares: row.original_shares,
-        }) ? '风控缩放' : '',
+        })
+          ? '风控缩放'
+          : '',
         成本市值: row.cost_value ?? null,
         持仓市值: row.holding_value ?? null,
         浮动盈亏: row.unrealized_pnl ?? null,
@@ -846,7 +893,7 @@ function formatSignedPercent(value: unknown): string {
         合计仓位: row.position_ratio ?? null,
       }))
     }
-    return (currentHoldingViewRows.value as DailyHoldingRow[]).map(row => ({
+    return (currentHoldingViewRows.value as DailyHoldingRow[]).map((row) => ({
       日期: dateKey,
       视图: holdingsCurrentViewLabel(safeView),
       槽位: String(row.slot || ''),

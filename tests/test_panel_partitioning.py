@@ -1,4 +1,5 @@
 """Tests for stock-range panel partitioning and positional merging."""
+
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -7,11 +8,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from backtest.engine_batch_parallel_support import (
-    _check_partition_safety,
-    _should_use_parallel_partitioning,
-)
-from backtest.engines.panel_wave_executor import PanelWaveExecutor
+from app.runtime_host import ResourceBudget
+from app.runtime_request import ResourceRequest, RuntimeRequest
 from backtest.engine_batch_parallel_common import (
     ParallelExecutionPlan,
     _memory_safe_kernel_threads,
@@ -22,11 +20,10 @@ from backtest.engine_batch_parallel_common import (
     _runtime_resource_handles,
     resolve_parallel_execution_plan,
 )
-from app.runtime_host import ResourceBudget
-from app.runtime_request import ResourceRequest, RuntimeRequest
+from backtest.engine_batch_parallel_support import _check_partition_safety, _should_use_parallel_partitioning
+from backtest.engines.panel_wave_executor import PanelWaveExecutor
 from backtest.panel_native import PricePanel
 from strategies.base import BaseStrategy
-
 
 pytestmark = pytest.mark.unit
 
@@ -50,10 +47,7 @@ def _make_test_panel(n_stocks: int, n_dates: int) -> pd.DataFrame:
 
 def _make_mock_cfg(threshold=100_000, max_partitions=32):
     return SimpleNamespace(
-        performance=SimpleNamespace(
-            parallel_partition_threshold=threshold,
-            parallel_partition_max=max_partitions,
-        )
+        performance=SimpleNamespace(parallel_partition_threshold=threshold, parallel_partition_max=max_partitions)
     )
 
 
@@ -61,31 +55,16 @@ def _make_descriptor(*, strategy=None, cross_section_transforms=()):
     return SimpleNamespace(
         strategy=BaseStrategy() if strategy is None else strategy,
         plan=SimpleNamespace(parallel_feature_safe=True),
-        advanced=SimpleNamespace(
-            cross_section_transforms=cross_section_transforms,
-        ),
+        advanced=SimpleNamespace(cross_section_transforms=cross_section_transforms),
     )
 
 
 @pytest.mark.parametrize(
-    ("use_market_features", "cross_section_transforms"),
-    [
-        (False, ()),
-        (True, ()),
-        (False, (("feature", "rank"),)),
-    ],
+    ("use_market_features", "cross_section_transforms"), [(False, ()), (True, ()), (False, (("feature", "rank"),))]
 )
-def test_partition_safety_allows_stock_local_feature_stage(
-    use_market_features,
-    cross_section_transforms,
-):
-    descriptor = _make_descriptor(
-        cross_section_transforms=cross_section_transforms,
-    )
-    spec = SimpleNamespace(
-        feature_scope="stock",
-        use_market_features=use_market_features,
-    )
+def test_partition_safety_allows_stock_local_feature_stage(use_market_features, cross_section_transforms):
+    descriptor = _make_descriptor(cross_section_transforms=cross_section_transforms)
+    spec = SimpleNamespace(feature_scope="stock", use_market_features=use_market_features)
 
     is_safe, reason = _check_partition_safety(descriptor, spec)
 
@@ -94,10 +73,7 @@ def test_partition_safety_allows_stock_local_feature_stage(
 
 
 def test_partition_safety_rejects_cross_section_scope():
-    is_safe, reason = _check_partition_safety(
-        _make_descriptor(),
-        SimpleNamespace(feature_scope="cross_section"),
-    )
+    is_safe, reason = _check_partition_safety(_make_descriptor(), SimpleNamespace(feature_scope="cross_section"))
 
     assert is_safe is False
     assert "stock-local" in reason
@@ -108,8 +84,7 @@ def test_partition_safety_rejects_strategy_instance_state():
     strategy.cache = {}
 
     is_safe, reason = _check_partition_safety(
-        _make_descriptor(strategy=strategy),
-        SimpleNamespace(feature_scope="stock"),
+        _make_descriptor(strategy=strategy), SimpleNamespace(feature_scope="stock")
     )
 
     assert is_safe is False
@@ -122,8 +97,7 @@ def test_partition_safety_rejects_custom_state_lifecycle():
             return None
 
     is_safe, reason = _check_partition_safety(
-        _make_descriptor(strategy=StatefulStrategy()),
-        SimpleNamespace(feature_scope="stock"),
+        _make_descriptor(strategy=StatefulStrategy()), SimpleNamespace(feature_scope="stock")
     )
 
     assert is_safe is False
@@ -182,11 +156,7 @@ def test_memory_guard_does_not_change_small_panels():
 def test_memory_guard_disables_large_panel_when_available_memory_is_low(monkeypatch):
     import psutil
 
-    monkeypatch.setattr(
-        psutil,
-        "virtual_memory",
-        lambda: SimpleNamespace(available=1_500 * 1024**2),
-    )
+    monkeypatch.setattr(psutil, "virtual_memory", lambda: SimpleNamespace(available=1_500 * 1024**2))
 
     workers, reason = _memory_safe_kernel_threads(2_000_000, 24)
 
@@ -198,19 +168,9 @@ def test_memory_guard_reserves_shared_panel_and_thread_scratch(monkeypatch):
     import psutil
 
     frame = _make_test_panel(n_stocks=4, n_dates=3)
-    monkeypatch.setattr(
-        psutil,
-        "virtual_memory",
-        lambda: SimpleNamespace(available=600 * 1024**2),
-    )
+    monkeypatch.setattr(psutil, "virtual_memory", lambda: SimpleNamespace(available=600 * 1024**2))
 
-    workers, reason = _memory_safe_kernel_threads(
-        len(frame),
-        4,
-        panel_frame=frame,
-        stock_count=4,
-        max_partitions=4,
-    )
+    workers, reason = _memory_safe_kernel_threads(len(frame), 4, panel_frame=frame, stock_count=4, max_partitions=4)
 
     assert workers == 1
     assert reason and "可用内存不足" in reason
@@ -221,11 +181,7 @@ def test_memory_guard_preserves_budget_after_panel_is_sealed(monkeypatch, availa
     import psutil
 
     frame = _make_test_panel(n_stocks=24, n_dates=3)
-    monkeypatch.setattr(
-        psutil,
-        "virtual_memory",
-        lambda: SimpleNamespace(available=available_mb * 1024**2),
-    )
+    monkeypatch.setattr(psutil, "virtual_memory", lambda: SimpleNamespace(available=available_mb * 1024**2))
     before = _memory_safe_kernel_threads(len(frame), 24, panel_frame=frame, stock_count=24)
     panel = PricePanel.from_frame(frame)
 
@@ -281,9 +237,7 @@ def test_memory_guard_keeps_declared_scratch_budget_after_seal(monkeypatch):
     monkeypatch.setattr(psutil, "virtual_memory", lambda: SimpleNamespace(available=2 * 1024**3))
 
     without_scratch = _memory_safe_kernel_threads(2_000_000, 4, panel_frame=frame)
-    workers, reason = _memory_safe_kernel_threads(
-        2_000_000, 4, panel_frame=frame, scratch_bytes_per_row=1024,
-    )
+    workers, reason = _memory_safe_kernel_threads(2_000_000, 4, panel_frame=frame, scratch_bytes_per_row=1024)
 
     assert without_scratch == (4, None)
     assert workers == 1
@@ -292,16 +246,9 @@ def test_memory_guard_keeps_declared_scratch_budget_after_seal(monkeypatch):
 
 def test_host_parallel_plan_reserves_actual_workers_and_scratch():
     budget = ResourceBudget(memory_bytes=2 * 1024**3, cpu_tokens=4)
-    request = RuntimeRequest(
-        run_id="panel-plan",
-        resource_request=ResourceRequest(),
-    )
+    request = RuntimeRequest(run_id="panel-plan", resource_request=ResourceRequest())
     reservation = budget.reserve(request.resource_request, run_id=request.run_id)
-    resources = SimpleNamespace(
-        host=SimpleNamespace(resource_budget=budget),
-        reservation=reservation,
-        request=request,
-    )
+    resources = SimpleNamespace(host=SimpleNamespace(resource_budget=budget), reservation=reservation, request=request)
 
     try:
         plan = _resolve_parallel_execution_plan(
@@ -333,11 +280,7 @@ def test_host_parallel_plan_fails_closed_when_scratch_budget_is_too_small():
     budget = ResourceBudget(memory_bytes=400 * 1024**2, cpu_tokens=8)
     request = RuntimeRequest(run_id="panel-low-memory")
     reservation = budget.reserve(request.resource_request, run_id=request.run_id)
-    resources = SimpleNamespace(
-        host=SimpleNamespace(resource_budget=budget),
-        reservation=reservation,
-        request=request,
-    )
+    resources = SimpleNamespace(host=SimpleNamespace(resource_budget=budget), reservation=reservation, request=request)
 
     try:
         plan = _resolve_parallel_execution_plan(
@@ -358,13 +301,7 @@ def test_host_parallel_plan_fails_closed_when_scratch_budget_is_too_small():
 def test_panel_wave_halo_and_non_parallel_nodes_are_barriers():
     executor = PanelWaveExecutor(descriptor=SimpleNamespace(), executor=object(), workers=4)
     nodes = tuple(
-        SimpleNamespace(
-            node_id=name,
-            scope=scope,
-            halo=halo,
-            deterministic=deterministic,
-            parallel_safe=parallel_safe,
-        )
+        SimpleNamespace(node_id=name, scope=scope, halo=halo, deterministic=deterministic, parallel_safe=parallel_safe)
         for name, scope, halo, deterministic, parallel_safe in (
             ("date-pure-a", "date", 0, True, True),
             ("date-halo", "date", 2, True, True),
@@ -388,27 +325,17 @@ def test_panel_wave_halo_and_non_parallel_nodes_are_barriers():
 def test_common_parallel_planner_covers_serial_memory_and_budget_paths(monkeypatch):
     import psutil
 
-    assert _parallel_worker_scratch_bytes(
-        panel_bytes=-1,
-        row_count=0,
-        partition_count=1,
-        scratch_bytes_per_row=-1,
-    ) == 256 * 1024**2
+    assert (
+        _parallel_worker_scratch_bytes(panel_bytes=-1, row_count=0, partition_count=1, scratch_bytes_per_row=-1)
+        == 256 * 1024**2
+    )
     assert _runtime_resource_handles(None) == (None, None)
     assert _runtime_resource_handles(SimpleNamespace()) == (None, None)
 
-    monkeypatch.setattr(
-        psutil,
-        "virtual_memory",
-        lambda: SimpleNamespace(available=8 * 1024**3),
-    )
+    monkeypatch.setattr(psutil, "virtual_memory", lambda: SimpleNamespace(available=8 * 1024**3))
     assert _memory_safe_kernel_threads(10, 1) == (1, None)
     assert _memory_safe_kernel_threads(10, 4, panel_frame=None) == (4, None)
-    monkeypatch.setattr(
-        psutil,
-        "virtual_memory",
-        lambda: SimpleNamespace(available=2 * 1024**3),
-    )
+    monkeypatch.setattr(psutil, "virtual_memory", lambda: SimpleNamespace(available=2 * 1024**3))
     limited_workers = _memory_safe_kernel_threads(2_000_000, 8, panel_frame=None)
     assert limited_workers[0] < 8
     assert limited_workers[1] and "限制" in limited_workers[1]
@@ -430,11 +357,7 @@ def test_common_parallel_planner_covers_serial_memory_and_budget_paths(monkeypat
     budget = ResourceBudget(memory_bytes=256 * 1024**2, cpu_tokens=1)
     request = RuntimeRequest(run_id="common-budget", resource_request=ResourceRequest())
     reservation = budget.reserve(request.resource_request, run_id=request.run_id)
-    resources = SimpleNamespace(
-        host=SimpleNamespace(resource_budget=budget),
-        reservation=reservation,
-        request=request,
-    )
+    resources = SimpleNamespace(host=SimpleNamespace(resource_budget=budget), reservation=reservation, request=request)
     try:
         failed = resolve_parallel_execution_plan(
             4,
@@ -465,7 +388,7 @@ def test_common_parallel_planner_covers_serial_memory_and_budget_paths(monkeypat
     ],
 )
 def test_parallel_plans_share_one_result_contract(
-    requested, rows, units, threshold, auto_mode, observed, expected_workers,
+    requested, rows, units, threshold, auto_mode, observed, expected_workers
 ) -> None:
     plan = _resolve_parallel_execution_plan(
         requested,

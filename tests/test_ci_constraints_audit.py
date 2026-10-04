@@ -10,10 +10,7 @@ def test_parse_exact_pins_rejects_ranges_and_duplicates(tmp_path) -> None:
     pins, violations = parse_exact_pins(path)
 
     assert pins == {"demo": "1.0"}
-    assert {item["kind"] for item in violations} == {
-        "duplicate_constraint",
-        "constraint_not_exact",
-    }
+    assert {item["kind"] for item in violations} == {"duplicate_constraint", "constraint_not_exact"}
 
 
 def test_current_ci_dependency_closure_is_exactly_pinned() -> None:

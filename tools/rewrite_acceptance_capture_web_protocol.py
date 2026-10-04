@@ -1,11 +1,12 @@
 """Frozen Web protocol identity and staging helpers."""
+
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
 import hashlib
 import json
-from pathlib import Path
 import shutil
+from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
 
@@ -63,8 +64,7 @@ def load_web_protocol(path: Path) -> dict[str, Any]:
 
 
 def select_web_protocol_owners(
-    protocol: Mapping[str, Any],
-    requested: Sequence[str] | None = None,
+    protocol: Mapping[str, Any], requested: Sequence[str] | None = None
 ) -> list[Mapping[str, Any]]:
     """Select stable owner IDs without allowing duplicates or silent omissions."""
 
@@ -102,12 +102,7 @@ def select_web_protocol_owners(
     return sorted(selected, key=lambda item: str(item.get("id") or "").casefold())
 
 
-def _resolve_protocol_relative_path(
-    value: str,
-    *,
-    protocol_path: Path,
-    candidate_root: Path,
-) -> Path:
+def _resolve_protocol_relative_path(value: str, *, protocol_path: Path, candidate_root: Path) -> Path:
     raw = Path(str(value).replace("\\", "/"))
     if raw.is_absolute():
         return raw.resolve()
@@ -130,11 +125,7 @@ def _protocol_data_paths(protocol: Mapping[str, Any], protocol_path: Path, candi
         frozen_path = str(item.get("frozen_path") or item.get("path") or "")
         if not frozen_path:
             raise ValueError("Web protocol input is missing frozen_path")
-        path = _resolve_protocol_relative_path(
-            frozen_path,
-            protocol_path=protocol_path,
-            candidate_root=candidate_root,
-        )
+        path = _resolve_protocol_relative_path(frozen_path, protocol_path=protocol_path, candidate_root=candidate_root)
         expected = str(item.get("sha256") or "").strip()
         if not path.is_file():
             raise ValueError(f"frozen Web input is missing: {path}")
@@ -148,13 +139,7 @@ def _protocol_data_paths(protocol: Mapping[str, Any], protocol_path: Path, candi
     return paths
 
 
-def _stage_web_owner(
-    *,
-    owner: Mapping[str, Any],
-    side: str,
-    source_root: Path,
-    stage_root: Path,
-) -> dict[str, Any]:
+def _stage_web_owner(*, owner: Mapping[str, Any], side: str, source_root: Path, stage_root: Path) -> dict[str, Any]:
     name = str(owner.get("name") or "").strip()
     identity = owner.get(side)
     if not isinstance(identity, Mapping):
@@ -164,10 +149,7 @@ def _stage_web_owner(
     source = _safe_join(source_root, source_rel)
     config = _safe_join(source_root, config_rel)
     if not config.is_file():
-        config = _safe_join(
-            source_root,
-            Path("web") / "strategy_library" / name / "config.ini",
-        )
+        config = _safe_join(source_root, Path("web") / "strategy_library" / name / "config.ini")
     if not source.is_file() or not config.is_file():
         raise ValueError(f"{side} owner source/config is missing for {name}")
 
@@ -194,7 +176,5 @@ def _stage_web_owner(
         "expected_source_sha256": expected_source_sha256,
         "actual_source_sha256": actual_source_sha256,
         "config_sha256": actual_config_sha256,
-        "protocol_source_match": (
-            not expected_source_sha256 or actual_source_sha256 == expected_source_sha256
-        ),
+        "protocol_source_match": (not expected_source_sha256 or actual_source_sha256 == expected_source_sha256),
     }

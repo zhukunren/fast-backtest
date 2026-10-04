@@ -1,8 +1,9 @@
 """Static snapshot universe provider and evidence contract."""
+
 from __future__ import annotations
 
-from dataclasses import dataclass
 import hashlib
+from dataclasses import dataclass
 from typing import Iterable
 
 import numpy as np
@@ -58,7 +59,9 @@ class StaticSnapshotUniverseProvider:
             self._snapshot_frame = None
             codes = list(snapshot)
         self.stock_codes = _canonical_codes(codes)
-        self.code_prefixes = tuple(sorted({str(item).strip().upper() for item in code_prefixes if str(item).strip()}, key=str.casefold))
+        self.code_prefixes = tuple(
+            sorted({str(item).strip().upper() for item in code_prefixes if str(item).strip()}, key=str.casefold)
+        )
         if not self.stock_codes:
             raise ContractError("static universe snapshot cannot be empty")
         self.stock_code_list_sha256 = _sha_text(self.stock_codes)
@@ -67,18 +70,12 @@ class StaticSnapshotUniverseProvider:
         elif self._snapshot_frame is None:
             self.stock_snapshot_sha256 = self.stock_code_list_sha256
         else:
-            canonical = self._snapshot_frame.sort_values(
-                list(self._snapshot_frame.columns), kind="mergesort"
-            ).to_json(orient="records", date_format="iso", date_unit="ns")
+            canonical = self._snapshot_frame.sort_values(list(self._snapshot_frame.columns), kind="mergesort").to_json(
+                orient="records", date_format="iso", date_unit="ns"
+            )
             self.stock_snapshot_sha256 = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
-    def resolve(
-        self,
-        row_space: object,
-        *,
-        start_date: str | None = None,
-        end_date: str | None = None,
-    ) -> UniverseMask:
+    def resolve(self, row_space: object, *, start_date: str | None = None, end_date: str | None = None) -> UniverseMask:
         stock_codes = tuple(getattr(row_space, "stock_codes", ()))
         trade_dates = pd.to_datetime(tuple(getattr(row_space, "trade_dates", ())))
         allowed = set(self.stock_codes)

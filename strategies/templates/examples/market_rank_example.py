@@ -5,6 +5,7 @@ fixture illustrates direct _compute_panel_features/_compute_panel_signals hooks 
 strategy that genuinely needs complete-market work; its factors and thresholds
 are not defaults or authoring constraints.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -19,7 +20,6 @@ from strategies.api import (
     compute_feature_batch,
     compute_signal_batch,
 )
-
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -106,9 +106,7 @@ def _pct_rank(df: pd.DataFrame, column: str) -> pd.Series:
     return pd.to_numeric(df[column], errors="coerce").fillna(1.0).clip(lower=0.0, upper=1.0)
 
 
-def _compute_panel_signals(
-    panel: pd.DataFrame,
-) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+def _compute_panel_signals(panel: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     df = panel.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
     required = {
         "mom_20",
@@ -127,24 +125,12 @@ def _compute_panel_signals(
     mom_pct = _pct_rank(df, "mom_pct_rank")
     low_vol_pct = _pct_rank(df, "low_vol_pct_rank")
     volume_pct = _pct_rank(df, "volume_pct_rank")
-    df["composite_score"] = (
-        0.45 * (1.0 - mom_pct)
-        + 0.35 * (1.0 - low_vol_pct)
-        + 0.20 * (1.0 - volume_pct)
-    ).astype(float)
+    df["composite_score"] = (0.45 * (1.0 - mom_pct) + 0.35 * (1.0 - low_vol_pct) + 0.20 * (1.0 - volume_pct)).astype(
+        float
+    )
 
-    buy_cond = (
-        (mom_pct <= 0.25)
-        & (low_vol_pct <= 0.40)
-        & (volume_pct <= 0.45)
-        & (df["mom_20"] > 0.02)
-    )
-    sell_cond = (
-        (mom_pct > 0.60)
-        | (low_vol_pct > 0.75)
-        | (volume_pct > 0.80)
-        | (df["mom_20"] < -0.05)
-    )
+    buy_cond = (mom_pct <= 0.25) & (low_vol_pct <= 0.40) & (volume_pct <= 0.45) & (df["mom_20"] > 0.02)
+    sell_cond = (mom_pct > 0.60) | (low_vol_pct > 0.75) | (volume_pct > 0.80) | (df["mom_20"] < -0.05)
     buy_cond = buy_cond.fillna(False)
     sell_cond = sell_cond.fillna(False)
 
@@ -156,12 +142,9 @@ class Strategy(BaseStrategy):
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
     STRATEGY_LIMITS = STRATEGY_LIMITS
+
     def compute_features(self, panel: PanelView) -> FeatureBatch:
-        return compute_feature_batch(
-            panel,
-            _compute_panel_features,
-            strategy_meta=self.STRATEGY_META,
-        )
+        return compute_feature_batch(panel, _compute_panel_features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_panel_signals)

@@ -1,4 +1,5 @@
 """Pure projections used by the direct broker risk overlay."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -16,14 +17,9 @@ def daily_return_from_net_value(net_value: pd.Series) -> pd.Series:
     return daily_return.fillna(0.0)
 
 
-def risk_execution_flags(
-    df_out: pd.DataFrame,
-    fills_df: pd.DataFrame,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def risk_execution_flags(df_out: pd.DataFrame, fills_df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     position = (
-        pd.to_numeric(df_out["position_value"], errors="coerce")
-        .fillna(0.0)
-        .to_numpy(dtype="float64", copy=False)
+        pd.to_numeric(df_out["position_value"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=False)
         > 1e-12
     ).astype(int)
     buy_exec: np.ndarray = np.zeros(len(df_out), dtype=bool)

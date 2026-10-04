@@ -1,11 +1,12 @@
 """Schema-v2 run result contracts."""
+
 from .contracts import (
+    RUN_RESULT_SCHEMA_VERSION,
     AssessPayload,
     CurveMetrics,
     CurvePayload,
     ExecutionArtifacts,
     LedgerExecutionArtifacts,
-    RUN_RESULT_SCHEMA_VERSION,
     RebalanceExecutionArtifacts,
     RunDiagnostics,
     RunIdentity,

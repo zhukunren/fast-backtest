@@ -10,7 +10,6 @@ from core.exceptions import ConfigurationError
 from strategies.base import BaseStrategy
 from strategies.spec import get_strategy_spec
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -83,13 +82,7 @@ def test_market_rank_and_aggregate_specs_are_parsed() -> None:
                     "ascending": False,
                 }
             ],
-            market_aggregate_specs=[
-                {
-                    "source_col": "mf_is_up",
-                    "output_col": "market_pos_ratio",
-                    "agg": "mean",
-                }
-            ],
+            market_aggregate_specs=[{"source_col": "mf_is_up", "output_col": "market_pos_ratio", "agg": "mean"}],
             market_feature_passthrough_cols=["mf_quality"],
         )
     )
@@ -108,13 +101,7 @@ def test_market_features_accept_aggregate_only_contract() -> None:
         STRATEGY_META=_base_meta(
             use_market_features=True,
             market_rank_specs=[],
-            market_aggregate_specs=[
-                {
-                    "source_col": "mf_is_up",
-                    "output_col": "market_pos_ratio",
-                    "agg": "mean",
-                }
-            ],
+            market_aggregate_specs=[{"source_col": "mf_is_up", "output_col": "market_pos_ratio", "agg": "mean"}],
         )
     )
 

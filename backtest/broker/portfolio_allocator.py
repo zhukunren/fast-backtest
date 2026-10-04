@@ -17,11 +17,7 @@ def _safe_series(values: Iterable[float]) -> np.ndarray:
 
 
 def allocate_weights(
-    df: pd.DataFrame,
-    *,
-    method: str = "equal",
-    score_col: str | None = None,
-    max_positions: int = 0,
+    df: pd.DataFrame, *, method: str = "equal", score_col: str | None = None, max_positions: int = 0
 ) -> list[Tuple[str, float]]:
     if df is None or df.empty:
         return []
@@ -57,11 +53,7 @@ def allocate_weights(
 
 
 def allocate_code_weights(
-    codes: Iterable[str],
-    *,
-    method: str = "equal",
-    scores: Iterable[float] | None = None,
-    max_positions: int = 0,
+    codes: Iterable[str], *, method: str = "equal", scores: Iterable[float] | None = None, max_positions: int = 0
 ) -> list[Tuple[str, float]]:
     code_list = [str(code) for code in codes]
     if max_positions and max_positions > 0:
@@ -84,10 +76,7 @@ def allocate_code_weights(
     if total <= 0:
         weights = np.ones(len(code_list))
         total = float(weights.sum())
-    return [
-        (code, float(weight))
-        for code, weight in zip(code_list, (weights / total).tolist())
-    ]
+    return [(code, float(weight)) for code, weight in zip(code_list, (weights / total).tolist())]
 
 
 __all__ = ["allocate_code_weights", "allocate_weights"]

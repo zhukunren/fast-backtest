@@ -7,7 +7,7 @@ describe('UserFacingMessage', () => {
     'v1-schema-v2/artifact_generations/current.json unavailable',
     'manifest sha256 mismatch: ' + 'a'.repeat(64),
     'task lease timeout',
-  ])('keeps engineering details out of the initial message: %s', async message => {
+  ])('keeps engineering details out of the initial message: %s', async (message) => {
     const wrapper = mount(UserFacingMessage, { props: { message } })
     expect(wrapper.text()).not.toContain(message)
     expect(wrapper.get('button').attributes('aria-expanded')).toBe('false')

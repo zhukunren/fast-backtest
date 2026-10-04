@@ -1,24 +1,26 @@
 """HTTP response compression for browser-readable static and JSON payloads."""
+
 from __future__ import annotations
 
 import gzip
 
 from flask import Request, Response
 
-
 _MIN_COMPRESS_BYTES = 1024
-_COMPRESSIBLE_MIME_TYPES = frozenset({
-    "application/javascript",
-    "application/json",
-    "application/manifest+json",
-    "application/xml",
-    "image/svg+xml",
-    "text/css",
-    "text/html",
-    "text/javascript",
-    "text/plain",
-    "text/xml",
-})
+_COMPRESSIBLE_MIME_TYPES = frozenset(
+    {
+        "application/javascript",
+        "application/json",
+        "application/manifest+json",
+        "application/xml",
+        "image/svg+xml",
+        "text/css",
+        "text/html",
+        "text/javascript",
+        "text/plain",
+        "text/xml",
+    }
+)
 
 
 def _make_conditional_if_tagged(response: Response, request: Request) -> Response:

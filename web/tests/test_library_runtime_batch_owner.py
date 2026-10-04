@@ -7,7 +7,6 @@ import pytest
 
 from web import library_runtime_batch
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -28,11 +27,7 @@ class _FakeLease:
         self.results.append(dict(result))
 
     def finish(self, *, deep: bool = False) -> dict[str, Any]:
-        return {
-            "completed": len(self.results),
-            "elapsed_sec": 0.25,
-            "results": list(self.results),
-        }
+        return {"completed": len(self.results), "elapsed_sec": 0.25, "results": list(self.results)}
 
     def reset(self, *, deep: bool = False) -> dict[str, Any]:
         self.reset_called = True
@@ -95,15 +90,9 @@ def test_batch_owner_filters_names_and_passes_preflight_window(monkeypatch) -> N
 
     assert started is True
     assert progress.total == 2
-    assert preflight_calls == [
-        (["beta", "alpha"], {"beta": {"start_time": "20240101"}})
-    ]
+    assert preflight_calls == [(["beta", "alpha"], {"beta": {"start_time": "20240101"}})]
     assert run_calls == [
-        (
-            "beta",
-            {"start_time": "20240101"},
-            {"start_time": "20240101", "end_time": "20240131"},
-        ),
+        ("beta", {"start_time": "20240101"}, {"start_time": "20240101", "end_time": "20240131"}),
         ("alpha", None, None),
     ]
     assert [item["name"] for item in progress.lease.results] == ["beta", "alpha"]
@@ -131,7 +120,9 @@ def test_batch_owner_publishes_setup_failures_for_remaining_names(monkeypatch) -
     started = library_runtime_batch.start_library_backtest_batch(
         ["alpha", "beta"],
         list_library_fn=lambda: [{"name": "alpha"}, {"name": "beta"}],
-        preflight_fn=lambda names, **kwargs: {name: {"start_time": "20240101", "end_time": "20240131"} for name in names},
+        preflight_fn=lambda names, **kwargs: {
+            name: {"start_time": "20240101", "end_time": "20240131"} for name in names
+        },
         progress_state=progress,
         batch_stock_basic_scope_fn=failing_scope,
         run_single_fn=lambda *args, **kwargs: pytest.fail("worker must not run"),

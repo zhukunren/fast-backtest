@@ -1,4 +1,5 @@
 """Optional Numba implementation for close-timing position returns."""
+
 from __future__ import annotations
 
 import numpy as np

@@ -5,9 +5,7 @@ from types import SimpleNamespace
 
 import pandas as pd
 
-from backtest.reporting.benchmark import (
-    build_benchmark_curves_from_net_value_payload,
-)
+from backtest.reporting.benchmark import build_benchmark_curves_from_net_value_payload
 from config.sections_runtime import build_backtest
 
 
@@ -29,29 +27,21 @@ def test_build_backtest_parses_benchmark_config() -> None:
 def test_benchmark_payload_uses_configured_label_and_source_codes(monkeypatch) -> None:
     calls: list[str] = []
 
-    def _fake_read(symbol_code: str, trade_dates: list[str], *, start_date: str, end_date: str, cfg=None) -> pd.DataFrame:
+    def _fake_read(
+        symbol_code: str, trade_dates: list[str], *, start_date: str, end_date: str, cfg=None
+    ) -> pd.DataFrame:
         calls.append(symbol_code)
         if symbol_code != "399300.SZ":
             raise FileNotFoundError(symbol_code)
-        return pd.DataFrame(
-            {
-                "trade_date": pd.to_datetime(trade_dates),
-                "close": [100.0, 105.0, 110.0],
-            }
-        )
+        return pd.DataFrame({"trade_date": pd.to_datetime(trade_dates), "close": [100.0, 105.0, 110.0]})
 
     monkeypatch.setattr("backtest.reporting.benchmark._read_benchmark_daily", _fake_read)
     cfg = SimpleNamespace(
         backtest=SimpleNamespace(
-            benchmark_code="000300.SH",
-            benchmark_name="沪深300",
-            benchmark_source_codes=("000300.SH", "399300.SZ"),
+            benchmark_code="000300.SH", benchmark_name="沪深300", benchmark_source_codes=("000300.SH", "399300.SZ")
         )
     )
-    payload = {
-        "dates": ["2024-01-02", "2024-01-03", "2024-01-04"],
-        "net_value": [1.0, 1.1, 1.21],
-    }
+    payload = {"dates": ["2024-01-02", "2024-01-03", "2024-01-04"], "net_value": [1.0, 1.1, 1.21]}
 
     out = build_benchmark_curves_from_net_value_payload(payload, cfg=cfg)
 
@@ -73,16 +63,11 @@ def test_benchmark_has_no_tushare_fallback(monkeypatch) -> None:
     monkeypatch.setattr("backtest.reporting.benchmark._read_benchmark_daily", _missing)
     cfg = SimpleNamespace(
         backtest=SimpleNamespace(
-            benchmark_code="000300.SH",
-            benchmark_name="沪深300",
-            benchmark_source_codes=("000300.SH",),
+            benchmark_code="000300.SH", benchmark_name="沪深300", benchmark_source_codes=("000300.SH",)
         )
     )
 
-    result = build_benchmark_curves_from_net_value_payload(
-        {"dates": ["2024-01-02"], "net_value": [1.0]},
-        cfg=cfg,
-    )
+    result = build_benchmark_curves_from_net_value_payload({"dates": ["2024-01-02"], "net_value": [1.0]}, cfg=cfg)
 
     assert result == {}
     assert calls == ["000300.SH"]

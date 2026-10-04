@@ -1,10 +1,11 @@
 """Build the frozen identity protocol for the 27 Web strategy owners."""
+
 from __future__ import annotations
 
 import argparse
+import json
 from collections.abc import Mapping
 from datetime import datetime, timezone
-import json
 from pathlib import Path
 from typing import Any
 
@@ -23,12 +24,7 @@ from .build_web27_protocol_support import (
 )
 
 
-def build_protocol(
-    *,
-    freeze_root: Path,
-    candidate_root: Path,
-    output_dir: Path,
-) -> dict[str, Any]:
+def build_protocol(*, freeze_root: Path, candidate_root: Path, output_dir: Path) -> dict[str, Any]:
     freeze_root = freeze_root.resolve()
     candidate_root = candidate_root.resolve()
     output_dir = output_dir.resolve()
@@ -51,10 +47,7 @@ def build_protocol(
 
     discovered = discover_web_strategy_targets(candidate_web_root)
     discovered_ids = {target.name for target in discovered}
-    config_paths = sorted(
-        candidate_web_root.glob("*/config.ini"),
-        key=lambda path: str(path).casefold(),
-    )
+    config_paths = sorted(candidate_web_root.glob("*/config.ini"), key=lambda path: str(path).casefold())
     configured_names = {path.parent.name for path in config_paths}
     configured_ids = {f"web:{name}" for name in configured_names}
     if len(config_paths) != EXPECTED_WEB_OWNER_COUNT or len(discovered_ids) != EXPECTED_WEB_OWNER_COUNT:
@@ -214,9 +207,7 @@ def _write_exclusive(path: Path, payload: Mapping[str, Any]) -> None:
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        description="Capture the replay identity for the 27 active Web strategy owners."
-    )
+    parser = argparse.ArgumentParser(description="Capture the replay identity for the 27 active Web strategy owners.")
     parser.add_argument("--freeze-root", type=Path, default=DEFAULT_FREEZE_ROOT)
     parser.add_argument("--candidate-root", type=Path, default=ROOT)
     parser.add_argument("--output-dir", type=Path, required=True)
@@ -227,9 +218,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_arg_parser().parse_args(argv)
     try:
         protocol = build_protocol(
-            freeze_root=args.freeze_root,
-            candidate_root=args.candidate_root,
-            output_dir=args.output_dir,
+            freeze_root=args.freeze_root, candidate_root=args.candidate_root, output_dir=args.output_dir
         )
         protocol_path = args.output_dir.resolve() / "web27_protocol.json"
         _write_exclusive(protocol_path, protocol)

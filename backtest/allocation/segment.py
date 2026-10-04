@@ -1,6 +1,7 @@
 """
 Single-trade segment extraction.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -9,6 +10,7 @@ from typing import Sequence
 import numpy as np
 import pandas as pd
 
+from backtest.trade_state_machine import apply_trade_state_machine
 from core.constants import (
     COL_STOCK_CODE,
     COL_TRADE_DATE,
@@ -21,12 +23,7 @@ from core.exceptions import TradeSegmentError
 from core.invariants import assert_sorted_unique, ensure_trade_date_normalized
 from core.normalizers import normalize_direction_series
 
-from backtest.trade_state_machine import apply_trade_state_machine
-from ..execution_semantics import (
-    iterate_trade_windows_from_flags,
-    resolve_execution_semantics,
-)
-
+from ..execution_semantics import iterate_trade_windows_from_flags, resolve_execution_semantics
 
 _WINDOW_COLS = [
     "signal_date",
@@ -44,15 +41,7 @@ _WINDOW_COLS = [
     "segment_rows",
     "window_end_mark",
 ]
-_EXTRACT_BASE_COLS = (
-    COL_TRADE_DATE,
-    COL_STOCK_CODE,
-    "open",
-    "close",
-    "high",
-    "low",
-    SIGNAL_COL_DIRECTION,
-)
+_EXTRACT_BASE_COLS = (COL_TRADE_DATE, COL_STOCK_CODE, "open", "close", "high", "low", SIGNAL_COL_DIRECTION)
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,12 +52,7 @@ class _SegmentBounds:
     extra_day_included: bool
 
 
-def _normalize_segment_price_df(
-    price_df: pd.DataFrame,
-    *,
-    stock_code: str,
-    preprocessed: bool,
-) -> pd.DataFrame:
+def _normalize_segment_price_df(price_df: pd.DataFrame, *, stock_code: str, preprocessed: bool) -> pd.DataFrame:
     if price_df is None or len(price_df) == 0:
         raise TradeSegmentError(f"{stock_code}: price_df 为空，无法提取交易段落。")
     if COL_TRADE_DATE not in price_df.columns:
@@ -223,10 +207,7 @@ def build_trade_windows_from_signals(
 
 
 def build_trade_segment_frame(
-    price_df: pd.DataFrame,
-    trade_window: dict[str, object] | pd.Series,
-    *,
-    preprocessed: bool = False,
+    price_df: pd.DataFrame, trade_window: dict[str, object] | pd.Series, *, preprocessed: bool = False
 ) -> pd.DataFrame:
     stock_code = str(trade_window.get(COL_STOCK_CODE, "")).strip()
     norm = _normalize_segment_price_df(price_df, stock_code=stock_code or "UNKNOWN", preprocessed=preprocessed)
@@ -254,11 +235,7 @@ def build_trade_segment_frame(
     return segment
 
 
-def _normalize_extraction_frame(
-    price_df: pd.DataFrame,
-    *,
-    preprocessed: bool,
-) -> pd.DataFrame:
+def _normalize_extraction_frame(price_df: pd.DataFrame, *, preprocessed: bool) -> pd.DataFrame:
     if price_df is None or len(price_df) == 0:
         raise TradeSegmentError("price_df 为空，无法提取交易段落。")
     if COL_TRADE_DATE not in price_df.columns:
@@ -278,21 +255,16 @@ def _normalize_extraction_frame(
 
 def _resolve_segment_bounds(df: pd.DataFrame, start_date: pd.Timestamp) -> _SegmentBounds:
     normalized_start = pd.Timestamp(start_date).normalize()
-    buy_mask = (
-        (df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY)
-        & (df[COL_TRADE_DATE] == normalized_start)
-    )
+    buy_mask = (df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY) & (df[COL_TRADE_DATE] == normalized_start)
     buy_positions = df.index[buy_mask]
     if buy_positions.empty:
         raise TradeSegmentError(
-            "提取交易段落失败：没有找到买入信号 "
-            f"trade_date={normalized_start}（price_df 内无对应 buy）。"
+            f"提取交易段落失败：没有找到买入信号 trade_date={normalized_start}（price_df 内无对应 buy）。"
         )
     start_pos = int(buy_positions[0])
     if start_pos >= len(df) - 1:
         raise TradeSegmentError(
-            "提取交易段落失败：买入信号位于样本最后一天 "
-            f"trade_date={normalized_start}，无法 next-bar-open 成交。"
+            f"提取交易段落失败：买入信号位于样本最后一天 trade_date={normalized_start}，无法 next-bar-open 成交。"
         )
 
     tail = df.iloc[start_pos + 1 :]
@@ -302,12 +274,7 @@ def _resolve_segment_bounds(df: pd.DataFrame, start_date: pd.Timestamp) -> _Segm
     sell_pos = int(sell_positions[0])
     extra_pos = sell_pos + 1
     extra_day_included = extra_pos <= len(df) - 1
-    return _SegmentBounds(
-        start_pos,
-        extra_pos if extra_day_included else sell_pos,
-        False,
-        extra_day_included,
-    )
+    return _SegmentBounds(start_pos, extra_pos if extra_day_included else sell_pos, False, extra_day_included)
 
 
 def _project_extracted_segment(df: pd.DataFrame, bounds: _SegmentBounds) -> pd.DataFrame:
@@ -332,10 +299,7 @@ def _project_extracted_segment(df: pd.DataFrame, bounds: _SegmentBounds) -> pd.D
 
 
 def extract_trade_segment(
-    price_df: pd.DataFrame,
-    start_date: pd.Timestamp,
-    *,
-    preprocessed: bool = False,
+    price_df: pd.DataFrame, start_date: pd.Timestamp, *, preprocessed: bool = False
 ) -> pd.DataFrame:
     """
     从价格序列中提取单笔交易段落。
@@ -347,8 +311,4 @@ def extract_trade_segment(
     return _project_extracted_segment(df, _resolve_segment_bounds(df, start_date))
 
 
-__all__ = [
-    "build_trade_segment_frame",
-    "build_trade_windows_from_signals",
-    "extract_trade_segment",
-]
+__all__ = ["build_trade_segment_frame", "build_trade_windows_from_signals", "extract_trade_segment"]

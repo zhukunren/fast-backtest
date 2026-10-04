@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import copy
 import configparser
+import copy
 import fnmatch
 import importlib.util
 import json
@@ -40,31 +40,12 @@ EXPECTED_FLOOR_RATCHETS = {
     "overall": {"statement": 84.70, "branch": 70.30, "combined": 81.05},
     "config_contracts": {"statement": 84.91, "branch": 72.50, "combined": 81.90},
     "data_cache": {"statement": 86.30, "branch": 76.10, "combined": 83.65},
-    "execution_netvalue_trading": {
-        "statement": 87.80,
-        "branch": 70.70,
-        "combined": 83.50,
-    },
-    "orchestration_allocation": {
-        "statement": 87.50,
-        "branch": 70.90,
-        "combined": 83.30,
-    },
-    "strategies_runtime_static_checks": {
-        "statement": 83.80,
-        "branch": 65.10,
-        "combined": 79.10,
-    },
+    "execution_netvalue_trading": {"statement": 87.80, "branch": 70.70, "combined": 83.50},
+    "orchestration_allocation": {"statement": 87.50, "branch": 70.90, "combined": 83.30},
+    "strategies_runtime_static_checks": {"statement": 83.80, "branch": 65.10, "combined": 79.10},
     "web_backend": {"statement": 81.90, "branch": 69.10, "combined": 78.50},
 }
-TEST_PATHS = (
-    "config/0.py",
-    "data/1.py",
-    "backtest/2.py",
-    "app/3.py",
-    "strategies/4.py",
-    "web/5.py",
-)
+TEST_PATHS = ("config/0.py", "data/1.py", "backtest/2.py", "app/3.py", "strategies/4.py", "web/5.py")
 
 
 def _policy(value: float = 0.0) -> dict[str, float]:
@@ -103,12 +84,7 @@ def _manifest() -> dict:
         },
         "overall": {"floors": _policy(), "next_targets": _policy()},
         "groups": [
-            {
-                "name": name,
-                "patterns": [TEST_PATHS[index]],
-                "floors": _policy(),
-                "next_targets": _policy(),
-            }
+            {"name": name, "patterns": [TEST_PATHS[index]], "floors": _policy(), "next_targets": _policy()}
             for index, name in enumerate(GROUP_NAMES)
         ],
     }
@@ -118,14 +94,7 @@ def _coverage_payload(paths: list[str]) -> dict:
     return {
         "meta": {"format": 3, "branch_coverage": True},
         "files": {
-            path: {
-                "summary": {
-                    "covered_lines": 8,
-                    "num_statements": 10,
-                    "covered_branches": 3,
-                    "num_branches": 4,
-                }
-            }
+            path: {"summary": {"covered_lines": 8, "num_statements": 10, "covered_branches": 3, "num_branches": 4}}
             for path in paths
         },
     }
@@ -215,9 +184,7 @@ def test_grouped_coverage_rejects_ungrouped_and_multiply_grouped_files(tmp_path:
 
 def test_grouped_coverage_rejects_framework_strategy_exclusion(tmp_path: Path) -> None:
     manifest = _manifest()
-    manifest["inventory"]["exclusions"].append(
-        {"pattern": "strategies/**", "reason": "Must not be allowed."}
-    )
+    manifest["inventory"]["exclusions"].append({"pattern": "strategies/**", "reason": "Must not be allowed."})
 
     payload = audit.audit_grouped_coverage(
         root=tmp_path,
@@ -247,21 +214,13 @@ def test_grouped_coverage_requires_branch_data(tmp_path: Path) -> None:
     assert "branch_coverage_not_enabled" in _kinds(payload)
 
 
-def test_product_inventory_includes_untracked_files_and_deduplicates(
-    tmp_path: Path,
-    monkeypatch,
-) -> None:
+def test_product_inventory_includes_untracked_files_and_deduplicates(tmp_path: Path, monkeypatch) -> None:
     for relative_path in ("web/z.py", "backtest/a.py", "app/B.py", "tests/ignored.py"):
         path = tmp_path / relative_path
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("", encoding="utf-8")
     commands: list[tuple[str, ...]] = []
-    outputs = iter(
-        (
-            b"web/z.py\0backtest/a.py\0",
-            b"backtest/a.py\0app/B.py\0tests/ignored.py\0",
-        )
-    )
+    outputs = iter((b"web/z.py\0backtest/a.py\0", b"backtest/a.py\0app/B.py\0tests/ignored.py\0"))
 
     def fake_run(command, **_kwargs):
         commands.append(tuple(command))
@@ -269,10 +228,7 @@ def test_product_inventory_includes_untracked_files_and_deduplicates(
 
     monkeypatch.setattr(grouping.subprocess, "run", fake_run)
 
-    paths = audit.collect_tracked_product_files(
-        root=tmp_path,
-        product_roots=("app", "backtest", "web"),
-    )
+    paths = audit.collect_tracked_product_files(root=tmp_path, product_roots=("app", "backtest", "web"))
 
     assert paths == ["app/B.py", "backtest/a.py", "web/z.py"]
     assert commands == [
@@ -281,10 +237,7 @@ def test_product_inventory_includes_untracked_files_and_deduplicates(
     ]
 
 
-def test_untracked_product_file_cannot_bypass_group_classification(
-    tmp_path: Path,
-    monkeypatch,
-) -> None:
+def test_untracked_product_file_cannot_bypass_group_classification(tmp_path: Path, monkeypatch) -> None:
     for relative_path in ("config/0.py", "backtest/unclassified.py"):
         path = tmp_path / relative_path
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -304,16 +257,12 @@ def test_untracked_product_file_cannot_bypass_group_classification(
     )
 
     assert "ungrouped_product_file" in _kinds(payload)
-    assert {item.get("path") for item in payload["violations"]} >= {
-        "backtest/unclassified.py"
-    }
+    assert {item.get("path") for item in payload["violations"]} >= {"backtest/unclassified.py"}
 
 
 @pytest.mark.parametrize("failing_call", (0, 1), ids=("tracked", "untracked"))
 def test_product_inventory_fails_closed_when_either_git_command_fails(
-    tmp_path: Path,
-    monkeypatch,
-    failing_call: int,
+    tmp_path: Path, monkeypatch, failing_call: int
 ) -> None:
     call_count = 0
 
@@ -340,13 +289,8 @@ def test_product_inventory_fails_closed_when_either_git_command_fails(
 
 
 def test_current_manifest_exactly_classifies_tracked_product_inventory() -> None:
-    manifest = json.loads(
-        (ROOT / "config" / "coverage-groups-v1.json").read_text(encoding="utf-8")
-    )
-    paths = audit.collect_tracked_product_files(
-        root=ROOT,
-        product_roots=manifest["inventory"]["product_roots"],
-    )
+    manifest = json.loads((ROOT / "config" / "coverage-groups-v1.json").read_text(encoding="utf-8"))
+    paths = audit.collect_tracked_product_files(root=ROOT, product_roots=manifest["inventory"]["product_roots"])
 
     grouped, exclusions, violations = audit._classification(manifest, paths)
 
@@ -357,9 +301,7 @@ def test_current_manifest_exactly_classifies_tracked_product_inventory() -> None
     assert grouped["strategies_runtime_static_checks"]
     execution_paths = set(grouped["execution_netvalue_trading"])
     dynamic_paths = {
-        path
-        for path in paths
-        if path == "backtest/portfolio_quotes.py" or path.startswith("backtest/target_weight/")
+        path for path in paths if path == "backtest/portfolio_quotes.py" or path.startswith("backtest/target_weight/")
     }
     assert dynamic_paths
     assert dynamic_paths <= execution_paths
@@ -372,10 +314,7 @@ def test_current_manifest_exactly_classifies_tracked_product_inventory() -> None
         record["summary"]["covered_lines"] = record["summary"]["num_statements"]
         record["summary"]["covered_branches"] = record["summary"]["num_branches"]
     payload = audit.audit_grouped_coverage(
-        root=ROOT,
-        manifest=manifest,
-        coverage_payload=complete_coverage,
-        tracked_paths=paths,
+        root=ROOT, manifest=manifest, coverage_payload=complete_coverage, tracked_paths=paths
     )
     assert payload["ok"] is True
     assert payload["violations"] == []
@@ -385,9 +324,7 @@ def test_current_manifest_exactly_classifies_tracked_product_inventory() -> None
 
 
 def test_current_manifest_floors_match_independent_v1_ratchets() -> None:
-    manifest = json.loads(
-        (ROOT / "config" / "coverage-groups-v1.json").read_text(encoding="utf-8")
-    )
+    manifest = json.loads((ROOT / "config" / "coverage-groups-v1.json").read_text(encoding="utf-8"))
 
     assert grouping.COVERAGE_FLOOR_RATCHETS == EXPECTED_FLOOR_RATCHETS
     assert audit.validate_manifest(manifest) == []
@@ -406,12 +343,7 @@ def test_current_manifest_floors_match_independent_v1_ratchets() -> None:
 def test_manifest_validation_rejects_extra_zero_floor_group() -> None:
     manifest = _manifest()
     manifest["groups"].append(
-        {
-            "name": "debt_escape",
-            "patterns": ["future_product/**"],
-            "floors": _policy(),
-            "next_targets": _policy(),
-        }
+        {"name": "debt_escape", "patterns": ["future_product/**"], "floors": _policy(), "next_targets": _policy()}
     )
 
     errors = audit.validate_manifest(manifest, enforce_floor_ratchets=False)
@@ -423,11 +355,7 @@ def test_coverage_config_omits_only_named_generated_and_web_snapshots() -> None:
     parser = configparser.ConfigParser()
     config_path = ROOT / "config" / "coverage-v1.ini"
     assert parser.read(config_path, encoding="utf-8") == [str(config_path)]
-    omitted = {
-        line.strip().replace("\\", "/")
-        for line in parser["report"]["omit"].splitlines()
-        if line.strip()
-    }
+    omitted = {line.strip().replace("\\", "/") for line in parser["report"]["omit"].splitlines() if line.strip()}
 
     assert "strategy_library/generated/*" in omitted
     assert "web/.claude/*" in omitted
@@ -436,19 +364,12 @@ def test_coverage_config_omits_only_named_generated_and_web_snapshots() -> None:
     assert not any(pattern.startswith("strategies/") for pattern in omitted)
     assert parser["report"].getboolean("include_namespace_packages") is True
 
-    manifest = json.loads(
-        (ROOT / "config" / "coverage-groups-v1.json").read_text(encoding="utf-8")
-    )
-    paths = audit.collect_tracked_product_files(
-        root=ROOT,
-        product_roots=manifest["inventory"]["product_roots"],
-    )
+    manifest = json.loads((ROOT / "config" / "coverage-groups-v1.json").read_text(encoding="utf-8"))
+    paths = audit.collect_tracked_product_files(root=ROOT, product_roots=manifest["inventory"]["product_roots"])
     _, exclusions, _ = audit._classification(manifest, paths)
     excluded_paths = {str(item["path"]) for item in exclusions}
     omitted_tracked_paths = {
-        path
-        for path in paths
-        if any(fnmatch.fnmatchcase(path.casefold(), pattern.casefold()) for pattern in omitted)
+        path for path in paths if any(fnmatch.fnmatchcase(path.casefold(), pattern.casefold()) for pattern in omitted)
     }
     assert omitted_tracked_paths == excluded_paths
 

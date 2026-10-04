@@ -1,11 +1,11 @@
 """Shared constants and primitive validators for ESWA protocol modules."""
+
 from __future__ import annotations
 
 import hashlib
 import json
 import re
 from typing import Any, Mapping
-
 
 SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 DATE_RE = re.compile(r"^\d{8}$")

@@ -1,6 +1,6 @@
 """Independent opening-dislocation repair rule built from raw daily bars."""
+
 from __future__ import annotations
-from strategies.api import build_shared_panel_feature_graph
 
 import numpy as np
 import pandas as pd
@@ -9,12 +9,12 @@ from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
 from core.dataframe_utils import normalize_columns, parse_trade_date, validate_required_columns
 from strategies.api import (
     BaseStrategy,
-    build_board_time_ok as _build_board_time_ok,
     build_index_time_ok,
+    build_shared_panel_feature_graph,
     compute_feature_batch,
     compute_signal_batch,
 )
-
+from strategies.api import build_board_time_ok as _build_board_time_ok
 
 _ROW = "__repair_source_row__"
 
@@ -28,26 +28,8 @@ STRATEGY_META = {
         "A negative opening dislocation that is absorbed into a high close is a "
         "short-horizon demand-repair event when the raw market tape confirms it."
     ),
-    "required_fields": [
-        "trade_date",
-        "stock_code",
-        "open",
-        "high",
-        "low",
-        "close",
-        "volume",
-        "amount",
-    ],
-    "price_columns": [
-        "trade_date",
-        "stock_code",
-        "open",
-        "high",
-        "low",
-        "close",
-        "volume",
-        "amount",
-    ],
+    "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
+    "price_columns": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
     "universe_assumption": {
         "source": "config.backtest",
         "locked": True,
@@ -60,15 +42,8 @@ STRATEGY_META = {
         "canonical_engine": "legacy",
         "evidence_role": "same-period strategy research",
     },
-    "expected_market_regimes": [
-        "volume expansion",
-        "measured market weakness",
-        "high-close dispersion repair",
-    ],
-    "independence": {
-        "signal_family": "opening_dislocation_absorption",
-        "research_basis": "raw_market_data",
-    },
+    "expected_market_regimes": ["volume expansion", "measured market weakness", "high-close dispersion repair"],
+    "independence": {"signal_family": "opening_dislocation_absorption", "research_basis": "raw_market_data"},
     "sort_spec": ["-candidate_priority"],
     "portfolio_num_j": 3,
     "portfolio_num_i": 2,
@@ -135,10 +110,7 @@ def _date_market_state(frame: pd.DataFrame) -> pd.DataFrame:
         daily[f"{name}20"] = daily[name].shift(1).rolling(20, min_periods=20).mean()
     daily["market_volume_delta"] = daily["market_volume"] - daily["market_volume20"]
     daily["market_gap20"] = (
-        frame.groupby("trade_date", sort=True)["gap_pct"].median()
-        .shift(1)
-        .rolling(20, min_periods=20)
-        .mean()
+        frame.groupby("trade_date", sort=True)["gap_pct"].median().shift(1).rolling(20, min_periods=20).mean()
     )
     return daily.reset_index()
 
@@ -147,10 +119,7 @@ def _repair_market_filter(frame: pd.DataFrame) -> pd.Series:
     volume = frame["market_volume"]
     high_close = frame["market_close"]
     return (
-        (
-            (volume > 1.38521)
-            & (frame["market_limit5"] <= 0.0172982)
-        )
+        ((volume > 1.38521) & (frame["market_limit5"] <= 0.0172982))
         | (
             (volume <= 1.38521)
             & (high_close <= 0.544402)
@@ -199,11 +168,7 @@ def _repair_formula(frame: pd.DataFrame) -> pd.DataFrame:
     out["amount_base20"] = _group_mean(out, "amount", 20)
     market = _date_market_state(out)
     out = out.merge(market, on="trade_date", how="left", sort=False, validate="many_to_one")
-    return (
-        out.sort_values(_ROW, kind="mergesort")
-        .drop(columns=[_ROW])
-        .reset_index(drop=True)
-    )
+    return out.sort_values(_ROW, kind="mergesort").drop(columns=[_ROW]).reset_index(drop=True)
 
 
 def _repair_signals(frame: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
@@ -221,12 +186,16 @@ def _repair_signals(frame: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataF
         & _repair_market_filter(out)
     ).fillna(False)
     out["candidate_priority"] = (
-        2.0 * out["intraday_recovery"]
-        - 1.2 * out["gap_pct"]
-        + 0.6 * out["close_position"]
-        + 0.2 * out["lower_tail"]
-        + 0.15 * out["ret_20"]
-    ).replace([np.inf, -np.inf], np.nan).fillna(-1.0e9)
+        (
+            2.0 * out["intraday_recovery"]
+            - 1.2 * out["gap_pct"]
+            + 0.6 * out["close_position"]
+            + 0.2 * out["lower_tail"]
+            + 0.15 * out["ret_20"]
+        )
+        .replace([np.inf, -np.inf], np.nan)
+        .fillna(-1.0e9)
+    )
     sells = eligible.groupby(out["stock_code"], sort=False).shift(2, fill_value=False).fillna(False)
     restored = out.sort_values(_ROW, kind="mergesort").drop(columns=[_ROW]).reset_index(drop=True)
     buy = eligible.to_numpy(dtype=bool, copy=False)[np.argsort(out[_ROW].to_numpy())]
@@ -271,6 +240,35 @@ FEATURE_GRAPH = build_shared_panel_feature_graph(
     Strategy,
     graph_id="strategy_library.generated.codex_2021_now_intraday_repair_reclaim_3x2",
     input_names=("open", "high", "low", "close", "volume", "amount"),
-    output_names=("ret_1", "ret_20", "gap_pct", "intraday_recovery", "close_position", "lower_tail", "volume_ratio", "amount_base20", "market_return", "market_breadth", "market_close", "market_volume", "market_dispersion", "market_limit", "market_return5", "market_return20", "market_breadth5", "market_breadth20", "market_close5", "market_close20", "market_volume5", "market_volume20", "market_dispersion5", "market_dispersion20", "market_limit5", "market_limit20", "market_volume_delta", "market_gap20"),
+    output_names=(
+        "ret_1",
+        "ret_20",
+        "gap_pct",
+        "intraday_recovery",
+        "close_position",
+        "lower_tail",
+        "volume_ratio",
+        "amount_base20",
+        "market_return",
+        "market_breadth",
+        "market_close",
+        "market_volume",
+        "market_dispersion",
+        "market_limit",
+        "market_return5",
+        "market_return20",
+        "market_breadth5",
+        "market_breadth20",
+        "market_close5",
+        "market_close20",
+        "market_volume5",
+        "market_volume20",
+        "market_dispersion5",
+        "market_dispersion20",
+        "market_limit5",
+        "market_limit20",
+        "market_volume_delta",
+        "market_gap20",
+    ),
 )
 Strategy.FEATURE_GRAPH = FEATURE_GRAPH

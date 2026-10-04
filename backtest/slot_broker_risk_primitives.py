@@ -1,15 +1,17 @@
 """Shared state and quote/constraint primitives for slot risk fills."""
+
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 from dataclasses import dataclass, field
-import math
 from typing import Any, cast
 
 import pandas as pd
 
 from core.constants import COL_TRADE_DATE
 from core.invariants import ensure_trade_date_normalized
+
 from .constraints import check_execution_quote, max_trade_qty
 from .risk_fill_metadata import resolve_risk_reason as _resolve_risk_reason
 
@@ -52,28 +54,17 @@ class SlotShadowState:
 
 
 def build_risk_day_context(
-    *,
-    slot_id: str,
-    row: pd.Series,
-    raw_positions: dict[str, dict[str, Any]],
-    raw_util_col: str,
+    *, slot_id: str, row: pd.Series, raw_positions: dict[str, dict[str, Any]], raw_util_col: str
 ) -> RiskDayContext:
     trade_date = pd.Timestamp(row[COL_TRADE_DATE]).normalize()
     raw_value = row.get(raw_util_col)
     raw_ratio = float(pd.to_numeric(raw_value, errors="coerce")) if pd.notna(raw_value) else 0.0
     effective_value = row.get("effective_position_ratio")
-    effective_ratio = (
-        float(pd.to_numeric(effective_value, errors="coerce"))
-        if pd.notna(effective_value)
-        else raw_ratio
-    )
+    effective_ratio = float(pd.to_numeric(effective_value, errors="coerce")) if pd.notna(effective_value) else raw_ratio
     risk_state = str(row.get("risk_state", "") or "").strip()
     dd_state = str(row.get("dd_state", "") or "").strip()
     risk_reason = _resolve_risk_reason(
-        before_ratio=raw_ratio,
-        after_ratio=effective_ratio,
-        risk_state=risk_state,
-        dd_state=dd_state,
+        before_ratio=raw_ratio, after_ratio=effective_ratio, risk_state=risk_state, dd_state=dd_state
     )
     ratio_note = (
         f"风控调仓 槽位仓位 {raw_ratio:.4f} -> {effective_ratio:.4f}"
@@ -82,10 +73,7 @@ def build_risk_day_context(
     )
     state_note = "；".join(
         part
-        for part in (
-            f"净值风控 {risk_state}" if risk_state else "",
-            f"回撤风控 {dd_state}" if dd_state else "",
-        )
+        for part in (f"净值风控 {risk_state}" if risk_state else "", f"回撤风控 {dd_state}" if dd_state else "")
         if part
     )
     note = f"{risk_reason}；{ratio_note}；{state_note}" if state_note else f"{risk_reason}；{ratio_note}"
@@ -102,9 +90,7 @@ def build_risk_day_context(
     )
 
 
-def normalize_strategy_slot_fills(
-    df: pd.DataFrame | None,
-) -> dict[pd.Timestamp, list[dict[str, object]]]:
+def normalize_strategy_slot_fills(df: pd.DataFrame | None) -> dict[pd.Timestamp, list[dict[str, object]]]:
     if not isinstance(df, pd.DataFrame) or df.empty:
         return {}
     normalized = df.copy()
@@ -113,13 +99,11 @@ def normalize_strategy_slot_fills(
     normalized["side"] = normalized["side"].astype(str).str.strip().str.lower()
     normalized["qty"] = pd.to_numeric(normalized["qty"], errors="coerce").fillna(0).astype(int)
     cash_delta_series = normalized.get("cash_delta")
-    normalized["cash_delta"] = pd.to_numeric(cash_delta_series, errors="coerce") if cash_delta_series is not None else None
+    normalized["cash_delta"] = (
+        pd.to_numeric(cash_delta_series, errors="coerce") if cash_delta_series is not None else None
+    )
     if "_slot_event_seq" not in normalized.columns:
-        normalized["_slot_event_seq"] = pd.Series(
-            range(1, len(normalized) + 1),
-            index=normalized.index,
-            dtype="int64",
-        )
+        normalized["_slot_event_seq"] = pd.Series(range(1, len(normalized) + 1), index=normalized.index, dtype="int64")
     if "source" in normalized.columns:
         source = normalized["source"].astype(str).str.strip().str.lower()
         normalized = normalized.loc[source.ne("risk")]
@@ -133,9 +117,7 @@ def normalize_strategy_slot_fills(
     return grouped
 
 
-def build_slot_snapshot_by_date(
-    df: pd.DataFrame,
-) -> dict[pd.Timestamp, dict[str, dict[str, Any]]]:
+def build_slot_snapshot_by_date(df: pd.DataFrame) -> dict[pd.Timestamp, dict[str, dict[str, Any]]]:
     """Build valuation snapshots without turning carried marks into quotes."""
     snapshots: dict[pd.Timestamp, dict[str, dict[str, Any]]] = {}
     work = ensure_trade_date_normalized(df.copy(), col=COL_TRADE_DATE)
@@ -219,13 +201,7 @@ def trade_price(day: RiskDayContext, stock_code: str) -> float:
     return price if math.isfinite(price) and price > 0 else 0.0
 
 
-def risk_trade_rejection(
-    day: RiskDayContext,
-    *,
-    stock_code: str,
-    side: str,
-    trade_constraints: Any,
-) -> str | None:
+def risk_trade_rejection(day: RiskDayContext, *, stock_code: str, side: str, trade_constraints: Any) -> str | None:
     if trade_constraints is None:
         return None
     item = day.raw_positions.get(stock_code, {})
@@ -244,9 +220,7 @@ def risk_trade_rejection(
 
 
 def overlay_snapshot_execution_quote(
-    raw_positions: dict[pd.Timestamp, dict[str, dict[str, Any]]],
-    *,
-    quote_resolver: Any,
+    raw_positions: dict[pd.Timestamp, dict[str, dict[str, Any]]], *, quote_resolver: Any
 ) -> None:
     if quote_resolver is None:
         return

@@ -1,4 +1,5 @@
 """Full, measured rebuild of Web strategy-cache generations."""
+
 from __future__ import annotations
 
 import argparse
@@ -13,21 +14,14 @@ from typing import Any
 
 import psutil
 
-
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_LIBRARY_ROOT = Path(__file__).resolve().parents[1] / "strategy_library"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.artifact_schema import ARTIFACT_SCHEMA_VERSION, artifact_schema_fields
+from web import library_cache, library_cache_publication, library_catalog, library_metadata, library_runtime
 from web.cache_management import inspect_current_web_cache
-from web import (
-    library_cache,
-    library_cache_publication,
-    library_catalog,
-    library_metadata,
-    library_runtime,
-)
 
 
 def _utc_now() -> str:
@@ -76,15 +70,9 @@ class _PeakRssSampler:
 
         def _sample() -> None:
             while not self._stop.is_set():
-                self.peak_rss_bytes = max(
-                    self.peak_rss_bytes,
-                    _process_tree_rss_bytes(root),
-                )
+                self.peak_rss_bytes = max(self.peak_rss_bytes, _process_tree_rss_bytes(root))
                 self._stop.wait(self._interval_sec)
-            self.peak_rss_bytes = max(
-                self.peak_rss_bytes,
-                _process_tree_rss_bytes(root),
-            )
+            self.peak_rss_bytes = max(self.peak_rss_bytes, _process_tree_rss_bytes(root))
 
         self._thread = threading.Thread(target=_sample, daemon=True)
         self._thread.start()
@@ -98,11 +86,11 @@ class _PeakRssSampler:
 def _strategy_names(library_root: Path, selected: list[str] | None) -> list[str]:
     root = Path(library_root)
     if selected:
-        available = {
-            path.name
-            for path in root.iterdir()
-            if path.is_dir() and (path / "config.ini").is_file()
-        } if root.is_dir() else set()
+        available = (
+            {path.name for path in root.iterdir() if path.is_dir() and (path / "config.ini").is_file()}
+            if root.is_dir()
+            else set()
+        )
         requested = {str(item).strip() for item in selected if str(item).strip()}
         unknown = sorted(requested - available, key=str.casefold)
         if unknown:
@@ -111,12 +99,7 @@ def _strategy_names(library_root: Path, selected: list[str] | None) -> list[str]
     if not root.is_dir():
         return []
     return sorted(
-        [
-            path.name
-            for path in root.iterdir()
-            if path.is_dir() and (path / "config.ini").is_file()
-        ],
-        key=str.casefold,
+        [path.name for path in root.iterdir() if path.is_dir() and (path / "config.ini").is_file()], key=str.casefold
     )
 
 
@@ -175,36 +158,27 @@ def rebuild_cache_generations(
             strategy_dir = root / name
             before = inspect_current_web_cache(strategy_dir)
             item_started = time.perf_counter()
-            date_overrides = (
-                _current_effective_window(strategy_dir)
-                if preserve_effective_windows
-                else None
-            )
+            date_overrides = _current_effective_window(strategy_dir) if preserve_effective_windows else None
             if preserve_effective_windows:
-                result = library_runtime._run_single(
-                    name,
-                    date_overrides=date_overrides,
-                    clear_outputs=clear_outputs,
-                )
+                result = library_runtime._run_single(name, date_overrides=date_overrides, clear_outputs=clear_outputs)
             else:
-                result = library_runtime._run_single(
-                    name,
-                    clear_outputs=clear_outputs,
-                )
+                result = library_runtime._run_single(name, clear_outputs=clear_outputs)
             elapsed = time.perf_counter() - item_started
             after = inspect_current_web_cache(strategy_dir)
             status = str(result.get("status") or "failed")
-            results.append({
-                "name": name,
-                "status": status,
-                "ok": status in {"completed", "no_signal"} and bool(after.get("ok")),
-                "error": str(result.get("error") or after.get("error") or ""),
-                "duration_sec": round(elapsed, 6),
-                "previous_generation_id": str(before.get("generation_id") or ""),
-                "generation_id": str(after.get("generation_id") or ""),
-                "artifact_count": int(after.get("artifact_count") or 0),
-                "size_bytes": int(after.get("size_bytes") or 0),
-            })
+            results.append(
+                {
+                    "name": name,
+                    "status": status,
+                    "ok": status in {"completed", "no_signal"} and bool(after.get("ok")),
+                    "error": str(result.get("error") or after.get("error") or ""),
+                    "duration_sec": round(elapsed, 6),
+                    "previous_generation_id": str(before.get("generation_id") or ""),
+                    "generation_id": str(after.get("generation_id") or ""),
+                    "artifact_count": int(after.get("artifact_count") or 0),
+                    "size_bytes": int(after.get("size_bytes") or 0),
+                }
+            )
     finally:
         sampler.stop()
         library_runtime.LIBRARY_ROOT = previous_library_root

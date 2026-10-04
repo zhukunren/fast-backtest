@@ -1,4 +1,5 @@
 """Execution orchestration for Web strategy library backtests."""
+
 from __future__ import annotations
 
 import time
@@ -13,23 +14,22 @@ from web.execution import execute_web_backtest
 from web.library_cache_identity import _build_cache_config_signature
 from web.library_catalog import invalidate_library_catalog_cache, list_library
 from web.library_metadata import (
-    BacktestWindowError,
     LIBRARY_ROOT,
+    BacktestWindowError,
     _normalize_yyyymmdd_text,
     _parse_strategy_config,
-    _strategy_config_parse_error,
     _resolve_effective_backtest_window,
     _resolve_library_strategy_file,
+    _strategy_config_parse_error,
     validate_backtest_window,
 )
+from web.library_runtime_batch import start_library_backtest_batch
 from web.log_service import log_event
 from web.run_config import build_library_run_overrides
 from web.run_result_payloads import apply_duration, build_library_run_result
-from web.task_states import BACKTEST_PROGRESS
 from web.task_coordinator import TaskOwnershipError
 from web.task_lease import current_task_lease
-from web.library_runtime_batch import start_library_backtest_batch
-
+from web.task_states import BACKTEST_PROGRESS
 
 _progress_state = BACKTEST_PROGRESS
 
@@ -54,10 +54,7 @@ def _build_failure_cache_meta(
     resolved_config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     failure_meta = library_cache_publication._normalize_library_cache_meta(
-        dict(initial_meta or {}),
-        name=name,
-        module=module,
-        source_path=source_path,
+        dict(initial_meta or {}), name=name, module=module, source_path=source_path
     )
     cache_config = _build_cache_config_signature(
         strat_cfg,
@@ -90,10 +87,10 @@ def _publish_failure_state(
     strat_cfg = _parse_strategy_config(cfg_path) if cfg_path.is_file() else {}
     module = str(strat_cfg.get("strategy.module") or "")
     source_path = _resolve_library_strategy_file(strategy_dir, module) if module else None
-    effective_window = dict(preflight_window or {
-        "start_time": strat_cfg.get("backtest.start_time", ""),
-        "end_time": strat_cfg.get("backtest.end_time", ""),
-    })
+    effective_window = dict(
+        preflight_window
+        or {"start_time": strat_cfg.get("backtest.start_time", ""), "end_time": strat_cfg.get("backtest.end_time", "")}
+    )
     message = str(error or "回测失败")
     try:
         failure_meta = _build_failure_cache_meta(
@@ -107,11 +104,7 @@ def _publish_failure_state(
         )
         _publish_with_task_lease(
             lambda: library_cache_publication._write_failure_cache(
-                name,
-                module=module,
-                status="failed",
-                error=message,
-                meta=failure_meta,
+                name, module=module, status="failed", error=message, meta=failure_meta
             )
         )
     except TaskOwnershipError:
@@ -143,9 +136,7 @@ def _publish_failure_state(
 
 
 def _preflight_library_backtest_windows(
-    names: list[str],
-    *,
-    date_overrides: dict[str, dict[str, Any]] | None = None,
+    names: list[str], *, date_overrides: dict[str, dict[str, Any]] | None = None
 ) -> dict[str, dict[str, str]]:
     """Validate all configured windows before claiming a background task."""
     validated: set[tuple[str, str]] = set()
@@ -166,20 +157,14 @@ def _preflight_library_backtest_windows(
             # Malformed/incomplete catalog entries are reported by _run_single;
             # they must not prevent valid strategies from reaching the worker.
             continue
-        per_strategy_dates = (
-            date_overrides.get(name)
-            if isinstance(date_overrides, dict)
-            else None
-        )
+        per_strategy_dates = date_overrides.get(name) if isinstance(date_overrides, dict) else None
         per_strategy_dates = per_strategy_dates if isinstance(per_strategy_dates, dict) else {}
 
         requested_start = _normalize_yyyymmdd_text(
-            per_strategy_dates.get("start_time")
-            or strat_cfg.get("backtest.start_time")
+            per_strategy_dates.get("start_time") or strat_cfg.get("backtest.start_time")
         )
         requested_end = _normalize_yyyymmdd_text(
-            per_strategy_dates.get("end_time")
-            or strat_cfg.get("backtest.end_time")
+            per_strategy_dates.get("end_time") or strat_cfg.get("backtest.end_time")
         )
         if requested_start and requested_end:
             requested_key = (requested_start, requested_end)
@@ -190,19 +175,12 @@ def _preflight_library_backtest_windows(
         requested_cache_key = (name, requested_start, requested_end)
         effective_window = effective_windows.get(requested_cache_key)
         if effective_window is None:
-            effective_window = _resolve_effective_backtest_window(
-                strat_cfg,
-                date_overrides=per_strategy_dates,
-            )
+            effective_window = _resolve_effective_backtest_window(strat_cfg, date_overrides=per_strategy_dates)
             effective_windows[requested_cache_key] = dict(effective_window)
-        effective_key = (
-            str(effective_window.get("start_time") or ""),
-            str(effective_window.get("end_time") or ""),
-        )
+        effective_key = (str(effective_window.get("start_time") or ""), str(effective_window.get("end_time") or ""))
         if not all(effective_key):
             raise BacktestWindowError(
-                f"策略 {name} 未解析出完整回测日期: "
-                f"start_date={effective_key[0]!r} end_date={effective_key[1]!r}"
+                f"策略 {name} 未解析出完整回测日期: start_date={effective_key[0]!r} end_date={effective_key[1]!r}"
             )
         if effective_key not in validated:
             validate_backtest_window(*effective_key)
@@ -218,6 +196,8 @@ def _run_single(
     *,
     clear_outputs: bool = False,
     preflight_window: dict[str, Any] | None = None,
+    base_cfg: Any | None = None,
+    runtime_host: Any | None = None,
 ) -> dict[str, Any]:
     """Run and publish one strategy from the Web strategy library."""
     started_at = time.time()
@@ -226,10 +206,10 @@ def _run_single(
     strat_cfg = _parse_strategy_config(cfg_path) if cfg_path.is_file() else {}
     module = strat_cfg.get("strategy.module", "")
     source_path: Path | None = None
-    effective_window: dict[str, Any] = dict(preflight_window or {
-        "start_time": strat_cfg.get("backtest.start_time", ""),
-        "end_time": strat_cfg.get("backtest.end_time", ""),
-    })
+    effective_window: dict[str, Any] = dict(
+        preflight_window
+        or {"start_time": strat_cfg.get("backtest.start_time", ""), "end_time": strat_cfg.get("backtest.end_time", "")}
+    )
     resolved_config: dict[str, Any] = {}
 
     def _failure_meta_base(initial: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -245,21 +225,12 @@ def _run_single(
             resolved_config=resolved_config,
         )
 
-    def _record_failure(
-        *,
-        status: str,
-        error: str | None,
-        initial_meta: dict[str, Any] | None = None,
-    ) -> str:
+    def _record_failure(*, status: str, error: str | None, initial_meta: dict[str, Any] | None = None) -> str:
         message = str(error or "回测失败")
         try:
             _publish_with_task_lease(
                 lambda: library_cache_publication._write_failure_cache(
-                    name,
-                    module=module,
-                    status=status,
-                    error=message,
-                    meta=_failure_meta_base(initial_meta),
+                    name, module=module, status=status, error=message, meta=_failure_meta_base(initial_meta)
                 )
             )
         except TaskOwnershipError:
@@ -300,10 +271,7 @@ def _run_single(
     )
     if not module:
         result["status"] = "failed"
-        result["error"] = _record_failure(
-            status="failed",
-            error="config.ini missing strategy.module",
-        )
+        result["error"] = _record_failure(status="failed", error="config.ini missing strategy.module")
         apply_duration(result, started_at=started_at)
         log_event(
             "ERROR",
@@ -321,10 +289,7 @@ def _run_single(
     if source_path is None:
         result["status"] = "config_failed"
         result["error"] = _record_failure(
-            status="config_failed",
-            error=(
-                "config.ini strategy.module must point to a local strategy file"
-            ),
+            status="config_failed", error=("config.ini strategy.module must point to a local strategy file")
         )
         apply_duration(result, started_at=started_at)
         log_event(
@@ -342,38 +307,24 @@ def _run_single(
     strategy_dir.mkdir(parents=True, exist_ok=True)
 
     try:
-        base_cfg = get_config(reload=True)
+        base_cfg = get_config(reload=True) if base_cfg is None else base_cfg
         if preflight_window is None:
-            effective_window = _resolve_effective_backtest_window(
-                strat_cfg,
-                date_overrides=date_overrides,
-            )
+            effective_window = _resolve_effective_backtest_window(strat_cfg, date_overrides=date_overrides)
         runtime_cfg = dict(strat_cfg)
         runtime_cfg["strategy.module"] = str(source_path)
         # Execute the exact window validated during preflight.  Without this
         # explicit override a clipped configured end date was only recorded in
         # metadata while the engine still ran the original window.
-        overrides = build_library_run_overrides(
-            runtime_cfg,
-            output_root=strategy_dir,
-            date_overrides=effective_window,
-        )
+        overrides = build_library_run_overrides(runtime_cfg, output_root=strategy_dir, date_overrides=effective_window)
         if clear_outputs:
             overrides["run.clear_outputs"] = True
-        resolved_config = library_evaluation_identity._resolved_execution_config(
-            base_cfg,
-            overrides,
-        )
-        execution = execute_web_backtest(
-            base_cfg=base_cfg,
-            overrides=overrides,
-        )
+        resolved_config = library_evaluation_identity._resolved_execution_config(base_cfg, overrides)
+        runtime_args = {"runtime_host": runtime_host} if runtime_host is not None else {}
+        execution = execute_web_backtest(base_cfg=base_cfg, overrides=overrides, **runtime_args)
         if execution.status in {"config_failed", "failed", "error"}:
             result["status"] = execution.status
             result["error"] = _record_failure(
-                status=execution.status,
-                error=execution.error,
-                initial_meta=dict(execution.meta or {}),
+                status=execution.status, error=execution.error, initial_meta=dict(execution.meta or {})
             )
             return result
         if execution.status == "completed":
@@ -383,15 +334,10 @@ def _run_single(
 
         if execution.run_result is not None:
             meta = library_cache_publication._enrich_meta_with_run_result(
-                dict(execution.meta or {}),
-                execution.run_result,
-                status=result["status"],
+                dict(execution.meta or {}), execution.run_result, status=result["status"]
             )
             meta = library_cache_publication._normalize_library_cache_meta(
-                meta,
-                name=name,
-                module=module,
-                source_path=source_path,
+                meta, name=name, module=module, source_path=source_path
             )
             cache_config = _build_cache_config_signature(
                 strat_cfg,
@@ -410,23 +356,12 @@ def _run_single(
                 date_overrides=date_overrides,
                 run_result=execution.run_result,
             )
-            outcome_context = getattr(
-                getattr(execution, "outcome", None),
-                "ctx",
-                None,
-            )
+            outcome_context = getattr(getattr(execution, "outcome", None), "ctx", None)
             output_cfg = getattr(outcome_context, "cfg", None)
             _publish_with_task_lease(
                 lambda: (
-                    library_cache_publication._persist_library_outputs(
-                        execution.run_result,
-                        output_cfg,
-                    ),
-                    library_cache_publication._publish_cache(
-                        execution.run_result,
-                        meta,
-                        strategy_dir,
-                    ),
+                    library_cache_publication._persist_library_outputs(execution.run_result, output_cfg),
+                    library_cache_publication._publish_cache(execution.run_result, meta, strategy_dir),
                 )
             )
     except TaskOwnershipError:
@@ -451,10 +386,12 @@ def _run_single(
     return result
 
 
+run_library_strategy = _run_single
+publish_library_failure = _publish_failure_state
+
+
 def start_library_backtest(
-    names: list[str] | None = None,
-    *,
-    date_overrides: dict[str, dict[str, Any]] | None = None,
+    names: list[str] | None = None, *, date_overrides: dict[str, dict[str, Any]] | None = None
 ) -> bool:
     """Run selected library strategies sequentially in a background thread."""
     return start_library_backtest_batch(

@@ -6,6 +6,10 @@
 ## 当前规则
 
 - `web/docs/WORKFLOW_RULES.md` - Web 子系统修改规则。
+- `/codex` 提供鉴权后的 SDK 策略生产面板，本机账号登录、固定条件迭代、真实回测反馈和安装流程见
+  `web/README.md` 的“Codex 策略生产面板”；正式缓存仍走现有两段导出。
+- Web 回测采用独立任务队列和受内存预算限制的 worker 进程；同一请求内复用 RuntimeHost，保留先导出本轮
+  Web 数据再发布正式缓存的两段流程。队列、取消、资源参数及同机 WSGI 约束见 `web/README.md`。
 - Web 策略库按当前 generation 展示历史回测结果；源码或配置变化不会单独使结果过期，策略对比只要求回测起止区间一致。
 - `mark_to_market` 窗口末只生成估值；Web cache generation 始终从当前 `RunResult` 生成，已有 generation
   可在详情页只读比较；只有管理命令执行审计或回切，查看历史不会修改 current。

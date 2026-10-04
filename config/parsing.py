@@ -1,6 +1,7 @@
 """
 Primitive parsing helpers for app config.
 """
+
 from __future__ import annotations
 
 import os
@@ -58,10 +59,4 @@ def resolve_path(base: Path, raw: str) -> Path:
     return (base / path).resolve()
 
 
-__all__ = [
-    "parse_bool",
-    "parse_float",
-    "parse_int",
-    "pick_env",
-    "resolve_path",
-]
+__all__ = ["parse_bool", "parse_float", "parse_int", "pick_env", "resolve_path"]

@@ -7,11 +7,7 @@ _par_jit = None
 
 
 def defer_entry_day_signal_close_exits(
-    entry: np.ndarray,
-    exit_: np.ndarray,
-    *,
-    allow_intraday: bool,
-    shift_t1_sell: bool = False,
+    entry: np.ndarray, exit_: np.ndarray, *, allow_intraday: bool, shift_t1_sell: bool = False
 ) -> np.ndarray:
     """
     Defer signal-close exits only when they collide with an actual fresh entry.
@@ -122,12 +118,7 @@ def _get_par_jit():
     return _par_jit
 
 
-def compute_positions(
-    entry: np.ndarray,
-    exit_: np.ndarray,
-    *,
-    allow_intraday: bool,
-) -> np.ndarray:
+def compute_positions(entry: np.ndarray, exit_: np.ndarray, *, allow_intraday: bool) -> np.ndarray:
     n = len(entry)
     positions = np.zeros(n, dtype=int)
     prev = 0
@@ -146,11 +137,7 @@ def compute_positions(
 
 
 def compute_exec_flags(
-    entry: np.ndarray,
-    exit_: np.ndarray,
-    positions: np.ndarray,
-    *,
-    allow_intraday: bool,
+    entry: np.ndarray, exit_: np.ndarray, positions: np.ndarray, *, allow_intraday: bool
 ) -> tuple[np.ndarray, np.ndarray]:
     prev_pos = np.roll(positions, 1)
     if len(prev_pos) > 0:
@@ -296,4 +283,3 @@ def compute_positions_and_returns(
         prev_pos = curr_pos
 
     return positions, buy_exec, sell_exec, daily_returns
-

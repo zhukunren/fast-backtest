@@ -1,6 +1,7 @@
 """
 测试脚本 - 验证回测系统
 """
+
 from __future__ import annotations
 
 import sys
@@ -11,12 +12,14 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+
 from tests_support import build_price_frame, temporary_env, write_local_market_dataset
 
 # 确保项目根路径在 sys.path（兼容直接运行 python tests/test_basic.py）
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
 
 def _prepare_sample_data(sample_dir: Path) -> None:
     trade_days = pd.bdate_range("2024-01-02", "2024-06-28")
@@ -50,10 +53,7 @@ def _prepare_sample_data(sample_dir: Path) -> None:
 def _get_sample_dir() -> Path:
     sample_dir = Path(tempfile.gettempdir()) / "backtest_test_basic_sample"
     sample_dir.mkdir(parents=True, exist_ok=True)
-    if not (
-        (sample_dir / "stock_basic.csv").is_file()
-        and (sample_dir / "prices" / "300001.SZ.csv").is_file()
-    ):
+    if not ((sample_dir / "stock_basic.csv").is_file() and (sample_dir / "prices" / "300001.SZ.csv").is_file()):
         _prepare_sample_data(sample_dir)
     return sample_dir
 
@@ -73,22 +73,20 @@ def _with_local_test_env():
 def _get_local_test_cfg():
     from config import apply_config_overrides, get_config
 
-    return apply_config_overrides(
-        get_config(reload=True),
-        {"mysql.daily_fields": ()},
-    )
+    return apply_config_overrides(get_config(reload=True), {"mysql.daily_fields": ()})
 
 
 def test_imports() -> None:
     """测试模块导入"""
     print("1. Testing imports...")
-    from config import get_config  # noqa: F401
-    from strategies.spec import get_strategy_spec  # noqa: F401
-    from backtest.panel_native import PricePanel, SelectionBatch  # noqa: F401
-    from data import read_ohlcv_from_mysql, get_all_stocks, select_time  # noqa: F401
-    from strategies.api import BaseStrategy, load_strategy  # noqa: F401
     from backtest.engine_batch import run_backtest_all_stocks  # noqa: F401
     from backtest.orchestration import run_backtest  # noqa: F401
+    from backtest.panel_native import PricePanel, SelectionBatch  # noqa: F401
+    from config import get_config  # noqa: F401
+    from data import get_all_stocks, read_ohlcv_from_mysql, select_time  # noqa: F401
+    from strategies.api import BaseStrategy, load_strategy  # noqa: F401
+    from strategies.spec import get_strategy_spec  # noqa: F401
+
     print("   All imports OK!")
 
 
@@ -130,13 +128,7 @@ def test_data_loading() -> None:
 
     with _with_local_test_env():
         cfg = _get_local_test_cfg()
-        df = read_ohlcv_from_mysql(
-            "300001.SZ",
-            "stock",
-            start_date="20240101",
-            end_date="20240301",
-            cfg=cfg,
-        )
+        df = read_ohlcv_from_mysql("300001.SZ", "stock", start_date="20240101", end_date="20240301", cfg=cfg)
         assert not df.empty, "DataFrame should not be empty"
         assert "close" in df.columns, "Should have 'close' column"
         print(f"   Data loaded: {len(df)} rows")
@@ -154,20 +146,10 @@ def test_strategy_signals() -> None:
     with _with_local_test_env():
         cfg = _get_local_test_cfg()
         strategy = load_strategy(cfg.strategy.module)
-        df = read_ohlcv_from_mysql(
-            "300001.SZ",
-            "stock",
-            start_date="20240101",
-            end_date="20240628",
-            cfg=cfg,
-        )
+        df = read_ohlcv_from_mysql("300001.SZ", "stock", start_date="20240101", end_date="20240628", cfg=cfg)
         if "stock_code" not in df.columns:
             df = df.assign(stock_code="300001.SZ")
-        run = run_panel_strategy(
-            strategy,
-            df,
-            spec=get_strategy_spec(module=strategy),
-        )
+        run = run_panel_strategy(strategy, df, spec=get_strategy_spec(module=strategy))
         df_result = run.signal_frame()
 
         assert "direction" in df_result.columns, "Should have 'direction' column"
@@ -195,10 +177,7 @@ def test_repo_hygiene() -> None:
         ROOT / "tests",
         ROOT / "tools",
     ]
-    forbidden_tokens = [
-        "_tmp" + "_reversal_probe",
-        "_probe" + "_runtime",
-    ]
+    forbidden_tokens = ["_tmp" + "_reversal_probe", "_probe" + "_runtime"]
     offenders: list[str] = []
     current_test = Path(__file__).resolve()
     for scan_root in scan_roots:

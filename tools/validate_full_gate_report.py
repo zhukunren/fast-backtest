@@ -39,17 +39,10 @@ _FULL_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 
 
 def required_step_specs(
-    *,
-    profile: str,
-    gate_set: str = "required",
-    require_web_build: bool,
-    require_topn_slice: bool = False,
+    *, profile: str, gate_set: str = "required", require_web_build: bool, require_topn_slice: bool = False
 ) -> tuple[GateCommand, ...]:
     commands = build_gate_commands(
-        profile=profile,
-        gate_set=gate_set,
-        include_topn_slice=require_topn_slice,
-        include_web_build=require_web_build,
+        profile=profile, gate_set=gate_set, include_topn_slice=require_topn_slice, include_web_build=require_web_build
     )
     required = [command for command in commands if command.required]
     required.append(GateCommand("worktree_stability", (), cwd="."))
@@ -60,11 +53,7 @@ def _add_error(errors: list[dict[str, str]], code: str, detail: str) -> None:
     errors.append({"code": code, "detail": detail})
 
 
-def _git_identity(
-    report: Mapping[str, Any],
-    key: str,
-    errors: list[dict[str, str]],
-) -> dict[str, Any]:
+def _git_identity(report: Mapping[str, Any], key: str, errors: list[dict[str, str]]) -> dict[str, Any]:
     identity = report.get(key)
     if not isinstance(identity, Mapping):
         _add_error(errors, f"missing_{key}", f"report.{key} must be an object")
@@ -77,11 +66,7 @@ def _git_identity(
 
 
 def _validate_report_header(
-    report: Mapping[str, Any],
-    *,
-    expected_profile: str,
-    expected_gate_set: str,
-    errors: list[dict[str, str]],
+    report: Mapping[str, Any], *, expected_profile: str, expected_gate_set: str, errors: list[dict[str, str]]
 ) -> None:
     if type(report.get("schema_version")) is not int or report.get("schema_version") != 2:
         _add_error(errors, "schema_version_mismatch", "report.schema_version must be 2")
@@ -90,29 +75,16 @@ def _validate_report_header(
     if report.get("gate_set") != expected_gate_set:
         _add_error(errors, "gate_set_mismatch", f"expected {expected_gate_set!r}, got {report.get('gate_set')!r}")
     if report.get("status") != "completed":
-        _add_error(
-            errors,
-            "status_not_completed",
-            f"expected 'completed', got {report.get('status')!r}",
-        )
+        _add_error(errors, "status_not_completed", f"expected 'completed', got {report.get('status')!r}")
     if report.get("ok") is not True:
         _add_error(errors, "report_failed", "report.ok must be true")
     if report.get("identity_stable") is not True:
         _add_error(errors, "identity_unstable", "report.identity_stable must be true")
     if report.get("failed_step"):
-        _add_error(
-            errors,
-            "report_failed_step",
-            f"report declares failed_step={report.get('failed_step')!r}",
-        )
+        _add_error(errors, "report_failed_step", f"report declares failed_step={report.get('failed_step')!r}")
 
 
-def _validate_git_identities(
-    report: Mapping[str, Any],
-    *,
-    expected_commit: str,
-    errors: list[dict[str, str]],
-) -> None:
+def _validate_git_identities(report: Mapping[str, Any], *, expected_commit: str, errors: list[dict[str, str]]) -> None:
     start_git = _git_identity(report, "identity", errors)
     end_git = _git_identity(report, "identity_end", errors)
     for label, git_identity, mismatch_code, dirty_code in (
@@ -121,18 +93,12 @@ def _validate_git_identities(
     ):
         observed_commit = str(git_identity.get("commit") or "").casefold()
         if observed_commit != expected_commit:
-            _add_error(
-                errors,
-                mismatch_code,
-                f"{label} commit {observed_commit!r} does not match {expected_commit!r}",
-            )
+            _add_error(errors, mismatch_code, f"{label} commit {observed_commit!r} does not match {expected_commit!r}")
         if git_identity.get("dirty") is not False:
             _add_error(errors, dirty_code, f"{label} Git identity must have dirty=false")
         if git_identity.get("collection_ok") is not True:
             _add_error(
-                errors,
-                f"{label}_identity_collection_failed",
-                f"{label} Git identity must have collection_ok=true",
+                errors, f"{label}_identity_collection_failed", f"{label} Git identity must have collection_ok=true"
             )
         if shape_error := git_identity_shape_error(git_identity):
             _add_error(errors, f"{label}_identity_invalid", f"{label} Git identity {shape_error}")
@@ -140,11 +106,7 @@ def _validate_git_identities(
         _add_error(errors, "git_identity_mismatch", "start and end Git identities differ")
 
 
-def _index_steps(
-    raw_steps: Any,
-    *,
-    errors: list[dict[str, str]],
-) -> dict[str, Mapping[str, Any]]:
+def _index_steps(raw_steps: Any, *, errors: list[dict[str, str]]) -> dict[str, Mapping[str, Any]]:
     observed: dict[str, Mapping[str, Any]] = {}
     duplicate_steps: list[str] = []
     if not isinstance(raw_steps, list):
@@ -161,18 +123,12 @@ def _index_steps(
         observed[name] = step
     if duplicate_steps:
         _add_error(
-            errors,
-            "duplicate_step",
-            "duplicate steps: " + ", ".join(sorted(set(duplicate_steps), key=str.casefold)),
+            errors, "duplicate_step", "duplicate steps: " + ", ".join(sorted(set(duplicate_steps), key=str.casefold))
         )
     return observed
 
 
-def _identity_python_executable(
-    report: Mapping[str, Any],
-    key: str,
-    errors: list[dict[str, str]],
-) -> str | None:
+def _identity_python_executable(report: Mapping[str, Any], key: str, errors: list[dict[str, str]]) -> str | None:
     identity = report.get(key)
     if not isinstance(identity, Mapping):
         return None
@@ -194,19 +150,11 @@ def _identity_python_executable(
     return normalized
 
 
-def _validate_python_identities(
-    report: Mapping[str, Any],
-    *,
-    errors: list[dict[str, str]],
-) -> str | None:
+def _validate_python_identities(report: Mapping[str, Any], *, errors: list[dict[str, str]]) -> str | None:
     start_executable = _identity_python_executable(report, "identity", errors)
     end_executable = _identity_python_executable(report, "identity_end", errors)
     if start_executable is not None and end_executable is not None and start_executable != end_executable:
-        _add_error(
-            errors,
-            "python_identity_mismatch",
-            "start and end Python executable fingerprints differ",
-        )
+        _add_error(errors, "python_identity_mismatch", "start and end Python executable fingerprints differ")
     return start_executable
 
 
@@ -215,31 +163,19 @@ def _command_option(command: tuple[str, ...], option: str) -> str:
     return command[index + 1]
 
 
-def _validate_topn_summary(
-    step: Mapping[str, Any],
-    *,
-    spec: GateCommand,
-    errors: list[dict[str, str]],
-) -> None:
+def _validate_topn_summary(step: Mapping[str, Any], *, spec: GateCommand, errors: list[dict[str, str]]) -> None:
     summary = step.get("summary")
     if not isinstance(summary, Mapping):
         _add_error(errors, "missing_topn_evidence", "topn_slice.summary must be an object")
         return
     evidence = summary.get("topn_slice")
     if not isinstance(evidence, Mapping):
-        _add_error(
-            errors,
-            "missing_topn_evidence",
-            "topn_slice.summary.topn_slice must be an object",
-        )
+        _add_error(errors, "missing_topn_evidence", "topn_slice.summary.topn_slice must be an object")
         return
     trade_date = _command_option(spec.command, "--date")
     top = int(_command_option(spec.command, "--top"))
     evidence_errors = validate_topn_slice_evidence(
-        evidence,
-        expected_trade_date=trade_date,
-        expected_top=top,
-        verify_input=False,
+        evidence, expected_trade_date=trade_date, expected_top=top, verify_input=False
     )
     for detail in evidence_errors:
         _add_error(errors, "invalid_topn_evidence", detail)
@@ -272,10 +208,7 @@ def _validate_report_command_consistency(
                     )
                 else:
                     python_executables.add(normalized_executable)
-                    if (
-                        identity_python_executable is not None
-                        and normalized_executable != identity_python_executable
-                    ):
+                    if identity_python_executable is not None and normalized_executable != identity_python_executable:
                         _add_error(
                             errors,
                             "step_python_executable_mismatch",
@@ -286,31 +219,21 @@ def _validate_report_command_consistency(
                 continue
             observed_tmp = parse_gate_tmp_arg(command[index])
             if observed_tmp is None:
-                _add_error(
-                    errors,
-                    "invalid_gate_tmp_path",
-                    f"step {spec.name!r} has an invalid gate temporary path",
-                )
+                _add_error(errors, "invalid_gate_tmp_path", f"step {spec.name!r} has an invalid gate temporary path")
                 continue
             if portable_gate_tmp_arg(command[index]) != command[index]:
                 _add_error(
-                    errors,
-                    "nonportable_gate_tmp_path",
-                    f"step {spec.name!r} must use a gate-tmp:// portable path",
+                    errors, "nonportable_gate_tmp_path", f"step {spec.name!r} must use a gate-tmp:// portable path"
                 )
             gate_tmp_roots.add(observed_tmp[2])
 
     if len(python_executables) > 1:
         _add_error(
-            errors,
-            "inconsistent_python_executable",
-            "all Python steps must use the same executable fingerprint",
+            errors, "inconsistent_python_executable", "all Python steps must use the same executable fingerprint"
         )
     if len(gate_tmp_roots) > 1:
         _add_error(
-            errors,
-            "inconsistent_gate_tmp_root",
-            "all gate temporary command arguments must share one portable run id",
+            errors, "inconsistent_gate_tmp_root", "all gate temporary command arguments must share one portable run id"
         )
 
 
@@ -336,11 +259,7 @@ def _validate_steps(
         else []
     )
     if observed_order != list(required_steps):
-        _add_error(
-            errors,
-            "noncanonical_step_order",
-            f"expected {list(required_steps)!r}, got {observed_order!r}",
-        )
+        _add_error(errors, "noncanonical_step_order", f"expected {list(required_steps)!r}, got {observed_order!r}")
 
     failed_steps: list[str] = []
     for spec in required_specs:
@@ -357,32 +276,19 @@ def _validate_steps(
             )
         if step.get("ok") is not True or not valid_returncode:
             failed_steps.append(spec.name)
-            _add_error(
-                errors,
-                "failed_step",
-                f"step {spec.name!r} did not complete successfully",
-            )
+            _add_error(errors, "failed_step", f"step {spec.name!r} did not complete successfully")
         if not commands_match(step.get("command"), spec.command):
             _add_error(
-                errors,
-                "step_command_mismatch",
-                f"step {spec.name!r} command does not match the canonical command",
+                errors, "step_command_mismatch", f"step {spec.name!r} command does not match the canonical command"
             )
         expected_cwd = spec.cwd or "."
         cwd = step.get("cwd")
         if not isinstance(cwd, str) or cwd.replace("\\", "/") != expected_cwd.replace("\\", "/"):
-            _add_error(
-                errors,
-                "step_cwd_mismatch",
-                f"step {spec.name!r} cwd must be {expected_cwd!r}",
-            )
+            _add_error(errors, "step_cwd_mismatch", f"step {spec.name!r} cwd must be {expected_cwd!r}")
         if spec.name == "topn_slice":
             _validate_topn_summary(step, spec=spec, errors=errors)
     _validate_report_command_consistency(
-        observed,
-        required_specs=required_specs,
-        identity_python_executable=identity_python_executable,
-        errors=errors,
+        observed, required_specs=required_specs, identity_python_executable=identity_python_executable, errors=errors
     )
     return missing_steps, failed_steps
 
@@ -399,23 +305,12 @@ def validate_full_gate_report(
     errors: list[dict[str, str]] = []
     normalized_commit = str(expected_commit).strip().casefold()
     if not _FULL_SHA_RE.fullmatch(normalized_commit):
-        _add_error(
-            errors,
-            "invalid_expected_commit",
-            "expected commit must be a full 40-character hexadecimal Git SHA",
-        )
+        _add_error(errors, "invalid_expected_commit", "expected commit must be a full 40-character hexadecimal Git SHA")
     _validate_report_header(
-        report,
-        expected_profile=expected_profile,
-        expected_gate_set=expected_gate_set,
-        errors=errors,
+        report, expected_profile=expected_profile, expected_gate_set=expected_gate_set, errors=errors
     )
     for location in host_path_locations(report):
-        _add_error(
-            errors,
-            "host_path_in_report",
-            f"{location} contains a host-specific absolute path",
-        )
+        _add_error(errors, "host_path_in_report", f"{location} contains a host-specific absolute path")
     _validate_git_identities(report, expected_commit=normalized_commit, errors=errors)
     identity_python_executable = _validate_python_identities(report, errors=errors)
     required_specs = required_step_specs(

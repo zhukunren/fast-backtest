@@ -1,13 +1,6 @@
 <script setup lang="ts">
 import UserFacingMessage from '../../../components/UserFacingMessage.vue'
-import {
-  ArrowUpRight,
-  Check,
-  Play,
-  RefreshCw,
-  TrendingUp,
-  X,
-} from '@lucide/vue'
+import { ArrowUpRight, Check, Play, RefreshCw, TrendingUp, X } from '@lucide/vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { fetchLibraryDetail, fetchLibraryNetValue } from '../../../api/strategies'
 import type { LibraryDetailResponse, NetValuePayload, StrategyLibraryItem } from '../../../types/library'
@@ -79,14 +72,12 @@ const statusClass = computed(() => {
   return 'is-idle'
 })
 
-const tags = computed(() => [
-  props.item.style_label,
-  props.item.portfolio_label,
-  props.item.family_label,
-]
-  .map(v => String(v || '').trim())
-  .filter((v, i, arr) => v && arr.indexOf(v) === i)
-  .slice(0, 3))
+const tags = computed(() =>
+  [props.item.style_label, props.item.portfolio_label, props.item.family_label]
+    .map((v) => String(v || '').trim())
+    .filter((v, i, arr) => v && arr.indexOf(v) === i)
+    .slice(0, 3),
+)
 
 function formatPercent(value?: number | null, showSign = false): string {
   if (itemState.value !== 'ready' || typeof value !== 'number' || !Number.isFinite(value)) return '—'
@@ -95,15 +86,21 @@ function formatPercent(value?: number | null, showSign = false): string {
 }
 
 function formatDrawdown(value?: number | null): string {
-  return itemState.value === 'ready' && typeof value === 'number' && Number.isFinite(value) ? `-${(Math.abs(value) * 100).toFixed(2)}%` : '—'
+  return itemState.value === 'ready' && typeof value === 'number' && Number.isFinite(value)
+    ? `-${(Math.abs(value) * 100).toFixed(2)}%`
+    : '—'
 }
 
 function formatNumber(value?: number | null, digits = 2): string {
-  return itemState.value === 'ready' && typeof value === 'number' && Number.isFinite(value) ? value.toFixed(digits) : '—'
+  return itemState.value === 'ready' && typeof value === 'number' && Number.isFinite(value)
+    ? value.toFixed(digits)
+    : '—'
 }
 
 function formatCount(value?: number | null): string {
-  return itemState.value === 'ready' && typeof value === 'number' && Number.isFinite(value) ? Math.round(value).toLocaleString('zh-CN') : '—'
+  return itemState.value === 'ready' && typeof value === 'number' && Number.isFinite(value)
+    ? Math.round(value).toLocaleString('zh-CN')
+    : '—'
 }
 
 async function loadNetValue(name: string) {
@@ -118,7 +115,11 @@ async function loadNetValue(name: string) {
     const payload = await fetchLibraryNetValue(name, controller.signal)
     if (controller.signal.aborted) return
     const values = payload.net_value || []
-    if (values.length && (payload.dates?.length !== values.length || values.some(value => typeof value !== 'number' || !Number.isFinite(value) || value <= 0))) {
+    if (
+      values.length &&
+      (payload.dates?.length !== values.length ||
+        values.some((value) => typeof value !== 'number' || !Number.isFinite(value) || value <= 0))
+    ) {
       throw new Error('净值数据不完整，请刷新结果后重试。')
     }
     netValueData.value = payload
@@ -156,13 +157,17 @@ onBeforeUnmount(() => {
 const curveMetrics = computed(() => {
   if (itemState.value !== 'ready' || netValueError.value) return null
   const dates = netValueData.value?.dates || []
-  const values = (netValueData.value?.net_value || [])
-    .filter((value): value is number => typeof value === 'number' && Number.isFinite(value))
+  const values = (netValueData.value?.net_value || []).filter(
+    (value): value is number => typeof value === 'number' && Number.isFinite(value),
+  )
 
   // Fallback to sparkline if net value data is empty
-  const rawValues = values.length >= 2
-    ? values
-    : (props.item.sparkline || []).filter((value): value is number => typeof value === 'number' && Number.isFinite(value))
+  const rawValues =
+    values.length >= 2
+      ? values
+      : (props.item.sparkline || []).filter(
+          (value): value is number => typeof value === 'number' && Number.isFinite(value),
+        )
 
   if (rawValues.length < 2) return null
 
@@ -179,7 +184,7 @@ const curveMetrics = computed(() => {
     return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)) }
   })
 
-  const polylineStr = points.map(p => `${p.x},${p.y}`).join(' ')
+  const polylineStr = points.map((p) => `${p.x},${p.y}`).join(' ')
   const areaStr = `0,120 ${polylineStr} 320,120`
 
   return {
@@ -222,11 +227,7 @@ const curveMetrics = computed(() => {
     </header>
 
     <div class="preview-panel-actions">
-      <a
-        class="preview-primary-btn"
-        :href="detailHref"
-        @click="emit('openDetail', item.name)"
-      >
+      <a class="preview-primary-btn" :href="detailHref" @click="emit('openDetail', item.name)">
         <span>完整详情</span>
         <ArrowUpRight :size="14" aria-hidden="true" />
       </a>
@@ -300,9 +301,7 @@ const curveMetrics = computed(() => {
     <!-- 净值走势图 -->
     <section class="preview-chart-section" aria-label="净值走势图">
       <div class="preview-chart-head">
-        <span class="preview-section-title">
-          <TrendingUp :size="14" aria-hidden="true" />净值走势
-        </span>
+        <span class="preview-section-title"> <TrendingUp :size="14" aria-hidden="true" />净值走势 </span>
         <span v-if="curveMetrics?.endDate" class="preview-chart-meta">
           {{ curveMetrics.startDate }} ~ {{ curveMetrics.endDate }}
         </span>
@@ -322,10 +321,7 @@ const curveMetrics = computed(() => {
         </div>
         <div v-else class="preview-svg-wrap">
           <svg viewBox="0 0 320 120" class="preview-svg-chart" role="img" :aria-label="`${title}净值走势`">
-            <polygon
-              :points="curveMetrics.area"
-              fill="var(--ui-chart-area)"
-            />
+            <polygon :points="curveMetrics.area" fill="var(--ui-chart-area)" />
             <polyline
               :points="curveMetrics.polyline"
               fill="none"
@@ -346,7 +342,11 @@ const curveMetrics = computed(() => {
     <!-- 策略信息与规则 -->
     <section class="preview-details-section" aria-label="策略信息">
       <p v-if="definitionLoading" class="preview-definition-state" aria-live="polite">正在载入策略规则…</p>
-      <div v-else-if="definitionError" class="preview-chart-error" role="alert"><UserFacingMessage :message="definitionError" /><button type="button" @click="loadDefinition">重新加载规则</button></div>
+      <div v-else-if="definitionError" class="preview-chart-error" role="alert">
+        <UserFacingMessage :message="definitionError" /><button type="button" @click="loadDefinition">
+          重新加载规则
+        </button>
+      </div>
       <div class="preview-detail-row">
         <span class="preview-detail-label">策略描述</span>
         <p class="preview-detail-text">{{ summary }}</p>

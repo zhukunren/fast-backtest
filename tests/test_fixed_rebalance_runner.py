@@ -22,7 +22,6 @@ from backtest.fixed_rebalance_runner import (
 from core.exceptions import DataValidationError
 from tests_support.panel_native_fixtures import make_quote_store
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -67,14 +66,8 @@ def _cfg(tmp_path: Path) -> SimpleNamespace:
 
 
 def test_parse_fixed_rebalance_weights_accepts_json_and_assignments(tmp_path: Path) -> None:
-    assert parse_fixed_rebalance_weights('{"aaa.sh": 0.25, "BBB.SH": 0.75}') == {
-        "AAA.SH": 0.25,
-        "BBB.SH": 0.75,
-    }
-    assert parse_fixed_rebalance_weights("aaa.sh=0.4, bbb.sh:0.6") == {
-        "AAA.SH": 0.4,
-        "BBB.SH": 0.6,
-    }
+    assert parse_fixed_rebalance_weights('{"aaa.sh": 0.25, "BBB.SH": 0.75}') == {"AAA.SH": 0.25, "BBB.SH": 0.75}
+    assert parse_fixed_rebalance_weights("aaa.sh=0.4, bbb.sh:0.6") == {"AAA.SH": 0.4, "BBB.SH": 0.6}
 
     weights_path = tmp_path / "weights.json"
     weights_path.write_text('{"CCC.SH": 1.0}', encoding="utf-8")
@@ -82,14 +75,8 @@ def test_parse_fixed_rebalance_weights_accepts_json_and_assignments(tmp_path: Pa
 
 
 def test_parse_fixed_rebalance_dates_accepts_json_and_csv() -> None:
-    assert parse_fixed_rebalance_dates('["2024-01-01", "2024-02-01"]') == (
-        "2024-01-01",
-        "2024-02-01",
-    )
-    assert parse_fixed_rebalance_dates("2024-01-01,2024-02-01") == (
-        "2024-01-01",
-        "2024-02-01",
-    )
+    assert parse_fixed_rebalance_dates('["2024-01-01", "2024-02-01"]') == ("2024-01-01", "2024-02-01")
+    assert parse_fixed_rebalance_dates("2024-01-01,2024-02-01") == ("2024-01-01", "2024-02-01")
 
 
 def test_build_target_weight_decision_routes_symbol_type_and_market_data(monkeypatch, tmp_path: Path) -> None:
@@ -103,36 +90,27 @@ def test_build_target_weight_decision_routes_symbol_type_and_market_data(monkeyp
         return make_quote_store({code: _price_frame(code) for code in codes})
 
     monkeypatch.setattr(fixed_runner, "load_fixed_rebalance_quote_store", _fake_loader)
-    official_trade_days = pd.DatetimeIndex(
-        ["2024-01-02", "2024-01-03", "2024-01-04", "2024-02-01"]
-    )
+    official_trade_days = pd.DatetimeIndex(["2024-01-02", "2024-01-03", "2024-01-04", "2024-02-01"])
 
     decision = build_target_weight_decision(
-        cfg=_cfg(tmp_path),
-        start_time="20240101",
-        end_time="20240201",
-        trade_days=official_trade_days,
+        cfg=_cfg(tmp_path), start_time="20240101", end_time="20240201", trade_days=official_trade_days
     )
 
     assert captured["codes"] == ("AAA.SH", "BBB.SH")
     assert captured["symbol_type"] == "etf"
     assert dict(decision.target_weights) == {"AAA.SH": 0.5, "BBB.SH": 0.5}
     assert decision.target_weight_plan is not None
-    assert dict(decision.target_weight_plan.weights) == {
-        "AAA.SH": 0.5,
-        "BBB.SH": 0.5,
-    }
+    assert dict(decision.target_weight_plan.weights) == {"AAA.SH": 0.5, "BBB.SH": 0.5}
     assert decision.symbol_type == "etf"
     assert decision.trade_days.equals(official_trade_days)
-    assert decision.quote_store.trade_days.tolist() == pd.to_datetime(
-        ["2024-01-02", "2024-01-03", "2024-02-01"]
-    ).tolist()
+    assert (
+        decision.quote_store.trade_days.tolist() == pd.to_datetime(["2024-01-02", "2024-01-03", "2024-02-01"]).tolist()
+    )
     assert decision.quote_store.stock_codes == ("AAA.SH", "BBB.SH")
 
 
 def test_build_target_weight_decision_requires_explicit_calendar_before_loading_quotes(
-    monkeypatch,
-    tmp_path: Path,
+    monkeypatch, tmp_path: Path
 ) -> None:
     def _unexpected_quote_load(*args, **kwargs):
         raise AssertionError("quote loading must not run without the official calendar")
@@ -140,11 +118,7 @@ def test_build_target_weight_decision_requires_explicit_calendar_before_loading_
     monkeypatch.setattr(fixed_runner, "load_fixed_rebalance_quote_store", _unexpected_quote_load)
 
     with pytest.raises(DataValidationError, match="fixed_rebalance.trade_days"):
-        build_target_weight_decision(
-            cfg=_cfg(tmp_path),
-            start_time="20240101",
-            end_time="20240201",
-        )
+        build_target_weight_decision(cfg=_cfg(tmp_path), start_time="20240101", end_time="20240201")
 
 
 def test_fixed_rebalance_stock_loader_honors_configured_panel(monkeypatch, tmp_path: Path) -> None:
@@ -165,11 +139,7 @@ def test_fixed_rebalance_stock_loader_honors_configured_panel(monkeypatch, tmp_p
     monkeypatch.setattr(market_panel, "preload_panel_ohlcv_frames", _fake_panel_loader)
 
     quotes = fixed_runner.load_fixed_rebalance_quote_store(
-        ["AAA.SH", "BBB.SH"],
-        cfg=cfg,
-        symbol_type="stock",
-        start_date="20240101",
-        end_date="20240201",
+        ["AAA.SH", "BBB.SH"], cfg=cfg, symbol_type="stock", start_date="20240101", end_date="20240201"
     )
 
     assert quotes.stock_codes == ("AAA.SH", "BBB.SH")

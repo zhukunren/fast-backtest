@@ -5,11 +5,12 @@ cache, one compiled-plan cache, the leases it opened, and one resource budget.
 The runner supplied by a caller owns the account and strategy state for one
 request.  No module reload or mutable strategy singleton is performed here.
 """
+
 from __future__ import annotations
 
+import threading
 from collections import OrderedDict
 from dataclasses import dataclass
-import threading
 from typing import Any, Callable
 
 from core.caching.plan_cache import ExecutionCache
@@ -86,11 +87,7 @@ class RuntimePlanCache:
         self._misses = 0
 
     def stats(self) -> dict[str, int]:
-        return {
-            "entries": len(self._values),
-            "hits": self._hits,
-            "misses": self._misses,
-        }
+        return {"entries": len(self._values), "hits": self._hits, "misses": self._misses}
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,10 +148,7 @@ class RuntimeHost:
         elif memory_budget_bytes is None and cpu_tokens is None:
             self.budget = ResourceBudget.from_available_memory()
         else:
-            self.budget = ResourceBudget(
-                memory_bytes=memory_budget_bytes,
-                cpu_tokens=cpu_tokens,
-            )
+            self.budget = ResourceBudget(memory_bytes=memory_budget_bytes, cpu_tokens=cpu_tokens)
         if snapshot_provider is not None and not callable(snapshot_provider):
             raise TypeError("snapshot_provider must be callable")
         self.snapshot_provider = snapshot_provider
@@ -185,11 +179,7 @@ class RuntimeHost:
         with self._state_lock:
             return self._closed
 
-    def run(
-        self,
-        request: RuntimeRequest,
-        runner: Callable[..., Any] | None = None,
-    ) -> Any:
+    def run(self, request: RuntimeRequest, runner: Callable[..., Any] | None = None) -> Any:
         if not isinstance(request, RuntimeRequest):
             raise TypeError("RuntimeHost.run expects a RuntimeRequest")
         callback = runner or request.runner or request.execute
@@ -200,9 +190,7 @@ class RuntimeHost:
         # for the current account execution and receives its own resources.
         with self._serial_lock:
             active = _ActiveRun(
-                request=request,
-                cancellation=CancellationToken(),
-                snapshot_key=self._snapshot_key(request),
+                request=request, cancellation=CancellationToken(), snapshot_key=self._snapshot_key(request)
             )
             with self._state_lock:
                 if self._closed:
@@ -216,10 +204,7 @@ class RuntimeHost:
                 active.reservation = reservation
                 active.plan_was_cached = self.plan_cache.get(request.plan_identity) is not None
                 snapshot_lease = self._acquire_snapshot(request, active.snapshot_key)
-                active.snapshot_created = (
-                    snapshot_lease is not None
-                    and active.snapshot_key not in self._snapshots
-                )
+                active.snapshot_created = snapshot_lease is not None and active.snapshot_key not in self._snapshots
                 if active.snapshot_created:
                     self._snapshots[active.snapshot_key] = snapshot_lease
                 compiled_plan = self._resolve_plan(request)
@@ -271,11 +256,7 @@ class RuntimeHost:
             active.cancellation.cancel()
             return True
 
-    def get_or_compile_plan(
-        self,
-        request: RuntimeRequest,
-        factory: Callable[..., Any] | None = None,
-    ) -> Any:
+    def get_or_compile_plan(self, request: RuntimeRequest, factory: Callable[..., Any] | None = None) -> Any:
         """Get or compile one immutable plan under this host's plan cache."""
 
         if not isinstance(request, RuntimeRequest):
@@ -382,10 +363,7 @@ class RuntimeHost:
     @staticmethod
     def _snapshot_key(request: RuntimeRequest) -> str:
         return stable_hash(
-            {
-                "schema_version": request.schema_version,
-                "snapshot_lease_identity": request.snapshot_lease_identity,
-            }
+            {"schema_version": request.schema_version, "snapshot_lease_identity": request.snapshot_lease_identity}
         )
 
     def _retain_success_resources(self, active: _ActiveRun) -> None:
@@ -396,8 +374,7 @@ class RuntimeHost:
         snapshot_key = active.snapshot_key
         if snapshot_key not in self._input_holds and request.memory_bytes:
             hold = reservation.promote(
-                key=f"input:{snapshot_key}",
-                memory_bytes=min(request.memory_bytes, reservation.memory_bytes),
+                key=f"input:{snapshot_key}", memory_bytes=min(request.memory_bytes, reservation.memory_bytes)
             )
             if hold is not None:
                 self._input_holds[snapshot_key] = hold
@@ -428,11 +405,7 @@ class RuntimeHost:
         try:
             from runtime_lifecycle.reset import reset_runtime_resources
 
-            reset_runtime_resources(
-                execution_cache=self.execution_cache,
-                plan_cache=self.plan_cache,
-                leases=leases,
-            )
+            reset_runtime_resources(execution_cache=self.execution_cache, plan_cache=self.plan_cache, leases=leases)
         except Exception:
             # The host still attempts the individual handles below.  Cleanup
             # errors must never obscure the original run failure.

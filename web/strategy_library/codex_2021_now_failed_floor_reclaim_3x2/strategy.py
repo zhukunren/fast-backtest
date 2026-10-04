@@ -1,4 +1,5 @@
 """Failed short-term floor probe followed by a strong daily reclaim."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -6,17 +7,15 @@ import pandas as pd
 
 from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
 from core.dataframe_utils import normalize_columns, parse_trade_date, validate_required_columns
-from strategies.api import PANEL_SORTED_ATTR
-from strategies.api import BaseStrategy
-from strategies.api import compute_feature_batch, compute_signal_batch
-from web.strategy_features.profiles import (
-    COMMON_2021_OUTPUTS,
-    make_standard_ohlcv_feature_graph,
+from strategies.api import (
+    PANEL_SORTED_ATTR,
+    BaseStrategy,
+    build_index_time_ok,
+    compute_feature_batch,
+    compute_signal_batch,
 )
 from strategies.api import build_board_time_ok as _build_board_time_ok
-from strategies.api import build_index_time_ok
-
-
+from web.strategy_features.profiles import COMMON_2021_OUTPUTS, make_standard_ohlcv_feature_graph
 
 _PANEL_ROW_ORDER = "__codex_panel_row_order__"
 
@@ -37,56 +36,46 @@ def prepare_panel(panel: pd.DataFrame) -> tuple[pd.DataFrame, bool]:
     out["amount"] = pd.to_numeric(out["amount"], errors="raise")
     duplicate_mask = out.duplicated(["stock_code", "trade_date"], keep=False)
     if bool(duplicate_mask.any()):
-        sample = (
-            out.loc[duplicate_mask, ["trade_date", "stock_code"]]
-            .head(10)
-            .to_dict(orient="records")
-        )
+        sample = out.loc[duplicate_mask, ["trade_date", "stock_code"]].head(10).to_dict(orient="records")
         raise ValueError(f"panel has duplicate stock_code+trade_date rows: {sample}")
     out[_PANEL_ROW_ORDER] = np.arange(len(out), dtype="int64")
-    out = out.sort_values(
-        ["stock_code", "trade_date", _PANEL_ROW_ORDER],
-        kind="mergesort",
-    ).reset_index(drop=True)
+    out = out.sort_values(["stock_code", "trade_date", _PANEL_ROW_ORDER], kind="mergesort").reset_index(drop=True)
     return out, source_marked_sorted
+
 
 def restore_panel_order(out: pd.DataFrame, *, source_marked_sorted: bool) -> pd.DataFrame:
     """Restore the caller's row order while preserving the sorted marker contract."""
-    result = (
-        out.sort_values(_PANEL_ROW_ORDER, kind="mergesort")
-        .drop(columns=[_PANEL_ROW_ORDER])
-        .reset_index(drop=True)
-    )
+    result = out.sort_values(_PANEL_ROW_ORDER, kind="mergesort").drop(columns=[_PANEL_ROW_ORDER]).reset_index(drop=True)
     if source_marked_sorted:
         result.attrs[PANEL_SORTED_ATTR] = True
     else:
         result.attrs.pop(PANEL_SORTED_ATTR, None)
     return result
 
+
 def group_rolling_mean(grouped, column: str, window: int) -> pd.Series:
     return grouped[column].rolling(window, min_periods=window).mean().reset_index(level=0, drop=True)
+
 
 def group_rolling_std(grouped, column: str, window: int) -> pd.Series:
     return grouped[column].rolling(window, min_periods=window).std().reset_index(level=0, drop=True)
 
+
 def group_rolling_min(grouped, column: str, window: int) -> pd.Series:
     return grouped[column].rolling(window, min_periods=window).min().reset_index(level=0, drop=True)
+
 
 def group_rolling_max(grouped, column: str, window: int) -> pd.Series:
     return grouped[column].rolling(window, min_periods=window).max().reset_index(level=0, drop=True)
 
-def group_shifted_rolling(
-    values: pd.Series,
-    stock_codes: pd.Series,
-    window: int,
-    *,
-    operation: str,
-) -> pd.Series:
+
+def group_shifted_rolling(values: pd.Series, stock_codes: pd.Series, window: int, *, operation: str) -> pd.Series:
     shifted = values.groupby(stock_codes, sort=False).shift(1)
     grouped = shifted.groupby(stock_codes, sort=False)
     rolling = grouped.rolling(window, min_periods=window)
     result = getattr(rolling, operation)().reset_index(level=0, drop=True)
     return result
+
 
 def date_level_frame(panel: pd.DataFrame, columns: tuple[str, ...]) -> pd.DataFrame:
     """Return one market row per date, ordered before any date-level rolling."""
@@ -97,6 +86,7 @@ def date_level_frame(panel: pd.DataFrame, columns: tuple[str, ...]) -> pd.DataFr
 def _safe_ratio(numerator: pd.Series, denominator: pd.Series) -> pd.Series:
     ratio = numerator / denominator.replace(0.0, np.nan)
     return ratio.replace([np.inf, -np.inf], np.nan)
+
 
 def _compute_panel_formula_features(panel: pd.DataFrame) -> pd.DataFrame:
     out, source_marked_sorted = prepare_panel(panel)
@@ -133,10 +123,9 @@ def _compute_panel_formula_features(panel: pd.DataFrame) -> pd.DataFrame:
     out["gap_pct"] = _safe_ratio(open_, prev_close) - 1.0
     out["intraday_ret"] = _safe_ratio(close, open_) - 1.0
     out["close_pos"] = _safe_ratio(close - low, candle_range)
-    out["candidate_priority"] = out["ret_1"].replace(
-        [np.inf, -np.inf], np.nan
-    ).fillna(-1.0e9)
+    out["candidate_priority"] = out["ret_1"].replace([np.inf, -np.inf], np.nan).fillna(-1.0e9)
     return restore_panel_order(out, source_marked_sorted=source_marked_sorted)
+
 
 def _market_series(out: pd.DataFrame, name: str) -> pd.Series:
     if name not in out.columns:
@@ -144,6 +133,7 @@ def _market_series(out: pd.DataFrame, name: str) -> pd.Series:
     dates = date_level_frame(out, (name,))
     values = pd.to_numeric(dates.set_index("trade_date")[name], errors="coerce")
     return out["trade_date"].map(values)
+
 
 def build_market_repair_regime_signal(out: pd.DataFrame) -> pd.Series:
     dates = date_level_frame(
@@ -183,6 +173,7 @@ def build_market_repair_regime_signal(out: pd.DataFrame) -> pd.Series:
     lookup = pd.Series(regime.to_numpy(dtype=bool), index=dates["trade_date"])
     return out["trade_date"].map(lookup).fillna(False)
 
+
 def compute_market_repair_features(panel: pd.DataFrame) -> pd.DataFrame:
     out = _compute_panel_formula_features(panel)
     out["mf_is_up"] = (out["ret_1"] > 0.0).fillna(False).astype(float)
@@ -214,11 +205,7 @@ STRATEGY_META = {
         "canonical_engine": "legacy",
         "evidence_role": "same-period strategy research",
     },
-    "expected_market_regimes": [
-        "failed downside probe",
-        "short-horizon mean reversion",
-        "constructive market repair",
-    ],
+    "expected_market_regimes": ["failed downside probe", "short-horizon mean reversion", "constructive market repair"],
     "sort_spec": ["-candidate_priority"],
     "portfolio_num_j": 3,
     "portfolio_num_i": 2,
@@ -227,17 +214,9 @@ STRATEGY_META = {
     "market_aggregate_specs": [
         {"source_col": "mf_is_up", "output_col": "market_pos_ratio", "agg": "mean"},
         {"source_col": "mf_gap", "output_col": "market_median_gap", "agg": "median"},
-        {
-            "source_col": "mf_intraday_ret",
-            "output_col": "market_median_intraday_ret",
-            "agg": "median",
-        },
+        {"source_col": "mf_intraday_ret", "output_col": "market_median_intraday_ret", "agg": "median"},
         {"source_col": "mf_ret_20", "output_col": "market_median_ret_20", "agg": "median"},
-        {
-            "source_col": "mf_close_pos",
-            "output_col": "market_median_close_pos",
-            "agg": "median",
-        },
+        {"source_col": "mf_close_pos", "output_col": "market_median_close_pos", "agg": "median"},
     ],
     "market_feature_passthrough_cols": [],
     "use_index_timing": False,
@@ -248,21 +227,17 @@ STRATEGY_META = {
 }
 
 FEATURE_GRAPH = make_standard_ohlcv_feature_graph(
-    kernel_id="codex_2021_now_failed_floor_native_features",
-    output_names=COMMON_2021_OUTPUTS,
+    kernel_id="codex_2021_now_failed_floor_native_features", output_names=COMMON_2021_OUTPUTS
 )
 
-STRATEGY_SEMANTICS = {'strategy_type': 'rule',
- 'market': 'A_share_growth_boards',
- 'timeframe': 'daily',
- 'style': 'market_repair_dislocation',
- 'holding_period': 'three trading days'}
-STRATEGY_SEMANTICS.update(
-    {
-        "style": "failed_floor_reclaim",
-        "holding_period": "three trading days",
-    }
-)
+STRATEGY_SEMANTICS = {
+    "strategy_type": "rule",
+    "market": "A_share_growth_boards",
+    "timeframe": "daily",
+    "style": "market_repair_dislocation",
+    "holding_period": "three trading days",
+}
+STRATEGY_SEMANTICS.update({"style": "failed_floor_reclaim", "holding_period": "three trading days"})
 
 STRATEGY_DESCRIPTION = {
     "entry": (
@@ -275,9 +250,7 @@ STRATEGY_DESCRIPTION = {
 STRATEGY_LIMITS: dict[str, int] = {}
 
 
-def _compute_panel_signals(
-    df: pd.DataFrame,
-) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     required = {
         "amount_base_20",
         "close_pos",
@@ -299,15 +272,17 @@ def _compute_panel_signals(
     codes = out["stock_code"]
     out["prev_ret_1"] = out["ret_1"].groupby(codes, sort=False).shift(1)
     out["prior_low5"] = (
-        out["low"].groupby(codes, sort=False).shift(1)
-        .groupby(codes, sort=False).rolling(5, min_periods=5)
-        .min().reset_index(level=0, drop=True)
+        out["low"]
+        .groupby(codes, sort=False)
+        .shift(1)
+        .groupby(codes, sort=False)
+        .rolling(5, min_periods=5)
+        .min()
+        .reset_index(level=0, drop=True)
     )
     out["floor_probe"] = out["low"] / out["prior_low5"].replace(0.0, np.nan) - 1.0
     out["floor_reclaim"] = out["close"] / out["prior_low5"].replace(0.0, np.nan) - 1.0
-    out["candidate_priority"] = out["ret_1"].replace(
-        [np.inf, -np.inf], np.nan
-    ).fillna(-1.0e9)
+    out["candidate_priority"] = out["ret_1"].replace([np.inf, -np.inf], np.nan).fillna(-1.0e9)
 
     reclaim_bar = (
         out["ret_1"].between(0.020, 0.119)
@@ -321,9 +296,7 @@ def _compute_panel_signals(
         & out["volume_ratio"].between(0.45, 6.00)
         & (out["amount_base_20"] >= 2500.0)
     )
-    buy_cond = (
-        build_market_repair_regime_signal(out) & reclaim_bar
-    ).fillna(False)
+    buy_cond = (build_market_repair_regime_signal(out) & reclaim_bar).fillna(False)
     sell_cond = buy_cond.groupby(codes, sort=False).shift(3, fill_value=False).fillna(False)
     out["__panel_buy_raw__"] = buy_cond.to_numpy(dtype=bool, copy=False)
     out["__panel_sell_raw__"] = sell_cond.to_numpy(dtype=bool, copy=False)
@@ -347,17 +320,13 @@ def build_board_timing_signal(board_df: pd.DataFrame) -> pd.Series:
 
 def build_time_ok(stock_code: str) -> pd.DataFrame:
     return build_index_time_ok(
-        strategy_meta=STRATEGY_META,
-        build_index_timing_signal=build_index_timing_signal,
-        stock_code=stock_code,
+        strategy_meta=STRATEGY_META, build_index_timing_signal=build_index_timing_signal, stock_code=stock_code
     )
 
 
 def build_board_time_ok(board_code: str) -> pd.DataFrame:
     return _build_board_time_ok(
-        strategy_meta=STRATEGY_META,
-        build_board_timing_signal=build_board_timing_signal,
-        board_code=board_code,
+        strategy_meta=STRATEGY_META, build_board_timing_signal=build_board_timing_signal, board_code=board_code
     )
 
 
@@ -368,14 +337,12 @@ class Strategy(BaseStrategy):
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
     STRATEGY_LIMITS = STRATEGY_LIMITS
+
     def compute_features(self, panel: PanelView) -> FeatureBatch:
-        return compute_feature_batch(
-            panel,
-            _compute_panel_features,
-            strategy_meta=self.STRATEGY_META,
-        )
+        return compute_feature_batch(panel, _compute_panel_features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_panel_signals)
+
     build_time_ok = staticmethod(build_time_ok)
     build_board_time_ok = staticmethod(build_board_time_ok)

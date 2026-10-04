@@ -6,24 +6,23 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+
 from tests_support import temporary_env
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tests_support.panel_native_fixtures import (
-    build_trade_segments_from_frames as build_trade_segments,
-    make_quote_store,
-)
 from backtest.evaluation.trade_segment_summary import build_trade_segments_from_processed_df
 from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
 from backtest.netvalue.positions import add_position_and_returns_cash, build_position_and_returns_cash_result
 from config import get_config
 from core.exceptions import DataValidationError
 from core.execution_policy import get_execution_policy
-from strategies.spec import get_strategy_risk_config, get_strategy_spec
 from strategies.api import BaseStrategy
+from strategies.spec import get_strategy_risk_config, get_strategy_spec
+from tests_support.panel_native_fixtures import build_trade_segments_from_frames as build_trade_segments
+from tests_support.panel_native_fixtures import make_quote_store
 
 
 class RegressionStrategy(BaseStrategy):
@@ -35,6 +34,7 @@ class RegressionStrategy(BaseStrategy):
         "use_board_timing": False,
         "require_board_member": False,
     }
+
 
 @contextmanager
 def _with_env(**overrides: str):
@@ -71,11 +71,7 @@ def _with_env(**overrides: str):
 
 
 def test_slot_partial_fill_uses_max_affordable_quantity():
-    with _with_env(
-        TC_ENABLE="1",
-        TC_COMMISSION_RATE="0.1",
-        TC_MIN_COMMISSION="0",
-    ):
+    with _with_env(TC_ENABLE="1", TC_COMMISSION_RATE="0.1", TC_MIN_COMMISSION="0"):
         cfg = get_config()
         policy = get_execution_policy(cfg)
         df = pd.DataFrame(
@@ -91,24 +87,14 @@ def test_slot_partial_fill_uses_max_affordable_quantity():
             }
         )
 
-        out = add_position_and_returns_cash(
-            df,
-            initial_capital=1000.0,
-            execution_policy=policy,
-            cfg=cfg,
-        )
+        out = add_position_and_returns_cash(df, initial_capital=1000.0, execution_policy=policy, cfg=cfg)
 
     assert int(out["shares"].iloc[1]) == 909
     assert abs(float(out["cash"].iloc[1]) - 0.1) < 1e-12
 
 
 def test_slot_cash_first_daily_return_matches_first_net_value_after_entry_cost():
-    with _with_env(
-        EXEC_BUY_TIMING="signal_close",
-        TC_ENABLE="1",
-        TC_COMMISSION_RATE="0.01",
-        TC_MIN_COMMISSION="0",
-    ):
+    with _with_env(EXEC_BUY_TIMING="signal_close", TC_ENABLE="1", TC_COMMISSION_RATE="0.01", TC_MIN_COMMISSION="0"):
         cfg = get_config()
         policy = get_execution_policy(cfg)
         df = pd.DataFrame(
@@ -124,23 +110,14 @@ def test_slot_cash_first_daily_return_matches_first_net_value_after_entry_cost()
             }
         )
 
-        out = add_position_and_returns_cash(
-            df,
-            initial_capital=1000.0,
-            execution_policy=policy,
-            cfg=cfg,
-        )
+        out = add_position_and_returns_cash(df, initial_capital=1000.0, execution_policy=policy, cfg=cfg)
 
     assert float(out["net_value"].iloc[0]) == pytest.approx(0.9901)
     assert float(out["daily_return"].iloc[0]) == pytest.approx(float(out["net_value"].iloc[0]) - 1.0)
 
 
 def test_slot_trade_return_aggregates_partial_sell_roundtrip():
-    with _with_env(
-        PORTFOLIO_INITIAL_CAPITAL="100",
-        TC_VOLUME_LIMIT="1",
-        TC_MAX_PARTICIPATION="0.5",
-    ):
+    with _with_env(PORTFOLIO_INITIAL_CAPITAL="100", TC_VOLUME_LIMIT="1", TC_MAX_PARTICIPATION="0.5"):
         cfg = get_config()
         policy = get_execution_policy(cfg)
         df = pd.DataFrame(
@@ -156,23 +133,14 @@ def test_slot_trade_return_aggregates_partial_sell_roundtrip():
             }
         )
 
-        out = add_position_and_returns_cash(
-            df,
-            initial_capital=100.0,
-            execution_policy=policy,
-            cfg=cfg,
-        )
+        out = add_position_and_returns_cash(df, initial_capital=100.0, execution_policy=policy, cfg=cfg)
 
     assert abs(float(out["net_value"].iloc[-1]) - 1.5) < 1e-12
     assert abs(float(out["trade_return"].iloc[-1]) - 0.5) < 1e-12
 
 
 def test_slot_trade_summary_marks_open_remainder_to_market_at_window_end():
-    with _with_env(
-        PORTFOLIO_INITIAL_CAPITAL="100",
-        TC_VOLUME_LIMIT="1",
-        TC_MAX_PARTICIPATION="0.5",
-    ):
+    with _with_env(PORTFOLIO_INITIAL_CAPITAL="100", TC_VOLUME_LIMIT="1", TC_MAX_PARTICIPATION="0.5"):
         cfg = get_config()
         policy = get_execution_policy(cfg)
         df = pd.DataFrame(
@@ -188,12 +156,7 @@ def test_slot_trade_summary_marks_open_remainder_to_market_at_window_end():
             }
         )
 
-        out = add_position_and_returns_cash(
-            df,
-            initial_capital=100.0,
-            execution_policy=policy,
-            cfg=cfg,
-        )
+        out = add_position_and_returns_cash(df, initial_capital=100.0, execution_policy=policy, cfg=cfg)
         trades = build_trade_segments_from_processed_df(out)
 
     assert abs(float(out["net_value"].iloc[-1]) - 1.5) < 1e-12
@@ -205,11 +168,7 @@ def test_slot_trade_summary_marks_open_remainder_to_market_at_window_end():
 
 
 def test_slot_pending_sell_rejects_stock_code_switch():
-    with _with_env(
-        PORTFOLIO_INITIAL_CAPITAL="1000",
-        TC_VOLUME_LIMIT="1",
-        TC_MAX_PARTICIPATION="0.5",
-    ):
+    with _with_env(PORTFOLIO_INITIAL_CAPITAL="1000", TC_VOLUME_LIMIT="1", TC_MAX_PARTICIPATION="0.5"):
         cfg = get_config()
         policy = get_execution_policy(cfg)
         df = pd.DataFrame(
@@ -227,29 +186,17 @@ def test_slot_pending_sell_rejects_stock_code_switch():
         )
 
         with pytest.raises(DataValidationError, match="stock_code switch"):
-            add_position_and_returns_cash(
-                df,
-                initial_capital=1000.0,
-                execution_policy=policy,
-                cfg=cfg,
-            )
+            add_position_and_returns_cash(df, initial_capital=1000.0, execution_policy=policy, cfg=cfg)
 
 
 def test_slot_pending_sell_preserves_owner_until_partial_sell_completes(monkeypatch):
     if hasattr(pd.options.mode, "copy_on_write"):
         monkeypatch.setattr(pd.options.mode, "copy_on_write", True)
 
-    with _with_env(
-        PORTFOLIO_INITIAL_CAPITAL="100",
-        TC_VOLUME_LIMIT="1",
-        TC_MAX_PARTICIPATION="0.5",
-        TC_ENABLE="1",
-    ):
+    with _with_env(PORTFOLIO_INITIAL_CAPITAL="100", TC_VOLUME_LIMIT="1", TC_MAX_PARTICIPATION="0.5", TC_ENABLE="1"):
         cfg = get_config()
         policy = get_execution_policy(cfg)
-        dates = pd.to_datetime(
-            ["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-06"]
-        )
+        dates = pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-06"])
         planned = pd.DataFrame(
             {
                 "trade_date": dates,
@@ -296,9 +243,7 @@ def test_slot_pending_sell_carries_last_close_across_missing_held_quote():
     with _with_env(PORTFOLIO_INITIAL_CAPITAL="100", TC_NO_TRADE_DAY="1"):
         cfg = get_config()
         policy = get_execution_policy(cfg)
-        dates = pd.to_datetime(
-            ["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]
-        )
+        dates = pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"])
         planned = pd.DataFrame(
             {
                 "trade_date": dates,
@@ -341,16 +286,10 @@ def test_slot_pending_sell_carries_last_close_across_missing_held_quote():
 
 
 def test_slot_pending_sell_attempts_at_most_once_per_trade_date():
-    with _with_env(
-        PORTFOLIO_INITIAL_CAPITAL="100",
-        TC_VOLUME_LIMIT="1",
-        TC_MAX_PARTICIPATION="0.5",
-    ):
+    with _with_env(PORTFOLIO_INITIAL_CAPITAL="100", TC_VOLUME_LIMIT="1", TC_MAX_PARTICIPATION="0.5"):
         cfg = get_config()
         policy = get_execution_policy(cfg)
-        planned_dates = pd.to_datetime(
-            ["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-03", "2024-01-04"]
-        )
+        planned_dates = pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-03", "2024-01-04"])
         planned = pd.DataFrame(
             {
                 "trade_date": planned_dates,
@@ -393,16 +332,10 @@ def test_slot_pending_sell_attempts_at_most_once_per_trade_date():
 
 
 def test_slot_cash_switch_forces_pending_next_open_sell_on_held_quote():
-    with _with_env(
-        PORTFOLIO_INITIAL_CAPITAL="100",
-        EXEC_SELL_TIMING="next_open",
-        TC_REQUIRE_NEXT_BAR="1",
-    ):
+    with _with_env(PORTFOLIO_INITIAL_CAPITAL="100", EXEC_SELL_TIMING="next_open", TC_REQUIRE_NEXT_BAR="1"):
         cfg = get_config()
         policy = get_execution_policy(cfg)
-        planned_dates = pd.to_datetime(
-            ["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04"]
-        )
+        planned_dates = pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04"])
         planned = pd.DataFrame(
             {
                 "trade_date": planned_dates,
@@ -452,12 +385,7 @@ def test_allocator_caps_segments_within_explicit_trade_window():
 
         trade_days = pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]).tolist()
         signal_df = pd.DataFrame(
-            {
-                "trade_date": [trade_days[0]],
-                "stock_code": ["AAA.SZ"],
-                "direction": ["buy"],
-                "score": [1.0],
-            }
+            {"trade_date": [trade_days[0]], "stock_code": ["AAA.SZ"], "direction": ["buy"], "score": [1.0]}
         )
         price_days = pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-08"])
         price_frames["AAA.SZ"] = pd.DataFrame(

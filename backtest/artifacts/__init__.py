@@ -18,13 +18,13 @@ from .generation import (
     has_pending_generation,
     list_ready_generations,
     publish_artifact_generation,
-    resolve_generation,
     resolve_current_generation,
+    resolve_generation,
     stage_artifact_generation,
 )
 from .generation_pruning import plan_generation_prune, prune_artifact_generations
-from .policy import ArtifactPolicy
 from .output_lock import OutputRunLockTimeout, output_run_lock
+from .policy import ArtifactPolicy
 from .protocols import GENERATION_PROTOCOL_VERSION, RELEASE_ID
 from .runtime import stage_run_result_artifacts, write_run_result_artifacts
 from .sources import artifact_source_from_output_path

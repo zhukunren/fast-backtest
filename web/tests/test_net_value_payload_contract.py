@@ -40,11 +40,7 @@ def test_reader_and_publisher_contract_reject_optional_null_series(tmp_path) -> 
 
     path = tmp_path / "net_value.json"
     path.write_text(
-        json.dumps({
-            **artifact_schema_fields("net_value", ARTIFACT_SCHEMA_VERSION),
-            **payload,
-        }),
-        encoding="utf-8",
+        json.dumps({**artifact_schema_fields("net_value", ARTIFACT_SCHEMA_VERSION), **payload}), encoding="utf-8"
     )
     spec = WebCacheArtifactSpec("net_value.json", "web_cache_net_value", "net_value")
     with pytest.raises(ArtifactGenerationError, match="requires list field"):

@@ -21,12 +21,11 @@ from config.sections import (
     build_portfolio,
     build_run,
     build_strategy,
-    build_transaction_cost,
     build_trade_constraints,
+    build_transaction_cost,
     build_tushare,
 )
 from core.enums import RunMode
-
 
 pytestmark = pytest.mark.unit
 
@@ -90,12 +89,8 @@ def test_build_paths_defaults_to_pipeline_output_root(tmp_path: Path, monkeypatc
     assert cfg.stock_data == (tmp_path / "output" / "pipeline" / "stock_data").resolve()
     assert cfg.trade_data == (tmp_path / "output" / "pipeline" / "trade_data").resolve()
     assert cfg.return_date == (tmp_path / "output" / "pipeline" / "return_date").resolve()
-    assert cfg.return_date_with_returns == (
-        tmp_path / "output" / "pipeline" / "return_date_with_returns"
-    ).resolve()
-    assert cfg.net_value_unique_date == (
-        tmp_path / "output" / "pipeline" / "net_value_unique_date"
-    ).resolve()
+    assert cfg.return_date_with_returns == (tmp_path / "output" / "pipeline" / "return_date_with_returns").resolve()
+    assert cfg.net_value_unique_date == (tmp_path / "output" / "pipeline" / "net_value_unique_date").resolve()
 
 
 def test_build_run_prefers_canonical_env_override(monkeypatch) -> None:
@@ -217,31 +212,14 @@ def test_build_backtest_trims_universe_prefixes(monkeypatch) -> None:
     monkeypatch.delenv("OFFSET_DAYS", raising=False)
     monkeypatch.delenv("LOOKBACK_DAYS", raising=False)
 
-    cfg = build_backtest(
-        _parser(
-            {
-                "backtest": {
-                    "universe_prefixes": " 300, , 688 ,301 ,, ",
-                }
-            }
-        )
-    )
+    cfg = build_backtest(_parser({"backtest": {"universe_prefixes": " 300, , 688 ,301 ,, "}}))
 
     assert cfg.universe_prefixes == ("300", "688", "301")
 
 
 def test_build_mysql_uses_custom_password_env(monkeypatch) -> None:
     monkeypatch.setenv("CUSTOM_DB_PASSWORD", "secret-from-env")
-    cfg = build_mysql(
-        _parser(
-            {
-                "mysql": {
-                    "password_env": "CUSTOM_DB_PASSWORD",
-                    "password": "fallback-password",
-                }
-            }
-        )
-    )
+    cfg = build_mysql(_parser({"mysql": {"password_env": "CUSTOM_DB_PASSWORD", "password": "fallback-password"}}))
 
     assert cfg.password == "secret-from-env"
 
@@ -268,21 +246,9 @@ def test_build_mysql_local_auth_fallback_is_explicit_and_env_overridable(monkeyp
 def test_build_tushare_prefers_environment_token_and_backtest_window(monkeypatch) -> None:
     monkeypatch.delenv("TUSHARE_TOKEN", raising=False)
     monkeypatch.setenv("TS_TOKEN", "token-from-alt-env")
-    backtest_cfg = build_backtest(
-        _parser(
-            {
-                "backtest": {
-                    "start_time": "20240115",
-                    "end_time": "20240215",
-                }
-            }
-        )
-    )
+    backtest_cfg = build_backtest(_parser({"backtest": {"start_time": "20240115", "end_time": "20240215"}}))
 
-    cfg = build_tushare(
-        _parser({"tushare": {"token": "fallback-token"}}),
-        backtest=backtest_cfg,
-    )
+    cfg = build_tushare(_parser({"tushare": {"token": "fallback-token"}}), backtest=backtest_cfg)
 
     assert cfg.token == "token-from-alt-env"
     assert cfg.trade_cal_start == "20240115"
@@ -292,16 +258,7 @@ def test_build_tushare_prefers_environment_token_and_backtest_window(monkeypatch
 def test_build_tushare_prefers_primary_env_token_over_alt(monkeypatch) -> None:
     monkeypatch.setenv("TUSHARE_TOKEN", "token-from-primary-env")
     monkeypatch.setenv("TS_TOKEN", "token-from-alt-env")
-    backtest_cfg = build_backtest(
-        _parser(
-            {
-                "backtest": {
-                    "start_time": "20240115",
-                    "end_time": "20240215",
-                }
-            }
-        )
-    )
+    backtest_cfg = build_backtest(_parser({"backtest": {"start_time": "20240115", "end_time": "20240215"}}))
 
     cfg = build_tushare(_parser({"tushare": {"token": "fallback-token"}}), backtest=backtest_cfg)
 
@@ -311,27 +268,10 @@ def test_build_tushare_prefers_primary_env_token_over_alt(monkeypatch) -> None:
 def test_build_tushare_honors_custom_env_alias_names(monkeypatch) -> None:
     monkeypatch.setenv("CUSTOM_TS_PRIMARY", "token-from-custom-primary")
     monkeypatch.setenv("CUSTOM_TS_SECONDARY", "token-from-custom-secondary")
-    backtest_cfg = build_backtest(
-        _parser(
-            {
-                "backtest": {
-                    "start_time": "20240115",
-                    "end_time": "20240215",
-                }
-            }
-        )
-    )
+    backtest_cfg = build_backtest(_parser({"backtest": {"start_time": "20240115", "end_time": "20240215"}}))
 
     cfg = build_tushare(
-        _parser(
-            {
-                "tushare": {
-                    "token": "",
-                    "token_env": "CUSTOM_TS_PRIMARY",
-                    "token_env_alt": "CUSTOM_TS_SECONDARY",
-                }
-            }
-        ),
+        _parser({"tushare": {"token": "", "token_env": "CUSTOM_TS_PRIMARY", "token_env_alt": "CUSTOM_TS_SECONDARY"}}),
         backtest=backtest_cfg,
     )
 
@@ -410,13 +350,8 @@ def test_build_portfolio_normalizes_lowercase_fields_and_env_overrides(monkeypat
     cfg = build_portfolio(
         _parser(
             {
-                "portfolio": {
-                    "engine": "legacy",
-                },
-                "portfolio_signal_allocation": {
-                    "slot_assignment_mode": "ROUND_ROBIN",
-                    "group_cap_fallback": "RELAX",
-                },
+                "portfolio": {"engine": "legacy"},
+                "portfolio_signal_allocation": {"slot_assignment_mode": "ROUND_ROBIN", "group_cap_fallback": "RELAX"},
             }
         )
     )
@@ -460,16 +395,7 @@ def test_build_portfolio_signal_allocation_ignores_retired_portfolio_keys() -> N
 def test_build_trade_constraints_honors_env_override_for_next_bar(monkeypatch) -> None:
     monkeypatch.setenv("TC_REQUIRE_NEXT_BAR", "0")
 
-    cfg = build_trade_constraints(
-        _parser(
-            {
-                "trade_constraints": {
-                    "enable_limit": "1",
-                    "require_next_bar": "1",
-                }
-            }
-        )
-    )
+    cfg = build_trade_constraints(_parser({"trade_constraints": {"enable_limit": "1", "require_next_bar": "1"}}))
 
     assert cfg.enable_limit is True
     assert cfg.require_next_bar is False

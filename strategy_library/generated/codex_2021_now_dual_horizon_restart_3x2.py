@@ -1,21 +1,21 @@
 """Dual-horizon leadership restart for growth boards."""
+
 from __future__ import annotations
-from strategies.api import build_shared_panel_feature_graph
 
 import pandas as pd
 
 from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
-from strategies.api import BaseStrategy
-from strategies.api import compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    build_index_time_ok,
+    build_shared_panel_feature_graph,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 from strategies.api import build_board_time_ok as _build_board_time_ok
-from strategies.api import build_index_time_ok
 from strategy_library.generated import codex_2021_now_breadth_thrust_leaders_3x2 as _breadth
 from strategy_library.generated import codex_2021_now_growth_pullback_rebound_3x2 as _market_repair
-from strategy_library.generated._codex_2021_now_panel_utils import (
-    prepare_panel,
-    restore_panel_order,
-)
-
+from strategy_library.generated._codex_2021_now_panel_utils import prepare_panel, restore_panel_order
 
 STRATEGY_META = dict(_market_repair.STRATEGY_META)
 STRATEGY_META.update(
@@ -42,12 +42,7 @@ STRATEGY_META.update(
 )
 
 STRATEGY_SEMANTICS = dict(_market_repair.STRATEGY_SEMANTICS)
-STRATEGY_SEMANTICS.update(
-    {
-        "style": "dual_horizon_leadership_restart",
-        "holding_period": "three trading days",
-    }
-)
+STRATEGY_SEMANTICS.update({"style": "dual_horizon_leadership_restart", "holding_period": "three trading days"})
 
 STRATEGY_DESCRIPTION = {
     "entry": (
@@ -60,9 +55,7 @@ STRATEGY_DESCRIPTION = {
 STRATEGY_LIMITS: dict[str, int] = {}
 
 
-def _compute_panel_signals(
-    df: pd.DataFrame,
-) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     required = {
         "amount_base_20",
         "close_pos",
@@ -116,17 +109,13 @@ def build_board_timing_signal(board_df: pd.DataFrame) -> pd.Series:
 
 def build_time_ok(stock_code: str) -> pd.DataFrame:
     return build_index_time_ok(
-        strategy_meta=STRATEGY_META,
-        build_index_timing_signal=build_index_timing_signal,
-        stock_code=stock_code,
+        strategy_meta=STRATEGY_META, build_index_timing_signal=build_index_timing_signal, stock_code=stock_code
     )
 
 
 def build_board_time_ok(board_code: str) -> pd.DataFrame:
     return _build_board_time_ok(
-        strategy_meta=STRATEGY_META,
-        build_board_timing_signal=build_board_timing_signal,
-        board_code=board_code,
+        strategy_meta=STRATEGY_META, build_board_timing_signal=build_board_timing_signal, board_code=board_code
     )
 
 
@@ -137,29 +126,74 @@ class Strategy(BaseStrategy):
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
     STRATEGY_LIMITS = STRATEGY_LIMITS
+
     def compute_features(self, panel: PanelView) -> FeatureBatch:
-        return compute_feature_batch(
-            panel,
-            _compute_panel_features,
-            strategy_meta=self.STRATEGY_META,
-        )
+        return compute_feature_batch(panel, _compute_panel_features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_panel_signals)
+
     build_time_ok = staticmethod(build_time_ok)
     build_board_time_ok = staticmethod(build_board_time_ok)
+
 
 FEATURE_GRAPH = build_shared_panel_feature_graph(
     Strategy,
     graph_id="strategy_library.generated.codex_2021_now_dual_horizon_restart_3x2",
-    input_names=("open", "high", "low", "close", "volume", "amount",),
-    output_names=("ret_1", "ret_5", "ret_10", "ret_20", "ret_60", "ret_120", "ma5", "ma10", "ma20", "amount_base_20", "volume_base_20", "volume_ratio", "ma5_10", "gap_pct", "intraday_ret", "close_pos", "candidate_priority", "mf_is_up", "mf_gap", "mf_intraday_ret", "mf_ret_20", "mf_close_pos",),
+    input_names=("open", "high", "low", "close", "volume", "amount"),
+    output_names=(
+        "ret_1",
+        "ret_5",
+        "ret_10",
+        "ret_20",
+        "ret_60",
+        "ret_120",
+        "ma5",
+        "ma10",
+        "ma20",
+        "amount_base_20",
+        "volume_base_20",
+        "volume_ratio",
+        "ma5_10",
+        "gap_pct",
+        "intraday_ret",
+        "close_pos",
+        "candidate_priority",
+        "mf_is_up",
+        "mf_gap",
+        "mf_intraday_ret",
+        "mf_ret_20",
+        "mf_close_pos",
+    ),
 )
 Strategy.FEATURE_GRAPH = FEATURE_GRAPH
 FEATURE_GRAPH = build_shared_panel_feature_graph(
     Strategy,
     graph_id="strategy_library.generated.codex_2021_now_dual_horizon_restart_3x2",
-    input_names=("open", "high", "low", "close", "volume", "amount",),
-    output_names=("ret_1", "ret_5", "ret_10", "ret_20", "ret_60", "ret_120", "ma5", "ma10", "ma20", "amount_base_20", "volume_base_20", "volume_ratio", "ma5_10", "gap_pct", "intraday_ret", "close_pos", "candidate_priority", "mf_is_up", "mf_gap", "mf_intraday_ret", "mf_ret_20", "mf_close_pos",),
+    input_names=("open", "high", "low", "close", "volume", "amount"),
+    output_names=(
+        "ret_1",
+        "ret_5",
+        "ret_10",
+        "ret_20",
+        "ret_60",
+        "ret_120",
+        "ma5",
+        "ma10",
+        "ma20",
+        "amount_base_20",
+        "volume_base_20",
+        "volume_ratio",
+        "ma5_10",
+        "gap_pct",
+        "intraday_ret",
+        "close_pos",
+        "candidate_priority",
+        "mf_is_up",
+        "mf_gap",
+        "mf_intraday_ret",
+        "mf_ret_20",
+        "mf_close_pos",
+    ),
 )
 Strategy.FEATURE_GRAPH = FEATURE_GRAPH

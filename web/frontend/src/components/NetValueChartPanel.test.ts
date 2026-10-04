@@ -30,7 +30,7 @@ function createChart(dates: string[]) {
     containPixel: vi.fn(() => true),
     convertFromPixel: vi.fn((finder: Record<string, unknown>, value: number) => {
       if ('xAxisIndex' in finder) return Math.round(value / 100)
-      return 1.3 - (value / 1000)
+      return 1.3 - value / 1000
     }),
     convertToPixel: vi.fn((finder: Record<string, unknown>, value: string | number) => {
       if ('xAxisIndex' in finder) return Math.max(0, dates.indexOf(String(value))) * 100
@@ -84,9 +84,9 @@ type NetValueOption = {
 }
 
 function fullOption(chart: ReturnType<typeof createChart>['chart']): NetValueOption {
-  const call = chart.setOption.mock.calls.find(([option]) => (
-    option && typeof option === 'object' && 'animation' in option && Array.isArray(option.series)
-  ))
+  const call = chart.setOption.mock.calls.find(
+    ([option]) => option && typeof option === 'object' && 'animation' in option && Array.isArray(option.series),
+  )
   if (!call) throw new Error('full chart option was not rendered')
   return call[0] as NetValueOption
 }
@@ -106,8 +106,15 @@ describe('NetValueChartPanel', () => {
     const scenarioDates = ['2024-01-02', '2024-01-03', '2024-02-08', '2024-02-09']
     const mock = createChart(scenarioDates)
     chartApi.init.mockReturnValue(mock.chart)
-    const wrapper = mount(NetValueChartPanel, { props: { data: { dates: scenarioDates, net_value: [1, .8, .9, 1] }, focusDate: scenarioDates[0], variant: 'workbench', presentation: 'editorial' } })
-    const button = wrapper.findAll('button').find(item => item.text() === '历史情景')!
+    const wrapper = mount(NetValueChartPanel, {
+      props: {
+        data: { dates: scenarioDates, net_value: [1, 0.8, 0.9, 1] },
+        focusDate: scenarioDates[0],
+        variant: 'workbench',
+        presentation: 'editorial',
+      },
+    })
+    const button = wrapper.findAll('button').find((item) => item.text() === '历史情景')!
     await button.trigger('click')
     expect(wrapper.emitted('fullRange')).toHaveLength(1)
     await wrapper.get('[aria-label="2024 微盘流动性冲击，完整覆盖"]').trigger('click')
@@ -118,31 +125,57 @@ describe('NetValueChartPanel', () => {
   it('toggles comparison curves independently while preserving the displayed range', async () => {
     const mock = createChart(dates)
     chartApi.init.mockReturnValue(mock.chart)
-    const wrapper = mount(NetValueChartPanel, { props: { data: payload, focusDate: dates[5], variant: 'workbench', presentation: 'editorial', showSummary: false } })
+    const wrapper = mount(NetValueChartPanel, {
+      props: {
+        data: payload,
+        focusDate: dates[5],
+        variant: 'workbench',
+        presentation: 'editorial',
+        showSummary: false,
+      },
+    })
     await flushPromises()
-    expect(fullOption(mock.chart).series.map(series => series.id)).toEqual(['net-value-series', 'drawdown-risk-series'])
+    expect(fullOption(mock.chart).series.map((series) => series.id)).toEqual([
+      'net-value-series',
+      'drawdown-risk-series',
+    ])
     expect(wrapper.find('.net-value-chart-summary').exists()).toBe(false)
     mock.chartHandlers.get('datazoom')!({ startValue: dates[10], endValue: dates[19] })
     mock.chart.setOption.mockClear()
     await wrapper.get('.chart-series-toggle[title="创业板指 399006.SZ"]').trigger('click')
     await flushPromises()
     const option = fullOption(mock.chart)
-    expect(option.series.map(series => series.id)).toEqual(['net-value-series', 'benchmark-series', 'drawdown-risk-series'])
+    expect(option.series.map((series) => series.id)).toEqual([
+      'net-value-series',
+      'benchmark-series',
+      'drawdown-risk-series',
+    ])
     expect(option.series[0].data).toEqual(values)
-    expect(mock.chart.setOption).toHaveBeenCalledWith(expect.objectContaining({ dataZoom: [
-      expect.objectContaining({ startValue: dates[10], endValue: dates[19] }),
-      expect.objectContaining({ startValue: dates[10], endValue: dates[19] }),
-    ] }))
+    expect(mock.chart.setOption).toHaveBeenCalledWith(
+      expect.objectContaining({
+        dataZoom: [
+          expect.objectContaining({ startValue: dates[10], endValue: dates[19] }),
+          expect.objectContaining({ startValue: dates[10], endValue: dates[19] }),
+        ],
+      }),
+    )
     mock.chart.setOption.mockClear()
     await wrapper.findAll('.chart-series-toggle')[1]!.trigger('click')
     await flushPromises()
-    expect(fullOption(mock.chart).series.map(series => series.id)).toEqual(['net-value-series', 'benchmark-series', 'excess-series', 'drawdown-risk-series'])
+    expect(fullOption(mock.chart).series.map((series) => series.id)).toEqual([
+      'net-value-series',
+      'benchmark-series',
+      'excess-series',
+      'drawdown-risk-series',
+    ])
     wrapper.unmount()
   })
   it('previews a hovered date without changing holdings focus, then pins and releases it', async () => {
     const mock = createChart(dates)
     chartApi.init.mockReturnValue(mock.chart)
-    const wrapper = mount(NetValueChartPanel, { props: { data: payload, focusDate: '', variant: 'workbench', presentation: 'editorial' } })
+    const wrapper = mount(NetValueChartPanel, {
+      props: { data: payload, focusDate: '', variant: 'workbench', presentation: 'editorial' },
+    })
     await flushPromises()
     setChartDimensions(wrapper)
     mock.zrHandlers.get('mousemove')!({ offsetX: 500, offsetY: 100 })
@@ -171,7 +204,9 @@ describe('NetValueChartPanel', () => {
   it('draws a rectangle directly in inspect mode, previews statistics and clears with right click', async () => {
     const mock = createChart(dates)
     chartApi.init.mockReturnValue(mock.chart)
-    const wrapper = mount(NetValueChartPanel, { props: { data: payload, focusDate: '', variant: 'workbench', presentation: 'editorial' } })
+    const wrapper = mount(NetValueChartPanel, {
+      props: { data: payload, focusDate: '', variant: 'workbench', presentation: 'editorial' },
+    })
     await flushPromises()
     setChartDimensions(wrapper)
     window.dispatchEvent(new Event('resize'))
@@ -200,7 +235,9 @@ describe('NetValueChartPanel', () => {
   it('accepts reversed endpoint clicks, zooms the selection and opens precise dates without losing it', async () => {
     const mock = createChart(dates)
     chartApi.init.mockReturnValue(mock.chart)
-    const wrapper = mount(NetValueChartPanel, { props: { data: payload, focusDate: '', variant: 'workbench', presentation: 'editorial' } })
+    const wrapper = mount(NetValueChartPanel, {
+      props: { data: payload, focusDate: '', variant: 'workbench', presentation: 'editorial' },
+    })
     await flushPromises()
     setChartDimensions(wrapper)
     await wrapper.findAll('.chart-interaction-modes button')[1]!.trigger('click')
@@ -215,10 +252,14 @@ describe('NetValueChartPanel', () => {
     expect(wrapper.get('[aria-label="框选区间统计"]').text()).toContain(`${dates[1]} → ${dates[5]}`)
     await wrapper.get('.plot-selection-stats footer button').trigger('click')
     await flushPromises()
-    expect(mock.chart.setOption).toHaveBeenCalledWith(expect.objectContaining({ dataZoom: [
-      expect.objectContaining({ startValue: dates[1], endValue: dates[5] }),
-      expect.objectContaining({ startValue: dates[1], endValue: dates[5] }),
-    ] }))
+    expect(mock.chart.setOption).toHaveBeenCalledWith(
+      expect.objectContaining({
+        dataZoom: [
+          expect.objectContaining({ startValue: dates[1], endValue: dates[5] }),
+          expect.objectContaining({ startValue: dates[1], endValue: dates[5] }),
+        ],
+      }),
+    )
     await wrapper.findAll('.chart-interaction-modes button')[2]!.trigger('click')
     await flushPromises()
     expect(wrapper.get('[aria-label="分析起始日期"]').element).toHaveProperty('value', dates[1])
@@ -234,17 +275,23 @@ describe('NetValueChartPanel', () => {
   it('keeps Ctrl-wheel zoom available through the selection surface', async () => {
     const mock = createChart(dates)
     chartApi.init.mockReturnValue(mock.chart)
-    const wrapper = mount(NetValueChartPanel, { props: { data: payload, focusDate: '', variant: 'workbench', presentation: 'editorial' } })
+    const wrapper = mount(NetValueChartPanel, {
+      props: { data: payload, focusDate: '', variant: 'workbench', presentation: 'editorial' },
+    })
     await flushPromises()
     setChartDimensions(wrapper)
     window.dispatchEvent(new Event('resize'))
     await flushPromises()
     mock.chart.setOption.mockClear()
     await wrapper.get('.interval-range-surface').trigger('wheel', { clientX: 500, ctrlKey: true, deltaY: -100 })
-    expect(mock.chart.setOption).toHaveBeenCalledWith(expect.objectContaining({ dataZoom: [
-      expect.objectContaining({ startValue: dates[0], endValue: dates[48] }),
-      expect.objectContaining({ startValue: dates[0], endValue: dates[48] }),
-    ] }))
+    expect(mock.chart.setOption).toHaveBeenCalledWith(
+      expect.objectContaining({
+        dataZoom: [
+          expect.objectContaining({ startValue: dates[0], endValue: dates[48] }),
+          expect.objectContaining({ startValue: dates[0], endValue: dates[48] }),
+        ],
+      }),
+    )
     wrapper.unmount()
   })
   it('builds benchmark, excess, accessibility, and range options from valid data', async () => {
@@ -258,11 +305,7 @@ describe('NetValueChartPanel', () => {
 
     const option = fullOption(mock.chart)
     expect(option.legend?.data).toEqual(['策略净值', '创业板指 399006.SZ', '超额曲线'])
-    expect(option.series.map(series => series.id)).toEqual([
-      'net-value-series',
-      'benchmark-series',
-      'excess-series',
-    ])
+    expect(option.series.map((series) => series.id)).toEqual(['net-value-series', 'benchmark-series', 'excess-series'])
     expect(wrapper.get('.panel-note').text()).toContain('基准：创业板指 399006.SZ')
     expect(wrapper.get('.panel-note').text()).toContain('包含超额曲线')
     expect(wrapper.get('[role="img"]').attributes('aria-label')).toContain(`共${dates.length}个净值点`)
@@ -280,8 +323,13 @@ describe('NetValueChartPanel', () => {
     expect(option.tooltip.extraCssText).toContain('border-radius: 4px')
     expect(option.tooltip.valueFormatter(1.23456)).toBe('1.2346')
     expect(option.tooltip.valueFormatter('invalid')).toBe('-')
-    expect(option.tooltip.position([790, 10], null, null, null, { contentSize: [200, 100], viewSize: [800, 500] })).toEqual([588, 12])
-    const defaultYAxis = option.yAxis as { min: (axis: { min: number }) => number; axisLabel: { formatter: (value: number) => string } }
+    expect(
+      option.tooltip.position([790, 10], null, null, null, { contentSize: [200, 100], viewSize: [800, 500] }),
+    ).toEqual([588, 12])
+    const defaultYAxis = option.yAxis as {
+      min: (axis: { min: number }) => number
+      axisLabel: { formatter: (value: number) => string }
+    }
     expect(defaultYAxis.min({ min: 0.95 })).toBe(0.8)
     expect(defaultYAxis.axisLabel.formatter(1.234)).toBe('1.23')
 
@@ -289,19 +337,23 @@ describe('NetValueChartPanel', () => {
     expect(wrapper.findAll('.toolbar-btn')[0].classes()).toContain('active')
     expect(wrapper.findAll('.toolbar-btn')[0].attributes('aria-pressed')).toBe('true')
     expect(wrapper.findAll('.toolbar-btn')[1].attributes('aria-pressed')).toBe('false')
-    expect(mock.chart.setOption).toHaveBeenCalledWith(expect.objectContaining({
-      dataZoom: [
-        expect.objectContaining({ startValue: dates[60], endValue: dates[69] }),
-        expect.objectContaining({ startValue: dates[60], endValue: dates[69] }),
-      ],
-    }))
+    expect(mock.chart.setOption).toHaveBeenCalledWith(
+      expect.objectContaining({
+        dataZoom: [
+          expect.objectContaining({ startValue: dates[60], endValue: dates[69] }),
+          expect.objectContaining({ startValue: dates[60], endValue: dates[69] }),
+        ],
+      }),
+    )
     await wrapper.findAll('.toolbar-btn')[1].trigger('click')
-    expect(mock.chart.setOption).toHaveBeenCalledWith(expect.objectContaining({
-      dataZoom: [
-        expect.objectContaining({ startValue: dates[10], endValue: dates[69] }),
-        expect.objectContaining({ startValue: dates[10], endValue: dates[69] }),
-      ],
-    }))
+    expect(mock.chart.setOption).toHaveBeenCalledWith(
+      expect.objectContaining({
+        dataZoom: [
+          expect.objectContaining({ startValue: dates[10], endValue: dates[69] }),
+          expect.objectContaining({ startValue: dates[10], endValue: dates[69] }),
+        ],
+      }),
+    )
     await wrapper.findAll('.toolbar-btn')[2].trigger('click')
     expect(wrapper.findAll('.toolbar-btn')[2].classes()).toContain('active')
     expect(wrapper.findAll('.toolbar-btn')[2].attributes('aria-pressed')).toBe('true')
@@ -325,12 +377,14 @@ describe('NetValueChartPanel', () => {
     expect(wrapper.emitted('focusDate')?.at(-1)).toEqual([dates[68]])
 
     await wrapper.get('[aria-label="缩小显示区间"]').trigger('click')
-    expect(mock.chart.setOption).toHaveBeenCalledWith(expect.objectContaining({
-      dataZoom: [
-        expect.objectContaining({ startValue: dates[21], endValue: dates[69] }),
-        expect.objectContaining({ startValue: dates[21], endValue: dates[69] }),
-      ],
-    }))
+    expect(mock.chart.setOption).toHaveBeenCalledWith(
+      expect.objectContaining({
+        dataZoom: [
+          expect.objectContaining({ startValue: dates[21], endValue: dates[69] }),
+          expect.objectContaining({ startValue: dates[21], endValue: dates[69] }),
+        ],
+      }),
+    )
     expect(wrapper.get('.net-value-chart-summary').text()).toContain(`${dates[21]} ~ ${dates[69]}`)
 
     await chartElement.trigger('keydown', { key: 'Home' })
@@ -423,9 +477,11 @@ describe('NetValueChartPanel', () => {
     expect(wrapper.get('.detail-selection-box').text()).toContain('1.0000 ~ 1.2000')
     expect(wrapper.get('.detail-selection-box').text()).toContain('区间收益')
     expect(wrapper.emitted('focusDate')?.at(-1)).toEqual([dates[4]])
-    expect(mock.chart.setOption).toHaveBeenCalledWith(expect.objectContaining({
-      series: [expect.objectContaining({ id: 'net-value-series', markArea: expect.any(Object) })],
-    }))
+    expect(mock.chart.setOption).toHaveBeenCalledWith(
+      expect.objectContaining({
+        series: [expect.objectContaining({ id: 'net-value-series', markArea: expect.any(Object) })],
+      }),
+    )
 
     window.dispatchEvent(new Event('resize'))
     expect(mock.chart.resize).toHaveBeenCalledTimes(1)
@@ -477,7 +533,7 @@ describe('NetValueChartPanel', () => {
     expect(Array.isArray(option.xAxis)).toBe(true)
     expect(Array.isArray(option.yAxis)).toBe(true)
     expect(option.dataZoom).toBeUndefined()
-    expect(option.series.map(series => series.id)).toContain('drawdown-risk-series')
+    expect(option.series.map((series) => series.id)).toContain('drawdown-risk-series')
     expect(option.legend?.data).toContain('基准 <script>')
     expect(option.legend?.data).toContain('回撤')
     expect(mock.chart.dispatchAction).toHaveBeenCalledWith({ type: 'hideTip' })
@@ -496,7 +552,11 @@ describe('NetValueChartPanel', () => {
     expect(option.tooltip.formatter!({ dataIndex: 999 })).toContain('2025-01-04')
     expect(option.tooltip.formatter!(null)).toContain('2025-01-02')
     expect(option.tooltip.valueFormatter(1.2)).toBe('1.2000')
-    const axes = option.yAxis as Array<{ axisLabel: { formatter: (value: number) => string }; min: number; max: number }>
+    const axes = option.yAxis as Array<{
+      axisLabel: { formatter: (value: number) => string }
+      min: number
+      max: number
+    }>
     expect(axes[0].axisLabel.formatter(1.2)).toBe('1.20')
     expect(axes[1].axisLabel.formatter(-0.125)).toBe('-12%')
     expect(axes[0].min).toBeLessThan(1)
@@ -549,12 +609,14 @@ describe('NetValueChartPanel', () => {
     await resetButton.trigger('click')
     expect(wrapper.get('.net-value-chart-summary').text()).toContain(`${dates[0]} ~ ${dates[69]}`)
     expect(resetButton.attributes('disabled')).toBeDefined()
-    expect(mock.chart.setOption).toHaveBeenCalledWith(expect.objectContaining({
-      dataZoom: [
-        expect.objectContaining({ startValue: dates[0], endValue: dates[69] }),
-        expect.objectContaining({ startValue: dates[0], endValue: dates[69] }),
-      ],
-    }))
+    expect(mock.chart.setOption).toHaveBeenCalledWith(
+      expect.objectContaining({
+        dataZoom: [
+          expect.objectContaining({ startValue: dates[0], endValue: dates[69] }),
+          expect.objectContaining({ startValue: dates[0], endValue: dates[69] }),
+        ],
+      }),
+    )
   })
 
   it('uses the explicit initial capital baseline for full-period drawdown and aria return', async () => {
@@ -576,7 +638,7 @@ describe('NetValueChartPanel', () => {
 
     const option = fullOption(mock.chart)
     expect(wrapper.get('[role="img"]').attributes('aria-label')).toContain('区间收益1.00%')
-    const drawdownSeries = option.series.find(series => series.id === 'drawdown-risk-series')
+    const drawdownSeries = option.series.find((series) => series.id === 'drawdown-risk-series')
     const drawdownData = (drawdownSeries?.data as number[] | undefined) ?? []
     expect(drawdownData[0]).toBeCloseTo(-0.01)
     expect(drawdownData[1]).toBe(0)

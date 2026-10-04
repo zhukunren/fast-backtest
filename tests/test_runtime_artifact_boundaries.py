@@ -17,11 +17,7 @@ FORBIDDEN_SOURCE_DIRS = (
 
 
 def test_source_tree_runtime_dirs_are_absent() -> None:
-    offenders = [
-        str(path.relative_to(ROOT)).replace("\\", "/")
-        for path in FORBIDDEN_SOURCE_DIRS
-        if path.exists()
-    ]
+    offenders = [str(path.relative_to(ROOT)).replace("\\", "/") for path in FORBIDDEN_SOURCE_DIRS if path.exists()]
     assert offenders == [], f"runtime artifacts leaked into source tree: {offenders}"
 
 

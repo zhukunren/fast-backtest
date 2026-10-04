@@ -4,11 +4,7 @@ from types import SimpleNamespace
 
 import pandas as pd
 
-from backtest.decisions import (
-    DecisionIdentity,
-    TargetWeightDecision,
-    TargetWeightDecisionArtifacts,
-)
+from backtest.decisions import DecisionIdentity, TargetWeightDecision, TargetWeightDecisionArtifacts
 from backtest.engines.rebalance import FixedRebalancePreset
 from backtest.static_allocation import (
     StaticAllocationConfig,
@@ -80,12 +76,7 @@ def test_fixed_rebalance_preset_matches_quote_store_kernel_exactly() -> None:
         trade_days=quotes.trade_days,
     )
     runtime = SimpleNamespace(
-        portfolio=SimpleNamespace(
-            initial_capital=10_000.0,
-            lot_size=1,
-            cash_buffer_pct=0.0,
-        ),
-        transaction_cost=cost,
+        portfolio=SimpleNamespace(initial_capital=10_000.0, lot_size=1, cash_buffer_pct=0.0), transaction_cost=cost
     )
     request = SimpleNamespace(
         run_spec=SimpleNamespace(mode="curve", start_time="20240102", end_time="20240202"),
@@ -103,9 +94,7 @@ def test_fixed_rebalance_preset_matches_quote_store_kernel_exactly() -> None:
     assert set(actual.fills_df["side"]) == {"buy", "sell"}
     assert float(actual.fills_df["commission"].sum()) > 0.0
     assert float(actual.fills_df["stamp_tax"].sum()) > 0.0
-    assert float(actual.equity_curve["sum_net_value"].iloc[-1]) == float(
-        expected.merged_df["sum_net_value"].iloc[-1]
-    )
+    assert float(actual.equity_curve["sum_net_value"].iloc[-1]) == float(expected.merged_df["sum_net_value"].iloc[-1])
 
 
 def test_fixed_rebalance_preset_injects_shared_trade_constraints() -> None:
@@ -139,11 +128,7 @@ def test_fixed_rebalance_preset_injects_shared_trade_constraints() -> None:
         trade_days=quotes.trade_days,
     )
     runtime = SimpleNamespace(
-        portfolio=SimpleNamespace(
-            initial_capital=10_000.0,
-            lot_size=1,
-            cash_buffer_pct=0.0,
-        ),
+        portfolio=SimpleNamespace(initial_capital=10_000.0, lot_size=1, cash_buffer_pct=0.0),
         transaction_cost=StaticAllocationCostConfig(enable=False),
         trade_constraints=SimpleNamespace(
             enable_no_trade_day=True,

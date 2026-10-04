@@ -7,8 +7,8 @@ from typing import Tuple
 import pandas as pd
 
 from core.constants import (
-    LIMIT_UP_PCT_CYTECH,
     LIMIT_UP_PCT_BEIJING,
+    LIMIT_UP_PCT_CYTECH,
     LIMIT_UP_PCT_ST,
     LIMIT_UP_PERCENT_MAIN,
     PRICE_TICK_A_SHARE,
@@ -66,11 +66,7 @@ def is_st_name(stock_name: str | None) -> bool:
 
 
 def infer_limit_pct(
-    stock_code: str | None,
-    *,
-    base_up_pct: float,
-    base_down_pct: float,
-    stock_name: str | None = None,
+    stock_code: str | None, *, base_up_pct: float, base_down_pct: float, stock_name: str | None = None
 ) -> Tuple[float, float]:
     """
     根据股票板块/标记推断涨跌停幅度（小数形式）。
@@ -100,11 +96,7 @@ def infer_limit_pct(
     return up, down
 
 
-def resolve_main_limit_percent(
-    *,
-    limit_up_pct: float | None = None,
-    cfg=None,
-) -> float:
+def resolve_main_limit_percent(*, limit_up_pct: float | None = None, cfg=None) -> float:
     """
     读取配置中的主板涨停幅度（百分比）。
     - 优先使用显式传入的 limit_up_pct（小数）
@@ -131,10 +123,7 @@ def resolve_main_limit_percent(
 
 
 def infer_limit_percent_series(
-    code_series: pd.Series,
-    *,
-    base_main_pct: float | None = None,
-    name_series: pd.Series | None = None,
+    code_series: pd.Series, *, base_main_pct: float | None = None, name_series: pd.Series | None = None
 ) -> pd.Series:
     """
     根据股票代码序列推断涨停幅度（百分比）。

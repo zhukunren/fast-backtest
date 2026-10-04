@@ -1,4 +1,5 @@
 """Cost, accounting, and execution-flag helpers for net-value positions."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -7,16 +8,13 @@ import pandas as pd
 from core.constants import DIRECTION_BUY, DIRECTION_SELL, FLOAT_TOLERANCE, SIGNAL_COL_DIRECTION
 from core.exceptions import ConfigurationError
 from core.normalizers import normalize_direction_series
+
 from ..costs import get_tc, is_cost_enabled
 from .positions_runtime_helpers import _stable_net_value
 
 
 def _apply_trade_return_cost_approx(
-    trade_return: pd.Series,
-    *,
-    buy_exec: pd.Series,
-    sell_exec: pd.Series,
-    cfg,
+    trade_return: pd.Series, *, buy_exec: pd.Series, sell_exec: pd.Series, cfg
 ) -> pd.Series:
     from .cost_helpers import _trade_cost_rates_from_config
 
@@ -33,13 +31,7 @@ def _apply_trade_return_cost_approx(
     return out
 
 
-def _apply_position_costs(
-    df: pd.DataFrame,
-    *,
-    buy_exec: pd.Series,
-    sell_exec: pd.Series,
-    cfg,
-) -> pd.DataFrame:
+def _apply_position_costs(df: pd.DataFrame, *, buy_exec: pd.Series, sell_exec: pd.Series, cfg) -> pd.DataFrame:
     if not is_cost_enabled(cfg):
         return df
     df = _apply_costs_rate(df, buy_exec=buy_exec, sell_exec=sell_exec, cfg=cfg)
@@ -50,11 +42,7 @@ def _apply_position_costs(
 
 
 def _apply_cash_accounting(
-    *,
-    shares_arr: np.ndarray,
-    cash_arr: np.ndarray,
-    close_arr: np.ndarray,
-    initial_capital: float,
+    *, shares_arr: np.ndarray, cash_arr: np.ndarray, close_arr: np.ndarray, initial_capital: float
 ) -> dict:
     marks = np.asarray(close_arr, dtype="float64")
     position_value_arr = np.zeros(len(shares_arr), dtype="float64")
@@ -88,13 +76,7 @@ def _apply_cash_accounting(
     }
 
 
-def _apply_costs_rate(
-    df: pd.DataFrame,
-    *,
-    buy_exec: pd.Series,
-    sell_exec: pd.Series,
-    cfg=None,
-) -> pd.DataFrame:
+def _apply_costs_rate(df: pd.DataFrame, *, buy_exec: pd.Series, sell_exec: pd.Series, cfg=None) -> pd.DataFrame:
     if cfg is None:
         raise ConfigurationError("_apply_costs_rate 需要显式传入 cfg。")
     tc = get_tc(cfg)
@@ -131,19 +113,16 @@ def _safe_last_value(series: pd.Series) -> float:
 
 
 def _build_cost_summary(
-    df: pd.DataFrame,
-    *,
-    buy_exec: pd.Series,
-    sell_exec: pd.Series,
-    pre_net_value: float,
-    post_net_value: float,
+    df: pd.DataFrame, *, buy_exec: pd.Series, sell_exec: pd.Series, pre_net_value: float, post_net_value: float
 ) -> dict:
     buy_cnt = int(pd.to_numeric(buy_exec, errors="coerce").fillna(0).astype(int).sum())
     sell_cnt = int(pd.to_numeric(sell_exec, errors="coerce").fillna(0).astype(int).sum())
     cost_drag = np.nan
     if np.isfinite(pre_net_value) and pre_net_value and np.isfinite(post_net_value):
         cost_drag = 1.0 - (post_net_value / pre_net_value)
-    cost_rate_sum = float(pd.to_numeric(df["cost_rate"], errors="coerce").fillna(0.0).sum()) if "cost_rate" in df.columns else 0.0
+    cost_rate_sum = (
+        float(pd.to_numeric(df["cost_rate"], errors="coerce").fillna(0.0).sum()) if "cost_rate" in df.columns else 0.0
+    )
     return {
         "buy_cnt": buy_cnt,
         "sell_cnt": sell_cnt,
@@ -155,11 +134,7 @@ def _build_cost_summary(
 
 
 def _build_frame_cost_summary(
-    df: pd.DataFrame,
-    *,
-    buy_exec: pd.Series,
-    sell_exec: pd.Series,
-    pre_net_value: float,
+    df: pd.DataFrame, *, buy_exec: pd.Series, sell_exec: pd.Series, pre_net_value: float
 ) -> dict[str, object]:
     return _build_cost_summary(
         df,
@@ -170,19 +145,16 @@ def _build_frame_cost_summary(
     )
 
 
-def _build_trade_return(
-    buy_price: pd.Series,
-    sell_price: pd.Series,
-    *,
-    sell_exec: pd.Series,
-) -> pd.Series:
+def _build_trade_return(buy_price: pd.Series, sell_price: pd.Series, *, sell_exec: pd.Series) -> pd.Series:
     numeric_buy_price = pd.to_numeric(buy_price, errors="coerce")
     numeric_sell_price = pd.to_numeric(sell_price, errors="coerce")
     entry_price_ffill = numeric_buy_price.ffill()
     trade_return = pd.Series(np.nan, index=numeric_buy_price.index, dtype="float64")
     valid_entry = entry_price_ffill.notna() & (entry_price_ffill.abs() > FLOAT_TOLERANCE)
     mask_sell_valid = sell_exec & valid_entry
-    trade_return.loc[mask_sell_valid] = numeric_sell_price.loc[mask_sell_valid] / entry_price_ffill.loc[mask_sell_valid] - 1
+    trade_return.loc[mask_sell_valid] = (
+        numeric_sell_price.loc[mask_sell_valid] / entry_price_ffill.loc[mask_sell_valid] - 1
+    )
     trade_return.loc[sell_exec & (~valid_entry)] = 0.0
     return trade_return
 
@@ -205,7 +177,9 @@ def _infer_exec_flags_close(df: pd.DataFrame, *, allow_intraday: bool) -> tuple[
     exit_ = direction.eq(DIRECTION_SELL)
     prev_pos = df["position"].shift(1).fillna(0).astype(int)
     buy_exec = (prev_pos == 0) & entry
-    sell_exec = ((prev_pos == 1) & exit_) | ((prev_pos == 0) & entry & exit_) if allow_intraday else (prev_pos == 1) & exit_
+    sell_exec = (
+        ((prev_pos == 1) & exit_) | ((prev_pos == 0) & entry & exit_) if allow_intraday else (prev_pos == 1) & exit_
+    )
     return buy_exec, sell_exec
 
 
@@ -215,7 +189,9 @@ def _infer_exec_flags_next_open(df: pd.DataFrame) -> tuple[pd.Series, pd.Series]
         return inferred
     direction = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
     prev_pos = df["position"].shift(1).fillna(0).astype(int)
-    return direction.shift(1).eq(DIRECTION_BUY) & (prev_pos == 0), direction.shift(1).eq(DIRECTION_SELL) & (prev_pos == 1)
+    return direction.shift(1).eq(DIRECTION_BUY) & (prev_pos == 0), direction.shift(1).eq(DIRECTION_SELL) & (
+        prev_pos == 1
+    )
 
 
 __all__ = [

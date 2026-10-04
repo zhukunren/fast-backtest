@@ -1,4 +1,5 @@
 """Validate the machine-readable module and workspace inventory."""
+
 from __future__ import annotations
 
 import argparse
@@ -43,17 +44,7 @@ INVENTORY_SOURCE_ROOTS = frozenset(
     }
 )
 V1_CORE_IMPORT_ROOTS = frozenset(
-    {
-        "app",
-        "backtest",
-        "config",
-        "core",
-        "data",
-        "runtime_lifecycle",
-        "strategies",
-        "strategy_library",
-        "trading",
-    }
+    {"app", "backtest", "config", "core", "data", "runtime_lifecycle", "strategies", "strategy_library", "trading"}
 )
 EXPERIMENTAL_IMPORT_PREFIXES = (
     "factor_library",
@@ -105,12 +96,7 @@ def _git_python_paths(root: Path) -> list[str]:
         )
     except (OSError, subprocess.SubprocessError):
         return sorted(
-            {
-                path.relative_to(root).as_posix()
-                for path in root.rglob("*.py")
-                if path.is_file()
-            },
-            key=str.casefold,
+            {path.relative_to(root).as_posix() for path in root.rglob("*.py") if path.is_file()}, key=str.casefold
         )
 
 
@@ -240,9 +226,7 @@ def _workspace_counts(paths: list[str], root: Path) -> dict[str, Any]:
     tool_paths = [path for path in paths if path == "tools" or path.startswith("tools/")]
     direct = len(_tool_entrypoints(tool_paths, root))
     strategy_paths = [
-        path
-        for path in paths
-        if path.startswith("strategy_library/") or path.startswith("web/strategy_library/")
+        path for path in paths if path.startswith("strategy_library/") or path.startswith("web/strategy_library/")
     ]
     modes = [mode for path in strategy_paths if (mode := _strategy_mode(path, root)) is not None]
     test_paths = [path for path in paths if path.startswith("tests/") or path.startswith("web/tests/")]
@@ -257,7 +241,9 @@ def _workspace_counts(paths: list[str], root: Path) -> dict[str, Any]:
             "panel": modes.count("panel"),
             "single": modes.count("single"),
             "fixed_rebalance": modes.count("fixed_rebalance"),
-            "web_owners": sum(path.startswith("web/strategy_library/") for path in strategy_paths if _strategy_mode(path, root)),
+            "web_owners": sum(
+                path.startswith("web/strategy_library/") for path in strategy_paths if _strategy_mode(path, root)
+            ),
         },
         "tests": {
             "python_files": len(test_paths),
@@ -293,10 +279,7 @@ def _validate_tool_entrypoint_policy(payload: Mapping[str, Any], paths: list[str
             failures.append(f"tool entrypoint category {category!r} must be a list")
             continue
         classified.extend(str(value).replace("\\", "/") for value in values)
-    duplicates = sorted(
-        {path for path in classified if classified.count(path) > 1},
-        key=str.casefold,
-    )
+    duplicates = sorted({path for path in classified if classified.count(path) > 1}, key=str.casefold)
     if duplicates:
         failures.append(f"tool entrypoints have duplicate categories: {duplicates}")
     classified_set = set(classified)
@@ -362,10 +345,7 @@ def _validate_public_surface_metrics(payload: Mapping[str, Any], root: Path) -> 
     if not isinstance(compatibility, list):
         compatibility = []
     actual = collect_public_surface_metrics(
-        root=root,
-        public_cli_paths=public_cli,
-        facade_modules=facades,
-        compatibility_entries=compatibility,
+        root=root, public_cli_paths=public_cli, facade_modules=facades, compatibility_entries=compatibility
     )
     failures = [str(item) for item in actual.get("failures", [])]
     failures.extend(_compare_counts(surface, actual, prefix="public_surface_metrics"))

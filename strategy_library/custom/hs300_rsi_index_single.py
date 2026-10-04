@@ -2,22 +2,10 @@ from __future__ import annotations
 
 import pandas as pd
 
-from strategies.api import BaseStrategy
-from strategies.api import PlanOutputBoundaries
-from strategies.api import finalize_signals
+from strategies.api import BaseStrategy, PlanOutputBoundaries, finalize_signals, validate_sort_spec_columns
 from strategy_library.builtin.common import preprocess_ohlcv
-from strategies.api import validate_sort_spec_columns
 
-
-SINGLE_SIGNAL_INPUT_FIELDS = (
-    "trade_date",
-    "stock_code",
-    "open",
-    "high",
-    "low",
-    "close",
-    "volume",
-)
+SINGLE_SIGNAL_INPUT_FIELDS = ("trade_date", "stock_code", "open", "high", "low", "close", "volume")
 SINGLE_SIGNAL_OUTPUT_FIELDS = (
     "rsi",
     "ma60",
@@ -33,15 +21,7 @@ SINGLE_SIGNAL_OUTPUT_FIELDS = (
     "direction",
 )
 PLAN_OUTPUT_BOUNDARIES = PlanOutputBoundaries(
-    feature=(
-        "rsi",
-        "ma60",
-        "bull_div",
-        "bear_div",
-        "signal",
-        "position",
-        "score",
-    ),
+    feature=("rsi", "ma60", "bull_div", "bear_div", "signal", "position", "score"),
     raw_signal=("buy_signal_raw", "sell_signal_raw"),
 )
 
@@ -97,13 +77,13 @@ class Strategy(BaseStrategy):
         df["bear_div"] = 0
 
         for i in range(30, len(df) - 10):
-            recent_low = df["low"].iloc[i - 20:i].min()
-            recent_rsi_low = df["rsi"].iloc[i - 20:i].min()
+            recent_low = df["low"].iloc[i - 20 : i].min()
+            recent_rsi_low = df["rsi"].iloc[i - 20 : i].min()
             if df["low"].iloc[i] < recent_low and df["rsi"].iloc[i] > recent_rsi_low:
                 df.loc[df.index[i], "bull_div"] = 1
 
-            recent_high = df["high"].iloc[i - 20:i].max()
-            recent_rsi_high = df["rsi"].iloc[i - 20:i].max()
+            recent_high = df["high"].iloc[i - 20 : i].max()
+            recent_rsi_high = df["rsi"].iloc[i - 20 : i].max()
             if df["high"].iloc[i] > recent_high and df["rsi"].iloc[i] < recent_rsi_high:
                 df.loc[df.index[i], "bear_div"] = 1
 

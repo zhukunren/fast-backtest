@@ -1,4 +1,5 @@
 """Request authorization shared by Web maintenance and sensitive runtime APIs."""
+
 from __future__ import annotations
 
 import hmac
@@ -9,31 +10,44 @@ from urllib.parse import urlsplit
 
 from flask import Response, g, jsonify, request
 
-
-SENSITIVE_API_ENDPOINTS = frozenset({
-    "operations_api.client_log",
-    "operations_api.log_tail",
-    "operations_api.logs",
-    "operations_api.run_event_detail",
-    "operations_api.run_events",
-    "strategy_api.clear_cache",
-    "strategy_api.config",
-    "strategy_api.run_status",
-    "strategy_api.submit_run",
-})
-_SENSITIVE_CONFIG_TOKENS = frozenset({
-    "access_key",
-    "api_key",
-    "apikey",
-    "credential",
-    "dsn",
-    "password",
-    "passwd",
-    "private_key",
-    "pwd",
-    "secret",
-    "token",
-})
+SENSITIVE_API_ENDPOINTS = frozenset(
+    {
+        "codex_api.status",
+        "codex_api.capabilities",
+        "codex_api.login",
+        "codex_api.runs",
+        "codex_api.submit",
+        "codex_api.run_detail",
+        "codex_api.cancel",
+        "codex_api.source",
+        "codex_api.install",
+        "operations_api.client_log",
+        "operations_api.log_tail",
+        "operations_api.logs",
+        "operations_api.run_event_detail",
+        "operations_api.run_events",
+        "strategy_api.clear_cache",
+        "strategy_api.config",
+        "strategy_api.run_status",
+        "strategy_api.cancel_run",
+        "strategy_api.submit_run",
+    }
+)
+_SENSITIVE_CONFIG_TOKENS = frozenset(
+    {
+        "access_key",
+        "api_key",
+        "apikey",
+        "credential",
+        "dsn",
+        "password",
+        "passwd",
+        "private_key",
+        "pwd",
+        "secret",
+        "token",
+    }
+)
 
 
 def authorize_sensitive_request():
@@ -53,16 +67,12 @@ def authorize_sensitive_request():
         return jsonify({"error": "admin_auth_required"}), 401
 
     if not _is_loopback_bind_host():
-        return jsonify({
-            "error": "sensitive_auth_not_configured",
-            "message": "WEB_HOST 对外绑定时必须配置 WEB_ADMIN_TOKEN",
-        }), 503
+        return jsonify(
+            {"error": "sensitive_auth_not_configured", "message": "WEB_HOST 对外绑定时必须配置 WEB_ADMIN_TOKEN"}
+        ), 503
     if _is_loopback_request() and _is_loopback_request_host():
         return None
-    return jsonify({
-        "error": "sensitive_local_only",
-        "message": "远程敏感请求需要配置 WEB_ADMIN_TOKEN",
-    }), 403
+    return jsonify({"error": "sensitive_local_only", "message": "远程敏感请求需要配置 WEB_ADMIN_TOKEN"}), 403
 
 
 def apply_security_response_headers(response: Response) -> Response:
@@ -84,9 +94,9 @@ def redact_ini_secrets(text: str) -> str:
     sensitive_indent: int | None = None
     for line in str(text).splitlines(keepends=True):
         body = line.rstrip("\r\n")
-        ending = line[len(body):]
+        ending = line[len(body) :]
         stripped = body.strip()
-        indentation = body[:len(body) - len(body.lstrip(" \t"))]
+        indentation = body[: len(body) - len(body.lstrip(" \t"))]
         indent_width = len(indentation.expandtabs(8))
         if sensitive_indent is not None:
             if not stripped or stripped.startswith(("#", ";")):

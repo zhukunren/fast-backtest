@@ -4,9 +4,10 @@ The first fusion pass deliberately handles only same-row arithmetic and
 comparison chains.  Temporal kernels, cross-sectional work, extension
 kernels, exported branch points, and multi-consumer nodes remain barriers.
 """
+
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 import numpy as np
@@ -15,7 +16,6 @@ from ..exceptions import ContractError
 from ..features.graph import FeatureNodeSpec
 from ..features.kernels import execute_standard_kernel
 from ..stores import FeatureRef
-
 
 FUSABLE_OPERATIONS = frozenset(
     {
@@ -54,10 +54,7 @@ class FusionBlock:
 
 
 def _has_alias(node: FeatureNodeSpec, aliases: Mapping[FeatureRef, FeatureRef]) -> bool:
-    return any(
-        alias == node.output or canonical == node.output
-        for alias, canonical in aliases.items()
-    )
+    return any(alias == node.output or canonical == node.output for alias, canonical in aliases.items())
 
 
 def _eligible(node: FeatureNodeSpec) -> bool:
@@ -81,10 +78,11 @@ def _can_append(
     *,
     use_counts: Mapping[str, int],
     aliases: Mapping[FeatureRef, FeatureRef],
+    retained_outputs: frozenset[str],
 ) -> bool:
     if not _eligible(current) or not _eligible(previous):
         return False
-    if previous.export or int(use_counts.get(previous.output.name, 0)) != 1:
+    if previous.export or previous.output.name in retained_outputs or int(use_counts.get(previous.output.name, 0)) != 1:
         return False
     if _has_alias(previous, aliases):
         return False
@@ -100,6 +98,7 @@ def build_fusion_blocks(
     *,
     use_counts: Mapping[str, int],
     aliases: Mapping[FeatureRef, FeatureRef],
+    retained_outputs: Iterable[str] = (),
     enabled: bool = True,
 ) -> tuple[FusionBlock, ...]:
     """Partition nodes into conservative contiguous execution blocks."""
@@ -107,17 +106,13 @@ def build_fusion_blocks(
     if not enabled:
         return tuple(FusionBlock((node,)) for node in nodes)
     blocks: list[FusionBlock] = []
+    retained = frozenset(retained_outputs)
     index = 0
     while index < len(nodes):
         block = [nodes[index]]
         while index + len(block) < len(nodes):
             candidate = nodes[index + len(block)]
-            if not _can_append(
-                block[-1],
-                candidate,
-                use_counts=use_counts,
-                aliases=aliases,
-            ):
+            if not _can_append(block[-1], candidate, use_counts=use_counts, aliases=aliases, retained_outputs=retained):
                 break
             block.append(candidate)
         blocks.append(FusionBlock(tuple(block)))
@@ -126,10 +121,7 @@ def build_fusion_blocks(
 
 
 def execute_fused_block(
-    block: FusionBlock,
-    *,
-    external_inputs: Mapping[object, np.ndarray],
-    row_space: object,
+    block: FusionBlock, *, external_inputs: Mapping[object, np.ndarray], row_space: object
 ) -> np.ndarray:
     """Evaluate one block in declaration order without storing intermediates.
 
@@ -150,23 +142,12 @@ def execute_fused_block(
                 try:
                     array = external_inputs[ref]
                 except KeyError as exc:
-                    raise ContractError(
-                        f"fused base input was not supplied: {ref}"
-                    ) from exc
-            input_values[
-                ref.name if ref.name not in input_values else f"input_{index}"
-            ] = array
-        result = execute_standard_kernel(
-            node.operation_id,
-            input_values,
-            params=node.params,
-            row_space=row_space,
-        )
+                    raise ContractError(f"fused base input was not supplied: {ref}") from exc
+            input_values[ref.name if ref.name not in input_values else f"input_{index}"] = array
+        result = execute_standard_kernel(node.operation_id, input_values, params=node.params, row_space=row_space)
         output = np.asarray(result, dtype=node.output_dtype)
         if output.ndim != 1 or len(output) != int(row_space.n_rows):
-            raise ContractError(
-                f"fused feature node {node.node_id} returned an unaligned array"
-            )
+            raise ContractError(f"fused feature node {node.node_id} returned an unaligned array")
         previous_ref = node.output
         previous_output = output
     if previous_output is None:
@@ -174,9 +155,4 @@ def execute_fused_block(
     return previous_output
 
 
-__all__ = [
-    "FUSABLE_OPERATIONS",
-    "FusionBlock",
-    "build_fusion_blocks",
-    "execute_fused_block",
-]
+__all__ = ["FUSABLE_OPERATIONS", "FusionBlock", "build_fusion_blocks", "execute_fused_block"]

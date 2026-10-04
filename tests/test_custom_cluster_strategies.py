@@ -3,8 +3,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from strategies.strategy_loader import load_strategy
 from strategies.spec import get_strategy_spec
+from strategies.strategy_loader import load_strategy
 from tests_support.panel_native_fixtures import run_panel_strategy
 
 
@@ -34,11 +34,7 @@ def _build_sample_df(stock_code: str) -> pd.DataFrame:
 def _assert_cluster_column(module_path: str, stock_code: str) -> None:
     strategy = load_strategy(module_path)
     panel = _build_sample_df(stock_code)
-    out = run_panel_strategy(
-        strategy,
-        panel,
-        spec=get_strategy_spec(module=strategy),
-    ).signal_frame()
+    out = run_panel_strategy(strategy, panel, spec=get_strategy_spec(module=strategy)).signal_frame()
     assert "cluster_id" in out.columns
     assert out["cluster_id"].astype(str).str.strip().ne("").all()
     assert out["cluster_id"].nunique(dropna=False) >= 2

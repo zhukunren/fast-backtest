@@ -3,14 +3,10 @@ from __future__ import annotations
 import configparser
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG_PATH = ROOT / "config/mypy-v1-progressive.ini"
 PROGRESSIVE_GROUPS = {
-    "contracts_result": (
-        "backtest/result/contracts.py",
-        "backtest/pipeline_result.py",
-    ),
+    "contracts_result": ("backtest/result/contracts.py", "backtest/pipeline_result.py"),
     "metrics_slot_broker": (
         "backtest/metrics/engine_metrics_stats.py",
         "backtest/metrics/engine_metrics_trade_ops.py",
@@ -39,28 +35,19 @@ PROGRESSIVE_GROUPS = {
         "backtest/target_weight/runner.py",
         "backtest/target_weight/schedule.py",
     ),
-    "evaluation_assess": (
-        "backtest/evaluation/assess_broker_projection.py",
-    ),
-    "orchestration_modes": (
-        "backtest/orchestration/mode_runners.py",
-    ),
+    "evaluation_assess": ("backtest/evaluation/assess_broker_projection.py",),
+    "orchestration_modes": ("backtest/orchestration/mode_runners.py",),
     "orchestration_projection": (
         "backtest/orchestration/assessment_projection.py",
         "backtest/orchestration/result_projection.py",
     ),
-    "reporting_diagnostics": (
-        "backtest/reporting/diagnostic_projection.py",
-    ),
-    "web_library_runtime": (
-        "web/library_metadata_contract.py",
-        "web/library_runtime_batch.py",
-    ),
+    "reporting_diagnostics": ("backtest/reporting/diagnostic_projection.py",),
+    "web_library_runtime": ("web/library_metadata_contract.py", "web/library_runtime_batch.py"),
     "data_readers": (
-    "data/market_data_frames.py",
-    "data/market_data_mysql.py",
-    "data/panel_contract.py",
-    "data/timing_readers.py",
+        "data/market_data_frames.py",
+        "data/market_data_mysql.py",
+        "data/panel_contract.py",
+        "data/timing_readers.py",
     ),
     "web_backend": (
         "web/export_holdings.py",
@@ -79,16 +66,8 @@ def _read_progressive_config() -> configparser.SectionProxy:
 
 def test_progressive_mypy_settings_and_manifest_are_fixed() -> None:
     config = _read_progressive_config()
-    listed_files = tuple(
-        item.strip().replace("\\", "/")
-        for item in config["files"].split(",")
-        if item.strip()
-    )
-    expected_files = tuple(
-        path
-        for group_paths in PROGRESSIVE_GROUPS.values()
-        for path in group_paths
-    )
+    listed_files = tuple(item.strip().replace("\\", "/") for item in config["files"].split(",") if item.strip())
+    expected_files = tuple(path for group_paths in PROGRESSIVE_GROUPS.values() for path in group_paths)
 
     assert listed_files == expected_files
     assert config.getboolean("check_untyped_defs") is True

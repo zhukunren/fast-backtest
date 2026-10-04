@@ -1,11 +1,11 @@
 """Shared report parsing and performance comparison helpers."""
+
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
 import math
+from collections.abc import Mapping, Sequence
 from statistics import median
 from typing import Any
-
 
 PERFORMANCE_FIELDS = (
     "backtest_wall_sec_samples",
@@ -26,11 +26,7 @@ def _report_identity_section(report: Mapping[str, Any]) -> tuple[str, object]:
 def _owner_cases(record: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
     cases = record.get("cases")
     if isinstance(cases, Mapping):
-        return {
-            str(case): value
-            for case, value in cases.items()
-            if isinstance(value, Mapping)
-        }
+        return {str(case): value for case, value in cases.items() if isinstance(value, Mapping)}
     return {"default": record}
 
 
@@ -54,10 +50,7 @@ def _case_financial_payload(record: Mapping[str, Any]) -> object:
         return None
 
 
-def _dataframe_difference_context(
-    payload: object,
-    path: Sequence[object],
-) -> dict[str, object] | None:
+def _dataframe_difference_context(payload: object, path: Sequence[object]) -> dict[str, object] | None:
     """Add date/stock/field context for canonical dataframe row differences."""
 
     current = payload
@@ -72,10 +65,7 @@ def _dataframe_difference_context(
                     row = rows[row_index]
                     if isinstance(row, Mapping):
                         field = str(tail[2]) if len(tail) > 2 else ""
-                        context: dict[str, object] = {
-                            "row_index": row_index,
-                            "field": field,
-                        }
+                        context: dict[str, object] = {"row_index": row_index, "field": field}
                         for key in ("trade_date", "stock_code", "date", "symbol"):
                             if key in row:
                                 context[key] = row[key]
@@ -97,9 +87,7 @@ def _dataframe_difference_context(
 
 
 def _decorate_difference(
-    difference: dict[str, object],
-    baseline_payload: object,
-    candidate_payload: object,
+    difference: dict[str, object], baseline_payload: object, candidate_payload: object
 ) -> dict[str, object]:
     path = difference.get("path")
     if not isinstance(path, Sequence):
@@ -116,11 +104,7 @@ def _decorate_difference(
     return difference
 
 
-def _first_difference(
-    left: object,
-    right: object,
-    path: tuple[object, ...] = (),
-) -> dict[str, object] | None:
+def _first_difference(left: object, right: object, path: tuple[object, ...] = ()) -> dict[str, object] | None:
     if isinstance(left, Mapping) and isinstance(right, Mapping):
         keys = sorted(set(left) | set(right), key=lambda value: str(value).casefold())
         for key in keys:
@@ -153,11 +137,7 @@ def _owner_records(report: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
     if raw is None:
         raw = report.get("owner_results")
     if isinstance(raw, Mapping):
-        return {
-            str(owner): value
-            for owner, value in raw.items()
-            if isinstance(value, Mapping)
-        }
+        return {str(owner): value for owner, value in raw.items() if isinstance(value, Mapping)}
     if isinstance(raw, list):
         records: dict[str, Mapping[str, Any]] = {}
         for item in raw:
@@ -175,6 +155,8 @@ def _finite_samples(value: object) -> list[float] | None:
         return None
     samples: list[float] = []
     for item in value:
+        if isinstance(item, bool):
+            return None
         try:
             number = float(item)
         except (TypeError, ValueError, OverflowError):
@@ -192,9 +174,90 @@ def _performance_samples(record: Mapping[str, Any], field: str) -> object:
     return record.get(field)
 
 
-def _performance_case_records(
-    owners: Mapping[str, Mapping[str, Any]],
-) -> dict[tuple[str, str], Mapping[str, Any]]:
+def _stage_comparison(baseline: Mapping[str, Any], candidate: Mapping[str, Any], *, paired_runs: int) -> dict[str, Any]:
+    field = "stage_timings_sec_samples"
+    left = _performance_samples(baseline, field)
+    right = _performance_samples(candidate, field)
+    order_problem = _paired_order_problem(baseline, candidate, paired_runs=paired_runs)
+    if order_problem:
+        return {"status": "incomplete", "stages": {}, "findings": [order_problem]}
+    if left is None and right is None:
+        return {"status": "not_provided", "stages": {}, "findings": []}
+    if not isinstance(left, Mapping) or not isinstance(right, Mapping) or not left or not right:
+        return {"status": "incomplete", "stages": {}, "findings": [{"code": "stage_timings_missing"}]}
+    findings = []
+    stages = {}
+    for name in sorted(set(left) | set(right), key=lambda value: str(value).casefold()):
+        base_values = _finite_samples(left.get(name))
+        candidate_values = _finite_samples(right.get(name))
+        if (
+            not isinstance(name, str)
+            or not name.strip()
+            or (
+                base_values is None
+                or candidate_values is None
+                or len(base_values) != paired_runs
+                or len(candidate_values) != paired_runs
+            )
+        ):
+            findings.append({"stage": str(name), "code": "stage_samples_missing_or_invalid"})
+            continue
+        baseline_median = float(median(base_values))
+        candidate_median = float(median(candidate_values))
+        deltas = [right_value - left_value for left_value, right_value in zip(base_values, candidate_values)]
+        stages[name] = {
+            "baseline_median_sec": baseline_median,
+            "candidate_median_sec": candidate_median,
+            "median_delta_sec": candidate_median - baseline_median,
+            "paired_deltas_sec": deltas,
+            "paired_median_delta_sec": float(median(deltas)),
+            "ratio": candidate_median / baseline_median if baseline_median else None,
+            "regressed": candidate_median > baseline_median,
+        }
+    return {"status": "incomplete" if findings else "compared", "stages": stages, "findings": findings}
+
+
+def _paired_order_problem(
+    baseline: Mapping[str, Any], candidate: Mapping[str, Any], *, paired_runs: int
+) -> dict[str, str] | None:
+    left = _performance_samples(baseline, "sample_order")
+    right = _performance_samples(candidate, "sample_order")
+    if left is None and right is None:
+        return None
+    orders = []
+    for side, values in (("baseline", left), ("candidate", right)):
+        if not isinstance(values, list) or len(values) != paired_runs:
+            return {"code": "paired_sample_order_invalid"}
+        indices = []
+        for value in values:
+            if not isinstance(value, Mapping) or value.get("side") != side or type(value.get("pair_index")) is not int:
+                return {"code": "paired_sample_order_invalid"}
+            indices.append(value["pair_index"])
+        if sorted(indices) != list(range(paired_runs)):
+            return {"code": "paired_sample_order_invalid"}
+        orders.append(indices)
+    return None if orders[0] == orders[1] else {"code": "paired_sample_order_invalid"}
+
+
+def _architecture_decision(status: str, performance: Mapping[str, Any]) -> dict[str, Any]:
+    analysis = performance.get("stage_analysis", {})
+    evidence_status = analysis.get("status", "not_provided")
+    if status == "FAIL":
+        decision, reason = "BLOCK", "financial_or_overall_performance_gate_failed"
+    elif status != "PASS" or performance.get("status") != "compared" or evidence_status != "compared":
+        decision, reason = "DEFER", "acceptance_or_stage_evidence_incomplete"
+    else:
+        decision, reason = "ACCEPT", "financial_exact_and_overall_performance_passed"
+    return {
+        "status": decision,
+        "reason": reason,
+        "stage_evidence_status": evidence_status,
+        "investigation_priorities": analysis.get("regressions", []),
+        "stage_timings_additive": False,
+    }
+
+
+def _performance_case_records(owners: Mapping[str, Mapping[str, Any]]) -> dict[tuple[str, str], Mapping[str, Any]]:
     records: dict[tuple[str, str], Mapping[str, Any]] = {}
     for owner, record in owners.items():
         for case, case_record in _owner_cases(record).items():
@@ -204,15 +267,7 @@ def _performance_case_records(
             # candidate regression.  Legacy reports without a case status
             # remain eligible so the original acceptance schema keeps working.
             status = _case_status(case_record)
-            if status in {
-                "deferred_resource",
-                "not_configured",
-                "failed",
-                "error",
-                "timeout",
-                "cancelled",
-                "canceled",
-            }:
+            if status in {"deferred_resource", "not_configured", "failed", "error", "timeout", "cancelled", "canceled"}:
                 continue
             if isinstance(case_record.get("performance"), Mapping):
                 records[(owner, case)] = case_record
@@ -220,9 +275,7 @@ def _performance_case_records(
 
 
 def _required_section_difference(
-    baseline: Mapping[str, Any],
-    candidate: Mapping[str, Any],
-    name: str,
+    baseline: Mapping[str, Any], candidate: Mapping[str, Any], name: str
 ) -> dict[str, object] | None:
     left = baseline.get(name)
     right = candidate.get(name)
@@ -232,10 +285,7 @@ def _required_section_difference(
 
 
 def _compare_performance(
-    baseline: Mapping[str, Mapping[str, Any]],
-    candidate: Mapping[str, Mapping[str, Any]],
-    *,
-    paired_runs: int,
+    baseline: Mapping[str, Mapping[str, Any]], candidate: Mapping[str, Mapping[str, Any]], *, paired_runs: int
 ) -> dict[str, Any]:
     baseline_performance = _performance_case_records(baseline)
     candidate_performance = _performance_case_records(candidate)
@@ -245,6 +295,8 @@ def _compare_performance(
 
     findings: list[dict[str, object]] = []
     owners: dict[str, Any] = {}
+    stage_cases: list[dict[str, Any]] = []
+    stage_regressions: list[dict[str, Any]] = []
     for owner, case in sorted(performance_names, key=lambda item: (item[0].casefold(), item[1].casefold())):
         base_record = baseline_performance.get((owner, case))
         candidate_record = candidate_performance.get((owner, case))
@@ -253,6 +305,17 @@ def _compare_performance(
             continue
         if candidate_record is None:
             findings.append({"owner": owner, "case": case, "code": "candidate_owner_missing"})
+            continue
+        analysis = _stage_comparison(base_record, candidate_record, paired_runs=paired_runs)
+        stage_cases.append({"owner": owner, "case": case, **analysis})
+        stage_regressions.extend(
+            {"owner": owner, "case": case, "stage": name, **values}
+            for name, values in analysis["stages"].items()
+            if values["regressed"]
+        )
+        order_problem = _paired_order_problem(base_record, candidate_record, paired_runs=paired_runs)
+        if order_problem:
+            findings.append({"owner": owner, "case": case, **order_problem})
             continue
         owner_result: dict[str, Any] = {}
         for field in PERFORMANCE_FIELDS:
@@ -298,14 +361,44 @@ def _compare_performance(
                         "code": "candidate_performance_regression",
                         "baseline_median": baseline_median,
                         "candidate_median": candidate_median,
-                        "first_positive_pair": next(
-                            (index for index, delta in enumerate(deltas) if delta > 0),
-                            None,
-                        ),
+                        "first_positive_pair": next((index for index, delta in enumerate(deltas) if delta > 0), None),
                     }
                 )
         if case == "default":
             owners[owner] = owner_result
         else:
             owners.setdefault(owner, {}).setdefault("cases", {})[case] = owner_result
-    return {"ok": not findings, "status": "compared", "owners": owners, "findings": findings}
+    all_cases = {
+        (owner, case)
+        for records in (baseline, candidate)
+        for owner, record in records.items()
+        for case in _owner_cases(record)
+    }
+    stage_cases.extend(
+        {"owner": owner, "case": case, "status": "not_provided", "stages": {}, "findings": []}
+        for owner, case in sorted(all_cases - performance_names)
+    )
+    stage_status = (
+        "compared" if stage_cases and all(item["status"] == "compared" for item in stage_cases) else "incomplete"
+    )
+    if stage_cases and all(item["status"] == "not_provided" for item in stage_cases):
+        stage_status = "not_provided"
+    return {
+        "ok": not findings,
+        "status": "compared",
+        "owners": owners,
+        "findings": findings,
+        "stage_analysis": {
+            "status": stage_status,
+            "cases": stage_cases,
+            "regressions": sorted(
+                stage_regressions,
+                key=lambda item: (
+                    -item["median_delta_sec"],
+                    item["owner"].casefold(),
+                    item["case"].casefold(),
+                    item["stage"].casefold(),
+                ),
+            ),
+        },
+    }

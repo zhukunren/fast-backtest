@@ -9,14 +9,10 @@ import pytest
 from backtest.broker.cost_summary import build_broker_cost_summary
 from backtest.broker.result import BrokerPortfolioResult
 from backtest.broker.risk_fills import build_synthetic_risk_fill_result
-from backtest.decisions import (
-    DecisionIdentity,
-    DecisionBatch,
-)
+from backtest.decisions import DecisionBatch, DecisionIdentity
 from backtest.engines.broker import BrokerPreset
 from core.exceptions import DataValidationError
 from tests_support.panel_native_fixtures import make_panel_selection
-
 
 pytestmark = pytest.mark.integration
 
@@ -80,10 +76,7 @@ def _broker_result_with_partial_strategy_exit() -> tuple[BrokerPortfolioResult, 
         ),
         fills_df=fills_df,
         daily_position_snapshots=[
-            {
-                "trade_date": "2024-01-02",
-                "positions": [{"stock_code": "AAA.SZ", "qty": 100, "close": 10.0}],
-            },
+            {"trade_date": "2024-01-02", "positions": [{"stock_code": "AAA.SZ", "qty": 100, "close": 10.0}]},
             {"trade_date": "2024-01-03", "positions": []},
         ],
         initial_cash=1000.0,
@@ -133,8 +126,7 @@ def test_direct_broker_cost_summary_uses_shadow_applied_strategy_costs() -> None
 
 
 def test_broker_preset_attaches_cost_summary_to_ledger_execution(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     broker_result, cost_cfg = _broker_result_with_partial_strategy_exit()
     dates = pd.DatetimeIndex(broker_result.merged_df["trade_date"])
@@ -149,50 +141,25 @@ def test_broker_preset_attaches_cost_summary_to_ledger_execution(
             "volume": [100.0] * len(dates),
         }
     )
-    selected = pd.DataFrame(
-        {"trade_date": [dates[0]], "stock_code": ["AAA.SZ"]}
-    )
-    panel, selection = make_panel_selection(
-        {"AAA.SZ": price_frame},
-        selected,
-    )
+    selected = pd.DataFrame({"trade_date": [dates[0]], "stock_code": ["AAA.SZ"]})
+    panel, selection = make_panel_selection({"AAA.SZ": price_frame}, selected)
     decision = DecisionBatch(
-        identity=DecisionIdentity(source="test"),
-        selection=selection,
-        quote_store=panel.quote_store(),
-        trade_days=dates,
+        identity=DecisionIdentity(source="test"), selection=selection, quote_store=panel.quote_store(), trade_days=dates
     )
-    runtime_config = SimpleNamespace(
-        portfolio=SimpleNamespace(initial_capital=1000.0),
-        transaction_cost=cost_cfg,
-    )
+    runtime_config = SimpleNamespace(portfolio=SimpleNamespace(initial_capital=1000.0), transaction_cost=cost_cfg)
     request = SimpleNamespace(
-        engine_spec=SimpleNamespace(
-            engine_id="broker",
-            strategy_spec=object(),
-            runtime_config=runtime_config,
-        ),
+        engine_spec=SimpleNamespace(engine_id="broker", strategy_spec=object(), runtime_config=runtime_config),
         decision=decision,
         execution_policy=object(),
         risk_policy=object(),
-        services=SimpleNamespace(
-            logger=None,
-            run_id=None,
-            output_root=tmp_path,
-            net_value_runtime=None,
-        ),
+        services=SimpleNamespace(logger=None, run_id=None, output_root=tmp_path, net_value_runtime=None),
+    )
+    monkeypatch.setattr("backtest.engines.broker.run_broker_portfolio", lambda *args, **kwargs: broker_result)
+    monkeypatch.setattr(
+        "backtest.engines.broker.build_actual_trade_segments_from_broker", lambda **kwargs: pd.DataFrame()
     )
     monkeypatch.setattr(
-        "backtest.engines.broker.run_broker_portfolio",
-        lambda *args, **kwargs: broker_result,
-    )
-    monkeypatch.setattr(
-        "backtest.engines.broker.build_actual_trade_segments_from_broker",
-        lambda **kwargs: pd.DataFrame(),
-    )
-    monkeypatch.setattr(
-        "backtest.engines.broker.build_actual_trade_segments_summary_from_broker",
-        lambda **kwargs: pd.DataFrame(),
+        "backtest.engines.broker.build_actual_trade_segments_summary_from_broker", lambda **kwargs: pd.DataFrame()
     )
 
     engine_result = BrokerPreset().run(request)
@@ -202,10 +169,7 @@ def test_broker_preset_attaches_cost_summary_to_ledger_execution(
     assert float(summary.iloc[0]["total_cost"]) == pytest.approx(10.0)
 
 
-def test_broker_preset_exposes_nonfilled_orders_as_rejections(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
+def test_broker_preset_exposes_nonfilled_orders_as_rejections(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     broker_result, cost_cfg = _broker_result_with_partial_strategy_exit()
     broker_result = BrokerPortfolioResult(
         merged_df=broker_result.merged_df,
@@ -282,16 +246,14 @@ def test_broker_preset_exposes_nonfilled_orders_as_rejections(
         }
     )
     panel, selection = make_panel_selection(
-        {"AAA.SZ": price_frame},
-        pd.DataFrame({"trade_date": [dates[0]], "stock_code": ["AAA.SZ"]}),
+        {"AAA.SZ": price_frame}, pd.DataFrame({"trade_date": [dates[0]], "stock_code": ["AAA.SZ"]})
     )
     request = SimpleNamespace(
         engine_spec=SimpleNamespace(
             engine_id="broker",
             strategy_spec=object(),
             runtime_config=SimpleNamespace(
-                portfolio=SimpleNamespace(initial_capital=1000.0),
-                transaction_cost=cost_cfg,
+                portfolio=SimpleNamespace(initial_capital=1000.0), transaction_cost=cost_cfg
             ),
         ),
         decision=DecisionBatch(
@@ -305,8 +267,12 @@ def test_broker_preset_exposes_nonfilled_orders_as_rejections(
         services=SimpleNamespace(logger=None, run_id=None, output_root=tmp_path, net_value_runtime=None),
     )
     monkeypatch.setattr("backtest.engines.broker.run_broker_portfolio", lambda *args, **kwargs: broker_result)
-    monkeypatch.setattr("backtest.engines.broker.build_actual_trade_segments_from_broker", lambda **kwargs: pd.DataFrame())
-    monkeypatch.setattr("backtest.engines.broker.build_actual_trade_segments_summary_from_broker", lambda **kwargs: pd.DataFrame())
+    monkeypatch.setattr(
+        "backtest.engines.broker.build_actual_trade_segments_from_broker", lambda **kwargs: pd.DataFrame()
+    )
+    monkeypatch.setattr(
+        "backtest.engines.broker.build_actual_trade_segments_summary_from_broker", lambda **kwargs: pd.DataFrame()
+    )
 
     execution = BrokerPreset().run(request).execution
 
@@ -333,21 +299,10 @@ def test_direct_broker_cost_summary_is_absent_when_costs_are_disabled() -> None:
 def test_direct_broker_cost_summary_falls_back_to_fill_ledgers() -> None:
     merged_df = pd.DataFrame({"net_value": [0.99]})
     fills_df = pd.DataFrame(
-        {
-            "side": [" BUY ", "sell"],
-            "commission": [1.0, 2.0],
-            "slippage_cost": [0.5, 0.5],
-            "total_cost": [1.0, 2.0],
-        }
+        {"side": [" BUY ", "sell"], "commission": [1.0, 2.0], "slippage_cost": [0.5, 0.5], "total_cost": [1.0, 2.0]}
     )
     risk_fills_df = pd.DataFrame(
-        {
-            "side": ["SELL"],
-            "commission": [3.0],
-            "stamp_tax": [1.0],
-            "slippage_cost": [0.25],
-            "total_cost": [4.0],
-        }
+        {"side": ["SELL"], "commission": [3.0], "stamp_tax": [1.0], "slippage_cost": [0.25], "total_cost": [4.0]}
     )
 
     summary = build_broker_cost_summary(
@@ -388,9 +343,7 @@ def test_direct_broker_cost_summary_handles_empty_ledgers_and_missing_nav() -> N
 
 
 @pytest.mark.parametrize("initial_capital", [0.0, float("nan"), float("inf")])
-def test_direct_broker_cost_summary_rejects_nonpositive_or_nonfinite_capital(
-    initial_capital: float,
-) -> None:
+def test_direct_broker_cost_summary_rejects_nonpositive_or_nonfinite_capital(initial_capital: float) -> None:
     with pytest.raises(DataValidationError, match="initial_capital"):
         build_broker_cost_summary(
             merged_df=pd.DataFrame({"net_value": [1.0]}),

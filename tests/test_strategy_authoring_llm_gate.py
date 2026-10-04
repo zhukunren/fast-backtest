@@ -10,13 +10,10 @@ from strategies.authoring import capability_payload, check_strategy_path, resolv
 from strategies.authoring import scaffold as scaffold_module
 from tools import codex_strategy, full_quality_gate, llm_authoring_gate, run_curated_regression
 
-
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
-REQUIRED_CODEX_COMMANDS = frozenset(
-    {"backtest", "validate", "capabilities", "fields", "scaffold", "check", "compile"}
-)
+REQUIRED_CODEX_COMMANDS = frozenset({"backtest", "validate", "capabilities", "fields", "scaffold", "check", "compile"})
 RETIRED_AUTHORING_TOKENS = (
     "TemplateRuntime",
     "_compute_stock_features",
@@ -45,11 +42,7 @@ AUTHORING_DOCUMENTS = tuple(
 AUTHORING_SOURCES = tuple(
     sorted(
         (
-            *(
-                path
-                for path in (ROOT / "strategies" / "templates").glob("*.py")
-                if path.name != "guardrails.py"
-            ),
+            *(path for path in (ROOT / "strategies" / "templates").glob("*.py") if path.name != "guardrails.py"),
             *(ROOT / "strategies" / "templates" / "examples").glob("*.py"),
             *(ROOT / "strategies" / "authoring" / "skeletons").glob("*.tmpl"),
         ),
@@ -70,15 +63,8 @@ def test_llm_authoring_documents_and_templates_do_not_teach_retired_contracts() 
 
 
 @pytest.mark.parametrize("profile", ["rule", "factor", "panel"])
-def test_rendered_scaffolds_use_only_the_stable_strategy_api(
-    profile: str,
-    tmp_path: Path,
-) -> None:
-    source = scaffold_module._render_strategy(
-        f"llm_gate_{profile}",
-        profile,
-        resolve_capabilities(profile),
-    )
+def test_rendered_scaffolds_use_only_the_stable_strategy_api(profile: str, tmp_path: Path) -> None:
+    source = scaffold_module._render_strategy(f"llm_gate_{profile}", profile, resolve_capabilities(profile))
     tree = ast.parse(source)
     implementation_imports = sorted(
         {
@@ -97,21 +83,13 @@ def test_rendered_scaffolds_use_only_the_stable_strategy_api(
     path.write_text(source, encoding="utf-8")
     report = check_strategy_path(path, profile="draft")
     assert report["ok"] is True
-    assert not any(
-        issue.get("code") == "retired_panel_symbol"
-        for issue in report.get("issues", ())
-    )
+    assert not any(issue.get("code") == "retired_panel_symbol" for issue in report.get("issues", ()))
 
 
 @pytest.mark.parametrize("profile", ["rule", "factor", "panel"])
-def test_dynamic_target_weight_scaffolds_use_only_the_stable_strategy_api(
-    profile: str,
-    tmp_path: Path,
-) -> None:
+def test_dynamic_target_weight_scaffolds_use_only_the_stable_strategy_api(profile: str, tmp_path: Path) -> None:
     source = scaffold_module._render_strategy(
-        f"llm_dynamic_{profile}",
-        profile,
-        resolve_capabilities(profile, ["target_weight_decision"]),
+        f"llm_dynamic_{profile}", profile, resolve_capabilities(profile, ["target_weight_decision"])
     )
     tree = ast.parse(source)
     implementation_imports = sorted(
@@ -154,10 +132,7 @@ def test_canonical_codex_command_set_remains_available() -> None:
 
 def test_llm_authoring_gate_keeps_contract_tool_and_engine_stages() -> None:
     steps = llm_authoring_gate.build_gate_steps()
-    assert [step.name for step in steps] == [
-        "authoring_contracts",
-        "offline_backtest",
-    ]
+    assert [step.name for step in steps] == ["authoring_contracts", "offline_backtest"]
     pytest_command = steps[0].display_command
     for path in (*llm_authoring_gate.AUTHORING_TESTS, *llm_authoring_gate.FACTOR_AUTHORING_TESTS):
         assert path in pytest_command
@@ -173,13 +148,8 @@ def test_llm_authoring_gate_remains_wired_into_repository_quality_gates() -> Non
     curated = run_curated_regression._build_command("llm_authoring")
     assert curated.command[1:] == ("tools/llm_authoring_gate.py",)
 
-    commands = full_quality_gate.build_gate_commands(
-        profile="quick",
-    )
+    commands = full_quality_gate.build_gate_commands(profile="quick")
     by_name = {command.name: command for command in commands}
     assert "llm_authoring_gate" in by_name
-    assert by_name["llm_authoring_gate"].command[1:] == (
-        "tools/llm_authoring_gate.py",
-        "--skip-offline-smoke",
-    )
+    assert by_name["llm_authoring_gate"].command[1:] == ("tools/llm_authoring_gate.py", "--skip-offline-smoke")
     assert "offline_smoke" in by_name

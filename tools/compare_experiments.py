@@ -1,4 +1,5 @@
 """Compare two standardized experiment registry records."""
+
 from __future__ import annotations
 
 import argparse
@@ -25,10 +26,7 @@ def _find_record(records: list[dict[str, Any]], ref: str) -> dict[str, Any] | No
     if not needle:
         return None
     for record in records:
-        if needle in {
-            str(record.get("experiment_id") or ""),
-            str(record.get("run_id") or ""),
-        }:
+        if needle in {str(record.get("experiment_id") or ""), str(record.get("run_id") or "")}:
             return record
     return None
 
@@ -128,4 +126,3 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

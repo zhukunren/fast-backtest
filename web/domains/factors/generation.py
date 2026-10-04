@@ -1,16 +1,16 @@
 """Factor-specific artifact catalog and generation payload validation."""
+
 from __future__ import annotations
 
-from collections.abc import Mapping
 import json
-from pathlib import Path
 import re
+from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 from web.shared.generations import ArtifactSpec, GenerationError, GenerationSnapshot, GenerationStore
 
 from .contracts import FACTOR_CLASSIFICATIONS
-
 
 FACTOR_WEB_RELEASE_ID = "factor-v1-result-v1"
 FACTOR_WEB_ARTIFACT_SPECS = (
@@ -124,7 +124,9 @@ def _validate_layer_analysis(value: object) -> None:
     for item in horizons:
         if not isinstance(item, Mapping):
             raise GenerationError("layer_returns.json.analysis.horizons must contain objects")
-        _validate_positive_horizon(item.get("horizon"), field="analysis.horizons.horizon", filename="layer_returns.json")
+        _validate_positive_horizon(
+            item.get("horizon"), field="analysis.horizons.horizon", filename="layer_returns.json"
+        )
         if not isinstance(item.get("layers"), list):
             raise GenerationError("layer_returns.json.analysis horizon requires layers")
 

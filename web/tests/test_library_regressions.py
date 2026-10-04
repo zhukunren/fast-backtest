@@ -14,34 +14,27 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tests_support.library_owners import library
 from backtest.artifacts import ArtifactGenerationError
+from tests_support.library_owners import library
 from tests_support.run_result_factory import curve_result, ledger_execution, vectorized_execution
 from tests_support.web_cache import publish_web_cache_fixture
 from web import library_catalog as library_catalog_module
-from web.library_analysis import _build_period_stats, _record_date_key
-from web.exporter import build_daily_holdings_payload, build_net_value_payload
 from web.export_common import _clean_float, _clean_int
+from web.exporter import build_daily_holdings_payload, build_net_value_payload
 from web.holdings import broker
-from web.tools import rebuild_daily_holdings_cache as holdings_cache_tool
+from web.library_analysis import _build_period_stats, _record_date_key
 from web.tools import clean_invalid_library_cache as clean_cache_tool
+from web.tools import rebuild_daily_holdings_cache as holdings_cache_tool
 
 
 def _write_current_strategy_fixture(
-    strategy_dir: Path,
-    *,
-    start_time: str = "20240101",
-    end_time: str = "20241231",
+    strategy_dir: Path, *, start_time: str = "20240101", end_time: str = "20241231"
 ) -> Path:
     """Create the source/config pair required by a current cache generation."""
     strategy_dir.mkdir(parents=True, exist_ok=True)
-    (strategy_dir / "strategy.py").write_text(
-        "STRATEGY_META = {}\n",
-        encoding="utf-8",
-    )
+    (strategy_dir / "strategy.py").write_text("STRATEGY_META = {}\n", encoding="utf-8")
     (strategy_dir / "config.ini").write_text(
-        "[strategy]\nmodule = strategy.py\n"
-        f"[backtest]\nstart_time = {start_time}\nend_time = {end_time}\n",
+        f"[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = {start_time}\nend_time = {end_time}\n",
         encoding="utf-8",
     )
     return strategy_dir / "cache"
@@ -53,9 +46,27 @@ def _snapshot_progress() -> dict:
 
 def test_sort_library_entries_treats_zero_return_as_real_value():
     entries = [
-        {"name": "zero", "status": "completed", "cum_return": 0.0, "family": "builtin", "evaluation_context_id": "context"},
-        {"name": "neg", "status": "completed", "cum_return": -0.1, "family": "builtin", "evaluation_context_id": "context"},
-        {"name": "pos", "status": "completed", "cum_return": 0.2, "family": "builtin", "evaluation_context_id": "context"},
+        {
+            "name": "zero",
+            "status": "completed",
+            "cum_return": 0.0,
+            "family": "builtin",
+            "evaluation_context_id": "context",
+        },
+        {
+            "name": "neg",
+            "status": "completed",
+            "cum_return": -0.1,
+            "family": "builtin",
+            "evaluation_context_id": "context",
+        },
+        {
+            "name": "pos",
+            "status": "completed",
+            "cum_return": 0.2,
+            "family": "builtin",
+            "evaluation_context_id": "context",
+        },
     ]
 
     sorted_entries = library._sort_library_entries(entries)
@@ -65,24 +76,20 @@ def test_sort_library_entries_treats_zero_return_as_real_value():
 
 
 def test_catalog_evaluation_compares_only_the_backtest_window():
-    result = library_catalog_module._build_catalog_evaluation([
-        {
-            "evaluation_context_id": "context-a",
-            "evaluation_identity": {"execution_config_hash": "config-a"},
-            "evaluation_window": {
-                "start_time": "20240101",
-                "end_time": "20241231",
+    result = library_catalog_module._build_catalog_evaluation(
+        [
+            {
+                "evaluation_context_id": "context-a",
+                "evaluation_identity": {"execution_config_hash": "config-a"},
+                "evaluation_window": {"start_time": "20240101", "end_time": "20241231"},
             },
-        },
-        {
-            "evaluation_context_id": "context-b",
-            "evaluation_identity": {"execution_config_hash": "config-b"},
-            "evaluation_window": {
-                "start_time": "2024-01-01",
-                "end_time": "2024-12-31",
+            {
+                "evaluation_context_id": "context-b",
+                "evaluation_identity": {"execution_config_hash": "config-b"},
+                "evaluation_window": {"start_time": "2024-01-01", "end_time": "2024-12-31"},
             },
-        },
-    ])
+        ]
+    )
 
     assert result["comparable"] is True
     assert result["context_count"] == 2
@@ -97,12 +104,14 @@ def test_build_daily_holdings_tolerates_missing_optional_columns():
     result = curve_result(
         execution=vectorized_execution(
             processed_frames={
-                "df_2_1_with_returns": pd.DataFrame({
-                    "trade_date": ["2024-01-03", "2024-01-02"],
-                    "stock_code": ["300002.SZ", "300001.SZ"],
-                    "direction": ["", "buy"],
-                    "net_value": [1.1, 1.0],
-                })
+                "df_2_1_with_returns": pd.DataFrame(
+                    {
+                        "trade_date": ["2024-01-03", "2024-01-02"],
+                        "stock_code": ["300002.SZ", "300001.SZ"],
+                        "direction": ["", "buy"],
+                        "net_value": [1.1, 1.0],
+                    }
+                )
             }
         )
     )
@@ -111,24 +120,26 @@ def test_build_daily_holdings_tolerates_missing_optional_columns():
 
     assert payload is not None
     assert payload["dates"] == ["2024-01-02", "2024-01-03"]
-    assert payload["holdings_by_date"]["2024-01-02"] == [{
-        "slot": "2-1",
-        "code": "300001.SZ",
-        "name": "",
-        "dir": "buy",
-        "close": None,
-        "shares": None,
-        "original_shares": None,
-        "shares_scaled": False,
-        "holding_value": None,
-        "cost_price": None,
-        "cost_value": None,
-        "unrealized_pnl": None,
-        "unrealized_pnl_pct": None,
-        "nv": 1.0,
-        "utilization_rate": None,
-        "effective_position_ratio": None,
-    }]
+    assert payload["holdings_by_date"]["2024-01-02"] == [
+        {
+            "slot": "2-1",
+            "code": "300001.SZ",
+            "name": "",
+            "dir": "buy",
+            "close": None,
+            "shares": None,
+            "original_shares": None,
+            "shares_scaled": False,
+            "holding_value": None,
+            "cost_price": None,
+            "cost_value": None,
+            "unrealized_pnl": None,
+            "unrealized_pnl_pct": None,
+            "nv": 1.0,
+            "utilization_rate": None,
+            "effective_position_ratio": None,
+        }
+    ]
     assert payload["summary_by_date"]["2024-01-02"] == {
         "net_value": 1.0,
         "asset": None,
@@ -152,43 +163,45 @@ def test_build_daily_holdings_payload_keeps_slot_like_summary_asset_consistent_w
     expected_position_value = 272916.0
     expected_cash = round(expected_asset - expected_position_value, 2)
 
-    slot_a = pd.DataFrame({
-        "trade_date": ["2024-01-02", "2024-01-03"],
-        "stock_code": ["", ""],
-        "close": [0.0, 0.0],
-        "shares": [0, 0],
-        "equity": [250000.0, 302991.0635828001],
-        "cash": [250000.0, 302991.0635828001],
-        "position_value_abs": [0.0, 0.0],
-        "net_value": [1.0, slot_a_nv],
-        "utilization_rate": [0.0, 0.0],
-        "effective_position_ratio": [0.0, 0.0],
-    })
-    slot_b = pd.DataFrame({
-        "trade_date": ["2024-01-02", "2024-01-03"],
-        "stock_code": ["", "301118.SZ"],
-        "close": [0.0, 20.52],
-        "shares": [0, 13300],
-        "equity": [250000.0, 288265.76542470005],
-        "cash": [250000.0, 15349.765424700046],
-        "position_value_abs": [0.0, expected_position_value],
-        "net_value": [1.0, slot_b_nv],
-        "utilization_rate": [0.0, 0.9467513410685956],
-        "effective_position_ratio": [0.0, 0.9467513410685956],
-    })
-    merged_df = pd.DataFrame({
+    slot_a = pd.DataFrame(
+        {
+            "trade_date": ["2024-01-02", "2024-01-03"],
+            "stock_code": ["", ""],
+            "close": [0.0, 0.0],
+            "shares": [0, 0],
+            "equity": [250000.0, 302991.0635828001],
+            "cash": [250000.0, 302991.0635828001],
+            "position_value_abs": [0.0, 0.0],
+            "net_value": [1.0, slot_a_nv],
+            "utilization_rate": [0.0, 0.0],
+            "effective_position_ratio": [0.0, 0.0],
+        }
+    )
+    slot_b = pd.DataFrame(
+        {
+            "trade_date": ["2024-01-02", "2024-01-03"],
+            "stock_code": ["", "301118.SZ"],
+            "close": [0.0, 20.52],
+            "shares": [0, 13300],
+            "equity": [250000.0, 288265.76542470005],
+            "cash": [250000.0, 15349.765424700046],
+            "position_value_abs": [0.0, expected_position_value],
+            "net_value": [1.0, slot_b_nv],
+            "utilization_rate": [0.0, 0.9467513410685956],
+            "effective_position_ratio": [0.0, 0.9467513410685956],
+        }
+    )
+    merged_df = pd.DataFrame(
+        {
             "trade_date": ["2024-01-02", "2024-01-03"],
             "sum_net_value": [1.0, portfolio_nv],
             "daily_return": [0.0, portfolio_nv - 1.0],
-        })
+        }
+    )
     result = curve_result(
         equity_curve=merged_df,
         execution=vectorized_execution(
-            equity_curve=merged_df,
-            processed_frames={
-                "df_1_1_with_returns": slot_a,
-                "df_1_2_with_returns": slot_b,
-            },
+            equity_curve=merged_df, processed_frames={"df_1_1_with_returns": slot_a, "df_1_2_with_returns": slot_b}
         ),
     )
 
@@ -205,52 +218,57 @@ def test_build_daily_holdings_payload_keeps_slot_like_summary_asset_consistent_w
 
 
 def test_build_daily_holdings_payload_ignores_slot_like_empty_placeholder_rows_and_uses_initial_asset_hint():
-    slot_a = pd.DataFrame({
-        "trade_date": ["2024-01-02", "2024-01-03", "2024-01-06", "2024-01-07"],
-        "stock_code": [None, None, "300001.SZ", None],
-        "close": [None, None, 11.0, None],
-        "position": [0, 0, 1, 0],
-        "net_value": [1.0, 1.0, 1.1, 1.1],
-        "utilization_rate": [0.0, 0.0, 1.0, 1.0],
-        "effective_position_ratio": [0.0, 0.0, 1.0, 1.0],
-        "buy_price": [None, None, 10.0, None],
-        "shares": [None, None, 50000, None],
-    })
-    slot_b = pd.DataFrame({
-        "trade_date": ["2024-01-02", "2024-01-03", "2024-01-06", "2024-01-07"],
-        "stock_code": [None, None, None, None],
-        "close": [None, None, None, None],
-        "position": [0, 0, 0, 0],
-        "net_value": [1.0, 1.0, 1.0, 1.0],
-        "utilization_rate": [0.0, 0.0, 0.0, 0.0],
-        "effective_position_ratio": [0.0, 0.0, 0.0, 0.0],
-        "buy_price": [None, None, None, None],
-        "shares": [None, None, None, None],
-    })
-    fills_df = pd.DataFrame({
-        "trade_date": ["2024-01-06", "2024-01-07"],
-        "slot_id": ["df_1_1", "df_1_1"],
-        "stock_code": ["300001.SZ", "300001.SZ"],
-        "side": ["buy", "sell"],
-        "qty": [50000, 50000],
-        "price": [10.0, 11.0],
-        "cash_delta": [-500000.0, 550000.0],
-        "total_cost": [0.0, 0.0],
-    })
-    merged_df = pd.DataFrame({
+    slot_a = pd.DataFrame(
+        {
+            "trade_date": ["2024-01-02", "2024-01-03", "2024-01-06", "2024-01-07"],
+            "stock_code": [None, None, "300001.SZ", None],
+            "close": [None, None, 11.0, None],
+            "position": [0, 0, 1, 0],
+            "net_value": [1.0, 1.0, 1.1, 1.1],
+            "utilization_rate": [0.0, 0.0, 1.0, 1.0],
+            "effective_position_ratio": [0.0, 0.0, 1.0, 1.0],
+            "buy_price": [None, None, 10.0, None],
+            "shares": [None, None, 50000, None],
+        }
+    )
+    slot_b = pd.DataFrame(
+        {
+            "trade_date": ["2024-01-02", "2024-01-03", "2024-01-06", "2024-01-07"],
+            "stock_code": [None, None, None, None],
+            "close": [None, None, None, None],
+            "position": [0, 0, 0, 0],
+            "net_value": [1.0, 1.0, 1.0, 1.0],
+            "utilization_rate": [0.0, 0.0, 0.0, 0.0],
+            "effective_position_ratio": [0.0, 0.0, 0.0, 0.0],
+            "buy_price": [None, None, None, None],
+            "shares": [None, None, None, None],
+        }
+    )
+    fills_df = pd.DataFrame(
+        {
+            "trade_date": ["2024-01-06", "2024-01-07"],
+            "slot_id": ["df_1_1", "df_1_1"],
+            "stock_code": ["300001.SZ", "300001.SZ"],
+            "side": ["buy", "sell"],
+            "qty": [50000, 50000],
+            "price": [10.0, 11.0],
+            "cash_delta": [-500000.0, 550000.0],
+            "total_cost": [0.0, 0.0],
+        }
+    )
+    merged_df = pd.DataFrame(
+        {
             "trade_date": ["2024-01-02", "2024-01-03", "2024-01-06", "2024-01-07"],
             "sum_net_value": [1.0, 1.0, 1.05, 1.05],
             "daily_return": [0.0, 0.0, 0.05, 0.0],
-        })
+        }
+    )
     result = curve_result(
         engine_id="slot_broker",
         equity_curve=merged_df,
         execution=ledger_execution(
             equity_curve=merged_df,
-            processed_frames={
-                "df_1_1_with_returns": slot_a,
-                "df_1_2_with_returns": slot_b,
-            },
+            processed_frames={"df_1_1_with_returns": slot_a, "df_1_2_with_returns": slot_b},
             fills_df=fills_df,
         ),
     )
@@ -262,24 +280,26 @@ def test_build_daily_holdings_payload_ignores_slot_like_empty_placeholder_rows_a
     assert payload is not None
     assert "2024-01-02" not in payload["holdings_by_date"]
     assert "2024-01-03" not in payload["holdings_by_date"]
-    assert payload["holdings_by_date"]["2024-01-06"] == [{
-        "slot": "1-1",
-        "code": "300001.SZ",
-        "name": "",
-        "dir": "",
-        "close": 11.0,
-        "shares": 50000,
-        "original_shares": 50000,
-        "shares_scaled": False,
-        "holding_value": 550000.0,
-        "cost_price": 10.0,
-        "cost_value": 500000.0,
-        "unrealized_pnl": 50000.0,
-        "unrealized_pnl_pct": 0.1,
-        "nv": 1.1,
-        "utilization_rate": 1.0,
-        "effective_position_ratio": 1.0,
-    }]
+    assert payload["holdings_by_date"]["2024-01-06"] == [
+        {
+            "slot": "1-1",
+            "code": "300001.SZ",
+            "name": "",
+            "dir": "",
+            "close": 11.0,
+            "shares": 50000,
+            "original_shares": 50000,
+            "shares_scaled": False,
+            "holding_value": 550000.0,
+            "cost_price": 10.0,
+            "cost_value": 500000.0,
+            "unrealized_pnl": 50000.0,
+            "unrealized_pnl_pct": 0.1,
+            "nv": 1.1,
+            "utilization_rate": 1.0,
+            "effective_position_ratio": 1.0,
+        }
+    ]
     summary_open = payload["summary_by_date"]["2024-01-06"]
     assert summary_open["asset"] == 1050000.0
     assert summary_open["position_value"] == 550000.0
@@ -298,18 +318,20 @@ def test_build_daily_holdings_payload_ignores_slot_like_empty_placeholder_rows_a
 
 
 def test_build_daily_holdings_payload_broker_derives_per_position_effective_ratio():
-    merged_df = pd.DataFrame({
-        "trade_date": pd.to_datetime(["2024-01-03"]),
-        "sum_net_value": [1.0],
-        "daily_return": [0.0],
-        "equity": [10000.0],
-        "equity_raw": [10000.0],
-        "cash": [5000.0],
-        "position_value": [5000.0],
-        "utilization_rate": [0.5],
-        "utilization_rate_raw": [0.8],
-        "effective_position_ratio": [0.5],
-    })
+    merged_df = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-03"]),
+            "sum_net_value": [1.0],
+            "daily_return": [0.0],
+            "equity": [10000.0],
+            "equity_raw": [10000.0],
+            "cash": [5000.0],
+            "position_value": [5000.0],
+            "utilization_rate": [0.5],
+            "utilization_rate_raw": [0.8],
+            "effective_position_ratio": [0.5],
+        }
+    )
     snapshots = (
         {
             "trade_date": "2024-01-03",
@@ -322,10 +344,7 @@ def test_build_daily_holdings_payload_broker_derives_per_position_effective_rati
     result = curve_result(
         engine_id="broker",
         equity_curve=merged_df,
-        execution=ledger_execution(
-            equity_curve=merged_df,
-            daily_position_snapshots=snapshots,
-        ),
+        execution=ledger_execution(equity_curve=merged_df, daily_position_snapshots=snapshots),
     )
 
     payload = build_daily_holdings_payload(result)
@@ -347,11 +366,13 @@ def test_build_daily_holdings_payload_broker_derives_per_position_effective_rati
 
 def test_build_net_value_payload_sorts_dates_and_keeps_latest_duplicate():
     result = curve_result(
-        equity_curve=pd.DataFrame({
-            "trade_date": ["2024-01-03", "2024-01-02", "2024-01-03", "2024-01-04"],
-            "sum_net_value": [1.3, 1.0, 1.2, 1.1],
-            "utilization_rate": [0.3, 0.0, 0.2, 0.1],
-        }),
+        equity_curve=pd.DataFrame(
+            {
+                "trade_date": ["2024-01-03", "2024-01-02", "2024-01-03", "2024-01-04"],
+                "sum_net_value": [1.3, 1.0, 1.2, 1.1],
+                "utilization_rate": [0.3, 0.0, 0.2, 0.1],
+            }
+        )
     )
 
     payload = build_net_value_payload(result)
@@ -365,10 +386,9 @@ def test_build_net_value_payload_sorts_dates_and_keeps_latest_duplicate():
 
 def test_build_net_value_payload_counts_initial_capital_as_drawdown_peak():
     result = curve_result(
-        equity_curve=pd.DataFrame({
-            "trade_date": ["2024-01-02", "2024-01-03", "2024-01-04"],
-            "sum_net_value": [0.99, 1.01, 0.98],
-        }),
+        equity_curve=pd.DataFrame(
+            {"trade_date": ["2024-01-02", "2024-01-03", "2024-01-04"], "sum_net_value": [0.99, 1.01, 0.98]}
+        )
     )
 
     payload = build_net_value_payload(result)
@@ -380,10 +400,7 @@ def test_build_net_value_payload_counts_initial_capital_as_drawdown_peak():
 
 def test_build_net_value_payload_rejects_curve_without_required_net_value_column():
     result = curve_result(
-        equity_curve=pd.DataFrame({
-            "trade_date": ["2024-01-02", "2024-01-03"],
-            "utilization_rate": [0.0, 0.5],
-        }),
+        equity_curve=pd.DataFrame({"trade_date": ["2024-01-02", "2024-01-03"], "utilization_rate": [0.0, 0.5]})
     )
 
     assert build_net_value_payload(result) is None
@@ -391,23 +408,13 @@ def test_build_net_value_payload_rejects_curve_without_required_net_value_column
 
 def test_broker_fill_snapshots_ignore_fills_without_stock_code():
     result = curve_result(
-        equity_curve=pd.DataFrame({
-            "trade_date": ["2024-01-02"],
-            "sum_net_value": [1.0],
-        }),
+        equity_curve=pd.DataFrame({"trade_date": ["2024-01-02"], "sum_net_value": [1.0]}),
         execution=ledger_execution(
-            fills_df=pd.DataFrame({
-                "trade_date": ["2024-01-02"],
-                "side": ["buy"],
-                "qty": [100],
-            }),
+            fills_df=pd.DataFrame({"trade_date": ["2024-01-02"], "side": ["buy"], "qty": [100]})
         ),
     )
 
-    states, realized = broker.build_fill_accounting_snapshots(
-        result,
-        ordered_dates=["2024-01-02"],
-    )
+    states, realized = broker.build_fill_accounting_snapshots(result, ordered_dates=["2024-01-02"])
 
     assert states == {}
     assert realized == {}
@@ -418,21 +425,14 @@ def test_export_numeric_cleaners_reject_non_finite_values():
     assert _clean_int(float("-inf")) is None
 
 
-def test_compute_derived_metrics_derives_calmar_without_drawdown(
-    tmp_path,
-    monkeypatch,
-):
+def test_compute_derived_metrics_derives_calmar_without_drawdown(tmp_path, monkeypatch):
     library_root = tmp_path / "strategy_library"
     strategy_dir = library_root / "demo_strategy"
     cache_dir = _write_current_strategy_fixture(strategy_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
     (cache_dir / "net_value.json").write_text(
         json.dumps(
-            {
-                "dates": ["2024-01-02", "2024-01-03", "2024-01-04"],
-                "net_value": [1.0, 1.2, 1.1],
-            },
-            ensure_ascii=False,
+            {"dates": ["2024-01-02", "2024-01-03", "2024-01-04"], "net_value": [1.0, 1.2, 1.1]}, ensure_ascii=False
         ),
         encoding="utf-8",
     )
@@ -445,7 +445,7 @@ def test_compute_derived_metrics_derives_calmar_without_drawdown(
     daily_returns = [0.0, 0.2, 1.1 / 1.2 - 1.0]
     mean_r = sum(daily_returns) / len(daily_returns)
     variance = sum((value - mean_r) ** 2 for value in daily_returns) / len(daily_returns)
-    expected_sharpe = round((mean_r / (variance ** 0.5)) * (250 ** 0.5), 4)
+    expected_sharpe = round((mean_r / (variance**0.5)) * (250**0.5), 4)
     expected_ann_raw = (1.1 ** (250 / 3)) - 1.0
     assert metrics is not None
     assert metrics["ann_return"] == round(expected_ann_raw, 6)
@@ -454,21 +454,14 @@ def test_compute_derived_metrics_derives_calmar_without_drawdown(
     assert metrics["max_dd_days"] == 1
 
 
-def test_compute_derived_metrics_includes_first_point_relative_to_initial_capital(
-    tmp_path,
-    monkeypatch,
-):
+def test_compute_derived_metrics_includes_first_point_relative_to_initial_capital(tmp_path, monkeypatch):
     library_root = tmp_path / "strategy_library"
     strategy_dir = library_root / "demo_strategy"
     cache_dir = _write_current_strategy_fixture(strategy_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
     (cache_dir / "net_value.json").write_text(
         json.dumps(
-            {
-                "dates": ["2024-01-02", "2024-01-03", "2024-01-04"],
-                "net_value": [0.9901, 1.01, 0.98],
-            },
-            ensure_ascii=False,
+            {"dates": ["2024-01-02", "2024-01-03", "2024-01-04"], "net_value": [0.9901, 1.01, 0.98]}, ensure_ascii=False
         ),
         encoding="utf-8",
     )
@@ -477,9 +470,7 @@ def test_compute_derived_metrics_includes_first_point_relative_to_initial_capita
     monkeypatch.setattr(
         library,
         "_build_benchmark_curves",
-        lambda *args, **kwargs: (_ for _ in ()).throw(
-            AssertionError("derived metrics must not query benchmark data")
-        ),
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("derived metrics must not query benchmark data")),
     )
 
     metrics = library.compute_derived_metrics("demo_strategy")
@@ -506,21 +497,14 @@ def test_period_stats_use_previous_period_end_as_next_period_baseline():
     assert monthly[1]["return"] == round(1.3 / 1.2 - 1.0, 6)
 
 
-def test_compute_derived_metrics_zero_volatility_has_explicit_sharpe(
-    tmp_path,
-    monkeypatch,
-):
+def test_compute_derived_metrics_zero_volatility_has_explicit_sharpe(tmp_path, monkeypatch):
     library_root = tmp_path / "strategy_library"
     strategy_dir = library_root / "demo_strategy"
     cache_dir = _write_current_strategy_fixture(strategy_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
     (cache_dir / "net_value.json").write_text(
         json.dumps(
-            {
-                "dates": ["2024-01-02", "2024-01-03", "2024-01-04"],
-                "net_value": [1.0, 1.0, 1.0],
-            },
-            ensure_ascii=False,
+            {"dates": ["2024-01-02", "2024-01-03", "2024-01-04"], "net_value": [1.0, 1.0, 1.0]}, ensure_ascii=False
         ),
         encoding="utf-8",
     )
@@ -543,39 +527,27 @@ def test_rebuild_daily_holdings_cache_rewrites_payload_from_strategy_outputs(tmp
     (strategy_dir / "return_date_with_returns").mkdir(parents=True, exist_ok=True)
     (strategy_dir / "net_value_unique_date").mkdir(parents=True, exist_ok=True)
 
-    pd.DataFrame({
-        "trade_date": ["2024-01-02", "2024-01-03"],
-        "sum_net_value": [1.0, 1.1],
-        "daily_return": [0.0, 0.1],
-    }).to_csv(
-        strategy_dir / "net_value_unique_date" / "merged_net_value_with_sum.csv",
-        index=False,
-        encoding="utf-8",
-    )
-    pd.DataFrame({
-        "trade_date": ["2024-01-03"],
-        "stock_code": ["300001.SZ"],
-        "stock_name": ["示例股票"],
-        "direction": ["buy"],
-        "close": [10.0],
-        "shares": [100],
-        "position_value_abs": [1000.0],
-        "equity": [1100.0],
-        "net_value": [1.1],
-        "utilization_rate": [0.9090909],
-        "effective_position_ratio": [0.9090909],
-    }).to_csv(
-        strategy_dir / "return_date_with_returns" / "df_1_1_with_returns.csv",
-        index=False,
-        encoding="utf-8",
-    )
-    (strategy_dir / "cache" / "meta.json").write_text(
-        json.dumps({"extra": {"status": "completed"}}),
-        encoding="utf-8",
-    )
+    pd.DataFrame(
+        {"trade_date": ["2024-01-02", "2024-01-03"], "sum_net_value": [1.0, 1.1], "daily_return": [0.0, 0.1]}
+    ).to_csv(strategy_dir / "net_value_unique_date" / "merged_net_value_with_sum.csv", index=False, encoding="utf-8")
+    pd.DataFrame(
+        {
+            "trade_date": ["2024-01-03"],
+            "stock_code": ["300001.SZ"],
+            "stock_name": ["示例股票"],
+            "direction": ["buy"],
+            "close": [10.0],
+            "shares": [100],
+            "position_value_abs": [1000.0],
+            "equity": [1100.0],
+            "net_value": [1.1],
+            "utilization_rate": [0.9090909],
+            "effective_position_ratio": [0.9090909],
+        }
+    ).to_csv(strategy_dir / "return_date_with_returns" / "df_1_1_with_returns.csv", index=False, encoding="utf-8")
+    (strategy_dir / "cache" / "meta.json").write_text(json.dumps({"extra": {"status": "completed"}}), encoding="utf-8")
     (strategy_dir / "cache" / "net_value.json").write_text(
-        json.dumps({"dates": ["2024-01-02", "2024-01-03"], "net_value": [1.0, 1.1]}),
-        encoding="utf-8",
+        json.dumps({"dates": ["2024-01-02", "2024-01-03"], "net_value": [1.0, 1.1]}), encoding="utf-8"
     )
     publish_web_cache_fixture(strategy_dir, flat_cache_dir=strategy_dir / "cache")
 
@@ -599,18 +571,13 @@ def test_publish_web_cache_rejects_legacy_daily_holdings_shape(tmp_path):
     cache_dir.mkdir(parents=True, exist_ok=True)
     (cache_dir / "daily_holdings.json").write_text(
         json.dumps(
-            {
-                "2024-01-02": [{"slot": "1-1", "code": "AAA.SZ", "dir": "buy", "close": 10.0, "nv": 1.0}],
-            },
+            {"2024-01-02": [{"slot": "1-1", "code": "AAA.SZ", "dir": "buy", "close": 10.0, "nv": 1.0}]},
             ensure_ascii=False,
         ),
         encoding="utf-8",
     )
     with pytest.raises(ArtifactGenerationError, match="requires list field: dates"):
-        publish_web_cache_fixture(
-            library_root / "demo_strategy",
-            flat_cache_dir=cache_dir,
-        )
+        publish_web_cache_fixture(library_root / "demo_strategy", flat_cache_dir=cache_dir)
 
 
 def test_publish_web_cache_rejects_daily_holdings_without_dates(tmp_path):
@@ -620,37 +587,26 @@ def test_publish_web_cache_rejects_daily_holdings_without_dates(tmp_path):
     (cache_dir / "daily_holdings.json").write_text(
         json.dumps(
             {
-                "holdings_by_date": {
-                    "2024-01-02": [{"slot": "1-1", "code": "AAA.SZ"}],
-                },
-                "summary_by_date": {
-                    "2024-01-02": {"holding_count": 1},
-                },
+                "holdings_by_date": {"2024-01-02": [{"slot": "1-1", "code": "AAA.SZ"}]},
+                "summary_by_date": {"2024-01-02": {"holding_count": 1}},
             },
             ensure_ascii=False,
         ),
         encoding="utf-8",
     )
     with pytest.raises(ArtifactGenerationError, match="requires list field: dates"):
-        publish_web_cache_fixture(
-            library_root / "demo_strategy",
-            flat_cache_dir=cache_dir,
-        )
+        publish_web_cache_fixture(library_root / "demo_strategy", flat_cache_dir=cache_dir)
 
 
-def test_get_library_net_value_adds_benchmark_and_excess_curves_with_sz_fallback(
-    tmp_path,
-    monkeypatch,
-):
+def test_get_library_net_value_adds_benchmark_and_excess_curves_with_sz_fallback(tmp_path, monkeypatch):
     library_root = tmp_path / "strategy_library"
     strategy_dir = library_root / "demo_strategy"
     cache_dir = _write_current_strategy_fixture(strategy_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
     (cache_dir / "net_value.json").write_text(
-        json.dumps({
-            "dates": ["2024-01-02", "2024-01-03", "2024-01-04"],
-            "net_value": [1.0, 1.1, 1.21],
-        }, ensure_ascii=False),
+        json.dumps(
+            {"dates": ["2024-01-02", "2024-01-03", "2024-01-04"], "net_value": [1.0, 1.1, 1.21]}, ensure_ascii=False
+        ),
         encoding="utf-8",
     )
     publish_web_cache_fixture(library_root / "demo_strategy", flat_cache_dir=cache_dir)
@@ -664,10 +620,7 @@ def test_get_library_net_value_adds_benchmark_and_excess_curves_with_sz_fallback
         assert end_date == "20240104"
         if symbol_code != "399006.SZ":
             raise FileNotFoundError(f"missing {symbol_code} table")
-        return pd.DataFrame({
-            "trade_date": ["2024-01-02", "2024-01-03", "2024-01-04"],
-            "close": [100.0, 105.0, 110.0],
-        })
+        return pd.DataFrame({"trade_date": ["2024-01-02", "2024-01-03", "2024-01-04"], "close": [100.0, 105.0, 110.0]})
 
     monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
     monkeypatch.setattr(library, "_read_benchmark_daily", fake_read_benchmark_daily)
@@ -683,19 +636,13 @@ def test_get_library_net_value_adds_benchmark_and_excess_curves_with_sz_fallback
     assert payload["excess_net_value"] == [1.0, 1.047619, 1.1]
 
 
-def test_get_library_net_value_can_skip_catalog_enrichment(
-    tmp_path,
-    monkeypatch,
-):
+def test_get_library_net_value_can_skip_catalog_enrichment(tmp_path, monkeypatch):
     library_root = tmp_path / "strategy_library"
     strategy_dir = library_root / "demo_strategy"
     cache_dir = _write_current_strategy_fixture(strategy_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
     (cache_dir / "net_value.json").write_text(
-        json.dumps({
-            "dates": ["2024-01-02", "2024-01-03"],
-            "net_value": [1.0, 1.1],
-        }, ensure_ascii=False),
+        json.dumps({"dates": ["2024-01-02", "2024-01-03"], "net_value": [1.0, 1.1]}, ensure_ascii=False),
         encoding="utf-8",
     )
     publish_web_cache_fixture(library_root / "demo_strategy", flat_cache_dir=cache_dir)
@@ -706,10 +653,7 @@ def test_get_library_net_value_can_skip_catalog_enrichment(
     monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
     monkeypatch.setattr(library, "_build_benchmark_curves", fail_if_benchmark_is_requested)
 
-    payload = library.get_library_net_value(
-        "demo_strategy",
-        include_benchmark=False,
-    )
+    payload = library.get_library_net_value("demo_strategy", include_benchmark=False)
 
     assert payload == {
         "artifact_type": "net_value",
@@ -726,11 +670,7 @@ def test_get_library_net_value_can_skip_catalog_enrichment(
         (["2024-01-03", "2024-01-02", "2024-01-03"], "unique and strictly increasing"),
     ],
 )
-def test_web_cache_rejects_noncanonical_curve_order_and_duplicates(
-    tmp_path,
-    dates,
-    message,
-):
+def test_web_cache_rejects_noncanonical_curve_order_and_duplicates(tmp_path, dates, message):
     library_root = tmp_path / "strategy_library"
     strategy_dir = library_root / "demo_strategy"
     cache_dir = _write_current_strategy_fixture(strategy_dir)
@@ -748,10 +688,7 @@ def test_web_cache_rejects_noncanonical_curve_order_and_duplicates(
         encoding="utf-8",
     )
     with pytest.raises(ArtifactGenerationError, match=message):
-        publish_web_cache_fixture(
-            library_root / "demo_strategy",
-            flat_cache_dir=cache_dir,
-        )
+        publish_web_cache_fixture(library_root / "demo_strategy", flat_cache_dir=cache_dir)
 
 
 def test_mismatched_strategy_cache_remains_available_to_catalog_and_api(tmp_path, monkeypatch):
@@ -759,10 +696,7 @@ def test_mismatched_strategy_cache_remains_available_to_catalog_and_api(tmp_path
     strategy_dir = library_root / "demo_strategy"
     cache_dir = strategy_dir / "cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
-    (strategy_dir / "config.ini").write_text(
-        "[strategy]\nmodule = strategy.py\n",
-        encoding="utf-8",
-    )
+    (strategy_dir / "config.ini").write_text("[strategy]\nmodule = strategy.py\n", encoding="utf-8")
     (cache_dir / "meta.json").write_text(
         json.dumps(
             {
@@ -775,8 +709,7 @@ def test_mismatched_strategy_cache_remains_available_to_catalog_and_api(tmp_path
         encoding="utf-8",
     )
     (cache_dir / "net_value.json").write_text(
-        json.dumps({"dates": ["2024-01-02"], "net_value": [9.99]}, ensure_ascii=False),
-        encoding="utf-8",
+        json.dumps({"dates": ["2024-01-02"], "net_value": [9.99]}, ensure_ascii=False), encoding="utf-8"
     )
     (cache_dir / "trades.json").write_text(json.dumps({"records": [{"pnl": 1.0}]}), encoding="utf-8")
     (cache_dir / "daily_holdings.json").write_text(
@@ -814,14 +747,9 @@ def test_cache_with_mismatched_backtest_window_remains_available(tmp_path, monke
     cache_dir = strategy_dir / "cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
     (strategy_dir / "config.ini").write_text(
-        "\n".join([
-            "[strategy]",
-            "module = strategy.py",
-            "",
-            "[backtest]",
-            "start_time = 20240101",
-            "end_time = 20241231",
-        ]),
+        "\n".join(
+            ["[strategy]", "module = strategy.py", "", "[backtest]", "start_time = 20240101", "end_time = 20241231"]
+        ),
         encoding="utf-8",
     )
     (cache_dir / "meta.json").write_text(
@@ -837,8 +765,7 @@ def test_cache_with_mismatched_backtest_window_remains_available(tmp_path, monke
         encoding="utf-8",
     )
     (cache_dir / "net_value.json").write_text(
-        json.dumps({"dates": ["2021-01-04"], "net_value": [2.23]}, ensure_ascii=False),
-        encoding="utf-8",
+        json.dumps({"dates": ["2021-01-04"], "net_value": [2.23]}, ensure_ascii=False), encoding="utf-8"
     )
     publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir, with_cache_config=False)
 
@@ -855,18 +782,13 @@ def test_cache_with_mismatched_backtest_window_remains_available(tmp_path, monke
     assert library.get_library_net_value("demo_strategy") is not None
 
 
-def test_legacy_cache_without_end_date_remains_available_for_closed_config_window(
-    tmp_path,
-    monkeypatch,
-):
+def test_legacy_cache_without_end_date_remains_available_for_closed_config_window(tmp_path, monkeypatch):
     library_root = tmp_path / "strategy_library"
     strategy_dir = library_root / "demo_strategy"
     cache_dir = strategy_dir / "cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
     (strategy_dir / "config.ini").write_text(
-        "[strategy]\nmodule = strategy.py\n"
-        "[backtest]\nstart_time = 20240101\nend_time = 20240131\n",
-        encoding="utf-8",
+        "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20240101\nend_time = 20240131\n", encoding="utf-8"
     )
     (cache_dir / "meta.json").write_text(
         json.dumps(
@@ -880,8 +802,7 @@ def test_legacy_cache_without_end_date_remains_available_for_closed_config_windo
         encoding="utf-8",
     )
     (cache_dir / "net_value.json").write_text(
-        json.dumps({"dates": ["2024-01-02"], "net_value": [1.1]}),
-        encoding="utf-8",
+        json.dumps({"dates": ["2024-01-02"], "net_value": [1.1]}), encoding="utf-8"
     )
     publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir, with_cache_config=False)
 
@@ -898,13 +819,9 @@ def test_payload_without_meta_is_ignored_when_config_declares_module(tmp_path, m
     strategy_dir = library_root / "demo_strategy"
     cache_dir = strategy_dir / "cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
-    (strategy_dir / "config.ini").write_text(
-        "[strategy]\nmodule = strategy.py\n",
-        encoding="utf-8",
-    )
+    (strategy_dir / "config.ini").write_text("[strategy]\nmodule = strategy.py\n", encoding="utf-8")
     (cache_dir / "net_value.json").write_text(
-        json.dumps({"dates": ["2024-01-02"], "net_value": [1.23]}, ensure_ascii=False),
-        encoding="utf-8",
+        json.dumps({"dates": ["2024-01-02"], "net_value": [1.23]}, ensure_ascii=False), encoding="utf-8"
     )
 
     monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
@@ -922,8 +839,7 @@ def test_cache_remains_available_when_local_strategy_source_changes(tmp_path, mo
     source_path = strategy_dir / "strategy.py"
     source_path.write_text("STRATEGY_META = {'top_n': 1}\n", encoding="utf-8")
     (strategy_dir / "config.ini").write_text(
-        "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20240101\nend_time = 20240131\n",
-        encoding="utf-8",
+        "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20240101\nend_time = 20240131\n", encoding="utf-8"
     )
     strat_cfg = library._parse_strategy_config(strategy_dir / "config.ini")
     cache_config = library._build_cache_config_signature(
@@ -946,8 +862,7 @@ def test_cache_remains_available_when_local_strategy_source_changes(tmp_path, mo
         encoding="utf-8",
     )
     (cache_dir / "net_value.json").write_text(
-        json.dumps({"dates": ["2024-01-02"], "net_value": [1.2]}, ensure_ascii=False),
-        encoding="utf-8",
+        json.dumps({"dates": ["2024-01-02"], "net_value": [1.2]}, ensure_ascii=False), encoding="utf-8"
     )
     publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir)
 
@@ -978,8 +893,7 @@ def test_schema1_cache_without_source_fingerprint_remains_readable(tmp_path, mon
     cache_dir.mkdir(parents=True, exist_ok=True)
     (strategy_dir / "strategy.py").write_text("STRATEGY_META = {'top_n': 3}\n", encoding="utf-8")
     (strategy_dir / "config.ini").write_text(
-        "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20240101\nend_time = 20240131\n",
-        encoding="utf-8",
+        "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20240101\nend_time = 20240131\n", encoding="utf-8"
     )
     strat_cfg = library._parse_strategy_config(strategy_dir / "config.ini")
     cache_config = library._build_cache_config_signature(
@@ -1043,17 +957,10 @@ def test_clean_invalid_library_cache_dry_run_and_apply(tmp_path, monkeypatch):
     cache_dir.mkdir(parents=True, exist_ok=True)
     (strategy_dir / "strategy.py").write_text("STRATEGY_META = {}\n", encoding="utf-8")
     (strategy_dir / "config.ini").write_text(
-        "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20240101\n",
-        encoding="utf-8",
+        "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20240101\n", encoding="utf-8"
     )
     (cache_dir / "meta.json").write_text(
-        json.dumps(
-            {
-                "strategy_module": "strategy.py",
-                "backtest": {"start_time": "20210101"},
-            },
-            ensure_ascii=False,
-        ),
+        json.dumps({"strategy_module": "strategy.py", "backtest": {"start_time": "20210101"}}, ensure_ascii=False),
         encoding="utf-8",
     )
     publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir, with_cache_config=False)

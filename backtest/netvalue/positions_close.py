@@ -1,4 +1,5 @@
 """Signal-close net-value calculation with optional JIT acceleration."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -8,6 +9,7 @@ from core.constants import COL_TRADE_DATE, SIGNAL_COL_DIRECTION
 from core.exceptions import ConfigurationError
 from core.normalizers import normalize_direction_series
 from core.returns_calculator import compute_positions_and_returns
+
 from .positions_cost_helpers import (
     _apply_position_costs,
     _build_frame_cost_summary,
@@ -18,8 +20,8 @@ from .positions_cost_helpers import (
 )
 from .positions_next_open import add_position_and_returns
 from .positions_runtime_helpers import (
-    NetValueRuntime,
     _NET_VALUE_RUNTIME,
+    NetValueRuntime,
     _apply_pending_open_exit_returns,
     _build_entry_exit_from_direction,
     _filter_invalid_execution_prices,
@@ -101,11 +103,7 @@ def add_position_and_returns_close_jit(
         net_value = _stable_net_value(daily_return)
     else:
         positions, buy_price, sell_price, daily_return, trade_return, net_value = calc_position_returns_close_jit(
-            raw_open_arr,
-            close_arr,
-            entry,
-            exit_,
-            bool(allow_intraday),
+            raw_open_arr, close_arr, entry, exit_, bool(allow_intraday)
         )
     df["position"] = positions
     df["buy_price"] = buy_price
@@ -117,11 +115,7 @@ def add_position_and_returns_close_jit(
 
 
 def build_position_and_returns_close_result(
-    df: pd.DataFrame,
-    *,
-    execution_policy=None,
-    cfg=None,
-    runtime: NetValueRuntime | None = None,
+    df: pd.DataFrame, *, execution_policy=None, cfg=None, runtime: NetValueRuntime | None = None
 ) -> PositionAccountingResult:
     state_runtime = _NET_VALUE_RUNTIME if runtime is None else runtime
     if cfg is None:
@@ -156,11 +150,7 @@ def build_position_and_returns_close_result(
         state_runtime.warn_once("NET_VALUE_JIT=1 但 buy_timing=signal_close 尚未提供 JIT 版本，已回退到纯 Python。")
     if out is None:
         out = add_position_and_returns_close(
-            df,
-            allow_intraday=allow_intraday,
-            execution_policy=policy,
-            apply_costs=False,
-            cfg=cfg,
+            df, allow_intraday=allow_intraday, execution_policy=policy, apply_costs=False, cfg=cfg
         )
     buy_exec, sell_exec = _infer_exec_flags_close(out, allow_intraday=allow_intraday)
     pre_nv = _safe_last_value(out["net_value"]) if "net_value" in out.columns else np.nan
@@ -172,22 +162,15 @@ def build_position_and_returns_close_result(
 
 
 def add_position_and_returns_close_auto(
-    df: pd.DataFrame,
-    *,
-    execution_policy=None,
-    cfg=None,
-    runtime: NetValueRuntime | None = None,
+    df: pd.DataFrame, *, execution_policy=None, cfg=None, runtime: NetValueRuntime | None = None
 ) -> pd.DataFrame:
-    return build_position_and_returns_close_result(df, execution_policy=execution_policy, cfg=cfg, runtime=runtime).frame
+    return build_position_and_returns_close_result(
+        df, execution_policy=execution_policy, cfg=cfg, runtime=runtime
+    ).frame
 
 
 def add_position_and_returns_close(
-    df: pd.DataFrame,
-    *,
-    allow_intraday: bool | None = None,
-    execution_policy=None,
-    apply_costs: bool = True,
-    cfg=None,
+    df: pd.DataFrame, *, allow_intraday: bool | None = None, execution_policy=None, apply_costs: bool = True, cfg=None
 ) -> pd.DataFrame:
     """Calculate next-open buys and signal-close sells."""
     df = _prepare_trade_frame(df, date_col="trade_date")
@@ -239,7 +222,9 @@ def add_position_and_returns_close(
     df["position"] = positions
     sell_exec_ser = pd.Series(sell_exec, index=df.index, dtype=bool)
     buy_exec_ser = pd.Series(buy_exec, index=df.index, dtype=bool)
-    df["buy_price"] = pd.to_numeric(df["open" if buy_timing != "signal_close" else "close"], errors="coerce").where(buy_exec_ser, np.nan)
+    df["buy_price"] = pd.to_numeric(df["open" if buy_timing != "signal_close" else "close"], errors="coerce").where(
+        buy_exec_ser, np.nan
+    )
     sell_price_arr = np.full(len(df), np.nan, dtype="float64")
     for idx in np.flatnonzero(sell_exec):
         sell_price_arr[idx] = raw_open_arr[idx] if exit_price_types[idx] == "open" else raw_close_arr[idx]

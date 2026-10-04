@@ -1,4 +1,5 @@
 """Generate strategy validation protocols with rolling walk-forward cases."""
+
 from __future__ import annotations
 
 import argparse
@@ -48,10 +49,7 @@ def build_walk_forward_cases(
             "start_time": _format_date(start_ts),
             "end_time": _format_date(end_ts),
             "gate_required": True,
-            "overrides": {
-                **overrides,
-                "diagnostics.multi_start_enabled": True,
-            },
+            "overrides": {**overrides, "diagnostics.multi_start_enabled": True},
         }
     ]
 

@@ -5,12 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tools.audit_module_inventory import (
-    DEFAULT_INVENTORY,
-    _validate_experimental_import_boundaries,
-    audit_inventory,
-)
-
+from tools.audit_module_inventory import DEFAULT_INVENTORY, _validate_experimental_import_boundaries, audit_inventory
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -25,7 +20,7 @@ def test_module_inventory_matches_current_workspace() -> None:
     assert payload["counts"]["tools"]["direct_entrypoints"] == 67
     assert payload["counts"]["tools"]["internal_modules"] == 56
     assert payload["counts"]["strategies"]["loaded_owners"] == 78
-    assert payload["counts"]["tests"]["python_files"] == 352
+    assert payload["counts"]["tests"]["python_files"] == 360
 
 
 def test_module_inventory_rejects_missing_owner(tmp_path: Path) -> None:
@@ -74,10 +69,7 @@ def test_module_inventory_rejects_public_surface_drift(tmp_path: Path) -> None:
     assert any("public_surface_metrics.route_declaration_count" in failure for failure in result["failures"])
 
 
-def test_module_inventory_ignores_deleted_cached_python_paths(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_module_inventory_ignores_deleted_cached_python_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     kept = tmp_path / "core" / "kept.py"
     kept.parent.mkdir()
     kept.write_text("value = 1\n", encoding="utf-8")
@@ -88,9 +80,7 @@ def test_module_inventory_ignores_deleted_cached_python_paths(
         inventory_module.subprocess,
         "run",
         lambda *args, **kwargs: type(
-            "Completed",
-            (),
-            {"stdout": b"core/deleted.py\0core/kept.py\0", "returncode": 0},
+            "Completed", (), {"stdout": b"core/deleted.py\0core/kept.py\0", "returncode": 0}
         )(),
     )
 

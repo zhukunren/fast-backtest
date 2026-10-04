@@ -1,18 +1,6 @@
 import { computed, type ComputedRef, type Ref } from 'vue'
-import type {
-  LibraryAnalysisResponse,
-  TableRow,
-  TradesPayload,
-  TradeSummaryPayload,
-} from '../../../types/library'
-import {
-  formatInteger,
-  formatPercent,
-  formatPlainNumber,
-  isRecord,
-  readNumber,
-  readString,
-} from '../detailFormatters'
+import type { LibraryAnalysisResponse, TableRow, TradesPayload, TradeSummaryPayload } from '../../../types/library'
+import { formatInteger, formatPercent, formatPlainNumber, isRecord, readNumber, readString } from '../detailFormatters'
 import type { CurveMetricSnapshot } from '../detailMetrics'
 import type {
   DetailMetricCell,
@@ -36,7 +24,7 @@ function readInvestorExplanationItem(value: unknown): InvestorConditionItem | nu
 
 function readInvestorExplanationGroups(value: unknown): InvestorConditionGroup[] {
   if (!Array.isArray(value)) return []
-  return value.flatMap(rawGroup => {
+  return value.flatMap((rawGroup) => {
     if (!isRecord(rawGroup)) return []
     const title = readString(rawGroup.title)
     const items = Array.isArray(rawGroup.items)
@@ -77,24 +65,26 @@ function readDescriptionList(value: unknown): string[] {
     return text ? [text] : []
   }
   if (!Array.isArray(value)) return []
-  return value.map(item => String(item || '').trim()).filter(Boolean)
+  return value.map((item) => String(item || '').trim()).filter(Boolean)
 }
 
 function readInvestorIndicators(value: unknown): InvestorIndicator[] {
   if (!Array.isArray(value)) return []
-  return value.flatMap(item => {
+  return value.flatMap((item) => {
     if (!isRecord(item)) return []
     const name = readString(item.name)
     if (!name) return []
-    return [{
-      name,
-      purpose: readString(item.purpose) || undefined,
-      formula: readDescriptionList(item.formula),
-      variables: readDescriptionList(item.variables),
-      parameters: readDescriptionList(item.parameters),
-      usage: readDescriptionList(item.usage),
-      notes: readDescriptionList(item.notes),
-    }]
+    return [
+      {
+        name,
+        purpose: readString(item.purpose) || undefined,
+        formula: readDescriptionList(item.formula),
+        variables: readDescriptionList(item.variables),
+        parameters: readDescriptionList(item.parameters),
+        usage: readDescriptionList(item.usage),
+        notes: readDescriptionList(item.notes),
+      },
+    ]
   })
 }
 
@@ -111,9 +101,7 @@ function signalDateKey(value: unknown): string {
 }
 
 function dateText(value: string): string {
-  return /^\d{8}$/.test(value)
-    ? `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}`
-    : value
+  return /^\d{8}$/.test(value) ? `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}` : value
 }
 
 function collectLatestSignal(
@@ -153,31 +141,42 @@ function collectLatestSignal(
 }
 
 function resolveTradeColumns(records: TableRow[], columns: string[]) {
-  const tradeColumns = columns.length ? columns : (records[0] ? Object.keys(records[0]) : [])
-  const normalizeKey = (value: unknown) => String(value || '').trim().toLowerCase().replace(/[\s_-]+/g, '')
+  const tradeColumns = columns.length ? columns : records[0] ? Object.keys(records[0]) : []
+  const normalizeKey = (value: unknown) =>
+    String(value || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[\s_-]+/g, '')
   const findColumn = (matchers: Array<(normalized: string, raw: string) => boolean>) => {
     for (const column of tradeColumns) {
       const raw = String(column || '')
       const normalized = normalizeKey(raw)
-      if (matchers.some(matcher => matcher(normalized, raw))) return raw
+      if (matchers.some((matcher) => matcher(normalized, raw))) return raw
     }
     return null
   }
   return {
     code: findColumn([
-      key => ['stockcode', 'securitycode', 'code', 'tscode', 'symbol', 'ticker'].includes(key),
+      (key) => ['stockcode', 'securitycode', 'code', 'tscode', 'symbol', 'ticker'].includes(key),
       (_, raw) => raw.includes('股票代码') || raw.includes('证券代码'),
     ]),
     name: findColumn([
-      key => ['stockname', 'securityname', 'name'].includes(key),
+      (key) => ['stockname', 'securityname', 'name'].includes(key),
       (_, raw) => raw.includes('股票名称') || raw === '名称',
     ]),
     buyDate: findColumn([
-      key => key === 'buydate' || key === 'entrydate' || key === 'buyday' || key === 'entryday' || key.includes('buy'),
+      (key) =>
+        key === 'buydate' || key === 'entrydate' || key === 'buyday' || key === 'entryday' || key.includes('buy'),
       (_, raw) => raw.includes('买入') || raw.includes('入场'),
     ]),
     sellDate: findColumn([
-      key => key === 'selldate' || key === 'exitdate' || key === 'sellday' || key === 'exitday' || key.includes('sell') || key.includes('exit'),
+      (key) =>
+        key === 'selldate' ||
+        key === 'exitdate' ||
+        key === 'sellday' ||
+        key === 'exitday' ||
+        key.includes('sell') ||
+        key.includes('exit'),
       (_, raw) => raw.includes('卖出') || raw.includes('出场'),
     ]),
   }
@@ -261,7 +260,9 @@ export function useStrategyRulesAndSignals(options: {
 
   const displayResearchDiagnostics = computed(() => {
     const rows = [...researchDiagnostics.value]
-    const hasVolatilityWarning = rows.some(item => item.code === 'high_volatility' || String(item.label || '').includes('波动'))
+    const hasVolatilityWarning = rows.some(
+      (item) => item.code === 'high_volatility' || String(item.label || '').includes('波动'),
+    )
     const annualizedVolatility = fullCurveMetrics.value.ann_volatility
     if (!hasVolatilityWarning && annualizedVolatility != null && annualizedVolatility >= 0.45) {
       rows.push({
@@ -281,11 +282,11 @@ export function useStrategyRulesAndSignals(options: {
         date: String(signal?.date || ''),
         items: Array.isArray(signal?.items)
           ? signal.items
-            .map(item => ({
-              code: String(item?.code || '').trim(),
-              name: String(item?.name || '').trim(),
-            }))
-            .filter(item => item.code)
+              .map((item) => ({
+                code: String(item?.code || '').trim(),
+                name: String(item?.name || '').trim(),
+              }))
+              .filter((item) => item.code)
           : [],
       })
       return {
@@ -344,7 +345,7 @@ export function useStrategyRulesAndSignals(options: {
   }
 
   function exportConditionCsv(kind: 'buy' | 'sell') {
-    const targetSection = investorConditionSections.value.find(section => section.key === kind)
+    const targetSection = investorConditionSections.value.find((section) => section.key === kind)
     if (!targetSection || !targetSection.groups.length) return
     const exportRows: Array<Record<string, string>> = []
     for (const group of targetSection.groups) {
@@ -363,7 +364,7 @@ export function useStrategyRulesAndSignals(options: {
     const columns = ['类别', '条件分组', '分组逻辑', '条件名称', '规则描述', '示例']
     const content = `\uFEFF${[
       columns.map(csvEscapeCell).join(','),
-      ...exportRows.map(row => columns.map(column => csvEscapeCell(row[column])).join(',')),
+      ...exportRows.map((row) => columns.map((column) => csvEscapeCell(row[column])).join(',')),
     ].join('\r\n')}`
     downloadTextFile(`${safeDownloadName(name())}_${kind}_conditions.csv`, content, 'text/csv;charset=utf-8;')
   }

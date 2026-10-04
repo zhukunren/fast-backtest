@@ -5,13 +5,8 @@ from typing import Literal
 
 import numpy as np
 import pandas as pd
-from core.constants import (
-    COL_TRADE_DATE,
-    DIRECTION_BUY,
-    DIRECTION_SELL,
-    RATIO_TOLERANCE,
-    SIGNAL_COL_DIRECTION,
-)
+
+from core.constants import COL_TRADE_DATE, DIRECTION_BUY, DIRECTION_SELL, RATIO_TOLERANCE, SIGNAL_COL_DIRECTION
 from core.exceptions import DataValidationError
 from core.invariants import ensure_trade_date_normalized
 from core.normalizers import normalize_direction_series
@@ -36,6 +31,7 @@ class DrawdownState(Enum):
     DANGER = auto()
     LOCK = auto()
 
+
 _NV_RATIO_DEFAULT = (1.0, 0.8, 0.5, 0.3)
 _DD_RATIO_DEFAULT = (1.0, 0.8, 0.5, 0.3)
 _NV_THRESH_DEFAULT = (0.9, 0.8, 0.5)
@@ -44,12 +40,7 @@ DailyReturnScope = Literal["invested", "portfolio"]
 _PORTFOLIO_RATIO_INPUT_COL = "__risk_portfolio_position_ratio_input__"
 
 
-def _nv_state_from_equity(
-    equity: float,
-    warn_nv: float,
-    danger_nv: float,
-    clear_nv: float,
-) -> RiskState:
+def _nv_state_from_equity(equity: float, warn_nv: float, danger_nv: float, clear_nv: float) -> RiskState:
     if equity < clear_nv:
         return RiskState.CLEAR
     if equity < danger_nv:
@@ -70,12 +61,7 @@ def _nv_ratio_from_state(state: RiskState, ratios: tuple[float, float, float, fl
     return clear
 
 
-def _dd_state_from_drawdown(
-    dd: float,
-    warn_dd: float,
-    danger_dd: float,
-    lock_dd: float,
-) -> DrawdownState:
+def _dd_state_from_drawdown(dd: float, warn_dd: float, danger_dd: float, lock_dd: float) -> DrawdownState:
     if dd <= lock_dd:
         return DrawdownState.LOCK
     if dd <= danger_dd:
@@ -202,10 +188,7 @@ def _rebuild_daily_return(
 
 
 def _resolve_entry_exit_for_policy(
-    direction: pd.Series,
-    *,
-    execution_policy,
-    allow_intraday: bool,
+    direction: pd.Series, *, execution_policy, allow_intraday: bool
 ) -> tuple[np.ndarray, np.ndarray, bool, str, str]:
     if execution_policy is not None:
         semantics = resolve_execution_semantics(execution_policy)
@@ -230,9 +213,7 @@ def _resolve_entry_exit_for_policy(
 
 
 def _infer_full_exec_flags_from_trade_prices(
-    out: pd.DataFrame,
-    *,
-    position: np.ndarray,
+    out: pd.DataFrame, *, position: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray] | None:
     if "buy_price" not in out.columns or "sell_price" not in out.columns:
         return None
@@ -245,21 +226,14 @@ def _infer_full_exec_flags_from_trade_prices(
 
 
 def _normalize_portfolio_position_ratio(
-    daily_returns: np.ndarray,
-    *,
-    daily_return_scope: DailyReturnScope,
-    portfolio_position_ratio: np.ndarray | None,
+    daily_returns: np.ndarray, *, daily_return_scope: DailyReturnScope, portfolio_position_ratio: np.ndarray | None
 ) -> np.ndarray | None:
     if daily_return_scope not in {"invested", "portfolio"}:
-        raise DataValidationError(
-            f"daily_return_scope={daily_return_scope!r} 非法，仅支持 invested/portfolio。"
-        )
+        raise DataValidationError(f"daily_return_scope={daily_return_scope!r} 非法，仅支持 invested/portfolio。")
     if daily_return_scope == "invested":
         return None
     if portfolio_position_ratio is None:
-        raise DataValidationError(
-            "daily_return_scope='portfolio' 时必须提供 portfolio_position_ratio。"
-        )
+        raise DataValidationError("daily_return_scope='portfolio' 时必须提供 portfolio_position_ratio。")
     ratio = np.asarray(portfolio_position_ratio, dtype="float64")
     if len(ratio) != len(daily_returns):
         raise DataValidationError("portfolio_position_ratio 长度必须与 daily_returns 一致。")
@@ -281,11 +255,7 @@ def _mark_risk_equity_for_day(
 ) -> tuple[float, float, float]:
     if raw_portfolio_ratio is not None:
         effective_ratio = min(raw_portfolio_ratio, current_ratio) if position_active else 0.0
-        exposure_scale = (
-            effective_ratio / raw_portfolio_ratio
-            if raw_portfolio_ratio > RATIO_TOLERANCE
-            else 1.0
-        )
+        exposure_scale = effective_ratio / raw_portfolio_ratio if raw_portfolio_ratio > RATIO_TOLERANCE else 1.0
         equity *= 1 + daily_return * exposure_scale
         if not position_active:
             return equity, equity, 0.0
@@ -300,11 +270,7 @@ def _mark_risk_equity_for_day(
 
 
 def _allocate_risk_equity(
-    *,
-    equity: float,
-    position_active: bool,
-    current_ratio: float,
-    raw_portfolio_ratio: float | None,
+    *, equity: float, position_active: bool, current_ratio: float, raw_portfolio_ratio: float | None
 ) -> tuple[float, float]:
     if not position_active:
         return equity, 0.0
@@ -352,9 +318,7 @@ def apply_risk_fsm(
     if nv_clear is None:
         nv_clear = _NV_THRESH_DEFAULT[2]
     raw_portfolio_ratio = _normalize_portfolio_position_ratio(
-        daily_returns,
-        daily_return_scope=daily_return_scope,
-        portfolio_position_ratio=portfolio_position_ratio,
+        daily_returns, daily_return_scope=daily_return_scope, portfolio_position_ratio=portfolio_position_ratio
     )
 
     nv_state = RiskState.NORMAL
@@ -465,9 +429,7 @@ def apply_risk_fsm(
 
 
 def _resolve_effective_position_ratio(
-    *,
-    raw_ratio: pd.Series | np.ndarray | None,
-    final_ratio: pd.Series | np.ndarray,
+    *, raw_ratio: pd.Series | np.ndarray | None, final_ratio: pd.Series | np.ndarray
 ) -> np.ndarray:
     final_ser = pd.Series(final_ratio, dtype="float64")
     final_arr = pd.to_numeric(final_ser, errors="coerce").fillna(0.0).clip(lower=0.0).to_numpy(dtype="float64")
@@ -479,29 +441,20 @@ def _resolve_effective_position_ratio(
 
 
 def _resolve_portfolio_ratio_input(
-    out: pd.DataFrame,
-    *,
-    daily_return_scope: DailyReturnScope,
-    portfolio_position_ratio: pd.Series | np.ndarray | None,
+    out: pd.DataFrame, *, daily_return_scope: DailyReturnScope, portfolio_position_ratio: pd.Series | np.ndarray | None
 ) -> np.ndarray | None:
     resolved = portfolio_position_ratio
     if resolved is None:
         if daily_return_scope != "portfolio":
             return None
         if "utilization_rate" not in out.columns:
-            raise DataValidationError(
-                "portfolio 收益口径的 risk_control 缺少 utilization_rate。"
-            )
-        resolved = pd.to_numeric(
-            out["utilization_rate"],
-            errors="raise",
-        ).to_numpy(dtype="float64", copy=False)
+            raise DataValidationError("portfolio 收益口径的 risk_control 缺少 utilization_rate。")
+        resolved = pd.to_numeric(out["utilization_rate"], errors="raise").to_numpy(dtype="float64", copy=False)
     return np.asarray(resolved, dtype="float64")
 
 
 def _attach_portfolio_ratio_input(
-    df: pd.DataFrame,
-    portfolio_position_ratio: pd.Series | np.ndarray | None,
+    df: pd.DataFrame, portfolio_position_ratio: pd.Series | np.ndarray | None
 ) -> pd.DataFrame:
     if portfolio_position_ratio is None:
         return df
@@ -557,9 +510,7 @@ def apply_risk_control(
         allow_intraday = False
     direction = normalize_direction_series(out[SIGNAL_COL_DIRECTION])
     entry, exit_, allow_intraday, buy_timing, sell_timing = _resolve_entry_exit_for_policy(
-        direction,
-        execution_policy=execution_policy,
-        allow_intraday=bool(allow_intraday),
+        direction, execution_policy=execution_policy, allow_intraday=bool(allow_intraday)
     )
 
     if "position" in out.columns:
@@ -615,9 +566,7 @@ def apply_risk_control(
     out["daily_return"] = daily_returns
 
     resolved_portfolio_ratio = _resolve_portfolio_ratio_input(
-        out,
-        daily_return_scope=daily_return_scope,
-        portfolio_position_ratio=_pop_sorted_portfolio_ratio_input(out),
+        out, daily_return_scope=daily_return_scope, portfolio_position_ratio=_pop_sorted_portfolio_ratio_input(out)
     )
     risk_cols = apply_risk_fsm(
         daily_returns,
@@ -649,8 +598,7 @@ def apply_risk_control(
         raw_ratio = pd.to_numeric(out["position"], errors="coerce").fillna(0.0)
 
     out["effective_position_ratio"] = _resolve_effective_position_ratio(
-        raw_ratio=raw_ratio,
-        final_ratio=out["final_position_ratio"],
+        raw_ratio=raw_ratio, final_ratio=out["final_position_ratio"]
     )
     if keep_raw_net_value and "net_value" in out.columns and "net_value_raw" not in out.columns:
         out["net_value_raw"] = out["net_value"]

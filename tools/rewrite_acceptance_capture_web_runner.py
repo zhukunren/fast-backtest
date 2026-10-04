@@ -1,15 +1,16 @@
 """Subprocess and resource measurement for Web rewrite acceptance."""
+
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import threading
 import time
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from .rewrite_acceptance_capture_common import _process_tree_memory_bytes
@@ -58,17 +59,10 @@ def _deferred_start_sample(
     source_identity: Mapping[str, Any],
     started: float,
 ) -> dict[str, Any] | None:
-    if (
-        state.minimum_start_bytes
-        and state.available
-        and state.available < state.minimum_start_bytes
-    ):
+    if state.minimum_start_bytes and state.available and state.available < state.minimum_start_bytes:
         return {
             "status": "deferred_resource",
-            "error": (
-                "available memory below start budget: "
-                f"{state.available} < {state.minimum_start_bytes}"
-            ),
+            "error": (f"available memory below start budget: {state.available} < {state.minimum_start_bytes}"),
             "owner": owner_id,
             "case": case,
             "side": side,
@@ -117,11 +111,7 @@ def _build_worker_spec(
 
 
 def _start_web_worker(
-    *,
-    source_root: Path,
-    spec_path: Path,
-    stdout_path: Path,
-    stderr_path: Path,
+    *, source_root: Path, spec_path: Path, stdout_path: Path, stderr_path: Path
 ) -> tuple[subprocess.Popen[str], list[str], threading.Thread, threading.Thread, Any, dict[int, Any]]:
     env = os.environ.copy()
     env["PYTHONPATH"] = str(source_root.resolve())
@@ -139,16 +129,8 @@ def _start_web_worker(
         creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
     )
     errors: list[str] = []
-    stdout_thread = threading.Thread(
-        target=_drain_stream,
-        args=(process.stdout, stdout_path, errors),
-        daemon=True,
-    )
-    stderr_thread = threading.Thread(
-        target=_drain_stream,
-        args=(process.stderr, stderr_path, errors),
-        daemon=True,
-    )
+    stdout_thread = threading.Thread(target=_drain_stream, args=(process.stdout, stdout_path, errors), daemon=True)
+    stderr_thread = threading.Thread(target=_drain_stream, args=(process.stderr, stderr_path, errors), daemon=True)
     stdout_thread.start()
     stderr_thread.start()
     try:
@@ -163,9 +145,7 @@ def _start_web_worker(
 
 
 def _update_worker_peaks(
-    root_process: Any,
-    known_processes: dict[int, Any],
-    peaks: tuple[int, int, int],
+    root_process: Any, known_processes: dict[int, Any], peaks: tuple[int, int, int]
 ) -> tuple[int, int, int]:
     if root_process is None:
         return peaks
@@ -197,10 +177,7 @@ def _monitor_web_worker(
             try:
                 current_available = int(resource_state.psutil.virtual_memory().available)
                 minimum_available = min(minimum_available or current_available, current_available)
-                if (
-                    resource_state.stop_available_bytes
-                    and current_available < resource_state.stop_available_bytes
-                ):
+                if resource_state.stop_available_bytes and current_available < resource_state.stop_available_bytes:
                     termination_status = "deferred_resource"
                     _terminate_process_tree(process, known_processes)
                     break
@@ -239,8 +216,14 @@ def _merge_worker_result(sample: dict[str, Any], capture_path: Path) -> dict[str
             worker_result = {"status": "failed", "error": f"worker result unreadable: {exc}"}
         if isinstance(worker_result, Mapping):
             for key in (
-                "status", "error", "financial_digest", "financial_payload_path",
-                "core_wall_sec", "stage_timings_sec", "output_contract", "source_identity",
+                "status",
+                "error",
+                "financial_digest",
+                "financial_payload_path",
+                "core_wall_sec",
+                "stage_timings_sec",
+                "output_contract",
+                "source_identity",
             ):
                 if key in worker_result:
                     sample[key] = worker_result[key]
@@ -317,12 +300,7 @@ def _run_web_sample(
     sample_root.mkdir(parents=True, exist_ok=True)
     stage_root = sample_root / "source_stage"
     try:
-        identity = _stage_web_owner(
-            owner=owner,
-            side=side,
-            source_root=source_root,
-            stage_root=stage_root,
-        )
+        identity = _stage_web_owner(owner=owner, side=side, source_root=source_root, stage_root=stage_root)
         if side == "baseline" and not identity["protocol_source_match"]:
             raise ValueError(
                 f"baseline source hash does not match protocol for {owner_id}: "
@@ -365,10 +343,7 @@ def _run_web_sample(
         stdout_path = sample_root / "stdout.log"
         stderr_path = sample_root / "stderr.log"
         process, errors, stdout_thread, stderr_thread, root_process, known_processes = _start_web_worker(
-            source_root=source_root,
-            spec_path=spec_path,
-            stdout_path=stdout_path,
-            stderr_path=stderr_path,
+            source_root=source_root, spec_path=spec_path, stdout_path=stdout_path, stderr_path=stderr_path
         )
         monitor = _monitor_web_worker(
             process=process,
@@ -381,9 +356,7 @@ def _run_web_sample(
             errors=errors,
         )
         sample: dict[str, Any] = {
-            "status": monitor["termination_status"] or (
-                "completed" if monitor["returncode"] == 0 else "failed"
-            ),
+            "status": monitor["termination_status"] or ("completed" if monitor["returncode"] == 0 else "failed"),
             "owner": owner_id,
             "case": case,
             "side": side,

@@ -1,4 +1,5 @@
 """Canonical strategy catalog and task API routes."""
+
 from __future__ import annotations
 
 import hashlib
@@ -11,6 +12,7 @@ from typing import Any
 from flask import Blueprint, jsonify, request
 
 from web.api_request_support import parse_compare_names
+from web.backtest_queue import BacktestQueueError
 from web.backtest_request import BacktestRequestError, parse_backtest_submission
 from web.library_metadata import BacktestWindowError
 from web.library_route_support import (
@@ -49,9 +51,12 @@ class StrategyRouteServices:
     compare: Callable[[list[str]], dict[str, object] | None]
     reject_submission_if_busy: Callable[..., object]
     is_backtest_running: Callable[[], bool]
-    start_backtest: Callable[..., bool]
+    start_backtest: Callable[..., bool | dict[str, Any]]
     backtest_progress: Callable[[], dict[str, object]]
     log_event: Callable[..., None]
+    allow_queue: bool = False
+    run_progress: Callable[[str], dict[str, Any] | None] | None = None
+    cancel_run: Callable[[str], dict[str, Any] | None] | None = None
 
 
 def _comparison_response(payload: dict[str, object] | None):
@@ -73,46 +78,20 @@ def _catalog(services: StrategyRouteServices):
 
 def _export(services: StrategyRouteServices):
     return library_export_response(
-        request.args.get("format"),
-        build_csv=services.catalog_csv,
-        build_json=services.catalog_export,
+        request.args.get("format"), build_csv=services.catalog_csv, build_json=services.catalog_export
     )
 
 
-def _strategy_json(
-    name: str,
-    *,
-    services: StrategyRouteServices,
-    loader: Callable[[str], object],
-    missing_error: str,
-):
-    return library_json_response(
-        name,
-        valid_name=services.valid_name,
-        loader=loader,
-        missing_error=missing_error,
-    )
+def _strategy_json(name: str, *, services: StrategyRouteServices, loader: Callable[[str], object], missing_error: str):
+    return library_json_response(name, valid_name=services.valid_name, loader=loader, missing_error=missing_error)
 
 
 def _register_catalog_routes(blueprint: Blueprint, services: StrategyRouteServices) -> None:
+    blueprint.add_url_rule("/api/strategies", "catalog", partial(_catalog, services), methods=["GET"])
     blueprint.add_url_rule(
-        "/api/strategies",
-        "catalog",
-        partial(_catalog, services),
-        methods=["GET"],
+        "/api/strategies/health", "health", lambda: jsonify(services.catalog_health()), methods=["GET"]
     )
-    blueprint.add_url_rule(
-        "/api/strategies/health",
-        "health",
-        lambda: jsonify(services.catalog_health()),
-        methods=["GET"],
-    )
-    blueprint.add_url_rule(
-        "/api/strategies/export",
-        "export",
-        partial(_export, services),
-        methods=["GET"],
-    )
+    blueprint.add_url_rule("/api/strategies/export", "export", partial(_export, services), methods=["GET"])
 
 
 def _register_data_routes(blueprint: Blueprint, services: StrategyRouteServices) -> None:
@@ -132,47 +111,25 @@ def _register_data_routes(blueprint: Blueprint, services: StrategyRouteServices)
         blueprint.add_url_rule(
             f"/api/strategies/<name>/{route}",
             f"strategy_{route.replace('/', '_')}",
-            partial(
-                _strategy_json,
-                services=services,
-                loader=loader,
-                missing_error=missing_error,
-            ),
+            partial(_strategy_json, services=services, loader=loader, missing_error=missing_error),
             methods=["GET"],
         )
 
     blueprint.add_url_rule(
-        "/api/strategies/<name>/report",
-        "report",
-        partial(_report, services=services),
-        methods=["GET"],
+        "/api/strategies/<name>/report", "report", partial(_report, services=services), methods=["GET"]
     )
     blueprint.add_url_rule(
-        "/api/strategies/<name>/cache",
-        "clear_cache",
-        partial(_clear_cache, services=services),
-        methods=["DELETE"],
+        "/api/strategies/<name>/cache", "clear_cache", partial(_clear_cache, services=services), methods=["DELETE"]
     )
     blueprint.add_url_rule(
-        "/api/strategies/<name>/config",
-        "config",
-        partial(_config, services=services),
-        methods=["GET"],
+        "/api/strategies/<name>/config", "config", partial(_config, services=services), methods=["GET"]
     )
-    blueprint.add_url_rule(
-        "/api/strategies/compare/enhanced",
-        "compare",
-        partial(_compare, services),
-        methods=["GET"],
-    )
+    blueprint.add_url_rule("/api/strategies/compare/enhanced", "compare", partial(_compare, services), methods=["GET"])
 
 
 def _report(name: str, *, services: StrategyRouteServices):
     return library_report_response(
-        name,
-        valid_name=services.valid_name,
-        loader=services.report,
-        response_format=request.args.get("format"),
+        name, valid_name=services.valid_name, loader=services.report, response_format=request.args.get("format")
     )
 
 
@@ -184,10 +141,7 @@ def _clear_cache(name: str, *, services: StrategyRouteServices):
 
 def _config(name: str, *, services: StrategyRouteServices):
     return library_config_response(
-        name,
-        valid_name=services.valid_name,
-        library_root=services.strategy_root(),
-        redact=services.redact_config,
+        name, valid_name=services.valid_name, library_root=services.strategy_root(), redact=services.redact_config
     )
 
 
@@ -201,7 +155,7 @@ def _compare(services: StrategyRouteServices):
 
 def _submit_run(services: StrategyRouteServices):
     busy_response = services.reject_submission_if_busy(
-        backtest_running=services.is_backtest_running()
+        backtest_running=False if services.allow_queue else services.is_backtest_running()
     )
     if busy_response is not None:
         return busy_response
@@ -214,15 +168,15 @@ def _submit_run(services: StrategyRouteServices):
             data,
             valid_name=services.valid_name,
             known_names=services.catalog_names,
-            strategy_config=lambda name: services.strategy_config(
-                services.strategy_dir(name) / "config.ini"
-            ),
+            strategy_config=lambda name: services.strategy_config(services.strategy_dir(name) / "config.ini"),
         )
     except BacktestRequestError as exc:
         return jsonify({"error": str(exc)}), exc.status_code
 
     try:
         accepted = services.start_backtest(names, date_overrides=date_overrides)
+    except BacktestQueueError as exc:
+        return jsonify({"error": str(exc)}), exc.status_code
     except BacktestWindowError as exc:
         services.log_event(
             "WARNING",
@@ -241,7 +195,7 @@ def _submit_run(services: StrategyRouteServices):
             date_override_count=len(date_overrides or {}),
         )
         return jsonify({"error": "no strategies or already running"}), 400
-    progress = services.backtest_progress()
+    progress = accepted if isinstance(accepted, dict) else services.backtest_progress()
     services.log_event(
         "INFO",
         "backtest_api",
@@ -255,6 +209,10 @@ def _submit_run(services: StrategyRouteServices):
 
 
 def _run_status(task_id: str, *, services: StrategyRouteServices):
+    if services.run_progress is not None:
+        progress = services.run_progress(task_id)
+        if progress is not None:
+            return jsonify(progress)
     progress = services.backtest_progress()
     current_task_id = str(progress.get("task_id") or "")
     if not current_task_id or task_id != current_task_id:
@@ -262,18 +220,20 @@ def _run_status(task_id: str, *, services: StrategyRouteServices):
     return jsonify(progress)
 
 
+def _cancel_run(task_id: str, *, services: StrategyRouteServices):
+    progress = services.cancel_run(task_id) if services.cancel_run is not None else None
+    if progress is None:
+        return jsonify({"error": "strategy run not found"}), 404
+    return jsonify(progress), 202 if progress.get("running") else 200
+
+
 def _register_run_routes(blueprint: Blueprint, services: StrategyRouteServices) -> None:
+    blueprint.add_url_rule("/api/strategy-runs", "submit_run", partial(_submit_run, services), methods=["POST"])
     blueprint.add_url_rule(
-        "/api/strategy-runs",
-        "submit_run",
-        partial(_submit_run, services),
-        methods=["POST"],
+        "/api/strategy-runs/<task_id>", "run_status", partial(_run_status, services=services), methods=["GET"]
     )
     blueprint.add_url_rule(
-        "/api/strategy-runs/<task_id>",
-        "run_status",
-        partial(_run_status, services=services),
-        methods=["GET"],
+        "/api/strategy-runs/<task_id>/cancel", "cancel_run", partial(_cancel_run, services=services), methods=["POST"]
     )
 
 

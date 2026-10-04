@@ -11,10 +11,7 @@ from .protocol import protocol_to_dict
 
 def _json_write(path: Path, payload: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2, default=str),
-        encoding="utf-8",
-    )
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
 
 
 def _fmt_metric(value: Any) -> str:
@@ -51,9 +48,7 @@ def render_markdown(report: dict[str, Any]) -> str:
 
     lines.append("## Cases")
     lines.append("")
-    lines.append(
-        "| Case | Status | Required | Contract | Cum Return | Max Drawdown | Trades | Win Rate | Issues |"
-    )
+    lines.append("| Case | Status | Required | Contract | Cum Return | Max Drawdown | Trades | Win Rate | Issues |")
     lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
     for item in report.get("cases") or []:
         result = item.get("result") or {}
@@ -145,11 +140,7 @@ def render_markdown(report: dict[str, Any]) -> str:
 
 
 def write_validation_report(
-    *,
-    root_dir: Path,
-    protocol: StrategyValidationProtocol,
-    module: str,
-    report: dict[str, Any],
+    *, root_dir: Path, protocol: StrategyValidationProtocol, module: str, report: dict[str, Any]
 ) -> None:
     protocol_resolved = {
         **protocol_to_dict(protocol),

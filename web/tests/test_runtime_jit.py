@@ -24,9 +24,7 @@ def test_web_jit_wrappers_share_dispatchers_across_runtime_instances(monkeypatch
     monkeypatch.setattr(returns_calculator, "_NUMBA_JIT_RESOLVED", False)
     monkeypatch.setattr(returns_calculator, "_par_jit", None)
     monkeypatch.setattr(
-        positions,
-        "_compile_close_return_jit",
-        lambda: close_calls.append("compile") or close_dispatcher,
+        positions, "_compile_close_return_jit", lambda: close_calls.append("compile") or close_dispatcher
     )
 
     def fake_state_compiler(runtime):

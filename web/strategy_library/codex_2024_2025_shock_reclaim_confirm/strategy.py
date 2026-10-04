@@ -1,27 +1,19 @@
 from __future__ import annotations
 
-from strategies.api import (
-    resolve_backtest_window,
-)
-from data.timing_readers import read_index_for_timing
-
-
 import numpy as np
 import pandas as pd
 
-from core.dataframe_utils import (
-    normalize_columns,
-    parse_trade_date,
-    validate_required_columns,
-)
 from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
-from strategies.api import BaseStrategy
-from strategies.api import compute_feature_batch, compute_signal_batch
-from strategies.api import validate_sort_spec_columns
-from web.strategy_features.profiles import (
-    make_shock_feature_graph,
+from core.dataframe_utils import normalize_columns, parse_trade_date, validate_required_columns
+from data.timing_readers import read_index_for_timing
+from strategies.api import (
+    BaseStrategy,
+    compute_feature_batch,
+    compute_signal_batch,
+    resolve_backtest_window,
+    validate_sort_spec_columns,
 )
-
+from web.strategy_features.profiles import make_shock_feature_graph
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -53,9 +45,7 @@ STRATEGY_META = {
     },
 }
 
-FEATURE_GRAPH = make_shock_feature_graph(
-    kernel_id="codex_2024_shock_reclaim_native_features",
-)
+FEATURE_GRAPH = make_shock_feature_graph(kernel_id="codex_2024_shock_reclaim_native_features")
 
 
 def build_time_ok(stock_code: str) -> pd.DataFrame:
@@ -83,17 +73,14 @@ def build_time_ok(stock_code: str) -> pd.DataFrame:
     index_df["ret3"] = index_df["close"].pct_change(3)
     index_df["ret8"] = index_df["close"].pct_change(8)
     index_df["ma55_slope"] = index_df["ma55"] - index_df["ma55"].shift(5)
-    idx_signal = (
-        ((index_df["close"] > index_df["ma55"]) & (index_df["ma13"] > index_df["ma55"] * 0.995))
-        | ((index_df["ret3"] > 0.035) & (index_df["ret8"] > 0.0))
+    idx_signal = ((index_df["close"] > index_df["ma55"]) & (index_df["ma13"] > index_df["ma55"] * 0.995)) | (
+        (index_df["ret3"] > 0.035) & (index_df["ret8"] > 0.0)
     )
     index_df["time_ok"] = idx_signal.fillna(False).astype(bool)
     return index_df
 
 
-def _compute_panel_frame(
-    df: pd.DataFrame,
-) -> tuple[pd.DataFrame, pd.Series, pd.Series]:
+def _compute_panel_frame(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series, pd.Series]:
     df = df.copy()
     df = normalize_columns(df)
     df = parse_trade_date(df)
@@ -142,7 +129,7 @@ def _compute_panel_frame(
     rebound_body = df["intraday_ret"].clip(lower=-0.04, upper=0.12)
     close_quality = df["close_pos"].clip(lower=0.0, upper=1.0)
     vol_score = (df["vol_ratio"] - 1.0).clip(lower=-0.5, upper=3.0)
-    anti_extension = (-df["ret_5"].clip(lower=0.0, upper=0.22))
+    anti_extension = -df["ret_5"].clip(lower=0.0, upper=0.22)
     raw_score = (
         1.0 * reclaim_strength
         + 0.9 * shock_depth
@@ -154,11 +141,7 @@ def _compute_panel_frame(
     )
     df["score"] = raw_score.replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
 
-    trend_ok = (
-        (df["ma20"] > df["ma60"] * 0.995)
-        & (df["ma60"] > df["ma120"] * 0.94)
-        & (df["ret_60"] > -0.02)
-    )
+    trend_ok = (df["ma20"] > df["ma60"] * 0.995) & (df["ma60"] > df["ma120"] * 0.94) & (df["ret_60"] > -0.02)
     prior_shock = (
         (df["shock_ret"] <= -0.026)
         & (df["shock_ret"] >= -0.075)
@@ -166,9 +149,8 @@ def _compute_panel_frame(
         & (df["shock_vol"] >= 1.25)
         & (df["shock_low_dev"] >= -0.13)
     )
-    reclaim_ok = (
-        (df["close"] >= df["shock_high"] * 0.985)
-        | ((df["close"] > df["prev_close"] * 1.012) & (df["close_pos"] >= 0.72))
+    reclaim_ok = (df["close"] >= df["shock_high"] * 0.985) | (
+        (df["close"] > df["prev_close"] * 1.012) & (df["close_pos"] >= 0.72)
     )
     candle_ok = (
         (df["close"] > df["open"])
@@ -199,9 +181,7 @@ def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
     return frame
 
 
-def _compute_panel_signals(
-    panel: pd.DataFrame,
-) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+def _compute_panel_signals(panel: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     required = {
         "ma20",
         "ma60",
@@ -231,9 +211,7 @@ def _compute_panel_signals(
 
     frame = panel.copy(deep=False)
     trend_ok = (
-        (frame["ma20"] > frame["ma60"] * 0.995)
-        & (frame["ma60"] > frame["ma120"] * 0.94)
-        & (frame["ret_60"] > -0.02)
+        (frame["ma20"] > frame["ma60"] * 0.995) & (frame["ma60"] > frame["ma120"] * 0.94) & (frame["ret_60"] > -0.02)
     )
     prior_shock = (
         (frame["shock_ret"] <= -0.026)
@@ -242,9 +220,8 @@ def _compute_panel_signals(
         & (frame["shock_vol"] >= 1.25)
         & (frame["shock_low_dev"] >= -0.13)
     )
-    reclaim_ok = (
-        (frame["close"] >= frame["shock_high"] * 0.985)
-        | ((frame["close"] > frame["prev_close"] * 1.012) & (frame["close_pos"] >= 0.72))
+    reclaim_ok = (frame["close"] >= frame["shock_high"] * 0.985) | (
+        (frame["close"] > frame["prev_close"] * 1.012) & (frame["close_pos"] >= 0.72)
     )
     candle_ok = (
         (frame["close"] > frame["open"])
@@ -258,9 +235,7 @@ def _compute_panel_signals(
 
     time_exit = buy_raw.groupby(frame["stock_code"], sort=False).shift(4)
     take_profit = (frame["ret_1"] >= 0.018) | (frame["ret_3"] >= 0.044)
-    stop_loss = (frame["ret_1"] <= -0.044) | (
-        (frame["close"] < frame["ma20"] * 0.965) & (frame["ret_2"] < -0.030)
-    )
+    stop_loss = (frame["ret_1"] <= -0.044) | ((frame["close"] < frame["ma20"] * 0.965) & (frame["ret_2"] < -0.030))
     fail_reclaim = (frame["close"] < frame["shock_low"] * 0.995) & (frame["ret_3"] < -0.02)
     sell_raw = (time_exit | take_profit | stop_loss | fail_reclaim).fillna(False)
     validate_sort_spec_columns(frame, STRATEGY_META["sort_spec"], candidate_mask=buy_raw)
@@ -271,13 +246,11 @@ class Strategy(BaseStrategy):
     STRATEGY_META = STRATEGY_META
     FEATURE_GRAPH = FEATURE_GRAPH
     USE_SHARED_FEATURE_PLAN = True
+
     def compute_features(self, panel: PanelView) -> FeatureBatch:
-        return compute_feature_batch(
-            panel,
-            _compute_panel_features,
-            strategy_meta=self.STRATEGY_META,
-        )
+        return compute_feature_batch(panel, _compute_panel_features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_panel_signals)
+
     build_time_ok = staticmethod(build_time_ok)

@@ -1,4 +1,5 @@
 """Write schema-v2 run artifacts to configured output folders."""
+
 from __future__ import annotations
 
 import json
@@ -7,15 +8,14 @@ from typing import Any
 
 import pandas as pd
 
-from core.artifact_schema import ARTIFACT_SCHEMA_VERSION, MARKET_STATE_SCHEMA_VERSION, artifact_schema_fields
-from core.exceptions import DataValidationError
-from core.logging import log_info
-
 from backtest.artifacts.generation import ArtifactSource
 from backtest.artifacts.keys import TARGET_WEIGHT_PROGRAM
 from backtest.decisions import SignalDecisionArtifacts, TargetWeightProgramArtifacts
 from backtest.pipeline_result import TradeSegmentsBuildResult
 from backtest.result import AssessPayload, CurvePayload, RunResult, SinglePayload, TargetWeightExecutionArtifacts
+from core.artifact_schema import ARTIFACT_SCHEMA_VERSION, MARKET_STATE_SCHEMA_VERSION, artifact_schema_fields
+from core.exceptions import DataValidationError
+from core.logging import log_info
 
 from .benchmark import build_benchmark_curves_from_net_value_payload
 from .market_state import compute_market_state_from_net_value_payload, summarize_market_state_payload
@@ -36,19 +36,12 @@ def _write_csv(df: pd.DataFrame, path: Path, *, encoding: str | None = None) -> 
 
 
 def _write_if_frame(
-    df: pd.DataFrame | None,
-    path: Path,
-    *,
-    relative_path: str,
-    catalog_key: str,
-    encoding: str | None = None,
+    df: pd.DataFrame | None, path: Path, *, relative_path: str, catalog_key: str, encoding: str | None = None
 ) -> ArtifactSource | None:
     if not isinstance(df, pd.DataFrame):
         return None
     return ArtifactSource(
-        path=_write_csv(df, path, encoding=encoding),
-        relative_path=relative_path,
-        catalog_key=catalog_key,
+        path=_write_csv(df, path, encoding=encoding), relative_path=relative_path, catalog_key=catalog_key
     )
 
 
@@ -65,11 +58,7 @@ def _resolved_topn_frame(signals: SignalDecisionArtifacts) -> pd.DataFrame | Non
     return None
 
 
-def _write_signal_artifacts(
-    *,
-    cfg,
-    signals: SignalDecisionArtifacts | None,
-) -> tuple[ArtifactSource, ...]:
+def _write_signal_artifacts(*, cfg, signals: SignalDecisionArtifacts | None) -> tuple[ArtifactSource, ...]:
     if not isinstance(signals, SignalDecisionArtifacts):
         return ()
     signal_dir = Path(cfg.paths.signal_data)
@@ -117,11 +106,7 @@ def _write_signal_artifacts(
     return tuple(path for path in written if path is not None)
 
 
-def _write_topn_segments(
-    *,
-    cfg,
-    segments: TradeSegmentsBuildResult | None,
-) -> tuple[ArtifactSource, ...]:
+def _write_topn_segments(*, cfg, segments: TradeSegmentsBuildResult | None) -> tuple[ArtifactSource, ...]:
     if not isinstance(segments, TradeSegmentsBuildResult):
         return ()
     signal_dir = Path(cfg.paths.signal_data)
@@ -191,18 +176,11 @@ def _write_market_state(*, cfg, equity_curve: pd.DataFrame | None) -> ArtifactSo
     log_info(summarize_market_state_payload(payload))
     if not isinstance(payload, dict):
         return None
-    output = {
-        **artifact_schema_fields("market_state", MARKET_STATE_SCHEMA_VERSION),
-        **payload,
-    }
+    output = {**artifact_schema_fields("market_state", MARKET_STATE_SCHEMA_VERSION), **payload}
     path = Path(cfg.paths.signal_data).parent / "market_state.json"
     _ensure_parent(path)
     path.write_text(json.dumps(output, ensure_ascii=False), encoding="utf-8")
-    return ArtifactSource(
-        path=path,
-        relative_path="market_state.json",
-        catalog_key="market_state",
-    )
+    return ArtifactSource(path=path, relative_path="market_state.json", catalog_key="market_state")
 
 
 def _single_stock_sources(cfg, result: RunResult) -> tuple[ArtifactSource, ...]:
@@ -215,11 +193,7 @@ def _single_stock_sources(cfg, result: RunResult) -> tuple[ArtifactSource, ...]:
             f"signal_data/{stock_code}_signal.csv",
             "single_signal",
         ),
-        (
-            Path(cfg.paths.stock_data) / f"{stock_code}_data.csv",
-            f"stock_data/{stock_code}_data.csv",
-            "single_price",
-        ),
+        (Path(cfg.paths.stock_data) / f"{stock_code}_data.csv", f"stock_data/{stock_code}_data.csv", "single_price"),
         (
             Path(cfg.paths.trade_data) / f"{stock_code}_trades.csv",
             f"trade_data/{stock_code}_trades.csv",
@@ -234,22 +208,16 @@ def _single_stock_sources(cfg, result: RunResult) -> tuple[ArtifactSource, ...]:
 
 
 def _ordered_unique_sources(sources: list[ArtifactSource]) -> tuple[ArtifactSource, ...]:
-    by_path = {
-        source.relative_path: source
-        for source in sources
-        if source.path.is_file()
-    }
+    by_path = {source.relative_path: source for source in sources if source.path.is_file()}
     return tuple(by_path[key] for key in sorted(by_path, key=str.casefold))
 
 
-def _write_target_weight_program(
-    *,
-    cfg,
-    payload: CurvePayload | AssessPayload,
-) -> ArtifactSource:
+def _write_target_weight_program(*, cfg, payload: CurvePayload | AssessPayload) -> ArtifactSource:
     program = payload.decision_artifacts
     execution = payload.execution
-    if not isinstance(program, TargetWeightProgramArtifacts) or not isinstance(execution, TargetWeightExecutionArtifacts):
+    if not isinstance(program, TargetWeightProgramArtifacts) or not isinstance(
+        execution, TargetWeightExecutionArtifacts
+    ):
         raise DataValidationError("target_weight program artifacts require target_weight execution")
     if not isinstance(program.targets_df, pd.DataFrame) or not program.targets_df.equals(execution.targets_df):
         raise DataValidationError("target_weight decision and execution targets disagree")
@@ -263,7 +231,9 @@ def _write_target_weight_program(
     text = json.dumps(output, ensure_ascii=True, sort_keys=True, indent=2, allow_nan=False)
     _ensure_parent(path)
     path.write_text(text + "\n", encoding="utf-8")
-    return ArtifactSource(path=path, relative_path="signal_data/target_weight_program.json", catalog_key=TARGET_WEIGHT_PROGRAM)
+    return ArtifactSource(
+        path=path, relative_path="signal_data/target_weight_program.json", catalog_key=TARGET_WEIGHT_PROGRAM
+    )
 
 
 def write_run_result_outputs(*, cfg, result: RunResult) -> tuple[ArtifactSource, ...]:
@@ -288,9 +258,7 @@ def write_run_result_outputs(*, cfg, result: RunResult) -> tuple[ArtifactSource,
     if result.identity.strategy_name is not None and strategy_spec_path.is_file():
         written.append(
             ArtifactSource(
-                path=strategy_spec_path,
-                relative_path="signal_data/strategy_spec.json",
-                catalog_key="strategy_spec",
+                path=strategy_spec_path, relative_path="signal_data/strategy_spec.json", catalog_key="strategy_spec"
             )
         )
     return _ordered_unique_sources(written)

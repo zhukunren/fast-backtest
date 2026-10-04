@@ -24,12 +24,9 @@ const granularity = ref<ReturnHeatmapGranularity>(DEFAULT_RETURN_HEATMAP_GRANULA
 const metricMode = ref<ReturnHeatmapMetricMode>(DEFAULT_RETURN_HEATMAP_METRIC_MODE)
 
 const hasExcessSeries = computed(() => hasReturnHeatmapExcessSeries(props.data))
-const heatmapData = computed(() => buildReturnHeatmapData(
-  props.data,
-  granularity.value,
-  metricMode.value,
-  props.baselineValue ?? null,
-))
+const heatmapData = computed(() =>
+  buildReturnHeatmapData(props.data, granularity.value, metricMode.value, props.baselineValue ?? null),
+)
 const panelNote = computed(() => {
   return buildReturnHeatmapPanelNote({
     scope: 'detail',
@@ -39,7 +36,7 @@ const panelNote = computed(() => {
   })
 })
 
-watch(hasExcessSeries, value => {
+watch(hasExcessSeries, (value) => {
   if (!value && metricMode.value === 'excess') {
     metricMode.value = 'return'
   }
@@ -47,7 +44,11 @@ watch(hasExcessSeries, value => {
 </script>
 
 <template>
-  <section class="panel" :class="{ 'embedded-panel': props.embedded }" :aria-label="props.embedded ? '收益热力图' : undefined">
+  <section
+    class="panel"
+    :class="{ 'embedded-panel': props.embedded }"
+    :aria-label="props.embedded ? '收益热力图' : undefined"
+  >
     <header class="panel-head">
       <div>
         <h2 v-if="!props.embedded" class="panel-title">收益热力图</h2>

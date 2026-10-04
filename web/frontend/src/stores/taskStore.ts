@@ -45,7 +45,7 @@ export function registerTaskStarted(id: string, title = '策略回测'): void {
     startedAt: Date.now(),
   }
   state.currentTask = task
-  const existingIdx = state.taskHistory.findIndex(item => item.id === id)
+  const existingIdx = state.taskHistory.findIndex((item) => item.id === id)
   if (existingIdx >= 0) {
     state.taskHistory[existingIdx] = task
   } else {
@@ -61,7 +61,7 @@ export function updateTaskProgress(id: string, percent: number | null, message: 
     state.currentTask.percent = percent
     state.currentTask.message = message
   }
-  const inHistory = state.taskHistory.find(item => item.id === id)
+  const inHistory = state.taskHistory.find((item) => item.id === id)
   if (inHistory) {
     inHistory.percent = percent
     inHistory.message = message
@@ -76,7 +76,7 @@ export function registerTaskCompleted(id: string, success: boolean, message: str
     state.currentTask.message = message
     state.currentTask.finishedAt = Date.now()
   }
-  const inHistory = state.taskHistory.find(item => item.id === id)
+  const inHistory = state.taskHistory.find((item) => item.id === id)
   if (inHistory) {
     inHistory.status = status
     inHistory.percent = success ? 100 : inHistory.percent

@@ -1,4 +1,5 @@
 """Current-generation cache access and diagnostics for the Web library."""
+
 from __future__ import annotations
 
 import json
@@ -12,19 +13,11 @@ from web.cache_generation import (
     web_cache_current_pointer_path,
     web_cache_latest_attempt_pointer_path,
 )
-from web.library_cache_identity import (
-    _cached_meta_window,
-    _cached_meta_matches_module,
-)
-from web.library_metadata import (
-    LIBRARY_ROOT,
-    _strategy_config_parse_error,
-)
+from web.library_cache_identity import _cached_meta_matches_module, _cached_meta_window
+from web.library_metadata import LIBRARY_ROOT, _strategy_config_parse_error
 
 
-def _resolve_library_cache_context(
-    name: str,
-) -> tuple[WebCacheSnapshot | None, dict[str, Any]]:
+def _resolve_library_cache_context(name: str) -> tuple[WebCacheSnapshot | None, dict[str, Any]]:
     strategy_dir = LIBRARY_ROOT / name
     try:
         snapshot = resolve_current_web_cache(strategy_dir)
@@ -70,10 +63,7 @@ def _read_latest_attempt(name: str) -> dict[str, Any]:
     return payload
 
 
-def _snapshot_artifact_path(
-    snapshot: WebCacheSnapshot,
-    filename: str,
-) -> Path | None:
+def _snapshot_artifact_path(snapshot: WebCacheSnapshot, filename: str) -> Path | None:
     try:
         return snapshot.artifact_path(filename)
     except (ArtifactGenerationError, KeyError):
@@ -107,11 +97,7 @@ def _cached_error(cached_meta: dict[str, Any] | None) -> str:
     return ""
 
 
-def _read_cached_meta_raw(
-    name: str,
-    *,
-    snapshot: WebCacheSnapshot | None = None,
-) -> dict[str, Any] | None:
+def _read_cached_meta_raw(name: str, *, snapshot: WebCacheSnapshot | None = None) -> dict[str, Any] | None:
     snapshot = snapshot or _resolve_library_cache_snapshot(name)
     if snapshot is None:
         return None
@@ -128,10 +114,7 @@ def _read_cached_meta_raw(
 
 
 def _read_cached_meta(
-    name: str,
-    *,
-    expected_module: Any = "",
-    snapshot: WebCacheSnapshot | None = None,
+    name: str, *, expected_module: Any = "", snapshot: WebCacheSnapshot | None = None
 ) -> dict[str, Any] | None:
     meta = _read_cached_meta_raw(name, snapshot=snapshot)
     if meta is None:
@@ -142,10 +125,7 @@ def _read_cached_meta(
 
 
 def _diagnose_library_cache(
-    name: str,
-    *,
-    snapshot: WebCacheSnapshot | None,
-    generation_diag: dict[str, Any],
+    name: str, *, snapshot: WebCacheSnapshot | None, generation_diag: dict[str, Any]
 ) -> dict[str, Any]:
     directory = LIBRARY_ROOT / name
     cfg_path = directory / "config.ini"
@@ -177,34 +157,28 @@ def _diagnose_library_cache(
                 "latest_attempt_error": str(latest.get("error") or ""),
                 "latest_attempt_activated": bool(latest.get("activated")),
                 "latest_attempt_evaluation_id": str(latest.get("evaluation_id") or ""),
-                "latest_attempt_evaluation_context_id": str(
-                    latest.get("evaluation_context_id") or ""
-                ),
+                "latest_attempt_evaluation_context_id": str(latest.get("evaluation_context_id") or ""),
                 "latest_attempt_run_kind": str(latest.get("run_kind") or ""),
             }
         )
     if not bool(generation_diag.get("ok")):
         if bool(generation_diag.get("has_pointer")):
-            base.update({
-                "cache_status": "invalid",
-                "cache_reason": str(generation_diag.get("error") or "Web cache generation 校验失败"),
-            })
+            base.update(
+                {
+                    "cache_status": "invalid",
+                    "cache_reason": str(generation_diag.get("error") or "Web cache generation 校验失败"),
+                }
+            )
         else:
             base["cache_reason"] = "缺少 schema-v2 Web cache current generation"
         return base
     if not cfg_path.is_file():
-        base.update({
-            "cache_status": "invalid",
-            "cache_reason": "缺少 config.ini",
-        })
+        base.update({"cache_status": "invalid", "cache_reason": "缺少 config.ini"})
         return base
 
     config_error = _strategy_config_parse_error(cfg_path)
     if config_error:
-        base.update({
-            "cache_status": "invalid",
-            "cache_reason": f"config.ini 解析失败：{config_error}",
-        })
+        base.update({"cache_status": "invalid", "cache_reason": f"config.ini 解析失败：{config_error}"})
         return base
 
     cached_meta = _read_cached_meta_raw(name, snapshot=snapshot)
@@ -223,18 +197,12 @@ def _diagnose_library_cache(
         if isinstance(signature, dict):
             base["cache_date_source"] = str(signature.get("date_source") or "")
     if cached_meta is None:
-        base.update({
-            "cache_status": "invalid",
-            "cache_reason": "缺少 meta.json",
-        })
+        base.update({"cache_status": "invalid", "cache_reason": "缺少 meta.json"})
         return base
 
     status = _cached_status(cached_meta)
     if status in {"failed", "config_failed", "error"}:
-        base.update({
-            "cache_status": "failed",
-            "cache_reason": _cached_error(cached_meta),
-        })
+        base.update({"cache_status": "failed", "cache_reason": _cached_error(cached_meta)})
         return base
 
     base["cache_status"] = "valid"
@@ -243,18 +211,10 @@ def _diagnose_library_cache(
 
 def diagnose_library_cache(name: str) -> dict[str, Any]:
     snapshot, generation_diag = _resolve_library_cache_context(name)
-    return _diagnose_library_cache(
-        name,
-        snapshot=snapshot,
-        generation_diag=generation_diag,
-    )
+    return _diagnose_library_cache(name, snapshot=snapshot, generation_diag=generation_diag)
 
 
-def _cache_current_for_config(
-    name: str,
-    *,
-    snapshot: WebCacheSnapshot | None = None,
-) -> bool:
+def _cache_current_for_config(name: str, *, snapshot: WebCacheSnapshot | None = None) -> bool:
     directory = LIBRARY_ROOT / name
     snapshot = snapshot or _resolve_library_cache_snapshot(name)
     if snapshot is None:

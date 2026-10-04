@@ -1,4 +1,5 @@
 """Stock-local feature partitioning, execution, and positional merging."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -30,13 +31,7 @@ def _check_partition_safety(descriptor, spec) -> tuple[bool, str | None]:
     if reset_impl is not BaseStrategy.reset_runtime_state:
         return False, "strategy defines a custom runtime-state lifecycle"
     plan = getattr(descriptor, "plan", None)
-    if not bool(
-        getattr(
-            plan,
-            "stock_partition_safe",
-            getattr(plan, "parallel_feature_safe", False),
-        )
-    ):
+    if not bool(getattr(plan, "stock_partition_safe", getattr(plan, "parallel_feature_safe", False))):
         return False, (
             "strategy plan has no safe stock feature stage "
             "(no explicit pure stock feature kernel or legacy stock contract)"
@@ -45,20 +40,9 @@ def _check_partition_safety(descriptor, spec) -> tuple[bool, str | None]:
 
 
 def _should_use_parallel_partitioning(
-    panel_row_count: int,
-    kernel_threads: int,
-    descriptor,
-    spec,
-    *,
-    cfg,
+    panel_row_count: int, kernel_threads: int, descriptor, spec, *, cfg
 ) -> tuple[bool, str | None]:
-    threshold = int(
-        getattr(
-            cfg.performance,
-            "parallel_partition_threshold",
-            _LARGE_PANEL_ROW_THRESHOLD,
-        )
-    )
+    threshold = int(getattr(cfg.performance, "parallel_partition_threshold", _LARGE_PANEL_ROW_THRESHOLD))
     if threshold < 0:
         raise ConfigurationError("parallel_partition_threshold must be >= 0")
     effective_threads = resolve_worker_count(kernel_threads, default=1)
@@ -80,10 +64,7 @@ def _resolve_partition_count(kernel_threads: int, unique_dates: int, *, cfg) -> 
     return max(2, min(partition_count, max_partitions))
 
 
-def _partition_panel_by_stock_ranges(
-    panel: PricePanel,
-    n_partitions: int,
-) -> list[tuple[int, int, int, int]]:
+def _partition_panel_by_stock_ranges(panel: PricePanel, n_partitions: int) -> list[tuple[int, int, int, int]]:
     """Split a sealed panel into deterministic complete stock ranges."""
     row_count = int(panel.row_count)
     if row_count == 0 or n_partitions <= 1:
@@ -126,21 +107,13 @@ def _execute_stock_feature_partition(
     if partition_panel.row_count != int(stop) - int(start):
         raise DataValidationError("stock feature task row range does not match panel view")
     store = DecisionProgramExecutor(
-        descriptor=descriptor,
-        strategy=strategy,
-        spec=task_spec,
-        profile_timing=False,
-        timings={},
+        descriptor=descriptor, strategy=strategy, spec=task_spec, profile_timing=False, timings={}
     ).compute_features(partition_panel)
-    return int(start), int(stop), {
-        name: np.asarray(store.columns[name])
-        for name in store.names
-    }
+    return int(start), int(stop), {name: np.asarray(store.columns[name]) for name in store.names}
 
 
 def _merge_stock_feature_partition_results(
-    panel: PricePanel,
-    partition_results: list[tuple[int, int, dict[str, np.ndarray]]],
+    panel: PricePanel, partition_results: list[tuple[int, int, dict[str, np.ndarray]]]
 ) -> ColumnStore:
     if not partition_results:
         raise DataValidationError("parallel feature execution returned no partitions")
@@ -170,17 +143,10 @@ def _merge_stock_feature_partition_results(
         expected_start = stop
     if expected_start != panel.row_count:
         raise DataValidationError(
-            "parallel feature partitions do not cover the full panel: "
-            f"covered={expected_start} rows={panel.row_count}"
+            f"parallel feature partitions do not cover the full panel: covered={expected_start} rows={panel.row_count}"
         )
-    expected_dtypes = {
-        name: np.asarray(ordered[0][2][name]).dtype
-        for name in first_names
-    }
-    merged_arrays = {
-        name: np.empty(panel.row_count, dtype=expected_dtypes[name])
-        for name in first_names
-    }
+    expected_dtypes = {name: np.asarray(ordered[0][2][name]).dtype for name in first_names}
+    merged_arrays = {name: np.empty(panel.row_count, dtype=expected_dtypes[name]) for name in first_names}
     for start, stop, columns in ordered:
         for name in first_names:
             values = np.asarray(columns[name])
@@ -197,40 +163,16 @@ def _merge_stock_feature_partition_results(
 
 
 def _execute_stock_feature_partitions(
-    *,
-    panel: PricePanel,
-    descriptor,
-    strategy,
-    spec,
-    worker_count: int,
-    executor,
+    *, panel: PricePanel, descriptor, strategy, spec, worker_count: int, executor
 ) -> ColumnStore:
     """Run stock-local feature partitions on the shared executor."""
     partitions = _partition_panel_by_stock_ranges(panel, n_partitions=worker_count)
     tasks = [
-        (
-            start,
-            stop,
-            stock_start,
-            stock_stop,
-            panel,
-            descriptor,
-            strategy,
-            spec,
-        )
+        (start, stop, stock_start, stock_stop, panel, descriptor, strategy, spec)
         for start, stop, stock_start, stock_stop in partitions
     ]
-    futures = [
-        executor.submit(
-            _execute_stock_feature_partition,
-            task,
-        )
-        for task in tasks
-    ]
-    return _merge_stock_feature_partition_results(
-        panel,
-        [future.result() for future in futures],
-    )
+    futures = [executor.submit(_execute_stock_feature_partition, task) for task in tasks]
+    return _merge_stock_feature_partition_results(panel, [future.result() for future in futures])
 
 
 __all__ = [

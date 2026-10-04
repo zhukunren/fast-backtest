@@ -1,10 +1,7 @@
 """Factor research runtime built on the candidate quant runtime."""
-from .contracts import (
-    FactorDefinition,
-    FactorEvaluationSpec,
-    FactorMetrics,
-    FactorRunResult,
-)
+
+from .analysis import build_horizon_decay, build_layer_analysis
+from .causality import verify_factor_prefix_causality, verify_feature_prefix_causality
 from .config import (
     FACTOR_CONFIG_SCHEMA_VERSION,
     FactorConfig,
@@ -13,9 +10,8 @@ from .config import (
     bind_factor_definition,
     load_factor_config,
 )
-from .analysis import build_horizon_decay, build_layer_analysis
+from .contracts import FactorDefinition, FactorEvaluationSpec, FactorMetrics, FactorRunResult
 from .evaluator import FactorEvaluator
-from .causality import verify_factor_prefix_causality, verify_feature_prefix_causality
 from .objective import QualificationObjective
 from .visualization import (
     create_factor_dashboard,

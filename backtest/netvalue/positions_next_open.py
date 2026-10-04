@@ -1,4 +1,5 @@
 """Next-open net-value calculation."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -8,6 +9,7 @@ from core.constants import COL_TRADE_DATE, SIGNAL_COL_DIRECTION
 from core.exceptions import ConfigurationError
 from core.normalizers import normalize_direction_series
 from core.returns_calculator import compute_positions_and_returns
+
 from .positions_cost_helpers import _apply_position_costs, _build_trade_return
 from .positions_runtime_helpers import (
     _apply_pending_open_exit_returns,
@@ -24,11 +26,7 @@ from .quote_utils import build_last_valid_mark_prices
 
 
 def add_position_and_returns(
-    df: pd.DataFrame,
-    *,
-    execution_policy=None,
-    apply_costs: bool = True,
-    cfg=None,
+    df: pd.DataFrame, *, execution_policy=None, apply_costs: bool = True, cfg=None
 ) -> pd.DataFrame:
     """Calculate next-open position and return series."""
     df = _prepare_trade_frame(df, date_col=COL_TRADE_DATE)
@@ -36,11 +34,7 @@ def add_position_and_returns(
     df[SIGNAL_COL_DIRECTION] = direction
     buy_timing = _normalize_buy_timing(execution_policy)
     entry, exit_, allow_intraday = _build_entry_exit_from_direction(
-        direction,
-        buy_timing=buy_timing,
-        sell_timing="next_open",
-        allow_intraday=False,
-        shift_t1_sell=False,
+        direction, buy_timing=buy_timing, sell_timing="next_open", allow_intraday=False, shift_t1_sell=False
     )
     raw_open_arr = _numeric_quote_array(df, "open")
     raw_close_arr = _numeric_quote_array(df, "close")

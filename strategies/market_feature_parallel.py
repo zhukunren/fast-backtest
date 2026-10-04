@@ -1,9 +1,10 @@
 """Date-block parallel helpers for framework-owned market features."""
+
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from concurrent.futures import Executor
-import math
 
 import numpy as np
 import pandas as pd
@@ -32,26 +33,16 @@ def _date_ranges(panel: PricePanel, workers: int) -> list[tuple[int, int]]:
         upper = date_count - (actual - part)
         boundaries.append(max(lower, min(candidate, upper)))
     boundaries.append(date_count)
-    return [
-        (int(boundaries[index]), int(boundaries[index + 1]))
-        for index in range(actual)
-    ]
+    return [(int(boundaries[index]), int(boundaries[index + 1])) for index in range(actual)]
 
 
 def _rows_for_date_range(panel: PricePanel, date_start: int, date_stop: int) -> np.ndarray:
     rows = [panel.index.date_rows(date_id) for date_id in range(date_start, date_stop)]
-    return (
-        np.concatenate(rows).astype(np.int64, copy=False)
-        if rows
-        else np.empty(0, dtype=np.int64)
-    )
+    return np.concatenate(rows).astype(np.int64, copy=False) if rows else np.empty(0, dtype=np.int64)
 
 
 def _rank_date_range(
-    panel: PricePanel,
-    numeric: np.ndarray,
-    date_start: int,
-    date_stop: int,
+    panel: PricePanel, numeric: np.ndarray, date_start: int, date_stop: int
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, bool]:
     rows = _rows_for_date_range(panel, date_start, date_stop)
     ranks = np.full(len(rows), np.nan, dtype=np.float64)
@@ -81,19 +72,12 @@ def _rank_date_range(
 
 
 def parallel_rank_columns(
-    panel: PricePanel,
-    values: np.ndarray,
-    *,
-    executor: Executor,
-    workers: int,
+    panel: PricePanel, values: np.ndarray, *, executor: Executor, workers: int
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     index = panel.index
     numeric = _numeric_array(values)
     ranges = _date_ranges(panel, workers)
-    futures = [
-        executor.submit(_rank_date_range, panel, numeric, start, stop)
-        for start, stop in ranges
-    ]
+    futures = [executor.submit(_rank_date_range, panel, numeric, start, stop) for start, stop in ranges]
     results = [future.result() for future in futures]
     ranks_float = np.full(index.row_count, np.nan, dtype=np.float64)
     counts_float = np.full(index.row_count, np.nan, dtype=np.float64)
@@ -110,11 +94,7 @@ def parallel_rank_columns(
 
 
 def _aggregate_date_range(
-    panel: PricePanel,
-    numeric: np.ndarray,
-    date_start: int,
-    date_stop: int,
-    aggregation: str,
+    panel: PricePanel, numeric: np.ndarray, date_start: int, date_stop: int, aggregation: str
 ) -> tuple[np.ndarray, np.ndarray]:
     rows = _rows_for_date_range(panel, date_start, date_stop)
     dtype = np.int64 if aggregation == "count" else np.float64
@@ -134,10 +114,7 @@ def _aggregate_date_range(
             # reduction contract.  In particular, numpy.std can differ by a
             # few ulps from groupby.transform("std"), which is enough to
             # change an exact financial digest at a threshold boundary.
-            grouped = pd.Series(valid).groupby(
-                np.zeros(len(valid), dtype=np.int8),
-                sort=False,
-            )
+            grouped = pd.Series(valid).groupby(np.zeros(len(valid), dtype=np.int8), sort=False)
             value = grouped.transform(aggregation).iloc[0]
         output[cursor : cursor + length] = value
         cursor += length
@@ -145,18 +122,12 @@ def _aggregate_date_range(
 
 
 def parallel_aggregate_column(
-    panel: PricePanel,
-    values: np.ndarray,
-    aggregation: str,
-    *,
-    executor: Executor,
-    workers: int,
+    panel: PricePanel, values: np.ndarray, aggregation: str, *, executor: Executor, workers: int
 ) -> np.ndarray:
     numeric = _numeric_array(values)
     ranges = _date_ranges(panel, workers)
     futures = [
-        executor.submit(_aggregate_date_range, panel, numeric, start, stop, aggregation)
-        for start, stop in ranges
+        executor.submit(_aggregate_date_range, panel, numeric, start, stop, aggregation) for start, stop in ranges
     ]
     results = [future.result() for future in futures]
     output = np.empty(panel.row_count, dtype=results[0][1].dtype)
@@ -187,12 +158,7 @@ def _transform_date_range(
     if spec.method == "rank":
         transformed = grouped.rank(method="average", ascending=spec.ascending, na_option="keep")
     elif spec.method == "pct_rank":
-        transformed = grouped.rank(
-            method="average",
-            ascending=spec.ascending,
-            na_option="keep",
-            pct=True,
-        )
+        transformed = grouped.rank(method="average", ascending=spec.ascending, na_option="keep", pct=True)
     elif spec.method == "winsorize":
         lower = grouped.transform(lambda item: item.quantile(spec.lower_quantile))
         upper = grouped.transform(lambda item: item.quantile(spec.upper_quantile))
@@ -245,14 +211,7 @@ def parallel_cross_section_transform(
     exposure_columns = {name: np.asarray(view.column(name)) for name in spec.exposure_cols}
     futures = [
         executor.submit(
-            _transform_date_range,
-            panel,
-            values,
-            group_columns,
-            exposure_columns,
-            spec,
-            date_start,
-            date_stop,
+            _transform_date_range, panel, values, group_columns, exposure_columns, spec, date_start, date_stop
         )
         for date_start, date_stop in ranges
     ]
@@ -263,8 +222,4 @@ def parallel_cross_section_transform(
     return output
 
 
-__all__ = [
-    "parallel_aggregate_column",
-    "parallel_cross_section_transform",
-    "parallel_rank_columns",
-]
+__all__ = ["parallel_aggregate_column", "parallel_cross_section_transform", "parallel_rank_columns"]

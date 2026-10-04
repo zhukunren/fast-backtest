@@ -61,18 +61,21 @@ export function buildReturnHeatmapData(
 ): ReturnHeatmapData | null {
   const sourcePoints = normalizePoints(payload)
   const valueField = metricMode === 'excess' ? 'excessValue' : 'strategyValue'
-  const filteredPoints = sourcePoints.filter(point => point[valueField] != null)
+  const filteredPoints = sourcePoints.filter((point) => point[valueField] != null)
   if (!filteredPoints.length) return null
 
-  const groups = new Map<string, {
-    yearLabel: string
-    periodLabel: string
-    displayText: string
-    startValue: number
-    endValue: number
-    startDate: string
-    endDate: string
-  }>()
+  const groups = new Map<
+    string,
+    {
+      yearLabel: string
+      periodLabel: string
+      displayText: string
+      startValue: number
+      endValue: number
+      startDate: string
+      endDate: string
+    }
+  >()
 
   const normalizedInitialValue = readFiniteNumber(initialValue)
   let previousPointValue: number | null = null
@@ -85,9 +88,7 @@ export function buildReturnHeatmapData(
     const current = groups.get(key)
     if (!current) {
       const periodStartValue = previousPointValue ?? pointValue
-      const startValue = previousPointValue == null
-        ? normalizedInitialValue ?? periodStartValue
-        : periodStartValue
+      const startValue = previousPointValue == null ? (normalizedInitialValue ?? periodStartValue) : periodStartValue
       const startDate = previousPointValue != null ? previousPointDateText : point.dateText
       groups.set(key, {
         yearLabel: String(meta.year),
@@ -109,14 +110,15 @@ export function buildReturnHeatmapData(
   }
 
   const xAxisLabels = resolveXAxisLabels(granularity)
-  const yearLabels = Array.from(new Set(Array.from(groups.values()).map(item => item.yearLabel)))
-    .sort((left, right) => Number(right) - Number(left))
+  const yearLabels = Array.from(new Set(Array.from(groups.values()).map((item) => item.yearLabel))).sort(
+    (left, right) => Number(right) - Number(left),
+  )
 
   const cells: ReturnHeatmapSeriesPoint[] = Array.from(groups.values())
-    .map(item => {
+    .map((item) => {
       const base = item.startValue
       const end = item.endValue
-      const periodReturn = base !== 0 ? (end / base) - 1 : 0
+      const periodReturn = base !== 0 ? end / base - 1 : 0
       return {
         yearLabel: item.yearLabel,
         periodLabel: item.periodLabel,
@@ -126,14 +128,14 @@ export function buildReturnHeatmapData(
         value: Number((periodReturn * 100).toFixed(2)),
       }
     })
-    .filter(item => xAxisLabels.includes(item.periodLabel) && yearLabels.includes(item.yearLabel))
+    .filter((item) => xAxisLabels.includes(item.periodLabel) && yearLabels.includes(item.yearLabel))
 
   if (!cells.length) return null
 
   return {
     xAxisLabels,
     yearLabels,
-    seriesData: cells.map(item => {
+    seriesData: cells.map((item) => {
       const xIndex = xAxisLabels.indexOf(item.periodLabel)
       const yIndex = yearLabels.indexOf(item.yearLabel)
       return [
@@ -147,12 +149,12 @@ export function buildReturnHeatmapData(
         item.yearLabel,
       ]
     }),
-    maxAbs: Math.max(1, ...cells.map(item => Math.abs(item.value))),
+    maxAbs: Math.max(1, ...cells.map((item) => Math.abs(item.value))),
   }
 }
 
 export function hasReturnHeatmapExcessSeries(payload: NetValuePayload | null | undefined): boolean {
-  return normalizePoints(payload).some(point => point.excessValue != null)
+  return normalizePoints(payload).some((point) => point.excessValue != null)
 }
 
 export function metricModeLabel(value: ReturnHeatmapMetricMode): string {
@@ -173,14 +175,16 @@ export function buildReturnHeatmapPanelNote(options: {
 }): string {
   const defaultText = `默认按${granularityLabel(DEFAULT_RETURN_HEATMAP_GRANULARITY)}查看${metricModeLabel(DEFAULT_RETURN_HEATMAP_METRIC_MODE)}`
   const currentText = `当前为按${granularityLabel(options.granularity)}查看${metricModeLabel(options.metricMode)}`
-  const scopeText = options.scope === 'compare'
-    ? '单元格收益按分段累计净值变化计算，所有卡片共享颜色范围，便于横向比较。'
-    : '单元格收益按分段累计净值变化计算。'
+  const scopeText =
+    options.scope === 'compare'
+      ? '单元格收益按分段累计净值变化计算，所有卡片共享颜色范围，便于横向比较。'
+      : '单元格收益按分段累计净值变化计算。'
 
   if (options.metricMode === 'excess' && !options.hasExcessSeries) {
-    const fallbackScopeText = options.scope === 'compare'
-      ? '当前对比策略未提供超额曲线，已自动回退到收益分布。'
-      : '当前净值数据未提供超额曲线，已自动回退到收益分布。'
+    const fallbackScopeText =
+      options.scope === 'compare'
+        ? '当前对比策略未提供超额曲线，已自动回退到收益分布。'
+        : '当前净值数据未提供超额曲线，已自动回退到收益分布。'
     return `${defaultText}；${fallbackScopeText}`
   }
 
@@ -206,7 +210,7 @@ export function resolveIsoWeek(date: Date): { year: number; week: number } {
   const day = utcDate.getUTCDay() || 7
   utcDate.setUTCDate(utcDate.getUTCDate() + 4 - day)
   const yearStart = new Date(Date.UTC(utcDate.getUTCFullYear(), 0, 1))
-  const week = Math.ceil((((utcDate.getTime() - yearStart.getTime()) / 86400000) + 1) / 7)
+  const week = Math.ceil(((utcDate.getTime() - yearStart.getTime()) / 86400000 + 1) / 7)
   return {
     year: utcDate.getUTCFullYear(),
     week,
@@ -230,9 +234,7 @@ function normalizePoints(payload: NetValuePayload | null | undefined): Normalize
       excessValue: readFiniteNumber(excessValues[index]),
     })
   }
-  return Array.from(byDate.values()).sort((left, right) => (
-    left.date.getTime() - right.date.getTime()
-  ))
+  return Array.from(byDate.values()).sort((left, right) => left.date.getTime() - right.date.getTime())
 }
 
 function readFiniteNumber(value: unknown): number | null {

@@ -8,10 +8,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from backtest.netvalue.positions import add_position_and_returns_close, add_position_and_returns
+from backtest.netvalue.positions import add_position_and_returns, add_position_and_returns_close
 from config import get_config
 from core.execution_policy import get_execution_policy
-
 
 pytestmark = pytest.mark.unit
 
@@ -24,15 +23,17 @@ def _assert_same_order(df_in, df_out, label):
 
 
 def main():
-    df = pd.DataFrame({
-        "trade_date": ["2024-05-06", "2024-05-06", "2024-05-07"],
-        "stock_code": ["AAA.SZ", "BBB.SZ", "AAA.SZ"],
-        "open": [10.0, 20.0, 10.5],
-        "close": [10.2, 19.8, 10.7],
-        "high": [10.3, 20.1, 10.9],
-        "low": [9.9, 19.5, 10.4],
-        "direction": ["buy", "sell", ""],
-    })
+    df = pd.DataFrame(
+        {
+            "trade_date": ["2024-05-06", "2024-05-06", "2024-05-07"],
+            "stock_code": ["AAA.SZ", "BBB.SZ", "AAA.SZ"],
+            "open": [10.0, 20.0, 10.5],
+            "close": [10.2, 19.8, 10.7],
+            "high": [10.3, 20.1, 10.9],
+            "low": [9.9, 19.5, 10.4],
+            "direction": ["buy", "sell", ""],
+        }
+    )
 
     cfg = get_config()
     policy = get_execution_policy(cfg)
@@ -51,4 +52,3 @@ def test_segment_order_preserved():
 
 if __name__ == "__main__":
     main()
-

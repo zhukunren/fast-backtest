@@ -1,29 +1,27 @@
 """Parquet-backed price panel reader used by the runtime."""
+
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import time
 from collections.abc import Callable, Iterable
+from pathlib import Path
 from typing import Optional
 
 import pandas as pd
 
 from core.exceptions import ConfigurationError, DataSourceError, DataValidationError
+
 from .catalog_paths import validate_sidecar_bundle
-from .panel_contract import (
-    BASE_PANEL_COLUMNS as _BASE_PANEL_COLUMNS,
-    PANEL_CONTRACT,
-    PARQUET_FILTERED_ATTR as _PARQUET_FILTERED_ATTR,
-    PanelPreloadResult,
-)
+from .panel_contract import BASE_PANEL_COLUMNS as _BASE_PANEL_COLUMNS
+from .panel_contract import PANEL_CONTRACT, PanelPreloadResult
+from .panel_contract import PARQUET_FILTERED_ATTR as _PARQUET_FILTERED_ATTR
 from .parquet_panel_reader import (
     _read_parquet_with_pandas,
     _read_parquet_with_pyarrow_dataset,
     panel_incomplete_ohlcv_policy_from_env,
 )
 from .trade_calendar import _parse_date_yyyymmdd_or_iso
-
 
 ConfigLoader = Callable[[], object]
 
@@ -82,26 +80,17 @@ def _resolve_panel_path(raw_path: str | os.PathLike[str] | None, *, cfg) -> Path
     return resolved
 
 
-def latest_panel_trade_date(
-    *,
-    cfg,
-    path: str | os.PathLike[str] | None = None,
-) -> str:
+def latest_panel_trade_date(*, cfg, path: str | os.PathLike[str] | None = None) -> str:
     """Return the panel manifest's inclusive maximum trade date."""
     panel_source_from_env(cfg)
     panel_path = _resolve_panel_path(path, cfg=cfg)
     validate_sidecar_bundle(cfg=cfg)
     manifest = PANEL_CONTRACT.load_manifest(panel_path)
     if manifest is None:
-        raise DataValidationError(
-            f"Parquet panel 缺少 manifest: {PANEL_CONTRACT.manifest_path(panel_path)}"
-        )
+        raise DataValidationError(f"Parquet panel 缺少 manifest: {PANEL_CONTRACT.manifest_path(panel_path)}")
 
     PANEL_CONTRACT.validate_manifest(
-        panel_path,
-        start_date=None,
-        end_date=None,
-        required_columns=list(_BASE_PANEL_COLUMNS),
+        panel_path, start_date=None, end_date=None, required_columns=list(_BASE_PANEL_COLUMNS)
     )
     max_ts = _parse_date_yyyymmdd_or_iso(manifest.get("max_trade_date"))
     if max_ts is None:
@@ -132,19 +121,10 @@ def read_price_panel_from_parquet(
 
     validate_sidecar_bundle(cfg=cfg)
     requested = PANEL_CONTRACT.normalize_requested_columns(columns)
-    PANEL_CONTRACT.validate_manifest(
-        panel_path,
-        start_date=start_date,
-        end_date=end_date,
-        required_columns=requested,
-    )
+    PANEL_CONTRACT.validate_manifest(panel_path, start_date=start_date, end_date=end_date, required_columns=requested)
     try:
         raw = _read_parquet_with_pyarrow_dataset(
-            panel_path=panel_path,
-            columns=requested,
-            stock_codes=codes,
-            start_date=start_date,
-            end_date=end_date,
+            panel_path=panel_path, columns=requested, stock_codes=codes, start_date=start_date, end_date=end_date
         )
     except ImportError as exc:
         raise DataSourceError(f"读取 Parquet panel 需要 pyarrow 或 fastparquet: {exc}") from exc
@@ -163,19 +143,12 @@ def read_price_panel_from_parquet(
     if raw.empty:
         return pd.DataFrame(columns=list(_BASE_PANEL_COLUMNS))
     panel = PANEL_CONTRACT.normalize_frame(
-        raw,
-        copy_frame=False,
-        incomplete_ohlcv_policy=panel_incomplete_ohlcv_policy_from_env(cfg=cfg),
+        raw, copy_frame=False, incomplete_ohlcv_policy=panel_incomplete_ohlcv_policy_from_env(cfg=cfg)
     )
     filtered = (
         panel
         if bool(raw.attrs.get(_PARQUET_FILTERED_ATTR, False))
-        else PANEL_CONTRACT.filter_frame(
-            panel,
-            stock_codes=codes,
-            start_date=start_date,
-            end_date=end_date,
-        )
+        else PANEL_CONTRACT.filter_frame(panel, stock_codes=codes, start_date=start_date, end_date=end_date)
     )
     if filtered is not panel or not isinstance(filtered.index, pd.RangeIndex):
         filtered = filtered.reset_index(drop=True)
@@ -260,12 +233,7 @@ def read_price_panel(
     if panel_source != PANEL_SOURCE_PARQUET:
         raise DataValidationError("panel source only supports parquet or hot")
     return read_price_panel_from_parquet(
-        stock_codes,
-        start_date=start_date,
-        end_date=end_date,
-        columns=columns,
-        path=path,
-        cfg=cfg,
+        stock_codes, start_date=start_date, end_date=end_date, columns=columns, path=path, cfg=cfg
     )
 
 

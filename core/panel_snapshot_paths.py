@@ -1,10 +1,10 @@
 """Low-level paths for immutable panel snapshots."""
+
 from __future__ import annotations
 
 import json
 import re
 from pathlib import Path
-
 
 PANEL_SNAPSHOT_PROTOCOL_VERSION = 1
 _DATASET_ID_RE = re.compile(r"[0-9a-f]{64}\Z")

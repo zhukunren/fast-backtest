@@ -69,11 +69,7 @@ def test_column_store_rejects_bad_shape_dtype_and_shared_base_storage() -> None:
         store.register_features(FeatureBatch(columns={"short": np.array([1.0])}))
     with pytest.raises(StrategyError, match="bool dtype"):
         store.register_signals(
-            SignalBatch(
-                buy_raw=np.array([0, 1, 0], dtype=np.int8),
-                sell_raw=np.zeros(3, dtype=bool),
-                columns={},
-            )
+            SignalBatch(buy_raw=np.array([0, 1, 0], dtype=np.int8), sell_raw=np.zeros(3, dtype=bool), columns={})
         )
     with pytest.raises(StrategyError, match="shares writable storage"):
         store.register("alias", panel.columns["close"], owner="compute_features")

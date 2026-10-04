@@ -1,4 +1,5 @@
 """Typed sell preparation and fill submission for the direct broker engine."""
+
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -26,14 +27,7 @@ class BrokerExitExecutor:
     def __init__(self, state: BrokerExecutionState) -> None:
         self.state = state
 
-    def _try_exit(
-        self,
-        *,
-        code: str,
-        price_type: str,
-        date: pd.Timestamp,
-        date_np: np.datetime64,
-    ) -> None:
+    def _try_exit(self, *, code: str, price_type: str, date: pd.Timestamp, date_np: np.datetime64) -> None:
         state = self.state
         broker = state.broker
         requested_qty = broker.position_qty(code)
@@ -42,13 +36,7 @@ class BrokerExitExecutor:
         meta = state.price_meta.get(code)
         if meta is None:
             record_skipped_execution(
-                state,
-                date=date,
-                stock_code=code,
-                side="sell",
-                qty=requested_qty,
-                price=None,
-                reason="missing_price",
+                state, date=date, stock_code=code, side="sell", qty=requested_qty, price=None, reason="missing_price"
             )
             state.pending_exits[code] = "open"
             return
@@ -93,13 +81,7 @@ class BrokerExitExecutor:
         )
         if not allowed:
             record_skipped_execution(
-                state,
-                date=date,
-                stock_code=code,
-                side="sell",
-                qty=requested_qty,
-                price=price,
-                reason=reason,
+                state, date=date, stock_code=code, side="sell", qty=requested_qty, price=price, reason=reason
             )
             state.pending_exits[code] = "open"
             return
@@ -127,95 +109,47 @@ class BrokerExitExecutor:
             )
             state.pending_exits[code] = "open"
             return
-        broker.sell(
-            trade_date=str(date.date()),
-            stock_code=code,
-            price=price,
-            qty=qty,
-        )
+        broker.sell(trade_date=str(date.date()), stock_code=code, price=price, qty=qty)
         if broker.position_qty(code) > 0:
             state.pending_exits[code] = "open"
 
-    def execute_exit_plans(
-        self,
-        plans: Sequence[TradePlan],
-        *,
-        date: pd.Timestamp,
-        date_np: np.datetime64,
-    ) -> None:
+    def execute_exit_plans(self, plans: Sequence[TradePlan], *, date: pd.Timestamp, date_np: np.datetime64) -> None:
         exit_map: dict[str, str] = {}
         for plan in plans:
             if plan.stock_code not in exit_map:
                 exit_map[plan.stock_code] = plan.exit_price_type
         for code, price_type in exit_map.items():
-            self._try_exit(
-                code=code,
-                price_type=price_type,
-                date=date,
-                date_np=date_np,
-            )
+            self._try_exit(code=code, price_type=price_type, date=date, date_np=date_np)
 
-    def _process_pending_open_exits(
-        self,
-        *,
-        date: pd.Timestamp,
-        date_np: np.datetime64,
-    ) -> set[str]:
+    def _process_pending_open_exits(self, *, date: pd.Timestamp, date_np: np.datetime64) -> set[str]:
         state = self.state
         pending_codes = tuple(sorted(state.pending_exits, key=str.casefold))
         state.pending_exits.clear()
         for code in pending_codes:
-            self._try_exit(
-                code=code,
-                price_type="open",
-                date=date,
-                date_np=date_np,
-            )
+            self._try_exit(code=code, price_type="open", date=date, date_np=date_np)
         return set(pending_codes)
 
-    def process_open_exits(
-        self,
-        *,
-        date: pd.Timestamp,
-        date_np: np.datetime64,
-    ) -> None:
+    def process_open_exits(self, *, date: pd.Timestamp, date_np: np.datetime64) -> None:
         state = self.state
         pending_codes = self._process_pending_open_exits(date=date, date_np=date_np)
-        plans = plans_for_phase(
-            state.exits_by_date.get(date, ()),
-            price_attr="exit_price_type",
-            phase="open",
-        )
+        plans = plans_for_phase(state.exits_by_date.get(date, ()), price_attr="exit_price_type", phase="open")
         if pending_codes:
             plans = [plan for plan in plans if plan.stock_code not in pending_codes]
         if plans:
             self.execute_exit_plans(plans, date=date, date_np=date_np)
 
-    def process_close_exits(
-        self,
-        *,
-        date: pd.Timestamp,
-        date_np: np.datetime64,
-    ) -> None:
-        plans = plans_for_phase(
-            self.state.exits_by_date.get(date, ()),
-            price_attr="exit_price_type",
-            phase="close",
-        )
+    def process_close_exits(self, *, date: pd.Timestamp, date_np: np.datetime64) -> None:
+        plans = plans_for_phase(self.state.exits_by_date.get(date, ()), price_attr="exit_price_type", phase="close")
         if plans:
             self.execute_exit_plans(plans, date=date, date_np=date_np)
 
-    def process_intraday_exits(
-        self,
-        *,
-        date: pd.Timestamp,
-        date_np: np.datetime64,
-    ) -> None:
+    def process_intraday_exits(self, *, date: pd.Timestamp, date_np: np.datetime64) -> None:
         state = self.state
         if not state.allow_intraday:
             return
         plans = state.intraday_exits_by_date.get(date, ())
         if plans:
             self.execute_exit_plans(plans, date=date, date_np=date_np)
+
 
 __all__ = ["BrokerExitExecutor"]

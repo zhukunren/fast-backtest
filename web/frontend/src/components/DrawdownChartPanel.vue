@@ -10,16 +10,19 @@ interface DrawdownPoint {
   drawdown: number
 }
 
-const props = withDefaults(defineProps<{
-  data: NetValuePayload | null
-  title?: string
-  note?: string
-  baselineValue?: number | null
-}>(), {
-  title: '回撤时间线',
-  note: '按每日净值相对历史峰值计算；数值越低，代表回撤越深。',
-  baselineValue: null,
-})
+const props = withDefaults(
+  defineProps<{
+    data: NetValuePayload | null
+    title?: string
+    note?: string
+    baselineValue?: number | null
+  }>(),
+  {
+    title: '回撤时间线',
+    note: '按每日净值相对历史峰值计算；数值越低，代表回撤越深。',
+    baselineValue: null,
+  },
+)
 
 const panelRef = ref<HTMLElement | null>(null)
 const chartRef = ref<HTMLDivElement | null>(null)
@@ -34,9 +37,7 @@ const drawdownPoints = computed<DrawdownPoint[]>(() => {
   const pointCount = Math.min(dates.length, values.length)
   const points: DrawdownPoint[] = []
   const baselineValue = Number(props.baselineValue)
-  let runningPeak = Number.isFinite(baselineValue) && baselineValue > 0
-    ? baselineValue
-    : Number.NEGATIVE_INFINITY
+  let runningPeak = Number.isFinite(baselineValue) && baselineValue > 0 ? baselineValue : Number.NEGATIVE_INFINITY
 
   for (let index = 0; index < pointCount; index += 1) {
     const date = String(dates[index] ?? '').trim()
@@ -46,7 +47,7 @@ const drawdownPoints = computed<DrawdownPoint[]>(() => {
     runningPeak = Math.max(runningPeak, value)
     points.push({
       date,
-      drawdown: ((value / runningPeak) - 1) * 100,
+      drawdown: (value / runningPeak - 1) * 100,
     })
   }
 
@@ -141,15 +142,13 @@ function buildOption(): EChartsOption {
   const points = drawdownPoints.value
   const deepest = deepestDrawdown.value
   const compact = isCompactChart()
-  const deepestPointData = points.map((_point, index) => (
-    index === deepest?.index ? deepest.drawdown : null
-  ))
+  const deepestPointData = points.map((_point, index) => (index === deepest?.index ? deepest.drawdown : null))
   const series: SeriesOption[] = [
     {
       id: 'drawdown-series',
       name: '回撤',
       type: 'line',
-      data: points.map(point => point.drawdown),
+      data: points.map((point) => point.drawdown),
       showSymbol: false,
       smooth: false,
       lineStyle: { width: 2, color: '#208575' },
@@ -212,7 +211,7 @@ function buildOption(): EChartsOption {
       borderWidth: 1,
       textStyle: { color: '#e2e8f0', fontSize: compact ? 11 : 12 },
       axisPointer: { type: 'line', lineStyle: { color: 'rgba(100, 116, 139, 0.5)' } },
-      valueFormatter: value => formatPercent(Number(value)),
+      valueFormatter: (value) => formatPercent(Number(value)),
     },
     grid: {
       left: compact ? 48 : 58,
@@ -222,7 +221,7 @@ function buildOption(): EChartsOption {
     },
     xAxis: {
       type: 'category',
-      data: points.map(point => point.date),
+      data: points.map((point) => point.date),
       boundaryGap: false,
       axisTick: { show: false },
       axisLine: { lineStyle: { color: '#dce5ee' } },

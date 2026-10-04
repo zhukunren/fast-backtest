@@ -1,4 +1,5 @@
 """Project ledger snapshots and fills into daily holdings."""
+
 from __future__ import annotations
 
 from typing import Any
@@ -81,9 +82,7 @@ def _normalized_portfolio_fills(artifacts: RunResult) -> pd.DataFrame:
 
 
 def build_fill_accounting_snapshots(
-    artifacts: RunResult,
-    *,
-    ordered_dates: list[str],
+    artifacts: RunResult, *, ordered_dates: list[str]
 ) -> tuple[dict[str, dict[tuple[str, str], dict[str, Any]]], dict[str, float]]:
     work = _normalized_portfolio_fills(artifacts)
     if work.empty or not ordered_dates:
@@ -133,10 +132,7 @@ def build_fill_accounting_snapshots(
                     if cash_delta is not None and cash_delta < 0
                     else float(qty) * float(price or 0.0) + float(total_cost)
                 )
-                current_positions[key] = {
-                    "qty": current_qty + qty,
-                    "cost_basis": current_basis + float(basis_increase),
-                }
+                current_positions[key] = {"qty": current_qty + qty, "cost_basis": current_basis + float(basis_increase)}
                 continue
 
             if side != "sell" or current_qty <= 0:
@@ -278,9 +274,7 @@ def _calculate_scale(
 
 
 def _build_single_holding_row(
-    item: dict[str, Any],
-    metrics: dict[str, Any],
-    single_position_snapshot: bool,
+    item: dict[str, Any], metrics: dict[str, Any], single_position_snapshot: bool
 ) -> dict[str, Any] | None:
     shares = _clean_int(item.get("qty"))
     close = _clean_float(item.get("close"))
@@ -294,8 +288,7 @@ def _build_single_holding_row(
     portfolio_raw_ratio = _clean_float(metrics.get("portfolio_raw_ratio"))
     portfolio_effective_ratio = _clean_float(metrics.get("portfolio_effective_ratio"))
     has_ratio_context = any(
-        value is not None
-        for value in (row_util, row_effective_ratio, portfolio_raw_ratio, portfolio_effective_ratio)
+        value is not None for value in (row_util, row_effective_ratio, portfolio_raw_ratio, portfolio_effective_ratio)
     )
     if (
         has_ratio_context
@@ -377,12 +370,16 @@ def build_daily_holdings(artifacts: RunResult) -> dict[str, list[dict[str, Any]]
             "portfolio_raw_ratio": (
                 row.get("utilization_rate_raw")
                 if "utilization_rate_raw" in row.index
-                else row.get("utilization_rate") if "utilization_rate" in row.index else None
+                else row.get("utilization_rate")
+                if "utilization_rate" in row.index
+                else None
             ),
             "portfolio_effective_ratio": (
                 row.get("effective_position_ratio")
                 if "effective_position_ratio" in row.index
-                else row.get("utilization_rate") if "utilization_rate" in row.index else None
+                else row.get("utilization_rate")
+                if "utilization_rate" in row.index
+                else None
             ),
         }
 
@@ -407,9 +404,4 @@ def build_daily_holdings(artifacts: RunResult) -> dict[str, list[dict[str, Any]]
     return by_date or None
 
 
-
-__all__ = [
-    "build_daily_holdings",
-    "build_daily_summary",
-    "build_fill_accounting_snapshots",
-]
+__all__ = ["build_daily_holdings", "build_daily_summary", "build_fill_accounting_snapshots"]

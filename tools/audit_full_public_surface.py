@@ -1,4 +1,5 @@
 """Audit a curated V1 full-edition public repository candidate."""
+
 from __future__ import annotations
 
 import argparse

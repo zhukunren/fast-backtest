@@ -1,20 +1,19 @@
 """Capture and compare semantic Web strategy result digests."""
+
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 from typing import Any
-
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from web.cache_generation import resolve_current_web_cache
-
 
 DIGEST_SCHEMA_VERSION = 2
 _ARTIFACT_FILES = (
@@ -86,11 +85,7 @@ def _canonicalize(value: Any, *, key: str | None = None) -> Any:
 def _semantic_payload(payload: Any, filename: str) -> Any:
     """Keep result facts while excluding run identity and operational metadata."""
     if filename == "meta.json" and isinstance(payload, dict):
-        selected = {
-            key: payload[key]
-            for key in _META_SEMANTIC_KEYS
-            if key in payload
-        }
+        selected = {key: payload[key] for key in _META_SEMANTIC_KEYS if key in payload}
         extra = payload.get("extra")
         if isinstance(extra, dict) and "status" in extra:
             selected["status"] = extra["status"]
@@ -106,13 +101,9 @@ def _read_json(path: Path) -> Any:
 
 
 def _digest(value: Any) -> str:
-    payload = json.dumps(
-        value,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-        allow_nan=False,
-    ).encode("utf-8")
+    payload = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode(
+        "utf-8"
+    )
     return hashlib.sha256(payload).hexdigest()
 
 
@@ -120,11 +111,7 @@ def _strategy_dirs(library_root: Path) -> list[Path]:
     if not library_root.is_dir():
         raise ValueError(f"Web strategy library root does not exist: {library_root}")
     return sorted(
-        (
-            path
-            for path in library_root.iterdir()
-            if path.is_dir() and not path.name.startswith((".", "_"))
-        ),
+        (path for path in library_root.iterdir() if path.is_dir() and not path.name.startswith((".", "_"))),
         key=lambda path: path.name.casefold(),
     )
 
@@ -132,19 +119,12 @@ def _strategy_dirs(library_root: Path) -> list[Path]:
 def _artifact_digest(snapshot: Any, filename: str) -> dict[str, Any] | None:
     entry_path = f"cache/{filename}"
     entries = snapshot.manifest.get("artifacts", [])
-    registered = {
-        str(item.get("relative_path")): item
-        for item in entries
-        if isinstance(item, dict)
-    }
+    registered = {str(item.get("relative_path")): item for item in entries if isinstance(item, dict)}
     if entry_path not in registered:
         return None
     path = snapshot.artifact_path(filename)
     payload = _semantic_payload(_read_json(path), filename)
-    return {
-        "sha256": _digest(payload),
-        "payload": payload,
-    }
+    return {"sha256": _digest(payload), "payload": payload}
 
 
 def _capture_strategy(strategy_dir: Path) -> dict[str, Any]:
@@ -194,11 +174,7 @@ def _first_difference(left: Any, right: Any, path: str = "$") -> dict[str, Any] 
         for key in keys:
             child = f"{path}.{key}"
             if key not in left or key not in right:
-                return {
-                    "path": child,
-                    "baseline": left.get(key),
-                    "candidate": right.get(key),
-                }
+                return {"path": child, "baseline": left.get(key), "candidate": right.get(key)}
             difference = _first_difference(left[key], right[key], child)
             if difference is not None:
                 return difference
@@ -225,25 +201,16 @@ def compare(baseline_path: Path, candidate_path: Path) -> dict[str, Any]:
         raise ValueError("digest reports must contain strategies objects")
 
     checks: list[dict[str, Any]] = []
-    for name in sorted(
-        set(baseline_strategies) | set(candidate_strategies),
-        key=str.casefold,
-    ):
+    for name in sorted(set(baseline_strategies) | set(candidate_strategies), key=str.casefold):
         left = baseline_strategies.get(name)
         right = candidate_strategies.get(name)
         left_comparable = (
-            {
-                "artifact_digests": left.get("artifact_digests"),
-                "artifacts": left.get("artifacts"),
-            }
+            {"artifact_digests": left.get("artifact_digests"), "artifacts": left.get("artifacts")}
             if isinstance(left, dict)
             else left
         )
         right_comparable = (
-            {
-                "artifact_digests": right.get("artifact_digests"),
-                "artifacts": right.get("artifacts"),
-            }
+            {"artifact_digests": right.get("artifact_digests"), "artifacts": right.get("artifacts")}
             if isinstance(right, dict)
             else right
         )
@@ -270,10 +237,7 @@ def compare(baseline_path: Path, candidate_path: Path) -> dict[str, Any]:
 
 def _write(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -294,7 +258,12 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "capture":
             payload = capture(args.library_root.resolve())
             _write(args.output, payload)
-            print(json.dumps({"equal": True, "strategy_count": payload["strategy_count"], "output": str(args.output)}, ensure_ascii=False))
+            print(
+                json.dumps(
+                    {"equal": True, "strategy_count": payload["strategy_count"], "output": str(args.output)},
+                    ensure_ascii=False,
+                )
+            )
             return 0
         payload = compare(args.baseline, args.candidate)
         _write(args.output, payload)

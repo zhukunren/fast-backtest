@@ -102,23 +102,14 @@ def normalize_signal_frame(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def normalize_signal_frame_strict(
-    df: pd.DataFrame,
-    *,
-    require_unique: bool = True,
-) -> pd.DataFrame:
+def normalize_signal_frame_strict(df: pd.DataFrame, *, require_unique: bool = True) -> pd.DataFrame:
     out = normalize_signal_frame(df)
     if require_unique and {COL_TRADE_DATE, COL_STOCK_CODE}.issubset(out.columns):
         assert_sorted_unique(out, [COL_TRADE_DATE, COL_STOCK_CODE], name="signal_df trade_date+stock_code")
     return out
 
 
-def normalize_price_frame(
-    df: pd.DataFrame,
-    *,
-    stock_code: str | None = None,
-    source: str = "",
-) -> pd.DataFrame:
+def normalize_price_frame(df: pd.DataFrame, *, stock_code: str | None = None, source: str = "") -> pd.DataFrame:
     """Normalize a price frame (trade_date/stock_code/open/high/low/close/direction)."""
     if df is None or df.empty:
         prefix = f"{stock_code}: " if stock_code else ""
@@ -164,10 +155,7 @@ def normalize_price_frame(
 
 
 def normalize_signal_output(
-    df: pd.DataFrame,
-    *,
-    sort_spec: object,
-    assume_signal_normalized: bool = False,
+    df: pd.DataFrame, *, sort_spec: object, assume_signal_normalized: bool = False
 ) -> pd.DataFrame:
     """Normalize a strategy signal frame and validate required columns."""
     out = df if assume_signal_normalized else normalize_signal_frame(df)

@@ -3,11 +3,7 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from core.dataframe_schema import (
-    normalize_price_frame,
-    normalize_signal_frame,
-    normalize_signal_output,
-)
+from core.dataframe_schema import normalize_price_frame, normalize_signal_frame, normalize_signal_output
 from core.exceptions import DataValidationError
 
 
@@ -64,19 +60,7 @@ def test_normalize_price_frame_normalizes_columns_and_direction() -> None:
         }
     )
 
-    normalized = normalize_price_frame(
-        price_df,
-        stock_code="000001.SZ",
-        source="test",
-    )
+    normalized = normalize_price_frame(price_df, stock_code="000001.SZ", source="test")
 
-    assert normalized.columns.tolist() == [
-        "trade_date",
-        "stock_code",
-        "open",
-        "close",
-        "high",
-        "low",
-        "direction",
-    ]
+    assert normalized.columns.tolist() == ["trade_date", "stock_code", "open", "close", "high", "low", "direction"]
     assert normalized["direction"].tolist() == ["", "buy"]

@@ -1,8 +1,8 @@
 """Shared helpers for classifying price-data read failures."""
+
 from __future__ import annotations
 
 from .exceptions import PriceDataError
-
 
 _EXPECTED_MISSING_DATA_HINTS = (
     "查询结果为空",

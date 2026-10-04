@@ -5,6 +5,7 @@ dependencies and disposable workspaces default outside the repository and use
 the paths in this module instead.  All functions are side-effect free; callers
 create the returned directories only when they actually need them.
 """
+
 from __future__ import annotations
 
 import importlib.metadata
@@ -13,7 +14,6 @@ import re
 import sys
 import tempfile
 from pathlib import Path
-
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_LOG_ROOT = REPOSITORY_ROOT / "output" / "logs"
@@ -40,9 +40,8 @@ def _default_cache_parent() -> Path:
         home = _absolute_environment_path("HOME")
         return home / "Library" / "Caches" if home is not None else Path(tempfile.gettempdir())
     home = _absolute_environment_path("HOME")
-    return (
-        _absolute_environment_path("XDG_CACHE_HOME")
-        or (home / ".cache" if home is not None else Path(tempfile.gettempdir()))
+    return _absolute_environment_path("XDG_CACHE_HOME") or (
+        home / ".cache" if home is not None else Path(tempfile.gettempdir())
     )
 
 
@@ -98,10 +97,7 @@ def model_cache_dir(model_name: str, revision: str) -> Path:
     """Return a revision-pinned directory for one reusable model."""
 
     return (
-        cache_root()
-        / "models"
-        / _slug(model_name, label="model name")
-        / _component(revision, label="model revision")
+        cache_root() / "models" / _slug(model_name, label="model name") / _component(revision, label="model revision")
     )
 
 
@@ -129,10 +125,7 @@ def codex_worker_cache_root() -> Path:
 
     python_tag = str(getattr(sys.implementation, "cache_tag", "python"))
     return (
-        cache_root()
-        / "codex-worker"
-        / _component(python_tag, label="Python cache tag")
-        / f"numba-{_numba_version()}"
+        cache_root() / "codex-worker" / _component(python_tag, label="Python cache tag") / f"numba-{_numba_version()}"
     )
 
 

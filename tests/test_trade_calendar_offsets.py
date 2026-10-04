@@ -14,12 +14,7 @@ if str(ROOT) not in sys.path:
 
 import data.trade_calendar as trade_calendar
 from core.exceptions import DataValidationError
-from data.trade_calendar import (
-    _format_offset_clamp_warning,
-    _parse_date_yyyymmdd_or_iso,
-    compute_trade_date_offset,
-)
-
+from data.trade_calendar import _format_offset_clamp_warning, _parse_date_yyyymmdd_or_iso, compute_trade_date_offset
 
 pytestmark = pytest.mark.unit
 
@@ -46,11 +41,9 @@ def test_compute_trade_date_offset_returns_original_window_when_offset_non_posit
 def test_compute_trade_date_offset_raises_when_offset_exceeds_calendar_without_clamp() -> None:
     trade_days = tuple(pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]))
 
-    with patch(
-        "data.trade_calendar._resolve_calendar_runtime",
-        return_value=("", Path("trade_calendar.csv"), None),
-    ), patch(
-        "data.trade_calendar._cached_trade_days", return_value=trade_days
+    with (
+        patch("data.trade_calendar._resolve_calendar_runtime", return_value=("", Path("trade_calendar.csv"), None)),
+        patch("data.trade_calendar._cached_trade_days", return_value=trade_days),
     ):
         with pytest.raises(DataValidationError, match="offset_days 超出交易日历范围"):
             compute_trade_date_offset("20240103", "20240103", 2, allow_clamp=False, cfg=None)
@@ -59,12 +52,11 @@ def test_compute_trade_date_offset_raises_when_offset_exceeds_calendar_without_c
 def test_compute_trade_date_offset_clamps_and_logs_once_when_enabled() -> None:
     trade_days = tuple(pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]))
     calendar_cache = trade_calendar.create_trade_calendar_cache()
-    with patch(
-        "data.trade_calendar._resolve_calendar_runtime",
-        return_value=("", Path("trade_calendar.csv"), None),
-    ), patch(
-        "data.trade_calendar._cached_trade_days", return_value=trade_days
-    ), patch("builtins.print") as print_mock:
+    with (
+        patch("data.trade_calendar._resolve_calendar_runtime", return_value=("", Path("trade_calendar.csv"), None)),
+        patch("data.trade_calendar._cached_trade_days", return_value=trade_days),
+        patch("builtins.print") as print_mock,
+    ):
         first = compute_trade_date_offset(
             "20240103",
             "20240103",
@@ -90,21 +82,18 @@ def test_compute_trade_date_offset_clamps_and_logs_once_when_enabled() -> None:
     assert second == ("20240102", "20240104")
     print_mock.assert_called_once_with(
         _format_offset_clamp_warning(
-            stock_code="AAA.SZ",
-            start_day=pd.Timestamp("2024-01-02"),
-            end_day=pd.Timestamp("2024-01-04"),
+            stock_code="AAA.SZ", start_day=pd.Timestamp("2024-01-02"), end_day=pd.Timestamp("2024-01-04")
         )
     )
 
 
 def test_compute_trade_date_offset_clamps_without_logging_when_disabled() -> None:
     trade_days = tuple(pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]))
-    with patch(
-        "data.trade_calendar._resolve_calendar_runtime",
-        return_value=("", Path("trade_calendar.csv"), None),
-    ), patch(
-        "data.trade_calendar._cached_trade_days", return_value=trade_days
-    ), patch("builtins.print") as print_mock:
+    with (
+        patch("data.trade_calendar._resolve_calendar_runtime", return_value=("", Path("trade_calendar.csv"), None)),
+        patch("data.trade_calendar._cached_trade_days", return_value=trade_days),
+        patch("builtins.print") as print_mock,
+    ):
         result = compute_trade_date_offset(
             "20240103",
             "20240103",

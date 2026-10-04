@@ -5,20 +5,19 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pandas as pd
+
 from tests_support import temporary_env
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tests_support.panel_native_fixtures import (
-    build_trade_segments_from_frames as build_trade_segments,
-)
 from backtest.pipeline_result import AllocationBuildResult
 from config import get_config
 from core.execution_policy import get_execution_policy
-from strategies.spec import get_strategy_spec
 from strategies.api import BaseStrategy
+from strategies.spec import get_strategy_spec
+from tests_support.panel_native_fixtures import build_trade_segments_from_frames as build_trade_segments
 
 
 class SlotAssignmentStrategy(BaseStrategy):
@@ -30,6 +29,7 @@ class SlotAssignmentStrategy(BaseStrategy):
         "use_board_timing": False,
         "require_board_member": False,
     }
+
 
 @contextmanager
 def _with_env(slot_assignment_mode: str):

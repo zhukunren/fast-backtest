@@ -5,11 +5,10 @@ import os
 import pytest
 
 from core.exceptions import StrategyError
-from strategies.spec import get_strategy_spec
 from strategies.api import load_strategy, load_strategy_descriptor
 from strategies.plan_lowering import lower_strategy_plan
 from strategies.protocol import PlanOutputBoundaries
-
+from strategies.spec import get_strategy_spec
 
 pytestmark = pytest.mark.unit
 
@@ -40,10 +39,7 @@ def test_strategy_reload_refreshes_and_records_runtime_parameters() -> None:
 
 
 def test_descriptor_builds_shared_plan_and_records_loading_boundary() -> None:
-    descriptor = load_strategy_descriptor(
-        "strategies.templates.native_feature_graph_template",
-        reload_module=True,
-    )
+    descriptor = load_strategy_descriptor("strategies.templates.native_feature_graph_template", reload_module=True)
     shared = descriptor.plan.shared_plan
     assert shared is not None
     assert shared.schema_version == "shared-strategy-plan-v1"
@@ -61,16 +57,8 @@ def test_output_boundaries_reject_mixed_stage_ownership_and_keep_named_modes() -
     class _Strategy:
         STRATEGY_META = {}
 
-    single = lower_strategy_plan(
-        module_path="tests.single",
-        strategy=_Strategy(),
-        execution_mode="single",
-    )
-    fixed = lower_strategy_plan(
-        module_path="tests.fixed",
-        strategy=_Strategy(),
-        execution_mode="fixed_rebalance",
-    )
+    single = lower_strategy_plan(module_path="tests.single", strategy=_Strategy(), execution_mode="single")
+    fixed = lower_strategy_plan(module_path="tests.fixed", strategy=_Strategy(), execution_mode="fixed_rebalance")
     assert single.execution_mode == "single"
     assert single.output_boundaries["raw_signal"] == ("single_signal",)
     assert fixed.execution_mode == "fixed_rebalance"
@@ -78,27 +66,15 @@ def test_output_boundaries_reject_mixed_stage_ownership_and_keep_named_modes() -
 
 
 def test_single_and_fixed_owners_expose_mode_contracts_in_shared_plan() -> None:
-    single = load_strategy_descriptor(
-        "strategy_library.custom.hs300_rsi_index_single",
-        reload_module=True,
-    )
+    single = load_strategy_descriptor("strategy_library.custom.hs300_rsi_index_single", reload_module=True)
     single_shared = single.plan.shared_plan
     assert single_shared is not None
     assert single_shared.mode_contract["kind"] == "single_signal"
-    assert single_shared.mode_contract["input_fields"][:2] == [
-        "trade_date",
-        "stock_code",
-    ]
-    assert single_shared.output_boundaries["raw_signal"] == (
-        "buy_signal_raw",
-        "sell_signal_raw",
-    )
+    assert single_shared.mode_contract["input_fields"][:2] == ["trade_date", "stock_code"]
+    assert single_shared.output_boundaries["raw_signal"] == ("buy_signal_raw", "sell_signal_raw")
     assert len(single_shared.mode_contract["source_hash"]) == 64
 
-    fixed = load_strategy_descriptor(
-        "strategy_library.custom.global_etf_monthly_rebalance",
-        reload_module=True,
-    )
+    fixed = load_strategy_descriptor("strategy_library.custom.global_etf_monthly_rebalance", reload_module=True)
     fixed_shared = fixed.plan.shared_plan
     assert fixed_shared is not None
     assert fixed_shared.mode_contract["kind"] == "fixed_rebalance"

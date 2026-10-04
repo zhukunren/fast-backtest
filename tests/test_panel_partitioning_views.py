@@ -1,4 +1,5 @@
 """Tests for stock-range panel partitioning and positional merging."""
+
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -15,14 +16,8 @@ from backtest.engine_batch_parallel_support import (
 from backtest.panel_native import PanelView, PricePanel
 from core.exceptions import ConfigurationError, DataValidationError
 from core.panel_contracts import FeatureBatch
-from core.panel_storage import (
-    PanelIndex,
-    _prepare_mapped_index_arrays,
-    _readonly,
-    _readonly_int,
-)
+from core.panel_storage import PanelIndex, _prepare_mapped_index_arrays, _readonly, _readonly_int
 from strategies.base import BaseStrategy
-
 
 pytestmark = pytest.mark.unit
 
@@ -46,10 +41,7 @@ def _make_test_panel(n_stocks: int, n_dates: int) -> pd.DataFrame:
 
 def _make_mock_cfg(threshold=100_000, max_partitions=32):
     return SimpleNamespace(
-        performance=SimpleNamespace(
-            parallel_partition_threshold=threshold,
-            parallel_partition_max=max_partitions,
-        )
+        performance=SimpleNamespace(parallel_partition_threshold=threshold, parallel_partition_max=max_partitions)
     )
 
 
@@ -57,60 +49,38 @@ def _make_descriptor(*, strategy=None, cross_section_transforms=()):
     return SimpleNamespace(
         strategy=BaseStrategy() if strategy is None else strategy,
         plan=SimpleNamespace(parallel_feature_safe=True),
-        advanced=SimpleNamespace(
-            cross_section_transforms=cross_section_transforms,
-        ),
+        advanced=SimpleNamespace(cross_section_transforms=cross_section_transforms),
     )
 
 
 def test_resolve_partition_count_clamps_to_available_stocks():
-    count = _resolve_partition_count(
-        kernel_threads=10,
-        unique_dates=5,
-        cfg=_make_mock_cfg(),
-    )
+    count = _resolve_partition_count(kernel_threads=10, unique_dates=5, cfg=_make_mock_cfg())
 
     assert count == 5
 
 
 @pytest.mark.parametrize("stock_count", [0, 1])
 def test_resolve_partition_count_avoids_empty_or_singleton_partitions(stock_count):
-    count = _resolve_partition_count(
-        kernel_threads=4,
-        unique_dates=stock_count,
-        cfg=_make_mock_cfg(),
-    )
+    count = _resolve_partition_count(kernel_threads=4, unique_dates=stock_count, cfg=_make_mock_cfg())
 
     assert count == 1
 
 
 def test_resolve_partition_count_clamps_to_configured_maximum():
-    count = _resolve_partition_count(
-        kernel_threads=100,
-        unique_dates=200,
-        cfg=_make_mock_cfg(),
-    )
+    count = _resolve_partition_count(kernel_threads=100, unique_dates=200, cfg=_make_mock_cfg())
 
     assert count == 32
 
 
 def test_resolve_partition_count_rejects_invalid_maximum():
     with pytest.raises(ConfigurationError, match="parallel_partition_max"):
-        _resolve_partition_count(
-            kernel_threads=4,
-            unique_dates=10,
-            cfg=_make_mock_cfg(max_partitions=1),
-        )
+        _resolve_partition_count(kernel_threads=4, unique_dates=10, cfg=_make_mock_cfg(max_partitions=1))
 
 
 def test_resolve_partition_count_resolves_all_cores():
     import os
 
-    count = _resolve_partition_count(
-        kernel_threads=-1,
-        unique_dates=100,
-        cfg=_make_mock_cfg(),
-    )
+    count = _resolve_partition_count(kernel_threads=-1, unique_dates=100, cfg=_make_mock_cfg())
 
     assert count == min(os.cpu_count() or 1, 32)
 
@@ -186,10 +156,7 @@ def test_stock_range_feature_tasks_receive_panel_views_without_dataframes():
 
 def test_merge_feature_results_rejects_noncontiguous_row_space():
     panel = PricePanel.from_frame(_make_test_panel(n_stocks=2, n_dates=3))
-    results = [
-        (0, 3, {"score": np.ones(3)}),
-        (4, 6, {"score": np.ones(2)}),
-    ]
+    results = [(0, 3, {"score": np.ones(3)}), (4, 6, {"score": np.ones(2)})]
 
     with pytest.raises(DataValidationError, match="contiguous row space"):
         _merge_stock_feature_partition_results(panel, results)
@@ -209,11 +176,7 @@ def test_merge_feature_results_rejects_dtype_drift_between_partitions():
 def test_panel_view_subset_preserves_parent_positions_and_date_rows():
     panel = PricePanel.from_frame(_make_test_panel(n_stocks=2, n_dates=3))
     store = SimpleNamespace(column=lambda name: panel.columns[name], names=())
-    view = PanelView(
-        panel,
-        store,
-        np.asarray([0, 1, 3, 4], dtype=np.int64),
-    )
+    view = PanelView(panel, store, np.asarray([0, 1, 3, 4], dtype=np.int64))
 
     assert view.row_count == 4
     assert view.row_positions.tolist() == [0, 1, 3, 4]
@@ -238,18 +201,15 @@ def test_panel_storage_index_and_readonly_contract_edges():
         PanelIndex.build(np.asarray([""], dtype=str), np.asarray(["2024-01-01"], dtype="datetime64[ns]"))
     with pytest.raises(DataValidationError, match="duplicate"):
         PanelIndex.build(
-            np.asarray(["AAA.SZ", "AAA.SZ"]),
-            np.asarray(["2024-01-01", "2024-01-01"], dtype="datetime64[ns]"),
+            np.asarray(["AAA.SZ", "AAA.SZ"]), np.asarray(["2024-01-01", "2024-01-01"], dtype="datetime64[ns]")
         )
     with pytest.raises(DataValidationError, match="strictly increasing"):
         PanelIndex.build(
-            np.asarray(["AAA.SZ", "AAA.SZ"]),
-            np.asarray(["2024-01-02", "2024-01-01"], dtype="datetime64[ns]"),
+            np.asarray(["AAA.SZ", "AAA.SZ"]), np.asarray(["2024-01-02", "2024-01-01"], dtype="datetime64[ns]")
         )
     with pytest.raises(DataValidationError, match="normalized stock-major"):
         PanelIndex.build(
-            np.asarray(["BBB.SZ", "AAA.SZ"]),
-            np.asarray(["2024-01-01", "2024-01-01"], dtype="datetime64[ns]"),
+            np.asarray(["BBB.SZ", "AAA.SZ"]), np.asarray(["2024-01-01", "2024-01-01"], dtype="datetime64[ns]")
         )
 
     array = np.arange(3, dtype=np.int64)

@@ -28,8 +28,12 @@ const compareDateRangeLabel = computed(() => {
   const dates = props.curves?.dates ?? []
   return dates.length ? `${dates[0]}至${dates[dates.length - 1]}` : '暂无日期'
 })
-const netChartAriaLabel = computed(() => `净值对比。${compareDateRangeLabel.value}，对比${props.curves?.netSeries.length ?? 0}个策略。`)
-const excessChartAriaLabel = computed(() => `超额对比。${compareDateRangeLabel.value}，对比${props.curves?.excessSeries.length ?? 0}个策略。`)
+const netChartAriaLabel = computed(
+  () => `净值对比。${compareDateRangeLabel.value}，对比${props.curves?.netSeries.length ?? 0}个策略。`,
+)
+const excessChartAriaLabel = computed(
+  () => `超额对比。${compareDateRangeLabel.value}，对比${props.curves?.excessSeries.length ?? 0}个策略。`,
+)
 
 let netChart: ECharts | null = null
 let excessChart: ECharts | null = null
@@ -64,7 +68,11 @@ function disposeCharts() {
   excessChart = null
 }
 
-function buildOption(dates: string[], series: CompareSeries[], zoomIds: { inside: string; slider: string }): EChartsOption {
+function buildOption(
+  dates: string[],
+  series: CompareSeries[],
+  zoomIds: { inside: string; slider: string },
+): EChartsOption {
   return {
     animation: false,
     aria: { enabled: true, decal: { show: false } },
@@ -114,7 +122,7 @@ function buildOption(dates: string[], series: CompareSeries[], zoomIds: { inside
         textStyle: { color: '#718599' },
       },
     ],
-    series: series.map(item => ({
+    series: series.map((item) => ({
       name: item.name,
       type: 'line',
       data: item.data,
@@ -137,15 +145,21 @@ function renderCharts() {
   netChart = netInstance
   excessChart = excessInstance
 
-  netInstance.setOption(buildOption(props.curves.dates, props.curves.netSeries, {
-    inside: 'compare-net-inside',
-    slider: 'compare-net-slider',
-  }), true)
+  netInstance.setOption(
+    buildOption(props.curves.dates, props.curves.netSeries, {
+      inside: 'compare-net-inside',
+      slider: 'compare-net-slider',
+    }),
+    true,
+  )
 
-  excessInstance.setOption(buildOption(props.curves.dates, props.curves.excessSeries, {
-    inside: 'compare-excess-inside',
-    slider: 'compare-excess-slider',
-  }), true)
+  excessInstance.setOption(
+    buildOption(props.curves.dates, props.curves.excessSeries, {
+      inside: 'compare-excess-inside',
+      slider: 'compare-excess-slider',
+    }),
+    true,
+  )
 
   applyRange(rangeValue.value)
 }
@@ -181,9 +195,20 @@ function applyRange(value: 'all' | 10 | 60) {
       </div>
       <div class="detail-toolbar">
         <div class="range-chip-group">
-          <button class="toolbar-btn" type="button" :class="{ active: rangeValue === 10 }" @click="applyRange(10)">近10日</button>
-          <button class="toolbar-btn" type="button" :class="{ active: rangeValue === 60 }" @click="applyRange(60)">近60日</button>
-          <button class="toolbar-btn" type="button" :class="{ active: rangeValue === 'all' }" @click="applyRange('all')">全区间</button>
+          <button class="toolbar-btn" type="button" :class="{ active: rangeValue === 10 }" @click="applyRange(10)">
+            近10日
+          </button>
+          <button class="toolbar-btn" type="button" :class="{ active: rangeValue === 60 }" @click="applyRange(60)">
+            近60日
+          </button>
+          <button
+            class="toolbar-btn"
+            type="button"
+            :class="{ active: rangeValue === 'all' }"
+            @click="applyRange('all')"
+          >
+            全区间
+          </button>
         </div>
       </div>
     </header>

@@ -1,9 +1,10 @@
 """Lightweight data quality checks for price DataFrames."""
+
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from datetime import datetime
-import json
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -11,7 +12,6 @@ import pandas as pd
 
 from core.constants import COL_STOCK_CODE, COL_TRADE_DATE
 from core.panel_identity import PANEL_MANIFEST_SCHEMA_VERSION
-
 
 DATA_QUALITY_REPORT_SCHEMA_VERSION = 1
 PRICE_REQUIRED_COLUMNS = (COL_TRADE_DATE, COL_STOCK_CODE, "open", "high", "low", "close")
@@ -108,11 +108,7 @@ def _add_issue(
 
 
 def check_price_frame_quality(
-    df: pd.DataFrame,
-    *,
-    source: str = "",
-    stock_code: str | None = None,
-    max_abs_daily_return: float = 0.5,
+    df: pd.DataFrame, *, source: str = "", stock_code: str | None = None, max_abs_daily_return: float = 0.5
 ) -> DataQualityReport:
     issues: list[DataQualityIssue] = []
     report = DataQualityReport(
@@ -197,9 +193,8 @@ def check_price_frame_quality(
             )
         work[col] = numeric
 
-    ohlc_bad = (
-        (work["high"] < work[["open", "close", "low"]].max(axis=1))
-        | (work["low"] > work[["open", "close", "high"]].min(axis=1))
+    ohlc_bad = (work["high"] < work[["open", "close", "low"]].max(axis=1)) | (
+        work["low"] > work[["open", "close", "high"]].min(axis=1)
     )
     if ohlc_bad.any():
         _add_issue(
@@ -249,11 +244,7 @@ def _parse_date_series(values: pd.Series) -> pd.Series:
 
 
 def check_point_in_time_frame(
-    df: pd.DataFrame,
-    *,
-    source: str = "",
-    trade_date_col: str = COL_TRADE_DATE,
-    available_at_col: str = "available_at",
+    df: pd.DataFrame, *, source: str = "", trade_date_col: str = COL_TRADE_DATE, available_at_col: str = "available_at"
 ) -> DataQualityReport:
     issues: list[DataQualityIssue] = []
     report = DataQualityReport(
@@ -462,10 +453,7 @@ def read_panel_manifest(path: Path | str) -> dict[str, Any]:
 def write_data_quality_report(path: Path | str, report: DataQualityReport) -> Path:
     out_path = Path(path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(
-        json.dumps(report.to_dict(), ensure_ascii=True, indent=2, sort_keys=True),
-        encoding="utf-8",
-    )
+    out_path.write_text(json.dumps(report.to_dict(), ensure_ascii=True, indent=2, sort_keys=True), encoding="utf-8")
     return out_path
 
 

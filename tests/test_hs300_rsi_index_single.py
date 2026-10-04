@@ -7,11 +7,7 @@ from strategy_library.custom.hs300_rsi_index_single import Strategy
 
 
 def _original_rsi_strategy(
-    df: pd.DataFrame,
-    period: int = 14,
-    oversold: int = 30,
-    overbought: int = 70,
-    ma_long: int = 60,
+    df: pd.DataFrame, period: int = 14, oversold: int = 30, overbought: int = 70, ma_long: int = 60
 ) -> pd.DataFrame:
     data = df.copy()
 
@@ -26,13 +22,13 @@ def _original_rsi_strategy(
     data["bear_div"] = 0
 
     for i in range(30, len(data) - 10):
-        recent_low = data["low"].iloc[i - 20:i].min()
-        recent_rsi_low = data["rsi"].iloc[i - 20:i].min()
+        recent_low = data["low"].iloc[i - 20 : i].min()
+        recent_rsi_low = data["rsi"].iloc[i - 20 : i].min()
         if data["low"].iloc[i] < recent_low and data["rsi"].iloc[i] > recent_rsi_low:
             data.loc[data.index[i], "bull_div"] = 1
 
-        recent_high = data["high"].iloc[i - 20:i].max()
-        recent_rsi_high = data["rsi"].iloc[i - 20:i].max()
+        recent_high = data["high"].iloc[i - 20 : i].max()
+        recent_rsi_high = data["rsi"].iloc[i - 20 : i].max()
         if data["high"].iloc[i] > recent_high and data["rsi"].iloc[i] < recent_rsi_high:
             data.loc[data.index[i], "bear_div"] = 1
 
@@ -91,9 +87,7 @@ def test_hs300_rsi_index_single_matches_original_script_logic() -> None:
 
     for col in ("rsi", "ma60"):
         np.testing.assert_allclose(
-            actual[col].to_numpy(dtype="float64"),
-            expected[col].to_numpy(dtype="float64"),
-            equal_nan=True,
+            actual[col].to_numpy(dtype="float64"), expected[col].to_numpy(dtype="float64"), equal_nan=True
         )
     for col in ("bull_div", "bear_div", "signal", "position"):
         assert actual[col].tolist() == expected[col].tolist()

@@ -1,14 +1,17 @@
 <script setup lang="ts">
-withDefaults(defineProps<{
-  title: string
-  description?: string
-  context?: string
-  index?: string
-}>(), {
-  description: '',
-  context: '',
-  index: '',
-})
+withDefaults(
+  defineProps<{
+    title: string
+    description?: string
+    context?: string
+    index?: string
+  }>(),
+  {
+    description: '',
+    context: '',
+    index: '',
+  },
+)
 </script>
 
 <template>

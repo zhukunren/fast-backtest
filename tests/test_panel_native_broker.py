@@ -7,11 +7,7 @@ import pandas as pd
 
 from backtest.broker.plan import build_trade_plan
 from backtest.broker.runner import run_broker_portfolio
-from tests_support.broker_fixtures import (
-    make_broker_cfg,
-    make_broker_spec,
-    make_execution_policy,
-)
+from tests_support.broker_fixtures import make_broker_cfg, make_broker_spec, make_execution_policy
 from tests_support.panel_native_fixtures import make_panel_selection
 
 
@@ -41,9 +37,7 @@ def _plan_cfg() -> SimpleNamespace:
 
 def test_panel_native_trade_plan_preserves_execution_timing() -> None:
     frame = _price_frame("AAA.SZ", ["buy", "sell", "", ""])
-    signal_df = pd.DataFrame(
-        {"trade_date": [pd.Timestamp("2024-01-02")], "stock_code": ["AAA.SZ"], "score": [1.0]}
-    )
+    signal_df = pd.DataFrame({"trade_date": [pd.Timestamp("2024-01-02")], "stock_code": ["AAA.SZ"], "score": [1.0]})
     panel, selection = make_panel_selection({"AAA.SZ": frame}, signal_df)
 
     next_open = build_trade_plan(
@@ -60,10 +54,7 @@ def test_panel_native_trade_plan_preserves_execution_timing() -> None:
     assert next_open[0].exit_price_type == "close"
 
     signal_close_policy = SimpleNamespace(
-        buy_timing="signal_close",
-        sell_timing="signal_close",
-        shift_t1_sell=False,
-        allow_intraday=False,
+        buy_timing="signal_close", sell_timing="signal_close", shift_t1_sell=False, allow_intraday=False
     )
     same_day_entry = build_trade_plan(
         selection,
@@ -109,27 +100,15 @@ def test_panel_native_broker_uses_candidate_rank_without_frame_projection(tmp_pa
     aaa = _price_frame("AAA.SZ", ["buy", "", "", ""])
     aaa.loc[1, ["open", "high", "low", "close", "volume"]] = [10.0, 10.0, 10.0, 10.0, 0.0]
     bbb = _price_frame("BBB.SZ", ["buy", "", "", ""])
-    primary = pd.DataFrame(
-        {"trade_date": [pd.Timestamp("2024-01-02")], "stock_code": ["AAA.SZ"], "score": [2.0]}
-    )
-    candidates = pd.DataFrame(
-        {"trade_date": [pd.Timestamp("2024-01-02")], "stock_code": ["BBB.SZ"], "score": [1.0]}
-    )
-    panel, selection = make_panel_selection(
-        {"AAA.SZ": aaa, "BBB.SZ": bbb},
-        primary,
-        candidate_df=candidates,
-    )
+    primary = pd.DataFrame({"trade_date": [pd.Timestamp("2024-01-02")], "stock_code": ["AAA.SZ"], "score": [2.0]})
+    candidates = pd.DataFrame({"trade_date": [pd.Timestamp("2024-01-02")], "stock_code": ["BBB.SZ"], "score": [1.0]})
+    panel, selection = make_panel_selection({"AAA.SZ": aaa, "BBB.SZ": bbb}, primary, candidate_df=candidates)
     result = run_broker_portfolio(
-        selection,
-        panel.quote_store(),
-        aaa["trade_date"].tolist(),
-        cfg=cfg,
-        spec=spec,
-        execution_policy=policy,
+        selection, panel.quote_store(), aaa["trade_date"].tolist(), cfg=cfg, spec=spec, execution_policy=policy
     )
-    buys = result.fills_df.loc[
-        result.fills_df["side"].astype(str).str.lower().eq("buy"),
-        "stock_code",
-    ].astype(str).tolist()
+    buys = (
+        result.fills_df.loc[result.fills_df["side"].astype(str).str.lower().eq("buy"), "stock_code"]
+        .astype(str)
+        .tolist()
+    )
     assert buys == ["BBB.SZ"]

@@ -4,16 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from backtest.costs import (
-    calculate_execution_cost,
-    max_affordable_execution,
-)
-from backtest.ledger_contracts import (
-    DailySnapshot,
-    FillEvent,
-    OrderIntent,
-    validate_ledger_invariants,
-)
+from backtest.costs import calculate_execution_cost, max_affordable_execution
+from backtest.ledger_contracts import DailySnapshot, FillEvent, OrderIntent, validate_ledger_invariants
 
 
 def _cost_config(**overrides: object) -> SimpleNamespace:
@@ -31,12 +23,7 @@ def _cost_config(**overrides: object) -> SimpleNamespace:
 
 
 def test_canonical_cost_model_applies_adverse_tick_rounding_once() -> None:
-    buy = calculate_execution_cost(
-        10.001,
-        side="buy",
-        qty=100,
-        cfg=_cost_config(),
-    )
+    buy = calculate_execution_cost(10.001, side="buy", qty=100, cfg=_cost_config())
     assert buy is not None
     assert buy.execution_price == 10.01
     assert buy.notional == pytest.approx(1001.0)
@@ -47,12 +34,7 @@ def test_canonical_cost_model_applies_adverse_tick_rounding_once() -> None:
     assert buy.economic_total == pytest.approx(5.9)
     assert buy.cash_delta == pytest.approx(-1006.0)
 
-    sell = calculate_execution_cost(
-        10.009,
-        side="sell",
-        qty=100,
-        cfg=_cost_config(),
-    )
+    sell = calculate_execution_cost(10.009, side="sell", qty=100, cfg=_cost_config())
     assert sell is not None
     assert sell.execution_price == 10.0
     assert sell.notional == pytest.approx(1000.0)
@@ -63,12 +45,7 @@ def test_canonical_cost_model_applies_adverse_tick_rounding_once() -> None:
 
 
 def test_canonical_cost_model_handles_disabled_costs_and_invalid_prices() -> None:
-    disabled = calculate_execution_cost(
-        10.001,
-        side="buy",
-        qty=100,
-        cfg=_cost_config(enable=False),
-    )
+    disabled = calculate_execution_cost(10.001, side="buy", qty=100, cfg=_cost_config(enable=False))
     assert disabled is not None
     assert disabled.execution_price == pytest.approx(10.001)
     assert disabled.notional == pytest.approx(1000.1)
@@ -132,11 +109,7 @@ def test_typed_ledger_contracts_preserve_order_fill_and_daily_accounting() -> No
         requested_qty=100,
     )
     snapshot = DailySnapshot(
-        trade_date="2024-01-02",
-        cash=400.0,
-        position_value=600.0,
-        equity=1_000.0,
-        utilization_rate=0.6,
+        trade_date="2024-01-02", cash=400.0, position_value=600.0, equity=1_000.0, utilization_rate=0.6
     )
 
     assert order.to_record()["remaining_qty"] == 40
@@ -162,9 +135,4 @@ def test_typed_ledger_contract_rejects_orphan_fill_and_bad_snapshot() -> None:
         validate_ledger_invariants([], [orphan])
 
     with pytest.raises(ValueError):
-        DailySnapshot(
-            trade_date="2024-01-02",
-            cash=100.0,
-            position_value=20.0,
-            equity=100.0,
-        )
+        DailySnapshot(trade_date="2024-01-02", cash=100.0, position_value=20.0, equity=100.0)

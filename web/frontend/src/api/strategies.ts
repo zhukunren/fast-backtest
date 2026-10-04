@@ -65,7 +65,10 @@ export function fetchLibraryReview(name: string): Promise<LibraryReviewResponse>
 }
 
 export function fetchEnhancedCompare(names: string[], signal?: AbortSignal): Promise<EnhancedCompareResponse> {
-  return getJson<EnhancedCompareResponse>(`/api/strategies/compare/enhanced?names=${encodeURIComponent(names.join(','))}`, signal)
+  return getJson<EnhancedCompareResponse>(
+    `/api/strategies/compare/enhanced?names=${encodeURIComponent(names.join(','))}`,
+    signal,
+  )
 }
 
 export function fetchLibraryReport(name: string): Promise<LibraryReportResponse> {

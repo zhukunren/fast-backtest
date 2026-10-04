@@ -1,4 +1,5 @@
 """Concise builders for schema-v2 run-result tests."""
+
 from __future__ import annotations
 
 from dataclasses import fields
@@ -58,15 +59,9 @@ def ledger_execution(
         equity_curve=equity_curve,
         orders_df=orders_df if isinstance(orders_df, pd.DataFrame) else pd.DataFrame(),
         fills_df=fills_df if isinstance(fills_df, pd.DataFrame) else pd.DataFrame(),
-        risk_orders_df=(
-            risk_orders_df if isinstance(risk_orders_df, pd.DataFrame) else pd.DataFrame()
-        ),
-        risk_fills_df=(
-            risk_fills_df if isinstance(risk_fills_df, pd.DataFrame) else pd.DataFrame()
-        ),
-        rejections_df=(
-            rejections_df if isinstance(rejections_df, pd.DataFrame) else pd.DataFrame()
-        ),
+        risk_orders_df=(risk_orders_df if isinstance(risk_orders_df, pd.DataFrame) else pd.DataFrame()),
+        risk_fills_df=(risk_fills_df if isinstance(risk_fills_df, pd.DataFrame) else pd.DataFrame()),
+        rejections_df=(rejections_df if isinstance(rejections_df, pd.DataFrame) else pd.DataFrame()),
         daily_state_df=daily_state_df,
         **kwargs,
     )
@@ -110,11 +105,7 @@ def curve_result(
 
 
 def target_weight_execution(
-    *,
-    targets_df: pd.DataFrame,
-    intents_df: pd.DataFrame,
-    positions_df: pd.DataFrame,
-    **kwargs,
+    *, targets_df: pd.DataFrame, intents_df: pd.DataFrame, positions_df: pd.DataFrame, **kwargs
 ) -> TargetWeightExecutionArtifacts:
     ledger = ledger_execution(**kwargs)
     return TargetWeightExecutionArtifacts(
@@ -146,10 +137,7 @@ def assess_result(
             signal_stock_count=signal_stock_count,
         ),
         payload=AssessPayload(
-            engine_id=engine_id,
-            summary_df=summary_df,
-            decision_artifacts=artifacts,
-            execution=execution,
+            engine_id=engine_id, summary_df=summary_df, decision_artifacts=artifacts, execution=execution
         ),
         diagnostics=RunDiagnostics(values={}),
         timings_sec={},

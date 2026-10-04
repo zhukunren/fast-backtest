@@ -1,16 +1,16 @@
 """Structured JSONL run events for local observability."""
+
 from __future__ import annotations
 
+import json
+import os
+import time
 from collections import Counter, deque
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
-import json
-import os
 from pathlib import Path
-import time
 from typing import Any, Iterable, Iterator
-
 
 RUN_EVENT_SCHEMA_VERSION = 1
 
@@ -111,10 +111,7 @@ def summarize_run_events(entries: Iterable[dict[str, Any]]) -> dict[str, Any]:
         event = str(row.get("event") or "")
         if event == "stage_end":
             duration = _coerce_float(row.get("duration_ms"))
-            stage_row = {
-                "stage": str(row.get("stage") or ""),
-                "duration_ms": duration,
-            }
+            stage_row = {"stage": str(row.get("stage") or ""), "duration_ms": duration}
             stages.append(stage_row)
             if duration is not None:
                 total_stage_duration_ms += duration
@@ -141,11 +138,7 @@ def summarize_run_events(entries: Iterable[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def build_run_event_snapshot(
-    event_logger: object | None,
-    *,
-    lines: int = 200,
-) -> dict[str, Any] | None:
+def build_run_event_snapshot(event_logger: object | None, *, lines: int = 200) -> dict[str, Any] | None:
     """Return a tail summary for a JSONL event logger, or None when unavailable."""
     if event_logger is None:
         return None
@@ -220,10 +213,7 @@ class JsonlRunEventLogger:
             raise
         else:
             self.emit(
-                "stage_end",
-                stage=stage,
-                duration_ms=round((time.perf_counter() - started) * 1000.0, 6),
-                **fields,
+                "stage_end", stage=stage, duration_ms=round((time.perf_counter() - started) * 1000.0, 6), **fields
             )
 
 

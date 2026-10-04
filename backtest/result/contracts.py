@@ -1,4 +1,5 @@
 """Discriminated, schema-v2 result contracts for V1 backtests."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -6,11 +7,7 @@ from typing import Mapping, TypeAlias
 
 import pandas as pd
 
-from backtest.decisions import (
-    SignalDecisionArtifacts,
-    TargetWeightDecisionArtifacts,
-    TargetWeightProgramArtifacts,
-)
+from backtest.decisions import SignalDecisionArtifacts, TargetWeightDecisionArtifacts, TargetWeightProgramArtifacts
 
 RUN_RESULT_SCHEMA_VERSION = 2
 
@@ -92,7 +89,9 @@ class RebalanceExecutionArtifacts:
 
 
 ExecutionArtifacts: TypeAlias = (
-    VectorizedExecutionArtifacts | LedgerExecutionArtifacts | RebalanceExecutionArtifacts
+    VectorizedExecutionArtifacts
+    | LedgerExecutionArtifacts
+    | RebalanceExecutionArtifacts
     | TargetWeightExecutionArtifacts
 )
 DecisionArtifacts: TypeAlias = (
@@ -183,9 +182,7 @@ def compute_max_drawdown(series: pd.Series) -> float:
 
 
 def compute_curve_metrics(
-    equity_curve: pd.DataFrame | None,
-    *,
-    trade_segments_summary_df: pd.DataFrame | None = None,
+    equity_curve: pd.DataFrame | None, *, trade_segments_summary_df: pd.DataFrame | None = None
 ) -> CurveMetrics | None:
     if equity_curve is None or equity_curve.empty or "sum_net_value" not in equity_curve.columns:
         return None
@@ -194,36 +191,25 @@ def compute_curve_metrics(
         final_net_value=float(series.iloc[-1]),
         max_drawdown=compute_max_drawdown(series),
         actual_segment_trade_count=int(_sum_metric(trade_segments_summary_df, "实际交易段交易笔数")),
-        actual_segment_avg_trade_return=_sum_metric(
-            trade_segments_summary_df,
-            "实际交易段平均每笔收益率",
-        ),
+        actual_segment_avg_trade_return=_sum_metric(trade_segments_summary_df, "实际交易段平均每笔收益率"),
         actual_segment_win_rate=_sum_metric(trade_segments_summary_df, "实际交易段胜率"),
     )
 
 
 def _nonfilled_orders(orders_df: pd.DataFrame | None) -> pd.DataFrame:
-    if (
-        not isinstance(orders_df, pd.DataFrame)
-        or orders_df.empty
-        or "status" not in orders_df.columns
-    ):
+    if not isinstance(orders_df, pd.DataFrame) or orders_df.empty or "status" not in orders_df.columns:
         return pd.DataFrame()
     status = orders_df["status"].astype(str).str.strip().str.casefold()
     return orders_df.loc[status.ne("filled")].copy()
 
 
-def merge_ledger_rejections(
-    orders_df: pd.DataFrame | None,
-    shadow_rejections_df: pd.DataFrame | None,
-) -> pd.DataFrame:
+def merge_ledger_rejections(orders_df: pd.DataFrame | None, shadow_rejections_df: pd.DataFrame | None) -> pd.DataFrame:
     """Combine source-order and shadow-ledger rejections deterministically."""
 
     ordinary = _nonfilled_orders(orders_df)
     shadow = (
         shadow_rejections_df.copy()
-        if isinstance(shadow_rejections_df, pd.DataFrame)
-        and not shadow_rejections_df.empty
+        if isinstance(shadow_rejections_df, pd.DataFrame) and not shadow_rejections_df.empty
         else pd.DataFrame()
     )
     if not shadow.empty and "status" in shadow.columns:
@@ -234,42 +220,23 @@ def merge_ledger_rejections(
         return pd.DataFrame()
 
     merged = pd.concat(frames, ignore_index=True, sort=False)
-    dedupe_columns = [
-        column for column in _REJECTION_DEDUPE_COLUMNS if column in merged.columns
-    ]
+    dedupe_columns = [column for column in _REJECTION_DEDUPE_COLUMNS if column in merged.columns]
     if dedupe_columns:
         merged = merged.drop_duplicates(subset=dedupe_columns, keep="first")
     else:
         merged = merged.drop_duplicates(keep="first")
 
-    merged["_rejection_seq"] = pd.Series(
-        range(len(merged)),
-        index=merged.index,
-        dtype="int64",
-    )
+    merged["_rejection_seq"] = pd.Series(range(len(merged)), index=merged.index, dtype="int64")
     sort_columns = ["_rejection_seq"]
     if "trade_date" in merged.columns:
-        merged["trade_date"] = pd.to_datetime(
-            merged["trade_date"], errors="coerce"
-        ).dt.normalize()
+        merged["trade_date"] = pd.to_datetime(merged["trade_date"], errors="coerce").dt.normalize()
         sort_columns.insert(0, "trade_date")
     if "order_id" in merged.columns:
-        order_number = merged["order_id"].astype(str).str.extract(
-            r"(\d+)$", expand=False
-        )
-        merged["_rejection_order_number"] = pd.to_numeric(
-            order_number, errors="coerce"
-        )
+        order_number = merged["order_id"].astype(str).str.extract(r"(\d+)$", expand=False)
+        merged["_rejection_order_number"] = pd.to_numeric(order_number, errors="coerce")
         sort_columns.insert(-1, "_rejection_order_number")
-    merged = merged.sort_values(
-        sort_columns,
-        kind="mergesort",
-        na_position="last",
-    )
-    return merged.drop(
-        columns=["_rejection_seq", "_rejection_order_number"],
-        errors="ignore",
-    ).reset_index(drop=True)
+    merged = merged.sort_values(sort_columns, kind="mergesort", na_position="last")
+    return merged.drop(columns=["_rejection_seq", "_rejection_order_number"], errors="ignore").reset_index(drop=True)
 
 
 __all__ = [

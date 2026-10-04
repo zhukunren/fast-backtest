@@ -1,14 +1,16 @@
 """Execute portfolio-level risk adjustments on the effective ledger."""
+
 from __future__ import annotations
 
-from dataclasses import dataclass
 import math
+from dataclasses import dataclass
 from typing import Any
 
 import pandas as pd
 
 from core.constants import COL_TRADE_DATE
 from core.exceptions import DataValidationError
+
 from ..ledger_contracts import RiskEvent, validate_risk_event_links
 from .risk_fill_accounting import record_daily_accounting as _record_daily_accounting
 from .risk_fill_execution import affordable_risk_buy_qty, new_risk_row
@@ -24,12 +26,10 @@ from .risk_fill_primitives import (
     risk_execution_price,
     risk_trade_rejection,
 )
-from .shadow_costs import (
-    apply_shadow_strategy_fills as _apply_strategy_fills,
-    build_shadow_strategy_fills_frame as _strategy_fills_frame,
-    build_shadow_strategy_rejections_frame as _strategy_rejections_frame,
-    starting_risk_order_index as _starting_risk_order_index,
-)
+from .shadow_costs import apply_shadow_strategy_fills as _apply_strategy_fills
+from .shadow_costs import build_shadow_strategy_fills_frame as _strategy_fills_frame
+from .shadow_costs import build_shadow_strategy_rejections_frame as _strategy_rejections_frame
+from .shadow_costs import starting_risk_order_index as _starting_risk_order_index
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,12 +90,7 @@ def _apply_risk_sell(
 ) -> None:
     from ..risk_lot_rules import normalize_risk_sell_qty
 
-    sell_qty = normalize_risk_sell_qty(
-        code,
-        current_qty - target_qty,
-        position_qty=current_qty,
-        lot_size=lot_size,
-    )
+    sell_qty = normalize_risk_sell_qty(code, current_qty - target_qty, position_qty=current_qty, lot_size=lot_size)
     sell_qty = constrained_risk_qty(
         day,
         code=code,
@@ -156,13 +151,7 @@ def _apply_risk_buy(
         day=day,
     )
     qty = constrained_risk_qty(
-        day,
-        code=code,
-        side="buy",
-        qty=qty,
-        position_qty=None,
-        lot_size=lot_size,
-        trade_constraints=trade_constraints,
+        day, code=code, side="buy", qty=qty, position_qty=None, lot_size=lot_size, trade_constraints=trade_constraints
     )
     if qty <= 0:
         return
@@ -189,13 +178,7 @@ def _apply_risk_buy(
 
 
 def _reconcile_risk_positions(
-    ledger: RiskLedger,
-    day: RiskDay,
-    *,
-    lot_size: int,
-    allow_partial_fill: bool,
-    cost_cfg: Any,
-    trade_constraints: Any,
+    ledger: RiskLedger, day: RiskDay, *, lot_size: int, allow_partial_fill: bool, cost_cfg: Any, trade_constraints: Any
 ) -> None:
     desired = desired_quantities(ledger, day, lot_size=lot_size, cost_cfg=cost_cfg)
     codes = sorted(set(ledger.qty) | set(desired), key=str.casefold)
@@ -339,10 +322,7 @@ def build_risk_execution_result(
     for _, row in work.iterrows():
         trade_date = pd.Timestamp(row[COL_TRADE_DATE]).normalize()
         day = build_risk_day(row, raw_positions=snapshots_by_date.get(trade_date, {}), raw_util_col=raw_util_col)
-        if (
-            day.risk_state != previous_risk_state
-            or day.dd_state != previous_dd_state
-        ):
+        if day.risk_state != previous_risk_state or day.dd_state != previous_dd_state:
             _append_risk_event(
                 ledger,
                 trade_date=day.trade_date,
@@ -393,10 +373,7 @@ def build_risk_execution_result(
         )
         _record_daily_accounting(ledger, day, emitted_rows=ledger.rows[emitted_start:], strategy_rows=strategy_rows)
     risk_events_df = pd.DataFrame(ledger.risk_events) if ledger.risk_events else pd.DataFrame()
-    validate_risk_event_links(
-        risk_events_df.to_dict(orient="records"),
-        ledger.rows,
-    )
+    validate_risk_event_links(risk_events_df.to_dict(orient="records"), ledger.rows)
     return RiskExecutionResult(
         fills_df=pd.DataFrame(ledger.rows) if ledger.rows else pd.DataFrame(),
         strategy_fills_df=_strategy_fills_frame(ledger.strategy_rows),

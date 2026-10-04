@@ -1,4 +1,5 @@
 """CLI for the ESWA protocol Go/no-go gate."""
+
 from __future__ import annotations
 
 import argparse

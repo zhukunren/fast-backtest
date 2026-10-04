@@ -10,7 +10,6 @@ from tools import full_quality_gate
 from web import run_config
 from web.server import app
 
-
 ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.unit
 
@@ -21,24 +20,14 @@ def _tree(relative: str) -> ast.Module:
 
 
 def _module_functions(relative: str) -> set[str]:
-    return {
-        node.name
-        for node in _tree(relative).body
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-    }
+    return {node.name for node in _tree(relative).body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
 
 
 def _class_methods(relative: str, class_name: str) -> set[str]:
     class_node = next(
-        node
-        for node in _tree(relative).body
-        if isinstance(node, ast.ClassDef) and node.name == class_name
+        node for node in _tree(relative).body if isinstance(node, ast.ClassDef) and node.name == class_name
     )
-    return {
-        node.name
-        for node in class_node.body
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-    }
+    return {node.name for node in class_node.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
 
 
 def test_legacy_web_namespaces_and_global_status_routes_stay_retired() -> None:
@@ -59,26 +48,16 @@ def test_legacy_web_namespaces_and_global_status_routes_stay_retired() -> None:
 
 def test_runtime_compatibility_aliases_stay_removed() -> None:
     assert "_compute_env_fingerprint" not in _module_functions("config/config_cache.py")
-    assert "_portfolio_signal_allocation_section" not in _module_functions(
-        "config/sections_trading.py"
-    )
+    assert "_portfolio_signal_allocation_section" not in _module_functions("config/sections_trading.py")
     assert "pick_env_aliases" not in _module_functions("config/loader_utils.py")
     sections_runtime = (ROOT / "config" / "sections_runtime.py").read_text(encoding="utf-8")
     assert 'run_mode in {"signal", "single_stock"}' not in sections_runtime
-    assert "_FORCE_CLOSE_ALIASES" not in (
-        ROOT / "core" / "config_validator.py"
-    ).read_text(encoding="utf-8")
-    assert "_LIBRARY_KEY_ALIASES" not in (
-        ROOT / "web" / "run_config.py"
-    ).read_text(encoding="utf-8")
-    assert "run.build_trade_segments" not in (
-        ROOT / "web" / "library_cache_identity.py"
-    ).read_text(encoding="utf-8")
+    assert "_FORCE_CLOSE_ALIASES" not in (ROOT / "core" / "config_validator.py").read_text(encoding="utf-8")
+    assert "_LIBRARY_KEY_ALIASES" not in (ROOT / "web" / "run_config.py").read_text(encoding="utf-8")
+    assert "run.build_trade_segments" not in (ROOT / "web" / "library_cache_identity.py").read_text(encoding="utf-8")
     assert "__getattr__" not in _module_functions("data/market_data.py")
     assert "_resolve_tushare_runtime" not in _module_functions("data/trade_calendar.py")
-    assert {"factor_config_hash", "config_hash"}.isdisjoint(
-        _class_methods("quant_runtime/contracts.py", "RunContract")
-    )
+    assert {"factor_config_hash", "config_hash"}.isdisjoint(_class_methods("quant_runtime/contracts.py", "RunContract"))
     assert "start" not in _class_methods("web/task_coordinator.py", "SharedProgressState")
     assert "check" not in _class_methods("backtest/constraints.py", "HardRuleConstraint")
 
@@ -110,12 +89,7 @@ def test_quality_gate_sets_cannot_restore_skip_flags() -> None:
 
 
 def test_web_production_sources_do_not_restore_retired_route_tokens() -> None:
-    retired_tokens = (
-        "/api/library",
-        "/api/compare/enhanced",
-        "/api/backtest/run",
-        "/api/backtest/status",
-    )
+    retired_tokens = ("/api/library", "/api/compare/enhanced", "/api/backtest/run", "/api/backtest/status")
     failures: list[str] = []
     for path in sorted((ROOT / "web").glob("*.py"), key=lambda item: str(item).casefold()):
         source = path.read_text(encoding="utf-8")
@@ -126,10 +100,7 @@ def test_web_production_sources_do_not_restore_retired_route_tokens() -> None:
 
 
 def test_web_run_overrides_ignore_retired_trade_segment_key(tmp_path: Path) -> None:
-    overrides = run_config.build_library_run_overrides(
-        {"run.build_trade_segments": "1"},
-        output_root=tmp_path,
-    )
+    overrides = run_config.build_library_run_overrides({"run.build_trade_segments": "1"}, output_root=tmp_path)
 
     assert "run.build_trade_segments" not in overrides
     assert "run.build_topn_trade_segments_report" not in overrides

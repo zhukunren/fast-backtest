@@ -1,19 +1,20 @@
 """Factor library ownership, health, catalog, detail, and comparison."""
+
 from __future__ import annotations
 
 import hashlib
 import json
-from pathlib import Path
 import re
+from pathlib import Path
 from typing import Any, Mapping
 
+from core.factor_config import FactorConfigData as FactorConfig
+from core.factor_config import FactorConfigError, load_factor_config
 from core.research_identity import stable_hash
-from core.factor_config import FactorConfigData as FactorConfig, FactorConfigError, load_factor_config
 from web.shared.generations import GenerationError
 
 from .contracts import FACTOR_CLASSIFICATIONS, FactorCatalogItem, FactorDescription
 from .generation import FactorGenerationStore, read_factor_artifact
-
 
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,79}$")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -96,10 +97,7 @@ def _description(factor_dir: Path, name: str) -> FactorDescription:
     declared_hash = str(source.get("sha256") or "").casefold()
     if not _SHA256_RE.fullmatch(declared_hash) or declared_hash != _sha256_file(source_path):
         raise ValueError("factor_description.json source hash is stale")
-    required = {
-        key: str(payload.get(key) or "").strip()
-        for key in ("title", "family", "hypothesis", "source_version")
-    }
+    required = {key: str(payload.get(key) or "").strip() for key in ("title", "family", "hypothesis", "source_version")}
     missing = sorted((key for key, value in required.items() if not value), key=str.casefold)
     if missing:
         raise ValueError(f"factor_description.json missing fields: {missing}")
@@ -174,11 +172,7 @@ class FactorLibrary:
         )
 
     def _identity_issues(
-        self,
-        factor_dir: Path,
-        meta: Mapping[str, Any],
-        *,
-        config: FactorConfig | None = None,
+        self, factor_dir: Path, meta: Mapping[str, Any], *, config: FactorConfig | None = None
     ) -> list[str]:
         try:
             expected = _source_identity(factor_dir, config)
@@ -187,17 +181,11 @@ class FactorLibrary:
         declared = meta.get("source_identity")
         if not isinstance(declared, Mapping):
             return ["generation meta source_identity is missing"]
-        return [
-            f"stale {key}"
-            for key, value in expected.items()
-            if str(declared.get(key) or "") != value
-        ]
+        return [f"stale {key}" for key, value in expected.items() if str(declared.get(key) or "") != value]
 
     @staticmethod
     def _contract_issues(
-        contract: Mapping[str, Any],
-        meta: Mapping[str, Any],
-        config: FactorConfig | None,
+        contract: Mapping[str, Any], meta: Mapping[str, Any], config: FactorConfig | None
     ) -> list[str]:
         issues: list[str] = []
         expected_contract_hash = stable_hash(contract)
@@ -209,11 +197,30 @@ class FactorLibrary:
         if str(contract.get("config_canonical_hash") or "") != config.config_canonical_hash:
             issues.append("config.ini canonical hash does not match RunContract")
         for field in (
-            "start_date", "end_date", "read_lookback", "label_tail", "observation_time", "decision_time",
-            "label_price", "factor_direction", "universe_prefixes", "preprocessing", "neutralization",
-            "grouping", "missing_value_policy", "horizons", "benchmark", "exact_horizon_policy",
-            "missing_horizon_policy", "quantiles", "tie_policy", "minimum_breadth", "metric_definitions",
-            "qualification_horizon", "thresholds", "comparison",
+            "start_date",
+            "end_date",
+            "read_lookback",
+            "label_tail",
+            "observation_time",
+            "decision_time",
+            "label_price",
+            "factor_direction",
+            "universe_prefixes",
+            "preprocessing",
+            "neutralization",
+            "grouping",
+            "missing_value_policy",
+            "horizons",
+            "benchmark",
+            "exact_horizon_policy",
+            "missing_horizon_policy",
+            "quantiles",
+            "tie_policy",
+            "minimum_breadth",
+            "metric_definitions",
+            "qualification_horizon",
+            "thresholds",
+            "comparison",
         ):
             if stable_hash(contract.get(field)) != stable_hash(expected.get(field)):
                 issues.append(f"config.ini {field} does not match RunContract")
@@ -457,11 +464,7 @@ class FactorLibrary:
                 raise ValueError(f"factor is unavailable for comparison: {name}")
             details.append(detail)
         contracts = [detail["run_contract"] for detail in details]
-        not_ready = [
-            detail["item"]["name"]
-            for detail in details
-            if detail["item"].get("status") != "ready"
-        ]
+        not_ready = [detail["item"]["name"] for detail in details if detail["item"].get("status") != "ready"]
         if not_ready:
             return {
                 "schema_version": "factor-compare-v1",
@@ -473,7 +476,13 @@ class FactorLibrary:
         differing = [
             field
             for field in _COMPARABILITY_FIELDS
-            if len({json.dumps(contract.get(field), ensure_ascii=True, sort_keys=True, default=str) for contract in contracts}) > 1
+            if len(
+                {
+                    json.dumps(contract.get(field), ensure_ascii=True, sort_keys=True, default=str)
+                    for contract in contracts
+                }
+            )
+            > 1
         ]
         comparable = not differing
         payload: dict[str, Any] = {
@@ -487,7 +496,7 @@ class FactorLibrary:
         if comparable:
             payload["daily_ic"] = {
                 detail["item"]["name"]: self.resource(
-                    detail["item"]["name"], "daily_ic.json", generation_id=detail["item"]["generation"],
+                    detail["item"]["name"], "daily_ic.json", generation_id=detail["item"]["generation"]
                 )
                 for detail in details
             }

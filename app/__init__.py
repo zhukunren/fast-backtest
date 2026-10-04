@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 import inspect
+from collections.abc import Callable
 from typing import Any
 
+
 def _load_run_application_deps() -> tuple[
-    Callable[..., Any],
-    Callable[..., Any],
-    Callable[..., Any],
-    Callable[..., Any],
+    Callable[..., Any], Callable[..., Any], Callable[..., Any], Callable[..., Any]
 ]:
     from config import get_config
 
@@ -39,23 +37,16 @@ def run_application() -> int:
         print(*args, **kwargs)
 
     try:
-        (
-            get_config,
-            run_backtest_session,
-            read_session_meta_status,
-            read_session_meta_reason,
-        ) = _load_run_application_deps()
-        session_kwargs: dict[str, Any] = {
-            "raw_print": raw_print,
-            "print_summary": True,
-        }
+        (get_config, run_backtest_session, read_session_meta_status, read_session_meta_reason) = (
+            _load_run_application_deps()
+        )
+        session_kwargs: dict[str, Any] = {"raw_print": raw_print, "print_summary": True}
         try:
             parameters = inspect.signature(run_backtest_session).parameters
         except (TypeError, ValueError):
             parameters = {}
         if "runtime_host" in parameters or any(
-            parameter.kind == inspect.Parameter.VAR_KEYWORD
-            for parameter in parameters.values()
+            parameter.kind == inspect.Parameter.VAR_KEYWORD for parameter in parameters.values()
         ):
             from .runtime_service import get_runtime_host
 
@@ -75,5 +66,6 @@ def run_application() -> int:
     if getattr(outcome, "result", None) is not None or status == "completed":
         return 0
     return 4
+
 
 __all__ = ["run_application"]

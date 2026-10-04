@@ -22,11 +22,7 @@ class RunSummaryService:
     """Render final console summaries and attach result metadata."""
 
     def print_final_summary(
-        self,
-        ctx: RuntimeContext,
-        result: object | None,
-        *,
-        ensure_meta: Callable[[], dict] | None = None,
+        self, ctx: RuntimeContext, result: object | None, *, ensure_meta: Callable[[], dict] | None = None
     ) -> None:
         if result is None:
             raise TypeError("print_final_summary 需要 RunResult。")
@@ -36,11 +32,7 @@ class RunSummaryService:
         raise TypeError("print_final_summary 需要 RunResult。")
 
     def print_portfolio_run_summary(
-        self,
-        ctx: RuntimeContext,
-        result: RunResult | None,
-        *,
-        ensure_meta: Callable[[], dict] | None = None,
+        self, ctx: RuntimeContext, result: RunResult | None, *, ensure_meta: Callable[[], dict] | None = None
     ) -> None:
         if not isinstance(result, RunResult):
             raise TypeError("print_final_summary 需要显式 RunResult。")
@@ -55,10 +47,7 @@ class RunSummaryService:
 
         if run_mode == RunMode.ASSESS or run_mode == "assess":
             payload = result.payload
-            self.print_assess_summary(
-                ctx,
-                payload.summary_df if isinstance(payload, AssessPayload) else None,
-            )
+            self.print_assess_summary(ctx, payload.summary_df if isinstance(payload, AssessPayload) else None)
             return
 
         if not isinstance(result.payload, CurvePayload) or result.payload.metrics is None:
@@ -71,9 +60,7 @@ class RunSummaryService:
         diagnostic_path = getattr(ctx, "diagnostic_path", None)
         diagnostic_report = getattr(ctx, "diagnostic_report", None) or {}
         for line in build_curve_summary_lines(
-            result=result,
-            diagnostic_path=diagnostic_path,
-            diagnostic_report=diagnostic_report,
+            result=result, diagnostic_path=diagnostic_path, diagnostic_report=diagnostic_report
         ):
             ctx.raw_print(line)
 

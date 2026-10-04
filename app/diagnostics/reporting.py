@@ -14,10 +14,7 @@ def diagnostic_output_path(ctx: RuntimeContext) -> Path:
 
 
 def write_diagnostic_report(
-    *,
-    ctx: RuntimeContext,
-    report: dict[str, Any],
-    ensure_meta: Callable[[], dict[str, Any]] | None = None,
+    *, ctx: RuntimeContext, report: dict[str, Any], ensure_meta: Callable[[], dict[str, Any]] | None = None
 ) -> Path:
     out_path = diagnostic_output_path(ctx)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -33,7 +30,4 @@ def write_diagnostic_report(
     return out_path
 
 
-__all__ = [
-    "diagnostic_output_path",
-    "write_diagnostic_report",
-]
+__all__ = ["diagnostic_output_path", "write_diagnostic_report"]

@@ -15,6 +15,7 @@ LIBRARY_ROOT = WEB_ROOT / "strategy_library"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from strategies.installation_validation import strategy_dependency_diagnostics
 from web import library_cache
 from web.library_metadata import (
     _library_strategy_source_issue,
@@ -22,7 +23,6 @@ from web.library_metadata import (
     _resolve_library_strategy_file,
     _source_file_signature,
 )
-from strategies.installation_validation import strategy_dependency_diagnostics
 
 
 @dataclass(slots=True)
@@ -45,11 +45,7 @@ def _strategy_dirs() -> list[Path]:
     if not LIBRARY_ROOT.is_dir():
         return []
     return sorted(
-        [
-            path
-            for path in LIBRARY_ROOT.iterdir()
-            if path.is_dir() and not path.name.startswith(("_", "."))
-        ],
+        [path for path in LIBRARY_ROOT.iterdir() if path.is_dir() and not path.name.startswith(("_", "."))],
         key=lambda path: path.name.casefold(),
     )
 
@@ -66,9 +62,7 @@ def _strategy_independence_issues(directory: Path, module: str) -> list[str]:
     except (OSError, RuntimeError, ValueError):
         return []
     else:
-        python_files = sorted(
-            path for path in directory.rglob("*.py") if path.is_file()
-        )
+        python_files = sorted(path for path in directory.rglob("*.py") if path.is_file())
         issues = [
             f"strategy_auxiliary_python:{path.relative_to(directory).as_posix()}"
             for path in python_files

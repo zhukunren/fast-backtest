@@ -1,4 +1,5 @@
 """Errors raised by the candidate quantitative runtime."""
+
 from __future__ import annotations
 
 

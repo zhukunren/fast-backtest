@@ -1,6 +1,6 @@
 """Independent moving-average pullback continuation rule."""
+
 from __future__ import annotations
-from strategies.api import build_shared_panel_feature_graph
 
 import numpy as np
 import pandas as pd
@@ -9,12 +9,12 @@ from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
 from core.dataframe_utils import normalize_columns, parse_trade_date, validate_required_columns
 from strategies.api import (
     BaseStrategy,
-    build_board_time_ok as _build_board_time_ok,
     build_index_time_ok,
+    build_shared_panel_feature_graph,
     compute_feature_batch,
     compute_signal_batch,
 )
-
+from strategies.api import build_board_time_ok as _build_board_time_ok
 
 _ROW = "__trend_source_row__"
 
@@ -28,26 +28,8 @@ STRATEGY_META = {
         "A rising multi-horizon price stack that gives back one controlled session "
         "can offer a continuation entry once the pullback remains orderly."
     ),
-    "required_fields": [
-        "trade_date",
-        "stock_code",
-        "open",
-        "high",
-        "low",
-        "close",
-        "volume",
-        "amount",
-    ],
-    "price_columns": [
-        "trade_date",
-        "stock_code",
-        "open",
-        "high",
-        "low",
-        "close",
-        "volume",
-        "amount",
-    ],
+    "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
+    "price_columns": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
     "universe_assumption": {
         "source": "config.backtest",
         "locked": True,
@@ -60,15 +42,8 @@ STRATEGY_META = {
         "canonical_engine": "legacy",
         "evidence_role": "same-period strategy research",
     },
-    "expected_market_regimes": [
-        "controlled breadth deterioration",
-        "moderate dispersion",
-        "quiet low-close reset",
-    ],
-    "independence": {
-        "signal_family": "moving_average_pullback_continuation",
-        "research_basis": "raw_market_data",
-    },
+    "expected_market_regimes": ["controlled breadth deterioration", "moderate dispersion", "quiet low-close reset"],
+    "independence": {"signal_family": "moving_average_pullback_continuation", "research_basis": "raw_market_data"},
     "sort_spec": ["-candidate_priority"],
     "portfolio_num_j": 3,
     "portfolio_num_i": 2,
@@ -141,11 +116,7 @@ def _trend_regime(frame: pd.DataFrame) -> pd.Series:
     dispersion20 = frame["market_dispersion20"]
     deep20 = frame["market_deep_down20"]
     return (
-        (
-            (dispersion20 <= 0.0421543)
-            & (deep20 > 0.0342638)
-            & (frame["market_breadth_delta"] <= -0.100141)
-        )
+        ((dispersion20 <= 0.0421543) & (deep20 > 0.0342638) & (frame["market_breadth_delta"] <= -0.100141))
         | (
             (dispersion20 <= 0.0421543)
             & (deep20 <= 0.0342638)
@@ -212,12 +183,16 @@ def _trend_orders(frame: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFra
     )
     buy = (rising_stack & pullback_shape & _trend_regime(out)).fillna(False)
     out["candidate_priority"] = (
-        0.9 * out["return_60"]
-        + 0.5 * out["return_20"]
-        - 0.8 * out["one_day_return"]
-        + 0.4 * out["close_location"]
-        - 0.2 * out["volume_multiple"]
-    ).replace([np.inf, -np.inf], np.nan).fillna(-1.0e9)
+        (
+            0.9 * out["return_60"]
+            + 0.5 * out["return_20"]
+            - 0.8 * out["one_day_return"]
+            + 0.4 * out["close_location"]
+            - 0.2 * out["volume_multiple"]
+        )
+        .replace([np.inf, -np.inf], np.nan)
+        .fillna(-1.0e9)
+    )
     sell = buy.groupby(out["stock_code"], sort=False).shift(4, fill_value=False).fillna(False)
     order = np.argsort(out[_ROW].to_numpy())
     restored = out.sort_values(_ROW, kind="mergesort").drop(columns=[_ROW]).reset_index(drop=True)
@@ -238,17 +213,13 @@ def _always_index_ok(index_df: pd.DataFrame) -> pd.Series:
 
 def build_time_ok(stock_code: str) -> pd.DataFrame:
     return build_index_time_ok(
-        strategy_meta=STRATEGY_META,
-        build_index_timing_signal=_always_index_ok,
-        stock_code=stock_code,
+        strategy_meta=STRATEGY_META, build_index_timing_signal=_always_index_ok, stock_code=stock_code
     )
 
 
 def build_board_time_ok(board_code: str) -> pd.DataFrame:
     return _build_board_time_ok(
-        strategy_meta=STRATEGY_META,
-        build_board_timing_signal=_always_index_ok,
-        board_code=board_code,
+        strategy_meta=STRATEGY_META, build_board_timing_signal=_always_index_ok, board_code=board_code
     )
 
 
@@ -273,6 +244,43 @@ FEATURE_GRAPH = build_shared_panel_feature_graph(
     Strategy,
     graph_id="strategy_library.generated.codex_2021_now_trend_pullback_reentry_3x2",
     input_names=("open", "high", "low", "close", "volume", "amount"),
-    output_names=("one_day_return", "return_20", "return_60", "opening_gap", "intraday_change", "average_5", "average_20", "average_60", "close_location", "volume_multiple", "amount_floor", "market_return", "market_breadth", "market_gap", "market_close", "market_volume", "market_dispersion", "market_limit", "market_deep_down", "market_return5", "market_return20", "market_breadth5", "market_breadth20", "market_gap5", "market_gap20", "market_close5", "market_close20", "market_volume5", "market_volume20", "market_dispersion5", "market_dispersion20", "market_limit5", "market_limit20", "market_deep_down5", "market_deep_down20", "market_breadth_delta"),
+    output_names=(
+        "one_day_return",
+        "return_20",
+        "return_60",
+        "opening_gap",
+        "intraday_change",
+        "average_5",
+        "average_20",
+        "average_60",
+        "close_location",
+        "volume_multiple",
+        "amount_floor",
+        "market_return",
+        "market_breadth",
+        "market_gap",
+        "market_close",
+        "market_volume",
+        "market_dispersion",
+        "market_limit",
+        "market_deep_down",
+        "market_return5",
+        "market_return20",
+        "market_breadth5",
+        "market_breadth20",
+        "market_gap5",
+        "market_gap20",
+        "market_close5",
+        "market_close20",
+        "market_volume5",
+        "market_volume20",
+        "market_dispersion5",
+        "market_dispersion20",
+        "market_limit5",
+        "market_limit20",
+        "market_deep_down5",
+        "market_deep_down20",
+        "market_breadth_delta",
+    ),
 )
 Strategy.FEATURE_GRAPH = FEATURE_GRAPH

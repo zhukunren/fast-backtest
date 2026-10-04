@@ -1,4 +1,5 @@
 """Optional behavioral probes for loaded daily strategies."""
+
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -7,16 +8,9 @@ from typing import TYPE_CHECKING, Any, Callable
 
 import pandas as pd
 
-from core.panel_native import (
-    ColumnStore,
-    PanelView,
-    PricePanel,
-)
-from strategies.market_features import (
-    apply_cross_section_transforms,
-    apply_market_features,
-)
 from core.invariants import assert_price_frame_preserved, capture_price_frame_invariants
+from core.panel_native import ColumnStore, PanelView, PricePanel
+from strategies.market_features import apply_cross_section_transforms, apply_market_features
 from strategies.point_in_time import StrategyDataInputs, apply_declared_data_inputs
 
 if TYPE_CHECKING:
@@ -96,16 +90,9 @@ def _normalized_panel(frame: pd.DataFrame) -> pd.DataFrame:
 
 
 def _project_panel_state(
-    panel: PricePanel,
-    store: ColumnStore,
-    *,
-    buy_raw: object | None = None,
-    sell_raw: object | None = None,
+    panel: PricePanel, store: ColumnStore, *, buy_raw: object | None = None, sell_raw: object | None = None
 ) -> pd.DataFrame:
-    columns: dict[str, object] = {
-        "trade_date": panel.index.trade_dates,
-        "stock_code": panel.stock_code_by_row,
-    }
+    columns: dict[str, object] = {"trade_date": panel.index.trade_dates, "stock_code": panel.stock_code_by_row}
     columns.update(store.columns)
     if buy_raw is not None:
         columns["buy_raw"] = buy_raw
@@ -115,13 +102,7 @@ def _project_panel_state(
 
 
 def _assert_equal(left: pd.DataFrame, right: pd.DataFrame) -> None:
-    pd.testing.assert_frame_equal(
-        left,
-        right,
-        check_dtype=True,
-        check_exact=True,
-        check_like=False,
-    )
+    pd.testing.assert_frame_equal(left, right, check_dtype=True, check_exact=True, check_like=False)
 
 
 def _prefix_row_count(length: int, requested: int | None) -> int:
@@ -135,22 +116,14 @@ def _panel_prefix(frame: pd.DataFrame, requested_rows: int | None) -> pd.DataFra
     cutoff_date = pd.Timestamp(ordered.iloc[cutoff_position]["trade_date"])
     prefix = frame.loc[pd.to_datetime(frame["trade_date"], errors="raise").le(cutoff_date)]
     if len(prefix) >= len(frame):
-        earlier_dates = sorted(
-            pd.to_datetime(frame["trade_date"], errors="raise").drop_duplicates().tolist()
-        )
+        earlier_dates = sorted(pd.to_datetime(frame["trade_date"], errors="raise").drop_duplicates().tolist())
         if len(earlier_dates) < 2:
             return frame.iloc[0:0].copy()
-        prefix = frame.loc[
-            pd.to_datetime(frame["trade_date"], errors="raise").lt(earlier_dates[-1])
-        ]
+        prefix = frame.loc[pd.to_datetime(frame["trade_date"], errors="raise").lt(earlier_dates[-1])]
     return prefix.copy()
 
 
-def _record(
-    checks: list[BehavioralCheck],
-    code: str,
-    fn: Callable[[], object],
-) -> object | None:
+def _record(checks: list[BehavioralCheck], code: str, fn: Callable[[], object]) -> object | None:
     try:
         value = fn()
     except Exception as exc:
@@ -160,16 +133,10 @@ def _record(
     return value
 
 
-def probe_strategy_behavior(
-    descriptor: LoadedStrategyDescriptor,
-    inputs: BehavioralProbeInputs,
-) -> BehavioralReport:
+def probe_strategy_behavior(descriptor: LoadedStrategyDescriptor, inputs: BehavioralProbeInputs) -> BehavioralReport:
     strategy = descriptor.strategy
     checks: list[BehavioralCheck] = []
-    mode = str(
-        getattr(strategy, "STRATEGY_META", {}).get("execution_mode", "panel")
-        or "panel"
-    ).strip().casefold()
+    mode = str(getattr(strategy, "STRATEGY_META", {}).get("execution_mode", "panel") or "panel").strip().casefold()
     source = inputs.single_stock_frame.copy(deep=True)
 
     if mode == "fixed_rebalance":
@@ -181,19 +148,14 @@ def probe_strategy_behavior(
     if mode == "single":
         signal_builder = getattr(strategy, "build_single_signals", None)
         if not callable(signal_builder):
-            return BehavioralReport(
-                (BehavioralCheck("build_single_signals", "fail", "hook is not callable"),)
-            )
+            return BehavioralReport((BehavioralCheck("build_single_signals", "fail", "hook is not callable"),))
 
         def run_single(frame: pd.DataFrame) -> pd.DataFrame:
             _reset(strategy)
             expected = capture_price_frame_invariants(_canonical(frame))
             result = signal_builder(frame.copy(deep=True))
             assert_price_frame_preserved(
-                expected,
-                _canonical(result),
-                source="build_single_signals",
-                error_cls=ValueError,
+                expected, _canonical(result), source="build_single_signals", error_cls=ValueError
             )
             return result
 
@@ -210,15 +172,14 @@ def probe_strategy_behavior(
             else:
                 checks.append(BehavioralCheck("single_signal_order_invariance", "skipped"))
             if inputs.check_prefix_causality and len(source) > 1:
+
                 def single_prefix_causality() -> None:
                     ordered = source.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
                     rows = _prefix_row_count(len(ordered), inputs.prefix_rows)
                     prefix_result = _canonical(run_single(ordered.iloc[:rows].copy()))
                     full_result = _canonical(run_single(ordered))
                     prefix_dates = set(prefix_result["trade_date"])
-                    full_prefix = full_result.loc[
-                        full_result["trade_date"].isin(prefix_dates)
-                    ].reset_index(drop=True)
+                    full_prefix = full_result.loc[full_result["trade_date"].isin(prefix_dates)].reset_index(drop=True)
                     common = [name for name in prefix_result.columns if name in full_prefix.columns]
                     _assert_equal(prefix_result.loc[:, common], full_prefix.loc[:, common])
 
@@ -238,9 +199,7 @@ def probe_strategy_behavior(
     prepared = _record(
         checks,
         "declared_data_inputs_contract",
-        lambda: apply_declared_data_inputs(
-            panel.copy(deep=True), descriptor.advanced, inputs.data_inputs
-        ),
+        lambda: apply_declared_data_inputs(panel.copy(deep=True), descriptor.advanced, inputs.data_inputs),
     )
     prepared_panel = prepared if isinstance(prepared, pd.DataFrame) else None
     feature_hook = getattr(strategy, "compute_features", None)
@@ -260,37 +219,19 @@ def probe_strategy_behavior(
         if bool(getattr(descriptor.spec, "use_market_features", False)):
             apply_market_features(price_panel, store, spec=descriptor.spec)
         if descriptor.advanced.cross_section_transforms:
-            apply_cross_section_transforms(
-                price_panel,
-                store,
-                descriptor.advanced.cross_section_transforms,
-            )
-        return _PanelProbeState(
-            panel=price_panel,
-            store=store,
-            features=_project_panel_state(price_panel, store),
-        )
+            apply_cross_section_transforms(price_panel, store, descriptor.advanced.cross_section_transforms)
+        return _PanelProbeState(panel=price_panel, store=store, features=_project_panel_state(price_panel, store))
 
     feature_result = _record(checks, "panel_features_contract", lambda: run_features(prepared_panel))
     if not isinstance(feature_result, _PanelProbeState):
         return BehavioralReport(tuple(checks))
     checks.append(
-        BehavioralCheck(
-            "cross_section_contract",
-            "pass" if descriptor.advanced.cross_section_transforms else "skipped",
-        )
+        BehavioralCheck("cross_section_contract", "pass" if descriptor.advanced.cross_section_transforms else "skipped")
     )
 
     def finish_signals(state: _PanelProbeState) -> pd.DataFrame:
-        buy_raw, sell_raw = state.store.register_signals(
-            signal_hook(PanelView(state.panel, state.store))
-        )
-        return _project_panel_state(
-            state.panel,
-            state.store,
-            buy_raw=buy_raw,
-            sell_raw=sell_raw,
-        )
+        buy_raw, sell_raw = state.store.register_signals(signal_hook(PanelView(state.panel, state.store)))
+        return _project_panel_state(state.panel, state.store, buy_raw=buy_raw, sell_raw=sell_raw)
 
     def run_signals(frame: pd.DataFrame) -> pd.DataFrame:
         return finish_signals(run_features(frame))
@@ -313,16 +254,13 @@ def probe_strategy_behavior(
             else prepared_panel.iloc[0:0].copy()
         )
         if not prefix.empty:
+
             def panel_prefix_causality() -> None:
                 prefix_result = _canonical(run_signals(prefix))
                 full_result = _canonical(run_signals(prepared_panel))
                 prefix_keys = prefix_result.loc[:, ["stock_code", "trade_date"]]
                 full_prefix = full_result.merge(
-                    prefix_keys,
-                    how="inner",
-                    on=["stock_code", "trade_date"],
-                    sort=False,
-                    validate="one_to_one",
+                    prefix_keys, how="inner", on=["stock_code", "trade_date"], sort=False, validate="one_to_one"
                 )
                 _assert_equal(prefix_result, _canonical(full_prefix))
 

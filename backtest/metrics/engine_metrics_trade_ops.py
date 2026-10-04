@@ -1,6 +1,7 @@
 """
 Trade/equity helpers for backtest metrics.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -9,12 +10,7 @@ from typing import Any, cast
 import numpy as np
 import pandas as pd
 
-from core.constants import (
-    COL_TRADE_DATE,
-    DIRECTION_SELL,
-    SIGNAL_COL_DIRECTION,
-    STOP_LOSS_THRESHOLD,
-)
+from core.constants import COL_TRADE_DATE, DIRECTION_SELL, SIGNAL_COL_DIRECTION, STOP_LOSS_THRESHOLD
 from core.exceptions import DataValidationError
 from core.execution_policy import ExecutionPolicy
 from core.invariants import assert_sorted_unique_index
@@ -27,17 +23,17 @@ from ..execution_semantics import (
     ResolvedTradeFlags,
     iterate_trade_windows_from_flags,
     normalize_direction_array,
-    resolve_trade_flags_from_frames,
     resolve_execution_semantics,
     resolve_exit_execution,
+    resolve_trade_flags_from_frames,
 )
+from ..netvalue.quote_utils import build_last_valid_mark_prices
 from .engine_metrics_stats import (
     _build_trade_row,
     _prefer_returns_jit,
     _summarize_equity_from_exec_flags,
     _summarize_trades_from_exec_flags,
 )
-from ..netvalue.quote_utils import build_last_valid_mark_prices
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,9 +97,7 @@ def _prepare_trade_inputs(
         if SIGNAL_COL_DIRECTION not in signal.columns:
             raise DataValidationError("signal_df 必须包含 'direction' 列。")
         frame[SIGNAL_COL_DIRECTION] = signal[SIGNAL_COL_DIRECTION].reindex(frame.index)
-    elif SIGNAL_COL_DIRECTION not in frame.columns and (
-        use_stop_loss or buy_trade is None or sell_trade is None
-    ):
+    elif SIGNAL_COL_DIRECTION not in frame.columns and (use_stop_loss or buy_trade is None or sell_trade is None):
         raise DataValidationError("df 必须包含 'direction' 列，或提供 signal_df（含 direction）。")
 
     if use_stop_loss:
@@ -123,19 +117,12 @@ def _prepare_trade_inputs(
         runtime=trade_state_runtime,
     )
     return _PreparedTradeInputs(
-        frame=frame,
-        opens=opens,
-        closes=closes,
-        resolved_flags=resolved_flags,
-        semantics=semantics,
+        frame=frame, opens=opens, closes=closes, resolved_flags=resolved_flags, semantics=semantics
     )
 
 
 def _build_regular_trade_rows(
-    prepared: _PreparedTradeInputs,
-    *,
-    execution_policy: ExecutionPolicy | None,
-    stock_code: str | None,
+    prepared: _PreparedTradeInputs, *, execution_policy: ExecutionPolicy | None, stock_code: str | None
 ) -> list[dict[str, Any]]:
     windows = iterate_trade_windows_from_flags(
         buy_trade=prepared.resolved_flags.buy_trade,
@@ -165,9 +152,7 @@ def _build_regular_trade_rows(
 
 
 def _build_stop_loss_rows(
-    prepared: _PreparedTradeInputs,
-    *,
-    execution_policy: ExecutionPolicy | None,
+    prepared: _PreparedTradeInputs, *, execution_policy: ExecutionPolicy | None
 ) -> _StopLossBuildResult:
     frame = prepared.frame
     dates = frame.index
@@ -296,16 +281,9 @@ def _project_trade_result(
 
     direction_override_series = None
     if direction_override is not None and len(trades_df) > 0:
-        direction_override_series = pd.Series(
-            direction_override,
-            index=frame.index,
-            name=SIGNAL_COL_DIRECTION,
-        )
+        direction_override_series = pd.Series(direction_override, index=frame.index, name=SIGNAL_COL_DIRECTION)
 
-    maybe_validate_trade_records(
-        trades_df,
-        source=f"engine.build_trades_from_signals:{stock_code or ''}".strip(":"),
-    )
+    maybe_validate_trade_records(trades_df, source=f"engine.build_trades_from_signals:{stock_code or ''}".strip(":"))
 
     if skipped_last_buy or orphan_sell:
         msg = []
@@ -315,10 +293,7 @@ def _project_trade_result(
             msg.append(f"无持仓卖信号 {orphan_sell}")
         log_warn(f"[WARN] build_trades_from_signals: {'; '.join(msg)} stock={stock_code or 'UNKNOWN'}")
 
-    return TradeBuildResult(
-        trades_df=trades_df,
-        direction_override=direction_override_series,
-    )
+    return TradeBuildResult(trades_df=trades_df, direction_override=direction_override_series)
 
 
 def build_trades_result_from_signals(
@@ -349,17 +324,10 @@ def build_trades_result_from_signals(
         trade_state_runtime=trade_state_runtime,
     )
     if use_stop_loss:
-        stop_loss_result = _build_stop_loss_rows(
-            prepared,
-            execution_policy=execution_policy,
-        )
+        stop_loss_result = _build_stop_loss_rows(prepared, execution_policy=execution_policy)
     else:
         stop_loss_result = _StopLossBuildResult(
-            rows=_build_regular_trade_rows(
-                prepared,
-                execution_policy=execution_policy,
-                stock_code=stock_code,
-            ),
+            rows=_build_regular_trade_rows(prepared, execution_policy=execution_policy, stock_code=stock_code),
             direction_override=None,
             skipped_last_buy=0,
             orphan_sell=0,
@@ -443,10 +411,7 @@ def build_daily_equity_curve(
     semantics = resolve_execution_semantics(policy)
 
     open_arr = df["open"].to_numpy(dtype="float64")
-    close_arr = build_last_valid_mark_prices(
-        open_arr,
-        df["close"].to_numpy(dtype="float64"),
-    )
+    close_arr = build_last_valid_mark_prices(open_arr, df["close"].to_numpy(dtype="float64"))
     positions, _buy_exec, _sell_exec, daily_returns = compute_positions_and_returns(
         open_arr,
         close_arr,
@@ -459,13 +424,8 @@ def build_daily_equity_curve(
     )
 
     growth = np.asarray(1.0 + daily_returns, dtype=np.longdouble)
-    equity_curve = (
-        np.cumprod(growth, dtype=np.longdouble) * np.longdouble(float(initial_capital))
-    ).astype("float64")
-    return pd.DataFrame(
-        {"equity": equity_curve, "position": positions, "daily_return": daily_returns},
-        index=df.index,
-    )
+    equity_curve = (np.cumprod(growth, dtype=np.longdouble) * np.longdouble(float(initial_capital))).astype("float64")
+    return pd.DataFrame({"equity": equity_curve, "position": positions, "daily_return": daily_returns}, index=df.index)
 
 
 __all__ = [

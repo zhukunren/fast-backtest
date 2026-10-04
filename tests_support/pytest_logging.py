@@ -9,10 +9,7 @@ def close_file_handlers_under(root: Path) -> tuple[Path, ...]:
     root_resolved = root.resolve(strict=True)
     named_loggers = [
         logger
-        for _, logger in sorted(
-            logging.root.manager.loggerDict.items(),
-            key=lambda item: item[0].casefold(),
-        )
+        for _, logger in sorted(logging.root.manager.loggerDict.items(), key=lambda item: item[0].casefold())
         if isinstance(logger, logging.Logger)
     ]
     loggers = [logging.getLogger(), *named_loggers]

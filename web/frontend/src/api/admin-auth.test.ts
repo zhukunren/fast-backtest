@@ -1,11 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import {
-  ADMIN_TOKEN_STORAGE_KEY,
-  readStoredAdminToken,
-  storeAdminToken,
-  withAdminToken,
-} from './admin-auth'
+import { ADMIN_TOKEN_STORAGE_KEY, readStoredAdminToken, storeAdminToken, withAdminToken } from './admin-auth'
 
 describe('admin token storage', () => {
   afterEach(() => {

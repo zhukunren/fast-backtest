@@ -1,12 +1,13 @@
 """Runtime orchestration for the distributable Panel builder."""
+
 from __future__ import annotations
 
 import argparse
-from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
-from dataclasses import asdict
 import json
 import os
 import time
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from dataclasses import asdict
 from pathlib import Path
 
 import pandas as pd
@@ -36,13 +37,7 @@ from tools.panel_build_sources import (
     select_tushare_stock_rows,
     split_csv,
 )
-from tools.panel_build_stats import (
-    BuildStats,
-    DEFAULT_COLUMNS,
-    DEFAULT_OUTPUT,
-    StatsAccumulator,
-    VerifyStats,
-)
+from tools.panel_build_stats import DEFAULT_COLUMNS, DEFAULT_OUTPUT, BuildStats, StatsAccumulator, VerifyStats
 
 
 def _replace_output(tmp_path: Path, panel_path: Path) -> None:
@@ -117,7 +112,9 @@ def _load_serial_stock_frames(*, stock_rows, engine, db_name: str, columns: list
         sink.handle(completed, stock_code, frame)
 
 
-def _load_parallel_stock_frames(*, stock_rows, engine, db_name: str, columns: list[str], workers: int, sink: PanelBuildSink) -> None:
+def _load_parallel_stock_frames(
+    *, stock_rows, engine, db_name: str, columns: list[str], workers: int, sink: PanelBuildSink
+) -> None:
     stock_iter = iter(stock_rows)
     pending: dict[object, tuple[int, dict[str, object]]] = {}
     ready: dict[int, tuple[dict[str, object], pd.DataFrame]] = {}
@@ -131,7 +128,9 @@ def _load_parallel_stock_frames(*, stock_rows, engine, db_name: str, columns: li
             stock_meta = next(stock_iter)
         except StopIteration:
             return False
-        future = executor.submit(read_stock_table, engine=engine, db_name=db_name, stock_meta=stock_meta, columns=columns)
+        future = executor.submit(
+            read_stock_table, engine=engine, db_name=db_name, stock_meta=stock_meta, columns=columns
+        )
         pending[future] = (next_submit_index, stock_meta)
         next_submit_index += 1
         return True
@@ -161,14 +160,20 @@ def _load_parallel_stock_frames(*, stock_rows, engine, db_name: str, columns: li
         executor.shutdown(wait=True)
 
 
-def _load_stock_frames(*, stock_rows, engine, db_name: str, columns: list[str], workers: int, sink: PanelBuildSink) -> None:
+def _load_stock_frames(
+    *, stock_rows, engine, db_name: str, columns: list[str], workers: int, sink: PanelBuildSink
+) -> None:
     ordered = sorted(stock_rows, key=lambda row: str(row.get("ts_code") or "").strip().casefold())
     if workers <= 1:
         return _load_serial_stock_frames(stock_rows=ordered, engine=engine, db_name=db_name, columns=columns, sink=sink)
-    return _load_parallel_stock_frames(stock_rows=ordered, engine=engine, db_name=db_name, columns=columns, workers=workers, sink=sink)
+    return _load_parallel_stock_frames(
+        stock_rows=ordered, engine=engine, db_name=db_name, columns=columns, workers=workers, sink=sink
+    )
 
 
-def _validate_and_commit_panel(*, stats: StatsAccumulator, sink: PanelBuildSink, db_name: str, dry_run: bool, tmp_path: Path, dataset_path: Path) -> VerifyStats:
+def _validate_and_commit_panel(
+    *, stats: StatsAccumulator, sink: PanelBuildSink, db_name: str, dry_run: bool, tmp_path: Path, dataset_path: Path
+) -> VerifyStats:
     snapshot = stats.snapshot()
     if snapshot.rows <= 0:
         raise DataSourceError(f"MySQL 单股表未读取到任何行情: db={db_name}")
@@ -182,7 +187,9 @@ def _validate_and_commit_panel(*, stats: StatsAccumulator, sink: PanelBuildSink,
     return snapshot
 
 
-def _build_mysql_tables_panel(*, cfg, args: argparse.Namespace, db_name: str, columns: list[str], output: Path, stock_rows) -> VerifyStats:
+def _build_mysql_tables_panel(
+    *, cfg, args: argparse.Namespace, db_name: str, columns: list[str], output: Path, stock_rows
+) -> VerifyStats:
     policy = configured_incomplete_ohlcv_policy(cfg)
     pa = pq = None
     if not args.dry_run:
@@ -197,12 +204,25 @@ def _build_mysql_tables_panel(*, cfg, args: argparse.Namespace, db_name: str, co
     panel_path = dataset_path(output)
     tmp_path = panel_path.with_name(f".{panel_path.name}.tmp-{os.getpid()}-{time.time_ns()}")
     stats = StatsAccumulator(columns, incomplete_ohlcv_policy=policy)
-    sink = PanelBuildSink(pa=pa, pq=pq, args=args, dataset_path=panel_path, tmp_path=tmp_path, stock_count=len(stock_rows), stats=stats, incomplete_ohlcv_policy=policy)
+    sink = PanelBuildSink(
+        pa=pa,
+        pq=pq,
+        args=args,
+        dataset_path=panel_path,
+        tmp_path=tmp_path,
+        stock_count=len(stock_rows),
+        stats=stats,
+        incomplete_ohlcv_policy=policy,
+    )
     try:
         if not args.quiet:
             print(f"panel_build_start db={db_name} stocks={len(stock_rows)} workers={workers} output={panel_path}")
-        _load_stock_frames(stock_rows=stock_rows, engine=engine, db_name=db_name, columns=columns, workers=workers, sink=sink)
-        return _validate_and_commit_panel(stats=stats, sink=sink, db_name=db_name, dry_run=args.dry_run, tmp_path=tmp_path, dataset_path=panel_path)
+        _load_stock_frames(
+            stock_rows=stock_rows, engine=engine, db_name=db_name, columns=columns, workers=workers, sink=sink
+        )
+        return _validate_and_commit_panel(
+            stats=stats, sink=sink, db_name=db_name, dry_run=args.dry_run, tmp_path=tmp_path, dataset_path=panel_path
+        )
     finally:
         sink.close()
         if dispose_engine:
@@ -231,21 +251,56 @@ def build_panel_parquet(args: argparse.Namespace) -> BuildStats:
     tushare_cfg = getattr(cfg, "tushare", None)
     calendar_start = str(args.calendar_start or getattr(tushare_cfg, "trade_cal_start", "") or "19900101").strip()
     calendar_end = str(args.calendar_end or getattr(tushare_cfg, "trade_cal_end", "") or "20351231").strip()
-    trade_calendar = load_tushare_trade_calendar(pro, exchange=str(getattr(tushare_cfg, "exchange", "") or ""), start_date=calendar_start, end_date=calendar_end, token=token)
-    stats = _build_mysql_tables_panel(cfg=cfg, args=args, db_name=db_name, columns=columns, output=output, stock_rows=stock_rows)
-    verify = verify_panel_parquet(panel_path, incomplete_ohlcv_policy=policy) if args.verify and not args.dry_run else None
+    trade_calendar = load_tushare_trade_calendar(
+        pro,
+        exchange=str(getattr(tushare_cfg, "exchange", "") or ""),
+        start_date=calendar_start,
+        end_date=calendar_end,
+        token=token,
+    )
+    stats = _build_mysql_tables_panel(
+        cfg=cfg, args=args, db_name=db_name, columns=columns, output=output, stock_rows=stock_rows
+    )
+    verify = (
+        verify_panel_parquet(panel_path, incomplete_ohlcv_policy=policy) if args.verify and not args.dry_run else None
+    )
     manifest = None
     sidecars = None
     if not args.dry_run:
         sidecars = write_panel_sidecars(dataset_path=panel_path, stock_basic=stock_basic, trade_calendar=trade_calendar)
         manifest_file = manifest_path(output)
-        write_panel_manifest(manifest_path=manifest_file, source_db=db_name, output=output, columns=(verify or stats).columns, stats=verify or stats, incomplete_ohlcv=stats.incomplete_ohlcv, sidecars=sidecars)
+        write_panel_manifest(
+            manifest_path=manifest_file,
+            source_db=db_name,
+            output=output,
+            columns=(verify or stats).columns,
+            stats=verify or stats,
+            incomplete_ohlcv=stats.incomplete_ohlcv,
+            sidecars=sidecars,
+        )
         manifest = str(manifest_file)
-    return BuildStats(source_table="mysql_stock_tables", output=str(panel_path), rows=stats.rows, stocks=stats.stocks, min_trade_date=stats.min_trade_date, max_trade_date=stats.max_trade_date, duplicate_keys=stats.duplicate_keys, mode="full", manifest=manifest, elapsed_sec=float(time.perf_counter() - started), verify=verify, incomplete_ohlcv=stats.incomplete_ohlcv, sidecars=sidecars)
+    return BuildStats(
+        source_table="mysql_stock_tables",
+        output=str(panel_path),
+        rows=stats.rows,
+        stocks=stats.stocks,
+        min_trade_date=stats.min_trade_date,
+        max_trade_date=stats.max_trade_date,
+        duplicate_keys=stats.duplicate_keys,
+        mode="full",
+        manifest=manifest,
+        elapsed_sec=float(time.perf_counter() - started),
+        verify=verify,
+        incomplete_ohlcv=stats.incomplete_ohlcv,
+        sidecars=sidecars,
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="默认构建：TuShare stock_basic 股票列表 + MySQL 单股表全量数据 -> data/panel_cache/stock_daily.parquet。", formatter_class=argparse.RawTextHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description="默认构建：TuShare stock_basic 股票列表 + MySQL 单股表全量数据 -> data/panel_cache/stock_daily.parquet。",
+        formatter_class=argparse.RawTextHelpFormatter,
+    )
     parser.add_argument("--db", default="", help="MySQL 股票行情库；默认 config.mysql.stock_db。")
     parser.add_argument("--output", default=DEFAULT_OUTPUT, help=f"输出 Parquet 文件；默认 {DEFAULT_OUTPUT}。")
     parser.add_argument("--columns", default=",".join(DEFAULT_COLUMNS), help="输出字段，逗号分隔。")
@@ -277,7 +332,9 @@ def main(argv: list[str] | None = None) -> int:
         f"duplicate_keys={stats.duplicate_keys} manifest={stats.manifest} elapsed_sec={stats.elapsed_sec:.3f}"
     )
     if stats.verify is not None:
-        print(f"panel_parquet_verify rows={stats.verify.rows} stocks={stats.verify.stocks} min_trade_date={stats.verify.min_trade_date} max_trade_date={stats.verify.max_trade_date} duplicate_keys={stats.verify.duplicate_keys}")
+        print(
+            f"panel_parquet_verify rows={stats.verify.rows} stocks={stats.verify.stocks} min_trade_date={stats.verify.min_trade_date} max_trade_date={stats.verify.max_trade_date} duplicate_keys={stats.verify.duplicate_keys}"
+        )
     return 0
 
 

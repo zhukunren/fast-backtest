@@ -1,4 +1,5 @@
 """Static checks for the V1 strategy contract."""
+
 from __future__ import annotations
 
 import argparse
@@ -10,11 +11,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from strategies.advanced import ADVANCED_CONTRACT_VERSION
-from strategies.independence import (
-    STRATEGY_CLUSTER_SIMILARITY_LIMIT,
-    normalized_signal_logic_tokens,
-)
-
+from strategies.independence import STRATEGY_CLUSTER_SIMILARITY_LIMIT, normalized_signal_logic_tokens
 
 EXECUTION_HOOKS = {
     "panel": ("compute_features", "compute_signals"),
@@ -24,14 +21,7 @@ EXECUTION_HOOKS = {
 PANEL_HOOKS = EXECUTION_HOOKS["panel"]
 FORBIDDEN_CALLS = frozenset({"get_config"})
 STANDARD_SIGNAL_COLUMNS = frozenset(
-    {
-        "direction",
-        "buy_signal_raw",
-        "sell_signal_raw",
-        "buy_signal",
-        "sell_signal",
-        "next_up_limit_ok",
-    }
+    {"direction", "buy_signal_raw", "sell_signal_raw", "buy_signal", "sell_signal", "next_up_limit_ok"}
 )
 REMOVED_META_KEYS = {
     "use_market_rank": "use_market_features",
@@ -59,16 +49,8 @@ RETIRED_PANEL_SYMBOLS = frozenset(
         "create_template_runtime",
     }
 )
-RETIRED_PANEL_MODULES = frozenset(
-    {
-        "strategies.factory",
-        "strategies.templates.runtime",
-    }
-)
-AUTHORING_PLACEHOLDER_RE = re.compile(
-    r"__REQUIRED__|<required(?:\s+[^>]*)?>",
-    re.IGNORECASE,
-)
+RETIRED_PANEL_MODULES = frozenset({"strategies.factory", "strategies.templates.runtime"})
+AUTHORING_PLACEHOLDER_RE = re.compile(r"__REQUIRED__|<required(?:\s+[^>]*)?>", re.IGNORECASE)
 EDITABLE_OPEN_RE = re.compile(r"<editable\s+id=[\"']([^\"']+)[\"']")
 COMPLETED_STRATEGY_NAMESPACES = (
     "strategy_library.builtin",
@@ -98,11 +80,7 @@ def _editable_ids(source: str) -> list[str]:
 
 
 def _all_functions(tree: ast.AST) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
-    return {
-        node.name: node
-        for node in ast.walk(tree)
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-    }
+    return {node.name: node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
 
 
 def _module_functions(tree: ast.AST) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
@@ -114,27 +92,18 @@ def _module_functions(tree: ast.AST) -> dict[str, ast.FunctionDef | ast.AsyncFun
 
 
 def _strategy_classes(tree: ast.AST) -> list[ast.ClassDef]:
-    return [
-        node
-        for node in getattr(tree, "body", ())
-        if isinstance(node, ast.ClassDef) and node.name == "Strategy"
-    ]
+    return [node for node in getattr(tree, "body", ()) if isinstance(node, ast.ClassDef) and node.name == "Strategy"]
 
 
 def _class_functions(node: ast.ClassDef) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
-    return {
-        item.name: item
-        for item in node.body
-        if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
-    }
+    return {item.name: item for item in node.body if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))}
 
 
 def _module_assignments(tree: ast.AST, name: str) -> list[ast.AST | None]:
     values: list[ast.AST | None] = []
     for node in getattr(tree, "body", ()):
         if isinstance(node, ast.Assign) and any(
-            isinstance(target, ast.Name) and target.id == name
-            for target in node.targets
+            isinstance(target, ast.Name) and target.id == name for target in node.targets
         ):
             values.append(node.value)
         elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
@@ -205,15 +174,8 @@ def _required_hooks(meta: dict[str, Any]) -> set[str]:
 def _imported_base_aliases(tree: ast.AST) -> set[str]:
     aliases: set[str] = set()
     for node in getattr(tree, "body", ()):
-        if isinstance(node, ast.ImportFrom) and node.module in {
-            "strategies.api",
-            "strategies.base",
-        }:
-            aliases.update(
-                item.asname or item.name
-                for item in node.names
-                if item.name == "BaseStrategy"
-            )
+        if isinstance(node, ast.ImportFrom) and node.module in {"strategies.api", "strategies.base"}:
+            aliases.update(item.asname or item.name for item in node.names if item.name == "BaseStrategy")
         elif isinstance(node, ast.Import):
             for item in node.names:
                 if item.name in {"strategies.api", "strategies.base"}:
@@ -234,8 +196,7 @@ def _class_assignment(node: ast.ClassDef, name: str) -> ast.AST | None:
     matches: list[ast.AST | None] = []
     for item in node.body:
         if isinstance(item, ast.Assign) and any(
-            isinstance(target, ast.Name) and target.id == name
-            for target in item.targets
+            isinstance(target, ast.Name) and target.id == name for target in item.targets
         ):
             matches.append(item.value)
         elif isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name):
@@ -257,9 +218,7 @@ def _class_callable_names(node: ast.ClassDef, module_funcs: set[str]) -> set[str
             value = item.value
         if value is None:
             continue
-        target_names = {
-            target.id for target in targets if isinstance(target, ast.Name)
-        }
+        target_names = {target.id for target in targets if isinstance(target, ast.Name)}
         if (
             isinstance(value, ast.Call)
             and isinstance(value.func, ast.Name)
@@ -281,9 +240,7 @@ def _has_zero_arg_constructor(node: ast.ClassDef) -> bool:
     required_count = len(positional) - len(init.args.defaults)
     if positional and positional[0].arg in {"self", "cls"}:
         required_count -= 1
-    required_kwonly = sum(
-        default is None for default in init.args.kw_defaults
-    )
+    required_kwonly = sum(default is None for default in init.args.kw_defaults)
     return required_count <= 0 and required_kwonly == 0
 
 
@@ -316,31 +273,17 @@ def _future_data_issues(tree: ast.AST, *, path: str) -> list[dict[str, str]]:
         if name in {"shift", "pct_change", "diff"}:
             period = _literal_number(_call_arg(node, "periods", 0))
             if period is not None and period < 0:
-                issues.append(
-                    _issue(
-                        "error",
-                        f"future_data_{name}",
-                        f"{path}:{node.lineno} uses {name}({period})",
-                    )
-                )
+                issues.append(_issue("error", f"future_data_{name}", f"{path}:{node.lineno} uses {name}({period})"))
         if name == "rolling":
             center = _call_arg(node, "center", 99)
             if isinstance(center, ast.Constant) and center.value is True:
                 issues.append(
-                    _issue(
-                        "error",
-                        "future_data_centered_rolling",
-                        f"{path}:{node.lineno} uses rolling(center=True)",
-                    )
+                    _issue("error", "future_data_centered_rolling", f"{path}:{node.lineno} uses rolling(center=True)")
                 )
     return issues
 
 
-def _completed_strategy_import_issues(
-    tree: ast.AST,
-    *,
-    path: str,
-) -> list[dict[str, str]]:
+def _completed_strategy_import_issues(tree: ast.AST, *, path: str) -> list[dict[str, str]]:
     issues: list[dict[str, str]] = []
     for node in ast.walk(tree):
         modules: list[str] = []
@@ -351,15 +294,13 @@ def _completed_strategy_import_issues(
             if node.level:
                 modules = [f"{'.' * node.level}{module}"]
             elif any(
-                module == namespace or module.startswith(f"{namespace}.")
-                for namespace in COMPLETED_STRATEGY_NAMESPACES
+                module == namespace or module.startswith(f"{namespace}.") for namespace in COMPLETED_STRATEGY_NAMESPACES
             ):
                 modules = [module]
         for module in modules:
             is_relative = module.startswith(".")
             is_completed = any(
-                module == namespace or module.startswith(f"{namespace}.")
-                for namespace in COMPLETED_STRATEGY_NAMESPACES
+                module == namespace or module.startswith(f"{namespace}.") for namespace in COMPLETED_STRATEGY_NAMESPACES
             )
             if not (is_relative or is_completed):
                 continue
@@ -377,11 +318,7 @@ def _completed_strategy_import_issues(
     return issues
 
 
-def _independence_meta(
-    tree: ast.AST,
-    *,
-    path: str,
-) -> tuple[str, list[dict[str, str]]]:
+def _independence_meta(tree: ast.AST, *, path: str) -> tuple[str, list[dict[str, str]]]:
     status, meta = _literal_meta(tree)
     if status != "ok":
         return "", []
@@ -399,29 +336,20 @@ def _independence_meta(
     issues: list[dict[str, str]] = []
     if not family:
         issues.append(
-            _issue(
-                "error",
-                "missing_signal_family",
-                f"{path}: STRATEGY_META.independence.signal_family is required",
-            )
+            _issue("error", "missing_signal_family", f"{path}: STRATEGY_META.independence.signal_family is required")
         )
     if basis != "raw_market_data":
         issues.append(
             _issue(
                 "error",
                 "invalid_independence_research_basis",
-                (
-                    f"{path}: STRATEGY_META.independence.research_basis must be "
-                    "'raw_market_data'"
-                ),
+                (f"{path}: STRATEGY_META.independence.research_basis must be 'raw_market_data'"),
             )
         )
     return family.casefold(), issues
 
 
-def _strategy_independence_issues(
-    parsed: list[tuple[str, ast.AST]],
-) -> list[dict[str, str]]:
+def _strategy_independence_issues(parsed: list[tuple[str, ast.AST]]) -> list[dict[str, str]]:
     issues: list[dict[str, str]] = []
     families: dict[str, str] = {}
     logic: dict[str, tuple[str, ...]] = {}
@@ -457,12 +385,7 @@ def _strategy_independence_issues(
             right = logic[right_path]
             if len(right) < 40:
                 continue
-            similarity = difflib.SequenceMatcher(
-                None,
-                left,
-                right,
-                autojunk=False,
-            ).ratio()
+            similarity = difflib.SequenceMatcher(None, left, right, autojunk=False).ratio()
             if similarity >= STRATEGY_CLUSTER_SIMILARITY_LIMIT:
                 issues.append(
                     _issue(
@@ -482,9 +405,7 @@ def _strategy_identity(path: Path) -> str:
     return path.parent.name if path.name.casefold() == "strategy.py" else path.stem
 
 
-def _repository_independence_references(
-    targets: Iterable[Path],
-) -> tuple[Path, ...]:
+def _repository_independence_references(targets: Iterable[Path]) -> tuple[Path, ...]:
     target_paths = {path.resolve() for path in targets}
     target_names = {_strategy_identity(path).casefold() for path in targets}
     references: list[Path] = []
@@ -492,9 +413,7 @@ def _repository_independence_references(
         if not root.is_dir():
             continue
         candidates = (
-            root.glob("*/strategy.py")
-            if root == REPOSITORY_ROOT / "web" / "strategy_library"
-            else root.glob("*.py")
+            root.glob("*/strategy.py") if root == REPOSITORY_ROOT / "web" / "strategy_library" else root.glob("*.py")
         )
         for path in sorted(candidates, key=lambda item: str(item).casefold()):
             if path.name == "__init__.py" or path.resolve() in target_paths:
@@ -506,15 +425,11 @@ def _repository_independence_references(
 
 
 def _completed_strategy_reference_issues(
-    targets: list[tuple[str, ast.AST]],
-    references: Iterable[Path],
+    targets: list[tuple[str, ast.AST]], references: Iterable[Path]
 ) -> tuple[list[dict[str, str]], int]:
     issues: list[dict[str, str]] = []
     reference_count = 0
-    target_families = {
-        path: _independence_meta(tree, path=path)[0]
-        for path, tree in targets
-    }
+    target_families = {path: _independence_meta(tree, path=path)[0] for path, tree in targets}
     target_logic = {path: normalized_signal_logic_tokens(tree) for path, tree in targets}
     for reference in sorted((Path(path) for path in references), key=lambda item: str(item).casefold()):
         try:
@@ -549,12 +464,7 @@ def _completed_strategy_reference_issues(
             logic = target_logic[target_path]
             if len(logic) < 40 or len(reference_logic) < 40:
                 continue
-            similarity = difflib.SequenceMatcher(
-                None,
-                logic,
-                reference_logic,
-                autojunk=False,
-            ).ratio()
+            similarity = difflib.SequenceMatcher(None, logic, reference_logic, autojunk=False).ratio()
             if similarity >= STRATEGY_CLUSTER_SIMILARITY_LIMIT:
                 issues.append(
                     _issue(
@@ -577,11 +487,7 @@ def _subscript_name(node: ast.Subscript) -> str | None:
     return None
 
 
-def _standard_signal_write_issues(
-    tree: ast.AST,
-    *,
-    path: str,
-) -> list[dict[str, str]]:
+def _standard_signal_write_issues(tree: ast.AST, *, path: str) -> list[dict[str, str]]:
     issues: list[dict[str, str]] = []
     for node in ast.walk(tree):
         targets: list[ast.AST] = []
@@ -605,12 +511,7 @@ def _standard_signal_write_issues(
     return issues
 
 
-def _retired_symbol_issues(
-    tree: ast.AST,
-    *,
-    path: str,
-    mode: str,
-) -> list[dict[str, str]]:
+def _retired_symbol_issues(tree: ast.AST, *, path: str, mode: str) -> list[dict[str, str]]:
     found: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Name) and node.id in RETIRED_PANEL_SYMBOLS:
@@ -620,11 +521,7 @@ def _retired_symbol_issues(
         elif isinstance(node, ast.ImportFrom) and node.module in RETIRED_PANEL_MODULES:
             found.add(str(node.module))
         elif isinstance(node, ast.Import):
-            found.update(
-                item.name
-                for item in node.names
-                if item.name in RETIRED_PANEL_MODULES
-            )
+            found.update(item.name for item in node.names if item.name in RETIRED_PANEL_MODULES)
     if mode == "panel":
         for node in ast.walk(tree):
             if isinstance(node, (ast.Name, ast.Attribute)):
@@ -632,32 +529,16 @@ def _retired_symbol_issues(
                 if name == "finalize_signals":
                     found.add(name)
     return [
-        _issue(
-            "error",
-            "retired_panel_symbol",
-            f"{path}: retired panel symbol is not supported: {name}",
-        )
+        _issue("error", "retired_panel_symbol", f"{path}: retired panel symbol is not supported: {name}")
         for name in sorted(found, key=str.casefold)
     ]
 
 
-def _meta_issues(
-    meta_status: str,
-    meta: dict[str, Any],
-    *,
-    path: str,
-    strict: bool,
-) -> list[dict[str, str]]:
+def _meta_issues(meta_status: str, meta: dict[str, Any], *, path: str, strict: bool) -> list[dict[str, str]]:
     issues: list[dict[str, str]] = []
     if meta_status != "ok":
         code = "missing_strategy_meta" if meta_status == "missing" else "nonliteral_strategy_meta"
-        issues.append(
-            _issue(
-                "error",
-                code,
-                f"{path}: STRATEGY_META must be one literal dictionary",
-            )
-        )
+        issues.append(_issue("error", code, f"{path}: STRATEGY_META must be one literal dictionary"))
         return issues
     version = str(meta.get("strategy_contract_version") or "").strip()
     if version != ADVANCED_CONTRACT_VERSION:
@@ -670,40 +551,24 @@ def _meta_issues(
         )
     mode = _execution_mode(meta)
     if mode not in EXECUTION_HOOKS:
-        issues.append(
-            _issue(
-                "error",
-                "invalid_execution_mode",
-                f"{path}: unsupported execution_mode {mode!r}",
-            )
-        )
+        issues.append(_issue("error", "invalid_execution_mode", f"{path}: unsupported execution_mode {mode!r}"))
     for old, replacement in REMOVED_META_KEYS.items():
         if old in meta:
             issues.append(
                 _issue(
-                    "error",
-                    "removed_strategy_meta_key",
-                    f"{path}: STRATEGY_META.{old} was removed; use {replacement}",
+                    "error", "removed_strategy_meta_key", f"{path}: STRATEGY_META.{old} was removed; use {replacement}"
                 )
             )
     for flag in ("use_market_features", "use_index_timing", "use_board_timing", "require_board_member"):
         if flag in meta and _bool_meta(meta, flag) is None:
-            issues.append(
-                _issue(
-                    "error",
-                    "invalid_capability_flag",
-                    f"{path}: STRATEGY_META.{flag} must be boolean",
-                )
-            )
+            issues.append(_issue("error", "invalid_capability_flag", f"{path}: STRATEGY_META.{flag} must be boolean"))
     if strict:
         try:
             from types import SimpleNamespace
 
             from strategies.spec import get_complete_strategy_spec, validate_strategy_contract
 
-            contract = get_complete_strategy_spec(
-                module=SimpleNamespace(STRATEGY_META=meta)
-            )
+            contract = get_complete_strategy_spec(module=SimpleNamespace(STRATEGY_META=meta))
             report = validate_strategy_contract(contract.strategy, strict=True)
             issues.extend(
                 _issue(
@@ -714,13 +579,7 @@ def _meta_issues(
                 for item in report.get("issues", ())
             )
         except Exception as exc:
-            issues.append(
-                _issue(
-                    "error",
-                    "invalid_strategy_meta_schema",
-                    f"{path}: {exc}",
-                )
-            )
+            issues.append(_issue("error", "invalid_strategy_meta_schema", f"{path}: {exc}"))
     return issues
 
 
@@ -744,23 +603,12 @@ def _hook_placeholder_reason(node: ast.FunctionDef | ast.AsyncFunctionDef) -> st
 
 
 def _strategy_export_issues(
-    tree: ast.AST,
-    meta_status: str,
-    meta: dict[str, Any],
-    *,
-    path: str,
-    strict: bool,
+    tree: ast.AST, meta_status: str, meta: dict[str, Any], *, path: str, strict: bool
 ) -> list[dict[str, str]]:
     classes = _strategy_classes(tree)
     if len(classes) != 1:
         code = "missing_strategy_export" if not classes else "multiple_strategy_exports"
-        return [
-            _issue(
-                "error",
-                code,
-                f"{path}: define exactly one module-level class Strategy(BaseStrategy)",
-            )
-        ]
+        return [_issue("error", code, f"{path}: define exactly one module-level class Strategy(BaseStrategy)")]
     node = classes[0]
     issues: list[dict[str, str]] = []
     base_aliases = _imported_base_aliases(tree)
@@ -782,13 +630,7 @@ def _strategy_export_issues(
         )
     meta_value = _class_assignment(node, "STRATEGY_META")
     if meta_value is None:
-        issues.append(
-            _issue(
-                "error",
-                "missing_strategy_class_meta",
-                f"{path}: Strategy must expose STRATEGY_META",
-            )
-        )
+        issues.append(_issue("error", "missing_strategy_class_meta", f"{path}: Strategy must expose STRATEGY_META"))
     elif meta_status == "ok":
         matches = isinstance(meta_value, ast.Name) and meta_value.id == "STRATEGY_META"
         if not matches:
@@ -810,11 +652,7 @@ def _strategy_export_issues(
     missing = sorted(required - callable_names, key=str.casefold)
     if missing:
         issues.append(
-            _issue(
-                "error",
-                "strategy_class_hook_missing",
-                f"{path}: Strategy missing required hooks: {missing}",
-            )
+            _issue("error", "strategy_class_hook_missing", f"{path}: Strategy missing required hooks: {missing}")
         )
     if _execution_mode(meta) == "panel":
         class_funcs = _class_functions(node)
@@ -836,9 +674,7 @@ def _strategy_export_issues(
             if reason:
                 issues.append(
                     _issue(
-                        "error",
-                        "unimplemented_authoring_hook",
-                        f"{path}:{function.lineno} {name}() contains {reason}",
+                        "error", "unimplemented_authoring_hook", f"{path}:{function.lineno} {name}() contains {reason}"
                     )
                 )
     return issues
@@ -882,17 +718,13 @@ def check_strategy_source(
     if not allow_get_config:
         for node in ast.walk(tree):
             if isinstance(node, ast.Call):
-                name = node.func.id if isinstance(node.func, ast.Name) else (
-                    node.func.attr if isinstance(node.func, ast.Attribute) else ""
+                name = (
+                    node.func.id
+                    if isinstance(node.func, ast.Name)
+                    else (node.func.attr if isinstance(node.func, ast.Attribute) else "")
                 )
                 if name in FORBIDDEN_CALLS:
-                    issues.append(
-                        _issue(
-                            "error",
-                            "forbidden_global_config",
-                            f"{path}:{node.lineno} calls {name}()",
-                        )
-                    )
+                    issues.append(_issue("error", "forbidden_global_config", f"{path}:{node.lineno} calls {name}()"))
     issues.extend(_meta_issues(meta_status, meta, path=path, strict=strict_authoring))
     issues.extend(_retired_symbol_issues(tree, path=path, mode=mode))
     issues.extend(_future_data_issues(tree, path=path))
@@ -901,23 +733,9 @@ def check_strategy_source(
         issues.extend(_completed_strategy_import_issues(tree, path=path))
         _, independence_issues = _independence_meta(tree, path=path)
         issues.extend(independence_issues)
-    issues.extend(
-        _strategy_export_issues(
-            tree,
-            meta_status,
-            meta,
-            path=path,
-            strict=strict_authoring,
-        )
-    )
+    issues.extend(_strategy_export_issues(tree, meta_status, meta, path=path, strict=strict_authoring))
     if strict_authoring and AUTHORING_PLACEHOLDER_RE.search(source):
-        issues.append(
-            _issue(
-                "error",
-                "unresolved_authoring_placeholder",
-                f"{path}: unresolved authoring placeholder",
-            )
-        )
+        issues.append(_issue("error", "unresolved_authoring_placeholder", f"{path}: unresolved authoring placeholder"))
     functions = _all_functions(tree)
     return {
         "ok": not any(item["severity"] == "error" for item in issues),
@@ -961,11 +779,8 @@ def check_strategy_files(
             except SyntaxError:
                 continue
         independence_issues = _strategy_independence_issues(parsed)
-        reference_issues, independence_reference_count = (
-            _completed_strategy_reference_issues(
-                parsed,
-                independence_reference_paths,
-            )
+        reference_issues, independence_reference_count = _completed_strategy_reference_issues(
+            parsed, independence_reference_paths
         )
         independence_issues.extend(reference_issues)
     return {
@@ -988,15 +803,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Allow a strategy to read global config during a diagnostic run.",
     )
+    parser.add_argument("--expected-editables", default="", help="Comma-separated editable id layout to require.")
     parser.add_argument(
-        "--expected-editables",
-        default="",
-        help="Comma-separated editable id layout to require.",
-    )
-    parser.add_argument(
-        "--strict-authoring",
-        action="store_true",
-        help="Enable promotion metadata and placeholder checks.",
+        "--strict-authoring", action="store_true", help="Enable promotion metadata and placeholder checks."
     )
     parser.add_argument(
         "--enforce-independence",
@@ -1012,17 +821,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_arg_parser().parse_args(argv)
-    expected = tuple(
-        item.strip()
-        for item in str(args.expected_editables or "").split(",")
-        if item.strip()
-    )
+    expected = tuple(item.strip() for item in str(args.expected_editables or "").split(",") if item.strip())
     target_paths = tuple(Path(item) for item in args.paths)
-    reference_paths = (
-        _repository_independence_references(target_paths)
-        if args.enforce_independence
-        else ()
-    )
+    reference_paths = _repository_independence_references(target_paths) if args.enforce_independence else ()
     payload = check_strategy_files(
         target_paths,
         allow_get_config=bool(args.allow_get_config),

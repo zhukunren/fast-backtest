@@ -10,6 +10,8 @@
     "test:unit": "vitest run --coverage",
     "test:coverage:all": "vitest run --config vitest.all.config.ts --coverage",
     "audit:dependencies": "python ../../tools/audit_frontend_dependencies.py",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "typecheck": "vue-tsc --noEmit",
     "build": "vue-tsc -b && vite build",
     "preview": "vite preview"
@@ -26,13 +28,14 @@
     "@vue/test-utils": "^2.4.11",
     "@vue/tsconfig": "^0.9.1",
     "happy-dom": "^20.11.1",
+    "prettier": "3.9.9",
     "typescript": "~6.0.2",
     "vite": "^8.1.5",
     "vitest": "4.1.11",
     "vue-tsc": "^3.3.8"
   },
   "overrides": {
-    "brace-expansion": "5.0.9",
+    "brace-expansion": "5.0.12",
     "@vue/test-utils": {
       "js-beautify": "2.0.3",
       "nopt": "9.0.0"

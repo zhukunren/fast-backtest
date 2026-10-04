@@ -52,8 +52,7 @@ EXPECTED_MARKERS = {
 
 
 @pytest.mark.parametrize(
-    ("relative_path", "marker"),
-    sorted(EXPECTED_MARKERS.items(), key=lambda item: item[0].casefold()),
+    ("relative_path", "marker"), sorted(EXPECTED_MARKERS.items(), key=lambda item: item[0].casefold())
 )
 def test_curated_test_modules_keep_expected_primary_markers(relative_path: str, marker: str) -> None:
     text = (ROOT / relative_path).read_text(encoding="utf-8")

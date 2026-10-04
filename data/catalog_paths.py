@@ -1,4 +1,5 @@
 """Resolve local stock metadata and trading-calendar sidecars."""
+
 from __future__ import annotations
 
 import hashlib
@@ -8,7 +9,6 @@ from pathlib import Path
 from typing import Callable
 
 from core.exceptions import ConfigurationError, DataValidationError
-
 
 ConfigLoader = Callable[[], object]
 STOCK_BASIC_FILENAME = "stock_basic.csv"
@@ -25,9 +25,7 @@ def _resolve_cfg(*, cfg, config_loader: ConfigLoader | None):
         return cfg
     if config_loader is not None:
         return config_loader()
-    raise ConfigurationError(
-        "无法定位本地数据目录：请显式传入 cfg，或设置 LOCAL_DATA_DIR/SAMPLE_DATA_DIR。"
-    )
+    raise ConfigurationError("无法定位本地数据目录：请显式传入 cfg，或设置 LOCAL_DATA_DIR/SAMPLE_DATA_DIR。")
 
 
 def _resolve_panel_path(*, cfg, config_loader: ConfigLoader | None) -> Path:
@@ -86,28 +84,18 @@ def _read_panel_manifest(manifest_path: Path) -> dict[str, object]:
     try:
         payload = json.loads(manifest_path.read_text(encoding="utf-8"))
     except Exception as exc:
-        raise DataValidationError(
-            f"Parquet panel manifest 无法读取: {manifest_path}; {exc}"
-        ) from exc
+        raise DataValidationError(f"Parquet panel manifest 无法读取: {manifest_path}; {exc}") from exc
     if not isinstance(payload, dict):
         raise DataValidationError(f"Parquet panel manifest 格式无效: {manifest_path}")
     return payload
 
 
-def _validate_sidecar_record(
-    *,
-    name: str,
-    expected_name: str,
-    path: Path,
-    record: object,
-) -> None:
+def _validate_sidecar_record(*, name: str, expected_name: str, path: Path, record: object) -> None:
     if not isinstance(record, dict):
         raise DataValidationError(f"Parquet panel manifest 缺少 sidecar: {name}")
     declared_file = str(record.get("file") or "").replace("\\", "/")
     if declared_file != expected_name:
-        raise DataValidationError(
-            f"Parquet panel manifest sidecar 文件名无效: {name}={declared_file!r}"
-        )
+        raise DataValidationError(f"Parquet panel manifest sidecar 文件名无效: {name}={declared_file!r}")
     declared_hash = str(record.get("file_sha256") or "").strip().casefold()
     if len(declared_hash) != 64:
         raise DataValidationError(f"Parquet panel manifest 缺少 sidecar hash: {name}")
@@ -116,18 +104,12 @@ def _validate_sidecar_record(
     actual_hash = _sha256_file(path)
     if actual_hash != declared_hash:
         raise DataValidationError(
-            f"Parquet panel sidecar hash 不匹配: {name} "
-            f"declared={declared_hash} actual={actual_hash}"
+            f"Parquet panel sidecar hash 不匹配: {name} declared={declared_hash} actual={actual_hash}"
         )
 
 
 def _validate_manifest_sidecars(
-    *,
-    panel_path: Path,
-    manifest_path: Path,
-    payload: dict[str, object],
-    cfg,
-    config_loader: ConfigLoader | None,
+    *, panel_path: Path, manifest_path: Path, payload: dict[str, object], cfg, config_loader: ConfigLoader | None
 ) -> None:
     records = payload.get("sidecars")
     schema_version = int(payload.get("schema_version") or 0)
@@ -147,19 +129,11 @@ def _validate_manifest_sidecars(
         "stock_basic": (bundle_root / STOCK_BASIC_FILENAME).resolve(),
         "trade_calendar": (bundle_root / TRADE_CALENDAR_FILENAME).resolve(),
     }
-    for name, expected_name in (
-        ("stock_basic", STOCK_BASIC_FILENAME),
-        ("trade_calendar", TRADE_CALENDAR_FILENAME),
-    ):
+    for name, expected_name in (("stock_basic", STOCK_BASIC_FILENAME), ("trade_calendar", TRADE_CALENDAR_FILENAME)):
         path = expected[name].resolve()
         if path != expected_default[name]:
             continue
-        _validate_sidecar_record(
-            name=name,
-            expected_name=expected_name,
-            path=path,
-            record=records.get(name),
-        )
+        _validate_sidecar_record(name=name, expected_name=expected_name, path=path, record=records.get(name))
 
 
 def validate_sidecar_bundle(*, cfg=None, config_loader: ConfigLoader | None = None) -> None:
@@ -181,20 +155,12 @@ def validate_sidecar_bundle(*, cfg=None, config_loader: ConfigLoader | None = No
         return
     payload = _read_panel_manifest(manifest_path)
     _validate_manifest_sidecars(
-        panel_path=panel_path,
-        manifest_path=manifest_path,
-        payload=payload,
-        cfg=cfg,
-        config_loader=config_loader,
+        panel_path=panel_path, manifest_path=manifest_path, payload=payload, cfg=cfg, config_loader=config_loader
     )
 
 
 def _resolve_catalog_path(
-    filename: str,
-    *,
-    explicit_env: str,
-    cfg=None,
-    config_loader: ConfigLoader | None = None,
+    filename: str, *, explicit_env: str, cfg=None, config_loader: ConfigLoader | None = None
 ) -> Path:
     fixture_dir = _fixture_data_dir()
     if fixture_dir is not None:
@@ -209,19 +175,13 @@ def _resolve_catalog_path(
 
 def resolve_stock_basic_path(*, cfg=None, config_loader: ConfigLoader | None = None) -> Path:
     return _resolve_catalog_path(
-        STOCK_BASIC_FILENAME,
-        explicit_env="STOCK_BASIC_PATH",
-        cfg=cfg,
-        config_loader=config_loader,
+        STOCK_BASIC_FILENAME, explicit_env="STOCK_BASIC_PATH", cfg=cfg, config_loader=config_loader
     )
 
 
 def resolve_trade_calendar_path(*, cfg=None, config_loader: ConfigLoader | None = None) -> Path:
     return _resolve_catalog_path(
-        TRADE_CALENDAR_FILENAME,
-        explicit_env="TRADE_CALENDAR_PATH",
-        cfg=cfg,
-        config_loader=config_loader,
+        TRADE_CALENDAR_FILENAME, explicit_env="TRADE_CALENDAR_PATH", cfg=cfg, config_loader=config_loader
     )
 
 

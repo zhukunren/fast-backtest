@@ -11,7 +11,6 @@ if str(ROOT) not in sys.path:
 
 from backtest.broker import BrokerConfig, SimpleBroker
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -102,13 +101,7 @@ def test_broker_applies_star_market_min_buy_and_one_share_step() -> None:
 
 
 def test_simple_broker_rejects_new_position_over_max_positions() -> None:
-    cfg = BrokerConfig(
-        initial_cash=10000.0,
-        lot_size=1,
-        allow_partial_fill=True,
-        cash_buffer_pct=0.0,
-        max_positions=1,
-    )
+    cfg = BrokerConfig(initial_cash=10000.0, lot_size=1, allow_partial_fill=True, cash_buffer_pct=0.0, max_positions=1)
     cost_cfg = SimpleNamespace(
         enable=False,
         commission_rate=0.0,

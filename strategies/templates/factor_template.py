@@ -5,6 +5,7 @@ entrypoint. The momentum formula, fixed validation dates, metadata, and section
 layout below are examples, not constraints or defaults to copy. Use optional
 `scaffold --profile factor --runtime v1` only when generated structure is useful.
 """
+
 from __future__ import annotations
 
 import pandas as pd
@@ -14,12 +15,11 @@ from strategies.api import (
     FeatureBatch,
     PanelView,
     SignalBatch,
-    build_board_time_ok as _build_board_time_ok,
     build_index_time_ok,
     compute_feature_batch,
     compute_signal_batch,
 )
-
+from strategies.api import build_board_time_ok as _build_board_time_ok
 
 # 因子策略模板：通过因子值排序持续持有TopN，无需显式买卖条件
 
@@ -35,10 +35,7 @@ STRATEGY_META = {
         "locked": False,
         "notes": "No hard-coded symbols; the runner supplies the actual UniverseSpec.",
     },
-    "validation": {
-        "train_period": ["2020-01-01", "2023-12-31"],
-        "test_period": ["2024-01-01", "2025-12-31"],
-    },
+    "validation": {"train_period": ["2020-01-01", "2023-12-31"], "test_period": ["2024-01-01", "2025-12-31"]},
     "expected_market_regimes": ["trend", "risk_on"],
     "sort_spec": ["+factor_rank", "-factor_value"],
     "use_market_features": True,  # 因子策略启用市场特征预计算/注入层
@@ -49,7 +46,7 @@ STRATEGY_META = {
             "pct_col": "factor_pct_rank",
             "count_col": "factor_rank_count",
             "ascending": False,
-        },
+        }
     ],
     "index_code": "399006.SZ",
     "use_index_timing": False,
@@ -96,21 +93,20 @@ def _add_factor_features(df: pd.DataFrame) -> pd.DataFrame:
 
     # 仅使用截至当日的滚动分布，避免全样本统计把未来数据带入历史因子。
     rolling_mean = (
-        df["mom_20"].groupby(df["stock_code"], sort=False)
+        df["mom_20"]
+        .groupby(df["stock_code"], sort=False)
         .rolling(250, min_periods=60)
         .mean()
         .reset_index(level=0, drop=True)
     )
     rolling_std = (
-        df["mom_20"].groupby(df["stock_code"], sort=False)
+        df["mom_20"]
+        .groupby(df["stock_code"], sort=False)
         .rolling(250, min_periods=60)
         .std()
         .reset_index(level=0, drop=True)
     )
-    clipped = df["mom_20"].clip(
-        lower=rolling_mean - 3.0 * rolling_std,
-        upper=rolling_mean + 3.0 * rolling_std,
-    )
+    clipped = df["mom_20"].clip(lower=rolling_mean - 3.0 * rolling_std, upper=rolling_mean + 3.0 * rolling_std)
     df["factor_value"] = (clipped - rolling_mean) / rolling_std.where(rolling_std > 0.0)
     return df
 
@@ -130,17 +126,13 @@ def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.D
 
 def build_time_ok(stock_code: str) -> pd.DataFrame:
     return build_index_time_ok(
-        strategy_meta=STRATEGY_META,
-        build_index_timing_signal=build_index_timing_signal,
-        stock_code=stock_code,
+        strategy_meta=STRATEGY_META, build_index_timing_signal=build_index_timing_signal, stock_code=stock_code
     )
 
 
 def build_board_time_ok(board_code: str) -> pd.DataFrame:
     return _build_board_time_ok(
-        strategy_meta=STRATEGY_META,
-        build_board_timing_signal=build_board_timing_signal,
-        board_code=board_code,
+        strategy_meta=STRATEGY_META, build_board_timing_signal=build_board_timing_signal, board_code=board_code
     )
 
 
@@ -149,14 +141,12 @@ class Strategy(BaseStrategy):
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
     STRATEGY_LIMITS = STRATEGY_LIMITS
+
     def compute_features(self, panel: PanelView) -> FeatureBatch:
-        return compute_feature_batch(
-            panel,
-            _compute_panel_features,
-            strategy_meta=self.STRATEGY_META,
-        )
+        return compute_feature_batch(panel, _compute_panel_features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_panel_signals)
+
     build_time_ok = staticmethod(build_time_ok)
     build_board_time_ok = staticmethod(build_board_time_ok)

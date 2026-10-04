@@ -8,16 +8,11 @@ from core.exceptions import ConfigurationError
 from strategies.api import validate_strategy_module
 from strategies.spec import get_strategy_spec, validate_strategy_contract
 
-
 pytestmark = pytest.mark.unit
 
 
 def _base_meta(**overrides):
-    meta = {
-        "sort_spec": ["-score"],
-        "portfolio_num_j": 1,
-        "portfolio_num_i": 1,
-    }
+    meta = {"sort_spec": ["-score"], "portfolio_num_j": 1, "portfolio_num_i": 1}
     meta.update(overrides)
     return meta
 
@@ -28,14 +23,8 @@ def test_strategy_spec_parses_optional_research_contract_fields() -> None:
             name="momentum_rotation",
             hypothesis="20 day momentum has short-term continuation.",
             required_fields=["trade_date", "stock_code", "close", "volume"],
-            universe_assumption={
-                "source": "runtime",
-                "filters": {"exclude_st": True, "exclude_bj": True},
-            },
-            validation={
-                "train_period": ["2020-01-01", "2023-12-31"],
-                "test_period": ["2024-01-01", "2025-12-31"],
-            },
+            universe_assumption={"source": "runtime", "filters": {"exclude_st": True, "exclude_bj": True}},
+            validation={"train_period": ["2020-01-01", "2023-12-31"], "test_period": ["2024-01-01", "2025-12-31"]},
             expected_market_regime="trend,risk_on",
         )
     )
@@ -179,11 +168,7 @@ class Strategy(BaseStrategy):
     )
     monkeypatch.setenv("ALLOW_UNSAFE_STRATEGY_PATH", "1")
 
-    payload = validate_strategy_module(
-        str(strategy_path),
-        strict=True,
-        include_static=False,
-    )
+    payload = validate_strategy_module(str(strategy_path), strict=True, include_static=False)
     codes = {issue["code"] for issue in payload["issues"]}
 
     assert payload["ok"] is False

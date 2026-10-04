@@ -1,10 +1,10 @@
 """Value-based factor template - valuation and fundamental indicators."""
+
 from __future__ import annotations
 
 from factor_runtime import FactorDefinition, FactorEvaluationSpec
 from quant_runtime.features import FeatureGraph
 from quant_runtime.stores import BaseRef
-
 
 FACTOR_NAME = "value_template"
 FACTOR_PERIODS = 60

@@ -8,7 +8,6 @@ import pytest
 from tools import generate_dependency_diagram as generator
 from tools.audit_dependency_graph import build_dependency_graph, collect_source_files
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -39,12 +38,7 @@ def test_generated_payload_and_mermaid_are_deterministic(tmp_path: Path) -> None
     module_graph = build_dependency_graph(paths, root=tmp_path)
     selected = generator.select_graph(module_graph, granularity="package")
 
-    payload = generator.build_graph_payload(
-        module_graph,
-        selected,
-        source_file_count=len(paths),
-        granularity="package",
-    )
+    payload = generator.build_graph_payload(module_graph, selected, source_file_count=len(paths), granularity="package")
     mmd = generator.render_mermaid(selected, granularity="package")
 
     assert payload["nodes"] == ["app", "core"]
@@ -61,16 +55,7 @@ def test_main_writes_and_checks_json_mermaid_and_dot(tmp_path: Path) -> None:
     mmd_out = tmp_path / "artifacts" / "graph.mmd"
     dot_out = tmp_path / "artifacts" / "graph.dot"
 
-    args = [
-        "--root",
-        str(tmp_path),
-        "--json-out",
-        str(json_out),
-        "--mmd-out",
-        str(mmd_out),
-        "--dot-out",
-        str(dot_out),
-    ]
+    args = ["--root", str(tmp_path), "--json-out", str(json_out), "--mmd-out", str(mmd_out), "--dot-out", str(dot_out)]
     assert generator.main(args) == 0
     assert json.loads(json_out.read_text(encoding="utf-8"))["edge_count"] == 1
     assert generator.main([*args, "--check"]) == 0

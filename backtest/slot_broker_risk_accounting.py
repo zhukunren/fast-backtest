@@ -1,15 +1,16 @@
 """Daily accounting projection for the slot-broker risk shadow ledger."""
+
 from __future__ import annotations
 
-from typing import Any, cast
 import math
+from typing import Any, cast
 
 import pandas as pd
 
-from core.constants import COL_TRADE_DATE
 from backtest.ledger_contracts import DailySnapshot
-from .costs import fill_totals
+from core.constants import COL_TRADE_DATE
 
+from .costs import fill_totals
 from .slot_broker_risk_primitives import RiskDayContext, SlotShadowState
 
 _MONEY_TOTALS = ("commission", "stamp_tax", "slippage_cost", "fee_cost", "total_cost")
@@ -33,9 +34,7 @@ def record_daily_accounting(
     )
     equity = float(state.cash + position_value)
     previous_equity = (
-        float(cast(Any, state.daily_rows[-1]["equity"]))
-        if state.daily_rows
-        else float(state.initial_capital)
+        float(cast(Any, state.daily_rows[-1]["equity"])) if state.daily_rows else float(state.initial_capital)
     )
     charges = fill_totals(emitted_rows)
     strategy_charges = fill_totals(strategy_rows)
@@ -56,8 +55,10 @@ def record_daily_accounting(
             "position_value_abs": float(position_value),
             "daily_return": equity / previous_equity - 1.0 if previous_equity else 0.0,
             **{f"risk_{name}": float(value) if name in _MONEY_TOTALS else value for name, value in charges.items()},
-            **{f"strategy_{name}": float(strategy_charges[name]) if name in _MONEY_TOTALS else strategy_charges[name]
-               for name in (*_MONEY_TOTALS, "buy_count", "sell_count")},
+            **{
+                f"strategy_{name}": float(strategy_charges[name]) if name in _MONEY_TOTALS else strategy_charges[name]
+                for name in (*_MONEY_TOTALS, "buy_count", "sell_count")
+            },
         }
     )
     state.daily_rows.append(snapshot_row)

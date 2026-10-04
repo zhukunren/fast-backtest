@@ -37,11 +37,7 @@ def _resolve_strategy_names(selected: list[str] | None) -> list[str]:
     if not LIBRARY_ROOT.is_dir():
         return []
     return sorted(
-        [
-            path.name
-            for path in LIBRARY_ROOT.iterdir()
-            if path.is_dir() and not path.name.startswith(("_", "."))
-        ],
+        [path.name for path in LIBRARY_ROOT.iterdir() if path.is_dir() and not path.name.startswith(("_", "."))],
         key=str.casefold,
     )
 
@@ -71,11 +67,7 @@ def inspect_cache(name: str) -> CacheCleanResult | None:
     )
 
 
-def clean_invalid_library_caches(
-    names: list[str] | None = None,
-    *,
-    dry_run: bool = True,
-) -> list[CacheCleanResult]:
+def clean_invalid_library_caches(names: list[str] | None = None, *, dry_run: bool = True) -> list[CacheCleanResult]:
     results: list[CacheCleanResult] = []
     for name in _resolve_strategy_names(names):
         result = inspect_cache(name)
@@ -90,16 +82,9 @@ def clean_invalid_library_caches(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="清理 web 策略库中损坏或无法读取的 cache generation")
     parser.add_argument(
-        "--name",
-        dest="names",
-        action="append",
-        help="指定策略目录名；可重复传入多次。默认扫描全部策略。",
+        "--name", dest="names", action="append", help="指定策略目录名；可重复传入多次。默认扫描全部策略。"
     )
-    parser.add_argument(
-        "--apply",
-        action="store_true",
-        help="实际删除无效 cache。默认仅 dry-run 预览。",
-    )
+    parser.add_argument("--apply", action="store_true", help="实际删除无效 cache。默认仅 dry-run 预览。")
     args = parser.parse_args(argv)
 
     results = clean_invalid_library_caches(args.names, dry_run=not args.apply)

@@ -1,4 +1,5 @@
 """Integration tests for panel parallelization equivalence and determinism."""
+
 from __future__ import annotations
 
 import hashlib
@@ -22,7 +23,6 @@ from core.execution_policy import get_execution_policy
 from strategies.api import load_strategy
 from strategies.spec import get_strategy_spec
 from tests_support import build_price_frame, temporary_env, write_local_market_dataset
-
 
 pytestmark = pytest.mark.integration
 
@@ -51,24 +51,15 @@ def test_market_feature_strategy_parallelizes_only_stock_features():
                     "amount": close * (1_000_000 + stock_index * 1000 + day_index),
                 }
             )
-    frame = pd.DataFrame(rows).sort_values(
-        ["stock_code", "trade_date"], kind="mergesort"
-    ).reset_index(drop=True)
+    frame = pd.DataFrame(rows).sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
     panel = PricePanel.from_frame(frame)
-    strategy = load_strategy(
-        "strategy_library.validated.codex_2021_now_star_chinext_3x2"
-    )
+    strategy = load_strategy("strategy_library.validated.codex_2021_now_star_chinext_3x2")
     descriptor = LoadedStrategyDescriptor.build(
-        module_path="strategy_library.validated.codex_2021_now_star_chinext_3x2",
-        strategy=strategy,
+        module_path="strategy_library.validated.codex_2021_now_star_chinext_3x2", strategy=strategy
     )
 
     sequential = DecisionProgramExecutor(
-        descriptor=descriptor,
-        strategy=strategy,
-        spec=descriptor.spec,
-        profile_timing=False,
-        timings={},
+        descriptor=descriptor, strategy=strategy, spec=descriptor.spec, profile_timing=False, timings={}
     ).execute(panel)
 
     partitions = _partition_panel_by_stock_ranges(panel, n_partitions=3)
@@ -77,26 +68,17 @@ def test_market_feature_strategy_parallelizes_only_stock_features():
         for start, stop, stock_start, stock_stop in partitions
     ]
     with ThreadPoolExecutor(max_workers=2, thread_name_prefix="test-panel-feature") as executor:
-        futures = [
-            executor.submit(_execute_stock_feature_partition, task)
-            for task in tasks
-        ]
+        futures = [executor.submit(_execute_stock_feature_partition, task) for task in tasks]
         feature_results = [future.result() for future in futures]
     feature_store = _merge_stock_feature_partition_results(panel, feature_results)
     parallel = DecisionProgramExecutor(
-        descriptor=descriptor,
-        strategy=strategy,
-        spec=descriptor.spec,
-        profile_timing=False,
-        timings={},
+        descriptor=descriptor, strategy=strategy, spec=descriptor.spec, profile_timing=False, timings={}
     ).execute_signal_stage(panel, feature_store)
 
     assert sequential.column_store.names == parallel.column_store.names
     for name in sequential.column_store.names:
         assert np.array_equal(
-            sequential.column_store.columns[name],
-            parallel.column_store.columns[name],
-            equal_nan=True,
+            sequential.column_store.columns[name], parallel.column_store.columns[name], equal_nan=True
         )
     assert np.array_equal(sequential.buy_raw, parallel.buy_raw)
     assert np.array_equal(sequential.sell_raw, parallel.sell_raw)
@@ -104,8 +86,8 @@ def test_market_feature_strategy_parallelizes_only_stock_features():
 
 def test_market_feature_strategy_entrypoint_parallel_equivalence(monkeypatch):
     """The production panel entrypoint preserves full-panel market stages."""
-    import data.market_panel as market_panel
     import backtest.engine_batch_parallel_support as parallel_support
+    import data.market_panel as market_panel
     from strategies.descriptor import LoadedStrategyDescriptor
 
     dates = pd.bdate_range("2023-01-03", periods=70)
@@ -127,9 +109,7 @@ def test_market_feature_strategy_entrypoint_parallel_equivalence(monkeypatch):
                     "amount": close * volume,
                 }
             )
-    frame = pd.DataFrame(rows).sort_values(
-        ["stock_code", "trade_date"], kind="mergesort"
-    ).reset_index(drop=True)
+    frame = pd.DataFrame(rows).sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
 
     def fake_read_price_panel(stock_codes_arg, *, start_date, end_date, columns, cfg):
         assert tuple(stock_codes_arg) == stock_codes
@@ -148,10 +128,7 @@ def test_market_feature_strategy_entrypoint_parallel_equivalence(monkeypatch):
     strategy_module = "strategy_library.validated.codex_2021_now_star_chinext_3x2"
     strategy = load_strategy(strategy_module)
     spec = get_strategy_spec(module=strategy)
-    descriptor = LoadedStrategyDescriptor.build(
-        module_path=strategy_module,
-        strategy=strategy,
-    )
+    descriptor = LoadedStrategyDescriptor.build(module_path=strategy_module, strategy=strategy)
     cfg = apply_config_overrides(
         get_config(reload=True),
         {
@@ -170,11 +147,7 @@ def test_market_feature_strategy_entrypoint_parallel_equivalence(monkeypatch):
         strategy_descriptor=descriptor,
         stock_code_list=stock_codes,
     )
-    sequential = run_backtest_all_stocks(
-        dates[0].strftime("%Y%m%d"),
-        dates[-1].strftime("%Y%m%d"),
-        ctx=ctx_seq,
-    )
+    sequential = run_backtest_all_stocks(dates[0].strftime("%Y%m%d"), dates[-1].strftime("%Y%m%d"), ctx=ctx_seq)
 
     cfg_parallel = apply_config_overrides(cfg, {"performance.kernel_threads": 2})
     ctx_parallel = create_backtest_context(
@@ -185,19 +158,13 @@ def test_market_feature_strategy_entrypoint_parallel_equivalence(monkeypatch):
         strategy_descriptor=descriptor,
         stock_code_list=stock_codes,
     )
-    parallel = run_backtest_all_stocks(
-        dates[0].strftime("%Y%m%d"),
-        dates[-1].strftime("%Y%m%d"),
-        ctx=ctx_parallel,
-    )
+    parallel = run_backtest_all_stocks(dates[0].strftime("%Y%m%d"), dates[-1].strftime("%Y%m%d"), ctx=ctx_parallel)
 
     assert sequential.price_panel.row_count == parallel.price_panel.row_count
     assert sequential.column_store.names == parallel.column_store.names
     for name in sequential.column_store.names:
         assert np.array_equal(
-            sequential.column_store.columns[name],
-            parallel.column_store.columns[name],
-            equal_nan=True,
+            sequential.column_store.columns[name], parallel.column_store.columns[name], equal_nan=True
         )
     assert np.array_equal(sequential.buy_raw, parallel.buy_raw)
     assert np.array_equal(sequential.sell_raw, parallel.sell_raw)
@@ -207,9 +174,9 @@ def test_market_feature_strategy_entrypoint_parallel_equivalence(monkeypatch):
 def test_full_curve_result_is_parallel_equivalent(monkeypatch):
     """Stock partitioning must preserve the final portfolio/equity result."""
     import data.market_panel as market_panel
+    from backtest.engines.decision_program_executor import DecisionProgramExecutor
     from backtest.orchestration import run_backtest
     from backtest.result import CurvePayload
-    from backtest.engines.decision_program_executor import DecisionProgramExecutor
     from strategies.descriptor import LoadedStrategyDescriptor
 
     dates = pd.bdate_range("2023-01-03", periods=12)
@@ -231,9 +198,7 @@ def test_full_curve_result_is_parallel_equivalent(monkeypatch):
                     "amount": close * volume,
                 }
             )
-    frame = pd.DataFrame(rows).sort_values(
-        ["stock_code", "trade_date"], kind="mergesort"
-    ).reset_index(drop=True)
+    frame = pd.DataFrame(rows).sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
 
     def fake_read_price_panel(stock_codes_arg, *, start_date, end_date, columns, cfg):
         assert tuple(stock_codes_arg) == stock_codes
@@ -247,19 +212,12 @@ def test_full_curve_result_is_parallel_equivalent(monkeypatch):
         signal_panel_rows.append(panel.row_count)
         return original_signal_stage(self, panel, store)
 
-    monkeypatch.setattr(
-        DecisionProgramExecutor,
-        "execute_signal_stage",
-        _record_signal_panel,
-    )
+    monkeypatch.setattr(DecisionProgramExecutor, "execute_signal_stage", _record_signal_panel)
 
     strategy_module = "strategy_library.builtin.offline_smoke"
     strategy = load_strategy(strategy_module)
     spec = get_strategy_spec(module=strategy)
-    descriptor = LoadedStrategyDescriptor.build(
-        module_path=strategy_module,
-        strategy=strategy,
-    )
+    descriptor = LoadedStrategyDescriptor.build(module_path=strategy_module, strategy=strategy)
     cfg = apply_config_overrides(
         get_config(reload=True),
         {
@@ -294,11 +252,7 @@ def test_full_curve_result_is_parallel_equivalent(monkeypatch):
     assert isinstance(sequential.payload, CurvePayload)
     assert isinstance(parallel.payload, CurvePayload)
     assert sequential.request.signal_stock_count == parallel.request.signal_stock_count
-    pd.testing.assert_frame_equal(
-        sequential.payload.equity_curve,
-        parallel.payload.equity_curve,
-        check_exact=True,
-    )
+    pd.testing.assert_frame_equal(sequential.payload.equity_curve, parallel.payload.equity_curve, check_exact=True)
     assert sequential.payload.metrics == parallel.payload.metrics
     assert signal_panel_rows == [len(frame), len(frame)]
 
@@ -333,11 +287,7 @@ def _create_large_panel_dataset(sample_dir: Path, n_stocks: int = 50, n_days: in
         )
         price_frames[code] = price_df
 
-    write_local_market_dataset(
-        sample_dir,
-        price_frames=price_frames,
-        stock_rows=stock_rows,
-    )
+    write_local_market_dataset(sample_dir, price_frames=price_frames, stock_rows=stock_rows)
 
     # Return date range for backtest
     return trade_days[0].strftime("%Y%m%d"), trade_days[-1].strftime("%Y%m%d")
@@ -371,17 +321,14 @@ def _compare_results(result1, result2, label1: str, label2: str) -> list[str]:
     # Compare panel structure
     if result1.price_panel.row_count != result2.price_panel.row_count:
         differences.append(
-            f"Row count mismatch: {label1}={result1.price_panel.row_count} "
-            f"vs {label2}={result2.price_panel.row_count}"
+            f"Row count mismatch: {label1}={result1.price_panel.row_count} vs {label2}={result2.price_panel.row_count}"
         )
 
     # Compare column names
     names1 = set(result1.column_store.names)
     names2 = set(result2.column_store.names)
     if names1 != names2:
-        differences.append(
-            f"Column names differ: {label1}={names1} vs {label2}={names2}"
-        )
+        differences.append(f"Column names differ: {label1}={names1} vs {label2}={names2}")
         return differences  # Can't compare arrays if columns differ
 
     # Compare each column array
@@ -393,9 +340,7 @@ def _compare_results(result1, result2, label1: str, label2: str) -> list[str]:
             # Count differences
             diff_mask = ~np.isclose(col1, col2, equal_nan=True)
             n_diff = diff_mask.sum()
-            differences.append(
-                f"Column {name!r} differs at {n_diff}/{len(col1)} positions"
-            )
+            differences.append(f"Column {name!r} differs at {n_diff}/{len(col1)} positions")
 
     # Compare buy/sell signals
     if not np.array_equal(result1.buy_raw, result2.buy_raw):
@@ -444,12 +389,12 @@ def test_sequential_vs_parallel_equivalence():
 
             # Build run context
             from strategies.descriptor import LoadedStrategyDescriptor
+
             descriptor = LoadedStrategyDescriptor.build(
-                module_path="strategy_library.builtin.offline_smoke",
-                strategy=strategy,
+                module_path="strategy_library.builtin.offline_smoke", strategy=strategy
             )
 
-                    # Run with kernel_threads=1 (sequential)
+            # Run with kernel_threads=1 (sequential)
             ctx_seq = create_backtest_context(
                 cfg=cfg,
                 spec=spec,
@@ -457,11 +402,7 @@ def test_sequential_vs_parallel_equivalence():
                 strategy=strategy,
                 strategy_descriptor=descriptor,
             )
-            result_seq = run_backtest_all_stocks(
-                start_date,
-                end_date,
-                ctx=ctx_seq,
-            )
+            result_seq = run_backtest_all_stocks(start_date, end_date, ctx=ctx_seq)
 
             # Run with kernel_threads=4 (parallel)
             cfg_parallel = apply_config_overrides(cfg, {"performance.kernel_threads": 4})
@@ -472,20 +413,14 @@ def test_sequential_vs_parallel_equivalence():
                 strategy=strategy,
                 strategy_descriptor=descriptor,
             )
-            result_par = run_backtest_all_stocks(
-                start_date,
-                end_date,
-                ctx=ctx_par,
-            )
+            result_par = run_backtest_all_stocks(start_date, end_date, ctx=ctx_par)
 
             # Compare results
             differences = _compare_results(result_seq, result_par, "sequential", "parallel")
 
             if differences:
                 pytest.fail(
-                    "Sequential and parallel results differ:\n"
-                    +
-                    "\n".join(f"  - {diff}" for diff in differences)
+                    "Sequential and parallel results differ:\n" + "\n".join(f"  - {diff}" for diff in differences)
                 )
 
             print(f"OK: sequential vs parallel identical ({result_seq.price_panel.row_count} rows)")
@@ -493,6 +428,7 @@ def test_sequential_vs_parallel_equivalence():
     finally:
         # Cleanup
         import shutil
+
         shutil.rmtree(sample_dir, ignore_errors=True)
 
 
@@ -519,9 +455,9 @@ def test_parallel_determinism():
             spec = get_strategy_spec(module=strategy)
 
             from strategies.descriptor import LoadedStrategyDescriptor
+
             descriptor = LoadedStrategyDescriptor.build(
-                module_path="strategy_library.builtin.offline_smoke",
-                strategy=strategy,
+                module_path="strategy_library.builtin.offline_smoke", strategy=strategy
             )
 
             # Run 3 times
@@ -534,14 +470,10 @@ def test_parallel_determinism():
                     strategy=strategy,
                     strategy_descriptor=descriptor,
                 )
-                result = run_backtest_all_stocks(
-                    start_date,
-                    end_date,
-                    ctx=ctx,
-                )
+                result = run_backtest_all_stocks(start_date, end_date, ctx=ctx)
                 hash_val = _hash_run_result(result)
                 hashes.append(hash_val)
-                print(f"  Run {i+1}: hash={hash_val[:16]}...")
+                print(f"  Run {i + 1}: hash={hash_val[:16]}...")
 
             # All hashes should be identical
             if len(set(hashes)) != 1:
@@ -556,6 +488,7 @@ def test_parallel_determinism():
 
     finally:
         import shutil
+
         shutil.rmtree(sample_dir, ignore_errors=True)
 
 
@@ -581,9 +514,9 @@ def test_parallel_below_threshold():
             spec = get_strategy_spec(module=strategy)
 
             from strategies.descriptor import LoadedStrategyDescriptor
+
             descriptor = LoadedStrategyDescriptor.build(
-                module_path="strategy_library.builtin.offline_smoke",
-                strategy=strategy,
+                module_path="strategy_library.builtin.offline_smoke", strategy=strategy
             )
 
             ctx = create_backtest_context(
@@ -594,11 +527,7 @@ def test_parallel_below_threshold():
                 strategy_descriptor=descriptor,
             )
 
-            result = run_backtest_all_stocks(
-                start_date,
-                end_date,
-                ctx=ctx,
-            )
+            result = run_backtest_all_stocks(start_date, end_date, ctx=ctx)
 
             # Should complete without error
             assert result.price_panel.row_count > 0
@@ -608,6 +537,7 @@ def test_parallel_below_threshold():
 
     finally:
         import shutil
+
         shutil.rmtree(sample_dir, ignore_errors=True)
 
 

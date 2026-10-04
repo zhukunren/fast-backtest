@@ -6,38 +6,19 @@ import pandas as pd
 import pytest
 from pydantic import ValidationError as PydanticValidationError
 
-from core.exceptions import ValidationError
-from core.models import (
-    BacktestMetrics,
-    PriceRecord,
-    RiskControlConfig,
-    SignalRecord,
-    StrategySignalOutput,
-    TradeRecord,
-)
 from core import validation
-
+from core.exceptions import ValidationError
+from core.models import BacktestMetrics, PriceRecord, RiskControlConfig, SignalRecord, StrategySignalOutput, TradeRecord
 
 pytestmark = pytest.mark.unit
 
 
 def test_signal_and_price_models_normalize_and_validate_cross_field_contracts() -> None:
-    signal = SignalRecord(
-        trade_date="2025-01-02",
-        stock_code=" 000001.SZ ",
-        direction=" BUY ",
-    )
+    signal = SignalRecord(trade_date="2025-01-02", stock_code=" 000001.SZ ", direction=" BUY ")
     assert signal.stock_code == "000001.SZ"
     assert signal.direction == "buy"
 
-    price = PriceRecord(
-        trade_date="2025-01-02",
-        stock_code=" 000001.SZ ",
-        open=10.0,
-        high=11.0,
-        low=9.0,
-        close=10.5,
-    )
+    price = PriceRecord(trade_date="2025-01-02", stock_code=" 000001.SZ ", open=10.0, high=11.0, low=9.0, close=10.5)
     assert price.stock_code == "000001.SZ"
 
     with pytest.raises(PydanticValidationError, match="stock_code"):
@@ -45,43 +26,17 @@ def test_signal_and_price_models_normalize_and_validate_cross_field_contracts() 
     with pytest.raises(PydanticValidationError, match="direction"):
         SignalRecord(trade_date="2025-01-02", stock_code="000001.SZ", direction="hold")
     with pytest.raises(PydanticValidationError, match="stock_code"):
-        PriceRecord(
-            trade_date="2025-01-02",
-            stock_code=" ",
-            open=10.0,
-            high=11.0,
-            low=9.0,
-            close=10.0,
-        )
+        PriceRecord(trade_date="2025-01-02", stock_code=" ", open=10.0, high=11.0, low=9.0, close=10.0)
     with pytest.raises(PydanticValidationError, match=r"high\(8.0\)"):
-        PriceRecord(
-            trade_date="2025-01-02",
-            stock_code="000001.SZ",
-            open=10.0,
-            high=8.0,
-            low=9.0,
-            close=9.5,
-        )
+        PriceRecord(trade_date="2025-01-02", stock_code="000001.SZ", open=10.0, high=8.0, low=9.0, close=9.5)
     for close, message in ((8.0, "必须 >= low"), (12.0, "必须 <= high")):
         with pytest.raises(PydanticValidationError, match=message):
-            PriceRecord(
-                trade_date="2025-01-02",
-                stock_code="000001.SZ",
-                open=10.0,
-                high=11.0,
-                low=9.0,
-                close=close,
-            )
+            PriceRecord(trade_date="2025-01-02", stock_code="000001.SZ", open=10.0, high=11.0, low=9.0, close=close)
 
 
 def test_trade_signal_metrics_and_risk_models_cover_valid_and_invalid_boundaries() -> None:
     trade = TradeRecord(
-        entry_date="2025-01-02",
-        entry_price=10.0,
-        exit_date="2025-01-03",
-        exit_price=11.0,
-        return_pct=0.1,
-        hold_days=1,
+        entry_date="2025-01-02", entry_price=10.0, exit_date="2025-01-03", exit_price=11.0, return_pct=0.1, hold_days=1
     )
     assert trade.return_pct == pytest.approx(0.1)
     for changes, message in (
@@ -134,14 +89,10 @@ def test_trade_signal_metrics_and_risk_models_cover_valid_and_invalid_boundaries
         RiskControlConfig(warn_drawdown=0.1, danger_drawdown=0.2, lock_drawdown=0.2)
 
 
-def test_validation_settings_respect_env_config_defaults_and_aliases(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_validation_settings_respect_env_config_defaults_and_aliases(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("PYDANTIC_VALIDATE", raising=False)
     monkeypatch.delenv("PYDANTIC_VALIDATE_SAMPLE", raising=False)
-    cfg = SimpleNamespace(
-        run=SimpleNamespace(pydantic_validate=True, pydantic_validate_sample=7)
-    )
+    cfg = SimpleNamespace(run=SimpleNamespace(pydantic_validate=True, pydantic_validate_sample=7))
     assert validation._get_settings(cfg) == validation.ValidationSettings(True, 7)
     assert validation._get_settings() == validation.ValidationSettings(False, 0)
 
@@ -161,9 +112,7 @@ def test_validation_settings_respect_env_config_defaults_and_aliases(
     assert validation._get_settings().sample_size == 3
 
 
-def test_validation_wrappers_are_lazy_sampled_and_translate_row_errors(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_validation_wrappers_are_lazy_sampled_and_translate_row_errors(monkeypatch: pytest.MonkeyPatch) -> None:
     validation.clear_validation_cache()
     monkeypatch.setenv("PYDANTIC_VALIDATE", "0")
     validation.maybe_validate_signal_frame(pd.DataFrame([{"bad": "row"}]))
@@ -185,24 +134,13 @@ def test_validation_wrappers_are_lazy_sampled_and_translate_row_errors(
     assert error.value.errors
 
     price_frame = pd.DataFrame(
-        [
-            {
-                "trade_date": "2025-01-02",
-                "stock_code": "000001.SZ",
-                "open": 10.0,
-                "high": 11.0,
-                "low": 9.0,
-                "close": 12.0,
-            }
-        ]
+        [{"trade_date": "2025-01-02", "stock_code": "000001.SZ", "open": 10.0, "high": 11.0, "low": 9.0, "close": 12.0}]
     )
     with pytest.raises(ValidationError, match="prices.*row=0"):
         validation.maybe_validate_price_frame(price_frame, source="prices")
 
 
-def test_trade_and_metrics_wrappers_handle_empty_valid_and_invalid_payloads(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_trade_and_metrics_wrappers_handle_empty_valid_and_invalid_payloads(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PYDANTIC_VALIDATE", "1")
     validation.maybe_validate_trade_records(pd.DataFrame())
     validation.maybe_validate_trade_records(None)
@@ -224,8 +162,7 @@ def test_trade_and_metrics_wrappers_handle_empty_valid_and_invalid_payloads(
     validation.maybe_validate_trade_records(trades)
     with pytest.raises(ValidationError, match="metrics"):
         validation.maybe_validate_metrics(
-            {"cumulative_return": 0.1, "max_drawdown": -0.1, "win_rate": 2.0},
-            source="metrics",
+            {"cumulative_return": 0.1, "max_drawdown": -0.1, "win_rate": 2.0}, source="metrics"
         )
 
 

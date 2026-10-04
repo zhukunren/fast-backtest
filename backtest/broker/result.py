@@ -1,6 +1,7 @@
 """
 Structured result for broker portfolio execution.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -34,11 +35,7 @@ class BrokerResultProjector:
     state: BrokerExecutionState
 
     @staticmethod
-    def empty(
-        trade_days: list[pd.Timestamp],
-        *,
-        initial_capital: float,
-    ) -> BrokerPortfolioResult:
+    def empty(trade_days: list[pd.Timestamp], *, initial_capital: float) -> BrokerPortfolioResult:
         equity_curve = pd.DataFrame(
             {
                 COL_TRADE_DATE: trade_days,
@@ -62,24 +59,15 @@ class BrokerResultProjector:
         )
 
     def build(self) -> BrokerPortfolioResult:
-        validate_ledger_invariants(
-            self.state.broker.orders,
-            self.state.broker.fills,
-            self.state.daily_rows,
-        )
+        validate_ledger_invariants(self.state.broker.orders, self.state.broker.fills, self.state.daily_rows)
         equity_curve, orders_df, fills_df = self._build_frames()
         risk_result = apply_risk_overlay(self.state, equity_curve, fills_df)
-        if self.state.risk_cfg is not None and bool(
-            getattr(self.state.risk_cfg, "enabled", False)
-        ):
+        if self.state.risk_cfg is not None and bool(getattr(self.state.risk_cfg, "enabled", False)):
             orders_df = project_strategy_orders(
-                orders_df,
-                risk_result.strategy_fills_df,
-                risk_result.strategy_rejections_df,
+                orders_df, risk_result.strategy_fills_df, risk_result.strategy_rejections_df
             )
             validate_ledger_invariants(
-                orders_df.to_dict(orient="records"),
-                risk_result.strategy_fills_df.to_dict(orient="records"),
+                orders_df.to_dict(orient="records"), risk_result.strategy_fills_df.to_dict(orient="records")
             )
         return BrokerPortfolioResult(
             merged_df=risk_result.equity_curve,
@@ -93,20 +81,10 @@ class BrokerResultProjector:
 
     def _build_frames(self) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
         state = self.state
-        equity_curve = ensure_trade_date_normalized(
-            pd.DataFrame(state.daily_rows),
-            col=COL_TRADE_DATE,
-        )
-        equity_curve = equity_curve.sort_values(
-            COL_TRADE_DATE,
-            kind="mergesort",
-        ).reset_index(drop=True)
-        equity_curve["net_value"] = (
-            equity_curve["equity"] / float(state.cfg.portfolio.initial_capital)
-        )
-        equity_curve["daily_return"] = daily_return_from_net_value(
-            equity_curve["net_value"]
-        )
+        equity_curve = ensure_trade_date_normalized(pd.DataFrame(state.daily_rows), col=COL_TRADE_DATE)
+        equity_curve = equity_curve.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
+        equity_curve["net_value"] = equity_curve["equity"] / float(state.cfg.portfolio.initial_capital)
+        equity_curve["daily_return"] = daily_return_from_net_value(equity_curve["net_value"])
         equity_curve["sum_net_value"] = equity_curve["net_value"]
         orders_df = (
             pd.DataFrame([order.to_intent().to_record() for order in state.broker.orders])

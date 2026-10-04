@@ -27,16 +27,16 @@ const props = defineProps<{
 const granularity = ref<ReturnHeatmapGranularity>(DEFAULT_RETURN_HEATMAP_GRANULARITY)
 const metricMode = ref<ReturnHeatmapMetricMode>(DEFAULT_RETURN_HEATMAP_METRIC_MODE)
 
-const hasAnyExcessSeries = computed(() => props.strategies.some(item => hasReturnHeatmapExcessSeries(item.data)))
+const hasAnyExcessSeries = computed(() => props.strategies.some((item) => hasReturnHeatmapExcessSeries(item.data)))
 const strategyHeatmaps = computed(() => {
-  return props.strategies.map(item => ({
+  return props.strategies.map((item) => ({
     ...item,
     hasExcessSeries: hasReturnHeatmapExcessSeries(item.data),
     heatmapData: buildReturnHeatmapData(item.data, granularity.value, metricMode.value, 1),
   }))
 })
 const sharedMaxAbs = computed(() => {
-  return Math.max(1, ...strategyHeatmaps.value.map(item => Number(item.heatmapData?.maxAbs ?? 0)))
+  return Math.max(1, ...strategyHeatmaps.value.map((item) => Number(item.heatmapData?.maxAbs ?? 0)))
 })
 const panelNote = computed(() => {
   return buildReturnHeatmapPanelNote({
@@ -47,7 +47,7 @@ const panelNote = computed(() => {
   })
 })
 
-watch(hasAnyExcessSeries, value => {
+watch(hasAnyExcessSeries, (value) => {
   if (!value && metricMode.value === 'excess') {
     metricMode.value = 'return'
   }
@@ -92,17 +92,15 @@ watch(hasAnyExcessSeries, value => {
 
     <div v-if="!strategyHeatmaps.length" class="empty-state detail-chart-empty">暂无可对比的收益热力图数据。</div>
     <div v-else class="compare-heatmap-grid">
-      <article
-        v-for="item in strategyHeatmaps"
-        :key="item.name"
-        class="compare-heatmap-card"
-      >
+      <article v-for="item in strategyHeatmaps" :key="item.name" class="compare-heatmap-card">
         <header class="compare-heatmap-card-head">
           <div>
             <h3 class="compare-chart-title">{{ item.title }}</h3>
             <p class="compare-summary-note">{{ item.name }}</p>
           </div>
-          <span v-if="metricMode === 'excess' && !item.hasExcessSeries" class="trade-tag state-warning">缺少超额曲线</span>
+          <span v-if="metricMode === 'excess' && !item.hasExcessSeries" class="trade-tag state-warning"
+            >缺少超额曲线</span
+          >
         </header>
 
         <div v-if="!item.heatmapData" class="empty-state detail-chart-empty compare-heatmap-empty">

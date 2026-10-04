@@ -1,6 +1,6 @@
+import sys
 from pathlib import Path
 from types import ModuleType
-import sys
 from unittest.mock import patch
 
 import pandas as pd
@@ -10,7 +10,6 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tests_support import build_price_frame
 from core.exceptions import PriceDataError
 from data.market_data import (
     _build_preload_ohlcv_iterator,
@@ -18,6 +17,7 @@ from data.market_data import (
     _read_preload_ohlcv_frame,
     preload_ohlcv_frames,
 )
+from tests_support import build_price_frame
 
 
 def _make_df(code: str) -> pd.DataFrame:
@@ -41,9 +41,7 @@ def test_non_stock_preload_skips_blank_and_duplicate_codes() -> None:
 
     with patch("data.market_data.read_ohlcv_from_mysql", side_effect=_fake_read):
         cache = preload_ohlcv_frames(
-            [" AAA.SZ ", "", None, "AAA.SZ", "BBB.SZ", "BBB.SZ"],
-            symbol_type="index",
-            cfg=None,
+            [" AAA.SZ ", "", None, "AAA.SZ", "BBB.SZ", "BBB.SZ"], symbol_type="index", cfg=None
         )
 
     assert calls == ["AAA.SZ", "BBB.SZ"]
@@ -52,9 +50,10 @@ def test_non_stock_preload_skips_blank_and_duplicate_codes() -> None:
 
 
 def test_iter_unique_nonempty_symbol_codes_preserves_first_seen_order() -> None:
-    assert list(
-        _iter_unique_nonempty_symbol_codes([" AAA.SZ ", "", None, "AAA.SZ", "BBB.SZ", "BBB.SZ"])
-    ) == ["AAA.SZ", "BBB.SZ"]
+    assert list(_iter_unique_nonempty_symbol_codes([" AAA.SZ ", "", None, "AAA.SZ", "BBB.SZ", "BBB.SZ"])) == [
+        "AAA.SZ",
+        "BBB.SZ",
+    ]
 
 
 def test_non_stock_preload_raises_missing_symbol_when_allow_missing_disabled() -> None:
@@ -68,12 +67,7 @@ def test_non_stock_preload_raises_missing_symbol_when_allow_missing_disabled() -
 
     with patch("data.market_data.read_ohlcv_from_mysql", side_effect=_fake_read):
         with pytest.raises(PriceDataError):
-            preload_ohlcv_frames(
-                ["AAA.SZ", "BBB.SZ", "CCC.SZ"],
-                symbol_type="index",
-                allow_missing=False,
-                cfg=None,
-            )
+            preload_ohlcv_frames(["AAA.SZ", "BBB.SZ", "CCC.SZ"], symbol_type="index", allow_missing=False, cfg=None)
 
     assert calls == ["AAA.SZ", "BBB.SZ"]
 
@@ -82,12 +76,7 @@ def test_read_preload_ohlcv_frame_skips_or_reraises_missing_reads_by_flag() -> N
     with patch("data.market_data.read_ohlcv_from_mysql", side_effect=PriceDataError("missing")):
         assert (
             _read_preload_ohlcv_frame(
-                "AAA.SZ",
-                symbol_type="stock",
-                start_date="20240101",
-                end_date="20240131",
-                cfg=None,
-                allow_missing=True,
+                "AAA.SZ", symbol_type="stock", start_date="20240101", end_date="20240131", cfg=None, allow_missing=True
             )
             is None
         )
@@ -95,12 +84,7 @@ def test_read_preload_ohlcv_frame_skips_or_reraises_missing_reads_by_flag() -> N
     with patch("data.market_data.read_ohlcv_from_mysql", side_effect=FileNotFoundError("missing")):
         with pytest.raises(FileNotFoundError):
             _read_preload_ohlcv_frame(
-                "AAA.SZ",
-                symbol_type="stock",
-                start_date="20240101",
-                end_date="20240131",
-                cfg=None,
-                allow_missing=False,
+                "AAA.SZ", symbol_type="stock", start_date="20240101", end_date="20240131", cfg=None, allow_missing=False
             )
 
 
@@ -118,18 +102,7 @@ def test_build_preload_ohlcv_iterator_wraps_tqdm_only_when_requested(monkeypatch
     raw_codes = ["AAA.SZ", "BBB.SZ"]
     assert _build_preload_ohlcv_iterator(raw_codes, progress_desc=None, show_progress=False) is raw_codes
 
-    wrapped = _build_preload_ohlcv_iterator(
-        raw_codes,
-        progress_desc="Warmup",
-        show_progress=True,
-    )
+    wrapped = _build_preload_ohlcv_iterator(raw_codes, progress_desc="Warmup", show_progress=True)
 
     assert wrapped == ["wrapped"]
-    assert calls == [
-        {
-            "codes": ["AAA.SZ", "BBB.SZ"],
-            "desc": "Warmup",
-            "unit": "stock",
-            "dynamic_ncols": True,
-        }
-    ]
+    assert calls == [{"codes": ["AAA.SZ", "BBB.SZ"], "desc": "Warmup", "unit": "stock", "dynamic_ncols": True}]

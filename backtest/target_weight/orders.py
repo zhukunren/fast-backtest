@@ -1,9 +1,10 @@
 """Frozen target quantities and retryable intents; the broker alone owns assets."""
+
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
-import math
 
 import numpy as np
 import pandas as pd
@@ -18,25 +19,70 @@ from trading.lot_rules import buy_min_qty, buy_qty_step, normalize_buy_qty, norm
 from .context import AccountMark, mark_account
 from .decision import validate_target_weight_trade_constraints
 
-
 TARGET_INTENT_COLUMNS = (
-    "intent_id", "target_id", "stock_code", "side", "initial_qty", "target_qty",
-    "sizing_price", "sizing_source", "filled_qty", "attempts", "status", "reason",
+    "intent_id",
+    "target_id",
+    "stock_code",
+    "side",
+    "initial_qty",
+    "target_qty",
+    "sizing_price",
+    "sizing_source",
+    "filled_qty",
+    "attempts",
+    "status",
+    "reason",
     "remaining_qty",
 )
 TARGET_ORDER_COLUMNS = (
-    "order_id", "trade_date", "stock_code", "side", "qty", "requested_qty",
-    "filled_qty", "remaining_qty", "price", "status", "reason", "source",
-    "exec_price_type", "note", "target_id", "intent_id", "attempt", "target_qty",
+    "order_id",
+    "trade_date",
+    "stock_code",
+    "side",
+    "qty",
+    "requested_qty",
+    "filled_qty",
+    "remaining_qty",
+    "price",
+    "status",
+    "reason",
+    "source",
+    "exec_price_type",
+    "note",
+    "target_id",
+    "intent_id",
+    "attempt",
+    "target_qty",
     "intent_remaining_qty",
 )
 TARGET_FILL_COLUMNS = (
-    "order_id", "trade_date", "stock_code", "side", "qty", "price", "commission",
-    "stamp_tax", "slippage_cost", "total_cost", "cash_delta", "cash_before",
-    "cash_after", "requested_qty", "filled_qty", "remaining_qty", "source",
-    "exec_price_type", "note", "target_id", "intent_id", "attempt", "target_qty",
-    "intent_remaining_qty", "raw_price",
+    "order_id",
+    "trade_date",
+    "stock_code",
+    "side",
+    "qty",
+    "price",
+    "commission",
+    "stamp_tax",
+    "slippage_cost",
+    "total_cost",
+    "cash_delta",
+    "cash_before",
+    "cash_after",
+    "requested_qty",
+    "filled_qty",
+    "remaining_qty",
+    "source",
+    "exec_price_type",
+    "note",
+    "target_id",
+    "intent_id",
+    "attempt",
+    "target_qty",
+    "intent_remaining_qty",
+    "raw_price",
 )
+
 
 @dataclass(frozen=True, slots=True)
 class TargetSnapshot:
@@ -135,10 +181,16 @@ class TargetOrderBook:
                 reason = "below_lot_size"
             target_qty = current + qty if side == "buy" else current - qty
             intent = TargetIntent(
-                intent_id=f"{snapshot.target_id}:{code}:{side}", target_id=snapshot.target_id,
-                stock_code=code, side=side, initial_qty=qty, target_qty=target_qty,
-                sizing_price=price, sizing_source=source,
-                status="rejected" if reason else "pending", reason=reason,
+                intent_id=f"{snapshot.target_id}:{code}:{side}",
+                target_id=snapshot.target_id,
+                stock_code=code,
+                side=side,
+                initial_qty=qty,
+                target_qty=target_qty,
+                sizing_price=price,
+                sizing_source=source,
+                status="rejected" if reason else "pending",
+                reason=reason,
             )
             self.active.append(intent)
             self.intents.append(intent)
@@ -181,8 +233,11 @@ class TargetOrderBook:
             qty = min(qty, sellable)
             if not qty:
                 return 0, price, "t_plus_one" if gap > 0 else "target_reached"
-        qty = (normalize_sell_qty(code, qty, position_qty=sellable, lot_size=self.cfg.portfolio.lot_size)
-               if side == "sell" else normalize_buy_qty(code, qty, lot_size=self.cfg.portfolio.lot_size))
+        qty = (
+            normalize_sell_qty(code, qty, position_qty=sellable, lot_size=self.cfg.portfolio.lot_size)
+            if side == "sell"
+            else normalize_buy_qty(code, qty, lot_size=self.cfg.portfolio.lot_size)
+        )
         return qty, price, "" if qty else "below_lot_size"
 
     def _record_attempt(self, intent: TargetIntent, day: pd.Timestamp, *, price, qty=0, reason="", budget=None) -> None:
@@ -191,17 +246,39 @@ class TargetOrderBook:
         cash_before = self.broker.cash
         fill = None
         if reason or qty <= 0:
-            self.broker.record_skipped_order(trade_date=day.date().isoformat(), stock_code=intent.stock_code,
-                side=intent.side, qty=intent.remaining_qty, price=price, reason=reason or "below_lot_size")
+            self.broker.record_skipped_order(
+                trade_date=day.date().isoformat(),
+                stock_code=intent.stock_code,
+                side=intent.side,
+                qty=intent.remaining_qty,
+                price=price,
+                reason=reason or "below_lot_size",
+            )
         elif intent.side == "sell":
-            fill = self.broker.sell(trade_date=day.date().isoformat(), stock_code=intent.stock_code,
-                                    price=price, qty=qty, note=intent.target_id)
+            fill = self.broker.sell(
+                trade_date=day.date().isoformat(),
+                stock_code=intent.stock_code,
+                price=price,
+                qty=qty,
+                note=intent.target_id,
+            )
         else:
-            fill = self.broker.buy(trade_date=day.date().isoformat(), stock_code=intent.stock_code,
-                                   price=price, qty=qty, cash_budget=budget)
+            fill = self.broker.buy(
+                trade_date=day.date().isoformat(),
+                stock_code=intent.stock_code,
+                price=price,
+                qty=qty,
+                cash_budget=budget,
+            )
         if len(self.broker.orders) == count:
-            self.broker.record_skipped_order(trade_date=day.date().isoformat(), stock_code=intent.stock_code,
-                side=intent.side, qty=intent.remaining_qty, price=price, reason="unexecutable_quantity")
+            self.broker.record_skipped_order(
+                trade_date=day.date().isoformat(),
+                stock_code=intent.stock_code,
+                side=intent.side,
+                qty=intent.remaining_qty,
+                price=price,
+                reason="unexecutable_quantity",
+            )
         if fill is not None:
             intent.filled_qty += fill.qty
             fill.source, fill.exec_price_type = "target_weight", "open"
@@ -212,8 +289,10 @@ class TargetOrderBook:
         if intent.remaining_qty == 0:
             intent.status, intent.reason = "filled", ""
         self.order_metadata[order.order_id] = {
-            "target_id": intent.target_id, "intent_id": intent.intent_id,
-            "attempt": intent.attempts, "target_qty": intent.target_qty,
+            "target_id": intent.target_id,
+            "intent_id": intent.intent_id,
+            "attempt": intent.attempts,
+            "target_qty": intent.target_qty,
             "intent_remaining_qty": intent.remaining_qty,
         }
 
@@ -248,25 +327,41 @@ class TargetOrderBook:
         return result
 
     def _buy_quantities(self, candidates: list[tuple[TargetIntent, int, float]], cash: float) -> dict[str, int]:
-        costs = {intent.intent_id: calculate_execution_cost(price, side="buy", qty=qty, cfg=self.cfg.transaction_cost)
-                 for intent, qty, price in candidates}
+        costs = {
+            intent.intent_id: calculate_execution_cost(price, side="buy", qty=qty, cfg=self.cfg.transaction_cost)
+            for intent, qty, price in candidates
+        }
         if any(cost is None for cost in costs.values()):
             raise ValueError("cannot price target buy costs")
         total_cost = math.fsum(cost.cash_required for cost in costs.values())
         gaps = math.fsum(intent.remaining_qty * price for intent, _, price in candidates)
         prepared = {}
         for intent, qty, price in candidates:
-            budget = costs[intent.intent_id].cash_required if total_cost <= cash else cash * (intent.remaining_qty * price / gaps)
+            budget = (
+                costs[intent.intent_id].cash_required
+                if total_cost <= cash
+                else cash * (intent.remaining_qty * price / gaps)
+            )
             prepared[intent.intent_id] = max_affordable_execution(
-                cash=budget, qty_limit=qty, lot_size=self.cfg.portfolio.lot_size, raw_price=price,
-                cfg=self.cfg.transaction_cost, stock_code=intent.stock_code,
+                cash=budget,
+                qty_limit=qty,
+                lot_size=self.cfg.portfolio.lot_size,
+                raw_price=price,
+                cfg=self.cfg.transaction_cost,
+                stock_code=intent.stock_code,
             )
         remaining = max(0.0, cash - math.fsum(value.cash_required for value in prepared.values() if value is not None))
         for intent, qty, price in candidates:
             previous = prepared[intent.intent_id]
             previous_cost = previous.cash_required if previous is not None else 0.0
-            expanded = max_affordable_execution(cash=remaining + previous_cost, qty_limit=qty,
-                lot_size=self.cfg.portfolio.lot_size, raw_price=price, cfg=self.cfg.transaction_cost, stock_code=intent.stock_code)
+            expanded = max_affordable_execution(
+                cash=remaining + previous_cost,
+                qty_limit=qty,
+                lot_size=self.cfg.portfolio.lot_size,
+                raw_price=price,
+                cfg=self.cfg.transaction_cost,
+                stock_code=intent.stock_code,
+            )
             if expanded is not None:
                 prepared[intent.intent_id] = expanded
                 remaining = max(0.0, remaining + previous_cost - expanded.cash_required)
@@ -301,8 +396,13 @@ class TargetOrderBook:
         if not candidates:
             return
         mark = mark_account(self.broker, self.program.quote_store, day, column="open")
-        available = max(0.0, min(self.broker.cash - self.policy.cash_buffer * mark.equity,
-                               self.policy.max_gross_exposure * mark.equity - (mark.equity - self.broker.cash)))
+        available = max(
+            0.0,
+            min(
+                self.broker.cash - self.policy.cash_buffer * mark.equity,
+                self.policy.max_gross_exposure * mark.equity - (mark.equity - self.broker.cash),
+            ),
+        )
         quantities = self._buy_quantities(candidates, available)
         for candidate_index, (intent, _, price) in enumerate(candidates):
             if candidate_index:

@@ -10,11 +10,12 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.risk_control import apply_risk_fsm
-from backtest.risk_control import apply_risk_control
-from core.exceptions import DataValidationError
-import pandas as pd
 from types import SimpleNamespace
+
+import pandas as pd
+
+from backtest.risk_control import apply_risk_control, apply_risk_fsm
+from core.exceptions import DataValidationError
 
 
 def _assert_close(value: float, expected: float, msg: str, tol: float = 1e-12) -> None:
@@ -52,9 +53,7 @@ def test_state_alignment_and_clear_lock() -> None:
     invested = res["invested_equity"][1]
     expected_ratio = 0.0 if eq == 0 else invested / eq
     _assert_close(
-        res["final_position_ratio"][1],
-        expected_ratio,
-        "utilization should match cash/invested after rebalance",
+        res["final_position_ratio"][1], expected_ratio, "utilization should match cash/invested after rebalance"
     )
 
 
@@ -106,24 +105,14 @@ def test_portfolio_return_scope_does_not_dilute_cash_twice() -> None:
         portfolio_position_ratio=raw_position_ratio,
         **kwargs,
     )
-    invested_result = apply_risk_fsm(
-        daily_returns,
-        buy_exec,
-        sell_exec,
-        position,
-        **kwargs,
-    )
+    invested_result = apply_risk_fsm(daily_returns, buy_exec, sell_exec, position, **kwargs)
 
     _assert_close(portfolio_result["final_position_ratio"][1], 0.5, "risk cap should be active")
     _assert_close(
-        portfolio_result["equity_final"][2],
-        0.99,
-        "portfolio return already includes its 50% cash allocation",
+        portfolio_result["equity_final"][2], 0.99, "portfolio return already includes its 50% cash allocation"
     )
     _assert_close(
-        invested_result["equity_final"][2],
-        0.945,
-        "single-asset return scope should retain invested-only behavior",
+        invested_result["equity_final"][2], 0.945, "single-asset return scope should retain invested-only behavior"
     )
 
 
@@ -204,22 +193,12 @@ def test_apply_risk_control_rejects_infinite_daily_return() -> None:
     )
 
     with pytest.raises(DataValidationError, match="daily_return 存在非有限数值"):
-        apply_risk_control(
-            df,
-            enable_nv=False,
-            enable_dd=False,
-            warn_dd=-0.10,
-            danger_dd=-0.20,
-            lock_dd=-0.30,
-        )
+        apply_risk_control(df, enable_nv=False, enable_dd=False, warn_dd=-0.10, danger_dd=-0.20, lock_dd=-0.30)
 
 
 def test_apply_risk_control_uses_trade_prices_for_signal_close_entry() -> None:
     policy = SimpleNamespace(
-        buy_timing="signal_close",
-        sell_timing="signal_close",
-        shift_t1_sell=False,
-        allow_intraday=False,
+        buy_timing="signal_close", sell_timing="signal_close", shift_t1_sell=False, allow_intraday=False
     )
     df = pd.DataFrame(
         {
@@ -253,10 +232,7 @@ def test_apply_risk_control_uses_trade_prices_for_signal_close_entry() -> None:
 
 def test_apply_risk_control_recognizes_delayed_non_intraday_sell() -> None:
     policy = SimpleNamespace(
-        buy_timing="next_open",
-        sell_timing="signal_close",
-        shift_t1_sell=False,
-        allow_intraday=False,
+        buy_timing="next_open", sell_timing="signal_close", shift_t1_sell=False, allow_intraday=False
     )
     df = pd.DataFrame(
         {
@@ -292,10 +268,7 @@ def main() -> int:
         ("state_alignment", test_state_alignment_and_clear_lock),
         ("pending_reduce", test_pending_reduce),
         ("portfolio_return_scope", test_portfolio_return_scope_does_not_dilute_cash_twice),
-        (
-            "risk_control_portfolio_exposure",
-            test_apply_risk_control_derives_portfolio_exposure_for_cash_returns,
-        ),
+        ("risk_control_portfolio_exposure", test_apply_risk_control_derives_portfolio_exposure_for_cash_returns),
         ("risk_signal_close_entry", test_apply_risk_control_uses_trade_prices_for_signal_close_entry),
         ("risk_delayed_sell", test_apply_risk_control_recognizes_delayed_non_intraday_sell),
     ]

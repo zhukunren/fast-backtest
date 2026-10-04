@@ -1,4 +1,5 @@
 """Input normalization helpers for the factor evaluation CLI."""
+
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -81,16 +82,9 @@ def availability_masks_from_frame(frame: pd.DataFrame, fields: Sequence[str]) ->
             masks[field] = series.fillna(False).to_numpy(dtype=bool)
             continue
         text = series.astype("string").str.strip().str.casefold()
-        recognized = text.map({
-            "true": True,
-            "yes": True,
-            "y": True,
-            "1": True,
-            "false": False,
-            "no": False,
-            "n": False,
-            "0": False,
-        })
+        recognized = text.map(
+            {"true": True, "yes": True, "y": True, "1": True, "false": False, "no": False, "n": False, "0": False}
+        )
         if bool(recognized.notna().all()):
             masks[field] = recognized.to_numpy(dtype=bool)
             continue

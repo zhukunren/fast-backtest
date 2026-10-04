@@ -7,7 +7,6 @@ import pytest
 
 import core.run_metadata as run_metadata
 
-
 pytestmark = pytest.mark.unit
 
 

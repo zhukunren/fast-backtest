@@ -60,11 +60,17 @@ $env:WEB_VUE_DEV_SERVER='http://127.0.0.1:5173'
 cd web/frontend
 npm ci
 npm run audit:dependencies
+npm run format:check
 npm run test:unit
 npm run test:coverage:all
 npm run typecheck
 npm run build
 ```
+
+代码格式由 `.prettierrc.json` 和根目录 `.editorconfig` 统一：UTF-8、LF、2 空格、
+单引号、无分号和 120 字符目标行宽。`npm run format` 修复前端源码、配置和原型的排版，
+`npm run format:check` 只检查，required Web 门禁在单测前执行。构建产物、运行输出、
+`node_modules` 和 npm lockfile 不交给 formatter 改写；依赖版本仍由 lockfile 固定。
 
 `npm run test:unit` 使用 Vitest、Vue Test Utils、happy-dom 和 V8 coverage，
 不会启动 watch 模式。当前稳定白名单包括：

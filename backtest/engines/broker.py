@@ -1,9 +1,8 @@
 """Broker portfolio-engine preset."""
+
 from __future__ import annotations
 
 from pathlib import Path
-
-from core.exceptions import DataValidationError
 
 from backtest.broker.cost_summary import build_broker_cost_summary
 from backtest.broker.runner import run_broker_portfolio
@@ -14,6 +13,7 @@ from backtest.evaluation.assess import (
 )
 from backtest.result import LedgerExecutionArtifacts, merge_ledger_rejections
 from backtest.slot_broker import build_slot_broker_risk_orders
+from core.exceptions import DataValidationError
 
 from .contracts import EngineRequest, EngineResult, LedgerAssessmentSource
 
@@ -44,9 +44,7 @@ class BrokerPreset:
             risk_cfg=request.risk_policy,
         )
         trade_segments_df = build_actual_trade_segments_from_broker(
-            fills_df=broker_result.fills_df,
-            risk_fills_df=broker_result.risk_fills_df,
-            logger=request.services.logger,
+            fills_df=broker_result.fills_df, risk_fills_df=broker_result.risk_fills_df, logger=request.services.logger
         )
         trade_segments_summary_df = build_actual_trade_segments_summary_from_broker(
             prefix="实际交易段",
@@ -69,10 +67,7 @@ class BrokerPreset:
             fills_df=broker_result.fills_df,
             risk_orders_df=risk_orders_df,
             risk_fills_df=broker_result.risk_fills_df,
-            rejections_df=merge_ledger_rejections(
-                broker_result.orders_df,
-                broker_result.strategy_rejections_df,
-            ),
+            rejections_df=merge_ledger_rejections(broker_result.orders_df, broker_result.strategy_rejections_df),
             daily_state_df=broker_result.merged_df,
             daily_position_snapshots=broker_result.daily_position_snapshots,
             trade_segments_df=trade_segments_df,

@@ -1,48 +1,62 @@
 """Build synthetic risk fills for independently funded portfolio slots."""
+
 from __future__ import annotations
 
-from dataclasses import dataclass
 import math
+from dataclasses import dataclass
 from typing import Any, cast
 
 import pandas as pd
 
 from core.constants import COL_TRADE_DATE
 from core.exceptions import DataValidationError
+
+from .broker.shadow_costs import build_shadow_strategy_fills_frame as _strategy_fills_frame
+from .broker.shadow_costs import build_shadow_strategy_rejections_frame as _strategy_rejections_frame
 from .ledger_contracts import RiskEvent, validate_risk_event_links
-from .slot_broker_risk_accounting import record_daily_accounting as _record_daily_accounting
-from .broker.shadow_costs import (
-    build_shadow_strategy_fills_frame as _strategy_fills_frame,
-    build_shadow_strategy_rejections_frame as _strategy_rejections_frame,
-)
 from .risk_lot_rules import normalize_risk_sell_qty as _normalize_risk_sell_qty
-from .slot_broker_risk_execution import (
-    affordable_risk_buy_qty as _affordable_risk_buy_qty,
-    build_risk_fill_row as _build_risk_fill_row,
-)
-from .slot_broker_risk_planning import (
-    append_risk_fill as _append_risk_fill,
-    desired_quantities as _desired_quantities,
-    replay_strategy_fills as _replay_strategy_fills,
-)
-from .slot_broker_risk_primitives import (
-    RiskDayContext as _RiskDayContext,
-    SlotShadowState as _SlotShadowState,
-    build_risk_day_context as _build_risk_day_context,
-    build_slot_snapshot_by_date as _build_slot_snapshot_by_date,
-    constrained_risk_qty as _constrained_risk_qty,
-    normalize_strategy_slot_fills as _normalize_strategy_slot_fills,
-    overlay_snapshot_execution_quote as _overlay_snapshot_execution_quote,
-    risk_trade_rejection as _risk_trade_rejection,
-)
+from .slot_broker_risk_accounting import record_daily_accounting as _record_daily_accounting
+from .slot_broker_risk_execution import affordable_risk_buy_qty as _affordable_risk_buy_qty
+from .slot_broker_risk_execution import build_risk_fill_row as _build_risk_fill_row
+from .slot_broker_risk_planning import append_risk_fill as _append_risk_fill
+from .slot_broker_risk_planning import desired_quantities as _desired_quantities
+from .slot_broker_risk_planning import replay_strategy_fills as _replay_strategy_fills
+from .slot_broker_risk_primitives import RiskDayContext as _RiskDayContext
+from .slot_broker_risk_primitives import SlotShadowState as _SlotShadowState
+from .slot_broker_risk_primitives import build_risk_day_context as _build_risk_day_context
+from .slot_broker_risk_primitives import build_slot_snapshot_by_date as _build_slot_snapshot_by_date
+from .slot_broker_risk_primitives import constrained_risk_qty as _constrained_risk_qty
+from .slot_broker_risk_primitives import normalize_strategy_slot_fills as _normalize_strategy_slot_fills
+from .slot_broker_risk_primitives import overlay_snapshot_execution_quote as _overlay_snapshot_execution_quote
+from .slot_broker_risk_primitives import risk_trade_rejection as _risk_trade_rejection
 
 _USE_RISK_COST_CONFIG = object()
 _RISK_FILL_COLUMNS = (
-    "order_id", "slot_id", "trade_date", "stock_code", "stock_name",
-    "side", "qty", "price", "commission", "stamp_tax", "slippage_cost", "total_cost",
-    "cash_delta", "cash_before", "cash_after", "shares_before", "shares_after",
-    "exec_price_type", "source", "note", "before_ratio", "after_ratio",
-    "risk_reason", "risk_state", "dd_state",
+    "order_id",
+    "slot_id",
+    "trade_date",
+    "stock_code",
+    "stock_name",
+    "side",
+    "qty",
+    "price",
+    "commission",
+    "stamp_tax",
+    "slippage_cost",
+    "total_cost",
+    "cash_delta",
+    "cash_before",
+    "cash_after",
+    "shares_before",
+    "shares_after",
+    "exec_price_type",
+    "source",
+    "note",
+    "before_ratio",
+    "after_ratio",
+    "risk_reason",
+    "risk_state",
+    "dd_state",
 )
 
 
@@ -109,12 +123,7 @@ def _apply_risk_delta(
     if delta == 0:
         return
     side = "sell" if delta < 0 else "buy"
-    rejection = _risk_trade_rejection(
-        day,
-        stock_code=stock_code,
-        side=side,
-        trade_constraints=trade_constraints,
-    )
+    rejection = _risk_trade_rejection(day, stock_code=stock_code, side=side, trade_constraints=trade_constraints)
     if rejection is not None:
         _append_risk_event(
             state,
@@ -131,8 +140,7 @@ def _apply_risk_delta(
         return
     price_value = pd.to_numeric(
         day.raw_positions.get(stock_code, {}).get(
-            "trade_price",
-            day.raw_positions.get(stock_code, {}).get("close", 0.0),
+            "trade_price", day.raw_positions.get(stock_code, {}).get("close", 0.0)
         ),
         errors="coerce",
     )
@@ -152,12 +160,7 @@ def _apply_risk_delta(
         )
         return
     if delta < 0:
-        qty = _normalize_risk_sell_qty(
-            stock_code,
-            -delta,
-            position_qty=current_qty,
-            lot_size=lot_size,
-        )
+        qty = _normalize_risk_sell_qty(stock_code, -delta, position_qty=current_qty, lot_size=lot_size)
         qty = _constrained_risk_qty(
             day,
             stock_code=stock_code,
@@ -202,13 +205,7 @@ def _apply_risk_delta(
         )
         return
     risk_row = _build_risk_fill_row(
-        day,
-        state,
-        stock_code=stock_code,
-        side=side,
-        qty=qty,
-        raw_price=price,
-        cost_cfg=cost_cfg,
+        day, state, stock_code=stock_code, side=side, qty=qty, raw_price=price, cost_cfg=cost_cfg
     )
     if risk_row is not None:
         _append_risk_fill(state, risk_row)
@@ -311,15 +308,9 @@ def _build_slot_risk_rows(
     for _, row in work.iterrows():
         trade_date = pd.Timestamp(row[COL_TRADE_DATE]).normalize()
         day = _build_risk_day_context(
-            slot_id=slot_id,
-            row=row,
-            raw_positions=snapshots_by_date.get(trade_date, {}),
-            raw_util_col=raw_util_col,
+            slot_id=slot_id, row=row, raw_positions=snapshots_by_date.get(trade_date, {}), raw_util_col=raw_util_col
         )
-        if (
-            day.risk_state != previous_risk_state
-            or day.dd_state != previous_dd_state
-        ):
+        if day.risk_state != previous_risk_state or day.dd_state != previous_dd_state:
             _append_risk_event(
                 state,
                 trade_date=day.trade_date,
@@ -368,12 +359,7 @@ def _build_slot_risk_rows(
             cost_cfg=cost_cfg,
             trade_constraints=trade_constraints,
         )
-        _record_daily_accounting(
-            day,
-            state,
-            emitted_rows=state.rows[emitted_start:],
-            strategy_rows=strategy_rows,
-        )
+        _record_daily_accounting(day, state, emitted_rows=state.rows[emitted_start:], strategy_rows=strategy_rows)
 
 
 def build_slot_broker_risk_fill_result(
@@ -436,12 +422,11 @@ def build_slot_broker_risk_fill_result(
         state.strategy_rejections.extend(slot_state.strategy_rejections)
         state.risk_events.extend(slot_state.risk_events)
         state.next_order_idx = slot_state.next_order_idx
-        daily_accounting_by_slot[str(slot_id)] = pd.DataFrame(slot_state.daily_rows) if slot_state.daily_rows else pd.DataFrame()
+        daily_accounting_by_slot[str(slot_id)] = (
+            pd.DataFrame(slot_state.daily_rows) if slot_state.daily_rows else pd.DataFrame()
+        )
     risk_events_df = pd.DataFrame(state.risk_events) if state.risk_events else pd.DataFrame()
-    validate_risk_event_links(
-        risk_events_df.to_dict(orient="records"),
-        state.rows,
-    )
+    validate_risk_event_links(risk_events_df.to_dict(orient="records"), state.rows)
     return SlotBrokerRiskFillResult(
         fills_df=pd.DataFrame(state.rows, columns=_RISK_FILL_COLUMNS),
         strategy_fills_df=_strategy_fills_frame(cast(list[dict[str, Any]], state.strategy_rows)),
@@ -480,8 +465,4 @@ def build_slot_broker_risk_fills(
     ).fills_df
 
 
-__all__ = [
-    "SlotBrokerRiskFillResult",
-    "build_slot_broker_risk_fill_result",
-    "build_slot_broker_risk_fills",
-]
+__all__ = ["SlotBrokerRiskFillResult", "build_slot_broker_risk_fill_result", "build_slot_broker_risk_fills"]

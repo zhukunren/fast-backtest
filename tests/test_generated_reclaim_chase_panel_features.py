@@ -3,20 +3,14 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from strategy_library.generated.codex_2024_2026_qualified_reclaim_chase import (
-    FEATURE_COLUMNS,
-    Strategy,
-)
+from strategy_library.generated.codex_2024_2026_qualified_reclaim_chase import FEATURE_COLUMNS, Strategy
 from tests_support.panel_native_fixtures import run_panel_strategy
 
 
 def _panel_fixture() -> pd.DataFrame:
     dates = pd.date_range("2023-09-01", periods=150, freq="D")
     rows: list[dict[str, object]] = []
-    for code, base, step, vol_base in (
-        ("AAA.SZ", 10.0, 0.05, 1000.0),
-        ("BBB.SZ", 20.0, 0.08, 2000.0),
-    ):
+    for code, base, step, vol_base in (("AAA.SZ", 10.0, 0.05, 1000.0), ("BBB.SZ", 20.0, 0.08, 2000.0)):
         for idx, trade_date in enumerate(dates):
             close = base + idx * step + (idx % 7) * 0.03
             open_price = close * (0.99 + (idx % 5) * 0.002)
@@ -39,19 +33,11 @@ def test_build_panel_features_is_stock_group_isolated() -> None:
     enriched = run_panel_strategy(Strategy(), panel).feature_frame()
 
     for code, single in panel.groupby("stock_code", sort=False):
-        expected = run_panel_strategy(
-            Strategy(),
-            single.reset_index(drop=True),
-        ).feature_frame()
+        expected = run_panel_strategy(Strategy(), single.reset_index(drop=True)).feature_frame()
         actual = enriched.loc[
-            enriched["stock_code"].eq(code),
-            ["trade_date", "stock_code", *FEATURE_COLUMNS],
+            enriched["stock_code"].eq(code), ["trade_date", "stock_code", *FEATURE_COLUMNS]
         ].reset_index(drop=True)
-        pd.testing.assert_series_equal(
-            actual["trade_date"],
-            expected["trade_date"],
-            check_names=False,
-        )
+        pd.testing.assert_series_equal(actual["trade_date"], expected["trade_date"], check_names=False)
         for col in FEATURE_COLUMNS:
             np.testing.assert_allclose(
                 actual[col].to_numpy(dtype=float),

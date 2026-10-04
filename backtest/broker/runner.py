@@ -1,48 +1,37 @@
 """
 Broker portfolio run loop.
 """
+
 from __future__ import annotations
 
+import logging
 from collections import defaultdict
 from dataclasses import dataclass, field
-import logging
 from typing import Any, cast
 
 import numpy as np
 import numpy.typing as npt
 import pandas as pd
 
-from core.constants import (
-    COL_TRADE_DATE,
-    DEFAULT_LOT_SIZE,
-)
+from core.constants import COL_TRADE_DATE, DEFAULT_LOT_SIZE
 from core.exceptions import DataValidationError
 from core.logging import close_run_logger_safely, get_run_logger, log_warn
 
+from ..execution_state_machine import ExecutionPhase, ExecutionStateMachine
 from ..ledger_contracts import DailySnapshot
 from ..panel_native import QuoteStore, SelectionBatch
-from ..execution_state_machine import ExecutionPhase, ExecutionStateMachine
 from .engine import BrokerConfig, SimpleBroker
 from .entry_execution import BrokerEntryExecutor
-from .execution_contracts import (
-    PriceMeta,
-    build_price_map_for_codes as _build_price_map_for_codes,
-    build_price_meta as _build_price_meta,
-)
+from .execution_contracts import PriceMeta
+from .execution_contracts import build_price_map_for_codes as _build_price_map_for_codes
+from .execution_contracts import build_price_meta as _build_price_meta
 from .exit_execution import BrokerExitExecutor
-from .plan import (
-    EntryRetryIntent,
-    TradePlan,
-    build_entry_retry_intents,
-    build_trade_plan,
-    ordered_selection_rows,
-)
+from .plan import EntryRetryIntent, TradePlan, build_entry_retry_intents, build_trade_plan, ordered_selection_rows
 from .result import BrokerPortfolioResult, BrokerResultProjector
-from .snapshots import (
-    build_current_quote_validity as _build_current_quote_validity,
-    build_execution_state as _build_execution_state,
-    snapshot_positions as _snapshot_positions,
-)
+from .snapshots import build_current_quote_validity as _build_current_quote_validity
+from .snapshots import build_execution_state as _build_execution_state
+from .snapshots import snapshot_positions as _snapshot_positions
+
 logger = logging.getLogger(__name__)
 
 
@@ -97,11 +86,7 @@ def _log_signal_preparation(
     last_trade_date: pd.Timestamp,
 ) -> None:
     if logger:
-        logger.info(
-            "broker signals loaded rows=%d trade_days=%d",
-            signal_rows,
-            trade_days,
-        )
+        logger.info("broker signals loaded rows=%d trade_days=%d", signal_rows, trade_days)
     if dropped_selected:
         log_warn(
             "broker 窗口末日信号无法 next_open 执行："
@@ -125,13 +110,9 @@ def _log_signal_preparation(
 
 
 def _group_trade_plans(
-    plans: list[TradePlan],
-    *,
-    allow_intraday: bool,
+    plans: list[TradePlan], *, allow_intraday: bool
 ) -> tuple[
-    dict[pd.Timestamp, list[TradePlan]],
-    dict[pd.Timestamp, list[TradePlan]],
-    dict[pd.Timestamp, list[TradePlan]],
+    dict[pd.Timestamp, list[TradePlan]], dict[pd.Timestamp, list[TradePlan]], dict[pd.Timestamp, list[TradePlan]]
 ]:
     entries_by_date: dict[pd.Timestamp, list[TradePlan]] = defaultdict(list)
     exits_by_date: dict[pd.Timestamp, list[TradePlan]] = defaultdict(list)
@@ -147,9 +128,7 @@ def _group_trade_plans(
     return entries_by_date, exits_by_date, intraday_exits_by_date
 
 
-def _group_retry_entry_intents(
-    intents: list[EntryRetryIntent],
-) -> dict[pd.Timestamp, list[EntryRetryIntent]]:
+def _group_retry_entry_intents(intents: list[EntryRetryIntent]) -> dict[pd.Timestamp, list[EntryRetryIntent]]:
     by_date: dict[pd.Timestamp, list[EntryRetryIntent]] = defaultdict(list)
     for intent in intents:
         by_date[intent.entry_date].append(intent)
@@ -174,14 +153,9 @@ def _prepare_broker_execution(
     risk_cfg: Any,
     logger: Any,
 ) -> _BrokerExecution | BrokerPortfolioResult:
-    buy_timing = str(
-        getattr(execution_policy, "buy_timing", getattr(cfg.run, "exec_buy_timing", ""))
-    ).strip().lower()
+    buy_timing = str(getattr(execution_policy, "buy_timing", getattr(cfg.run, "exec_buy_timing", ""))).strip().lower()
     signal_rows, trade_days_idx, dropped_selected, dropped_candidate = ordered_selection_rows(
-        selection,
-        quote_store,
-        trade_days=trade_days,
-        buy_timing=buy_timing,
+        selection, quote_store, trade_days=trade_days, buy_timing=buy_timing
     )
     trade_days_list = trade_days_idx.to_list()
     last_trade_date = trade_days_list[-1]
@@ -194,34 +168,20 @@ def _prepare_broker_execution(
         last_trade_date=last_trade_date,
     )
     plans = build_trade_plan(
-        selection,
-        quote_store,
-        trade_days=trade_days_list,
-        execution_policy=execution_policy,
-        cfg=cfg,
+        selection, quote_store, trade_days=trade_days_list, execution_policy=execution_policy, cfg=cfg
     )
     retry_entry_intents = build_entry_retry_intents(
-        selection,
-        quote_store,
-        trade_days=trade_days_list,
-        execution_policy=execution_policy,
-        cfg=cfg,
+        selection, quote_store, trade_days=trade_days_list, execution_policy=execution_policy, cfg=cfg
     )
     if not plans:
         log_warn("broker 模式下无可执行交易计划，返回空仓净值曲线。", logger)
-        return BrokerResultProjector.empty(
-            trade_days_list,
-            initial_capital=float(cfg.portfolio.initial_capital),
-        )
+        return BrokerResultProjector.empty(trade_days_list, initial_capital=float(cfg.portfolio.initial_capital))
 
     sell_timing = str(getattr(execution_policy, "sell_timing", "")).strip().lower()
     allow_intraday = bool(getattr(execution_policy, "allow_intraday", False))
     if sell_timing != "signal_close":
         allow_intraday = False
-    entries_by_date, exits_by_date, intraday_exits_by_date = _group_trade_plans(
-        plans,
-        allow_intraday=allow_intraday,
-    )
+    entries_by_date, exits_by_date, intraday_exits_by_date = _group_trade_plans(plans, allow_intraday=allow_intraday)
     retry_entries_by_date = _group_retry_entry_intents(retry_entry_intents)
     lot_size = int(cfg.portfolio.lot_size or DEFAULT_LOT_SIZE)
     broker = SimpleBroker(
@@ -264,12 +224,10 @@ def _prepare_broker_execution(
         price_meta=price_meta,
         constraints=cfg.trade_constraints,
         max_gross_exposure=_require_fraction(
-            getattr(cfg.portfolio, "max_gross_exposure", 1.0),
-            name="portfolio.max_gross_exposure",
+            getattr(cfg.portfolio, "max_gross_exposure", 1.0), name="portfolio.max_gross_exposure"
         ),
         max_single_position_pct=_require_fraction(
-            getattr(cfg.portfolio, "max_single_position_pct", 1.0),
-            name="portfolio.max_single_position_pct",
+            getattr(cfg.portfolio, "max_single_position_pct", 1.0), name="portfolio.max_single_position_pct"
         ),
         max_positions=_resolve_max_positions(cfg, spec),
     )
@@ -293,15 +251,10 @@ def _run_broker_day(
         return
     if phase == "open_entries":
         open_map_for_budget = _build_price_map_for_codes(
-            price_meta,
-            codes=tuple(broker.positions),
-            date_np=date_np,
-            field="open",
+            price_meta, codes=tuple(broker.positions), date_np=date_np, field="open"
         )
         open_equity_for_budget = broker.mark_to_market(
-            open_map_for_budget,
-            trade_date=str(date.date()),
-            log_missing=True,
+            open_map_for_budget, trade_date=str(date.date()), log_missing=True
         )
         open_invested_value = open_equity_for_budget - broker.cash
         entry_executor.process_entries(
@@ -318,15 +271,10 @@ def _run_broker_day(
         return
     if phase == "close_entries":
         close_map_for_budget = _build_price_map_for_codes(
-            price_meta,
-            codes=tuple(broker.positions),
-            date_np=date_np,
-            field="close",
+            price_meta, codes=tuple(broker.positions), date_np=date_np, field="close"
         )
         close_equity_for_budget = broker.mark_to_market(
-            close_map_for_budget,
-            trade_date=str(date.date()),
-            log_missing=True,
+            close_map_for_budget, trade_date=str(date.date()), log_missing=True
         )
         close_invested_value = close_equity_for_budget - broker.cash
         entry_executor.process_entries(
@@ -345,10 +293,7 @@ def _run_broker_day(
         raise DataValidationError(f"unsupported broker execution phase: {phase!r}")
 
     close_map_after = _build_price_map_for_codes(
-        price_meta,
-        codes=tuple(broker.positions),
-        date_np=date_np,
-        field="close",
+        price_meta, codes=tuple(broker.positions), date_np=date_np, field="close"
     )
     equity = broker.mark_to_market(close_map_after, trade_date=str(date.date()), log_missing=True)
     position_value = equity - broker.cash
@@ -369,14 +314,10 @@ def _run_broker_day(
                 broker,
                 close_map=close_map_after,
                 current_quote_validity=_build_current_quote_validity(
-                    price_meta,
-                    codes=tuple(broker.positions),
-                    date_np=date_np,
+                    price_meta, codes=tuple(broker.positions), date_np=date_np
                 ),
                 execution_state_by_code=_build_execution_state(
-                    price_meta,
-                    codes=tuple(broker.positions),
-                    date_np=date_np,
+                    price_meta, codes=tuple(broker.positions), date_np=date_np
                 ),
             ),
         }
@@ -391,22 +332,10 @@ def _run_broker_days(run: _BrokerExecution) -> None:
         ExecutionPhase(
             name,
             lambda date, date_np, phase=name: _run_broker_day(
-                run,
-                entry_executor=entry_executor,
-                exit_executor=exit_executor,
-                date=date,
-                date_np=date_np,
-                phase=phase,
+                run, entry_executor=entry_executor, exit_executor=exit_executor, date=date, date_np=date_np, phase=phase
             ),
         )
-        for name in (
-            "open_exits",
-            "open_entries",
-            "close_exits",
-            "close_entries",
-            "intraday_exits",
-            "snapshot",
-        )
+        for name in ("open_exits", "open_entries", "close_exits", "close_entries", "intraday_exits", "snapshot")
     )
     ExecutionStateMachine(trade_days=run.trade_days, phases=phases).run()
 
@@ -425,9 +354,7 @@ def run_broker_portfolio(
     risk_cfg=None,
 ) -> BrokerPortfolioResult:
     if cfg is None or spec is None or execution_policy is None:
-        raise DataValidationError(
-            "run_broker_portfolio 需要显式传入 cfg/spec/execution_policy。"
-        )
+        raise DataValidationError("run_broker_portfolio 需要显式传入 cfg/spec/execution_policy。")
     owned_logger = None
     if logger is None and run_id and log_dir:
         logger = get_run_logger(run_id, log_dir)

@@ -1,4 +1,5 @@
 """Visualization tools for factor research."""
+
 from __future__ import annotations
 
 import base64
@@ -14,7 +15,6 @@ from matplotlib.figure import Figure
 
 from .contracts import FactorRunResult
 
-
 # Dark theme colors following design_sense
 BACKGROUND = "#0A0D12"
 SURFACE = "#0F131C"
@@ -26,12 +26,7 @@ ACCENT_RED = "#F87171"
 GRID_COLOR = "#1E2636"
 
 
-def _render_result(
-    builder: Callable[[], Figure],
-    *,
-    output_path: Path | None,
-    title: str,
-) -> dict[str, Any]:
+def _render_result(builder: Callable[[], Figure], *, output_path: Path | None, title: str) -> dict[str, Any]:
     """Render a figure as a portable HTML result for CLI and Web consumers."""
     try:
         figure = builder()
@@ -64,20 +59,22 @@ def _render_result(
 def _setup_dark_style() -> None:
     """Configure matplotlib for dark theme."""
     plt.style.use("dark_background")
-    plt.rcParams.update({
-        "figure.facecolor": BACKGROUND,
-        "axes.facecolor": SURFACE,
-        "axes.edgecolor": GRID_COLOR,
-        "axes.labelcolor": TEXT_PRIMARY,
-        "axes.grid": True,
-        "grid.color": GRID_COLOR,
-        "grid.alpha": 0.3,
-        "text.color": TEXT_PRIMARY,
-        "xtick.color": TEXT_SECONDARY,
-        "ytick.color": TEXT_SECONDARY,
-        "legend.facecolor": SURFACE,
-        "legend.edgecolor": GRID_COLOR,
-    })
+    plt.rcParams.update(
+        {
+            "figure.facecolor": BACKGROUND,
+            "axes.facecolor": SURFACE,
+            "axes.edgecolor": GRID_COLOR,
+            "axes.labelcolor": TEXT_PRIMARY,
+            "axes.grid": True,
+            "grid.color": GRID_COLOR,
+            "grid.alpha": 0.3,
+            "text.color": TEXT_PRIMARY,
+            "xtick.color": TEXT_SECONDARY,
+            "ytick.color": TEXT_SECONDARY,
+            "legend.facecolor": SURFACE,
+            "legend.edgecolor": GRID_COLOR,
+        }
+    )
 
 
 def _plot_ic_time_series_figure(
@@ -134,14 +131,7 @@ def _plot_ic_time_series_figure(
     ax.plot(df["date"], df["rolling_mean"], color=ACCENT_GREEN, linewidth=2, label=f"{rolling_window}D Rolling Mean")
 
     # Plot confidence bands
-    ax.fill_between(
-        df["date"],
-        df["lower_band"],
-        df["upper_band"],
-        color=ACCENT_GREEN,
-        alpha=0.2,
-        label="±1 Std Dev"
-    )
+    ax.fill_between(df["date"], df["lower_band"], df["upper_band"], color=ACCENT_GREEN, alpha=0.2, label="±1 Std Dev")
 
     # Zero line
     ax.axhline(y=0, color=TEXT_SECONDARY, linestyle="--", linewidth=1, alpha=0.5)
@@ -152,7 +142,7 @@ def _plot_ic_time_series_figure(
         f"{result.factor_definition.name} - {metric_name} Time Series (Horizon={horizon})",
         fontsize=14,
         color=TEXT_PRIMARY,
-        pad=20
+        pad=20,
     )
     ax.set_xlabel("Date", fontsize=11, color=TEXT_SECONDARY)
     ax.set_ylabel(metric_name, fontsize=11, color=TEXT_SECONDARY)
@@ -172,11 +162,7 @@ def _plot_ic_time_series_figure(
 
 
 def _plot_layer_returns_heatmap_figure(
-    result: FactorRunResult,
-    horizon: int,
-    *,
-    output_path: Path | None = None,
-    figsize: tuple[int, int] = (12, 8),
+    result: FactorRunResult, horizon: int, *, output_path: Path | None = None, figsize: tuple[int, int] = (12, 8)
 ) -> Figure:
     """Plot quantile layer returns as a heatmap.
 
@@ -200,11 +186,7 @@ def _plot_layer_returns_heatmap_figure(
     # Build data matrix: rows = dates, columns = layers
     dates_set = sorted(set(r["trade_date"] for r in layer_records))
     layers_set = sorted(
-        {
-            r.get("layer", r.get("quantile"))
-            for r in layer_records
-            if r.get("layer", r.get("quantile")) is not None
-        }
+        {r.get("layer", r.get("quantile")) for r in layer_records if r.get("layer", r.get("quantile")) is not None}
     )
     if not layers_set:
         raise ValueError(f"Layer records have no layer/quantile field for horizon {horizon}")
@@ -221,8 +203,7 @@ def _plot_layer_returns_heatmap_figure(
             continue
         j = layer_to_idx[layer]
         matrix[i, j] = record.get(
-            "equal_weight_return",
-            record.get("forward_return", record.get("mean_return", np.nan)),
+            "equal_weight_return", record.get("forward_return", record.get("mean_return", np.nan))
         )
 
     finite = matrix[np.isfinite(matrix)]
@@ -233,14 +214,7 @@ def _plot_layer_returns_heatmap_figure(
     fig, ax = plt.subplots(figsize=figsize)
 
     # Plot heatmap
-    im = ax.imshow(
-        matrix,
-        aspect="auto",
-        cmap="RdYlGn",
-        interpolation="nearest",
-        vmin=-scale,
-        vmax=scale,
-    )
+    im = ax.imshow(matrix, aspect="auto", cmap="RdYlGn", interpolation="nearest", vmin=-scale, vmax=scale)
 
     # Colorbar
     cbar = fig.colorbar(im, ax=ax, pad=0.02)
@@ -263,7 +237,7 @@ def _plot_layer_returns_heatmap_figure(
         f"{result.factor_definition.name} - Layer Returns Heatmap (Horizon={horizon})",
         fontsize=14,
         color=TEXT_PRIMARY,
-        pad=20
+        pad=20,
     )
 
     # Tight layout
@@ -349,19 +323,19 @@ def _plot_factor_correlation_matrix_figure(
     for i in range(len(factor_names)):
         for j in range(len(factor_names)):
             ax.text(
-                j, i, f"{corr_matrix.iloc[i, j]:.2f}",
-                ha="center", va="center",
+                j,
+                i,
+                f"{corr_matrix.iloc[i, j]:.2f}",
+                ha="center",
+                va="center",
                 color=TEXT_PRIMARY if abs(corr_matrix.iloc[i, j]) < 0.5 else BACKGROUND,
-                fontsize=9
+                fontsize=9,
             )
 
     # Title
     metric_name = "IC" if metric == "ic" else "Rank IC"
     ax.set_title(
-        f"Factor {metric_name} Correlation Matrix (Horizon={horizon})",
-        fontsize=14,
-        color=TEXT_PRIMARY,
-        pad=20
+        f"Factor {metric_name} Correlation Matrix (Horizon={horizon})", fontsize=14, color=TEXT_PRIMARY, pad=20
     )
 
     # Tight layout
@@ -387,12 +361,7 @@ def plot_ic_time_series(
     """Return an IC time-series plot as a structured HTML result."""
     return _render_result(
         lambda: _plot_ic_time_series_figure(
-            result,
-            horizon,
-            metric=metric,
-            rolling_window=rolling_window,
-            output_path=None,
-            figsize=figsize,
+            result, horizon, metric=metric, rolling_window=rolling_window, output_path=None, figsize=figsize
         ),
         output_path=output_path,
         title=f"{result.factor_definition.name} - IC Time Series (Horizon={horizon})",
@@ -400,20 +369,11 @@ def plot_ic_time_series(
 
 
 def plot_layer_returns_heatmap(
-    result: FactorRunResult,
-    horizon: int,
-    *,
-    output_path: Path | None = None,
-    figsize: tuple[int, int] = (12, 8),
+    result: FactorRunResult, horizon: int, *, output_path: Path | None = None, figsize: tuple[int, int] = (12, 8)
 ) -> dict[str, Any]:
     """Return quantile-layer returns as a structured HTML result."""
     return _render_result(
-        lambda: _plot_layer_returns_heatmap_figure(
-            result,
-            horizon,
-            output_path=None,
-            figsize=figsize,
-        ),
+        lambda: _plot_layer_returns_heatmap_figure(result, horizon, output_path=None, figsize=figsize),
         output_path=output_path,
         title=f"{result.factor_definition.name} - Layer Returns Heatmap (Horizon={horizon})",
     )
@@ -430,11 +390,7 @@ def plot_factor_correlation_matrix(
     """Return factor correlation analysis as a structured HTML result."""
     return _render_result(
         lambda: _plot_factor_correlation_matrix_figure(
-            results,
-            horizon,
-            metric=metric,
-            output_path=None,
-            figsize=figsize,
+            results, horizon, metric=metric, output_path=None, figsize=figsize
         ),
         output_path=output_path,
         title=f"Factor Correlation Matrix (Horizon={horizon})",
@@ -450,6 +406,7 @@ def plot_factor_comparison(
     figsize: tuple[int, int] = (10, 6),
 ) -> dict[str, Any]:
     """Compare one aggregate metric across factors."""
+
     def build() -> Figure:
         if not results:
             raise ValueError("At least one factor is required")
@@ -458,14 +415,10 @@ def plot_factor_comparison(
         for item in results:
             factor_metric = next((row for row in item.metrics if row.horizon == horizon), None)
             if factor_metric is None:
-                raise ValueError(
-                    f"No metrics found for factor {item.factor_definition.name} at horizon {horizon}"
-                )
+                raise ValueError(f"No metrics found for factor {item.factor_definition.name} at horizon {horizon}")
             value = getattr(factor_metric, metric)
             if value is None:
-                raise ValueError(
-                    f"Metric {metric} is unavailable for factor {item.factor_definition.name}"
-                )
+                raise ValueError(f"Metric {metric} is unavailable for factor {item.factor_definition.name}")
             names.append(item.factor_definition.name)
             values.append(float(value))
 
@@ -478,19 +431,10 @@ def plot_factor_comparison(
         figure.tight_layout()
         return figure
 
-    return _render_result(
-        build,
-        output_path=output_path,
-        title=f"Factor Comparison: {metric} (Horizon={horizon})",
-    )
+    return _render_result(build, output_path=output_path, title=f"Factor Comparison: {metric} (Horizon={horizon})")
 
 
-def create_factor_dashboard(
-    result: FactorRunResult,
-    *,
-    output_dir: Path,
-    horizon: int | None = None,
-) -> dict[str, Any]:
+def create_factor_dashboard(result: FactorRunResult, *, output_dir: Path, horizon: int | None = None) -> dict[str, Any]:
     """Write the standard factor plots and an index page."""
     output_dir = Path(output_dir)
     selected_horizon = horizon
@@ -509,7 +453,7 @@ def create_factor_dashboard(
         "<!doctype html>\n"
         '<html lang="en"><head><meta charset="utf-8">'
         f"<title>{escape(result.factor_definition.name)} dashboard</title></head>\n"
-        f"<body style=\"background:{BACKGROUND};color:{TEXT_PRIMARY};\">"
+        f'<body style="background:{BACKGROUND};color:{TEXT_PRIMARY};">'
         f"<h1>{escape(result.factor_definition.name)} dashboard</h1>"
         '<ul><li><a href="ic_time_series.html">IC Time Series</a></li>'
         '<li><a href="layer_returns_heatmap.html">Layer Returns Heatmap</a></li></ul>'

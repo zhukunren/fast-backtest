@@ -13,7 +13,6 @@ from tools.audit_web_strategy_drift import (
     compare_drift_baseline,
 )
 
-
 pytestmark = pytest.mark.integration
 
 
@@ -29,10 +28,7 @@ def test_web_strategy_drift_report_has_complete_canonical_coverage() -> None:
         "logic_drift": 6,
         "drift": 27,
     }
-    assert [row["name"] for row in report["rows"]] == sorted(
-        (row["name"] for row in report["rows"]),
-        key=str.casefold,
-    )
+    assert [row["name"] for row in report["rows"]] == sorted((row["name"] for row in report["rows"]), key=str.casefold)
     assert all(row["canonical"] for row in report["rows"])
     assert report["similarity"]["min"] is not None
     assert report["similarity"]["max"] == pytest.approx(1.0)
@@ -71,7 +67,7 @@ def test_web_strategy_drift_dispositions_reject_stale_owner(tmp_path) -> None:
 
 
 def test_target_weight_web_owner_is_excluded_from_signal_drift_scope() -> None:
-    assert _is_signal_web_owner(
-        DEFAULT_BASELINE.parents[1],
-        "web/strategy_library/target_weight_reference/strategy.py",
-    ) is False
+    assert (
+        _is_signal_web_owner(DEFAULT_BASELINE.parents[1], "web/strategy_library/target_weight_reference/strategy.py")
+        is False
+    )

@@ -16,27 +16,19 @@ from backtest.decisions import SignalDecisionArtifacts
 from backtest.result import CurvePayload
 from tests_support import stub_tushare_trade_calendar
 
-
 BASELINE_PATH = ROOT / "tests" / "baselines" / "offline_smoke_curve_baseline.json"
 pytestmark = pytest.mark.integration
 
 
 def _install_offline_smoke_calendar(monkeypatch: pytest.MonkeyPatch) -> None:
-    stub_tushare_trade_calendar(
-        monkeypatch,
-        pd.bdate_range("2025-01-02", "2025-03-31"),
-    )
+    stub_tushare_trade_calendar(monkeypatch, pd.bdate_range("2025-01-02", "2025-03-31"))
 
 
 def _normalize_merged_signals(df: pd.DataFrame) -> list[dict[str, object]]:
     out = df.loc[:, ["trade_date", "stock_code", "score", "direction"]].copy()
     out["trade_date"] = pd.to_datetime(out["trade_date"], errors="raise").dt.strftime("%Y-%m-%d")
     out["score"] = pd.to_numeric(out["score"], errors="raise").round(6)
-    out = out.sort_values(
-        ["trade_date", "score", "stock_code"],
-        ascending=[True, False, True],
-        kind="mergesort",
-    )
+    out = out.sort_values(["trade_date", "score", "stock_code"], ascending=[True, False, True], kind="mergesort")
     return out.to_dict("records")
 
 

@@ -8,7 +8,6 @@ from typing import Any
 
 from .runtime_flags import get_tag_log_path, is_quiet_mode
 
-
 _RUN_LOGGER_OWNED = "_jshs_run_logger_owned"
 _RUN_LOGGER_LOCK = RLock()
 

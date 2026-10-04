@@ -1,4 +1,5 @@
 """Validation pipeline for normalized ESWA protocol payloads."""
+
 from __future__ import annotations
 
 from typing import Any, Mapping
@@ -204,9 +205,7 @@ def _validate_data(payload: Mapping[str, Any], role: str) -> dict[str, Any]:
 
 def _validate_universe(payload: Mapping[str, Any], role: str) -> dict[str, Any]:
     universe = dict(_require_mapping(payload.get("universe"), path="universe"))
-    universe["codes"] = _validate_file_identity(
-        universe.get("codes"), path="universe.codes", required=role == "formal"
-    )
+    universe["codes"] = _validate_file_identity(universe.get("codes"), path="universe.codes", required=role == "formal")
     universe["selection_rule"] = _require_text(universe.get("selection_rule"), path="universe.selection_rule")
     return universe
 
@@ -259,10 +258,7 @@ def _validate_grammar_and_objectives(payload: Mapping[str, Any]) -> tuple[dict[s
 
 
 def _validate_formal_constraints(
-    role: str,
-    replicates: int,
-    conditions: tuple[dict[str, Any], ...],
-    objectives: tuple[dict[str, Any], ...],
+    role: str, replicates: int, conditions: tuple[dict[str, Any], ...], objectives: tuple[dict[str, Any], ...]
 ) -> None:
     if role != "formal":
         return

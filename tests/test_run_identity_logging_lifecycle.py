@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
 import logging
 import os
-from pathlib import Path
 import re
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from pathlib import Path
 from types import SimpleNamespace
 
 import pandas as pd
@@ -17,7 +17,6 @@ import core.logging as core_logging
 import core.run_metadata as run_metadata
 from core.logging import close_run_logger, get_run_logger
 from tests_support.run_result_factory import curve_result
-
 
 pytestmark = pytest.mark.unit
 
@@ -106,15 +105,11 @@ def test_close_run_logger_safely_suppresses_cleanup_failure(monkeypatch) -> None
     assert close_calls == [logger]
 
 
-def test_build_runtime_closes_logger_when_later_bootstrap_step_fails(
-    monkeypatch,
-    tmp_path: Path,
-) -> None:
+def test_build_runtime_closes_logger_when_later_bootstrap_step_fails(monkeypatch, tmp_path: Path) -> None:
     logger = _LoggerStub()
     close_calls: list[object] = []
     cfg = SimpleNamespace(
-        paths=SimpleNamespace(signal_data=tmp_path / "signal_data"),
-        strategy=SimpleNamespace(module="strategy.test"),
+        paths=SimpleNamespace(signal_data=tmp_path / "signal_data"), strategy=SimpleNamespace(module="strategy.test")
     )
 
     monkeypatch.setattr(runtime_bootstrap, "create_run_id", lambda: "bootstrap-failure")
@@ -128,9 +123,7 @@ def test_build_runtime_closes_logger_when_later_bootstrap_step_fails(
 
     with pytest.raises(RuntimeError, match="event logger failed"):
         runtime_bootstrap.RuntimeBootstrapService().build_runtime(
-            cfg,
-            raw_print=lambda *args, **kwargs: None,
-            warn_collector=SimpleNamespace(),
+            cfg, raw_print=lambda *args, **kwargs: None, warn_collector=SimpleNamespace()
         )
 
     assert close_calls == [logger]
@@ -149,8 +142,7 @@ class _SessionBootstrapStub:
         self.ctx = ctx
         self.exit_path = exit_path
         self.strategy = SimpleNamespace(
-            build_panel_features=lambda panel: panel,
-            build_panel_signals=lambda panel: panel,
+            build_panel_features=lambda panel: panel, build_panel_signals=lambda panel: panel
         )
         self.spec = SimpleNamespace(top_n=1)
         self.risk_cfg = SimpleNamespace(enabled=False)
@@ -191,8 +183,7 @@ class _DiagnosticsStub:
 
 def _session_fixture(exit_path: str) -> tuple[SimpleNamespace, _SessionBootstrapStub]:
     cfg = SimpleNamespace(
-        run=SimpleNamespace(quiet=True),
-        backtest=SimpleNamespace(start_time="20240101", end_time="20240131"),
+        run=SimpleNamespace(quiet=True), backtest=SimpleNamespace(start_time="20240101", end_time="20240131")
     )
     ctx = SimpleNamespace(
         cfg=cfg,
@@ -214,33 +205,18 @@ def _session_fixture(exit_path: str) -> tuple[SimpleNamespace, _SessionBootstrap
 
 @pytest.mark.parametrize(
     ("exit_path", "raises"),
-    [
-        ("success", False),
-        ("validation_failure", False),
-        ("load_failure", False),
-        ("execution_failure", True),
-    ],
+    [("success", False), ("validation_failure", False), ("load_failure", False), ("execution_failure", True)],
 )
-def test_run_backtest_session_closes_logger_once_on_every_exit_path(
-    monkeypatch,
-    exit_path: str,
-    raises: bool,
-) -> None:
+def test_run_backtest_session_closes_logger_once_on_every_exit_path(monkeypatch, exit_path: str, raises: bool) -> None:
     cfg, bootstrap = _session_fixture(exit_path)
     fake_result = curve_result(
-        equity_curve=pd.DataFrame(
-            {"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]}
-        )
+        equity_curve=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]})
     )
     close_calls: list[object] = []
 
     monkeypatch.setattr(session_service, "close_run_logger", close_calls.append)
     monkeypatch.setattr(session_service, "write_running_metadata", lambda *args, **kwargs: {})
-    monkeypatch.setattr(
-        session_service,
-        "write_completed_metadata",
-        lambda *args, **kwargs: {"duration_sec": 0.0},
-    )
+    monkeypatch.setattr(session_service, "write_completed_metadata", lambda *args, **kwargs: {"duration_sec": 0.0})
     monkeypatch.setattr(session_service, "write_failed_metadata", lambda *args, **kwargs: {})
     if raises:
         monkeypatch.setattr(
@@ -250,18 +226,12 @@ def test_run_backtest_session_closes_logger_once_on_every_exit_path(
         )
         with pytest.raises(ValueError, match="execution failed"):
             session_service.run_backtest_session(
-                cfg,
-                print_summary=False,
-                bootstrap=bootstrap,
-                diagnostics=_DiagnosticsStub(),
+                cfg, print_summary=False, bootstrap=bootstrap, diagnostics=_DiagnosticsStub()
             )
     else:
         monkeypatch.setattr(session_service, "run_backtest", lambda *args, **kwargs: fake_result)
         session_service.run_backtest_session(
-            cfg,
-            print_summary=False,
-            bootstrap=bootstrap,
-            diagnostics=_DiagnosticsStub(),
+            cfg, print_summary=False, bootstrap=bootstrap, diagnostics=_DiagnosticsStub()
         )
 
     assert close_calls == [bootstrap.ctx.logger]
@@ -278,15 +248,10 @@ def test_logger_cleanup_failure_does_not_mask_execution_error(monkeypatch) -> No
         lambda *args, **kwargs: (_ for _ in ()).throw(ValueError("original execution error")),
     )
     monkeypatch.setattr(
-        session_service,
-        "close_run_logger",
-        lambda logger: (_ for _ in ()).throw(RuntimeError("cleanup error")),
+        session_service, "close_run_logger", lambda logger: (_ for _ in ()).throw(RuntimeError("cleanup error"))
     )
 
     with pytest.raises(ValueError, match="original execution error"):
         session_service.run_backtest_session(
-            cfg,
-            print_summary=False,
-            bootstrap=bootstrap,
-            diagnostics=_DiagnosticsStub(),
+            cfg, print_summary=False, bootstrap=bootstrap, diagnostics=_DiagnosticsStub()
         )

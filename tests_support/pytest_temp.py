@@ -16,18 +16,13 @@ from typing import BinaryIO
 
 from tests_support.pytest_file_lock import try_lock_file, unlock_file
 
-
 DEFAULT_TEMP_ROOT_NAME = "_pytest_tmp"
 STALE_LEGACY_GRACE_SECONDS = 24 * 60 * 60
 ORPHAN_MARKER_GRACE_SECONDS = 60
 ACTIVE_MARKER_SUFFIX = ".active"
 
-_CURRENT_RUN_PATTERN = re.compile(
-    r"^run_[0-9]{8}T[0-9]{12}Z_[0-9]+_[0-9a-f]{12}$"
-)
-_LEGACY_RUN_PATTERN = re.compile(
-    r"^run_[0-9]{10}_[0-9]+_[0-9a-f]{6}$"
-)
+_CURRENT_RUN_PATTERN = re.compile(r"^run_[0-9]{8}T[0-9]{12}Z_[0-9]+_[0-9a-f]{12}$")
+_LEGACY_RUN_PATTERN = re.compile(r"^run_[0-9]{10}_[0-9]+_[0-9a-f]{6}$")
 _LEGACY_TMP_PATTERN = re.compile(r"^tmp_path_[0-9a-f]{8}$")
 
 RemoveTree = Callable[[Path], None]
@@ -180,38 +175,22 @@ def _entry_age_seconds(path: Path, now: float) -> float:
     return max(0.0, now - path.stat().st_mtime)
 
 
-def _record_failure(
-    failures: list[CleanupFailure],
-    path: Path,
-    operation: str,
-    exc: BaseException,
-) -> None:
+def _record_failure(failures: list[CleanupFailure], path: Path, operation: str, exc: BaseException) -> None:
     failures.append(CleanupFailure(path, operation, f"{type(exc).__name__}: {exc}"))
 
 
-def _report_failures(
-    failures: list[CleanupFailure],
-    *,
-    strict: bool,
-    warning_sink: WarningSink | None,
-) -> None:
+def _report_failures(failures: list[CleanupFailure], *, strict: bool, warning_sink: WarningSink | None) -> None:
     if not failures:
         return
     if strict:
         raise PytestTempCleanupError(failures)
-    sink = warning_sink or (
-        lambda message: warnings.warn(message, RuntimeWarning, stacklevel=3)
-    )
+    sink = warning_sink or (lambda message: warnings.warn(message, RuntimeWarning, stacklevel=3))
     for failure in failures:
         sink(failure.describe())
 
 
 def _remove_stale_run(
-    entry: Path,
-    marker: Path | None,
-    *,
-    remove_tree: RemoveTree,
-    failures: list[CleanupFailure],
+    entry: Path, marker: Path | None, *, remove_tree: RemoveTree, failures: list[CleanupFailure]
 ) -> bool:
     marker_handle: BinaryIO | None = None
     marker_exists = marker is not None and marker.exists()
@@ -254,21 +233,14 @@ def _remove_stale_run(
 
 
 def _remove_orphan_markers(
-    entries: list[Path],
-    run_names: set[str],
-    *,
-    now: float,
-    failures: list[CleanupFailure],
+    entries: list[Path], run_names: set[str], *, now: float, failures: list[CleanupFailure]
 ) -> None:
     for entry in entries:
-        if not entry.name.startswith(".run_") or not entry.name.endswith(
-            ACTIVE_MARKER_SUFFIX
-        ):
+        if not entry.name.startswith(".run_") or not entry.name.endswith(ACTIVE_MARKER_SUFFIX):
             continue
         run_name = entry.name[1 : -len(ACTIVE_MARKER_SUFFIX)]
         if run_name in run_names or not (
-            _CURRENT_RUN_PATTERN.fullmatch(run_name)
-            or _LEGACY_RUN_PATTERN.fullmatch(run_name)
+            _CURRENT_RUN_PATTERN.fullmatch(run_name) or _LEGACY_RUN_PATTERN.fullmatch(run_name)
         ):
             continue
         try:
@@ -311,8 +283,7 @@ def cleanup_stale_entries(
     run_names = {
         entry.name
         for entry in entries
-        if _CURRENT_RUN_PATTERN.fullmatch(entry.name)
-        or _LEGACY_RUN_PATTERN.fullmatch(entry.name)
+        if _CURRENT_RUN_PATTERN.fullmatch(entry.name) or _LEGACY_RUN_PATTERN.fullmatch(entry.name)
     }
     for entry in entries:
         is_run = entry.name in run_names
@@ -331,12 +302,7 @@ def cleanup_stale_entries(
 
         marker = _marker_path(base, entry.name) if is_run else None
         if marker is not None and marker.exists():
-            if _remove_stale_run(
-                entry,
-                marker,
-                remove_tree=remove_tree,
-                failures=failures,
-            ):
+            if _remove_stale_run(entry, marker, remove_tree=remove_tree, failures=failures):
                 removed.append(entry)
             continue
 
@@ -347,20 +313,10 @@ def cleanup_stale_entries(
             continue
         if not stale:
             continue
-        if _remove_stale_run(
-            entry,
-            marker,
-            remove_tree=remove_tree,
-            failures=failures,
-        ):
+        if _remove_stale_run(entry, marker, remove_tree=remove_tree, failures=failures):
             removed.append(entry)
 
-    _remove_orphan_markers(
-        entries,
-        run_names,
-        now=current_time,
-        failures=failures,
-    )
+    _remove_orphan_markers(entries, run_names, now=current_time, failures=failures)
 
     _report_failures(failures, strict=strict, warning_sink=warning_sink)
     return removed
@@ -375,12 +331,7 @@ class ManagedPytestRun:
     strict_cleanup: bool
     _closed: bool = False
 
-    def close(
-        self,
-        *,
-        remove_tree: RemoveTree = _remove_tree,
-        warning_sink: WarningSink | None = None,
-    ) -> None:
+    def close(self, *, remove_tree: RemoveTree = _remove_tree, warning_sink: WarningSink | None = None) -> None:
         if self._closed:
             return
         self._closed = True
@@ -406,11 +357,7 @@ class ManagedPytestRun:
                 self.marker_path.unlink(missing_ok=True)
             except Exception as exc:
                 _record_failure(failures, self.marker_path, "remove active marker", exc)
-        _report_failures(
-            failures,
-            strict=self.strict_cleanup,
-            warning_sink=warning_sink,
-        )
+        _report_failures(failures, strict=self.strict_cleanup, warning_sink=warning_sink)
 
 
 def start_managed_run(
@@ -429,12 +376,7 @@ def start_managed_run(
     base = (base_root if base_root is not None else rootpath / DEFAULT_TEMP_ROOT_NAME).resolve()
     base.mkdir(parents=True, exist_ok=True)
     _validate_temp_root(rootpath, base, external=base_root is not None)
-    cleanup_stale_entries(
-        base,
-        strict=strict,
-        remove_tree=remove_tree,
-        warning_sink=warning_sink,
-    )
+    cleanup_stale_entries(base, strict=strict, remove_tree=remove_tree, warning_sink=warning_sink)
 
     timestamp = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     run_token = (token or uuid.uuid4().hex)[:12].casefold()
@@ -468,9 +410,5 @@ def start_managed_run(
         raise
 
     return ManagedPytestRun(
-        base=base,
-        run_dir=run_dir,
-        marker_path=marker_path,
-        _marker_handle=marker_handle,
-        strict_cleanup=strict,
+        base=base, run_dir=run_dir, marker_path=marker_path, _marker_handle=marker_handle, strict_cleanup=strict
     )

@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
-import json
 
 import pandas as pd
 import pytest
@@ -11,8 +11,8 @@ import data.market_panel as market_panel
 from core.exceptions import DataValidationError
 from data.market_panel import (
     _read_parquet_with_pyarrow_dataset,
-    panel_path_from_env,
     panel_incomplete_ohlcv_policy_from_env,
+    panel_path_from_env,
     panel_source_from_env,
     read_price_panel_from_parquet,
 )
@@ -28,10 +28,7 @@ def _write_manifest(path, *, max_trade_date: str = "2024-01-03", columns=None) -
         "duplicate_keys": 0,
         "columns": columns or ["trade_date", "stock_code", "open", "high", "low", "close", "volume"],
     }
-    PANEL_CONTRACT.manifest_path(path).write_text(
-        json.dumps(payload, ensure_ascii=False),
-        encoding="utf-8",
-    )
+    PANEL_CONTRACT.manifest_path(path).write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
 
 def _cfg_for_panel_path(path) -> SimpleNamespace:
@@ -51,9 +48,7 @@ def test_panel_helpers_prefer_config_object(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setenv("PRICE_PANEL_SOURCE", "off")
     cfg = SimpleNamespace(
         panel=SimpleNamespace(
-            source="parquet",
-            path="data/panel_cache/test_stock_daily",
-            incomplete_ohlcv_policy="reject",
+            source="parquet", path="data/panel_cache/test_stock_daily", incomplete_ohlcv_policy="reject"
         )
     )
 
@@ -84,22 +79,14 @@ def test_read_price_panel_from_parquet_filters_and_normalizes(tmp_path) -> None:
 
     cfg = _cfg_for_panel_path(path)
 
-    out = read_price_panel_from_parquet(
-        ["bbb.sz", "missing.sz"],
-        start_date="20240102",
-        end_date="20240102",
-        cfg=cfg,
-    )
+    out = read_price_panel_from_parquet(["bbb.sz", "missing.sz"], start_date="20240102", end_date="20240102", cfg=cfg)
 
     assert out["stock_code"].tolist() == ["BBB.SZ"]
     assert out["trade_date"].tolist() == [pd.Timestamp("2024-01-02")]
     assert out["volume"].tolist() == [30]
 
 
-def test_pyarrow_filtered_panel_skips_redundant_pandas_filter(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path,
-) -> None:
+def test_pyarrow_filtered_panel_skips_redundant_pandas_filter(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     path = tmp_path / "stock_daily.parquet"
     pd.DataFrame(
         {
@@ -119,20 +106,13 @@ def test_pyarrow_filtered_panel_skips_redundant_pandas_filter(
 
     monkeypatch.setattr(PanelContract, "filter_frame", unexpected_filter)
     out = market_panel.read_price_panel_from_parquet(
-        ["AAA.SZ"],
-        start_date="20240102",
-        end_date="20240102",
-        path=path,
-        cfg=_cfg_for_panel_path(path),
+        ["AAA.SZ"], start_date="20240102", end_date="20240102", path=path, cfg=_cfg_for_panel_path(path)
     )
 
     assert out["stock_code"].tolist() == ["AAA.SZ"]
 
 
-def test_pandas_fallback_still_applies_panel_filter(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path,
-) -> None:
+def test_pandas_fallback_still_applies_panel_filter(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     path = tmp_path / "stock_daily.parquet"
     pd.DataFrame(
         {
@@ -162,11 +142,7 @@ def test_pandas_fallback_still_applies_panel_filter(
 
     monkeypatch.setattr(PanelContract, "filter_frame", staticmethod(count_filter))
     out = market_panel.read_price_panel_from_parquet(
-        ["AAA.SZ"],
-        start_date="20240102",
-        end_date="20240102",
-        path=path,
-        cfg=_cfg_for_panel_path(path),
+        ["AAA.SZ"], start_date="20240102", end_date="20240102", path=path, cfg=_cfg_for_panel_path(path)
     )
 
     assert calls == 1
@@ -174,8 +150,7 @@ def test_pandas_fallback_still_applies_panel_filter(
 
 
 def test_pyarrow_reader_keeps_pandas_date_filter_for_unsupported_date_dtype(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path,
+    monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:
     path = tmp_path / "stock_daily.parquet"
     pd.DataFrame(
@@ -200,11 +175,7 @@ def test_pyarrow_reader_keeps_pandas_date_filter_for_unsupported_date_dtype(
 
     monkeypatch.setattr(PanelContract, "filter_frame", staticmethod(count_filter))
     out = market_panel.read_price_panel_from_parquet(
-        ["AAA.SZ"],
-        start_date="20240102",
-        end_date="20240102",
-        path=path,
-        cfg=_cfg_for_panel_path(path),
+        ["AAA.SZ"], start_date="20240102", end_date="20240102", path=path, cfg=_cfg_for_panel_path(path)
     )
 
     assert calls == 1
@@ -227,10 +198,7 @@ def test_read_price_panel_from_parquet_drops_incomplete_ohlcv_rows(tmp_path) -> 
     _write_manifest(path)
 
     out = read_price_panel_from_parquet(
-        ["AAA.SZ", "BBB.SZ"],
-        start_date="20240102",
-        end_date="20240103",
-        cfg=_cfg_for_panel_path(path),
+        ["AAA.SZ", "BBB.SZ"], start_date="20240102", end_date="20240103", cfg=_cfg_for_panel_path(path)
     )
 
     assert out[["stock_code", "trade_date"]].to_dict(orient="records") == [
@@ -261,21 +229,42 @@ def test_read_price_panel_from_parquet_rejects_incomplete_ohlcv_rows(tmp_path) -
     cfg.panel.incomplete_ohlcv_policy = "reject"
 
     with pytest.raises(DataValidationError, match="incomplete OHLCV rows rejected"):
-        read_price_panel_from_parquet(
-            ["AAA.SZ"],
-            start_date="20240102",
-            end_date="20240103",
-            cfg=cfg,
-        )
+        read_price_panel_from_parquet(["AAA.SZ"], start_date="20240102", end_date="20240103", cfg=cfg)
 
 
 def test_read_price_panel_from_partitioned_parquet_uses_dataset_filters(tmp_path) -> None:
     root = tmp_path / "stock_daily"
     for year, rows in {
-        2023: [{"trade_date": "20231229", "stock_code": "BBB.SZ", "open": 9.0, "high": 9.1, "low": 8.9, "close": 9.0, "volume": 90}],
+        2023: [
+            {
+                "trade_date": "20231229",
+                "stock_code": "BBB.SZ",
+                "open": 9.0,
+                "high": 9.1,
+                "low": 8.9,
+                "close": 9.0,
+                "volume": 90,
+            }
+        ],
         2024: [
-            {"trade_date": "20240102", "stock_code": "AAA.SZ", "open": 1.0, "high": 1.1, "low": 0.9, "close": 1.0, "volume": 10},
-            {"trade_date": "20240103", "stock_code": "BBB.SZ", "open": 2.0, "high": 2.1, "low": 1.9, "close": 2.0, "volume": 20},
+            {
+                "trade_date": "20240102",
+                "stock_code": "AAA.SZ",
+                "open": 1.0,
+                "high": 1.1,
+                "low": 0.9,
+                "close": 1.0,
+                "volume": 10,
+            },
+            {
+                "trade_date": "20240103",
+                "stock_code": "BBB.SZ",
+                "open": 2.0,
+                "high": 2.1,
+                "low": 1.9,
+                "close": 2.0,
+                "volume": 20,
+            },
         ],
     }.items():
         year_dir = root / f"year={year}"
@@ -285,12 +274,7 @@ def test_read_price_panel_from_partitioned_parquet_uses_dataset_filters(tmp_path
 
     cfg = _cfg_for_panel_path(root)
 
-    out = read_price_panel_from_parquet(
-        ["aaa.sz", "bbb.sz"],
-        start_date="20240102",
-        end_date="20240102",
-        cfg=cfg,
-    )
+    out = read_price_panel_from_parquet(["aaa.sz", "bbb.sz"], start_date="20240102", end_date="20240102", cfg=cfg)
 
     assert out["stock_code"].tolist() == ["AAA.SZ"]
     assert out["trade_date"].tolist() == [pd.Timestamp("2024-01-02")]
@@ -347,11 +331,7 @@ def test_read_price_panel_from_parquet_rejects_missing_manifest(tmp_path) -> Non
 
     with pytest.raises(DataValidationError, match="manifest"):
         read_price_panel_from_parquet(
-            ["AAA.SZ"],
-            start_date="20240102",
-            end_date="20240102",
-            path=path,
-            cfg=_cfg_for_panel_path(path),
+            ["AAA.SZ"], start_date="20240102", end_date="20240102", path=path, cfg=_cfg_for_panel_path(path)
         )
 
 
@@ -372,11 +352,7 @@ def test_read_price_panel_from_parquet_rejects_stale_manifest(tmp_path) -> None:
 
     with pytest.raises(DataValidationError, match="已过期"):
         read_price_panel_from_parquet(
-            ["AAA.SZ"],
-            start_date="20240103",
-            end_date="20240103",
-            path=path,
-            cfg=_cfg_for_panel_path(path),
+            ["AAA.SZ"], start_date="20240103", end_date="20240103", path=path, cfg=_cfg_for_panel_path(path)
         )
 
 
@@ -396,11 +372,7 @@ def test_read_price_panel_from_parquet_allows_end_date_beyond_manifest_for_offse
     _write_manifest(path, max_trade_date="2024-01-02")
 
     out = read_price_panel_from_parquet(
-        ["AAA.SZ"],
-        start_date="20240102",
-        end_date="20241231",
-        path=path,
-        cfg=_cfg_for_panel_path(path),
+        ["AAA.SZ"], start_date="20240102", end_date="20241231", path=path, cfg=_cfg_for_panel_path(path)
     )
 
     assert len(out) == 1

@@ -1,24 +1,18 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import logging
 import math
+from dataclasses import dataclass, field
 from numbers import Real
 from typing import Dict, Literal, Optional
 
-from .order import Order, Fill, Position
-from ..costs import calculate_execution_cost
 from trading.lot_rules import normalize_sell_qty
-from .buy_execution import (
-    BuyOrderDecision,
-    PreparedBuy,
-    normalize_buy_request,
-    prepare_buy_execution,
-)
-from .engine_primitives import (
-    finite_positive_price as _finite_positive_price,
-    finite_sum as _finite_sum,
-)
+
+from ..costs import calculate_execution_cost
+from .buy_execution import BuyOrderDecision, PreparedBuy, normalize_buy_request, prepare_buy_execution
+from .engine_primitives import finite_positive_price as _finite_positive_price
+from .engine_primitives import finite_sum as _finite_sum
+from .order import Fill, Order, Position
 
 logger = logging.getLogger(__name__)
 
@@ -131,11 +125,7 @@ class SimpleBroker:
         return int(pos.qty) if pos else 0
 
     def mark_to_market(
-        self,
-        price_map: Dict[str, float],
-        trade_date: str | None = None,
-        *,
-        log_missing: bool = False,
+        self, price_map: Dict[str, float], trade_date: str | None = None, *, log_missing: bool = False
     ) -> float:
         position_values: list[float] = []
         date_key = str(trade_date) if trade_date is not None else ""
@@ -162,13 +152,7 @@ class SimpleBroker:
         return float(math.fsum([float(self.cash)] + position_values))
 
     def buy(
-        self,
-        *,
-        trade_date: str,
-        stock_code: str,
-        price: float,
-        qty: int,
-        cash_budget: float | None = None,
+        self, *, trade_date: str, stock_code: str, price: float, qty: int, cash_budget: float | None = None
     ) -> Optional[Fill]:
         available_cash = float(self.cash)
         if cash_budget is not None:
@@ -205,12 +189,7 @@ class SimpleBroker:
             return None
         return self._commit_buy(trade_date, stock_code, prepared)
 
-    def _record_buy_decision(
-        self,
-        trade_date: str,
-        stock_code: str,
-        decision: BuyOrderDecision,
-    ) -> None:
+    def _record_buy_decision(self, trade_date: str, stock_code: str, decision: BuyOrderDecision) -> None:
         self._record_order(
             Order(
                 order_id=self._next_order_id(),
@@ -227,12 +206,7 @@ class SimpleBroker:
             )
         )
 
-    def _commit_buy(
-        self,
-        trade_date: str,
-        stock_code: str,
-        prepared: PreparedBuy,
-    ) -> Fill:
+    def _commit_buy(self, trade_date: str, stock_code: str, prepared: PreparedBuy) -> Fill:
         order_id = self._next_order_id()
         requested_qty = int(prepared.requested_qty or prepared.qty)
         self._record_order(
@@ -254,17 +228,10 @@ class SimpleBroker:
 
         pos = self.positions.get(stock_code)
         if pos is None:
-            pos = Position(
-                stock_code=stock_code,
-                qty=0,
-                avg_cost=0.0,
-                last_price=prepared.exec_price,
-            )
+            pos = Position(stock_code=stock_code, qty=0, avg_cost=0.0, last_price=prepared.exec_price)
             self.positions[stock_code] = pos
         new_qty = pos.qty + prepared.qty
-        weighted_cost = math.fsum(
-            [float(pos.avg_cost) * float(pos.qty), prepared.exec_price * float(prepared.qty)]
-        )
+        weighted_cost = math.fsum([float(pos.avg_cost) * float(pos.qty), prepared.exec_price * float(prepared.qty)])
         pos.avg_cost = float(weighted_cost / float(new_qty))
         pos.qty = new_qty
         pos.last_price = prepared.exec_price
@@ -289,13 +256,7 @@ class SimpleBroker:
         return fill
 
     def sell(
-        self,
-        *,
-        trade_date: str,
-        stock_code: str,
-        price: float,
-        qty: Optional[int] = None,
-        note: str = "",
+        self, *, trade_date: str, stock_code: str, price: float, qty: Optional[int] = None, note: str = ""
     ) -> Optional[Fill]:
         if self.cfg.enforce_t1:
             self._advance_settlement(trade_date)
@@ -329,24 +290,22 @@ class SimpleBroker:
             available_qty = self.sellable_qty(stock_code, trade_date=trade_date)
             settled_qty = min(requested_qty, available_qty)
             if settled_qty <= 0 < requested_qty:
-                self.record_skipped_order(trade_date=trade_date, stock_code=stock_code, side="sell",
-                                          qty=requested_qty, price=raw_price, reason="t_plus_one")
+                self.record_skipped_order(
+                    trade_date=trade_date,
+                    stock_code=stock_code,
+                    side="sell",
+                    qty=requested_qty,
+                    price=raw_price,
+                    reason="t_plus_one",
+                )
                 return None
         qty_to_sell = normalize_sell_qty(
-            stock_code,
-            settled_qty,
-            position_qty=available_qty,
-            lot_size=max(int(self.cfg.lot_size or 1), 1),
+            stock_code, settled_qty, position_qty=available_qty, lot_size=max(int(self.cfg.lot_size or 1), 1)
         )
         if qty_to_sell <= 0:
             return None
 
-        execution = calculate_execution_cost(
-            raw_price,
-            side="sell",
-            qty=qty_to_sell,
-            cfg=self.cost_cfg,
-        )
+        execution = calculate_execution_cost(raw_price, side="sell", qty=qty_to_sell, cfg=self.cost_cfg)
         if execution is None:
             return None
         exec_price = float(execution.execution_price)

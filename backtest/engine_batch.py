@@ -1,4 +1,5 @@
 """Panel-only batch signal execution for one complete backtest."""
+
 from __future__ import annotations
 
 import pandas as pd
@@ -6,20 +7,19 @@ import pandas as pd
 from core.exceptions import ConfigurationError, DataValidationError
 from core.universe import UniverseResolution, build_config_universe_spec
 from data.trade_calendar import compute_trade_date_offset
-from .context import validate_panel_context
 
+from .context import validate_panel_context
 from .engine_batch_support import (
     _backtest_stock_code_list,
     _load_stock_industry_map,
     _should_attach_industry_to_signals,
     build_backtest_universe_df,
-    execute_panel_plan as _execute_panel_plan,
-    load_and_seal_panel as _load_and_seal_panel,
-    resolve_backtest_universe,
     resolve_backtest_stock_codes,
+    resolve_backtest_universe,
 )
+from .engine_batch_support import execute_panel_plan as _execute_panel_plan
+from .engine_batch_support import load_and_seal_panel as _load_and_seal_panel
 from .pipeline_result import BatchBacktestResult
-
 
 _PANEL_SOURCES = frozenset({"parquet"})
 
@@ -57,9 +57,7 @@ def _resolve_batch_universe(ctx, *, cfg) -> tuple[UniverseResolution, pd.DataFra
     if stock_code_list is not None:
         return (
             resolve_backtest_universe(
-                cfg=cfg,
-                stock_code_list=stock_code_list,
-                strategy_spec=getattr(ctx, "spec", None),
+                cfg=cfg, stock_code_list=stock_code_list, strategy_spec=getattr(ctx, "spec", None)
             ),
             None,
         )
@@ -67,28 +65,16 @@ def _resolve_batch_universe(ctx, *, cfg) -> tuple[UniverseResolution, pd.DataFra
     codes = tuple(_backtest_stock_code_list(universe_df))
     return (
         UniverseResolution(
-            spec=build_config_universe_spec(
-                cfg=cfg,
-                strategy_spec=getattr(ctx, "spec", None),
-            ),
+            spec=build_config_universe_spec(cfg=cfg, strategy_spec=getattr(ctx, "spec", None)),
             stock_code_list=codes,
             source="config.backtest",
-            metadata={
-                "stock_basic_rows_after_filters": int(len(universe_df)),
-                "resolved_count": len(codes),
-            },
+            metadata={"stock_basic_rows_after_filters": int(len(universe_df)), "resolved_count": len(codes)},
         ),
         universe_df,
     )
 
 
-def _prepare_panel_batch(
-    start_time: str,
-    end_time: str,
-    *,
-    requires_signals: bool,
-    ctx,
-):
+def _prepare_panel_batch(start_time: str, end_time: str, *, requires_signals: bool, ctx):
     """Resolve and seal shared feature inputs before either decision stage."""
     try:
         descriptor, strategy = validate_panel_context(ctx, requires_signals=requires_signals)
@@ -104,10 +90,7 @@ def _prepare_panel_batch(
     profile_timing = bool(getattr(cfg.run, "profile_timing", False))
     timings: dict[str, float] = {}
     resolved_window = _resolve_batch_window(
-        start_time,
-        end_time,
-        cfg=cfg,
-        trade_calendar_cache=getattr(ctx, "trade_calendar_cache", None),
+        start_time, end_time, cfg=cfg, trade_calendar_cache=getattr(ctx, "trade_calendar_cache", None)
     )
     start_read = resolved_window[0] if resolved_window is not None else start_time
     end_read = resolved_window[1] if resolved_window is not None else end_time
@@ -116,11 +99,7 @@ def _prepare_panel_batch(
     pit_snapshot = getattr(ctx, "pit_snapshot", None)
     stock_industry_map = None
     if _should_attach_industry_to_signals(cfg) and pit_snapshot is None:
-        stock_industry_map = _load_stock_industry_map(
-            cfg=cfg,
-            stock_code_list=requested_codes,
-            universe_df=universe_df,
-        )
+        stock_industry_map = _load_stock_industry_map(cfg=cfg, stock_code_list=requested_codes, universe_df=universe_df)
     panel, panel_frame, stock_industry_map = _load_and_seal_panel(
         requested_codes=requested_codes,
         start_read=start_read,
@@ -142,17 +121,11 @@ def _prepare_panel_batch(
     # callers (including the offline curve smoke) do not, so avoid importing
     # the compatibility cache module on that path while preserving the
     # production identity builder whenever the capability is present.
-    if execution_cache is not None and callable(
-        getattr(execution_cache, "get_or_compute_node", None)
-    ):
+    if execution_cache is not None and callable(getattr(execution_cache, "get_or_compute_node", None)):
         from .engine_batch_cache import build_node_cache_identity
 
         node_cache_identity = build_node_cache_identity(
-            ctx,
-            panel=panel,
-            start_date=start_read,
-            end_date=end_read,
-            sidecar_payload=stock_industry_map,
+            ctx, panel=panel, start_date=start_read, end_date=end_read, sidecar_payload=stock_industry_map
         )
     return dict(
         panel=panel,
@@ -170,8 +143,7 @@ def _prepare_panel_batch(
 
 
 def run_backtest_all_stocks(
-    start_time: str, end_time: str, *, execution_policy=None,
-    compute_metrics_override: bool | None = None, ctx,
+    start_time: str, end_time: str, *, execution_policy=None, compute_metrics_override: bool | None = None, ctx
 ) -> BatchBacktestResult:
     """Build every stock signal from one normalized market panel."""
     inputs, resolved_window = _prepare_panel_batch(start_time, end_time, ctx=ctx, requires_signals=True)
@@ -193,11 +165,20 @@ def run_target_weight_features(start_time: str, end_time: str, *, ctx):
     from .engines.decision_program_executor import DecisionProgramExecutor
 
     inputs, resolved_window = _prepare_panel_batch(start_time, end_time, ctx=ctx, requires_signals=False)
-    executor = DecisionProgramExecutor(**{
-        key: inputs[key] for key in (
-            "descriptor", "strategy", "spec", "profile_timing", "timings", "execution_cache", "node_cache_identity",
-        )
-    })
+    executor = DecisionProgramExecutor(
+        **{
+            key: inputs[key]
+            for key in (
+                "descriptor",
+                "strategy",
+                "spec",
+                "profile_timing",
+                "timings",
+                "execution_cache",
+                "node_cache_identity",
+            )
+        }
+    )
     panel = inputs["panel"]
     store = executor.compute_features(panel)
     executor.apply_market_stages(panel, store)

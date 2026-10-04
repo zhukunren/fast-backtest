@@ -1,4 +1,5 @@
 """Derived performance metrics for cached library runs."""
+
 from __future__ import annotations
 
 import math
@@ -39,18 +40,11 @@ def _add_trade_metrics(result: dict[str, Any], trades_data: Any) -> list[float]:
     holding_days = _extract_trade_holding_days(trades_data)
     if holding_days:
         result["avg_holding_days"] = round(sum(holding_days) / len(holding_days), 4)
-        result["median_holding_days"] = round(
-            _median([float(day) for day in holding_days]) or 0.0,
-            4,
-        )
+        result["median_holding_days"] = round(_median([float(day) for day in holding_days]) or 0.0, 4)
     return pnl_values
 
 
-def _drawdown_period_metrics(
-    dates: list[str],
-    nv_arr: list[float],
-    dd_arr: list[float],
-) -> dict[str, Any]:
+def _drawdown_period_metrics(dates: list[str], nv_arr: list[float], dd_arr: list[float]) -> dict[str, Any]:
     if not dd_arr:
         return {}
 
@@ -89,11 +83,7 @@ def _drawdown_period_metrics(
 
 
 def _add_return_metrics(
-    result: dict[str, Any],
-    points: list[dict[str, Any]],
-    dates: list[str],
-    nv_arr: list[float],
-    dd_arr: list[float],
+    result: dict[str, Any], points: list[dict[str, Any]], dates: list[str], nv_arr: list[float], dd_arr: list[float]
 ) -> None:
     interval_count = len(nv_arr)
     if interval_count <= 0 or nv_arr[0] <= 0:
@@ -179,10 +169,7 @@ def _pnl_metrics(pnl_values: list[float]) -> dict[str, Any]:
     }
 
 
-def _compute_derived_metrics_from_payloads(
-    nv_data: dict[str, Any] | None,
-    trades_data: Any,
-) -> dict[str, Any] | None:
+def _compute_derived_metrics_from_payloads(nv_data: dict[str, Any] | None, trades_data: Any) -> dict[str, Any] | None:
     if not nv_data or "net_value" not in nv_data:
         return None
 
@@ -201,19 +188,11 @@ def _compute_derived_metrics_from_payloads(
     return result
 
 
-def compute_derived_metrics(
-    name: str,
-    *,
-    snapshot: WebCacheSnapshot | None = None,
-) -> dict[str, Any] | None:
+def compute_derived_metrics(name: str, *, snapshot: WebCacheSnapshot | None = None) -> dict[str, Any] | None:
     """Compute return, drawdown, monthly, and trade metrics from one cache snapshot."""
     snapshot = snapshot or _resolve_library_cache_snapshot(name)
     if snapshot is None:
         return None
-    nv_data = get_library_net_value(
-        name,
-        snapshot=snapshot,
-        include_benchmark=False,
-    )
+    nv_data = get_library_net_value(name, snapshot=snapshot, include_benchmark=False)
     trades_data = get_library_trades(name, snapshot=snapshot)
     return _compute_derived_metrics_from_payloads(nv_data, trades_data)

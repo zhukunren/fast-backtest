@@ -1,4 +1,5 @@
 """Explicit artifact policy for one backtest run."""
+
 from __future__ import annotations
 
 from enum import Enum

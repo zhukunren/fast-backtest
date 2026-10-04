@@ -1,4 +1,5 @@
 """Build robustness evidence and record completed experiments."""
+
 from __future__ import annotations
 
 from datetime import datetime
@@ -6,10 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from backtest.result import CurvePayload, RunResult
-from core.artifact_schema import (
-    ROBUSTNESS_REPORT_SCHEMA_VERSION,
-    artifact_schema_fields,
-)
+from core.artifact_schema import ROBUSTNESS_REPORT_SCHEMA_VERSION, artifact_schema_fields
 from core.experiment_registry import record_experiment
 
 from ..runtime import RuntimeContext
@@ -29,33 +27,20 @@ def _run_result_metrics(result: object | None) -> dict[str, object | None]:
         "final_net_value": metrics.final_net_value if metrics is not None else None,
         "max_drawdown": metrics.max_drawdown if metrics is not None else None,
         "signal_stock_count": result.request.signal_stock_count,
-        "actual_segment_trade_count": (
-            metrics.actual_segment_trade_count if metrics is not None else None
-        ),
+        "actual_segment_trade_count": (metrics.actual_segment_trade_count if metrics is not None else None),
     }
 
 
-def build_robustness_report(
-    ctx: RuntimeContext,
-    result: object | None,
-) -> dict[str, Any]:
-    diagnostic_report = (
-        ctx.diagnostic_report if isinstance(ctx.diagnostic_report, dict) else {}
-    )
-    multi_start = (
-        diagnostic_report.get("multi_start")
-        if isinstance(diagnostic_report, dict)
-        else None
-    )
+def build_robustness_report(ctx: RuntimeContext, result: object | None) -> dict[str, Any]:
+    diagnostic_report = ctx.diagnostic_report if isinstance(ctx.diagnostic_report, dict) else {}
+    multi_start = diagnostic_report.get("multi_start") if isinstance(diagnostic_report, dict) else None
     diagnostics_cfg = getattr(ctx.cfg, "diagnostics", None)
     enabled = bool(getattr(diagnostics_cfg, "multi_start_enabled", False))
     status = "not_run"
     if isinstance(multi_start, dict):
         status = "pass"
         robust_score = multi_start.get("robust_score")
-        floor = float(
-            getattr(diagnostics_cfg, "min_multi_start_robust_score", -1e9)
-        )
+        floor = float(getattr(diagnostics_cfg, "min_multi_start_robust_score", -1e9))
         try:
             if robust_score is not None and float(robust_score) < floor:
                 status = "warn"
@@ -66,10 +51,7 @@ def build_robustness_report(
 
     result_metrics = _run_result_metrics(result)
     return {
-        **artifact_schema_fields(
-            "robustness_report",
-            ROBUSTNESS_REPORT_SCHEMA_VERSION,
-        ),
+        **artifact_schema_fields("robustness_report", ROBUSTNESS_REPORT_SCHEMA_VERSION),
         "run_id": ctx.run_id,
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "status": status,
@@ -77,28 +59,12 @@ def build_robustness_report(
         "multi_start": multi_start if isinstance(multi_start, dict) else None,
         "result": result_metrics,
         "config": {
-            "multi_start_step_days": getattr(
-                diagnostics_cfg,
-                "multi_start_step_days",
-                None,
-            ),
-            "multi_start_window_days": getattr(
-                diagnostics_cfg,
-                "multi_start_window_days",
-                None,
-            ),
-            "multi_start_max_starts": getattr(
-                diagnostics_cfg,
-                "multi_start_max_starts",
-                None,
-            ),
+            "multi_start_step_days": getattr(diagnostics_cfg, "multi_start_step_days", None),
+            "multi_start_window_days": getattr(diagnostics_cfg, "multi_start_window_days", None),
+            "multi_start_max_starts": getattr(diagnostics_cfg, "multi_start_max_starts", None),
             "robust_lambda": getattr(diagnostics_cfg, "robust_lambda", None),
             "robust_gamma": getattr(diagnostics_cfg, "robust_gamma", None),
-            "min_multi_start_robust_score": getattr(
-                diagnostics_cfg,
-                "min_multi_start_robust_score",
-                None,
-            ),
+            "min_multi_start_robust_score": getattr(diagnostics_cfg, "min_multi_start_robust_score", None),
         },
     }
 
@@ -110,10 +76,7 @@ def _result_payload(ctx: RuntimeContext, result: object | None) -> dict[str, Any
         "ok": result is not None,
         "module": getattr(getattr(ctx.cfg, "strategy", None), "module", ""),
         "run_id": ctx.run_id,
-        "status": (
-            str(extra.get("status") if isinstance(extra, dict) else "completed")
-            or "completed"
-        ),
+        "status": (str(extra.get("status") if isinstance(extra, dict) else "completed") or "completed"),
         "reason": str(extra.get("reason") if isinstance(extra, dict) else ""),
         "final_net_value": metrics["final_net_value"],
         "max_drawdown": metrics["max_drawdown"],
@@ -147,10 +110,7 @@ def _data_manifest_hash(compiled_plan: dict[str, Any] | None) -> str:
 
 
 def _experiment_protocol_payload(
-    *,
-    compiled_plan: dict[str, Any] | None,
-    audit_report: dict[str, Any],
-    robustness_report: dict[str, Any] | None,
+    *, compiled_plan: dict[str, Any] | None, audit_report: dict[str, Any], robustness_report: dict[str, Any] | None
 ) -> dict[str, Any]:
     audit_status = str(audit_report.get("status") or "")
     robustness_status = str((robustness_report or {}).get("status") or "")
@@ -162,14 +122,8 @@ def _experiment_protocol_payload(
         "audit_status": audit_status,
         "audit_issue_count": int(audit_report.get("issue_count") or 0),
         "robustness_status": robustness_status,
-        "decision": _decision_from_protocol(
-            audit_status=audit_status,
-            robustness_status=robustness_status,
-        ),
-        "decision_reason": (
-            f"audit={audit_status or 'unknown'}; "
-            f"robustness={robustness_status or 'unknown'}"
-        ),
+        "decision": _decision_from_protocol(audit_status=audit_status, robustness_status=robustness_status),
+        "decision_reason": (f"audit={audit_status or 'unknown'}; robustness={robustness_status or 'unknown'}"),
         "audit": {
             "status": audit_report.get("status"),
             "issue_count": audit_report.get("issue_count"),
@@ -179,9 +133,7 @@ def _experiment_protocol_payload(
         },
         "robustness": {
             "status": (robustness_report or {}).get("status"),
-            "multi_start_enabled": (robustness_report or {}).get(
-                "multi_start_enabled"
-            ),
+            "multi_start_enabled": (robustness_report or {}).get("multi_start_enabled"),
             "robust_score": (
                 (robustness_report or {}).get("multi_start", {}).get("robust_score")
                 if isinstance((robustness_report or {}).get("multi_start"), dict)
@@ -201,9 +153,7 @@ def record_run_experiment(
 ) -> dict[str, Any] | None:
     status = str(audit_report.get("status") or "").casefold()
     protocol = _experiment_protocol_payload(
-        compiled_plan=compiled_plan,
-        audit_report=audit_report,
-        robustness_report=robustness_report,
+        compiled_plan=compiled_plan, audit_report=audit_report, robustness_report=robustness_report
     )
     validation_result = {
         "ok": status != "fail",
@@ -225,16 +175,8 @@ def record_run_experiment(
             request={
                 "command": "backtest_session",
                 "module": getattr(getattr(ctx.cfg, "strategy", None), "module", ""),
-                "start_time": getattr(
-                    getattr(ctx.cfg, "backtest", None),
-                    "start_time",
-                    "",
-                ),
-                "end_time": getattr(
-                    getattr(ctx.cfg, "backtest", None),
-                    "end_time",
-                    "",
-                ),
+                "start_time": getattr(getattr(ctx.cfg, "backtest", None), "start_time", ""),
+                "end_time": getattr(getattr(ctx.cfg, "backtest", None), "end_time", ""),
             },
             pack_result={"run_dir": str(ctx.output_root)},
             protocol=protocol,

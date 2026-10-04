@@ -1,11 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it } from 'vitest'
-import {
-  clearFinishedTask,
-  registerTaskCompleted,
-  registerTaskStarted,
-  setTaskDrawerOpen,
-} from '../stores/taskStore'
+import { clearFinishedTask, registerTaskCompleted, registerTaskStarted, setTaskDrawerOpen } from '../stores/taskStore'
 import TaskCenterDrawer from './TaskCenterDrawer.vue'
 
 describe('TaskCenterDrawer', () => {

@@ -1,6 +1,7 @@
 """
 配置缓存模块 - 线程安全且支持环境变量变更检测
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -10,7 +11,6 @@ from collections.abc import Callable
 from typing import Optional
 
 from .models import AppConfig
-
 
 TRACKED_CONFIG_ENV_KEYS: tuple[str, ...] = (
     "ALLOW_MISSING_STOCK_DATA",
@@ -216,10 +216,7 @@ class ConfigCache:
             return self._cache
 
     def replace(
-        self,
-        config: Optional[AppConfig],
-        *,
-        fingerprint_loader: Callable[[], str] | None = None,
+        self, config: Optional[AppConfig], *, fingerprint_loader: Callable[[], str] | None = None
     ) -> Optional[AppConfig]:
         """
         替换缓存值（用于测试）

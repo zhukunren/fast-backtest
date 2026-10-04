@@ -133,12 +133,14 @@ export interface StrategyLibraryItem {
   portfolio?: string | null
 }
 
-export type StrategyDescriptionRule = string | {
-  text?: string
-  all?: StrategyDescriptionRule[]
-  any?: StrategyDescriptionRule[]
-  none?: StrategyDescriptionRule[]
-}
+export type StrategyDescriptionRule =
+  | string
+  | {
+      text?: string
+      all?: StrategyDescriptionRule[]
+      any?: StrategyDescriptionRule[]
+      none?: StrategyDescriptionRule[]
+    }
 
 export interface StrategyDescriptionManifest {
   schema_version: 2

@@ -9,13 +9,11 @@ import pytest
 import tools.strategy_backtest_smoke as smoke
 from tests_support.run_result_factory import curve_result
 
-
 pytestmark = pytest.mark.unit
 
 
 def test_discover_strategy_library_targets_skips_support_modules(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(smoke, "ROOT", tmp_path)
     strategy_dir = tmp_path / "strategy_library" / "generated"
@@ -30,8 +28,12 @@ def test_discover_strategy_library_targets_skips_support_modules(
 
 def test_select_targets_matches_name_module_and_web_folder() -> None:
     targets = [
-        smoke.StrategyTarget("strategy_library.generated.alpha", "strategy_library", "strategy_library.generated.alpha", "a.py"),
-        smoke.StrategyTarget("web:beta", "web", "web.strategy_library.beta.strategy", "web/strategy_library/beta/strategy.py"),
+        smoke.StrategyTarget(
+            "strategy_library.generated.alpha", "strategy_library", "strategy_library.generated.alpha", "a.py"
+        ),
+        smoke.StrategyTarget(
+            "web:beta", "web", "web.strategy_library.beta.strategy", "web/strategy_library/beta/strategy.py"
+        ),
     ]
 
     selected = smoke.select_targets(targets, ["alpha", "beta"])
@@ -114,8 +116,7 @@ def test_main_writes_reports_with_patched_runner(monkeypatch, tmp_path: Path, ca
 
 
 def test_dynamic_target_weight_smoke_uses_the_curve_execution_contract(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from backtest import orchestration
 
@@ -133,23 +134,13 @@ def test_dynamic_target_weight_smoke_uses_the_curve_execution_contract(
         captured["cfg"] = kwargs["cfg"]
         return curve_result(
             engine_id="target_weight",
-            equity_curve=pd.DataFrame(
-                {
-                    "trade_date": pd.to_datetime(["2025-01-02"]),
-                    "sum_net_value": [1.0],
-                }
-            ),
+            equity_curve=pd.DataFrame({"trade_date": pd.to_datetime(["2025-01-02"]), "sum_net_value": [1.0]}),
         )
 
     monkeypatch.setattr(orchestration, "run_backtest", fake_run_backtest)
 
     result = smoke._run_target_backtest(
-        target,
-        fixture=fixture,
-        output_root=tmp_path / "output",
-        start="20250102",
-        end="20250331",
-        quiet=True,
+        target, fixture=fixture, output_root=tmp_path / "output", start="20250102", end="20250331", quiet=True
     )
 
     cfg = captured["cfg"]

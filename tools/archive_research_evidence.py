@@ -13,6 +13,7 @@ Usage:
     # Create compressed archive before cleanup
     python tools/archive_research_evidence.py --archive-to E:\\研究归档
 """
+
 from __future__ import annotations
 
 import argparse
@@ -24,7 +25,6 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any
-
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT_ROOT = ROOT / "output"
@@ -50,13 +50,15 @@ def _list_evidence_subdirs(evidence_dir: Path) -> list[dict[str, Any]]:
     for subdir in sorted(evidence_dir.iterdir()):
         if not subdir.is_dir():
             continue
-        items.append({
-            "name": subdir.name,
-            "path": str(subdir),
-            "modified": subdir.stat().st_mtime,
-            "size_bytes": _dir_size(subdir),
-            "file_count": _dir_file_count(subdir),
-        })
+        items.append(
+            {
+                "name": subdir.name,
+                "path": str(subdir),
+                "modified": subdir.stat().st_mtime,
+                "size_bytes": _dir_size(subdir),
+                "file_count": _dir_file_count(subdir),
+            }
+        )
 
     # Sort by modification time, newest first
     items.sort(key=lambda x: x["modified"], reverse=True)
@@ -92,11 +94,7 @@ def _create_archive(source_dir: Path, archive_path: Path) -> dict[str, Any]:
     }
 
 
-def plan_cleanup(
-    *,
-    keep_recent: int | None = None,
-    keep_names: list[str] | None = None,
-) -> dict[str, Any]:
+def plan_cleanup(*, keep_recent: int | None = None, keep_names: list[str] | None = None) -> dict[str, Any]:
     """Plan which evidence subdirectories to keep/remove."""
     plan: dict[str, Any] = {"evidence_dirs": {}}
 
@@ -165,28 +163,13 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Keep the N most recently modified experiments in each evidence directory",
     )
     parser.add_argument(
-        "--keep",
-        type=str,
-        metavar="NAME1,NAME2",
-        help="Comma-separated list of experiment names to always keep",
+        "--keep", type=str, metavar="NAME1,NAME2", help="Comma-separated list of experiment names to always keep"
     )
     parser.add_argument(
-        "--archive-to",
-        type=Path,
-        metavar="DIR",
-        help="Create ZIP archives in this directory before cleanup",
+        "--archive-to", type=Path, metavar="DIR", help="Create ZIP archives in this directory before cleanup"
     )
-    parser.add_argument(
-        "--apply",
-        action="store_true",
-        help="Actually remove directories (default is dry-run)",
-    )
-    parser.add_argument(
-        "--json-out",
-        type=Path,
-        metavar="FILE",
-        help="Write plan/result to JSON file",
-    )
+    parser.add_argument("--apply", action="store_true", help="Actually remove directories (default is dry-run)")
+    parser.add_argument("--json-out", type=Path, metavar="FILE", help="Write plan/result to JSON file")
     return parser
 
 

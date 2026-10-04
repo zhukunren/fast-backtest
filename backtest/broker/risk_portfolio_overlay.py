@@ -1,8 +1,9 @@
 """Portfolio-level risk overlay for broker execution results."""
+
 from __future__ import annotations
 
-from dataclasses import dataclass
 from collections.abc import Iterator
+from dataclasses import dataclass
 from typing import Any
 
 import pandas as pd
@@ -10,6 +11,7 @@ import pandas as pd
 from core.constants import COL_TRADE_DATE
 from core.exceptions import DataValidationError
 from core.invariants import ensure_trade_date_normalized
+
 from ..risk_control import _resolve_effective_position_ratio, apply_risk_fsm
 from .risk_fills import build_risk_execution_result as _build_risk_execution_result
 from .risk_overlay import daily_return_from_net_value as _daily_return_from_net_value
@@ -36,9 +38,7 @@ class RiskOverlayResult:
 
 
 def project_strategy_orders(
-    orders_df: pd.DataFrame,
-    strategy_fills_df: pd.DataFrame,
-    strategy_rejections_df: pd.DataFrame,
+    orders_df: pd.DataFrame, strategy_fills_df: pd.DataFrame, strategy_rejections_df: pd.DataFrame
 ) -> pd.DataFrame:
     """Align strategy order status with the effective risk-ledger replay."""
 
@@ -51,24 +51,14 @@ def project_strategy_orders(
     if isinstance(strategy_fills_df, pd.DataFrame) and not strategy_fills_df.empty:
         for order_id, frame in strategy_fills_df.groupby("order_id", sort=False):
             qty_values = frame["qty"] if "qty" in frame.columns else pd.Series(dtype="float64")
-            accepted[str(order_id)] = int(
-                pd.to_numeric(qty_values, errors="coerce")
-                .fillna(0)
-                .sum()
-            )
+            accepted[str(order_id)] = int(pd.to_numeric(qty_values, errors="coerce").fillna(0).sum())
     rejected: dict[str, tuple[int, str]] = {}
     if isinstance(strategy_rejections_df, pd.DataFrame) and not strategy_rejections_df.empty:
         for _, row in strategy_rejections_df.iterrows():
             order_id = str(row.get("order_id") or "").strip()
             if not order_id:
                 continue
-            requested = int(
-                pd.to_numeric(
-                    row.get("requested_qty", row.get("qty", 0)),
-                    errors="coerce",
-                )
-                or 0
-            )
+            requested = int(pd.to_numeric(row.get("requested_qty", row.get("qty", 0)), errors="coerce") or 0)
             rejected[order_id] = (requested, str(row.get("reason") or "risk_rejected"))
 
     for index, row in out.iterrows():
@@ -76,13 +66,7 @@ def project_strategy_orders(
         status = str(row.get("status") or "").strip().lower()
         if status != "filled" or not order_id:
             continue
-        requested = int(
-            pd.to_numeric(
-                row.get("requested_qty", row.get("qty", 0)),
-                errors="coerce",
-            )
-            or 0
-        )
+        requested = int(pd.to_numeric(row.get("requested_qty", row.get("qty", 0)), errors="coerce") or 0)
         if order_id in rejected:
             rejected_requested, reason = rejected[order_id]
             requested = max(requested, rejected_requested)
@@ -105,11 +89,7 @@ def project_strategy_orders(
     return out
 
 
-def apply_risk_overlay(
-    run: Any,
-    df_out: pd.DataFrame,
-    fills_df: pd.DataFrame,
-) -> RiskOverlayResult:
+def apply_risk_overlay(run: Any, df_out: pd.DataFrame, fills_df: pd.DataFrame) -> RiskOverlayResult:
     risk_cfg = run.risk_cfg
     if risk_cfg is None or not bool(getattr(risk_cfg, "enabled", False)):
         snapshots = tuple(dict(item) for item in run.daily_position_snapshots)
@@ -123,13 +103,10 @@ def apply_risk_overlay(
         )
     position, buy_exec, sell_exec = _risk_execution_flags(df_out, fills_df)
     raw_position_ratio = (
-        pd.to_numeric(df_out["utilization_rate"], errors="coerce")
-        .fillna(0.0)
-        .to_numpy(dtype="float64", copy=False)
+        pd.to_numeric(df_out["utilization_rate"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=False)
     )
-    daily_returns = pd.to_numeric(df_out["daily_return"], errors="coerce").fillna(0.0).to_numpy(
-        dtype="float64",
-        copy=False,
+    daily_returns = (
+        pd.to_numeric(df_out["daily_return"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=False)
     )
     risk_cols = apply_risk_fsm(
         daily_returns,
@@ -161,17 +138,12 @@ def apply_risk_overlay(
         if raw_name not in df_out.columns:
             df_out[raw_name] = df_out[source_name]
     if "utilization_rate_raw" not in df_out.columns:
-        df_out["utilization_rate_raw"] = pd.to_numeric(
-            df_out["utilization_rate"],
-            errors="coerce",
-        ).fillna(0.0)
+        df_out["utilization_rate_raw"] = pd.to_numeric(df_out["utilization_rate"], errors="coerce").fillna(0.0)
     effective_ratio = _resolve_effective_position_ratio(
-        raw_ratio=df_out["utilization_rate_raw"],
-        final_ratio=df_out["final_position_ratio"],
+        raw_ratio=df_out["utilization_rate_raw"], final_ratio=df_out["final_position_ratio"]
     )
-    risk_equity_model = (
-        pd.to_numeric(df_out["equity_final"], errors="coerce").fillna(0.0)
-        * float(run.cfg.portfolio.initial_capital)
+    risk_equity_model = pd.to_numeric(df_out["equity_final"], errors="coerce").fillna(0.0) * float(
+        run.cfg.portfolio.initial_capital
     )
     df_out["effective_position_ratio"] = effective_ratio
     df_out["equity_risk_model"] = risk_equity_model

@@ -1,9 +1,9 @@
 """Lazy public exports for the optional broker engine."""
+
 from __future__ import annotations
 
 from importlib import import_module
 from typing import Any
-
 
 _LAZY_IMPORTS = {
     "BrokerConfig": (".engine", "BrokerConfig"),
@@ -35,6 +35,7 @@ def __getattr__(name: str) -> Any:
 
 def __dir__() -> list[str]:
     return sorted(set(globals()) | set(__all__))
+
 
 __all__ = [
     "BrokerConfig",

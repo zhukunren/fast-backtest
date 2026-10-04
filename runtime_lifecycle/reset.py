@@ -2,15 +2,11 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-
 ResetCallback = Callable[[], object]
 
 
 def reset_runtime_resources(
-    *,
-    execution_cache: object | None = None,
-    plan_cache: object | None = None,
-    leases: tuple[object, ...] = (),
+    *, execution_cache: object | None = None, plan_cache: object | None = None, leases: tuple[object, ...] = ()
 ) -> tuple[str, ...]:
     """Release resources owned by one resident runtime host.
 
@@ -39,10 +35,7 @@ def reset_runtime_resources(
     return tuple(executed)
 
 
-def _runtime_reset_callbacks(
-    *,
-    clear_strategy_cache: bool,
-) -> tuple[tuple[str, ResetCallback], ...]:
+def _runtime_reset_callbacks(*, clear_strategy_cache: bool) -> tuple[tuple[str, ResetCallback], ...]:
     """Resolve the explicit reset surface only when a reset is requested."""
     from backtest.netvalue.positions import reset_net_value_jit_warning
     from backtest.trade_state_machine import reset_state_machine_cache, reset_t1_stats
@@ -51,18 +44,9 @@ def _runtime_reset_callbacks(
     from data.trade_calendar import clear_trade_calendar_cache
 
     callbacks: list[tuple[str, ResetCallback]] = [
-        (
-            "backtest.netvalue.positions.reset_net_value_jit_warning",
-            reset_net_value_jit_warning,
-        ),
-        (
-            "core.dataframe_schema.clear_dataframe_schema_cache",
-            clear_dataframe_schema_cache,
-        ),
-        (
-            "backtest.trade_state_machine.reset_state_machine_cache",
-            reset_state_machine_cache,
-        ),
+        ("backtest.netvalue.positions.reset_net_value_jit_warning", reset_net_value_jit_warning),
+        ("core.dataframe_schema.clear_dataframe_schema_cache", clear_dataframe_schema_cache),
+        ("backtest.trade_state_machine.reset_state_machine_cache", reset_state_machine_cache),
         ("backtest.trade_state_machine.reset_t1_stats", reset_t1_stats),
         ("core.validation.clear_validation_cache", clear_validation_cache),
         ("data.trade_calendar.clear_trade_calendar_cache", clear_trade_calendar_cache),
@@ -70,12 +54,7 @@ def _runtime_reset_callbacks(
     if clear_strategy_cache:
         from strategies.runtime_resolver import clear_loaded_strategy_cache
 
-        callbacks.append(
-            (
-                "strategies.runtime_resolver.clear_loaded_strategy_cache",
-                clear_loaded_strategy_cache,
-            )
-        )
+        callbacks.append(("strategies.runtime_resolver.clear_loaded_strategy_cache", clear_loaded_strategy_cache))
     return tuple(callbacks)
 
 
@@ -87,11 +66,7 @@ def _reset_strategy_runtime(strategy: object | None) -> None:
         reset_fn()
 
 
-def reset_runtime_state(
-    *,
-    strategy: object | None = None,
-    clear_strategy_cache: bool = True,
-) -> tuple[str, ...]:
+def reset_runtime_state(*, strategy: object | None = None, clear_strategy_cache: bool = True) -> tuple[str, ...]:
     """
     Reset run-scoped process globals between tests, batches, or worker runs.
 
@@ -102,9 +77,7 @@ def reset_runtime_state(
     are intentionally excluded and have explicit shutdown hooks.
     """
     executed: list[str] = []
-    for name, callback in _runtime_reset_callbacks(
-        clear_strategy_cache=clear_strategy_cache,
-    ):
+    for name, callback in _runtime_reset_callbacks(clear_strategy_cache=clear_strategy_cache):
         callback()
         executed.append(name)
 

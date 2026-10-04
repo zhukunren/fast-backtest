@@ -1,4 +1,5 @@
 """Resolve strategy declarations into machine-readable runtime requirements."""
+
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -9,7 +10,6 @@ from typing import Any
 from strategies.advanced import AdvancedStrategySpec
 
 from .fields import BASE_INPUT_FIELDS, normalize_field_names, validate_declared_fields
-
 
 REQUIREMENTS_SCHEMA_VERSION = "2.0"
 FULL_PANEL_SOURCES = ("parquet",)
@@ -72,10 +72,9 @@ class RuntimeEnvironment:
             # strategy descriptors. The built-in target-weight contract is a
             # stable product boundary, so this capability decision only needs
             # the normalized identifier and the supported execution modes.
-            if (
-                (str(portfolio_engine or "").strip().casefold() or "legacy") == "target_weight"
-                and str(run_mode).strip().casefold() in {"curve", "assess"}
-            ):
+            if (str(portfolio_engine or "").strip().casefold() or "legacy") == "target_weight" and str(
+                run_mode
+            ).strip().casefold() in {"curve", "assess"}:
                 capabilities = capabilities | {"target_weight_decision", "portfolio_construction"}
         return cls(
             engine=STANDARD_RUNTIME_ID,
@@ -96,9 +95,7 @@ class RuntimeEnvironment:
         return cls(
             engine=str(value.get("engine", "v1") or "v1").strip().casefold(),
             panel_source=(
-                None
-                if value.get("panel_source") is None
-                else str(value.get("panel_source") or "").strip().casefold()
+                None if value.get("panel_source") is None else str(value.get("panel_source") or "").strip().casefold()
             ),
             overrides=MappingProxyType(dict(value.get("overrides") or {})),
             available_input_columns=(
@@ -110,9 +107,7 @@ class RuntimeEnvironment:
                 None
                 if "available_auxiliary_datasets" not in value
                 else frozenset(
-                    str(item).strip()
-                    for item in (value.get("available_auxiliary_datasets") or ())
-                    if str(item).strip()
+                    str(item).strip() for item in (value.get("available_auxiliary_datasets") or ()) if str(item).strip()
                 )
             ),
             available_reference_symbols=(
@@ -133,26 +128,15 @@ class RuntimeEnvironment:
 
 
 def standard_runtime_payload(
-    runtime_id: str = STANDARD_RUNTIME_ID,
-    *,
-    portfolio_engine: str | None = None,
-    run_mode: str | None = None,
+    runtime_id: str = STANDARD_RUNTIME_ID, *, portfolio_engine: str | None = None, run_mode: str | None = None
 ) -> dict[str, Any]:
     normalized = str(runtime_id or "").strip().casefold()
     if normalized != STANDARD_RUNTIME_ID:
-        raise ValueError(
-            f"unsupported runtime {runtime_id!r}; expected {STANDARD_RUNTIME_ID!r}"
-        )
-    environment = RuntimeEnvironment.standard_v1(
-        portfolio_engine=portfolio_engine,
-        run_mode=run_mode,
-    )
+        raise ValueError(f"unsupported runtime {runtime_id!r}; expected {STANDARD_RUNTIME_ID!r}")
+    environment = RuntimeEnvironment.standard_v1(portfolio_engine=portfolio_engine, run_mode=run_mode)
     payload = {
         "id": STANDARD_RUNTIME_ID,
-        "supported_capabilities": sorted(
-            environment.supported_capabilities,
-            key=str.casefold,
-        ),
+        "supported_capabilities": sorted(environment.supported_capabilities, key=str.casefold),
     }
     if portfolio_engine is not None:
         payload["portfolio_engine"] = str(portfolio_engine).strip().casefold()
@@ -260,9 +244,7 @@ def resolve_strategy_requirements(
         capabilities.add(capability)
         hooks.add(name)
         if strategy is not None and not callable(getattr(strategy, name, None)):
-            issues.append(
-                RequirementIssue("error", "required_hook_missing", f"{capability} requires callable {name}")
-            )
+            issues.append(RequirementIssue("error", "required_hook_missing", f"{capability} requires callable {name}"))
 
     if bool(getattr(spec, "use_index_timing", False)):
         require_hook("build_time_ok", "index_timing")
@@ -279,9 +261,7 @@ def resolve_strategy_requirements(
         if execution_mode != "panel":
             issues.append(
                 RequirementIssue(
-                    "error",
-                    "market_features_require_panel",
-                    "use_market_features requires execution_mode=panel",
+                    "error", "market_features_require_panel", "use_market_features requires execution_mode=panel"
                 )
             )
     rank_specs = tuple(getattr(spec, "market_rank_specs", ()) or ())
@@ -290,10 +270,7 @@ def resolve_strategy_requirements(
     if rank_specs:
         capabilities.add("market_rank")
         for item in rank_specs:
-            produced.update(
-                str(getattr(item, name, "") or "").strip()
-                for name in ("rank_col", "pct_col", "count_col")
-            )
+            produced.update(str(getattr(item, name, "") or "").strip() for name in ("rank_col", "pct_col", "count_col"))
     if aggregate_specs:
         capabilities.add("market_breadth")
         produced.update(str(getattr(item, "output_col", "") or "").strip() for item in aggregate_specs)
@@ -324,10 +301,7 @@ def resolve_strategy_requirements(
     required_fields = normalize_field_names(getattr(spec, "required_fields", ()) or ())
     if any(name not in BASE_INPUT_FIELDS for name in price_columns):
         capabilities.add("extra_price_columns")
-    for issue in validate_declared_fields(
-        required_fields=required_fields,
-        price_columns=price_columns,
-    ):
+    for issue in validate_declared_fields(required_fields=required_fields, price_columns=price_columns):
         issues.append(RequirementIssue(**issue))
 
     if advanced.position_policy.enabled:
@@ -342,7 +316,9 @@ def resolve_strategy_requirements(
         capabilities.add("target_weight_decision")
         runtime_capabilities.add("target_weight_decision")
         if execution_mode != "panel":
-            issues.append(RequirementIssue("error", "target_weight_requires_panel", "target_weight requires execution_mode=panel"))
+            issues.append(
+                RequirementIssue("error", "target_weight_requires_panel", "target_weight requires execution_mode=panel")
+            )
         if strategy is not None:
             from strategies.portfolio_allocation import resolve_target_weight_provider
 
@@ -353,7 +329,11 @@ def resolve_strategy_requirements(
         if advanced.portfolio_construction.allocation_method == "custom":
             hooks.add("build_target_weights")
         if has_panel_signals or callable(getattr(strategy, "build_single_signals", None)):
-            issues.append(RequirementIssue("error", "target_weight_signal_conflict", "target_weight cannot also declare signal hooks"))
+            issues.append(
+                RequirementIssue(
+                    "error", "target_weight_signal_conflict", "target_weight cannot also declare signal hooks"
+                )
+            )
     elif advanced.portfolio_construction.requires_target_weight_engine:
         require_hook("build_target_weights", "target_weight_decision")
         runtime_capabilities.add("target_weight_decision")
@@ -361,24 +341,16 @@ def resolve_strategy_requirements(
         capabilities.add("point_in_time_data")
         runtime_capabilities.add("point_in_time_data")
         stages.add("point_in_time_data")
+        produced.update(field_name for item in advanced.auxiliary_data for field_name in item.fields)
         produced.update(
-            field_name
-            for item in advanced.auxiliary_data
-            for field_name in item.fields
-        )
-        produced.update(
-            item.available_at_output_col
-            for item in advanced.auxiliary_data
-            if item.available_at_output_col
+            item.available_at_output_col for item in advanced.auxiliary_data if item.available_at_output_col
         )
     if advanced.reference_series:
         capabilities.add("reference_series")
         runtime_capabilities.add("reference_series_injection")
         stages.add("reference_series_injection")
         produced.update(
-            f"{item.output_prefix}{field_name}"
-            for item in advanced.reference_series
-            for field_name in item.fields
+            f"{item.output_prefix}{field_name}" for item in advanced.reference_series for field_name in item.fields
         )
     if advanced.cross_section_transforms:
         capabilities.add("cross_section_transforms")
@@ -429,15 +401,10 @@ def resolve_strategy_requirements(
             if _runtime_override(runtime_env.overrides, key) != expected:
                 issues.append(
                     RequirementIssue(
-                        "error",
-                        "runtime_override_required",
-                        f"strategy requires runtime override {key}={expected!r}",
+                        "error", "runtime_override_required", f"strategy requires runtime override {key}={expected!r}"
                     )
                 )
-        missing_runtime = sorted(
-            runtime_capabilities - set(runtime_env.supported_capabilities),
-            key=str.casefold,
-        )
+        missing_runtime = sorted(runtime_capabilities - set(runtime_env.supported_capabilities), key=str.casefold)
         for capability in missing_runtime:
             issues.append(
                 RequirementIssue(
@@ -447,12 +414,9 @@ def resolve_strategy_requirements(
                 )
             )
         if runtime_env.available_input_columns is not None:
-            required_runtime_inputs = set(
-                normalize_field_names((*BASE_INPUT_FIELDS, *required_fields, *price_columns))
-            )
+            required_runtime_inputs = set(normalize_field_names((*BASE_INPUT_FIELDS, *required_fields, *price_columns)))
             missing_inputs = sorted(
-                required_runtime_inputs - set(runtime_env.available_input_columns),
-                key=str.casefold,
+                required_runtime_inputs - set(runtime_env.available_input_columns), key=str.casefold
             )
             if missing_inputs:
                 issues.append(
@@ -473,11 +437,7 @@ def resolve_strategy_requirements(
                 )
             else:
                 missing_datasets = sorted(
-                    {
-                        item.dataset
-                        for item in advanced.auxiliary_data
-                        if item.required
-                    }
+                    {item.dataset for item in advanced.auxiliary_data if item.required}
                     - set(runtime_env.available_auxiliary_datasets),
                     key=str.casefold,
                 )
@@ -500,10 +460,7 @@ def resolve_strategy_requirements(
                 )
             else:
                 missing_symbols = sorted(
-                    {
-                        item.symbol.strip().upper()
-                        for item in advanced.reference_series
-                    }
+                    {item.symbol.strip().upper() for item in advanced.reference_series}
                     - set(runtime_env.available_reference_symbols),
                     key=str.casefold,
                 )
@@ -540,17 +497,11 @@ def preflight_strategy_requirements(
     runtime: RuntimeEnvironment | Mapping[str, Any],
 ) -> StrategyRequirements:
     requirements = resolve_strategy_requirements(
-        spec=spec,
-        strategy=strategy,
-        meta=meta,
-        advanced_spec=advanced_spec,
-        runtime=runtime,
+        spec=spec, strategy=strategy, meta=meta, advanced_spec=advanced_spec, runtime=runtime
     )
     if not requirements.ready:
         details = "; ".join(
-            f"{issue.code}: {issue.message}"
-            for issue in requirements.issues
-            if issue.severity == "error"
+            f"{issue.code}: {issue.message}" for issue in requirements.issues if issue.severity == "error"
         )
         raise ValueError(f"strategy runtime requirements are not satisfied: {details}")
     return requirements

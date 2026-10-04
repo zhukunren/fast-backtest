@@ -1,6 +1,7 @@
 """
 Trade/equity/metrics orchestration.
 """
+
 from __future__ import annotations
 
 from typing import Any, Dict, Tuple
@@ -17,14 +18,14 @@ from .engine_metrics_fastpath import _backtest_results_summary_only_fastpath
 from .engine_metrics_stats import (
     _build_backtest_summary_result,
     _build_benchmark_daily_from_close,
+    _resolve_trade_stats,
     _summarize_equity_from_exec_flags,
     _summarize_trades_from_exec_flags,
-    _resolve_trade_stats,
 )
 from .engine_metrics_trade_ops import (
     build_daily_equity_curve,
-    build_trades_result_from_signals,
     build_trades_from_signals,
+    build_trades_result_from_signals,
 )
 
 
@@ -161,13 +162,19 @@ def backtest_results(
 
     if equity_stats is None:
         equity_values = equity_curve["equity"].to_numpy(dtype="float64", copy=False)
-        positions = equity_curve["position"].to_numpy(dtype=int, copy=False) if "position" in equity_curve.columns else None
+        positions = (
+            equity_curve["position"].to_numpy(dtype=int, copy=False) if "position" in equity_curve.columns else None
+        )
         daily_returns_arr = (
             equity_curve["daily_return"].fillna(0.0).to_numpy(dtype="float64", copy=False)
             if "daily_return" in equity_curve.columns
             else None
         )
-        max_drawdown = abs(float((equity_values / np.maximum.accumulate(equity_values) - 1.0).min())) if len(equity_values) else 0.0
+        max_drawdown = (
+            abs(float((equity_values / np.maximum.accumulate(equity_values) - 1.0).min()))
+            if len(equity_values)
+            else 0.0
+        )
     else:
         equity_values = equity_stats["equity_curve"]
         positions = equity_stats["positions"]

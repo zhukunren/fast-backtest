@@ -5,6 +5,7 @@ allow/deny policy, and writes a standalone candidate under the disposable worksp
 root. It deliberately does not rewrite Git history or remove files from the internal
 checkout.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -48,20 +49,9 @@ ROOT_FILES = {
     "main.py",
 }
 
-SOURCE_ROOTS = {
-    "app",
-    "backtest",
-    "core",
-    "runtime_lifecycle",
-    "strategies",
-    "trading",
-    "web",
-}
+SOURCE_ROOTS = {"app", "backtest", "core", "runtime_lifecycle", "strategies", "trading", "web"}
 
-DOC_PREFIXES = (
-    "docs/full/",
-    "docs/validation/",
-)
+DOC_PREFIXES = ("docs/full/", "docs/validation/")
 
 TOOL_EXCLUDES = (
     "tools/benchmarks/",
@@ -115,16 +105,9 @@ PUBLIC_STRATEGY_FILES = {
     "strategy_library/validated/__init__.py",
 }
 
-PUBLIC_TEST_FILES = {
-    "tests/test_basic.py",
-    "tests/test_offline_smoke.py",
-}
+PUBLIC_TEST_FILES = {"tests/test_basic.py", "tests/test_offline_smoke.py"}
 
-PUBLIC_DOC_FILES = {
-    "docs/README.md",
-    "docs/PRODUCT_BOUNDARY.md",
-    "docs/strategy_field_dictionary.md",
-}
+PUBLIC_DOC_FILES = {"docs/README.md", "docs/PRODUCT_BOUNDARY.md", "docs/strategy_field_dictionary.md"}
 
 PUBLIC_WORKFLOW_FILES = {
     ".github/dependabot.yml",
@@ -201,27 +184,14 @@ def export_full_repo(*, target: Path, clean: bool = False) -> list[str]:
         copied.append(relative)
 
     _copy_release_text(
-        "docs/full/public_release.md",
-        target / "docs" / "full" / "public_release.md",
-        committed_set,
-        failures,
+        "docs/full/public_release.md", target / "docs" / "full" / "public_release.md", committed_set, failures
     )
     _copy_release_text("docs/full/public_readme.md", target / "README.md", committed_set, failures)
     _copy_release_text("docs/full/public_readme_zh.md", target / "README_CN.md", committed_set, failures)
-    _copy_release_text(
-        "config/config.example.ini",
-        target / "config" / "config.ini",
-        committed_set,
-        failures,
-    )
+    _copy_release_text("config/config.example.ini", target / "config" / "config.ini", committed_set, failures)
     _write_public_config(target, failures)
     _write_public_web_strategy(target, failures)
-    _write_manifest(
-        target,
-        copied,
-        failures,
-        untracked_release_inputs=untracked_release_inputs,
-    )
+    _write_manifest(target, copied, failures, untracked_release_inputs=untracked_release_inputs)
     failures.extend(check_export(target))
     return failures
 
@@ -252,14 +222,7 @@ def check_export(target: Path) -> list[str]:
         if not (target / relative).is_file():
             failures.append(f"missing required full public file: {relative}")
 
-    forbidden_top_level = {
-        "projects",
-        "output",
-        "research",
-        "plugins",
-        "libreoffice1.cab",
-        "New-upload-Zenodo.png",
-    }
+    forbidden_top_level = {"projects", "output", "research", "plugins", "libreoffice1.cab", "New-upload-Zenodo.png"}
     actual_top_level = {path.name for path in target.iterdir()}
     for name in sorted(actual_top_level & forbidden_top_level, key=str.casefold):
         failures.append(f"forbidden top-level entry in full public export: {name}")
@@ -303,20 +266,14 @@ def _include(relative: str) -> bool:
         return normalized.endswith(".py") or normalized.endswith(".md")
     if normalized.startswith(("tools/", "web/")):
         excludes = TOOL_EXCLUDES if normalized.startswith("tools/") else WEB_EXCLUDES
-        return not any(
-            normalized == prefix.rstrip("/") or normalized.startswith(prefix)
-            for prefix in excludes
-        )
+        return not any(normalized == prefix.rstrip("/") or normalized.startswith(prefix) for prefix in excludes)
     return any(normalized == root or normalized.startswith(f"{root}/") for root in SOURCE_ROOTS)
 
 
 def _committed_paths() -> list[str] | None:
     try:
         completed = run_git(
-            ["git", "ls-tree", "-r", "-z", "--name-only", "HEAD"],
-            cwd=ROOT,
-            capture_output=True,
-            check=True,
+            ["git", "ls-tree", "-r", "-z", "--name-only", "HEAD"], cwd=ROOT, capture_output=True, check=True
         )
     except (OSError, subprocess.CalledProcessError):
         return None
@@ -328,22 +285,12 @@ def _committed_paths() -> list[str] | None:
 
 def _committed_file_bytes(relative: str) -> bytes | None:
     try:
-        return run_git(
-            ["git", "show", f"HEAD:{relative}"],
-            cwd=ROOT,
-            capture_output=True,
-            check=True,
-        ).stdout
+        return run_git(["git", "show", f"HEAD:{relative}"], cwd=ROOT, capture_output=True, check=True).stdout
     except (OSError, subprocess.CalledProcessError):
         return None
 
 
-def _copy_release_text(
-    relative: str,
-    destination: Path,
-    committed_set: set[str],
-    failures: list[str],
-) -> None:
+def _copy_release_text(relative: str, destination: Path, committed_set: set[str], failures: list[str]) -> None:
     if relative in committed_set:
         contents = _committed_file_bytes(relative)
         if contents is None:
@@ -370,8 +317,7 @@ def _write_public_config(target: Path, failures: list[str]) -> None:
         return
     text = config.read_text(encoding="utf-8")
     text = text.replace(
-        "module = strategy_library\\builtin\\offline_smoke.py",
-        "module = strategy_library\\builtin\\offline_smoke.py",
+        "module = strategy_library\\builtin\\offline_smoke.py", "module = strategy_library\\builtin\\offline_smoke.py"
     )
     if "TUSHARE_TOKEN" not in text:
         failures.append("public config is missing the TUSHARE_TOKEN environment contract")
@@ -403,10 +349,7 @@ def _write_public_web_strategy(target: Path, failures: list[str]) -> None:
     description = {
         "schema_version": 2,
         "authoring": {"method": "llm_source_review", "language": "zh-CN"},
-        "source": {
-            "file": "strategy.py",
-            "sha256": hashlib.sha256(strategy_path.read_bytes()).hexdigest(),
-        },
+        "source": {"file": "strategy.py", "sha256": hashlib.sha256(strategy_path.read_bytes()).hexdigest()},
         "profile": {
             "title": "离线冒烟策略",
             "summary": "用于验证完整 V1 工作区安装、信号、执行和 Web 展示链的确定性合成策略。",
@@ -425,10 +368,7 @@ def _write_public_web_strategy(target: Path, failures: list[str]) -> None:
                     {
                         "title": "验证入口",
                         "items": [
-                            {
-                                "title": "首行买入",
-                                "description": "每只股票在合成样本中的首个交易日产生一次买入意图。",
-                            }
+                            {"title": "首行买入", "description": "每只股票在合成样本中的首个交易日产生一次买入意图。"}
                         ],
                     }
                 ],
@@ -439,10 +379,7 @@ def _write_public_web_strategy(target: Path, failures: list[str]) -> None:
                     {
                         "title": "验证退出",
                         "items": [
-                            {
-                                "title": "固定第 5 日",
-                                "description": "从首个样本交易日计数，第 5 个交易日产生卖出意图。",
-                            }
+                            {"title": "固定第 5 日", "description": "从首个样本交易日计数，第 5 个交易日产生卖出意图。"}
                         ],
                     }
                 ],
@@ -450,18 +387,12 @@ def _write_public_web_strategy(target: Path, failures: list[str]) -> None:
         },
     }
     (destination / "strategy_description.json").write_text(
-        json.dumps(description, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-        newline="\n",
+        json.dumps(description, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n"
     )
 
 
 def _write_manifest(
-    target: Path,
-    copied: list[str],
-    failures: list[str],
-    *,
-    untracked_release_inputs: list[str],
+    target: Path, copied: list[str], failures: list[str], *, untracked_release_inputs: list[str]
 ) -> None:
     files: list[dict[str, int | str]] = []
     for path in sorted(target.rglob("*"), key=lambda item: str(item).casefold()):
@@ -471,16 +402,15 @@ def _write_manifest(
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
         files.append({"path": relative, "sha256": digest, "size": path.stat().st_size})
     try:
-        source_commit = run_git(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
+        source_commit = run_git(
+            ["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True
+        ).stdout.strip()
     except (OSError, subprocess.CalledProcessError):
         source_commit = ""
     try:
         source_worktree_dirty = bool(
             run_git(
-                ["git", "status", "--porcelain", "--untracked-files=all"],
-                cwd=ROOT,
-                capture_output=True,
-                check=True,
+                ["git", "status", "--porcelain", "--untracked-files=all"], cwd=ROOT, capture_output=True, check=True
             ).stdout.strip()
         )
     except (OSError, subprocess.CalledProcessError):
@@ -503,9 +433,7 @@ def _write_manifest(
         "files": files,
     }
     (target / "FULL_PUBLIC_RELEASE_MANIFEST.json").write_text(
-        json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-        newline="\n",
+        json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n"
     )
 
 

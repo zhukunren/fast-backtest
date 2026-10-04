@@ -1,4 +1,5 @@
 """Human-readable exports for the Web strategy library."""
+
 from __future__ import annotations
 
 import csv
@@ -150,29 +151,28 @@ def build_strategy_markdown_report(name: str) -> str | None:
         quality = analysis.get("sample_quality", {})
         return_profile = analysis.get("return_profile", {})
         diagnostics = analysis.get("diagnostics", [])
-        lines.extend([
-            "## 研究诊断",
-            "",
-            f"- 研究评分：{_report_number(score.get('value'), 1)} / 100（{score.get('grade') or '-'}）",
-            f"- 净值数据覆盖区间：{quality.get('start_date') or '-'} 至 {quality.get('end_date') or '-'}，共 {quality.get('date_count') or 0} 个净值点",
-            f"- 每日持仓覆盖率：{_report_pct(quality.get('holding_coverage'))}",
-            f"- 正收益交易日占比：{_report_pct(return_profile.get('positive_day_ratio'))}",
-            "",
-        ])
+        lines.extend(
+            [
+                "## 研究诊断",
+                "",
+                f"- 研究评分：{_report_number(score.get('value'), 1)} / 100（{score.get('grade') or '-'}）",
+                f"- 净值数据覆盖区间：{quality.get('start_date') or '-'} 至 {quality.get('end_date') or '-'}，共 {quality.get('date_count') or 0} 个净值点",
+                f"- 每日持仓覆盖率：{_report_pct(quality.get('holding_coverage'))}",
+                f"- 正收益交易日占比：{_report_pct(return_profile.get('positive_day_ratio'))}",
+                "",
+            ]
+        )
         if diagnostics:
             lines.extend(["### 诊断标签", ""])
             for item in diagnostics:
                 if isinstance(item, dict):
                     lines.append(f"- {item.get('label') or item.get('code')}: {item.get('detail') or ''}")
             lines.append("")
-        yearly = analysis.get("period_stats", {}).get("yearly", []) if isinstance(analysis.get("period_stats"), dict) else []
+        yearly = (
+            analysis.get("period_stats", {}).get("yearly", []) if isinstance(analysis.get("period_stats"), dict) else []
+        )
         if yearly:
-            lines.extend([
-                "### 年度表现",
-                "",
-                "| 年度 | 收益 | 最大回撤 | 交易日 |",
-                "| --- | ---: | ---: | ---: |",
-            ])
+            lines.extend(["### 年度表现", "", "| 年度 | 收益 | 最大回撤 | 交易日 |", "| --- | ---: | ---: | ---: |"])
             for item in yearly:
                 if isinstance(item, dict):
                     lines.append(
@@ -183,33 +183,26 @@ def build_strategy_markdown_report(name: str) -> str | None:
                     )
             lines.append("")
     else:
-        lines.extend([
-            "## 研究诊断",
-            "",
-            "- 暂无有效净值缓存，无法生成研究诊断。",
-            "",
-        ])
+        lines.extend(["## 研究诊断", "", "- 暂无有效净值缓存，无法生成研究诊断。", ""])
 
-    lines.extend([
-        "## 数据来源与可追溯信息",
-        "",
-        f"- 缓存状态：{entry.get('cache_status') or '-'}",
-        f"- 缓存原因：{entry.get('cache_reason') or '-'}",
-        f"- 缓存区间：{entry.get('cache_actual_start_time') or '-'} 至 {entry.get('cache_actual_end_time') or '-'}",
-        f"- 回测运行标识：{entry.get('run_id') or '-'}",
-        f"- 回测源码指纹：{entry.get('run_source_hash') or '-'}",
-        f"- 回测配置指纹：{entry.get('run_config_hash') or '-'}",
-        "",
-        "## 指标说明",
-        "",
-        "收益率、回撤与胜率以百分比列示；最大回撤以负值表示。缺失指标以“-”表示，不按零值处理。",
-        "研究评分与诊断标签为系统辅助分析结果，应结合样本覆盖、交易数量及数据状态阅读。",
-    ])
+    lines.extend(
+        [
+            "## 数据来源与可追溯信息",
+            "",
+            f"- 缓存状态：{entry.get('cache_status') or '-'}",
+            f"- 缓存原因：{entry.get('cache_reason') or '-'}",
+            f"- 缓存区间：{entry.get('cache_actual_start_time') or '-'} 至 {entry.get('cache_actual_end_time') or '-'}",
+            f"- 回测运行标识：{entry.get('run_id') or '-'}",
+            f"- 回测源码指纹：{entry.get('run_source_hash') or '-'}",
+            f"- 回测配置指纹：{entry.get('run_config_hash') or '-'}",
+            "",
+            "## 指标说明",
+            "",
+            "收益率、回撤与胜率以百分比列示；最大回撤以负值表示。缺失指标以“-”表示，不按零值处理。",
+            "研究评分与诊断标签为系统辅助分析结果，应结合样本覆盖、交易数量及数据状态阅读。",
+        ]
+    )
     return "\n".join(lines).rstrip() + "\n"
 
 
-__all__ = [
-    "build_library_catalog_csv",
-    "build_library_export_payload",
-    "build_strategy_markdown_report",
-]
+__all__ = ["build_library_catalog_csv", "build_library_export_payload", "build_strategy_markdown_report"]

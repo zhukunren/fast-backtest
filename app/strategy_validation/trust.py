@@ -23,12 +23,7 @@ def _is_within(path: Path, root: Path) -> bool:
     return True
 
 
-def build_validation_preflight(
-    module: str,
-    *,
-    repo_root: Path,
-    profile: str = "draft",
-) -> dict[str, Any]:
+def build_validation_preflight(module: str, *, repo_root: Path, profile: str = "draft") -> dict[str, Any]:
     source_path = resolve_strategy_source(module, repo_root=repo_root)
     issues: list[dict[str, str]] = []
     static_check: dict[str, Any] = {}
@@ -49,10 +44,7 @@ def build_validation_preflight(
         in_generated = _is_generated_source(source_path, repo_root=repo_root)
         declared_generated = str(module or "").strip().startswith("strategy_library.generated.")
         static_check = check_strategy_path(source_path, profile=profile)
-        security_check = {
-            "required": True,
-            **dict(static_check.get("security") or {}),
-        }
+        security_check = {"required": True, **dict(static_check.get("security") or {})}
         for item in static_check.get("blocking_issues", []) or []:
             if isinstance(item, dict):
                 issues.append(dict(item))

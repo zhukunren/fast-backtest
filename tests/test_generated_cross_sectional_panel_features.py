@@ -4,8 +4,8 @@ import numpy as np
 import pandas as pd
 
 from core.constants import SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW
-from strategy_library.generated.codex_2024_2026_qualified_reclaim_chase import Strategy
 from strategies.spec import get_strategy_spec
+from strategy_library.generated.codex_2024_2026_qualified_reclaim_chase import Strategy
 from tests_support.panel_native_fixtures import run_panel_strategy
 
 
@@ -44,11 +44,7 @@ def test_build_panel_signals_are_deterministic_and_key_preserving() -> None:
         first_run.panel.quote_store().to_frame(columns=["trade_date", "stock_code"]),
         check_exact=True,
     )
-    assert {
-        "score",
-        SIGNAL_COL_BUY_RAW,
-        SIGNAL_COL_SELL_RAW,
-    } <= set(first.columns)
+    assert {"score", SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW} <= set(first.columns)
     assert np.isfinite(first["score"].to_numpy(dtype=float, copy=False)).all()
     assert not hasattr(strategy, "trade_function")
 
@@ -59,24 +55,11 @@ def test_build_panel_features_keep_stock_groups_isolated() -> None:
     spec = get_strategy_spec(module=strategy)
     enriched = run_panel_strategy(strategy, panel, spec=spec).feature_frame()
 
-    key_cols = [
-        "ret_20",
-        "ret_60",
-        "ma20",
-        "ma60",
-        "vol_ratio20",
-        "close_pos",
-        "body_pct",
-    ]
+    key_cols = ["ret_20", "ret_60", "ma20", "ma60", "vol_ratio20", "close_pos", "body_pct"]
     for code, single in panel.groupby("stock_code", sort=False):
-        expected = run_panel_strategy(
-            strategy,
-            single.reset_index(drop=True),
-            spec=spec,
-        ).feature_frame()
-        actual = (
-            enriched.loc[enriched["stock_code"].eq(code), ["trade_date", "stock_code", *key_cols]]
-            .reset_index(drop=True)
+        expected = run_panel_strategy(strategy, single.reset_index(drop=True), spec=spec).feature_frame()
+        actual = enriched.loc[enriched["stock_code"].eq(code), ["trade_date", "stock_code", *key_cols]].reset_index(
+            drop=True
         )
         pd.testing.assert_series_equal(actual["trade_date"], expected["trade_date"], check_names=False)
         for col in key_cols:

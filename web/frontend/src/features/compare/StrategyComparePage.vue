@@ -3,8 +3,18 @@ import { ArrowLeft, ArrowUpRight, RefreshCw, SlidersHorizontal, X } from '@lucid
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
 import { fetchEnhancedCompare, fetchLibraryCatalog, fetchLibraryNetValue } from '../../api/strategies'
 import DataTable from '../../components/DataTable.vue'
-import type { EnhancedCompareResponse, LibraryCatalogResponse, NetValuePayload, StrategyLibraryItem, TableRow } from '../../types/library'
-import { analyzeEvaluationComparability, formatEvaluationWindow, type EvaluationComparability } from '../catalog/catalogModel'
+import type {
+  EnhancedCompareResponse,
+  LibraryCatalogResponse,
+  NetValuePayload,
+  StrategyLibraryItem,
+  TableRow,
+} from '../../types/library'
+import {
+  analyzeEvaluationComparability,
+  formatEvaluationWindow,
+  type EvaluationComparability,
+} from '../catalog/catalogModel'
 
 const CompareChartsPanel = defineAsyncComponent(() => import('../../components/CompareChartsPanel.vue'))
 const CompareReturnHeatmapPanel = defineAsyncComponent(() => import('../../components/CompareReturnHeatmapPanel.vue'))
@@ -61,7 +71,11 @@ const pickerError = ref('')
 const pickerQuery = ref('')
 const pickerItems = ref<StrategyLibraryItem[]>([])
 const pickerNames = ref<string[]>([])
-const visiblePickerItems = computed(() => pickerItems.value.filter(item => `${item.title || ''} ${item.name}`.toLowerCase().includes(pickerQuery.value.trim().toLowerCase())))
+const visiblePickerItems = computed(() =>
+  pickerItems.value.filter((item) =>
+    `${item.title || ''} ${item.name}`.toLowerCase().includes(pickerQuery.value.trim().toLowerCase()),
+  ),
+)
 let pickerController: AbortController | null = null
 
 async function openPicker() {
@@ -76,7 +90,7 @@ async function openPicker() {
     const data = await fetchLibraryCatalog(controller.signal)
     if (controller.signal.aborted) return
     pickerItems.value = data.items
-    pickerNames.value = pickerNames.value.filter(name => data.items.some(item => item.name === name))
+    pickerNames.value = pickerNames.value.filter((name) => data.items.some((item) => item.name === name))
   } catch (error) {
     if (!controller.signal.aborted) pickerError.value = error instanceof Error ? error.message : '策略目录加载失败'
   } finally {
@@ -127,9 +141,9 @@ watch(
 )
 
 const selectedEntries = computed<StrategyLibraryItem[]>(() => {
-  const byName = new Map((catalog.value?.items ?? []).map(item => [item.name, item]))
+  const byName = new Map((catalog.value?.items ?? []).map((item) => [item.name, item]))
   return comparedNames.value
-    .map(name => byName.get(name))
+    .map((name) => byName.get(name))
     .filter((item): item is StrategyLibraryItem => Boolean(item))
 })
 const selectedEvaluationWindow = computed(() => {
@@ -146,10 +160,16 @@ interface CompareConclusionItem {
 const compareQuickConclusion = computed<{ items: CompareConclusionItem[]; sentence: string }>(() => {
   const entries = selectedEntries.value
   const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
-  const highestReturn = entries.filter(item => finite(item.cum_return)).sort((left, right) => Number(right.cum_return) - Number(left.cum_return))[0]
-  const lowestDrawdown = entries.filter(item => finite(item.max_drawdown)).sort((left, right) => Math.abs(Number(left.max_drawdown)) - Math.abs(Number(right.max_drawdown)))[0]
-  const riskMetric = entries.some(item => finite(item.calmar)) ? 'calmar' : 'sharpe'
-  const bestRiskAdjusted = entries.filter(item => finite(item[riskMetric])).sort((left, right) => Number(right[riskMetric]) - Number(left[riskMetric]))[0]
+  const highestReturn = entries
+    .filter((item) => finite(item.cum_return))
+    .sort((left, right) => Number(right.cum_return) - Number(left.cum_return))[0]
+  const lowestDrawdown = entries
+    .filter((item) => finite(item.max_drawdown))
+    .sort((left, right) => Math.abs(Number(left.max_drawdown)) - Math.abs(Number(right.max_drawdown)))[0]
+  const riskMetric = entries.some((item) => finite(item.calmar)) ? 'calmar' : 'sharpe'
+  const bestRiskAdjusted = entries
+    .filter((item) => finite(item[riskMetric]))
+    .sort((left, right) => Number(right[riskMetric]) - Number(left[riskMetric]))[0]
   const items: CompareConclusionItem[] = []
   if (highestReturn) {
     items.push({
@@ -224,8 +244,11 @@ async function loadPage() {
   if (!props.names.length) {
     try {
       const stored: unknown = JSON.parse(window.sessionStorage.getItem(COMPARE_SELECTION_KEY) || '[]')
-      if (Array.isArray(stored)) storedNames = stored.filter((name): name is string => typeof name === 'string').slice(0, 4)
-    } catch { /* A comparison can still be started with the visible picker. */ }
+      if (Array.isArray(stored))
+        storedNames = stored.filter((name): name is string => typeof name === 'string').slice(0, 4)
+    } catch {
+      /* A comparison can still be started with the visible picker. */
+    }
   }
   const normalized = normalizeNames(props.names.length ? props.names : storedNames)
   loading.value = true
@@ -261,9 +284,9 @@ async function loadPage() {
     const catalogPayload = await fetchLibraryCatalog(controller.signal)
     if (currentToken !== loadToken) return
     catalog.value = catalogPayload
-    const knownNames = new Set(catalogPayload.items.map(item => item.name))
-    const validNames = normalized.filter(name => knownNames.has(name))
-    const unknownNames = normalized.filter(name => !knownNames.has(name))
+    const knownNames = new Set(catalogPayload.items.map((item) => item.name))
+    const validNames = normalized.filter((name) => knownNames.has(name))
+    const unknownNames = normalized.filter((name) => !knownNames.has(name))
     if (validNames.length < 2) {
       const suffix = unknownNames.length ? ` 未找到：${unknownNames.join('、')}。` : ''
       error.value = `至少需要 2 个存在的策略才能对比。${suffix}`
@@ -271,7 +294,7 @@ async function loadPage() {
     }
 
     const payloadResults = await Promise.allSettled(
-      validNames.map(name => fetchLibraryNetValue(name, controller.signal)),
+      validNames.map((name) => fetchLibraryNetValue(name, controller.signal)),
     )
     if (currentToken !== loadToken) return
     const successful: Array<{ name: string; payload: NetValuePayload }> = []
@@ -289,16 +312,21 @@ async function loadPage() {
       return
     }
 
-    const activeNames = successful.map(item => item.name)
-    const payloads = successful.map(item => item.payload)
+    const activeNames = successful.map((item) => item.name)
+    const payloads = successful.map((item) => item.payload)
     comparedNames.value = activeNames
     const activeItems = activeNames
-      .map(name => catalogPayload.items.find(item => item.name === name))
+      .map((name) => catalogPayload.items.find((item) => item.name === name))
       .filter((item): item is StrategyLibraryItem => Boolean(item))
     evaluationComparison.value = analyzeEvaluationComparability(activeItems)
     curves.value = buildCompareCurves(activeNames, catalogPayload.items, payloads)
     correlationData.value = buildCorrelationData(activeNames, payloads)
-    heatmapStrategies.value = buildCompareHeatmapStrategies(activeNames, catalogPayload.items, payloads, curves.value.dates)
+    heatmapStrategies.value = buildCompareHeatmapStrategies(
+      activeNames,
+      catalogPayload.items,
+      payloads,
+      curves.value.dates,
+    )
     if (!curves.value.dates.length) {
       error.value = '所选策略暂无可对比的净值数据，请先完成回测或刷新缓存。'
       return
@@ -346,11 +374,8 @@ async function loadEnhancedCompare(names: string[], currentToken = loadToken) {
 }
 
 function retryEnhancedCompare() {
-  if (
-    enhancedLoading.value
-    || comparedNames.value.length < 2
-    || evaluationComparison.value.status === 'incompatible'
-  ) return
+  if (enhancedLoading.value || comparedNames.value.length < 2 || evaluationComparison.value.status === 'incompatible')
+    return
   void loadEnhancedCompare(comparedNames.value)
 }
 
@@ -400,7 +425,7 @@ function adjustCompareSelection() {
 }
 
 function removeComparedStrategy(name: string) {
-  const nextNames = comparedNames.value.filter(item => item !== name)
+  const nextNames = comparedNames.value.filter((item) => item !== name)
   persistCompareSelection(nextNames)
   if (nextNames.length < 2) {
     navigateWithinApp(catalogReturnHref.value)
@@ -416,19 +441,23 @@ function hasUsableNetValue(payload: NetValuePayload): boolean {
   // The API/cache contract requires strictly positive net values. Accepting
   // zero or negative values here produces a curve that cannot be normalized
   // against its first point and leaves the comparison charts blank/NaN.
-  return values.every(value => {
+  return values.every((value) => {
     const normalized = Number(value)
     return Number.isFinite(normalized) && normalized > 0
   })
 }
 
-function buildCompareCurves(names: string[], items: StrategyLibraryItem[], payloads: Array<NetValuePayload | null>): CompareCurves {
-  const byName = new Map(items.map(item => [item.name, item]))
-  const dateSets = payloads.map(payload => new Set(
-    Array.isArray(payload?.dates) ? payload.dates.map(String) : [],
-  ))
+function buildCompareCurves(
+  names: string[],
+  items: StrategyLibraryItem[],
+  payloads: Array<NetValuePayload | null>,
+): CompareCurves {
+  const byName = new Map(items.map((item) => [item.name, item]))
+  const dateSets = payloads.map((payload) => new Set(Array.isArray(payload?.dates) ? payload.dates.map(String) : []))
   const dates = dateSets.length
-    ? Array.from(dateSets[0]).filter(date => dateSets.every(set => set.has(date))).sort((left, right) => left.localeCompare(right))
+    ? Array.from(dateSets[0])
+        .filter((date) => dateSets.every((set) => set.has(date)))
+        .sort((left, right) => left.localeCompare(right))
     : []
   const palette = ['#377fae', '#5e8aa5', '#208575', '#8c9caf']
   const benchmarkLabels = new Set<string>()
@@ -453,12 +482,16 @@ function buildCompareCurves(names: string[], items: StrategyLibraryItem[], paylo
     })
 
     if (payload?.benchmark_label) benchmarkLabels.add(String(payload.benchmark_label))
-    const baseNet = dates.map(date => netMap.get(date)).find(value => typeof value === 'number' && Number.isFinite(value) && value > 0)
-    const baseExcess = dates.map(date => excessMap.get(date)).find(value => typeof value === 'number' && Number.isFinite(value) && value > 0)
+    const baseNet = dates
+      .map((date) => netMap.get(date))
+      .find((value) => typeof value === 'number' && Number.isFinite(value) && value > 0)
+    const baseExcess = dates
+      .map((date) => excessMap.get(date))
+      .find((value) => typeof value === 'number' && Number.isFinite(value) && value > 0)
     netSeries.push({
       name: title,
       color,
-      data: dates.map(date => {
+      data: dates.map((date) => {
         const value = netMap.get(date)
         return value != null && baseNet ? value / baseNet : null
       }),
@@ -466,7 +499,7 @@ function buildCompareCurves(names: string[], items: StrategyLibraryItem[], paylo
     excessSeries.push({
       name: title,
       color,
-      data: dates.map(date => {
+      data: dates.map((date) => {
         const value = excessMap.get(date)
         return value != null && baseExcess ? value / baseExcess : null
       }),
@@ -481,7 +514,10 @@ function buildCompareCurves(names: string[], items: StrategyLibraryItem[], paylo
   }
 }
 
-function buildCorrelationData(names: string[], payloads: Array<NetValuePayload | null>): { strategies: StrategyData[]; dates: string[] } {
+function buildCorrelationData(
+  names: string[],
+  payloads: Array<NetValuePayload | null>,
+): { strategies: StrategyData[]; dates: string[] } {
   const valueMaps = payloads.map((payload) => {
     const dateList = Array.isArray(payload?.dates) ? payload.dates.map(String) : []
     const netList = Array.isArray(payload?.net_value) ? payload.net_value : []
@@ -497,7 +533,7 @@ function buildCorrelationData(names: string[], payloads: Array<NetValuePayload |
   })
 
   const commonDates = valueMaps.length
-    ? Array.from(valueMaps[0].keys()).filter(date => valueMaps.every(netMap => netMap.has(date)))
+    ? Array.from(valueMaps[0].keys()).filter((date) => valueMaps.every((netMap) => netMap.has(date)))
     : []
   commonDates.sort((left, right) => left.localeCompare(right))
   const returnDates = commonDates.slice(1)
@@ -524,7 +560,7 @@ function buildCompareHeatmapStrategies(
   payloads: Array<NetValuePayload | null>,
   commonDates: string[],
 ): CompareHeatmapStrategy[] {
-  const byName = new Map(items.map(item => [item.name, item]))
+  const byName = new Map(items.map((item) => [item.name, item]))
   return names.map((name, index) => {
     const entry = byName.get(name)
     const payload = payloads[index]
@@ -541,9 +577,9 @@ function buildCompareHeatmapStrategies(
       data: payload
         ? {
             ...payload,
-            dates: selectedIndexes.map(item => item.date),
-            net_value: selectedIndexes.map(item => values[item.dateIndex]),
-            excess_net_value: selectedIndexes.map(item => excess[item.dateIndex]),
+            dates: selectedIndexes.map((item) => item.date),
+            net_value: selectedIndexes.map((item) => values[item.dateIndex]),
+            excess_net_value: selectedIndexes.map((item) => excess[item.dateIndex]),
           }
         : null,
     }
@@ -575,14 +611,54 @@ function formatNumber(value?: number | null, digits = 2): string {
   <section class="detail-layout">
     <div class="detail-page-nav">
       <a class="secondary-btn" :href="catalogReturnHref"><ArrowLeft :size="16" aria-hidden="true" />返回策略列表</a>
-      <button class="secondary-btn repository-pick-strategies" type="button" :aria-expanded="pickerOpen" aria-controls="repository-compare-picker" @click="pickerOpen ? pickerOpen = false : openPicker()"><SlidersHorizontal :size="15" />选择策略</button>
+      <button
+        class="secondary-btn repository-pick-strategies"
+        type="button"
+        :aria-expanded="pickerOpen"
+        aria-controls="repository-compare-picker"
+        @click="pickerOpen ? (pickerOpen = false) : openPicker()"
+      >
+        <SlidersHorizontal :size="15" />选择策略
+      </button>
     </div>
-    <section v-if="pickerOpen" id="repository-compare-picker" class="repository-compare-picker" aria-label="选择对比策略">
-      <header><strong>选择 2–4 个策略</strong><input v-model="pickerQuery" type="search" aria-label="搜索对比策略" placeholder="搜索策略名称或标识" /></header>
+    <section
+      v-if="pickerOpen"
+      id="repository-compare-picker"
+      class="repository-compare-picker"
+      aria-label="选择对比策略"
+    >
+      <header>
+        <strong>选择 2–4 个策略</strong
+        ><input v-model="pickerQuery" type="search" aria-label="搜索对比策略" placeholder="搜索策略名称或标识" />
+      </header>
       <p v-if="pickerLoading" aria-live="polite">正在载入策略目录…</p>
-      <div v-else-if="pickerError" role="alert">{{ pickerError }}<button class="secondary-btn" @click="openPicker">重新加载</button></div>
-      <div v-else class="repository-picker-list"><label v-for="item in visiblePickerItems" :key="item.name"><input v-model="pickerNames" type="checkbox" :value="item.name" :disabled="!pickerNames.includes(item.name) && pickerNames.length >= 4" /><span>{{ item.title || item.name }}<small>{{ item.name }}</small></span><em>{{ item.status_label || '待回测' }}</em></label><p v-if="!visiblePickerItems.length">没有匹配的策略</p></div>
-      <footer><span>已选 {{ pickerNames.length }} / 4</span><button class="secondary-btn" @click="pickerOpen = false">取消</button><button class="primary-btn" :disabled="pickerLoading || Boolean(pickerError) || pickerNames.length < 2" @click="confirmPicker">开始对比</button></footer>
+      <div v-else-if="pickerError" role="alert">
+        {{ pickerError }}<button class="secondary-btn" @click="openPicker">重新加载</button>
+      </div>
+      <div v-else class="repository-picker-list">
+        <label v-for="item in visiblePickerItems" :key="item.name"
+          ><input
+            v-model="pickerNames"
+            type="checkbox"
+            :value="item.name"
+            :disabled="!pickerNames.includes(item.name) && pickerNames.length >= 4"
+          /><span
+            >{{ item.title || item.name }}<small>{{ item.name }}</small></span
+          ><em>{{ item.status_label || '待回测' }}</em></label
+        >
+        <p v-if="!visiblePickerItems.length">没有匹配的策略</p>
+      </div>
+      <footer>
+        <span>已选 {{ pickerNames.length }} / 4</span
+        ><button class="secondary-btn" @click="pickerOpen = false">取消</button
+        ><button
+          class="primary-btn"
+          :disabled="pickerLoading || Boolean(pickerError) || pickerNames.length < 2"
+          @click="confirmPicker"
+        >
+          开始对比
+        </button>
+      </footer>
     </section>
 
     <section v-if="loading" class="panel">
@@ -603,11 +679,7 @@ function formatNumber(value?: number | null, digits = 2): string {
         <div class="page-side compare-head-side">
           <div class="page-count">已选 {{ selectedEntries.length }} 个策略</div>
           <div class="compare-chip-list">
-            <span
-              v-for="item in selectedEntries"
-              :key="item.name"
-              class="compare-chip"
-            >
+            <span v-for="item in selectedEntries" :key="item.name" class="compare-chip">
               <span>{{ item.title || item.name }}</span>
               <button
                 type="button"
@@ -625,11 +697,7 @@ function formatNumber(value?: number | null, digits = 2): string {
         </div>
       </section>
 
-      <section
-        class="compare-evaluation-notice"
-        :class="`is-${evaluationComparison.status}`"
-        aria-live="polite"
-      >
+      <section class="compare-evaluation-notice" :class="`is-${evaluationComparison.status}`" aria-live="polite">
         <strong>{{ evaluationComparison.label }}</strong>
         <span>{{ evaluationComparison.detail }}</span>
         <span v-if="evaluationComparison.windowText || selectedEvaluationWindow">
@@ -663,22 +731,23 @@ function formatNumber(value?: number | null, digits = 2): string {
       </nav>
 
       <div class="compare-summary-grid">
-        <article
-          v-for="item in selectedEntries"
-          :key="item.name"
-          class="compare-summary-card"
-        >
+        <article v-for="item in selectedEntries" :key="item.name" class="compare-summary-card">
           <h3 class="compare-summary-title">
             <a :href="buildStrategyDetailHref(item.name)">
               {{ item.title || item.name }}<ArrowUpRight :size="15" aria-hidden="true" />
             </a>
           </h3>
           <p class="compare-summary-note">{{ item.name }}</p>
-          <p v-if="formatEvaluationWindow(item)" class="compare-summary-note">评估区间：{{ formatEvaluationWindow(item) }}</p>
+          <p v-if="formatEvaluationWindow(item)" class="compare-summary-note">
+            评估区间：{{ formatEvaluationWindow(item) }}
+          </p>
           <div class="compare-summary-metrics">
             <div>
               <span class="metric-label">累计收益</span>
-              <span class="compare-summary-value" :class="{ 'metric-up': (item.cum_return ?? 0) >= 0, 'metric-down': (item.cum_return ?? 0) < 0 }">
+              <span
+                class="compare-summary-value"
+                :class="{ 'metric-up': (item.cum_return ?? 0) >= 0, 'metric-down': (item.cum_return ?? 0) < 0 }"
+              >
                 {{ formatPercent(item.cum_return) }}
               </span>
             </div>
@@ -734,13 +803,17 @@ function formatNumber(value?: number | null, digits = 2): string {
       </section>
 
       <section id="compare-curves" class="compare-analysis-section"><CompareChartsPanel :curves="curves" /></section>
-      <section id="compare-heatmap" class="compare-analysis-section"><CompareReturnHeatmapPanel :strategies="heatmapStrategies" /></section>
+      <section id="compare-heatmap" class="compare-analysis-section">
+        <CompareReturnHeatmapPanel :strategies="heatmapStrategies" />
+      </section>
 
-      <section id="compare-correlation" class="compare-analysis-section"><CorrelationMatrixPanel
-        v-if="correlationData"
-        :strategies="correlationData.strategies"
-        :dates="correlationData.dates"
-      /></section>
+      <section id="compare-correlation" class="compare-analysis-section">
+        <CorrelationMatrixPanel
+          v-if="correlationData"
+          :strategies="correlationData.strategies"
+          :dates="correlationData.dates"
+        />
+      </section>
     </template>
   </section>
 </template>

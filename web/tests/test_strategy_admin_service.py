@@ -1,20 +1,19 @@
 from __future__ import annotations
 
-import io
 import hashlib
+import io
 import json
 import zipfile
 
 import pytest
 from werkzeug.datastructures import FileStorage
 
-import web.library_catalog as library_catalog
 import web.library_cache as library_cache
+import web.library_catalog as library_catalog
 import web.strategy_admin_service as strategy_admin_service
 from web.maintenance_service import MaintenanceRequestError
 
-
-SAFE_STRATEGY = b'''\
+SAFE_STRATEGY = b"""\
 import pandas as pd
 from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
 from strategies.api import BaseStrategy, compute_feature_batch, compute_signal_batch
@@ -49,7 +48,7 @@ class Strategy(BaseStrategy):
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_signals)
-'''
+"""
 
 
 def _upload(filename: str, data: bytes) -> FileStorage:
@@ -78,29 +77,13 @@ def _description_manifest(source: bytes) -> dict[str, object]:
             "buy": {
                 "summary": "满足测试买入条件时建立仓位。",
                 "groups": [
-                    {
-                        "title": "买入条件",
-                        "items": [
-                            {
-                                "title": "测试条件",
-                                "description": "满足测试买入条件。",
-                            }
-                        ],
-                    }
+                    {"title": "买入条件", "items": [{"title": "测试条件", "description": "满足测试买入条件。"}]}
                 ],
             },
             "sell": {
                 "summary": "满足测试卖出条件时退出仓位。",
                 "groups": [
-                    {
-                        "title": "卖出条件",
-                        "items": [
-                            {
-                                "title": "测试条件",
-                                "description": "满足测试卖出条件。",
-                            }
-                        ],
-                    }
+                    {"title": "卖出条件", "items": [{"title": "测试条件", "description": "满足测试卖出条件。"}]}
                 ],
             },
         },
@@ -115,7 +98,9 @@ def _strategy_package(
     include_config: bool = True,
     include_manifest: bool = True,
 ) -> bytes:
-    config_text = config or """# 策略: 上传测试策略
+    config_text = (
+        config
+        or """# 策略: 上传测试策略
 [strategy]
 module = strategy.py
 
@@ -123,6 +108,7 @@ module = strategy.py
 start_time = 20240101
 end_time = 20261231
 """
+    )
     description = manifest or _description_manifest(source)
     payload = io.BytesIO()
     with zipfile.ZipFile(payload, "w", compression=zipfile.ZIP_DEFLATED) as archive:
@@ -130,10 +116,7 @@ end_time = 20261231
         if include_config:
             archive.writestr("config.ini", config_text)
         if include_manifest:
-            archive.writestr(
-                "strategy_description.json",
-                json.dumps(description, ensure_ascii=False),
-            )
+            archive.writestr("strategy_description.json", json.dumps(description, ensure_ascii=False))
     return payload.getvalue()
 
 
@@ -149,11 +132,7 @@ def _strategy_upload(
     return _upload(
         filename,
         _strategy_package(
-            source,
-            config=config,
-            manifest=manifest,
-            include_config=include_config,
-            include_manifest=include_manifest,
+            source, config=config, manifest=manifest, include_config=include_config, include_manifest=include_manifest
         ),
     )
 
@@ -174,8 +153,7 @@ def test_install_complete_strategy_package_is_visible_and_delete_is_recoverable(
     library_root, deleted_root = admin_paths
 
     installed = strategy_admin_service.install_uploaded_strategy(
-        _strategy_upload("local_alpha.zip"),
-        {"strategy_name": "local_alpha"},
+        _strategy_upload("local_alpha.zip"), {"strategy_name": "local_alpha"}
     )
 
     strategy_dir = library_root / "local_alpha"
@@ -200,16 +178,15 @@ def test_overwrite_archives_previous_strategy(admin_paths):
     form = {"strategy_name": "local_alpha"}
     strategy_admin_service.install_uploaded_strategy(_strategy_upload("alpha.zip"), form)
 
-    updated_source = SAFE_STRATEGY.replace(b'1.0', b'2.0')
+    updated_source = SAFE_STRATEGY.replace(b"1.0", b"2.0")
     installed = strategy_admin_service.install_uploaded_strategy(
-        _strategy_upload("alpha.zip", updated_source),
-        {**form, "overwrite": "1"},
+        _strategy_upload("alpha.zip", updated_source), {**form, "overwrite": "1"}
     )
 
     assert installed["overwritten"] is True
     assert installed["archive_id"]
     assert (deleted_root / installed["archive_id"] / "strategy.py").is_file()
-    assert b'2.0' in (library_root / "local_alpha" / "strategy.py").read_bytes()
+    assert b"2.0" in (library_root / "local_alpha" / "strategy.py").read_bytes()
 
 
 def test_admin_cannot_mutate_repository_owned_strategy(admin_paths):
@@ -217,8 +194,7 @@ def test_admin_cannot_mutate_repository_owned_strategy(admin_paths):
     managed_dir = library_root / "managed_strategy"
     managed_dir.mkdir(parents=True)
     (managed_dir / "config.ini").write_text(
-        "[strategy]\nmodule = strategy_library.generated.managed_strategy\n",
-        encoding="utf-8",
+        "[strategy]\nmodule = strategy_library.generated.managed_strategy\n", encoding="utf-8"
     )
 
     with pytest.raises(MaintenanceRequestError, match="canonical"):
@@ -227,27 +203,19 @@ def test_admin_cannot_mutate_repository_owned_strategy(admin_paths):
         strategy_admin_service.rename_strategy("managed_strategy", "renamed_strategy")
     with pytest.raises(MaintenanceRequestError, match="canonical"):
         strategy_admin_service.install_uploaded_strategy(
-            _strategy_upload("managed_strategy.zip"),
-            {"strategy_name": "managed_strategy", "overwrite": "1"},
+            _strategy_upload("managed_strategy.zip"), {"strategy_name": "managed_strategy", "overwrite": "1"}
         )
     assert managed_dir.is_dir()
 
 
 def test_rename_strategy_preserves_cache_and_updates_admin_display_title(admin_paths):
     library_root, _ = admin_paths
-    strategy_admin_service.install_uploaded_strategy(
-        _strategy_upload("alpha.zip"),
-        {"strategy_name": "local_alpha"},
-    )
+    strategy_admin_service.install_uploaded_strategy(_strategy_upload("alpha.zip"), {"strategy_name": "local_alpha"})
     cache_marker = library_root / "local_alpha" / "web_cache" / "current.json"
     cache_marker.parent.mkdir(parents=True)
     cache_marker.write_text('{"generation_id":"fixture"}', encoding="utf-8")
 
-    renamed = strategy_admin_service.rename_strategy(
-        "local_alpha",
-        new_name="renamed_alpha",
-        title="新的策略标题",
-    )
+    renamed = strategy_admin_service.rename_strategy("local_alpha", new_name="renamed_alpha", title="新的策略标题")
 
     renamed_dir = library_root / "renamed_alpha"
     assert renamed == {
@@ -261,9 +229,7 @@ def test_rename_strategy_preserves_cache_and_updates_admin_display_title(admin_p
     }
     assert not (library_root / "local_alpha").exists()
     assert (renamed_dir / "strategy.py").is_file()
-    assert (renamed_dir / "web_cache" / "current.json").read_text(encoding="utf-8") == (
-        '{"generation_id":"fixture"}'
-    )
+    assert (renamed_dir / "web_cache" / "current.json").read_text(encoding="utf-8") == ('{"generation_id":"fixture"}')
     config_text = (renamed_dir / "config.ini").read_text(encoding="utf-8")
     assert "# 策略: 新的策略标题" in config_text
     assert "# 显示标题: 新的策略标题" in config_text
@@ -272,10 +238,7 @@ def test_rename_strategy_preserves_cache_and_updates_admin_display_title(admin_p
 def test_rename_strategy_rejects_conflict_without_mutating_source(admin_paths):
     library_root, _ = admin_paths
     for name in ("alpha", "beta"):
-        strategy_admin_service.install_uploaded_strategy(
-            _strategy_upload(f"{name}.zip"),
-            {"strategy_name": name},
-        )
+        strategy_admin_service.install_uploaded_strategy(_strategy_upload(f"{name}.zip"), {"strategy_name": name})
     original_config = (library_root / "alpha" / "config.ini").read_text(encoding="utf-8")
 
     with pytest.raises(MaintenanceRequestError, match="目标策略名称已存在") as exc_info:
@@ -288,10 +251,7 @@ def test_rename_strategy_rejects_conflict_without_mutating_source(admin_paths):
 
 def test_rename_strategy_can_keep_existing_title_when_title_is_omitted(admin_paths):
     library_root, _ = admin_paths
-    strategy_admin_service.install_uploaded_strategy(
-        _strategy_upload("alpha.zip"),
-        {"strategy_name": "alpha"},
-    )
+    strategy_admin_service.install_uploaded_strategy(_strategy_upload("alpha.zip"), {"strategy_name": "alpha"})
     original_config = (library_root / "alpha" / "config.ini").read_text(encoding="utf-8")
 
     renamed = strategy_admin_service.rename_strategy("alpha", "beta")
@@ -307,16 +267,9 @@ def test_rename_strategy_can_keep_existing_title_when_title_is_omitted(admin_pat
 
 def test_rename_strategy_can_change_title_without_moving_directory(admin_paths):
     library_root, _ = admin_paths
-    strategy_admin_service.install_uploaded_strategy(
-        _strategy_upload("alpha.zip"),
-        {"strategy_name": "alpha"},
-    )
+    strategy_admin_service.install_uploaded_strategy(_strategy_upload("alpha.zip"), {"strategy_name": "alpha"})
 
-    renamed = strategy_admin_service.rename_strategy(
-        "alpha",
-        new_name="alpha",
-        title="新标题",
-    )
+    renamed = strategy_admin_service.rename_strategy("alpha", new_name="alpha", title="新标题")
 
     assert renamed["identifier_changed"] is False
     assert renamed["title_changed"] is True
@@ -327,10 +280,7 @@ def test_rename_strategy_can_change_title_without_moving_directory(admin_paths):
 
 def test_rename_strategy_rolls_back_directory_when_config_write_fails(admin_paths, monkeypatch):
     library_root, _ = admin_paths
-    strategy_admin_service.install_uploaded_strategy(
-        _strategy_upload("alpha.zip"),
-        {"strategy_name": "alpha"},
-    )
+    strategy_admin_service.install_uploaded_strategy(_strategy_upload("alpha.zip"), {"strategy_name": "alpha"})
     monkeypatch.setattr(
         strategy_admin_service,
         "_atomic_write_text",
@@ -344,15 +294,9 @@ def test_rename_strategy_rolls_back_directory_when_config_write_fails(admin_path
     assert not (library_root / "gamma").exists()
 
 
-def test_case_only_rename_rolls_back_directory_when_config_write_fails(
-    admin_paths,
-    monkeypatch,
-):
+def test_case_only_rename_rolls_back_directory_when_config_write_fails(admin_paths, monkeypatch):
     library_root, _ = admin_paths
-    strategy_admin_service.install_uploaded_strategy(
-        _strategy_upload("alpha.zip"),
-        {"strategy_name": "alpha"},
-    )
+    strategy_admin_service.install_uploaded_strategy(_strategy_upload("alpha.zip"), {"strategy_name": "alpha"})
     monkeypatch.setattr(
         strategy_admin_service,
         "_atomic_write_text",
@@ -370,10 +314,7 @@ def test_case_only_rename_rolls_back_directory_when_config_write_fails(
 
 @pytest.mark.parametrize("new_name", ("", "bad name", "../escape", "中文"))
 def test_rename_strategy_rejects_invalid_new_name(admin_paths, new_name):
-    strategy_admin_service.install_uploaded_strategy(
-        _strategy_upload("alpha.zip"),
-        {"strategy_name": "alpha"},
-    )
+    strategy_admin_service.install_uploaded_strategy(_strategy_upload("alpha.zip"), {"strategy_name": "alpha"})
 
     with pytest.raises(MaintenanceRequestError, match="策略名称只能包含"):
         strategy_admin_service.rename_strategy("alpha", new_name=new_name, title="Alpha")
@@ -387,24 +328,21 @@ def test_zip_upload_rejects_parent_directory_path(admin_paths):
 
     with pytest.raises(MaintenanceRequestError, match="非法路径"):
         strategy_admin_service.install_uploaded_strategy(
-            FileStorage(stream=payload, filename="bad.zip"),
-            {"strategy_name": "bad"},
+            FileStorage(stream=payload, filename="bad.zip"), {"strategy_name": "bad"}
         )
 
 
 def test_upload_rejects_legacy_single_python_file(admin_paths):
     with pytest.raises(MaintenanceRequestError, match=r"仅支持上传包含完整策略包的 \.zip"):
         strategy_admin_service.install_uploaded_strategy(
-            _upload("legacy.py", SAFE_STRATEGY),
-            {"strategy_name": "legacy"},
+            _upload("legacy.py", SAFE_STRATEGY), {"strategy_name": "legacy"}
         )
 
 
 def test_upload_requires_llm_description_manifest(admin_paths):
     with pytest.raises(MaintenanceRequestError, match=r"缺少 strategy_description\.json"):
         strategy_admin_service.install_uploaded_strategy(
-            _strategy_upload("missing-manifest.zip", include_manifest=False),
-            {"strategy_name": "missing_manifest"},
+            _strategy_upload("missing-manifest.zip", include_manifest=False), {"strategy_name": "missing_manifest"}
         )
 
 
@@ -413,16 +351,14 @@ def test_upload_rejects_manifest_with_stale_source_hash(admin_paths):
     source = SAFE_STRATEGY.replace(b"1.0", b"2.0")
     with pytest.raises(MaintenanceRequestError, match="源码绑定的 LLM 策略描述"):
         strategy_admin_service.install_uploaded_strategy(
-            _strategy_upload("stale.zip", source, manifest=manifest),
-            {"strategy_name": "stale"},
+            _strategy_upload("stale.zip", source, manifest=manifest), {"strategy_name": "stale"}
         )
 
 
 def test_upload_requires_config_file(admin_paths):
     with pytest.raises(MaintenanceRequestError, match=r"缺少 config\.ini"):
         strategy_admin_service.install_uploaded_strategy(
-            _strategy_upload("missing-config.zip", include_config=False),
-            {"strategy_name": "missing_config"},
+            _strategy_upload("missing-config.zip", include_config=False), {"strategy_name": "missing_config"}
         )
 
 
@@ -431,20 +367,16 @@ def test_upload_rejects_unsafe_strategy_source(admin_paths):
 
     with pytest.raises(MaintenanceRequestError, match="unsafe_import"):
         strategy_admin_service.install_uploaded_strategy(
-            _strategy_upload("unsafe.zip", unsafe),
-            {"strategy_name": "unsafe"},
+            _strategy_upload("unsafe.zip", unsafe), {"strategy_name": "unsafe"}
         )
 
 
 def test_upload_rejects_strategy_module_dependencies(admin_paths):
-    dependent_source = (
-        b"from strategy_library.generated import another_strategy\n" + SAFE_STRATEGY
-    )
+    dependent_source = b"from strategy_library.generated import another_strategy\n" + SAFE_STRATEGY
 
     with pytest.raises(MaintenanceRequestError, match="策略必须自包含"):
         strategy_admin_service.install_uploaded_strategy(
-            _strategy_upload("dependent.zip", dependent_source),
-            {"strategy_name": "dependent"},
+            _strategy_upload("dependent.zip", dependent_source), {"strategy_name": "dependent"}
         )
 
 
@@ -453,8 +385,7 @@ def test_upload_rejects_project_shared_strategy_logic(admin_paths):
 
     with pytest.raises(MaintenanceRequestError, match="策略必须自包含"):
         strategy_admin_service.install_uploaded_strategy(
-            _strategy_upload("dependent.zip", dependent_source),
-            {"strategy_name": "dependent"},
+            _strategy_upload("dependent.zip", dependent_source), {"strategy_name": "dependent"}
         )
 
 
@@ -463,6 +394,5 @@ def test_upload_rejects_dynamic_strategy_loading(admin_paths):
 
     with pytest.raises(MaintenanceRequestError, match="策略源码校验失败"):
         strategy_admin_service.install_uploaded_strategy(
-            _strategy_upload("dependent.zip", dependent_source),
-            {"strategy_name": "dependent"},
+            _strategy_upload("dependent.zip", dependent_source), {"strategy_name": "dependent"}
         )

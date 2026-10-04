@@ -69,9 +69,4 @@ def validate_no_duplicate_dates(df: pd.DataFrame) -> None:
         raise ValueError(f"trade_date has duplicates: {sample}")
 
 
-__all__ = [
-    "normalize_columns",
-    "parse_trade_date",
-    "validate_no_duplicate_dates",
-    "validate_required_columns",
-]
+__all__ = ["normalize_columns", "parse_trade_date", "validate_no_duplicate_dates", "validate_required_columns"]

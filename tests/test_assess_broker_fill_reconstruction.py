@@ -3,9 +3,8 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from core.exceptions import DataValidationError
 from backtest.evaluation.assess import build_assess_trades_from_broker_fills
-
+from core.exceptions import DataValidationError
 
 pytestmark = pytest.mark.integration
 
@@ -58,10 +57,7 @@ def test_assess_broker_trade_reconstruction_merges_explicit_risk_fills():
         }
     )
 
-    out = build_assess_trades_from_broker_fills(
-        fills_df,
-        risk_fills_df=risk_fills_df,
-    )
+    out = build_assess_trades_from_broker_fills(fills_df, risk_fills_df=risk_fills_df)
 
     assert isinstance(out, pd.DataFrame)
     assert len(out) == 2
@@ -84,9 +80,7 @@ def test_assess_open_lot_uses_explicit_terminal_mark_for_the_final_trade_segment
     )
 
     out = build_assess_trades_from_broker_fills(
-        fills_df,
-        terminal_marks={"000001.SZ": (pd.Timestamp("2024-01-03"), 12.0)},
-        require_terminal_marks=True,
+        fills_df, terminal_marks={"000001.SZ": (pd.Timestamp("2024-01-03"), 12.0)}, require_terminal_marks=True
     )
 
     assert out["卖出日"].dt.strftime("%Y-%m-%d").tolist() == ["2024-01-03"]
@@ -106,7 +100,4 @@ def test_assess_open_lot_requires_terminal_mark_when_requested():
     )
 
     with pytest.raises(DataValidationError, match="requires a terminal mark"):
-        build_assess_trades_from_broker_fills(
-            fills_df,
-            require_terminal_marks=True,
-        )
+        build_assess_trades_from_broker_fills(fills_df, require_terminal_marks=True)

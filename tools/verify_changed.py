@@ -5,6 +5,7 @@ deliberately conservative: an unmapped path requires the local full gate and
 always reports the CI full gate.  Planning is side-effect free; ``--execute``
 is explicit because several gates are intentionally expensive.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -20,13 +21,16 @@ ROOT = Path(__file__).resolve().parents[1]
 MANIFEST_PATH = ROOT / "config" / "change-impact.json"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+from tools.change_surface_metrics import build_change_surface_metrics
+from tools.verify_changed_commands import GATE_DESCRIPTIONS
 from tools.verify_changed_commands import runnable_gate as _runnable_gate_command
 from tools.verify_changed_commands import topn_input_available as _topn_input_available_command
-from tools.change_surface_metrics import build_change_surface_metrics
 
 FULL_CI_GATE = "full_ci"
 GATE_ORDER = (
     "ruff",
+    "python_format",
+    "frontend_format",
     "changed_tests",
     "docs_contract",
     "config_contract",
@@ -270,11 +274,7 @@ def _decode_git_path(value: str) -> str:
 
 
 def _is_known_runtime_artifact(path: str) -> bool:
-    parts = tuple(
-        part.casefold()
-        for part in normalize_repo_path(path).split("/")
-        if part
-    )
+    parts = tuple(part.casefold() for part in normalize_repo_path(path).split("/") if part)
     if any(part.startswith(".pytest_tmp") for part in parts):
         return True
     if len(parts) >= 2 and parts[0] == "web" and ".vite" in parts[1:]:
@@ -337,22 +337,6 @@ def gate_description(gate: str, paths: Iterable[str]) -> str:
     path_tuple = tuple(paths)
     python_paths = _python_paths(path_tuple, existing_only=True)
     test_paths = _changed_test_paths(path_tuple)
-    descriptions = {
-        "ruff": "python -m ruff check <changed Python files>",
-        "changed_tests": "python -m pytest <changed test files> -q",
-        "docs_contract": "python -m pytest tests/test_documentation_contracts.py -q",
-        "config_contract": "python -m pytest tests/test_app_config.py tests/test_config_sections.py tests/test_config_validation.py -q",
-        "offline_smoke": "python tests/test_offline_smoke.py",
-        "web_tests": "python -m pytest web/tests -q",
-        "frontend_unit": "npm --prefix web/frontend run test:unit",
-        "authoring": "python tools/llm_authoring_gate.py",
-        "perf": "python tools/perf_smoke.py --quick",
-        "hotpath": "python tools/hotpath_smoke.py --quick",
-        "topn": "python tools/check_topn_slice.py --date 2025-05-16 --top 10",
-        "strategy_backtest": "python tools/codex_strategy.py backtest ... (use the current target window)",
-        "governance_tests": "python -m pytest tests/test_verify_changed.py tests/test_tool_entrypoints.py tests/test_full_quality_gate_runtime.py tests/test_public_surface_metrics.py -q",
-        "full_local": "python tools/full_quality_gate.py --profile quick",
-    }
     if gate == "ruff" and python_paths:
         return "python -m ruff check " + " ".join(python_paths)
     if gate == "changed_tests" and test_paths:
@@ -362,10 +346,12 @@ def gate_description(gate: str, paths: Iterable[str]) -> str:
     if gate == "changed_tests" and not test_paths:
         return "(no changed test files)"
     if gate == "strategy_backtest":
-        concrete = tuple(path for path in path_tuple if _is_generated_strategy(path) and path.casefold().endswith(".py"))
+        concrete = tuple(
+            path for path in path_tuple if _is_generated_strategy(path) and path.casefold().endswith(".py")
+        )
         if concrete:
             return f"python tools/codex_strategy.py backtest ... (target: {', '.join(concrete)})"
-    return descriptions[gate]
+    return GATE_DESCRIPTIONS[gate]
 
 
 def _runnable_gate(gate: str, paths: Iterable[str]) -> tuple[list[str], Path] | None:
@@ -465,7 +451,9 @@ def build_parser() -> argparse.ArgumentParser:
     source.add_argument("--staged", action="store_true", help="只读取 staged 路径。")
     parser.add_argument("--base", default="", help="把 base...HEAD 的已提交差异也纳入规划。")
     parser.add_argument("--execute", action="store_true", help="执行可自动化的本地 gate；默认只输出计划。")
-    parser.add_argument("--ruff-only", action="store_true", help="仅对 staged Python 文件运行 Ruff，供 pre-commit 使用。")
+    parser.add_argument(
+        "--ruff-only", action="store_true", help="仅对 staged Python 文件运行 Ruff，供 pre-commit 使用。"
+    )
     parser.add_argument("--json-out", type=Path, default=None, help="写出结构化验证计划。")
     return parser
 
@@ -481,8 +469,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         python_paths = _python_paths(paths, existing_only=True)
         if not python_paths:
             return 0
-        command = [sys.executable, "-m", "ruff", "check", *python_paths]
-        return subprocess.run(command, cwd=ROOT, check=False).returncode
+        prefix = [sys.executable, "-m", "ruff", "check"]
+        batch: list[str] = []
+        for path in python_paths:
+            command = [*prefix, *batch, path]
+            if batch and len(subprocess.list2cmdline(command).encode("utf-16-le")) > 32000:
+                result = subprocess.run([*prefix, *batch], cwd=ROOT, check=False)
+                if result.returncode:
+                    return result.returncode
+                batch = []
+            batch.append(path)
+        return subprocess.run([*prefix, *batch], cwd=ROOT, check=False).returncode
 
     plan = build_plan(paths)
     payload = plan_payload(plan)

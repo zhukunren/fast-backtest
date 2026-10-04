@@ -1,4 +1,5 @@
 """One parsed description of a loaded strategy module."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -10,12 +11,7 @@ from .advanced import AdvancedStrategySpec
 from .authoring.requirements import StrategyRequirements, resolve_strategy_requirements
 from .plan_lowering import lower_strategy_plan
 from .protocol import StrategyLike, StrategyPlan
-from .spec import (
-    CompleteStrategySpec,
-    RiskControlSpec,
-    StrategySpec,
-    get_complete_strategy_spec,
-)
+from .spec import CompleteStrategySpec, RiskControlSpec, StrategySpec, get_complete_strategy_spec
 
 _HOOK_NAMES = (
     "build_board_time_ok",
@@ -78,25 +74,21 @@ class LoadedStrategyDescriptor:
         resolved_contract = contract or get_complete_strategy_spec(module=strategy)
         hooks = tuple(name for name in _HOOK_NAMES if callable(getattr(strategy, name, None)))
         requirements = resolve_strategy_requirements(
-            spec=resolved_contract.strategy,
-            strategy=strategy,
-            advanced_spec=resolved_contract.advanced,
+            spec=resolved_contract.strategy, strategy=strategy, advanced_spec=resolved_contract.advanced
         )
         if not requirements.ready:
             details = "; ".join(
-                f"{issue.code}: {issue.message}"
-                for issue in requirements.issues
-                if issue.severity == "error"
+                f"{issue.code}: {issue.message}" for issue in requirements.issues if issue.severity == "error"
             )
             raise ValueError(f"invalid strategy requirements: {details}")
         source = getattr(module, "__file__", None)
         source_path = str(Path(source).resolve()) if source else None
         raw_meta = getattr(strategy, "STRATEGY_META", {})
-        execution_mode = str(
-            raw_meta.get("execution_mode", "panel")
-            if isinstance(raw_meta, Mapping)
-            else "panel"
-        ).strip().casefold()
+        execution_mode = (
+            str(raw_meta.get("execution_mode", "panel") if isinstance(raw_meta, Mapping) else "panel")
+            .strip()
+            .casefold()
+        )
         feature_graph = getattr(strategy, "FEATURE_GRAPH", None)
         shared_plan = lower_strategy_plan(
             module_path=module_path,
@@ -113,9 +105,7 @@ class LoadedStrategyDescriptor:
             hooks=hooks,
             feature_kernel=getattr(strategy, "FEATURE_KERNEL", None),
             feature_scope=resolved_contract.strategy.feature_scope,
-            legacy_stock_parallel_safe=(
-                resolved_contract.strategy.feature_scope == "stock"
-            ),
+            legacy_stock_parallel_safe=(resolved_contract.strategy.feature_scope == "stock"),
             feature_graph=feature_graph,
             signal_kernel=getattr(strategy, "SIGNAL_KERNEL", None),
             shared_plan=shared_plan,

@@ -10,44 +10,29 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.netvalue.merge import (
-    merge_net_value_result_from_trading_dfs,
-)
+from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
 from backtest.netvalue.result import PositionAccountingResult
-from strategies.spec import get_strategy_risk_config, get_strategy_spec
-from core.execution_policy import get_execution_policy
 from config import get_config
 from core.exceptions import DataValidationError
-from tests_support.net_value_merge import (
-    make_trading_df as _make_trading_df,
-    merge_options as _merge_options,
-)
-
+from core.execution_policy import get_execution_policy
+from strategies.spec import get_strategy_risk_config, get_strategy_spec
+from tests_support.net_value_merge import make_trading_df as _make_trading_df
+from tests_support.net_value_merge import merge_options as _merge_options
 
 pytestmark = pytest.mark.integration
 
 
 def test_merge_respects_explicit_trade_days_window():
     class DummyStrategy:
-        STRATEGY_META = {
-            "sort_spec": ["stock_code"],
-            "portfolio_num_j": 1,
-            "portfolio_num_i": 1,
-        }
+        STRATEGY_META = {"sort_spec": ["stock_code"], "portfolio_num_j": 1, "portfolio_num_i": 1}
 
     strategy = DummyStrategy()
     cfg = get_config()
     spec = get_strategy_spec(module=strategy)
     risk_cfg = get_strategy_risk_config(module=strategy)
     policy = get_execution_policy(cfg)
-    explicit_trade_days = [
-        pd.Timestamp("2024-01-02"),
-        pd.Timestamp("2024-01-03"),
-        pd.Timestamp("2024-01-08"),
-    ]
-    trading = {
-        "df_1_1": _make_trading_df([pd.Timestamp("2024-01-03")], with_dup=False),
-    }
+    explicit_trade_days = [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03"), pd.Timestamp("2024-01-08")]
+    trading = {"df_1_1": _make_trading_df([pd.Timestamp("2024-01-03")], with_dup=False)}
 
     result = merge_net_value_result_from_trading_dfs(
         trading,
@@ -65,25 +50,15 @@ def test_merge_respects_explicit_trade_days_window():
 
 def test_merge_result_exposes_processed_and_summary_artifacts():
     class DummyStrategy:
-        STRATEGY_META = {
-            "sort_spec": ["stock_code"],
-            "portfolio_num_j": 1,
-            "portfolio_num_i": 1,
-        }
+        STRATEGY_META = {"sort_spec": ["stock_code"], "portfolio_num_j": 1, "portfolio_num_i": 1}
 
     strategy = DummyStrategy()
     cfg = get_config()
     spec = get_strategy_spec(module=strategy)
     risk_cfg = get_strategy_risk_config(module=strategy)
     policy = get_execution_policy(cfg)
-    trade_days = [
-        pd.Timestamp("2024-01-02"),
-        pd.Timestamp("2024-01-03"),
-        pd.Timestamp("2024-01-04"),
-    ]
-    trading = {
-        "df_1_1": _make_trading_df(trade_days, with_dup=False),
-    }
+    trade_days = [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03"), pd.Timestamp("2024-01-04")]
+    trading = {"df_1_1": _make_trading_df(trade_days, with_dup=False)}
 
     result = merge_net_value_result_from_trading_dfs(
         trading,
@@ -104,25 +79,15 @@ def test_merge_result_exposes_processed_and_summary_artifacts():
 
 def test_merge_single_portfolio_retains_named_curve_column():
     class DummyStrategy:
-        STRATEGY_META = {
-            "sort_spec": ["stock_code"],
-            "portfolio_num_j": 1,
-            "portfolio_num_i": 1,
-        }
+        STRATEGY_META = {"sort_spec": ["stock_code"], "portfolio_num_j": 1, "portfolio_num_i": 1}
 
     strategy = DummyStrategy()
     cfg = get_config()
     spec = get_strategy_spec(module=strategy)
     risk_cfg = get_strategy_risk_config(module=strategy)
     policy = get_execution_policy(cfg)
-    trade_days = [
-        pd.Timestamp("2024-01-02"),
-        pd.Timestamp("2024-01-03"),
-        pd.Timestamp("2024-01-04"),
-    ]
-    trading = {
-        "df_1_1": _make_trading_df([pd.Timestamp("2024-01-03")], with_dup=False),
-    }
+    trade_days = [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03"), pd.Timestamp("2024-01-04")]
+    trading = {"df_1_1": _make_trading_df([pd.Timestamp("2024-01-03")], with_dup=False)}
 
     result = merge_net_value_result_from_trading_dfs(
         trading,
@@ -142,25 +107,15 @@ def test_merge_single_portfolio_retains_named_curve_column():
 
 def test_merge_result_accepts_none_store_and_returns_explicit_artifacts():
     class DummyStrategy:
-        STRATEGY_META = {
-            "sort_spec": ["stock_code"],
-            "portfolio_num_j": 1,
-            "portfolio_num_i": 1,
-        }
+        STRATEGY_META = {"sort_spec": ["stock_code"], "portfolio_num_j": 1, "portfolio_num_i": 1}
 
     strategy = DummyStrategy()
     cfg = get_config()
     spec = get_strategy_spec(module=strategy)
     risk_cfg = get_strategy_risk_config(module=strategy)
     policy = get_execution_policy(cfg)
-    trade_days = [
-        pd.Timestamp("2024-01-02"),
-        pd.Timestamp("2024-01-03"),
-        pd.Timestamp("2024-01-04"),
-    ]
-    trading = {
-        "df_1_1": _make_trading_df(trade_days, with_dup=False),
-    }
+    trade_days = [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03"), pd.Timestamp("2024-01-04")]
+    trading = {"df_1_1": _make_trading_df(trade_days, with_dup=False)}
 
     result = merge_net_value_result_from_trading_dfs(
         trading,
@@ -180,20 +135,14 @@ def test_merge_result_accepts_none_store_and_returns_explicit_artifacts():
 
 def test_merge_requires_explicit_trade_days():
     class DummyStrategy:
-        STRATEGY_META = {
-            "sort_spec": ["stock_code"],
-            "portfolio_num_j": 1,
-            "portfolio_num_i": 1,
-        }
+        STRATEGY_META = {"sort_spec": ["stock_code"], "portfolio_num_j": 1, "portfolio_num_i": 1}
 
     strategy = DummyStrategy()
     cfg = get_config()
     spec = get_strategy_spec(module=strategy)
     risk_cfg = get_strategy_risk_config(module=strategy)
     policy = get_execution_policy(cfg)
-    trading = {
-        "df_1_1": _make_trading_df([pd.Timestamp("2024-01-03")], with_dup=False),
-    }
+    trading = {"df_1_1": _make_trading_df([pd.Timestamp("2024-01-03")], with_dup=False)}
 
     with pytest.raises(DataValidationError, match="显式传入 trade_days"):
         merge_net_value_result_from_trading_dfs(
@@ -208,23 +157,14 @@ def test_merge_requires_explicit_trade_days():
 
 def test_merge_rejects_processed_dates_outside_trade_days():
     class DummyStrategy:
-        STRATEGY_META = {
-            "sort_spec": ["stock_code"],
-            "portfolio_num_j": 1,
-            "portfolio_num_i": 1,
-        }
+        STRATEGY_META = {"sort_spec": ["stock_code"], "portfolio_num_j": 1, "portfolio_num_i": 1}
 
     strategy = DummyStrategy()
     cfg = get_config()
     spec = get_strategy_spec(module=strategy)
     risk_cfg = get_strategy_risk_config(module=strategy)
     policy = get_execution_policy(cfg)
-    trading = {
-        "df_1_1": _make_trading_df(
-            [pd.Timestamp("2024-01-03"), pd.Timestamp("2024-01-04")],
-            with_dup=False,
-        ),
-    }
+    trading = {"df_1_1": _make_trading_df([pd.Timestamp("2024-01-03"), pd.Timestamp("2024-01-04")], with_dup=False)}
 
     with pytest.raises(DataValidationError, match="不在 trade_days 中的日期"):
         merge_net_value_result_from_trading_dfs(
@@ -240,22 +180,14 @@ def test_merge_rejects_processed_dates_outside_trade_days():
 
 def test_merge_builds_actual_trade_segment_summary_from_processed_returns():
     class DummyStrategy:
-        STRATEGY_META = {
-            "sort_spec": ["stock_code"],
-            "portfolio_num_j": 1,
-            "portfolio_num_i": 1,
-        }
+        STRATEGY_META = {"sort_spec": ["stock_code"], "portfolio_num_j": 1, "portfolio_num_i": 1}
 
     strategy = DummyStrategy()
     cfg = get_config()
     spec = get_strategy_spec(module=strategy)
     risk_cfg = get_strategy_risk_config(module=strategy)
     policy = get_execution_policy(cfg)
-    trade_days = [
-        pd.Timestamp("2024-01-02"),
-        pd.Timestamp("2024-01-03"),
-        pd.Timestamp("2024-01-04"),
-    ]
+    trade_days = [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03"), pd.Timestamp("2024-01-04")]
     trading = {
         "df_1_1": _make_trading_df(trade_days, with_dup=False),
         "df_1_2": _make_trading_df(trade_days, with_dup=False),
@@ -291,10 +223,7 @@ def test_merge_builds_actual_trade_segment_summary_from_processed_returns():
     patch_target = "backtest.netvalue.merge.build_position_and_returns_close_result"
     if engine_id in {"slot", "slot_broker"}:
         patch_target = "backtest.netvalue.merge.build_position_and_returns_cash_result"
-    accounting_results = [
-        PositionAccountingResult(frame=processed_a),
-        PositionAccountingResult(frame=processed_b),
-    ]
+    accounting_results = [PositionAccountingResult(frame=processed_a), PositionAccountingResult(frame=processed_b)]
     with patch(patch_target, side_effect=accounting_results):
         result = merge_net_value_result_from_trading_dfs(
             trading,

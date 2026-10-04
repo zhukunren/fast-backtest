@@ -4,7 +4,6 @@ import pytest
 
 from tests.test_import_boundaries import _run_python_json
 
-
 pytestmark = pytest.mark.integration
 
 
@@ -90,11 +89,7 @@ print(json.dumps({
 """
     )
 
-    assert payload == {
-        "allocation.allocator": True,
-        "netvalue.merge": True,
-        "evaluation.assess": True,
-    }
+    assert payload == {"allocation.allocator": True, "netvalue.merge": True, "evaluation.assess": True}
 
 
 def test_orchestration_import_keeps_mode_specific_modules_lazy() -> None:
@@ -153,12 +148,7 @@ print(json.dumps({
 """
     )
 
-    assert payload == {
-        "pandas": False,
-        "core.validation": False,
-        "core.models": False,
-        "pydantic": False,
-    }
+    assert payload == {"pandas": False, "core.validation": False, "core.models": False, "pydantic": False}
 
 
 def test_dataframe_schema_import_loads_pandas_but_not_pydantic_models_when_validation_disabled() -> None:
@@ -180,12 +170,7 @@ print(json.dumps({
 """
     )
 
-    assert payload == {
-        "pandas": True,
-        "core.validation": False,
-        "core.models": False,
-        "pydantic": False,
-    }
+    assert payload == {"pandas": True, "core.validation": False, "core.models": False, "pydantic": False}
 
 
 def test_validation_path_loads_pydantic_models_only_when_enabled() -> None:
@@ -214,10 +199,7 @@ print(json.dumps({
 """
     )
 
-    assert payload == {
-        "core.models": True,
-        "pydantic": True,
-    }
+    assert payload == {"core.models": True, "pydantic": True}
 
 
 def test_core_package_does_not_eager_load_runtime_cache_or_strategy_spec() -> None:
@@ -236,11 +218,7 @@ print(json.dumps({
 """
     )
 
-    assert payload == {
-        "core.caching.runtime_cache": False,
-        "strategies.spec": False,
-        "core.execution_policy": False,
-    }
+    assert payload == {"core.caching.runtime_cache": False, "strategies.spec": False, "core.execution_policy": False}
 
 
 def test_strategy_contract_is_available_only_from_strategies_api() -> None:

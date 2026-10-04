@@ -21,10 +21,7 @@ def is_valid_quote_price(value: object) -> bool:
     return bool(np.isfinite(price) and price > FLOAT_TOLERANCE)
 
 
-def build_last_valid_mark_prices(
-    open_arr: np.ndarray,
-    close_arr: np.ndarray,
-) -> np.ndarray:
+def build_last_valid_mark_prices(open_arr: np.ndarray, close_arr: np.ndarray) -> np.ndarray:
     """Build end-of-row marks without turning invalid quotes into fills.
 
     A valid close advances the mark. Before the first valid close, a valid open

@@ -7,16 +7,11 @@ import pytest
 
 from tools import update_data_client as client
 
-
 pytestmark = pytest.mark.unit
 
 
 def _settings(
-    tokens: tuple[str, ...] = ("token-a", "token-b"),
-    *,
-    retry_empty: bool = False,
-    max_rows: int = 3,
-    depth: int = 4,
+    tokens: tuple[str, ...] = ("token-a", "token-b"), *, retry_empty: bool = False, max_rows: int = 3, depth: int = 4
 ) -> client.ClientSettings:
     return client.ClientSettings(
         tokens=tokens,
@@ -45,6 +40,7 @@ class _FakePro:
 class _FakeTs:
     def __init__(self) -> None:
         self.pro_bar_calls = 0
+
         def pro_bar(**kwargs):
             self.pro_bar_calls += 1
             api = kwargs["api"]
@@ -75,10 +71,7 @@ def test_runtime_dispatches_string_partial_query_and_pro_bar(monkeypatch) -> Non
     monkeypatch.setattr(client.time, "sleep", lambda _seconds: None)
 
     daily = runtime.call("daily", ts_code="000001.SZ")
-    queried = runtime.call(
-        functools.partial(lambda **kwargs: None, api_name="daily"),
-        ts_code="000001.SZ",
-    )
+    queried = runtime.call(functools.partial(lambda **kwargs: None, api_name="daily"), ts_code="000001.SZ")
     pro_bar = runtime.call(fake_ts.pro_bar, ts_code="000001.SZ")
 
     assert daily["close"].tolist() == [10.0]

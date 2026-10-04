@@ -1,4 +1,5 @@
 """Orchestration facade for matched-budget ESWA experiments."""
+
 from __future__ import annotations
 
 import json
@@ -10,7 +11,6 @@ from .protocol import ExperimentProtocol, ProtocolError, load_protocol
 from .runner_execution import SearchContext, run_search
 from .runner_support import _input_identity
 from .trajectory import TrajectoryWriter
-
 
 RUNNER_SCHEMA_VERSION = 1
 
@@ -73,7 +73,9 @@ def run_experiment(
         + "\n",
         encoding="utf-8",
     )
-    (output / "execution_plan.json").write_text(json.dumps(plan, ensure_ascii=True, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    (output / "execution_plan.json").write_text(
+        json.dumps(plan, ensure_ascii=True, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
     if plan_only:
         return {**plan, "status": "planned"}
 
@@ -82,7 +84,9 @@ def run_experiment(
         grammar = validate_grammar(resolved_protocol.payload.get("grammar") or DEFAULT_GRAMMAR)
     except ProtocolError as exc:
         payload = {**plan, "status": "blocked", "reason": str(exc)}
-        (output / "execution_status.json").write_text(json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        (output / "execution_status.json").write_text(
+            json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
         return payload
 
     objectives = list(resolved_protocol.payload["objectives"])
@@ -104,14 +108,10 @@ def run_experiment(
     )
     run_search(context, objectives)
 
-    result = {
-        **plan,
-        "status": "completed",
-        "input_identity": identity,
-        "universe_count": len(codes),
-        "counts": counts,
-    }
-    (output / "execution_status.json").write_text(json.dumps(result, ensure_ascii=True, indent=2, sort_keys=True, default=str) + "\n", encoding="utf-8")
+    result = {**plan, "status": "completed", "input_identity": identity, "universe_count": len(codes), "counts": counts}
+    (output / "execution_status.json").write_text(
+        json.dumps(result, ensure_ascii=True, indent=2, sort_keys=True, default=str) + "\n", encoding="utf-8"
+    )
     return result
 
 

@@ -1,11 +1,11 @@
 """Process-owned resident runtime services shared by embedded callers."""
+
 from __future__ import annotations
 
 import atexit
 from threading import RLock
 
 from .runtime_host import RuntimeHost
-
 
 _lock = RLock()
 _host: RuntimeHost | None = None

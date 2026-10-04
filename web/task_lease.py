@@ -1,4 +1,5 @@
 """Immutable worker ownership handle for Web task progress."""
+
 from __future__ import annotations
 
 import copy
@@ -6,9 +7,26 @@ import threading
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Callable, Mapping, Protocol
 
 from web.progress_state import cancel_progress, finish_progress, snapshot_progress
+
+
+class TaskOwnershipError(RuntimeError):
+    """Raised when a stale worker tries to mutate a task it no longer owns."""
+
+
+@dataclass(frozen=True)
+class TaskLeaseBinding:
+    """Serializable ownership needed to attach an owned worker process."""
+
+    state_db: Path
+    state_key: str
+    current_key: str
+    lease_timeout_sec: float
+    task_id: str
+    owner_token: str = field(repr=False)
 
 
 class TaskLeaseState(Protocol):
@@ -16,11 +34,7 @@ class TaskLeaseState(Protocol):
 
     def _checkpoint_lease(self, lease: "TaskLease") -> None: ...
 
-    def _mutate_lease(
-        self,
-        lease: "TaskLease",
-        transform: Callable[[dict[str, Any]], None],
-    ) -> dict[str, Any]: ...
+    def _mutate_lease(self, lease: "TaskLease", transform: Callable[[dict[str, Any]], None]) -> dict[str, Any]: ...
 
     def _replace_lease(self, lease: "TaskLease", progress: Mapping[str, Any]) -> None: ...
 
@@ -29,6 +43,8 @@ class TaskLeaseState(Protocol):
     def _stop_heartbeat(self, lease: "TaskLease") -> None: ...
 
     def _clear_thread_lease(self, lease: "TaskLease") -> None: ...
+
+    def export_worker_binding(self, lease: "TaskLease") -> TaskLeaseBinding: ...
 
 
 @dataclass(frozen=True)
@@ -42,6 +58,12 @@ class TaskLease:
 
     def checkpoint(self) -> None:
         self._state._checkpoint_lease(self)
+
+    def worker_binding(self) -> TaskLeaseBinding:
+        return self._state.export_worker_binding(self)
+
+    def stop_heartbeat(self) -> None:
+        self._state._stop_heartbeat(self)
 
     def set_current(self, current: str) -> None:
         self._state._mutate_lease(self, lambda progress: progress.__setitem__(self._state._current_key, current))
@@ -71,6 +93,8 @@ class TaskLease:
         result: list[Any] = []
 
         def _publish(_progress: dict[str, Any]) -> None:
+            if _progress.get("cancellation_requested"):
+                raise TaskOwnershipError("task cancellation requested; publication denied")
             result.append(action())
 
         self._state._mutate_lease(self, _publish)
@@ -80,13 +104,17 @@ class TaskLease:
         self._state._replace_lease(self, progress)
 
     def finish(self, *, deep: bool = False) -> dict[str, Any]:
-        payload = self._state._mutate_lease(self, lambda progress: finish_progress(progress, current_key=self._state._current_key))
+        payload = self._state._mutate_lease(
+            self, lambda progress: finish_progress(progress, current_key=self._state._current_key)
+        )
         self._state._stop_heartbeat(self)
         self._state._clear_thread_lease(self)
         return copy.deepcopy(payload) if deep else snapshot_progress(payload)
 
     def cancel(self, *, reason: str = "", deep: bool = False) -> dict[str, Any]:
-        payload = self._state._mutate_lease(self, lambda progress: cancel_progress(progress, current_key=self._state._current_key, reason=reason))
+        payload = self._state._mutate_lease(
+            self, lambda progress: cancel_progress(progress, current_key=self._state._current_key, reason=reason)
+        )
         self._state._stop_heartbeat(self)
         self._state._clear_thread_lease(self)
         return copy.deepcopy(payload) if deep else snapshot_progress(payload)
@@ -95,10 +123,7 @@ class TaskLease:
         return self._state._reset_lease(self, deep=deep)
 
 
-_ACTIVE_TASK_LEASE: ContextVar[TaskLease | None] = ContextVar(
-    "active_web_task_lease",
-    default=None,
-)
+_ACTIVE_TASK_LEASE: ContextVar[TaskLease | None] = ContextVar("active_web_task_lease", default=None)
 
 
 @contextmanager
@@ -118,7 +143,9 @@ def current_task_lease() -> TaskLease | None:
 
 __all__ = [
     "TaskLease",
+    "TaskLeaseBinding",
     "TaskLeaseState",
+    "TaskOwnershipError",
     "current_task_lease",
     "task_lease_scope",
 ]

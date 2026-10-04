@@ -1,4 +1,5 @@
 """Independent moving-average pullback continuation rule."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -6,14 +7,8 @@ import pandas as pd
 
 from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
 from core.dataframe_utils import normalize_columns, parse_trade_date, validate_required_columns
-from strategies.api import (
-    BaseStrategy,
-    build_board_time_ok as _build_board_time_ok,
-    build_index_time_ok,
-    compute_feature_batch,
-    compute_signal_batch,
-)
-
+from strategies.api import BaseStrategy, build_index_time_ok, compute_feature_batch, compute_signal_batch
+from strategies.api import build_board_time_ok as _build_board_time_ok
 
 _ROW = "__trend_source_row__"
 
@@ -27,26 +22,8 @@ STRATEGY_META = {
         "A rising multi-horizon price stack that gives back one controlled session "
         "can offer a continuation entry once the pullback remains orderly."
     ),
-    "required_fields": [
-        "trade_date",
-        "stock_code",
-        "open",
-        "high",
-        "low",
-        "close",
-        "volume",
-        "amount",
-    ],
-    "price_columns": [
-        "trade_date",
-        "stock_code",
-        "open",
-        "high",
-        "low",
-        "close",
-        "volume",
-        "amount",
-    ],
+    "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
+    "price_columns": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
     "universe_assumption": {
         "source": "config.backtest",
         "locked": True,
@@ -59,15 +36,8 @@ STRATEGY_META = {
         "canonical_engine": "legacy",
         "evidence_role": "same-period strategy research",
     },
-    "expected_market_regimes": [
-        "controlled breadth deterioration",
-        "moderate dispersion",
-        "quiet low-close reset",
-    ],
-    "independence": {
-        "signal_family": "moving_average_pullback_continuation",
-        "research_basis": "raw_market_data",
-    },
+    "expected_market_regimes": ["controlled breadth deterioration", "moderate dispersion", "quiet low-close reset"],
+    "independence": {"signal_family": "moving_average_pullback_continuation", "research_basis": "raw_market_data"},
     "sort_spec": ["-candidate_priority"],
     "portfolio_num_j": 3,
     "portfolio_num_i": 2,
@@ -97,13 +67,9 @@ STRATEGY_DESCRIPTION = {
 }
 STRATEGY_LIMITS: dict[str, int] = {}
 
-from web.strategy_features.profiles import (
-    make_trend_repair_feature_graph,
-)
+from web.strategy_features.profiles import make_trend_repair_feature_graph
 
-FEATURE_GRAPH = make_trend_repair_feature_graph(
-    kernel_id="codex_2021_now_trend_pullback_native_features",
-)
+FEATURE_GRAPH = make_trend_repair_feature_graph(kernel_id="codex_2021_now_trend_pullback_native_features")
 
 
 def _prior_average(frame: pd.DataFrame, field: str, window: int) -> pd.Series:
@@ -148,11 +114,7 @@ def _trend_regime(frame: pd.DataFrame) -> pd.Series:
     dispersion20 = frame["market_dispersion20"]
     deep20 = frame["market_deep_down20"]
     return (
-        (
-            (dispersion20 <= 0.0421543)
-            & (deep20 > 0.0342638)
-            & (frame["market_breadth_delta"] <= -0.100141)
-        )
+        ((dispersion20 <= 0.0421543) & (deep20 > 0.0342638) & (frame["market_breadth_delta"] <= -0.100141))
         | (
             (dispersion20 <= 0.0421543)
             & (deep20 <= 0.0342638)
@@ -219,12 +181,16 @@ def _trend_orders(frame: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFra
     )
     buy = (rising_stack & pullback_shape & _trend_regime(out)).fillna(False)
     out["candidate_priority"] = (
-        0.9 * out["return_60"]
-        + 0.5 * out["return_20"]
-        - 0.8 * out["one_day_return"]
-        + 0.4 * out["close_location"]
-        - 0.2 * out["volume_multiple"]
-    ).replace([np.inf, -np.inf], np.nan).fillna(-1.0e9)
+        (
+            0.9 * out["return_60"]
+            + 0.5 * out["return_20"]
+            - 0.8 * out["one_day_return"]
+            + 0.4 * out["close_location"]
+            - 0.2 * out["volume_multiple"]
+        )
+        .replace([np.inf, -np.inf], np.nan)
+        .fillna(-1.0e9)
+    )
     sell = buy.groupby(out["stock_code"], sort=False).shift(4, fill_value=False).fillna(False)
     order = np.argsort(out[_ROW].to_numpy())
     restored = out.sort_values(_ROW, kind="mergesort").drop(columns=[_ROW]).reset_index(drop=True)
@@ -245,17 +211,13 @@ def _always_index_ok(index_df: pd.DataFrame) -> pd.Series:
 
 def build_time_ok(stock_code: str) -> pd.DataFrame:
     return build_index_time_ok(
-        strategy_meta=STRATEGY_META,
-        build_index_timing_signal=_always_index_ok,
-        stock_code=stock_code,
+        strategy_meta=STRATEGY_META, build_index_timing_signal=_always_index_ok, stock_code=stock_code
     )
 
 
 def build_board_time_ok(board_code: str) -> pd.DataFrame:
     return _build_board_time_ok(
-        strategy_meta=STRATEGY_META,
-        build_board_timing_signal=_always_index_ok,
-        board_code=board_code,
+        strategy_meta=STRATEGY_META, build_board_timing_signal=_always_index_ok, board_code=board_code
     )
 
 

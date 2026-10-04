@@ -12,11 +12,7 @@ def _json_safe(value: Any) -> Any:
         return str(value)
     if isinstance(value, Mapping):
         return {
-            str(key): _json_safe(item)
-            for key, item in sorted(
-                value.items(),
-                key=lambda item: str(item[0]).casefold(),
-            )
+            str(key): _json_safe(item) for key, item in sorted(value.items(), key=lambda item: str(item[0]).casefold())
         }
     if isinstance(value, (set, frozenset)):
         return [_json_safe(item) for item in sorted(value, key=lambda item: repr(item).casefold())]
@@ -26,13 +22,7 @@ def _json_safe(value: Any) -> Any:
 
 
 def stable_hash(payload: Any) -> str:
-    text = json.dumps(
-        _json_safe(payload),
-        ensure_ascii=True,
-        sort_keys=True,
-        separators=(",", ":"),
-        default=str,
-    )
+    text = json.dumps(_json_safe(payload), ensure_ascii=True, sort_keys=True, separators=(",", ":"), default=str)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
@@ -97,9 +87,4 @@ def strategy_source_identity(module: str, *, repo_root: Path) -> dict[str, Any]:
     }
 
 
-__all__ = [
-    "resolve_strategy_source",
-    "sha256_file",
-    "stable_hash",
-    "strategy_source_identity",
-]
+__all__ = ["resolve_strategy_source", "sha256_file", "stable_hash", "strategy_source_identity"]

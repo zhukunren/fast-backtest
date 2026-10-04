@@ -15,7 +15,6 @@ if str(ROOT) not in sys.path:
 from tests_support import build_price_frame, temporary_env, write_local_market_dataset
 from tests_support import env as env_helpers
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -26,13 +25,7 @@ def test_temporary_env_sets_and_restores_variables(monkeypatch: pytest.MonkeyPat
     monkeypatch.delenv("TEST_SUPPORT_NEW", raising=False)
     monkeypatch.setenv("TEST_SUPPORT_CLEAR", "clear_me")
 
-    with temporary_env(
-        {
-            "TEST_SUPPORT_EXISTING": "after",
-            "TEST_SUPPORT_NEW": "created",
-            "TEST_SUPPORT_CLEAR": "",
-        }
-    ):
+    with temporary_env({"TEST_SUPPORT_EXISTING": "after", "TEST_SUPPORT_NEW": "created", "TEST_SUPPORT_CLEAR": ""}):
         assert os.environ["TEST_SUPPORT_EXISTING"] == "after"
         assert os.environ["TEST_SUPPORT_NEW"] == "created"
         assert "TEST_SUPPORT_CLEAR" not in os.environ
@@ -59,10 +52,7 @@ def test_product_environment_isolation_clears_and_restores_owned_values(tmp_path
     repository_root = tmp_path / "repo"
     config_dir = repository_root / "config"
     config_dir.mkdir(parents=True)
-    (config_dir / "config.ini").write_text(
-        "[mysql]\npassword_env = CUSTOM_DB_SECRET\n",
-        encoding="utf-8",
-    )
+    (config_dir / "config.ini").write_text("[mysql]\npassword_env = CUSTOM_DB_SECRET\n", encoding="utf-8")
     environ = {
         "PATH": "system-path",
         "PORTFOLIO_ENGINE": "broker",
@@ -76,10 +66,7 @@ def test_product_environment_isolation_clears_and_restores_owned_values(tmp_path
         "CQRC_ALLOW_PULL_2026": "1",
     }
 
-    isolation = env_helpers.isolate_product_environment(
-        repository_root,
-        environ=environ,
-    )
+    isolation = env_helpers.isolate_product_environment(repository_root, environ=environ)
 
     assert environ == {"PATH": "system-path"}
     environ["WEB_HOST"] = "0.0.0.0"
@@ -125,10 +112,7 @@ def test_write_local_market_dataset_writes_expected_fixture_files(tmp_path: Path
     try:
         write_local_market_dataset(
             sample_dir,
-            price_frames={
-                "300002.SZ": price_b,
-                "300001.SZ": price_a,
-            },
+            price_frames={"300002.SZ": price_b, "300001.SZ": price_a},
             stock_rows=[
                 {"stock_code": "300001.SZ", "stock_name": "ALPHA"},
                 {"stock_code": "300002.SZ", "stock_name": "BETA"},
@@ -162,15 +146,6 @@ def test_build_price_frame_preserves_trade_date_format_and_optional_stock_name()
         volume=[1000, 1200],
     )
 
-    assert df.columns.tolist() == [
-        "trade_date",
-        "stock_code",
-        "stock_name",
-        "open",
-        "high",
-        "low",
-        "close",
-        "volume",
-    ]
+    assert df.columns.tolist() == ["trade_date", "stock_code", "stock_name", "open", "high", "low", "close", "volume"]
     assert df["trade_date"].tolist() == ["20240102", "20240103"]
     assert df["stock_name"].tolist() == ["ALPHA", "ALPHA"]

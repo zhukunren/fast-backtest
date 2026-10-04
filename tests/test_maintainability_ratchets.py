@@ -6,10 +6,7 @@ from tools.audit_maintainability import FileSizeRecord, evaluate_file_sizes
 
 def test_large_file_ratchet_rejects_count_and_line_growth() -> None:
     payload = evaluate_file_sizes(
-        [
-            FileSizeRecord(path="a.py", lines=700),
-            FileSizeRecord(path="b.py", lines=600),
-        ],
+        [FileSizeRecord(path="a.py", lines=700), FileSizeRecord(path="b.py", lines=600)],
         line_limit=1200,
         budgets={},
         large_file_threshold=500,

@@ -5,11 +5,10 @@ import json
 import sys
 from pathlib import Path
 
-from tests_support.library_owners import library
 import web.server as server_module
+from tests_support.library_owners import library
 from tests_support.web_cache import publish_web_cache_fixture
 from web.server import app
-
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
@@ -60,10 +59,7 @@ def _write_library_strategy(
     manifest = {
         "schema_version": 2,
         "authoring": {"method": "llm_source_review", "language": "zh-CN"},
-        "source": {
-            "file": "strategy.py",
-            "sha256": hashlib.sha256(strategy_path.read_bytes()).hexdigest(),
-        },
+        "source": {"file": "strategy.py", "sha256": hashlib.sha256(strategy_path.read_bytes()).hexdigest()},
         "profile": {
             "title": title,
             "summary": summary,
@@ -87,32 +83,19 @@ def _write_library_strategy(
         },
     }
     (strategy_dir / "strategy_description.json").write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
 
     if cached_meta is not None:
         cache_dir = strategy_dir / "cache"
         cache_dir.mkdir(parents=True, exist_ok=True)
-        (cache_dir / "meta.json").write_text(
-            json.dumps(cached_meta, ensure_ascii=False),
-            encoding="utf-8",
-        )
+        (cache_dir / "meta.json").write_text(json.dumps(cached_meta, ensure_ascii=False), encoding="utf-8")
         final_net_value = cached_meta.get("result", {}).get("final_net_value", 1.0)
         (cache_dir / "net_value.json").write_text(
-            json.dumps(
-                {
-                    "dates": ["2024-01-02"],
-                    "net_value": [final_net_value],
-                },
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
+            json.dumps({"dates": ["2024-01-02"], "net_value": [final_net_value]}, ensure_ascii=False), encoding="utf-8"
         )
         publish_web_cache_fixture(
-            strategy_dir,
-            flat_cache_dir=cache_dir,
-            generation_id=str(cached_meta.get("run_id") or "fixture-run"),
+            strategy_dir, flat_cache_dir=cache_dir, generation_id=str(cached_meta.get("run_id") or "fixture-run")
         )
 
 
@@ -188,12 +171,7 @@ STRATEGY_META = {
                 "exclude_st": True,
             },
             "extra": {"status": "completed"},
-            "strategy_meta": {
-                "top_n": 8,
-                "sort_spec": [["score", False]],
-                "portfolio_num_j": 4,
-                "portfolio_num_i": 2,
-            },
+            "strategy_meta": {"top_n": 8, "sort_spec": [["score", False]], "portfolio_num_j": 4, "portfolio_num_i": 2},
             "result": {
                 "cum_return": 0.32,
                 "max_drawdown": 0.11,
@@ -213,12 +191,7 @@ STRATEGY_META = {
         summary="候选函数，等待回测",
         strategy_body=beta_body,
         cached_meta=None,
-        description_runtime={
-            "top_n": 12,
-            "portfolio_num_j": 6,
-            "portfolio_num_i": 2,
-            "use_index_timing": True,
-        },
+        description_runtime={"top_n": 12, "portfolio_num_j": 6, "portfolio_num_i": 2, "use_index_timing": True},
     )
 
     monkeypatch.setattr(library, "_project_root", project_root)
@@ -228,14 +201,7 @@ STRATEGY_META = {
     frontend_manifest.parent.mkdir(parents=True, exist_ok=True)
     frontend_manifest.write_text(
         json.dumps(
-            {
-                "index.html": {
-                    "file": "assets/app.js",
-                    "css": ["assets/app.css"],
-                    "isEntry": True,
-                }
-            },
-            ensure_ascii=False,
+            {"index.html": {"file": "assets/app.js", "css": ["assets/app.css"], "isEntry": True}}, ensure_ascii=False
         ),
         encoding="utf-8",
     )
@@ -288,8 +254,12 @@ STRATEGY_META = {
     assert len(items[1]["source_hash"]) == 12
     assert len(items[1]["config_hash"]) == 12
 
-    assert (library_root / "demo_alpha" / "strategy.py").read_text(encoding="utf-8").strip().startswith("class Strategy:")
-    assert (library_root / "demo_beta" / "strategy.py").read_text(encoding="utf-8").strip().startswith("STRATEGY_META = {")
+    assert (
+        (library_root / "demo_alpha" / "strategy.py").read_text(encoding="utf-8").strip().startswith("class Strategy:")
+    )
+    assert (
+        (library_root / "demo_beta" / "strategy.py").read_text(encoding="utf-8").strip().startswith("STRATEGY_META = {")
+    )
 
     families = {item["value"] for item in catalog["filters"]["families"]}
     statuses = {item["value"] for item in catalog["filters"]["statuses"]}
@@ -305,10 +275,7 @@ STRATEGY_META = {
         assert "strategy_description" not in payload["items"][0]
         assert "buy_logic" not in payload["items"][0]
         assert response.headers["ETag"]
-        conditional = client.get(
-            "/api/strategies",
-            headers={"If-None-Match": response.headers["ETag"]},
-        )
+        conditional = client.get("/api/strategies", headers={"If-None-Match": response.headers["ETag"]})
         assert conditional.status_code == 304
         detail_payload = client.get("/api/strategies/demo_alpha/detail").get_json()
         assert detail_payload["catalog_entry"]["strategy_description"]["schema_version"] == 2
@@ -332,11 +299,7 @@ STRATEGY_META = {
         assert client.get("/strategy/demo_alpha").status_code == 404
         assert client.get("/compare").status_code == 404
 
-        for legacy_asset in (
-            "/static/library.js",
-            "/static/legacy-auth.js",
-            "/static/legacy-auth.css",
-        ):
+        for legacy_asset in ("/static/library.js", "/static/legacy-auth.js", "/static/legacy-auth.css"):
             assert client.get(legacy_asset).status_code == 404
 
     assert payload["overview"]["total"] == 2
@@ -364,20 +327,14 @@ def test_catalog_and_detail_normalize_legacy_negative_drawdown(tmp_path, monkeyp
                 "exclude_st": True,
             },
             "extra": {"status": "completed"},
-            "result": {
-                "cum_return": 0.2,
-                "max_drawdown": -0.12,
-                "final_net_value": 1.2,
-            },
+            "result": {"cum_return": 0.2, "max_drawdown": -0.12, "final_net_value": 1.2},
         },
     )
     monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
     monkeypatch.setattr(
         library,
         "_build_benchmark_curves",
-        lambda *args, **kwargs: (_ for _ in ()).throw(
-            AssertionError("strategy detail must not query benchmark data")
-        ),
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("strategy detail must not query benchmark data")),
     )
 
     entry = library.get_library_catalog()["items"][0]
@@ -409,27 +366,16 @@ def test_catalog_metrics_follow_net_value_curve_baseline(tmp_path, monkeypatch):
                 "exclude_st": True,
             },
             "extra": {"status": "completed"},
-            "result": {
-                "cum_return": 0.2,
-                "max_drawdown": -0.12,
-                "final_net_value": 1.2,
-            },
+            "result": {"cum_return": 0.2, "max_drawdown": -0.12, "final_net_value": 1.2},
         },
     )
     strategy_dir = library_root / "curve_metrics"
     cache_dir = strategy_dir / "cache"
     (cache_dir / "net_value.json").write_text(
-        json.dumps({
-            "dates": ["2024-01-02", "2024-01-03", "2024-01-04"],
-            "net_value": [0.99, 1.01, 0.98],
-        }),
+        json.dumps({"dates": ["2024-01-02", "2024-01-03", "2024-01-04"], "net_value": [0.99, 1.01, 0.98]}),
         encoding="utf-8",
     )
-    publish_web_cache_fixture(
-        strategy_dir,
-        flat_cache_dir=cache_dir,
-        generation_id="20260314_220000_00004",
-    )
+    publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir, generation_id="20260314_220000_00004")
     monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
 
     entry = library.get_library_catalog()["items"][0]
@@ -455,14 +401,7 @@ def test_index_prefers_vue_template_when_manifest_exists(tmp_path, monkeypatch):
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
     manifest_path.write_text(
         json.dumps(
-            {
-                "index.html": {
-                    "file": "assets/app.js",
-                    "css": ["assets/app.css"],
-                    "isEntry": True,
-                }
-            },
-            ensure_ascii=False,
+            {"index.html": {"file": "assets/app.js", "css": ["assets/app.css"], "isEntry": True}}, ensure_ascii=False
         ),
         encoding="utf-8",
     )
@@ -486,16 +425,7 @@ def test_index_ignores_legacy_selector_when_vue_manifest_exists(tmp_path, monkey
     manifest_path = dist_root / ".vite" / "manifest.json"
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
     manifest_path.write_text(
-        json.dumps(
-            {
-                "index.html": {
-                    "file": "assets/app.js",
-                    "isEntry": True,
-                }
-            },
-            ensure_ascii=False,
-        ),
-        encoding="utf-8",
+        json.dumps({"index.html": {"file": "assets/app.js", "isEntry": True}}, ensure_ascii=False), encoding="utf-8"
     )
 
     monkeypatch.setattr(server_module, "_frontend_dist_root", dist_root)
@@ -523,23 +453,45 @@ def test_index_returns_service_unavailable_without_vue_manifest(tmp_path, monkey
 def test_frontend_visualization_panels_register_required_echarts_modules_and_payload_fallbacks():
     root = Path(__file__).resolve().parents[1]
     echarts_source = (root / "frontend" / "src" / "lib" / "echarts.ts").read_text(encoding="utf-8")
-    detail_source = (root / "frontend" / "src" / "features" / "detail" / "StrategyDetailPage.vue").read_text(encoding="utf-8")
+    detail_source = (root / "frontend" / "src" / "features" / "detail" / "StrategyDetailPage.vue").read_text(
+        encoding="utf-8"
+    )
     detail_composables = root / "frontend" / "src" / "features" / "detail" / "composables"
     detail_data_source = (detail_composables / "useStrategyData.ts").read_text(encoding="utf-8")
     detail_holdings_source = (detail_composables / "useStrategyHoldings.ts").read_text(encoding="utf-8")
     detail_performance_source = (detail_composables / "useStrategyPerformance.ts").read_text(encoding="utf-8")
-    performance_source = (root / "frontend" / "src" / "features" / "detail" / "components" / "DetailPerformanceSection.vue").read_text(encoding="utf-8")
-    compare_source = (root / "frontend" / "src" / "features" / "compare" / "StrategyComparePage.vue").read_text(encoding="utf-8")
+    performance_source = (
+        root / "frontend" / "src" / "features" / "detail" / "components" / "DetailPerformanceSection.vue"
+    ).read_text(encoding="utf-8")
+    compare_source = (root / "frontend" / "src" / "features" / "compare" / "StrategyComparePage.vue").read_text(
+        encoding="utf-8"
+    )
     heatmap_source = (root / "frontend" / "src" / "components" / "HoldingsHeatmapPanel.vue").read_text(encoding="utf-8")
-    distribution_source = (root / "frontend" / "src" / "components" / "TradeDistributionPanel.vue").read_text(encoding="utf-8")
-    return_heatmap_source = (root / "frontend" / "src" / "components" / "ReturnHeatmapPanel.vue").read_text(encoding="utf-8")
-    return_heatmap_chart_source = (root / "frontend" / "src" / "components" / "ReturnHeatmapChart.vue").read_text(encoding="utf-8")
-    compare_return_heatmap_source = (root / "frontend" / "src" / "components" / "CompareReturnHeatmapPanel.vue").read_text(encoding="utf-8")
+    distribution_source = (root / "frontend" / "src" / "components" / "TradeDistributionPanel.vue").read_text(
+        encoding="utf-8"
+    )
+    return_heatmap_source = (root / "frontend" / "src" / "components" / "ReturnHeatmapPanel.vue").read_text(
+        encoding="utf-8"
+    )
+    return_heatmap_chart_source = (root / "frontend" / "src" / "components" / "ReturnHeatmapChart.vue").read_text(
+        encoding="utf-8"
+    )
+    compare_return_heatmap_source = (
+        root / "frontend" / "src" / "components" / "CompareReturnHeatmapPanel.vue"
+    ).read_text(encoding="utf-8")
     return_heatmap_utils_source = (root / "frontend" / "src" / "utils" / "returnHeatmap.ts").read_text(encoding="utf-8")
-    card_source = (root / "frontend" / "src" / "features" / "catalog" / "components" / "StrategyCard.vue").read_text(encoding="utf-8")
-    catalog_page_source = (root / "frontend" / "src" / "features" / "catalog" / "StrategyLibraryPage.vue").read_text(encoding="utf-8")
-    catalog_polling_source = (root / "frontend" / "src" / "features" / "catalog" / "useCatalogBacktestPolling.ts").read_text(encoding="utf-8")
-    workbench_style_source = (root / "frontend" / "src" / "features" / "detail" / "strategy-repository-detail.css").read_text(encoding="utf-8")
+    card_source = (root / "frontend" / "src" / "features" / "catalog" / "components" / "StrategyCard.vue").read_text(
+        encoding="utf-8"
+    )
+    catalog_page_source = (root / "frontend" / "src" / "features" / "catalog" / "StrategyLibraryPage.vue").read_text(
+        encoding="utf-8"
+    )
+    catalog_polling_source = (
+        root / "frontend" / "src" / "features" / "catalog" / "useCatalogBacktestPolling.ts"
+    ).read_text(encoding="utf-8")
+    workbench_style_source = (
+        root / "frontend" / "src" / "features" / "detail" / "strategy-repository-detail.css"
+    ).read_text(encoding="utf-8")
     server_source = (root / "server.py").read_text(encoding="utf-8")
     operations_routes_source = (root / "operations_routes.py").read_text(encoding="utf-8")
     server_runtime_source = (root / "server_runtime.py").read_text(encoding="utf-8")
@@ -584,7 +536,7 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
     assert "byDate.set(dateText" in return_heatmap_utils_source
     assert "left.date.getTime() - right.date.getTime()" in return_heatmap_utils_source
     assert "previousPointValue ?? pointValue" in return_heatmap_utils_source
-    assert "(end / base) - 1" in return_heatmap_utils_source
+    assert "end / base - 1" in return_heatmap_utils_source.replace("(end / base)", "end / base")
     assert "buildReturnHeatmapPanelNote" in return_heatmap_utils_source
     assert "Promise.allSettled" in compare_source
     assert "fetchLibraryCatalog" in catalog_page_source
@@ -630,9 +582,7 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
     assert "WEB_SERVE_MODE" in server_runtime_source
     assert "DEFAULT_WEB_THREADS = 4" in server_runtime_source
     assert "threads=web_threads" in server_runtime_source
-    assert "WEB_TASK_STATE_DB" in (
-        root / "task_coordinator.py"
-    ).read_text(encoding="utf-8")
+    assert "WEB_TASK_STATE_DB" in (root / "task_coordinator.py").read_text(encoding="utf-8")
     assert "WEB_CORS_ORIGINS" in server_source
     assert "create_operations_blueprint" in server_source
     assert "/api/logs/tail" in operations_routes_source
@@ -646,7 +596,7 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
     assert "inferHoldingDays(buyDate, sellDate)" in detail_performance_source
     assert "readRateValue(returnRateValue)" in detail_performance_source
     assert "ReturnHeatmapPanel" in performance_source
-    assert ':baseline-value="performanceState.activeRange.value === \'all\' ? 1 : null"' in detail_source
+    assert ":baseline-value=\"performanceState.activeRange.value === 'all' ? 1 : null\"" in detail_source
     assert "CompareReturnHeatmapPanel" in compare_source
     assert '<CompareReturnHeatmapPanel :strategies="heatmapStrategies" />' in compare_source
 
@@ -692,11 +642,7 @@ STRATEGY_LIMITS = {
     manifest_path = library_root / "demo_logic" / "strategy_description.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest["profile"].update(
-        {
-            "summary": "LLM authored summary",
-            "buy_logic": "LLM authored entry",
-            "sell_logic": "LLM authored exit",
-        }
+        {"summary": "LLM authored summary", "buy_logic": "LLM authored entry", "sell_logic": "LLM authored exit"}
     )
     manifest["semantics"] = {
         "strategy_type": "mean_reversion",
@@ -735,19 +681,18 @@ def test_api_backtest_run_accepts_per_strategy_date_overrides(monkeypatch):
     monkeypatch.setattr(server_module, "is_backtest_running", lambda: False)
     monkeypatch.setattr(server_module, "get_library_catalog", lambda: {"items": [{"name": "demo_alpha"}]})
     monkeypatch.setattr(server_module, "start_library_backtest", fake_start_library_backtest)
-    monkeypatch.setattr(server_module, "get_backtest_progress", lambda: {"running": True, "total": 1, "completed": 0, "current": "demo_alpha"})
+    monkeypatch.setattr(
+        server_module,
+        "get_backtest_progress",
+        lambda: {"running": True, "total": 1, "completed": 0, "current": "demo_alpha"},
+    )
 
     with app.test_client() as client:
         response = client.post(
             "/api/strategy-runs",
             json={
                 "names": ["demo_alpha"],
-                "date_overrides": {
-                    "demo_alpha": {
-                        "start_time": "2024-02-01",
-                        "end_time": "20240229",
-                    }
-                },
+                "date_overrides": {"demo_alpha": {"start_time": "2024-02-01", "end_time": "20240229"}},
             },
         )
 
@@ -763,8 +708,7 @@ def test_api_backtest_run_drops_overrides_equal_to_strategy_config(tmp_path, mon
     strategy_dir = library_root / "demo_alpha"
     strategy_dir.mkdir(parents=True)
     (strategy_dir / "config.ini").write_text(
-        "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20240101\nend_time = 20240131\n",
-        encoding="utf-8",
+        "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20240101\nend_time = 20240131\n", encoding="utf-8"
     )
     captured: dict[str, object] = {}
 
@@ -784,9 +728,7 @@ def test_api_backtest_run_drops_overrides_equal_to_strategy_config(tmp_path, mon
             "/api/strategy-runs",
             json={
                 "names": ["demo_alpha"],
-                "date_overrides": {
-                    "demo_alpha": {"start_time": "2024-01-01", "end_time": "20240131"},
-                },
+                "date_overrides": {"demo_alpha": {"start_time": "2024-01-01", "end_time": "20240131"}},
             },
         )
 
@@ -810,8 +752,7 @@ def test_api_backtest_run_validates_single_sided_override_against_strategy_confi
     strategy_dir = library_root / "demo_alpha"
     strategy_dir.mkdir(parents=True)
     (strategy_dir / "config.ini").write_text(
-        "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20240101\nend_time = 20240131\n",
-        encoding="utf-8",
+        "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20240101\nend_time = 20240131\n", encoding="utf-8"
     )
     monkeypatch.setattr(server_module, "LIBRARY_ROOT", library_root)
     monkeypatch.setattr(server_module, "is_backtest_running", lambda: False)
@@ -820,10 +761,7 @@ def test_api_backtest_run_validates_single_sided_override_against_strategy_confi
     with app.test_client() as client:
         response = client.post(
             "/api/strategy-runs",
-            json={
-                "names": ["demo_alpha"],
-                "date_overrides": {"demo_alpha": {"end_time": "20231231"}},
-            },
+            json={"names": ["demo_alpha"], "date_overrides": {"demo_alpha": {"end_time": "20231231"}}},
         )
 
     assert response.status_code == 400
@@ -835,8 +773,7 @@ def test_api_library_config_redacts_sensitive_values(tmp_path, monkeypatch):
     strategy_dir = library_root / "demo_alpha"
     strategy_dir.mkdir(parents=True)
     (strategy_dir / "config.ini").write_text(
-        "[mysql]\npassword = actual-secret\nhost = 127.0.0.1\n[tushare]\ntoken: actual-token\n",
-        encoding="utf-8",
+        "[mysql]\npassword = actual-secret\nhost = 127.0.0.1\n[tushare]\ntoken: actual-token\n", encoding="utf-8"
     )
     monkeypatch.setattr(server_module, "LIBRARY_ROOT", library_root)
 

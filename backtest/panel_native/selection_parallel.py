@@ -1,4 +1,5 @@
 """Bounded date-block parallel selection helpers."""
+
 from __future__ import annotations
 
 from concurrent.futures import Executor
@@ -6,6 +7,7 @@ from concurrent.futures import Executor
 import numpy as np
 
 from core.panel_native import PanelView, PricePanel
+
 from .selection_helpers import select_date_rows as _select_date_rows_impl
 
 
@@ -18,15 +20,7 @@ def _select_date_rows(
     top_n: int,
     date_id: int,
 ) -> tuple[int, np.ndarray, np.ndarray, tuple[int, int, int, int] | None]:
-    return _select_date_rows_impl(
-        panel,
-        view,
-        row_mask,
-        sort_spec,
-        candidate_n,
-        top_n,
-        date_id,
-    )
+    return _select_date_rows_impl(panel, view, row_mask, sort_spec, candidate_n, top_n, date_id)
 
 
 def _date_id_ranges(panel: PricePanel, workers: int) -> list[tuple[int, int]]:
@@ -57,15 +51,7 @@ def _select_date_block(
     date_stop: int,
 ) -> list[tuple[int, np.ndarray, np.ndarray, tuple[int, int, int, int] | None]]:
     return [
-        _select_date_rows(
-            panel,
-            view,
-            row_mask,
-            sort_spec,
-            candidate_n,
-            top_n,
-            date_id,
-        )
+        _select_date_rows(panel, view, row_mask, sort_spec, candidate_n, top_n, date_id)
         for date_id in range(date_start, date_stop)
     ]
 
@@ -84,28 +70,9 @@ def select_date_results(
     date_count = len(panel.index.date_offsets) - 1
     ranges = _date_id_ranges(panel, workers) if executor is not None and int(workers) > 1 else [(0, date_count)]
     if executor is None or len(ranges) == 1:
-        return _select_date_block(
-            panel,
-            view,
-            row_mask,
-            sort_spec,
-            candidate_n,
-            top_n,
-            0,
-            date_count,
-        )
+        return _select_date_block(panel, view, row_mask, sort_spec, candidate_n, top_n, 0, date_count)
     futures = [
-        executor.submit(
-            _select_date_block,
-            panel,
-            view,
-            row_mask,
-            sort_spec,
-            candidate_n,
-            top_n,
-            date_start,
-            date_stop,
-        )
+        executor.submit(_select_date_block, panel, view, row_mask, sort_spec, candidate_n, top_n, date_start, date_stop)
         for date_start, date_stop in ranges
     ]
     return [item for future in futures for item in future.result()]

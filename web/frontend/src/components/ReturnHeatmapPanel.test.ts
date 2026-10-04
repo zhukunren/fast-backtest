@@ -12,7 +12,7 @@ describe('ReturnHeatmapPanel', () => {
 
     expect(wrapper.get('.detail-chart-empty').text()).toBe('暂无可展示的收益热力图数据。')
     expect(wrapper.get('.panel-note').text()).toContain('默认按月查看收益分布')
-    const excessButton = wrapper.findAll('button').find(button => button.text() === '超额分布')
+    const excessButton = wrapper.findAll('button').find((button) => button.text() === '超额分布')
     expect(excessButton?.attributes('disabled')).toBeDefined()
     expect(wrapper.findComponent(ReturnHeatmapChart).exists()).toBe(false)
   })
@@ -33,11 +33,17 @@ describe('ReturnHeatmapPanel', () => {
     expect(wrapper.find('h2').exists()).toBe(false)
     expect(wrapper.findComponent(ReturnHeatmapChart).props('metricMode')).toBe('return')
 
-    await wrapper.findAll('button').find(button => button.text() === '按周')!.trigger('click')
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === '按周')!
+      .trigger('click')
     expect(wrapper.get('.panel-note').text()).toContain('当前为按周查看收益分布')
     expect(wrapper.findComponent(ReturnHeatmapChart).props('data')?.xAxisLabels).toHaveLength(53)
 
-    await wrapper.findAll('button').find(button => button.text() === '超额分布')!.trigger('click')
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === '超额分布')!
+      .trigger('click')
     expect(wrapper.findComponent(ReturnHeatmapChart).props('metricMode')).toBe('excess')
     expect(wrapper.get('.panel-note').text()).toContain('当前为按周查看超额分布')
 
@@ -50,7 +56,7 @@ describe('ReturnHeatmapPanel', () => {
     await wrapper.vm.$nextTick()
 
     expect(wrapper.findComponent(ReturnHeatmapChart).props('metricMode')).toBe('return')
-    const excessButton = wrapper.findAll('button').find(button => button.text() === '超额分布')
+    const excessButton = wrapper.findAll('button').find((button) => button.text() === '超额分布')
     expect(excessButton?.attributes('disabled')).toBeDefined()
   })
 })

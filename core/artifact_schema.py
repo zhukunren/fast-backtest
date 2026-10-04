@@ -1,6 +1,6 @@
 """Schema version constants for persisted runtime artifacts."""
-from __future__ import annotations
 
+from __future__ import annotations
 
 ARTIFACT_SCHEMA_VERSION = 2
 RUN_METADATA_SCHEMA_VERSION = 2
@@ -17,10 +17,7 @@ FILLS_LEDGER_SCHEMA_VERSION = 2
 
 def artifact_schema_fields(artifact_type: str, schema_version: int) -> dict[str, object]:
     """Return common top-level schema markers for JSON artifacts."""
-    return {
-        "artifact_type": str(artifact_type),
-        "schema_version": int(schema_version),
-    }
+    return {"artifact_type": str(artifact_type), "schema_version": int(schema_version)}
 
 
 __all__ = [

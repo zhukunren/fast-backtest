@@ -6,22 +6,19 @@ a short-lived dispatcher around that import while the worker is active.  It
 keeps core behavior intact outside a Web batch and still lets every strategy
 apply its own universe filters to an isolated frame copy.
 """
+
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-import threading
 from typing import Any
 
 import pandas as pd
 
-
-_ACTIVE_CACHE: ContextVar["BatchStockBasicCache | None"] = ContextVar(
-    "web_batch_stock_basic_cache",
-    default=None,
-)
+_ACTIVE_CACHE: ContextVar["BatchStockBasicCache | None"] = ContextVar("web_batch_stock_basic_cache", default=None)
 _PATCH_LOCK = threading.RLock()
 _PATCH_DEPTH = 0
 _PATCHED_MODULE: Any | None = None
@@ -73,10 +70,7 @@ class BatchStockBasicCache:
             try:
                 frame = self._source(*args, **kwargs)
                 if not isinstance(frame, pd.DataFrame):
-                    raise TypeError(
-                        "get_all_stocks must return a pandas DataFrame, "
-                        f"got {type(frame).__name__}"
-                    )
+                    raise TypeError(f"get_all_stocks must return a pandas DataFrame, got {type(frame).__name__}")
             except Exception as exc:
                 self._failure = (type(exc), str(exc))
                 raise
@@ -140,8 +134,4 @@ def batch_stock_basic_scope() -> Iterator[BatchStockBasicCache]:
                 _ORIGINAL_GET_ALL_STOCKS = None
 
 
-__all__ = [
-    "BatchStockBasicCache",
-    "BatchStockBasicCacheStats",
-    "batch_stock_basic_scope",
-]
+__all__ = ["BatchStockBasicCache", "BatchStockBasicCacheStats", "batch_stock_basic_scope"]

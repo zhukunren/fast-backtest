@@ -3,12 +3,11 @@ from __future__ import annotations
 import ast
 import inspect
 import json
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
-
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_DIRS = (
@@ -26,11 +25,7 @@ SOURCE_DIRS = (
     "runtime_lifecycle",
     "web",
 )
-IGNORED_SOURCE_SCAN_PARTS = {
-    ("web", "user_workspaces"),
-    ("web", "data"),
-    ("web", "frontend", "node_modules"),
-}
+IGNORED_SOURCE_SCAN_PARTS = {("web", "user_workspaces"), ("web", "data"), ("web", "frontend", "node_modules")}
 
 
 pytestmark = pytest.mark.integration
@@ -77,7 +72,12 @@ def _iter_python_files() -> list[Path]:
     for dirname in SOURCE_DIRS:
         base = ROOT / dirname
         if base.is_dir():
-            files.extend(sorted((p for p in base.rglob("*.py") if not _is_ignored_source_scan_path(p)), key=lambda p: str(p).casefold()))
+            files.extend(
+                sorted(
+                    (p for p in base.rglob("*.py") if not _is_ignored_source_scan_path(p)),
+                    key=lambda p: str(p).casefold(),
+                )
+            )
     return files
 
 
@@ -97,19 +97,14 @@ def _module_matches_prefix(module: str, prefix: str) -> bool:
     return module == prefix or module.startswith(f"{prefix}.")
 
 
-def _assert_no_forbidden_import_prefixes(
-    *,
-    base_dirs: tuple[str, ...],
-    forbidden_prefixes: tuple[str, ...],
-) -> None:
+def _assert_no_forbidden_import_prefixes(*, base_dirs: tuple[str, ...], forbidden_prefixes: tuple[str, ...]) -> None:
     violations: list[str] = []
     for dirname in base_dirs:
         base = ROOT / dirname
         if not base.is_dir():
             continue
         files = sorted(
-            (p for p in base.rglob("*.py") if not _is_ignored_source_scan_path(p)),
-            key=lambda p: str(p).casefold(),
+            (p for p in base.rglob("*.py") if not _is_ignored_source_scan_path(p)), key=lambda p: str(p).casefold()
         )
         for path in files:
             imported = _imported_modules(path)
@@ -125,11 +120,7 @@ def _assert_no_forbidden_import_prefixes(
 
 def _run_python_json(script: str) -> dict[str, object]:
     completed = subprocess.run(
-        [sys.executable, "-c", script],
-        cwd=str(ROOT),
-        capture_output=True,
-        text=True,
-        check=True,
+        [sys.executable, "-c", script], cwd=str(ROOT), capture_output=True, text=True, check=True
     )
     return json.loads(completed.stdout)
 
@@ -178,17 +169,11 @@ def test_core_market_timing_has_no_static_config_or_data_imports():
 
 
 def test_core_layer_has_no_static_upper_layer_imports():
-    _assert_no_forbidden_import_prefixes(
-        base_dirs=("core",),
-        forbidden_prefixes=("app", "backtest", "trading", "web"),
-    )
+    _assert_no_forbidden_import_prefixes(base_dirs=("core",), forbidden_prefixes=("app", "backtest", "trading", "web"))
 
 
 def test_core_layer_has_no_static_config_or_data_imports():
-    _assert_no_forbidden_import_prefixes(
-        base_dirs=("core",),
-        forbidden_prefixes=("config", "data"),
-    )
+    _assert_no_forbidden_import_prefixes(base_dirs=("core",), forbidden_prefixes=("config", "data"))
 
 
 def test_core_layer_has_no_dynamic_config_or_data_imports():
@@ -200,9 +185,9 @@ def test_core_layer_has_no_dynamic_config_or_data_imports():
             "import_module('config",
             'import_module("data',
             "import_module('data",
-            "__import__(\"config",
+            '__import__("config',
             "__import__('config",
-            "__import__(\"data",
+            '__import__("data',
             "__import__('data",
         )
         if any(token in text for token in forbidden_tokens):
@@ -211,10 +196,7 @@ def test_core_layer_has_no_dynamic_config_or_data_imports():
 
 
 def test_data_layer_has_no_static_config_imports():
-    _assert_no_forbidden_import_prefixes(
-        base_dirs=("data",),
-        forbidden_prefixes=("config",),
-    )
+    _assert_no_forbidden_import_prefixes(base_dirs=("data",), forbidden_prefixes=("config",))
 
 
 def test_data_layer_has_no_get_config_calls():
@@ -284,7 +266,9 @@ def test_core_data_backtest_runtime_code_has_no_get_config_calls():
     violations: list[str] = []
     for dirname in ("core", "data", "backtest"):
         base = ROOT / dirname
-        for path in sorted((p for p in base.rglob("*.py") if not _is_ignored_source_scan_path(p)), key=lambda p: str(p).casefold()):
+        for path in sorted(
+            (p for p in base.rglob("*.py") if not _is_ignored_source_scan_path(p)), key=lambda p: str(p).casefold()
+        ):
             text = path.read_text(encoding="utf-8")
             if "get_config(" in text:
                 violations.append(str(path.relative_to(ROOT)))
@@ -305,7 +289,9 @@ def test_active_code_has_no_removed_timing_or_shared_price_apis():
         base = ROOT / dirname
         if not base.is_dir():
             continue
-        for path in sorted((p for p in base.rglob("*.py") if not _is_ignored_source_scan_path(p)), key=lambda p: str(p).casefold()):
+        for path in sorted(
+            (p for p in base.rglob("*.py") if not _is_ignored_source_scan_path(p)), key=lambda p: str(p).casefold()
+        ):
             text = path.read_text(encoding="utf-8")
             found = [token for token in forbidden_tokens if token in text]
             if found:
@@ -351,8 +337,6 @@ def test_source_tree_has_no_removed_core_boundary_imports() -> None:
     legacy_runtime_name = "run_" + legacy_generation_pkg + "_runtime"
     legacy_surface_name = legacy_generation_pkg + "_surface"
     forbidden_tokens = (
-        "import " + legacy_generation_pkg,
-        "from " + legacy_generation_pkg,
         core_prefix + "price_cache",
         core_prefix + "price_frame_cache",
         core_prefix + "price_l2_cache",
@@ -372,8 +356,6 @@ def test_source_tree_has_no_removed_core_boundary_imports() -> None:
         "web.backtest_runner",
         "web.codex_bridge",
         "projects.factor_research",
-        "import research",
-        "from research",
         legacy_runtime_name,
         legacy_surface_name,
     )
@@ -384,6 +366,11 @@ def test_source_tree_has_no_removed_core_boundary_imports() -> None:
             continue
         text = path.read_text(encoding="utf-8")
         found = [token for token in forbidden_tokens if token in text]
+        found.extend(
+            module
+            for module in sorted(_absolute_imported_modules(path), key=str.casefold)
+            if any(_module_matches_prefix(module, prefix) for prefix in (legacy_generation_pkg, "research"))
+        )
         if found:
             violations.append(f"{path.relative_to(ROOT)} -> {found}")
 
@@ -391,17 +378,11 @@ def test_source_tree_has_no_removed_core_boundary_imports() -> None:
 
 
 def test_data_layer_has_no_static_strategy_imports():
-    _assert_no_forbidden_import_prefixes(
-        base_dirs=("data",),
-        forbidden_prefixes=("strategies",),
-    )
+    _assert_no_forbidden_import_prefixes(base_dirs=("data",), forbidden_prefixes=("strategies",))
 
 
 def test_data_layer_has_no_static_backtest_imports():
-    _assert_no_forbidden_import_prefixes(
-        base_dirs=("data",),
-        forbidden_prefixes=("backtest",),
-    )
+    _assert_no_forbidden_import_prefixes(base_dirs=("data",), forbidden_prefixes=("backtest",))
 
 
 def test_diagnostics_do_not_import_the_session_orchestrator() -> None:

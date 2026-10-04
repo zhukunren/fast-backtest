@@ -52,7 +52,7 @@ describe('CompareChartsPanel', () => {
     expect(wrapper.findAll('[role="img"]')[0].attributes('aria-label')).toContain('d1至d70')
     const option = renderedOption(netChart)
     expect(option.series[0]).toMatchObject({ name: 'alpha', data: curves.netSeries[0].data })
-    expect(option.dataZoom.map(item => item.id)).toEqual(['compare-net-inside', 'compare-net-slider'])
+    expect(option.dataZoom.map((item) => item.id)).toEqual(['compare-net-inside', 'compare-net-slider'])
     expect(option.tooltip.valueFormatter(1.23456)).toBe('1.2346')
     expect(option.tooltip.valueFormatter('bad')).toBe('-')
     expect(option.yAxis.min({ min: 0.9 })).toBe(0.8)

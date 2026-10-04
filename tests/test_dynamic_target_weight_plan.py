@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+import json
 from copy import deepcopy
 from dataclasses import replace
-import json
 
 import numpy as np
 import pandas as pd
@@ -14,13 +14,13 @@ from strategies.authoring.requirements import RuntimeEnvironment, resolve_strate
 from strategies.protocol import StrategyPlan
 from strategies.target_weights import ResolvedPortfolioPolicy
 
-
 pytestmark = pytest.mark.unit
 
 
 class CustomStrategy(BaseStrategy):
     STRATEGY_META = {
-        "strategy_contract_version": "2.0", "execution_mode": "panel",
+        "strategy_contract_version": "2.0",
+        "execution_mode": "panel",
         "portfolio_construction": {"mode": "target_weight"},
     }
     TARGET_WEIGHT_INPUT_FIELDS = ("close",)
@@ -58,24 +58,33 @@ def test_declarative_provider_uses_same_absolute_allocation_contract():
     class Declarative(CustomStrategy):
         STRATEGY_META = deepcopy(CustomStrategy.STRATEGY_META)
         STRATEGY_META["portfolio_construction"] = {
-            "mode": "target_weight", "allocation_method": "equal_weight", "target_exposure": 0.3,
+            "mode": "target_weight",
+            "allocation_method": "equal_weight",
+            "target_exposure": 0.3,
         }
         build_target_weights = None
 
     descriptor = _descriptor(Declarative())
-    context = TargetWeightContext(pd.Timestamp("2025-01-02"),
+    context = TargetWeightContext(
+        pd.Timestamp("2025-01-02"),
         pd.DataFrame({"stock_code": ["AAA.SZ", "BBB.SZ"], "eligible": [True, True]}),
-        policy=ResolvedPortfolioPolicy(0.8, 0.2, 0.5))
+        policy=ResolvedPortfolioPolicy(0.8, 0.2, 0.5),
+    )
     assert descriptor.plan.execute_target_weights(context) == {"AAA.SZ": 0.15, "BBB.SZ": 0.15}
     assert descriptor.plan.mode_contract["input_fields"] == ("eligible",)
     assert "build_target_weights" not in descriptor.requirements.required_hooks
 
 
-@pytest.mark.parametrize("extra", [
-    {"execution_mode": "single"}, {"execution_mode": "fixed_rebalance"},
-    {"portfolio_num_j": 1}, {"sort_spec": ["-score"]},
-    {"portfolio_construction": {"mode": "target_weight", "allocation_method": "equal_weight"}},
-])
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"execution_mode": "single"},
+        {"execution_mode": "fixed_rebalance"},
+        {"portfolio_num_j": 1},
+        {"sort_spec": ["-score"]},
+        {"portfolio_construction": {"mode": "target_weight", "allocation_method": "equal_weight"}},
+    ],
+)
 def test_dynamic_metadata_conflicts_fail_before_execution(extra):
     strategy = CustomStrategy()
     strategy.STRATEGY_META = {**CustomStrategy.STRATEGY_META, **extra}
@@ -108,8 +117,12 @@ def test_provider_failures_are_not_interpreted_as_no_new_target():
 
 def test_default_runtime_still_rejects_unconnected_dynamic_capability():
     descriptor = _descriptor(CustomStrategy())
-    requirements = resolve_strategy_requirements(spec=descriptor.spec, strategy=descriptor.strategy,
-        advanced_spec=descriptor.advanced, runtime=RuntimeEnvironment.standard_v1(panel_source="parquet"))
+    requirements = resolve_strategy_requirements(
+        spec=descriptor.spec,
+        strategy=descriptor.strategy,
+        advanced_spec=descriptor.advanced,
+        runtime=RuntimeEnvironment.standard_v1(panel_source="parquet"),
+    )
     assert not requirements.ready
     assert any(issue.code == "runtime_capability_unavailable" for issue in requirements.issues)
 
@@ -129,12 +142,15 @@ def test_dynamic_plan_identity_includes_construction_constraints():
     json.dumps(serialized, allow_nan=False)
 
 
-@pytest.mark.parametrize("field, value", [
-    ("source_hash", "incorrect"),
-    ("portfolio_construction", {"mode": "target_weight", "target_exposure": 0.1}),
-    ("input_fields", ["future_close"]),
-    ("account_feedback", "next_open"),
-])
+@pytest.mark.parametrize(
+    "field, value",
+    [
+        ("source_hash", "incorrect"),
+        ("portfolio_construction", {"mode": "target_weight", "target_exposure": 0.1}),
+        ("input_fields", ["future_close"]),
+        ("account_feedback", "next_open"),
+    ],
+)
 def test_dynamic_compile_rejects_shared_contract_mismatch(field, value):
     strategy = CustomStrategy()
     descriptor = _descriptor(strategy)
@@ -147,8 +163,11 @@ def test_dynamic_compile_rejects_shared_contract_mismatch(field, value):
 
     with pytest.raises(StrategyError, match="mode_contract does not match"):
         StrategyPlan.compile(
-            module_path=descriptor.module_path, strategy=strategy, execution_mode="panel",
-            contract_hash=descriptor.contract_hash, shared_plan=shared_plan,
+            module_path=descriptor.module_path,
+            strategy=strategy,
+            execution_mode="panel",
+            contract_hash=descriptor.contract_hash,
+            shared_plan=shared_plan,
         )
 
 
@@ -167,8 +186,11 @@ def test_dynamic_compile_validates_shared_contract_without_executing_or_reloweri
 
     monkeypatch.setattr(lowering, "lower_strategy_plan", fail_lowering)
     plan = StrategyPlan.compile(
-        module_path=descriptor.module_path, strategy=strategy, execution_mode="panel",
-        contract_hash=descriptor.contract_hash, shared_plan=descriptor.plan.shared_plan,
+        module_path=descriptor.module_path,
+        strategy=strategy,
+        execution_mode="panel",
+        contract_hash=descriptor.contract_hash,
+        shared_plan=descriptor.plan.shared_plan,
     )
 
     assert plan.shared_plan is descriptor.plan.shared_plan
@@ -176,13 +198,13 @@ def test_dynamic_compile_validates_shared_contract_without_executing_or_reloweri
 
 
 def test_feature_entrypoint_keeps_prefix_causality_without_precomputing_targets(monkeypatch):
+    import data.market_panel as market_panel
     from backtest.context import create_backtest_context
     from backtest.engine_batch import run_backtest_all_stocks, run_target_weight_features
     from config import apply_config_overrides, get_config
     from core.exceptions import ConfigurationError
     from core.execution_policy import get_execution_policy
     from strategies.api import build_shared_panel_feature_graph
-    import data.market_panel as market_panel
 
     class FeatureStrategy(CustomStrategy):
         STRATEGY_META = {
@@ -197,22 +219,45 @@ def test_feature_entrypoint_keeps_prefix_causality_without_precomputing_targets(
             raise AssertionError("account decisions must not execute during feature computation")
 
     FeatureStrategy.FEATURE_GRAPH = build_shared_panel_feature_graph(
-        FeatureStrategy, graph_id="dynamic_feature_fixture", input_names=("close",), output_names=("score",))
+        FeatureStrategy, graph_id="dynamic_feature_fixture", input_names=("close",), output_names=("score",)
+    )
     strategy = FeatureStrategy()
     descriptor = _descriptor(strategy)
     dates = pd.bdate_range("2025-01-02", periods=4)
-    frame = pd.DataFrame([
-        {"stock_code": code, "trade_date": day, "open": price, "high": price + 1,
-         "low": price - 1, "close": price, "volume": 10_000.0}
-        for code, price in (("000001.SZ", 10.0), ("000002.SZ", 20.0)) for day in dates
-    ])
-    cfg = apply_config_overrides(get_config(reload=True), {
-        "mysql.daily_fields": (), "backtest.offset_days": 0, "performance.kernel_threads": 1,
-        "panel.source": "parquet", "backtest.exclude_st": False, "backtest.universe_prefixes": (),
-    })
-    ctx = create_backtest_context(cfg=cfg, spec=descriptor.spec, strategy=strategy,
-        strategy_descriptor=descriptor, execution_policy=get_execution_policy(cfg),
-        stock_code_list=("000001.SZ", "000002.SZ"))
+    frame = pd.DataFrame(
+        [
+            {
+                "stock_code": code,
+                "trade_date": day,
+                "open": price,
+                "high": price + 1,
+                "low": price - 1,
+                "close": price,
+                "volume": 10_000.0,
+            }
+            for code, price in (("000001.SZ", 10.0), ("000002.SZ", 20.0))
+            for day in dates
+        ]
+    )
+    cfg = apply_config_overrides(
+        get_config(reload=True),
+        {
+            "mysql.daily_fields": (),
+            "backtest.offset_days": 0,
+            "performance.kernel_threads": 1,
+            "panel.source": "parquet",
+            "backtest.exclude_st": False,
+            "backtest.universe_prefixes": (),
+        },
+    )
+    ctx = create_backtest_context(
+        cfg=cfg,
+        spec=descriptor.spec,
+        strategy=strategy,
+        strategy_descriptor=descriptor,
+        execution_policy=get_execution_policy(cfg),
+        stock_code_list=("000001.SZ", "000002.SZ"),
+    )
     loaded = frame
     monkeypatch.setattr(market_panel, "read_price_panel", lambda *args, **kwargs: loaded.copy(deep=True))
     original_panel, original_store, _, _ = run_target_weight_features("20250102", "20250107", ctx=ctx)

@@ -14,20 +14,54 @@ import { FACTOR_COMPARE_SELECTION_KEY } from './useFactorSelection'
 
 const items: FactorCatalogItem[] = [
   {
-    name: 'factor_a', title: '质量因子', family: 'quality', hypothesis: '盈利质量改善', source_version: 'v1',
-    generation: 'g1', status: 'ready', classification: 'Passed', evidence_tier: 'static_universe',
-    static_universe_limitation: 'static only', objective_horizon: 5, mean_ic: 0.1, mean_rank_ic: 0.12,
-    ic_ir: 0.8, rank_ic_ir: 1.1, mean_long_short: 0.03, valid_dates: 120, coverage: 0.9,
-    neutralization_state: 'not_requested', evaluation_window: { start_date: '2024-01-01', end_date: '2024-12-31' },
-    last_run_time: '2026-08-25', comparability_digest: 'a', diagnostics: [],
+    name: 'factor_a',
+    title: '质量因子',
+    family: 'quality',
+    hypothesis: '盈利质量改善',
+    source_version: 'v1',
+    generation: 'g1',
+    status: 'ready',
+    classification: 'Passed',
+    evidence_tier: 'static_universe',
+    static_universe_limitation: 'static only',
+    objective_horizon: 5,
+    mean_ic: 0.1,
+    mean_rank_ic: 0.12,
+    ic_ir: 0.8,
+    rank_ic_ir: 1.1,
+    mean_long_short: 0.03,
+    valid_dates: 120,
+    coverage: 0.9,
+    neutralization_state: 'not_requested',
+    evaluation_window: { start_date: '2024-01-01', end_date: '2024-12-31' },
+    last_run_time: '2026-08-25',
+    comparability_digest: 'a',
+    diagnostics: [],
   },
   {
-    name: 'factor_b', title: '动量因子', family: 'momentum', hypothesis: '趋势延续', source_version: 'v2',
-    generation: 'g2', status: 'stale', classification: 'Unmet', evidence_tier: 'static_universe',
-    static_universe_limitation: 'static only', objective_horizon: 10, mean_ic: 0.02, mean_rank_ic: 0.03,
-    ic_ir: 0.2, rank_ic_ir: 0.3, mean_long_short: 0.01, valid_dates: 100, coverage: 0.7,
-    neutralization_state: 'applied', evaluation_window: { start_date: '2024-01-01', end_date: '2024-12-31' },
-    last_run_time: '2026-08-24', comparability_digest: 'b', diagnostics: ['stale source'],
+    name: 'factor_b',
+    title: '动量因子',
+    family: 'momentum',
+    hypothesis: '趋势延续',
+    source_version: 'v2',
+    generation: 'g2',
+    status: 'stale',
+    classification: 'Unmet',
+    evidence_tier: 'static_universe',
+    static_universe_limitation: 'static only',
+    objective_horizon: 10,
+    mean_ic: 0.02,
+    mean_rank_ic: 0.03,
+    ic_ir: 0.2,
+    rank_ic_ir: 0.3,
+    mean_long_short: 0.01,
+    valid_dates: 100,
+    coverage: 0.7,
+    neutralization_state: 'applied',
+    evaluation_window: { start_date: '2024-01-01', end_date: '2024-12-31' },
+    last_run_time: '2026-08-24',
+    comparability_digest: 'b',
+    diagnostics: ['stale source'],
   },
 ]
 
@@ -40,7 +74,12 @@ async function mountPage() {
 beforeEach(() => {
   vi.clearAllMocks()
   window.history.replaceState({}, '', '/factors')
-  factorApi.fetchFactorCatalog.mockResolvedValue({ schema_version: 'factor-catalog-v1', count: 2, items, capabilities: { evaluation: true } })
+  factorApi.fetchFactorCatalog.mockResolvedValue({
+    schema_version: 'factor-catalog-v1',
+    count: 2,
+    items,
+    capabilities: { evaluation: true },
+  })
 })
 
 describe('FactorLibraryPage', () => {
@@ -54,15 +93,39 @@ describe('FactorLibraryPage', () => {
     expect(window.location.search).toContain('q=%E8%B4%A8%E9%87%8F')
     await wrapper.get('input[aria-label="选择 质量因子"]').setValue(true)
     expect(JSON.parse(window.sessionStorage.getItem(FACTOR_COMPARE_SELECTION_KEY) || '[]')).toEqual(['factor_a'])
-    expect(JSON.parse(window.sessionStorage.getItem('strategy-library:compare-selection') || '[]')).toEqual(['strategy_a'])
+    expect(JSON.parse(window.sessionStorage.getItem('strategy-library:compare-selection') || '[]')).toEqual([
+      'strategy_a',
+    ])
   })
 
   it('shows stale status and submits a typed factor task', async () => {
     factorApi.submitFactorRun.mockResolvedValue({
-      ok: true, status: 202,
-      data: { task_id: 'task-1', kind: 'factor_evaluation', target_names: ['factor_b'], run_contract_hash: '', resource: 'panel_cpu_memory', status: 'pending', stage: 'queued', progress: 0, error: '', submitted_at: 1, started_at: null, finished_at: null, cancellation_requested: false },
+      ok: true,
+      status: 202,
+      data: {
+        task_id: 'task-1',
+        kind: 'factor_evaluation',
+        target_names: ['factor_b'],
+        run_contract_hash: '',
+        resource: 'panel_cpu_memory',
+        status: 'pending',
+        stage: 'queued',
+        progress: 0,
+        error: '',
+        submitted_at: 1,
+        started_at: null,
+        finished_at: null,
+        cancellation_requested: false,
+      },
     })
-    factorApi.fetchResearchTask.mockResolvedValue({ task_id: 'task-1', kind: 'factor_evaluation', target_names: ['factor_b'], status: 'completed', stage: 'completed', progress: 1 })
+    factorApi.fetchResearchTask.mockResolvedValue({
+      task_id: 'task-1',
+      kind: 'factor_evaluation',
+      target_names: ['factor_b'],
+      status: 'completed',
+      stage: 'completed',
+      progress: 1,
+    })
     const wrapper = await mountPage()
     expect(wrapper.text()).toContain('Stale')
     const row = wrapper.findAll('tbody tr')[1]
@@ -74,7 +137,9 @@ describe('FactorLibraryPage', () => {
 
   it('hides evaluation controls when the Web workspace is read-only', async () => {
     factorApi.fetchFactorCatalog.mockResolvedValueOnce({
-      schema_version: 'factor-catalog-v1', count: 2, items,
+      schema_version: 'factor-catalog-v1',
+      count: 2,
+      items,
       capabilities: { evaluation: false },
     })
     const wrapper = await mountPage()

@@ -20,7 +20,6 @@ from backtest.netvalue.positions import (
 )
 from core.constants import DIRECTION_BUY, DIRECTION_SELL
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -92,22 +91,11 @@ def _cost_cfg():
 
 
 def test_apply_position_costs_short_circuits_when_disabled():
-    df = pd.DataFrame(
-        {
-            "daily_return": [0.1],
-            "net_value": [1.1],
-            "trade_return": [0.2],
-        }
-    )
+    df = pd.DataFrame({"daily_return": [0.1], "net_value": [1.1], "trade_return": [0.2]})
     buy_exec = pd.Series([True], dtype=bool)
     sell_exec = pd.Series([False], dtype=bool)
 
-    out = _apply_position_costs(
-        df,
-        buy_exec=buy_exec,
-        sell_exec=sell_exec,
-        cfg=_fake_cfg(),
-    )
+    out = _apply_position_costs(df, buy_exec=buy_exec, sell_exec=sell_exec, cfg=_fake_cfg())
 
     assert out is df
     assert "cost_rate" not in out.columns
@@ -115,22 +103,11 @@ def test_apply_position_costs_short_circuits_when_disabled():
 
 
 def test_apply_position_costs_updates_daily_return_net_value_and_trade_return():
-    df = pd.DataFrame(
-        {
-            "daily_return": [0.10, 0.05],
-            "net_value": [1.10, 1.155],
-            "trade_return": [np.nan, 0.20],
-        }
-    )
+    df = pd.DataFrame({"daily_return": [0.10, 0.05], "net_value": [1.10, 1.155], "trade_return": [np.nan, 0.20]})
     buy_exec = pd.Series([True, False], dtype=bool)
     sell_exec = pd.Series([False, True], dtype=bool)
 
-    out = _apply_position_costs(
-        df.copy(),
-        buy_exec=buy_exec,
-        sell_exec=sell_exec,
-        cfg=_cost_cfg(),
-    )
+    out = _apply_position_costs(df.copy(), buy_exec=buy_exec, sell_exec=sell_exec, cfg=_cost_cfg())
 
     assert np.allclose(out["cost_rate"].to_numpy(dtype="float64"), np.array([0.01, 0.01]))
     assert np.allclose(
@@ -150,21 +127,11 @@ def test_apply_position_costs_updates_daily_return_net_value_and_trade_return():
 
 
 def test_build_frame_cost_summary_records_counts_and_cost_drag():
-    df = pd.DataFrame(
-        {
-            "net_value": [1.00, 0.96],
-            "cost_rate": [0.01, 0.03],
-        }
-    )
+    df = pd.DataFrame({"net_value": [1.00, 0.96], "cost_rate": [0.01, 0.03]})
     buy_exec = pd.Series([True, False], dtype=bool)
     sell_exec = pd.Series([False, True], dtype=bool)
 
-    summary = _build_frame_cost_summary(
-        df,
-        buy_exec=buy_exec,
-        sell_exec=sell_exec,
-        pre_net_value=1.00,
-    )
+    summary = _build_frame_cost_summary(df, buy_exec=buy_exec, sell_exec=sell_exec, pre_net_value=1.00)
 
     assert summary["buy_cnt"] == 1
     assert summary["sell_cnt"] == 1
@@ -175,12 +142,7 @@ def test_build_frame_cost_summary_records_counts_and_cost_drag():
 
 
 def test_infer_exec_flags_from_trade_prices_returns_boolean_masks():
-    df = pd.DataFrame(
-        {
-            "buy_price": [np.nan, 10.0, np.nan],
-            "sell_price": [np.nan, np.nan, 11.0],
-        }
-    )
+    df = pd.DataFrame({"buy_price": [np.nan, 10.0, np.nan], "sell_price": [np.nan, np.nan, 11.0]})
 
     inferred = _infer_exec_flags_from_trade_prices(df)
 
@@ -205,12 +167,7 @@ def main():
 
     cfg = _fake_cfg()
     policy = SimpleNamespace(sell_timing="next_open", allow_intraday=False)
-    out_cash = add_position_and_returns_cash(
-        df,
-        initial_capital=1000.0,
-        execution_policy=policy,
-        cfg=cfg,
-    )
+    out_cash = add_position_and_returns_cash(df, initial_capital=1000.0, execution_policy=policy, cfg=cfg)
     if "trade_return" not in out_cash.columns:
         raise AssertionError("trade_return missing for cash")
     if not np.isclose(out_cash["trade_return"].iloc[2], 12.0 / 11.0 - 1.0):

@@ -5,6 +5,7 @@ portfolio backtest pipeline against deterministic local price, stock-list, and
 trade-calendar fixtures. It is not a performance benchmark and does not grade
 strategy returns.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -36,15 +37,7 @@ DEFAULT_STOCK_CODE = "300001.SZ"
 DEFAULT_START = "20250102"
 DEFAULT_END = "20250331"
 SUCCESS_STATUSES = {"completed", "no_signal"}
-INDEX_CODES = (
-    "000001.SH",
-    "000016.SH",
-    "000300.SH",
-    "000905.SH",
-    "399001.SZ",
-    "399006.SH",
-    "399006.SZ",
-)
+INDEX_CODES = ("000001.SH", "000016.SH", "000300.SH", "000905.SH", "399001.SZ", "399006.SH", "399006.SZ")
 BOARD_CODES = ("881001.TI", "881002.TI", "883300.TI", "885700.TI")
 DAILY_FIELDS = ("amount", "net_mf_amount", "net_amount", "net_amount_rate", "pre_close", "pct_chg")
 
@@ -171,12 +164,7 @@ def discover_strategy_library_targets(strategy_dirs: Iterable[Path]) -> list[Str
             if module is None:
                 continue
             targets.append(
-                StrategyTarget(
-                    name=module,
-                    kind="strategy_library",
-                    module=module,
-                    path=str(path.resolve()),
-                )
+                StrategyTarget(name=module, kind="strategy_library", module=module, path=str(path.resolve()))
             )
     return sorted(targets, key=lambda item: item.name.casefold())
 
@@ -192,10 +180,7 @@ def discover_web_strategy_targets(web_dir: Path) -> list[StrategyTarget]:
         name = path.parent.name
         targets.append(
             StrategyTarget(
-                name=f"web:{name}",
-                kind="web",
-                module=f"web.strategy_library.{name}.strategy",
-                path=str(path.resolve()),
+                name=f"web:{name}", kind="web", module=f"web.strategy_library.{name}.strategy", path=str(path.resolve())
             )
         )
     return targets
@@ -296,8 +281,7 @@ def prepare_smoke_fixture(
         stock_path.unlink()
 
     pd.DataFrame({"stock_code": [stock_code], "stock_name": ["OFFLINE_SMOKE"]}).to_csv(
-        sample_dir / "stock_basic.csv",
-        index=False,
+        sample_dir / "stock_basic.csv", index=False
     )
 
     for i, code in enumerate(sorted(set(index_codes), key=str.casefold)):
@@ -319,13 +303,7 @@ def _load_strategy_target(target: StrategyTarget):
 
 
 def _build_env(
-    sample_dir: Path,
-    out_root: Path,
-    *,
-    target: StrategyTarget,
-    start: str,
-    end: str,
-    stock_code: str,
+    sample_dir: Path, out_root: Path, *, target: StrategyTarget, start: str, end: str, stock_code: str
 ) -> dict[str, str]:
     data_root = out_root / "_runs" / _safe_slug(target.name)
     return {
@@ -364,28 +342,17 @@ def _build_env(
     }
 
 
-def _prepare_fixed_rebalance_fixture(
-    fixture: SmokeFixture,
-    *,
-    target_weights: Mapping[object, object],
-) -> None:
+def _prepare_fixed_rebalance_fixture(fixture: SmokeFixture, *, target_weights: Mapping[object, object]) -> None:
     """Materialize deterministic local bars for declared fixed-rebalance assets."""
     source_path = fixture.sample_dir / "prices" / f"{fixture.stock_codes[0]}.csv"
     source = pd.read_csv(source_path)
     for index, raw_code in enumerate(
-        sorted(
-            {str(code).strip().upper() for code in target_weights if str(code).strip()},
-            key=str.casefold,
-        )
+        sorted({str(code).strip().upper() for code in target_weights if str(code).strip()}, key=str.casefold)
     ):
         path = fixture.sample_dir / "prices" / f"{raw_code}.csv"
         if path.is_file():
             continue
-        asset_frame = _build_market_frame(
-            source,
-            code=raw_code,
-            scale=0.9 + (index % 11) * 0.02,
-        )
+        asset_frame = _build_market_frame(source, code=raw_code, scale=0.9 + (index % 11) * 0.02)
         for column in ("pre_close", "pct_chg", "net_mf_amount", "net_amount", "net_amount_rate"):
             if column in source.columns:
                 asset_frame[column] = source[column].to_numpy(copy=True)
@@ -421,53 +388,39 @@ def _target_weight_smoke_overrides(descriptor) -> dict[str, object]:
 
 
 def _run_target_backtest(
-    target: StrategyTarget,
-    *,
-    fixture: SmokeFixture,
-    output_root: Path,
-    start: str,
-    end: str,
-    quiet: bool,
+    target: StrategyTarget, *, fixture: SmokeFixture, output_root: Path, start: str, end: str, quiet: bool
 ) -> StrategySmokeResult:
     t0 = time.perf_counter()
     try:
+        import config.app_config as app_config_module
         from backtest.orchestration import run_backtest
         from config import apply_config_overrides, get_config
-        import config.app_config as app_config_module
         from core.execution_policy import get_execution_policy
         from runtime_lifecycle.reset import reset_runtime_state
 
         env = _build_env(
-            fixture.sample_dir,
-            output_root,
-            target=target,
-            start=start,
-            end=end,
-            stock_code=fixture.stock_codes[0],
+            fixture.sample_dir, output_root, target=target, start=start, end=end, stock_code=fixture.stock_codes[0]
         )
         with temporary_env(env), patched_board_member_source(fixture.board_member_dict):
             reset_runtime_state(clear_strategy_cache=True)
             descriptor = _load_strategy_target(target)
             strategy = descriptor.strategy
             meta = getattr(strategy, "STRATEGY_META", {})
-            mode = str(
-                meta.get("execution_mode", "panel") if isinstance(meta, Mapping) else "panel"
-            ).strip().casefold()
+            mode = str(meta.get("execution_mode", "panel") if isinstance(meta, Mapping) else "panel").strip().casefold()
             if mode not in {"panel", "single", "fixed_rebalance"}:
                 raise ValueError(f"unsupported strategy execution_mode={mode!r}")
             if mode == "fixed_rebalance":
                 target_weights = meta.get("target_weights", {}) if isinstance(meta, Mapping) else {}
                 if not isinstance(target_weights, Mapping) or not target_weights:
                     raise ValueError("fixed_rebalance strategy must declare target_weights")
-                _prepare_fixed_rebalance_fixture(
-                    fixture,
-                    target_weights=target_weights,
-                )
+                _prepare_fixed_rebalance_fixture(fixture, target_weights=target_weights)
             dynamic_target_weight = bool(getattr(descriptor.plan, "uses_target_weights", False))
             engine = (
                 "target_weight"
                 if dynamic_target_weight
-                else "fixed_rebalance" if mode == "fixed_rebalance" else "legacy"
+                else "fixed_rebalance"
+                if mode == "fixed_rebalance"
+                else "legacy"
             )
             cfg = apply_config_overrides(
                 get_config(reload=True),
@@ -494,25 +447,15 @@ def _run_target_backtest(
                 },
             )
             if dynamic_target_weight:
-                cfg = apply_config_overrides(
-                    cfg,
-                    _target_weight_smoke_overrides(descriptor),
-                )
+                cfg = apply_config_overrides(cfg, _target_weight_smoke_overrides(descriptor))
             if mode == "fixed_rebalance":
                 fixed_overrides = {
                     "fixed_rebalance.target_weights": json.dumps(
-                        meta["target_weights"],
-                        ensure_ascii=True,
-                        sort_keys=True,
+                        meta["target_weights"], ensure_ascii=True, sort_keys=True
                     ),
                     "fixed_rebalance.symbol_type": str(meta.get("symbol_type", "etf")),
-                    "fixed_rebalance.rebalance_frequency": str(
-                        meta.get("rebalance_frequency", "month_start")
-                    ),
-                    "fixed_rebalance.rebalance_dates": json.dumps(
-                        meta.get("rebalance_dates", []),
-                        ensure_ascii=True,
-                    ),
+                    "fixed_rebalance.rebalance_frequency": str(meta.get("rebalance_frequency", "month_start")),
+                    "fixed_rebalance.rebalance_dates": json.dumps(meta.get("rebalance_dates", []), ensure_ascii=True),
                 }
                 cfg = apply_config_overrides(cfg, fixed_overrides)
             with app_config_module.config_cache_scope(cfg):
@@ -605,16 +548,10 @@ def run_strategy_smoke(
     try:
         fixture = prepare_smoke_fixture(sample_dir, stock_code=stock_code)
         from app.offline_smoke_service import build_offline_smoke_panel
+
         build_offline_smoke_panel(sample_dir, sample_dir / "panel.parquet")
         results = [
-            _run_target_backtest(
-                target,
-                fixture=fixture,
-                output_root=output_root,
-                start=start,
-                end=end,
-                quiet=quiet,
-            )
+            _run_target_backtest(target, fixture=fixture, output_root=output_root, start=start, end=end, quiet=quiet)
             for target in targets
         ]
     finally:
@@ -684,7 +621,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=[],
         help="Strategy directory to scan. Can be repeated. Default: strategy_library.",
     )
-    parser.add_argument("--web", dest="include_web", action="store_true", default=True, help="Include web strategy library.")
+    parser.add_argument(
+        "--web", dest="include_web", action="store_true", default=True, help="Include web strategy library."
+    )
     parser.add_argument("--no-web", dest="include_web", action="store_false", help="Skip web strategy library.")
     parser.add_argument("--start", default=DEFAULT_START, help="Backtest start date YYYYMMDD.")
     parser.add_argument("--end", default=DEFAULT_END, help="Backtest end date YYYYMMDD.")

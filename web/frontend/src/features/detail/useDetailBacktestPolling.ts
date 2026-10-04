@@ -29,30 +29,35 @@ export function useDetailBacktestPolling(options: UseDetailBacktestPollingOption
 
   function isFailedResult(result: BacktestRunResult): boolean {
     if (!result || typeof result !== 'object') return true
-    const status = String(result.status || '').trim().toLowerCase()
-    return status === 'failed'
-      || status === 'config_failed'
-      || status === 'error'
-      || status.includes('failed')
-      || Boolean(String(result.error || '').trim())
+    const status = String(result.status || '')
+      .trim()
+      .toLowerCase()
+    return (
+      status === 'failed' ||
+      status === 'config_failed' ||
+      status === 'error' ||
+      status.includes('failed') ||
+      Boolean(String(result.error || '').trim())
+    )
   }
 
   function isSuccessfulResult(result: BacktestRunResult): boolean {
     if (!result || typeof result !== 'object') return false
-    const status = String(result.status || '').trim().toLowerCase()
-    return !String(result.error || '').trim()
-      && (status === 'completed' || status === 'cached' || status === 'no_signal')
+    const status = String(result.status || '')
+      .trim()
+      .toLowerCase()
+    return (
+      !String(result.error || '').trim() && (status === 'completed' || status === 'cached' || status === 'no_signal')
+    )
   }
 
   function hasSettledTask(progress: BacktestProgress): boolean {
     return Boolean(
-      String(progress.task_id || '').trim()
-      && !progress.running
-      && (
-        (Array.isArray(progress.results) && progress.results.length > 0)
-        || Boolean(progress.failed)
-        || Boolean(String(progress.error || '').trim())
-      ),
+      String(progress.task_id || '').trim() &&
+      !progress.running &&
+      ((Array.isArray(progress.results) && progress.results.length > 0) ||
+        Boolean(progress.failed) ||
+        Boolean(String(progress.error || '').trim())),
     )
   }
 
@@ -60,7 +65,9 @@ export function useDetailBacktestPolling(options: UseDetailBacktestPollingOption
     return [
       index,
       String(result.name || result.module || '').trim(),
-      String(result.status || '').trim().toLowerCase(),
+      String(result.status || '')
+        .trim()
+        .toLowerCase(),
       String(result.duration_sec ?? ''),
       String(result.error || '').trim(),
     ].join('|')
@@ -97,7 +104,9 @@ export function useDetailBacktestPolling(options: UseDetailBacktestPollingOption
   function errorMessage(result: BacktestRunResult): string {
     const errorText = String(result.error || '').trim()
     if (errorText) return errorText
-    return String(result.status || '').trim().toLowerCase() === 'config_failed'
+    return String(result.status || '')
+      .trim()
+      .toLowerCase() === 'config_failed'
       ? '策略配置校验失败。'
       : '回测执行失败，任务未生成可用结果。'
   }
@@ -114,14 +123,17 @@ export function useDetailBacktestPolling(options: UseDetailBacktestPollingOption
       return
     }
 
-    const noSignal = String(result.status || '').trim().toLowerCase() === 'no_signal'
+    const noSignal =
+      String(result.status || '')
+        .trim()
+        .toLowerCase() === 'no_signal'
     backtestActionMessage.value = noSignal
-      ? (options.hasError()
+      ? options.hasError()
         ? '回测完成，但未产生交易信号，因此没有可展示的新结果。'
-        : '回测完成，当前区间未产生交易信号。')
-      : (options.hasError()
+        : '回测完成，当前区间未产生交易信号。'
+      : options.hasError()
         ? '回测已完成，但最新结果加载失败，请使用“重新加载”重试。'
-        : '已加载最新回测结果。')
+        : '已加载最新回测结果。'
   }
 
   async function refreshResult(result: BacktestRunResult, key: string, epoch = trackingEpoch) {
@@ -142,9 +154,8 @@ export function useDetailBacktestPolling(options: UseDetailBacktestPollingOption
 
     if (progress.cancelled) {
       const reason = String((progress as BacktestProgress & { error?: string }).error || '').trim()
-      backtestActionMessage.value = reason && reason !== 'cancelled'
-        ? `回测已取消：${reason}`
-        : '回测已取消，未生成新的结果。'
+      backtestActionMessage.value =
+        reason && reason !== 'cancelled' ? `回测已取消：${reason}` : '回测已取消，未生成新的结果。'
       backtestActionPending.value = false
       return
     }
@@ -153,11 +164,11 @@ export function useDetailBacktestPolling(options: UseDetailBacktestPollingOption
     const completed = Number(progress.completed)
     const results = Array.isArray(progress.results) ? progress.results : []
     if (
-      !Number.isInteger(total)
-      || total <= 0
-      || !Number.isInteger(completed)
-      || completed !== total
-      || results.length !== total
+      !Number.isInteger(total) ||
+      total <= 0 ||
+      !Number.isInteger(completed) ||
+      completed !== total ||
+      results.length !== total
     ) {
       const reason = String(progress.error || '').trim()
       const detail = reason ? `：${reason}` : ''
@@ -173,7 +184,7 @@ export function useDetailBacktestPolling(options: UseDetailBacktestPollingOption
     }
 
     const currentName = toValue(options.name)
-    const currentIndex = results.findIndex(result => String(result.name || '').trim() === currentName)
+    const currentIndex = results.findIndex((result) => String(result.name || '').trim() === currentName)
     const currentResult = currentIndex >= 0 ? results[currentIndex] : undefined
     if (!currentResult) {
       backtestActionMessage.value = results.length
@@ -280,7 +291,10 @@ export function useDetailBacktestPolling(options: UseDetailBacktestPollingOption
     let accepted = false
     try {
       const name = toValue(options.name)
-      const response = await startBacktestRun({ names: [name], ...(dates && Object.keys(dates).length ? { date_overrides: { [name]: dates } } : {}) })
+      const response = await startBacktestRun({
+        names: [name],
+        ...(dates && Object.keys(dates).length ? { date_overrides: { [name]: dates } } : {}),
+      })
       if (response.ok) {
         if (!String(response.data?.progress?.task_id || '').trim()) {
           backtestActionMessage.value = '启动失败：服务未返回可跟踪的任务标识。'
@@ -313,9 +327,7 @@ export function useDetailBacktestPolling(options: UseDetailBacktestPollingOption
         ? `启动失败：${response.data.error}`
         : '启动回测失败，请稍后重试。'
     } catch (error) {
-      backtestActionMessage.value = error instanceof Error
-        ? `启动失败：${error.message}`
-        : '启动回测失败，请稍后重试。'
+      backtestActionMessage.value = error instanceof Error ? `启动失败：${error.message}` : '启动回测失败，请稍后重试。'
     } finally {
       if (!accepted) backtestActionPending.value = false
     }

@@ -6,12 +6,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from core.constants import (
-    COL_STOCK_CODE,
-    COL_TRADE_DATE,
-    DIRECTION_BUY,
-    SIGNAL_COL_DIRECTION,
-)
+from core.constants import COL_STOCK_CODE, COL_TRADE_DATE, DIRECTION_BUY, SIGNAL_COL_DIRECTION
 
 
 def _sort_columns(sort_spec: object) -> list[str]:
@@ -45,10 +40,7 @@ def _sort_columns(sort_spec: object) -> list[str]:
     return cols
 
 
-def _sort_candidate_mask(
-    df: pd.DataFrame,
-    candidate_mask: pd.Series | None,
-) -> pd.Series:
+def _sort_candidate_mask(df: pd.DataFrame, candidate_mask: pd.Series | None) -> pd.Series:
     if candidate_mask is not None:
         if not isinstance(candidate_mask, pd.Series):
             raise ValueError("candidate_mask must be a pandas Series")
@@ -62,11 +54,7 @@ def _sort_candidate_mask(
     return pd.Series(True, index=df.index, dtype=bool)
 
 
-def _validate_sort_values(
-    df: pd.DataFrame,
-    col: str,
-    candidate_mask: pd.Series,
-) -> None:
+def _validate_sort_values(df: pd.DataFrame, col: str, candidate_mask: pd.Series) -> None:
     values = df.loc[candidate_mask, col]
     if values.empty:
         return
@@ -83,28 +71,15 @@ def _validate_sort_values(
     numeric_values = values.to_numpy(dtype="float64", na_value=np.nan)
     invalid_mask = ~np.isfinite(numeric_values)
     if invalid_mask.any():
-        sample_columns = [
-            column
-            for column in (COL_TRADE_DATE, COL_STOCK_CODE, col)
-            if column in df.columns
-        ]
-        bad_rows = (
-            df.loc[values.index[invalid_mask], sample_columns]
-            .head(5)
-            .to_dict(orient="records")
-        )
+        sample_columns = [column for column in (COL_TRADE_DATE, COL_STOCK_CODE, col) if column in df.columns]
+        bad_rows = df.loc[values.index[invalid_mask], sample_columns].head(5).to_dict(orient="records")
         raise ValueError(
             f"sort_spec column {col!r} must contain finite real numbers "
             f"on buy-candidate rows; invalid examples: {bad_rows}"
         )
 
 
-def validate_sort_spec_columns(
-    df: pd.DataFrame,
-    sort_spec: object,
-    *,
-    candidate_mask: pd.Series | None = None,
-) -> None:
+def validate_sort_spec_columns(df: pd.DataFrame, sort_spec: object, *, candidate_mask: pd.Series | None = None) -> None:
     """Validate sort columns and finite real values on buy-candidate rows."""
     cols = _sort_columns(sort_spec)
 
@@ -147,13 +122,7 @@ def validate_strategy_module(
     try:
         descriptor = load_strategy_descriptor(str(module_path).strip())
     except Exception as exc:
-        issues.append(
-            _issue(
-                severity="error",
-                code="strategy_load_failed",
-                message=f"{type(exc).__name__}: {exc}",
-            )
-        )
+        issues.append(_issue(severity="error", code="strategy_load_failed", message=f"{type(exc).__name__}: {exc}"))
         return {
             "ok": False,
             "status": "fail",
@@ -179,10 +148,7 @@ def validate_strategy_module(
         descriptor.requirements
         if runtime is None
         else resolve_strategy_requirements(
-            spec=descriptor.spec,
-            strategy=descriptor.strategy,
-            advanced_spec=descriptor.advanced,
-            runtime=runtime,
+            spec=descriptor.spec, strategy=descriptor.strategy, advanced_spec=descriptor.advanced, runtime=runtime
         )
     )
     issues.extend(item.to_dict() for item in requirements.issues)
@@ -202,9 +168,7 @@ def validate_strategy_module(
             from .static_check import check_strategy_source
 
             static_check = check_strategy_source(
-                source_path.read_text(encoding="utf-8"),
-                path=str(source_path),
-                allow_get_config=bool(allow_get_config),
+                source_path.read_text(encoding="utf-8"), path=str(source_path), allow_get_config=bool(allow_get_config)
             )
             issues.extend(static_check.get("issues") or [])
 
@@ -216,20 +180,12 @@ def validate_strategy_module(
         behavioral_check = behavioral_report.to_dict()
         for check in behavioral_report.checks:
             if check.status == "fail":
-                issues.append(
-                    _issue(
-                        severity="error",
-                        code=f"behavioral_{check.code}",
-                        message=check.message,
-                    )
-                )
+                issues.append(_issue(severity="error", code=f"behavioral_{check.code}", message=check.message))
 
     status = _status_from_issues(issues, strict=strict)
     summary = {
         "error": sum(str(issue.get("severity", "")).casefold() == "error" for issue in issues),
-        "warning": sum(
-            str(issue.get("severity", "")).casefold() == "warning" for issue in issues
-        ),
+        "warning": sum(str(issue.get("severity", "")).casefold() == "warning" for issue in issues),
     }
     return {
         "ok": status != "fail",
@@ -247,7 +203,5 @@ def validate_strategy_module(
         "summary": summary,
     }
 
-__all__ = [
-    "validate_sort_spec_columns",
-    "validate_strategy_module",
-]
+
+__all__ = ["validate_sort_spec_columns", "validate_strategy_module"]

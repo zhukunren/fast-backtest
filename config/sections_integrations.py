@@ -1,6 +1,7 @@
 """
 Integration-oriented config section loaders.
 """
+
 from __future__ import annotations
 
 import configparser
@@ -20,23 +21,12 @@ def _pick_section_text(
     default: str | None = None,
 ) -> str:
     return pick_text(
-        parser,
-        section,
-        option,
-        env=env,
-        fallback=fallback,
-        default=fallback if default is None else default,
+        parser, section, option, env=env, fallback=fallback, default=fallback if default is None else default
     )
 
 
 def _pick_section_bool(
-    parser: configparser.ConfigParser,
-    section: str,
-    option: str,
-    *,
-    env: str,
-    fallback: str,
-    default: bool,
+    parser: configparser.ConfigParser, section: str, option: str, *, env: str, fallback: str, default: bool
 ) -> bool:
     return pick_bool(parser, section, option, env=env, fallback=fallback, default=default)
 
@@ -66,24 +56,13 @@ def _pick_section_float(
     maximum: float | None = None,
 ) -> float:
     return pick_float(
-        parser,
-        section,
-        option,
-        env=env,
-        fallback=fallback,
-        default=default,
-        minimum=minimum,
-        maximum=maximum,
+        parser, section, option, env=env, fallback=fallback, default=default, minimum=minimum, maximum=maximum
     )
 
 
 def build_mysql(parser: configparser.ConfigParser) -> MysqlConfig:
     password_env = _pick_section_text(
-        parser,
-        "mysql",
-        "password_env",
-        fallback="MYSQL_PASSWORD",
-        default="MYSQL_PASSWORD",
+        parser, "mysql", "password_env", fallback="MYSQL_PASSWORD", default="MYSQL_PASSWORD"
     )
     mysql_password = _pick_section_text(parser, "mysql", "password", env=password_env, fallback="", default="")
 
@@ -100,22 +79,11 @@ def build_mysql(parser: configparser.ConfigParser) -> MysqlConfig:
             parser, "mysql", "ths_index_db", env="THS_INDEX_DB", fallback="ths_index_daily"
         ),
         ths_index_member_db=_pick_section_text(
-            parser,
-            "mysql",
-            "ths_index_member_db",
-            env="THS_INDEX_MEMBER_DB",
-            fallback="ths_index_member",
+            parser, "mysql", "ths_index_member_db", env="THS_INDEX_MEMBER_DB", fallback="ths_index_member"
         ),
         driver=_pick_section_text(parser, "mysql", "driver", env="MYSQL_DRIVER", fallback="pymysql"),
         daily_fields=split_csv_items(
-            _pick_section_text(
-                parser,
-                "mysql",
-                "daily_fields",
-                env="MYSQL_DAILY_FIELDS",
-                fallback="",
-                default="",
-            )
+            _pick_section_text(parser, "mysql", "daily_fields", env="MYSQL_DAILY_FIELDS", fallback="", default="")
         ),
         allow_local_auth_fallback=_pick_section_bool(
             parser,
@@ -142,33 +110,20 @@ def build_tushare(parser: configparser.ConfigParser, *, backtest: BacktestConfig
 
     exchange = _pick_section_text(parser, "tushare", "exchange", env="TUSHARE_EXCHANGE", fallback="", default="")
     cal_start = _pick_section_text(
-        parser,
-        "tushare",
-        "trade_cal_start",
-        env="TRADE_CAL_START",
-        fallback="",
-        default=backtest.start_time,
+        parser, "tushare", "trade_cal_start", env="TRADE_CAL_START", fallback="", default=backtest.start_time
     )
     cal_end = _pick_section_text(
-        parser,
-        "tushare",
-        "trade_cal_end",
-        env="TRADE_CAL_END",
-        fallback="",
-        default=backtest.end_time,
+        parser, "tushare", "trade_cal_end", env="TRADE_CAL_END", fallback="", default=backtest.end_time
     )
 
-    return TushareConfig(
-        token=token,
-        exchange=exchange,
-        trade_cal_start=cal_start,
-        trade_cal_end=cal_end,
-    )
+    return TushareConfig(token=token, exchange=exchange, trade_cal_start=cal_start, trade_cal_end=cal_end)
 
 
 def build_diagnostics(parser: configparser.ConfigParser) -> DiagnosticsConfig:
     return DiagnosticsConfig(
-        enabled=_pick_section_bool(parser, "diagnostics", "enabled", env="DIAGNOSTICS_ENABLED", fallback="1", default=True),
+        enabled=_pick_section_bool(
+            parser, "diagnostics", "enabled", env="DIAGNOSTICS_ENABLED", fallback="1", default=True
+        ),
         multi_start_enabled=_pick_section_bool(
             parser,
             "diagnostics",
@@ -240,8 +195,4 @@ def build_diagnostics(parser: configparser.ConfigParser) -> DiagnosticsConfig:
     )
 
 
-__all__ = [
-    "build_diagnostics",
-    "build_mysql",
-    "build_tushare",
-]
+__all__ = ["build_diagnostics", "build_mysql", "build_tushare"]

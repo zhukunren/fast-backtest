@@ -18,7 +18,6 @@ from web.progress_state import (
     start_progress,
 )
 
-
 pytestmark = pytest.mark.unit
 
 

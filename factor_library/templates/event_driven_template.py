@@ -21,12 +21,12 @@
 - 财报发布日
 - 分析师评级变化
 """
+
 from __future__ import annotations
 
 from factor_runtime import FactorDefinition, FactorEvaluationSpec
 from quant_runtime.features import FeatureGraph
 from quant_runtime.stores import BaseRef
-
 
 FACTOR_PERIODS = 5  # Momentum confirmation window.
 
@@ -114,11 +114,7 @@ def build_factor():
     definition = FactorDefinition(
         name="event_driven_template",
         primary=factor_value,
-        evaluation=FactorEvaluationSpec(
-            horizons=(1, 5, 10),
-            quantiles=5,
-            minimum_breadth=5,
-        ),
+        evaluation=FactorEvaluationSpec(horizons=(1, 5, 10), quantiles=5, minimum_breadth=5),
         family="event",
         title="Event-Driven with Momentum Confirmation",
         hypothesis=(

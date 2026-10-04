@@ -1,4 +1,5 @@
 """Stable facade for market-data readers."""
+
 from __future__ import annotations
 
 from typing import Callable, Iterable, Optional, TypeVar
@@ -8,6 +9,7 @@ import pandas as pd
 from core.exceptions import ConfigurationError, PriceDataError
 
 from . import market_data_mysql as _market_data_mysql
+from .incomplete_ohlcv import configured_incomplete_ohlcv_policy
 from .local_source import (
     _get_local_data_dir,
     _probe_local_ohlcv_availability,
@@ -22,7 +24,6 @@ from .market_data_frames import (
     _resolve_ohlcv_base_columns,
     _thsindex_member_table_name,
 )
-from .incomplete_ohlcv import configured_incomplete_ohlcv_policy
 from .market_data_l2 import (
     _build_local_l2_cache_bundle,
     _build_mysql_l2_cache_bundle,
@@ -32,7 +33,6 @@ from .market_data_l2 import (
     _write_mysql_ohlcv_to_l2,
 )
 from .mysql_support import TableNotFoundError, _get_mysql_engine
-
 
 ConfigLoader = Callable[[], object]
 _ItemT = TypeVar("_ItemT")
@@ -49,37 +49,18 @@ def _resolve_cfg(*, cfg, config_loader: ConfigLoader | None = None):
 
 
 def _try_read_local_market_daily(
-    symbol_code: str,
-    *,
-    start_date: Optional[str],
-    end_date: Optional[str],
-    columns: Optional[list[str]],
+    symbol_code: str, *, start_date: Optional[str], end_date: Optional[str], columns: Optional[list[str]]
 ) -> pd.DataFrame | None:
     local_dir = _get_local_data_dir()
     if local_dir is None:
         return None
-    return _read_local_daily(
-        local_dir,
-        symbol_code,
-        start_date=start_date,
-        end_date=end_date,
-        columns=columns,
-    )
+    return _read_local_daily(local_dir, symbol_code, start_date=start_date, end_date=end_date, columns=columns)
 
 
 def _try_read_local_thsindex_daily(
-    ths_index_code: str,
-    *,
-    start_date: Optional[str],
-    end_date: Optional[str],
-    columns: Optional[list[str]],
+    ths_index_code: str, *, start_date: Optional[str], end_date: Optional[str], columns: Optional[list[str]]
 ) -> pd.DataFrame | None:
-    local_df = _try_read_local_market_daily(
-        ths_index_code,
-        start_date=start_date,
-        end_date=end_date,
-        columns=None,
-    )
+    local_df = _try_read_local_market_daily(ths_index_code, start_date=start_date, end_date=end_date, columns=None)
     if local_df is None:
         return None
     return _finalize_ths_index_daily_frame(local_df, columns)
@@ -99,10 +80,7 @@ def _try_read_local_ohlcv_frame(
     if local_dir is None:
         return None
     source_path = _resolve_local_price_path(local_dir, symbol_code)
-    l2_cache, use_l2, write_l2 = _build_local_l2_cache_bundle(
-        cfg,
-        config_loader=config_loader,
-    )
+    l2_cache, use_l2, write_l2 = _build_local_l2_cache_bundle(cfg, config_loader=config_loader)
     if use_l2:
         l2_df = _try_read_local_ohlcv_from_l2(
             symbol_code,
@@ -116,49 +94,21 @@ def _try_read_local_ohlcv_frame(
         if l2_df is not None:
             return l2_df
 
-    local_df = _read_local_daily(
-        local_dir,
-        symbol_code,
-        start_date=start_date,
-        end_date=end_date,
-        columns=None,
-    )
+    local_df = _read_local_daily(local_dir, symbol_code, start_date=start_date, end_date=end_date, columns=None)
     if local_df is None:
         return None
     if write_l2:
-        _write_local_ohlcv_to_l2(
-            symbol_code,
-            local_dir=local_dir,
-            l2_cache=l2_cache,
-            source_path=source_path,
-        )
-    return _finalize_ohlcv_frame(
-        local_df,
-        base_cols,
-        incomplete_ohlcv_policy=incomplete_ohlcv_policy,
-    )
+        _write_local_ohlcv_to_l2(symbol_code, local_dir=local_dir, l2_cache=l2_cache, source_path=source_path)
+    return _finalize_ohlcv_frame(local_df, base_cols, incomplete_ohlcv_policy=incomplete_ohlcv_policy)
 
 
-def _require_mysql_engine(
-    context: _MysqlReadContext,
-    *,
-    cfg,
-    config_loader: ConfigLoader | None = None,
-):
+def _require_mysql_engine(context: _MysqlReadContext, *, cfg, config_loader: ConfigLoader | None = None):
     return _market_data_mysql._require_mysql_engine(
-        context,
-        cfg=cfg,
-        config_loader=config_loader,
-        engine_loader=_get_mysql_engine,
+        context, cfg=cfg, config_loader=config_loader, engine_loader=_get_mysql_engine
     )
 
 
-def _build_mysql_read_runtime(
-    context: _MysqlReadContext,
-    *,
-    cfg,
-    config_loader: ConfigLoader | None = None,
-):
+def _build_mysql_read_runtime(context: _MysqlReadContext, *, cfg, config_loader: ConfigLoader | None = None):
     return _market_data_mysql._build_mysql_read_runtime(
         context,
         cfg=cfg,
@@ -179,10 +129,7 @@ def _iter_unique_nonempty_symbol_codes(symbol_codes: Iterable[object]) -> Iterab
 
 
 def _build_preload_ohlcv_iterator(
-    symbol_codes: Iterable[_ItemT],
-    *,
-    progress_desc: str | None,
-    show_progress: bool,
+    symbol_codes: Iterable[_ItemT], *, progress_desc: str | None, show_progress: bool
 ) -> Iterable[_ItemT]:
     if not show_progress:
         return symbol_codes
@@ -203,12 +150,7 @@ def read_daily_from_mysql(
     config_loader: ConfigLoader | None = None,
 ) -> pd.DataFrame:
     """Read daily bars from MySQL/local source for a stock, index, or ETF."""
-    local_df = _try_read_local_market_daily(
-        symbol_code,
-        start_date=start_date,
-        end_date=end_date,
-        columns=columns,
-    )
+    local_df = _try_read_local_market_daily(symbol_code, start_date=start_date, end_date=end_date, columns=columns)
     if local_df is not None:
         return local_df
 
@@ -240,12 +182,7 @@ def read_thsindex_daily_from_mysql(
     config_loader: ConfigLoader | None = None,
 ) -> pd.DataFrame:
     """Read THS index daily bars from MySQL/local source."""
-    local_df = _try_read_local_thsindex_daily(
-        ths_index_code,
-        start_date=start_date,
-        end_date=end_date,
-        columns=columns,
-    )
+    local_df = _try_read_local_thsindex_daily(ths_index_code, start_date=start_date, end_date=end_date, columns=columns)
     if local_df is not None:
         return local_df
 
@@ -268,10 +205,7 @@ def read_thsindex_daily_from_mysql(
 
 
 def read_thsindex_member_from_mysql(
-    ths_index_code: str,
-    *,
-    cfg,
-    config_loader: ConfigLoader | None = None,
+    ths_index_code: str, *, cfg, config_loader: ConfigLoader | None = None
 ) -> pd.DataFrame:
     cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
     context = _MysqlReadContext(
@@ -282,10 +216,7 @@ def read_thsindex_member_from_mysql(
         end_date=None,
     )
     return _market_data_mysql._read_thsindex_member_mysql(
-        context,
-        cfg=cfg,
-        config_loader=config_loader,
-        require_engine=_require_mysql_engine,
+        context, cfg=cfg, config_loader=config_loader, require_engine=_require_mysql_engine
     )
 
 
@@ -304,12 +235,7 @@ def read_ohlcv_from_mysql(
     incomplete_ohlcv_policy = configured_incomplete_ohlcv_policy(cfg)
 
     local_df = _try_read_local_ohlcv_frame(
-        symbol_code,
-        start_date=start_date,
-        end_date=end_date,
-        base_cols=base_cols,
-        cfg=cfg,
-        config_loader=config_loader,
+        symbol_code, start_date=start_date, end_date=end_date, base_cols=base_cols, cfg=cfg, config_loader=config_loader
     )
     if local_df is not None:
         return local_df
@@ -329,30 +255,13 @@ def read_ohlcv_from_mysql(
         return l2_df
 
     context = _MysqlReadContext(
-        db_name=db_name,
-        code_label="symbol_code",
-        code_value=symbol_code,
-        start_date=start_date,
-        end_date=end_date,
+        db_name=db_name, code_label="symbol_code", code_value=symbol_code, start_date=start_date, end_date=end_date
     )
     df = _market_data_mysql._probe_ohlcv_mysql_candidates(
-        context,
-        symbol_type=symbol_type,
-        base_cols=base_cols,
-        cfg=cfg,
-        daily_reader=read_daily_from_mysql,
+        context, symbol_type=symbol_type, base_cols=base_cols, cfg=cfg, daily_reader=read_daily_from_mysql
     )
-    out = _finalize_ohlcv_frame(
-        df,
-        base_cols,
-        incomplete_ohlcv_policy=incomplete_ohlcv_policy,
-    )
-    _write_mysql_ohlcv_to_l2(
-        symbol_code,
-        out,
-        l2_cache=l2_cache,
-        write_l2=write_l2,
-    )
+    out = _finalize_ohlcv_frame(df, base_cols, incomplete_ohlcv_policy=incomplete_ohlcv_policy)
+    _write_mysql_ohlcv_to_l2(symbol_code, out, l2_cache=l2_cache, write_l2=write_l2)
     return out
 
 
@@ -370,11 +279,7 @@ def probe_ohlcv_availability(
     if not symbols:
         return {}
     if _get_local_data_dir() is not None:
-        return _probe_local_ohlcv_availability(
-            symbols,
-            start_date=start_date,
-            end_date=end_date,
-        )
+        return _probe_local_ohlcv_availability(symbols, start_date=start_date, end_date=end_date)
 
     cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
     context = _MysqlReadContext(
@@ -414,18 +319,10 @@ def preload_ohlcv_frames(
 
         if panel_source_from_env(cfg) == "parquet":
             return preload_panel_ohlcv_frames(
-                requested,
-                start_date=start_date,
-                end_date=end_date,
-                cfg=cfg,
-                config_loader=config_loader,
+                requested, start_date=start_date, end_date=end_date, cfg=cfg, config_loader=config_loader
             )
     cache: dict[str, pd.DataFrame] = {}
-    iterator = _build_preload_ohlcv_iterator(
-        requested,
-        progress_desc=progress_desc,
-        show_progress=show_progress,
-    )
+    iterator = _build_preload_ohlcv_iterator(requested, progress_desc=progress_desc, show_progress=show_progress)
     for code in _iter_unique_nonempty_symbol_codes(iterator):
         frame = _read_preload_ohlcv_frame(
             code,

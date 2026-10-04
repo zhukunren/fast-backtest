@@ -1,6 +1,7 @@
 """
 Unified execution semantics helpers.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -8,6 +9,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from backtest.trade_state_machine import TradeStateRuntime, apply_trade_state_machine
 from core.constants import (
     DIRECTION_BUY,
     DIRECTION_NONE,
@@ -19,7 +21,6 @@ from core.constants import (
 from core.exceptions import DataValidationError
 from core.normalizers import normalize_direction_series
 from core.returns_calculator import defer_entry_day_signal_close_exits
-from backtest.trade_state_machine import TradeStateRuntime, apply_trade_state_machine
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,11 +87,7 @@ def normalize_direction_array(direction_series: pd.Series) -> np.ndarray:
     if bool(np.isin(raw_direction_arr[non_null_mask], (DIRECTION_BUY, DIRECTION_SELL, DIRECTION_NONE)).all()):
         if bool(non_null_mask.all()):
             return np.asarray(raw_direction_arr, dtype=object)
-        return np.where(
-            non_null_mask,
-            np.asarray(raw_direction_arr, dtype=object),
-            DIRECTION_NONE,
-        )
+        return np.where(non_null_mask, np.asarray(raw_direction_arr, dtype=object), DIRECTION_NONE)
     return normalize_direction_series(direction_series).to_numpy()
 
 
@@ -111,9 +108,7 @@ def resolve_trade_flags(
         buy_exec = np.asarray(buy_trade, dtype=bool)
         sell_exec = np.asarray(sell_trade, dtype=bool)
         if buy_exec.shape != sell_exec.shape:
-            raise DataValidationError(
-                f"buy_trade/sell_trade shape mismatch: {buy_exec.shape} vs {sell_exec.shape}"
-            )
+            raise DataValidationError(f"buy_trade/sell_trade shape mismatch: {buy_exec.shape} vs {sell_exec.shape}")
         if direction_series is not None and len(direction_series) != len(buy_exec):
             raise DataValidationError("direction_series 与 buy_trade/sell_trade 长度不一致。")
     else:
@@ -274,10 +269,7 @@ def resolve_exit_execution(
 
 
 def build_position_transition_flags(
-    *,
-    buy_trade: np.ndarray,
-    sell_trade: np.ndarray,
-    execution_policy,
+    *, buy_trade: np.ndarray, sell_trade: np.ndarray, execution_policy
 ) -> tuple[np.ndarray, np.ndarray]:
     semantics = resolve_execution_semantics(execution_policy)
     buy_exec = np.asarray(buy_trade, dtype=bool)
@@ -300,10 +292,7 @@ def build_position_transition_flags(
 
     if semantics.sell_timing == "signal_close" and (semantics.shift_t1_sell or (not semantics.allow_intraday)):
         exit_ = defer_entry_day_signal_close_exits(
-            entry,
-            exit_,
-            allow_intraday=semantics.allow_intraday,
-            shift_t1_sell=semantics.shift_t1_sell,
+            entry, exit_, allow_intraday=semantics.allow_intraday, shift_t1_sell=semantics.shift_t1_sell
         )
     return entry, exit_
 

@@ -1,4 +1,5 @@
 """Factor definitions and structured evaluation read models."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -6,17 +7,15 @@ from types import MappingProxyType
 from typing import Any, Mapping
 
 from core.research_identity import stable_hash
-
 from quant_runtime.contracts import RunContract, UniverseEvidence
 from quant_runtime.stores import FeatureRef
 
 
 def _freeze(value: Any) -> Any:
     if isinstance(value, Mapping):
-        return MappingProxyType({
-            str(key): _freeze(item)
-            for key, item in sorted(value.items(), key=lambda item: str(item[0]).casefold())
-        })
+        return MappingProxyType(
+            {str(key): _freeze(item) for key, item in sorted(value.items(), key=lambda item: str(item[0]).casefold())}
+        )
     if isinstance(value, (list, tuple)):
         return tuple(_freeze(item) for item in value)
     return value
@@ -108,7 +107,13 @@ class FactorDefinition:
         if not isinstance(self.evaluation, FactorEvaluationSpec):
             raise TypeError("evaluation must be FactorEvaluationSpec")
         object.__setattr__(self, "direction", int(self.direction))
-        object.__setattr__(self, "universe_prefixes", tuple(sorted({str(item).strip() for item in self.universe_prefixes if str(item).strip()}, key=str.casefold)))
+        object.__setattr__(
+            self,
+            "universe_prefixes",
+            tuple(
+                sorted({str(item).strip() for item in self.universe_prefixes if str(item).strip()}, key=str.casefold)
+            ),
+        )
         object.__setattr__(self, "preprocessing", tuple(str(item).casefold() for item in self.preprocessing))
         object.__setattr__(self, "exposure_refs", tuple(self.exposure_refs))
         object.__setattr__(self, "neutralization", _freeze(self.neutralization))
@@ -139,14 +144,9 @@ class FactorDefinition:
     def to_dict(self) -> dict[str, Any]:
         return {
             "name": self.name,
-            "primary": {
-                "name": self.primary.name,
-                "node_id": self.primary.node_id,
-                "dtype": self.primary.dtype,
-            },
+            "primary": {"name": self.primary.name, "node_id": self.primary.node_id, "dtype": self.primary.dtype},
             "exposure_refs": [
-                {"name": ref.name, "node_id": ref.node_id, "dtype": ref.dtype}
-                for ref in self.exposure_refs
+                {"name": ref.name, "node_id": ref.node_id, "dtype": ref.dtype} for ref in self.exposure_refs
             ],
             "direction": self.direction,
             "universe_prefixes": list(self.universe_prefixes),
@@ -198,9 +198,7 @@ class FactorDefinition:
 
         values = dict(payload)
         values["primary"] = _feature_ref(primary_payload)
-        values["exposure_refs"] = tuple(
-            _feature_ref(item) for item in exposure_payload if isinstance(item, Mapping)
-        )
+        values["exposure_refs"] = tuple(_feature_ref(item) for item in exposure_payload if isinstance(item, Mapping))
         values["evaluation"] = FactorEvaluationSpec.from_dict(evaluation_payload)
         values.pop("name", None)
         values["name"] = str(payload.get("name") or "")
@@ -339,9 +337,4 @@ class FactorRunResult:
         )
 
 
-__all__ = [
-    "FactorDefinition",
-    "FactorEvaluationSpec",
-    "FactorMetrics",
-    "FactorRunResult",
-]
+__all__ = ["FactorDefinition", "FactorEvaluationSpec", "FactorMetrics", "FactorRunResult"]

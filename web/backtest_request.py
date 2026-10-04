@@ -24,10 +24,7 @@ def normalize_backtest_date(value: object) -> str:
 
 
 def _normalize_names(
-    raw_names: object,
-    *,
-    valid_name: Callable[[object], bool],
-    known_names: Callable[[], set[str]],
+    raw_names: object, *, valid_name: Callable[[object], bool], known_names: Callable[[], set[str]]
 ) -> tuple[list[str], set[str]]:
     if not isinstance(raw_names, list) or not raw_names:
         raise BacktestRequestError("names must be a non-empty list")
@@ -70,9 +67,7 @@ def _normalize_one_override(
         configured_start = normalize_backtest_date(config.get("backtest.start_time"))
         configured_end = normalize_backtest_date(config.get("backtest.end_time"))
     except ValueError as exc:
-        raise BacktestRequestError(
-            f"invalid configured date for {name}: {exc}"
-        ) from exc
+        raise BacktestRequestError(f"invalid configured date for {name}: {exc}") from exc
     effective_start = start_time or configured_start
     effective_end = end_time or configured_end
     if effective_start and effective_end and effective_start > effective_end:
@@ -96,11 +91,7 @@ def parse_backtest_submission(
     known_names: Callable[[], set[str]],
     strategy_config: Callable[[str], Mapping[str, Any]],
 ) -> tuple[list[str], dict[str, dict[str, str]] | None]:
-    names, available_names = _normalize_names(
-        data.get("names"),
-        valid_name=valid_name,
-        known_names=known_names,
-    )
+    names, available_names = _normalize_names(data.get("names"), valid_name=valid_name, known_names=known_names)
     raw_overrides = data.get("date_overrides")
     if raw_overrides is None:
         return names, None
@@ -123,8 +114,4 @@ def parse_backtest_submission(
     return names, overrides
 
 
-__all__ = [
-    "BacktestRequestError",
-    "normalize_backtest_date",
-    "parse_backtest_submission",
-]
+__all__ = ["BacktestRequestError", "normalize_backtest_date", "parse_backtest_submission"]

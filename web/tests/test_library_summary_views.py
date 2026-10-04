@@ -3,11 +3,7 @@ from __future__ import annotations
 import pytest
 
 import web.server as server
-from web.library_summary_views import (
-    summarize_daily_holdings_payload,
-    summarize_trades_payload,
-)
-
+from web.library_summary_views import summarize_daily_holdings_payload, summarize_trades_payload
 
 pytestmark = pytest.mark.unit
 
@@ -22,16 +18,10 @@ def test_trade_summary_is_bounded_and_keeps_schema_columns_and_counts() -> None:
             for i in range(7)
         ],
         "execution_columns": ["日期", "方向"],
-        "execution_records": [
-            {"日期": f"2025-03-{i + 1:02d}", "方向": "买入"}
-            for i in range(7)
-        ],
+        "execution_records": [{"日期": f"2025-03-{i + 1:02d}", "方向": "买入"} for i in range(7)],
         "execution_meta": {"count": 7},
         "order_columns": ["日期", "状态"],
-        "order_records": [
-            {"日期": f"2025-03-{i + 1:02d}", "状态": "已成"}
-            for i in range(7)
-        ],
+        "order_records": [{"日期": f"2025-03-{i + 1:02d}", "状态": "已成"} for i in range(7)],
         "order_meta": {"count": 7},
         "diagnostics": {"source": "test"},
         "fills_ledger": {"rows": [{"x": 1}]},
@@ -73,10 +63,7 @@ def test_daily_holdings_summary_keeps_dates_and_latest_preview_only() -> None:
             "2025-01-01": [{"code": "A"}],
             "2025-01-02": [{"code": str(index)} for index in range(25)],
         },
-        "summary_by_date": {
-            "2025-01-01": {"asset": 100},
-            "2025-01-02": {"asset": 101},
-        },
+        "summary_by_date": {"2025-01-01": {"asset": 100}, "2025-01-02": {"asset": 101}},
     }
 
     summary = summarize_daily_holdings_payload(payload, preview_limit=20)
@@ -101,11 +88,7 @@ def test_daily_holdings_summary_keeps_dates_and_latest_preview_only() -> None:
 def test_daily_holdings_summary_uses_latest_populated_date() -> None:
     payload = {
         "dates": ["2025-01-01", "2025-01-02", "2025-01-03"],
-        "holdings_by_date": {
-            "2025-01-01": [{"code": "A"}],
-            "2025-01-02": [{"code": "B"}],
-            "2025-01-03": [],
-        },
+        "holdings_by_date": {"2025-01-01": [{"code": "A"}], "2025-01-02": [{"code": "B"}], "2025-01-03": []},
         "summary_by_date": {
             "2025-01-01": {"holding_count": 1},
             "2025-01-02": {"holding_count": 1},
@@ -137,31 +120,15 @@ def test_trade_summary_exposes_latest_signals_without_relying_on_preview() -> No
     assert summary is not None
     assert summary["latest_signals"] == {
         "missing_code": False,
-        "buy": {
-            "date": "2025-01-03",
-            "items": [
-                {"code": "B", "name": "乙"},
-                {"code": "C", "name": "丙"},
-            ],
-        },
-        "sell": {
-            "date": "2025-01-04",
-            "items": [
-                {"code": "B", "name": "乙"},
-                {"code": "C", "name": "丙"},
-            ],
-        },
+        "buy": {"date": "2025-01-03", "items": [{"code": "B", "name": "乙"}, {"code": "C", "name": "丙"}]},
+        "sell": {"date": "2025-01-04", "items": [{"code": "B", "name": "乙"}, {"code": "C", "name": "丙"}]},
     }
 
 
 def test_trade_and_holdings_summary_have_explicit_routes(monkeypatch) -> None:
     full_trades = {"records": [{"id": 1}]}
     summary_trades = {"view": "summary", "summary": {"record_count": 1}}
-    full_holdings = {
-        "dates": [],
-        "holdings_by_date": {},
-        "summary_by_date": {},
-    }
+    full_holdings = {"dates": [], "holdings_by_date": {}, "summary_by_date": {}}
     summary_holdings = {"view": "summary", "dates": []}
     calls: list[tuple[str, str]] = []
 

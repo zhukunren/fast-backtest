@@ -1,4 +1,5 @@
 """Stable entry point for net-value merge and risk summaries."""
+
 from __future__ import annotations
 
 from typing import Dict, Literal
@@ -6,21 +7,20 @@ from typing import Dict, Literal
 import pandas as pd
 
 from core.exceptions import DataValidationError
+
 from ..evaluation.trade_segment_summary import build_trade_segments_from_processed_dfs, build_trade_segments_summary_df
 from ..risk_control import apply_risk_control
 from ..trade_calendar import normalize_trade_days_index
 from . import merge_processing as _processing
 from . import merge_risk_artifacts as _artifacts
-from .merge_helpers import (
-    align_to_trade_calendar as _align_to_trade_calendar,
-    build_cost_summary_df as _build_cost_summary_df,
-    build_risk_events_df as _build_risk_events_df,
-    build_risk_summary_df as _build_risk_summary_df,
-    build_single_merged_df as _build_single_merged_df,
-    merge_multiple_sources as _merge_multiple_sources,
-    slot_initial_capital as _slot_initial_capital,
-    validate_processed_dates as _validate_processed_dates,
-)
+from .merge_helpers import align_to_trade_calendar as _align_to_trade_calendar
+from .merge_helpers import build_cost_summary_df as _build_cost_summary_df
+from .merge_helpers import build_risk_events_df as _build_risk_events_df
+from .merge_helpers import build_risk_summary_df as _build_risk_summary_df
+from .merge_helpers import build_single_merged_df as _build_single_merged_df
+from .merge_helpers import merge_multiple_sources as _merge_multiple_sources
+from .merge_helpers import slot_initial_capital as _slot_initial_capital
+from .merge_helpers import validate_processed_dates as _validate_processed_dates
 from .positions import build_position_and_returns_cash_result, build_position_and_returns_close_result
 from .result import NetValueMergeResult
 
@@ -119,7 +119,9 @@ def merge_net_value_result_from_trading_dfs(
     )
     initial_slot_capital = _slot_initial_capital(cfg, spec=spec)
     if build_risk_accounting:
-        _artifacts.apply_slot_risk_accounting(processed, daily_accounting_by_slot=risk_daily_by_slot, initial_slot_capital=initial_slot_capital)
+        _artifacts.apply_slot_risk_accounting(
+            processed, daily_accounting_by_slot=risk_daily_by_slot, initial_slot_capital=initial_slot_capital
+        )
         _validate_processed_dates(processed, trade_days_idx=trade_days_idx)
     risk_summary_df = _build_risk_summary_df(processed) if risk_cfg.enabled else None
     risk_events_df = _build_risk_events_df(processed) if risk_cfg.enabled else None

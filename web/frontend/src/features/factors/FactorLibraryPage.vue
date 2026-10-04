@@ -18,17 +18,21 @@ const selection = useFactorSelection(items)
 let requestController: AbortController | null = null
 let pollTimer: number | null = null
 
-const families = computed(() => [...new Set(items.value.map(item => item.family))].sort())
-const statuses = computed(() => [...new Set(items.value.map(item => item.classification))].sort())
-const horizons = computed<number[]>(() => [
-  ...new Set(items.value
-    .map(item => item.objective_horizon)
-    .filter((value): value is number => typeof value === 'number' && Number.isInteger(value))),
-].sort((a, b) => a - b))
+const families = computed(() => [...new Set(items.value.map((item) => item.family))].sort())
+const statuses = computed(() => [...new Set(items.value.map((item) => item.classification))].sort())
+const horizons = computed<number[]>(() =>
+  [
+    ...new Set(
+      items.value
+        .map((item) => item.objective_horizon)
+        .filter((value): value is number => typeof value === 'number' && Number.isInteger(value)),
+    ),
+  ].sort((a, b) => a - b),
+)
 
 const filteredItems = computed(() => {
   const search = query.searchQuery.value.trim().toLocaleLowerCase()
-  const filtered = items.value.filter(item => {
+  const filtered = items.value.filter((item) => {
     if (search && !`${item.name} ${item.title} ${item.hypothesis}`.toLocaleLowerCase().includes(search)) return false
     if (query.family.value !== 'all' && item.family !== query.family.value) return false
     if (query.status.value !== 'all' && item.classification !== query.status.value) return false
@@ -53,13 +57,16 @@ const filteredItems = computed(() => {
 const factorOverview = computed(() => ({
   total: items.value.length,
   visible: filteredItems.value.length,
-  ready: items.value.filter(item => item.status === 'ready' || item.classification === 'Passed').length,
-  stale: items.value.filter(item => item.status === 'stale' || item.classification === 'Invalid').length,
+  ready: items.value.filter((item) => item.status === 'ready' || item.classification === 'Passed').length,
+  stale: items.value.filter((item) => item.status === 'stale' || item.classification === 'Invalid').length,
 }))
 
 const running = computed(() => task.value?.status === 'pending' || task.value?.status === 'running')
 const returnTo = computed(() => encodeURIComponent(`${window.location.pathname}${window.location.search}`))
-const compareHref = computed(() => `/factors/compare?names=${encodeURIComponent(selection.selectedNames.value.join(','))}&returnTo=${returnTo.value}`)
+const compareHref = computed(
+  () =>
+    `/factors/compare?names=${encodeURIComponent(selection.selectedNames.value.join(','))}&returnTo=${returnTo.value}`,
+)
 
 function metric(value: number | null, percent = false): string {
   if (value === null || !Number.isFinite(value)) return '--'
@@ -76,7 +83,8 @@ async function loadCatalog() {
     items.value = payload.items
     evaluationEnabled.value = payload.capabilities?.evaluation === true
   } catch (cause) {
-    if ((cause as Error).name !== 'AbortError') error.value = cause instanceof Error ? cause.message : '因子目录加载失败'
+    if ((cause as Error).name !== 'AbortError')
+      error.value = cause instanceof Error ? cause.message : '因子目录加载失败'
   } finally {
     loading.value = false
   }
@@ -126,10 +134,22 @@ onBeforeUnmount(() => {
         <p class="factor-page-summary">{{ items.length }} 个静态股票池研究结果</p>
       </div>
       <div class="factor-command-row">
-        <button type="button" class="factor-icon-button" title="刷新因子库" aria-label="刷新因子库" @click="loadCatalog">
+        <button
+          type="button"
+          class="factor-icon-button"
+          title="刷新因子库"
+          aria-label="刷新因子库"
+          @click="loadCatalog"
+        >
           <RefreshCw :size="17" />
         </button>
-        <button v-if="evaluationEnabled" type="button" class="factor-command" :disabled="running || !items.length" @click="evaluate(items.map(item => item.name))">
+        <button
+          v-if="evaluationEnabled"
+          type="button"
+          class="factor-command"
+          :disabled="running || !items.length"
+          @click="evaluate(items.map((item) => item.name))"
+        >
           <Play :size="16" fill="currentColor" />
           <span>{{ running ? '评价运行中' : '评价全部' }}</span>
         </button>
@@ -144,16 +164,36 @@ onBeforeUnmount(() => {
     <div v-if="taskError" class="factor-inline-error" role="alert">{{ taskError }}</div>
 
     <section class="factor-overview-strip" aria-label="因子目录概览">
-      <div><span>目录因子</span><strong>{{ loading ? '—' : factorOverview.total }}</strong><small>静态研究定义</small></div>
-      <div><span>当前可见</span><strong>{{ loading ? '—' : factorOverview.visible }}</strong><small>筛选后的结果</small></div>
-      <div><span>可用结果</span><strong class="is-positive">{{ loading ? '—' : factorOverview.ready }}</strong><small>可继续阅读证据</small></div>
-      <div><span>需要关注</span><strong :class="factorOverview.stale ? 'is-warning' : 'is-positive'">{{ loading ? '—' : factorOverview.stale }}</strong><small>{{ factorOverview.stale ? '状态已变化或过期' : '当前无异常' }}</small></div>
+      <div>
+        <span>目录因子</span><strong>{{ loading ? '—' : factorOverview.total }}</strong
+        ><small>静态研究定义</small>
+      </div>
+      <div>
+        <span>当前可见</span><strong>{{ loading ? '—' : factorOverview.visible }}</strong
+        ><small>筛选后的结果</small>
+      </div>
+      <div>
+        <span>可用结果</span><strong class="is-positive">{{ loading ? '—' : factorOverview.ready }}</strong
+        ><small>可继续阅读证据</small>
+      </div>
+      <div>
+        <span>需要关注</span
+        ><strong :class="factorOverview.stale ? 'is-warning' : 'is-positive'">{{
+          loading ? '—' : factorOverview.stale
+        }}</strong
+        ><small>{{ factorOverview.stale ? '状态已变化或过期' : '当前无异常' }}</small>
+      </div>
     </section>
 
     <section class="factor-filter-band" aria-label="因子筛选">
       <label class="factor-search">
         <Search :size="16" aria-hidden="true" />
-        <input v-model="query.searchQuery.value" type="search" placeholder="搜索名称、标题或假设" aria-label="搜索因子" />
+        <input
+          v-model="query.searchQuery.value"
+          type="search"
+          placeholder="搜索名称、标题或假设"
+          aria-label="搜索因子"
+        />
       </label>
       <select v-model="query.family.value" aria-label="因子家族">
         <option value="all">全部家族</option>
@@ -183,12 +223,22 @@ onBeforeUnmount(() => {
     </div>
     <div v-else-if="!filteredItems.length" class="factor-state">没有符合当前筛选条件的因子</div>
     <div v-else class="factor-table-wrap">
-      <div class="factor-table-meta"><span>显示 {{ filteredItems.length }} / {{ items.length }} 个因子</span><span>点击名称查看完整研究证据</span></div>
+      <div class="factor-table-meta">
+        <span>显示 {{ filteredItems.length }} / {{ items.length }} 个因子</span><span>点击名称查看完整研究证据</span>
+      </div>
       <table class="factor-table">
         <thead>
           <tr>
             <th class="factor-select-cell"><span class="sr-only">选择</span></th>
-            <th>因子</th><th>状态</th><th>周期</th><th>RankIC</th><th>RankIC IR</th><th>多空</th><th>覆盖率</th><th>窗口</th><th v-if="evaluationEnabled">操作</th>
+            <th>因子</th>
+            <th>状态</th>
+            <th>周期</th>
+            <th>RankIC</th>
+            <th>RankIC IR</th>
+            <th>多空</th>
+            <th>覆盖率</th>
+            <th>窗口</th>
+            <th v-if="evaluationEnabled">操作</th>
           </tr>
         </thead>
         <tbody>
@@ -197,7 +247,9 @@ onBeforeUnmount(() => {
               <input
                 type="checkbox"
                 :checked="selection.selectedNames.value.includes(item.name)"
-                :disabled="!selection.selectedNames.value.includes(item.name) && selection.selectedNames.value.length >= 4"
+                :disabled="
+                  !selection.selectedNames.value.includes(item.name) && selection.selectedNames.value.length >= 4
+                "
                 :aria-label="`选择 ${item.title}`"
                 @change="selection.toggle(item.name)"
               />
@@ -212,8 +264,12 @@ onBeforeUnmount(() => {
             <td class="factor-number">{{ metric(item.rank_ic_ir) }}</td>
             <td class="factor-number">{{ metric(item.mean_long_short, true) }}</td>
             <td class="factor-number">{{ metric(item.coverage, true) }}</td>
-            <td>{{ item.evaluation_window.start_date || '--' }}<br>{{ item.evaluation_window.end_date || '--' }}</td>
-            <td v-if="evaluationEnabled"><button type="button" class="factor-row-command" :disabled="running" @click="evaluate([item.name])"><Play :size="14" />评价</button></td>
+            <td>{{ item.evaluation_window.start_date || '--' }}<br />{{ item.evaluation_window.end_date || '--' }}</td>
+            <td v-if="evaluationEnabled">
+              <button type="button" class="factor-row-command" :disabled="running" @click="evaluate([item.name])">
+                <Play :size="14" />评价
+              </button>
+            </td>
           </tr>
         </tbody>
       </table>
@@ -222,10 +278,20 @@ onBeforeUnmount(() => {
     <div v-if="selection.selectedNames.value.length" class="factor-selection-bar">
       <span>已选 {{ selection.selectedNames.value.length }} / 4</span>
       <button type="button" class="factor-text-button" @click="selection.clear">清空</button>
-      <button v-if="evaluationEnabled" type="button" class="factor-command" :disabled="selection.selectedNames.value.length < 2" @click="evaluate(selection.selectedNames.value)">
+      <button
+        v-if="evaluationEnabled"
+        type="button"
+        class="factor-command"
+        :disabled="selection.selectedNames.value.length < 2"
+        @click="evaluate(selection.selectedNames.value)"
+      >
         <Play :size="15" />评价选中
       </button>
-      <a class="factor-command" :class="{ 'is-disabled': selection.selectedNames.value.length < 2 }" :href="compareHref">
+      <a
+        class="factor-command"
+        :class="{ 'is-disabled': selection.selectedNames.value.length < 2 }"
+        :href="compareHref"
+      >
         <GitCompareArrows :size="16" />对比
       </a>
     </div>

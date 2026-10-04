@@ -1,14 +1,13 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 import math
+from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from backtest.broker import BrokerConfig, SimpleBroker
-
 
 pytestmark = pytest.mark.unit
 
@@ -39,11 +38,7 @@ def _cost_config() -> SimpleNamespace:
 def _broker() -> SimpleBroker:
     return SimpleBroker(
         cfg=BrokerConfig(
-            initial_cash=10_000.0,
-            lot_size=10,
-            allow_partial_fill=True,
-            cash_buffer_pct=0.0,
-            max_positions=2,
+            initial_cash=10_000.0, lot_size=10, allow_partial_fill=True, cash_buffer_pct=0.0, max_positions=2
         ),
         cost_cfg=_cost_config(),
     )
@@ -59,29 +54,14 @@ def _snapshot(broker: SimpleBroker) -> _BrokerSnapshot:
 
 
 def _assert_equity_identity(broker: SimpleBroker, *, step: int) -> None:
-    quotes = {
-        code: float(position.last_price) + step * 0.01
-        for code, position in broker.positions.items()
-    }
-    position_market_value = math.fsum(
-        int(position.qty) * quotes[code]
-        for code, position in broker.positions.items()
-    )
+    quotes = {code: float(position.last_price) + step * 0.01 for code, position in broker.positions.items()}
+    position_market_value = math.fsum(int(position.qty) * quotes[code] for code, position in broker.positions.items())
     expected_equity = math.fsum([float(broker.cash), position_market_value])
 
-    assert broker.equity(quotes) == pytest.approx(
-        expected_equity,
-        rel=0.0,
-        abs=ACCOUNTING_ABS_TOL,
-    )
+    assert broker.equity(quotes) == pytest.approx(expected_equity, rel=0.0, abs=ACCOUNTING_ABS_TOL)
 
 
-def _assert_transition_invariants(
-    broker: SimpleBroker,
-    *,
-    before: _BrokerSnapshot,
-    step: int,
-) -> None:
+def _assert_transition_invariants(broker: SimpleBroker, *, before: _BrokerSnapshot, step: int) -> None:
     after = _snapshot(broker)
     new_orders = broker.orders[before.order_count :]
     new_fills = broker.fills[before.fill_count :]
@@ -119,9 +99,7 @@ def _assert_transition_invariants(
     assert after.positions == expected_positions
     assert all(qty >= 0 for qty in after.positions.values())
     assert after.cash == pytest.approx(
-        math.fsum([before.cash, *(fill.cash_delta for fill in new_fills)]),
-        rel=0.0,
-        abs=ACCOUNTING_ABS_TOL,
+        math.fsum([before.cash, *(fill.cash_delta for fill in new_fills)]), rel=0.0, abs=ACCOUNTING_ABS_TOL
     )
     _assert_equity_identity(broker, step=step)
 
@@ -129,42 +107,15 @@ def _assert_transition_invariants(
 def test_broker_state_transitions_preserve_accounting_invariants() -> None:
     broker = _broker()
     operations: list[tuple[str, dict[str, Any]]] = [
-        (
-            "buy",
-            {"trade_date": "2024-01-02", "stock_code": "AAA.SZ", "price": 10.03, "qty": 0},
-        ),
-        (
-            "sell",
-            {"trade_date": "2024-01-02", "stock_code": "MISSING.SZ", "price": 8.0},
-        ),
-        (
-            "buy",
-            {"trade_date": "2024-01-03", "stock_code": "AAA.SZ", "price": 10.03, "qty": 230},
-        ),
-        (
-            "buy",
-            {"trade_date": "2024-01-03", "stock_code": "BBB.SZ", "price": 20.07, "qty": 170},
-        ),
-        (
-            "buy",
-            {"trade_date": "2024-01-04", "stock_code": "CCC.SZ", "price": 15.01, "qty": 110},
-        ),
-        (
-            "sell",
-            {"trade_date": "2024-01-05", "stock_code": "AAA.SZ", "price": 11.11, "qty": 99_999},
-        ),
-        (
-            "buy",
-            {"trade_date": "2024-01-05", "stock_code": "CCC.SZ", "price": 15.01, "qty": 110},
-        ),
-        (
-            "sell",
-            {"trade_date": "2024-01-08", "stock_code": "CCC.SZ", "price": 15.5, "qty": -1},
-        ),
-        (
-            "close_all",
-            {"trade_date": "2024-01-09", "price_map": {"BBB.SZ": 19.75}},
-        ),
+        ("buy", {"trade_date": "2024-01-02", "stock_code": "AAA.SZ", "price": 10.03, "qty": 0}),
+        ("sell", {"trade_date": "2024-01-02", "stock_code": "MISSING.SZ", "price": 8.0}),
+        ("buy", {"trade_date": "2024-01-03", "stock_code": "AAA.SZ", "price": 10.03, "qty": 230}),
+        ("buy", {"trade_date": "2024-01-03", "stock_code": "BBB.SZ", "price": 20.07, "qty": 170}),
+        ("buy", {"trade_date": "2024-01-04", "stock_code": "CCC.SZ", "price": 15.01, "qty": 110}),
+        ("sell", {"trade_date": "2024-01-05", "stock_code": "AAA.SZ", "price": 11.11, "qty": 99_999}),
+        ("buy", {"trade_date": "2024-01-05", "stock_code": "CCC.SZ", "price": 15.01, "qty": 110}),
+        ("sell", {"trade_date": "2024-01-08", "stock_code": "CCC.SZ", "price": 15.5, "qty": -1}),
+        ("close_all", {"trade_date": "2024-01-09", "price_map": {"BBB.SZ": 19.75}}),
     ]
 
     for step, (method_name, kwargs) in enumerate(operations, start=1):
@@ -177,17 +128,9 @@ def test_broker_state_transitions_preserve_accounting_invariants() -> None:
 
 def test_close_all_without_a_held_quote_creates_no_order_or_fill() -> None:
     broker = _broker()
-    assert broker.buy(
-        trade_date="2024-01-02",
-        stock_code="AAA.SZ",
-        price=10.0,
-        qty=100,
-    ) is not None
+    assert broker.buy(trade_date="2024-01-02", stock_code="AAA.SZ", price=10.0, qty=100) is not None
     before = _snapshot(broker)
 
-    broker.close_all(
-        trade_date="2024-01-03",
-        price_map={"UNHELD.SZ": 20.0},
-    )
+    broker.close_all(trade_date="2024-01-03", price_map={"UNHELD.SZ": 20.0})
 
     _assert_transition_invariants(broker, before=before, step=1)

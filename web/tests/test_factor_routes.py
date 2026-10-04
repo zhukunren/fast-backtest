@@ -42,19 +42,13 @@ def test_candidate_factor_routes_keep_factor_payloads_separate(tmp_path: Path) -
 def test_factor_run_returns_typed_task_id_and_task_routes_are_scoped(tmp_path: Path) -> None:
     app, _coordinator = _app(tmp_path)
     client = app.test_client()
-    submitted = client.post(
-        "/api/factor-runs",
-        json={"target_names": ["factor_a"], "run_contract_hash": "a" * 64},
-    )
+    submitted = client.post("/api/factor-runs", json={"target_names": ["factor_a"], "run_contract_hash": "a" * 64})
     assert submitted.status_code == 202
     task = submitted.get_json()
     assert task["kind"] == "factor_evaluation"
     task_id = task["task_id"]
     assert client.get(f"/api/tasks/{task_id}").get_json()["task_id"] == task_id
-    busy = client.post(
-        "/api/factor-runs",
-        json={"target_names": ["factor_b"], "run_contract_hash": "b" * 64},
-    )
+    busy = client.post("/api/factor-runs", json={"target_names": ["factor_b"], "run_contract_hash": "b" * 64})
     assert busy.status_code == 409
     cancelled = client.post(f"/api/tasks/{task_id}/cancel", json={"reason": "test"})
     assert cancelled.status_code == 200

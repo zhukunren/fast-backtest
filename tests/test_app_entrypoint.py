@@ -12,7 +12,6 @@ if str(ROOT) not in sys.path:
 
 import app
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -27,10 +26,7 @@ def test_run_application_loads_default_deps_and_runs_session(monkeypatch) -> Non
         seen["cfg"] = cfg
         seen["raw_print"] = raw_print
         seen["print_summary"] = print_summary
-        return SimpleNamespace(
-            ctx=SimpleNamespace(meta={"extra": {"status": "completed"}}),
-            result=object(),
-        )
+        return SimpleNamespace(ctx=SimpleNamespace(meta={"extra": {"status": "completed"}}), result=object())
 
     def _fake_read_session_meta_status(meta):
         return str((meta or {}).get("extra", {}).get("status") or "")
@@ -62,8 +58,7 @@ def test_run_application_does_not_treat_error_metadata_with_result_as_success(mo
     def _fake_run_backtest_session(cfg, *, raw_print, print_summary):
         _ = cfg, raw_print, print_summary
         return SimpleNamespace(
-            ctx=SimpleNamespace(meta={"extra": {"status": "error", "reason": "execution error"}}),
-            result=object(),
+            ctx=SimpleNamespace(meta={"extra": {"status": "error", "reason": "execution error"}}), result=object()
         )
 
     monkeypatch.setattr(
@@ -92,10 +87,7 @@ def test_run_application_does_not_treat_error_metadata_with_result_as_success(mo
 def test_run_application_maps_failed_metadata_to_exit_codes(monkeypatch, reason: str, expected_rc: int) -> None:
     def _fake_run_backtest_session(cfg, *, raw_print, print_summary):
         _ = cfg, raw_print, print_summary
-        return SimpleNamespace(
-            ctx=SimpleNamespace(meta={"extra": {"status": "failed", "reason": reason}}),
-            result=None,
-        )
+        return SimpleNamespace(ctx=SimpleNamespace(meta={"extra": {"status": "failed", "reason": reason}}), result=None)
 
     monkeypatch.setattr(
         app,
@@ -119,12 +111,7 @@ def test_run_application_returns_execution_failure_code_when_session_raises(monk
     monkeypatch.setattr(
         app,
         "_load_run_application_deps",
-        lambda: (
-            lambda: "cfg-object",
-            _fake_run_backtest_session,
-            lambda meta: "",
-            lambda meta: "",
-        ),
+        lambda: (lambda: "cfg-object", _fake_run_backtest_session, lambda meta: "", lambda meta: ""),
     )
 
     assert app.run_application() == 4
@@ -140,12 +127,7 @@ def test_run_application_does_not_repeat_session_error(monkeypatch, capsys) -> N
     monkeypatch.setattr(
         app,
         "_load_run_application_deps",
-        lambda: (
-            lambda: "cfg-object",
-            _fake_run_backtest_session,
-            lambda meta: "",
-            lambda meta: "",
-        ),
+        lambda: (lambda: "cfg-object", _fake_run_backtest_session, lambda meta: "", lambda meta: ""),
     )
 
     assert app.run_application() == 4

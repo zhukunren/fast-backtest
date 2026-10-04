@@ -4,6 +4,7 @@ import io
 import sys
 from contextlib import contextmanager, redirect_stdout
 from pathlib import Path
+
 from tests_support import temporary_env
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -62,7 +63,4 @@ def test_run_logger_facade_routes_events_and_spans() -> None:
     with facade.span("load_data", stock_code="AAA.SZ"):
         pass
 
-    assert calls == [
-        ("run_start", {"status": "starting"}),
-        ("span", ("load_data", {"stock_code": "AAA.SZ"})),
-    ]
+    assert calls == [("run_start", {"status": "starting"}), ("span", ("load_data", {"stock_code": "AAA.SZ"}))]

@@ -1,4 +1,5 @@
 """Pure analysis helpers for the Web strategy library."""
+
 from __future__ import annotations
 
 import math
@@ -22,6 +23,7 @@ def _normalize_yyyymmdd_text(value: Any) -> str:
     except ValueError:
         return text.replace("-", "")
 
+
 def _coerce_finite_float(value: Any) -> float | None:
     try:
         num = float(value)
@@ -29,11 +31,13 @@ def _coerce_finite_float(value: Any) -> float | None:
         return None
     return num if math.isfinite(num) else None
 
+
 def _display_yyyymmdd(date_key: str) -> str:
     text = _normalize_yyyymmdd_text(date_key)
     if len(text) >= 8:
         return f"{text[:4]}-{text[4:6]}-{text[6:8]}"
     return str(date_key or "")
+
 
 def _extract_net_value_points(nv_data: dict[str, Any]) -> list[dict[str, Any]]:
     dates = nv_data.get("dates")
@@ -47,12 +51,9 @@ def _extract_net_value_points(nv_data: dict[str, Any]) -> list[dict[str, Any]]:
         value = _coerce_finite_float(raw_value)
         if not date_key or value is None or value <= 0:
             continue
-        by_date[date_key] = {
-            "date_key": date_key,
-            "date": _display_yyyymmdd(date_key),
-            "net_value": value,
-        }
+        by_date[date_key] = {"date_key": date_key, "date": _display_yyyymmdd(date_key), "net_value": value}
     return [by_date[key] for key in sorted(by_date, key=str.casefold)]
+
 
 def _curve_max_drawdown(values: list[float]) -> float:
     if not values:
@@ -66,11 +67,8 @@ def _curve_max_drawdown(values: list[float]) -> float:
             max_drawdown = max(max_drawdown, 1.0 - value / peak)
     return max_drawdown
 
-def _drawdown_series_from_values(
-    values: list[float],
-    *,
-    initial_value: float | None = None,
-) -> list[float]:
+
+def _drawdown_series_from_values(values: list[float], *, initial_value: float | None = None) -> list[float]:
     if not values:
         return []
     drawdowns: list[float] = []
@@ -84,11 +82,8 @@ def _drawdown_series_from_values(
             drawdowns.append(0.0)
     return drawdowns
 
-def _daily_returns_from_points(
-    points: list[dict[str, Any]],
-    *,
-    initial_value: float | None = None,
-) -> list[float]:
+
+def _daily_returns_from_points(points: list[dict[str, Any]], *, initial_value: float | None = None) -> list[float]:
     returns: list[float] = []
     if points and initial_value is not None and initial_value > 0:
         first = _coerce_finite_float(points[0].get("net_value"))
@@ -102,6 +97,7 @@ def _daily_returns_from_points(
         returns.append(cur / prev - 1.0)
     return returns
 
+
 def _period_key(date_key: str, period: str) -> str:
     year = date_key[:4]
     month = int(date_key[4:6] or "1")
@@ -112,12 +108,8 @@ def _period_key(date_key: str, period: str) -> str:
         return f"{year}Q{quarter}"
     return f"{year}-{month:02d}"
 
-def _build_period_stats(
-    points: list[dict[str, Any]],
-    *,
-    period: str,
-    limit: int | None = None,
-) -> list[dict[str, Any]]:
+
+def _build_period_stats(points: list[dict[str, Any]], *, period: str, limit: int | None = None) -> list[dict[str, Any]]:
     buckets: dict[str, list[dict[str, Any]]] = {}
     for point in points:
         date_key = str(point.get("date_key") or "")
@@ -131,11 +123,7 @@ def _build_period_stats(
         rows = buckets[key]
         if not rows:
             continue
-        values = [
-            value
-            for value in (_coerce_finite_float(row.get("net_value")) for row in rows)
-            if value is not None
-        ]
+        values = [value for value in (_coerce_finite_float(row.get("net_value")) for row in rows) if value is not None]
         if not values:
             continue
         start_value = previous_value
@@ -149,21 +137,24 @@ def _build_period_stats(
             prior_value = value
         positive_days = sum(1 for value in daily_returns if value > 0)
         negative_days = sum(1 for value in daily_returns if value < 0)
-        stats.append({
-            "period": key,
-            "start_date": rows[0]["date"],
-            "end_date": rows[-1]["date"],
-            "day_count": len(rows),
-            "return": round(period_return, 6),
-            "max_drawdown": round(_curve_max_drawdown([start_value, *values]), 6),
-            "positive_days": positive_days,
-            "negative_days": negative_days,
-        })
+        stats.append(
+            {
+                "period": key,
+                "start_date": rows[0]["date"],
+                "end_date": rows[-1]["date"],
+                "day_count": len(rows),
+                "return": round(period_return, 6),
+                "max_drawdown": round(_curve_max_drawdown([start_value, *values]), 6),
+                "positive_days": positive_days,
+                "negative_days": negative_days,
+            }
+        )
         previous_value = end_value
 
     if limit is not None and limit > 0:
         return stats[-limit:]
     return stats
+
 
 def _extract_trade_pnl_values(trades_data: dict[str, Any] | None) -> list[float]:
     if not isinstance(trades_data, dict):
@@ -185,6 +176,7 @@ def _extract_trade_pnl_values(trades_data: dict[str, Any] | None) -> list[float]
                 break
     return values
 
+
 def _median(values: list[float]) -> float | None:
     if not values:
         return None
@@ -193,6 +185,7 @@ def _median(values: list[float]) -> float | None:
     if len(ordered) % 2:
         return ordered[mid]
     return (ordered[mid - 1] + ordered[mid]) / 2.0
+
 
 def _build_trade_profile(trades_data: dict[str, Any] | None) -> dict[str, Any]:
     records = trades_data.get("records") if isinstance(trades_data, dict) else []
@@ -221,6 +214,7 @@ def _build_trade_profile(trades_data: dict[str, Any] | None) -> dict[str, Any]:
         "profit_concentration": round(profit_concentration, 6) if profit_concentration is not None else None,
     }
 
+
 def _trade_date_key(record: dict[str, Any], keys: tuple[str, ...]) -> str:
     for key in keys:
         if key not in record:
@@ -229,6 +223,7 @@ def _trade_date_key(record: dict[str, Any], keys: tuple[str, ...]) -> str:
         if date_key:
             return date_key
     return ""
+
 
 def _trade_holding_days(record: dict[str, Any]) -> int | None:
     explicit = _record_number(record, ("holding_days", "hold_days", "持仓天数", "持仓日"))
@@ -246,6 +241,7 @@ def _trade_holding_days(record: dict[str, Any]) -> int | None:
         return None
     return max(0, (end - start).days)
 
+
 def _extract_trade_holding_days(trades_data: dict[str, Any] | None) -> list[int]:
     if not isinstance(trades_data, dict):
         return []
@@ -262,16 +258,14 @@ def _extract_trade_holding_days(trades_data: dict[str, Any] | None) -> list[int]
             values.append(days)
     return values
 
+
 def _analysis_warning(code: str, label: str) -> dict[str, str]:
     return {"code": code, "label": label}
 
+
 def _analysis_diagnostic(code: str, label: str, severity: str, detail: str) -> dict[str, str]:
-    return {
-        "code": code,
-        "label": label,
-        "severity": severity,
-        "detail": detail,
-    }
+    return {"code": code, "label": label, "severity": severity, "detail": detail}
+
 
 def _score_grade(score: float) -> str:
     if score >= 80:
@@ -282,12 +276,15 @@ def _score_grade(score: float) -> str:
         return "C"
     return "D"
 
+
 def _clamp_score(value: float) -> float:
     return max(0.0, min(100.0, value))
+
 
 def _round_optional(value: Any, digits: int = 6) -> float | None:
     num = _coerce_finite_float(value)
     return round(num, digits) if num is not None else None
+
 
 def _stddev(values: list[float]) -> float:
     if len(values) < 2:
@@ -296,17 +293,15 @@ def _stddev(values: list[float]) -> float:
     variance = sum((value - mean) ** 2 for value in values) / len(values)
     return math.sqrt(variance) if variance > 0 else 0.0
 
+
 def _compound_return(returns: list[float]) -> float:
     value = 1.0
     for item in returns:
         value *= 1.0 + item
     return value - 1.0
 
-def _stats_from_returns(
-    returns: list[float],
-    *,
-    benchmark_returns: list[float] | None = None,
-) -> dict[str, Any]:
+
+def _stats_from_returns(returns: list[float], *, benchmark_returns: list[float] | None = None) -> dict[str, Any]:
     clean_returns = [value for value in returns if math.isfinite(value)]
     if not clean_returns:
         return {
@@ -343,26 +338,19 @@ def _stats_from_returns(
         "volatility": round(volatility, 6),
     }
 
-def _market_state_bucket(
-    observations: list[dict[str, Any]],
-    *,
-    key: str,
-    value: str,
-    label: str,
-) -> dict[str, Any]:
+
+def _market_state_bucket(observations: list[dict[str, Any]], *, key: str, value: str, label: str) -> dict[str, Any]:
     rows = [item for item in observations if item.get(key) == value]
     stats = _stats_from_returns(
         [float(item["strategy_return"]) for item in rows],
         benchmark_returns=[float(item["benchmark_return"]) for item in rows],
     )
-    return {
-        "state": value,
-        "label": label,
-        **stats,
-    }
+    return {"state": value, "label": label, **stats}
+
 
 def _compute_market_state_from_nv_data(nv_data: dict[str, Any], *, name: str) -> dict[str, Any] | None:
     return compute_market_state_from_net_value_payload(nv_data, name=name)
+
 
 def _build_strategy_score(
     *,
@@ -395,9 +383,7 @@ def _build_strategy_score(
         if concentration is not None and concentration > 0.7:
             trade_quality -= min(25.0, (concentration - 0.7) * 80.0)
     sample_quality = _clamp_score(
-        min(1.0, date_count / 250.0) * 55.0
-        + min(1.0, trade_count / 50.0) * 25.0
-        + min(1.0, holding_coverage) * 20.0
+        min(1.0, date_count / 250.0) * 55.0 + min(1.0, trade_count / 50.0) * 25.0 + min(1.0, holding_coverage) * 20.0
     )
 
     regime_robustness = 50.0
@@ -406,8 +392,7 @@ def _build_strategy_score(
         states = market_state.get("states")
         if isinstance(states, dict) and isinstance(states.get("trend"), list):
             trend_states = [
-                item for item in states["trend"]
-                if isinstance(item, dict) and (item.get("day_count") or 0) > 0
+                item for item in states["trend"] if isinstance(item, dict) and (item.get("day_count") or 0) > 0
             ]
     if trend_states:
         positive_state_ratio = sum(1 for item in trend_states if (item.get("return") or 0) > 0) / len(trend_states)
@@ -436,12 +421,8 @@ def _build_strategy_score(
     }
     score = round(sum(components[key] * weights[key] for key in weights), 1)
     score = max(0.0, min(100.0, score))
-    return {
-        "value": score,
-        "grade": _score_grade(score),
-        "components": components,
-        "weights": weights,
-    }
+    return {"value": score, "grade": _score_grade(score), "components": components, "weights": weights}
+
 
 def _record_text(record: dict[str, Any], keys: tuple[str, ...]) -> str:
     for key in keys:
@@ -450,6 +431,7 @@ def _record_text(record: dict[str, Any], keys: tuple[str, ...]) -> str:
         if text:
             return text
     return ""
+
 
 def _record_number(record: dict[str, Any], keys: tuple[str, ...]) -> float | None:
     for key in keys:
@@ -460,22 +442,15 @@ def _record_number(record: dict[str, Any], keys: tuple[str, ...]) -> float | Non
             return value
     return None
 
+
 def _record_date_key(record: dict[str, Any]) -> str:
-    for key in (
-        "trade_date",
-        "date",
-        "日期",
-        "成交日期",
-        "卖出日",
-        "卖出日期",
-        "买入日",
-        "买入日期",
-    ):
+    for key in ("trade_date", "date", "日期", "成交日期", "卖出日", "卖出日期", "买入日", "买入日期"):
         value = record.get(key)
         date_key = _normalize_yyyymmdd_text(value)
         if date_key:
             return date_key
     return ""
+
 
 def _correlation(left: list[float], right: list[float]) -> float | None:
     pairs = [(a, b) for a, b in zip(left, right) if math.isfinite(a) and math.isfinite(b)]

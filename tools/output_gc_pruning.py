@@ -1,4 +1,5 @@
 """Discover and prune stale temporary workspaces and partial cache files."""
+
 from __future__ import annotations
 
 import os
@@ -21,15 +22,8 @@ from tools.output_gc_safety import (
     path_size,
 )
 
-
 _WEB_TEMP_RE = re.compile(r"tmp[a-z0-9_]{8}\Z", re.IGNORECASE)
-_REPOSITORY_CACHE_NAMES = {
-    "__pycache__",
-    ".codex_tmp",
-    ".mypy_cache",
-    ".pytest_cache",
-    ".ruff_cache",
-}
+_REPOSITORY_CACHE_NAMES = {"__pycache__", ".codex_tmp", ".mypy_cache", ".pytest_cache", ".ruff_cache"}
 _REPOSITORY_SOURCE_ROOTS = (
     "app",
     "backtest",
@@ -136,10 +130,7 @@ def _repository_source_cache_entries(root: Path) -> list[Path]:
         if not source_root.is_dir() or is_link(source_root):
             continue
         for current, directories, _files in os.walk(
-            source_root,
-            topdown=True,
-            followlinks=False,
-            onerror=lambda _error: None,
+            source_root, topdown=True, followlinks=False, onerror=lambda _error: None
         ):
             current_path = Path(current)
             kept: list[str] = []
@@ -196,10 +187,7 @@ def _append_repository_candidate(
 
 
 def _repository_temp_candidates(
-    repository_root: Path,
-    *,
-    older_than_seconds: float,
-    now: float,
+    repository_root: Path, *, older_than_seconds: float, now: float
 ) -> list[dict[str, Any]]:
     root = Path(repository_root).resolve()
     if root == Path(root.anchor) or not root.name:
@@ -207,24 +195,10 @@ def _repository_temp_candidates(
     items: list[dict[str, Any]] = []
     seen: set[Path] = set()
     for path, kind in _repository_shallow_entries(root):
-        _append_repository_candidate(
-            items,
-            seen,
-            path,
-            kind,
-            root=root,
-            older_than_seconds=older_than_seconds,
-            now=now,
-        )
+        _append_repository_candidate(items, seen, path, kind, root=root, older_than_seconds=older_than_seconds, now=now)
     for path in _repository_source_cache_entries(root):
         _append_repository_candidate(
-            items,
-            seen,
-            path,
-            "repository_cache",
-            root=root,
-            older_than_seconds=older_than_seconds,
-            now=now,
+            items, seen, path, "repository_cache", root=root, older_than_seconds=older_than_seconds, now=now
         )
     return items
 
@@ -325,11 +299,7 @@ def _remove_workspace_temporary(path: Path) -> None:
 
 
 def _remove_candidate(
-    item: dict[str, Any],
-    *,
-    older_than_seconds: float,
-    now: float,
-    repository_root: Path,
+    item: dict[str, Any], *, older_than_seconds: float, now: float, repository_root: Path
 ) -> dict[str, Any]:
     path = Path(str(item["path"])).resolve()
     _validate_live_candidate(path, older_than_seconds=older_than_seconds, now=now)
@@ -344,12 +314,7 @@ def _remove_candidate(
 
 
 def _apply_candidates(
-    items: list[dict[str, Any]],
-    *,
-    apply: bool,
-    older_than_seconds: float,
-    now: float,
-    repository_root: Path,
+    items: list[dict[str, Any]], *, apply: bool, older_than_seconds: float, now: float, repository_root: Path
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     removed: list[dict[str, Any]] = []
     protected: list[dict[str, Any]] = [item for item in items if item["status"] != "candidate"]
@@ -360,21 +325,10 @@ def _apply_candidates(
             continue
         try:
             removed.append(
-                _remove_candidate(
-                    item,
-                    older_than_seconds=older_than_seconds,
-                    now=now,
-                    repository_root=repository_root,
-                )
+                _remove_candidate(item, older_than_seconds=older_than_seconds, now=now, repository_root=repository_root)
             )
         except (OSError, ValueError) as exc:
-            protected.append(
-                {
-                    **item,
-                    "status": "protected",
-                    "reasons": [f"apply:{type(exc).__name__}:{exc}"],
-                }
-            )
+            protected.append({**item, "status": "protected", "reasons": [f"apply:{type(exc).__name__}:{exc}"]})
     return removed, protected
 
 
@@ -391,20 +345,10 @@ def prune_temporary_storage(
     repository_root = Path(repository_root).resolve()
     items = _temp_candidates(older_than_seconds=older_than_seconds, now=now_epoch)
     items.extend(_stale_cache_partials(older_than_seconds=older_than_seconds, now=now_epoch))
-    items.extend(
-        _repository_temp_candidates(
-            repository_root,
-            older_than_seconds=older_than_seconds,
-            now=now_epoch,
-        )
-    )
+    items.extend(_repository_temp_candidates(repository_root, older_than_seconds=older_than_seconds, now=now_epoch))
     items.sort(key=lambda item: str(item["path"]).casefold())
     removed, protected = _apply_candidates(
-        items,
-        apply=apply,
-        older_than_seconds=older_than_seconds,
-        now=now_epoch,
-        repository_root=repository_root,
+        items, apply=apply, older_than_seconds=older_than_seconds, now=now_epoch, repository_root=repository_root
     )
     return {
         "schema_version": 1,

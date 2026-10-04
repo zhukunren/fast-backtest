@@ -1,4 +1,5 @@
 """Helpers for building schema-v2 Web cache fixtures in tests."""
+
 from __future__ import annotations
 
 import json
@@ -10,10 +11,7 @@ from core.artifact_schema import ARTIFACT_SCHEMA_VERSION, artifact_schema_fields
 from web.cache_generation import WEB_CACHE_ARTIFACT_SPECS, publish_web_cache_generation
 from web.library_cache_identity import _build_cache_config_signature
 from web.library_evaluation_identity import _attach_evaluation_identity
-from web.library_metadata import (
-    _parse_strategy_config,
-    _resolve_library_strategy_file,
-)
+from web.library_metadata import _parse_strategy_config, _resolve_library_strategy_file
 
 
 def _normalized_payload(filename: str, payload: Any, generation_id: str) -> dict[str, Any]:
@@ -24,10 +22,7 @@ def _normalized_payload(filename: str, payload: Any, generation_id: str) -> dict
         payload = {"records": payload}
     if not isinstance(payload, dict):
         raise TypeError(f"fixture payload must be an object: {filename}")
-    normalized = {
-        **payload,
-        **artifact_schema_fields(spec.artifact_type, ARTIFACT_SCHEMA_VERSION),
-    }
+    normalized = {**payload, **artifact_schema_fields(spec.artifact_type, ARTIFACT_SCHEMA_VERSION)}
     if filename == "meta.json":
         normalized.setdefault("run_id", generation_id)
         extra = normalized.get("extra")
@@ -59,14 +54,8 @@ def publish_web_cache_fixture(
             if filename == "meta.json" and with_cache_config:
                 config_path = strategy_dir / "config.ini"
                 strat_cfg = _parse_strategy_config(config_path) if config_path.is_file() else {}
-                normalized.setdefault(
-                    "strategy_module",
-                    str(strat_cfg.get("strategy.module") or "").strip(),
-                )
-                source_path = _resolve_library_strategy_file(
-                    strategy_dir,
-                    strat_cfg.get("strategy.module", ""),
-                )
+                normalized.setdefault("strategy_module", str(strat_cfg.get("strategy.module") or "").strip())
+                source_path = _resolve_library_strategy_file(strategy_dir, strat_cfg.get("strategy.module", ""))
                 normalized["cache_config"] = _build_cache_config_signature(
                     strat_cfg,
                     effective_window={
@@ -76,22 +65,14 @@ def publish_web_cache_fixture(
                     strategy_dir=strategy_dir,
                     source_path=source_path,
                 )
-            (materialized / filename).write_text(
-                json.dumps(normalized, ensure_ascii=False),
-                encoding="utf-8",
-            )
+            (materialized / filename).write_text(json.dumps(normalized, ensure_ascii=False), encoding="utf-8")
         if not (materialized / "meta.json").is_file():
             meta = _normalized_payload("meta.json", {}, generation_id)
             if with_cache_config:
                 config_path = strategy_dir / "config.ini"
                 strat_cfg = _parse_strategy_config(config_path) if config_path.is_file() else {}
-                meta["strategy_module"] = str(
-                    strat_cfg.get("strategy.module") or ""
-                ).strip()
-                source_path = _resolve_library_strategy_file(
-                    strategy_dir,
-                    strat_cfg.get("strategy.module", ""),
-                )
+                meta["strategy_module"] = str(strat_cfg.get("strategy.module") or "").strip()
+                source_path = _resolve_library_strategy_file(strategy_dir, strat_cfg.get("strategy.module", ""))
                 meta["cache_config"] = _build_cache_config_signature(
                     strat_cfg,
                     effective_window={
@@ -101,10 +82,7 @@ def publish_web_cache_fixture(
                     strategy_dir=strategy_dir,
                     source_path=source_path,
                 )
-            (materialized / "meta.json").write_text(
-                json.dumps(meta, ensure_ascii=False),
-                encoding="utf-8",
-            )
+            (materialized / "meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
         if not (materialized / "net_value.json").is_file():
             meta_path = materialized / "meta.json"
             meta = json.loads(meta_path.read_text(encoding="utf-8"))

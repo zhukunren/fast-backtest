@@ -1,4 +1,5 @@
 """Slot-risk ledgers and cost summaries attached during net-value merge."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -8,6 +9,7 @@ from core.constants import COL_TRADE_DATE
 from core.exceptions import DataValidationError
 from core.invariants import ensure_trade_date_normalized
 from core.logging import log_info
+
 from .merge_helpers import slot_initial_capital, strategy_fills_without_costs
 from .result import PositionAccountingResult
 
@@ -38,15 +40,25 @@ def build_slot_broker_artifacts(
     from ..slot_broker_risk_fills import build_slot_broker_risk_fill_result
     from .cash_quotes import build_cash_quote_resolver
 
-    slot_orders = {name: result.orders_df for name, result in accounting_results.items() if isinstance(result.orders_df, pd.DataFrame)}
-    slot_fills = {name: result.fills_df for name, result in accounting_results.items() if isinstance(result.fills_df, pd.DataFrame)}
+    slot_orders = {
+        name: result.orders_df
+        for name, result in accounting_results.items()
+        if isinstance(result.orders_df, pd.DataFrame)
+    }
+    slot_fills = {
+        name: result.fills_df
+        for name, result in accounting_results.items()
+        if isinstance(result.fills_df, pd.DataFrame)
+    }
     if collect_ledger_artifacts:
         orders_df, fills_df = build_slot_broker_orders_and_fills(slot_orders=slot_orders, slot_fills=slot_fills)
     else:
         orders_df, fills_df = None, None
     strategy_fills_for_risk = slot_fills
     if isinstance(fills_df, pd.DataFrame) and not fills_df.empty and "slot_id" in fills_df.columns:
-        strategy_fills_for_risk = {str(slot_id): frame.reset_index(drop=True) for slot_id, frame in fills_df.groupby("slot_id", sort=False)}
+        strategy_fills_for_risk = {
+            str(slot_id): frame.reset_index(drop=True) for slot_id, frame in fills_df.groupby("slot_id", sort=False)
+        }
     starting_order_index = len(fills_df) + 1 if isinstance(fills_df, pd.DataFrame) else 1
     quote_resolver = build_cash_quote_resolver(quote_store)
     common = {
@@ -75,7 +87,16 @@ def build_slot_broker_artifacts(
         )
         no_cost_daily = no_cost_result.daily_accounting_by_slot
     if not collect_ledger_artifacts:
-        return None, None, None, None, None, risk_result.risk_events_df, risk_result.daily_accounting_by_slot, no_cost_daily
+        return (
+            None,
+            None,
+            None,
+            None,
+            None,
+            risk_result.risk_events_df,
+            risk_result.daily_accounting_by_slot,
+            no_cost_daily,
+        )
     if not isinstance(fills_df, pd.DataFrame):
         fills_df = pd.DataFrame()
     if not isinstance(orders_df, pd.DataFrame):
@@ -101,29 +122,68 @@ def apply_slot_risk_accounting(
     daily_accounting_by_slot: dict[str, pd.DataFrame],
     initial_slot_capital: float,
 ) -> None:
-    risk_columns = ("risk_fill_count", "risk_buy_count", "risk_sell_count", "risk_commission", "risk_stamp_tax", "risk_slippage_cost", "risk_fee_cost", "risk_total_cost")
+    risk_columns = (
+        "risk_fill_count",
+        "risk_buy_count",
+        "risk_sell_count",
+        "risk_commission",
+        "risk_stamp_tax",
+        "risk_slippage_cost",
+        "risk_fee_cost",
+        "risk_total_cost",
+    )
     for slot_id, source in sorted(processed.items(), key=lambda item: str(item[0]).casefold()):
         accounting = daily_accounting_by_slot.get(slot_id)
         if not isinstance(accounting, pd.DataFrame) or accounting.empty:
             raise DataValidationError(f"{slot_id}: slot 风控影子账本缺失。")
-        out = ensure_trade_date_normalized(source.copy(), col=COL_TRADE_DATE).sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
-        accounting = ensure_trade_date_normalized(accounting.copy(), col=COL_TRADE_DATE).sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
+        out = (
+            ensure_trade_date_normalized(source.copy(), col=COL_TRADE_DATE)
+            .sort_values(COL_TRADE_DATE, kind="mergesort")
+            .reset_index(drop=True)
+        )
+        accounting = (
+            ensure_trade_date_normalized(accounting.copy(), col=COL_TRADE_DATE)
+            .sort_values(COL_TRADE_DATE, kind="mergesort")
+            .reset_index(drop=True)
+        )
         if len(out) != len(accounting) or not out[COL_TRADE_DATE].equals(accounting[COL_TRADE_DATE]):
             raise DataValidationError(f"{slot_id}: slot 风控影子账本日期与 processed frame 不一致。")
-        for raw_name, source_name in {"cash_raw": "cash", "shares_raw": "shares", "position_value_abs_raw": "position_value_abs", "equity_raw": "equity"}.items():
+        for raw_name, source_name in {
+            "cash_raw": "cash",
+            "shares_raw": "shares",
+            "position_value_abs_raw": "position_value_abs",
+            "equity_raw": "equity",
+        }.items():
             if raw_name not in out.columns and source_name in out.columns:
                 out[raw_name] = out[source_name]
         out["net_value_risk_model"] = pd.to_numeric(out["net_value"], errors="raise")
-        model_daily_return = pd.to_numeric(out["daily_return"], errors="coerce").fillna(0.0) if "daily_return" in out.columns else out["net_value_risk_model"].pct_change().fillna(out["net_value_risk_model"] - 1.0)
+        model_daily_return = (
+            pd.to_numeric(out["daily_return"], errors="coerce").fillna(0.0)
+            if "daily_return" in out.columns
+            else out["net_value_risk_model"].pct_change().fillna(out["net_value_risk_model"] - 1.0)
+        )
         out["daily_return_risk_model"] = model_daily_return
         out["equity_risk_model"] = out["net_value_risk_model"] * float(initial_slot_capital)
-        for column in ("cash", "shares", "position_value_abs", "equity", "net_value", "daily_return", "utilization_rate"):
+        for column in (
+            "cash",
+            "shares",
+            "position_value_abs",
+            "equity",
+            "net_value",
+            "daily_return",
+            "utilization_rate",
+        ):
             out[column] = pd.to_numeric(accounting[column], errors="raise").to_numpy(copy=False)
         for column in risk_columns + ("strategy_buy_count", "strategy_sell_count"):
             out[column] = pd.to_numeric(accounting[column], errors="raise").to_numpy(copy=False)
         out["buy_count"] = out["strategy_buy_count"] + out["risk_buy_count"]
         out["sell_count"] = out["strategy_sell_count"] + out["risk_sell_count"]
-        for column, strategy_column, risk_column in (("commission", "strategy_commission", "risk_commission"), ("stamp_tax", "strategy_stamp_tax", "risk_stamp_tax"), ("slippage_cost", "strategy_slippage_cost", "risk_slippage_cost"), ("total_cost", "strategy_fee_cost", "risk_fee_cost")):
+        for column, strategy_column, risk_column in (
+            ("commission", "strategy_commission", "risk_commission"),
+            ("stamp_tax", "strategy_stamp_tax", "risk_stamp_tax"),
+            ("slippage_cost", "strategy_slippage_cost", "risk_slippage_cost"),
+            ("total_cost", "strategy_fee_cost", "risk_fee_cost"),
+        ):
             base = pd.to_numeric(accounting[strategy_column], errors="raise")
             out[strategy_column] = base
             out[column] = base + pd.to_numeric(out[risk_column], errors="raise")
@@ -158,14 +218,28 @@ def augment_cost_summary_with_risk(
         if not isinstance(no_cost_daily, pd.DataFrame) or no_cost_daily.empty:
             raise DataValidationError(f"{slot_id}: slot 无风险调仓成本对照账本缺失。")
         row = rows_by_slot.get(slot_id, {"portfolio": slot_id})
-        for legacy_column in ("buy_cnt", "sell_cnt", "net_value_pre_cost", "net_value_post_cost", "cost_drag_pct", "cost_rate_sum"):
+        for legacy_column in (
+            "buy_cnt",
+            "sell_cnt",
+            "net_value_pre_cost",
+            "net_value_post_cost",
+            "cost_drag_pct",
+            "cost_rate_sum",
+        ):
             row[f"raw_strategy_{legacy_column}"] = row.get(legacy_column, np.nan)
         risk_pre = float(pd.to_numeric(no_cost_daily["net_value"], errors="raise").iloc[-1])
         risk_post = float(pd.to_numeric(frame["net_value"], errors="raise").iloc[-1])
         risk_total = float(pd.to_numeric(frame["risk_total_cost"], errors="coerce").fillna(0.0).sum())
         slippage_cost = float(pd.to_numeric(frame["slippage_cost"], errors="coerce").fillna(0.0).sum())
         fee_cost = float(pd.to_numeric(frame["total_cost"], errors="coerce").fillna(0.0).sum())
-        for column in ("commission", "stamp_tax", "slippage_cost", "strategy_slippage_cost", "strategy_fee_cost", "strategy_total_cost"):
+        for column in (
+            "commission",
+            "stamp_tax",
+            "slippage_cost",
+            "strategy_slippage_cost",
+            "strategy_fee_cost",
+            "strategy_total_cost",
+        ):
             row[column] = float(pd.to_numeric(frame[column], errors="coerce").fillna(0.0).sum())
         row["buy_cnt"] = int(pd.to_numeric(frame["buy_count"], errors="coerce").fillna(0).sum())
         row["sell_cnt"] = int(pd.to_numeric(frame["sell_count"], errors="coerce").fillna(0).sum())
@@ -187,7 +261,39 @@ def augment_cost_summary_with_risk(
     if not rows_by_slot:
         return cost_df
     out = pd.DataFrame([rows_by_slot[key] for key in sorted(rows_by_slot, key=str.casefold)])
-    preferred = ["portfolio", "raw_strategy_buy_cnt", "raw_strategy_sell_cnt", "buy_cnt", "sell_cnt", "risk_buy_cnt", "risk_sell_cnt", "net_value_pre_cost", "raw_strategy_net_value_pre_cost", "raw_strategy_net_value_post_cost", "risk_net_value_pre_cost", "net_value_post_cost", "cost_drag_pct", "raw_strategy_cost_drag_pct", "risk_cost_drag_pct", "cost_rate_sum", "raw_strategy_cost_rate_sum", "risk_cost_rate_sum", "commission", "stamp_tax", "slippage_cost", "fee_cost", "total_cost", "strategy_fee_cost", "strategy_slippage_cost", "strategy_total_cost", "risk_commission", "risk_stamp_tax", "risk_slippage_cost", "risk_fee_cost", "risk_total_cost"]
+    preferred = [
+        "portfolio",
+        "raw_strategy_buy_cnt",
+        "raw_strategy_sell_cnt",
+        "buy_cnt",
+        "sell_cnt",
+        "risk_buy_cnt",
+        "risk_sell_cnt",
+        "net_value_pre_cost",
+        "raw_strategy_net_value_pre_cost",
+        "raw_strategy_net_value_post_cost",
+        "risk_net_value_pre_cost",
+        "net_value_post_cost",
+        "cost_drag_pct",
+        "raw_strategy_cost_drag_pct",
+        "risk_cost_drag_pct",
+        "cost_rate_sum",
+        "raw_strategy_cost_rate_sum",
+        "risk_cost_rate_sum",
+        "commission",
+        "stamp_tax",
+        "slippage_cost",
+        "fee_cost",
+        "total_cost",
+        "strategy_fee_cost",
+        "strategy_slippage_cost",
+        "strategy_total_cost",
+        "risk_commission",
+        "risk_stamp_tax",
+        "risk_slippage_cost",
+        "risk_fee_cost",
+        "risk_total_cost",
+    ]
     trailing = [column for column in out.columns if column not in preferred]
     return out.loc[:, [column for column in preferred if column in out.columns] + trailing]
 
@@ -205,7 +311,14 @@ def log_cost_summary(cost_df: pd.DataFrame | None, *, quiet: bool) -> None:
     total_drag = 1.0 - avg_post / avg_pre if np.isfinite(avg_pre) and avg_pre and np.isfinite(avg_post) else np.nan
     if not quiet:
         drag_pct = f"{total_drag * 100:.2f}%" if np.isfinite(total_drag) else "nan"
-        log_info(f"[COST_SUMMARY] total_buy={total_buy} total_sell={total_sell} avg_pre_nv={avg_pre:.6f} avg_post_nv={avg_post:.6f} cost_drag={drag_pct}")
+        log_info(
+            f"[COST_SUMMARY] total_buy={total_buy} total_sell={total_sell} avg_pre_nv={avg_pre:.6f} avg_post_nv={avg_post:.6f} cost_drag={drag_pct}"
+        )
 
 
-__all__ = ["apply_slot_risk_accounting", "augment_cost_summary_with_risk", "build_slot_broker_artifacts", "log_cost_summary"]
+__all__ = [
+    "apply_slot_risk_accounting",
+    "augment_cost_summary_with_risk",
+    "build_slot_broker_artifacts",
+    "log_cost_summary",
+]

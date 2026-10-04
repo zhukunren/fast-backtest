@@ -1,26 +1,19 @@
 """Typed SQLite research tasks with one explicit heavy-resource lease."""
+
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
 import json
-from pathlib import Path
 import sqlite3
 import threading
 import time
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
 
-
 ResearchTaskKind = Literal["strategy_backtest", "factor_evaluation"]
-ResearchTaskStatus = Literal[
-    "pending",
-    "running",
-    "completed",
-    "failed",
-    "cancelled",
-    "timed_out",
-]
+ResearchTaskStatus = Literal["pending", "running", "completed", "failed", "cancelled", "timed_out"]
 _KINDS = frozenset({"strategy_backtest", "factor_evaluation"})
 _ACTIVE_STATUSES = ("pending", "running")
 _TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled", "timed_out"})
@@ -102,9 +95,7 @@ class ResearchTask:
             started_at=None if payload.get("started_at") is None else float(payload["started_at"]),
             finished_at=None if payload.get("finished_at") is None else float(payload["finished_at"]),
             owner=str(payload.get("owner") or ""),
-            lease_expires_at=(
-                None if payload.get("lease_expires_at") is None else float(payload["lease_expires_at"])
-            ),
+            lease_expires_at=(None if payload.get("lease_expires_at") is None else float(payload["lease_expires_at"])),
             cancellation_requested=bool(payload.get("cancellation_requested", False)),
         )
 
@@ -145,8 +136,7 @@ class ResearchTaskCoordinator:
                 """
             )
             connection.execute(
-                "CREATE INDEX IF NOT EXISTS research_tasks_resource_status "
-                "ON research_tasks(resource, status)"
+                "CREATE INDEX IF NOT EXISTS research_tasks_resource_status ON research_tasks(resource, status)"
             )
         finally:
             connection.close()
@@ -233,19 +223,11 @@ class ResearchTaskCoordinator:
                 ).fetchone()
                 if busy is not None:
                     connection.rollback()
-                    raise ResourceBusyError(
-                        f"resource {selected_resource} is owned by task {busy['task_id']}"
-                    )
+                    raise ResourceBusyError(f"resource {selected_resource} is owned by task {busy['task_id']}")
                 connection.execute(
                     "INSERT INTO research_tasks(task_id, resource, status, owner_token, lease_expires_at, payload_json) "
                     "VALUES (?, ?, ?, '', ?, ?)",
-                    (
-                        selected_id,
-                        selected_resource,
-                        "pending",
-                        payload["lease_expires_at"],
-                        self._encode(payload),
-                    ),
+                    (selected_id, selected_resource, "pending", payload["lease_expires_at"], self._encode(payload)),
                 )
                 connection.commit()
             except sqlite3.IntegrityError as exc:
@@ -261,10 +243,7 @@ class ResearchTaskCoordinator:
             try:
                 connection.execute("BEGIN IMMEDIATE")
                 self._expire_locked(connection, now=_now())
-                row = connection.execute(
-                    "SELECT * FROM research_tasks WHERE task_id = ?",
-                    (str(task_id),),
-                ).fetchone()
+                row = connection.execute("SELECT * FROM research_tasks WHERE task_id = ?", (str(task_id),)).fetchone()
                 connection.commit()
             finally:
                 connection.close()
@@ -323,14 +302,7 @@ class ResearchTaskCoordinator:
     def fail(self, task_id: str, *, owner: str, error: str) -> ResearchTask:
         return self._finish(task_id, owner=owner, status="failed", error=str(error))
 
-    def _finish(
-        self,
-        task_id: str,
-        *,
-        owner: str,
-        status: Literal["completed", "failed"],
-        error: str,
-    ) -> ResearchTask:
+    def _finish(self, task_id: str, *, owner: str, status: Literal["completed", "failed"], error: str) -> ResearchTask:
         return self._owned_mutation(
             task_id,
             expected_status="running",
@@ -353,10 +325,7 @@ class ResearchTaskCoordinator:
             try:
                 connection.execute("BEGIN IMMEDIATE")
                 self._expire_locked(connection, now=_now())
-                row = connection.execute(
-                    "SELECT * FROM research_tasks WHERE task_id = ?",
-                    (str(task_id),),
-                ).fetchone()
+                row = connection.execute("SELECT * FROM research_tasks WHERE task_id = ?", (str(task_id),)).fetchone()
                 if row is None:
                     connection.rollback()
                     raise TaskNotFoundError(str(task_id))
@@ -400,19 +369,14 @@ class ResearchTaskCoordinator:
             try:
                 connection.execute("BEGIN IMMEDIATE")
                 self._expire_locked(connection, now=_now())
-                row = connection.execute(
-                    "SELECT * FROM research_tasks WHERE task_id = ?",
-                    (str(task_id),),
-                ).fetchone()
+                row = connection.execute("SELECT * FROM research_tasks WHERE task_id = ?", (str(task_id),)).fetchone()
                 if row is None:
                     connection.rollback()
                     raise TaskNotFoundError(str(task_id))
                 payload = self._decode(row)
                 if payload["status"] != expected_status:
                     connection.rollback()
-                    raise TaskOwnershipError(
-                        f"task {task_id} is {payload['status']}, expected {expected_status}"
-                    )
+                    raise TaskOwnershipError(f"task {task_id} is {payload['status']}, expected {expected_status}")
                 if expected_owner is not None and str(row["owner_token"]) != str(expected_owner):
                     connection.rollback()
                     raise TaskOwnershipError(f"task ownership lost: {task_id}")
@@ -421,13 +385,7 @@ class ResearchTaskCoordinator:
                 connection.execute(
                     "UPDATE research_tasks SET status = ?, owner_token = ?, lease_expires_at = ?, "
                     "payload_json = ? WHERE task_id = ?",
-                    (
-                        new_status,
-                        owner_token,
-                        payload.get("lease_expires_at"),
-                        self._encode(payload),
-                        str(task_id),
-                    ),
+                    (new_status, owner_token, payload.get("lease_expires_at"), self._encode(payload), str(task_id)),
                 )
                 connection.commit()
             finally:

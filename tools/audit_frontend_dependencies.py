@@ -32,49 +32,33 @@ def parse_npm_audit_report(raw_report: object, *, scope: str) -> dict[str, Any]:
         raise DependencyAuditError(f"npm audit report version for {scope} must be 2")
 
     metadata = _require_mapping(report.get("metadata"), label=f"metadata for {scope}")
-    raw_counts = _require_mapping(
-        metadata.get("vulnerabilities"),
-        label=f"vulnerability counts for {scope}",
-    )
+    raw_counts = _require_mapping(metadata.get("vulnerabilities"), label=f"vulnerability counts for {scope}")
     counts: dict[str, int] = {}
     for severity in SEVERITIES:
         value = raw_counts.get(severity)
         if not isinstance(value, int) or isinstance(value, bool) or value < 0:
-            raise DependencyAuditError(
-                f"invalid {severity} vulnerability count for {scope}: {value!r}"
-            )
+            raise DependencyAuditError(f"invalid {severity} vulnerability count for {scope}: {value!r}")
         counts[severity] = value
     expected_total = sum(counts.values())
     if raw_counts.get("total") != expected_total:
         raise DependencyAuditError(
-            f"inconsistent vulnerability total for {scope}: "
-            f"expected {expected_total}, got {raw_counts.get('total')!r}"
+            f"inconsistent vulnerability total for {scope}: expected {expected_total}, got {raw_counts.get('total')!r}"
         )
 
-    raw_vulnerabilities = _require_mapping(
-        report.get("vulnerabilities"),
-        label=f"vulnerability records for {scope}",
-    )
+    raw_vulnerabilities = _require_mapping(report.get("vulnerabilities"), label=f"vulnerability records for {scope}")
     packages: list[dict[str, Any]] = []
     package_counts = dict.fromkeys(SEVERITIES, 0)
     for package_name in sorted(raw_vulnerabilities, key=str.casefold):
-        item = _require_mapping(
-            raw_vulnerabilities[package_name],
-            label=f"vulnerability record {package_name!r}",
-        )
+        item = _require_mapping(raw_vulnerabilities[package_name], label=f"vulnerability record {package_name!r}")
         via = item.get("via")
         if not isinstance(via, list):
             raise DependencyAuditError(f"invalid via list for {package_name!r}")
         record_severity = item.get("severity")
         if not isinstance(record_severity, str) or record_severity not in SEVERITIES:
-            raise DependencyAuditError(
-                f"invalid severity for {package_name!r}: {record_severity!r}"
-            )
+            raise DependencyAuditError(f"invalid severity for {package_name!r}: {record_severity!r}")
         direct = item.get("isDirect")
         if not isinstance(direct, bool):
-            raise DependencyAuditError(
-                f"invalid isDirect flag for {package_name!r}: {direct!r}"
-            )
+            raise DependencyAuditError(f"invalid isDirect flag for {package_name!r}: {direct!r}")
         advisory_sources = sorted(
             {
                 source
@@ -84,10 +68,7 @@ def parse_npm_audit_report(raw_report: object, *, scope: str) -> dict[str, Any]:
                 and not isinstance(source, bool)
             }
         )
-        via_packages = sorted(
-            {entry for entry in via if isinstance(entry, str)},
-            key=str.casefold,
-        )
+        via_packages = sorted({entry for entry in via if isinstance(entry, str)}, key=str.casefold)
         packages.append(
             {
                 "name": package_name,
@@ -100,21 +81,12 @@ def parse_npm_audit_report(raw_report: object, *, scope: str) -> dict[str, Any]:
         package_counts[record_severity] += 1
     if package_counts != counts:
         raise DependencyAuditError(
-            f"inconsistent vulnerability records for {scope}: "
-            f"expected {counts}, got {package_counts}"
+            f"inconsistent vulnerability records for {scope}: expected {counts}, got {package_counts}"
         )
-    return {
-        "scope": scope,
-        "counts": counts,
-        "total": expected_total,
-        "packages": packages,
-    }
+    return {"scope": scope, "counts": counts, "total": expected_total, "packages": packages}
 
 
-def evaluate_policy(
-    reports: dict[str, dict[str, Any]],
-    policy: object,
-) -> list[dict[str, Any]]:
+def evaluate_policy(reports: dict[str, dict[str, Any]], policy: object) -> list[dict[str, Any]]:
     policy_root = _require_mapping(policy, label="dependency audit policy")
     if set(policy_root) != {"schema_version", "scopes"}:
         raise DependencyAuditError("dependency audit policy has unexpected fields")
@@ -124,28 +96,22 @@ def evaluate_policy(
     violations: list[dict[str, Any]] = []
     if set(policy_scopes) != set(reports):
         raise DependencyAuditError(
-            "policy scopes must exactly match audited scopes: "
-            f"policy={sorted(policy_scopes)} reports={sorted(reports)}"
+            f"policy scopes must exactly match audited scopes: policy={sorted(policy_scopes)} reports={sorted(reports)}"
         )
     for scope in sorted(reports, key=str.casefold):
         scope_policy = _require_mapping(policy_scopes[scope], label=f"policy scope {scope}")
         if set(scope_policy) != {"maximum_vulnerabilities"}:
             raise DependencyAuditError(f"policy scope {scope} has unexpected fields")
         maximums = _require_mapping(
-            scope_policy.get("maximum_vulnerabilities"),
-            label=f"maximum vulnerabilities for {scope}",
+            scope_policy.get("maximum_vulnerabilities"), label=f"maximum vulnerabilities for {scope}"
         )
         if set(maximums) != set(SEVERITIES):
-            raise DependencyAuditError(
-                f"maximum vulnerabilities for {scope} must define {list(SEVERITIES)}"
-            )
+            raise DependencyAuditError(f"maximum vulnerabilities for {scope} must define {list(SEVERITIES)}")
         counts = reports[scope]["counts"]
         for severity in SEVERITIES:
             maximum = maximums[severity]
             if not isinstance(maximum, int) or isinstance(maximum, bool) or maximum != 0:
-                raise DependencyAuditError(
-                    f"policy maximum for {scope}/{severity} must be exactly zero"
-                )
+                raise DependencyAuditError(f"policy maximum for {scope}/{severity} must be exactly zero")
             actual = int(counts[severity])
             if actual > maximum:
                 violations.append(
@@ -160,12 +126,7 @@ def evaluate_policy(
     return violations
 
 
-def _run_npm_audit(
-    npm_executable: str,
-    frontend_root: Path,
-    *,
-    scope: str,
-) -> dict[str, Any]:
+def _run_npm_audit(npm_executable: str, frontend_root: Path, *, scope: str) -> dict[str, Any]:
     command = [npm_executable, "audit", "--json", "--audit-level=info"]
     if scope == "production":
         command.append("--omit=dev")
@@ -189,16 +150,12 @@ def _run_npm_audit(
         raw_report = json.loads(completed.stdout)
     except json.JSONDecodeError as exc:
         detail = completed.stderr.strip() or completed.stdout.strip() or "no output"
-        raise DependencyAuditError(
-            f"npm audit returned invalid JSON for {scope}: {detail}"
-        ) from exc
+        raise DependencyAuditError(f"npm audit returned invalid JSON for {scope}: {detail}") from exc
     report = parse_npm_audit_report(raw_report, scope=scope)
     expected_returncode = 1 if report["total"] else 0
     if completed.returncode != expected_returncode:
         detail = completed.stderr.strip() or f"exit code {completed.returncode}"
-        raise DependencyAuditError(
-            f"unexpected npm audit status for {scope}: {detail}"
-        )
+        raise DependencyAuditError(f"unexpected npm audit status for {scope}: {detail}")
     return report
 
 
@@ -219,10 +176,7 @@ def audit_frontend_dependencies(
     except (OSError, json.JSONDecodeError) as exc:
         raise DependencyAuditError(f"invalid dependency audit policy: {exc}") from exc
 
-    reports = {
-        scope: _run_npm_audit(executable, root, scope=scope)
-        for scope in ("all", "production")
-    }
+    reports = {scope: _run_npm_audit(executable, root, scope=scope) for scope in ("all", "production")}
     violations = evaluate_policy(reports, policy)
     return {
         "schema_version": 1,
@@ -235,9 +189,7 @@ def audit_frontend_dependencies(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        description="Audit full and production frontend dependency scopes against policy."
-    )
+    parser = argparse.ArgumentParser(description="Audit full and production frontend dependency scopes against policy.")
     parser.add_argument("--frontend-root", type=Path, default=DEFAULT_FRONTEND_ROOT)
     parser.add_argument("--policy", type=Path, default=DEFAULT_POLICY_PATH)
     parser.add_argument("--npm", dest="npm_executable", default=None)
@@ -245,20 +197,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        payload = audit_frontend_dependencies(
-            args.frontend_root,
-            args.policy,
-            npm_executable=args.npm_executable,
-        )
+        payload = audit_frontend_dependencies(args.frontend_root, args.policy, npm_executable=args.npm_executable)
     except DependencyAuditError as exc:
         print(f"[ERROR] frontend dependency audit: {exc}")
         return 2
     if args.json_out is not None:
         args.json_out.parent.mkdir(parents=True, exist_ok=True)
-        args.json_out.write_text(
-            json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True),
-            encoding="utf-8",
-        )
+        args.json_out.write_text(json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True), encoding="utf-8")
     for scope in ("all", "production"):
         report = payload["reports"][scope]
         print(f"[{scope}] total={report['total']} counts={report['counts']}")

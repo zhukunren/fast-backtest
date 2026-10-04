@@ -11,12 +11,8 @@ from strategies.api import load_strategy_descriptor
 from strategies.spec import get_strategy_spec
 from tests_support.panel_native_fixtures import run_panel_strategy
 
-
 ROOT = Path(__file__).resolve().parents[1]
-STRATEGY_ROOTS = (
-    ROOT / "strategy_library",
-    ROOT / "web" / "strategy_library",
-)
+STRATEGY_ROOTS = (ROOT / "strategy_library", ROOT / "web" / "strategy_library")
 RETIRED_PANEL_NAMES = frozenset(
     {
         "TemplateRuntime",
@@ -37,10 +33,7 @@ def _active_strategy_modules() -> tuple[tuple[str, Path], ...]:
         paths = sorted(strategy_root.rglob("*.py"), key=lambda path: str(path).casefold())
         for path in paths:
             tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-            if not any(
-                isinstance(node, ast.ClassDef) and node.name == "Strategy"
-                for node in tree.body
-            ):
+            if not any(isinstance(node, ast.ClassDef) and node.name == "Strategy" for node in tree.body):
                 continue
             module = ".".join(path.relative_to(ROOT).with_suffix("").parts)
             entries.append((module, path))
@@ -49,8 +42,7 @@ def _active_strategy_modules() -> tuple[tuple[str, Path], ...]:
 
 ACTIVE_STRATEGIES = _active_strategy_modules()
 BULK_PANEL_STRATEGIES = tuple(
-    f"web.strategy_library.bulk_{ordinal}_rsi_reclaim.strategy"
-    for ordinal in ("0215", "0312", "0315", "0316")
+    f"web.strategy_library.bulk_{ordinal}_rsi_reclaim.strategy" for ordinal in ("0215", "0312", "0315", "0316")
 )
 
 
@@ -87,14 +79,9 @@ def test_active_strategy_inventory_is_sorted_and_nonempty() -> None:
 
 
 @pytest.mark.parametrize(
-    ("module_name", "source_path"),
-    ACTIVE_STRATEGIES,
-    ids=[module for module, _path in ACTIVE_STRATEGIES],
+    ("module_name", "source_path"), ACTIVE_STRATEGIES, ids=[module for module, _path in ACTIVE_STRATEGIES]
 )
-def test_active_strategies_load_through_the_v2_contract(
-    module_name: str,
-    source_path: Path,
-) -> None:
+def test_active_strategies_load_through_the_v2_contract(module_name: str, source_path: Path) -> None:
     descriptor = load_strategy_descriptor(module_name, reload_module=True)
     strategy = descriptor.strategy
     mode = str(strategy.STRATEGY_META.get("execution_mode", "panel")).strip().casefold()
@@ -112,9 +99,7 @@ def test_active_strategies_load_through_the_v2_contract(
             assert descriptor.plan.mode_contract["kind"] == "target_weight_program"
         assert not any(hasattr(strategy, name) for name in RETIRED_PANEL_NAMES)
         tree = ast.parse(source_path.read_text(encoding="utf-8"), filename=str(source_path))
-        referenced_names = {
-            node.id for node in ast.walk(tree) if isinstance(node, ast.Name)
-        }
+        referenced_names = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
         assert not (referenced_names & RETIRED_PANEL_NAMES)
     elif mode == "single":
         assert "build_single_signals" in descriptor.hooks
@@ -126,9 +111,7 @@ def test_active_strategies_load_through_the_v2_contract(
 
 
 @pytest.mark.parametrize("module_name", BULK_PANEL_STRATEGIES)
-def test_web_bulk_strategies_execute_panel_formulas_deterministically(
-    module_name: str,
-) -> None:
+def test_web_bulk_strategies_execute_panel_formulas_deterministically(module_name: str) -> None:
     descriptor = load_strategy_descriptor(module_name, reload_module=True)
     strategy = descriptor.strategy
     spec = get_strategy_spec(module=strategy)
@@ -140,9 +123,7 @@ def test_web_bulk_strategies_execute_panel_formulas_deterministically(
 
     pd.testing.assert_frame_equal(actual, expected)
     assert len(actual) == len(ordered)
-    assert {"score", "buy_signal_raw", "sell_signal_raw", "direction"} <= set(
-        actual.columns
-    )
+    assert {"score", "buy_signal_raw", "sell_signal_raw", "direction"} <= set(actual.columns)
     assert actual["score"].notna().all()
     assert actual["buy_signal_raw"].dtype == bool
     assert actual["sell_signal_raw"].dtype == bool

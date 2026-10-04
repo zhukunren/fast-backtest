@@ -1,24 +1,19 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 import pandas as pd
 import pytest
-
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def _run(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, "tools/codex_factor.py", *args],
-        cwd=ROOT,
-        check=False,
-        capture_output=True,
-        text=True,
+        [sys.executable, "tools/codex_factor.py", *args], cwd=ROOT, check=False, capture_output=True, text=True
     )
 
 
@@ -40,13 +35,7 @@ def test_codex_factor_check_and_evaluate_write_structured_artifacts(tmp_path: Pa
     panel.to_csv(panel_path, index=False)
     output = tmp_path / "factor-result"
     evaluated = _run(
-        "evaluate",
-        "--module",
-        "tests_support.factor_fixture",
-        "--panel",
-        str(panel_path),
-        "--output",
-        str(output),
+        "evaluate", "--module", "tests_support.factor_fixture", "--panel", str(panel_path), "--output", str(output)
     )
     assert evaluated.returncode == 0, evaluated.stdout + evaluated.stderr
     payload = json.loads(evaluated.stdout)
@@ -61,7 +50,10 @@ def test_codex_factor_check_and_evaluate_write_structured_artifacts(tmp_path: Pa
     assert layers["analysis"]["horizons"][0]["long_short"]["label"].startswith("Q1 minus QN")
     decay = json.loads((output / "horizon_decay.json").read_text(encoding="utf-8"))
     assert decay["summary"]["reference_horizon"] == 1
-    assert decay["horizons"][0]["rank_ic_delta_from_reference"] is None or decay["horizons"][0]["rank_ic_delta_from_reference"] == 0
+    assert (
+        decay["horizons"][0]["rank_ic_delta_from_reference"] is None
+        or decay["horizons"][0]["rank_ic_delta_from_reference"] == 0
+    )
     from factor_runtime.reporting import load_factor_result
 
     loaded = load_factor_result(output)
@@ -84,13 +76,7 @@ def test_codex_factor_report_round_trips_evaluation_directory(tmp_path: Path) ->
     panel.to_csv(panel_path, index=False)
     output = tmp_path / "factor-result"
     evaluated = _run(
-        "evaluate",
-        "--module",
-        "tests_support.factor_fixture",
-        "--panel",
-        str(panel_path),
-        "--output",
-        str(output),
+        "evaluate", "--module", "tests_support.factor_fixture", "--panel", str(panel_path), "--output", str(output)
     )
     assert evaluated.returncode == 0, evaluated.stdout + evaluated.stderr
 
@@ -102,28 +88,16 @@ def test_codex_factor_report_round_trips_evaluation_directory(tmp_path: Path) ->
 
     from web.domains.factors.generation import FactorGenerationStore
 
-    snapshot = FactorGenerationStore(output).publish(
-        "roundtrip-generation",
-        output / "web_generation",
-        activate=False,
-    )
+    snapshot = FactorGenerationStore(output).publish("roundtrip-generation", output / "web_generation", activate=False)
     assert snapshot.generation_id == "roundtrip-generation"
 
 
 def test_codex_factor_evaluate_reports_invalid_as_structured_output(tmp_path: Path) -> None:
     panel_path = tmp_path / "invalid-panel.csv"
-    pd.DataFrame(
-        [{"trade_date": "2024-01-01", "stock_code": "A", "volume": 10}]
-    ).to_csv(panel_path, index=False)
+    pd.DataFrame([{"trade_date": "2024-01-01", "stock_code": "A", "volume": 10}]).to_csv(panel_path, index=False)
     output = tmp_path / "invalid-result"
     evaluated = _run(
-        "evaluate",
-        "--module",
-        "tests_support.factor_fixture",
-        "--panel",
-        str(panel_path),
-        "--output",
-        str(output),
+        "evaluate", "--module", "tests_support.factor_fixture", "--panel", str(panel_path), "--output", str(output)
     )
     assert evaluated.returncode == 1
     payload = json.loads(evaluated.stdout)
@@ -180,12 +154,15 @@ def test_factor_panel_preserves_codes_and_compact_dates(tmp_path: Path) -> None:
     assert frame["trade_date"].dt.strftime("%Y-%m-%d").tolist() == ["2024-01-02", "2024-01-03"]
 
 
-@pytest.mark.parametrize("rows,diagnostic", [
-    ("20240102,,1\n", "stock_code"),
-    (",000001,1\n", "trade dates"),
-    ("20240102,000001,1\n20240102,000001,2\n", "duplicate"),
-    ("20240102,000001,-1\n", "close"),
-])
+@pytest.mark.parametrize(
+    "rows,diagnostic",
+    [
+        ("20240102,,1\n", "stock_code"),
+        (",000001,1\n", "trade dates"),
+        ("20240102,000001,1\n20240102,000001,2\n", "duplicate"),
+        ("20240102,000001,-1\n", "close"),
+    ],
+)
 def test_factor_panel_rejects_invalid_keys_and_quotes(tmp_path: Path, rows: str, diagnostic: str) -> None:
     from factor_runtime.input import read_factor_panel
 
@@ -210,15 +187,27 @@ def test_factor_calendar_uses_date_column_and_open_days(tmp_path: Path, extensio
 
 def test_evaluate_respects_calendar_gap_and_rejects_missing_calendar(tmp_path: Path) -> None:
     panel_path = tmp_path / "panel.csv"
-    pd.DataFrame([
-        {"trade_date": date, "stock_code": code, "close": value}
-        for code, value in (("000001", 1.0), ("000002", 2.0))
-        for date in ("2024-01-01", "2024-01-02", "2024-01-04")
-    ]).to_csv(panel_path, index=False)
+    pd.DataFrame(
+        [
+            {"trade_date": date, "stock_code": code, "close": value}
+            for code, value in (("000001", 1.0), ("000002", 2.0))
+            for date in ("2024-01-01", "2024-01-02", "2024-01-04")
+        ]
+    ).to_csv(panel_path, index=False)
     calendar_path = tmp_path / "calendar.csv"
-    pd.DataFrame({"exchange": ["SSE"] * 4, "cal_date": [20240101, 20240102, 20240103, 20240104], "is_open": [1] * 4}).to_csv(calendar_path, index=False)
+    pd.DataFrame(
+        {"exchange": ["SSE"] * 4, "cal_date": [20240101, 20240102, 20240103, 20240104], "is_open": [1] * 4}
+    ).to_csv(calendar_path, index=False)
     output = tmp_path / "result"
-    command = ("evaluate", "--module", "tests_support.factor_fixture", "--panel", str(panel_path), "--output", str(output))
+    command = (
+        "evaluate",
+        "--module",
+        "tests_support.factor_fixture",
+        "--panel",
+        str(panel_path),
+        "--output",
+        str(output),
+    )
     evaluated = _run(*command, "--calendar", str(calendar_path))
     assert evaluated.returncode == 0, evaluated.stdout + evaluated.stderr
     records = json.loads((output / "daily_ic.json").read_text())["records"]

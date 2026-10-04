@@ -1,4 +1,5 @@
 """Parquet L2 cache policy and I/O helpers for market-data readers."""
+
 from __future__ import annotations
 
 import errno
@@ -18,11 +19,10 @@ from core.caching.price_l2 import (
 from core.dataframe_schema import normalize_price_frame
 from core.exceptions import ConfigurationError, DataValidationError, PriceCacheError
 
-from .local_source import _coerce_trade_date_series, _read_local_daily
 from .incomplete_ohlcv import DEFAULT_INCOMPLETE_OHLCV_POLICY, IncompleteOhlcvDataError
+from .local_source import _coerce_trade_date_series, _read_local_daily
 from .market_data_frames import _finalize_ohlcv_frame
 from .trade_calendar import _parse_date_yyyymmdd_or_iso
-
 
 logger = logging.getLogger(__name__)
 ConfigLoader = Callable[[], object]
@@ -45,12 +45,7 @@ _MYSQL_L2_MODE_ALIASES = {
     "allow_stale": _MYSQL_L2_MODE_READ_STALE,
     "allow-stale": _MYSQL_L2_MODE_READ_STALE,
 }
-_SERIOUS_L2_ERRNOS = {
-    errno.EACCES,
-    errno.EPERM,
-    errno.ENOSPC,
-    errno.EROFS,
-}
+_SERIOUS_L2_ERRNOS = {errno.EACCES, errno.EPERM, errno.ENOSPC, errno.EROFS}
 if hasattr(errno, "EIO"):
     _SERIOUS_L2_ERRNOS.add(errno.EIO)
 
@@ -76,9 +71,7 @@ def _default_mysql_l2_cache_dir(cfg, *, db_name: str) -> Path:
 
 
 def _build_local_l2_cache_bundle(
-    cfg,
-    *,
-    config_loader: ConfigLoader | None = None,
+    cfg, *, config_loader: ConfigLoader | None = None
 ) -> tuple[PriceParquetL2Cache | None, bool, bool]:
     use_l2 = price_l2_cache_enabled_from_env()
     write_l2 = price_l2_cache_write_enabled_from_env(default=use_l2)
@@ -91,11 +84,7 @@ def _build_local_l2_cache_bundle(
     return PriceParquetL2Cache(default_price_l2_cache_dir(cfg)), use_l2, write_l2
 
 
-def _build_mysql_l2_cache_bundle(
-    cfg,
-    *,
-    db_name: str,
-) -> tuple[PriceParquetL2Cache | None, str, bool]:
+def _build_mysql_l2_cache_bundle(cfg, *, db_name: str) -> tuple[PriceParquetL2Cache | None, str, bool]:
     mode = _mysql_l2_mode_from_env()
     if mode == _MYSQL_L2_MODE_OFF or not price_l2_cache_enabled_from_env():
         return None, _MYSQL_L2_MODE_OFF, False
@@ -103,12 +92,7 @@ def _build_mysql_l2_cache_bundle(
     return PriceParquetL2Cache(_default_mysql_l2_cache_dir(cfg, db_name=db_name)), mode, write_l2
 
 
-def _l2_frame_covers_window(
-    df: pd.DataFrame,
-    *,
-    start_date: Optional[str],
-    end_date: Optional[str],
-) -> bool:
+def _l2_frame_covers_window(df: pd.DataFrame, *, start_date: Optional[str], end_date: Optional[str]) -> bool:
     if not start_date or not end_date or "trade_date" not in df.columns or df.empty:
         return False
     try:
@@ -144,12 +128,7 @@ def _handle_l2_write_error(exc: Exception, *, symbol_code: str, operation: str) 
     logger.debug("L2 cache %s write traceback for %s", operation, symbol_code, exc_info=True)
 
 
-def _slice_l2_price_window(
-    df: pd.DataFrame,
-    *,
-    start_date: Optional[str],
-    end_date: Optional[str],
-) -> pd.DataFrame:
+def _slice_l2_price_window(df: pd.DataFrame, *, start_date: Optional[str], end_date: Optional[str]) -> pd.DataFrame:
     if "trade_date" not in df.columns:
         raise DataValidationError("Parquet L2 行情缺少 trade_date 列")
     out = df.copy()
@@ -197,11 +176,7 @@ def _try_read_local_ohlcv_from_l2(
         return None
     try:
         df = _slice_l2_price_window(cached.frame, start_date=start_date, end_date=end_date)
-        return _finalize_ohlcv_frame(
-            df,
-            base_cols,
-            incomplete_ohlcv_policy=incomplete_ohlcv_policy,
-        )
+        return _finalize_ohlcv_frame(df, base_cols, incomplete_ohlcv_policy=incomplete_ohlcv_policy)
     except IncompleteOhlcvDataError:
         raise
     except Exception as exc:
@@ -210,22 +185,12 @@ def _try_read_local_ohlcv_from_l2(
 
 
 def _write_local_ohlcv_to_l2(
-    symbol_code: str,
-    *,
-    local_dir: Path,
-    l2_cache: PriceParquetL2Cache | None,
-    source_path: Path | None,
+    symbol_code: str, *, local_dir: Path, l2_cache: PriceParquetL2Cache | None, source_path: Path | None
 ) -> None:
     if l2_cache is None or source_path is None:
         return
     try:
-        cache_df = _read_local_daily(
-            local_dir,
-            symbol_code,
-            start_date=None,
-            end_date=None,
-            columns=None,
-        )
+        cache_df = _read_local_daily(local_dir, symbol_code, start_date=None, end_date=None, columns=None)
         if cache_df.empty:
             return
         if "direction" not in cache_df.columns:
@@ -253,19 +218,11 @@ def _try_read_mysql_ohlcv_from_l2(
     except Exception as exc:
         _handle_l2_read_error(exc, symbol_code=symbol_code, operation="mysql_ohlcv")
         return None
-    if cached is None or not _l2_frame_covers_window(
-        cached.frame,
-        start_date=start_date,
-        end_date=end_date,
-    ):
+    if cached is None or not _l2_frame_covers_window(cached.frame, start_date=start_date, end_date=end_date):
         return None
     try:
         df = _slice_l2_price_window(cached.frame, start_date=start_date, end_date=end_date)
-        return _finalize_ohlcv_frame(
-            df,
-            base_cols,
-            incomplete_ohlcv_policy=incomplete_ohlcv_policy,
-        )
+        return _finalize_ohlcv_frame(df, base_cols, incomplete_ohlcv_policy=incomplete_ohlcv_policy)
     except IncompleteOhlcvDataError:
         raise
     except Exception as exc:
@@ -274,11 +231,7 @@ def _try_read_mysql_ohlcv_from_l2(
 
 
 def _write_mysql_ohlcv_to_l2(
-    symbol_code: str,
-    df: pd.DataFrame,
-    *,
-    l2_cache: PriceParquetL2Cache | None,
-    write_l2: bool,
+    symbol_code: str, df: pd.DataFrame, *, l2_cache: PriceParquetL2Cache | None, write_l2: bool
 ) -> None:
     if not write_l2 or l2_cache is None or df.empty:
         return

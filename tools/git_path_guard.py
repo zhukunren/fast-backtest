@@ -5,6 +5,7 @@
 用法:
 - 校验当前 staged 变更：`python tools/git_path_guard.py --track v2`
 - 校验指定路径：`python tools/git_path_guard.py --track integration --paths projects/engine_v3/src/foo.py`"""
+
 from __future__ import annotations
 
 import argparse
@@ -13,7 +14,6 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Sequence
-
 
 TRACK_ALLOWED_PREFIXES: dict[str, tuple[str, ...]] = {
     "v2": ("projects/engine_v2/",),
@@ -62,17 +62,11 @@ def validate_paths(track: str | None, paths: Iterable[str]) -> GuardResult:
     normalized_paths = tuple(path for path in (normalize_repo_path(item) for item in paths) if path)
     if track is None:
         return GuardResult(
-            track=None,
-            allowed=True,
-            invalid_paths=(),
-            message="branch is unclassified; staged-path guard skipped",
+            track=None, allowed=True, invalid_paths=(), message="branch is unclassified; staged-path guard skipped"
         )
     if track == "integration":
         return GuardResult(
-            track=track,
-            allowed=True,
-            invalid_paths=(),
-            message="integration track allows mixed staged paths",
+            track=track, allowed=True, invalid_paths=(), message="integration track allows mixed staged paths"
         )
     allowed_prefixes = TRACK_ALLOWED_PREFIXES[track]
     invalid_paths = tuple(path for path in normalized_paths if not path.startswith(allowed_prefixes))
@@ -84,21 +78,13 @@ def validate_paths(track: str | None, paths: Iterable[str]) -> GuardResult:
             message=f"{track} track only allows staged paths under {', '.join(allowed_prefixes)}",
         )
     return GuardResult(
-        track=track,
-        allowed=True,
-        invalid_paths=(),
-        message=f"{track} track staged paths are within allowed scope",
+        track=track, allowed=True, invalid_paths=(), message=f"{track} track staged paths are within allowed scope"
     )
 
 
 def _git_output(args: Sequence[str], *, repo_root: Path) -> str:
     completed = subprocess.run(
-        ["git", *args],
-        cwd=repo_root,
-        check=True,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
+        ["git", *args], cwd=repo_root, check=True, capture_output=True, text=True, encoding="utf-8"
     )
     return completed.stdout.strip()
 

@@ -23,17 +23,92 @@ loopback，启用 threaded Flask 并固定 `use_reloader=False`；远程
 部署必须显式设置 `WEB_SERVE_MODE=production`、关闭 debug，并由 Waitress 运行在可信 TLS 反向代理
 之后。`WEB_THREADS` 默认 4，可配置为 1 至 64。
 
-本地状态默认每 5 秒 heartbeat，120 秒未更新的 owner lease 会被标记为取消；可用
+本地状态默认每 5 秒 heartbeat，120 秒未更新的 owner lease 会被标记为失败；可用
 `WEB_TASK_HEARTBEAT_SEC` 和 `WEB_TASK_LEASE_TIMEOUT_SEC` 调整，heartbeat 必须小于 lease 的一半。
+`POST /api/strategy-runs` 接受独立任务，返回该请求的 `progress.task_id`；按
+`GET /api/strategy-runs/<task_id>` 查询，历史任务不会被其他用户的新任务覆盖。
+任务队列默认最多容纳 8 个未结束请求、128 个策略目标，超限返回 429；同一策略已在队列
+或运行中时返回 409。请求排队和执行期间均与维护操作互斥，多个本机 WSGI worker 必须共享
+数据库及下述配置。`POST /api/strategy-runs/<task_id>/cancel` 使用与提交相同的敏感 API
+授权，先禁止发布，终止所属进程，再结束任务和释放维护互斥。
+
+SQLite 全局 worker 槽位默认最多允许 2 个独立进程；可用内存不足时减少启动数，未知内存
+不启动。每个进程默认预留并限制为 2 GiB，另默认保留父进程 1 GiB；已有进程也按保守余量
+计费。worker 在同一请求内复用基础配置、股票列表与有界 RuntimeHost 缓存，请求结束后
+回收。每个策略仍先写 Web 导出数据，再由原有输出落盘和正式缓存流程发布 generation。
+
+父子进程采用 `web/library_worker_contract.py` 的 version 1 类型合同；未知版本、非法字段、日期、资源预算
+及错误 task/job/name 归属会被拒绝。worker 通过公开租约 binding 附着，使用
+`run_library_strategy` / `publish_library_failure` 执行；队列面向 `LibraryWorkerHandle` Protocol。
+协议、progressive Mypy 和定向测试说明见 `docs/validation/pydantic.md`。
+
+部署参数：`WEB_BACKTEST_WORKERS`、`WEB_BACKTEST_QUEUE_CAPACITY`、
+`WEB_BACKTEST_TARGET_CAPACITY`、`WEB_BACKTEST_WORKER_RESERVE_MB`、
+`WEB_BACKTEST_PARENT_RESERVE_MB`（worker 与父进程预留均至少 512 MiB，降低前须测量峰值）、
+`WEB_BACKTEST_TIMEOUT_SEC`（每策略默认 1800 秒，含首次 worker 启动）和
+`WEB_BACKTEST_RESOURCE_WAIT_SEC`（有空槽但无足够内存时默认等待 120 秒）。
+内部线程默认 1；外层 worker 上限设为 1 时，才允许显式设置
+`WEB_BACKTEST_KERNEL_THREADS`。增加内部线程必须先确认固定输入的 exact 和端到端收益；
+Python、BLAS 和 Numba 线程预算统一传入子进程。进程隔离用于运行状态及生命周期管理。
 跨主机共享协调必须由部署层外部服务提供。不可信策略必须在部署层独立进程或容器中隔离文件系统、
 网络、凭据和资源；可配置线程、SQLite、静态检查和 owner lease 都不是沙箱。
 
 ## 边界
 
-- 主产品面提供策略研究和因子研究两个独立只读工作区；维护台只执行受限策略管理和固定本地运维任务。
+- 主产品面提供策略研究、因子研究及鉴权后的 Codex 策略生产面板；维护台执行受限策略管理和固定本地运维任务。
 - 只调用主项目 V1 session facade。
-- 不提供通用命令/任意文件 API、生成终端、生成服务、替代引擎接口或研究脚本入口；可信管理员上传
+- 不提供通用命令/任意文件 API、生成终端、替代引擎接口或研究脚本入口；可信管理员上传
   的策略代码属于“维护台”章节单独披露的高权限执行边界。
+
+## Codex 策略生产面板
+
+打开 `/codex`，选择持仓组合方式和运行模式，使用服务端本机 Codex 账号生产 V1 日线策略。SDK 使用官方
+[`openai-codex`](https://developers.openai.com/codex/sdk/)，安装到独立环境，避免改变主项目 Pydantic：
+
+```powershell
+python -m venv .local_tools/codex_sdk
+.local_tools/codex_sdk/Scripts/python.exe -m pip install -r web/codex-sdk-requirements.txt
+```
+
+Linux 使用 `.local_tools/codex_sdk/bin/python`。可用 `WEB_CODEX_PYTHON` 指定独立解释器。
+`WEB_CODEX_HOME` 默认 `.local_tools/codex_home`，只保存服务端账号凭据与 SDK 状态，不提交 Git。
+面板的“登录 Codex”返回官方 OAuth 登录链接；需在服务器本机打开面板并点击“完成账号登录”，
+完成后面板自动刷新账号和可用模型。账号凭据不传到 Web 客户端；远程用户不能发起账号替换。
+SDK 使用发行包绑定的 CLI，不依赖 npm 全局 Codex，也不继承桌面客户端插件配置。
+
+组合方式包括 `slot_broker`（默认）、`slot`、`broker`、`legacy`、`fixed_rebalance` 和 `target_weight`。
+运行模式包括 `curve` 组合净值、`assess` 交易评估和 `single` 单股调试；能力接口依据注册表禁用不兼容搭配。
+四种信号组合使用固定 J×I 槽位；动态目标仓位不使用槽位，选择目标总仓位、最多持仓和调仓频率，
+保持收盘后决策、下一交易日开盘执行与 T+1 的现有合同。固定组合只支持净值模式，填写股票代码、
+权重（合计 100%，不自动归一化）和每天/周初/月初频率；直接回测一次，无需 SDK 账号。
+固定组合的说明来源为 `user_fixed_allocation`，由服务器按用户配置生成。
+单股模式使用独立 `build_single_signals` 接口和指定 .SH/.SZ 股票，不选择组合引擎。
+固定组合与单股的显式股票也会在回测 worker 中校验本机股票目录，拒绝不存在、无名称、ST 或北交所股票。
+
+填入策略要求、模型、日期、适用的组合参数、绩效目标和最多迭代次数。绩效目标在界面使用百分数，
+API 使用小数；净值模式至少设置一个目标，交易评估只接受胜率目标。单股只验证运行有效性，产出有限正净值后
+标记“单股验证通过”，不宣告组合达标。模型任务轮数限制为 1-20。源码以同一
+`strategy_library/generated/web_<task>.py` 迭代，真实回测产物在 `output/codex_web_runs/<task>/iteration_XX/`。
+SDK 在只读工作目录中返回结构化源码/说明，后端执行静态筛查和固定条件的 canonical
+`tools/codex_strategy.py backtest`，读取 `summary.json` 作为下一轮反馈；不由模型宣告收益或达标。
+生成提示词包含公共 API、框架能力地图和完整 wiring 参考。合格摘要必须完成且包含有效审计与合同证据，
+回测日期、实际 `execution_contract` 与适用的组合参数须与任务一致；缺失证据、布尔指标或越界回撤/胜率不能达标。SDK 通信响应限制为 4 MiB，
+发送失败、超时、取消或协议错误会关闭所属进程。
+达标立即停止，无效回测和未达标任务不能安装。所选模式、引擎与参数在所有迭代中固定，启用费用、排除 ST 和北交所；
+行情、股票池前缀、offset 和其他执行条件沿用服务器配置。
+
+后台当前一次运行一个生产任务，与 Web 回测及维护共享 SQLite 全局互斥。每轮 Codex 最多 600 秒，
+回测沿用 `WEB_BACKTEST_TIMEOUT_SEC`；SDK 和回测分别受 worker RSS 限制，启动前预留两者预算及父进程内存，固定配置只预留回测 worker。
+取消会清理所属进程树后释放互斥；服务崩溃后租约失效禁止旧任务继续发布。
+“安装到策略库”仅适用于达标的组合净值任务，复用维护台包校验，将源码、所选配置和绑定源码 hash 的说明装入独立 Web 策略目录。
+交易评估和单股调试可查看/下载源码与配置；现有目录按组合净值运行，因此不安装这两种模式。
+“回测并导出缓存”调用现有 Web 回测队列，仍先导出本轮 Web 数据，再从策略库输出发布正式缓存。
+
+全部 `/api/codex/*` 继承敏感 API 的 loopback/token、浏览器 Origin 和 `no-store` 规则：
+`GET /status`、`POST /login`、`GET /capabilities`、`GET/POST /runs`、`GET /runs/<task_id>`、
+`POST /runs/<task_id>/cancel`、`GET /runs/<task_id>/source`、`POST /runs/<task_id>/install`。
+当前授权单位是共享 `WEB_ADMIN_TOKEN`，任务历史由获授权用户共同查看。源码执行与可信管理员上传相同，
+静态筛查和 worker 进程不构成恶意 Python 沙箱；向不可信公众开放需先部署 OS/容器级代码执行隔离和用户权限。
 
 统一因子运行时已在 `web/shared/` 和 `web/domains/factors/` 提供独立 factor schema、catalog/detail/compare、
 健康检查和 generation；`server.py` 注册只读 `/api/factors` 及 `/factors` 页面入口。详情中的

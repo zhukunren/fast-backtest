@@ -5,15 +5,14 @@ an accelerating price sequence is admitted only when cross-sectional dispersion,
 participation and limit-up breadth describe a constructive market state.  No
 other strategy module (or signal snapshot) is imported.
 """
+
 from __future__ import annotations
-from strategies.api import build_shared_panel_feature_graph
 
 import numpy as np
 import pandas as pd
 
 from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
-from strategies.api import BaseStrategy, compute_feature_batch, compute_signal_batch
-
+from strategies.api import BaseStrategy, build_shared_panel_feature_graph, compute_feature_batch, compute_signal_batch
 
 _ROW_KEY = "__acceleration_row__"
 
@@ -27,26 +26,8 @@ STRATEGY_META = {
         "A three-stage price acceleration can continue for several sessions when "
         "raw cross-sectional breadth and dispersion confirm risk appetite."
     ),
-    "required_fields": [
-        "trade_date",
-        "stock_code",
-        "open",
-        "high",
-        "low",
-        "close",
-        "volume",
-        "amount",
-    ],
-    "price_columns": [
-        "trade_date",
-        "stock_code",
-        "open",
-        "high",
-        "low",
-        "close",
-        "volume",
-        "amount",
-    ],
+    "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
+    "price_columns": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
     "universe_assumption": {
         "source": "config.backtest",
         "locked": True,
@@ -59,15 +40,8 @@ STRATEGY_META = {
         "canonical_engine": "panel",
         "evidence_role": "same-period strategy research",
     },
-    "expected_market_regimes": [
-        "measured dispersion",
-        "breadth confirmation",
-        "acceleration continuation",
-    ],
-    "independence": {
-        "signal_family": "multi_horizon_acceleration_confirmation",
-        "research_basis": "raw_market_data",
-    },
+    "expected_market_regimes": ["measured dispersion", "breadth confirmation", "acceleration continuation"],
+    "independence": {"signal_family": "multi_horizon_acceleration_confirmation", "research_basis": "raw_market_data"},
     "sort_spec": ["-candidate_priority"],
     "portfolio_num_j": 3,
     "portfolio_num_i": 2,
@@ -153,14 +127,12 @@ def _build_features(panel: pd.DataFrame) -> pd.DataFrame:
         out[f"acc_ret_{horizon}"] = close / grouped["close"].shift(horizon) - 1.0
     out["acc_prev_ret_1"] = out["acc_ret_1"].groupby(out["stock_code"], sort=False).shift(1)
     out["acc_volume_base"] = _prior_mean(grouped, out, "volume", 20)
-    out["acc_volume_ratio"] = (
-        pd.to_numeric(out["volume"], errors="coerce") / out["acc_volume_base"]
-    ).replace([np.inf, -np.inf], np.nan)
-    out["acc_amount_base"] = _prior_mean(grouped, out, "amount", 20)
-    candle_range = (out["high"] - out["low"]).replace(0.0, np.nan)
-    out["acc_close_pos"] = ((out["close"] - out["low"]) / candle_range).replace(
+    out["acc_volume_ratio"] = (pd.to_numeric(out["volume"], errors="coerce") / out["acc_volume_base"]).replace(
         [np.inf, -np.inf], np.nan
     )
+    out["acc_amount_base"] = _prior_mean(grouped, out, "amount", 20)
+    candle_range = (out["high"] - out["low"]).replace(0.0, np.nan)
+    out["acc_close_pos"] = ((out["close"] - out["low"]) / candle_range).replace([np.inf, -np.inf], np.nan)
     upper = (out["high"] - out[["open", "close"]].max(axis=1)).clip(lower=0.0)
     out["acc_upper_rejection"] = (upper / candle_range).replace([np.inf, -np.inf], np.nan)
 
@@ -203,12 +175,31 @@ def _build_features(panel: pd.DataFrame) -> pd.DataFrame:
     # intermediates before returning so the panel engine does not allocate a
     # wide (and unnecessary) copy of the full history.
     keep = [
-        "trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount",
-        "acc_ret_1", "acc_ret_3", "acc_ret_10", "acc_ret_20", "acc_volume_ratio",
-        "acc_amount_base", "acc_close_pos", "acc_upper_rejection",
-        "acc_market_volume", "acc_market_volume20", "acc_market_volume_delta",
-        "acc_market_dispersion", "acc_market_dispersion20", "acc_market_breadth20",
-        "acc_market_limit20", "acc_market_gap20", "acc_market_gap_delta",
+        "trade_date",
+        "stock_code",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "amount",
+        "acc_ret_1",
+        "acc_ret_3",
+        "acc_ret_10",
+        "acc_ret_20",
+        "acc_volume_ratio",
+        "acc_amount_base",
+        "acc_close_pos",
+        "acc_upper_rejection",
+        "acc_market_volume",
+        "acc_market_volume20",
+        "acc_market_volume_delta",
+        "acc_market_dispersion",
+        "acc_market_dispersion20",
+        "acc_market_breadth20",
+        "acc_market_limit20",
+        "acc_market_gap20",
+        "acc_market_gap_delta",
         "acc_market_deep_down20",
     ]
     restored = _restore_panel(out, sorted_flag=sorted_flag)
@@ -219,11 +210,23 @@ def _construct_signals(panel: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.Da
     out, sorted_flag = _ordered_panel(panel)
     code = out["stock_code"]
     required = {
-        "acc_ret_1", "acc_ret_3", "acc_ret_10", "acc_ret_20", "acc_volume_ratio",
-        "acc_amount_base", "acc_close_pos", "acc_upper_rejection", "acc_market_volume",
-        "acc_market_dispersion20", "acc_market_breadth20", "acc_market_volume20",
-        "acc_market_limit20", "acc_market_gap_delta", "acc_market_deep_down20",
-        "acc_market_dispersion", "acc_market_gap20",
+        "acc_ret_1",
+        "acc_ret_3",
+        "acc_ret_10",
+        "acc_ret_20",
+        "acc_volume_ratio",
+        "acc_amount_base",
+        "acc_close_pos",
+        "acc_upper_rejection",
+        "acc_market_volume",
+        "acc_market_dispersion20",
+        "acc_market_breadth20",
+        "acc_market_volume20",
+        "acc_market_limit20",
+        "acc_market_gap_delta",
+        "acc_market_deep_down20",
+        "acc_market_dispersion",
+        "acc_market_gap20",
     }
     missing = sorted(required - set(out.columns), key=str.casefold)
     if missing:
@@ -231,9 +234,7 @@ def _construct_signals(panel: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.Da
 
     # The six admitted market states come from an independent raw-tape study;
     # each branch is a distinct breadth/dispersion regime.
-    state_a = (
-        out["acc_market_volume"] > 0.895718
-        ) & out["acc_market_dispersion20"].between(0.0214394, 0.0289149)
+    state_a = (out["acc_market_volume"] > 0.895718) & out["acc_market_dispersion20"].between(0.0214394, 0.0289149)
     state_a = state_a & (out["acc_market_breadth20"] > 0.464682) & (out["acc_market_volume20"] <= 0.987984)
     state_a_low_limit = state_a & (out["acc_market_limit20"] <= 0.00904285)
     state_a_high_limit = state_a & (out["acc_market_limit20"] > 0.0106662)
@@ -272,12 +273,7 @@ def _construct_signals(panel: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.Da
     # Keep one event per local acceleration burst; this prevents repeated
     # entries in the same run-up while leaving independent names available.
     recent = buy.groupby(code, sort=False).shift(1)
-    recent = (
-        recent.groupby(code, sort=False)
-        .rolling(3, min_periods=1)
-        .sum()
-        .reset_index(level=0, drop=True)
-    )
+    recent = recent.groupby(code, sort=False).rolling(3, min_periods=1).sum().reset_index(level=0, drop=True)
     buy = (buy & (recent.fillna(0.0) <= 0.0)).fillna(False)
     sell = buy.groupby(code, sort=False).shift(6, fill_value=False).fillna(False)
     score = (
@@ -315,6 +311,25 @@ FEATURE_GRAPH = build_shared_panel_feature_graph(
     Strategy,
     graph_id="strategy_library.generated.codex_2021_now_index_confirmed_acceleration_3x2",
     input_names=("open", "high", "low", "close", "volume", "amount"),
-    output_names=("acc_ret_1", "acc_ret_3", "acc_ret_10", "acc_ret_20", "acc_volume_ratio", "acc_amount_base", "acc_close_pos", "acc_upper_rejection", "acc_market_volume", "acc_market_volume20", "acc_market_volume_delta", "acc_market_dispersion", "acc_market_dispersion20", "acc_market_breadth20", "acc_market_limit20", "acc_market_gap20", "acc_market_gap_delta", "acc_market_deep_down20"),
+    output_names=(
+        "acc_ret_1",
+        "acc_ret_3",
+        "acc_ret_10",
+        "acc_ret_20",
+        "acc_volume_ratio",
+        "acc_amount_base",
+        "acc_close_pos",
+        "acc_upper_rejection",
+        "acc_market_volume",
+        "acc_market_volume20",
+        "acc_market_volume_delta",
+        "acc_market_dispersion",
+        "acc_market_dispersion20",
+        "acc_market_breadth20",
+        "acc_market_limit20",
+        "acc_market_gap20",
+        "acc_market_gap_delta",
+        "acc_market_deep_down20",
+    ),
 )
 Strategy.FEATURE_GRAPH = FEATURE_GRAPH

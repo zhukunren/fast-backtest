@@ -28,12 +28,7 @@ def test_row_space_normalizes_order_builds_date_permutation_and_exact_horizon_ma
     frame = _panel()
     row_space = RowSpace.from_frame(frame, trading_dates=pd.date_range("2024-01-01", periods=6, freq="D"))
     assert row_space.stock_codes == ("A", "B", "C")
-    assert row_space.trade_dates == (
-        "2024-01-01",
-        "2024-01-02",
-        "2024-01-03",
-        "2024-01-04",
-    )
+    assert row_space.trade_dates == ("2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04")
     assert np.array_equal(row_space.asset_offsets, [0, 4, 8, 12])
     assert np.array_equal(np.sort(row_space.rows_by_date), np.arange(12))
     with_horizon = row_space.with_horizons((1, 2))
@@ -41,9 +36,7 @@ def test_row_space_normalizes_order_builds_date_permutation_and_exact_horizon_ma
     assert int(with_horizon.target_rows_by_horizon[2][0]) == 2
     assert int(with_horizon.target_rows_by_horizon[1][-1]) == -1
     horizon_map = HorizonMap.build(
-        row_space,
-        TradingCalendar.from_values(pd.date_range("2024-01-01", periods=6, freq="D")),
-        1,
+        row_space, TradingCalendar.from_values(pd.date_range("2024-01-01", periods=6, freq="D")), 1
     )
     assert horizon_map.target_date_by_row[0] == "2024-01-02"
 
@@ -94,9 +87,7 @@ def test_feature_compiler_rejects_label_refs_and_keeps_stock_local_prefix_causal
     result = plan.execute(base)
     assert np.isnan(result.get(lag)[0])
     assert np.isfinite(result.get(momentum)[1])
-    assert result.get(momentum)[5] == pytest.approx(
-        base.get(close)[5] - base.get(close)[4]
-    )
+    assert result.get(momentum)[5] == pytest.approx(base.get(close)[5] - base.get(close)[4])
     bad_graph = FeatureGraph()
     with pytest.raises(CausalityError):
         bad_graph.add("identity", (LabelRef("future"),), output_name="leak")
@@ -123,10 +114,7 @@ def test_shared_feature_plan_collects_param_refs_and_exports_explain() -> None:
         scratch_bytes_per_row=16,
         export=True,
     )
-    plan = FeatureCompiler().compile(
-        graph,
-        parameters={"window": 2, "min_periods": 2},
-    )
+    plan = FeatureCompiler().compile(graph, parameters={"window": 2, "min_periods": 2})
 
     assert mean.name == "mean"
     assert plan.parameter_dependencies == {"mean": ("min_periods", "window")}
@@ -154,39 +142,16 @@ def test_memory_plan_releases_internal_branch_after_last_use_and_preserves_alias
 
     graph = FeatureGraph()
     temporary = graph.add(
-        "add_scalar",
-        (close,),
-        output_name="temporary",
-        node_id="temporary",
-        params={"scalar": 1.0},
-        export=False,
+        "add_scalar", (close,), output_name="temporary", node_id="temporary", params={"scalar": 1.0}, export=False
     )
     first_branch = graph.add(
-        "multiply_scalar",
-        (temporary,),
-        output_name="first_branch",
-        node_id="first_branch",
-        params={"scalar": 2.0},
+        "multiply_scalar", (temporary,), output_name="first_branch", node_id="first_branch", params={"scalar": 2.0}
     )
     second_branch = graph.add(
-        "subtract_scalar",
-        (temporary,),
-        output_name="second_branch",
-        node_id="second_branch",
-        params={"scalar": 3.0},
+        "subtract_scalar", (temporary,), output_name="second_branch", node_id="second_branch", params={"scalar": 3.0}
     )
-    graph.add(
-        "identity",
-        (close,),
-        output_name="canonical",
-        node_id="canonical",
-    )
-    graph.add(
-        "identity",
-        (close,),
-        output_name="alias",
-        node_id="alias",
-    )
+    graph.add("identity", (close,), output_name="canonical", node_id="canonical")
+    graph.add("identity", (close,), output_name="alias", node_id="alias")
     plan = FeatureCompiler().compile(graph)
     alias_target = next(iter(plan.aliases.values()))
     alias_ref = next(iter(plan.aliases))
@@ -212,12 +177,7 @@ def test_memory_plan_releases_internal_branch_after_last_use_and_preserves_alias
 
     orphan_graph = FeatureGraph()
     orphan = orphan_graph.add(
-        "add_scalar",
-        (close,),
-        output_name="orphan_output",
-        node_id="orphan_node",
-        params={"scalar": 1.0},
-        export=False,
+        "add_scalar", (close,), output_name="orphan_output", node_id="orphan_node", params={"scalar": 1.0}, export=False
     )
     orphan_plan = FeatureCompiler().compile(orphan_graph)
     assert orphan_plan.memory_plan.release_after_node["orphan_output"] == 0
@@ -228,14 +188,10 @@ def test_memory_plan_releases_internal_branch_after_last_use_and_preserves_alias
     assert "temporary" in requested_result.execution_diagnostics["retained_outputs"]
 
     np.testing.assert_allclose(
-        result.get(first_branch),
-        (frame["close"].to_numpy(dtype=float) + 1.0) * 2.0,
-        equal_nan=True,
+        result.get(first_branch), (frame["close"].to_numpy(dtype=float) + 1.0) * 2.0, equal_nan=True
     )
     np.testing.assert_allclose(
-        result.get(second_branch),
-        frame["close"].to_numpy(dtype=float) + 1.0 - 3.0,
-        equal_nan=True,
+        result.get(second_branch), frame["close"].to_numpy(dtype=float) + 1.0 - 3.0, equal_nan=True
     )
 
 
@@ -251,27 +207,13 @@ def test_order_preserving_fusion_on_off_and_barrier_are_exact() -> None:
 
     graph = FeatureGraph()
     first = graph.add(
-        "add_scalar",
-        (close,),
-        output_name="first",
-        node_id="first",
-        params={"scalar": 1.25},
-        export=False,
+        "add_scalar", (close,), output_name="first", node_id="first", params={"scalar": 1.25}, export=False
     )
     second = graph.add(
-        "multiply_scalar",
-        (first,),
-        output_name="second",
-        node_id="second",
-        params={"scalar": 2.0},
-        export=False,
+        "multiply_scalar", (first,), output_name="second", node_id="second", params={"scalar": 2.0}, export=False
     )
     terminal = graph.add(
-        "greater_than_scalar",
-        (second,),
-        output_name="terminal",
-        node_id="terminal",
-        params={"threshold": 4.0},
+        "greater_than_scalar", (second,), output_name="terminal", node_id="terminal", params={"threshold": 4.0}
     )
     plan = FeatureCompiler().compile(graph)
     assert plan.fusion_blocks[0].node_ids == ("first", "second", "terminal")
@@ -287,6 +229,22 @@ def test_order_preserving_fusion_on_off_and_barrier_are_exact() -> None:
     assert not fused.has(first)
     assert not fused.has(second)
 
+    requested = plan.execute(base, requested_outputs=(terminal.name,))
+    assert requested.execution_diagnostics["fusion_enabled"] is True
+    np.testing.assert_array_equal(requested.get(terminal), unfused.get(terminal))
+    intermediate = plan.execute(base, requested_outputs=(second.name, terminal.name))
+    assert intermediate.has(second)
+    np.testing.assert_array_equal(intermediate.get(second), (raw + 1.25) * 2.0)
+    np.testing.assert_array_equal(intermediate.get(terminal), unfused.get(terminal))
+    assert intermediate.execution_diagnostics["fusion_blocks"] == (("first", "second"),)
+
+    unavailable_cache = ExecutionCache()
+    bypassed = plan.execute(base, node_cache=unavailable_cache, requested_outputs=(terminal.name,))
+    assert bypassed.execution_diagnostics["fusion_enabled"] is True
+    np.testing.assert_array_equal(bypassed.get(terminal), unfused.get(terminal))
+    assert unavailable_cache.stats()["node_computations"] == 3
+    assert unavailable_cache.stats()["node_miss_reasons"] == {"identity_unavailable": 3}
+
     barrier_graph = FeatureGraph()
     rolling = barrier_graph.add(
         "rolling_mean",
@@ -299,21 +257,13 @@ def test_order_preserving_fusion_on_off_and_barrier_are_exact() -> None:
         export=False,
     )
     barrier_terminal = barrier_graph.add(
-        "add_scalar",
-        (rolling,),
-        output_name="barrier_terminal",
-        node_id="barrier_terminal",
-        params={"scalar": 1.0},
+        "add_scalar", (rolling,), output_name="barrier_terminal", node_id="barrier_terminal", params={"scalar": 1.0}
     )
     barrier_plan = FeatureCompiler().compile(barrier_graph)
     assert all(not block.fused for block in barrier_plan.fusion_blocks)
     barrier_on = barrier_plan.execute(base, enable_fusion=True)
     barrier_off = barrier_plan.execute(base, enable_fusion=False)
-    np.testing.assert_allclose(
-        barrier_on.get(barrier_terminal),
-        barrier_off.get(barrier_terminal),
-        equal_nan=True,
-    )
+    np.testing.assert_allclose(barrier_on.get(barrier_terminal), barrier_off.get(barrier_terminal), equal_nan=True)
 
     cached = plan.execute(
         base,
@@ -376,17 +326,17 @@ def test_label_graph_is_separate_from_feature_store() -> None:
 
 
 def test_forward_labels_follow_explicit_calendar_across_missing_panel_dates() -> None:
-    panel = pd.DataFrame({
-        "stock_code": ["A", "A", "A"],
-        "trade_date": pd.to_datetime(["2025-01-02", "2025-01-06", "2025-01-07"]),
-        "close": [10.0, 12.0, 13.2],
-    })
+    panel = pd.DataFrame(
+        {
+            "stock_code": ["A", "A", "A"],
+            "trade_date": pd.to_datetime(["2025-01-02", "2025-01-06", "2025-01-07"]),
+            "close": [10.0, 12.0, 13.2],
+        }
+    )
     row_space = RowSpace.from_frame(panel).with_horizons((1, 2))
     original_calendar = row_space.calendar_dates
     original_targets = row_space.target_rows_by_horizon[1].copy()
-    calendar = TradingCalendar.from_values([
-        "2025-01-02", "2025-01-03", "2025-01-06", "2025-01-07",
-    ])
+    calendar = TradingCalendar.from_values(["2025-01-02", "2025-01-03", "2025-01-06", "2025-01-07"])
     base = BaseColumnStore(row_space)
     close = BaseRef("close")
     base.register(close, panel["close"].to_numpy())
@@ -394,9 +344,7 @@ def test_forward_labels_follow_explicit_calendar_across_missing_panel_dates() ->
     graph = LabelGraph()
     one_day = graph.add_forward_return(close, horizon=1)
     two_days = graph.add_forward_return(close, horizon=2)
-    labels = LabelCompiler().compile(graph).execute(
-        base, row_space=row_space, calendar=calendar,
-    )
+    labels = LabelCompiler().compile(graph).execute(base, row_space=row_space, calendar=calendar)
 
     np.testing.assert_allclose(labels.get(one_day), [np.nan, 0.1, np.nan])
     np.testing.assert_allclose(labels.get(two_days), [0.2, np.nan, np.nan])
@@ -408,10 +356,9 @@ def test_forward_labels_follow_explicit_calendar_across_missing_panel_dates() ->
 
 
 def test_label_horizon_rejects_calendar_missing_a_panel_date() -> None:
-    row_space = RowSpace.from_frame(pd.DataFrame({
-        "stock_code": ["A", "A"],
-        "trade_date": pd.to_datetime(["2025-01-02", "2025-01-06"]),
-    }))
+    row_space = RowSpace.from_frame(
+        pd.DataFrame({"stock_code": ["A", "A"], "trade_date": pd.to_datetime(["2025-01-02", "2025-01-06"])})
+    )
     calendar = TradingCalendar.from_values(["2025-01-02", "2025-01-03"])
 
     with pytest.raises(ContractError, match="2025-01-06"):
@@ -428,15 +375,13 @@ def test_run_contract_hash_changes_when_result_changing_identity_changes() -> No
 
 def test_static_universe_provider_applies_declared_code_prefixes() -> None:
     frame = pd.DataFrame(
-        {
-            "stock_code": ["600001.SH", "300001.SZ", "688001.SH"],
-            "trade_date": pd.to_datetime(["2024-01-01"] * 3),
-        }
+        {"stock_code": ["600001.SH", "300001.SZ", "688001.SH"], "trade_date": pd.to_datetime(["2024-01-01"] * 3)}
     )
     row_space = RowSpace.from_frame(frame)
-    universe = StaticSnapshotUniverseProvider(
-        row_space.stock_codes,
-        code_prefixes=("300", "301", "688"),
-    ).resolve(row_space)
-    selected = [row_space.stock_codes[int(asset)] for row, asset in enumerate(row_space.asset_id_by_row) if universe.mask[row]]
+    universe = StaticSnapshotUniverseProvider(row_space.stock_codes, code_prefixes=("300", "301", "688")).resolve(
+        row_space
+    )
+    selected = [
+        row_space.stock_codes[int(asset)] for row, asset in enumerate(row_space.asset_id_by_row) if universe.mask[row]
+    ]
     assert selected == ["300001.SZ", "688001.SH"]

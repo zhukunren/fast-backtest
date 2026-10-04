@@ -4,7 +4,6 @@ import subprocess
 from pathlib import Path, PurePosixPath
 from typing import Iterable
 
-
 STRATEGY_IMPLEMENTATION_EXEMPTION_PATTERNS = (
     "strategy_library/{builtin,custom,generated,validated}/**",
     "web/strategy_library/**/strategy.py",
@@ -57,9 +56,7 @@ _CODEX_STRATEGY_PRODUCTION_DIRS = (
     ("tools", "strategy_authoring"),
 )
 _CODEX_STRATEGY_PRODUCTION_FILES = frozenset(
-    pattern.casefold()
-    for pattern in CODEX_STRATEGY_PRODUCTION_EXEMPTION_PATTERNS
-    if "*" not in pattern
+    pattern.casefold() for pattern in CODEX_STRATEGY_PRODUCTION_EXEMPTION_PATTERNS if "*" not in pattern
 )
 _CODEX_STRATEGY_PRODUCTION_TEST_PREFIXES = (
     "test_agent_strategy_backtest",
@@ -79,12 +76,7 @@ def is_strategy_implementation_path(path: str | Path) -> bool:
     parts = tuple(part.casefold() for part in PurePosixPath(normalize_repo_path(path)).parts)
     if len(parts) >= 3 and parts[0] == "strategy_library" and parts[1] in _STRATEGY_FAMILIES:
         return parts[-1].endswith(".py")
-    return (
-        len(parts) >= 4
-        and parts[0] == "web"
-        and parts[1] == "strategy_library"
-        and parts[-1] == "strategy.py"
-    )
+    return len(parts) >= 4 and parts[0] == "web" and parts[1] == "strategy_library" and parts[-1] == "strategy.py"
 
 
 def is_codex_strategy_production_path(path: str | Path) -> bool:
@@ -121,17 +113,8 @@ def collect_gated_python_files(root: Path, *, active_roots: Iterable[str]) -> li
     active_roots = tuple(active_roots)
     try:
         raw_paths: set[str] = set()
-        for command in (
-            ["git", "ls-files", "*.py"],
-            ["git", "ls-files", "--others", "--exclude-standard", "*.py"],
-        ):
-            completed = subprocess.run(
-                command,
-                cwd=str(root),
-                capture_output=True,
-                text=True,
-                check=True,
-            )
+        for command in (["git", "ls-files", "*.py"], ["git", "ls-files", "--others", "--exclude-standard", "*.py"]):
+            completed = subprocess.run(command, cwd=str(root), capture_output=True, text=True, check=True)
             raw_paths.update(line.strip() for line in completed.stdout.splitlines() if line.strip())
         paths = [root / raw_path for raw_path in raw_paths]
     except (OSError, subprocess.SubprocessError):

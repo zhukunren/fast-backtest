@@ -124,16 +124,19 @@ export class AdminApiError extends Error {
 }
 
 function adminHeaders(token: string, includeContentType = false): HeadersInit {
-  return withAdminToken({
-    Accept: 'application/json',
-    ...(includeContentType ? { 'Content-Type': 'application/json' } : {}),
-  }, token)
+  return withAdminToken(
+    {
+      Accept: 'application/json',
+      ...(includeContentType ? { 'Content-Type': 'application/json' } : {}),
+    },
+    token,
+  )
 }
 
 async function readPayload(response: Response): Promise<Record<string, unknown> | null> {
   try {
     const payload = await response.json()
-    return payload && typeof payload === 'object' ? payload as Record<string, unknown> : null
+    return payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : null
   } catch {
     return null
   }
@@ -201,10 +204,14 @@ export function startVersionUpdate(token: string): Promise<MaintenanceStartRespo
 }
 
 export function uploadStrategy(form: FormData, token: string): Promise<StrategyUploadResponse> {
-  return mutateAdmin<StrategyUploadResponse>('/api/admin/strategies/upload', {
-    method: 'POST',
-    body: form,
-  }, token)
+  return mutateAdmin<StrategyUploadResponse>(
+    '/api/admin/strategies/upload',
+    {
+      method: 'POST',
+      body: form,
+    },
+    token,
+  )
 }
 
 export function renameStrategy(
@@ -224,7 +231,11 @@ export function renameStrategy(
 }
 
 export function deleteStrategy(name: string, token: string): Promise<StrategyDeleteResponse> {
-  return mutateAdmin<StrategyDeleteResponse>(`/api/admin/strategies/${encodeURIComponent(name)}`, {
-    method: 'DELETE',
-  }, token)
+  return mutateAdmin<StrategyDeleteResponse>(
+    `/api/admin/strategies/${encodeURIComponent(name)}`,
+    {
+      method: 'DELETE',
+    },
+    token,
+  )
 }

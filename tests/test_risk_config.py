@@ -1,6 +1,6 @@
-from types import SimpleNamespace
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 # Ensure repo root is on sys.path when running from tests/.
 ROOT = Path(__file__).resolve().parents[1]
@@ -15,28 +15,26 @@ def _make_module(meta):
 
 
 def main():
-    mod = _make_module({
-        "sort_spec": ["-score"],
-        "portfolio_num_j": 1,
-        "portfolio_num_i": 1,
-        "risk_control": {
-            "enable_nv": True,
-            "enable_dd": False,
-            "warn_dd": -0.05,
-            "danger_dd": -0.08,
-            "lock_dd": -0.12,
-        },
-    })
+    mod = _make_module(
+        {
+            "sort_spec": ["-score"],
+            "portfolio_num_j": 1,
+            "portfolio_num_i": 1,
+            "risk_control": {
+                "enable_nv": True,
+                "enable_dd": False,
+                "warn_dd": -0.05,
+                "danger_dd": -0.08,
+                "lock_dd": -0.12,
+            },
+        }
+    )
     cfg = get_strategy_risk_config(module=mod)
     assert cfg.enable_nv is True
     assert cfg.enable_dd is False
     assert abs(cfg.warn_dd + 0.05) < 1e-9
 
-    mod2 = _make_module({
-        "sort_spec": ["-score"],
-        "portfolio_num_j": 1,
-        "portfolio_num_i": 1,
-    })
+    mod2 = _make_module({"sort_spec": ["-score"], "portfolio_num_j": 1, "portfolio_num_i": 1})
     cfg2 = get_strategy_risk_config(module=mod2)
     assert cfg2.enable_nv is False
     assert cfg2.enable_dd is False

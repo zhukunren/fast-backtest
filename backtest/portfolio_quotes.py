@@ -1,4 +1,5 @@
 """Shared phase-price and constraint quote projection for weight execution."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -8,7 +9,7 @@ from .panel_native import QuoteStore
 
 
 def price_map_for_date(
-    quotes: QuoteStore, *, codes: tuple[str, ...], date: pd.Timestamp, column: str,
+    quotes: QuoteStore, *, codes: tuple[str, ...], date: pd.Timestamp, column: str
 ) -> dict[str, float]:
     if column not in quotes.columns:
         return {}
@@ -55,8 +56,11 @@ def quote_bar_for_date(quotes: QuoteStore, *, code: str, date: pd.Timestamp) -> 
         raw_name = quotes.column("stock_name")[row]
         stock_name = str(raw_name).strip() if raw_name is not None else None
     return {
-        "open": _quote_value(quotes, "open", row), "high": _quote_value(quotes, "high", row),
-        "low": _quote_value(quotes, "low", row), "close": _quote_value(quotes, "close", row),
-        "volume": _quote_value(quotes, "volume", row), "previous_close": previous_close,
+        "open": _quote_value(quotes, "open", row),
+        "high": _quote_value(quotes, "high", row),
+        "low": _quote_value(quotes, "low", row),
+        "close": _quote_value(quotes, "close", row),
+        "volume": _quote_value(quotes, "volume", row),
+        "previous_close": previous_close,
         "stock_name": stock_name,
     }

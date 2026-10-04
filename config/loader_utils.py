@@ -1,6 +1,7 @@
 """
 Shared helpers for config section loaders.
 """
+
 from __future__ import annotations
 
 import configparser
@@ -17,12 +18,7 @@ def _apply_bounds(value, *, minimum=None, maximum=None):
 
 
 def pick_raw(
-    parser: configparser.ConfigParser,
-    section: str,
-    option: str,
-    *,
-    env: str | None = None,
-    fallback: str,
+    parser: configparser.ConfigParser, section: str, option: str, *, env: str | None = None, fallback: str
 ) -> str:
     raw = parser.get(section, option, fallback=fallback)
     return pick_env(env, raw) if env else raw
@@ -92,11 +88,4 @@ def pick_float(
     return float(_apply_bounds(value, minimum=minimum, maximum=maximum))
 
 
-__all__ = [
-    "pick_bool",
-    "pick_float",
-    "pick_int",
-    "pick_raw",
-    "pick_text",
-    "split_csv_items",
-]
+__all__ = ["pick_bool", "pick_float", "pick_int", "pick_raw", "pick_text", "split_csv_items"]

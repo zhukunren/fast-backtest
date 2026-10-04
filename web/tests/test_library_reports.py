@@ -17,13 +17,24 @@ from web import library_reports as reports
     ],
 )
 def test_report_uses_recorded_module_training_period(monkeypatch, validation, expected):
-    monkeypatch.setattr(reports, "get_library_catalog", lambda: {"items": [{
-        "name": "demo", "title": "示例策略", "start_time": "20250101", "end_time": "20260922",
-        "cum_return": 0.0,
-    }]})
-    monkeypatch.setattr(reports, "get_library_detail", lambda name: {
-        "strategy_meta": {"validation": validation}, "result": {},
-    })
+    monkeypatch.setattr(
+        reports,
+        "get_library_catalog",
+        lambda: {
+            "items": [
+                {
+                    "name": "demo",
+                    "title": "示例策略",
+                    "start_time": "20250101",
+                    "end_time": "20260922",
+                    "cum_return": 0.0,
+                }
+            ]
+        },
+    )
+    monkeypatch.setattr(
+        reports, "get_library_detail", lambda name: {"strategy_meta": {"validation": validation}, "result": {}}
+    )
     monkeypatch.setattr(reports, "compute_derived_metrics", lambda name: {})
     monkeypatch.setattr(reports, "compute_library_strategy_analysis", lambda name: None)
     report = reports.build_strategy_markdown_report("demo")

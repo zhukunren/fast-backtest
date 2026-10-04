@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 import inspect
 import os
 import threading
+from dataclasses import dataclass
 from typing import Any, Callable
 
 from .runtime_request import ResourceRequest
@@ -28,6 +28,7 @@ class ResourceBudgetError(RuntimeHostError):
 class RuntimeCancelledError(RuntimeHostError):
     """Raised when a request is cancelled cooperatively."""
 
+
 def _available_memory_bytes() -> int | None:
     try:
         import psutil
@@ -47,13 +48,9 @@ def _invoke(callback: Callable[..., Any], argument: Any) -> Any:
     positional = [
         parameter
         for parameter in signature.parameters.values()
-        if parameter.kind
-        in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+        if parameter.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
     ]
-    has_varargs = any(
-        parameter.kind == inspect.Parameter.VAR_POSITIONAL
-        for parameter in signature.parameters.values()
-    )
+    has_varargs = any(parameter.kind == inspect.Parameter.VAR_POSITIONAL for parameter in signature.parameters.values())
     if positional or has_varargs:
         return callback(argument)
     return callback()
@@ -127,14 +124,7 @@ class ResourceHold:
 class ResourceReservation:
     """Active reservation handle returned by :class:`ResourceBudget`."""
 
-    def __init__(
-        self,
-        budget: "ResourceBudget",
-        *,
-        run_id: str,
-        memory_bytes: int,
-        cpu_tokens: int,
-    ) -> None:
+    def __init__(self, budget: "ResourceBudget", *, run_id: str, memory_bytes: int, cpu_tokens: int) -> None:
         self._budget = budget
         self.run_id = str(run_id)
         self.memory_bytes = int(memory_bytes)
@@ -196,22 +186,14 @@ class ResourceReservation:
 class ResourceBudget:
     """One thread-safe owner for active and resident host resources."""
 
-    def __init__(
-        self,
-        *,
-        memory_bytes: int | None = None,
-        cpu_tokens: int | None = None,
-    ) -> None:
+    def __init__(self, *, memory_bytes: int | None = None, cpu_tokens: int | None = None) -> None:
         if memory_bytes is not None and int(memory_bytes) < 0:
             raise ValueError("memory_bytes must be >= 0 or None")
         if cpu_tokens is not None and int(cpu_tokens) < 1:
             raise ValueError("cpu_tokens must be >= 1 or None")
         self.capacity_memory_bytes = None if memory_bytes is None else int(memory_bytes)
         default_cpu_tokens = os.cpu_count() or 1
-        self.capacity_cpu_tokens = max(
-            1,
-            int(default_cpu_tokens if cpu_tokens is None else cpu_tokens),
-        )
+        self.capacity_cpu_tokens = max(1, int(default_cpu_tokens if cpu_tokens is None else cpu_tokens))
         self._active_memory_bytes = 0
         self._resident_memory_bytes = 0
         self._active_cpu_tokens = 0
@@ -230,11 +212,7 @@ class ResourceBudget:
         return cls(memory_bytes=max(0, int(available * fraction)), cpu_tokens=cpu_tokens)
 
     def reserve(
-        self,
-        request: ResourceRequest | dict[str, Any],
-        *,
-        run_id: str,
-        memory_bytes: int | None = None,
+        self, request: ResourceRequest | dict[str, Any], *, run_id: str, memory_bytes: int | None = None
     ) -> ResourceReservation:
         normalized = ResourceRequest.coerce(request)
         requested_memory = normalized.total_memory_bytes if memory_bytes is None else int(memory_bytes)
@@ -263,10 +241,7 @@ class ResourceBudget:
             self._active_cpu_tokens += normalized.cpu_tokens
             self._reservations += 1
             return ResourceReservation(
-                self,
-                run_id=run_id,
-                memory_bytes=requested_memory,
-                cpu_tokens=normalized.cpu_tokens,
+                self, run_id=run_id, memory_bytes=requested_memory, cpu_tokens=normalized.cpu_tokens
             )
 
     def snapshot(self) -> ResourceBudgetSnapshot:
@@ -301,8 +276,7 @@ class ResourceBudget:
             previous = hold.memory_bytes if hold is not None else 0
             delta = amount - previous
             transferred = (
-                min(max(0, delta), int(transferable_bytes), reservation.memory_bytes)
-                if reservation is not None else 0
+                min(max(0, delta), int(transferable_bytes), reservation.memory_bytes) if reservation is not None else 0
             )
             used = self._active_memory_bytes + self._resident_memory_bytes + delta - transferred
             if self.capacity_memory_bytes is not None and used > self.capacity_memory_bytes:
@@ -343,12 +317,7 @@ class ResourceBudget:
             self._active_memory_bytes -= memory_bytes
             self._resident_memory_bytes += memory_bytes
 
-    def _expand(
-        self,
-        reservation: ResourceReservation,
-        memory_bytes: int,
-        cpu_tokens: int,
-    ) -> None:
+    def _expand(self, reservation: ResourceReservation, memory_bytes: int, cpu_tokens: int) -> None:
         with self._lock:
             if reservation._released:
                 raise RuntimeHostError("cannot expand a released reservation")
@@ -356,9 +325,7 @@ class ResourceBudget:
             memory_after = active_memory_after + self._resident_memory_bytes
             cpu_after = self._active_cpu_tokens + int(cpu_tokens)
             memory_limit = self.capacity_memory_bytes
-            if (memory_limit is not None and memory_after > memory_limit) or (
-                cpu_after > self.capacity_cpu_tokens
-            ):
+            if (memory_limit is not None and memory_after > memory_limit) or (cpu_after > self.capacity_cpu_tokens):
                 available_memory = (
                     "unlimited"
                     if memory_limit is None
@@ -375,22 +342,12 @@ class ResourceBudget:
 
     def _release(self, reservation: ResourceReservation) -> None:
         with self._lock:
-            self._active_memory_bytes = max(
-                0,
-                self._active_memory_bytes - reservation.memory_bytes,
-            )
-            self._active_cpu_tokens = max(
-                0,
-                self._active_cpu_tokens - reservation.cpu_tokens,
-            )
+            self._active_memory_bytes = max(0, self._active_memory_bytes - reservation.memory_bytes)
+            self._active_cpu_tokens = max(0, self._active_cpu_tokens - reservation.cpu_tokens)
 
     def _release_resident(self, hold: ResourceHold) -> None:
         with self._lock:
-            self._resident_memory_bytes = max(
-                0,
-                self._resident_memory_bytes - hold.memory_bytes,
-            )
-
+            self._resident_memory_bytes = max(0, self._resident_memory_bytes - hold.memory_bytes)
 
 
 __all__ = [

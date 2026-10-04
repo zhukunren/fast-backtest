@@ -12,7 +12,6 @@ import pytest
 from backtest.artifacts import ArtifactPolicy
 from tools import multi_strategy_backtest as batch
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -63,14 +62,7 @@ def _result(module: str, status: str) -> batch.StrategyResult:
         output_dir=Path("output") / module,
         timed_out=status == "timeout",
         error=(
-            json.dumps(
-                {
-                    "type": "wall_clock_timeout",
-                    "module": module,
-                    "timeout_sec": 1.0,
-                },
-                sort_keys=True,
-            )
+            json.dumps({"type": "wall_clock_timeout", "module": module, "timeout_sec": 1.0}, sort_keys=True)
             if status == "timeout"
             else None
         ),
@@ -78,8 +70,7 @@ def _result(module: str, status: str) -> batch.StrategyResult:
 
 
 def test_batch_runtime_artifact_policy_defaults_follow_retention_mode(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     cfg = SimpleNamespace(paths=SimpleNamespace(repo_root=tmp_path))
     monkeypatch.setenv("RUN_META_GIT", "0")
@@ -97,8 +88,7 @@ def test_batch_runtime_artifact_policy_defaults_follow_retention_mode(
 
 
 def test_strategy_subprocess_timeout_terminates_tree_and_returns_structured_status(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     process = _FakeProcess()
 
@@ -142,8 +132,7 @@ def test_strategy_subprocess_timeout_terminates_tree_and_returns_structured_stat
 
 
 def test_strategy_subprocess_keyboard_interrupt_force_terminates_tree(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     process = _FakeProcess()
 
@@ -179,8 +168,7 @@ def test_strategy_subprocess_keyboard_interrupt_force_terminates_tree(
 
 
 def test_strategy_subprocess_reads_child_result_and_records_exit_code(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     result_dir = tmp_path / "child_results"
     result_path = result_dir / "alpha.json"
@@ -225,8 +213,7 @@ def test_strategy_subprocess_reads_child_result_and_records_exit_code(
 
 
 def test_strategy_subprocess_without_result_is_structured_failure(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     process = _FakeProcess(return_code=7)
     monkeypatch.setattr(batch.subprocess, "Popen", lambda *args, **kwargs: process)
@@ -243,34 +230,21 @@ def test_strategy_subprocess_without_result_is_structured_failure(
 
     assert result.status == "failed"
     assert result.exit_code == 7
-    assert json.loads(result.error or "{}") == {
-        "exit_code": 7,
-        "type": "child_no_result",
-    }
+    assert json.loads(result.error or "{}") == {"exit_code": 7, "type": "child_no_result"}
 
 
-def test_windows_tree_cleanup_uses_taskkill_tree_force(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_windows_tree_cleanup_uses_taskkill_tree_force(monkeypatch: pytest.MonkeyPatch) -> None:
     process = _FakeProcess(pid=24680)
     calls: list[tuple[list[str], dict[str, object]]] = []
     monkeypatch.setattr(batch, "os", SimpleNamespace(name="nt"))
-    monkeypatch.setattr(
-        batch.subprocess,
-        "run",
-        lambda command, **kwargs: calls.append((command, kwargs)),
-    )
+    monkeypatch.setattr(batch.subprocess, "run", lambda command, **kwargs: calls.append((command, kwargs)))
 
     batch._terminate_process_tree(process, grace_sec=0.1, force_tree=True)
 
     assert calls == [
         (
             ["taskkill", "/PID", "24680", "/T", "/F"],
-            {
-                "check": False,
-                "stdout": subprocess.DEVNULL,
-                "stderr": subprocess.DEVNULL,
-            },
+            {"check": False, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL},
         )
     ]
     assert process.wait_timeouts == [0.1]
@@ -300,15 +274,11 @@ def test_tree_cleanup_kills_and_reaps_parent_when_tree_command_does_not_stop_it(
 
 
 def test_timeout_checkpoint_is_incremental_and_next_strategy_runs(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     output_dir = tmp_path / "multi_strategy"
     checkpoint_path = output_dir / "checkpoint.json"
-    targets = [
-        "strategy_library.generated.alpha",
-        "strategy_library.generated.beta",
-    ]
+    targets = ["strategy_library.generated.alpha", "strategy_library.generated.beta"]
     calls: list[str] = []
 
     def _run(module: str, **kwargs):
@@ -319,23 +289,14 @@ def test_timeout_checkpoint_is_incremental_and_next_strategy_runs(
             assert payload["status"] == "running"
             assert payload["completed_count"] == 1
             assert payload["results"][0]["status"] == "timeout"
-            with (output_dir / "summary.csv").open(
-                newline="",
-                encoding="utf-8-sig",
-            ) as handle:
+            with (output_dir / "summary.csv").open(newline="", encoding="utf-8-sig") as handle:
                 assert [row["status"] for row in csv.DictReader(handle)] == ["timeout"]
             return _result(module, "completed")
         return _result(module, "timeout")
 
     monkeypatch.setattr(batch, "tqdm", lambda items, **kwargs: _Progress(items))
     monkeypatch.setattr(batch, "_run_strategy_subprocess", _run)
-    batch._write_batch_checkpoint(
-        checkpoint_path,
-        targets=targets,
-        results=[],
-        status="running",
-        timeout_sec=1.0,
-    )
+    batch._write_batch_checkpoint(checkpoint_path, targets=targets, results=[], status="running", timeout_sec=1.0)
 
     with batch.SummaryCsvWriter(output_dir) as writer:
         results = batch._run_strategy_targets(
@@ -353,17 +314,13 @@ def test_timeout_checkpoint_is_incremental_and_next_strategy_runs(
     assert calls == targets
     assert [result.status for result in results] == ["timeout", "completed"]
     assert payload["completed_count"] == 2
-    assert [item["status"] for item in payload["results"]] == [
-        "timeout",
-        "completed",
-    ]
+    assert [item["status"] for item in payload["results"]] == ["timeout", "completed"]
     assert payload["results"][0]["timed_out"] is True
     assert json.loads(payload["results"][0]["error"])["type"] == "wall_clock_timeout"
 
 
 def test_parallel_supervisor_writes_checkpoint_after_each_completion(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     output_dir = tmp_path / "multi_strategy"
     checkpoint_path = output_dir / "checkpoint.json"
@@ -384,13 +341,7 @@ def test_parallel_supervisor_writes_checkpoint_after_each_completion(
         return _result(module, "completed")
 
     monkeypatch.setattr(batch, "_run_strategy_subprocess", _run)
-    batch._write_batch_checkpoint(
-        checkpoint_path,
-        targets=targets,
-        results=[],
-        status="running",
-        timeout_sec=1.0,
-    )
+    batch._write_batch_checkpoint(checkpoint_path, targets=targets, results=[], status="running", timeout_sec=1.0)
 
     with batch.SummaryCsvWriter(output_dir) as writer:
         results = batch._run_strategy_targets(
@@ -408,37 +359,19 @@ def test_parallel_supervisor_writes_checkpoint_after_each_completion(
     payload = json.loads(checkpoint_path.read_text(encoding="utf-8"))
     assert len(started) == 3
     assert payload["completed_count"] == 3
-    assert [item["module"] for item in payload["results"]] == [
-        result.module for result in results
-    ]
-    with (output_dir / "summary.csv").open(
-        newline="",
-        encoding="utf-8-sig",
-    ) as handle:
+    assert [item["module"] for item in payload["results"]] == [result.module for result in results]
+    with (output_dir / "summary.csv").open(newline="", encoding="utf-8-sig") as handle:
         assert len(list(csv.DictReader(handle))) == 3
 
 
-def test_parallel_supervisor_uses_main_process_scheduler(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_parallel_supervisor_uses_main_process_scheduler(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     output_dir = tmp_path / "multi_strategy"
     checkpoint_path = output_dir / "checkpoint.json"
     targets = ["strategy_library.generated.alpha"]
 
-    monkeypatch.setattr(
-        batch,
-        "_run_strategy_subprocess",
-        lambda module, **kwargs: _result(module, "completed"),
-    )
+    monkeypatch.setattr(batch, "_run_strategy_subprocess", lambda module, **kwargs: _result(module, "completed"))
 
-    batch._write_batch_checkpoint(
-        checkpoint_path,
-        targets=targets,
-        results=[],
-        status="running",
-        timeout_sec=1.0,
-    )
+    batch._write_batch_checkpoint(checkpoint_path, targets=targets, results=[], status="running", timeout_sec=1.0)
 
     with batch.SummaryCsvWriter(output_dir) as writer:
         results = batch._run_strategy_targets(
@@ -457,17 +390,14 @@ def test_parallel_supervisor_uses_main_process_scheduler(
 
 
 def test_keyboard_interrupt_cleans_active_processes_and_checkpoints(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     output_dir = tmp_path / "multi_strategy"
     checkpoint_path = output_dir / "checkpoint.json"
     cleaned: list[bool] = []
     monkeypatch.setattr(batch, "tqdm", lambda items, **kwargs: _Progress(items))
     monkeypatch.setattr(
-        batch,
-        "_run_strategy_subprocess",
-        lambda *args, **kwargs: (_ for _ in ()).throw(KeyboardInterrupt()),
+        batch, "_run_strategy_subprocess", lambda *args, **kwargs: (_ for _ in ()).throw(KeyboardInterrupt())
     )
     monkeypatch.setattr(batch, "_terminate_active_processes", lambda: cleaned.append(True))
 

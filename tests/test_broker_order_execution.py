@@ -16,17 +16,11 @@ from backtest.broker.order import Position
 from backtest.broker.plan import TradePlan
 from trading.market_rules import limit_price
 
-
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _cost_config(
-    *,
-    enabled: bool = False,
-    commission_rate: float = 0.0,
-    slippage_bps: float = 0.0,
-) -> SimpleNamespace:
+def _cost_config(*, enabled: bool = False, commission_rate: float = 0.0, slippage_bps: float = 0.0) -> SimpleNamespace:
     return SimpleNamespace(
         enable=enabled,
         commission_rate=commission_rate,
@@ -39,10 +33,7 @@ def _cost_config(
 
 
 def _constraints(
-    *,
-    enable_limit: bool = False,
-    enable_volume_limit: bool = False,
-    max_participation_rate: float = 1.0,
+    *, enable_limit: bool = False, enable_volume_limit: bool = False, max_participation_rate: float = 1.0
 ) -> SimpleNamespace:
     return SimpleNamespace(
         enable_no_trade_day=False,
@@ -68,22 +59,13 @@ def _price_meta(
         "high": values.copy(),
         "low": values.copy(),
         "close": values.copy(),
-        "pre_close": (
-            np.asarray(pre_close, dtype=np.float64) if pre_close is not None else None
-        ),
-        "volume": (
-            np.asarray(volumes, dtype=np.float64) if volumes is not None else None
-        ),
+        "pre_close": (np.asarray(pre_close, dtype=np.float64) if pre_close is not None else None),
+        "volume": (np.asarray(volumes, dtype=np.float64) if volumes is not None else None),
         "stock_name": None,
     }
 
 
-def _plan(
-    date: pd.Timestamp,
-    *,
-    entry_price_type: str = "open",
-    exit_price_type: str = "close",
-) -> TradePlan:
+def _plan(date: pd.Timestamp, *, entry_price_type: str = "open", exit_price_type: str = "close") -> TradePlan:
     return TradePlan(
         stock_code="AAA.SZ",
         signal_date=date,
@@ -109,32 +91,15 @@ def _state(
 ) -> SimpleNamespace:
     costs = cost_cfg or _cost_config()
     broker = SimpleBroker(
-        cfg=BrokerConfig(
-            initial_cash=cash,
-            lot_size=1,
-            allow_partial_fill=allow_partial_fill,
-            cash_buffer_pct=0.0,
-        ),
+        cfg=BrokerConfig(initial_cash=cash, lot_size=1, allow_partial_fill=allow_partial_fill, cash_buffer_pct=0.0),
         cost_cfg=costs,
         cash=cash,
     )
     price_values = prices or [10.0] * len(dates)
     return SimpleNamespace(
-        cfg=SimpleNamespace(
-            portfolio=SimpleNamespace(
-                cash_buffer_pct=0.0,
-                position_size_method="equal",
-            )
-        ),
+        cfg=SimpleNamespace(portfolio=SimpleNamespace(cash_buffer_pct=0.0, position_size_method="equal")),
         broker=broker,
-        price_meta={
-            "AAA.SZ": _price_meta(
-                dates,
-                prices=price_values,
-                volumes=volumes,
-                pre_close=pre_close,
-            )
-        },
+        price_meta={"AAA.SZ": _price_meta(dates, prices=price_values, volumes=volumes, pre_close=pre_close)},
         constraints=constraints or _constraints(),
         lot_size=1,
         max_positions=1,
@@ -199,11 +164,7 @@ def test_entry_executor_commits_normal_fill_and_cycle_state() -> None:
 
 def test_entry_executor_preserves_broker_partial_fill_accounting() -> None:
     dates = pd.DatetimeIndex([pd.Timestamp("2024-01-02")])
-    state = _state(
-        dates,
-        cash=100.0,
-        cost_cfg=_cost_config(enabled=True, commission_rate=0.10),
-    )
+    state = _state(dates, cash=100.0, cost_cfg=_cost_config(enabled=True, commission_rate=0.10))
 
     _execute_entry(state, _plan(dates[0]), dates[0])
 
@@ -215,13 +176,7 @@ def test_entry_executor_preserves_broker_partial_fill_accounting() -> None:
 def test_entry_executor_enforces_position_budget_after_costs_and_slippage() -> None:
     dates = pd.DatetimeIndex([pd.Timestamp("2024-01-02")])
     state = _state(
-        dates,
-        cash=100_000.0,
-        cost_cfg=_cost_config(
-            enabled=True,
-            commission_rate=0.0003,
-            slippage_bps=100.0,
-        ),
+        dates, cash=100_000.0, cost_cfg=_cost_config(enabled=True, commission_rate=0.0003, slippage_bps=100.0)
     )
     state.max_gross_exposure = 0.5
     state.max_single_position_pct = 0.5
@@ -237,12 +192,7 @@ def test_entry_executor_enforces_position_budget_after_costs_and_slippage() -> N
 def test_entry_executor_records_market_risk_rejection_without_fill() -> None:
     dates = pd.DatetimeIndex([pd.Timestamp("2024-01-02")])
     locked_price = limit_price(10.0, 0.098, side="up")
-    state = _state(
-        dates,
-        constraints=_constraints(enable_limit=True),
-        prices=[locked_price],
-        pre_close=[10.0],
-    )
+    state = _state(dates, constraints=_constraints(enable_limit=True), prices=[locked_price], pre_close=[10.0])
 
     _execute_entry(state, _plan(dates[0]), dates[0])
 
@@ -255,10 +205,7 @@ def test_entry_executor_records_market_risk_rejection_without_fill() -> None:
 def test_entry_executor_failed_submission_rolls_back_financial_state() -> None:
     dates = pd.DatetimeIndex([pd.Timestamp("2024-01-02")])
     state = _state(
-        dates,
-        cash=100.0,
-        allow_partial_fill=False,
-        cost_cfg=_cost_config(enabled=True, commission_rate=0.10),
+        dates, cash=100.0, allow_partial_fill=False, cost_cfg=_cost_config(enabled=True, commission_rate=0.10)
     )
 
     _execute_entry(state, _plan(dates[0]), dates[0])
@@ -266,43 +213,24 @@ def test_entry_executor_failed_submission_rolls_back_financial_state() -> None:
     assert state.broker.cash == 100.0
     assert state.broker.positions == {}
     assert state.broker.fills == []
-    assert [(order.status, order.reason) for order in state.broker.orders] == [
-        ("rejected", "insufficient_cash")
-    ]
+    assert [(order.status, order.reason) for order in state.broker.orders] == [("rejected", "insufficient_cash")]
 
 
 def test_exit_executor_transitions_partial_fill_to_pending_then_closed() -> None:
     dates = pd.date_range("2024-01-02", periods=2, freq="D")
     state = _state(
-        dates,
-        constraints=_constraints(
-            enable_volume_limit=True,
-            max_participation_rate=0.5,
-        ),
-        volumes=[100.0, 100.0],
+        dates, constraints=_constraints(enable_volume_limit=True, max_participation_rate=0.5), volumes=[100.0, 100.0]
     )
-    state.broker.positions["AAA.SZ"] = Position(
-        stock_code="AAA.SZ",
-        qty=100,
-        avg_cost=10.0,
-        last_price=10.0,
-    )
+    state.broker.positions["AAA.SZ"] = Position(stock_code="AAA.SZ", qty=100, avg_cost=10.0, last_price=10.0)
     plan = _plan(dates[0])
     executor = BrokerExitExecutor(state)
 
-    executor.execute_exit_plans(
-        [plan],
-        date=dates[0],
-        date_np=np.datetime64(dates[0], "ns"),
-    )
+    executor.execute_exit_plans([plan], date=dates[0], date_np=np.datetime64(dates[0], "ns"))
 
     assert state.broker.position_qty("AAA.SZ") == 50
     assert state.pending_exits == {"AAA.SZ": "open"}
 
-    executor.process_open_exits(
-        date=dates[1],
-        date_np=np.datetime64(dates[1], "ns"),
-    )
+    executor.process_open_exits(date=dates[1], date_np=np.datetime64(dates[1], "ns"))
 
     assert state.broker.position_qty("AAA.SZ") == 0
     assert state.pending_exits == {}
@@ -312,11 +240,7 @@ def test_exit_executor_transitions_partial_fill_to_pending_then_closed() -> None
 def test_broker_order_owners_keep_one_way_dependencies() -> None:
     def imported_modules(relative_path: str) -> set[str]:
         tree = ast.parse((ROOT / relative_path).read_text(encoding="utf-8"))
-        return {
-            node.module
-            for node in ast.walk(tree)
-            if isinstance(node, ast.ImportFrom) and node.module is not None
-        }
+        return {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module is not None}
 
     owner_paths = (
         "backtest/broker/execution_contracts.py",
@@ -337,9 +261,6 @@ def test_broker_order_owner_files_stay_below_500_lines() -> None:
         "backtest/broker/entry_execution.py",
         "backtest/broker/exit_execution.py",
     )
-    line_counts = {
-        path: len((ROOT / path).read_text(encoding="utf-8").splitlines())
-        for path in relative_paths
-    }
+    line_counts = {path: len((ROOT / path).read_text(encoding="utf-8").splitlines()) for path in relative_paths}
 
     assert {path: lines for path, lines in line_counts.items() if lines >= 500} == {}

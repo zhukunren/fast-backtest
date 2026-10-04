@@ -1,22 +1,20 @@
 """Tests for factor visualization module."""
+
 import pytest
 
 from factor_runtime.contracts import FactorMetrics, FactorRunResult
 from factor_runtime.visualization import (
+    create_factor_dashboard,
+    plot_factor_comparison,
     plot_ic_time_series,
     plot_layer_returns_heatmap,
-    plot_factor_comparison,
-    create_factor_dashboard,
 )
 
 
 @pytest.fixture
 def sample_result(tmp_path):
     """Create a sample factor result with daily records."""
-    from factor_runtime.contracts import (
-        FactorDefinition,
-        FactorEvaluationSpec,
-    )
+    from factor_runtime.contracts import FactorDefinition, FactorEvaluationSpec
     from quant_runtime.contracts import RunContract
     from quant_runtime.stores import FeatureRef
 
@@ -44,26 +42,30 @@ def sample_result(tmp_path):
     daily_records = []
     for i in range(90):
         date = f"2024-01-{(i % 31) + 1:02d}"
-        daily_records.append({
-            "trade_date": date,
-            "horizon": 1,
-            "ic": 0.03 + (i % 10) * 0.01,
-            "rank_ic": 0.04 + (i % 10) * 0.01,
-            "long_short_return": 0.002 + (i % 10) * 0.001,
-        })
+        daily_records.append(
+            {
+                "trade_date": date,
+                "horizon": 1,
+                "ic": 0.03 + (i % 10) * 0.01,
+                "rank_ic": 0.04 + (i % 10) * 0.01,
+                "long_short_return": 0.002 + (i % 10) * 0.001,
+            }
+        )
 
     # Create layer records
     layer_records = []
     for i in range(90):
         date = f"2024-01-{(i % 31) + 1:02d}"
         for quantile in range(1, 6):
-            layer_records.append({
-                "trade_date": date,
-                "horizon": 1,
-                "quantile": quantile,
-                "mean_return": 0.001 * quantile + (i % 10) * 0.0001,
-                "count": 100,
-            })
+            layer_records.append(
+                {
+                    "trade_date": date,
+                    "horizon": 1,
+                    "quantile": quantile,
+                    "mean_return": 0.001 * quantile + (i % 10) * 0.0001,
+                    "count": 100,
+                }
+            )
 
     metrics = (
         FactorMetrics(
@@ -96,11 +98,7 @@ def test_plot_ic_time_series(sample_result, tmp_path):
     """Test IC time series plotting."""
     output_path = tmp_path / "ic_series.html"
 
-    result = plot_ic_time_series(
-        sample_result,
-        horizon=1,
-        output_path=output_path,
-    )
+    result = plot_ic_time_series(sample_result, horizon=1, output_path=output_path)
 
     assert result["status"] == "success"
     assert output_path.exists()
@@ -115,11 +113,7 @@ def test_plot_layer_returns_heatmap(sample_result, tmp_path):
     """Test layered returns heatmap plotting."""
     output_path = tmp_path / "heatmap.html"
 
-    result = plot_layer_returns_heatmap(
-        sample_result,
-        horizon=1,
-        output_path=output_path,
-    )
+    result = plot_layer_returns_heatmap(sample_result, horizon=1, output_path=output_path)
 
     assert result["status"] == "success"
     assert output_path.exists()
@@ -136,12 +130,7 @@ def test_plot_factor_comparison(sample_result, tmp_path):
 
     output_path = tmp_path / "comparison.html"
 
-    result = plot_factor_comparison(
-        [sample_result, result_b],
-        metric="mean_ic",
-        horizon=1,
-        output_path=output_path,
-    )
+    result = plot_factor_comparison([sample_result, result_b], metric="mean_ic", horizon=1, output_path=output_path)
 
     assert result["status"] == "success"
     assert output_path.exists()
@@ -152,10 +141,7 @@ def test_create_factor_dashboard(sample_result, tmp_path):
     """Test complete dashboard creation."""
     output_dir = tmp_path / "dashboard"
 
-    result = create_factor_dashboard(
-        sample_result,
-        output_dir=output_dir,
-    )
+    result = create_factor_dashboard(sample_result, output_dir=output_dir)
 
     assert result["status"] == "success"
     assert output_dir.exists()

@@ -1,20 +1,17 @@
 """Build and order one read-only strategy entry for the Web catalog."""
+
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
 
 from web import library_cache, library_cache_identity
-from web.library_catalog_metrics import (
-    derive_comparable_metrics,
-    normalize_drawdown_metric,
-    parse_metric,
-)
+from web.library_catalog_metrics import derive_comparable_metrics, normalize_drawdown_metric, parse_metric
 from web.library_metadata import (
-    LIBRARY_ROOT,
     _STATUS_LABELS,
     _WEB_BACKTEST_END,
     _WEB_BACKTEST_START,
+    LIBRARY_ROOT,
     _build_strategy_profile,
     _family_info,
     _is_local_strategy_module,
@@ -41,28 +38,17 @@ def build_library_entry(directory: Path) -> dict[str, Any]:
     family, family_label = _family_info(module)
 
     source_path = _resolve_library_strategy_file(directory, module)
-    source_snapshot = (
-        _local_source_file_name(directory, source_path)
-        if _is_local_strategy_module(module)
-        else None
-    )
+    source_snapshot = _local_source_file_name(directory, source_path) if _is_local_strategy_module(module) else None
     snapshot, generation_diag = library_cache._resolve_library_cache_context(directory.name)
     cache_diag = library_cache._diagnose_library_cache(
-        directory.name,
-        snapshot=snapshot,
-        generation_diag=generation_diag,
+        directory.name, snapshot=snapshot, generation_diag=generation_diag
     )
     raw_cached_meta = (
-        library_cache._read_cached_meta_raw(directory.name, snapshot=snapshot)
-        if snapshot is not None
-        else None
+        library_cache._read_cached_meta_raw(directory.name, snapshot=snapshot) if snapshot is not None else None
     )
     cached_meta = None
     if snapshot is not None and cache_diag.get("cache_status") in {"valid", "failed"}:
-        cached_meta = library_cache._read_cached_meta_raw(
-            directory.name,
-            snapshot=snapshot,
-        )
+        cached_meta = library_cache._read_cached_meta_raw(directory.name, snapshot=snapshot)
     # A published generation is the historical result shown by the Web
     # library. Source/config changes do not turn that result into an expired
     # one; generation integrity and the recorded run status remain authoritative.
@@ -73,10 +59,7 @@ def build_library_entry(directory: Path) -> dict[str, Any]:
     # A config comment may provide an explicit administrator display label.
     fallback_title = _pretty_name(directory.name)
     profile = _build_strategy_profile(
-        directory=directory,
-        notes=notes,
-        source_path=source_path,
-        fallback_title=fallback_title,
+        directory=directory, notes=notes, source_path=source_path, fallback_title=fallback_title
     )
     title = profile.get("display_title") or profile["title"]
     summary = profile["summary"]
@@ -101,36 +84,21 @@ def build_library_entry(directory: Path) -> dict[str, Any]:
     elif cache_diag.get("latest_attempt_status") in {"failed", "config_failed", "error"}:
         status = str(cache_diag.get("latest_attempt_status"))
     error = library_cache._cached_error(cached_meta) or (
-        str(cache_diag.get("latest_attempt_error") or "")
-        if status in {"failed", "config_failed", "error"}
-        else ""
+        str(cache_diag.get("latest_attempt_error") or "") if status in {"failed", "config_failed", "error"} else ""
     )
 
     sparkline = None
-    if (
-        cache_diag.get("cache_status") != "failed"
-        and isinstance(metric_meta, dict)
-        and "sparkline" in metric_meta
-    ):
+    if cache_diag.get("cache_status") != "failed" and isinstance(metric_meta, dict) and "sparkline" in metric_meta:
         sparkline = metric_meta["sparkline"]
 
     description_manifest = profile.get("strategy_description")
-    description_runtime = (
-        description_manifest.get("runtime", {})
-        if isinstance(description_manifest, dict)
-        else {}
-    )
+    description_runtime = description_manifest.get("runtime", {}) if isinstance(description_manifest, dict) else {}
     top_n = _parse_int_text(description_runtime.get("top_n"))
     portfolio_num_j = _parse_int_text(description_runtime.get("portfolio_num_j"))
     portfolio_num_i = _parse_int_text(description_runtime.get("portfolio_num_i"))
     portfolio_engine = str(cfg.get("portfolio.engine") or "").strip().casefold()
     is_dynamic_target_weight = portfolio_engine == "target_weight"
-    if (
-        not is_dynamic_target_weight
-        and top_n is None
-        and portfolio_num_j is not None
-        and portfolio_num_i is not None
-    ):
+    if not is_dynamic_target_weight and top_n is None and portfolio_num_j is not None and portfolio_num_i is not None:
         top_n = portfolio_num_j * portfolio_num_i
     if is_dynamic_target_weight:
         top_n = None
@@ -163,9 +131,7 @@ def build_library_entry(directory: Path) -> dict[str, Any]:
     evaluation_id = str((evaluation_identity or {}).get("id") or "")
     evaluation_context_id = str((evaluation_identity or {}).get("context_id") or "")
     evaluation_default_eligible = (
-        bool(evaluation_identity.get("default_eligible"))
-        if isinstance(evaluation_identity, dict)
-        else None
+        bool(evaluation_identity.get("default_eligible")) if isinstance(evaluation_identity, dict) else None
     )
     metric_window = library_cache_identity._cached_meta_window(metric_meta)
     if not metric_window["start_time"]:
@@ -229,7 +195,9 @@ def build_library_entry(directory: Path) -> dict[str, Any]:
         "evaluation_context_id": evaluation_context_id or None,
         "evaluation_default_eligible": evaluation_default_eligible,
         "evaluation_status": "valid" if cache_diag.get("cache_status") == "valid" else status,
-        "evaluation_status_label": "评估有效" if cache_diag.get("cache_status") == "valid" else _STATUS_LABELS.get(status, status),
+        "evaluation_status_label": "评估有效"
+        if cache_diag.get("cache_status") == "valid"
+        else _STATUS_LABELS.get(status, status),
         "evaluation_comparable": evaluation_comparable,
         "evaluation_window": metric_window,
         "evaluation_window_label": evaluation_window_label,
@@ -283,12 +251,14 @@ def sort_library_entries(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 return float(value)
         return float("-inf")
 
-    entries.sort(key=lambda item: (
-        status_order.get(str(item.get("status")), 9),
-        -risk_score(item),
-        str(item.get("family", "")).casefold(),
-        str(item.get("name", "")).casefold(),
-    ))
+    entries.sort(
+        key=lambda item: (
+            status_order.get(str(item.get("status")), 9),
+            -risk_score(item),
+            str(item.get("family", "")).casefold(),
+            str(item.get("name", "")).casefold(),
+        )
+    )
 
     rank = 0
     for item in entries:

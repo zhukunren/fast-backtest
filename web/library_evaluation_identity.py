@@ -1,4 +1,5 @@
 """Stable evaluation identities for Web library backtest results."""
+
 from __future__ import annotations
 
 import hashlib
@@ -12,18 +13,8 @@ from typing import Any, Mapping
 from backtest.result import CurvePayload, RunResult
 from config import apply_config_overrides
 
-
 EVALUATION_IDENTITY_SCHEMA_VERSION = 1
-_SENSITIVE_CONFIG_KEYS = frozenset(
-    {
-        "access_key",
-        "api_key",
-        "password",
-        "secret",
-        "secret_key",
-        "token",
-    }
-)
+_SENSITIVE_CONFIG_KEYS = frozenset({"access_key", "api_key", "password", "secret", "secret_key", "token"})
 
 
 def _canonical_identity_value(value: Any, *, key: str = "") -> Any:
@@ -34,10 +25,7 @@ def _canonical_identity_value(value: Any, *, key: str = "") -> Any:
     if isinstance(value, Mapping):
         return {
             str(raw_key): _canonical_identity_value(raw_value, key=str(raw_key))
-            for raw_key, raw_value in sorted(
-                value.items(),
-                key=lambda item: str(item[0]).casefold(),
-            )
+            for raw_key, raw_value in sorted(value.items(), key=lambda item: str(item[0]).casefold())
         }
     if isinstance(value, (list, tuple, set, frozenset)):
         items = [_canonical_identity_value(item) for item in value]
@@ -53,20 +41,13 @@ def _canonical_identity_value(value: Any, *, key: str = "") -> Any:
 
 def _stable_identity_hash(payload: Mapping[str, Any]) -> str:
     canonical = _canonical_identity_value(payload)
-    encoded = json.dumps(
-        canonical,
-        ensure_ascii=False,
-        allow_nan=False,
-        separators=(",", ":"),
-        sort_keys=True,
-    ).encode("utf-8")
+    encoded = json.dumps(canonical, ensure_ascii=False, allow_nan=False, separators=(",", ":"), sort_keys=True).encode(
+        "utf-8"
+    )
     return hashlib.sha256(encoded).hexdigest()
 
 
-def _resolved_execution_config(
-    base_cfg: Any,
-    overrides: Mapping[str, Any],
-) -> dict[str, Any]:
+def _resolved_execution_config(base_cfg: Any, overrides: Mapping[str, Any]) -> dict[str, Any]:
     """Return the full resolved semantic config without output paths or secrets."""
     try:
         resolved = apply_config_overrides(base_cfg, overrides)
@@ -110,10 +91,7 @@ def _normalize_identity_date(value: Any) -> str:
     return digits
 
 
-def _observed_data_cutoff(
-    run_result: RunResult | None,
-    effective_window: Mapping[str, Any],
-) -> str:
+def _observed_data_cutoff(run_result: RunResult | None, effective_window: Mapping[str, Any]) -> str:
     if isinstance(run_result, RunResult):
         payload = run_result.payload
         curve = payload.equity_curve if isinstance(payload, CurvePayload) else None
@@ -123,9 +101,7 @@ def _observed_data_cutoff(
                     continue
                 dates = [
                     normalized
-                    for normalized in (
-                        _normalize_identity_date(value) for value in curve[column].tolist()
-                    )
+                    for normalized in (_normalize_identity_date(value) for value in curve[column].tolist())
                     if normalized
                 ]
                 if dates:
@@ -148,9 +124,7 @@ def _build_evaluation_identity(
     meta: Mapping[str, Any],
 ) -> dict[str, Any]:
     configured_window = cache_config.get("configured_window")
-    configured_window = (
-        dict(configured_window) if isinstance(configured_window, Mapping) else {}
-    )
+    configured_window = dict(configured_window) if isinstance(configured_window, Mapping) else {}
     normalized_effective_window = {
         "start_time": _normalize_identity_date(effective_window.get("start_time")),
         "end_time": _normalize_identity_date(effective_window.get("end_time")),
@@ -165,8 +139,7 @@ def _build_evaluation_identity(
         }
         run_kind = (
             "ad_hoc"
-            if date_overrides is not None
-            and normalized_effective_window != normalized_configured_window
+            if date_overrides is not None and normalized_effective_window != normalized_configured_window
             else "default"
         )
     data_cutoff = _observed_data_cutoff(run_result, normalized_effective_window)
@@ -178,21 +151,13 @@ def _build_evaluation_identity(
     data_identity = meta.get("data_identity")
     if not isinstance(data_identity, Mapping):
         pit_snapshot = meta.get("pit_snapshot")
-        data_identity = (
-            {"pit_snapshot": pit_snapshot}
-            if isinstance(pit_snapshot, Mapping)
-            else None
-        )
+        data_identity = {"pit_snapshot": pit_snapshot} if isinstance(pit_snapshot, Mapping) else None
     if isinstance(data_identity, Mapping):
         data_manifest_hash = _stable_identity_hash(data_identity)
         stable_data_identity: dict[str, Any] | None = dict(data_identity)
     else:
         data_manifest = meta.get("data_manifest")
-        data_manifest_hash = (
-            _stable_identity_hash(data_manifest)
-            if isinstance(data_manifest, Mapping)
-            else ""
-        )
+        data_manifest_hash = _stable_identity_hash(data_manifest) if isinstance(data_manifest, Mapping) else ""
         stable_data_identity = None
 
     context_material = {
@@ -218,11 +183,7 @@ def _build_evaluation_identity(
         "schema": EVALUATION_IDENTITY_SCHEMA_VERSION,
         "context_id": context_id,
         "run_kind": run_kind,
-        "strategy": {
-            "name": name,
-            "module": module,
-            "source": source,
-        },
+        "strategy": {"name": name, "module": module, "source": source},
         "provenance": provenance,
         "data_manifest_hash": data_manifest_hash,
     }

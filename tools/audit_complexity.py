@@ -73,10 +73,7 @@ def parse_ruff_diagnostics(payload: Iterable[Mapping[str, Any]], *, root: Path =
         line = int(location.get("row") or 0) if isinstance(location, Mapping) else 0
         records.append(
             ComplexityRecord(
-                path=relative_path,
-                symbol=match.group("symbol"),
-                complexity=int(match.group("complexity")),
-                line=line,
+                path=relative_path, symbol=match.group("symbol"), complexity=int(match.group("complexity")), line=line
             )
         )
     return sorted(records, key=lambda item: (item.path.casefold(), item.line, item.symbol.casefold()))
@@ -106,9 +103,7 @@ def evaluate_complexity(
         if budget is None:
             violations.append({"kind": "unbudgeted_complexity", **asdict(record), "threshold": threshold})
         elif record.complexity > int(budget):
-            violations.append(
-                {"kind": "complexity_budget_exceeded", **asdict(record), "budget": int(budget)}
-            )
+            violations.append({"kind": "complexity_budget_exceeded", **asdict(record), "budget": int(budget)})
 
     stale_budgets = sorted(set(effective_budgets) - seen, key=str.casefold)
     for key in stale_budgets:
@@ -189,13 +184,7 @@ def collect_complexity(*, root: Path = ROOT, threshold: int = DEFAULT_THRESHOLD)
         "json",
     ]
     completed = subprocess.run(
-        command,
-        cwd=str(root),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
+        command, cwd=str(root), capture_output=True, text=True, encoding="utf-8", errors="replace", check=False
     )
     if completed.returncode not in {0, 1}:
         raise RuntimeError(completed.stderr.strip() or f"Ruff complexity scan failed: rc={completed.returncode}")

@@ -13,17 +13,9 @@ from backtest.reporting.diagnostic_projection import (
 
 def test_diagnostic_projection_owner_preserves_equity_and_trade_metrics() -> None:
     equity = pd.DataFrame(
-        {
-            "trade_date": pd.to_datetime(["2024-01-03", "2024-01-02", "2024-01-04"]),
-            "sum_net_value": [1.1, 1.0, 1.2],
-        }
+        {"trade_date": pd.to_datetime(["2024-01-03", "2024-01-02", "2024-01-04"]), "sum_net_value": [1.1, 1.0, 1.2]}
     )
-    trades = pd.DataFrame(
-        {
-            "stock_code": ["BBB.SZ", "AAA.SZ", "AAA.SZ", "CCC.SZ"],
-            "盈亏": [0.10, 0.20, -0.05, 0.05],
-        }
-    )
+    trades = pd.DataFrame({"stock_code": ["BBB.SZ", "AAA.SZ", "AAA.SZ", "CCC.SZ"], "盈亏": [0.10, 0.20, -0.05, 0.05]})
 
     metrics = _metrics_from_equity(equity.sort_values("trade_date", kind="mergesort"))
     concentration = _build_trade_concentration(trades)
@@ -39,13 +31,7 @@ def test_diagnostic_projection_owner_builds_deterministic_multi_start_summary() 
 
     def runner(start: str, end: str) -> dict[str, float]:
         observed.append((start, end))
-        return {
-            "cum_return": 0.1,
-            "annualized_return": 0.2,
-            "max_drawdown": 0.05,
-            "sharpe_ratio": 1.0,
-            "num_days": 4.0,
-        }
+        return {"cum_return": 0.1, "annualized_return": 0.2, "max_drawdown": 0.05, "sharpe_ratio": 1.0, "num_days": 4.0}
 
     summary = _build_multi_start_summary(
         dates,
@@ -61,8 +47,4 @@ def test_diagnostic_projection_owner_builds_deterministic_multi_start_summary() 
     assert summary is not None
     assert summary["window_count"] == 3
     assert summary["robust_score"] == 0.2
-    assert observed == [
-        ("20240102", "20240105"),
-        ("20240104", "20240109"),
-        ("20240108", "20240111"),
-    ]
+    assert observed == [("20240102", "20240105"), ("20240104", "20240109"), ("20240108", "20240111")]

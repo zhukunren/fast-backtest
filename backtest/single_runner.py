@@ -1,18 +1,18 @@
 """
 Single-stock run mode.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
 
 import pandas as pd
 
+from backtest.netvalue.plot import show_plotly_figure
 from core.exceptions import DataValidationError
 from core.invariants import ensure_trade_date_normalized
 from core.logging import log_warn
-from backtest.netvalue.plot import show_plotly_figure
-from strategies.protocol import SingleSignalStrategyLike
-from strategies.protocol import StrategyPlan
+from strategies.protocol import SingleSignalStrategyLike, StrategyPlan
 
 from .engine_one_stock import backtest_one_stock
 
@@ -79,13 +79,7 @@ def run_single_stock(
 
 
 def _plot_single_stock_outputs(
-    *,
-    cfg,
-    stock_code: str,
-    equity_curve: pd.DataFrame,
-    trades_df: object,
-    price_df: object,
-    logger=None,
+    *, cfg, stock_code: str, equity_curve: pd.DataFrame, trades_df: object, price_df: object, logger=None
 ) -> None:
     if "equity" in equity_curve.columns:
         if "trade_date" in equity_curve.columns:

@@ -56,21 +56,11 @@ def _build_protocol_fields(
     robustness = _nested_dict(protocol.get("robustness"))
     hashes = _nested_dict(protocol.get("hashes"))
 
-    audit_status = _first_non_empty(
-        protocol.get("audit_status"),
-        audit.get("status"),
-        summary.get("audit_status"),
-    )
+    audit_status = _first_non_empty(protocol.get("audit_status"), audit.get("status"), summary.get("audit_status"))
     robustness_status = _first_non_empty(
-        protocol.get("robustness_status"),
-        robustness.get("status"),
-        summary.get("robustness_status"),
+        protocol.get("robustness_status"), robustness.get("status"), summary.get("robustness_status")
     )
-    decision = _first_non_empty(
-        protocol.get("decision"),
-        validation_result.get("decision"),
-        summary.get("decision"),
-    )
+    decision = _first_non_empty(protocol.get("decision"), validation_result.get("decision"), summary.get("decision"))
     strategy_spec_hash = _first_non_empty(
         protocol.get("strategy_spec_hash"),
         hashes.get("strategy_spec_hash"),
@@ -101,10 +91,16 @@ def _build_protocol_fields(
         "config_hash": config_hash or "",
         "data_manifest_hash": data_manifest_hash or "",
         "audit_status": str(audit_status or ""),
-        "audit_issue_count": int(_first_non_empty(protocol.get("audit_issue_count"), audit.get("issue_count"), summary.get("issue_count"), 0) or 0),
+        "audit_issue_count": int(
+            _first_non_empty(protocol.get("audit_issue_count"), audit.get("issue_count"), summary.get("issue_count"), 0)
+            or 0
+        ),
         "robustness_status": str(robustness_status or ""),
         "decision": str(decision or ""),
-        "decision_reason": str(_first_non_empty(protocol.get("decision_reason"), summary.get("reason"), backtest_result.get("reason"), "") or ""),
+        "decision_reason": str(
+            _first_non_empty(protocol.get("decision_reason"), summary.get("reason"), backtest_result.get("reason"), "")
+            or ""
+        ),
         "audit": audit,
         "robustness": robustness,
     }
@@ -124,18 +120,12 @@ def build_experiment_record(
     pack_result = pack_result if isinstance(pack_result, dict) else {}
     protocol = protocol if isinstance(protocol, dict) else {}
     protocol_fields = _build_protocol_fields(
-        backtest_result=backtest_result,
-        validation_result=validation_result,
-        request=request,
-        protocol=protocol,
+        backtest_result=backtest_result, validation_result=validation_result, request=request, protocol=protocol
     )
     module = backtest_result.get("module")
     run_id = backtest_result.get("run_id")
     experiment_id = _stable_short_id(
-        module,
-        run_id,
-        protocol_fields["strategy_spec_hash"],
-        protocol_fields["compiled_plan_hash"],
+        module, run_id, protocol_fields["strategy_spec_hash"], protocol_fields["compiled_plan_hash"]
     )
     return {
         "experiment_id": experiment_id,
@@ -188,11 +178,7 @@ def build_experiment_record(
     }
 
 
-def append_experiment_record(
-    record: dict[str, Any],
-    *,
-    memory_root: str | Path | None = None,
-) -> Path:
+def append_experiment_record(record: dict[str, Any], *, memory_root: str | Path | None = None) -> Path:
     experiments_path, _ = _memory_paths(memory_root)
     experiments_path.parent.mkdir(parents=True, exist_ok=True)
     with experiments_path.open("a", encoding="utf-8") as fh:
@@ -200,12 +186,7 @@ def append_experiment_record(
     return experiments_path
 
 
-def update_best_candidates(
-    record: dict[str, Any],
-    *,
-    memory_root: str | Path | None = None,
-    top_k: int = 20,
-) -> Path:
+def update_best_candidates(record: dict[str, Any], *, memory_root: str | Path | None = None, top_k: int = 20) -> Path:
     _, best_candidates_path = _memory_paths(memory_root)
     best_candidates_path.parent.mkdir(parents=True, exist_ok=True)
     existing: list[dict[str, Any]] = []
@@ -232,8 +213,7 @@ def update_best_candidates(
     )
     trimmed = filtered[: max(1, int(top_k))]
     best_candidates_path.write_text(
-        json.dumps(_json_safe(trimmed), ensure_ascii=True, indent=2, sort_keys=True),
-        encoding="utf-8",
+        json.dumps(_json_safe(trimmed), ensure_ascii=True, indent=2, sort_keys=True), encoding="utf-8"
     )
     return best_candidates_path
 

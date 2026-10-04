@@ -3,14 +3,15 @@
 This command is deliberately separate from ``codex_strategy`` until the
 runtime migration reaches its atomic production cutover.
 """
+
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 from typing import Any, Sequence
 
 import pandas as pd
@@ -19,9 +20,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from factor_runtime.authoring import check_factor_source, invoke_factor_factory
 from core.factor_authoring import FactorAuthoring
 from factor_runtime import authoring_tools
+from factor_runtime.authoring import check_factor_source, invoke_factor_factory
+from factor_runtime.causality import verify_factor_prefix_causality
 from factor_runtime.config import (
     FactorConfig,
     FactorConfigError,
@@ -30,7 +32,6 @@ from factor_runtime.config import (
     resolve_factor_config_path,
 )
 from factor_runtime.evaluator import FactorEvaluator
-from factor_runtime.causality import verify_factor_prefix_causality
 from factor_runtime.input import availability_masks_from_frame, read_factor_calendar, read_factor_panel
 from factor_runtime.reporting import invalidate_factor_handoff, load_factor_result, write_factor_artifacts
 from factor_runtime.workflow import generate_research_report
@@ -40,7 +41,6 @@ from quant_runtime.planning import FeatureCompiler
 from quant_runtime.row_space import RowSpace
 from quant_runtime.stores import BaseColumnStore, BaseRef
 from quant_runtime.universe import StaticSnapshotUniverseProvider
-
 
 _authoring: FactorAuthoring = authoring_tools
 
@@ -94,7 +94,7 @@ FACTOR_FACTORY = build_factor
 
 
 def _scaffold_config(name: str) -> str:
-    return f'''[factor]
+    return f"""[factor]
 name = {name}
 title = {name}
 family = custom
@@ -125,7 +125,7 @@ missing_horizon_policy = nan
 objective_horizon =
 qualification_thresholds = {{}}
 qualification_comparison = strict
-'''
+"""
 
 
 def command_fields(configured: bool) -> int:
@@ -143,31 +143,31 @@ def command_templates() -> int:
     """List all available factor templates."""
     templates = _authoring.list_templates(ROOT)
 
-    output = {
-        "status": "success",
-        "total_templates": len(templates),
-        "templates": []
-    }
+    output = {"status": "success", "total_templates": len(templates), "templates": []}
 
     for template in templates:
         if "error" in template:
-            output["templates"].append({
-                "name": template.get("name", "unknown"),
-                "path": template.get("path", "unknown"),
-                "status": "error",
-                "error": template["error"]
-            })
+            output["templates"].append(
+                {
+                    "name": template.get("name", "unknown"),
+                    "path": template.get("path", "unknown"),
+                    "status": "error",
+                    "error": template["error"],
+                }
+            )
         else:
-            output["templates"].append({
-                "name": template["name"],
-                "path": template["path"],
-                "module": template["module"],
-                "factor_name": template["factor_name"],
-                "title": template.get("title", "N/A"),
-                "family": template.get("family", "N/A"),
-                "direction": template.get("direction", 1),
-                "horizons": template.get("horizons", []),
-            })
+            output["templates"].append(
+                {
+                    "name": template["name"],
+                    "path": template["path"],
+                    "module": template["module"],
+                    "factor_name": template["factor_name"],
+                    "title": template.get("title", "N/A"),
+                    "family": template.get("family", "N/A"),
+                    "direction": template.get("direction", 1),
+                    "horizons": template.get("horizons", []),
+                }
+            )
 
     has_errors = any("error" in template for template in templates)
     output["status"] = "error" if has_errors else "success"
@@ -205,9 +205,7 @@ def _load_bound_factor(module: str, *, config_path: str | None = None):
     resolved_config = resolve_factor_config_path(source_path, config_path)
     config = load_factor_config(resolved_config, expected_name=definition.name)
     if source_path.name != config.source_file:
-        raise FactorConfigError(
-            f"config source_file {config.source_file!r} does not match source {source_path.name!r}"
-        )
+        raise FactorConfigError(f"config source_file {config.source_file!r} does not match source {source_path.name!r}")
     bound_definition = bind_factor_definition(definition, config)
     return graph, source_path, bound_definition, config, resolved_config
 
@@ -222,10 +220,7 @@ def command_check(module: str, *, config_path: str | None = None) -> int:
                 "source_path": check.source_path,
             }
         else:
-            graph, path, definition, config, resolved_config = _load_bound_factor(
-                module,
-                config_path=config_path,
-            )
+            graph, path, definition, config, resolved_config = _load_bound_factor(module, config_path=config_path)
             plan = FeatureCompiler().compile(graph)
             if definition.primary not in {node.output for node in graph.nodes}:
                 raise ValueError("FactorDefinition.primary is not a graph output")
@@ -251,7 +246,9 @@ def _read_panel_file(path: Path) -> pd.DataFrame:
 
 
 def _read_panel(frame: pd.DataFrame, *, config: FactorConfig, calendar_values: Sequence[object]) -> pd.DataFrame:
-    calendar = pd.DatetimeIndex(pd.to_datetime(list(calendar_values), errors="raise").normalize()).unique().sort_values()
+    calendar = (
+        pd.DatetimeIndex(pd.to_datetime(list(calendar_values), errors="raise").normalize()).unique().sort_values()
+    )
     lower = 0
     upper = len(calendar) - 1
     if config.start_date:
@@ -290,10 +287,7 @@ def _assert_cli_matches_config(args: argparse.Namespace, config: FactorConfig) -
             raise FactorConfigError("CLI horizons do not match config.ini")
     if args.objective_horizon is not None and args.objective_horizon != config.objective_horizon:
         raise FactorConfigError("CLI objective horizon does not match config.ini")
-    requested_thresholds = {
-        "min_mean_rank_ic": args.min_mean_rank_ic,
-        "min_rank_ic_ir": args.min_rank_ic_ir,
-    }
+    requested_thresholds = {"min_mean_rank_ic": args.min_mean_rank_ic, "min_rank_ic_ir": args.min_rank_ic_ir}
     for name, value in requested_thresholds.items():
         if value is not None and config.qualification_thresholds.get(name) != value:
             raise FactorConfigError(f"CLI {name} does not match config.ini")
@@ -323,23 +317,22 @@ def command_scaffold_template(
             return 1
 
     result = _authoring.scaffold_from_template(
-        template_name,
-        output_name,
-        repo_root=ROOT,
-        overrides=overrides if overrides else None,
+        template_name, output_name, repo_root=ROOT, overrides=overrides if overrides else None
     )
 
     if result["status"] == "error":
         _json_dump(result)
         return 1
 
-    _json_dump({
-        "status": "success",
-        "output_path": result["output_path"],
-        "config_path": result["config_path"],
-        "module": result["module"],
-        "source_lines": result["source_lines"],
-    })
+    _json_dump(
+        {
+            "status": "success",
+            "output_path": result["output_path"],
+            "config_path": result["config_path"],
+            "module": result["module"],
+            "source_lines": result["source_lines"],
+        }
+    )
     return 0
 
 
@@ -362,19 +355,13 @@ def command_report(args: argparse.Namespace) -> int:
         summary_path = path / "summary.json" if path.is_dir() else path
 
         if not summary_path.exists():
-            _json_dump({
-                "status": "error",
-                "message": f"Summary file not found: {summary_path}",
-            })
+            _json_dump({"status": "error", "message": f"Summary file not found: {summary_path}"})
             return 1
 
         try:
             results.append(load_factor_result(path))
         except Exception as exc:
-            _json_dump({
-                "status": "error",
-                "message": f"Failed to load {summary_path}: {exc}",
-            })
+            _json_dump({"status": "error", "message": f"Failed to load {summary_path}: {exc}"})
             return 1
 
     if not results:
@@ -389,12 +376,14 @@ def command_report(args: argparse.Namespace) -> int:
         return 1
 
     if output_path:
-        _json_dump({
-            "status": "success",
-            "report_path": str(output_path),
-            "total_factors": report["total_factors"],
-            "classification_counts": report["classification_counts"],
-        })
+        _json_dump(
+            {
+                "status": "success",
+                "report_path": str(output_path),
+                "total_factors": report["total_factors"],
+                "classification_counts": report["classification_counts"],
+            }
+        )
     else:
         _json_dump(report)
 
@@ -415,8 +404,7 @@ def command_evaluate(args: argparse.Namespace) -> int:
             output = Path(args.output)
             output.mkdir(parents=True, exist_ok=True)
             (output / "summary.json").write_text(
-                json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n",
-                encoding="utf-8",
+                json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n", encoding="utf-8"
             )
         except OSError:
             pass
@@ -428,10 +416,7 @@ def _evaluate_factor(args: argparse.Namespace) -> int:
     check = check_factor_source(args.module, repo_root=ROOT)
     if not check.valid:
         raise FactorConfigError("source check failed: " + "; ".join(check.diagnostics))
-    graph, source_path, definition, config, resolved_config = _load_bound_factor(
-        args.module,
-        config_path=args.config,
-    )
+    graph, source_path, definition, config, resolved_config = _load_bound_factor(args.module, config_path=args.config)
     _assert_cli_matches_config(args, config)
     raw_panel = _read_panel_file(Path(args.panel))
     calendar_values = (
@@ -443,15 +428,8 @@ def _evaluate_factor(args: argparse.Namespace) -> int:
         raise ValueError("trading calendar does not contain panel dates")
     panel = _read_panel(raw_panel, config=config, calendar_values=calendar_values)
     availability_masks = availability_masks_from_frame(panel, config.availability_fields)
-    initial_row_space = RowSpace.from_frame(
-        panel,
-        trading_dates=calendar_values,
-        availability_masks=availability_masks,
-    )
-    provider = StaticSnapshotUniverseProvider(
-        initial_row_space.stock_codes,
-        code_prefixes=config.universe_prefixes,
-    )
+    initial_row_space = RowSpace.from_frame(panel, trading_dates=calendar_values, availability_masks=availability_masks)
+    provider = StaticSnapshotUniverseProvider(initial_row_space.stock_codes, code_prefixes=config.universe_prefixes)
     universe = provider.resolve(initial_row_space, start_date=config.start_date, end_date=config.end_date)
     canonical_panel = panel.copy()
     canonical_panel["stock_code"] = canonical_panel["stock_code"].map(lambda value: str(value).upper())
@@ -489,10 +467,10 @@ def _evaluate_factor(args: argparse.Namespace) -> int:
         )
         for horizon in definition.evaluation.horizons
     }
-    labels = LabelCompiler().compile(label_graph).execute(
-        base_store,
-        row_space=row_space,
-        calendar=TradingCalendar.from_values(calendar_values),
+    labels = (
+        LabelCompiler()
+        .compile(label_graph)
+        .execute(base_store, row_space=row_space, calendar=TradingCalendar.from_values(calendar_values))
     )
     source_hash = hashlib.sha256(source_path.read_bytes()).hexdigest()
     with Path(args.panel).open("rb") as panel_handle:
@@ -527,16 +505,18 @@ def _evaluate_factor(args: argparse.Namespace) -> int:
         config=resolved_config.read_text(encoding="utf-8"),
         config_hash=hashlib.sha256(resolved_config.read_bytes()).hexdigest(),
     )
-    _json_dump({
-        "status": result.classification,
-        "summary": artifact_paths["summary"],
-        "run_contract_hash": result.run_contract_hash,
-        "config_canonical_hash": config.config_canonical_hash,
-        "config": str(resolved_config),
-        "factor_definition_hash": result.factor_definition_hash,
-        "metrics": [metric.to_dict() for metric in result.metrics],
-        "evidence": result.evidence.to_dict(),
-    })
+    _json_dump(
+        {
+            "status": result.classification,
+            "summary": artifact_paths["summary"],
+            "run_contract_hash": result.run_contract_hash,
+            "config_canonical_hash": config.config_canonical_hash,
+            "config": str(resolved_config),
+            "factor_definition_hash": result.factor_definition_hash,
+            "metrics": [metric.to_dict() for metric in result.metrics],
+            "evidence": result.evidence.to_dict(),
+        }
+    )
     return 0 if result.classification in {"Passed", "Unmet", "Diagnostic"} else 1
 
 
@@ -554,32 +534,22 @@ def build_parser() -> argparse.ArgumentParser:
     scaffold.add_argument("--force", action="store_true")
 
     scaffold_template = subparsers.add_parser(
-        "scaffold-template",
-        help="Create factor from template with parameter overrides"
+        "scaffold-template", help="Create factor from template with parameter overrides"
     )
     scaffold_template.add_argument("template_name", help="Template name (e.g., momentum_template)")
     scaffold_template.add_argument("output_name", help="Output factor name")
     scaffold_template.add_argument("--periods", type=int, help="Override periods parameter")
     scaffold_template.add_argument(
-        "--direction",
-        type=int,
-        choices=[1, -1],
-        help="Factor direction: 1 (long high values) or -1 (long low values)",
+        "--direction", type=int, choices=[1, -1], help="Factor direction: 1 (long high values) or -1 (long low values)"
     )
-    scaffold_template.add_argument(
-        "--horizons",
-        help="Comma-separated horizon list (e.g., '1,5,10,20')",
-    )
+    scaffold_template.add_argument("--horizons", help="Comma-separated horizon list (e.g., '1,5,10,20')")
 
     compare = subparsers.add_parser("compare", help="Compare factor definitions")
     compare.add_argument("modules", nargs="+", help="Factor module names to compare")
 
     report = subparsers.add_parser("report", help="Generate research report from results")
     report.add_argument("inputs", nargs="+", help="Result directories or summary.json files")
-    report.add_argument(
-        "--output",
-        help="Output path for report JSON (default: print to stdout)",
-    )
+    report.add_argument("--output", help="Output path for report JSON (default: print to stdout)")
 
     check = subparsers.add_parser("check", help="Check factor source and config")
     check.add_argument("--module", required=True)
@@ -611,11 +581,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return command_scaffold(args.name, force=args.force)
     if args.command == "scaffold-template":
         return command_scaffold_template(
-            args.template_name,
-            args.output_name,
-            periods=args.periods,
-            direction=args.direction,
-            horizons=args.horizons,
+            args.template_name, args.output_name, periods=args.periods, direction=args.direction, horizons=args.horizons
         )
     if args.command == "compare":
         return command_compare(args.modules)

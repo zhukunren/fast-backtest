@@ -28,11 +28,7 @@ class BacktestDiagnosticsService:
         return build_diagnostic_snapshot(report)
 
     def collect_and_write(
-        self,
-        ctx: RuntimeContext,
-        result: RunResult | None,
-        *,
-        ensure_meta: Callable[[], dict[str, Any]] | None = None,
+        self, ctx: RuntimeContext, result: RunResult | None, *, ensure_meta: Callable[[], dict[str, Any]] | None = None
     ) -> None:
         diagnostics_cfg = getattr(ctx.cfg, "diagnostics", None)
         if not bool(getattr(diagnostics_cfg, "enabled", True)):
@@ -46,22 +42,10 @@ class BacktestDiagnosticsService:
             merged_df = payload.equity_curve if isinstance(payload, CurvePayload) else None
             if merged_df is None:
                 return
-            report = self.multi_start.maybe_attach(
-                report,
-                merged_df=merged_df,
-                ctx=ctx,
-            )
-            write_diagnostic_report(
-                ctx=ctx,
-                report=report,
-                ensure_meta=ensure_meta,
-            )
+            report = self.multi_start.maybe_attach(report, merged_df=merged_df, ctx=ctx)
+            write_diagnostic_report(ctx=ctx, report=report, ensure_meta=ensure_meta)
         except Exception as exc:
             ctx.logger.warning("diagnostics_build_failed run_id=%s error=%s", ctx.run_id, exc)
 
 
-__all__ = [
-    "BacktestDiagnosticsService",
-    "MultiStartRerunDiagnosticsService",
-    "SingleRunDiagnosticsService",
-]
+__all__ = ["BacktestDiagnosticsService", "MultiStartRerunDiagnosticsService", "SingleRunDiagnosticsService"]

@@ -7,7 +7,6 @@ import pytest
 
 from tools import output_gc
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -16,10 +15,7 @@ def _make_file(path: Path, content: str = "x") -> None:
     path.write_text(content, encoding="utf-8")
 
 
-def test_temporary_prune_respects_age_pin_active_and_dry_run(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_temporary_prune_respects_age_pin_active_and_dry_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     cache_root = tmp_path / "cache"
     temp_root = tmp_path / "temp"
     monkeypatch.setenv("JSHS_CACHE_ROOT", str(cache_root))
@@ -43,21 +39,14 @@ def test_temporary_prune_respects_age_pin_active_and_dry_run(
     os.utime(old_partial, (now - 10_000, now - 10_000))
     os.utime(fresh_partial, (now - 10, now - 10))
 
-    dry_run = output_gc.prune_temporary_storage(
-        older_than_seconds=100.0,
-        now=now,
-        repository_root=tmp_path / "repo",
-    )
+    dry_run = output_gc.prune_temporary_storage(older_than_seconds=100.0, now=now, repository_root=tmp_path / "repo")
     candidates = {Path(item["path"]).name for item in dry_run["items"] if item["status"] == "candidate"}
     assert candidates == {"old", "weights.incomplete"}
     assert dry_run["removed"] == []
     assert old.exists() and old_partial.exists()
 
     applied = output_gc.prune_temporary_storage(
-        older_than_seconds=100.0,
-        apply=True,
-        now=now,
-        repository_root=tmp_path / "repo",
+        older_than_seconds=100.0, apply=True, now=now, repository_root=tmp_path / "repo"
     )
     assert not old.exists()
     assert not old_partial.exists()
@@ -65,10 +54,7 @@ def test_temporary_prune_respects_age_pin_active_and_dry_run(
     assert applied["summary"]["removed_count"] == 2
 
 
-def test_temporary_prune_covers_allowlisted_repository_scratch(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_temporary_prune_covers_allowlisted_repository_scratch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     repository_root = tmp_path / "repo"
     cache_root = tmp_path / "cache"
     temp_root = tmp_path / "temp"
@@ -102,25 +88,14 @@ def test_temporary_prune_covers_allowlisted_repository_scratch(
     for path in (*candidates, pinned):
         os.utime(path, (now - 10_000, now - 10_000))
 
-    dry_run = output_gc.prune_temporary_storage(
-        older_than_seconds=100.0,
-        now=now,
-        repository_root=repository_root,
-    )
+    dry_run = output_gc.prune_temporary_storage(older_than_seconds=100.0, now=now, repository_root=repository_root)
 
-    candidate_paths = {
-        Path(item["path"])
-        for item in dry_run["items"]
-        if item["status"] == "candidate"
-    }
+    candidate_paths = {Path(item["path"]) for item in dry_run["items"] if item["status"] == "candidate"}
     assert candidate_paths == {path.resolve() for path in candidates}
     assert dry_run["protected"][0]["path"] == str(pinned.resolve())
 
     applied = output_gc.prune_temporary_storage(
-        older_than_seconds=100.0,
-        apply=True,
-        now=now,
-        repository_root=repository_root,
+        older_than_seconds=100.0, apply=True, now=now, repository_root=repository_root
     )
     assert all(not path.exists() for path in candidates)
     assert pinned.is_dir()
@@ -130,8 +105,7 @@ def test_temporary_prune_covers_allowlisted_repository_scratch(
 
 
 def test_log_cleanup_consolidates_recent_logs_and_removes_expired_logs(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repository_root = tmp_path / "repo"
     output_root = repository_root / "output"
@@ -147,14 +121,7 @@ def test_log_cleanup_consolidates_recent_logs_and_removes_expired_logs(
     stale_central = central_root / "misc" / "old.log"
     stale_run_log = central_root / "backtest_old-run.log"
     recent_central = central_root / "web" / "web-20330519.jsonl"
-    for path in (
-        stale_debug,
-        recent_web_event,
-        recent_process,
-        stale_central,
-        stale_run_log,
-        recent_central,
-    ):
+    for path in (stale_debug, recent_web_event, recent_process, stale_central, stale_run_log, recent_central):
         _make_file(path, path.name)
     for path in (stale_debug, stale_central, stale_run_log):
         os.utime(path, (now - retention - 100, now - retention - 100))
@@ -170,9 +137,7 @@ def test_log_cleanup_consolidates_recent_logs_and_removes_expired_logs(
     )
 
     candidates = {
-        (Path(item["source"]).name, item["action"])
-        for item in plan["items"]
-        if item["status"] == "candidate"
+        (Path(item["source"]).name, item["action"]) for item in plan["items"] if item["status"] == "candidate"
     }
     assert candidates == {
         ("debug.log", "remove"),
@@ -181,8 +146,7 @@ def test_log_cleanup_consolidates_recent_logs_and_removes_expired_logs(
         ("web-20330518.jsonl", "move"),
     }
     assert any(
-        Path(item["source"]).name == "web-20330519.jsonl"
-        and "within_retention" in item["reasons"]
+        Path(item["source"]).name == "web-20330519.jsonl" and "within_retention" in item["reasons"]
         for item in plan["protected"]
     )
     assert stale_debug.is_file() and recent_web_event.is_file()
@@ -194,21 +158,13 @@ def test_log_cleanup_consolidates_recent_logs_and_removes_expired_logs(
     assert not stale_central.exists()
     assert stale_run_log.is_file()
     assert (central_root / "web" / "web-20330518.jsonl").is_file()
-    assert (
-        central_root
-        / "web"
-        / "process"
-        / "strategy-library-server.stdout.log"
-    ).is_file()
+    assert (central_root / "web" / "process" / "strategy-library-server.stdout.log").is_file()
     assert recent_central.is_file()
     assert applied["summary"]["moved_count"] == 2
     assert applied["summary"]["removed_count"] == 2
 
 
-def test_log_cleanup_protects_pinned_central_logs(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_log_cleanup_protects_pinned_central_logs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     repository_root = tmp_path / "repo"
     output_root = repository_root / "output"
     central_root = tmp_path / "central-logs"
@@ -233,8 +189,7 @@ def test_log_cleanup_protects_pinned_central_logs(
 
 
 def test_log_cleanup_removes_only_quiet_identical_migration_duplicates(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repository_root = tmp_path / "repo"
     output_root = repository_root / "output"
@@ -262,11 +217,7 @@ def test_log_cleanup_removes_only_quiet_identical_migration_duplicates(
     )
 
     duplicate = next(item for item in report["items"] if item["source"] == str(source.resolve()))
-    divergent = next(
-        item
-        for item in report["items"]
-        if item["source"] == str(divergent_source.resolve())
-    )
+    divergent = next(item for item in report["items"] if item["source"] == str(divergent_source.resolve()))
     assert duplicate["status"] == "candidate"
     assert duplicate["action"] == "remove_duplicate"
     assert divergent["status"] == "protected"

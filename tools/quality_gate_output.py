@@ -16,13 +16,9 @@ else:
     from test_run_metrics import validate_metrics_payload
 
 _PYTEST_SUMMARY_RE = re.compile(
-    r"(?P<count>\d+)\s+(?P<status>passed|failed|skipped|xfailed|xpassed|errors?)\b",
-    flags=re.IGNORECASE,
+    r"(?P<count>\d+)\s+(?P<status>passed|failed|skipped|xfailed|xpassed|errors?)\b", flags=re.IGNORECASE
 )
-_COVERAGE_TOTAL_RE = re.compile(
-    r"^TOTAL(?:\s+\d+){2,5}\s+(?P<percent>\d+(?:\.\d+)?)%",
-    flags=re.MULTILINE,
-)
+_COVERAGE_TOTAL_RE = re.compile(r"^TOTAL(?:\s+\d+){2,5}\s+(?P<percent>\d+(?:\.\d+)?)%", flags=re.MULTILINE)
 _GROUPED_COVERAGE_RE = re.compile(
     r"^\[OK\] grouped coverage:\s+group=(?P<group>[a-z0-9_]+)\s+files=(?P<files>\d+)\s+"
     r"statement=(?P<statement_covered>\d+)/(?P<statement_total>\d+)\s+"
@@ -57,10 +53,7 @@ def _reject_nonfinite_json(value: str) -> None:
 
 
 def load_json_object(path: Path) -> dict[str, Any]:
-    payload = json.loads(
-        path.read_text(encoding="utf-8"),
-        parse_constant=_reject_nonfinite_json,
-    )
+    payload = json.loads(path.read_text(encoding="utf-8"), parse_constant=_reject_nonfinite_json)
     if not isinstance(payload, Mapping):
         raise ValueError("top-level JSON value must be an object")
     return dict(payload)
@@ -109,13 +102,7 @@ def _validate_topn_input_ref(input_ref: Any) -> list[str]:
     return []
 
 
-def _validate_topn_preview(
-    preview: Any,
-    *,
-    rows: Any,
-    expected_top: int,
-    expected_trade_date: str,
-) -> list[str]:
+def _validate_topn_preview(preview: Any, *, rows: Any, expected_top: int, expected_trade_date: str) -> list[str]:
     if not isinstance(preview, list):
         return ["preview must be a list"]
     errors: list[str] = []
@@ -134,21 +121,14 @@ def _validate_topn_preview(
     return errors
 
 
-def _validate_topn_source_file(
-    input_path: str,
-    *,
-    input_sha256: Any,
-    input_size_bytes: Any,
-) -> list[str]:
+def _validate_topn_source_file(input_path: str, *, input_sha256: Any, input_size_bytes: Any) -> list[str]:
     errors: list[str] = []
     source = Path(input_path)
     try:
         resolved = source.resolve(strict=True)
     except OSError as exc:
         return [f"input_path cannot be resolved: {type(exc).__name__}: {exc}"]
-    if os.path.normcase(os.path.normpath(str(resolved))) != os.path.normcase(
-        os.path.normpath(input_path)
-    ):
+    if os.path.normcase(os.path.normpath(str(resolved))) != os.path.normcase(os.path.normpath(input_path)):
         errors.append("input_path is not the resolved source path")
     try:
         observed_sha256, observed_size = _sha256_and_size(resolved)
@@ -163,11 +143,7 @@ def _validate_topn_source_file(
 
 
 def validate_topn_slice_evidence(
-    payload: Mapping[str, Any],
-    *,
-    expected_trade_date: str,
-    expected_top: int,
-    verify_input: bool,
+    payload: Mapping[str, Any], *, expected_trade_date: str, expected_top: int, verify_input: bool
 ) -> list[str]:
     """Validate TopN provenance, optionally re-reading the exact input on the run host."""
     errors: list[str] = []
@@ -212,21 +188,14 @@ def validate_topn_slice_evidence(
 
     errors.extend(
         _validate_topn_preview(
-            payload.get("preview"),
-            rows=rows,
-            expected_top=expected_top,
-            expected_trade_date=expected_trade_date,
+            payload.get("preview"), rows=rows, expected_top=expected_top, expected_trade_date=expected_trade_date
         )
     )
 
     if verify_input and path_is_valid:
         assert isinstance(input_path, str)
         errors.extend(
-            _validate_topn_source_file(
-                input_path,
-                input_sha256=input_sha256,
-                input_size_bytes=input_size_bytes,
-            )
+            _validate_topn_source_file(input_path, input_sha256=input_sha256, input_size_bytes=input_size_bytes)
         )
     return errors
 
@@ -326,10 +295,7 @@ def _load_topn_step_summary(spec: GateCommand) -> dict[str, Any]:
     json_out = Path(_command_option(spec.command, "--json-out"))
     payload = load_json_object(json_out)
     evidence_errors = validate_topn_slice_evidence(
-        payload,
-        expected_trade_date=trade_date,
-        expected_top=top,
-        verify_input=True,
+        payload, expected_trade_date=trade_date, expected_top=top, verify_input=True
     )
     if evidence_errors:
         raise ValueError("; ".join(evidence_errors))
@@ -343,16 +309,10 @@ def _load_topn_step_summary(spec: GateCommand) -> dict[str, Any]:
     canonical = build_slice_report(Path(input_path), trade_date, top=top)
     if payload != canonical:
         mismatched_fields = sorted(
-            (
-                key
-                for key in set(payload) | set(canonical)
-                if payload.get(key) != canonical.get(key)
-            ),
-            key=str.casefold,
+            (key for key in set(payload) | set(canonical) if payload.get(key) != canonical.get(key)), key=str.casefold
         )
         raise ValueError(
-            "TopN evidence does not match canonical reconstruction; mismatched fields: "
-            + ", ".join(mismatched_fields)
+            "TopN evidence does not match canonical reconstruction; mismatched fields: " + ", ".join(mismatched_fields)
         )
     resolved_input = Path(input_path).resolve(strict=True)
     try:
@@ -365,13 +325,7 @@ def _load_topn_step_summary(spec: GateCommand) -> dict[str, Any]:
     return portable
 
 
-def summarize_gate_step(
-    spec: GateCommand,
-    *,
-    returncode: int,
-    stdout: str,
-    stderr: str,
-) -> tuple[dict[str, Any], str]:
+def summarize_gate_step(spec: GateCommand, *, returncode: int, stdout: str, stderr: str) -> tuple[dict[str, Any], str]:
     summary = summarize_command_output(stdout, stderr)
     if returncode != 0:
         return summary, ""

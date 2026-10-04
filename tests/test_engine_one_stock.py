@@ -11,17 +11,12 @@ from backtest.engine_one_stock_signals import _apply_single_signal_builder
 from core.constants import DIRECTION_BUY
 from core.exceptions import DataValidationError
 
-
 pytestmark = pytest.mark.unit
 
 
 def _make_cfg() -> SimpleNamespace:
     return SimpleNamespace(
-        run=SimpleNamespace(
-            fast_pipeline=True,
-            quiet=True,
-            check_trade_calendar=False,
-        ),
+        run=SimpleNamespace(fast_pipeline=True, quiet=True, check_trade_calendar=False),
         backtest=SimpleNamespace(offset_days=0),
         strategy=SimpleNamespace(module=""),
     )
@@ -29,18 +24,12 @@ def _make_cfg() -> SimpleNamespace:
 
 def _make_policy() -> SimpleNamespace:
     return SimpleNamespace(
-        buy_timing="next_open",
-        sell_timing="signal_close",
-        shift_t1_sell=False,
-        allow_intraday=False,
+        buy_timing="next_open", sell_timing="signal_close", shift_t1_sell=False, allow_intraday=False
     )
 
 
 def _make_spec() -> SimpleNamespace:
-    return SimpleNamespace(
-        sort_spec=[("score", False)],
-        use_index_timing=False,
-    )
+    return SimpleNamespace(sort_spec=[("score", False)], use_index_timing=False)
 
 
 def _raw_price_frame() -> pd.DataFrame:
@@ -108,10 +97,7 @@ def test_backtest_one_stock_uses_explicit_single_signal_builder() -> None:
         return out
 
     strategy = SimpleNamespace(build_single_signals=builder)
-    with patch(
-        "backtest.engine_one_stock._read_price_df",
-        return_value=(_raw_price_frame(), 0.0),
-    ):
+    with patch("backtest.engine_one_stock._read_price_df", return_value=(_raw_price_frame(), 0.0)):
         result = backtest_one_stock(
             stock_code="AAA.SZ",
             start_time="20240102",

@@ -1,22 +1,21 @@
 """Stock-major panel indexes and sealed input storage."""
+
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
+
 import numpy as np
 import pandas as pd
 
 from core.array_ops import group_index, group_offsets
-from core.constants import (
-    COL_STOCK_CODE,
-    COL_TRADE_DATE,
-    COL_UNIVERSE_ELIGIBLE,
-    SIGNAL_COLS_ALL,
-)
+from core.constants import COL_STOCK_CODE, COL_TRADE_DATE, COL_UNIVERSE_ELIGIBLE, SIGNAL_COLS_ALL
 from core.exceptions import DataValidationError
 from core.invariants import PANEL_SORTED_ATTR
+
 from .panel_contracts import QuoteStore
+
 _KEY_COLUMNS = frozenset({COL_STOCK_CODE, COL_TRADE_DATE})
 _OHLCV_COLUMNS = frozenset({"open", "high", "low", "close", "volume", "vol"})
 _FRAMEWORK_COLUMNS = frozenset((*SIGNAL_COLS_ALL, COL_UNIVERSE_ELIGIBLE))
@@ -55,8 +54,7 @@ def _prepare_mapped_index_arrays(
     offsets = _readonly_int(stock_offsets, dtype=np.dtype(np.int64))
     dates = (
         _readonly(trade_dates)
-        if isinstance(trade_dates, np.memmap)
-        and trade_dates.dtype == np.dtype("datetime64[ns]")
+        if isinstance(trade_dates, np.memmap) and trade_dates.dtype == np.dtype("datetime64[ns]")
         else _readonly(np.asarray(trade_dates, dtype="datetime64[ns]"))
     )
     date_ids = _readonly_int(date_id_by_row, dtype=np.dtype(np.int32))
@@ -80,18 +78,12 @@ class PanelIndex:
 
     @classmethod
     def build(
-        cls,
-        stock_code_by_row: np.ndarray,
-        trade_dates: np.ndarray,
-        *,
-        assume_normalized: bool = False,
+        cls, stock_code_by_row: np.ndarray, trade_dates: np.ndarray, *, assume_normalized: bool = False
     ) -> PanelIndex:
         codes = np.asarray(stock_code_by_row)
         dates = np.asarray(trade_dates, dtype="datetime64[ns]")
         if codes.ndim != 1 or dates.ndim != 1 or len(codes) != len(dates):
-            raise DataValidationError(
-                "panel keys must be one-dimensional arrays with equal length"
-            )
+            raise DataValidationError("panel keys must be one-dimensional arrays with equal length")
         row_count = len(codes)
         if row_count == 0:
             empty_i32 = _readonly_int(np.empty(0), dtype=np.dtype(np.int32))
@@ -125,18 +117,13 @@ class PanelIndex:
         stock_offsets = group_offsets(code_text)
         stock_codes = tuple(str(code_text[offset]) for offset in stock_offsets[:-1])
         if list(stock_codes) != sorted(stock_codes, key=str.casefold):
-            raise DataValidationError(
-                "panel rows must use normalized stock-major order"
-            )
+            raise DataValidationError("panel rows must use normalized stock-major order")
         # The panel is stock-major, so both ownership and next-row links can be
         # built in one contiguous operation.  The previous per-stock Python loop
         # repeated slice setup and small allocations thousands of times on large
         # panels.
         stock_lengths = np.diff(stock_offsets)
-        stock_id_by_row = np.repeat(
-            np.arange(len(stock_codes), dtype=np.int32),
-            stock_lengths,
-        )
+        stock_id_by_row = np.repeat(np.arange(len(stock_codes), dtype=np.int32), stock_lengths)
         next_row_by_row = np.arange(1, row_count + 1, dtype=np.int64)
         next_row_by_row[-1] = -1
         last_rows = stock_offsets[1:] - 1
@@ -153,8 +140,7 @@ class PanelIndex:
                 stock_id = int(stock_id_by_row[bad_row])
                 if dates[bad_row] == dates[bad_row - 1]:
                     raise DataValidationError(
-                        "panel has duplicate stock_code+trade_date rows: "
-                        f"stock_code={stock_codes[stock_id]}"
+                        f"panel has duplicate stock_code+trade_date rows: stock_code={stock_codes[stock_id]}"
                     )
                 raise DataValidationError(
                     f"panel dates must be strictly increasing within stock {stock_codes[stock_id]}"
@@ -210,32 +196,12 @@ class PanelIndex:
         if list(codes) != sorted(codes, key=str.casefold):
             raise DataValidationError("panel stock_codes must be sorted")
 
-        (
-            stock_ids,
-            offsets,
-            dates,
-            date_ids,
-            date_rows,
-            date_offsets_array,
-            next_rows,
-        ) = _prepare_mapped_index_arrays(
-            stock_id_by_row,
-            stock_offsets,
-            trade_dates,
-            date_id_by_row,
-            rows_by_date,
-            date_offsets,
-            next_row_by_row,
+        (stock_ids, offsets, dates, date_ids, date_rows, date_offsets_array, next_rows) = _prepare_mapped_index_arrays(
+            stock_id_by_row, stock_offsets, trade_dates, date_id_by_row, rows_by_date, date_offsets, next_row_by_row
         )
         row_count = len(dates)
         validate_mapped_stock_layout(codes, stock_ids, offsets, row_count)
-        validate_mapped_date_layout(
-            dates,
-            date_ids,
-            date_rows,
-            date_offsets_array,
-            row_count,
-        )
+        validate_mapped_date_layout(dates, date_ids, date_rows, date_offsets_array, row_count)
         validate_mapped_next_rows(stock_ids, next_rows, row_count)
 
         return cls(
@@ -260,10 +226,7 @@ class PanelIndex:
     def stock_slice(self, stock_id: int) -> slice:
         if stock_id < 0 or stock_id >= len(self.stock_codes):
             raise IndexError(f"stock_id out of range: {stock_id}")
-        return slice(
-            int(self.stock_offsets[stock_id]),
-            int(self.stock_offsets[stock_id + 1]),
-        )
+        return slice(int(self.stock_offsets[stock_id]), int(self.stock_offsets[stock_id + 1]))
 
     def date_rows(self, date_id: int) -> np.ndarray:
         if date_id < 0 or date_id >= len(self.date_offsets) - 1:
@@ -287,18 +250,9 @@ class PricePanel:
         if missing:
             raise DataValidationError(f"PricePanel is missing key columns: {missing}")
         codes = _readonly(frame[COL_STOCK_CODE].to_numpy(copy=False))
-        dates = _readonly(
-            frame[COL_TRADE_DATE].to_numpy(dtype="datetime64[ns]", copy=False)
-        )
-        index = PanelIndex.build(
-            codes,
-            dates,
-            assume_normalized=bool(frame.attrs.get(PANEL_SORTED_ATTR, False)),
-        )
-        columns: dict[str, np.ndarray] = {
-            COL_STOCK_CODE: codes,
-            COL_TRADE_DATE: index.trade_dates,
-        }
+        dates = _readonly(frame[COL_TRADE_DATE].to_numpy(dtype="datetime64[ns]", copy=False))
+        index = PanelIndex.build(codes, dates, assume_normalized=bool(frame.attrs.get(PANEL_SORTED_ATTR, False)))
+        columns: dict[str, np.ndarray] = {COL_STOCK_CODE: codes, COL_TRADE_DATE: index.trade_dates}
         for name in frame.columns:
             column = str(name)
             if column in columns:
@@ -307,15 +261,9 @@ class PricePanel:
             if column == COL_UNIVERSE_ELIGIBLE and values.dtype != np.dtype(bool):
                 raise DataValidationError("PIT universe eligibility must use non-null bool dtype")
             if len(values) != index.row_count:
-                raise DataValidationError(
-                    f"panel column {column!r} has invalid length: {len(values)}"
-                )
+                raise DataValidationError(f"panel column {column!r} has invalid length: {len(values)}")
             columns[column] = _readonly(values)
-        return cls(
-            index=index,
-            stock_code_by_row=codes,
-            columns=MappingProxyType(columns),
-        )
+        return cls(index=index, stock_code_by_row=codes, columns=MappingProxyType(columns))
 
     @classmethod
     def from_mapped_arrays(
@@ -359,34 +307,21 @@ class PricePanel:
             raise DataValidationError("mapped PricePanel stock_code values are invalid")
         if not np.array_equal(dates, index.trade_dates):
             raise DataValidationError("mapped PricePanel trade_date values are invalid")
-        expected_codes = np.asarray(
-            [str(code) for code in stock_codes], dtype=codes.dtype
-        )
-        if len(expected_codes) and not np.array_equal(
-            codes[index.stock_offsets[:-1]], expected_codes
-        ):
+        expected_codes = np.asarray([str(code) for code in stock_codes], dtype=codes.dtype)
+        if len(expected_codes) and not np.array_equal(codes[index.stock_offsets[:-1]], expected_codes):
             raise DataValidationError("mapped PricePanel stock_code values are inconsistent")
-        sealed: dict[str, np.ndarray] = {
-            COL_STOCK_CODE: codes,
-            COL_TRADE_DATE: index.trade_dates,
-        }
+        sealed: dict[str, np.ndarray] = {COL_STOCK_CODE: codes, COL_TRADE_DATE: index.trade_dates}
         for name, values in columns.items():
             column = str(name)
             if column in sealed:
                 continue
             array = _readonly(values)
             if len(array) != index.row_count:
-                raise DataValidationError(
-                    f"mapped panel column {column!r} has invalid length: {len(array)}"
-                )
+                raise DataValidationError(f"mapped panel column {column!r} has invalid length: {len(array)}")
             if column == COL_UNIVERSE_ELIGIBLE and array.dtype != np.dtype(bool):
                 raise DataValidationError("PIT universe eligibility must use non-null bool dtype")
             sealed[column] = array
-        return cls(
-            index=index,
-            stock_code_by_row=codes,
-            columns=MappingProxyType(sealed),
-        )
+        return cls(index=index, stock_code_by_row=codes, columns=MappingProxyType(sealed))
 
     @property
     def row_count(self) -> int:
@@ -405,11 +340,7 @@ class PricePanel:
         merged = dict(self.columns)
         if columns:
             merged.update(columns)
-        return QuoteStore(
-            index=self.index,
-            stock_code_by_row=self.stock_code_by_row,
-            columns=MappingProxyType(merged),
-        )
+        return QuoteStore(index=self.index, stock_code_by_row=self.stock_code_by_row, columns=MappingProxyType(merged))
 
     def stock_range(self, start_stock_id: int, stop_stock_id: int) -> "PricePanel":
         """Return a zero-copy view containing complete stock histories.
@@ -422,22 +353,13 @@ class PricePanel:
         stop_id = int(stop_stock_id)
         stock_count = len(self.index.stock_codes)
         if start_id < 0 or stop_id <= start_id or stop_id > stock_count:
-            raise DataValidationError(
-                f"invalid stock range: start={start_id} stop={stop_id} count={stock_count}"
-            )
+            raise DataValidationError(f"invalid stock range: start={start_id} stop={stop_id} count={stock_count}")
         row_start = int(self.index.stock_offsets[start_id])
         row_stop = int(self.index.stock_offsets[stop_id])
         codes = self.stock_code_by_row[row_start:row_stop]
         dates = self.index.trade_dates[row_start:row_stop]
         sub_index = PanelIndex.build(codes, dates, assume_normalized=True)
-        sub_columns = {
-            name: _readonly(np.asarray(values)[row_start:row_stop])
-            for name, values in self.columns.items()
-        }
+        sub_columns = {name: _readonly(np.asarray(values)[row_start:row_stop]) for name, values in self.columns.items()}
         sub_columns[COL_STOCK_CODE] = _readonly(codes)
         sub_columns[COL_TRADE_DATE] = sub_index.trade_dates
-        return PricePanel(
-            index=sub_index,
-            stock_code_by_row=_readonly(codes),
-            columns=MappingProxyType(sub_columns),
-        )
+        return PricePanel(index=sub_index, stock_code_by_row=_readonly(codes), columns=MappingProxyType(sub_columns))

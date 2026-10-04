@@ -15,20 +15,13 @@ from tests_support.panel_native_fixtures import (
     evaluate_topn_signal_trade_segments_from_frames as evaluate_topn_signal_trade_segments,
 )
 
-
 pytestmark = pytest.mark.integration
 
 
 def _make_cfg(tmp_path: Path):
     return SimpleNamespace(
-        run=SimpleNamespace(
-            fast_pipeline=True,
-            allow_missing_stock_data=False,
-        ),
-        paths=SimpleNamespace(
-            signal_data=str(tmp_path / "signal_data"),
-            stock_data=str(tmp_path / "stock_data"),
-        ),
+        run=SimpleNamespace(fast_pipeline=True, allow_missing_stock_data=False),
+        paths=SimpleNamespace(signal_data=str(tmp_path / "signal_data"), stock_data=str(tmp_path / "stock_data")),
     )
 
 
@@ -40,10 +33,7 @@ def _make_policy(
     allow_intraday: bool = False,
 ):
     return SimpleNamespace(
-        buy_timing=buy_timing,
-        sell_timing=sell_timing,
-        shift_t1_sell=shift_t1_sell,
-        allow_intraday=allow_intraday,
+        buy_timing=buy_timing, sell_timing=sell_timing, shift_t1_sell=shift_t1_sell, allow_intraday=allow_intraday
     )
 
 
@@ -53,10 +43,7 @@ def test_evaluate_topn_signal_trade_segments_handles_entry_day_sell_close(tmp_pa
     price_frames: dict[str, pd.DataFrame] = {}
 
     topn_df = pd.DataFrame(
-        {
-            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
-            "stock_code": ["AAA.SZ", "BBB.SZ"],
-        }
+        {"trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]), "stock_code": ["AAA.SZ", "BBB.SZ"]}
     )
     price_frames["AAA.SZ"] = pd.DataFrame(
         {
@@ -82,21 +69,12 @@ def test_evaluate_topn_signal_trade_segments_handles_entry_day_sell_close(tmp_pa
     )
 
     details_df, summary_df = evaluate_topn_signal_trade_segments(
-        topn_df,
-        price_frames=price_frames,
-        execution_policy=policy,
-        cfg=cfg,
+        topn_df, price_frames=price_frames, execution_policy=policy, cfg=cfg
     )
 
     assert details_df["stock_code"].tolist() == ["AAA.SZ", "BBB.SZ"]
-    assert pd.to_datetime(details_df["buy_date"]).tolist() == [
-        pd.Timestamp("2024-01-03"),
-        pd.Timestamp("2024-01-04"),
-    ]
-    assert pd.to_datetime(details_df["sell_date"]).tolist() == [
-        pd.Timestamp("2024-01-04"),
-        pd.Timestamp("2024-01-05"),
-    ]
+    assert pd.to_datetime(details_df["buy_date"]).tolist() == [pd.Timestamp("2024-01-03"), pd.Timestamp("2024-01-04")]
+    assert pd.to_datetime(details_df["sell_date"]).tolist() == [pd.Timestamp("2024-01-04"), pd.Timestamp("2024-01-05")]
     assert abs(float(details_df.loc[0, "trade_return"]) - (12.1 / 11.0 - 1.0)) < 1e-12
     assert abs(float(details_df.loc[1, "trade_return"]) - (18.0 / 19.5 - 1.0)) < 1e-12
     assert int(details_df.loc[0, "segment_rows"]) == 3
@@ -115,10 +93,7 @@ def test_evaluate_topn_signal_trade_segments_skips_terminal_mark(tmp_path: Path)
     price_frames: dict[str, pd.DataFrame] = {}
 
     topn_df = pd.DataFrame(
-        {
-            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-04"]),
-            "stock_code": ["AAA.SZ", "CCC.SZ"],
-        }
+        {"trade_date": pd.to_datetime(["2024-01-02", "2024-01-04"]), "stock_code": ["AAA.SZ", "CCC.SZ"]}
     )
     price_frames["AAA.SZ"] = pd.DataFrame(
         {
@@ -144,15 +119,10 @@ def test_evaluate_topn_signal_trade_segments_skips_terminal_mark(tmp_path: Path)
     )
 
     details_df, summary_df = evaluate_topn_signal_trade_segments(
-        topn_df,
-        price_frames=price_frames,
-        execution_policy=policy,
-        cfg=cfg,
+        topn_df, price_frames=price_frames, execution_policy=policy, cfg=cfg
     )
 
-    assert pd.to_datetime(details_df["sell_date"]).tolist() == [
-        pd.Timestamp("2024-01-04"),
-    ]
+    assert pd.to_datetime(details_df["sell_date"]).tolist() == [pd.Timestamp("2024-01-04")]
     assert abs(float(details_df.loc[0, "trade_return"]) - (12.0 / 11.0 - 1.0)) < 1e-12
     assert int(summary_df.loc[0, "TopN后交易段交易笔数"]) == 1
     assert int(summary_df.loc[0, "TopN后交易段收益率为正的交易笔数"]) == 1
@@ -164,12 +134,7 @@ def test_evaluate_topn_signal_trade_segments_respects_shift_t1_sell(tmp_path: Pa
     policy = _make_policy(sell_timing="signal_close", shift_t1_sell=True, allow_intraday=True)
     price_frames: dict[str, pd.DataFrame] = {}
 
-    topn_df = pd.DataFrame(
-        {
-            "trade_date": pd.to_datetime(["2024-01-02"]),
-            "stock_code": ["AAA.SZ"],
-        }
-    )
+    topn_df = pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "stock_code": ["AAA.SZ"]})
     price_frames["AAA.SZ"] = pd.DataFrame(
         {
             "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
@@ -183,10 +148,7 @@ def test_evaluate_topn_signal_trade_segments_respects_shift_t1_sell(tmp_path: Pa
     )
 
     details_df, summary_df = evaluate_topn_signal_trade_segments(
-        topn_df,
-        price_frames=price_frames,
-        execution_policy=policy,
-        cfg=cfg,
+        topn_df, price_frames=price_frames, execution_policy=policy, cfg=cfg
     )
 
     assert pd.Timestamp(details_df.loc[0, "buy_date"]) == pd.Timestamp("2024-01-03")
@@ -201,10 +163,7 @@ def test_evaluate_topn_signal_trade_segments_dedups_continuous_topn_signals(tmp_
     price_frames: dict[str, pd.DataFrame] = {}
 
     topn_df = pd.DataFrame(
-        {
-            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
-            "stock_code": ["AAA.SZ", "AAA.SZ"],
-        }
+        {"trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]), "stock_code": ["AAA.SZ", "AAA.SZ"]}
     )
     price_frames["AAA.SZ"] = pd.DataFrame(
         {
@@ -219,10 +178,7 @@ def test_evaluate_topn_signal_trade_segments_dedups_continuous_topn_signals(tmp_
     )
 
     details_df, summary_df = evaluate_topn_signal_trade_segments(
-        topn_df,
-        price_frames=price_frames,
-        execution_policy=policy,
-        cfg=cfg,
+        topn_df, price_frames=price_frames, execution_policy=policy, cfg=cfg
     )
 
     assert len(details_df) == 1
@@ -237,12 +193,7 @@ def test_evaluate_topn_signal_trade_segments_supports_signal_close_entry(tmp_pat
     policy = _make_policy(buy_timing="signal_close", sell_timing="signal_close", allow_intraday=True)
     price_frames: dict[str, pd.DataFrame] = {}
 
-    topn_df = pd.DataFrame(
-        {
-            "trade_date": pd.to_datetime(["2024-01-02"]),
-            "stock_code": ["AAA.SZ"],
-        }
-    )
+    topn_df = pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "stock_code": ["AAA.SZ"]})
     price_frames["AAA.SZ"] = pd.DataFrame(
         {
             "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
@@ -256,10 +207,7 @@ def test_evaluate_topn_signal_trade_segments_supports_signal_close_entry(tmp_pat
     )
 
     details_df, summary_df = evaluate_topn_signal_trade_segments(
-        topn_df,
-        price_frames=price_frames,
-        execution_policy=policy,
-        cfg=cfg,
+        topn_df, price_frames=price_frames, execution_policy=policy, cfg=cfg
     )
 
     assert pd.Timestamp(details_df.loc[0, "buy_date"]) == pd.Timestamp("2024-01-02")
@@ -274,10 +222,7 @@ def test_evaluate_topn_signal_trade_segments_keeps_successes_when_some_signals_f
     price_frames: dict[str, pd.DataFrame] = {}
 
     topn_df = pd.DataFrame(
-        {
-            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-04"]),
-            "stock_code": ["AAA.SZ", "BBB.SZ"],
-        }
+        {"trade_date": pd.to_datetime(["2024-01-02", "2024-01-04"]), "stock_code": ["AAA.SZ", "BBB.SZ"]}
     )
     price_frames["AAA.SZ"] = pd.DataFrame(
         {
@@ -303,10 +248,7 @@ def test_evaluate_topn_signal_trade_segments_keeps_successes_when_some_signals_f
     )
 
     details_df, summary_df = evaluate_topn_signal_trade_segments(
-        topn_df,
-        price_frames=price_frames,
-        execution_policy=policy,
-        cfg=cfg,
+        topn_df, price_frames=price_frames, execution_policy=policy, cfg=cfg
     )
 
     assert details_df["stock_code"].tolist() == ["AAA.SZ"]
@@ -322,12 +264,7 @@ def test_evaluate_topn_signal_trade_segments_omits_terminal_mark(tmp_path: Path)
     policy = _make_policy(sell_timing="signal_close")
     price_frames: dict[str, pd.DataFrame] = {}
 
-    topn_df = pd.DataFrame(
-        {
-            "trade_date": pd.to_datetime(["2024-01-02"]),
-            "stock_code": ["AAA.SZ"],
-        }
-    )
+    topn_df = pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "stock_code": ["AAA.SZ"]})
     price_frames["AAA.SZ"] = pd.DataFrame(
         {
             "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]),
@@ -357,12 +294,7 @@ def test_evaluate_topn_signal_trade_segments_skips_last_trade_day_next_open(tmp_
     policy = _make_policy(sell_timing="signal_close")
     price_frames: dict[str, pd.DataFrame] = {}
 
-    topn_df = pd.DataFrame(
-        {
-            "trade_date": pd.to_datetime(["2024-01-03"]),
-            "stock_code": ["AAA.SZ"],
-        }
-    )
+    topn_df = pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-03"]), "stock_code": ["AAA.SZ"]})
     price_frames["AAA.SZ"] = pd.DataFrame(
         {
             "trade_date": pd.to_datetime(["2024-01-03", "2024-01-04"]),

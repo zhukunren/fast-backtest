@@ -33,14 +33,16 @@ const deleteTarget = ref<StrategyLibraryItem | null>(null)
 const filteredItems = computed(() => {
   const query = searchQuery.value.trim().toLowerCase()
   if (!query) return items.value
-  return items.value.filter(item => [item.name, item.title, item.status_label, item.family_label]
-    .map(value => String(value || '').toLowerCase())
-    .join(' ')
-    .includes(query))
+  return items.value.filter((item) =>
+    [item.name, item.title, item.status_label, item.family_label]
+      .map((value) => String(value || '').toLowerCase())
+      .join(' ')
+      .includes(query),
+  )
 })
-const operationBusy = computed(() => (
-  props.busy || uploading.value || Boolean(renamingName.value) || Boolean(deletingName.value)
-))
+const operationBusy = computed(
+  () => props.busy || uploading.value || Boolean(renamingName.value) || Boolean(deletingName.value),
+)
 const canUpload = computed(() => Boolean(selectedFile.value && strategyName.value.trim() && !operationBusy.value))
 const canRename = computed(() => {
   const target = renameTarget.value
@@ -112,7 +114,10 @@ async function submitUpload() {
     const response = await uploadStrategy(form, props.token)
     const installed = response.strategy
     const warningCount = installed?.warnings?.length || 0
-    emit('feedback', `${installed?.name || strategyName.value} 已安装到服务器${warningCount ? `，${warningCount} 项静态提示` : ''}。`)
+    emit(
+      'feedback',
+      `${installed?.name || strategyName.value} 已安装到服务器${warningCount ? `，${warningCount} 项静态提示` : ''}。`,
+    )
     resetUploadForm()
     await loadCatalog()
   } catch (reason) {
@@ -143,11 +148,7 @@ async function confirmRename() {
   const requestedTitle = renameTitle.value.trim()
   renamingName.value = target.name
   try {
-    const response = await renameStrategy(
-      target.name,
-      { name: requestedName, title: requestedTitle },
-      props.token,
-    )
+    const response = await renameStrategy(target.name, { name: requestedName, title: requestedTitle }, props.token)
     const renamed = response.strategy
     emit(
       'feedback',
@@ -199,7 +200,14 @@ onMounted(() => void loadCatalog())
         <h2 id="strategy-admin-title">服务器策略</h2>
         <span>{{ items.length }} 个</span>
       </div>
-      <button class="strategy-icon-button" type="button" title="刷新策略目录" aria-label="刷新策略目录" :disabled="loading" @click="loadCatalog">
+      <button
+        class="strategy-icon-button"
+        type="button"
+        title="刷新策略目录"
+        aria-label="刷新策略目录"
+        :disabled="loading"
+        @click="loadCatalog"
+      >
         <RefreshCw :size="16" aria-hidden="true" />
       </button>
     </header>
@@ -211,7 +219,13 @@ onMounted(() => void loadCatalog())
       </label>
       <label>
         <span>策略名称</span>
-        <input v-model="strategyName" type="text" maxlength="80" placeholder="strategy_name" :disabled="operationBusy" />
+        <input
+          v-model="strategyName"
+          type="text"
+          maxlength="80"
+          placeholder="strategy_name"
+          :disabled="operationBusy"
+        />
       </label>
       <label class="strategy-overwrite">
         <input v-model="overwrite" type="checkbox" :disabled="operationBusy" />
@@ -252,15 +266,31 @@ onMounted(() => void loadCatalog())
               <code>{{ item.name }}</code>
             </td>
             <td>{{ item.status_label || item.status || '-' }}</td>
-            <td :class="(item.cum_return ?? 0) >= 0 ? 'is-positive' : 'is-negative'">{{ formatPercent(item.cum_return) }}</td>
+            <td :class="(item.cum_return ?? 0) >= 0 ? 'is-positive' : 'is-negative'">
+              {{ formatPercent(item.cum_return) }}
+            </td>
             <td>{{ formatDate(item.timestamp) }}</td>
             <td>{{ item.cache_status || '-' }}</td>
             <td>
               <div class="strategy-row-actions">
-                <button class="is-rename" type="button" title="重命名策略" :aria-label="`重命名 ${item.title || item.name}`" :disabled="operationBusy" @click="openRenameDialog(item)">
+                <button
+                  class="is-rename"
+                  type="button"
+                  title="重命名策略"
+                  :aria-label="`重命名 ${item.title || item.name}`"
+                  :disabled="operationBusy"
+                  @click="openRenameDialog(item)"
+                >
                   <Pencil :size="15" aria-hidden="true" />
                 </button>
-                <button class="is-delete" type="button" title="删除策略" :aria-label="`删除 ${item.title || item.name}`" :disabled="operationBusy" @click="openDeleteDialog(item)">
+                <button
+                  class="is-delete"
+                  type="button"
+                  title="删除策略"
+                  :aria-label="`删除 ${item.title || item.name}`"
+                  :disabled="operationBusy"
+                  @click="openDeleteDialog(item)"
+                >
                   <Trash2 :size="15" aria-hidden="true" />
                 </button>
               </div>
@@ -272,7 +302,12 @@ onMounted(() => void loadCatalog())
 
     <Teleport to="body">
       <div v-if="renameTarget" class="strategy-dialog-backdrop" @mousedown.self="closeRenameDialog">
-        <section class="strategy-admin-dialog strategy-rename-dialog" role="dialog" aria-modal="true" aria-labelledby="strategy-rename-title">
+        <section
+          class="strategy-admin-dialog strategy-rename-dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="strategy-rename-title"
+        >
           <header>
             <div>
               <p>STRATEGY IDENTITY</p>
@@ -286,7 +321,14 @@ onMounted(() => void loadCatalog())
             <div class="strategy-rename-fields">
               <label>
                 <span>策略标识</span>
-                <input v-model="renameName" type="text" maxlength="80" pattern="[A-Za-z0-9_-]{1,80}" autocomplete="off" :disabled="operationBusy" />
+                <input
+                  v-model="renameName"
+                  type="text"
+                  maxlength="80"
+                  pattern="[A-Za-z0-9_-]{1,80}"
+                  autocomplete="off"
+                  :disabled="operationBusy"
+                />
               </label>
               <label>
                 <span>显示标题</span>
@@ -294,7 +336,9 @@ onMounted(() => void loadCatalog())
               </label>
             </div>
             <footer>
-              <button class="is-secondary" type="button" :disabled="operationBusy" @click="closeRenameDialog">取消</button>
+              <button class="is-secondary" type="button" :disabled="operationBusy" @click="closeRenameDialog">
+                取消
+              </button>
               <button class="is-primary" type="submit" :disabled="!canRename">
                 <Pencil :size="15" aria-hidden="true" />
                 {{ renamingName ? '保存中' : '保存名称' }}
@@ -307,13 +351,24 @@ onMounted(() => void loadCatalog())
 
     <Teleport to="body">
       <div v-if="deleteTarget" class="strategy-dialog-backdrop" @mousedown.self="closeDeleteDialog">
-        <section class="strategy-admin-dialog strategy-delete-dialog" role="dialog" aria-modal="true" aria-labelledby="strategy-delete-title">
+        <section
+          class="strategy-admin-dialog strategy-delete-dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="strategy-delete-title"
+        >
           <header>
             <div>
               <p>RECOVERABLE ARCHIVE</p>
               <h2 id="strategy-delete-title">删除服务器策略</h2>
             </div>
-            <button type="button" title="关闭" aria-label="关闭" :disabled="Boolean(deletingName)" @click="closeDeleteDialog">
+            <button
+              type="button"
+              title="关闭"
+              aria-label="关闭"
+              :disabled="Boolean(deletingName)"
+              @click="closeDeleteDialog"
+            >
               <X :size="18" aria-hidden="true" />
             </button>
           </header>
@@ -322,7 +377,9 @@ onMounted(() => void loadCatalog())
             <code>{{ deleteTarget.name }}</code>
           </div>
           <footer>
-            <button class="is-secondary" type="button" :disabled="Boolean(deletingName)" @click="closeDeleteDialog">取消</button>
+            <button class="is-secondary" type="button" :disabled="Boolean(deletingName)" @click="closeDeleteDialog">
+              取消
+            </button>
             <button class="is-danger" type="button" :disabled="Boolean(deletingName)" @click="confirmDelete">
               <Trash2 :size="15" aria-hidden="true" />
               {{ deletingName ? '删除中' : '确认删除' }}
@@ -410,9 +467,9 @@ onMounted(() => void loadCatalog())
   font-weight: 680;
 }
 
-.strategy-upload-form input[type="text"],
-.strategy-upload-form input[type="date"],
-.strategy-upload-form input[type="file"],
+.strategy-upload-form input[type='text'],
+.strategy-upload-form input[type='date'],
+.strategy-upload-form input[type='file'],
 .strategy-admin-toolbar input {
   width: 100%;
   min-width: 0;
@@ -427,7 +484,7 @@ onMounted(() => void loadCatalog())
   letter-spacing: 0;
 }
 
-.strategy-upload-form input[type="file"] {
+.strategy-upload-form input[type='file'] {
   padding: 6px 8px;
 }
 

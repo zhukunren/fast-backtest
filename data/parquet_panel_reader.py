@@ -4,6 +4,7 @@ The hot snapshot store uses this module for cold loads.  It intentionally has
 no dependency on :mod:`data.market_panel`, whose public facade may dispatch
 back to the hot store.
 """
+
 from __future__ import annotations
 
 import os
@@ -13,6 +14,7 @@ from typing import Any, Optional
 import pandas as pd
 
 from core.exceptions import DataValidationError
+
 from .incomplete_ohlcv import (
     DEFAULT_INCOMPLETE_OHLCV_POLICY,
     configured_incomplete_ohlcv_policy,
@@ -22,10 +24,7 @@ from .panel_contract import PARQUET_FILTERED_ATTR as _PARQUET_FILTERED_ATTR
 from .trade_calendar import _parse_date_yyyymmdd_or_iso
 
 
-def panel_incomplete_ohlcv_policy_from_env(
-    default: str = DEFAULT_INCOMPLETE_OHLCV_POLICY,
-    cfg=None,
-) -> str:
+def panel_incomplete_ohlcv_policy_from_env(default: str = DEFAULT_INCOMPLETE_OHLCV_POLICY, cfg=None) -> str:
     panel = getattr(cfg, "panel", None) if cfg is not None else None
     if panel is not None and hasattr(panel, "incomplete_ohlcv_policy"):
         return configured_incomplete_ohlcv_policy(cfg)
@@ -37,12 +36,7 @@ def panel_incomplete_ohlcv_policy_from_env(
 
 
 def _read_parquet_with_pyarrow_dataset(
-    *,
-    panel_path: Path,
-    columns: list[str],
-    stock_codes: list[str],
-    start_date: Optional[str],
-    end_date: Optional[str],
+    *, panel_path: Path, columns: list[str], stock_codes: list[str], start_date: Optional[str], end_date: Optional[str]
 ) -> pd.DataFrame:
     import pyarrow as pa
     import pyarrow.dataset as ds
@@ -96,30 +90,18 @@ def _build_pyarrow_dataset_filter(
     end_ts = _parse_date_yyyymmdd_or_iso(end_date)
     filters = _pyarrow_year_filters(schema_names, start_ts=start_ts, end_ts=end_ts, ds=ds)
     date_filters = _pyarrow_trade_date_filters(
-        dataset,
-        schema_names=schema_names,
-        start_ts=start_ts,
-        end_ts=end_ts,
-        pa=pa,
-        ds=ds,
+        dataset, schema_names=schema_names, start_ts=start_ts, end_ts=end_ts, pa=pa, ds=ds
     )
     filters.extend(date_filters)
     if "stock_code" in schema_names and stock_codes:
         filters.append(ds.field("stock_code").isin(_stock_code_filter_values(stock_codes)))
     requested_date_filters = int(start_ts is not None) + int(end_ts is not None)
-    filter_complete = (
-        (not stock_codes or "stock_code" in schema_names)
-        and len(date_filters) == requested_date_filters
-    )
+    filter_complete = (not stock_codes or "stock_code" in schema_names) and len(date_filters) == requested_date_filters
     return _combine_pyarrow_filters(filters), filter_complete
 
 
 def _pyarrow_year_filters(
-    schema_names: set[str],
-    *,
-    start_ts: pd.Timestamp | None,
-    end_ts: pd.Timestamp | None,
-    ds: Any,
+    schema_names: set[str], *, start_ts: pd.Timestamp | None, end_ts: pd.Timestamp | None, ds: Any
 ) -> list[Any]:
     filters: list[Any] = []
     if "year" in schema_names and (start_ts is not None or end_ts is not None):
@@ -155,24 +137,11 @@ def _pyarrow_trade_date_filters(
         return _pyarrow_range_filters("trade_date", start_value, end_value, ds=ds)
     else:
         return []
-    return _pyarrow_range_filters(
-        "trade_date",
-        start_value,
-        end_value,
-        ds=ds,
-        pa=pa,
-        value_type=trade_date_type,
-    )
+    return _pyarrow_range_filters("trade_date", start_value, end_value, ds=ds, pa=pa, value_type=trade_date_type)
 
 
 def _pyarrow_range_filters(
-    field_name: str,
-    start_value: Any,
-    end_value: Any,
-    *,
-    ds: Any,
-    pa: Any = None,
-    value_type: Any = None,
+    field_name: str, start_value: Any, end_value: Any, *, ds: Any, pa: Any = None, value_type: Any = None
 ) -> list[Any]:
     def _scalar(value: Any) -> Any:
         return pa.scalar(value, type=value_type) if pa is not None else value
@@ -187,11 +156,7 @@ def _pyarrow_range_filters(
 
 def _stock_code_filter_values(stock_codes: list[str]) -> list[str]:
     return sorted(
-        {
-            variant
-            for code in stock_codes
-            for variant in (str(code), str(code).upper(), str(code).lower())
-        },
+        {variant for code in stock_codes for variant in (str(code), str(code).upper(), str(code).lower())},
         key=str.casefold,
     )
 
@@ -203,11 +168,7 @@ def _combine_pyarrow_filters(filters: list[Any]) -> Any:
     return filter_expr
 
 
-def _read_parquet_with_pandas(
-    *,
-    panel_path: Path,
-    columns: list[str],
-) -> pd.DataFrame:
+def _read_parquet_with_pandas(*, panel_path: Path, columns: list[str]) -> pd.DataFrame:
     try:
         return pd.read_parquet(panel_path, columns=columns)
     except ValueError as exc:
@@ -222,6 +183,4 @@ def _read_parquet_with_pandas(
             ) from fallback_exc
 
 
-__all__ = [
-    "panel_incomplete_ohlcv_policy_from_env",
-]
+__all__ = ["panel_incomplete_ohlcv_policy_from_env"]

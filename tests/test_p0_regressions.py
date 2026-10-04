@@ -11,15 +11,15 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tests_support import temporary_env
-from backtest.metrics.engine_metrics import backtest_results, build_trades_from_signals
 from backtest.allocation.allocator import build_trade_segments
 from backtest.broker.runner import run_broker_portfolio
+from backtest.metrics.engine_metrics import backtest_results, build_trades_from_signals
 from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
 from backtest.netvalue.positions import add_position_and_returns_cash
 from backtest.trade_state_machine import apply_trade_state_machine, create_trade_state_runtime
-from core.execution_policy import ExecutionPolicy
 from config import get_config
+from core.execution_policy import ExecutionPolicy
+from tests_support import temporary_env
 from tests_support.panel_native_fixtures import make_panel_selection
 from trading.market_rules import limit_price
 
@@ -42,10 +42,7 @@ def test_metrics_return_numeric() -> None:
     df = _price_df()
     df["direction"] = ["buy", "sell", "", ""]
     policy = ExecutionPolicy(
-        buy_timing="next_open",
-        sell_timing="signal_close",
-        shift_t1_sell=False,
-        allow_intraday=False,
+        buy_timing="next_open", sell_timing="signal_close", shift_t1_sell=False, allow_intraday=False
     )
     metrics, _, _ = backtest_results(df, execution_policy=policy)
     assert not isinstance(metrics["累计收益率"], str), "metrics should keep numeric values"
@@ -56,17 +53,10 @@ def test_signal_close_sell_defers_when_entry_day_intraday_is_disallowed() -> Non
     df = _price_df().iloc[:3].copy()
     df["direction"] = ["buy", "sell", ""]
     policy = ExecutionPolicy(
-        buy_timing="next_open",
-        sell_timing="signal_close",
-        shift_t1_sell=False,
-        allow_intraday=False,
+        buy_timing="next_open", sell_timing="signal_close", shift_t1_sell=False, allow_intraday=False
     )
     out = add_position_and_returns_cash(
-        df,
-        initial_capital=100000.0,
-        allow_intraday=False,
-        execution_policy=policy,
-        cfg=get_config(),
+        df, initial_capital=100000.0, allow_intraday=False, execution_policy=policy, cfg=get_config()
     )
     assert out["shares"].iloc[1] > 0, "entry-day sell should be deferred when intraday exits are disabled"
     assert out["shares"].iloc[2] == 0, "deferred signal_close sell should close on the next bar"
@@ -80,18 +70,11 @@ def test_position_helpers_do_not_mutate_input_frame() -> None:
     df["direction"] = ["buy", "sell", ""]
     original_columns = list(df.columns)
     policy = ExecutionPolicy(
-        buy_timing="next_open",
-        sell_timing="signal_close",
-        shift_t1_sell=False,
-        allow_intraday=False,
+        buy_timing="next_open", sell_timing="signal_close", shift_t1_sell=False, allow_intraday=False
     )
 
     out = add_position_and_returns_cash(
-        df,
-        initial_capital=100000.0,
-        allow_intraday=False,
-        execution_policy=policy,
-        cfg=get_config(),
+        df, initial_capital=100000.0, allow_intraday=False, execution_policy=policy, cfg=get_config()
     )
 
     assert out is not df
@@ -120,9 +103,7 @@ def test_signal_close_entry_day_conflict_uses_same_exit_date_across_engines() ->
         "NET_VALUE_JIT": "0",
     }
     dates = pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"])
-    signal_df = pd.DataFrame(
-        {"trade_date": [dates[0]], "stock_code": ["AAA.SZ"], "direction": ["buy"], "score": [1.0]}
-    )
+    signal_df = pd.DataFrame({"trade_date": [dates[0]], "stock_code": ["AAA.SZ"], "direction": ["buy"], "score": [1.0]})
     price_frames = {
         "AAA.SZ": pd.DataFrame(
             {
@@ -140,10 +121,7 @@ def test_signal_close_entry_day_conflict_uses_same_exit_date_across_engines() ->
     spec = SimpleNamespace(top_n=1, sort_spec=[("score", False)], portfolio_num_j=1, portfolio_num_i=1)
     risk_cfg = SimpleNamespace(enabled=False)
     policy = ExecutionPolicy(
-        buy_timing="next_open",
-        sell_timing="signal_close",
-        shift_t1_sell=False,
-        allow_intraday=False,
+        buy_timing="next_open", sell_timing="signal_close", shift_t1_sell=False, allow_intraday=False
     )
     panel, selection = make_panel_selection(price_frames, signal_df)
     quote_store = panel.quote_store()
@@ -175,13 +153,7 @@ def test_signal_close_entry_day_conflict_uses_same_exit_date_across_engines() ->
     with temporary_env({**common_env, "PORTFOLIO_ENGINE": "broker"}):
         cfg = get_config()
         broker_result = run_broker_portfolio(
-            selection,
-            quote_store,
-            dates,
-            cfg=cfg,
-            spec=spec,
-            execution_policy=policy,
-            risk_cfg=risk_cfg,
+            selection, quote_store, dates, cfg=cfg, spec=spec, execution_policy=policy, risk_cfg=risk_cfg
         )
         sell_dates = broker_result.fills_df.loc[broker_result.fills_df["side"] == "sell", "trade_date"]
         exit_dates["broker"] = pd.Timestamp(sell_dates.iloc[0]).normalize()
@@ -192,12 +164,7 @@ def test_signal_close_entry_day_conflict_uses_same_exit_date_across_engines() ->
 def test_terminal_mark_is_not_reported_as_a_real_trade_for_next_open() -> None:
     df = _price_df().iloc[:3].copy()
     df["direction"] = ["buy", "", ""]
-    policy = ExecutionPolicy(
-        buy_timing="next_open",
-        sell_timing="next_open",
-        shift_t1_sell=False,
-        allow_intraday=False,
-    )
+    policy = ExecutionPolicy(buy_timing="next_open", sell_timing="next_open", shift_t1_sell=False, allow_intraday=False)
     trades = build_trades_from_signals(df, execution_policy=policy)
     assert trades.empty
 
@@ -207,12 +174,7 @@ def test_shift_fail_does_not_fallback_to_same_day_sell() -> None:
     sell_raw = np.array([False, True], dtype=bool)
     runtime = create_trade_state_runtime()
     buy_trade, sell_trade = apply_trade_state_machine(
-        buy_raw,
-        sell_raw,
-        print_on_shift=False,
-        shift_t1_sell=True,
-        aggregate_t1_stats=True,
-        runtime=runtime,
+        buy_raw, sell_raw, print_on_shift=False, shift_t1_sell=True, aggregate_t1_stats=True, runtime=runtime
     )
     assert buy_trade[0], "buy should still execute"
     assert not bool(sell_trade.any()), "T+1 shift fail must not fallback to same-day sell"
@@ -241,9 +203,7 @@ def test_broker_window_end_mark_to_market_does_not_emit_forced_sell() -> None:
         "EXEC_ALLOW_INTRADAY": "0",
     }
     dates = pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"])
-    signal_df = pd.DataFrame(
-        {"trade_date": [dates[0]], "stock_code": ["AAA.SZ"], "direction": ["buy"], "score": [1.0]}
-    )
+    signal_df = pd.DataFrame({"trade_date": [dates[0]], "stock_code": ["AAA.SZ"], "direction": ["buy"], "score": [1.0]})
     price_frames = {
         "AAA.SZ": pd.DataFrame(
             {
@@ -260,10 +220,7 @@ def test_broker_window_end_mark_to_market_does_not_emit_forced_sell() -> None:
     }
     spec = SimpleNamespace(top_n=1, sort_spec=[("score", False)], portfolio_num_j=1, portfolio_num_i=1)
     policy = ExecutionPolicy(
-        buy_timing="next_open",
-        sell_timing="signal_close",
-        shift_t1_sell=True,
-        allow_intraday=False,
+        buy_timing="next_open", sell_timing="signal_close", shift_t1_sell=True, allow_intraday=False
     )
     panel, selection = make_panel_selection(price_frames, signal_df)
 
@@ -300,17 +257,10 @@ def test_signal_close_failed_sell_retries_on_next_open() -> None:
             }
         )
         policy = ExecutionPolicy(
-            buy_timing="next_open",
-            sell_timing="signal_close",
-            shift_t1_sell=False,
-            allow_intraday=False,
+            buy_timing="next_open", sell_timing="signal_close", shift_t1_sell=False, allow_intraday=False
         )
         out = add_position_and_returns_cash(
-            df,
-            initial_capital=100000.0,
-            allow_intraday=False,
-            execution_policy=policy,
-            cfg=get_config(),
+            df, initial_capital=100000.0, allow_intraday=False, execution_policy=policy, cfg=get_config()
         )
         assert out["shares"].iloc[2] > 0, "failed signal_close sell should keep the position on the blocked day"
         assert out["shares"].iloc[3] == 0, "deferred sell should close on the next tradable day"
@@ -335,17 +285,10 @@ def test_signal_close_limit_locked_sell_retries_on_next_open() -> None:
             }
         )
         policy = ExecutionPolicy(
-            buy_timing="next_open",
-            sell_timing="signal_close",
-            shift_t1_sell=False,
-            allow_intraday=False,
+            buy_timing="next_open", sell_timing="signal_close", shift_t1_sell=False, allow_intraday=False
         )
         out = add_position_and_returns_cash(
-            df,
-            initial_capital=100000.0,
-            allow_intraday=False,
-            execution_policy=policy,
-            cfg=get_config(),
+            df, initial_capital=100000.0, allow_intraday=False, execution_policy=policy, cfg=get_config()
         )
         assert out["shares"].iloc[2] > 0, "limit-locked sell day should keep the position open"
         assert out["shares"].iloc[3] == 0, "deferred limit-locked sell should close on the next open"

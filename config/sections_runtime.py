@@ -1,6 +1,7 @@
 """
 Runtime-oriented config section loaders.
 """
+
 from __future__ import annotations
 
 import configparser
@@ -35,48 +36,24 @@ def _pick_section_text(
 
 
 def _pick_section_bool(
-    parser: configparser.ConfigParser,
-    section: str,
-    option: str,
-    *,
-    env: str,
-    fallback: str,
-    default: bool,
+    parser: configparser.ConfigParser, section: str, option: str, *, env: str, fallback: str, default: bool
 ) -> bool:
     return pick_bool(parser, section, option, env=env, fallback=fallback, default=default)
 
 
 def _pick_section_int(
-    parser: configparser.ConfigParser,
-    section: str,
-    option: str,
-    *,
-    env: str,
-    fallback: str,
-    default: int,
+    parser: configparser.ConfigParser, section: str, option: str, *, env: str, fallback: str, default: int
 ) -> int:
     return pick_int(parser, section, option, env=env, fallback=fallback, default=default)
 
 
 def _pick_section_float(
-    parser: configparser.ConfigParser,
-    section: str,
-    option: str,
-    *,
-    env: str,
-    fallback: str,
-    default: float,
+    parser: configparser.ConfigParser, section: str, option: str, *, env: str, fallback: str, default: float
 ) -> float:
     return pick_float(parser, section, option, env=env, fallback=fallback, default=default)
 
 
-def _pick_path_text(
-    parser: configparser.ConfigParser,
-    option: str,
-    *,
-    env: str,
-    fallback: str,
-) -> str:
+def _pick_path_text(parser: configparser.ConfigParser, option: str, *, env: str, fallback: str) -> str:
     return _pick_section_text(parser, "paths", option, env=env, fallback=fallback)
 
 
@@ -87,12 +64,8 @@ def build_paths(parser: configparser.ConfigParser, *, repo_root: Path) -> PathCo
     signal_dir_raw = _pick_path_text(
         parser, "signal_data", env="SIGNAL_DATA_DIR", fallback="output/pipeline/signal_data"
     )
-    stock_dir_raw = _pick_path_text(
-        parser, "stock_data", env="STOCK_DATA_DIR", fallback="output/pipeline/stock_data"
-    )
-    trade_dir_raw = _pick_path_text(
-        parser, "trade_data", env="TRADE_DATA_DIR", fallback="output/pipeline/trade_data"
-    )
+    stock_dir_raw = _pick_path_text(parser, "stock_data", env="STOCK_DATA_DIR", fallback="output/pipeline/stock_data")
+    trade_dir_raw = _pick_path_text(parser, "trade_data", env="TRADE_DATA_DIR", fallback="output/pipeline/trade_data")
     return_dir_raw = _pick_path_text(
         parser, "return_date", env="RETURN_DATE_DIR", fallback="output/pipeline/return_date"
     )
@@ -123,47 +96,22 @@ def build_paths(parser: configparser.ConfigParser, *, repo_root: Path) -> PathCo
 
 def build_backtest(parser: configparser.ConfigParser) -> BacktestConfig:
     default_stock_code = _pick_section_text(
-        parser,
-        "backtest",
-        "default_stock_code",
-        env="DEFAULT_STOCK_CODE",
-        fallback="688766.SH",
+        parser, "backtest", "default_stock_code", env="DEFAULT_STOCK_CODE", fallback="688766.SH"
     )
     start_time = _pick_section_text(parser, "backtest", "start_time", env="START_TIME", fallback="20240101")
     end_time = _pick_section_text(parser, "backtest", "end_time", env="END_TIME", fallback="20251231")
-    offset_days = _pick_section_int(
-        parser,
-        "backtest",
-        "offset_days",
-        env="OFFSET_DAYS",
-        fallback="0",
-        default=0,
-    )
+    offset_days = _pick_section_int(parser, "backtest", "offset_days", env="OFFSET_DAYS", fallback="0", default=0)
 
     prefixes = split_csv_items(parser.get("backtest", "universe_prefixes", fallback="300,301,688"))
     exclude_bj = _pick_section_bool(parser, "backtest", "exclude_bj", env="EXCLUDE_BJ", fallback="1", default=True)
     exclude_st = _pick_section_bool(parser, "backtest", "exclude_st", env="EXCLUDE_ST", fallback="1", default=True)
     benchmark_code = _pick_section_text(
-        parser,
-        "backtest",
-        "benchmark_code",
-        env="BENCHMARK_CODE",
-        fallback="399006.SZ",
+        parser, "backtest", "benchmark_code", env="BENCHMARK_CODE", fallback="399006.SZ"
     )
-    benchmark_name = _pick_section_text(
-        parser,
-        "backtest",
-        "benchmark_name",
-        env="BENCHMARK_NAME",
-        fallback="创业板指",
-    )
+    benchmark_name = _pick_section_text(parser, "backtest", "benchmark_name", env="BENCHMARK_NAME", fallback="创业板指")
     benchmark_source_codes = split_csv_items(
         _pick_section_text(
-            parser,
-            "backtest",
-            "benchmark_source_codes",
-            env="BENCHMARK_SOURCE_CODES",
-            fallback="399006.SZ,399006.SH",
+            parser, "backtest", "benchmark_source_codes", env="BENCHMARK_SOURCE_CODES", fallback="399006.SZ,399006.SH"
         )
     )
 
@@ -184,19 +132,21 @@ def build_backtest(parser: configparser.ConfigParser) -> BacktestConfig:
 def build_run(parser: configparser.ConfigParser) -> RunConfig:
     run_mode_str = _pick_section_text(parser, "run", "run_mode", env="RUN_MODE", fallback="curve", lower=True)
     if run_mode_str not in {"curve", "assess", "single"}:
-        raise ValueError(
-            f"run.run_mode invalid: {run_mode_str!r} (expected curve/assess/single)"
-        )
+        raise ValueError(f"run.run_mode invalid: {run_mode_str!r} (expected curve/assess/single)")
     # Convert string to RunMode enum
     run_mode = RunMode(run_mode_str)
 
     return RunConfig(
         run_mode=run_mode,
-        clear_outputs=_pick_section_bool(parser, "run", "clear_outputs", env="CLEAR_OUTPUTS", fallback="0", default=False),
+        clear_outputs=_pick_section_bool(
+            parser, "run", "clear_outputs", env="CLEAR_OUTPUTS", fallback="0", default=False
+        ),
         clear_all_tables=_pick_section_bool(
             parser, "run", "clear_all_tables", env="CLEAR_ALL_TABLES", fallback="0", default=False
         ),
-        plot_net_value=_pick_section_bool(parser, "run", "plot_net_value", env="PLOT_NET_VALUE", fallback="1", default=True),
+        plot_net_value=_pick_section_bool(
+            parser, "run", "plot_net_value", env="PLOT_NET_VALUE", fallback="1", default=True
+        ),
         compute_metrics=_pick_section_bool(
             parser, "run", "compute_metrics", env="COMPUTE_METRICS", fallback="1", default=True
         ),
@@ -219,12 +169,7 @@ def build_run(parser: configparser.ConfigParser) -> RunConfig:
             parser, "run", "signal_read_fail_ratio", env="SIGNAL_READ_FAIL_RATIO", fallback="0.0", default=0.0
         ),
         signal_available_at=_pick_section_text(
-            parser,
-            "run",
-            "signal_available_at",
-            env="SIGNAL_AVAILABLE_AT",
-            fallback="after_close",
-            lower=True,
+            parser, "run", "signal_available_at", env="SIGNAL_AVAILABLE_AT", fallback="after_close", lower=True
         ),
         exec_buy_timing=_pick_section_text(
             parser, "run", "exec_buy_timing", env="EXEC_BUY_TIMING", fallback="next_open", lower=True
@@ -240,7 +185,9 @@ def build_run(parser: configparser.ConfigParser) -> RunConfig:
             fallback="0",
             default=False,
         ),
-        exec_shift_t1=_pick_section_bool(parser, "run", "exec_shift_t1", env="EXEC_SHIFT_T1", fallback="1", default=True),
+        exec_shift_t1=_pick_section_bool(
+            parser, "run", "exec_shift_t1", env="EXEC_SHIFT_T1", fallback="1", default=True
+        ),
         exec_allow_intraday=_pick_section_bool(
             parser, "run", "exec_allow_intraday", env="EXEC_ALLOW_INTRADAY", fallback="0", default=False
         ),
@@ -285,12 +232,15 @@ def build_performance(parser: configparser.ConfigParser) -> PerformanceConfig:
             parser, "performance", "kernel_threads", env="KERNEL_THREADS", fallback="1", default=1
         ),
         parallel_partition_threshold=_pick_section_int(
-            parser, "performance", "parallel_partition_threshold",
-            env="PARALLEL_PARTITION_THRESHOLD", fallback="100000", default=100_000
+            parser,
+            "performance",
+            "parallel_partition_threshold",
+            env="PARALLEL_PARTITION_THRESHOLD",
+            fallback="100000",
+            default=100_000,
         ),
         parallel_partition_max=_pick_section_int(
-            parser, "performance", "parallel_partition_max",
-            env="PARALLEL_PARTITION_MAX", fallback="32", default=32
+            parser, "performance", "parallel_partition_max", env="PARALLEL_PARTITION_MAX", fallback="32", default=32
         ),
     )
 
@@ -313,22 +263,15 @@ def _normalize_incomplete_ohlcv_policy(raw: str) -> str:
 
 def build_panel(parser: configparser.ConfigParser) -> PanelConfig:
     source = _normalize_panel_source(
-        _pick_section_text(
-            parser,
-            "panel",
-            "source",
-            env="PRICE_PANEL_SOURCE",
-            fallback="parquet",
-            lower=True,
-        )
+        _pick_section_text(parser, "panel", "source", env="PRICE_PANEL_SOURCE", fallback="parquet", lower=True)
     )
     path = _pick_section_text(
         parser,
         "panel",
         "path",
         env="PRICE_PANEL_PATH",
-            fallback="data/panel_cache/stock_daily.parquet",
-            default="data/panel_cache/stock_daily.parquet",
+        fallback="data/panel_cache/stock_daily.parquet",
+        default="data/panel_cache/stock_daily.parquet",
     )
     incomplete_ohlcv_policy = _normalize_incomplete_ohlcv_policy(
         _pick_section_text(
@@ -341,37 +284,15 @@ def build_panel(parser: configparser.ConfigParser) -> PanelConfig:
             lower=True,
         )
     )
-    hot_root = _pick_section_text(
-        parser,
-        "panel",
-        "hot_root",
-        env="PRICE_PANEL_HOT_ROOT",
-        fallback="",
-        default="",
-    )
+    hot_root = _pick_section_text(parser, "panel", "hot_root", env="PRICE_PANEL_HOT_ROOT", fallback="", default="")
     pit_snapshot_root = _pick_section_text(
-        parser,
-        "panel",
-        "pit_snapshot_root",
-        env="PIT_SNAPSHOT_ROOT",
-        fallback="",
-        default="",
+        parser, "panel", "pit_snapshot_root", env="PIT_SNAPSHOT_ROOT", fallback="", default=""
     )
     pit_snapshot_id = _pick_section_text(
-        parser,
-        "panel",
-        "pit_snapshot_id",
-        env="PIT_SNAPSHOT_ID",
-        fallback="",
-        default="",
+        parser, "panel", "pit_snapshot_id", env="PIT_SNAPSHOT_ID", fallback="", default=""
     )
     pit_snapshot_version = _pick_section_text(
-        parser,
-        "panel",
-        "pit_snapshot_version",
-        env="PIT_SNAPSHOT_VERSION",
-        fallback="",
-        default="",
+        parser, "panel", "pit_snapshot_version", env="PIT_SNAPSHOT_VERSION", fallback="", default=""
     )
     return PanelConfig(
         source=source,
@@ -397,11 +318,4 @@ def build_strategy(parser: configparser.ConfigParser) -> StrategyConfig:
     )
 
 
-__all__ = [
-    "build_backtest",
-    "build_panel",
-    "build_paths",
-    "build_performance",
-    "build_run",
-    "build_strategy",
-]
+__all__ = ["build_backtest", "build_panel", "build_paths", "build_performance", "build_run", "build_strategy"]

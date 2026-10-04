@@ -78,10 +78,7 @@ def test_factor_generation_validates_optional_analysis_projections(tmp_path: Pat
     factor_dir = build_factor_owner(tmp_path / "library")
     source = build_factor_artifacts(tmp_path, factor_dir)
     layers = json.loads((source / "layer_returns.json").read_text(encoding="utf-8"))
-    layers["analysis"] = {
-        "schema_version": "factor-layer-analysis-v1",
-        "horizons": [{"horizon": 5, "layers": []}],
-    }
+    layers["analysis"] = {"schema_version": "factor-layer-analysis-v1", "horizons": [{"horizon": 5, "layers": []}]}
     (source / "layer_returns.json").write_text(json.dumps(layers), encoding="utf-8")
     decay = json.loads((source / "horizon_decay.json").read_text(encoding="utf-8"))
     decay["horizons"] = [{"horizon": 5}]
@@ -90,7 +87,9 @@ def test_factor_generation_validates_optional_analysis_projections(tmp_path: Pat
     exposure = json.loads((source / "exposure_report.json").read_text(encoding="utf-8"))
     exposure.update({"summary": {"total_dates": 1}, "exposures": [], "daily": []})
     (source / "exposure_report.json").write_text(json.dumps(exposure), encoding="utf-8")
-    assert FactorGenerationStore(factor_dir).publish("analysis-generation", source).generation_id == "analysis-generation"
+    assert (
+        FactorGenerationStore(factor_dir).publish("analysis-generation", source).generation_id == "analysis-generation"
+    )
     layers["analysis"] = {"schema_version": "invalid", "horizons": []}
     (source / "layer_returns.json").write_text(json.dumps(layers), encoding="utf-8")
     with pytest.raises(GenerationError, match="analysis schema_version"):

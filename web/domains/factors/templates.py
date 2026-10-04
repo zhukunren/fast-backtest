@@ -1,4 +1,5 @@
 """Factor template and authoring tool routes."""
+
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -11,11 +12,7 @@ from core.factor_authoring import FactorAuthoring
 
 class _TemplateRouteHandlers:
     def __init__(
-        self,
-        repo_root: Path,
-        *,
-        authoring: FactorAuthoring,
-        authorize_write: Callable[[], bool] | None,
+        self, repo_root: Path, *, authoring: FactorAuthoring, authorize_write: Callable[[], bool] | None
     ) -> None:
         self.repo_root = repo_root
         self.authoring = authoring
@@ -25,11 +22,7 @@ class _TemplateRouteHandlers:
         """GET /api/factors/templates - List all available factor templates."""
         try:
             templates = self.authoring.list_templates(self.repo_root)
-            return jsonify({
-                "schema_version": "factor-templates-v1",
-                "templates": templates,
-                "count": len(templates),
-            })
+            return jsonify({"schema_version": "factor-templates-v1", "templates": templates, "count": len(templates)})
         except Exception as exc:
             return jsonify({"error": str(exc)}), 500
 
@@ -55,19 +48,13 @@ class _TemplateRouteHandlers:
 
         try:
             result = self.authoring.scaffold_from_template(
-                template_name=template_name,
-                output_name=output_name,
-                repo_root=self.repo_root,
-                overrides=overrides,
+                template_name=template_name, output_name=output_name, repo_root=self.repo_root, overrides=overrides
             )
 
             if result.get("status") == "error":
                 return jsonify(result), 400
 
-            return jsonify({
-                "schema_version": "factor-scaffold-v1",
-                **result,
-            }), 201
+            return jsonify({"schema_version": "factor-scaffold-v1", **result}), 201
         except Exception as exc:
             return jsonify({"error": str(exc)}), 500
 
@@ -77,25 +64,17 @@ class _TemplateRouteHandlers:
         modules = [m.strip() for m in modules_param.split(",") if m.strip()]
 
         if len(modules) < 2:
-            return jsonify({
-                "error": "at least 2 modules required for comparison"
-            }), 400
+            return jsonify({"error": "at least 2 modules required for comparison"}), 400
 
         try:
             result = self.authoring.compare_factor_definitions(modules, repo_root=self.repo_root)
-            return jsonify({
-                "schema_version": "factor-comparison-v1",
-                **result,
-            })
+            return jsonify({"schema_version": "factor-comparison-v1", **result})
         except Exception as exc:
             return jsonify({"error": str(exc)}), 500
 
 
 def create_template_blueprint(
-    repo_root: Path,
-    *,
-    authoring: FactorAuthoring,
-    authorize_write: Callable[[], bool] | None = None,
+    repo_root: Path, *, authoring: FactorAuthoring, authorize_write: Callable[[], bool] | None = None
 ) -> Blueprint:
     """Create blueprint for factor template and authoring routes.
 
@@ -110,23 +89,10 @@ def create_template_blueprint(
     handlers = _TemplateRouteHandlers(repo_root, authoring=authoring, authorize_write=authorize_write)
     blueprint = Blueprint("factor_templates", __name__)
 
+    blueprint.add_url_rule("/api/factors/templates", "list_templates", handlers.list_templates, methods=["GET"])
+    blueprint.add_url_rule("/api/factors/scaffold", "scaffold_factor", handlers.scaffold, methods=["POST"])
     blueprint.add_url_rule(
-        "/api/factors/templates",
-        "list_templates",
-        handlers.list_templates,
-        methods=["GET"],
-    )
-    blueprint.add_url_rule(
-        "/api/factors/scaffold",
-        "scaffold_factor",
-        handlers.scaffold,
-        methods=["POST"],
-    )
-    blueprint.add_url_rule(
-        "/api/factors/compare-definitions",
-        "compare_definitions",
-        handlers.compare_definitions,
-        methods=["GET"],
+        "/api/factors/compare-definitions", "compare_definitions", handlers.compare_definitions, methods=["GET"]
     )
 
     return blueprint

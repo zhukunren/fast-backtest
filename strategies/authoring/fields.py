@@ -1,32 +1,14 @@
 """Machine-readable field catalog for daily strategy inputs and outputs."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Iterable
 
-
 FIELD_CATALOG_VERSION = "1.0"
-BASE_INPUT_FIELDS = (
-    "trade_date",
-    "stock_code",
-    "open",
-    "high",
-    "low",
-    "close",
-    "volume",
-)
-STANDARD_SIGNAL_FIELDS = (
-    "buy_signal",
-    "buy_signal_raw",
-    "direction",
-    "sell_signal",
-    "sell_signal_raw",
-)
-FRAMEWORK_RESERVED_FIELDS = (
-    *BASE_INPUT_FIELDS,
-    *STANDARD_SIGNAL_FIELDS,
-    "next_up_limit_ok",
-)
+BASE_INPUT_FIELDS = ("trade_date", "stock_code", "open", "high", "low", "close", "volume")
+STANDARD_SIGNAL_FIELDS = ("buy_signal", "buy_signal_raw", "direction", "sell_signal", "sell_signal_raw")
+FRAMEWORK_RESERVED_FIELDS = (*BASE_INPUT_FIELDS, *STANDARD_SIGNAL_FIELDS, "next_up_limit_ok")
 _FORBIDDEN_INPUT_FIELDS = (*STANDARD_SIGNAL_FIELDS, "next_up_limit_ok")
 _RESERVED_CASEFOLD = frozenset(name.casefold() for name in FRAMEWORK_RESERVED_FIELDS)
 _FORBIDDEN_INPUT_CASEFOLD = frozenset(name.casefold() for name in _FORBIDDEN_INPUT_FIELDS)
@@ -73,11 +55,7 @@ _FIELDS = (
     StrategyField("volume", "base_input", "float", "share", aliases=("vol",)),
 )
 _CATALOG = {item.name.casefold(): item for item in _FIELDS}
-_ALIASES = {
-    alias.casefold(): item.name
-    for item in _FIELDS
-    for alias in item.aliases
-}
+_ALIASES = {alias.casefold(): item.name for item in _FIELDS for alias in item.aliases}
 
 
 def normalize_field_name(value: object) -> str:
@@ -90,13 +68,7 @@ def normalize_field_name(value: object) -> str:
 def normalize_field_names(values: Iterable[object] | None) -> tuple[str, ...]:
     if values is None:
         return ()
-    return tuple(
-        dict.fromkeys(
-            name
-            for name in (normalize_field_name(value) for value in values)
-            if name
-        )
-    )
+    return tuple(dict.fromkeys(name for name in (normalize_field_name(value) for value in values) if name))
 
 
 def field_definition(name: str) -> StrategyField | None:
@@ -115,9 +87,7 @@ def _is_forbidden_input_field(name: str) -> bool:
 
 
 def validate_declared_fields(
-    *,
-    required_fields: Iterable[object] | None,
-    price_columns: Iterable[object] | None,
+    *, required_fields: Iterable[object] | None, price_columns: Iterable[object] | None
 ) -> tuple[dict[str, str], ...]:
     required = normalize_field_names(required_fields)
     requested = set(normalize_field_names(price_columns))

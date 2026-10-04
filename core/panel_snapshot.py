@@ -1,4 +1,5 @@
 """Immutable panel versions with an atomic ``current.json`` pointer."""
+
 from __future__ import annotations
 
 import hashlib
@@ -20,25 +21,15 @@ from core.panel_identity import (
     source_config_hash,
     validate_manifest_identity_contract,
 )
-from core.panel_snapshot_paths import (
-    PANEL_SNAPSHOT_PROTOCOL_VERSION,
-    current_pointer_path,
-    version_path,
-)
-
+from core.panel_snapshot_paths import PANEL_SNAPSHOT_PROTOCOL_VERSION, current_pointer_path, version_path
 
 _DATASET_ID_RE = re.compile(r"[0-9a-f]{64}\Z")
 _PANEL_NAME = "stock_daily.parquet"
 _MANIFEST_NAME = "stock_daily.manifest.json"
 _READY_NAME = "READY.json"
 _CURRENT_NAME = "current.json"
-_REQUIRED_MANIFEST_COLUMNS = frozenset(
-    {"trade_date", "stock_code", "open", "high", "low", "close", "volume"}
-)
-_SIDECAR_FILES = {
-    "stock_basic": "stock_basic.csv",
-    "trade_calendar": "trade_calendar.csv",
-}
+_REQUIRED_MANIFEST_COLUMNS = frozenset({"trade_date", "stock_code", "open", "high", "low", "close", "volume"})
+_SIDECAR_FILES = {"stock_basic": "stock_basic.csv", "trade_calendar": "trade_calendar.csv"}
 
 
 class PanelSnapshotError(RuntimeError):
@@ -174,11 +165,7 @@ def _copy_and_hash(source: Path, destination: Path) -> str:
 
 
 def _version_manifest(
-    source: dict[str, Any],
-    *,
-    content_sha256: str,
-    source_panel_path: Path,
-    source_manifest_path: Path,
+    source: dict[str, Any], *, content_sha256: str, source_panel_path: Path, source_manifest_path: Path
 ) -> dict[str, Any]:
     payload = dict(source)
     payload["file_sha256"] = content_sha256
@@ -217,19 +204,12 @@ def _ready_payload(manifest: dict[str, Any], *, panel_path: Path, manifest_path:
             path = manifest_path.parent / filename
             if not path.is_file():
                 raise PanelSnapshotError(f"panel snapshot sidecar is missing: {path}")
-            sidecars[name] = {
-                "file": filename,
-                "file_sha256": _hash_file(path),
-                "size_bytes": int(path.stat().st_size),
-            }
+            sidecars[name] = {"file": filename, "file_sha256": _hash_file(path), "size_bytes": int(path.stat().st_size)}
         payload["sidecars"] = sidecars
     return payload
 
 
-def _resolve_snapshot_dataset_id(
-    snapshot_root: Path,
-    dataset_id: str | None,
-) -> tuple[str, dict[str, Any] | None]:
+def _resolve_snapshot_dataset_id(snapshot_root: Path, dataset_id: str | None) -> tuple[str, dict[str, Any] | None]:
     if dataset_id is not None:
         return _validate_dataset_id(dataset_id), None
     pointer = _load_json(current_pointer_path(snapshot_root))
@@ -247,11 +227,7 @@ def _validate_ready_marker(ready: dict[str, Any]) -> None:
         raise PanelSnapshotError("panel READY protocol version is unsupported")
 
 
-def _validate_snapshot_identity(
-    manifest: dict[str, Any],
-    ready: dict[str, Any],
-    dataset_id: str,
-) -> str:
+def _validate_snapshot_identity(manifest: dict[str, Any], ready: dict[str, Any], dataset_id: str) -> str:
     if str(ready.get("dataset_id") or "") != dataset_id or str(manifest.get("dataset_id") or "") != dataset_id:
         raise PanelSnapshotError("panel snapshot dataset identity does not match its directory")
     expected_dataset_id = dataset_id_for_manifest(manifest)
@@ -275,12 +251,7 @@ def _validate_snapshot_identity(
 
 
 def _validate_snapshot_files(
-    panel_path: Path,
-    manifest_path: Path,
-    manifest: dict[str, Any],
-    ready: dict[str, Any],
-    *,
-    verify_content: bool,
+    panel_path: Path, manifest_path: Path, manifest: dict[str, Any], ready: dict[str, Any], *, verify_content: bool
 ) -> str:
     if _hash_file(manifest_path) != str(ready.get("manifest_file_sha256") or ""):
         raise PanelSnapshotError("panel snapshot manifest file hash mismatch")
@@ -317,12 +288,7 @@ def _validate_snapshot_files(
     return declared_content
 
 
-def _validate_current_pointer(
-    pointer: dict[str, Any] | None,
-    *,
-    canonical_sha256: str,
-    content_sha256: str,
-) -> None:
+def _validate_current_pointer(pointer: dict[str, Any] | None, *, canonical_sha256: str, content_sha256: str) -> None:
     if pointer is None:
         return
     if str(pointer.get("canonical_manifest_sha256") or "") != canonical_sha256:
@@ -332,10 +298,7 @@ def _validate_current_pointer(
 
 
 def resolve_panel_snapshot(
-    root: str | Path,
-    dataset_id: str | None = None,
-    *,
-    verify_content: bool = False,
+    root: str | Path, dataset_id: str | None = None, *, verify_content: bool = False
 ) -> PanelSnapshot:
     snapshot_root = Path(root).resolve()
     dataset_id, pointer = _resolve_snapshot_dataset_id(snapshot_root, dataset_id)
@@ -352,17 +315,9 @@ def resolve_panel_snapshot(
     _validate_ready_marker(ready)
     canonical_sha256 = _validate_snapshot_identity(manifest, ready, dataset_id)
     declared_content = _validate_snapshot_files(
-        panel_path,
-        manifest_path,
-        manifest,
-        ready,
-        verify_content=verify_content,
+        panel_path, manifest_path, manifest, ready, verify_content=verify_content
     )
-    _validate_current_pointer(
-        pointer,
-        canonical_sha256=canonical_sha256,
-        content_sha256=declared_content,
-    )
+    _validate_current_pointer(pointer, canonical_sha256=canonical_sha256, content_sha256=declared_content)
     return PanelSnapshot(
         root=snapshot_root,
         dataset_id=dataset_id,
@@ -391,11 +346,7 @@ def activate_panel_snapshot(root: str | Path, dataset_id: str) -> PanelSnapshot:
 
 
 def publish_panel_snapshot(
-    panel_path: str | Path,
-    manifest_path: str | Path,
-    root: str | Path,
-    *,
-    activate: bool = True,
+    panel_path: str | Path, manifest_path: str | Path, root: str | Path, *, activate: bool = True
 ) -> PanelSnapshot:
     source_panel = Path(panel_path).resolve()
     source_manifest = Path(manifest_path).resolve()
@@ -411,9 +362,7 @@ def publish_panel_snapshot(
         content_sha256 = _copy_and_hash(source_panel, staged_panel)
         declared = str(source_payload.get("file_sha256") or "").strip().casefold()
         if declared and declared != content_sha256:
-            raise PanelSnapshotError(
-                f"source panel content hash mismatch: expected={declared} actual={content_sha256}"
-            )
+            raise PanelSnapshotError(f"source panel content hash mismatch: expected={declared} actual={content_sha256}")
         manifest = _version_manifest(
             source_payload,
             content_sha256=content_sha256,
@@ -438,9 +387,7 @@ def publish_panel_snapshot(
                 actual_sidecar = _copy_and_hash(source_sidecar, destination_sidecar)
                 declared_hash = str(record.get("file_sha256") or "").strip().casefold()
                 if declared_hash and declared_hash != actual_sidecar:
-                    raise PanelSnapshotError(
-                        f"panel source sidecar content hash mismatch: {name}"
-                    )
+                    raise PanelSnapshotError(f"panel source sidecar content hash mismatch: {name}")
         staged_manifest.write_bytes(_json_bytes(manifest))
         ready = _ready_payload(manifest, panel_path=staged_panel, manifest_path=staged_manifest)
         (staging / _READY_NAME).write_bytes(_json_bytes(ready))

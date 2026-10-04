@@ -34,10 +34,7 @@ describe('chart range conversion', () => {
   })
 
   it('derives a padded axis from only the selected trailing values', () => {
-    const values = [
-      ...new Array(60).fill(100),
-      1, 2, Number.NaN, 4, 5, 2, 3, 4, 5, 1,
-    ]
+    const values = [...new Array(60).fill(100), 1, 2, Number.NaN, 4, 5, 2, 3, 4, 5, 1]
 
     expect(resolveFixedAxisRange(values, 10)).toEqual({ min: 0.9, max: 5.1 })
     expect(resolveFixedAxisRange(values, 'all')).toBeNull()

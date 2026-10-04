@@ -10,20 +10,19 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from core.exceptions import PriceDataError
 from data.local_source import (
     _build_local_read_usecols_folded,
     _clean_local_requested_columns,
     _dedupe_local_requested_columns,
-    _format_missing_local_price_message,
     _filter_local_trade_date_window,
+    _format_missing_local_price_message,
     _local_price_path_candidates,
     _normalize_local_trade_date_order,
     _promote_local_alias_columns,
     _read_local_daily,
     _resolve_local_price_path,
 )
-from core.exceptions import PriceDataError
-
 
 pytestmark = pytest.mark.unit
 
@@ -80,13 +79,7 @@ def test_read_local_daily_missing_file_reports_candidates(tmp_path: Path) -> Non
     local_dir = tmp_path / "sample"
 
     with pytest.raises(PriceDataError) as exc_info:
-        _read_local_daily(
-            local_dir,
-            "AAA.SZ",
-            start_date=None,
-            end_date=None,
-            columns=["trade_date", "close"],
-        )
+        _read_local_daily(local_dir, "AAA.SZ", start_date=None, end_date=None, columns=["trade_date", "close"])
 
     text = str(exc_info.value)
     assert "candidates=" in text
@@ -95,10 +88,7 @@ def test_read_local_daily_missing_file_reports_candidates(tmp_path: Path) -> Non
 
 
 def test_clean_local_requested_columns_strips_and_filters_blank_entries() -> None:
-    assert _clean_local_requested_columns([" close ", "", None, " ts_code "]) == [
-        "close",
-        "ts_code",
-    ]
+    assert _clean_local_requested_columns([" close ", "", None, " ts_code "]) == ["close", "ts_code"]
 
 
 def test_dedupe_local_requested_columns_preserves_first_casefolded_occurrence() -> None:
@@ -110,9 +100,7 @@ def test_dedupe_local_requested_columns_preserves_first_casefolded_occurrence() 
 
 
 def test_build_local_read_usecols_folded_expands_alias_columns_for_csv_reads() -> None:
-    assert _build_local_read_usecols_folded(
-        ["trade_date", "stock_code", "close", "volume"]
-    ) == {
+    assert _build_local_read_usecols_folded(["trade_date", "stock_code", "close", "volume"]) == {
         "trade_date",
         "stock_code",
         "ts_code",
@@ -139,13 +127,7 @@ def test_promote_local_alias_columns_backfills_from_aliases_or_symbol_code() -> 
 
 
 def test_normalize_local_trade_date_order_sorts_and_resets_index() -> None:
-    df = pd.DataFrame(
-        {
-            "trade_date": pd.to_datetime(["2024-01-03", "2024-01-02"]),
-            "close": [10.6, 10.5],
-        },
-        index=[9, 3],
-    )
+    df = pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-03", "2024-01-02"]), "close": [10.6, 10.5]}, index=[9, 3])
 
     normalized = _normalize_local_trade_date_order(df)
 
@@ -156,19 +138,13 @@ def test_normalize_local_trade_date_order_sorts_and_resets_index() -> None:
 
 def test_filter_local_trade_date_window_applies_inclusive_bounds_and_keeps_alignment() -> None:
     df = pd.DataFrame(
-        {
-            "trade_date": pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-04"]),
-            "close": [1.0, 2.0, 4.0],
-        },
+        {"trade_date": pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-04"]), "close": [1.0, 2.0, 4.0]},
         index=[9, 3, 7],
     )
     trade_dates = df["trade_date"]
 
     filtered_df, filtered_dates = _filter_local_trade_date_window(
-        df,
-        trade_dates,
-        start_ts=pd.Timestamp("2024-01-02"),
-        end_ts=pd.Timestamp("2024-01-03"),
+        df, trade_dates, start_ts=pd.Timestamp("2024-01-02"), end_ts=pd.Timestamp("2024-01-03")
     )
 
     assert filtered_df["close"].tolist() == [2.0]
@@ -222,11 +198,7 @@ def test_read_local_daily_dedupes_alias_requests_to_stable_output_columns(tmp_pa
     ).to_csv(prices_dir / "AAA.SZ.csv", index=False)
 
     df = _read_local_daily(
-        local_dir,
-        "AAA.SZ",
-        start_date=None,
-        end_date=None,
-        columns=["close", "vol", "volume", "ts_code", "stock_code"],
+        local_dir, "AAA.SZ", start_date=None, end_date=None, columns=["close", "vol", "volume", "ts_code", "stock_code"]
     )
 
     assert df.columns.tolist() == ["trade_date", "close", "volume", "stock_code"]

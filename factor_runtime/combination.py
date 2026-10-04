@@ -1,4 +1,5 @@
 """Factor combination and orthogonalization tools."""
+
 from __future__ import annotations
 
 from typing import Any, Literal
@@ -44,10 +45,7 @@ def _aligned_factor_values(results: list[FactorRunResult]) -> pd.DataFrame:
 
 
 def combine_factors_weighted(
-    results: list[FactorRunResult],
-    weights: list[float] | None = None,
-    *,
-    name: str = "combined_factor",
+    results: list[FactorRunResult], weights: list[float] | None = None, *, name: str = "combined_factor"
 ) -> dict[str, Any]:
     """Combine multiple factors with specified weights.
 
@@ -83,9 +81,7 @@ def combine_factors_weighted(
     if not np.isfinite(weights).all():
         raise ValueError("normalized weights must be finite")
 
-    missing_records = [
-        result.factor_definition.name for result in results if not result.factor_records
-    ]
+    missing_records = [result.factor_definition.name for result in results if not result.factor_records]
     if missing_records:
         return {
             "name": name,
@@ -104,21 +100,14 @@ def combine_factors_weighted(
     if not np.isfinite(combined.to_numpy()).all():
         raise ValueError("combined factor values must be finite")
     records = [
-        {"trade_date": index[0], "stock_code": index[1], "value": float(value)}
-        for index, value in combined.items()
+        {"trade_date": index[0], "stock_code": index[1], "value": float(value)} for index, value in combined.items()
     ]
 
-    return {
-        "name": name,
-        "weights": dict(zip(factor_names, weights)),
-        "records": records,
-        "row_count": len(records),
-    }
+    return {"name": name, "weights": dict(zip(factor_names, weights)), "records": records, "row_count": len(records)}
 
 
 def orthogonalize_factors(
-    results: list[FactorRunResult],
-    method: Literal["gram_schmidt", "pca"] = "gram_schmidt",
+    results: list[FactorRunResult], method: Literal["gram_schmidt", "pca"] = "gram_schmidt"
 ) -> dict[str, Any]:
     """Orthogonalize factors to remove redundancy.
 
@@ -150,9 +139,9 @@ def orthogonalize_factors(
             ),
         }
     aligned = _aligned_factor_values(results)
-    component_names = factor_names if method == "gram_schmidt" else [
-        f"pc_{index + 1}" for index in range(len(factor_names))
-    ]
+    component_names = (
+        factor_names if method == "gram_schmidt" else [f"pc_{index + 1}" for index in range(len(factor_names))]
+    )
     records = []
     daily_diagnostics = []
     aggregate_variance = np.zeros(len(factor_names))
@@ -178,9 +167,9 @@ def orthogonalize_factors(
             u, singular_values, loadings = np.linalg.svd(centered, full_matrices=False)
             # SVD signs are arbitrary; anchor each component to its largest loading.
             signs = np.sign(loadings[np.arange(len(loadings)), np.argmax(np.abs(loadings), axis=1)])
-            output[:, :len(singular_values)] = u * singular_values * signs
+            output[:, : len(singular_values)] = u * singular_values * signs
             variances = np.zeros(len(factor_names))
-            variances[:len(singular_values)] = singular_values**2
+            variances[: len(singular_values)] = singular_values**2
             aggregate_variance += variances
             total = float(variances.sum())
             diagnostic["explained_variance_ratio"] = (variances / total).tolist() if total else variances.tolist()
@@ -278,10 +267,7 @@ def optimize_factor_weights(
 
 
 def analyze_factor_correlation(
-    results: list[FactorRunResult],
-    horizon: int,
-    *,
-    threshold: float = 0.7,
+    results: list[FactorRunResult], horizon: int, *, threshold: float = 0.7
 ) -> dict[str, Any]:
     """Analyze factor correlation and identify redundant factors.
 
@@ -344,19 +330,15 @@ def analyze_factor_correlation(
         for j in range(i + 1, len(factor_names)):
             corr = corr_matrix.iloc[i, j]
             if abs(corr) >= threshold:
-                redundant_pairs.append({
-                    "factor_a": factor_names[i],
-                    "factor_b": factor_names[j],
-                    "correlation": float(corr),
-                })
+                redundant_pairs.append(
+                    {"factor_a": factor_names[i], "factor_b": factor_names[j], "correlation": float(corr)}
+                )
 
     # Generate recommendations
     recommendations = []
 
     if redundant_pairs:
-        recommendations.append(
-            f"Found {len(redundant_pairs)} highly correlated factor pairs (|corr| >= {threshold})"
-        )
+        recommendations.append(f"Found {len(redundant_pairs)} highly correlated factor pairs (|corr| >= {threshold})")
         recommendations.append("Consider:")
         recommendations.append("  1. Keeping only the factor with higher IR")
         recommendations.append("  2. Orthogonalizing factors to remove redundancy")

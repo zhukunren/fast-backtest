@@ -1,8 +1,8 @@
 """Immutable schema-v2 generations for strategy-library Web caches."""
+
 from __future__ import annotations
 
 import json
-
 import os
 import shutil
 import tempfile
@@ -28,22 +28,15 @@ from backtest.artifacts import (
 from backtest.artifacts.protocols import GENERATION_PROTOCOL_VERSION, RELEASE_ID
 from core.artifact_schema import ARTIFACT_SCHEMA_VERSION
 from core.output_lock import output_run_lock
-from web.cache_payload_contracts import (
-    manifest_entries as _manifest_entries,
-    meta_status as _meta_status,
-    read_payload as _read_payload,
-    validate_payload as _validate_payload,
-)
-from web.cache_generation_attempts import (
-    attempt_error as _attempt_error_impl,
-    record_latest_attempt as _record_latest_attempt_impl,
-)
-
+from web.cache_generation_attempts import attempt_error as _attempt_error_impl
+from web.cache_generation_attempts import record_latest_attempt as _record_latest_attempt_impl
+from web.cache_payload_contracts import manifest_entries as _manifest_entries
+from web.cache_payload_contracts import meta_status as _meta_status
+from web.cache_payload_contracts import read_payload as _read_payload
+from web.cache_payload_contracts import validate_payload as _validate_payload
 
 WEB_CACHE_LAYOUT_VERSION = 1
-WEB_CACHE_RELEASE_ID = (
-    f"v{WEB_CACHE_LAYOUT_VERSION}-schema-v{ARTIFACT_SCHEMA_VERSION}"
-)
+WEB_CACHE_RELEASE_ID = f"v{WEB_CACHE_LAYOUT_VERSION}-schema-v{ARTIFACT_SCHEMA_VERSION}"
 WEB_CACHE_OUTPUT_DIR = "web_cache"
 WEB_CACHE_ARTIFACT_DIR = "cache"
 WEB_CACHE_LATEST_ATTEMPT_FILE = "latest_attempt.json"
@@ -62,18 +55,10 @@ _SPECS: tuple[WebCacheArtifactSpec, ...] = (
     WebCacheArtifactSpec("meta.json", "web_cache_meta", "run_metadata", required=True),
     WebCacheArtifactSpec("net_value.json", "web_cache_net_value", "net_value"),
     WebCacheArtifactSpec("trades.json", "web_cache_trades", "trades"),
-    WebCacheArtifactSpec(
-        "daily_holdings.json",
-        "web_cache_daily_holdings",
-        "daily_holdings",
-    ),
+    WebCacheArtifactSpec("daily_holdings.json", "web_cache_daily_holdings", "daily_holdings"),
     WebCacheArtifactSpec("market_state.json", "web_cache_market_state", "market_state"),
     WebCacheArtifactSpec("positions.json", "web_cache_positions", "positions"),
-    WebCacheArtifactSpec(
-        "position_changes.json",
-        "web_cache_position_changes",
-        "position_changes",
-    ),
+    WebCacheArtifactSpec("position_changes.json", "web_cache_position_changes", "position_changes"),
 )
 WEB_CACHE_ARTIFACT_SPECS: Mapping[str, WebCacheArtifactSpec] = MappingProxyType(
     {spec.filename: spec for spec in _SPECS}
@@ -130,14 +115,9 @@ def _strategy_cache_key(strategy_dir: Path) -> Path:
 
 def _write_json_atomic(path: Path, payload: Mapping[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    temp_path = path.with_name(
-        f".{path.name}.{os.getpid()}.{threading.get_ident()}.{uuid4().hex}.tmp"
-    )
+    temp_path = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.{uuid4().hex}.tmp")
     try:
-        temp_path.write_text(
-            json.dumps(dict(payload), ensure_ascii=False, sort_keys=True),
-            encoding="utf-8",
-        )
+        temp_path.write_text(json.dumps(dict(payload), ensure_ascii=False, sort_keys=True), encoding="utf-8")
         temp_path.replace(path)
     finally:
         temp_path.unlink(missing_ok=True)
@@ -158,26 +138,15 @@ def _current_pointer_identity(strategy_dir: Path) -> tuple[str, int, str, str, s
         raise ArtifactGenerationError("current generation pointer release id is unsupported")
     if not generation_id or len(manifest_sha256) != 64:
         raise ArtifactGenerationError("current generation pointer has an invalid identity")
-    return (
-        artifact_type,
-        int(protocol_version),
-        release_id,
-        generation_id,
-        manifest_sha256,
-    )
+    return (artifact_type, int(protocol_version), release_id, generation_id, manifest_sha256)
 
 
-def _cache_validated_current_snapshot(
-    strategy_dir: Path,
-    snapshot: WebCacheSnapshot,
-) -> None:
+def _cache_validated_current_snapshot(strategy_dir: Path, snapshot: WebCacheSnapshot) -> None:
     identity = _current_pointer_identity(strategy_dir)
     if identity[3] != snapshot.generation_id:
         raise ArtifactGenerationError("current generation changed during validation")
     with _VALIDATED_CURRENT_SNAPSHOTS_LOCK:
-        _VALIDATED_CURRENT_SNAPSHOTS[_strategy_cache_key(strategy_dir)] = (
-            _ValidatedCurrentSnapshot(identity, snapshot)
-        )
+        _VALIDATED_CURRENT_SNAPSHOTS[_strategy_cache_key(strategy_dir)] = _ValidatedCurrentSnapshot(identity, snapshot)
 
 
 def invalidate_web_cache_snapshot_cache(strategy_dir: Path | None = None) -> None:
@@ -199,13 +168,9 @@ def _artifact_spec(filename: str) -> WebCacheArtifactSpec:
         raise ArtifactGenerationError(f"unsupported Web cache artifact: {filename!r}") from exc
 
 
-
-
 def _validate_snapshot(strategy_dir: Path, generation: GenerationSnapshot) -> WebCacheSnapshot:
     if generation.release_id != WEB_CACHE_RELEASE_ID or RELEASE_ID != WEB_CACHE_RELEASE_ID:
-        raise ArtifactGenerationError(
-            "Web cache release identity does not match its layout/schema contract"
-        )
+        raise ArtifactGenerationError("Web cache release identity does not match its layout/schema contract")
     entries = _manifest_entries(generation)
     allowed_paths = {_relative_path(spec.filename): spec for spec in _SPECS}
     unknown = sorted(set(entries) - set(allowed_paths), key=str.casefold)
@@ -225,10 +190,7 @@ def _validate_snapshot(strategy_dir: Path, generation: GenerationSnapshot) -> We
             raise ArtifactGenerationError(f"Web cache required flag mismatch: {spec.filename}")
         _validate_payload(generation.artifact_path(relative_path), spec)
 
-    meta = _validate_payload(
-        generation.artifact_path(_relative_path("meta.json")),
-        _artifact_spec("meta.json"),
-    )
+    meta = _validate_payload(generation.artifact_path(_relative_path("meta.json")), _artifact_spec("meta.json"))
     status = _meta_status(meta)
     if status == "completed" and _relative_path("net_value.json") not in entries:
         raise ArtifactGenerationError("completed Web cache generation is missing net_value.json")
@@ -236,30 +198,21 @@ def _validate_snapshot(strategy_dir: Path, generation: GenerationSnapshot) -> We
 
 
 def _publish_unactivated_generation(
-    strategy_dir: Path,
-    generation_id: str,
-    sources: list[ArtifactSource],
+    strategy_dir: Path, generation_id: str, sources: list[ArtifactSource]
 ) -> GenerationSnapshot:
     """Finalize a READY generation without ever changing the default pointer."""
     strategy_root = Path(strategy_dir)
     strategy_root.mkdir(parents=True, exist_ok=True)
     output_root = web_cache_output_root(strategy_root)
-    with tempfile.TemporaryDirectory(
-        prefix=".web-cache-history-",
-        dir=str(strategy_root),
-    ) as temp_dir:
+    with tempfile.TemporaryDirectory(prefix=".web-cache-history-", dir=str(strategy_root)) as temp_dir:
         temporary_output_root = Path(temp_dir) / WEB_CACHE_OUTPUT_DIR
         stage_artifact_generation(temporary_output_root, generation_id, sources)
         staged = publish_artifact_generation(temporary_output_root, generation_id)
-        relative_generation_dir = staged.generation_dir.relative_to(
-            temporary_output_root
-        )
+        relative_generation_dir = staged.generation_dir.relative_to(temporary_output_root)
         destination = output_root / relative_generation_dir
         destination.parent.mkdir(parents=True, exist_ok=True)
         if destination.exists():
-            raise ArtifactGenerationError(
-                f"artifact generation is immutable and already exists: {destination}"
-            )
+            raise ArtifactGenerationError(f"artifact generation is immutable and already exists: {destination}")
         os.replace(staged.generation_dir, destination)
 
     try:
@@ -273,13 +226,7 @@ def _attempt_error(meta: Mapping[str, Any]) -> str:
     return _attempt_error_impl(meta)
 
 
-def _record_latest_attempt(
-    strategy_dir: Path,
-    *,
-    generation_id: str,
-    meta: Mapping[str, Any],
-    activated: bool,
-) -> None:
+def _record_latest_attempt(strategy_dir: Path, *, generation_id: str, meta: Mapping[str, Any], activated: bool) -> None:
     _record_latest_attempt_impl(
         strategy_dir,
         generation_id=generation_id,
@@ -296,32 +243,15 @@ def _record_latest_attempt(
 
 
 def publish_web_cache_generation(
-    strategy_dir: Path,
-    generation_id: str,
-    source_dir: Path,
-    *,
-    activate: bool = True,
+    strategy_dir: Path, generation_id: str, source_dir: Path, *, activate: bool = True
 ) -> WebCacheSnapshot:
     """Publish one generation while excluding concurrent clear/replace calls."""
-    with output_run_lock(
-        Path(strategy_dir),
-        run_id=str(generation_id),
-        purpose="web_cache_publish",
-    ):
-        return _publish_web_cache_generation(
-            strategy_dir,
-            generation_id,
-            source_dir,
-            activate=activate,
-        )
+    with output_run_lock(Path(strategy_dir), run_id=str(generation_id), purpose="web_cache_publish"):
+        return _publish_web_cache_generation(strategy_dir, generation_id, source_dir, activate=activate)
 
 
 def _publish_web_cache_generation(
-    strategy_dir: Path,
-    generation_id: str,
-    source_dir: Path,
-    *,
-    activate: bool = True,
+    strategy_dir: Path, generation_id: str, source_dir: Path, *, activate: bool = True
 ) -> WebCacheSnapshot:
     """Validate and publish a cache generation, optionally without activation."""
     source_root = Path(source_dir)
@@ -354,28 +284,15 @@ def _publish_web_cache_generation(
         stage_artifact_generation(output_root, generation_id, sources)
         generation = publish_artifact_generation(output_root, generation_id)
     else:
-        generation = _publish_unactivated_generation(
-            strategy_path,
-            generation_id,
-            sources,
-        )
+        generation = _publish_unactivated_generation(strategy_path, generation_id, sources)
     snapshot = _validate_snapshot(strategy_path, generation)
     if activate:
         _cache_validated_current_snapshot(strategy_path, snapshot)
-    _record_latest_attempt(
-        strategy_path,
-        generation_id=generation_id,
-        meta=meta,
-        activated=activate,
-    )
+    _record_latest_attempt(strategy_path, generation_id=generation_id, meta=meta, activated=activate)
     return snapshot
 
 
-def resolve_current_web_cache(
-    strategy_dir: Path,
-    *,
-    force_validate: bool = False,
-) -> WebCacheSnapshot:
+def resolve_current_web_cache(strategy_dir: Path, *, force_validate: bool = False) -> WebCacheSnapshot:
     strategy_path = Path(strategy_dir)
     cache_key = _strategy_cache_key(strategy_path)
     for _attempt in range(3):
@@ -386,9 +303,7 @@ def resolve_current_web_cache(
             if cached is not None and cached.pointer_identity == identity:
                 return cached.snapshot
         try:
-            generation = resolve_current_generation(
-                web_cache_output_root(strategy_path)
-            )
+            generation = resolve_current_generation(web_cache_output_root(strategy_path))
             snapshot = _validate_snapshot(strategy_path, generation)
             after = _current_pointer_identity(strategy_path)
         except Exception:
@@ -398,17 +313,12 @@ def resolve_current_web_cache(
             invalidate_web_cache_snapshot_cache(strategy_path)
             continue
         with _VALIDATED_CURRENT_SNAPSHOTS_LOCK:
-            _VALIDATED_CURRENT_SNAPSHOTS[cache_key] = _ValidatedCurrentSnapshot(
-                after,
-                snapshot,
-            )
+            _VALIDATED_CURRENT_SNAPSHOTS[cache_key] = _ValidatedCurrentSnapshot(after, snapshot)
         return snapshot
     raise ArtifactGenerationError("current generation changed repeatedly during validation")
 
 
-def resolve_latest_web_cache_attempt(
-    strategy_dir: Path,
-) -> tuple[WebCacheSnapshot, dict[str, Any]] | None:
+def resolve_latest_web_cache_attempt(strategy_dir: Path) -> tuple[WebCacheSnapshot, dict[str, Any]] | None:
     pointer_path = web_cache_latest_attempt_pointer_path(strategy_dir)
     if not pointer_path.is_file():
         return None
@@ -430,11 +340,7 @@ def resolve_web_cache_generation(strategy_dir: Path, generation_id: str) -> WebC
 
 
 def activate_web_cache_generation(strategy_dir: Path, generation_id: str) -> WebCacheSnapshot:
-    with output_run_lock(
-        Path(strategy_dir),
-        run_id=str(generation_id),
-        purpose="web_cache_activate",
-    ):
+    with output_run_lock(Path(strategy_dir), run_id=str(generation_id), purpose="web_cache_activate"):
         output_root = web_cache_output_root(strategy_dir)
         generation = resolve_generation(output_root, generation_id)
         snapshot = _validate_snapshot(Path(strategy_dir), generation)
@@ -447,21 +353,14 @@ def list_web_cache_generations(strategy_dir: Path) -> tuple[str, ...]:
     return list_ready_generations(web_cache_output_root(strategy_dir))
 
 
-
-
 def clear_web_cache_generations(strategy_dir: Path) -> bool:
-    with output_run_lock(
-        Path(strategy_dir),
-        purpose="web_cache_clear",
-    ):
+    with output_run_lock(Path(strategy_dir), purpose="web_cache_clear"):
         root = web_cache_output_root(strategy_dir)
         invalidate_web_cache_snapshot_cache(strategy_dir)
         if not root.is_dir():
             return False
         shutil.rmtree(root)
         return True
-
-
 
 
 __all__ = [

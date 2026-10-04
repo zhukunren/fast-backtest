@@ -1,4 +1,5 @@
 """Stable strategy-facing adapters for index and board timing inputs."""
+
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -10,7 +11,6 @@ from core.timing_flags import coerce_timing_flag_series
 from data.timing_readers import read_board_index_for_timing, read_index_for_timing
 
 from .protocol import TimingSignalFunction
-
 
 TimingSignalHook = TimingSignalFunction
 INDEX_TIMING_COLUMNS = ("trade_date", "close", "volume", "high", "low", "open")
@@ -40,12 +40,7 @@ def resolve_backtest_window(symbol_code: str) -> tuple[Any, str, str]:
     return cfg, start_date, end_date
 
 
-def read_index_timing_frame(
-    index_code: str,
-    symbol_code: str,
-    *,
-    columns: Sequence[str] | None = None,
-) -> pd.DataFrame:
+def read_index_timing_frame(index_code: str, symbol_code: str, *, columns: Sequence[str] | None = None) -> pd.DataFrame:
     cfg, start_date, end_date = resolve_backtest_window(symbol_code)
     return read_index_for_timing(
         str(index_code),
@@ -57,11 +52,7 @@ def read_index_timing_frame(
     )
 
 
-def read_board_timing_frame(
-    board_code: str,
-    *,
-    columns: Sequence[str] | None = None,
-) -> pd.DataFrame:
+def read_board_timing_frame(board_code: str, *, columns: Sequence[str] | None = None) -> pd.DataFrame:
     cfg, start_date, end_date = resolve_backtest_window(board_code)
     return read_board_index_for_timing(
         str(board_code),
@@ -94,36 +85,23 @@ def normalize_timing_input(df: pd.DataFrame, *, code: str, source: str) -> pd.Da
 
 def coerce_timing_signal(signal: object, *, index: pd.Index, column_name: str) -> pd.Series:
     series = pd.Series(signal, index=index)
-    return pd.Series(
-        coerce_timing_flag_series(series, column_name=column_name).to_numpy(dtype=bool),
-        index=index,
-    )
+    return pd.Series(coerce_timing_flag_series(series, column_name=column_name).to_numpy(dtype=bool), index=index)
 
 
 def build_index_time_ok(
-    *,
-    strategy_meta: dict[str, Any],
-    build_index_timing_signal: TimingSignalHook,
-    stock_code: str,
+    *, strategy_meta: dict[str, Any], build_index_timing_signal: TimingSignalHook, stock_code: str
 ) -> pd.DataFrame:
     code = str(stock_code or "").strip().upper() or "UNKNOWN"
     index_code = str(strategy_meta.get("index_code", "399006.SZ") or "399006.SZ").strip()
     columns = list(strategy_meta.get("index_timing_columns") or INDEX_TIMING_COLUMNS)
     frame = read_index_timing_frame(index_code, code, columns=columns)
     out = normalize_timing_input(frame, code=index_code, source="index")
-    out["time_ok"] = coerce_timing_signal(
-        build_index_timing_signal(out.copy()),
-        index=out.index,
-        column_name="time_ok",
-    )
+    out["time_ok"] = coerce_timing_signal(build_index_timing_signal(out.copy()), index=out.index, column_name="time_ok")
     return out
 
 
 def build_board_time_ok(
-    *,
-    strategy_meta: dict[str, Any],
-    build_board_timing_signal: TimingSignalHook,
-    board_code: str,
+    *, strategy_meta: dict[str, Any], build_board_timing_signal: TimingSignalHook, board_code: str
 ) -> pd.DataFrame:
     code = str(board_code or "").strip()
     if not code:
@@ -132,9 +110,7 @@ def build_board_time_ok(
     frame = read_board_timing_frame(code, columns=columns)
     out = normalize_timing_input(frame, code=code, source="board index")
     board_signal = coerce_timing_signal(
-        build_board_timing_signal(out.copy()),
-        index=out.index,
-        column_name="board_time_ok",
+        build_board_timing_signal(out.copy()), index=out.index, column_name="board_time_ok"
     )
     out["board_time_ok"] = board_signal
     out["time_ok"] = board_signal

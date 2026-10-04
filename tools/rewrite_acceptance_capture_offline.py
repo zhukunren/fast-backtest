@@ -1,29 +1,27 @@
 """Offline and deterministic owner capture for rewrite acceptance."""
+
 from __future__ import annotations
 
-from collections.abc import Mapping
 import importlib
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
-from .rewrite_acceptance_capture_common import _process_tree_memory_bytes
-from .rewrite_acceptance_capture_common import _write_json
+from .rewrite_acceptance_capture_common import _process_tree_memory_bytes, _write_json
 from .rewrite_acceptance_compare import REPORT_SCHEMA_VERSION
 from .rewrite_acceptance_projection import financial_digest_from_result
 
 
 def _capture_offline_sample() -> dict[str, object]:
     helper_root = str(Path(__file__).resolve().parents[1])
-    sample_path = Path(tempfile.gettempdir()) / (
-        f"rewrite_acceptance_sample_{os.getpid()}_{time.time_ns()}.json"
-    )
+    sample_path = Path(tempfile.gettempdir()) / (f"rewrite_acceptance_sample_{os.getpid()}_{time.time_ns()}.json")
     script = f"""
 import json
 import sys
@@ -67,47 +65,23 @@ print("REWRITE_ACCEPTANCE_SAMPLE_READY")
     peak_uss = 0
     while True:
         if root_process is not None:
-            peak_rss = max(
-                peak_rss,
-                _process_tree_memory_bytes(root_process, known_processes, metric="rss"),
-            )
-            peak_wset = max(
-                peak_wset,
-                _process_tree_memory_bytes(root_process, known_processes, metric="wset"),
-            )
-            peak_uss = max(
-                peak_uss,
-                _process_tree_memory_bytes(root_process, known_processes, metric="uss"),
-            )
+            peak_rss = max(peak_rss, _process_tree_memory_bytes(root_process, known_processes, metric="rss"))
+            peak_wset = max(peak_wset, _process_tree_memory_bytes(root_process, known_processes, metric="wset"))
+            peak_uss = max(peak_uss, _process_tree_memory_bytes(root_process, known_processes, metric="uss"))
         return_code = process.poll()
         if return_code is not None:
             break
         time.sleep(0.01)
     stdout, stderr = process.communicate()
     if root_process is not None:
-        peak_rss = max(
-            peak_rss,
-            _process_tree_memory_bytes(root_process, known_processes, metric="rss"),
-        )
-        peak_wset = max(
-            peak_wset,
-            _process_tree_memory_bytes(root_process, known_processes, metric="wset"),
-        )
-        peak_uss = max(
-            peak_uss,
-            _process_tree_memory_bytes(root_process, known_processes, metric="uss"),
-        )
+        peak_rss = max(peak_rss, _process_tree_memory_bytes(root_process, known_processes, metric="rss"))
+        peak_wset = max(peak_wset, _process_tree_memory_bytes(root_process, known_processes, metric="wset"))
+        peak_uss = max(peak_uss, _process_tree_memory_bytes(root_process, known_processes, metric="uss"))
     try:
         if return_code != 0:
-            raise RuntimeError(
-                "offline acceptance sample failed: "
-                f"returncode={return_code} stderr={stderr[-2000:]}"
-            )
+            raise RuntimeError(f"offline acceptance sample failed: returncode={return_code} stderr={stderr[-2000:]}")
         if "REWRITE_ACCEPTANCE_SAMPLE_READY" not in stdout.splitlines():
-            raise RuntimeError(
-                "offline acceptance sample produced no result marker: "
-                f"{stdout[-2000:]}"
-            )
+            raise RuntimeError(f"offline acceptance sample produced no result marker: {stdout[-2000:]}")
         sample = json.loads(sample_path.read_text(encoding="utf-8"))
         if not isinstance(sample, dict):
             raise RuntimeError("offline acceptance sample payload must be an object")
@@ -121,11 +95,7 @@ print("REWRITE_ACCEPTANCE_SAMPLE_READY")
 
 
 def capture_offline_report(
-    output_path: Path,
-    *,
-    paired_runs: int = 15,
-    warmup_runs: int = 1,
-    sample_runner: Any | None = None,
+    output_path: Path, *, paired_runs: int = 15, warmup_runs: int = 1, sample_runner: Any | None = None
 ) -> dict[str, object]:
     """Run the fixed token-free workload and write a paired report."""
     if int(paired_runs) < 1 or int(warmup_runs) < 0:
@@ -175,22 +145,12 @@ def capture_offline_report(
                 "financial_payload": first.get("financial_payload"),
                 "performance": {
                     "wall_sec_samples": [float(sample.get("wall_sec") or 0.0) for sample in samples],
-                    "backtest_wall_sec_samples": [
-                        float(sample.get("backtest_wall_sec") or 0.0)
-                        for sample in samples
-                    ],
-                    "peak_rss_bytes_samples": [
-                        int(sample.get("peak_rss_bytes") or 0)
-                        for sample in samples
-                    ],
+                    "backtest_wall_sec_samples": [float(sample.get("backtest_wall_sec") or 0.0) for sample in samples],
+                    "peak_rss_bytes_samples": [int(sample.get("peak_rss_bytes") or 0) for sample in samples],
                     "peak_working_set_bytes_samples": [
-                        int(sample.get("peak_working_set_bytes") or 0)
-                        for sample in samples
+                        int(sample.get("peak_working_set_bytes") or 0) for sample in samples
                     ],
-                    "peak_uss_bytes_samples": [
-                        int(sample.get("peak_uss_bytes") or 0)
-                        for sample in samples
-                    ],
+                    "peak_uss_bytes_samples": [int(sample.get("peak_uss_bytes") or 0) for sample in samples],
                 },
             }
         },
@@ -205,37 +165,20 @@ def _prepare_fixed_owner_assets(smoke: Any, fixture: Any, target_weights: Mappin
     source_path = fixture.sample_dir / "prices" / f"{fixture.stock_codes[0]}.csv"
     source = pd.read_csv(source_path)
     for index, raw_code in enumerate(
-        sorted(
-            {str(code).strip().upper() for code in target_weights if str(code).strip()},
-            key=str.casefold,
-        )
+        sorted({str(code).strip().upper() for code in target_weights if str(code).strip()}, key=str.casefold)
     ):
         path = fixture.sample_dir / "prices" / f"{raw_code}.csv"
         if path.is_file():
             continue
-        asset = smoke._build_market_frame(
-            source,
-            code=raw_code,
-            scale=0.9 + (index % 11) * 0.02,
-        )
-        for column in (
-            "pre_close",
-            "pct_chg",
-            "net_mf_amount",
-            "net_amount",
-            "net_amount_rate",
-        ):
+        asset = smoke._build_market_frame(source, code=raw_code, scale=0.9 + (index % 11) * 0.02)
+        for column in ("pre_close", "pct_chg", "net_mf_amount", "net_amount", "net_amount_rate"):
             if column in source.columns:
                 asset[column] = source[column].to_numpy(copy=True)
         asset.to_csv(path, index=False)
 
 
 def capture_owner_report(
-    output_path: Path,
-    *,
-    include_web: bool = True,
-    start: str = "20250102",
-    end: str = "20250331",
+    output_path: Path, *, include_web: bool = True, start: str = "20250102", end: str = "20250331"
 ) -> dict[str, object]:
     """Run every active strategy owner once and record exact digests."""
     import contextlib
@@ -244,11 +187,11 @@ def capture_owner_report(
 
     import app.offline_smoke_service as offline_smoke_service
     import config.app_config as app_config_module
+    from backtest.orchestration import run_backtest
     from config import apply_config_overrides, get_config
     from core.execution_policy import get_execution_policy
     from runtime_lifecycle.reset import reset_runtime_state
     from strategies.api import load_strategy_descriptor
-    from backtest.orchestration import run_backtest
 
     smoke = importlib.import_module("tools.strategy_backtest_smoke")
     sample_dir = Path(tempfile.mkdtemp(prefix="rewrite_owner_capture_"))
@@ -265,25 +208,21 @@ def capture_owner_report(
             owner = str(target.name)
             started = time.perf_counter()
             base_env = smoke._build_env(
-                sample_dir,
-                output_root,
-                target=target,
-                start=start,
-                end=end,
-                stock_code=fixture.stock_codes[0],
+                sample_dir, output_root, target=target, start=start, end=end, stock_code=fixture.stock_codes[0]
             )
             try:
                 with smoke.temporary_env(base_env), smoke.patched_board_member_source(fixture.board_member_dict):
                     reset_runtime_state(clear_strategy_cache=True)
                     descriptor = load_strategy_descriptor(
-                        target.path if target.kind == "web" else target.module,
-                        reload_module=True,
+                        target.path if target.kind == "web" else target.module, reload_module=True
                     )
                     strategy = descriptor.strategy
                     meta = getattr(strategy, "STRATEGY_META", {})
-                    mode = str(
-                        meta.get("execution_mode", "panel") if isinstance(meta, Mapping) else "panel"
-                    ).strip().casefold()
+                    mode = (
+                        str(meta.get("execution_mode", "panel") if isinstance(meta, Mapping) else "panel")
+                        .strip()
+                        .casefold()
+                    )
                     if mode not in {"panel", "single", "fixed_rebalance"}:
                         raise ValueError(f"unsupported execution_mode={mode!r}")
                     if mode == "fixed_rebalance":
@@ -321,17 +260,14 @@ def capture_owner_report(
                             cfg,
                             {
                                 "fixed_rebalance.target_weights": json.dumps(
-                                    meta["target_weights"],
-                                    ensure_ascii=True,
-                                    sort_keys=True,
+                                    meta["target_weights"], ensure_ascii=True, sort_keys=True
                                 ),
                                 "fixed_rebalance.symbol_type": str(meta.get("symbol_type", "etf")),
                                 "fixed_rebalance.rebalance_frequency": str(
                                     meta.get("rebalance_frequency", "month_start")
                                 ),
                                 "fixed_rebalance.rebalance_dates": json.dumps(
-                                    meta.get("rebalance_dates", []),
-                                    ensure_ascii=True,
+                                    meta.get("rebalance_dates", []), ensure_ascii=True
                                 ),
                             },
                         )

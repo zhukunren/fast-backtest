@@ -1,6 +1,6 @@
 :root {
-  --ui-font-sans: "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
-  --ui-font-mono: "Cascadia Mono", Consolas, "SFMono-Regular", monospace;
+  --ui-font-sans: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
+  --ui-font-mono: 'Cascadia Mono', Consolas, 'SFMono-Regular', monospace;
 
   color-scheme: light;
   --ui-canvas: #f3f6fa;
@@ -65,7 +65,7 @@
   font-family: var(--ui-font-sans);
 }
 
-:root[data-theme="dark"],
+:root[data-theme='dark'],
 :root.theme-dark {
   color-scheme: dark;
   --ui-canvas: #101923;

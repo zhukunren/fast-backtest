@@ -1,7 +1,9 @@
 """Runtime helpers for explicit strategy and descriptor resolution."""
+
 from __future__ import annotations
 
 from threading import RLock
+
 from core.exceptions import StrategyError
 
 from .descriptor import LoadedStrategyDescriptor
@@ -46,11 +48,7 @@ def create_loaded_strategy_cache() -> LoadedStrategyCache:
     return LoadedStrategyCache()
 
 
-def clear_loaded_strategy_cache(
-    *,
-    module_name: str | None = None,
-    cache: LoadedStrategyCache | None = None,
-) -> None:
+def clear_loaded_strategy_cache(*, module_name: str | None = None, cache: LoadedStrategyCache | None = None) -> None:
     (_STRATEGY_CACHE if cache is None else cache).clear(module_name=module_name)
 
 
@@ -61,32 +59,21 @@ def _load_descriptor(module_name: str) -> LoadedStrategyDescriptor:
 
 
 def load_strategy_descriptor_cached(
-    module_name: str,
-    *,
-    cache: LoadedStrategyCache | None = None,
+    module_name: str, *, cache: LoadedStrategyCache | None = None
 ) -> LoadedStrategyDescriptor:
     return (_STRATEGY_CACHE if cache is None else cache).load_descriptor(module_name)
 
 
-def load_strategy_cached(
-    module_name: str,
-    *,
-    cache: LoadedStrategyCache | None = None,
-) -> StrategyLike:
+def load_strategy_cached(module_name: str, *, cache: LoadedStrategyCache | None = None) -> StrategyLike:
     return load_strategy_descriptor_cached(module_name, cache=cache).strategy
 
 
 def resolve_strategy(
-    *,
-    strategy: StrategyLike | None = None,
-    strategy_module_name: str | None = None,
-    cfg=None,
+    *, strategy: StrategyLike | None = None, strategy_module_name: str | None = None, cfg=None
 ) -> StrategyLike | None:
     if strategy is not None:
         return strategy
-    module_name = str(
-        strategy_module_name or getattr(getattr(cfg, "strategy", None), "module", "")
-    ).strip()
+    module_name = str(strategy_module_name or getattr(getattr(cfg, "strategy", None), "module", "")).strip()
     return load_strategy_cached(module_name) if module_name else None
 
 

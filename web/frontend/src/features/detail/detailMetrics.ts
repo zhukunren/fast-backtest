@@ -16,7 +16,7 @@ export function sliceNetValuePayload(payload: NetValuePayload | null, startDate:
   if (!payload) return null
   const dates = Array.isArray(payload.dates) ? payload.dates.map(String) : []
   if (!dates.length || !startDate) return payload
-  const startIndex = dates.findIndex(date => date >= startDate)
+  const startIndex = dates.findIndex((date) => date >= startDate)
   if (startIndex <= 0) return payload
   return {
     ...payload,
@@ -61,7 +61,7 @@ export function computeCurveMetrics(
   initialValue: number | null = null,
 ): CurveMetricSnapshot {
   const values = Array.isArray(payload?.net_value)
-    ? payload.net_value.map(Number).filter(value => Number.isFinite(value) && value > 0)
+    ? payload.net_value.map(Number).filter((value) => Number.isFinite(value) && value > 0)
     : []
   if (values.length < 2) {
     return {
@@ -80,7 +80,7 @@ export function computeCurveMetrics(
   const normalizedInitialValue = Number(initialValue)
   const hasInitialValue = Number.isFinite(normalizedInitialValue) && normalizedInitialValue > 0
   const baseline = hasInitialValue ? normalizedInitialValue : first
-  const cumReturn = baseline > 0 ? (last / baseline) - 1 : null
+  const cumReturn = baseline > 0 ? last / baseline - 1 : null
   let peak = baseline
   let maxDrawdown = 0
   const dailyReturns: number[] = []
@@ -88,30 +88,30 @@ export function computeCurveMetrics(
 
   for (const current of values) {
     if (current > peak) peak = current
-    if (peak > 0) maxDrawdown = Math.max(maxDrawdown, 1 - (current / peak))
+    if (peak > 0) maxDrawdown = Math.max(maxDrawdown, 1 - current / peak)
     if (previous > 0) {
-      const dailyReturn = (current / previous) - 1
+      const dailyReturn = current / previous - 1
       if (Number.isFinite(dailyReturn)) dailyReturns.push(dailyReturn)
     }
     previous = current
   }
 
   const periodCount = hasInitialValue ? values.length : values.length - 1
-  const annualReturn = baseline > 0 && last > 0
-    ? Math.pow(last / baseline, TRADING_DAYS_PER_YEAR / Math.max(1, periodCount)) - 1
-    : null
+  const annualReturn =
+    baseline > 0 && last > 0 ? Math.pow(last / baseline, TRADING_DAYS_PER_YEAR / Math.max(1, periodCount)) - 1 : null
   const sharpe = computeAnnualizedSharpe(dailyReturns)
   const annVolatility = computeAnnualizedVolatility(dailyReturns)
   const sortino = computeAnnualizedSortino(dailyReturns)
   const benchmarkValues = Array.isArray(payload?.benchmark_net_value)
-    ? payload.benchmark_net_value.map(Number).filter(value => Number.isFinite(value) && value > 0)
+    ? payload.benchmark_net_value.map(Number).filter((value) => Number.isFinite(value) && value > 0)
     : []
-  const informationRatio = benchmarkValues.length === values.length
-    ? computeAnnualizedInformationRatio(
-      dailyReturns,
-      computeDailyReturns(benchmarkValues, hasInitialValue ? normalizedInitialValue : null),
-    )
-    : null
+  const informationRatio =
+    benchmarkValues.length === values.length
+      ? computeAnnualizedInformationRatio(
+          dailyReturns,
+          computeDailyReturns(benchmarkValues, hasInitialValue ? normalizedInitialValue : null),
+        )
+      : null
 
   return {
     cum_return: cumReturn,
@@ -127,7 +127,7 @@ export function computeCurveMetrics(
 function computeAnnualizedSharpe(values: number[]): number | null {
   if (values.length < 2) return null
   const mean = values.reduce((sum, value) => sum + value, 0) / values.length
-  const variance = values.reduce((sum, value) => sum + ((value - mean) ** 2), 0) / values.length
+  const variance = values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length
   const std = Math.sqrt(variance)
   if (!Number.isFinite(std) || std <= 0) return null
   return (mean / std) * Math.sqrt(TRADING_DAYS_PER_YEAR)
@@ -141,7 +141,7 @@ function computeDailyReturns(values: number[], initialValue: number | null = nul
   const startIndex = hasInitialValue ? 0 : 1
   for (let index = startIndex; index < values.length; index += 1) {
     if (previous > 0) {
-      const value = (values[index] / previous) - 1
+      const value = values[index] / previous - 1
       if (Number.isFinite(value)) returns.push(value)
     }
     previous = values[index]
@@ -152,7 +152,7 @@ function computeDailyReturns(values: number[], initialValue: number | null = nul
 function computeAnnualizedVolatility(values: number[]): number | null {
   if (values.length < 2) return null
   const mean = values.reduce((sum, value) => sum + value, 0) / values.length
-  const variance = values.reduce((sum, value) => sum + ((value - mean) ** 2), 0) / values.length
+  const variance = values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length
   const volatility = Math.sqrt(variance) * Math.sqrt(TRADING_DAYS_PER_YEAR)
   return Number.isFinite(volatility) ? volatility : null
 }
@@ -160,7 +160,7 @@ function computeAnnualizedVolatility(values: number[]): number | null {
 function computeAnnualizedSortino(values: number[]): number | null {
   if (values.length < 2) return null
   const mean = values.reduce((sum, value) => sum + value, 0) / values.length
-  const downsideVariance = values.reduce((sum, value) => sum + (Math.min(0, value) ** 2), 0) / values.length
+  const downsideVariance = values.reduce((sum, value) => sum + Math.min(0, value) ** 2, 0) / values.length
   const downsideDeviation = Math.sqrt(downsideVariance)
   if (!Number.isFinite(downsideDeviation) || downsideDeviation <= 0) return null
   return (mean / downsideDeviation) * Math.sqrt(TRADING_DAYS_PER_YEAR)

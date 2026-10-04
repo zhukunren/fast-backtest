@@ -22,7 +22,7 @@ describe('factor API endpoints', () => {
     fetchFactorDailyIc('alpha', 'generation 1')
     fetchFactorLayers('alpha', 'generation 1')
     fetchFactorExposures('alpha', 'generation 1')
-    expect(http.getJson.mock.calls.map(call => call[0])).toEqual([
+    expect(http.getJson.mock.calls.map((call) => call[0])).toEqual([
       '/api/factors/alpha/ic?generation=generation%201',
       '/api/factors/alpha/layers?generation=generation%201',
       '/api/factors/alpha/exposures?generation=generation%201',
@@ -35,7 +35,7 @@ describe('factor API endpoints', () => {
     fetchFactorDailyIc('alpha beta')
     fetchFactorLayers('alpha beta')
     fetchFactorExposures('alpha beta')
-    expect(http.getJson.mock.calls.map(call => call[0])).toEqual([
+    expect(http.getJson.mock.calls.map((call) => call[0])).toEqual([
       '/api/factors',
       '/api/factors/alpha%20beta',
       '/api/factors/alpha%20beta/ic',
@@ -49,7 +49,10 @@ describe('factor API endpoints', () => {
     fetchResearchTask('task/1')
     cancelResearchTask('task/1', 'stop')
     fetchFactorCompare(['a', 'b'])
-    expect(http.postJson).toHaveBeenNthCalledWith(1, '/api/factor-runs', { target_names: ['a', 'b'], run_contract_hash: 'hash' })
+    expect(http.postJson).toHaveBeenNthCalledWith(1, '/api/factor-runs', {
+      target_names: ['a', 'b'],
+      run_contract_hash: 'hash',
+    })
     expect(http.getJson).toHaveBeenNthCalledWith(1, '/api/tasks/task%2F1')
     expect(http.postJson).toHaveBeenNthCalledWith(2, '/api/tasks/task%2F1/cancel', { reason: 'stop' }, true)
     expect(http.getJson).toHaveBeenNthCalledWith(2, '/api/factors/compare?names=a%2Cb')

@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 
 from core.exceptions import DataValidationError
+
 _WEIGHT_SUM_TOL = 1e-8
 
 
@@ -63,9 +64,7 @@ def validate_explicit_trade_days(
 ) -> pd.DatetimeIndex:
     """Validate a caller-owned execution calendar without repairing its order."""
     if trade_days is None:
-        raise DataValidationError(
-            f"{name} must be explicitly supplied from the configured trade calendar."
-        )
+        raise DataValidationError(f"{name} must be explicitly supplied from the configured trade calendar.")
     if isinstance(trade_days, (str, bytes, pd.DataFrame)):
         raise DataValidationError(f"{name} must be an ordered sequence of dates.")
     try:
@@ -101,17 +100,11 @@ def validate_explicit_trade_days(
         outside |= index > end
     if bool(outside.any()):
         sample = [pd.Timestamp(day).strftime("%Y-%m-%d") for day in index[outside][:5]]
-        raise DataValidationError(
-            f"{name} contains dates outside the requested window: {sample}"
-        )
+        raise DataValidationError(f"{name} contains dates outside the requested window: {sample}")
     return index
 
 
-def normalize_target_weights(
-    target_weights: Mapping[str, float],
-    *,
-    normalize: bool = False,
-) -> dict[str, float]:
+def normalize_target_weights(target_weights: Mapping[str, float], *, normalize: bool = False) -> dict[str, float]:
     if not isinstance(target_weights, Mapping) or not target_weights:
         raise DataValidationError("target_weights must be a non-empty mapping.")
 
@@ -121,19 +114,13 @@ def normalize_target_weights(
         if not code:
             raise DataValidationError("target_weights contains an empty stock_code.")
         if code in out:
-            raise DataValidationError(
-                f"target_weights contains duplicate stock_code after normalization: {code}"
-            )
+            raise DataValidationError(f"target_weights contains duplicate stock_code after normalization: {code}")
         try:
             weight = float(raw_weight)
         except Exception as exc:
-            raise DataValidationError(
-                f"target weight for {code} is not numeric: {raw_weight!r}"
-            ) from exc
+            raise DataValidationError(f"target weight for {code} is not numeric: {raw_weight!r}") from exc
         if not np.isfinite(weight) or weight < 0:
-            raise DataValidationError(
-                f"target weight for {code} must be finite and non-negative."
-            )
+            raise DataValidationError(f"target weight for {code} must be finite and non-negative.")
         if weight > 0:
             out[code] = weight
 
@@ -151,38 +138,28 @@ def normalize_target_weights(
 
 
 def normalize_target_weight_schedule(
-    target_weight_schedule: Mapping[object, Mapping[str, float]] | None,
-    *,
-    normalize: bool = False,
+    target_weight_schedule: Mapping[object, Mapping[str, float]] | None, *, normalize: bool = False
 ) -> tuple[tuple[pd.Timestamp, dict[str, float]], ...]:
     if not target_weight_schedule:
         return ()
     if not isinstance(target_weight_schedule, Mapping):
-        raise DataValidationError(
-            "target_weight_schedule must be a mapping of date -> target_weights."
-        )
+        raise DataValidationError("target_weight_schedule must be a mapping of date -> target_weights.")
 
     out: list[tuple[pd.Timestamp, dict[str, float]]] = []
     seen_dates: set[pd.Timestamp] = set()
     for raw_date, raw_weights in target_weight_schedule.items():
         date = _normalize_bound(raw_date)
         if date is None:
-            raise DataValidationError(
-                "target_weight_schedule contains an empty effective date."
-            )
+            raise DataValidationError("target_weight_schedule contains an empty effective date.")
         if date in seen_dates:
-            raise DataValidationError(
-                f"target_weight_schedule contains duplicate effective date: {date.date()}"
-            )
+            raise DataValidationError(f"target_weight_schedule contains duplicate effective date: {date.date()}")
         seen_dates.add(date)
         out.append((date, normalize_target_weights(raw_weights, normalize=normalize)))
     return tuple(sorted(out, key=lambda item: item[0]))
 
 
 def _target_weights_for_date(
-    base_weights: Mapping[str, float],
-    schedule: tuple[tuple[pd.Timestamp, dict[str, float]], ...],
-    date: pd.Timestamp,
+    base_weights: Mapping[str, float], schedule: tuple[tuple[pd.Timestamp, dict[str, float]], ...], date: pd.Timestamp
 ) -> Mapping[str, float]:
     active: Mapping[str, float] = base_weights
     current = pd.Timestamp(date).normalize()
@@ -194,8 +171,7 @@ def _target_weights_for_date(
 
 
 def _collect_target_codes(
-    base_weights: Mapping[str, float],
-    schedule: tuple[tuple[pd.Timestamp, dict[str, float]], ...],
+    base_weights: Mapping[str, float], schedule: tuple[tuple[pd.Timestamp, dict[str, float]], ...]
 ) -> tuple[str, ...]:
     codes = set(base_weights)
     for _effective_date, weights in schedule:

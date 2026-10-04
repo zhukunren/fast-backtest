@@ -46,10 +46,7 @@ def test_frontend_bundle_audit_rejects_missing_build(tmp_path) -> None:
 def test_frontend_bundle_audit_rejects_missing_manifest_asset(tmp_path) -> None:
     manifest_root = tmp_path / ".vite"
     manifest_root.mkdir()
-    (manifest_root / "manifest.json").write_text(
-        json.dumps({"entry": {"file": "assets/missing.js"}}),
-        encoding="utf-8",
-    )
+    (manifest_root / "manifest.json").write_text(json.dumps({"entry": {"file": "assets/missing.js"}}), encoding="utf-8")
 
     payload = audit_frontend_bundle(tmp_path)
 

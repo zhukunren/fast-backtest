@@ -1,26 +1,21 @@
 """Enhanced factor authoring tools for researchers."""
+
 from __future__ import annotations
 
 import ast
 import json
-from collections.abc import Mapping
-from pathlib import Path
 import re
 import tempfile
+from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 from quant_runtime.features import FeatureGraph
 from quant_runtime.planning import FeatureCompiler
 
-from .authoring import (
-    AuthoringCheck,
-    check_factor_source,
-    invoke_factor_factory,
-    load_factor_factory,
-)
+from .authoring import AuthoringCheck, check_factor_source, invoke_factor_factory, load_factor_factory
 from .config import bind_factor_definition, load_factor_config, resolve_factor_config_path
 from .contracts import FactorDefinition
-
 
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,79}$")
 
@@ -139,10 +134,9 @@ def _render_template(source: str, output_name: str, overrides: Mapping[str, Any]
         replacements.append((assignments["FACTOR_PERIODS"], repr(overrides["periods"])))
 
     definitions = [
-        node for node in ast.walk(tree)
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Name)
-        and node.func.id == "FactorDefinition"
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "FactorDefinition"
     ]
     if len(definitions) != 1:
         raise ValueError("template must declare exactly one FactorDefinition")
@@ -207,33 +201,27 @@ def list_templates(repo_root: Path) -> list[dict[str, Any]]:
             module = f"factor_library.templates.{path.stem}"
             definition = _load_generated_definition(path)
 
-            templates.append({
-                "name": path.stem,
-                "path": str(path.relative_to(repo_root)),
-                "module": module,
-                "factor_name": definition.name,
-                "family": definition.family,
-                "title": definition.title,
-                "hypothesis": definition.hypothesis,
-                "direction": definition.direction,
-                "horizons": list(definition.evaluation.horizons),
-            })
+            templates.append(
+                {
+                    "name": path.stem,
+                    "path": str(path.relative_to(repo_root)),
+                    "module": module,
+                    "factor_name": definition.name,
+                    "family": definition.family,
+                    "title": definition.title,
+                    "hypothesis": definition.hypothesis,
+                    "direction": definition.direction,
+                    "horizons": list(definition.evaluation.horizons),
+                }
+            )
         except Exception as exc:
-            templates.append({
-                "name": path.stem,
-                "path": str(path.relative_to(repo_root)),
-                "error": str(exc),
-            })
+            templates.append({"name": path.stem, "path": str(path.relative_to(repo_root)), "error": str(exc)})
 
     return templates
 
 
 def scaffold_from_template(
-    template_name: str,
-    output_name: str,
-    *,
-    repo_root: Path,
-    overrides: dict[str, Any] | None = None,
+    template_name: str, output_name: str, *, repo_root: Path, overrides: dict[str, Any] | None = None
 ) -> dict[str, Any]:
     """Create a new factor module from a template.
 
@@ -261,9 +249,7 @@ def scaffold_from_template(
             return {"status": "error", "message": f"Output file already exists: {path}"}
     try:
         source = _render_template(
-            template_path.read_text(encoding="utf-8"),
-            output_name,
-            _normalize_overrides(overrides or {}),
+            template_path.read_text(encoding="utf-8"), output_name, _normalize_overrides(overrides or {})
         )
         output_path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=".scaffold-", dir=output_path.parent) as temporary:
@@ -301,11 +287,7 @@ def scaffold_from_template(
     }
 
 
-def validate_factor_suite(
-    modules: list[str],
-    *,
-    repo_root: Path,
-) -> dict[str, Any]:
+def validate_factor_suite(modules: list[str], *, repo_root: Path) -> dict[str, Any]:
     """Validate multiple factor modules in batch.
 
     Args:
@@ -324,47 +306,28 @@ def validate_factor_suite(
                 # Try to load and invoke
                 try:
                     _, definition, _ = _load_configured_factor(module, repo_root)
-                    results.append({
-                        "module": module,
-                        "status": "valid",
-                        "factor_name": definition.name,
-                        "family": definition.family,
-                        "horizons": list(definition.evaluation.horizons),
-                    })
+                    results.append(
+                        {
+                            "module": module,
+                            "status": "valid",
+                            "factor_name": definition.name,
+                            "family": definition.family,
+                            "horizons": list(definition.evaluation.horizons),
+                        }
+                    )
                 except Exception as exc:
-                    results.append({
-                        "module": module,
-                        "status": "load_error",
-                        "error": str(exc),
-                    })
+                    results.append({"module": module, "status": "load_error", "error": str(exc)})
             else:
-                results.append({
-                    "module": module,
-                    "status": "invalid",
-                    "diagnostics": list(check.diagnostics),
-                })
+                results.append({"module": module, "status": "invalid", "diagnostics": list(check.diagnostics)})
         except Exception as exc:
-            results.append({
-                "module": module,
-                "status": "error",
-                "error": str(exc),
-            })
+            results.append({"module": module, "status": "error", "error": str(exc)})
 
     valid_count = sum(1 for r in results if r["status"] == "valid")
 
-    return {
-        "total": len(results),
-        "valid": valid_count,
-        "invalid": len(results) - valid_count,
-        "results": results,
-    }
+    return {"total": len(results), "valid": valid_count, "invalid": len(results) - valid_count, "results": results}
 
 
-def compare_factor_definitions(
-    modules: list[str],
-    *,
-    repo_root: Path,
-) -> dict[str, Any]:
+def compare_factor_definitions(modules: list[str], *, repo_root: Path) -> dict[str, Any]:
     """Compare parameter settings across multiple factors.
 
     Useful for understanding differences between factor variants.
@@ -377,37 +340,44 @@ def compare_factor_definitions(
             if not check.valid:
                 raise ValueError("; ".join(check.diagnostics))
             graph, definition, plan = _load_configured_factor(module, repo_root)
-            factors.append({
-                "module": module,
-                "name": definition.name,
-                "family": definition.family,
-                "direction": definition.direction,
-                "horizons": list(definition.evaluation.horizons),
-                "quantiles": definition.evaluation.quantiles,
-                "preprocessing": list(definition.preprocessing),
-                "universe_prefixes": list(definition.universe_prefixes),
-                "has_neutralization": bool(definition.neutralization),
-                "exposure_count": len(definition.exposure_refs),
-                "feature": definition.feature,
-                "read_lookback": definition.read_lookback,
-                "label_tail": definition.label_tail,
-                "objective_horizon": definition.objective_horizon,
-                "feature_graph_hash": plan.graph_hash,
-                "node_parameters": {
-                    node.node_id: _plain(node.params) for node in graph.canonical_topological_nodes()
-                },
-            })
+            factors.append(
+                {
+                    "module": module,
+                    "name": definition.name,
+                    "family": definition.family,
+                    "direction": definition.direction,
+                    "horizons": list(definition.evaluation.horizons),
+                    "quantiles": definition.evaluation.quantiles,
+                    "preprocessing": list(definition.preprocessing),
+                    "universe_prefixes": list(definition.universe_prefixes),
+                    "has_neutralization": bool(definition.neutralization),
+                    "exposure_count": len(definition.exposure_refs),
+                    "feature": definition.feature,
+                    "read_lookback": definition.read_lookback,
+                    "label_tail": definition.label_tail,
+                    "objective_horizon": definition.objective_horizon,
+                    "feature_graph_hash": plan.graph_hash,
+                    "node_parameters": {
+                        node.node_id: _plain(node.params) for node in graph.canonical_topological_nodes()
+                    },
+                }
+            )
         except Exception as exc:
-            factors.append({
-                "module": module,
-                "error": str(exc),
-            })
+            factors.append({"module": module, "error": str(exc)})
 
     # Find differences
     if len(factors) > 1:
         keys = [
-            "direction", "horizons", "quantiles", "preprocessing", "universe_prefixes",
-            "feature", "read_lookback", "label_tail", "objective_horizon", "node_parameters",
+            "direction",
+            "horizons",
+            "quantiles",
+            "preprocessing",
+            "universe_prefixes",
+            "feature",
+            "read_lookback",
+            "label_tail",
+            "objective_horizon",
+            "node_parameters",
             "feature_graph_hash",
         ]
         differences = {}
@@ -418,17 +388,12 @@ def compare_factor_definitions(
             values = [f.get(key) for f in factors if key in f]
             if len(set(str(v) for v in values)) > 1:
                 differences[key] = {
-                    factor["name"] if unique_names else factor["module"]: factor.get(key)
-                    for factor in valid_factors
+                    factor["name"] if unique_names else factor["module"]: factor.get(key) for factor in valid_factors
                 }
     else:
         differences = {}
 
-    return {
-        "factors": factors,
-        "count": len(factors),
-        "differences": differences,
-    }
+    return {"factors": factors, "count": len(factors), "differences": differences}
 
 
 __all__ = [

@@ -6,7 +6,7 @@
   },
   "source": {
     "file": "strategy.py",
-    "sha256": "7e8c8528015237d287b1b0b8b10a5bdad2d64957a403085f3362b434bb87098a"
+    "sha256": "6f958b6a817ce10d5e03415689ec3851cc5e27ea1401fbfabdf8bd96deab3170"
   },
   "profile": {
     "title": "缺口修复脉冲",

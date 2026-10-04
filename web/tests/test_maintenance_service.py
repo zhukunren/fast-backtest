@@ -29,9 +29,7 @@ def test_build_data_update_tasks_uses_tushare_panel_builder(tmp_path, monkeypatc
     _materialize_update_scripts(tmp_path)
     monkeypatch.setattr(maintenance_data, "PROJECT_ROOT", tmp_path)
 
-    tasks = maintenance_data.build_data_update_tasks({
-        "max_workers": 4,
-    })
+    tasks = maintenance_data.build_data_update_tasks({"max_workers": 4})
 
     assert [task.kind for task in tasks] == ["rebuild_panel"]
     assert tasks[0].label == "更新 Panel"
@@ -47,19 +45,14 @@ def test_build_data_update_tasks_supports_panel_dry_run(tmp_path, monkeypatch):
     _materialize_update_scripts(tmp_path)
     monkeypatch.setattr(maintenance_data, "PROJECT_ROOT", tmp_path)
 
-    tasks = maintenance_data.build_data_update_tasks({
-        "dry_run": True,
-    })
+    tasks = maintenance_data.build_data_update_tasks({"dry_run": True})
 
     assert [task.kind for task in tasks] == ["rebuild_panel"]
     assert "--dry-run" in tasks[0].command
 
 
 @pytest.mark.parametrize(
-    ("payload", "message"),
-    (
-        ({"start_date": "20260701", "end_date": "20260724", "max_workers": 0}, "1 到 32"),
-    ),
+    ("payload", "message"), (({"start_date": "20260701", "end_date": "20260724", "max_workers": 0}, "1 到 32"),)
 )
 def test_build_data_update_tasks_rejects_invalid_payload(tmp_path, monkeypatch, payload, message):
     _materialize_update_scripts(tmp_path)

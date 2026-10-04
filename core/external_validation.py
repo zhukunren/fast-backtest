@@ -1,4 +1,5 @@
 """Fail-closed contracts for future external validation evidence."""
+
 from __future__ import annotations
 
 import math
@@ -11,11 +12,8 @@ from pydantic import ValidationError as PydanticValidationError
 
 from core.exceptions import ValidationError
 
-
 EvidenceStatus = Literal[
-    "completed_offline_engineering_evidence",
-    "deferred_external_data",
-    "not_production_capital_certification",
+    "completed_offline_engineering_evidence", "deferred_external_data", "not_production_capital_certification"
 ]
 EngineId = Literal["legacy", "slot", "slot_broker", "broker", "fixed_rebalance"]
 EXPECTED_ENGINE_IDS = frozenset({"legacy", "slot", "slot_broker", "broker", "fixed_rebalance"})
@@ -152,11 +150,10 @@ class ExternalValidationReport(_EvidenceModel):
             raise ValueError("engine comparisons must contain each built-in engine exactly once")
         if len(resource_ids) != len(set(resource_ids)) or set(resource_ids) != EXPECTED_ENGINE_IDS:
             raise ValueError("resource measurements must contain each built-in engine exactly once")
-        if (
-            not self.market_snapshot.trusted_external
-            and self.status
-            not in {"deferred_external_data", "not_production_capital_certification"}
-        ):
+        if not self.market_snapshot.trusted_external and self.status not in {
+            "deferred_external_data",
+            "not_production_capital_certification",
+        }:
             raise ValueError("untrusted or synthetic input cannot complete external validation")
         return self
 
@@ -166,10 +163,7 @@ def validate_external_validation_report(payload: Any) -> ExternalValidationRepor
     try:
         return cast(ExternalValidationReport, ExternalValidationReport.model_validate(payload))
     except PydanticValidationError as exc:
-        raise ValidationError(
-            f"external validation report is invalid: {exc}",
-            errors=exc.errors(),
-        ) from exc
+        raise ValidationError(f"external validation report is invalid: {exc}", errors=exc.errors()) from exc
 
 
 def external_validation_json_schema() -> dict[str, Any]:

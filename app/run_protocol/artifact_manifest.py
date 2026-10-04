@@ -1,4 +1,5 @@
 """Persist protocol JSON and describe the completed artifact set."""
+
 from __future__ import annotations
 
 import hashlib
@@ -8,43 +9,22 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from core.artifact_schema import (
-    ARTIFACT_MANIFEST_SCHEMA_VERSION,
-    artifact_schema_fields,
-)
+from core.artifact_schema import ARTIFACT_MANIFEST_SCHEMA_VERSION, artifact_schema_fields
 
 from ..runtime import RuntimeContext
 from .compiled_plan import _json_safe
 
-
 _HASH_MAX_BYTES = 50 * 1024 * 1024
 _ROWS_MAX_BYTES = 50 * 1024 * 1024
-_REQUIRED_MANIFEST_ARTIFACTS = frozenset(
-    {
-        "audit_research",
-        "compiled_plan",
-        "robustness",
-        "run_metadata",
-    }
-)
+_REQUIRED_MANIFEST_ARTIFACTS = frozenset({"audit_research", "compiled_plan", "robustness", "run_metadata"})
 _DYNAMIC_TARGET_WEIGHT_ARTIFACTS = frozenset(
-    {
-        "target_weight_program",
-        "target_weight_targets",
-        "target_weight_intents",
-        "target_weight_positions",
-    }
+    {"target_weight_program", "target_weight_targets", "target_weight_intents", "target_weight_positions"}
 )
 
 
 def _write_json(path: Path, payload: dict[str, Any]) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    text = json.dumps(
-        _json_safe(payload),
-        ensure_ascii=True,
-        indent=2,
-        sort_keys=True,
-    )
+    text = json.dumps(_json_safe(payload), ensure_ascii=True, indent=2, sort_keys=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(text + "\n", encoding="utf-8")
     os.replace(str(tmp), str(path))
@@ -81,18 +61,8 @@ def _csv_rows(path: Path) -> int | None:
     return max(line_count - 1, 0)
 
 
-def _file_entry(
-    name: str,
-    path: Path,
-    *,
-    required: bool = False,
-) -> dict[str, Any]:
-    entry: dict[str, Any] = {
-        "name": str(name),
-        "path": str(path),
-        "exists": False,
-        "required": bool(required),
-    }
+def _file_entry(name: str, path: Path, *, required: bool = False) -> dict[str, Any]:
+    entry: dict[str, Any] = {"name": str(name), "path": str(path), "exists": False, "required": bool(required)}
     try:
         stat = path.stat()
     except OSError:
@@ -101,9 +71,7 @@ def _file_entry(
         {
             "exists": True,
             "size_bytes": int(stat.st_size),
-            "mtime": datetime.fromtimestamp(stat.st_mtime).isoformat(
-                timespec="seconds"
-            ),
+            "mtime": datetime.fromtimestamp(stat.st_mtime).isoformat(timespec="seconds"),
             "sha256": _hash_file(path),
         }
     )
@@ -113,10 +81,7 @@ def _file_entry(
     return entry
 
 
-def _known_artifact_paths(
-    ctx: RuntimeContext,
-    paths: dict[str, Path],
-) -> dict[str, Path]:
+def _known_artifact_paths(ctx: RuntimeContext, paths: dict[str, Path]) -> dict[str, Path]:
     signal_dir = Path(ctx.cfg.paths.signal_data)
     output_root = Path(ctx.output_root)
     net_value_dir = Path(ctx.cfg.paths.net_value_unique_date)
@@ -129,8 +94,7 @@ def _known_artifact_paths(
         "signal_input_report": signal_dir / "signal_input_report.csv",
         "signal_daily_summary": signal_dir / "signal_daily_summary.csv",
         "topn_trade_segments": signal_dir / "topn_trade_segments.csv",
-        "topn_trade_segments_summary": signal_dir
-        / "topn_trade_segments_summary.csv",
+        "topn_trade_segments_summary": signal_dir / "topn_trade_segments_summary.csv",
         "net_value": net_value_dir / "merged_net_value_with_sum.csv",
         "trade_segments_summary": net_value_dir / "trade_segments_summary.csv",
         "portfolio_orders": net_value_dir / "portfolio_orders.csv",
@@ -142,20 +106,20 @@ def _known_artifact_paths(
     if getattr(ctx, "strategy_spec", None) is not None:
         known["strategy_spec"] = signal_dir / "strategy_spec.json"
     if str(getattr(getattr(ctx.cfg, "portfolio", None), "engine", "")).strip().casefold() == "target_weight":
-        known.update({
-            "target_weight_program": signal_dir / "target_weight_program.json",
-            "target_weight_targets": net_value_dir / "portfolio_targets.csv",
-            "target_weight_intents": net_value_dir / "portfolio_intents.csv",
-            "target_weight_positions": net_value_dir / "portfolio_positions.csv",
-        })
+        known.update(
+            {
+                "target_weight_program": signal_dir / "target_weight_program.json",
+                "target_weight_targets": net_value_dir / "portfolio_targets.csv",
+                "target_weight_intents": net_value_dir / "portfolio_intents.csv",
+                "target_weight_positions": net_value_dir / "portfolio_positions.csv",
+            }
+        )
     known.update(paths)
     return known
 
 
 def _required_artifacts(ctx: RuntimeContext) -> frozenset[str]:
-    engine = str(
-        getattr(getattr(ctx.cfg, "portfolio", None), "engine", "") or ""
-    ).strip().casefold()
+    engine = str(getattr(getattr(ctx.cfg, "portfolio", None), "engine", "") or "").strip().casefold()
     return (
         _REQUIRED_MANIFEST_ARTIFACTS | _DYNAMIC_TARGET_WEIGHT_ARTIFACTS
         if engine == "target_weight"
@@ -163,51 +127,26 @@ def _required_artifacts(ctx: RuntimeContext) -> frozenset[str]:
     )
 
 
-def write_artifact_manifest(
-    ctx: RuntimeContext,
-    *,
-    paths: dict[str, Path],
-) -> Path:
+def write_artifact_manifest(ctx: RuntimeContext, *, paths: dict[str, Path]) -> Path:
     manifest_path = paths["artifact_manifest"]
-    known = {
-        name: path
-        for name, path in _known_artifact_paths(ctx, paths).items()
-        if name != "artifact_manifest"
-    }
+    known = {name: path for name, path in _known_artifact_paths(ctx, paths).items() if name != "artifact_manifest"}
     required_artifacts = _required_artifacts(ctx)
     entries = [
-        _file_entry(
-            name,
-            path,
-            required=name in required_artifacts,
-        )
-        for name, path in sorted(
-            known.items(),
-            key=lambda item: str(item[0]).casefold(),
-        )
+        _file_entry(name, path, required=name in required_artifacts)
+        for name, path in sorted(known.items(), key=lambda item: str(item[0]).casefold())
     ]
     missing_required = [
-        entry["name"]
-        for entry in entries
-        if bool(entry.get("required")) and not bool(entry.get("exists"))
+        entry["name"] for entry in entries if bool(entry.get("required")) and not bool(entry.get("exists"))
     ]
     missing_optional = [
-        entry["name"]
-        for entry in entries
-        if not bool(entry.get("required")) and not bool(entry.get("exists"))
+        entry["name"] for entry in entries if not bool(entry.get("required")) and not bool(entry.get("exists"))
     ]
     payload = {
-        **artifact_schema_fields(
-            "artifact_manifest",
-            ARTIFACT_MANIFEST_SCHEMA_VERSION,
-        ),
+        **artifact_schema_fields("artifact_manifest", ARTIFACT_MANIFEST_SCHEMA_VERSION),
         "run_id": ctx.run_id,
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "output_root": str(ctx.output_root),
-        "required_artifacts": sorted(
-            required_artifacts,
-            key=str.casefold,
-        ),
+        "required_artifacts": sorted(required_artifacts, key=str.casefold),
         "summary": {
             "total": len(entries),
             "existing": sum(1 for entry in entries if bool(entry.get("exists"))),

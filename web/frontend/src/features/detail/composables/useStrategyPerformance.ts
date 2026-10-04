@@ -124,31 +124,42 @@ export const REVIEW_STOCK_COLUMNS: DetailTableColumn[] = [
 ]
 
 function resolveTradeColumns(records: TableRow[], columns: string[]) {
-  const tradeColumns = columns.length ? columns : (records[0] ? Object.keys(records[0]) : [])
-  const normalizeKey = (value: unknown) => String(value || '').trim().toLowerCase().replace(/[\s_-]+/g, '')
+  const tradeColumns = columns.length ? columns : records[0] ? Object.keys(records[0]) : []
+  const normalizeKey = (value: unknown) =>
+    String(value || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[\s_-]+/g, '')
   const findColumn = (matchers: Array<(normalized: string, raw: string) => boolean>) => {
     for (const column of tradeColumns) {
       const raw = String(column || '')
       const normalized = normalizeKey(raw)
-      if (matchers.some(matcher => matcher(normalized, raw))) return raw
+      if (matchers.some((matcher) => matcher(normalized, raw))) return raw
     }
     return null
   }
   return {
     code: findColumn([
-      key => ['stockcode', 'securitycode', 'code', 'tscode', 'symbol', 'ticker'].includes(key),
+      (key) => ['stockcode', 'securitycode', 'code', 'tscode', 'symbol', 'ticker'].includes(key),
       (_, raw) => raw.includes('股票代码') || raw.includes('证券代码'),
     ]),
     name: findColumn([
-      key => ['stockname', 'securityname', 'name'].includes(key),
+      (key) => ['stockname', 'securityname', 'name'].includes(key),
       (_, raw) => raw.includes('股票名称') || raw === '名称',
     ]),
     buyDate: findColumn([
-      key => key === 'buydate' || key === 'entrydate' || key === 'buyday' || key === 'entryday' || key.includes('buy'),
+      (key) =>
+        key === 'buydate' || key === 'entrydate' || key === 'buyday' || key === 'entryday' || key.includes('buy'),
       (_, raw) => raw.includes('买入') || raw.includes('入场'),
     ]),
     sellDate: findColumn([
-      key => key === 'selldate' || key === 'exitdate' || key === 'sellday' || key === 'exitday' || key.includes('sell') || key.includes('exit'),
+      (key) =>
+        key === 'selldate' ||
+        key === 'exitdate' ||
+        key === 'sellday' ||
+        key === 'exitday' ||
+        key.includes('sell') ||
+        key.includes('exit'),
       (_, raw) => raw.includes('卖出') || raw.includes('出场'),
     ]),
   }
@@ -165,16 +176,7 @@ export function useStrategyPerformance(options: {
   cacheActualEndDate: ComputedRef<string>
   trades: Ref<TradesPayload | null>
 }) {
-  const {
-    entry,
-    metrics,
-    analysis,
-    review,
-    netValue,
-    benchmarkLabel,
-    cacheActualEndDate,
-    trades,
-  } = options
+  const { entry, metrics, analysis, review, netValue, benchmarkLabel, cacheActualEndDate, trades } = options
 
   const activeRange = ref<DetailRangeId>('all')
 
@@ -182,12 +184,12 @@ export function useStrategyPerformance(options: {
     return trimNetValuePayloadEnd(netValue.value, cacheActualEndDate.value)
   })
 
-  const netValueDates = computed(() => (
-    Array.isArray(effectiveNetValue.value?.dates) ? effectiveNetValue.value.dates.map(String) : []
-  ))
+  const netValueDates = computed(() =>
+    Array.isArray(effectiveNetValue.value?.dates) ? effectiveNetValue.value.dates.map(String) : [],
+  )
 
   const activeRangeOption = computed<DetailRangeOption>(() => {
-    return DETAIL_RANGE_OPTIONS.find(option => option.value === activeRange.value) || DETAIL_RANGE_OPTIONS[0]
+    return DETAIL_RANGE_OPTIONS.find((option) => option.value === activeRange.value) || DETAIL_RANGE_OPTIONS[0]
   })
 
   const rangeStartDate = computed(() => {
@@ -204,9 +206,9 @@ export function useStrategyPerformance(options: {
     return sliceNetValuePayload(effectiveNetValue.value, rangeStartDate.value)
   })
 
-  const visibleNetValueDates = computed(() => (
-    Array.isArray(visibleNetValue.value?.dates) ? visibleNetValue.value.dates.map(String) : []
-  ))
+  const visibleNetValueDates = computed(() =>
+    Array.isArray(visibleNetValue.value?.dates) ? visibleNetValue.value.dates.map(String) : [],
+  )
 
   const visibleDateRangeText = computed(() => {
     const dates = visibleNetValueDates.value.length ? visibleNetValueDates.value : netValueDates.value
@@ -219,9 +221,10 @@ export function useStrategyPerformance(options: {
 
   const fullMetricSnapshot = computed<MetricSnapshot>(() => ({
     cum_return: fullCurveMetrics.value.cum_return ?? entry.value.cum_return,
-    max_drawdown: fullCurveMetrics.value.max_drawdown
-      ?? normalizeDrawdownValue(readNumber(metrics.value?.max_drawdown))
-      ?? normalizeDrawdownValue(entry.value.max_drawdown),
+    max_drawdown:
+      fullCurveMetrics.value.max_drawdown ??
+      normalizeDrawdownValue(readNumber(metrics.value?.max_drawdown)) ??
+      normalizeDrawdownValue(entry.value.max_drawdown),
     ann_return: fullCurveMetrics.value.ann_return ?? readNumber(metrics.value?.ann_return),
     sharpe: fullCurveMetrics.value.sharpe ?? readNumber(metrics.value?.sharpe),
     win_rate: readNumber(metrics.value?.win_rate) ?? entry.value.win_rate,
@@ -353,8 +356,8 @@ export function useStrategyPerformance(options: {
       win_rate: '胜率',
     }
     return headlineMetricCards.value
-      .filter(card => card.key in labels)
-      .map(card => ({ ...card, label: labels[card.key] }))
+      .filter((card) => card.key in labels)
+      .map((card) => ({ ...card, label: labels[card.key] }))
   })
 
   const researchConclusion = computed(() => {
@@ -404,13 +407,21 @@ export function useStrategyPerformance(options: {
     },
     {
       label: '信息比率',
-      value: formatPlainNumber(readNumber(metrics.value?.information_ratio) ?? fullCurveMetrics.value.information_ratio, 2),
+      value: formatPlainNumber(
+        readNumber(metrics.value?.information_ratio) ?? fullCurveMetrics.value.information_ratio,
+        2,
+      ),
       note: `全周期相对 ${benchmarkLabel.value}`,
-      valueClass: metricQualityClass(readNumber(metrics.value?.information_ratio) ?? fullCurveMetrics.value.information_ratio, 0.8, 0),
+      valueClass: metricQualityClass(
+        readNumber(metrics.value?.information_ratio) ?? fullCurveMetrics.value.information_ratio,
+        0.8,
+        0,
+      ),
     },
     {
       label: '回撤修复期',
-      value: metrics.value?.max_dd_recovery_days == null ? '-' : `${formatInteger(metrics.value.max_dd_recovery_days)} 天`,
+      value:
+        metrics.value?.max_dd_recovery_days == null ? '-' : `${formatInteger(metrics.value.max_dd_recovery_days)} 天`,
       note: readString(metrics.value?.max_dd_recovery_date) || '未记录恢复日期',
     },
     {
@@ -465,10 +476,12 @@ export function useStrategyPerformance(options: {
 
   const researchYearlyRows = computed<TableRow[]>(() => {
     const dates = Array.isArray(effectiveNetValue.value?.dates) ? effectiveNetValue.value.dates.map(String) : []
-    const values = Array.isArray(effectiveNetValue.value?.net_value) ? effectiveNetValue.value.net_value.map(Number) : []
+    const values = Array.isArray(effectiveNetValue.value?.net_value)
+      ? effectiveNetValue.value.net_value.map(Number)
+      : []
     const usableCount = Math.min(dates.length, values.length)
     if (!usableCount) {
-      return (analysis.value?.period_stats?.yearly ?? []).map(row => ({
+      return (analysis.value?.period_stats?.yearly ?? []).map((row) => ({
         period: row.period,
         return: formatPercent(row.return),
         max_drawdown: formatDrawdown(row.max_drawdown),
@@ -543,7 +556,7 @@ export function useStrategyPerformance(options: {
 
   const marketStateRows = computed<TableRow[]>(() => {
     const rows = analysis.value?.market_state?.states?.trend ?? []
-    return rows.map(row => ({
+    return rows.map((row) => ({
       label: row.label,
       day_count: formatInteger(row.day_count),
       return: formatPercent(row.return),
@@ -579,14 +592,18 @@ export function useStrategyPerformance(options: {
       { label: '涉及股票', value: formatInteger(overview.unique_stock_count), valueClass: '' },
       { label: '平均持仓数', value: formatPlainNumber(overview.avg_holding_count, 2), valueClass: '' },
       { label: '平均仓位', value: formatPercent(overview.avg_position_ratio), valueClass: '' },
-      { label: '风控事件', value: formatInteger(overview.risk_event_count), valueClass: readNumber(overview.risk_event_count) ? 'metric-down' : '' },
+      {
+        label: '风控事件',
+        value: formatInteger(overview.risk_event_count),
+        valueClass: readNumber(overview.risk_event_count) ? 'metric-down' : '',
+      },
       { label: '仓位变更', value: formatInteger(overview.position_change_count), valueClass: '' },
     ]
   })
 
   const reviewStockRows = computed<TableRow[]>(() => {
     const rows = review.value?.stocks ?? []
-    return rows.slice(0, 30).map(row => ({
+    return rows.slice(0, 30).map((row) => ({
       stock: buildHoldingStockText(row.code, row.name, row.latest_unrealized_pnl),
       holding_days: formatInteger(row.holding_days),
       date_range: [row.first_date, row.last_date].filter(Boolean).join(' ~ ') || '-',
@@ -600,19 +617,19 @@ export function useStrategyPerformance(options: {
   })
 
   const scoreDetailsSummary = computed(() => {
-    const validRows = scoreComponentRows.value.filter(row => row.score !== '-')
+    const validRows = scoreComponentRows.value.filter((row) => row.score !== '-')
     return validRows.length ? `回测全周期 · ${validRows.length} 个评分维度` : '回测全周期 · 暂无评分拆解'
   })
 
   const marketStateSummary = computed(() => {
-    const labels = marketStateRows.value
-      .map(row => String(row.label || '').trim())
-      .filter(Boolean)
+    const labels = marketStateRows.value.map((row) => String(row.label || '').trim()).filter(Boolean)
     return labels.length ? `回测全周期 · ${labels.join('/')} ${labels.length} 类` : '回测全周期 · 暂无市场状态切片'
   })
 
   const yearlyPerformanceSummary = computed(() => {
-    return researchYearlyRows.value.length ? `实际数据全周期 · ${researchYearlyRows.value.length} 个年度表现` : '实际数据全周期 · 暂无年度表现'
+    return researchYearlyRows.value.length
+      ? `实际数据全周期 · ${researchYearlyRows.value.length} 个年度表现`
+      : '实际数据全周期 · 暂无年度表现'
   })
 
   const returnHeatmapSummary = computed(() => {
@@ -663,7 +680,7 @@ export function useStrategyPerformance(options: {
     const startDate = normalizeDateKey(dates[0])
     const endDate = normalizeDateKey(dates[dates.length - 1])
     if (!records || !startDate || !endDate) return records
-    const filtered = records.filter(record => {
+    const filtered = records.filter((record) => {
       const entryDate = normalizeDateKey(record.entry_date)
       const exitDate = normalizeDateKey(record.exit_date)
       if (!entryDate || !exitDate) return false

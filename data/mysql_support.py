@@ -1,13 +1,14 @@
 """
 MySQL support helpers for data layer.
 """
+
 from __future__ import annotations
 
 import atexit
 import configparser
-from dataclasses import dataclass
 import logging
 import re
+from dataclasses import dataclass
 from pathlib import Path
 from threading import RLock
 from typing import Any, Callable
@@ -108,24 +109,13 @@ def mysql_engine_cache_snapshot() -> dict[str, Any]:
     engines = [engine for _, engine in entries]
     return {
         "size": len(entries),
-        "urls": sorted(
-            (_redact_mysql_url_passwords(url) for url, _ in entries),
-            key=str.casefold,
-        ),
-        "pool_policy": {
-            "pool_size": 1,
-            "max_overflow": 0,
-            "pool_pre_ping": True,
-        },
+        "urls": sorted((_redact_mysql_url_passwords(url) for url, _ in entries), key=str.casefold),
+        "pool_policy": {"pool_size": 1, "max_overflow": 0, "pool_pre_ping": True},
         "dispose_supported_count": sum(1 for engine in engines if callable(getattr(engine, "dispose", None))),
     }
 
 
-def mysql_config_diagnostics(
-    *,
-    cfg,
-    config_loader: ConfigLoader | None = None,
-) -> dict[str, Any]:
+def mysql_config_diagnostics(*, cfg, config_loader: ConfigLoader | None = None) -> dict[str, Any]:
     """Return a redacted MySQL config diagnostic payload without opening a connection."""
     cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
     mysql = cfg.mysql
@@ -176,10 +166,9 @@ def _is_access_denied(err_msg: str) -> bool:
 
 
 def _mysql_credentials_match(primary_cfg: object, fallback_cfg: object) -> bool:
-    return (
-        str(getattr(primary_cfg, "user", "")) == str(getattr(fallback_cfg, "user", ""))
-        and str(getattr(primary_cfg, "password", "")) == str(getattr(fallback_cfg, "password", ""))
-    )
+    return str(getattr(primary_cfg, "user", "")) == str(getattr(fallback_cfg, "user", "")) and str(
+        getattr(primary_cfg, "password", "")
+    ) == str(getattr(fallback_cfg, "password", ""))
 
 
 def _load_mysql_cfg_from_files() -> MysqlConnectionConfig | None:
@@ -189,10 +178,7 @@ def _load_mysql_cfg_from_files() -> MysqlConnectionConfig | None:
     """
     config_dir = Path(__file__).resolve().parent.parent / "config"
     repo_root = config_dir.parent
-    parser = configparser.ConfigParser(
-        interpolation=None,
-        inline_comment_prefixes=("#", ";"),
-    )
+    parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
     parser.read(
         [
             str(config_dir / "config.ini"),
@@ -233,12 +219,7 @@ def _load_mysql_cfg_from_files() -> MysqlConnectionConfig | None:
     )
 
 
-def _get_mysql_engine(
-    db_name: str,
-    *,
-    cfg,
-    config_loader: ConfigLoader | None = None,
-):
+def _get_mysql_engine(db_name: str, *, cfg, config_loader: ConfigLoader | None = None):
     """
     Return a cached SQLAlchemy engine for ``db_name``.
 
@@ -266,12 +247,7 @@ def _get_mysql_engine(
         raise DataSourceError(f"SQLAlchemy 未安装，无法连接 MySQL: {exc}") from exc
 
     def _build_engine(mysql_cfg: object):
-        return create_engine(
-            mysql_cfg.sqlalchemy_url(db_name),
-            pool_pre_ping=True,
-            pool_size=1,
-            max_overflow=0,
-        )
+        return create_engine(mysql_cfg.sqlalchemy_url(db_name), pool_pre_ping=True, pool_size=1, max_overflow=0)
 
     def _probe_engine(engine_obj):
         with engine_obj.connect() as conn:
@@ -305,13 +281,10 @@ def _get_mysql_engine(
             fallback_cfg = _load_mysql_cfg_from_files()
             if fallback_cfg is None:
                 raise DataSourceError(
-                    f"SQL 登录被拒绝，且无法加载本地配置进行回退: "
-                    f"db={db_name!r} user={cfg.mysql.user!r}"
+                    f"SQL 登录被拒绝，且无法加载本地配置进行回退: db={db_name!r} user={cfg.mysql.user!r}"
                 ) from exc
             if _mysql_credentials_match(cfg.mysql, fallback_cfg):
-                raise DataSourceError(
-                    f"SQL 登录被拒绝: db={db_name!r} user={cfg.mysql.user!r} err={err_msg}"
-                ) from exc
+                raise DataSourceError(f"SQL 登录被拒绝: db={db_name!r} user={cfg.mysql.user!r} err={err_msg}") from exc
 
             fallback_url = fallback_cfg.sqlalchemy_url(db_name)
             cached_fallback_engine = _MYSQL_ENGINE_CACHE.get(fallback_url)

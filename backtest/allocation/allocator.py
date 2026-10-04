@@ -1,6 +1,7 @@
 """
 Rolling portfolio allocation from TopN daily signals.
 """
+
 from __future__ import annotations
 
 import sys
@@ -10,16 +11,12 @@ from typing import Any, Dict, Literal, Optional
 import numpy as np
 import pandas as pd
 
-from core.constants import (
-    COL_STOCK_CODE,
-    COL_TRADE_DATE,
-)
-from core.constants import DIRECTION_SELL, SIGNAL_COL_DIRECTION
+from backtest.panel_native import QuoteStore, SelectionBatch
+from core.constants import COL_STOCK_CODE, COL_TRADE_DATE, DIRECTION_SELL, SIGNAL_COL_DIRECTION
 from core.exceptions import DataValidationError
 from core.logging import log_info, log_warn
-from backtest.panel_native import QuoteStore, SelectionBatch
-from ..constraints import HardRuleConstraint, DiversifyConstraint
 
+from ..constraints import DiversifyConstraint, HardRuleConstraint
 from ..pipeline_result import AllocationBuildResult
 from ..trade_calendar import normalize_trade_days_index
 from .state import (
@@ -64,35 +61,18 @@ def _make_progress_bar(*, cfg, total: int, desc: str):
     return tqdm(total=total, desc=desc, disable=False)
 
 
-
 def _normalize_diversify_group_by(value: object) -> str:
     raw = str(value or "").strip()
     return raw or "none"
 
 
-def _resolve_group_cap_settings(
-    cfg,
-) -> tuple[str, bool, int, str, bool]:
-    diversify_group_by = _normalize_diversify_group_by(
-        getattr(cfg.portfolio, "diversify_group_by", "none")
-    )
+def _resolve_group_cap_settings(cfg) -> tuple[str, bool, int, str, bool]:
+    diversify_group_by = _normalize_diversify_group_by(getattr(cfg.portfolio, "diversify_group_by", "none"))
     enable_group_diversify = bool(getattr(cfg.portfolio, "enable_group_diversify", False))
     max_per_group_per_day = int(getattr(cfg.portfolio, "max_per_group_per_day", 0) or 0)
-    group_cap_fallback = (
-        str(getattr(cfg.portfolio, "group_cap_fallback", "relax") or "").strip().lower() or "relax"
-    )
-    use_group_cap = (
-        enable_group_diversify
-        and max_per_group_per_day > 0
-        and diversify_group_by.lower() != "none"
-    )
-    return (
-        diversify_group_by,
-        enable_group_diversify,
-        max_per_group_per_day,
-        group_cap_fallback,
-        use_group_cap,
-    )
+    group_cap_fallback = str(getattr(cfg.portfolio, "group_cap_fallback", "relax") or "").strip().lower() or "relax"
+    use_group_cap = enable_group_diversify and max_per_group_per_day > 0 and diversify_group_by.lower() != "none"
+    return (diversify_group_by, enable_group_diversify, max_per_group_per_day, group_cap_fallback, use_group_cap)
 
 
 def _resolve_segment_end(
@@ -129,11 +109,7 @@ def _resolve_segment_end(
 
 
 def _build_price_meta(
-    code: str,
-    *,
-    quote_store: QuoteStore,
-    selection: SelectionBatch,
-    full_window_end_np: np.datetime64,
+    code: str, *, quote_store: QuoteStore, selection: SelectionBatch, full_window_end_np: np.datetime64
 ) -> Dict[str, Any]:
     stock_id = quote_store.stock_id(code)
     stock_slice = quote_store.index.stock_slice(stock_id)
@@ -151,17 +127,9 @@ def _build_price_meta(
         "close": quote_store.column("close")[stock_slice],
         "high": quote_store.column("high")[stock_slice],
         "low": quote_store.column("low")[stock_slice],
-        "pre_close": (
-            quote_store.column("pre_close")[stock_slice]
-            if "pre_close" in quote_store.columns
-            else None
-        ),
+        "pre_close": (quote_store.column("pre_close")[stock_slice] if "pre_close" in quote_store.columns else None),
         "dir": dirs,
-        "volume": (
-            quote_store.column("volume")[stock_slice]
-            if "volume" in quote_store.columns
-            else None
-        ),
+        "volume": (quote_store.column("volume")[stock_slice] if "volume" in quote_store.columns else None),
         "sell_pos": sell_pos,
         "last_idx": int(len(dates) - 1),
         "window_last_idx": int(np.searchsorted(dates, full_window_end_np, side="right")) - 1,
@@ -171,11 +139,7 @@ def _build_price_meta(
 
 
 def _build_allocation_slots(
-    *,
-    trade_days: list[pd.Timestamp],
-    num_j: int,
-    num_i: int,
-    fill_all_init: bool,
+    *, trade_days: list[pd.Timestamp], num_j: int, num_i: int, fill_all_init: bool
 ) -> tuple[Dict[str, list[dict]], list[str], list[list[dict]]]:
     dfs_rows: Dict[str, list[dict]] = {}
     keys: list[str] = []
@@ -201,7 +165,6 @@ def _build_allocation_slots(
     return dfs_rows, keys, [dfs_rows[key] for key in keys]
 
 
-
 def _selection_records_by_date(
     selection: SelectionBatch,
     quote_store: QuoteStore,
@@ -210,12 +173,7 @@ def _selection_records_by_date(
     buy_timing: str,
     use_group_cap: bool,
     diversify_group_by: str,
-) -> tuple[
-    dict[pd.Timestamp, tuple[tuple[str, str], ...]],
-    list[pd.Timestamp],
-    int,
-    int,
-]:
+) -> tuple[dict[pd.Timestamp, tuple[tuple[str, str], ...]], list[pd.Timestamp], int, int]:
     trade_days_idx = normalize_trade_days_index(trade_days, name="trade_days")
     if trade_days_idx.empty:
         raise DataValidationError("trade_days 过滤后为空。")
@@ -223,11 +181,7 @@ def _selection_records_by_date(
     last_day = allowed_days[-1]
 
     group_name = _normalize_diversify_group_by(diversify_group_by)
-    group_values = resolve_group_values(
-        quote_store,
-        use_group_cap=use_group_cap,
-        group_name=group_name,
-    )
+    group_values = resolve_group_values(quote_store, use_group_cap=use_group_cap, group_name=group_name)
     selected = filter_selection_rows(
         selection.selected_rows,
         label="selected",
@@ -236,9 +190,7 @@ def _selection_records_by_date(
         last_day=last_day,
         buy_timing=buy_timing,
     )
-    candidate_source = selection.candidate_rows[
-        ~np.isin(selection.candidate_rows, selection.selected_rows)
-    ]
+    candidate_source = selection.candidate_rows[~np.isin(selection.candidate_rows, selection.selected_rows)]
     candidates = filter_selection_rows(
         candidate_source,
         label="candidate",
@@ -259,28 +211,15 @@ def _selection_records_by_date(
         )
 
     state = SelectionRecordState(
-        quote_store=quote_store,
-        diversify_group_by=diversify_group_by,
-        group_values=group_values,
+        quote_store=quote_store, diversify_group_by=diversify_group_by, group_values=group_values
     )
     state.append_rows(selected.rows)
     state.append_rows(candidates.rows)
-    return (
-        state.freeze(),
-        trade_days_idx.to_list(),
-        selected.terminal_dropped,
-        candidates.terminal_dropped,
-    )
+    return (state.freeze(), trade_days_idx.to_list(), selected.terminal_dropped, candidates.terminal_dropped)
 
 
 def _prepare_allocation_inputs(
-    *,
-    selection: SelectionBatch,
-    quote_store: QuoteStore,
-    trade_days,
-    execution_policy,
-    cfg,
-    spec,
+    *, selection: SelectionBatch, quote_store: QuoteStore, trade_days, execution_policy, cfg, spec
 ) -> AllocationInputs:
     if execution_policy is None:
         raise DataValidationError("execution_policy 不能为空：请显式传入 execution_policy。")
@@ -298,9 +237,7 @@ def _prepare_allocation_inputs(
         raise DataValidationError("build_trade_segments 需要显式传入 spec。")
     buy_timing = str(getattr(execution_policy, "buy_timing", "")).strip().lower() or "next_open"
     sell_timing = str(getattr(execution_policy, "sell_timing", "")).strip().lower() or "signal_close"
-    diversify_group_by, _, max_per_group_per_day, group_cap_fallback, use_group_cap = (
-        _resolve_group_cap_settings(cfg)
-    )
+    diversify_group_by, _, max_per_group_per_day, group_cap_fallback, use_group_cap = _resolve_group_cap_settings(cfg)
     signals_by_date, trade_days_list, _, _ = _selection_records_by_date(
         selection,
         quote_store,
@@ -311,8 +248,7 @@ def _prepare_allocation_inputs(
     )
     full_window_end_ts = pd.Timestamp(trade_days_list[-1]).normalize()
     next_date_map, trade_days_np, trade_day_index, full_window_end_np, _ = build_trade_day_runtime(
-        trade_days=trade_days_list,
-        full_window_end_ts=full_window_end_ts,
+        trade_days=trade_days_list, full_window_end_ts=full_window_end_ts
     )
     num_j = int(spec.portfolio_num_j)
     num_i = int(spec.portfolio_num_i)
@@ -320,8 +256,7 @@ def _prepare_allocation_inputs(
     slot_assignment_mode = str(getattr(cfg.portfolio, "slot_assignment_mode", "fixed")).strip().lower() or "fixed"
     if slot_assignment_mode not in {"fixed", "round_robin"}:
         raise DataValidationError(
-            "portfolio.slot_assignment_mode 仅支持 fixed/round_robin，"
-            f"当前为 {slot_assignment_mode!r}。"
+            f"portfolio.slot_assignment_mode 仅支持 fixed/round_robin，当前为 {slot_assignment_mode!r}。"
         )
     return AllocationInputs(
         cfg=cfg,
@@ -364,11 +299,7 @@ def _prepare_allocation_inputs(
     )
 
 
-def _get_cached_price_meta(
-    inputs: AllocationInputs,
-    cache: dict[str, dict[str, Any]],
-    code: str,
-) -> dict[str, Any]:
+def _get_cached_price_meta(inputs: AllocationInputs, cache: dict[str, dict[str, Any]], code: str) -> dict[str, Any]:
     meta = cache.get(code)
     if meta is None:
         meta = _build_price_meta(
@@ -381,9 +312,7 @@ def _get_cached_price_meta(
     return meta
 
 
-def _initialize_allocation_state(
-    inputs: AllocationInputs,
-) -> tuple[AllocationState, AllocationDiagnostics]:
+def _initialize_allocation_state(inputs: AllocationInputs) -> tuple[AllocationState, AllocationDiagnostics]:
     dfs_rows, keys, rows_list = _build_allocation_slots(
         trade_days=inputs.trade_days,
         num_j=inputs.num_j,
@@ -393,9 +322,7 @@ def _initialize_allocation_state(
     price_meta_cache: dict[str, dict[str, Any]] = {}
     hard_constraint = HardRuleConstraint(buy_timing=inputs.buy_timing)
     diversify_constraint = (
-        DiversifyConstraint(max_per_group=inputs.max_per_group_per_day)
-        if inputs.use_group_cap
-        else None
+        DiversifyConstraint(max_per_group=inputs.max_per_group_per_day) if inputs.use_group_cap else None
     )
     state = AllocationState(
         dfs_rows=dfs_rows,
@@ -403,16 +330,10 @@ def _initialize_allocation_state(
         rows_list=rows_list,
         avail_by_day_idx=[[] for _ in inputs.trade_days_np],
         reentry_controller=EmptyReentryController(
-            mode=inputs.empty_reentry_mode,
-            num_j=inputs.num_j,
-            num_i=inputs.num_i,
+            mode=inputs.empty_reentry_mode, num_j=inputs.num_j, num_i=inputs.num_i
         ),
         price_meta_cache=price_meta_cache,
-        get_price_meta=partial(
-            _get_cached_price_meta,
-            inputs,
-            price_meta_cache,
-        ),
+        get_price_meta=partial(_get_cached_price_meta, inputs, price_meta_cache),
         resolve_segment_end=partial(
             _resolve_segment_end,
             buy_timing=inputs.buy_timing,
@@ -423,9 +344,7 @@ def _initialize_allocation_state(
         check_group=(diversify_constraint.check_group if diversify_constraint is not None else None),
     )
     _prime_slot_schedule(
-        rows_list=state.rows_list,
-        trade_day_index=inputs.trade_day_index,
-        avail_by_day_idx=state.avail_by_day_idx,
+        rows_list=state.rows_list, trade_day_index=inputs.trade_day_index, avail_by_day_idx=state.avail_by_day_idx
     )
     diagnostics = AllocationDiagnostics(
         input_signal_rows=inputs.input_signal_rows,
@@ -438,12 +357,9 @@ def _initialize_allocation_state(
     return state, diagnostics
 
 
-def _process_trade_days(
-    inputs: AllocationInputs,
-    state: AllocationState,
-    diagnostics: AllocationDiagnostics,
-) -> None:
+def _process_trade_days(inputs: AllocationInputs, state: AllocationState, diagnostics: AllocationDiagnostics) -> None:
     from ..execution_state_machine import ExecutionPhase, ExecutionStateMachine
+
     slot_count = len(state.keys)
     total = len(inputs.trade_days) * slot_count
     transition_owner = AllocationTransitionOwner(inputs, state, diagnostics)
@@ -455,8 +371,7 @@ def _process_trade_days(
             pbar.update(slot_count)
 
         ExecutionStateMachine(
-            trade_days=inputs.trade_days,
-            phases=(ExecutionPhase("allocation_transition", _process_and_update),),
+            trade_days=inputs.trade_days, phases=(ExecutionPhase("allocation_transition", _process_and_update),)
         ).run()
 
 
@@ -481,6 +396,5 @@ def build_trade_segments(
     _process_trade_days(inputs, state, diagnostics)
     return AllocationResultProjector(inputs, state, diagnostics).build()
 
-__all__ = [
-    "build_trade_segments",
-]
+
+__all__ = ["build_trade_segments"]

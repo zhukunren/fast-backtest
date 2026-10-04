@@ -1,4 +1,5 @@
 """Independent volatility-compression breakout rule."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -6,14 +7,8 @@ import pandas as pd
 
 from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
 from core.dataframe_utils import normalize_columns, parse_trade_date, validate_required_columns
-from strategies.api import (
-    BaseStrategy,
-    build_board_time_ok as _build_board_time_ok,
-    build_index_time_ok,
-    compute_feature_batch,
-    compute_signal_batch,
-)
-
+from strategies.api import BaseStrategy, build_index_time_ok, compute_feature_batch, compute_signal_batch
+from strategies.api import build_board_time_ok as _build_board_time_ok
 
 _ROW = "__compression_source_row__"
 
@@ -27,26 +22,8 @@ STRATEGY_META = {
         "A narrow twenty-session price envelope with quiet realized volatility can "
         "resolve into a high-close range expansion when participation returns."
     ),
-    "required_fields": [
-        "trade_date",
-        "stock_code",
-        "open",
-        "high",
-        "low",
-        "close",
-        "volume",
-        "amount",
-    ],
-    "price_columns": [
-        "trade_date",
-        "stock_code",
-        "open",
-        "high",
-        "low",
-        "close",
-        "volume",
-        "amount",
-    ],
+    "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
+    "price_columns": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
     "universe_assumption": {
         "source": "config.backtest",
         "locked": True,
@@ -59,15 +36,8 @@ STRATEGY_META = {
         "canonical_engine": "legacy",
         "evidence_role": "same-period strategy research",
     },
-    "expected_market_regimes": [
-        "breadth recovery",
-        "positive opening tone",
-        "contained market volatility",
-    ],
-    "independence": {
-        "signal_family": "volatility_compression_resolution",
-        "research_basis": "raw_market_data",
-    },
+    "expected_market_regimes": ["breadth recovery", "positive opening tone", "contained market volatility"],
+    "independence": {"signal_family": "volatility_compression_resolution", "research_basis": "raw_market_data"},
     "sort_spec": ["-candidate_priority"],
     "portfolio_num_j": 3,
     "portfolio_num_i": 2,
@@ -97,13 +67,9 @@ STRATEGY_DESCRIPTION = {
 }
 STRATEGY_LIMITS: dict[str, int] = {}
 
-from web.strategy_features.profiles import (
-    make_compression_feature_graph,
-)
+from web.strategy_features.profiles import make_compression_feature_graph
 
-FEATURE_GRAPH = make_compression_feature_graph(
-    kernel_id="codex_2021_now_post_burst_native_features",
-)
+FEATURE_GRAPH = make_compression_feature_graph(kernel_id="codex_2021_now_post_burst_native_features")
 
 PLAN_OUTPUT_BOUNDARIES = {
     "feature": (
@@ -123,7 +89,7 @@ PLAN_OUTPUT_BOUNDARIES = {
         "market_gap20",
         "market_breadth3",
         "market_deep_down",
-    ),
+    )
 }
 
 
@@ -187,10 +153,7 @@ def _compression_regime(frame: pd.DataFrame) -> pd.Series:
             & (frame["market_gap20"] <= -0.00189712)
             & (frame["market_breadth3"] <= 0.449317)
         )
-        | (
-            (~(frame["market_breadth_delta"] > 0.177249))
-            & (frame["market_return10"] <= -0.0126244)
-        )
+        | ((~(frame["market_breadth_delta"] > 0.177249)) & (frame["market_return10"] <= -0.0126244))
         | (
             (frame["market_breadth_delta"] > 0.177249)
             & (frame["market_volume"] > 0.910446)
@@ -272,12 +235,16 @@ def _breakout_decisions(frame: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.D
         & _compression_regime(out)
     ).fillna(False)
     out["candidate_priority"] = (
-        -2.0 * out["envelope"]
-        -4.0 * out["quietness"]
-        +0.8 * out["daily_move"]
-        +0.5 * out["session_location"]
-        +0.25 * out["participation"]
-    ).replace([np.inf, -np.inf], np.nan).fillna(-1.0e9)
+        (
+            -2.0 * out["envelope"]
+            - 4.0 * out["quietness"]
+            + 0.8 * out["daily_move"]
+            + 0.5 * out["session_location"]
+            + 0.25 * out["participation"]
+        )
+        .replace([np.inf, -np.inf], np.nan)
+        .fillna(-1.0e9)
+    )
     sell = buy.groupby(out["stock_code"], sort=False).shift(2, fill_value=False).fillna(False)
     order = np.argsort(out[_ROW].to_numpy())
     restored = out.sort_values(_ROW, kind="mergesort").drop(columns=[_ROW]).reset_index(drop=True)
@@ -297,18 +264,12 @@ def _always_on(index_df: pd.DataFrame) -> pd.Series:
 
 
 def build_time_ok(stock_code: str) -> pd.DataFrame:
-    return build_index_time_ok(
-        strategy_meta=STRATEGY_META,
-        build_index_timing_signal=_always_on,
-        stock_code=stock_code,
-    )
+    return build_index_time_ok(strategy_meta=STRATEGY_META, build_index_timing_signal=_always_on, stock_code=stock_code)
 
 
 def build_board_time_ok(board_code: str) -> pd.DataFrame:
     return _build_board_time_ok(
-        strategy_meta=STRATEGY_META,
-        build_board_timing_signal=_always_on,
-        board_code=board_code,
+        strategy_meta=STRATEGY_META, build_board_timing_signal=_always_on, board_code=board_code
     )
 
 

@@ -8,16 +8,16 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from backtest.engine_batch_support import load_and_seal_panel
 from backtest.allocation.allocator import build_trade_segments
 from backtest.broker.runner import run_broker_portfolio
+from backtest.engine_batch_support import load_and_seal_panel
 from backtest.netvalue.cash_quotes import build_cash_quote_resolver
 from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
 from backtest.panel_native import ColumnStore, PanelView, PricePanel
 from backtest.panel_native.selection import build_selection
+from config import get_config
 from core.constants import COL_UNIVERSE_ELIGIBLE
 from core.execution_policy import ExecutionPolicy
-from config import get_config
 from data.pit_contract import PITContractError, PITDatasetSpec, UniverseProvider
 from strategies.market_features import apply_cross_section_transforms, apply_market_features
 from strategies.native_kernels import StandardDateKernel
@@ -29,29 +29,35 @@ def _provider(*, future: bool = True, reverse: bool = False):
     names = ["*ST January", "Normal February"]
     if reverse:
         names.reverse()
-    frame = pd.DataFrame({
-        "stock_code": ["600001.SH", "600001.SH", "600002.SH"],
-        "effective_from": ["2024-01-01", "2024-02-01", "2024-01-01"],
-        "effective_to": ["2024-01-31", None, None],
-        "available_at": ["2024-01-01", "2024-02-01", "2024-01-01"],
-        "active": [True, True, True],
-        "stock_name": [*names, "Normal B"],
-    })
+    frame = pd.DataFrame(
+        {
+            "stock_code": ["600001.SH", "600001.SH", "600002.SH"],
+            "effective_from": ["2024-01-01", "2024-02-01", "2024-01-01"],
+            "effective_to": ["2024-01-31", None, None],
+            "available_at": ["2024-01-01", "2024-02-01", "2024-01-01"],
+            "active": [True, True, True],
+            "stock_name": [*names, "Normal B"],
+        }
+    )
     if not future:
         frame = frame.drop(index=1)
-    return UniverseProvider(frame, spec=PITDatasetSpec(
-        name="universe", value_columns=("active", "stock_name"),
-    ))
+    return UniverseProvider(frame, spec=PITDatasetSpec(name="universe", value_columns=("active", "stock_name")))
 
 
 def _prices():
-    frame = pd.DataFrame({
-        "stock_code": ["600001.SH", "600001.SH", "600002.SH", "600002.SH"],
-        "trade_date": pd.to_datetime(["2024-01-10", "2024-02-02"] * 2),
-        "open": [10.0] * 4, "high": [10.0] * 4, "low": [10.0] * 4,
-        "close": [10.0] * 4, "volume": [1000.0] * 4,
-        "stock_name": ["TODAYS_STATIC_NAME"] * 4, "score": [100.0, 100.0, 1.0, 1.0],
-    })
+    frame = pd.DataFrame(
+        {
+            "stock_code": ["600001.SH", "600001.SH", "600002.SH", "600002.SH"],
+            "trade_date": pd.to_datetime(["2024-01-10", "2024-02-02"] * 2),
+            "open": [10.0] * 4,
+            "high": [10.0] * 4,
+            "low": [10.0] * 4,
+            "close": [10.0] * 4,
+            "volume": [1000.0] * 4,
+            "stock_name": ["TODAYS_STATIC_NAME"] * 4,
+            "score": [100.0, 100.0, 1.0, 1.0],
+        }
+    )
     return frame
 
 
@@ -72,29 +78,43 @@ def test_future_name_record_cannot_change_past_eligibility(reverse):
         codes = tuple(after.loc[mask, "stock_code"])
         assert new.resolve(date, exclude_st=True).stock_codes == codes
         assert tuple(new.frame_as_of(date, exclude_st=True)["stock_code"]) == codes
-    pd.testing.assert_frame_equal(after.drop(columns=["stock_name", COL_UNIVERSE_ELIGIBLE]),
-                                  prices.drop(columns=["stock_name"]))
+    pd.testing.assert_frame_equal(
+        after.drop(columns=["stock_name", COL_UNIVERSE_ELIGIBLE]), prices.drop(columns=["stock_name"])
+    )
 
 
 def test_batch_alignment_matches_independent_bitemporal_oracle_on_unsorted_rows():
-    records = pd.DataFrame({
-        "stock_code": ["600001.SH"] * 4,
-        "effective_from": ["2024-01-01", "2024-01-15", "2024-02-01", "2024-02-01"],
-        "effective_to": [None, "2024-03-10", None, "2024-03-05"],
-        "available_at": ["2024-01-01", "2024-03-01", "2024-02-01", "2024-03-03"],
-        "active": [True, True, True, False],
-        "stock_name": ["*ST A", "Late older record", "Normal A", "Inactive A"],
-    })
+    records = pd.DataFrame(
+        {
+            "stock_code": ["600001.SH"] * 4,
+            "effective_from": ["2024-01-01", "2024-01-15", "2024-02-01", "2024-02-01"],
+            "effective_to": [None, "2024-03-10", None, "2024-03-05"],
+            "available_at": ["2024-01-01", "2024-03-01", "2024-02-01", "2024-03-03"],
+            "active": [True, True, True, False],
+            "stock_name": ["*ST A", "Late older record", "Normal A", "Inactive A"],
+        }
+    )
     provider = UniverseProvider(records, spec=PITDatasetSpec(name="universe", value_columns=("active", "stock_name")))
-    panel = pd.DataFrame({
-        "trade_date": pd.to_datetime(["2024-03-06", "2024-01-02", "2023-12-01", "2024-03-04", "2024-03-01"]),
-        "stock_code": ["600001.SH"] * 5, "open": 10, "high": 10, "low": 10, "close": 10, "volume": 100,
-    }, index=[9, 4, 4, 2, 8])
+    panel = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-03-06", "2024-01-02", "2023-12-01", "2024-03-04", "2024-03-01"]),
+            "stock_code": ["600001.SH"] * 5,
+            "open": 10,
+            "high": 10,
+            "low": 10,
+            "close": 10,
+            "volume": 100,
+        },
+        index=[9, 4, 4, 2, 8],
+    )
     aligned = provider.annotate_panel(panel, exclude_st=True)
     for pos, date in enumerate(panel.trade_date):
         source = provider.frame
-        visible = source.loc[(source.effective_from <= date) & (source.available_at <= date)
-                             & (source.effective_to.isna() | (source.effective_to >= date))]
+        visible = source.loc[
+            (source.effective_from <= date)
+            & (source.available_at <= date)
+            & (source.effective_to.isna() | (source.effective_to >= date))
+        ]
         expected = None if visible.empty else visible.sort_values(["effective_from", "available_at"]).iloc[-1]
         assert aligned["stock_name"].iloc[pos] == ("" if expected is None else expected.stock_name)
         assert aligned[COL_UNIVERSE_ELIGIBLE].iloc[pos] == (
@@ -106,16 +126,27 @@ def test_batch_alignment_matches_independent_bitemporal_oracle_on_unsorted_rows(
 def test_runtime_applies_st_exclusion_once_and_keeps_execution_quotes(monkeypatch):
     provider = _provider()
     monkeypatch.setattr("data.market_panel.read_price_panel", lambda *args, **kwargs: _prices())
-    monkeypatch.setattr("backtest.engine_batch_support.get_all_stocks",
-                        lambda **kwargs: pytest.fail("PIT must not read static names"))
+    monkeypatch.setattr(
+        "backtest.engine_batch_support.get_all_stocks", lambda **kwargs: pytest.fail("PIT must not read static names")
+    )
     snapshot = SimpleNamespace(universe_provider=lambda: provider)
-    cfg = SimpleNamespace(backtest=SimpleNamespace(exclude_st=True), portfolio=SimpleNamespace(enable_group_diversify=False))
+    cfg = SimpleNamespace(
+        backtest=SimpleNamespace(exclude_st=True), portfolio=SimpleNamespace(enable_group_diversify=False)
+    )
     panel, _, _ = load_and_seal_panel(
-        requested_codes=["600001.SH", "600002.SH"], start_read="20240101", end_read="20240203",
-        cfg=cfg, spec=SimpleNamespace(price_columns=None),
+        requested_codes=["600001.SH", "600002.SH"],
+        start_read="20240101",
+        end_read="20240203",
+        cfg=cfg,
+        spec=SimpleNamespace(price_columns=None),
         descriptor=SimpleNamespace(advanced=SimpleNamespace(auxiliary_data=(), reference_series=())),
-        pit_snapshot=snapshot, strategy_data_inputs=None, stock_industry_map=None,
-        universe_df=None, source="parquet", profile_timing=False, timings={},
+        pit_snapshot=snapshot,
+        strategy_data_inputs=None,
+        stock_industry_map=None,
+        universe_df=None,
+        source="parquet",
+        profile_timing=False,
+        timings={},
     )
     assert panel.row_count == 4
     assert panel.universe_eligible.tolist() == [False, True, True, True]
@@ -125,11 +156,15 @@ def test_runtime_applies_st_exclusion_once_and_keeps_execution_quotes(monkeypatc
     assert resolver("600001.SH", "2024-02-02").stock_name == "Normal February"
     assert resolver("600001.SH", "2024-01-10").close == 10.0
     selection = build_selection(
-        panel, ColumnStore(panel), buy_raw=np.ones(4, dtype=bool), sell_raw=np.ones(4, dtype=bool),
+        panel,
+        ColumnStore(panel),
+        buy_raw=np.ones(4, dtype=bool),
+        sell_raw=np.ones(4, dtype=bool),
         spec=SimpleNamespace(top_n=1, sort_spec=(("score", False),)),
         cfg=SimpleNamespace(run=SimpleNamespace(topn_candidate_factor=1)),
         execution_policy=SimpleNamespace(buy_timing="signal_close"),
-        start_eval="2024-01-01", end_eval="2024-02-03",
+        start_eval="2024-01-01",
+        end_eval="2024-02-03",
     )
     assert selection.selected_rows.tolist() == [2, 1]
     assert selection.final_sell.all(), "ST exclusion must not suppress existing-position exits"
@@ -150,47 +185,89 @@ def test_missing_record_does_not_change_numeric_membership_semantics():
 def test_position_can_exit_after_becoming_st_without_losing_its_quotes(engine):
     dates = pd.date_range("2024-01-02", periods=5)
     code = "600001.SH"
-    records = pd.DataFrame({
-        "stock_code": [code, code], "effective_from": [dates[0], dates[2]],
-        "effective_to": [dates[1], None], "available_at": [dates[0], dates[2]],
-        "active": [True, True], "stock_name": ["Normal", "*ST Later"],
-    })
+    records = pd.DataFrame(
+        {
+            "stock_code": [code, code],
+            "effective_from": [dates[0], dates[2]],
+            "effective_to": [dates[1], None],
+            "available_at": [dates[0], dates[2]],
+            "active": [True, True],
+            "stock_name": ["Normal", "*ST Later"],
+        }
+    )
     provider = UniverseProvider(records, spec=PITDatasetSpec(name="universe", value_columns=("active", "stock_name")))
-    prices = pd.DataFrame({
-        "stock_code": code, "trade_date": dates, "open": [10, 10, 10, 9.5, 10],
-        "high": 10, "low": [10, 10, 10, 9.5, 10], "close": 10, "volume": 1000,
-        "pre_close": 10, "score": 1.0,
-    })
+    prices = pd.DataFrame(
+        {
+            "stock_code": code,
+            "trade_date": dates,
+            "open": [10, 10, 10, 9.5, 10],
+            "high": 10,
+            "low": [10, 10, 10, 9.5, 10],
+            "close": 10,
+            "volume": 1000,
+            "pre_close": 10,
+            "score": 1.0,
+        }
+    )
     panel = PricePanel.from_frame(provider.annotate_panel(prices, exclude_st=True))
     cfg = get_config()
     cfg = replace(
-        cfg, portfolio=replace(cfg.portfolio, initial_capital=1000, lot_size=100,
-                               max_single_position_pct=1, max_positions=1, max_gross_exposure=1, cash_buffer_pct=0),
+        cfg,
+        portfolio=replace(
+            cfg.portfolio,
+            initial_capital=1000,
+            lot_size=100,
+            max_single_position_pct=1,
+            max_positions=1,
+            max_gross_exposure=1,
+            cash_buffer_pct=0,
+        ),
         transaction_cost=replace(cfg.transaction_cost, enable=False),
-        trade_constraints=replace(cfg.trade_constraints, enable_no_trade_day=True, enable_limit=True,
-                                  enable_volume_limit=False),
+        trade_constraints=replace(
+            cfg.trade_constraints, enable_no_trade_day=True, enable_limit=True, enable_volume_limit=False
+        ),
     )
     policy = ExecutionPolicy(buy_timing="next_open", sell_timing="next_open", shift_t1_sell=True, allow_intraday=False)
     spec = SimpleNamespace(top_n=1, sort_spec=(("score", False),), portfolio_num_j=1, portfolio_num_i=1)
     selection = build_selection(
-        panel, ColumnStore(panel), buy_raw=np.array([True, False, False, False, False]),
-        sell_raw=np.array([False, False, True, False, False]), spec=spec, cfg=cfg,
-        execution_policy=policy, start_eval=dates[0], end_eval=dates[-1],
+        panel,
+        ColumnStore(panel),
+        buy_raw=np.array([True, False, False, False, False]),
+        sell_raw=np.array([False, False, True, False, False]),
+        spec=spec,
+        cfg=cfg,
+        execution_policy=policy,
+        start_eval=dates[0],
+        end_eval=dates[-1],
     )
     quotes = panel.quote_store()
     if engine == "broker":
-        result = run_broker_portfolio(selection, quotes, dates, cfg=cfg, spec=spec,
-                                      execution_policy=policy, risk_cfg=SimpleNamespace(enabled=False))
+        result = run_broker_portfolio(
+            selection,
+            quotes,
+            dates,
+            cfg=cfg,
+            spec=spec,
+            execution_policy=policy,
+            risk_cfg=SimpleNamespace(enabled=False),
+        )
         fills = result.fills_df
     else:
         cfg = replace(cfg, portfolio=replace(cfg.portfolio, engine="slot_broker"))
-        allocation = build_trade_segments(selection=selection, quote_store=quotes, trade_days=dates,
-                                          execution_policy=policy, cfg=cfg, spec=spec)
+        allocation = build_trade_segments(
+            selection=selection, quote_store=quotes, trade_days=dates, execution_policy=policy, cfg=cfg, spec=spec
+        )
         assert allocation.trading_dfs["df_1_1"].loc[2, "stock_name"] == "*ST Later"
         result = merge_net_value_result_from_trading_dfs(
-            allocation.trading_dfs, accounting_mode="cash", collect_ledger_artifacts=True,
-            trade_days=dates, execution_policy=policy, cfg=cfg, spec=spec,
-            risk_cfg=SimpleNamespace(enabled=False), quote_store=quotes,
+            allocation.trading_dfs,
+            accounting_mode="cash",
+            collect_ledger_artifacts=True,
+            trade_days=dates,
+            execution_policy=policy,
+            cfg=cfg,
+            spec=spec,
+            risk_cfg=SimpleNamespace(enabled=False),
+            quote_store=quotes,
         )
         fills = result.portfolio_fills_df
     assert fills.side.tolist() == ["buy", "sell"]
@@ -204,14 +281,20 @@ def test_cross_sections_and_native_date_kernel_share_pit_mask(parallel):
     with ThreadPoolExecutor(max_workers=2) as pool:
         options = dict(parallel_executor=pool if parallel else None, parallel_workers=2 if parallel else 1)
         apply_market_features(
-            panel, store, spec=SimpleNamespace(
+            panel,
+            store,
+            spec=SimpleNamespace(
                 use_market_features=True,
-                market_rank_specs=[dict(feature_col="score", rank_col="rank", pct_col="pct", count_col="count", ascending=False)],
+                market_rank_specs=[
+                    dict(feature_col="score", rank_col="rank", pct_col="pct", count_col="count", ascending=False)
+                ],
                 market_aggregate_specs=[dict(source_col="score", output_col="mean", agg="mean")],
-            ), **options,
+            ),
+            **options,
         )
-        apply_cross_section_transforms(panel, store, [dict(source_col="score", output_col="xs_rank",
-                                                          method="rank", ascending=False)], **options)
+        apply_cross_section_transforms(
+            panel, store, [dict(source_col="score", output_col="xs_rank", method="rank", ascending=False)], **options
+        )
     assert np.isnan(store.column("rank")[0])
     np.testing.assert_array_equal(store.column("count")[1:], [2, 1, 2])
     np.testing.assert_array_equal(store.column("mean"), [1, 50.5, 1, 50.5])

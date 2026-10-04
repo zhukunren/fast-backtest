@@ -1,4 +1,5 @@
 """Shared state and fixed-command execution for Web maintenance tasks."""
+
 from __future__ import annotations
 
 import os
@@ -13,9 +14,10 @@ from web.log_service import log_event
 from web.task_coordinator import TaskLease, TaskOwnershipError
 from web.task_states import MAINTENANCE_PROGRESS
 
-
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 OUTPUT_TAIL_BYTES = 12_000
+
+
 class MaintenanceRequestError(ValueError):
     def __init__(self, message: str, *, status_code: int = 400) -> None:
         super().__init__(message)
@@ -102,12 +104,7 @@ def is_maintenance_running() -> bool:
     return MAINTENANCE_PROGRESS.is_running()
 
 
-def finish_task(
-    kind: str,
-    *,
-    failed_count: int,
-    task_lease: TaskLease | None = None,
-) -> bool:
+def finish_task(kind: str, *, failed_count: int, task_lease: TaskLease | None = None) -> bool:
     target = task_lease or MAINTENANCE_PROGRESS
     try:
         progress = target.finish(deep=True)
@@ -120,10 +117,8 @@ def finish_task(
             error=str(exc),
         )
         return False
-    incomplete = (
-        int(progress.get("total", 0) or 0) > 0
-        and int(progress.get("completed", 0) or 0)
-        != int(progress.get("total", 0) or 0)
+    incomplete = int(progress.get("total", 0) or 0) > 0 and int(progress.get("completed", 0) or 0) != int(
+        progress.get("total", 0) or 0
     )
     effective_failed_count = int(failed_count) + int(bool(progress.get("failed")) or incomplete)
     log_event(

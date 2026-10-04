@@ -1,18 +1,16 @@
 """Factor-owned binding of the shared configuration read contract."""
+
 from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from core.factor_config import (
-    FACTOR_CONFIG_SCHEMA_VERSION,
-    FactorConfigData,
-    FactorConfigError,
-    load_factor_config as _load_factor_config,
-    plain_config_value as _as_plain,
-)
+from core.factor_config import FACTOR_CONFIG_SCHEMA_VERSION, FactorConfigData, FactorConfigError
+from core.factor_config import load_factor_config as _load_factor_config
+from core.factor_config import plain_config_value as _as_plain
 from core.research_identity import sha256_file
+
 from .contracts import FactorDefinition, FactorEvaluationSpec
 
 
@@ -42,7 +40,6 @@ class FactorConfig(FactorConfigData):
         )
 
 
-
 def load_factor_config(path: str | Path, *, expected_name: str | None = None) -> FactorConfig:
     return _load_factor_config(path, expected_name=expected_name, config_type=FactorConfig)
 
@@ -50,10 +47,7 @@ def load_factor_config(path: str | Path, *, expected_name: str | None = None) ->
 def factor_config_identity(path: str | Path, *, expected_name: str | None = None) -> dict[str, str]:
     resolved = Path(path).resolve()
     config = load_factor_config(resolved, expected_name=expected_name)
-    return {
-        "config_sha256": sha256_file(resolved),
-        "config_canonical_hash": config.config_canonical_hash,
-    }
+    return {"config_sha256": sha256_file(resolved), "config_canonical_hash": config.config_canonical_hash}
 
 
 def resolve_factor_config_path(source_path: str | Path, config_path: str | Path | None = None) -> Path:
@@ -94,7 +88,11 @@ def factor_definition_config_mismatches(definition: FactorDefinition, config: Fa
         ("decision_time", definition.decision_time, config.decision_time),
         ("label_price", definition.label_price, config.label_price),
         ("objective_horizon", definition.objective_horizon, config.objective_horizon),
-        ("qualification_thresholds", _as_plain(definition.qualification_thresholds), _as_plain(config.qualification_thresholds)),
+        (
+            "qualification_thresholds",
+            _as_plain(definition.qualification_thresholds),
+            _as_plain(config.qualification_thresholds),
+        ),
         ("qualification_comparison", definition.qualification_comparison, config.qualification_comparison),
     )
     checks.extend((name, source, expected) for name, source, expected in optional_checks if source is not None)

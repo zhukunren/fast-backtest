@@ -1,20 +1,20 @@
 """Domain-neutral immutable generation publication primitives."""
+
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import shutil
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 from uuid import uuid4
 
 from core.constants import GENERATION_PROTOCOL_VERSION
-
 
 _GENERATION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 _RELEASE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.+-]{0,127}$")
@@ -71,8 +71,7 @@ def _integrity_matches(data: bytes, *, expected_sha256: object, expected_size: o
     normalized = data.replace(b"\r\n", b"\n")
     variants = (data, normalized, normalized.replace(b"\n", b"\r\n"))
     return any(
-        _sha256_bytes(candidate) == expected_sha256 and len(candidate) == expected_size
-        for candidate in variants
+        _sha256_bytes(candidate) == expected_sha256 and len(candidate) == expected_size for candidate in variants
     )
 
 
@@ -91,8 +90,7 @@ def _atomic_json(path: Path, payload: Mapping[str, Any]) -> None:
     temporary = path.with_name(f".{path.name}.{os.getpid()}.{uuid4().hex}.tmp")
     try:
         temporary.write_text(
-            json.dumps(dict(payload), ensure_ascii=True, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
+            json.dumps(dict(payload), ensure_ascii=True, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
         os.replace(temporary, path)
     finally:
@@ -154,14 +152,7 @@ class GenerationStore:
             raise GenerationError("generation path escapes release root") from exc
         return path
 
-    def _record_attempt(
-        self,
-        generation_id: str,
-        *,
-        status: str,
-        activated: bool,
-        error: str = "",
-    ) -> None:
+    def _record_attempt(self, generation_id: str, *, status: str, activated: bool, error: str = "") -> None:
         _atomic_json(
             self.latest_attempt_path,
             {
@@ -174,19 +165,15 @@ class GenerationStore:
             },
         )
 
-    def publish(
-        self,
-        generation_id: str,
-        source_dir: str | Path,
-        *,
-        activate: bool = True,
-    ) -> GenerationSnapshot:
+    def publish(self, generation_id: str, source_dir: str | Path, *, activate: bool = True) -> GenerationSnapshot:
         selected = self._validate_generation_id(generation_id)
         source = Path(source_dir).resolve()
         try:
             if not source.is_dir():
                 raise GenerationError(f"generation source directory does not exist: {source}")
-            source_files = tuple(sorted((path for path in source.iterdir() if path.is_file()), key=lambda path: path.name.casefold()))
+            source_files = tuple(
+                sorted((path for path in source.iterdir() if path.is_file()), key=lambda path: path.name.casefold())
+            )
             unknown = sorted({path.name for path in source_files} - set(self.artifact_specs), key=str.casefold)
             if unknown:
                 raise GenerationError(f"generation source contains unsupported artifacts: {unknown}")
@@ -230,9 +217,9 @@ class GenerationStore:
                     "generation_id": selected,
                     "artifacts": entries,
                 }
-                manifest_bytes = (
-                    json.dumps(manifest, ensure_ascii=True, indent=2, sort_keys=True) + "\n"
-                ).encode("utf-8")
+                manifest_bytes = (json.dumps(manifest, ensure_ascii=True, indent=2, sort_keys=True) + "\n").encode(
+                    "utf-8"
+                )
                 (staging / "manifest.json").write_bytes(manifest_bytes)
                 (staging / "READY.json").write_text(
                     json.dumps(
@@ -325,11 +312,7 @@ class GenerationStore:
             if not artifact.is_file():
                 raise GenerationError(f"generation artifact file is missing: {filename}")
             data = artifact.read_bytes()
-            if not _integrity_matches(
-                data,
-                expected_sha256=entry.get("sha256"),
-                expected_size=entry.get("size_bytes"),
-            ):
+            if not _integrity_matches(data, expected_sha256=entry.get("sha256"), expected_size=entry.get("size_bytes")):
                 raise GenerationError(f"generation artifact integrity mismatch: {filename}")
             payload = _read_json(artifact)
             self._payload_validator(spec, payload)
@@ -371,7 +354,9 @@ class GenerationStore:
     def list_ready(self) -> tuple[str, ...]:
         if not self.generations_root.is_dir():
             return ()
-        names = [path.name for path in self.generations_root.iterdir() if path.is_dir() and not path.name.startswith(".")]
+        names = [
+            path.name for path in self.generations_root.iterdir() if path.is_dir() and not path.name.startswith(".")
+        ]
         ready = []
         for name in sorted(names, key=str.casefold):
             try:
@@ -382,10 +367,4 @@ class GenerationStore:
         return tuple(ready)
 
 
-__all__ = [
-    "ArtifactSpec",
-    "GENERATION_PROTOCOL_VERSION",
-    "GenerationError",
-    "GenerationSnapshot",
-    "GenerationStore",
-]
+__all__ = ["ArtifactSpec", "GENERATION_PROTOCOL_VERSION", "GenerationError", "GenerationSnapshot", "GenerationStore"]

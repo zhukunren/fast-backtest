@@ -1,4 +1,5 @@
 """Identity-keyed feature/signal cache owner for panel batch execution."""
+
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -73,13 +74,7 @@ def _row_space_hash(panel: PricePanel) -> str:
     return stable_hash(
         {
             "stock_codes": list(panel.index.stock_codes),
-            "trade_dates": [
-                str(value)
-                for value in np.datetime_as_string(
-                    panel.index.unique_trade_dates,
-                    unit="D",
-                )
-            ],
+            "trade_dates": [str(value) for value in np.datetime_as_string(panel.index.unique_trade_dates, unit="D")],
             "stock_offsets": np.asarray(panel.index.stock_offsets).tolist(),
             "date_offsets": np.asarray(panel.index.date_offsets).tolist(),
         }
@@ -87,21 +82,12 @@ def _row_space_hash(panel: PricePanel) -> str:
 
 
 def _node_cache_identity_from_snapshot(
-    identity: Mapping[str, object],
-    *,
-    panel: PricePanel,
-    start_date: str,
-    end_date: str,
-    sidecar_hash: str,
+    identity: Mapping[str, object], *, panel: PricePanel, start_date: str, end_date: str, sidecar_hash: str
 ) -> Mapping[str, object] | None:
     from core.research_identity import stable_hash
 
     row_space_hash = _row_space_hash(panel)
-    content_sha256 = str(
-        identity.get("content_sha256")
-        or identity.get("declared_content_sha256")
-        or ""
-    ).strip()
+    content_sha256 = str(identity.get("content_sha256") or identity.get("declared_content_sha256") or "").strip()
     required_identity = {
         "dataset_id": identity.get("dataset_id"),
         "content_sha256": content_sha256,
@@ -117,20 +103,12 @@ def _node_cache_identity_from_snapshot(
     return {
         "snapshot_identity": required_identity,
         "row_space_identity": row_space_hash,
-        "window": {
-            "start_date": str(start_date),
-            "end_date": str(end_date),
-        },
+        "window": {"start_date": str(start_date), "end_date": str(end_date)},
     }
 
 
 def build_node_cache_identity(
-    ctx,
-    *,
-    panel: PricePanel,
-    start_date: str,
-    end_date: str,
-    sidecar_payload=None,
+    ctx, *, panel: PricePanel, start_date: str, end_date: str, sidecar_payload=None
 ) -> Mapping[str, object] | None:
     """Build the identity used by the production node cache.
 
@@ -151,60 +129,35 @@ def build_node_cache_identity(
         identity = panel_data_identity(ctx.cfg, verify_content=False)
     except Exception:
         return None
-    if (
-        identity.get("manifest_consistent") is not True
-        or identity.get("immutable_snapshot") is not True
-    ):
+    if identity.get("manifest_consistent") is not True or identity.get("immutable_snapshot") is not True:
         return None
     sidecar_hash = stable_hash(
         {
             "stock_industry_map": (
-                sorted(
-                    sidecar_payload.items(),
-                    key=lambda item: str(item[0]).casefold(),
-                )
+                sorted(sidecar_payload.items(), key=lambda item: str(item[0]).casefold())
                 if isinstance(sidecar_payload, dict)
                 else None
             ),
-            "universe_resolution": _cache_payload(
-                getattr(ctx, "universe_resolution", None)
-            ),
+            "universe_resolution": _cache_payload(getattr(ctx, "universe_resolution", None)),
         }
     )
     return _node_cache_identity_from_snapshot(
-        identity,
-        panel=panel,
-        start_date=start_date,
-        end_date=end_date,
-        sidecar_hash=sidecar_hash,
+        identity, panel=panel, start_date=start_date, end_date=end_date, sidecar_hash=sidecar_hash
     )
 
 
 def build_execution_cache_context(
-    ctx,
-    *,
-    panel: PricePanel,
-    start_date: str,
-    end_date: str,
-    descriptor,
-    spec,
-    sidecar_payload=None,
+    ctx, *, panel: PricePanel, start_date: str, end_date: str, descriptor, spec, sidecar_payload=None
 ) -> ExecutionCacheContext | None:
     cache = getattr(ctx, "execution_cache", None)
     if cache is None:
         return None
     if not all(
-        callable(getattr(cache, name, None))
-        for name in ("get_features", "put_features", "get_signal", "put_signal")
+        callable(getattr(cache, name, None)) for name in ("get_features", "put_features", "get_signal", "put_signal")
     ):
         return None
 
-    from core.caching.plan_cache import (
-        FeatureCacheKey,
-        PanelSnapshotKey,
-        SignalCacheKey,
-        parameter_digest,
-    )
+    from core.caching.plan_cache import FeatureCacheKey, PanelSnapshotKey, SignalCacheKey, parameter_digest
     from core.panel_identity import panel_data_identity
     from core.research_identity import stable_hash
 
@@ -212,10 +165,7 @@ def build_execution_cache_context(
         identity = panel_data_identity(ctx.cfg, verify_content=False)
     except Exception:
         return None
-    if (
-        identity.get("manifest_consistent") is not True
-        or identity.get("immutable_snapshot") is not True
-    ):
+    if identity.get("manifest_consistent") is not True or identity.get("immutable_snapshot") is not True:
         return None
     plan_hash = str(getattr(getattr(descriptor, "plan", None), "plan_hash", "") or "").strip()
     if not plan_hash:
@@ -224,10 +174,7 @@ def build_execution_cache_context(
     schema_hash = stable_hash(
         [
             (str(name), str(np.asarray(values).dtype))
-            for name, values in sorted(
-                panel.columns.items(),
-                key=lambda item: str(item[0]).casefold(),
-            )
+            for name, values in sorted(panel.columns.items(), key=lambda item: str(item[0]).casefold())
         ]
     )
     snapshot = PanelSnapshotKey(
@@ -238,16 +185,11 @@ def build_execution_cache_context(
         sidecar_hash=stable_hash(
             {
                 "stock_industry_map": (
-                    sorted(
-                        sidecar_payload.items(),
-                        key=lambda item: str(item[0]).casefold(),
-                    )
+                    sorted(sidecar_payload.items(), key=lambda item: str(item[0]).casefold())
                     if isinstance(sidecar_payload, dict)
                     else None
                 ),
-                "universe_resolution": _cache_payload(
-                    getattr(ctx, "universe_resolution", None)
-                ),
+                "universe_resolution": _cache_payload(getattr(ctx, "universe_resolution", None)),
             }
         ),
         schema_hash=schema_hash,
@@ -264,9 +206,7 @@ def build_execution_cache_context(
             {
                 "spec": spec_payload,
                 "advanced": advanced_payload,
-                "strategy_data_inputs": _cache_payload(
-                    getattr(ctx, "strategy_data_inputs", None)
-                ),
+                "strategy_data_inputs": _cache_payload(getattr(ctx, "strategy_data_inputs", None)),
             }
         ),
     )
@@ -278,31 +218,19 @@ def build_execution_cache_context(
             {
                 "spec": spec_payload,
                 "advanced": advanced_payload,
-                "execution_policy": _cache_payload(
-                    getattr(ctx, "execution_policy", None)
-                ),
+                "execution_policy": _cache_payload(getattr(ctx, "execution_policy", None)),
             }
         ),
     )
     row_space_hash = stable_hash(
         {
             "stock_codes": list(panel.index.stock_codes),
-            "trade_dates": [
-                str(value)
-                for value in np.datetime_as_string(
-                    panel.index.unique_trade_dates,
-                    unit="D",
-                )
-            ],
+            "trade_dates": [str(value) for value in np.datetime_as_string(panel.index.unique_trade_dates, unit="D")],
             "stock_offsets": np.asarray(panel.index.stock_offsets).tolist(),
             "date_offsets": np.asarray(panel.index.date_offsets).tolist(),
         }
     )
-    content_sha256 = str(
-        identity.get("content_sha256")
-        or identity.get("declared_content_sha256")
-        or ""
-    ).strip()
+    content_sha256 = str(identity.get("content_sha256") or identity.get("declared_content_sha256") or "").strip()
     node_cache_identity: Mapping[str, object] | None = None
     required_node_identity = {
         "dataset_id": identity.get("dataset_id"),
@@ -318,38 +246,22 @@ def build_execution_cache_context(
         node_cache_identity = {
             "snapshot_identity": required_node_identity,
             "row_space_identity": row_space_hash,
-            "window": {
-                "start_date": str(start_date),
-                "end_date": str(end_date),
-            },
+            "window": {"start_date": str(start_date), "end_date": str(end_date)},
         }
     return ExecutionCacheContext(
-        cache=cache,
-        feature_key=feature_key,
-        signal_key=signal_key,
-        node_cache_identity=node_cache_identity,
+        cache=cache, feature_key=feature_key, signal_key=signal_key, node_cache_identity=node_cache_identity
     )
 
 
-def _restore_feature_store(
-    panel: PricePanel,
-    columns,
-    *,
-    owner: str,
-) -> ColumnStore:
+def _restore_feature_store(panel: PricePanel, columns, *, owner: str) -> ColumnStore:
     store = ColumnStore(panel)
     for name, values in columns.items():
         store.register(name, values, owner=owner)
     return store
 
 
-def _restore_signal_store(
-    panel: PricePanel,
-    cached,
-) -> tuple[ColumnStore, np.ndarray, np.ndarray]:
-    names = tuple(getattr(cached, "feature_names", ())) + tuple(
-        getattr(cached, "signal_names", ())
-    )
+def _restore_signal_store(panel: PricePanel, cached) -> tuple[ColumnStore, np.ndarray, np.ndarray]:
+    names = tuple(getattr(cached, "feature_names", ())) + tuple(getattr(cached, "signal_names", ()))
     columns = getattr(cached, "columns", None)
     if columns is None or tuple(columns) != names:
         raise DataValidationError("signal cache columns do not match its declared stage order")
@@ -407,11 +319,7 @@ def restore_cached_batch(
         execution_cache=cache,
         node_cache_identity=context.node_cache_identity,
     ).execute_signal_stage(panel, feature_store)
-    column_store, buy_raw, sell_raw = (
-        signal_result.column_store,
-        signal_result.buy_raw,
-        signal_result.sell_raw,
-    )
+    column_store, buy_raw, sell_raw = (signal_result.column_store, signal_result.buy_raw, signal_result.sell_raw)
     cache.put_signal(
         context.signal_key,
         feature_names=feature_names,
@@ -446,9 +354,7 @@ def publish_execution_cache(
         return
     cache = context.cache
     cache.put_features(
-        context.feature_key,
-        {name: column_store.columns[name] for name in feature_names},
-        row_count=panel.row_count,
+        context.feature_key, {name: column_store.columns[name] for name in feature_names}, row_count=panel.row_count
     )
     cache.put_signal(
         context.signal_key,

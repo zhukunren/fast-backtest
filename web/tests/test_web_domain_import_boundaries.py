@@ -1,10 +1,9 @@
 from __future__ import annotations
 
 import ast
-from pathlib import Path
 import subprocess
 import sys
-
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -36,12 +35,16 @@ def test_shared_web_primitives_do_not_import_factor_or_strategy_domains() -> Non
 
 def test_factor_web_import_does_not_load_factor_execution() -> None:
     completed = subprocess.run(
-        [sys.executable, "-c", """
+        [
+            sys.executable,
+            "-c",
+            """
 import sys
 import web.domains.factors
 for name in sys.modules:
     assert name.split('.')[0] not in {'factor_runtime', 'factor_library', 'quant_runtime'}, name
-"""],
+""",
+        ],
         cwd=ROOT,
         capture_output=True,
         text=True,

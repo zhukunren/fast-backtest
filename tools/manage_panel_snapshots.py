@@ -1,4 +1,5 @@
 """Freeze, inspect, and atomically activate immutable panel snapshots."""
+
 from __future__ import annotations
 
 import argparse
@@ -6,7 +7,6 @@ import json
 import sys
 from pathlib import Path
 from typing import Sequence
-
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -69,18 +69,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             panel_path = Path(args.panel)
             manifest_path = Path(args.manifest) if args.manifest else _default_manifest(panel_path)
             snapshot = publish_panel_snapshot(
-                panel_path,
-                manifest_path,
-                Path(args.snapshot_root),
-                activate=not bool(args.no_activate),
+                panel_path, manifest_path, Path(args.snapshot_root), activate=not bool(args.no_activate)
             )
         elif args.command == "activate":
             snapshot = activate_panel_snapshot(Path(args.snapshot_root), args.dataset_id)
         else:
             snapshot = resolve_panel_snapshot(
-                Path(args.snapshot_root),
-                args.dataset_id or None,
-                verify_content=bool(args.verify_content),
+                Path(args.snapshot_root), args.dataset_id or None, verify_content=bool(args.verify_content)
             )
         print(json.dumps(_snapshot_payload(snapshot), ensure_ascii=True, sort_keys=True))
         return 0

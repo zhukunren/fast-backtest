@@ -1,9 +1,11 @@
 """CLI benchmark evidence must distinguish requested and observed workers."""
+
 from __future__ import annotations
 
 
 def test_benchmark_cli_observes_effective_workers_and_failure(monkeypatch) -> None:
     from types import SimpleNamespace
+
     from tools import benchmark_parallel as benchmark
 
     calls = []
@@ -18,6 +20,7 @@ def test_benchmark_cli_observes_effective_workers_and_failure(monkeypatch) -> No
     assert sample["phase"] == "fresh_process"
     assert calls[0][1]["env"]["STRATEGY_MODULE"] == "strategy_library.validated.example"
     assert calls[0][1]["timeout"] == 600
-    monkeypatch.setattr(benchmark.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(returncode=4, stdout="", stderr="failed"))
+    monkeypatch.setattr(
+        benchmark.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(returncode=4, stdout="", stderr="failed")
+    )
     assert "wall_sec" not in benchmark.measure_cli_sample(1, strategy_module=benchmark.DEFAULT_STRATEGY, timeout=300)
-

@@ -44,14 +44,10 @@ def get_execution_policy(cfg) -> ExecutionPolicy:
         raise ConfigurationError("get_execution_policy 需要显式传入 cfg。")
 
     buy_timing = _normalize_timing(
-        cfg.run.exec_buy_timing,
-        field="exec_buy_timing",
-        allowed={"next_open", "signal_close"},
+        cfg.run.exec_buy_timing, field="exec_buy_timing", allowed={"next_open", "signal_close"}
     )
     sell_timing = _normalize_timing(
-        cfg.run.exec_sell_timing,
-        field="exec_sell_timing",
-        allowed={"signal_close", "next_open"},
+        cfg.run.exec_sell_timing, field="exec_sell_timing", allowed={"signal_close", "next_open"}
     )
     shift_t1_sell = bool(cfg.run.exec_shift_t1)
     allow_intraday = bool(cfg.run.exec_allow_intraday)
@@ -60,8 +56,5 @@ def get_execution_policy(cfg) -> ExecutionPolicy:
         raise ConfigurationError("exec_allow_intraday=1 仅在 sell_timing=signal_close 时生效")
 
     return ExecutionPolicy(
-        buy_timing=buy_timing,
-        sell_timing=sell_timing,
-        shift_t1_sell=shift_t1_sell,
-        allow_intraday=allow_intraday,
+        buy_timing=buy_timing, sell_timing=sell_timing, shift_t1_sell=shift_t1_sell, allow_intraday=allow_intraday
     )

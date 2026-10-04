@@ -34,38 +34,35 @@ def test_neutralization_returns_residuals_and_rank_diagnostics() -> None:
 
 
 def test_percentile_rank_uses_finite_breadth_for_each_date() -> None:
-    values = np.array([1., 1., 3., np.nan, 5., 8.])
+    values = np.array([1.0, 1.0, 3.0, np.nan, 5.0, 8.0])
     result = rank_average(values, (np.arange(4), np.arange(4, 6)), pct=True)
-    np.testing.assert_allclose(result, [.5, .5, 1., np.nan, .5, 1.], equal_nan=True)
+    np.testing.assert_allclose(result, [0.5, 0.5, 1.0, np.nan, 0.5, 1.0], equal_nan=True)
 
 
 def test_grouped_weighted_neutralization_excludes_missing_groups_and_bad_weights() -> None:
-    values = np.array([1., 3., 2., 8., 99., 100.])
-    weights = np.array([1., 3., 2., 1., 1., 0.])
-    groups = np.array([1., 1., 2., 2., np.nan, 1.])
-    result = neutralize(
-        values, np.empty((6, 0)), (np.arange(6),),
-        min_samples=2, weights=weights, groups=groups,
-    )
-    np.testing.assert_allclose(result.residual, [-1.5, .5, -2., 4., np.nan, np.nan], equal_nan=True)
+    values = np.array([1.0, 3.0, 2.0, 8.0, 99.0, 100.0])
+    weights = np.array([1.0, 3.0, 2.0, 1.0, 1.0, 0.0])
+    groups = np.array([1.0, 1.0, 2.0, 2.0, np.nan, 1.0])
+    result = neutralize(values, np.empty((6, 0)), (np.arange(6),), min_samples=2, weights=weights, groups=groups)
+    np.testing.assert_allclose(result.residual, [-1.5, 0.5, -2.0, 4.0, np.nan, np.nan], equal_nan=True)
     assert result.diagnostics[0]["samples"] == 4
 
 
 def test_neutralization_rejects_non_vector_groups() -> None:
     with pytest.raises(ContractError, match="groups must be row-aligned"):
-        neutralize(np.arange(4.), np.empty((4, 0)), (np.arange(4),), groups=np.zeros((4, 1)))
+        neutralize(np.arange(4.0), np.empty((4, 0)), (np.arange(4),), groups=np.zeros((4, 1)))
 
 
 def test_neutralization_reports_ols_exposure_diagnostics() -> None:
     rows = (np.arange(6, dtype=np.int64),)
-    exposure = np.arange(1., 7.)[:, None]
-    values = 3.0 + 1.75 * exposure[:, 0] + np.array([-.8, .4, .2, -.3, .7, -.2])
+    exposure = np.arange(1.0, 7.0)[:, None]
+    values = 3.0 + 1.75 * exposure[:, 0] + np.array([-0.8, 0.4, 0.2, -0.3, 0.7, -0.2])
     result = neutralize(values, exposure, rows, min_samples=3, exposure_names=("size",))
 
     design = np.column_stack((np.ones(len(values)), exposure))
     beta = np.linalg.lstsq(design, values, rcond=None)[0]
     expected_residual = values - design @ beta
-    expected_r_squared = 1.0 - np.sum(expected_residual ** 2) / np.sum((values - values.mean()) ** 2)
+    expected_r_squared = 1.0 - np.sum(expected_residual**2) / np.sum((values - values.mean()) ** 2)
     diagnostic = result.diagnostics[0]
 
     np.testing.assert_allclose(result.residual, expected_residual)
@@ -94,7 +91,7 @@ def test_neutralization_reports_ols_exposure_diagnostics() -> None:
     assert diagnostic["mean_intercept"] == pytest.approx(beta[0])
     assert diagnostic["mean_coefficients"] == {"size": pytest.approx(beta[1])}
     assert diagnostic["exposure_correlations"]["size"]["pre"] == pytest.approx(
-        float(np.corrcoef(values, exposure[:, 0])[0, 1]),
+        float(np.corrcoef(values, exposure[:, 0])[0, 1])
     )
     assert diagnostic["exposure_correlations"]["size"]["post"] == pytest.approx(0.0, abs=1e-12)
     json.dumps(diagnostic, allow_nan=False)
@@ -102,23 +99,16 @@ def test_neutralization_reports_ols_exposure_diagnostics() -> None:
 
 def test_neutralization_reports_weighted_fit_quality_and_correlations() -> None:
     rows = (np.arange(5, dtype=np.int64),)
-    exposure = np.arange(5., dtype=float)[:, None]
+    exposure = np.arange(5.0, dtype=float)[:, None]
     values = np.array([1.0, 1.5, 4.0, 4.7, 7.0])
     weights = np.array([1.0, 9.0, 2.0, 4.0, 3.0])
-    result = neutralize(
-        values,
-        exposure,
-        rows,
-        min_samples=3,
-        weights=weights,
-        exposure_names=("beta",),
-    )
+    result = neutralize(values, exposure, rows, min_samples=3, weights=weights, exposure_names=("beta",))
 
     design = np.column_stack((np.ones(len(values)), exposure))
     beta = np.linalg.lstsq(design * np.sqrt(weights)[:, None], values * np.sqrt(weights), rcond=None)[0]
     expected_residual = values - design @ beta
     weighted_mean = np.average(values, weights=weights)
-    expected_r_squared = 1.0 - np.sum(weights * expected_residual ** 2) / np.sum(weights * (values - weighted_mean) ** 2)
+    expected_r_squared = 1.0 - np.sum(weights * expected_residual**2) / np.sum(weights * (values - weighted_mean) ** 2)
     diagnostic = result.diagnostics[0]
 
     np.testing.assert_allclose(result.residual, expected_residual)
@@ -134,22 +124,16 @@ def test_neutralization_reports_weighted_fit_quality_and_correlations() -> None:
 
 def test_grouped_weighted_neutralization_aggregates_within_group_diagnostics() -> None:
     rows = (np.arange(8, dtype=np.int64),)
-    exposure = np.tile(np.arange(1., 5.), 2)[:, None]
-    values = np.concatenate((
-        5.0 + 2.0 * exposure[:4, 0] + np.array([-.5, .1, .2, -.4]),
-        -4.0 + 4.0 * exposure[4:, 0] + np.array([.3, -.2, .4, -.5]),
-    ))
-    weights = np.array([1., 2., 1., 3., 2., 1., 4., 1.])
-    groups = np.array(["energy"] * 4 + ["technology"] * 4)
-    result = neutralize(
-        values,
-        exposure,
-        rows,
-        min_samples=3,
-        weights=weights,
-        groups=groups,
-        exposure_names=("size",),
+    exposure = np.tile(np.arange(1.0, 5.0), 2)[:, None]
+    values = np.concatenate(
+        (
+            5.0 + 2.0 * exposure[:4, 0] + np.array([-0.5, 0.1, 0.2, -0.4]),
+            -4.0 + 4.0 * exposure[4:, 0] + np.array([0.3, -0.2, 0.4, -0.5]),
+        )
     )
+    weights = np.array([1.0, 2.0, 1.0, 3.0, 2.0, 1.0, 4.0, 1.0])
+    groups = np.array(["energy"] * 4 + ["technology"] * 4)
+    result = neutralize(values, exposure, rows, min_samples=3, weights=weights, groups=groups, exposure_names=("size",))
 
     design = np.column_stack((np.ones(len(values)), exposure))
     expected_residual = np.empty(len(values))
@@ -161,15 +145,13 @@ def test_grouped_weighted_neutralization_aggregates_within_group_diagnostics() -
         group_weights = weights[indexes]
         group_values = values[indexes]
         beta = np.linalg.lstsq(
-            group_design * np.sqrt(group_weights)[:, None],
-            group_values * np.sqrt(group_weights),
-            rcond=None,
+            group_design * np.sqrt(group_weights)[:, None], group_values * np.sqrt(group_weights), rcond=None
         )[0]
         group_residual = group_values - group_design @ beta
         expected_residual[indexes] = group_residual
         betas.append(beta)
         group_mean = np.average(group_values, weights=group_weights)
-        sse += float(np.sum(group_weights * group_residual ** 2))
+        sse += float(np.sum(group_weights * group_residual**2))
         sst += float(np.sum(group_weights * (group_values - group_mean) ** 2))
     average_beta = np.average(np.asarray(betas), axis=0, weights=np.array([weights[:4].sum(), weights[4:].sum()]))
     diagnostic = result.diagnostics[0]
@@ -195,15 +177,9 @@ def test_grouped_weighted_neutralization_aggregates_within_group_diagnostics() -
 
 def test_neutralization_diagnostics_remain_json_safe_for_incomplete_and_rank_deficient_data() -> None:
     rows = (np.arange(5, dtype=np.int64),)
-    values = np.array([1., 2., 3., 4., 5.])
-    rank_deficient = np.array([[1.], [1.], [1.], [np.nan], [np.nan]])
-    result = neutralize(
-        values,
-        rank_deficient,
-        rows,
-        min_samples=3,
-        exposure_names=("constant",),
-    )
+    values = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
+    rank_deficient = np.array([[1.0], [1.0], [1.0], [np.nan], [np.nan]])
+    result = neutralize(values, rank_deficient, rows, min_samples=3, exposure_names=("constant",))
     diagnostic = result.diagnostics[0]
 
     assert np.isnan(result.residual).all()
@@ -226,15 +202,10 @@ def test_neutralization_diagnostics_remain_json_safe_for_incomplete_and_rank_def
     json.dumps(diagnostic, allow_nan=False)
 
     zero_result = neutralize(
-        values,
-        rank_deficient,
-        rows,
-        min_samples=3,
-        rank_deficiency="zero",
-        exposure_names=("constant",),
+        values, rank_deficient, rows, min_samples=3, rank_deficiency="zero", exposure_names=("constant",)
     )
     zero_diagnostic = zero_result.diagnostics[0]
-    np.testing.assert_allclose(zero_result.residual, [0., 0., 0., np.nan, np.nan], equal_nan=True)
+    np.testing.assert_allclose(zero_result.residual, [0.0, 0.0, 0.0, np.nan, np.nan], equal_nan=True)
     assert zero_diagnostic["status"] == "zero_rank_deficiency"
     assert zero_diagnostic["fitted_samples"] == 0
     assert zero_diagnostic["residual_samples"] == 3
@@ -249,11 +220,7 @@ def test_neutralization_diagnostics_remain_json_safe_for_incomplete_and_rank_def
     json.dumps(zero_diagnostic, allow_nan=False)
 
     incomplete = neutralize(
-        values,
-        np.array([[1.], [2.], [np.nan], [np.nan], [np.nan]]),
-        rows,
-        min_samples=3,
-        exposure_names=("size",),
+        values, np.array([[1.0], [2.0], [np.nan], [np.nan], [np.nan]]), rows, min_samples=3, exposure_names=("size",)
     )
     incomplete_diagnostic = incomplete.diagnostics[0]
     assert incomplete_diagnostic["candidate_samples"] == 2
@@ -267,12 +234,7 @@ def test_neutralization_diagnostics_remain_json_safe_for_incomplete_and_rank_def
     json.dumps(incomplete_diagnostic, allow_nan=False)
 
     allowed = neutralize(
-        values,
-        rank_deficient,
-        rows,
-        min_samples=3,
-        rank_deficiency="allow",
-        exposure_names=("constant",),
+        values, rank_deficient, rows, min_samples=3, rank_deficiency="allow", exposure_names=("constant",)
     )
     allowed_diagnostic = allowed.diagnostics[0]
     assert np.isfinite(allowed.residual[:3]).all()
@@ -291,7 +253,7 @@ def test_neutralization_diagnostics_remain_json_safe_for_incomplete_and_rank_def
 
 
 def test_neutralization_validates_exposure_names() -> None:
-    values = np.arange(4., dtype=float)
+    values = np.arange(4.0, dtype=float)
     exposures = np.column_stack((values, values + 1.0))
     with pytest.raises(ContractError, match="one name per exposure column"):
         neutralize(values, exposures, (np.arange(4),), exposure_names=("size",))

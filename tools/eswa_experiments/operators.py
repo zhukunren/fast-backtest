@@ -1,4 +1,5 @@
 """Search operators with explicit, comparable candidate semantics."""
+
 from __future__ import annotations
 
 import json
@@ -90,7 +91,9 @@ class IterativeOperator(SearchOperator):
 class EvolutionaryOperator(SearchOperator):
     """Small deterministic mutation-only evolutionary baseline."""
 
-    def __init__(self, rng: random.Random, grammar: Mapping[str, Any] = DEFAULT_GRAMMAR, *, population_size: int = 4) -> None:
+    def __init__(
+        self, rng: random.Random, grammar: Mapping[str, Any] = DEFAULT_GRAMMAR, *, population_size: int = 4
+    ) -> None:
         super().__init__(rng, grammar)
         if population_size < 2:
             raise OperatorError("population_size must be at least 2")
@@ -104,16 +107,18 @@ class EvolutionaryOperator(SearchOperator):
             self.previous = candidate
             return CandidateProposal(spec=candidate, modification_type="NONE", parent_strategy="ROOT")
         ranked = sorted(
-            self.population,
-            key=lambda item: float((feedback or {}).get(item.sha256, float("-inf"))),
-            reverse=True,
+            self.population, key=lambda item: float((feedback or {}).get(item.sha256, float("-inf"))), reverse=True
         )
         parent = ranked[0]
-        candidate = mutate_strategy(parent, self.rng, self.grammar, feedback=feedback if isinstance(feedback, Mapping) else None)
+        candidate = mutate_strategy(
+            parent, self.rng, self.grammar, feedback=feedback if isinstance(feedback, Mapping) else None
+        )
         self.population.append(candidate)
         self.population = self.population[-self.population_size :]
         self.previous = candidate
-        return CandidateProposal(spec=candidate, modification_type=modification_type(parent, candidate), parent_strategy=parent.sha256)
+        return CandidateProposal(
+            spec=candidate, modification_type=modification_type(parent, candidate), parent_strategy=parent.sha256
+        )
 
 
 class ExternalJsonOperator(SearchOperator):
@@ -174,7 +179,9 @@ class ExternalJsonOperator(SearchOperator):
             raise OperatorError("external operator response must be an object")
         candidate = StrategyDslSpec.from_mapping(payload.get("strategy"))
         validate_candidate(candidate, self.grammar)
-        declared_modification = str(payload.get("modification_type") or modification_type(self.previous, candidate)).upper()
+        declared_modification = str(
+            payload.get("modification_type") or modification_type(self.previous, candidate)
+        ).upper()
         if declared_modification not in MODIFICATION_TYPES:
             raise OperatorError(f"unsupported modification_type: {declared_modification}")
         token_cost = payload.get("token_cost")

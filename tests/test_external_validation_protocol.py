@@ -7,9 +7,12 @@ from pathlib import Path
 import pytest
 
 from core.exceptions import ValidationError
-from core.external_validation import EXPECTED_ENGINE_IDS, external_validation_json_schema, validate_external_validation_report
+from core.external_validation import (
+    EXPECTED_ENGINE_IDS,
+    external_validation_json_schema,
+    validate_external_validation_report,
+)
 from tools import validate_external_validation_report as validator_cli
-
 
 pytestmark = [pytest.mark.unit, pytest.mark.external_evidence]
 
@@ -89,9 +92,7 @@ def test_synthetic_external_validation_dry_run_is_deferred_and_deterministic() -
         (lambda payload: payload["market_snapshot"].update(provider=""), "provider"),
         (lambda payload: payload["market_snapshot"].update(sha256="bad"), "sha256"),
         (
-            lambda payload: payload["market_snapshot"].update(
-                date_start="2025-02-01", date_end="2025-01-01"
-            ),
+            lambda payload: payload["market_snapshot"].update(date_start="2025-02-01", date_end="2025-01-01"),
             "date_start",
         ),
         (lambda payload: payload.update(candidate_commit="working-tree"), "candidate_commit"),
@@ -135,8 +136,7 @@ def test_engine_and_resource_matrices_require_each_builtin_engine_once() -> None
 
 
 def test_external_validation_schema_and_cli_accept_synthetic_dry_run(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     schema = external_validation_json_schema()
     assert schema["title"] == "ExternalValidationReport"

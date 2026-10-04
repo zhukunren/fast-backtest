@@ -60,11 +60,7 @@ describe('daily holdings normalization', () => {
       },
     }
 
-    expect(buildEffectiveDailyHoldings(payload, '')?.dates).toEqual([
-      '2025-01-01',
-      '2025-01-02',
-      '2025-01-03',
-    ])
+    expect(buildEffectiveDailyHoldings(payload, '')?.dates).toEqual(['2025-01-01', '2025-01-02', '2025-01-03'])
   })
 
   it('rejects invalid payloads and normalizes malformed collection fields', () => {
@@ -150,7 +146,7 @@ describe('holdings aggregation', () => {
       position_ratio: 0.16,
       unrealized_pnl: 4,
     })
-    expect(rows.every(row => !('__agg_position_ratio' in row))).toBe(true)
+    expect(rows.every((row) => !('__agg_position_ratio' in row))).toBe(true)
   })
 
   it('consolidates slots and retains deterministic per-stock details', () => {
@@ -212,7 +208,7 @@ describe('holdings aggregation', () => {
       { slot: 'Ignored', code: '', name: 'no code' },
     ] as unknown as DailyHoldingRow[]
 
-    const byCode = new Map(buildHoldingsRowsByStock(fallbackRows).map(row => [row.code, row]))
+    const byCode = new Map(buildHoldingsRowsByStock(fallbackRows).map((row) => [row.code, row]))
 
     expect(byCode.get('COST')).toMatchObject({
       slots_text: '-',
@@ -247,7 +243,7 @@ describe('holdings aggregation', () => {
       { slot: 'Weighted', code: 'W1', holding_value: 10, effective_position_ratio: 0.2 },
     ]
 
-    const byCode = new Map(buildHoldingsRowsByStock(ratioRows).map(row => [row.code, row]))
+    const byCode = new Map(buildHoldingsRowsByStock(ratioRows).map((row) => [row.code, row]))
 
     expect(byCode.get('I1')?.position_ratio).toBe(0.3)
     expect(byCode.get('I2')?.position_ratio).toBeNull()
@@ -260,7 +256,7 @@ describe('holdings aggregation', () => {
   })
 
   it('summarizes long slot lists deterministically', () => {
-    const repeated = ['D', 'B', 'A', 'C'].map(slot => ({ slot, code: 'MULTI' }))
+    const repeated = ['D', 'B', 'A', 'C'].map((slot) => ({ slot, code: 'MULTI' }))
 
     expect(buildHoldingsRowsByStock(repeated)[0]?.slots_text).toBe('A、B、C 等4项')
   })
@@ -324,9 +320,7 @@ describe('holdings history', () => {
   const payload: DailyHoldingsPayload = {
     dates: ['2025-01-02', '2025-01-03'],
     holdings_by_date: {
-      '2025-01-02': [
-        { slot: 'B', code: '000003', name: 'Gamma', dir: 'sell' },
-      ],
+      '2025-01-02': [{ slot: 'B', code: '000003', name: 'Gamma', dir: 'sell' }],
       '2025-01-03': [
         { slot: 'B', code: '000002', name: 'Beta', dir: '持有' },
         { slot: 'A', code: '000001', name: 'Alpha', dir: '买入' },
@@ -338,7 +332,7 @@ describe('holdings history', () => {
   it('flattens newest-first history with stable slot and code ordering', () => {
     const history = flattenDailyHoldings(payload)
 
-    expect(history.map(row => `${row.trade_date}:${row.slot}:${row.code}`)).toEqual([
+    expect(history.map((row) => `${row.trade_date}:${row.slot}:${row.code}`)).toEqual([
       '2025-01-03:A:000001',
       '2025-01-03:B:000002',
       '2025-01-02:B:000003',
@@ -352,26 +346,34 @@ describe('holdings history', () => {
   it('matches normalized direction, slot, and localized search filters', () => {
     const [buyRow] = flattenDailyHoldings(payload)
 
-    expect(historyRowMatchesFilters(buyRow, {
-      searchValue: '买入',
-      slotFilter: 'A',
-      directionFilter: 'buy',
-    })).toBe(true)
-    expect(historyRowMatchesFilters(buyRow, {
-      searchValue: 'alpha',
-      slotFilter: 'B',
-      directionFilter: 'all',
-    })).toBe(false)
-    expect(historyRowMatchesFilters(buyRow, {
-      searchValue: '',
-      slotFilter: 'all',
-      directionFilter: 'sell',
-    })).toBe(false)
-    expect(historyRowMatchesFilters(buyRow, {
-      searchValue: '',
-      slotFilter: 'all',
-      directionFilter: 'all',
-    })).toBe(true)
+    expect(
+      historyRowMatchesFilters(buyRow, {
+        searchValue: '买入',
+        slotFilter: 'A',
+        directionFilter: 'buy',
+      }),
+    ).toBe(true)
+    expect(
+      historyRowMatchesFilters(buyRow, {
+        searchValue: 'alpha',
+        slotFilter: 'B',
+        directionFilter: 'all',
+      }),
+    ).toBe(false)
+    expect(
+      historyRowMatchesFilters(buyRow, {
+        searchValue: '',
+        slotFilter: 'all',
+        directionFilter: 'sell',
+      }),
+    ).toBe(false)
+    expect(
+      historyRowMatchesFilters(buyRow, {
+        searchValue: '',
+        slotFilter: 'all',
+        directionFilter: 'all',
+      }),
+    ).toBe(true)
   })
 
   it('normalizes valid and stale slot filters', () => {

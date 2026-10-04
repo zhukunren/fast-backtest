@@ -4,14 +4,15 @@
 - 基础解析工具: config.parsing
 - 各 section 组装: config.sections
 """
+
 from __future__ import annotations
 
 import configparser
 import os
+from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
-from collections.abc import Iterator
 from typing import Callable, Optional, TypeVar
 
 from core.exceptions import ConfigurationError
@@ -34,11 +35,7 @@ from .sections import (
     build_tushare,
 )
 
-
-_SESSION_CONFIG: ContextVar[AppConfig | None] = ContextVar(
-    "session_config",
-    default=None,
-)
+_SESSION_CONFIG: ContextVar[AppConfig | None] = ContextVar("session_config", default=None)
 _SectionT = TypeVar("_SectionT")
 
 
@@ -57,10 +54,7 @@ def _iter_config_candidate_paths(config_dir: Path, repo_root: Path) -> tuple[Pat
 
 
 def _build_parser(config_dir: Path, repo_root: Path) -> configparser.ConfigParser:
-    parser = configparser.ConfigParser(
-        interpolation=None,
-        inline_comment_prefixes=("#", ";"),
-    )
+    parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
     parser.read([str(path) for path in _iter_config_candidate_paths(config_dir, repo_root)], encoding="utf-8")
     if parser.has_option("run", "precheck_tradable_topn") or "PRECHECK_TRADABLE_TOPN" in os.environ:
         raise ConfigurationError(
@@ -89,12 +83,7 @@ def _config_env_fingerprint() -> str:
     return str(compute_env_fingerprint(_iter_dynamic_config_env_keys(parser)))
 
 
-def _build_section(
-    name: str,
-    fn: Callable[..., _SectionT],
-    *args: object,
-    **kwargs: object,
-) -> _SectionT:
+def _build_section(name: str, fn: Callable[..., _SectionT], *args: object, **kwargs: object) -> _SectionT:
     try:
         return fn(*args, **kwargs)
     except Exception as exc:
@@ -102,9 +91,7 @@ def _build_section(
 
 
 def _iter_section_specs(
-    *,
-    repo_root: Path,
-    backtest: BacktestConfig,
+    *, repo_root: Path, backtest: BacktestConfig
 ) -> tuple[tuple[str, Callable[..., object], dict[str, object]], ...]:
     return (
         ("paths", build_paths, {"repo_root": repo_root}),
@@ -186,11 +173,7 @@ def clear_config_cache(*, cache: ConfigCache | None = None) -> None:
     cache_state.clear()
 
 
-def replace_config_cache(
-    config: Optional[AppConfig],
-    *,
-    cache: ConfigCache | None = None,
-) -> Optional[AppConfig]:
+def replace_config_cache(config: Optional[AppConfig], *, cache: ConfigCache | None = None) -> Optional[AppConfig]:
     """替换配置缓存并返回之前的值（用于测试）"""
     cache_state = cache if cache is not None else get_global_config_cache()
     return cache_state.replace(config, fingerprint_loader=_config_env_fingerprint)
@@ -210,4 +193,5 @@ def config_cache_scope(config: AppConfig, *, cache: ConfigCache | None = None) -
 def create_config_cache() -> ConfigCache:
     """创建独立的配置缓存实例（用于测试隔离）"""
     from .config_cache import create_config_cache as _create
+
     return _create()

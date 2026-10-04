@@ -2,8 +2,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from tools.multi_strategy_backtest import SummaryCsvWriter, StrategyResult
-
+from tools.multi_strategy_backtest import StrategyResult, SummaryCsvWriter
 
 EXPECTED_SUMMARY_COLUMNS = [
     "module",

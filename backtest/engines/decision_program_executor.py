@@ -1,8 +1,10 @@
 """DecisionProgram execution helper for panel-native strategy batches."""
+
 from __future__ import annotations
+
+import time
 from concurrent.futures import Executor
 from dataclasses import dataclass
-import time
 from typing import Any, Mapping
 
 import numpy as np
@@ -45,7 +47,9 @@ def _date_row_ranges(panel: PricePanel, workers: int) -> list[np.ndarray]:
     return rows
 
 
-def _invoke_signal_kernel(panel: PricePanel, store: ColumnStore, kernel: object, rows: np.ndarray) -> tuple[np.ndarray, np.ndarray, dict[str, np.ndarray]]:
+def _invoke_signal_kernel(
+    panel: PricePanel, store: ColumnStore, kernel: object, rows: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, dict[str, np.ndarray]]:
     panel_view = PanelView(panel, store, rows)
     execute = getattr(kernel, "execute", None)
     result = execute(panel_view) if callable(execute) else kernel(panel_view)  # type: ignore[operator]
@@ -68,9 +72,7 @@ def _invoke_signal_kernel(panel: PricePanel, store: ColumnStore, kernel: object,
     normalized_columns = {str(name): np.asarray(values) for name, values in columns.items()}
     for name, values in normalized_columns.items():
         if values.ndim != 1 or len(values) != len(rows):
-            raise DataValidationError(
-                f"signal kernel output {name!r} is not aligned with its row block"
-            )
+            raise DataValidationError(f"signal kernel output {name!r} is not aligned with its row block")
     return buy_raw, sell_raw, normalized_columns
 
 
@@ -130,7 +132,10 @@ class DecisionProgramExecutor:
 
     def _has_explicit_stock_kernel(self) -> bool:
         plan = getattr(self.descriptor, "plan", None)
-        return bool(getattr(plan, "feature_kernel", None) is not None and callable(getattr(plan.feature_kernel, "execute", None)))
+        return bool(
+            getattr(plan, "feature_kernel", None) is not None
+            and callable(getattr(plan.feature_kernel, "execute", None))
+        )
 
     def _compute_stock_kernel_features(self, panel: PricePanel) -> ColumnStore:
         """Run an explicitly stock-local kernel once per complete stock history."""
@@ -140,9 +145,7 @@ class DecisionProgramExecutor:
         row_cursor = 0
         kernel = getattr(plan, "feature_kernel", None)
         if kernel is None or not callable(getattr(kernel, "execute", None)):
-            raise DataValidationError(
-                "typed stock feature execution requires a callable FEATURE_KERNEL"
-            )
+            raise DataValidationError("typed stock feature execution requires a callable FEATURE_KERNEL")
 
         for stock_id in range(len(panel.index.stock_codes)):
             stock_panel = panel.stock_range(stock_id, stock_id + 1)
@@ -153,11 +156,7 @@ class DecisionProgramExecutor:
             if expected_names is None:
                 expected_names = names
                 merged_arrays = {
-                    name: np.empty(
-                        panel.row_count,
-                        dtype=np.asarray(stock_store.column(name)).dtype,
-                    )
-                    for name in names
+                    name: np.empty(panel.row_count, dtype=np.asarray(stock_store.column(name)).dtype) for name in names
                 }
             elif names != expected_names:
                 raise DataValidationError(
@@ -173,8 +172,7 @@ class DecisionProgramExecutor:
                 target = merged_arrays[name]
                 if values.dtype != target.dtype:
                     raise DataValidationError(
-                        f"stock feature kernel changed dtype for {name!r}: "
-                        f"expected={target.dtype} got={values.dtype}"
+                        f"stock feature kernel changed dtype for {name!r}: expected={target.dtype} got={values.dtype}"
                     )
                 target[row_cursor:row_stop] = values
             row_cursor = row_stop
@@ -196,9 +194,7 @@ class DecisionProgramExecutor:
         if shared is None:
             return None
         if str(getattr(shared, "execution_mode", "")).strip().casefold() != "panel":
-            raise DataValidationError(
-                "panel execution requires a shared strategy plan with execution_mode='panel'"
-            )
+            raise DataValidationError("panel execution requires a shared strategy plan with execution_mode='panel'")
         feature_plan = getattr(shared, "feature_plan", None)
         return feature_plan
 
@@ -210,13 +206,7 @@ class DecisionProgramExecutor:
     def _row_space_adapter(panel: PricePanel):
         RowSpace = getattr(__import__("quant_runtime.row_space", fromlist=("RowSpace",)), "RowSpace")
 
-        trade_dates = tuple(
-            str(value)
-            for value in np.datetime_as_string(
-                panel.index.unique_trade_dates,
-                unit="D",
-            )
-        )
+        trade_dates = tuple(str(value) for value in np.datetime_as_string(panel.index.unique_trade_dates, unit="D"))
         eligible = panel.universe_eligible
         if eligible is None:
             eligible = np.ones(panel.row_count, dtype=bool)
@@ -247,58 +237,41 @@ class DecisionProgramExecutor:
             for ref in node.inputs:
                 if isinstance(ref, BaseRef):
                     refs.setdefault(ref.name, ref)
-        missing = sorted(
-            name for name in refs if name not in panel.columns
-        )
+        missing = sorted(name for name in refs if name not in panel.columns)
         if missing:
-            raise DataValidationError(
-                f"shared feature plan inputs are missing from PricePanel: {missing}"
-            )
-        base_store = BaseColumnStore.borrowed(
-            row_space,
-            ((ref, panel.columns[ref.name]) for ref in refs.values()),
-        )
+            raise DataValidationError(f"shared feature plan inputs are missing from PricePanel: {missing}")
+        base_store = BaseColumnStore.borrowed(row_space, ((ref, panel.columns[ref.name]) for ref in refs.values()))
         output_boundaries = getattr(self.descriptor.plan, "output_boundaries", None)
         boundary_names = tuple(
-            str(name).strip()
-            for name in getattr(output_boundaries, "feature", ())
-            if str(name).strip()
+            str(name).strip() for name in getattr(output_boundaries, "feature", ()) if str(name).strip()
         )
         if not boundary_names:
-            boundary_names = tuple(
-                node.output.name for node in feature_plan.nodes if node.export
-            )
-        refs_by_name = {
-            node.output.name: node.output for node in feature_plan.nodes
-        }
+            boundary_names = tuple(node.output.name for node in feature_plan.nodes if node.export)
+        refs_by_name = {node.output.name: node.output for node in feature_plan.nodes}
         refs_by_name.update({alias.name: alias for alias in getattr(feature_plan, "aliases", {})})
-        unknown = sorted(
-            set(boundary_names).difference(refs_by_name),
-            key=str.casefold,
-        )
+        unknown = sorted(set(boundary_names).difference(refs_by_name), key=str.casefold)
         if unknown:
-            raise DataValidationError(
-                "shared feature output boundary contains unknown columns: "
-                f"{unknown}"
-            )
+            raise DataValidationError(f"shared feature output boundary contains unknown columns: {unknown}")
         feature_store = feature_plan.execute(
             base_store,
             parameters=getattr(self.descriptor, "parameters", None),
             node_cache=self.execution_cache,
             node_cache_identity=self.node_cache_identity,
             requested_outputs=boundary_names,
+            parallel_executor=self.parallel_executor,
+            parallel_workers=self.parallel_workers,
         )
         output = ColumnStore(panel)
         for name in boundary_names:
             node_ref = refs_by_name[name]
-            output.register(
-                name,
-                feature_store.get(node_ref),
-                owner="shared_feature_plan",
-            )
+            output.register(name, feature_store.get(node_ref), owner="shared_feature_plan")
         self._feature_execution_path = "shared"
         self._feature_node_count = len(feature_plan.nodes)
         self.timings["batch_shared_feature_node_count"] = float(len(feature_plan.nodes))
+        if self.profile_timing:
+            for name, value in feature_store.execution_diagnostics.items():
+                if name.startswith("parallel_"):
+                    self.timings[f"batch_shared_{name}"] = float(value)
         return output
 
     def compute_features(self, panel: PricePanel) -> ColumnStore:
@@ -322,20 +295,12 @@ class DecisionProgramExecutor:
             # call that explicitly omitted a feature graph.  Descriptor-loaded
             # production plans are required to carry a compiled shared plan.
             store = ColumnStore(panel)
-            feature_batch = self.descriptor.plan.execute_features(
-                PanelView(panel, store)
-            )
+            feature_batch = self.descriptor.plan.execute_features(PanelView(panel, store))
             store.register_features(feature_batch)
             self._feature_execution_path = "author_hook_compatibility"
         else:
-            raise DataValidationError(
-                "panel execution requires a compiled shared feature plan or typed FEATURE_KERNEL"
-            )
-        self._record_stage(
-            enabled=self.profile_timing,
-            name="batch_panel_build_features",
-            started=started,
-        )
+            raise DataValidationError("panel execution requires a compiled shared feature plan or typed FEATURE_KERNEL")
+        self._record_stage(enabled=self.profile_timing, name="batch_panel_build_features", started=started)
         return store
 
     def apply_market_stages(self, panel: PricePanel, store: ColumnStore) -> None:
@@ -355,11 +320,7 @@ class DecisionProgramExecutor:
                 parallel_executor=self._signal_executor,
                 parallel_workers=self._signal_workers,
             )
-            self._record_stage(
-                enabled=self.profile_timing,
-                name="batch_panel_prepare_market_features",
-                started=started,
-            )
+            self._record_stage(enabled=self.profile_timing, name="batch_panel_prepare_market_features", started=started)
 
         advanced = getattr(self.descriptor, "advanced", None)
         cross_section_transforms = getattr(advanced, "cross_section_transforms", ())
@@ -373,22 +334,15 @@ class DecisionProgramExecutor:
                 parallel_workers=self._signal_workers,
             )
             self._record_stage(
-                enabled=self.profile_timing,
-                name="batch_panel_cross_section_transforms",
-                started=started,
+                enabled=self.profile_timing, name="batch_panel_cross_section_transforms", started=started
             )
         if (
             self._signal_executor is not None
             and self._signal_workers > 1
-            and (
-                bool(getattr(self.spec, "use_market_features", False))
-                or bool(cross_section_transforms)
-            )
+            and (bool(getattr(self.spec, "use_market_features", False)) or bool(cross_section_transforms))
         ):
             self._record_stage(
-                enabled=self.profile_timing,
-                name="batch_panel_cross_section_wave",
-                started=cross_section_started,
+                enabled=self.profile_timing, name="batch_panel_cross_section_wave", started=cross_section_started
             )
 
     def execute_signal_stage(self, panel: PricePanel, store: ColumnStore) -> DecisionProgramExecutionResult:
@@ -415,13 +369,7 @@ class DecisionProgramExecutor:
             )
             if parallel and len(rows) > 1:
                 futures = [
-                    self._signal_executor.submit(
-                        _invoke_signal_kernel,
-                        panel,
-                        store,
-                        signal_kernel,
-                        block,
-                    )
+                    self._signal_executor.submit(_invoke_signal_kernel, panel, store, signal_kernel, block)
                     for block in rows
                 ]
                 results = [future.result() for future in futures]
@@ -443,15 +391,11 @@ class DecisionProgramExecutor:
                 if expected_names is None:
                     expected_names = names
                 elif names != expected_names:
-                    raise DataValidationError(
-                        "signal kernel returned different columns across row blocks"
-                    )
+                    raise DataValidationError("signal kernel returned different columns across row blocks")
                 for name, values in block_columns.items():
                     dtype = expected_dtypes.setdefault(name, values.dtype)
                     if values.dtype != dtype:
-                        raise DataValidationError(
-                            f"signal kernel output {name!r} changed dtype across row blocks"
-                        )
+                        raise DataValidationError(f"signal kernel output {name!r} changed dtype across row blocks")
                     if name not in signal_columns:
                         signal_columns[name] = np.empty(panel.row_count, dtype=dtype)
                     signal_columns[name][block] = values
@@ -460,20 +404,12 @@ class DecisionProgramExecutor:
             from core.panel_contracts import SignalBatch
 
             buy_raw, sell_raw = store.register_signals(
-                SignalBatch(
-                    buy_raw=buy_raw,
-                    sell_raw=sell_raw,
-                    columns=signal_columns,
-                )
+                SignalBatch(buy_raw=buy_raw, sell_raw=sell_raw, columns=signal_columns)
             )
         else:
             signal_batch = self.descriptor.plan.execute_signals(panel_view)
             buy_raw, sell_raw = store.register_signals(signal_batch)
-        self._record_stage(
-            enabled=self.profile_timing,
-            name="batch_panel_build_signals",
-            started=started,
-        )
+        self._record_stage(enabled=self.profile_timing, name="batch_panel_build_signals", started=started)
         return DecisionProgramExecutionResult(
             column_store=store,
             buy_raw=buy_raw,

@@ -1,4 +1,5 @@
 """Shared fixtures for MySQL daily alias contract tests."""
+
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -19,11 +20,7 @@ def mysql_context(
     end_date: str | None = "20240131",
 ):
     return market_data._MysqlReadContext(
-        db_name=db_name,
-        code_label=code_label,
-        code_value=code_value,
-        start_date=start_date,
-        end_date=end_date,
+        db_name=db_name, code_label=code_label, code_value=code_value, start_date=start_date, end_date=end_date
     )
 
 

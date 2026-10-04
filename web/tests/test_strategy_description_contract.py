@@ -1,37 +1,23 @@
 from __future__ import annotations
 
-import hashlib
 import ast
+import hashlib
 import json
 import os
 from pathlib import Path
 
 import web.library_metadata as metadata
 
-
 ROOT = Path(__file__).resolve().parents[2]
 
 
 def _web_production_python_paths() -> list[Path]:
     web_root = ROOT / "web"
-    excluded_dirs = {
-        "__pycache__",
-        "data",
-        "dist",
-        "node_modules",
-        "strategy_library",
-        "tests",
-        "user_workspaces",
-    }
+    excluded_dirs = {"__pycache__", "data", "dist", "node_modules", "strategy_library", "tests", "user_workspaces"}
     paths: list[Path] = []
     for current, dirnames, filenames in os.walk(web_root):
         dirnames[:] = sorted(
-            (
-                name
-                for name in dirnames
-                if name not in excluded_dirs and not name.startswith(".")
-            ),
-            key=str.casefold,
+            (name for name in dirnames if name not in excluded_dirs and not name.startswith(".")), key=str.casefold
         )
         for filename in sorted(filenames, key=str.casefold):
             if filename.casefold().endswith(".py"):
@@ -100,14 +86,12 @@ def test_all_checked_in_strategy_descriptions_are_v2_and_source_bound() -> None:
         assert payload["schema_version"] == 2
         assert payload["authoring"]["method"] == "llm_source_review"
         profile = payload["profile"]
-        assert all(isinstance(profile[field], str) and profile[field].strip() for field in (
-            "title", "summary", "buy_logic", "sell_logic", "position_text", "style_label"
-        ))
-        config = metadata._parse_strategy_config(path.parent / "config.ini")
-        source = metadata._resolve_library_strategy_file(
-            path.parent,
-            config.get("strategy.module", ""),
+        assert all(
+            isinstance(profile[field], str) and profile[field].strip()
+            for field in ("title", "summary", "buy_logic", "sell_logic", "position_text", "style_label")
         )
+        config = metadata._parse_strategy_config(path.parent / "config.ini")
+        source = metadata._resolve_library_strategy_file(path.parent, config.get("strategy.module", ""))
         assert source is not None, path
         assert hashlib.sha256(source.read_bytes()).hexdigest() == payload["source"]["sha256"]
 
@@ -156,9 +140,7 @@ def test_every_catalog_strategy_has_a_verified_rule_description() -> None:
         (
             directory
             for directory in (ROOT / "web" / "strategy_library").iterdir()
-            if directory.is_dir()
-            and not directory.name.startswith(("_", "."))
-            and (directory / "config.ini").is_file()
+            if directory.is_dir() and not directory.name.startswith(("_", ".")) and (directory / "config.ini").is_file()
         ),
         key=lambda path: path.name.casefold(),
     )
@@ -168,15 +150,10 @@ def test_every_catalog_strategy_has_a_verified_rule_description() -> None:
     invalid: dict[str, list[str]] = {}
     for directory in strategy_dirs:
         config = metadata._parse_strategy_config(directory / "config.ini")
-        source = metadata._resolve_library_strategy_file(
-            directory,
-            config.get("strategy.module", ""),
-        )
+        source = metadata._resolve_library_strategy_file(directory, config.get("strategy.module", ""))
         result = metadata._read_strategy_description_manifest(directory, source)
         if result["status"] != "verified":
-            invalid[directory.name] = [
-                str(item) for item in result.get("diagnostics", [])
-            ]
+            invalid[directory.name] = [str(item) for item in result.get("diagnostics", [])]
             continue
         manifest = result.get("manifest")
         if not isinstance(manifest, dict):
@@ -186,9 +163,7 @@ def test_every_catalog_strategy_has_a_verified_rule_description() -> None:
             invalid[directory.name] = ["buy/sell rule descriptions must be non-empty"]
         explanation = manifest.get("investor_explanation")
         if not isinstance(explanation, dict) or not explanation.get("buy") or not explanation.get("sell"):
-            invalid.setdefault(directory.name, []).append(
-                "investor_explanation.buy/sell must be present"
-            )
+            invalid.setdefault(directory.name, []).append("investor_explanation.buy/sell must be present")
 
     assert not missing, missing
     assert not invalid, invalid
@@ -224,20 +199,13 @@ def test_profile_title_is_manifest_owned_and_admin_label_is_separate(monkeypatch
     monkeypatch.setattr(
         metadata,
         "_read_strategy_description_manifest",
-        lambda directory, source_path: {
-            "status": "verified",
-            "diagnostics": [],
-            "manifest": manifest,
-        },
+        lambda directory, source_path: {"status": "verified", "diagnostics": [], "manifest": manifest},
     )
 
     source = tmp_path / "strategy.py"
     source.write_text("", encoding="utf-8")
     profile = metadata._build_strategy_profile(
-        directory=tmp_path,
-        notes={"display_title": ""},
-        source_path=source,
-        fallback_title="Directory Fallback",
+        directory=tmp_path, notes={"display_title": ""}, source_path=source, fallback_title="Directory Fallback"
     )
     assert profile["title"] == "LLM 语义标题"
     assert profile["display_title"] == ""
@@ -273,13 +241,17 @@ def test_stale_description_is_not_served_as_current(tmp_path: Path) -> None:
         "buy": ["买入"],
         "sell": ["卖出"],
         "investor_explanation": {
-            "buy": {"summary": "买入", "groups": [{"title": "买入", "items": [{"title": "条件", "description": "买入"}]}]},
-            "sell": {"summary": "卖出", "groups": [{"title": "卖出", "items": [{"title": "条件", "description": "卖出"}]}]},
+            "buy": {
+                "summary": "买入",
+                "groups": [{"title": "买入", "items": [{"title": "条件", "description": "买入"}]}],
+            },
+            "sell": {
+                "summary": "卖出",
+                "groups": [{"title": "卖出", "items": [{"title": "条件", "description": "卖出"}]}],
+            },
         },
     }
-    (strategy_dir / "strategy_description.json").write_text(
-        json.dumps(payload, ensure_ascii=False), encoding="utf-8"
-    )
+    (strategy_dir / "strategy_description.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     result = metadata._read_strategy_description_manifest(strategy_dir, source)
     assert result["status"] == "stale"
     assert result["manifest"] is None

@@ -1,0 +1,215 @@
+from __future__ import annotations
+
+import json
+import time
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from web.library_worker_contract import (
+    WorkerJob,
+    WorkerProtocolError,
+    WorkerResult,
+    WorkerSetup,
+    WorkerShutdown,
+    decode_command,
+    encode_message,
+    parse_message,
+)
+from web.library_worker_process import LibraryWorkerProcess
+from web.task_coordinator import SharedProgressState, SQLiteTaskStore
+from web.task_lease import TaskLeaseBinding, TaskOwnershipError
+
+
+@pytest.fixture
+def job(tmp_path: Path) -> WorkerJob:
+    return WorkerJob(
+        task_id="task-a",
+        job_id=1,
+        name="alpha",
+        date_overrides={"start_time": "20250101"},
+        preflight_window={"start_time": "20250101", "end_time": "20250201"},
+        result_path=tmp_path / "result.json",
+    )
+
+
+def test_commands_roundtrip_and_keep_partial_date_overrides(job: WorkerJob, tmp_path: Path) -> None:
+    binding = TaskLeaseBinding(tmp_path / "tasks.sqlite3", "state-a", "current", 60, "task-a", "secret-owner")
+    for command in (WorkerSetup(binding, 512 * 1024**2, 1, tmp_path), job, WorkerShutdown(job.task_id)):
+        assert decode_command(parse_message(encode_message(command))) == command
+    assert "secret-owner" not in repr(binding)
+    assert decode_command(replace(job, date_overrides={"end_time": "20250201"}).to_payload()).date_overrides == {
+        "end_time": "20250201"
+    }
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"schema_version": 2},
+        {"schema_version": True},
+        {"kind": "unknown"},
+        {"extra": 1},
+        {"job_id": True},
+        {"job_id": 0},
+        {"task_id": ""},
+        {"name": "../alpha"},
+        {"result_path": "relative.json"},
+        {"date_overrides": {"start_time": "20250230"}},
+        {"date_overrides": {"start_time": "2025-01-01"}},
+        {"preflight_window": {"start_time": "20250101"}},
+        {"preflight_window": {"start_time": "20250201", "end_time": "20250101"}},
+    ],
+)
+def test_invalid_job_commands_are_rejected(job: WorkerJob, changes: dict) -> None:
+    with pytest.raises(WorkerProtocolError):
+        decode_command({**job.to_payload(), **changes})
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "{",
+        "[]",
+        '{"kind":"job","kind":"shutdown"}',
+        '{"binding":{"task_id":"a","task_id":"b"}}',
+        '{"value":NaN}',
+        '{"value":Infinity}',
+    ],
+)
+def test_invalid_wire_json_is_rejected(raw: str) -> None:
+    with pytest.raises(WorkerProtocolError):
+        parse_message(raw)
+
+
+@pytest.mark.parametrize(
+    "field,value", [("memory_bytes", True), ("memory_bytes", 0), ("kernel_threads", 1.5), ("kernel_threads", -1)]
+)
+def test_setup_rejects_invalid_resource_budgets(tmp_path: Path, field: str, value: object) -> None:
+    setup = WorkerSetup(
+        TaskLeaseBinding(tmp_path / "tasks.db", "state", "current", 60, "task", "owner"), 1024, 1, tmp_path
+    )
+    with pytest.raises(WorkerProtocolError):
+        decode_command({**setup.to_payload(), field: value})
+
+
+@pytest.mark.parametrize("duration", [True, -1, float("nan"), float("inf"), 10**400])
+def test_result_rejects_invalid_duration(job: WorkerJob, duration: object) -> None:
+    payload = WorkerResult(job.task_id, job.job_id, job.name, "completed", 1).to_payload()
+    payload["result"]["duration_sec"] = duration
+    with pytest.raises(WorkerProtocolError):
+        WorkerResult.from_payload(payload)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"status": "unknown"},
+        {"publication_required": True},
+        {"publication_required": "yes"},
+        {"error": {}},
+        {"worker": {"pid": 1}},
+    ],
+)
+def test_result_rejects_invalid_status_and_metadata(job: WorkerJob, changes: dict) -> None:
+    payload = WorkerResult(job.task_id, job.job_id, job.name, "completed", 1).to_payload()
+    payload["result"].update(changes)
+    with pytest.raises(WorkerProtocolError):
+        WorkerResult.from_payload(payload)
+
+
+def test_result_roundtrip_preserves_public_result_and_failure_publication(job: WorkerJob) -> None:
+    result = {
+        "name": job.name,
+        "status": "failed",
+        "duration_sec": 0.5,
+        "error": "stopped",
+        "publication_required": True,
+    }
+    message = WorkerResult.from_run_result(job, result)
+    decoded = WorkerResult.from_payload(parse_message(encode_message(message)))
+    assert decoded == message
+    assert decoded.to_run_result() == {**result, "module": ""}
+
+
+@pytest.mark.parametrize("changes", [{"task_id": "other"}, {"job_id": 2}, {"name": "beta"}])
+def test_parent_rejects_results_from_another_job(job: WorkerJob, changes: dict) -> None:
+    message = replace(WorkerResult(job.task_id, job.job_id, job.name, "completed", 1), **changes)
+    job.result_path.write_text(encode_message(message), encoding="utf-8")
+    worker = object.__new__(LibraryWorkerProcess)
+    worker.job = job
+    worker.result_path = job.result_path
+    worker.started = time.monotonic()
+    with pytest.raises(WorkerProtocolError, match="identity mismatch"):
+        worker.poll(10)
+    assert job.result_path.is_file()
+
+
+def test_parent_rejects_invalid_envelope_before_consuming_result(job: WorkerJob) -> None:
+    payload = WorkerResult(job.task_id, job.job_id, job.name, "completed", 1).to_payload()
+    payload["schema_version"] = 2
+    job.result_path.write_text(json.dumps(payload), encoding="utf-8")
+    worker = object.__new__(LibraryWorkerProcess)
+    worker.job = job
+    worker.result_path = job.result_path
+    worker.started = time.monotonic()
+    with pytest.raises(WorkerProtocolError, match="version"):
+        worker.poll(10)
+    assert job.result_path.is_file()
+
+
+@pytest.mark.parametrize("child_error", ["exited", "denied", "over_budget"])
+def test_memory_monitor_tolerates_exited_descendants_but_fails_closed(
+    job: WorkerJob, monkeypatch: pytest.MonkeyPatch, child_error: str
+) -> None:
+    import psutil
+
+    def memory_info():
+        if child_error == "exited":
+            raise psutil.NoSuchProcess(2)
+        if child_error == "denied":
+            raise psutil.AccessDenied(2)
+        return SimpleNamespace(rss=100)
+
+    resident = SimpleNamespace(
+        memory_info=lambda: SimpleNamespace(rss=10),
+        children=lambda **kwargs: [SimpleNamespace(memory_info=memory_info)],
+    )
+    monkeypatch.setattr(psutil, "Process", lambda pid: resident)
+    worker = object.__new__(LibraryWorkerProcess)
+    worker.started = time.monotonic()
+    worker.result_path = job.result_path
+    worker.process = SimpleNamespace(pid=1, poll=lambda: None)
+    worker.memory_limit = 100
+    if child_error == "exited":
+        assert worker.poll(10) is None
+    else:
+        with pytest.raises(MemoryError if child_error == "over_budget" else RuntimeError):
+            worker.poll(10)
+
+
+def test_public_binding_attaches_same_owner_and_rejects_stale_or_foreign_lease(tmp_path: Path) -> None:
+    store = SQLiteTaskStore(tmp_path / "tasks.db", lease_timeout_sec=60)
+    state = SharedProgressState(store=store, state_key="backtest", current_key="current")
+    other_state = SharedProgressState(store=store, state_key="maintenance", current_key="current")
+    lease = state.start_task(total=1)
+    assert lease is not None
+    try:
+        binding = lease.worker_binding()
+        assert state.task_store is store
+        attached = SharedProgressState.attach_worker(binding)
+        attached.set_current("alpha")
+        assert state.snapshot()["current"] == "alpha"
+        with pytest.raises(TaskOwnershipError):
+            other_state.export_worker_binding(lease)
+        with pytest.raises(TaskOwnershipError):
+            SharedProgressState.attach_worker(replace(binding, owner_token="foreign"))
+    finally:
+        lease.stop_heartbeat()
+        lease.cancel()
+    with pytest.raises(TaskOwnershipError):
+        SharedProgressState.attach_worker(binding)
+    with pytest.raises(TaskOwnershipError):
+        lease.worker_binding()

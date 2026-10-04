@@ -13,7 +13,6 @@ from backtest.engines import ENGINE_REGISTRY
 from backtest.force_close import resolve_force_close_mode
 from core.config_validator import validate_config as _validate_config
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -29,9 +28,7 @@ def _assert_contains(items, keyword: str) -> None:
 def _make_cfg():
     return SimpleNamespace(
         backtest=SimpleNamespace(
-            start_time="2024-01-10",
-            end_time="2024-01-01",
-            universe_prefixes=("300", "301", "688"),
+            start_time="2024-01-10", end_time="2024-01-01", universe_prefixes=("300", "301", "688")
         ),
         tushare=SimpleNamespace(token=""),
         run=SimpleNamespace(
@@ -47,11 +44,7 @@ def _make_cfg():
         ),
         mysql=SimpleNamespace(driver="py mysql"),
         transaction_cost=SimpleNamespace(
-            commission_rate=-0.1,
-            stamp_duty_rate=0.0,
-            slippage_bps=0.0,
-            min_commission=-1.0,
-            enable=False,
+            commission_rate=-0.1, stamp_duty_rate=0.0, slippage_bps=0.0, min_commission=-1.0, enable=False
         ),
         portfolio=SimpleNamespace(
             engine="bad",
@@ -68,16 +61,9 @@ def _make_cfg():
             max_single_position_pct=0.0,
         ),
         performance=SimpleNamespace(
-            outer_workers=1,
-            kernel_threads=1,
-            parallel_partition_threshold=100_000,
-            parallel_partition_max=32,
+            outer_workers=1, kernel_threads=1, parallel_partition_threshold=100_000, parallel_partition_max=32
         ),
-        trade_constraints=SimpleNamespace(
-            limit_up_pct=-0.1,
-            limit_down_pct=-0.1,
-            max_participation_rate=2.0,
-        ),
+        trade_constraints=SimpleNamespace(limit_up_pct=-0.1, limit_down_pct=-0.1, max_participation_rate=2.0),
     )
 
 
@@ -136,9 +122,7 @@ def test_validate_config_rejects_invalid_parallel_partition_limits() -> None:
 
 
 @pytest.mark.parametrize("check_trade_calendar", [False, True])
-def test_validate_config_allows_missing_tushare_token_at_runtime(
-    check_trade_calendar: bool,
-) -> None:
+def test_validate_config_allows_missing_tushare_token_at_runtime(check_trade_calendar: bool) -> None:
     cfg = _make_cfg()
     cfg.run.check_trade_calendar = check_trade_calendar
 
@@ -185,16 +169,9 @@ def test_validate_config_warns_when_group_diversify_switch_is_off_but_suboptions
 
 
 @pytest.mark.parametrize(
-    ("max_per_group_per_day", "message"),
-    [
-        (1, "diversify_group_by=none"),
-        (0, "max_per_group_per_day=0"),
-    ],
+    ("max_per_group_per_day", "message"), [(1, "diversify_group_by=none"), (0, "max_per_group_per_day=0")]
 )
-def test_validate_config_warns_when_enabled_group_cap_is_disabled(
-    max_per_group_per_day: int,
-    message: str,
-) -> None:
+def test_validate_config_warns_when_enabled_group_cap_is_disabled(max_per_group_per_day: int, message: str) -> None:
     cfg = _make_cfg()
     cfg.portfolio.enable_group_diversify = True
     cfg.portfolio.diversify_group_by = "none"
@@ -286,9 +263,7 @@ def test_validate_config_rejects_fixed_rebalance_without_weights():
 
 
 @pytest.mark.parametrize("field_name", ["buy_price_col", "sell_price_col"])
-def test_validate_config_rejects_noncausal_fixed_rebalance_execution_columns(
-    field_name: str,
-) -> None:
+def test_validate_config_rejects_noncausal_fixed_rebalance_execution_columns(field_name: str) -> None:
     cfg = _make_cfg()
     cfg.portfolio.engine = "fixed_rebalance"
     cfg.fixed_rebalance = SimpleNamespace(
@@ -342,15 +317,18 @@ def test_validate_config_accepts_dynamic_target_weight_without_fixed_weights(run
     assert not any("fixed_rebalance." in str(item) for item in errors)
 
 
-@pytest.mark.parametrize(("name", "value", "expected"), [
-    ("run_mode", "single", "curve/assess"),
-    ("signal_available_at", "before_close", "after_close"),
-    ("exec_buy_timing", "signal_close", "next_open"),
-    ("exec_sell_timing", "signal_close", "next_open"),
-    ("exec_allow_intraday", True, "0"),
-    ("exec_shift_t1", False, "1"),
-    ("exec_allow_after_hours_fixed_price_sell", True, "0"),
-])
+@pytest.mark.parametrize(
+    ("name", "value", "expected"),
+    [
+        ("run_mode", "single", "curve/assess"),
+        ("signal_available_at", "before_close", "after_close"),
+        ("exec_buy_timing", "signal_close", "next_open"),
+        ("exec_sell_timing", "signal_close", "next_open"),
+        ("exec_allow_intraday", True, "0"),
+        ("exec_shift_t1", False, "1"),
+        ("exec_allow_after_hours_fixed_price_sell", True, "0"),
+    ],
+)
 def test_dynamic_target_weight_rejects_unsupported_execution_protocol(name, value, expected):
     cfg = _make_cfg()
     cfg.portfolio.engine = "target_weight"

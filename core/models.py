@@ -28,8 +28,8 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from core.exceptions import DataValidationError
 
-
 # ============= 交易相关模型 =============
+
 
 class SignalRecord(BaseModel):
     """单个交易信号记录
@@ -39,9 +39,7 @@ class SignalRecord(BaseModel):
 
     trade_date: datetime = Field(..., description="交易日期")
     stock_code: str = Field(..., description="股票代码（如000001.SZ）")
-    direction: Literal["", "buy", "sell"] = Field(
-        default="", description="交易方向：buy/sell/空字符"
-    )
+    direction: Literal["", "buy", "sell"] = Field(default="", description="交易方向：buy/sell/空字符")
 
     @field_validator("stock_code")
     @classmethod
@@ -63,13 +61,7 @@ class SignalRecord(BaseModel):
     model_config = {
         "title": "交易信号",
         "json_schema_extra": {
-            "examples": [
-                {
-                    "trade_date": "2025-01-29T00:00:00",
-                    "stock_code": "000001.SZ",
-                    "direction": "buy",
-                }
-            ]
+            "examples": [{"trade_date": "2025-01-29T00:00:00", "stock_code": "000001.SZ", "direction": "buy"}]
         },
     }
 
@@ -102,13 +94,9 @@ class PriceRecord(BaseModel):
         if self.high < self.low:
             raise DataValidationError(f"high({self.high}) 必须 >= low({self.low})")
         if self.close < self.low:
-            raise DataValidationError(
-                f"close({self.close}) 必须 >= low({self.low})"
-            )
+            raise DataValidationError(f"close({self.close}) 必须 >= low({self.low})")
         if self.close > self.high:
-            raise DataValidationError(
-                f"close({self.close}) 必须 <= high({self.high})"
-            )
+            raise DataValidationError(f"close({self.close}) 必须 <= high({self.high})")
         return self
 
     model_config = {
@@ -136,15 +124,9 @@ class TradeRecord(BaseModel):
 
     entry_date: datetime = Field(..., description="买入日期")
     entry_price: float = Field(..., gt=0, description="买入价格")
-    exit_date: Optional[datetime] = Field(
-        default=None, description="卖出日期（未结束为 None）"
-    )
-    exit_price: Optional[float] = Field(
-        default=None, gt=0, description="卖出价格（未结束为 None）"
-    )
-    return_pct: float = Field(
-        default=0.0, description="收益率（小数形式，如 0.05 表示 5%）"
-    )
+    exit_date: Optional[datetime] = Field(default=None, description="卖出日期（未结束为 None）")
+    exit_price: Optional[float] = Field(default=None, gt=0, description="卖出价格（未结束为 None）")
+    return_pct: float = Field(default=0.0, description="收益率（小数形式，如 0.05 表示 5%）")
     hold_days: int = Field(default=0, ge=0, description="持仓天数")
     entry_reason: str = Field(default="", description="买入原因")
     exit_reason: str = Field(default="", description="卖出原因")
@@ -155,9 +137,7 @@ class TradeRecord(BaseModel):
         """卖出日期必须 >= 买入日期"""
         if v and "entry_date" in info.data:
             if v < info.data["entry_date"]:
-                raise DataValidationError(
-                    f"exit_date({v}) 必须 >= entry_date({info.data['entry_date']})"
-                )
+                raise DataValidationError(f"exit_date({v}) 必须 >= entry_date({info.data['entry_date']})")
         return v
 
     @field_validator("return_pct")
@@ -165,13 +145,9 @@ class TradeRecord(BaseModel):
     def validate_return_pct(cls, v: float) -> float:
         """收益率通常在 [-0.5, 3.0] 范围（允许极端情况）"""
         if v < -0.99:
-            raise DataValidationError(
-                f"return_pct({v}) 不能低于 -99%（意味着完全亏损）"
-            )
+            raise DataValidationError(f"return_pct({v}) 不能低于 -99%（意味着完全亏损）")
         if v > 10:
-            raise DataValidationError(
-                f"return_pct({v}) 超过 1000%（可能数据错误）"
-            )
+            raise DataValidationError(f"return_pct({v}) 超过 1000%（可能数据错误）")
         return v
 
     model_config = {
@@ -238,6 +214,7 @@ class StrategySignalOutput(BaseModel):
 
 # ============= 回测结果模型 =============
 
+
 class BacktestMetrics(BaseModel):
     """回测性能指标
 
@@ -246,23 +223,13 @@ class BacktestMetrics(BaseModel):
 
     cumulative_return: float = Field(..., description="累计收益率（小数形式）")
     max_drawdown: float = Field(..., description="最大回撤（小数形式，负数）")
-    annualized_return: Optional[float] = Field(
-        default=None, description="年化收益率"
-    )
-    annualized_volatility: Optional[float] = Field(
-        default=None, description="年化波动率"
-    )
+    annualized_return: Optional[float] = Field(default=None, description="年化收益率")
+    annualized_volatility: Optional[float] = Field(default=None, description="年化波动率")
     sharpe_ratio: Optional[float] = Field(default=None, description="夏普比率")
-    sortino_ratio: Optional[float] = Field(
-        default=None, description="索提诺比率"
-    )
+    sortino_ratio: Optional[float] = Field(default=None, description="索提诺比率")
     calmar_ratio: Optional[float] = Field(default=None, description="卡玛比率")
-    win_rate: Optional[float] = Field(
-        default=None, description="胜率 [0-1]"
-    )
-    profit_loss_ratio: Optional[float] = Field(
-        default=None, description="盈亏比"
-    )
+    win_rate: Optional[float] = Field(default=None, description="胜率 [0-1]")
+    profit_loss_ratio: Optional[float] = Field(default=None, description="盈亏比")
     trade_count: int = Field(default=0, ge=0, description="交易次数")
     final_net_value: float = Field(default=1.0, description="最终净值")
 
@@ -293,21 +260,16 @@ class BacktestMetrics(BaseModel):
 
 # ============= 配置相关模型 =============
 
+
 class RiskControlConfig(BaseModel):
     """风控配置
 
     定义回测过程中的风险控制阈值
     """
 
-    warn_drawdown: float = Field(
-        default=0.1, ge=0, le=1, description="预警最大回撤"
-    )
-    danger_drawdown: float = Field(
-        default=0.2, ge=0, le=1, description="危险最大回撤"
-    )
-    lock_drawdown: float = Field(
-        default=0.3, ge=0, le=1, description="锁定最大回撤"
-    )
+    warn_drawdown: float = Field(default=0.1, ge=0, le=1, description="预警最大回撤")
+    danger_drawdown: float = Field(default=0.2, ge=0, le=1, description="危险最大回撤")
+    lock_drawdown: float = Field(default=0.3, ge=0, le=1, description="锁定最大回撤")
 
     @field_validator("danger_drawdown")
     @classmethod
@@ -315,9 +277,7 @@ class RiskControlConfig(BaseModel):
         """危险回撤必须 > 预警回撤"""
         if "warn_drawdown" in info.data:
             if v <= info.data["warn_drawdown"]:
-                raise DataValidationError(
-                    f"danger_drawdown({v}) 必须 > warn_drawdown({info.data['warn_drawdown']})"
-                )
+                raise DataValidationError(f"danger_drawdown({v}) 必须 > warn_drawdown({info.data['warn_drawdown']})")
         return v
 
     @field_validator("lock_drawdown")
@@ -326,30 +286,13 @@ class RiskControlConfig(BaseModel):
         """锁定回撤必须 > 危险回撤"""
         if "danger_drawdown" in info.data:
             if v <= info.data["danger_drawdown"]:
-                raise DataValidationError(
-                    f"lock_drawdown({v}) 必须 > danger_drawdown({info.data['danger_drawdown']})"
-                )
+                raise DataValidationError(f"lock_drawdown({v}) 必须 > danger_drawdown({info.data['danger_drawdown']})")
         return v
 
     model_config = {
         "title": "风控配置",
-        "json_schema_extra": {
-            "examples": [
-                {
-                    "warn_drawdown": 0.1,
-                    "danger_drawdown": 0.2,
-                    "lock_drawdown": 0.3,
-                }
-            ]
-        },
+        "json_schema_extra": {"examples": [{"warn_drawdown": 0.1, "danger_drawdown": 0.2, "lock_drawdown": 0.3}]},
     }
 
 
-__all__ = [
-    "SignalRecord",
-    "PriceRecord",
-    "TradeRecord",
-    "StrategySignalOutput",
-    "BacktestMetrics",
-    "RiskControlConfig",
-]
+__all__ = ["SignalRecord", "PriceRecord", "TradeRecord", "StrategySignalOutput", "BacktestMetrics", "RiskControlConfig"]

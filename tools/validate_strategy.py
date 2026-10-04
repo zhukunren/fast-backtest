@@ -5,6 +5,7 @@
 用法:
 - 使用默认协议验证当前配置策略：`python tools/validate_strategy.py`
 - 指定模块和输出目录：`python tools/validate_strategy.py --module strategy_library.generated.demo --output-root output/tools/strategy_validation/demo`"""
+
 from __future__ import annotations
 
 import argparse
@@ -37,24 +38,17 @@ def main() -> int:
         ),
     )
     parser.add_argument(
-        "--module",
-        default=cfg.strategy.module,
-        help="策略模块 import path；默认取配置中的 `[strategy].module`。",
+        "--module", default=cfg.strategy.module, help="策略模块 import path；默认取配置中的 `[strategy].module`。"
     )
     parser.add_argument("--campaign-id", default="", help="Pre-registered Codex research campaign id.")
     parser.add_argument("--candidate-id", default="", help="Candidate id bound to immutable source content.")
     parser.add_argument(
         "--campaign-db",
         default="",
-        help=(
-            "Optional campaign SQLite path below output/codex_campaigns; "
-            "overrides research_governance.campaign_db."
-        ),
+        help=("Optional campaign SQLite path below output/codex_campaigns; overrides research_governance.campaign_db."),
     )
     parser.add_argument(
-        "--promotion",
-        action="store_true",
-        help="Require promotion-grade authoring and research-contract checks.",
+        "--promotion", action="store_true", help="Require promotion-grade authoring and research-contract checks."
     )
     parser.add_argument(
         "--protocol",

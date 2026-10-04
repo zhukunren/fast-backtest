@@ -14,12 +14,12 @@
 - num_std: 标准差倍数（默认2.0）
 - direction: -1 表示买入下轨附近（均值回归）
 """
+
 from __future__ import annotations
 
 from factor_runtime import FactorDefinition, FactorEvaluationSpec
 from quant_runtime.features import FeatureGraph
 from quant_runtime.stores import BaseRef
-
 
 FACTOR_PERIODS = 20
 
@@ -147,11 +147,7 @@ def build_factor():
     definition = FactorDefinition(
         name="bollinger_template",
         primary=factor_value,
-        evaluation=FactorEvaluationSpec(
-            horizons=(1, 5, 10),
-            quantiles=5,
-            minimum_breadth=5,
-        ),
+        evaluation=FactorEvaluationSpec(horizons=(1, 5, 10), quantiles=5, minimum_breadth=5),
         family="technical",
         title="Bollinger Bands Mean Reversion",
         hypothesis=(
@@ -170,11 +166,7 @@ def build_factor():
         label_price="close",
         direction=-1,  # Buy at lower band
         qualification_comparison="strict",
-        qualification_thresholds={
-            "min_mean_rank_ic": 0.02,
-            "min_rank_ic_ir": 0.5,
-            "min_coverage": 0.8,
-        },
+        qualification_thresholds={"min_mean_rank_ic": 0.02, "min_rank_ic_ir": 0.5, "min_coverage": 0.8},
         preprocessing=("winsorize",),
     )
 

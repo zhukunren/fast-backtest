@@ -18,15 +18,13 @@ from strategies.advanced import PortfolioConstructionSpec
 from strategies.api import BaseStrategy, FeatureBatch, LoadedStrategyDescriptor
 from strategies.target_weights import ResolvedPortfolioPolicy
 
-
 pytestmark = pytest.mark.unit
 
 
 def _construction(frequency="daily", *, dates=()):
-    return PortfolioConstructionSpec.from_value({
-        "mode": "target_weight", "rebalance_frequency": frequency,
-        "rebalance_dates": dates,
-    })
+    return PortfolioConstructionSpec.from_value(
+        {"mode": "target_weight", "rebalance_frequency": frequency, "rebalance_dates": dates}
+    )
 
 
 def _broker():
@@ -35,7 +33,8 @@ def _broker():
 
 class ContextStrategy(BaseStrategy):
     STRATEGY_META = {
-        "strategy_contract_version": "2.0", "execution_mode": "panel",
+        "strategy_contract_version": "2.0",
+        "execution_mode": "panel",
         "portfolio_construction": {"mode": "target_weight"},
     }
     TARGET_WEIGHT_INPUT_FIELDS = ("close", "score", "new_buy_eligible")
@@ -49,13 +48,22 @@ class ContextStrategy(BaseStrategy):
 
 def _program(frame=None, *, include_mask=True, include_score=True):
     if frame is None:
-        frame = pd.DataFrame([
-            {"stock_code": code, "trade_date": day, "open": price - 1,
-             "high": price + 2, "low": price - 2, "close": price,
-             "volume": 1000.0, "__universe_eligible": code == "000001.SZ"}
-            for code, price in (("000001.SZ", 12.0), ("000002.SZ", 22.0))
-            for day in pd.to_datetime(["2025-01-03", "2025-01-06", "2025-01-07"])
-        ])
+        frame = pd.DataFrame(
+            [
+                {
+                    "stock_code": code,
+                    "trade_date": day,
+                    "open": price - 1,
+                    "high": price + 2,
+                    "low": price - 2,
+                    "close": price,
+                    "volume": 1000.0,
+                    "__universe_eligible": code == "000001.SZ",
+                }
+                for code, price in (("000001.SZ", 12.0), ("000002.SZ", 22.0))
+                for day in pd.to_datetime(["2025-01-03", "2025-01-06", "2025-01-07"])
+            ]
+        )
     if not include_mask:
         frame = frame.drop(columns="__universe_eligible", errors="ignore")
     panel = PricePanel.from_frame(frame.sort_values(["stock_code", "trade_date"]).reset_index(drop=True))
@@ -64,8 +72,11 @@ def _program(frame=None, *, include_mask=True, include_score=True):
         store.register("score", panel.columns["close"].copy(), owner="fixture")
     descriptor = LoadedStrategyDescriptor.build(module_path="tests.context_fixture", strategy=ContextStrategy())
     return TargetWeightProgramDecision(
-        identity=DecisionIdentity(source="strategy"), plan=descriptor.plan,
-        price_panel=panel, column_store=store, quote_store=panel.quote_store(),
+        identity=DecisionIdentity(source="strategy"),
+        plan=descriptor.plan,
+        price_panel=panel,
+        column_store=store,
+        quote_store=panel.quote_store(),
         trade_days=pd.to_datetime(["2025-01-03", "2025-01-06", "2025-01-07"]),
         policy=ResolvedPortfolioPolicy(1.0, 0.0, 1.0),
         parameters={"lookback": 5, "nested": {"values": [1, 2]}},
@@ -74,37 +85,44 @@ def _program(frame=None, *, include_mask=True, include_score=True):
 
 def _context(program, broker, day="2025-01-06", *, target=None, feedback=()):
     return build_decision_context(
-        program, broker, pd.Timestamp(day), execution_date=pd.Timestamp("2025-01-07"),
-        last_target_weights={} if target is None else target, execution_feedback=feedback,
+        program,
+        broker,
+        pd.Timestamp(day),
+        execution_date=pd.Timestamp("2025-01-07"),
+        last_target_weights={} if target is None else target,
+        execution_feedback=feedback,
     )
 
 
 def test_daily_schedule_includes_final_decision_without_inventing_next_session():
     days = pd.to_datetime(["2025-01-03", "2025-01-06", "2025-01-07"])
-    assert build_decision_schedule(days, _construction()) == {
-        days[0]: days[1], days[1]: days[2], days[2]: None,
-    }
+    assert build_decision_schedule(days, _construction()) == {days[0]: days[1], days[1]: days[2], days[2]: None}
 
 
-@pytest.mark.parametrize(("frequency", "values", "expected"), [
-    ("week_end", ["2024-12-27", "2024-12-30", "2024-12-31", "2025-01-02", "2025-01-03"],
-     {"2024-12-27": "2024-12-30"}),
-    ("week_end", ["2025-01-27", "2025-02-05", "2025-02-06"], {"2025-01-27": "2025-02-05"}),
-    ("month_end", ["2025-01-27", "2025-02-05", "2025-02-06"], {"2025-01-27": "2025-02-05"}),
-    ("month_end", ["2024-12-30", "2024-12-31", "2025-01-02"], {"2024-12-31": "2025-01-02"}),
-    ("week_end", ["2025-01-03"], {}),
-    ("month_end", ["2025-01-31"], {}),
-])
+@pytest.mark.parametrize(
+    ("frequency", "values", "expected"),
+    [
+        (
+            "week_end",
+            ["2024-12-27", "2024-12-30", "2024-12-31", "2025-01-02", "2025-01-03"],
+            {"2024-12-27": "2024-12-30"},
+        ),
+        ("week_end", ["2025-01-27", "2025-02-05", "2025-02-06"], {"2025-01-27": "2025-02-05"}),
+        ("month_end", ["2025-01-27", "2025-02-05", "2025-02-06"], {"2025-01-27": "2025-02-05"}),
+        ("month_end", ["2024-12-30", "2024-12-31", "2025-01-02"], {"2024-12-31": "2025-01-02"}),
+        ("week_end", ["2025-01-03"], {}),
+        ("month_end", ["2025-01-31"], {}),
+    ],
+)
 def test_period_ends_require_successor_evidence(frequency, values, expected):
     assert build_decision_schedule(pd.to_datetime(values), _construction(frequency)) == {
         pd.Timestamp(day): pd.Timestamp(next_day) for day, next_day in expected.items()
     }
 
 
-@pytest.mark.parametrize("values", [
-    ["2025-01-06", "2025-01-03"], ["2025-01-03", "2025-01-03"],
-    ["2025-01-03 09:30"], [None],
-])
+@pytest.mark.parametrize(
+    "values", [["2025-01-06", "2025-01-03"], ["2025-01-03", "2025-01-03"], ["2025-01-03 09:30"], [None]]
+)
 def test_invalid_official_calendars_are_rejected(values):
     with pytest.raises(DataValidationError, match="official trade_days"):
         build_decision_schedule(pd.to_datetime(values), _construction())
@@ -325,4 +343,6 @@ def test_context_rejects_nonofficial_or_nonadjacent_execution_dates():
     with pytest.raises(DataValidationError, match="official trading calendar"):
         _context(program, _broker(), day="2025-01-04")
     with pytest.raises(DataValidationError, match="next official trading session"):
-        build_decision_context(program, _broker(), "2025-01-03", execution_date=pd.Timestamp("2025-01-07"), last_target_weights={})
+        build_decision_context(
+            program, _broker(), "2025-01-03", execution_date=pd.Timestamp("2025-01-07"), last_target_weights={}
+        )

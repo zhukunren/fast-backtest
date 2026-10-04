@@ -3,6 +3,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 from typing import Any
+
 from backtest.artifacts import (
     RELEASE_ID,
     ArtifactGenerationError,
@@ -17,16 +18,10 @@ from backtest.artifacts.keys import DIAGNOSTICS, RUN_METADATA
 from core.run_events import build_run_event_snapshot
 from core.run_metadata import build_run_metadata, write_run_metadata
 
-from .runtime import RuntimeContext
 from .run_protocol_artifacts import write_artifact_manifest, write_completed_run_protocol_artifacts
+from .runtime import RuntimeContext
 
-
-_REQUIRED_GENERATION_PROTOCOL_PATHS = (
-    "artifact_manifest",
-    "audit_research",
-    "compiled_plan",
-    "robustness",
-)
+_REQUIRED_GENERATION_PROTOCOL_PATHS = ("artifact_manifest", "audit_research", "compiled_plan", "robustness")
 
 
 def read_session_meta_extra(meta: dict[str, Any] | None) -> dict[str, Any]:
@@ -68,9 +63,7 @@ def _strategy_contract_snapshot(ctx: RuntimeContext) -> dict[str, Any] | None:
         "contract_hash": descriptor.contract_hash,
         "contract": descriptor.contract.to_dict(),
         "plan": descriptor.plan.to_dict(),
-        "requirements": (
-            ctx.strategy_runtime_requirements or descriptor.requirements
-        ).to_dict(),
+        "requirements": (ctx.strategy_runtime_requirements or descriptor.requirements).to_dict(),
     }
 
 
@@ -81,39 +74,22 @@ def _log_metadata_warning(ctx: RuntimeContext, message: str, *args: Any) -> None
 
 
 def _generation_extra_sources(
-    ctx: RuntimeContext,
-    protocol_sources: dict[str, ArtifactSource],
+    ctx: RuntimeContext, protocol_sources: dict[str, ArtifactSource]
 ) -> tuple[ArtifactSource, ...]:
     sources = list(protocol_sources.values())
     sources.append(
         artifact_source_from_output_path(
-            ctx.cfg,
-            Path(ctx.run_meta_dir) / f"{ctx.run_id}.json",
-            catalog_key=RUN_METADATA,
+            ctx.cfg, Path(ctx.run_meta_dir) / f"{ctx.run_id}.json", catalog_key=RUN_METADATA
         )
     )
     diagnostic_path = getattr(ctx, "diagnostic_path", None)
     if diagnostic_path:
-        sources.append(
-            artifact_source_from_output_path(
-                ctx.cfg,
-                Path(diagnostic_path),
-                catalog_key=DIAGNOSTICS,
-            )
-        )
-    by_path = {
-        source.relative_path: source
-        for source in sources
-        if source.path.is_file()
-    }
+        sources.append(artifact_source_from_output_path(ctx.cfg, Path(diagnostic_path), catalog_key=DIAGNOSTICS))
+    by_path = {source.relative_path: source for source in sources if source.path.is_file()}
     return tuple(by_path[key] for key in sorted(by_path, key=str.casefold))
 
 
-def _publish_completed_generation(
-    ctx: RuntimeContext,
-    *,
-    protocol_sources: dict[str, ArtifactSource],
-) -> None:
+def _publish_completed_generation(ctx: RuntimeContext, *, protocol_sources: dict[str, ArtifactSource]) -> None:
     output_root = Path(ctx.output_root)
     missing = [
         name
@@ -129,19 +105,10 @@ def _publish_completed_generation(
             + ", ".join(sorted(missing, key=str.casefold))
         )
     sources = _generation_extra_sources(ctx, protocol_sources)
-    publish_artifact_generation(
-        output_root,
-        ctx.run_id,
-        additional_artifacts=sources,
-    )
+    publish_artifact_generation(output_root, ctx.run_id, additional_artifacts=sources)
 
 
-def _ensure_session_metadata(
-    ctx: RuntimeContext,
-    *,
-    strategy_meta,
-    risk_cfg,
-) -> dict[str, Any]:
+def _ensure_session_metadata(ctx: RuntimeContext, *, strategy_meta, risk_cfg) -> dict[str, Any]:
     if isinstance(ctx.meta, dict):
         return ctx.meta
 
@@ -166,17 +133,8 @@ def _ensure_session_metadata(
     return meta
 
 
-def write_running_metadata(
-    ctx: RuntimeContext,
-    *,
-    strategy_meta,
-    risk_cfg=None,
-) -> dict[str, Any]:
-    meta = _ensure_session_metadata(
-        ctx,
-        strategy_meta=strategy_meta,
-        risk_cfg=risk_cfg,
-    )
+def write_running_metadata(ctx: RuntimeContext, *, strategy_meta, risk_cfg=None) -> dict[str, Any]:
+    meta = _ensure_session_metadata(ctx, strategy_meta=strategy_meta, risk_cfg=risk_cfg)
     extra = dict(meta.get("extra") or {})
     extra["status"] = "running"
     extra.pop("reason", None)
@@ -187,18 +145,8 @@ def write_running_metadata(
     return meta
 
 
-def write_failed_metadata(
-    ctx: RuntimeContext,
-    *,
-    reason: str,
-    strategy_meta=None,
-    risk_cfg=None,
-) -> dict[str, Any]:
-    meta = _ensure_session_metadata(
-        ctx,
-        strategy_meta=strategy_meta,
-        risk_cfg=risk_cfg,
-    )
+def write_failed_metadata(ctx: RuntimeContext, *, reason: str, strategy_meta=None, risk_cfg=None) -> dict[str, Any]:
+    meta = _ensure_session_metadata(ctx, strategy_meta=strategy_meta, risk_cfg=risk_cfg)
     extra = dict(meta.get("extra") or {})
     extra["status"] = "failed"
     extra["reason"] = reason
@@ -211,17 +159,9 @@ def write_failed_metadata(
 
 
 def write_completed_metadata(
-    ctx: RuntimeContext,
-    *,
-    result: object | None,
-    strategy_meta=None,
-    risk_cfg=None,
+    ctx: RuntimeContext, *, result: object | None, strategy_meta=None, risk_cfg=None
 ) -> dict[str, Any]:
-    meta = _ensure_session_metadata(
-        ctx,
-        strategy_meta=strategy_meta,
-        risk_cfg=risk_cfg,
-    )
+    meta = _ensure_session_metadata(ctx, strategy_meta=strategy_meta, risk_cfg=risk_cfg)
     extra = dict(meta.get("extra") or {})
     extra["status"] = "completed"
     extra.pop("reason", None)
@@ -243,9 +183,7 @@ def write_completed_metadata(
     ctx.meta = meta
     raw_output_root = getattr(ctx, "output_root", None)
     output_root = Path(raw_output_root) if raw_output_root is not None else None
-    generation_pending = bool(
-        output_root is not None and has_pending_generation(output_root, ctx.run_id)
-    )
+    generation_pending = bool(output_root is not None and has_pending_generation(output_root, ctx.run_id))
     if generation_pending:
         meta["artifact_generation"] = {
             "release_id": RELEASE_ID,
@@ -257,21 +195,14 @@ def write_completed_metadata(
     protocol_error: Exception | None = None
     if getattr(ctx, "cfg", None) is not None:
         try:
-            protocol_sources = write_completed_run_protocol_artifacts(
-                ctx,
-                meta=meta,
-                result=result,
-            )
+            protocol_sources = write_completed_run_protocol_artifacts(ctx, meta=meta, result=result)
         except Exception as exc:
             protocol_error = exc
             _log_metadata_warning(ctx, "run_protocol_artifacts_failed run_id=%s error=%s", ctx.run_id, exc)
     write_run_metadata(ctx.run_meta_dir, meta, filename=f"{ctx.run_id}.json")
     if protocol_sources:
         try:
-            write_artifact_manifest(
-                ctx,
-                paths={name: source.path for name, source in protocol_sources.items()},
-            )
+            write_artifact_manifest(ctx, paths={name: source.path for name, source in protocol_sources.items()})
         except Exception as exc:
             protocol_error = exc
             _log_metadata_warning(ctx, "artifact_manifest_write_failed run_id=%s error=%s", ctx.run_id, exc)
@@ -291,26 +222,14 @@ def write_completed_metadata(
 
 
 def write_completed_metadata_or_fail(
-    ctx: RuntimeContext,
-    *,
-    result: object | None,
-    strategy_meta=None,
-    risk_cfg=None,
+    ctx: RuntimeContext, *, result: object | None, strategy_meta=None, risk_cfg=None
 ) -> dict[str, Any]:
     try:
-        return write_completed_metadata(
-            ctx,
-            result=result,
-            strategy_meta=strategy_meta,
-            risk_cfg=risk_cfg,
-        )
+        return write_completed_metadata(ctx, result=result, strategy_meta=strategy_meta, risk_cfg=risk_cfg)
     except Exception as exc:
         ctx.logger.exception("artifact_generation_publish_failed run_id=%s", ctx.run_id)
         ctx.meta = write_failed_metadata(
-            ctx,
-            reason=f"artifact_generation: {exc}",
-            strategy_meta=strategy_meta,
-            risk_cfg=risk_cfg,
+            ctx, reason=f"artifact_generation: {exc}", strategy_meta=strategy_meta, risk_cfg=risk_cfg
         )
         event_logger = getattr(ctx, "event_logger", None)
         if event_logger is not None:

@@ -40,8 +40,4 @@ class StrategyValidationProtocol:
     research_governance: dict[str, Any] = field(default_factory=dict)
 
 
-__all__ = [
-    "StrategyValidationCase",
-    "StrategyValidationGate",
-    "StrategyValidationProtocol",
-]
+__all__ = ["StrategyValidationCase", "StrategyValidationGate", "StrategyValidationProtocol"]

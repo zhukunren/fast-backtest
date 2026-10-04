@@ -1,11 +1,12 @@
 """Build and lifecycle operations for the memory-mapped panel store."""
+
 from __future__ import annotations
 
-from collections.abc import Mapping
 import os
-from pathlib import Path
 import shutil
 import time
+from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -15,6 +16,7 @@ import pandas as pd
 from core.invariants import PANEL_SORTED_ATTR
 from core.panel_native import PricePanel
 from core.research_identity import stable_hash
+
 from .panel_hot_store_support import (
     HOT_ARRAY_DIR,
     HOT_CURRENT_NAME,
@@ -29,11 +31,11 @@ from .panel_hot_store_support import (
     PanelHotLease,
     PanelHotSnapshot,
     PanelHotStoreError,
-    _MappedView,
     _array_manifest_entry,
     _as_storage_array,
     _json_bytes,
     _load_json,
+    _MappedView,
     _normalise_pit_identity,
     _normalise_sidecar_identity,
     _normalise_stock_codes,
@@ -130,9 +132,7 @@ class PanelHotStoreBuildMixin:
                 continue
             self._mapped.pop(key, None)
             self._close_mapped(mapped)
-        self._leases = {
-            path: count for path, count in self._leases.items() if count > 0
-        }
+        self._leases = {path: count for path, count in self._leases.items() if count > 0}
 
     def collect(self) -> list[Path]:
         """Remove obsolete versions that have no active lease."""
@@ -141,8 +141,7 @@ class PanelHotStoreBuildMixin:
         if not self.views_root.is_dir():
             return removed
         for view_dir in sorted(
-            (path for path in self.views_root.iterdir() if path.is_dir()),
-            key=lambda path: path.name.casefold(),
+            (path for path in self.views_root.iterdir() if path.is_dir()), key=lambda path: path.name.casefold()
         ):
             current_id = ""
             current_path = view_dir / HOT_CURRENT_NAME
@@ -155,8 +154,7 @@ class PanelHotStoreBuildMixin:
             if not versions_dir.is_dir():
                 continue
             for version_dir in sorted(
-                (path for path in versions_dir.iterdir() if path.is_dir()),
-                key=lambda path: path.name.casefold(),
+                (path for path in versions_dir.iterdir() if path.is_dir()), key=lambda path: path.name.casefold()
             ):
                 if version_dir.name == current_id:
                     continue
@@ -204,10 +202,7 @@ class PanelHotStoreBuildMixin:
 
             frame = PANEL_CONTRACT.normalize_frame(frame, copy_frame=False)
             frame = PANEL_CONTRACT.filter_frame(
-                frame,
-                stock_codes=stock_codes,
-                start_date=start_date,
-                end_date=end_date,
+                frame, stock_codes=stock_codes, start_date=start_date, end_date=end_date
             )
             frame = frame.reset_index(drop=True)
         if not isinstance(frame, pd.DataFrame):
@@ -294,7 +289,8 @@ class PanelHotStoreBuildMixin:
                 "version_id": version_id,
                 "manifest_sha256": _sha256_file(manifest_path),
                 "array_sha256": {
-                    name: entry["sha256"] for name, entry in sorted(array_entries.items(), key=lambda item: item[0].casefold())
+                    name: entry["sha256"]
+                    for name, entry in sorted(array_entries.items(), key=lambda item: item[0].casefold())
                 },
                 "ready_at_ns": time.time_ns(),
             }
@@ -302,7 +298,10 @@ class PanelHotStoreBuildMixin:
             ready_path.write_bytes(_json_bytes(ready))
             if version_dir.exists():
                 existing = self._resolve_version(view_id, version_id, verify_content=True)
-                if existing.manifest.get("source") != manifest["source"] or existing.manifest.get("view") != manifest["view"]:
+                if (
+                    existing.manifest.get("source") != manifest["source"]
+                    or existing.manifest.get("view") != manifest["view"]
+                ):
                     raise PanelHotStoreError(f"hot panel version collision: {version_id}")
             else:
                 version_dir.parent.mkdir(parents=True, exist_ok=True)

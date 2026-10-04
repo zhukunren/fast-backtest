@@ -8,6 +8,7 @@ import pandas as pd
 
 from core.exceptions import ValidationError
 
+
 @dataclass(frozen=True)
 class ValidationSettings:
     enabled: bool
@@ -99,12 +100,7 @@ def _sample_frame(df: pd.DataFrame, sample_size: int) -> pd.DataFrame:
     return pd.concat([df.head(head), df.tail(tail)], axis=0)
 
 
-def _validate_records(
-    records: Iterable[dict],
-    model_name: str,
-    *,
-    source: str,
-) -> None:
+def _validate_records(records: Iterable[dict], model_name: str, *, source: str) -> None:
     model_cls = _get_model_cls(model_name)
     pydantic_validation_error_cls = _get_pydantic_validation_error_cls()
     for idx, row in enumerate(records):
@@ -113,8 +109,7 @@ def _validate_records(
         except Exception as exc:
             if isinstance(exc, pydantic_validation_error_cls):
                 raise ValidationError(
-                    f"{source} pydantic validation failed at row={idx}: {exc}",
-                    errors=exc.errors(),
+                    f"{source} pydantic validation failed at row={idx}: {exc}", errors=exc.errors()
                 ) from exc
             raise
 

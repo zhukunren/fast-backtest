@@ -6,16 +6,13 @@ from unittest.mock import patch
 import pandas as pd
 import pytest
 
-from tests_support.panel_native_fixtures import (
-    build_trade_segments_from_frames as build_trade_segments,
-)
 from backtest.pipeline_result import AllocationBuildResult
 from config import get_config
 from core.execution_policy import get_execution_policy
-from strategies.spec import get_strategy_spec
 from strategies.api import BaseStrategy
+from strategies.spec import get_strategy_spec
 from tests_support import temporary_env
-
+from tests_support.panel_native_fixtures import build_trade_segments_from_frames as build_trade_segments
 
 OUTPUT_COLUMNS = [
     "trade_date",
@@ -41,6 +38,7 @@ class OneSlotStrategy(BaseStrategy):
         "require_board_member": False,
     }
 
+
 class TwoSlotStrategy(BaseStrategy):
     STRATEGY_META = {
         "sort_spec": ["-score"],
@@ -51,6 +49,7 @@ class TwoSlotStrategy(BaseStrategy):
         "require_board_member": False,
     }
 
+
 class ThreeSlotStrategy(BaseStrategy):
     STRATEGY_META = {
         "sort_spec": ["-score"],
@@ -60,6 +59,7 @@ class ThreeSlotStrategy(BaseStrategy):
         "use_board_timing": False,
         "require_board_member": False,
     }
+
 
 @contextmanager
 def _allocator_env(**overrides: str):
@@ -137,9 +137,9 @@ def _assert_output_contract(result: AllocationBuildResult, *, slot_keys: list[st
 
 def _timeline(frame: pd.DataFrame) -> list[tuple[str, str | None, str | None]]:
     rows: list[tuple[str, str | None, str | None]] = []
-    for trade_date, stock_code, direction in frame[
-        ["trade_date", "stock_code", "direction"]
-    ].itertuples(index=False, name=None):
+    for trade_date, stock_code, direction in frame[["trade_date", "stock_code", "direction"]].itertuples(
+        index=False, name=None
+    ):
         rows.append(
             (
                 pd.Timestamp(trade_date).strftime("%Y-%m-%d"),
@@ -171,10 +171,7 @@ def _timeline(frame: pd.DataFrame) -> list[tuple[str, str | None, str | None]]:
     ids=["strict-reject", "relax-backfill"],
 )
 def test_group_cap_characterizes_priority_fallback_and_diagnostics(
-    fallback: str,
-    expected_entries: dict[str, list[str]],
-    expected_counts: tuple[int, int, int],
-    expected_summary: str,
+    fallback: str, expected_entries: dict[str, list[str]], expected_counts: tuple[int, int, int], expected_summary: str
 ) -> None:
     trade_days = pd.date_range("2024-01-02", periods=4, freq="D").tolist()
     signal_df = pd.DataFrame(
@@ -203,8 +200,7 @@ def test_group_cap_characterizes_priority_fallback_and_diagnostics(
         ]
     )
     price_frames = {
-        code: _price_frame(code, trade_days, directions=["buy", "", "sell", ""])
-        for code in ["A1.SZ", "A2.SZ", "B1.SZ"]
+        code: _price_frame(code, trade_days, directions=["buy", "", "sell", ""]) for code in ["A1.SZ", "A2.SZ", "B1.SZ"]
     }
 
     with _allocator_env(
@@ -215,16 +211,12 @@ def test_group_cap_characterizes_priority_fallback_and_diagnostics(
     ):
         with patch("backtest.allocation.state.log_info") as log_info:
             result = _allocate(
-                strategy=ThreeSlotStrategy(),
-                signal_df=signal_df,
-                price_frames=price_frames,
-                trade_days=trade_days,
+                strategy=ThreeSlotStrategy(), signal_df=signal_df, price_frames=price_frames, trade_days=trade_days
             )
 
     _assert_output_contract(result, slot_keys=["df_1_1", "df_1_2", "df_1_3"])
     assert {
-        key: frame.loc[frame["direction"].eq("buy"), "stock_code"].tolist()
-        for key, frame in result.trading_dfs.items()
+        key: frame.loc[frame["direction"].eq("buy"), "stock_code"].tolist() for key, frame in result.trading_dfs.items()
     } == expected_entries
     assert result.diagnostics is not None
     assert (
@@ -255,10 +247,7 @@ def test_reentry_preserves_slot_ownership_and_stable_candidate_order() -> None:
 
     with _allocator_env():
         result = _allocate(
-            strategy=TwoSlotStrategy(),
-            signal_df=signal_df,
-            price_frames=price_frames,
-            trade_days=trade_days,
+            strategy=TwoSlotStrategy(), signal_df=signal_df, price_frames=price_frames, trade_days=trade_days
         )
 
     _assert_output_contract(result, slot_keys=["df_1_1", "df_1_2"])
@@ -308,10 +297,7 @@ def test_constraint_fallback_records_no_next_bar_and_suspended_volume_reasons() 
     price_frames = {
         "NO_NEXT.SZ": _price_frame("NO_NEXT.SZ", trade_days[:1], directions=["buy"]),
         "HALTED.SZ": _price_frame(
-            "HALTED.SZ",
-            trade_days,
-            directions=["buy", "", "sell"],
-            volumes=[1000.0, 0.0, 1000.0],
+            "HALTED.SZ", trade_days, directions=["buy", "", "sell"], volumes=[1000.0, 0.0, 1000.0]
         ),
         "VALID.SZ": _price_frame("VALID.SZ", trade_days, directions=["buy", "", "sell"]),
     }
@@ -319,10 +305,7 @@ def test_constraint_fallback_records_no_next_bar_and_suspended_volume_reasons() 
     with _allocator_env(TC_NO_TRADE_DAY="1"):
         with patch("backtest.allocation.state.log_info") as log_info:
             result = _allocate(
-                strategy=OneSlotStrategy(),
-                signal_df=signal_df,
-                price_frames=price_frames,
-                trade_days=trade_days,
+                strategy=OneSlotStrategy(), signal_df=signal_df, price_frames=price_frames, trade_days=trade_days
             )
 
     _assert_output_contract(result, slot_keys=["df_1_1"])
@@ -335,9 +318,7 @@ def test_constraint_fallback_records_no_next_bar_and_suspended_volume_reasons() 
     assert result.diagnostics["skip_no_next_bar"] == 1
     assert result.diagnostics["skip_no_trade"] == 1
     assert result.diagnostics["skip_missing_price"] == 0
-    assert "滚动分配约束结果：无next_bar 1，停牌/无量 1。" in [
-        call.args[0] for call in log_info.call_args_list
-    ]
+    assert "滚动分配约束结果：无next_bar 1，停牌/无量 1。" in [call.args[0] for call in log_info.call_args_list]
 
 
 def test_window_end_filters_unexecutable_signal_and_marks_open_segment() -> None:
@@ -357,10 +338,7 @@ def test_window_end_filters_unexecutable_signal_and_marks_open_segment() -> None
     with _allocator_env():
         with patch("backtest.allocation.allocator.log_warn") as log_warn:
             result = _allocate(
-                strategy=OneSlotStrategy(),
-                signal_df=signal_df,
-                price_frames=price_frames,
-                trade_days=trade_days,
+                strategy=OneSlotStrategy(), signal_df=signal_df, price_frames=price_frames, trade_days=trade_days
             )
 
     _assert_output_contract(result, slot_keys=["df_1_1"])

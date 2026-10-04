@@ -12,17 +12,28 @@ const context = useDetailPageContext()
 </script>
 
 <template>
-  <section
-    id="holdings"
-    class="detail-section"
-    tabindex="-1"
-    aria-label="历史持仓"
-  >
-
-    <section v-if="context.fullHoldingsLoading || context.fullTradesLoading || !context.fullHoldingsLoaded" class="panel compact-empty-panel overview-holdings-loading">
-      <span v-if="context.fullHoldingsLoading || context.fullTradesLoading" class="strategy-data-spinner" aria-hidden="true"></span>
-      <span>{{ context.fullDataError || (context.fullHoldingsLoading || context.fullTradesLoading ? '正在载入完整历史持仓快照...' : '正在准备完整历史持仓快照...') }}</span>
-      <button v-if="context.fullDataError" class="secondary-btn" type="button" @click="context.ensureFullDataForSection('holdings')">
+  <section id="holdings" class="detail-section" tabindex="-1" aria-label="历史持仓">
+    <section
+      v-if="context.fullHoldingsLoading || context.fullTradesLoading || !context.fullHoldingsLoaded"
+      class="panel compact-empty-panel overview-holdings-loading"
+    >
+      <span
+        v-if="context.fullHoldingsLoading || context.fullTradesLoading"
+        class="strategy-data-spinner"
+        aria-hidden="true"
+      ></span>
+      <span>{{
+        context.fullDataError ||
+        (context.fullHoldingsLoading || context.fullTradesLoading
+          ? '正在载入完整历史持仓快照...'
+          : '正在准备完整历史持仓快照...')
+      }}</span>
+      <button
+        v-if="context.fullDataError"
+        class="secondary-btn"
+        type="button"
+        @click="context.ensureFullDataForSection('holdings')"
+      >
         <RefreshCw :size="14" aria-hidden="true" />重试
       </button>
     </section>
@@ -36,12 +47,7 @@ const context = useDetailPageContext()
       暂无可用的历史持仓快照。
     </section>
 
-    <section
-      v-else
-      id="holdings-current"
-      class="panel daily-holdings-panel detail-subsection-anchor"
-      tabindex="-1"
-    >
+    <section v-else id="holdings-current" class="panel daily-holdings-panel detail-subsection-anchor" tabindex="-1">
       <header class="panel-head holdings-panel-head">
         <div>
           <h2 class="panel-title"><WalletCards :size="17" aria-hidden="true" />持仓快照</h2>
@@ -106,19 +112,31 @@ const context = useDetailPageContext()
           >
             <ChevronRight :size="17" aria-hidden="true" />
           </button>
-        <div v-if="context.showHoldingsExport" class="holdings-export-actions">
-          <button class="secondary-btn" type="button" :disabled="!context.canExportFocusedHoldings" @click="context.exportFocusedHoldings('csv')">导出 CSV</button>
-          <button class="secondary-btn" type="button" :disabled="!context.canExportFocusedHoldings" @click="context.exportFocusedHoldings('xls')">导出 Excel</button>
-        </div>
+          <div v-if="context.showHoldingsExport" class="holdings-export-actions">
+            <button
+              class="secondary-btn"
+              type="button"
+              :disabled="!context.canExportFocusedHoldings"
+              @click="context.exportFocusedHoldings('csv')"
+            >
+              导出 CSV
+            </button>
+            <button
+              class="secondary-btn"
+              type="button"
+              :disabled="!context.canExportFocusedHoldings"
+              @click="context.exportFocusedHoldings('xls')"
+            >
+              导出 Excel
+            </button>
+          </div>
         </div>
       </header>
 
       <div class="detail-subsection">
         <div class="detail-subsection-head">
           <h3>当日账户摘要</h3>
-          <span class="panel-note">
-            所选交易日的资产、现金、仓位与盈亏。
-          </span>
+          <span class="panel-note"> 所选交易日的资产、现金、仓位与盈亏。 </span>
         </div>
         <div class="detail-metric-strip">
           <PanelSummaryCard
@@ -132,8 +150,18 @@ const context = useDetailPageContext()
       </div>
 
       <details v-if="context.holdingsSummaryCards.length > 4" class="account-extra-metrics">
-        <summary>盈亏与其他账户指标 <span>{{ context.holdingsSummaryCards.length - 4 }} 项</span></summary>
-        <div class="detail-metric-strip"><PanelSummaryCard v-for="card in context.holdingsSummaryCards.slice(4)" :key="card.label" :label="card.label" :value="card.value" :value-class="card.valueClass" /></div>
+        <summary>
+          盈亏与其他账户指标 <span>{{ context.holdingsSummaryCards.length - 4 }} 项</span>
+        </summary>
+        <div class="detail-metric-strip">
+          <PanelSummaryCard
+            v-for="card in context.holdingsSummaryCards.slice(4)"
+            :key="card.label"
+            :label="card.label"
+            :value="card.value"
+            :value-class="card.valueClass"
+          />
+        </div>
       </details>
 
       <div class="detail-subsection">
@@ -168,7 +196,11 @@ const context = useDetailPageContext()
             :value-class="card.valueClass"
           />
         </div>
-        <div v-if="context.dynamicPortfolioReasons.length" class="detail-toolbar detail-toolbar-inline dynamic-target-reasons" aria-label="仓位偏离原因">
+        <div
+          v-if="context.dynamicPortfolioReasons.length"
+          class="detail-toolbar detail-toolbar-inline dynamic-target-reasons"
+          aria-label="仓位偏离原因"
+        >
           <span v-for="reason in context.dynamicPortfolioReasons" :key="reason" class="panel-note">{{ reason }}</span>
         </div>
         <DetailDataTable
@@ -183,7 +215,12 @@ const context = useDetailPageContext()
         />
       </div>
 
-      <CollapsiblePanel title="当日交易记录" :summary="`${context.dailyTradeRows.length} 笔成交`" :model-value="context.expandedPanels.dailyTrades" @update:model-value="context.setPanelExpanded('dailyTrades', $event)">
+      <CollapsiblePanel
+        title="当日交易记录"
+        :summary="`${context.dailyTradeRows.length} 笔成交`"
+        :model-value="context.expandedPanels.dailyTrades"
+        @update:model-value="context.setPanelExpanded('dailyTrades', $event)"
+      >
         <div class="detail-subsection">
           <p class="panel-note">逐笔成交包含风控减仓、加仓与恢复记录。</p>
           <div v-if="context.dailyTradeRows.length" class="detail-metric-strip">
@@ -205,12 +242,9 @@ const context = useDetailPageContext()
             column-chooser
             sticky-first-column
           />
-          <div v-else class="empty-state compact-empty-state detail-page-feedback">
-            所选日期没有逐笔成交记录。
-          </div>
+          <div v-else class="empty-state compact-empty-state detail-page-feedback">所选日期没有逐笔成交记录。</div>
         </div>
       </CollapsiblePanel>
-
     </section>
 
     <div v-if="context.isResearchMode && context.holdingsDates.length" class="detail-drilldown-stack">
@@ -227,7 +261,11 @@ const context = useDetailPageContext()
           <div class="detail-subsection-head compact-head">
             <span class="panel-note">{{ context.holdingsHistoryNote }}</span>
           </div>
-          <div class="detail-toolbar detail-toolbar-inline detail-toolbar-subsection" role="group" aria-label="按日持仓筛选">
+          <div
+            class="detail-toolbar detail-toolbar-inline detail-toolbar-subsection"
+            role="group"
+            aria-label="按日持仓筛选"
+          >
             <label>
               <span class="sr-only">搜索按日持仓</span>
               <input
@@ -273,9 +311,7 @@ const context = useDetailPageContext()
             compact
           />
         </div>
-        <div v-else class="empty-state detail-page-feedback">
-          切换到高级核对后可查看按日持仓历史表。
-        </div>
+        <div v-else class="empty-state detail-page-feedback">切换到高级核对后可查看按日持仓历史表。</div>
       </CollapsiblePanel>
 
       <CollapsiblePanel

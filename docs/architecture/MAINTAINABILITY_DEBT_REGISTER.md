@@ -13,7 +13,7 @@ Last verified: 2026-09-06
 | --- | ---: | --- |
 | 超过 1200 行的受控 Python 文件 | 0 | 普通框架硬红线；不含 Codex 策略生产面 |
 | 圈复杂度超过 30 的受控函数 | 0 | 普通框架硬红线；不含 Codex 策略生产面 |
-| 500 行存量 | 21 个 / 14,590 行 | 2026-09-16 缓存身份、运行时测试与公开导出职责收口后的精确基线；只能下降；不含 Codex 策略生产面 |
+| 500 行存量 | 21 个 / 13,457 行 | 2026-10-03 Ruff 格式统一与验证命令描述归属收口后的物理行数基线；只能下降；不含 Codex 策略生产面；排版减少不代表复杂度下降 |
 | 复杂度 15 存量 | 以 `tools/audit_complexity.py` 的 `ADVISORY_*_BUDGET` 为准 | 预算只能下降；不含 Codex 策略生产面；文档不复制一份可漂移的数字 |
 | `legacy + curve` 本地运行时模块数 | 以 `tests/test_runtime_import_footprint.py::LEGACY_RUNTIME_MODULE_BUDGET` 为准 | 模块迁移依据与预算在测试中维护；`assessment_projection` 保持惰性；上限只能下降，可选模式 denylist 为零例外 |
 

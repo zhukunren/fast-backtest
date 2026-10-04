@@ -1,21 +1,20 @@
 """Position-aligned market ranks, aggregates, and cross-section transforms."""
+
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
-from concurrent.futures import Executor
 import math
 import time
+from collections.abc import Iterable, Mapping
+from concurrent.futures import Executor
 
 import numpy as np
 import pandas as pd
 
 from core.exceptions import DataValidationError, StrategyError
+from core.panel_native import ColumnStore, PanelView, PricePanel
 from strategies.advanced import CrossSectionTransformSpec
 from strategies.authoring.fields import is_reserved_field
 from strategies.spec import MarketAggregateSpec, MarketRankSpec
-
-from core.panel_native import ColumnStore, PanelView, PricePanel
-
 
 _AGGREGATES = frozenset({"mean", "sum", "median", "count", "min", "max", "std"})
 
@@ -44,10 +43,7 @@ def _coerce_rank_spec(raw: object, *, index: int) -> MarketRankSpec:
         rank_col=str(getter("rank_col")).strip(),
         pct_col=str(getter("pct_col")).strip(),
         count_col=str(getter("count_col")).strip(),
-        ascending=_coerce_bool(
-            getter("ascending"),
-            field=f"market_rank_specs[{index}].ascending",
-        ),
+        ascending=_coerce_bool(getter("ascending"), field=f"market_rank_specs[{index}].ascending"),
     )
 
 
@@ -63,9 +59,7 @@ def _coerce_aggregate_spec(raw: object, *, index: int) -> MarketAggregateSpec:
     if agg not in _AGGREGATES:
         raise StrategyError(f"market_aggregate_specs[{index}].agg is unsupported: {agg!r}")
     return MarketAggregateSpec(
-        source_col=str(getter("source_col")).strip(),
-        output_col=str(getter("output_col")).strip(),
-        agg=agg,
+        source_col=str(getter("source_col")).strip(), output_col=str(getter("output_col")).strip(), agg=agg
     )
 
 
@@ -82,14 +76,9 @@ def _market_specs(spec: object) -> tuple[tuple[MarketRankSpec, ...], tuple[Marke
     if not isinstance(raw_aggregates, (list, tuple)):
         raise StrategyError("market_aggregate_specs must be a list or tuple")
     ranks = tuple(_coerce_rank_spec(value, index=index) for index, value in enumerate(raw_ranks))
-    aggregates = tuple(
-        _coerce_aggregate_spec(value, index=index)
-        for index, value in enumerate(raw_aggregates)
-    )
+    aggregates = tuple(_coerce_aggregate_spec(value, index=index) for index, value in enumerate(raw_aggregates))
     if not ranks and not aggregates:
-        raise StrategyError(
-            "use_market_features=True requires market_rank_specs or market_aggregate_specs"
-        )
+        raise StrategyError("use_market_features=True requires market_rank_specs or market_aggregate_specs")
     return ranks, aggregates
 
 
@@ -100,10 +89,7 @@ def _require_columns(view: PanelView, names: Iterable[str], *, stage: str) -> No
         raise DataValidationError(f"{stage} is missing columns: {missing}")
 
 
-def _rank_columns(
-    panel: PricePanel,
-    values: np.ndarray,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def _rank_columns(panel: PricePanel, values: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     index = panel.index
     numeric = _numeric_array(values)
     ranks_float = np.full(index.row_count, np.nan, dtype=np.float64)
@@ -148,10 +134,7 @@ def apply_market_features(
     view = PanelView(panel, store)
     _require_columns(
         view,
-        [
-            *(item.feature_col for item in ranks),
-            *(item.source_col for item in aggregates),
-        ],
+        [*(item.feature_col for item in ranks), *(item.source_col for item in aggregates)],
         stage="panel market features",
     )
     for item in ranks:
@@ -166,10 +149,7 @@ def apply_market_features(
             from .market_feature_parallel import parallel_rank_columns
 
             rank, pct, count = parallel_rank_columns(
-                panel,
-                sortable,
-                executor=parallel_executor,
-                workers=parallel_workers,
+                panel, sortable, executor=parallel_executor, workers=parallel_workers
             )
         else:
             rank, pct, count = _rank_columns(panel, sortable)
@@ -183,11 +163,7 @@ def apply_market_features(
     # several market aggregates (the common case), so keep the exact full
     # panel transform contract for that workload.  A single aggregate can
     # still use the date wave when it is large enough to amortize scheduling.
-    parallel_aggregates = bool(
-        parallel_executor is not None
-        and int(parallel_workers) > 1
-        and len(aggregates) == 1
-    )
+    parallel_aggregates = bool(parallel_executor is not None and int(parallel_workers) > 1 and len(aggregates) == 1)
     for item in aggregates:
         source = pd.to_numeric(pd.Series(view.column(item.source_col), copy=False), errors="coerce")
         if panel.universe_eligible is not None:
@@ -220,8 +196,7 @@ def _coerce_cross_section_specs(
 ) -> tuple[CrossSectionTransformSpec, ...]:
     return tuple(
         CrossSectionTransformSpec.from_value(
-            item.to_dict() if isinstance(item, CrossSectionTransformSpec) else item,
-            index=index,
+            item.to_dict() if isinstance(item, CrossSectionTransformSpec) else item, index=index
         )
         for index, item in enumerate(specs)
     )
@@ -234,56 +209,29 @@ def _group_keys(view: PanelView, group_by: tuple[str, ...]) -> list[pd.Series]:
     ]
 
 
-def _grouped(
-    view: PanelView,
-    values: pd.Series,
-    group_by: tuple[str, ...],
-):
+def _grouped(view: PanelView, values: pd.Series, group_by: tuple[str, ...]):
     return values.groupby(_group_keys(view, group_by), sort=False, dropna=False)
 
 
-def _winsorize(
-    view: PanelView,
-    values: pd.Series,
-    spec: CrossSectionTransformSpec,
-) -> pd.Series:
+def _winsorize(view: PanelView, values: pd.Series, spec: CrossSectionTransformSpec) -> pd.Series:
     grouped = _grouped(view, values, spec.group_by)
     lower = grouped.transform(lambda item: item.quantile(spec.lower_quantile))
     upper = grouped.transform(lambda item: item.quantile(spec.upper_quantile))
     return values.clip(lower=lower, upper=upper)
 
 
-def _zscore(
-    view: PanelView,
-    values: pd.Series,
-    group_by: tuple[str, ...],
-) -> pd.Series:
+def _zscore(view: PanelView, values: pd.Series, group_by: tuple[str, ...]) -> pd.Series:
     grouped = _grouped(view, values, group_by)
     mean = grouped.transform("mean")
     std = grouped.transform(lambda item: item.std(ddof=0))
     return ((values - mean) / std.where(std.ne(0))).replace([np.inf, -np.inf], np.nan)
 
 
-def _neutralize(
-    view: PanelView,
-    values: pd.Series,
-    spec: CrossSectionTransformSpec,
-) -> pd.Series:
+def _neutralize(view: PanelView, values: pd.Series, spec: CrossSectionTransformSpec) -> pd.Series:
     output = np.full(view.row_count, np.nan, dtype=np.float64)
-    key_frame = pd.DataFrame(
-        {
-            "__date_id": view.date_id_by_row,
-            **{name: view.column(name) for name in spec.group_by},
-        }
-    )
-    groups = key_frame.groupby(
-        ["__date_id", *spec.group_by],
-        sort=False,
-        dropna=False,
-    ).indices
-    exposures_all = np.column_stack(
-        [_numeric_array(view.column(name)) for name in spec.exposure_cols]
-    )
+    key_frame = pd.DataFrame({"__date_id": view.date_id_by_row, **{name: view.column(name) for name in spec.group_by}})
+    groups = key_frame.groupby(["__date_id", *spec.group_by], sort=False, dropna=False).indices
+    exposures_all = np.column_stack([_numeric_array(view.column(name)) for name in spec.exposure_cols])
     for positions in groups.values():
         pos = np.asarray(positions, dtype=np.int64)
         y = values.iloc[pos].to_numpy(dtype=np.float64, copy=False)
@@ -314,15 +262,9 @@ def apply_cross_section_transforms(
     view = PanelView(panel, store)
     outputs: list[str] = []
     for spec in parsed:
-        _require_columns(
-            view,
-            [spec.source_col, *spec.group_by, *spec.exposure_cols],
-            stage="cross-section transform",
-        )
+        _require_columns(view, [spec.source_col, *spec.group_by, *spec.exposure_cols], stage="cross-section transform")
         if is_reserved_field(spec.output_col):
-            raise StrategyError(
-                f"cross-section output column is framework-owned: {spec.output_col}"
-            )
+            raise StrategyError(f"cross-section output column is framework-owned: {spec.output_col}")
         values = pd.to_numeric(pd.Series(view.column(spec.source_col), copy=False), errors="coerce")
         if panel.universe_eligible is not None:
             values = values.where(panel.universe_eligible)
@@ -338,18 +280,17 @@ def apply_cross_section_transforms(
                 workers=parallel_workers,
             )
         elif spec.method == "rank":
-            transformed_values = _grouped(view, values, spec.group_by).rank(
-                method="average",
-                ascending=spec.ascending,
-                na_option="keep",
-            ).to_numpy(copy=False)
+            transformed_values = (
+                _grouped(view, values, spec.group_by)
+                .rank(method="average", ascending=spec.ascending, na_option="keep")
+                .to_numpy(copy=False)
+            )
         elif spec.method == "pct_rank":
-            transformed_values = _grouped(view, values, spec.group_by).rank(
-                method="average",
-                ascending=spec.ascending,
-                na_option="keep",
-                pct=True,
-            ).to_numpy(copy=False)
+            transformed_values = (
+                _grouped(view, values, spec.group_by)
+                .rank(method="average", ascending=spec.ascending, na_option="keep", pct=True)
+                .to_numpy(copy=False)
+            )
         elif spec.method == "winsorize":
             transformed_values = _winsorize(view, values, spec).to_numpy(copy=False)
         elif spec.method == "zscore":
@@ -360,11 +301,7 @@ def apply_cross_section_transforms(
             transformed_values = _neutralize(view, values, spec).to_numpy(copy=False)
         else:
             raise StrategyError(f"unsupported cross-section method: {spec.method!r}")
-        store.register(
-            spec.output_col,
-            transformed_values,
-            owner="cross_section",
-        )
+        store.register(spec.output_col, transformed_values, owner="cross_section")
         outputs.append(spec.output_col)
         view = PanelView(panel, store)
     return {"enabled": True, "output_columns": tuple(outputs)}

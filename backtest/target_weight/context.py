@@ -1,9 +1,10 @@
 """Causal market and actual-account snapshots for target-weight decisions."""
+
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
-import math
 from types import MappingProxyType
 from typing import Any, cast
 
@@ -45,13 +46,7 @@ def _date_rows(index: PanelIndex, day: pd.Timestamp) -> np.ndarray:
     return index.date_rows(date_id)
 
 
-def mark_account(
-    broker: SimpleBroker,
-    quotes: QuoteStore,
-    day: object,
-    *,
-    column: str,
-) -> AccountMark:
+def mark_account(broker: SimpleBroker, quotes: QuoteStore, day: object, *, column: str) -> AccountMark:
     """Value actual positions using this phase's quotes and prior account marks."""
     timestamp = _decision_day(day)
     if column not in {"open", "close"}:
@@ -128,24 +123,21 @@ def build_decision_context(
     if missing_codes:
         # Missing quotes are explicit rows; historical OHLCV is never carried
         # forward as a fabricated current bar.
-        unavailable = pd.DataFrame({
-            "stock_code": missing_codes,
-            "trade_date": timestamp,
-            "quote_available": False,
-            "new_buy_eligible": False,
-        })
+        unavailable = pd.DataFrame(
+            {"stock_code": missing_codes, "trade_date": timestamp, "quote_available": False, "new_buy_eligible": False}
+        )
         frame = (
             unavailable.reindex(columns=frame.columns)
-            if frame.empty else pd.concat([frame, unavailable], ignore_index=True)
+            if frame.empty
+            else pd.concat([frame, unavailable], ignore_index=True)
         )
     mark = mark_account(broker, program.quote_store, timestamp, column="close")
     frame["mark_price_stale"] = frame["stock_code"].isin(mark.stale_codes)
     frame = frame.sort_values("stock_code", kind="stable").reset_index(drop=True)
     quantities = {code: int(broker.positions[code].qty) for code in held_codes}
-    weights = {
-        code: quantities[code] * mark.prices[code] / mark.equity
-        for code in held_codes
-    } if mark.equity > 0 else {}
+    weights = (
+        {code: quantities[code] * mark.prices[code] / mark.equity for code in held_codes} if mark.equity > 0 else {}
+    )
     return TargetWeightContext(
         trade_date=timestamp,
         market_slice=frame,
@@ -154,8 +146,7 @@ def build_decision_context(
         parameters=program.parameters,
         positions=quantities,
         sellable_quantities={
-            code: broker.sellable_qty(code, trade_date=timestamp.date().isoformat())
-            for code in held_codes
+            code: broker.sellable_qty(code, trade_date=timestamp.date().isoformat()) for code in held_codes
         },
         average_costs={code: float(broker.positions[code].avg_cost) for code in held_codes},
         mark_prices={code: mark.prices[code] for code in held_codes},

@@ -253,7 +253,10 @@ afterEach(() => {
 
 describe('StrategyDetailPage', () => {
   it('validates a chosen run window and submits only supported date overrides', async () => {
-    libraryApi.fetchLibraryDetail.mockResolvedValueOnce({ ...detail, catalog_entry: { ...detail.catalog_entry, start_time: '20240101', end_time: '20241231' } })
+    libraryApi.fetchLibraryDetail.mockResolvedValueOnce({
+      ...detail,
+      catalog_entry: { ...detail.catalog_entry, start_time: '20240101', end_time: '20241231' },
+    })
     const wrapper = mountPage()
     await flushPromises()
     await wrapper.get('.rerun-command').trigger('click')
@@ -268,12 +271,21 @@ describe('StrategyDetailPage', () => {
     await inputs[1].setValue('2024-06-30')
     await wrapper.get('.backtest-dialog').trigger('submit')
     await flushPromises()
-    expect(backtestApi.startBacktestRun).toHaveBeenCalledWith({ names: ['alpha'], date_overrides: { alpha: { start_time: '20240301', end_time: '20240630' } } })
+    expect(backtestApi.startBacktestRun).toHaveBeenCalledWith({
+      names: ['alpha'],
+      date_overrides: { alpha: { start_time: '20240301', end_time: '20240630' } },
+    })
     expect(wrapper.get('.backtest-dialog-error').text()).toContain('未返回可跟踪的任务标识')
     wrapper.unmount()
   })
   it('opens live rules for a definition-only strategy without requesting missing result artifacts', async () => {
-    libraryApi.fetchLibraryDetail.mockResolvedValueOnce({ ...detail, view: 'definition', status: 'idle', status_label: '待回测', catalog_entry: { ...detail.catalog_entry, cache_status: 'missing', cum_return: null, trade_count: null } })
+    libraryApi.fetchLibraryDetail.mockResolvedValueOnce({
+      ...detail,
+      view: 'definition',
+      status: 'idle',
+      status_label: '待回测',
+      catalog_entry: { ...detail.catalog_entry, cache_status: 'missing', cum_return: null, trade_count: null },
+    })
     const wrapper = mountPage()
     await flushPromises()
     expect(wrapper.get('#repository-tab-rules').isVisible()).toBe(true)
@@ -291,9 +303,21 @@ describe('StrategyDetailPage', () => {
     let resolveNetValue!: (value: NetValuePayload) => void
     let resolveMetrics!: (value: LibraryMetricsResponse) => void
     let resolveAnalysis!: (value: LibraryAnalysisResponse) => void
-    libraryApi.fetchLibraryNetValue.mockReturnValueOnce(new Promise(resolve => { resolveNetValue = resolve }))
-    libraryApi.fetchLibraryMetrics.mockReturnValueOnce(new Promise(resolve => { resolveMetrics = resolve }))
-    libraryApi.fetchLibraryAnalysis.mockReturnValueOnce(new Promise(resolve => { resolveAnalysis = resolve }))
+    libraryApi.fetchLibraryNetValue.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveNetValue = resolve
+      }),
+    )
+    libraryApi.fetchLibraryMetrics.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveMetrics = resolve
+      }),
+    )
+    libraryApi.fetchLibraryAnalysis.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveAnalysis = resolve
+      }),
+    )
 
     const wrapper = mountPage()
     await flushPromises()
@@ -331,10 +355,13 @@ describe('StrategyDetailPage', () => {
   it('keeps the current full-record request when a stale strategy request settles', async () => {
     let resolveAlpha!: (value: TradesPayload) => void
     let resolveBeta!: (value: TradesPayload) => void
-    libraryApi.fetchLibraryTradeRecords.mockImplementation((name: string) => new Promise(resolve => {
-      if (name === 'alpha') resolveAlpha = resolve
-      else resolveBeta = resolve
-    }))
+    libraryApi.fetchLibraryTradeRecords.mockImplementation(
+      (name: string) =>
+        new Promise((resolve) => {
+          if (name === 'alpha') resolveAlpha = resolve
+          else resolveBeta = resolve
+        }),
+    )
 
     const wrapper = mountPage()
     await flushPromises()
@@ -434,7 +461,9 @@ describe('StrategyDetailPage', () => {
     await flushPromises()
 
     expect(wrapper.find('#overview').exists()).toBe(false)
-    const accountToggle = wrapper.findAll('.collapsible-panel-trigger').find(button => button.text().includes('最新账户与仓位'))!
+    const accountToggle = wrapper
+      .findAll('.collapsible-panel-trigger')
+      .find((button) => button.text().includes('最新账户与仓位'))!
     await accountToggle.trigger('click')
     await flushPromises()
     expect(wrapper.findAll('#overview')).toHaveLength(1)
@@ -445,15 +474,8 @@ describe('StrategyDetailPage', () => {
     expect(wrapper.findAll('.detail-view-mode-control')).toHaveLength(0)
     expect(wrapper.findAll('.rule-overview-card')).toHaveLength(0)
     expect(wrapper.find('.workbench-sidebar').exists()).toBe(false)
-    const navigationLabels = wrapper.findAll('.repository-detail-tabs .research-main-tab').map(item => item.text())
-    expect(navigationLabels).toEqual([
-      '绩效表现',
-      '交易复盘',
-      '持仓与仓位',
-      '交易账本',
-      '策略规则',
-      '研究诊断',
-    ])
+    const navigationLabels = wrapper.findAll('.repository-detail-tabs .research-main-tab').map((item) => item.text())
+    expect(navigationLabels).toEqual(['绩效表现', '交易复盘', '持仓与仓位', '交易账本', '策略规则', '研究诊断'])
 
     expect(wrapper.get('.strategy-identity-overline').text()).toContain('研究档案')
     await wrapper.get('.research-main-tab[href="#rules"]').trigger('click')
@@ -567,15 +589,17 @@ describe('StrategyDetailPage', () => {
             target_id: 'target_1',
             decision_date: '2025-01-03',
             execution_date: '2025-01-06',
-            rows: [{
-              stock_code: '000001.SZ',
-              target_weight: 0.3,
-              actual_weight: 0.29,
-              weight_deviation: -0.01,
-              actual_qty: 290,
-              actual_value: 2_900,
-              close: 10,
-            }],
+            rows: [
+              {
+                stock_code: '000001.SZ',
+                target_weight: 0.3,
+                actual_weight: 0.29,
+                weight_deviation: -0.01,
+                actual_qty: 290,
+                actual_value: 2_900,
+                close: 10,
+              },
+            ],
             cash: {
               target_weight: 0.7,
               actual_weight: 0.71,
@@ -584,13 +608,15 @@ describe('StrategyDetailPage', () => {
             },
             deviation: {
               absolute_weight: 0.02,
-              reasons: [{
-                stock_code: '000001.SZ',
-                side: 'buy',
-                status: 'skipped',
-                reason: 'cash_buffer',
-                remaining_qty: 100,
-              }],
+              reasons: [
+                {
+                  stock_code: '000001.SZ',
+                  side: 'buy',
+                  status: 'skipped',
+                  reason: 'cash_buffer',
+                  remaining_qty: 100,
+                },
+              ],
             },
           },
         },
@@ -635,10 +661,7 @@ describe('StrategyDetailPage', () => {
     const panel = await expandStrategyRules(wrapper)
     const sections = panel.findAll('.investor-condition-section')
     expect(sections).toHaveLength(2)
-    expect(sections.map(section => section.get('h3').text())).toEqual([
-      '什么情况下买入',
-      '什么情况下卖出',
-    ])
+    expect(sections.map((section) => section.get('h3').text())).toEqual(['什么情况下买入', '什么情况下卖出'])
     expect(panel.get('.investor-condition-section.is-buy').text()).toContain('只在趋势确认后买入')
     expect(panel.get('.investor-condition-section.is-sell').text()).toContain('趋势破坏后卖出')
     expect(panel.get('.strategy-indicator-section').text()).toContain('测试动量指标')
@@ -653,7 +676,9 @@ describe('StrategyDetailPage', () => {
     const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:rules')
     const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
     const downloadedNames: string[] = []
-    const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
       downloadedNames.push(this.download)
     })
     const wrapper = mountPage()
@@ -674,7 +699,7 @@ describe('StrategyDetailPage', () => {
     expect(await (secondBlob as Blob).text()).toContain('卖出组')
     expect(await (secondBlob as Blob).text()).toContain('趋势破坏后卖出')
     expect(downloadedNames).toEqual(['alpha_buy_conditions.csv', 'alpha_sell_conditions.csv'])
-    await new Promise(resolve => window.setTimeout(resolve, 0))
+    await new Promise((resolve) => window.setTimeout(resolve, 0))
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:rules')
     wrapper.unmount()
   })
@@ -712,7 +737,7 @@ describe('StrategyDetailPage', () => {
     expect(wrapper.get('.detail-location-bar').text()).toContain('研究诊断')
     expect(wrapper.get('#performance-distribution .collapsible-panel-trigger').attributes('aria-expanded')).toBe('true')
     expect(wrapper.get('#repository-tab-control-performance').attributes('tabindex')).toBe('0')
-    expect(wrapper.findAll('.repository-tab-panel').filter(panel => panel.isVisible())).toHaveLength(1)
+    expect(wrapper.findAll('.repository-tab-panel').filter((panel) => panel.isVisible())).toHaveLength(1)
     await wrapper.get('#repository-tab-control-performance').trigger('keydown', { key: 'Home' })
     await flushPromises()
     expect(wrapper.get('#repository-tab-control-overview').attributes('aria-selected')).toBe('true')
@@ -743,7 +768,10 @@ describe('StrategyDetailPage', () => {
     expect(wrapper.get('[role="alert"]').text()).toContain('暂时无法读取策略详情')
     expect(libraryApi.fetchLibraryTradeRecords).not.toHaveBeenCalled()
 
-    await wrapper.findAll('button').find(button => button.text().includes('重新加载'))!.trigger('click')
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text().includes('重新加载'))!
+      .trigger('click')
     await flushPromises()
 
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
@@ -760,14 +788,13 @@ describe('StrategyDetailPage', () => {
         status: 202,
         data: { progress: { running: true, task_id: 'task-alpha', total: 1, completed: 0, current: 'alpha' } },
       })
-    backtestApi.fetchBacktestStatus
-      .mockResolvedValueOnce({
-        running: false,
-        task_id: 'task-alpha',
-        total: 1,
-        completed: 1,
-        results: [{ name: 'alpha', status: 'completed' }],
-      })
+    backtestApi.fetchBacktestStatus.mockResolvedValueOnce({
+      running: false,
+      task_id: 'task-alpha',
+      total: 1,
+      completed: 1,
+      results: [{ name: 'alpha', status: 'completed' }],
+    })
     const wrapper = mountPage()
     await flushPromises()
 

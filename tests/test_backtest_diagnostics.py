@@ -15,23 +15,15 @@ from backtest.decisions import SignalDecisionArtifacts
 from backtest.reporting.diagnostics import build_backtest_diagnostic_report
 from tests_support.run_result_factory import ledger_execution, vectorized_execution
 
-
 pytestmark = pytest.mark.unit
 
 
 def _make_base_artifacts():
     signal_daily_summary_df = pd.DataFrame(
-        {
-            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
-            "signal_count": [10, 12],
-        }
+        {"trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]), "signal_count": [10, 12]}
     )
     trade_segments_summary_df = pd.DataFrame(
-        {
-            "实际交易段交易笔数": [4],
-            "实际交易段平均每笔收益率": [0.075],
-            "实际交易段胜率": [0.75],
-        }
+        {"实际交易段交易笔数": [4], "实际交易段平均每笔收益率": [0.075], "实际交易段胜率": [0.75]}
     )
     return signal_daily_summary_df, trade_segments_summary_df
 
@@ -39,23 +31,14 @@ def _make_base_artifacts():
 def test_build_backtest_diagnostic_report_computes_concentration_metrics():
     signal_daily_summary_df, trade_segments_summary_df = _make_base_artifacts()
     merged_df = pd.DataFrame(
-        {
-            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
-            "sum_net_value": [1.0, 1.225, 1.55],
-        }
+        {"trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]), "sum_net_value": [1.0, 1.225, 1.55]}
     )
     return_date_with_returns_dict = {
         "slot_01": pd.DataFrame(
-            {
-                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
-                "net_value": [1.0, 1.4, 2.0],
-            }
+            {"trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]), "net_value": [1.0, 1.4, 2.0]}
         ),
         "slot_02": pd.DataFrame(
-            {
-                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
-                "net_value": [1.0, 1.05, 1.1],
-            }
+            {"trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]), "net_value": [1.0, 1.05, 1.1]}
         ),
     }
     trade_segments_df = pd.DataFrame(
@@ -68,9 +51,7 @@ def test_build_backtest_diagnostic_report_computes_concentration_metrics():
 
     report = build_backtest_diagnostic_report(
         merged_df=merged_df,
-        decision_artifacts=SignalDecisionArtifacts(
-            daily_summary_df=signal_daily_summary_df,
-        ),
+        decision_artifacts=SignalDecisionArtifacts(daily_summary_df=signal_daily_summary_df),
         execution=vectorized_execution(
             processed_frames=return_date_with_returns_dict,
             trade_segments_df=trade_segments_df,
@@ -82,21 +63,20 @@ def test_build_backtest_diagnostic_report_computes_concentration_metrics():
     )
 
     assert math.isclose(float(report["metrics"]["cum_return"]), 0.55, rel_tol=0.0, abs_tol=1e-12)
-    assert math.isclose(
-        float(report["concentration"]["top1_slot_profit_share"]),
-        1.0 / 1.1,
-        rel_tol=0.0,
-        abs_tol=1e-12,
-    )
+    assert math.isclose(float(report["concentration"]["top1_slot_profit_share"]), 1.0 / 1.1, rel_tol=0.0, abs_tol=1e-12)
     assert math.isclose(float(report["concentration"]["drop_top1_cum_return"]), 0.05, rel_tol=0.0, abs_tol=1e-12)
-    assert math.isclose(float(report["concentration"]["trade_return_hhi"]), 0.42857142857142855, rel_tol=0.0, abs_tol=1e-12)
+    assert math.isclose(
+        float(report["concentration"]["trade_return_hhi"]), 0.42857142857142855, rel_tol=0.0, abs_tol=1e-12
+    )
     assert math.isclose(
         float(report["concentration"]["top_decile_trimmed_avg_trade_return"]),
         (0.10 + 0.05 - 0.05) / 3.0,
         rel_tol=0.0,
         abs_tol=1e-12,
     )
-    assert math.isclose(float(report["trade_diagnostics"]["stock_equal_avg_trade_return"]), 0.075, rel_tol=0.0, abs_tol=1e-12)
+    assert math.isclose(
+        float(report["trade_diagnostics"]["stock_equal_avg_trade_return"]), 0.075, rel_tol=0.0, abs_tol=1e-12
+    )
     assert report["concentration"]["stock_contributions"][0]["stock_code"] == "AAA.SZ"
     assert math.isclose(
         float(report["concentration"]["stock_contributions"][0]["positive_return_share"]),
@@ -108,10 +88,7 @@ def test_build_backtest_diagnostic_report_computes_concentration_metrics():
 
 def test_build_backtest_diagnostic_report_uses_portfolio_fills_when_trade_segments_absent():
     merged_df = pd.DataFrame(
-        {
-            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
-            "sum_net_value": [1.0, 1.01, 1.02],
-        }
+        {"trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]), "sum_net_value": [1.0, 1.01, 1.02]}
     )
     fills_df = pd.DataFrame(
         {
@@ -129,13 +106,13 @@ def test_build_backtest_diagnostic_report_uses_portfolio_fills_when_trade_segmen
         execution=ledger_execution(
             fills_df=fills_df,
             daily_state_df=pd.DataFrame(
-                    {
-                        "trade_date": pd.to_datetime(["2024-01-02"]),
-                        "active_position_count": [1],
-                        "active_symbols": ["AAA.SZ"],
-                        "buying_power": [900.0],
-                    }
-                ),
+                {
+                    "trade_date": pd.to_datetime(["2024-01-02"]),
+                    "active_position_count": [1],
+                    "active_symbols": ["AAA.SZ"],
+                    "buying_power": [900.0],
+                }
+            ),
         ),
         start_time="20240102",
         end_time="20240104",
@@ -162,10 +139,34 @@ def test_build_backtest_diagnostic_report_summarizes_multi_start_robustness():
     )
 
     window_metrics = {
-        "20240102": {"cum_return": 0.30, "annualized_return": 0.40, "max_drawdown": 0.10, "sharpe_ratio": 1.8, "num_days": 4},
-        "20240104": {"cum_return": 0.10, "annualized_return": 0.20, "max_drawdown": 0.08, "sharpe_ratio": 1.3, "num_days": 4},
-        "20240108": {"cum_return": -0.20, "annualized_return": -0.10, "max_drawdown": 0.25, "sharpe_ratio": -0.4, "num_days": 4},
-        "20240112": {"cum_return": 0.05, "annualized_return": 0.10, "max_drawdown": 0.06, "sharpe_ratio": 0.9, "num_days": 4},
+        "20240102": {
+            "cum_return": 0.30,
+            "annualized_return": 0.40,
+            "max_drawdown": 0.10,
+            "sharpe_ratio": 1.8,
+            "num_days": 4,
+        },
+        "20240104": {
+            "cum_return": 0.10,
+            "annualized_return": 0.20,
+            "max_drawdown": 0.08,
+            "sharpe_ratio": 1.3,
+            "num_days": 4,
+        },
+        "20240108": {
+            "cum_return": -0.20,
+            "annualized_return": -0.10,
+            "max_drawdown": 0.25,
+            "sharpe_ratio": -0.4,
+            "num_days": 4,
+        },
+        "20240112": {
+            "cum_return": 0.05,
+            "annualized_return": 0.10,
+            "max_drawdown": 0.06,
+            "sharpe_ratio": 0.9,
+            "num_days": 4,
+        },
     }
 
     def runner(start_time: str, end_time: str) -> dict[str, float]:
@@ -174,12 +175,8 @@ def test_build_backtest_diagnostic_report_summarizes_multi_start_robustness():
 
     report = build_backtest_diagnostic_report(
         merged_df=merged_df,
-        decision_artifacts=SignalDecisionArtifacts(
-            daily_summary_df=signal_daily_summary_df,
-        ),
-        execution=vectorized_execution(
-            trade_segments_summary_df=trade_segments_summary_df,
-        ),
+        decision_artifacts=SignalDecisionArtifacts(daily_summary_df=signal_daily_summary_df),
+        execution=vectorized_execution(trade_segments_summary_df=trade_segments_summary_df),
         start_time="20240102",
         end_time="20240117",
         multi_start_runner=runner,

@@ -1,4 +1,5 @@
 """Build normalized order and execution rows for web exports."""
+
 from __future__ import annotations
 
 from typing import Any
@@ -15,6 +16,7 @@ from web.export_common import (
     _slot_label,
     _sorted_return_frames,
 )
+
 
 def _empty_execution_row() -> dict[str, Any]:
     return {column: None for column in EXECUTION_COLUMNS}
@@ -155,7 +157,9 @@ def _build_execution_rows_from_broker_fills(result: RunResult) -> list[dict[str,
         _append_execution_row(
             rows,
             trade_date=record.get("trade_date"),
-            portfolio=_slot_label(str(record.get("slot_id", "") or "")) if str(record.get("slot_id", "") or "").strip() else "组合",
+            portfolio=_slot_label(str(record.get("slot_id", "") or ""))
+            if str(record.get("slot_id", "") or "").strip()
+            else "组合",
             stock_code=str(record.get("stock_code", "") or ""),
             direction=direction,
             shares=record.get("qty"),
@@ -203,13 +207,7 @@ def _build_order_rows_from_portfolio_orders(result: RunResult) -> tuple[list[dic
     work = work.sort_values(["trade_date", "_order_num", "_seq"], kind="mergesort").reset_index(drop=True)
 
     rows: list[dict[str, Any]] = []
-    status_counts = {
-        "filled_count": 0,
-        "rejected_count": 0,
-        "skipped_count": 0,
-        "cancelled_count": 0,
-        "risk_count": 0,
-    }
+    status_counts = {"filled_count": 0, "rejected_count": 0, "skipped_count": 0, "cancelled_count": 0, "risk_count": 0}
     for _, record in work.iterrows():
         side = str(record.get("side", "")).strip().lower()
         direction = "买入" if side == "buy" else ("卖出" if side == "sell" else str(record.get("side", "") or ""))
@@ -230,7 +228,9 @@ def _build_order_rows_from_portfolio_orders(result: RunResult) -> tuple[list[dic
         _append_order_row(
             rows,
             trade_date=record.get("trade_date"),
-            portfolio=_slot_label(str(record.get("slot_id", "") or "")) if str(record.get("slot_id", "") or "").strip() else "组合",
+            portfolio=_slot_label(str(record.get("slot_id", "") or ""))
+            if str(record.get("slot_id", "") or "").strip()
+            else "组合",
             order_id=str(record.get("order_id", "") or ""),
             stock_code=str(record.get("stock_code", "") or ""),
             direction=direction,
@@ -278,18 +278,30 @@ def _build_execution_rows_from_return_frames(result: RunResult) -> list[dict[str
 
         work = df.copy()
         work = work.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
-        shares = (
-            pd.to_numeric(work["shares"], errors="coerce").fillna(0.0)
-            if "shares" in work.columns
-            else None
-        )
+        shares = pd.to_numeric(work["shares"], errors="coerce").fillna(0.0) if "shares" in work.columns else None
         prev_shares = shares.shift(1).fillna(0.0) if isinstance(shares, pd.Series) else None
         buy_price = pd.to_numeric(work["buy_price"], errors="coerce")
         sell_price = pd.to_numeric(work["sell_price"], errors="coerce")
-        commission = pd.to_numeric(work["commission"], errors="coerce") if "commission" in work.columns else pd.Series(0.0, index=work.index)
-        stamp_tax = pd.to_numeric(work["stamp_tax"], errors="coerce") if "stamp_tax" in work.columns else pd.Series(0.0, index=work.index)
-        slippage = pd.to_numeric(work["slippage_cost"], errors="coerce") if "slippage_cost" in work.columns else pd.Series(0.0, index=work.index)
-        total_cost = pd.to_numeric(work["total_cost"], errors="coerce") if "total_cost" in work.columns else pd.Series(0.0, index=work.index)
+        commission = (
+            pd.to_numeric(work["commission"], errors="coerce")
+            if "commission" in work.columns
+            else pd.Series(0.0, index=work.index)
+        )
+        stamp_tax = (
+            pd.to_numeric(work["stamp_tax"], errors="coerce")
+            if "stamp_tax" in work.columns
+            else pd.Series(0.0, index=work.index)
+        )
+        slippage = (
+            pd.to_numeric(work["slippage_cost"], errors="coerce")
+            if "slippage_cost" in work.columns
+            else pd.Series(0.0, index=work.index)
+        )
+        total_cost = (
+            pd.to_numeric(work["total_cost"], errors="coerce")
+            if "total_cost" in work.columns
+            else pd.Series(0.0, index=work.index)
+        )
         portfolio_label = _slot_label(slot_name)
 
         for idx, record in work.iterrows():
@@ -428,11 +440,7 @@ def _build_execution_payload(result: RunResult) -> tuple[list[dict[str, Any]], d
         return [], None
     fill_count = sum(1 for row in fill_rows if str(row.get("来源", "")).strip() != "风控")
     risk_count = sum(1 for row in fill_rows if str(row.get("来源", "")).strip() == "风控") + len(risk_rows)
-    meta = {
-        "count": len(all_rows),
-        "fill_count": fill_count,
-        "risk_count": risk_count,
-    }
+    meta = {"count": len(all_rows), "fill_count": fill_count, "risk_count": risk_count}
     return all_rows, meta
 
 

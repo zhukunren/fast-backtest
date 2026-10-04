@@ -13,11 +13,10 @@ if str(ROOT) not in sys.path:
 
 import tools.agent_strategy_backtest as agent_strategy_backtest
 
-
 pytestmark = pytest.mark.unit
 
 
-GOOD_STRATEGY_SOURCE = '''
+GOOD_STRATEGY_SOURCE = """
 from strategies.api import create_strategy_class, finalize_signals
 
 STRATEGY_META = {
@@ -51,12 +50,9 @@ Strategy = create_strategy_class(
     build_panel_features=build_panel_features,
     build_panel_signals=build_panel_signals,
 )
-'''
+"""
 
-MISSING_STRATEGY_EXPORT_SOURCE = GOOD_STRATEGY_SOURCE.split(
-    "\nStrategy = create_strategy_class(",
-    maxsplit=1,
-)[0]
+MISSING_STRATEGY_EXPORT_SOURCE = GOOD_STRATEGY_SOURCE.split("\nStrategy = create_strategy_class(", maxsplit=1)[0]
 
 
 def _patch_roots(monkeypatch, tmp_path: Path) -> None:
@@ -66,21 +62,52 @@ def _patch_roots(monkeypatch, tmp_path: Path) -> None:
 
 
 def test_dynamic_target_weight_requests_full_execution_artifacts() -> None:
-    assert agent_strategy_backtest._dynamic_execution_artifact_policy(
-        {"portfolio.engine": "target_weight"}
-    ) == "full"
-    assert agent_strategy_backtest._dynamic_execution_artifact_policy(
-        {"portfolio.engine": "TARGET_WEIGHT"}
-    ) == "full"
-    assert agent_strategy_backtest._dynamic_execution_artifact_policy(
-        {"portfolio.engine": "broker"}
-    ) is None
+    assert agent_strategy_backtest._dynamic_execution_artifact_policy({"portfolio.engine": "target_weight"}) == "full"
+    assert agent_strategy_backtest._dynamic_execution_artifact_policy({"portfolio.engine": "TARGET_WEIGHT"}) == "full"
+    assert agent_strategy_backtest._dynamic_execution_artifact_policy({"portfolio.engine": "broker"}) is None
+
+
+def test_fixed_allocation_contract_checks_actual_execution_and_refuses_promotion():
+    import pandas as pd
+
+    from backtest.decisions.contracts import TargetWeightDecisionArtifacts
+    from backtest.result import CurvePayload, RebalanceExecutionArtifacts
+
+    weights = {"300001.SZ": 1.0}
+    execution = RebalanceExecutionArtifacts(
+        equity_curve=pd.DataFrame(),
+        orders_df=pd.DataFrame(),
+        fills_df=pd.DataFrame(),
+        daily_state_df=pd.DataFrame(),
+        positions_df=pd.DataFrame(),
+        diagnostics={"target_weights": weights},
+    )
+    result = SimpleNamespace(
+        payload=CurvePayload("fixed_rebalance", TargetWeightDecisionArtifacts(weights), None, None, execution)
+    )
+    assert agent_strategy_backtest._fixed_allocation_contract(result, strict=False)["ok"] is True
+    assert agent_strategy_backtest._fixed_allocation_contract(result, strict=True)["ok"] is False
+    execution.diagnostics["target_weights"] = {"300002.SZ": 1.0}
+    assert agent_strategy_backtest._fixed_allocation_contract(result, strict=False)["ok"] is False
+
+
+def test_single_metrics_come_from_result_curve_and_remain_missing_without_output():
+    import pandas as pd
+
+    from backtest.result import SinglePayload
+
+    result = SimpleNamespace(payload=SinglePayload(pd.DataFrame({"sum_net_value": [1.0, 0.9, 1.2]})))
+    metrics = agent_strategy_backtest._metrics_from_result(result)
+    assert metrics["mode"] == "single"
+    assert metrics["final_net_value"] == 1.2
+    assert metrics["cum_return"] == pytest.approx(0.2)
+    assert metrics["max_drawdown"] == pytest.approx(0.1)
+    result.payload = SinglePayload(None)
+    assert agent_strategy_backtest._metrics_from_result(result)["final_net_value"] is None
 
 
 def test_target_weight_curve_overrides_lock_the_supported_execution_contract() -> None:
-    overrides = agent_strategy_backtest.target_weight_curve_overrides(
-        {"portfolio.max_single_position_pct": 0.3}
-    )
+    overrides = agent_strategy_backtest.target_weight_curve_overrides({"portfolio.max_single_position_pct": 0.3})
 
     assert overrides["portfolio.engine"] == "target_weight"
     assert overrides["run.run_mode"] == "curve"
@@ -92,15 +119,11 @@ def test_target_weight_curve_overrides_lock_the_supported_execution_contract() -
     assert overrides["portfolio.max_single_position_pct"] == 0.3
 
     with pytest.raises(ValueError, match="conflicts with --override"):
-        agent_strategy_backtest.target_weight_curve_overrides(
-            {"run.exec_sell_timing": "signal_close"}
-        )
+        agent_strategy_backtest.target_weight_curve_overrides({"run.exec_sell_timing": "signal_close"})
 
 
 def test_target_weight_assess_overrides_lock_the_same_execution_contract() -> None:
-    overrides = agent_strategy_backtest.target_weight_assess_overrides(
-        {"portfolio.max_single_position_pct": 0.3}
-    )
+    overrides = agent_strategy_backtest.target_weight_assess_overrides({"portfolio.max_single_position_pct": 0.3})
 
     assert overrides["portfolio.engine"] == "target_weight"
     assert overrides["run.run_mode"] == "assess"
@@ -124,11 +147,15 @@ def test_agent_cli_forwards_target_weight_curve_contract(monkeypatch: pytest.Mon
 
     rc = agent_strategy_backtest.main(
         [
-            "--module", "strategy_library.generated.target_weight_reference",
-            "--start-time", "20250102",
-            "--end-time", "20250331",
+            "--module",
+            "strategy_library.generated.target_weight_reference",
+            "--start-time",
+            "20250102",
+            "--end-time",
+            "20250331",
             "--target-weight-curve",
-            "--override", "portfolio.max_single_position_pct=0.3",
+            "--override",
+            "portfolio.max_single_position_pct=0.3",
         ]
     )
 
@@ -151,9 +178,12 @@ def test_agent_cli_forwards_target_weight_assess_contract(monkeypatch: pytest.Mo
 
     rc = agent_strategy_backtest.main(
         [
-            "--module", "strategy_library.generated.target_weight_reference",
-            "--start-time", "20250102",
-            "--end-time", "20250331",
+            "--module",
+            "strategy_library.generated.target_weight_reference",
+            "--start-time",
+            "20250102",
+            "--end-time",
+            "20250331",
             "--target-weight-assess",
         ]
     )
@@ -265,12 +295,8 @@ def test_incomplete_candidate_reaches_draft_framework_but_promotion_blocks(tmp_p
         promotion_check=True,
     )
 
-    request = json.loads(
-        (tmp_path / "promotion_run" / "request.json").read_text(encoding="utf-8")
-    )
-    static_artifact = json.loads(
-        (tmp_path / "promotion_run" / "static_check.json").read_text(encoding="utf-8")
-    )
+    request = json.loads((tmp_path / "promotion_run" / "request.json").read_text(encoding="utf-8"))
+    static_artifact = json.loads((tmp_path / "promotion_run" / "static_check.json").read_text(encoding="utf-8"))
     assert promotion_result["status"] == "promotion_check_failed"
     assert promotion_result["failure_stage"] == "promotion_check"
     assert any(
@@ -321,11 +347,7 @@ def test_skip_static_check_is_a_distinct_recorded_debug_profile(tmp_path, monkey
     def _fake_run(*args, **kwargs):
         raise RuntimeError("debug profile reached runtime")
 
-    monkeypatch.setattr(
-        agent_strategy_backtest,
-        "_load_runtime_deps",
-        lambda: (_fake_get_config, _fake_run),
-    )
+    monkeypatch.setattr(agent_strategy_backtest, "_load_runtime_deps", lambda: (_fake_get_config, _fake_run))
 
     result = agent_strategy_backtest.run_agent_strategy_backtest(
         module_or_path="strategy_library.generated.debug_candidate",
@@ -349,9 +371,7 @@ def test_skip_static_check_cannot_bypass_source_security(tmp_path, monkeypatch) 
     strategy_path.parent.mkdir(parents=True)
     strategy_path.write_text("import pathlib\n", encoding="utf-8")
     monkeypatch.setattr(
-        agent_strategy_backtest,
-        "_load_runtime_deps",
-        lambda: pytest.fail("unsafe source must not reach framework"),
+        agent_strategy_backtest, "_load_runtime_deps", lambda: pytest.fail("unsafe source must not reach framework")
     )
 
     result = agent_strategy_backtest.run_agent_strategy_backtest(
@@ -372,14 +392,9 @@ def test_compile_failure_is_recorded_before_framework(tmp_path, monkeypatch) -> 
     _patch_roots(monkeypatch, tmp_path)
     strategy_path = tmp_path / "strategy_library" / "generated" / "compile_bad.py"
     strategy_path.parent.mkdir(parents=True)
-    strategy_path.write_text(
-        "def build_panel_signals(panel):\n    return dict(value=1, value=2)\n",
-        encoding="utf-8",
-    )
+    strategy_path.write_text("def build_panel_signals(panel):\n    return dict(value=1, value=2)\n", encoding="utf-8")
     monkeypatch.setattr(
-        agent_strategy_backtest,
-        "_load_runtime_deps",
-        lambda: pytest.fail("compile failure must not reach framework"),
+        agent_strategy_backtest, "_load_runtime_deps", lambda: pytest.fail("compile failure must not reach framework")
     )
 
     result = agent_strategy_backtest.run_agent_strategy_backtest(
@@ -403,13 +418,7 @@ def test_compile_failure_is_recorded_before_framework(tmp_path, monkeypatch) -> 
         ("load_strategy.loader: Strategy is invalid", "loader_failed", "loader"),
     ],
 )
-def test_framework_load_failures_preserve_stage(
-    reason,
-    expected_status,
-    expected_stage,
-    tmp_path,
-    monkeypatch,
-) -> None:
+def test_framework_load_failures_preserve_stage(reason, expected_status, expected_stage, tmp_path, monkeypatch) -> None:
     _patch_roots(monkeypatch, tmp_path)
     strategy_path = tmp_path / "strategy_library" / "generated" / "load_bad.py"
     strategy_path.parent.mkdir(parents=True)
@@ -430,11 +439,7 @@ def test_framework_load_failures_preserve_stage(
             result=None,
         )
 
-    monkeypatch.setattr(
-        agent_strategy_backtest,
-        "_load_runtime_deps",
-        lambda: (_fake_get_config, _fake_run),
-    )
+    monkeypatch.setattr(agent_strategy_backtest, "_load_runtime_deps", lambda: (_fake_get_config, _fake_run))
 
     result = agent_strategy_backtest.run_agent_strategy_backtest(
         module_or_path="strategy_library.generated.load_bad",
@@ -466,10 +471,7 @@ def test_agent_strategy_backtest_success_writes_artifacts_and_evaluates_objectiv
             "portfolio_num_i": 2,
             "required_fields": ["trade_date", "stock_code", "open", "close"],
             "universe_assumption": {"source": "runtime", "filters": {"exclude_bj": True}},
-            "validation": {
-                "train_period": ["2020-01-01", "2023-12-31"],
-                "test_period": ["2024-01-01", "2025-12-31"],
-            },
+            "validation": {"train_period": ["2020-01-01", "2023-12-31"], "test_period": ["2024-01-01", "2025-12-31"]},
             "expected_market_regimes": ["trend"],
         }
 
@@ -519,13 +521,7 @@ def test_agent_strategy_backtest_success_writes_artifacts_and_evaluates_objectiv
                         }
                     ],
                     "section_summary": [
-                        {
-                            "name": "pre_run",
-                            "status": "warn",
-                            "issue_count": 1,
-                            "warning_count": 1,
-                            "error_count": 0,
-                        }
+                        {"name": "pre_run", "status": "warn", "issue_count": 1, "warning_count": 1, "error_count": 0}
                     ],
                 }
             ),
@@ -568,10 +564,7 @@ def test_agent_strategy_backtest_success_writes_artifacts_and_evaluates_objectiv
                         "robustness_path": str(robustness_path),
                         "compiled_plan_path": str(compiled_plan_path),
                     },
-                    "experiment_registry": {
-                        "ok": True,
-                        "experiments_jsonl": str(run_meta_dir / "experiments.jsonl"),
-                    },
+                    "experiment_registry": {"ok": True, "experiments_jsonl": str(run_meta_dir / "experiments.jsonl")},
                 },
                 strategy_descriptor=descriptor,
             ),
@@ -631,17 +624,10 @@ def test_agent_strategy_backtest_success_writes_artifacts_and_evaluates_objectiv
 
 @pytest.mark.parametrize(
     ("contract_ok", "expected_status", "expected_promotion_ready"),
-    [
-        (True, "completed", True),
-        (False, "promotion_contract_failed", False),
-    ],
+    [(True, "completed", True), (False, "promotion_contract_failed", False)],
 )
 def test_promotion_runtime_contract_controls_result_and_artifacts(
-    contract_ok,
-    expected_status,
-    expected_promotion_ready,
-    tmp_path,
-    monkeypatch,
+    contract_ok, expected_status, expected_promotion_ready, tmp_path, monkeypatch
 ) -> None:
     _patch_roots(monkeypatch, tmp_path)
     strategy_path = tmp_path / "strategy_library" / "generated" / "promotion_demo.py"
@@ -676,11 +662,7 @@ def test_promotion_runtime_contract_controls_result_and_artifacts(
                 []
                 if contract_ok
                 else [
-                    {
-                        "severity": "error",
-                        "code": "missing_hypothesis",
-                        "message": "promotion hypothesis is required",
-                    }
+                    {"severity": "error", "code": "missing_hypothesis", "message": "promotion hypothesis is required"}
                 ]
             ),
         }
@@ -702,18 +684,14 @@ def test_promotion_runtime_contract_controls_result_and_artifacts(
 
     def _fake_run(*args, **kwargs):
         descriptor = SimpleNamespace(
-            spec=SimpleNamespace(to_dict=lambda: {}),
-            risk_control=SimpleNamespace(to_dict=lambda: {}),
+            spec=SimpleNamespace(to_dict=lambda: {}), risk_control=SimpleNamespace(to_dict=lambda: {})
         )
         return SimpleNamespace(
             ctx=SimpleNamespace(
                 run_id="promotion-run",
                 tag_log_path="",
                 run_meta_dir=tmp_path / "run" / "runtime" / "run_meta",
-                meta={
-                    "audit": {"status": "pass"},
-                    "robustness": {"status": "pass"},
-                },
+                meta={"audit": {"status": "pass"}, "robustness": {"status": "pass"}},
                 strategy_descriptor=descriptor,
             ),
             strategy=object(),
@@ -722,11 +700,7 @@ def test_promotion_runtime_contract_controls_result_and_artifacts(
 
     monkeypatch.setattr(agent_strategy_backtest, "run_static_check", _promotion_static_check)
     monkeypatch.setattr(agent_strategy_backtest, "_contract_check_from_descriptor", _contract_check)
-    monkeypatch.setattr(
-        agent_strategy_backtest,
-        "_load_runtime_deps",
-        lambda: (_fake_get_config, _fake_run),
-    )
+    monkeypatch.setattr(agent_strategy_backtest, "_load_runtime_deps", lambda: (_fake_get_config, _fake_run))
 
     result = agent_strategy_backtest.run_agent_strategy_backtest(
         module_or_path="strategy_library.generated.promotion_demo",
@@ -738,9 +712,7 @@ def test_promotion_runtime_contract_controls_result_and_artifacts(
     )
 
     summary = json.loads((tmp_path / "run" / "summary.json").read_text(encoding="utf-8"))
-    stages = json.loads(
-        (tmp_path / "run" / "execution_stages.json").read_text(encoding="utf-8")
-    )
+    stages = json.loads((tmp_path / "run" / "execution_stages.json").read_text(encoding="utf-8"))
     assert result["status"] == expected_status
     assert result["ok"] is contract_ok
     assert result["promotion_ready"] is expected_promotion_ready
@@ -773,13 +745,7 @@ def test_agent_strategy_backtest_suggestion_iterates_when_objective_fails() -> N
 
 
 def test_agent_strategy_backtest_promotion_contract_rejects_minimal_meta() -> None:
-    strategy = SimpleNamespace(
-        STRATEGY_META={
-            "sort_spec": ["-score"],
-            "portfolio_num_j": 1,
-            "portfolio_num_i": 1,
-        }
-    )
+    strategy = SimpleNamespace(STRATEGY_META={"sort_spec": ["-score"], "portfolio_num_j": 1, "portfolio_num_i": 1})
 
     descriptor = _descriptor_for(strategy)
     contract_check = agent_strategy_backtest._contract_check_from_descriptor(descriptor, strict=True)

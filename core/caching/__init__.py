@@ -1,9 +1,9 @@
 """Caching package for explicit run-scoped and local price caches."""
+
 from __future__ import annotations
 
 from importlib import import_module
 from typing import Any
-
 
 _EXPORTS = {
     "CachedSignalBatch",
@@ -26,6 +26,7 @@ def __getattr__(name: str) -> Any:
 
 def __dir__() -> list[str]:
     return sorted(set(globals()) | _EXPORTS, key=str.casefold)
+
 
 __all__ = [
     "CachedSignalBatch",

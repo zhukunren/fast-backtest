@@ -1,4 +1,5 @@
 """Authenticated Flask routes for the bounded Web maintenance console."""
+
 from __future__ import annotations
 
 from flask import Blueprint, jsonify, request
@@ -12,13 +13,8 @@ from web.maintenance_service import (
     start_version_update,
 )
 from web.request_security import authorize_sensitive_request
-from web.strategy_admin_service import (
-    delete_strategy,
-    install_uploaded_strategy,
-    rename_strategy,
-)
+from web.strategy_admin_service import delete_strategy, install_uploaded_strategy, rename_strategy
 from web.task_gate import exclusive_maintenance_task, reject_maintenance_submission_if_busy
-
 
 admin_api = Blueprint("admin_api", __name__, url_prefix="/api/admin")
 
@@ -34,10 +30,7 @@ def _maintenance_error_response(exc: MaintenanceRequestError):
 
 @admin_api.get("/status")
 def status():
-    return jsonify({
-        "maintenance": get_maintenance_progress(),
-        "repository": get_repository_status(),
-    })
+    return jsonify({"maintenance": get_maintenance_progress(), "repository": get_repository_status()})
 
 
 @admin_api.get("/task/status")
@@ -54,11 +47,7 @@ def strategy_upload():
         return _maintenance_error_response(exc)
     except Exception as exc:
         log_event(
-            "ERROR",
-            "admin_strategy",
-            "Strategy upload failed",
-            error=str(exc),
-            exception_type=type(exc).__name__,
+            "ERROR", "admin_strategy", "Strategy upload failed", error=str(exc), exception_type=type(exc).__name__
         )
         return jsonify({"error": "strategy upload failed"}), 500
     return jsonify({"ok": True, "strategy": payload})
@@ -92,9 +81,7 @@ def strategy_rename(name: str):
         return jsonify({"error": "payload must be a JSON object"}), 400
     try:
         payload = rename_strategy(
-            name,
-            new_name=data.get("name", data.get("new_name")),
-            title=data.get("title", data.get("display_title")),
+            name, new_name=data.get("name", data.get("new_name")), title=data.get("title", data.get("display_title"))
         )
     except MaintenanceRequestError as exc:
         return _maintenance_error_response(exc)
@@ -124,19 +111,10 @@ def data_update_run():
     except MaintenanceRequestError as exc:
         return _maintenance_error_response(exc)
     except Exception as exc:
-        log_event(
-            "ERROR",
-            "maintenance",
-            "Data update start failed",
-            error=str(exc),
-            exception_type=type(exc).__name__,
-        )
+        log_event("ERROR", "maintenance", "Data update start failed", error=str(exc), exception_type=type(exc).__name__)
         return jsonify({"error": "data update start failed"}), 500
     if not started:
-        return jsonify({
-            "error": "maintenance_running",
-            "progress": get_maintenance_progress(),
-        }), 409
+        return jsonify({"error": "maintenance_running", "progress": get_maintenance_progress()}), 409
     return jsonify({"status": "started", "progress": get_maintenance_progress()})
 
 
@@ -151,18 +129,11 @@ def version_update_run():
         return _maintenance_error_response(exc)
     except Exception as exc:
         log_event(
-            "ERROR",
-            "maintenance",
-            "GitHub update start failed",
-            error=str(exc),
-            exception_type=type(exc).__name__,
+            "ERROR", "maintenance", "GitHub update start failed", error=str(exc), exception_type=type(exc).__name__
         )
         return jsonify({"error": "GitHub update start failed"}), 500
     if not started:
-        return jsonify({
-            "error": "maintenance_running",
-            "progress": get_maintenance_progress(),
-        }), 409
+        return jsonify({"error": "maintenance_running", "progress": get_maintenance_progress()}), 409
     return jsonify({"status": "started", "progress": get_maintenance_progress()})
 
 

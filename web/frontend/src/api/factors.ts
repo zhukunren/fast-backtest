@@ -30,7 +30,9 @@ export function fetchFactorLayers(name: string, generation?: string): Promise<Fa
 }
 
 export function fetchFactorExposures(name: string, generation?: string): Promise<FactorExposurePayload> {
-  return getJson<FactorExposurePayload>(`/api/factors/${encodeURIComponent(name)}/exposures${generationQuery(generation)}`)
+  return getJson<FactorExposurePayload>(
+    `/api/factors/${encodeURIComponent(name)}/exposures${generationQuery(generation)}`,
+  )
 }
 
 export function fetchFactorCompare(names: string[]): Promise<FactorCompareResponse> {

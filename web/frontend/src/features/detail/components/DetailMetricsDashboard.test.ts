@@ -31,6 +31,6 @@ describe('DetailMetricsDashboard', () => {
     expect(wrapper.get('.dashboard-more').text()).toContain('夏普比率')
     expect(wrapper.get('[data-metric="max_drawdown"] .metric-explanation').text()).toContain('最大跌幅')
     await wrapper.setProps({ loading: true })
-    expect(wrapper.findAll('dd:not(.metric-explanation)').every(value => value.text() === '-')).toBe(true)
+    expect(wrapper.findAll('dd:not(.metric-explanation)').every((value) => value.text() === '-')).toBe(true)
   })
 })

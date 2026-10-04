@@ -1,10 +1,10 @@
 """Volume-based factor template - trading volume and liquidity indicators."""
+
 from __future__ import annotations
 
 from factor_runtime import FactorDefinition, FactorEvaluationSpec
 from quant_runtime.features import FeatureGraph
 from quant_runtime.stores import BaseRef
-
 
 FACTOR_NAME = "volume_template"
 FACTOR_PERIODS = 20
@@ -61,11 +61,7 @@ def build_factor():
         direction=1,  # 1 = long high volume, -1 = long low volume
         universe_prefixes=UNIVERSE_PREFIXES,
         preprocessing=("winsorize",),  # Remove outliers
-        evaluation=FactorEvaluationSpec(
-            horizons=(1, 5, 10),
-            quantiles=5,
-            minimum_breadth=5,
-        ),
+        evaluation=FactorEvaluationSpec(horizons=(1, 5, 10), quantiles=5, minimum_breadth=5),
         family="volume",
         title="成交量相对强度",
         hypothesis="当前成交量相对历史均值更高的股票可能表现更好（成交量确认效应）。",

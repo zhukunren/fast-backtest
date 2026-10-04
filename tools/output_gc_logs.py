@@ -1,4 +1,5 @@
 """Consolidate legacy operational logs and enforce bounded retention."""
+
 from __future__ import annotations
 
 import hashlib
@@ -9,15 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from core.local_artifact_paths import log_root
-from tools.output_gc_safety import (
-    ACTIVE_NAME,
-    has_pinned_ancestor,
-    is_inside,
-    is_link,
-    modification_time,
-    path_size,
-)
-
+from tools.output_gc_safety import ACTIVE_NAME, has_pinned_ancestor, is_inside, is_link, modification_time, path_size
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT_ROOT = ROOT / "output"
@@ -32,9 +25,7 @@ def _is_log_file(path: Path) -> bool:
 
 def _is_run_artifact_log(path: Path) -> bool:
     name = path.name.casefold()
-    return (name.startswith("backtest_") and name.endswith(".log")) or name.startswith(
-        "run_events"
-    )
+    return (name.startswith("backtest_") and name.endswith(".log")) or name.startswith("run_events")
 
 
 def _same_file_content(left: Path, right: Path) -> bool:
@@ -56,17 +47,10 @@ def _same_file_content(left: Path, right: Path) -> bool:
 
 
 def _can_remove_duplicate(source: Path, destination: Path, *, age: float) -> bool:
-    return age >= _DUPLICATE_QUIET_SECONDS and _same_file_content(
-        source,
-        destination,
-    )
+    return age >= _DUPLICATE_QUIET_SECONDS and _same_file_content(source, destination)
 
 
-def _legacy_roots(
-    repository_root: Path,
-    output_root: Path,
-    legacy_web_log_root: Path,
-) -> dict[str, Path]:
+def _legacy_roots(repository_root: Path, output_root: Path, legacy_web_log_root: Path) -> dict[str, Path]:
     return {
         "repository": repository_root.resolve(),
         "backtest_process": (repository_root / "backtest" / "reporting").resolve(),
@@ -84,11 +68,7 @@ def _legacy_group(path: Path, roots: dict[str, Path]) -> str:
     name = path.name.casefold()
     if parent == roots["repository"] and name.endswith(".log"):
         return "repository"
-    if (
-        parent == roots["backtest_process"]
-        and name.startswith(".web-codex-")
-        and name.endswith(".log")
-    ):
+    if parent == roots["backtest_process"] and name.startswith(".web-codex-") and name.endswith(".log"):
         return "backtest_process"
     if parent == roots["output_process"] and name.endswith(".log"):
         return "output_process"
@@ -125,11 +105,7 @@ def _legacy_files(roots: dict[str, Path]) -> list[Path]:
         files.extend(
             path
             for path in sorted(root.glob(patterns[group]), key=lambda item: item.name.casefold())
-            if path.is_file()
-            and not (
-                group in {"output_process", "web_process"}
-                and _is_run_artifact_log(path)
-            )
+            if path.is_file() and not (group in {"output_process", "web_process"} and _is_run_artifact_log(path))
         )
     return sorted(set(files), key=lambda item: str(item).casefold())
 
@@ -139,10 +115,7 @@ def _central_log_files(root: Path) -> list[Path]:
     if not root.is_dir():
         return files
     for current, directories, names in os.walk(root, topdown=True, followlinks=False):
-        directories[:] = sorted(
-            [name for name in directories if not is_link(Path(current) / name)],
-            key=str.casefold,
-        )
+        directories[:] = sorted([name for name in directories if not is_link(Path(current) / name)], key=str.casefold)
         for name in sorted(names, key=str.casefold):
             path = Path(current) / name
             if _is_log_file(path) and not is_link(path) and not _is_run_artifact_log(path):
@@ -171,11 +144,7 @@ def _entry(
         reasons.append("active_marker")
     if kind == "central_log" and age < retention_seconds:
         reasons.append("within_retention")
-    if (
-        destination is not None
-        and destination.exists()
-        and action != "remove_duplicate"
-    ):
+    if destination is not None and destination.exists() and action != "remove_duplicate":
         reasons.append("destination_exists")
     return {
         "kind": kind,
@@ -217,11 +186,7 @@ def plan_log_cleanup(
         age = max(0.0, now_epoch - modification_time(path))
         action = "remove" if age >= retention_seconds else "move"
         destination = None if action == "remove" else _destination(central_root, group, path)
-        if (
-            destination is not None
-            and destination.exists()
-            and _can_remove_duplicate(path, destination, age=age)
-        ):
+        if destination is not None and destination.exists() and _can_remove_duplicate(path, destination, age=age):
             action = "remove_duplicate"
         items.append(
             _entry(
@@ -271,24 +236,15 @@ def plan_log_cleanup(
             "candidate_count": len(candidates),
             "candidate_size_bytes": sum(int(item["size_bytes"]) for item in candidates),
             "move_count": sum(1 for item in candidates if item["action"] == "move"),
-            "remove_count": sum(
-                1
-                for item in candidates
-                if item["action"] in {"remove", "remove_duplicate"}
-            ),
-            "duplicate_remove_count": sum(
-                1 for item in candidates if item["action"] == "remove_duplicate"
-            ),
+            "remove_count": sum(1 for item in candidates if item["action"] in {"remove", "remove_duplicate"}),
+            "duplicate_remove_count": sum(1 for item in candidates if item["action"] == "remove_duplicate"),
             "protected_count": len(protected),
         },
     }
 
 
 def _resolve_cleanup_target(
-    item: dict[str, Any],
-    *,
-    roots: dict[str, Path],
-    central_root: Path,
+    item: dict[str, Any], *, roots: dict[str, Path], central_root: Path
 ) -> tuple[Path, str, Path, Path | None]:
     source = Path(str(item["source"])).resolve()
     action = str(item.get("action") or "")
@@ -337,9 +293,7 @@ def apply_log_cleanup(report: dict[str, Any]) -> dict[str, Any]:
             continue
         try:
             source, action, marker_root, destination = _resolve_cleanup_target(
-                item,
-                roots=roots,
-                central_root=central_root,
+                item, roots=roots, central_root=central_root
             )
             if has_pinned_ancestor(source, stop=marker_root):
                 raise ValueError("PIN marker appeared before apply")
@@ -348,10 +302,7 @@ def apply_log_cleanup(report: dict[str, Any]) -> dict[str, Any]:
             live_age = max(0.0, apply_now - modification_time(source))
             if action == "remove" and live_age < retention_seconds:
                 raise ValueError("log became fresh before apply")
-            if (
-                action == "remove_duplicate"
-                and live_age < _DUPLICATE_QUIET_SECONDS
-            ):
+            if action == "remove_duplicate" and live_age < _DUPLICATE_QUIET_SECONDS:
                 raise ValueError("duplicate log became active before apply")
             if action == "move":
                 assert destination is not None
@@ -362,26 +313,17 @@ def apply_log_cleanup(report: dict[str, Any]) -> dict[str, Any]:
                 source.unlink()
                 removed.append({**item, "status": "removed"})
         except (OSError, ValueError) as exc:
-            newly_protected.append(
-                {
-                    **item,
-                    "status": "protected",
-                    "reasons": [f"apply:{type(exc).__name__}:{exc}"],
-                }
-            )
+            newly_protected.append({**item, "status": "protected", "reasons": [f"apply:{type(exc).__name__}:{exc}"]})
 
     report["dry_run"] = False
     report["moved"] = moved
     report["removed"] = removed
     report["protected"] = sorted(
-        [*report.get("protected", []), *newly_protected],
-        key=lambda item: str(item.get("source", "")).casefold(),
+        [*report.get("protected", []), *newly_protected], key=lambda item: str(item.get("source", "")).casefold()
     )
     report["summary"]["moved_count"] = len(moved)
     report["summary"]["removed_count"] = len(removed)
-    report["summary"]["removed_size_bytes"] = sum(
-        int(item["size_bytes"]) for item in removed
-    )
+    report["summary"]["removed_size_bytes"] = sum(int(item["size_bytes"]) for item in removed)
     report["summary"]["apply_protected_count"] = len(newly_protected)
     return report
 

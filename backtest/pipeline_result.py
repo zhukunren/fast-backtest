@@ -1,4 +1,5 @@
 """Internal signal-pipeline result contracts."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -81,9 +82,4 @@ class SignalPipelineResult:
     diagnostics: dict[str, object] | None = None
 
 
-__all__ = [
-    "AllocationBuildResult",
-    "BatchBacktestResult",
-    "SignalPipelineResult",
-    "TradeSegmentsBuildResult",
-]
+__all__ = ["AllocationBuildResult", "BatchBacktestResult", "SignalPipelineResult", "TradeSegmentsBuildResult"]

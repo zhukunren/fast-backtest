@@ -13,7 +13,6 @@ from tests_support.run_result_factory import (
 )
 from web.exporter import build_daily_holdings_payload
 
-
 pytestmark = pytest.mark.integration
 
 
@@ -54,27 +53,14 @@ def _snapshot(code: str = "SNAP.SZ") -> tuple[dict[str, object], ...]:
     return (
         {
             "trade_date": "2024-01-02",
-            "positions": [
-                {
-                    "stock_code": code,
-                    "stock_name": "Snapshot Holding",
-                    "qty": 100,
-                    "close": 10.0,
-                }
-            ],
+            "positions": [{"stock_code": code, "stock_name": "Snapshot Holding", "qty": 100, "close": 10.0}],
         },
     )
 
 
 def _assert_stable_payload_contract(payload: object) -> dict[str, object]:
     assert isinstance(payload, dict)
-    assert set(payload) == {
-        "artifact_type",
-        "schema_version",
-        "dates",
-        "holdings_by_date",
-        "summary_by_date",
-    }
+    assert set(payload) == {"artifact_type", "schema_version", "dates", "holdings_by_date", "summary_by_date"}
     assert payload["artifact_type"] == "daily_holdings"
     assert payload["schema_version"] == DAILY_HOLDINGS_SCHEMA_VERSION
     assert payload["dates"] == ["2024-01-02"]
@@ -85,10 +71,7 @@ def test_vectorized_execution_uses_slot_projection_and_stable_schema() -> None:
     curve = _equity_curve()
     result = curve_result(
         equity_curve=curve,
-        execution=vectorized_execution(
-            equity_curve=curve,
-            processed_frames={"df_1_1_with_returns": _slot_frame()},
-        ),
+        execution=vectorized_execution(equity_curve=curve, processed_frames={"df_1_1_with_returns": _slot_frame()}),
     )
 
     payload = _assert_stable_payload_contract(build_daily_holdings_payload(result))
@@ -117,10 +100,7 @@ def test_ledger_hybrid_prefers_valid_processed_frames_over_snapshots() -> None:
 
 @pytest.mark.parametrize(
     "processed_frames",
-    [
-        {},
-        {"df_1_1_with_returns": _slot_frame("")},
-    ],
+    [{}, {"df_1_1_with_returns": _slot_frame("")}],
     ids=["no-slot-frames", "slot-frame-without-valid-code"],
 )
 def test_ledger_falls_back_to_snapshots_when_slot_projection_is_empty(
@@ -131,9 +111,7 @@ def test_ledger_falls_back_to_snapshots_when_slot_projection_is_empty(
         engine_id="broker",
         equity_curve=curve,
         execution=ledger_execution(
-            equity_curve=curve,
-            processed_frames=processed_frames,
-            daily_position_snapshots=_snapshot(),
+            equity_curve=curve, processed_frames=processed_frames, daily_position_snapshots=_snapshot()
         ),
     )
 
@@ -146,9 +124,7 @@ def test_ledger_falls_back_to_snapshots_when_slot_projection_is_empty(
 
 def test_assess_vectorized_execution_keeps_slot_projection() -> None:
     result = assess_result(
-        execution=vectorized_execution(
-            processed_frames={"df_3_2_with_returns": _slot_frame("ASSESS.SZ")},
-        )
+        execution=vectorized_execution(processed_frames={"df_3_2_with_returns": _slot_frame("ASSESS.SZ")})
     )
 
     payload = _assert_stable_payload_contract(build_daily_holdings_payload(result))
@@ -161,11 +137,7 @@ def test_assess_vectorized_execution_keeps_slot_projection() -> None:
 def test_assess_snapshot_only_execution_remains_unsupported() -> None:
     curve = _equity_curve()
     result = assess_result(
-        engine_id="broker",
-        execution=ledger_execution(
-            equity_curve=curve,
-            daily_position_snapshots=_snapshot(),
-        ),
+        engine_id="broker", execution=ledger_execution(equity_curve=curve, daily_position_snapshots=_snapshot())
     )
 
     assert build_daily_holdings_payload(result) is None
@@ -177,11 +149,7 @@ def test_single_result_remains_unsupported() -> None:
 
 def test_fill_accounting_keeps_same_code_costs_isolated_by_slot() -> None:
     curve = _equity_curve()
-    first_slot = _slot_frame("SHARED.SZ").assign(
-        close=30.0,
-        position_value_abs=3_000.0,
-        equity=3_000.0,
-    )
+    first_slot = _slot_frame("SHARED.SZ").assign(close=30.0, position_value_abs=3_000.0, equity=3_000.0)
     second_slot = first_slot.copy()
     fills = pd.DataFrame(
         {
@@ -201,10 +169,7 @@ def test_fill_accounting_keeps_same_code_costs_isolated_by_slot() -> None:
         equity_curve=curve,
         execution=ledger_execution(
             equity_curve=curve,
-            processed_frames={
-                "df_1_1_with_returns": first_slot,
-                "df_2_1_with_returns": second_slot,
-            },
+            processed_frames={"df_1_1_with_returns": first_slot, "df_2_1_with_returns": second_slot},
             fills_df=fills,
         ),
     )
@@ -212,10 +177,7 @@ def test_fill_accounting_keeps_same_code_costs_isolated_by_slot() -> None:
     payload = _assert_stable_payload_contract(build_daily_holdings_payload(result))
     rows = payload["holdings_by_date"]["2024-01-02"]
 
-    assert [(row["slot"], row["cost_price"]) for row in rows] == [
-        ("1-1", 10.0),
-        ("2-1", 20.0),
-    ]
+    assert [(row["slot"], row["cost_price"]) for row in rows] == [("1-1", 10.0), ("2-1", 20.0)]
     assert [row["cost_value"] for row in rows] == [1_000.0, 2_000.0]
 
 
@@ -259,16 +221,7 @@ def test_risk_fill_is_not_double_counted_and_preserves_fee_adjusted_partial_cost
             fills_df=pd.DataFrame([buy, risk_sell]),
             risk_fills_df=pd.DataFrame([risk_sell]),
             daily_position_snapshots=(
-                {
-                    "trade_date": "2024-01-02",
-                    "positions": [
-                        {
-                            "stock_code": "RISK.SZ",
-                            "qty": 50,
-                            "close": 12.0,
-                        }
-                    ],
-                },
+                {"trade_date": "2024-01-02", "positions": [{"stock_code": "RISK.SZ", "qty": 50, "close": 12.0}]},
             ),
         ),
     )

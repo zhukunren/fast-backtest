@@ -1,35 +1,33 @@
 """Reusable array-native feature builders for stock-local strategy nodes."""
+
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
 import hashlib
 import inspect
 import math
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from threading import Lock
+
 import numpy as np
 
+from core.array_ops import group_offsets, rolling_by_offsets, shift_by_offsets
+from core.array_ops import stock_boundaries as _stock_boundaries
 from core.exceptions import DataValidationError
-from core.array_ops import (
-    group_offsets,
-    rolling_by_offsets,
-    shift_by_offsets,
-    stock_boundaries as _stock_boundaries,
-)
 from core.panel_contracts import FeatureBatch
 from core.panel_native import PanelView
-from strategies.api import (
-    SharedArrayPanelView as ArrayPanelView,
-    SharedBaseRef as BaseRef,
-    SharedFeatureGraph as FeatureGraph,
-    SharedFeatureNodeSpec as FeatureNodeSpec,
-    SharedFeatureRef as FeatureRef,
-)
-from .native_rolling import build_numba_rolling
+from strategies.api import SharedArrayPanelView as ArrayPanelView
+from strategies.api import SharedBaseRef as BaseRef
+from strategies.api import SharedFeatureGraph as FeatureGraph
+from strategies.api import SharedFeatureNodeSpec as FeatureNodeSpec
+from strategies.api import SharedFeatureRef as FeatureRef
 
+from .native_rolling import build_numba_rolling
 
 _NUMBA_LOCK = Lock()
 _NUMBA_OPS: tuple[object, ...] | None = None
+_NUMBA_FAILED_BUILDER: object | None = None
+_NUMBA_FAILURE_REASON: str | None = None
 
 
 class _NativeFeatureGraph(FeatureGraph):
@@ -72,6 +70,7 @@ def _build_numba_shift() -> object:
             if source >= 0 and stock_ids[source] == stock_ids[row]:
                 output[row] = values[source]
         return output
+
     return shift
 
 
@@ -106,6 +105,7 @@ def _build_numba_ema() -> object:
             if observed >= min_periods:
                 output[row] = previous
         return output
+
     return ema
 
 
@@ -114,16 +114,33 @@ def _build_numba_ops() -> tuple[object, ...]:
 
 
 def _numba_ops() -> tuple[object, ...] | None:
-    global _NUMBA_OPS
+    global _NUMBA_OPS, _NUMBA_FAILED_BUILDER, _NUMBA_FAILURE_REASON
     if _NUMBA_OPS is not None:
         return _NUMBA_OPS
+    if _NUMBA_FAILED_BUILDER is _build_numba_ops:
+        return None
     with _NUMBA_LOCK:
+        if _NUMBA_FAILED_BUILDER is _build_numba_ops:
+            return None
         if _NUMBA_OPS is None:
             try:
                 _NUMBA_OPS = _build_numba_ops()
+            except ImportError as exc:
+                _NUMBA_FAILED_BUILDER = _build_numba_ops
+                _NUMBA_FAILURE_REASON = str(exc)
+                return None
             except Exception:
                 return None
     return _NUMBA_OPS
+
+
+def native_backend_status() -> dict[str, object]:
+    """Report the active optional numerical backend, including import failures."""
+    functions = _numba_ops()
+    return {
+        "backend": "numba" if functions is not None else "pandas_python",
+        "reason": _NUMBA_FAILURE_REASON if functions is None else None,
+    }
 
 
 def _fallback_shift(values: np.ndarray, stock_ids: np.ndarray, periods: int) -> np.ndarray:
@@ -131,11 +148,7 @@ def _fallback_shift(values: np.ndarray, stock_ids: np.ndarray, periods: int) -> 
 
 
 def _fallback_rolling(
-    values: np.ndarray,
-    stock_ids: np.ndarray,
-    window: int,
-    min_periods: int,
-    mode: int,
+    values: np.ndarray, stock_ids: np.ndarray, window: int, min_periods: int, mode: int
 ) -> np.ndarray:
     return rolling_by_offsets(values, group_offsets(stock_ids), window, min_periods, mode)
 
@@ -153,12 +166,7 @@ def stock_shift(values: object, stock_ids: np.ndarray, periods: int = 1) -> np.n
 
 
 def stock_rolling(
-    values: object,
-    stock_ids: np.ndarray,
-    window: int,
-    *,
-    min_periods: int | None = None,
-    mode: str = "mean",
+    values: object, stock_ids: np.ndarray, window: int, *, min_periods: int | None = None, mode: str = "mean"
 ) -> np.ndarray:
     numeric = _array(values)
     window_int = int(window)
@@ -170,20 +178,11 @@ def stock_rolling(
         raise ValueError(f"unsupported rolling mode: {mode!r}")
     functions = _numba_ops()
     if functions is not None:
-        return np.asarray(
-            functions[1](numeric, stock_ids, window_int, minimum, mode_code),
-            dtype=np.float64,
-        )
+        return np.asarray(functions[1](numeric, stock_ids, window_int, minimum, mode_code), dtype=np.float64)
     return _fallback_rolling(numeric, stock_ids, window_int, minimum, mode_code)
 
 
-def stock_ema(
-    values: object,
-    stock_ids: np.ndarray,
-    span: int,
-    *,
-    min_periods: int | None = None,
-) -> np.ndarray:
+def stock_ema(values: object, stock_ids: np.ndarray, span: int, *, min_periods: int | None = None) -> np.ndarray:
     numeric = _array(values)
     span_int = int(span)
     minimum = span_int if min_periods is None else int(min_periods)
@@ -213,12 +212,9 @@ def stock_pct_change(values: object, stock_ids: np.ndarray, periods: int = 1) ->
     current = _array(values)
     previous = stock_shift(current, stock_ids, periods)
     with np.errstate(divide="ignore", invalid="ignore"):
-        return np.divide(
-            current,
-            previous,
-            out=np.full(len(current), np.nan, dtype=np.float64),
-            where=previous != 0,
-        ) - 1.0
+        return (
+            np.divide(current, previous, out=np.full(len(current), np.nan, dtype=np.float64), where=previous != 0) - 1.0
+        )
 
 
 def stock_rsi(values: object, stock_ids: np.ndarray, window: int) -> np.ndarray:
@@ -230,10 +226,7 @@ def stock_rsi(values: object, stock_ids: np.ndarray, window: int) -> np.ndarray:
     average_loss = stock_rolling(loss, stock_ids, window)
     with np.errstate(divide="ignore", invalid="ignore"):
         relative = np.divide(
-            average_gain,
-            average_loss,
-            out=np.full(len(current), np.nan, dtype=np.float64),
-            where=average_loss != 0,
+            average_gain, average_loss, out=np.full(len(current), np.nan, dtype=np.float64), where=average_loss != 0
         )
         output = 100.0 - (100.0 / (1.0 + relative))
     return output
@@ -242,22 +235,13 @@ def stock_rsi(values: object, stock_ids: np.ndarray, window: int) -> np.ndarray:
 def safe_divide(numerator: object, denominator: object) -> np.ndarray:
     left, right = np.broadcast_arrays(_array(numerator), _array(denominator))
     with np.errstate(divide="ignore", invalid="ignore"):
-        return np.divide(
-            left,
-            right,
-            out=np.full(left.shape, np.nan, dtype=np.float64),
-            where=right != 0,
-        )
+        return np.divide(left, right, out=np.full(left.shape, np.nan, dtype=np.float64), where=right != 0)
 
 
 def finite_clip(values: object, lower: float | None = None, upper: float | None = None) -> np.ndarray:
     output = _array(values)
     if lower is not None or upper is not None:
-        output = np.clip(
-            output,
-            -np.inf if lower is None else float(lower),
-            np.inf if upper is None else float(upper),
-        )
+        output = np.clip(output, -np.inf if lower is None else float(lower), np.inf if upper is None else float(upper))
     return np.asarray(output, dtype=np.float64)
 
 
@@ -286,6 +270,10 @@ class NativeStockFeatureKernel:
     backend: str = "numba"
 
     @property
+    def partition_output_dtype(self) -> str:
+        return "float64"
+
+    @property
     def source_hash(self) -> str:
         return _builder_hash(self.builder, self.kernel_id, self.output_names)
 
@@ -305,8 +293,7 @@ class NativeStockFeatureKernel:
         names = tuple(str(name) for name in built)
         if names != self.output_names:
             raise DataValidationError(
-                f"native feature kernel {self.kernel_id} returned columns {names}; "
-                f"expected {self.output_names}"
+                f"native feature kernel {self.kernel_id} returned columns {names}; expected {self.output_names}"
             )
         columns: dict[str, np.ndarray] = {}
         for name in self.output_names:
@@ -319,11 +306,7 @@ class NativeStockFeatureKernel:
             columns[name] = output
         return FeatureBatch(columns=columns)
 
-    def execute_batch(
-        self,
-        values: Mapping[str, np.ndarray],
-        row_space: object,
-    ) -> Mapping[str, object]:
+    def execute_batch(self, values: Mapping[str, np.ndarray], row_space: object) -> Mapping[str, object]:
         """Expose the shared-plan batch-kernel protocol."""
 
         return self.execute(ArrayPanelView(values, row_space)).columns
@@ -342,16 +325,18 @@ class NativeDateFeatureKernel:
     parallel_safe: bool = True
     backend: str = "numpy"
     halo: int = 0
+    parallel_builder: Callable[..., Mapping[str, object]] | None = None
+
+    @property
+    def partition_output_dtype(self) -> str:
+        return "float64"
 
     @property
     def source_hash(self) -> str:
         return _builder_hash(self.builder, self.kernel_id, self.output_names)
 
     def execute(self, panel: PanelView) -> FeatureBatch:
-        values = {
-            name: np.asarray(panel.column(name), dtype=np.float64)
-            for name in self.input_names
-        }
+        values = {name: np.asarray(panel.column(name), dtype=np.float64) for name in self.input_names}
         date_ids = np.asarray(panel.date_id_by_row, dtype=np.int64)
         built = self.builder(values, date_ids)
         if not isinstance(built, Mapping):
@@ -359,8 +344,7 @@ class NativeDateFeatureKernel:
         names = tuple(str(name) for name in built)
         if names != self.output_names:
             raise DataValidationError(
-                f"native date kernel {self.kernel_id} returned columns {names}; "
-                f"expected {self.output_names}"
+                f"native date kernel {self.kernel_id} returned columns {names}; expected {self.output_names}"
             )
         columns: dict[str, np.ndarray] = {}
         for name in self.output_names:
@@ -373,14 +357,26 @@ class NativeDateFeatureKernel:
             columns[name] = output
         return FeatureBatch(columns=columns)
 
-    def execute_batch(
-        self,
-        values: Mapping[str, np.ndarray],
-        row_space: object,
-    ) -> Mapping[str, object]:
+    def execute_batch(self, values: Mapping[str, np.ndarray], row_space: object) -> Mapping[str, object]:
         """Expose the shared-plan batch-kernel protocol."""
 
         return self.execute(ArrayPanelView(values, row_space)).columns
+
+    def execute_parallel_batch(self, values, row_space, *, executor, workers, diagnostics):
+        if self.parallel_builder is None:
+            raise DataValidationError("temporal date partitioning requires an explicit parallel builder")
+        built = self.parallel_builder(
+            values,
+            np.asarray(row_space.date_id_by_row),
+            parallel_executor=executor,
+            parallel_workers=workers,
+            diagnostics=diagnostics,
+        )
+        if not isinstance(built, Mapping) or tuple(built) != self.output_names:
+            raise DataValidationError(f"native date kernel {self.kernel_id} returned unexpected parallel outputs")
+        if any(np.asarray(value).ndim != 1 or len(value) != row_space.n_rows for value in built.values()):
+            raise DataValidationError(f"native date kernel {self.kernel_id} returned unaligned parallel outputs")
+        return built
 
 
 def make_native_stock_feature_graph(
@@ -400,10 +396,7 @@ def make_native_stock_feature_graph(
     makes the graph consumable without loading-boundary lowering.
     """
     kernel = NativeStockFeatureKernel(
-        kernel_id=kernel_id,
-        input_names=input_names,
-        output_names=output_names,
-        builder=builder,
+        kernel_id=kernel_id, input_names=input_names, output_names=output_names, builder=builder
     )
     raw_refs = tuple(BaseRef(name) for name in input_names)
 
@@ -415,11 +408,7 @@ def make_native_stock_feature_graph(
                 node_id=node_id,
                 operation_id="extension:native_feature_batch",
                 inputs=raw_refs,
-                output=FeatureRef(
-                    output_name,
-                    node_id=node_id,
-                    dtype="float64",
-                ),
+                output=FeatureRef(output_name, node_id=node_id, dtype="float64"),
                 required_raw_fields=tuple(input_names),
                 lookback=int(lookback),
                 warmup=int(warmup),
@@ -428,6 +417,7 @@ def make_native_stock_feature_graph(
                 custom_kernel=kernel,
                 row_space="panel",
                 pure=True,
+                scratch_bytes_per_row=16,
                 export=True,
                 output_stage="feature",
             )
@@ -442,6 +432,7 @@ def make_native_date_feature_node(
     output_names: tuple[str, ...],
     builder: Callable[[Mapping[str, np.ndarray], np.ndarray], Mapping[str, object]],
     halo: int = 0,
+    parallel_builder: Callable[..., Mapping[str, object]] | None = None,
 ) -> NativeDateFeatureKernel:
     return NativeDateFeatureKernel(
         kernel_id=kernel_id,
@@ -449,6 +440,7 @@ def make_native_date_feature_node(
         output_names=output_names,
         builder=builder,
         halo=int(halo),
+        parallel_builder=parallel_builder,
     )
 
 

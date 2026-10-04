@@ -42,8 +42,13 @@ describe('StrategyFocusChart', () => {
 
   it('does not let a slower previous strategy overwrite the current curve', async () => {
     let resolveOld!: (value: NetValuePayload) => void
-    api.fetchLibraryNetValue.mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve }))
-    api.fetchLibraryNetValue.mockResolvedValueOnce({ dates: data.dates, net_value: [1, .98, .95] })
+    api.fetchLibraryNetValue.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveOld = resolve
+        }),
+    )
+    api.fetchLibraryNetValue.mockResolvedValueOnce({ dates: data.dates, net_value: [1, 0.98, 0.95] })
     const wrapper = mount(StrategyFocusChart, { props: { item: { name: 'alpha' } } })
     const signal = api.fetchLibraryNetValue.mock.calls[0]![1] as AbortSignal
     await wrapper.setProps({ item: { name: 'beta' } })

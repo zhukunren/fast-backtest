@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from dataclasses import replace
-from concurrent.futures import ThreadPoolExecutor
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -16,9 +16,7 @@ from core.caching.plan_cache import ExecutionCache, NodeCacheKey
 
 def test_resource_expansion_counts_resident_memory_without_double_counting() -> None:
     budget = ResourceBudget(memory_bytes=100, cpu_tokens=2)
-    reservation = budget.reserve(
-        ResourceRequest(memory_bytes=40, cpu_tokens=1), run_id="resident-expansion",
-    )
+    reservation = budget.reserve(ResourceRequest(memory_bytes=40, cpu_tokens=1), run_id="resident-expansion")
     hold = reservation.promote(key="snapshot", memory_bytes=30)
     assert hold is not None
     before = budget.snapshot()
@@ -47,10 +45,19 @@ def test_resource_expansion_counts_resident_memory_without_double_counting() -> 
 
 def _cache_key(operation: str) -> NodeCacheKey:
     return NodeCacheKey(
-        snapshot_identity={name: "fixture" for name in (
-            "dataset_id", "content_sha256", "manifest_sha256", "semantic_fingerprint",
-            "source_config_hash", "pit_identity", "sidecar_hash", "row_space_hash",
-        )},
+        snapshot_identity={
+            name: "fixture"
+            for name in (
+                "dataset_id",
+                "content_sha256",
+                "manifest_sha256",
+                "semantic_fingerprint",
+                "source_config_hash",
+                "pit_identity",
+                "sidecar_hash",
+                "row_space_hash",
+            )
+        },
         row_space_identity="fixture",
         window={"start": "2025-01-01"},
         operation_id=operation,
@@ -68,8 +75,15 @@ def _put_cache_value(cache, kind, key, count):
     if kind == "feature":
         cache.put_features(key, {"value": values}, row_count=count)
     elif kind == "signal":
-        cache.put_signal(key, feature_names=("value",), signal_names=(), columns={"value": values},
-                         buy_raw=values > 0, sell_raw=values < 0, row_count=count)
+        cache.put_signal(
+            key,
+            feature_names=("value",),
+            signal_names=(),
+            columns={"value": values},
+            buy_raw=values > 0,
+            sell_raw=values < 0,
+            row_count=count,
+        )
     else:
         cache.get_or_compute_node(key, lambda: values)
 
@@ -78,8 +92,11 @@ def test_unused_cache_estimates_do_not_accumulate_across_requests():
     host = RuntimeHost(memory_budget_bytes=10, cpu_tokens=1)
     try:
         for variant in range(5):
-            request = RuntimeRequest(run_id=f"empty-{variant}", parameters={"variant": variant},
-                                     resource_request=ResourceRequest(cache_bytes=6))
+            request = RuntimeRequest(
+                run_id=f"empty-{variant}",
+                parameters={"variant": variant},
+                resource_request=ResourceRequest(cache_bytes=6),
+            )
             host.run(request, runner=lambda resources: resources.execution_cache.clear())
             assert host.budget.stats()["used_memory_bytes"] == 0
             assert host.stats()["cache_holds"] == 0
@@ -139,9 +156,10 @@ def test_cache_budget_rejection_preserves_previously_accounted_entries(kind):
 
 def test_cache_promotion_preserves_input_and_scratch_reservations():
     host = RuntimeHost(memory_budget_bytes=4_096, cpu_tokens=1)
-    request = RuntimeRequest(run_id="reserved-cache", resource_request=ResourceRequest(
-        memory_bytes=128, scratch_bytes=256, cache_bytes=2_048,
-    ))
+    request = RuntimeRequest(
+        run_id="reserved-cache",
+        resource_request=ResourceRequest(memory_bytes=128, scratch_bytes=256, cache_bytes=2_048),
+    )
 
     def run(resources):
         _put_cache_value(resources.execution_cache, "feature", _cache_key("first"), 8)

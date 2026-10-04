@@ -12,7 +12,6 @@ if str(ROOT) not in sys.path:
 
 import app.runtime_bootstrap_service as bootstrap_module
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -39,16 +38,8 @@ class _LoggerStub:
 def _make_ctx(*, quiet: bool = True, universe_prefixes: tuple[str, ...] = ("300", "688")) -> SimpleNamespace:
     return SimpleNamespace(
         cfg=SimpleNamespace(
-            run=SimpleNamespace(
-                quiet=quiet,
-                compute_metrics=False,
-                build_topn_trade_segments_report=False,
-            ),
-            backtest=SimpleNamespace(
-                universe_prefixes=universe_prefixes,
-                exclude_bj=True,
-                exclude_st=True,
-            ),
+            run=SimpleNamespace(quiet=quiet, compute_metrics=False, build_topn_trade_segments_report=False),
+            backtest=SimpleNamespace(universe_prefixes=universe_prefixes, exclude_bj=True, exclude_st=True),
             strategy=SimpleNamespace(module="strategy_library.builtin.offline_smoke"),
         ),
         run_id="bootstrap_test",
@@ -60,14 +51,9 @@ def _make_ctx(*, quiet: bool = True, universe_prefixes: tuple[str, ...] = ("300"
 
 
 def test_build_runtime_layout_keeps_run_log_with_run_metadata(tmp_path: Path) -> None:
-    cfg = SimpleNamespace(
-        paths=SimpleNamespace(signal_data=tmp_path / "output" / "pipeline" / "signal_data")
-    )
+    cfg = SimpleNamespace(paths=SimpleNamespace(signal_data=tmp_path / "output" / "pipeline" / "signal_data"))
 
-    output_root, run_meta_dir, log_path = bootstrap_module._build_runtime_layout(
-        cfg,
-        run_id="run-001",
-    )
+    output_root, run_meta_dir, log_path = bootstrap_module._build_runtime_layout(cfg, run_id="run-001")
 
     assert output_root == tmp_path / "output" / "pipeline"
     assert run_meta_dir == output_root / "run_meta"
@@ -85,9 +71,7 @@ def test_validate_and_log_config_marks_failed_once(monkeypatch) -> None:
     ctx.warn_collector = SimpleNamespace(emit_summary=lambda raw_print: warn_summary_calls.append(1))
 
     monkeypatch.setattr(
-        bootstrap_module,
-        "validate_config",
-        lambda cfg, *, engine_catalog: (["bad config"], ["warn config"]),
+        bootstrap_module, "validate_config", lambda cfg, *, engine_catalog: (["bad config"], ["warn config"])
     )
     monkeypatch.setattr(
         bootstrap_module,
@@ -135,9 +119,7 @@ def test_load_strategy_or_fail_marks_failed_once(monkeypatch) -> None:
 
     assert strategy is None
     assert ctx.meta == {"extra": {"status": "failed"}}
-    assert failed_reasons == [
-        "load_strategy.loader: boom:strategy_library.builtin.offline_smoke"
-    ]
+    assert failed_reasons == ["load_strategy.loader: boom:strategy_library.builtin.offline_smoke"]
     assert warn_summary_calls == [1]
     assert emitted == [
         "[ERROR] 无法加载策略: boom:strategy_library.builtin.offline_smoke",
@@ -167,9 +149,7 @@ def test_load_strategy_or_fail_records_descriptor_loader_stage(monkeypatch) -> N
     )
 
     assert service.load_strategy_or_fail(ctx) is None
-    assert failed_reasons == [
-        "load_strategy.loader: bad source:strategy_library.builtin.offline_smoke"
-    ]
+    assert failed_reasons == ["load_strategy.loader: bad source:strategy_library.builtin.offline_smoke"]
 
 
 def test_load_strategy_or_fail_publishes_loaded_descriptor(monkeypatch) -> None:
@@ -187,12 +167,7 @@ def test_load_strategy_or_fail_publishes_loaded_descriptor(monkeypatch) -> None:
 
     assert service.load_strategy_or_fail(ctx) is strategy
     assert ctx.strategy_descriptor is descriptor
-    assert calls == [
-        (
-            "strategy_library.builtin.offline_smoke",
-            {"engine": "v1", "reload_module": True},
-        )
-    ]
+    assert calls == [("strategy_library.builtin.offline_smoke", {"engine": "v1", "reload_module": True})]
 
 
 def test_log_run_start_uses_all_when_universe_prefixes_empty() -> None:
@@ -229,18 +204,13 @@ def test_clear_outputs_if_needed_emits_scoped_messages(monkeypatch) -> None:
     ctx.runtime_cache = SimpleNamespace()
 
     monkeypatch.setattr(
-        bootstrap_module,
-        "clear_output_files",
-        lambda cfg, *, output_sink=None: clear_calls.append("cleared"),
+        bootstrap_module, "clear_output_files", lambda cfg, *, output_sink=None: clear_calls.append("cleared")
     )
 
     service.clear_outputs_if_needed(ctx)
 
     assert clear_calls == ["cleared"]
-    assert emitted == [
-        "开始清理输出目录（已限定为 config.paths.* 输出路径，避免误删源码）...",
-        "清理完成",
-    ]
+    assert emitted == ["开始清理输出目录（已限定为 config.paths.* 输出路径，避免误删源码）...", "清理完成"]
 
 
 def test_log_strategy_contract_warns_when_risk_thresholds_out_of_order(monkeypatch) -> None:
@@ -253,11 +223,7 @@ def test_log_strategy_contract_warns_when_risk_thresholds_out_of_order(monkeypat
     risk_cfg = SimpleNamespace(enabled=True, warn_dd=-0.1, danger_dd=-0.05, lock_dd=-0.2)
     advanced = object()
     descriptor = SimpleNamespace(
-        strategy=strategy,
-        spec=spec,
-        risk_control=risk_cfg,
-        advanced=advanced,
-        contract_hash="contract-abc123",
+        strategy=strategy, spec=spec, risk_control=risk_cfg, advanced=advanced, contract_hash="contract-abc123"
     )
     ctx.strategy_descriptor = descriptor
     requirements = object()
@@ -285,29 +251,26 @@ def test_log_strategy_contract_warns_when_risk_thresholds_out_of_order(monkeypat
     assert ctx.logger.warnings[-1][0] == "risk_control_config %s"
     assert ctx.logger.infos[-1] == (
         "strategy_loaded run_id=%s module=%s contract_hash=%s",
-        (
-            "bootstrap_test",
-            "strategy_library.builtin.offline_smoke",
-            "contract-abc123",
-        ),
+        ("bootstrap_test", "strategy_library.builtin.offline_smoke", "contract-abc123"),
     )
 
 
-@pytest.mark.parametrize(("engine_id", "run_mode", "supports_dynamic"), [
-    (None, None, False),
-    ("target_weight", None, False),
-    ("target_weight", "curve", True),
-    ("target_weight", "assess", True),
-    ("target_weight", "single", False),
-    ("legacy", "curve", False),
-    ("broker", "curve", False),
-    ("fixed_rebalance", "curve", False),
-])
-def test_runtime_capabilities_follow_registered_decision_source_and_mode(
-    engine_id, run_mode, supports_dynamic,
-) -> None:
+@pytest.mark.parametrize(
+    ("engine_id", "run_mode", "supports_dynamic"),
+    [
+        (None, None, False),
+        ("target_weight", None, False),
+        ("target_weight", "curve", True),
+        ("target_weight", "assess", True),
+        ("target_weight", "single", False),
+        ("legacy", "curve", False),
+        ("broker", "curve", False),
+        ("fixed_rebalance", "curve", False),
+    ],
+)
+def test_runtime_capabilities_follow_registered_decision_source_and_mode(engine_id, run_mode, supports_dynamic) -> None:
     runtime = bootstrap_module.RuntimeEnvironment.standard_v1(
-        panel_source="parquet", portfolio_engine=engine_id, run_mode=run_mode,
+        panel_source="parquet", portfolio_engine=engine_id, run_mode=run_mode
     )
     assert ("target_weight_decision" in runtime.supported_capabilities) is supports_dynamic
     assert ("portfolio_construction" in runtime.supported_capabilities) is supports_dynamic
@@ -352,13 +315,16 @@ def test_bootstrap_accepts_dynamic_strategy_on_registered_target_weight_route():
     assert "target_weight_decision" in ctx.strategy_runtime_requirements.required_runtime_capabilities
 
 
-@pytest.mark.parametrize(("engine_id", "run_mode", "message"), [
-    ("legacy", "curve", "decision kind does not match"),
-    ("broker", "curve", "decision kind does not match"),
-    ("fixed_rebalance", "curve", "decision kind does not match"),
-    ("target_weight", "single", "does not support single"),
-    ("legacy", "single", "does not support single"),
-])
+@pytest.mark.parametrize(
+    ("engine_id", "run_mode", "message"),
+    [
+        ("legacy", "curve", "decision kind does not match"),
+        ("broker", "curve", "decision kind does not match"),
+        ("fixed_rebalance", "curve", "decision kind does not match"),
+        ("target_weight", "single", "does not support single"),
+        ("legacy", "single", "does not support single"),
+    ],
+)
 def test_bootstrap_rejects_dynamic_strategy_on_incompatible_route(engine_id, run_mode, message):
     ctx, strategy = _dynamic_strategy_context(engine_id=engine_id, run_mode=run_mode)
 

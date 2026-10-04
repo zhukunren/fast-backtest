@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import json
-
-
 import os
 import sys
 from pathlib import Path
@@ -21,13 +19,11 @@ import tools.run_static_allocation_backtest as static_allocation_tool  # noqa: E
 import tools.validate_strategy as validate_strategy  # noqa: E402
 from core.exceptions import DataSourceError
 
-
 pytestmark = pytest.mark.unit
 
 
 def test_static_allocation_tool_requires_local_calendar_before_quote_loading(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     import config
 
@@ -49,12 +45,7 @@ def test_static_allocation_tool_requires_local_calendar_before_quote_loading(
 
     with pytest.raises(DataSourceError, match="trade_calendar\\.csv"):
         static_allocation_tool.run(
-            SimpleNamespace(
-                weights='{"AAA.SH": 1.0}',
-                weight_schedule="",
-                start="20240102",
-                end="20240131",
-            )
+            SimpleNamespace(weights='{"AAA.SH": 1.0}', weight_schedule="", start="20240102", end="20240131")
         )
 
 
@@ -67,18 +58,7 @@ def test_validate_strategy_main_uses_lazy_loaded_deps(monkeypatch, tmp_path, cap
             seen["protocol_path"] = path
             return {"version": "1"}
 
-        def run(
-            self,
-            *,
-            base_cfg,
-            module,
-            protocol,
-            output_root,
-            campaign_id,
-            candidate_id,
-            campaign_db,
-            promotion,
-        ):
+        def run(self, *, base_cfg, module, protocol, output_root, campaign_id, candidate_id, campaign_db, promotion):
             seen["base_cfg"] = base_cfg
             seen["module"] = module
             seen["protocol"] = protocol
@@ -95,9 +75,7 @@ def test_validate_strategy_main_uses_lazy_loaded_deps(monkeypatch, tmp_path, cap
             }
 
     monkeypatch.setattr(
-        validate_strategy,
-        "_load_validation_deps",
-        lambda: (lambda *, reload=False: fake_cfg, _FakeService),
+        validate_strategy, "_load_validation_deps", lambda: (lambda *, reload=False: fake_cfg, _FakeService)
     )
     monkeypatch.setattr(
         validate_strategy.argparse.ArgumentParser,
@@ -130,9 +108,7 @@ def test_validate_strategy_main_uses_lazy_loaded_deps(monkeypatch, tmp_path, cap
 
 def test_run_curated_regression_dry_run_prints_curated_pytest_commands(monkeypatch, capsys) -> None:
     monkeypatch.setattr(
-        run_curated_regression,
-        "parse_args",
-        lambda: SimpleNamespace(group="integration", dry_run=True, json_out=None),
+        run_curated_regression, "parse_args", lambda: SimpleNamespace(group="integration", dry_run=True, json_out=None)
     )
 
     rc = run_curated_regression.main()
@@ -159,9 +135,7 @@ def test_run_curated_regression_runs_selected_groups_in_order(monkeypatch) -> No
         returncode = 0
 
     monkeypatch.setattr(
-        run_curated_regression,
-        "parse_args",
-        lambda: SimpleNamespace(group="all", dry_run=False, json_out=None),
+        run_curated_regression, "parse_args", lambda: SimpleNamespace(group="all", dry_run=False, json_out=None)
     )
 
     def _fake_run(command, cwd, check, env=None):
@@ -186,9 +160,7 @@ def test_run_curated_regression_runs_selected_groups_in_order(monkeypatch) -> No
 
 def test_run_curated_regression_gate_dry_run_prints_debt_audit_perf_commands(monkeypatch, capsys) -> None:
     monkeypatch.setattr(
-        run_curated_regression,
-        "parse_args",
-        lambda: SimpleNamespace(group="gate", dry_run=True, json_out=None),
+        run_curated_regression, "parse_args", lambda: SimpleNamespace(group="gate", dry_run=True, json_out=None)
     )
 
     rc = run_curated_regression.main()
@@ -218,9 +190,7 @@ def test_run_curated_regression_runs_audit_as_data_quality_command(monkeypatch) 
         returncode = 0
 
     monkeypatch.setattr(
-        run_curated_regression,
-        "parse_args",
-        lambda: SimpleNamespace(group="audit", dry_run=False, json_out=None),
+        run_curated_regression, "parse_args", lambda: SimpleNamespace(group="audit", dry_run=False, json_out=None)
     )
 
     def _fake_run(command, cwd, check, env=None):
@@ -313,16 +283,7 @@ def test_data_quality_audit_main_sets_validation_env_and_writes_report(monkeypat
 
     monkeypatch.setattr(data_quality_audit.subprocess, "run", _fake_run)
 
-    rc = data_quality_audit.main(
-        [
-            "--target",
-            "local-source",
-            "--sample-size",
-            "50",
-            "--json-out",
-            str(json_out),
-        ]
-    )
+    rc = data_quality_audit.main(["--target", "local-source", "--sample-size", "50", "--json-out", str(json_out)])
 
     payload = json.loads(json_out.read_text(encoding="utf-8"))
     assert rc == 0
@@ -351,14 +312,7 @@ def test_data_quality_audit_price_frame_quality_target_writes_reports(tmp_path) 
     json_out = tmp_path / "price_quality.json"
 
     rc = data_quality_audit.main(
-        [
-            "--target",
-            "price-frame-quality",
-            "--input",
-            str(tmp_path),
-            "--json-out",
-            str(json_out),
-        ]
+        ["--target", "price-frame-quality", "--input", str(tmp_path), "--json-out", str(json_out)]
     )
 
     payload = json.loads(json_out.read_text(encoding="utf-8"))
@@ -397,16 +351,7 @@ def test_data_quality_audit_panel_manifest_target_writes_report(tmp_path) -> Non
     )
     json_out = tmp_path / "manifest_audit.json"
 
-    rc = data_quality_audit.main(
-        [
-            "--target",
-            "panel-manifest",
-            "--input",
-            str(manifest),
-            "--json-out",
-            str(json_out),
-        ]
-    )
+    rc = data_quality_audit.main(["--target", "panel-manifest", "--input", str(manifest), "--json-out", str(json_out)])
 
     payload = json.loads(json_out.read_text(encoding="utf-8"))
     assert rc == 0
@@ -447,16 +392,7 @@ def test_data_quality_audit_panel_manifest_rejects_tampered_panel(tmp_path) -> N
     os.utime(panel, ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
     json_out = tmp_path / "manifest_audit_tampered.json"
 
-    rc = data_quality_audit.main(
-        [
-            "--target",
-            "panel-manifest",
-            "--input",
-            str(panel),
-            "--json-out",
-            str(json_out),
-        ]
-    )
+    rc = data_quality_audit.main(["--target", "panel-manifest", "--input", str(panel), "--json-out", str(json_out)])
 
     payload = json.loads(json_out.read_text(encoding="utf-8"))
     issue_codes = {item["code"] for item in payload["report"]["issues"]}
@@ -477,16 +413,7 @@ def test_data_quality_audit_point_in_time_target_rejects_future_rows(tmp_path) -
     ).to_csv(data_path, index=False)
     json_out = tmp_path / "pit.json"
 
-    rc = data_quality_audit.main(
-        [
-            "--target",
-            "point-in-time",
-            "--input",
-            str(data_path),
-            "--json-out",
-            str(json_out),
-        ]
-    )
+    rc = data_quality_audit.main(["--target", "point-in-time", "--input", str(data_path), "--json-out", str(json_out)])
 
     payload = json.loads(json_out.read_text(encoding="utf-8"))
     assert rc == 1

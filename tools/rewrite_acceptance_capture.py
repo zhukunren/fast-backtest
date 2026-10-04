@@ -1,4 +1,5 @@
 """Capture fixed workload and owner reports for rewrite acceptance."""
+
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -6,27 +7,17 @@ from pathlib import Path
 from typing import Any
 
 from .rewrite_acceptance_capture_common import WEB_CASES
-from .rewrite_acceptance_capture_offline import _capture_offline_sample
+from .rewrite_acceptance_capture_offline import _capture_offline_sample, capture_owner_report
 from .rewrite_acceptance_capture_offline import capture_offline_report as _capture_offline_report
-from .rewrite_acceptance_capture_offline import capture_owner_report
-from .rewrite_acceptance_capture_web_protocol import load_web_protocol
-from .rewrite_acceptance_capture_web_protocol import select_web_protocol_owners
-from .rewrite_acceptance_capture_web_runner import _run_web_sample
+from .rewrite_acceptance_capture_web_protocol import load_web_protocol, select_web_protocol_owners
 from .rewrite_acceptance_capture_web_report import capture_web_protocol_pair as _capture_web_protocol_pair
+from .rewrite_acceptance_capture_web_runner import _run_web_sample
 from .rewrite_acceptance_compare import WEB_REPORT_KIND, WEB_REPORT_SCHEMA_VERSION
 
 
-def capture_offline_report(
-    output_path: Path,
-    *,
-    paired_runs: int = 15,
-    warmup_runs: int = 1,
-) -> dict[str, object]:
+def capture_offline_report(output_path: Path, *, paired_runs: int = 15, warmup_runs: int = 1) -> dict[str, object]:
     return _capture_offline_report(
-        output_path,
-        paired_runs=paired_runs,
-        warmup_runs=warmup_runs,
-        sample_runner=_capture_offline_sample,
+        output_path, paired_runs=paired_runs, warmup_runs=warmup_runs, sample_runner=_capture_offline_sample
     )
 
 

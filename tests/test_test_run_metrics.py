@@ -9,7 +9,6 @@ import pytest
 from tools import full_quality_gate
 from tools.test_run_metrics import build_metrics, main, parse_junit_report
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -42,7 +41,19 @@ def _write_report(path: Path, cases: str, *, duration: str = "1.00") -> None:
 
 def test_build_metrics_extracts_counts_failures_and_slowest_tests(tmp_path: Path) -> None:
     report = tmp_path / "single.xml"
-    windows_path = "C:" + chr(92) + "Users" + chr(92) + "alice" + chr(92) + "checkout" + chr(92) + "tests" + chr(92) + "test_demo.py"
+    windows_path = (
+        "C:"
+        + chr(92)
+        + "Users"
+        + chr(92)
+        + "alice"
+        + chr(92)
+        + "checkout"
+        + chr(92)
+        + "tests"
+        + chr(92)
+        + "test_demo.py"
+    )
     _write_report(
         report,
         f"""
@@ -120,24 +131,14 @@ def test_build_metrics_measures_flaky_cases_across_reports(tmp_path: Path) -> No
     assert payload["flakiness"]["observed_case_count"] == 3
     assert payload["flakiness"]["flaky_case_count"] == 2
     assert payload["flakiness"]["flaky_rate"] == pytest.approx(2 / 3)
-    assert payload["flakiness"]["flaky_cases"] == [
-        "tests/test_flaky.py::test_alpha",
-        "tests/test_flaky.py::test_beta",
-    ]
+    assert payload["flakiness"]["flaky_cases"] == ["tests/test_flaky.py::test_alpha", "tests/test_flaky.py::test_beta"]
 
 
 @pytest.mark.parametrize(
     ("contents", "message"),
-    (
-        ("<testsuites>", "invalid JUnit XML"),
-        ("<testsuites />", "contains no testcase elements"),
-    ),
+    (("<testsuites>", "invalid JUnit XML"), ("<testsuites />", "contains no testcase elements")),
 )
-def test_parse_junit_report_rejects_invalid_or_empty_reports(
-    tmp_path: Path,
-    contents: str,
-    message: str,
-) -> None:
+def test_parse_junit_report_rejects_invalid_or_empty_reports(tmp_path: Path, contents: str, message: str) -> None:
     report = tmp_path / "invalid.xml"
     report.write_text(contents, encoding="utf-8")
 
@@ -145,10 +146,7 @@ def test_parse_junit_report_rejects_invalid_or_empty_reports(
         parse_junit_report(report)
 
 
-def test_metrics_cli_does_not_expose_host_path_on_invalid_report(
-    tmp_path: Path,
-    capsys,
-) -> None:
+def test_metrics_cli_does_not_expose_host_path_on_invalid_report(tmp_path: Path, capsys) -> None:
     report = tmp_path / "empty.xml"
     report.write_text("<testsuites />", encoding="utf-8")
 
@@ -159,10 +157,7 @@ def test_metrics_cli_does_not_expose_host_path_on_invalid_report(
     assert str(tmp_path) not in output
 
 
-def test_full_quality_gate_embeds_test_run_metrics_from_structured_output(
-    tmp_path: Path,
-    monkeypatch,
-) -> None:
+def test_full_quality_gate_embeds_test_run_metrics_from_structured_output(tmp_path: Path, monkeypatch) -> None:
     junit_xml = tmp_path / "tests.xml"
     _write_report(
         junit_xml,
@@ -173,14 +168,7 @@ def test_full_quality_gate_embeds_test_run_metrics_from_structured_output(
     metrics_json.write_text(json.dumps(build_metrics([junit_xml])), encoding="utf-8")
     spec = full_quality_gate.GateCommand(
         "test_run_metrics",
-        (
-            sys.executable,
-            "tools/test_run_metrics.py",
-            "--junitxml",
-            str(junit_xml),
-            "--json-out",
-            str(metrics_json),
-        ),
+        (sys.executable, "tools/test_run_metrics.py", "--junitxml", str(junit_xml), "--json-out", str(metrics_json)),
     )
 
     class _Completed:
@@ -201,11 +189,20 @@ def test_full_quality_gate_embeds_test_run_metrics_from_structured_output(
     assert summary["flakiness"]["status"] == "insufficient_replicates"
 
 
-def test_full_quality_gate_rejects_nonportable_test_run_metrics(
-    tmp_path: Path,
-    monkeypatch,
-) -> None:
-    host_path = "C:" + chr(92) + "Users" + chr(92) + "alice" + chr(92) + "checkout" + chr(92) + "tests" + chr(92) + "test_demo.py"
+def test_full_quality_gate_rejects_nonportable_test_run_metrics(tmp_path: Path, monkeypatch) -> None:
+    host_path = (
+        "C:"
+        + chr(92)
+        + "Users"
+        + chr(92)
+        + "alice"
+        + chr(92)
+        + "checkout"
+        + chr(92)
+        + "tests"
+        + chr(92)
+        + "test_demo.py"
+    )
     metrics_json = tmp_path / "metrics.json"
     metrics_json.write_text(
         json.dumps(
@@ -269,32 +266,15 @@ def test_full_quality_gate_rejects_nonportable_test_run_metrics(
     assert str(tmp_path) not in json.dumps(payload)
 
 
-def test_full_quality_gate_collects_failure_metrics_before_returning(
-    tmp_path: Path,
-    monkeypatch,
-) -> None:
+def test_full_quality_gate_collects_failure_metrics_before_returning(tmp_path: Path, monkeypatch) -> None:
     junit_xml = tmp_path / "tests.xml"
     metrics_json = tmp_path / "metrics.json"
     full_spec = full_quality_gate.GateCommand(
-        "full_v1_tests",
-        (
-            sys.executable,
-            "-m",
-            "pytest",
-            "--junitxml",
-            str(junit_xml),
-        ),
+        "full_v1_tests", (sys.executable, "-m", "pytest", "--junitxml", str(junit_xml))
     )
     metrics_spec = full_quality_gate.GateCommand(
         "test_run_metrics",
-        (
-            sys.executable,
-            "tools/test_run_metrics.py",
-            "--junitxml",
-            str(junit_xml),
-            "--json-out",
-            str(metrics_json),
-        ),
+        (sys.executable, "tools/test_run_metrics.py", "--junitxml", str(junit_xml), "--json-out", str(metrics_json)),
     )
 
     class _Completed:
@@ -316,22 +296,14 @@ def test_full_quality_gate_collects_failure_metrics_before_returning(
         return _Completed(0)
 
     monkeypatch.setattr(full_quality_gate, "collect_run_identity", _clean_test_identity)
-    monkeypatch.setattr(
-        full_quality_gate,
-        "build_gate_commands",
-        lambda **kwargs: [full_spec, metrics_spec],
-    )
+    monkeypatch.setattr(full_quality_gate, "build_gate_commands", lambda **kwargs: [full_spec, metrics_spec])
     monkeypatch.setattr(full_quality_gate.subprocess, "run", _run)
 
     payload = full_quality_gate.run_full_quality_gate(profile="ci")
 
     assert payload["ok"] is False
     assert payload["failed_step"] == "full_v1_tests"
-    assert [step["name"] for step in payload["steps"]] == [
-        "full_v1_tests",
-        "test_run_metrics",
-        "worktree_stability",
-    ]
+    assert [step["name"] for step in payload["steps"]] == ["full_v1_tests", "test_run_metrics", "worktree_stability"]
     assert payload["steps"][1]["ok"] is True, payload["steps"][1].get("error")
     assert payload["steps"][1]["summary"]["test_run_metrics"]["failure_localization"][0]["nodeid"] == (
         "tests/test_demo.py::test_failure"

@@ -1,4 +1,5 @@
 """Report differences between independent Web strategy owners and references."""
+
 from __future__ import annotations
 
 import argparse
@@ -12,11 +13,7 @@ from pathlib import Path
 from statistics import median
 from typing import Any, Mapping
 
-from strategies.independence import (
-    STRATEGY_CLUSTER_SIMILARITY_LIMIT,
-    normalized_signal_logic_tokens,
-)
-
+from strategies.independence import STRATEGY_CLUSTER_SIMILARITY_LIMIT, normalized_signal_logic_tokens
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_BASELINE = ROOT / "config" / "web_strategy_drift_baseline.json"
@@ -32,13 +29,12 @@ CANONICAL_ROOTS = (
 def _repo_files(root: Path, pattern: str) -> list[str]:
     try:
         completed = subprocess.run(
-            ["git", "ls-files", pattern],
-            cwd=str(root),
-            capture_output=True,
-            text=True,
-            check=True,
+            ["git", "ls-files", pattern], cwd=str(root), capture_output=True, text=True, check=True
         )
-        return sorted((line.strip().replace("\\", "/") for line in completed.stdout.splitlines() if line.strip()), key=str.casefold)
+        return sorted(
+            (line.strip().replace("\\", "/") for line in completed.stdout.splitlines() if line.strip()),
+            key=str.casefold,
+        )
     except (OSError, subprocess.SubprocessError):
         return []
 
@@ -73,7 +69,10 @@ def _canonical_candidates(root: Path) -> dict[str, list[str]]:
                 continue
             candidates.setdefault(identity, []).append(relative)
     for identity in candidates:
-        candidates[identity] = sorted(candidates[identity], key=lambda item: (CANONICAL_ROOTS.index(str(Path(item).parent).replace("\\", "/")), item.casefold()))
+        candidates[identity] = sorted(
+            candidates[identity],
+            key=lambda item: (CANONICAL_ROOTS.index(str(Path(item).parent).replace("\\", "/")), item.casefold()),
+        )
     return candidates
 
 
@@ -93,12 +92,7 @@ def _row(root: Path, web_path: str, candidates: dict[str, list[str]], threshold:
         }
     canonical_path = canonical_paths[0]
     canonical = _source_metrics(root / canonical_path, canonical_path)
-    similarity = difflib.SequenceMatcher(
-        None,
-        web["logic"],
-        canonical["logic"],
-        autojunk=False,
-    ).ratio()
+    similarity = difflib.SequenceMatcher(None, web["logic"], canonical["logic"], autojunk=False).ratio()
     source_equal = web["sha256"] == canonical["sha256"]
     status = "in_sync" if source_equal else "source_drift" if similarity >= threshold else "logic_drift"
     return {
@@ -115,10 +109,7 @@ def _row(root: Path, web_path: str, candidates: dict[str, list[str]], threshold:
 def _is_signal_web_owner(root: Path, web_path: str) -> bool:
     """Keep the signal-source drift baseline separate from target-weight owners."""
     config_path = root / Path(web_path).parent / "config.ini"
-    parser = configparser.ConfigParser(
-        interpolation=None,
-        inline_comment_prefixes=("#", ";"),
-    )
+    parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
     try:
         parser.read(config_path, encoding="utf-8")
     except (configparser.Error, OSError, UnicodeError):
@@ -129,9 +120,7 @@ def _is_signal_web_owner(root: Path, web_path: str) -> bool:
 
 def build_drift_report(root: Path = ROOT, *, threshold: float = STRATEGY_CLUSTER_SIMILARITY_LIMIT) -> dict[str, Any]:
     web_paths = [
-        path
-        for path in _repo_files(root, "web/strategy_library/*/strategy.py")
-        if _is_signal_web_owner(root, path)
+        path for path in _repo_files(root, "web/strategy_library/*/strategy.py") if _is_signal_web_owner(root, path)
     ]
     candidates = _canonical_candidates(root)
     rows = [_row(root, path, candidates, threshold) for path in web_paths]
@@ -159,10 +148,7 @@ def build_drift_report(root: Path = ROOT, *, threshold: float = STRATEGY_CLUSTER
     return report
 
 
-def compare_drift_baseline(
-    report: Mapping[str, Any],
-    baseline: Mapping[str, Any],
-) -> list[str]:
+def compare_drift_baseline(report: Mapping[str, Any], baseline: Mapping[str, Any]) -> list[str]:
     """Return stable, machine-readable differences from a frozen report."""
 
     comparable_keys = ("schema_version", "threshold", "status", "counts", "similarity", "rows")
@@ -224,9 +210,7 @@ def _validate_dispositions(report: Mapping[str, Any], path: Path) -> list[str]:
     if stale:
         failures.append(f"dispositions reference non-logic-drift owners: {stale}")
     for name in sorted(logic_drift & set(by_name), key=str.casefold):
-        report_row = next(
-            row for row in report["rows"] if isinstance(row, Mapping) and row.get("name") == name
-        )
+        report_row = next(row for row in report["rows"] if isinstance(row, Mapping) and row.get("name") == name)
         expected = str(report_row.get("canonical", {}).get("path") or "")
         actual = str(by_name[name].get("canonical_path") or "")
         if expected != actual:

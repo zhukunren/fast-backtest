@@ -1,6 +1,7 @@
 """
 Shared result payload builders for Web batch/library background runs.
 """
+
 from __future__ import annotations
 
 import time
@@ -34,20 +35,9 @@ def build_batch_strategy_result(
 
 
 def build_library_run_result(
-    name: str,
-    *,
-    module: str = "",
-    status: str = "failed",
-    duration_sec: float = 0.0,
-    error: str | None = None,
+    name: str, *, module: str = "", status: str = "failed", duration_sec: float = 0.0, error: str | None = None
 ) -> dict[str, Any]:
-    return {
-        "name": name,
-        "module": module,
-        "status": status,
-        "duration_sec": duration_sec,
-        "error": error,
-    }
+    return {"name": name, "module": module, "status": status, "duration_sec": duration_sec, "error": error}
 
 
 def apply_duration(result: dict[str, Any], *, started_at: float) -> dict[str, Any]:
@@ -55,8 +45,4 @@ def apply_duration(result: dict[str, Any], *, started_at: float) -> dict[str, An
     return result
 
 
-__all__ = [
-    "apply_duration",
-    "build_batch_strategy_result",
-    "build_library_run_result",
-]
+__all__ = ["apply_duration", "build_batch_strategy_result", "build_library_run_result"]

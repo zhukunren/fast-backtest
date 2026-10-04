@@ -44,9 +44,7 @@ describe('API endpoint adapters', () => {
   it('encodes strategy names as a single path segment', () => {
     fetchLibraryDetail('alpha/beta? 中文')
 
-    expect(getJsonMock).toHaveBeenCalledWith(
-      '/api/strategies/alpha%2Fbeta%3F%20%E4%B8%AD%E6%96%87/detail',
-    )
+    expect(getJsonMock).toHaveBeenCalledWith('/api/strategies/alpha%2Fbeta%3F%20%E4%B8%AD%E6%96%87/detail')
     expect(libraryReportUrl('alpha/beta')).toBe('/api/strategies/alpha%2Fbeta/report')
   })
 
@@ -54,8 +52,16 @@ describe('API endpoint adapters', () => {
     ['health', () => fetchLibraryHealth(), '/api/strategies/health'],
     ['trade records', () => fetchLibraryTradeRecords('alpha/beta'), '/api/strategies/alpha%2Fbeta/trades/records'],
     ['trade summary', () => fetchLibraryTradeSummary('alpha/beta'), '/api/strategies/alpha%2Fbeta/trades/summary'],
-    ['holdings history', () => fetchLibraryHoldingsHistory('alpha/beta'), '/api/strategies/alpha%2Fbeta/holdings/history'],
-    ['holdings summary', () => fetchLibraryHoldingsSummary('alpha/beta'), '/api/strategies/alpha%2Fbeta/holdings/summary'],
+    [
+      'holdings history',
+      () => fetchLibraryHoldingsHistory('alpha/beta'),
+      '/api/strategies/alpha%2Fbeta/holdings/history',
+    ],
+    [
+      'holdings summary',
+      () => fetchLibraryHoldingsSummary('alpha/beta'),
+      '/api/strategies/alpha%2Fbeta/holdings/summary',
+    ],
     ['metrics', () => fetchLibraryMetrics('alpha/beta'), '/api/strategies/alpha%2Fbeta/metrics'],
     ['analysis', () => fetchLibraryAnalysis('alpha/beta'), '/api/strategies/alpha%2Fbeta/analysis'],
     ['market states', () => fetchLibraryMarketStates('alpha/beta'), '/api/strategies/alpha%2Fbeta/market_states'],
@@ -72,10 +78,7 @@ describe('API endpoint adapters', () => {
 
     fetchLibraryNetValue('alpha/beta', controller.signal)
 
-    expect(getJsonMock).toHaveBeenCalledWith(
-      '/api/strategies/alpha%2Fbeta/net_value',
-      controller.signal,
-    )
+    expect(getJsonMock).toHaveBeenCalledWith('/api/strategies/alpha%2Fbeta/net_value', controller.signal)
   })
 
   it('encodes the complete compare-name list and forwards cancellation', () => {
@@ -96,11 +99,7 @@ describe('API endpoint adapters', () => {
     expect(getJsonMock).toHaveBeenLastCalledWith('/api/logs?limit=25', undefined, true)
 
     fetchLogTail(80, 'run 01.jsonl')
-    expect(getJsonMock).toHaveBeenLastCalledWith(
-      '/api/logs/tail?lines=80&file=run+01.jsonl',
-      undefined,
-      true,
-    )
+    expect(getJsonMock).toHaveBeenLastCalledWith('/api/logs/tail?lines=80&file=run+01.jsonl', undefined, true)
 
     fetchLogTail()
     expect(getJsonMock).toHaveBeenLastCalledWith('/api/logs/tail?lines=120', undefined, true)

@@ -92,12 +92,7 @@ def _validated_public_origin(env: Mapping[str, str], *, mode: str) -> str:
     return _render_origin(origin)
 
 
-def serve_web_app(
-    app: Any,
-    *,
-    event_logger: Callable[..., None],
-    environ: Mapping[str, str] | None = None,
-) -> None:
+def serve_web_app(app: Any, *, event_logger: Callable[..., None], environ: Mapping[str, str] | None = None) -> None:
     env = os.environ if environ is None else environ
     host = str(env.get("WEB_HOST") or "127.0.0.1").strip()
     port = _parse_port(env.get("WEB_PORT", "5000"))
@@ -137,24 +132,12 @@ def serve_web_app(
         web_threads=web_threads,
     )
     if mode == "development":
-        app.run(
-            host=host,
-            port=port,
-            debug=debug,
-            use_reloader=False,
-            threaded=True,
-        )
+        app.run(host=host, port=port, debug=debug, use_reloader=False, threaded=True)
         return
 
     from waitress import serve
 
-    serve(
-        app,
-        host=host,
-        port=port,
-        threads=web_threads,
-        clear_untrusted_proxy_headers=True,
-    )
+    serve(app, host=host, port=port, threads=web_threads, clear_untrusted_proxy_headers=True)
 
 
 __all__ = ["serve_web_app"]

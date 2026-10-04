@@ -2,12 +2,7 @@ from __future__ import annotations
 
 import os
 
-from core.runtime_flags import (
-    RuntimeFlags,
-    get_runtime_flags,
-    runtime_flags_scope,
-    runtime_flags_snapshot_scope,
-)
+from core.runtime_flags import RuntimeFlags, get_runtime_flags, runtime_flags_scope, runtime_flags_snapshot_scope
 
 
 def test_runtime_flags_scope_does_not_mutate_process_environment_by_default(monkeypatch) -> None:

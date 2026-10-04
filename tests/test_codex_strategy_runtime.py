@@ -9,7 +9,6 @@ import pytest
 
 from tools import codex_strategy
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -25,9 +24,7 @@ def test_codex_strategy_top_level_help_lists_all_commands(flag, capsys) -> None:
 
 
 def test_compile_explains_the_loaded_strategy_plan(capsys) -> None:
-    rc = codex_strategy.main(
-        ["compile", "--module", "strategy_library.builtin.offline_smoke", "--json"]
-    )
+    rc = codex_strategy.main(["compile", "--module", "strategy_library.builtin.offline_smoke", "--json"])
 
     payload = json.loads(capsys.readouterr().out)
     assert rc == 0
@@ -109,9 +106,7 @@ def test_capabilities_supports_registry_text_and_single_json(monkeypatch, capsys
         return records[capability_id]
 
     api = SimpleNamespace(
-        STANDARD_RUNTIME_ID="v1",
-        list_capabilities=lambda: ("market_features", "panel"),
-        capability_payload=_payload,
+        STANDARD_RUNTIME_ID="v1", list_capabilities=lambda: ("market_features", "panel"), capability_payload=_payload
     )
     monkeypatch.setattr(codex_strategy, "_authoring_api", lambda: api)
 
@@ -140,15 +135,10 @@ def test_capabilities_forwards_dynamic_engine_context(monkeypatch, capsys) -> No
 
     def _payload(capability_id=None, **kwargs):
         calls.append({"capability_id": capability_id, **kwargs})
-        return {
-            "id": capability_id,
-            "runtime": {"id": "v1", "status": "available", "missing_capabilities": []},
-        }
+        return {"id": capability_id, "runtime": {"id": "v1", "status": "available", "missing_capabilities": []}}
 
     monkeypatch.setattr(
-        codex_strategy,
-        "_authoring_api",
-        lambda: SimpleNamespace(STANDARD_RUNTIME_ID="v1", capability_payload=_payload),
+        codex_strategy, "_authoring_api", lambda: SimpleNamespace(STANDARD_RUNTIME_ID="v1", capability_payload=_payload)
     )
 
     rc = codex_strategy.main(
@@ -188,14 +178,10 @@ def test_fields_supports_alias_lookup_and_safe_configured_payload(monkeypatch, c
             "reserved_fields": ["trade_date", "stock_code", "volume", "direction"],
             "fields": [field.to_dict()],
         },
-        standard_runtime_payload=lambda: {
-            "id": "v1",
-            "supported_capabilities": ["cross_section_transforms"],
-        },
+        standard_runtime_payload=lambda: {"id": "v1", "supported_capabilities": ["cross_section_transforms"]},
     )
     cfg = SimpleNamespace(
-        panel=SimpleNamespace(source="parquet"),
-        mysql=SimpleNamespace(daily_fields=("amount", "net_mf_amount")),
+        panel=SimpleNamespace(source="parquet"), mysql=SimpleNamespace(daily_fields=("amount", "net_mf_amount"))
     )
 
     import config
@@ -211,19 +197,10 @@ def test_fields_supports_alias_lookup_and_safe_configured_payload(monkeypatch, c
     configured = payload["configured_environment"]
     assert configured == {
         "claim": "configured_not_guaranteed_present",
-        "configured_input_fields": [
-            "trade_date",
-            "stock_code",
-            "volume",
-            "amount",
-            "net_mf_amount",
-        ],
+        "configured_input_fields": ["trade_date", "stock_code", "volume", "amount", "net_mf_amount"],
         "mysql_daily_fields": ["amount", "net_mf_amount"],
         "panel_source": "parquet",
-        "runtime": {
-            "id": "v1",
-            "supported_capabilities": ["cross_section_transforms"],
-        },
+        "runtime": {"id": "v1", "supported_capabilities": ["cross_section_transforms"]},
     }
     assert "password" not in repr(payload).casefold()
 
@@ -238,10 +215,7 @@ def test_scaffold_passes_profile_capabilities_and_no_overwrite(monkeypatch, tmp_
             "status": "created",
             "path": str(output_path),
             "module": "strategy_library.generated.demo_factor",
-            "manifest": {
-                "profile": "factor",
-                "capabilities": ["market_features", "risk_controls"],
-            },
+            "manifest": {"profile": "factor", "capabilities": ["market_features", "risk_controls"]},
         }
 
     api = SimpleNamespace(STANDARD_RUNTIME_ID="v1", scaffold_strategy=_scaffold_strategy)
@@ -299,22 +273,11 @@ def test_scaffold_passes_optional_capability_exclusions(monkeypatch, capsys) -> 
     monkeypatch.setattr(
         codex_strategy,
         "_authoring_api",
-        lambda: SimpleNamespace(
-            STANDARD_RUNTIME_ID="v1",
-            scaffold_strategy=_scaffold_strategy,
-        ),
+        lambda: SimpleNamespace(STANDARD_RUNTIME_ID="v1", scaffold_strategy=_scaffold_strategy),
     )
 
     rc = codex_strategy.main(
-        [
-            "scaffold",
-            "--name",
-            "demo_panel",
-            "--profile",
-            "panel",
-            "--without-capability",
-            "panel_signals",
-        ]
+        ["scaffold", "--name", "demo_panel", "--profile", "panel", "--without-capability", "panel_signals"]
     )
 
     assert rc == 0
@@ -342,10 +305,7 @@ def test_scaffold_forwards_dynamic_engine_context(monkeypatch, capsys) -> None:
     monkeypatch.setattr(
         codex_strategy,
         "_authoring_api",
-        lambda: SimpleNamespace(
-            STANDARD_RUNTIME_ID="v1",
-            scaffold_strategy=_scaffold_strategy,
-        ),
+        lambda: SimpleNamespace(STANDARD_RUNTIME_ID="v1", scaffold_strategy=_scaffold_strategy),
     )
 
     rc = codex_strategy.main(
@@ -377,10 +337,7 @@ def test_scaffold_json_reports_resolved_manifest(monkeypatch, capsys) -> None:
         "module": "strategy_library.generated.demo_panel",
         "manifest": {"profile": "panel", "capabilities": ["panel"]},
     }
-    api = SimpleNamespace(
-        STANDARD_RUNTIME_ID="v1",
-        scaffold_strategy=lambda **kwargs: result,
-    )
+    api = SimpleNamespace(STANDARD_RUNTIME_ID="v1", scaffold_strategy=lambda **kwargs: result)
     monkeypatch.setattr(codex_strategy, "_authoring_api", lambda: api)
 
     rc = codex_strategy.main(
@@ -406,9 +363,7 @@ def test_scaffold_passes_explicit_runtime_availability_opt_in(monkeypatch, capsy
             "manifest": {
                 "profile": "rule",
                 "runtime_id": "v1",
-                "runtime_unavailable_capabilities": {
-                    "portfolio_construction": ["portfolio_construction"]
-                },
+                "runtime_unavailable_capabilities": {"portfolio_construction": ["portfolio_construction"]},
                 "capabilities": ["portfolio_construction", "time_series_rules"],
             },
         }
@@ -416,10 +371,7 @@ def test_scaffold_passes_explicit_runtime_availability_opt_in(monkeypatch, capsy
     monkeypatch.setattr(
         codex_strategy,
         "_authoring_api",
-        lambda: SimpleNamespace(
-            STANDARD_RUNTIME_ID="v1",
-            scaffold_strategy=_scaffold_strategy,
-        ),
+        lambda: SimpleNamespace(STANDARD_RUNTIME_ID="v1", scaffold_strategy=_scaffold_strategy),
     )
 
     rc = codex_strategy.main(
@@ -454,11 +406,7 @@ def test_check_defaults_to_draft_and_supports_explicit_promotion(monkeypatch, tm
     def _fake_check(paths, *, strict_authoring=False, **kwargs):
         captured["paths"] = tuple(paths)
         captured["strict_authoring"] = strict_authoring
-        return {
-            "ok": True,
-            "strategy_count": 1,
-            "reports": [{"ok": True, "path": str(source), "issues": []}],
-        }
+        return {"ok": True, "strategy_count": 1, "reports": [{"ok": True, "path": str(source), "issues": []}]}
 
     import strategies.static_check as static_check
 
@@ -475,14 +423,7 @@ def test_check_defaults_to_draft_and_supports_explicit_promotion(monkeypatch, tm
     assert captured == {"paths": (source.resolve(),), "strict_authoring": False}
 
     rc = codex_strategy.main(
-        [
-            "check",
-            "--module",
-            "strategy_library.generated.demo",
-            "--profile",
-            "promotion",
-            "--json",
-        ]
+        ["check", "--module", "strategy_library.generated.demo", "--profile", "promotion", "--json"]
     )
 
     payload = json.loads(capsys.readouterr().out)
@@ -511,10 +452,7 @@ def test_check_combines_strict_authoring_with_source_security(monkeypatch, tmp_p
 
     assert payload["ok"] is False
     assert payload["security"]["status"] == "fail"
-    assert any(
-        issue["code"] == "strategy_security_failed"
-        for issue in payload["blocking_issues"]
-    )
+    assert any(issue["code"] == "strategy_security_failed" for issue in payload["blocking_issues"])
 
 
 def test_check_returns_failure_and_rejects_outside_source(monkeypatch, tmp_path, capsys) -> None:
@@ -547,9 +485,7 @@ def test_check_returns_failure_and_rejects_outside_source(monkeypatch, tmp_path,
         },
     )
 
-    rc = codex_strategy.main(
-        ["check", "--path", str(source), "--profile", "promotion"]
-    )
+    rc = codex_strategy.main(["check", "--path", str(source), "--profile", "promotion"])
 
     output = capsys.readouterr().out
     assert rc == 1
@@ -574,14 +510,7 @@ def test_script_entrypoint_reports_worker_parameter_errors_without_traceback(mon
     assert "output must be inside" in captured.err
     assert "Traceback" not in captured.err
 
-    rc = codex_strategy._script_main(
-        [
-            "backtest",
-            "--module",
-            "strategy_library.generated.demo",
-            "--worker-timeout",
-        ]
-    )
+    rc = codex_strategy._script_main(["backtest", "--module", "strategy_library.generated.demo", "--worker-timeout"])
     captured = capsys.readouterr()
     assert rc == 2
     assert "--worker-timeout requires a value" in captured.err
@@ -609,9 +538,7 @@ def test_codex_strategy_preserves_trusted_environment_and_arguments(monkeypatch,
     monkeypatch.setenv("BROKER_API_TOKEN", "available")
     monkeypatch.setenv("PYTHONPATH", str(tmp_path / "untrusted_imports"))
     monkeypatch.setattr(
-        codex_strategy,
-        "_trusted_git_identity",
-        lambda: {"commit": "a" * 40, "branch": "main", "dirty": False},
+        codex_strategy, "_trusted_git_identity", lambda: {"commit": "a" * 40, "branch": "main", "dirty": False}
     )
     env = codex_strategy._trusted_local_env(tmp_path)
 
@@ -625,12 +552,7 @@ def test_codex_strategy_preserves_trusted_environment_and_arguments(monkeypatch,
 
     def _fake_run_worker(*, entrypoint, args, output_root, timeout_sec):
         captured.update(
-            {
-                "entrypoint": entrypoint,
-                "args": list(args),
-                "output_root": output_root,
-                "timeout_sec": timeout_sec,
-            }
+            {"entrypoint": entrypoint, "args": list(args), "output_root": output_root, "timeout_sec": timeout_sec}
         )
         return 0
 
@@ -672,12 +594,7 @@ def test_codex_strategy_forwards_target_weight_curve_flag(monkeypatch, tmp_path)
 
     def fake_run_worker(*, entrypoint, args, output_root, timeout_sec):
         captured.update(
-            {
-                "entrypoint": entrypoint,
-                "args": list(args),
-                "output_root": output_root,
-                "timeout_sec": timeout_sec,
-            }
+            {"entrypoint": entrypoint, "args": list(args), "output_root": output_root, "timeout_sec": timeout_sec}
         )
         return 0
 
@@ -688,12 +605,17 @@ def test_codex_strategy_forwards_target_weight_curve_flag(monkeypatch, tmp_path)
     rc = codex_strategy.main(
         [
             "backtest",
-            "--module", "strategy_library.generated.target_weight_reference",
-            "--start-time", "20250102",
-            "--end-time", "20250331",
+            "--module",
+            "strategy_library.generated.target_weight_reference",
+            "--start-time",
+            "20250102",
+            "--end-time",
+            "20250331",
             "--target-weight-curve",
-            "--override", "portfolio.max_single_position_pct=0.3",
-            "--output-dir", str(output_root),
+            "--override",
+            "portfolio.max_single_position_pct=0.3",
+            "--output-dir",
+            str(output_root),
         ]
     )
 
@@ -708,12 +630,7 @@ def test_codex_strategy_forwards_target_weight_assess_flag(monkeypatch, tmp_path
 
     def fake_run_worker(*, entrypoint, args, output_root, timeout_sec):
         captured.update(
-            {
-                "entrypoint": entrypoint,
-                "args": list(args),
-                "output_root": output_root,
-                "timeout_sec": timeout_sec,
-            }
+            {"entrypoint": entrypoint, "args": list(args), "output_root": output_root, "timeout_sec": timeout_sec}
         )
         return 0
 
@@ -724,11 +641,15 @@ def test_codex_strategy_forwards_target_weight_assess_flag(monkeypatch, tmp_path
     rc = codex_strategy.main(
         [
             "backtest",
-            "--module", "strategy_library.generated.target_weight_reference",
-            "--start-time", "20250102",
-            "--end-time", "20250331",
+            "--module",
+            "strategy_library.generated.target_weight_reference",
+            "--start-time",
+            "20250102",
+            "--end-time",
+            "20250331",
             "--target-weight-assess",
-            "--output-dir", str(output_root),
+            "--output-dir",
+            str(output_root),
         ]
     )
 
@@ -742,13 +663,7 @@ def test_codex_strategy_rejects_broad_output_roots_and_ambiguous_options(monkeyp
 
     with pytest.raises(ValueError, match="output must be inside"):
         codex_strategy.main(
-            [
-                "backtest",
-                "--module",
-                "strategy_library.generated.demo",
-                "--output-dir",
-                str(tmp_path / "outside"),
-            ]
+            ["backtest", "--module", "strategy_library.generated.demo", "--output-dir", str(tmp_path / "outside")]
         )
 
     output_root = tmp_path / "output" / "run"
@@ -775,13 +690,7 @@ def test_codex_strategy_rejects_broad_output_roots_and_ambiguous_options(monkeyp
             ]
         )
     with pytest.raises(ValueError, match="approved strategy namespaces"):
-        codex_strategy.main(
-            [
-                "validate",
-                "--module",
-                str(tmp_path / "outside.py"),
-            ]
-        )
+        codex_strategy.main(["validate", "--module", str(tmp_path / "outside.py")])
 
 
 def test_codex_strategy_limits_campaign_database_location(monkeypatch, tmp_path) -> None:
@@ -798,17 +707,10 @@ def test_codex_strategy_limits_campaign_database_location(monkeypatch, tmp_path)
     }
     with pytest.raises(ValueError, match="campaign DB must be inside"):
         codex_strategy._campaign_db_write_paths(
-            [
-                "--campaign-id",
-                "campaign-a",
-                "--campaign-db",
-                str(tmp_path / "outside.sqlite3"),
-            ]
+            ["--campaign-id", "campaign-a", "--campaign-db", str(tmp_path / "outside.sqlite3")]
         )
     with pytest.raises(ValueError, match="campaign DB must be inside"):
-        codex_strategy._campaign_db_write_paths(
-            ["--campaign-db", str(tmp_path / "outside-with-protocol-id.sqlite3")]
-        )
+        codex_strategy._campaign_db_write_paths(["--campaign-db", str(tmp_path / "outside-with-protocol-id.sqlite3")])
 
 
 def test_codex_strategy_returns_stable_timeout_code(monkeypatch, tmp_path, capsys) -> None:
@@ -839,12 +741,8 @@ def test_codex_strategy_returns_stable_timeout_code(monkeypatch, tmp_path, capsy
     assert "stalled" in captured.err
     assert "timed out after 3 seconds" in captured.err
     summary = json.loads((tmp_path / "output" / "run" / "summary.json").read_text(encoding="utf-8"))
-    static_check = json.loads(
-        (tmp_path / "output" / "run" / "static_check.json").read_text(encoding="utf-8")
-    )
-    execution_stages = json.loads(
-        (tmp_path / "output" / "run" / "execution_stages.json").read_text(encoding="utf-8")
-    )
+    static_check = json.loads((tmp_path / "output" / "run" / "static_check.json").read_text(encoding="utf-8"))
+    execution_stages = json.loads((tmp_path / "output" / "run" / "execution_stages.json").read_text(encoding="utf-8"))
     assert summary["status"] == "worker_timeout"
     assert summary["failure_stage"] == "worker_process"
     assert summary["timed_out"] is True
@@ -853,10 +751,7 @@ def test_codex_strategy_returns_stable_timeout_code(monkeypatch, tmp_path, capsy
     assert execution_stages["worker_process"]["timed_out"] is True
 
 
-def test_worker_synthesizes_artifacts_for_launch_and_missing_output(
-    monkeypatch,
-    tmp_path,
-) -> None:
+def test_worker_synthesizes_artifacts_for_launch_and_missing_output(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(codex_strategy, "ROOT", tmp_path)
     monkeypatch.setattr(codex_strategy, "_trusted_git_identity", lambda: {})
     launch_root = tmp_path / "output" / "launch"
@@ -865,16 +760,17 @@ def test_worker_synthesizes_artifacts_for_launch_and_missing_output(
         (launch_root / name).write_text(json.dumps({"status": "stale", "name": name}), encoding="utf-8")
 
     monkeypatch.setattr(
-        codex_strategy.subprocess,
-        "run",
-        lambda *args, **kwargs: (_ for _ in ()).throw(OSError("cannot start")),
+        codex_strategy.subprocess, "run", lambda *args, **kwargs: (_ for _ in ()).throw(OSError("cannot start"))
     )
-    assert codex_strategy._run_worker(
-        entrypoint="backtest",
-        args=["--module", "strategy_library.generated.demo"],
-        output_root=launch_root,
-        timeout_sec=3,
-    ) == 1
+    assert (
+        codex_strategy._run_worker(
+            entrypoint="backtest",
+            args=["--module", "strategy_library.generated.demo"],
+            output_root=launch_root,
+            timeout_sec=3,
+        )
+        == 1
+    )
     launch_summary = json.loads((launch_root / "summary.json").read_text(encoding="utf-8"))
     launch_static = json.loads((launch_root / "static_check.json").read_text(encoding="utf-8"))
     launch_stages = json.loads((launch_root / "execution_stages.json").read_text(encoding="utf-8"))
@@ -884,16 +780,17 @@ def test_worker_synthesizes_artifacts_for_launch_and_missing_output(
 
     missing_root = tmp_path / "output" / "missing"
     monkeypatch.setattr(
-        codex_strategy.subprocess,
-        "run",
-        lambda *args, **kwargs: subprocess.CompletedProcess(args[0], 0, "", ""),
+        codex_strategy.subprocess, "run", lambda *args, **kwargs: subprocess.CompletedProcess(args[0], 0, "", "")
     )
-    assert codex_strategy._run_worker(
-        entrypoint="backtest",
-        args=["--module", "strategy_library.generated.demo"],
-        output_root=missing_root,
-        timeout_sec=3,
-    ) == 1
+    assert (
+        codex_strategy._run_worker(
+            entrypoint="backtest",
+            args=["--module", "strategy_library.generated.demo"],
+            output_root=missing_root,
+            timeout_sec=3,
+        )
+        == 1
+    )
     missing_summary = json.loads((missing_root / "summary.json").read_text(encoding="utf-8"))
     assert missing_summary["status"] == "worker_artifact_missing"
 
@@ -903,11 +800,7 @@ def test_worker_synthesizes_artifacts_for_launch_and_missing_output(
     [(0, "worker_artifact_missing", 1), (7, "worker_process_failed", 7)],
 )
 def test_worker_replaces_stale_artifacts_after_early_exit(
-    monkeypatch,
-    tmp_path,
-    return_code,
-    expected_status,
-    expected_return_code,
+    monkeypatch, tmp_path, return_code, expected_status, expected_return_code
 ) -> None:
     monkeypatch.setattr(codex_strategy, "ROOT", tmp_path)
     monkeypatch.setattr(codex_strategy, "_trusted_git_identity", lambda: {})
@@ -948,16 +841,15 @@ def test_worker_preserves_child_failure_artifact(monkeypatch, tmp_path) -> None:
         (output_root / "summary.json").write_text(json.dumps(expected), encoding="utf-8")
         return subprocess.CompletedProcess(args[0], 1, "", "")
 
-    monkeypatch.setattr(
-        codex_strategy.subprocess,
-        "run",
-        _child_failure,
-    )
+    monkeypatch.setattr(codex_strategy.subprocess, "run", _child_failure)
 
-    assert codex_strategy._run_worker(
-        entrypoint="backtest",
-        args=["--module", "strategy_library.generated.demo"],
-        output_root=output_root,
-        timeout_sec=3,
-    ) == 1
+    assert (
+        codex_strategy._run_worker(
+            entrypoint="backtest",
+            args=["--module", "strategy_library.generated.demo"],
+            output_root=output_root,
+            timeout_sec=3,
+        )
+        == 1
+    )
     assert json.loads((output_root / "summary.json").read_text(encoding="utf-8")) == expected

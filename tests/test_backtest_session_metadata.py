@@ -47,16 +47,11 @@ def test_completed_metadata_includes_stage_timings(tmp_path: Path) -> None:
         start_ts=time.time() - 1.0,
         logger=logging.getLogger("test_completed_metadata_includes_stage_timings"),
     )
-    result = curve_result(
-        timings_sec={"run_signal_pipeline": 0.31, "merge_net_value": 0.22},
-    )
+    result = curve_result(timings_sec={"run_signal_pipeline": 0.31, "merge_net_value": 0.22})
 
     write_completed_metadata(ctx, result=result)
 
     payload = json.loads((tmp_path / f"{run_id}.json").read_text(encoding="utf-8"))
     assert payload["extra"]["status"] == "completed"
-    assert payload["extra"]["stage_timings_sec"] == {
-        "merge_net_value": 0.22,
-        "run_signal_pipeline": 0.31,
-    }
+    assert payload["extra"]["stage_timings_sec"] == {"merge_net_value": 0.22, "run_signal_pipeline": 0.31}
     assert payload["duration_sec"] >= 0.0

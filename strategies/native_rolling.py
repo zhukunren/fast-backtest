@@ -1,4 +1,5 @@
 """Numba rolling primitives for native strategy feature graphs."""
+
 from __future__ import annotations
 
 import math
@@ -130,9 +131,7 @@ def _build_numba_extrema() -> object:
                 count += 1
                 while tail > head:
                     last_index = queue[(tail - 1) % queue_capacity]
-                    if (mode == 3 and values[last_index] < value) or (
-                        mode == 4 and values[last_index] > value
-                    ):
+                    if (mode == 3 and values[last_index] < value) or (mode == 4 and values[last_index] > value):
                         break
                     tail -= 1
                 queue[tail % queue_capacity] = row

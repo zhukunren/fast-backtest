@@ -1,4 +1,5 @@
 """Generate deterministic dependency graph artifacts from the local import graph."""
+
 from __future__ import annotations
 
 import argparse
@@ -8,19 +9,11 @@ from pathlib import Path
 from typing import Iterable, Mapping
 
 try:
-    from tools.audit_dependency_graph import (
-        ROOT as REPOSITORY_ROOT,
-        build_dependency_graph,
-        collect_source_files,
-        find_cycles,
-    )
+    from tools.audit_dependency_graph import ROOT as REPOSITORY_ROOT
+    from tools.audit_dependency_graph import build_dependency_graph, collect_source_files, find_cycles
 except ModuleNotFoundError:  # Direct ``python tools/<script>.py`` execution.
-    from audit_dependency_graph import (  # type: ignore[no-redef]
-        ROOT as REPOSITORY_ROOT,
-        build_dependency_graph,
-        collect_source_files,
-        find_cycles,
-    )
+    from audit_dependency_graph import ROOT as REPOSITORY_ROOT  # type: ignore[no-redef]
+    from audit_dependency_graph import build_dependency_graph, collect_source_files, find_cycles
 
 
 DEFAULT_JSON_RELATIVE = Path("output") / "tools" / "dependency_graph.json"
@@ -35,9 +28,7 @@ def _sorted_graph(graph: Mapping[str, Iterable[str]]) -> dict[str, tuple[str, ..
     }
 
 
-def package_dependency_graph(
-    module_graph: Mapping[str, Iterable[str]],
-) -> dict[str, tuple[str, ...]]:
+def package_dependency_graph(module_graph: Mapping[str, Iterable[str]]) -> dict[str, tuple[str, ...]]:
     """Collapse a module graph to top-level Python package dependencies."""
     packages: set[str] = set()
     edges: dict[str, set[str]] = {}
@@ -56,11 +47,7 @@ def package_dependency_graph(
     }
 
 
-def select_graph(
-    module_graph: Mapping[str, Iterable[str]],
-    *,
-    granularity: str,
-) -> dict[str, tuple[str, ...]]:
+def select_graph(module_graph: Mapping[str, Iterable[str]], *, granularity: str) -> dict[str, tuple[str, ...]]:
     normalized = str(granularity).strip().casefold()
     if normalized == "package":
         return package_dependency_graph(module_graph)
@@ -95,25 +82,14 @@ def _dot_escape(value: str) -> str:
 def _graph_nodes(graph: Mapping[str, Iterable[str]]) -> tuple[str, ...]:
     return tuple(
         sorted(
-            {
-                str(node)
-                for node, dependencies in graph.items()
-            }
-            | {
-                str(dependency)
-                for dependencies in graph.values()
-                for dependency in dependencies
-            },
+            {str(node) for node, dependencies in graph.items()}
+            | {str(dependency) for dependencies in graph.values() for dependency in dependencies},
             key=str.casefold,
         )
     )
 
 
-def render_mermaid(
-    graph: Mapping[str, Iterable[str]],
-    *,
-    granularity: str,
-) -> str:
+def render_mermaid(graph: Mapping[str, Iterable[str]], *, granularity: str) -> str:
     """Render source-to-dependency edges as a stable Mermaid flowchart."""
     normalized_graph = _sorted_graph(graph)
     nodes = _graph_nodes(normalized_graph)
@@ -140,11 +116,7 @@ def render_mermaid(
     return "\n".join(lines) + "\n"
 
 
-def render_dot(
-    graph: Mapping[str, Iterable[str]],
-    *,
-    granularity: str,
-) -> str:
+def render_dot(graph: Mapping[str, Iterable[str]], *, granularity: str) -> str:
     """Render the same graph as Graphviz DOT without requiring Graphviz."""
     normalized_graph = _sorted_graph(graph)
     nodes = _graph_nodes(normalized_graph)
@@ -193,10 +165,7 @@ def build_graph_payload(
         "cycles": [list(cycle) for cycle in cycles],
         "nodes": list(_graph_nodes(normalized_selected_graph)),
         "edges": selected_edges,
-        "graph": {
-            node: list(dependencies)
-            for node, dependencies in normalized_selected_graph.items()
-        },
+        "graph": {node: list(dependencies) for node, dependencies in normalized_selected_graph.items()},
     }
 
 
@@ -256,10 +225,7 @@ def main(argv: list[str] | None = None) -> int:
     module_graph = build_dependency_graph(source_paths, root=root)
     selected_graph = select_graph(module_graph, granularity=args.granularity)
     payload = build_graph_payload(
-        module_graph,
-        selected_graph,
-        source_file_count=len(source_paths),
-        granularity=args.granularity,
+        module_graph, selected_graph, source_file_count=len(source_paths), granularity=args.granularity
     )
     json_text = json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n"
     mmd_text = render_mermaid(selected_graph, granularity=args.granularity)
@@ -294,8 +260,7 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"[OK] dependency diagrams generated: granularity={args.granularity} "
         f"nodes={payload['node_count']} edges={payload['edge_count']} "
-        f"json={json_path} mmd={mmd_path}"
-        + (f" dot={dot_path}" if dot_path is not None else "")
+        f"json={json_path} mmd={mmd_path}" + (f" dot={dot_path}" if dot_path is not None else "")
     )
     if payload["cycle_count"]:
         print(f"[WARN] module dependency cycles detected: count={payload['cycle_count']}")

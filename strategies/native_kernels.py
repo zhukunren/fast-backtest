@@ -1,41 +1,29 @@
 """Optional Numba-backed kernels exposed through the stable strategy API."""
+
 from __future__ import annotations
 
-from dataclasses import dataclass
 import hashlib
 import math
+from dataclasses import dataclass
 from threading import Lock
 
 import numpy as np
 
+from core.array_ops import group_offsets, shift_by_offsets
+from core.array_ops import grouped_rows as _date_row_groups
+from core.array_ops import rank_values as _rank_values
 from core.panel_contracts import FeatureBatch
 from core.panel_native import PanelView
-from core.array_ops import (
-    group_offsets,
-    grouped_rows as _date_row_groups,
-    rank_values as _rank_values,
-    shift_by_offsets,
-)
-
 
 _NUMBA_LOCK = Lock()
 _NUMBA_FUNCTIONS: tuple[object, object] | None = None
-_UNARY_OPERATION_CODES = {
-    "shift": 0,
-    "pct_change": 1,
-    "rolling_mean": 2,
-    "rolling_std": 3,
-}
-_BINARY_OPERATION_CODES = {
-    "add": 0,
-    "subtract": 1,
-    "multiply": 2,
-    "divide": 3,
-}
+_UNARY_OPERATION_CODES = {"shift": 0, "pct_change": 1, "rolling_mean": 2, "rolling_std": 3}
+_BINARY_OPERATION_CODES = {"add": 0, "subtract": 1, "multiply": 2, "divide": 3}
 
 
 def _build_numba_unary():
     from numba import njit
+
     from .native_rolling import build_numba_rolling
 
     rolling = build_numba_rolling()
@@ -102,10 +90,7 @@ def _date_groups(date_rows: np.ndarray, groups: np.ndarray | None) -> tuple[np.n
     if groups is None:
         return (date_rows,)
     values = groups[date_rows]
-    return tuple(
-        date_rows[values == group]
-        for group in dict.fromkeys(values.tolist())
-    )
+    return tuple(date_rows[values == group] for group in dict.fromkeys(values.tolist()))
 
 
 def _aggregate_value(values: np.ndarray, aggregation: str) -> float:
@@ -167,9 +152,7 @@ class StandardStockKernel:
         object.__setattr__(self, "window", int(self.window))
         object.__setattr__(self, "min_periods", min_periods)
         object.__setattr__(
-            self,
-            "kernel_id",
-            str(self.kernel_id or f"standard_stock_{operation}_{output_name}").strip(),
+            self, "kernel_id", str(self.kernel_id or f"standard_stock_{operation}_{output_name}").strip()
         )
 
     @property
@@ -208,8 +191,7 @@ class StandardStockKernel:
             from .native_feature_runtime import _fallback_rolling
 
             output = _fallback_rolling(
-                first, stock_ids, self.window, int(self.min_periods),
-                0 if self.operation == "rolling_mean" else 1,
+                first, stock_ids, self.window, int(self.min_periods), 0 if self.operation == "rolling_mean" else 1
             )
         return np.asarray(output, dtype=np.float64)
 
@@ -225,21 +207,11 @@ class StandardStockKernel:
         return FeatureBatch(columns={self.output_name: np.asarray(output, dtype=np.float64)})
 
     def _execute_numba(
-        self,
-        functions: tuple[object, object],
-        values: tuple[np.ndarray, ...],
-        stock_ids: np.ndarray,
+        self, functions: tuple[object, object], values: tuple[np.ndarray, ...], stock_ids: np.ndarray
     ) -> np.ndarray:
         unary_code = _UNARY_OPERATION_CODES.get(self.operation)
         if unary_code is not None:
-            return functions[0](
-                values[0],
-                stock_ids,
-                unary_code,
-                self.periods,
-                self.window,
-                int(self.min_periods),
-            )
+            return functions[0](values[0], stock_ids, unary_code, self.periods, self.window, int(self.min_periods))
         return functions[1](values[0], values[1], _BINARY_OPERATION_CODES[self.operation])
 
 
@@ -270,12 +242,12 @@ class StandardDateKernel:
         object.__setattr__(self, "input_name", str(self.input_name).strip())
         object.__setattr__(self, "output_name", str(self.output_name).strip())
         object.__setattr__(
-            self,
-            "group_input_name",
-            str(self.group_input_name).strip() if self.group_input_name else None,
+            self, "group_input_name", str(self.group_input_name).strip() if self.group_input_name else None
         )
         object.__setattr__(self, "aggregate", aggregate)
-        object.__setattr__(self, "kernel_id", str(self.kernel_id or f"standard_date_{operation}_{self.output_name}").strip())
+        object.__setattr__(
+            self, "kernel_id", str(self.kernel_id or f"standard_date_{operation}_{self.output_name}").strip()
+        )
 
     @property
     def source_hash(self) -> str:
@@ -294,11 +266,7 @@ class StandardDateKernel:
         if panel.universe_eligible is not None:
             values = np.where(panel.universe_eligible, values, np.nan)
         date_ids = np.asarray(panel.date_id_by_row, dtype=np.int64)
-        groups = (
-            np.asarray(panel.column(self.group_input_name))
-            if self.group_input_name
-            else None
-        )
+        groups = np.asarray(panel.column(self.group_input_name)) if self.group_input_name else None
         output = np.full(panel.row_count, np.nan, dtype=np.float64)
         for _date_id, date_rows in _date_row_groups(date_ids):
             for rows in _date_groups(date_rows, groups):
@@ -310,9 +278,7 @@ class StandardDateKernel:
                     if not len(valid_rows):
                         continue
                     order, ranks = _rank_values(
-                        valid_values,
-                        ascending=self.ascending,
-                        as_percent=self.operation == "pct_rank",
+                        valid_values, ascending=self.ascending, as_percent=self.operation == "pct_rank"
                     )
                     output[valid_rows[order]] = ranks
                 else:

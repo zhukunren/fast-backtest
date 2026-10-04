@@ -1,16 +1,21 @@
 from __future__ import annotations
 
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-import threading
 from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from backtest.engine_batch_cache import _cache_payload, build_execution_cache_context
-from backtest.engine_batch_cache import ExecutionCacheContext, publish_execution_cache, restore_cached_batch
+from backtest.engine_batch_cache import (
+    ExecutionCacheContext,
+    _cache_payload,
+    build_execution_cache_context,
+    publish_execution_cache,
+    restore_cached_batch,
+)
 from backtest.engine_batch_support import execute_panel_plan
 from core.caching.plan_cache import (
     ExecutionCache,
@@ -20,11 +25,10 @@ from core.caching.plan_cache import (
     SignalCacheKey,
     parameter_digest,
 )
+from core.panel_contracts import FeatureBatch, SignalBatch
+from core.panel_native import PricePanel
 from strategies.base import BaseStrategy
 from strategies.protocol import FeatureGraph, StrategyPlan
-from core.panel_native import PricePanel
-from core.panel_contracts import FeatureBatch, SignalBatch
-
 
 pytestmark = pytest.mark.unit
 
@@ -35,56 +39,79 @@ class _StageCacheStrategy(BaseStrategy):
 
     def compute_signals(self, panel):
         feature = panel.column("feature")
-        return SignalBatch(
-            buy_raw=feature > 0, sell_raw=feature < 0,
-            columns={"score": feature + 1.0},
-        )
+        return SignalBatch(buy_raw=feature > 0, sell_raw=feature < 0, columns={"score": feature + 1.0})
 
 
-@pytest.mark.parametrize("threads,graph_enabled", [
-    (1, False), (4, False), (1, True), (4, True), (-1, True), ("auto", True), ("4", True),
-])
+@pytest.mark.parametrize(
+    "threads,graph_enabled", [(1, False), (4, False), (1, True), (4, True), (-1, True), ("auto", True), ("4", True)]
+)
 def test_feature_cache_rebuilds_signals_after_a_signal_key_miss(monkeypatch, threads, graph_enabled) -> None:
-    frame = pd.DataFrame({
-        "stock_code": ["000001.SZ"] * 3 + ["000002.SZ"] * 3,
-        "trade_date": list(pd.bdate_range("2024-01-02", periods=3)) * 2,
-        "close": [10.0, 11.0, 12.0, 20.0, 21.0, 22.0],
-    })
+    frame = pd.DataFrame(
+        {
+            "stock_code": ["000001.SZ"] * 3 + ["000002.SZ"] * 3,
+            "trade_date": list(pd.bdate_range("2024-01-02", periods=3)) * 2,
+            "close": [10.0, 11.0, 12.0, 20.0, 21.0, 22.0],
+        }
+    )
     panel = PricePanel.from_frame(frame)
     strategy = _StageCacheStrategy()
     graph = None
     if graph_enabled:
         graph = FeatureGraph()
         graph.add(
-            node_id="feature", outputs=("feature",), inputs=("close",),
-            kernel=strategy.compute_features, scope="stock", parallel_safe=True,
-            backend="numpy", source_hash="stage-cache-test",
+            node_id="feature",
+            outputs=("feature",),
+            inputs=("close",),
+            kernel=strategy.compute_features,
+            scope="stock",
+            parallel_safe=True,
+            backend="numpy",
+            source_hash="stage-cache-test",
         )
     plan = StrategyPlan.compile(
-        module_path="tests.stage_cache", strategy=strategy, execution_mode="panel",
-        legacy_stock_parallel_safe=True, feature_graph=graph,
+        module_path="tests.stage_cache",
+        strategy=strategy,
+        execution_mode="panel",
+        legacy_stock_parallel_safe=True,
+        feature_graph=graph,
     )
     descriptor = SimpleNamespace(plan=plan, strategy=strategy, advanced=SimpleNamespace(cross_section_transforms=()))
     spec = SimpleNamespace(use_market_features=False, feature_scope="stock")
-    cfg = SimpleNamespace(performance=SimpleNamespace(
-        kernel_threads=threads, parallel_partition_threshold=0, parallel_partition_max=4,
-    ))
+    cfg = SimpleNamespace(
+        performance=SimpleNamespace(kernel_threads=threads, parallel_partition_threshold=0, parallel_partition_max=4)
+    )
     monkeypatch.setattr("os.cpu_count", lambda: 4)
-    monkeypatch.setattr("backtest.engine_batch_parallel_common._memory_safe_kernel_threads", lambda _rows, requested, **_kw: (requested, None))
+    monkeypatch.setattr(
+        "backtest.engine_batch_parallel_common._memory_safe_kernel_threads",
+        lambda _rows, requested, **_kw: (requested, None),
+    )
     store, buy, sell, feature_names = execute_panel_plan(
-        panel=panel, panel_frame=frame, descriptor=descriptor, strategy=strategy,
-        spec=spec, cfg=cfg, profile_timing=False, timings={},
+        panel=panel,
+        panel_frame=frame,
+        descriptor=descriptor,
+        strategy=strategy,
+        spec=spec,
+        cfg=cfg,
+        profile_timing=False,
+        timings={},
     )
     assert feature_names == ("feature",)
     feature_key, signal_key = _keys()
     cache = ExecutionCache()
     context = ExecutionCacheContext(cache, feature_key, signal_key)
-    publish_execution_cache(context, panel=panel, column_store=store, feature_names=feature_names, buy_raw=buy, sell_raw=sell)
+    publish_execution_cache(
+        context, panel=panel, column_store=store, feature_names=feature_names, buy_raw=buy, sell_raw=sell
+    )
     changed_signal_key = SignalCacheKey(signal_key.snapshot, feature_key.digest, "plan-a", "new-execution-policy")
     restored = restore_cached_batch(
-        ExecutionCacheContext(cache, feature_key, changed_signal_key), panel=panel,
-        descriptor=descriptor, strategy=strategy, spec=spec, profile_timing=False,
-        timings={}, resolved_window=None,
+        ExecutionCacheContext(cache, feature_key, changed_signal_key),
+        panel=panel,
+        descriptor=descriptor,
+        strategy=strategy,
+        spec=spec,
+        profile_timing=False,
+        timings={},
+        resolved_window=None,
     )
     assert cache.stats()["feature_hits"] == 1
     np.testing.assert_array_equal(restored.buy_raw, buy)
@@ -160,12 +187,8 @@ def test_build_execution_cache_context_fails_closed_before_panel_access(monkeypa
         "spec": None,
     }
 
-    assert build_execution_cache_context(
-        SimpleNamespace(execution_cache=None), **base_args
-    ) is None
-    assert build_execution_cache_context(
-        SimpleNamespace(execution_cache=object()), **base_args
-    ) is None
+    assert build_execution_cache_context(SimpleNamespace(execution_cache=None), **base_args) is None
+    assert build_execution_cache_context(SimpleNamespace(execution_cache=object()), **base_args) is None
 
     cache = _CacheInterface()
     ctx = SimpleNamespace(execution_cache=cache, cfg=SimpleNamespace())
@@ -177,19 +200,13 @@ def test_build_execution_cache_context_fails_closed_before_panel_access(monkeypa
 
     monkeypatch.setattr(
         "core.panel_identity.panel_data_identity",
-        lambda *_args, **_kwargs: {
-            "manifest_consistent": False,
-            "immutable_snapshot": True,
-        },
+        lambda *_args, **_kwargs: {"manifest_consistent": False, "immutable_snapshot": True},
     )
     assert build_execution_cache_context(ctx, **base_args) is None
 
     monkeypatch.setattr(
         "core.panel_identity.panel_data_identity",
-        lambda *_args, **_kwargs: {
-            "manifest_consistent": True,
-            "immutable_snapshot": True,
-        },
+        lambda *_args, **_kwargs: {"manifest_consistent": True, "immutable_snapshot": True},
     )
     descriptor.plan = SimpleNamespace(plan_hash="")
     assert build_execution_cache_context(ctx, **base_args) is None
@@ -211,9 +228,7 @@ def _snapshot(seed: str = "a") -> PanelSnapshotKey:
 
 def _keys(seed: str = "a") -> tuple[FeatureCacheKey, SignalCacheKey]:
     feature = FeatureCacheKey(
-        snapshot=_snapshot(seed),
-        strategy_plan_hash=f"plan-{seed}",
-        parameters_hash=parameter_digest({"window": 20}),
+        snapshot=_snapshot(seed), strategy_plan_hash=f"plan-{seed}", parameters_hash=parameter_digest({"window": 20})
     )
     return feature, SignalCacheKey(
         snapshot=_snapshot(seed),
@@ -400,10 +415,7 @@ def test_execution_cache_rebuilds_signal_columns_in_declared_stage_order() -> No
         signal,
         feature_names=("feature",),
         signal_names=("score",),
-        columns={
-            "feature": np.array([1.0, 2.0]),
-            "score": np.array([0.2, 0.1]),
-        },
+        columns={"feature": np.array([1.0, 2.0]), "score": np.array([0.2, 0.1])},
         buy_raw=np.array([True, False], dtype=bool),
         sell_raw=np.array([False, True], dtype=bool),
         row_count=2,

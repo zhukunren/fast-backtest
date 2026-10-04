@@ -1,10 +1,12 @@
 """
 Assess mode calculations.
 """
+
 from __future__ import annotations
 
-import pandas as pd
 from typing import Literal
+
+import pandas as pd
 
 from core.exceptions import DataValidationError
 from core.invariants import ensure_trade_date_normalized
@@ -12,13 +14,10 @@ from core.invariants import ensure_trade_date_normalized
 from ..context import BacktestContext
 from ..netvalue.positions import add_position_and_returns_cash, add_position_and_returns_close_auto
 from ..risk_control import apply_risk_control
-from .trade_segment_summary import (
-    build_trade_segments_from_processed_df,
-    build_trade_segments_summary_df,
-)
+from . import assess_broker_projection as _assess_broker_projection
 from .assess_broker_helpers import assess_nv_ratio as _assess_nv_ratio
 from .assess_broker_helpers import needs_broker_weight_rebuild as _needs_broker_weight_rebuild
-from . import assess_broker_projection as _assess_broker_projection
+from .trade_segment_summary import build_trade_segments_from_processed_df, build_trade_segments_summary_df
 
 build_assess_trades_from_broker_fills = _assess_broker_projection.build_assess_trades_from_broker_fills
 build_actual_trade_segments_from_broker = _assess_broker_projection.build_actual_trade_segments_from_broker
@@ -53,10 +52,7 @@ def build_assess_weight_map_from_daily_df(daily_df: object) -> dict[pd.Timestamp
 
 
 def _build_assess_daily_df(
-    ctx: BacktestContext,
-    trading_df: pd.DataFrame,
-    *,
-    accounting_mode: Literal["close", "cash"],
+    ctx: BacktestContext, trading_df: pd.DataFrame, *, accounting_mode: Literal["close", "cash"]
 ) -> pd.DataFrame:
     if accounting_mode == "cash":
         return add_position_and_returns_cash(
@@ -68,10 +64,7 @@ def _build_assess_daily_df(
         )
     if accounting_mode == "close":
         return add_position_and_returns_close_auto(
-            trading_df,
-            execution_policy=ctx.execution_policy,
-            cfg=ctx.cfg,
-            runtime=ctx.net_value_runtime,
+            trading_df, execution_policy=ctx.execution_policy, cfg=ctx.cfg, runtime=ctx.net_value_runtime
         )
     raise DataValidationError(f"unsupported assess accounting mode: {accounting_mode!r}")
 
@@ -148,11 +141,7 @@ def _merge_summary_columns(base_df: pd.DataFrame, extra_df: pd.DataFrame) -> pd.
     return out
 
 
-def _compute_stock_equal_avg_trade_return(
-    trades_df: pd.DataFrame,
-    *,
-    assess_stock_count: int,
-) -> float:
+def _compute_stock_equal_avg_trade_return(trades_df: pd.DataFrame, *, assess_stock_count: int) -> float:
     if assess_stock_count <= 0 or trades_df is None or trades_df.empty:
         return 0.0
     if "stock_code" not in trades_df.columns or "盈亏" not in trades_df.columns:
@@ -202,18 +191,14 @@ def empty_assess_summary_df(*, assess_stock_count: int) -> pd.DataFrame:
     )
 
 
-def attach_topn_trade_segments_summary(
-    summary_df: pd.DataFrame,
-    topn_summary_df: pd.DataFrame | None,
-) -> pd.DataFrame:
-    return _merge_summary_columns(summary_df, topn_summary_df if isinstance(topn_summary_df, pd.DataFrame) else pd.DataFrame())
+def attach_topn_trade_segments_summary(summary_df: pd.DataFrame, topn_summary_df: pd.DataFrame | None) -> pd.DataFrame:
+    return _merge_summary_columns(
+        summary_df, topn_summary_df if isinstance(topn_summary_df, pd.DataFrame) else pd.DataFrame()
+    )
 
 
 def build_assess_summary_from_stock_results(
-    stock_results: list[object] | None,
-    *,
-    assess_stock_count: int,
-    assess_stock_codes: set[str] | None = None,
+    stock_results: list[object] | None, *, assess_stock_count: int, assess_stock_codes: set[str] | None = None
 ) -> pd.DataFrame:
     if not stock_results:
         return empty_assess_summary_df(assess_stock_count=assess_stock_count)
@@ -316,11 +301,7 @@ def build_assess_summary_from_broker(
     if trades_df is not None and not isinstance(trades_df, pd.DataFrame):
         raise DataValidationError("broker assess trades_df 必须是 DataFrame。")
     if trades_df is None:
-        trades_df = build_assess_trades_from_broker_fills(
-            fills_df,
-            risk_fills_df=risk_fills_df,
-            logger=ctx.logger,
-        )
+        trades_df = build_assess_trades_from_broker_fills(fills_df, risk_fills_df=risk_fills_df, logger=ctx.logger)
     if trades_df.empty:
         return empty_assess_summary_df(assess_stock_count=assess_stock_count)
 
@@ -328,8 +309,7 @@ def build_assess_summary_from_broker(
     unweighted_trade_cnt = int(len(returns))
     unweighted_sum = float(returns.sum())
     stock_equal_avg_trade_return = _compute_stock_equal_avg_trade_return(
-        trades_df,
-        assess_stock_count=assess_stock_count,
+        trades_df, assess_stock_count=assess_stock_count
     )
 
     risk_cfg = ctx.risk_cfg
@@ -371,12 +351,7 @@ def build_assess_summary_from_broker(
         final_ratios: list[float] = []
         for nv, dd in zip(net_value.tolist(), drawdown.tolist()):
             nv_ratio = _assess_nv_ratio(
-                float(nv),
-                enabled=enable_nv,
-                warn=nv_warn,
-                danger=nv_danger,
-                clear=nv_clear,
-                ratios=nv_ratios,
+                float(nv), enabled=enable_nv, warn=nv_warn, danger=nv_danger, clear=nv_clear, ratios=nv_ratios
             )
 
             if enable_dd:
@@ -423,6 +398,7 @@ def build_assess_summary_from_broker(
         stock_equal_avg_trade_return=stock_equal_avg_trade_return,
     )
 
+
 def build_actual_trade_segments_summary_from_broker(
     *,
     prefix: str = "实际交易段",
@@ -430,11 +406,7 @@ def build_actual_trade_segments_summary_from_broker(
     risk_fills_df: pd.DataFrame | None = None,
     logger=None,
 ) -> pd.DataFrame:
-    trades_df = build_actual_trade_segments_from_broker(
-        fills_df=fills_df,
-        risk_fills_df=risk_fills_df,
-        logger=logger,
-    )
+    trades_df = build_actual_trade_segments_from_broker(fills_df=fills_df, risk_fills_df=risk_fills_df, logger=logger)
     return build_trade_segments_summary_df(trades_df, prefix=prefix)
 
 
@@ -456,11 +428,7 @@ def build_assess_summary_from_segments(
     for name, trading_df in sorted(trading_dfs.items(), key=lambda kv: str(kv[0]).casefold()):
         if trading_df is None or trading_df.empty:
             continue
-        processed_df = _build_assess_daily_df(
-            ctx,
-            trading_df,
-            accounting_mode=accounting_mode,
-        )
+        processed_df = _build_assess_daily_df(ctx, trading_df, accounting_mode=accounting_mode)
         trades_df = build_assess_trades_from_processed_df(processed_df)
         if trades_df is None or trades_df.empty:
             continue
@@ -482,8 +450,7 @@ def build_assess_summary_from_segments(
     trade_mul = avg_trade_return * totals["trade_cnt"]
     all_trades_df = pd.concat(all_trades, ignore_index=True) if all_trades else pd.DataFrame()
     stock_equal_avg_trade_return = _compute_stock_equal_avg_trade_return(
-        all_trades_df,
-        assess_stock_count=assess_stock_count,
+        all_trades_df, assess_stock_count=assess_stock_count
     )
     return _build_assess_summary_df(
         assess_stock_count=assess_stock_count,

@@ -4,22 +4,13 @@ from pathlib import Path
 
 import pandas as pd
 
-from tests_support.broker_fixtures import (
-    make_broker_cfg,
-    make_broker_spec,
-    make_execution_policy,
-)
+from tests_support.broker_fixtures import make_broker_cfg, make_broker_spec, make_execution_policy
 from tests_support.panel_native_fixtures import run_broker_portfolio_from_frames
 from trading.market_rules import limit_price
 
 
 def _quotes(
-    stock_code: str,
-    *,
-    opens: list[float],
-    closes: list[float],
-    volumes: list[float],
-    directions: list[str],
+    stock_code: str, *, opens: list[float], closes: list[float], volumes: list[float], directions: list[str]
 ) -> pd.DataFrame:
     dates = pd.bdate_range("2024-01-02", periods=len(opens))
     return pd.DataFrame(
@@ -63,11 +54,7 @@ def test_panel_native_broker_financial_parity_truth_table(tmp_path: Path) -> Non
         ),
     }
     selected = pd.DataFrame(
-        {
-            "trade_date": [dates[0]] * 3,
-            "stock_code": ["AAA.SZ", "BBB.SZ", "CCC.SZ"],
-            "score": [3.0, 2.0, 1.0],
-        }
+        {"trade_date": [dates[0]] * 3, "stock_code": ["AAA.SZ", "BBB.SZ", "CCC.SZ"], "score": [3.0, 2.0, 1.0]}
     )
     cfg = make_broker_cfg(tmp_path, enable_no_trade_day=True)
     cfg.portfolio.max_positions = 2
@@ -87,8 +74,7 @@ def test_panel_native_broker_financial_parity_truth_table(tmp_path: Path) -> Non
     )
 
     fills = result.fills_df.loc[
-        :,
-        ["trade_date", "stock_code", "side", "qty", "price", "commission", "stamp_tax", "note"],
+        :, ["trade_date", "stock_code", "side", "qty", "price", "commission", "stamp_tax", "note"]
     ].reset_index(drop=True)
     expected_fills = pd.DataFrame(
         {
@@ -104,18 +90,9 @@ def test_panel_native_broker_financial_parity_truth_table(tmp_path: Path) -> Non
     )
     pd.testing.assert_frame_equal(fills, expected_fills, check_exact=True)
 
-    curve = result.merged_df.loc[
-        :,
-        ["trade_date", "equity", "cash", "position_value", "net_value", "sum_net_value"],
-    ]
+    curve = result.merged_df.loc[:, ["trade_date", "equity", "cash", "position_value", "net_value", "sum_net_value"]]
     assert curve["trade_date"].tolist() == dates.tolist()
-    assert curve["sum_net_value"].tolist() == [
-        1.0,
-        0.9901,
-        0.9901,
-        0.9391,
-        0.9761,
-    ]
+    assert curve["sum_net_value"].tolist() == [1.0, 0.9901, 0.9901, 0.9391, 0.9761]
     assert float(curve.iloc[-1]["cash"]) == 388.1
     assert float(curve.iloc[-1]["position_value"]) == 588.0
     assert result.daily_position_snapshots[-1]["positions"] == [

@@ -5,7 +5,6 @@ import pytest
 from data.mysql_support import _quote_sql_identifier
 from strategies.code_security import validate_strategy_code_security
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -21,10 +20,7 @@ def test_quote_sql_identifier_accepts_whitelist(identifier, allow_dot, expected)
     assert _quote_sql_identifier(identifier, kind="table", allow_dot=allow_dot) == expected
 
 
-@pytest.mark.parametrize(
-    "identifier",
-    ["", "a b", "a;b", "a`b", "a/b", "a\\b", "../table", "name--comment"],
-)
+@pytest.mark.parametrize("identifier", ["", "a b", "a;b", "a`b", "a/b", "a\\b", "../table", "name--comment"])
 def test_quote_sql_identifier_rejects_unsafe(identifier):
     with pytest.raises(ValueError):
         _quote_sql_identifier(identifier, kind="table", allow_dot=True)

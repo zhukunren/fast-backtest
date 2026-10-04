@@ -12,7 +12,6 @@ if str(ROOT) not in sys.path:
 
 from backtest.netvalue.positions import _prepare_trade_frame, add_position_and_returns
 
-
 pytestmark = pytest.mark.unit
 
 

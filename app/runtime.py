@@ -8,18 +8,19 @@ from typing import TYPE_CHECKING, Any, Callable
 from config import AppConfig
 from core.execution_policy import ExecutionPolicy
 from core.run_events import JsonlRunEventLogger
-from strategies.spec import RiskControlSpec, StrategySpec
 from core.universe import UniverseResolution
+from strategies.spec import RiskControlSpec, StrategySpec
 
 from .console import WarningCollector
 
 if TYPE_CHECKING:
+    from core.caching.plan_cache import ExecutionCache
+    from data.pit_contract import PitSnapshot
     from strategies.authoring.requirements import StrategyRequirements
     from strategies.descriptor import LoadedStrategyDescriptor
-    from data.pit_contract import PitSnapshot
-    from core.caching.plan_cache import ExecutionCache
-    from .runtime_request import RuntimeRequest
+
     from .runtime_host import RuntimeResources
+    from .runtime_request import RuntimeRequest
 
 
 @dataclass

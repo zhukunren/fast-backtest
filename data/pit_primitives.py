@@ -1,4 +1,5 @@
 """Primitive schema and frame validation for point-in-time datasets."""
+
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
@@ -9,7 +10,6 @@ import pandas as pd
 
 from core.invariants import assert_price_frame_preserved
 from core.research_identity import stable_hash
-
 
 PIT_CONTRACT_SCHEMA_VERSION = 1
 PIT_DATE_COLUMNS = ("effective_from", "effective_to", "available_at")
@@ -68,10 +68,7 @@ class PITDatasetSpec:
         key_columns = _string_tuple(value.get("key_columns", ("stock_code",)), field_name="key_columns")
         if not key_columns:
             raise PITContractError("PIT dataset spec key_columns must not be empty")
-        value_columns = _string_tuple(
-            value.get("value_columns", value.get("fields", ())),
-            field_name="value_columns",
-        )
+        value_columns = _string_tuple(value.get("value_columns", value.get("fields", ())), field_name="value_columns")
         dates = {
             "effective_from_column": str(value.get("effective_from_column", "effective_from") or "").strip(),
             "effective_to_column": str(value.get("effective_to_column", "effective_to") or "").strip(),
@@ -109,17 +106,9 @@ class PITDatasetSpec:
         }
 
 
-def parse_pit_dates(
-    values: pd.Series,
-    *,
-    source: str,
-    column: str,
-    allow_missing: bool,
-) -> pd.Series:
+def parse_pit_dates(values: pd.Series, *, source: str, column: str, allow_missing: bool) -> pd.Series:
     raw = values.copy()
-    missing = raw.isna() | raw.astype(str).str.strip().str.casefold().isin(
-        {"", "nat", "none", "null", "nan"}
-    )
+    missing = raw.isna() | raw.astype(str).str.strip().str.casefold().isin({"", "nat", "none", "null", "nan"})
     parsed = pd.to_datetime(raw, errors="coerce", utc=True).dt.tz_convert(None).dt.normalize()
     invalid = parsed.isna() & ~missing
     if invalid.any():
@@ -146,8 +135,7 @@ def json_safe(value: Any) -> Any:
         return value.isoformat()
     if isinstance(value, Mapping):
         return {
-            str(key): json_safe(item)
-            for key, item in sorted(value.items(), key=lambda item: str(item[0]).casefold())
+            str(key): json_safe(item) for key, item in sorted(value.items(), key=lambda item: str(item[0]).casefold())
         }
     if isinstance(value, (list, tuple)):
         return [json_safe(item) for item in value]
@@ -161,10 +149,7 @@ def json_safe(value: Any) -> Any:
 
 
 def validate_pit_frame(
-    frame: pd.DataFrame,
-    spec: PITDatasetSpec | Mapping[str, Any],
-    *,
-    source: str = "pit",
+    frame: pd.DataFrame, spec: PITDatasetSpec | Mapping[str, Any], *, source: str = "pit"
 ) -> pd.DataFrame:
     """Validate and canonically sort one versioned PIT frame."""
     parsed = PITDatasetSpec.from_value(spec)
@@ -189,16 +174,10 @@ def validate_pit_frame(
     for column in parsed.key_columns:
         out[column] = normalize_pit_keys(out[column], column=column, source=source)
     out[parsed.effective_from_column] = parse_pit_dates(
-        out[parsed.effective_from_column],
-        source=source,
-        column=parsed.effective_from_column,
-        allow_missing=False,
+        out[parsed.effective_from_column], source=source, column=parsed.effective_from_column, allow_missing=False
     )
     out[parsed.available_at_column] = parse_pit_dates(
-        out[parsed.available_at_column],
-        source=source,
-        column=parsed.available_at_column,
-        allow_missing=False,
+        out[parsed.available_at_column], source=source, column=parsed.available_at_column, allow_missing=False
     )
     out[parsed.effective_to_column] = parse_pit_dates(
         out[parsed.effective_to_column],
@@ -222,12 +201,7 @@ def validate_pit_frame(
         sample = out.loc[out.duplicated(subset=duplicate_columns, keep=False), duplicate_columns]
         raise PITContractError(f"{source} contains duplicate PIT keys: {sample.head(5).to_dict(orient='records')}")
     if "trade_date" in out.columns:
-        trade_dates = parse_pit_dates(
-            out["trade_date"],
-            source=source,
-            column="trade_date",
-            allow_missing=False,
-        )
+        trade_dates = parse_pit_dates(out["trade_date"], source=source, column="trade_date", allow_missing=False)
         future = out[parsed.available_at_column].gt(trade_dates)
         if future.any():
             raise PITContractError(f"{source}.available_at must be <= trade_date; rows={int(future.sum())}")

@@ -38,10 +38,7 @@ def _relative_drop(base_value: Any, actual_value: Any) -> tuple[float | None, st
     return float(drop), ""
 
 
-def _case_items_for_gate(
-    case_results: Mapping[str, dict[str, Any]],
-    pattern: str,
-) -> list[tuple[str, dict[str, Any]]]:
+def _case_items_for_gate(case_results: Mapping[str, dict[str, Any]], pattern: str) -> list[tuple[str, dict[str, Any]]]:
     if pattern.endswith("*"):
         prefix = pattern[:-1]
         return [
@@ -71,8 +68,7 @@ def _group_threshold_passes(values: list[float], *, op: str, expected: float) ->
 
 
 def evaluate_gates(
-    case_results: Mapping[str, dict[str, Any]],
-    gates: tuple[StrategyValidationGate, ...],
+    case_results: Mapping[str, dict[str, Any]], gates: tuple[StrategyValidationGate, ...]
 ) -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
     for gate in gates:
@@ -111,14 +107,7 @@ def evaluate_gates(
             for case_name, payload in matched:
                 value = get_nested_value(payload, gate.path)
                 passed, error = _threshold_passes(actual=value, op=gate.op, expected=gate.value)
-                fraction_rows.append(
-                    {
-                        "case": case_name,
-                        "actual": value,
-                        "passed": bool(passed),
-                        "error": error,
-                    }
-                )
+                fraction_rows.append({"case": case_name, "actual": value, "passed": bool(passed), "error": error})
                 if passed:
                     pass_count += 1
             matched_count = len(matched)
@@ -191,23 +180,15 @@ def build_verdict(
         if isinstance(item, dict) and str(item.get("severity") or "error").casefold() == "error"
     ]
     failed_required_cases = [
-        {
-            "case": name,
-            "status": str(case_result.get("status") or ""),
-            "error": str(case_result.get("error") or ""),
-        }
+        {"case": name, "status": str(case_result.get("status") or ""), "error": str(case_result.get("error") or "")}
         for name, case_result in case_results.items()
         if bool(case_result.get("gate_required", True)) and str(case_result.get("status") or "") != "completed"
     ]
     failed_hard_gates = [
-        item
-        for item in gate_results
-        if str(item.get("level") or "hard") == "hard" and not bool(item.get("passed"))
+        item for item in gate_results if str(item.get("level") or "hard") == "hard" and not bool(item.get("passed"))
     ]
     failed_warn_gates = [
-        item
-        for item in gate_results
-        if str(item.get("level") or "hard") == "warn" and not bool(item.get("passed"))
+        item for item in gate_results if str(item.get("level") or "hard") == "warn" and not bool(item.get("passed"))
     ]
     runtime_contract_failures: list[dict[str, Any]] = []
     if require_strict_contract:
@@ -218,17 +199,9 @@ def build_verdict(
             completed = str(case_result.get("status") or "").casefold() == "completed"
             if not evaluated and not completed:
                 continue
-            if (
-                evaluated
-                and contract_check.get("strict") is True
-                and contract_check.get("ok") is True
-            ):
+            if evaluated and contract_check.get("strict") is True and contract_check.get("ok") is True:
                 continue
-            issues = [
-                dict(item)
-                for item in contract_check.get("issues", []) or []
-                if isinstance(item, Mapping)
-            ]
+            issues = [dict(item) for item in contract_check.get("issues", []) or [] if isinstance(item, Mapping)]
             runtime_contract_failures.append(
                 {
                     "case": name,

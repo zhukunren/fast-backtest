@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
 import math
+from collections.abc import Mapping
+
 from core.constants import FLOAT_TOLERANCE
 from trading.lot_rules import normalize_buy_qty, normalize_sell_qty
 from trading.market_rules import infer_limit_pct, limit_price
@@ -53,10 +54,7 @@ def is_limit_locked(
     if previous is None or previous <= 0 or execution is None:
         return False
     up, down = infer_limit_pct(
-        stock_code,
-        base_up_pct=limit_up_pct,
-        base_down_pct=limit_down_pct,
-        stock_name=stock_name,
+        stock_code, base_up_pct=limit_up_pct, base_down_pct=limit_down_pct, stock_name=stock_name
     )
     if side == "buy":
         return execution >= limit_price(previous, up, side="up") - FLOAT_TOLERANCE
@@ -121,12 +119,7 @@ def _finite_positive_at(values: object, idx: int) -> float:
     return value if value is not None and value > FLOAT_TOLERANCE else math.nan
 
 
-def _execution_previous_close(
-    meta: dict,
-    *,
-    execution_idx: int,
-    fallback_idx: int,
-) -> float:
+def _execution_previous_close(meta: dict, *, execution_idx: int, fallback_idx: int) -> float:
     supplied = _finite_positive_at(meta.get("pre_close"), execution_idx)
     if math.isfinite(supplied):
         return supplied
@@ -141,12 +134,7 @@ class DiversifyConstraint(BaseTradeConstraint):
     def __init__(self, max_per_group: int):
         self.max_per_group = max_per_group
 
-    def check_group(
-        self,
-        *,
-        group_key: str | None,
-        group_assign_count: Mapping[str, int],
-    ) -> tuple[bool, str]:
+    def check_group(self, *, group_key: str | None, group_assign_count: Mapping[str, int]) -> tuple[bool, str]:
         if group_key is None:
             return True, "ok"
 
@@ -169,8 +157,7 @@ class DiversifyConstraint(BaseTradeConstraint):
         if current_state is None:
             return True, "ok"
         return self.check_group(
-            group_key=current_state.get("group_key"),
-            group_assign_count=current_state.get("group_assign_count", {}),
+            group_key=current_state.get("group_key"), group_assign_count=current_state.get("group_assign_count", {})
         )
 
 
@@ -184,13 +171,7 @@ class HardRuleConstraint:
             raise ValueError(f"unsupported buy timing: {buy_timing!r}")
         self.buy_is_signal_close = buy_timing == "signal_close"
 
-    def check_meta(
-        self,
-        *,
-        meta: dict,
-        idx: int,
-        cons_cfg: object,
-    ) -> tuple[bool, str]:
+    def check_meta(self, *, meta: dict, idx: int, cons_cfg: object) -> tuple[bool, str]:
         execution_idx = idx if self.buy_is_signal_close else idx + 1
         if execution_idx > meta["last_idx"]:
             return not bool(getattr(cons_cfg, "require_next_bar", True)), "missing_price"
@@ -200,11 +181,7 @@ class HardRuleConstraint:
         return check_execution_quote(
             price=prices[execution_idx],
             volume=volumes[execution_idx] if volumes is not None else None,
-            prev_close=_execution_previous_close(
-                meta,
-                execution_idx=execution_idx,
-                fallback_idx=execution_idx - 1,
-            ),
+            prev_close=_execution_previous_close(meta, execution_idx=execution_idx, fallback_idx=execution_idx - 1),
             constraints=cons_cfg,
             side="buy",
             stock_code=meta.get("stock_code"),
@@ -232,9 +209,6 @@ def max_trade_qty(
     qty = int(math.floor(vol * participation_rate))
     if str(side).strip().lower() == "sell":
         return normalize_sell_qty(
-            stock_code,
-            qty,
-            position_qty=int(position_qty if position_qty is not None else qty),
-            lot_size=lot_size,
+            stock_code, qty, position_qty=int(position_qty if position_qty is not None else qty), lot_size=lot_size
         )
     return normalize_buy_qty(stock_code, qty, lot_size=lot_size)

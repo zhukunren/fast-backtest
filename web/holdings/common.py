@@ -1,4 +1,5 @@
 """Shared value and accounting primitives for daily-holdings projections."""
+
 from __future__ import annotations
 
 from typing import Any
@@ -7,11 +8,7 @@ import pandas as pd
 
 from backtest.result import CurvePayload, RunResult
 from core.artifact_schema import DAILY_HOLDINGS_SCHEMA_VERSION, artifact_schema_fields
-from web.export_common import (
-    _clean_float,
-    _clean_int,
-    _normalize_holding_code_text,
-)
+from web.export_common import _clean_float, _clean_int, _normalize_holding_code_text
 
 
 def net_value_frame(result: RunResult) -> pd.DataFrame | None:
@@ -20,12 +17,7 @@ def net_value_frame(result: RunResult) -> pd.DataFrame | None:
 
 
 def normalize_holding_value(
-    *,
-    position_value_abs: Any,
-    equity: Any,
-    effective_ratio: Any,
-    shares: Any,
-    close: Any,
+    *, position_value_abs: Any, equity: Any, effective_ratio: Any, shares: Any, close: Any
 ) -> float | None:
     effective_num = _clean_float(effective_ratio)
     equity_num = _clean_float(equity)
@@ -210,18 +202,11 @@ def holding_state_key(slot: Any, code: Any) -> tuple[str, str]:
     return str(slot or ""), str(code or "")
 
 
-def _lookup_unique_state_by_code(
-    state_map: dict[tuple[str, str], dict[str, Any]],
-    code: Any,
-) -> dict[str, Any]:
+def _lookup_unique_state_by_code(state_map: dict[tuple[str, str], dict[str, Any]], code: Any) -> dict[str, Any]:
     code_text = _normalize_holding_code_text(code)
     if not code_text or not isinstance(state_map, dict) or not state_map:
         return {}
-    matches = [
-        value
-        for (_slot_name, stock_code), value in state_map.items()
-        if stock_code == code_text
-    ]
+    matches = [value for (_slot_name, stock_code), value in state_map.items() if stock_code == code_text]
     if len(matches) != 1:
         return {}
     return matches[0] if isinstance(matches[0], dict) else {}
@@ -243,11 +228,7 @@ def enrich_holdings_rows(
         for row in rows:
             item = dict(row)
             key = holding_state_key(item.get("slot"), item.get("code"))
-            state = (
-                state_map.get(key)
-                or _lookup_unique_state_by_code(state_map, item.get("code"))
-                or {}
-            )
+            state = state_map.get(key) or _lookup_unique_state_by_code(state_map, item.get("code")) or {}
             close = _clean_float(item.get("close"))
             holding_value = _clean_float(item.get("holding_value"))
             shares = _clean_int(item.get("shares"))
@@ -266,12 +247,7 @@ def enrich_holdings_rows(
             avg_cost = _clean_float(state.get("avg_cost"))
             cost_basis = _clean_float(state.get("cost_basis"))
             cost_value: float | None = None
-            if (
-                cost_basis is not None
-                and state_qty is not None
-                and close is not None
-                and holding_value is not None
-            ):
+            if cost_basis is not None and state_qty is not None and close is not None and holding_value is not None:
                 market_value = float(state_qty) * float(close)
                 scale = float(holding_value) / market_value if market_value > 1e-12 else 1.0
                 cost_value = round(float(cost_basis) * float(scale), 2)
@@ -291,11 +267,7 @@ def enrich_holdings_rows(
             )
             unrealized_pnl_pct = (
                 float(unrealized_pnl) / float(cost_value)
-                if (
-                    unrealized_pnl is not None
-                    and cost_value is not None
-                    and abs(float(cost_value)) > 1e-12
-                )
+                if (unrealized_pnl is not None and cost_value is not None and abs(float(cost_value)) > 1e-12)
                 else None
             )
             item["cost_price"] = _clean_float(avg_cost, digits=4)
@@ -316,9 +288,7 @@ def assemble_daily_holdings_payload(
     return {
         **artifact_schema_fields("daily_holdings", DAILY_HOLDINGS_SCHEMA_VERSION),
         "dates": resolve_holding_dates(
-            artifacts=artifacts,
-            holdings_by_date=holdings_by_date,
-            summary_by_date=summary_by_date,
+            artifacts=artifacts, holdings_by_date=holdings_by_date, summary_by_date=summary_by_date
         ),
         "holdings_by_date": holdings_by_date,
         "summary_by_date": summary_by_date,

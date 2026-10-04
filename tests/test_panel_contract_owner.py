@@ -20,10 +20,7 @@ def _manifest(path: Path, **changes: object) -> None:
         "columns": list(BASE_PANEL_COLUMNS),
     }
     payload.update(changes)
-    path.with_suffix(".manifest.json").write_text(
-        json.dumps(payload),
-        encoding="utf-8",
-    )
+    path.with_suffix(".manifest.json").write_text(json.dumps(payload), encoding="utf-8")
 
 
 def test_panel_contract_owns_sorted_identity_and_incomplete_ohlcv_policy() -> None:
@@ -62,24 +59,13 @@ def test_panel_contract_manifest_owner_fails_closed_and_filters(tmp_path: Path) 
 
     with pytest.raises(DataValidationError, match="重复主键"):
         panel.validate_manifest(
-            panel_path,
-            start_date="20240102",
-            end_date="20240103",
-            required_columns=list(BASE_PANEL_COLUMNS),
+            panel_path, start_date="20240102", end_date="20240103", required_columns=list(BASE_PANEL_COLUMNS)
         )
 
     frame = pd.DataFrame(
-        {
-            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
-            "stock_code": ["AAA.SZ", "BBB.SZ"],
-        }
+        {"trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]), "stock_code": ["AAA.SZ", "BBB.SZ"]}
     )
-    filtered = panel.filter_frame(
-        frame,
-        stock_codes=["BBB.SZ"],
-        start_date="20240103",
-        end_date="20240103",
-    )
+    filtered = panel.filter_frame(frame, stock_codes=["BBB.SZ"], start_date="20240103", end_date="20240103")
     assert filtered[["stock_code", "trade_date"]].to_dict(orient="records") == [
         {"stock_code": "BBB.SZ", "trade_date": pd.Timestamp("2024-01-03")}
     ]

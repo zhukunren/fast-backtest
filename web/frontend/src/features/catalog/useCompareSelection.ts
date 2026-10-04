@@ -8,7 +8,7 @@ function readStoredSelection(maxItems: number): string[] {
     const stored = JSON.parse(window.sessionStorage.getItem(COMPARE_SELECTION_KEY) || '[]')
     if (!Array.isArray(stored)) return []
     return stored
-      .map(value => String(value || '').trim())
+      .map((value) => String(value || '').trim())
       .filter((value, index, values) => value && values.indexOf(value) === index)
       .slice(0, maxItems)
   } catch {
@@ -16,15 +16,12 @@ function readStoredSelection(maxItems: number): string[] {
   }
 }
 
-export function useCompareSelection(
-  items: MaybeRefOrGetter<StrategyLibraryItem[]>,
-  maxItems = 4,
-) {
+export function useCompareSelection(items: MaybeRefOrGetter<StrategyLibraryItem[]>, maxItems = 4) {
   const selectedNames = ref<string[]>(readStoredSelection(maxItems))
   const selectedItems = computed<StrategyLibraryItem[]>(() => {
-    const itemByName = new Map(toValue(items).map(item => [item.name, item]))
+    const itemByName = new Map(toValue(items).map((item) => [item.name, item]))
     return selectedNames.value
-      .map(name => itemByName.get(name))
+      .map((name) => itemByName.get(name))
       .filter((item): item is StrategyLibraryItem => Boolean(item))
   })
 
@@ -37,27 +34,28 @@ export function useCompareSelection(
   }
 
   function prune() {
-    const knownNames = new Set(toValue(items).map(item => item.name))
-    selectedNames.value = selectedNames.value.filter(name => knownNames.has(name)).slice(0, maxItems)
+    const knownNames = new Set(toValue(items).map((item) => item.name))
+    selectedNames.value = selectedNames.value.filter((name) => knownNames.has(name)).slice(0, maxItems)
   }
 
   function toggle(name: string) {
     const normalized = String(name || '').trim()
     const selectedIndex = selectedNames.value.indexOf(normalized)
     if (selectedIndex >= 0) {
-      selectedNames.value = selectedNames.value.filter(selectedName => selectedName !== normalized)
+      selectedNames.value = selectedNames.value.filter((selectedName) => selectedName !== normalized)
       return
     }
     if (
-      !normalized
-      || selectedNames.value.length >= maxItems
-      || !toValue(items).some(item => item.name === normalized)
-    ) return
+      !normalized ||
+      selectedNames.value.length >= maxItems ||
+      !toValue(items).some((item) => item.name === normalized)
+    )
+      return
     selectedNames.value = [...selectedNames.value, normalized]
   }
 
   function remove(name: string) {
-    selectedNames.value = selectedNames.value.filter(selectedName => selectedName !== name)
+    selectedNames.value = selectedNames.value.filter((selectedName) => selectedName !== name)
   }
 
   function clear() {

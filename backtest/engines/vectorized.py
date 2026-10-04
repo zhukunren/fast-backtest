@@ -1,18 +1,14 @@
 """Vectorized presets for legacy, slot, and slot_broker engines."""
+
 from __future__ import annotations
 
 import pandas as pd
 
-from core.exceptions import DataValidationError
-
 from backtest.allocation.allocator import build_trade_segments
 from backtest.decisions import DecisionBatch
 from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
-from backtest.result import (
-    LedgerExecutionArtifacts,
-    VectorizedExecutionArtifacts,
-    merge_ledger_rejections,
-)
+from backtest.result import LedgerExecutionArtifacts, VectorizedExecutionArtifacts, merge_ledger_rejections
+from core.exceptions import DataValidationError
 
 from .contracts import EngineRequest, EngineResult, SegmentAssessmentSource
 
@@ -83,8 +79,7 @@ class VectorizedPreset:
                 risk_orders_df=_frame_or_empty(merge_result.risk_orders_df),
                 risk_fills_df=_frame_or_empty(merge_result.risk_fills_df),
                 rejections_df=merge_ledger_rejections(
-                    merge_result.portfolio_orders_df,
-                    merge_result.strategy_rejections_df,
+                    merge_result.portfolio_orders_df, merge_result.strategy_rejections_df
                 ),
                 daily_state_df=merge_result.merged_df,
                 trading_frames=dict(allocation.trading_dfs),
@@ -109,10 +104,7 @@ class VectorizedPreset:
                 diagnostics=diagnostics,
             )
         return EngineResult(
-            engine_id=self.engine_id,
-            execution=execution,
-            diagnostics=diagnostics,
-            assessment_source=assessment_source,
+            engine_id=self.engine_id, execution=execution, diagnostics=diagnostics, assessment_source=assessment_source
         )
 
 

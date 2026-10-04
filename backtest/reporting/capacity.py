@@ -1,4 +1,5 @@
 """Portfolio exposure, capacity, and impact-cost diagnostics."""
+
 from __future__ import annotations
 
 import math
@@ -8,7 +9,6 @@ import numpy as np
 import pandas as pd
 
 from core.invariants import ensure_trade_date_normalized
-
 
 DEFAULT_TARGET_PARTICIPATION_RATES = (0.01, 0.02, 0.05)
 DEFAULT_IMPACT_K_BPS = 20.0
@@ -75,10 +75,7 @@ def _normalize_fills(fills_df: pd.DataFrame | None) -> pd.DataFrame:
 
 
 def _build_liquidity_diagnostics(
-    fills_df: pd.DataFrame | None,
-    processed_dfs: dict[str, pd.DataFrame] | None,
-    *,
-    impact_k_bps: float,
+    fills_df: pd.DataFrame | None, processed_dfs: dict[str, pd.DataFrame] | None, *, impact_k_bps: float
 ) -> dict[str, Any]:
     fills = _normalize_fills(fills_df)
     if fills.empty:
@@ -120,9 +117,7 @@ def _build_liquidity_diagnostics(
     total_notional = float(pd.to_numeric(fills["notional"], errors="coerce").fillna(0.0).sum())
     impact_bps_weighted = impact_cost / total_notional * 10000.0 if total_notional > 0 else 0.0
     capacity_scale = {
-        f"scale_to_{int(rate * 10000):04d}bp_adv": (
-            float(rate / p95_participation) if p95_participation > 0 else None
-        )
+        f"scale_to_{int(rate * 10000):04d}bp_adv": (float(rate / p95_participation) if p95_participation > 0 else None)
         for rate in DEFAULT_TARGET_PARTICIPATION_RATES
     }
 
@@ -132,7 +127,9 @@ def _build_liquidity_diagnostics(
         "unknown_liquidity_fill_count": int((~known).sum()),
         "total_notional": total_notional,
         "turnover_notional": total_notional,
-        "median_participation_rate": _quantile(fills.loc[known, "participation_rate"], 0.50) if bool(known.any()) else 0.0,
+        "median_participation_rate": _quantile(fills.loc[known, "participation_rate"], 0.50)
+        if bool(known.any())
+        else 0.0,
         "p95_participation_rate": float(p95_participation),
         "max_participation_rate": _quantile(fills.loc[known, "participation_rate"], 1.00) if bool(known.any()) else 0.0,
         "impact_model": "sqrt_participation",
@@ -194,7 +191,9 @@ def _build_exposure_diagnostics(processed_dfs: dict[str, pd.DataFrame] | None) -
     by_name = exposure.groupby(["trade_date", "stock_code"], sort=False)["position_value"].sum().reset_index()
     by_name["daily_equity"] = by_name["trade_date"].map(daily_equity)
     by_name["weight"] = by_name["position_value"] / by_name["daily_equity"]
-    daily_gross = by_name.groupby("trade_date", sort=False)["weight"].sum(min_count=1).replace([np.inf, -np.inf], np.nan)
+    daily_gross = (
+        by_name.groupby("trade_date", sort=False)["weight"].sum(min_count=1).replace([np.inf, -np.inf], np.nan)
+    )
     return {
         "max_single_name_weight": _quantile(by_name["weight"], 1.0),
         "max_gross_exposure": _quantile(daily_gross, 1.0),
@@ -209,16 +208,9 @@ def build_capacity_diagnostics(
     processed_dfs: dict[str, pd.DataFrame] | None,
     impact_k_bps: float = DEFAULT_IMPACT_K_BPS,
 ) -> dict[str, Any]:
-    liquidity = _build_liquidity_diagnostics(
-        fills_df,
-        processed_dfs,
-        impact_k_bps=float(impact_k_bps),
-    )
+    liquidity = _build_liquidity_diagnostics(fills_df, processed_dfs, impact_k_bps=float(impact_k_bps))
     exposure = _build_exposure_diagnostics(processed_dfs)
-    return {
-        **liquidity,
-        "exposure": exposure,
-    }
+    return {**liquidity, "exposure": exposure}
 
 
 __all__ = ["DEFAULT_IMPACT_K_BPS", "DEFAULT_TARGET_PARTICIPATION_RATES", "build_capacity_diagnostics"]

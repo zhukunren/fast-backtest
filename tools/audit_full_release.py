@@ -31,20 +31,7 @@ REQUIRED_FILES = (
     "tools/validate_full_gate_report.py",
 )
 
-TEXT_SUFFIXES = {
-    "",
-    ".cfg",
-    ".csv",
-    ".ini",
-    ".in",
-    ".json",
-    ".md",
-    ".py",
-    ".toml",
-    ".txt",
-    ".yml",
-    ".yaml",
-}
+TEXT_SUFFIXES = {"", ".cfg", ".csv", ".ini", ".in", ".json", ".md", ".py", ".toml", ".txt", ".yml", ".yaml"}
 
 EXCLUDED_PREFIXES = (
     ".git",
@@ -66,26 +53,9 @@ EXCLUDED_PREFIXES = (
     "web/user_workspaces",
 )
 
-EXCLUDED_PARTS = {
-    "__pycache__",
-    "cache",
-    "node_modules",
-    "run_meta",
-}
+EXCLUDED_PARTS = {"__pycache__", "cache", "node_modules", "run_meta"}
 
-BINARY_SUFFIXES = {
-    ".docx",
-    ".gif",
-    ".gz",
-    ".jpg",
-    ".jpeg",
-    ".parquet",
-    ".png",
-    ".whl",
-    ".xls",
-    ".xlsx",
-    ".zip",
-}
+BINARY_SUFFIXES = {".docx", ".gif", ".gz", ".jpg", ".jpeg", ".parquet", ".png", ".whl", ".xls", ".xlsx", ".zip"}
 
 TEXT_SCAN_ALLOWLIST = {
     "tests/test_full_release_audit.py",
@@ -140,10 +110,7 @@ PRIVATE_PATH_PATTERNS = (
 )
 
 CONNECTION_PATTERNS = (
-    (
-        "database url with credentials",
-        re.compile(r"(?i)\b(?:mysql|mariadb|postgres|postgresql)://[^:\s/@]+:[^@\s]+@"),
-    ),
+    ("database url with credentials", re.compile(r"(?i)\b(?:mysql|mariadb|postgres|postgresql)://[^:\s/@]+:[^@\s]+@")),
 )
 
 
@@ -178,12 +145,7 @@ def audit_full_release(root: Path = ROOT) -> dict[str, Any]:
     failures.extend(check_tracked_build_artifacts(root))
     for path in files:
         failures.extend(check_file(root, path))
-    return {
-        "ok": not failures,
-        "root": str(root),
-        "files_checked": len(files),
-        "failures": failures,
-    }
+    return {"ok": not failures, "root": str(root), "files_checked": len(files), "failures": failures}
 
 
 def check_tracked_build_artifacts(root: Path = ROOT) -> list[str]:
@@ -192,24 +154,16 @@ def check_tracked_build_artifacts(root: Path = ROOT) -> list[str]:
         return []
     try:
         completed = subprocess.run(
-            ["git", "ls-files", "-z", "--cached"],
-            cwd=str(root),
-            capture_output=True,
-            check=True,
+            ["git", "ls-files", "-z", "--cached"], cwd=str(root), capture_output=True, check=True
         )
     except Exception as exc:
         return [f"could not inspect tracked build artifacts: {type(exc).__name__}: {exc}"]
-    tracked = [
-        Path(item.decode("utf-8", errors="surrogateescape"))
-        for item in completed.stdout.split(b"\0")
-        if item
-    ]
+    tracked = [Path(item.decode("utf-8", errors="surrogateescape")) for item in completed.stdout.split(b"\0") if item]
     offenders = [
         path.as_posix()
         for path in tracked
         if any(
-            path.as_posix() == prefix or path.as_posix().startswith(f"{prefix}/")
-            for prefix in GENERATED_BUILD_PREFIXES
+            path.as_posix() == prefix or path.as_posix().startswith(f"{prefix}/") for prefix in GENERATED_BUILD_PREFIXES
         )
         and (root / path).exists()
     ]
@@ -232,7 +186,11 @@ def _is_file(path: Path) -> bool:
 
 
 def check_required_files(root: Path = ROOT) -> list[str]:
-    return [f"missing required full release file: {relative}" for relative in REQUIRED_FILES if not (root / relative).is_file()]
+    return [
+        f"missing required full release file: {relative}"
+        for relative in REQUIRED_FILES
+        if not (root / relative).is_file()
+    ]
 
 
 def check_default_strategy(root: Path = ROOT) -> list[str]:
@@ -259,10 +217,7 @@ def check_file(root: Path, path: Path) -> list[str]:
     except FileNotFoundError:
         return []
     except OSError as exc:
-        return [
-            f"{relative}: unable to inspect full release candidate "
-            f"({type(exc).__name__})"
-        ]
+        return [f"{relative}: unable to inspect full release candidate ({type(exc).__name__})"]
     if size > MAX_RELEASE_FILE_BYTES:
         failures.append(f"{relative}: file too large for full release candidate ({size} bytes)")
     if path.suffix.lower() in BINARY_SUFFIXES:
@@ -276,10 +231,7 @@ def check_file(root: Path, path: Path) -> list[str]:
     except FileNotFoundError:
         return []
     except OSError as exc:
-        failures.append(
-            f"{relative}: unable to read full release candidate "
-            f"({type(exc).__name__})"
-        )
+        failures.append(f"{relative}: unable to read full release candidate ({type(exc).__name__})")
         return failures
     failures.extend(check_text(text, relative))
     return failures

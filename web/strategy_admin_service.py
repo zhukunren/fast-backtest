@@ -1,4 +1,5 @@
 """Safe strategy installation, rename, and recoverable deletion for the Web library."""
+
 from __future__ import annotations
 
 import re
@@ -8,10 +9,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from strategies.installation_validation import (
-    StrategyInstallationValidationError,
-    validate_strategy_package,
-)
+from strategies.installation_validation import StrategyInstallationValidationError, validate_strategy_package
 from web.library_metadata import (
     LIBRARY_ROOT,
     _is_local_strategy_module,
@@ -21,12 +19,9 @@ from web.library_metadata import (
 )
 from web.log_service import log_event
 from web.maintenance_common import MaintenanceRequestError
-from web.strategy_admin_archive import (
-    extract_zip_upload as _extract_zip_upload,
-    materialize_zip_payload as _materialize_zip_payload,
-    select_zip_payload_root as _select_zip_payload_root,
-)
-
+from web.strategy_admin_archive import extract_zip_upload as _extract_zip_upload
+from web.strategy_admin_archive import materialize_zip_payload as _materialize_zip_payload
+from web.strategy_admin_archive import select_zip_payload_root as _select_zip_payload_root
 
 _WEB_ROOT = Path(__file__).resolve().parent
 _ADMIN_DATA_ROOT = _WEB_ROOT / "data" / "admin"
@@ -126,9 +121,7 @@ def _replace_config_title(config_text: str, title: str) -> str:
             display_title_index += 1
     else:
         ending = (
-            "\r\n" if lines[title_index].endswith("\r\n")
-            else "\n" if lines[title_index].endswith("\n")
-            else newline
+            "\r\n" if lines[title_index].endswith("\r\n") else "\n" if lines[title_index].endswith("\n") else newline
         )
         lines[title_index] = f"# 策略: {title}{ending}"
 
@@ -136,8 +129,10 @@ def _replace_config_title(config_text: str, title: str) -> str:
         lines.insert(title_index + 1, f"# 显示标题: {title}{newline}")
     else:
         ending = (
-            "\r\n" if lines[display_title_index].endswith("\r\n")
-            else "\n" if lines[display_title_index].endswith("\n")
+            "\r\n"
+            if lines[display_title_index].endswith("\r\n")
+            else "\n"
+            if lines[display_title_index].endswith("\n")
             else newline
         )
         lines[display_title_index] = f"# 显示标题: {title}{ending}"
@@ -158,14 +153,9 @@ def _strategy_name_conflict(source: Path, new_name: str) -> bool:
     if not LIBRARY_ROOT.is_dir():
         return False
     source_resolved = source.resolve()
-    siblings = sorted(
-        (path for path in LIBRARY_ROOT.iterdir() if path.is_dir()),
-        key=lambda path: path.name.casefold(),
-    )
+    siblings = sorted((path for path in LIBRARY_ROOT.iterdir() if path.is_dir()), key=lambda path: path.name.casefold())
     return any(
-        sibling.name.casefold() == new_name.casefold()
-        and sibling.resolve() != source_resolved
-        for sibling in siblings
+        sibling.name.casefold() == new_name.casefold() and sibling.resolve() != source_resolved for sibling in siblings
     )
 
 
@@ -232,8 +222,7 @@ def _reject_canonical_strategy_mutation(directory: Path) -> None:
     module = str(cfg.get("strategy.module") or "").strip()
     if module and not _is_local_strategy_module(module):
         raise MaintenanceRequestError(
-            "根 strategy_library 策略由 canonical 源码管理，维护台只允许操作 Web-only 上传策略",
-            status_code=409,
+            "根 strategy_library 策略由 canonical 源码管理，维护台只允许操作 Web-only 上传策略", status_code=409
         )
 
 
@@ -242,10 +231,7 @@ def _file_summary(directory: Path) -> dict[str, int]:
         (path for path in directory.rglob("*") if path.is_file()),
         key=lambda path: str(path.relative_to(directory)).casefold(),
     )
-    return {
-        "file_count": len(files),
-        "size_bytes": sum(path.stat().st_size for path in files),
-    }
+    return {"file_count": len(files), "size_bytes": sum(path.stat().st_size for path in files)}
 
 
 def _archive_strategy(target: Path, *, reason: str) -> tuple[str, Path]:
@@ -253,23 +239,11 @@ def _archive_strategy(target: Path, *, reason: str) -> tuple[str, Path]:
     archive_id = f"{datetime.now():%Y%m%d_%H%M%S}_{uuid4().hex[:10]}_{target.name}"
     archive_path = _DELETED_ROOT / archive_id
     target.rename(archive_path)
-    log_event(
-        "WARNING",
-        "admin_strategy",
-        "Strategy archived",
-        name=target.name,
-        archive_id=archive_id,
-        reason=reason,
-    )
+    log_event("WARNING", "admin_strategy", "Strategy archived", name=target.name, archive_id=archive_id, reason=reason)
     return archive_id, archive_path
 
 
-def _install_materialized_strategy(
-    *,
-    name: str,
-    materialized_dir: Path,
-    overwrite: bool,
-) -> dict[str, Any]:
+def _install_materialized_strategy(*, name: str, materialized_dir: Path, overwrite: bool) -> dict[str, Any]:
     target = _checked_strategy_path(name)
     if target.exists() and not overwrite:
         raise MaintenanceRequestError("策略已存在，启用覆盖后再上传", status_code=409)
@@ -334,11 +308,21 @@ def install_uploaded_strategy(upload: Any, form: Any) -> dict[str, Any]:
             _materialize_zip_payload(_select_zip_payload_root(extract_dir), materialized)
         else:
             raise MaintenanceRequestError("仅支持上传包含完整策略包的 .zip")
-        return _install_materialized_strategy(
-            name=name,
-            materialized_dir=materialized,
-            overwrite=overwrite,
-        )
+        return _install_materialized_strategy(name=name, materialized_dir=materialized, overwrite=overwrite)
+
+
+def install_generated_strategy(name: str, source: bytes, config: str, description: str) -> dict[str, Any]:
+    """Install a qualified generated package through the same upload validators."""
+    _require_strategy_name(name)
+    LIBRARY_ROOT.mkdir(parents=True, exist_ok=True)
+    _UPLOAD_TEMP_ROOT.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="codex-", dir=str(_UPLOAD_TEMP_ROOT)) as tmp_name:
+        materialized = Path(tmp_name) / "materialized"
+        materialized.mkdir()
+        (materialized / "strategy.py").write_bytes(source)
+        (materialized / "config.ini").write_text(config, encoding="utf-8")
+        (materialized / "strategy_description.json").write_text(description, encoding="utf-8")
+        return _install_materialized_strategy(name=name, materialized_dir=materialized, overwrite=False)
 
 
 def rename_strategy(name: str, new_name: Any = None, title: Any = None) -> dict[str, Any]:
@@ -364,9 +348,7 @@ def rename_strategy(name: str, new_name: Any = None, title: Any = None) -> dict[
     if title is None:
         renamed_title = current_title
         updated_config = (
-            _replace_config_title(original_config, renamed_title)
-            if identifier_changed
-            else original_config
+            _replace_config_title(original_config, renamed_title) if identifier_changed else original_config
         )
         title_changed = False
     else:
@@ -432,12 +414,7 @@ def delete_strategy(name: str) -> dict[str, Any]:
         raise MaintenanceRequestError("策略不存在", status_code=404)
     _reject_canonical_strategy_mutation(target)
     archive_id, _ = _archive_strategy(target, reason="delete")
-    return {
-        "name": strategy_name,
-        "deleted": True,
-        "recoverable": True,
-        "archive_id": archive_id,
-    }
+    return {"name": strategy_name, "deleted": True, "recoverable": True, "archive_id": archive_id}
 
 
-__all__ = ["delete_strategy", "install_uploaded_strategy", "rename_strategy"]
+__all__ = ["delete_strategy", "install_generated_strategy", "install_uploaded_strategy", "rename_strategy"]

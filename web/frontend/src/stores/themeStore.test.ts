@@ -1,11 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import {
-  applyTheme,
-  initTheme,
-  isDarkMode,
-  themeMode,
-  toggleTheme,
-} from './themeStore'
+import { applyTheme, initTheme, isDarkMode, themeMode, toggleTheme } from './themeStore'
 
 describe('themeStore', () => {
   beforeEach(() => {

@@ -3,6 +3,7 @@
 Owns worker planning, memory estimates, and reservation commits. Partition
 execution is separate and consumes the same planning contract.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -81,8 +82,7 @@ def _memory_safe_kernel_threads(
             partition_count = max(1, min(candidate, units, configured_max))
             partition_bytes = (panel_bytes + partition_count - 1) // partition_count
             scratch_bytes = max(0, int(scratch_bytes_per_row)) * max(
-                1,
-                (int(panel_row_count) + partition_count - 1) // partition_count,
+                1, (int(panel_row_count) + partition_count - 1) // partition_count
             )
             worker_reserve = max(256 * 1024**2, partition_bytes * 2 + scratch_bytes)
             required = parent_reserve + candidate * worker_reserve
@@ -106,20 +106,10 @@ def _memory_safe_kernel_threads(
 
 
 def _parallel_worker_scratch_bytes(
-    *,
-    panel_bytes: int,
-    row_count: int,
-    partition_count: int,
-    scratch_bytes_per_row: int,
+    *, panel_bytes: int, row_count: int, partition_count: int, scratch_bytes_per_row: int
 ) -> int:
-    partition_rows = max(
-        1,
-        (int(row_count) + int(partition_count) - 1) // int(partition_count),
-    )
-    partition_bytes = max(
-        0,
-        (int(panel_bytes) + int(partition_count) - 1) // int(partition_count),
-    )
+    partition_rows = max(1, (int(row_count) + int(partition_count) - 1) // int(partition_count))
+    partition_bytes = max(0, (int(panel_bytes) + int(partition_count) - 1) // int(partition_count))
     declared_scratch = max(0, int(scratch_bytes_per_row)) * partition_rows
     return max(256 * 1024**2, partition_bytes * 2 + declared_scratch)
 
@@ -176,10 +166,7 @@ def _resolve_parallel_capacity(
     current_cpu = int(getattr(reservation, "cpu_tokens", 0)) if reservation is not None else 0
     if budget_snapshot is not None:
         available_cpu = max(
-            0,
-            int(budget_snapshot.capacity_cpu_tokens)
-            - int(budget_snapshot.active_cpu_tokens)
-            + current_cpu,
+            0, int(budget_snapshot.capacity_cpu_tokens) - int(budget_snapshot.active_cpu_tokens) + current_cpu
         )
         if budget_snapshot.capacity_memory_bytes is not None:
             available_memory = max(
@@ -188,15 +175,7 @@ def _resolve_parallel_capacity(
                 - int(budget_snapshot.used_memory_bytes)
                 + int(getattr(reservation, "memory_bytes", 0)),
             )
-    return (
-        candidate_limit,
-        memory_reason,
-        panel_bytes,
-        available_cpu,
-        available_memory,
-        request_scratch,
-        current_cpu,
-    )
+    return (candidate_limit, memory_reason, panel_bytes, available_cpu, available_memory, request_scratch, current_cpu)
 
 
 def _choose_parallel_candidate(
@@ -303,22 +282,12 @@ def _resolve_parallel_execution_plan(
         return ParallelExecutionPlan(requested, 1, inner, 0, reason="requested workers <= 1")
     if int(panel_row_count) < threshold:
         return ParallelExecutionPlan(
-            requested,
-            1,
-            inner,
-            0,
-            reason=f"panel rows {panel_row_count} below threshold {threshold}",
+            requested, 1, inner, 0, reason=f"panel rows {panel_row_count} below threshold {threshold}"
         )
     if units <= 1:
         return ParallelExecutionPlan(requested, 1, inner, 0, reason="panel has one execution unit")
     if auto_mode and observed_seconds is not None and float(observed_seconds) < 0.05:
-        return ParallelExecutionPlan(
-            requested,
-            1,
-            inner,
-            0,
-            reason="auto scheduler kept a low-cost wave serial",
-        )
+        return ParallelExecutionPlan(requested, 1, inner, 0, reason="auto scheduler kept a low-cost wave serial")
     return resolve_parallel_execution_plan(
         requested,
         panel_row_count=panel_row_count,
@@ -337,10 +306,7 @@ def _reserve_parallel_execution_plan(plan: ParallelExecutionPlan, runtime_resour
     reservation = getattr(runtime_resources, "reservation", None)
     if reservation is None:
         return
-    reservation.expand(
-        memory_bytes=plan.additional_memory_bytes,
-        cpu_tokens=plan.additional_cpu_tokens,
-    )
+    reservation.expand(memory_bytes=plan.additional_memory_bytes, cpu_tokens=plan.additional_cpu_tokens)
 
 
 def resolve_parallel_execution_plan(
@@ -354,22 +320,16 @@ def resolve_parallel_execution_plan(
     runtime_resources: Any,
     inner: int,
 ) -> ParallelExecutionPlan:
-    (
-        candidate_limit,
-        memory_reason,
-        panel_bytes,
-        available_cpu,
-        available_memory,
-        request_scratch,
-        current_cpu,
-    ) = _resolve_parallel_capacity(
-        panel_row_count=panel_row_count,
-        units=units,
-        requested=requested,
-        panel_frame=panel_frame,
-        max_partitions=max_partitions,
-        scratch_bytes_per_row=scratch_bytes_per_row,
-        runtime_resources=runtime_resources,
+    (candidate_limit, memory_reason, panel_bytes, available_cpu, available_memory, request_scratch, current_cpu) = (
+        _resolve_parallel_capacity(
+            panel_row_count=panel_row_count,
+            units=units,
+            requested=requested,
+            panel_frame=panel_frame,
+            max_partitions=max_partitions,
+            scratch_bytes_per_row=scratch_bytes_per_row,
+            runtime_resources=runtime_resources,
+        )
     )
     chosen, chosen_memory = _choose_parallel_candidate(
         candidate_limit=candidate_limit,

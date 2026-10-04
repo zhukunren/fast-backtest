@@ -4,6 +4,7 @@ Usage:
     python -m web
     python web/server.py
 """
+
 from __future__ import annotations
 
 import os
@@ -14,7 +15,6 @@ from time import perf_counter
 
 from flask import Flask, request, url_for
 
-
 _project_root = Path(__file__).resolve().parent.parent
 _web_root = Path(__file__).resolve().parent
 _frontend_root = _web_root / "frontend"
@@ -23,6 +23,7 @@ if str(_project_root) not in sys.path:
     sys.path.insert(0, str(_project_root))
 
 from web.admin_routes import admin_api
+from web.codex_routes import codex_api
 from web.domains.factors.routes import create_factor_library_blueprint
 from web.frontend_entry import resolve_vue_entry
 from web.insights.health import get_library_health
@@ -33,41 +34,25 @@ from web.insights.strategy_analysis import (
     compute_library_market_state_analysis,
     compute_library_strategy_analysis,
 )
-from web.library_catalog import (
-    get_library_catalog,
-    get_library_catalog_summary,
-    get_library_detail,
-)
-from web.library_curves import (
-    get_library_daily_holdings,
-    get_library_net_value,
-    get_library_trades,
-)
+from web.library_catalog import get_library_catalog, get_library_catalog_summary, get_library_detail
+from web.library_curves import get_library_daily_holdings, get_library_net_value, get_library_trades
 from web.library_metadata import LIBRARY_ROOT, _parse_strategy_config
-from web.library_reports import (
-    build_library_catalog_csv,
-    build_library_export_payload,
-    build_strategy_markdown_report,
-)
-from web.library_runtime import clear_library_cache, start_library_backtest
-from web.library_summary_views import (
-    get_library_daily_holdings_summary,
-    get_library_trades_summary,
-)
+from web.library_queue_runtime import cancel_library_run, get_library_run_progress
+from web.library_queue_runtime import submit_library_backtest as start_library_backtest
+from web.library_reports import build_library_catalog_csv, build_library_export_payload, build_strategy_markdown_report
+from web.library_runtime import clear_library_cache
+from web.library_summary_views import get_library_daily_holdings_summary, get_library_trades_summary
 from web.log_service import get_log_dir, list_log_files, log_event, read_log_tail
 from web.operations_routes import OperationsRouteServices, create_operations_blueprint
 from web.page_routes import PageRouteServices, create_page_blueprint
-from web.request_lifecycle import (
-    configure_cors,
-    log_api_error_response,
-    log_unhandled_request_exception,
-)
+from web.request_lifecycle import configure_cors, log_api_error_response, log_unhandled_request_exception
 from web.request_security import (
     SENSITIVE_API_ENDPOINTS,
     apply_security_response_headers,
     authorize_sensitive_request,
     redact_ini_secrets,
 )
+from web.research_routes import create_research_blueprint
 from web.response_compression import compress_response
 from web.run_event_service import list_run_event_files, read_run_events_for_web
 from web.server_runtime import serve_web_app
@@ -75,10 +60,8 @@ from web.server_startup import cleanup_stale_server_processes as _cleanup_stale_
 from web.shared.routes import DYNAMIC_API_PREFIXES, create_task_blueprint
 from web.shared.task_coordinator import ResearchTaskCoordinator
 from web.strategy_routes import StrategyRouteServices, create_strategy_blueprint
-from web.research_routes import create_research_blueprint
 from web.task_gate import reject_backtest_submission_if_busy
 from web.task_states import get_backtest_progress, is_backtest_running
-
 
 _SAFE_NAME = re.compile(r"^[a-zA-Z0-9_\-]+$")
 
@@ -92,11 +75,7 @@ def _library_name_set() -> set[str]:
     items = catalog.get("items") if isinstance(catalog, dict) else []
     if not isinstance(items, list):
         return set()
-    return {
-        str(item.get("name") or "")
-        for item in items
-        if isinstance(item, dict) and str(item.get("name") or "")
-    }
+    return {str(item.get("name") or "") for item in items if isinstance(item, dict) and str(item.get("name") or "")}
 
 
 def _strategy_dir(name: str) -> Path:
@@ -148,6 +127,9 @@ def _strategy_route_services() -> StrategyRouteServices:
         start_backtest=lambda names, **kwargs: start_library_backtest(names, **kwargs),
         backtest_progress=lambda: get_backtest_progress(),
         log_event=lambda *args, **kwargs: log_event(*args, **kwargs),
+        allow_queue=True,
+        run_progress=lambda task_id: get_library_run_progress(task_id),
+        cancel_run=lambda task_id: cancel_library_run(task_id),
     )
 
 
@@ -167,6 +149,7 @@ def create_app() -> Flask:
     web_app.config["MAX_CONTENT_LENGTH"] = 60 * 1024 * 1024
     coordinator = ResearchTaskCoordinator(_web_root / "data" / "task_state.sqlite3")
     web_app.register_blueprint(admin_api)
+    web_app.register_blueprint(codex_api)
     web_app.register_blueprint(create_task_blueprint(coordinator))
     web_app.register_blueprint(create_factor_library_blueprint(_web_root))
     web_app.register_blueprint(

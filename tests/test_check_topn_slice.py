@@ -10,14 +10,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from tools.check_topn_slice import (
-    _build_slice,
-    _candidate_default_paths,
-    _resolve_input_path,
-    build_slice_report,
-    main,
-)
-
+from tools.check_topn_slice import _build_slice, _candidate_default_paths, _resolve_input_path, build_slice_report, main
 
 ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.unit
@@ -62,10 +55,7 @@ def test_resolve_input_path_prefers_existing_auto_resolved_candidate(tmp_path, m
     current_path.parent.mkdir(parents=True, exist_ok=True)
     current_path.write_text("trade_date,stock_code\n", encoding="utf-8")
 
-    monkeypatch.setattr(
-        "tools.check_topn_slice._candidate_default_paths",
-        lambda: [current_path, legacy_path],
-    )
+    monkeypatch.setattr("tools.check_topn_slice._candidate_default_paths", lambda: [current_path, legacy_path])
 
     assert _resolve_input_path(None) == current_path
 
@@ -82,18 +72,12 @@ def test_resolve_input_path_uses_compare_results_fallback_when_primary_missing(t
     compare_current.parent.mkdir(parents=True, exist_ok=True)
     compare_current.write_text("trade_date,stock_code\n", encoding="utf-8")
 
-    monkeypatch.setattr(
-        "tools.check_topn_slice._candidate_default_paths",
-        lambda: [missing_primary, compare_current],
-    )
+    monkeypatch.setattr("tools.check_topn_slice._candidate_default_paths", lambda: [missing_primary, compare_current])
 
     assert _resolve_input_path(None) == compare_current
 
 
-def test_default_paths_discover_sorted_multi_strategy_comparison_outputs(
-    tmp_path,
-    monkeypatch,
-):
+def test_default_paths_discover_sorted_multi_strategy_comparison_outputs(tmp_path, monkeypatch):
     first = (
         tmp_path
         / "output"
@@ -121,11 +105,7 @@ def test_default_paths_discover_sorted_multi_strategy_comparison_outputs(
         path.write_text("trade_date,stock_code\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
 
-    discovered = [
-        path
-        for path in _candidate_default_paths()
-        if path.parts[:2] == ("output", "tools")
-    ]
+    discovered = [path for path in _candidate_default_paths() if path.parts[:2] == ("output", "tools")]
 
     assert discovered == [first.relative_to(tmp_path), second.relative_to(tmp_path)]
 
@@ -138,11 +118,7 @@ def test_default_paths_discover_sorted_agent_strategy_run_outputs(tmp_path, monk
         path.write_text("trade_date,stock_code\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
 
-    discovered = [
-        path
-        for path in _candidate_default_paths()
-        if path.parts[:2] == ("output", "agent_strategy_runs")
-    ]
+    discovered = [path for path in _candidate_default_paths() if path.parts[:2] == ("output", "agent_strategy_runs")]
 
     assert discovered == [first.relative_to(tmp_path), second.relative_to(tmp_path)]
 
@@ -151,10 +127,7 @@ def test_resolve_input_path_reports_all_auto_candidates_when_missing(tmp_path, m
     missing_primary = tmp_path / "output" / "pipeline" / "signal_data" / "merged_signals.csv"
     missing_compare = tmp_path / "output" / "_compare_results" / "current" / "merged_signals.csv"
 
-    monkeypatch.setattr(
-        "tools.check_topn_slice._candidate_default_paths",
-        lambda: [missing_primary, missing_compare],
-    )
+    monkeypatch.setattr("tools.check_topn_slice._candidate_default_paths", lambda: [missing_primary, missing_compare])
 
     with pytest.raises(FileNotFoundError) as excinfo:
         _resolve_input_path(None)
@@ -168,11 +141,7 @@ def test_resolve_input_path_reports_all_auto_candidates_when_missing(tmp_path, m
 def test_build_slice_report_returns_structured_payload(tmp_path):
     path = tmp_path / "merged_signals.csv"
     pd.DataFrame(
-        {
-            "trade_date": ["2025-05-16", "2025-05-16"],
-            "stock_code": ["300001.SZ", "300002.SZ"],
-            "score": [0.9, 0.8],
-        }
+        {"trade_date": ["2025-05-16", "2025-05-16"], "stock_code": ["300001.SZ", "300002.SZ"], "score": [0.9, 0.8]}
     ).to_csv(path, index=False)
 
     payload = build_slice_report(path, "2025-05-16", top=1)
@@ -221,13 +190,7 @@ def test_build_slice_report_marks_fewer_than_requested_top_as_incomplete(tmp_pat
 
 def test_build_slice_report_distinguishes_missing_from_incomplete(tmp_path):
     path = tmp_path / "merged_signals.csv"
-    pd.DataFrame(
-        {
-            "trade_date": ["2025-05-15"],
-            "stock_code": ["300001.SZ"],
-            "score": [0.9],
-        }
-    ).to_csv(path, index=False)
+    pd.DataFrame({"trade_date": ["2025-05-15"], "stock_code": ["300001.SZ"], "score": [0.9]}).to_csv(path, index=False)
 
     payload = build_slice_report(path, "2025-05-16", top=10)
 
@@ -240,27 +203,11 @@ def test_build_slice_report_distinguishes_missing_from_incomplete(tmp_path):
 def test_main_can_write_json_report(tmp_path, monkeypatch):
     path = tmp_path / "merged_signals.csv"
     json_out = tmp_path / "topn_slice.json"
-    pd.DataFrame(
-        {
-            "trade_date": ["2025-05-16"],
-            "stock_code": ["300001.SZ"],
-            "score": [0.9],
-        }
-    ).to_csv(path, index=False)
+    pd.DataFrame({"trade_date": ["2025-05-16"], "stock_code": ["300001.SZ"], "score": [0.9]}).to_csv(path, index=False)
 
     monkeypatch.setattr(
         "sys.argv",
-        [
-            "check_topn_slice.py",
-            "--date",
-            "2025-05-16",
-            "--path",
-            str(path),
-            "--top",
-            "1",
-            "--json-out",
-            str(json_out),
-        ],
+        ["check_topn_slice.py", "--date", "2025-05-16", "--path", str(path), "--top", "1", "--json-out", str(json_out)],
     )
 
     rc = main()
@@ -276,25 +223,12 @@ def test_main_can_write_json_report(tmp_path, monkeypatch):
 
 def test_script_entrypoint_resolves_signal_data_environment(tmp_path: Path) -> None:
     path = tmp_path / "merged_signals.csv"
-    pd.DataFrame(
-        {
-            "trade_date": ["2025-05-16"],
-            "stock_code": ["300001.SZ"],
-            "score": [0.9],
-        }
-    ).to_csv(path, index=False)
+    pd.DataFrame({"trade_date": ["2025-05-16"], "stock_code": ["300001.SZ"], "score": [0.9]}).to_csv(path, index=False)
     env = os.environ.copy()
     env["SIGNAL_DATA_DIR"] = str(tmp_path)
 
     completed = subprocess.run(
-        [
-            sys.executable,
-            str(ROOT / "tools" / "check_topn_slice.py"),
-            "--date",
-            "2025-05-16",
-            "--top",
-            "1",
-        ],
+        [sys.executable, str(ROOT / "tools" / "check_topn_slice.py"), "--date", "2025-05-16", "--top", "1"],
         cwd=ROOT,
         env=env,
         capture_output=True,
@@ -310,11 +244,7 @@ def test_main_writes_incomplete_report_and_returns_nonzero(tmp_path, monkeypatch
     path = tmp_path / "merged_signals.csv"
     json_out = tmp_path / "topn_slice.json"
     pd.DataFrame(
-        {
-            "trade_date": ["2025-05-16"] * 2,
-            "stock_code": ["300001.SZ", "300002.SZ"],
-            "score": [0.9, 0.8],
-        }
+        {"trade_date": ["2025-05-16"] * 2, "stock_code": ["300001.SZ", "300002.SZ"], "score": [0.9, 0.8]}
     ).to_csv(path, index=False)
     monkeypatch.setattr(
         "sys.argv",

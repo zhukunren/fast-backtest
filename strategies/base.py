@@ -1,8 +1,9 @@
 """
 策略基类定义
 """
+
 from abc import ABC
-from typing import Dict, Any
+from typing import Any, Dict
 
 
 class BaseStrategy(ABC):

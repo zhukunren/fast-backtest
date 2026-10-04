@@ -36,7 +36,13 @@ jobs:
       - name: Python lint
         run: >
           python -m ruff check
-          app backtest config core data runtime_lifecycle
+          app backtest config conftest.py core data factor_library factor_runtime main.py quant_runtime runtime_lifecycle
+          strategies strategy_library tests tests_support tools trading web
+
+      - name: Python format
+        run: >
+          python -m ruff format --check
+          app backtest config conftest.py core data factor_library factor_runtime main.py quant_runtime runtime_lifecycle
           strategies strategy_library tests tests_support tools trading web
 
       - name: Full release audit

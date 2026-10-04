@@ -1,6 +1,6 @@
 """Five-up streak, large-turnover, sixth-day bearish-drop signal study."""
+
 from __future__ import annotations
-from strategies.api import build_shared_panel_feature_graph
 
 import pandas as pd
 
@@ -9,12 +9,12 @@ from strategies.api import (
     FeatureBatch,
     PanelView,
     SignalBatch,
-    build_board_time_ok as _build_board_time_ok,
     build_index_time_ok,
+    build_shared_panel_feature_graph,
     compute_feature_batch,
     compute_signal_batch,
 )
-
+from strategies.api import build_board_time_ok as _build_board_time_ok
 
 # The requested study is run once for each of these horizons by changing this
 # single value while keeping the strategy module and backtest contract fixed.
@@ -24,26 +24,8 @@ STRATEGY_META = {
     "strategy_contract_version": "2.0",
     "execution_mode": "panel",
     "name": "codex_2024_now_5up_bear_drop",
-    "required_fields": [
-        "trade_date",
-        "stock_code",
-        "open",
-        "high",
-        "low",
-        "close",
-        "volume",
-        "amount",
-    ],
-    "price_columns": [
-        "trade_date",
-        "stock_code",
-        "open",
-        "high",
-        "low",
-        "close",
-        "volume",
-        "amount",
-    ],
+    "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
+    "price_columns": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
     "sort_spec": ["-candidate_priority"],
     "portfolio_num_j": 128,
     "portfolio_num_i": 1,
@@ -55,10 +37,7 @@ STRATEGY_META = {
     "use_board_timing": False,
     "require_board_member": False,
     "board_index_codes": [],
-    "risk_control": {
-        "enable_nv": False,
-        "enable_dd": False,
-    },
+    "risk_control": {"enable_nv": False, "enable_dd": False},
 }
 
 STRATEGY_SEMANTICS = {
@@ -83,10 +62,7 @@ STRATEGY_LIMITS: dict[str, int] = {}
 
 
 def _sorted_panel(df: pd.DataFrame) -> pd.DataFrame:
-    return df.sort_values(
-        ["stock_code", "trade_date"],
-        kind="mergesort",
-    ).reset_index(drop=True).copy()
+    return df.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
 
 
 def _build_panel_features(df: pd.DataFrame) -> pd.DataFrame:
@@ -94,11 +70,7 @@ def _build_panel_features(df: pd.DataFrame) -> pd.DataFrame:
     codes = out["stock_code"]
     is_up = out["close"].gt(out["open"])
     up_count = (
-        is_up.astype("int8")
-        .groupby(codes, sort=False)
-        .rolling(5, min_periods=5)
-        .sum()
-        .reset_index(level=0, drop=True)
+        is_up.astype("int8").groupby(codes, sort=False).rolling(5, min_periods=5).sum().reset_index(level=0, drop=True)
     )
     five_up = up_count.eq(5)
     prior_five_up = five_up.groupby(codes, sort=False).shift(1, fill_value=False)
@@ -130,16 +102,11 @@ def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
     return _build_panel_features(df)
 
 
-def _compute_panel_signals(
-    df: pd.DataFrame,
-) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     out = _sorted_panel(df)
     buy_cond = out["entry_signal"].fillna(False).astype(bool)
     sell_cond = (
-        buy_cond.groupby(out["stock_code"], sort=False)
-        .shift(HOLD_DAYS, fill_value=False)
-        .fillna(False)
-        .astype(bool)
+        buy_cond.groupby(out["stock_code"], sort=False).shift(HOLD_DAYS, fill_value=False).fillna(False).astype(bool)
     )
     out["candidate_priority"] = (
         pd.to_numeric(out["candidate_priority"], errors="coerce")
@@ -153,11 +120,7 @@ def _compute_panel_signals(
 def build_time_ok(stock_code: str) -> pd.DataFrame:
     return build_index_time_ok(
         strategy_meta=STRATEGY_META,
-        build_index_timing_signal=lambda index_df: pd.Series(
-            True,
-            index=index_df.index,
-            dtype=bool,
-        ),
+        build_index_timing_signal=lambda index_df: pd.Series(True, index=index_df.index, dtype=bool),
         stock_code=stock_code,
     )
 
@@ -165,11 +128,7 @@ def build_time_ok(stock_code: str) -> pd.DataFrame:
 def build_board_time_ok(board_code: str) -> pd.DataFrame:
     return _build_board_time_ok(
         strategy_meta=STRATEGY_META,
-        build_board_timing_signal=lambda board_df: pd.Series(
-            True,
-            index=board_df.index,
-            dtype=bool,
-        ),
+        build_board_timing_signal=lambda board_df: pd.Series(True, index=board_df.index, dtype=bool),
         board_code=board_code,
     )
 
@@ -182,11 +141,7 @@ class Strategy(BaseStrategy):
     STRATEGY_LIMITS = STRATEGY_LIMITS
 
     def compute_features(self, panel: PanelView) -> FeatureBatch:
-        return compute_feature_batch(
-            panel,
-            _compute_panel_features,
-            strategy_meta=self.STRATEGY_META,
-        )
+        return compute_feature_batch(panel, _compute_panel_features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_panel_signals)
@@ -199,7 +154,21 @@ FEATURE_GRAPH = build_shared_panel_feature_graph(
     Strategy,
     graph_id="strategy_library.generated.codex_2024_now_5up_large_shadow",
     input_names=("open", "high", "low", "close", "volume", "amount"),
-    output_names=("five_up", "prior_five_up", "daily_return", "bearish_candle", "drop_gt_1_5", "entry_signal", "candidate_priority"),
-    output_dtypes={"five_up": "bool", "prior_five_up": "bool", "bearish_candle": "bool", "drop_gt_1_5": "bool", "entry_signal": "bool"},
+    output_names=(
+        "five_up",
+        "prior_five_up",
+        "daily_return",
+        "bearish_candle",
+        "drop_gt_1_5",
+        "entry_signal",
+        "candidate_priority",
+    ),
+    output_dtypes={
+        "five_up": "bool",
+        "prior_five_up": "bool",
+        "bearish_candle": "bool",
+        "drop_gt_1_5": "bool",
+        "entry_signal": "bool",
+    },
 )
 Strategy.FEATURE_GRAPH = FEATURE_GRAPH

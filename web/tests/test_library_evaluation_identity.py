@@ -4,7 +4,6 @@ import pytest
 
 from web.library_evaluation_identity import _build_evaluation_identity
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -18,19 +17,12 @@ def _cache_config(*, date_source: str = "config") -> dict[str, object]:
 
 
 def _identity(
-    *,
-    name: str,
-    module: str,
-    config: dict[str, object],
-    overrides=None,
-    effective_window: dict[str, str] | None = None,
+    *, name: str, module: str, config: dict[str, object], overrides=None, effective_window: dict[str, str] | None = None
 ):
     return _build_evaluation_identity(
         name=name,
         module=module,
-        cache_config=_cache_config(
-            date_source="override" if overrides is not None and effective_window else "config"
-        ),
+        cache_config=_cache_config(date_source="override" if overrides is not None and effective_window else "config"),
         resolved_config=config,
         effective_window=effective_window or {"start_time": "20240101", "end_time": "20241231"},
         date_overrides=overrides,
@@ -65,13 +57,7 @@ def test_resolved_cost_config_and_date_override_change_identity() -> None:
         },
         "portfolio": {"engine": "ledger"},
     }
-    changed_cost = {
-        **base,
-        "transaction_cost": {
-            **base["transaction_cost"],
-            "slippage_bps": 3.0,
-        },
-    }
+    changed_cost = {**base, "transaction_cost": {**base["transaction_cost"], "slippage_bps": 3.0}}
     default = _identity(name="alpha", module="alpha.py", config=base)
     cost_variant = _identity(name="alpha", module="alpha.py", config=changed_cost)
     ad_hoc = _identity(

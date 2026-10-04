@@ -1,8 +1,9 @@
 """Pure metric and projection owners for structured backtest diagnostics."""
+
 from __future__ import annotations
 
-from collections.abc import Callable
 import math
+from collections.abc import Callable
 from typing import Any, cast
 
 import numpy as np
@@ -97,12 +98,7 @@ def _head_records(df: pd.DataFrame | None, *, limit: int = 5) -> list[dict[str, 
 
 def _build_trade_stats(trades_df: pd.DataFrame | None) -> dict[str, float]:
     if not isinstance(trades_df, pd.DataFrame) or trades_df.empty or "盈亏" not in trades_df.columns:
-        return {
-            "trade_count": 0.0,
-            "win_rate": 0.0,
-            "avg_trade_return": 0.0,
-            "stock_equal_avg_trade_return": 0.0,
-        }
+        return {"trade_count": 0.0, "win_rate": 0.0, "avg_trade_return": 0.0, "stock_equal_avg_trade_return": 0.0}
     returns = pd.to_numeric(trades_df["盈亏"], errors="coerce").fillna(0.0)
     trade_count = int(len(returns))
     pos_cnt = int((returns > 1e-8).sum())
@@ -122,12 +118,7 @@ def _build_trade_stats(trades_df: pd.DataFrame | None) -> dict[str, float]:
 
 def _build_fill_stats(fills_df: pd.DataFrame | None) -> dict[str, float]:
     if not isinstance(fills_df, pd.DataFrame) or fills_df.empty:
-        return {
-            "fill_count": 0.0,
-            "buy_fill_count": 0.0,
-            "sell_fill_count": 0.0,
-            "traded_stock_count": 0.0,
-        }
+        return {"fill_count": 0.0, "buy_fill_count": 0.0, "sell_fill_count": 0.0, "traded_stock_count": 0.0}
     side = (
         fills_df["side"].astype(str).str.strip().str.lower()
         if "side" in fills_df.columns
@@ -145,10 +136,7 @@ def _build_fill_stats(fills_df: pd.DataFrame | None) -> dict[str, float]:
     }
 
 
-def _build_trade_diagnostics(
-    trades_df: pd.DataFrame | None,
-    fills_df: pd.DataFrame | None,
-) -> dict[str, float]:
+def _build_trade_diagnostics(trades_df: pd.DataFrame | None, fills_df: pd.DataFrame | None) -> dict[str, float]:
     trade_stats = _build_trade_stats(trades_df)
     fill_stats = _build_fill_stats(fills_df)
     if trade_stats["trade_count"] <= 0 and fill_stats["fill_count"] > 0:
@@ -178,9 +166,7 @@ def _build_fill_concentration(fills_df: pd.DataFrame | None) -> dict[str, Any]:
 
 
 def _align_slot_net_values(
-    processed_dfs: dict[str, pd.DataFrame] | None,
-    *,
-    merged_df: pd.DataFrame | None,
+    processed_dfs: dict[str, pd.DataFrame] | None, *, merged_df: pd.DataFrame | None
 ) -> tuple[pd.DatetimeIndex | None, dict[str, pd.Series]]:
     if not processed_dfs:
         return None, {}
@@ -198,7 +184,12 @@ def _align_slot_net_values(
 
     aligned: dict[str, pd.Series] = {}
     for name, df in sorted(processed_dfs.items(), key=lambda kv: str(kv[0]).casefold()):
-        if not isinstance(df, pd.DataFrame) or df.empty or "trade_date" not in df.columns or "net_value" not in df.columns:
+        if (
+            not isinstance(df, pd.DataFrame)
+            or df.empty
+            or "trade_date" not in df.columns
+            or "net_value" not in df.columns
+        ):
             continue
         temp = _normalize_dates(df, column="trade_date")
         net_val = pd.to_numeric(temp["net_value"], errors="coerce")
@@ -210,9 +201,7 @@ def _align_slot_net_values(
 
 
 def _build_slot_concentration(
-    processed_dfs: dict[str, pd.DataFrame] | None,
-    *,
-    merged_df: pd.DataFrame | None,
+    processed_dfs: dict[str, pd.DataFrame] | None, *, merged_df: pd.DataFrame | None
 ) -> dict[str, Any]:
     days_idx, aligned = _align_slot_net_values(processed_dfs, merged_df=merged_df)
     if not aligned:
@@ -269,10 +258,7 @@ def _build_slot_concentration(
                 panel.append(ser)
         merged = pd.concat(panel, axis=1, sort=True).sort_index()
         counterfactual = pd.DataFrame(
-            {
-                "trade_date": days_idx,
-                "sum_net_value": merged.mean(axis=1, skipna=False).to_numpy(dtype="float64"),
-            }
+            {"trade_date": days_idx, "sum_net_value": merged.mean(axis=1, skipna=False).to_numpy(dtype="float64")}
         )
         drop_metrics = _metrics_from_equity(counterfactual)
 
@@ -327,11 +313,7 @@ def _build_trade_concentration(trades_df: pd.DataFrame | None) -> dict[str, Any]
                 continue
             positive_share = float(max(float(value), 0.0) / total_positive_stock) if total_positive_stock > 0 else 0.0
             stock_rows.append(
-                {
-                    "stock_code": str(code),
-                    "return_sum": float(value),
-                    "positive_return_share": float(positive_share),
-                }
+                {"stock_code": str(code), "return_sum": float(value), "positive_return_share": float(positive_share)}
             )
 
     return {
@@ -344,13 +326,7 @@ def _build_trade_concentration(trades_df: pd.DataFrame | None) -> dict[str, Any]
     }
 
 
-def _select_anchor_indices(
-    count: int,
-    *,
-    step_days: int,
-    window_days: int,
-    max_starts: int,
-) -> list[int]:
+def _select_anchor_indices(count: int, *, step_days: int, window_days: int, max_starts: int) -> list[int]:
     if count <= 1:
         return [0] if count == 1 else []
     if count <= window_days:
@@ -380,10 +356,7 @@ def _build_multi_start_summary(
     if not enabled or runner is None or len(trade_dates) < 2:
         return None
     anchors = _select_anchor_indices(
-        len(trade_dates),
-        step_days=step_days,
-        window_days=window_days,
-        max_starts=max_starts,
+        len(trade_dates), step_days=step_days, window_days=window_days, max_starts=max_starts
     )
     if not anchors:
         return None

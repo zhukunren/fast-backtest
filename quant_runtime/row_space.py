@@ -1,4 +1,5 @@
 """Canonical stock/date row identity for one research run."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
@@ -8,8 +9,8 @@ from typing import Iterable, Mapping
 import numpy as np
 import pandas as pd
 
-from core.research_identity import stable_hash
 from core.array_ops import group_index, group_offsets
+from core.research_identity import stable_hash
 
 from .exceptions import ContractError
 
@@ -93,7 +94,9 @@ class RowSpace:
                 raise ContractError(f"target map {horizon_int} length is inconsistent with row space")
             target_maps[horizon_int] = target
         object.__setattr__(self, "target_rows_by_horizon", MappingProxyType(target_maps))
-        object.__setattr__(self, "calendar_dates", tuple(str(value) for value in (self.calendar_dates or self.trade_dates)))
+        object.__setattr__(
+            self, "calendar_dates", tuple(str(value) for value in (self.calendar_dates or self.trade_dates))
+        )
         object.__setattr__(self, "row_by_asset_date", MappingProxyType(dict(self.row_by_asset_date)))
 
     @property
@@ -198,9 +201,7 @@ class RowSpace:
             if raw_horizon <= 0:
                 raise ContractError("horizon must be positive")
             target = np.full(self.n_rows, -1, dtype=np.int64)
-            for row, (asset_id, date_id) in enumerate(
-                zip(self.asset_id_by_row, self.date_id_by_row, strict=True)
-            ):
+            for row, (asset_id, date_id) in enumerate(zip(self.asset_id_by_row, self.date_id_by_row, strict=True)):
                 signal_date = self.trade_dates[int(date_id)]
                 calendar_position = calendar_index.get(signal_date)
                 if calendar_position is None:

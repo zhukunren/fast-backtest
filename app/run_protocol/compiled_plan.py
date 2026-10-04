@@ -1,4 +1,5 @@
 """Build the immutable run protocol compiled plan."""
+
 from __future__ import annotations
 
 import hashlib
@@ -8,10 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from core.artifact_schema import (
-    COMPILED_PLAN_SCHEMA_VERSION,
-    artifact_schema_fields,
-)
+from core.artifact_schema import COMPILED_PLAN_SCHEMA_VERSION, artifact_schema_fields
 
 from ..runtime import RuntimeContext
 
@@ -23,11 +21,7 @@ def _json_safe(value: Any) -> Any:
         return str(value)
     if isinstance(value, dict):
         return {
-            str(key): _json_safe(item)
-            for key, item in sorted(
-                value.items(),
-                key=lambda item: str(item[0]).casefold(),
-            )
+            str(key): _json_safe(item) for key, item in sorted(value.items(), key=lambda item: str(item[0]).casefold())
         }
     if isinstance(value, (list, tuple, set)):
         return [_json_safe(item) for item in value]
@@ -35,12 +29,7 @@ def _json_safe(value: Any) -> Any:
 
 
 def _stable_hash(payload: Any) -> str:
-    text = json.dumps(
-        _json_safe(payload),
-        ensure_ascii=True,
-        sort_keys=True,
-        separators=(",", ":"),
-    )
+    text = json.dumps(_json_safe(payload), ensure_ascii=True, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
@@ -55,28 +44,20 @@ def _runtime_universe_payload(ctx: RuntimeContext) -> dict[str, Any]:
     return payload
 
 
-def build_compiled_plan(
-    ctx: RuntimeContext,
-    meta: dict[str, Any],
-) -> dict[str, Any]:
+def build_compiled_plan(ctx: RuntimeContext, meta: dict[str, Any]) -> dict[str, Any]:
     from core.panel_identity import panel_data_identity
     from core.research_identity import strategy_source_identity
 
     config = meta.get("config") if isinstance(meta, dict) else {}
     strategy_spec = meta.get("strategy_meta") if isinstance(meta, dict) else None
     strategy_module = getattr(getattr(ctx.cfg, "strategy", None), "module", None)
-    repo_root = Path(
-        getattr(getattr(ctx.cfg, "paths", None), "repo_root", Path.cwd())
-    )
+    repo_root = Path(getattr(getattr(ctx.cfg, "paths", None), "repo_root", Path.cwd()))
     plan = {
         **artifact_schema_fields("compiled_plan", COMPILED_PLAN_SCHEMA_VERSION),
         "run_id": ctx.run_id,
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "strategy_module": strategy_module,
-        "strategy_source": strategy_source_identity(
-            str(strategy_module or ""),
-            repo_root=repo_root,
-        ),
+        "strategy_source": strategy_source_identity(str(strategy_module or ""), repo_root=repo_root),
         "strategy_spec": strategy_spec,
         "strategy_plan": (
             getattr(getattr(ctx, "strategy_descriptor", None), "plan", None).to_dict()
@@ -84,61 +65,23 @@ def build_compiled_plan(
             else None
         ),
         "risk_control": meta.get("risk_control") if isinstance(meta, dict) else None,
-        "execution_policy": (
-            meta.get("execution_policy") if isinstance(meta, dict) else None
-        ),
+        "execution_policy": (meta.get("execution_policy") if isinstance(meta, dict) else None),
         "universe": _runtime_universe_payload(ctx),
         "window": {
-            "start_time": getattr(
-                getattr(ctx.cfg, "backtest", None),
-                "start_time",
-                None,
-            ),
-            "end_time": getattr(
-                getattr(ctx.cfg, "backtest", None),
-                "end_time",
-                None,
-            ),
-            "offset_days": getattr(
-                getattr(ctx.cfg, "backtest", None),
-                "offset_days",
-                None,
-            ),
+            "start_time": getattr(getattr(ctx.cfg, "backtest", None), "start_time", None),
+            "end_time": getattr(getattr(ctx.cfg, "backtest", None), "end_time", None),
+            "offset_days": getattr(getattr(ctx.cfg, "backtest", None), "offset_days", None),
         },
         "data": {
-            "panel": (
-                _json_safe(config.get("panel", {}))
-                if isinstance(config, dict)
-                else {}
-            ),
-            "mysql": (
-                _json_safe(config.get("mysql", {}))
-                if isinstance(config, dict)
-                else {}
-            ),
-            "data_manifest": (
-                meta.get("data_manifest") if isinstance(meta, dict) else None
-            ),
-            "price_l2_cache": (
-                meta.get("price_l2_cache") if isinstance(meta, dict) else None
-            ),
+            "panel": (_json_safe(config.get("panel", {})) if isinstance(config, dict) else {}),
+            "mysql": (_json_safe(config.get("mysql", {})) if isinstance(config, dict) else {}),
+            "data_manifest": (meta.get("data_manifest") if isinstance(meta, dict) else None),
+            "price_l2_cache": (meta.get("price_l2_cache") if isinstance(meta, dict) else None),
             "panel_identity": panel_data_identity(ctx.cfg, verify_content=False),
         },
-        "portfolio": (
-            _json_safe(config.get("portfolio", {}))
-            if isinstance(config, dict)
-            else {}
-        ),
-        "transaction_cost": (
-            _json_safe(config.get("transaction_cost", {}))
-            if isinstance(config, dict)
-            else {}
-        ),
-        "trade_constraints": (
-            _json_safe(config.get("trade_constraints", {}))
-            if isinstance(config, dict)
-            else {}
-        ),
+        "portfolio": (_json_safe(config.get("portfolio", {})) if isinstance(config, dict) else {}),
+        "transaction_cost": (_json_safe(config.get("transaction_cost", {})) if isinstance(config, dict) else {}),
+        "trade_constraints": (_json_safe(config.get("trade_constraints", {})) if isinstance(config, dict) else {}),
     }
     plan["strategy_spec_hash"] = _stable_hash(strategy_spec or {})
     plan["strategy_source_hash"] = str(plan["strategy_source"].get("sha256") or "")

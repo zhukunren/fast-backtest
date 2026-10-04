@@ -222,7 +222,9 @@ describe('StrategyManagementPanel', () => {
     await wrapper.get('button[aria-label="删除 Alpha 动量"]').trigger('click')
     await wrapper.findAll('[role="dialog"] footer button')[1].trigger('click')
     expect(adminApi.deleteStrategy).toHaveBeenCalledWith('alpha_momentum', 'admin-secret')
-    expect(wrapper.findAll('[role="dialog"] button').every(button => button.attributes('disabled') !== undefined)).toBe(true)
+    expect(
+      wrapper.findAll('[role="dialog"] button').every((button) => button.attributes('disabled') !== undefined),
+    ).toBe(true)
     await wrapper.get('[role="dialog"] button[aria-label="关闭"]').trigger('click')
     expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
 
@@ -254,7 +256,12 @@ describe('StrategyManagementPanel', () => {
       'admin-secret',
     )
     await nextTick()
-    expect(wrapper.get('[role="dialog"]').findAll('button').every(button => button.attributes('disabled') !== undefined)).toBe(true)
+    expect(
+      wrapper
+        .get('[role="dialog"]')
+        .findAll('button')
+        .every((button) => button.attributes('disabled') !== undefined),
+    ).toBe(true)
 
     renaming.resolve({
       ok: true,
@@ -285,13 +292,16 @@ describe('StrategyManagementPanel', () => {
     expect(wrapper.emitted('error')?.at(-1)).toEqual(['名称已存在'])
     expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
     await nextTick()
-    expect(wrapper.get('[role="dialog"]').findAll('button').every(button => button.attributes('disabled') === undefined)).toBe(true)
+    expect(
+      wrapper
+        .get('[role="dialog"]')
+        .findAll('button')
+        .every((button) => button.attributes('disabled') === undefined),
+    ).toBe(true)
   })
 
   it('recovers from catalog and delete failures and honors an externally busy state', async () => {
-    libraryApi.fetchLibraryCatalog
-      .mockRejectedValueOnce('catalog unavailable')
-      .mockResolvedValueOnce(catalog)
+    libraryApi.fetchLibraryCatalog.mockRejectedValueOnce('catalog unavailable').mockResolvedValueOnce(catalog)
     const wrapper = mountPanel({ busy: true })
     await flushPromises()
 
@@ -312,6 +322,8 @@ describe('StrategyManagementPanel', () => {
 
     expect(wrapper.emitted('error')?.at(-1)).toEqual(['归档失败'])
     expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
-    expect(wrapper.findAll('[role="dialog"] button').every(button => button.attributes('disabled') === undefined)).toBe(true)
+    expect(
+      wrapper.findAll('[role="dialog"] button').every((button) => button.attributes('disabled') === undefined),
+    ).toBe(true)
   })
 })

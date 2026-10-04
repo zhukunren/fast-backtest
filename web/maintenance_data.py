@@ -1,4 +1,5 @@
 """Market-data update task construction for the Web maintenance console."""
+
 from __future__ import annotations
 
 import sys
@@ -89,18 +90,9 @@ def start_data_update(payload: dict[str, Any]) -> bool:
                 checkpoint_task(task_lease)
                 task_lease.append_result(result, deep=True)
         except TaskOwnershipError as exc:
-            log_event(
-                "WARNING",
-                "maintenance",
-                "Data update worker stopped after task ownership loss",
-                error=str(exc),
-            )
+            log_event("WARNING", "maintenance", "Data update worker stopped after task ownership loss", error=str(exc))
         finally:
-            finish_task(
-                "data_update",
-                failed_count=failed_count,
-                task_lease=task_lease,
-            )
+            finish_task("data_update", failed_count=failed_count, task_lease=task_lease)
 
     try:
         threading.Thread(target=_worker, name="web-data-update", daemon=True).start()

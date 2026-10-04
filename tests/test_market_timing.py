@@ -11,9 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.signal.board_cache import (
-    build_board_time_cache_scope,
-)
+from backtest.signal.board_cache import build_board_time_cache_scope
 from core.constants import COL_STOCK_CODE, COL_TRADE_DATE
 from core.market_timing import (
     _resolve_cached_timing_index_frame,
@@ -22,7 +20,6 @@ from core.market_timing import (
     build_timing_cache_scope,
     create_index_timing_cache,
 )
-
 
 pytestmark = pytest.mark.unit
 
@@ -50,19 +47,11 @@ def test_align_timing_signal_coerces_string_flags() -> None:
 
 def test_apply_timing_filter_coerces_string_flags_from_strategy_frame() -> None:
     df = pd.DataFrame(
-        {
-            COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]),
-            COL_STOCK_CODE: ["AAA.SZ", "AAA.SZ"],
-        }
+        {COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]), COL_STOCK_CODE: ["AAA.SZ", "AAA.SZ"]}
     )
 
     def build_time_ok(_stock_code: str) -> pd.DataFrame:
-        return pd.DataFrame(
-            {
-                COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]),
-                "time_ok": ["0", "true"],
-            }
-        )
+        return pd.DataFrame({COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]), "time_ok": ["0", "true"]})
 
     timing_ok = apply_timing_filter(
         df,
@@ -78,20 +67,10 @@ def test_apply_timing_filter_coerces_string_flags_from_strategy_frame() -> None:
 
 
 def test_apply_timing_filter_rejects_invalid_precomputed_flag_value() -> None:
-    df = pd.DataFrame(
-        {
-            COL_TRADE_DATE: pd.to_datetime(["2024-01-02"]),
-            COL_STOCK_CODE: ["AAA.SZ"],
-        }
-    )
+    df = pd.DataFrame({COL_TRADE_DATE: pd.to_datetime(["2024-01-02"]), COL_STOCK_CODE: ["AAA.SZ"]})
 
     def build_time_ok(_stock_code: str) -> pd.DataFrame:
-        return pd.DataFrame(
-            {
-                COL_TRADE_DATE: pd.to_datetime(["2024-01-02"]),
-                "time_ok": ["maybe"],
-            }
-        )
+        return pd.DataFrame({COL_TRADE_DATE: pd.to_datetime(["2024-01-02"]), "time_ok": ["maybe"]})
 
     with pytest.raises(ValueError, match="time_ok"):
         apply_timing_filter(
@@ -106,10 +85,7 @@ def test_apply_timing_filter_rejects_invalid_precomputed_flag_value() -> None:
 
 def test_apply_timing_filter_keeps_last_duplicate_trade_date_value() -> None:
     df = pd.DataFrame(
-        {
-            COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]),
-            COL_STOCK_CODE: ["AAA.SZ", "AAA.SZ"],
-        }
+        {COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]), COL_STOCK_CODE: ["AAA.SZ", "AAA.SZ"]}
     )
 
     def build_time_ok(_stock_code: str) -> pd.DataFrame:
@@ -135,27 +111,16 @@ def test_apply_timing_filter_keeps_last_duplicate_trade_date_value() -> None:
 
 def test_apply_timing_filter_reuses_cache_across_stocks_by_default() -> None:
     first_df = pd.DataFrame(
-        {
-            COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]),
-            COL_STOCK_CODE: ["AAA.SZ", "AAA.SZ"],
-        }
+        {COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]), COL_STOCK_CODE: ["AAA.SZ", "AAA.SZ"]}
     )
     second_df = pd.DataFrame(
-        {
-            COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]),
-            COL_STOCK_CODE: ["BBB.SZ", "BBB.SZ"],
-        }
+        {COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]), COL_STOCK_CODE: ["BBB.SZ", "BBB.SZ"]}
     )
     seen_stock_codes: list[str] = []
 
     def build_time_ok(stock_code: str) -> pd.DataFrame:
         seen_stock_codes.append(stock_code)
-        return pd.DataFrame(
-            {
-                COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]),
-                "time_ok": [True, False],
-            }
-        )
+        return pd.DataFrame({COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]), "time_ok": [True, False]})
 
     timing_cache = create_index_timing_cache()
     apply_timing_filter(
@@ -180,27 +145,16 @@ def test_apply_timing_filter_reuses_cache_across_stocks_by_default() -> None:
 
 def test_apply_timing_filter_can_opt_into_per_stock_cache() -> None:
     first_df = pd.DataFrame(
-        {
-            COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]),
-            COL_STOCK_CODE: ["AAA.SZ", "AAA.SZ"],
-        }
+        {COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]), COL_STOCK_CODE: ["AAA.SZ", "AAA.SZ"]}
     )
     second_df = pd.DataFrame(
-        {
-            COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]),
-            COL_STOCK_CODE: ["BBB.SZ", "BBB.SZ"],
-        }
+        {COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]), COL_STOCK_CODE: ["BBB.SZ", "BBB.SZ"]}
     )
     seen_stock_codes: list[str] = []
 
     def build_time_ok(stock_code: str) -> pd.DataFrame:
         seen_stock_codes.append(stock_code)
-        return pd.DataFrame(
-            {
-                COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]),
-                "time_ok": [True, False],
-            }
-        )
+        return pd.DataFrame({COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]), "time_ok": [True, False]})
 
     build_time_ok._timing_cache_by_stock = True  # type: ignore[attr-defined]
 
@@ -223,31 +177,22 @@ def test_apply_timing_filter_can_opt_into_per_stock_cache() -> None:
     )
 
     assert seen_stock_codes == ["AAA.SZ", "BBB.SZ"]
+
+
 def test_resolve_cached_timing_index_frame_returns_detached_copy() -> None:
     seen_stock_codes: list[str] = []
 
     def build_time_ok(stock_code: str) -> pd.DataFrame:
         seen_stock_codes.append(stock_code)
-        return pd.DataFrame(
-            {
-                COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]),
-                "time_ok": [True, False],
-            }
-        )
+        return pd.DataFrame({COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]), "time_ok": [True, False]})
 
     timing_cache = create_index_timing_cache()
     first = _resolve_cached_timing_index_frame(
-        build_time_ok,
-        "AAA.SZ",
-        cache=timing_cache,
-        cache_key_scope=_timing_cache_scope(),
+        build_time_ok, "AAA.SZ", cache=timing_cache, cache_key_scope=_timing_cache_scope()
     )
     first.loc[:, "time_ok"] = [False, False]
     second = _resolve_cached_timing_index_frame(
-        build_time_ok,
-        "BBB.SZ",
-        cache=timing_cache,
-        cache_key_scope=_timing_cache_scope(),
+        build_time_ok, "BBB.SZ", cache=timing_cache, cache_key_scope=_timing_cache_scope()
     )
 
     assert seen_stock_codes == ["AAA.SZ"]
@@ -259,27 +204,16 @@ def test_resolve_cached_timing_index_frame_can_opt_into_per_stock_cache() -> Non
 
     def build_time_ok(stock_code: str) -> pd.DataFrame:
         seen_stock_codes.append(stock_code)
-        return pd.DataFrame(
-            {
-                COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]),
-                "time_ok": [True, False],
-            }
-        )
+        return pd.DataFrame({COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]), "time_ok": [True, False]})
 
     build_time_ok._timing_cache_by_stock = True  # type: ignore[attr-defined]
 
     timing_cache = create_index_timing_cache()
     _resolve_cached_timing_index_frame(
-        build_time_ok,
-        "AAA.SZ",
-        cache=timing_cache,
-        cache_key_scope=_timing_cache_scope(),
+        build_time_ok, "AAA.SZ", cache=timing_cache, cache_key_scope=_timing_cache_scope()
     )
     _resolve_cached_timing_index_frame(
-        build_time_ok,
-        "BBB.SZ",
-        cache=timing_cache,
-        cache_key_scope=_timing_cache_scope(),
+        build_time_ok, "BBB.SZ", cache=timing_cache, cache_key_scope=_timing_cache_scope()
     )
 
     assert seen_stock_codes == ["AAA.SZ", "BBB.SZ"]

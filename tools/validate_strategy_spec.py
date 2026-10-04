@@ -1,11 +1,11 @@
 """CLI for the canonical strategy contract validator."""
+
 from __future__ import annotations
 
 import argparse
 import json
 import sys
 from pathlib import Path
-
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -19,34 +19,15 @@ def _default_strategy_module() -> str:
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        description="Validate STRATEGY_META as a declarative strategy contract."
-    )
+    parser = argparse.ArgumentParser(description="Validate STRATEGY_META as a declarative strategy contract.")
+    parser.add_argument("module", nargs="?", help="Strategy module import path or repo-scoped .py path.")
+    parser.add_argument("--module", dest="module_opt", default="", help="Strategy module import path.")
     parser.add_argument(
-        "module",
-        nargs="?",
-        help="Strategy module import path or repo-scoped .py path.",
+        "--strict", action="store_true", help="Treat missing optional research-contract fields as a failing result."
     )
+    parser.add_argument("--skip-static", action="store_true", help="Skip AST/static source checks.")
     parser.add_argument(
-        "--module",
-        dest="module_opt",
-        default="",
-        help="Strategy module import path.",
-    )
-    parser.add_argument(
-        "--strict",
-        action="store_true",
-        help="Treat missing optional research-contract fields as a failing result.",
-    )
-    parser.add_argument(
-        "--skip-static",
-        action="store_true",
-        help="Skip AST/static source checks.",
-    )
-    parser.add_argument(
-        "--allow-get-config",
-        action="store_true",
-        help="Allow strategies that call get_config() during static checks.",
+        "--allow-get-config", action="store_true", help="Allow strategies that call get_config() during static checks."
     )
     parser.add_argument("--json-out", default="", help="Optional output JSON path.")
     return parser
@@ -66,10 +47,7 @@ def main(argv: list[str] | None = None) -> int:
     if str(args.json_out or "").strip():
         out = Path(args.json_out)
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(
-            json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True),
-            encoding="utf-8",
-        )
+        out.write_text(json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True), encoding="utf-8")
     print(
         json.dumps(
             {

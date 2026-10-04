@@ -1,24 +1,30 @@
 """Pure, deterministic portfolio formulas shared by declarative and custom authors."""
+
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
 import math
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
 
-from .target_weights import ResolvedPortfolioPolicy, finite_weight
 from .advanced import PortfolioConstructionSpec
+from .target_weights import ResolvedPortfolioPolicy, finite_weight
 
 if TYPE_CHECKING:
     from .portfolio import TargetWeightContext
 
 
 def allocate_target_weights(
-    candidates: pd.DataFrame, *, policy: ResolvedPortfolioPolicy,
-    method: str = "equal_weight", target_exposure: float = 1.0,
-    eligibility_col: str = "eligible", score_col: str = "score", volatility_col: str = "volatility",
+    candidates: pd.DataFrame,
+    *,
+    policy: ResolvedPortfolioPolicy,
+    method: str = "equal_weight",
+    target_exposure: float = 1.0,
+    eligibility_col: str = "eligible",
+    score_col: str = "score",
+    volatility_col: str = "volatility",
 ) -> Mapping[str, float]:
     exposure = min(finite_weight(target_exposure, name="target_exposure"), policy.max_gross_exposure)
     if target_exposure > 1:
@@ -52,19 +58,20 @@ def allocate_target_weights(
         raise ValueError(f"unsupported allocation method: {method}")
     ranked = sorted(zip(codes, scores), key=lambda item: (-float(item[1]), item[0].casefold()))
     if policy.max_positions:
-        ranked = ranked[:policy.max_positions]
+        ranked = ranked[: policy.max_positions]
     if not ranked or ranked[0][1] <= 0 or exposure <= 0:
         return {}
     scale = float(ranked[0][1])
     total = math.fsum(float(score) / scale for _, score in ranked)
     return {
         code: min(exposure * (float(score) / scale) / total, policy.max_single_weight)
-        for code, score in sorted(ranked, key=lambda item: item[0].casefold()) if score > 0
+        for code, score in sorted(ranked, key=lambda item: item[0].casefold())
+        if score > 0
     }
 
 
 def resolve_target_weight_provider(
-    strategy: object, construction: PortfolioConstructionSpec,
+    strategy: object, construction: PortfolioConstructionSpec
 ) -> Callable[[TargetWeightContext], Mapping[str, float] | None]:
     if construction.mode != "target_weight":
         raise ValueError("dynamic provider requires portfolio_construction.mode=target_weight")
@@ -86,9 +93,13 @@ def resolve_target_weight_provider(
                 raise ValueError("eligibility must be non-null boolean")
             candidates[eligibility] = candidates[eligibility] & candidates["new_buy_eligible"]
         return allocate_target_weights(
-            candidates, policy=context.policy, method=construction.allocation_method,
-            target_exposure=construction.target_exposure, eligibility_col=construction.eligibility_col,
-            score_col=construction.score_col, volatility_col=construction.volatility_col,
+            candidates,
+            policy=context.policy,
+            method=construction.allocation_method,
+            target_exposure=construction.target_exposure,
+            eligibility_col=construction.eligibility_col,
+            score_col=construction.score_col,
+            volatility_col=construction.volatility_col,
         )
 
     return allocate

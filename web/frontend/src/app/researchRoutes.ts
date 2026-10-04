@@ -7,6 +7,7 @@ export type ResearchRoute =
   | { workspace: 'factors'; view: 'detail'; name: string; returnTo: string | null }
   | { workspace: 'factors'; view: 'compare'; names: string[]; returnTo: string | null }
   | { workspace: 'strategies'; view: 'admin' }
+  | { workspace: 'strategies'; view: 'codex' }
 
 function safeDecode(value: string): string {
   try {
@@ -18,21 +19,39 @@ function safeDecode(value: string): string {
 
 export function uniqueNames(search: string): string[] {
   const params = new URLSearchParams(search)
-  return params.getAll('names')
-    .flatMap(value => value.split(','))
-    .map(value => value.trim())
+  return params
+    .getAll('names')
+    .flatMap((value) => value.split(','))
+    .map((value) => value.trim())
     .filter((value, index, values) => value && values.indexOf(value) === index)
     .slice(0, 4)
 }
 
 export function resolveResearchRoute(pathname: string, search = ''): ResearchRoute {
+  if (/^\/codex\/?$/.test(pathname)) return { workspace: 'strategies', view: 'codex' }
   if (/^\/strategies\/compare\/?$/.test(pathname)) {
-    return { workspace: 'strategies', view: 'compare', names: uniqueNames(search), returnTo: new URLSearchParams(search).get('returnTo') }
+    return {
+      workspace: 'strategies',
+      view: 'compare',
+      names: uniqueNames(search),
+      returnTo: new URLSearchParams(search).get('returnTo'),
+    }
   }
   const strategyMatch = pathname.match(/^\/strategies\/([^/]+)\/?$/)
-  if (strategyMatch?.[1]) return { workspace: 'strategies', view: 'detail', name: safeDecode(strategyMatch[1]), returnTo: new URLSearchParams(search).get('returnTo') }
+  if (strategyMatch?.[1])
+    return {
+      workspace: 'strategies',
+      view: 'detail',
+      name: safeDecode(strategyMatch[1]),
+      returnTo: new URLSearchParams(search).get('returnTo'),
+    }
   if (/^\/factors\/compare\/?$/.test(pathname)) {
-    return { workspace: 'factors', view: 'compare', names: uniqueNames(search), returnTo: new URLSearchParams(search).get('returnTo') }
+    return {
+      workspace: 'factors',
+      view: 'compare',
+      names: uniqueNames(search),
+      returnTo: new URLSearchParams(search).get('returnTo'),
+    }
   }
   const factorMatch = pathname.match(/^\/factors\/([^/]+)\/?$/)
   if (factorMatch?.[1]) {
@@ -53,9 +72,7 @@ export function safeWorkspaceReturnTarget(rawTarget: string | null, workspace: W
   try {
     const target = new URL(rawTarget, window.location.origin)
     if (target.origin !== window.location.origin) return null
-    const allowed = workspace === 'factors'
-      ? /^\/factors(?:\/compare)?\/?$/
-      : /^(?:\/|\/strategies(?:\/compare)?\/?)$/
+    const allowed = workspace === 'factors' ? /^\/factors(?:\/compare)?\/?$/ : /^(?:\/|\/strategies(?:\/compare)?\/?)$/
     if (!allowed.test(target.pathname)) return null
     return `${target.pathname}${target.search}${target.hash}`
   } catch {
@@ -64,5 +81,7 @@ export function safeWorkspaceReturnTarget(rawTarget: string | null, workspace: W
 }
 
 export function isResearchPath(pathname: string): boolean {
-  return pathname === '/' || /^\/(?:strategies|factors)(?:\/|$)/.test(pathname) || /^\/admin\/?$/.test(pathname)
+  return (
+    pathname === '/' || /^\/(?:strategies|factors)(?:\/|$)/.test(pathname) || /^\/(?:admin|codex)\/?$/.test(pathname)
+  )
 }

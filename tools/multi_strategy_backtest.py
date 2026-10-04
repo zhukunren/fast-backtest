@@ -10,6 +10,7 @@
 - 指定单策略超时：`python tools/multi_strategy_backtest.py --timeout-sec 900`
 - 使用24个策略进程并行：`python tools/multi_strategy_backtest.py --workers 24`
 - 顺序执行（调试）：`python tools/multi_strategy_backtest.py --workers 1`"""
+
 from __future__ import annotations
 
 import argparse
@@ -17,15 +18,15 @@ import csv
 import json
 import math
 import os
-import signal
 import shutil
+import signal
 import subprocess
 import sys
 import time
 import warnings
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager, redirect_stdout
 from dataclasses import dataclass, replace
-from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from pathlib import Path
 from typing import Any, Iterable, List, Optional, TextIO
 
@@ -44,18 +45,17 @@ os.environ["RUN_QUIET"] = "1"
 os.environ["DATA_MANIFEST_WRITE"] = "0"
 
 import config.app_config as app_config_module
-from config import get_config
+from backtest.artifacts import ArtifactPolicy
 from backtest.engines import ENGINE_REGISTRY
+from backtest.orchestration import run_backtest
+from backtest.result import CurvePayload
+from config import get_config
 from core.config_validator import validate_config
 from core.execution_policy import get_execution_policy
 from core.logging import close_run_logger_safely, get_run_logger
-from runtime_lifecycle.reset import reset_runtime_state
 from core.run_metadata import _git_snapshot, build_run_metadata, create_run_id, write_run_metadata
-from backtest.orchestration import run_backtest
-from backtest.result import CurvePayload
-from backtest.artifacts import ArtifactPolicy
+from runtime_lifecycle.reset import reset_runtime_state
 from strategies.api import load_strategy_descriptor
-
 
 # ===== 用户配置区域 =====
 # 修改下面的目录路径来指定批量回测的策略目录
@@ -155,15 +155,7 @@ class _NullLogger:
 _NULL_LOGGER = _NullLogger()
 
 
-_CLEANABLE_OUTPUT_NAMES = {
-    "summary.csv",
-    "checkpoint.json",
-    "_child_results",
-    "_work",
-    "artifacts",
-    "run_meta",
-    "logs",
-}
+_CLEANABLE_OUTPUT_NAMES = {"summary.csv", "checkpoint.json", "_child_results", "_work", "artifacts", "run_meta", "logs"}
 _REPO_RELATIVE_PATH_PREFIXES = {
     "config",
     "data",
@@ -221,7 +213,9 @@ def _result_to_summary_row(res: StrategyResult) -> dict[str, object]:
         "status": res.status,
         "duration_sec": round(res.duration, 6),
         "engine": "" if not res.engine else res.engine,
-        "transaction_cost_enabled": "" if res.transaction_cost_enabled is None else int(bool(res.transaction_cost_enabled)),
+        "transaction_cost_enabled": ""
+        if res.transaction_cost_enabled is None
+        else int(bool(res.transaction_cost_enabled)),
         "cum_return": "" if res.cum_return is None else res.cum_return,
         "max_drawdown": "" if res.max_drawdown is None else res.max_drawdown,
         "final_net_value": "" if res.final_net_value is None else res.final_net_value,
@@ -274,15 +268,11 @@ def _result_from_payload(payload: object, *, module: str, fallback_output: Path)
         output_dir=Path(str(payload.get("output_dir") or fallback_output)),
         engine=str(payload["engine"]) if payload.get("engine") not in (None, "") else None,
         transaction_cost_enabled=(
-            bool(payload["transaction_cost_enabled"])
-            if payload.get("transaction_cost_enabled") is not None
-            else None
+            bool(payload["transaction_cost_enabled"]) if payload.get("transaction_cost_enabled") is not None else None
         ),
         cum_return=float(payload["cum_return"]) if payload.get("cum_return") is not None else None,
         max_drawdown=float(payload["max_drawdown"]) if payload.get("max_drawdown") is not None else None,
-        final_net_value=(
-            float(payload["final_net_value"]) if payload.get("final_net_value") is not None else None
-        ),
+        final_net_value=(float(payload["final_net_value"]) if payload.get("final_net_value") is not None else None),
         trade_count=int(payload["trade_count"]) if payload.get("trade_count") is not None else None,
         win_rate=float(payload["win_rate"]) if payload.get("win_rate") is not None else None,
         git_commit=str(payload["git_commit"]) if payload.get("git_commit") not in (None, "") else None,
@@ -302,8 +292,7 @@ def _write_json_atomic(path: Path, payload: object) -> None:
     temporary = path.with_name(f".{path.name}.{os.getpid()}.{time.time_ns()}.tmp")
     try:
         temporary.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True, default=str),
-            encoding="utf-8",
+            json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True, default=str), encoding="utf-8"
         )
         temporary.replace(path)
     finally:
@@ -314,12 +303,7 @@ def _write_json_atomic(path: Path, payload: object) -> None:
 
 
 def _write_batch_checkpoint(
-    path: Path,
-    *,
-    targets: Iterable[str],
-    results: Iterable[StrategyResult],
-    status: str,
-    timeout_sec: float,
+    path: Path, *, targets: Iterable[str], results: Iterable[StrategyResult], status: str, timeout_sec: float
 ) -> None:
     ordered_results = list(results)
     _write_json_atomic(
@@ -356,12 +340,8 @@ def _build_batch_runtime_options(cfg, *, keep_artifacts: bool) -> BatchRuntimeOp
     git_snapshot = None
     if _should_collect_batch_git_snapshot():
         git_snapshot = _git_snapshot(Path(cfg.paths.repo_root))
-    default_artifact_policy = (
-        ArtifactPolicy.FULL.value if keep_artifacts else ArtifactPolicy.NONE.value
-    )
-    artifact_policy = str(
-        os.environ.get("MULTI_STRATEGY_ARTIFACT_POLICY", default_artifact_policy)
-    ).strip().casefold()
+    default_artifact_policy = ArtifactPolicy.FULL.value if keep_artifacts else ArtifactPolicy.NONE.value
+    artifact_policy = str(os.environ.get("MULTI_STRATEGY_ARTIFACT_POLICY", default_artifact_policy)).strip().casefold()
     ArtifactPolicy.coerce(artifact_policy)
     return BatchRuntimeOptions(
         write_run_metadata=write_run_metadata,
@@ -490,12 +470,7 @@ def _validate_batch_output_dir(output_dir: Path) -> Path:
     root = ROOT.resolve()
     root_output = (ROOT / "output").resolve()
     cwd = Path.cwd().resolve()
-    dangerous = {
-        root,
-        root / "tools",
-        cwd,
-        Path.home().resolve(),
-    }
+    dangerous = {root, root / "tools", cwd, Path.home().resolve()}
     if resolved.parent == resolved or resolved in dangerous:
         raise ValueError(f"拒绝清理危险输出目录: {resolved}")
     if not resolved.exists():
@@ -750,14 +725,8 @@ def run_one(
 
                 errors, _warnings = validate_config(cfg, engine_catalog=ENGINE_REGISTRY)
                 if errors:
-                    meta = _write_metadata(
-                        extra={"status": "config_failed", "reason": "config_validation"},
-                    )
-                    return _strategy_result(
-                        status="config_failed",
-                        duration=time.time() - t0,
-                        error="; ".join(errors),
-                    )
+                    meta = _write_metadata(extra={"status": "config_failed", "reason": "config_validation"})
+                    return _strategy_result(status="config_failed", duration=time.time() - t0, error="; ".join(errors))
             else:
                 cfg = _build_strategy_cfg(base_cfg, module=module, out_root=out_root)
                 policy = base_execution_policy if base_execution_policy is not None else get_execution_policy(cfg)
@@ -775,22 +744,14 @@ def run_one(
                         strategy = descriptor.strategy
                     except Exception as e:
                         meta = _write_metadata(
-                            extra={"status": "load_failed", "reason": f"load_strategy_descriptor: {e}"},
+                            extra={"status": "load_failed", "reason": f"load_strategy_descriptor: {e}"}
                         )
-                        return _strategy_result(
-                            status="load_failed",
-                            duration=time.time() - t0,
-                            error=str(e),
-                        )
+                        return _strategy_result(status="load_failed", duration=time.time() - t0, error=str(e))
 
                     spec = descriptor.spec
                     risk_cfg = descriptor.risk_control
                     if runtime_options.write_running_metadata:
-                        meta = _write_metadata(
-                            strategy_meta=spec,
-                            risk_cfg=risk_cfg,
-                            extra={"status": "running"},
-                        )
+                        meta = _write_metadata(strategy_meta=spec, risk_cfg=risk_cfg, extra={"status": "running"})
 
                     try:
                         result = run_backtest(
@@ -814,11 +775,7 @@ def run_one(
                             extra={"status": "failed", "reason": f"run_backtest: {e}"},
                             duration_sec=time.time() - t0,
                         )
-                        return _strategy_result(
-                            status="failed",
-                            duration=time.time() - t0,
-                            error=str(e),
-                        )
+                        return _strategy_result(status="failed", duration=time.time() - t0, error=str(e))
 
             payload = result.payload
             metrics = payload.metrics if isinstance(payload, CurvePayload) else None
@@ -837,9 +794,7 @@ def run_one(
                 "actual_segment_avg_trade_return": (
                     float(metrics.actual_segment_avg_trade_return) if metrics is not None else 0.0
                 ),
-                "actual_segment_win_rate": (
-                    float(metrics.actual_segment_win_rate) if metrics is not None else 0.0
-                ),
+                "actual_segment_win_rate": (float(metrics.actual_segment_win_rate) if metrics is not None else 0.0),
             }
             meta = _write_metadata(
                 strategy_meta=spec,
@@ -882,10 +837,7 @@ def _available_memory_bytes() -> int | None:
         return None
 
 
-def _resolve_outer_worker_budget(
-    requested_workers: int,
-    target_count: int,
-) -> tuple[int, str | None]:
+def _resolve_outer_worker_budget(requested_workers: int, target_count: int) -> tuple[int, str | None]:
     """Bound independent strategy processes by the host memory budget.
 
     Each child reads and seals its own Panel.  CPU count alone is therefore a
@@ -896,10 +848,7 @@ def _resolve_outer_worker_budget(
     """
     from core import resolve_worker_count
 
-    requested = min(
-        resolve_worker_count(requested_workers, default=1),
-        max(1, int(target_count)),
-    )
+    requested = min(resolve_worker_count(requested_workers, default=1), max(1, int(target_count)))
     if requested <= 1:
         return requested, None
 
@@ -936,12 +885,7 @@ def _child_creation_kwargs() -> dict[str, object]:
     return {"start_new_session": True}
 
 
-def _terminate_process_tree(
-    process: object,
-    *,
-    grace_sec: float = 5.0,
-    force_tree: bool = False,
-) -> None:
+def _terminate_process_tree(process: object, *, grace_sec: float = 5.0, force_tree: bool = False) -> None:
     """Terminate a child and every descendant it owns."""
     pid = int(getattr(process, "pid", 0) or 0)
     if pid <= 0:
@@ -1010,8 +954,7 @@ def _run_child_cli(argv: list[str]) -> int:
     artifact_policy = ArtifactPolicy.coerce(ns.child_artifact_policy).value
     options = BatchRuntimeOptions(
         write_run_metadata=bool(ns.child_keep_artifacts),
-        write_running_metadata=bool(ns.child_keep_artifacts)
-        and _bool_env("MULTI_STRATEGY_WRITE_RUNNING_META", False),
+        write_running_metadata=bool(ns.child_keep_artifacts) and _bool_env("MULTI_STRATEGY_WRITE_RUNNING_META", False),
         write_logs=bool(ns.child_keep_artifacts),
         git_snapshot=None,
         artifact_policy=artifact_policy,
@@ -1036,20 +979,10 @@ def _run_child_cli(argv: list[str]) -> int:
 
 
 def _timeout_result(
-    module: str,
-    *,
-    output_root: Path,
-    timeout_sec: float,
-    duration: float,
-    exit_code: int | None,
-    checkpoint_path: Path,
+    module: str, *, output_root: Path, timeout_sec: float, duration: float, exit_code: int | None, checkpoint_path: Path
 ) -> StrategyResult:
     error = json.dumps(
-        {
-            "type": "wall_clock_timeout",
-            "timeout_sec": float(timeout_sec),
-            "module": module,
-        },
+        {"type": "wall_clock_timeout", "timeout_sec": float(timeout_sec), "module": module},
         ensure_ascii=False,
         sort_keys=True,
     )
@@ -1140,10 +1073,7 @@ def _run_strategy_subprocess(
             result.checkpoint_path = result_path
             if return_code != 0 and result.status in {"completed", "no_signal"}:
                 result.status = "failed"
-                result.error = json.dumps(
-                    {"type": "child_exit", "exit_code": int(return_code)},
-                    sort_keys=True,
-                )
+                result.error = json.dumps({"type": "child_exit", "exit_code": int(return_code)}, sort_keys=True)
             return result
         except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
             return StrategyResult(
@@ -1160,10 +1090,7 @@ def _run_strategy_subprocess(
         status="failed",
         duration=time.monotonic() - started,
         output_dir=output_root / _module_slug(module),
-        error=json.dumps(
-            {"type": "child_no_result", "exit_code": int(return_code)},
-            sort_keys=True,
-        ),
+        error=json.dumps({"type": "child_no_result", "exit_code": int(return_code)}, sort_keys=True),
         exit_code=int(return_code),
         checkpoint_path=result_path,
     )
@@ -1239,22 +1166,14 @@ def _run_strategy_targets_sequential(
             except KeyboardInterrupt:
                 _terminate_active_processes()
                 _write_batch_checkpoint(
-                    checkpoint_path,
-                    targets=targets,
-                    results=results,
-                    status="interrupted",
-                    timeout_sec=timeout_sec,
+                    checkpoint_path, targets=targets, results=results, status="interrupted", timeout_sec=timeout_sec
                 )
                 raise
             result.checkpoint_path = checkpoint_path
             results.append(result)
             summary_writer.write(result)
             _write_batch_checkpoint(
-                checkpoint_path,
-                targets=targets,
-                results=results,
-                status="running",
-                timeout_sec=timeout_sec,
+                checkpoint_path, targets=targets, results=results, status="running", timeout_sec=timeout_sec
             )
             progress.set_postfix_str(f"{_module_slug(module)}:{result.status}")
     return results
@@ -1286,10 +1205,7 @@ def _run_strategy_targets_parallel(
             child_kernel_threads=1,
         )
 
-    effective_workers, budget_reason = _resolve_outer_worker_budget(
-        outer_workers,
-        len(targets),
-    )
+    effective_workers, budget_reason = _resolve_outer_worker_budget(outer_workers, len(targets))
     if budget_reason:
         print(f"[INFO] {budget_reason}")
     pending: dict[Future[StrategyResult], tuple[int, str]] = {}
@@ -1310,19 +1226,12 @@ def _run_strategy_targets_parallel(
         results.append(result)
         summary_writer.write(result)
         _write_batch_checkpoint(
-            checkpoint_path,
-            targets=targets,
-            results=results,
-            status="running",
-            timeout_sec=timeout_sec,
+            checkpoint_path, targets=targets, results=results, status="running", timeout_sec=timeout_sec
         )
         progress.update(1)
         progress.set_postfix_str(f"{_module_slug(result.module)}:{result.status}")
 
-    executor = ThreadPoolExecutor(
-        max_workers=effective_workers,
-        thread_name_prefix="strategy-supervisor",
-    )
+    executor = ThreadPoolExecutor(max_workers=effective_workers, thread_name_prefix="strategy-supervisor")
     try:
         for _ in range(effective_workers):
             submit_next(executor)
@@ -1341,11 +1250,7 @@ def _run_strategy_targets_parallel(
         _terminate_active_processes()
         executor.shutdown(wait=True, cancel_futures=True)
         _write_batch_checkpoint(
-            checkpoint_path,
-            targets=targets,
-            results=results,
-            status="interrupted",
-            timeout_sec=timeout_sec,
+            checkpoint_path, targets=targets, results=results, status="interrupted", timeout_sec=timeout_sec
         )
         raise
     except BaseException:
@@ -1377,8 +1282,18 @@ def build_arg_parser() -> argparse.ArgumentParser:
         nargs="*",
         help="可选：指定要回测的模块名或后缀；如果首个参数是现有目录且未传 `--dir`，会把它视作策略目录。",
     )
-    parser.add_argument("--dir", "--path", dest="strategy_dir", default="", help="策略目录；默认使用 `BACKTEST_STRATEGY_DIR` 或环境变量 `STRATEGY_DIR`。")
-    parser.add_argument("--output-dir", default="", help="汇总输出目录；默认取环境变量 `MULTI_STRATEGY_OUTPUT_DIR` 或 `output/tools/multi_strategy/`。")
+    parser.add_argument(
+        "--dir",
+        "--path",
+        dest="strategy_dir",
+        default="",
+        help="策略目录；默认使用 `BACKTEST_STRATEGY_DIR` 或环境变量 `STRATEGY_DIR`。",
+    )
+    parser.add_argument(
+        "--output-dir",
+        default="",
+        help="汇总输出目录；默认取环境变量 `MULTI_STRATEGY_OUTPUT_DIR` 或 `output/tools/multi_strategy/`。",
+    )
     parser.add_argument(
         "--timeout-sec",
         type=float,
@@ -1393,7 +1308,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     keep_group = parser.add_mutually_exclusive_group()
     keep_group.add_argument("--keep-artifacts", action="store_true", default=False, help="保留每个策略的中间产物目录。")
-    keep_group.add_argument("--no-keep-artifacts", action="store_true", default=False, help="强制清理每个策略的中间产物目录。")
+    keep_group.add_argument(
+        "--no-keep-artifacts", action="store_true", default=False, help="强制清理每个策略的中间产物目录。"
+    )
     return parser
 
 
@@ -1496,11 +1413,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     checkpoint_path = output_dir / "checkpoint.json"
     child_result_dir = output_dir / "_child_results"
     _write_batch_checkpoint(
-        checkpoint_path,
-        targets=targets,
-        results=results,
-        status="running",
-        timeout_sec=cli.timeout_sec,
+        checkpoint_path, targets=targets, results=results, status="running", timeout_sec=cli.timeout_sec
     )
     try:
         with SummaryCsvWriter(output_dir) as summary_writer:
@@ -1541,11 +1454,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 outer_workers=cli.outer_workers,
             )
         _write_batch_checkpoint(
-            checkpoint_path,
-            targets=targets,
-            results=results,
-            status="completed",
-            timeout_sec=cli.timeout_sec,
+            checkpoint_path, targets=targets, results=results, status="completed", timeout_sec=cli.timeout_sec
         )
         _cleanup_output_root(output_dir, keep_names=_batch_keep_names(keep_artifacts=keep_artifacts))
         print(summary_path)
@@ -1553,11 +1462,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     except KeyboardInterrupt:
         _terminate_active_processes()
         _write_batch_checkpoint(
-            checkpoint_path,
-            targets=targets,
-            results=results,
-            status="interrupted",
-            timeout_sec=cli.timeout_sec,
+            checkpoint_path, targets=targets, results=results, status="interrupted", timeout_sec=cli.timeout_sec
         )
         return 130
     finally:

@@ -1,21 +1,12 @@
 """Holding and trade review projections for cached library runs."""
+
 from __future__ import annotations
 
 from typing import Any
 
-from web.library_analysis import (
-    _coerce_finite_float,
-    _display_yyyymmdd,
-    _record_number,
-    _record_text,
-    _round_optional,
-)
+from web.library_analysis import _coerce_finite_float, _display_yyyymmdd, _record_number, _record_text, _round_optional
 from web.library_cache import _resolve_library_cache_snapshot
-from web.library_curves import (
-    get_library_daily_holdings,
-    get_library_position_changes,
-    get_library_trades,
-)
+from web.library_curves import get_library_daily_holdings, get_library_position_changes, get_library_trades
 from web.library_metadata import _normalize_yyyymmdd_text
 
 
@@ -38,11 +29,7 @@ def _new_holding_review_stock(code: str) -> dict[str, Any]:
 
 
 def _accumulate_holding_review_row(
-    item: dict[str, Any],
-    row: dict[str, Any],
-    *,
-    date_key: str,
-    is_latest: bool,
+    item: dict[str, Any], row: dict[str, Any], *, date_key: str, is_latest: bool
 ) -> None:
     if not item["name"]:
         item["name"] = str(row.get("name") or row.get("stock_name") or "").strip()
@@ -73,10 +60,7 @@ def _accumulate_holding_review_row(
 
 
 def _collect_holding_review_holdings(
-    holdings_by_date: Any,
-    summary_by_date: Any,
-    *,
-    latest_portfolio_date: str,
+    holdings_by_date: Any, summary_by_date: Any, *, latest_portfolio_date: str
 ) -> tuple[dict[str, dict[str, Any]], list[int], list[float]]:
     stock_map: dict[str, dict[str, Any]] = {}
     daily_holding_counts: list[int] = []
@@ -104,19 +88,12 @@ def _collect_holding_review_holdings(
             if not code:
                 continue
             item = stock_map.setdefault(code, _new_holding_review_stock(code))
-            _accumulate_holding_review_row(
-                item,
-                row,
-                date_key=date_key,
-                is_latest=is_latest,
-            )
+            _accumulate_holding_review_row(item, row, date_key=date_key, is_latest=is_latest)
     return stock_map, daily_holding_counts, daily_position_ratios
 
 
 def _collect_holding_review_trades(
-    trade_records: list[Any],
-    execution_records: list[Any],
-    stock_map: dict[str, dict[str, Any]],
+    trade_records: list[Any], execution_records: list[Any], stock_map: dict[str, dict[str, Any]]
 ) -> int:
     risk_event_count = 0
 
@@ -131,20 +108,11 @@ def _collect_holding_review_trades(
         is_risk_event = "risk" in source.lower() or "风控" in source
         risk_event_count += int(is_risk_event)
 
-        realized_pnl = _record_number(
-            record,
-            ("realized_pnl", "realized_profit", "已实现盈亏", "现金盈亏"),
-        )
-        return_rate = _record_number(
-            record,
-            ("return_pct", "收益率", "收益", "盈亏", "pnl", "profit_loss"),
-        )
+        realized_pnl = _record_number(record, ("realized_pnl", "realized_profit", "已实现盈亏", "现金盈亏"))
+        return_rate = _record_number(record, ("return_pct", "收益率", "收益", "盈亏", "pnl", "profit_loss"))
         if code:
             item = stock_map.setdefault(code, _new_holding_review_stock(code))
-            name_text = _record_text(
-                record,
-                ("name", "stock_name", "股票名称", "证券名称", "名称"),
-            )
+            name_text = _record_text(record, ("name", "stock_name", "股票名称", "证券名称", "名称"))
             if name_text and not item["name"]:
                 item["name"] = name_text
             item["trade_count"] += 1
@@ -156,9 +124,7 @@ def _collect_holding_review_trades(
     return risk_event_count
 
 
-def _build_holding_review_stocks(
-    stock_map: dict[str, dict[str, Any]],
-) -> list[dict[str, Any]]:
+def _build_holding_review_stocks(stock_map: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     stocks: list[dict[str, Any]] = []
     for item in stock_map.values():
         avg_ratio = (
@@ -182,10 +148,7 @@ def _build_holding_review_stocks(
                 "last_date": item["last_date"],
                 "max_holding_value": round(float(item["max_holding_value"]), 2),
                 "latest_holding_value": _round_optional(item["latest_holding_value"], 2),
-                "latest_unrealized_pnl": _round_optional(
-                    item["latest_unrealized_pnl"],
-                    2,
-                ),
+                "latest_unrealized_pnl": _round_optional(item["latest_unrealized_pnl"], 2),
                 "realized_pnl": _round_optional(realized_pnl, 6),
                 "realized_return_sum": round(float(item["realized_return_sum"]), 6),
                 "total_pnl": _round_optional(total_pnl, 6),
@@ -193,12 +156,7 @@ def _build_holding_review_stocks(
                 "avg_position_ratio": round(avg_ratio, 6) if avg_ratio is not None else None,
             }
         )
-    stocks.sort(
-        key=lambda item: (
-            -abs(float(item.get("total_pnl") or 0.0)),
-            str(item.get("code") or "").casefold(),
-        )
-    )
+    stocks.sort(key=lambda item: (-abs(float(item.get("total_pnl") or 0.0)), str(item.get("code") or "").casefold()))
     return stocks
 
 
@@ -211,45 +169,23 @@ def compute_library_holding_trade_review(name: str) -> dict[str, Any] | None:
     if not isinstance(holdings_data, dict) and not isinstance(trades_data, dict):
         return None
 
-    holdings_by_date = (
-        holdings_data.get("holdings_by_date") if isinstance(holdings_data, dict) else {}
-    )
-    summary_by_date = (
-        holdings_data.get("summary_by_date") if isinstance(holdings_data, dict) else {}
-    )
+    holdings_by_date = holdings_data.get("holdings_by_date") if isinstance(holdings_data, dict) else {}
+    summary_by_date = holdings_data.get("summary_by_date") if isinstance(holdings_data, dict) else {}
     dates = holdings_data.get("dates") if isinstance(holdings_data, dict) else []
     safe_dates = [str(item) for item in dates] if isinstance(dates, list) else []
-    latest_portfolio_date = max(
-        (_normalize_yyyymmdd_text(item) for item in safe_dates),
-        default="",
-    )
+    latest_portfolio_date = max((_normalize_yyyymmdd_text(item) for item in safe_dates), default="")
     if not latest_portfolio_date and isinstance(holdings_by_date, dict):
-        latest_portfolio_date = max(
-            (_normalize_yyyymmdd_text(item) for item in holdings_by_date),
-            default="",
-        )
+        latest_portfolio_date = max((_normalize_yyyymmdd_text(item) for item in holdings_by_date), default="")
 
-    stock_map, daily_holding_counts, daily_position_ratios = (
-        _collect_holding_review_holdings(
-            holdings_by_date,
-            summary_by_date,
-            latest_portfolio_date=latest_portfolio_date,
-        )
+    stock_map, daily_holding_counts, daily_position_ratios = _collect_holding_review_holdings(
+        holdings_by_date, summary_by_date, latest_portfolio_date=latest_portfolio_date
     )
 
     raw_trade_records = trades_data.get("records") if isinstance(trades_data, dict) else []
-    raw_execution_records = (
-        trades_data.get("execution_records") if isinstance(trades_data, dict) else []
-    )
+    raw_execution_records = trades_data.get("execution_records") if isinstance(trades_data, dict) else []
     trade_records = raw_trade_records if isinstance(raw_trade_records, list) else []
-    execution_records = (
-        raw_execution_records if isinstance(raw_execution_records, list) else []
-    )
-    risk_event_count = _collect_holding_review_trades(
-        trade_records,
-        execution_records,
-        stock_map,
-    )
+    execution_records = raw_execution_records if isinstance(raw_execution_records, list) else []
+    risk_event_count = _collect_holding_review_trades(trade_records, execution_records, stock_map)
 
     stocks = _build_holding_review_stocks(stock_map)
     position_changes = get_library_position_changes(name, snapshot=snapshot) or []
@@ -259,27 +195,17 @@ def compute_library_holding_trade_review(name: str) -> dict[str, Any] | None:
             "holding_date_count": len(safe_dates) or len(daily_holding_counts),
             "unique_stock_count": len(stock_map),
             "avg_holding_count": (
-                round(sum(daily_holding_counts) / len(daily_holding_counts), 4)
-                if daily_holding_counts
-                else None
+                round(sum(daily_holding_counts) / len(daily_holding_counts), 4) if daily_holding_counts else None
             ),
-            "max_holding_count": (
-                max(daily_holding_counts) if daily_holding_counts else None
-            ),
+            "max_holding_count": (max(daily_holding_counts) if daily_holding_counts else None),
             "avg_position_ratio": (
-                round(sum(daily_position_ratios) / len(daily_position_ratios), 6)
-                if daily_position_ratios
-                else None
+                round(sum(daily_position_ratios) / len(daily_position_ratios), 6) if daily_position_ratios else None
             ),
-            "max_position_ratio": (
-                round(max(daily_position_ratios), 6) if daily_position_ratios else None
-            ),
+            "max_position_ratio": (round(max(daily_position_ratios), 6) if daily_position_ratios else None),
             "trade_record_count": len(trade_records),
             "execution_record_count": len(execution_records),
             "risk_event_count": risk_event_count,
-            "position_change_count": (
-                len(position_changes) if isinstance(position_changes, list) else 0
-            ),
+            "position_change_count": (len(position_changes) if isinstance(position_changes, list) else 0),
         },
         "stocks": stocks[:200],
     }

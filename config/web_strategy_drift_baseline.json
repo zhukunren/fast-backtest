@@ -10,12 +10,12 @@
   "rows": [
     {
       "canonical": {
-        "bytes": 6494,
-        "lines": 181,
+        "bytes": 6362,
+        "lines": 179,
         "logic_sha256": "26e30acc751856618c8f48f88609a0859e4a202907e2d5776873e6ef19afd9b7",
         "logic_tokens": 776,
         "path": "strategy_library/generated/bulk_0215_rsi_reclaim.py",
-        "sha256": "4bd890c44e5b933d249b815a22d69d0c92f8893f094b044fdacbf1867f1bb55b"
+        "sha256": "da1b880bd415f5eaf38aaa6340bf465ce6c1ebb10c9d6aa5e171c512029052b2"
       },
       "canonical_candidates": [
         "strategy_library/generated/bulk_0215_rsi_reclaim.py"
@@ -25,22 +25,22 @@
       "source_equal": false,
       "status": "source_drift",
       "web": {
-        "bytes": 6692,
-        "lines": 194,
+        "bytes": 6473,
+        "lines": 180,
         "logic_sha256": "26e30acc751856618c8f48f88609a0859e4a202907e2d5776873e6ef19afd9b7",
         "logic_tokens": 776,
         "path": "web/strategy_library/bulk_0215_rsi_reclaim/strategy.py",
-        "sha256": "9bdacf7b7409dc49dda77b1321640fa7ddbc0e20949d091e7231a6b2ac59a724"
+        "sha256": "ea5fc85a8980313e3bdaf7576b0dd2acb66421e5c67a9c020b5f815c179c86cf"
       }
     },
     {
       "canonical": {
-        "bytes": 6381,
-        "lines": 180,
+        "bytes": 6249,
+        "lines": 178,
         "logic_sha256": "26e30acc751856618c8f48f88609a0859e4a202907e2d5776873e6ef19afd9b7",
         "logic_tokens": 776,
         "path": "strategy_library/generated/bulk_0312_rsi_reclaim.py",
-        "sha256": "8f4ce949d1469a3ae3b816db987eaac6cb88233d9bc6f3d1be4763ef7cef6e7e"
+        "sha256": "6805826f8114ff828b978facdd21ec2a717625ac844376d23cc56f3fe802ff60"
       },
       "canonical_candidates": [
         "strategy_library/generated/bulk_0312_rsi_reclaim.py"
@@ -50,22 +50,22 @@
       "source_equal": false,
       "status": "source_drift",
       "web": {
-        "bytes": 6579,
-        "lines": 193,
+        "bytes": 6360,
+        "lines": 179,
         "logic_sha256": "26e30acc751856618c8f48f88609a0859e4a202907e2d5776873e6ef19afd9b7",
         "logic_tokens": 776,
         "path": "web/strategy_library/bulk_0312_rsi_reclaim/strategy.py",
-        "sha256": "9acbbe3e17d1346bd94e3fbd2f5630febd81d1e7ebd7cedbdaacfbac18ad312b"
+        "sha256": "93ca743a006a892806570313dd228f04f77a09fc45f9fbe788be5442ea79dba9"
       }
     },
     {
       "canonical": {
-        "bytes": 6493,
-        "lines": 181,
+        "bytes": 6361,
+        "lines": 179,
         "logic_sha256": "26e30acc751856618c8f48f88609a0859e4a202907e2d5776873e6ef19afd9b7",
         "logic_tokens": 776,
         "path": "strategy_library/generated/bulk_0315_rsi_reclaim.py",
-        "sha256": "7c8755447a1ae860f29d7614d727b3a1a7afafe8af6c7ac3dc69660314a33a97"
+        "sha256": "085d360cae1e7cc483e83d44918a2cb31356186b1c565a17e91406994c03e582"
       },
       "canonical_candidates": [
         "strategy_library/generated/bulk_0315_rsi_reclaim.py"
@@ -75,22 +75,22 @@
       "source_equal": false,
       "status": "source_drift",
       "web": {
-        "bytes": 6691,
-        "lines": 194,
+        "bytes": 6472,
+        "lines": 180,
         "logic_sha256": "26e30acc751856618c8f48f88609a0859e4a202907e2d5776873e6ef19afd9b7",
         "logic_tokens": 776,
         "path": "web/strategy_library/bulk_0315_rsi_reclaim/strategy.py",
-        "sha256": "b0397c23d46ecd5f890388277320189a26d0718d4d2a68ca2df9aa25b2ae8731"
+        "sha256": "63dc7c1350830a3e63e1ce89038ac3c2dc379bdcaf6d35eb6bfdbdea4b1d202e"
       }
     },
     {
       "canonical": {
-        "bytes": 6410,
-        "lines": 181,
+        "bytes": 6278,
+        "lines": 179,
         "logic_sha256": "26e30acc751856618c8f48f88609a0859e4a202907e2d5776873e6ef19afd9b7",
         "logic_tokens": 776,
         "path": "strategy_library/generated/bulk_0316_rsi_reclaim.py",
-        "sha256": "17ac5c4deb131096bfce4f4a876c65ea8dac9029f60af2f52dcbf59f0feeee47"
+        "sha256": "1cb78e7cd68971064e6c0ab329f74261199c395ab690b877b7181ce2296ecdbd"
       },
       "canonical_candidates": [
         "strategy_library/generated/bulk_0316_rsi_reclaim.py"
@@ -100,22 +100,22 @@
       "source_equal": false,
       "status": "source_drift",
       "web": {
-        "bytes": 6608,
-        "lines": 194,
+        "bytes": 6389,
+        "lines": 180,
         "logic_sha256": "26e30acc751856618c8f48f88609a0859e4a202907e2d5776873e6ef19afd9b7",
         "logic_tokens": 776,
         "path": "web/strategy_library/bulk_0316_rsi_reclaim/strategy.py",
-        "sha256": "49d130f97cea3cfeacaec2e9be4047a5ef130dc198f4f1878bad96c5b6c8ff16"
+        "sha256": "d6cce7d472cb01cd64be4538e80818eed58eac5f995665d99fdb06a38270ae41"
       }
     },
     {
       "canonical": {
-        "bytes": 12309,
-        "lines": 337,
+        "bytes": 12156,
+        "lines": 319,
         "logic_sha256": "ce63464a242f7e00e02384a45bf52214cc7f6a56316b111dc0757f0e17fa4b62",
         "logic_tokens": 1471,
         "path": "strategy_library/generated/codex_2021_now_breadth_rotation_leaders_3x2.py",
-        "sha256": "f5108e73795cc321dc8ca4d95e826de2ba0c52d139df708333b6e97ee561afd8"
+        "sha256": "2e83df5cda9147fc8bf207c18ab36b342bec43bfba492c66ab5f598a6d0e5069"
       },
       "canonical_candidates": [
         "strategy_library/generated/codex_2021_now_breadth_rotation_leaders_3x2.py"
@@ -125,22 +125,22 @@
       "source_equal": false,
       "status": "source_drift",
       "web": {
-        "bytes": 12483,
-        "lines": 364,
+        "bytes": 12140,
+        "lines": 314,
         "logic_sha256": "ce63464a242f7e00e02384a45bf52214cc7f6a56316b111dc0757f0e17fa4b62",
         "logic_tokens": 1471,
         "path": "web/strategy_library/codex_2021_now_breadth_rotation_leaders_3x2/strategy.py",
-        "sha256": "b83484957292e005f9fb99e841f9c21d2fa9d0dfec71ea31466f9d3b21e32fbe"
+        "sha256": "58636d8fa717ed60d2f33b8db044a6d17ffb4590ddbefaadc3b8b00a950b0093"
       }
     },
     {
       "canonical": {
-        "bytes": 6806,
-        "lines": 179,
+        "bytes": 6735,
+        "lines": 173,
         "logic_sha256": "dd83a107e20a993a9d8d3aaed4c9003e8fbdba5b8081c2c7a88d335a8d3aa814",
         "logic_tokens": 251,
         "path": "strategy_library/generated/codex_2021_now_breadth_thrust_leaders_3x2.py",
-        "sha256": "ee9cb49f8d0abfaf5cfb78737cbe492c60fe4c049b5194fa4908671532a80622"
+        "sha256": "c26374f1a589cf4d64649f26b514f745f20a0001c904577fdd231e97c1cb9b1f"
       },
       "canonical_candidates": [
         "strategy_library/generated/codex_2021_now_breadth_thrust_leaders_3x2.py"
@@ -150,22 +150,22 @@
       "source_equal": false,
       "status": "logic_drift",
       "web": {
-        "bytes": 16840,
-        "lines": 407,
+        "bytes": 15940,
+        "lines": 364,
         "logic_sha256": "c7a1c9ed24b5626c6ae06499accdcfe45507392784acc694f73106784fd7413f",
         "logic_tokens": 786,
         "path": "web/strategy_library/codex_2021_now_breadth_thrust_leaders_3x2/strategy.py",
-        "sha256": "39a7ce3887feac38643cbb7c6b1c39856bae0f81baf4fddd8ebaf6458ae8fd1c"
+        "sha256": "c7b092f852f93803e3f34384336c11c19541a1584825ce6e174ecfdf61038f6d"
       }
     },
     {
       "canonical": {
-        "bytes": 10302,
-        "lines": 299,
+        "bytes": 9514,
+        "lines": 233,
         "logic_sha256": "00593eb324576a5d37d1a9f14ef89b1e745e7bcb2b5bf7fa68ab5982a3e11d8d",
         "logic_tokens": 384,
         "path": "strategy_library/generated/codex_2021_now_deep_gap_reversal_3x2.py",
-        "sha256": "e10fd1bf844ff0db0af490dd7fbfe73917a88e12f7fcda5b3768d70bd6371063"
+        "sha256": "b259c2fb53ee840da75234f7b93135bb2dadb3901284247e7d224c72b9df4022"
       },
       "canonical_candidates": [
         "strategy_library/generated/codex_2021_now_deep_gap_reversal_3x2.py"
@@ -175,22 +175,22 @@
       "source_equal": false,
       "status": "logic_drift",
       "web": {
-        "bytes": 15845,
-        "lines": 433,
+        "bytes": 14888,
+        "lines": 349,
         "logic_sha256": "595e1624c1dac0a1422d8d11f07d75c7918d22007ace3b806d46fa971fd9ee1d",
         "logic_tokens": 1185,
         "path": "web/strategy_library/codex_2021_now_deep_gap_reversal_3x2/strategy.py",
-        "sha256": "df7802e2e9f170aa89db9ad8b14dc30ae46246bc1ee9f2fa6e004a4ff0aa4e60"
+        "sha256": "147c1dfbd4629c5d7be413183c6b0128a13f67670ea32867ea52486c493d4ed3"
       }
     },
     {
       "canonical": {
-        "bytes": 8662,
-        "lines": 219,
+        "bytes": 8799,
+        "lines": 249,
         "logic_sha256": "1239076ee82b2e37a72ece7ced7c22eeb680080b55d086522c7337c86ce9b94c",
         "logic_tokens": 689,
         "path": "strategy_library/generated/codex_2021_now_dormant_range_breakout_3x2.py",
-        "sha256": "4ebc8ebb765efaed1b4d27e7000b4ed50d98f2ae61e84354c002c51e0bda68ff"
+        "sha256": "4249d70666306db51dff8a4d84db985c6b7beba61cff78800a6f1d0ca885f207"
       },
       "canonical_candidates": [
         "strategy_library/generated/codex_2021_now_dormant_range_breakout_3x2.py"
@@ -200,22 +200,22 @@
       "source_equal": false,
       "status": "logic_drift",
       "web": {
-        "bytes": 15503,
-        "lines": 389,
+        "bytes": 15157,
+        "lines": 364,
         "logic_sha256": "1a4044953713e5e996ae1662cb940a0c314a17bfae593e549e44b6feccc9c012",
         "logic_tokens": 1221,
         "path": "web/strategy_library/codex_2021_now_dormant_range_breakout_3x2/strategy.py",
-        "sha256": "58f3a55e9b0b35bf2ff7afda6b2ab2a83cdd051ec207d7c5d830d68605d7d17d"
+        "sha256": "92b80c890fe7c97bb90e6363d9eddae3dfe26eceb4e50cde849ff9d9e09ba164"
       }
     },
     {
       "canonical": {
-        "bytes": 6586,
-        "lines": 165,
+        "bytes": 6768,
+        "lines": 199,
         "logic_sha256": "30dfa3eb1d59f0ccdb22665cd6993673c7264b8629c64cd1d75b6054ed2edbe5",
         "logic_tokens": 391,
         "path": "strategy_library/generated/codex_2021_now_dual_horizon_restart_3x2.py",
-        "sha256": "e9c0084572e4cf8057d6c5c4d19990406ff34ff4bfcafcbafc8c6219f7b8e255"
+        "sha256": "9a66ae31765004288bb61affa292688bc48bbec1044abad1758c8bb6e3bf0f3d"
       },
       "canonical_candidates": [
         "strategy_library/generated/codex_2021_now_dual_horizon_restart_3x2.py"
@@ -225,22 +225,22 @@
       "source_equal": false,
       "status": "logic_drift",
       "web": {
-        "bytes": 18141,
-        "lines": 441,
+        "bytes": 17230,
+        "lines": 403,
         "logic_sha256": "c42f9e51782a2d1f3c9c4dce5159057c89954fe8bcf216a7947c3493eeff5362",
         "logic_tokens": 923,
         "path": "web/strategy_library/codex_2021_now_dual_horizon_restart_3x2/strategy.py",
-        "sha256": "e9fdfe989bf19b57615a58847e150c32ac9f915c02151a9bd520ba6b024da305"
+        "sha256": "7cfb6676f30548886ca0e604735625e04df4e0bd0588fdd0388f6222273bb62b"
       }
     },
     {
       "canonical": {
-        "bytes": 8383,
-        "lines": 211,
+        "bytes": 8448,
+        "lines": 233,
         "logic_sha256": "9b98b420c92ffc7408ab4ba26b84611d6434c275b4e65646465e6b510f7feb9b",
         "logic_tokens": 620,
         "path": "strategy_library/generated/codex_2021_now_failed_floor_reclaim_3x2.py",
-        "sha256": "f274db451f42c426c220045677d8fe432c177e100680ae03dc54a63434f1e39c"
+        "sha256": "2bf99a9e81be41983569a0444cbbd6f1c3f814767b6ef622ad4c58357e5bc8e2"
       },
       "canonical_candidates": [
         "strategy_library/generated/codex_2021_now_failed_floor_reclaim_3x2.py"
@@ -250,22 +250,22 @@
       "source_equal": false,
       "status": "logic_drift",
       "web": {
-        "bytes": 15227,
-        "lines": 381,
+        "bytes": 14809,
+        "lines": 348,
         "logic_sha256": "a45d5f8ce76e17b9a1edf155907e63b3889e30e112be8dfd979b0df88793ee9c",
         "logic_tokens": 1152,
         "path": "web/strategy_library/codex_2021_now_failed_floor_reclaim_3x2/strategy.py",
-        "sha256": "9fad4b70a52756da5658acad2c5aee3673930456b7ad539309e685c536fdbb27"
+        "sha256": "4e7ca2c3a942dd1cb74316074a4580587d89f37a7d1e640d38c730aa73c50f6c"
       }
     },
     {
       "canonical": {
-        "bytes": 15970,
-        "lines": 414,
+        "bytes": 15686,
+        "lines": 388,
         "logic_sha256": "bb10816976db69ef1ef291e1a3e118f76599837a104fbc575e7f32f5f41af2c1",
         "logic_tokens": 2370,
         "path": "strategy_library/generated/codex_2021_now_gap_repair_impulse_3x2.py",
-        "sha256": "cff1dee6070954fb0c8ddb7a0d2e9a0fcf786ce429f2e09b83dfaf2db37563be"
+        "sha256": "bd817bd12ac6580b8d8630a3201b7fa833133b5673e38db650bf200e4b11c149"
       },
       "canonical_candidates": [
         "strategy_library/generated/codex_2021_now_gap_repair_impulse_3x2.py"
@@ -275,22 +275,22 @@
       "source_equal": false,
       "status": "source_drift",
       "web": {
-        "bytes": 15565,
-        "lines": 416,
+        "bytes": 15047,
+        "lines": 353,
         "logic_sha256": "12d4ffbdbcbb14f3b608f8fba4620e2c47d25b506d46df203ba8ae453233c84b",
         "logic_tokens": 2362,
         "path": "web/strategy_library/codex_2021_now_gap_repair_impulse_3x2/strategy.py",
-        "sha256": "7e8c8528015237d287b1b0b8b10a5bdad2d64957a403085f3362b434bb87098a"
+        "sha256": "6f958b6a817ce10d5e03415689ec3851cc5e27ea1401fbfabdf8bd96deab3170"
       }
     },
     {
       "canonical": {
-        "bytes": 12367,
-        "lines": 352,
+        "bytes": 11789,
+        "lines": 299,
         "logic_sha256": "4baa76d8a564f672ff6c292175f9e741e98ad3183e5ee8a973dc2f223fa77f6b",
         "logic_tokens": 1139,
         "path": "strategy_library/generated/codex_2021_now_growth_acceptance_3x2.py",
-        "sha256": "237010fd106d112438a0571c8f7dd68047b9599ae64983c58da3ba17767d1802"
+        "sha256": "7d4a2883f1abad10f0e9ff7a000e73840ab1efec5ab2b7781ad491ecccffd137"
       },
       "canonical_candidates": [
         "strategy_library/generated/codex_2021_now_growth_acceptance_3x2.py"
@@ -300,22 +300,22 @@
       "source_equal": false,
       "status": "source_drift",
       "web": {
-        "bytes": 15652,
-        "lines": 430,
+        "bytes": 14822,
+        "lines": 346,
         "logic_sha256": "cc296ec15bc60e26a8e611cfc9d4a96f5ca2be79727cabec9fb523e7b8ffc5aa",
         "logic_tokens": 1187,
         "path": "web/strategy_library/codex_2021_now_growth_acceptance_3x2/strategy.py",
-        "sha256": "1b54d72599d8014c68fc827e007f3b74bf33dadf9274c6d5fbafdaff9ce566a5"
+        "sha256": "3fe8ed204f8eda30d5decda4b5857dcedf3f88d8f8740322c2daf8107bc76b19"
       }
     },
     {
       "canonical": {
-        "bytes": 10965,
-        "lines": 305,
+        "bytes": 10631,
+        "lines": 273,
         "logic_sha256": "e9d059570761df56ea1f34ae6ca010bb437abe7ed5e7afc3c0aa8c144b414d59",
         "logic_tokens": 932,
         "path": "strategy_library/generated/codex_2021_now_growth_pullback_rebound_3x2.py",
-        "sha256": "4572e18cdd12427a0b7c6c5e6e37df99b6b22add5443bbbef8116b3d1d276478"
+        "sha256": "219c231fafb8b817f1fd8396782ea071c6dda4d877ba8a26a36fa32b1af7460c"
       },
       "canonical_candidates": [
         "strategy_library/generated/codex_2021_now_growth_pullback_rebound_3x2.py"
@@ -325,22 +325,22 @@
       "source_equal": false,
       "status": "source_drift",
       "web": {
-        "bytes": 14085,
-        "lines": 378,
+        "bytes": 13426,
+        "lines": 308,
         "logic_sha256": "e9d059570761df56ea1f34ae6ca010bb437abe7ed5e7afc3c0aa8c144b414d59",
         "logic_tokens": 932,
         "path": "web/strategy_library/codex_2021_now_growth_pullback_rebound_3x2/strategy.py",
-        "sha256": "67e9c72f5687e41c9e2669c83bad188bfcf845a05f58eb9e92106bb81680fdc5"
+        "sha256": "fa55c50a4ece58f81517f7dfb7536de90999a24e588ca99b59a13ed7f8e22861"
       }
     },
     {
       "canonical": {
-        "bytes": 13675,
-        "lines": 320,
+        "bytes": 13777,
+        "lines": 335,
         "logic_sha256": "1773049adac557f926454fac6d0f6a47f4a372bffdb747f699c45f05dd86ff7a",
         "logic_tokens": 899,
         "path": "strategy_library/generated/codex_2021_now_index_confirmed_acceleration_3x2.py",
-        "sha256": "bded00ae5eca46f1939c1c87842dd80a27dac840802a7c886cf2e6b99d8a33c1"
+        "sha256": "1d1df72eb09ea07959e6aee03bfbb9ac9eb3860a79882c1b2db18e344acc2b2d"
       },
       "canonical_candidates": [
         "strategy_library/generated/codex_2021_now_index_confirmed_acceleration_3x2.py"
@@ -350,22 +350,22 @@
       "source_equal": false,
       "status": "source_drift",
       "web": {
-        "bytes": 13810,
-        "lines": 343,
+        "bytes": 13770,
+        "lines": 336,
         "logic_sha256": "1773049adac557f926454fac6d0f6a47f4a372bffdb747f699c45f05dd86ff7a",
         "logic_tokens": 899,
         "path": "web/strategy_library/codex_2021_now_index_confirmed_acceleration_3x2/strategy.py",
-        "sha256": "d5b33dad336aeff47d66ad5995f349640e1614c7bed454fcf3d283d773149f66"
+        "sha256": "278a498d8f959c055b28e2cde12092c8de14522f2eb7fc956f2ebe04bfff7096"
       }
     },
     {
       "canonical": {
-        "bytes": 10412,
-        "lines": 276,
+        "bytes": 10410,
+        "lines": 274,
         "logic_sha256": "c6a41a2dfe4fae1786b7f98a77d06eb49e7e4306d3bd2845b563361714baed9e",
         "logic_tokens": 470,
         "path": "strategy_library/generated/codex_2021_now_intraday_repair_reclaim_3x2.py",
-        "sha256": "81c24c0d879fac4f84ac9457c5d89907fa549f38e9f20a3c15f5c9fa509674ad"
+        "sha256": "15e42dcfda9b123ca88344ef764cd771437942f23ded421d1a7e17cf3c45307f"
       },
       "canonical_candidates": [
         "strategy_library/generated/codex_2021_now_intraday_repair_reclaim_3x2.py"
@@ -375,22 +375,22 @@
       "source_equal": false,
       "status": "source_drift",
       "web": {
-        "bytes": 10627,
-        "lines": 309,
+        "bytes": 10378,
+        "lines": 269,
         "logic_sha256": "c6a41a2dfe4fae1786b7f98a77d06eb49e7e4306d3bd2845b563361714baed9e",
         "logic_tokens": 470,
         "path": "web/strategy_library/codex_2021_now_intraday_repair_reclaim_3x2/strategy.py",
-        "sha256": "0e2ab196ecc72dcbe81d1978c235d3816cef3415c1205bc8132bfcfc3caf7b95"
+        "sha256": "83c9f3be0cceb23bf07a104c27f61d1d9367c0e5670a105c540878a1db574dc1"
       }
     },
     {
       "canonical": {
-        "bytes": 12550,
-        "lines": 358,
+        "bytes": 11938,
+        "lines": 309,
         "logic_sha256": "4baa76d8a564f672ff6c292175f9e741e98ad3183e5ee8a973dc2f223fa77f6b",
         "logic_tokens": 1139,
         "path": "strategy_library/generated/codex_2021_now_opening_gap_rejection_3x2.py",
-        "sha256": "5f07d0f73f23de59d851567885bec5abb091c59c42593adb20f086050522f328"
+        "sha256": "6a8aa2fcca24c85b7ef9e113675a3136a456ed636d991ad10b8c680d0dd8df48"
       },
       "canonical_candidates": [
         "strategy_library/generated/codex_2021_now_opening_gap_rejection_3x2.py"
@@ -400,22 +400,22 @@
       "source_equal": false,
       "status": "source_drift",
       "web": {
-        "bytes": 15848,
-        "lines": 435,
+        "bytes": 14961,
+        "lines": 356,
         "logic_sha256": "cc296ec15bc60e26a8e611cfc9d4a96f5ca2be79727cabec9fb523e7b8ffc5aa",
         "logic_tokens": 1187,
         "path": "web/strategy_library/codex_2021_now_opening_gap_rejection_3x2/strategy.py",
-        "sha256": "6b3fa6786f3e13ca0b9424e19b967d4487b5802caad714a8a9d87a441603c009"
+        "sha256": "2fc03618e65470560e9647eeca9ef4453fda94c205d0955c410f5316b482debb"
       }
     },
     {
       "canonical": {
-        "bytes": 11318,
-        "lines": 310,
+        "bytes": 11237,
+        "lines": 297,
         "logic_sha256": "e1389df219ebef12aa74df323bba25517a19c63775774ef46ca032b362e27373",
         "logic_tokens": 451,
         "path": "strategy_library/generated/codex_2021_now_post_burst_flag_reclaim_3x2.py",
-        "sha256": "8df69e1636dd06ba4e4d80a1ad9e5f73dfe91ebff7f091f7a69c50d0ca097c50"
+        "sha256": "39c36d9362543e827870ebea150e241cbb958c6fe7b9749e08ebb1e2cfb04973"
       },
       "canonical_candidates": [
         "strategy_library/generated/codex_2021_now_post_burst_flag_reclaim_3x2.py"
@@ -425,22 +425,22 @@
       "source_equal": false,
       "status": "source_drift",
       "web": {
-        "bytes": 11438,
-        "lines": 331,
+        "bytes": 11206,
+        "lines": 292,
         "logic_sha256": "e1389df219ebef12aa74df323bba25517a19c63775774ef46ca032b362e27373",
         "logic_tokens": 451,
         "path": "web/strategy_library/codex_2021_now_post_burst_flag_reclaim_3x2/strategy.py",
-        "sha256": "841dd0767859182bbfa8808c054a8bc0e5c4b0d941803de256e51592512151c4"
+        "sha256": "2cbe3cc43fcca7eb883810e2564f7712f8d9b6cbad43e3bc0b9bcf381fd46511"
       }
     },
     {
       "canonical": {
-        "bytes": 15136,
-        "lines": 406,
+        "bytes": 14819,
+        "lines": 368,
         "logic_sha256": "5959d4db33ccb3cd735263f95b60344cbd213a3f287d4c136815a08d81869199",
         "logic_tokens": 2050,
         "path": "strategy_library/validated/codex_2021_now_star_chinext_3x2.py",
-        "sha256": "f6e051a851997f4d984df0729109fe32a1eb5a1fd13cbae96c3d2b40d5986bd9"
+        "sha256": "becba5c8a69b0f4dc42a1a93047b7a870106a9164b23b9370fcf3be604ef1190"
       },
       "canonical_candidates": [
         "strategy_library/validated/codex_2021_now_star_chinext_3x2.py",
@@ -451,22 +451,22 @@
       "source_equal": false,
       "status": "source_drift",
       "web": {
-        "bytes": 15287,
-        "lines": 412,
+        "bytes": 14769,
+        "lines": 349,
         "logic_sha256": "9b2657a38cb8b236cba927c7520f8a5fbc69fcfc65931c94d339855ccb79c849",
         "logic_tokens": 2238,
         "path": "web/strategy_library/codex_2021_now_star_chinext_3x2/strategy.py",
-        "sha256": "7613d2991dfacb31d528640e0b95d51380fc9401dd502219519b568144c1b6ac"
+        "sha256": "c00d8fae52c26f6f90e254d76922fcf503e0701a446b4704d0fcc544bf89c1a4"
       }
     },
     {
       "canonical": {
-        "bytes": 10628,
-        "lines": 278,
+        "bytes": 10705,
+        "lines": 286,
         "logic_sha256": "414b2ddac971e1e7ff3717ae7f3929a800cecb4815c881cb63187192b0c78761",
         "logic_tokens": 477,
         "path": "strategy_library/generated/codex_2021_now_trend_pullback_reentry_3x2.py",
-        "sha256": "fc9dde74b6f42a2cd485273002bd7173b21872ecdd86056e313a4de6deda7e33"
+        "sha256": "dd6187ea3ba752489a420b595462e814b176ca419ea1579eb077d488e95a1dfa"
       },
       "canonical_candidates": [
         "strategy_library/generated/codex_2021_now_trend_pullback_reentry_3x2.py"
@@ -476,22 +476,22 @@
       "source_equal": false,
       "status": "source_drift",
       "web": {
-        "bytes": 9884,
-        "lines": 277,
+        "bytes": 9651,
+        "lines": 239,
         "logic_sha256": "414b2ddac971e1e7ff3717ae7f3929a800cecb4815c881cb63187192b0c78761",
         "logic_tokens": 477,
         "path": "web/strategy_library/codex_2021_now_trend_pullback_reentry_3x2/strategy.py",
-        "sha256": "80d243b17e89ffd30157203375c1eb8fbd524cb4b29fff74c5d7ef0aaab03dc7"
+        "sha256": "419f5142ebba087f95a9fdeb10d6706a11acb7b3744e41283d013095fe8c6341"
       }
     },
     {
       "canonical": {
-        "bytes": 9661,
-        "lines": 224,
+        "bytes": 9683,
+        "lines": 236,
         "logic_sha256": "117d23b833d54b9c1ad0c1b9ee3eb9a6ffac2d9893aedfc96a034656d3c2735a",
         "logic_tokens": 1893,
         "path": "strategy_library/generated/codex_2024_2025_shock_reclaim_confirm.py",
-        "sha256": "3b81834b8494c847e87f518c56ca33bc03eac256c1b14c2b1c0331f0b24db2e9"
+        "sha256": "397965e713fbbede2e41ac7b572efc1be58a7c6b7309b63d3c0914cf06867eb5"
       },
       "canonical_candidates": [
         "strategy_library/generated/codex_2024_2025_shock_reclaim_confirm.py"
@@ -501,22 +501,22 @@
       "source_equal": false,
       "status": "logic_drift",
       "web": {
-        "bytes": 11344,
-        "lines": 283,
+        "bytes": 11093,
+        "lines": 256,
         "logic_sha256": "6d552ae0fa6be8f4678b53b8c54a82d98a698d6e20e77da4ea3d132da9e7d465",
         "logic_tokens": 2470,
         "path": "web/strategy_library/codex_2024_2025_shock_reclaim_confirm/strategy.py",
-        "sha256": "46b89fe812d4834591c969aae65e301216a8bf9890c59455d3d87302928f7bc1"
+        "sha256": "77ddb3d1ebdc39432c9f84609753567de986f9f46ff3cff4501393bf84deec6f"
       }
     },
     {
       "canonical": {
-        "bytes": 16142,
-        "lines": 404,
+        "bytes": 15814,
+        "lines": 365,
         "logic_sha256": "1caa0ec333a369043bd87e365a8627fa93ab2f87761471edb6c48db933f0cb21",
         "logic_tokens": 1500,
         "path": "strategy_library/generated/codex_2024_2026_qualified_reclaim_chase.py",
-        "sha256": "6c8466539a96276390bb2d9fbd4cf1f077343df1734618224ed6e09d43ba34fc"
+        "sha256": "a15ebff376f6c8681d97fccadaea24002db5f6d9d0ffb75e265369cdae42641a"
       },
       "canonical_candidates": [
         "strategy_library/generated/codex_2024_2026_qualified_reclaim_chase.py"
@@ -526,22 +526,22 @@
       "source_equal": false,
       "status": "source_drift",
       "web": {
-        "bytes": 16464,
-        "lines": 415,
+        "bytes": 16118,
+        "lines": 372,
         "logic_sha256": "1caa0ec333a369043bd87e365a8627fa93ab2f87761471edb6c48db933f0cb21",
         "logic_tokens": 1500,
         "path": "web/strategy_library/codex_2024_2026_qualified_reclaim_chase/strategy.py",
-        "sha256": "902411236cc32d41ab86d0fa684b7e02337e266e88d3a84080dc95451ec2fa0c"
+        "sha256": "42dcf32f8848c2ccedf8a4cd7a126f79f0f0c5a1088b89be40382d683288f0d9"
       }
     },
     {
       "canonical": {
-        "bytes": 15284,
-        "lines": 373,
+        "bytes": 15261,
+        "lines": 379,
         "logic_sha256": "2bfa982c81af48f8fee610ae12be6d3c04bc6d766ae47e8528310a5c9317f0f8",
         "logic_tokens": 2234,
         "path": "strategy_library/generated/codex_2024_now_ret400_win55_2x2.py",
-        "sha256": "6e3b9d8e2c3873a2c0329d5e7aaafbd6e869fe8a9f738032175f0acbb0cc1813"
+        "sha256": "747286ad6fa4e0a41e7f1bf0dd987b92c2dc5654e03ff80f91fa96804be98f20"
       },
       "canonical_candidates": [
         "strategy_library/generated/codex_2024_now_ret400_win55_2x2.py"
@@ -551,22 +551,22 @@
       "source_equal": false,
       "status": "source_drift",
       "web": {
-        "bytes": 14920,
-        "lines": 375,
+        "bytes": 14654,
+        "lines": 344,
         "logic_sha256": "2bfa982c81af48f8fee610ae12be6d3c04bc6d766ae47e8528310a5c9317f0f8",
         "logic_tokens": 2234,
         "path": "web/strategy_library/codex_2024_now_ret400_win55_2x2/strategy.py",
-        "sha256": "1ea268a7bd7eb1af13e209bfe2655182c5ecef95e94550d3b1306814c5eb32ff"
+        "sha256": "c5d7747700ef8daf794adf89853ee95149cf9b6de398f3afe9306c4f24343906"
       }
     },
     {
       "canonical": {
-        "bytes": 12581,
-        "lines": 364,
+        "bytes": 12035,
+        "lines": 307,
         "logic_sha256": "cfa4b672e34b4323338f3f22e43654be230632b474d9f161499fb87b0cd21430",
         "logic_tokens": 1241,
         "path": "strategy_library/generated/codex_chase_dd_control_breakout.py",
-        "sha256": "7e762e83cfe8d4e680cd48fc7da8129324d2823100447ab723c58aa352975301"
+        "sha256": "b171510c2059dc7f778998a27f79f86c03a025e7703b8b2ef85b195571454303"
       },
       "canonical_candidates": [
         "strategy_library/generated/codex_chase_dd_control_breakout.py"
@@ -576,22 +576,22 @@
       "source_equal": false,
       "status": "source_drift",
       "web": {
-        "bytes": 12284,
-        "lines": 364,
+        "bytes": 11543,
+        "lines": 278,
         "logic_sha256": "cfa4b672e34b4323338f3f22e43654be230632b474d9f161499fb87b0cd21430",
         "logic_tokens": 1241,
         "path": "web/strategy_library/codex_chase_dd_control_breakout/strategy.py",
-        "sha256": "f6444424f71b0ab213e3eaf562621f06ffba2c285958207b69fefaf8559c3f70"
+        "sha256": "a71695232f737e5f11211ee6a6e1d6477a288ce598245c2993429d7b53801be8"
       }
     },
     {
       "canonical": {
-        "bytes": 12257,
-        "lines": 330,
+        "bytes": 11869,
+        "lines": 296,
         "logic_sha256": "b2b19d409e805cb160c2de9fb614a7e3e996fd60970f5d7a1d4e357b8dfd5fa5",
         "logic_tokens": 770,
         "path": "strategy_library/generated/codex_chase_momentum_breakout.py",
-        "sha256": "b40ddfe9e3b2169a03758c23ee29bac85c83fce0d52d27b9920fef9b3e3b6bbd"
+        "sha256": "2224fc60935f3cb7a9e1cd4478903b6c4b70851d5f6fd3befd1d870e58301068"
       },
       "canonical_candidates": [
         "strategy_library/generated/codex_chase_momentum_breakout.py"
@@ -601,22 +601,22 @@
       "source_equal": false,
       "status": "source_drift",
       "web": {
-        "bytes": 12047,
-        "lines": 331,
+        "bytes": 11516,
+        "lines": 274,
         "logic_sha256": "b2b19d409e805cb160c2de9fb614a7e3e996fd60970f5d7a1d4e357b8dfd5fa5",
         "logic_tokens": 770,
         "path": "web/strategy_library/codex_chase_momentum_breakout/strategy.py",
-        "sha256": "134b1298a72792d2a3fa8392444c31533697fa958cd51b444fd18838aa4abc87"
+        "sha256": "92bd2b9ff1a935cb5731f0bd09a81225f392f1b696806398dcf504c0e6a4fcec"
       }
     },
     {
       "canonical": {
-        "bytes": 12055,
-        "lines": 332,
+        "bytes": 11522,
+        "lines": 278,
         "logic_sha256": "b2b19d409e805cb160c2de9fb614a7e3e996fd60970f5d7a1d4e357b8dfd5fa5",
         "logic_tokens": 770,
         "path": "strategy_library/builtin/codex_focus_medium_frontier_ge2.py",
-        "sha256": "21d07ba70f140a937fd5b80af2d542cd2d8160a58bb132ea4de0870e89e7e928"
+        "sha256": "55a15928397ee2589830ff140cd86fbe8969f38057dbb454ccc5c895ba94e0ba"
       },
       "canonical_candidates": [
         "strategy_library/builtin/codex_focus_medium_frontier_ge2.py"
@@ -626,22 +626,22 @@
       "source_equal": false,
       "status": "source_drift",
       "web": {
-        "bytes": 12056,
-        "lines": 333,
+        "bytes": 11532,
+        "lines": 276,
         "logic_sha256": "b2b19d409e805cb160c2de9fb614a7e3e996fd60970f5d7a1d4e357b8dfd5fa5",
         "logic_tokens": 770,
         "path": "web/strategy_library/codex_focus_medium_frontier_ge2/strategy.py",
-        "sha256": "375c6e147b56721d7ac6cd593eb1f286379fd8402830304198da69d23170fb81"
+        "sha256": "1c8f3cbddd650506556a96a2aa61deb63c5425b415e7b74cce7dfa6a069f8a21"
       }
     },
     {
       "canonical": {
-        "bytes": 10326,
-        "lines": 297,
+        "bytes": 9873,
+        "lines": 252,
         "logic_sha256": "5f95370f123012d9b7b8292c4c72104f43d5b9c91abec103795cd4ccdcd2f6a5",
         "logic_tokens": 743,
         "path": "strategy_library/generated/codex_fresh_accel_chase_breakout.py",
-        "sha256": "7c0c6ce339133463ed7e1d38c5c931ec0fcea7624108583a623debf1d7ad0fac"
+        "sha256": "be8c15c8787eb86051b0711729c0cc2ffffaf502c1453c51bf11958b8982f383"
       },
       "canonical_candidates": [
         "strategy_library/generated/codex_fresh_accel_chase_breakout.py"
@@ -651,22 +651,22 @@
       "source_equal": false,
       "status": "source_drift",
       "web": {
-        "bytes": 10119,
-        "lines": 298,
+        "bytes": 9523,
+        "lines": 230,
         "logic_sha256": "5f95370f123012d9b7b8292c4c72104f43d5b9c91abec103795cd4ccdcd2f6a5",
         "logic_tokens": 743,
         "path": "web/strategy_library/codex_fresh_accel_chase_breakout/strategy.py",
-        "sha256": "31b699d8a90bd5af33a93dfbce060936329b214e70b1f9a9f25d905a97fc7116"
+        "sha256": "560ce68a8d9e017b673129d9daeae7066cd3080389b2354224d1266f6aef4266"
       }
     },
     {
       "canonical": {
-        "bytes": 19630,
-        "lines": 501,
+        "bytes": 19690,
+        "lines": 507,
         "logic_sha256": "52bf708e29f1c832fdb2f9987d271062a19a732c90cbbf0e67caf880dc43c0e3",
         "logic_tokens": 2455,
         "path": "strategy_library/generated/codex_post_burst_quiet_reclaim.py",
-        "sha256": "c70c84d7304ee08c7ebcdfd32b2acbc9b2ab0b5ab26b9d847e83b7a44e850658"
+        "sha256": "835cb11ea52849f52650c6c823e3fa81c0b4fa26c035ac498ea9597d8aaa02bf"
       },
       "canonical_candidates": [
         "strategy_library/generated/codex_post_burst_quiet_reclaim.py"
@@ -676,12 +676,12 @@
       "source_equal": false,
       "status": "source_drift",
       "web": {
-        "bytes": 18616,
-        "lines": 492,
+        "bytes": 18303,
+        "lines": 447,
         "logic_sha256": "3a52e73a24c9fd0dd462848ce952eca731ac38e03089b750450182c3ee13c600",
         "logic_tokens": 2450,
         "path": "web/strategy_library/codex_post_burst_quiet_reclaim/strategy.py",
-        "sha256": "9e74f74b2fcc5c2dcfa3f2084e6384aca54c836a4c786e0cef9132f5f521dbcb"
+        "sha256": "038be6e7d277a39300fd1b167af55639c3bcc30372fbb6aa7996960793385620"
       }
     }
   ],

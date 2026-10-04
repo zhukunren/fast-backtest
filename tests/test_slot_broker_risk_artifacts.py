@@ -17,13 +17,10 @@ from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
 from backtest.netvalue.result import PositionAccountingResult
 from core.execution_policy import get_execution_policy
 from strategies.spec import get_strategy_spec
-from tests_support.slot_broker_engine import (
-    DummyStrategy,
-    make_processed_df as _make_processed_df,
-    make_slot_broker_cfg as _make_slot_broker_cfg,
-    make_trading_df as _make_trading_df,
-)
-
+from tests_support.slot_broker_engine import DummyStrategy
+from tests_support.slot_broker_engine import make_processed_df as _make_processed_df
+from tests_support.slot_broker_engine import make_slot_broker_cfg as _make_slot_broker_cfg
+from tests_support.slot_broker_engine import make_trading_df as _make_trading_df
 
 pytestmark = pytest.mark.integration
 
@@ -33,16 +30,8 @@ def test_merge_attaches_slot_broker_risk_fills():
     base_cfg = _make_slot_broker_cfg()
     cfg = replace(
         base_cfg,
-        portfolio=replace(
-            base_cfg.portfolio,
-            initial_capital=1000.0,
-            lot_size=1,
-        ),
-        trade_constraints=replace(
-            base_cfg.trade_constraints,
-            enable_no_trade_day=False,
-            enable_limit=False,
-        ),
+        portfolio=replace(base_cfg.portfolio, initial_capital=1000.0, lot_size=1),
+        trade_constraints=replace(base_cfg.trade_constraints, enable_no_trade_day=False, enable_limit=False),
     )
     spec = get_strategy_spec(module=strategy)
     policy = get_execution_policy(cfg)
@@ -111,12 +100,9 @@ def test_merge_attaches_slot_broker_risk_fills():
         orders_df=pd.DataFrame(),
         fills_df=strategy_fills_df,
     )
-    with patch(
-        "backtest.netvalue.merge.build_position_and_returns_cash_result",
-        return_value=accounting_result,
-    ), patch(
-        "backtest.netvalue.merge.apply_risk_control",
-        return_value=risk_processed_df,
+    with (
+        patch("backtest.netvalue.merge.build_position_and_returns_cash_result", return_value=accounting_result),
+        patch("backtest.netvalue.merge.apply_risk_control", return_value=risk_processed_df),
     ):
         result = merge_net_value_result_from_trading_dfs(
             trading,
@@ -163,9 +149,7 @@ def test_merge_attaches_slot_broker_risk_fills():
     risk_day = pd.Timestamp(risk_row["trade_date"]).normalize()
     day_row = processed.loc[processed["trade_date"].eq(risk_day)].iloc[0]
     expected_economic_cost = (
-        float(risk_row["commission"])
-        + float(risk_row["stamp_tax"])
-        + float(risk_row["slippage_cost"])
+        float(risk_row["commission"]) + float(risk_row["stamp_tax"]) + float(risk_row["slippage_cost"])
     )
     assert float(day_row["cash"]) == pytest.approx(float(risk_row["cash_after"]))
     assert int(day_row["shares"]) == int(risk_row["shares_after"])
@@ -176,38 +160,20 @@ def test_merge_attaches_slot_broker_risk_fills():
     assert float(day_row["equity"]) == pytest.approx(
         float(risk_row["cash_after"]) + float(day_row["position_value_abs"])
     )
-    assert float(day_row["net_value"]) == pytest.approx(
-        float(day_row["equity"]) / float(cfg.portfolio.initial_capital)
-    )
+    assert float(day_row["net_value"]) == pytest.approx(float(day_row["equity"]) / float(cfg.portfolio.initial_capital))
     merged_day = result.merged_df.loc[result.merged_df["trade_date"].eq(risk_day)].iloc[0]
-    assert float(merged_day["utilization_rate"]) == pytest.approx(
-        float(day_row["accounting_utilization_rate"])
-    )
+    assert float(merged_day["utilization_rate"]) == pytest.approx(float(day_row["accounting_utilization_rate"]))
     assert float(merged_day["position_value"]) == pytest.approx(float(day_row["position_value"]))
     cost_summary = result.cost_summary_df
     assert isinstance(cost_summary, pd.DataFrame)
     summary_row = cost_summary.loc[cost_summary["portfolio"].eq("df_1_1")].iloc[0]
-    assert float(summary_row["risk_commission"]) == pytest.approx(
-        float(risk_fills_df["commission"].sum())
-    )
-    assert float(summary_row["risk_stamp_tax"]) == pytest.approx(
-        float(risk_fills_df["stamp_tax"].sum())
-    )
-    assert float(summary_row["risk_slippage_cost"]) == pytest.approx(
-        float(risk_fills_df["slippage_cost"].sum())
-    )
+    assert float(summary_row["risk_commission"]) == pytest.approx(float(risk_fills_df["commission"].sum()))
+    assert float(summary_row["risk_stamp_tax"]) == pytest.approx(float(risk_fills_df["stamp_tax"].sum()))
+    assert float(summary_row["risk_slippage_cost"]) == pytest.approx(float(risk_fills_df["slippage_cost"].sum()))
     assert float(summary_row["risk_total_cost"]) == pytest.approx(
-        float(
-            (
-                risk_fills_df["commission"]
-                + risk_fills_df["stamp_tax"]
-                + risk_fills_df["slippage_cost"]
-            ).sum()
-        )
+        float((risk_fills_df["commission"] + risk_fills_df["stamp_tax"] + risk_fills_df["slippage_cost"]).sum())
     )
-    assert float(summary_row["net_value_post_cost"]) == pytest.approx(
-        float(processed["net_value"].iloc[-1])
-    )
+    assert float(summary_row["net_value_post_cost"]) == pytest.approx(float(processed["net_value"].iloc[-1]))
     assert float(summary_row["raw_strategy_net_value_pre_cost"]) == pytest.approx(1.11)
     assert float(summary_row["raw_strategy_net_value_post_cost"]) == pytest.approx(1.10)
     assert int(summary_row["raw_strategy_buy_cnt"]) == 1
@@ -216,19 +182,13 @@ def test_merge_attaches_slot_broker_risk_fills():
     assert int(summary_row["sell_cnt"]) == 2
     assert float(summary_row["commission"]) == pytest.approx(float(processed["commission"].sum()))
     assert float(summary_row["stamp_tax"]) == pytest.approx(float(processed["stamp_tax"].sum()))
-    assert float(summary_row["slippage_cost"]) == pytest.approx(
-        float(processed["slippage_cost"].sum())
-    )
+    assert float(summary_row["slippage_cost"]) == pytest.approx(float(processed["slippage_cost"].sum()))
     assert float(summary_row["total_cost"]) == pytest.approx(
         float(processed["total_cost"].sum()) + float(processed["slippage_cost"].sum())
     )
-    assert float(summary_row["risk_net_value_pre_cost"]) > float(
-        summary_row["risk_net_value_post_cost"]
-    )
+    assert float(summary_row["risk_net_value_pre_cost"]) > float(summary_row["risk_net_value_post_cost"])
     assert slot_result.risk_fills_df is None
-    assert slot_result.processed_dfs["df_1_1"]["net_value"].tolist() == pytest.approx(
-        processed["net_value"].tolist()
-    )
+    assert slot_result.processed_dfs["df_1_1"]["net_value"].tolist() == pytest.approx(processed["net_value"].tolist())
 
     no_cost_cfg = replace(
         cfg,
@@ -241,12 +201,9 @@ def test_merge_attaches_slot_broker_risk_fills():
             slippage_bps=0.0,
         ),
     )
-    with patch(
-        "backtest.netvalue.merge.build_position_and_returns_cash_result",
-        return_value=accounting_result,
-    ), patch(
-        "backtest.netvalue.merge.apply_risk_control",
-        return_value=risk_processed_df,
+    with (
+        patch("backtest.netvalue.merge.build_position_and_returns_cash_result", return_value=accounting_result),
+        patch("backtest.netvalue.merge.apply_risk_control", return_value=risk_processed_df),
     ):
         no_cost_result = merge_net_value_result_from_trading_dfs(
             trading,
@@ -263,6 +220,6 @@ def test_merge_attaches_slot_broker_risk_fills():
     assert no_cost_processed["cash"].tolist() == pytest.approx([1000.0, 525.0, 547.0])
     assert no_cost_processed["shares"].tolist() == [0, 50, 48]
     assert (no_cost_processed["risk_total_cost"] == 0.0).all()
-    assert (
-        no_cost_processed["cash"] + no_cost_processed["position_value_abs"]
-    ).tolist() == pytest.approx(no_cost_processed["equity"].tolist())
+    assert (no_cost_processed["cash"] + no_cost_processed["position_value_abs"]).tolist() == pytest.approx(
+        no_cost_processed["equity"].tolist()
+    )

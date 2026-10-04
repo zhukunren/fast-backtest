@@ -9,14 +9,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from core.exceptions import DataValidationError
+from core.invariants import PANEL_SORTED_ATTR
 from core.panel_identity import (
     canonical_manifest_hash,
     dataset_id_for_manifest,
     semantic_fingerprint,
     source_config_hash,
 )
-from core.exceptions import DataValidationError
-from core.invariants import PANEL_SORTED_ATTR
 from core.panel_snapshot import publish_panel_snapshot
 from data.market_panel import read_price_panel_from_hot
 from data.panel_hot_store import PanelHotStore, PanelHotStoreError
@@ -31,33 +31,34 @@ from data.panel_hot_store_support import (
     _normalise_stock_codes,
     _panel_to_frame,
     _safe_child,
-    _source_identity,
     _source_content_hash,
+    _source_identity,
     _source_stat_signature,
     _validate_hex_id,
     _verify_source_content,
     _write_json_atomic,
 )
 
-
 pytestmark = pytest.mark.unit
 
 
 def _frame() -> pd.DataFrame:
-    return pd.DataFrame(
-        {
-            "trade_date": pd.to_datetime(
-                ["2024-01-02", "2024-01-04", "2024-01-02", "2024-01-03"]
-            ),
-            "stock_code": ["AAA.SZ", "AAA.SZ", "BBB.SZ", "BBB.SZ"],
-            "open": [10.0, 11.0, 20.0, 21.0],
-            "high": [11.0, 12.0, 21.0, 22.0],
-            "low": [9.0, 10.0, 19.0, 20.0],
-            "close": [10.5, 11.5, 20.5, 21.5],
-            "volume": [100.0, 110.0, 200.0, 210.0],
-            "amount": [1000.0, 1200.0, 4000.0, 4300.0],
-        }
-    ).sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
+    return (
+        pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-04", "2024-01-02", "2024-01-03"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ", "BBB.SZ", "BBB.SZ"],
+                "open": [10.0, 11.0, 20.0, 21.0],
+                "high": [11.0, 12.0, 21.0, 22.0],
+                "low": [9.0, 10.0, 19.0, 20.0],
+                "close": [10.5, 11.5, 20.5, 21.5],
+                "volume": [100.0, 110.0, 200.0, 210.0],
+                "amount": [1000.0, 1200.0, 4000.0, 4300.0],
+            }
+        )
+        .sort_values(["stock_code", "trade_date"], kind="mergesort")
+        .reset_index(drop=True)
+    )
 
 
 def _source(tmp_path: Path) -> tuple[Path, SimpleNamespace]:
@@ -108,9 +109,7 @@ def _source(tmp_path: Path) -> tuple[Path, SimpleNamespace]:
     payload["semantic_fingerprint"] = semantic_fingerprint(payload)
     payload["dataset_id"] = dataset_id_for_manifest(payload)
     payload["canonical_manifest_sha256"] = canonical_manifest_hash(payload)
-    panel_path.with_suffix(".manifest.json").write_text(
-        json.dumps(payload, ensure_ascii=True), encoding="utf-8"
-    )
+    panel_path.with_suffix(".manifest.json").write_text(json.dumps(payload, ensure_ascii=True), encoding="utf-8")
     cfg = SimpleNamespace(
         repo_root=tmp_path,
         paths=SimpleNamespace(repo_root=tmp_path),
@@ -249,9 +248,7 @@ def test_warm_hit_reuses_mapped_index_and_does_not_read_cold_source(
 
     monkeypatch.setattr(hot_module, "_read_cold_frame", lambda *args, **kwargs: pytest.fail("cold read"))
     monkeypatch.setattr(
-        panel_native.PanelIndex,
-        "build",
-        classmethod(lambda cls, *args, **kwargs: pytest.fail("index rebuild")),
+        panel_native.PanelIndex, "build", classmethod(lambda cls, *args, **kwargs: pytest.fail("index rebuild"))
     )
     with store.open(panel_path, **kwargs) as second:
         assert second.panel.index.stock_offsets.tolist() == [0, 2, 4]
@@ -273,12 +270,7 @@ def test_active_lease_prevents_collection_until_mapping_is_released(tmp_path: Pa
     second_manifest["canonical_manifest_sha256"] = canonical_manifest_hash(second_manifest)
     second_manifest_path.write_text(json.dumps(second_manifest), encoding="utf-8")
     store = PanelHotStore(tmp_path / "hot")
-    kwargs = {
-        "cfg": cfg,
-        "stock_codes": ["AAA.SZ"],
-        "window_key": "same-window",
-        "universe_key": "same-universe",
-    }
+    kwargs = {"cfg": cfg, "stock_codes": ["AAA.SZ"], "window_key": "same-window", "universe_key": "same-universe"}
     first = store.open(first_path, **kwargs)
     first_dir = first.snapshot.version_dir
     second = store.open(second_path, **{**kwargs, "cfg": second_cfg})
@@ -295,11 +287,7 @@ def test_active_lease_prevents_collection_until_mapping_is_released(tmp_path: Pa
 def test_hot_store_accepts_an_immutable_panel_snapshot_root(tmp_path: Path) -> None:
     panel_path, cfg = _source(tmp_path / "source")
     snapshot_root = tmp_path / "snapshots"
-    publish_panel_snapshot(
-        panel_path,
-        panel_path.with_suffix(".manifest.json"),
-        snapshot_root,
-    )
+    publish_panel_snapshot(panel_path, panel_path.with_suffix(".manifest.json"), snapshot_root)
     snapshot_cfg = SimpleNamespace(
         repo_root=tmp_path,
         paths=SimpleNamespace(repo_root=tmp_path),
@@ -313,25 +301,15 @@ def test_hot_store_accepts_an_immutable_panel_snapshot_root(tmp_path: Path) -> N
         ),
     )
     with PanelHotStore(tmp_path / "hot").open(
-        snapshot_root,
-        cfg=snapshot_cfg,
-        stock_codes=["AAA.SZ"],
-        columns=["close"],
+        snapshot_root, cfg=snapshot_cfg, stock_codes=["AAA.SZ"], columns=["close"]
     ) as lease:
         assert lease.panel.row_count == 2
 
 
 def test_hot_store_support_helpers_are_deterministic_and_safe(tmp_path: Path) -> None:
-    assert _normalise_stock_codes([" bbb.sz ", "AAA.SZ", "", None, "aaa.sz"]) == [
-        "AAA.SZ",
-        "BBB.SZ",
-    ]
+    assert _normalise_stock_codes([" bbb.sz ", "AAA.SZ", "", None, "aaa.sz"]) == ["AAA.SZ", "BBB.SZ"]
     cfg = SimpleNamespace(
-        panel=SimpleNamespace(
-            pit_snapshot_root="pit-root",
-            pit_snapshot_id="pit-id",
-            pit_snapshot_version="v1",
-        )
+        panel=SimpleNamespace(pit_snapshot_root="pit-root", pit_snapshot_id="pit-id", pit_snapshot_version="v1")
     )
     assert _normalise_pit_identity(None, cfg) == {
         "snapshot_root": "pit-root",
@@ -343,10 +321,7 @@ def test_hot_store_support_helpers_are_deterministic_and_safe(tmp_path: Path) ->
     assert _normalise_sidecar_identity({"calendar": 2}, {}) == {"calendar": 2}
     assert _manifest_path_for_panel(tmp_path / "panel.parquet").name == "panel.manifest.json"
     assert _manifest_path_for_panel(tmp_path / "panel").name == "panel.manifest.json"
-    assert _canonical_value({"b": {2, 1}, "a": pd.Timestamp("2024-01-01")}) == {
-        "a": "2024-01-01T00:00:00",
-        "b": [1, 2],
-    }
+    assert _canonical_value({"b": {2, 1}, "a": pd.Timestamp("2024-01-01")}) == {"a": "2024-01-01T00:00:00", "b": [1, 2]}
     assert _canonical_value(Path("relative")) == "relative"
     assert _canonical_value(np.int64(3)) == 3
     assert _canonical_value([1, 2]) == [1, 2]
@@ -417,18 +392,12 @@ def test_hot_store_lease_and_source_validation_edges(tmp_path: Path) -> None:
         _verify_source_content(panel_path, {})
     with pytest.raises(PanelHotStoreError, match="hash mismatch"):
         _verify_source_content(panel_path, {"content_sha256": "0" * 64})
-    _verify_source_content(
-        panel_path,
-        {"content_sha256": _source_content_hash(panel_path)},
-    )
+    _verify_source_content(panel_path, {"content_sha256": _source_content_hash(panel_path)})
     with pytest.raises(PanelHotStoreError, match="unsupported dtype"):
         _as_storage_array("void", np.array([b"aa"], dtype="V2"))
 
     fake_panel = SimpleNamespace(
-        columns={
-            "bytes": np.asarray([b"a", b"b"], dtype="S1"),
-            "close": np.asarray([1.0, 2.0]),
-        }
+        columns={"bytes": np.asarray([b"a", b"b"], dtype="S1"), "close": np.asarray([1.0, 2.0])}
     )
     decoded = _panel_to_frame(fake_panel, ["bytes", "close"])
     assert decoded["bytes"].tolist() == ["a", "b"]

@@ -7,38 +7,21 @@ call in a fresh process can still pay compilation cost. The runtime owns
 partitioning, barriers, merging, signal finalization, and portfolio state.
 Authors should not add a thread pool or split a DataFrame themselves.
 """
+
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
-from strategies.api import (
-    BaseStrategy,
-    FeatureBatch,
-    PanelView,
-    SignalBatch,
-)
-from strategies.native_feature_runtime import (
-    make_native_stock_feature_graph,
-    stock_pct_change,
-    stock_rolling,
-)
-
+from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch
+from strategies.native_feature_runtime import make_native_stock_feature_graph, stock_pct_change, stock_rolling
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
     "execution_mode": "panel",
     "feature_scope": "stock",
     "name": "native_feature_graph_reference",
-    "required_fields": [
-        "trade_date",
-        "stock_code",
-        "open",
-        "high",
-        "low",
-        "close",
-        "volume",
-    ],
+    "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume"],
     "sort_spec": ["-candidate_priority"],
     "portfolio_num_j": 1,
     "portfolio_num_i": 1,
@@ -70,10 +53,7 @@ STRATEGY_LIMITS: dict[str, int] = {}
 def _native_feature_builder(values, stock_ids):
     """Compute both stock-local outputs in one typed native batch."""
     close = values["close"]
-    return {
-        "ret_20": stock_pct_change(close, stock_ids, 20),
-        "ma_20": stock_rolling(close, stock_ids, 20),
-    }
+    return {"ret_20": stock_pct_change(close, stock_ids, 20), "ma_20": stock_rolling(close, stock_ids, 20)}
 
 
 # Graph nodes are pure stock-local operations.  A date rank or breadth node
@@ -93,9 +73,7 @@ def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
     out = df.copy()
     grouped = out.groupby("stock_code", sort=False)
     out["ret_20"] = grouped["close"].pct_change(20)
-    out["ma_20"] = grouped["close"].transform(
-        lambda values: values.rolling(20, min_periods=20).mean()
-    )
+    out["ma_20"] = grouped["close"].transform(lambda values: values.rolling(20, min_periods=20).mean())
     return out.loc[:, ["trade_date", "stock_code", "ret_20", "ma_20"]]
 
 
@@ -104,7 +82,7 @@ def _compute_panel_signals(panel: PanelView) -> SignalBatch:
     ma_20 = np.asarray(panel.column("ma_20"), dtype=np.float64)
     close = np.asarray(panel.column("close"), dtype=np.float64)
     buy = (ret_20 > 0.10) & (close > ma_20)
-    sell = (ret_20 < 0.0)
+    sell = ret_20 < 0.0
     priority = np.where(np.isfinite(ret_20), ret_20, -1.0e9)
     return SignalBatch(
         buy_raw=np.asarray(buy, dtype=bool),
@@ -123,11 +101,7 @@ class Strategy(BaseStrategy):
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         from strategies.api import compute_feature_batch
 
-        return compute_feature_batch(
-            panel,
-            _compute_panel_features,
-            strategy_meta=self.STRATEGY_META,
-        )
+        return compute_feature_batch(panel, _compute_panel_features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return _compute_panel_signals(panel)

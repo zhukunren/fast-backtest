@@ -1,34 +1,33 @@
 """Report aggregation for Web rewrite acceptance."""
+
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
 import math
 import sys
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from .rewrite_acceptance_capture_common import _write_json
-from .rewrite_acceptance_capture_common import WEB_CASES
-from .rewrite_acceptance_capture_common import WEB_FATAL_SAMPLE_STATUSES
-from .rewrite_acceptance_capture_common import WEB_INCOMPLETE_SAMPLE_STATUSES
-from .rewrite_acceptance_capture_web_protocol import _protocol_data_paths
-from .rewrite_acceptance_capture_web_protocol import _sha256_file
-from .rewrite_acceptance_capture_web_protocol import load_web_protocol
-from .rewrite_acceptance_capture_web_protocol import select_web_protocol_owners
+from .rewrite_acceptance_capture_common import (
+    WEB_CASES,
+    WEB_FATAL_SAMPLE_STATUSES,
+    WEB_INCOMPLETE_SAMPLE_STATUSES,
+    _write_json,
+)
+from .rewrite_acceptance_capture_web_protocol import (
+    _protocol_data_paths,
+    _sha256_file,
+    load_web_protocol,
+    select_web_protocol_owners,
+)
 from .rewrite_acceptance_capture_web_runner import _run_web_sample
 from .rewrite_acceptance_compare import WEB_REPORT_KIND, WEB_REPORT_SCHEMA_VERSION
 
 
-def _append_web_sample(
-    side_report: dict[str, Any],
-    sample: Mapping[str, Any],
-) -> None:
+def _append_web_sample(side_report: dict[str, Any], sample: Mapping[str, Any]) -> None:
     owner_id = str(sample.get("owner") or "")
     case = str(sample.get("case") or "")
-    owner = side_report["owners"].setdefault(
-        owner_id,
-        {"owner": owner_id, "cases": {}},
-    )
+    owner = side_report["owners"].setdefault(owner_id, {"owner": owner_id, "cases": {}})
     case_record = owner["cases"].setdefault(case, {"samples": []})
     case_record["samples"].append(dict(sample))
 
@@ -62,10 +61,7 @@ def _finalize_web_side_report(side_report: dict[str, Any], *, financial_only: bo
             case_record["digest_stable"] = bool(non_empty_digests) and len(set(non_empty_digests)) == 1
             payload_paths = [str(item.get("financial_payload_path") or "") for item in samples]
             case_record["financial_payload_paths"] = [item for item in payload_paths if item]
-            case_record["financial_payload_path"] = next(
-                (item for item in payload_paths if item),
-                "",
-            )
+            case_record["financial_payload_path"] = next((item for item in payload_paths if item), "")
             if not case_record["digest_stable"] and status not in WEB_INCOMPLETE_SAMPLE_STATUSES:
                 failed = True
             if not financial_only:
@@ -82,28 +78,37 @@ def _finalize_web_side_report(side_report: dict[str, Any], *, financial_only: bo
                         case_record.setdefault("performance", {})[f"{field}_samples"] = values
                 performance = case_record.setdefault("performance", {})
                 core_values = [
-                    item["core_wall_sec"]
-                    for item in samples
-                    if isinstance(item.get("core_wall_sec"), (int, float))
+                    item["core_wall_sec"] for item in samples if isinstance(item.get("core_wall_sec"), (int, float))
                 ]
                 if core_values:
                     performance["backtest_wall_sec_samples"] = core_values
-                stage_timings: dict[str, list[float]] = {}
+                stage_timings: dict[str, list[float | None]] = {}
+                stage_names: set[str] = set()
                 for item in samples:
                     values = item.get("stage_timings_sec")
-                    if not isinstance(values, Mapping):
-                        continue
-                    for name, value in values.items():
-                        if isinstance(value, (int, float)) and math.isfinite(float(value)):
-                            stage_timings.setdefault(str(name), []).append(float(value))
+                    if isinstance(values, Mapping):
+                        stage_names.update(str(name) for name in values)
+                # Keep pair positions even when a stage was not measured.
+                for name in sorted(stage_names, key=str.casefold):
+                    aligned_values: list[float | None] = []
+                    for item in samples:
+                        values = item.get("stage_timings_sec")
+                        value = values.get(name) if isinstance(values, Mapping) else None
+                        valid = (
+                            not isinstance(value, bool)
+                            and isinstance(value, (int, float))
+                            and math.isfinite(float(value))
+                            and value >= 0
+                        )
+                        aligned_values.append(float(value) if valid else None)
+                    stage_timings[name] = aligned_values
                 if stage_timings:
                     performance["stage_timings_sec_samples"] = {
                         name: values
                         for name, values in sorted(stage_timings.items(), key=lambda item: item[0].casefold())
                     }
                 case_record.setdefault("performance", {})["sample_order"] = [
-                    {"side": item.get("side"), "pair_index": item.get("pair_index")}
-                    for item in samples
+                    {"side": item.get("side"), "pair_index": item.get("pair_index")} for item in samples
                 ]
         if not owner_statuses or any(item in WEB_FATAL_SAMPLE_STATUSES for item in owner_statuses):
             failed = True
@@ -152,7 +157,9 @@ def capture_web_protocol_pair(
     experiment_root.mkdir(parents=True, exist_ok=True)
     effective_runs = 1 if financial_only else int(paired_runs)
     common_identity = {
-        "protocol_id": protocol.get("protocol", {}).get("id", "") if isinstance(protocol.get("protocol"), Mapping) else "",
+        "protocol_id": protocol.get("protocol", {}).get("id", "")
+        if isinstance(protocol.get("protocol"), Mapping)
+        else "",
         "protocol_schema_version": int(protocol.get("schema_version", 0)),
         "protocol_sha256": _sha256_file(protocol_path),
         "frozen_inputs": protocol.get("inputs", {}),
@@ -166,8 +173,7 @@ def capture_web_protocol_pair(
         "financial_only": bool(financial_only),
         "windows": {
             str(owner.get("id") or ""): {
-                side: owner.get(side, {}).get("effective_window", {})
-                for side in ("baseline", "candidate")
+                side: owner.get(side, {}).get("effective_window", {}) for side in ("baseline", "candidate")
             }
             for owner in owners
         },

@@ -1,14 +1,13 @@
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier, Lock
 from types import ModuleType, SimpleNamespace
 
 import pytest
 
 from data import mysql_support
-
 
 pytestmark = pytest.mark.unit
 
@@ -63,12 +62,7 @@ def test_shutdown_mysql_engine_cache_disposes_each_process_owned_engine_once() -
             disposed.append("called")
 
     engine = _Engine()
-    mysql_support._MYSQL_ENGINE_CACHE.update(
-        {
-            "mysql://primary/stock_data": engine,
-            "mysql://alias/stock_data": engine,
-        }
-    )
+    mysql_support._MYSQL_ENGINE_CACHE.update({"mysql://primary/stock_data": engine, "mysql://alias/stock_data": engine})
 
     removed = mysql_support.shutdown_mysql_engine_cache()
 
@@ -77,9 +71,7 @@ def test_shutdown_mysql_engine_cache_disposes_each_process_owned_engine_once() -
     assert mysql_support._MYSQL_ENGINE_CACHE == {}
 
 
-def test_get_mysql_engine_serializes_concurrent_cache_misses(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_get_mysql_engine_serializes_concurrent_cache_misses(monkeypatch: pytest.MonkeyPatch) -> None:
     worker_count = 8
     start = Barrier(worker_count)
     create_calls: list[str] = []
@@ -118,9 +110,7 @@ def test_get_mysql_engine_serializes_concurrent_cache_misses(
     assert create_calls == ["mysql://primary/stock_data"]
 
 
-def test_get_mysql_engine_disposes_failed_probe_engine_exactly_once(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_get_mysql_engine_disposes_failed_probe_engine_exactly_once(monkeypatch: pytest.MonkeyPatch) -> None:
     dispose_calls: list[str] = []
 
     class _FakeConnection:
@@ -147,9 +137,7 @@ def test_get_mysql_engine_disposes_failed_probe_engine_exactly_once(
     assert mysql_support._MYSQL_ENGINE_CACHE == {}
 
 
-def test_get_mysql_engine_reuses_pre_cached_fallback_pool(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_get_mysql_engine_reuses_pre_cached_fallback_pool(monkeypatch: pytest.MonkeyPatch) -> None:
     create_calls: list[str] = []
     dispose_calls: list[str] = []
 
@@ -176,12 +164,7 @@ def test_get_mysql_engine_reuses_pre_cached_fallback_pool(
     cached_fallback = object()
     mysql_support._MYSQL_ENGINE_CACHE["mysql://fallback/stock_data"] = cached_fallback
     monkeypatch.setattr(mysql_support, "_load_mysql_cfg_from_files", lambda: fallback_cfg)
-    primary_cfg = _FakeMysqlCfg(
-        "mysql://primary",
-        user="primary",
-        password="primary",
-        allow_local_auth_fallback=True,
-    )
+    primary_cfg = _FakeMysqlCfg("mysql://primary", user="primary", password="primary", allow_local_auth_fallback=True)
 
     engine = mysql_support._get_mysql_engine("stock_data", cfg=SimpleNamespace(mysql=primary_cfg))
 
@@ -191,9 +174,7 @@ def test_get_mysql_engine_reuses_pre_cached_fallback_pool(
     assert mysql_support._MYSQL_ENGINE_CACHE["mysql://primary/stock_data"] is cached_fallback
 
 
-def test_different_primary_urls_share_one_fallback_pool(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_different_primary_urls_share_one_fallback_pool(monkeypatch: pytest.MonkeyPatch) -> None:
     create_calls: list[str] = []
 
     class _Connection:
@@ -231,18 +212,8 @@ def test_different_primary_urls_share_one_fallback_pool(
 
     engines = []
     for prefix in ("mysql://primary-a", "mysql://primary-b"):
-        primary_cfg = _FakeMysqlCfg(
-            prefix,
-            user=prefix,
-            password="bad",
-            allow_local_auth_fallback=True,
-        )
-        engines.append(
-            mysql_support._get_mysql_engine(
-                "stock_data",
-                cfg=SimpleNamespace(mysql=primary_cfg),
-            )
-        )
+        primary_cfg = _FakeMysqlCfg(prefix, user=prefix, password="bad", allow_local_auth_fallback=True)
+        engines.append(mysql_support._get_mysql_engine("stock_data", cfg=SimpleNamespace(mysql=primary_cfg)))
 
     assert engines[0] is engines[1]
     assert create_calls == [

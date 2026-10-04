@@ -1,10 +1,11 @@
 """Read helpers for backtest JSONL run events."""
+
 from __future__ import annotations
 
-from datetime import datetime
 import os
-from pathlib import Path
 import re
+from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from core.run_events import read_run_event_tail
@@ -19,10 +20,7 @@ def get_run_event_roots() -> list[Path]:
     if raw:
         parts = [part.strip() for part in raw.split(os.pathsep) if part.strip()]
         return [Path(part).expanduser().resolve() for part in parts]
-    return [
-        (_PROJECT_ROOT / "output" / "run_meta").resolve(),
-        (_PROJECT_ROOT / "web" / "strategy_library").resolve(),
-    ]
+    return [(_PROJECT_ROOT / "output" / "run_meta").resolve(), (_PROJECT_ROOT / "web" / "strategy_library").resolve()]
 
 
 def _is_safe_run_id(run_id: object) -> bool:
@@ -101,12 +99,7 @@ def list_run_event_files(*, limit: int = 50, roots: list[Path] | None = None) ->
     return items
 
 
-def read_run_events_for_web(
-    run_id: str,
-    *,
-    lines: int = 200,
-    roots: list[Path] | None = None,
-) -> dict[str, Any]:
+def read_run_events_for_web(run_id: str, *, lines: int = 200, roots: list[Path] | None = None) -> dict[str, Any]:
     line_count = _safe_lines(lines)
     path = resolve_run_event_file(run_id, roots=roots)
     payload = read_run_event_tail(path, lines=line_count)
@@ -114,9 +107,4 @@ def read_run_events_for_web(
     return payload
 
 
-__all__ = [
-    "get_run_event_roots",
-    "list_run_event_files",
-    "read_run_events_for_web",
-    "resolve_run_event_file",
-]
+__all__ = ["get_run_event_roots", "list_run_event_files", "read_run_events_for_web", "resolve_run_event_file"]

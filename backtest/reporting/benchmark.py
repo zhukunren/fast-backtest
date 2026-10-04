@@ -1,4 +1,5 @@
 """Benchmark curve enrichment helpers for net-value payloads."""
+
 from __future__ import annotations
 
 import math
@@ -8,10 +9,7 @@ import pandas as pd
 
 _BENCHMARK_NAME = "创业板指"
 _BENCHMARK_DISPLAY_CODE = "399006.SZ"
-_BENCHMARK_SOURCE_CODES: tuple[str, ...] = (
-    _BENCHMARK_DISPLAY_CODE,
-    "399006.SH",
-)
+_BENCHMARK_SOURCE_CODES: tuple[str, ...] = (_BENCHMARK_DISPLAY_CODE, "399006.SH")
 
 
 def _benchmark_settings(*, cfg) -> tuple[str, str, tuple[str, ...]]:
@@ -22,9 +20,7 @@ def _benchmark_settings(*, cfg) -> tuple[str, str, tuple[str, ...]]:
     name = str(getattr(backtest_cfg, "benchmark_name", _BENCHMARK_NAME) or "").strip() or _BENCHMARK_NAME
     raw_source_codes = getattr(backtest_cfg, "benchmark_source_codes", _BENCHMARK_SOURCE_CODES)
     if isinstance(raw_source_codes, str):
-        source_codes = tuple(
-            item for item in (part.strip() for part in raw_source_codes.split(",")) if item
-        )
+        source_codes = tuple(item for item in (part.strip() for part in raw_source_codes.split(",")) if item)
     else:
         source_codes = tuple(str(item).strip() for item in (raw_source_codes or ()) if str(item).strip())
     if not source_codes:
@@ -35,23 +31,13 @@ def _benchmark_settings(*, cfg) -> tuple[str, str, tuple[str, ...]]:
 
 
 def _read_benchmark_daily(
-    symbol_code: str,
-    trade_dates: list[str],
-    *,
-    start_date: str,
-    end_date: str,
-    cfg,
+    symbol_code: str, trade_dates: list[str], *, start_date: str, end_date: str, cfg
 ) -> pd.DataFrame:
     request_df = pd.DataFrame({"trade_date": pd.to_datetime(trade_dates, errors="coerce")})
     from data.timing_readers import read_index_for_timing
 
     return read_index_for_timing(
-        symbol_code,
-        request_df,
-        start_date=start_date,
-        end_date=end_date,
-        columns=["trade_date", "close"],
-        cfg=cfg,
+        symbol_code, request_df, start_date=start_date, end_date=end_date, columns=["trade_date", "close"], cfg=cfg
     )
 
 
@@ -66,10 +52,7 @@ def _round_curve_values(values: Any) -> list[float]:
 
 
 def build_benchmark_curves_from_net_value_payload(
-    payload: dict[str, Any],
-    *,
-    cfg,
-    config_loader=None,
+    payload: dict[str, Any], *, cfg, config_loader=None
 ) -> dict[str, Any]:
     benchmark_name, benchmark_display_code, benchmark_source_codes = _benchmark_settings(cfg=cfg)
     dates = payload.get("dates")
@@ -98,11 +81,7 @@ def build_benchmark_curves_from_net_value_payload(
     for source_code in benchmark_source_codes:
         try:
             candidate = _read_benchmark_daily(
-                source_code,
-                request_dates,
-                start_date=start_date,
-                end_date=end_date,
-                cfg=cfg,
+                source_code, request_dates, start_date=start_date, end_date=end_date, cfg=cfg
             )
         except Exception:
             continue
@@ -118,10 +97,7 @@ def build_benchmark_curves_from_net_value_payload(
         return {}
 
     try:
-        benchmark_df["trade_date"] = pd.to_datetime(
-            benchmark_df["trade_date"],
-            errors="coerce",
-        ).dt.normalize()
+        benchmark_df["trade_date"] = pd.to_datetime(benchmark_df["trade_date"], errors="coerce").dt.normalize()
         benchmark_df["close"] = pd.to_numeric(benchmark_df["close"], errors="coerce")
     except Exception:
         return {}

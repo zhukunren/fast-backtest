@@ -36,7 +36,6 @@ from data.pit_contract import (
     validate_pit_frame,
 )
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -73,8 +72,7 @@ def _write_snapshot(
         dataset_root = root
     dataset = dataset_root / "universe.csv"
     dataset.write_text(
-        "stock_code,effective_from,effective_to,available_at,active\n"
-        "AAA.SZ,2024-01-01,,2024-01-01,1\n",
+        "stock_code,effective_from,effective_to,available_at,active\nAAA.SZ,2024-01-01,,2024-01-01,1\n",
         encoding="utf-8",
     )
     file_hash = hashlib.sha256(dataset.read_bytes()).hexdigest()
@@ -110,12 +108,7 @@ def test_pit_identity_canonicalizes_aliases_and_volatile_values() -> None:
         "path": "ignored",
         "provenance": {"created_at": "ignored"},
         "datasets": {
-            "Universe": {
-                "sha256": "a" * 64,
-                "format": "CSV",
-                "path": Path("universe.csv"),
-                "tags": {"b", "a"},
-            }
+            "Universe": {"sha256": "a" * 64, "format": "CSV", "path": Path("universe.csv"), "tags": {"b", "a"}}
         },
     }
 
@@ -199,10 +192,7 @@ def test_pit_snapshot_root_pointer_and_version_resolution(tmp_path: Path) -> Non
 
 @pytest.mark.parametrize(
     ("root_factory", "message"),
-    [
-        (lambda path: path / "missing", "does not exist"),
-        (lambda path: path / "empty", "manifest is missing"),
-    ],
+    [(lambda path: path / "missing", "does not exist"), (lambda path: path / "empty", "manifest is missing")],
 )
 def test_pit_snapshot_root_requires_manifest(tmp_path: Path, root_factory, message: str) -> None:
     root = root_factory(tmp_path)
@@ -266,20 +256,12 @@ def test_pit_identity_from_config_supports_mapping_nested_and_environment(tmp_pa
     root = manifest_path.parents[2]
 
     configured = pit_snapshot_identity_from_config(
-        {
-            "pit_snapshot_root": str(root),
-            "pit_snapshot_id": "snapshot-001",
-            "pit_snapshot_version": "v1",
-        }
+        {"pit_snapshot_root": str(root), "pit_snapshot_id": "snapshot-001", "pit_snapshot_version": "v1"}
     )
     assert configured and configured["version"] == "v1"
 
     nested = SimpleNamespace(
-        pit=SimpleNamespace(
-            pit_snapshot_root="pit",
-            pit_snapshot_id="snapshot-001",
-            pit_snapshot_version="v1",
-        ),
+        pit=SimpleNamespace(pit_snapshot_root="pit", pit_snapshot_id="snapshot-001", pit_snapshot_version="v1"),
         paths=SimpleNamespace(repo_root=tmp_path),
     )
     assert pit_snapshot_identity_from_config(nested)["snapshot_id"] == "snapshot-001"
@@ -296,20 +278,14 @@ def test_pit_identity_from_config_supports_mapping_nested_and_environment(tmp_pa
         pit_snapshot_identity_from_config({"pit_snapshot_version": "v2"})
 
     _write_snapshot(tmp_path / "fallback")
-    fallback = SimpleNamespace(
-        pit_snapshot_root="pit",
-        repo_root=tmp_path,
-    )
+    fallback = SimpleNamespace(pit_snapshot_root="pit", repo_root=tmp_path)
     fallback.pit_snapshot_root = "fallback"
     assert pit_snapshot_identity_from_config(fallback)["snapshot_id"] == "snapshot-001"
 
 
 def test_stable_identity_and_private_safe_helpers_cover_non_json_values() -> None:
     stable = stable_pit_snapshot_identity(
-        {
-            "schema": 1,
-            "datasets": {"x": {"path": Path("x.csv"), "values": {"b", "a"}}},
-        }
+        {"schema": 1, "datasets": {"x": {"path": Path("x.csv"), "values": {"b", "a"}}}}
     )
     assert stable["datasets"]["x"]["path"] == "x.csv"
     assert pit_identity._stable_hash({"a": 1}) == pit_identity._stable_hash({"a": 1})
@@ -350,24 +326,19 @@ def test_pit_primitives_cover_spec_date_key_and_json_edges() -> None:
 def test_validate_pit_frame_handles_optional_empty_and_unsorted_cases() -> None:
     optional = PITDatasetSpec(name="optional", required=False)
     empty = validate_pit_frame(
-        pd.DataFrame(columns=["stock_code", "effective_from", "effective_to", "available_at"]),
-        optional,
+        pd.DataFrame(columns=["stock_code", "effective_from", "effective_to", "available_at"]), optional
     )
     assert empty.empty
     with pytest.raises(PITContractError, match="required PIT dataset is empty"):
         validate_pit_frame(
-            pd.DataFrame(columns=["stock_code", "active", "effective_from", "effective_to", "available_at"]),
-            _spec(),
+            pd.DataFrame(columns=["stock_code", "active", "effective_from", "effective_to", "available_at"]), _spec()
         )
     with pytest.raises(PITContractError, match="pandas.DataFrame"):
         validate_pit_frame([], _spec())  # type: ignore[arg-type]
     with pytest.raises(PITContractError, match="missing PIT columns"):
         validate_pit_frame(pd.DataFrame({"stock_code": ["A"]}), _spec())
     with pytest.raises(PITContractError, match="available_at must"):
-        validate_pit_frame(
-            _frame().assign(trade_date="2024-01-01"),
-            _spec(),
-        )
+        validate_pit_frame(_frame().assign(trade_date="2024-01-01"), _spec())
 
 
 def test_pit_data_quality_reports_empty_missing_future_and_unsorted_frames() -> None:
@@ -403,27 +374,16 @@ def test_pit_data_quality_reports_invalid_dates_duplicate_keys_and_missing_refer
     duplicate = pd.concat([_frame().iloc[[0]], _frame().iloc[[0]]], ignore_index=True)
     duplicate_report = check_pit_dataset_frame(duplicate, source="duplicate")
     assert "duplicate_pit_key" in {issue.code for issue in duplicate_report.issues}
-    missing_reference = check_pit_dataset_frame(
-        _frame().iloc[[0]], source="reference", trade_date_col="trade_date"
-    )
+    missing_reference = check_pit_dataset_frame(_frame().iloc[[0]], source="reference", trade_date_col="trade_date")
     assert "missing_trade_date_reference" in {issue.code for issue in missing_reference.issues}
 
-    null_key = check_pit_dataset_frame(
-        _frame().iloc[[0]].assign(stock_code=""), source="null-key"
-    )
+    null_key = check_pit_dataset_frame(_frame().iloc[[0]].assign(stock_code=""), source="null-key")
     assert "null_pit_key" in {issue.code for issue in null_key.issues}
     named = _frame().iloc[[0]].assign(name="Alpha").drop(columns="stock_code")
-    named_report = check_pit_dataset_frame(
-        named,
-        source="named",
-        key_columns=("name",),
-        trade_date_col="trade_date",
-    )
+    named_report = check_pit_dataset_frame(named, source="named", key_columns=("name",), trade_date_col="trade_date")
     assert named_report.dataset_type == "pit_dataset"
     valid_reference = check_pit_dataset_frame(
-        _frame().iloc[[0]].assign(trade_date="2024-01-02"),
-        source="valid-reference",
-        trade_date_col="trade_date",
+        _frame().iloc[[0]].assign(trade_date="2024-01-02"), source="valid-reference", trade_date_col="trade_date"
     )
     assert not valid_reference.issues
 
@@ -507,9 +467,7 @@ def test_pit_snapshot_load_and_provider_wrappers_cover_success_paths(tmp_path: P
     assert loaded.verified is True
     cfg = SimpleNamespace(
         panel=SimpleNamespace(
-            pit_snapshot_root=str(manifest_path),
-            pit_snapshot_id="snapshot-001",
-            pit_snapshot_version="v1",
+            pit_snapshot_root=str(manifest_path), pit_snapshot_id="snapshot-001", pit_snapshot_version="v1"
         )
     )
     configured = configured_pit_snapshot(cfg)
@@ -535,8 +493,7 @@ def test_pit_snapshot_load_dataset_rejects_missing_entry_paths_rows_columns_and_
     root.mkdir()
     dataset = root / "data.csv"
     dataset.write_text(
-        "stock_code,effective_from,effective_to,available_at,active\n"
-        "AAA.SZ,2024-01-01,,2024-01-01,1\n",
+        "stock_code,effective_from,effective_to,available_at,active\nAAA.SZ,2024-01-01,,2024-01-01,1\n",
         encoding="utf-8",
     )
     entry = {
@@ -549,7 +506,9 @@ def test_pit_snapshot_load_dataset_rejects_missing_entry_paths_rows_columns_and_
     assert snapshot.dataset_entry("universe")["format"] == "csv"
 
     with pytest.raises(PITContractError, match="PIT snapshot has no resolved path"):
-        PitSnapshot(root, identity={}, manifest={"datasets": {"universe": entry}}, dataset_paths={}, verified=False).load_dataset("universe")
+        PitSnapshot(
+            root, identity={}, manifest={"datasets": {"universe": entry}}, dataset_paths={}, verified=False
+        ).load_dataset("universe")
     with pytest.raises(PITContractError, match="row count mismatch"):
         _manual_snapshot(root, {"universe": {**entry, "rows": 2}}).load_dataset("universe")
     with pytest.raises(PITContractError, match="columns missing"):
@@ -557,7 +516,9 @@ def test_pit_snapshot_load_dataset_rejects_missing_entry_paths_rows_columns_and_
     unsupported_path = root / "data.bin"
     unsupported_path.write_text(dataset.read_text(encoding="utf-8"), encoding="utf-8")
     with pytest.raises(PITContractError, match="unsupported"):
-        _manual_snapshot(root, {"universe": {**entry, "path": unsupported_path.name, "format": "json"}}).load_dataset("universe")
+        _manual_snapshot(root, {"universe": {**entry, "path": unsupported_path.name, "format": "json"}}).load_dataset(
+            "universe"
+        )
     missing_manifest, _ = _write_snapshot(tmp_path / "missing-manifest-file")
     missing_manifest.with_name("universe.csv").unlink()
     with pytest.raises(PitIdentityError, match="file is missing"):
@@ -569,33 +530,32 @@ def test_pit_snapshot_reference_inputs_validate_dates_duplicates_and_selection(t
     root.mkdir()
     universe = root / "universe.csv"
     universe.write_text(
-        "stock_code,effective_from,effective_to,available_at,active\n"
-        "AAA.SZ,2024-01-01,,2024-01-01,1\n",
+        "stock_code,effective_from,effective_to,available_at,active\nAAA.SZ,2024-01-01,,2024-01-01,1\n",
         encoding="utf-8",
     )
     reference = root / "benchmark.csv"
     reference.write_text(
-        "trade_date,available_at,value\n2024-01-02,2024-01-01,1.0\n2024-01-01,2024-01-01,0.9\n",
-        encoding="utf-8",
+        "trade_date,available_at,value\n2024-01-02,2024-01-01,1.0\n2024-01-01,2024-01-01,0.9\n", encoding="utf-8"
     )
     entries = {
         "universe": {"format": "csv", "path": universe.name},
         "benchmark": {"format": "csv", "path": reference.name},
     }
     snapshot = _manual_snapshot(root, entries)
-    loaded = snapshot.load_reference_dataset("benchmark", fields=("value", "",))
+    loaded = snapshot.load_reference_dataset("benchmark", fields=("value", ""))
     assert loaded["trade_date"].tolist() == list(pd.to_datetime(["2024-01-01", "2024-01-02"]))
 
     auxiliary = SimpleNamespace(dataset="universe", to_dict=lambda: _spec().to_dict())
     series = SimpleNamespace(symbol="benchmark", name="benchmark", fields=("value",))
-    inputs = snapshot.strategy_data_inputs(
-        SimpleNamespace(auxiliary_data=(auxiliary,), reference_series=(series,))
-    )
+    inputs = snapshot.strategy_data_inputs(SimpleNamespace(auxiliary_data=(auxiliary,), reference_series=(series,)))
     assert list(inputs["auxiliary"]) == ["universe"]
     assert list(inputs["references"]) == ["BENCHMARK"]
     with pytest.raises(PITContractError, match="not supplied"):
         snapshot.strategy_data_inputs(
-            SimpleNamespace(auxiliary_data=(), reference_series=(SimpleNamespace(symbol="missing", name="missing", fields=("value",)),))
+            SimpleNamespace(
+                auxiliary_data=(),
+                reference_series=(SimpleNamespace(symbol="missing", name="missing", fields=("value",)),),
+            )
         )
 
     bad_missing = _manual_snapshot(root, {"benchmark": {"format": "csv", "path": reference.name}})
@@ -607,6 +567,8 @@ def test_pit_snapshot_reference_inputs_validate_dates_duplicates_and_selection(t
     reference.write_text("trade_date,available_at,value\n2024-01-01,2024-01-02,1.0\n", encoding="utf-8")
     with pytest.raises(PITContractError, match="available_at"):
         bad_missing.load_reference_dataset("benchmark", fields=("value",))
-    reference.write_text("trade_date,available_at,value\n2024-01-01,2024-01-01,1.0\n2024-01-01,2024-01-01,1.0\n", encoding="utf-8")
+    reference.write_text(
+        "trade_date,available_at,value\n2024-01-01,2024-01-01,1.0\n2024-01-01,2024-01-01,1.0\n", encoding="utf-8"
+    )
     with pytest.raises(PITContractError, match="duplicate"):
         bad_missing.load_reference_dataset("benchmark", fields=("value",))

@@ -71,7 +71,18 @@ function formatTime(timestamp?: number): string {
             <div class="task-progress-fill" :style="{ width: `${currentBacktestTask.percent}%` }"></div>
           </div>
 
-          <p class="task-card-msg"><UserFacingMessage :message="currentBacktestTask.message || '运行中...'" :fallback="currentBacktestTask.status === 'running' ? '回测正在运行，可稍后查看结果。' : currentBacktestTask.status === 'completed' ? '任务已完成。' : '任务未能完成，请重试；若仍失败，请联系维护人员。'" /></p>
+          <p class="task-card-msg">
+            <UserFacingMessage
+              :message="currentBacktestTask.message || '运行中...'"
+              :fallback="
+                currentBacktestTask.status === 'running'
+                  ? '回测正在运行，可稍后查看结果。'
+                  : currentBacktestTask.status === 'completed'
+                    ? '任务已完成。'
+                    : '任务未能完成，请重试；若仍失败，请联系维护人员。'
+              "
+            />
+          </p>
 
           <div v-if="currentBacktestTask.status !== 'running'" class="task-card-actions">
             <button class="task-clear-btn" type="button" @click="clearFinishedTask">清除已完成</button>
@@ -87,7 +98,12 @@ function formatTime(timestamp?: number): string {
         <div v-if="taskHistoryList.length" class="task-history-section">
           <h4 class="task-history-title">最近任务记录</h4>
           <ul class="task-history-list">
-            <li v-for="task in taskHistoryList" :key="task.id" class="task-history-item" :class="`status-${task.status}`">
+            <li
+              v-for="task in taskHistoryList"
+              :key="task.id"
+              class="task-history-item"
+              :class="`status-${task.status}`"
+            >
               <div class="history-item-top">
                 <span class="history-title">{{ task.title }}</span>
                 <span class="history-badge" :class="task.status">
@@ -95,7 +111,17 @@ function formatTime(timestamp?: number): string {
                 </span>
               </div>
               <div class="history-item-bottom">
-                <span class="history-msg"><UserFacingMessage :message="task.message || ''" :fallback="task.status === 'running' ? '回测正在运行，可稍后查看结果。' : task.status === 'completed' ? '任务已完成。' : '任务未能完成，请重试；若仍失败，请联系维护人员。'" /></span>
+                <span class="history-msg"
+                  ><UserFacingMessage
+                    :message="task.message || ''"
+                    :fallback="
+                      task.status === 'running'
+                        ? '回测正在运行，可稍后查看结果。'
+                        : task.status === 'completed'
+                          ? '任务已完成。'
+                          : '任务未能完成，请重试；若仍失败，请联系维护人员。'
+                    "
+                /></span>
                 <span class="history-time">{{ formatTime(task.startedAt) }}</span>
               </div>
             </li>
@@ -144,8 +170,12 @@ function formatTime(timestamp?: number): string {
 }
 
 @keyframes task-spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .task-status-dot {
@@ -157,8 +187,15 @@ function formatTime(timestamp?: number): string {
 }
 
 @keyframes task-pulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.4; transform: scale(1.3); }
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.4;
+    transform: scale(1.3);
+  }
 }
 
 .task-drawer-backdrop {

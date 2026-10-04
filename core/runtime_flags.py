@@ -14,10 +14,7 @@ class RuntimeFlags:
     tag_log_path: str | None = None
 
 
-_RUNTIME_FLAGS: ContextVar[RuntimeFlags] = ContextVar(
-    "runtime_flags",
-    default=RuntimeFlags(),
-)
+_RUNTIME_FLAGS: ContextVar[RuntimeFlags] = ContextVar("runtime_flags", default=RuntimeFlags())
 
 
 def get_runtime_flags() -> RuntimeFlags:
@@ -41,10 +38,7 @@ def get_tag_log_path() -> str:
 
 @contextmanager
 def runtime_flags_scope(
-    *,
-    quiet: bool | None = None,
-    tag_log_path: str | Path | None = None,
-    sync_env: bool = False,
+    *, quiet: bool | None = None, tag_log_path: str | Path | None = None, sync_env: bool = False
 ) -> Iterator[RuntimeFlags]:
     """Bind run flags to the current context without mutating process env by default."""
     current = get_runtime_flags()
@@ -82,11 +76,7 @@ def runtime_flags_snapshot_scope(flags: RuntimeFlags | None) -> Iterator[Runtime
     if flags is None:
         yield None
         return
-    with runtime_flags_scope(
-        quiet=flags.quiet,
-        tag_log_path=flags.tag_log_path,
-        sync_env=False,
-    ) as active_flags:
+    with runtime_flags_scope(quiet=flags.quiet, tag_log_path=flags.tag_log_path, sync_env=False) as active_flags:
         yield active_flags
 
 

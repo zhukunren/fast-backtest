@@ -3,7 +3,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-
 _LIBRARY_OVERRIDE_KEYS: frozenset[str] = frozenset(
     {
         "strategy.module",
@@ -58,6 +57,7 @@ _LIBRARY_OVERRIDE_KEYS: frozenset[str] = frozenset(
     }
 )
 
+
 def build_output_path_overrides(output_root: Path) -> dict[str, Any]:
     root = Path(output_root)
     return {
@@ -70,11 +70,7 @@ def build_output_path_overrides(output_root: Path) -> dict[str, Any]:
     }
 
 
-def build_batch_run_overrides(
-    module: str,
-    *,
-    output_root: Path,
-) -> dict[str, Any]:
+def build_batch_run_overrides(module: str, *, output_root: Path) -> dict[str, Any]:
     overrides: dict[str, Any] = {
         "strategy.module": module,
         "run.quiet": True,
@@ -87,10 +83,7 @@ def build_batch_run_overrides(
 
 
 def build_library_run_overrides(
-    strat_cfg: dict[str, str],
-    *,
-    output_root: Path,
-    date_overrides: dict[str, Any] | None = None,
+    strat_cfg: dict[str, str], *, output_root: Path, date_overrides: dict[str, Any] | None = None
 ) -> dict[str, Any]:
     overrides: dict[str, Any] = {}
     for key, value in sorted(strat_cfg.items(), key=lambda item: item[0].casefold()):
@@ -114,8 +107,4 @@ def build_library_run_overrides(
     return overrides
 
 
-__all__ = [
-    "build_batch_run_overrides",
-    "build_library_run_overrides",
-    "build_output_path_overrides",
-]
+__all__ = ["build_batch_run_overrides", "build_library_run_overrides", "build_output_path_overrides"]

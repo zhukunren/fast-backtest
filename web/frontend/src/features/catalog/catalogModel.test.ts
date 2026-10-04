@@ -37,7 +37,7 @@ describe('catalogModel', () => {
       { name: 'middle', cum_return: 0.35, sharpe: 1.1, max_drawdown: -0.2 },
     ]
 
-    expect(sortCatalogItems(items, 'risk_adjusted').map(item => item.name)).toEqual([
+    expect(sortCatalogItems(items, 'risk_adjusted').map((item) => item.name)).toEqual([
       'stable',
       'middle',
       'high-return',
@@ -59,28 +59,35 @@ describe('catalogModel', () => {
   })
 
   it('ignores a legacy summary that reports config incompatibility when windows match', () => {
-    const result = analyzeEvaluationComparability([
-      evaluatedItem('alpha', 'alpha-run', 'protocol-2024'),
-      evaluatedItem('beta', 'beta-run', 'protocol-2025', '20240101', '20241231', 'config-b'),
-    ], {
-      comparable: false,
-      status_label: '评估条件不一致',
-    })
+    const result = analyzeEvaluationComparability(
+      [
+        evaluatedItem('alpha', 'alpha-run', 'protocol-2024'),
+        evaluatedItem('beta', 'beta-run', 'protocol-2025', '20240101', '20241231', 'config-b'),
+      ],
+      {
+        comparable: false,
+        status_label: '评估条件不一致',
+      },
+    )
 
     expect(result.status).toBe('comparable')
     expect(result.label).toBe('回测区间一致')
   })
 
   it('hides facets with fewer than two meaningful values', () => {
-    expect(hasMeaningfulFilter([
-      { label: '全部', value: 'all' },
-      { label: '策略库', value: 'library' },
-    ])).toBe(false)
-    expect(hasMeaningfulFilter([
-      { label: '全部', value: 'all' },
-      { label: '动量', value: 'momentum' },
-      { label: '反转', value: 'reversal' },
-    ])).toBe(true)
+    expect(
+      hasMeaningfulFilter([
+        { label: '全部', value: 'all' },
+        { label: '策略库', value: 'library' },
+      ]),
+    ).toBe(false)
+    expect(
+      hasMeaningfulFilter([
+        { label: '全部', value: 'all' },
+        { label: '动量', value: 'momentum' },
+        { label: '反转', value: 'reversal' },
+      ]),
+    ).toBe(true)
   })
 
   it('normalizes invalid cache generations as stale and matches stale facets', () => {

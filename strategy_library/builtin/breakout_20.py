@@ -3,9 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch
-from strategies.api import build_shared_panel_feature_graph
-
+from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, build_shared_panel_feature_graph
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -31,18 +29,12 @@ class Strategy(BaseStrategy):
         groups = panel.stock_id_by_row
         close = pd.to_numeric(panel.series("close"), errors="raise")
         volume = pd.to_numeric(panel.series("volume"), errors="raise")
-        prior_high_20 = _group_rolling(close, groups, 20, "max").groupby(
-            groups, sort=False
-        ).shift(1)
-        prior_low_10 = _group_rolling(close, groups, 10, "min").groupby(
-            groups, sort=False
-        ).shift(1)
+        prior_high_20 = _group_rolling(close, groups, 20, "max").groupby(groups, sort=False).shift(1)
+        prior_low_10 = _group_rolling(close, groups, 10, "min").groupby(groups, sort=False).shift(1)
         ma20 = _group_rolling(close, groups, 20, "mean")
         avg_volume_20 = _group_rolling(volume, groups, 20, "mean")
         momentum_5 = close.groupby(groups, sort=False).pct_change(5)
-        breakout_strength = (close / prior_high_20 - 1.0).replace(
-            [np.inf, -np.inf], np.nan
-        )
+        breakout_strength = (close / prior_high_20 - 1.0).replace([np.inf, -np.inf], np.nan)
         liquidity = (volume / avg_volume_20).replace([np.inf, -np.inf], np.nan)
         return FeatureBatch(
             columns={
@@ -63,9 +55,7 @@ class Strategy(BaseStrategy):
         prior_low_10 = panel.series("prior_low_10")
         ma20 = panel.series("ma20")
         avg_volume_20 = panel.series("avg_volume_20")
-        buy = (close > prior_high_20) & (close >= ma20) & (
-            volume >= avg_volume_20.fillna(0.0)
-        )
+        buy = (close > prior_high_20) & (close >= ma20) & (volume >= avg_volume_20.fillna(0.0))
         sell = (close < prior_low_10) | (close < ma20)
         score = (
             panel.series("breakout_strength").fillna(-1.0) * 0.6

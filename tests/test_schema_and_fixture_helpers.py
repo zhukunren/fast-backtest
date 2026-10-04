@@ -6,7 +6,6 @@ from core.dataframe_schema import assert_price_frame_contract, assert_signal_fra
 from core.exceptions import DataValidationError
 from tests_support.local_data import build_standard_price_frame
 
-
 pytestmark = pytest.mark.unit
 
 

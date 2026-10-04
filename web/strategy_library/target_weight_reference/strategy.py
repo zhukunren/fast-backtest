@@ -1,15 +1,10 @@
 """Standalone Web reference for the dynamic target-weight curve engine."""
+
 from __future__ import annotations
 
 import numpy as np
 
-from strategies.api import (
-    BaseStrategy,
-    FeatureBatch,
-    PanelView,
-    build_shared_panel_feature_graph,
-)
-
+from strategies.api import BaseStrategy, FeatureBatch, PanelView, build_shared_panel_feature_graph
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",

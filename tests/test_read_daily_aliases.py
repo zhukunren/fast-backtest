@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import FrozenInstanceError
 import sys
+from dataclasses import FrozenInstanceError
 from pathlib import Path
 from unittest.mock import patch
 
@@ -36,15 +36,11 @@ def test_read_daily_mysql_inserts_trade_date_and_renames_ts_code_alias() -> None
 
     def _fake_read_sql(query, con=None, params=None):
         queries.append(str(query))
-        return pd.DataFrame(
-            {
-                "trade_date": ["2024-01-02"],
-                "close": [10.5],
-            }
-        )
+        return pd.DataFrame({"trade_date": ["2024-01-02"], "close": [10.5]})
 
-    with patch("data.market_data._get_mysql_engine", return_value=object()), patch(
-        "data.market_data.pd.read_sql", side_effect=_fake_read_sql
+    with (
+        patch("data.market_data._get_mysql_engine", return_value=object()),
+        patch("data.market_data.pd.read_sql", side_effect=_fake_read_sql),
     ):
         df = read_daily_from_mysql("AAA.SZ", columns=["close"], cfg=cfg)
 
@@ -59,22 +55,13 @@ def test_read_daily_mysql_dedupes_stock_code_aliases_in_requested_columns() -> N
 
     def _fake_read_sql(query, con=None, params=None):
         queries.append(str(query))
-        return pd.DataFrame(
-            {
-                "trade_date": ["2024-01-02"],
-                "ts_code": ["AAA.SZ"],
-                "close": [10.5],
-            }
-        )
+        return pd.DataFrame({"trade_date": ["2024-01-02"], "ts_code": ["AAA.SZ"], "close": [10.5]})
 
-    with patch("data.market_data._get_mysql_engine", return_value=object()), patch(
-        "data.market_data.pd.read_sql", side_effect=_fake_read_sql
+    with (
+        patch("data.market_data._get_mysql_engine", return_value=object()),
+        patch("data.market_data.pd.read_sql", side_effect=_fake_read_sql),
     ):
-        df = read_daily_from_mysql(
-            "AAA.SZ",
-            columns=["close", "stock_code", "Stock_Code", "close", "", None],
-            cfg=cfg,
-        )
+        df = read_daily_from_mysql("AAA.SZ", columns=["close", "stock_code", "Stock_Code", "close", "", None], cfg=cfg)
 
     assert queries == ["SELECT `trade_date`, `close`, `ts_code` FROM `AAA_SZ`"]
     assert df.columns.tolist() == ["trade_date", "stock_code", "close"]
@@ -90,8 +77,9 @@ def test_read_daily_mysql_preserves_exception_text_when_sqlalchemy_error_has_no_
     def _fake_read_sql(query, con=None, params=None):
         raise _PlainSQLAlchemyError("plain db failure")
 
-    with patch("data.market_data._get_mysql_engine", return_value=object()), patch(
-        "data.market_data.pd.read_sql", side_effect=_fake_read_sql
+    with (
+        patch("data.market_data._get_mysql_engine", return_value=object()),
+        patch("data.market_data.pd.read_sql", side_effect=_fake_read_sql),
     ):
         with pytest.raises(DataSourceError) as exc_info:
             read_daily_from_mysql("AAA.SZ", columns=["close"], cfg=cfg)
@@ -114,20 +102,14 @@ def test_require_mysql_engine_returns_engine_and_preserves_context_on_missing_en
     context = _mysql_context()
 
     with patch("data.market_data._get_mysql_engine", return_value=object()) as engine_mock:
-        engine = market_data._require_mysql_engine(
-            context,
-            cfg=cfg,
-        )
+        engine = market_data._require_mysql_engine(context, cfg=cfg)
 
     assert engine is not None
     engine_mock.assert_called_once_with("stock_data", cfg=cfg)
 
     with patch("data.market_data._get_mysql_engine", return_value=None):
         with pytest.raises(DataSourceError, match=r"MySQL engine 为空: db='stock_data' symbol_code='AAA\.SZ'"):
-            market_data._require_mysql_engine(
-                context,
-                cfg=cfg,
-            )
+            market_data._require_mysql_engine(context, cfg=cfg)
 
 
 def test_build_mysql_read_runtime_reuses_engine_guard_and_trade_window_parser() -> None:
@@ -136,68 +118,45 @@ def test_build_mysql_read_runtime_reuses_engine_guard_and_trade_window_parser() 
     where = ["`trade_date` >= :start_date"]
     params = {"start_date": "20240102"}
 
-    with patch("data.market_data._require_mysql_engine", return_value=object()) as engine_mock, patch(
-        "data.market_data._build_trade_date_query_window",
-        return_value=(where, params),
-    ) as window_mock:
-        engine, resolved_where, resolved_params = market_data._build_mysql_read_runtime(
-            context,
-            cfg=cfg,
-        )
+    with (
+        patch("data.market_data._require_mysql_engine", return_value=object()) as engine_mock,
+        patch("data.market_data._build_trade_date_query_window", return_value=(where, params)) as window_mock,
+    ):
+        engine, resolved_where, resolved_params = market_data._build_mysql_read_runtime(context, cfg=cfg)
 
     assert engine is not None
     assert resolved_where == where
     assert resolved_params == params
-    engine_mock.assert_called_once_with(
-        context,
-        cfg=cfg,
-    )
+    engine_mock.assert_called_once_with(context, cfg=cfg)
     window_mock.assert_called_once_with("20240102", "20240131")
 
 
 def test_build_daily_mysql_query_context_normalizes_columns_and_preserves_query_shape() -> None:
     table_name, wanted_cols, query = market_data_frames._build_daily_mysql_query_context(
-        "AAA.SZ",
-        columns=["close", "stock_code", "close"],
-        where=["`trade_date` >= :start_date"],
+        "AAA.SZ", columns=["close", "stock_code", "close"], where=["`trade_date` >= :start_date"]
     )
 
     assert table_name == "AAA_SZ"
     assert wanted_cols == ["trade_date", "close", "ts_code"]
-    assert query == (
-        "SELECT `trade_date`, `close`, `ts_code` FROM `AAA_SZ` "
-        "WHERE `trade_date` >= :start_date"
-    )
+    assert query == ("SELECT `trade_date`, `close`, `ts_code` FROM `AAA_SZ` WHERE `trade_date` >= :start_date")
 
 
 def test_ensure_nonempty_mysql_result_returns_frame_or_raises_with_context() -> None:
     nonempty = pd.DataFrame({"trade_date": ["20240102"]})
     context = _mysql_context()
 
-    assert market_data_mysql._ensure_nonempty_mysql_result(
-        nonempty,
-        context,
-        table_name="AAA_SZ",
-    ) is nonempty
+    assert market_data_mysql._ensure_nonempty_mysql_result(nonempty, context, table_name="AAA_SZ") is nonempty
 
-    with pytest.raises(PriceDataError, match=r"MySQL 查询结果为空: db='stock_data' table='AAA_SZ' symbol_code='AAA\.SZ'"):
-        market_data_mysql._ensure_nonempty_mysql_result(
-            pd.DataFrame(),
-            context,
-            table_name="AAA_SZ",
-        )
+    with pytest.raises(
+        PriceDataError, match=r"MySQL 查询结果为空: db='stock_data' table='AAA_SZ' symbol_code='AAA\.SZ'"
+    ):
+        market_data_mysql._ensure_nonempty_mysql_result(pd.DataFrame(), context, table_name="AAA_SZ")
 
 
 def test_finalize_nonempty_mysql_trade_date_frame_reuses_empty_guard_and_normalizes_order() -> None:
     context = _mysql_context()
     df = market_data_mysql._finalize_nonempty_mysql_trade_date_frame(
-        pd.DataFrame(
-            {
-                "trade_date": ["2024-01-03", "2024-01-02"],
-                "close": [10.5, 10.0],
-            },
-            index=[9, 3],
-        ),
+        pd.DataFrame({"trade_date": ["2024-01-03", "2024-01-02"], "close": [10.5, 10.0]}, index=[9, 3]),
         context,
         table_name="AAA_SZ",
     )
@@ -206,28 +165,21 @@ def test_finalize_nonempty_mysql_trade_date_frame_reuses_empty_guard_and_normali
     assert df["close"].tolist() == [10.0, 10.5]
     assert isinstance(df.index, pd.RangeIndex)
 
-    with pytest.raises(PriceDataError, match=r"MySQL 查询结果为空: db='stock_data' table='AAA_SZ' symbol_code='AAA\.SZ'"):
-        market_data_mysql._finalize_nonempty_mysql_trade_date_frame(
-            pd.DataFrame(),
-            context,
-            table_name="AAA_SZ",
-        )
+    with pytest.raises(
+        PriceDataError, match=r"MySQL 查询结果为空: db='stock_data' table='AAA_SZ' symbol_code='AAA\.SZ'"
+    ):
+        market_data_mysql._finalize_nonempty_mysql_trade_date_frame(pd.DataFrame(), context, table_name="AAA_SZ")
 
 
 def test_read_daily_mysql_normalizes_unsorted_trade_dates_and_resets_index() -> None:
     cfg = _make_cfg()
 
     def _fake_read_sql(query, con=None, params=None):
-        return pd.DataFrame(
-            {
-                "trade_date": ["2024-01-03", "2024-01-02"],
-                "close": [10.5, 10.0],
-            },
-            index=[9, 3],
-        )
+        return pd.DataFrame({"trade_date": ["2024-01-03", "2024-01-02"], "close": [10.5, 10.0]}, index=[9, 3])
 
-    with patch("data.market_data._get_mysql_engine", return_value=object()), patch(
-        "data.market_data.pd.read_sql", side_effect=_fake_read_sql
+    with (
+        patch("data.market_data._get_mysql_engine", return_value=object()),
+        patch("data.market_data.pd.read_sql", side_effect=_fake_read_sql),
     ):
         df = read_daily_from_mysql("AAA.SZ", columns=["close"], cfg=cfg)
 
@@ -240,16 +192,11 @@ def test_read_daily_mysql_promotes_vol_alias_to_volume() -> None:
     cfg = _make_cfg()
 
     def _fake_read_sql(query, con=None, params=None):
-        return pd.DataFrame(
-            {
-                "trade_date": ["2024-01-02"],
-                "vol": [1234],
-                "close": [10.5],
-            }
-        )
+        return pd.DataFrame({"trade_date": ["2024-01-02"], "vol": [1234], "close": [10.5]})
 
-    with patch("data.market_data._get_mysql_engine", return_value=object()), patch(
-        "data.market_data.pd.read_sql", side_effect=_fake_read_sql
+    with (
+        patch("data.market_data._get_mysql_engine", return_value=object()),
+        patch("data.market_data.pd.read_sql", side_effect=_fake_read_sql),
     ):
         df = read_daily_from_mysql("AAA.SZ", columns=["close", "vol"], cfg=cfg)
 
@@ -260,12 +207,7 @@ def test_read_daily_mysql_promotes_vol_alias_to_volume() -> None:
 def test_finalize_daily_frame_normalizes_ts_code_and_promotes_volume() -> None:
     df = market_data_frames._finalize_daily_frame(
         pd.DataFrame(
-            {
-                "trade_date": pd.to_datetime(["2024-01-02"]),
-                "ts_code": ["AAA.SZ"],
-                "close": [10.5],
-                "vol": [1234],
-            }
+            {"trade_date": pd.to_datetime(["2024-01-02"]), "ts_code": ["AAA.SZ"], "close": [10.5], "vol": [1234]}
         )
     )
 
@@ -276,8 +218,7 @@ def test_finalize_daily_frame_normalizes_ts_code_and_promotes_volume() -> None:
 
 def test_build_trade_date_where_clause_uses_inclusive_start_and_exclusive_end() -> None:
     where, params = market_data_frames._build_trade_date_where_clause(
-        pd.Timestamp("2024-01-02"),
-        pd.Timestamp("2024-01-31"),
+        pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-31")
     )
 
     assert where == ["`trade_date` >= :start_date", "`trade_date` < :end_excl"]
@@ -292,46 +233,34 @@ def test_build_trade_date_query_window_parses_supported_date_strings() -> None:
 
 
 def test_ensure_trade_date_requested_prepends_only_when_missing() -> None:
-    assert market_data_frames._ensure_trade_date_requested(["close", "ts_code"]) == [
-        "trade_date",
-        "close",
-        "ts_code",
-    ]
-    assert market_data_frames._ensure_trade_date_requested(["trade_date", "close"]) == [
-        "trade_date",
-        "close",
-    ]
+    assert market_data_frames._ensure_trade_date_requested(["close", "ts_code"]) == ["trade_date", "close", "ts_code"]
+    assert market_data_frames._ensure_trade_date_requested(["trade_date", "close"]) == ["trade_date", "close"]
 
 
 def test_clean_requested_columns_strips_and_filters_blank_entries() -> None:
-    assert market_data_frames._clean_requested_columns([" close ", "", None, " ts_code "]) == [
-        "close",
-        "ts_code",
-    ]
+    assert market_data_frames._clean_requested_columns([" close ", "", None, " ts_code "]) == ["close", "ts_code"]
 
 
 def test_build_mysql_select_query_appends_where_clause_only_when_present() -> None:
-    assert market_data_frames._build_mysql_select_query(
-        table_ident="`AAA_SZ`",
-        cols_sql="`trade_date`, `close`",
-        where=[],
-    ) == "SELECT `trade_date`, `close` FROM `AAA_SZ`"
-    assert market_data_frames._build_mysql_select_query(
-        table_ident="`AAA_SZ`",
-        cols_sql="*",
-        where=["`trade_date` >= :start_date", "`trade_date` < :end_excl"],
-    ) == "SELECT * FROM `AAA_SZ` WHERE `trade_date` >= :start_date AND `trade_date` < :end_excl"
+    assert (
+        market_data_frames._build_mysql_select_query(table_ident="`AAA_SZ`", cols_sql="`trade_date`, `close`", where=[])
+        == "SELECT `trade_date`, `close` FROM `AAA_SZ`"
+    )
+    assert (
+        market_data_frames._build_mysql_select_query(
+            table_ident="`AAA_SZ`", cols_sql="*", where=["`trade_date` >= :start_date", "`trade_date` < :end_excl"]
+        )
+        == "SELECT * FROM `AAA_SZ` WHERE `trade_date` >= :start_date AND `trade_date` < :end_excl"
+    )
 
 
 def test_try_read_local_market_daily_returns_none_without_local_dir() -> None:
-    with patch("data.market_data._get_local_data_dir", return_value=None), patch(
-        "data.market_data._read_local_daily"
-    ) as read_local_mock:
+    with (
+        patch("data.market_data._get_local_data_dir", return_value=None),
+        patch("data.market_data._read_local_daily") as read_local_mock,
+    ):
         df = market_data._try_read_local_market_daily(
-            "AAA.SZ",
-            start_date="20240101",
-            end_date="20240131",
-            columns=["close"],
+            "AAA.SZ", start_date="20240101", end_date="20240131", columns=["close"]
         )
 
     assert df is None
@@ -341,24 +270,17 @@ def test_try_read_local_market_daily_returns_none_without_local_dir() -> None:
 def test_try_read_local_market_daily_forwards_symbol_window_and_columns() -> None:
     expected = pd.DataFrame({"trade_date": ["20240102"], "close": [10.5]})
 
-    with patch("data.market_data._get_local_data_dir", return_value=Path("D:/sample")), patch(
-        "data.market_data._read_local_daily",
-        return_value=expected,
-    ) as read_local_mock:
+    with (
+        patch("data.market_data._get_local_data_dir", return_value=Path("D:/sample")),
+        patch("data.market_data._read_local_daily", return_value=expected) as read_local_mock,
+    ):
         df = market_data._try_read_local_market_daily(
-            "AAA.SZ",
-            start_date="20240101",
-            end_date="20240131",
-            columns=["close"],
+            "AAA.SZ", start_date="20240101", end_date="20240131", columns=["close"]
         )
 
     assert df is expected
     read_local_mock.assert_called_once_with(
-        Path("D:/sample"),
-        "AAA.SZ",
-        start_date="20240101",
-        end_date="20240131",
-        columns=["close"],
+        Path("D:/sample"), "AAA.SZ", start_date="20240101", end_date="20240131", columns=["close"]
     )
 
 
@@ -390,53 +312,44 @@ def test_mysql_error_helpers_match_missing_table_and_column_patterns() -> None:
 
 
 def test_missing_column_validation_error_helper_accepts_query_and_frame_messages() -> None:
-    assert market_data_mysql._is_missing_column_validation_error(
-        DataValidationError("MySQL 查询列不存在: wanted_cols=['volume']")
-    ) is True
-    assert market_data_mysql._is_missing_column_validation_error(
-        DataValidationError("行情缺少列: ['volume']")
-    ) is True
-    assert market_data_mysql._is_missing_column_validation_error(
-        DataValidationError("trade_date 存在 NaT")
-    ) is False
+    assert (
+        market_data_mysql._is_missing_column_validation_error(
+            DataValidationError("MySQL 查询列不存在: wanted_cols=['volume']")
+        )
+        is True
+    )
+    assert market_data_mysql._is_missing_column_validation_error(DataValidationError("行情缺少列: ['volume']")) is True
+    assert market_data_mysql._is_missing_column_validation_error(DataValidationError("trade_date 存在 NaT")) is False
 
 
 def test_raise_mysql_query_error_translates_missing_table_and_column_and_generic_failures() -> None:
     stock_context = _mysql_context()
     missing_table_exc = SQLAlchemyError()
     missing_table_exc.orig = Exception("Table 'stock_data.AAA_SZ' doesn't exist")
-    with pytest.raises(FileNotFoundError, match=r"MySQL 表不存在: db='stock_data' table='AAA_SZ' symbol_code='AAA\.SZ'"):
+    with pytest.raises(
+        FileNotFoundError, match=r"MySQL 表不存在: db='stock_data' table='AAA_SZ' symbol_code='AAA\.SZ'"
+    ):
         market_data_mysql._raise_mysql_query_error(
-            stock_context,
-            exc=missing_table_exc,
-            table_name="AAA_SZ",
-            wanted_cols=["trade_date", "close"],
+            stock_context, exc=missing_table_exc, table_name="AAA_SZ", wanted_cols=["trade_date", "close"]
         )
 
-    ths_context = _mysql_context(
-        db_name="ths_index_daily",
-        code_label="ths_index_code",
-        code_value="883300.TI",
-    )
+    ths_context = _mysql_context(db_name="ths_index_daily", code_label="ths_index_code", code_value="883300.TI")
     missing_col_exc = SQLAlchemyError()
     missing_col_exc.orig = Exception("Unknown column 'volume' in 'field list'")
     with pytest.raises(DataValidationError, match=r"wanted_cols=\['trade_date', 'volume'\]"):
         market_data_mysql._raise_mysql_query_error(
-            ths_context,
-            exc=missing_col_exc,
-            table_name="883300_TI",
-            wanted_cols=["trade_date", "volume"],
+            ths_context, exc=missing_col_exc, table_name="883300_TI", wanted_cols=["trade_date", "volume"]
         )
 
     class _PlainSQLAlchemyError(SQLAlchemyError):
         pass
 
-    with pytest.raises(DataSourceError, match=r"MySQL 查询失败: db='stock_data' table='AAA_SZ' symbol_code='AAA\.SZ' err=plain db failure"):
+    with pytest.raises(
+        DataSourceError,
+        match=r"MySQL 查询失败: db='stock_data' table='AAA_SZ' symbol_code='AAA\.SZ' err=plain db failure",
+    ):
         market_data_mysql._raise_mysql_query_error(
-            stock_context,
-            exc=_PlainSQLAlchemyError("plain db failure"),
-            table_name="AAA_SZ",
-            wanted_cols=None,
+            stock_context, exc=_PlainSQLAlchemyError("plain db failure"), table_name="AAA_SZ", wanted_cols=None
         )
 
 
@@ -477,22 +390,16 @@ def test_raise_empty_mysql_result_preserves_context_labels_and_time_window() -> 
             r"symbol_code='AAA\.SZ' start_date='20240101' end_date='20240131'"
         ),
     ):
-        market_data_mysql._raise_empty_mysql_result(
-            _mysql_context(),
-            table_name="AAA_SZ",
-        )
+        market_data_mysql._raise_empty_mysql_result(_mysql_context(), table_name="AAA_SZ")
 
 
 def test_mysql_result_message_helpers_preserve_context_labels_and_time_window() -> None:
-    assert market_data_mysql._missing_mysql_engine_message(
-        _mysql_context(),
-    ) == "MySQL engine 为空: db='stock_data' symbol_code='AAA.SZ'"
+    assert (
+        market_data_mysql._missing_mysql_engine_message(_mysql_context())
+        == "MySQL engine 为空: db='stock_data' symbol_code='AAA.SZ'"
+    )
     assert market_data_mysql._empty_mysql_result_message(
-        _mysql_context(
-            db_name="ths_index_daily",
-            code_label="ths_index_code",
-            code_value="883300.TI",
-        ),
+        _mysql_context(db_name="ths_index_daily", code_label="ths_index_code", code_value="883300.TI"),
         table_name="883300_TI",
     ) == (
         "MySQL 查询结果为空: db='ths_index_daily' table='883300_TI' "

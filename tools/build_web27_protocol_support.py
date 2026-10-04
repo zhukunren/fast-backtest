@@ -3,13 +3,14 @@
 This is an identity capture tool only.  It does not run a backtest, copy the
 large panel, or mutate the frozen R0 evidence and Web generation directories.
 """
+
 from __future__ import annotations
 
-from collections.abc import Mapping
 import hashlib
 import json
-from pathlib import Path
 import sys
+from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -38,13 +39,9 @@ def file_digest(path: Path) -> str:
 
 
 def _canonical_digest(value: Any) -> str:
-    encoded = json.dumps(
-        value,
-        ensure_ascii=False,
-        allow_nan=False,
-        separators=(",", ":"),
-        sort_keys=True,
-    ).encode("utf-8")
+    encoded = json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"), sort_keys=True).encode(
+        "utf-8"
+    )
     return hashlib.sha256(encoded).hexdigest()
 
 
@@ -82,8 +79,7 @@ def _json_value(value: Any) -> Any:
         return value.as_posix()
     if isinstance(value, Mapping):
         return {
-            str(key): _json_value(item)
-            for key, item in sorted(value.items(), key=lambda item: str(item[0]).casefold())
+            str(key): _json_value(item) for key, item in sorted(value.items(), key=lambda item: str(item[0]).casefold())
         }
     if isinstance(value, (list, tuple)):
         return [_json_value(item) for item in value]
@@ -114,10 +110,7 @@ def _load_descriptor(source_path: Path) -> dict[str, Any]:
     try:
         descriptor = load_strategy_descriptor(str(source_path), reload_module=True)
     except Exception as exc:  # noqa: BLE001 - the protocol records the pending reason
-        return {
-            "status": "pending",
-            "error": f"{type(exc).__name__}: {exc}",
-        }
+        return {"status": "pending", "error": f"{type(exc).__name__}: {exc}"}
 
     requirements = getattr(descriptor, "requirements", None)
     requirements_payload = {}
@@ -137,10 +130,7 @@ def _load_descriptor(source_path: Path) -> dict[str, Any]:
     }
 
 
-def _validate_frozen_source_files(
-    source_manifest: Mapping[str, Any],
-    baseline_root: Path,
-) -> int:
+def _validate_frozen_source_files(source_manifest: Mapping[str, Any], baseline_root: Path) -> int:
     source_files = source_manifest.get("source_files")
     if not isinstance(source_files, list) or not source_files:
         raise ValueError("frozen source manifest has no source_files")
@@ -160,17 +150,13 @@ def _validate_frozen_source_files(
             source_failures.append(f"hash:{entry.get('path')}")
     if source_failures:
         preview = ", ".join(source_failures[:5])
-        raise ValueError(
-            f"frozen source verification failed ({len(source_failures)}): {preview}"
-        )
+        raise ValueError(f"frozen source verification failed ({len(source_failures)}): {preview}")
     return checked_source_files
 
 
 def _validate_frozen_input_files(
-    source_manifest: Mapping[str, Any],
-    freeze_root: Path,
+    source_manifest: Mapping[str, Any], freeze_root: Path
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-
     input_files = source_manifest.get("input_files")
     if not isinstance(input_files, list) or not input_files:
         raise ValueError("frozen source manifest has no input_files")
@@ -183,19 +169,12 @@ def _validate_frozen_input_files(
         expected = str(entry.get("sha256") or "")
         if not frozen_path.is_file():
             pending_inputs.append(
-                {
-                    "kind": "frozen_input",
-                    "path": str(entry.get("path") or ""),
-                    "reason": "frozen copy is missing",
-                }
+                {"kind": "frozen_input", "path": str(entry.get("path") or ""), "reason": "frozen copy is missing"}
             )
             continue
         actual = file_digest(frozen_path)
         if actual != expected:
-            raise ValueError(
-                f"frozen input hash mismatch: {entry.get('path')} "
-                f"expected={expected} actual={actual}"
-            )
+            raise ValueError(f"frozen input hash mismatch: {entry.get('path')} expected={expected} actual={actual}")
         original_text = str(entry.get("original") or "")
         original_path = Path(original_text) if original_text else None
         original_status = "missing"
@@ -231,19 +210,10 @@ def _validate_frozen_input_files(
 
 
 def _validate_frozen_panel_sidecar(
-    freeze_root: Path,
-    frozen_inputs: list[dict[str, Any]],
-    pending_inputs: list[dict[str, Any]],
+    freeze_root: Path, frozen_inputs: list[dict[str, Any]], pending_inputs: list[dict[str, Any]]
 ) -> None:
-
-    manifest_entry = next(
-        (item for item in frozen_inputs if item["path"].endswith("stock_daily.manifest.json")),
-        None,
-    )
-    panel_entry = next(
-        (item for item in frozen_inputs if item["path"].endswith("stock_daily.parquet")),
-        None,
-    )
+    manifest_entry = next((item for item in frozen_inputs if item["path"].endswith("stock_daily.manifest.json")), None)
+    panel_entry = next((item for item in frozen_inputs if item["path"].endswith("stock_daily.parquet")), None)
     if manifest_entry is None or panel_entry is None:
         pending_inputs.append(
             {
@@ -270,15 +240,10 @@ def _validate_frozen_owner_inventory(inventory: Mapping[str, Any]) -> None:
         raise ValueError("strategy inventory has no owners")
     web_owners = [item for item in owners if isinstance(item, Mapping) and item.get("kind") == "web"]
     if len(web_owners) != EXPECTED_WEB_OWNER_COUNT:
-        raise ValueError(
-            f"frozen inventory Web owner count is {len(web_owners)}, "
-            f"expected {EXPECTED_WEB_OWNER_COUNT}"
-        )
+        raise ValueError(f"frozen inventory Web owner count is {len(web_owners)}, expected {EXPECTED_WEB_OWNER_COUNT}")
 
 
-def _validate_frozen_evidence(
-    freeze_root: Path,
-) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+def _validate_frozen_evidence(freeze_root: Path) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     source_manifest_path = freeze_root / "source_and_inputs.json"
     inventory_path = freeze_root / "strategy_inventory.json"
     archive_path = freeze_root / "baseline_source.zip"
@@ -295,8 +260,7 @@ def _validate_frozen_evidence(
     actual_archive_hash = file_digest(archive_path)
     if expected_archive_hash != actual_archive_hash:
         raise ValueError(
-            "frozen source archive hash mismatch: "
-            f"expected={expected_archive_hash} actual={actual_archive_hash}"
+            f"frozen source archive hash mismatch: expected={expected_archive_hash} actual={actual_archive_hash}"
         )
 
     checked_source_files = _validate_frozen_source_files(source_manifest, baseline_root)
@@ -320,12 +284,16 @@ def _validate_frozen_evidence(
         "input_files_verified": len(frozen_inputs),
         "pending_inputs": pending_inputs,
     }
-    return source_manifest, inventory, {
-        "baseline_root": baseline_root,
-        "inputs": frozen_inputs,
-        "pending_inputs": pending_inputs,
-        "verification": verification,
-    }
+    return (
+        source_manifest,
+        inventory,
+        {
+            "baseline_root": baseline_root,
+            "inputs": frozen_inputs,
+            "pending_inputs": pending_inputs,
+            "verification": verification,
+        },
+    )
 
 
 def _effective_window(config: Mapping[str, Any]) -> dict[str, str]:
@@ -335,26 +303,16 @@ def _effective_window(config: Mapping[str, Any]) -> dict[str, str]:
 
 
 def _resolved_config(
-    base_config: Any,
-    local_config: Mapping[str, str],
-    *,
-    output_root: Path,
-    effective_window: Mapping[str, str],
+    base_config: Any, local_config: Mapping[str, str], *, output_root: Path, effective_window: Mapping[str, str]
 ) -> dict[str, Any]:
     from web.library_evaluation_identity import _resolved_execution_config
     from web.run_config import build_library_run_overrides
 
     overrides = build_library_run_overrides(
-        dict(local_config),
-        output_root=output_root,
-        date_overrides=dict(effective_window),
+        dict(local_config), output_root=output_root, date_overrides=dict(effective_window)
     )
     resolved = _resolved_execution_config(base_config, overrides)
-    semantic_overrides = {
-        key: _json_value(value)
-        for key, value in overrides.items()
-        if not key.startswith("paths.")
-    }
+    semantic_overrides = {key: _json_value(value) for key, value in overrides.items() if not key.startswith("paths.")}
     if "strategy.module" in semantic_overrides:
         semantic_overrides["strategy.module"] = "<owner-source>"
     return {
@@ -393,13 +351,10 @@ def _owner_record(
         from web.library_metadata import _resolve_library_strategy_file
 
         candidate_module_path = _resolve_library_strategy_file(
-            candidate_dir,
-            candidate_local_config.get("strategy.module", ""),
+            candidate_dir, candidate_local_config.get("strategy.module", "")
         )
     except Exception as exc:  # noqa: BLE001 - keep the owner pending, not silently equivalent
-        pending_inputs.append(
-            {"kind": "candidate_source", "owner": owner_id, "reason": str(exc)}
-        )
+        pending_inputs.append({"kind": "candidate_source", "owner": owner_id, "reason": str(exc)})
     if candidate_module_path is None or not candidate_module_path.is_file():
         pending_inputs.append(
             {
@@ -425,10 +380,7 @@ def _owner_record(
             )
 
     def window_for(local_config: Mapping[str, str]) -> dict[str, str]:
-        key = (
-            str(local_config.get("backtest.start_time", "")),
-            str(local_config.get("backtest.end_time", "")),
-        )
+        key = (str(local_config.get("backtest.start_time", "")), str(local_config.get("backtest.end_time", "")))
         if key not in window_cache:
             window_cache[key] = _effective_window(local_config)
         return dict(window_cache[key])
@@ -437,9 +389,7 @@ def _owner_record(
         baseline_window = window_for(baseline_local_config)
         candidate_window = window_for(candidate_local_config)
     except Exception as exc:  # noqa: BLE001 - preserve the exact pending reason
-        pending_inputs.append(
-            {"kind": "effective_window", "owner": owner_id, "reason": f"{type(exc).__name__}: {exc}"}
-        )
+        pending_inputs.append({"kind": "effective_window", "owner": owner_id, "reason": f"{type(exc).__name__}: {exc}"})
         baseline_window = {}
         candidate_window = {}
 
@@ -465,9 +415,7 @@ def _owner_record(
     candidate_profile: dict[str, Any] = {
         "module": candidate_module_text,
         "configured_module": candidate_local_config.get("strategy.module", ""),
-        "source_path": _relative_path(ROOT, candidate_module_path)
-        if candidate_module_path is not None
-        else None,
+        "source_path": _relative_path(ROOT, candidate_module_path) if candidate_module_path is not None else None,
         "source_sha256": file_digest(candidate_module_path)
         if candidate_module_path is not None and candidate_module_path.is_file()
         else None,
@@ -487,8 +435,5 @@ def _owner_record(
         "name": owner_name,
         "baseline": baseline_profile,
         "candidate": candidate_profile,
-        "comparison": {
-            "financial_status": "NOT_MEASURED",
-            "performance_status": "NOT_MEASURED",
-        },
+        "comparison": {"financial_status": "NOT_MEASURED", "performance_status": "NOT_MEASURED"},
     }

@@ -4,13 +4,13 @@ The V1 panel contract invokes each formula once for the sealed panel.  This
 module is intentionally small and dependency-free so CI can run it before any
 data-backed test.
 """
+
 from __future__ import annotations
 
 import ast
 import re
 import sys
 from pathlib import Path
-
 
 ROOT = Path(__file__).resolve().parents[1]
 _PANEL_MODE_RE = re.compile(r"[\"']execution_mode[\"']\s*:\s*[\"']panel[\"']")
@@ -25,12 +25,7 @@ _RETIRED_ACTIVITY_HELPERS = (
     "_next_up_limit_mask",
     "build_market_features",
 )
-_REMOVED_PRIVATE_HELPERS = frozenset(
-    {
-        "_add_features",
-        "_add_market_source_features",
-    }
-)
+_REMOVED_PRIVATE_HELPERS = frozenset({"_add_features", "_add_market_source_features"})
 _FRAMEWORK_SIGNAL_IDENTIFIERS = frozenset(
     {
         "RISK_COL_NEXT_UP_LIMIT_OK",
@@ -42,29 +37,14 @@ _FRAMEWORK_SIGNAL_IDENTIFIERS = frozenset(
     }
 )
 _FRAMEWORK_SIGNAL_COLUMNS = frozenset(
-    {
-        "buy_signal",
-        "buy_signal_raw",
-        "direction",
-        "next_up_limit_ok",
-        "sell_signal",
-        "sell_signal_raw",
-    }
+    {"buy_signal", "buy_signal_raw", "direction", "next_up_limit_ok", "sell_signal", "sell_signal_raw"}
 )
-_META_OUTPUT_SPEC_KEYS = (
-    "market_rank_specs",
-    "market_aggregate_specs",
-    "cross_section_transform_specs",
-)
+_META_OUTPUT_SPEC_KEYS = ("market_rank_specs", "market_aggregate_specs", "cross_section_transform_specs")
 
 
 def _python_files(root: Path) -> tuple[Path, ...]:
     candidates: list[Path] = []
-    for base in (
-        root / "strategies" / "templates",
-        root / "strategy_library",
-        root / "web" / "strategy_library",
-    ):
+    for base in (root / "strategies" / "templates", root / "strategy_library", root / "web" / "strategy_library"):
         if not base.is_dir():
             continue
         candidates.extend(
@@ -99,11 +79,7 @@ def _call_has_keyword(node: ast.Call, name: str) -> bool:
 def _meta_spec_value(meta_node: ast.AST, key: str) -> object:
     if isinstance(meta_node, ast.Dict):
         for key_node, value_node in zip(meta_node.keys, meta_node.values):
-            if (
-                isinstance(key_node, ast.Constant)
-                and isinstance(key_node.value, str)
-                and key_node.value == key
-            ):
+            if isinstance(key_node, ast.Constant) and isinstance(key_node.value, str) and key_node.value == key:
                 try:
                     return ast.literal_eval(value_node)
                 except (ValueError, TypeError):
@@ -126,10 +102,7 @@ def _framework_output_columns(tree: ast.Module) -> frozenset[str]:
         rank_specs = _meta_spec_value(node.value, "market_rank_specs")
         for raw in rank_specs or ():
             if isinstance(raw, dict):
-                output.update(
-                    str(raw.get(name, "") or "").strip()
-                    for name in ("rank_col", "pct_col", "count_col")
-                )
+                output.update(str(raw.get(name, "") or "").strip() for name in ("rank_col", "pct_col", "count_col"))
         for key in _META_OUTPUT_SPEC_KEYS[1:]:
             for raw in _meta_spec_value(node.value, key) or ():
                 if isinstance(raw, dict):
@@ -151,15 +124,9 @@ def _simple_call_failure(relative: str, node: ast.Call) -> str | None:
     if not isinstance(node.func, ast.Name):
         return None
     if node.func.id == "preprocess_ohlcv":
-        return (
-            f"{relative}:{node.lineno}: panel strategy cannot call the "
-            "single-stock preprocess_ohlcv helper"
-        )
+        return f"{relative}:{node.lineno}: panel strategy cannot call the single-stock preprocess_ohlcv helper"
     if node.func.id in _REMOVED_PRIVATE_HELPERS:
-        return (
-            f"{relative}:{node.lineno}: removed private helper call "
-            f"{node.func.id!r} is forbidden"
-        )
+        return f"{relative}:{node.lineno}: removed private helper call {node.func.id!r} is forbidden"
     return None
 
 
@@ -172,40 +139,27 @@ def _cross_module_private_call_failure(relative: str, node: ast.Call) -> str | N
     if not isinstance(function.value, ast.Name) or function.value.id in {"self", "cls"}:
         return None
     return (
-        f"{relative}:{node.lineno}: cross-module private helper call "
-        f"{function.value.id}.{function.attr} is forbidden"
+        f"{relative}:{node.lineno}: cross-module private helper call {function.value.id}.{function.attr} is forbidden"
     )
 
 
-def _assigned_keyword_failures(
-    relative: str,
-    node: ast.Call,
-    framework_outputs: frozenset[str],
-) -> list[str]:
+def _assigned_keyword_failures(relative: str, node: ast.Call, framework_outputs: frozenset[str]) -> list[str]:
     if not isinstance(node.func, ast.Attribute) or node.func.attr != "assign":
         return []
     return [
-        f"{relative}:{node.lineno}: framework-owned market column "
-        f"{keyword.arg!r} cannot be assigned by a strategy"
+        f"{relative}:{node.lineno}: framework-owned market column {keyword.arg!r} cannot be assigned by a strategy"
         for keyword in node.keywords
         if keyword.arg in framework_outputs
     ]
 
 
-def _call_failures(
-    relative: str,
-    node: ast.Call,
-    framework_outputs: frozenset[str],
-) -> list[str]:
+def _call_failures(relative: str, node: ast.Call, framework_outputs: frozenset[str]) -> list[str]:
     failures: list[str] = []
     if _call_has_keyword(node, "panel_mode"):
         failures.append(f"{relative}:{node.lineno}: panel_mode is retired")
     if isinstance(node.func, ast.Attribute) and node.func.attr == "stock_slice":
         failures.append(f"{relative}:{node.lineno}: stock_slice is retired")
-    for failure in (
-        _simple_call_failure(relative, node),
-        _cross_module_private_call_failure(relative, node),
-    ):
+    for failure in (_simple_call_failure(relative, node), _cross_module_private_call_failure(relative, node)):
         if failure is not None:
             failures.append(failure)
     failures.extend(_assigned_keyword_failures(relative, node, framework_outputs))
@@ -213,9 +167,7 @@ def _call_failures(
 
 
 def _assignment_failures(
-    relative: str,
-    node: ast.Assign | ast.AnnAssign | ast.AugAssign,
-    framework_outputs: frozenset[str],
+    relative: str, node: ast.Assign | ast.AnnAssign | ast.AugAssign, framework_outputs: frozenset[str]
 ) -> list[str]:
     targets = node.targets if isinstance(node, ast.Assign) else (node.target,)
     failures: list[str] = []
@@ -223,16 +175,13 @@ def _assignment_failures(
         column = _assigned_column_name(target)
         if column in framework_outputs:
             failures.append(
-                f"{relative}:{node.lineno}: framework-owned market column "
-                f"{column!r} cannot be assigned by a strategy"
+                f"{relative}:{node.lineno}: framework-owned market column {column!r} cannot be assigned by a strategy"
             )
     return failures
 
 
 def _signal_stage_failures(
-    relative: str,
-    node: ast.FunctionDef | ast.AsyncFunctionDef,
-    defined_functions: set[str],
+    relative: str, node: ast.FunctionDef | ast.AsyncFunctionDef, defined_functions: set[str]
 ) -> list[str]:
     if "signal" not in node.name.casefold():
         return []
@@ -241,10 +190,7 @@ def _signal_stage_failures(
         if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name):
             continue
         if call.func.id in defined_functions and "feature" in call.func.id.casefold():
-            failures.append(
-                f"{relative}:{call.lineno}: signal stage cannot call feature builder "
-                f"{call.func.id!r}"
-            )
+            failures.append(f"{relative}:{call.lineno}: signal stage cannot call feature builder {call.func.id!r}")
     return failures
 
 
@@ -253,8 +199,7 @@ def _builder_call_count(tree: ast.AST, function_name: str) -> int | None:
         (
             node
             for node in getattr(tree, "body", ())
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-            and node.name == function_name
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == function_name
         ),
         None,
     )
@@ -263,9 +208,7 @@ def _builder_call_count(tree: ast.AST, function_name: str) -> int | None:
     return sum(
         1
         for node in ast.walk(function)
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Name)
-        and node.func.id == "builder"
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "builder"
     )
 
 
@@ -275,13 +218,7 @@ def _scan_frame_compute(repo: Path) -> list[str]:
         return []
     failures: list[str] = []
     frame_source = frame_path.read_text(encoding="utf-8")
-    for token in (
-        "panel_mode",
-        "stock_slice",
-        "_stock_count",
-        "_allocate_aligned_columns",
-        "_write_aligned_columns",
-    ):
+    for token in ("panel_mode", "stock_slice", "_stock_count", "_allocate_aligned_columns", "_write_aligned_columns"):
         if token in frame_source:
             failures.append(f"strategies/frame_compute.py contains retired token {token!r}")
     if _FOR_STOCK_ID_RE.search(frame_source):
@@ -294,10 +231,7 @@ def _scan_frame_compute(repo: Path) -> list[str]:
     for function_name in ("compute_feature_batch", "compute_signal_batch"):
         count = _builder_call_count(frame_tree, function_name)
         if count != 1:
-            failures.append(
-                f"strategies/frame_compute.py:{function_name} "
-                f"must call builder exactly once; got {count}"
-            )
+            failures.append(f"strategies/frame_compute.py:{function_name} must call builder exactly once; got {count}")
     return failures
 
 
@@ -316,11 +250,7 @@ def _scan_strategy_path(repo: Path, path: Path) -> list[str]:
     except SyntaxError as exc:
         failures.append(f"{relative}: syntax error: {exc}")
         return failures
-    defined_functions = {
-        node.name
-        for node in tree.body
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-    }
+    defined_functions = {node.name for node in tree.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
     framework_outputs = _framework_output_columns(tree)
     for name in sorted(defined_functions.intersection(_REMOVED_PRIVATE_HELPERS), key=str.casefold):
         function = next(
@@ -328,9 +258,7 @@ def _scan_strategy_path(repo: Path, path: Path) -> list[str]:
             for node in tree.body
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name
         )
-        failures.append(
-            f"{relative}:{function.lineno}: removed private helper {name!r} cannot be defined"
-        )
+        failures.append(f"{relative}:{function.lineno}: removed private helper {name!r} cannot be defined")
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):
             failures.extend(_call_failures(relative, node, framework_outputs))
@@ -342,8 +270,7 @@ def _scan_strategy_path(repo: Path, path: Path) -> list[str]:
             failures.extend(_assignment_failures(relative, node, framework_outputs))
         elif isinstance(node, ast.Name) and node.id in _FRAMEWORK_SIGNAL_IDENTIFIERS:
             failures.append(
-                f"{relative}:{node.lineno}: panel strategy cannot own framework signal "
-                f"identifier {node.id!r}"
+                f"{relative}:{node.lineno}: panel strategy cannot own framework signal identifier {node.id!r}"
             )
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             failures.extend(_signal_stage_failures(relative, node, defined_functions))

@@ -6,24 +6,19 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-from core.exceptions import DataSourceError, DataValidationError
 import tools.panel_build_config as panel_build_config
 import tools.panel_build_runtime as panel_build_runtime
 import tools.panel_build_sources as panel_build_sources
+from core.exceptions import DataSourceError, DataValidationError
 from tools.panel_build_config import resolve_workers as _resolve_workers
-from tools.panel_build_outputs import (
-    verify_panel_parquet,
-    write_panel_manifest,
-)
+from tools.panel_build_outputs import verify_panel_parquet, write_panel_manifest
 from tools.panel_build_runtime import build_panel_parquet, build_parser
-from tools.panel_build_sources import (
-    get_tushare_client as _get_tushare_client,
-    load_tushare_stock_basic as _load_tushare_stock_basic,
-    manifest_path as _manifest_path,
-    normalize_columns as _normalize_columns,
-    parse_include_stock_codes as _parse_include_stock_codes,
-    table_name_from_stock_code as _table_name_from_stock_code,
-)
+from tools.panel_build_sources import get_tushare_client as _get_tushare_client
+from tools.panel_build_sources import load_tushare_stock_basic as _load_tushare_stock_basic
+from tools.panel_build_sources import manifest_path as _manifest_path
+from tools.panel_build_sources import normalize_columns as _normalize_columns
+from tools.panel_build_sources import parse_include_stock_codes as _parse_include_stock_codes
+from tools.panel_build_sources import table_name_from_stock_code as _table_name_from_stock_code
 from tools.panel_build_stats import VerifyStats
 
 
@@ -57,10 +52,7 @@ class _FakePro:
 def _fake_cfg(tmp_path, *, incomplete_ohlcv_policy: str = "drop_warn"):
     return SimpleNamespace(
         tushare=SimpleNamespace(
-            token="fake-token",
-            exchange="SSE",
-            trade_cal_start="20240101",
-            trade_cal_end="20240131",
+            token="fake-token", exchange="SSE", trade_cal_start="20240101", trade_cal_end="20240131"
         ),
         mysql=SimpleNamespace(stock_db="stock_data"),
         paths=SimpleNamespace(repo_root=tmp_path),
@@ -109,22 +101,17 @@ def _install_fake_sources(
     monkeypatch.setattr(
         panel_build_runtime,
         "get_config",
-        lambda reload=True: _fake_cfg(
-            tmp_path,
-            incomplete_ohlcv_policy=incomplete_ohlcv_policy,
-        ),
+        lambda reload=True: _fake_cfg(tmp_path, incomplete_ohlcv_policy=incomplete_ohlcv_policy),
     )
     monkeypatch.setattr(panel_build_runtime, "get_tushare_client", lambda cfg, **kwargs: _FakePro())
     monkeypatch.setattr(
         panel_build_runtime,
         "get_panel_mysql_engine",
-        lambda db_name, *, cfg, workers: engine_calls.append((db_name, workers)) if engine_calls is not None else object(),
+        lambda db_name, *, cfg, workers: engine_calls.append((db_name, workers))
+        if engine_calls is not None
+        else object(),
     )
-    monkeypatch.setattr(
-        panel_build_sources,
-        "table_columns",
-        lambda engine, *, db_name, table_name: table_columns,
-    )
+    monkeypatch.setattr(panel_build_sources, "table_columns", lambda engine, *, db_name, table_name: table_columns)
 
     def _fake_read_sql(query, con, params):
         code = params["stock_code"]
@@ -157,11 +144,7 @@ def test_stock_code_helpers_accept_tushare_code_and_table_name() -> None:
 
 
 def test_normalize_columns_deduplicates_and_keeps_required_front() -> None:
-    assert _normalize_columns(["close", "ts_code", "trade_date", "close"]) == [
-        "trade_date",
-        "stock_code",
-        "close",
-    ]
+    assert _normalize_columns(["close", "ts_code", "trade_date", "close"]) == ["trade_date", "stock_code", "close"]
 
 
 def test_tushare_client_requires_explicit_configured_token(monkeypatch) -> None:
@@ -179,12 +162,7 @@ def test_tushare_stock_basic_error_redacts_vendor_echoed_token() -> None:
             raise RuntimeError("token不对，您传过来的是fake-fixture请确认")
 
     with pytest.raises(DataSourceError) as exc_info:
-        _load_tushare_stock_basic(
-            _FailingPro(),
-            include=None,
-            stock_limit=0,
-            token="fake-fixture",
-        )
+        _load_tushare_stock_basic(_FailingPro(), include=None, stock_limit=0, token="fake-fixture")
 
     message = str(exc_info.value)
     assert "fake-fixture" not in message
@@ -245,9 +223,7 @@ def test_build_panel_parquet_reads_tushare_list_and_mysql_tables(monkeypatch, tm
 def test_panel_debug_limit_does_not_truncate_distributed_stock_catalog(monkeypatch, tmp_path) -> None:
     _install_fake_sources(monkeypatch, tmp_path)
 
-    stats = build_panel_parquet(
-        build_parser().parse_args(["--workers", "1", "--stock-limit", "1", "--quiet"])
-    )
+    stats = build_panel_parquet(build_parser().parse_args(["--workers", "1", "--stock-limit", "1", "--quiet"]))
 
     output = tmp_path / "data" / "panel_cache" / "stock_daily.parquet"
     stock_basic = pd.read_csv(output.parent / "stock_basic.csv")
@@ -366,12 +342,7 @@ def test_build_panel_parquet_rejects_incomplete_ohlcv_rows(monkeypatch, tmp_path
             }
         ),
     }
-    _install_fake_sources(
-        monkeypatch,
-        tmp_path,
-        rows_by_code=rows_by_code,
-        incomplete_ohlcv_policy="reject",
-    )
+    _install_fake_sources(monkeypatch, tmp_path, rows_by_code=rows_by_code, incomplete_ohlcv_policy="reject")
 
     with pytest.raises(DataValidationError, match="OHLCV rows"):
         build_panel_parquet(build_parser().parse_args(["--workers", "1", "--quiet"]))
@@ -391,13 +362,7 @@ def test_build_panel_parquet_uses_configured_read_threads(monkeypatch, tmp_path)
 def test_dry_run_reads_but_does_not_replace_existing_panel(monkeypatch, tmp_path) -> None:
     _install_fake_sources(monkeypatch, tmp_path)
     output = tmp_path / "stock_daily.parquet"
-    pd.DataFrame(
-        {
-            "trade_date": ["20230102"],
-            "stock_code": ["OLD.SZ"],
-            "close": [1.0],
-        }
-    ).to_parquet(output, index=False)
+    pd.DataFrame({"trade_date": ["20230102"], "stock_code": ["OLD.SZ"], "close": [1.0]}).to_parquet(output, index=False)
 
     args = build_parser().parse_args(["--output", str(output), "--workers", "1", "--dry-run", "--quiet"])
     stats = build_panel_parquet(args)

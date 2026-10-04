@@ -36,6 +36,7 @@ TopN 仅使用信号时点数据，成交约束由执行层统一处理。旧的
 
 **Web 策略库**
 - 策略工作台：搜索与列表优先，研究聚焦固定展示在索引右侧，筛选按需展开，已选条件可单独移除；支持表头排序、批量回测和手机浏览
+- 批量回测采用受内存预算限制的独立 worker 进程；每个策略保留 Web 导出与正式缓存发布两段流程，部署参数见 `web/README.md`
 - 详情页面：先看收益和回撤，更多指标附解释；支持可缩放/全屏净值图、持仓、成交明细，返回时保留目录筛选
 - 详情阅读：固定页签和当前位置，长分析按需展开；工程错误以简明状态呈现，技术详情按需查看
 - 策略对比：同时比较 2-4 个策略的净值、超额收益、相关性
@@ -55,8 +56,13 @@ TopN 仅使用信号时点数据，成交约束由执行层统一处理。旧的
 python -m venv .venv
 .\.venv\Scripts\activate
 python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
+python -m pip install -r requirements.txt -c constraints-ci.txt
 ```
+
+NumPy 与 Numba 必须兼容，当前 CI 组合为 NumPy 2.4.6 / Numba 0.68.0 / llvmlite 0.50.0，
+Python 3.12 也已验证 NumPy 2.5.3 与同一 Numba/llvmlite 组合。CI 保留 NumPy 2.4.6 以支持 Python 3.11。
+`requirements.txt` 限制 NumPy `<2.6`、Numba `>=0.68,<0.69`，完整工作区同时安装 Matplotlib。
+请在项目 `.venv` 中启动 CLI 和 Web；依赖更新后，已运行进程需要重启才能加载新原生后端。
 
 **配置**
 
@@ -102,6 +108,12 @@ python -m web
 ## 策略开发工作流
 
 **使用 Codex 创建策略**
+
+Web 用户可在 `/codex` 面板选择六种持仓组合方式，以及组合净值、交易评估或单股调试模式，
+使用服务端本机 Codex 账号执行固定条件的真实回测迭代。固定权重组合直接回测用户配置，无需模型账号。
+独立 SDK 环境安装、账号登录、任务取消和达标安装方式见 [Web 使用说明](web/README.md#codex-策略生产面板)。
+达标校验同时核对真实摘要的审计、合同、日期、组合槽位和有限绩效数值；缺失证据不能安装。
+安装后由现有 Web 回测队列导出数据并发布正式缓存；面板权限沿用 `WEB_ADMIN_TOKEN`。
 
 1. 从默认模板开始：`strategies/templates/iterative_template.py`
 2. 在 `strategy_library/generated/<name>.py` 实现你的策略
@@ -260,6 +272,16 @@ exact 与逐策略性能配对在 `_004` 中因可用内存不足仅完成部分
 代码门禁或 quick smoke 结果当作外部正式验收完成。
 
 **专项检查**
+
+架构改动使用已有配对报告核验财务 exact、总耗时和内存，并检查阶段证据：
+
+```powershell
+python tools/rewrite_acceptance.py --baseline output/baseline.json --candidate output/candidate.json --paired-runs 15 --all-owners --require-architecture-evidence --json-out output/architecture_comparison.json
+```
+
+报告新增阶段差值与 `architecture_decision`：ACCEPT 返回 0，BLOCK 返回 1，DEFER 返回 2。
+新 Web 配对采集保留 profile 及导出/发布边界；缺测、旧报告和 quick 不构成完整架构验收。
+阶段计时可能重叠，不能相加；规则见 `docs/architecture/CURRENT_ARCHITECTURE.md`。
 
 ```powershell
 # 离线冒烟测试
@@ -605,7 +627,9 @@ MIT。详见 `LICENSE`
 2. 确保测试通过：`python -m pytest tests web/tests -q`
 3. 对于策略模板/能力变更：`python tools\llm_authoring_gate.py`
 4. 保持覆盖率：statement >= 84.70%, branch >= 70.30%
-5. 遵循现有代码风格：4 空格缩进、snake_case、确定性排序
+5. 遵循 `.editorconfig` 和 `pyproject.toml` 的 Python 规则：4 空格、snake_case、双引号、
+   Ruff 导入排序与格式检查；前端使用 `npm --prefix web/frontend run format:check`。
+   修复命令和检查范围见 [项目手册“验证”](docs/handbook.md#11-验证)。
 
 ## 引用
 

@@ -17,11 +17,7 @@ def _akshare_index_timing_columns(columns: list[str] | None) -> list[str] | None
     if columns is None:
         return None
     unsupported = {"amount", "成交额", "成交额(元)"}
-    return [
-        column
-        for column in columns
-        if str(column or "").strip().casefold() not in unsupported
-    ]
+    return [column for column in columns if str(column or "").strip().casefold() not in unsupported]
 
 
 def _read_timing_frame(code, df, *, start_date, end_date, columns, remote_reader, label):
@@ -36,8 +32,7 @@ def _read_timing_frame(code, df, *, start_date, end_date, columns, remote_reader
             end_date = end_ts.strftime("%Y%m%d")
     local_dir = _get_local_data_dir()
     if local_dir is not None and _resolve_local_price_path(local_dir, str(code)) is not None:
-        return _read_local_daily(local_dir, str(code), start_date=start_date,
-                                 end_date=end_date, columns=columns).copy()
+        return _read_local_daily(local_dir, str(code), start_date=start_date, end_date=end_date, columns=columns).copy()
     return remote_reader(str(code), start_date=str(start_date), end_date=str(end_date), columns=columns)
 
 
@@ -53,9 +48,15 @@ def read_index_for_timing(
     """Read index data for strategy timing builders."""
     from .akshare_source import read_index_daily_from_akshare
 
-    return _read_timing_frame(symbol_code, df, start_date=start_date, end_date=end_date,
-                              columns=_akshare_index_timing_columns(columns),
-                              remote_reader=read_index_daily_from_akshare, label="index")
+    return _read_timing_frame(
+        symbol_code,
+        df,
+        start_date=start_date,
+        end_date=end_date,
+        columns=_akshare_index_timing_columns(columns),
+        remote_reader=read_index_daily_from_akshare,
+        label="index",
+    )
 
 
 def read_board_index_for_timing(
@@ -70,9 +71,15 @@ def read_board_index_for_timing(
     """Read THS board index data without a MySQL or TuShare dependency."""
     from .akshare_source import read_board_index_daily_from_akshare
 
-    return _read_timing_frame(ths_index_code, _df, start_date=start_date, end_date=end_date,
-                              columns=columns, remote_reader=read_board_index_daily_from_akshare,
-                              label="board index")
+    return _read_timing_frame(
+        ths_index_code,
+        _df,
+        start_date=start_date,
+        end_date=end_date,
+        columns=columns,
+        remote_reader=read_board_index_daily_from_akshare,
+        label="board index",
+    )
 
 
 def read_board_member_dict(path: str | Path | None = None) -> dict:
@@ -90,9 +97,7 @@ def read_board_member_dict(path: str | Path | None = None) -> dict:
 
 
 def create_board_member_cache(
-    *,
-    member_dict: dict | None = None,
-    member_path: str | Path | None = None,
+    *, member_dict: dict | None = None, member_path: str | Path | None = None
 ) -> BoardMemberCache:
     return BoardMemberCache(dict(member_dict) if member_dict is not None else read_board_member_dict(member_path))
 

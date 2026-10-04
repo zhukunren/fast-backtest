@@ -5,7 +5,6 @@ import pytest
 
 from strategies.api import apply_guardrails, finalize_signals
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -26,9 +25,7 @@ def _frame(rows: int = 3) -> pd.DataFrame:
 def test_finalize_signals_emits_raw_intent_without_next_bar_tradability() -> None:
     frame = _frame(2)
     out = finalize_signals(
-        frame,
-        pd.Series([True, False], index=frame.index),
-        pd.Series([False, False], index=frame.index),
+        frame, pd.Series([True, False], index=frame.index), pd.Series([False, False], index=frame.index)
     )
 
     assert out["buy_signal_raw"].tolist() == [True, False]
@@ -41,22 +38,14 @@ def test_finalize_signals_rejects_string_boole() -> None:
     frame = _frame(2)
 
     with pytest.raises(ValueError, match="boolean-compatible"):
-        finalize_signals(
-            frame,
-            pd.Series(["False", "False"], index=frame.index),
-            pd.Series(False, index=frame.index),
-        )
+        finalize_signals(frame, pd.Series(["False", "False"], index=frame.index), pd.Series(False, index=frame.index))
 
 
 def test_finalize_signals_rejects_misaligned_index() -> None:
     frame = _frame(2)
 
     with pytest.raises(ValueError, match="index must exactly match"):
-        finalize_signals(
-            frame,
-            pd.Series([True, False], index=[10, 11]),
-            pd.Series(False, index=frame.index),
-        )
+        finalize_signals(frame, pd.Series([True, False], index=[10, 11]), pd.Series(False, index=frame.index))
 
 
 def test_finalize_signals_accepts_boolean_compatible_numeric_and_null_values() -> None:
@@ -73,35 +62,23 @@ def test_finalize_signals_accepts_boolean_compatible_numeric_and_null_values() -
 
 
 @pytest.mark.parametrize("invalid_score", [float("nan"), float("inf"), float("-inf")])
-def test_apply_guardrails_rejects_non_finite_buy_candidate_sort_values(
-    invalid_score: float,
-) -> None:
+def test_apply_guardrails_rejects_non_finite_buy_candidate_sort_values(invalid_score: float) -> None:
     frame = _frame(2)
     frame["score"] = [invalid_score, 1.0]
 
     with pytest.raises(ValueError, match="finite real numbers"):
         apply_guardrails(
-            frame,
-            pd.Series([True, False], index=frame.index),
-            pd.Series(False, index=frame.index),
-            ["-score"],
+            frame, pd.Series([True, False], index=frame.index), pd.Series(False, index=frame.index), ["-score"]
         )
 
 
 @pytest.mark.parametrize("invalid_score", [True, "1.0"])
-def test_apply_guardrails_rejects_non_numeric_buy_candidate_sort_values(
-    invalid_score: object,
-) -> None:
+def test_apply_guardrails_rejects_non_numeric_buy_candidate_sort_values(invalid_score: object) -> None:
     frame = _frame(1)
     frame["score"] = [invalid_score]
 
     with pytest.raises(ValueError, match="finite real numbers"):
-        apply_guardrails(
-            frame,
-            pd.Series(True, index=frame.index),
-            pd.Series(False, index=frame.index),
-            ["-score"],
-        )
+        apply_guardrails(frame, pd.Series(True, index=frame.index), pd.Series(False, index=frame.index), ["-score"])
 
 
 def test_apply_guardrails_only_validates_sort_values_on_buy_candidates() -> None:
@@ -109,10 +86,7 @@ def test_apply_guardrails_only_validates_sort_values_on_buy_candidates() -> None
     frame["score"] = [float("nan"), 1.0]
 
     buy_raw, sell_raw, out = apply_guardrails(
-        frame,
-        pd.Series([False, True], index=frame.index),
-        pd.Series(False, index=frame.index),
-        ["-score"],
+        frame, pd.Series([False, True], index=frame.index), pd.Series(False, index=frame.index), ["-score"]
     )
 
     assert buy_raw.tolist() == [False, True]
@@ -125,9 +99,4 @@ def test_apply_guardrails_rejects_stock_code_as_sort_priority() -> None:
     frame = _frame(1)
 
     with pytest.raises(ValueError, match="finite real numbers"):
-        apply_guardrails(
-            frame,
-            pd.Series(True, index=frame.index),
-            pd.Series(False, index=frame.index),
-            ["stock_code"],
-        )
+        apply_guardrails(frame, pd.Series(True, index=frame.index), pd.Series(False, index=frame.index), ["stock_code"])

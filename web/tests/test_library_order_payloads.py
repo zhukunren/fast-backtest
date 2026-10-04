@@ -35,56 +35,57 @@ def _ledger_run_result(
     )
     return curve_result(equity_curve=equity_curve, engine_id="broker", execution=execution)
 
+
 def test_build_trades_payload_exports_order_records_for_ledger_engines():
     orders_df = pd.DataFrame(
-                [
-                    {
-                        "order_id": "order_3",
-                        "slot_id": "df_2_1",
-                        "trade_date": "2024-01-03",
-                        "stock_code": "300003.SZ",
-                        "side": "buy",
-                        "qty": 100,
-                        "filled_qty": 0,
-                        "price": 10.0,
-                        "status": "rejected",
-                        "reason": "insufficient_cash",
-                        "source": "strategy",
-                        "exec_price_type": "open",
-                        "note": "",
-                    },
-                    {
-                        "order_id": "order_2",
-                        "slot_id": "df_2_1",
-                        "trade_date": "2024-01-03",
-                        "stock_code": "300002.SZ",
-                        "side": "buy",
-                        "qty": 100,
-                        "filled_qty": 0,
-                        "price": 9.9,
-                        "status": "skipped",
-                        "reason": "limit_locked",
-                        "source": "strategy",
-                        "exec_price_type": "open",
-                        "note": "",
-                    },
-                    {
-                        "order_id": "order_1",
-                        "slot_id": "df_2_1",
-                        "trade_date": "2024-01-02",
-                        "stock_code": "300001.SZ",
-                        "side": "buy",
-                        "qty": 100,
-                        "filled_qty": 100,
-                        "price": 9.8,
-                        "status": "filled",
-                        "reason": "",
-                        "source": "strategy",
-                        "exec_price_type": "open",
-                        "note": "filled",
-                    },
-                ]
-            )
+        [
+            {
+                "order_id": "order_3",
+                "slot_id": "df_2_1",
+                "trade_date": "2024-01-03",
+                "stock_code": "300003.SZ",
+                "side": "buy",
+                "qty": 100,
+                "filled_qty": 0,
+                "price": 10.0,
+                "status": "rejected",
+                "reason": "insufficient_cash",
+                "source": "strategy",
+                "exec_price_type": "open",
+                "note": "",
+            },
+            {
+                "order_id": "order_2",
+                "slot_id": "df_2_1",
+                "trade_date": "2024-01-03",
+                "stock_code": "300002.SZ",
+                "side": "buy",
+                "qty": 100,
+                "filled_qty": 0,
+                "price": 9.9,
+                "status": "skipped",
+                "reason": "limit_locked",
+                "source": "strategy",
+                "exec_price_type": "open",
+                "note": "",
+            },
+            {
+                "order_id": "order_1",
+                "slot_id": "df_2_1",
+                "trade_date": "2024-01-02",
+                "stock_code": "300001.SZ",
+                "side": "buy",
+                "qty": 100,
+                "filled_qty": 100,
+                "price": 9.8,
+                "status": "filled",
+                "reason": "",
+                "source": "strategy",
+                "exec_price_type": "open",
+                "note": "filled",
+            },
+        ]
+    )
     run_result = _ledger_run_result(orders_df=orders_df)
 
     payload = build_trades_payload(run_result)

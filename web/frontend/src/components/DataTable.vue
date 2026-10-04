@@ -22,31 +22,34 @@ interface DataTableCellPresentation {
   valueClass?: string
 }
 
-const props = withDefaults(defineProps<{
-  columns: DataTableColumn[]
-  rows: TableRow[]
-  emptyText?: string
-  compact?: boolean
-  ariaLabel?: string
-  caption?: string
-  rowKey?: RowKeyResolver
-  pageSize?: number
-  pageSizeOptions?: number[]
-  stickyFirstColumn?: boolean
-  sortable?: boolean
-  columnChooser?: boolean
-  cellPresentation?: (column: DataTableColumn, value: TableValue, row: TableRow) => DataTableCellPresentation | null
-}>(), {
-  emptyText: '暂无数据',
-  compact: false,
-  ariaLabel: '',
-  caption: '',
-  pageSize: 0,
-  pageSizeOptions: () => [25, 50, 100],
-  stickyFirstColumn: false,
-  sortable: false,
-  columnChooser: false,
-})
+const props = withDefaults(
+  defineProps<{
+    columns: DataTableColumn[]
+    rows: TableRow[]
+    emptyText?: string
+    compact?: boolean
+    ariaLabel?: string
+    caption?: string
+    rowKey?: RowKeyResolver
+    pageSize?: number
+    pageSizeOptions?: number[]
+    stickyFirstColumn?: boolean
+    sortable?: boolean
+    columnChooser?: boolean
+    cellPresentation?: (column: DataTableColumn, value: TableValue, row: TableRow) => DataTableCellPresentation | null
+  }>(),
+  {
+    emptyText: '暂无数据',
+    compact: false,
+    ariaLabel: '',
+    caption: '',
+    pageSize: 0,
+    pageSizeOptions: () => [25, 50, 100],
+    stickyFirstColumn: false,
+    sortable: false,
+    columnChooser: false,
+  },
+)
 
 const currentPage = ref(1)
 const selectedPageSize = ref(normalizePageSize(props.pageSize))
@@ -56,16 +59,14 @@ const visibleColumnKeys = ref<string[]>(defaultVisibleColumnKeys(props.columns))
 
 const isPaginated = computed(() => normalizePageSize(props.pageSize) > 0)
 const visibleCaption = computed(() => props.caption.trim())
-const accessibleName = computed(() => (
-  props.ariaLabel.trim() || visibleCaption.value || '数据表格'
-))
+const accessibleName = computed(() => props.ariaLabel.trim() || visibleCaption.value || '数据表格')
 const visibleColumns = computed(() => {
   if (!props.columnChooser) return props.columns
   const visible = new Set(visibleColumnKeys.value)
-  return props.columns.filter(column => visible.has(column.key))
+  return props.columns.filter((column) => visible.has(column.key))
 })
 const sortedRows = computed(() => {
-  const column = props.columns.find(item => item.key === sortKey.value)
+  const column = props.columns.find((item) => item.key === sortKey.value)
   if (!column || !isColumnSortable(column)) return props.rows
   const direction = sortDirection.value === 'ascending' ? 1 : -1
   return props.rows
@@ -74,12 +75,10 @@ const sortedRows = computed(() => {
       const comparison = compareTableValues(left.row[column.key], right.row[column.key])
       return comparison === 0 ? left.index - right.index : comparison * direction
     })
-    .map(item => item.row)
+    .map((item) => item.row)
 })
 const normalizedPageSizeOptions = computed(() => {
-  const options = props.pageSizeOptions
-    .map(normalizePageSize)
-    .filter(value => value > 0)
+  const options = props.pageSizeOptions.map(normalizePageSize).filter((value) => value > 0)
   const currentSize = selectedPageSize.value
   if (currentSize > 0) options.push(currentSize)
   return [...new Set(options)].sort((left, right) => left - right)
@@ -94,10 +93,7 @@ const pageStartIndex = computed(() => {
 })
 const displayedRows = computed(() => {
   if (!isPaginated.value || selectedPageSize.value <= 0) return sortedRows.value
-  return sortedRows.value.slice(
-    pageStartIndex.value,
-    pageStartIndex.value + selectedPageSize.value,
-  )
+  return sortedRows.value.slice(pageStartIndex.value, pageStartIndex.value + selectedPageSize.value)
 })
 const pageRangeText = computed(() => {
   if (!props.rows.length) return '共 0 条'
@@ -106,20 +102,27 @@ const pageRangeText = computed(() => {
   return `第 ${start}-${end} 条，共 ${props.rows.length} 条`
 })
 
-watch(() => props.pageSize, value => {
-  selectedPageSize.value = normalizePageSize(value)
-  currentPage.value = 1
-})
+watch(
+  () => props.pageSize,
+  (value) => {
+    selectedPageSize.value = normalizePageSize(value)
+    currentPage.value = 1
+  },
+)
 
-watch(() => props.columns, columns => {
-  const available = new Set(columns.map(column => column.key))
-  const retained = visibleColumnKeys.value.filter(key => available.has(key))
-  const additions = columns
-    .filter(column => column.defaultVisible !== false && !retained.includes(column.key))
-    .map(column => column.key)
-  visibleColumnKeys.value = [...retained, ...additions]
-  if (sortKey.value && !available.has(sortKey.value)) sortKey.value = ''
-}, { deep: true })
+watch(
+  () => props.columns,
+  (columns) => {
+    const available = new Set(columns.map((column) => column.key))
+    const retained = visibleColumnKeys.value.filter((key) => available.has(key))
+    const additions = columns
+      .filter((column) => column.defaultVisible !== false && !retained.includes(column.key))
+      .map((column) => column.key)
+    visibleColumnKeys.value = [...retained, ...additions]
+    if (sortKey.value && !available.has(sortKey.value)) sortKey.value = ''
+  },
+  { deep: true },
+)
 
 watch([() => props.rows, () => props.rows.length], () => {
   currentPage.value = 1
@@ -129,7 +132,7 @@ watch(selectedPageSize, () => {
   currentPage.value = 1
 })
 
-watch(pageCount, count => {
+watch(pageCount, (count) => {
   currentPage.value = Math.min(Math.max(1, currentPage.value), count)
 })
 
@@ -139,8 +142,8 @@ function normalizePageSize(value: number): number {
 }
 
 function defaultVisibleColumnKeys(columns: DataTableColumn[]): string[] {
-  const preferred = columns.filter(column => column.defaultVisible !== false).map(column => column.key)
-  return preferred.length ? preferred : columns.slice(0, 1).map(column => column.key)
+  const preferred = columns.filter((column) => column.defaultVisible !== false).map((column) => column.key)
+  return preferred.length ? preferred : columns.slice(0, 1).map((column) => column.key)
 }
 
 function isColumnSortable(column: DataTableColumn): boolean {
@@ -169,12 +172,12 @@ function columnSortState(column: DataTableColumn): SortDirection | 'none' | unde
 function toggleColumn(columnKey: string) {
   if (visibleColumnKeys.value.includes(columnKey)) {
     if (visibleColumnKeys.value.length <= 1) return
-    visibleColumnKeys.value = visibleColumnKeys.value.filter(key => key !== columnKey)
+    visibleColumnKeys.value = visibleColumnKeys.value.filter((key) => key !== columnKey)
     if (sortKey.value === columnKey) sortKey.value = ''
   } else {
     visibleColumnKeys.value = props.columns
-      .map(column => column.key)
-      .filter(key => key === columnKey || visibleColumnKeys.value.includes(key))
+      .map((column) => column.key)
+      .filter((key) => key === columnKey || visibleColumnKeys.value.includes(key))
   }
 }
 
@@ -207,10 +210,7 @@ function compareTableValues(left: TableValue, right: TableValue): number {
 }
 
 function shiftPage(step: number) {
-  currentPage.value = Math.min(
-    pageCount.value,
-    Math.max(1, currentPage.value + step),
-  )
+  currentPage.value = Math.min(pageCount.value, Math.max(1, currentPage.value + step))
 }
 
 function resolveRowKey(row: TableRow, pageRowIndex: number): string | number {
@@ -273,22 +273,12 @@ function resolveCellPresentation(column: DataTableColumn, value: TableValue, row
         </fieldset>
       </details>
     </div>
-    <div
-      class="data-table-wrap"
-      :class="{ compact }"
-      role="region"
-      :aria-label="accessibleName"
-      tabindex="0"
-    >
-      <table
-        class="data-table"
-        :class="{ 'is-sticky-first-column': stickyFirstColumn }"
-      >
-        <caption
-          class="data-table-caption"
-          :class="{ 'is-visually-hidden': !visibleCaption }"
-        >
-          {{ visibleCaption || accessibleName }}
+    <div class="data-table-wrap" :class="{ compact }" role="region" :aria-label="accessibleName" tabindex="0">
+      <table class="data-table" :class="{ 'is-sticky-first-column': stickyFirstColumn }">
+        <caption class="data-table-caption" :class="{ 'is-visually-hidden': !visibleCaption }">
+          {{
+            visibleCaption || accessibleName
+          }}
         </caption>
         <thead>
           <tr>
@@ -317,10 +307,7 @@ function resolveCellPresentation(column: DataTableColumn, value: TableValue, row
           </tr>
         </thead>
         <tbody>
-          <tr
-            v-for="(row, rowIndex) in displayedRows"
-            :key="resolveRowKey(row, rowIndex)"
-          >
+          <tr v-for="(row, rowIndex) in displayedRows" :key="resolveRowKey(row, rowIndex)">
             <td
               v-for="column in visibleColumns"
               :key="column.key"
@@ -329,14 +316,14 @@ function resolveCellPresentation(column: DataTableColumn, value: TableValue, row
               :data-label="column.label"
             >
               <slot name="cell" :column="column" :row="row" :value="row[column.key]">
-              <span
-                v-if="resolveCellPresentation(column, row[column.key], row).badgeClass"
-                class="trade-tag"
-                :class="resolveCellPresentation(column, row[column.key], row).badgeClass"
-              >
-                {{ formatCell(row[column.key]) }}
-              </span>
-              <span v-else>{{ formatCell(row[column.key]) }}</span>
+                <span
+                  v-if="resolveCellPresentation(column, row[column.key], row).badgeClass"
+                  class="trade-tag"
+                  :class="resolveCellPresentation(column, row[column.key], row).badgeClass"
+                >
+                  {{ formatCell(row[column.key]) }}
+                </span>
+                <span v-else>{{ formatCell(row[column.key]) }}</span>
               </slot>
             </td>
           </tr>
@@ -344,11 +331,7 @@ function resolveCellPresentation(column: DataTableColumn, value: TableValue, row
       </table>
     </div>
 
-    <nav
-      v-if="isPaginated"
-      class="data-table-pagination"
-      :aria-label="`${accessibleName}分页`"
-    >
+    <nav v-if="isPaginated" class="data-table-pagination" :aria-label="`${accessibleName}分页`">
       <span class="data-table-page-status" aria-live="polite" aria-atomic="true">
         {{ pageRangeText }} · 第 {{ currentPage }}/{{ pageCount }} 页
       </span>
@@ -356,11 +339,7 @@ function resolveCellPresentation(column: DataTableColumn, value: TableValue, row
         <label class="data-table-page-size">
           <span>每页</span>
           <select v-model.number="selectedPageSize" aria-label="每页显示行数">
-            <option
-              v-for="option in normalizedPageSizeOptions"
-              :key="option"
-              :value="option"
-            >
+            <option v-for="option in normalizedPageSizeOptions" :key="option" :value="option">
               {{ option }}
             </option>
           </select>

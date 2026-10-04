@@ -1,6 +1,7 @@
 """
 Net value plotting helpers.
 """
+
 from __future__ import annotations
 
 import os
@@ -56,51 +57,27 @@ def _plot_series(fig: Any, go: Any, df: pd.DataFrame, win_rates: object) -> None
             legend_name = f"{col} | 胜率 {rate:.1f}%"
         else:
             legend_name = col
-        fig.add_trace(
-            go.Scatter(
-                x=df["trade_date_str"],
-                y=df[col],
-                mode="lines",
-                name=legend_name,
-            ),
-            row=1,
-            col=1,
-        )
+        fig.add_trace(go.Scatter(x=df["trade_date_str"], y=df[col], mode="lines", name=legend_name), row=1, col=1)
 
 
 def _plot_position_series(fig: Any, go: Any, df: pd.DataFrame, position_col: str | None) -> None:
     if position_col is not None:
         fig.add_trace(
-            go.Bar(
-                x=df["trade_date_str"],
-                y=df[position_col],
-                name="持仓市值",
-                opacity=0.6,
-            ),
+            go.Bar(x=df["trade_date_str"], y=df[position_col], name="持仓市值", opacity=0.6),
             row=2,
             col=1,
             secondary_y=False,
         )
         if "utilization_rate" in df.columns:
             fig.add_trace(
-                go.Scatter(
-                    x=df["trade_date_str"],
-                    y=df["utilization_rate"],
-                    mode="lines",
-                    name="资金利用率",
-                ),
+                go.Scatter(x=df["trade_date_str"], y=df["utilization_rate"], mode="lines", name="资金利用率"),
                 row=2,
                 col=1,
                 secondary_y=True,
             )
     elif "utilization_rate" in df.columns:
         fig.add_trace(
-            go.Bar(
-                x=df["trade_date_str"],
-                y=df["utilization_rate"],
-                name="资金利用率",
-                opacity=0.6,
-            ),
+            go.Bar(x=df["trade_date_str"], y=df["utilization_rate"], name="资金利用率", opacity=0.6),
             row=2,
             col=1,
             secondary_y=False,
@@ -112,15 +89,10 @@ def _plot_title(win_rates: object) -> str:
         return "净值与资金利用率"
     if "日胜率" in win_rates:
         parts = [
-            f"{key}: {win_rates[key]:.2f}%"
-            for key in ("日胜率", "周胜率", "月胜率", "最大回撤")
-            if key in win_rates
+            f"{key}: {win_rates[key]:.2f}%" for key in ("日胜率", "周胜率", "月胜率", "最大回撤") if key in win_rates
         ]
     else:
-        parts = [
-            f"{key}: {(raw * 100 if raw <= 1 else raw):.1f}%"
-            for key, raw in win_rates.items()
-        ]
+        parts = [f"{key}: {(raw * 100 if raw <= 1 else raw):.1f}%" for key, raw in win_rates.items()]
     subtitle = " | ".join(parts)
     return f"净值与资金利用率<br><sup>{subtitle}</sup>" if subtitle else "净值与资金利用率"
 
@@ -129,12 +101,7 @@ def _configure_plot_axes(fig: Any, df: pd.DataFrame) -> None:
     n = len(df)
     step = max(1, n // 10)
     tickvals = df["trade_date_str"].iloc[::step].tolist()
-    fig.update_xaxes(
-        title_text="日期",
-        type="category",
-        tickmode="array",
-        tickvals=tickvals,
-    )
+    fig.update_xaxes(title_text="日期", type="category", tickmode="array", tickvals=tickvals)
     fig.update_yaxes(title_text="净值", row=1, col=1)
     fig.update_yaxes(title_text="市值", row=2, col=1, secondary_y=False)
     fig.update_yaxes(title_text="资金利用率", tickformat=".0%", row=2, col=1, secondary_y=True)
@@ -143,6 +110,7 @@ def _configure_plot_axes(fig: Any, df: pd.DataFrame) -> None:
 # ---------------------------------------------------------------------------
 # Net value chart
 # ---------------------------------------------------------------------------
+
 
 def plot_net_value(df, win_rates=None, show_fn=show_plotly_figure):
     import plotly.graph_objects as go
@@ -175,10 +143,7 @@ def plot_net_value(df, win_rates=None, show_fn=show_plotly_figure):
     _plot_position_series(fig, go, df, position_col)
 
     fig.update_layout(
-        title=dict(text=_plot_title(win_rates), x=0.5),
-        template="plotly",
-        hovermode="x unified",
-        showlegend=True,
+        title=dict(text=_plot_title(win_rates), x=0.5), template="plotly", hovermode="x unified", showlegend=True
     )
 
     _configure_plot_axes(fig, df)

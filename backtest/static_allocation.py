@@ -16,10 +16,8 @@ from .constraints import check_execution_quote, max_trade_qty
 from .execution_state_machine import ExecutionPhase, ExecutionStateMachine
 from .ledger_contracts import DailySnapshot
 from .panel_native import QuoteStore
-from .portfolio_quotes import (
-    price_map_for_date as _price_map_for_date,
-    quote_bar_for_date as _quote_bar_for_date,
-)
+from .portfolio_quotes import price_map_for_date as _price_map_for_date
+from .portfolio_quotes import quote_bar_for_date as _quote_bar_for_date
 from .static_allocation_contracts import (
     StaticAllocationConfig,
     StaticAllocationCostConfig,
@@ -32,24 +30,17 @@ from .static_allocation_contracts import (
     validate_explicit_trade_days,
 )
 
-
 _EXECUTION_PHASE_BY_PRICE_COLUMN = {"open": 0, "close": 1}
 _REBALANCE_SIZING_PRICE_COLUMN = "open"
 
 
 def _validate_quote_store(
-    quotes: QuoteStore,
-    *,
-    output_codes: tuple[str, ...],
-    start_date: pd.Timestamp | None,
-    end_date: pd.Timestamp | None,
+    quotes: QuoteStore, *, output_codes: tuple[str, ...], start_date: pd.Timestamp | None, end_date: pd.Timestamp | None
 ) -> None:
     if not isinstance(quotes, QuoteStore) or quotes.index.row_count <= 0:
         raise DataValidationError("QuoteStore must be non-empty.")
     missing_columns = sorted(
-        {"trade_date", "stock_code", "open", "high", "low", "close"}
-        - set(quotes.columns),
-        key=str.casefold,
+        {"trade_date", "stock_code", "open", "high", "low", "close"} - set(quotes.columns), key=str.casefold
     )
     if missing_columns:
         raise DataValidationError(f"QuoteStore missing columns: {missing_columns}")
@@ -76,15 +67,10 @@ def _validate_quote_store(
             if bool(invalid.any()):
                 bad_dates = dates[inside][invalid][:5]
                 sample = [pd.Timestamp(value).strftime("%Y-%m-%d") for value in bad_dates]
-                raise DataValidationError(
-                    f"{code}: invalid {column} values, dates={sample}"
-                )
+                raise DataValidationError(f"{code}: invalid {column} values, dates={sample}")
 
 
-def _build_period_start_days(
-    trade_days: pd.DatetimeIndex,
-    period_freq: str,
-) -> set[pd.Timestamp]:
+def _build_period_start_days(trade_days: pd.DatetimeIndex, period_freq: str) -> set[pd.Timestamp]:
     out: set[pd.Timestamp] = set()
     previous_period = None
     for day in trade_days:
@@ -95,10 +81,7 @@ def _build_period_start_days(
     return out
 
 
-def _build_custom_rebalance_days(
-    trade_days: pd.DatetimeIndex,
-    raw_dates: tuple[object, ...],
-) -> set[pd.Timestamp]:
+def _build_custom_rebalance_days(trade_days: pd.DatetimeIndex, raw_dates: tuple[object, ...]) -> set[pd.Timestamp]:
     if len(trade_days) == 0 or not raw_dates:
         return set()
     days = pd.DatetimeIndex(trade_days).sort_values()
@@ -114,9 +97,7 @@ def _build_custom_rebalance_days(
 
 
 def _build_rebalance_days(
-    trade_days: pd.DatetimeIndex,
-    frequency: str,
-    custom_dates: tuple[object, ...] = (),
+    trade_days: pd.DatetimeIndex, frequency: str, custom_dates: tuple[object, ...] = ()
 ) -> set[pd.Timestamp]:
     if custom_dates:
         return _build_custom_rebalance_days(trade_days, custom_dates)
@@ -135,11 +116,7 @@ def _build_rebalance_days(
 
 
 def _trade_rejection(
-    *,
-    bar: dict[str, float | str | None] | None,
-    code: str,
-    side: str,
-    config: StaticAllocationConfig,
+    *, bar: dict[str, float | str | None] | None, code: str, side: str, config: StaticAllocationConfig
 ) -> str | None:
     constraints = config.trade_constraints
     if constraints is None:
@@ -208,12 +185,7 @@ def _normalize_execution_price_column(value: object, *, field_name: str) -> str:
 
 
 def _planned_rebalance_delta(
-    *,
-    code: str,
-    current_qty: int,
-    target_value: float,
-    sizing_price: float | None,
-    lot_size: int,
+    *, code: str, current_qty: int, target_value: float, sizing_price: float | None, lot_size: int
 ) -> tuple[str, int, float] | None:
     if sizing_price is None or sizing_price <= 0:
         return None
@@ -251,40 +223,18 @@ def _run_rebalance(
     buy_price_col: str,
     sell_price_col: str,
 ) -> None:
-    sell_prices = _price_map_for_date(
-        quotes,
-        codes=output_codes,
-        date=date,
-        column=sell_price_col,
-    )
-    buy_prices = _price_map_for_date(
-        quotes,
-        codes=output_codes,
-        date=date,
-        column=buy_price_col,
-    )
+    sell_prices = _price_map_for_date(quotes, codes=output_codes, date=date, column=sell_price_col)
+    buy_prices = _price_map_for_date(quotes, codes=output_codes, date=date, column=buy_price_col)
 
     # Target shares are frozen at the opening phase.  high/low/close are
     # end-of-day reference fills, so their realized prices cannot feed back
     # into same-day order quantities.
-    sizing_prices = _price_map_for_date(
-        quotes,
-        codes=output_codes,
-        date=date,
-        column=_REBALANCE_SIZING_PRICE_COLUMN,
-    )
-    equity_before = broker.mark_to_market(
-        sizing_prices,
-        trade_date=str(date.date()),
-        log_missing=True,
-    )
+    sizing_prices = _price_map_for_date(quotes, codes=output_codes, date=date, column=_REBALANCE_SIZING_PRICE_COLUMN)
+    equity_before = broker.mark_to_market(sizing_prices, trade_date=str(date.date()), log_missing=True)
     if equity_before <= 0:
         return
     target_exposure = 1.0 - float(config.cash_buffer_pct)
-    targets = {
-        code: float(equity_before) * target_exposure * weight
-        for code, weight in target_weights.items()
-    }
+    targets = {code: float(equity_before) * target_exposure * weight for code, weight in target_weights.items()}
     cash_reserve = max(float(equity_before) * float(config.cash_buffer_pct), 0.0)
 
     sell_plans: list[tuple[str, int]] = []
@@ -320,27 +270,13 @@ def _run_rebalance(
             if _trade_rejection(bar=bar, code=code, side="sell", config=config) is not None:
                 continue
             qty = _constrained_qty(
-                qty=planned_qty,
-                bar=bar,
-                code=code,
-                side="sell",
-                position_qty=broker.position_qty(code),
-                config=config,
+                qty=planned_qty, bar=bar, code=code, side="sell", position_qty=broker.position_qty(code), config=config
             )
             if qty > 0:
-                broker.sell(
-                    trade_date=str(date.date()),
-                    stock_code=code,
-                    price=price,
-                    qty=qty,
-                    note="rebalance",
-                )
+                broker.sell(trade_date=str(date.date()), stock_code=code, price=price, qty=qty, note="rebalance")
 
     def _execute_buys() -> None:
-        for code, planned_qty, _gap_value in sorted(
-            buy_plans,
-            key=lambda item: (-item[2], item[0].casefold()),
-        ):
+        for code, planned_qty, _gap_value in sorted(buy_plans, key=lambda item: (-item[2], item[0].casefold())):
             price = buy_prices.get(code)
             if price is None or price <= 0:
                 continue
@@ -350,27 +286,12 @@ def _run_rebalance(
             available_cash = max(float(broker.cash) - cash_reserve, 0.0)
             if available_cash <= 0:
                 break
-            cash_limited_qty = normalize_buy_qty(
-                code,
-                int(available_cash // price),
-                lot_size=int(config.lot_size),
-            )
+            cash_limited_qty = normalize_buy_qty(code, int(available_cash // price), lot_size=int(config.lot_size))
             qty = min(planned_qty, cash_limited_qty)
-            qty = _constrained_qty(
-                qty=qty,
-                bar=bar,
-                code=code,
-                side="buy",
-                position_qty=None,
-                config=config,
-            )
+            qty = _constrained_qty(qty=qty, bar=bar, code=code, side="buy", position_qty=None, config=config)
             if qty > 0:
                 broker.buy(
-                    trade_date=str(date.date()),
-                    stock_code=code,
-                    price=price,
-                    qty=qty,
-                    cash_budget=available_cash,
+                    trade_date=str(date.date()), stock_code=code, price=price, qty=qty, cash_budget=available_cash
                 )
 
     if _EXECUTION_PHASE_BY_PRICE_COLUMN[sell_price_col] <= _EXECUTION_PHASE_BY_PRICE_COLUMN[buy_price_col]:
@@ -391,12 +312,7 @@ def _build_daily_row(
     initial_capital: float,
     rebalance: bool,
 ) -> dict[str, object]:
-    close_map = _price_map_for_date(
-        quotes,
-        codes=output_codes,
-        date=date,
-        column=mark_price_col,
-    )
+    close_map = _price_map_for_date(quotes, codes=output_codes, date=date, column=mark_price_col)
     equity = broker.mark_to_market(close_map, trade_date=str(date.date()), log_missing=True)
     position_value = max(float(equity) - float(broker.cash), 0.0)
     snapshot = DailySnapshot(
@@ -431,80 +347,42 @@ def _positions_frame(broker: SimpleBroker) -> pd.DataFrame:
             "last_price": float(position.last_price),
             "last_date": position.last_date,
         }
-        for code, position in sorted(
-            broker.positions.items(), key=lambda item: item[0].casefold()
-        )
+        for code, position in sorted(broker.positions.items(), key=lambda item: item[0].casefold())
         if int(position.qty) > 0
     ]
-    return pd.DataFrame(
-        rows,
-        columns=["stock_code", "qty", "avg_cost", "last_price", "last_date"],
-    )
+    return pd.DataFrame(rows, columns=["stock_code", "qty", "avg_cost", "last_price", "last_date"])
 
 
 def _orders_frame(broker: SimpleBroker) -> pd.DataFrame:
-    return (
-        pd.DataFrame([order.to_intent().to_record() for order in broker.orders])
-        if broker.orders
-        else pd.DataFrame()
-    )
+    return pd.DataFrame([order.to_intent().to_record() for order in broker.orders]) if broker.orders else pd.DataFrame()
 
 
 def _fills_frame(broker: SimpleBroker) -> pd.DataFrame:
-    return (
-        pd.DataFrame([fill.to_event().to_record() for fill in broker.fills])
-        if broker.fills
-        else pd.DataFrame()
-    )
+    return pd.DataFrame([fill.to_event().to_record() for fill in broker.fills]) if broker.fills else pd.DataFrame()
 
 
-def run_static_allocation_backtest(
-    quotes: QuoteStore,
-    config: StaticAllocationConfig,
-) -> StaticAllocationResult:
+def run_static_allocation_backtest(quotes: QuoteStore, config: StaticAllocationConfig) -> StaticAllocationResult:
     if config.initial_capital <= 0:
         raise DataValidationError("initial_capital must be positive.")
     if config.lot_size < 1:
         raise DataValidationError("lot_size must be at least 1.")
     if not (0.0 <= float(config.cash_buffer_pct) < 1.0):
         raise DataValidationError("cash_buffer_pct must be in [0, 1).")
-    buy_price_col = _normalize_execution_price_column(
-        config.buy_price_col,
-        field_name="buy_price_col",
-    )
-    sell_price_col = _normalize_execution_price_column(
-        config.sell_price_col,
-        field_name="sell_price_col",
-    )
+    buy_price_col = _normalize_execution_price_column(config.buy_price_col, field_name="buy_price_col")
+    sell_price_col = _normalize_execution_price_column(config.sell_price_col, field_name="sell_price_col")
 
-    target_weights = normalize_target_weights(
-        config.target_weights,
-        normalize=bool(config.normalize_weights),
-    )
+    target_weights = normalize_target_weights(config.target_weights, normalize=bool(config.normalize_weights))
     target_weight_schedule = normalize_target_weight_schedule(
-        config.target_weight_schedule,
-        normalize=bool(config.normalize_weights),
+        config.target_weight_schedule, normalize=bool(config.normalize_weights)
     )
     output_codes = _collect_target_codes(target_weights, target_weight_schedule)
     start_date = _normalize_bound(config.start_date)
     end_date = _normalize_bound(config.end_date)
-    _validate_quote_store(
-        quotes,
-        output_codes=output_codes,
-        start_date=start_date,
-        end_date=end_date,
-    )
+    _validate_quote_store(quotes, output_codes=output_codes, start_date=start_date, end_date=end_date)
     trade_days = validate_explicit_trade_days(
-        config.trade_days,
-        start_date=start_date,
-        end_date=end_date,
-        name="StaticAllocationConfig.trade_days",
+        config.trade_days, start_date=start_date, end_date=end_date, name="StaticAllocationConfig.trade_days"
     )
-    rebalance_days = _build_rebalance_days(
-        trade_days,
-        config.rebalance_frequency,
-        tuple(config.rebalance_dates or ()),
-    )
+    rebalance_days = _build_rebalance_days(trade_days, config.rebalance_frequency, tuple(config.rebalance_dates or ()))
     broker = SimpleBroker(
         cfg=BrokerConfig(
             initial_cash=float(config.initial_capital),
@@ -522,11 +400,7 @@ def run_static_allocation_backtest(
     active_rebalance: dict[pd.Timestamp, bool] = {}
 
     def _decision_phase(date: pd.Timestamp, date_np: np.datetime64) -> None:
-        active_weights = _target_weights_for_date(
-            target_weights,
-            target_weight_schedule,
-            date,
-        )
+        active_weights = _target_weights_for_date(target_weights, target_weight_schedule, date)
         rebalance = date in rebalance_days
         active_rebalance[date] = rebalance
         if rebalance:
@@ -556,25 +430,16 @@ def run_static_allocation_backtest(
 
     ExecutionStateMachine(
         trade_days=trade_days,
-        phases=(
-            ExecutionPhase("decision", _decision_phase),
-            ExecutionPhase("snapshot", _snapshot_phase),
-        ),
+        phases=(ExecutionPhase("decision", _decision_phase), ExecutionPhase("snapshot", _snapshot_phase)),
     ).run()
 
     merged_df = pd.DataFrame(rows)
     if not merged_df.empty:
-        merged_df = merged_df.sort_values(
-            COL_TRADE_DATE,
-            kind="mergesort",
-        ).reset_index(drop=True)
+        merged_df = merged_df.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
         daily_return = pd.to_numeric(merged_df["net_value"], errors="coerce").pct_change()
         if len(daily_return) > 0:
             daily_return.iloc[0] = float(merged_df["net_value"].iloc[0]) - 1.0
-        merged_df["daily_return"] = daily_return.replace(
-            [np.inf, -np.inf],
-            np.nan,
-        ).fillna(0.0)
+        merged_df["daily_return"] = daily_return.replace([np.inf, -np.inf], np.nan).fillna(0.0)
 
     return StaticAllocationResult(
         merged_df=merged_df,

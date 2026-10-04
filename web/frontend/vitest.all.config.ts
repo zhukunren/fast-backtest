@@ -16,11 +16,7 @@ export default defineConfig({
       reporter: ['text', 'json-summary'],
       reportsDirectory: '../../output/tools/frontend_coverage_all',
       include: ['src/**/*.{ts,vue}'],
-      exclude: [
-        'src/**/*.test.ts',
-        'src/test/**',
-        'src/types/**',
-      ],
+      exclude: ['src/**/*.test.ts', 'src/test/**', 'src/types/**'],
       thresholds: {
         statements: 70,
         branches: 60,

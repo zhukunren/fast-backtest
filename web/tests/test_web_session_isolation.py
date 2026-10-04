@@ -8,13 +8,9 @@ import pandas as pd
 from app.runtime_bootstrap_service import RuntimeBootstrapService
 from backtest.reporting.single_stock_outputs import write_single_stock_outputs
 from backtest.reporting.stage_outputs import write_execution_outputs
-from config import (
-    apply_config_overrides,
-    get_config,
-)
+from config import apply_config_overrides, get_config
 from tests_support.run_result_factory import vectorized_execution
 from web import run_config
-
 
 _OUTPUT_PATHS = (
     "signal_data",
@@ -27,10 +23,7 @@ _OUTPUT_PATHS = (
 
 
 def _output_cfg(base_cfg, root: Path, *, clear_outputs: bool = False):
-    overrides = run_config.build_library_run_overrides(
-        {},
-        output_root=root,
-    )
+    overrides = run_config.build_library_run_overrides({}, output_root=root)
     overrides["run.clear_outputs"] = clear_outputs
     return apply_config_overrides(base_cfg, overrides)
 
@@ -38,18 +31,12 @@ def _output_cfg(base_cfg, root: Path, *, clear_outputs: bool = False):
 def _write_fixed_outputs(cfg) -> tuple[Path, ...]:
     frame = pd.DataFrame({"trade_date": ["2024-01-02"], "value": [1.0]})
     single_paths = write_single_stock_outputs(
-        cfg=cfg,
-        stock_code="000001.SZ",
-        signal_payload=frame,
-        price_df=frame,
-        trades_df=frame,
+        cfg=cfg, stock_code="000001.SZ", signal_payload=frame, price_df=frame, trades_df=frame
     )
     execution_paths = write_execution_outputs(
         cfg=cfg,
         execution=vectorized_execution(
-            equity_curve=pd.DataFrame(
-                {"trade_date": ["2024-01-02"], "sum_net_value": [1.0]}
-            ),
+            equity_curve=pd.DataFrame({"trade_date": ["2024-01-02"], "sum_net_value": [1.0]}),
             trading_frames={"position_1": frame},
             processed_frames={"position_1": frame},
         ),
@@ -58,18 +45,9 @@ def _write_fixed_outputs(cfg) -> tuple[Path, ...]:
 
 
 def test_web_output_overrides_claim_all_session_directories(tmp_path: Path) -> None:
-    expected = {
-        f"paths.{name}": tmp_path / name
-        for name in _OUTPUT_PATHS
-    }
-    batch_overrides = run_config.build_batch_run_overrides(
-        "strategy_library.builtin.demo",
-        output_root=tmp_path,
-    )
-    library_overrides = run_config.build_library_run_overrides(
-        {},
-        output_root=tmp_path,
-    )
+    expected = {f"paths.{name}": tmp_path / name for name in _OUTPUT_PATHS}
+    batch_overrides = run_config.build_batch_run_overrides("strategy_library.builtin.demo", output_root=tmp_path)
+    library_overrides = run_config.build_library_run_overrides({}, output_root=tmp_path)
 
     assert run_config.build_output_path_overrides(tmp_path) == expected
     assert expected.items() <= batch_overrides.items()
@@ -104,10 +82,7 @@ def test_clear_outputs_only_removes_fixed_files_owned_by_one_session(tmp_path: P
     }
 
     RuntimeBootstrapService().clear_outputs_if_needed(
-        SimpleNamespace(
-            cfg=alpha_cfg,
-            raw_print=lambda *_args, **_kwargs: None,
-        )
+        SimpleNamespace(cfg=alpha_cfg, raw_print=lambda *_args, **_kwargs: None)
     )
 
     assert all(not path.exists() for path in written["alpha"])

@@ -1,4 +1,5 @@
 """Extract deterministic test-run and flakiness metrics from JUnit XML."""
+
 from __future__ import annotations
 
 import argparse
@@ -11,15 +12,10 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-
 SCHEMA_VERSION = 1
 DEFAULT_SLOWEST_LIMIT = 20
-WINDOWS_PATH_RE = re.compile(
-    r"(?i)(?:[A-Z]:[\\/]|\\\\)(?:[^\\/\r\n]+[\\/])*[^:\r\n ]+(?::\d+)?"
-)
-POSIX_PATH_RE = re.compile(
-    r"(?<![A-Za-z0-9:/])/(?:[^/\r\n ]+/)*[^/\r\n ]+\.py(?::\d+)?"
-)
+WINDOWS_PATH_RE = re.compile(r"(?i)(?:[A-Z]:[\\/]|\\\\)(?:[^\\/\r\n]+[\\/])*[^:\r\n ]+(?::\d+)?")
+POSIX_PATH_RE = re.compile(r"(?<![A-Za-z0-9:/])/(?:[^/\r\n ]+/)*[^/\r\n ]+\.py(?::\d+)?")
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,10 +38,7 @@ def _number(value: object, *, default: float = 0.0) -> float:
 
 def _portable_text(value: object) -> str:
     text = str(value or "").strip()
-    return POSIX_PATH_RE.sub(
-        "<host-path>",
-        WINDOWS_PATH_RE.sub("<host-path>", text),
-    )[:500]
+    return POSIX_PATH_RE.sub("<host-path>", WINDOWS_PATH_RE.sub("<host-path>", text))[:500]
 
 
 def _portable_file(value: object) -> str:
@@ -129,13 +122,10 @@ def parse_junit_report(path: str | Path) -> dict[str, Any]:
         duration = sum(value for value in suite_times if value >= 0.0)
     if duration == 0.0 and cases:
         duration = sum(case.duration_sec for case in cases)
-    counts = {status: sum(case.status == status for case in cases) for status in ("passed", "failed", "error", "skipped")}
-    return {
-        "duration_sec": duration,
-        "case_count": len(cases),
-        "counts": counts,
-        "cases": cases,
+    counts = {
+        status: sum(case.status == status for case in cases) for status in ("passed", "failed", "error", "skipped")
     }
+    return {"duration_sec": duration, "case_count": len(cases), "counts": counts, "cases": cases}
 
 
 def _case_dict(case: TestCaseMetric) -> dict[str, Any]:
@@ -150,11 +140,7 @@ def _case_dict(case: TestCaseMetric) -> dict[str, Any]:
 
 
 def _is_nonnegative_number(value: Any) -> bool:
-    return (
-        type(value) in {int, float}
-        and math.isfinite(float(value))
-        and value >= 0
-    )
+    return type(value) in {int, float} and math.isfinite(float(value)) and value >= 0
 
 
 def _validate_metrics_header(payload: Mapping[str, Any]) -> list[str]:
@@ -211,12 +197,7 @@ def _validate_case_metric(value: Any, *, location: str, statuses: set[str]) -> l
     return errors
 
 
-def _validate_case_list(
-    payload: Mapping[str, Any],
-    *,
-    field: str,
-    statuses: set[str],
-) -> list[str]:
+def _validate_case_list(payload: Mapping[str, Any], *, field: str, statuses: set[str]) -> list[str]:
     values = payload.get(field)
     if not isinstance(values, list):
         return [f"{field} must be a list"]
@@ -263,19 +244,9 @@ def validate_metrics_payload(payload: Mapping[str, Any]) -> list[str]:
         return ["metrics payload must be an object"]
     errors = _validate_metrics_header(payload)
     errors.extend(_validate_metrics_counts(payload))
+    errors.extend(_validate_case_list(payload, field="failure_localization", statuses={"failed", "error"}))
     errors.extend(
-        _validate_case_list(
-            payload,
-            field="failure_localization",
-            statuses={"failed", "error"},
-        )
-    )
-    errors.extend(
-        _validate_case_list(
-            payload,
-            field="slowest_tests",
-            statuses={"passed", "failed", "error", "skipped"},
-        )
+        _validate_case_list(payload, field="slowest_tests", statuses={"passed", "failed", "error", "skipped"})
     )
     errors.extend(_validate_flakiness(payload))
     return errors
@@ -287,11 +258,7 @@ def _flakiness(reports: Iterable[dict[str, Any]]) -> dict[str, Any]:
     for report in report_list:
         for case in report["cases"]:
             statuses.setdefault(case.nodeid, set()).add(case.status)
-    flaky = sorted(
-        nodeid
-        for nodeid, values in statuses.items()
-        if "passed" in values and values & {"failed", "error"}
-    )
+    flaky = sorted(nodeid for nodeid, values in statuses.items() if "passed" in values and values & {"failed", "error"})
     repeat_count = len(report_list)
     observed = len(statuses)
     enough = repeat_count >= 2
@@ -344,7 +311,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     if args.json_out is not None:
         args.json_out.parent.mkdir(parents=True, exist_ok=True)
-        args.json_out.write_text(json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        args.json_out.write_text(
+            json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
     print(
         f"[OK] test run metrics: reports={payload['report_count']} cases={payload['case_count']} "
         f"duration={payload['duration_sec']:.3f}s failures={len(payload['failure_localization'])} "

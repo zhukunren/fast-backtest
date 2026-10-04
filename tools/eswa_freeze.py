@@ -1,4 +1,5 @@
 """CLI for candidate freeze and one-time OOS evaluation."""
+
 from __future__ import annotations
 
 import argparse

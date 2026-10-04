@@ -8,6 +8,7 @@
 - 跑研究可信度回归：`python tools/run_curated_regression.py --group research_trust`
 - 跑 LLM 策略生产能力门禁：`python tools/run_curated_regression.py --group llm_authoring`
 - 跑债务守卫组：`python tools/run_curated_regression.py --group gate`"""
+
 from __future__ import annotations
 
 import argparse
@@ -19,18 +20,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-
 ROOT = Path(__file__).resolve().parents[1]
 GROUP_ORDER = ("unit", "integration", "e2e")
-SPECIAL_GROUP_ORDER = (
-    "debt",
-    "llm_authoring",
-    "research_trust",
-    "audit",
-    "maintainability",
-    "perf",
-    "hotpath",
-)
+SPECIAL_GROUP_ORDER = ("debt", "llm_authoring", "research_trust", "audit", "maintainability", "perf", "hotpath")
 SELECTABLE_GROUPS = (*GROUP_ORDER, "all", *SPECIAL_GROUP_ORDER, "gate")
 CURATED_GROUPS: dict[str, tuple[str, ...]] = {
     "unit": (
@@ -70,10 +62,7 @@ CURATED_GROUPS: dict[str, tuple[str, ...]] = {
         "tests/test_broker_edge_regressions.py",
         "tests/test_topn_trade_segments_summary.py",
     ),
-    "e2e": (
-        "tests/test_offline_smoke.py",
-        "tests/test_e2e_smoke_single_mode.py",
-    ),
+    "e2e": ("tests/test_offline_smoke.py", "tests/test_e2e_smoke_single_mode.py"),
     "debt": (
         "tests/test_documentation_contracts.py",
         "tests/test_runtime_reset.py",
@@ -128,36 +117,16 @@ def _build_command(group: str) -> CuratedCommand:
     if group == "llm_authoring":
         command = (sys.executable, "tools/llm_authoring_gate.py")
         return CuratedCommand(
-            command=command,
-            display_command="python tools/llm_authoring_gate.py",
-            env={},
-            kind="command",
+            command=command, display_command="python tools/llm_authoring_gate.py", env={}, kind="command"
         )
     if group == "perf":
         command = (sys.executable, "tools/perf_smoke.py")
-        return CuratedCommand(
-            command=command,
-            display_command="python tools/perf_smoke.py",
-            env={},
-            kind="command",
-        )
+        return CuratedCommand(command=command, display_command="python tools/perf_smoke.py", env={}, kind="command")
     if group == "hotpath":
         command = (sys.executable, "tools/hotpath_smoke.py")
-        return CuratedCommand(
-            command=command,
-            display_command="python tools/hotpath_smoke.py",
-            env={},
-            kind="command",
-        )
+        return CuratedCommand(command=command, display_command="python tools/hotpath_smoke.py", env={}, kind="command")
     if group == "audit":
-        command = (
-            sys.executable,
-            "tools/data_quality_audit.py",
-            "--target",
-            "offline-smoke",
-            "--sample-size",
-            "200",
-        )
+        command = (sys.executable, "tools/data_quality_audit.py", "--target", "offline-smoke", "--sample-size", "200")
         return CuratedCommand(
             command=command,
             display_command="python tools/data_quality_audit.py --target offline-smoke --sample-size 200",
@@ -167,18 +136,11 @@ def _build_command(group: str) -> CuratedCommand:
     if group == "maintainability":
         command = (sys.executable, "tools/audit_maintainability.py")
         return CuratedCommand(
-            command=command,
-            display_command="python tools/audit_maintainability.py",
-            env={},
-            kind="command",
+            command=command, display_command="python tools/audit_maintainability.py", env={}, kind="command"
         )
     env: dict[str, str] = {}
     command = tuple(build_pytest_command(group))
-    return CuratedCommand(
-        command=command,
-        display_command=format_pytest_command(group),
-        env=env,
-    )
+    return CuratedCommand(command=command, display_command=format_pytest_command(group), env=env)
 
 
 def _format_env_prefix(env: dict[str, str]) -> str:
@@ -221,34 +183,16 @@ def parse_args() -> argparse.Namespace:
             "  python tools/run_curated_regression.py --group integration --dry-run"
         ),
     )
-    parser.add_argument(
-        "--group",
-        choices=SELECTABLE_GROUPS,
-        default="all",
-        help="要运行的回归分组。",
-    )
-    parser.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="只打印底层 pytest 命令，不实际执行。",
-    )
-    parser.add_argument(
-        "--json-out",
-        default=None,
-        help="可选：把结构化回归结果写到一个 JSON 文件。",
-    )
+    parser.add_argument("--group", choices=SELECTABLE_GROUPS, default="all", help="要运行的回归分组。")
+    parser.add_argument("--dry-run", action="store_true", help="只打印底层 pytest 命令，不实际执行。")
+    parser.add_argument("--json-out", default=None, help="可选：把结构化回归结果写到一个 JSON 文件。")
     return parser.parse_args()
 
 
 def main() -> int:
     args = parse_args()
     groups = _selected_groups(args.group)
-    report: dict[str, Any] = {
-        "ok": False,
-        "status": "pending",
-        "selected_group": args.group,
-        "groups": [],
-    }
+    report: dict[str, Any] = {"ok": False, "status": "pending", "selected_group": args.group, "groups": []}
     json_out = getattr(args, "json_out", None)
 
     if args.dry_run:

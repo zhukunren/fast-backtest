@@ -7,18 +7,18 @@ in the application layer also lets the CLI, Web service, and tests use the
 same host without introducing an import cycle into ``core`` or
 ``quant_runtime``.
 """
+
 from __future__ import annotations
 
-from collections.abc import Mapping
 import copy
-from dataclasses import dataclass, field, is_dataclass, asdict
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass, field, is_dataclass
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Callable
 
 from core.research_identity import stable_hash
 from core.run_metadata import create_run_id
-
 
 RUNTIME_REQUEST_SCHEMA_VERSION = 1
 
@@ -28,10 +28,7 @@ def _freeze(value: Any) -> Any:
 
     if isinstance(value, Mapping):
         frozen: dict[str, Any] = {}
-        for raw_key, item in sorted(
-            value.items(),
-            key=lambda pair: str(pair[0]).casefold(),
-        ):
+        for raw_key, item in sorted(value.items(), key=lambda pair: str(pair[0]).casefold()):
             key = str(raw_key)
             if key in frozen:
                 raise ValueError(f"duplicate request mapping key: {key!r}")
@@ -68,10 +65,7 @@ def _portable_identity(value: Any, *, _seen: set[int] | None = None) -> Any:
         seen.add(identity)
         return {
             str(key): _portable_identity(item, _seen=seen)
-            for key, item in sorted(
-                value.items(),
-                key=lambda pair: str(pair[0]).casefold(),
-            )
+            for key, item in sorted(value.items(), key=lambda pair: str(pair[0]).casefold())
         }
     if isinstance(value, (list, tuple, set, frozenset)):
         identity = id(value)
@@ -189,11 +183,7 @@ class RuntimeRequest:
             raise ValueError("snapshot_lease_identity must not be empty")
         if isinstance(self.snapshot_lease_identity, str) and not self.snapshot_lease_identity.strip():
             raise ValueError("snapshot_lease_identity must not be blank")
-        object.__setattr__(
-            self,
-            "snapshot_lease_identity",
-            _freeze(self.snapshot_lease_identity),
-        )
+        object.__setattr__(self, "snapshot_lease_identity", _freeze(self.snapshot_lease_identity))
         if self.source_closure is None:
             raise ValueError("source_closure is required")
         if isinstance(self.source_closure, Mapping) and not self.source_closure:
@@ -302,9 +292,7 @@ class RuntimeRequest:
             signal_data = getattr(paths, "signal_data", None)
             output_root = Path(signal_data).parent if signal_data else Path.cwd()
         if source_closure is None:
-            source_closure = {
-                "strategy_module": str(getattr(strategy, "module", "") or ""),
-            }
+            source_closure = {"strategy_module": str(getattr(strategy, "module", "") or "")}
         snapshot_identity = {
             "panel_source": str(getattr(panel, "source", "parquet") or "parquet"),
             "panel_path": str(getattr(panel, "path", "") or ""),
@@ -328,9 +316,4 @@ class RuntimeRequest:
         )
 
 
-__all__ = [
-    "RUNTIME_REQUEST_SCHEMA_VERSION",
-    "ResourceRequest",
-    "RuntimeResourceRequest",
-    "RuntimeRequest",
-]
+__all__ = ["RUNTIME_REQUEST_SCHEMA_VERSION", "ResourceRequest", "RuntimeResourceRequest", "RuntimeRequest"]

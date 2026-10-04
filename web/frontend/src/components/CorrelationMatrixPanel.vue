@@ -20,7 +20,7 @@ let chart: ECharts | null = null
 
 const correlationMatrix = computed(() => {
   if (!props.strategies.length || props.strategies.length < 2) return null
-  if (props.dates.length < 2 || props.strategies.some(strategy => strategy.values.length < 2)) return null
+  if (props.dates.length < 2 || props.strategies.some((strategy) => strategy.values.length < 2)) return null
 
   const strategyCount = props.strategies.length
   const matrix: number[][] = []
@@ -31,17 +31,14 @@ const correlationMatrix = computed(() => {
       if (i === j) {
         matrix[i][j] = 1
       } else {
-        matrix[i][j] = calculateCorrelation(
-          props.strategies[i].values,
-          props.strategies[j].values
-        )
+        matrix[i][j] = calculateCorrelation(props.strategies[i].values, props.strategies[j].values)
       }
     }
   }
 
   return {
     matrix,
-    names: props.strategies.map(s => s.name),
+    names: props.strategies.map((s) => s.name),
   }
 })
 
@@ -104,12 +101,10 @@ function calculateCorrelation(x: number[], y: number[]): number {
   return denominator === 0 ? 0 : numerator / denominator
 }
 
-const displayMode = computed<'matrix' | 'rolling'>(() => (
-  props.strategies.length > 2 ? 'matrix' : 'rolling'
-))
-const hasData = computed(() => (
-  displayMode.value === 'matrix' ? correlationMatrix.value !== null : rollingCorrelation.value !== null
-))
+const displayMode = computed<'matrix' | 'rolling'>(() => (props.strategies.length > 2 ? 'matrix' : 'rolling'))
+const hasData = computed(() =>
+  displayMode.value === 'matrix' ? correlationMatrix.value !== null : rollingCorrelation.value !== null,
+)
 
 watch([correlationMatrix, rollingCorrelation], async () => {
   await nextTick()
@@ -216,8 +211,8 @@ function buildRollingOption(): EChartsOption {
   if (!rollingCorrelation.value) return {}
 
   const { series, pair } = rollingCorrelation.value
-  const dates = series.map(s => s.date)
-  const values = series.map(s => s.correlation)
+  const dates = series.map((s) => s.date)
+  const values = series.map((s) => s.correlation)
 
   return {
     animation: false,
@@ -310,9 +305,7 @@ function renderChart() {
   const instance = chart ?? init(chartRef.value)
   chart = instance
 
-  const option = displayMode.value === 'matrix'
-    ? buildMatrixOption()
-    : buildRollingOption()
+  const option = displayMode.value === 'matrix' ? buildMatrixOption() : buildRollingOption()
 
   instance.setOption(option, true)
 }

@@ -1,4 +1,5 @@
 """Cash-accounting net-value calculation."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -8,6 +9,7 @@ from core.constants import DEFAULT_LOT_SIZE, SIGNAL_COL_DIRECTION
 from core.exceptions import ConfigurationError
 from core.invariants import ensure_trade_date_normalized
 from core.normalizers import normalize_direction_series
+
 from ..costs import get_tc, is_cost_enabled
 from .cost_helpers import _require_portfolio_fraction, _resolve_slot_like_single_position_ratio
 from .positions_cost_helpers import _apply_cash_accounting, _build_frame_cost_summary
@@ -41,8 +43,7 @@ def build_position_and_returns_cash_result(
         allow_intraday = bool(policy.allow_intraday)
     buy_timing = _normalize_buy_timing(policy)
     max_single_position_pct = _require_portfolio_fraction(
-        getattr(cfg.portfolio, "max_single_position_pct", 1.0),
-        name="portfolio.max_single_position_pct",
+        getattr(cfg.portfolio, "max_single_position_pct", 1.0), name="portfolio.max_single_position_pct"
     )
     max_single_position_ratio = _resolve_slot_like_single_position_ratio(
         initial_capital=float(initial_capital),
@@ -55,10 +56,24 @@ def build_position_and_returns_cash_result(
     close_arr = pd.to_numeric(df["close"], errors="coerce").to_numpy(dtype="float64", copy=copy_quotes)
     high_arr = pd.to_numeric(df["high"], errors="coerce").to_numpy(dtype="float64", copy=copy_quotes)
     low_arr = pd.to_numeric(df["low"], errors="coerce").to_numpy(dtype="float64", copy=copy_quotes)
-    trade_date_arr = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize().dt.strftime("%Y-%m-%d").to_numpy(copy=False)
-    stock_code_arr = df["stock_code"].fillna("").astype(str).str.strip().to_numpy(copy=copy_quotes) if "stock_code" in df.columns else None
-    stock_name_arr = df["stock_name"].fillna("").astype(str).str.strip().to_numpy(copy=copy_quotes) if "stock_name" in df.columns else None
-    vol_arr = pd.to_numeric(df["volume"], errors="coerce").to_numpy(dtype="float64", copy=copy_quotes) if "volume" in df.columns else None
+    trade_date_arr = (
+        pd.to_datetime(df["trade_date"], errors="raise").dt.normalize().dt.strftime("%Y-%m-%d").to_numpy(copy=False)
+    )
+    stock_code_arr = (
+        df["stock_code"].fillna("").astype(str).str.strip().to_numpy(copy=copy_quotes)
+        if "stock_code" in df.columns
+        else None
+    )
+    stock_name_arr = (
+        df["stock_name"].fillna("").astype(str).str.strip().to_numpy(copy=copy_quotes)
+        if "stock_name" in df.columns
+        else None
+    )
+    vol_arr = (
+        pd.to_numeric(df["volume"], errors="coerce").to_numpy(dtype="float64", copy=copy_quotes)
+        if "volume" in df.columns
+        else None
+    )
     pre_close_arr = (
         pd.to_numeric(df["pre_close"], errors="coerce").to_numpy(dtype="float64", copy=copy_quotes)
         if "pre_close" in df.columns
@@ -145,10 +160,7 @@ def build_position_and_returns_cash_result(
     mark_close_arr = build_last_valid_mark_prices(open_arr, close_arr)
     df["mark_price"] = mark_close_arr
     accounting = _apply_cash_accounting(
-        shares_arr=sim["shares"],
-        cash_arr=sim["cash"],
-        close_arr=mark_close_arr,
-        initial_capital=initial_capital,
+        shares_arr=sim["shares"], cash_arr=sim["cash"], close_arr=mark_close_arr, initial_capital=initial_capital
     )
     init_cap = float(initial_capital) if float(initial_capital) > 0 else np.nan
     df["position"] = accounting["position"]
@@ -207,10 +219,7 @@ def build_position_and_returns_cash_result(
             pre_net_value=pre_nv,
         )
     return PositionAccountingResult(
-        frame=df,
-        cost_summary=cost_summary,
-        orders_df=slot_orders_df,
-        fills_df=slot_fills_df,
+        frame=df, cost_summary=cost_summary, orders_df=slot_orders_df, fills_df=slot_fills_df
     )
 
 

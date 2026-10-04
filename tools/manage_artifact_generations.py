@@ -1,4 +1,5 @@
 """Inspect and atomically activate immutable V1 artifact generations."""
+
 from __future__ import annotations
 
 import argparse
@@ -64,8 +65,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     activate_parser = commands.add_parser("activate", help="Atomically point current at a READY generation.")
     activate_parser.add_argument("generation_id")
     prune_parser = commands.add_parser(
-        "prune",
-        help="Plan protected generation pruning; no files are changed without --apply.",
+        "prune", help="Plan protected generation pruning; no files are changed without --apply."
     )
     prune_parser.add_argument("--keep-last", type=int, default=3)
     prune_parser.add_argument("--pin", dest="pinned_generation_ids", action="append", default=[])
@@ -83,8 +83,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "inspect":
             generation_id = str(args.generation_id or "").strip()
             payload = inspect_artifact_generation(
-                output_root,
-                None if generation_id.casefold() in {"", "current"} else generation_id,
+                output_root, None if generation_id.casefold() in {"", "current"} else generation_id
             )
         elif args.command == "activate":
             snapshot = activate_generation(output_root, str(args.generation_id))

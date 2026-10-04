@@ -12,23 +12,20 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import backtest.engines.vectorized as vectorized_engine
+from backtest.decisions import DecisionBatch, DecisionIdentity
+from backtest.engines.vectorized import VectorizedPreset
 from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
 from backtest.netvalue.result import NetValueMergeResult, PositionAccountingResult
-from backtest.decisions import DecisionBatch, DecisionIdentity
-import backtest.engines.vectorized as vectorized_engine
-from backtest.engines.vectorized import VectorizedPreset
 from backtest.reporting.stage_outputs import write_execution_outputs
 from core.execution_policy import get_execution_policy
 from strategies.spec import get_strategy_risk_config, get_strategy_spec
-from tests_support.run_result_factory import ledger_execution
-from tests_support.slot_broker_engine import (
-    DummyStrategy,
-    make_processed_df as _make_processed_df,
-    make_slot_broker_cfg as _make_slot_broker_cfg,
-    make_trading_df as _make_trading_df,
-)
 from tests_support.panel_native_fixtures import make_panel_selection
-
+from tests_support.run_result_factory import ledger_execution
+from tests_support.slot_broker_engine import DummyStrategy
+from tests_support.slot_broker_engine import make_processed_df as _make_processed_df
+from tests_support.slot_broker_engine import make_slot_broker_cfg as _make_slot_broker_cfg
+from tests_support.slot_broker_engine import make_trading_df as _make_trading_df
 
 pytestmark = pytest.mark.integration
 
@@ -149,15 +146,8 @@ def test_merge_builds_slot_broker_orders_and_fills_from_processed_slots(tmp_path
         ]
     )
 
-    accounting_result = PositionAccountingResult(
-        frame=processed_df,
-        orders_df=orders_df,
-        fills_df=fills_df,
-    )
-    with patch(
-        "backtest.netvalue.merge.build_position_and_returns_cash_result",
-        return_value=accounting_result,
-    ):
+    accounting_result = PositionAccountingResult(frame=processed_df, orders_df=orders_df, fills_df=fills_df)
+    with patch("backtest.netvalue.merge.build_position_and_returns_cash_result", return_value=accounting_result):
         result = merge_net_value_result_from_trading_dfs(
             trading,
             accounting_mode="cash",
@@ -191,9 +181,7 @@ def test_merge_builds_slot_broker_orders_and_fills_from_processed_slots(tmp_path
             ),
         ),
         execution=ledger_execution(
-            equity_curve=pd.DataFrame(
-                {"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]}
-            ),
+            equity_curve=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]}),
             orders_df=result.portfolio_orders_df,
             fills_df=result.portfolio_fills_df,
         ),
@@ -233,16 +221,9 @@ def test_merge_keeps_rejected_slot_broker_orders_without_fills():
             }
         ]
     )
-    accounting_result = PositionAccountingResult(
-        frame=processed_df,
-        orders_df=orders_df,
-        fills_df=pd.DataFrame(),
-    )
+    accounting_result = PositionAccountingResult(frame=processed_df, orders_df=orders_df, fills_df=pd.DataFrame())
 
-    with patch(
-        "backtest.netvalue.merge.build_position_and_returns_cash_result",
-        return_value=accounting_result,
-    ):
+    with patch("backtest.netvalue.merge.build_position_and_returns_cash_result", return_value=accounting_result):
         result = merge_net_value_result_from_trading_dfs(
             trading,
             accounting_mode="cash",
@@ -262,8 +243,7 @@ def test_merge_keeps_rejected_slot_broker_orders_without_fills():
 
 
 def test_slot_broker_preset_projects_shadow_rejections_to_ledger_csv(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     dates = pd.DatetimeIndex(pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]))
     price_frame = pd.DataFrame(
@@ -278,8 +258,7 @@ def test_slot_broker_preset_projects_shadow_rejections_to_ledger_csv(
         }
     )
     panel, selection = make_panel_selection(
-        {"AAA.SZ": price_frame},
-        pd.DataFrame({"trade_date": [dates[0]], "stock_code": ["AAA.SZ"]}),
+        {"AAA.SZ": price_frame}, pd.DataFrame({"trade_date": [dates[0]], "stock_code": ["AAA.SZ"]})
     )
     merge_result = NetValueMergeResult(
         merged_df=pd.DataFrame({"trade_date": dates, "sum_net_value": [1.0, 1.0, 1.0]}),
@@ -351,11 +330,7 @@ def test_slot_broker_preset_projects_shadow_rejections_to_ledger_csv(
         ),
     )
     request = SimpleNamespace(
-        engine_spec=SimpleNamespace(
-            engine_id="slot_broker",
-            strategy_spec=object(),
-            runtime_config=SimpleNamespace(),
-        ),
+        engine_spec=SimpleNamespace(engine_id="slot_broker", strategy_spec=object(), runtime_config=SimpleNamespace()),
         decision=DecisionBatch(
             identity=DecisionIdentity(source="test"),
             selection=selection,
@@ -373,9 +348,7 @@ def test_slot_broker_preset_projects_shadow_rejections_to_ledger_csv(
         lambda **kwargs: SimpleNamespace(trading_dfs={"slot_1": pd.DataFrame()}, diagnostics={}),
     )
     monkeypatch.setattr(
-        vectorized_engine,
-        "merge_net_value_result_from_trading_dfs",
-        lambda *args, **kwargs: merge_result,
+        vectorized_engine, "merge_net_value_result_from_trading_dfs", lambda *args, **kwargs: merge_result
     )
 
     execution = VectorizedPreset("slot_broker").run(request).execution

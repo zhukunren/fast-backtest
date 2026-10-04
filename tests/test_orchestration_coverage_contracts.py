@@ -7,7 +7,6 @@ import pytest
 
 from backtest.orchestration.mode_runners import StageTimer, build_assess_stock_scope
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -35,8 +34,7 @@ def test_stage_timer_enabled_accumulates_sorted_measurements() -> None:
 def test_build_assess_stock_scope_handles_empty_and_distinct_stock_rows() -> None:
     empty_selection = SimpleNamespace(selected_rows=np.array([], dtype=np.int64))
     empty_quote_store = SimpleNamespace(
-        index=SimpleNamespace(stock_id_by_row=np.array([], dtype=np.int64)),
-        stock_codes=(),
+        index=SimpleNamespace(stock_id_by_row=np.array([], dtype=np.int64)), stock_codes=()
     )
     assert build_assess_stock_scope(empty_selection, empty_quote_store) == (None, 0)
 

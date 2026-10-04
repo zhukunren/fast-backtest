@@ -1,4 +1,5 @@
 """SQLite-backed progress and mutual exclusion for Web background tasks."""
+
 from __future__ import annotations
 
 import copy
@@ -11,14 +12,9 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from web.progress_state import (
-    empty_progress,
-    snapshot_progress,
-    start_progress,
-)
+from web.progress_state import empty_progress, snapshot_progress, start_progress
+from web.task_lease import TaskLease, TaskLeaseBinding, TaskOwnershipError
 from web.task_store import SQLiteTaskStore
-from web.task_lease import TaskLease
-
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 WEB_ROOT = Path(__file__).resolve().parent
@@ -34,10 +30,6 @@ DEFAULT_EXCLUSIVE_GROUP = "web-exclusive-task"
 _HEARTBEAT_THREAD_FACTORY = threading.Thread
 
 
-class TaskOwnershipError(RuntimeError):
-    """Raised when a stale worker tries to mutate a task it no longer owns."""
-
-
 def resolve_task_state_path(environ: Mapping[str, str] | None = None) -> Path:
     env = os.environ if environ is None else environ
     raw = str(env.get("WEB_TASK_STATE_DB") or "").strip()
@@ -47,12 +39,7 @@ def resolve_task_state_path(environ: Mapping[str, str] | None = None) -> Path:
     return path.resolve()
 
 
-def _positive_float(
-    raw: object,
-    *,
-    name: str,
-    default: float,
-) -> float:
+def _positive_float(raw: object, *, name: str, default: float) -> float:
     text = str(raw or "").strip()
     if not text:
         return float(default)
@@ -65,25 +52,16 @@ def _positive_float(
     return value
 
 
-def task_timing_from_environment(
-    environ: Mapping[str, str] | None = None,
-) -> tuple[float, float]:
+def task_timing_from_environment(environ: Mapping[str, str] | None = None) -> tuple[float, float]:
     env = os.environ if environ is None else environ
     lease_timeout = _positive_float(
-        env.get("WEB_TASK_LEASE_TIMEOUT_SEC"),
-        name="WEB_TASK_LEASE_TIMEOUT_SEC",
-        default=DEFAULT_LEASE_TIMEOUT_SEC,
+        env.get("WEB_TASK_LEASE_TIMEOUT_SEC"), name="WEB_TASK_LEASE_TIMEOUT_SEC", default=DEFAULT_LEASE_TIMEOUT_SEC
     )
     heartbeat = _positive_float(
-        env.get("WEB_TASK_HEARTBEAT_SEC"),
-        name="WEB_TASK_HEARTBEAT_SEC",
-        default=DEFAULT_HEARTBEAT_SEC,
+        env.get("WEB_TASK_HEARTBEAT_SEC"), name="WEB_TASK_HEARTBEAT_SEC", default=DEFAULT_HEARTBEAT_SEC
     )
     if heartbeat >= lease_timeout / 2:
-        raise RuntimeError(
-            "WEB_TASK_HEARTBEAT_SEC must be less than half of "
-            "WEB_TASK_LEASE_TIMEOUT_SEC"
-        )
+        raise RuntimeError("WEB_TASK_HEARTBEAT_SEC must be less than half of WEB_TASK_LEASE_TIMEOUT_SEC")
     return lease_timeout, heartbeat
 
 
@@ -110,6 +88,32 @@ class SharedProgressState:
         self._heartbeat_sec = float(heartbeat_sec)
         self._owner_prefix = f"{socket.gethostname()}:{os.getpid()}"
         self._thread_leases = threading.local()
+
+    @property
+    def task_store(self) -> SQLiteTaskStore:
+        return self._store
+
+    def export_worker_binding(self, lease: TaskLease) -> TaskLeaseBinding:
+        if lease._state is not self:
+            raise TaskOwnershipError("cannot export a lease owned by another state")
+        lease.checkpoint()
+        return TaskLeaseBinding(
+            state_db=self._store.path,
+            state_key=self._state_key,
+            current_key=self._current_key,
+            lease_timeout_sec=self._store.lease_timeout_sec,
+            task_id=lease.task_id,
+            owner_token=lease._owner_token,
+        )
+
+    @classmethod
+    def attach_worker(cls, binding: TaskLeaseBinding) -> TaskLease:
+        state = cls(
+            store=SQLiteTaskStore(binding.state_db, lease_timeout_sec=binding.lease_timeout_sec),
+            state_key=binding.state_key,
+            current_key=binding.current_key,
+        )
+        return state.attach_task_lease(task_id=binding.task_id, owner_token=binding.owner_token)
 
     def empty(self) -> dict[str, Any]:
         return empty_progress(
@@ -143,6 +147,19 @@ class SharedProgressState:
             _heartbeat_stop=threading.Event(),
         )
 
+    def attach_task_lease(self, *, task_id: str, owner_token: str) -> TaskLease:
+        """Attach a worker process to an already-owned task.
+
+        The parent remains responsible for the heartbeat and task completion;
+        the attached lease only permits publication while the same SQLite
+        owner is still active.  This is the process boundary used by the Web
+        batch executor and avoids copying a live lease object into a child.
+        """
+        lease = TaskLease(self, task_id=str(task_id), _owner_token=str(owner_token), _heartbeat_stop=threading.Event())
+        if not self._renew_lease(lease):
+            raise TaskOwnershipError(f"cannot attach to task lease {self._state_key}:{task_id}")
+        return lease
+
     def _bind_thread_lease(self, lease: TaskLease) -> None:
         self._thread_leases.lease = lease
 
@@ -153,9 +170,7 @@ class SharedProgressState:
     def _require_thread_lease(self) -> TaskLease:
         lease = self._thread_lease()
         if lease is None:
-            raise TaskOwnershipError(
-                f"no task lease is bound for {self._state_key}; use start_task() in workers"
-            )
+            raise TaskOwnershipError(f"no task lease is bound for {self._state_key}; use start_task() in workers")
         return lease
 
     def _clear_thread_lease(self, lease: TaskLease) -> None:
@@ -178,19 +193,18 @@ class SharedProgressState:
                     self._stop_heartbeat(lease)
                     return
 
-        _HEARTBEAT_THREAD_FACTORY(
-            target=_heartbeat,
-            name=f"web-task-heartbeat-{self._state_key}",
-            daemon=True,
-        ).start()
+        _HEARTBEAT_THREAD_FACTORY(target=_heartbeat, name=f"web-task-heartbeat-{self._state_key}", daemon=True).start()
 
     def _renew_lease(self, lease: TaskLease) -> bool:
-        return self._store.mutate(
-            state_key=self._state_key,
-            owner_token=lease._owner_token,
-            task_id=lease.task_id,
-            transform=lambda _progress: None,
-        ) is not None
+        return (
+            self._store.mutate(
+                state_key=self._state_key,
+                owner_token=lease._owner_token,
+                task_id=lease.task_id,
+                transform=lambda _progress: None,
+            )
+            is not None
+        )
 
     @staticmethod
     def _stop_heartbeat(lease: TaskLease) -> None:
@@ -199,20 +213,11 @@ class SharedProgressState:
     def _ownership_lost(self, lease: TaskLease) -> TaskOwnershipError:
         self._stop_heartbeat(lease)
         self._clear_thread_lease(lease)
-        return TaskOwnershipError(
-            f"task ownership lost for {self._state_key}:{lease.task_id}"
-        )
+        return TaskOwnershipError(f"task ownership lost for {self._state_key}:{lease.task_id}")
 
-    def _mutate_lease(
-        self,
-        lease: TaskLease,
-        transform: Callable[[dict[str, Any]], None],
-    ) -> dict[str, Any]:
+    def _mutate_lease(self, lease: TaskLease, transform: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
         payload = self._store.mutate(
-            state_key=self._state_key,
-            owner_token=lease._owner_token,
-            task_id=lease.task_id,
-            transform=transform,
+            state_key=self._state_key, owner_token=lease._owner_token, task_id=lease.task_id, transform=transform
         )
         if payload is None:
             raise self._ownership_lost(lease)
@@ -284,15 +289,10 @@ class SharedProgressState:
             payload=payload,
         )
         if not replaced:
-            raise TaskOwnershipError(
-                f"cannot replace progress owned by another task: {self._state_key}"
-            )
+            raise TaskOwnershipError(f"cannot replace progress owned by another task: {self._state_key}")
         if bool(payload.get("running")):
             replacement_lease = TaskLease(
-                self,
-                task_id=task_id,
-                _owner_token=owner_token,
-                _heartbeat_stop=threading.Event(),
+                self, task_id=task_id, _owner_token=owner_token, _heartbeat_stop=threading.Event()
             )
             self._bind_thread_lease(replacement_lease)
             self._start_heartbeat(replacement_lease)
@@ -333,9 +333,7 @@ class SharedProgressState:
             return
         payload = self.snapshot(deep=True)
         if bool(payload.get("running")):
-            raise TaskOwnershipError(
-                f"cannot update metadata for task owned by another process: {self._state_key}"
-            )
+            raise TaskOwnershipError(f"cannot update metadata for task owned by another process: {self._state_key}")
         payload.update(values)
         replaced = self._store.replace(
             state_key=self._state_key,
@@ -346,9 +344,7 @@ class SharedProgressState:
             payload=payload,
         )
         if not replaced:
-            raise TaskOwnershipError(
-                f"cannot update metadata for task owned by another process: {self._state_key}"
-            )
+            raise TaskOwnershipError(f"cannot update metadata for task owned by another process: {self._state_key}")
 
     def finish(self, *, deep: bool = False) -> dict[str, Any]:
         return self._require_thread_lease().finish(deep=deep)
@@ -370,9 +366,7 @@ class SharedProgressState:
             payload=payload,
         )
         if not replaced:
-            raise TaskOwnershipError(
-                f"cannot reset progress owned by another task: {self._state_key}"
-            )
+            raise TaskOwnershipError(f"cannot reset progress owned by another task: {self._state_key}")
         return copy.deepcopy(payload) if deep else snapshot_progress(payload)
 
 
@@ -386,10 +380,7 @@ def create_web_progress_state(
     environ: Mapping[str, str] | None = None,
 ) -> SharedProgressState:
     lease_timeout, heartbeat = task_timing_from_environment(environ)
-    store = SQLiteTaskStore(
-        resolve_task_state_path(environ),
-        lease_timeout_sec=lease_timeout,
-    )
+    store = SQLiteTaskStore(resolve_task_state_path(environ), lease_timeout_sec=lease_timeout)
     return SharedProgressState(
         store=store,
         state_key=state_key,

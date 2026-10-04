@@ -12,18 +12,11 @@ from backtest.target_weight.orders import TargetOrderBook, TargetSnapshot
 from config import apply_config_overrides, get_config
 from strategies.target_weights import ResolvedPortfolioPolicy
 
-
 pytestmark = pytest.mark.unit
 
 
 def _book(
-    prices,
-    *,
-    volume_overrides=None,
-    open_overrides=None,
-    eligibility_overrides=None,
-    policy=None,
-    cost_overrides=None,
+    prices, *, volume_overrides=None, open_overrides=None, eligibility_overrides=None, policy=None, cost_overrides=None
 ):
     volumes = volume_overrides or {}
     opens = open_overrides or {}
@@ -45,28 +38,34 @@ def _book(
             rows.append(row)
     frame = pd.DataFrame(rows)
     panel = PricePanel.from_frame(frame)
-    cfg = apply_config_overrides(get_config(reload=True), {
-        "portfolio.initial_capital": 10_000.0, "portfolio.lot_size": 100,
-        "portfolio.allow_partial_fill": True, "transaction_cost.enable": False,
-        "portfolio.max_positions": 0, "trade_constraints.enable_no_trade_day": True,
-        "trade_constraints.enable_limit": False, "trade_constraints.enable_volume_limit": False,
-        **(cost_overrides or {}),
-    })
+    cfg = apply_config_overrides(
+        get_config(reload=True),
+        {
+            "portfolio.initial_capital": 10_000.0,
+            "portfolio.lot_size": 100,
+            "portfolio.allow_partial_fill": True,
+            "transaction_cost.enable": False,
+            "portfolio.max_positions": 0,
+            "trade_constraints.enable_no_trade_day": True,
+            "trade_constraints.enable_limit": False,
+            "trade_constraints.enable_volume_limit": False,
+            **(cost_overrides or {}),
+        },
+    )
     program = SimpleNamespace(
-        quote_store=panel.quote_store(), price_panel=panel,
-        policy=policy or ResolvedPortfolioPolicy(1.0, 0.0, 1.0),
+        quote_store=panel.quote_store(), price_panel=panel, policy=policy or ResolvedPortfolioPolicy(1.0, 0.0, 1.0)
     )
-    broker = SimpleBroker(
-        BrokerConfig(initial_cash=10_000.0, lot_size=100, enforce_t1=True), cfg.transaction_cost,
-    )
+    broker = SimpleBroker(BrokerConfig(initial_cash=10_000.0, lot_size=100, enforce_t1=True), cfg.transaction_cost)
     return TargetOrderBook(program, broker, cfg), broker
 
 
 def _activate(book, weights, *, day="2025-01-06", target_id="target_1", eligible=None):
     execution_day = pd.Timestamp(day)
     snapshot = TargetSnapshot(
-        target_id=target_id, decision_date=execution_day - pd.Timedelta(days=1),
-        execution_date=execution_day, weights=weights,
+        target_id=target_id,
+        decision_date=execution_day - pd.Timedelta(days=1),
+        execution_date=execution_day,
+        weights=weights,
         eligible_codes=frozenset(weights if eligible is None else eligible),
     )
     mark = mark_account(book.broker, book.program.quote_store, execution_day, column="open")
@@ -89,13 +88,17 @@ def test_absolute_thirty_percent_target_retains_seventy_percent_cash():
 def test_open_marks_once_per_buy_and_uses_actual_post_fill_cash(monkeypatch):
     from backtest.target_weight import orders
 
-    prices = {code: {"2025-01-03": 10.0, "2025-01-06": 10.0}
-              for code in ("000001.SZ", "000002.SZ")}
-    book, broker = _book(prices, cost_overrides={
-        "transaction_cost.enable": True, "transaction_cost.commission_rate": 0.0,
-        "transaction_cost.min_commission": 5.0, "transaction_cost.slippage_bps": 0.0,
-        "transaction_cost.include_buy_commission": True,
-    })
+    prices = {code: {"2025-01-03": 10.0, "2025-01-06": 10.0} for code in ("000001.SZ", "000002.SZ")}
+    book, broker = _book(
+        prices,
+        cost_overrides={
+            "transaction_cost.enable": True,
+            "transaction_cost.commission_rate": 0.0,
+            "transaction_cost.min_commission": 5.0,
+            "transaction_cost.slippage_bps": 0.0,
+            "transaction_cost.include_buy_commission": True,
+        },
+    )
     _activate(book, {"000001.SZ": 0.5, "000002.SZ": 0.5})
     original = orders.mark_account
     observed = []
@@ -133,10 +136,7 @@ def test_partial_buys_retry_only_remaining_quantity_after_blocked_sell_recovers(
         code: {"2025-01-03": 10.0, "2025-01-06": 10.0, "2025-01-07": 10.0}
         for code in ("000001.SZ", "000002.SZ", "000003.SZ")
     }
-    book, broker = _book(
-        prices,
-        open_overrides={("000003.SZ", "2025-01-06"): 0.0},
-    )
+    book, broker = _book(prices, open_overrides={("000003.SZ", "2025-01-06"): 0.0})
     broker.buy(trade_date="2025-01-03", stock_code="000003.SZ", price=10.0, qty=600)
     _activate(book, {"000002.SZ": 0.5, "000001.SZ": 0.5})
 
@@ -152,11 +152,7 @@ def test_partial_buys_retry_only_remaining_quantity_after_blocked_sell_recovers(
     assert set(broker.positions) == {"000001.SZ", "000002.SZ"}
     assert broker.position_qty("000001.SZ") == broker.position_qty("000002.SZ") == 500
     assert broker.cash == 0.0
-    assert [
-        (fill.stock_code, fill.side, fill.qty)
-        for fill in broker.fills
-        if fill.source == "target_weight"
-    ] == [
+    assert [(fill.stock_code, fill.side, fill.qty) for fill in broker.fills if fill.source == "target_weight"] == [
         ("000001.SZ", "buy", 200),
         ("000002.SZ", "buy", 200),
         ("000003.SZ", "sell", 600),
@@ -170,10 +166,7 @@ def test_partial_buys_retry_only_remaining_quantity_after_blocked_sell_recovers(
 def test_execution_eligibility_change_blocks_new_buy_until_it_recovers():
     book, broker = _book(
         {"000001.SZ": {"2025-01-03": 10.0, "2025-01-06": 10.0, "2025-01-07": 10.0}},
-        eligibility_overrides={
-            ("000001.SZ", "2025-01-06"): False,
-            ("000001.SZ", "2025-01-07"): True,
-        },
+        eligibility_overrides={("000001.SZ", "2025-01-06"): False, ("000001.SZ", "2025-01-07"): True},
     )
     _activate(book, {"000001.SZ": 0.3})
 
@@ -294,8 +287,9 @@ def test_star_quantity_keeps_one_share_step_after_two_hundred_share_minimum():
 
 
 def test_cash_buffer_is_applied_once_to_absolute_target_weights():
-    book, broker = _book({"000001.SZ": {"2025-01-03": 10.0, "2025-01-06": 10.0}},
-                         policy=ResolvedPortfolioPolicy(0.3, 0.7, 1.0))
+    book, broker = _book(
+        {"000001.SZ": {"2025-01-03": 10.0, "2025-01-06": 10.0}}, policy=ResolvedPortfolioPolicy(0.3, 0.7, 1.0)
+    )
     _activate(book, {"000001.SZ": 0.3})
     book.execute_open(pd.Timestamp("2025-01-06"))
     assert broker.position_qty("000001.SZ") == 300
@@ -304,11 +298,16 @@ def test_cash_buffer_is_applied_once_to_absolute_target_weights():
 
 def test_minimum_commission_enters_affordability_before_stable_lot_remainder():
     prices = {code: {"2025-01-03": 10.0, "2025-01-06": 10.0} for code in ("000001.SZ", "000002.SZ")}
-    book, broker = _book(prices, cost_overrides={
-        "transaction_cost.enable": True, "transaction_cost.commission_rate": 0.0,
-        "transaction_cost.min_commission": 5.0, "transaction_cost.slippage_bps": 0.0,
-        "transaction_cost.include_buy_commission": True,
-    })
+    book, broker = _book(
+        prices,
+        cost_overrides={
+            "transaction_cost.enable": True,
+            "transaction_cost.commission_rate": 0.0,
+            "transaction_cost.min_commission": 5.0,
+            "transaction_cost.slippage_bps": 0.0,
+            "transaction_cost.include_buy_commission": True,
+        },
+    )
     _activate(book, {"000002.SZ": 0.5, "000001.SZ": 0.5})
     book.execute_open(pd.Timestamp("2025-01-06"))
     assert broker.position_qty("000001.SZ") == 500
@@ -318,8 +317,10 @@ def test_minimum_commission_enters_affordability_before_stable_lot_remainder():
 
 
 def test_open_limit_price_blocks_order_until_next_executable_session():
-    book, broker = _book({"000001.SZ": {"2025-01-03": 10.0, "2025-01-06": 11.0, "2025-01-07": 11.0}},
-                         cost_overrides={"trade_constraints.enable_limit": True})
+    book, broker = _book(
+        {"000001.SZ": {"2025-01-03": 10.0, "2025-01-06": 11.0, "2025-01-07": 11.0}},
+        cost_overrides={"trade_constraints.enable_limit": True},
+    )
     _activate(book, {"000001.SZ": 0.3})
     book.execute_open(pd.Timestamp("2025-01-06"))
     assert not broker.fills
@@ -344,8 +345,7 @@ def test_opening_phase_availability_ignores_final_daily_volume():
 
 def test_missing_opening_quote_is_a_no_trade_day_even_with_final_daily_volume():
     book, broker = _book(
-        {"000001.SZ": {"2025-01-03": 10.0, "2025-01-06": 10.0}},
-        open_overrides={("000001.SZ", "2025-01-06"): 0.0},
+        {"000001.SZ": {"2025-01-03": 10.0, "2025-01-06": 10.0}}, open_overrides={("000001.SZ", "2025-01-06"): 0.0}
     )
     _activate(book, {"000001.SZ": 0.3})
     book.execute_open(pd.Timestamp("2025-01-06"))
@@ -370,8 +370,9 @@ def test_order_book_retries_t1_blocked_reduction_on_next_session():
 
 
 def test_expired_unfilled_target_keeps_remaining_quantity_and_reason():
-    book, broker = _book({"000001.SZ": {"2025-01-03": 10.0, "2025-01-06": 10.0}},
-                         open_overrides={("000001.SZ", "2025-01-06"): 0.0})
+    book, broker = _book(
+        {"000001.SZ": {"2025-01-03": 10.0, "2025-01-06": 10.0}}, open_overrides={("000001.SZ", "2025-01-06"): 0.0}
+    )
     _activate(book, {"000001.SZ": 0.3})
     book.execute_open(pd.Timestamp("2025-01-06"))
     book.finish()
@@ -382,10 +383,13 @@ def test_expired_unfilled_target_keeps_remaining_quantity_and_reason():
 
 
 def test_existing_drift_violation_does_not_block_a_buy_that_leaves_it_unchanged():
-    prices = {"000001.SZ": {"2025-01-03": 10.0, "2025-01-06": 20.0},
-              "000002.SZ": {"2025-01-03": 10.0, "2025-01-06": 10.0}}
-    book, broker = _book(prices, policy=ResolvedPortfolioPolicy(1.0, 0.0, 0.5),
-                         open_overrides={("000001.SZ", "2025-01-06"): 0.0})
+    prices = {
+        "000001.SZ": {"2025-01-03": 10.0, "2025-01-06": 20.0},
+        "000002.SZ": {"2025-01-03": 10.0, "2025-01-06": 10.0},
+    }
+    book, broker = _book(
+        prices, policy=ResolvedPortfolioPolicy(1.0, 0.0, 0.5), open_overrides={("000001.SZ", "2025-01-06"): 0.0}
+    )
     broker.buy(trade_date="2025-01-03", stock_code="000001.SZ", price=10.0, qty=400)
     _activate(book, {"000001.SZ": 0.4, "000002.SZ": 0.2})
     book.execute_open(pd.Timestamp("2025-01-06"))

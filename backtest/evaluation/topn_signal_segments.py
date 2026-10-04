@@ -1,14 +1,14 @@
 """Lightweight TopN trade-segment evaluation over panel-native rows."""
+
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
+from backtest.panel_native import QuoteStore, SelectionBatch
 from core.constants import COL_STOCK_CODE, COL_TRADE_DATE
 from core.exceptions import DataValidationError
 from core.logging import log_info, log_warn
-
-from backtest.panel_native import QuoteStore, SelectionBatch
 
 from ..broker.plan import build_trade_plan
 from ..topn_trade_segments import (
@@ -43,13 +43,9 @@ def evaluate_topn_signal_trade_segments(
     trade_days: pd.DatetimeIndex | list[pd.Timestamp] | pd.DataFrame | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     if cfg is None:
-        raise DataValidationError(
-            "evaluate_topn_signal_trade_segments 需要显式传入 cfg。"
-        )
+        raise DataValidationError("evaluate_topn_signal_trade_segments 需要显式传入 cfg。")
     if execution_policy is None:
-        raise DataValidationError(
-            "evaluate_topn_signal_trade_segments 需要显式传入 execution_policy。"
-        )
+        raise DataValidationError("evaluate_topn_signal_trade_segments 需要显式传入 execution_policy。")
     if not isinstance(selection, SelectionBatch):
         raise DataValidationError("TopN evaluation requires SelectionBatch")
     if not isinstance(quote_store, QuoteStore):
@@ -88,44 +84,24 @@ def evaluate_topn_signal_trade_segments(
         exit_column = quote_store.column(plan.exit_price_type)
         rows.append(
             {
-                COL_TRADE_DATE: pd.Timestamp(
-                    quote_store.index.trade_dates[plan.signal_row]
-                ).normalize(),
+                COL_TRADE_DATE: pd.Timestamp(quote_store.index.trade_dates[plan.signal_row]).normalize(),
                 COL_STOCK_CODE: plan.stock_code,
-                "buy_date": pd.Timestamp(
-                    quote_store.index.trade_dates[plan.entry_row]
-                ).normalize(),
-                "sell_date": pd.Timestamp(
-                    quote_store.index.trade_dates[plan.exit_row]
-                ).normalize(),
-                "trade_return": _trade_return(
-                    entry_column[plan.entry_row],
-                    exit_column[plan.exit_row],
-                ),
+                "buy_date": pd.Timestamp(quote_store.index.trade_dates[plan.entry_row]).normalize(),
+                "sell_date": pd.Timestamp(quote_store.index.trade_dates[plan.exit_row]).normalize(),
+                "trade_return": _trade_return(entry_column[plan.entry_row], exit_column[plan.exit_row]),
                 "segment_rows": int(plan.exit_row - plan.signal_row + 1),
             }
         )
 
-    details_df = finalize_topn_trade_segments_df(
-        pd.DataFrame(rows, columns=_DETAIL_COLS)
-    )
+    details_df = finalize_topn_trade_segments_df(pd.DataFrame(rows, columns=_DETAIL_COLS))
     summary_df = build_topn_trade_segments_summary_df(details_df)
     total = int(len(selection.selected_rows))
     suppressed = max(total - skipped - len(plans), 0)
-    log_info(
-        f"TopN后交易段评估：总数 {total}，成功 {len(details_df)}，失败 0，跳过 {skipped}",
-        logger,
-    )
+    log_info(f"TopN后交易段评估：总数 {total}，成功 {len(details_df)}，失败 0，跳过 {skipped}", logger)
     if suppressed:
-        log_info(
-            f"TopN后交易段评估：忽略 {suppressed} 条持仓内重复 TopN 信号。",
-            logger,
-        )
+        log_info(f"TopN后交易段评估：忽略 {suppressed} 条持仓内重复 TopN 信号。", logger)
     if skipped:
-        log_warn(
-            f"TopN后交易段评估：跳过 {skipped} 条窗口末日无法 next_open 的信号。",
-            logger,
-        )
+        log_warn(f"TopN后交易段评估：跳过 {skipped} 条窗口末日无法 next_open 的信号。", logger)
     return details_df, summary_df
 
 

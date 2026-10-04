@@ -2,32 +2,39 @@
 import { computed } from 'vue'
 import type { FactorDailyRecord } from '../../../types/factors'
 
-const props = withDefaults(defineProps<{
-  records: FactorDailyRecord[]
-  field?: 'ic' | 'rank_ic'
-  label?: string
-  horizon?: number | null
-}>(), {
-  field: 'rank_ic',
-  label: 'RankIC 序列',
-  horizon: null,
-})
+const props = withDefaults(
+  defineProps<{
+    records: FactorDailyRecord[]
+    field?: 'ic' | 'rank_ic'
+    label?: string
+    horizon?: number | null
+  }>(),
+  {
+    field: 'rank_ic',
+    label: 'RankIC 序列',
+    horizon: null,
+  },
+)
 
 const width = 720
 const height = 220
 const padding = 20
 
-const records = computed(() => props.records
-  .filter(record => props.horizon === null || record.horizon === props.horizon)
-  .slice()
-  .sort((left, right) => left.horizon - right.horizon || left.trade_date.localeCompare(right.trade_date)))
-const dates = computed(() => [...new Set(records.value.map(record => record.trade_date))].sort())
-const values = computed(() => records.value
-  .map(record => record[props.field])
-  .filter((value): value is number => typeof value === 'number' && Number.isFinite(value)))
+const records = computed(() =>
+  props.records
+    .filter((record) => props.horizon === null || record.horizon === props.horizon)
+    .slice()
+    .sort((left, right) => left.horizon - right.horizon || left.trade_date.localeCompare(right.trade_date)),
+)
+const dates = computed(() => [...new Set(records.value.map((record) => record.trade_date))].sort())
+const values = computed(() =>
+  records.value
+    .map((record) => record[props.field])
+    .filter((value): value is number => typeof value === 'number' && Number.isFinite(value)),
+)
 
 const range = computed(() => {
-  const absolute = Math.max(0.05, ...values.value.map(value => Math.abs(value)))
+  const absolute = Math.max(0.05, ...values.value.map((value) => Math.abs(value)))
   return { min: -absolute, max: absolute }
 })
 
@@ -72,8 +79,21 @@ const zeroY = computed(() => {
       <g v-for="(row, index) in series" :key="row.horizon" :data-horizon="row.horizon">
         <title>{{ row.horizon }} 日</title>
         <template v-for="(segment, segmentIndex) in row.segments" :key="segmentIndex">
-          <polyline v-if="segment.length > 1" :points="segment.map(point => `${point.x},${point.y}`).join(' ')" class="factor-chart-line" :style="{ stroke: colors[index % colors.length] }" />
-          <circle v-else v-for="point in segment" :key="`${point.x}-${point.y}`" :cx="point.x" :cy="point.y" r="3" :fill="colors[index % colors.length]" />
+          <polyline
+            v-if="segment.length > 1"
+            :points="segment.map((point) => `${point.x},${point.y}`).join(' ')"
+            class="factor-chart-line"
+            :style="{ stroke: colors[index % colors.length] }"
+          />
+          <circle
+            v-else
+            v-for="point in segment"
+            :key="`${point.x}-${point.y}`"
+            :cx="point.x"
+            :cy="point.y"
+            r="3"
+            :fill="colors[index % colors.length]"
+          />
         </template>
       </g>
     </svg>

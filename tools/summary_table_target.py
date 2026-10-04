@@ -1,10 +1,12 @@
 """Target-table existence and schema checks for summary-table builds."""
+
 from __future__ import annotations
 
 from collections.abc import Sequence
 
 from core.exceptions import DataValidationError
 from data.mysql_support import _quote_sql_identifier
+
 from .summary_table_schema import TargetColumn, build_create_table_sql
 
 
@@ -42,12 +44,7 @@ def target_has_expected_primary_key(engine, *, db_name: str, target_table: str) 
 
 
 def ensure_target_table(
-    engine,
-    *,
-    db_name: str,
-    target_table: str,
-    columns: Sequence[TargetColumn],
-    replace: bool,
+    engine, *, db_name: str, target_table: str, columns: Sequence[TargetColumn], replace: bool
 ) -> None:
     from sqlalchemy import text
 
@@ -64,7 +61,9 @@ def ensure_target_table(
         missing = sorted(required - existing, key=str.casefold)
         raise DataValidationError(f"目标表 {target_table!r} 缺少主键列 {missing}；请使用 --replace 重建。")
     if not target_has_expected_primary_key(engine, db_name=db_name, target_table=target_table):
-        raise DataValidationError(f"目标表 {target_table!r} 的主键不是 (stock_code, trade_date)；请使用 --replace 重建。")
+        raise DataValidationError(
+            f"目标表 {target_table!r} 的主键不是 (stock_code, trade_date)；请使用 --replace 重建。"
+        )
 
     missing_columns = [col for col in columns if col.name not in existing]
     if not missing_columns:

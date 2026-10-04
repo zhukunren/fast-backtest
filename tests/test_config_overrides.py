@@ -11,7 +11,6 @@ if str(ROOT) not in sys.path:
 
 from config import apply_config_overrides, get_config
 
-
 pytestmark = pytest.mark.unit
 
 

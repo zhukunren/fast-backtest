@@ -1,7 +1,6 @@
 """Fixed target-weight rebalance engine preset."""
-from __future__ import annotations
 
-from core.exceptions import DataValidationError
+from __future__ import annotations
 
 from backtest.decisions import TargetWeightDecision
 from backtest.result import RebalanceExecutionArtifacts
@@ -10,6 +9,7 @@ from backtest.static_allocation import (
     StaticAllocationCostConfig,
     run_static_allocation_backtest,
 )
+from core.exceptions import DataValidationError
 
 from .contracts import EngineRequest, EngineResult
 
@@ -71,11 +71,7 @@ class FixedRebalancePreset:
             positions_df=result.positions_df,
             diagnostics=diagnostics,
         )
-        return EngineResult(
-            engine_id=self.engine_id,
-            execution=execution,
-            diagnostics=diagnostics,
-        )
+        return EngineResult(engine_id=self.engine_id, execution=execution, diagnostics=diagnostics)
 
 
 __all__ = ["FixedRebalancePreset"]

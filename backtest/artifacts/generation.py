@@ -1,4 +1,5 @@
 """Atomic READY/current publication for immutable backend artifact generations."""
+
 from __future__ import annotations
 
 import hashlib
@@ -14,6 +15,7 @@ from uuid import uuid4
 
 from .catalog import ArtifactSpec, validate_catalog_path
 from .protocols import GENERATION_PROTOCOL_VERSION, RELEASE_ID
+
 _GENERATION_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
 _PENDING_NAME = ".pending.json"
 _MANIFEST_NAME = "manifest.json"
@@ -182,26 +184,19 @@ def _validate_catalog_entries(artifacts: list[dict[str, Any]]) -> None:
     for item in artifacts:
         relative_path = _validate_relative_path(str(item.get("relative_path") or ""))
         if relative_path in paths:
-            raise ArtifactGenerationError(
-                f"artifact generation contains a duplicate path: {relative_path}"
-            )
+            raise ArtifactGenerationError(f"artifact generation contains a duplicate path: {relative_path}")
         paths.add(relative_path)
         catalog_key = str(item.get("catalog_key") or "")
         spec = _artifact_spec(catalog_key, relative_path)
         counts[catalog_key] = counts.get(catalog_key, 0) + 1
         if spec.cardinality != "many" and counts[catalog_key] > 1:
             raise ArtifactGenerationError(
-                f"artifact catalog cardinality exceeded for {catalog_key!r}: "
-                f"expected {spec.cardinality}"
+                f"artifact catalog cardinality exceeded for {catalog_key!r}: expected {spec.cardinality}"
             )
 
 
 def stage_artifact_generation(
-    output_root: Path,
-    generation_id: str,
-    artifacts: Iterable[ArtifactSource],
-    *,
-    allow_existing: bool = False,
+    output_root: Path, generation_id: str, artifacts: Iterable[ArtifactSource], *, allow_existing: bool = False
 ) -> Path:
     generation_id = _validate_generation_id(generation_id)
     staging_dir = _staging_dir(output_root, generation_id)
@@ -223,9 +218,7 @@ def stage_artifact_generation(
             relative_path = _validate_relative_path(source.relative_path)
             entry = _artifact_spec(source.catalog_key, relative_path)
             if relative_path in by_path:
-                raise ArtifactGenerationError(
-                    f"artifact relative path is staged more than once: {relative_path}"
-                )
+                raise ArtifactGenerationError(f"artifact relative path is staged more than once: {relative_path}")
             source_path = Path(source.path)
             if not source_path.is_file():
                 if source.required:
@@ -295,10 +288,7 @@ def _manifest_payload(generation_id: str, artifacts: list[dict[str, Any]]) -> di
 
 
 def _validate_generation_dir(
-    generation_dir: Path,
-    *,
-    expected_generation_id: str,
-    expected_manifest_sha256: str | None = None,
+    generation_dir: Path, *, expected_generation_id: str, expected_manifest_sha256: str | None = None
 ) -> dict[str, Any]:
     ready_path = generation_dir / _READY_NAME
     manifest_path = generation_dir / _MANIFEST_NAME
@@ -331,11 +321,7 @@ def _validate_generation_dir(
     return manifest
 
 
-def _activate_validated_generation(
-    output_root: Path,
-    generation_id: str,
-    manifest_sha256: str,
-) -> Path:
+def _activate_validated_generation(output_root: Path, generation_id: str, manifest_sha256: str) -> Path:
     pointer = {
         "artifact_type": "artifact_generation_current",
         "protocol_version": GENERATION_PROTOCOL_VERSION,
@@ -350,10 +336,7 @@ def _activate_validated_generation(
 
 
 def publish_artifact_generation(
-    output_root: Path,
-    generation_id: str,
-    *,
-    additional_artifacts: Iterable[ArtifactSource] = (),
+    output_root: Path, generation_id: str, *, additional_artifacts: Iterable[ArtifactSource] = ()
 ) -> GenerationSnapshot:
     output_root = Path(output_root)
     generation_id = _validate_generation_id(generation_id)
@@ -364,12 +347,7 @@ def publish_artifact_generation(
     try:
         additional = tuple(additional_artifacts)
         if additional:
-            stage_artifact_generation(
-                output_root,
-                generation_id,
-                additional,
-                allow_existing=True,
-            )
+            stage_artifact_generation(output_root, generation_id, additional, allow_existing=True)
         pending_path = staging_dir / _PENDING_NAME
         artifacts = _validate_pending(_load_json(pending_path), generation_id)
         if not artifacts:
@@ -391,16 +369,12 @@ def publish_artifact_generation(
         )
         pending_path.unlink()
         _validate_generation_dir(
-            staging_dir,
-            expected_generation_id=generation_id,
-            expected_manifest_sha256=manifest_sha256,
+            staging_dir, expected_generation_id=generation_id, expected_manifest_sha256=manifest_sha256
         )
         final_dir.parent.mkdir(parents=True, exist_ok=True)
         os.replace(staging_dir, final_dir)
         manifest = _validate_generation_dir(
-            final_dir,
-            expected_generation_id=generation_id,
-            expected_manifest_sha256=manifest_sha256,
+            final_dir, expected_generation_id=generation_id, expected_manifest_sha256=manifest_sha256
         )
         _activate_validated_generation(output_root, generation_id, manifest_sha256)
         return GenerationSnapshot(output_root, RELEASE_ID, generation_id, final_dir, manifest)
@@ -425,9 +399,7 @@ def resolve_current_generation(output_root: Path) -> GenerationSnapshot:
         raise ArtifactGenerationError("current generation pointer has no valid manifest hash")
     generation_dir = _generation_dir(output_root, generation_id)
     manifest = _validate_generation_dir(
-        generation_dir,
-        expected_generation_id=generation_id,
-        expected_manifest_sha256=manifest_sha256,
+        generation_dir, expected_generation_id=generation_id, expected_manifest_sha256=manifest_sha256
     )
     return GenerationSnapshot(output_root, RELEASE_ID, generation_id, generation_dir, manifest)
 
@@ -454,11 +426,7 @@ def list_ready_generations(output_root: Path) -> tuple[str, ...]:
     root = _release_root(Path(output_root)) / "generations"
     if not root.is_dir():
         return ()
-    generation_ids = [
-        path.name
-        for path in root.iterdir()
-        if path.is_dir() and (path / _READY_NAME).is_file()
-    ]
+    generation_ids = [path.name for path in root.iterdir() if path.is_dir() and (path / _READY_NAME).is_file()]
     return tuple(sorted(generation_ids, key=str.casefold))
 
 

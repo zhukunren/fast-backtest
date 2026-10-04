@@ -13,9 +13,7 @@ def _panel_frame() -> pd.DataFrame:
     return pd.DataFrame(
         {
             "stock_code": ["AAA.SZ", "AAA.SZ", "BBB.SZ", "CCC.SZ", "CCC.SZ"],
-            "trade_date": pd.to_datetime(
-                ["2024-01-02", "2024-01-04", "2024-01-03", "2024-01-02", "2024-01-05"]
-            ),
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-04", "2024-01-03", "2024-01-02", "2024-01-05"]),
             "open": [10.0, 11.0, 20.0, 30.0, 31.0],
             "high": [11.0, 12.0, 21.0, 31.0, 32.0],
             "low": [9.0, 10.0, 19.0, 29.0, 30.0],
@@ -39,10 +37,12 @@ def test_panel_index_builds_stock_and_date_views_without_cross_stock_next_rows()
     assert index.next_row_by_row.tolist() == [1, -1, -1, 4, -1]
     assert index.date_rows(0).tolist() == [0, 3]
     assert index.stock_slice(2) == slice(3, 5)
-    assert index.unique_trade_dates.tolist() == np.asarray(
-        pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]),
-        dtype="datetime64[ns]",
-    ).tolist()
+    assert (
+        index.unique_trade_dates.tolist()
+        == np.asarray(
+            pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]), dtype="datetime64[ns]"
+        ).tolist()
+    )
 
     for array in (
         index.stock_id_by_row,
@@ -65,9 +65,7 @@ def test_quote_store_uses_position_lookup_and_same_stock_next_row() -> None:
     assert quotes.position("AAA.SZ", "2024-01-03") == -1
     assert quotes.next_rows(np.array([0, 1, 2, 3, 4])).tolist() == [1, -1, -1, 4, -1]
     assert quotes.stock_slice("CCC.SZ") == slice(3, 5)
-    assert quotes.to_frame([0, 2], columns=["stock_code", "close"]).to_dict(
-        orient="records"
-    ) == [
+    assert quotes.to_frame([0, 2], columns=["stock_code", "close"]).to_dict(orient="records") == [
         {"stock_code": "AAA.SZ", "close": 10.5},
         {"stock_code": "BBB.SZ", "close": 20.5},
     ]
@@ -93,16 +91,8 @@ def test_panel_index_reuses_reader_normalization_marker_without_changing_contrac
     "changes",
     [
         {"stock_code": ["BBB.SZ", "AAA.SZ", "BBB.SZ", "CCC.SZ", "CCC.SZ"]},
-        {
-            "trade_date": pd.to_datetime(
-                ["2024-01-04", "2024-01-02", "2024-01-03", "2024-01-02", "2024-01-05"]
-            )
-        },
-        {
-            "trade_date": pd.to_datetime(
-                ["2024-01-02", "2024-01-02", "2024-01-03", "2024-01-02", "2024-01-05"]
-            )
-        },
+        {"trade_date": pd.to_datetime(["2024-01-04", "2024-01-02", "2024-01-03", "2024-01-02", "2024-01-05"])},
+        {"trade_date": pd.to_datetime(["2024-01-02", "2024-01-02", "2024-01-03", "2024-01-02", "2024-01-05"])},
     ],
 )
 def test_panel_index_rejects_noncanonical_stock_major_keys(changes) -> None:
@@ -113,12 +103,7 @@ def test_panel_index_rejects_noncanonical_stock_major_keys(changes) -> None:
 
 def test_empty_panel_has_fully_readonly_indexes() -> None:
     panel = PricePanel.from_frame(
-        pd.DataFrame(
-            {
-                "stock_code": pd.Series(dtype=str),
-                "trade_date": pd.Series(dtype="datetime64[ns]"),
-            }
-        )
+        pd.DataFrame({"stock_code": pd.Series(dtype=str), "trade_date": pd.Series(dtype="datetime64[ns]")})
     )
 
     assert panel.row_count == 0

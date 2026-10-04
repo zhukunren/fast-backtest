@@ -1,4 +1,5 @@
 """Native feature and signal helpers for the bulk RSI strategy family."""
+
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -6,6 +7,7 @@ from functools import partial
 
 import numpy as np
 
+from strategies.api import SharedFeatureGraph as FeatureGraph
 from strategies.native_feature_runtime import (
     finite_clip,
     make_native_stock_feature_graph,
@@ -15,12 +17,8 @@ from strategies.native_feature_runtime import (
     stock_rolling,
     stock_rsi,
 )
-from strategies.api import SharedFeatureGraph as FeatureGraph
 
-
-_BULK_OUTPUTS = (
-    "em", "es", "rf", "rs", "r1", "r5", "ls", "vm", "vr", "score",
-)
+_BULK_OUTPUTS = ("em", "es", "rf", "rs", "r1", "r5", "ls", "vm", "vr", "score")
 
 
 def _bulk_rsi_features(
@@ -53,27 +51,11 @@ def _bulk_rsi_features(
         + 0.3 * finite_clip(-r1, -0.08, 0.12)
     )
     score = np.where(np.isfinite(raw), raw, -1.0e9).astype(np.float64, copy=False)
-    return {
-        "em": em,
-        "es": es,
-        "rf": rf,
-        "rs": rs,
-        "r1": r1,
-        "r5": r5,
-        "ls": ls,
-        "vm": vm,
-        "vr": vr,
-        "score": score,
-    }
+    return {"em": em, "es": es, "rf": rf, "rs": rs, "r1": r1, "r5": r5, "ls": ls, "vm": vm, "vr": vr, "score": score}
 
 
 def make_bulk_rsi_feature_graph(
-    *,
-    kernel_id: str,
-    fast_span: int,
-    slow_span: int,
-    rsi_long: int,
-    volume_window: int,
+    *, kernel_id: str, fast_span: int, slow_span: int, rsi_long: int, volume_window: int
 ) -> FeatureGraph:
     builder = partial(
         _bulk_rsi_features,

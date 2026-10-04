@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import MutableMapping
 
+
 def _reload_config_cache() -> None:
     from config import get_config
 
@@ -72,11 +73,7 @@ TEST_ISOLATED_ENV_KEYS: tuple[str, ...] = (
 )
 
 
-def test_isolated_product_env_keys(
-    environ: Mapping[str, str],
-    *,
-    extra_keys: tuple[str, ...] = (),
-) -> tuple[str, ...]:
+def test_isolated_product_env_keys(environ: Mapping[str, str], *, extra_keys: tuple[str, ...] = ()) -> tuple[str, ...]:
     from config.config_cache import TRACKED_CONFIG_ENV_KEYS
 
     owned = {*TRACKED_CONFIG_ENV_KEYS, *TEST_ISOLATED_ENV_KEYS, *extra_keys}
@@ -119,10 +116,7 @@ class ProductEnvironmentIsolation:
     def restore(self) -> None:
         if not self.active:
             return
-        current_keys = test_isolated_product_env_keys(
-            self.environ,
-            extra_keys=self.dynamic_keys,
-        )
+        current_keys = test_isolated_product_env_keys(self.environ, extra_keys=self.dynamic_keys)
         for key in current_keys:
             self.environ.pop(key, None)
         self.environ.update(self.original)
@@ -130,9 +124,7 @@ class ProductEnvironmentIsolation:
 
 
 def isolate_product_environment(
-    repository_root: Path,
-    *,
-    environ: MutableMapping[str, str] | None = None,
+    repository_root: Path, *, environ: MutableMapping[str, str] | None = None
 ) -> ProductEnvironmentIsolation:
     """Remove inherited product settings before pytest imports test modules."""
     target = os.environ if environ is None else environ
@@ -145,11 +137,7 @@ def isolate_product_environment(
 
 
 @contextmanager
-def temporary_env(
-    overrides: Mapping[str, object | None],
-    *,
-    reload_config: bool = True,
-) -> Iterator[None]:
+def temporary_env(overrides: Mapping[str, object | None], *, reload_config: bool = True) -> Iterator[None]:
     normalized = {
         str(key).strip(): (None if value is None else str(value))
         for key, value in overrides.items()
@@ -179,8 +167,4 @@ def temporary_env(
             _reload_config_cache()
 
 
-__all__ = [
-    "ProductEnvironmentIsolation",
-    "isolate_product_environment",
-    "temporary_env",
-]
+__all__ = ["ProductEnvironmentIsolation", "isolate_product_environment", "temporary_env"]

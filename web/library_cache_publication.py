@@ -1,4 +1,5 @@
 """Materialize and publish immutable Web library cache generations."""
+
 from __future__ import annotations
 
 import json
@@ -13,21 +14,10 @@ from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
-from backtest.reporting.market_state import (
-    compute_market_state_from_net_value_payload,
-    summarize_market_state_payload,
-)
+from backtest.reporting.market_state import compute_market_state_from_net_value_payload, summarize_market_state_payload
 from backtest.result import CurvePayload, RunResult, TargetWeightExecutionArtifacts
-from core.artifact_schema import (
-    MARKET_STATE_SCHEMA_VERSION,
-    RUN_METADATA_SCHEMA_VERSION,
-    artifact_schema_fields,
-)
-from web.cache_compatibility import (
-    build_projected_meta,
-    copy_projected_artifacts,
-    resolve_compatible_previous_cache,
-)
+from core.artifact_schema import MARKET_STATE_SCHEMA_VERSION, RUN_METADATA_SCHEMA_VERSION, artifact_schema_fields
+from web.cache_compatibility import build_projected_meta, copy_projected_artifacts, resolve_compatible_previous_cache
 from web.cache_generation import publish_web_cache_generation
 from web.exporter import (
     build_daily_holdings_payload,
@@ -44,9 +34,7 @@ from web.library_metadata import LIBRARY_ROOT, _local_source_file_name
 def _write_json_atomic(path: Path, payload: Any, *, default: Any | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(payload, ensure_ascii=False, default=default)
-    tmp_path = path.with_name(
-        f".{path.name}.{os.getpid()}.{threading.get_ident()}.{time.time_ns()}.tmp"
-    )
+    tmp_path = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.{time.time_ns()}.tmp")
     try:
         tmp_path.write_text(text, encoding="utf-8")
         tmp_path.replace(path)
@@ -64,12 +52,7 @@ def _remove_cache_file(path: Path) -> None:
         pass
 
 
-def _write_json_or_remove(
-    path: Path,
-    payload: Any,
-    *,
-    default: Any | None = None,
-) -> None:
+def _write_json_or_remove(path: Path, payload: Any, *, default: Any | None = None) -> None:
     if payload is None:
         _remove_cache_file(path)
         return
@@ -79,13 +62,7 @@ def _write_json_or_remove(
     _write_json_atomic(path, payload, default=default)
 
 
-def _export_cache(
-    run_result: RunResult,
-    meta: dict[str, Any],
-    cache_dir: Path,
-    *,
-    strategy_name: str = "",
-) -> None:
+def _export_cache(run_result: RunResult, meta: dict[str, Any], cache_dir: Path, *, strategy_name: str = "") -> None:
     """Export one run result into a materialized cache directory."""
     cache_dir.mkdir(parents=True, exist_ok=True)
 
@@ -106,10 +83,7 @@ def _export_cache(
                 arr = [round(value, 6) for value in values]
                 step = max(1, len(arr) // 60)
                 sparkline = arr[::step]
-    meta = {
-        **meta,
-        **artifact_schema_fields("run_metadata", RUN_METADATA_SCHEMA_VERSION),
-    }
+    meta = {**meta, **artifact_schema_fields("run_metadata", RUN_METADATA_SCHEMA_VERSION)}
     meta["sparkline"] = sparkline
     _write_json_atomic(cache_dir / "meta.json", meta, default=str)
 
@@ -121,38 +95,22 @@ def _export_cache(
         if benchmark_data:
             market_state_nv_data.update(benchmark_data)
     market_state = (
-        compute_market_state_from_net_value_payload(
-            market_state_nv_data,
-            name=strategy_name or cache_dir.parent.name,
-        )
+        compute_market_state_from_net_value_payload(market_state_nv_data, name=strategy_name or cache_dir.parent.name)
         if isinstance(market_state_nv_data, dict)
         else None
     )
     if isinstance(market_state, dict):
-        market_state = {
-            **market_state,
-            **artifact_schema_fields("market_state", MARKET_STATE_SCHEMA_VERSION),
-        }
+        market_state = {**market_state, **artifact_schema_fields("market_state", MARKET_STATE_SCHEMA_VERSION)}
     _write_json_or_remove(cache_dir / "market_state.json", market_state)
-    print(
-        summarize_market_state_payload(
-            market_state,
-            name=strategy_name or cache_dir.parent.name,
-        )
-    )
+    print(summarize_market_state_payload(market_state, name=strategy_name or cache_dir.parent.name))
 
     trades_data = build_trades_payload(run_result)
     _write_json_or_remove(cache_dir / "trades.json", trades_data)
 
     initial_asset_hint = (
-        meta.get("config", {}).get("portfolio", {}).get("initial_capital")
-        if isinstance(meta, dict)
-        else None
+        meta.get("config", {}).get("portfolio", {}).get("initial_capital") if isinstance(meta, dict) else None
     )
-    daily_holdings = build_daily_holdings_payload(
-        run_result,
-        initial_asset_hint=initial_asset_hint,
-    )
+    daily_holdings = build_daily_holdings_payload(run_result, initial_asset_hint=initial_asset_hint)
     _write_json_or_remove(cache_dir / "daily_holdings.json", daily_holdings)
 
     positions_data = build_positions_cache_payload(run_result)
@@ -161,10 +119,7 @@ def _export_cache(
     _write_json_or_remove(cache_dir / "position_changes.json", position_changes)
 
 
-def _cache_generation_id(
-    meta: dict[str, Any],
-    run_result: RunResult | None = None,
-) -> str:
+def _cache_generation_id(meta: dict[str, Any], run_result: RunResult | None = None) -> str:
     run_id = str(meta.get("run_id") or "").strip()
     if not run_id and isinstance(run_result, RunResult):
         run_id = str(run_result.identity.run_id or "").strip()
@@ -174,37 +129,23 @@ def _cache_generation_id(
     return f"web_{stamp}_{uuid4().hex[:8]}"
 
 
-def _publish_cache(
-    run_result: RunResult,
-    meta: dict[str, Any],
-    strategy_dir: Path,
-) -> None:
+def _publish_cache(run_result: RunResult, meta: dict[str, Any], strategy_dir: Path) -> None:
     strategy_dir.mkdir(parents=True, exist_ok=True)
     compatibility = resolve_compatible_previous_cache(strategy_dir, meta)
     projected_meta = dict(meta)
     if compatibility is not None:
         cache_config = meta.get("cache_config")
         source = cache_config.get("source") if isinstance(cache_config, dict) else None
-        source_sha256 = (
-            str(source.get("sha256") or "") if isinstance(source, dict) else ""
-        )
+        source_sha256 = str(source.get("sha256") or "") if isinstance(source, dict) else ""
         projected_meta = build_projected_meta(
             meta,
             compatibility.previous_meta,
             previous_generation_id=compatibility.snapshot.generation_id,
             strategy_source_sha256=source_sha256,
         )
-    with tempfile.TemporaryDirectory(
-        prefix=".web-cache-",
-        dir=str(strategy_dir),
-    ) as temp_dir:
+    with tempfile.TemporaryDirectory(prefix=".web-cache-", dir=str(strategy_dir)) as temp_dir:
         materialized = Path(temp_dir)
-        _export_cache(
-            run_result,
-            projected_meta,
-            materialized,
-            strategy_name=strategy_dir.name,
-        )
+        _export_cache(run_result, projected_meta, materialized, strategy_name=strategy_dir.name)
         if compatibility is not None:
             copy_projected_artifacts(compatibility, materialized)
         # A successful Web run is the result the user just requested.  This
@@ -214,10 +155,7 @@ def _publish_cache(
         # separate failure publication path below and replace the current
         # state so stale successful metrics cannot remain visible.
         publish_web_cache_generation(
-            strategy_dir,
-            _cache_generation_id(projected_meta, run_result),
-            materialized,
-            activate=True,
+            strategy_dir, _cache_generation_id(projected_meta, run_result), materialized, activate=True
         )
         invalidate_library_catalog_cache()
 
@@ -238,39 +176,21 @@ def _persist_library_outputs(run_result: RunResult, cfg: Any | None) -> None:
     )
     missing_paths = [name for name in required_paths if getattr(paths_cfg, name, None) is None]
     if missing_paths:
-        raise ValueError(
-            "Web output configuration is missing required paths: "
-            f"{', '.join(missing_paths)}"
-        )
+        raise ValueError(f"Web output configuration is missing required paths: {', '.join(missing_paths)}")
     for name in required_paths:
         Path(getattr(paths_cfg, name)).mkdir(parents=True, exist_ok=True)
 
     backtest_cfg = getattr(cfg, "backtest", None)
     output_cfg = SimpleNamespace(
         backtest=SimpleNamespace(
-            benchmark_code=str(
-                getattr(backtest_cfg, "benchmark_code", "399006.SZ")
-                or "399006.SZ"
-            ),
-            benchmark_name=str(
-                getattr(backtest_cfg, "benchmark_name", "创业板指")
-                or "创业板指"
-            ),
-            benchmark_source_codes=getattr(
-                backtest_cfg,
-                "benchmark_source_codes",
-                ("399006.SZ", "399006.SH"),
-            ),
+            benchmark_code=str(getattr(backtest_cfg, "benchmark_code", "399006.SZ") or "399006.SZ"),
+            benchmark_name=str(getattr(backtest_cfg, "benchmark_name", "创业板指") or "创业板指"),
+            benchmark_source_codes=getattr(backtest_cfg, "benchmark_source_codes", ("399006.SZ", "399006.SH")),
         ),
         run=SimpleNamespace(
-            topn_candidate_factor=float(
-                getattr(getattr(cfg, "run", None), "topn_candidate_factor", 1.0)
-                or 1.0
-            ),
+            topn_candidate_factor=float(getattr(getattr(cfg, "run", None), "topn_candidate_factor", 1.0) or 1.0)
         ),
-        portfolio=SimpleNamespace(
-            engine=str(getattr(getattr(cfg, "portfolio", None), "engine", "legacy")),
-        ),
+        portfolio=SimpleNamespace(engine=str(getattr(getattr(cfg, "portfolio", None), "engine", "legacy"))),
         paths=SimpleNamespace(
             signal_data=Path(paths_cfg.signal_data),
             stock_data=Path(paths_cfg.stock_data),
@@ -283,12 +203,7 @@ def _persist_library_outputs(run_result: RunResult, cfg: Any | None) -> None:
     write_run_result_outputs(cfg=output_cfg, result=run_result)
 
 
-def _enrich_meta_with_run_result(
-    meta: dict[str, Any],
-    run_result: RunResult,
-    *,
-    status: str,
-) -> dict[str, Any]:
+def _enrich_meta_with_run_result(meta: dict[str, Any], run_result: RunResult, *, status: str) -> dict[str, Any]:
     if not isinstance(meta, dict):
         meta = {}
     extra = meta.get("extra")
@@ -312,9 +227,7 @@ def _enrich_meta_with_run_result(
         result["cum_return"] = float(metrics.final_net_value) - 1.0
         result["max_drawdown"] = float(metrics.max_drawdown)
         result["actual_segment_trade_count"] = int(metrics.actual_segment_trade_count)
-        result["actual_segment_avg_trade_return"] = float(
-            metrics.actual_segment_avg_trade_return
-        )
+        result["actual_segment_avg_trade_return"] = float(metrics.actual_segment_avg_trade_return)
         result["actual_segment_win_rate"] = float(metrics.actual_segment_win_rate)
 
     execution = payload.execution if isinstance(payload, CurvePayload) else None
@@ -340,12 +253,7 @@ def _enrich_meta_with_run_result(
 
 
 def _write_failure_cache(
-    name: str,
-    *,
-    module: str,
-    status: str,
-    error: str | None,
-    meta: dict[str, Any] | None = None,
+    name: str, *, module: str, status: str, error: str | None, meta: dict[str, Any] | None = None
 ) -> None:
     strategy_dir = LIBRARY_ROOT / name
     failure_meta = dict(meta or {})
@@ -366,31 +274,17 @@ def _write_failure_cache(
     if error:
         extra["error"] = str(error)
         failure_meta["error"] = str(error)
-    failure_meta.update(
-        artifact_schema_fields("run_metadata", RUN_METADATA_SCHEMA_VERSION)
-    )
+    failure_meta.update(artifact_schema_fields("run_metadata", RUN_METADATA_SCHEMA_VERSION))
     strategy_dir.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(
-        prefix=".web-cache-",
-        dir=str(strategy_dir),
-    ) as temp_dir:
+    with tempfile.TemporaryDirectory(prefix=".web-cache-", dir=str(strategy_dir)) as temp_dir:
         materialized = Path(temp_dir)
         _write_json_atomic(materialized / "meta.json", failure_meta, default=str)
-        publish_web_cache_generation(
-            strategy_dir,
-            _cache_generation_id(failure_meta),
-            materialized,
-            activate=True,
-        )
+        publish_web_cache_generation(strategy_dir, _cache_generation_id(failure_meta), materialized, activate=True)
         invalidate_library_catalog_cache()
 
 
 def _normalize_library_cache_meta(
-    meta: dict[str, Any],
-    *,
-    name: str,
-    module: str,
-    source_path: Path | None,
+    meta: dict[str, Any], *, name: str, module: str, source_path: Path | None
 ) -> dict[str, Any]:
     meta["strategy_module"] = module
     meta["library_strategy"] = {

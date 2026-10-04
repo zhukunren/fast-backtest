@@ -15,12 +15,12 @@ MACD 指标通过快慢均线的差值捕捉趋势变化。
 - signal_period: 信号线周期（默认9）
 - direction: 1 表示跟随趋势
 """
+
 from __future__ import annotations
 
 from factor_runtime import FactorDefinition, FactorEvaluationSpec
 from quant_runtime.features import FeatureGraph
 from quant_runtime.stores import BaseRef
-
 
 FACTOR_PERIODS = 26  # Slow EMA span.
 
@@ -61,13 +61,7 @@ def build_factor():
 
     # MACD Line = Fast EMA - Slow EMA
     macd_line = graph.add(
-        "subtract",
-        (fast_ema, slow_ema),
-        output_name="macd_line",
-        node_id="macd_line",
-        params={},
-        lookback=0,
-        warmup=0,
+        "subtract", (fast_ema, slow_ema), output_name="macd_line", node_id="macd_line", params={}, lookback=0, warmup=0
     )
 
     # Signal Line = EMA of MACD Line
@@ -109,11 +103,7 @@ def build_factor():
     definition = FactorDefinition(
         name="macd_template",
         primary=factor_value,
-        evaluation=FactorEvaluationSpec(
-            horizons=(1, 5, 10, 20),
-            quantiles=5,
-            minimum_breadth=5,
-        ),
+        evaluation=FactorEvaluationSpec(horizons=(1, 5, 10, 20), quantiles=5, minimum_breadth=5),
         family="technical",
         title="MACD Trend Following",
         hypothesis=(
@@ -131,11 +121,7 @@ def build_factor():
         label_price="close",
         direction=1,  # Buy positive MACD histogram
         qualification_comparison="strict",
-        qualification_thresholds={
-            "min_mean_rank_ic": 0.02,
-            "min_rank_ic_ir": 0.5,
-            "min_coverage": 0.8,
-        },
+        qualification_thresholds={"min_mean_rank_ic": 0.02, "min_rank_ic_ir": 0.5, "min_coverage": 0.8},
         preprocessing=("winsorize", "zscore"),  # Normalize across stocks
     )
 

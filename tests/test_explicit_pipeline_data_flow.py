@@ -6,7 +6,6 @@ from types import SimpleNamespace
 
 import pandas as pd
 
-
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -21,22 +20,14 @@ from tests_support.panel_native_fixtures import make_panel_selection
 def _segment_cfg():
     base = pytest_workspace_root("tmp_explicit_pipeline")
     return SimpleNamespace(
-        run=SimpleNamespace(
-            allow_missing_stock_data=False,
-        ),
-        paths=SimpleNamespace(
-            signal_data=base / "signal_data",
-            stock_data=base / "stock_data",
-        ),
+        run=SimpleNamespace(allow_missing_stock_data=False),
+        paths=SimpleNamespace(signal_data=base / "signal_data", stock_data=base / "stock_data"),
     )
 
 
 def _policy() -> ExecutionPolicy:
     return ExecutionPolicy(
-        buy_timing="next_open",
-        sell_timing="signal_close",
-        shift_t1_sell=False,
-        allow_intraday=False,
+        buy_timing="next_open", sell_timing="signal_close", shift_t1_sell=False, allow_intraday=False
     )
 
 
@@ -57,17 +48,9 @@ def _price_df(code: str) -> pd.DataFrame:
 
 def test_build_all_trade_segments_accepts_panel_native_state():
     cfg = _segment_cfg()
-    topn_df = pd.DataFrame(
-        {
-            "trade_date": pd.to_datetime(["2024-01-02"]),
-            "stock_code": ["AAA.SZ"],
-        }
-    )
+    topn_df = pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "stock_code": ["AAA.SZ"]})
 
-    panel, selection = make_panel_selection(
-        {"AAA.SZ": _price_df("AAA.SZ")},
-        topn_df,
-    )
+    panel, selection = make_panel_selection({"AAA.SZ": _price_df("AAA.SZ")}, topn_df)
     result = build_all_trade_segments(
         selection,
         panel.quote_store(),
@@ -82,18 +65,10 @@ def test_build_all_trade_segments_accepts_panel_native_state():
 
 
 def test_build_trade_plan_accepts_panel_native_state():
-    signal_df = pd.DataFrame(
-        {
-            "trade_date": pd.to_datetime(["2024-01-02"]),
-            "stock_code": ["AAA.SZ"],
-        }
-    )
+    signal_df = pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "stock_code": ["AAA.SZ"]})
     cfg = _segment_cfg()
 
-    panel, selection = make_panel_selection(
-        {"AAA.SZ": _price_df("AAA.SZ")},
-        signal_df,
-    )
+    panel, selection = make_panel_selection({"AAA.SZ": _price_df("AAA.SZ")}, signal_df)
     plans = build_trade_plan(
         selection,
         panel.quote_store(),

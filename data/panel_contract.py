@@ -5,12 +5,13 @@ invariants that make a panel safe to hand to the panel-native execution path:
 canonical stock/date keys, schema aliases, numeric OHLCV columns, incomplete
 row policy, and fail-closed manifest checks.
 """
+
 from __future__ import annotations
 
-from dataclasses import dataclass
 import json
-from pathlib import Path
 from collections.abc import Iterable
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Optional, cast
 
 import numpy as np
@@ -18,6 +19,7 @@ import pandas as pd
 
 from core.exceptions import DataValidationError
 from core.invariants import PANEL_SORTED_ATTR
+
 from .incomplete_ohlcv import (
     DEFAULT_INCOMPLETE_OHLCV_POLICY,
     apply_incomplete_ohlcv_policy,
@@ -27,16 +29,7 @@ from .local_source import _coerce_trade_date_series
 from .mysql_support import _quote_sql_identifier
 from .trade_calendar import _parse_date_yyyymmdd_or_iso
 
-
-BASE_PANEL_COLUMNS = (
-    "trade_date",
-    "stock_code",
-    "open",
-    "high",
-    "low",
-    "close",
-    "volume",
-)
+BASE_PANEL_COLUMNS = ("trade_date", "stock_code", "open", "high", "low", "close", "volume")
 PARQUET_FILTERED_ATTR = "_codex_parquet_filter_applied"
 
 
@@ -143,10 +136,7 @@ class PanelContract:
                 break
         if not canonical_codes:
             values = stock_codes.to_numpy(copy=False)
-            out["stock_code"] = np.asarray(
-                [str(value).strip().upper() for value in values],
-                dtype=object,
-            )
+            out["stock_code"] = np.asarray([str(value).strip().upper() for value in values], dtype=object)
         elif not pd.api.types.is_object_dtype(stock_codes.dtype):
             # Preserve the historical object-backed public frame shape while
             # avoiding per-row string normalization work.
@@ -170,25 +160,18 @@ class PanelContract:
                     .head(5)
                     .to_dict(orient="records")
                 )
-                raise DataValidationError(
-                    f"panel 行情存在重复主键 (stock_code, trade_date): {duplicates}"
-                )
+                raise DataValidationError(f"panel 行情存在重复主键 (stock_code, trade_date): {duplicates}")
 
         if "volume" not in out.columns and "vol" in out.columns:
             out["volume"] = out["vol"]
         numeric_cols = [
             col
             for col in ("open", "high", "low", "close", "volume", "vol", "amount")
-            if col in out.columns
-            and not pd.api.types.is_numeric_dtype(out[col].dtype)
+            if col in out.columns and not pd.api.types.is_numeric_dtype(out[col].dtype)
         ]
         for col in numeric_cols:
             out[col] = pd.to_numeric(out[col], errors="coerce")
-        out, diagnostic = apply_incomplete_ohlcv_policy(
-            out,
-            policy=incomplete_ohlcv_policy,
-            source=self.source_name,
-        )
+        out, diagnostic = apply_incomplete_ohlcv_policy(out, policy=incomplete_ohlcv_policy, source=self.source_name)
         if out.empty:
             out.attrs[PANEL_SORTED_ATTR] = True
             empty = out.reset_index(drop=True)
@@ -214,45 +197,32 @@ class PanelContract:
         try:
             payload = json.loads(manifest_path.read_text(encoding="utf-8"))
         except Exception as exc:
-            raise DataValidationError(
-                f"Parquet panel manifest 无法读取: {manifest_path}; {exc}"
-            ) from exc
+            raise DataValidationError(f"Parquet panel manifest 无法读取: {manifest_path}; {exc}") from exc
         if not isinstance(payload, dict):
             raise DataValidationError(f"Parquet panel manifest 格式无效: {manifest_path}")
         return payload
 
     def validate_manifest(
-        self,
-        panel_path: Path,
-        *,
-        start_date: Optional[str],
-        end_date: Optional[str],
-        required_columns: list[str],
+        self, panel_path: Path, *, start_date: Optional[str], end_date: Optional[str], required_columns: list[str]
     ) -> None:
         # end_date remains part of the public contract. The manifest's
         # inclusive max date may precede an offset window's requested end.
         del end_date
         manifest = self.load_manifest(panel_path)
         if manifest is None:
-            raise DataValidationError(
-                f"Parquet panel 缺少 manifest: {self.manifest_path(panel_path)}"
-            )
+            raise DataValidationError(f"Parquet panel 缺少 manifest: {self.manifest_path(panel_path)}")
         duplicate_keys = int(cast(Any, manifest.get("duplicate_keys") or 0))
         if duplicate_keys:
             raise DataValidationError(f"Parquet panel manifest 显示存在重复主键: {duplicate_keys}")
         rows = int(cast(Any, manifest.get("rows") or 0))
         stocks = int(cast(Any, manifest.get("stocks") or 0))
         if rows <= 0 or stocks <= 0:
-            raise DataValidationError(
-                f"Parquet panel manifest 行数/股票数无效: rows={rows} stocks={stocks}"
-            )
+            raise DataValidationError(f"Parquet panel manifest 行数/股票数无效: rows={rows} stocks={stocks}")
         raw_columns = manifest.get("columns")
         if raw_columns is None:
             raw_columns = []
         if not isinstance(raw_columns, (list, tuple, set)):
-            raise DataValidationError(
-                f"Parquet panel manifest columns 格式无效: {self.manifest_path(panel_path)}"
-            )
+            raise DataValidationError(f"Parquet panel manifest columns 格式无效: {self.manifest_path(panel_path)}")
         columns = {str(col).strip().casefold() for col in raw_columns}
         missing = [col for col in required_columns if col.casefold() not in columns]
         if missing:
@@ -272,11 +242,7 @@ class PanelContract:
 
     @staticmethod
     def filter_frame(
-        panel: pd.DataFrame,
-        *,
-        stock_codes: list[str],
-        start_date: Optional[str],
-        end_date: Optional[str],
+        panel: pd.DataFrame, *, stock_codes: list[str], start_date: Optional[str], end_date: Optional[str]
     ) -> pd.DataFrame:
         if panel.empty:
             return panel

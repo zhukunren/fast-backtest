@@ -1,6 +1,7 @@
 """
 Shared stats helpers for backtest metrics.
 """
+
 from __future__ import annotations
 
 from typing import Any
@@ -12,11 +13,7 @@ from core.constants import FLOAT_TOLERANCE
 from core.execution_policy import ExecutionPolicy
 from core.returns_calculator import compute_positions_and_returns
 
-from ..execution_semantics import (
-    iterate_trade_windows_from_flags,
-    resolve_execution_semantics,
-    resolve_trade_flags,
-)
+from ..execution_semantics import iterate_trade_windows_from_flags, resolve_execution_semantics, resolve_trade_flags
 from ..netvalue.quote_utils import build_last_valid_mark_prices
 
 
@@ -32,15 +29,7 @@ def _calc_trade_return(entry_val: float, exit_val: float) -> float:
     return float(float(exit_val) / entry_f - 1.0)
 
 
-def _build_trade_row(
-    *,
-    entry_date,
-    entry_price,
-    exit_date,
-    exit_price,
-    hold_days,
-    sell_reason: str,
-) -> dict[str, Any]:
+def _build_trade_row(*, entry_date, entry_price, exit_date, exit_price, hold_days, sell_reason: str) -> dict[str, Any]:
     return {
         "entry_date": entry_date,
         "entry_price": entry_price,
@@ -68,9 +57,7 @@ def _empty_trade_stats() -> dict[str, Any]:
 
 
 def _resolve_trade_stats(
-    *,
-    trade_stats: dict[str, Any] | None = None,
-    trades_df: pd.DataFrame | None = None,
+    *, trade_stats: dict[str, Any] | None = None, trades_df: pd.DataFrame | None = None
 ) -> dict[str, Any]:
     if trade_stats is not None:
         return trade_stats
@@ -179,9 +166,7 @@ def _summarize_equity_from_exec_flags(
         prefer_jit=_prefer_returns_jit(cfg),
     )
     growth = np.asarray(1.0 + daily_returns, dtype=np.longdouble)
-    equity_curve = (
-        np.cumprod(growth, dtype=np.longdouble) * np.longdouble(float(initial_capital))
-    ).astype("float64")
+    equity_curve = (np.cumprod(growth, dtype=np.longdouble) * np.longdouble(float(initial_capital))).astype("float64")
     rolling_max = np.maximum.accumulate(equity_curve)
     drawdown = equity_curve / rolling_max - 1.0
     return {

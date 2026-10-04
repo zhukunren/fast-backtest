@@ -1,4 +1,5 @@
 """SQLite persistence and transactions for shared Web task state."""
+
 from __future__ import annotations
 
 import json
@@ -25,13 +26,7 @@ def _json_default(value: object) -> object:
 
 
 def _encode_payload(payload: Mapping[str, Any]) -> str:
-    return json.dumps(
-        dict(payload),
-        ensure_ascii=True,
-        separators=(",", ":"),
-        sort_keys=True,
-        default=_json_default,
-    )
+    return json.dumps(dict(payload), ensure_ascii=True, separators=(",", ":"), sort_keys=True, default=_json_default)
 
 
 def _decode_payload(raw: object) -> dict[str, Any]:
@@ -51,12 +46,7 @@ def _payload_updated_at(payload: Mapping[str, Any], fallback: float) -> float:
         return float(fallback)
 
 
-def _expire_payload(
-    payload: dict[str, Any],
-    *,
-    current_key: str,
-    now: float,
-) -> dict[str, Any]:
+def _expire_payload(payload: dict[str, Any], *, current_key: str, now: float) -> dict[str, Any]:
     payload["running"] = False
     payload[current_key] = ""
     # Lease expiry is an execution failure, not a user cancellation.  Keeping
@@ -87,11 +77,7 @@ class SQLiteTaskStore:
 
     def _connect(self) -> sqlite3.Connection:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        connection = sqlite3.connect(
-            str(self.path),
-            timeout=5.0,
-            isolation_level=None,
-        )
+        connection = sqlite3.connect(str(self.path), timeout=5.0, isolation_level=None)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA busy_timeout = 5000")
         self._ensure_schema(connection)
@@ -121,14 +107,14 @@ class SQLiteTaskStore:
                     payload_json TEXT NOT NULL,
                     updated_at REAL NOT NULL
                 )
-                """
+                """,
             )
             self._execute_schema_statement(
                 connection,
                 """
                 CREATE INDEX IF NOT EXISTS web_task_state_group_idx
                 ON web_task_state (exclusive_group)
-                """
+                """,
             )
             self._schema_ready = True
 
@@ -193,10 +179,7 @@ class SQLiteTaskStore:
         now = time.time()
         connection = self._connect()
         try:
-            row = connection.execute(
-                "SELECT * FROM web_task_state WHERE state_key = ?",
-                (state_key,),
-            ).fetchone()
+            row = connection.execute("SELECT * FROM web_task_state WHERE state_key = ?", (state_key,)).fetchone()
         finally:
             connection.close()
         if row is None:
@@ -210,20 +193,13 @@ class SQLiteTaskStore:
         connection = self._connect()
         try:
             connection.execute("BEGIN IMMEDIATE")
-            row = connection.execute(
-                "SELECT * FROM web_task_state WHERE state_key = ?",
-                (state_key,),
-            ).fetchone()
+            row = connection.execute("SELECT * FROM web_task_state WHERE state_key = ?", (state_key,)).fetchone()
             if row is None:
                 connection.commit()
                 return None
             payload = self._row_payload(row)
             if self._is_stale(row, payload, now=now):
-                payload = _expire_payload(
-                    payload,
-                    current_key=str(row["current_key"]),
-                    now=now,
-                )
+                payload = _expire_payload(payload, current_key=str(row["current_key"]), now=now)
                 self._write_row(
                     connection,
                     state_key=str(row["state_key"]),
@@ -257,8 +233,7 @@ class SQLiteTaskStore:
         try:
             connection.execute("BEGIN IMMEDIATE")
             rows = connection.execute(
-                "SELECT * FROM web_task_state WHERE exclusive_group = ?",
-                (exclusive_group,),
+                "SELECT * FROM web_task_state WHERE exclusive_group = ?", (exclusive_group,)
             ).fetchall()
             active = False
             for row in rows:
@@ -266,11 +241,7 @@ class SQLiteTaskStore:
                 if not bool(current.get("running")):
                     continue
                 if self._is_stale(row, current, now=now):
-                    expired = _expire_payload(
-                        current,
-                        current_key=str(row["current_key"]),
-                        now=now,
-                    )
+                    expired = _expire_payload(current, current_key=str(row["current_key"]), now=now)
                     self._write_row(
                         connection,
                         state_key=str(row["state_key"]),
@@ -308,25 +279,13 @@ class SQLiteTaskStore:
             connection.close()
 
     def mutate(
-        self,
-        *,
-        state_key: str,
-        owner_token: str,
-        task_id: str,
-        transform: Callable[[dict[str, Any]], None],
+        self, *, state_key: str, owner_token: str, task_id: str, transform: Callable[[dict[str, Any]], None]
     ) -> dict[str, Any] | None:
         connection = self._connect()
         try:
             connection.execute("BEGIN IMMEDIATE")
-            row = connection.execute(
-                "SELECT * FROM web_task_state WHERE state_key = ?",
-                (state_key,),
-            ).fetchone()
-            if (
-                row is None
-                or str(row["owner_token"]) != owner_token
-                or str(row["task_id"]) != task_id
-            ):
+            row = connection.execute("SELECT * FROM web_task_state WHERE state_key = ?", (state_key,)).fetchone()
+            if row is None or str(row["owner_token"]) != owner_token or str(row["task_id"]) != task_id:
                 connection.commit()
                 return None
             payload = self._row_payload(row)
@@ -334,11 +293,7 @@ class SQLiteTaskStore:
                 connection.commit()
                 return None
             if self._is_stale(row, payload, now=time.time()):
-                payload = _expire_payload(
-                    payload,
-                    current_key=str(row["current_key"]),
-                    now=time.time(),
-                )
+                payload = _expire_payload(payload, current_key=str(row["current_key"]), now=time.time())
                 self._write_row(
                     connection,
                     state_key=str(row["state_key"]),
@@ -391,19 +346,12 @@ class SQLiteTaskStore:
         connection = self._connect()
         try:
             connection.execute("BEGIN IMMEDIATE")
-            row = connection.execute(
-                "SELECT * FROM web_task_state WHERE state_key = ?",
-                (state_key,),
-            ).fetchone()
+            row = connection.execute("SELECT * FROM web_task_state WHERE state_key = ?", (state_key,)).fetchone()
             if row is not None:
                 current = self._row_payload(row)
                 stale = bool(current.get("running")) and self._is_stale(row, current, now=now)
                 if stale:
-                    current = _expire_payload(
-                        current,
-                        current_key=str(row["current_key"]),
-                        now=now,
-                    )
+                    current = _expire_payload(current, current_key=str(row["current_key"]), now=now)
                     self._write_row(
                         connection,
                         state_key=str(row["state_key"]),
@@ -416,8 +364,7 @@ class SQLiteTaskStore:
                     )
                 if expected_owner_token or expected_task_id:
                     if stale or (
-                        str(row["owner_token"]) != expected_owner_token
-                        or str(row["task_id"]) != expected_task_id
+                        str(row["owner_token"]) != expected_owner_token or str(row["task_id"]) != expected_task_id
                     ):
                         connection.commit()
                         return False

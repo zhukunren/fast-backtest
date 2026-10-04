@@ -6,7 +6,6 @@ import pytest
 from backtest.engine_one_stock_signals import _build_signal_payload
 from strategies.spec import StrategySpec
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -65,11 +64,7 @@ def test_build_signal_payload_attaches_industry_from_stock_basic_map() -> None:
         portfolio_num_i=1,
     )
 
-    _signal_df, payload = _build_signal_payload(
-        df,
-        spec,
-        stock_industry_map={"300001.SZ": "电子"},
-    )
+    _signal_df, payload = _build_signal_payload(df, spec, stock_industry_map={"300001.SZ": "电子"})
 
     assert "industry" in payload.columns
     assert payload["industry"].tolist() == ["电子"]

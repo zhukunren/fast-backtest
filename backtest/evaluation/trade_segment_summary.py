@@ -1,13 +1,13 @@
 """
 Trade-segment summary helpers built from processed return data.
 """
+
 from __future__ import annotations
 
 import pandas as pd
 
 from core.exceptions import DataValidationError
 from core.invariants import ensure_trade_date_normalized
-
 
 _TRADE_COLS = ["stock_code", "买入日", "卖出日", "盈亏"]
 
@@ -55,14 +55,10 @@ def build_trade_segments_from_processed_df(processed_df: pd.DataFrame) -> pd.Dat
         else pd.Series(pd.NA, index=norm.index)
     )
     close_price = (
-        pd.to_numeric(norm["close"], errors="coerce")
-        if "close" in norm.columns
-        else pd.Series(pd.NA, index=norm.index)
+        pd.to_numeric(norm["close"], errors="coerce") if "close" in norm.columns else pd.Series(pd.NA, index=norm.index)
     )
     stock_codes = (
-        norm["stock_code"].astype(str).str.strip()
-        if "stock_code" in norm.columns
-        else pd.Series("", index=norm.index)
+        norm["stock_code"].astype(str).str.strip() if "stock_code" in norm.columns else pd.Series("", index=norm.index)
     )
 
     trades: list[dict[str, object]] = []
@@ -108,12 +104,7 @@ def build_trade_segments_from_processed_df(processed_df: pd.DataFrame) -> pd.Dat
         else:
             final_return = 0.0
         trades.append(
-            {
-                "stock_code": entry_code or "",
-                "买入日": entry_date,
-                "卖出日": exit_date,
-                "盈亏": float(final_return),
-            }
+            {"stock_code": entry_code or "", "买入日": entry_date, "卖出日": exit_date, "盈亏": float(final_return)}
         )
 
     if not trades:
@@ -152,11 +143,7 @@ def build_trade_segments_from_processed_dfs(processed_dfs: dict[str, pd.DataFram
     return out.sort_values(["买入日", "stock_code", "卖出日"], kind="mergesort").reset_index(drop=True)
 
 
-def build_trade_segments_summary_df(
-    trades_df: pd.DataFrame,
-    *,
-    prefix: str,
-) -> pd.DataFrame:
+def build_trade_segments_summary_df(trades_df: pd.DataFrame, *, prefix: str) -> pd.DataFrame:
     if trades_df is None or trades_df.empty or "盈亏" not in trades_df.columns:
         return empty_trade_segments_summary_df(prefix=prefix)
 

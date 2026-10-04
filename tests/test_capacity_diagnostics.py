@@ -5,7 +5,6 @@ import pytest
 
 from backtest.reporting.capacity import build_capacity_diagnostics
 
-
 pytestmark = pytest.mark.unit
 
 

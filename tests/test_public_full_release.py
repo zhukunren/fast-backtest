@@ -82,9 +82,7 @@ def test_full_public_export_is_redacted_and_manifested(tmp_path: Path) -> None:
     assert "module = strategy.py" in web_config.read_text(encoding="utf-8")
     strategy_path = web_config.with_name("strategy.py")
     assert strategy_path.is_file()
-    description = json.loads(
-        (web_config.parent / "strategy_description.json").read_text(encoding="utf-8")
-    )
+    description = json.loads((web_config.parent / "strategy_description.json").read_text(encoding="utf-8"))
     assert description["schema_version"] == 2
     assert description["authoring"]["method"] == "llm_source_review"
     assert description["source"] == {
@@ -97,9 +95,7 @@ def test_full_public_export_is_redacted_and_manifested(tmp_path: Path) -> None:
     assert project["project"]["readme"] == "README.md"
     assert "scripts" not in project["project"]
 
-    release_manifest = json.loads(
-        (target / "FULL_PUBLIC_RELEASE_MANIFEST.json").read_text(encoding="utf-8")
-    )
+    release_manifest = json.loads((target / "FULL_PUBLIC_RELEASE_MANIFEST.json").read_text(encoding="utf-8"))
     assert release_manifest["source_commit"]
     assert isinstance(release_manifest["source_worktree_dirty"], bool)
     untracked_inputs = release_manifest["untracked_release_inputs"]

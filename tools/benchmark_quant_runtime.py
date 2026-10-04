@@ -3,14 +3,15 @@
 The command reports candidate measurements only.  It never creates or
 updates a canonical baseline, which remains an S0/release operation.
 """
+
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
-from pathlib import Path
 import sys
 import time
+from pathlib import Path
 from typing import Any, Sequence
 
 import pandas as pd
@@ -48,7 +49,9 @@ def run_candidate(*, stocks: int, dates: int, horizons: tuple[int, ...]) -> dict
     started = time.perf_counter()
     initial = RowSpace.from_frame(panel, trading_dates=calendar_values)
     universe = StaticSnapshotUniverseProvider(initial.stock_codes).resolve(initial)
-    row_space = RowSpace.from_frame(panel, trading_dates=calendar_values, universe_mask=universe.mask).with_horizons(horizons)
+    row_space = RowSpace.from_frame(panel, trading_dates=calendar_values, universe_mask=universe.mask).with_horizons(
+        horizons
+    )
     base = BaseColumnStore(row_space)
     canonical = panel.sort_values(["stock_code", "trade_date"], kind="mergesort")
     close = BaseRef("close")
@@ -61,17 +64,14 @@ def run_candidate(*, stocks: int, dates: int, horizons: tuple[int, ...]) -> dict
     label_graph = LabelGraph()
     label_refs = {
         horizon: label_graph.add_forward_return(
-            close,
-            horizon=horizon,
-            output_name=f"forward_return_{horizon}",
-            node_id=f"forward_return_{horizon}",
+            close, horizon=horizon, output_name=f"forward_return_{horizon}", node_id=f"forward_return_{horizon}"
         )
         for horizon in horizons
     }
-    labels = LabelCompiler().compile(label_graph).execute(
-        base,
-        row_space=row_space,
-        calendar=TradingCalendar.from_values(calendar_values),
+    labels = (
+        LabelCompiler()
+        .compile(label_graph)
+        .execute(base, row_space=row_space, calendar=TradingCalendar.from_values(calendar_values))
     )
     definition = FactorDefinition(
         name="benchmark_factor",

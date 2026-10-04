@@ -7,11 +7,7 @@ import pandas as pd
 
 
 def build_standard_price_frame(
-    *,
-    stock_code: str = "AAA.SZ",
-    periods: int = 3,
-    start: str = "2024-01-02",
-    stock_name: str | None = "Alpha",
+    *, stock_code: str = "AAA.SZ", periods: int = 3, start: str = "2024-01-02", stock_name: str | None = "Alpha"
 ) -> pd.DataFrame:
     trade_days = pd.bdate_range(start=start, periods=int(periods))
     base = [10.0 + index for index in range(int(periods))]
@@ -39,29 +35,15 @@ def build_price_frame(
     stock_name: str | None = None,
 ) -> pd.DataFrame:
     trade_days_idx = pd.DatetimeIndex(pd.to_datetime(list(trade_days), errors="raise"))
-    data: dict[str, object] = {
-        "trade_date": trade_days_idx.strftime("%Y%m%d"),
-        "stock_code": stock_code,
-    }
+    data: dict[str, object] = {"trade_date": trade_days_idx.strftime("%Y%m%d"), "stock_code": stock_code}
     if stock_name is not None:
         data["stock_name"] = stock_name
-    data.update(
-        {
-            "open": open_,
-            "high": high,
-            "low": low,
-            "close": close,
-            "volume": volume,
-        }
-    )
+    data.update({"open": open_, "high": high, "low": low, "close": close, "volume": volume})
     return pd.DataFrame(data)
 
 
 def write_local_market_dataset(
-    sample_dir: Path,
-    *,
-    price_frames: Mapping[str, pd.DataFrame],
-    stock_rows: Iterable[Mapping[str, object]],
+    sample_dir: Path, *, price_frames: Mapping[str, pd.DataFrame], stock_rows: Iterable[Mapping[str, object]]
 ) -> None:
     sample_dir.mkdir(parents=True, exist_ok=True)
     prices_dir = sample_dir / "prices"

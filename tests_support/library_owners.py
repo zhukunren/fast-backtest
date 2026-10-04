@@ -4,14 +4,15 @@ The production Web package has no aggregate ``web.library`` facade.  This
 small test-only handle keeps older regression fixtures readable while routing
 each patched name to its owning module explicitly.
 """
+
 from __future__ import annotations
 
 from typing import Any
 
 from web import (
     library_cache,
-    library_cache_publication,
     library_cache_identity,
+    library_cache_publication,
     library_catalog,
     library_curves,
     library_metadata,
@@ -20,7 +21,6 @@ from web import (
     task_states,
 )
 from web.insights import health, holding_review, metrics, strategy_analysis
-
 
 _OWNER_BY_NAME: dict[str, tuple[Any, str]] = {
     "_build_benchmark_curves": (library_curves, "_build_benchmark_curves"),

@@ -1,20 +1,18 @@
 """Market-repair dislocation strategy for moderate STAR/ChiNext leaders."""
+
 from __future__ import annotations
-from strategies.api import build_shared_panel_feature_graph
 
 import numpy as np
 import pandas as pd
 
 from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
-from strategies.api import BaseStrategy
-from strategies.api import compute_feature_batch, compute_signal_batch
+from strategies.api import BaseStrategy, build_shared_panel_feature_graph, compute_feature_batch, compute_signal_batch
 from strategy_library.generated._codex_2021_now_panel_utils import (
     date_level_frame,
     group_rolling_mean,
     prepare_panel,
     restore_panel_order,
 )
-
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -24,26 +22,8 @@ STRATEGY_META = {
         "intraday repair, close location, and lagged breadth identify a dislocation "
         "between recent stress and current demand."
     ),
-    "required_fields": [
-        "trade_date",
-        "stock_code",
-        "open",
-        "high",
-        "low",
-        "close",
-        "volume",
-        "amount",
-    ],
-    "price_columns": [
-        "trade_date",
-        "stock_code",
-        "open",
-        "high",
-        "low",
-        "close",
-        "volume",
-        "amount",
-    ],
+    "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
+    "price_columns": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
     "universe_assumption": {
         "source": "config.backtest",
         "locked": True,
@@ -68,26 +48,10 @@ STRATEGY_META = {
     "market_rank_specs": [],
     "market_aggregate_specs": [
         {"source_col": "mf_is_up", "output_col": "market_pos_ratio", "agg": "mean"},
-        {
-            "source_col": "mf_gap",
-            "output_col": "market_median_gap",
-            "agg": "median",
-        },
-        {
-            "source_col": "mf_intraday_ret",
-            "output_col": "market_median_intraday_ret",
-            "agg": "median",
-        },
-        {
-            "source_col": "mf_ret_20",
-            "output_col": "market_median_ret_20",
-            "agg": "median",
-        },
-        {
-            "source_col": "mf_close_pos",
-            "output_col": "market_median_close_pos",
-            "agg": "median",
-        },
+        {"source_col": "mf_gap", "output_col": "market_median_gap", "agg": "median"},
+        {"source_col": "mf_intraday_ret", "output_col": "market_median_intraday_ret", "agg": "median"},
+        {"source_col": "mf_ret_20", "output_col": "market_median_ret_20", "agg": "median"},
+        {"source_col": "mf_close_pos", "output_col": "market_median_close_pos", "agg": "median"},
     ],
     "market_feature_passthrough_cols": [],
     "use_index_timing": False,
@@ -157,9 +121,7 @@ def _compute_panel_formula_features(panel: pd.DataFrame) -> pd.DataFrame:
     out["gap_pct"] = _safe_ratio(open_, prev_close) - 1.0
     out["intraday_ret"] = _safe_ratio(close, open_) - 1.0
     out["close_pos"] = _safe_ratio(close - low, candle_range)
-    out["candidate_priority"] = out["ret_1"].replace(
-        [np.inf, -np.inf], np.nan
-    ).fillna(-1.0e9)
+    out["candidate_priority"] = out["ret_1"].replace([np.inf, -np.inf], np.nan).fillna(-1.0e9)
     return restore_panel_order(out, source_marked_sorted=source_marked_sorted)
 
 
@@ -210,9 +172,7 @@ def build_market_repair_regime_signal(out: pd.DataFrame) -> pd.Series:
     return out["trade_date"].map(lookup).fillna(False)
 
 
-def _build_raw_signal_conditions(
-    out: pd.DataFrame,
-) -> tuple[pd.Series, pd.Series]:
+def _build_raw_signal_conditions(out: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
     moderate_leader = (
         out["ret_1"].between(0.020, 0.119)
         & out["ret_20"].between(-0.08, 1.00)
@@ -235,9 +195,7 @@ def compute_market_repair_features(panel: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def _compute_panel_signals(
-    panel: pd.DataFrame,
-) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+def _compute_panel_signals(panel: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     required = {
         "amount_base_20",
         "close_pos",
@@ -258,14 +216,8 @@ def _compute_panel_signals(
         raise ValueError(f"market repair signal stage is missing columns: {missing}")
     out, source_marked_sorted = prepare_panel(panel)
     buy_cond, sell_cond = _build_raw_signal_conditions(out)
-    out["__panel_buy_raw__"] = buy_cond.fillna(False).to_numpy(
-        dtype=bool,
-        copy=False,
-    )
-    out["__panel_sell_raw__"] = sell_cond.fillna(False).to_numpy(
-        dtype=bool,
-        copy=False,
-    )
+    out["__panel_buy_raw__"] = buy_cond.fillna(False).to_numpy(dtype=bool, copy=False)
+    out["__panel_sell_raw__"] = sell_cond.fillna(False).to_numpy(dtype=bool, copy=False)
     result = restore_panel_order(out, source_marked_sorted=source_marked_sorted)
     buy_raw = result.pop("__panel_buy_raw__").astype(bool)
     sell_raw = result.pop("__panel_sell_raw__").astype(bool)
@@ -278,28 +230,44 @@ class Strategy(BaseStrategy):
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
     STRATEGY_LIMITS = STRATEGY_LIMITS
+
     def compute_features(self, panel: PanelView) -> FeatureBatch:
-        return compute_feature_batch(
-            panel,
-            compute_market_repair_features,
-            strategy_meta=self.STRATEGY_META,
-        )
+        return compute_feature_batch(panel, compute_market_repair_features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_panel_signals)
 
 
-__all__ = [
-    "Strategy",
-    "build_market_repair_regime_signal",
-    "compute_market_repair_features",
-]
+__all__ = ["Strategy", "build_market_repair_regime_signal", "compute_market_repair_features"]
 
 
 FEATURE_GRAPH = build_shared_panel_feature_graph(
     Strategy,
     graph_id="strategy_library.generated.codex_2021_now_growth_pullback_rebound_3x2",
     input_names=("open", "high", "low", "close", "volume", "amount"),
-    output_names=("ret_1", "ret_5", "ret_10", "ret_20", "ret_60", "ret_120", "ma5", "ma10", "ma20", "amount_base_20", "volume_base_20", "volume_ratio", "ma5_10", "gap_pct", "intraday_ret", "close_pos", "candidate_priority", "mf_is_up", "mf_gap", "mf_intraday_ret", "mf_ret_20", "mf_close_pos"),
+    output_names=(
+        "ret_1",
+        "ret_5",
+        "ret_10",
+        "ret_20",
+        "ret_60",
+        "ret_120",
+        "ma5",
+        "ma10",
+        "ma20",
+        "amount_base_20",
+        "volume_base_20",
+        "volume_ratio",
+        "ma5_10",
+        "gap_pct",
+        "intraday_ret",
+        "close_pos",
+        "candidate_priority",
+        "mf_is_up",
+        "mf_gap",
+        "mf_intraday_ret",
+        "mf_ret_20",
+        "mf_close_pos",
+    ),
 )
 Strategy.FEATURE_GRAPH = FEATURE_GRAPH

@@ -8,7 +8,6 @@ import pytest
 import web.server as server
 import web.server_startup as startup
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -32,9 +31,7 @@ def test_parse_ss_listening_pids_supports_netid_and_non_netid_formats() -> None:
     assert startup._parse_ss_listening_pids(output, 5000) == {1234}
 
 
-def test_cleanup_uses_windows_taskkill_for_old_python_listener(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_cleanup_uses_windows_taskkill_for_old_python_listener(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[list[str]] = []
     monkeypatch.setattr(startup.os, "name", "nt")
     monkeypatch.setattr(startup.os, "getpid", lambda: 99)
@@ -46,8 +43,7 @@ def test_cleanup_uses_windows_taskkill_for_old_python_listener(
             return subprocess.CompletedProcess(
                 command,
                 0,
-                "TCP 127.0.0.1:5000 0.0.0.0:0 LISTENING 1234\n"
-                "TCP 127.0.0.1:5000 0.0.0.0:0 LISTENING 99\n",
+                "TCP 127.0.0.1:5000 0.0.0.0:0 LISTENING 1234\nTCP 127.0.0.1:5000 0.0.0.0:0 LISTENING 99\n",
                 "",
             )
         if command[0] == "tasklist":
@@ -73,9 +69,7 @@ def test_cleanup_uses_windows_taskkill_for_old_python_listener(
     ]
 
 
-def test_cleanup_uses_sigkill_for_old_linux_web_listener(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_cleanup_uses_sigkill_for_old_linux_web_listener(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[list[str]] = []
     killed: list[tuple[int, object]] = []
     fake_sigkill = object()
@@ -88,44 +82,24 @@ def test_cleanup_uses_sigkill_for_old_linux_web_listener(
         calls.append(command)
         if command[0] == "ss":
             return subprocess.CompletedProcess(
-                command,
-                0,
-                'LISTEN 0 128 127.0.0.1:5000 0.0.0.0:* users:(("python3",pid=1234,fd=3))\n',
-                "",
+                command, 0, 'LISTEN 0 128 127.0.0.1:5000 0.0.0.0:* users:(("python3",pid=1234,fd=3))\n', ""
             )
         if command[0] == "ps":
             return subprocess.CompletedProcess(command, 0, "python3 python3 -m web\n", "")
         return subprocess.CompletedProcess(command, 0, "", "")
 
     monkeypatch.setattr(startup.subprocess, "run", fake_run)
-    monkeypatch.setattr(
-        startup.os,
-        "kill",
-        lambda pid, sig: killed.append((pid, sig)),
-    )
+    monkeypatch.setattr(startup.os, "kill", lambda pid, sig: killed.append((pid, sig)))
 
     assert startup.cleanup_stale_server_processes() == (1234,)
     assert killed == [(1234, signal.SIGKILL)]
-    assert calls == [
-        ["ss", "-ltnp"],
-        ["ps", "-p", "1234", "-o", "comm=", "-o", "args="],
-    ]
+    assert calls == [["ss", "-ltnp"], ["ps", "-p", "1234", "-o", "comm=", "-o", "args="]]
 
 
-def test_main_cleans_stale_processes_before_starting_server(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_main_cleans_stale_processes_before_starting_server(monkeypatch: pytest.MonkeyPatch) -> None:
     events: list[str] = []
-    monkeypatch.setattr(
-        server,
-        "_cleanup_stale_server_processes",
-        lambda: events.append("cleanup") or (),
-    )
-    monkeypatch.setattr(
-        server,
-        "serve_web_app",
-        lambda *_args, **_kwargs: events.append("serve"),
-    )
+    monkeypatch.setattr(server, "_cleanup_stale_server_processes", lambda: events.append("cleanup") or ())
+    monkeypatch.setattr(server, "serve_web_app", lambda *_args, **_kwargs: events.append("serve"))
 
     server.main()
 

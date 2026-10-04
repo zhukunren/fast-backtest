@@ -1,4 +1,5 @@
 """Bounded summary projections for large strategy-library artifacts."""
+
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -6,7 +7,6 @@ from typing import Any
 
 from web.cache_generation import WebCacheSnapshot
 from web.library_curves import get_library_daily_holdings, get_library_trades
-
 
 _TRADE_PREVIEW_DATE_KEYS: tuple[str, ...] = (
     "日期",
@@ -23,9 +23,7 @@ _HOLDING_SUMMARY_PREVIEW_LIMIT = 100
 
 def _normalize_trade_column_key(value: Any) -> str:
     return "".join(
-        character
-        for character in str(value or "").strip().lower()
-        if character not in {" ", "\t", "_", "-"}
+        character for character in str(value or "").strip().lower() if character not in {" ", "\t", "_", "-"}
     )
 
 
@@ -67,21 +65,10 @@ def _empty_signal_summary() -> dict[str, Any]:
     return {"date": "", "items": []}
 
 
-def _build_latest_signal_summary(
-    records: Any,
-    columns: Any,
-) -> dict[str, Any]:
-    rows = (
-        [row for row in records if isinstance(row, Mapping)]
-        if isinstance(records, list)
-        else []
-    )
+def _build_latest_signal_summary(records: Any, columns: Any) -> dict[str, Any]:
+    rows = [row for row in records if isinstance(row, Mapping)] if isinstance(records, list) else []
     if not rows:
-        return {
-            "missing_code": False,
-            "buy": _empty_signal_summary(),
-            "sell": _empty_signal_summary(),
-        }
+        return {"missing_code": False, "buy": _empty_signal_summary(), "sell": _empty_signal_summary()}
 
     raw_columns = [str(column) for column in columns] if isinstance(columns, list) else []
     if not raw_columns:
@@ -92,15 +79,9 @@ def _build_latest_signal_summary(
         raw_fragments=("股票代码", "证券代码"),
     )
     if code_column is None:
-        return {
-            "missing_code": True,
-            "buy": _empty_signal_summary(),
-            "sell": _empty_signal_summary(),
-        }
+        return {"missing_code": True, "buy": _empty_signal_summary(), "sell": _empty_signal_summary()}
     name_column = _find_trade_column(
-        raw_columns,
-        exact_keys=("stockname", "securityname", "name"),
-        raw_fragments=("股票名称", "名称"),
+        raw_columns, exact_keys=("stockname", "securityname", "name"), raw_fragments=("股票名称", "名称")
     )
     buy_column = _find_trade_column(
         raw_columns,
@@ -118,10 +99,7 @@ def _build_latest_signal_summary(
     def summarize_column(date_column: str | None) -> dict[str, Any]:
         if not date_column:
             return _empty_signal_summary()
-        latest_key = max(
-            (_signal_date_key(row.get(date_column)) for row in rows),
-            default="",
-        )
+        latest_key = max((_signal_date_key(row.get(date_column)) for row in rows), default="")
         if not latest_key:
             return _empty_signal_summary()
 
@@ -138,17 +116,10 @@ def _build_latest_signal_summary(
                 item["name"] = name
         return {
             "date": _format_signal_date(latest_key),
-            "items": [
-                items_by_code[code]
-                for code in sorted(items_by_code, key=str.casefold)
-            ],
+            "items": [items_by_code[code] for code in sorted(items_by_code, key=str.casefold)],
         }
 
-    return {
-        "missing_code": False,
-        "buy": summarize_column(buy_column),
-        "sell": summarize_column(sell_column),
-    }
+    return {"missing_code": False, "buy": summarize_column(buy_column), "sell": summarize_column(sell_column)}
 
 
 def _record_date_sort_key(row: Mapping[str, Any], date_keys: Sequence[str]) -> str:
@@ -163,18 +134,11 @@ def _record_date_sort_key(row: Mapping[str, Any], date_keys: Sequence[str]) -> s
 
 
 def _preview_records(
-    value: Any,
-    *,
-    limit: int,
-    date_keys: Sequence[str] = _TRADE_PREVIEW_DATE_KEYS,
+    value: Any, *, limit: int, date_keys: Sequence[str] = _TRADE_PREVIEW_DATE_KEYS
 ) -> list[dict[str, Any]]:
     if not isinstance(value, list) or limit <= 0:
         return []
-    indexed = [
-        (index, dict(item))
-        for index, item in enumerate(value)
-        if isinstance(item, Mapping)
-    ]
+    indexed = [(index, dict(item)) for index, item in enumerate(value) if isinstance(item, Mapping)]
     indexed.sort(key=lambda pair: (_record_date_sort_key(pair[1], date_keys), pair[0]))
     return [row for _, row in indexed[-limit:]]
 
@@ -182,11 +146,7 @@ def _preview_records(
 def _record_date_range(value: Any, *, date_keys: Sequence[str]) -> dict[str, str] | None:
     if not isinstance(value, list):
         return None
-    dates = [
-        _record_date_sort_key(row, date_keys)
-        for row in value
-        if isinstance(row, Mapping)
-    ]
+    dates = [_record_date_sort_key(row, date_keys) for row in value if isinstance(row, Mapping)]
     dates = [date for date in dates if date]
     return {"first": min(dates), "last": max(dates)} if dates else None
 
@@ -199,17 +159,11 @@ def _copy_list_field(payload: Mapping[str, Any], key: str) -> list[Any]:
 def _copy_scalar_mapping(value: Any) -> dict[str, Any]:
     if not isinstance(value, Mapping):
         return {}
-    return {
-        str(key): item
-        for key, item in value.items()
-        if item is None or isinstance(item, (str, int, float, bool))
-    }
+    return {str(key): item for key, item in value.items() if item is None or isinstance(item, (str, int, float, bool))}
 
 
 def summarize_trades_payload(
-    payload: Mapping[str, Any] | None,
-    *,
-    preview_limit: int = _SUMMARY_PREVIEW_LIMIT,
+    payload: Mapping[str, Any] | None, *, preview_limit: int = _SUMMARY_PREVIEW_LIMIT
 ) -> dict[str, Any] | None:
     """Project a trades artifact into a bounded detail-page summary."""
     if not isinstance(payload, Mapping):
@@ -228,34 +182,17 @@ def summarize_trades_payload(
         "order_columns": _copy_list_field(payload, "order_columns"),
         "records_preview": _preview_records(records, limit=preview_limit),
         "execution_records_preview": _preview_records(
-            execution_records,
-            limit=preview_limit,
-            date_keys=execution_date_keys,
+            execution_records, limit=preview_limit, date_keys=execution_date_keys
         ),
-        "order_records_preview": _preview_records(
-            order_records,
-            limit=preview_limit,
-            date_keys=execution_date_keys,
-        ),
+        "order_records_preview": _preview_records(order_records, limit=preview_limit, date_keys=execution_date_keys),
         "latest_signals": _build_latest_signal_summary(records, payload.get("columns")),
         "summary": {
             "record_count": len(records) if isinstance(records, list) else 0,
-            "execution_record_count": (
-                len(execution_records) if isinstance(execution_records, list) else 0
-            ),
+            "execution_record_count": (len(execution_records) if isinstance(execution_records, list) else 0),
             "order_record_count": len(order_records) if isinstance(order_records, list) else 0,
-            "record_date_range": _record_date_range(
-                records,
-                date_keys=("买入日", "卖出日", "entry_date", "exit_date"),
-            ),
-            "execution_date_range": _record_date_range(
-                execution_records,
-                date_keys=execution_date_keys,
-            ),
-            "order_date_range": _record_date_range(
-                order_records,
-                date_keys=execution_date_keys,
-            ),
+            "record_date_range": _record_date_range(records, date_keys=("买入日", "卖出日", "entry_date", "exit_date")),
+            "execution_date_range": _record_date_range(execution_records, date_keys=execution_date_keys),
+            "order_date_range": _record_date_range(order_records, date_keys=execution_date_keys),
             "fills_ledger_present": isinstance(payload.get("fills_ledger"), Mapping),
         },
     }
@@ -270,9 +207,7 @@ def summarize_trades_payload(
 
 
 def summarize_daily_holdings_payload(
-    payload: Mapping[str, Any] | None,
-    *,
-    preview_limit: int = _HOLDING_SUMMARY_PREVIEW_LIMIT,
+    payload: Mapping[str, Any] | None, *, preview_limit: int = _HOLDING_SUMMARY_PREVIEW_LIMIT
 ) -> dict[str, Any] | None:
     """Project daily holdings into summaries and the latest populated snapshot."""
     if not isinstance(payload, Mapping):
@@ -287,11 +222,7 @@ def summarize_daily_holdings_payload(
     ):
         return None
 
-    normalized_dates = [
-        str(value).strip()
-        for value in dates
-        if value is not None and str(value).strip()
-    ]
+    normalized_dates = [str(value).strip() for value in dates if value is not None and str(value).strip()]
     if normalized_dates != sorted(set(normalized_dates)):
         return None
     holdings_keys = {str(key): value for key, value in holdings_by_date.items()}
@@ -313,12 +244,8 @@ def summarize_daily_holdings_payload(
         for key in sorted(summary_by_date, key=lambda value: str(value).casefold())
         if isinstance(summary_by_date[key], Mapping)
     }
-    total_rows = sum(
-        len(value) for value in holdings_by_date.values() if isinstance(value, list)
-    )
-    populated_dates = sum(
-        1 for value in holdings_by_date.values() if isinstance(value, list) and value
-    )
+    total_rows = sum(len(value) for value in holdings_by_date.values() if isinstance(value, list))
+    populated_dates = sum(1 for value in holdings_by_date.values() if isinstance(value, list) and value)
     return {
         "artifact_type": payload.get("artifact_type"),
         "schema_version": payload.get("schema_version"),
@@ -327,11 +254,7 @@ def summarize_daily_holdings_payload(
         "summary_by_date": summary_dates,
         "latest_date": latest_date,
         "latest_summary": summary_dates.get(latest_date),
-        "latest_holdings_preview": _preview_records(
-            latest_rows,
-            limit=preview_limit,
-            date_keys=("trade_date", "date"),
-        ),
+        "latest_holdings_preview": _preview_records(latest_rows, limit=preview_limit, date_keys=("trade_date", "date")),
         "summary": {
             "date_count": len(normalized_dates),
             "populated_date_count": populated_dates,
@@ -342,20 +265,12 @@ def summarize_daily_holdings_payload(
     }
 
 
-def get_library_trades_summary(
-    name: str,
-    *,
-    snapshot: WebCacheSnapshot | None = None,
-) -> dict[str, Any] | None:
+def get_library_trades_summary(name: str, *, snapshot: WebCacheSnapshot | None = None) -> dict[str, Any] | None:
     payload = get_library_trades(name, snapshot=snapshot)
     return summarize_trades_payload(payload)
 
 
-def get_library_daily_holdings_summary(
-    name: str,
-    *,
-    snapshot: WebCacheSnapshot | None = None,
-) -> dict[str, Any] | None:
+def get_library_daily_holdings_summary(name: str, *, snapshot: WebCacheSnapshot | None = None) -> dict[str, Any] | None:
     payload = get_library_daily_holdings(name, snapshot=snapshot)
     return summarize_daily_holdings_payload(payload)
 

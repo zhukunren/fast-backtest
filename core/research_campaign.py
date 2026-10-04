@@ -7,15 +7,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
-
 DEFAULT_CAMPAIGN_DB = Path("output/codex_campaigns/campaigns.sqlite3")
 
 
-def resolve_campaign_db_path(
-    path: str | Path | None,
-    *,
-    repo_root: str | Path,
-) -> Path:
+def resolve_campaign_db_path(path: str | Path | None, *, repo_root: str | Path) -> Path:
     """Resolve a strategy-research DB without allowing protocol-controlled writes elsewhere."""
     root = Path(repo_root).resolve()
     allowed = (root / "output" / "codex_campaigns").resolve()
@@ -134,14 +129,7 @@ def initialize_campaign(
             conn.execute(
                 "INSERT INTO campaigns(campaign_id,status,max_candidates,familywise_alpha,sealed_protocol_sha256,created_at) "
                 "VALUES(?,?,?,?,?,?)",
-                (
-                    campaign_id,
-                    "open",
-                    int(max_candidates),
-                    float(familywise_alpha),
-                    sealed_protocol_sha256,
-                    _now(),
-                ),
+                (campaign_id, "open", int(max_candidates), float(familywise_alpha), sealed_protocol_sha256, _now()),
             )
             conn.commit()
         except Exception:
@@ -160,8 +148,7 @@ def get_campaign(path: str | Path, *, campaign_id: str) -> dict[str, Any]:
             (campaign_id,),
         ).fetchall()
         shortlist = conn.execute(
-            "SELECT candidate_id,source_sha256 FROM shortlist WHERE campaign_id=? ORDER BY candidate_id",
-            (campaign_id,),
+            "SELECT candidate_id,source_sha256 FROM shortlist WHERE campaign_id=? ORDER BY candidate_id", (campaign_id,)
         ).fetchall()
         holdouts = conn.execute(
             "SELECT candidate_id,source_sha256,protocol_sha256,status,validation_run_id,claimed_at,completed_at,decision "
@@ -193,12 +180,7 @@ def get_campaign(path: str | Path, *, campaign_id: str) -> dict[str, Any]:
 
 
 def register_candidate(
-    path: str | Path,
-    *,
-    campaign_id: str,
-    candidate_id: str,
-    source_sha256: str,
-    module: str,
+    path: str | Path, *, campaign_id: str, candidate_id: str, source_sha256: str, module: str
 ) -> dict[str, Any]:
     candidate_id = str(candidate_id or "").strip()
     source_sha256 = str(source_sha256 or "").strip()
@@ -251,8 +233,7 @@ def freeze_shortlist(path: str | Path, *, campaign_id: str, candidate_ids: list[
         conn.execute("BEGIN IMMEDIATE")
         try:
             campaign = conn.execute(
-                "SELECT status,sealed_protocol_sha256 FROM campaigns WHERE campaign_id=?",
-                (campaign_id,),
+                "SELECT status,sealed_protocol_sha256 FROM campaigns WHERE campaign_id=?", (campaign_id,)
             ).fetchone()
             if campaign is None:
                 raise KeyError(f"campaign not found: {campaign_id}")
@@ -272,10 +253,7 @@ def freeze_shortlist(path: str | Path, *, campaign_id: str, candidate_ids: list[
                 "INSERT INTO shortlist(campaign_id,candidate_id,source_sha256) VALUES(?,?,?)",
                 [(campaign_id, str(row["candidate_id"]), str(row["source_sha256"])) for row in rows],
             )
-            conn.execute(
-                "UPDATE campaigns SET status='frozen',frozen_at=? WHERE campaign_id=?",
-                (_now(), campaign_id),
-            )
+            conn.execute("UPDATE campaigns SET status='frozen',frozen_at=? WHERE campaign_id=?", (_now(), campaign_id))
             conn.commit()
         except Exception:
             conn.rollback()
@@ -296,8 +274,7 @@ def record_attempt(
 ) -> None:
     with _connection(path) as conn:
         candidate = conn.execute(
-            "SELECT source_sha256 FROM candidates WHERE campaign_id=? AND candidate_id=?",
-            (campaign_id, candidate_id),
+            "SELECT source_sha256 FROM candidates WHERE campaign_id=? AND candidate_id=?", (campaign_id, candidate_id)
         ).fetchone()
         if candidate is None:
             raise ValueError("attempt candidate is not registered in the campaign")
@@ -359,13 +336,7 @@ def claim_holdout(
     return get_campaign(path, campaign_id=campaign_id)
 
 
-def complete_holdout(
-    path: str | Path,
-    *,
-    campaign_id: str,
-    candidate_id: str,
-    decision: str,
-) -> None:
+def complete_holdout(path: str | Path, *, campaign_id: str, candidate_id: str, decision: str) -> None:
     with _connection(path) as conn:
         cursor = conn.execute(
             "UPDATE holdout_evaluations SET status='completed',completed_at=?,decision=? "

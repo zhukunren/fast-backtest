@@ -1,4 +1,5 @@
 """Typed research-task status and cancellation routes."""
+
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -7,8 +8,8 @@ from flask import Blueprint, jsonify, request
 
 from .task_coordinator import ResearchTaskCoordinator, TaskNotFoundError
 
-
 DYNAMIC_API_PREFIXES = (
+    "/api/codex",
     "/api/strategies",
     "/api/strategy-runs",
     "/api/factors",
@@ -19,9 +20,7 @@ DYNAMIC_API_PREFIXES = (
 
 
 def create_task_blueprint(
-    coordinator: ResearchTaskCoordinator,
-    *,
-    authorize_cancel: Callable[[], bool] | None = None,
+    coordinator: ResearchTaskCoordinator, *, authorize_cancel: Callable[[], bool] | None = None
 ) -> Blueprint:
     blueprint = Blueprint("research_tasks", __name__)
 

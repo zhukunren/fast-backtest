@@ -15,7 +15,6 @@ from strategy_library.custom import limitup_gene_pullback_board_top2 as limitup_
 from strategy_library.validated import codex_volatility_squeeze_reversal_2x2 as squeeze_reversal
 from tests_support.panel_native_fixtures import run_panel_strategy
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -54,26 +53,13 @@ def _canonical(frame: pd.DataFrame) -> pd.DataFrame:
 
 def _run_strategy(module: object, frame: pd.DataFrame):
     strategy = module.Strategy()
-    return run_panel_strategy(
-        strategy,
-        frame,
-        spec=get_strategy_spec(module=strategy),
-    )
+    return run_panel_strategy(strategy, frame, spec=get_strategy_spec(module=strategy))
 
 
 @contextmanager
 def _timing_disabled(meta: dict[str, object]) -> Iterator[None]:
-    original = {
-        key: meta.get(key)
-        for key in ("use_index_timing", "use_board_timing", "require_board_member")
-    }
-    meta.update(
-        {
-            "use_index_timing": False,
-            "use_board_timing": False,
-            "require_board_member": False,
-        }
-    )
+    original = {key: meta.get(key) for key in ("use_index_timing", "use_board_timing", "require_board_member")}
+    meta.update({"use_index_timing": False, "use_board_timing": False, "require_board_member": False})
     try:
         yield
     finally:
@@ -132,13 +118,10 @@ def test_validated_panel_features_are_order_invariant_and_prefix_causal() -> Non
     prefix_dates = sorted(panel["trade_date"].unique())[:110]
     prefix = panel.loc[panel["trade_date"].isin(prefix_dates)].copy()
     prefix_features = _canonical(_run_strategy(squeeze_reversal, prefix).feature_frame())
-    full_prefix = _canonical(
-        ordered_features.loc[ordered_features["trade_date"].isin(prefix_dates)].copy()
-    )
+    full_prefix = _canonical(ordered_features.loc[ordered_features["trade_date"].isin(prefix_dates)].copy())
     shared = [column for column in squeeze_reversal.FEATURE_COLUMNS if column in prefix_features]
     pd.testing.assert_frame_equal(
-        prefix_features[["trade_date", "stock_code", *shared]],
-        full_prefix[["trade_date", "stock_code", *shared]],
+        prefix_features[["trade_date", "stock_code", *shared]], full_prefix[["trade_date", "stock_code", *shared]]
     )
 
 
@@ -226,21 +209,13 @@ def test_template_declared_market_features_and_timing_hooks(monkeypatch: pytest.
     frame = _price_frame(rows=80)
 
     strategy = template.Strategy()
-    market = run_panel_strategy(
-        strategy,
-        frame.copy(),
-        spec=get_strategy_spec(module=strategy),
-    ).feature_frame().loc[
-        :, ["trade_date", "stock_code", "mf_rank_score", "mf_is_up", "mf_is_strong"]
-    ]
+    market = (
+        run_panel_strategy(strategy, frame.copy(), spec=get_strategy_spec(module=strategy))
+        .feature_frame()
+        .loc[:, ["trade_date", "stock_code", "mf_rank_score", "mf_is_up", "mf_is_strong"]]
+    )
 
-    assert list(market.columns) == [
-        "trade_date",
-        "stock_code",
-        "mf_rank_score",
-        "mf_is_up",
-        "mf_is_strong",
-    ]
+    assert list(market.columns) == ["trade_date", "stock_code", "mf_rank_score", "mf_is_up", "mf_is_strong"]
     assert market["mf_rank_score"].notna().all()
     assert set(market["mf_is_up"].dropna().unique()) <= {0.0, 1.0}
 

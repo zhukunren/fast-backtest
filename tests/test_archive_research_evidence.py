@@ -1,4 +1,5 @@
 """Test archive_research_evidence.py tool."""
+
 from __future__ import annotations
 
 import os
@@ -98,6 +99,7 @@ def test_plan_cleanup_keep_recent(tmp_path: Path):
 
     # Monkey-patch OUTPUT_ROOT
     import tools.archive_research_evidence as module
+
     original = module.OUTPUT_ROOT
     try:
         module.OUTPUT_ROOT = output_root
@@ -132,6 +134,7 @@ def test_plan_cleanup_keep_names(tmp_path: Path):
         (exp_dir / "data.txt").write_text("x" * 500)
 
     import tools.archive_research_evidence as module
+
     original = module.OUTPUT_ROOT
     try:
         module.OUTPUT_ROOT = output_root
@@ -168,6 +171,7 @@ def test_apply_cleanup_removes_directories(tmp_path: Path):
     (remove_dir / "data.txt").write_text("disposable")
 
     import tools.archive_research_evidence as module
+
     original = module.OUTPUT_ROOT
     try:
         module.OUTPUT_ROOT = output_root
@@ -201,6 +205,7 @@ def test_plan_cleanup_combined_strategies(tmp_path: Path):
         os.utime(exp_dir, (timestamp, timestamp))
 
     import tools.archive_research_evidence as module
+
     original = module.OUTPUT_ROOT
     try:
         module.OUTPUT_ROOT = output_root

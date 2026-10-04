@@ -30,6 +30,11 @@ python tools/verify_changed.py --base origin/main
 required CI check 消失；它们只负责降低本地反馈成本。canonical 性能和外部证据合同由独立
 `additional` 定时/手工工作流运行，不参与普通 push/PR 的产品阻塞结果。
 
+所有 Python 变更追加 `python_format`（Ruff `format --check`），前端变更追加
+`frontend_format`（Prettier `format:check`）。`.editorconfig`、`pyproject.toml` 和前端格式/依赖
+配置变更覆盖两侧格式检查。格式规则和修复命令见 `docs/handbook.md`“验证”；这些检查不替代
+矩阵中的运行、作者能力、覆盖率或性能验证，也不修改 required CI 的原有门槛。
+
 所有列出的 curve/assess smoke 都会物化本地价格、`stock_basic.csv` 和 `trade_calendar.csv` fixture，
 不要求 TuShare token。真实回测使用 panel 同目录的两个 sidecar；需要指数行情的策略还要求可访问
 AkShare，或在 `LOCAL_DATA_DIR` 中提供确定性指数 fixture。

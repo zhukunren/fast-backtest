@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from types import SimpleNamespace
-import sys
 
 import pandas as pd
 import pytest
@@ -11,15 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tests_support.panel_native_fixtures import (
-    run_broker_portfolio_from_frames as run_broker_portfolio,
-)
-from tests_support.broker_fixtures import (
-    make_broker_cfg,
-    make_broker_spec,
-    make_execution_policy,
-)
-
+from tests_support.broker_fixtures import make_broker_cfg, make_broker_spec, make_execution_policy
+from tests_support.panel_native_fixtures import run_broker_portfolio_from_frames as run_broker_portfolio
 
 pytestmark = pytest.mark.integration
 
@@ -52,14 +45,7 @@ def test_broker_risk_control_exports_per_stock_risk_fills(tmp_path: Path):
     d2 = pd.Timestamp("2024-01-04")
     d3 = pd.Timestamp("2024-01-05")
     trade_days = [d0, d1, d2, d3]
-    signal_df = pd.DataFrame(
-        {
-            "trade_date": [d0],
-            "stock_code": ["AAA.SZ"],
-            "direction": ["buy"],
-            "score": [1.0],
-        }
-    )
+    signal_df = pd.DataFrame({"trade_date": [d0], "stock_code": ["AAA.SZ"], "direction": ["buy"], "score": [1.0]})
     price_frames = {
         "AAA.SZ": pd.DataFrame(
             {
@@ -76,13 +62,7 @@ def test_broker_risk_control_exports_per_stock_risk_fills(tmp_path: Path):
     }
 
     result = run_broker_portfolio(
-        signal_df,
-        trade_days,
-        price_frames=price_frames,
-        cfg=cfg,
-        spec=spec,
-        execution_policy=policy,
-        risk_cfg=risk_cfg,
+        signal_df, trade_days, price_frames=price_frames, cfg=cfg, spec=spec, execution_policy=policy, risk_cfg=risk_cfg
     )
 
     assert result.fills_df is not None
@@ -117,38 +97,26 @@ def test_broker_risk_control_exports_per_stock_risk_fills(tmp_path: Path):
         float(day_row["position_value"]) / float(day_row["equity"])
     )
     assert effective_ratio < raw_ratio
-    assert float(day_row["cash"]) + float(day_row["position_value"]) == pytest.approx(
-        float(day_row["equity"])
-    )
+    assert float(day_row["cash"]) + float(day_row["position_value"]) == pytest.approx(float(day_row["equity"]))
     assert float(risk_row["cash_before"]) + float(risk_row["cash_delta"]) == pytest.approx(
         float(risk_row["cash_after"])
     )
-    expected_risk_cost = (
-        float(risk_row["commission"])
-        + float(risk_row["stamp_tax"])
-        + float(risk_row["slippage_cost"])
-    )
+    expected_risk_cost = float(risk_row["commission"]) + float(risk_row["stamp_tax"]) + float(risk_row["slippage_cost"])
     assert float(day_row["risk_total_cost"]) == pytest.approx(expected_risk_cost)
     assert float(day_row["risk_commission"]) == pytest.approx(float(risk_row["commission"]))
     assert float(day_row["risk_stamp_tax"]) == pytest.approx(float(risk_row["stamp_tax"]))
     assert float(day_row["risk_slippage_cost"]) == pytest.approx(float(risk_row["slippage_cost"]))
     assert float(day_row["cash"]) == pytest.approx(float(risk_row["cash_after"]))
     assert float(day_row["position_value"]) == pytest.approx(remaining_qty * 7.0)
-    assert float(day_row["equity"]) == pytest.approx(
-        float(risk_row["cash_after"]) + remaining_qty * 7.0
-    )
-    snapshots_by_date = {
-        pd.Timestamp(item["trade_date"]).normalize(): item
-        for item in result.daily_position_snapshots
-    }
+    assert float(day_row["equity"]) == pytest.approx(float(risk_row["cash_after"]) + remaining_qty * 7.0)
+    snapshots_by_date = {pd.Timestamp(item["trade_date"]).normalize(): item for item in result.daily_position_snapshots}
     risk_positions = snapshots_by_date[risk_day]["positions"]
     assert len(risk_positions) == 1
     assert int(risk_positions[0]["qty"]) == remaining_qty
 
     published = pd.concat([result.fills_df, result.risk_fills_df], ignore_index=True)
     published["_order_num"] = pd.to_numeric(
-        published["order_id"].astype(str).str.extract(r"(\d+)$", expand=False),
-        errors="raise",
+        published["order_id"].astype(str).str.extract(r"(\d+)$", expand=False), errors="raise"
     )
     published = published.sort_values(["trade_date", "_order_num"], kind="mergesort")
     held = 0
@@ -157,9 +125,7 @@ def test_broker_risk_control_exports_per_stock_risk_fills(tmp_path: Path):
         assert held >= 0
 
 
-def test_broker_portfolio_return_is_not_diluted_when_risk_cap_matches_raw_exposure(
-    tmp_path: Path,
-):
+def test_broker_portfolio_return_is_not_diluted_when_risk_cap_matches_raw_exposure(tmp_path: Path):
     cfg = make_broker_cfg(tmp_path, max_gross_exposure=0.5)
     cfg.portfolio.max_positions = 1
     spec = make_broker_spec()
@@ -177,16 +143,9 @@ def test_broker_portfolio_return_is_not_diluted_when_risk_cap_matches_raw_exposu
         nv_ratios=(1.0, 1.0, 1.0, 1.0),
         dd_ratios=(1.0, 0.5, 0.5, 0.5),
     )
-    trade_days = pd.to_datetime(
-        ["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-08"]
-    )
+    trade_days = pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-08"])
     signal_df = pd.DataFrame(
-        {
-            "trade_date": [trade_days[0]],
-            "stock_code": ["AAA.SZ"],
-            "direction": ["buy"],
-            "score": [1.0],
-        }
+        {"trade_date": [trade_days[0]], "stock_code": ["AAA.SZ"], "direction": ["buy"], "score": [1.0]}
     )
     price_frames = {
         "AAA.SZ": pd.DataFrame(
@@ -204,13 +163,7 @@ def test_broker_portfolio_return_is_not_diluted_when_risk_cap_matches_raw_exposu
     }
 
     result = run_broker_portfolio(
-        signal_df,
-        trade_days,
-        price_frames=price_frames,
-        cfg=cfg,
-        spec=spec,
-        execution_policy=policy,
-        risk_cfg=risk_cfg,
+        signal_df, trade_days, price_frames=price_frames, cfg=cfg, spec=spec, execution_policy=policy, risk_cfg=risk_cfg
     )
 
     out = result.merged_df

@@ -25,7 +25,7 @@ const processedData = computed(() => {
   if (!Array.isArray(props.holdings) || !props.holdings.length) return null
 
   const data = props.holdings
-    .map(item => {
+    .map((item) => {
       const date = parseDateText(item.trade_date)
       const ratio = Number(item.position_ratio)
       if (!date || !Number.isFinite(ratio)) return null
@@ -39,7 +39,7 @@ const processedData = computed(() => {
   const tradingDayData = data.filter(([date]) => !isWeekendDate(date))
   if (!tradingDayData.length) return null
 
-  const dates = tradingDayData.map(d => d[0])
+  const dates = tradingDayData.map((d) => d[0])
   const weekKeys: string[] = []
   const weekIndexMap = new Map<string, number>()
   const monthAxisLabels: string[] = []
@@ -55,7 +55,9 @@ const processedData = computed(() => {
     weekKeys.push(weekKey)
 
     const weekStartDate = parseDateText(weekKey)
-    const monthKey = weekStartDate ? `${weekStartDate.getFullYear()}-${String(weekStartDate.getMonth() + 1).padStart(2, '0')}` : ''
+    const monthKey = weekStartDate
+      ? `${weekStartDate.getFullYear()}-${String(weekStartDate.getMonth() + 1).padStart(2, '0')}`
+      : ''
     const yearKey = weekStartDate ? String(weekStartDate.getFullYear()) : ''
 
     if (yearKey && previousYear && yearKey !== previousYear) {
@@ -182,13 +184,12 @@ function formatDateKey(date: Date): string {
 function buildCalendarOption(): EChartsOption {
   if (!processedData.value) return {}
 
-  const { heatmapData, weekKeys, monthAxisLabels, yearAxisLabels, yearBoundaryWeeks, maxRatioPercent } = processedData.value
+  const { heatmapData, weekKeys, monthAxisLabels, yearAxisLabels, yearBoundaryWeeks, maxRatioPercent } =
+    processedData.value
   const isCompact = (chartRef.value?.clientWidth ?? 0) < 520
   const monthLabelByWeek = new Map(weekKeys.map((weekKey, index) => [weekKey, monthAxisLabels[index] || '']))
   const yearLabelByWeek = new Map(weekKeys.map((weekKey, index) => [weekKey, yearAxisLabels[index] || '']))
-  const compactStart = weekKeys.length > 52
-    ? Math.max(0, ((weekKeys.length - 52) / weekKeys.length) * 100)
-    : 0
+  const compactStart = weekKeys.length > 52 ? Math.max(0, ((weekKeys.length - 52) / weekKeys.length) * 100) : 0
 
   return {
     animation: false,
@@ -291,17 +292,19 @@ function buildCalendarOption(): EChartsOption {
           borderWidth: 1,
           borderColor: '#f1f5f9',
         },
-        markLine: yearBoundaryWeeks.length ? {
-          silent: true,
-          symbol: 'none',
-          label: { show: false },
-          lineStyle: {
-            color: 'rgba(15, 23, 42, 0.22)',
-            width: 1.5,
-            type: 'solid',
-          },
-          data: yearBoundaryWeeks.map(weekKey => ({ xAxis: weekKey })),
-        } : undefined,
+        markLine: yearBoundaryWeeks.length
+          ? {
+              silent: true,
+              symbol: 'none',
+              label: { show: false },
+              lineStyle: {
+                color: 'rgba(15, 23, 42, 0.22)',
+                width: 1.5,
+                type: 'solid',
+              },
+              data: yearBoundaryWeeks.map((weekKey) => ({ xAxis: weekKey })),
+            }
+          : undefined,
       },
     ],
   }
@@ -311,7 +314,7 @@ function buildTimelineOption(): EChartsOption {
   if (!processedData.value) return {}
 
   const { dates, timelineData, maxRatioPercent } = processedData.value
-  const values = timelineData.map(d => Number(d[1]))
+  const values = timelineData.map((d) => Number(d[1]))
   const isCompact = (chartRef.value?.clientWidth ?? 0) < 520
 
   return {
@@ -394,21 +397,27 @@ function renderChart() {
   const instance = chart ?? init(chartRef.value)
   chart = instance
 
-  const option = viewMode.value === 'calendar'
-    ? buildCalendarOption()
-    : buildTimelineOption()
+  const option = viewMode.value === 'calendar' ? buildCalendarOption() : buildTimelineOption()
 
   instance.setOption(option, true)
 }
 </script>
 
 <template>
-  <section class="panel" :class="{ 'embedded-panel': props.embedded }" :aria-label="props.embedded ? '持仓热力图' : undefined">
+  <section
+    class="panel"
+    :class="{ 'embedded-panel': props.embedded }"
+    :aria-label="props.embedded ? '持仓热力图' : undefined"
+  >
     <header class="panel-head">
       <div>
         <h2 v-if="!props.embedded" class="panel-title">持仓热力图</h2>
         <p class="panel-note">
-          {{ viewMode === 'calendar' ? '交易周视图仅展示周一至周五，并通过年份分隔线与顶轴年份标识区分跨年边界' : '时间线视图展示仓位变化趋势' }}
+          {{
+            viewMode === 'calendar'
+              ? '交易周视图仅展示周一至周五，并通过年份分隔线与顶轴年份标识区分跨年边界'
+              : '时间线视图展示仓位变化趋势'
+          }}
         </p>
       </div>
       <div class="detail-toolbar">

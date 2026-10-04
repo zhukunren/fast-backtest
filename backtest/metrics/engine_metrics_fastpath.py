@@ -1,6 +1,7 @@
 """
 Summary-only fastpath for backtest metrics.
 """
+
 from __future__ import annotations
 
 from typing import Any

@@ -1,12 +1,13 @@
 """Per-symbol orchestration and CLI for :mod:`tools.update_data`."""
+
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import getpass
 import os
 import re
 import time
-import datetime as dt
 from dataclasses import dataclass
 from threading import Lock
 from typing import Any
@@ -17,7 +18,6 @@ from joblib import delayed
 
 from tools import update_data_gaps as _gaps
 from tools.update_data_runtime import UpdateRuntime
-
 
 _RUNTIME: UpdateRuntime | None = None
 
@@ -55,6 +55,7 @@ def _runtime() -> UpdateRuntime:
         raise RuntimeError("update runtime is not configured")
     return _RUNTIME
 
+
 def _gap_runtime() -> _gaps.GapRuntime:
     runtime = _runtime()
     return _gaps.GapRuntime(
@@ -85,15 +86,7 @@ def inspect_missing_trade_dates(
     latest_dt: dt.date | None,
 ) -> dict[str, Any]:
     return _gaps.inspect_missing_trade_dates(
-        conn,
-        db_name,
-        table,
-        ts_code,
-        symbol_type,
-        user_start,
-        end_date,
-        latest_dt,
-        runtime=_gap_runtime(),
+        conn, db_name, table, ts_code, symbol_type, user_start, end_date, latest_dt, runtime=_gap_runtime()
     )
 
 
@@ -102,86 +95,81 @@ def merge_on_trade_date(left: pd.DataFrame, right: pd.DataFrame) -> pd.DataFrame
         return left
     if left is None or left.empty:
         return right
-    if 'trade_date' not in left.columns or 'trade_date' not in right.columns:
+    if "trade_date" not in left.columns or "trade_date" not in right.columns:
         return left
 
     right = right.copy()
-    dup_cols = [c for c in right.columns if c != 'trade_date' and c in left.columns]
+    dup_cols = [c for c in right.columns if c != "trade_date" and c in left.columns]
     if dup_cols:
         right = right.drop(columns=dup_cols)
-    return pd.merge(left, right, on='trade_date', how='left')
+    return pd.merge(left, right, on="trade_date", how="left")
 
 
 def chunk_iter(seq, size: int):
     for i in range(0, len(seq), size):
-        yield seq[i:i + size]
-
+        yield seq[i : i + size]
 
 
 def get_stock_list():
     runtime = _runtime()
     df = runtime.ts_call(
-        "stock_basic",
-        exchange='',
-        list_status='L',
-        fields='ts_code,symbol,name,area,industry,list_date',
+        "stock_basic", exchange="", list_status="L", fields="ts_code,symbol,name,area,industry,list_date"
     )
     if df is None or df.empty:
         return []
-    runtime.apply_symbol_meta('stock', df, mark_warm=True)
-    df = df.dropna(subset=['ts_code']).copy()
-    df['ts_code'] = df['ts_code'].astype(str)
-    return df['ts_code'].tolist()
+    runtime.apply_symbol_meta("stock", df, mark_warm=True)
+    df = df.dropna(subset=["ts_code"]).copy()
+    df["ts_code"] = df["ts_code"].astype(str)
+    return df["ts_code"].tolist()
 
 
 def get_etf_list():
     runtime = _runtime()
-    df = runtime.normalize_etf_basic_df(
-        runtime.ts_call("etf_basic", list_status='L', fields=runtime.etf_basic_fields)
-    )
+    df = runtime.normalize_etf_basic_df(runtime.ts_call("etf_basic", list_status="L", fields=runtime.etf_basic_fields))
     if df is None or df.empty:
         return []
-    runtime.apply_symbol_meta('etf', df, mark_warm=True)
-    df = df.dropna(subset=['ts_code']).copy()
-    df['ts_code'] = df['ts_code'].astype(str)
-    return df['ts_code'].tolist()
+    runtime.apply_symbol_meta("etf", df, mark_warm=True)
+    df = df.dropna(subset=["ts_code"]).copy()
+    df["ts_code"] = df["ts_code"].astype(str)
+    return df["ts_code"].tolist()
 
 
 def get_index_list():
     runtime = _runtime()
-    df = runtime.ts_call("index_basic", fields='ts_code,name')
+    df = runtime.ts_call("index_basic", fields="ts_code,name")
     if df is None or df.empty:
         return []
-    runtime.apply_symbol_meta('index', df, mark_warm=True)
-    df = df.dropna(subset=['ts_code']).copy()
-    df['ts_code'] = df['ts_code'].astype(str)
-    return df['ts_code'].tolist()
+    runtime.apply_symbol_meta("index", df, mark_warm=True)
+    df = df.dropna(subset=["ts_code"]).copy()
+    df["ts_code"] = df["ts_code"].astype(str)
+    return df["ts_code"].tolist()
 
 
 def _empty_gap_info() -> dict:
     return {
-        'scan_start': None,
-        'scan_end': None,
-        'expected_count': 0,
-        'existing_count': 0,
-        'missing_dates': [],
-        'empty_daily_dates': [],
-        'suspended_dates': [],
+        "scan_start": None,
+        "scan_end": None,
+        "expected_count": 0,
+        "existing_count": 0,
+        "missing_dates": [],
+        "empty_daily_dates": [],
+        "suspended_dates": [],
     }
 
 
 def _asset_for_symbol_type(symbol_type: str) -> str:
-    return 'E' if symbol_type == 'stock' else ('I' if symbol_type == 'index' else 'FD')
+    return "E" if symbol_type == "stock" else ("I" if symbol_type == "index" else "FD")
 
 
-def _create_update_context(symbol_code: str, start_date: str, end_date: str,
-                           symbol_type: str, week_freq: str) -> UpdateContext:
+def _create_update_context(
+    symbol_code: str, start_date: str, end_date: str, symbol_type: str, week_freq: str
+) -> UpdateContext:
     runtime = _runtime()
     symbol_type = str(symbol_type).lower()
-    if symbol_type not in ('stock', 'index', 'etf'):
+    if symbol_type not in ("stock", "index", "etf"):
         raise ValueError("symbol_type 必须是 'stock'、'index' 或 'etf'")
 
-    end_ts = pd.to_datetime(end_date, format='%Y%m%d', errors='coerce')
+    end_ts = pd.to_datetime(end_date, format="%Y%m%d", errors="coerce")
     if pd.isna(end_ts):
         raise ValueError(f"end_date 无法解析：{end_date}")
 
@@ -200,20 +188,20 @@ def _create_update_context(symbol_code: str, start_date: str, end_date: str,
 
 def _log_gap_info(symbol_code: str, gap_info: dict):
     runtime = _runtime()
-    gap_dates = gap_info.get('missing_dates') or []
+    gap_dates = gap_info.get("missing_dates") or []
     if gap_dates:
         runtime.log(
             f"[{symbol_code}] 缺口扫描 {gap_info['scan_start']:%Y-%m-%d}~{gap_info['scan_end']:%Y-%m-%d}："
             f"交易日 {gap_info['expected_count']}，库内 {gap_info['existing_count']}，"
             f"需回补 {len(gap_dates)} 个 -> {runtime.format_date_list(gap_dates)}"
         )
-    empty_daily_dates = gap_info.get('empty_daily_dates') or []
+    empty_daily_dates = gap_info.get("empty_daily_dates") or []
     if empty_daily_dates:
         runtime.log(
             f"[{symbol_code}] 发现主行情空值 {len(empty_daily_dates)} 个交易日 -> "
             f"{runtime.format_date_list(empty_daily_dates)}"
         )
-    suspended_dates = gap_info.get('suspended_dates') or []
+    suspended_dates = gap_info.get("suspended_dates") or []
     if suspended_dates:
         runtime.log(
             f"[{symbol_code}] 缺口中有 {len(suspended_dates)} 个停牌日已排除："
@@ -228,42 +216,51 @@ def _prepare_update_context(ctx: UpdateContext) -> UpdateContext | None:
 def _fetch_main_daily(ctx: UpdateContext) -> pd.DataFrame:
     runtime = _runtime()
     kwargs = {
-        'ts_code': ctx.symbol_code,
-        'start_date': ctx.start_date,
-        'end_date': ctx.end_date,
-        'freq': 'D',
-        'asset': _asset_for_symbol_type(ctx.symbol_type),
+        "ts_code": ctx.symbol_code,
+        "start_date": ctx.start_date,
+        "end_date": ctx.end_date,
+        "freq": "D",
+        "asset": _asset_for_symbol_type(ctx.symbol_type),
     }
     if runtime.pro_bar_adj:
-        kwargs['adj'] = runtime.pro_bar_adj
+        kwargs["adj"] = runtime.pro_bar_adj
 
     df_daily = runtime.prepare_bar_df(runtime.ts_call_range(ts.pro_bar, **kwargs))
     if df_daily.empty:
         return df_daily
 
-    start_ts = pd.to_datetime(ctx.start_date, format='%Y%m%d', errors='coerce')
+    start_ts = pd.to_datetime(ctx.start_date, format="%Y%m%d", errors="coerce")
     if pd.notna(start_ts):
-        df_daily = df_daily[df_daily['trade_date'] >= start_ts.normalize()]
-    return df_daily[df_daily['trade_date'] <= ctx.end_ts]
+        df_daily = df_daily[df_daily["trade_date"] >= start_ts.normalize()]
+    return df_daily[df_daily["trade_date"] <= ctx.end_ts]
 
 
 def _attach_symbol_meta(ctx: UpdateContext, df_daily: pd.DataFrame) -> pd.DataFrame:
     runtime = _runtime()
     runtime.warm_symbol_meta(ctx.symbol_type)
-    df_daily = df_daily.rename(columns={'vol': 'volume'}).copy()
-    df_daily['name'] = runtime.name_maps.get(ctx.symbol_type, {}).get(ctx.symbol_code, '未知')
-    df_daily['industry'] = runtime.industry_maps.get(ctx.symbol_type, {}).get(ctx.symbol_code)
-    df_daily['ts_code'] = ctx.symbol_code
+    df_daily = df_daily.rename(columns={"vol": "volume"}).copy()
+    df_daily["name"] = runtime.name_maps.get(ctx.symbol_type, {}).get(ctx.symbol_code, "未知")
+    df_daily["industry"] = runtime.industry_maps.get(ctx.symbol_type, {}).get(ctx.symbol_code)
+    df_daily["ts_code"] = ctx.symbol_code
     return df_daily
 
 
 def _write_main_daily(ctx: UpdateContext, df_daily: pd.DataFrame) -> int:
     runtime = _runtime()
     base_cols = [
-        'ts_code', 'name', 'trade_date',
-        'industry',
-        'open', 'high', 'low', 'close', 'pre_close', 'change', 'pct_chg',
-        'volume', 'amount',
+        "ts_code",
+        "name",
+        "trade_date",
+        "industry",
+        "open",
+        "high",
+        "low",
+        "close",
+        "pre_close",
+        "change",
+        "pct_chg",
+        "volume",
+        "amount",
     ]
     rows = runtime.run_step(
         ctx.symbol_code,
@@ -281,89 +278,130 @@ def _verify_gap_backfill(ctx: UpdateContext) -> None:
 
 def _stock_extended_specs() -> list[ExtendedDataSpec]:
     basic_fields = (
-        'trade_date,'
-        'turnover_rate,turnover_rate_f,volume_ratio,'
-        'pe,pe_ttm,pb,ps,ps_ttm,dv_ratio,dv_ttm,'
-        'total_share,float_share,free_share,total_mv,circ_mv'
+        "trade_date,"
+        "turnover_rate,turnover_rate_f,volume_ratio,"
+        "pe,pe_ttm,pb,ps,ps_ttm,dv_ratio,dv_ttm,"
+        "total_share,float_share,free_share,total_mv,circ_mv"
     )
     mf_fields = (
-        'trade_date,'
-        'buy_sm_vol,buy_sm_amount,sell_sm_vol,sell_sm_amount,'
-        'buy_md_vol,buy_md_amount,sell_md_vol,sell_md_amount,'
-        'buy_lg_vol,buy_lg_amount,sell_lg_vol,sell_lg_amount,'
-        'buy_elg_vol,buy_elg_amount,sell_elg_vol,sell_elg_amount,'
-        'net_mf_vol,net_mf_amount'
+        "trade_date,"
+        "buy_sm_vol,buy_sm_amount,sell_sm_vol,sell_sm_amount,"
+        "buy_md_vol,buy_md_amount,sell_md_vol,sell_md_amount,"
+        "buy_lg_vol,buy_lg_amount,sell_lg_vol,sell_lg_amount,"
+        "buy_elg_vol,buy_elg_amount,sell_elg_vol,sell_elg_amount,"
+        "net_mf_vol,net_mf_amount"
     )
     bak_fields = (
-        'trade_date,'
-        'pct_change,vol_ratio,turn_over,swing,'
-        'selling,buying,'
-        'industry,area,'
-        'float_mv,avg_price,'
-        'strength,activity,avg_turnover,attack,interval_3,interval_6'
+        "trade_date,"
+        "pct_change,vol_ratio,turn_over,swing,"
+        "selling,buying,"
+        "industry,area,"
+        "float_mv,avg_price,"
+        "strength,activity,avg_turnover,attack,interval_3,interval_6"
     )
     return [
         ExtendedDataSpec(
             "daily_basic",
             "daily_basic",
             basic_fields,
-            ('ts_code', 'trade_date',
-             'turnover_rate', 'turnover_rate_f', 'volume_ratio',
-             'pe', 'pe_ttm', 'pb', 'ps', 'ps_ttm', 'dv_ratio', 'dv_ttm',
-             'total_share', 'float_share', 'free_share', 'total_mv', 'circ_mv'),
+            (
+                "ts_code",
+                "trade_date",
+                "turnover_rate",
+                "turnover_rate_f",
+                "volume_ratio",
+                "pe",
+                "pe_ttm",
+                "pb",
+                "ps",
+                "ps_ttm",
+                "dv_ratio",
+                "dv_ttm",
+                "total_share",
+                "float_share",
+                "free_share",
+                "total_mv",
+                "circ_mv",
+            ),
         ),
         ExtendedDataSpec(
             "moneyflow",
             "moneyflow",
             mf_fields,
-            ('ts_code', 'trade_date',
-             'buy_sm_vol', 'buy_sm_amount', 'sell_sm_vol', 'sell_sm_amount',
-             'buy_md_vol', 'buy_md_amount', 'sell_md_vol', 'sell_md_amount',
-             'buy_lg_vol', 'buy_lg_amount', 'sell_lg_vol', 'sell_lg_amount',
-             'buy_elg_vol', 'buy_elg_amount', 'sell_elg_vol', 'sell_elg_amount',
-             'net_mf_vol', 'net_mf_amount'),
+            (
+                "ts_code",
+                "trade_date",
+                "buy_sm_vol",
+                "buy_sm_amount",
+                "sell_sm_vol",
+                "sell_sm_amount",
+                "buy_md_vol",
+                "buy_md_amount",
+                "sell_md_vol",
+                "sell_md_amount",
+                "buy_lg_vol",
+                "buy_lg_amount",
+                "sell_lg_vol",
+                "sell_lg_amount",
+                "buy_elg_vol",
+                "buy_elg_amount",
+                "sell_elg_vol",
+                "sell_elg_amount",
+                "net_mf_vol",
+                "net_mf_amount",
+            ),
         ),
-        ExtendedDataSpec(
-            "adj_factor",
-            "adj_factor",
-            'trade_date,adj_factor',
-            ('ts_code', 'trade_date', 'adj_factor'),
-        ),
+        ExtendedDataSpec("adj_factor", "adj_factor", "trade_date,adj_factor", ("ts_code", "trade_date", "adj_factor")),
         ExtendedDataSpec(
             "stk_limit",
             "stk_limit",
-            'trade_date,up_limit,down_limit',
-            ('ts_code', 'trade_date', 'up_limit', 'down_limit'),
+            "trade_date,up_limit,down_limit",
+            ("ts_code", "trade_date", "up_limit", "down_limit"),
         ),
         ExtendedDataSpec(
             "suspend_d",
             "suspend_d",
-            'trade_date,suspend_timing,suspend_type',
-            ('ts_code', 'trade_date', 'suspend_timing', 'suspend_type'),
+            "trade_date,suspend_timing,suspend_type",
+            ("ts_code", "trade_date", "suspend_timing", "suspend_type"),
             fail_on_empty=False,
         ),
         ExtendedDataSpec(
             "margin_detail",
             "margin_detail",
-            'trade_date,rzye,rqye,rzmre,rqyl,rzche,rqchl,rqmcl,rzrqye',
-            ('ts_code', 'trade_date', 'rzye', 'rqye', 'rzmre', 'rqyl', 'rzche', 'rqchl', 'rqmcl', 'rzrqye'),
+            "trade_date,rzye,rqye,rzmre,rqyl,rzche,rqchl,rqmcl,rzrqye",
+            ("ts_code", "trade_date", "rzye", "rqye", "rzmre", "rqyl", "rzche", "rqchl", "rqmcl", "rzrqye"),
             fail_on_empty=False,
         ),
         ExtendedDataSpec(
             "bak_daily",
             "bak_daily",
             bak_fields,
-            ('ts_code', 'trade_date',
-             'pct_change', 'vol_ratio', 'turn_over', 'swing', 'selling', 'buying',
-             'industry', 'area', 'float_mv', 'avg_price', 'strength', 'activity',
-             'avg_turnover', 'attack', 'interval_3', 'interval_6'),
+            (
+                "ts_code",
+                "trade_date",
+                "pct_change",
+                "vol_ratio",
+                "turn_over",
+                "swing",
+                "selling",
+                "buying",
+                "industry",
+                "area",
+                "float_mv",
+                "avg_price",
+                "strength",
+                "activity",
+                "avg_turnover",
+                "attack",
+                "interval_3",
+                "interval_6",
+            ),
             fail_on_empty=False,
         ),
     ]
 
 
-def fetch_and_write_extended_data(ctx: UpdateContext, base_dates: pd.DataFrame,
-                                  spec: ExtendedDataSpec) -> int:
+def fetch_and_write_extended_data(ctx: UpdateContext, base_dates: pd.DataFrame, spec: ExtendedDataSpec) -> int:
     runtime = _runtime()
     df_api = normalize_trade_date_df(
         runtime.ts_call_range(
@@ -381,19 +419,13 @@ def fetch_and_write_extended_data(ctx: UpdateContext, base_dates: pd.DataFrame,
         return 0
 
     df_out = merge_on_trade_date(base_dates, df_api)
-    df_out['ts_code'] = ctx.symbol_code
-    return runtime.write_df_to_mysql(
-        ctx.symbol_code,
-        ctx.db_name,
-        ctx.table,
-        df_out,
-        list(spec.columns),
-    )
+    df_out["ts_code"] = ctx.symbol_code
+    return runtime.write_df_to_mysql(ctx.symbol_code, ctx.db_name, ctx.table, df_out, list(spec.columns))
 
 
 def _update_stock_extended_columns(ctx: UpdateContext, df_daily: pd.DataFrame):
     runtime = _runtime()
-    base_dates = df_daily[['trade_date']].copy()
+    base_dates = df_daily[["trade_date"]].copy()
     for spec in _stock_extended_specs():
         runtime.run_step(
             ctx.symbol_code,
@@ -403,8 +435,7 @@ def _update_stock_extended_columns(ctx: UpdateContext, df_daily: pd.DataFrame):
         )
 
 
-def update_database(symbol_code, start_date, end_date, symbol_type='stock',
-                    week_freq='W-FRI', align_periods=True):
+def update_database(symbol_code, start_date, end_date, symbol_type="stock", week_freq="W-FRI", align_periods=True):
     """
     更新单只标的的数据到 MySQL：
     1) 先更新 df_daily（主行情底表，仅写 TuShare 原始日线列）
@@ -425,11 +456,11 @@ def update_database(symbol_code, start_date, end_date, symbol_type='stock',
     _write_main_daily(ctx, df_daily)
     _verify_gap_backfill(ctx)
 
-    if ctx.symbol_type == 'stock':
+    if ctx.symbol_type == "stock":
         _update_stock_extended_columns(ctx, df_daily)
 
 
-def update_with_retry(code, retries, start_date, end_date, symbol_type, week_freq='W-FRI'):
+def update_with_retry(code, retries, start_date, end_date, symbol_type, week_freq="W-FRI"):
     """带重试机制的更新封装"""
     runtime = _runtime()
     for i in range(1, retries + 1):
@@ -442,10 +473,16 @@ def update_with_retry(code, retries, start_date, end_date, symbol_type, week_fre
     return code
 
 
-def main(start_date, end_date,
-         update_stock=True, update_index=False, update_etf=False,
-         week_freq='W-FRI', max_workers: int | None = None,
-         code_lists: dict[str, list[str]] | None = None):
+def main(
+    start_date,
+    end_date,
+    update_stock=True,
+    update_index=False,
+    update_etf=False,
+    week_freq="W-FRI",
+    max_workers: int | None = None,
+    code_lists: dict[str, list[str]] | None = None,
+):
     """
     主入口：并行更新所选标的类型，并显示进度条。
     """
@@ -454,38 +491,31 @@ def main(start_date, end_date,
     requested_types = list(code_lists.keys()) if code_lists is not None else []
     if code_lists is None:
         if update_stock:
-            requested_types.append('stock')
+            requested_types.append("stock")
         if update_index:
-            requested_types.append('index')
+            requested_types.append("index")
         if update_etf:
-            requested_types.append('etf')
+            requested_types.append("etf")
     runtime.preflight_mysql_for_symbol_types(requested_types)
 
     if runtime.check_missing_gaps:
-        cal_dates = runtime.get_open_trade_dates(
-            start_date,
-            end_date,
-            exchange=runtime.trade_cal_exchange,
-        )
+        cal_dates = runtime.get_open_trade_dates(start_date, end_date, exchange=runtime.trade_cal_exchange)
         if cal_dates:
             runtime.log(
                 f"[trade_cal] 已缓存 {start_date}~{end_date} 交易日历，"
                 f"共 {len(cal_dates)} 个交易日（exchange={runtime.trade_cal_exchange}）"
             )
         else:
-            runtime.log(
-                f"[trade_cal] {start_date}~{end_date} 交易日历为空，"
-                "本轮将退化为仅按最新日期做增量更新"
-            )
+            runtime.log(f"[trade_cal] {start_date}~{end_date} 交易日历为空，本轮将退化为仅按最新日期做增量更新")
     lists = {} if code_lists is None else {k: list(v) for k, v in code_lists.items()}
     if code_lists is None:
         if update_stock:
-            lists['stock'] = get_stock_list()
+            lists["stock"] = get_stock_list()
         if update_index:
-            #lists['index'] = get_index_list()
-            lists['index'] = ['000001.SH', '000300.SH', '000905.SH', '399001.SZ', '399006.SZ']
+            # lists['index'] = get_index_list()
+            lists["index"] = ["000001.SH", "000300.SH", "000905.SH", "399001.SZ", "399006.SZ"]
         if update_etf:
-            lists['etf'] = get_etf_list()
+            lists["etf"] = get_etf_list()
     for symbol_type, codes in lists.items():
         total = len(codes)
         if not total:
@@ -503,11 +533,7 @@ def main(start_date, end_date,
         runtime.log(f"\n开始更新 {symbol_type} 数据，总数：{total}")
 
         with runtime.tqdm(
-            total=total,
-            desc=f"{symbol_type} 更新中",
-            unit="stk",
-            dynamic_ncols=True,
-            leave=True,
+            total=total, desc=f"{symbol_type} 更新中", unit="stk", dynamic_ncols=True, leave=True
         ) as pbar:
             pbar_lock = Lock()
 
@@ -517,21 +543,14 @@ def main(start_date, end_date,
                     pbar.update(1)
                 return res
 
-            results = runtime.joblib_parallel(
-                n_jobs=effective_workers,
-                tasks=[delayed(_one)(code) for code in codes],
-            )
+            results = runtime.joblib_parallel(n_jobs=effective_workers, tasks=[delayed(_one)(code) for code in codes])
             failed = [c for c in results if c]
 
         # 对失败的再重试一次（也显示进度）
         if failed:
             runtime.log(f"{symbol_type}: 以下标的更新失败，正在重试（{len(failed)}）")
             with runtime.tqdm(
-                total=len(failed),
-                desc=f"{symbol_type} 失败重试",
-                unit="stk",
-                dynamic_ncols=True,
-                leave=True,
+                total=len(failed), desc=f"{symbol_type} 失败重试", unit="stk", dynamic_ncols=True, leave=True
             ) as pbar2:
                 pbar2_lock = Lock()
 
@@ -542,8 +561,7 @@ def main(start_date, end_date,
                     return res
 
                 retry_results = runtime.joblib_parallel(
-                    n_jobs=effective_workers,
-                    tasks=[delayed(_one_retry)(code) for code in failed],
+                    n_jobs=effective_workers, tasks=[delayed(_one_retry)(code) for code in failed]
                 )
                 still_failed = [c for c in retry_results if c]
 
@@ -554,6 +572,7 @@ def main(start_date, end_date,
                 runtime.log(f"{symbol_type}: 重试后全部成功 OK")
         else:
             runtime.log(f"{symbol_type}: OK 全部成功")
+
 
 def _parse_yyyymmdd(s: str) -> str:
     s = str(s).strip()
@@ -607,10 +626,7 @@ def _apply_cli_runtime_overrides(args: argparse.Namespace) -> None:
     if args.mysql_password is not None:
         runtime.mysql_password = str(args.mysql_password)
     elif args.mysql_password_env:
-        runtime.mysql_password = _read_required_env_secret(
-            args.mysql_password_env,
-            "--mysql-password-env",
-        )
+        runtime.mysql_password = _read_required_env_secret(args.mysql_password_env, "--mysql-password-env")
     elif args.mysql_password_prompt:
         runtime.mysql_password = getpass.getpass("MySQL password: ")
 
@@ -630,10 +646,19 @@ def _apply_cli_runtime_overrides(args: argparse.Namespace) -> None:
         runtime.ts_tokens = tokens
         runtime.ts_pool = None
     runtime.publish(
-        "mysql_host", "mysql_port", "mysql_user", "mysql_password",
-        "mysql_charset", "mysql_stock_db", "mysql_index_db", "mysql_etf_db",
-        "cli_ts_tokens", "ts_tokens", "ts_pool",
+        "mysql_host",
+        "mysql_port",
+        "mysql_user",
+        "mysql_password",
+        "mysql_charset",
+        "mysql_stock_db",
+        "mysql_index_db",
+        "mysql_etf_db",
+        "cli_ts_tokens",
+        "ts_tokens",
+        "ts_pool",
     )
+
 
 def cli_main(argv: list[str] | None = None) -> int:
     """
@@ -651,10 +676,7 @@ def cli_main(argv: list[str] | None = None) -> int:
         "--max-workers",
         type=int,
         default=runtime.api_max_concurrency,
-        help=(
-            f"并发线程数（默认 {runtime.api_max_concurrency}，"
-            "实际不会超过 API_MAX_CONCURRENCY）"
-        ),
+        help=(f"并发线程数（默认 {runtime.api_max_concurrency}，实际不会超过 API_MAX_CONCURRENCY）"),
     )
     p.add_argument("--dry-run", action="store_true", help="只拉取，不写 MySQL（也跳过读库判断）")
 
@@ -664,7 +686,9 @@ def cli_main(argv: list[str] | None = None) -> int:
     g.add_argument("--etf", action="store_true", help="更新ETF（全量）")
 
     p.add_argument("--codes", nargs="*", default=None, help="仅更新指定 ts_code 列表（覆盖全量列表）")
-    p.add_argument("--symbol-type", choices=["stock", "index", "etf"], default="stock", help="--codes 的标的类型（默认 stock）")
+    p.add_argument(
+        "--symbol-type", choices=["stock", "index", "etf"], default="stock", help="--codes 的标的类型（默认 stock）"
+    )
 
     mysql_group = p.add_argument_group("MySQL 运行时覆盖")
     mysql_group.add_argument("--mysql-host", help="MySQL 主机（覆盖配置文件）")
@@ -735,18 +759,19 @@ def cli_main(argv: list[str] | None = None) -> int:
     )
     return 0
 
+
 def normalize_trade_date_df(dfx: pd.DataFrame) -> pd.DataFrame:
     """
     将 TuShare “日频风格” DataFrame 规范化：
     - trade_date: YYYYMMDD -> datetime64（归一到 00:00:00）
     - 去重/排序：按 trade_date 取 last
     """
-    if dfx is None or dfx.empty or 'trade_date' not in dfx.columns:
+    if dfx is None or dfx.empty or "trade_date" not in dfx.columns:
         return pd.DataFrame()
     dfx = dfx.copy()
-    dfx['trade_date'] = pd.to_datetime(dfx['trade_date'], format='%Y%m%d', errors='coerce').dt.normalize()
-    dfx = dfx.dropna(subset=['trade_date'])
-    dfx = dfx.sort_values('trade_date').drop_duplicates(subset=['trade_date'], keep='last')
+    dfx["trade_date"] = pd.to_datetime(dfx["trade_date"], format="%Y%m%d", errors="coerce").dt.normalize()
+    dfx = dfx.dropna(subset=["trade_date"])
+    dfx = dfx.sort_values("trade_date").drop_duplicates(subset=["trade_date"], keep="last")
     return dfx
 
 
@@ -759,9 +784,9 @@ def get_suspended_trade_dates(symbol_code: str, start_date: str, end_date: str) 
             start_date=start_date,
             end_date=end_date,
             max_rows=runtime.ts_max_rows_ext,
-            fields='trade_date',
+            fields="trade_date",
         )
     )
     if df_suspend.empty:
         return set()
-    return {d.date() for d in df_suspend['trade_date'].tolist() if pd.notna(d)}
+    return {d.date() for d in df_suspend["trade_date"].tolist() if pd.notna(d)}

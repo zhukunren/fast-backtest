@@ -1,4 +1,5 @@
 """Exact contracts for migrated native strategy feature profiles."""
+
 from __future__ import annotations
 
 import importlib
@@ -10,18 +11,12 @@ import pytest
 from backtest.panel_native import ColumnStore, PanelView, PricePanel
 from core.exceptions import DataValidationError
 from strategies import native_feature_runtime as runtime
+from strategies.native_kernels import StandardStockKernel
 from web.strategy_features import cross_section_profiles as cross_profiles
 from web.strategy_features import profiles
 from web.strategy_features.bulk_profiles import build_bulk_rsi_signals
-from strategies.native_kernels import StandardStockKernel
 
-
-_BULK_STRATEGIES = (
-    "bulk_0215_rsi_reclaim",
-    "bulk_0312_rsi_reclaim",
-    "bulk_0315_rsi_reclaim",
-    "bulk_0316_rsi_reclaim",
-)
+_BULK_STRATEGIES = ("bulk_0215_rsi_reclaim", "bulk_0312_rsi_reclaim", "bulk_0315_rsi_reclaim", "bulk_0316_rsi_reclaim")
 
 
 def _panel_frame() -> pd.DataFrame:
@@ -99,47 +94,49 @@ def test_rolling_std_preserves_small_variation_at_large_offsets(level, step) -> 
     values[17:20] = np.nan
     values[35:] = level
     stock_ids = np.repeat(np.arange(2, dtype=np.int64), 30)
-    expected = np.concatenate([
-        pd.Series(values[start:start + 30]).rolling(5, min_periods=2).std().to_numpy()
-        for start in (0, 30)
-    ])
+    expected = np.concatenate(
+        [pd.Series(values[start : start + 30]).rolling(5, min_periods=2).std().to_numpy() for start in (0, 30)]
+    )
     actual = runtime.stock_rolling(values, stock_ids, 5, min_periods=2, mode="std")
     np.testing.assert_allclose(actual, expected, rtol=1e-7, atol=step * 1e-7, equal_nan=True)
 
-    frame = pd.DataFrame({
-        "stock_code": np.repeat(["000001.SZ", "000002.SZ"], 30),
-        "trade_date": np.tile(pd.bdate_range("2025-01-02", periods=30), 2),
-        "close": values,
-    })
+    frame = pd.DataFrame(
+        {
+            "stock_code": np.repeat(["000001.SZ", "000002.SZ"], 30),
+            "trade_date": np.tile(pd.bdate_range("2025-01-02", periods=30), 2),
+            "close": values,
+        }
+    )
     _, view, _ = _panel_view(frame)
     kernel = StandardStockKernel("rolling_std", ("close",), "std", window=5, min_periods=2)
     np.testing.assert_array_equal(kernel.execute(view).columns["std"], actual)
 
 
-@pytest.mark.parametrize("date_ids", [
-    np.asarray([2, 2, 5, 5, 9, 9]),
-    np.asarray([9, 2, 5, 2, 9, 5]),
-    np.asarray([], dtype=np.int64),
-])
+@pytest.mark.parametrize(
+    "date_ids", [np.asarray([2, 2, 5, 5, 9, 9]), np.asarray([9, 2, 5, 2, 9, 5]), np.asarray([], dtype=np.int64)]
+)
 def test_date_helpers_preserve_group_order_and_missing_values(date_ids) -> None:
-    values = np.asarray([np.nan, 2.0, 2.0, np.inf, -1.0, 0.5])[:len(date_ids)]
+    values = np.asarray([np.nan, 2.0, 2.0, np.inf, -1.0, 0.5])[: len(date_ids)]
     for operation in ("mean", "median", "std", "positive_ratio"):
         actual = cross_profiles._date_stat(values, date_ids, operation=operation)
         for date_id in np.unique(date_ids):
             sample = values[date_ids == date_id]
             finite = sample[np.isfinite(sample)]
             expected = (
-                np.mean(sample > 0.0) if operation == "positive_ratio"
-                else np.nan if not len(finite) or (operation == "std" and len(finite) < 2)
-                else np.std(finite, ddof=1) if operation == "std"
-                else np.median(finite) if operation == "median"
+                np.mean(sample > 0.0)
+                if operation == "positive_ratio"
+                else np.nan
+                if not len(finite) or (operation == "std" and len(finite) < 2)
+                else np.std(finite, ddof=1)
+                if operation == "std"
+                else np.median(finite)
+                if operation == "median"
                 else np.mean(finite)
             )
             np.testing.assert_equal(actual[int(date_id)], expected)
     daily = {2: 2.0, 9: 9.0}
     np.testing.assert_array_equal(
-        cross_profiles._repeat_by_date(date_ids, daily),
-        [daily.get(int(date_id), np.nan) for date_id in date_ids],
+        cross_profiles._repeat_by_date(date_ids, daily), [daily.get(int(date_id), np.nan) for date_id in date_ids]
     )
 
 
@@ -158,8 +155,7 @@ def test_standard_profile_only_computes_requested_dependencies(monkeypatch) -> N
     monkeypatch.setattr(profiles, "stock_pct_change", pct_change)
     monkeypatch.setattr(profiles, "stock_rolling", unexpected_rolling)
     actual = profiles._standard_ohlcv_features(
-        values, stock_ids, output_names=("ret_1", "mf_ret_1"),
-        source_profile="none", range_denominator="close",
+        values, stock_ids, output_names=("ret_1", "mf_ret_1"), source_profile="none", range_denominator="close"
     )
     assert calls == [1]
     np.testing.assert_array_equal(actual["ret_1"], actual["mf_ret_1"])
@@ -171,9 +167,7 @@ def test_bulk_native_feature_profile_matches_pandas_oracle(strategy_name: str) -
     frame = _panel_frame()
     panel = PricePanel.from_frame(frame)
     old = module._build_panel_frame(frame.copy())[2]
-    native = module.FEATURE_GRAPH.topological_nodes()[0].kernel.execute(
-        PanelView(panel, ColumnStore(panel))
-    ).columns
+    native = module.FEATURE_GRAPH.topological_nodes()[0].kernel.execute(PanelView(panel, ColumnStore(panel))).columns
 
     assert tuple(native) == module.FEATURE_GRAPH.topological_nodes()[0].output_names
     for name, values in native.items():
@@ -268,21 +262,14 @@ def test_native_kernel_contracts_and_graph_factory() -> None:
         return {"date_feature": np.asarray(date_ids, dtype=float)}
 
     date_kernel = runtime.make_native_date_feature_node(
-        kernel_id="contract_date",
-        input_names=("close",),
-        output_names=("date_feature",),
-        builder=build_date,
-        halo=3,
+        kernel_id="contract_date", input_names=("close",), output_names=("date_feature",), builder=build_date, halo=3
     )
     date_batch = date_kernel.execute(PanelView(panel, store))
     assert date_kernel.halo == 3
     assert len(date_batch.columns["date_feature"]) == panel.row_count
 
     bad_mapping = runtime.NativeStockFeatureKernel(
-        kernel_id="bad_mapping",
-        input_names=("close",),
-        output_names=("feature",),
-        builder=lambda values, stock_ids: [],
+        kernel_id="bad_mapping", input_names=("close",), output_names=("feature",), builder=lambda values, stock_ids: []
     )
     with pytest.raises(DataValidationError, match="must return a mapping"):
         bad_mapping.execute(view)
@@ -346,10 +333,7 @@ def test_standard_native_profiles_materialize_all_declared_outputs(
     frame = _long_panel_frame()
     _, view, _ = _panel_view(frame)
     graph = profiles.make_standard_ohlcv_feature_graph(
-        kernel_id=f"standard_{source_profile}",
-        output_names=output_names,
-        source_profile=source_profile,
-        lookback=20,
+        kernel_id=f"standard_{source_profile}", output_names=output_names, source_profile=source_profile, lookback=20
     )
     node = graph.topological_nodes()[0]
     batch = node.kernel.execute(view)
@@ -392,13 +376,7 @@ def test_bulk_rsi_signal_stage_validates_and_finalizes_signals() -> None:
             "score": [0.0] * 8,
         }
     )
-    buy, sell, result = build_bulk_rsi_signals(
-        frame,
-        fast_span=3,
-        rsi_entry=50.0,
-        rsi_exit=70.0,
-        holding_period=2,
-    )
+    buy, sell, result = build_bulk_rsi_signals(frame, fast_span=3, rsi_entry=50.0, rsi_exit=70.0, holding_period=2)
     assert buy.dtype == bool
     assert sell.dtype == bool
     assert buy.tolist() == [False, True, False, False, False, True, False, False]
@@ -410,11 +388,36 @@ def test_bulk_rsi_signal_stage_validates_and_finalizes_signals() -> None:
 @pytest.mark.parametrize(
     ("family", "factory", "stock_outputs", "date_outputs"),
     (
-        ("breadth_rotation", cross_profiles.make_breadth_rotation_feature_graph, cross_profiles.BREADTH_ROTATION_STOCK_OUTPUTS, cross_profiles.BREADTH_ROTATION_DATE_OUTPUTS),
-        ("acceleration", cross_profiles.make_acceleration_feature_graph, cross_profiles.ACCELERATION_STOCK_OUTPUTS, cross_profiles.ACCELERATION_DATE_OUTPUTS),
-        ("intraday", cross_profiles.make_intraday_feature_graph, cross_profiles.INTRADAY_STOCK_OUTPUTS, cross_profiles.INTRADAY_DATE_OUTPUTS),
-        ("trend_repair", cross_profiles.make_trend_repair_feature_graph, cross_profiles.TREND_REPAIR_STOCK_OUTPUTS, cross_profiles.TREND_REPAIR_DATE_OUTPUTS),
-        ("compression", cross_profiles.make_compression_feature_graph, cross_profiles.COMPRESSION_STOCK_OUTPUTS, cross_profiles.COMPRESSION_OUTPUTS),
+        (
+            "breadth_rotation",
+            cross_profiles.make_breadth_rotation_feature_graph,
+            cross_profiles.BREADTH_ROTATION_STOCK_OUTPUTS,
+            cross_profiles.BREADTH_ROTATION_DATE_OUTPUTS,
+        ),
+        (
+            "acceleration",
+            cross_profiles.make_acceleration_feature_graph,
+            cross_profiles.ACCELERATION_STOCK_OUTPUTS,
+            cross_profiles.ACCELERATION_DATE_OUTPUTS,
+        ),
+        (
+            "intraday",
+            cross_profiles.make_intraday_feature_graph,
+            cross_profiles.INTRADAY_STOCK_OUTPUTS,
+            cross_profiles.INTRADAY_DATE_OUTPUTS,
+        ),
+        (
+            "trend_repair",
+            cross_profiles.make_trend_repair_feature_graph,
+            cross_profiles.TREND_REPAIR_STOCK_OUTPUTS,
+            cross_profiles.TREND_REPAIR_DATE_OUTPUTS,
+        ),
+        (
+            "compression",
+            cross_profiles.make_compression_feature_graph,
+            cross_profiles.COMPRESSION_STOCK_OUTPUTS,
+            cross_profiles.COMPRESSION_OUTPUTS,
+        ),
     ),
 )
 def test_cross_section_profiles_execute_stock_and_date_waves(
@@ -434,13 +437,13 @@ def test_cross_section_profiles_execute_stock_and_date_waves(
     assert all(np.asarray(values).shape == (len(frame),) for values in date_batch.columns.values())
 
 
-def test_cross_section_helpers_cover_statistics_ranking_and_errors(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_cross_section_helpers_cover_statistics_ranking_and_errors(monkeypatch: pytest.MonkeyPatch) -> None:
     values = np.asarray([np.nan, 1.0, 1.0, -1.0, 0.5], dtype=float)
     date_ids = np.asarray([0, 0, 0, 1, 1], dtype=np.int64)
     assert cross_profiles._date_stat(values, date_ids, operation="positive_ratio")[0] == pytest.approx(2.0 / 3.0)  # noqa: SLF001
-    assert cross_profiles._date_stat(values, date_ids, operation="threshold_ratio", threshold=0.25)[1] == pytest.approx(0.5)  # noqa: SLF001
+    assert cross_profiles._date_stat(values, date_ids, operation="threshold_ratio", threshold=0.25)[1] == pytest.approx(
+        0.5
+    )  # noqa: SLF001
     assert cross_profiles._date_stat(values, date_ids, operation="below_ratio", threshold=0.0)[1] == pytest.approx(0.5)  # noqa: SLF001
     assert cross_profiles._date_stat(values, date_ids, operation="median")[0] == pytest.approx(1.0)  # noqa: SLF001
     assert np.isnan(cross_profiles._date_stat(np.asarray([np.nan]), np.asarray([0]), operation="std")[0])  # noqa: SLF001

@@ -1,4 +1,5 @@
 """Compose neutral strategy scaffolds from profile and capability contracts."""
+
 from __future__ import annotations
 
 import ast
@@ -17,7 +18,6 @@ from .capabilities import (
     unavailable_runtime_capabilities,
 )
 from .requirements import STANDARD_RUNTIME_ID, standard_runtime_payload
-
 
 SCAFFOLD_SCHEMA_VERSION = "2.0"
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -78,23 +78,13 @@ def _strategy_meta(name: str, profile: str, selected: set[str]) -> dict[str, Any
         "required_fields": required_fields,
     }
     if not dynamic:
-        meta.update(
-            {
-                "sort_spec": [f"-{sort_column}"],
-                "portfolio_num_j": 1,
-                "portfolio_num_i": 1,
-            }
-        )
+        meta.update({"sort_spec": [f"-{sort_column}"], "portfolio_num_j": 1, "portfolio_num_i": 1})
 
     if "research_contract" in selected:
         meta.update(
             {
                 "hypothesis": "__REQUIRED__",
-                "universe_assumption": {
-                    "source": "__REQUIRED__",
-                    "locked": "__REQUIRED__",
-                    "notes": "__REQUIRED__",
-                },
+                "universe_assumption": {"source": "__REQUIRED__", "locked": "__REQUIRED__", "notes": "__REQUIRED__"},
                 "validation": {
                     "train_period": ["__REQUIRED__", "__REQUIRED__"],
                     "test_period": ["__REQUIRED__", "__REQUIRED__"],
@@ -123,50 +113,25 @@ def _strategy_meta(name: str, profile: str, selected: set[str]) -> dict[str, Any
         else []
     )
     meta["market_aggregate_specs"] = (
-        [
-            {
-                "source_col": "__REQUIRED__",
-                "output_col": "__REQUIRED__",
-                "agg": "__REQUIRED__",
-            }
-        ]
+        [{"source_col": "__REQUIRED__", "output_col": "__REQUIRED__", "agg": "__REQUIRED__"}]
         if "market_breadth" in selected
         else []
     )
-    meta["market_feature_passthrough_cols"] = (
-        ["__REQUIRED__"] if "market_passthrough" in selected else []
-    )
+    meta["market_feature_passthrough_cols"] = ["__REQUIRED__"] if "market_passthrough" in selected else []
 
     meta["use_index_timing"] = "index_timing" in selected
     if "index_timing" in selected:
         meta["index_code"] = "__REQUIRED__"
-        meta["index_timing_columns"] = [
-            "trade_date",
-            "close",
-            "volume",
-            "high",
-            "low",
-            "open",
-        ]
+        meta["index_timing_columns"] = ["trade_date", "close", "volume", "high", "low", "open"]
 
     board_enabled = bool(selected.intersection({"board_membership", "board_timing"}))
     meta["use_board_timing"] = "board_timing" in selected
     meta["require_board_member"] = "board_membership" in selected
     meta["board_index_codes"] = ["__REQUIRED__"] if board_enabled else []
     if "board_timing" in selected:
-        meta["board_timing_columns"] = [
-            "trade_date",
-            "close",
-            "volume",
-            "open",
-            "high",
-            "low",
-        ]
+        meta["board_timing_columns"] = ["trade_date", "close", "volume", "open", "high", "low"]
 
-    risk: dict[str, Any] = {
-        "enable_nv": "nav_risk" in selected,
-        "enable_dd": "drawdown_risk" in selected,
-    }
+    risk: dict[str, Any] = {"enable_nv": "nav_risk" in selected, "enable_dd": "drawdown_risk" in selected}
     if "nav_risk" in selected:
         risk.update(
             {
@@ -211,12 +176,7 @@ def _strategy_meta(name: str, profile: str, selected: set[str]) -> dict[str, Any
         ]
     if "cross_section_transforms" in selected:
         meta["cross_section_transform_specs"] = [
-            {
-                "source_col": "__REQUIRED__",
-                "output_col": "__REQUIRED__",
-                "method": "pct_rank",
-                "ascending": False,
-            }
+            {"source_col": "__REQUIRED__", "output_col": "__REQUIRED__", "method": "pct_rank", "ascending": False}
         ]
     if "position_policy" in selected:
         meta["position_policy"] = {
@@ -250,31 +210,17 @@ def _strategy_meta(name: str, profile: str, selected: set[str]) -> dict[str, Any
         meta["portfolio_construction"] = construction
     if "typed_parameters" in selected:
         meta["strategy_parameter_specs"] = {
-            "lookback": {
-                "type": "int",
-                "default": 20,
-                "min": 2,
-                "max": 500,
-                "description": "__REQUIRED__",
-            }
+            "lookback": {"type": "int", "default": 20, "min": 2, "max": 500, "description": "__REQUIRED__"}
         }
         meta["runtime_parameters"] = {}
     return meta
 
 
 def _strategy_semantics(profile: str, selected: set[str]) -> dict[str, Any]:
-    semantics: dict[str, Any] = {
-        "strategy_type": profile,
-        "market": "A_share",
-        "timeframe": "daily",
-    }
+    semantics: dict[str, Any] = {"strategy_type": profile, "market": "A_share", "timeframe": "daily"}
     if "research_contract" in selected:
         semantics.update(
-            {
-                "holding_period": "__REQUIRED__",
-                "primary_signals": ["__REQUIRED__"],
-                "risk_profile": "__REQUIRED__",
-            }
+            {"holding_period": "__REQUIRED__", "primary_signals": ["__REQUIRED__"], "risk_profile": "__REQUIRED__"}
         )
     if "target_weight_decision" in selected:
         semantics["portfolio_semantics"] = "absolute_target_weight"
@@ -304,14 +250,11 @@ def _market_hooks(selected: set[str], profile: str) -> str:
         return ""
     market_enabled = bool(selected.intersection({"market_rank", "market_breadth"}))
     if not market_enabled:
-        return '''def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
-    return df.loc[:, ["trade_date", "stock_code"]].copy()'''
+        return """def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
+    return df.loc[:, ["trade_date", "stock_code"]].copy()"""
 
-    profile_enricher = {
-        "rule": "feature_engine",
-        "factor": "factor_engine",
-    }[profile]
-    return f'''def _declared_market_source_columns() -> list[str]:
+    profile_enricher = {"rule": "feature_engine", "factor": "factor_engine"}[profile]
+    return f"""def _declared_market_source_columns() -> list[str]:
     columns: list[str] = []
     for item in STRATEGY_META.get("market_rank_specs", []) or []:
         column = str(item.get("feature_col", "")).strip()
@@ -340,27 +283,27 @@ def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
     missing = sorted(set(columns) - set(out.columns), key=str.casefold)
     if missing:
         raise ValueError(f"market_feature_sources() missing declared columns: {{missing}}")
-    return out.loc[:, columns].copy()'''
+    return out.loc[:, columns].copy()"""
 
 
 def _timing_hooks(selected: set[str]) -> str:
     if "index_timing" in selected:
-        index_hook = '''def build_index_timing_signal(index_df: pd.DataFrame) -> pd.Series:
+        index_hook = """def build_index_timing_signal(index_df: pd.DataFrame) -> pd.Series:
     # <editable id="index_timing">
     raise NotImplementedError("__REQUIRED__: implement a causal aligned index timing signal")
-    # </editable>'''
+    # </editable>"""
     else:
-        index_hook = '''def build_index_timing_signal(index_df: pd.DataFrame) -> pd.Series:
-    return pd.Series(True, index=index_df.index, dtype=bool)'''
+        index_hook = """def build_index_timing_signal(index_df: pd.DataFrame) -> pd.Series:
+    return pd.Series(True, index=index_df.index, dtype=bool)"""
 
     if "board_timing" in selected:
-        board_hook = '''def build_board_timing_signal(board_df: pd.DataFrame) -> pd.Series:
+        board_hook = """def build_board_timing_signal(board_df: pd.DataFrame) -> pd.Series:
     # <editable id="board_timing">
     raise NotImplementedError("__REQUIRED__: implement a causal aligned board timing signal")
-    # </editable>'''
+    # </editable>"""
     else:
-        board_hook = '''def build_board_timing_signal(board_df: pd.DataFrame) -> pd.Series:
-    return pd.Series(True, index=board_df.index, dtype=bool)'''
+        board_hook = """def build_board_timing_signal(board_df: pd.DataFrame) -> pd.Series:
+    return pd.Series(True, index=board_df.index, dtype=bool)"""
     return f"{index_hook}\n\n\n{board_hook}"
 
 
@@ -371,23 +314,23 @@ def _literal(value: Any) -> str:
 def _advanced_hooks(selected: set[str]) -> str:
     if "target_weight_decision" not in selected:
         return ""
-    return '''def build_target_weights(context):
+    return """def build_target_weights(context):
     # <editable id="target_weight_decision">
     raise NotImplementedError("__REQUIRED__: return symbol-to-target-weight mapping")
-    # </editable>'''
+    # </editable>"""
 
 
 def _dynamic_feature_hooks(profile: str) -> str:
     if profile == "panel":
-        return '''def _compute_features(panel: PanelView) -> FeatureBatch:
+        return """def _compute_features(panel: PanelView) -> FeatureBatch:
     # <editable id="panel_features">
     raise NotImplementedError(
         "__REQUIRED__: return a causal bool eligible array aligned to the full panel"
     )
-    # </editable>'''
+    # </editable>"""
     function_name = "factor_engine" if profile == "factor" else "feature_engine"
     output_hint = "factor/eligibility" if profile == "factor" else "eligibility/score"
-    return f'''def {function_name}(df: pd.DataFrame) -> pd.DataFrame:
+    return f"""def {function_name}(df: pd.DataFrame) -> pd.DataFrame:
     # <editable id="target_weight_features">
     df = df.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
     grouped = df.groupby("stock_code", sort=False)
@@ -399,7 +342,7 @@ def _dynamic_feature_hooks(profile: str) -> str:
 
 
 def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
-    return {function_name}(df)'''
+    return {function_name}(df)"""
 
 
 def _extra_imports(selected: set[str]) -> str:
@@ -415,12 +358,7 @@ def _extra_imports(selected: set[str]) -> str:
 
 def _panel_hooks(profile: str) -> str:
     if profile == "panel":
-        return "\n\n\n".join(
-            (
-                _read_skeleton("panel_features.py.tmpl"),
-                _read_skeleton("panel_signals.py.tmpl"),
-            )
-        )
+        return "\n\n\n".join((_read_skeleton("panel_features.py.tmpl"), _read_skeleton("panel_signals.py.tmpl")))
     return ""
 
 
@@ -428,13 +366,13 @@ def _dynamic_runtime_wiring(name: str, profile: str, *, advanced_wiring: str) ->
     feature_body = (
         "        return _compute_features(panel)"
         if profile == "panel"
-        else '''        return compute_feature_batch(
+        else """        return compute_feature_batch(
             panel,
             _compute_panel_features,
             strategy_meta=self.STRATEGY_META,
-        )'''
+        )"""
     )
-    return f'''class Strategy(BaseStrategy):
+    return f"""class Strategy(BaseStrategy):
     STRATEGY_META = STRATEGY_META
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
@@ -453,25 +391,25 @@ FEATURE_GRAPH = build_shared_panel_feature_graph(
     output_names=("eligible",),
     output_dtypes={{"eligible": "bool"}},
 )
-Strategy.FEATURE_GRAPH = FEATURE_GRAPH'''
+Strategy.FEATURE_GRAPH = FEATURE_GRAPH"""
 
 
 def _runtime_wiring(profile: str, *, advanced_wiring: str) -> str:
     feature_body = (
         "        return _compute_features(panel)"
         if profile == "panel"
-        else '''        return compute_feature_batch(
+        else """        return compute_feature_batch(
             panel,
             _compute_panel_features,
             strategy_meta=self.STRATEGY_META,
-        )'''
+        )"""
     )
     signal_body = (
         "        return _compute_signals(panel)"
         if profile == "panel"
         else "        return compute_signal_batch(panel, _compute_panel_signals)"
     )
-    return f'''def build_time_ok(stock_code: str) -> pd.DataFrame:
+    return f"""def build_time_ok(stock_code: str) -> pd.DataFrame:
     return build_index_time_ok(
         strategy_meta=STRATEGY_META,
         build_index_timing_signal=build_index_timing_signal,
@@ -501,7 +439,7 @@ class Strategy(BaseStrategy):
 
     build_time_ok = staticmethod(build_time_ok)
     build_board_time_ok = staticmethod(build_board_time_ok)
-{advanced_wiring}'''
+{advanced_wiring}"""
 
 
 def _parameter_binding(selected: set[str]) -> str:
@@ -522,12 +460,12 @@ def _render_strategy(name: str, profile: str, capabilities: tuple[str, ...]) -> 
     profile_hooks = (
         _dynamic_feature_hooks(profile)
         if dynamic
-        else "" if profile == "panel" else _read_skeleton(f"{profile}.py.tmpl")
+        else ""
+        if profile == "panel"
+        else _read_skeleton(f"{profile}.py.tmpl")
     )
     advanced_wiring = (
-        "    build_target_weights = staticmethod(build_target_weights)"
-        if "target_weight_decision" in selected
-        else ""
+        "    build_target_weights = staticmethod(build_target_weights)" if "target_weight_decision" in selected else ""
     )
     replacements = {
         "{{PROFILE}}": profile,
@@ -569,11 +507,7 @@ def _recipe_paths(capabilities: tuple[str, ...]) -> list[str]:
         if isinstance(raw_recipes, str):
             raw_recipes = [raw_recipes]
         if isinstance(raw_recipes, (list, tuple, set)):
-            recipes.update(
-                str(recipe).strip()
-                for recipe in raw_recipes
-                if str(recipe).strip()
-            )
+            recipes.update(str(recipe).strip() for recipe in raw_recipes if str(recipe).strip())
     return sorted(recipes, key=str.casefold)
 
 
@@ -592,22 +526,11 @@ def scaffold_strategy(
     """Generate one neutral strategy module and return its reproducible manifest."""
     strategy_name = _validate_strategy_name(name)
     normalized_profile = _profile_name(profile)
-    resolved_capabilities = resolve_capabilities(
-        normalized_profile,
-        capabilities,
-        excluded_capabilities,
-    )
-    runtime_payload = standard_runtime_payload(
-        runtime_id,
-        portfolio_engine=portfolio_engine,
-        run_mode=run_mode,
-    )
+    resolved_capabilities = resolve_capabilities(normalized_profile, capabilities, excluded_capabilities)
+    runtime_payload = standard_runtime_payload(runtime_id, portfolio_engine=portfolio_engine, run_mode=run_mode)
     normalized_runtime_id = str(runtime_payload["id"])
     unavailable = unavailable_runtime_capabilities(
-        resolved_capabilities,
-        runtime_id=normalized_runtime_id,
-        portfolio_engine=portfolio_engine,
-        run_mode=run_mode,
+        resolved_capabilities, runtime_id=normalized_runtime_id, portfolio_engine=portfolio_engine, run_mode=run_mode
     )
     if not isinstance(allow_unavailable_runtime, bool):
         raise TypeError("allow_unavailable_runtime must be a bool")
@@ -639,10 +562,7 @@ def scaffold_strategy(
         "runtime_id": normalized_runtime_id,
         "portfolio_engine": str(portfolio_engine or "").strip().casefold(),
         "run_mode": str(run_mode or "").strip().casefold(),
-        "runtime_unavailable_capabilities": {
-            key: list(value)
-            for key, value in unavailable.items()
-        },
+        "runtime_unavailable_capabilities": {key: list(value) for key, value in unavailable.items()},
         "module": module_name,
         "capabilities": list(resolved_capabilities),
         "excluded_capabilities": list(

@@ -115,7 +115,10 @@ describe('StrategyComparePage', () => {
     await choices[1].setValue(true)
     await wrapper.get('.repository-compare-picker .primary-btn').trigger('click')
     expect(new URLSearchParams(window.location.search).get('names')).toBe('alpha,beta')
-    expect(JSON.parse(window.sessionStorage.getItem('strategy-library:compare-selection') || '[]')).toEqual(['alpha', 'beta'])
+    expect(JSON.parse(window.sessionStorage.getItem('strategy-library:compare-selection') || '[]')).toEqual([
+      'alpha',
+      'beta',
+    ])
     expect(wrapper.find('.repository-compare-picker').exists()).toBe(false)
     wrapper.unmount()
   })
@@ -141,31 +144,25 @@ describe('StrategyComparePage', () => {
     expect(wrapper.text()).toContain('Alpha 动量')
     expect(wrapper.text()).toContain('20.00%')
     const curves = wrapper.findComponent(CompareChartsPanelStub).props('curves') as { dates: string[] }
-    expect(curves.dates).toEqual([
-      '2025-01-02',
-      '2025-01-03',
-      '2025-01-06',
-    ])
+    expect(curves.dates).toEqual(['2025-01-02', '2025-01-03', '2025-01-06'])
     expect(wrapper.findComponent(CompareReturnHeatmapPanelStub).props('strategies')).toHaveLength(2)
-    expect(wrapper.findComponent(CorrelationMatrixPanelStub).props('dates')).toEqual([
-      '2025-01-03',
-      '2025-01-06',
-    ])
+    expect(wrapper.findComponent(CorrelationMatrixPanelStub).props('dates')).toEqual(['2025-01-03', '2025-01-06'])
     expect(libraryApi.fetchEnhancedCompare.mock.calls[0][0]).toEqual(['alpha', 'beta'])
     wrapper.unmount()
   })
 
   it('keeps base comparison usable when enhanced scoring fails and retries narrowly', async () => {
-    libraryApi.fetchEnhancedCompare
-      .mockRejectedValueOnce(new Error('评分服务不可用'))
-      .mockResolvedValueOnce(enhanced)
+    libraryApi.fetchEnhancedCompare.mockRejectedValueOnce(new Error('评分服务不可用')).mockResolvedValueOnce(enhanced)
     const wrapper = mountPage()
     await flushPromises()
 
     expect(wrapper.findAll('.compare-summary-card')).toHaveLength(2)
     expect(wrapper.get('[role="alert"]').text()).toBe('评分服务不可用')
 
-    await wrapper.findAll('button').find(button => button.text().includes('重试评分'))!.trigger('click')
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text().includes('重试评分'))!
+      .trigger('click')
     await flushPromises()
 
     expect(libraryApi.fetchEnhancedCompare).toHaveBeenCalledTimes(2)
@@ -174,9 +171,9 @@ describe('StrategyComparePage', () => {
   })
 
   it('reports unusable net-value responses without mounting chart panels', async () => {
-    libraryApi.fetchLibraryNetValue.mockImplementation((name: string) => Promise.resolve(
-      name === 'alpha' ? netValues.alpha : { dates: ['2025-01-02'], net_value: [1] },
-    ))
+    libraryApi.fetchLibraryNetValue.mockImplementation((name: string) =>
+      Promise.resolve(name === 'alpha' ? netValues.alpha : { dates: ['2025-01-02'], net_value: [1] }),
+    )
     const wrapper = mountPage()
     await flushPromises()
 
@@ -187,10 +184,12 @@ describe('StrategyComparePage', () => {
   })
 
   it('rejects non-positive net values before building comparison charts', async () => {
-    libraryApi.fetchLibraryNetValue.mockImplementation((name: string) => Promise.resolve({
-      dates: ['2025-01-02', '2025-01-03'],
-      net_value: name === 'alpha' ? [1, 0] : [1, -0.2],
-    }))
+    libraryApi.fetchLibraryNetValue.mockImplementation((name: string) =>
+      Promise.resolve({
+        dates: ['2025-01-02', '2025-01-03'],
+        net_value: name === 'alpha' ? [1, 0] : [1, -0.2],
+      }),
+    )
     const wrapper = mountPage()
     await flushPromises()
 

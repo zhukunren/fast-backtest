@@ -8,13 +8,10 @@ import pytest
 from backtest.signal import inputs
 from core.exceptions import DataValidationError
 
-
 pytestmark = pytest.mark.unit
 
 
-def test_get_trade_days_requires_cfg_uses_exchange_and_rejects_empty(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_get_trade_days_requires_cfg_uses_exchange_and_rejects_empty(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(DataValidationError, match="显式传入 cfg"):
         inputs.get_trade_days("20240101", "20240102")
     cfg = SimpleNamespace(tushare=SimpleNamespace(exchange="SSE"))
@@ -26,9 +23,7 @@ def test_get_trade_days_requires_cfg_uses_exchange_and_rejects_empty(
 
     monkeypatch.setattr(inputs, "get_trade_days_cached", _days)
     marker = object()
-    assert inputs.get_trade_days(
-        "20240101", "20240102", cfg=cfg, calendar_cache=marker
-    ) == [pd.Timestamp("2024-01-02")]
+    assert inputs.get_trade_days("20240101", "20240102", cfg=cfg, calendar_cache=marker) == [pd.Timestamp("2024-01-02")]
     assert captured == [("SSE", marker)]
     assert inputs.get_trade_days("20240101", "20240102", exchange="SZSE", cfg=cfg)
     assert captured[-1][0] == "SZSE"

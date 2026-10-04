@@ -18,16 +18,10 @@ from backtest.static_allocation import (
 from core.exceptions import DataValidationError
 from tests_support.panel_native_fixtures import make_quote_store
 
-
 pytestmark = pytest.mark.unit
 
 
-def _price_frame(
-    stock_code: str,
-    dates: list[str],
-    opens: list[float],
-    closes: list[float],
-) -> pd.DataFrame:
+def _price_frame(stock_code: str, dates: list[str], opens: list[float], closes: list[float]) -> pd.DataFrame:
     return pd.DataFrame(
         {
             "trade_date": pd.to_datetime(dates),
@@ -65,9 +59,7 @@ def test_static_allocation_reallocates_open_sale_proceeds_to_close_buy() -> None
         ),
     )
 
-    switch_fills = result.fills_df.loc[
-        result.fills_df["trade_date"].eq("2024-01-03")
-    ].reset_index(drop=True)
+    switch_fills = result.fills_df.loc[result.fills_df["trade_date"].eq("2024-01-03")].reset_index(drop=True)
     switch_row = result.merged_df.iloc[-1]
 
     assert switch_fills[["side", "stock_code", "qty"]].to_dict("records") == [
@@ -165,13 +157,11 @@ def test_static_allocation_does_not_use_close_sale_cash_for_open_buy() -> None:
         ),
     )
 
-    switch_fills = result.fills_df.loc[
-        result.fills_df["trade_date"].eq("2024-01-03")
-    ]
+    switch_fills = result.fills_df.loc[result.fills_df["trade_date"].eq("2024-01-03")]
     switch_row = result.merged_df.iloc[-1]
 
     assert switch_fills[["side", "stock_code", "qty"]].to_dict("records") == [
-        {"side": "sell", "stock_code": "AAA.SH", "qty": 1_000},
+        {"side": "sell", "stock_code": "AAA.SH", "qty": 1_000}
     ]
     assert int(switch_row["qty_AAA.SH"]) == 0
     assert int(switch_row["qty_BBB.SH"]) == 0

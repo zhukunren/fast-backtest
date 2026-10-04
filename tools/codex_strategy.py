@@ -14,7 +14,6 @@ if str(ROOT) not in sys.path:
 
 from core.local_artifact_paths import codex_worker_cache_dirs
 
-
 _GIT_IDENTITY_ENV = "CODEX_GIT_IDENTITY_JSON"
 _VALIDATION_MODULE_PREFIXES = (
     "strategies.",
@@ -67,19 +66,11 @@ def _trusted_git_identity() -> dict[str, object]:
     if status is None:
         return {}
     branch = _git_output("rev-parse", "--abbrev-ref", "HEAD")
-    return {
-        "commit": commit,
-        "branch": branch or "",
-        "dirty": bool(status),
-    }
+    return {"commit": commit, "branch": branch or "", "dirty": bool(status)}
 
 
 def _trusted_local_env(output_root: Path) -> dict[str, str]:
-    env = {
-        key: value
-        for key, value in os.environ.items()
-        if key.casefold() not in {"pythonhome", "pythonpath"}
-    }
+    env = {key: value for key, value in os.environ.items() if key.casefold() not in {"pythonhome", "pythonpath"}}
     pycache_root, numba_root = codex_worker_cache_dirs()
     env.update(
         {
@@ -134,8 +125,7 @@ def _reject_ambiguous_options(items: list[str]) -> None:
         name = item.split("=", 1)[0]
         counts[name] = counts.get(name, 0) + 1
     duplicates = sorted(
-        (name for name, count in counts.items() if count > 1 and name != "--override"),
-        key=str.casefold,
+        (name for name, count in counts.items() if count > 1 and name != "--override"), key=str.casefold
     )
     if duplicates:
         raise ValueError(f"Codex worker rejects duplicate options: {duplicates}")
@@ -173,11 +163,7 @@ def _require_backtest_json_output(path: Path, output_root: Path) -> Path:
     return resolved
 
 
-def _require_module_reference(
-    args: list[str],
-    *,
-    prefixes: tuple[str, ...] | None,
-) -> str:
+def _require_module_reference(args: list[str], *, prefixes: tuple[str, ...] | None) -> str:
     module = _option_value(args, "--module").strip()
     if not module:
         raise ValueError("Codex worker requires an explicit --module import path")
@@ -194,12 +180,7 @@ def _campaign_db_write_paths(args: list[str]) -> list[Path]:
     from core.research_campaign import resolve_campaign_db_path
 
     db_path = resolve_campaign_db_path(raw or None, repo_root=ROOT)
-    return [
-        db_path,
-        Path(f"{db_path}-journal"),
-        Path(f"{db_path}-shm"),
-        Path(f"{db_path}-wal"),
-    ]
+    return [db_path, Path(f"{db_path}-journal"), Path(f"{db_path}-shm"), Path(f"{db_path}-wal")]
 
 
 def _write_json_artifact(path: Path, payload: dict[str, object]) -> None:
@@ -229,11 +210,7 @@ def _snapshot_backtest_artifacts(output_root: Path) -> dict[str, _ArtifactState]
     return {name: _artifact_state(output_root / name) for name in _BACKTEST_ARTIFACT_NAMES}
 
 
-def _artifact_updated(
-    output_root: Path,
-    name: str,
-    before: dict[str, _ArtifactState],
-) -> bool:
+def _artifact_updated(output_root: Path, name: str, before: dict[str, _ArtifactState]) -> bool:
     return _artifact_state(output_root / name) != before[name]
 
 
@@ -255,13 +232,7 @@ def _ensure_backtest_worker_failure_artifacts(
     if not static_updated:
         _write_json_artifact(
             static_path,
-            {
-                "ok": False,
-                "status": "not_completed",
-                "profile": "unknown",
-                "reports": [],
-                "promotion_ready": False,
-            },
+            {"ok": False, "status": "not_completed", "profile": "unknown", "reports": [], "promotion_ready": False},
         )
     stages: dict[str, object] = {
         "worker_process": {
@@ -303,12 +274,7 @@ def _run_worker(*, entrypoint: str, args: list[str], output_root: Path, timeout_
     }.get(entrypoint)
     if entrypoint_path is None:
         raise ValueError(f"Unsupported Codex strategy entrypoint: {entrypoint}")
-    command = [
-        sys.executable,
-        "-I",
-        str(entrypoint_path),
-        *args,
-    ]
+    command = [sys.executable, "-I", str(entrypoint_path), *args]
     creationflags = int(getattr(subprocess, "CREATE_NO_WINDOW", 0))
     try:
         completed = subprocess.run(
@@ -397,24 +363,14 @@ def _build_capabilities_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--id", default="", help="Show one capability by id.")
     parser.add_argument(
-        "--runtime",
-        default="",
-        help="Runtime used to report availability (default: the standard repository runtime).",
+        "--runtime", default="", help="Runtime used to report availability (default: the standard repository runtime)."
     )
     parser.add_argument(
-        "--portfolio-engine",
-        default="",
-        help="Optional portfolio engine used to resolve execution capabilities.",
+        "--portfolio-engine", default="", help="Optional portfolio engine used to resolve execution capabilities."
     )
+    parser.add_argument("--run-mode", default="", help="Optional run mode used with --portfolio-engine.")
     parser.add_argument(
-        "--run-mode",
-        default="",
-        help="Optional run mode used with --portfolio-engine.",
-    )
-    parser.add_argument(
-        "--available-only",
-        action="store_true",
-        help="Show only capabilities executable by the selected runtime.",
+        "--available-only", action="store_true", help="Show only capabilities executable by the selected runtime."
     )
     parser.add_argument("--json", action="store_true", help="Print the complete machine-readable payload.")
     return parser
@@ -462,21 +418,17 @@ def _build_scaffold_parser() -> argparse.ArgumentParser:
         help="Target runtime used to reject unavailable capabilities (default: standard runtime).",
     )
     parser.add_argument(
-        "--portfolio-engine",
-        default="",
-        help="Optional portfolio engine used to resolve execution capabilities.",
+        "--portfolio-engine", default="", help="Optional portfolio engine used to resolve execution capabilities."
     )
-    parser.add_argument(
-        "--run-mode",
-        default="",
-        help="Optional run mode used with --portfolio-engine.",
-    )
+    parser.add_argument("--run-mode", default="", help="Optional run mode used with --portfolio-engine.")
     parser.add_argument(
         "--allow-unavailable-runtime",
         action="store_true",
         help="Generate schema/programmatic-runtime scaffolds even when the selected runtime cannot execute them.",
     )
-    parser.add_argument("--output", default="", help="Optional explicit output path inside strategy_library/generated/.")
+    parser.add_argument(
+        "--output", default="", help="Optional explicit output path inside strategy_library/generated/."
+    )
     parser.add_argument("--json", action="store_true", help="Print the scaffold result as JSON.")
     return parser
 
@@ -555,14 +507,8 @@ def _print_capability_summary(record: dict[str, object], *, prefix: str = "") ->
     runtime = record.get("runtime")
     runtime_text = ""
     if isinstance(runtime, dict):
-        runtime_text = (
-            f" runtime={runtime.get('id', '<unknown>')}:"
-            f"{runtime.get('status', '<unknown>')}"
-        )
-    print(
-        f"{prefix}id={capability_id} profiles={profiles} "
-        f"defaults={defaults}{runtime_text} summary={summary}"
-    )
+        runtime_text = f" runtime={runtime.get('id', '<unknown>')}:{runtime.get('status', '<unknown>')}"
+    print(f"{prefix}id={capability_id} profiles={profiles} defaults={defaults}{runtime_text} summary={summary}")
 
 
 def _capabilities_command(args: list[str]) -> int:
@@ -582,23 +528,14 @@ def _capabilities_command(args: list[str]) -> int:
     if run_mode:
         payload_kwargs["run_mode"] = run_mode
     try:
-        payload = api.capability_payload(
-            capability_id or None,
-            **payload_kwargs,
-        )
+        payload = api.capability_payload(capability_id or None, **payload_kwargs)
     except (KeyError, TypeError, ValueError) as exc:
         parser.error(str(exc))
 
     if capability_id:
         runtime = payload.get("runtime") if isinstance(payload, dict) else None
-        if (
-            parsed.available_only
-            and isinstance(runtime, dict)
-            and runtime.get("status") != "available"
-        ):
-            parser.error(
-                f"capability {capability_id!r} is unavailable on runtime {runtime_id!r}"
-            )
+        if parsed.available_only and isinstance(runtime, dict) and runtime.get("status") != "available":
+            parser.error(f"capability {capability_id!r} is unavailable on runtime {runtime_id!r}")
     else:
         records = payload.get("capabilities", []) if isinstance(payload, dict) else []
         if parsed.available_only:
@@ -615,8 +552,7 @@ def _capabilities_command(args: list[str]) -> int:
         capability_ids = tuple(
             str(record.get("id") or record.get("capability_id") or "")
             for record in records
-            if isinstance(record, dict)
-            and str(record.get("id") or record.get("capability_id") or "")
+            if isinstance(record, dict) and str(record.get("id") or record.get("capability_id") or "")
         )
 
     if parsed.json:
@@ -758,9 +694,7 @@ def _scaffold_command(args: list[str]) -> int:
     excluded = manifest.get("excluded_capabilities", ())
     if parsed.json:
         output = dict(result)
-        output["resolved_capabilities"] = (
-            list(resolved) if isinstance(resolved, (list, tuple, set)) else resolved
-        )
+        output["resolved_capabilities"] = list(resolved) if isinstance(resolved, (list, tuple, set)) else resolved
         print(_json_text(output))
         return 0
     print(f"status={_human_value(result.get('status'))}")
@@ -768,10 +702,7 @@ def _scaffold_command(args: list[str]) -> int:
     print(f"module={_human_value(result.get('module'))}")
     print(f"profile={_human_value(manifest.get('profile', parsed.profile))}")
     print(f"runtime={_human_value(manifest.get('runtime_id', runtime_id))}")
-    print(
-        "runtime_unavailable_capabilities="
-        f"{_human_value(manifest.get('runtime_unavailable_capabilities', {}))}"
-    )
+    print(f"runtime_unavailable_capabilities={_human_value(manifest.get('runtime_unavailable_capabilities', {}))}")
     print(f"resolved_capabilities={_human_value(resolved)}")
     print(f"excluded_capabilities={_human_value(excluded)}")
     return 0
@@ -836,10 +767,7 @@ def _check_command(args: list[str]) -> int:
             for issue in report.get("issues", []):
                 if not isinstance(issue, dict):
                     continue
-                print(
-                    f"{issue.get('severity', 'unknown')} "
-                    f"{issue.get('code', 'unknown')}: {issue.get('message', '')}"
-                )
+                print(f"{issue.get('severity', 'unknown')} {issue.get('code', 'unknown')}: {issue.get('message', '')}")
     return 0 if bool(payload.get("ok")) else 1
 
 
@@ -853,10 +781,7 @@ def _compile_command(args: list[str]) -> int:
         target = str(parsed.module or "").strip()
         if target:
             if not target.startswith(_COMPILE_MODULE_PREFIXES):
-                raise ValueError(
-                    "Codex compile module is outside approved strategy namespaces: "
-                    f"{target}"
-                )
+                raise ValueError(f"Codex compile module is outside approved strategy namespaces: {target}")
         else:
             target = str(_resolve_repo_source(path=parsed.path))
         from strategies.strategy_loader import load_strategy_descriptor
@@ -898,11 +823,7 @@ def _run_entrypoint_help(entrypoint: str) -> int:
     }.get(entrypoint)
     if entrypoint_path is None:
         raise ValueError(f"Unsupported Codex strategy entrypoint: {entrypoint}")
-    env = {
-        key: value
-        for key, value in os.environ.items()
-        if key.casefold() not in {"pythonhome", "pythonpath"}
-    }
+    env = {key: value for key, value in os.environ.items() if key.casefold() not in {"pythonhome", "pythonpath"}}
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     creationflags = int(getattr(subprocess, "CREATE_NO_WINDOW", 0))
     try:
@@ -939,10 +860,7 @@ def _print_worker_wrapper_help(entrypoint: str) -> None:
         )
     elif entrypoint == "backtest":
         print("  --output-dir PATH        Must be a dedicated directory below output/.")
-    print(
-        "  --worker-timeout SECONDS  Maximum wall-clock time for the isolated worker "
-        "(default: 3600)."
-    )
+    print("  --worker-timeout SECONDS  Maximum wall-clock time for the isolated worker (default: 3600).")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -978,19 +896,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _without_options(args, {"--worker-timeout"})
     if command == "backtest":
         allow_outside_generated = any(
-            item == "--allow-outside-generated" or item.startswith("--allow-outside-generated=")
-            for item in args
+            item == "--allow-outside-generated" or item.startswith("--allow-outside-generated=") for item in args
         )
         module = _require_module_reference(
-            args,
-            prefixes=None if allow_outside_generated else ("strategy_library.generated.",),
+            args, prefixes=None if allow_outside_generated else ("strategy_library.generated.",)
         )
         from tools.agent_strategy_backtest import default_output_dir
 
         output_text = _option_value(args, "--output-dir")
-        output_root = _require_run_output_root(
-            Path(output_text) if output_text else default_output_dir(module),
-        )
+        output_root = _require_run_output_root(Path(output_text) if output_text else default_output_dir(module))
         json_output_text = _option_value(args, "--json-out")
         args = _without_options(args, {"--output-dir", "--json-out"})
         args.extend(["--output-dir", str(output_root)])
@@ -998,10 +912,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             json_output = _require_backtest_json_output(Path(json_output_text), output_root)
             args.extend(["--json-out", str(json_output)])
         return _run_worker(
-            entrypoint="backtest",
-            args=args,
-            output_root=output_root,
-            timeout_sec=_worker_timeout(timeout_text),
+            entrypoint="backtest", args=args, output_root=output_root, timeout_sec=_worker_timeout(timeout_text)
         )
 
     _require_module_reference(args, prefixes=_VALIDATION_MODULE_PREFIXES)
@@ -1016,10 +927,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         args.extend(["--output-root", str(output_root)])
     return _run_worker(
-        entrypoint="validate",
-        args=args,
-        output_root=output_root,
-        timeout_sec=_worker_timeout(timeout_text),
+        entrypoint="validate", args=args, output_root=output_root, timeout_sec=_worker_timeout(timeout_text)
     )
 
 

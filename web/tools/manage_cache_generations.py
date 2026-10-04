@@ -1,4 +1,5 @@
 """Inspect and activate Web strategy-cache generations."""
+
 from __future__ import annotations
 
 import argparse
@@ -19,7 +20,6 @@ from web.cache_generation import (
     resolve_web_cache_generation,
 )
 from web.cache_management import inspect_current_web_cache, prune_web_cache_generations
-
 
 DEFAULT_LIBRARY_ROOT = Path(__file__).resolve().parents[1] / "strategy_library"
 _SAFE_NAME = re.compile(r"[A-Za-z0-9_-]+\Z")
@@ -45,36 +45,23 @@ def _strategy_names(library_root: Path, selected: list[str] | None = None) -> li
     if not root.is_dir():
         return []
     return sorted(
-        [
-            path.name
-            for path in root.iterdir()
-            if path.is_dir() and not path.name.startswith((".", "_"))
-        ],
+        [path.name for path in root.iterdir() if path.is_dir() and not path.name.startswith((".", "_"))],
         key=str.casefold,
     )
 
 
-def list_cache_generations(
-    library_root: Path,
-    names: list[str] | None = None,
-) -> dict[str, Any]:
+def list_cache_generations(library_root: Path, names: list[str] | None = None) -> dict[str, Any]:
     items: list[dict[str, Any]] = []
     for name in _strategy_names(library_root, names):
         strategy_dir = _strategy_dir(library_root, name)
         inspection = inspect_current_web_cache(strategy_dir)
-        items.append({
-            "name": name,
-            **inspection,
-            "ready_generations": list(list_web_cache_generations(strategy_dir)),
-        })
+        items.append({"name": name, **inspection, "ready_generations": list(list_web_cache_generations(strategy_dir))})
     return {
         "library_root": str(Path(library_root).resolve()),
         "summary": {
             "strategy_count": len(items),
             "valid_current": sum(1 for item in items if item["ok"]),
-            "invalid_current": sum(
-                1 for item in items if item["has_pointer"] and not item["ok"]
-            ),
+            "invalid_current": sum(1 for item in items if item["has_pointer"] and not item["ok"]),
             "missing_current": sum(1 for item in items if not item["has_pointer"]),
             "size_bytes": sum(int(item["size_bytes"]) for item in items if item["ok"]),
         },
@@ -82,11 +69,7 @@ def list_cache_generations(
     }
 
 
-def inspect_cache_generation(
-    library_root: Path,
-    name: str,
-    generation_id: str | None = None,
-) -> dict[str, Any]:
+def inspect_cache_generation(library_root: Path, name: str, generation_id: str | None = None) -> dict[str, Any]:
     strategy_dir = _strategy_dir(library_root, name)
     snapshot = (
         resolve_web_cache_generation(strategy_dir, generation_id)
@@ -102,11 +85,7 @@ def inspect_cache_generation(
     }
 
 
-def activate_cache_generation(
-    library_root: Path,
-    name: str,
-    generation_id: str,
-) -> dict[str, Any]:
+def activate_cache_generation(library_root: Path, name: str, generation_id: str) -> dict[str, Any]:
     strategy_dir = _strategy_dir(library_root, name)
     snapshot = activate_web_cache_generation(strategy_dir, generation_id)
     verified = resolve_current_web_cache(strategy_dir)
@@ -145,15 +124,9 @@ def prune_cache_generations(
         "items": items,
         "summary": {
             "strategy_count": len(items),
-            "candidate_count": sum(
-                int(item["summary"].get("candidate_count") or 0) for item in items
-            ),
-            "removed_count": sum(
-                int(item["summary"].get("removed_count") or 0) for item in items
-            ),
-            "removed_size_bytes": sum(
-                int(item["summary"].get("removed_size_bytes") or 0) for item in items
-            ),
+            "candidate_count": sum(int(item["summary"].get("candidate_count") or 0) for item in items),
+            "removed_count": sum(int(item["summary"].get("removed_count") or 0) for item in items),
+            "removed_size_bytes": sum(int(item["summary"].get("removed_size_bytes") or 0) for item in items),
         },
     }
 
@@ -164,12 +137,7 @@ def _write_json(payload: Any) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="管理 Web 策略库 schema-v2 cache generations")
-    parser.add_argument(
-        "--library-root",
-        type=Path,
-        default=DEFAULT_LIBRARY_ROOT,
-        help="策略库根目录。",
-    )
+    parser.add_argument("--library-root", type=Path, default=DEFAULT_LIBRARY_ROOT, help="策略库根目录。")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     list_parser = subparsers.add_parser("list", help="列出 current 与 READY generations。")
@@ -184,8 +152,7 @@ def main(argv: list[str] | None = None) -> int:
     activate_parser.add_argument("generation_id")
 
     prune_parser = subparsers.add_parser(
-        "prune",
-        help="按 current/PIN/keep-last/staging 保护规则清理 generations；默认 dry-run。",
+        "prune", help="按 current/PIN/keep-last/staging 保护规则清理 generations；默认 dry-run。"
     )
     prune_parser.add_argument("--name", dest="names", action="append")
     prune_parser.add_argument("--keep-last", type=int, default=3)
@@ -200,13 +167,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "inspect":
             _write_json(inspect_cache_generation(args.library_root, args.name, args.generation))
         elif args.command == "activate":
-            _write_json(
-                activate_cache_generation(
-                    args.library_root,
-                    args.name,
-                    args.generation_id,
-                )
-            )
+            _write_json(activate_cache_generation(args.library_root, args.name, args.generation_id))
         elif args.command == "prune":
             _write_json(
                 prune_cache_generations(

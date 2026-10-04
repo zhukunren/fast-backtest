@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+
 import numpy as np
 import pytest
+
 from tests_support import temporary_env
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -12,7 +14,6 @@ if str(ROOT) not in sys.path:
 
 import backtest.trade_state_machine as trade_state_machine
 from backtest.trade_state_machine import apply_trade_state_machine
-
 
 pytestmark = pytest.mark.unit
 
@@ -54,23 +55,13 @@ def main() -> int:
         dates = _build_dates(n)
         with temporary_env({"STATE_MACHINE_JIT": "0"}):
             py_buy, py_sell = apply_trade_state_machine(
-                buy_raw,
-                sell_raw,
-                trade_dates=dates,
-                stock_code="TEST",
-                print_on_shift=False,
-                shift_t1_sell=True,
+                buy_raw, sell_raw, trade_dates=dates, stock_code="TEST", print_on_shift=False, shift_t1_sell=True
             )
 
         try:
             with temporary_env({"STATE_MACHINE_JIT": "1"}):
                 jit_buy, jit_sell = apply_trade_state_machine(
-                    buy_raw,
-                    sell_raw,
-                    trade_dates=dates,
-                    stock_code="TEST",
-                    print_on_shift=False,
-                    shift_t1_sell=True,
+                    buy_raw, sell_raw, trade_dates=dates, stock_code="TEST", print_on_shift=False, shift_t1_sell=True
                 )
         except Exception as exc:
             print(f"[SKIP] JIT not available: {exc}")

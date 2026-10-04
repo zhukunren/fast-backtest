@@ -1,4 +1,5 @@
 """Fixed qualification objective and Invalid/Unmet/Passed semantics."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -21,12 +22,7 @@ class QualificationObjective:
     def is_diagnostic(self) -> bool:
         return all(
             value is None
-            for value in (
-                self.min_mean_rank_ic,
-                self.min_rank_ic_ir,
-                self.min_coverage,
-                self.min_mean_long_short,
-            )
+            for value in (self.min_mean_rank_ic, self.min_rank_ic_ir, self.min_coverage, self.min_mean_long_short)
         )
 
     def to_dict(self) -> dict[str, Any]:

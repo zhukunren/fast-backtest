@@ -4,6 +4,7 @@ Research evidence under ``output/paper_archive``, ``output/paper_experiments`` a
 ``output/paper_release`` is outside this command's scope. Cleanup is dry-run by
 default and requires ``--apply`` for filesystem changes.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -11,7 +12,6 @@ import json
 import sys
 from pathlib import Path
 from typing import Any
-
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT_ROOT = ROOT / "output"
@@ -44,10 +44,7 @@ def paths_payload() -> dict[str, Any]:
         "cache_root": str(cache_root()),
         "temp_root": str(temp_root()),
         "log_root": str(log_root()),
-        "operational_logs": {
-            "web": str(operational_log_dir("web")),
-            "backtest": str(operational_log_dir("backtest")),
-        },
+        "operational_logs": {"web": str(operational_log_dir("web")), "backtest": str(operational_log_dir("backtest"))},
         "model_cache": str(model_cache_dir("Qwen2.5-Coder-1.5B-Instruct", model_revision)),
         "document_tools": {
             "libreoffice": str(document_tool_cache_dir("libreoffice", "26.2.5.2")),
@@ -84,10 +81,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     prune.add_argument("--older-than-hours", type=float, default=7 * 24.0)
     prune.add_argument("--apply", action="store_true")
     prune.add_argument("--json-out", type=Path)
-    logs = commands.add_parser(
-        "logs",
-        help="Consolidate scattered operational logs and prune expired files.",
-    )
+    logs = commands.add_parser("logs", help="Consolidate scattered operational logs and prune expired files.")
     logs.add_argument("--retention-days", type=float, default=30.0)
     logs.add_argument("--apply", action="store_true")
     logs.add_argument("--json-out", type=Path)
@@ -109,9 +103,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.json_out,
             )
         else:
-            report = plan_log_cleanup(
-                retention_seconds=max(0.0, float(args.retention_days) * 24 * 3600.0),
-            )
+            report = plan_log_cleanup(retention_seconds=max(0.0, float(args.retention_days) * 24 * 3600.0))
             if args.apply:
                 report = apply_log_cleanup(report)
             _emit(report, args.json_out)

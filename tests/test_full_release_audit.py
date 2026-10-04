@@ -4,7 +4,6 @@ import importlib.util
 import sys
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -40,12 +39,7 @@ def test_full_release_audit_text_detects_private_values() -> None:
 
 def test_full_release_audit_detects_unquoted_ini_credentials() -> None:
     text = "\n".join(
-        [
-            "[mysql]",
-            "password = correct-horse-battery-staple",
-            "[tushare]",
-            "token = 0123456789abcdef0123456789abcdef",
-        ]
+        ["[mysql]", "password = correct-horse-battery-staple", "[tushare]", "token = 0123456789abcdef0123456789abcdef"]
     )
 
     failures = audit_full_release.check_text(text, "config.ini")
@@ -97,10 +91,7 @@ def test_full_release_audit_rejects_tracked_generated_build_artifacts(monkeypatc
     ]
 
 
-def test_tracked_build_audit_does_not_stat_non_build_paths(
-    monkeypatch,
-    tmp_path: Path,
-) -> None:
+def test_tracked_build_audit_does_not_stat_non_build_paths(monkeypatch, tmp_path: Path) -> None:
     (tmp_path / ".git").mkdir()
     inaccessible = tmp_path / "web" / ".pytest_tmp" / "artifact.json"
 
@@ -114,11 +105,7 @@ def test_tracked_build_audit_does_not_stat_non_build_paths(
             raise PermissionError(path)
         return original_exists(path)
 
-    monkeypatch.setattr(
-        audit_full_release.subprocess,
-        "run",
-        lambda *args, **kwargs: _Completed(),
-    )
+    monkeypatch.setattr(audit_full_release.subprocess, "run", lambda *args, **kwargs: _Completed())
     monkeypatch.setattr(Path, "exists", _exists)
 
     assert audit_full_release.check_tracked_build_artifacts(tmp_path) == []
@@ -132,10 +119,7 @@ def test_full_release_audit_skips_candidate_removed_before_stat(tmp_path: Path) 
     assert audit_full_release.check_file(tmp_path, candidate) == []
 
 
-def test_full_release_audit_skips_candidate_removed_before_text_read(
-    monkeypatch,
-    tmp_path: Path,
-) -> None:
+def test_full_release_audit_skips_candidate_removed_before_text_read(monkeypatch, tmp_path: Path) -> None:
     candidate = tmp_path / "removed.py"
     candidate.write_text("token = 'not-a-real-secret'", encoding="utf-8")
     original_read_text = Path.read_text
@@ -150,10 +134,7 @@ def test_full_release_audit_skips_candidate_removed_before_text_read(
     assert audit_full_release.check_file(tmp_path, candidate) == []
 
 
-def test_full_release_audit_reports_other_candidate_os_errors(
-    monkeypatch,
-    tmp_path: Path,
-) -> None:
+def test_full_release_audit_reports_other_candidate_os_errors(monkeypatch, tmp_path: Path) -> None:
     candidate = tmp_path / "inaccessible.py"
     candidate.write_text("pass\n", encoding="utf-8")
     original_stat = Path.stat

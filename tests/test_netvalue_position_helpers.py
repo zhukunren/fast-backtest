@@ -9,7 +9,6 @@ import pytest
 from backtest.netvalue import positions
 from core.exceptions import ConfigurationError
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -49,9 +48,7 @@ def test_net_value_runtime_owns_jit_cache_and_warns_once(monkeypatch: pytest.Mon
 
 
 def test_stable_net_value_and_trade_frame_preparation_cover_sort_index_and_trailing_gaps() -> None:
-    assert positions._stable_net_value(pd.Series([0.1, -0.1])).tolist() == pytest.approx(
-        [1.1, 0.99]
-    )
+    assert positions._stable_net_value(pd.Series([0.1, -0.1])).tolist() == pytest.approx([1.1, 0.99])
     frame = pd.DataFrame(
         {
             "trade_date": ["20240103", "20240102", "20240104"],
@@ -82,44 +79,29 @@ def test_stable_net_value_and_trade_frame_preparation_cover_sort_index_and_trail
 def test_entry_exit_and_buy_price_helpers_respect_all_execution_modes() -> None:
     direction = pd.Series(["buy", "sell", "buy", ""])
     entry, exit_, allow = positions._build_entry_exit_from_direction(
-        direction,
-        buy_timing="signal_close",
-        sell_timing="next_open",
-        allow_intraday=True,
+        direction, buy_timing="signal_close", sell_timing="next_open", allow_intraday=True
     )
     assert entry.tolist() == [True, False, True, False]
     assert exit_.tolist() == [False, False, True, False]
     assert allow is False
 
     entry, exit_, allow = positions._build_entry_exit_from_direction(
-        direction,
-        buy_timing="next_open",
-        sell_timing="signal_close",
-        allow_intraday=False,
-        shift_t1_sell=True,
+        direction, buy_timing="next_open", sell_timing="signal_close", allow_intraday=False, shift_t1_sell=True
     )
     assert entry.tolist() == [False, True, False, True]
     assert exit_.dtype == bool
     assert allow is False
     assert positions._normalize_buy_timing(None) == "next_open"
-    assert positions._normalize_buy_timing(SimpleNamespace(buy_timing=" SIGNAL_CLOSE ")) == (
-        "signal_close"
-    )
+    assert positions._normalize_buy_timing(SimpleNamespace(buy_timing=" SIGNAL_CLOSE ")) == ("signal_close")
 
     frame = pd.DataFrame({"open": [10.0, 11.0], "close": [10.5, 11.5]})
-    assert positions._buy_exec_price_series(
-        frame, buy_exec=[True, False], buy_timing="signal_close"
-    ).tolist()[:1] == [10.5]
-    assert positions._buy_exec_price_series(
-        frame, buy_exec=[False, True], buy_timing="next_open"
-    ).iloc[1] == 11.0
+    assert positions._buy_exec_price_series(frame, buy_exec=[True, False], buy_timing="signal_close").tolist()[:1] == [
+        10.5
+    ]
+    assert positions._buy_exec_price_series(frame, buy_exec=[False, True], buy_timing="next_open").iloc[1] == 11.0
 
     object_quotes = pd.DataFrame({"open": ["10.0", "not-a-price"], "close": ["10.5", "11.5"]})
-    buy_prices = positions._buy_exec_price_series(
-        object_quotes,
-        buy_exec=[True, True],
-        buy_timing="next_open",
-    )
+    buy_prices = positions._buy_exec_price_series(object_quotes, buy_exec=[True, True], buy_timing="next_open")
     assert buy_prices.iloc[0] == pytest.approx(10.0)
     assert pd.isna(buy_prices.iloc[1])
 
@@ -129,37 +111,24 @@ def test_position_cost_helpers_cover_disabled_zero_and_enabled_rates() -> None:
     buy = pd.Series([True, False])
     sell = pd.Series([False, True])
     disabled = _cost_cfg(enabled=False)
-    assert positions._apply_trade_return_cost_approx(
-        trade_return, buy_exec=buy, sell_exec=sell, cfg=disabled
-    ) is trade_return
-    frame = pd.DataFrame(
-        {
-            "daily_return": [0.1, 0.0],
-            "net_value": [1.1, 1.1],
-            "trade_return": [np.nan, 0.1],
-        }
+    assert (
+        positions._apply_trade_return_cost_approx(trade_return, buy_exec=buy, sell_exec=sell, cfg=disabled)
+        is trade_return
     )
-    assert positions._apply_position_costs(
-        frame, buy_exec=buy, sell_exec=sell, cfg=disabled
-    ) is frame
+    frame = pd.DataFrame({"daily_return": [0.1, 0.0], "net_value": [1.1, 1.1], "trade_return": [np.nan, 0.1]})
+    assert positions._apply_position_costs(frame, buy_exec=buy, sell_exec=sell, cfg=disabled) is frame
 
     enabled = _cost_cfg(enabled=True, buy_commission=False, sell_commission=False)
-    adjusted_trade = positions._apply_trade_return_cost_approx(
-        trade_return, buy_exec=buy, sell_exec=sell, cfg=enabled
-    )
+    adjusted_trade = positions._apply_trade_return_cost_approx(trade_return, buy_exec=buy, sell_exec=sell, cfg=enabled)
     assert adjusted_trade.iloc[1] < 0.1
     with pytest.raises(ConfigurationError, match="显式传入 cfg"):
         positions._apply_costs_rate(frame.copy(), buy_exec=buy, sell_exec=sell)
-    adjusted = positions._apply_costs_rate(
-        frame.copy(), buy_exec=buy, sell_exec=sell, cfg=enabled
-    )
+    adjusted = positions._apply_costs_rate(frame.copy(), buy_exec=buy, sell_exec=sell, cfg=enabled)
     assert adjusted["cost_rate"].tolist() == pytest.approx([0.001, 0.003])
     assert adjusted["net_value"].iloc[-1] < 1.1
 
     enabled_all = _cost_cfg(enabled=True)
-    adjusted_all = positions._apply_position_costs(
-        frame.copy(), buy_exec=buy, sell_exec=sell, cfg=enabled_all
-    )
+    adjusted_all = positions._apply_position_costs(frame.copy(), buy_exec=buy, sell_exec=sell, cfg=enabled_all)
     assert adjusted_all["trade_return"].iloc[1] < 0.1
 
 
@@ -213,19 +182,13 @@ def test_safe_last_mark_and_cost_summaries_classify_edge_cases() -> None:
 
 def test_trade_return_and_exec_flag_inference_cover_price_and_direction_paths() -> None:
     trade_return = positions._build_trade_return(
-        pd.Series([10.0, np.nan, np.nan]),
-        pd.Series([np.nan, 11.0, 12.0]),
-        sell_exec=pd.Series([False, True, True]),
+        pd.Series([10.0, np.nan, np.nan]), pd.Series([np.nan, 11.0, 12.0]), sell_exec=pd.Series([False, True, True])
     )
     assert trade_return.iloc[1] == pytest.approx(0.1)
-    missing_entry = positions._build_trade_return(
-        pd.Series([np.nan]), pd.Series([10.0]), sell_exec=pd.Series([True])
-    )
+    missing_entry = positions._build_trade_return(pd.Series([np.nan]), pd.Series([10.0]), sell_exec=pd.Series([True]))
     assert missing_entry.iloc[0] == 0.0
     object_prices = positions._build_trade_return(
-        pd.Series(["10.0", None]),
-        pd.Series([None, "11.0"]),
-        sell_exec=pd.Series([False, True]),
+        pd.Series(["10.0", None]), pd.Series([None, "11.0"]), sell_exec=pd.Series([False, True])
     )
     assert object_prices.iloc[1] == pytest.approx(0.1)
 
@@ -237,20 +200,11 @@ def test_trade_return_and_exec_flag_inference_cover_price_and_direction_paths() 
     assert next_buy.tolist() == close_buy.tolist()
     assert next_sell.tolist() == close_sell.tolist()
 
-    directional = pd.DataFrame(
-        {
-            "direction": ["buy", "sell", ""],
-            "position": [0, 1, 0],
-        }
-    )
-    close_buy, close_sell = positions._infer_exec_flags_close(
-        directional, allow_intraday=True
-    )
+    directional = pd.DataFrame({"direction": ["buy", "sell", ""], "position": [0, 1, 0]})
+    close_buy, close_sell = positions._infer_exec_flags_close(directional, allow_intraday=True)
     assert close_buy.tolist() == [False, True, False]
     assert close_sell.tolist() == [False, True, False]
-    close_buy, close_sell = positions._infer_exec_flags_close(
-        directional, allow_intraday=False
-    )
+    close_buy, close_sell = positions._infer_exec_flags_close(directional, allow_intraday=False)
     assert close_sell.tolist() == [False, False, False]
     next_buy, next_sell = positions._infer_exec_flags_next_open(directional)
     assert next_buy.tolist() == [False, True, False]

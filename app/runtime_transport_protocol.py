@@ -6,20 +6,20 @@ compiled plans, caches and request execution.  A transport server instance has
 one immutable protocol/runtime identity for its lifetime; it never reloads a
 strategy module while a request is in flight.
 """
+
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
 import inspect
 import ipaddress
 import json
 import socket
 import socketserver
 import struct
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from .runtime_host import RuntimeHost
-
 
 RUNTIME_TRANSPORT_NAME = "resident-runtime"
 RUNTIME_TRANSPORT_VERSION = 1
@@ -103,16 +103,10 @@ def _require_positive_limit(value: object, *, name: str) -> int:
 
 def _json_bytes(value: object) -> bytes:
     try:
-        return json.dumps(
-            value,
-            ensure_ascii=True,
-            separators=(",", ":"),
-            sort_keys=True,
-        ).encode("utf-8")
+        return json.dumps(value, ensure_ascii=True, separators=(",", ":"), sort_keys=True).encode("utf-8")
     except (TypeError, ValueError) as exc:
         raise RuntimeTransportProtocolError(
-            f"message is not JSON serializable: {exc}",
-            code="invalid_json_value",
+            f"message is not JSON serializable: {exc}", code="invalid_json_value"
         ) from exc
 
 
@@ -120,9 +114,7 @@ def _encode_frame(value: object, *, max_message_bytes: int = DEFAULT_MAX_MESSAGE
     body = _json_bytes(value)
     limit = _require_positive_limit(max_message_bytes, name="max_message_bytes")
     if len(body) > limit:
-        raise RuntimeTransportMessageTooLargeError(
-            f"message body is {len(body)} bytes; limit is {limit}"
-        )
+        raise RuntimeTransportMessageTooLargeError(f"message body is {len(body)} bytes; limit is {limit}")
     return _FRAME_HEADER.pack(len(body)) + body
 
 
@@ -144,9 +136,7 @@ def _receive_exact(connection: socket.socket, size: int) -> bytes:
 
 
 def _decode_frame(
-    connection: socket.socket,
-    *,
-    max_message_bytes: int = DEFAULT_MAX_MESSAGE_BYTES,
+    connection: socket.socket, *, max_message_bytes: int = DEFAULT_MAX_MESSAGE_BYTES
 ) -> Mapping[str, Any]:
     limit = _require_positive_limit(max_message_bytes, name="max_message_bytes")
     try:
@@ -157,9 +147,7 @@ def _decode_frame(
     if body_size < 1:
         raise RuntimeTransportProtocolError("frame body must not be empty")
     if body_size > limit:
-        raise RuntimeTransportMessageTooLargeError(
-            f"message body is {body_size} bytes; limit is {limit}"
-        )
+        raise RuntimeTransportMessageTooLargeError(f"message body is {body_size} bytes; limit is {limit}")
     body = _receive_exact(connection, body_size)
     try:
         value = json.loads(body.decode("utf-8"))
@@ -178,13 +166,9 @@ def _invoke_handler(callback: Callable[..., Any], payload: Mapping[str, Any], ho
     positional = [
         parameter
         for parameter in signature.parameters.values()
-        if parameter.kind
-        in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+        if parameter.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
     ]
-    has_varargs = any(
-        parameter.kind == inspect.Parameter.VAR_POSITIONAL
-        for parameter in signature.parameters.values()
-    )
+    has_varargs = any(parameter.kind == inspect.Parameter.VAR_POSITIONAL for parameter in signature.parameters.values())
     if has_varargs or len(positional) >= 2:
         return callback(payload, host)
     if positional:

@@ -1,4 +1,5 @@
 """Stale-listener discovery and cleanup for the Web process entrypoint."""
+
 from __future__ import annotations
 
 import csv
@@ -7,17 +8,7 @@ import re
 import signal
 import subprocess
 
-
-_PYTHON_PROCESS_NAMES = frozenset(
-    {
-        "python",
-        "python.exe",
-        "python3",
-        "python3.exe",
-        "pythonw.exe",
-        "py.exe",
-    }
-)
+_PYTHON_PROCESS_NAMES = frozenset({"python", "python.exe", "python3", "python3.exe", "pythonw.exe", "py.exe"})
 
 
 def _configured_server_port() -> int | None:
@@ -46,10 +37,7 @@ def _startup_command_kwargs(*, capture_output: bool) -> dict[str, object]:
 
 def _run_startup_command(command: list[str], *, capture_output: bool):
     try:
-        return subprocess.run(
-            command,
-            **_startup_command_kwargs(capture_output=capture_output),
-        )
+        return subprocess.run(command, **_startup_command_kwargs(capture_output=capture_output))
     except (OSError, subprocess.SubprocessError):
         return None
 
@@ -116,10 +104,7 @@ def _parse_lsof_pids(output: str) -> set[int]:
 
 def _listening_pids_for_port(port: int) -> set[int]:
     if os.name == "nt":
-        completed = _run_startup_command(
-            ["netstat", "-ano", "-p", "tcp"],
-            capture_output=True,
-        )
+        completed = _run_startup_command(["netstat", "-ano", "-p", "tcp"], capture_output=True)
         if completed is None or getattr(completed, "returncode", 1) != 0:
             return set()
         return _parse_netstat_listening_pids(_command_stdout(completed), port)
@@ -131,10 +116,7 @@ def _listening_pids_for_port(port: int) -> set[int]:
 
     # Some minimal POSIX images do not ship ``ss``; lsof provides an
     # equivalent owner lookup for the configured listening port.
-    completed = _run_startup_command(
-        ["lsof", "-nP", "-t", f"-iTCP:{port}", "-sTCP:LISTEN"],
-        capture_output=True,
-    )
+    completed = _run_startup_command(["lsof", "-nP", "-t", f"-iTCP:{port}", "-sTCP:LISTEN"], capture_output=True)
     if completed is None or getattr(completed, "returncode", 1) != 0:
         return set()
     return _parse_lsof_pids(_command_stdout(completed))
@@ -146,10 +128,7 @@ def _is_web_server_command_line(command_line: str) -> bool:
         return False
     executable = normalized.split(maxsplit=1)[0].strip('"')
     executable_name = re.split(r"[/\\]", executable)[-1].casefold()
-    if executable_name not in _PYTHON_PROCESS_NAMES and not re.fullmatch(
-        r"python(?:\d+(?:\.\d+)*)?",
-        executable_name,
-    ):
+    if executable_name not in _PYTHON_PROCESS_NAMES and not re.fullmatch(r"python(?:\d+(?:\.\d+)*)?", executable_name):
         return False
     return bool(
         re.search(r"(?:^|\s)-m\s+web(?:\s|$)", normalized, flags=re.IGNORECASE)
@@ -158,10 +137,7 @@ def _is_web_server_command_line(command_line: str) -> bool:
 
 
 def _is_windows_python_server(pid: int) -> bool:
-    task = _run_startup_command(
-        ["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
-        capture_output=True,
-    )
+    task = _run_startup_command(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True)
     if task is None:
         return False
     rows = list(csv.reader(_command_stdout(task).splitlines()))
@@ -197,10 +173,7 @@ def _is_windows_python_server(pid: int) -> bool:
 
 
 def _is_posix_python_server(pid: int) -> bool:
-    completed = _run_startup_command(
-        ["ps", "-p", str(pid), "-o", "comm=", "-o", "args="],
-        capture_output=True,
-    )
+    completed = _run_startup_command(["ps", "-p", str(pid), "-o", "comm=", "-o", "args="], capture_output=True)
     if completed is None or getattr(completed, "returncode", 1) != 0:
         return False
     command_line = " ".join(_command_stdout(completed).split())
@@ -211,10 +184,7 @@ def _is_posix_python_server(pid: int) -> bool:
 
 def _terminate_stale_server_process(pid: int) -> bool:
     if os.name == "nt":
-        completed = _run_startup_command(
-            ["taskkill", "/PID", str(pid), "/T", "/F"],
-            capture_output=False,
-        )
+        completed = _run_startup_command(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=False)
         return completed is not None and completed.returncode == 0
     try:
         os.kill(pid, signal.SIGKILL)

@@ -10,10 +10,7 @@ def frontend_manifest_path(frontend_dist_root: Path) -> Path:
 
 
 def resolve_vue_entry(
-    *,
-    frontend_dist_root: Path,
-    dev_server: str,
-    asset_url: Callable[[str], str],
+    *, frontend_dist_root: Path, dev_server: str, asset_url: Callable[[str], str]
 ) -> dict[str, object] | None:
     if dev_server:
         return {
@@ -41,9 +38,7 @@ def resolve_vue_entry(
     if not isinstance(js_file, str) or not js_file.strip():
         return None
     css_urls = [
-        asset_url(css_name)
-        for css_name in entry.get("css", []) or []
-        if isinstance(css_name, str) and css_name.strip()
+        asset_url(css_name) for css_name in entry.get("css", []) or [] if isinstance(css_name, str) and css_name.strip()
     ]
     return {
         "mode": "prod",

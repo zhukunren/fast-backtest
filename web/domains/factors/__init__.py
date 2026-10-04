@@ -2,7 +2,7 @@
 
 from .catalog import FactorLibrary
 from .generation import FACTOR_WEB_RELEASE_ID, FactorGenerationStore
-from .routes import create_factor_blueprint, create_combined_factor_blueprint
+from .routes import create_combined_factor_blueprint, create_factor_blueprint
 from .templates import create_template_blueprint
 
 __all__ = [

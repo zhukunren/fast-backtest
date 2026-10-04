@@ -34,10 +34,7 @@ def test_fills_ledger_merges_broker_strategy_and_risk_fills() -> None:
     result = curve_result(
         engine_id="broker",
         equity_curve=pd.DataFrame(),
-        execution=ledger_execution(
-            fills_df=fills_df,
-            risk_fills_df=risk_fills_df,
-        ),
+        execution=ledger_execution(fills_df=fills_df, risk_fills_df=risk_fills_df),
     )
 
     payload = build_fills_ledger_payload(result)
@@ -64,8 +61,8 @@ def test_fills_ledger_projects_vectorized_buy_sell_rows() -> None:
                         "shares": [100, 0],
                     }
                 )
-            },
-        ),
+            }
+        )
     )
 
     payload = build_fills_ledger_payload(result)

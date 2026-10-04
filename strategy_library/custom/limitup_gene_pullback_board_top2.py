@@ -1,23 +1,21 @@
 from __future__ import annotations
-from strategies.api import build_shared_panel_feature_graph
-
-from data.timing_readers import read_index_for_timing
 
 import numpy as np
 import pandas as pd
 
-from trading.market_rules import infer_limit_percent_series
-from strategies.api import resolve_backtest_window, resolve_main_limit_percent_for_strategy
-from core.dataframe_utils import (
-    normalize_columns,
-    parse_trade_date,
-    validate_required_columns,
-)
-from strategies.api import apply_guardrails
 from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
-from strategies.api import BaseStrategy
-from strategies.api import compute_feature_batch, compute_signal_batch
-
+from core.dataframe_utils import normalize_columns, parse_trade_date, validate_required_columns
+from data.timing_readers import read_index_for_timing
+from strategies.api import (
+    BaseStrategy,
+    apply_guardrails,
+    build_shared_panel_feature_graph,
+    compute_feature_batch,
+    compute_signal_batch,
+    resolve_backtest_window,
+    resolve_main_limit_percent_for_strategy,
+)
+from trading.market_rules import infer_limit_percent_series
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -78,6 +76,7 @@ PARAMS = {
     "stop_loss_ma10_dev": -0.05,
 }
 
+
 def _resolve_window(stock_code: str) -> tuple[object, str, str]:
     return resolve_backtest_window(stock_code)
 
@@ -104,17 +103,19 @@ def build_time_ok(stock_code: str) -> pd.DataFrame:
     index_df["ret20"] = index_df["close"].pct_change(20)
     index_df["ret60"] = index_df["close"].pct_change(60)
     index_df["time_ok"] = (
-        (index_df["close"] > index_df["ma60"])
-        & (index_df["ma20"] > index_df["ma60"])
-        & (index_df["ret20"] > float(PARAMS["index_ret20_min"]))
-        & (index_df["ret60"] > float(PARAMS["index_ret60_min"]))
-    ).fillna(False).astype(bool)
+        (
+            (index_df["close"] > index_df["ma60"])
+            & (index_df["ma20"] > index_df["ma60"])
+            & (index_df["ret20"] > float(PARAMS["index_ret20_min"]))
+            & (index_df["ret60"] > float(PARAMS["index_ret60_min"]))
+        )
+        .fillna(False)
+        .astype(bool)
+    )
     return index_df
 
 
-def _build_panel_frame(
-    df: pd.DataFrame,
-) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+def _build_panel_frame(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     df = df.copy()
     df = normalize_columns(df)
     df = parse_trade_date(df)
@@ -129,9 +130,7 @@ def _build_panel_frame(
     base_main_pct = resolve_main_limit_percent_for_strategy()
     name_series = df["stock_name"] if "stock_name" in df.columns else None
     limit_pct_percent = infer_limit_percent_series(
-        df["stock_code"].astype(str),
-        base_main_pct=base_main_pct,
-        name_series=name_series,
+        df["stock_code"].astype(str), base_main_pct=base_main_pct, name_series=name_series
     )
     limit_pct = limit_pct_percent / 100.0
 
@@ -161,7 +160,8 @@ def _build_panel_frame(
     prev_close = grouped["close"].shift(1)
     df["limit_touch"] = (df["high"] / prev_close - 1.0 >= (limit_pct - float(PARAMS["limitup_tol"]))).fillna(False)
     df["limitup_gene_count"] = (
-        df["limit_touch"].groupby(df["stock_code"], sort=False)
+        df["limit_touch"]
+        .groupby(df["stock_code"], sort=False)
         .shift(1)
         .groupby(df["stock_code"], sort=False)
         .rolling(int(PARAMS["limitup_lookback"]), min_periods=1)
@@ -169,9 +169,8 @@ def _build_panel_frame(
         .reset_index(level=0, drop=True)
     )
 
-    near_ma = (
-        (df["dist_ma5"].abs() <= float(PARAMS["near_ma5_tol"]))
-        | (df["dist_ma10"].abs() <= float(PARAMS["near_ma10_tol"]))
+    near_ma = (df["dist_ma5"].abs() <= float(PARAMS["near_ma5_tol"])) | (
+        df["dist_ma10"].abs() <= float(PARAMS["near_ma10_tol"])
     )
     trend_ok = (
         (df["ma10"] > df["ma20"])
@@ -185,12 +184,7 @@ def _build_panel_frame(
         & (df["pullback_from_high_20"] <= float(PARAMS["pullback_from_high_max"]))
         & (df["dist_ma20"] >= float(PARAMS["ma20_guard_min"]))
     )
-    setup_raw = (
-        trend_ok
-        & near_ma
-        & pullback_ok
-        & (df["limitup_gene_count"] >= float(PARAMS["limitup_min_count"]))
-    )
+    setup_raw = trend_ok & near_ma & pullback_ok & (df["limitup_gene_count"] >= float(PARAMS["limitup_min_count"]))
 
     setup_prev = setup_raw.groupby(df["stock_code"], sort=False).shift(1)
     setup_prev = setup_prev.where(setup_prev.notna(), False).astype(bool)
@@ -202,9 +196,9 @@ def _build_panel_frame(
     )
     buy_cond = (setup_prev & confirm_ok).fillna(False)
 
-    setup_pullback = (
-        -df["pullback_from_high_20"].groupby(df["stock_code"], sort=False).shift(1)
-    ).clip(lower=0.0, upper=0.20)
+    setup_pullback = (-df["pullback_from_high_20"].groupby(df["stock_code"], sort=False).shift(1)).clip(
+        lower=0.0, upper=0.20
+    )
     setup_limitup = df["limitup_gene_count"].clip(lower=0.0, upper=3.0)
     trend_score = df["ret_60"].clip(lower=-0.2, upper=1.0)
     confirm_score = df["confirm_strength"].clip(lower=-0.03, upper=0.08)
@@ -214,7 +208,8 @@ def _build_panel_frame(
         - np.minimum(
             df["dist_ma5"].groupby(df["stock_code"], sort=False).shift(1).abs(),
             df["dist_ma10"].groupby(df["stock_code"], sort=False).shift(1).abs(),
-        ).clip(lower=0.0, upper=0.08) / 0.08
+        ).clip(lower=0.0, upper=0.08)
+        / 0.08
     ).clip(lower=0.0, upper=1.0)
     raw_score = (
         0.8 * setup_limitup
@@ -228,9 +223,8 @@ def _build_panel_frame(
 
     time_exit = buy_cond.groupby(df["stock_code"], sort=False).shift(int(PARAMS["hold_days"]))
     time_exit = time_exit.where(time_exit.notna(), False).astype(bool)
-    take_profit = (
-        (df["ret_3"] >= float(PARAMS["take_profit_ret3"]))
-        | (df["close"] / df["ma5"] - 1.0 >= float(PARAMS["take_profit_ma5_dev"]))
+    take_profit = (df["ret_3"] >= float(PARAMS["take_profit_ret3"])) | (
+        df["close"] / df["ma5"] - 1.0 >= float(PARAMS["take_profit_ma5_dev"])
     )
     stop_loss = (
         (df["ret_2"] <= float(PARAMS["stop_loss_ret2"]))
@@ -246,32 +240,52 @@ def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
     return _build_panel_frame(panel)[2]
 
 
-def _compute_panel_signals(
-    panel: pd.DataFrame,
-) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+def _compute_panel_signals(panel: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     return _build_panel_frame(panel)
+
 
 class Strategy(BaseStrategy):
     USE_SHARED_FEATURE_PLAN = True
     STRATEGY_META = STRATEGY_META
+
     def compute_features(self, panel: PanelView) -> FeatureBatch:
-        return compute_feature_batch(
-            panel,
-            _compute_panel_features,
-            strategy_meta=self.STRATEGY_META,
-        )
+        return compute_feature_batch(panel, _compute_panel_features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_panel_signals)
-    build_time_ok = staticmethod(build_time_ok)
 
+    build_time_ok = staticmethod(build_time_ok)
 
 
 FEATURE_GRAPH = build_shared_panel_feature_graph(
     Strategy,
-    graph_id='strategy_library.custom.limitup_gene_pullback_board_top2',
-    input_names=('open', 'high', 'low', 'close', 'volume',),
-    output_names=('ma5', 'ma10', 'ma20', 'ma60', 'ret_1', 'ret_2', 'ret_3', 'ret_5', 'ret_20', 'ret_60', 'rolling_high_20', 'pullback_from_high_20', 'dist_ma5', 'dist_ma10', 'dist_ma20', 'trend_spread', 'vol_ma20', 'vol_ratio', 'close_pos', 'confirm_strength', 'limit_touch', 'limitup_gene_count', 'score',),
-    output_dtypes={ 'limit_touch': 'bool' },
+    graph_id="strategy_library.custom.limitup_gene_pullback_board_top2",
+    input_names=("open", "high", "low", "close", "volume"),
+    output_names=(
+        "ma5",
+        "ma10",
+        "ma20",
+        "ma60",
+        "ret_1",
+        "ret_2",
+        "ret_3",
+        "ret_5",
+        "ret_20",
+        "ret_60",
+        "rolling_high_20",
+        "pullback_from_high_20",
+        "dist_ma5",
+        "dist_ma10",
+        "dist_ma20",
+        "trend_spread",
+        "vol_ma20",
+        "vol_ratio",
+        "close_pos",
+        "confirm_strength",
+        "limit_touch",
+        "limitup_gene_count",
+        "score",
+    ),
+    output_dtypes={"limit_touch": "bool"},
 )
 Strategy.FEATURE_GRAPH = FEATURE_GRAPH

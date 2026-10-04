@@ -8,6 +8,16 @@ import pytest
 
 from backtest.artifacts import ArtifactGenerationError
 from core.artifact_schema import ARTIFACT_SCHEMA_VERSION, artifact_schema_fields
+from web import (
+    cache_management,
+    library_cache,
+    library_cache_publication,
+    library_catalog,
+    library_curves,
+    library_metadata,
+    library_runtime,
+)
+from web import execution as web_execution
 from web.cache_generation import (
     WEB_CACHE_LAYOUT_VERSION,
     WEB_CACHE_RELEASE_ID,
@@ -18,38 +28,16 @@ from web.cache_generation import (
     resolve_latest_web_cache_attempt,
     web_cache_current_pointer_path,
 )
-from web import cache_management
-from web.cache_management import (
-    inspect_current_web_cache,
-    plan_web_cache_prune,
-    prune_web_cache_generations,
-)
-from web import execution as web_execution
-from web import (
-    library_cache,
-    library_cache_publication,
-    library_catalog,
-    library_curves,
-    library_metadata,
-    library_runtime,
-)
+from web.cache_management import inspect_current_web_cache, plan_web_cache_prune, prune_web_cache_generations
 from web.insights import metrics as library_metrics
-from web.tools.manage_cache_generations import (
-    activate_cache_generation,
-    list_cache_generations,
-)
 from web.tools import rebuild_cache_generations as rebuild_tool
-
+from web.tools.manage_cache_generations import activate_cache_generation, list_cache_generations
 
 pytestmark = pytest.mark.unit
 
 
 def _write_payloads(
-    root: Path,
-    *,
-    status: str = "completed",
-    net_value: float = 1.1,
-    include_net_value: bool = True,
+    root: Path, *, status: str = "completed", net_value: float = 1.1, include_net_value: bool = True
 ) -> Path:
     root.mkdir(parents=True, exist_ok=True)
     meta = {
@@ -70,8 +58,7 @@ def _write_payloads(
 
 
 def test_web_runtime_delegates_strategy_loading_to_session_owner(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project_root = tmp_path / "project"
     library_root = project_root / "web" / "strategy_library"
@@ -82,20 +69,14 @@ def test_web_runtime_delegates_strategy_loading_to_session_owner(
         strategy_dir.mkdir(parents=True)
         (strategy_dir / "strategy.py").write_text("VALUE = 1\n", encoding="utf-8")
         (strategy_dir / "config.ini").write_text(
-            "[strategy]\nmodule = strategy.py\n"
-            "[backtest]\nstart_time = 20240101\nend_time = 20240131\n",
+            "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20240101\nend_time = 20240131\n",
             encoding="utf-8",
         )
     executions: list[dict[str, object]] = []
 
     def _execute(**kwargs):
         executions.append(dict(kwargs))
-        return SimpleNamespace(
-            status="failed",
-            error="expected test stop",
-            meta={},
-            run_result=None,
-        )
+        return SimpleNamespace(status="failed", error="expected test stop", meta={}, run_result=None)
 
     monkeypatch.setattr(library_runtime, "LIBRARY_ROOT", library_root)
     monkeypatch.setattr(library_runtime, "get_config", lambda reload=True: object())
@@ -106,11 +87,7 @@ def test_web_runtime_delegates_strategy_loading_to_session_owner(
     )
     monkeypatch.setattr(library_runtime, "build_library_run_overrides", lambda *args, **kwargs: {})
     monkeypatch.setattr(library_runtime, "execute_web_backtest", _execute)
-    monkeypatch.setattr(
-        library_cache_publication,
-        "_write_failure_cache",
-        lambda *args, **kwargs: None,
-    )
+    monkeypatch.setattr(library_cache_publication, "_write_failure_cache", lambda *args, **kwargs: None)
 
     assert library_runtime._run_single(managed_name)["status"] == "failed"
     assert library_runtime._run_single(unmanaged_name)["status"] == "failed"
@@ -120,17 +97,12 @@ def test_web_runtime_delegates_strategy_loading_to_session_owner(
     assert all("trade_func" not in execution for execution in executions)
 
 
-def test_web_execution_does_not_prepare_strategy_or_trade_callback(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_web_execution_does_not_prepare_strategy_or_trade_callback(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[dict[str, object]] = []
 
     def _run_session(_base_cfg, _overrides, **kwargs):
         calls.append(dict(kwargs))
-        return SimpleNamespace(
-            result=None,
-            ctx=SimpleNamespace(meta={"extra": {"status": "failed"}}),
-        )
+        return SimpleNamespace(result=None, ctx=SimpleNamespace(meta={"extra": {"status": "failed"}}))
 
     monkeypatch.setattr(web_execution, "run_backtest_session_with_overrides", _run_session)
 
@@ -159,12 +131,7 @@ def test_web_cache_generation_publishes_verified_current_snapshot(tmp_path: Path
         "cache/net_value.json",
     ]
     assert [
-        (
-            item["catalog_key"],
-            item["owner"],
-            item["schema_version"],
-            item["required"],
-        )
+        (item["catalog_key"], item["owner"], item["schema_version"], item["required"])
         for item in snapshot.manifest["artifacts"]
     ] == [
         ("web_cache_meta", "web.strategy_library", 2, True),
@@ -199,11 +166,7 @@ def test_completed_web_cache_requires_net_value_before_publication(tmp_path: Pat
 
 def test_top_level_completed_status_cannot_bypass_required_net_value(tmp_path: Path) -> None:
     strategy_dir = tmp_path / "strategy"
-    source = _write_payloads(
-        tmp_path / "source",
-        status="failed",
-        include_net_value=False,
-    )
+    source = _write_payloads(tmp_path / "source", status="failed", include_net_value=False)
     meta_path = source / "meta.json"
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
     meta["status"] = "completed"
@@ -221,36 +184,22 @@ def test_top_level_completed_status_cannot_bypass_required_net_value(tmp_path: P
         ("daily_holdings.json", "daily_holdings", {"dates": []}, "holdings_by_date"),
         ("market_state.json", "market_state", {"states": {}}, "observations"),
         ("positions.json", "positions", {"records": {}}, "requires list field"),
-        (
-            "position_changes.json",
-            "position_changes",
-            {"records": {}},
-            "requires list field",
-        ),
+        ("position_changes.json", "position_changes", {"records": {}}, "requires list field"),
     ],
 )
 def test_web_cache_generation_rejects_invalid_artifact_shapes(
-    tmp_path: Path,
-    filename: str,
-    artifact_type: str,
-    body: dict[str, object],
-    message: str,
+    tmp_path: Path, filename: str, artifact_type: str, body: dict[str, object], message: str
 ) -> None:
     strategy_dir = tmp_path / "strategy"
     source = _write_payloads(tmp_path / "source")
-    payload = {
-        **artifact_schema_fields(artifact_type, ARTIFACT_SCHEMA_VERSION),
-        **body,
-    }
+    payload = {**artifact_schema_fields(artifact_type, ARTIFACT_SCHEMA_VERSION), **body}
     (source / filename).write_text(json.dumps(payload), encoding="utf-8")
 
     with pytest.raises(ArtifactGenerationError, match=message):
         publish_web_cache_generation(strategy_dir, "run-a", source)
 
 
-def test_web_cache_generation_rejects_misaligned_optional_net_value_series(
-    tmp_path: Path,
-) -> None:
+def test_web_cache_generation_rejects_misaligned_optional_net_value_series(tmp_path: Path) -> None:
     strategy_dir = tmp_path / "strategy"
     source = _write_payloads(tmp_path / "source")
     net_value_path = source / "net_value.json"
@@ -271,10 +220,7 @@ def test_web_cache_generation_rejects_misaligned_optional_net_value_series(
     ],
 )
 def test_web_cache_generation_rejects_invalid_net_value_contract(
-    tmp_path: Path,
-    field: str,
-    value: list[object],
-    message: str,
+    tmp_path: Path, field: str, value: list[object], message: str
 ) -> None:
     strategy_dir = tmp_path / "strategy"
     source = _write_payloads(tmp_path / "source")
@@ -289,11 +235,7 @@ def test_web_cache_generation_rejects_invalid_net_value_contract(
 def test_failed_web_cache_can_atomically_hide_previous_success(tmp_path: Path) -> None:
     strategy_dir = tmp_path / "strategy"
     publish_web_cache_generation(strategy_dir, "run-a", _write_payloads(tmp_path / "source-a"))
-    failed = _write_payloads(
-        tmp_path / "source-b",
-        status="failed",
-        include_net_value=False,
-    )
+    failed = _write_payloads(tmp_path / "source-b", status="failed", include_net_value=False)
 
     snapshot = publish_web_cache_generation(strategy_dir, "run-b", failed)
 
@@ -305,11 +247,7 @@ def test_failed_web_cache_can_atomically_hide_previous_success(tmp_path: Path) -
 def test_web_cache_reader_rejects_tamper_and_can_activate_rollback(tmp_path: Path) -> None:
     strategy_dir = tmp_path / "strategy"
     publish_web_cache_generation(strategy_dir, "run-a", _write_payloads(tmp_path / "source-a", net_value=1.1))
-    current = publish_web_cache_generation(
-        strategy_dir,
-        "run-b",
-        _write_payloads(tmp_path / "source-b", net_value=1.2),
-    )
+    current = publish_web_cache_generation(strategy_dir, "run-b", _write_payloads(tmp_path / "source-b", net_value=1.2))
     current.artifact_path("net_value.json").write_text("{}", encoding="utf-8")
 
     # Normal catalog reads reuse the validated snapshot keyed by current.json;
@@ -326,34 +264,16 @@ def test_web_cache_reader_rejects_tamper_and_can_activate_rollback(tmp_path: Pat
     assert resolve_current_web_cache(strategy_dir).generation_id == "run-a"
 
 
-def test_unactivated_generation_preserves_current_and_records_latest_attempt(
-    tmp_path: Path,
-) -> None:
+def test_unactivated_generation_preserves_current_and_records_latest_attempt(tmp_path: Path) -> None:
     strategy_dir = tmp_path / "strategy"
-    publish_web_cache_generation(
-        strategy_dir,
-        "run-a",
-        _write_payloads(tmp_path / "source-a"),
-    )
-    failed_source = _write_payloads(
-        tmp_path / "source-b",
-        status="failed",
-        include_net_value=False,
-    )
+    publish_web_cache_generation(strategy_dir, "run-a", _write_payloads(tmp_path / "source-a"))
+    failed_source = _write_payloads(tmp_path / "source-b", status="failed", include_net_value=False)
     failed_meta = json.loads((failed_source / "meta.json").read_text(encoding="utf-8"))
     failed_meta["error"] = "temporary source failure"
     failed_meta["evaluation_id"] = "eval-failed"
-    (failed_source / "meta.json").write_text(
-        json.dumps(failed_meta),
-        encoding="utf-8",
-    )
+    (failed_source / "meta.json").write_text(json.dumps(failed_meta), encoding="utf-8")
 
-    published = publish_web_cache_generation(
-        strategy_dir,
-        "run-b",
-        failed_source,
-        activate=False,
-    )
+    published = publish_web_cache_generation(strategy_dir, "run-b", failed_source, activate=False)
 
     assert published.generation_id == "run-b"
     assert resolve_current_web_cache(strategy_dir).generation_id == "run-a"
@@ -366,25 +286,12 @@ def test_unactivated_generation_preserves_current_and_records_latest_attempt(
     assert latest_pointer["evaluation_id"] == "eval-failed"
 
 
-def test_reader_does_not_serve_optional_file_outside_manifest(
-    tmp_path: Path,
-    monkeypatch,
-) -> None:
+def test_reader_does_not_serve_optional_file_outside_manifest(tmp_path: Path, monkeypatch) -> None:
     library_root = tmp_path / "strategy_library"
     strategy_dir = library_root / "demo"
-    snapshot = publish_web_cache_generation(
-        strategy_dir,
-        "run-a",
-        _write_payloads(tmp_path / "source"),
-    )
-    injected = {
-        **artifact_schema_fields("trades", ARTIFACT_SCHEMA_VERSION),
-        "records": [{"source": "injected"}],
-    }
-    (snapshot.cache_dir / "trades.json").write_text(
-        json.dumps(injected),
-        encoding="utf-8",
-    )
+    snapshot = publish_web_cache_generation(strategy_dir, "run-a", _write_payloads(tmp_path / "source"))
+    injected = {**artifact_schema_fields("trades", ARTIFACT_SCHEMA_VERSION), "records": [{"source": "injected"}]}
+    (snapshot.cache_dir / "trades.json").write_text(json.dumps(injected), encoding="utf-8")
     monkeypatch.setattr(library_cache, "LIBRARY_ROOT", library_root)
 
     assert library_curves.get_library_trades("demo") is None
@@ -394,18 +301,11 @@ def test_derived_metrics_pin_one_generation_snapshot(monkeypatch) -> None:
     marker = object()
     observed: list[object] = []
 
-    monkeypatch.setattr(
-        library_metrics,
-        "_resolve_library_cache_snapshot",
-        lambda name: marker,
-    )
+    monkeypatch.setattr(library_metrics, "_resolve_library_cache_snapshot", lambda name: marker)
 
     def _net_value(name, *, snapshot=None, include_benchmark=True):
         observed.append(snapshot)
-        return {
-            "dates": ["2024-01-02", "2024-01-03"],
-            "net_value": [1.0, 1.1],
-        }
+        return {"dates": ["2024-01-02", "2024-01-03"], "net_value": [1.0, 1.1]}
 
     def _trades(name, *, snapshot=None):
         observed.append(snapshot)
@@ -433,22 +333,15 @@ def test_web_cache_management_lists_and_activates_generations(tmp_path: Path) ->
 
 
 def test_web_cache_prune_is_dry_run_by_default_and_invalidates_only_on_apply(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     strategy_dir = tmp_path / "strategy"
     for generation_id in ("run-a", "run-b", "run-c"):
-        publish_web_cache_generation(
-            strategy_dir,
-            generation_id,
-            _write_payloads(tmp_path / f"source-{generation_id}"),
-        )
+        publish_web_cache_generation(strategy_dir, generation_id, _write_payloads(tmp_path / f"source-{generation_id}"))
 
     invalidations: list[Path] = []
     monkeypatch.setattr(
-        cache_management,
-        "invalidate_web_cache_snapshot_cache",
-        lambda path: invalidations.append(Path(path)),
+        cache_management, "invalidate_web_cache_snapshot_cache", lambda path: invalidations.append(Path(path))
     )
     plan = plan_web_cache_prune(strategy_dir, keep_last=0)
     dry_run = prune_web_cache_generations(strategy_dir, keep_last=0)
@@ -469,26 +362,17 @@ def test_full_web_cache_rebuild_report_is_sorted_and_measured(tmp_path: Path, mo
     for name in ("beta", "alpha"):
         strategy_dir = library_root / name
         strategy_dir.mkdir(parents=True)
-        (strategy_dir / "config.ini").write_text(
-            "[strategy]\nmodule = strategy.py\n",
-            encoding="utf-8",
-        )
+        (strategy_dir / "config.ini").write_text("[strategy]\nmodule = strategy.py\n", encoding="utf-8")
 
     def _fake_run(name: str, *, clear_outputs: bool = False):
         assert clear_outputs is True
         strategy_dir = library_root / name
-        publish_web_cache_generation(
-            strategy_dir,
-            f"run-{name}",
-            _write_payloads(tmp_path / f"source-{name}"),
-        )
+        publish_web_cache_generation(strategy_dir, f"run-{name}", _write_payloads(tmp_path / f"source-{name}"))
         return {"name": name, "status": "completed", "error": ""}
 
     monkeypatch.setattr(rebuild_tool.library_runtime, "_run_single", _fake_run)
 
-    report = rebuild_tool.rebuild_cache_generations(
-        library_root,
-    )
+    report = rebuild_tool.rebuild_cache_generations(library_root)
 
     assert [item["name"] for item in report["results"]] == ["alpha", "beta"]
     assert report["summary"]["strategy_count"] == 2
@@ -498,17 +382,11 @@ def test_full_web_cache_rebuild_report_is_sorted_and_measured(tmp_path: Path, mo
     assert report["summary"]["generation_size_bytes"] > 0
 
 
-def test_full_web_cache_rebuild_switches_all_library_roots_temporarily(
-    tmp_path: Path,
-    monkeypatch,
-) -> None:
+def test_full_web_cache_rebuild_switches_all_library_roots_temporarily(tmp_path: Path, monkeypatch) -> None:
     library_root = tmp_path / "strategy_library"
     strategy_dir = library_root / "demo"
     strategy_dir.mkdir(parents=True)
-    (strategy_dir / "config.ini").write_text(
-        "[strategy]\nmodule = strategy.py\n",
-        encoding="utf-8",
-    )
+    (strategy_dir / "config.ini").write_text("[strategy]\nmodule = strategy.py\n", encoding="utf-8")
 
     original_roots = {
         "cache": library_cache.LIBRARY_ROOT,
@@ -525,11 +403,7 @@ def test_full_web_cache_rebuild_switches_all_library_roots_temporarily(
         assert library_catalog.LIBRARY_ROOT == library_root.resolve()
         assert library_metadata.LIBRARY_ROOT == library_root.resolve()
         assert library_runtime.LIBRARY_ROOT == library_root.resolve()
-        publish_web_cache_generation(
-            strategy_dir,
-            "run-demo",
-            _write_payloads(tmp_path / "source-demo"),
-        )
+        publish_web_cache_generation(strategy_dir, "run-demo", _write_payloads(tmp_path / "source-demo"))
         return {"name": name, "status": "completed", "error": ""}
 
     monkeypatch.setattr(rebuild_tool.library_runtime, "_run_single", _fake_run)
@@ -544,6 +418,8 @@ def test_full_web_cache_rebuild_switches_all_library_roots_temporarily(
         "metadata": library_metadata.LIBRARY_ROOT,
         "runtime": library_runtime.LIBRARY_ROOT,
     } == original_roots
+
+
 from web.cache_generation_attempts import attempt_error, record_latest_attempt
 
 
@@ -560,10 +436,7 @@ from web.cache_generation_attempts import attempt_error, record_latest_attempt
         ({"error": "", "reason": "", "message": ""}, ""),
     ],
 )
-def test_latest_attempt_error_prefers_first_nonempty_reason(
-    meta: dict[str, object],
-    expected: str,
-) -> None:
+def test_latest_attempt_error_prefers_first_nonempty_reason(meta: dict[str, object], expected: str) -> None:
     assert attempt_error(meta) == expected
 
 
@@ -576,11 +449,7 @@ def test_record_latest_attempt_writes_stable_pointer_payload(tmp_path: Path) -> 
     writes: list[tuple[Path, dict[str, object]]] = []
     meta = {
         "status": "completed",
-        "evaluation_identity": {
-            "id": "evaluation-1",
-            "context_id": "context-1",
-            "run_kind": "backtest",
-        },
+        "evaluation_identity": {"id": "evaluation-1", "context_id": "context-1", "run_kind": "backtest"},
         "extra": {"status": "completed"},
     }
 
@@ -666,14 +535,7 @@ def test_record_latest_attempt_accepts_nested_evaluation_values(tmp_path: Path) 
     record_latest_attempt(
         tmp_path,
         generation_id="generation-nested",
-        meta={
-            "status": "failed",
-            "evaluation_identity": {
-                "id": 123,
-                "context_id": 456,
-                "run_kind": "analysis",
-            },
-        },
+        meta={"status": "failed", "evaluation_identity": {"id": 123, "context_id": 456, "run_kind": "analysis"}},
         activated=True,
         current_identity=lambda _path: ("type", 1, "release", "current", "hash"),
         pointer_path=lambda _path: tmp_path / "latest.json",
@@ -705,11 +567,7 @@ def test_published_generation_records_latest_attempt_pointer(tmp_path: Path) -> 
 def test_failed_generation_does_not_replace_current_latest_pointer(tmp_path: Path) -> None:
     strategy_dir = tmp_path / "strategy"
     publish_web_cache_generation(strategy_dir, "run-current", _write_payloads(tmp_path / "source-current"))
-    invalid = _write_payloads(
-        tmp_path / "source-invalid",
-        include_net_value=False,
-        status="completed",
-    )
+    invalid = _write_payloads(tmp_path / "source-invalid", include_net_value=False, status="completed")
     with pytest.raises(ArtifactGenerationError):
         publish_web_cache_generation(strategy_dir, "run-invalid", invalid)
     latest = resolve_latest_web_cache_attempt(strategy_dir)
@@ -743,26 +601,14 @@ def test_activate_generation_updates_current_and_latest_attempt(tmp_path: Path) 
 def test_latest_attempt_payload_is_json_serializable(tmp_path: Path) -> None:
     strategy_dir = tmp_path / "strategy"
     publish_web_cache_generation(strategy_dir, "run-json", _write_payloads(tmp_path / "source-json"))
-    payload = json.loads(
-        (strategy_dir / "web_cache" / "latest_attempt.json").read_text(encoding="utf-8")
-    )
+    payload = json.loads((strategy_dir / "web_cache" / "latest_attempt.json").read_text(encoding="utf-8"))
     assert isinstance(payload, dict)
     assert set(
-        (
-            "artifact_type",
-            "schema_version",
-            "release_id",
-            "generation_id",
-            "status",
-            "activated",
-            "recorded_at",
-        )
+        ("artifact_type", "schema_version", "release_id", "generation_id", "status", "activated", "recorded_at")
     ).issubset(payload)
 
 
-def test_latest_attempt_keeps_context_hash_independent_of_generation_hash(
-    tmp_path: Path,
-) -> None:
+def test_latest_attempt_keeps_context_hash_independent_of_generation_hash(tmp_path: Path) -> None:
     strategy_dir = tmp_path / "strategy"
     publish_web_cache_generation(strategy_dir, "run-a", _write_payloads(tmp_path / "source-a"))
     first = resolve_latest_web_cache_attempt(strategy_dir)
@@ -782,10 +628,7 @@ def test_latest_attempt_is_removed_only_with_cache_root(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("activated", [True, False])
-def test_record_latest_attempt_serializes_activation_flag(
-    tmp_path: Path,
-    activated: bool,
-) -> None:
+def test_record_latest_attempt_serializes_activation_flag(tmp_path: Path, activated: bool) -> None:
     writes: list[dict[str, object]] = []
     record_latest_attempt(
         tmp_path,
@@ -801,9 +644,9 @@ def test_record_latest_attempt_serializes_activation_flag(
         meta_status=lambda item: str(item.get("status") or ""),
     )
     assert writes[0]["activated"] is activated
-def test_unactivated_generation_has_latest_attempt_but_no_current_pointer(
-    tmp_path: Path,
-) -> None:
+
+
+def test_unactivated_generation_has_latest_attempt_but_no_current_pointer(tmp_path: Path) -> None:
     strategy_dir = tmp_path / "strategy"
     source = _write_payloads(tmp_path / "source-unactivated-current")
     publish_web_cache_generation(strategy_dir, "run-unactivated-current", source, activate=False)

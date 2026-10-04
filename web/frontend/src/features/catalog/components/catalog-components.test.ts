@@ -114,12 +114,12 @@ describe('CompareToolbar', () => {
     })
 
     const buttons = wrapper.findAll('button')
-    expect(buttons.find(button => button.text() === '开始对比')?.attributes('disabled')).toBeDefined()
-    expect(buttons.find(button => button.text() === '回测已选')?.attributes('disabled')).toBeDefined()
+    expect(buttons.find((button) => button.text() === '开始对比')?.attributes('disabled')).toBeDefined()
+    expect(buttons.find((button) => button.text() === '回测已选')?.attributes('disabled')).toBeDefined()
     expect(wrapper.get('.toolbar-inline-status .toolbar-status').classes()).toContain('busy')
 
     await wrapper.get('button[aria-label="移除 Alpha 动量"]').trigger('click')
-    await buttons.find(button => button.text() === '清空')!.trigger('click')
+    await buttons.find((button) => button.text() === '清空')!.trigger('click')
 
     expect(wrapper.emitted('remove')).toEqual([['alpha']])
     expect(wrapper.emitted('clear')).toHaveLength(1)

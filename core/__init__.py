@@ -4,12 +4,12 @@ Core package public surface.
 Prefer importing concrete submodules directly. This package only keeps a
 minimal stable facade for commonly used types/functions.
 """
+
 from __future__ import annotations
 
-from importlib import import_module
 import os
+from importlib import import_module
 from typing import Any
-
 
 _LAZY_IMPORTS = {
     "BacktestError": (".exceptions", "BacktestError"),
@@ -54,6 +54,7 @@ def __getattr__(name: str) -> Any:
 
 def __dir__() -> list[str]:
     return sorted(set(globals()) | set(__all__))
+
 
 __all__ = [
     "BacktestError",

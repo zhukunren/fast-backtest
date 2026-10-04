@@ -1,9 +1,9 @@
 """Filesystem safety primitives shared by output garbage-collection flows."""
+
 from __future__ import annotations
 
 import os
 from pathlib import Path
-
 
 PIN_NAME = "PIN"
 ACTIVE_NAME = "ACTIVE"
@@ -29,10 +29,7 @@ def path_size(path: Path) -> int:
         return 0
     total = 0
     for current, directories, files in os.walk(path, topdown=True, followlinks=False):
-        directories[:] = sorted(
-            [name for name in directories if not is_link(Path(current) / name)],
-            key=str.casefold,
-        )
+        directories[:] = sorted([name for name in directories if not is_link(Path(current) / name)], key=str.casefold)
         for name in sorted(files, key=str.casefold):
             child = Path(current) / name
             if is_link(child):

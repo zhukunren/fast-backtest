@@ -39,10 +39,7 @@ def main(argv: list[str] | None = None) -> int:
         from core.research_identity import stable_hash
 
         protocol = load_protocol(Path(args.protocol))
-        payload = {
-            "protocol": str(Path(args.protocol)),
-            "protocol_sha256": stable_hash(protocol_to_dict(protocol)),
-        }
+        payload = {"protocol": str(Path(args.protocol)), "protocol_sha256": stable_hash(protocol_to_dict(protocol))}
         print(json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True))
         return 0
     path = _db_path(args.db)

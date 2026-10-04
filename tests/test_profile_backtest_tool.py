@@ -38,17 +38,8 @@ def test_profile_backtest_writes_structured_stage_timings_json(tmp_path, monkeyp
 def test_profile_offline_smoke_enables_stage_timing(monkeypatch) -> None:
     calls: list[dict[str, object]] = []
 
-    def _fake_run_offline_smoke_backtest(
-        *,
-        profile_timing: bool = False,
-        price_cache_mode: str = "none",
-    ):
-        calls.append(
-            {
-                "profile_timing": bool(profile_timing),
-                "price_cache_mode": price_cache_mode,
-            }
-        )
+    def _fake_run_offline_smoke_backtest(*, profile_timing: bool = False, price_cache_mode: str = "none"):
+        calls.append({"profile_timing": bool(profile_timing), "price_cache_mode": price_cache_mode})
         return SimpleNamespace(
             setup_elapsed_sec=0.03,
             backtest_elapsed_sec=0.5,
@@ -61,9 +52,11 @@ def test_profile_offline_smoke_enables_stage_timing(monkeypatch) -> None:
             ),
         )
 
-    monkeypatch.setitem(sys.modules, "app.offline_smoke_service", SimpleNamespace(
-        run_offline_smoke_backtest=_fake_run_offline_smoke_backtest
-    ))
+    monkeypatch.setitem(
+        sys.modules,
+        "app.offline_smoke_service",
+        SimpleNamespace(run_offline_smoke_backtest=_fake_run_offline_smoke_backtest),
+    )
 
     payload = profile_backtest._profile_offline_smoke()
 
@@ -78,13 +71,7 @@ def test_profile_parquet_snapshot_stock_codes_come_from_manifest(tmp_path) -> No
     panel_path = tmp_path / "stock_daily.parquet"
     panel_path.with_suffix(".manifest.json").write_text(
         json.dumps(
-            {
-                "symbol_coverage": [
-                    {"stock_code": "600001.SH"},
-                    {"stock_code": "000001.SZ"},
-                    {"stock_code": "830001.BJ"},
-                ]
-            }
+            {"symbol_coverage": [{"stock_code": "600001.SH"}, {"stock_code": "000001.SZ"}, {"stock_code": "830001.BJ"}]}
         ),
         encoding="utf-8",
     )
@@ -94,11 +81,7 @@ def test_profile_parquet_snapshot_stock_codes_come_from_manifest(tmp_path) -> No
         backtest=SimpleNamespace(exclude_bj=True, universe_prefixes=("00", "60")),
     )
 
-    stock_codes = profile_backtest._resolve_mysql_profile_stock_codes(
-        cfg,
-        raw_stock_codes="",
-        stock_limit=1,
-    )
+    stock_codes = profile_backtest._resolve_mysql_profile_stock_codes(cfg, raw_stock_codes="", stock_limit=1)
 
     assert stock_codes == ("000001.SZ",)
 
@@ -111,10 +94,7 @@ def test_profile_mysql_real_uses_panel_stock_codes_and_enables_stage_timing(monk
         backtest=SimpleNamespace(start_time="20240101", end_time="20240131", offset_days=0),
         run=SimpleNamespace(build_topn_trade_segments_report=False),
         performance=SimpleNamespace(state_machine_jit=True, net_value_jit=True),
-        panel=SimpleNamespace(
-            source="parquet",
-            path="data/panel_cache/stock_daily",
-        ),
+        panel=SimpleNamespace(source="parquet", path="data/panel_cache/stock_daily"),
         strategy=SimpleNamespace(module="strategy_library.generated.demo"),
         mysql=SimpleNamespace(stock_db="stock_data_qfq"),
     )
@@ -132,10 +112,7 @@ def test_profile_mysql_real_uses_panel_stock_codes_and_enables_stage_timing(monk
     monkeypatch.setitem(
         sys.modules,
         "config",
-        SimpleNamespace(
-            apply_config_overrides=_fake_apply_config_overrides,
-            get_config=lambda reload=False: cfg,
-        ),
+        SimpleNamespace(apply_config_overrides=_fake_apply_config_overrides, get_config=lambda reload=False: cfg),
     )
     monkeypatch.setitem(
         sys.modules,
@@ -147,20 +124,11 @@ def test_profile_mysql_real_uses_panel_stock_codes_and_enables_stage_timing(monk
         "runtime_lifecycle.reset",
         SimpleNamespace(reset_runtime_state=lambda **kwargs: calls.setdefault("reset", kwargs)),
     )
-    strategy = SimpleNamespace(
-        build_panel_features=lambda panel: panel,
-        build_panel_signals=lambda panel: panel,
-    )
+    strategy = SimpleNamespace(build_panel_features=lambda panel: panel, build_panel_signals=lambda panel: panel)
     descriptor = SimpleNamespace(
-        strategy=strategy,
-        spec=SimpleNamespace(name="spec"),
-        risk_control=SimpleNamespace(name="risk"),
+        strategy=strategy, spec=SimpleNamespace(name="spec"), risk_control=SimpleNamespace(name="risk")
     )
-    monkeypatch.setattr(
-        strategies.api,
-        "load_strategy_descriptor",
-        lambda module: descriptor,
-    )
+    monkeypatch.setattr(strategies.api, "load_strategy_descriptor", lambda module: descriptor)
 
     def _fake_run_backtest(*args, **kwargs):
         calls["run_args"] = args
@@ -172,11 +140,7 @@ def test_profile_mysql_real_uses_panel_stock_codes_and_enables_stage_timing(monk
             timings_sec={"backtest_all_stocks": 0.2},
         )
 
-    monkeypatch.setitem(
-        sys.modules,
-        "backtest.orchestration",
-        SimpleNamespace(run_backtest=_fake_run_backtest),
-    )
+    monkeypatch.setitem(sys.modules, "backtest.orchestration", SimpleNamespace(run_backtest=_fake_run_backtest))
 
     payload = profile_backtest._profile_mysql_real(
         {

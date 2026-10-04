@@ -1,6 +1,7 @@
 """
 Single-stock backtest pipeline orchestration.
 """
+
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -22,11 +23,9 @@ from core.exceptions import ConfigurationError
 from core.logging import log_info, log_warn
 from core.normalizers import is_empty_value
 from core.schema import PRICE_NORMALIZED_ATTR
-from strategies.runtime_resolver import resolve_strategy
 from strategies.protocol import StrategyPlan
+from strategies.runtime_resolver import resolve_strategy
 
-from .metrics.engine_metrics import backtest_results, build_trades_from_signals
-from .reporting.single_stock_outputs import write_single_stock_outputs
 from .engine_one_stock_data import (
     _check_trade_calendar,
     _collect_warmup_shortfall,
@@ -35,6 +34,8 @@ from .engine_one_stock_data import (
     _resolve_trade_window,
 )
 from .engine_one_stock_signals import _apply_single_signal_builder, _build_signal_payload
+from .metrics.engine_metrics import backtest_results, build_trades_from_signals
+from .reporting.single_stock_outputs import write_single_stock_outputs
 
 
 def _skip_payload(
@@ -114,14 +115,10 @@ def _prepare_price_projection(df: pd.DataFrame) -> pd.DataFrame:
     df_price = df.loc[:, price_cols].copy()
     if not isinstance(df_price.index, pd.RangeIndex):
         df_price = df_price.reset_index(drop=True)
-    if COL_STOCK_CODE in df_price.columns and not isinstance(
-        df_price[COL_STOCK_CODE].dtype,
-        pd.CategoricalDtype,
-    ):
+    if COL_STOCK_CODE in df_price.columns and not isinstance(df_price[COL_STOCK_CODE].dtype, pd.CategoricalDtype):
         df_price[COL_STOCK_CODE] = df_price[COL_STOCK_CODE].astype("category")
     if SIGNAL_COL_DIRECTION in df_price.columns and not isinstance(
-        df_price[SIGNAL_COL_DIRECTION].dtype,
-        pd.CategoricalDtype,
+        df_price[SIGNAL_COL_DIRECTION].dtype, pd.CategoricalDtype
     ):
         df_price[SIGNAL_COL_DIRECTION] = df_price[SIGNAL_COL_DIRECTION].astype("category")
     df_price.attrs[PRICE_NORMALIZED_ATTR] = True
@@ -219,9 +216,7 @@ def _build_signal_count_result(
     warmup_shortfall_info: Any,
 ) -> Dict[str, Any]:
     buy_count = (
-        int(df[SIGNAL_COL_BUY].fillna(False).sum())
-        if SIGNAL_COL_BUY in df.columns
-        else int(len(signal_payload))
+        int(df[SIGNAL_COL_BUY].fillna(False).sum()) if SIGNAL_COL_BUY in df.columns else int(len(signal_payload))
     )
     if SIGNAL_COL_SELL in df.columns:
         sell_count = int(df[SIGNAL_COL_SELL].fillna(False).sum())
@@ -284,18 +279,12 @@ def backtest_one_stock(
         raise ConfigurationError("backtest_one_stock 需要显式传入 execution_policy。")
     if spec is None:
         raise ConfigurationError("backtest_one_stock 需要显式传入 spec。")
-    strategy = resolve_strategy(
-        strategy=strategy,
-        strategy_module_name=strategy_module_name,
-        cfg=cfg,
-    )
+    strategy = resolve_strategy(strategy=strategy, strategy_module_name=strategy_module_name, cfg=cfg)
     if strategy_plan is None:
         meta = getattr(strategy, "STRATEGY_META", {})
         mode = str(meta.get("execution_mode", "single") if isinstance(meta, Mapping) else "single")
         strategy_plan = StrategyPlan.compile(
-            module_path=str(strategy_module_name or type(strategy).__module__),
-            strategy=strategy,
-            execution_mode=mode,
+            module_path=str(strategy_module_name or type(strategy).__module__), strategy=strategy, execution_mode=mode
         )
     if str(getattr(strategy_plan, "execution_mode", "")).strip().casefold() != "single":
         raise ConfigurationError("backtest_one_stock requires a single-mode StrategyPlan")
@@ -364,10 +353,7 @@ def backtest_one_stock(
         )
     if collect_warmup_shortfall:
         warmup_shortfall_info = _collect_warmup_shortfall(
-            df,
-            stock_code=stock_code,
-            start_eval=start_eval,
-            offset_days=offset_days,
+            df, stock_code=stock_code, start_eval=start_eval, offset_days=offset_days
         )
     df, t_signal_builder_sec, t_state_machine_sec, t1_stats, skip_reason = _apply_single_signal_builder(
         df,
@@ -392,10 +378,7 @@ def backtest_one_stock(
             warmup_shortfall_info=warmup_shortfall_info,
         )
     signal_df, signal_payload = _build_signal_payload(
-        df,
-        spec,
-        stock_industry_map=stock_industry_map,
-        include_signal_df=not compute_metrics,
+        df, spec, stock_industry_map=stock_industry_map, include_signal_df=not compute_metrics
     )
     if signal_df.empty:
         if verbose:
@@ -420,11 +403,7 @@ def backtest_one_stock(
             trade_state_runtime=trade_state_runtime,
         )
         write_single_stock_outputs(
-            cfg=cfg,
-            stock_code=stock_code,
-            signal_payload=signal_payload,
-            price_df=df_price,
-            trades_df=trades_df,
+            cfg=cfg, stock_code=stock_code, signal_payload=signal_payload, price_df=df_price, trades_df=trades_df
         )
     diagnostics = {
         "t1_stats": t1_stats,

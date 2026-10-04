@@ -6,24 +6,23 @@ the runtime owns graph compilation, node identity, memory lifetime, and
 execution.  This is intentionally a batch kernel rather than a legacy
 executor fallback, so the same compiled plan is used by all resident callers.
 """
+
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
 import hashlib
 import inspect
+from collections.abc import Iterable, Mapping
 
 import numpy as np
 import pandas as pd
 
-from core.panel_contracts import FeatureBatch
 from core.exceptions import DataValidationError
-from strategies.api import (
-    SharedArrayBatchKernel as ArrayBatchKernel,
-    SharedBaseRef as BaseRef,
-    SharedFeatureGraph as FeatureGraph,
-    SharedFeatureNodeSpec as FeatureNodeSpec,
-    SharedFeatureRef as FeatureRef,
-)
+from core.panel_contracts import FeatureBatch
+from strategies.api import SharedArrayBatchKernel as ArrayBatchKernel
+from strategies.api import SharedBaseRef as BaseRef
+from strategies.api import SharedFeatureGraph as FeatureGraph
+from strategies.api import SharedFeatureNodeSpec as FeatureNodeSpec
+from strategies.api import SharedFeatureRef as FeatureRef
 
 
 class HookPanelView:
@@ -88,9 +87,9 @@ def _source_hash(strategy_type: type, output_names: tuple[str, ...]) -> str:
     except (OSError, TypeError):
         source = repr(getattr(target, "__code__", target))
     return hashlib.sha256(
-        repr(("shared-panel-hook-v1", strategy_type.__module__, strategy_type.__qualname__, output_names, source)).encode(
-            "utf-8"
-        )
+        repr(
+            ("shared-panel-hook-v1", strategy_type.__module__, strategy_type.__qualname__, output_names, source)
+        ).encode("utf-8")
     ).hexdigest()
 
 
@@ -111,13 +110,7 @@ def build_shared_panel_feature_graph(
     """
 
     inputs = tuple(
-        dict.fromkeys(
-            (
-                "stock_code",
-                "trade_date",
-                *(str(name).strip() for name in input_names if str(name).strip()),
-            )
-        )
+        dict.fromkeys(("stock_code", "trade_date", *(str(name).strip() for name in input_names if str(name).strip())))
     )
     outputs = tuple(dict.fromkeys(str(name).strip() for name in output_names if str(name).strip()))
     if not graph_id.strip() or not inputs and not outputs:
@@ -130,22 +123,16 @@ def build_shared_panel_feature_graph(
     def execute(values: Mapping[str, np.ndarray], row_space: object) -> Mapping[str, object]:
         result = strategy_type().compute_features(HookPanelView(values, row_space))
         if not isinstance(result, FeatureBatch):
-            raise DataValidationError(
-                f"{strategy_type.__module__} feature hook must return FeatureBatch"
-            )
+            raise DataValidationError(f"{strategy_type.__module__} feature hook must return FeatureBatch")
         columns = result.columns
         actual = tuple(str(name) for name in columns)
         if actual != outputs:
-            raise DataValidationError(
-                f"shared panel feature columns {actual} do not match declared {outputs}"
-            )
+            raise DataValidationError(f"shared panel feature columns {actual} do not match declared {outputs}")
         built: dict[str, object] = {}
         for name in outputs:
             values_array = np.asarray(columns[name])
             if values_array.ndim != 1 or len(values_array) != int(getattr(row_space, "n_rows")):
-                raise DataValidationError(
-                    f"shared panel feature {name!r} is not aligned to the row space"
-                )
+                raise DataValidationError(f"shared panel feature {name!r} is not aligned to the row space")
             built[name] = values_array
         return built
 

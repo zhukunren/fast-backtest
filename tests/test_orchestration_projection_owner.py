@@ -36,26 +36,17 @@ def test_assessment_projection_dispatches_ledger_source_and_attaches_topn(monkey
             return base.assign(**{"实际交易段交易笔数": extra.iloc[0]["实际交易段交易笔数"]})
 
     monkeypatch.setattr(
-        "backtest.evaluation.assess.build_assess_summary_from_broker",
-        _AssessFacade.build_assess_summary_from_broker,
+        "backtest.evaluation.assess.build_assess_summary_from_broker", _AssessFacade.build_assess_summary_from_broker
     )
     monkeypatch.setattr(
         "backtest.evaluation.assess.attach_topn_trade_segments_summary",
         _AssessFacade.attach_topn_trade_segments_summary,
     )
 
-    source = LedgerAssessmentSource(
-        equity_curve=pd.DataFrame(),
-        fills_df=pd.DataFrame(),
-        risk_fills_df=pd.DataFrame(),
-    )
+    source = LedgerAssessmentSource(equity_curve=pd.DataFrame(), fills_df=pd.DataFrame(), risk_fills_df=pd.DataFrame())
     ctx = SimpleNamespace()
     result = assessment_owner.project_assessment_summary(
-        ctx,
-        assessment_source=source,
-        engine_id="broker",
-        assess_stock_count=1,
-        topn_summary_df=topn_df,
+        ctx, assessment_source=source, engine_id="broker", assess_stock_count=1, topn_summary_df=topn_df
     )
 
     assert int(result.iloc[0]["交易笔数"]) == 1

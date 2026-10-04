@@ -1,4 +1,5 @@
 """Small dependency-light statistical primitives for the frozen analysis plan."""
+
 from __future__ import annotations
 
 import math
@@ -97,10 +98,7 @@ def holm_adjust(p_values: Mapping[str, float]) -> dict[str, float]:
 
 
 def bonferroni_adjust(p_values: Mapping[str, float]) -> dict[str, float]:
-    cleaned = {
-        str(key): float(value)
-        for key, value in p_values.items()
-    }
+    cleaned = {str(key): float(value) for key, value in p_values.items()}
     if any(not 0.0 <= value <= 1.0 for value in cleaned.values()):
         raise StatisticsError("p-values must be between 0 and 1")
     multiplier = len(cleaned)
@@ -108,10 +106,7 @@ def bonferroni_adjust(p_values: Mapping[str, float]) -> dict[str, float]:
 
 
 def benjamini_hochberg_adjust(p_values: Mapping[str, float]) -> dict[str, float]:
-    cleaned = {
-        str(key): float(value)
-        for key, value in p_values.items()
-    }
+    cleaned = {str(key): float(value) for key, value in p_values.items()}
     if any(not 0.0 <= value <= 1.0 for value in cleaned.values()):
         raise StatisticsError("p-values must be between 0 and 1")
     ordered = sorted(cleaned.items(), key=lambda item: (item[1], item[0].casefold()))
@@ -127,11 +122,7 @@ def benjamini_hochberg_adjust(p_values: Mapping[str, float]) -> dict[str, float]
 
 
 def summarize_paired_budget_rows(
-    rows: Sequence[Mapping[str, Any]],
-    *,
-    left_condition: str,
-    right_condition: str,
-    budget: int,
+    rows: Sequence[Mapping[str, Any]], *, left_condition: str, right_condition: str, budget: int
 ) -> dict[str, Any]:
     selected = [
         item
@@ -147,10 +138,7 @@ def summarize_paired_budget_rows(
     pairs = [pair for pair in keyed.values() if left_condition in pair and right_condition in pair]
     if not pairs:
         raise StatisticsError("no complete paired budget rows")
-    test = mcnemar_exact(
-        [pair[left_condition] for pair in pairs],
-        [pair[right_condition] for pair in pairs],
-    )
+    test = mcnemar_exact([pair[left_condition] for pair in pairs], [pair[right_condition] for pair in pairs])
     return {
         "left_condition": left_condition,
         "right_condition": right_condition,

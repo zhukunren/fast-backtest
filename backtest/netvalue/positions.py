@@ -1,4 +1,5 @@
 """Stable public facade for net-value position calculations."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -14,25 +15,12 @@ from core.constants import (
 )
 from core.exceptions import ConfigurationError
 from core.logging import log_warn
+
 from ..costs import get_tc, is_cost_enabled
 from . import positions_cash as _cash
 from . import positions_close as _close
 from . import positions_next_open as _next_open
 from . import positions_runtime_helpers as _runtime
-from .positions_runtime_helpers import _compile_close_return_jit as _compile_close_return_jit_impl
-from .positions_runtime_helpers import (
-    NetValueRuntime,
-    _NET_VALUE_RUNTIME,
-    _apply_pending_open_exit_returns,
-    _build_entry_exit_from_direction,
-    _buy_exec_price_series,
-    _filter_invalid_execution_prices,
-    _normalize_buy_timing,
-    _numeric_quote_array,
-    _prepare_trade_frame,
-    _stable_net_value,
-    _use_net_value_jit,
-)
 from .positions_cost_helpers import (
     _apply_cash_accounting,
     _apply_costs_rate,
@@ -46,6 +34,20 @@ from .positions_cost_helpers import (
     _infer_exec_flags_next_open,
     _safe_last_value,
 )
+from .positions_runtime_helpers import (
+    _NET_VALUE_RUNTIME,
+    NetValueRuntime,
+    _apply_pending_open_exit_returns,
+    _build_entry_exit_from_direction,
+    _buy_exec_price_series,
+    _filter_invalid_execution_prices,
+    _normalize_buy_timing,
+    _numeric_quote_array,
+    _prepare_trade_frame,
+    _stable_net_value,
+    _use_net_value_jit,
+)
+from .positions_runtime_helpers import _compile_close_return_jit as _compile_close_return_jit_impl
 from .result import PositionAccountingResult
 
 
@@ -98,7 +100,9 @@ def _configure_implementations() -> None:
     _cash._build_frame_cost_summary = _build_frame_cost_summary
 
 
-def add_position_and_returns(df: pd.DataFrame, *, execution_policy=None, apply_costs: bool = True, cfg=None) -> pd.DataFrame:
+def add_position_and_returns(
+    df: pd.DataFrame, *, execution_policy=None, apply_costs: bool = True, cfg=None
+) -> pd.DataFrame:
     _configure_implementations()
     return _next_open.add_position_and_returns(df, execution_policy=execution_policy, apply_costs=apply_costs, cfg=cfg)
 
@@ -154,59 +158,33 @@ def add_position_and_returns_close_jit(
 ) -> pd.DataFrame:
     _configure_implementations()
     return _close.add_position_and_returns_close_jit(
-        df,
-        allow_intraday=allow_intraday,
-        shift_t1_sell=shift_t1_sell,
-        runtime=runtime,
+        df, allow_intraday=allow_intraday, shift_t1_sell=shift_t1_sell, runtime=runtime
     )
 
 
 def build_position_and_returns_close_result(
-    df: pd.DataFrame,
-    *,
-    execution_policy=None,
-    cfg=None,
-    runtime: NetValueRuntime | None = None,
+    df: pd.DataFrame, *, execution_policy=None, cfg=None, runtime: NetValueRuntime | None = None
 ) -> PositionAccountingResult:
     _configure_implementations()
     return _close.build_position_and_returns_close_result(
-        df,
-        execution_policy=execution_policy,
-        cfg=cfg,
-        runtime=runtime,
+        df, execution_policy=execution_policy, cfg=cfg, runtime=runtime
     )
 
 
 def add_position_and_returns_close_auto(
-    df: pd.DataFrame,
-    *,
-    execution_policy=None,
-    cfg=None,
-    runtime: NetValueRuntime | None = None,
+    df: pd.DataFrame, *, execution_policy=None, cfg=None, runtime: NetValueRuntime | None = None
 ) -> pd.DataFrame:
     return build_position_and_returns_close_result(
-        df,
-        execution_policy=execution_policy,
-        cfg=cfg,
-        runtime=runtime,
+        df, execution_policy=execution_policy, cfg=cfg, runtime=runtime
     ).frame
 
 
 def add_position_and_returns_close(
-    df: pd.DataFrame,
-    *,
-    allow_intraday: bool | None = None,
-    execution_policy=None,
-    apply_costs: bool = True,
-    cfg=None,
+    df: pd.DataFrame, *, allow_intraday: bool | None = None, execution_policy=None, apply_costs: bool = True, cfg=None
 ) -> pd.DataFrame:
     _configure_implementations()
     return _close.add_position_and_returns_close(
-        df,
-        allow_intraday=allow_intraday,
-        execution_policy=execution_policy,
-        apply_costs=apply_costs,
-        cfg=cfg,
+        df, allow_intraday=allow_intraday, execution_policy=execution_policy, apply_costs=apply_costs, cfg=cfg
     )
 
 

@@ -1,4 +1,5 @@
 """Typed runtime state for rolling portfolio allocation."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -29,22 +30,13 @@ class FilteredSelectionRows:
     terminal_dropped: int
 
 
-def resolve_group_values(
-    quote_store: QuoteStore,
-    *,
-    use_group_cap: bool,
-    group_name: str,
-) -> np.ndarray | None:
+def resolve_group_values(quote_store: QuoteStore, *, use_group_cap: bool, group_name: str) -> np.ndarray | None:
     if not use_group_cap:
         return None
     if group_name.casefold() in {"", "none", "code_prefix", "market"}:
-        raise DataValidationError(
-            "portfolio.diversify_group_by 不再支持内置分组；必须是 QuoteStore 中的自定义列。"
-        )
+        raise DataValidationError("portfolio.diversify_group_by 不再支持内置分组；必须是 QuoteStore 中的自定义列。")
     if group_name not in quote_store.columns:
-        raise DataValidationError(
-            f"portfolio.diversify_group_by={group_name!r} 不在 QuoteStore 中。"
-        )
+        raise DataValidationError(f"portfolio.diversify_group_by={group_name!r} 不在 QuoteStore 中。")
     return quote_store.column(group_name)
 
 
@@ -127,12 +119,7 @@ class EmptyReentryController:
         self._slot_groups = _build_slot_groups(int(self.num_j), int(self.num_i))
 
     def eligible_open_slots(
-        self,
-        *,
-        day_idx: int,
-        signals_present: bool,
-        slots_to_process: Sequence[int],
-        rows_list: Sequence[list[dict]],
+        self, *, day_idx: int, signals_present: bool, slots_to_process: Sequence[int], rows_list: Sequence[list[dict]]
     ) -> set[int]:
         slots = sorted(int(slot_idx) for slot_idx in slots_to_process)
         if not slots:
@@ -155,21 +142,14 @@ class EmptyReentryController:
             self._idle_ready = all_empty_available and not signals_present
         return eligible
 
-    def _all_slots_empty_available(
-        self,
-        slots: Sequence[int],
-        rows_list: Sequence[list[dict]],
-    ) -> bool:
+    def _all_slots_empty_available(self, slots: Sequence[int], rows_list: Sequence[list[dict]]) -> bool:
         if len(slots) != len(self._slot_groups):
             return False
         return all(is_empty_value(rows_list[slot_idx][-1].get(COL_STOCK_CODE)) for slot_idx in slots)
 
 
 def _order_slots_for_assignment(
-    slots_to_process: list[int],
-    *,
-    slot_assignment_mode: str,
-    round_robin_cursor: int,
+    slots_to_process: list[int], *, slot_assignment_mode: str, round_robin_cursor: int
 ) -> list[int]:
     ordered_slots = sorted(slots_to_process)
     if slot_assignment_mode != "round_robin" or len(ordered_slots) <= 1:
@@ -194,17 +174,11 @@ def _schedule_slot_for_revisit(
 
 
 def _prime_slot_schedule(
-    *,
-    rows_list: list[list[dict]],
-    trade_day_index: dict[np.datetime64, int],
-    avail_by_day_idx: list[list[int]],
+    *, rows_list: list[list[dict]], trade_day_index: dict[np.datetime64, int], avail_by_day_idx: list[list[int]]
 ) -> None:
     for slot_idx in range(len(rows_list)):
         _schedule_slot_for_revisit(
-            slot_idx=slot_idx,
-            rows_list=rows_list,
-            trade_day_index=trade_day_index,
-            avail_by_day_idx=avail_by_day_idx,
+            slot_idx=slot_idx, rows_list=rows_list, trade_day_index=trade_day_index, avail_by_day_idx=avail_by_day_idx
         )
 
 
@@ -230,17 +204,12 @@ def _prepare_day_slots_for_assignment(
     if next_date is None and buy_timing != "signal_close":
         return [], next_date, None
     ordered_slots = _order_slots_for_assignment(
-        slots_to_process,
-        slot_assignment_mode=slot_assignment_mode,
-        round_robin_cursor=round_robin_cursor,
+        slots_to_process, slot_assignment_mode=slot_assignment_mode, round_robin_cursor=round_robin_cursor
     )
     if use_fill_all_reentry:
         return ordered_slots, next_date, None
     eligible_open_slots = reentry_controller.eligible_open_slots(
-        day_idx=day_idx,
-        signals_present=signals_present,
-        slots_to_process=ordered_slots,
-        rows_list=rows_list,
+        day_idx=day_idx, signals_present=signals_present, slots_to_process=ordered_slots, rows_list=rows_list
     )
     return ordered_slots, next_date, eligible_open_slots
 
@@ -260,44 +229,19 @@ def _finalize_slot_for_day(
         append_empty_slot_row(rows, next_date=next_date)
     if next_date is not None:
         _schedule_slot_for_revisit(
-            slot_idx=slot_idx,
-            rows_list=rows_list,
-            trade_day_index=trade_day_index,
-            avail_by_day_idx=avail_by_day_idx,
+            slot_idx=slot_idx, rows_list=rows_list, trade_day_index=trade_day_index, avail_by_day_idx=avail_by_day_idx
         )
 
 
 def build_trade_day_runtime(
-    *,
-    trade_days: list[pd.Timestamp],
-    full_window_end_ts: pd.Timestamp,
-) -> tuple[
-    dict[pd.Timestamp, pd.Timestamp],
-    np.ndarray,
-    dict[np.datetime64, int],
-    np.datetime64,
-    list[list[int]],
-]:
-    next_date_map = {
-        trade_days[index]: trade_days[index + 1]
-        for index in range(len(trade_days) - 1)
-    }
+    *, trade_days: list[pd.Timestamp], full_window_end_ts: pd.Timestamp
+) -> tuple[dict[pd.Timestamp, pd.Timestamp], np.ndarray, dict[np.datetime64, int], np.datetime64, list[list[int]]]:
+    next_date_map = {trade_days[index]: trade_days[index + 1] for index in range(len(trade_days) - 1)}
     trade_days_np = np.array(trade_days, dtype="datetime64[ns]")
-    trade_day_index = {
-        trade_days_np[index]: index for index in range(len(trade_days_np))
-    }
-    full_window_end_np = np.datetime64(
-        pd.Timestamp(full_window_end_ts).normalize(),
-        "ns",
-    )
+    trade_day_index = {trade_days_np[index]: index for index in range(len(trade_days_np))}
+    full_window_end_np = np.datetime64(pd.Timestamp(full_window_end_ts).normalize(), "ns")
     avail_by_day_idx: list[list[int]] = [[] for _ in trade_days_np]
-    return (
-        next_date_map,
-        trade_days_np,
-        trade_day_index,
-        full_window_end_np,
-        avail_by_day_idx,
-    )
+    return (next_date_map, trade_days_np, trade_day_index, full_window_end_np, avail_by_day_idx)
 
 
 @dataclass(frozen=True, slots=True)
@@ -410,17 +354,11 @@ class AllocationResultProjector:
     diagnostics: AllocationDiagnostics
 
     def build(self) -> AllocationBuildResult:
-        out = {
-            name: pd.DataFrame(rows, columns=self.inputs.out_cols)
-            for name, rows in self.state.dfs_rows.items()
-        }
+        out = {name: pd.DataFrame(rows, columns=self.inputs.out_cols) for name, rows in self.state.dfs_rows.items()}
         self._log_constraint_summary()
         if self.inputs.use_group_cap:
             self._log_group_cap_summary()
-        return AllocationBuildResult(
-            trading_dfs=out,
-            diagnostics=self.diagnostics.to_dict(),
-        )
+        return AllocationBuildResult(trading_dfs=out, diagnostics=self.diagnostics.to_dict())
 
     def _log_constraint_summary(self) -> None:
         diagnostics = self.diagnostics

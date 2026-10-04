@@ -1,9 +1,9 @@
 """Factor-only Web read models; no strategy payload union is allowed."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
-
 
 FACTOR_CLASSIFICATIONS = frozenset({"Invalid", "Unmet", "Passed", "Diagnostic"})
 

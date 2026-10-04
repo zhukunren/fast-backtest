@@ -15,16 +15,12 @@ from backtest.allocation.segment import build_trade_windows_from_signals
 from core.dataframe_schema import normalize_price_frame
 from core.exceptions import DataValidationError, TradeSegmentError
 
-
 pytestmark = pytest.mark.unit
 
 
 def _make_policy():
     return SimpleNamespace(
-        buy_timing="next_open",
-        sell_timing="signal_close",
-        shift_t1_sell=False,
-        allow_intraday=False,
+        buy_timing="next_open", sell_timing="signal_close", shift_t1_sell=False, allow_intraday=False
     )
 
 

@@ -1,4 +1,5 @@
 """Catalog cache facade and detail projection for the Web strategy library."""
+
 from __future__ import annotations
 
 import json
@@ -9,26 +10,15 @@ from typing import Any, cast
 
 from web import library_cache
 from web.cache_generation import web_cache_current_pointer_path
-from web.library_catalog_entry import (
-    build_library_entry as _build_library_entry,
-    scan_library_entries as _scan_library_entries_impl,
-    sort_library_entries as _sort_library_entries,  # noqa: F401 - test owner handle
-)
-from web.library_catalog_metrics import (
-    derive_curve_metrics as _derive_curve_metrics,
-    normalize_drawdown_metric as _normalize_drawdown_metric,
-)
-from web.library_catalog_views import (
-    build_catalog_evaluation as _build_catalog_evaluation,
-    build_catalog_filters as _build_catalog_filters,
-    build_catalog_overview as _build_catalog_overview,
-)
-from web.library_metadata import (
-    LIBRARY_ROOT,
-    _parse_strategy_config,
-    _resolve_library_strategy_file,
-)
-
+from web.library_catalog_entry import build_library_entry as _build_library_entry
+from web.library_catalog_entry import scan_library_entries as _scan_library_entries_impl
+from web.library_catalog_entry import sort_library_entries as _sort_library_entries  # noqa: F401 - test owner handle
+from web.library_catalog_metrics import derive_curve_metrics as _derive_curve_metrics
+from web.library_catalog_metrics import normalize_drawdown_metric as _normalize_drawdown_metric
+from web.library_catalog_views import build_catalog_evaluation as _build_catalog_evaluation
+from web.library_catalog_views import build_catalog_filters as _build_catalog_filters
+from web.library_catalog_views import build_catalog_overview as _build_catalog_overview
+from web.library_metadata import LIBRARY_ROOT, _parse_strategy_config, _resolve_library_strategy_file
 
 _LIBRARY_CATALOG_CACHE_TTL_SEC = 2.0
 _library_catalog_cache_lock = threading.Lock()
@@ -36,13 +26,9 @@ _library_catalog_cache: tuple[float, tuple[Any, ...], dict[str, Any]] | None = N
 
 # The catalog route is a navigation index. Keep source-level strategy prose in
 # the detail endpoint so a list refresh does not transfer every full manifest.
-_CATALOG_SUMMARY_EXCLUDED_FIELDS = frozenset({
-    "buy_logic",
-    "sell_logic",
-    "position_text",
-    "strategy_description",
-    "description_diagnostics",
-})
+_CATALOG_SUMMARY_EXCLUDED_FIELDS = frozenset(
+    {"buy_logic", "sell_logic", "position_text", "strategy_description", "description_diagnostics"}
+)
 
 
 def _catalog_path_signature(path: Path) -> tuple[int, int] | None:
@@ -106,21 +92,13 @@ def get_library_catalog() -> dict[str, Any]:
     source_signature = _library_catalog_source_signature()
     with _library_catalog_cache_lock:
         cached = _library_catalog_cache
-        if (
-            cached is not None
-            and now - cached[0] < _LIBRARY_CATALOG_CACHE_TTL_SEC
-            and cached[1] == source_signature
-        ):
+        if cached is not None and now - cached[0] < _LIBRARY_CATALOG_CACHE_TTL_SEC and cached[1] == source_signature:
             return cast(dict[str, Any], json.loads(json.dumps(cached[2], ensure_ascii=False)))
 
         entries = _scan_library_entries()
         overview = _build_catalog_overview(entries)
         overview.pop("_evaluation", None)
-        catalog = {
-            "overview": overview,
-            "filters": _build_catalog_filters(entries),
-            "items": entries,
-        }
+        catalog = {"overview": overview, "filters": _build_catalog_filters(entries), "items": entries}
         _library_catalog_cache = (time.monotonic(), source_signature, catalog)
         return cast(dict[str, Any], json.loads(json.dumps(catalog, ensure_ascii=False)))
 
@@ -135,18 +113,10 @@ def get_library_catalog_summary() -> dict[str, Any]:
         "overview": catalog.get("overview", {}),
         "filters": catalog.get("filters", {}),
         "evaluation": _build_catalog_evaluation(
-            [
-                item
-                for item in items
-                if isinstance(item, dict) and item.get("cache_status") == "valid"
-            ]
+            [item for item in items if isinstance(item, dict) and item.get("cache_status") == "valid"]
         ),
         "items": [
-            {
-                key: value
-                for key, value in item.items()
-                if key not in _CATALOG_SUMMARY_EXCLUDED_FIELDS
-            }
+            {key: value for key, value in item.items() if key not in _CATALOG_SUMMARY_EXCLUDED_FIELDS}
             for item in items
             if isinstance(item, dict)
         ],
@@ -157,14 +127,22 @@ def get_library_catalog_summary() -> dict[str, Any]:
 # Single-strategy detail reads
 # ---------------------------------------------------------------------------
 
+
 def _definition_detail(directory: Path) -> dict[str, Any] | None:
     """Expose a registered strategy's rules without implying a backtest result."""
     if not directory.is_dir() or not (directory / "config.ini").is_file():
         return None
     entry = _build_library_entry(directory)
     for key in (
-        "cum_return", "ann_return", "max_drawdown", "sharpe", "calmar",
-        "win_rate", "trade_count", "final_net_value", "avg_trade_return",
+        "cum_return",
+        "ann_return",
+        "max_drawdown",
+        "sharpe",
+        "calmar",
+        "win_rate",
+        "trade_count",
+        "final_net_value",
+        "avg_trade_return",
     ):
         entry[key] = None
     entry["sparkline"] = []
@@ -216,21 +194,12 @@ def get_library_detail(name: str) -> dict[str, Any] | None:
     if isinstance(cached_library_strategy, dict):
         # A directory rename moves the immutable generation as-is. Present the
         # current library identity without rewriting cache artifacts on disk.
-        detail["library_strategy"] = {
-            **cached_library_strategy,
-            "name": name,
-        }
+        detail["library_strategy"] = {**cached_library_strategy, "name": name}
     detail["name"] = name
     # Curves own artifact reads; keep the import lazy to avoid an import cycle.
     from web.library_curves import get_library_net_value
 
-    curve_metrics = _derive_curve_metrics(
-        get_library_net_value(
-            name,
-            snapshot=snapshot,
-            include_benchmark=False,
-        )
-    )
+    curve_metrics = _derive_curve_metrics(get_library_net_value(name, snapshot=snapshot, include_benchmark=False))
     if curve_metrics:
         detail.update(curve_metrics)
     if "max_drawdown" in detail:
@@ -239,9 +208,7 @@ def get_library_detail(name: str) -> dict[str, Any] | None:
     if isinstance(result, dict):
         normalized_result = dict(result)
         if "max_drawdown" in normalized_result:
-            normalized_result["max_drawdown"] = _normalize_drawdown_metric(
-                normalized_result.get("max_drawdown")
-            )
+            normalized_result["max_drawdown"] = _normalize_drawdown_metric(normalized_result.get("max_drawdown"))
         if curve_metrics:
             normalized_result.update(curve_metrics)
         detail["result"] = normalized_result

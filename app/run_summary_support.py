@@ -53,7 +53,9 @@ def build_assess_summary_metrics(summary_df: pd.DataFrame | None) -> AssessSumma
     if summary_df is None or summary_df.empty:
         return None
 
-    stock_count = int(_sum_numeric_column(summary_df, "评估股票数")) if "评估股票数" in summary_df.columns else len(summary_df)
+    stock_count = (
+        int(_sum_numeric_column(summary_df, "评估股票数")) if "评估股票数" in summary_df.columns else len(summary_df)
+    )
     trade_count = _sum_numeric_column(summary_df, "交易笔数")
     positive_trade_count = _sum_numeric_column(summary_df, "收益率为正的交易笔数")
     trade_mul = _sum_numeric_column(summary_df, "单笔平均收益率*交易笔数")
@@ -102,10 +104,7 @@ def build_assess_summary_lines(summary_df: pd.DataFrame | None) -> list[str]:
 
 
 def build_curve_summary_lines(
-    *,
-    result: RunResult,
-    diagnostic_path,
-    diagnostic_report: dict[str, Any] | None,
+    *, result: RunResult, diagnostic_path, diagnostic_report: dict[str, Any] | None
 ) -> list[str]:
     payload = result.payload
     if not isinstance(payload, CurvePayload) or payload.metrics is None:
@@ -116,10 +115,7 @@ def build_curve_summary_lines(
     if result.request.signal_stock_count > 0:
         lines.append(f"出现买入信号的股票数量: {result.request.signal_stock_count}")
     lines.extend(
-        [
-            f"累计收益率: {(metrics.final_net_value - 1) * 100:.2f}%",
-            f"最大回撤: {metrics.max_drawdown * 100:.2f}%",
-        ]
+        [f"累计收益率: {(metrics.final_net_value - 1) * 100:.2f}%", f"最大回撤: {metrics.max_drawdown * 100:.2f}%"]
     )
     if metrics.actual_segment_trade_count > 0:
         lines.extend(

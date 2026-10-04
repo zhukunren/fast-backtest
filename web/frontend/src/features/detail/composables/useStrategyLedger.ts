@@ -12,9 +12,17 @@ export interface TableColumn {
 }
 
 function filterLedgerRows(rows: TableRow[], queryValue: string): TableRow[] {
-  const query = String(queryValue || '').trim().toLowerCase()
+  const query = String(queryValue || '')
+    .trim()
+    .toLowerCase()
   if (!query) return rows
-  return rows.filter(row => Object.values(row).some(value => String(value ?? '').toLowerCase().includes(query)))
+  return rows.filter((row) =>
+    Object.values(row).some((value) =>
+      String(value ?? '')
+        .toLowerCase()
+        .includes(query),
+    ),
+  )
 }
 
 function ledgerRowValue(row: TableRow, keys: string[]): unknown {
@@ -30,7 +38,9 @@ function ledgerRowDate(row: TableRow): string {
 }
 
 function ledgerRowDirection(row: TableRow): 'buy' | 'sell' | 'other' {
-  const value = String(ledgerRowValue(row, ['方向', '成交方向', 'direction', 'side', 'action']) ?? '').trim().toLowerCase()
+  const value = String(ledgerRowValue(row, ['方向', '成交方向', 'direction', 'side', 'action']) ?? '')
+    .trim()
+    .toLowerCase()
   if (value.includes('买') || value === 'buy') return 'buy'
   if (value.includes('卖') || value === 'sell') return 'sell'
   return 'other'
@@ -50,7 +60,7 @@ function buildTableCsv(rows: ReadonlyArray<Record<string, unknown>>, columnKeys?
   const columns = columnKeys?.length ? columnKeys : Object.keys(rows[0])
   return `\uFEFF${[
     columns.map(csvEscapeCell).join(','),
-    ...rows.map(row => columns.map(column => csvEscapeCell(row[column])).join(',')),
+    ...rows.map((row) => columns.map((column) => csvEscapeCell(row[column])).join(',')),
   ].join('\r\n')}`
 }
 
@@ -96,54 +106,56 @@ export function useStrategyLedger(options: {
 
   const executionColumns = computed<TableColumn[]>(() => {
     const rawColumns = Array.isArray(trades.value?.execution_columns) ? trades.value.execution_columns : []
-    if (rawColumns.length) return rawColumns.map(column => ({ key: column, label: column }))
+    if (rawColumns.length) return rawColumns.map((column) => ({ key: column, label: column }))
     const sample = Array.isArray(trades.value?.execution_records) ? trades.value?.execution_records?.[0] : null
-    return sample ? Object.keys(sample).map(column => ({ key: column, label: column })) : []
+    return sample ? Object.keys(sample).map((column) => ({ key: column, label: column })) : []
   })
 
-  const executionRows = computed<TableRow[]>(() => Array.isArray(trades.value?.execution_records) ? trades.value.execution_records : [])
+  const executionRows = computed<TableRow[]>(() =>
+    Array.isArray(trades.value?.execution_records) ? trades.value.execution_records : [],
+  )
 
-  const latestExecutionRows = computed<TableRow[]>(() => (
+  const latestExecutionRows = computed<TableRow[]>(() =>
     executionRows.value
       .map((row, index) => ({ row, index, date: ledgerRowDate(row) }))
       .sort((left, right) => right.date.localeCompare(left.date) || right.index - left.index)
       .slice(0, 5)
-      .map(item => item.row)
-  ))
+      .map((item) => item.row),
+  )
 
   const filteredExecutionRows = computed<TableRow[]>(() => filterLedgerRows(executionRows.value, executionSearch.value))
   const canExportExecutionCsv = computed(() => filteredExecutionRows.value.length > 0)
 
   const orderColumns = computed<TableColumn[]>(() => {
     const rawColumns = Array.isArray(trades.value?.order_columns) ? trades.value.order_columns : []
-    if (rawColumns.length) return rawColumns.map(column => ({ key: column, label: column }))
+    if (rawColumns.length) return rawColumns.map((column) => ({ key: column, label: column }))
     const sample = Array.isArray(trades.value?.order_records) ? trades.value?.order_records?.[0] : null
-    return sample ? Object.keys(sample).map(column => ({ key: column, label: column })) : []
+    return sample ? Object.keys(sample).map((column) => ({ key: column, label: column })) : []
   })
 
-  const orderRows = computed<TableRow[]>(() => Array.isArray(trades.value?.order_records) ? trades.value.order_records : [])
+  const orderRows = computed<TableRow[]>(() =>
+    Array.isArray(trades.value?.order_records) ? trades.value.order_records : [],
+  )
   const filteredOrderRows = computed<TableRow[]>(() => filterLedgerRows(orderRows.value, orderSearch.value))
   const canExportOrderCsv = computed(() => filteredOrderRows.value.length > 0)
 
-  const totalExecutionCount = computed(() => (
+  const totalExecutionCount = computed(() =>
     fullTradesLoaded.value
       ? executionRows.value.length
-      : tradeSummary.value?.summary.execution_record_count ?? executionRows.value.length
-  ))
+      : (tradeSummary.value?.summary.execution_record_count ?? executionRows.value.length),
+  )
 
-  const totalOrderCount = computed(() => (
+  const totalOrderCount = computed(() =>
     fullTradesLoaded.value
       ? orderRows.value.length
-      : tradeSummary.value?.summary.order_record_count ?? orderRows.value.length
-  ))
+      : (tradeSummary.value?.summary.order_record_count ?? orderRows.value.length),
+  )
 
   const ledgerDateRangeText = computed(() => {
     if (!fullTradesLoaded.value) {
       const range = tradeSummary.value?.summary.execution_date_range
       if (range?.first && range.last) {
-        return range.first === range.last
-          ? `成交日期 ${range.first}`
-          : `成交区间 ${range.first} 至 ${range.last}`
+        return range.first === range.last ? `成交日期 ${range.first}` : `成交区间 ${range.first} 至 ${range.last}`
       }
     }
     const dates = executionRows.value
@@ -158,8 +170,8 @@ export function useStrategyLedger(options: {
 
   const ledgerSummaryCards = computed<DetailMetricCell[]>(() => {
     const directions = executionRows.value.map(ledgerRowDirection)
-    const previewBuyCount = directions.filter(value => value === 'buy').length
-    const previewSellCount = directions.filter(value => value === 'sell').length
+    const previewBuyCount = directions.filter((value) => value === 'buy').length
+    const previewSellCount = directions.filter((value) => value === 'sell').length
     const buyCount = fullTradesLoaded.value ? previewBuyCount : null
     const sellCount = fullTradesLoaded.value ? previewSellCount : null
     return [
@@ -170,13 +182,17 @@ export function useStrategyLedger(options: {
     ]
   })
 
-  const executionPanelSummary = computed(() => ledgerPanelSummary('逐笔成交', filteredExecutionRows.value.length, totalExecutionCount.value))
-  const executionPreviewSummary = computed(() => (
+  const executionPanelSummary = computed(() =>
+    ledgerPanelSummary('逐笔成交', filteredExecutionRows.value.length, totalExecutionCount.value),
+  )
+  const executionPreviewSummary = computed(() =>
     totalExecutionCount.value
       ? `最近 ${latestExecutionRows.value.length} 条 · 共 ${totalExecutionCount.value} 条成交${fullTradesLoaded.value ? '' : ' · 摘要预览'}`
-      : '暂无逐笔成交记录'
-  ))
-  const orderPanelSummary = computed(() => ledgerPanelSummary('订单流水', filteredOrderRows.value.length, totalOrderCount.value))
+      : '暂无逐笔成交记录',
+  )
+  const orderPanelSummary = computed(() =>
+    ledgerPanelSummary('订单流水', filteredOrderRows.value.length, totalOrderCount.value),
+  )
 
   async function openAllExecutionRecords() {
     setDetailViewMode('advanced')
@@ -187,13 +203,19 @@ export function useStrategyLedger(options: {
 
   async function exportExecutionRecordsCsv() {
     if (!filteredExecutionRows.value.length) return
-    const content = buildTableCsv(filteredExecutionRows.value, executionColumns.value.map(c => c.key))
+    const content = buildTableCsv(
+      filteredExecutionRows.value,
+      executionColumns.value.map((c) => c.key),
+    )
     downloadTextFile(`${safeDownloadName(name())}_executions.csv`, content, 'text/csv;charset=utf-8;')
   }
 
   async function exportOrderRecordsCsv() {
     if (!filteredOrderRows.value.length) return
-    const content = buildTableCsv(filteredOrderRows.value, orderColumns.value.map(c => c.key))
+    const content = buildTableCsv(
+      filteredOrderRows.value,
+      orderColumns.value.map((c) => c.key),
+    )
     downloadTextFile(`${safeDownloadName(name())}_orders.csv`, content, 'text/csv;charset=utf-8;')
   }
 

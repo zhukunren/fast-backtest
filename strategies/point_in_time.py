@@ -1,4 +1,5 @@
 """Point-in-time-safe joins for preloaded auxiliary daily data."""
+
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
@@ -12,14 +13,11 @@ from core.invariants import assert_price_frame_preserved, capture_price_frame_in
 
 from .advanced import AdvancedStrategySpec, AuxiliaryDataSpec
 
-
 _PIT_AVAILABLE_COLUMN = "__pit_available_at__"
 
 
 def _frozen_frames(
-    value: Mapping[str, pd.DataFrame] | None,
-    *,
-    uppercase_keys: bool = False,
+    value: Mapping[str, pd.DataFrame] | None, *, uppercase_keys: bool = False
 ) -> Mapping[str, pd.DataFrame]:
     if value is None:
         return MappingProxyType({})
@@ -44,18 +42,11 @@ def _frozen_frames(
 class StrategyDataInputs:
     """Preloaded data frames keyed by declared dataset and reference symbol."""
 
-    auxiliary: Mapping[str, pd.DataFrame] = field(
-        default_factory=lambda: MappingProxyType({})
-    )
-    references: Mapping[str, pd.DataFrame] = field(
-        default_factory=lambda: MappingProxyType({})
-    )
+    auxiliary: Mapping[str, pd.DataFrame] = field(default_factory=lambda: MappingProxyType({}))
+    references: Mapping[str, pd.DataFrame] = field(default_factory=lambda: MappingProxyType({}))
 
     @classmethod
-    def from_value(
-        cls,
-        value: StrategyDataInputs | Mapping[str, Any] | None,
-    ) -> StrategyDataInputs:
+    def from_value(cls, value: StrategyDataInputs | Mapping[str, Any] | None) -> StrategyDataInputs:
         if value is None:
             return cls()
         if isinstance(value, cls):
@@ -64,10 +55,7 @@ class StrategyDataInputs:
             raise TypeError("strategy data inputs must be a mapping or StrategyDataInputs")
         return cls(
             auxiliary=_frozen_frames(value.get("auxiliary")),
-            references=_frozen_frames(
-                value.get("references"),
-                uppercase_keys=True,
-            ),
+            references=_frozen_frames(value.get("references"), uppercase_keys=True),
         )
 
 
@@ -94,12 +82,7 @@ def _group_indices(frame: pd.DataFrame, columns: tuple[str, ...]):
     return frame.groupby(list(columns), sort=False, dropna=False).indices
 
 
-def _require_non_null_keys(
-    frame: pd.DataFrame,
-    columns: tuple[str, ...],
-    *,
-    source: str,
-) -> None:
+def _require_non_null_keys(frame: pd.DataFrame, columns: tuple[str, ...], *, source: str) -> None:
     if not columns:
         return
     null_rows = frame.loc[:, list(columns)].isna().any(axis=1)
@@ -107,19 +90,11 @@ def _require_non_null_keys(
         raise ValueError(f"{source} contains null point-in-time keys: {list(columns)}")
 
 
-def _validate_point_in_time_contract(
-    panel: pd.DataFrame,
-    auxiliary: pd.DataFrame,
-    parsed: AuxiliaryDataSpec,
-) -> None:
+def _validate_point_in_time_contract(panel: pd.DataFrame, auxiliary: pd.DataFrame, parsed: AuxiliaryDataSpec) -> None:
     if not isinstance(auxiliary, pd.DataFrame):
         raise TypeError("auxiliary data must be a pandas.DataFrame")
     panel_required = {"trade_date", *parsed.key_columns}
-    auxiliary_required = {
-        parsed.available_at_column,
-        *parsed.key_columns,
-        *parsed.fields,
-    }
+    auxiliary_required = {parsed.available_at_column, *parsed.key_columns, *parsed.fields}
     missing_panel = sorted(panel_required - set(panel.columns), key=str.casefold)
     missing_auxiliary = sorted(auxiliary_required - set(auxiliary.columns), key=str.casefold)
     if missing_panel:
@@ -137,26 +112,19 @@ def _validate_point_in_time_contract(
 
 
 def _empty_point_in_time_result(
-    panel: pd.DataFrame,
-    auxiliary: pd.DataFrame,
-    parsed: AuxiliaryDataSpec,
+    panel: pd.DataFrame, auxiliary: pd.DataFrame, parsed: AuxiliaryDataSpec
 ) -> pd.DataFrame:
     out = panel.copy()
     for name in parsed.fields:
         out[name] = pd.Series(index=out.index, dtype=auxiliary[name].dtype)
     if parsed.available_at_output_col:
-        out[parsed.available_at_output_col] = pd.Series(
-            index=out.index,
-            dtype="datetime64[ns]",
-        )
+        out[parsed.available_at_output_col] = pd.Series(index=out.index, dtype="datetime64[ns]")
     out.attrs.update(getattr(panel, "attrs", {}) or {})
     return out
 
 
 def _join_point_in_time_group(
-    left_part: pd.DataFrame,
-    right_part: pd.DataFrame | None,
-    parsed: AuxiliaryDataSpec,
+    left_part: pd.DataFrame, right_part: pd.DataFrame | None, parsed: AuxiliaryDataSpec
 ) -> pd.DataFrame:
     if right_part is None or right_part.empty:
         part = left_part
@@ -165,8 +133,7 @@ def _join_point_in_time_group(
         part[_PIT_AVAILABLE_COLUMN] = pd.NaT
         return part
     available = right_part.loc[:, [_PIT_AVAILABLE_COLUMN, *parsed.fields]].sort_values(
-        _PIT_AVAILABLE_COLUMN,
-        kind="mergesort",
+        _PIT_AVAILABLE_COLUMN, kind="mergesort"
     )
     ordered_left = left_part.sort_values("trade_date", kind="mergesort")
     if parsed.join_policy == "exact":
@@ -188,11 +155,7 @@ def _join_point_in_time_group(
     )
 
 
-def _join_point_in_time_groups(
-    left: pd.DataFrame,
-    right: pd.DataFrame,
-    parsed: AuxiliaryDataSpec,
-) -> pd.DataFrame:
+def _join_point_in_time_groups(left: pd.DataFrame, right: pd.DataFrame, parsed: AuxiliaryDataSpec) -> pd.DataFrame:
     right_groups = {
         _group_key(key): right.iloc[list(positions)].copy()
         for key, positions in _group_indices(right, parsed.key_columns).items()
@@ -202,23 +165,12 @@ def _join_point_in_time_groups(
         pos = list(positions)
         left_part = left.iloc[pos].loc[:, ["trade_date"]].copy()
         left_part["__pit_row_order__"] = pos
-        joined_parts.append(
-            _join_point_in_time_group(
-                left_part,
-                right_groups.get(_group_key(key)),
-                parsed,
-            )
-        )
-    return pd.concat(joined_parts, ignore_index=True).sort_values(
-        "__pit_row_order__",
-        kind="mergesort",
-    )
+        joined_parts.append(_join_point_in_time_group(left_part, right_groups.get(_group_key(key)), parsed))
+    return pd.concat(joined_parts, ignore_index=True).sort_values("__pit_row_order__", kind="mergesort")
 
 
 def point_in_time_join(
-    panel: pd.DataFrame,
-    auxiliary: pd.DataFrame,
-    spec: AuxiliaryDataSpec | Mapping[str, object],
+    panel: pd.DataFrame, auxiliary: pd.DataFrame, spec: AuxiliaryDataSpec | Mapping[str, object]
 ) -> pd.DataFrame:
     """Join the latest record available no later than each signal date."""
     parsed = _coerce_spec(spec)
@@ -229,48 +181,33 @@ def point_in_time_join(
     right = _normalize_dates(auxiliary, parsed.available_at_column, source=parsed.dataset)
     _require_non_null_keys(left, parsed.key_columns, source="price panel")
     _require_non_null_keys(right, parsed.key_columns, source=parsed.dataset)
-    if right.duplicated(
-        subset=[*parsed.key_columns, parsed.available_at_column],
-        keep=False,
-    ).any():
+    if right.duplicated(subset=[*parsed.key_columns, parsed.available_at_column], keep=False).any():
         raise ValueError("auxiliary data has duplicate normalized key+available_at rows")
 
     if left.empty:
         return _empty_point_in_time_result(panel, auxiliary, parsed)
 
     right_columns = [*parsed.key_columns, parsed.available_at_column, *parsed.fields]
-    right = right.loc[:, right_columns].rename(
-        columns={parsed.available_at_column: _PIT_AVAILABLE_COLUMN}
-    )
+    right = right.loc[:, right_columns].rename(columns={parsed.available_at_column: _PIT_AVAILABLE_COLUMN})
     joined = _join_point_in_time_groups(left, right, parsed)
     available_values = joined[_PIT_AVAILABLE_COLUMN]
     invalid_availability = available_values.notna() & available_values.gt(joined["trade_date"])
     if invalid_availability.any():
         raise ValueError("point-in-time join produced available_at after trade_date")
     if parsed.required and available_values.isna().all():
-        raise ValueError(
-            f"required auxiliary dataset has no records available to the panel: {parsed.dataset}"
-        )
+        raise ValueError(f"required auxiliary dataset has no records available to the panel: {parsed.dataset}")
     out = panel.copy()
     for name in parsed.fields:
         out[name] = joined[name].to_numpy(copy=False)
     if parsed.available_at_output_col:
         out[parsed.available_at_output_col] = available_values.to_numpy(copy=False)
     out.attrs.update(getattr(panel, "attrs", {}) or {})
-    assert_price_frame_preserved(
-        expected,
-        out,
-        source="point_in_time_join",
-        error_cls=ValueError,
-    )
+    assert_price_frame_preserved(expected, out, source="point_in_time_join", error_cls=ValueError)
     return out
 
 
 def point_in_time_join_many(
-    panel: pd.DataFrame,
-    requests: Iterable[
-        tuple[AuxiliaryDataSpec | Mapping[str, object], pd.DataFrame]
-    ],
+    panel: pd.DataFrame, requests: Iterable[tuple[AuxiliaryDataSpec | Mapping[str, object], pd.DataFrame]]
 ) -> pd.DataFrame:
     out = panel
     for spec, auxiliary in requests:
@@ -279,9 +216,7 @@ def point_in_time_join_many(
 
 
 def apply_declared_data_inputs(
-    panel: pd.DataFrame,
-    advanced: AdvancedStrategySpec,
-    inputs: StrategyDataInputs | Mapping[str, Any] | None,
+    panel: pd.DataFrame, advanced: AdvancedStrategySpec, inputs: StrategyDataInputs | Mapping[str, Any] | None
 ) -> pd.DataFrame:
     """Apply every declared PIT and reference input in contract order."""
     if not isinstance(advanced, AdvancedStrategySpec):
@@ -292,49 +227,32 @@ def apply_declared_data_inputs(
         frame = resolved.auxiliary.get(spec.dataset)
         if frame is None:
             if spec.required:
-                raise ValueError(
-                    f"required auxiliary dataset was not supplied: {spec.dataset}"
-                )
+                raise ValueError(f"required auxiliary dataset was not supplied: {spec.dataset}")
             continue
         out = point_in_time_join(out, frame, spec)
     for spec in advanced.reference_series:
         frame = resolved.references.get(spec.symbol.strip().upper())
         if frame is None:
-            raise ValueError(
-                f"required reference series was not supplied: {spec.symbol}"
-            )
+            raise ValueError(f"required reference series was not supplied: {spec.symbol}")
         out = align_reference_series(out, frame, spec)
     return out
 
 
-def align_reference_series(
-    panel: pd.DataFrame,
-    reference: pd.DataFrame,
-    spec,
-) -> pd.DataFrame:
+def align_reference_series(panel: pd.DataFrame, reference: pd.DataFrame, spec) -> pd.DataFrame:
     """Align one market/reference series to every panel row by trade date."""
     from .advanced import ReferenceSeriesSpec
 
-    parsed = ReferenceSeriesSpec.from_value(
-        spec.to_dict() if isinstance(spec, ReferenceSeriesSpec) else spec
-    )
+    parsed = ReferenceSeriesSpec.from_value(spec.to_dict() if isinstance(spec, ReferenceSeriesSpec) else spec)
     work = reference
     symbol_column = next(
-        (
-            name
-            for name in ("symbol", "ts_code", "index_code", "stock_code")
-            if name in work.columns
-        ),
-        None,
+        (name for name in ("symbol", "ts_code", "index_code", "stock_code") if name in work.columns), None
     )
     if symbol_column is not None:
         expected_symbol = parsed.symbol.strip().upper()
         actual_symbols = work[symbol_column].astype(str).str.strip().str.upper()
         work = work.loc[actual_symbols.eq(expected_symbol)].copy()
         if work.empty:
-            raise ValueError(
-                f"reference series contains no rows for {parsed.symbol!r} in {symbol_column!r}"
-            )
+            raise ValueError(f"reference series contains no rows for {parsed.symbol!r} in {symbol_column!r}")
     missing = sorted({"trade_date", *parsed.fields} - set(work.columns), key=str.casefold)
     if missing:
         raise ValueError(f"reference series is missing columns: {missing}")
@@ -355,11 +273,7 @@ def align_reference_series(
     return point_in_time_join(panel, renamed, auxiliary_spec)
 
 
-def _align_reference_series_with_visibility(
-    panel: pd.DataFrame,
-    reference: pd.DataFrame,
-    parsed: Any,
-) -> pd.DataFrame:
+def _align_reference_series_with_visibility(panel: pd.DataFrame, reference: pd.DataFrame, parsed: Any) -> pd.DataFrame:
     """Align bitemporal reference observations by effective date and visibility."""
     expected = capture_price_frame_invariants(panel, error_cls=ValueError)
     left = _normalize_dates(panel, "trade_date", source="panel")
@@ -382,10 +296,7 @@ def _align_reference_series_with_visibility(
                 values[field].append(pd.NA)
             availability.append(pd.NaT)
             continue
-        match = candidates.sort_values(
-            ["trade_date", "available_at"],
-            kind="mergesort",
-        ).iloc[-1]
+        match = candidates.sort_values(["trade_date", "available_at"], kind="mergesort").iloc[-1]
         for field in parsed.fields:
             values[field].append(match[field])
         availability.append(match["available_at"])
@@ -397,12 +308,7 @@ def _align_reference_series_with_visibility(
         out[f"{parsed.output_prefix}{field}"] = field_values
     out[f"{parsed.output_prefix}available_at"] = pd.to_datetime(availability)
     out.attrs.update(getattr(panel, "attrs", {}) or {})
-    assert_price_frame_preserved(
-        expected,
-        out,
-        source="align_reference_series",
-        error_cls=ValueError,
-    )
+    assert_price_frame_preserved(expected, out, source="align_reference_series", error_cls=ValueError)
     return out
 
 

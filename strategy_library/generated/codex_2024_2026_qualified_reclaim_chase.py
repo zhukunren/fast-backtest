@@ -1,26 +1,20 @@
 from __future__ import annotations
 
-from strategies.api import (
-    PANEL_SORTED_ATTR,
-    resolve_backtest_window,
-)
-from data.timing_readers import (
-    read_index_for_timing,
-)
-
 import os
 
 import numpy as np
 import pandas as pd
 
-from core.dataframe_utils import (
-    normalize_columns,
-    parse_trade_date,
-    validate_required_columns,
-)
 from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
-from strategies.api import BaseStrategy
-from strategies.api import compute_feature_batch, compute_signal_batch
+from core.dataframe_utils import normalize_columns, parse_trade_date, validate_required_columns
+from data.timing_readers import read_index_for_timing
+from strategies.api import (
+    PANEL_SORTED_ATTR,
+    BaseStrategy,
+    compute_feature_batch,
+    compute_signal_batch,
+    resolve_backtest_window,
+)
 
 
 def _env_float(name: str, default: float) -> float:
@@ -146,15 +140,15 @@ def build_time_ok(stock_code: str) -> pd.DataFrame:
     index_df["ret5"] = index_df["close"].pct_change(5)
     index_df["ma20"] = index_df["close"].rolling(20, min_periods=20).mean()
     index_df["dev20"] = index_df["close"] / index_df["ma20"] - 1.0
-    base_ok = (index_df["ret10"] > PARAMS["idx_ret10_floor"]) & (
-        index_df["ret20"] > PARAMS["idx_ret20_floor"]
-    )
+    base_ok = (index_df["ret10"] > PARAMS["idx_ret10_floor"]) & (index_df["ret20"] > PARAMS["idx_ret20_floor"])
     hot_pullback = (index_df["ret20"] >= PARAMS["idx_hot_pullback_ret20"]) & (
         index_df["ret5"] <= PARAMS["idx_hot_pullback_ret5"]
     )
-    overheat_2026 = (index_df["trade_date"] >= pd.Timestamp("2026-01-01")) & (
-        index_df["ret20"] >= PARAMS["idx_ret20_hot"]
-    ) & (~hot_pullback)
+    overheat_2026 = (
+        (index_df["trade_date"] >= pd.Timestamp("2026-01-01"))
+        & (index_df["ret20"] >= PARAMS["idx_ret20_hot"])
+        & (~hot_pullback)
+    )
     index_df["time_ok"] = (base_ok & (~overheat_2026)).fillna(False)
     return index_df
 
@@ -190,20 +184,10 @@ _PANEL_SORTED_ATTR = "_sorted_stock_code_trade_date"
 
 
 def _group_rolling_mean(grouped, column: str, window: int) -> pd.Series:
-    return (
-        grouped[column]
-        .rolling(window, min_periods=window)
-        .mean()
-        .reset_index(level=0, drop=True)
-    )
+    return grouped[column].rolling(window, min_periods=window).mean().reset_index(level=0, drop=True)
 
 
-def _group_shifted_rolling_max(
-    panel: pd.DataFrame,
-    grouped,
-    column: str,
-    window: int,
-) -> pd.Series:
+def _group_shifted_rolling_max(panel: pd.DataFrame, grouped, column: str, window: int) -> pd.Series:
     shifted = grouped[column].shift(1)
     return (
         shifted.groupby(panel["stock_code"], sort=False)
@@ -214,10 +198,7 @@ def _group_shifted_rolling_max(
 
 
 def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
-    already_sorted = (
-        panel.attrs.get(_PANEL_SORTED_ATTR) is True
-        or panel.attrs.get(PANEL_SORTED_ATTR) is True
-    )
+    already_sorted = panel.attrs.get(_PANEL_SORTED_ATTR) is True or panel.attrs.get(PANEL_SORTED_ATTR) is True
     panel = panel.copy()
     panel = normalize_columns(panel)
     panel = parse_trade_date(panel)
@@ -292,11 +273,7 @@ def _build_raw_signal_conditions(df: pd.DataFrame) -> tuple[pd.Series, pd.Series
         - PARAMS["chase_score_upper_w"] * df["upper_shadow_pct"].clip(lower=0.0, upper=1.0)
     )
 
-    pull_trend = (
-        (df["ma_fast"] > df["ma_mid"])
-        & (df["ma_mid"] > df["ma_slow"])
-        & (df["ret_60"] > 0.05)
-    )
+    pull_trend = (df["ma_fast"] > df["ma_mid"]) & (df["ma_mid"] > df["ma_slow"]) & (df["ret_60"] > 0.05)
     pull_drop = (df["ret_1"] <= PARAMS["pull_ret1_max"]) & (df["ret_1"] >= PARAMS["pull_ret1_min"])
     pull_shape = (
         (df["range_pct"] >= 0.06)
@@ -356,31 +333,17 @@ def _build_raw_signal_conditions(df: pd.DataFrame) -> tuple[pd.Series, pd.Series
     return buy_cond, sell_cond, score
 
 
-def _compute_panel_signals(
-    panel: pd.DataFrame,
-) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+def _compute_panel_signals(panel: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     missing = sorted(set(FEATURE_COLUMNS) - set(panel.columns), key=str.casefold)
     if missing:
         raise ValueError(f"panel signal stage is missing declared feature columns: {missing}")
-    if (
-        panel.attrs.get(_PANEL_SORTED_ATTR) is True
-        or panel.attrs.get(PANEL_SORTED_ATTR) is True
-    ):
+    if panel.attrs.get(_PANEL_SORTED_ATTR) is True or panel.attrs.get(PANEL_SORTED_ATTR) is True:
         out = panel.copy(deep=False)
     else:
         out = panel.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
     buy_cond, sell_cond, score = _build_raw_signal_conditions(out)
     out["score"] = score.replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
-    keep_cols = [
-        "trade_date",
-        "stock_code",
-        "open",
-        "high",
-        "low",
-        "close",
-        "volume",
-        "score",
-    ]
+    keep_cols = ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "score"]
     if "time_ok" in out.columns:
         keep_cols.append("time_ok")
     if "stock_name" in out.columns:
@@ -392,13 +355,11 @@ def _compute_panel_signals(
 
 class Strategy(BaseStrategy):
     STRATEGY_META = STRATEGY_META
+
     def compute_features(self, panel: PanelView) -> FeatureBatch:
-        return compute_feature_batch(
-            panel,
-            _compute_panel_features,
-            strategy_meta=self.STRATEGY_META,
-        )
+        return compute_feature_batch(panel, _compute_panel_features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_panel_signals)
+
     build_time_ok = staticmethod(build_time_ok)

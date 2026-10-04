@@ -5,18 +5,15 @@ from contextlib import contextmanager
 import pandas as pd
 import pytest
 
-from tests_support import temporary_env
-
-from tests_support.panel_native_fixtures import (
-    build_trade_segments_from_frames as build_trade_segments,
-    run_broker_portfolio_from_frames as run_broker_portfolio,
-)
 from backtest.allocation.segment import build_trade_windows_from_signals
 from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
 from config import get_config
 from core.execution_policy import get_execution_policy
-from strategies.spec import get_strategy_risk_config, get_strategy_spec
 from strategies.api import BaseStrategy
+from strategies.spec import get_strategy_risk_config, get_strategy_spec
+from tests_support import temporary_env
+from tests_support.panel_native_fixtures import build_trade_segments_from_frames as build_trade_segments
+from tests_support.panel_native_fixtures import run_broker_portfolio_from_frames as run_broker_portfolio
 
 
 class MatrixStrategy(BaseStrategy):
@@ -28,6 +25,7 @@ class MatrixStrategy(BaseStrategy):
         "use_board_timing": False,
         "require_board_member": False,
     }
+
 
 @contextmanager
 def _matrix_env(*, engine: str, buy_timing: str, sell_timing: str):
@@ -80,12 +78,7 @@ def _price_frame() -> pd.DataFrame:
 
 def _signal_df() -> pd.DataFrame:
     return pd.DataFrame(
-        {
-            "trade_date": pd.to_datetime(["2024-01-02"]),
-            "stock_code": ["AAA.SZ"],
-            "direction": ["buy"],
-            "score": [1.0],
-        }
+        {"trade_date": pd.to_datetime(["2024-01-02"]), "stock_code": ["AAA.SZ"], "direction": ["buy"], "score": [1.0]}
     )
 
 
@@ -159,11 +152,7 @@ def test_execution_semantics_matrix_matches_slot_and_broker_outputs(
         cfg = get_config(reload=True)
         policy = get_execution_policy(cfg)
         windows, missing, no_next_bar, suppressed = build_trade_windows_from_signals(
-            _price_frame(),
-            [pd.Timestamp("2024-01-02")],
-            execution_policy=policy,
-            stock_code="AAA.SZ",
-            cfg=cfg,
+            _price_frame(), [pd.Timestamp("2024-01-02")], execution_policy=policy, stock_code="AAA.SZ", cfg=cfg
         )
 
     assert missing == []

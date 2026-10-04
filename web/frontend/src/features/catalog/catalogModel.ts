@@ -1,9 +1,4 @@
-import type {
-  CatalogEvaluationSummary,
-  EvaluationWindow,
-  FilterOption,
-  StrategyLibraryItem,
-} from '../../types/library'
+import type { CatalogEvaluationSummary, EvaluationWindow, FilterOption, StrategyLibraryItem } from '../../types/library'
 
 export const CATALOG_SORT_MODES = [
   'risk_adjusted',
@@ -18,7 +13,7 @@ export const CATALOG_SORT_MODES = [
   'name',
 ] as const
 
-export type CatalogSortMode = typeof CATALOG_SORT_MODES[number]
+export type CatalogSortMode = (typeof CATALOG_SORT_MODES)[number]
 export type CatalogItemState = 'ready' | 'failed' | 'stale' | 'idle'
 
 export interface CatalogStatusCounts {
@@ -69,9 +64,7 @@ function fallbackRiskAdjustedScore(item: StrategyLibraryItem): number | null {
 }
 
 function riskAdjustedScore(item: StrategyLibraryItem): number | null {
-  return finiteNumber(item.sharpe)
-    ?? finiteNumber(item.calmar)
-    ?? fallbackRiskAdjustedScore(item)
+  return finiteNumber(item.sharpe) ?? finiteNumber(item.calmar) ?? fallbackRiskAdjustedScore(item)
 }
 
 function compareRiskAdjusted(left: StrategyLibraryItem, right: StrategyLibraryItem): number {
@@ -87,29 +80,58 @@ function compareRiskAdjusted(left: StrategyLibraryItem, right: StrategyLibraryIt
 export function sortCatalogItems(items: StrategyLibraryItem[], mode: CatalogSortMode): StrategyLibraryItem[] {
   const rows = items.slice()
   if (mode === 'risk_adjusted') return rows.sort(compareRiskAdjusted)
-  if (mode === 'sharpe_desc') return rows.sort((left, right) => compareFiniteDescending(left.sharpe, right.sharpe) || compareRiskAdjusted(left, right))
-  if (mode === 'calmar_desc') return rows.sort((left, right) => compareFiniteDescending(left.calmar, right.calmar) || compareRiskAdjusted(left, right))
-  if (mode === 'ann_return_desc') return rows.sort((left, right) => compareFiniteDescending(left.ann_return, right.ann_return) || compareRiskAdjusted(left, right))
-  if (mode === 'drawdown_asc') return rows.sort((left, right) => compareDrawdown(left, right) || compareRiskAdjusted(left, right))
-  if (mode === 'return_desc') return rows.sort((left, right) => compareFiniteDescending(left.cum_return, right.cum_return) || compareRiskAdjusted(left, right))
-  if (mode === 'win_desc') return rows.sort((left, right) => compareFiniteDescending(left.win_rate, right.win_rate) || compareRiskAdjusted(left, right))
-  if (mode === 'trades_desc') return rows.sort((left, right) => compareFiniteDescending(left.trade_count, right.trade_count) || compareRiskAdjusted(left, right))
+  if (mode === 'sharpe_desc')
+    return rows.sort(
+      (left, right) => compareFiniteDescending(left.sharpe, right.sharpe) || compareRiskAdjusted(left, right),
+    )
+  if (mode === 'calmar_desc')
+    return rows.sort(
+      (left, right) => compareFiniteDescending(left.calmar, right.calmar) || compareRiskAdjusted(left, right),
+    )
+  if (mode === 'ann_return_desc')
+    return rows.sort(
+      (left, right) => compareFiniteDescending(left.ann_return, right.ann_return) || compareRiskAdjusted(left, right),
+    )
+  if (mode === 'drawdown_asc')
+    return rows.sort((left, right) => compareDrawdown(left, right) || compareRiskAdjusted(left, right))
+  if (mode === 'return_desc')
+    return rows.sort(
+      (left, right) => compareFiniteDescending(left.cum_return, right.cum_return) || compareRiskAdjusted(left, right),
+    )
+  if (mode === 'win_desc')
+    return rows.sort(
+      (left, right) => compareFiniteDescending(left.win_rate, right.win_rate) || compareRiskAdjusted(left, right),
+    )
+  if (mode === 'trades_desc')
+    return rows.sort(
+      (left, right) => compareFiniteDescending(left.trade_count, right.trade_count) || compareRiskAdjusted(left, right),
+    )
   if (mode === 'updated_desc') {
-    return rows.sort((left, right) => String(right.timestamp || '').localeCompare(String(left.timestamp || '')) || compareRiskAdjusted(left, right))
+    return rows.sort(
+      (left, right) =>
+        String(right.timestamp || '').localeCompare(String(left.timestamp || '')) || compareRiskAdjusted(left, right),
+    )
   }
   return rows.sort(compareName)
 }
 
 export function rawCatalogItemStatus(item: StrategyLibraryItem): string {
-  const cacheStatus = String(item.cache_status || '').trim().toLowerCase()
-  const status = String(item.status || '').trim().toLowerCase()
-  const latestAttemptStatus = String(item.latest_attempt_status || '').trim().toLowerCase()
+  const cacheStatus = String(item.cache_status || '')
+    .trim()
+    .toLowerCase()
+  const status = String(item.status || '')
+    .trim()
+    .toLowerCase()
+  const latestAttemptStatus = String(item.latest_attempt_status || '')
+    .trim()
+    .toLowerCase()
   if (
-    latestAttemptStatus === 'failed'
-    || latestAttemptStatus === 'config_failed'
-    || latestAttemptStatus === 'error'
-    || latestAttemptStatus.includes('failed')
-  ) return latestAttemptStatus
+    latestAttemptStatus === 'failed' ||
+    latestAttemptStatus === 'config_failed' ||
+    latestAttemptStatus === 'error' ||
+    latestAttemptStatus.includes('failed')
+  )
+    return latestAttemptStatus
   if (cacheStatus === 'valid') return 'valid'
   if (cacheStatus === 'invalid' || cacheStatus === 'stale') return 'stale'
   if (cacheStatus.includes('failed') || cacheStatus === 'error') return cacheStatus
@@ -121,7 +143,14 @@ export function catalogItemState(item: StrategyLibraryItem): CatalogItemState {
   const status = rawCatalogItemStatus(item)
   if (status === 'stale') return 'stale'
   if (status.includes('failed') || status === 'error' || Boolean(String(item.error || '').trim())) return 'failed'
-  if (status === 'completed' || status === 'cached' || status === 'valid' || status === 'ready' || status === 'no_signal') return 'ready'
+  if (
+    status === 'completed' ||
+    status === 'cached' ||
+    status === 'valid' ||
+    status === 'ready' ||
+    status === 'no_signal'
+  )
+    return 'ready'
   return 'idle'
 }
 
@@ -129,8 +158,12 @@ export function matchesCatalogStatus(item: StrategyLibraryItem, filter: string):
   if (!filter || filter === 'all') return true
   const requested = filter.toLowerCase()
   const raw = rawCatalogItemStatus(item)
-  const explicitStatus = String(item.status || '').trim().toLowerCase()
-  const explicitCacheStatus = String(item.cache_status || '').trim().toLowerCase()
+  const explicitStatus = String(item.status || '')
+    .trim()
+    .toLowerCase()
+  const explicitCacheStatus = String(item.cache_status || '')
+    .trim()
+    .toLowerCase()
   if (['ready', 'valid', 'completed', 'cached', 'no_signal'].includes(requested)) {
     return catalogItemState(item) === 'ready'
   }
@@ -138,23 +171,27 @@ export function matchesCatalogStatus(item: StrategyLibraryItem, filter: string):
     return catalogItemState(item) === 'failed'
   }
   if (requested === 'stale' || requested === 'invalid') return catalogItemState(item) === 'stale'
-  if (requested === 'idle' || requested === 'missing' || requested === 'waiting') return catalogItemState(item) === 'idle'
+  if (requested === 'idle' || requested === 'missing' || requested === 'waiting')
+    return catalogItemState(item) === 'idle'
   return requested === raw || requested === explicitStatus || requested === explicitCacheStatus
 }
 
 export function deriveCatalogStatusCounts(items: StrategyLibraryItem[]): CatalogStatusCounts {
-  return items.reduce<CatalogStatusCounts>((counts, item) => {
-    const state = catalogItemState(item)
-    if (state === 'ready') counts.valid += 1
-    else counts[state] += 1
-    return counts
-  }, { valid: 0, failed: 0, stale: 0, idle: 0 })
+  return items.reduce<CatalogStatusCounts>(
+    (counts, item) => {
+      const state = catalogItemState(item)
+      if (state === 'ready') counts.valid += 1
+      else counts[state] += 1
+      return counts
+    },
+    { valid: 0, failed: 0, stale: 0, idle: 0 },
+  )
 }
 
 export function hasMeaningfulFilter(options?: FilterOption[] | null): boolean {
-  const values = new Set((options ?? [])
-    .map(option => String(option.value || '').trim())
-    .filter(value => value && value !== 'all'))
+  const values = new Set(
+    (options ?? []).map((option) => String(option.value || '').trim()).filter((value) => value && value !== 'all'),
+  )
   return values.size > 1
 }
 
@@ -175,14 +212,16 @@ export function itemEvaluationWindow(item: StrategyLibraryItem): { start: string
   const identityWindow = windowBounds(item.evaluation_identity?.effective_window)
   const catalogWindow = windowBounds(item.evaluation_window)
   return {
-    start: identityWindow.start
-      || catalogWindow.start
-      || normalizeDate(item.cache_actual_start_time)
-      || normalizeDate(item.start_time),
-    end: identityWindow.end
-      || catalogWindow.end
-      || normalizeDate(item.cache_actual_end_time)
-      || normalizeDate(item.end_time),
+    start:
+      identityWindow.start ||
+      catalogWindow.start ||
+      normalizeDate(item.cache_actual_start_time) ||
+      normalizeDate(item.start_time),
+    end:
+      identityWindow.end ||
+      catalogWindow.end ||
+      normalizeDate(item.cache_actual_end_time) ||
+      normalizeDate(item.end_time),
   }
 }
 
@@ -194,15 +233,15 @@ export function formatEvaluationWindow(item: StrategyLibraryItem): string {
 
 export function hasEvaluationMetadata(item: StrategyLibraryItem): boolean {
   return Boolean(
-    item.evaluation_identity
-    || item.evaluation_id
-    || item.evaluation_context_id
-    || item.evaluation_window
-    || item.evaluation_window_label
-    || item.evaluation_status
-    || item.evaluation_comparable != null
-    || item.cache_actual_start_time
-    || item.cache_actual_end_time,
+    item.evaluation_identity ||
+    item.evaluation_id ||
+    item.evaluation_context_id ||
+    item.evaluation_window ||
+    item.evaluation_window_label ||
+    item.evaluation_status ||
+    item.evaluation_comparable != null ||
+    item.cache_actual_start_time ||
+    item.cache_actual_end_time,
   )
 }
 
@@ -227,7 +266,7 @@ export function analyzeEvaluationComparability(
   }
 
   const windows = selected.map(itemEvaluationWindow)
-  if (windows.some(windowValue => !windowValue.start || !windowValue.end)) {
+  if (windows.some((windowValue) => !windowValue.start || !windowValue.end)) {
     return {
       status: 'unknown',
       label: '回测区间待确认',
@@ -236,7 +275,7 @@ export function analyzeEvaluationComparability(
     }
   }
 
-  const windowKeys = new Set(windows.map(windowValue => `${windowValue.start}|${windowValue.end}`))
+  const windowKeys = new Set(windows.map((windowValue) => `${windowValue.start}|${windowValue.end}`))
   const windowText = formatEvaluationWindow(selected[0]) || summaryWindow(summary)
   if (windowKeys.size > 1) {
     return {

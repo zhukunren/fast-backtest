@@ -1,4 +1,5 @@
 """Market-state slicing utilities for portfolio backtest outputs."""
+
 from __future__ import annotations
 
 import math
@@ -52,11 +53,7 @@ def _compound_return(returns: list[float]) -> float:
     return value - 1.0
 
 
-def _stats_from_returns(
-    returns: list[float],
-    *,
-    benchmark_returns: list[float] | None = None,
-) -> dict[str, Any]:
+def _stats_from_returns(returns: list[float], *, benchmark_returns: list[float] | None = None) -> dict[str, Any]:
     clean_returns = [value for value in returns if math.isfinite(value)]
     if not clean_returns:
         return {
@@ -111,11 +108,9 @@ def _net_value_points(nv_data: dict[str, Any]) -> list[dict[str, Any]]:
         if value is None or value <= 0 or len(digits) < 8:
             continue
         date_key = digits[:8]
-        points.append({
-            "date": f"{date_key[:4]}-{date_key[4:6]}-{date_key[6:8]}",
-            "date_key": date_key,
-            "net_value": value,
-        })
+        points.append(
+            {"date": f"{date_key[:4]}-{date_key[4:6]}-{date_key[6:8]}", "date_key": date_key, "net_value": value}
+        )
 
     by_date: dict[str, dict[str, Any]] = {}
     for point in points:
@@ -128,29 +123,21 @@ def _benchmark_values(nv_data: dict[str, Any], strategy_values: list[float]) -> 
     if isinstance(raw_benchmark, list) and len(raw_benchmark) == len(strategy_values):
         values = [_coerce_finite_float(item) for item in raw_benchmark]
         if all(value is not None and value > 0 for value in values):
-            return [float(value) for value in values if value is not None], "benchmark", str(
-                nv_data.get("benchmark_label") or "benchmark"
+            return (
+                [float(value) for value in values if value is not None],
+                "benchmark",
+                str(nv_data.get("benchmark_label") or "benchmark"),
             )
     return list(strategy_values), "strategy_fallback", "策略净值代用"
 
 
-def _market_state_bucket(
-    observations: list[dict[str, Any]],
-    *,
-    key: str,
-    value: str,
-    label: str,
-) -> dict[str, Any]:
+def _market_state_bucket(observations: list[dict[str, Any]], *, key: str, value: str, label: str) -> dict[str, Any]:
     rows = [item for item in observations if item.get(key) == value]
     stats = _stats_from_returns(
         [float(item["strategy_return"]) for item in rows],
         benchmark_returns=[float(item["benchmark_return"]) for item in rows],
     )
-    return {
-        "state": value,
-        "label": label,
-        **stats,
-    }
+    return {"state": value, "label": label, **stats}
 
 
 def compute_market_state_from_net_value_payload(nv_data: dict[str, Any], *, name: str = "") -> dict[str, Any] | None:
@@ -197,16 +184,18 @@ def compute_market_state_from_net_value_payload(nv_data: dict[str, Any], *, name
             trend_state = "range"
             trend_label = "震荡市"
 
-        observations.append({
-            "date": points[index]["date"],
-            "date_key": points[index]["date_key"],
-            "strategy_return": strategy_return,
-            "benchmark_return": benchmark_return,
-            "rolling_benchmark_return_20d": rolling_return,
-            "rolling_benchmark_volatility_20d": rolling_volatility,
-            "trend_state": trend_state,
-            "trend_label": trend_label,
-        })
+        observations.append(
+            {
+                "date": points[index]["date"],
+                "date_key": points[index]["date_key"],
+                "strategy_return": strategy_return,
+                "benchmark_return": benchmark_return,
+                "rolling_benchmark_return_20d": rolling_return,
+                "rolling_benchmark_volatility_20d": rolling_volatility,
+                "trend_state": trend_state,
+                "trend_label": trend_label,
+            }
+        )
 
     if not observations:
         return None

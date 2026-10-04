@@ -43,13 +43,13 @@ const emit = defineEmits<{
 .empty-title {
   font-size: 20px;
   font-weight: 600;
-  color: #0F172A;
+  color: #0f172a;
   margin-bottom: 8px;
 }
 
 .empty-description {
   font-size: 15px;
-  color: #64748B;
+  color: #64748b;
   line-height: 1.6;
   max-width: 400px;
   margin-bottom: 24px;
@@ -58,8 +58,8 @@ const emit = defineEmits<{
 .primary-btn {
   padding: 12px 24px;
   border-radius: 999px;
-  background: linear-gradient(180deg, #2563EB, #1D4ED8);
-  color: #FFFFFF;
+  background: linear-gradient(180deg, #2563eb, #1d4ed8);
+  color: #ffffff;
   border: none;
   font-size: 15px;
   font-weight: 600;

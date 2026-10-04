@@ -8,10 +8,10 @@ export const HISTORICAL_SCENARIOS = [
 
 export function scenarioCoverage(dates: string[], start: string, end: string) {
   const key = (value: string) => value.replaceAll('-', '').slice(0, 8)
-  const startIndex = dates.findIndex(date => key(date) >= key(start))
+  const startIndex = dates.findIndex((date) => key(date) >= key(start))
   let endIndex = dates.length - 1
   while (endIndex >= 0 && key(dates[endIndex]!) > key(end)) endIndex--
   const available = startIndex >= 0 && endIndex > startIndex
   const complete = available && key(dates[0]!) <= key(start) && key(dates.at(-1)!) >= key(end)
-  return { startIndex, endIndex, available, label: available ? complete ? '完整覆盖' : '部分覆盖' : '无足够数据' }
+  return { startIndex, endIndex, available, label: available ? (complete ? '完整覆盖' : '部分覆盖') : '无足够数据' }
 }

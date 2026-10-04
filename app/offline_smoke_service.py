@@ -1,4 +1,5 @@
 """Deterministic token-free fixture for smoke backtests."""
+
 from __future__ import annotations
 
 import hashlib
@@ -118,8 +119,7 @@ def _offline_manifest_strip_volatile(value: object) -> object:
         return [_offline_manifest_strip_volatile(item) for item in value]
     if isinstance(value, (set, frozenset)):
         return [
-            _offline_manifest_strip_volatile(item)
-            for item in sorted(value, key=lambda item: repr(item).casefold())
+            _offline_manifest_strip_volatile(item) for item in sorted(value, key=lambda item: repr(item).casefold())
         ]
     if isinstance(value, Path):
         return str(value)
@@ -147,12 +147,7 @@ def _offline_manifest_identity(manifest: Mapping[str, object]) -> dict[str, str]
     return {
         "source_config_hash": source_config_hash,
         "semantic_fingerprint": semantic_fingerprint,
-        "dataset_id": stable_hash(
-            {
-                "semantic_fingerprint": semantic_fingerprint,
-                "content_sha256": content_sha256,
-            }
-        ),
+        "dataset_id": stable_hash({"semantic_fingerprint": semantic_fingerprint, "content_sha256": content_sha256}),
         "canonical_manifest_sha256": canonical_manifest_sha256,
     }
 
@@ -181,19 +176,12 @@ def materialize_offline_smoke_data(sample_dir: Path) -> None:
     prices_dir = sample_dir / "prices"
     prices_dir.mkdir(parents=True, exist_ok=True)
     frame.to_csv(prices_dir / f"{OFFLINE_SMOKE_STOCK_CODE}.csv", index=False)
-    pd.DataFrame(
-        {"stock_code": [OFFLINE_SMOKE_STOCK_CODE], "stock_name": ["OFFLINE_SMOKE"]}
-    ).to_csv(sample_dir / "stock_basic.csv", index=False)
-    trade_dates = frame["trade_date"].astype(str).str.strip().drop_duplicates().sort_values(
-        kind="mergesort"
+    pd.DataFrame({"stock_code": [OFFLINE_SMOKE_STOCK_CODE], "stock_name": ["OFFLINE_SMOKE"]}).to_csv(
+        sample_dir / "stock_basic.csv", index=False
     )
+    trade_dates = frame["trade_date"].astype(str).str.strip().drop_duplicates().sort_values(kind="mergesort")
     calendar = pd.DataFrame(
-        {
-            "exchange": "",
-            "cal_date": trade_dates,
-            "is_open": "1",
-            "pretrade_date": trade_dates.shift(1).fillna(""),
-        }
+        {"exchange": "", "cal_date": trade_dates, "is_open": "1", "pretrade_date": trade_dates.shift(1).fillna("")}
     )
     calendar.to_csv(sample_dir / "trade_calendar.csv", index=False)
 
@@ -209,9 +197,7 @@ def build_offline_smoke_panel(sample_dir: Path, panel_path: Path) -> None:
         raise FileNotFoundError("offline smoke price data is empty")
     panel = pd.concat(frames, ignore_index=True)
     panel["trade_date"] = pd.to_datetime(
-        panel["trade_date"].astype(str).str.strip(),
-        format="%Y%m%d",
-        errors="raise",
+        panel["trade_date"].astype(str).str.strip(), format="%Y%m%d", errors="raise"
     ).dt.normalize()
     panel["stock_code"] = panel["stock_code"].astype(str).str.strip().str.upper()
     panel = panel.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
@@ -257,17 +243,12 @@ def build_offline_smoke_panel(sample_dir: Path, panel_path: Path) -> None:
     }
     manifest.update(_offline_manifest_identity(manifest))
     panel_path.with_suffix(".manifest.json").write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2),
-        encoding="utf-8",
+        json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
     )
 
 
 def _env_overrides(
-    sample_dir: Path,
-    *,
-    profile_timing: bool,
-    panel_path: Path | str | None,
-    output_root: Path | str | None,
+    sample_dir: Path, *, profile_timing: bool, panel_path: Path | str | None, output_root: Path | str | None
 ) -> dict[str, str]:
     isolated_output_root = Path(output_root) if output_root is not None else sample_dir / "output"
     isolated_output_root = isolated_output_root.resolve()
@@ -312,10 +293,7 @@ def offline_smoke_environment(
     if not effective_panel_path.is_file():
         build_offline_smoke_panel(sample_dir, effective_panel_path)
     overrides = _env_overrides(
-        sample_dir,
-        profile_timing=profile_timing,
-        panel_path=effective_panel_path,
-        output_root=output_root,
+        sample_dir, profile_timing=profile_timing, panel_path=effective_panel_path, output_root=output_root
     )
     overrides["PRICE_PANEL_SOURCE"] = "parquet"
     overrides["PRICE_PANEL_PATH"] = str(effective_panel_path.resolve())
@@ -340,11 +318,7 @@ def offline_smoke_environment(
 def _allocate_sample_dir() -> Path:
     override = str(os.environ.get("OFFLINE_SMOKE_TMP_ROOT") or "").strip()
     candidates = [Path(override)] if override else []
-    candidates.extend(
-        (
-            Path(tempfile.gettempdir()) / "backtest_offline_smoke",
-        )
-    )
+    candidates.extend((Path(tempfile.gettempdir()) / "backtest_offline_smoke",))
     last_error: Exception | None = None
     for root in candidates:
         try:
@@ -379,11 +353,7 @@ def run_offline_smoke_backtest(
         generated_panel_path = sample_dir / "panel.parquet"
         build_offline_smoke_panel(sample_dir, generated_panel_path)
         effective_panel_path = Path(panel_path).resolve() if panel_path is not None else generated_panel_path
-        with offline_smoke_environment(
-            sample_dir,
-            profile_timing=profile_timing,
-            panel_path=effective_panel_path,
-        ):
+        with offline_smoke_environment(sample_dir, profile_timing=profile_timing, panel_path=effective_panel_path):
             from backtest.orchestration import run_backtest
             from config import apply_config_overrides, get_config
             from core.execution_policy import get_execution_policy
@@ -393,11 +363,7 @@ def run_offline_smoke_backtest(
 
             cfg = apply_config_overrides(
                 get_config(),
-                {
-                    "mysql.daily_fields": (),
-                    "panel.source": "parquet",
-                    "panel.path": str(effective_panel_path),
-                },
+                {"mysql.daily_fields": (), "panel.source": "parquet", "panel.path": str(effective_panel_path)},
             )
             reset_runtime_state(clear_strategy_cache=True)
             descriptor = load_strategy_descriptor(cfg.strategy.module)

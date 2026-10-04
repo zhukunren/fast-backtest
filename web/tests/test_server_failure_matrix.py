@@ -32,41 +32,21 @@ def test_vue_entry_requires_canonical_manifest_entry(tmp_path: Path) -> None:
     manifest_path.parent.mkdir(parents=True)
     manifest_path.write_text("{broken", encoding="utf-8")
 
-    assert resolve_vue_entry(
-        frontend_dist_root=dist_root,
-        dev_server="",
-        asset_url=lambda name: f"/assets/{name}",
-    ) is None
-
-    manifest_path.write_text(
-        json.dumps({"fallback": {"isEntry": True, "file": "app.js"}}),
-        encoding="utf-8",
+    assert (
+        resolve_vue_entry(frontend_dist_root=dist_root, dev_server="", asset_url=lambda name: f"/assets/{name}") is None
     )
 
-    assert resolve_vue_entry(
-        frontend_dist_root=dist_root,
-        dev_server="",
-        asset_url=lambda name: f"/assets/{name}",
-    ) is None
+    manifest_path.write_text(json.dumps({"fallback": {"isEntry": True, "file": "app.js"}}), encoding="utf-8")
 
-    manifest_path.write_text(
-        json.dumps(
-            {
-                "index.html": {
-                    "isEntry": True,
-                    "file": "app.js",
-                    "css": ["app.css", "", 7],
-                }
-            }
-        ),
-        encoding="utf-8",
+    assert (
+        resolve_vue_entry(frontend_dist_root=dist_root, dev_server="", asset_url=lambda name: f"/assets/{name}") is None
     )
 
-    assert resolve_vue_entry(
-        frontend_dist_root=dist_root,
-        dev_server="",
-        asset_url=lambda name: f"/assets/{name}",
-    ) == {
+    manifest_path.write_text(
+        json.dumps({"index.html": {"isEntry": True, "file": "app.js", "css": ["app.css", "", 7]}}), encoding="utf-8"
+    )
+
+    assert resolve_vue_entry(frontend_dist_root=dist_root, dev_server="", asset_url=lambda name: f"/assets/{name}") == {
         "mode": "prod",
         "css_urls": ["/assets/app.css"],
         "favicon_url": "/assets/brand/soochow-mark.png",
@@ -162,18 +142,16 @@ def test_library_cache_and_config_failure_contracts(tmp_path, monkeypatch) -> No
 
 def test_log_api_validates_limits_and_translates_reader_errors(monkeypatch) -> None:
     monkeypatch.setattr(server, "get_log_dir", lambda: Path("logs"))
-    monkeypatch.setattr(
-        server,
-        "list_log_files",
-        lambda *, limit: [{"name": f"log-{limit}.txt"}],
-    )
+    monkeypatch.setattr(server, "list_log_files", lambda *, limit: [{"name": f"log-{limit}.txt"}])
 
     with server.app.test_client() as client:
         invalid_limit = client.get("/api/logs?limit=many")
         clamped_low = client.get("/api/logs?limit=0")
         clamped_high = client.get("/api/logs?limit=999")
 
-        monkeypatch.setattr(server, "read_log_tail", lambda *args, **kwargs: (_ for _ in ()).throw(ValueError("invalid log name")))
+        monkeypatch.setattr(
+            server, "read_log_tail", lambda *args, **kwargs: (_ for _ in ()).throw(ValueError("invalid log name"))
+        )
         invalid_file = client.get("/api/logs/tail?file=../bad")
         invalid_lines = client.get("/api/logs/tail?lines=many")
         monkeypatch.setattr(server, "read_log_tail", lambda *args, **kwargs: (_ for _ in ()).throw(FileNotFoundError()))
@@ -193,10 +171,7 @@ def test_client_log_normalizes_payload_and_optional_fields(monkeypatch) -> None:
 
     with server.app.test_client() as client:
         invalid = client.post("/api/logs/client", json=["not", "an", "object"])
-        accepted = client.post(
-            "/api/logs/client",
-            json={"message": " ", "level": " warn ", "fields": ["bad"]},
-        )
+        accepted = client.post("/api/logs/client", json={"message": " ", "level": " warn ", "fields": ["bad"]})
 
     assert invalid.status_code == 400
     assert accepted.get_json() == {"ok": True}
@@ -206,20 +181,22 @@ def test_client_log_normalizes_payload_and_optional_fields(monkeypatch) -> None:
 
 
 def test_run_event_api_validates_limits_and_translates_reader_errors(monkeypatch) -> None:
-    monkeypatch.setattr(
-        server,
-        "list_run_event_files",
-        lambda *, limit: [{"run_id": f"run-{limit}"}],
-    )
+    monkeypatch.setattr(server, "list_run_event_files", lambda *, limit: [{"run_id": f"run-{limit}"}])
 
     with server.app.test_client() as client:
         invalid_limit = client.get("/api/run_events?limit=nope")
         clamped_low = client.get("/api/run_events?limit=0")
         clamped_high = client.get("/api/run_events?limit=999")
         invalid_lines = client.get("/api/run_events/demo?lines=nope")
-        monkeypatch.setattr(server, "read_run_events_for_web", lambda *args, **kwargs: (_ for _ in ()).throw(ValueError("invalid run id")))
+        monkeypatch.setattr(
+            server,
+            "read_run_events_for_web",
+            lambda *args, **kwargs: (_ for _ in ()).throw(ValueError("invalid run id")),
+        )
         invalid_id = client.get("/api/run_events/bad.id")
-        monkeypatch.setattr(server, "read_run_events_for_web", lambda *args, **kwargs: (_ for _ in ()).throw(FileNotFoundError()))
+        monkeypatch.setattr(
+            server, "read_run_events_for_web", lambda *args, **kwargs: (_ for _ in ()).throw(FileNotFoundError())
+        )
         missing = client.get("/api/run_events/missing")
 
     assert invalid_limit.status_code == 400
@@ -248,9 +225,7 @@ def test_compare_endpoint_rejects_bad_inputs_and_missing_data(monkeypatch) -> No
     assert missing.status_code == 404
 
 
-def test_enhanced_compare_requires_two_usable_curves_and_preserves_errors(
-    monkeypatch,
-) -> None:
+def test_enhanced_compare_requires_two_usable_curves_and_preserves_errors(monkeypatch) -> None:
     monkeypatch.setattr(
         server,
         "compute_enhanced_compare",
@@ -259,11 +234,7 @@ def test_enhanced_compare_requires_two_usable_curves_and_preserves_errors(
             "names": ["ready"],
             "omitted": ["missing"],
             "errors": [
-                {
-                    "name": "missing",
-                    "code": "cache_unavailable",
-                    "message": "no current cache generation is available",
-                }
+                {"name": "missing", "code": "cache_unavailable", "message": "no current cache generation is available"}
             ],
         },
     )
@@ -313,25 +284,16 @@ def test_backtest_run_rejects_invalid_configured_date_with_bad_request(monkeypat
     monkeypatch.setattr(
         server,
         "_parse_strategy_config",
-        lambda path: {
-            "backtest.start_time": "not-a-date",
-            "backtest.end_time": "20241231",
-        },
+        lambda path: {"backtest.start_time": "not-a-date", "backtest.end_time": "20241231"},
     )
 
     with server.app.test_client() as client:
         response = client.post(
-            "/api/strategy-runs",
-            json={
-                "names": ["demo"],
-                "date_overrides": {"demo": {"end_time": "20241231"}},
-            },
+            "/api/strategy-runs", json={"names": ["demo"], "date_overrides": {"demo": {"end_time": "20241231"}}}
         )
 
     assert response.status_code == 400
-    assert response.get_json() == {
-        "error": "invalid configured date for demo: invalid date: not-a-date"
-    }
+    assert response.get_json() == {"error": "invalid configured date for demo: invalid date: not-a-date"}
 
 
 def test_backtest_run_deduplicates_names_and_reports_start_rejection(monkeypatch) -> None:

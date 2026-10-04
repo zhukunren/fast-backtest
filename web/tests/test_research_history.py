@@ -3,12 +3,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from flask import Flask
 import pytest
+from flask import Flask
 
 from core.artifact_schema import ARTIFACT_SCHEMA_VERSION, artifact_schema_fields
-from web.cache_generation import publish_web_cache_generation, web_cache_current_pointer_path
 from web import research_history
+from web.cache_generation import publish_web_cache_generation, web_cache_current_pointer_path
 from web.research_routes import create_research_blueprint
 
 pytestmark = pytest.mark.unit
@@ -19,15 +19,24 @@ def publish(root: Path, owner: Path, generation: str, timestamp: str, *, failed:
     staging.mkdir()
     meta = {
         **artifact_schema_fields("run_metadata", ARTIFACT_SCHEMA_VERSION),
-        "run_id": generation, "timestamp": timestamp, "extra": {"status": "failed" if failed else "completed"},
+        "run_id": generation,
+        "timestamp": timestamp,
+        "extra": {"status": "failed" if failed else "completed"},
         "evaluation_identity": {
-            "resolved_config": {"portfolio": {"engine": "slot", "max_positions": 3}, "mysql": {"password": "never-public"}},
+            "resolved_config": {
+                "portfolio": {"engine": "slot", "max_positions": 3},
+                "mysql": {"password": "never-public"},
+            },
             "strategy": {"source": {"sha256": "a" * 64}},
         },
     }
     (staging / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
     if not failed:
-        curve = {**artifact_schema_fields("net_value", ARTIFACT_SCHEMA_VERSION), "dates": ["2024-01-02", "2024-01-03", "2024-01-04"], "net_value": [1.0, 1.1, 1.02]}
+        curve = {
+            **artifact_schema_fields("net_value", ARTIFACT_SCHEMA_VERSION),
+            "dates": ["2024-01-02", "2024-01-03", "2024-01-04"],
+            "net_value": [1.0, 1.1, 1.02],
+        }
         trades = {
             **artifact_schema_fields("trades", ARTIFACT_SCHEMA_VERSION),
             "execution_columns": ["日期", "股票代码", "方向", "股数", "成交价"],
@@ -52,7 +61,11 @@ def history_client(tmp_path, monkeypatch):
     publish(tmp_path, owner, "failed-current", "2024-03-01T10:00:00", failed=True)
     app = Flask(__name__)
     app.register_blueprint(create_research_blueprint(lambda: owner.parent, lambda name: name == "alpha"))
-    monkeypatch.setattr(research_history, "load_stock_prices", lambda *args: {"bars": [], "price_adjustment": "source_native", "data_as_of": "2024-01-04"})
+    monkeypatch.setattr(
+        research_history,
+        "load_stock_prices",
+        lambda *args: {"bars": [], "price_adjustment": "source_native", "data_as_of": "2024-01-04"},
+    )
     return app.test_client(), owner
 
 
@@ -87,7 +100,10 @@ def test_stock_markers_are_pinned_sorted_actual_fills_and_bounded(history_client
     assert response.status_code == 200
     payload = response.get_json()
     assert payload["generation_id"] == "z-old"
-    assert [(row["date"], row["side"]) for row in payload["executions"]] == [("2024-01-02", "buy"), ("2024-01-04", "sell")]
+    assert [(row["date"], row["side"]) for row in payload["executions"]] == [
+        ("2024-01-02", "buy"),
+        ("2024-01-04", "sell"),
+    ]
     assert payload["executions"][0]["shares"] == 200
     assert web_cache_current_pointer_path(owner).read_bytes() == before
     assert client.get(url + "?start=2024-01-04&end=2024-01-02").status_code == 400
@@ -97,8 +113,10 @@ def test_stock_markers_are_pinned_sorted_actual_fills_and_bounded(history_client
 
 def test_stock_missing_panel_is_explicit_and_missing_generation_does_not_fallback(history_client, monkeypatch):
     client, _ = history_client
+
     def fail(*args):
         raise RuntimeError("private filesystem detail")
+
     monkeypatch.setattr(research_history, "load_stock_prices", fail)
     url = "/api/strategies/alpha/generations/z-old/stocks/300001.SZ?start=2024-01-02&end=2024-01-04"
     response = client.get(url)

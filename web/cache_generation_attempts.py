@@ -1,4 +1,5 @@
 """Latest-attempt pointer publication for Web cache generations."""
+
 from __future__ import annotations
 
 from datetime import datetime

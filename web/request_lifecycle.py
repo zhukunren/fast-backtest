@@ -32,12 +32,7 @@ def log_api_error_response(response, *, request, event_logger: Callable[..., Any
     return response
 
 
-def log_unhandled_request_exception(
-    exc: BaseException | None,
-    *,
-    request,
-    event_logger: Callable[..., Any],
-) -> None:
+def log_unhandled_request_exception(exc: BaseException | None, *, request, event_logger: Callable[..., Any]) -> None:
     if exc is None:
         return
     event_logger(
@@ -51,8 +46,4 @@ def log_unhandled_request_exception(
     )
 
 
-__all__ = [
-    "configure_cors",
-    "log_api_error_response",
-    "log_unhandled_request_exception",
-]
+__all__ = ["configure_cors", "log_api_error_response", "log_unhandled_request_exception"]

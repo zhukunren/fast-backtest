@@ -1,18 +1,15 @@
 from __future__ import annotations
 
-from types import SimpleNamespace
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
 import pandas.testing as pdt
 
 from backtest.panel_native import ColumnStore, PricePanel
-from strategies.market_features import (
-    apply_cross_section_transforms,
-    apply_market_features,
-)
 from strategies.advanced import CrossSectionTransformSpec
+from strategies.market_features import apply_cross_section_transforms, apply_market_features
 from strategies.spec import MarketAggregateSpec, MarketRankSpec
 
 
@@ -20,9 +17,7 @@ def _feature_frame() -> pd.DataFrame:
     return pd.DataFrame(
         {
             "stock_code": ["AAA.SZ", "AAA.SZ", "BBB.SZ", "BBB.SZ", "CCC.SZ", "CCC.SZ"],
-            "trade_date": pd.to_datetime(
-                ["2024-01-02", "2024-01-03"] * 3
-            ),
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"] * 3),
             "open": [1.0] * 6,
             "high": [1.0] * 6,
             "low": [1.0] * 6,
@@ -51,10 +46,7 @@ def _market_spec() -> SimpleNamespace:
     )
 
 
-def _reference_market_columns(
-    frame: pd.DataFrame,
-    spec: SimpleNamespace,
-) -> pd.DataFrame:
+def _reference_market_columns(frame: pd.DataFrame, spec: SimpleNamespace) -> pd.DataFrame:
     expected = frame.copy()
     for item in spec.market_rank_specs:
         rank = pd.Series(np.nan, index=expected.index, dtype=float)
@@ -65,9 +57,7 @@ def _reference_market_columns(
             values = pd.to_numeric(expected.loc[rows, item.feature_col], errors="coerce")
             valid_rows = rows[values.notna().to_numpy()]
             ordered = expected.loc[valid_rows, [item.feature_col, "stock_code"]].sort_values(
-                [item.feature_col, "stock_code"],
-                ascending=[item.ascending, True],
-                kind="mergesort",
+                [item.feature_col, "stock_code"], ascending=[item.ascending, True], kind="mergesort"
             )
             ranks = np.arange(1, len(ordered) + 1, dtype=np.int64)
             rank.loc[ordered.index] = ranks
@@ -82,35 +72,20 @@ def _reference_market_columns(
 
     for item in spec.market_aggregate_specs:
         values = pd.to_numeric(expected[item.source_col], errors="coerce")
-        expected[item.output_col] = values.groupby(
-            expected["trade_date"],
-            sort=False,
-        ).transform(item.agg)
+        expected[item.output_col] = values.groupby(expected["trade_date"], sort=False).transform(item.agg)
     return expected
 
 
-def _reference_cross_section(
-    frame: pd.DataFrame,
-    specs: tuple[CrossSectionTransformSpec, ...],
-) -> pd.DataFrame:
+def _reference_cross_section(frame: pd.DataFrame, specs: tuple[CrossSectionTransformSpec, ...]) -> pd.DataFrame:
     expected = frame.copy()
     for spec in specs:
         values = pd.to_numeric(expected[spec.source_col], errors="coerce")
         keys = [expected["trade_date"], *(expected[name] for name in spec.group_by)]
         grouped = values.groupby(keys, sort=False, dropna=False)
         if spec.method == "rank":
-            output = grouped.rank(
-                method="average",
-                ascending=spec.ascending,
-                na_option="keep",
-            )
+            output = grouped.rank(method="average", ascending=spec.ascending, na_option="keep")
         elif spec.method == "pct_rank":
-            output = grouped.rank(
-                method="average",
-                ascending=spec.ascending,
-                na_option="keep",
-                pct=True,
-            )
+            output = grouped.rank(method="average", ascending=spec.ascending, na_option="keep", pct=True)
         elif spec.method in {"winsorize", "winsorized_zscore"}:
             lower = grouped.transform(lambda item: item.quantile(spec.lower_quantile))
             upper = grouped.transform(lambda item: item.quantile(spec.upper_quantile))
@@ -133,10 +108,11 @@ def _reference_cross_section(
             for positions in group_frame.groupby(group_names, sort=False, dropna=False).indices.values():
                 rows = np.asarray(positions, dtype=np.int64)
                 y = values.iloc[rows].to_numpy(dtype=float)
-                x = expected.loc[rows, list(spec.exposure_cols)].apply(
-                    pd.to_numeric,
-                    errors="coerce",
-                ).to_numpy(dtype=float)
+                x = (
+                    expected.loc[rows, list(spec.exposure_cols)]
+                    .apply(pd.to_numeric, errors="coerce")
+                    .to_numpy(dtype=float)
+                )
                 valid = np.isfinite(y) & np.isfinite(x).all(axis=1)
                 if int(valid.sum()) <= x.shape[1] + 1:
                     continue
@@ -191,7 +167,9 @@ def test_panel_native_cross_section_matches_existing_dataframe_semantics() -> No
         CrossSectionTransformSpec("score", "pct_rank", "pct_rank", ascending=True),
         CrossSectionTransformSpec("score", "winsor", "winsorize", lower_quantile=0.2, upper_quantile=0.8),
         CrossSectionTransformSpec("score", "zscore", "zscore"),
-        CrossSectionTransformSpec("score", "winsor_zscore", "winsorized_zscore", lower_quantile=0.2, upper_quantile=0.8),
+        CrossSectionTransformSpec(
+            "score", "winsor_zscore", "winsorized_zscore", lower_quantile=0.2, upper_quantile=0.8
+        ),
         CrossSectionTransformSpec("score", "neutral", "neutralize", exposure_cols=("exposure",)),
     )
     expected = _reference_cross_section(frame, specs)
@@ -240,32 +218,14 @@ def test_panel_native_market_and_cross_section_parallel_are_exactly_equivalent()
         parallel_market = ColumnStore(panel)
         parallel_cross = ColumnStore(panel)
         apply_market_features(
-            panel,
-            parallel_market,
-            spec=_market_spec(),
-            parallel_executor=executor,
-            parallel_workers=3,
+            panel, parallel_market, spec=_market_spec(), parallel_executor=executor, parallel_workers=3
         )
-        apply_cross_section_transforms(
-            panel,
-            parallel_cross,
-            specs,
-            parallel_executor=executor,
-            parallel_workers=3,
-        )
+        apply_cross_section_transforms(panel, parallel_cross, specs, parallel_executor=executor, parallel_workers=3)
 
     for name in sequential_market.names:
-        assert np.array_equal(
-            sequential_market.column(name),
-            parallel_market.column(name),
-            equal_nan=True,
-        )
+        assert np.array_equal(sequential_market.column(name), parallel_market.column(name), equal_nan=True)
     for name in sequential_cross.names:
-        assert np.array_equal(
-            sequential_cross.column(name),
-            parallel_cross.column(name),
-            equal_nan=True,
-        )
+        assert np.array_equal(sequential_cross.column(name), parallel_cross.column(name), equal_nan=True)
 
 
 def test_parallel_float_aggregates_match_pandas_groupby_exactly() -> None:
@@ -283,9 +243,11 @@ def test_parallel_float_aggregates_match_pandas_groupby_exactly() -> None:
         part["stock_code"] = part["stock_code"].map(code_map)
         part["is_up"] = rng.normal(0.0, 0.03, len(part))
         frames.append(part)
-    frame = pd.concat(frames, ignore_index=True).sort_values(
-        ["stock_code", "trade_date"], kind="mergesort"
-    ).reset_index(drop=True)
+    frame = (
+        pd.concat(frames, ignore_index=True)
+        .sort_values(["stock_code", "trade_date"], kind="mergesort")
+        .reset_index(drop=True)
+    )
     panel = PricePanel.from_frame(frame)
     spec = SimpleNamespace(
         use_market_features=True,
@@ -299,16 +261,6 @@ def test_parallel_float_aggregates_match_pandas_groupby_exactly() -> None:
     apply_market_features(panel, sequential, spec=spec)
     with ThreadPoolExecutor(max_workers=3, thread_name_prefix="test-market-float") as executor:
         parallel = ColumnStore(panel)
-        apply_market_features(
-            panel,
-            parallel,
-            spec=spec,
-            parallel_executor=executor,
-            parallel_workers=3,
-        )
+        apply_market_features(panel, parallel, spec=spec, parallel_executor=executor, parallel_workers=3)
     for name in sequential.names:
-        assert np.array_equal(
-            sequential.column(name),
-            parallel.column(name),
-            equal_nan=True,
-        ), name
+        assert np.array_equal(sequential.column(name), parallel.column(name), equal_nan=True), name

@@ -1,6 +1,7 @@
 """
 Structured backtest diagnostics for AI iteration and research analysis.
 """
+
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -8,10 +9,10 @@ from typing import Any
 
 import pandas as pd
 
-from core.invariants import ensure_trade_date_normalized
-
 from backtest.decisions import SignalDecisionArtifacts
 from backtest.result import ExecutionArtifacts, LedgerExecutionArtifacts, VectorizedExecutionArtifacts
+from core.invariants import ensure_trade_date_normalized
+
 from .capacity import build_capacity_diagnostics
 from .diagnostic_projection import (
     _build_fill_concentration,
@@ -25,8 +26,6 @@ from .diagnostic_projection import (
     _safe_float,
     _summary_row,
 )
-
-
 
 
 def _build_issues(report: dict[str, Any]) -> tuple[list[dict[str, Any]], list[str]]:
@@ -105,9 +104,7 @@ def _build_issues(report: dict[str, Any]) -> tuple[list[dict[str, Any]], list[st
                     "evidence": {"robust_score": robust_score, "oos_gap": oos_gap},
                 }
             )
-            feedback.append(
-                f"多起始点稳健性较差: robust_score={robust_score:.4f}, oos_gap={oos_gap:.4f}。"
-            )
+            feedback.append(f"多起始点稳健性较差: robust_score={robust_score:.4f}, oos_gap={oos_gap:.4f}。")
 
     capacity = report.get("capacity") or {}
     if capacity:
@@ -177,9 +174,7 @@ def _build_report_core(
         if fill_frames:
             fills_df = pd.concat(fill_frames, ignore_index=True) if len(fill_frames) > 1 else fill_frames[0]
     signal_artifacts = (
-        decision_artifacts
-        if isinstance(decision_artifacts, SignalDecisionArtifacts)
-        else SignalDecisionArtifacts()
+        decision_artifacts if isinstance(decision_artifacts, SignalDecisionArtifacts) else SignalDecisionArtifacts()
     )
     topn_summary_df = (
         signal_artifacts.topn_segments.topn_trade_segments_summary_df
@@ -205,10 +200,7 @@ def _build_report_core(
         "risk_control_summary_head": _head_records(risk_summary_df),
         "risk_control_events_head": _head_records(risk_events_df),
         "cost_summary_head": _head_records(cost_summary_df),
-        "capacity": build_capacity_diagnostics(
-            fills_df=fills_df,
-            processed_dfs=processed_dfs,
-        ),
+        "capacity": build_capacity_diagnostics(fills_df=fills_df, processed_dfs=processed_dfs),
         "trade_segments_head": _head_records(trades_df),
         "portfolio_fills_head": _head_records(fills_df),
         "portfolio_daily_state_head": _head_records(daily_state_df),
@@ -266,9 +258,7 @@ def build_backtest_multi_start_summary(
 
 
 def attach_multi_start_to_diagnostic_report(
-    report: dict[str, Any],
-    *,
-    multi_start_summary: dict[str, Any] | None,
+    report: dict[str, Any], *, multi_start_summary: dict[str, Any] | None
 ) -> dict[str, Any]:
     out = dict(report)
     out["multi_start"] = multi_start_summary
@@ -312,10 +302,7 @@ def build_backtest_diagnostic_report(
     )
     if multi_start_summary is None:
         return report
-    return attach_multi_start_to_diagnostic_report(
-        report,
-        multi_start_summary=multi_start_summary,
-    )
+    return attach_multi_start_to_diagnostic_report(report, multi_start_summary=multi_start_summary)
 
 
 __all__ = [

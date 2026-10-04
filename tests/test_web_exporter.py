@@ -19,7 +19,6 @@ from web.exporter import (
     export_run,
 )
 
-
 pytestmark = pytest.mark.integration
 
 
@@ -30,51 +29,42 @@ def test_build_position_changes_payload_projects_sorted_explicit_risk_events() -
             {"trigger_date": "2024-01-03", "portfolio": "df_1_1", "reason": "exposure"},
         ]
     )
-    result = curve_result(
-        execution=vectorized_execution(risk_control_events_df=risk_events),
-    )
+    result = curve_result(execution=vectorized_execution(risk_control_events_df=risk_events))
 
     payload = build_position_changes_payload(result)
 
     assert payload is not None
     assert payload["artifact_type"] == "position_changes"
     assert payload["schema_version"] == 2
-    assert [item["trigger_date"] for item in payload["records"]] == [
-        "2024-01-03",
-        "2024-01-05",
-    ]
+    assert [item["trigger_date"] for item in payload["records"]] == ["2024-01-03", "2024-01-05"]
 
 
 def test_export_run_uses_explicit_run_result(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr("web.exporter._web_data_dir", lambda run_id: tmp_path / run_id)
     equity_curve = pd.DataFrame(
-            {
-                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
-                "sum_net_value": [1.0, 1.1],
-                "slot_01_with_returns_net_value": [1.0, 1.2],
-            }
-        )
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+            "sum_net_value": [1.0, 1.1],
+            "slot_01_with_returns_net_value": [1.0, 1.2],
+        }
+    )
     execution = vectorized_execution(
         equity_curve=equity_curve,
         trade_segments_df=pd.DataFrame(
+            {"trade_date": pd.to_datetime(["2024-01-02"]), "stock_code": ["AAA.SZ"], "盈亏": [0.1]}
+        ),
+        processed_frames={
+            "slot_01": pd.DataFrame(
                 {
                     "trade_date": pd.to_datetime(["2024-01-02"]),
                     "stock_code": ["AAA.SZ"],
-                    "盈亏": [0.1],
+                    "direction": ["buy"],
+                    "close": [10.0],
+                    "net_value": [1.0],
+                    "position": [1.0],
                 }
-            ),
-        processed_frames={
-                "slot_01": pd.DataFrame(
-                    {
-                        "trade_date": pd.to_datetime(["2024-01-02"]),
-                        "stock_code": ["AAA.SZ"],
-                        "direction": ["buy"],
-                        "close": [10.0],
-                        "net_value": [1.0],
-                        "position": [1.0],
-                    }
-                )
-            },
+            )
+        },
     )
     run_result = curve_result(equity_curve=equity_curve, execution=execution)
 
@@ -95,19 +85,11 @@ def test_export_run_uses_explicit_run_result(tmp_path: Path, monkeypatch) -> Non
 def test_export_run_accepts_run_result_without_store(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr("web.exporter._web_data_dir", lambda run_id: tmp_path / run_id)
     equity_curve = pd.DataFrame(
-            {
-                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
-                "sum_net_value": [1.0, 1.05],
-            }
-        )
+        {"trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]), "sum_net_value": [1.0, 1.05]}
+    )
     execution = vectorized_execution(
         equity_curve=equity_curve,
-        trade_segments_summary_df=pd.DataFrame(
-                {
-                    "实际交易段交易笔数": [1],
-                    "实际交易段平均每笔收益率": [0.05],
-                }
-            ),
+        trade_segments_summary_df=pd.DataFrame({"实际交易段交易笔数": [1], "实际交易段平均每笔收益率": [0.05]}),
     )
     run_result = curve_result(equity_curve=equity_curve, execution=execution)
 
@@ -145,10 +127,7 @@ def test_build_market_state_payload_classifies_trend_states(monkeypatch) -> None
     values = [1.0, 1.04, 1.08, 1.05, 1.00, 0.96]
     run_result = curve_result(
         equity_curve=pd.DataFrame(
-            {
-                "trade_date": pd.date_range("2024-01-02", periods=len(values), freq="D"),
-                "sum_net_value": values,
-            }
+            {"trade_date": pd.date_range("2024-01-02", periods=len(values), freq="D"), "sum_net_value": values}
         )
     )
 
@@ -164,17 +143,11 @@ def test_build_market_state_payload_uses_benchmark_when_available(monkeypatch) -
     values = [1.0, 1.04, 1.08, 1.05, 1.00, 0.96]
     monkeypatch.setattr(
         "web.exporter.build_benchmark_curves_from_net_value_payload",
-        lambda payload, *, cfg: {
-            "benchmark_label": "demo benchmark",
-            "benchmark_net_value": values,
-        },
+        lambda payload, *, cfg: {"benchmark_label": "demo benchmark", "benchmark_net_value": values},
     )
     run_result = curve_result(
         equity_curve=pd.DataFrame(
-            {
-                "trade_date": pd.date_range("2024-01-02", periods=len(values), freq="D"),
-                "sum_net_value": values,
-            }
+            {"trade_date": pd.date_range("2024-01-02", periods=len(values), freq="D"), "sum_net_value": values}
         )
     )
 
@@ -288,14 +261,8 @@ def test_build_daily_holdings_payload_supports_broker_snapshots() -> None:
         }
     )
     snapshots = (
-        {
-            "trade_date": "2024-01-02",
-            "positions": [{"stock_code": "AAA.SZ", "qty": 100, "close": 10.0}],
-        },
-        {
-            "trade_date": "2024-01-03",
-            "positions": [{"stock_code": "AAA.SZ", "qty": 100, "close": 12.0}],
-        },
+        {"trade_date": "2024-01-02", "positions": [{"stock_code": "AAA.SZ", "qty": 100, "close": 10.0}]},
+        {"trade_date": "2024-01-03", "positions": [{"stock_code": "AAA.SZ", "qty": 100, "close": 12.0}]},
     )
     execution = ledger_execution(equity_curve=merged_df, daily_position_snapshots=snapshots)
     run_result = curve_result(equity_curve=merged_df, engine_id="broker", execution=execution)
@@ -406,14 +373,7 @@ def test_build_daily_holdings_payload_ignores_dataframe_attrs_on_slot_frames() -
     df_2_1.attrs["slot_fills_df"] = pd.DataFrame({"trade_date": ["2024-01-02"], "qty": [500]})
     df_2_1.attrs["slot_orders_df"] = pd.DataFrame({"trade_date": ["2024-01-02"], "qty": [500]})
 
-    run_result = curve_result(
-        execution=vectorized_execution(
-            processed_frames={
-                "df_1_1": df_1_1,
-                "df_2_1": df_2_1,
-            }
-        )
-    )
+    run_result = curve_result(execution=vectorized_execution(processed_frames={"df_1_1": df_1_1, "df_2_1": df_2_1}))
 
     payload = build_daily_holdings_payload(run_result)
 
@@ -578,14 +538,8 @@ def test_build_daily_holdings_payload_uses_fills_for_cost_and_realized_pnl() -> 
         }
     )
     snapshots = (
-        {
-            "trade_date": "2024-01-02",
-            "positions": [{"stock_code": "AAA.SZ", "qty": 1000, "close": 10.0}],
-        },
-        {
-            "trade_date": "2024-01-03",
-            "positions": [{"stock_code": "AAA.SZ", "qty": 300, "close": 14.0}],
-        },
+        {"trade_date": "2024-01-02", "positions": [{"stock_code": "AAA.SZ", "qty": 1000, "close": 10.0}]},
+        {"trade_date": "2024-01-03", "positions": [{"stock_code": "AAA.SZ", "qty": 300, "close": 14.0}]},
     )
     fills_df = pd.DataFrame(
         {
@@ -598,11 +552,7 @@ def test_build_daily_holdings_payload_uses_fills_for_cost_and_realized_pnl() -> 
             "total_cost": [0.0, 0.0],
         }
     )
-    execution = ledger_execution(
-        equity_curve=merged_df,
-        fills_df=fills_df,
-        daily_position_snapshots=snapshots,
-    )
+    execution = ledger_execution(equity_curve=merged_df, fills_df=fills_df, daily_position_snapshots=snapshots)
     run_result = curve_result(equity_curve=merged_df, engine_id="broker", execution=execution)
 
     payload = build_daily_holdings_payload(run_result)
@@ -652,12 +602,7 @@ def test_export_run_writes_daily_holdings_json(tmp_path: Path, monkeypatch) -> N
             "effective_position_ratio": [1.0],
         }
     )
-    snapshots = (
-        {
-            "trade_date": "2024-01-02",
-            "positions": [{"stock_code": "AAA.SZ", "qty": 100, "close": 10.0}],
-        },
-    )
+    snapshots = ({"trade_date": "2024-01-02", "positions": [{"stock_code": "AAA.SZ", "qty": 100, "close": 10.0}]},)
     execution = ledger_execution(equity_curve=merged_df, daily_position_snapshots=snapshots)
     run_result = curve_result(equity_curve=merged_df, engine_id="broker", execution=execution)
 

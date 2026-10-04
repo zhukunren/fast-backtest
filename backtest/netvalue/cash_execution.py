@@ -7,22 +7,18 @@ from typing import Any
 import numpy as np
 
 from core.constants import FLOAT_TOLERANCE
+
 from ..constraints import max_trade_qty
+from .cash_execution_primitives import CashExecutionContext as _CashExecutionContext
+from .cash_execution_primitives import buy_budget as _buy_budget
+from .cash_execution_primitives import buy_qty as _buy_qty
+from .cash_execution_primitives import execution_price as _execution_price
+from .cash_execution_primitives import last_valid_mark_price  # noqa: F401
+from .cash_execution_primitives import resolve_text as _resolve_text  # noqa: F401
+from .cash_execution_primitives import skip_order as _skip_order
+from .cash_execution_primitives import untradable_reason as _is_untradable
 from .cost_helpers import _calc_order_costs, _max_affordable_buy_qty, _require_portfolio_fraction
-from .cash_execution_primitives import (
-    CashExecutionContext as _CashExecutionContext,
-    buy_budget as _buy_budget,
-    buy_qty as _buy_qty,
-    execution_price as _execution_price,
-    last_valid_mark_price,  # noqa: F401
-    resolve_text as _resolve_text,  # noqa: F401
-    skip_order as _skip_order,
-    untradable_reason as _is_untradable,
-)
-from .quote_utils import (  # noqa: F401
-    build_last_valid_mark_prices,
-    is_valid_quote_price,
-)
+from .quote_utils import build_last_valid_mark_prices, is_valid_quote_price  # noqa: F401
 
 
 def _execute_buy(
@@ -39,11 +35,7 @@ def _execute_buy(
 ) -> tuple[float, int, float, float, str | None, bool]:
     price_type = "close" if ctx.buy_timing == "signal_close" else "open"
     raw_price = ctx.close_arr[idx] if ctx.buy_timing == "signal_close" else ctx.open_arr[idx]
-    exec_price = _execution_price(
-        raw_price,
-        side="buy",
-        slippage_bps=ctx.tc.slippage_bps if ctx.cost_enabled else 0.0,
-    )
+    exec_price = _execution_price(raw_price, side="buy", slippage_bps=ctx.tc.slippage_bps if ctx.cost_enabled else 0.0)
     if exec_price is None:
         _skip_order(
             ctx,
@@ -60,14 +52,7 @@ def _execute_buy(
 
     budget = _buy_budget(ctx, cash=cash, shares=shares, close_price=raw_price)
     requested_qty = _buy_qty(ctx, code=stock_code, budget=budget, price=exec_price)
-    rejection = _is_untradable(
-        ctx,
-        idx=idx,
-        price=raw_price,
-        side="buy",
-        stock_code=stock_code,
-        stock_name=stock_name,
-    )
+    rejection = _is_untradable(ctx, idx=idx, price=raw_price, side="buy", stock_code=stock_code, stock_name=stock_name)
     if rejection:
         _skip_order(
             ctx,
@@ -122,12 +107,7 @@ def _execute_buy(
 
     requested_qty = int(qty)
     costs = _calc_order_costs(
-        qty=qty,
-        exec_price=exec_price,
-        raw_price=raw_price,
-        side="buy",
-        cfg=ctx.cfg,
-        cost_enabled=ctx.cost_enabled,
+        qty=qty, exec_price=exec_price, raw_price=raw_price, side="buy", cfg=ctx.cfg, cost_enabled=ctx.cost_enabled
     )
     notional, slippage_cost, commission, stamp_tax, total_cost = costs
     needed = notional + total_cost
@@ -246,11 +226,7 @@ def _execute_sell(
 ) -> tuple[float, int, bool, str, str | None, float, float]:
     price_type = pending_sell_price_type if pending_sell else ctx.default_sell_price_type
     raw_price = ctx.open_arr[idx] if price_type == "open" else ctx.close_arr[idx]
-    exec_price = _execution_price(
-        raw_price,
-        side="sell",
-        slippage_bps=ctx.tc.slippage_bps if ctx.cost_enabled else 0.0,
-    )
+    exec_price = _execution_price(raw_price, side="sell", slippage_bps=ctx.tc.slippage_bps if ctx.cost_enabled else 0.0)
     if exec_price is None:
         _skip_order(
             ctx,
@@ -265,14 +241,7 @@ def _execute_sell(
         )
         return cash, shares, True, "open", active_stock_code, cycle_buy_cash, cycle_sell_cash
 
-    rejection = _is_untradable(
-        ctx,
-        idx=idx,
-        price=raw_price,
-        side="sell",
-        stock_code=stock_code,
-        stock_name=stock_name,
-    )
+    rejection = _is_untradable(ctx, idx=idx, price=raw_price, side="sell", stock_code=stock_code, stock_name=stock_name)
     if rejection:
         _skip_order(
             ctx,
@@ -316,12 +285,7 @@ def _execute_sell(
     cash_before = cash
     shares_before = shares
     notional, slippage_cost, commission, stamp_tax, total_cost = _calc_order_costs(
-        qty=qty,
-        exec_price=exec_price,
-        raw_price=raw_price,
-        side="sell",
-        cfg=ctx.cfg,
-        cost_enabled=ctx.cost_enabled,
+        qty=qty, exec_price=exec_price, raw_price=raw_price, side="sell", cfg=ctx.cfg, cost_enabled=ctx.cost_enabled
     )
     cash += notional - total_cost
     cycle_sell_cash += notional - total_cost
@@ -376,15 +340,7 @@ def _execute_sell(
                 ctx.trade_return_arr[idx] = cycle_sell_cash / cycle_buy_cash - 1.0
             cycle_buy_cash = 0.0
             cycle_sell_cash = 0.0
-    return (
-        cash,
-        shares,
-        pending_sell,
-        pending_sell_price_type,
-        active_stock_code,
-        cycle_buy_cash,
-        cycle_sell_cash,
-    )
+    return (cash, shares, pending_sell, pending_sell_price_type, active_stock_code, cycle_buy_cash, cycle_sell_cash)
 
 
 def _build_context(
@@ -454,8 +410,7 @@ def _build_context(
         cash_buffer_pct=cash_buffer_pct,
         allow_partial_fill=allow_partial_fill,
         max_gross_exposure=_require_portfolio_fraction(
-            getattr(cfg.portfolio, "max_gross_exposure", 1.0),
-            name="portfolio.max_gross_exposure",
+            getattr(cfg.portfolio, "max_gross_exposure", 1.0), name="portfolio.max_gross_exposure"
         ),
         single_position_cap_ratio=(None if max_single_position_ratio is None else float(max_single_position_ratio)),
         cons=cons,

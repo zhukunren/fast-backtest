@@ -1,4 +1,5 @@
 """TuShare client runtime for the data update tool."""
+
 from __future__ import annotations
 
 import functools
@@ -17,7 +18,6 @@ import pandas as pd
 import tushare as ts
 
 from data.tushare_client import create_tushare_client, redact_tushare_error
-
 
 Logger = Callable[[str], None]
 ClientFactory = Callable[[str], Any]
@@ -45,14 +45,7 @@ class ClientSettings:
 
 
 class TokenCallError(Exception):
-    def __init__(
-        self,
-        token_index: int,
-        original: Exception,
-        *,
-        token: str,
-        message: str | None = None,
-    ) -> None:
+    def __init__(self, token_index: int, original: Exception, *, token: str, message: str | None = None) -> None:
         super().__init__(message or str(original))
         self.token_index = token_index
         self.original = original
@@ -89,8 +82,17 @@ def parse_tokens(raw: str | None) -> list[str]:
 def is_rate_limit_error(error: Exception) -> bool:
     message = str(error)
     keywords = (
-        "频率", "限流", "访问过于频繁", "每分钟", "每秒", "次数限制", "超过限制",
-        "Too Many Requests", "429", "rate limit", "limit",
+        "频率",
+        "限流",
+        "访问过于频繁",
+        "每分钟",
+        "每秒",
+        "次数限制",
+        "超过限制",
+        "Too Many Requests",
+        "429",
+        "rate limit",
+        "limit",
     )
     lowered = message.lower()
     return any(keyword.lower() in lowered for keyword in keywords)
@@ -127,8 +129,16 @@ def format_ts_fields(raw: Any) -> str:
 def format_ts_call_context(kwargs: dict[str, Any]) -> str:
     parts: list[str] = []
     for key in (
-        "ts_code", "start_date", "end_date", "trade_date", "exchange", "list_status",
-        "market", "asset", "freq", "adj",
+        "ts_code",
+        "start_date",
+        "end_date",
+        "trade_date",
+        "exchange",
+        "list_status",
+        "market",
+        "asset",
+        "freq",
+        "adj",
     ):
         value = kwargs.get(key)
         if value is not None:
@@ -211,10 +221,7 @@ class TokenPool:
                 return index, getattr(self.pros[index], method_name)(**kwargs)
             except Exception as exc:
                 raise TokenCallError(
-                    index,
-                    exc,
-                    token=self.tokens[index],
-                    message=self._redact_error(exc, token=self.tokens[index]),
+                    index, exc, token=self.tokens[index], message=self._redact_error(exc, token=self.tokens[index])
                 ) from None
         finally:
             semaphore.release()
@@ -233,10 +240,7 @@ class TokenPool:
                 return index, self.pros[index].query(api_name, **kwargs)
             except Exception as exc:
                 raise TokenCallError(
-                    index,
-                    exc,
-                    token=self.tokens[index],
-                    message=self._redact_error(exc, token=self.tokens[index]),
+                    index, exc, token=self.tokens[index], message=self._redact_error(exc, token=self.tokens[index])
                 ) from None
         finally:
             semaphore.release()
@@ -259,10 +263,7 @@ class TokenPool:
             except Exception as exc:
                 error = ProBarError(exc, output.getvalue())
                 raise TokenCallError(
-                    index,
-                    error,
-                    token=self.tokens[index],
-                    message=self._redact_error(error, token=self.tokens[index]),
+                    index, error, token=self.tokens[index], message=self._redact_error(error, token=self.tokens[index])
                 ) from None
         finally:
             semaphore.release()
@@ -307,9 +308,7 @@ class ClientRuntime:
         if self._pool is None or self._pool_key != key:
             if self._pool_factory is not None:
                 self._pool = self._pool_factory(
-                    tokens,
-                    int(current.per_token_concurrency),
-                    int(current.cooldown_seconds),
+                    tokens, int(current.per_token_concurrency), int(current.cooldown_seconds)
                 )
             else:
                 self._pool = TokenPool(
@@ -369,40 +368,22 @@ class ClientRuntime:
                 if is_rate_limit_error(exc.original) and len(pool.tokens) > 1:
                     pool.mark_rate_limited(exc.token_index)
                 last = pd.DataFrame()
-                self._logger(f"[ts_call] {function_name} 调用异常：{exc}，退避 {0.5 * (2 ** attempt_index):.1f}s 后重试")
+                self._logger(f"[ts_call] {function_name} 调用异常：{exc}，退避 {0.5 * (2**attempt_index):.1f}s 后重试")
             except Exception as exc:
                 last = pd.DataFrame()
-                self._logger(f"[ts_call] {function_name} 调用异常：{exc}，退避 {0.5 * (2 ** attempt_index):.1f}s 后重试")
-            time.sleep(0.5 * (2 ** attempt_index))
+                self._logger(f"[ts_call] {function_name} 调用异常：{exc}，退避 {0.5 * (2**attempt_index):.1f}s 后重试")
+            time.sleep(0.5 * (2**attempt_index))
         return last
 
     def call_range(
-        self,
-        fn: Any,
-        start_date: str,
-        end_date: str,
-        max_rows: int | None = None,
-        **kwargs: Any,
+        self, fn: Any, start_date: str, end_date: str, max_rows: int | None = None, **kwargs: Any
     ) -> pd.DataFrame:
         settings = self._settings_provider()
         cap = max(1, int(settings.max_rows if max_rows is None else max_rows))
-        return self._call_range_safe(
-            fn,
-            start_date,
-            end_date,
-            int(settings.range_max_depth),
-            cap,
-            kwargs,
-        )
+        return self._call_range_safe(fn, start_date, end_date, int(settings.range_max_depth), cap, kwargs)
 
     def _call_range_safe(
-        self,
-        fn: Any,
-        start_date: str,
-        end_date: str,
-        depth: int,
-        max_rows: int,
-        kwargs: dict[str, Any],
+        self, fn: Any, start_date: str, end_date: str, depth: int, max_rows: int, kwargs: dict[str, Any]
     ) -> pd.DataFrame:
         frame = self.call(fn, start_date=start_date, end_date=end_date, **kwargs)
         if frame is None or frame.empty or len(frame) < max_rows:
@@ -423,20 +404,15 @@ class ClientRuntime:
             )
             return frame
         if start.year != end.year:
-            return merge_frames([
-                self._call_range_safe(fn, part_start, part_end, depth - 1, max_rows, kwargs)
-                for part_start, part_end in split_date_range_by_year(start_date, end_date)
-            ])
+            return merge_frames(
+                [
+                    self._call_range_safe(fn, part_start, part_end, depth - 1, max_rows, kwargs)
+                    for part_start, part_end in split_date_range_by_year(start_date, end_date)
+                ]
+            )
 
         midpoint = start + (end - start) // 2
-        left = self._call_range_safe(
-            fn,
-            start_date,
-            midpoint.strftime("%Y%m%d"),
-            depth - 1,
-            max_rows,
-            kwargs,
-        )
+        left = self._call_range_safe(fn, start_date, midpoint.strftime("%Y%m%d"), depth - 1, max_rows, kwargs)
         right_start = (midpoint + timedelta(days=1)).strftime("%Y%m%d")
         right = self._call_range_safe(fn, right_start, end_date, depth - 1, max_rows, kwargs)
         return merge_frames([left, right])

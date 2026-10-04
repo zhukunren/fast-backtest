@@ -27,27 +27,15 @@ def test_stop_loss_updates_equity_curve() -> None:
         }
     )
     policy = ExecutionPolicy(
-        buy_timing="next_open",
-        sell_timing="signal_close",
-        shift_t1_sell=False,
-        allow_intraday=False,
+        buy_timing="next_open", sell_timing="signal_close", shift_t1_sell=False, allow_intraday=False
     )
-    metrics, trades_df, equity_curve = backtest_results(
-        df,
-        execution_policy=policy,
-        use_stop_loss=True,
-    )
+    metrics, trades_df, equity_curve = backtest_results(df, execution_policy=policy, use_stop_loss=True)
     assert "卖出原因" in trades_df.columns
     assert (trades_df["卖出原因"] == "stop_loss").any(), "expected stop_loss trade"
     # stop loss triggers on day index 2; position should be closed on that day
     assert equity_curve["position"].iloc[2] == 0
     expected_return = df["close"].iloc[2] / df["close"].iloc[1] - 1.0
-    assert np.isclose(
-        equity_curve["daily_return"].iloc[2],
-        expected_return,
-        atol=1e-12,
-        rtol=0.0,
-    )
+    assert np.isclose(equity_curve["daily_return"].iloc[2], expected_return, atol=1e-12, rtol=0.0)
 
 
 def main() -> int:

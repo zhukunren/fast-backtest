@@ -1,13 +1,13 @@
 """Focused gate for the candidate factor authoring and evaluation surface."""
+
 from __future__ import annotations
 
 import argparse
 import json
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 from typing import Any
-
 
 ROOT = Path(__file__).resolve().parents[1]
 FACTOR_TESTS = tuple(
@@ -36,17 +36,21 @@ FACTOR_TESTS = tuple(
 
 def _steps() -> tuple[tuple[str, tuple[str, ...]], ...]:
     return (
-        (
-            "factor_tests",
-            (sys.executable, "-m", "pytest", *FACTOR_TESTS, "-q"),
-        ),
-        (
-            "factor_cli_fields",
-            (sys.executable, "tools/codex_factor.py", "fields", "--configured"),
-        ),
+        ("factor_tests", (sys.executable, "-m", "pytest", *FACTOR_TESTS, "-q")),
+        ("factor_cli_fields", (sys.executable, "tools/codex_factor.py", "fields", "--configured")),
         (
             "factor_benchmark_smoke",
-            (sys.executable, "tools/benchmark_quant_runtime.py", "paired", "--repeat", "1", "--stocks", "6", "--dates", "12"),
+            (
+                sys.executable,
+                "tools/benchmark_quant_runtime.py",
+                "paired",
+                "--repeat",
+                "1",
+                "--stocks",
+                "6",
+                "--dates",
+                "12",
+            ),
         ),
     )
 
@@ -80,7 +84,12 @@ def main(argv: list[str] | None = None) -> int:
             continue
         print(f"[RUN] {name}: {display}")
         completed = subprocess.run(command, cwd=str(ROOT), check=False)
-        item = {"name": name, "command": display, "returncode": int(completed.returncode), "ok": completed.returncode == 0}
+        item = {
+            "name": name,
+            "command": display,
+            "returncode": int(completed.returncode),
+            "ok": completed.returncode == 0,
+        }
         report["steps"].append(item)
         if completed.returncode != 0:
             report["status"] = "failed"

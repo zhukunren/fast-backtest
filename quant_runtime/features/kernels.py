@@ -1,13 +1,15 @@
 """Small deterministic feature kernels and typed batch-kernel adapters."""
+
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-import hashlib
 
 import numpy as np
 
 from core.array_ops import rolling_by_offsets, shift_by_offsets
+
 from ..exceptions import ContractError
 
 
@@ -39,19 +41,14 @@ class ArrayBatchKernel:
         object.__setattr__(self, "output_names", outputs)
         object.__setattr__(self, "source_hash", source_hash)
 
-    def execute_batch(
-        self,
-        values: Mapping[str, np.ndarray],
-        row_space: object,
-    ) -> Mapping[str, object]:
+    def execute_batch(self, values: Mapping[str, np.ndarray], row_space: object) -> Mapping[str, object]:
         built = self.executor(values, row_space)
         if not isinstance(built, Mapping):
             raise ContractError(f"array batch kernel {self.kernel_id} must return a mapping")
         names = tuple(str(name) for name in built)
         if names != self.output_names:
             raise ContractError(
-                f"array batch kernel {self.kernel_id} returned columns {names}; "
-                f"expected {self.output_names}"
+                f"array batch kernel {self.kernel_id} returned columns {names}; expected {self.output_names}"
             )
         return built
 
@@ -130,9 +127,7 @@ def _shift(values: np.ndarray, periods: int, row_space: object) -> np.ndarray:
 def _rolling(values: np.ndarray, window: int, min_periods: int, row_space: object, *, mode: int) -> np.ndarray:
     if window <= 0 or min_periods <= 0 or min_periods > window:
         raise ContractError("rolling window/min_periods are invalid")
-    return rolling_by_offsets(
-        np.asarray(values, dtype=float), row_space.asset_offsets, window, min_periods, mode,
-    )
+    return rolling_by_offsets(np.asarray(values, dtype=float), row_space.asset_offsets, window, min_periods, mode)
 
 
 def _ewm_mean(values: np.ndarray, span: int, row_space: object) -> np.ndarray:
@@ -155,11 +150,7 @@ def _ewm_mean(values: np.ndarray, span: int, row_space: object) -> np.ndarray:
 
 
 def execute_standard_kernel(
-    operation_id: str,
-    values: Mapping[str, np.ndarray],
-    *,
-    params: Mapping[str, object],
-    row_space: object,
+    operation_id: str, values: Mapping[str, np.ndarray], *, params: Mapping[str, object], row_space: object
 ) -> np.ndarray:
     operation = str(operation_id).casefold()
     if operation == "identity":
@@ -248,7 +239,9 @@ def execute_standard_kernel(
         previous = _shift(_one_input(values), periods, row_space)
         current = np.asarray(_one_input(values), dtype=float)
         with np.errstate(divide="ignore", invalid="ignore"):
-            return np.divide(current, previous, out=np.full(len(current), np.nan, dtype=float), where=previous != 0) - 1.0
+            return (
+                np.divide(current, previous, out=np.full(len(current), np.nan, dtype=float), where=previous != 0) - 1.0
+            )
     if operation == "log":
         value = np.asarray(_one_input(values), dtype=float)
         with np.errstate(invalid="ignore", divide="ignore"):
@@ -258,16 +251,35 @@ def execute_standard_kernel(
 
 SUPPORTED_STANDARD_OPERATIONS = frozenset(
     {
-        "identity", "add", "subtract", "multiply", "divide", "diff", "clip", "abs", "divide_safe",
-        "add_scalar", "subtract_scalar", "subtract_from_scalar", "multiply_scalar", "divide_scalar",
-        "greater_than_scalar", "cast_to_float", "ewm_mean", "shift", "lag", "rolling_mean", "mean",
-        "rolling_std", "std", "rolling_max", "max", "pct_change", "return", "log",
+        "identity",
+        "add",
+        "subtract",
+        "multiply",
+        "divide",
+        "diff",
+        "clip",
+        "abs",
+        "divide_safe",
+        "add_scalar",
+        "subtract_scalar",
+        "subtract_from_scalar",
+        "multiply_scalar",
+        "divide_scalar",
+        "greater_than_scalar",
+        "cast_to_float",
+        "ewm_mean",
+        "shift",
+        "lag",
+        "rolling_mean",
+        "mean",
+        "rolling_std",
+        "std",
+        "rolling_max",
+        "max",
+        "pct_change",
+        "return",
+        "log",
     }
 )
 
-__all__ = [
-    "ArrayBatchKernel",
-    "ArrayPanelView",
-    "SUPPORTED_STANDARD_OPERATIONS",
-    "execute_standard_kernel",
-]
+__all__ = ["ArrayBatchKernel", "ArrayPanelView", "SUPPORTED_STANDARD_OPERATIONS", "execute_standard_kernel"]

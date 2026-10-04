@@ -14,11 +14,11 @@ except ModuleNotFoundError:
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_LINE_LIMIT = 1200
 DEFAULT_LARGE_FILE_THRESHOLD = 500
-# Exact baseline after the single-backtest DAG split (2026-09-06). The scope
+# Exact baseline after the Ruff style migration (2026-10-03). The scope
 # is fixed by ``maintainability_scope``; subsequent runs may only reduce these
 # values. Codex strategy production paths remain outside this ratchet.
 LARGE_FILE_COUNT_BUDGET = 21
-LARGE_FILE_LINES_BUDGET = 14_590
+LARGE_FILE_LINES_BUDGET = 13_455
 ACTIVE_SOURCE_ROOTS = {
     "app",
     "backtest",
@@ -86,12 +86,7 @@ def evaluate_file_sizes(
             )
         elif record.lines > budget:
             violations.append(
-                {
-                    "kind": "oversize_file_budget_exceeded",
-                    "path": record.path,
-                    "lines": record.lines,
-                    "budget": budget,
-                }
+                {"kind": "oversize_file_budget_exceeded", "path": record.path, "lines": record.lines, "budget": budget}
             )
 
     missing_budget_paths = sorted(path for path in budgets if path not in records_by_path)

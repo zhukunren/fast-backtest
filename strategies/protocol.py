@@ -1,9 +1,10 @@
 """Stable typing contracts for strategy authors and runtime consumers."""
+
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-import hashlib
 from importlib import import_module
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
@@ -14,6 +15,7 @@ import pandas as pd
 from core.exceptions import StrategyError
 from core.panel_contracts import FeatureBatch, SignalBatch
 from core.panel_native import PanelView
+
 from .plan_contracts import (
     PLAN_SCHEMA_VERSION,
     SHARED_PLAN_SCHEMA_VERSION,
@@ -65,9 +67,7 @@ def _plan_kernel_hash(kernel: object | None) -> str:
 def _plan_required_callable(strategy: object, name: str, *, mode: str) -> Any:
     function = getattr(strategy, name, None)
     if not callable(function):
-        raise StrategyError(
-            f"strategy plan mode={mode!r} requires callable hook {name!r}"
-        )
+        raise StrategyError(f"strategy plan mode={mode!r} requires callable hook {name!r}")
     return function
 
 
@@ -80,8 +80,7 @@ class StockFeatureKernel(Protocol):
     deterministic: bool
     parallel_safe: bool
 
-    def execute(self, panel: PanelView) -> FeatureBatch:
-        ...
+    def execute(self, panel: PanelView) -> FeatureBatch: ...
 
 
 @runtime_checkable
@@ -93,8 +92,7 @@ class SignalKernel(Protocol):
     deterministic: bool
     parallel_safe: bool
 
-    def execute(self, panel: PanelView) -> SignalBatch:
-        ...
+    def execute(self, panel: PanelView) -> SignalBatch: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,13 +142,7 @@ class StrategyPlan:
             # graph runtime; an outer stock split would run mixed-scope nodes
             # against incomplete cross-sectional inputs.
             return False
-        return bool(
-            self.feature_scope == "stock"
-            and (
-                self.parallel_feature_safe
-                or self.legacy_stock_parallel_safe
-            )
-        )
+        return bool(self.feature_scope == "stock" and (self.parallel_feature_safe or self.legacy_stock_parallel_safe))
 
     def __post_init__(self) -> None:
         owner = _plan_owner(self.owner)
@@ -183,29 +175,17 @@ class StrategyPlan:
 
     @property
     def output_boundaries(self) -> PlanOutputBoundaries:
-        return (
-            self.shared_plan.output_boundaries
-            if self.shared_plan is not None
-            else PlanOutputBoundaries()
-        )
+        return self.shared_plan.output_boundaries if self.shared_plan is not None else PlanOutputBoundaries()
 
     @property
     def parameter_dependencies(self) -> Mapping[str, tuple[str, ...]]:
-        return (
-            self.shared_plan.parameter_dependencies
-            if self.shared_plan is not None
-            else MappingProxyType({})
-        )
+        return self.shared_plan.parameter_dependencies if self.shared_plan is not None else MappingProxyType({})
 
     @property
     def mode_contract(self) -> Mapping[str, Any]:
         """Typed execution contract for the named non-panel modes."""
 
-        return (
-            self.shared_plan.mode_contract
-            if self.shared_plan is not None
-            else MappingProxyType({})
-        )
+        return self.shared_plan.mode_contract if self.shared_plan is not None else MappingProxyType({})
 
     @property
     def outputs(self) -> PlanOutputBoundaries:
@@ -245,7 +225,10 @@ class StrategyPlan:
             if construction.mode == "target_weight":
                 from .portfolio_allocation import resolve_target_weight_provider
 
-                if any(callable(getattr(strategy, name, None)) for name in ("compute_signals", "build_single_signals")) or signal_kernel is not None:
+                if (
+                    any(callable(getattr(strategy, name, None)) for name in ("compute_signals", "build_single_signals"))
+                    or signal_kernel is not None
+                ):
                     raise StrategyError("target_weight cannot also declare signal hooks or SIGNAL_KERNEL")
                 target_weight_stage = resolve_target_weight_provider(strategy, construction)
             else:
@@ -275,10 +258,7 @@ class StrategyPlan:
         legacy_feature_graph = feature_graph
         is_legacy_feature_graph = False
         if feature_graph is not None:
-            SharedFeatureGraph = _shared_runtime_type(
-                "quant_runtime.features.graph",
-                "FeatureGraph",
-            )
+            SharedFeatureGraph = _shared_runtime_type("quant_runtime.features.graph", "FeatureGraph")
             if isinstance(feature_graph, SharedFeatureGraph):
                 # The old panel executor must never receive the shared graph
                 # through its legacy field.  It is carried by shared_plan.
@@ -332,12 +312,7 @@ class StrategyPlan:
 
         callable_hashes = {
             name: _plan_callable_hash(getattr(strategy, name, None))
-            for name in (
-                "compute_features",
-                "compute_signals",
-                "build_single_signals",
-                "build_target_weights",
-            )
+            for name in ("compute_features", "compute_signals", "build_single_signals", "build_target_weights")
             if callable(getattr(strategy, name, None))
         }
         identity = {
@@ -406,18 +381,11 @@ class StrategyPlan:
         if self.feature_kernel is not None and panel.row_count:
             stock_ids = np.asarray(panel.stock_id_by_row)
             if np.unique(stock_ids).size != 1:
-                raise StrategyError(
-                    "stock feature kernel must receive exactly one complete stock history"
-                )
-        result = (
-            self.feature_kernel.execute(panel)
-            if self.feature_kernel is not None
-            else self.feature_stage(panel)
-        )
+                raise StrategyError("stock feature kernel must receive exactly one complete stock history")
+        result = self.feature_kernel.execute(panel) if self.feature_kernel is not None else self.feature_stage(panel)
         if not isinstance(result, FeatureBatch):
             raise StrategyError(
-                f"strategy plan owner={self.owner} feature stage must return FeatureBatch; "
-                f"got {type(result).__name__}"
+                f"strategy plan owner={self.owner} feature stage must return FeatureBatch; got {type(result).__name__}"
             )
         return result
 
@@ -429,8 +397,7 @@ class StrategyPlan:
         result = self.signal_stage(panel)
         if not isinstance(result, SignalBatch):
             raise StrategyError(
-                f"strategy plan owner={self.owner} signal stage must return SignalBatch; "
-                f"got {type(result).__name__}"
+                f"strategy plan owner={self.owner} signal stage must return SignalBatch; got {type(result).__name__}"
             )
         return result
 
@@ -466,10 +433,7 @@ class StrategyPlan:
             "author_hook_compatibility": self.author_hook_compatibility,
             "shared_plan": self.shared_plan.to_dict() if self.shared_plan is not None else None,
             "output_boundaries": self.output_boundaries.to_dict(),
-            "parameter_dependencies": {
-                node_id: list(names)
-                for node_id, names in self.parameter_dependencies.items()
-            },
+            "parameter_dependencies": {node_id: list(names) for node_id, names in self.parameter_dependencies.items()},
             "mode_contract": _serialize_contract(self.mode_contract),
             "feature_graph": self.feature_graph.to_dict() if self.feature_graph is not None else None,
             "signal_kernel": (
@@ -512,46 +476,39 @@ class StrategyLike(Protocol):
 
 @runtime_checkable
 class PanelFeatureStrategyLike(StrategyLike, Protocol):
-    def compute_features(self, panel: PanelView) -> FeatureBatch:
-        ...
+    def compute_features(self, panel: PanelView) -> FeatureBatch: ...
 
 
 @runtime_checkable
 class PanelSignalStrategyLike(StrategyLike, Protocol):
-    def compute_signals(self, panel: PanelView) -> SignalBatch:
-        ...
+    def compute_signals(self, panel: PanelView) -> SignalBatch: ...
 
 
 @runtime_checkable
 class SingleSignalStrategyLike(StrategyLike, Protocol):
-    def build_single_signals(self, frame: pd.DataFrame) -> pd.DataFrame:
-        ...
+    def build_single_signals(self, frame: pd.DataFrame) -> pd.DataFrame: ...
 
 
 @runtime_checkable
 class IndexTimingStrategyLike(StrategyLike, Protocol):
-    def build_time_ok(self, stock_code: str) -> pd.DataFrame:
-        ...
+    def build_time_ok(self, stock_code: str) -> pd.DataFrame: ...
 
 
 @runtime_checkable
 class BoardTimingStrategyLike(StrategyLike, Protocol):
-    def build_board_time_ok(self, board_code: str) -> pd.DataFrame:
-        ...
+    def build_board_time_ok(self, board_code: str) -> pd.DataFrame: ...
 
 
 @runtime_checkable
 class ResettableStrategyLike(Protocol):
-    def reset_runtime_state(self) -> None:
-        ...
+    def reset_runtime_state(self) -> None: ...
 
 
 @runtime_checkable
 class TargetWeightStrategyLike(StrategyLike, Protocol):
     """Optional target-weight decision hook for compatible portfolio engines."""
 
-    def build_target_weights(self, context: TargetWeightContext) -> Mapping[str, float] | None:
-        ...
+    def build_target_weights(self, context: TargetWeightContext) -> Mapping[str, float] | None: ...
 
 
 __all__ = [

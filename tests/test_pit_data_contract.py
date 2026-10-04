@@ -9,11 +9,7 @@ import pandas as pd
 import pytest
 
 from core.panel_identity import panel_data_identity
-from core.pit_identity import (
-    PitIdentityError,
-    pit_snapshot_from_root,
-    pit_snapshot_identity,
-)
+from core.pit_identity import PitIdentityError, pit_snapshot_from_root, pit_snapshot_identity
 from data.pit_contract import (
     CorporateActionProvider,
     IndustryProvider,
@@ -25,17 +21,11 @@ from data.pit_contract import (
     validate_pit_frame,
 )
 
-
 pytestmark = pytest.mark.unit
 
 
 def _spec(name: str = "universe", *, fields: tuple[str, ...] = ("active",)) -> PITDatasetSpec:
-    return PITDatasetSpec(
-        name=name,
-        key_columns=("stock_code",),
-        value_columns=fields,
-        required=True,
-    )
+    return PITDatasetSpec(name=name, key_columns=("stock_code",), value_columns=fields, required=True)
 
 
 def _frame() -> pd.DataFrame:
@@ -56,9 +46,7 @@ def test_validate_pit_frame_normalizes_and_sorts_without_future_records() -> Non
     normalized = validate_pit_frame(frame, _spec(), source="universe")
 
     assert normalized["stock_code"].tolist() == ["AAA.SZ", "AAA.SZ", "BBB.SZ"]
-    assert normalized["effective_from"].tolist() == list(
-        pd.to_datetime(["2024-01-02", "2024-01-05", "2024-01-02"])
-    )
+    assert normalized["effective_from"].tolist() == list(pd.to_datetime(["2024-01-02", "2024-01-05", "2024-01-02"]))
     assert normalized["effective_to"].isna().tolist() == [False, True, True]
 
 
@@ -83,11 +71,7 @@ def test_universe_provider_filters_membership_at_each_trade_date() -> None:
 
 def test_industry_provider_resolves_historical_mapping() -> None:
     frame = _frame().drop(columns="active").assign(industry=["tech", "bank", "finance"])
-    provider = IndustryProvider(
-        frame,
-        spec=_spec("industry", fields=("industry",)),
-        source="industry",
-    )
+    provider = IndustryProvider(frame, spec=_spec("industry", fields=("industry",)), source="industry")
 
     assert provider.resolve("2024-01-04") == {"AAA.SZ": "tech", "BBB.SZ": "finance"}
     assert provider.resolve("2024-01-05") == {"AAA.SZ": "bank", "BBB.SZ": "finance"}
@@ -104,9 +88,7 @@ def test_corporate_action_provider_never_exposes_future_event() -> None:
         }
     )
     provider = CorporateActionProvider(
-        frame,
-        spec=_spec("corporate_actions", fields=("split_factor",)),
-        source="corporate_actions",
+        frame, spec=_spec("corporate_actions", fields=("split_factor",)), source="corporate_actions"
     )
 
     assert provider.events_as_of("2024-01-04")["split_factor"].tolist() == [2.0]
@@ -152,12 +134,8 @@ def test_pit_join_preserves_price_rows_order_and_ohlcv() -> None:
 
     assert joined.index.tolist() == [9, 4]
     assert joined["active"].tolist() == [False, True]
-    assert joined["universe_available_at"].tolist() == list(
-        pd.to_datetime(["2024-01-05", "2024-01-02"])
-    )
-    assert joined[["open", "high", "low", "close", "volume"]].equals(
-        panel[["open", "high", "low", "close", "volume"]]
-    )
+    assert joined["universe_available_at"].tolist() == list(pd.to_datetime(["2024-01-05", "2024-01-02"]))
+    assert joined[["open", "high", "low", "close", "volume"]].equals(panel[["open", "high", "low", "close", "volume"]])
 
 
 def test_required_pit_join_rejects_missing_panel_record() -> None:
@@ -181,8 +159,7 @@ def _write_snapshot(root: Path, *, version: str, value: str) -> tuple[Path, dict
     root.mkdir(parents=True)
     dataset = root / "universe.csv"
     dataset.write_text(
-        "stock_code,effective_from,effective_to,available_at,active\n"
-        f"AAA.SZ,2024-01-01,,2024-01-01,{value}\n",
+        f"stock_code,effective_from,effective_to,available_at,active\nAAA.SZ,2024-01-01,,2024-01-01,{value}\n",
         encoding="utf-8",
     )
     file_hash = hashlib.sha256(dataset.read_bytes()).hexdigest()
@@ -293,7 +270,12 @@ def test_panel_identity_includes_explicit_pit_snapshot(tmp_path: Path) -> None:
         "duplicate_keys": 0,
         "columns": ["trade_date", "stock_code", "open", "high", "low", "close", "volume"],
     }
-    from core.panel_identity import canonical_manifest_hash, dataset_id_for_manifest, semantic_fingerprint, source_config_hash
+    from core.panel_identity import (
+        canonical_manifest_hash,
+        dataset_id_for_manifest,
+        semantic_fingerprint,
+        source_config_hash,
+    )
 
     panel_manifest["source_config_hash"] = source_config_hash(panel_manifest)
     panel_manifest["semantic_fingerprint"] = semantic_fingerprint(panel_manifest)

@@ -7,10 +7,7 @@ from strategies.validation import validate_sort_spec_columns
 
 
 def apply_guardrails(
-    df: pd.DataFrame,
-    buy_cond: pd.Series,
-    sell_cond: pd.Series,
-    sort_spec,
+    df: pd.DataFrame, buy_cond: pd.Series, sell_cond: pd.Series, sort_spec
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     """
     固定信号保护逻辑（请勿修改）
@@ -20,25 +17,16 @@ def apply_guardrails(
     涨跌停、停牌、无量和 next-bar 可成交性由回测引擎统一处理。
     """
     buy_raw = pd.Series(
-        coerce_signal_bool_array(
-            buy_cond,
-            column_name="buy_cond",
-            expected_index=df.index,
-        ),
+        coerce_signal_bool_array(buy_cond, column_name="buy_cond", expected_index=df.index),
         index=df.index,
         dtype=bool,
         copy=False,
     )
     sell_raw = pd.Series(
-        coerce_signal_bool_array(
-            sell_cond,
-            column_name="sell_cond",
-            expected_index=df.index,
-        ),
+        coerce_signal_bool_array(sell_cond, column_name="sell_cond", expected_index=df.index),
         index=df.index,
         dtype=bool,
         copy=False,
     )
     validate_sort_spec_columns(df, sort_spec, candidate_mask=buy_raw)
     return buy_raw, sell_raw, df
-

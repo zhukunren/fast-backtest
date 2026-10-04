@@ -5,38 +5,26 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-from backtest.slot_broker_risk_execution import (
-    affordable_risk_buy_qty,
-    buy_preserves_account_constraints,
-)
+from backtest.slot_broker_risk_execution import affordable_risk_buy_qty, buy_preserves_account_constraints
 from backtest.slot_broker_risk_fills import build_slot_broker_risk_fill_result
+from backtest.slot_broker_risk_planning import strategy_buy_guard
 from backtest.slot_broker_risk_primitives import (
     constrained_risk_qty,
     overlay_snapshot_execution_quote,
     risk_trade_rejection,
 )
-from backtest.slot_broker_risk_planning import strategy_buy_guard
+from tests_support.slot_broker import cost_config as _cost_config
+from tests_support.slot_broker import primitive_day as _primitive_day
+from tests_support.slot_broker import primitive_state as _primitive_state
+from tests_support.slot_broker import raw_frame as _raw_frame
+from tests_support.slot_broker import risk_frame as _risk_frame
+from tests_support.slot_broker import strategy_buy_fill as _strategy_buy_fill
 from trading.market_rules import limit_price
-from tests_support.slot_broker import (
-    cost_config as _cost_config,
-    primitive_day as _primitive_day,
-    primitive_state as _primitive_state,
-    raw_frame as _raw_frame,
-    risk_frame as _risk_frame,
-    strategy_buy_fill as _strategy_buy_fill,
-)
-
 
 pytestmark = pytest.mark.unit
 
 
-def _constraint(
-    *,
-    volume: bool = False,
-    no_trade: bool = False,
-    limit: bool = False,
-    participation: float = 1.0,
-):
+def _constraint(*, volume: bool = False, no_trade: bool = False, limit: bool = False, participation: float = 1.0):
     return SimpleNamespace(
         enable_volume_limit=volume,
         enable_no_trade_day=no_trade,
@@ -50,23 +38,9 @@ def _constraint(
 def test_missing_strategy_exit_waits_for_a_current_quote() -> None:
     dates = ["2024-01-02", "2024-01-03"]
     result = build_slot_broker_risk_fill_result(
-        raw_processed_dfs={
-            "slot_1": _raw_frame(dates, shares=[100, 0], closes=[10.0, 10.0]),
-        },
-        risk_processed_dfs={
-            "slot_1": _risk_frame(
-                dates,
-                raw_ratios=[1.0, 0.0],
-                effective_ratios=[1.0, 0.0],
-            ),
-        },
-        strategy_fills_dfs={
-            "slot_1": _strategy_buy_fill(
-                trade_date=dates[0],
-                qty=100,
-                cash_delta=-1000.0,
-            ),
-        },
+        raw_processed_dfs={"slot_1": _raw_frame(dates, shares=[100, 0], closes=[10.0, 10.0])},
+        risk_processed_dfs={"slot_1": _risk_frame(dates, raw_ratios=[1.0, 0.0], effective_ratios=[1.0, 0.0])},
+        strategy_fills_dfs={"slot_1": _strategy_buy_fill(trade_date=dates[0], qty=100, cash_delta=-1000.0)},
         initial_slot_capital=1000.0,
         lot_size=1,
         allow_partial_fill=True,
@@ -83,20 +57,8 @@ def test_slot_risk_fills_wait_for_a_tradable_quote_after_stale_mark() -> None:
 
     result = build_slot_broker_risk_fill_result(
         raw_processed_dfs={"slot_1": raw},
-        risk_processed_dfs={
-            "slot_1": _risk_frame(
-                dates,
-                raw_ratios=[1.0, 1.0],
-                effective_ratios=[1.0, 0.5],
-            ),
-        },
-        strategy_fills_dfs={
-            "slot_1": _strategy_buy_fill(
-                trade_date=dates[0],
-                qty=100,
-                cash_delta=-1000.0,
-            ),
-        },
+        risk_processed_dfs={"slot_1": _risk_frame(dates, raw_ratios=[1.0, 1.0], effective_ratios=[1.0, 0.5])},
+        strategy_fills_dfs={"slot_1": _strategy_buy_fill(trade_date=dates[0], qty=100, cash_delta=-1000.0)},
         initial_slot_capital=1000.0,
         lot_size=1,
         allow_partial_fill=True,
@@ -109,21 +71,11 @@ def test_slot_risk_fills_wait_for_a_tradable_quote_after_stale_mark() -> None:
 def test_slot_risk_fills_obey_star_market_minimum_order_quantity() -> None:
     dates = ["2024-01-02", "2024-01-03"]
     result = build_slot_broker_risk_fill_result(
-        raw_processed_dfs={
-            "slot_1": _raw_frame(
-                dates,
-                shares=[250, 250],
-                closes=[10.0, 10.0],
-                stock_code="688001.SH",
-            ),
-        },
+        raw_processed_dfs={"slot_1": _raw_frame(dates, shares=[250, 250], closes=[10.0, 10.0], stock_code="688001.SH")},
         risk_processed_dfs={
             "slot_1": _risk_frame(
-                dates,
-                raw_ratios=[1.0, 1.0],
-                effective_ratios=[0.8, 1.0],
-                risk_states=["REDUCE_20", "NORMAL"],
-            ),
+                dates, raw_ratios=[1.0, 1.0], effective_ratios=[0.8, 1.0], risk_states=["REDUCE_20", "NORMAL"]
+            )
         },
         strategy_fills_dfs={
             "slot_1": pd.DataFrame(
@@ -137,9 +89,9 @@ def test_slot_risk_fills_obey_star_market_minimum_order_quantity() -> None:
                         "price": 10.0,
                         "cash_delta": -2500.0,
                         "source": "strategy",
-                    },
+                    }
                 ]
-            ),
+            )
         },
         initial_slot_capital=2500.0,
         lot_size=100,
@@ -186,13 +138,7 @@ def test_slot_risk_sell_waits_for_limit_down_then_retries() -> None:
                 risk_states=["NORMAL", "REDUCE_50", "REDUCE_50"],
             )
         },
-        strategy_fills_dfs={
-            "slot_1": _strategy_buy_fill(
-                trade_date=dates[0],
-                qty=100,
-                cash_delta=-1000.0,
-            )
-        },
+        strategy_fills_dfs={"slot_1": _strategy_buy_fill(trade_date=dates[0], qty=100, cash_delta=-1000.0)},
         initial_slot_capital=1000.0,
         lot_size=1,
         allow_partial_fill=True,
@@ -278,13 +224,7 @@ def test_slot_risk_uses_quote_resolver_to_block_first_seen_limit_up_buy() -> Non
                 risk_states=["REDUCE_50", "NORMAL", "NORMAL"],
             )
         },
-        strategy_fills_dfs={
-            "slot_1": _strategy_buy_fill(
-                trade_date=dates[0],
-                qty=100,
-                cash_delta=-1000.0,
-            )
-        },
+        strategy_fills_dfs={"slot_1": _strategy_buy_fill(trade_date=dates[0], qty=100, cash_delta=-1000.0)},
         initial_slot_capital=1000.0,
         lot_size=1,
         allow_partial_fill=True,
@@ -298,32 +238,19 @@ def test_slot_risk_uses_quote_resolver_to_block_first_seen_limit_up_buy() -> Non
     assert result.fills_df["qty"].tolist() == [50, 45]
 
 
-@pytest.mark.parametrize(
-    ("qty", "expected"),
-    [
-        (0, 0),
-        (1, 1),
-        (100, 100),
-        (-5, 0),
-    ],
-)
+@pytest.mark.parametrize(("qty", "expected"), [(0, 0), (1, 1), (100, 100), (-5, 0)])
 def test_slot_volume_constraint_is_noop_without_enabled_constraint(qty: int, expected: int) -> None:
     day = _primitive_day()
-    assert constrained_risk_qty(
-        day,
-        stock_code="AAA.SZ",
-        side="buy",
-        qty=qty,
-        position_qty=None,
-        lot_size=1,
-        trade_constraints=None,
-    ) == expected
+    assert (
+        constrained_risk_qty(
+            day, stock_code="AAA.SZ", side="buy", qty=qty, position_qty=None, lot_size=1, trade_constraints=None
+        )
+        == expected
+    )
 
 
 def test_slot_volume_constraint_caps_participation_to_lot() -> None:
-    day = _primitive_day(
-        positions={"AAA.SZ": {"qty": 100, "close": 10.0, "trade_price": 10.0, "volume": 101.0}}
-    )
+    day = _primitive_day(positions={"AAA.SZ": {"qty": 100, "close": 10.0, "trade_price": 10.0, "volume": 101.0}})
     capped = constrained_risk_qty(
         day,
         stock_code="AAA.SZ",
@@ -338,12 +265,10 @@ def test_slot_volume_constraint_caps_participation_to_lot() -> None:
 
 def test_slot_risk_rejection_requires_execution_state_when_constraints_exist() -> None:
     day = _primitive_day(positions={"AAA.SZ": {"qty": 100, "close": 10.0, "trade_price": 10.0}})
-    assert risk_trade_rejection(
-        day,
-        stock_code="AAA.SZ",
-        side="sell",
-        trade_constraints=_constraint(),
-    ) == "missing_execution_state"
+    assert (
+        risk_trade_rejection(day, stock_code="AAA.SZ", side="sell", trade_constraints=_constraint())
+        == "missing_execution_state"
+    )
 
 
 def test_slot_risk_rejection_detects_zero_volume_day() -> None:
@@ -360,37 +285,21 @@ def test_slot_risk_rejection_detects_zero_volume_day() -> None:
             }
         }
     )
-    assert risk_trade_rejection(
-        day,
-        stock_code="AAA.SZ",
-        side="buy",
-        trade_constraints=_constraint(no_trade=True),
-    ) == "no_trade_day"
+    assert (
+        risk_trade_rejection(day, stock_code="AAA.SZ", side="buy", trade_constraints=_constraint(no_trade=True))
+        == "no_trade_day"
+    )
 
 
 def test_slot_quote_overlay_marks_missing_quote_untradable() -> None:
-    raw = {
-        pd.Timestamp("2024-01-03"): {
-            "AAA.SZ": {"qty": 10, "close": 10.0, "mark_price": 10.0}
-        }
-    }
-    overlay_snapshot_execution_quote(
-        raw,
-        quote_resolver=lambda _code, _date: None,
-    )
+    raw = {pd.Timestamp("2024-01-03"): {"AAA.SZ": {"qty": 10, "close": 10.0, "mark_price": 10.0}}}
+    overlay_snapshot_execution_quote(raw, quote_resolver=lambda _code, _date: None)
     assert raw[pd.Timestamp("2024-01-03")]["AAA.SZ"]["trade_price"] == 0.0
 
 
 def test_slot_quote_overlay_copies_execution_fields() -> None:
     quote = SimpleNamespace(
-        open=10.0,
-        high=10.5,
-        low=9.5,
-        volume=1000.0,
-        previous_close=9.9,
-        stock_name="Demo",
-        close=10.2,
-        tradable=True,
+        open=10.0, high=10.5, low=9.5, volume=1000.0, previous_close=9.9, stock_name="Demo", close=10.2, tradable=True
     )
     raw = {pd.Timestamp("2024-01-03"): {"AAA.SZ": {"qty": 10, "close": 10.0}}}
     overlay_snapshot_execution_quote(raw, quote_resolver=lambda _code, _date: quote)
@@ -404,44 +313,29 @@ def test_slot_quote_overlay_copies_execution_fields() -> None:
 def test_slot_buy_constraint_rejects_negative_cash_projection() -> None:
     day = _primitive_day(ratio=1.0)
     state = _primitive_state(cash=0.0)
-    assert not buy_preserves_account_constraints(
-        day,
-        state,
-        stock_code="AAA.SZ",
-        qty=10,
-        lot_size=1,
-        cost_cfg=None,
-    )
+    assert not buy_preserves_account_constraints(day, state, stock_code="AAA.SZ", qty=10, lot_size=1, cost_cfg=None)
 
 
 def test_slot_affordable_buy_qty_respects_cash_and_lot_size() -> None:
     day = _primitive_day(ratio=1.0)
     state = _primitive_state(cash=105.0)
-    assert affordable_risk_buy_qty(
-        day,
-        state,
-        stock_code="AAA.SZ",
-        qty=20,
-        price=10.0,
-        lot_size=10,
-        allow_partial_fill=True,
-        cost_cfg=None,
-    ) == 10
+    assert (
+        affordable_risk_buy_qty(
+            day, state, stock_code="AAA.SZ", qty=20, price=10.0, lot_size=10, allow_partial_fill=True, cost_cfg=None
+        )
+        == 10
+    )
 
 
 def test_slot_affordable_buy_qty_rejects_partial_lot_when_disabled() -> None:
     day = _primitive_day(ratio=1.0)
     state = _primitive_state(cash=105.0)
-    assert affordable_risk_buy_qty(
-        day,
-        state,
-        stock_code="AAA.SZ",
-        qty=15,
-        price=10.0,
-        lot_size=10,
-        allow_partial_fill=False,
-        cost_cfg=None,
-    ) == 0
+    assert (
+        affordable_risk_buy_qty(
+            day, state, stock_code="AAA.SZ", qty=15, price=10.0, lot_size=10, allow_partial_fill=False, cost_cfg=None
+        )
+        == 0
+    )
 
 
 def test_slot_strategy_guard_is_none_before_risk_reduction() -> None:

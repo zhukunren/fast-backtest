@@ -44,11 +44,7 @@ def _require_string_list(value: object, *, label: str) -> list[str]:
     return sorted(set(value), key=str.casefold)
 
 
-def parse_pip_audit_report(
-    raw_report: object,
-    *,
-    expected_pins: dict[str, str],
-) -> dict[str, Any]:
+def parse_pip_audit_report(raw_report: object, *, expected_pins: dict[str, str]) -> dict[str, Any]:
     report = _require_mapping(raw_report, label="pip-audit report")
     raw_dependencies = report.get("dependencies")
     if not isinstance(raw_dependencies, list):
@@ -78,22 +74,15 @@ def parse_pip_audit_report(
             skip_reason = dependency["skip_reason"]
             if skip_reason is not None:
                 if not isinstance(skip_reason, str) or not skip_reason.strip():
-                    raise PythonDependencyAuditError(
-                        f"dependency {name!r} has an invalid skip_reason"
-                    )
-                raise PythonDependencyAuditError(
-                    f"dependency {name!r} was not audited: {skip_reason.strip()}"
-                )
+                    raise PythonDependencyAuditError(f"dependency {name!r} has an invalid skip_reason")
+                raise PythonDependencyAuditError(f"dependency {name!r} was not audited: {skip_reason.strip()}")
 
         raw_vulnerabilities = dependency.get("vulns")
         if not isinstance(raw_vulnerabilities, list):
             raise PythonDependencyAuditError(f"vulnerabilities for {name} must be a JSON array")
         vulnerabilities: list[dict[str, Any]] = []
         for vulnerability_index, raw_vulnerability in enumerate(raw_vulnerabilities):
-            vulnerability = _require_mapping(
-                raw_vulnerability,
-                label=f"vulnerability {vulnerability_index} for {name}",
-            )
+            vulnerability = _require_mapping(raw_vulnerability, label=f"vulnerability {vulnerability_index} for {name}")
             vulnerability_id = vulnerability.get("id")
             if not isinstance(vulnerability_id, str) or not vulnerability_id:
                 raise PythonDependencyAuditError(f"vulnerability for {name} has an invalid id")
@@ -101,35 +90,23 @@ def parse_pip_audit_report(
                 {
                     "id": vulnerability_id,
                     "aliases": _require_string_list(
-                        vulnerability.get("aliases"),
-                        label=f"aliases for {name}/{vulnerability_id}",
+                        vulnerability.get("aliases"), label=f"aliases for {name}/{vulnerability_id}"
                     ),
                     "fix_versions": _require_string_list(
-                        vulnerability.get("fix_versions"),
-                        label=f"fix versions for {name}/{vulnerability_id}",
+                        vulnerability.get("fix_versions"), label=f"fix versions for {name}/{vulnerability_id}"
                     ),
                 }
             )
         vulnerabilities.sort(key=lambda item: str(item["id"]).casefold())
         vulnerability_count += len(vulnerabilities)
         vulnerable_package_count += bool(vulnerabilities)
-        dependencies.append(
-            {
-                "name": name,
-                "version": version,
-                "vulnerabilities": vulnerabilities,
-            }
-        )
+        dependencies.append({"name": name, "version": version, "vulnerabilities": vulnerabilities})
 
     if observed != expected_pins:
         missing = sorted(set(expected_pins) - set(observed), key=str.casefold)
         unexpected = sorted(set(observed) - set(expected_pins), key=str.casefold)
         mismatched = [
-            {
-                "name": name,
-                "expected": expected_pins[name],
-                "observed": observed[name],
-            }
+            {"name": name, "expected": expected_pins[name], "observed": observed[name]}
             for name in sorted(set(expected_pins) & set(observed), key=str.casefold)
             if expected_pins[name] != observed[name]
         ]
@@ -186,9 +163,7 @@ def _osv_ecosystem_fixed_versions(ranges: object) -> set[str]:
             try:
                 Version(fixed)
             except InvalidVersion as exc:
-                raise PythonDependencyAuditError(
-                    f"OSV fixed version is invalid: {fixed!r}"
-                ) from exc
+                raise PythonDependencyAuditError(f"OSV fixed version is invalid: {fixed!r}") from exc
             fixed_versions.add(fixed)
         return fixed_versions
     return fixed_versions
@@ -214,11 +189,7 @@ def _osv_fix_versions(vulnerability: dict[str, Any], *, package_name: str) -> li
     return sorted(fixed_versions, key=Version)
 
 
-def _osv_vulnerability_record(
-    raw_vulnerability: object,
-    *,
-    package_name: str,
-) -> dict[str, Any] | None:
+def _osv_vulnerability_record(raw_vulnerability: object, *, package_name: str) -> dict[str, Any] | None:
     if not isinstance(raw_vulnerability, dict):
         raise PythonDependencyAuditError("OSV vulnerability entry must be an object")
     try:
@@ -226,9 +197,7 @@ def _osv_vulnerability_record(
     except InvalidVersion as exc:
         raise PythonDependencyAuditError("OSV vulnerability schema version is invalid") from exc
     if schema_version.major != 1:
-        raise PythonDependencyAuditError(
-            f"unsupported OSV vulnerability schema version: {schema_version}"
-        )
+        raise PythonDependencyAuditError(f"unsupported OSV vulnerability schema version: {schema_version}")
     if raw_vulnerability.get("withdrawn") is not None:
         return None
     vulnerability_id = raw_vulnerability.get("id")
@@ -244,11 +213,7 @@ def _osv_vulnerability_record(
     }
 
 
-def _parse_osv_querybatch_report(
-    raw_response: object,
-    *,
-    expected_pins: dict[str, str],
-) -> dict[str, Any]:
+def _parse_osv_querybatch_report(raw_response: object, *, expected_pins: dict[str, str]) -> dict[str, Any]:
     if not isinstance(raw_response, dict):
         raise PythonDependencyAuditError("OSV querybatch response must be a JSON object")
     results = raw_response.get("results")
@@ -266,14 +231,10 @@ def _parse_osv_querybatch_report(
         vulnerabilities = [
             record
             for raw_vulnerability in raw_vulnerabilities
-            if (record := _osv_vulnerability_record(raw_vulnerability, package_name=name))
-            is not None
+            if (record := _osv_vulnerability_record(raw_vulnerability, package_name=name)) is not None
         ]
         dependencies.append({"name": name, "version": version, "vulns": vulnerabilities})
-    return parse_pip_audit_report(
-        {"dependencies": dependencies, "fixes": []},
-        expected_pins=expected_pins,
-    )
+    return parse_pip_audit_report({"dependencies": dependencies, "fixes": []}, expected_pins=expected_pins)
 
 
 def _run_osv_querybatch_fallback(expected_pins: dict[str, str]) -> dict[str, Any]:
@@ -281,17 +242,14 @@ def _run_osv_querybatch_fallback(expected_pins: dict[str, str]) -> dict[str, Any
     payload = json.dumps(
         {
             "queries": [
-                {"package": {"name": name, "ecosystem": "PyPI"}, "version": version}
-                for name, version in ordered_pins
+                {"package": {"name": name, "ecosystem": "PyPI"}, "version": version} for name, version in ordered_pins
             ]
         }
     ).encode("utf-8")
     last_error: OSError | TimeoutError | UnicodeError | json.JSONDecodeError | None = None
     for _attempt in range(PIP_AUDIT_MAX_ATTEMPTS):
         request = urllib_request.Request(
-            OSV_QUERYBATCH_URL,
-            data=payload,
-            headers={"Content-Type": "application/json", "Accept": "application/json"},
+            OSV_QUERYBATCH_URL, data=payload, headers={"Content-Type": "application/json", "Accept": "application/json"}
         )
         try:
             with urllib_request.urlopen(request, timeout=PIP_AUDIT_REQUEST_TIMEOUT_SEC) as response:
@@ -306,12 +264,7 @@ def _run_osv_querybatch_fallback(expected_pins: dict[str, str]) -> dict[str, Any
     ) from last_error
 
 
-def _run_pip_audit(
-    constraints_path: Path,
-    *,
-    python_executable: str,
-    expected_pins: dict[str, str],
-) -> dict[str, Any]:
+def _run_pip_audit(constraints_path: Path, *, python_executable: str, expected_pins: dict[str, str]) -> dict[str, Any]:
     command = [
         python_executable,
         "-m",
@@ -338,13 +291,7 @@ def _run_pip_audit(
     for _attempt in range(PIP_AUDIT_MAX_ATTEMPTS):
         try:
             completed = subprocess.run(
-                command,
-                cwd=ROOT,
-                capture_output=True,
-                check=False,
-                encoding="utf-8",
-                errors="replace",
-                timeout=300,
+                command, cwd=ROOT, capture_output=True, check=False, encoding="utf-8", errors="replace", timeout=300
             )
         except subprocess.TimeoutExpired as exc:
             raise PythonDependencyAuditError("pip-audit timed out after 300 seconds") from exc
@@ -354,9 +301,7 @@ def _run_pip_audit(
             raw_report = json.loads(completed.stdout)
         except json.JSONDecodeError:
             detail = completed.stderr.strip() or completed.stdout.strip() or "no output"
-            last_error = _PipAuditUnavailableError(
-                f"pip-audit returned invalid JSON: {detail}"
-            )
+            last_error = _PipAuditUnavailableError(f"pip-audit returned invalid JSON: {detail}")
             continue
         report = parse_pip_audit_report(raw_report, expected_pins=expected_pins)
         expected_returncode = 1 if report["vulnerability_count"] else 0
@@ -367,8 +312,7 @@ def _run_pip_audit(
 
     assert last_error is not None
     raise _PipAuditUnavailableError(
-        f"pip-audit did not provide complete JSON after {PIP_AUDIT_MAX_ATTEMPTS} attempts: "
-        f"{last_error}"
+        f"pip-audit did not provide complete JSON after {PIP_AUDIT_MAX_ATTEMPTS} attempts: {last_error}"
     ) from last_error
 
 
@@ -381,18 +325,12 @@ def audit_python_dependencies(
     constraints = Path(constraints_path).resolve()
     pins, constraint_violations = parse_exact_pins(constraints)
     if constraint_violations:
-        raise PythonDependencyAuditError(
-            f"constraints are not exact and unique: {constraint_violations}"
-        )
+        raise PythonDependencyAuditError(f"constraints are not exact and unique: {constraint_violations}")
     if not pins:
         raise PythonDependencyAuditError("constraints contain no dependency pins")
     policy = load_zero_vulnerability_policy(Path(policy_path))
     try:
-        report = _run_pip_audit(
-            constraints,
-            python_executable=python_executable or sys.executable,
-            expected_pins=pins,
-        )
+        report = _run_pip_audit(constraints, python_executable=python_executable or sys.executable, expected_pins=pins)
         audit_backend = "pip-audit"
     except _PipAuditUnavailableError as pip_audit_error:
         try:
@@ -434,20 +372,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        payload = audit_python_dependencies(
-            args.constraints,
-            args.policy,
-            python_executable=args.python_executable,
-        )
+        payload = audit_python_dependencies(args.constraints, args.policy, python_executable=args.python_executable)
     except PythonDependencyAuditError as exc:
         print(f"[ERROR] Python dependency audit: {exc}")
         return 2
     if args.json_out is not None:
         args.json_out.parent.mkdir(parents=True, exist_ok=True)
-        args.json_out.write_text(
-            json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True),
-            encoding="utf-8",
-        )
+        args.json_out.write_text(json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True), encoding="utf-8")
     report = payload["report"]
     print(
         "[python] "
@@ -459,10 +390,7 @@ def main(argv: list[str] | None = None) -> int:
         print("[OK] Python dependency audit policy satisfied")
         return 0
     for violation in payload["violations"]:
-        print(
-            f"[FAIL] vulnerabilities: actual={violation['actual']} "
-            f"maximum={violation['maximum']}"
-        )
+        print(f"[FAIL] vulnerabilities: actual={violation['actual']} maximum={violation['maximum']}")
     return 1
 
 

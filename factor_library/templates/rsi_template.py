@@ -15,12 +15,12 @@ RSI 衡量价格变动的速度和幅度，极端值通常预示着反转。
 - overbought_threshold: 超买阈值（默认70）
 - direction: -1 表示买入超卖，1 表示买入超买
 """
+
 from __future__ import annotations
 
 from factor_runtime import FactorDefinition, FactorEvaluationSpec
 from quant_runtime.features import FeatureGraph
 from quant_runtime.stores import BaseRef
-
 
 FACTOR_PERIODS = 14
 
@@ -34,24 +34,12 @@ def build_factor():
 
     # Calculate price changes
     delta = graph.add(
-        "diff",
-        (close,),
-        output_name="price_delta",
-        node_id="delta",
-        params={"periods": 1},
-        lookback=1,
-        warmup=1,
+        "diff", (close,), output_name="price_delta", node_id="delta", params={"periods": 1}, lookback=1, warmup=1
     )
 
     # Separate gains and losses
     gains = graph.add(
-        "clip",
-        (delta,),
-        output_name="gains",
-        node_id="gains",
-        params={"a_min": 0, "a_max": None},
-        lookback=0,
-        warmup=0,
+        "clip", (delta,), output_name="gains", node_id="gains", params={"a_min": 0, "a_max": None}, lookback=0, warmup=0
     )
 
     losses = graph.add(
@@ -65,15 +53,7 @@ def build_factor():
     )
 
     # Absolute losses
-    losses_abs = graph.add(
-        "abs",
-        (losses,),
-        output_name="losses",
-        node_id="losses",
-        params={},
-        lookback=0,
-        warmup=0,
-    )
+    losses_abs = graph.add("abs", (losses,), output_name="losses", node_id="losses", params={}, lookback=0, warmup=0)
 
     # Average gains and losses (EMA-like using rolling mean)
     periods = FACTOR_PERIODS
@@ -151,23 +131,13 @@ def build_factor():
 
     # Keep raw RSI and let FactorDefinition.direction=-1 select low RSI.
     factor_value = graph.add(
-        "identity",
-        (rsi,),
-        output_name="factor_value",
-        node_id="factor_value",
-        params={},
-        lookback=0,
-        warmup=0,
+        "identity", (rsi,), output_name="factor_value", node_id="factor_value", params={}, lookback=0, warmup=0
     )
 
     definition = FactorDefinition(
         name="rsi_template",
         primary=factor_value,
-        evaluation=FactorEvaluationSpec(
-            horizons=(1, 5, 10),
-            quantiles=5,
-            minimum_breadth=5,
-        ),
+        evaluation=FactorEvaluationSpec(horizons=(1, 5, 10), quantiles=5, minimum_breadth=5),
         family="technical",
         title="RSI Mean Reversion",
         hypothesis=(
@@ -185,11 +155,7 @@ def build_factor():
         label_price="close",
         direction=-1,  # Buy oversold (low RSI = high factor value)
         qualification_comparison="strict",
-        qualification_thresholds={
-            "min_mean_rank_ic": 0.02,
-            "min_rank_ic_ir": 0.5,
-            "min_coverage": 0.8,
-        },
+        qualification_thresholds={"min_mean_rank_ic": 0.02, "min_rank_ic_ir": 0.5, "min_coverage": 0.8},
         preprocessing=("winsorize",),  # Handle outliers
     )
 

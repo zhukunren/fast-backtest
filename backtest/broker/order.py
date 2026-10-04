@@ -3,13 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal, Optional
 
-from ..ledger_contracts import (
-    DailySnapshot,
-    FillEvent,
-    OrderIntent,
-    RejectEvent,
-)
-
+from ..ledger_contracts import DailySnapshot, FillEvent, OrderIntent, RejectEvent
 
 Side = Literal["buy", "sell"]
 OrderStatus = Literal["new", "filled", "rejected", "skipped"]
@@ -38,10 +32,7 @@ class Order:
         filled = int(filled_default if self.filled_qty is None else self.filled_qty)
         remaining = requested - filled if self.remaining_qty is None else int(self.remaining_qty)
         if requested < 0 or filled < 0 or remaining < 0 or filled + remaining != requested:
-            raise ValueError(
-                "order requested_qty/filled_qty/remaining_qty must be non-negative "
-                "and additive"
-            )
+            raise ValueError("order requested_qty/filled_qty/remaining_qty must be non-negative and additive")
         self.qty = requested
         self.requested_qty = requested
         self.filled_qty = filled

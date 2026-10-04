@@ -8,7 +8,6 @@ import pytest
 
 from core import returns_calculator as returns
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -22,25 +21,18 @@ def _floats(values) -> np.ndarray:
 
 def test_defer_entry_day_exit_validates_shape_and_only_moves_fresh_entry_conflicts() -> None:
     with pytest.raises(ValueError, match="shape mismatch"):
-        returns.defer_entry_day_signal_close_exits(
-            _bools([True]), _bools([True, False]), allow_intraday=False
-        )
+        returns.defer_entry_day_signal_close_exits(_bools([True]), _bools([True, False]), allow_intraday=False)
     unchanged = returns.defer_entry_day_signal_close_exits(
         _bools([True, False]), _bools([True, False]), allow_intraday=True
     )
     assert unchanged.tolist() == [True, False]
 
     deferred = returns.defer_entry_day_signal_close_exits(
-        _bools([True, True, False, False]),
-        _bools([True, True, False, True]),
-        allow_intraday=False,
+        _bools([True, True, False, False]), _bools([True, True, False, True]), allow_intraday=False
     )
     assert deferred.tolist() == [False, True, False, True]
     forced_t1 = returns.defer_entry_day_signal_close_exits(
-        _bools([True, False]),
-        _bools([True, False]),
-        allow_intraday=True,
-        shift_t1_sell=True,
+        _bools([True, False]), _bools([True, False]), allow_intraday=True, shift_t1_sell=True
     )
     assert forced_t1.tolist() == [False, True]
     terminal = returns.defer_entry_day_signal_close_exits(
@@ -61,32 +53,23 @@ def test_defer_entry_day_exit_validates_shape_and_only_moves_fresh_entry_conflic
     ],
 )
 def test_compute_positions_state_machine(entry, exit_, allow_intraday: bool, expected) -> None:
-    actual = returns.compute_positions(
-        _bools(entry), _bools(exit_), allow_intraday=allow_intraday
-    )
+    actual = returns.compute_positions(_bools(entry), _bools(exit_), allow_intraday=allow_intraday)
     assert actual.tolist() == expected
 
 
 def test_compute_exec_flags_handles_empty_intraday_and_terminal_flat() -> None:
-    buy, sell = returns.compute_exec_flags(
-        _bools([]), _bools([]), np.asarray([], dtype=int), allow_intraday=False
-    )
+    buy, sell = returns.compute_exec_flags(_bools([]), _bools([]), np.asarray([], dtype=int), allow_intraday=False)
     assert buy.tolist() == sell.tolist() == []
 
     entry = _bools([True, False, True])
     exit_ = _bools([True, True, True])
     intraday_positions = returns.compute_positions(entry, exit_, allow_intraday=True)
-    buy, sell = returns.compute_exec_flags(
-        entry, exit_, intraday_positions, allow_intraday=True
-    )
+    buy, sell = returns.compute_exec_flags(entry, exit_, intraday_positions, allow_intraday=True)
     assert buy.tolist() == [True, False, True]
     assert sell.tolist() == [True, False, True]
 
     buy, sell = returns.compute_exec_flags(
-        _bools([False, True]),
-        _bools([False, True]),
-        np.asarray([0, 0]),
-        allow_intraday=False,
+        _bools([False, True]), _bools([False, True]), np.asarray([0, 0]), allow_intraday=False
     )
     assert buy.tolist() == [False, True]
     assert sell.tolist() == [False, False]
@@ -102,10 +85,7 @@ def test_compute_exec_flags_handles_empty_intraday_and_terminal_flat() -> None:
     ],
 )
 def test_compute_daily_returns_respects_execution_timing(
-    allow_intraday: bool,
-    buy_timing: str,
-    sell_timing: str,
-    expected,
+    allow_intraday: bool, buy_timing: str, sell_timing: str, expected
 ) -> None:
     open_arr = _floats([10.0, 11.0, 12.0])
     close_arr = _floats([11.0, 12.1, 13.2])
@@ -157,20 +137,10 @@ def test_python_fallback_covers_intraday_signal_close_next_open_and_jit_failure(
     close_arr = _floats([11.0, 12.0, 13.0, 14.0])
     entry = _bools([True, False, True, False])
     exit_ = _bools([True, False, False, True])
-    monkeypatch.setattr(
-        returns,
-        "_get_par_jit",
-        lambda: (_ for _ in ()).throw(RuntimeError("loader failure")),
-    )
+    monkeypatch.setattr(returns, "_get_par_jit", lambda: (_ for _ in ()).throw(RuntimeError("loader failure")))
     with pytest.raises(RuntimeError, match="loader failure"):
         returns.compute_positions_and_returns(
-            open_arr,
-            close_arr,
-            entry,
-            exit_,
-            allow_intraday=True,
-            buy_timing="signal_close",
-            sell_timing="next_open",
+            open_arr, close_arr, entry, exit_, allow_intraday=True, buy_timing="signal_close", sell_timing="next_open"
         )
 
     def _failing_jit(*_args):
@@ -178,13 +148,7 @@ def test_python_fallback_covers_intraday_signal_close_next_open_and_jit_failure(
 
     monkeypatch.setattr(returns, "_get_par_jit", lambda: _failing_jit)
     positions, buy, sell, daily = returns.compute_positions_and_returns(
-        open_arr,
-        close_arr,
-        entry,
-        exit_,
-        allow_intraday=True,
-        buy_timing="signal_close",
-        sell_timing="next_open",
+        open_arr, close_arr, entry, exit_, allow_intraday=True, buy_timing="signal_close", sell_timing="next_open"
     )
     assert positions.tolist() == [0, 0, 1, 0]
     assert buy.tolist() == [True, False, True, False]
@@ -192,18 +156,12 @@ def test_python_fallback_covers_intraday_signal_close_next_open_and_jit_failure(
     assert daily.tolist() == pytest.approx([0.0, 0.0, 0.0, 0.0])
 
 
-def test_jit_loader_handles_missing_numba_cache_and_identity_compiled_path(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_jit_loader_handles_missing_numba_cache_and_identity_compiled_path(monkeypatch: pytest.MonkeyPatch) -> None:
     original_numba = sys.modules.get("numba")
     try:
         returns._NUMBA_JIT_RESOLVED = False
         returns._par_jit = None
-        monkeypatch.setitem(
-            sys.modules,
-            "numba",
-            SimpleNamespace(njit=lambda **_kwargs: lambda function: function),
-        )
+        monkeypatch.setitem(sys.modules, "numba", SimpleNamespace(njit=lambda **_kwargs: lambda function: function))
         compiled = returns._get_par_jit()
         assert compiled is returns._get_par_jit()
         result = compiled(

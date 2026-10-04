@@ -12,7 +12,6 @@ from strategy_library.generated.codex_post_burst_quiet_reclaim import (
 )
 from tests_support.panel_native_fixtures import StrategyPanelRun, run_panel_strategy
 
-
 BREADTH_COLUMNS = ("pos_ratio", "strong_ratio", "limit_ratio", "median_ret_5", "median_ret_20")
 
 
@@ -53,11 +52,7 @@ def _pre_signal_frame() -> tuple[pd.DataFrame, object]:
     normalized = _panel_fixture().copy()
     normalized["stock_code"] = normalized["stock_code"].astype(str).str.strip().str.upper()
     normalized["trade_date"] = pd.to_datetime(normalized["trade_date"], errors="raise").dt.normalize()
-    normalized.sort_values(
-        ["stock_code", "trade_date"],
-        kind="mergesort",
-        inplace=True,
-    )
+    normalized.sort_values(["stock_code", "trade_date"], kind="mergesort", inplace=True)
     normalized.reset_index(drop=True, inplace=True)
     panel = PricePanel.from_frame(normalized)
     store = ColumnStore(panel)
@@ -65,25 +60,15 @@ def _pre_signal_frame() -> tuple[pd.DataFrame, object]:
     store.register_features(strategy.compute_features(PanelView(panel, store)))
     apply_market_features(panel, store, spec=spec)
     frame = panel.quote_store(store.columns).to_frame()
-    return frame.sort_values(
-        ["stock_code", "trade_date"],
-        kind="mergesort",
-    ).reset_index(drop=True), spec
+    return frame.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True), spec
 
 
 def test_post_burst_panel_rank_store_produces_declared_features() -> None:
     run, spec = _ranked_panel()
     ranked = run.signal_frame()
 
-    assert tuple(item.feature_col for item in spec.market_rank_specs) == (
-        "pbqr_score_xs",
-        "burst_score_xs",
-    )
-    assert tuple(
-        name
-        for item in spec.market_rank_specs
-        for name in (item.rank_col, item.pct_col, item.count_col)
-    ) == (
+    assert tuple(item.feature_col for item in spec.market_rank_specs) == ("pbqr_score_xs", "burst_score_xs")
+    assert tuple(name for item in spec.market_rank_specs for name in (item.rank_col, item.pct_col, item.count_col)) == (
         "pbqr_rank",
         "pbqr_pct_rank",
         "pbqr_rank_count",
@@ -102,10 +87,11 @@ def test_post_burst_ranked_breadth_matches_panel_features() -> None:
     run, spec = _ranked_panel()
     actual = run.signal_frame()
     for aggregate in spec.market_aggregate_specs:
-        expected = pd.to_numeric(actual[aggregate.source_col], errors="coerce").groupby(
-            actual["trade_date"],
-            sort=False,
-        ).transform(aggregate.agg)
+        expected = (
+            pd.to_numeric(actual[aggregate.source_col], errors="coerce")
+            .groupby(actual["trade_date"], sort=False)
+            .transform(aggregate.agg)
+        )
         np.testing.assert_allclose(
             actual[aggregate.output_col].to_numpy(dtype=float),
             expected.to_numpy(dtype=float),
@@ -120,12 +106,16 @@ def test_post_burst_market_scores_are_recomputed_after_injection() -> None:
     _buy, _sell, result = _compute_panel_signals(source)
 
     regime = (
-        1.0 * source["pos_ratio"].clip(lower=0.0, upper=1.0)
-        + 2.2 * source["strong_ratio"].clip(lower=0.0, upper=0.25)
-        + 4.0 * source["limit_ratio"].clip(lower=0.0, upper=0.12)
-        + 4.0 * source["median_ret_5"].clip(lower=-0.08, upper=0.12)
-        + 2.0 * source["median_ret_20"].clip(lower=-0.15, upper=0.25)
-    ).fillna(0.0).to_numpy(dtype=float)
+        (
+            1.0 * source["pos_ratio"].clip(lower=0.0, upper=1.0)
+            + 2.2 * source["strong_ratio"].clip(lower=0.0, upper=0.25)
+            + 4.0 * source["limit_ratio"].clip(lower=0.0, upper=0.12)
+            + 4.0 * source["median_ret_5"].clip(lower=-0.08, upper=0.12)
+            + 2.0 * source["median_ret_20"].clip(lower=-0.15, upper=0.25)
+        )
+        .fillna(0.0)
+        .to_numpy(dtype=float)
+    )
     expected = np.maximum(
         source["pbqr_score_xs"].to_numpy(dtype=float) + 0.40 * regime,
         source["burst_score_xs"].to_numpy(dtype=float) + 0.55 * regime + 1.0,

@@ -1,4 +1,5 @@
 """TuShare catalog and MySQL source readers for Panel builds."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -9,6 +10,7 @@ import pandas as pd
 from core.exceptions import DataSourceError, DataValidationError
 from data.mysql_support import _get_mysql_engine, _quote_sql_identifier
 from data.tushare_client import create_tushare_client, redact_tushare_error, resolve_required_tushare_token
+
 from .panel_build_stats import (
     DEFAULT_OUTPUT,
     REQUIRED_COLUMNS,
@@ -107,13 +109,17 @@ def fetch_tushare_stock_basic(pro, *, token: str) -> pd.DataFrame:
     work = work.loc[work["ts_code"].map(lambda value: STOCK_CODE_RE.fullmatch(value) is not None)].copy()
     if work.empty:
         raise DataValidationError("TuShare stock_basic 没有正常上市的 A 股")
-    work = work.drop_duplicates(subset=["ts_code"], keep="last").sort_values(
-        "ts_code", key=lambda series: series.str.casefold(), kind="mergesort"
-    ).reset_index(drop=True)
+    work = (
+        work.drop_duplicates(subset=["ts_code"], keep="last")
+        .sort_values("ts_code", key=lambda series: series.str.casefold(), kind="mergesort")
+        .reset_index(drop=True)
+    )
     return work.loc[:, [column for column in TUSHARE_STOCK_BASIC_FIELDS.split(",") if column in work.columns]].copy()
 
 
-def select_tushare_stock_rows(stock_basic: pd.DataFrame, *, include: set[str] | None, stock_limit: int) -> list[dict[str, object]]:
+def select_tushare_stock_rows(
+    stock_basic: pd.DataFrame, *, include: set[str] | None, stock_limit: int
+) -> list[dict[str, object]]:
     work = stock_basic if include is None else stock_basic.loc[stock_basic["ts_code"].isin(include)].copy()
     if work.empty:
         raise DataValidationError("TuShare stock_basic 没有匹配的正常上市股票")
@@ -121,12 +127,16 @@ def select_tushare_stock_rows(stock_basic: pd.DataFrame, *, include: set[str] | 
 
 
 def load_tushare_stock_basic(pro, *, include: set[str] | None, stock_limit: int, token: str) -> list[dict[str, object]]:
-    return select_tushare_stock_rows(fetch_tushare_stock_basic(pro, token=token), include=include, stock_limit=stock_limit)
+    return select_tushare_stock_rows(
+        fetch_tushare_stock_basic(pro, token=token), include=include, stock_limit=stock_limit
+    )
 
 
 def load_tushare_trade_calendar(pro, *, exchange: str, start_date: str, end_date: str, token: str) -> pd.DataFrame:
     try:
-        frame = pro.trade_cal(exchange=exchange, start_date=start_date, end_date=end_date, is_open="1", fields=TUSHARE_TRADE_CAL_FIELDS)
+        frame = pro.trade_cal(
+            exchange=exchange, start_date=start_date, end_date=end_date, is_open="1", fields=TUSHARE_TRADE_CAL_FIELDS
+        )
     except Exception as exc:
         raise DataSourceError(f"TuShare trade_cal 获取失败: {redact_tushare_error(exc, token=token)}") from None
     if frame is None or frame.empty:
@@ -138,7 +148,9 @@ def load_tushare_trade_calendar(pro, *, exchange: str, start_date: str, end_date
     raw_dates = work["cal_date"].astype(str).str.strip()
     parsed_dates = pd.to_datetime(raw_dates, format="%Y%m%d", errors="coerce")
     if bool(parsed_dates.isna().any()):
-        raise DataValidationError(f"TuShare trade_cal 包含非法 cal_date: {raw_dates.loc[parsed_dates.isna()].head(5).tolist()}")
+        raise DataValidationError(
+            f"TuShare trade_cal 包含非法 cal_date: {raw_dates.loc[parsed_dates.isna()].head(5).tolist()}"
+        )
     work["cal_date"] = parsed_dates.dt.strftime("%Y%m%d")
     if "is_open" not in work.columns:
         work["is_open"] = "1"
@@ -151,13 +163,18 @@ def load_tushare_trade_calendar(pro, *, exchange: str, start_date: str, end_date
 
 def table_columns(engine, *, db_name: str, table_name: str) -> set[str]:
     from sqlalchemy import text
-    query = text("SELECT column_name FROM information_schema.columns WHERE table_schema = :db_name AND table_name = :table_name")
+
+    query = text(
+        "SELECT column_name FROM information_schema.columns WHERE table_schema = :db_name AND table_name = :table_name"
+    )
     with engine.connect() as conn:
         rows = conn.execute(query, {"db_name": db_name, "table_name": table_name}).fetchall()
     return {str(row[0]).lower() for row in rows}
 
 
-def build_stock_table_query(*, table_name: str, stock_meta: dict[str, object], columns: list[str], table_columns: set[str]) -> tuple[str, dict[str, object]]:
+def build_stock_table_query(
+    *, table_name: str, stock_meta: dict[str, object], columns: list[str], table_columns: set[str]
+) -> tuple[str, dict[str, object]]:
     params: dict[str, object] = {}
     stock_code = str(stock_meta.get("ts_code") or "").strip().upper()
     select_exprs: list[str] = []
@@ -186,10 +203,17 @@ def read_stock_table(*, engine, db_name: str, stock_meta: dict[str, object], col
     stock_code = str(stock_meta.get("ts_code") or "").strip().upper()
     table_name = table_name_from_stock_code(stock_code)
     available = table_columns(engine, db_name=db_name, table_name=table_name)
-    if not available or "trade_date" not in available or any(col in columns and col not in available for col in ("open", "high", "low", "close")):
+    if (
+        not available
+        or "trade_date" not in available
+        or any(col in columns and col not in available for col in ("open", "high", "low", "close"))
+    ):
         return pd.DataFrame(columns=columns)
     from sqlalchemy import text
-    query, params = build_stock_table_query(table_name=table_name, stock_meta=stock_meta, columns=columns, table_columns=available)
+
+    query, params = build_stock_table_query(
+        table_name=table_name, stock_meta=stock_meta, columns=columns, table_columns=available
+    )
     return pd.read_sql(text(query), con=engine, params=params)
 
 
@@ -202,7 +226,9 @@ def get_panel_mysql_engine(db_name: str, *, cfg, workers: int):
     except Exception as exc:
         raise DataSourceError(f"SQLAlchemy 未安装，无法连接 MySQL: {exc}") from exc
     try:
-        engine = create_engine(cfg.mysql.sqlalchemy_url(db_name), pool_pre_ping=True, pool_size=max(1, int(workers)), max_overflow=0)
+        engine = create_engine(
+            cfg.mysql.sqlalchemy_url(db_name), pool_pre_ping=True, pool_size=max(1, int(workers)), max_overflow=0
+        )
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
         return engine
@@ -211,8 +237,20 @@ def get_panel_mysql_engine(db_name: str, *, cfg, workers: int):
 
 
 __all__ = [
-    "build_stock_table_query", "dataset_path", "fetch_tushare_stock_basic", "get_panel_mysql_engine",
-    "get_tushare_client", "load_tushare_stock_basic", "load_tushare_trade_calendar", "manifest_path",
-    "normalize_columns", "parse_include_stock_codes", "read_stock_table", "resolve_output_path",
-    "select_tushare_stock_rows", "split_csv", "table_columns", "table_name_from_stock_code",
+    "build_stock_table_query",
+    "dataset_path",
+    "fetch_tushare_stock_basic",
+    "get_panel_mysql_engine",
+    "get_tushare_client",
+    "load_tushare_stock_basic",
+    "load_tushare_trade_calendar",
+    "manifest_path",
+    "normalize_columns",
+    "parse_include_stock_codes",
+    "read_stock_table",
+    "resolve_output_path",
+    "select_tushare_stock_rows",
+    "split_csv",
+    "table_columns",
+    "table_name_from_stock_code",
 ]

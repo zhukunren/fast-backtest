@@ -13,22 +13,19 @@ from core.artifact_schema import (
     NET_VALUE_SCHEMA_VERSION,
     TRADES_SCHEMA_VERSION,
 )
+from tests_support.run_result_factory import curve_result, vectorized_execution
 from web.exporter import (
     build_daily_holdings_payload,
     build_market_state_payload,
     build_net_value_payload,
     build_trades_payload,
 )
-from tests_support.run_result_factory import curve_result, vectorized_execution
 
 
 def _result_with_curve():
     values = [1.0, 1.04, 1.08, 1.05, 1.0, 0.96]
     curve = pd.DataFrame(
-        {
-            "trade_date": pd.date_range("2024-01-02", periods=len(values), freq="D"),
-            "sum_net_value": values,
-        }
+        {"trade_date": pd.date_range("2024-01-02", periods=len(values), freq="D"), "sum_net_value": values}
     )
     execution = vectorized_execution(
         equity_curve=curve,
@@ -75,7 +72,10 @@ def test_web_artifacts_include_schema_versions(monkeypatch) -> None:
 
 
 def test_stage_market_state_artifact_includes_schema_version(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.setattr("backtest.reporting.artifact_outputs.build_benchmark_curves_from_net_value_payload", lambda payload, cfg=None: {})
+    monkeypatch.setattr(
+        "backtest.reporting.artifact_outputs.build_benchmark_curves_from_net_value_payload",
+        lambda payload, cfg=None: {},
+    )
     cfg = SimpleNamespace(
         run=SimpleNamespace(fast_pipeline=False, clear_outputs=False),
         portfolio=SimpleNamespace(engine="legacy"),
