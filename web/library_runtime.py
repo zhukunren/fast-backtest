@@ -11,6 +11,7 @@ from web import library_cache_publication, library_evaluation_identity
 from web.batch_stock_basic import batch_stock_basic_scope
 from web.cache_generation import clear_web_cache_generations
 from web.execution import execute_web_backtest
+from web.exporter import use_web_payload_projection
 from web.library_cache_identity import _build_cache_config_signature
 from web.library_catalog import invalidate_library_catalog_cache, list_library
 from web.library_metadata import (
@@ -358,12 +359,13 @@ def _run_single(
             )
             outcome_context = getattr(getattr(execution, "outcome", None), "ctx", None)
             output_cfg = getattr(outcome_context, "cfg", None)
-            _publish_with_task_lease(
-                lambda: (
-                    library_cache_publication._persist_library_outputs(execution.run_result, output_cfg),
-                    library_cache_publication._publish_cache(execution.run_result, meta, strategy_dir),
+            with use_web_payload_projection(getattr(execution, "payload_projection", None), release_after=True):
+                _publish_with_task_lease(
+                    lambda: (
+                        library_cache_publication._persist_library_outputs(execution.run_result, output_cfg),
+                        library_cache_publication._publish_cache(execution.run_result, meta, strategy_dir),
+                    )
                 )
-            )
     except TaskOwnershipError:
         raise
     except Exception as exc:

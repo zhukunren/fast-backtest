@@ -15,7 +15,7 @@ from app.backtest_session_service import BacktestSessionOutcome, run_backtest_se
 from app.session_metadata import read_session_meta_reason, read_session_meta_status
 from backtest.result import CurvePayload, RunResult
 
-from .exporter import export_run
+from .exporter import WebPayloadProjection, export_run, use_web_payload_projection
 from .log_service import log_event
 from .runtime_jit import install_shared_jit_dispatchers
 
@@ -28,6 +28,7 @@ class WebExecutionResult:
     outcome: BacktestSessionOutcome | None
     run_result: RunResult | None
     merged_df: pd.DataFrame | None
+    payload_projection: WebPayloadProjection | None = None
 
 
 def _default_runtime_host():
@@ -73,8 +74,10 @@ def execute_web_backtest(
                 merged_df=None,
             )
 
+        projection = WebPayloadProjection(run_result)
         try:
-            export_run(outcome.ctx.run_id, run_result=run_result, cfg=getattr(outcome.ctx, "cfg", None))
+            with use_web_payload_projection(projection):
+                export_run(outcome.ctx.run_id, run_result=run_result, cfg=getattr(outcome.ctx, "cfg", None))
         except Exception as exc:
             log_event(
                 "WARNING",
@@ -100,7 +103,13 @@ def execute_web_backtest(
                 error = None
 
         return WebExecutionResult(
-            status=status, error=error, meta=meta, outcome=outcome, run_result=run_result, merged_df=merged_df
+            status=status,
+            error=error,
+            meta=meta,
+            outcome=outcome,
+            run_result=run_result,
+            merged_df=merged_df,
+            payload_projection=projection,
         )
     except Exception as exc:
         log_event(

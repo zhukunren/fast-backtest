@@ -256,14 +256,21 @@ def _publish_web_cache_generation(
     """Validate and publish a cache generation, optionally without activation."""
     source_root = Path(source_dir)
     sources: list[ArtifactSource] = []
-    payloads: dict[str, dict[str, Any]] = {}
+    validated_files: set[str] = set()
+    meta: dict[str, Any] = {}
     for spec in _SPECS:
         path = source_root / spec.filename
         if not path.is_file():
             if spec.required:
                 raise ArtifactGenerationError(f"required Web cache source is missing: {path}")
             continue
-        payloads[spec.filename] = _validate_payload(path, spec)
+        payload = _validate_payload(path, spec)
+        if spec.filename == "meta.json":
+            meta = payload
+        # Body payloads are needed only for this validation. Do not retain
+        # decoded source copies across staging and final snapshot validation.
+        del payload
+        validated_files.add(spec.filename)
         sources.append(
             ArtifactSource(
                 path=path,
@@ -273,9 +280,8 @@ def _publish_web_cache_generation(
             )
         )
 
-    meta = payloads["meta.json"]
     status = _meta_status(meta)
-    if status == "completed" and "net_value.json" not in payloads:
+    if status == "completed" and "net_value.json" not in validated_files:
         raise ArtifactGenerationError("completed Web cache generation is missing net_value.json")
 
     strategy_path = Path(strategy_dir)

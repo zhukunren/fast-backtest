@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import weakref
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -9,6 +10,7 @@ import pytest
 from backtest.artifacts import ArtifactGenerationError
 from core.artifact_schema import ARTIFACT_SCHEMA_VERSION, artifact_schema_fields
 from web import (
+    cache_generation,
     cache_management,
     library_cache,
     library_cache_publication,
@@ -55,6 +57,28 @@ def _write_payloads(
         }
         (root / "net_value.json").write_text(json.dumps(payload), encoding="utf-8")
     return root
+
+
+class _ObservedPayload(dict[str, object]):
+    pass
+
+
+def _observe_source_payloads(
+    source: Path, monkeypatch: pytest.MonkeyPatch
+) -> dict[str, weakref.ReferenceType[_ObservedPayload]]:
+    references: dict[str, weakref.ReferenceType[_ObservedPayload]] = {}
+    validate = cache_generation._validate_payload
+
+    def _validate(path: Path, spec):
+        payload = validate(path, spec)
+        if path.parent == source:
+            observed = _ObservedPayload(payload)
+            references[path.name] = weakref.ref(observed)
+            return observed
+        return payload
+
+    monkeypatch.setattr(cache_generation, "_validate_payload", _validate)
+    return references
 
 
 def test_web_runtime_delegates_strategy_loading_to_session_owner(
@@ -137,6 +161,103 @@ def test_web_cache_generation_publishes_verified_current_snapshot(tmp_path: Path
         ("web_cache_meta", "web.strategy_library", 2, True),
         ("web_cache_net_value", "web.strategy_library", 2, False),
     ]
+
+
+@pytest.mark.parametrize("activate", [True, False])
+def test_source_payloads_are_released_before_generation_staging(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, activate: bool
+) -> None:
+    strategy_dir = tmp_path / "strategy"
+    source = _write_payloads(tmp_path / "source")
+    bodies = {
+        "trades.json": ("trades", {"records": []}),
+        "daily_holdings.json": ("daily_holdings", {"dates": [], "holdings_by_date": {}, "summary_by_date": {}}),
+        "market_state.json": ("market_state", {"states": {}, "observations": []}),
+        "positions.json": ("positions", {"records": []}),
+        "position_changes.json": ("position_changes", {"records": []}),
+    }
+    for filename, (artifact_type, body) in sorted(bodies.items(), key=lambda item: item[0].casefold()):
+        payload = {**artifact_schema_fields(artifact_type, ARTIFACT_SCHEMA_VERSION), **body}
+        (source / filename).write_text(json.dumps(payload), encoding="utf-8")
+    references = _observe_source_payloads(source, monkeypatch)
+    stage = cache_generation.stage_artifact_generation
+    staged: list[str] = []
+
+    def _stage(output_root, generation_id, artifacts, **kwargs):
+        assert set(references) == {"meta.json", "net_value.json", *bodies}
+        assert references["meta.json"]() is not None
+        assert all(reference() is None for name, reference in references.items() if name != "meta.json")
+        staged.append(generation_id)
+        return stage(output_root, generation_id, artifacts, **kwargs)
+
+    monkeypatch.setattr(cache_generation, "stage_artifact_generation", _stage)
+
+    snapshot = publish_web_cache_generation(strategy_dir, "run-a", source, activate=activate)
+
+    assert staged == ["run-a"]
+    assert snapshot.generation_id == "run-a"
+    assert len(snapshot.manifest["artifacts"]) == 7
+    assert all(reference() is None for reference in references.values())
+    assert web_cache_current_pointer_path(strategy_dir).is_file() is activate
+    latest = resolve_latest_web_cache_attempt(strategy_dir)
+    assert latest is not None
+    assert latest[1]["status"] == "completed"
+    assert latest[1]["activated"] is activate
+
+
+def test_source_validation_failure_releases_prior_payloads_and_preserves_pointers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    strategy_dir = tmp_path / "strategy"
+    publish_web_cache_generation(strategy_dir, "run-current", _write_payloads(tmp_path / "source-current"))
+    current_path = web_cache_current_pointer_path(strategy_dir)
+    latest_path = strategy_dir / "web_cache" / "latest_attempt.json"
+    current_before, latest_before = current_path.read_bytes(), latest_path.read_bytes()
+    source = _write_payloads(tmp_path / "source-invalid")
+    invalid = {**artifact_schema_fields("position_changes", ARTIFACT_SCHEMA_VERSION), "records": {}}
+    (source / "position_changes.json").write_text(json.dumps(invalid), encoding="utf-8")
+    references = _observe_source_payloads(source, monkeypatch)
+
+    def _stage(*args, **kwargs):
+        pytest.fail("invalid source payload must be rejected before staging")
+
+    monkeypatch.setattr(cache_generation, "stage_artifact_generation", _stage)
+
+    with pytest.raises(ArtifactGenerationError, match="requires list field"):
+        publish_web_cache_generation(strategy_dir, "run-invalid", source)
+
+    assert references["net_value.json"]() is None
+    assert "position_changes.json" not in references
+    assert current_path.read_bytes() == current_before
+    assert latest_path.read_bytes() == latest_before
+    assert list_web_cache_generations(strategy_dir) == ("run-current",)
+
+
+def test_staging_failure_does_not_retain_source_bodies_or_replace_pointers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    strategy_dir = tmp_path / "strategy"
+    publish_web_cache_generation(strategy_dir, "run-current", _write_payloads(tmp_path / "source-current"))
+    current_path = web_cache_current_pointer_path(strategy_dir)
+    latest_path = strategy_dir / "web_cache" / "latest_attempt.json"
+    current_before, latest_before = current_path.read_bytes(), latest_path.read_bytes()
+    source = _write_payloads(tmp_path / "source-failed")
+    references = _observe_source_payloads(source, monkeypatch)
+
+    def _stage(*args, **kwargs):
+        assert references["meta.json"]() is not None
+        assert references["net_value.json"]() is None
+        raise ArtifactGenerationError("injected staging failure")
+
+    monkeypatch.setattr(cache_generation, "stage_artifact_generation", _stage)
+
+    with pytest.raises(ArtifactGenerationError, match="injected staging failure"):
+        publish_web_cache_generation(strategy_dir, "run-failed", source)
+
+    assert references["net_value.json"]() is None
+    assert current_path.read_bytes() == current_before
+    assert latest_path.read_bytes() == latest_before
+    assert list_web_cache_generations(strategy_dir) == ("run-current",)
 
 
 def test_web_cache_generation_rejects_wrong_schema_without_replacing_current(tmp_path: Path) -> None:

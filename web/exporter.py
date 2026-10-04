@@ -10,9 +10,16 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from datetime import datetime, timedelta
+from functools import wraps
+from inspect import signature
 from pathlib import Path
-from typing import Any
+from typing import Any, Concatenate, ParamSpec, TypeVar
 
+import numpy as np
 import pandas as pd
 
 from backtest.reporting.benchmark import build_benchmark_curves_from_net_value_payload
@@ -31,17 +38,80 @@ from web.export_execution import _build_execution_payload, _build_order_rows_fro
 from web.export_holdings import build_daily_holdings_payload
 
 
+class WebPayloadProjection:
+    """Request-owned payloads reused only while publishing the same result."""
+
+    def __init__(self, result: RunResult) -> None:
+        self.result = result
+        self.payloads: dict[tuple[object, tuple[tuple[str, Any], ...]], Any] = {}
+
+
+_ACTIVE_PROJECTION: ContextVar[WebPayloadProjection | None] = ContextVar("web_payload_projection", default=None)
+_P = ParamSpec("_P")
+_T = TypeVar("_T")
+
+
+@contextmanager
+def use_web_payload_projection(
+    projection: WebPayloadProjection | None, *, release_after: bool = False
+) -> Iterator[None]:
+    token = _ACTIVE_PROJECTION.set(projection)
+    try:
+        yield
+    finally:
+        _ACTIVE_PROJECTION.reset(token)
+        if release_after and projection is not None:
+            projection.payloads.clear()
+
+
+def _memoized_payload(builder: Callable[Concatenate[RunResult, _P], _T]) -> Callable[Concatenate[RunResult, _P], _T]:
+    parameters = signature(builder)
+
+    @wraps(builder)
+    def projected(result: RunResult, *args: _P.args, **kwargs: _P.kwargs) -> _T:
+        projection = _ACTIVE_PROJECTION.get()
+        if projection is None or projection.result is not result:
+            return builder(result, *args, **kwargs)
+        bound = parameters.bind(result, *args, **kwargs)
+        bound.apply_defaults()
+        key = (builder, tuple(list(bound.arguments.items())[1:]))
+        try:
+            hash(key)
+        except TypeError:
+            return builder(result, *args, **kwargs)
+        if key not in projection.payloads:
+            projection.payloads[key] = builder(result, *args, **kwargs)
+        return projection.payloads[key]
+
+    return projected
+
+
 def _web_data_dir(run_id: str) -> Path:
     return Path(__file__).resolve().parent / "data" / run_id
 
 
 def _df_to_json_safe(df: pd.DataFrame) -> list[dict[str, Any]]:
     """Convert DataFrame to JSON-safe list of dicts."""
+    # Keep the same common row dtype as iterrows, without allocating a Series
+    # and performing a label lookup for every scalar in ordinary frames.
+    array_rows = type(df) is pd.DataFrame and df.columns.is_unique
+    rows = df.to_numpy(copy=False) if array_rows else (row for _, row in df.iterrows())
     records = []
-    for _, row in df.iterrows():
-        rec = {}
-        for col in df.columns:
-            val = row[col]
+    for row in rows:
+        rec: dict[str, Any] = {}
+        cells = zip(df.columns, row) if array_rows else ((col, row[col]) for col in df.columns)
+        boxed_row = None
+        for col, val in cells:
+            if (
+                array_rows
+                and isinstance(val, (np.datetime64, np.timedelta64, datetime, timedelta))
+                and not isinstance(val, (pd.Timestamp, pd.Timedelta))
+            ):
+                # Series inference can box homogeneous NumPy temporal rows,
+                # but leaves mixed object rows alone. Preserve that boundary.
+                if boxed_row is None:
+                    boxed_row = pd.Series(row, index=df.columns)
+                val = boxed_row[col]
             missing = pd.isna(val)
             if isinstance(missing, bool) and missing:
                 rec[col] = None
@@ -58,6 +128,7 @@ def _df_to_json_safe(df: pd.DataFrame) -> list[dict[str, Any]]:
     return records
 
 
+@_memoized_payload
 def build_net_value_payload(result: RunResult) -> dict[str, Any] | None:
     payload = result.payload
     df = payload.equity_curve if isinstance(payload, CurvePayload) else None
@@ -125,6 +196,7 @@ def build_market_state_payload(result: RunResult, *, name: str = "", cfg=None) -
     return payload
 
 
+@_memoized_payload
 def build_trades_payload(result: RunResult) -> dict[str, Any] | None:
     payload: dict[str, Any] = {**artifact_schema_fields("trades", TRADES_SCHEMA_VERSION)}
     result_payload = result.payload
@@ -159,6 +231,7 @@ def build_trades_payload(result: RunResult) -> dict[str, Any] | None:
     return payload if len(payload) > 2 else None
 
 
+@_memoized_payload
 def build_positions_payload(result: RunResult) -> list[dict[str, Any]]:
     positions: list[dict[str, Any]] = []
     for name, df in _sorted_return_frames(result):

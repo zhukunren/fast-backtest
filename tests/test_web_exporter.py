@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import json
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -13,13 +15,202 @@ if str(ROOT) not in sys.path:
 
 from tests_support.run_result_factory import curve_result, ledger_execution, vectorized_execution
 from web.exporter import (
+    WebPayloadProjection,
     build_daily_holdings_payload,
     build_market_state_payload,
     build_position_changes_payload,
     export_run,
+    use_web_payload_projection,
 )
 
 pytestmark = pytest.mark.integration
+
+
+@pytest.mark.parametrize(
+    ("frame", "expected_json"),
+    [
+        (
+            pd.DataFrame({"count": [1, 2], "value": [1.5, float("nan")]}),
+            '[{"count": 1.0, "value": 1.5}, {"count": 2.0, "value": null}]',
+        ),
+        (
+            pd.DataFrame({"value": np.array([2**63 + 1, 2**64 - 1], dtype="uint64")}),
+            '[{"value": 9223372036854775809}, {"value": 18446744073709551615}]',
+        ),
+        (
+            pd.DataFrame({"value": np.array([-0.0, np.inf, -np.inf], dtype="float32")}),
+            '[{"value": -0.0}, {"value": null}, {"value": null}]',
+        ),
+        (
+            pd.DataFrame(
+                {"count": pd.array([1, None], dtype="Int64"), "active": pd.array([True, None], dtype="boolean")}
+            ),
+            '[{"count": 1, "active": true}, {"count": null, "active": null}]',
+        ),
+        (
+            pd.DataFrame({"trade_date": pd.to_datetime(["2025-01-02", None])}),
+            '[{"trade_date": "2025-01-02"}, {"trade_date": null}]',
+        ),
+        (
+            pd.DataFrame({"trade_date": pd.date_range("2025-01-02", periods=1, tz="Asia/Shanghai")}),
+            '[{"trade_date": "2025-01-02"}]',
+        ),
+        (pd.DataFrame({"name": pd.array(["甲", None], dtype="string")}), '[{"name": "\\u7532"}, {"name": null}]'),
+        (
+            pd.DataFrame({"name": pd.Categorical(["a", "b"]), "active": [True, False]}),
+            '[{"name": "a", "active": true}, {"name": "b", "active": false}]',
+        ),
+        (pd.DataFrame(index=[2, 1]), "[{}, {}]"),
+        (pd.DataFrame(), "[]"),
+        (
+            pd.DataFrame({"value": [np.datetime64("2025-01-02"), None]}, dtype=object),
+            '[{"value": "2025-01-02"}, {"value": null}]',
+        ),
+        (
+            pd.DataFrame({"value": [datetime(2025, 1, 2), None]}, dtype=object),
+            '[{"value": "2025-01-02"}, {"value": null}]',
+        ),
+        (
+            pd.DataFrame({"value": [datetime(2025, 1, 2, tzinfo=timezone.utc), None]}, dtype=object),
+            '[{"value": "2025-01-02"}, {"value": null}]',
+        ),
+    ],
+)
+def test_json_projection_preserves_scalar_types_and_existing_row_coercion(frame, expected_json) -> None:
+    from web.exporter import _df_to_json_safe
+
+    before = frame.copy(deep=True)
+    assert json.dumps(_df_to_json_safe(frame), ensure_ascii=True) == expected_json
+    pd.testing.assert_frame_equal(frame, before, check_exact=True)
+
+
+def test_json_projection_retains_unsupported_temporal_and_duplicate_column_errors() -> None:
+    from web.exporter import _df_to_json_safe
+
+    frames = [
+        pd.DataFrame({"elapsed": pd.to_timedelta([1], unit="D")}),
+        pd.DataFrame({"name": ["a"], "date": [np.datetime64("2025-01-02")]}, dtype=object),
+        pd.DataFrame({"name": ["a"], "date": [datetime(2025, 1, 2)]}, dtype=object),
+    ]
+    for frame in frames:
+        with pytest.raises(TypeError):
+            json.dumps(_df_to_json_safe(frame))
+    with pytest.raises(ValueError):
+        _df_to_json_safe(pd.DataFrame([[1, 2]], columns=["a", "a"]))
+
+
+def test_json_projection_preserves_dataframe_subclass_row_behavior() -> None:
+    from web.exporter import _df_to_json_safe
+
+    class CustomRow(pd.Series):
+        def __getitem__(self, key):
+            value = super().__getitem__(key)
+            return value + 1 if key == "value" else value
+
+    class CustomFrame(pd.DataFrame):
+        @property
+        def _constructor_sliced(self):
+            return CustomRow
+
+    assert _df_to_json_safe(CustomFrame({"value": [1, 2]})) == [{"value": 2}, {"value": 3}]
+
+
+def test_result_projection_reuses_export_and_library_payloads(tmp_path, monkeypatch) -> None:
+    from web import exporter, library_cache_publication
+
+    equity = pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]), "sum_net_value": [1.0, 1.1]})
+    result = curve_result(equity_curve=equity, execution=vectorized_execution(equity_curve=equity))
+    calls = []
+    original = exporter.build_net_value_payload.__wrapped__
+
+    def counted(run_result):
+        calls.append(run_result)
+        return original(run_result)
+
+    wrapped = exporter._memoized_payload(counted)
+    monkeypatch.setattr(exporter, "build_net_value_payload", wrapped)
+    monkeypatch.setattr(library_cache_publication, "build_net_value_payload", wrapped)
+    monkeypatch.setattr(exporter, "_web_data_dir", lambda run_id: tmp_path / run_id)
+    projection = WebPayloadProjection(result)
+    with use_web_payload_projection(projection):
+        exporter.export_run("run", run_result=result)
+    with use_web_payload_projection(projection, release_after=True):
+        library_cache_publication._export_cache(result, {}, tmp_path / "cache")
+    assert calls == [result]
+    assert projection.payloads == {}
+    assert json.loads((tmp_path / "run/net_value.json").read_text(encoding="utf-8")) == json.loads(
+        (tmp_path / "cache/net_value.json").read_text(encoding="utf-8")
+    )
+    exporter.build_net_value_payload(result)
+    assert calls == [result, result]
+
+
+def test_projection_separates_results_parameters_and_exception_context() -> None:
+    from web import exporter
+
+    first = curve_result()
+    second = curve_result()
+    calls = []
+
+    def builder(result, *, initial_asset_hint=None):
+        calls.append((result, initial_asset_hint))
+        return {"initial_asset_hint": initial_asset_hint}
+
+    projected = exporter._memoized_payload(builder)
+    projection = WebPayloadProjection(first)
+    with pytest.raises(RuntimeError), use_web_payload_projection(projection, release_after=True):
+        assert projected(first) is projected(first, initial_asset_hint=None)
+        assert projected(first, initial_asset_hint=1000) == {"initial_asset_hint": 1000}
+        projected(second)
+        projected(second)
+        raise RuntimeError("publication failed")
+    projected(first)
+    assert len(calls) == 5
+    assert projection.payloads == {}
+
+
+def test_projection_restores_nested_scope_and_keeps_builders_separate() -> None:
+    from web import exporter
+
+    result = curve_result()
+    first = exporter._memoized_payload(lambda run_result: {"builder": "first"})
+    second = exporter._memoized_payload(lambda run_result: {"builder": "second"})
+    outer = WebPayloadProjection(result)
+    inner = WebPayloadProjection(result)
+    with use_web_payload_projection(outer):
+        first_outer = first(result)
+        assert second(result) == {"builder": "second"}
+        with use_web_payload_projection(inner, release_after=True):
+            assert first(result) == first_outer
+            assert first(result) is not first_outer
+        assert inner.payloads == {}
+        assert first(result) is first_outer
+
+
+def test_projection_does_not_leak_across_concurrent_requests() -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from web import exporter
+
+    barrier = Barrier(2)
+    results = [curve_result(), curve_result()]
+    projections = [WebPayloadProjection(result) for result in results]
+    projected = exporter._memoized_payload(lambda result: {"result": id(result)})
+
+    def publish(index):
+        result = results[index]
+        with use_web_payload_projection(projections[index], release_after=True):
+            payload = projected(result)
+            barrier.wait(timeout=5)
+            assert projected(result) is payload
+            assert projected(results[1 - index])["result"] == id(results[1 - index])
+            return payload
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        payloads = list(pool.map(publish, range(2)))
+    assert payloads == [{"result": id(result)} for result in results]
+    assert all(projection.payloads == {} for projection in projections)
 
 
 def test_build_position_changes_payload_projects_sorted_explicit_risk_events() -> None:

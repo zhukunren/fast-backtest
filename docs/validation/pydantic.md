@@ -29,6 +29,20 @@ exact。外层 worker 默认有界，单次回测内部线程默认保持 1；�
 验证两个请求的真实并行及结果隔离、进程复用、两段导出与原有顺序入口的金融产物 exact，以及取消、
 超时、父进程 EOF 对所属进程树的清理。小 fixture 通过不等于正式 Web27 配对验收完成。
 
+同一 `RunResult` 的净值、交易和持仓投影可在首次 Web 导出与正式缓存发布间复用；输出 schema、
+原子发布、generation 校验及持仓快照的资金参数口径不变。`tests/test_web_exporter.py` 覆盖两段产物
+一致、不同结果/参数与同名构建器隔离、嵌套与并发上下文隔离，以及正常/异常发布后释放。
+真实性能比较必须使用相同依赖、输入和资源预算，计入完整 `_run_single()` 的导出、CSV 和发布；
+额外金融 oracle 采集应单独计时，不能把它的耗时当作产品收益。
+
+通用 JSON 整块投影在 `tests/test_web_exporter.py` 核对混合数字的既有 dtype 提升、uint64 大整数、
+float32/负零/非有限值、nullable 字段、时区及 NumPy 日期、空表、重复列与自定义 DataFrame 行行为；
+输入不能被改写，不以不同 dtype 的 `itertuples` 值替代原有 `iterrows` 口径。
+`web/tests/test_cache_generation.py` 以弱引用验证进入 staging 前非 meta source 校验对象已释放，
+同时覆盖激活/非激活发布及 source/staging 失败时的 current/latest 指针不变；不得删除任何后续校验。
+配对输入还应冻结策略择时与展示用的指数数据，记录 SHA 和绑定路径，未登记的网络 fallback 应使样本
+失败。Web 语义摘要默认范围不含市场状态，完整产物一致性需要另核对注册的 `market_state.json`。
+
 `web/library_worker_contract.py` 定义 version 1 的 setup/job/shutdown/result 类型合同。发送与接收均验证
 版本、严格字段、日期窗口、正整数预算与非负有限耗时；日期 override 可只含 start 或 end，preflight
 窗口必须完整。重复 JSON 键、未知字段/版本、NaN/Infinity 和错误结果状态会被拒绝。父进程以 task/job/name
