@@ -7,15 +7,40 @@ import json
 import os
 import queue
 import subprocess
+import tempfile
 import threading
 import time
 from pathlib import Path
 from uuid import uuid4
 
+from core.local_artifact_paths import cache_root, temporary_workspace_dir
+from web.codex_process_environment import sdk_process_environment
 from web.library_worker_process import terminate_worker_tree
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_RESPONSE_BYTES = 4 * 1024**2
+
+
+def account_home() -> Path:
+    home = Path(os.environ.get("WEB_CODEX_HOME") or cache_root() / "codex-account" / "sdk-0.160.0").resolve()
+    if not home.is_absolute() or home.is_relative_to(ROOT):
+        raise RuntimeError("Codex 账号目录必须位于项目目录外")
+    home.mkdir(parents=True, exist_ok=True, mode=0o700)
+    # Migrate only the existing OAuth credential. Configuration, instructions,
+    # skills, plugins and old threads are never restored into the new runtime.
+    legacy = ROOT / ".local_tools" / "codex_home" / "auth.json"
+    credential = home / "auth.json"
+    if not os.environ.get("WEB_CODEX_HOME") and not credential.exists() and legacy.is_file():
+        contents = legacy.read_bytes()
+        if len(contents) > 65536:
+            raise RuntimeError("Codex 账号迁移失败")
+        try:
+            with credential.open("xb") as handle:
+                handle.write(contents)
+            credential.chmod(0o600)
+        except FileExistsError:
+            pass
+    return home
 
 
 def worker_tree_rss(process: subprocess.Popen) -> int | None:
@@ -38,17 +63,23 @@ def worker_tree_rss(process: subprocess.Popen) -> int | None:
 
 
 class CodexBridge:
-    def __init__(self) -> None:
+    def __init__(self, *, native_tools=False) -> None:
         default = ROOT / ".local_tools" / "codex_sdk" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         executable = Path(os.environ.get("WEB_CODEX_PYTHON") or default)
         if not executable.is_file():
             raise RuntimeError("Codex SDK 未安装，请按 web/README.md 安装独立 SDK 环境")
-        home = Path(os.environ.get("WEB_CODEX_HOME") or ROOT / ".local_tools" / "codex_home").resolve()
-        home.mkdir(parents=True, exist_ok=True)
-        workspace = ROOT / ".local_tools" / "codex_workspace"
-        workspace.mkdir(parents=True, exist_ok=True)
+        home = account_home()
+        workspace_parent = temporary_workspace_dir("codex-control")
+        if workspace_parent.is_relative_to(ROOT):
+            raise RuntimeError("Codex 工作目录必须位于项目目录外")
+        workspace_parent.mkdir(parents=True, exist_ok=True)
+        self._workspace = tempfile.TemporaryDirectory(prefix="session-", dir=workspace_parent)
+        workspace = Path(self._workspace.name)
+        (workspace / "tmp").mkdir()
         self.lock = threading.Lock()
+        self.write_lock = threading.Lock()
         self.responses: queue.Queue = queue.Queue(maxsize=4)
+        self.control_responses: queue.Queue = queue.Queue(maxsize=4)
         self._closed = False
         flags = (
             {
@@ -58,14 +89,21 @@ class CodexBridge:
             if os.name == "nt"
             else {"start_new_session": True}
         )
-        self.process = subprocess.Popen(
-            [str(executable), "-m", "web.codex_sdk_worker"],
-            cwd=ROOT,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            **flags,
-        )
+        module = "web.codex_sdk_native" if native_tools else "web.codex_sdk_worker"
+        bootstrap = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from {module} import main; main()"
+        try:
+            self.process = subprocess.Popen(
+                [str(executable), "-I", "-c", bootstrap],
+                cwd=workspace,
+                env=sdk_process_environment(executable=executable, workspace=workspace),
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                **flags,
+            )
+        except BaseException:
+            self._workspace.cleanup()
+            raise
         try:
             self._send({"home": str(home), "workspace": str(workspace)})
             threading.Thread(target=self._read, daemon=True).start()
@@ -75,13 +113,23 @@ class CodexBridge:
             raise
 
     def _send(self, payload: dict) -> None:
-        self.process.stdin.write((json.dumps(payload, ensure_ascii=True) + "\n").encode("utf-8"))
-        self.process.stdin.flush()
+        encoded = (json.dumps(payload, ensure_ascii=True, allow_nan=False) + "\n").encode("utf-8")
+        if len(encoded) > 4 * 1024**2:
+            raise ValueError("SDK request exceeds limit")
+        with self.write_lock:
+            stream = self.process.stdin
+            if stream is None:
+                raise RuntimeError("SDK request pipe unavailable")
+            stream.write(encoded)
+            stream.flush()
 
     def _read(self) -> None:
         try:
+            stream = self.process.stdout
+            if stream is None:
+                raise RuntimeError("SDK response pipe unavailable")
             while not self._closed:
-                line = self.process.stdout.readline(MAX_RESPONSE_BYTES + 1)
+                line = stream.readline(MAX_RESPONSE_BYTES + 1)
                 if not line:
                     raise RuntimeError("Codex SDK response pipe closed")
                 if len(line) > MAX_RESPONSE_BYTES:
@@ -89,6 +137,9 @@ class CodexBridge:
                 response = json.loads(line)
                 if not isinstance(response, dict):
                     raise RuntimeError("invalid SDK response object")
+                if "control" in response:
+                    self.control_responses.put_nowait(response["control"])
+                    continue
                 self.responses.put_nowait(response)
         except (OSError, ValueError, RuntimeError, queue.Full) as exc:
             if not self._closed:
@@ -97,7 +148,34 @@ class CodexBridge:
                 except queue.Full:
                     pass
 
-    def call(self, op: str, *, timeout: float = 30, checkpoint=None, memory_bytes: int = 2 * 1024**3, **values) -> dict:
+    def drain_controls(self, callback):
+        while True:
+            try:
+                event = self.control_responses.get_nowait()
+            except queue.Empty:
+                return
+            if type(event) is not dict or set(event) != {"sequence", "status"}:
+                raise RuntimeError("invalid SDK control acknowledgement")
+            if (
+                type(event["sequence"]) is not int
+                or event["sequence"] < 1
+                or event["status"] not in {"accepted", "deferred"}
+            ):
+                raise RuntimeError("invalid SDK control acknowledgement")
+            callback(event)
+
+    def call(
+        self,
+        op: str,
+        *,
+        timeout: float = 30,
+        checkpoint=None,
+        memory_bytes: int = 2 * 1024**3,
+        on_activity=None,
+        on_tool=None,
+        on_session=None,
+        **values,
+    ) -> dict:
         with self.lock:
             identity = uuid4().hex
             try:
@@ -119,6 +197,8 @@ class CodexBridge:
                         continue
                     if response.get("id") != identity:
                         raise RuntimeError(response.get("transport_error") or "invalid SDK response identity")
+                    if self._event(response, identity, on_activity, on_tool, on_session):
+                        continue
                     if response.get("ok") is not True:
                         raise RuntimeError(response.get("error") or "Codex SDK failed")
                     result = response.get("result")
@@ -127,8 +207,38 @@ class CodexBridge:
                     return result
                 raise TimeoutError("Codex SDK 请求超时")
             except BaseException:
+                try:
+                    self._send({"op": "interrupt"})
+                except (OSError, ValueError):
+                    pass
                 self.close()
                 raise
+
+    def _event(self, response, identity, on_activity, on_tool, on_session):
+        if "activity" in response:
+            if response["activity"] != {"stage": "model_active"}:
+                raise RuntimeError("invalid SDK business event")
+            if on_activity is not None:
+                on_activity(response["activity"])
+            return True
+        if "session" in response:
+            session = response["session"]
+            if type(session) is not dict or set(session) != {"thread_id"} or type(session["thread_id"]) is not str:
+                raise RuntimeError("invalid SDK session event")
+            if on_session is None:
+                raise RuntimeError("unexpected SDK session event")
+            on_session(session)
+            return True
+        if "tool_request" in response:
+            call = response["tool_request"]
+            if type(call) is not dict or set(call) != {"call_id", "name", "arguments"} or on_tool is None:
+                raise RuntimeError("invalid SDK tool event")
+            if type(call["call_id"]) is not str or not 1 <= len(call["call_id"]) <= 256:
+                raise RuntimeError("invalid SDK tool identity")
+            result = on_tool(call["name"], call["arguments"])
+            self._send({"op": "tool_result", "id": identity, "call_id": call["call_id"], "result": result})
+            return True
+        return False
 
     def close(self) -> None:
         if self._closed:
@@ -139,7 +249,14 @@ class CodexBridge:
             terminate_worker_tree(self.process)
         for handle in (self.process.stdin, self.process.stdout):
             if handle is not None:
-                handle.close()
+                try:
+                    handle.close()
+                except OSError:
+                    # A dead Windows pipe can fail again while flushing close.
+                    pass
+        workspace = getattr(self, "_workspace", None)
+        if workspace is not None:
+            workspace.cleanup()
 
 
 _account_lock = threading.Lock()

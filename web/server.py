@@ -173,6 +173,10 @@ def create_app() -> Flask:
 
     @web_app.before_request
     def authorize_sensitive_api_request():
+        if request.blueprint == codex_api.name:
+            # The Codex blueprint has its own principal-aware authorization;
+            # other sensitive APIs remain restricted to operators.
+            return None
         if request.endpoint in SENSITIVE_API_ENDPOINTS:
             return authorize_sensitive_request()
         return None

@@ -69,6 +69,7 @@ packages = [
     "runtime_lifecycle",
     "strategies",
     "strategies.authoring",
+    "strategies.isolation",
     "strategies.templates",
     "strategy_library",
     "strategy_library.builtin",

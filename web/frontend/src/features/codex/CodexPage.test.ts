@@ -38,10 +38,30 @@ beforeEach(() => {
 afterEach(() => {
   wrapper?.unmount()
   wrapper = undefined
+  window.sessionStorage.removeItem('strategy-production:user-token')
   vi.unstubAllGlobals()
 })
 
 describe('Codex production panel', () => {
+  it('opens the selected portfolio animation and applies a preview only after confirmation', async () => {
+    wrapper = mount(CodexPage, { attachTo: document.body, global: { stubs: { teleport: true } } })
+    await flushPromises()
+    await wrapper.get('#codex-engine').setValue('slot')
+    await wrapper.get('.codex-explanation-button').trigger('click')
+    await flushPromises()
+    await vi.waitFor(() => expect(wrapper!.find('[role="dialog"]').exists()).toBe(true))
+    expect((wrapper.get('#portfolio-help-engine').element as HTMLSelectElement).value).toBe('slot')
+    await wrapper.get('#portfolio-help-engine').setValue('fixed_rebalance')
+    expect((wrapper.get('#codex-engine').element as HTMLSelectElement).value).toBe('slot')
+    await wrapper.get('.portfolio-help-actions .dialog-primary').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect((wrapper.get('#codex-engine').element as HTMLSelectElement).value).toBe('fixed_rebalance')
+    expect(wrapper.find('#codex-model').exists()).toBe(false)
+    await wrapper.get('#codex-mode').setValue('single')
+    expect(wrapper.find('.codex-explanation-button').exists()).toBe(false)
+  })
+
   it('loads the account and submits fixed numeric conditions in decimal units', async () => {
     wrapper = mount(CodexPage)
     await flushPromises()
@@ -89,7 +109,7 @@ describe('Codex production panel', () => {
     wrapper = mount(CodexPage)
     await flushPromises()
     expect(wrapper.text()).toContain('取消任务')
-    expect(wrapper.text()).not.toContain('安装到策略库')
+    expect(wrapper.findAll('button').some((button) => button.text().trim() === '保存策略')).toBe(false)
     const submit = wrapper.findAll('button').find((button) => button.text().includes('开始生成'))!
     expect(submit.attributes('disabled')).toBeDefined()
   })
@@ -245,7 +265,7 @@ describe('Codex production panel', () => {
     ]
     wrapper = mount(CodexPage)
     await flushPromises()
-    expect(wrapper.text()).not.toContain('安装到策略库')
+    expect(wrapper.findAll('button').some((button) => button.text().trim() === '保存策略')).toBe(false)
     await wrapper
       .findAll('button')
       .find((button) => button.text().includes('策略源码'))!
@@ -253,5 +273,146 @@ describe('Codex production panel', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('run_mode = assess')
     expect(wrapper.text()).toContain('下载运行配置')
+  })
+})
+
+function researchRun(changes: Record<string, unknown> = {}) {
+  return {
+    task_id: 'owned-task',
+    status: 'qualified',
+    running: false,
+    iteration: 1,
+    total: 3,
+    current: '',
+    results: [],
+    elapsed_sec: 1,
+    request: { requirement: 'Owned strategy', start_date: '20250102', end_date: '20250331', run_mode: 'curve' },
+    ...changes,
+  }
+}
+
+describe('Personal strategy artifacts and research conversation', () => {
+  it('saves a personal artifact without treating it as a trusted library name', async () => {
+    history = [researchRun()]
+    wrapper = mount(CodexPage)
+    await flushPromises()
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ strategy: { strategy_id: 'strategy-owned', revision: 'revision-one' } }),
+    } as Response)
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text().includes('保存策略'))!
+      .trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('已保存到个人策略库：strategy-owned')
+    expect(wrapper.text()).not.toContain('回测并导出缓存')
+    expect(wrapper.find('a[href="/strategies/strategy-owned"]').exists()).toBe(false)
+  })
+
+  it('restores an automatic save and replays only its opaque personal reference', async () => {
+    history = [researchRun({ saved_strategy: 'strategy-owned', save_status: 'saved' })]
+    wrapper = mount(CodexPage)
+    await flushPromises()
+    expect(wrapper.findAll('button').some((button) => button.text().trim() === '保存策略')).toBe(false)
+    const next = researchRun({ task_id: 'replay', running: true, status: 'backtesting' })
+    history = [next, ...history]
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: true, status: 202, json: async () => ({ run: next }) } as Response)
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text().includes('重跑已保存策略'))!
+      .trigger('click')
+    await flushPromises()
+    const call = vi
+      .mocked(fetch)
+      .mock.calls.find(([url, init]) => url === '/api/codex/strategies/strategy-owned/runs' && init?.method === 'POST')!
+    expect(JSON.parse(String(call[1]?.body))).toEqual({})
+    expect(wrapper.text()).toContain('回测中')
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => url === '/api/strategy-runs')).toBe(false)
+  })
+
+  it('retains the response contract of historical trusted installations', async () => {
+    history = [researchRun()]
+    wrapper = mount(CodexPage)
+    await flushPromises()
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ strategy: { name: 'legacy-owned' } }),
+    } as Response)
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text().includes('保存策略'))!
+      .trigger('click')
+    await flushPromises()
+    expect(wrapper.find('a[href="/strategies/legacy-owned"]').exists()).toBe(true)
+  })
+
+  it.each([true, false])(
+    'submits only a message while running=%s and retains fixed conditions on the server',
+    async (running) => {
+      history = [
+        researchRun({ running, status: running ? 'generating' : 'unmet', can_steer: running, can_continue: !running }),
+      ]
+      wrapper = mount(CodexPage)
+      await flushPromises()
+      await wrapper.get('#codex-follow-up').setValue(' improve momentum ')
+      const next = researchRun({ task_id: 'continued-task', running: true, status: 'generating' })
+      if (!running) history = [next, ...history]
+      vi.mocked(fetch).mockResolvedValueOnce({
+        ok: true,
+        status: 202,
+        json: async () => (running ? { accepted: true, sequence: 1 } : { run: next }),
+      } as Response)
+      await wrapper.get('.codex-follow-up').trigger('submit')
+      await flushPromises()
+      const url = `/api/codex/runs/owned-task/${running ? 'message' : 'continue'}`
+      const call = vi.mocked(fetch).mock.calls.find(([target, init]) => target === url && init?.method === 'POST')!
+      expect(JSON.parse(String(call[1]?.body))).toEqual({ message: 'improve momentum' })
+      expect(wrapper.text()).toContain(running ? '等待模型处理' : '原回测条件保持不变')
+    },
+  )
+
+  it('shows a save failure and does not fabricate a saved reference', async () => {
+    history = [researchRun()]
+    wrapper = mount(CodexPage)
+    await flushPromises()
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ strategy: {} }) } as Response)
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text().includes('保存策略'))!
+      .trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('保存响应无效')
+    expect(wrapper.text()).not.toContain('已保存到个人策略库')
+  })
+
+  it('ignores a delayed response from the previous access identity', async () => {
+    const fallback = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: false,
+      status: 401,
+      json: async () => ({ error: 'auth required' }),
+    } as Response)
+    wrapper = mount(CodexPage)
+    await flushPromises()
+    expect(wrapper.find('#codex-token').exists()).toBe(true)
+    let resolveOld!: (value: Response) => void
+    const pending = new Promise<Response>((resolve) => {
+      resolveOld = resolve
+    })
+    vi.mocked(fetch).mockImplementation((url, init) => (String(url).endsWith('/runs') ? pending : fallback(url, init)))
+    await wrapper.get('button[aria-label="刷新连接状态"]').trigger('click')
+    await wrapper.get('#codex-token').setValue('b'.repeat(32))
+    await wrapper.get('.codex-auth').trigger('submit')
+    resolveOld({
+      ok: true,
+      status: 200,
+      json: async () => ({ runs: [researchRun({ request: { requirement: 'Previous identity private result' } })] }),
+    } as Response)
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Previous identity private result')
+    expect(wrapper.text()).toContain('暂无生产任务')
   })
 })

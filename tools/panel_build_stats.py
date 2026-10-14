@@ -63,6 +63,7 @@ class StatsAccumulator:
         *,
         incomplete_ohlcv_policy: str = DEFAULT_INCOMPLETE_OHLCV_POLICY,
         audit_source: str = "tools.build_panel_parquet",
+        track_duplicate_keys: bool = False,
     ) -> None:
         self.rows = 0
         self.stocks: set[str] = set()
@@ -72,6 +73,7 @@ class StatsAccumulator:
         self.columns = list(columns)
         self.symbol_coverage: dict[str, dict[str, object]] = {}
         self.incomplete_ohlcv = IncompleteOhlcvAuditAccumulator(incomplete_ohlcv_policy, audit_source)
+        self._seen_dates: dict[str, pd.DatetimeIndex] | None = {} if track_duplicate_keys else None
 
     def add_incomplete_ohlcv(self, frame: pd.DataFrame) -> None:
         diagnostic = frame.attrs.get(INCOMPLETE_OHLCV_DIAGNOSTIC_ATTR)
@@ -89,14 +91,25 @@ class StatsAccumulator:
         self.min_trade_date = batch_min if self.min_trade_date is None else min(self.min_trade_date, batch_min)
         self.max_trade_date = batch_max if self.max_trade_date is None else max(self.max_trade_date, batch_max)
         self.columns = list(frame.columns)
-        for code, group in frame.assign(trade_date=dates).groupby("stock_code", sort=False):
+        keys = pd.DataFrame({"stock_code": frame["stock_code"], "trade_date": dates})
+        for code, group in keys.groupby("stock_code", sort=False):
             code_text = str(code).strip().upper()
-            if not code_text:
-                continue
             group_dates = pd.to_datetime(group["trade_date"], errors="coerce").dropna()
             if group_dates.empty:
                 continue
             duplicate_count = int(group.duplicated(["stock_code", "trade_date"]).sum())
+            if self._seen_dates is not None:
+                unique_dates = pd.DatetimeIndex(group_dates.unique())
+                prior_dates = self._seen_dates.get(code_text)
+                if prior_dates is not None:
+                    combined_dates = prior_dates.union(unique_dates)
+                    cross_batch_duplicates = len(prior_dates) + len(unique_dates) - len(combined_dates)
+                    self.duplicate_keys += cross_batch_duplicates
+                    duplicate_count += cross_batch_duplicates
+                    unique_dates = combined_dates
+                self._seen_dates[code_text] = unique_dates
+            if not code_text:
+                continue
             rows = int(len(group))
             prior = self.symbol_coverage.get(code_text)
             if prior is None:

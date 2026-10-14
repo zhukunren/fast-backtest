@@ -343,6 +343,12 @@ class RuntimeHost:
         return lease
 
     def _resolve_plan(self, request: RuntimeRequest) -> Any:
+        descriptor_plan = getattr(request.descriptor, "plan", None)
+        shared = getattr(descriptor_plan, "shared_plan", None)
+        if getattr(shared, "transition", {}).get("sandbox_session_bound") is True:
+            # RPC callbacks belong to this live sandbox session. They cannot
+            # survive in a resident cache after its container has closed.
+            return descriptor_plan
         existing = self.plan_cache.get(request.plan_identity)
         if existing is not None:
             return existing

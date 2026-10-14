@@ -19,6 +19,7 @@ from core.panel_identity import (
     source_config_hash,
 )
 from core.research_identity import sha256_file
+from data.local_source import _coerce_trade_date_series
 from tools.panel_build_outputs import normalize_panel_frame as _normalize_panel_frame
 from tools.panel_build_sources import manifest_path as _manifest_path
 from tools.panel_build_stats import STOCK_BASIC_FILENAME, TRADE_CALENDAR_FILENAME, VerifyStats
@@ -44,16 +45,22 @@ def merge_frames(existing: pd.DataFrame, incoming: pd.DataFrame) -> pd.DataFrame
     columns = list(dict.fromkeys([*existing.columns.tolist(), *incoming.columns.tolist()]))
     frames = []
     for frame in (existing, incoming):
+        if frame.empty:
+            continue
         work = frame.copy()
+        codes = work["stock_code"]
+        if any(not isinstance(code, str) or code != code.strip().upper() for code in pd.unique(codes)):
+            work["stock_code"] = codes.astype(str).str.strip().str.upper()
+        work["trade_date"] = _coerce_trade_date_series(work["trade_date"])
         for column in columns:
             if column not in work.columns:
                 work[column] = pd.NA
-        frames.append(work.loc[:, columns])
-    merged = pd.concat(frames, ignore_index=True)
-    return (
-        merged.drop_duplicates(["stock_code", "trade_date"], keep="last")
-        .sort_values(["stock_code", "trade_date"], kind="mergesort")
-        .reset_index(drop=True)
+        frames.append(work.reindex(columns=columns, copy=False))
+    if not frames:
+        return pd.DataFrame(columns=columns)
+    merged = pd.concat(frames, ignore_index=True) if len(frames) > 1 else frames[0]
+    return merged.drop_duplicates(["stock_code", "trade_date"], keep="last").sort_values(
+        ["stock_code", "trade_date"], kind="mergesort", ignore_index=True
     )
 
 
@@ -113,6 +120,8 @@ def write_manifest(
     start_date: str,
     end_date: str,
 ) -> dict[str, object]:
+    if stats.duplicate_keys:
+        raise DataValidationError(f"不能发布存在重复 stock_code+trade_date 的 Panel manifest: {stats.duplicate_keys}")
     source_table = "daily" if source == "tushare_daily" else "pro_bar"
     source_config = {
         "source": source,

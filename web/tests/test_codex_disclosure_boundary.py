@@ -1,0 +1,200 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+from strategies.authoring.capabilities import capability_payload
+from strategies.authoring.public_contract import public_authoring_contract
+from web.codex_contract import normalize_request
+from web.codex_process_environment import sdk_process_environment
+from web.codex_result_projection import candidate_feedback, public_error, public_run, summary_feedback
+
+
+def _request(**values):
+    return normalize_request(
+        {"requirement": "daily trend", "start_date": "20250102", "end_date": "20250331", "min_return": 0, **values}
+    )
+
+
+@pytest.mark.parametrize("mode", ["panel", "target_weight", "single"])
+def test_public_examples_compile_with_the_real_descriptor(mode):
+    from strategies.descriptor import LoadedStrategyDescriptor
+    from strategies.installation_validation import validate_strategy_source
+
+    request = _request()
+    if mode == "target_weight":
+        request = _request(portfolio_engine="target_weight")
+    elif mode == "single":
+        request = _request(run_mode="single", min_return=None, single_stock_code="300001.SZ")
+    contract = public_authoring_contract(request)
+    source = contract["example"]
+    validate_strategy_source(source)
+    module = ModuleType("reviewed_public_example")
+    exec(compile(source, "public_example.py", "exec"), module.__dict__)
+    descriptor = LoadedStrategyDescriptor.build(
+        module_path="reviewed_public_example", strategy=module.Strategy(), module=module
+    )
+    assert descriptor.plan.execution_mode == ("single" if mode == "single" else "panel")
+    if mode != "single":
+        assert descriptor.plan.feature_plan is not None
+
+
+def test_public_contract_retains_all_capabilities_but_not_implementation_locations():
+    request = _request(portfolio_engine="target_weight")
+    public = public_authoring_contract(request)
+    actual = capability_payload(runtime_id="v1", portfolio_engine="target_weight", run_mode="curve")
+    assert {item["id"] for item in public["capabilities"]} == {item["id"] for item in actual["capabilities"]}
+    assert (
+        next(item for item in public["capabilities"] if item["id"] == "target_weight_decision")["availability"]
+        == "available"
+    )
+    encoded = json.dumps(public)
+    for forbidden in (
+        "framework_surfaces",
+        "required_runtime_overrides",
+        "recipe",
+        "source_path",
+        "strategies/",
+        "backtest.",
+        "core.",
+        "data.",
+    ):
+        assert forbidden not in encoded
+
+
+def test_feedback_omits_private_fields_and_nonfinite_metrics():
+    private_marker = "private_file.py:47 unpublished_internal_detail"
+    summary = {
+        "status": "failed",
+        "reason": "causality failure " + private_marker,
+        "failure_stage": private_marker,
+        "audit": {"status": "fail", "traceback": private_marker},
+        "metrics": {"cum_return": 0.1, "max_drawdown": float("nan"), "secret": private_marker, "trade_count": True},
+        "objective": {"passed": True, "unmet": [private_marker]},
+        "request": {"path": private_marker},
+        "strategy_spec": {"source": private_marker},
+    }
+    result = summary_feedback(summary, _request(min_return=0.2), valid=False, qualified=False)
+    assert private_marker not in json.dumps(result)
+    assert result["metrics"] == {"cum_return": 0.1}
+    assert result["objective"] == {"passed": False, "unmet": ["min_return"]}
+    assert result["failure_stage"] == "causality"
+
+
+def test_old_persisted_runs_do_not_leak_private_nested_data():
+    private = "repository_source_and_runtime_configuration"
+    public = public_run(
+        {
+            "task_id": "codex-" + "a" * 32,
+            "error": private,
+            "thread_id": private,
+            "owner_token": private,
+            "current": private,
+            "status": "failed",
+            "request": {**_request(), "source_path": private, "configuration": private},
+            "results": [{"error": private, "failure_stage": private, "objective": {"unmet": [private]}}],
+        }
+    )
+    assert private not in json.dumps(public)
+    assert "thread_id" not in public and "owner_token" not in public
+
+
+def test_exception_feedback_never_echoes_private_text():
+    private_marker = "/private/project/config.ini private-token"
+    for exception in (
+        ValueError(private_marker),
+        RuntimeError(private_marker),
+        TimeoutError(private_marker),
+        MemoryError(private_marker),
+    ):
+        assert private_marker not in public_error(exception)
+        assert private_marker not in json.dumps(candidate_feedback(exception))
+    try:
+        compile("def broken(:", "strategy.py", "exec")
+    except SyntaxError as exc:
+        assert candidate_feedback(exc)["diagnostic"]["line"] == 1
+
+
+def test_conversation_actions_are_business_flags_without_private_session_identity():
+    task = {
+        "public_contract_version": "web-strategy-authoring-v1",
+        "thread_id": "private-thread",
+        "request": {"portfolio_engine": "slot_broker"},
+        "status": "generating",
+        "running": True,
+    }
+    assert public_run(task)["can_steer"] is True and public_run(task)["can_continue"] is False
+    assert public_run({**task, "running": False})["can_continue"] is True
+    assert "private-thread" not in json.dumps(public_run(task))
+    for ending in (
+        {"tool_qualified": True},
+        {"tool_validated": True},
+        {"cancellation_requested": True},
+        {"status": "backtesting"},
+    ):
+        assert public_run({**task, **ending})["can_steer"] is False
+    fixed = public_run({**task, "request": {"portfolio_engine": "fixed_rebalance"}})
+    assert fixed["can_steer"] is False and fixed["can_continue"] is False
+    assert public_run({**task, "running": False, "thread_id": None})["can_continue"] is False
+
+
+def test_sdk_environment_does_not_inherit_host_secrets_or_plugin_configuration(tmp_path):
+    env = sdk_process_environment(
+        executable=Path("C:/sdk/python.exe"),
+        workspace=tmp_path,
+        environ={
+            "DATABASE_PASSWORD": "secret",
+            "OPENAI_API_KEY": "secret",
+            "WEB_ADMIN_TOKEN": "secret",
+            "PYTHONPATH": "/private/repository",
+            "CODEX_HOME": "/operator/config",
+            "PATH": "/private/tools",
+        },
+    )
+    encoded = json.dumps(env)
+    assert "secret" not in encoded and "/private" not in encoded and "/operator" not in encoded
+    assert "CODEX_HOME" not in env
+    assert env["HOME"] == str(tmp_path)
+
+
+def test_account_home_migrates_only_credentials_and_never_legacy_context(tmp_path, monkeypatch):
+    from web import codex_sdk_process as bridge
+
+    repository = tmp_path / "repository"
+    legacy = repository / ".local_tools" / "codex_home"
+    legacy.mkdir(parents=True)
+    (legacy / "auth.json").write_text('{"fixture":"oauth"}', encoding="utf-8")
+    (legacy / "config.toml").write_text("private_configuration", encoding="utf-8")
+    (legacy / "history.jsonl").write_text("private_conversation", encoding="utf-8")
+    monkeypatch.setattr(bridge, "ROOT", repository)
+    monkeypatch.setattr(bridge, "cache_root", lambda: tmp_path / "cache")
+    monkeypatch.delenv("WEB_CODEX_HOME", raising=False)
+    home = bridge.account_home()
+    assert not home.is_relative_to(repository)
+    assert sorted(path.name for path in home.iterdir()) == ["auth.json"]
+    assert (home / "auth.json").read_bytes() == (legacy / "auth.json").read_bytes()
+    (home / "auth.json").write_text('{"fixture":"existing"}', encoding="utf-8")
+    assert bridge.account_home() == home
+    assert "existing" in (home / "auth.json").read_text(encoding="utf-8")
+    monkeypatch.setenv("WEB_CODEX_HOME", str(repository / "configured_home"))
+    with pytest.raises(RuntimeError):
+        bridge.account_home()
+
+
+def test_new_candidate_and_durable_artifacts_are_outside_repository(tmp_path, monkeypatch):
+    from web import codex_service as service
+
+    repository = tmp_path / "repository"
+    monkeypatch.setattr(service, "ROOT", repository)
+    monkeypatch.setattr(service, "temporary_workspace_dir", lambda *args: tmp_path / "drafts")
+    monkeypatch.setattr(service, "cache_root", lambda: tmp_path / "cache")
+    monkeypatch.setattr(service, "get_run", lambda task: {"artifact_storage_version": 2})
+    monkeypatch.setattr(service, "_state", lambda task: None)
+    source, artifacts = service._paths("codex-" + "a" * 32)
+    assert not source.is_relative_to(repository) and not artifacts.is_relative_to(repository)
+    monkeypatch.setattr(service, "cache_root", lambda: repository / "unsafe_cache")
+    with pytest.raises(service.CodexRequestError):
+        service._paths("codex-" + "a" * 32)

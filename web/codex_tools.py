@@ -1,0 +1,116 @@
+"""Task-bound native strategy tools; long computation is owned by ToolJobs."""
+
+import hashlib
+import json
+import threading
+
+from web.codex_contract import validate_candidate
+from web.codex_result_projection import candidate_feedback
+from web.codex_runtime_port import CodexRequestError
+from web.codex_tool_contract import TOOLS
+from web.codex_tool_jobs import ToolJobs
+
+
+class StrategyTools:
+    def __init__(self, *, task_id, principal, lease, runtime):
+        self.runtime = runtime
+        self.task_id, self.principal, self.lease = task_id, principal, lease
+        self.stopped = threading.Event()
+        self.jobs = ToolJobs(lease, principal, self.checkpoint, runtime)
+
+    def stop(self):
+        self.stopped.set()
+        self.jobs.stop()
+
+    def checkpoint(self):
+        if self.stopped.is_set():
+            raise RuntimeError("research_controller_stopped")
+        self.runtime.checkpoint(self.lease)
+
+    def call(self, name, arguments):
+        if name not in TOOLS or type(arguments) is not dict:
+            raise CodexRequestError("unknown_strategy_tool")
+        task = self.runtime.get_run(self.task_id, principal=self.principal)
+        self.checkpoint()
+        source_path, output = self.runtime.paths(self.task_id)
+        if name == "get_job":
+            if set(arguments) != {"job_id"}:
+                raise CodexRequestError("tool_arguments_invalid")
+            return self.jobs.get(arguments["job_id"])
+        if name == "save_strategy":
+            return self._save_request(arguments, task)
+        if name in {"run_backtest", "run_python_experiment"}:
+            return self.jobs.submit(
+                "backtest" if name == "run_backtest" else "experiment", arguments, source_path, output
+            )
+        if task.get("tool_qualified") or task.get("tool_validated"):
+            return {
+                "qualified": bool(task.get("tool_qualified")),
+                "validated": bool(task.get("tool_validated")),
+                "stop": True,
+            }
+        if name == "patch_candidate":
+            return self._patch(arguments, task, source_path, output)
+        if arguments:
+            raise CodexRequestError("tool_arguments_invalid")
+        return self._read(name, task, source_path)
+
+    @staticmethod
+    def _read(name, task, source_path):
+        if name in {"get_contract", "list_fields"}:
+            from strategies.authoring.public_contract import public_authoring_contract
+
+            contract = public_authoring_contract(task["request"])
+            return (
+                contract
+                if name == "get_contract"
+                else {"fields": contract["fields"], "reserved_fields": contract["reserved_fields"]}
+            )
+        if name == "read_candidate":
+            source = source_path.read_bytes() if source_path.exists() else b""
+            return {"source": source.decode("utf-8"), "revision": hashlib.sha256(source).hexdigest()}
+        from web.codex_result_projection import public_run
+
+        return {"results": public_run(task)["results"]}
+
+    def _patch(self, arguments, task, source_path, output):
+        if set(arguments) != {"source", "description", "expected_revision"}:
+            raise CodexRequestError("tool_arguments_invalid")
+        try:
+            source, description = validate_candidate(
+                {"source": arguments["source"], "description": arguments["description"]}, task["request"]
+            )
+        except (ValueError, TypeError, SyntaxError) as exc:
+            return {"ok": False, **candidate_feedback(exc)}
+
+        def publish(payload):
+            if payload.get("cancellation_requested") or payload.get("owner_id") != self.principal.user_id:
+                raise CodexRequestError("candidate_publication_denied", 409)
+            if payload.get("tool_pending_job") or payload.get("tool_qualified") or payload.get("tool_validated"):
+                raise CodexRequestError("candidate_locked_by_job", 409)
+            if payload.get("steer_messages"):
+                raise CodexRequestError("pending_user_input", 409)
+            old = source_path.read_bytes() if source_path.exists() else b""
+            if hashlib.sha256(old).hexdigest() != arguments["expected_revision"]:
+                raise CodexRequestError("candidate_revision_changed", 409)
+            source_path.parent.mkdir(parents=True, exist_ok=True)
+            output.mkdir(parents=True, exist_ok=True)
+            source_path.write_text(source, encoding="utf-8", newline="\n")
+            (output / "candidate.py").write_text(source, encoding="utf-8", newline="\n")
+            (output / "strategy_description.json").write_text(json.dumps(description), encoding="utf-8")
+            payload["source_hash"] = description["source"]["sha256"]
+
+        self.lease._state._mutate_lease(self.lease, publish)
+        return {"revision": description["source"]["sha256"]}
+
+    def _save_request(self, arguments, task):
+        if arguments:
+            raise CodexRequestError("tool_arguments_invalid")
+        if task["request"]["run_mode"] != "curve":
+            raise CodexRequestError("strategy_not_qualified_for_saving", 409)
+        self.lease.update_metadata(save_requested=True)
+        return {
+            "save_requested": True,
+            "qualification_required": True,
+            "publication": "after_qualification_and_cleanup",
+        }

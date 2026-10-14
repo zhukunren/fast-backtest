@@ -279,6 +279,15 @@ class DecisionProgramExecutor:
         if panel is None:
             raise DataValidationError("decision program execution requires a sealed PricePanel")
 
+        shared = getattr(getattr(self.descriptor, "plan", None), "shared_plan", None)
+        if getattr(shared, "transition", {}).get("sandbox_session_bound"):
+            # The callback belongs to the platform-owned proxy; candidate
+            # Python runs only behind its isolated data port.
+            self.strategy._isolated_validate_panel(
+                panel,
+                lambda checked_panel: self._compute_shared_feature_plan(checked_panel, self._shared_feature_plan()),
+            )
+
         started = time.perf_counter()
         shared_feature_plan = self._shared_feature_plan()
         if shared_feature_plan is not None:

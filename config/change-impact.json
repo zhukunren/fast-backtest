@@ -88,6 +88,7 @@
         "strategies/API.md",
         "strategies/api.py",
         "strategies/authoring/**",
+        "strategies/isolation/**",
         "strategies/templates/**",
         "strategies/*.py",
         "core/factor_authoring.py",

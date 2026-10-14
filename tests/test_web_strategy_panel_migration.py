@@ -104,10 +104,10 @@ def _panel_frame(*, periods: int = 180) -> pd.DataFrame:
 
 
 def test_active_web_strategy_inventory_is_config_owned_and_complete() -> None:
-    assert len(ACTIVE_WEB_PANEL_STRATEGIES) == 27
-    assert len(set(ACTIVE_WEB_PANEL_STRATEGIES)) == 27
+    assert len(ACTIVE_WEB_PANEL_STRATEGIES) == 28
+    assert len(set(ACTIVE_WEB_PANEL_STRATEGIES)) == 28
     assert sum(module.startswith("strategy_library.") for module in ACTIVE_WEB_PANEL_STRATEGIES) == 0
-    assert sum(module.startswith("web.strategy_library.") for module in ACTIVE_WEB_PANEL_STRATEGIES) == 27
+    assert sum(module.startswith("web.strategy_library.") for module in ACTIVE_WEB_PANEL_STRATEGIES) == 28
 
 
 @pytest.mark.parametrize(
@@ -243,6 +243,7 @@ def test_group_c_shared_executor_preserves_owner_outputs(owner: str) -> None:
     "owner",
     (
         "codex_2024_2026_qualified_reclaim_chase",
+        "codex_2024_latest_recovery_6slots",
         "codex_2024_now_ret400_win55_2x2",
         "codex_chase_dd_control_breakout",
         "codex_chase_momentum_breakout",

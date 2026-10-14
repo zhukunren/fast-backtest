@@ -8,7 +8,7 @@ import numpy as np
 
 from core.array_ops import grouped_rows as _date_row_groups
 from core.array_ops import rank_values
-from quant_runtime.cross_section.date_reduction import DateReductionExecutor
+from core.date_reduction import DateReductionExecutor
 
 
 def _repeat_by_date(date_ids: np.ndarray, daily: Mapping[int, float]) -> np.ndarray:

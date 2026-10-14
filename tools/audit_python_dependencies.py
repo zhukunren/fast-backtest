@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -22,6 +23,7 @@ DEFAULT_POLICY = ROOT / "config/python-dependency-audit-policy.json"
 PIP_AUDIT_MAX_ATTEMPTS = 3
 PIP_AUDIT_REQUEST_TIMEOUT_SEC = 60
 OSV_QUERYBATCH_URL = "https://api.osv.dev/v1/querybatch"
+OSV_VULNERABILITY_URL = "https://api.osv.dev/v1/vulns/"
 
 
 class PythonDependencyAuditError(RuntimeError):
@@ -225,6 +227,8 @@ def _parse_osv_querybatch_report(raw_response: object, *, expected_pins: dict[st
     for (name, version), raw_result in zip(ordered_pins, results, strict=True):
         if not isinstance(raw_result, dict):
             raise PythonDependencyAuditError("OSV querybatch result must be an object")
+        if raw_result.get("next_page_token"):
+            raise PythonDependencyAuditError("OSV querybatch report is incomplete: additional pages required")
         raw_vulnerabilities = raw_result.get("vulns", [])
         if not isinstance(raw_vulnerabilities, list):
             raise PythonDependencyAuditError("OSV querybatch vulnerabilities must be a list")
@@ -235,6 +239,38 @@ def _parse_osv_querybatch_report(raw_response: object, *, expected_pins: dict[st
         ]
         dependencies.append({"name": name, "version": version, "vulns": vulnerabilities})
     return parse_pip_audit_report({"dependencies": dependencies, "fixes": []}, expected_pins=expected_pins)
+
+
+def _resolve_osv_vulnerability_details(raw_response: object) -> object:
+    """querybatch returns only IDs; retrieve complete records before auditing."""
+    if not isinstance(raw_response, dict) or not isinstance(raw_response.get("results"), list):
+        raise PythonDependencyAuditError("OSV querybatch response must contain results")
+    details: dict[str, dict[str, Any]] = {}
+    for result in raw_response["results"]:
+        if not isinstance(result, dict) or not isinstance(result.get("vulns", []), list):
+            raise PythonDependencyAuditError("OSV querybatch result is invalid")
+        resolved = []
+        for entry in result.get("vulns", []):
+            if not isinstance(entry, dict):
+                raise PythonDependencyAuditError("OSV vulnerability entry must be an object")
+            identity = entry.get("id")
+            if not isinstance(identity, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,255}", identity):
+                raise PythonDependencyAuditError("OSV vulnerability id is invalid")
+            if "affected" in entry:
+                resolved.append(entry)
+                continue
+            if identity not in details:
+                request = urllib_request.Request(
+                    OSV_VULNERABILITY_URL + identity, headers={"Accept": "application/json"}
+                )
+                with urllib_request.urlopen(request, timeout=PIP_AUDIT_REQUEST_TIMEOUT_SEC) as response:
+                    record = json.loads(response.read())
+                if not isinstance(record, dict) or record.get("id") != identity:
+                    raise PythonDependencyAuditError("OSV vulnerability detail identity does not match")
+                details[identity] = record
+            resolved.append(details[identity])
+        result["vulns"] = resolved
+    return raw_response
 
 
 def _run_osv_querybatch_fallback(expected_pins: dict[str, str]) -> dict[str, Any]:
@@ -254,6 +290,7 @@ def _run_osv_querybatch_fallback(expected_pins: dict[str, str]) -> dict[str, Any
         try:
             with urllib_request.urlopen(request, timeout=PIP_AUDIT_REQUEST_TIMEOUT_SEC) as response:
                 raw_response = json.loads(response.read())
+            raw_response = _resolve_osv_vulnerability_details(raw_response)
         except (OSError, TimeoutError, UnicodeError, json.JSONDecodeError) as exc:
             last_error = exc
             continue

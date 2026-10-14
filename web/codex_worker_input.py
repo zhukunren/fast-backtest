@@ -25,7 +25,14 @@ def _exit_tree() -> None:
     os._exit(1)
 
 
-def read_commands(commands) -> None:
+def read_commands(commands, *, before_exit=None, on_message=None) -> None:
+    def parent_lost() -> None:
+        try:
+            if before_exit is not None:
+                before_exit()
+        finally:
+            _exit_tree()
+
     descriptor = sys.stdin.fileno()
     pending = b""
     if os.name == "nt":
@@ -48,7 +55,7 @@ def read_commands(commands) -> None:
         if os.name == "nt":
             available = wintypes.DWORD()
             if not peek(handle, None, 0, None, ctypes.byref(available), None):
-                _exit_tree()
+                parent_lost()
             if not available.value:
                 time.sleep(0.05)
                 continue
@@ -59,16 +66,18 @@ def read_commands(commands) -> None:
             length = 4096
         chunk = os.read(descriptor, length)
         if not chunk:
-            _exit_tree()
+            parent_lost()
         pending += chunk
         if len(pending) > 8 * 1024**2:
-            _exit_tree()
+            parent_lost()
         while b"\n" in pending:
             line, pending = pending.split(b"\n", 1)
             try:
                 message = json.loads(line)
                 if not isinstance(message, dict):
-                    _exit_tree()
+                    parent_lost()
+                if on_message is not None and on_message(message) is False:
+                    continue
                 commands.put(message)
             except ValueError:
-                _exit_tree()
+                parent_lost()

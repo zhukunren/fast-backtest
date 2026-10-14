@@ -250,3 +250,60 @@ def test_checked_in_policy_is_machine_readable_zero_budget() -> None:
     policy_path = Path(__file__).resolve().parents[1] / "config/python-dependency-audit-policy.json"
 
     assert load_zero_vulnerability_policy(policy_path) == {"schema_version": 1, "maximum_vulnerabilities": 0}
+
+
+@pytest.mark.parametrize("malformed", [None, "identity", "affected", "pagination", "network"])
+def test_osv_batch_ids_require_full_details_and_never_become_a_clean_report(tmp_path, monkeypatch, malformed):
+    constraints, policy = _write_inputs(tmp_path)
+    calls = []
+
+    def unavailable(command, **kwargs):
+        return subprocess.CompletedProcess(command, 2, stdout="", stderr="unavailable")
+
+    class Response:
+        def __init__(self, value):
+            self.value = value
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def read(self):
+            return json.dumps(self.value).encode()
+
+    def open_request(request, **kwargs):
+        calls.append(request.full_url)
+        if request.full_url == audit_module.OSV_QUERYBATCH_URL:
+            result = {"vulns": [{"id": "GHSA-fixture", "modified": "2026-10-12T00:00:00Z"}]}
+            if malformed == "pagination":
+                result["next_page_token"] = "next"
+            return Response({"results": [result]})
+        if malformed == "network":
+            raise OSError("detail unavailable")
+        record = {
+            "id": "wrong" if malformed == "identity" else "GHSA-fixture",
+            "aliases": ["CVE-fixture"],
+            "affected": [
+                {
+                    "package": {"name": "demo-package", "ecosystem": "PyPI"},
+                    "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "2.0"}]}],
+                }
+            ],
+        }
+        if malformed == "affected":
+            record.pop("affected")
+        return Response(record)
+
+    monkeypatch.setattr(audit_module.subprocess, "run", unavailable)
+    monkeypatch.setattr(audit_module.urllib_request, "urlopen", open_request)
+    if malformed:
+        with pytest.raises(PythonDependencyAuditError):
+            audit_python_dependencies(constraints, policy)
+    else:
+        report = audit_python_dependencies(constraints, policy)
+        assert report["ok"] is False
+        assert report["report"]["vulnerability_count"] == 1
+        assert report["report"]["dependencies"][0]["vulnerabilities"][0]["fix_versions"] == ["2.0"]
+        assert audit_module.OSV_VULNERABILITY_URL + "GHSA-fixture" in calls

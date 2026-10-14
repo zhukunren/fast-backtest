@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import weakref
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pandas as pd
@@ -9,6 +11,7 @@ import pytest
 import tushare
 
 import tools.update_panel_online as online
+from core.exceptions import DataValidationError
 
 pytestmark = pytest.mark.unit
 
@@ -42,7 +45,9 @@ def _args(output, *, mode="auto"):
     )
 
 
-def test_online_update_uses_daily_after_existing_manifest(monkeypatch, tmp_path) -> None:
+@pytest.mark.parametrize("verify", [False, True])
+@pytest.mark.parametrize("new_rows", [True, False])
+def test_online_update_uses_daily_after_existing_manifest(monkeypatch, tmp_path, verify, new_rows) -> None:
     output = tmp_path / "stock_daily.parquet"
     existing = pd.DataFrame(
         {
@@ -72,6 +77,9 @@ def test_online_update_uses_daily_after_existing_manifest(monkeypatch, tmp_path)
         start_date="20240101",
         end_date="20240102",
     )
+    if not new_rows:
+        # Legacy panels can contain duplicate keys even when no new daily data arrives.
+        pd.concat([existing, existing], ignore_index=True).to_parquet(output, index=False)
 
     monkeypatch.setattr(online, "get_config", lambda reload=True: _cfg(tmp_path))
     monkeypatch.setattr(online, "resolve_required_tushare_token", lambda cfg=None: "token")
@@ -86,6 +94,8 @@ def test_online_update_uses_daily_after_existing_manifest(monkeypatch, tmp_path)
     def _daily(*args, trade_date, columns, token):
         del args, columns, token
         dates.append(trade_date)
+        if not new_rows:
+            return pd.DataFrame()
         return pd.DataFrame(
             {
                 "trade_date": [trade_date],
@@ -101,15 +111,41 @@ def test_online_update_uses_daily_after_existing_manifest(monkeypatch, tmp_path)
 
     monkeypatch.setattr(online, "_daily", _daily)
 
-    result = online.update_panel(_args(output))
+    frame_refs = []
+    for name in ("_load_existing", "_merge", "_normalize_panel_frame"):
+        original = getattr(online, name)
+
+        def track_frame(*args, _original=original, **kwargs):
+            result = _original(*args, **kwargs)
+            frame_refs.append(weakref.ref(result[0] if isinstance(result, tuple) else result))
+            return result
+
+        monkeypatch.setattr(online, name, track_frame)
+    original_verify = online.verify_panel_parquet
+
+    def verify_after_release(*args, **kwargs):
+        assert len(frame_refs) == 3
+        assert all(reference() is None for reference in frame_refs)
+        return original_verify(*args, **kwargs)
+
+    monkeypatch.setattr(online, "verify_panel_parquet", verify_after_release)
+    args = _args(output)
+    args.verify = verify
+    result = online.update_panel(args)
 
     stored = pd.read_parquet(output)
     manifest = json.loads(output.with_suffix(".manifest.json").read_text(encoding="utf-8"))
     assert dates == ["20240103"]
     assert result["mode"] == "incremental"
-    assert stored["trade_date"].dt.strftime("%Y%m%d").tolist() == ["20240102", "20240103"]
+    expected_dates = ["20240102", "20240103"] if new_rows else ["20240102"]
+    assert stored["trade_date"].dt.strftime("%Y%m%d").tolist() == expected_dates
+    assert result["duplicate_keys"] == manifest["duplicate_keys"] == 0
     assert manifest["source"] == "tushare_daily"
     assert manifest["mode"] == "incremental"
+    if verify:
+        assert result["verify"]["rows"] == len(expected_dates)
+    else:
+        assert result["verify"] is None
 
 
 def test_online_retry_retries_transient_tushare_failure(monkeypatch) -> None:
@@ -173,3 +209,60 @@ def test_online_full_fetch_uses_pro_bar(monkeypatch) -> None:
         }
     ]
     assert frame["volume"].tolist() == [100.0]
+
+
+@pytest.mark.parametrize("incoming_date", ["20240102", "2024-01-02", pd.Timestamp("2024-01-02")])
+def test_online_merge_deduplicates_canonical_keys_and_keeps_incoming_values(incoming_date) -> None:
+    existing = pd.DataFrame(
+        {"stock_code": ["000001.SZ", "600000.SH"], "trade_date": pd.to_datetime(["20240102"] * 2), "close": [10.0, 8.0]}
+    )
+    incoming = pd.DataFrame({"stock_code": [" 000001.sz "], "trade_date": [incoming_date], "close": [10.5]})
+    before = existing.copy()
+    merged = online._merge(existing, incoming)
+
+    assert len(merged) == 2
+    assert merged["stock_code"].tolist() == ["000001.SZ", "600000.SH"]
+    assert merged["trade_date"].dt.strftime("%Y%m%d").tolist() == ["20240102", "20240102"]
+    assert merged["close"].tolist() == [10.5, 8.0]
+    pd.testing.assert_frame_equal(existing, before)
+    assert incoming["stock_code"].tolist() == [" 000001.sz "]
+
+
+def test_online_manifest_rejects_duplicates_before_replacing_existing_manifest(tmp_path) -> None:
+    output = tmp_path / "stock_daily.parquet"
+    manifest_path = output.with_suffix(".manifest.json")
+    manifest_path.write_text("original", encoding="utf-8")
+    stats = replace(online._stats(pd.DataFrame(columns=online.DEFAULT_COLUMNS)), duplicate_keys=1)
+
+    with pytest.raises(DataValidationError, match="重复"):
+        online._write_manifest(
+            output=output,
+            stats=stats,
+            sidecars={},
+            source="tushare_daily",
+            mode="incremental",
+            start_date="20240101",
+            end_date="20240102",
+        )
+    assert manifest_path.read_text(encoding="utf-8") == "original"
+
+
+def test_online_full_build_rejects_duplicate_keys_before_replacing_panel(monkeypatch, tmp_path) -> None:
+    output = tmp_path / "stock_daily.parquet"
+    output.write_bytes(b"original")
+    frame = pd.DataFrame({"stock_code": ["000001.SZ"] * 2, "trade_date": ["20240102"] * 2, "close": [10.0] * 2})
+    monkeypatch.setattr(online, "_pro_bar_range", lambda *args, **kwargs: frame)
+
+    with pytest.raises(DataValidationError, match="重复"):
+        online._full_build(
+            args=_args(output),
+            cfg=_cfg(tmp_path),
+            pro=object(),
+            token="token",
+            stock_rows=[{"ts_code": "000001.SZ"}],
+            columns=list(frame.columns),
+            output=output,
+            start_date="20240101",
+            end_date="20240102",
+        )
+    assert output.read_bytes() == b"original"

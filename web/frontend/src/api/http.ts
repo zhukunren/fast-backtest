@@ -1,4 +1,5 @@
 import { withAdminToken } from './admin-auth'
+import { withCodexToken } from './codex-auth'
 
 const NETWORK_ERROR_MESSAGE = '无法连接 Web 服务，请确认服务正在运行后刷新页面重试。'
 
@@ -49,10 +50,10 @@ async function fetchResponse(...args: Parameters<typeof fetch>): Promise<Respons
   }
 }
 
-export async function getJson<T>(url: string, signal?: AbortSignal, adminAuth = false): Promise<T> {
+export async function getJson<T>(url: string, signal?: AbortSignal, adminAuth: boolean | 'codex' = false): Promise<T> {
   const headers = { Accept: 'application/json' }
   const response = await fetchResponse(url, {
-    headers: adminAuth ? withAdminToken(headers) : headers,
+    headers: adminAuth === 'codex' ? withCodexToken(headers) : adminAuth ? withAdminToken(headers) : headers,
     signal,
     cache: url.startsWith('/api/') ? 'no-store' : undefined,
   })
@@ -71,14 +72,18 @@ export interface JsonResult<T> {
   data: T | null
 }
 
-export async function postJson<T>(url: string, payload: unknown, adminAuth = false): Promise<JsonResult<T>> {
+export async function postJson<T>(
+  url: string,
+  payload: unknown,
+  adminAuth: boolean | 'codex' = false,
+): Promise<JsonResult<T>> {
   const headers = {
     'Content-Type': 'application/json',
     Accept: 'application/json',
   }
   const response = await fetchResponse(url, {
     method: 'POST',
-    headers: adminAuth ? withAdminToken(headers) : headers,
+    headers: adminAuth === 'codex' ? withCodexToken(headers) : adminAuth ? withAdminToken(headers) : headers,
     body: JSON.stringify(payload ?? {}),
   })
 

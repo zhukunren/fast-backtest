@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -187,6 +188,44 @@ def test_entry_executor_enforces_position_budget_after_costs_and_slippage() -> N
     assert 0 < fill.qty < 5_000
     assert float(state.broker.cash) >= 50_000.0
     assert 100_000.0 - float(state.broker.cash) <= 50_000.0
+
+
+@pytest.mark.parametrize(
+    ("cash_buffer", "gross_limit", "single_limit", "quantities", "cash"),
+    [
+        (0.0, 1.0, 1.0, [50, 49], 0.1),
+        (0.2, 1.0, 1.0, [40, 39], 202.1),
+        (0.0, 0.5, 1.0, [25, 24], 505.1),
+        (0.0, 1.0, 0.25, [24, 24], 515.2),
+    ],
+)
+def test_ranked_entries_pay_fees_from_shared_cash_with_hard_limits(
+    cash_buffer, gross_limit, single_limit, quantities, cash
+) -> None:
+    dates = pd.DatetimeIndex([pd.Timestamp("2024-01-02")])
+    state = _state(dates, cost_cfg=_cost_config(enabled=True, commission_rate=0.01))
+    state.max_positions = 2
+    state.max_gross_exposure = gross_limit
+    state.max_single_position_pct = single_limit
+    state.cfg.portfolio.cash_buffer_pct = cash_buffer
+    state.price_meta["BBB.SZ"] = _price_meta(dates, prices=[10.0])
+    first = _plan(dates[0])
+    second = replace(first, stock_code="BBB.SZ", signal_row=4, priority=1)
+
+    BrokerEntryExecutor(state).process_entries(
+        [first, second],
+        date=dates[0],
+        date_np=np.datetime64(dates[0], "ns"),
+        equity_for_budget=1000.0,
+        invested_value=0.0,
+        price_map_for_budget={},
+    )
+
+    assert [fill.stock_code for fill in state.broker.fills] == ["AAA.SZ", "BBB.SZ"]
+    assert [fill.qty for fill in state.broker.fills] == quantities
+    assert state.broker.cash == pytest.approx(cash)
+    assert state.broker.cash >= 1000.0 * max(cash_buffer, 1 - gross_limit)
+    assert all(fill.qty * fill.price + fill.commission <= 1000.0 * single_limit for fill in state.broker.fills)
 
 
 def test_entry_executor_records_market_risk_rejection_without_fill() -> None:

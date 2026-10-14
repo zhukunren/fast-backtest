@@ -17,8 +17,8 @@ DEFAULT_LARGE_FILE_THRESHOLD = 500
 # Exact baseline after the Ruff style migration (2026-10-03). The scope
 # is fixed by ``maintainability_scope``; subsequent runs may only reduce these
 # values. Codex strategy production paths remain outside this ratchet.
-LARGE_FILE_COUNT_BUDGET = 21
-LARGE_FILE_LINES_BUDGET = 13_455
+LARGE_FILE_COUNT_BUDGET = 20
+LARGE_FILE_LINES_BUDGET = 13_170
 ACTIVE_SOURCE_ROOTS = {
     "app",
     "backtest",

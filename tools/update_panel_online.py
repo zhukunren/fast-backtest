@@ -234,7 +234,7 @@ def _pro_bar_range(
     end = pd.Timestamp(end_date)
     middle = start + (end - start) // 2
     left_end = middle.strftime("%Y%m%d")
-    right_start = (middle + pd.Timedelta(days=1)).strftime("%Y%m%d")
+    right_start = (middle + pd.Timedelta(1, unit="D")).strftime("%Y%m%d")
     combined = pd.concat(
         [
             _pro_bar_range(
@@ -315,6 +315,8 @@ def _full_build(*, args, cfg, pro, token, stock_rows, columns, output, start_dat
         snapshot = stats.snapshot()
         if snapshot.rows <= 0:
             raise DataSourceError("TuShare pro_bar 未读取到任何行情")
+        if snapshot.duplicate_keys:
+            raise DataValidationError(f"TuShare pro_bar 存在重复 stock_code+trade_date: {snapshot.duplicate_keys}")
         sink.close()
         if not args.dry_run:
             if not sink.written:
@@ -353,7 +355,7 @@ def update_panel(args: argparse.Namespace):
     )
     if mode == "incremental":
         max_date = _normalize_date(manifest.get("max_trade_date"), field="manifest.max_trade_date")
-        default_start = (pd.Timestamp(max_date) + pd.Timedelta(days=1)).strftime("%Y%m%d")
+        default_start = (pd.Timestamp(max_date) + pd.Timedelta(1, unit="D")).strftime("%Y%m%d")
         default_end = datetime.now().strftime("%Y%m%d")
     else:
         default_start = calendar_start
@@ -398,10 +400,15 @@ def update_panel(args: argparse.Namespace):
             if any(not frame.empty for frame in incoming_frames)
             else pd.DataFrame(columns=columns)
         )
-        merged = _merge(existing, incoming) if not incoming.empty else existing
+        merged = _merge(existing, incoming)
+        del existing, incoming, incoming_frames
         normalized = _normalize_panel_frame(merged, incomplete_ohlcv_policy=policy)
-        _atomic_write_frame(normalized, output, dry_run=args.dry_run)
+        del merged
         stats = _stats(normalized, incomplete_ohlcv_policy=policy)
+        if stats.duplicate_keys:
+            raise DataValidationError(f"合并后的 Panel 存在重复 stock_code+trade_date: {stats.duplicate_keys}")
+        _atomic_write_frame(normalized, output, dry_run=args.dry_run)
+        del normalized
         source = "tushare_daily"
     else:
         columns = requested_columns

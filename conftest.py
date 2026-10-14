@@ -16,6 +16,27 @@ _MANAGED_RUN_ATTRIBUTE = "_repository_managed_pytest_run"
 _ENV_ISOLATION_ATTRIBUTE = "_repository_product_environment_isolation"
 
 
+def pytest_addoption(parser) -> None:
+    parser.addoption(
+        "--codex-native-sdk",
+        action="store_true",
+        default=False,
+        help="Opt in to real authenticated Python SDK native-tool research evidence.",
+    )
+    parser.addoption(
+        "--strategy-sandbox-image",
+        action="store",
+        default=None,
+        help="Immutable Docker image ID for explicit strategy-isolation deployment evidence.",
+    )
+    parser.addoption(
+        "--strategy-isolation-evidence-dir",
+        action="store",
+        default=None,
+        help="Persist explicit isolation financial/resource evidence outside temporary pytest data.",
+    )
+
+
 def _managed_run(config) -> ManagedPytestRun | None:
     return getattr(config, _MANAGED_RUN_ATTRIBUTE, None)
 

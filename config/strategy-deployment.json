@@ -1,0 +1,125 @@
+{
+  "trusted_sources": [
+    {
+      "path": "web/strategy_library/bulk_0215_rsi_reclaim/strategy.py",
+      "sha256": "ea5fc85a8980313e3bdaf7576b0dd2acb66421e5c67a9c020b5f815c179c86cf"
+    },
+    {
+      "path": "web/strategy_library/bulk_0312_rsi_reclaim/strategy.py",
+      "sha256": "93ca743a006a892806570313dd228f04f77a09fc45f9fbe788be5442ea79dba9"
+    },
+    {
+      "path": "web/strategy_library/bulk_0315_rsi_reclaim/strategy.py",
+      "sha256": "63dc7c1350830a3e63e1ce89038ac3c2dc379bdcaf6d35eb6bfdbdea4b1d202e"
+    },
+    {
+      "path": "web/strategy_library/bulk_0316_rsi_reclaim/strategy.py",
+      "sha256": "d6cce7d472cb01cd64be4538e80818eed58eac5f995665d99fdb06a38270ae41"
+    },
+    {
+      "path": "web/strategy_library/codex_2021_now_breadth_rotation_leaders_3x2/strategy.py",
+      "sha256": "58636d8fa717ed60d2f33b8db044a6d17ffb4590ddbefaadc3b8b00a950b0093"
+    },
+    {
+      "path": "web/strategy_library/codex_2021_now_breadth_thrust_leaders_3x2/strategy.py",
+      "sha256": "c7b092f852f93803e3f34384336c11c19541a1584825ce6e174ecfdf61038f6d"
+    },
+    {
+      "path": "web/strategy_library/codex_2021_now_deep_gap_reversal_3x2/strategy.py",
+      "sha256": "147c1dfbd4629c5d7be413183c6b0128a13f67670ea32867ea52486c493d4ed3"
+    },
+    {
+      "path": "web/strategy_library/codex_2021_now_dormant_range_breakout_3x2/strategy.py",
+      "sha256": "92b80c890fe7c97bb90e6363d9eddae3dfe26eceb4e50cde849ff9d9e09ba164"
+    },
+    {
+      "path": "web/strategy_library/codex_2021_now_dual_horizon_restart_3x2/strategy.py",
+      "sha256": "7cfb6676f30548886ca0e604735625e04df4e0bd0588fdd0388f6222273bb62b"
+    },
+    {
+      "path": "web/strategy_library/codex_2021_now_failed_floor_reclaim_3x2/strategy.py",
+      "sha256": "4e7ca2c3a942dd1cb74316074a4580587d89f37a7d1e640d38c730aa73c50f6c"
+    },
+    {
+      "path": "web/strategy_library/codex_2021_now_gap_repair_impulse_3x2/strategy.py",
+      "sha256": "6f958b6a817ce10d5e03415689ec3851cc5e27ea1401fbfabdf8bd96deab3170"
+    },
+    {
+      "path": "web/strategy_library/codex_2021_now_growth_acceptance_3x2/strategy.py",
+      "sha256": "3fe8ed204f8eda30d5decda4b5857dcedf3f88d8f8740322c2daf8107bc76b19"
+    },
+    {
+      "path": "web/strategy_library/codex_2021_now_growth_pullback_rebound_3x2/strategy.py",
+      "sha256": "fa55c50a4ece58f81517f7dfb7536de90999a24e588ca99b59a13ed7f8e22861"
+    },
+    {
+      "path": "web/strategy_library/codex_2021_now_index_confirmed_acceleration_3x2/strategy.py",
+      "sha256": "278a498d8f959c055b28e2cde12092c8de14522f2eb7fc956f2ebe04bfff7096"
+    },
+    {
+      "path": "web/strategy_library/codex_2021_now_intraday_repair_reclaim_3x2/strategy.py",
+      "sha256": "83c9f3be0cceb23bf07a104c27f61d1d9367c0e5670a105c540878a1db574dc1"
+    },
+    {
+      "path": "web/strategy_library/codex_2021_now_opening_gap_rejection_3x2/strategy.py",
+      "sha256": "2fc03618e65470560e9647eeca9ef4453fda94c205d0955c410f5316b482debb"
+    },
+    {
+      "path": "web/strategy_library/codex_2021_now_post_burst_flag_reclaim_3x2/strategy.py",
+      "sha256": "2cbe3cc43fcca7eb883810e2564f7712f8d9b6cbad43e3bc0b9bcf381fd46511"
+    },
+    {
+      "path": "web/strategy_library/codex_2021_now_star_chinext_3x2/strategy.py",
+      "sha256": "c00d8fae52c26f6f90e254d76922fcf503e0701a446b4704d0fcc544bf89c1a4"
+    },
+    {
+      "path": "web/strategy_library/codex_2021_now_trend_pullback_reentry_3x2/strategy.py",
+      "sha256": "419f5142ebba087f95a9fdeb10d6706a11acb7b3744e41283d013095fe8c6341"
+    },
+    {
+      "path": "web/strategy_library/codex_2024_2025_shock_reclaim_confirm/strategy.py",
+      "sha256": "77ddb3d1ebdc39432c9f84609753567de986f9f46ff3cff4501393bf84deec6f"
+    },
+    {
+      "path": "web/strategy_library/codex_2024_2026_qualified_reclaim_chase/strategy.py",
+      "sha256": "42dcf32f8848c2ccedf8a4cd7a126f79f0f0c5a1088b89be40382d683288f0d9"
+    },
+    {
+      "path": "web/strategy_library/codex_2024_latest_recovery_6slots/strategy.py",
+      "sha256": "e4495e43923dc7767a25533209b0ef3ed7f04e3857b2c09251fb4c67c5fcfb4d"
+    },
+    {
+      "path": "web/strategy_library/codex_2024_now_ret400_win55_2x2/strategy.py",
+      "sha256": "c5d7747700ef8daf794adf89853ee95149cf9b6de398f3afe9306c4f24343906"
+    },
+    {
+      "path": "web/strategy_library/codex_chase_dd_control_breakout/strategy.py",
+      "sha256": "a71695232f737e5f11211ee6a6e1d6477a288ce598245c2993429d7b53801be8"
+    },
+    {
+      "path": "web/strategy_library/codex_chase_momentum_breakout/strategy.py",
+      "sha256": "92bd2b9ff1a935cb5731f0bd09a81225f392f1b696806398dcf504c0e6a4fcec"
+    },
+    {
+      "path": "web/strategy_library/codex_focus_medium_frontier_ge2/strategy.py",
+      "sha256": "1c8f3cbddd650506556a96a2aa61deb63c5425b415e7b74cce7dfa6a069f8a21"
+    },
+    {
+      "path": "web/strategy_library/codex_fresh_accel_chase_breakout/strategy.py",
+      "sha256": "560ce68a8d9e017b673129d9daeae7066cd3080389b2354224d1266f6aef4266"
+    },
+    {
+      "path": "web/strategy_library/codex_post_burst_quiet_reclaim/strategy.py",
+      "sha256": "038be6e7d277a39300fd1b167af55639c3bcc30372fbb6aa7996960793385620"
+    },
+    {
+      "path": "web/strategy_library/target_weight_reference/strategy.py",
+      "sha256": "89be84ab65f9d15a31ad2886a1a7b0c725a5d3b2c42af52c4b6a93db1913222d"
+    },
+    {
+      "path": "strategy_library/builtin/offline_smoke.py",
+      "sha256": "f54643970a5c75ec004ffc55edb37c328bb2408ffbfa3d8f58d755a9219c7147"
+    }
+  ],
+  "version": 1
+}

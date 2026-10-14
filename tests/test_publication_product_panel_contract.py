@@ -39,7 +39,7 @@ def _canonical_cases() -> tuple[tuple[str, str], ...]:
         module_name = parser.get("strategy", "module", fallback="").strip()
         if module_name == "strategy.py" and (directory / module_name).is_file():
             cases.append((directory.name, str((directory / module_name).resolve())))
-    assert len(cases) == 27
+    assert len(cases) == 28
     return tuple(cases)
 
 

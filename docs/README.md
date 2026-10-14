@@ -1,7 +1,7 @@
 # Docs Index
 
 Status: active
-Last verified: 2026-10-04
+Last verified: 2026-10-13
 
 本页是主项目文档的唯一总入口。子系统细节由各自索引维护；已完成计划、旧审计和评分
 快照不留在活动文档树中，需要时从 Git 历史取回。
@@ -42,6 +42,7 @@ Last verified: 2026-10-04
   请求/参数隔离和完整输出链计时的验证口径见 `docs/validation/pydantic.md`。策略公式保持各自所有权。
 - 通用 JSON 整块投影的 dtype/行行为兼容、generation 校验对象生命周期及股票/指数共同冻结的配对
   验证边界见 `docs/validation/pydantic.md`；阶段回放不能替代全回测性能验收。
+- Codex 隔离改造第七轮本地 full/all **33 步骤通过**（3981 个 Python 测试、281 个前端测试、全部 coverage/type/默认性能基线）；资源与平台 skip、当前源码模型及正式上线专项仍待验。页面闭环、依赖修复、同策略版本与真实 Docker 证据见执行计划第 15 节及 `docs/validation/pydantic.md`。
 - 进程 version 1 类型合同、公共租约 binding 和配对阶段性能的 BLOCK/DEFER/ACCEPT 决策规则见
   `docs/architecture/CURRENT_ARCHITECTURE.md`；协议与证据验证入口见 `docs/validation/pydantic.md`。
 - 节点缓存的 128-entry / 64 MiB 双重边界、缓存数组所有权复用和输出边界下的保守融合见
@@ -63,8 +64,9 @@ Web 阅读体验与故障提示分层见 `web/README.md`：固定页签、手机
 - **`docs/configuration/README.md`** - 配置参考：环境变量、INI 部分、优先级
 
 ### 架构与验证
+- [Codex Web 策略生产隔离与源码保密执行计划](architecture/CODEX_WEB_STRATEGY_ISOLATION_EXECUTION_PLAN_2026-10-12.md) - `IMPLEMENTING / M1_BASIC_CLOSED_LOOP_PASS`：保留 Python SDK，含 40 个任务、依赖、26 条验收及文件落点。P6 五项真实统一复验已同源码通过；第 14 节保留历史失败和剩余验收。P7 的团队内部本机部署与个人 Plus/Pro 认证边界、金融 golden 修复、对抗提示资源待验、完整门禁发现的依赖环及修复见第 15 节；未开放普通用户。
 - `docs/agent/CODEX_ONLY_WORKFLOW.md` - Codex 单策略生产、参数圆整、promotion、campaign 和 sealed holdout 的当前工作流。
-- `web/README.md#codex-策略生产面板` - 官方 Codex SDK 的本机账号登录、六种组合与三种运行模式选择、固定条件回测、摘要证据校验及源码/配置下载和达标安装；验证边界见 `docs/validation/pydantic.md`。
+- `web/README.md#codex-策略生产面板` - Python SDK 本机登录、六种组合动画（含 TopN 入槽、买卖日期与槽位资产面积）与三种模式、固定条件回测、个人策略保存/重跑、补充要求与继续研究；普通用户发布和认证限制见执行计划，验证边界见 `docs/validation/pydantic.md`。
 - `docs/CHANGE_RECIPES.md` - 按变更面选择本地最小验证和 CI/full gate 的路由表；机器规则见 `config/change-impact.json`。
 - **`docs/architecture/MODULE_OWNERSHIP.md`** - 主体与日线/Web/因子的实际入口、公共合同、因子作者服务注入、六种引擎差异和导入边界
 - `config/module_inventory.json` - 机器可读的模块状态、owner、消费者、测试、策略/工具/测试数量和质量来源清单。

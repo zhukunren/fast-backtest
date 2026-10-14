@@ -35,19 +35,27 @@ def _default_runtime_host():
     return getattr(import_module("app.runtime_service"), "get_runtime_host")()
 
 
+def _execution_port(base_cfg, overrides):
+    from web.strategy_execution_trust import strategy_execution_port
+
+    return strategy_execution_port(base_cfg, overrides)
+
+
 def execute_web_backtest(
     *, base_cfg, overrides: Mapping[str, Any], stock_code_list: tuple[str, ...] | None = None, runtime_host=None
 ) -> WebExecutionResult:
     try:
         install_shared_jit_dispatchers()
-        outcome = run_backtest_session_with_overrides(
-            base_cfg,
-            overrides,
-            raw_print=lambda *args, **kwargs: None,
-            print_summary=False,
-            stock_code_list=stock_code_list,
-            runtime_host=runtime_host or _default_runtime_host(),
-        )
+        with _execution_port(base_cfg, overrides) as strategy_args:
+            outcome = run_backtest_session_with_overrides(
+                base_cfg,
+                overrides,
+                raw_print=lambda *args, **kwargs: None,
+                print_summary=False,
+                stock_code_list=stock_code_list,
+                runtime_host=runtime_host or _default_runtime_host(),
+                **strategy_args,
+            )
         run_result = outcome.result
         meta = dict(outcome.ctx.meta or {})
         meta_status = read_session_meta_status(meta).strip().lower()

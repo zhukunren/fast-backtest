@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 import threading
@@ -25,6 +26,14 @@ from web.task_lease import task_lease_scope
 pytestmark = pytest.mark.integration
 
 
+def _register_fixture_deployment(root):
+    entries = [
+        {"path": str(path.resolve()), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+        for path in sorted(root.glob("*/strategy.py"), key=lambda path: str(path).casefold())
+    ]
+    (root / "deployment.json").write_text(json.dumps({"version": 1, "trusted_sources": entries}), encoding="utf-8")
+
+
 def _offline_library(tmp_path, monkeypatch, names=("alpha", "beta")):
     sample = tmp_path / "data"
     materialize_offline_smoke_data(sample)
@@ -46,6 +55,8 @@ def _offline_library(tmp_path, monkeypatch, names=("alpha", "beta")):
         )
     monkeypatch.setattr(library, "LIBRARY_ROOT", root)
     monkeypatch.setenv("ALLOW_UNSAFE_STRATEGY_PATH", "1")
+    _register_fixture_deployment(root)
+    monkeypatch.setenv("WEB_STRATEGY_DEPLOYMENT_MANIFEST", str(root / "deployment.json"))
     return sample, panel, root
 
 
@@ -155,6 +166,7 @@ def test_real_running_worker_and_descendant_are_reaped(tmp_path, monkeypatch, te
         "time.sleep(120)\n"
     )
     source_path.write_text(source.replace("import numpy as np", blocking + "\nimport numpy as np", 1), encoding="utf-8")
+    _register_fixture_deployment(root)
     owner = WebBacktestQueue(SQLiteTaskStore(tmp_path / "tasks.sqlite3", lease_timeout_sec=60))
     settings = WebWorkerSettings(
         workers=1, memory_bytes=512 * 1024**2, parent_reserve_bytes=512 * 1024**2, timeout_sec=15
@@ -256,6 +268,7 @@ def test_real_requests_run_concurrently_with_isolated_results(tmp_path, monkeypa
             path.read_text(encoding="utf-8").replace("import numpy as np", barrier + "\nimport numpy as np", 1),
             encoding="utf-8",
         )
+    _register_fixture_deployment(root)
     leases = [owner.enqueue([name], settings) for name in ("alpha", "beta")]
     created = []
 

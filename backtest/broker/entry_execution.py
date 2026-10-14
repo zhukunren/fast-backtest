@@ -214,7 +214,9 @@ class BrokerEntryExecutor:
                 stock_code=plan.stock_code,
                 price=preparation.price,
                 qty=quantity.qty,
-                cash_budget=budget,
+                # Allocation sets requested shares; fees use the shared cash
+                # pool, still bounded by exposure and the single-position cap.
+                cash_budget=min(remaining_buy_budget, remaining_allowance),
             )
             if fill is not None:
                 state.filled_entry_cycles.add(cycle_signal_row)

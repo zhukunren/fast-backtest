@@ -31,7 +31,7 @@ def test_all_library_strategies_use_their_declared_engine_and_canonical_config()
         key=lambda path: path.name.casefold(),
     )
 
-    assert len(strategy_dirs) == 28
+    assert len(strategy_dirs) == 29
     dynamic_names: list[str] = []
     for strategy_dir in strategy_dirs:
         parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))

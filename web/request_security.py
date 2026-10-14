@@ -66,6 +66,9 @@ def authorize_sensitive_request():
             return None
         return jsonify({"error": "admin_auth_required"}), 401
 
+    if os.environ.get("WEB_CODEX_USERS_FILE"):
+        return jsonify({"error": "sensitive_auth_not_configured", "message": "多用户服务必须配置 WEB_ADMIN_TOKEN"}), 503
+
     if not _is_loopback_bind_host():
         return jsonify(
             {"error": "sensitive_auth_not_configured", "message": "WEB_HOST 对外绑定时必须配置 WEB_ADMIN_TOKEN"}

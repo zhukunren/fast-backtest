@@ -24,6 +24,7 @@ __all__: list[str] = [
     "codex_2021_now_trend_pullback_reentry_3x2",
     "codex_2024_2025_shock_reclaim_confirm",
     "codex_2024_2026_qualified_reclaim_chase",
+    "codex_2024_latest_recovery_6slots",
     "codex_2024_now_ret400_win55_2x2",
     "codex_chase_dd_control_breakout",
     "codex_chase_momentum_breakout",

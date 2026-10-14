@@ -225,7 +225,7 @@ def test_parallel_kernel_failure_propagates_without_serial_retry():
 
 
 def test_date_native_block_matches_independent_reducers_with_ties_and_large_values(monkeypatch):
-    from quant_runtime.cross_section import date_reduction as reduction
+    from core import date_reduction as reduction
     from web.strategy_features.cross_section_profile_date import _date_sample_stat
 
     random = np.random.default_rng(31)
@@ -271,3 +271,50 @@ def test_numba_import_failure_is_cached_and_reported(monkeypatch):
     assert native.native_backend_status() == {"backend": "pandas_python", "reason": "incompatible numpy"}
     assert native.native_backend_status()["backend"] == "pandas_python"
     assert len(calls) == 1
+
+
+def test_shared_date_kernel_python_and_native_paths_match_independent_values():
+    from core import date_reduction as reduction
+
+    kernel = reduction._build_native_kernel()
+    packed = np.array([[1, 1, np.nan, 0, 3, np.inf, np.nan, np.inf], [2, 4, 6, 8, 10, 12, 7, 7]], dtype=float)
+    arguments = (
+        packed,
+        np.array([0, 3, 6, 8]),
+        np.array([0, 0, 0, 0, 1]),
+        np.array([0, 1, 2, 3, 4]),
+        np.array([np.nan, np.nan, 2.0, 2.0, np.nan]),
+        np.array([0]),
+    )
+    expected_stats = np.array([[1, 1.5, np.nan], [2 / 3, 2 / 3, 0.5], [0, 2 / 3, 0.5], [2 / 3, 1 / 3, 0], [2, 2, 0]])
+    expected_ranks = np.array([[0.75, 0.75, np.nan, 0.5, 1, np.nan, np.nan, np.nan]])
+    for execute in (kernel.py_func, kernel):
+        statistics, ranks = execute(*arguments)
+        np.testing.assert_array_equal(statistics, expected_stats)
+        np.testing.assert_array_equal(ranks, expected_ranks)
+    assert np.isnan(reduction._std_exact(np.array([])))
+    assert np.isnan(reduction._std_exact(np.array([3.0])))
+    assert reduction._std_exact(np.array([7.0, 7.0])) == 0
+    assert reduction._std_exact(np.array([1.0, 3.0])) == np.sqrt(2)
+
+
+def test_date_reduction_fallback_is_cached_and_missing_threshold_is_rejected(monkeypatch):
+    from core import date_reduction as reduction
+    from web.strategy_features.cross_section_profile_date import _date_sample_stat
+
+    calls = []
+
+    def unavailable():
+        calls.append(True)
+        raise ImportError("unit unavailable backend")
+
+    monkeypatch.setattr(reduction, "_NATIVE_KERNEL", None)
+    monkeypatch.setattr(reduction, "_build_native_kernel", unavailable)
+    assert reduction._native_kernel() is False and reduction._native_kernel() is False
+    assert len(calls) == 1
+    executor = reduction.DateReductionExecutor({"x": np.array([np.nan, np.nan])}, [0, 0], _date_sample_stat)
+    with pytest.raises(ValueError, match="threshold"):
+        executor.execute((("ratio", "x", "threshold_ratio", None),))
+    daily, ranks = executor.execute((), (("rank", "x"),))
+    assert daily == {} and np.isnan(ranks["rank"]).all()
+    np.testing.assert_array_equal(executor.broadcast({0: 4}), [4, 4])

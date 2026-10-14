@@ -19,7 +19,6 @@ from web import (
     library_metadata,
     library_runtime,
 )
-from web import execution as web_execution
 from web.cache_generation import (
     WEB_CACHE_LAYOUT_VERSION,
     WEB_CACHE_RELEASE_ID,
@@ -119,23 +118,6 @@ def test_web_runtime_delegates_strategy_loading_to_session_owner(
     assert all("strategy" not in execution for execution in executions)
     assert all("strategy_descriptor" not in execution for execution in executions)
     assert all("trade_func" not in execution for execution in executions)
-
-
-def test_web_execution_does_not_prepare_strategy_or_trade_callback(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[dict[str, object]] = []
-
-    def _run_session(_base_cfg, _overrides, **kwargs):
-        calls.append(dict(kwargs))
-        return SimpleNamespace(result=None, ctx=SimpleNamespace(meta={"extra": {"status": "failed"}}))
-
-    monkeypatch.setattr(web_execution, "run_backtest_session_with_overrides", _run_session)
-
-    web_execution.execute_web_backtest(base_cfg=object(), overrides={})
-
-    assert len(calls) == 1
-    assert "prepared_strategy" not in calls[0]
-    assert "prepared_strategy_descriptor" not in calls[0]
-    assert "trade_func" not in calls[0]
 
 
 def test_web_cache_generation_publishes_verified_current_snapshot(tmp_path: Path) -> None:

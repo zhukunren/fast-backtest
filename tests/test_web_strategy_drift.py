@@ -21,9 +21,9 @@ def test_web_strategy_drift_report_has_complete_canonical_coverage() -> None:
 
     assert report["status"] == "ok"
     assert report["counts"] == {
-        "web_owners": 27,
+        "web_owners": 28,
         "canonical_missing": 0,
-        "in_sync": 0,
+        "in_sync": 1,
         "source_drift": 21,
         "logic_drift": 6,
         "drift": 27,

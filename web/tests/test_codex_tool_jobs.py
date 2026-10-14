@@ -1,0 +1,153 @@
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+
+import pytest
+
+from web import codex_service as service
+from web.codex_identity import CodexPrincipal
+from web.codex_tools import StrategyTools
+from web.tests import test_codex_service as common
+
+candidate = common.candidate
+request_data = common.request_data
+summary = common.summary
+
+TASK = "codex-" + "b" * 32
+
+
+@pytest.fixture
+def tools(monkeypatch, tmp_path, request_data, candidate):
+    monkeypatch.setenv("WEB_TASK_STATE_DB", str(tmp_path / "tasks.sqlite3"))
+    monkeypatch.setattr(service, "_paths", lambda task: (tmp_path / "strategy.py", tmp_path / "run"))
+    lease = service._state(TASK).start_task(total=3, task_id=TASK)
+    lease.update_metadata(
+        request=request_data, owner_id="alice", execution_backend="isolated_preview", cancellation_requested=False
+    )
+    tools = StrategyTools(task_id=TASK, principal=CodexPrincipal("alice"), lease=lease, runtime=service.runtime_port())
+    revision = tools.call("read_candidate", {})["revision"]
+    tools.call("patch_candidate", {**candidate, "expected_revision": revision})
+    yield tools
+    tools.stop()
+    if service.get_run(TASK)["running"]:
+        lease.cancel()
+
+
+def arguments(tools, key="once"):
+    return {"idempotency_key": key, "expected_revision": tools.call("read_candidate", {})["revision"]}
+
+
+def wait_job(tools, job_id):
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        result = tools.jobs.get(job_id)
+        if result["status"] != "running":
+            return result
+        tools.jobs.changed.wait(0.05)
+    raise AssertionError("job did not complete")
+
+
+def blocking_backtest(monkeypatch, result, tools):
+    entered, release = threading.Event(), threading.Event()
+    calls = []
+
+    def execute(path, output, request, lease, settings):
+        calls.append((path, request))
+        entered.set()
+        while not release.wait(0.01):
+            lease.checkpoint()
+        return result
+
+    tools.jobs.runtime = replace(tools.jobs.runtime, backtest=execute)
+    return entered, release, calls
+
+
+def test_async_duplicate_submission_reserves_and_executes_once(tools, monkeypatch, summary, candidate):
+    entered, release, calls = blocking_backtest(monkeypatch, summary, tools)
+    args = arguments(tools)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(lambda _: tools.call("run_backtest", args), range(2)))
+    assert entered.wait(1) and responses[0]["job_id"] == responses[1]["job_id"]
+    assert all(result["status"] == "running" for result in responses)
+    assert service.get_run(TASK)["backtest_used"] == 1 and len(calls) == 1
+    assert calls[0][0] != service._paths(TASK)[0]
+    with pytest.raises(service.CodexRequestError, match="locked"):
+        tools.call("patch_candidate", {**candidate, "expected_revision": args["expected_revision"]})
+    with pytest.raises(service.CodexRequestError, match="conflict"):
+        tools.call("run_backtest", {**args, "expected_revision": "0" * 64})
+    release.set()
+    assert wait_job(tools, responses[0]["job_id"])["result"]["qualified"] is True
+    assert tools.call("run_backtest", args)["status"] == "completed"
+    assert service.get_run(TASK)["backtest_used"] == 1
+
+
+def test_cancel_stops_job_and_prevents_result_publication(tools, monkeypatch, summary):
+    entered, _release, calls = blocking_backtest(monkeypatch, summary, tools)
+    tools.call("run_backtest", arguments(tools))
+    assert entered.wait(1)
+    service.cancel_run(TASK, principal=tools.principal)
+    tools.stop()
+    task = service.get_run(TASK)
+    assert len(calls) == 1 and not task.get("tool_qualified") and not task.get("results")
+    assert next(iter(task["tool_jobs"].values()))["status"] == "cancelled"
+
+
+def test_changed_source_cannot_publish_even_if_snapshot_backtest_passes(tools, monkeypatch, summary):
+    entered, release, _calls = blocking_backtest(monkeypatch, summary, tools)
+    job = tools.call("run_backtest", arguments(tools))
+    assert entered.wait(1)
+    service._paths(TASK)[0].write_text("externally changed", encoding="utf-8")
+    release.set()
+    assert wait_job(tools, job["job_id"])["status"] == "failed"
+    assert not service.get_run(TASK).get("tool_qualified")
+
+
+def test_invalid_financial_result_consumes_budget_and_remains_unqualified(tools, monkeypatch, summary):
+    tools.jobs.runtime = replace(
+        tools.jobs.runtime, backtest=lambda *args: {**summary, "contract_check": {"ok": False}}
+    )
+    for attempt in range(3):
+        job = tools.call("run_backtest", arguments(tools, str(attempt)))
+        result = wait_job(tools, job["job_id"])["result"]
+        assert not result["valid"] and not result["qualified"]
+    with pytest.raises(service.CodexRequestError, match="budget"):
+        tools.call("run_backtest", arguments(tools, "extra"))
+    assert service.get_run(TASK)["backtest_used"] == 3
+
+
+def test_foreign_job_and_reconnected_unknown_job_are_not_executed(tools, monkeypatch, summary):
+    entered, _release, calls = blocking_backtest(monkeypatch, summary, tools)
+    job = tools.call("run_backtest", arguments(tools))
+    assert entered.wait(1)
+    replacement = StrategyTools(
+        task_id=TASK, principal=tools.principal, lease=tools.lease, runtime=service.runtime_port()
+    )
+    assert replacement.jobs.get(job["job_id"])["status"] == "outcome_unconfirmed"
+    assert replacement.call("run_backtest", arguments(tools))["status"] == "outcome_unconfirmed"
+    assert len(calls) == 1 and service.get_run(TASK)["backtest_used"] == 1
+    with pytest.raises(service.CodexRequestError):
+        tools.call("get_job", {"job_id": "foreign"})
+    foreign = StrategyTools(
+        task_id=TASK, principal=CodexPrincipal("bob"), lease=tools.lease, runtime=service.runtime_port()
+    )
+    with pytest.raises(service.CodexRequestError):
+        foreign.call("get_job", {"job_id": job["job_id"]})
+
+
+def test_invalid_patch_returns_safe_feedback_and_retains_previous_candidate(tools, candidate):
+    previous = tools.call("read_candidate", {})
+    result = tools.call(
+        "patch_candidate", {**candidate, "source": "def bad(:", "expected_revision": previous["revision"]}
+    )
+    assert result["ok"] is False and not result["valid"]
+    assert tools.call("read_candidate", {}) == previous
+    assert "D:" not in str(result)
+
+
+def test_save_tool_records_intent_without_qualifying_or_publishing(tools):
+    result = tools.call("save_strategy", {})
+    task = service.get_run(TASK)
+    assert result["qualification_required"] is True and task["save_requested"] is True
+    assert task["running"] and not task.get("tool_qualified")
+    assert not task.get("saved_strategy") and not task.get("saved_revision")

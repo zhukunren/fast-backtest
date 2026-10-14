@@ -540,6 +540,7 @@ def test_codex_focus_medium_frontier_ge2_is_registered_in_web_library():
     ("name", "expected_end", "expected_title"),
     [
         ("codex_2024_2026_qualified_reclaim_chase", "20260602", "双段追击修复"),
+        ("codex_2024_latest_recovery_6slots", "20260914", "成长板复合修复六槽位"),
         ("codex_2024_now_ret400_win55_2x2", "20261231", "广度脉冲区间扩张"),
         ("codex_chase_dd_control_breakout", "20260506", "回撤受控追涨突破"),
         ("codex_chase_momentum_breakout", "20261231", "动量追涨突破"),

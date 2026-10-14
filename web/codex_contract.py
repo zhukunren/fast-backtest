@@ -133,6 +133,19 @@ def normalize_request(data: object) -> dict:
         "portfolio_engine": engine,
         "run_mode": mode,
     }
+    _normalize_window(data, result)
+    result["iterations"] = 1 if engine == "fixed_rebalance" else _integer(data.get("iterations", 5), "iterations", 20)
+    if mode != "single" and engine not in {"target_weight", "fixed_rebalance"}:
+        for key, default in (("portfolio_num_j", 3), ("portfolio_num_i", 2)):
+            result[key] = _integer(data.get(key, default), key, 20)
+    elif any(data.get(key) is not None for key in ("portfolio_num_j", "portfolio_num_i")):
+        raise ValueError("此模式不使用组合槽位参数")
+    _normalize_execution_fields(data, result, mode=mode, engine=engine)
+    _normalize_performance_targets(data, result, mode=mode, engine=engine)
+    return result
+
+
+def _normalize_window(data, result):
     for key in ("start_date", "end_date"):
         text = str(data.get(key) or "").replace("-", "")
         parsed = datetime.strptime(text, "%Y%m%d")
@@ -143,12 +156,9 @@ def normalize_request(data: object) -> dict:
         raise ValueError("结束日期必须不早于开始日期")
     if result["end_date"] > datetime.now().strftime("%Y%m%d"):
         raise ValueError("结束日期不能晚于今天")
-    result["iterations"] = 1 if engine == "fixed_rebalance" else _integer(data.get("iterations", 5), "iterations", 20)
-    if mode != "single" and engine not in {"target_weight", "fixed_rebalance"}:
-        for key, default in (("portfolio_num_j", 3), ("portfolio_num_i", 2)):
-            result[key] = _integer(data.get(key, default), key, 20)
-    elif any(data.get(key) is not None for key in ("portfolio_num_j", "portfolio_num_i")):
-        raise ValueError("此模式不使用组合槽位参数")
+
+
+def _normalize_execution_fields(data, result, *, mode, engine):
     if mode == "single":
         symbol = data.get("single_stock_code")
         if not isinstance(symbol, str) or not SYMBOL_PATTERN.fullmatch(symbol):
@@ -178,6 +188,9 @@ def normalize_request(data: object) -> dict:
         raise ValueError("动态仓位参数仅适用于动态目标仓位")
     if engine not in {"fixed_rebalance", "target_weight"} and data.get("rebalance_frequency") is not None:
         raise ValueError("所选组合不使用调仓频率参数")
+
+
+def _normalize_performance_targets(data, result, *, mode, engine):
     for key in ("min_return", "max_drawdown", "min_win_rate"):
         raw = data.get(key)
         if raw is None or raw == "":
@@ -193,7 +206,6 @@ def normalize_request(data: object) -> dict:
         raise ValueError("此模式不接受交易胜率目标")
     if mode != "single" and all(result[key] is None for key in ("min_return", "max_drawdown", "min_win_rate")):
         raise ValueError("至少设置一个绩效目标")
-    return result
 
 
 def execution_overrides(request: dict) -> dict:
@@ -382,30 +394,28 @@ def qualified(summary: dict, request: dict) -> bool:
     return True
 
 
-def authoring_prompt(root: Path, request: dict) -> str:
-    template = (root / "strategies/templates/iterative_template.py").read_text(encoding="utf-8")
-    if request.get("portfolio_engine") == "target_weight":
-        template = (root / "strategy_library/generated/target_weight_reference.py").read_text(encoding="utf-8")
-    elif request.get("run_mode") == "single":
-        template = single_template()
-    api = (root / "strategies/templates/AI_STRATEGY_CONTRACT.md").read_text(encoding="utf-8")
-    public_api = (root / "strategies/API.md").read_text(encoding="utf-8")
-    capabilities = (root / "strategies/templates/FRAMEWORK_CAPABILITIES.md").read_text(encoding="utf-8")
-    showcase = (root / "strategies/templates/capability_showcase.py").read_text(encoding="utf-8")
+def authoring_prompt(root: Path, request: dict, *, native_tools: bool = False) -> str:
+    from strategies.authoring.public_contract import public_authoring_text
+
+    interaction = (
+        "通过 strategy_production 原生工具编写、实验、回测并修复同一个 V1 日线策略；长作业等待后端的真实反馈。"
+        if native_tools
+        else "编写一个自包含的 V1 日线策略，使用以下接口参考与合同。只输出 JSON source 和 description。"
+    )
     return (
-        "编写一个自包含的 V1 日线策略，使用以下接口参考与合同。只输出 JSON source 和 description。"
-        "不执行命令、不访问文件；后端将固定条件并运行真实回测。不得使用未来数据、改变输入键、行序或 OHLCV。"
-        "只允许导入 NumPy/Pandas/基础依赖及 strategies.api、backtest.panel_native、core.dataframe_utils、data.timing_readers。"
+        interaction
+        + "不执行宿主命令、不读取私有文件；后端固定条件并运行真实回测。不得使用未来数据、改变输入键、行序或 OHLCV。"
+        "项目接口只从 strategies.api 导入，可使用 NumPy/Pandas 和允许的基础依赖。"
         "每轮修改同一策略，不引入 campaign/promotion/sealed validation。"
-        "先阅读公共 API、能力地图和完整 wiring 参考，再基于中性模板实现用户策略；"
+        "依据公开接口、字段和完整能力目录编写策略；中性示例不产生信号，需要自行实现策略公式。"
         "参考公式与参数不是必须照搬的策略。严格使用用户选择的 portfolio_engine 与 run_mode，不能在迭代中切换。"
         "动态目标仓位须按固定 target_exposure、max_positions、rebalance_frequency 声明 portfolio_construction，"
         "不声明 TopN/槽位；单股模式使用 build_single_signals，STRATEGY_META 的槽位固定为 1x1。\n"
         "description 是 JSON 字符串，含 profile(title/summary/buy_logic/sell_logic/position_text/style_label)、runtime、"
         "buy/sell 非空数组、indicators[{name,formula}]、investor_explanation{buy/sell:{summary,groups:[{title,items:[{title,description}]}]}}。"
         "说明必须对应本轮源码，source hash 由后端绑定。\n"
-        f"固定条件和用户策略要求：{json.dumps(request, ensure_ascii=False)}\n公共 API：\n{public_api}"
-        f"\n能力地图：\n{capabilities}\n完整 wiring 参考：\n{showcase}\n模板：\n{template}\n合同：\n{api}"
+        f"固定条件和用户策略要求：{json.dumps(request, ensure_ascii=False)}\n公开作者合同：\n"
+        + public_authoring_text(request)
     )
 
 

@@ -166,6 +166,28 @@ def resolve_strategy_target(raw: str | Path) -> tuple[str, Path]:
     return text, _module_to_path(text).resolve()
 
 
+def _resolve_prepared_target(raw: str | Path, descriptor: object | None) -> tuple[str, Path]:
+    if descriptor is None:
+        return resolve_strategy_target(raw)
+    from strategies.descriptor import LoadedStrategyDescriptor
+
+    if (
+        type(descriptor) is not LoadedStrategyDescriptor
+        or type(descriptor.strategy).__module__ != "strategies.isolation.adapter"
+    ):
+        raise ValueError("prepared authoring descriptor must be owned by the isolation adapter")
+    if str(raw) != descriptor.module_path or descriptor.source_path is None:
+        raise ValueError("prepared candidate identity does not match authoring request")
+    path = Path(descriptor.source_path).resolve()
+    if path.suffix != ".py" or not path.is_file():
+        raise ValueError("prepared candidate source is unavailable")
+    import hashlib
+
+    if hashlib.sha256(path.read_bytes()).hexdigest() != getattr(descriptor.strategy, "_isolated_source_sha256", None):
+        raise ValueError("prepared candidate source changed after sandbox loading")
+    return descriptor.module_path, path
+
+
 def _is_relative_to(path: Path, parent: Path) -> bool:
     try:
         path.resolve().relative_to(parent.resolve())
@@ -1005,8 +1027,9 @@ def _run_agent_strategy_backtest_once(
     min_win_rate: float | None = None,
     min_slots: tuple[int, int] | None = None,
     stock_code_list: Sequence[str] | None = None,
+    prepared_strategy_descriptor: object | None = None,
 ) -> dict[str, Any]:
-    module, path = resolve_strategy_target(module_or_path)
+    module, path = _resolve_prepared_target(module_or_path, prepared_strategy_descriptor)
     static_check_profile = _resolve_static_check_profile(
         skip_static_check=bool(skip_static_check), promotion_check=bool(promotion_check)
     )
@@ -1039,7 +1062,9 @@ def _run_agent_strategy_backtest_once(
     }
     _write_json(out_dir / "request.json", request_payload)
 
-    precheck = build_precheck(module, path, allow_outside_generated=allow_outside_generated)
+    precheck = build_precheck(
+        module, path, allow_outside_generated=allow_outside_generated or prepared_strategy_descriptor is not None
+    )
     stages["precheck"] = {"status": "pass" if precheck["ok"] else "fail"}
     _write_json(out_dir / "precheck.json", precheck)
     if not precheck["ok"]:
@@ -1189,6 +1214,11 @@ def _run_agent_strategy_backtest_once(
         session_kwargs: dict[str, Any] = {"raw_print": lambda *args, **kwargs: None, "print_summary": False}
         if stock_code_list is not None:
             session_kwargs["stock_code_list"] = tuple(stock_code_list)
+        if prepared_strategy_descriptor is not None:
+            session_kwargs.update(
+                prepared_strategy=prepared_strategy_descriptor.strategy,
+                prepared_strategy_descriptor=prepared_strategy_descriptor,
+            )
         session_kwargs.update(
             _runtime_session_kwargs(run_backtest_session_with_overrides, get_runtime_host=_load_runtime_host)
         )
@@ -1359,6 +1389,7 @@ def run_agent_strategy_backtest(
     campaign_id: str = "",
     candidate_id: str = "",
     campaign_db: str | Path | None = None,
+    prepared_strategy_descriptor: object | None = None,
 ) -> dict[str, Any]:
     static_check_profile = _resolve_static_check_profile(
         skip_static_check=bool(skip_static_check), promotion_check=bool(promotion_check)
@@ -1368,7 +1399,7 @@ def run_agent_strategy_backtest(
     db_path = Path(campaign_db or "output/codex_campaigns/campaigns.sqlite3")
     if not db_path.is_absolute():
         db_path = ROOT / db_path
-    module, path = resolve_strategy_target(module_or_path)
+    module, path = _resolve_prepared_target(module_or_path, prepared_strategy_descriptor)
     effective_output_dir = (Path(output_dir) if output_dir is not None else default_output_dir(module)).resolve()
 
     def _campaign_precheck_failure(reason: str) -> dict[str, Any]:
@@ -1446,6 +1477,7 @@ def run_agent_strategy_backtest(
         min_win_rate=min_win_rate,
         min_slots=min_slots,
         stock_code_list=stock_code_list,
+        prepared_strategy_descriptor=prepared_strategy_descriptor,
     )
     payload["identity"] = {"strategy_source_sha256": source_hash, "strategy_module": module}
     payload["research_governance"] = {

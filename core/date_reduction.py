@@ -1,4 +1,4 @@
-"""Stable date-major staging for independent cross-sectional reductions.
+"""Shared date-major staging for independent cross-sectional reductions.
 
 One date block gathers each required input once, evaluates all its requested
 statistics/ranks, and writes disjoint output rows. Temporal state belongs to

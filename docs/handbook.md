@@ -435,6 +435,13 @@ development 模式只允许 loopback；远程部署必须设置 `WEB_SERVE_MODE=
 Web `/codex` 使用官方 SDK、本机账号和结构化源码返回，后端以固定条件调用 canonical 作者回测，
 达标后经过现有包校验安装。全部 API 使用敏感鉴权；登录只允许服务器本机发起，账号凭据只在服务端。
 任务、取消及资源限制见 `web/README.md`。Web 不包含生成终端、替代引擎接口或研究脚本入口。
+组合方式选择旁提供“查看说明”动画弹窗，以虚构数据展示六种组合的资金与持仓机制；预览与表单独立，
+只有“使用此组合方式”会应用兼容选择，说明本身不发起回测。
+
+2026-10-12 起，Web 作者提示仅注入显式公开合同与中性例子，SDK 使用仓库外目录和最小环境，
+模型/用户反馈通过字段投影。普通用户身份与进程租约分开，任务操作校验归属；普通账号创建/保存仍关闭。
+管理员的基础 panel 容器预览、实际测试证据和待完成的高级能力/发布条件见
+`docs/architecture/CODEX_WEB_STRATEGY_ISOLATION_EXECUTION_PLAN_2026-10-12.md`；预览不能安装到可信库。
 
 Web 回测/维护进度、owner lease 和互斥记录持久化到本地 SQLite，默认路径为
 `web/data/task_state.sqlite3`；它用于本地审计、异常恢复和阻止 stale owner 写入，不构成受支持的
@@ -491,6 +498,10 @@ python web/tools/check_strategy_library_health.py --strict --json
 ```
 
 ## 10. Codex 策略生产
+
+Web `/codex` 使用独立 Python SDK 和仓库外候选/个人产物，固定条件下隔离回测。
+内部原生研究支持异步实验/回测、补充要求、继续会话与同策略版本保存；普通用户发布仍需 P0–P7 剩余验收，
+具体部署、权限及保存/重跑方式见 `web/README.md`。下列仓库内流程用于可信的本地策略开发，不是 Web 用户的文件访问权限。
 
 Codex 是仓库内唯一主动策略研究 agent：
 

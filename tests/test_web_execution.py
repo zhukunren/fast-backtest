@@ -2,11 +2,20 @@ from __future__ import annotations
 
 import json
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 
 import pandas as pd
 import pytest
+
+
+@pytest.fixture(autouse=True)
+def verified_deployment_port(monkeypatch):
+    # These session/result projection tests isolate the trusted deployment
+    # branch. The trust boundary has separate real-source/container tests.
+    monkeypatch.setattr("web.execution._execution_port", lambda *args: nullcontext({}))
+
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -211,3 +220,23 @@ def test_execute_web_backtest_v1_runtime_exports_readable_web_artifacts(monkeypa
     assert trades["diagnostics"]["input_signal_rows"] >= 1
     assert trades["execution_meta"]["fill_count"] >= 1
     assert trades["execution_records"]
+
+
+def test_web_execution_does_not_prepare_strategy_or_trade_callback(monkeypatch: pytest.MonkeyPatch) -> None:
+    from contextlib import nullcontext
+
+    monkeypatch.setattr(web_execution, "_execution_port", lambda *args: nullcontext({}))
+    calls: list[dict[str, object]] = []
+
+    def _run_session(_base_cfg, _overrides, **kwargs):
+        calls.append(dict(kwargs))
+        return SimpleNamespace(result=None, ctx=SimpleNamespace(meta={"extra": {"status": "failed"}}))
+
+    monkeypatch.setattr(web_execution, "run_backtest_session_with_overrides", _run_session)
+
+    web_execution.execute_web_backtest(base_cfg=object(), overrides={})
+
+    assert len(calls) == 1
+    assert "prepared_strategy" not in calls[0]
+    assert "prepared_strategy_descriptor" not in calls[0]
+    assert "trade_func" not in calls[0]

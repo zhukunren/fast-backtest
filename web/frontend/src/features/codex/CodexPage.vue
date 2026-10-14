@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Bot, Check, Code, Download, ExternalLink, LogIn, Play, RefreshCw, Square, Upload } from '@lucide/vue'
 import { getJson, HttpError, postJson } from '../../api/http'
-import { readStoredAdminToken, storeAdminToken } from '../../api/admin-auth'
+import { readStoredCodexToken, storeCodexToken } from '../../api/codex-auth'
+import type { PortfolioEngineId } from './portfolioExplanation'
+
+const PortfolioExplanationDialog = defineAsyncComponent(() => import('./PortfolioExplanationDialog.vue'))
 
 interface Result {
   iteration: number
@@ -24,6 +27,11 @@ interface Run {
   results: Result[]
   elapsed_sec: number
   installed_strategy?: string
+  saved_strategy?: string
+  saved_revision?: string
+  save_status?: string
+  can_continue?: boolean
+  can_steer?: boolean
   request: {
     requirement: string
     start_date: string
@@ -36,6 +44,7 @@ interface Run {
 interface Account {
   available: boolean
   authenticated: boolean
+  operator?: boolean
   models: { id: string; name: string; default: boolean }[]
   error?: string
 }
@@ -48,6 +57,7 @@ interface Capability {
 const capabilities = ref<{ engines: Capability[]; modes: Capability[] }>({ engines: [], modes: [] })
 const capabilitiesReady = ref(false)
 const portfolioEngine = ref('slot_broker')
+const showPortfolioExplanation = ref(false)
 const runMode = ref('curve')
 const singleStock = ref('300001.SZ')
 const targetExposure = ref(100)
@@ -83,7 +93,7 @@ const slotsI = ref(2)
 const minReturn = ref<number | string>(100)
 const maxDrawdown = ref<number | string>(30)
 const minWinRate = ref<number | string>('')
-const token = ref(readStoredAdminToken())
+const token = ref(readStoredCodexToken())
 const needsAuth = ref(false)
 const error = ref('')
 const busy = ref(false)
@@ -93,15 +103,20 @@ const source = ref('')
 const runConfig = ref('')
 const showSource = ref(false)
 const installed = ref<Record<string, string>>({})
+const saved = ref<Record<string, string>>({})
+const followUp = ref('')
+const followUpStatus = ref('')
 const cacheRun = ref<Record<string, string>>({})
 let timer: ReturnType<typeof setTimeout> | undefined
 let disposed = false
 let refreshing = false
+let authGeneration = 0
 const controller = new AbortController()
 const labels: Record<string, string> = {
   starting: '准备中',
   generating: '生成中',
   backtesting: '回测中',
+  experimenting: '实验中',
   cancelling: '取消中',
   qualified: '目标达成',
   validated: '单股验证通过',
@@ -120,30 +135,47 @@ function message(cause: unknown) {
 async function refresh() {
   if (disposed || refreshing) return
   refreshing = true
+  const generation = authGeneration
   try {
     const [status, history, choices] = await Promise.all([
-      getJson<Account>('/api/codex/status', controller.signal, true),
-      getJson<{ runs: Run[] }>('/api/codex/runs', controller.signal, true),
-      getJson<{ engines: Capability[]; modes: Capability[] }>('/api/codex/capabilities', controller.signal, true),
+      getJson<Account>('/api/codex/status', controller.signal, 'codex'),
+      getJson<{ runs: Run[] }>('/api/codex/runs', controller.signal, 'codex'),
+      getJson<{ engines: Capability[]; modes: Capability[] }>('/api/codex/capabilities', controller.signal, 'codex'),
     ])
-    if (disposed) return
+    if (disposed || generation !== authGeneration) return
     account.value = status
     capabilities.value = choices
     capabilitiesReady.value = true
     runs.value = history.runs
-    for (const run of history.runs) if (run.installed_strategy) installed.value[run.task_id] = run.installed_strategy
+    for (const run of history.runs) {
+      if (run.installed_strategy) installed.value[run.task_id] = run.installed_strategy
+      if (run.saved_strategy) saved.value[run.task_id] = run.saved_strategy
+    }
     if (!selectedId.value && history.runs[0]) selectedId.value = history.runs[0].task_id
     if (status.authenticated) loginUrl.value = ''
     needsAuth.value = false
   } catch (cause) {
-    if (!disposed) error.value = message(cause)
+    if (!disposed && generation === authGeneration) error.value = message(cause)
   } finally {
     loading.value = false
     refreshing = false
   }
 }
-function submitAdminToken() {
-  storeAdminToken(token.value)
+function submitAccessToken() {
+  storeCodexToken(token.value)
+  authGeneration += 1
+  account.value = null
+  loginUrl.value = ''
+  capabilitiesReady.value = false
+  runs.value = []
+  selectedId.value = ''
+  installed.value = {}
+  saved.value = {}
+  source.value = ''
+  runConfig.value = ''
+  showSource.value = false
+  followUp.value = ''
+  followUpStatus.value = ''
   error.value = ''
   void refresh()
 }
@@ -152,7 +184,9 @@ async function poll() {
   if (!disposed) timer = setTimeout(poll, 3000)
 }
 async function command<T extends { error?: string }>(url: string, data: unknown): Promise<T> {
-  const response = await postJson<T>(url, data, true)
+  const generation = authGeneration
+  const response = await postJson<T>(url, data, 'codex')
+  if (generation !== authGeneration) throw new Error('访问身份已更新，请重试')
   if (!response.ok || !response.data) throw new HttpError(response.status, response.data?.error || '请求失败')
   return response.data
 }
@@ -231,7 +265,7 @@ async function viewSource() {
     const result = await getJson<{ source: string; config?: string }>(
       `/api/codex/runs/${id}/source`,
       controller.signal,
-      true,
+      'codex',
     )
     if (selectedId.value === id) {
       source.value = result.source
@@ -246,12 +280,51 @@ function select(run: Run) {
   runConfig.value = ''
   showSource.value = false
   error.value = ''
+  followUp.value = ''
+  followUpStatus.value = ''
 }
 async function install() {
   const id = selectedId.value
   await act(async () => {
-    const result = await command<{ strategy: { name: string }; error?: string }>(`/api/codex/runs/${id}/install`, {})
-    installed.value[id] = result.strategy.name
+    const result = await command<{ strategy: { name?: string; strategy_id?: string }; error?: string }>(
+      `/api/codex/runs/${id}/install`,
+      {},
+    )
+    if (result.strategy.strategy_id) saved.value[id] = result.strategy.strategy_id
+    else if (result.strategy.name) installed.value[id] = result.strategy.name
+    else throw new Error('保存响应无效，请刷新任务后重试')
+    await refresh()
+  })
+}
+async function replaySaved() {
+  const strategy = saved.value[selectedId.value]
+  if (!strategy) return
+  await act(async () => {
+    const result = await command<{ run: Run; error?: string }>(
+      `/api/codex/strategies/${encodeURIComponent(strategy)}/runs`,
+      {},
+    )
+    select(result.run)
+    await refresh()
+  })
+}
+async function sendFollowUp() {
+  const run = selected.value
+  const text = followUp.value.trim()
+  if (!run || !text || text.length > 6000 || (!run.can_steer && !run.can_continue)) return
+  await act(async () => {
+    if (run.running) {
+      await command(`/api/codex/runs/${run.task_id}/message`, { message: text })
+      followUpStatus.value = '补充要求已提交，等待模型处理。'
+    } else {
+      const result = await command<{ run: Run; error?: string }>(`/api/codex/runs/${run.task_id}/continue`, {
+        message: text,
+      })
+      select(result.run)
+      followUpStatus.value = '已继续研究，原回测条件保持不变。'
+    }
+    followUp.value = ''
+    await refresh()
   })
 }
 async function exportCache() {
@@ -280,6 +353,16 @@ function capabilityLabel(id: string | null | undefined, mode = false) {
     id ||
     '单股，无组合引擎'
   )
+}
+function applyPortfolioExplanation(engine: PortfolioEngineId) {
+  if (
+    busy.value ||
+    active.value ||
+    !capabilities.value.engines.find((item) => item.id === engine)?.modes?.includes(runMode.value)
+  )
+    return
+  portfolioEngine.value = engine
+  showPortfolioExplanation.value = false
 }
 onMounted(() => {
   void poll()
@@ -310,7 +393,12 @@ onBeforeUnmount(() => {
         >
           <RefreshCw :size="16" />
         </button>
-        <button v-if="!account?.authenticated" type="button" :disabled="busy" @click="login">
+        <button
+          v-if="account?.operator !== false && !account?.authenticated"
+          type="button"
+          :disabled="busy"
+          @click="login"
+        >
           <LogIn :size="16" />登录 Codex
         </button>
         <a v-if="loginUrl" :href="loginUrl" target="_blank" rel="noopener noreferrer"
@@ -318,7 +406,7 @@ onBeforeUnmount(() => {
         >
       </div>
     </div>
-    <form v-if="needsAuth" class="codex-auth" @submit.prevent="submitAdminToken">
+    <form v-if="needsAuth" class="codex-auth" @submit.prevent="submitAccessToken">
       <label for="codex-token">访问令牌</label
       ><input id="codex-token" v-model="token" type="password" autocomplete="off" /><button type="submit">
         <Check :size="16" />连接
@@ -335,8 +423,21 @@ onBeforeUnmount(() => {
           </select>
           <p class="codex-help">{{ capabilities.modes.find((item) => item.id === runMode)?.description }}</p>
           <template v-if="runMode !== 'single'">
-            <label for="codex-engine">组合方式</label
-            ><select id="codex-engine" v-model="portfolioEngine">
+            <div class="codex-engine-heading">
+              <label for="codex-engine">组合方式</label>
+              <button
+                type="button"
+                class="codex-explanation-button"
+                aria-haspopup="dialog"
+                aria-controls="portfolio-explanation-dialog"
+                :aria-expanded="showPortfolioExplanation"
+                :disabled="!capabilitiesReady"
+                @click="showPortfolioExplanation = true"
+              >
+                查看说明
+              </button>
+            </div>
+            <select id="codex-engine" v-model="portfolioEngine">
               <option
                 v-for="item in capabilities.engines"
                 :key="item.id"
@@ -548,13 +649,14 @@ onBeforeUnmount(() => {
                 v-if="
                   selected.status === 'qualified' &&
                   (selected.request.run_mode || 'curve') === 'curve' &&
-                  !installed[selectedId]
+                  !installed[selectedId] &&
+                  !saved[selectedId]
                 "
                 type="button"
                 :disabled="busy || active"
                 @click="install"
               >
-                <Upload :size="16" />安装到策略库
+                <Upload :size="16" />保存策略
               </button>
               <button
                 v-if="installed[selectedId] && !cacheRun[selectedId]"
@@ -567,7 +669,30 @@ onBeforeUnmount(() => {
               <a v-if="installed[selectedId]" :href="`/strategies/${installed[selectedId]}`"
                 ><ExternalLink :size="16" />策略详情</a
               >
+              <button v-if="saved[selectedId]" type="button" :disabled="busy || active" @click="replaySaved">
+                <Play :size="16" />重跑已保存策略
+              </button>
             </div>
+            <p v-if="saved[selectedId]" class="codex-current">已保存到个人策略库：{{ saved[selectedId] }}</p>
+            <form
+              v-if="selected.can_steer || selected.can_continue"
+              class="codex-follow-up"
+              @submit.prevent="sendFollowUp"
+            >
+              <label for="codex-follow-up">补充策略要求</label>
+              <textarea
+                id="codex-follow-up"
+                v-model="followUp"
+                maxlength="6000"
+                rows="3"
+                placeholder="在原回测条件下继续研究"
+                :disabled="busy"
+              />
+              <button type="submit" :disabled="busy || !followUp.trim() || (!selected.running && active)">
+                {{ selected.running ? '提交补充要求' : '继续研究' }}
+              </button>
+            </form>
+            <p v-if="followUpStatus" class="codex-current" role="status">{{ followUpStatus }}</p>
             <p v-if="cacheRun[selectedId]" class="codex-current">缓存导出任务已提交：{{ cacheRun[selectedId] }}</p>
             <div class="codex-table-scroll">
               <table v-if="selected.results.length">
@@ -632,6 +757,16 @@ onBeforeUnmount(() => {
         </div>
       </section>
     </div>
+    <PortfolioExplanationDialog
+      v-if="showPortfolioExplanation"
+      :open="showPortfolioExplanation"
+      :selected-engine="portfolioEngine"
+      :engines="capabilities.engines"
+      :run-mode="runMode"
+      :selection-locked="busy || active"
+      @close="showPortfolioExplanation = false"
+      @select="applyPortfolioExplanation"
+    />
   </div>
 </template>
 
@@ -652,6 +787,20 @@ fieldset {
   font-size: 12px;
   line-height: 1.7;
   color: var(--ui-text-muted);
+}
+.codex-engine-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.codex-engine-heading .codex-explanation-button {
+  min-height: 28px;
+  padding: 4px 0;
+  border: 0;
+  color: var(--ui-primary);
+  background: transparent;
 }
 .codex-weight-row {
   display: grid;
@@ -958,6 +1107,14 @@ pre {
 }
 .codex-auth input {
   max-width: 320px;
+}
+.codex-follow-up {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0;
+}
+.codex-follow-up button {
+  justify-self: start;
 }
 @media (max-width: 1100px) {
   .codex-task-layout {
