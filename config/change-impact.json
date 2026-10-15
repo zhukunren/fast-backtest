@@ -92,6 +92,7 @@
         "strategies/templates/**",
         "strategies/*.py",
         "core/factor_authoring.py",
+        "core/iteration_diagnostics.py",
         "factor_runtime/authoring_tools.py",
         "web/domains/factors/templates.py",
         "web/domains/factors/routes.py",

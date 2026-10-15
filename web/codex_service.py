@@ -326,6 +326,8 @@ def _execution_settings(lease, request, replay_candidate):
 
 
 def execute_run(lease, request: dict, *, bridge_factory=CodexBridge, backtest=_backtest, replay_candidate=None) -> None:
+    from strategies.authoring.public_contract import iteration_prompt
+
     bridge = None
     terminal = "unmet"
     error = ""
@@ -371,9 +373,7 @@ def execute_run(lease, request: dict, *, bridge_factory=CodexBridge, backtest=_b
             except (ValueError, TypeError, SyntaxError) as exc:
                 feedback = {"iteration": iteration, **candidate_feedback(exc)}
                 lease.append_result(feedback)
-                prompt = "修复同一策略并返回完整 source/description，固定条件不变。校验反馈：" + json.dumps(
-                    feedback, ensure_ascii=False
-                )
+                prompt = iteration_prompt(feedback)
                 continue
             _checkpoint(lease)
             source_path.parent.mkdir(parents=True, exist_ok=True)
@@ -400,10 +400,7 @@ def execute_run(lease, request: dict, *, bridge_factory=CodexBridge, backtest=_b
             if passed or debug_passed:
                 terminal = "validated" if debug_passed else "qualified"
                 break
-            prompt = (
-                "继续修改同一个策略，固定条件不变。依据真实回测反馈修复无效问题或改进未达标指标，返回完整 source/description：\n"
-                + json.dumps(result, ensure_ascii=False, allow_nan=False)
-            )
+            prompt = iteration_prompt(result)
     except Cancelled as exc:
         terminal, error = "cancelled", str(exc)
     except TaskOwnershipError:

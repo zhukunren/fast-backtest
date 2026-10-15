@@ -65,6 +65,51 @@ def test_public_contract_retains_all_capabilities_but_not_implementation_locatio
         assert forbidden not in encoded
 
 
+@pytest.mark.parametrize("engine", ["legacy", "slot", "slot_broker", "broker", "target_weight"])
+@pytest.mark.parametrize("mode", ["curve", "assess"])
+def test_timing_guidance_distinguishes_engine_support_from_unverified_inputs(engine, mode):
+    request = _request(portfolio_engine=engine, run_mode=mode, min_return=None, min_win_rate=0.5)
+    original = json.dumps(request, sort_keys=True)
+    contract = public_authoring_contract(request)
+    timing = contract["timing_selection"]
+    constraints = timing["request_constraints"]
+    assert constraints["portfolio_engine"] == engine
+    assert constraints["run_mode"] == mode
+    assert constraints["data_availability"] == "not_inspected"
+    assert constraints["market_scope"] == "configured_panel_universe"
+    assert constraints["index_board_timing"]["status"] == (
+        "unsupported" if engine == "target_weight" else "requires_data"
+    )
+    capabilities = {item["id"]: item for item in contract["capabilities"]}
+    for capability_id in ("index_timing", "board_timing"):
+        assert capabilities[capability_id]["availability"] == (
+            "unavailable" if engine == "target_weight" else "available"
+        )
+        if engine == "target_weight":
+            assert capabilities[capability_id]["availability_reason"] == constraints["index_board_timing"]["reason"]
+    assert {item["id"] for item in timing["examples"]} == {
+        "none",
+        "index_trend",
+        "market_breadth",
+        "volatility",
+        "activity",
+    }
+    assert timing["record_in"] == "description.profile.buy_logic"
+    assert timing["iteration_policy"]["fixed_conditions"] is True
+    assert timing["iteration_policy"]["same_strategy"] is True
+    assert timing["iteration_policy"]["stop_on_first_valid_target_pass"] is True
+    assert timing["iteration_policy"]["mandatory_comparison_runs"] is False
+    assert json.dumps(request, sort_keys=True) == original
+
+
+def test_single_timing_guidance_does_not_advertise_a_full_market_panel():
+    request = _request(run_mode="single", min_return=None, single_stock_code="300001.SZ")
+    constraints = public_authoring_contract(request)["timing_selection"]["request_constraints"]
+    assert constraints["market_scope"] == "stock_history_only"
+    assert constraints["data_availability"] == "not_inspected"
+    assert constraints["index_board_timing"]["status"] == "requires_path_verification"
+
+
 def test_feedback_omits_private_fields_and_nonfinite_metrics():
     private_marker = "private_file.py:47 unpublished_internal_detail"
     summary = {
@@ -82,6 +127,75 @@ def test_feedback_omits_private_fields_and_nonfinite_metrics():
     assert result["metrics"] == {"cum_return": 0.1}
     assert result["objective"] == {"passed": False, "unmet": ["min_return"]}
     assert result["failure_stage"] == "causality"
+    assert result["performance_analysis_allowed"] is False
+
+
+def test_metric_aliases_prefer_actual_segments_and_remain_stable_on_public_reprojection():
+    summary = {
+        "status": "completed",
+        "metrics": {
+            "annualized_return": 0.12,
+            "annual_return": 99.0,
+            "sharpe": 0.8,
+            "sharpe_ratio": 99.0,
+            "actual_segment_trade_count": 0,
+            "trade_count": 99,
+            "actual_segment_avg_trade_return": -0.01,
+            "cum_return": 0.10,
+        },
+    }
+    feedback = summary_feedback(summary, _request(), valid=True, qualified=False)
+    assert feedback["metrics"] == {
+        "annual_return": 0.12,
+        "sharpe_ratio": 0.8,
+        "trade_count": 0,
+        "avg_trade_return": -0.01,
+        "cum_return": 0.10,
+    }
+    public = public_run({"request": _request(), "results": [feedback]})["results"][0]
+    assert public["metrics"] == feedback["metrics"]
+    assert public["diagnostics_summary"] == feedback["diagnostics_summary"]
+
+
+@pytest.mark.parametrize("bad", [None, True, "12", float("nan"), float("inf"), 10**400])
+def test_invalid_canonical_metric_never_falls_back_to_a_different_legacy_measure(bad):
+    result = summary_feedback(
+        {"metrics": {"actual_segment_trade_count": bad, "trade_count": 999}}, _request(), valid=False, qualified=False
+    )
+    assert "trade_count" not in result["metrics"]
+
+
+def test_diagnostic_projection_is_bounded_idempotent_and_does_not_leak_private_fields():
+    private = "private_source.py secret-runtime-value"
+    summary = {
+        "status": "completed",
+        "diagnostics_summary": {
+            "path": private,
+            "selection": {"basis": private, "observations": {"trade_count": 12, "fill_count": True, "secret": private}},
+            "timing": {
+                "observations": {
+                    "index_timing_enabled": False,
+                    "board_timing_enabled": "true",
+                    "blocked_candidate_count": float("inf"),
+                }
+            },
+            "holding": {"observations": {"mean_span_sessions": float("nan"), "exit_reason": private}},
+            "cost": {"observations": {"commission": 0.0, "total_cost": private}},
+        },
+    }
+    result = summary_feedback(summary, _request(), valid=True, qualified=False)
+    diagnostics = result["diagnostics_summary"]
+    assert private not in json.dumps(result, allow_nan=False)
+    assert diagnostics["selection"]["status"] == "partial"
+    assert diagnostics["selection"]["observations"]["trade_count"] == 12
+    assert diagnostics["selection"]["observations"]["fill_count"] is None
+    assert diagnostics["timing"]["observations"]["index_timing_enabled"] is False
+    assert diagnostics["timing"]["observations"]["board_timing_enabled"] is None
+    assert diagnostics["holding"]["status"] == "not_collected"
+    assert diagnostics["cost"]["observations"]["commission"] == 0.0
+    again = public_run({"request": _request(), "results": [result]})["results"][0]
+    assert again["diagnostics_summary"] == diagnostics
+    assert again["performance_analysis_allowed"] is True
 
 
 def test_old_persisted_runs_do_not_leak_private_nested_data():

@@ -1,7 +1,6 @@
 """Native SDK research with asynchronous job feedback and one backend budget."""
 
 import hashlib
-import json
 import re
 import time
 
@@ -125,6 +124,8 @@ class ResearchSession:
         return feedback
 
     def run(self, settings):
+        from strategies.authoring.public_contract import iteration_prompt
+
         prompt = authoring_prompt(ROOT, self.request, native_tools=True)
         external = None
         resume = self.runtime.get_run(self.lease.task_id).get("resume_thread_id")
@@ -150,11 +151,7 @@ class ResearchSession:
             pending_input = self.runtime.get_run(self.lease.task_id).get("steer_messages")
             if not feedback and not pending_input:
                 return "unmet"
-            prompt = (
-                json.dumps({"jobs": feedback}, ensure_ascii=False, allow_nan=False)
-                if feedback
-                else "继续处理已排队的补充要求，固定条件不变。"
-            )
+            prompt = iteration_prompt(feedback, native_tools=True)
             external, resume = "get_job" if feedback else None, None
 
 

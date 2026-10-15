@@ -594,6 +594,16 @@ def _runtime_meta_from_ctx(ctx: Any) -> dict[str, Any]:
     return _read_json_file(Path(run_meta_dir) / f"{run_id}.json")
 
 
+def _iteration_diagnostics_from_context(
+    ctx: Any, metrics: dict[str, Any], strategy_spec: dict[str, Any]
+) -> dict[str, Any]:
+    from core.iteration_diagnostics import build_iteration_diagnostics
+
+    return build_iteration_diagnostics(
+        metrics=metrics, report=getattr(ctx, "diagnostic_report", None), strategy_spec=strategy_spec
+    )
+
+
 def _compact_issues(raw_issues: Any, *, max_items: int = 50) -> list[dict[str, Any]]:
     if not isinstance(raw_issues, list):
         return []
@@ -1258,6 +1268,7 @@ def _run_agent_strategy_backtest_once(
     descriptor = getattr(ctx, "strategy_descriptor", None)
     metrics = _metrics_from_result(result)
     strategy_spec = _strategy_spec_from_descriptor(descriptor)
+    iteration_diagnostics = _iteration_diagnostics_from_context(ctx, metrics, strategy_spec)
     promotion_mode = static_check_profile == PROMOTION_STATIC_CHECK_PROFILE
     contract_check = _contract_check_from_descriptor(descriptor, strict=bool(promotion_mode))
     execution_contract = _execution_contract_from_context(ctx)
@@ -1342,6 +1353,7 @@ def _run_agent_strategy_backtest_once(
         "strategy_spec": strategy_spec,
         "contract_check": contract_check,
         "execution_contract": execution_contract,
+        "diagnostics_summary": iteration_diagnostics,
         "portfolio_construction": _json_safe(descriptor.advanced.portfolio_construction.to_dict())
         if descriptor is not None and hasattr(descriptor, "advanced")
         else {},

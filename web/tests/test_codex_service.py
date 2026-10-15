@@ -271,15 +271,23 @@ def test_canonical_audit_warnings_do_not_require_promotion(summary, request_data
     assert qualified(summary, request_data)
 
 
-def test_authoring_prompt_provides_complete_public_contract_without_private_sources(request_data, tmp_path):
+@pytest.mark.parametrize("native_tools", [False, True])
+def test_authoring_prompt_provides_complete_public_contract_without_private_sources(
+    request_data, tmp_path, native_tools
+):
     from strategies.authoring.public_contract import public_authoring_contract
 
-    prompt = authoring_prompt(ROOT, request_data)
+    request_data["requirement"] = "保留个股动量逻辑，无额外择时，不使用市场宽度过滤。"
+    prompt = authoring_prompt(ROOT, request_data, native_tools=native_tools)
     for relative in ("strategies/templates/FRAMEWORK_CAPABILITIES.md", "strategies/templates/capability_showcase.py"):
         assert (ROOT / relative).read_text(encoding="utf-8") not in prompt
         assert relative not in prompt
-    assert authoring_prompt(tmp_path, request_data) == prompt
+    assert authoring_prompt(tmp_path, request_data, native_tools=native_tools) == prompt
     contract = public_authoring_contract(request_data)
+    fixed, public = prompt.split("固定条件和用户策略要求：", 1)[1].split("\n公开作者合同：\n", 1)
+    assert json.loads(fixed) == request_data
+    assert json.loads(public) == contract
+    assert contract["timing_selection"]["record_in"] == "description.profile.buy_logic"
     assert len(contract["capabilities"]) == 20
     assert "build_shared_panel_feature_graph" in contract["example"]
     assert "slot_broker" in prompt
@@ -366,6 +374,13 @@ def test_invalid_and_unmet_backtests_keep_conditions_and_iterate_same_source(tas
     assert conditions == [request_data] * 3
     assert "因果性校验失败" in prompts[1]
     assert '"cum_return": 0.1' in prompts[2]
+    from strategies.authoring.public_contract import iteration_guidance
+
+    invalid_prompt, unmet_prompt = json.loads(prompts[1]), json.loads(prompts[2])
+    assert invalid_prompt["iteration_guidance"] == unmet_prompt["iteration_guidance"] == iteration_guidance()
+    assert invalid_prompt["feedback"]["performance_analysis_allowed"] is False
+    assert unmet_prompt["feedback"]["performance_analysis_allowed"] is True
+    assert unmet_prompt["feedback"]["diagnostics_summary"]["timing"]["status"] == "not_collected"
 
 
 def test_cancel_between_generation_and_backtest_is_terminal(task, candidate, request_data):

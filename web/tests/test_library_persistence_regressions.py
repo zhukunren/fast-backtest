@@ -88,10 +88,9 @@ def test_run_single_writes_result_metrics_into_cached_meta(tmp_path, monkeypatch
 
     result = library._run_single("demo")
 
-    assert result["status"] == "completed"
     assert captured["run_result"] is fake_result
     meta = captured["meta"]
-    assert meta["extra"]["status"] == "completed"
+    assert (result["status"], meta["extra"]["status"]) == ("completed", "completed")
     assert meta["result"]["final_net_value"] == 1.23
     assert round(meta["result"]["cum_return"], 6) == 0.23
     assert meta["result"]["max_drawdown"] == 0.12

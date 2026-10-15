@@ -407,7 +407,14 @@ def authoring_prompt(root: Path, request: dict, *, native_tools: bool = False) -
         + "不执行宿主命令、不读取私有文件；后端固定条件并运行真实回测。不得使用未来数据、改变输入键、行序或 OHLCV。"
         "项目接口只从 strategies.api 导入，可使用 NumPy/Pandas 和允许的基础依赖。"
         "每轮修改同一策略，不引入 campaign/promotion/sealed validation。"
+        "日期、数据、股票池、引擎、费用、组合参数和目标等固定条件保持不变；真实回测有效且所有固定目标首次达标即停止。"
         "依据公开接口、字段和完整能力目录编写策略；中性示例不产生信号，需要自行实现策略公式。"
+        "首次编写前按公开合同 timing_selection 判断是否需要额外择时、所选信息为何匹配策略假设、"
+        "以及相较一个适用替代方案的选择理由；遵守用户明确指定的择时要求，无额外择时也是有效选择。"
+        "将简短结论写入现有 description.profile.buy_logic，选择改变时更新。"
+        "指数趋势、市场宽度、波动状态和成交活跃度参考没有优先排名；不要默认套用宽度或示例阈值。"
+        "核对当前引擎/模式限制和实际输入，能力可用不代表数据已提供；缺口须说明，不能改固定条件绕过。"
+        "这些选择说明不要求额外回测、候选池或对照实验，不新增达标门槛。"
         "参考公式与参数不是必须照搬的策略。严格使用用户选择的 portfolio_engine 与 run_mode，不能在迭代中切换。"
         "动态目标仓位须按固定 target_exposure、max_positions、rebalance_frequency 声明 portfolio_construction，"
         "不声明 TopN/槽位；单股模式使用 build_single_signals，STRATEGY_META 的槽位固定为 1x1。\n"
@@ -420,23 +427,9 @@ def authoring_prompt(root: Path, request: dict, *, native_tools: bool = False) -
 
 
 def single_template() -> str:
-    return """import pandas as pd
-from strategies.api import BaseStrategy, finalize_signals
+    from strategies.authoring.public_examples import single_example
 
-STRATEGY_META = {"strategy_contract_version": "2.0", "execution_mode": "single",
-                 "sort_spec": ["-score"], "portfolio_num_j": 1, "portfolio_num_i": 1}
-
-class Strategy(BaseStrategy):
-    STRATEGY_META = STRATEGY_META
-
-    def build_single_signals(self, df):
-        # Preserve the input keys, row order and OHLCV. Sort before time-series operations.
-        out = df.copy()
-        out["score"] = 0.0
-        buy_cond = pd.Series(False, index=out.index, dtype=bool)
-        sell_cond = pd.Series(False, index=out.index, dtype=bool)
-        return finalize_signals(out, buy_cond, sell_cond)
-"""
+    return single_example()
 
 
 def fixed_candidate(request: dict) -> dict:

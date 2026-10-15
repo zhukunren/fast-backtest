@@ -26,6 +26,7 @@ from .diagnostic_projection import (
     _safe_float,
     _summary_row,
 )
+from .iteration_observations import _build_iteration_observations
 
 
 def _build_issues(report: dict[str, Any]) -> tuple[list[dict[str, Any]], list[str]]:
@@ -189,6 +190,7 @@ def _build_report_core(
         },
         "metrics": _metrics_from_equity(merged_df),
         "trade_diagnostics": _build_trade_diagnostics(trades_df, fills_df),
+        "iteration_observations": _build_iteration_observations(trades_df, fills_df, cost_summary_df, merged_df),
         "concentration": {
             **_build_slot_concentration(processed_dfs, merged_df=merged_df),
             **_build_trade_concentration(trades_df),

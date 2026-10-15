@@ -2,21 +2,9 @@
 
 from __future__ import annotations
 
-import math
-
+from core.iteration_diagnostics import normalize_iteration_metrics, project_iteration_diagnostics
 from web.codex_runtime_port import pending_strategy_save
 
-_METRICS = frozenset(
-    {
-        "cum_return",
-        "max_drawdown",
-        "actual_segment_win_rate",
-        "annual_return",
-        "sharpe_ratio",
-        "trade_count",
-        "final_net_value",
-    }
-)
 _STATUS = frozenset(
     {"completed", "failed", "no_signal", "static_check_failed", "precheck_failed", "promotion_check_failed"}
 )
@@ -148,13 +136,7 @@ def candidate_feedback(exc: BaseException) -> dict:
 
 def summary_feedback(summary: dict, request: dict, *, valid: bool, qualified: bool) -> dict:
     """Expose useful metrics and business failure categories, not raw summaries."""
-    raw_metrics = summary.get("metrics")
-    raw_metrics = raw_metrics if isinstance(raw_metrics, dict) else {}
-    metrics = {
-        key: value
-        for key, value in raw_metrics.items()
-        if key in _METRICS and type(value) in {int, float} and math.isfinite(value)
-    }
+    metrics = normalize_iteration_metrics(summary.get("metrics"))
     unmet = []
     for key, (metric, maximum) in _TARGETS.items():
         threshold = request.get(key)
@@ -175,6 +157,8 @@ def summary_feedback(summary: dict, request: dict, *, valid: bool, qualified: bo
         "valid": bool(valid),
         "qualified": bool(qualified),
         "metrics": metrics,
+        "diagnostics_summary": project_iteration_diagnostics(summary.get("diagnostics_summary")),
+        "performance_analysis_allowed": bool(valid),
         "objective": {"passed": bool(qualified), "unmet": unmet},
         "status": status if status in _STATUS else "failed",
         "audit": {"status": audit_status if audit_status in _CHECK_STATUS else "not_run"},

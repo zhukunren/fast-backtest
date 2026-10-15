@@ -66,6 +66,11 @@ Web 阅读体验与故障提示分层见 `web/README.md`：固定页签、手机
 ### 架构与验证
 - [Codex Web 策略生产隔离与源码保密执行计划](architecture/CODEX_WEB_STRATEGY_ISOLATION_EXECUTION_PLAN_2026-10-12.md) - `IMPLEMENTING / M1_BASIC_CLOSED_LOOP_PASS`：保留 Python SDK，含 40 个任务、依赖、26 条验收及文件落点。P6 五项真实统一复验已同源码通过；第 14 节保留历史失败和剩余验收。P7 的团队内部本机部署与个人 Plus/Pro 认证边界、金融 golden 修复、对抗提示资源待验、完整门禁发现的依赖环及修复见第 15 节；未开放普通用户。
 - `docs/agent/CODEX_ONLY_WORKFLOW.md` - Codex 单策略生产、参数圆整、promotion、campaign 和 sealed holdout 的当前工作流。
+- Web 提示、公开作者合同与本地策略技能的择时选择原则见 `docs/handbook.md`“Codex 策略生产”：按假设选择，
+  平等参考无额外择时/指数/宽度/波动/成交活跃度，区分模式支持和实际数据；固定条件、同策略迭代和达标即停不变。
+  对应公开合同与生成提示回归见 `docs/validation/pydantic.md`。
+- 迭代诊断的四类观察、指标别名、缺失值和成本/持有跨度口径见 `docs/handbook.md`“Codex 策略生产”及
+  `docs/validation/pydantic.md`；Web 普通生成、原生研究和本地技能共用“先诊断再修改”的原则。
 - `web/README.md#codex-策略生产面板` - Python SDK 本机登录、六种组合动画（含 TopN 入槽、买卖日期与槽位资产面积）与三种模式、固定条件回测、个人策略保存/重跑、补充要求与继续研究；普通用户发布和认证限制见执行计划，验证边界见 `docs/validation/pydantic.md`。
 - `docs/CHANGE_RECIPES.md` - 按变更面选择本地最小验证和 CI/full gate 的路由表；机器规则见 `config/change-impact.json`。
 - **`docs/architecture/MODULE_OWNERSHIP.md`** - 主体与日线/Web/因子的实际入口、公共合同、因子作者服务注入、六种引擎差异和导入边界

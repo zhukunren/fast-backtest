@@ -37,7 +37,7 @@
       "status": "core",
       "owner": "backtest",
       "consumers": ["app", "strategies.api"],
-      "tests": ["tests/test_run_modes.py", "tests/test_broker_execution_accounting_edges.py", "tests/test_broker_dynamic_settlement.py", "tests/test_panel_native_contracts.py", "tests/test_dynamic_target_weight_plan.py", "tests/test_dynamic_target_runner.py", "tests/test_dynamic_target_cli.py"],
+      "tests": ["tests/test_run_modes.py", "tests/test_broker_execution_accounting_edges.py", "tests/test_broker_dynamic_settlement.py", "tests/test_panel_native_contracts.py", "tests/test_dynamic_target_weight_plan.py", "tests/test_dynamic_target_runner.py", "tests/test_dynamic_target_cli.py", "tests/test_diagnostic_projection_owner.py"],
       "notes": "Panel-native decisions, execution engines, accounting, evaluation, reporting, and artifacts. engine_batch_support resolves worker configuration once; engine_batch_parallel_common owns planning, frame memory estimates, and reservations. engine_batch_parallel_support executes partitions directly without the retired parallel_plan/runtime facades. context owns panel validation; netvalue.merge calls accounting and risk owners directly. The registered target_weight preset runs descriptor-owned dynamic panel programs through the standard curve/assess session/CLI path, with target, intent, fill, position, daily-account, and program artifacts. Assess reconstructs actual-ledger trade segments from fills plus final marks for open inventory; both modes are restricted to the documented after_close/next_open T+1 contract."
     },
     {
@@ -54,9 +54,9 @@
       "paths": ["core/**"],
       "status": "core",
       "owner": "core",
-      "consumers": ["app", "backtest", "data", "strategies", "web", "factor_runtime", "quant_runtime", "tools/codex_factor.py"],
-      "tests": ["tests/test_core_invariants.py", "tests/test_import_boundaries.py", "tests/test_local_artifact_paths.py", "tests/test_dependency_graph.py"],
-      "notes": "Shared contracts, identities, paths, logging, validation, and infrastructure primitives."
+      "consumers": ["app", "backtest", "data", "strategies", "web", "factor_runtime", "quant_runtime", "tools/codex_factor.py", "tools/agent_strategy_backtest.py"],
+      "tests": ["tests/test_core_invariants.py", "tests/test_import_boundaries.py", "tests/test_local_artifact_paths.py", "tests/test_dependency_graph.py", "tests/test_agent_strategy_backtest_tool.py", "web/tests/test_codex_disclosure_boundary.py"],
+      "notes": "Shared contracts, identities, paths, logging, validation, and infrastructure primitives; core/iteration_diagnostics.py owns bounded authoring observations and canonical metric aliases."
     },
     {
       "id": "v1.data",
@@ -225,15 +225,15 @@
       "internal_modules": 56
     },
     "strategies": {
-      "loaded_owners": 80,
-      "panel": 78,
+      "loaded_owners": 81,
+      "panel": 79,
       "single": 1,
       "fixed_rebalance": 1,
       "web_owners": 29
     },
     "tests": {
-      "python_files": 378,
-      "root_tests": 322,
+      "python_files": 379,
+      "root_tests": 323,
       "web_tests": 56
     }
   },

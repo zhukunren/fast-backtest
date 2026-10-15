@@ -21,6 +21,29 @@ Web Codex 生产请求固定日期、组合引擎、运行模式、适用的槽�
 按所选接口提供 TopN、动态目标仓位或单股参考，不直接注入内部文档和完整参考源码。默认组合仍为 `slot_broker`，所有任务启用费用、排除 ST/北交所，
 模型不得在迭代中改变用户选择。静态筛查和进程生命周期管理不构成恶意代码沙箱。
 
+公开作者合同的 `timing_selection` 提供平等的无额外择时、指数趋势、宽度、波动和成交活跃度参考，
+要求简述策略假设、选择依据与适用替代方案，写入现有 `description.profile.buy_logic`，不新增响应字段。
+该合同不读取实际行情，因此数据状态为 `not_inspected`；指数/板块择时在动态目标仓位下明确不可用，
+普通信号模式仍须确认所需数据，单股模式不宣称有完整市场截面。本地技能遵循相同原则。
+`web/tests/test_codex_disclosure_boundary.py` 覆盖按引擎/模式的限制和未知数据状态，
+`web/tests/test_codex_service.py` 覆盖两种生成提示中的完整合同、用户固定要求与既有达标即停循环。
+这些属于作者指引回归，不证明真实模型已消除择时偏向；不增加强制对照实验或改变回测有效性、达标标准。
+
+迭代反馈的 `diagnostics_summary` 使用 `core/iteration_diagnostics.py` 的有界数据合同。
+`backtest/reporting/iteration_observations.py` 生成完整表统计并纳入渐进类型清单；共享作者合同的
+`iteration_prompt` 服务普通生成与原生研究。canonical runner 只读取本轮 `ctx.diagnostic_report`，
+不根据报告中的路径加载其他文件。Web 对新产物和历史持久化反馈重复做
+相同白名单投影，剔除未知字段、布尔型数字、非有限数和任意说明文本；观察缺失保持 null，不补零。
+指标别名采用 canonical 优先且重复投影稳定：`actual_segment_trade_count -> trade_count`、
+`actual_segment_avg_trade_return -> avg_trade_return`、`annualized_return -> annual_return`、`sharpe -> sharpe_ratio`。
+canonical 值无效时不回退到可能属于另一口径的旧别名。`performance_analysis_allowed` 仅在回测有效时为 true。
+持有跨度优先使用已有持仓日，否则从记录的买卖日期与本轮交易日序列推导，缺失或越界日期不纳入样本；
+退出原因只提供具名原因及其他原因的计数。成本基于完整成交表及完整摘要范围，禁止从 head 样本推断总额；
+`fee_cost` 使用账本费用，`total_cost` 在费用与滑点均可用时求和，百分比拖累不与金额混用。
+`tests/test_diagnostic_projection_owner.py` 覆盖这些口径与缺失值，`tests/test_agent_strategy_backtest_tool.py`
+覆盖摘要接线，Web 披露边界测试覆盖别名、幂等重投影和脱敏。普通/原生循环回归同时覆盖无效修复、有效未达标
+反馈、固定条件、同一策略与达标立即停止；这些工程用例不启动真实模型生产。
+
 待实施的 Web 策略隔离验证见
 [Codex Web P0–P7 执行计划](../architecture/CODEX_WEB_STRATEGY_ISOLATION_EXECUTION_PLAN_2026-10-12.md)
 （`IMPLEMENTING / M1_BASIC_CLOSED_LOOP_PASS`）。基础隔离预览与真实 SDK 闭环已实施，实际证据与尚未覆盖的能力见该计划第 10–14 节；普通账号新建/重跑仍关闭，已有合格任务仅允许本人保存。

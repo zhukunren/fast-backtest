@@ -29,7 +29,7 @@ def research(monkeypatch, tmp_path, request_data):
         lease.cancel()
 
 
-def research_bridge(candidate, events, *, cancel_on_close=False):
+def research_bridge(candidate, events, *, cancel_on_close=False, initial_valid=False):
     class Bridge:
         def __init__(self, *, native_tools):
             assert native_tools
@@ -40,7 +40,11 @@ def research_bridge(candidate, events, *, cancel_on_close=False):
             assert op == "research"
             events.append(("turn", kwargs.get("external_tool")))
             if self.turn == 2:
-                assert json.loads(kwargs["prompt"])["jobs"][0]["result"]["valid"] is False
+                from strategies.authoring.public_contract import iteration_guidance
+
+                feedback = json.loads(kwargs["prompt"])
+                assert feedback["jobs"][0]["result"]["valid"] is initial_valid
+                assert feedback["iteration_guidance"] == iteration_guidance()
             kwargs["on_session"]({"thread_id": "native-thread"})
             tool = kwargs["on_tool"]
             current = tool("read_candidate", {})
@@ -63,19 +67,29 @@ def research_bridge(candidate, events, *, cancel_on_close=False):
     return Bridge
 
 
-def test_native_loop_repairs_invalid_then_stops_and_saves_after_cleanup(
-    research, monkeypatch, candidate, request_data, summary
+@pytest.mark.parametrize("initial_valid", [False, True])
+def test_native_loop_repairs_invalid_or_unmet_then_stops_and_saves_after_cleanup(
+    research, monkeypatch, candidate, request_data, summary, initial_valid
 ):
     calls, events = [], []
 
     def backtest(path, output, request, lease, settings):
         assert request == request_data
         calls.append(path)
-        return {**summary, "contract_check": {"ok": False}} if len(calls) == 1 else summary
+        if len(calls) == 1:
+            return (
+                {**summary, "objective": {"passed": False}, "metrics": {**summary["metrics"], "cum_return": 0.1}}
+                if initial_valid
+                else {**summary, "contract_check": {"ok": False}}
+            )
+        return summary
 
     monkeypatch.setattr(service, "_backtest", backtest)
     execute_research(
-        research, request_data, runtime=service.runtime_port(), bridge_factory=research_bridge(candidate, events)
+        research,
+        request_data,
+        runtime=service.runtime_port(),
+        bridge_factory=research_bridge(candidate, events, initial_valid=initial_valid),
     )
     task = service.get_run(TASK)
     assert task["status"] == "qualified" and task["save_status"] == "saved" and not task["running"]

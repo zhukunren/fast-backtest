@@ -41,7 +41,10 @@ PROGRESSIVE_GROUPS = {
         "backtest/orchestration/assessment_projection.py",
         "backtest/orchestration/result_projection.py",
     ),
-    "reporting_diagnostics": ("backtest/reporting/diagnostic_projection.py",),
+    "reporting_diagnostics": (
+        "backtest/reporting/diagnostic_projection.py",
+        "backtest/reporting/iteration_observations.py",
+    ),
     "web_library_runtime": (
         "web/library_metadata_contract.py",
         "web/library_runtime_batch.py",

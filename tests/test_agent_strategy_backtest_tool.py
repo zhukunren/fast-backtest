@@ -67,6 +67,22 @@ def test_dynamic_target_weight_requests_full_execution_artifacts() -> None:
     assert agent_strategy_backtest._dynamic_execution_artifact_policy({"portfolio.engine": "broker"}) is None
 
 
+def test_iteration_diagnostics_read_only_current_report_and_preserve_missing_values(monkeypatch) -> None:
+    def reject_path_read(*args, **kwargs):
+        raise AssertionError("diagnostic projection must not open paths from metadata")
+
+    monkeypatch.setattr(agent_strategy_backtest, "_read_json_file", reject_path_read)
+    ctx = SimpleNamespace(meta={"artifacts": {"diagnostics_path": "private_old_report.json"}})
+    result = agent_strategy_backtest._iteration_diagnostics_from_context(
+        ctx, {"actual_segment_trade_count": 0}, {"use_index_timing": False}
+    )
+    assert result["selection"]["observations"]["trade_count"] == 0
+    assert result["holding"]["status"] == "not_collected"
+    assert result["cost"]["observations"]["total_cost"] is None
+    assert result["timing"]["observations"]["index_timing_enabled"] is False
+    assert result["timing"]["observations"]["blocked_candidate_count"] is None
+
+
 def test_fixed_allocation_contract_checks_actual_execution_and_refuses_promotion():
     import pandas as pd
 
@@ -553,6 +569,11 @@ def test_agent_strategy_backtest_success_writes_artifacts_and_evaluates_objectiv
         return SimpleNamespace(
             ctx=SimpleNamespace(
                 run_id="run-001",
+                diagnostic_report={
+                    "trade_diagnostics": {"trade_count": 999, "fill_count": 30},
+                    "concentration": {"slot_count": 4, "top1_slot_profit_share": 0.9},
+                    "iteration_observations": {"selection": {"fill_count": 30}, "cost": {"commission": 12.0}},
+                },
                 tag_log_path=tmp_path / "run" / "runtime" / "logs" / "backtest_run-001.log",
                 run_meta_dir=run_meta_dir,
                 meta={
@@ -593,6 +614,12 @@ def test_agent_strategy_backtest_success_writes_artifacts_and_evaluates_objectiv
     assert result["static_check"]["strict_authoring"] is False
     assert result["promotion_ready"] is False
     assert result["metrics"]["cum_return"] == pytest.approx(4.25)
+    diagnostics = result["diagnostics_summary"]
+    assert diagnostics["selection"]["observations"]["trade_count"] == 20
+    assert diagnostics["selection"]["observations"]["fill_count"] == 30
+    assert diagnostics["selection"]["observations"]["top1_slot_profit_share"] == 0.9
+    assert diagnostics["cost"]["observations"]["commission"] == 12.0
+    assert diagnostics["cost"]["observations"]["total_cost"] is None
     assert result["objective"]["passed"] is True
     assert result["contract_check"]["status"] == "pass"
     assert result["audit"]["status"] == "warn"

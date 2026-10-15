@@ -62,6 +62,14 @@ def test_llm_authoring_documents_and_templates_do_not_teach_retired_contracts() 
     assert offenders == []
 
 
+def test_iteration_diagnostic_contract_requires_authoring_and_runtime_validation() -> None:
+    from tools.verify_changed import build_plan
+
+    plan = build_plan(["core/iteration_diagnostics.py"])
+    assert not plan.unknown_paths
+    assert {"authoring", "offline_smoke", "perf"} <= set(plan.local_gates)
+
+
 @pytest.mark.parametrize("profile", ["rule", "factor", "panel"])
 def test_rendered_scaffolds_use_only_the_stable_strategy_api(profile: str, tmp_path: Path) -> None:
     source = scaffold_module._render_strategy(f"llm_gate_{profile}", profile, resolve_capabilities(profile))
