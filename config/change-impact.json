@@ -369,6 +369,8 @@
         "data/pit_contract.py",
         "tools/git_path_guard.py",
         "tools/output_gc*.py",
+        "tools/output_gc.service",
+        "tools/output_gc.timer",
         "tools/archive_research_evidence.py",
         "tools/cleanup_immediate.ps1",
         "temp_docx_extract/**",

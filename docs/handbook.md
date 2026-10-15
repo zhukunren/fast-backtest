@@ -334,6 +334,7 @@ panel 不在当前 Git 历史中时，新的 freeze 会开启新的 evidence ser
 ```powershell
 python tools\output_gc.py paths
 python tools\output_gc.py prune --older-than-hours 168
+python tools\output_gc.py artifacts --retention-days 7
 python tools\output_gc.py logs --retention-days 30
 ```
 
@@ -342,6 +343,13 @@ python tools\output_gc.py logs --retention-days 30
 未过期路径和链接均受保护。`output/paper_archive/`、`output/paper_experiments/` 和
 `output/paper_release/` 由研究证据所有者管理，`logs` 将旧 Web/进程日志集中到
 `output/logs/<component>/`，并只把超过保留期的运维日志列为删除候选。
+
+`artifacts` 只处理 `output/tools/*` 和无关联的 `output/codex_web_runs/*`，默认保留 7 天，
+使用整棵子树的最新修改时间；嵌套 `PIN`/`ACTIVE`（也支持带点前缀）、根链接和忙碌回测锁均保护，
+不跟随子树中的链接。Web 运行识别 `codex-<32位ID>` 及 `test_<32位ID>` 测试产物。
+Web 数据库中的所有任务及已安装策略关联的目录保留；数据库不可读时保留全部 Web 运行目录。
+执行删除前重新检查。每日北京时间 04:30 的 systemd 定时清理安装说明见 `docs/STORAGE_GOVERNANCE.md`；
+每轮 JSON 报告覆盖写入 `output/logs/maintenance/output-gc-*.json`。
 
 写盘模式把 V1 后端产物发布到 release 隔离目录：
 

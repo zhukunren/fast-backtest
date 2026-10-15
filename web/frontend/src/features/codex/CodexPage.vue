@@ -854,10 +854,35 @@ onBeforeUnmount(() => {
                 </section>
                 <section class="configuration-section" aria-label="持仓配置">
                   <h3>{{ runMode === 'single' ? '验证股票' : '持仓配置' }}</h3>
+                  <p v-if="usesSlots" id="codex-holdings-help" class="configuration-note">
+                    组合数量是持仓分组数，每组持仓是每组最多持有的股票数。当前 {{ slotsJ }} 组 × {{ slotsI }} 只，共
+                    {{ slotsJ * slotsI }} 个持仓槽位。
+                    <template v-if="portfolioEngine === 'slot_broker'">
+                      初始资金按槽位等分，各槽位独立使用自己的资金，卖出后的余额用于后续补仓。
+                    </template>
+                  </p>
+                  <p v-else-if="dynamic" id="codex-holdings-help" class="configuration-note">
+                    目标总仓位是计划投入股票的资产比例，剩余部分保留现金；最多持仓数是同时持有股票的数量上限。
+                    按所选调仓频率生成目标权重，下一交易日开盘执行，实际仓位还受风控和成交条件影响。
+                  </p>
+                  <p v-else-if="configured" id="codex-holdings-help" class="configuration-note">
+                    按下方指定的股票和目标权重建立组合，并按所选频率调仓。权重按组合总资产的百分比填写，合计须为
+                    100%；两次调仓之间，实际权重会随股价变化。
+                  </p>
+                  <p v-else id="codex-holdings-help" class="configuration-note">
+                    填写需要验证的股票代码，以六位数字加 .SH 或 .SZ 结尾，例如 300001.SZ。
+                  </p>
                   <div class="codex-fields">
                     <template v-if="usesSlots"
                       ><label
-                        >组合数量<input v-model.number="slotsJ" type="number" required min="1" max="20" step="1"
+                        >组合数量<input
+                          v-model.number="slotsJ"
+                          type="number"
+                          required
+                          min="1"
+                          max="20"
+                          step="1"
+                          aria-describedby="codex-holdings-help"
                       /></label>
                       <label
                         >每组持仓<input
@@ -866,6 +891,7 @@ onBeforeUnmount(() => {
                           required
                           min="1"
                           max="20"
+                          aria-describedby="codex-holdings-help"
                           step="1" /></label
                     ></template>
                     <label v-if="runMode === 'single'"
@@ -874,6 +900,7 @@ onBeforeUnmount(() => {
                         v-model="singleStock"
                         required
                         pattern="[0-9]{6}\.(SH|SZ)"
+                        aria-describedby="codex-holdings-help"
                         placeholder="300001.SZ"
                     /></label>
                     <template v-if="dynamic"
@@ -886,6 +913,7 @@ onBeforeUnmount(() => {
                           min="0.1"
                           max="100"
                           step="0.1"
+                          aria-describedby="codex-holdings-help"
                       /></label>
                       <label
                         >最多持仓数<input
@@ -895,10 +923,11 @@ onBeforeUnmount(() => {
                           required
                           min="1"
                           max="20"
+                          aria-describedby="codex-holdings-help"
                           step="1" /></label
                     ></template>
                     <label v-if="dynamic || configured"
-                      >调仓频率<select id="codex-frequency" v-model="frequency">
+                      >调仓频率<select id="codex-frequency" v-model="frequency" aria-describedby="codex-holdings-help">
                         <option value="daily">每天</option>
                         <option :value="configured ? 'week_start' : 'week_end'">
                           {{ configured ? '周初' : '周末决策，下一交易日执行' }}
@@ -917,6 +946,7 @@ onBeforeUnmount(() => {
                           v-model="item.symbol"
                           required
                           pattern="[0-9]{6}\.(SH|SZ)"
+                          aria-describedby="codex-holdings-help"
                           placeholder="300001.SZ"
                       /></label>
                       <label
@@ -927,6 +957,7 @@ onBeforeUnmount(() => {
                           min="0.1"
                           max="100"
                           step="0.1"
+                          aria-describedby="codex-holdings-help"
                       /></label>
                       <button
                         type="button"

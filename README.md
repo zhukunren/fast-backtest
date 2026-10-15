@@ -597,10 +597,17 @@ python tools\output_gc.py paths
 
 ```powershell
 python tools\output_gc.py prune --older-than-hours 168
+python tools\output_gc.py artifacts --retention-days 7
 python tools\output_gc.py logs --retention-days 30
 ```
 
 默认 dry-run；添加 `--apply` 实际执行
+
+`artifacts` 清理超过 7 天未修改的 `output/tools/*` 和无任务记录、无已安装策略关联的
+`output/codex_web_runs/*`（含 `test_<32位ID>`），以目录内最新修改时间为准；保护嵌套 `PIN`/`ACTIVE`、
+根链接和忙碌回测锁，清理时不跟随子树中的链接。
+已登记任务（含已完成任务）、命名回测结果、正式 generations 和论文证据保留。
+Linux 每天北京时间 04:30 的定时任务安装与查看命令见 [存储治理指南](docs/STORAGE_GOVERNANCE.md)。
 
 ## 限制与范围
 

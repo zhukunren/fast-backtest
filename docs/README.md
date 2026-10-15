@@ -82,8 +82,8 @@ Web 阅读体验、故障提示分层及生产启动的令牌长度配置见 `we
 - `config/web_strategy_drift_baseline.json` - Web 策略 drift 的受审计基线；只有确认 owner/迁移变化后才能更新。
 - `tests_support/web_strategy_inventory.py` - 按配置动态发现 Web 策略；历史迁移清单保留完整比较，新增策略自动进入产品合同与作者门禁，规则见 `docs/validation/pydantic.md`。
 - `config/web_strategy_drift_dispositions.json` - 6 个 Web logic drift owner 的人工处置记录；门禁要求每个漂移项都有明确保留或退役决定，不引入跨策略共享实现。
-- `docs/STORAGE_GOVERNANCE.md` - 存储治理指南：output/paper_archive 论文证据归档、.tmp/jshs 工作树清理、自动 GC 范围和定期维护流程。
-- `tools/output_gc.py` - 查看仓库外 cache/temp 共享路径并清理过期工作区和运维日志；所有变更默认 dry-run，研究证据目录不处理。
+- `docs/STORAGE_GOVERNANCE.md` - 存储治理指南：每日 04:30 的 output 定时清理、7 天工具/无关联运行产物、30 天日志、论文证据归档和工作树维护。
+- `tools/output_gc.py` - 查看 cache/temp 路径并清理过期工作区、工具产物、无关联 Web 运行和运维日志；默认 dry-run，保留任务、已安装策略与研究证据。定时配置见 `tools/output_gc.service` / `tools/output_gc.timer`。
 - `tools/cleanup_immediate.ps1` - 立即释放空间的安全清理脚本：删除历史重构工作树、prunable worktrees 和旧 agent 运行产物。
 - `docs/paper_submission/README.md` - SoftwareX 历史投稿包、证据摘要和 release 记录；其中的论文实验、重放和文档构建入口仅对应不可变历史归档，当前源码不再维护这些 runner。
 - `docs/paper_submission/research_snapshot_release.md` - 已评价 V1 软件快照的历史边界、候选轨迹、发布身份和归档证据；快照构建与审计命令只适用于对应的不可变 release。

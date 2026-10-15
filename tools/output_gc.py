@@ -32,6 +32,7 @@ from core.local_artifact_paths import (  # noqa: E402
     pytest_workspace_root,
     temp_root,
 )
+from tools.output_gc_artifacts import prune_output_artifacts  # noqa: E402
 from tools.output_gc_logs import apply_log_cleanup, plan_log_cleanup  # noqa: E402
 from tools.output_gc_pruning import prune_temporary_storage  # noqa: E402
 
@@ -81,6 +82,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
     prune.add_argument("--older-than-hours", type=float, default=7 * 24.0)
     prune.add_argument("--apply", action="store_true")
     prune.add_argument("--json-out", type=Path)
+    artifacts = commands.add_parser(
+        "artifacts", help="Expire tool outputs and unreferenced Web runs; default is dry-run."
+    )
+    artifacts.add_argument("--retention-days", type=float, default=7.0)
+    artifacts.add_argument("--apply", action="store_true")
+    artifacts.add_argument("--json-out", type=Path)
     logs = commands.add_parser("logs", help="Consolidate scattered operational logs and prune expired files.")
     logs.add_argument("--retention-days", type=float, default=30.0)
     logs.add_argument("--apply", action="store_true")
@@ -100,6 +107,11 @@ def main(argv: list[str] | None = None) -> int:
                     apply=bool(args.apply),
                     repository_root=ROOT,
                 ),
+                args.json_out,
+            )
+        elif args.command == "artifacts":
+            _emit(
+                prune_output_artifacts(repository_root=ROOT, retention_days=args.retention_days, apply=args.apply),
                 args.json_out,
             )
         else:

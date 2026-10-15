@@ -220,9 +220,9 @@
   ],
   "counts": {
     "tools": {
-      "python_files": 125,
+      "python_files": 126,
       "direct_entrypoints": 67,
-      "internal_modules": 58
+      "internal_modules": 59
     },
     "strategies": {
       "loaded_owners": 78,
@@ -232,8 +232,8 @@
       "web_owners": 28
     },
     "tests": {
-      "python_files": 362,
-      "root_tests": 314,
+      "python_files": 363,
+      "root_tests": 315,
       "web_tests": 48
     }
   },
