@@ -200,8 +200,8 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `strategies/authoring/recipes/` - 作者指南：常见失败、数据字段、能力选择
 
 ### Web 与前端
-- `web/frontend/README.md` - 策略生产集中设置表单、结果上方的折叠固定条件、逐轮结果与目标差距、日志和源码页签及复用条件新建；前端构建、失败保留当前版本、原子入口切换、旧哈希资源保留及 Nginx 缺失资源回源；发布回归纳入 `test:unit`。
-  依赖修复、前端发布检查和公网资源核对见该文档与 `docs/validation/pydantic.md`；集中设置版证据归档于 `output/tools/strategy_settings_release_20261015/`，此前版本的发布记录保留于 `output/tools/strategy_workbench_release_20261014/`。
+- `web/frontend/README.md` - 策略生产集中设置表单、真实模型名称与 GPT-5.6-Sol 默认值、Astra 灰色禁选、结果上方的折叠固定条件、逐轮结果与目标差距、日志和源码页签及复用条件新建；前端构建、失败保留当前版本、原子入口切换、旧哈希资源保留及 Nginx 缺失资源回源；发布回归纳入 `test:unit`。
+  模型选择版发布证据位于 `output/tools/strategy_models_release_20261015/`。依赖修复、前端发布检查和公网资源核对见该文档与 `docs/validation/pydantic.md`；集中设置版证据归档于 `output/tools/strategy_settings_release_20261015/`，此前版本的发布记录保留于 `output/tools/strategy_workbench_release_20261014/`。
   “页面阅读与视觉验证”章节说明策略与因子目录、详情和对比的密度、信息顺序、状态文案、真实面包屑与八页面视觉验收范围。
   “策略生产面板”章节说明 `/strategy-production` 入口与旧 `/codex` 链接兼容、仅有“独立槽位”“固定权重再平衡”“动态目标权重”三种中文组合选择、统一命名的 SVG 教学演示与直达入口、策略服务状态与登录，以及生产记录删除、缓存导出进度、可展开任务详情、全局任务中心及同标签页刷新恢复的使用与验证。
   教学演示使用相对交易日 `T`、`T+1` 等日期、明确的候选评分标签及同步买卖、跌停受阻与跨日事件说明。
