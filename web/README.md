@@ -24,6 +24,10 @@ loopback，启用 threaded Flask 并固定 `use_reloader=False`；远程
 之后。`WEB_THREADS` 默认 4，可配置为 1 至 64。
 生产启动默认要求 `WEB_ADMIN_TOKEN` 至少 32 字符；专用开发部署可通过
 `WEB_ADMIN_TOKEN_MIN_LENGTH` 显式指定正整数长度下限。令牌始终不能为空，修改配置后需重启服务。
+可配置独立 `WEB_ACCESS_TOKEN` 用于策略生产、回测和操作日志，使用 `X-Web-Access-Token` 请求头；
+它不能授权 `/api/admin/*`。管理员仍可通过 `X-Web-Admin-Token` 访问所有敏感接口。
+配置访问令牌后，生产启动默认要求至少 32 字符，可通过 `WEB_ACCESS_TOKEN_MIN_LENGTH` 显式调整。
+未配置独立访问令牌时沿用管理令牌授权。
 
 本地状态默认每 5 秒 heartbeat，120 秒未更新的 owner lease 会被标记为失败；可用
 `WEB_TASK_HEARTBEAT_SEC` 和 `WEB_TASK_LEASE_TIMEOUT_SEC` 调整，heartbeat 必须小于 lease 的一半。
@@ -191,6 +195,9 @@ Vue 3 前端位于 `web/frontend/`：
 - `/admin`：受限策略安装/可恢复删除、使用 TuShare 更新 Panel、版本检查和 GitHub fast-forward 更新。
 
 策略生产页默认打开“新建策略”，历史与正在运行的记录需从左侧主动选择，轮询不会自动切到旧任务。
+最多有效回测次数默认 20 次、允许 1–40 次，前后端同步校验；固定权重组合只回测 1 次。
+结果页保留回测、日志和运行配置，不提供策略代码查看与下载。受鉴权的
+`GET /api/codex/runs/<task_id>/config` 只返回运行配置；原 `/source` 接口已移除。
 运行模式与组合方式收在默认折叠的高级设置中；组合方式只提供“独立槽位”“固定权重再平衡”“动态目标权重”，持仓规则教学演示使用相同名称。
 内部配置与 API 仍使用 `slot_broker`、`fixed_rebalance`、`target_weight`；命令行引擎支持范围不受页面选择限制。
 页面将账号连接与执行状态表述为策略服务登录和服务状态，提交任务仍须通过实际服务认证。
@@ -388,13 +395,14 @@ python -m web
 服务只使用该显式值校验同源请求，不使用 `Forwarded` 或 `X-Forwarded-*` 推导授权来源。production 模式会
 拒绝 `WEB_DEBUG=1`、非 HTTPS 的公开 origin 和少于 32 字符的 token，
 并让 Waitress 清除不可信代理头；绝不能通过明文 HTTP 发送 token。远程客户端在
-`X-Web-Admin-Token` 请求头中提供该值；主前端会复用 `/admin` 当前会话保存的 token。浏览器敏感请求
+`X-Web-Admin-Token` 请求头中提供管理令牌；普通策略服务可使用独立访问令牌。浏览器敏感请求
 只接受同源 `Origin`，或 `WEB_CORS_ORIGINS` 中逐项列出的可信来源；通配符不授予敏感接口权限。无
 `Origin` 的 CLI 和 Flask test client 保持兼容。版本更新要求 GitHub remote、clean
 worktree、非 detached branch、无分叉，并且只执行 fast-forward；更新完成后可能需要重启服务。
 
-主 Vue 前端复用 `/admin` 当前会话保存的 session token；敏感请求继续通过统一的
-`X-Web-Admin-Token` 头授权。图表依赖由 Vite 构建并随前端产物提供，不加载外部 CDN 脚本。
+主 Vue 前端分别保存访问令牌和管理令牌；策略服务优先发送 `X-Web-Access-Token`，未保存访问令牌时
+可使用当前会话管理令牌。后台只发送 `X-Web-Admin-Token`，访问令牌不会覆盖管理令牌。
+图表依赖由 Vite 构建并随前端产物提供，不加载外部 CDN 脚本。
 
 ## API
 

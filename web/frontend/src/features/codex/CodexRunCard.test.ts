@@ -43,9 +43,8 @@ function render(task = run(), overrides = {}) {
       run: task,
       busy: false,
       active: false,
-      source: '',
       config: '',
-      showSource: false,
+      showConfig: false,
       modeLabel: '组合回测',
       engineLabel: '独立槽位',
       ...overrides,
@@ -200,7 +199,7 @@ describe('strategy production results', () => {
     expect(view.get('.run-stages').text()).toContain('读取配置')
   })
 
-  it('supports keyboard tabs with correct focus, selection, and source loading', async () => {
+  it('supports keyboard tabs with correct focus, selection, and configuration loading', async () => {
     const view = render()
     const tabs = view.findAll<HTMLButtonElement>('[role="tab"]')
     await tabs[0]!.trigger('keydown', { key: 'ArrowRight' })
@@ -210,32 +209,32 @@ describe('strategy production results', () => {
     await tabs[1]!.trigger('keydown', { key: 'End' })
     expect(tabs[2]!.attributes('aria-selected')).toBe('true')
     expect(tabs[2]!.attributes('tabindex')).toBe('0')
-    expect(view.emitted('source')).toHaveLength(1)
+    expect(view.emitted('config')).toHaveLength(1)
     await tabs[2]!.trigger('keydown', { key: 'Home' })
     expect(tabs[0]!.attributes('aria-selected')).toBe('true')
     await tabs[0]!.trigger('keydown', { key: 'ArrowLeft' })
     expect(document.activeElement).toBe(tabs[2]!.element)
   })
 
-  it('does not request source while running and keeps cancellation available across tabs', async () => {
+  it('does not request configuration while running and keeps cancellation available across tabs', async () => {
     const view = render(run({ running: true, status: 'backtesting' }))
     await view.findAll('[role="tab"]')[2]!.trigger('click')
-    expect(view.emitted('source')).toBeUndefined()
+    expect(view.emitted('config')).toBeUndefined()
     expect(view.get('.technical-details > button').attributes('disabled')).toBeDefined()
     expect(view.get('.technical-details').text()).toContain('任务结束后可查看')
     await view.get('.codex-toolbar button').trigger('click')
     expect(view.emitted('cancel')).toHaveLength(1)
   })
 
-  it('preserves source/config downloads and escapes source text', async () => {
-    const view = render(run(), { source: '<script>alert(1)</script>', config: '[run]', showSource: true })
+  it('offers only configuration downloads and escapes configuration text', async () => {
+    const view = render(run(), { config: '[run]\nlabel = <script>alert(1)</script>', showConfig: true })
     await flushPromises()
     await view.findAll('[role="tab"]')[2]!.trigger('click')
-    expect(view.get('.codex-source pre').text()).toBe('<script>alert(1)</script>')
-    expect(view.find('.codex-source script').exists()).toBe(false)
-    await view.get('[aria-label="下载策略源码"]').trigger('click')
-    await view.findAll('.codex-source button')[0]!.trigger('click')
-    expect(view.emitted('download')).toHaveLength(1)
+    expect(view.get('.codex-config pre').text()).toBe('[run]\nlabel = <script>alert(1)</script>')
+    expect(view.find('.codex-config script').exists()).toBe(false)
+    expect(view.text()).not.toContain('源码')
+    expect(view.findAll('.codex-config button')).toHaveLength(1)
+    await view.get('.codex-config button').trigger('click')
     expect(view.emitted('downloadConfig')).toHaveLength(1)
   })
 })

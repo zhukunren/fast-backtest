@@ -552,7 +552,7 @@ def install_run(task_id: str) -> dict:
     if task.get("running") or task.get("status") != "qualified":
         raise CodexRequestError("只有真实回测达标的已完成任务才能安装", 409)
     if task["request"].get("run_mode", "curve") != "curve":
-        raise CodexRequestError("交易评估与单股调试可下载源码和配置；策略目录仅安装组合净值模式", 409)
+        raise CodexRequestError("策略目录仅安装组合净值模式，不支持交易评估与单股调试", 409)
     _, run_root = _paths(task_id)
     source = (run_root / "candidate.py").read_bytes()
     if hashlib.sha256(source).hexdigest() != task.get("source_hash"):

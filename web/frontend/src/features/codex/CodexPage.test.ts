@@ -56,7 +56,7 @@ beforeEach(() => {
       let data: unknown
       if (url.endsWith('/status')) data = { ...ready, authenticated }
       else if (url.endsWith('/capabilities')) data = choices
-      else if (url.endsWith('/source')) data = { source: 'source', config: '[run]\nrun_mode = assess' }
+      else if (url.endsWith('/config')) data = { config: '[run]\nrun_mode = assess' }
       else if (url.endsWith('/runs') && options?.method === 'POST') {
         const run = {
           task_id: 'task',
@@ -171,6 +171,37 @@ describe('Codex production panel', () => {
     expect(wrapper.find('#codex-single-stock').exists()).toBe(true)
     await wrapper.get('.new-task').trigger('click')
     expect(advanced.attributes('open')).toBeUndefined()
+  })
+
+  it('defaults to twenty valid backtests, allows forty, and resets new tasks to twenty', async () => {
+    wrapper = mount(CodexPage)
+    await flushPromises()
+    const budget = wrapper.get<HTMLInputElement>('#codex-iterations')
+    expect(budget.element.value).toBe('20')
+    await budget.setValue(40)
+    expect(budget.element.validity.valid).toBe(true)
+    await wrapper.get('#strategy-requirement').setValue('最多四十次')
+    await wrapper.get('.codex-request').trigger('submit')
+    await flushPromises()
+    const call = vi.mocked(fetch).mock.calls.find(([, options]) => options?.method === 'POST')!
+    expect(JSON.parse(call[1]!.body as string).iterations).toBe(40)
+    await wrapper.get('.new-task').trigger('click')
+    expect(wrapper.get<HTMLInputElement>('#codex-iterations').element.value).toBe('20')
+  })
+
+  it('reveals an out-of-range backtest budget and blocks submission', async () => {
+    vi.mocked(HTMLFormElement.prototype.reportValidity).mockReturnValue(false)
+    wrapper = mount(CodexPage)
+    await flushPromises()
+    await wrapper.get('#strategy-requirement').setValue('次数限制')
+    await wrapper.get('#codex-mode').setValue('single')
+    const budget = wrapper.get<HTMLInputElement>('#codex-iterations')
+    await budget.setValue(41)
+    expect(budget.element.validity.rangeOverflow).toBe(true)
+    await wrapper.get('.codex-request').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('.advanced-settings').attributes('open')).toBeDefined()
+    expect(vi.mocked(fetch).mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false)
   })
 
   it('offers only the three Chinese portfolio rules even when the server returns historical engines', async () => {
@@ -810,7 +841,7 @@ describe('Codex production panel', () => {
       min_win_rate: null,
       portfolio_num_j: 3,
       portfolio_num_i: 2,
-      iterations: 5,
+      iterations: 20,
       portfolio_engine: 'slot_broker',
       run_mode: 'curve',
     })
@@ -985,11 +1016,13 @@ describe('Codex production panel', () => {
     expect(wrapper.text()).not.toContain('安装到策略库')
     await wrapper
       .findAll('button')
-      .find((button) => button.text().includes('策略源码'))!
+      .find((button) => button.text().includes('查看运行配置'))!
       .trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('run_mode = assess')
     expect(wrapper.text()).toContain('下载运行配置')
+    expect(wrapper.text()).not.toContain('源码')
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith('/source'))).toBe(false)
   })
 
   it('keeps the visible configuration and strategy draft when parameter validation fails', async () => {
@@ -1119,7 +1152,7 @@ describe('Codex production panel', () => {
     await brief.trigger('toggle')
     expect(brief.get('.brief-requirement').text()).toContain('历史策略')
     expect(brief.findAll('input, select, textarea')).toHaveLength(0)
-    expect(wrapper.findAll('[role="tab"]').map((tab) => tab.text())).toEqual(['回测与迭代', '生产日志', '源码与配置'])
+    expect(wrapper.findAll('[role="tab"]').map((tab) => tab.text())).toEqual(['回测与迭代', '生产日志', '运行配置'])
     expect(wrapper.get('[role="tablist"]').attributes('aria-label')).toBe('任务详情')
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
     expect(wrapper.get<HTMLElement>('.codex-activity').element.style.display).toBe('none')

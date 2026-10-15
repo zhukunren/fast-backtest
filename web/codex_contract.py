@@ -147,7 +147,7 @@ def normalize_request(data: object) -> dict:
         raise ValueError("结束日期必须不早于开始日期")
     if result["end_date"] > datetime.now().strftime("%Y%m%d"):
         raise ValueError("结束日期不能晚于今天")
-    result["iterations"] = 1 if engine == "fixed_rebalance" else _integer(data.get("iterations", 5), "iterations", 20)
+    result["iterations"] = 1 if engine == "fixed_rebalance" else _integer(data.get("iterations", 20), "iterations", 40)
     if mode != "single" and engine not in {"target_weight", "fixed_rebalance"}:
         for key, default in (("portfolio_num_j", 3), ("portfolio_num_i", 2)):
             result[key] = _integer(data.get(key, default), key, 20)

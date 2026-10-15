@@ -471,6 +471,9 @@ Web 策略，每策略退出 worker。超时、清理、有限重试及状态文
 
 策略生产页 `/strategy-production` 默认展示新建策略，历史与正在运行的记录从左侧主动选择；
 轮询保持当前草稿。运行模式与组合方式位于默认折叠的高级设置，日期、持仓和目标直接展示。
+有效回测次数默认 20 次、上限 40 次，固定权重组合只运行 1 次；新建重置默认，复用条件保留原次数。
+`WEB_ACCESS_TOKEN` 用于普通策略服务，`WEB_ADMIN_TOKEN` 用于后台；前端分别存储，访问令牌不能执行 `/api/admin/*` 管理操作。
+结果页提供回测、日志与运行配置，不再查看或下载策略代码；配置通过受鉴权的 `/api/codex/runs/<task_id>/config` 读取，旧 `/source` 接口已移除。
 
 全部 28 个 checked-in Web 条目都由各自目录独立拥有 `config.ini` 和 `strategy.py`；其中 27 个是信号策略，1 个是动态目标仓位参考策略。
 `strategy.module` 固定为目录内相对路径 `strategy.py`。catalog、源码 hash、策略描述、缓存身份和

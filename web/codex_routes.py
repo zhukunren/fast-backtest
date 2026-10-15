@@ -24,7 +24,6 @@ from web.codex_service import (
     install_run,
     list_runs,
     resume_run,
-    source_for_run,
     start_run,
 )
 from web.maintenance_common import MaintenanceRequestError
@@ -142,9 +141,9 @@ def resume(task_id: str):
     return jsonify({"run": resume_run(task_id, context_provider=generation_context)}), 202
 
 
-@codex_api.get("/runs/<task_id>/source")
-def source(task_id: str):
-    return jsonify({"source": source_for_run(task_id), "config": config_for_run(task_id)})
+@codex_api.get("/runs/<task_id>/config")
+def run_config(task_id: str):
+    return jsonify({"config": config_for_run(task_id)})
 
 
 @codex_api.post("/runs/<task_id>/install")

@@ -21,7 +21,7 @@ SENSITIVE_API_ENDPOINTS = frozenset(
         "codex_api.remove_run",
         "codex_api.cancel",
         "codex_api.resume",
-        "codex_api.source",
+        "codex_api.run_config",
         "codex_api.install",
         "codex_api.conversations",
         "codex_api.new_conversation",
@@ -58,7 +58,7 @@ _SENSITIVE_CONFIG_TOKENS = frozenset(
 
 
 def authorize_sensitive_request():
-    """Authorize a local-only or token-authenticated sensitive request."""
+    """Authorize access APIs separately from administrator-only maintenance."""
     if request.method == "OPTIONS":
         return None
 
@@ -67,10 +67,14 @@ def authorize_sensitive_request():
         return origin_error
 
     configured_token = str(os.environ.get("WEB_ADMIN_TOKEN") or "")
-    if configured_token:
-        supplied_token = str(request.headers.get("X-Web-Admin-Token") or "")
-        if hmac.compare_digest(supplied_token, configured_token):
-            return None
+    supplied_token = str(request.headers.get("X-Web-Admin-Token") or "")
+    if configured_token and hmac.compare_digest(supplied_token, configured_token):
+        return None
+
+    access_token = "" if request.blueprint == "admin_api" else str(os.environ.get("WEB_ACCESS_TOKEN") or "")
+    if access_token and hmac.compare_digest(str(request.headers.get("X-Web-Access-Token") or ""), access_token):
+        return None
+    if configured_token or access_token:
         return jsonify({"error": "admin_auth_required"}), 401
 
     if not _is_loopback_bind_host():

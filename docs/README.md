@@ -206,7 +206,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 
 ### Web 与前端
 - 站点统一使用 Vue 3 前端；旧三套视觉设计原型及选择页已退役，静态目录清理与公网 404 核对见 `web/frontend/README.md`，持仓规则教学页继续保留。
-- `web/frontend/README.md` - 策略生产默认新建、运行模式与组合方式的高级设置、集中表单、真实模型名称与 GPT-5.6-Sol 默认值、Astra 禁选、折叠固定条件、结果/日志/源码页签及复用条件新建；前端构建、失败保留当前版本、原子入口切换、旧哈希资源保留及 Nginx 缺失资源回源；发布回归纳入 `test:unit`。
+- `web/frontend/README.md` - 策略生产默认新建、有效回测默认 20 次且上限 40 次、访问与管理令牌分离、运行模式与组合方式的高级设置、集中表单、真实模型名称与 GPT-5.6-Sol 默认值、Astra 禁选、折叠固定条件、结果/日志/运行配置页签及复用条件新建；停用策略代码查看和下载；前端构建、失败保留当前版本、原子入口切换、旧哈希资源保留及 Nginx 缺失资源回源；发布回归纳入 `test:unit`。
   模型选择版发布证据位于 `output/tools/strategy_models_release_20261015/`。依赖修复、前端发布检查和公网资源核对见该文档与 `docs/validation/pydantic.md`；集中设置版证据归档于 `output/tools/strategy_settings_release_20261015/`，此前版本的发布记录保留于 `output/tools/strategy_workbench_release_20261014/`。
   “页面阅读与视觉验证”章节说明策略与因子目录、详情和对比的密度、信息顺序、状态文案、真实面包屑与八页面视觉验收范围。
   2026-10-16 逐页复核、320–1440px 亮暗主题、详情页签与弹窗证据见 `output/tools/page_visual_20261016/`；手机净值工具折叠、图表刻度、因子对比字段标签与暗色账本边界见该章节及 `docs/validation/pydantic.md`。

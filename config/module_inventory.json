@@ -179,7 +179,7 @@
       "owner": "web backend",
       "consumers": ["browser", "web task workers", "systemd daily refresh"],
       "tests": ["web/tests/test_server_runtime.py", "web/tests/test_library_runtime_contracts.py", "web/tests/test_product_boundary.py", "web/tests/test_library_queue_runtime.py", "web/tests/test_library_worker_process.py", "web/tests/test_daily_refresh.py"],
-      "notes": "Flask composition, API, catalog, bounded resident worker queue, task coordination, artifact projection, maintenance, and the Linux daily_refresh supervisor/private worker boundary."
+      "notes": "Flask composition, API, catalog, bounded resident worker queue, task coordination, artifact projection, maintenance, and the Linux daily_refresh supervisor/private worker boundary. Strategy production exposes configuration only at /api/codex/runs/<task_id>/config; the former source endpoint is removed. Valid backtest budgets default to 20 and are capped at 40."
     },
     {
       "id": "test.python",

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from 'vue'
-import { Activity, Check, Clock3, Code, Download, ExternalLink, Play, Square, Upload } from '@lucide/vue'
+import { Activity, Check, Clock3, Download, ExternalLink, Play, Settings, Square, Upload } from '@lucide/vue'
 import type { Result, Run } from './codexTypes'
 import { serviceMessage } from './codexPresentation'
 import CacheExportTaskPanel from '../../components/CacheExportTaskPanel.vue'
@@ -12,20 +12,18 @@ const props = defineProps<{
   active: boolean
   installedStrategy?: string
   cacheTask?: CacheExportTask
-  source: string
   config: string
-  showSource: boolean
+  showConfig: boolean
   modeLabel: string
   engineLabel: string
 }>()
 const emit = defineEmits<{
   cancel: []
   resume: []
-  source: []
+  config: []
   install: []
   export: []
   refreshCache: []
-  download: []
   downloadConfig: []
 }>()
 const labels: Record<string, string> = {
@@ -40,11 +38,11 @@ const labels: Record<string, string> = {
   failed: '失败',
   cancelled: '已取消',
 }
-type DetailTab = 'results' | 'activity' | 'source'
+type DetailTab = 'results' | 'activity' | 'config'
 const tabs: { id: DetailTab; label: string }[] = [
   { id: 'results', label: '回测与迭代' },
   { id: 'activity', label: '生产日志' },
-  { id: 'source', label: '源码与配置' },
+  { id: 'config', label: '运行配置' },
 ]
 const tabId = useId()
 const activeTab = ref<DetailTab>('results')
@@ -141,9 +139,9 @@ watch(
   },
 )
 watch(
-  () => props.showSource,
+  () => props.showConfig,
   (visible) => {
-    if (visible) activeTab.value = 'source'
+    if (visible) activeTab.value = 'config'
   },
 )
 
@@ -192,7 +190,7 @@ function resultError(result: Result) {
 }
 function selectTab(tab: DetailTab) {
   activeTab.value = tab
-  if (tab === 'source' && !props.showSource && !props.busy && !props.run.running) emit('source')
+  if (tab === 'config' && !props.showConfig && !props.busy && !props.run.running) emit('config')
 }
 function viewQualifiedResult() {
   if (finalResult.value) selectedIteration.value = finalResult.value.iteration
@@ -437,30 +435,24 @@ async function handleTabKeydown(event: KeyboardEvent, tab: DetailTab) {
       </ol>
     </section>
     <section
-      v-show="activeTab === 'source'"
-      :id="`${tabId}-source-panel`"
+      v-show="activeTab === 'config'"
+      :id="`${tabId}-config-panel`"
       role="tabpanel"
-      :aria-labelledby="`${tabId}-source-tab`"
+      :aria-labelledby="`${tabId}-config-tab`"
       class="technical-details"
     >
-      <button type="button" :disabled="busy || run.running" @click="emit('source')">
-        <Code :size="16" />{{ showSource ? '刷新策略源码' : '策略源码' }}
+      <button type="button" :disabled="busy || run.running" @click="emit('config')">
+        <Settings :size="16" />{{ showConfig ? '刷新运行配置' : '查看运行配置' }}
       </button>
-      <p v-if="run.running" class="codex-help">任务结束后可查看并下载策略源码与运行配置。</p>
-      <div v-if="showSource" class="codex-source">
+      <p v-if="run.running" class="codex-help">任务结束后可查看并下载运行配置。</p>
+      <div v-if="showConfig" class="codex-config">
         <div>
-          <h4>strategy.py</h4>
+          <h4>config.ini</h4>
           <button type="button" :disabled="!config" @click="emit('downloadConfig')">
-            <Download :size="16" />下载运行配置</button
-          ><button type="button" aria-label="下载策略源码" :disabled="!source" @click="emit('download')">
-            <Download :size="16" />下载源码
+            <Download :size="16" />下载运行配置
           </button>
         </div>
-        <pre>{{ source || '暂无有效源码' }}</pre>
-        <details v-if="config">
-          <summary>固定运行配置</summary>
-          <pre>{{ config }}</pre>
-        </details>
+        <pre>{{ config || '暂无运行配置' }}</pre>
       </div>
     </section>
     <div v-if="run.running || canResume || canInstall || installedStrategy" class="codex-toolbar">

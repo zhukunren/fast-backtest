@@ -16,7 +16,7 @@ from web.server import app
         ("post", "/api/codex/runs"),
         ("get", "/api/codex/runs/id"),
         ("delete", "/api/codex/runs/id"),
-        ("get", "/api/codex/runs/id/source"),
+        ("get", "/api/codex/runs/id/config"),
         ("post", "/api/codex/runs/id/cancel"),
         ("post", "/api/codex/runs/id/resume"),
         ("post", "/api/codex/runs/id/install"),
@@ -43,6 +43,40 @@ def test_status_exposes_models_without_account_secrets(monkeypatch):
     response = app.test_client().get("/api/codex/status")
     assert response.status_code == 200
     assert response.get_json()["authenticated"] is True
+
+
+def test_run_configuration_does_not_expose_strategy_source(monkeypatch):
+    monkeypatch.setenv("WEB_ADMIN_TOKEN", "secret")
+    monkeypatch.setattr(routes, "config_for_run", lambda task_id: "[run]\nrun_mode = curve")
+    client = app.test_client()
+    headers = {"X-Web-Admin-Token": "secret"}
+    response = client.get("/api/codex/runs/id/config", headers=headers)
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.get_json() == {"config": "[run]\nrun_mode = curve"}
+    assert client.get("/api/codex/runs/id/source", headers=headers).status_code == 404
+
+
+@pytest.mark.parametrize("header", ["X-Web-Access-Token", "X-Web-Admin-Token"])
+def test_access_token_cannot_authorize_admin_requests(monkeypatch, header):
+    monkeypatch.setenv("WEB_ADMIN_TOKEN", "admin-secret")
+    monkeypatch.setenv("WEB_ACCESS_TOKEN", "access-secret")
+    client = app.test_client()
+    response = client.get("/api/admin/task/status", headers={header: "access-secret"})
+    assert response.status_code == 401
+    assert response.headers["Cache-Control"] == "no-store"
+    assert client.get("/api/admin/task/status", headers={"X-Web-Admin-Token": "admin-secret"}).status_code == 200
+
+
+def test_access_apis_accept_access_or_admin_credentials(monkeypatch):
+    monkeypatch.setenv("WEB_ADMIN_TOKEN", "admin-secret")
+    monkeypatch.setenv("WEB_ACCESS_TOKEN", "access-secret")
+    client = app.test_client()
+    for headers in ({"X-Web-Access-Token": "access-secret"}, {"X-Web-Admin-Token": "admin-secret"}):
+        response = client.get("/api/codex/capabilities", headers=headers)
+        assert response.status_code == 200
+        assert response.headers["Cache-Control"] == "no-store"
+    assert client.get("/api/codex/capabilities", headers={"X-Web-Access-Token": "incorrect"}).status_code == 401
 
 
 def test_remote_user_cannot_replace_server_account(monkeypatch):
@@ -147,7 +181,7 @@ def test_delete_record_round_trip_is_authenticated_and_no_store(monkeypatch, tmp
     assert deleted.get_json() == {"deleted": True, "task_id": task_id}
     for method, path in (
         ("get", "/api/codex/runs/" + task_id),
-        ("get", "/api/codex/runs/" + task_id + "/source"),
+        ("get", "/api/codex/runs/" + task_id + "/config"),
         ("post", "/api/codex/runs/" + task_id + "/resume"),
         ("post", "/api/codex/runs/" + task_id + "/install"),
         ("delete", "/api/codex/runs/" + task_id),

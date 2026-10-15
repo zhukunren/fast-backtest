@@ -17,7 +17,7 @@ import {
   X,
 } from '@lucide/vue'
 import { deleteJson, getJson, HttpError, postJson } from '../../api/http'
-import { readStoredAdminToken, storeAdminToken } from '../../api/admin-auth'
+import { readStoredAccessToken, storeAccessToken } from '../../api/access-auth'
 import type { BacktestProgress } from '../../types/library'
 import {
   cacheExportTasks,
@@ -104,21 +104,20 @@ const today = new Date()
 const endDate = ref(
   `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`,
 )
-const iterations = ref(5)
+const iterations = ref(20)
 const slotsJ = ref(3)
 const slotsI = ref(2)
 const minReturn = ref<number | string>(100)
 const maxDrawdown = ref<number | string>(30)
 const minWinRate = ref<number | string>('')
-const token = ref(readStoredAdminToken())
+const token = ref(readStoredAccessToken())
 const needsAuth = ref(false)
 const error = ref('')
 const busy = ref(false)
 const loading = ref(true)
 const loginUrl = ref('')
-const source = ref('')
 const runConfig = ref('')
-const showSource = ref(false)
+const showConfig = ref(false)
 const installed = ref<Record<string, string>>({})
 const historySearch = ref('')
 const historyFilter = ref('all')
@@ -237,10 +236,10 @@ function newTask() {
   selectedId.value = ''
   requirement.value = ''
   model.value = DEFAULT_MODEL
+  iterations.value = 20
   if (historicalEngine.value) portfolioEngine.value = 'slot_broker'
-  source.value = ''
   runConfig.value = ''
-  showSource.value = false
+  showConfig.value = false
   error.value = ''
   historySearch.value = ''
   historyFilter.value = 'all'
@@ -341,8 +340,8 @@ async function refresh(includeAccount = true) {
     refreshing = false
   }
 }
-function submitAdminToken() {
-  storeAdminToken(token.value)
+function submitAccessToken() {
+  storeAccessToken(token.value.trim())
   error.value = ''
   void refresh()
 }
@@ -405,9 +404,8 @@ async function submit() {
     historyFilter.value = 'all'
     runs.value = [result.run, ...runs.value.filter((item) => item.task_id !== result.run.task_id)]
     requirement.value = ''
-    source.value = ''
     runConfig.value = ''
-    showSource.value = false
+    showConfig.value = false
     await refresh()
   })
 }
@@ -434,27 +432,21 @@ async function resume() {
     await refresh()
   })
 }
-async function viewSource() {
+async function viewConfig() {
   const id = selectedId.value
   await act(async () => {
-    const result = await getJson<{ source: string; config?: string }>(
-      `/api/codex/runs/${id}/source`,
-      controller.signal,
-      true,
-    )
+    const result = await getJson<{ config: string }>(`/api/codex/runs/${id}/config`, controller.signal, true)
     if (selectedId.value === id) {
-      source.value = result.source
       runConfig.value = result.config || ''
-      showSource.value = true
+      showConfig.value = true
     }
   })
 }
 function select(run: Run) {
   selectedId.value = run.task_id
   restoreConditions(run)
-  source.value = ''
   runConfig.value = ''
-  showSource.value = false
+  showConfig.value = false
   historyOpen.value = false
   error.value = ''
 }
@@ -565,11 +557,11 @@ async function exportCache() {
     trackCacheExportTask(id, strategyName, result.progress)
   })
 }
-function download(filename = 'strategy.py', content = source.value) {
-  const url = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }))
+function downloadConfig() {
+  const url = URL.createObjectURL(new Blob([runConfig.value], { type: 'text/plain;charset=utf-8' }))
   const anchor = document.createElement('a')
   anchor.href = url
-  anchor.download = filename
+  anchor.download = 'config.ini'
   anchor.click()
   URL.revokeObjectURL(url)
 }
@@ -611,7 +603,7 @@ onBeforeUnmount(() => {
         </a>
       </div>
     </header>
-    <form v-if="needsAuth" class="codex-auth" @submit.prevent="submitAdminToken">
+    <form v-if="needsAuth" class="codex-auth" @submit.prevent="submitAccessToken">
       <p class="codex-auth-hint">填写访问令牌，连接策略服务并查看生产记录。</p>
       <label for="codex-token">访问令牌</label>
       <input id="codex-token" v-model="token" type="password" autocomplete="off" placeholder="输入访问令牌" required />
@@ -761,9 +753,8 @@ onBeforeUnmount(() => {
             :active="active"
             :installed-strategy="installed[selectedId]"
             :cache-task="cacheExportTasks[selectedId]"
-            :source="source"
             :config="runConfig"
-            :show-source="showSource"
+            :show-config="showConfig"
             :mode-label="capabilityLabel(selected.request.run_mode || 'curve', true)"
             :engine-label="
               capabilityLabel(
@@ -772,12 +763,11 @@ onBeforeUnmount(() => {
             "
             @cancel="cancel"
             @resume="resume"
-            @source="viewSource"
+            @config="viewConfig"
             @install="install"
             @export="exportCache"
             @refresh-cache="refreshCacheExportTask(selectedId)"
-            @download="download()"
-            @download-config="download('config.ini', runConfig)"
+            @download-config="downloadConfig"
           />
         </div>
 
@@ -1029,13 +1019,14 @@ onBeforeUnmount(() => {
                     <div v-if="!configured" class="request-section-heading advanced-goals-heading">
                       <h3>{{ runMode === 'single' ? '调试条件' : '执行设置' }}</h3>
                     </div>
-                    <label v-if="!configured"
+                    <label v-if="!configured" for="codex-iterations"
                       >最多有效回测次数<input
+                        id="codex-iterations"
                         v-model.number="iterations"
                         type="number"
                         required
                         min="1"
-                        max="20"
+                        max="40"
                         step="1"
                     /></label>
                     <label v-if="!configured" for="codex-model" class="model-field">

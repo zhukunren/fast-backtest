@@ -95,6 +95,22 @@ def test_production_launcher_rejects_invalid_token_length(value) -> None:
         )
 
 
+def test_production_launcher_checks_separate_access_token_length(monkeypatch) -> None:
+    calls = []
+    monkeypatch.setitem(sys.modules, "waitress", SimpleNamespace(serve=lambda app, **kwargs: calls.append(app)))
+    app = _App()
+    environment = {"WEB_SERVE_MODE": "production", "WEB_ADMIN_TOKEN": "a" * 32, "WEB_ACCESS_TOKEN": "access-secret"}
+    with pytest.raises(RuntimeError, match="WEB_ACCESS_TOKEN with at least 32"):
+        serve_web_app(app, event_logger=_logger, environ=environment)
+    environment["WEB_ACCESS_TOKEN_MIN_LENGTH"] = "6"
+    serve_web_app(app, event_logger=_logger, environ=environment)
+    assert calls == [app]
+    with pytest.raises(RuntimeError, match="WEB_ACCESS_TOKEN with at least 6"):
+        serve_web_app(app, event_logger=_logger, environ={**environment, "WEB_ACCESS_TOKEN": ""})
+    with pytest.raises(RuntimeError, match="WEB_ACCESS_TOKEN_MIN_LENGTH must be a positive integer"):
+        serve_web_app(app, event_logger=_logger, environ={**environment, "WEB_ACCESS_TOKEN_MIN_LENGTH": "invalid"})
+
+
 @pytest.mark.parametrize("value", ["0", "-1", "65", "not-an-integer"])
 def test_launcher_rejects_invalid_thread_count(value: str) -> None:
     with pytest.raises(RuntimeError, match="WEB_THREADS must be an integer between 1 and 64"):

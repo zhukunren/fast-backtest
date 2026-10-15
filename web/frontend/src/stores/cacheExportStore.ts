@@ -104,7 +104,7 @@ async function readCacheExportTask(task: CacheExportTask, signal: AbortSignal): 
         error instanceof HttpError && error.status === 404
           ? '缓存导出任务记录不可用，请重新查询或发起导出。'
           : error instanceof HttpError && error.status === 401
-            ? '无法读取任务状态，请重新验证管理令牌。'
+            ? '无法读取任务状态，请重新验证访问令牌。'
             : isCacheExportTaskActive(task)
               ? '任务状态同步失败，正在重试。'
               : '任务状态同步失败，请刷新任务状态。',

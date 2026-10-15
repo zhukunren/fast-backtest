@@ -132,6 +132,8 @@ def deliver_files(options, candidate):
     [
         {"iterations": 1.5},
         {"iterations": True},
+        {"iterations": 0},
+        {"iterations": 41},
         {"max_drawdown": float("nan")},
         {"min_win_rate": 2},
         {"end_date": "20240100"},
@@ -142,6 +144,16 @@ def deliver_files(options, candidate):
 def test_request_rejects_invalid_or_unbounded_conditions(request_data, patch):
     with pytest.raises((ValueError, TypeError)):
         normalize_request({**request_data, **patch})
+
+
+def test_request_defaults_to_twenty_valid_backtests(request_data):
+    request_data.pop("iterations")
+    assert normalize_request(request_data)["iterations"] == 20
+
+
+@pytest.mark.parametrize("iterations", [1, 20, 40])
+def test_request_accepts_valid_backtest_budget_boundaries(request_data, iterations):
+    assert normalize_request({**request_data, "iterations": iterations})["iterations"] == iterations
 
 
 @pytest.mark.parametrize(
