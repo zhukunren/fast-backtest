@@ -16,6 +16,7 @@ import web.library_metadata as metadata
 from strategies.source_policy import find_strategy_dependency_issues
 from tests_support.library_owners import library
 from tests_support.web_cache import publish_web_cache_fixture
+from tests_support.web_strategy_inventory import assert_web_strategy_inventory, discover_web_strategy_cases
 from web.server import app
 from web.tools import check_strategy_library_health as health_tool
 
@@ -56,7 +57,9 @@ def test_all_web_strategy_entries_reference_owned_local_modules():
         ),
         key=lambda path: path.name.casefold(),
     )
-    assert len(strategy_dirs) == 28
+    cases = discover_web_strategy_cases(include_target_weight=True)
+    assert_web_strategy_inventory(cases)
+    assert {directory.name for directory in strategy_dirs} == {case.name for case in cases}
 
     for strategy_dir in strategy_dirs:
         config = metadata._parse_strategy_config(strategy_dir / "config.ini")

@@ -1,9 +1,5 @@
 from __future__ import annotations
 
-import ast
-import configparser
-from pathlib import Path
-
 import numpy as np
 import pandas as pd
 import pytest
@@ -13,69 +9,17 @@ from backtest.panel_native import PricePanel
 from strategies.api import load_strategy_descriptor
 from strategies.spec import get_strategy_spec
 from tests_support.panel_native_fixtures import run_panel_strategy
-
-ROOT = Path(__file__).resolve().parents[1]
-WEB_STRATEGY_ROOT = ROOT / "web" / "strategy_library"
-STRATEGY_ROOT = ROOT / "strategy_library"
-PRICE_COLUMNS = ("trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount")
+from tests_support.web_strategy_inventory import (
+    assert_web_strategy_inventory,
+    discover_web_strategy_cases,
+    legacy_web_strategy_pairs,
+)
 
 pytestmark = pytest.mark.integration
 
 
-def _active_web_panel_modules() -> tuple[str, ...]:
-    modules: list[str] = []
-    config_paths = sorted(WEB_STRATEGY_ROOT.glob("*/config.ini"), key=lambda path: str(path).casefold())
-    for config_path in config_paths:
-        parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
-        parser.read(config_path, encoding="utf-8")
-        if parser.get("portfolio", "engine", fallback="slot_broker").strip().casefold() == "target_weight":
-            continue
-        configured_module = parser.get("strategy", "module", fallback="").strip()
-        if configured_module.startswith("strategy_library."):
-            modules.append(configured_module)
-            continue
-        source_path = config_path.parent / Path(configured_module.replace("\\", "/"))
-        if not source_path.is_file():
-            continue
-        tree = ast.parse(source_path.read_text(encoding="utf-8"), filename=str(source_path))
-        if not any(isinstance(node, ast.ClassDef) and node.name == "Strategy" for node in tree.body):
-            continue
-        modules.append(".".join(source_path.relative_to(ROOT).with_suffix("").parts))
-    return tuple(sorted(modules, key=str.casefold))
-
-
-ACTIVE_WEB_PANEL_STRATEGIES = _active_web_panel_modules()
-
-_LEGACY_MODULE_OVERRIDES = {
-    "codex_2021_now_star_chinext_3x2": ("strategy_library.generated.codex_2021_now_star_chinext_3x2")
-}
-
-
-def _legacy_strategy_module(web_module: str) -> str:
-    name = web_module.split(".")[-2]
-    override = _LEGACY_MODULE_OVERRIDES.get(name)
-    if override:
-        return override
-    candidates = sorted(
-        (path for path in STRATEGY_ROOT.rglob(f"{name}.py") if path.is_file()), key=lambda path: str(path).casefold()
-    )
-    if len(candidates) != 1:
-        raise AssertionError(f"legacy strategy mapping for {name!r} is ambiguous: {candidates}")
-    return ".".join(candidates[0].relative_to(ROOT).with_suffix("").parts)
-
-
-def _all_active_v1_strategy_modules() -> tuple[str, ...]:
-    modules: set[str] = set(ACTIVE_WEB_PANEL_STRATEGIES)
-    paths = sorted(STRATEGY_ROOT.rglob("*.py"), key=lambda path: str(path).casefold())
-    for source_path in paths:
-        tree = ast.parse(source_path.read_text(encoding="utf-8"), filename=str(source_path))
-        if not any(isinstance(node, ast.ClassDef) and node.name == "Strategy" for node in tree.body):
-            continue
-        modules.add(".".join(source_path.relative_to(ROOT).with_suffix("").parts))
-    return tuple(sorted(modules, key=str.casefold))
-
-
-ALL_ACTIVE_V1_STRATEGIES = _all_active_v1_strategy_modules()
+ACTIVE_WEB_PANEL_CASES = discover_web_strategy_cases()
+LEGACY_WEB_STRATEGY_PAIRS = legacy_web_strategy_pairs()
 
 
 def _panel_frame(*, periods: int = 180) -> pd.DataFrame:
@@ -104,18 +48,16 @@ def _panel_frame(*, periods: int = 180) -> pd.DataFrame:
 
 
 def test_active_web_strategy_inventory_is_config_owned_and_complete() -> None:
-    assert len(ACTIVE_WEB_PANEL_STRATEGIES) == 27
-    assert len(set(ACTIVE_WEB_PANEL_STRATEGIES)) == 27
-    assert sum(module.startswith("strategy_library.") for module in ACTIVE_WEB_PANEL_STRATEGIES) == 0
-    assert sum(module.startswith("web.strategy_library.") for module in ACTIVE_WEB_PANEL_STRATEGIES) == 27
+    assert_web_strategy_inventory(ACTIVE_WEB_PANEL_CASES)
 
 
 @pytest.mark.parametrize(
-    "web_module", ACTIVE_WEB_PANEL_STRATEGIES, ids=lambda module: module.replace("web.strategy_library.", "", 1)
+    ("web_module", "legacy_module"),
+    LEGACY_WEB_STRATEGY_PAIRS,
+    ids=[web.replace("web.strategy_library.", "", 1) for web, _legacy in LEGACY_WEB_STRATEGY_PAIRS],
 )
-def test_web_strategy_migration_preserves_features_and_signals(web_module: str) -> None:
+def test_web_strategy_migration_preserves_features_and_signals(web_module: str, legacy_module: str) -> None:
     """Compare each local Web owner with the module it replaced."""
-    legacy_module = _legacy_strategy_module(web_module)
     legacy = load_strategy_descriptor(legacy_module, reload_module=True)
     current = load_strategy_descriptor(web_module, reload_module=True)
     legacy_run = run_panel_strategy(legacy.strategy, _panel_frame(), spec=get_strategy_spec(module=legacy.strategy))

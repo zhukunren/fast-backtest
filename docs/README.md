@@ -80,6 +80,7 @@ Web 阅读体验、故障提示分层及生产启动的令牌长度配置见 `we
 - `tools/test_run_metrics.py` - 从 JUnit XML 生成测试耗时、失败定位、慢测试和多次运行波动率指标。
 - `tools/public_surface_metrics.py` - 静态统计公共 CLI、Web route 声明、facade 和 compatibility surface。
 - `config/web_strategy_drift_baseline.json` - Web 策略 drift 的受审计基线；只有确认 owner/迁移变化后才能更新。
+- `tests_support/web_strategy_inventory.py` - 按配置动态发现 Web 策略；历史迁移清单保留完整比较，新增策略自动进入产品合同与作者门禁，规则见 `docs/validation/pydantic.md`。
 - `config/web_strategy_drift_dispositions.json` - 6 个 Web logic drift owner 的人工处置记录；门禁要求每个漂移项都有明确保留或退役决定，不引入跨策略共享实现。
 - `docs/STORAGE_GOVERNANCE.md` - 存储治理指南：output/paper_archive 论文证据归档、.tmp/jshs 工作树清理、自动 GC 范围和定期维护流程。
 - `tools/output_gc.py` - 查看仓库外 cache/temp 共享路径并清理过期工作区和运维日志；所有变更默认 dry-run，研究证据目录不处理。
@@ -204,7 +205,8 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
   模型选择版发布证据位于 `output/tools/strategy_models_release_20261015/`。依赖修复、前端发布检查和公网资源核对见该文档与 `docs/validation/pydantic.md`；集中设置版证据归档于 `output/tools/strategy_settings_release_20261015/`，此前版本的发布记录保留于 `output/tools/strategy_workbench_release_20261014/`。
   “页面阅读与视觉验证”章节说明策略与因子目录、详情和对比的密度、信息顺序、状态文案、真实面包屑与八页面视觉验收范围。
   “策略生产面板”章节说明 `/strategy-production` 入口与旧 `/codex` 链接兼容、仅有“独立槽位”“固定权重再平衡”“动态目标权重”三种中文组合选择、统一命名的 SVG 教学演示与直达入口、策略服务状态与登录，以及生产记录删除、缓存导出进度、可展开任务详情、全局任务中心及同标签页刷新恢复的使用与验证。
-  教学演示使用相对交易日 `T`、`T+1` 等日期、明确的候选评分标签及同步买卖、跌停受阻与跨日事件说明。
+  教学演示使用桌面左动画、右说明两栏与随视口适配的一屏画布，手机端可切换动画和文字说明；相对交易日 `T`、`T+1` 等日期、明确的候选评分标签及同步买卖、跌停受阻与跨日事件说明保留。
+  两栏演示的源码快照、逐步语义对照、视口测量、截图、发布备份和公网资源校验归档于 `output/tools/portfolio_demo_layout_release_20261015/`。
   独立槽位示例按两组逐日建仓，每组取当日 Top4 候选的前两只：`T` 收盘计划在 `T+1` 开盘买入第一组，`T+1` 收盘的新计划在 `T+2` 开盘买入第二组。
   “管理后台”章节说明 `/admin` 状态概览、维护卡、折叠上传与控制台、移动端逐条管理操作、弹窗键盘操作及视觉验收边界。
 - `web/README.md` - Web 策略库、服务器策略管理、数据更新和 GitHub 更新运维。

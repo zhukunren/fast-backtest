@@ -1,8 +1,5 @@
 from __future__ import annotations
 
-import configparser
-from pathlib import Path
-
 import numpy as np
 import pandas as pd
 import pytest
@@ -12,8 +9,8 @@ from strategies.api import PANEL_SORTED_ATTR
 from strategies.spec import get_strategy_spec
 from strategies.strategy_loader import load_strategy_descriptor
 from tests_support.panel_native_fixtures import run_panel_strategy
+from tests_support.web_strategy_inventory import discover_web_strategy_cases
 
-ROOT = Path(__file__).resolve().parents[1]
 MIGRATED_PRODUCTS = frozenset(
     {
         "codex_chase_dd_control_breakout",
@@ -26,24 +23,15 @@ KEY_AND_OHLCV = ("trade_date", "stock_code", "open", "high", "low", "close", "vo
 
 
 def _canonical_cases() -> tuple[tuple[str, str], ...]:
-    cases: list[tuple[str, str]] = []
-    library_root = ROOT / "web" / "strategy_library"
-    for directory in sorted(library_root.iterdir(), key=lambda path: path.name.casefold()):
-        config_path = directory / "config.ini"
-        if not directory.is_dir() or not config_path.is_file():
-            continue
-        parser = configparser.ConfigParser(interpolation=None)
-        parser.read(config_path, encoding="utf-8")
-        if parser.get("portfolio", "engine", fallback="slot_broker").strip().casefold() == "target_weight":
-            continue
-        module_name = parser.get("strategy", "module", fallback="").strip()
-        if module_name == "strategy.py" and (directory / module_name).is_file():
-            cases.append((directory.name, str((directory / module_name).resolve())))
-    assert len(cases) == 27
-    return tuple(cases)
+    return tuple((case.name, str(case.source.resolve())) for case in discover_web_strategy_cases())
 
 
 PRODUCT_CASES = _canonical_cases()
+
+
+def test_publication_inventory_keeps_migrated_products() -> None:
+    names = {name for name, _module in PRODUCT_CASES}
+    assert MIGRATED_PRODUCTS <= names
 
 
 def _price_frame(*, rows: int, stock_code: str, scale: float) -> pd.DataFrame:

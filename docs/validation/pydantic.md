@@ -62,6 +62,17 @@ Web 索引浏览的详情读取区分回测结果与策略定义。已登记但�
 定义视图不回退读取旧缓存、不触发结果计算，也不改变 generation 的 manifest/READY 校验。
 相应 API、数据空态和按需加载验证由 `web/tests/test_strategy_library_catalog.py` 及前端目录/详情测试覆盖。
 
+Web 策略测试按当前 `web/strategy_library/*/config.ini` 动态发现 owner，不把活动策略数量固定为 27 或 28。
+`tests_support/web_strategy_inventory.py` 要求每个配置绑定自己目录中的 `strategy.py` 和 `Strategy` 类，
+缺源码、无效配置、跨目录引用及重复 owner 均使验证失败，不静默遗漏。历史迁移对照从受审计的
+`config/web_strategy_drift_baseline.json` 读取清单，必须保留全部既有 owner 及原有特征/信号比较；
+新增原生策略不要求存在同名旧源码，自动进入 `tests/test_publication_product_panel_contract.py` 的
+无状态、键/行序/OHLCV 和信号合同检查，并纳入作者门禁。全 V1 运行时验证动态覆盖全部已安装 Web
+策略及独立示例策略，既有模式与能力数量作为最低覆盖要求。`strategy_library/generated/web_<32位会话ID>.py`
+是 Web 生产过程的可变草稿，可包含失败轮次，由对应任务的真实回测验证；安装后按独立本地 owner 进入完整回归，
+不以草稿副本的存在或有效性决定已安装版本是否受检。`target_weight` 继续使用专用决策/账本合同。
+`tests/test_web_strategy_inventory.py` 用临时目录验证持续新增、旧 owner 缺失及无效配置不会绕过检查。
+
 前端发布以 `dist/.vite/manifest.json` 的原子替换为提交点：类型检查、Vite 构建和完整依赖文件校验
 均在 staging 完成，资源先发布，入口最后切换；失败保留当前版本，旧哈希资源供已打开页面继续使用。
 `npm --prefix web/frontend run test:build` 覆盖缺失 CSS/依赖、越界路径、不可变资源冲突、失败构建、
@@ -79,6 +90,12 @@ SHA-256，并用真实浏览器确认首页和 `/codex` 挂载，无资源失败
 嵌套折叠区域展开后的校验焦点、窄屏与深色显示。集中设置版浏览器证据保存到 `output/tools/strategy_settings_release_20261015/`；
 模拟 API 的界面验证不替代真实策略回测，required 全量前端验收继续保留。
 模型选择版的回归、构建、入口备份和公网验证保存在 `output/tools/strategy_models_release_20261015/`；浏览器需确认原生下拉选项禁用状态、灰色显示、真实名称及默认模型提交值。
+持仓规则演示的两栏布局需在 1440×900、1366×768、1024×768 及较短桌面视口中逐步测量：外层弹窗、
+iframe、完整 SVG、播放按钮和进度条均在视口内，文档与右侧说明无纵向溢出；不得仅隐藏超出部分。
+手机端验证动画与文字说明切换、动画和播放控件一屏可见，并保留主题同步、Escape、关闭后焦点与页面滚动恢复。
+三种规则的全部步骤对照改动前快照，检查信号日期、实际持仓、目标、买卖与现金数值及面积比例；
+布局调整不能改变教学交易语义。发布后除 manifest 资源外，还需逐一校验 `portfolio-rules/` 的 HTML、CSS 和 JS
+公网内容与缓存头；源码快照、浏览器及发布证据位于 `output/tools/portfolio_demo_layout_release_20261015/`。
 此前策略生产面板发布已升级 Vue 与 `source-map-js` 的修复版本；集中设置版继续保留这些版本，完整依赖与生产依赖均须通过零漏洞预算，
 重新运行前端全量单测、两套覆盖率、类型检查、构建与 bundle 审计。发布入口备份、依赖审计、
 公网资源哈希核对和上线后的浏览器证据保存到 `output/tools/strategy_settings_release_20261015/`；此前版本的发布证据保留于 `output/tools/strategy_workbench_release_20261014/`。

@@ -29,6 +29,7 @@ AUTHORING_TESTS = tuple(
             "tests/test_dynamic_target_runner.py",
             "tests/test_dynamic_target_weight_plan.py",
             "tests/test_dynamic_target_weights.py",
+            "tests/test_publication_product_panel_contract.py",
             "tests/test_retired_panel_paths.py",
             "tests/test_strategy_authoring.py",
             "tests/test_strategy_authoring_llm_gate.py",
@@ -38,6 +39,7 @@ AUTHORING_TESTS = tuple(
             "tests/test_strategy_template_examples.py",
             "web/tests/test_dynamic_target_weight_web.py",
             "tests/test_web_strategy_panel_migration.py",
+            "tests/test_web_strategy_inventory.py",
         ),
         key=str.casefold,
     )
