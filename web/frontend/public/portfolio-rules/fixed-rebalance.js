@@ -1,8 +1,8 @@
 ;(() => {
+  const visual = window.PortfolioVisual
   const root = document.getElementById('fixed-capital-review')
   const get = (id) => root.querySelector('#' + id),
-    svg = get('fixed-svg'),
-    ns = 'http://www.w3.org/2000/svg'
+    svg = get('fixed-svg')
   const stocks = [
     { code: '600519.SH', name: '贵州茅台' },
     { code: '000858.SZ', name: '五粮液' },
@@ -105,12 +105,11 @@
     hold = null,
     start = 0,
     elapsed = 0
-  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)'),
-    scale = 4.2
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
   const money = (value) => (Math.abs(value) < 0.0000001 ? '0.00' : value.toFixed(2)),
     precise = (value) => value.toFixed(4),
     ease = (t) => t * t * (3 - 2 * t)
-  const duration = () => (current.move ? 1450 : 850)
+  const duration = () => (current.move ? 2600 : 850)
   function setMessage(id, message) {
     const element = get(id)
     if (element && element.textContent !== message) element.textContent = message
@@ -145,224 +144,121 @@
       action.dataset.stage = move && fraction < 1 ? 'moving' : 'complete'
     }
   }
-  function node(tag, attrs = {}, value, parent = svg) {
-    const n = document.createElementNS(ns, tag)
-    Object.entries(attrs).forEach(([k, v]) => n.setAttribute(k, String(v)))
-    if (value !== undefined) n.textContent = value
-    parent.appendChild(n)
-    return n
-  }
-  function text(x, y, value, small = false, anchor = 'start', muted = false, parent = svg) {
-    return node(
-      'text',
-      { x, y, 'text-anchor': anchor, class: [small ? 'small' : '', muted ? 'muted' : ''].join(' ') },
-      value,
-      parent,
-    )
-  }
-  function rectangle(x, y, width, height, fill, parent = svg) {
-    return node('rect', { x, y, width, height, fill }, undefined, parent)
-  }
-  function layout() {
-    const width = Math.max(260, Math.floor(svg.clientWidth)),
-      compact = width < 640
-    if (compact) {
-      const w = (width - 14) / 2
-      return {
-        width,
-        compact,
-        configs: stocks.map((_, i) => ({ x: (i % 2) * (w + 14), y: 57 + Math.floor(i / 2) * 60, w })),
-        assets: stocks.map((_, i) => ({
-          x: (i % 2) * (w + 14),
-          w,
-          top: 226 + Math.floor(i / 2) * 249,
-          base: 407 + Math.floor(i / 2) * 249,
-        })),
-        assetX: 0,
-        assetTitleY: 204,
-        pool: { x: 0, y: 719, w: width, h: 76 },
-        height: 819,
-      }
-    }
-    const configWidth = Math.max(165, width * 0.27),
-      assetX = configWidth + 32,
-      plotWidth = width - assetX - 14,
-      w = (plotWidth - 20) / 2
-    return {
-      width,
-      compact,
-      configs: stocks.map((_, i) => ({ x: 0, y: 70 + i * 78, w: configWidth })),
-      assets: stocks.map((_, i) => ({
-        x: assetX + (i % 2) * (w + 20),
-        w,
-        top: 69 + Math.floor(i / 2) * 216,
-        base: 240 + Math.floor(i / 2) * 216,
-      })),
-      assetX,
-      assetTitleY: 24,
-      pool: { x: assetX, y: 520, w: width - assetX - 14, h: 76 },
-      height: 615,
-    }
-  }
-  function along(points, t) {
-    const distances = points.slice(1).map((p, i) => Math.hypot(p.x - points[i].x, p.y - points[i].y))
-    let d = t * distances.reduce((a, b) => a + b, 0)
-    for (let i = 0; i < distances.length; i++) {
-      if (d <= distances[i] || i === distances.length - 1) {
-        const ratio = distances[i] ? Math.min(1, d / distances[i]) : 1
-        return {
-          x: points[i].x + (points[i + 1].x - points[i].x) * ratio,
-          y: points[i].y + (points[i + 1].y - points[i].y) * ratio,
-        }
-      }
-      d -= distances[i]
-    }
-    return points.at(-1)
-  }
   function draw() {
-    const g = layout(),
-      t = ease(fraction),
-      moving = current.move && fraction < 1
+    const g = visual.layout(svg),
+      t = current.move ? visual.execution(fraction) : ease(fraction),
+      moving = Boolean(current.move && fraction < 1)
     const assets = current.assets.map((v, i) => previous.assets[i] + (v - previous.assets[i]) * t),
       cash = previous.cash + (current.cash - previous.cash) * t,
       total = assets.reduce((a, b) => a + b, 0) + cash,
       goal = total * 0.25
-    svg.setAttribute('viewBox', `0 0 ${g.width} ${g.height}`)
-    svg.style.height = g.height + 'px'
-    svg.replaceChildren()
-    svg.setAttribute('data-step', index)
-    svg.setAttribute('data-date', current.date)
-    svg.setAttribute('data-time', current.time)
-    svg.setAttribute('data-equity', total)
-    svg.setAttribute('data-cash', cash)
-    svg.setAttribute('data-target', goal)
-    svg.setAttribute('data-trading-day', dayLabel(current.date))
-    node('title', { id: 'fixed-title' }, `${dayLabel(current.date)} ${current.time} ${current.phase}`)
-    node(
-      'desc',
-      { id: 'fixed-desc' },
+    visual.begin(
+      svg,
+      g,
+      'fixed-title',
+      'fixed-desc',
+      `${dayLabel(current.date)} ${current.time} ${current.phase}`,
       current.detail +
         ` 股票资产合计 ${money(total - cash)} 万，共享现金 ${money(cash)} 万。` +
         assets.map((v, i) => `${stocks[i].name} ${money(v)} 万，权重 ${((v / total) * 100).toFixed(2)}%`).join('；'),
     )
-    get('fixed-summary').textContent = `组合资产 ${money(total)} 万 · 当前每只目标 ${precise(goal)} 万 / 25%`
+    for (const [key, value] of Object.entries({
+      step: index,
+      date: current.date,
+      time: current.time,
+      equity: total,
+      cash,
+      target: goal,
+      'trading-day': dayLabel(current.date),
+    }))
+      svg.setAttribute('data-' + key, value)
+    get('fixed-summary').textContent = `合计 ${money(total)} 万`
     explainAction()
-    text(0, 24, '固定配置 / 目标权重')
-    text(0, 45, '每月首个交易日执行', true, 'start', true)
-    text(g.assetX, g.assetTitleY, '股票资产（万元）')
-    if (!g.compact) text(g.assetX, 45, '面积随市值变化 · 目标金额随净资产更新', true, 'start', true)
-    g.configs.forEach((c, i) => {
-      const group = node('g', { 'data-config-code': stocks[i].code, 'data-config-weight': 0.25 })
-      rectangle(c.x, c.y, c.w, 54, 'var(--viz-series-1)', group).setAttribute('fill-opacity', '.14')
-      rectangle(c.x, c.y, 3, 54, 'var(--viz-series-1)', group)
-      text(c.x + 9, c.y + 19, stocks[i].code, true, 'start', false, group)
-      text(c.x + 9, c.y + 41, stocks[i].name, true, 'start', true, group)
-      text(c.x + c.w - 9, c.y + 41, '25%', true, 'end', false, group)
-    })
-    if (!g.compact) {
-      text(0, 418, '同一组资产，同一组权重', true, 'start', true)
-      text(0, 440, '到调仓日才修正偏离', true, 'start', true)
-    }
-    const targets = []
-    g.assets.forEach((slot, i) => {
-      const stock = stocks[i],
-        value = assets[i],
-        height = value * scale,
-        y = slot.base - height,
-        goalY = slot.base - goal * scale,
-        difference = value - goal
-      const group = node('g', {
-        'data-asset': stock.code,
-        'data-equity': value,
-        'data-weight': value / total,
-        'data-target': goal,
+    const points = assets.map((value, i) => {
+      const difference = value - goal,
+        selected = current.move?.asset === i,
+        kind = selected ? current.move.type : '',
+        atGoal = Math.abs(difference) < 0.000001,
+        drift = current.time === '15:00'
+      return visual.card(svg, g, i, {
+        data: { 'data-asset': stocks[i].code, 'data-equity': value, 'data-weight': value / total, 'data-target': goal },
+        name: stocks[i].name,
+        value,
+        target: goal,
+        targetLabel: '固定目标 25%',
+        kind,
+        status: selected ? (moving ? (current.move.type === 'buy' ? '买入' : '卖出') : '成交') : atGoal ? '达标' : '',
+        delta: selected ? `${current.move.type === 'buy' ? '+' : '−'}${visual.money(current.move.amount)}` : '',
+        caption: atGoal
+          ? '已达目标'
+          : drift
+            ? '偏离 · 等待调仓日'
+            : `${difference > 0 ? '多' : '差'} ${visual.money(Math.abs(difference))} 万`,
+        description: `${stocks[i].name} ${stocks[i].code} · 实际 ${precise(value)} 万 · 目标 ${precise(goal)} 万 / 25%`,
       })
-      text(slot.x + 7, slot.top + 13, stock.name, false, 'start', false, group)
-      text(slot.x + 7, slot.top + 34, stock.code, true, 'start', true, group)
-      const rect = rectangle(slot.x, y, slot.w, height, 'var(--viz-series-3)', group)
-      rect.setAttribute('fill-opacity', '.18')
-      rect.setAttribute('data-asset-area', slot.w * height)
-      rect.setAttribute('data-asset-rect', 'true')
-      rect.setAttribute(
-        'data-tooltip',
-        `${stock.name} ${stock.code} · 股票资产 ${precise(value)} 万 · 实际权重 ${((value / total) * 100).toFixed(2)}% · 目标 25% / ${precise(goal)} 万`,
-      )
-      node(
-        'line',
-        {
-          x1: slot.x,
-          y1: goalY,
-          x2: slot.x + slot.w,
-          y2: goalY,
-          stroke: 'var(--muted-foreground)',
-          'stroke-width': 1,
-          'stroke-dasharray': '4 4',
-          'stroke-opacity': 0.7,
-          'data-target-line': goal,
-        },
-        undefined,
-        group,
-      )
-      if (value > 0) {
-        text(slot.x + 9, slot.base - 31, money(value) + ' 万', false, 'start', false, group)
-        text(slot.x + 9, slot.base - 10, '实际 ' + ((value / total) * 100).toFixed(2) + '%', true, 'start', true, group)
-      } else {
-        text(slot.x + 9, slot.base - 31, '0.00 万', false, 'start', false, group)
-        text(slot.x + 9, slot.base - 10, '尚未建仓', true, 'start', true, group)
-      }
-      text(slot.x + 7, slot.base + 21, '目标 ' + money(goal) + ' 万', true, 'start', true, group)
-      let delta =
-        Math.abs(difference) < 0.000001
-          ? '已达到目标'
-          : `${difference > 0 ? '超配' : '待补'} ${precise(Math.abs(difference))} 万`
-      if (current.time === '15:00' && Math.abs(difference) > 0.000001)
-        delta = g.compact ? '等待调仓日' : '偏离目标 · 等待调仓日'
-      if (current.move?.asset === i && moving)
-        delta = g.compact
-          ? current.move.type === 'sell'
-            ? '卖出至现金池'
-            : '用共享现金买入'
-          : current.move.type === 'sell'
-            ? '卖出金额 → 共享现金'
-            : '共享现金 → 买入金额'
-      text(slot.x + 7, slot.base + 41, delta, true, 'start', true, group)
-      targets.push({ x: slot.x + slot.w * 0.5, y: slot.base - 55 })
     })
-    const pool = g.pool
-    rectangle(pool.x, pool.y, pool.w, pool.h, 'var(--muted)')
-    text(pool.x + 10, pool.y + 21, '组合共享现金池', true)
-    text(pool.x + pool.w - 10, pool.y + 21, money(cash) + ' 万', false, 'end')
-    text(pool.x + 10, pool.y + 44, moving ? '资金结算中' : current.record, true, 'start', true)
-    text(pool.x + 10, pool.y + 65, '所有资产共用 · 现金仅以金额显示', true, 'start', true)
-    if (moving) {
-      const move = current.move,
-        stockPoint = targets[move.asset],
-        poolPoint = { x: pool.x + pool.w * 0.5, y: pool.y + 37 },
-        gutter = g.width - 7
-      const points =
-        move.type === 'sell'
-          ? [stockPoint, { x: gutter, y: stockPoint.y }, { x: gutter, y: poolPoint.y }, poolPoint]
-          : [poolPoint, { x: gutter, y: poolPoint.y }, { x: gutter, y: stockPoint.y }, stockPoint]
-      node('path', {
-        d: points.map((p, i) => `${i ? 'L' : 'M'} ${p.x} ${p.y}`).join(' '),
-        fill: 'none',
-        stroke: 'var(--viz-series-1)',
-        'stroke-width': 1.5,
-        'stroke-linejoin': 'round',
-        'stroke-opacity': 0.65,
-        'data-motion-path': move.type,
-      })
-      const p = along(points, t),
-        x = Math.max(61, Math.min(g.width - 61, p.x)),
-        bubble = node('g', {
-          'data-moving-amount': move.amount,
-          'data-motion': move.type,
-          transform: `translate(${x},${p.y})`,
-        })
-      rectangle(-59, -17, 118, 34, 'var(--background)', bubble)
-      rectangle(-59, -17, 118, 34, 'var(--viz-series-1)', bubble).setAttribute('fill-opacity', '.25')
-      text(0, 5, `${move.type === 'buy' ? '买入' : '卖出'} ${precise(move.amount)} 万`, true, 'middle', false, bubble)
-    }
+    const pool = visual.cash(svg, g, cash, {
+      data: { 'data-pool': 'shared', 'data-equity': cash },
+      kind: current.move?.type,
+      delta: current.move ? `${current.move.type === 'buy' ? '−' : '+'}${visual.money(current.move.amount)} 万` : '',
+      caption: current.move ? (current.move.type === 'buy' ? '现金 → 股票' : '股票 → 现金') : '所有股票共用',
+    })
+    if (current.move)
+      visual.poolFlow(
+        svg,
+        g,
+        points[current.move.asset],
+        pool,
+        moving && fraction >= 0.34 && fraction < 0.88 ? t : null,
+        current.move.type,
+        current.move.amount,
+        fraction < 0.34 ? 'pending' : 'executed',
+      )
+    const headlines = [
+      '四只股票，固定各占 25%',
+      '从共享现金开始建仓',
+      '买入贵州茅台',
+      '买入五粮液',
+      '买入招商银行',
+      '首次建仓完成',
+      '月中：权重漂移，持仓不动',
+      '月初：重新对齐固定目标',
+      '先卖多的，再补少的',
+      '减持贵州茅台',
+      '减持招商银行',
+      '补仓五粮液',
+      '再平衡完成，各回到 25%',
+      '收盘后继续随价格变化',
+    ]
+    const bridge =
+      index === 6
+        ? '非调仓日 · 只有估值变化'
+        : index === 13
+          ? '等待下个调仓日'
+          : index >= 7
+            ? 'T+19 · 下月首个交易日（中间交易日省略） · 先卖后买'
+            : '首月第一个交易日 · 开盘买入'
+    visual.story(root, index, headlines[index], bridge)
+    const move = current.move
+    visual.trade(
+      root,
+      svg,
+      g,
+      move
+        ? {
+            kind: move.type,
+            asset: move.asset,
+            code: stocks[move.asset].code,
+            name: stocks[move.asset].name,
+            fraction,
+            labels: [
+              '固定目标 25%',
+              move.type === 'buy' ? '开盘买入' : '开盘卖出',
+              move.type === 'buy' ? '现金 → 持仓' : '持仓 → 现金',
+            ],
+          }
+        : null,
+    )
   }
   function sync() {
     get('fixed-date').textContent = dayLabel(current.date)
@@ -435,7 +331,16 @@
     clear()
     if (raf !== null) cancelAnimationFrame(raf)
     raf = null
-    previous = current
+    previous = {
+      ...current,
+      assets: current.assets.map(
+        (value, i) =>
+          previous.assets[i] +
+          (value - previous.assets[i]) * (current.move ? visual.execution(fraction) : ease(fraction)),
+      ),
+      cash:
+        previous.cash + (current.cash - previous.cash) * (current.move ? visual.execution(fraction) : ease(fraction)),
+    }
     index = Math.max(0, Math.min(frames.length - 1, next))
     current = frames[index]
     fraction = animated && !reduced.matches ? 0 : 1

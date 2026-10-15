@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { init } from '../lib/echarts'
 import type { ECharts, EChartsOption } from '../lib/echarts'
 import { normalizeRangeValue, resolveRangeIndices } from '../utils/chart'
+import { isDarkMode } from '../stores/themeStore'
 
 interface CompareSeries {
   name: string
@@ -46,6 +47,8 @@ watch(
   },
 )
 
+watch(isDarkMode, () => renderCharts(true))
+
 onMounted(() => {
   renderCharts()
   window.addEventListener('resize', handleResize)
@@ -73,6 +76,9 @@ function buildOption(
   series: CompareSeries[],
   zoomIds: { inside: string; slider: string },
 ): EChartsOption {
+  const muted = isDarkMode.value ? '#a6b7c4' : '#566b82'
+  const border = isDarkMode.value ? '#30414e' : '#dfe7ef'
+  const gridLine = isDarkMode.value ? '#263640' : '#e9eef3'
   return {
     animation: false,
     aria: { enabled: true, decal: { show: false } },
@@ -81,11 +87,14 @@ function buildOption(
       top: 0,
       itemWidth: 18,
       itemHeight: 2,
-      textStyle: { color: '#60778c', fontSize: 12 },
+      left: 8,
+      right: 8,
+      textStyle: { color: muted, fontSize: 12, width: 160, overflow: 'truncate' },
+      tooltip: { show: true },
     },
     tooltip: {
       trigger: 'axis',
-      alwaysShowContent: true,
+      confine: true,
       backgroundColor: 'rgba(15, 23, 42, 0.88)',
       borderColor: 'rgba(148, 163, 184, 0.24)',
       textStyle: { color: '#e2e8f0' },
@@ -95,46 +104,49 @@ function buildOption(
         return Number.isFinite(num) ? num.toFixed(4) : '-'
       },
     },
-    grid: { left: 56, right: 24, top: 50, bottom: 48 },
+    grid: { left: 8, right: 16, top: 48, bottom: 62, containLabel: true },
     xAxis: {
       type: 'category',
       data: dates,
       boundaryGap: false,
-      axisLabel: { color: '#718599', rotate: 28 },
-      axisLine: { lineStyle: { color: '#dce5ee' } },
+      axisLabel: { color: muted, fontSize: 11, margin: 12, hideOverlap: true, showMinLabel: true, showMaxLabel: true },
+      axisLine: { lineStyle: { color: border } },
+      axisTick: { show: false },
     },
     yAxis: {
       type: 'value',
       min: (axis: { min: number }) => Math.min(0.8, Number(axis.min || 0.8)),
-      axisLabel: { color: '#718599', formatter: (value: number) => Number(value).toFixed(2) },
-      splitLine: { lineStyle: { color: '#e8eef4' } },
+      axisLabel: { color: muted, fontSize: 11, formatter: (value: number) => Number(value).toFixed(2) },
+      splitLine: { lineStyle: { color: gridLine, type: 'dashed' } },
     },
     dataZoom: [
       { id: zoomIds.inside, type: 'inside' },
       {
         id: zoomIds.slider,
         type: 'slider',
-        height: 12,
-        bottom: 14,
-        borderColor: '#dce5ee',
+        height: 18,
+        bottom: 8,
+        showDetail: false,
+        brushSelect: false,
+        borderColor: border,
         fillerColor: 'rgba(55, 127, 174, 0.14)',
         backgroundColor: 'rgba(220, 229, 238, 0.28)',
-        textStyle: { color: '#718599' },
+        textStyle: { color: muted },
       },
     ],
-    series: series.map((item) => ({
+    series: series.map((item, index) => ({
       name: item.name,
       type: 'line',
       data: item.data,
       showSymbol: false,
       connectNulls: false,
-      lineStyle: { width: 2, color: item.color },
+      lineStyle: { width: 2, color: item.color, type: index % 2 ? 'dashed' : 'solid' },
       itemStyle: { color: item.color },
     })),
   }
 }
 
-function renderCharts() {
+function renderCharts(preserveZoom = false) {
   if (!props.curves?.dates?.length || !netChartRef.value || !excessChartRef.value) {
     disposeCharts()
     return
@@ -150,7 +162,7 @@ function renderCharts() {
       inside: 'compare-net-inside',
       slider: 'compare-net-slider',
     }),
-    true,
+    !preserveZoom,
   )
 
   excessInstance.setOption(
@@ -158,10 +170,10 @@ function renderCharts() {
       inside: 'compare-excess-inside',
       slider: 'compare-excess-slider',
     }),
-    true,
+    !preserveZoom,
   )
 
-  applyRange(rangeValue.value)
+  if (!preserveZoom) applyRange(rangeValue.value)
 }
 
 function applyRange(value: 'all' | 10 | 60) {

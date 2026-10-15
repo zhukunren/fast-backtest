@@ -584,7 +584,6 @@ onBeforeUnmount(() => {
       <div>
         <p class="strategy-kicker"><span></span>STRATEGY RESEARCH</p>
         <h1>策略库<span class="strategy-title-mark">.</span></h1>
-        <p class="strategy-hero-meta">点击名称预览策略，勾选 2–4 个策略做对比。</p>
       </div>
       <div class="catalog-page-actions">
         <button

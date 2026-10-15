@@ -13,8 +13,20 @@ describe('FactorSeriesChart', () => {
     const original = structuredClone(records)
     const wrapper = mount(FactorSeriesChart, { props: { records } })
     expect(wrapper.findAll('[data-horizon]').map((group) => group.attributes('data-horizon'))).toEqual(['1', '5'])
-    expect(wrapper.get('[data-horizon="1"] polyline').attributes('points')).toBe('20.00,20.00 700.00,65.00')
-    expect(wrapper.get('[data-horizon="5"] polyline').attributes('points')).toBe('20.00,155.00 700.00,200.00')
+    const points = (horizon: number) =>
+      wrapper
+        .get(`[data-horizon="${horizon}"] polyline`)
+        .attributes('points')!
+        .split(' ')
+        .map((point) => point.split(',').map(Number))
+    const positive = points(1)
+    const negative = points(5)
+    const zero = Number(wrapper.get('.factor-chart-zero').attributes('y1'))
+    expect(positive.map(([x]) => x)).toEqual(negative.map(([x]) => x))
+    expect(positive[0][0]).toBeLessThan(positive[1][0])
+    expect(positive.every(([, y]) => y < zero)).toBe(true)
+    expect(negative.every(([, y]) => y > zero)).toBe(true)
+    expect(wrapper.findAll('[data-date-tick]').map((tick) => tick.text())).toEqual(['2024-01-01', '2024-01-03'])
     expect(records).toEqual(original)
   })
 
@@ -30,7 +42,10 @@ describe('FactorSeriesChart', () => {
       },
     })
     expect(wrapper.findAll('[data-horizon]')).toHaveLength(1)
-    expect(wrapper.get('polyline').attributes('points')).toBe('20.00,20.00 700.00,200.00')
+    const axis = wrapper.findAll('.factor-chart-axis').map((tick) => tick.text())
+    expect(axis).toContain('0.100')
+    expect(axis).toContain('-0.100')
+    expect(axis).not.toContain('1.000')
   })
 
   it('leaves missing observations as gaps and renders isolated observations', () => {

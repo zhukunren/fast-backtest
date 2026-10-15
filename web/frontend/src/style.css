@@ -1,4 +1,5 @@
 :root {
+  font-size: var(--ui-font-size-body);
   line-height: 1.6;
   font-weight: 400;
   font-synthesis: none;
@@ -3123,11 +3124,11 @@ a {
 }
 
 .data-table tbody tr:nth-child(2n) td {
-  background: rgba(248, 250, 252, 0.9);
+  background: var(--ui-surface-subtle);
 }
 
 .data-table tbody tr:hover td {
-  background: rgba(31, 79, 141, 0.05);
+  background: var(--ui-surface-hover);
 }
 
 .trade-tag {
@@ -3465,9 +3466,9 @@ a {
   }
 
   .data-table tbody tr {
-    border: 1px solid #edf2f8;
-    border-radius: 18px;
-    background: rgba(255, 255, 255, 0.96);
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-sm);
+    background: var(--ui-surface);
     padding: 10px 12px;
   }
 

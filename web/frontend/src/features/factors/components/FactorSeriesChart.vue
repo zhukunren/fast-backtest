@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { FactorDailyRecord } from '../../../types/factors'
+import { FACTOR_SERIES_COLORS, factorMetric } from '../factorPresentation'
 
 const props = withDefaults(
   defineProps<{
@@ -16,9 +17,25 @@ const props = withDefaults(
   },
 )
 
-const width = 720
-const height = 220
-const padding = 20
+const chartElement = ref<HTMLElement | null>(null)
+const width = ref(720)
+const height = 252
+const left = 58
+const right = 24
+const top = 22
+const bottom = 34
+let resizeObserver: ResizeObserver | null = null
+onMounted(() => {
+  const resize = () => {
+    if (chartElement.value?.clientWidth) width.value = Math.max(240, chartElement.value.clientWidth)
+  }
+  resize()
+  if (typeof ResizeObserver !== 'undefined' && chartElement.value) {
+    resizeObserver = new ResizeObserver(resize)
+    resizeObserver.observe(chartElement.value)
+  }
+})
+onBeforeUnmount(() => resizeObserver?.disconnect())
 
 const records = computed(() =>
   props.records
@@ -37,6 +54,18 @@ const range = computed(() => {
   const absolute = Math.max(0.05, ...values.value.map((value) => Math.abs(value)))
   return { min: -absolute, max: absolute }
 })
+const x = (index: number) =>
+  left +
+  (dates.value.length <= 1
+    ? (width.value - left - right) / 2
+    : (index / (dates.value.length - 1)) * (width.value - left - right))
+const y = (value: number) =>
+  top + ((range.value.max - value) / (range.value.max - range.value.min)) * (height - top - bottom)
+const ticks = computed(() =>
+  [...new Set([0, ...(width.value >= 420 ? [Math.floor((dates.value.length - 1) / 2)] : []), dates.value.length - 1])]
+    .filter((index) => index >= 0 && dates.value[index])
+    .map((index) => ({ index, date: dates.value[index], x: x(index) })),
+)
 
 const series = computed(() => {
   const grouped = new Map<number, Map<string, FactorDailyRecord>>()
@@ -54,28 +83,29 @@ const series = computed(() => {
         segment = []
         continue
       }
-      const usableWidth = width - padding * 2
-      const usableHeight = height - padding * 2
-      const x = padding + (dates.value.length <= 1 ? usableWidth / 2 : (index / (dates.value.length - 1)) * usableWidth)
-      const y = padding + ((range.value.max - value) / (range.value.max - range.value.min)) * usableHeight
-      segment.push({ x: x.toFixed(2), y: y.toFixed(2) })
+      segment.push({ x: x(index).toFixed(2), y: y(value).toFixed(2) })
     }
     if (segment.length) segments.push(segment)
     return { horizon, segments }
   })
 })
-const colors = ['#1769db', '#146c4c', '#b54708', '#a23b72']
-
-const zeroY = computed(() => {
-  const usableHeight = height - padding * 2
-  return padding + (range.value.max / (range.value.max - range.value.min)) * usableHeight
-})
 </script>
 
 <template>
-  <div class="factor-series-chart" role="img" :aria-label="label">
-    <svg :viewBox="`0 0 ${width} ${height}`" preserveAspectRatio="none" aria-hidden="true">
-      <line :x1="padding" :x2="width - padding" :y1="zeroY" :y2="zeroY" class="factor-chart-zero" />
+  <div ref="chartElement" class="factor-series-chart factor-scaled-series" role="img" :aria-label="label">
+    <svg :viewBox="`0 0 ${width} ${height}`" aria-hidden="true">
+      <g v-for="value in [range.max, 0, range.min]" :key="value">
+        <line
+          :x1="left"
+          :x2="width - right"
+          :y1="y(value)"
+          :y2="y(value)"
+          :class="value === 0 ? 'factor-chart-zero' : 'factor-chart-gridline'"
+        />
+        <text :x="left - 10" :y="y(value) + 4" text-anchor="end" class="factor-chart-axis">
+          {{ factorMetric(value) }}
+        </text>
+      </g>
       <g v-for="(row, index) in series" :key="row.horizon" :data-horizon="row.horizon">
         <title>{{ row.horizon }} 日</title>
         <template v-for="(segment, segmentIndex) in row.segments" :key="segmentIndex">
@@ -83,7 +113,7 @@ const zeroY = computed(() => {
             v-if="segment.length > 1"
             :points="segment.map((point) => `${point.x},${point.y}`).join(' ')"
             class="factor-chart-line"
-            :style="{ stroke: colors[index % colors.length] }"
+            :style="{ stroke: FACTOR_SERIES_COLORS[index % FACTOR_SERIES_COLORS.length] }"
           />
           <circle
             v-else
@@ -92,11 +122,29 @@ const zeroY = computed(() => {
             :cx="point.x"
             :cy="point.y"
             r="3"
-            :fill="colors[index % colors.length]"
+            :fill="FACTOR_SERIES_COLORS[index % FACTOR_SERIES_COLORS.length]"
           />
         </template>
       </g>
+      <text
+        v-for="tick in ticks"
+        :key="tick.date"
+        :x="tick.x"
+        :y="height - 10"
+        :text-anchor="tick.index === 0 ? 'start' : tick.index === dates.length - 1 ? 'end' : 'middle'"
+        class="factor-chart-axis"
+        data-date-tick
+      >
+        {{ tick.date }}
+      </text>
     </svg>
     <div v-if="!values.length" class="factor-chart-empty">暂无有效序列</div>
   </div>
 </template>
+
+<style scoped>
+.factor-scaled-series {
+  height: 252px;
+  aspect-ratio: auto;
+}
+</style>

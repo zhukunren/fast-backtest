@@ -8,6 +8,13 @@ const libraryApi = vi.hoisted(() => ({
   fetchLibraryCatalog: vi.fn(),
   fetchLibraryNetValue: vi.fn().mockResolvedValue({ dates: [], net_value: [] }),
   fetchLibraryDetail: vi.fn().mockResolvedValue({}),
+  fetchLibraryMetrics: vi.fn().mockResolvedValue({}),
+  fetchLibraryHoldingsSummary: vi
+    .fn()
+    .mockResolvedValue({ dates: [], summary_by_date: {}, latest_date: '', latest_holdings_preview: [], summary: {} }),
+  fetchLibraryTradeSummary: vi
+    .fn()
+    .mockResolvedValue({ latest_signals: { buy: { date: '', items: [] }, sell: { date: '', items: [] } } }),
   libraryExportUrl: vi.fn((format: string) => `/api/strategies/export?format=${format}`),
 }))
 
@@ -519,6 +526,11 @@ describe('StrategyLibraryPage catalog workflow', () => {
     expect(wrapper.get('.featured-carousel-title').text()).toContain('Gamma 质量')
     expect(wrapper.findAll('.library-result-link')).toHaveLength(3)
     expect(wrapper.find('.repository-featured-open').exists()).toBe(false)
+    await flushPromises()
+    expect(wrapper.findAll('.preview-performance-grid > div')).toHaveLength(12)
+    expect(wrapper.find('.preview-holdings').exists()).toBe(true)
+    expect(wrapper.find('.preview-signals').exists()).toBe(true)
+    expect(libraryApi.fetchLibraryHoldingsSummary).toHaveBeenCalledWith('gamma', expect.any(AbortSignal))
 
     // Initially Gamma is first in risk_adjusted sort (lowest drawdown)
     expect(wrapper.find('.repository-index-entry.is-expanded').text()).toContain('Gamma 质量')

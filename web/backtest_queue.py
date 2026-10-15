@@ -47,11 +47,13 @@ class WebWorkerSettings:
     timeout_sec: float = 1800.0
     resource_wait_sec: float = 120.0
     kernel_threads: int = 1
+    max_jobs_per_worker: int = 32
 
     @classmethod
     def from_environment(cls) -> "WebWorkerSettings":
         workers = min(os.cpu_count() or 1, _integer_setting("WEB_BACKTEST_WORKERS", 2))
-        if MemoryAdmissionSettings.from_environment().swap_budget_bytes:
+        uses_swap = MemoryAdmissionSettings.from_environment().swap_budget_bytes > 0
+        if uses_swap:
             workers = 1
         threads = _integer_setting("WEB_BACKTEST_KERNEL_THREADS", 1)
         return cls(
@@ -63,6 +65,7 @@ class WebWorkerSettings:
             timeout_sec=_positive_setting("WEB_BACKTEST_TIMEOUT_SEC", 1800),
             resource_wait_sec=_positive_setting("WEB_BACKTEST_RESOURCE_WAIT_SEC", 120),
             kernel_threads=min(os.cpu_count() or 1, max(1, threads)) if workers == 1 else 1,
+            max_jobs_per_worker=_integer_setting("WEB_BACKTEST_MAX_JOBS_PER_WORKER", 1 if uses_swap else 32),
         )
 
 

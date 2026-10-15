@@ -776,7 +776,6 @@ watch(
             dataState.detail.value.catalog_entry.portfolio_label
           }}</span>
         </div>
-        <p class="strategy-identity-description">{{ dataState.strategyDescription.value }}</p>
         <div
           v-if="dataState.entry.value.error && dataState.detailStatusClass.value === 'status-failed'"
           class="strategy-failure-alert"

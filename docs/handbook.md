@@ -465,6 +465,13 @@ Linux 低内存部署可显式配置 `WEB_BACKTEST_SWAP_BUDGET_MB`，默认 0 �
 策略生产会话和回测复用该准入检查，独立 RSS 上限、取消、超时和金融语义保持原合同；
 swap 文件扩容及 systemd `MemorySwapMax` 配置见 `web/README.md`，专项测试见 `docs/validation/pydantic.md`。
 
+Linux 自动维护入口为 `python -m web.daily_refresh`，由 `web/systemd/` 的 timer 在北京时间每日
+20:00 唤起，交易所日历判定休市则跳过。行情更新并确认最新日期后，按当前结果起点逐个刷新全部
+Web 策略，每策略退出 worker。超时、清理、有限重试及状态文件见 `web/README.md`“交易日自动更新”。
+
+策略生产页 `/strategy-production` 默认展示新建策略，历史与正在运行的记录从左侧主动选择；
+轮询保持当前草稿。运行模式与组合方式位于默认折叠的高级设置，日期、持仓和目标直接展示。
+
 全部 28 个 checked-in Web 条目都由各自目录独立拥有 `config.ini` 和 `strategy.py`；其中 27 个是信号策略，1 个是动态目标仓位参考策略。
 `strategy.module` 固定为目录内相对路径 `strategy.py`。catalog、源码 hash、策略描述、缓存身份和
 实际执行都解析到该目录文件，不接受 `strategy_library.*` dotted module。`/admin` 安装策略沿用同一

@@ -162,7 +162,6 @@ watch(deleteTarget, (target) => {
     document.body.style.overflow = 'hidden'
   }
 })
-let initialSelection = true
 const configurationSummary = computed(() => {
   const mode = capabilityLabel(runMode.value, true)
   if (runMode.value === 'single') return `${mode} · ${singleStock.value}`
@@ -235,7 +234,6 @@ function useStarter(text: string) {
   void focusRequest()
 }
 function newTask() {
-  initialSelection = false
   selectedId.value = ''
   requirement.value = ''
   model.value = DEFAULT_MODEL
@@ -248,6 +246,7 @@ function newTask() {
   historyFilter.value = 'all'
   historyOpen.value = false
   conditionsOpen.value = true
+  advancedOpen.value = false
   void nextTick(focusRequest)
 }
 function reuseConditions() {
@@ -309,7 +308,7 @@ const controller = new AbortController()
 function message(cause: unknown) {
   if (cause instanceof HttpError && cause.status === 401) {
     needsAuth.value = true
-    return '请输入访问令牌'
+    return token.value.trim() ? '访问令牌无效或已过期，请重新连接。' : '请输入访问令牌'
   }
   return cause instanceof Error ? serviceMessage(cause.message) : '请求失败'
 }
@@ -330,14 +329,13 @@ async function refresh(includeAccount = true) {
     capabilitiesReady.value = true
     runs.value = history.runs.filter((run) => !deletedRunIds.has(run.task_id))
     for (const run of runs.value) if (run.installed_strategy) installed.value[run.task_id] = run.installed_strategy
-    if (initialSelection) {
-      initialSelection = false
-      if (runs.value[0]) select(runs.value[0])
-    }
     if (status?.authenticated) loginUrl.value = ''
     needsAuth.value = false
   } catch (cause) {
-    if (!disposed) error.value = message(cause)
+    if (!disposed) {
+      const detail = message(cause)
+      error.value = cause instanceof HttpError && cause.status === 401 && !token.value.trim() ? '' : detail
+    }
   } finally {
     loading.value = false
     refreshing = false
@@ -452,7 +450,6 @@ async function viewSource() {
   })
 }
 function select(run: Run) {
-  initialSelection = false
   selectedId.value = run.task_id
   restoreConditions(run)
   source.value = ''
@@ -606,7 +603,7 @@ onBeforeUnmount(() => {
           ><i class="account-indicator" :class="{ connected: account?.authenticated }"></i>
           {{ loading ? '连接中' : account?.authenticated ? '策略服务已连接' : '策略服务未连接' }}
         </span>
-        <button v-if="!loading && !account?.authenticated" type="button" :disabled="busy" @click="login">
+        <button v-if="!loading && !needsAuth && !account?.authenticated" type="button" :disabled="busy" @click="login">
           <LogIn :size="15" />连接策略服务
         </button>
         <a v-if="loginUrl" :href="loginUrl" target="_blank" rel="noopener noreferrer">
@@ -615,9 +612,10 @@ onBeforeUnmount(() => {
       </div>
     </header>
     <form v-if="needsAuth" class="codex-auth" @submit.prevent="submitAdminToken">
+      <p class="codex-auth-hint">填写访问令牌，连接策略服务并查看生产记录。</p>
       <label for="codex-token">访问令牌</label>
-      <input id="codex-token" v-model="token" type="password" autocomplete="off" />
-      <button type="submit"><Check :size="16" />连接</button>
+      <input id="codex-token" v-model="token" type="password" autocomplete="off" placeholder="输入访问令牌" required />
+      <button type="submit" :disabled="loading || !token.trim()"><Check :size="16" />连接</button>
     </form>
     <div v-if="error || account?.error" role="alert" class="codex-error">
       {{ serviceMessage(error || account?.error) }}
@@ -822,35 +820,12 @@ onBeforeUnmount(() => {
                   <span class="configuration-summary">{{ configurationSummary }}</span
                   ><ChevronDown :size="15" />
                 </summary>
-                <section class="configuration-section essential-settings" aria-label="回测方式与区间">
-                  <h3>回测方式与区间</h3>
+                <section class="configuration-section essential-settings" aria-label="回测区间">
+                  <h3>回测区间</h3>
                   <div class="codex-fields">
-                    <label for="codex-mode"
-                      >运行模式<select id="codex-mode" v-model="runMode">
-                        <option v-for="item in capabilities.modes" :key="item.id" :value="item.id">
-                          {{ item.label }}
-                        </option>
-                      </select></label
-                    >
-                    <label v-if="runMode !== 'single'" for="codex-engine"
-                      >组合方式<select id="codex-engine" v-model="portfolioEngine">
-                        <option
-                          v-for="item in selectableEngines"
-                          :key="item.id"
-                          :value="item.id"
-                          :disabled="!item.modes?.includes(runMode)"
-                        >
-                          {{ item.label }}
-                        </option>
-                      </select></label
-                    >
                     <label>开始日期<input v-model="startDate" type="date" required /></label>
                     <label>结束日期<input v-model="endDate" type="date" required :min="startDate" /></label>
                   </div>
-                  <p v-if="runMode !== 'single' && historicalEngine" class="codex-help">
-                    原记录使用{{ portfolioRuleLabel(portfolioEngine) }}，请选择新的组合方式后提交。
-                  </p>
-                  <p v-if="runMode !== 'curve'" class="codex-help">仅下载结果，不入库。</p>
                 </section>
                 <section class="configuration-section" aria-label="持仓配置">
                   <h3>{{ runMode === 'single' ? '验证股票' : '持仓配置' }}</h3>
@@ -1027,7 +1002,30 @@ onBeforeUnmount(() => {
                   @toggle="advancedOpen = ($event.target as HTMLDetailsElement).open"
                 >
                   <summary><span>高级设置</span><ChevronDown :size="15" /></summary>
+                  <p v-if="runMode !== 'single' && historicalEngine" class="codex-help">
+                    原记录使用{{ portfolioRuleLabel(portfolioEngine) }}，请选择新的组合方式后提交。
+                  </p>
+                  <p v-if="runMode !== 'curve'" class="codex-help">仅下载结果，不入库。</p>
                   <div class="advanced-body">
+                    <label for="codex-mode"
+                      >运行模式<select id="codex-mode" v-model="runMode">
+                        <option v-for="item in capabilities.modes" :key="item.id" :value="item.id">
+                          {{ item.label }}
+                        </option>
+                      </select></label
+                    >
+                    <label v-if="runMode !== 'single'" for="codex-engine"
+                      >组合方式<select id="codex-engine" v-model="portfolioEngine">
+                        <option
+                          v-for="item in selectableEngines"
+                          :key="item.id"
+                          :value="item.id"
+                          :disabled="!item.modes?.includes(runMode)"
+                        >
+                          {{ item.label }}
+                        </option>
+                      </select></label
+                    >
                     <div v-if="!configured" class="request-section-heading advanced-goals-heading">
                       <h3>{{ runMode === 'single' ? '调试条件' : '执行设置' }}</h3>
                     </div>

@@ -354,12 +354,14 @@ onBeforeUnmount(() => {
                   <a :href="`/factors/${encodeURIComponent(item.name)}?returnTo=${detailReturnTo}`">{{ item.title }}</a
                   ><span>{{ item.name }}</span>
                 </td>
-                <td><FactorStatusBadge :classification="item.classification" :status="item.status" /></td>
-                <td>{{ item.objective_horizon ?? '未生成' }}</td>
-                <td>{{ metric(item.mean_rank_ic) }}</td>
-                <td>{{ metric(item.rank_ic_ir) }}</td>
-                <td>{{ metric(item.mean_long_short, true) }}</td>
-                <td>{{ metric(item.coverage, true) }}</td>
+                <td class="factor-status-cell">
+                  <FactorStatusBadge :classification="item.classification" :status="item.status" />
+                </td>
+                <td class="factor-number" data-label="目标周期">{{ item.objective_horizon ?? '未生成' }}</td>
+                <td class="factor-number" data-label="Mean RankIC">{{ metric(item.mean_rank_ic) }}</td>
+                <td class="factor-number" data-label="RankIC IR">{{ metric(item.rank_ic_ir) }}</td>
+                <td class="factor-number" data-label="多空收益">{{ metric(item.mean_long_short, true) }}</td>
+                <td class="factor-number" data-label="覆盖率">{{ metric(item.coverage, true) }}</td>
               </tr>
             </tbody>
           </table>

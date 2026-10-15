@@ -169,7 +169,7 @@
 }
 .compare-section-nav {
   position: sticky;
-  top: 0;
+  top: var(--workspace-nav-height);
   z-index: 15;
   display: flex;
   align-items: center;
@@ -203,7 +203,7 @@
   color: var(--ui-primary);
 }
 .compare-analysis-section {
-  scroll-margin-top: 64px;
+  scroll-margin-top: calc(var(--workspace-nav-height) + 64px);
   min-width: 0;
 }
 .compare-analysis-section + .compare-analysis-section {

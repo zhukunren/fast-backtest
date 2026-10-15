@@ -140,6 +140,168 @@ def test_real_resident_worker_preserves_both_exports_and_reuses_stock_list(tmp_p
         lease.finish()
 
 
+def test_real_recycled_workers_release_before_readmission_and_preserve_exports(tmp_path, monkeypatch):
+    import psutil
+
+    names = ("alpha", "beta", "gamma")
+    sample, panel, root = _offline_library(tmp_path, monkeypatch, names=(*names, "reference"))
+    marker = tmp_path / "descendant.pid"
+    source_path = root / "alpha" / "strategy.py"
+    spawning = (
+        "import subprocess\nimport sys\nfrom pathlib import Path\n"
+        "_child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\n"
+        f"Path({str(marker)!r}).write_text(str(_child.pid), encoding='utf-8')\n"
+    )
+    source_path.write_text(
+        source_path.read_text(encoding="utf-8").replace("import numpy as np", spawning + "\nimport numpy as np", 1),
+        encoding="utf-8",
+    )
+    owner = WebBacktestQueue(SQLiteTaskStore(tmp_path / "tasks.sqlite3", lease_timeout_sec=60))
+    settings = WebWorkerSettings(
+        workers=1, memory_bytes=512 * 1024**2, parent_reserve_bytes=512 * 1024**2, timeout_sec=60, max_jobs_per_worker=1
+    )
+    available = available_memory_bytes()
+    if available is None or available < settings.memory_bytes + settings.parent_reserve_bytes:
+        pytest.skip("insufficient memory for the protected offline worker plus parent reserve")
+    created = []
+
+    def factory(**kwargs):
+        assert all(worker.process.poll() is not None for worker in created)
+        if created:
+            try:
+                descendant = psutil.Process(int(marker.read_text(encoding="utf-8")))
+                assert not descendant.is_running() or descendant.status() == psutil.STATUS_ZOMBIE
+            except psutil.NoSuchProcess:
+                pass
+        worker = LibraryWorkerProcess(**kwargs)
+        created.append(worker)
+        return worker
+
+    lease = owner.enqueue(list(names), settings)
+    window = {"start_time": "20250102", "end_time": "20250331"}
+    try:
+        with offline_smoke_environment(sample, panel_path=panel):
+            run_queued_library_task(
+                owner=owner,
+                lease=lease,
+                names=list(names),
+                dates={},
+                windows=dict.fromkeys(names, window),
+                settings=settings,
+                worker_factory=factory,
+            )
+            progress = owner.get(lease.task_id)
+            assert progress["status"] == "completed", json.dumps(progress)
+            assert [result["name"] for result in progress["results"]] == list(names)
+            assert len({result["worker"]["pid"] for result in progress["results"]}) == len(names)
+            assert all(worker.process.poll() is not None for worker in created)
+            assert owner.slot_count() == 0
+            reference_lease = owner.enqueue(["reference"], settings)
+            try:
+                with task_lease_scope(reference_lease):
+                    reference = library._run_single("reference", preflight_window=window)
+                assert reference["status"] == "completed", reference
+            finally:
+                reference_lease.finish()
+            snapshots = [resolve_current_web_cache(root / name) for name in (*names, "reference")]
+            assert all(snapshot is not None for snapshot in snapshots)
+            for filename in (
+                "net_value.json",
+                "trades.json",
+                "daily_holdings.json",
+                "positions.json",
+                "position_changes.json",
+            ):
+                paths = [snapshot.cache_dir / filename for snapshot in snapshots]
+                if any(path.exists() for path in paths):
+                    assert all(path.exists() for path in paths)
+                    baseline = json.loads(paths[-1].read_text(encoding="utf-8"))
+                    assert all(json.loads(path.read_text(encoding="utf-8")) == baseline for path in paths[:-1])
+    finally:
+        for worker in created:
+            worker.close(force=True)
+            owner.release_slot(worker.slot)
+        if owner.get(lease.task_id)["running"]:
+            lease.cancel()
+
+
+@pytest.mark.parametrize("termination", ["expired", "cancelled"])
+def test_worker_reaps_own_tree_without_parent_polling(tmp_path, monkeypatch, termination):
+    import psutil
+
+    sample, panel, root = _offline_library(tmp_path, monkeypatch, names=("blocked",))
+    marker = tmp_path / "descendant.pid"
+    source_path = root / "blocked" / "strategy.py"
+    blocking = (
+        "import subprocess\nimport sys\nimport time\nfrom pathlib import Path\n"
+        "_child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\n"
+        f"Path({str(marker)!r}).write_text(str(_child.pid), encoding='utf-8')\n"
+        "time.sleep(120)\n"
+    )
+    source_path.write_text(
+        source_path.read_text(encoding="utf-8").replace("import numpy as np", blocking + "\nimport numpy as np", 1),
+        encoding="utf-8",
+    )
+    owner = WebBacktestQueue(SQLiteTaskStore(tmp_path / "tasks.sqlite3", lease_timeout_sec=60))
+    settings = WebWorkerSettings(workers=1, memory_bytes=512 * 1024**2, parent_reserve_bytes=512 * 1024**2)
+    lease = owner.enqueue(["blocked"], settings)
+    slot = owner.claim_slot(lease, settings, available_memory_bytes())
+    if slot is None:
+        lease.cancel()
+        pytest.skip("insufficient memory for the protected offline worker plus parent reserve")
+    worker = None
+    descendant = None
+    try:
+        with offline_smoke_environment(sample, panel_path=panel):
+            worker = LibraryWorkerProcess(
+                queue_owner=owner, lease=lease, settings=settings, slot=slot, work_dir=tmp_path / "worker"
+            )
+            worker.submit("blocked", None, {"start_time": "20250102", "end_time": "20250331"})
+            deadline = time.monotonic() + 30
+            while not marker.exists() and worker.process.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.1)
+            assert marker.exists(), (worker.work_dir / "worker.log").read_text(encoding="utf-8", errors="replace")
+            descendant = psutil.Process(int(marker.read_text(encoding="utf-8")))
+            lease.stop_heartbeat()
+            if termination == "expired":
+                with owner.store._connect() as connection:
+                    row = connection.execute(
+                        "SELECT * FROM web_task_state WHERE task_id = ?", (lease.task_id,)
+                    ).fetchone()
+                    payload = owner.store._row_payload(row)
+                    payload["updated_at"] = time.time() - 120
+                    connection.execute(
+                        "UPDATE web_task_state SET updated_at = ?, payload_json = ? WHERE task_id = ?",
+                        (payload["updated_at"], json.dumps(payload), lease.task_id),
+                    )
+            else:
+                owner.request_cancel(lease.task_id)
+            # Never call worker.poll or run the parent queue: only the child's
+            # read-only watchdog can stop this blocked strategy and its child.
+            worker.process.wait(timeout=10)
+            deadline = time.monotonic() + 5
+            while (
+                descendant.is_running() and descendant.status() != psutil.STATUS_ZOMBIE and time.monotonic() < deadline
+            ):
+                time.sleep(0.1)
+            assert not descendant.is_running() or descendant.status() == psutil.STATUS_ZOMBIE
+            if termination == "expired":
+                with owner.store._connect() as connection:
+                    row = connection.execute(
+                        "SELECT * FROM web_task_state WHERE task_id = ?", (lease.task_id,)
+                    ).fetchone()
+                    assert owner.store._row_payload(row)["running"]
+                    assert row["updated_at"] < time.time() - 60
+    finally:
+        if worker is not None:
+            worker.close(force=True)
+        owner.release_slot(slot)
+        if descendant is not None and descendant.is_running() and descendant.status() != psutil.STATUS_ZOMBIE:
+            descendant.kill()
+        if owner.get(lease.task_id)["running"]:
+            lease.cancel()
+
+
 @pytest.mark.parametrize("termination", ["cancel", "timeout", "parent_eof"])
 def test_real_running_worker_and_descendant_are_reaped(tmp_path, monkeypatch, termination):
     import psutil

@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import UserFacingMessage from '../../../components/UserFacingMessage.vue'
 import { ArrowUpRight, ChevronDown, Eye, Play } from '@lucide/vue'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import type { StrategyLibraryItem } from '../../../types/library'
 import { catalogItemState, formatEvaluationWindow } from '../catalogModel'
 import StrategySparkline from './StrategySparkline.vue'
 import StrategyFocusChart from './StrategyFocusChart.vue'
+import StrategyPreviewDetails from './StrategyPreviewDetails.vue'
 
 const props = defineProps<{
   item: StrategyLibraryItem
@@ -32,6 +33,7 @@ const statusLabel = computed(() =>
     : { ready: '可用结果', failed: '回测失败', stale: '结果不可用', idle: '待回测' }[state.value],
 )
 const panelId = computed(() => `index-preview-${encodeURIComponent(props.item.name)}`)
+const mobileMetricsOpen = ref(false)
 function pct(value: number | null | undefined, signed = false) {
   if (state.value !== 'ready' || typeof value !== 'number' || !Number.isFinite(value)) return '—'
   return `${signed && value > 0 ? '+' : ''}${(value * 100).toFixed(2)}%`
@@ -49,16 +51,18 @@ const updated = computed(() => {
     class="repository-index-entry"
     :class="{ 'is-expanded': expanded, 'is-selected': selectedForCompare, 'is-preview-active': expanded }"
     :data-strategy="item.name"
+    :data-mobile-metrics-open="mobileMetricsOpen"
   >
     <div class="index-entry-order">
       <span :aria-label="`当前排序第 ${displayRank} 项`">{{ String(displayRank).padStart(2, '0') }}</span>
-      <input
-        type="checkbox"
-        :checked="selectedForCompare"
-        :disabled="compareDisabled && !selectedForCompare"
-        :aria-label="`${selectedForCompare ? '取消对比' : '加入对比'} ${title}`"
-        @change="emit('toggleCompare', item.name)"
-      />
+      <label class="index-compare-option"
+        ><input
+          type="checkbox"
+          :checked="selectedForCompare"
+          :disabled="compareDisabled && !selectedForCompare"
+          :aria-label="`${selectedForCompare ? '取消对比' : '加入对比'} ${title}`"
+          @change="emit('toggleCompare', item.name)"
+      /></label>
     </div>
     <div class="index-entry-copy">
       <div class="index-entry-kind">
@@ -104,7 +108,7 @@ const updated = computed(() => {
             pct(item.cum_return, true)
           }}</strong>
         </div>
-        <div>
+        <div :id="`${panelId}-annual`" class="index-secondary-metric">
           <span>年化收益</span
           ><strong :class="(item.ann_return || 0) >= 0 ? 'metric-positive' : 'metric-negative'">{{
             pct(item.ann_return, true)
@@ -118,6 +122,16 @@ const updated = computed(() => {
         </div>
       </template>
       <span v-else class="index-entry-waiting">先读规则<br />等待可用回测结果</span>
+      <button
+        v-if="state === 'ready'"
+        type="button"
+        class="index-more-metrics"
+        :aria-expanded="mobileMetricsOpen"
+        :aria-controls="`${panelId}-annual`"
+        @click="mobileMetricsOpen = !mobileMetricsOpen"
+      >
+        {{ mobileMetricsOpen ? '收起指标' : '更多指标' }}
+      </button>
       <div class="index-entry-actions">
         <button
           class="index-preview-button"
@@ -137,6 +151,7 @@ const updated = computed(() => {
           @click="emit('run', item.name)"
         >
           <Play :size="13" aria-hidden="true" />
+          <span class="mobile-command-label">回测</span>
         </button>
         <a
           class="library-result-link"
@@ -150,6 +165,7 @@ const updated = computed(() => {
     </div>
     <div v-if="expanded" :id="panelId" class="index-entry-expanded" role="region" :aria-label="`${title}研究摘要`">
       <p class="index-expanded-summary">{{ item.summary || '暂无策略摘要，可进入完整档案查看规则。' }}</p>
+      <StrategyPreviewDetails :item="item" :detail-href="detailHref" />
       <dl v-if="item.buy_logic || item.sell_logic" class="index-expanded-rules">
         <div v-if="item.buy_logic">
           <dt>买入规则</dt>

@@ -464,7 +464,7 @@ function buildCompareCurves(
         .filter((date) => dateSets.every((set) => set.has(date)))
         .sort((left, right) => left.localeCompare(right))
     : []
-  const palette = ['#377fae', '#5e8aa5', '#208575', '#8c9caf']
+  const palette = ['#377fae', '#ba7b32', '#2b9081', '#9566ac']
   const benchmarkLabels = new Set<string>()
 
   const netSeries: CompareSeries[] = []

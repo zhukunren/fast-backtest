@@ -6,6 +6,21 @@ dry-run、嵌套保护标记、链接与忙碌回测锁、删除前的新写入�
 定时任务沿用同一 CLI，默认保留工具/无关联运行产物 7 天、运维日志 30 天；
 检查 systemd 的实际启用状态、下次触发时间与真实执行报告后才能声称已启用。
 
+统一视觉与手机目录调整由 `catalog-components.test.ts` 和 `FactorLibraryPage.test.ts` 验证逐条展开、
+ARIA 关联、指标格式，以及预览／对比／回测／评价命令互不误触。浏览器核对 320、390、736 与 1440px
+下的亮暗主题、数字对齐、核心／次要指标可见性、操作文字与页面溢出；证据保存到
+`output/tools/visual_mobile_20261015/`。模拟 API 的界面检查不代表真实回测、因子评价或生产发布成功。
+12–14px 字号调整另核对正文、条目标题、辅助信息及手机输入框的计算样式，沿用四种宽度和亮暗主题检查布局，
+证据保存到 `output/tools/font_scale_20261015/`。
+
+2026-10-16 逐页复核证据与可复现脚本位于 `output/tools/page_visual_20261016/`，覆盖八类页面的
+320/390/768/1440px 亮暗主题、详情页签、目录展开、任务抽屉、持仓规则演示及管理台内容。
+`CompareChartsPanel.test.ts` 验证主题合并更新保留缩放状态，`NetValueChartPanel.test.ts` 验证移动工具展开不重置交互模式，
+`FactorSeriesChart.test.ts` 验证带刻度序列的日期对齐、正负方向、周期过滤与缺失断点，
+`CodexPage.test.ts` 验证首次连接引导、拒绝令牌提示及重连后的旧错误清除。
+浏览器还须核对最窄导航完整可见、百分号不换行、暗色账本与诊断提示，以及因子对比字段标签和状态排版。
+真实策略与 M5 使用只读 API；可用因子序列、多因子对比、已连接生产及管理内容使用明确标记的模拟响应。
+
 Pydantic 行级校验用于数据审计和问题排查，不属于默认热路径。
 
 维护状态的 `latest_trade_date` 来自已配置本地 Panel 的 manifest，而非请求截止日期；缺失或不可读时为
@@ -33,7 +48,9 @@ exact。外层 worker 默认有界，单次回测内部线程默认保持 1；�
 `web/tests/test_library_queue_runtime.py` 覆盖跨 owner 的原子容量/槽位限制、维护互斥、取消禁止发布、
 租约失效和结果顺序；`web/tests/test_library_worker_process.py` 使用独立离线输入及策略输出目录，
 验证两个请求的真实并行及结果隔离、进程复用、两段导出与原有顺序入口的金融产物 exact，以及取消、
-超时、父进程 EOF 对所属进程树的清理。小 fixture 通过不等于正式 Web27 配对验收完成。
+超时、父进程 EOF 对所属进程树的清理；另在父进程完全不轮询 worker 的情况下验证租约过期或取消
+会由 worker 自行终止整个进程树。逐策略回收测试验证旧进程退出后才启动下一进程、结果顺序、槽位
+释放及净值/交易/持仓产物 exact。小 fixture 通过不等于正式 Web27 配对验收完成。
 
 同一 `RunResult` 的净值、交易和持仓投影可在首次 Web 导出与正式缓存发布间复用；输出 schema、
 原子发布、generation 校验及持仓快照的资金参数口径不变。`tests/test_web_exporter.py` 覆盖两段产物
@@ -54,6 +71,8 @@ float32/负零/非有限值、nullable 字段、时区及 NumPy 日期、空表�
 窗口必须完整。重复 JSON 键、未知字段/版本、NaN/Infinity 和错误结果状态会被拒绝。父进程以 task/job/name
 核对结果归属，子进程拒绝重放 job；`web/tests/test_library_worker_contract.py` 覆盖这些边界以及公共租约
 binding 的同 owner 附着、失效和错误 owner 拒绝。worker 句柄、工厂及合同模块纳入 progressive Mypy。
+worker 的独立租约检查还覆盖已完成、取消、过期、owner 变化及任务缺失，检查前后的数据库行完全
+一致，避免子进程自行续约或更改父任务状态。
 
 Web 配对性能采集在隔离 worker 内启用 profile，warmup 后清空阶段及边界计数。汇总保留 pair 位置，
 阶段缺失或非法值记录 null；带 `sample_order` 的报告必须具有正确 side、唯一且对齐的 pair_index。
@@ -86,8 +105,12 @@ Web 策略测试按当前 `web/strategy_library/*/config.ini` 动态发现 owner
 实际反代上验证；本地构建成功不代表公网发布成功。生产变更后核对 manifest 所有资源的 HTTP 状态与
 SHA-256，并用真实浏览器确认首页和 `/codex` 挂载，无资源失败或未处理的脚本异常。
 
+旧视觉设计原型退役时，同步移除源码 `public/prototypes/`、当前 `dist/prototypes/` 和部署静态副本；
+发布器保留旧文件，单独重新构建不会使旧原型自动下线。公网验证原型选择页、三套 HTML 与专用 JS/CSS
+全部返回 404，同时正式策略库和持仓规则教学页返回 200，并核对当前入口和资源未被改写。
+
 策略生产集中设置表单的交互回归由 `web/frontend/src/features/codex/CodexPage.test.ts` 与
-`CodexRunCard.test.ts` 覆盖：全部生产设置归属同一表单、高级配置默认折叠、结果上方的固定条件与条件复用、嵌套折叠区域内无效参数展开后阻止提交、
+`CodexRunCard.test.ts` 覆盖：有历史或进行中任务时仍默认新建、轮询保持草稿、历史记录显式切换、全部生产设置归属同一表单、运行模式与组合方式置于默认折叠的高级设置、结果上方的固定条件与条件复用、嵌套折叠区域内无效参数展开后阻止提交、
 模型真实名称、GPT-5.6-Sol 显式默认值、Astra 禁选与提交拦截、新建及复用模型处理、账号缺少模型时阻止提交，
 百分数按既有小数单位发送、直接提交生产任务不依赖讨论接口、历史轮次在轮询期间保持选择、
 目标差距按百分点显示、回撤按绝对值对照上限，以及结果/日志/源码页签的键盘与下载行为。
@@ -95,13 +118,32 @@ SHA-256，并用真实浏览器确认首页和 `/codex` 挂载，无资源失败
 单股和评估模式不进入策略库。浏览器还需核对所有设置均位于主工作区内且原生归属同一表单、固定条件默认折叠、
 嵌套折叠区域展开后的校验焦点、窄屏与深色显示。集中设置版浏览器证据保存到 `output/tools/strategy_settings_release_20261015/`；
 模拟 API 的界面验证不替代真实策略回测，required 全量前端验收继续保留。
+默认新建策略、轮询保持草稿、模式与组合方式收入高级设置的桌面/手机浏览器证据保存到
+`output/tools/production_default_new_20261016/`。
 模型选择版的回归、构建、入口备份和公网验证保存在 `output/tools/strategy_models_release_20261015/`；浏览器需确认原生下拉选项禁用状态、灰色显示、真实名称及默认模型提交值。
-持仓规则演示的两栏布局需在 1440×900、1366×768、1024×768 及较短桌面视口中逐步测量：外层弹窗、
+此前持仓规则演示的两栏布局在 1440×900、1366×768、1024×768 及较短桌面视口中逐步测量：外层弹窗、
 iframe、完整 SVG、播放按钮和进度条均在视口内，文档与右侧说明无纵向溢出；不得仅隐藏超出部分。
 手机端验证动画与文字说明切换、动画和播放控件一屏可见，并保留主题同步、Escape、关闭后焦点与页面滚动恢复。
 三种规则的全部步骤对照改动前快照，检查信号日期、实际持仓、目标、买卖与现金数值及面积比例；
 布局调整不能改变教学交易语义。发布后除 manifest 资源外，还需逐一校验 `portfolio-rules/` 的 HTML、CSS 和 JS
 公网内容与缓存头；源码快照、浏览器及发布证据位于 `output/tools/portfolio_demo_layout_release_20261015/`。
+两日候选与卖出信号版需额外逐步核对：前日取真实前一交易日（含跨周末），开盘时不显示今日收盘候选，
+当日计划与次日执行的股票和槽位一致；回退、拖动及乱序跳转不能把上一动画帧误作前一交易日。
+卖出信号须区分待执行、成交中、跌停未成交和已成交，不得提前出现；后续日期清空当日卖出列表，旧成交明确标为历史。
+新增列表与资产画布、播放控件均需在桌面、较矮窗口和手机一屏完整显示，并继续对照原有全部金融事实与面积比例。
+该版的源码快照、逐步列表断言、浏览器截图及发布/回滚证据位于 `output/tools/portfolio_signal_lists_release_20261015/`。
+动画视觉优化版默认显示固定槽位/股票、金额色条、资金流向和章节导航，长说明及完整卖出列表移入“详细规则”。
+需对照改动前的全部 52 步金融事实，核对持仓、现金、目标和信号归属及色条面积比例；文案与布局变化不能改变教学数据。
+逐步检查桌面、矮窗口与手机中的文字实际尺寸、标签重叠、SVG 边界、候选溢出与播放控件位置。
+交互需覆盖章节跳转、回退、拖动、播放暂停、重播、展开说明自动暂停、Escape 分层关闭、亮暗主题与减少动态效果偏好。
+源码快照、金融对照与浏览器证据保存到 `output/tools/portfolio_visual_20261015/`；本地验证不代表公网发布。
+信号到持仓的连接动画需逐笔检查：股票名称从对应信号进入正确槽位，信号到达后才开始金额转移，随后显示成交反馈。
+买入计划只进入待买状态；受阻卖出保留股票且不增加现金。移动过程需核对资金守恒、独立槽位的现金/股票转换、
+共享现金与股票的增减一致、移动标签边界及暂停/继续、回看跳转、减少动态效果行为；全部稳定步骤继续对照原金融快照。
+该轮源码快照、逐帧采样与发布证据保存到 `output/tools/portfolio_trade_flow_20261015/`，交互 fixture 与真实后端加载分别记录。
+买卖连线需检查暂停、成交及减少动态效果时仍可见，箭头连接正确的信号、持仓与现金：买入由现金指向股票，卖出反向。
+待买计划使用虚线，受阻卖出保留停止叉号且不显示资金转移线；移动金额标记只在成交阶段出现。
+持续连线的亮暗主题、桌面/手机边界与方向断言，以及发布/回滚证据保存到 `output/tools/portfolio_connectors_20261015/`。
 此前策略生产面板发布已升级 Vue 与 `source-map-js` 的修复版本；集中设置版继续保留这些版本，完整依赖与生产依赖均须通过零漏洞预算，
 重新运行前端全量单测、两套覆盖率、类型检查、构建与 bundle 审计。发布入口备份、依赖审计、
 公网资源哈希核对和上线后的浏览器证据保存到 `output/tools/strategy_settings_release_20261015/`；此前版本的发布证据保留于 `output/tools/strategy_workbench_release_20261014/`。
@@ -154,6 +196,8 @@ ID 不匹配或结果不完整都不得显示导出成功。查询失败须显�
 的内存/swap 余量。宿主机或任一 cgroup 的 memory PSI `full avg10` 达到 10% 时继续排队，压力恢复后
 重新准入；未知资源、缺失或非法监测、cgroup v1 和越界路径 fail closed。测试覆盖部署使用的
 1664 + 512 MiB 预留与 1536 MiB swap 准入上限，不提高任务 RSS 上限、不改变固定回测条件。
+`WEB_BACKTEST_MAX_JOBS_PER_WORKER` 的正整数校验、普通默认 32、swap 默认 1 及显式覆盖由队列测试
+验证；每次进程回收后重新执行原有准入。此设置不限制单次回测的 Parquet 预读。
 这些测试和宿主机 swap 扩容仅验证资源与命令链，不构成全量任务内存通过或正式性能非回退证据。
 
 前端信息分层保持原有计算和 URL 筛选合同。目录测试覆盖折叠状态下恢复和单独移除筛选、研究聚焦按需加载、
@@ -521,6 +565,10 @@ artifact contract 或外部验证的既有要求。
   T+1、板块手数、最低佣金和现金不足。日终成交量参与率不属于严格开盘路径的已知输入。
 - 目标、约束后的执行计划与实际 fills/现金/持仓分别记录；验证 T+1、部分成交、失败重试、新目标替代、
   费用、缺行情估值及窗口末仅估值。未来行情修改不得改变历史目标和成交。
+- 声明式分配的缺行情持仓占位行必须保持 eligibility 为布尔 false，不得因拼接空值使整列变为
+  object；真实行情行的非法 eligibility 仍须拒绝。`tests/test_dynamic_target_context.py` 覆盖三种分配法、
+  自定义资格列名、整日缺行情及非法 mask，`tests/test_dynamic_target_runner.py` 以手算账本验证缺行情期间
+  无成交、沿用账户历史估值及恢复行情后的次日开盘执行，不伪造当前 OHLCV。
 - `tests/test_dynamic_target_cli.py` 在离线 panel 上验证 `--target-weight-curve` 和
   `--target-weight-assess` 发布的 `portfolio_targets.csv`、`portfolio_intents.csv`、`portfolio_fills.csv`、
   `portfolio_positions.csv`、`portfolio_daily_state.csv`、`target_weight_program.json` 与实际交易段摘要，并验证
@@ -592,3 +640,19 @@ curve/assess 组合须与工作区基线成对比较，不能用 owner 的 legac
 ### Web 策略报告样本区间
 
 报告读取对应回测记录的 `strategy_meta.validation`（策略模块 `STRATEGY_META.validation` 快照），支持训练字段 `train_period` / `in_sample_period` / `is_period` 和测试字段 `test_period` / `out_of_sample_period` / `oos_period`。区间须为两个有效日期且起止有序；缺失显示“未披露”，错误显示“声明格式无效”。不得用回测区间或净值覆盖区间补填。整体回测指标不作为独立样本外结果。定向回归：`python -m pytest web/tests/test_library_reports.py web/tests/test_library_health_regressions.py`。
+
+### 交易日定时更新与失败回收
+
+`web/daily_refresh.py` 是 Linux 宿主机 supervisor，`web/daily_refresh_worker.py` 是其私有子进程边界，
+复用共享维护互斥、正式行情更新器、公开租约 binding 与 Web 回测队列。定时器固定 Asia/Shanghai
+20:00，交易所日历 gate 不用工作日近似；行情 manifest 未到目标日时不得进入回测。
+`web/tests/test_daily_refresh.py` 覆盖休市/未知日历、跨时区目标日期、更新先后关系、过期行情拒绝、
+已更新幂等、当前起点继承、新策略加入、失败策略局部重试、手动取消、已有任务等待超时，以及异常
+恢复时按日期和源码/配置一致性复用成功结果。真实隔离 fixture 运行 supervisor 子进程、正式队列及
+两个不同 PID 的策略 worker，校验正式 generation、日期、进程退出和槽位回收。
+
+`web/maintenance_common.run_command` 使用单调时钟，同时支持总超时和无输出/进展超时；
+终止时清理观测到的完整子进程树和进程组，再等待退出。回归创建另建 session 的子进程并连续
+执行两次，确认第一次清理结束后才可重试；失去所有权也终止进程。systemd 的整个 cgroup 清理和
+OOM/异常有限重启为宿主机补充边界；配置用 `systemd-analyze verify` 检查。上述 fixture、quick
+perf/hotpath 及日历只读探测不代表未来定时触发或真实全市场更新/全量回测已成功。

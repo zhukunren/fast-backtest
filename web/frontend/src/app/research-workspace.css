@@ -1,4 +1,5 @@
 .research-shell {
+  --workspace-nav-height: 55px;
   min-height: 100vh;
   color: var(--ui-text);
   background: var(--ui-canvas);
@@ -10,9 +11,9 @@
   z-index: 50;
   display: flex;
   align-items: center;
-  gap: 28px;
-  height: 76px;
-  min-height: 76px;
+  gap: 24px;
+  height: 68px;
+  min-height: 68px;
   padding: 0 clamp(20px, 3vw, 46px);
   border-top: 0;
   border-bottom: 1px solid var(--ui-border);
@@ -60,7 +61,7 @@
   padding-left: 17px;
   border-left: 1px solid var(--ui-border);
   color: var(--ui-brand);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 650;
   letter-spacing: 0.02em;
   line-height: 28px;
@@ -73,7 +74,7 @@
   gap: 11px;
   min-width: 0;
   color: var(--ui-text-faint);
-  font-size: 12px;
+  font-size: var(--ui-font-size-meta);
 }
 
 .repository-breadcrumb i {
@@ -117,7 +118,7 @@
 
 .research-admin-link {
   padding: 0 10px;
-  font-size: 12px;
+  font-size: var(--ui-font-size-meta);
 }
 
 .research-admin-link span {
@@ -130,6 +131,9 @@
 }
 
 .repository-navigation {
+  position: sticky;
+  top: 0;
+  z-index: 40;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -156,7 +160,7 @@
   margin-block: auto;
   padding: 7px 8px;
   border-radius: 0;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
   transition:
@@ -193,7 +197,7 @@
   align-items: center;
   gap: 8px;
   color: var(--ui-text-faint);
-  font-size: 10px;
+  font-size: var(--ui-font-size-meta);
   letter-spacing: 0.12em;
 }
 
@@ -228,9 +232,9 @@
 }
 
 .research-shell-main {
-  --research-title-size: 28px;
+  --research-title-size: 26px;
   --research-title-line-height: 1.35;
-  --research-header-gap: 22px;
+  --research-header-gap: 18px;
 }
 
 .repository-page-footer {
@@ -241,7 +245,7 @@
   padding-top: 16px;
   border-top: 1px solid var(--ui-border);
   color: var(--ui-text-faint);
-  font-size: 11px;
+  font-size: var(--ui-font-size-meta);
   letter-spacing: 0.02em;
 }
 
@@ -278,7 +282,7 @@
     order: 3;
     flex: 0 0 100%;
     gap: 8px;
-    font-size: 11px;
+    font-size: var(--ui-font-size-meta);
   }
 
   .research-admin-link span {
@@ -316,6 +320,10 @@
 }
 
 @media (max-width: 480px) {
+  .research-shell {
+    --workspace-nav-height: 49px;
+  }
+
   .research-shell-header {
     height: 62px;
     min-height: 62px;
@@ -357,7 +365,7 @@
   }
 
   .research-workspace-switch a {
-    font-size: 12px;
+    font-size: var(--ui-font-size-meta);
     min-height: 48px;
   }
 
@@ -373,12 +381,23 @@
 
   .repository-page-footer {
     gap: 12px;
-    font-size: 10px;
+    font-size: var(--ui-font-size-meta);
   }
 
   .research-shell-main.is-factors,
   .research-shell-main.is-admin {
     padding-inline: 0;
+  }
+}
+
+@media (max-width: 360px) {
+  .research-workspace-switch a {
+    min-width: 0;
+    padding-inline: 4px;
+  }
+
+  .research-workspace-switch a > svg {
+    display: none;
   }
 }
 

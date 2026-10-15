@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import signal
 import subprocess
 import tempfile
 import time
@@ -18,6 +19,37 @@ from web.task_states import MAINTENANCE_PROGRESS
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 OUTPUT_TAIL_BYTES = 12_000
+
+
+def _stop_command_tree(process: subprocess.Popen, known_children: dict) -> None:
+    """Reap owned descendants, including workers which created new sessions."""
+    import psutil
+
+    try:
+        for child in psutil.Process(process.pid).children(recursive=True):
+            known_children[child.pid] = child
+    except psutil.NoSuchProcess:
+        pass
+    children = list(known_children.values())
+    for child in reversed(children):
+        try:
+            child.kill()
+        except psutil.NoSuchProcess:
+            pass
+    if os.name == "posix":
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    elif process.poll() is None:
+        process.kill()
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("Owned command could not be reaped; refusing to continue") from exc
+    _, alive = psutil.wait_procs(children, timeout=5)
+    if any(child.is_running() and child.status() != psutil.STATUS_ZOMBIE for child in alive):
+        raise RuntimeError("Owned command descendants could not be reaped; refusing to continue")
 
 
 class MaintenanceRequestError(ValueError):
@@ -53,10 +85,16 @@ def run_command(
     task: MaintenanceTask,
     *,
     timeout: float | None = None,
+    idle_timeout: float | None = None,
+    activity: Callable[[], object] | None = None,
     on_tick: Callable[[], None] | None = None,
     on_output: Callable[[str, str], None] | None = None,
 ) -> dict[str, Any]:
-    started = time.time()
+    started = time.monotonic()
+    last_activity = started
+    last_signature = None
+    timeout_reason = ""
+    known_children: dict = {}
     with (
         tempfile.TemporaryDirectory(prefix="web-command-output-") as output_dir,
         (Path(output_dir) / "stdout.log").open("w+b") as stdout_file,
@@ -80,15 +118,35 @@ def run_command(
                 env=command_environment(),
                 stdout=stdout_file,
                 stderr=stderr_file,
+                start_new_session=os.name == "posix",
             ) as process:
                 try:
                     while True:
+                        import psutil
+
+                        try:
+                            for child in psutil.Process(process.pid).children(recursive=True):
+                                known_children[child.pid] = child
+                        except psutil.NoSuchProcess:
+                            pass
                         if on_tick is not None:
                             on_tick()
                         publish_output()
-                        remaining = None if timeout is None else timeout - (time.time() - started)
+                        signature = (
+                            os.fstat(stdout_file.fileno()).st_size,
+                            os.fstat(stderr_file.fileno()).st_size,
+                            activity() if activity is not None else None,
+                        )
+                        if signature != last_signature:
+                            last_activity = time.monotonic()
+                            last_signature = signature
+                        remaining = None if timeout is None else timeout - (time.monotonic() - started)
                         if remaining is not None and remaining <= 0:
+                            timeout_reason = f"命令执行超时（{timeout:.0f} 秒）"
                             raise subprocess.TimeoutExpired(task.command, timeout)
+                        if idle_timeout is not None and time.monotonic() - last_activity >= idle_timeout:
+                            timeout_reason = f"命令无进展超时（{idle_timeout:.0f} 秒）"
+                            raise subprocess.TimeoutExpired(task.command, idle_timeout)
                         try:
                             process.wait(timeout=min(0.5, remaining) if remaining is not None else 0.5)
                             break
@@ -97,17 +155,15 @@ def run_command(
                     if on_tick is not None:
                         on_tick()
                     publish_output()
-                except BaseException:
-                    process.kill()
-                    process.wait()
-                    raise
+                finally:
+                    _stop_command_tree(process, known_children)
                 return_code: int | None = process.returncode
                 status = "completed" if return_code == 0 else "failed"
         except subprocess.TimeoutExpired:
             return_code = None
             status = "failed"
-            timeout_text = f"{timeout:.0f}" if timeout is not None else "unknown"
-            stderr_file.write(f"命令执行超时（{timeout_text} 秒）".encode("utf-8"))
+            stderr_file.seek(0, os.SEEK_END)
+            stderr_file.write(timeout_reason.encode("utf-8"))
         except OSError as exc:
             return_code = None
             status = "failed"
@@ -118,7 +174,7 @@ def run_command(
             "label": task.label,
             "status": status,
             "return_code": return_code,
-            "duration_sec": round(time.time() - started, 1),
+            "duration_sec": round(time.monotonic() - started, 1),
             "stdout_tail": _read_binary_tail(stdout_file),
             "stderr_tail": _read_binary_tail(stderr_file),
         }

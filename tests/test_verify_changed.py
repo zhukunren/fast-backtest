@@ -46,6 +46,7 @@ def test_change_impact_manifest_is_well_formed_and_unique() -> None:
         ("factor_runtime/authoring_tools.py", {"authoring", "offline_smoke", "perf"}),
         ("web/domains/factors/templates.py", {"authoring", "web_tests"}),
         ("web/domains/factors/routes.py", {"authoring", "web_tests"}),
+        ("web/systemd/fast-backtest-daily-refresh.timer", {"web_tests"}),
         ("tools/check_topn_slice.py", {"governance_tests", "full_local"}),
         ("tools/benchmark_quant_runtime.py", {"governance_tests", "full_local"}),
         (".gitignore", {"governance_tests", "full_local"}),

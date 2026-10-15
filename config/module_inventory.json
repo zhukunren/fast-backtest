@@ -177,9 +177,9 @@
       "exclude_paths": ["web/tests/**", "web/strategy_library/**", "web/strategy_features/**"],
       "status": "core",
       "owner": "web backend",
-      "consumers": ["browser", "web task workers"],
-      "tests": ["web/tests/test_server_runtime.py", "web/tests/test_library_runtime_contracts.py", "web/tests/test_product_boundary.py", "web/tests/test_library_queue_runtime.py", "web/tests/test_library_worker_process.py"],
-      "notes": "Flask composition, API, catalog, bounded resident worker queue, task coordination, artifact projection, and maintenance boundary."
+      "consumers": ["browser", "web task workers", "systemd daily refresh"],
+      "tests": ["web/tests/test_server_runtime.py", "web/tests/test_library_runtime_contracts.py", "web/tests/test_product_boundary.py", "web/tests/test_library_queue_runtime.py", "web/tests/test_library_worker_process.py", "web/tests/test_daily_refresh.py"],
+      "notes": "Flask composition, API, catalog, bounded resident worker queue, task coordination, artifact projection, maintenance, and the Linux daily_refresh supervisor/private worker boundary."
     },
     {
       "id": "test.python",
@@ -232,9 +232,9 @@
       "web_owners": 28
     },
     "tests": {
-      "python_files": 363,
+      "python_files": 364,
       "root_tests": 315,
-      "web_tests": 48
+      "web_tests": 49
     }
   },
   "public_surface_metrics": {

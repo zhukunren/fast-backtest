@@ -46,6 +46,7 @@ def _poll_workers(
     dates: dict[str, dict[str, str]],
     windows: dict[str, dict[str, str]],
     settings: WebWorkerSettings,
+    completed_jobs: dict[str, int],
 ) -> None:
     for worker in list(workers):
         if not worker.name:
@@ -57,12 +58,23 @@ def _poll_workers(
             worker.close(force=True)
             owner.release_slot(worker.slot)
             workers.remove(worker)
+            completed_jobs.pop(worker.slot, None)
             result = _failure(name, exc, dates.get(name), windows.get(name), lease)
         if result is not None:
             if result.pop("publication_required", False):
                 result = _failure(name, result.get("error", "worker failed"), dates.get(name), windows.get(name), lease)
             received[name] = result
             worker.name = ""
+            if worker not in workers:
+                continue
+            completed_jobs[worker.slot] = completed_jobs.get(worker.slot, 0) + 1
+            if completed_jobs[worker.slot] >= settings.max_jobs_per_worker:
+                # Retire only after consuming the result. The next target goes
+                # through admission again after the old process tree exits.
+                worker.close()
+                owner.release_slot(worker.slot)
+                workers.remove(worker)
+                completed_jobs.pop(worker.slot, None)
 
 
 def _start_worker(
@@ -167,6 +179,7 @@ def run_queued_library_task(
 
     workers: list[LibraryWorkerHandle] = []
     received: dict[str, dict[str, Any]] = {}
+    completed_jobs: dict[str, int] = {}
     next_target = 0
     next_result = 0
     waiting_since = time.monotonic()
@@ -185,7 +198,7 @@ def run_queued_library_task(
                     if time.monotonic() - last_checkpoint > 1.0:
                         lease.checkpoint()
                         last_checkpoint = time.monotonic()
-                    _poll_workers(workers, received, owner, lease, dates, windows, settings)
+                    _poll_workers(workers, received, owner, lease, dates, windows, settings, completed_jobs)
                     while next_result < len(names) and names[next_result] in received:
                         lease.append_result(received.pop(names[next_result]), deep=True)
                         next_result += 1

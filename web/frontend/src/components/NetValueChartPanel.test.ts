@@ -102,6 +102,24 @@ beforeEach(() => {
 })
 
 describe('NetValueChartPanel', () => {
+  it('expands mobile chart tools without resetting the selected interaction or curves', async () => {
+    const mock = createChart(dates)
+    chartApi.init.mockReturnValue(mock.chart)
+    const wrapper = mount(NetValueChartPanel, {
+      props: { data: payload, focusDate: dates[0], presentation: 'editorial' },
+    })
+    const toggle = wrapper.get('.chart-mobile-tools-toggle')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    const select = wrapper.findAll('.chart-interaction-modes button')[1]
+    await select.trigger('click')
+    await toggle.trigger('click')
+    await toggle.trigger('click')
+    expect(select.attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('.chart-interaction-toolbar').classes()).toContain('is-tools-open')
+    wrapper.unmount()
+  })
   it('selects a historical scenario into the existing range statistics and zoom', async () => {
     const scenarioDates = ['2024-01-02', '2024-01-03', '2024-02-08', '2024-02-09']
     const mock = createChart(scenarioDates)

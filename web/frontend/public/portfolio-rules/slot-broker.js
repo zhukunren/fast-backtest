@@ -1,8 +1,8 @@
 ;(() => {
+  const visual = window.PortfolioVisual
   const root = document.getElementById('slot-capital-review')
   const get = (id) => root.querySelector('#' + id),
-    svg = get('capital-svg'),
-    ns = 'http://www.w3.org/2000/svg'
+    svg = get('capital-svg')
   const batches = {
     '2025-05-16': [
       ['600519.SH', '贵州茅台'],
@@ -270,11 +270,10 @@
     hold = null,
     start = 0,
     elapsed = 0
-  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)'),
-    scale = 5.8
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
   const money = (value) => value.toFixed(2),
     ease = (t) => t * t * (3 - 2 * t)
-  const length = () => (current.move ? 1500 : 900)
+  const length = () => (current.move ? 2600 : current.plan || current.blocked !== undefined ? 1800 : 900)
   function syncAction(moving) {
     let kind = 'info',
       message = current.detail
@@ -305,297 +304,350 @@
     element.dataset.stage = moving ? 'moving' : 'complete'
     if (element.textContent !== message) element.textContent = message
   }
-  function node(tag, attrs = {}, value, parent = svg) {
-    const n = document.createElementNS(ns, tag)
-    Object.entries(attrs).forEach(([k, v]) => n.setAttribute(k, String(v)))
-    if (value !== undefined) n.textContent = value
-    parent.appendChild(n)
-    return n
+  function html(tag, className, value, parent) {
+    const element = document.createElement(tag)
+    element.className = className
+    if (value !== undefined) element.textContent = value
+    parent.appendChild(element)
+    return element
   }
-  function text(x, y, value, small = false, anchor = 'start', muted = false, parent = svg) {
-    return node(
-      'text',
-      { x, y, 'text-anchor': anchor, class: [small ? 'small' : '', muted ? 'muted' : ''].join(' ') },
-      value,
-      parent,
-    )
-  }
-  function rectangle(x, y, width, height, fill = 'transparent', stroke = 'none', parent = svg) {
-    return node('rect', { x, y, width, height, fill, stroke, 'stroke-width': 1 }, undefined, parent)
-  }
-  function layout() {
-    const width = Math.max(260, Math.floor(svg.clientWidth)),
-      compact = width < 620
-    if (compact) {
-      const w = (width - 10) / 2,
-        slotWidth = (width - 12) / 2
-      return {
-        width,
-        compact,
-        slotX: 0,
-        plotWidth: width,
-        gutter: width - 42,
-        candidates: current.order
-          .slice(0, 4)
-          .map((code, i) => ({ code, x: (i % 2) * (w + 10), y: 73 + Math.floor(i / 2) * 54, w })),
-        slots: [0, 1, 2, 3].map((i) => ({
-          x: (i % 2) * (slotWidth + 12),
-          w: slotWidth,
-          base: 435 + Math.floor(i / 2) * 235,
-        })),
-        receipt: { x: 0, y: 441, w: width, h: 54 },
-        height: 697,
+  let signalRenderKey = ''
+  function syncSignals(moving) {
+    const key = `${index}:${Boolean(moving)}`
+    if (signalRenderKey === key) return
+    signalRenderKey = key
+    const dayIndex = tradingDays.indexOf(current.date),
+      priorDate = tradingDays[dayIndex - 1],
+      nextDate = tradingDays[dayIndex + 1],
+      opening = current.time === '09:30'
+    // A prior trading day's final plans are already known today, regardless of playback direction.
+    const priorPlans = frames.filter((frame) => frame.date === priorDate).at(-1)?.pending || empty
+    for (const period of ['prior', 'today']) {
+      const prior = period === 'prior',
+        date = prior ? priorDate : current.date,
+        available = prior ? Boolean(date) : !opening,
+        ranked = prior || current.ranked,
+        plans = prior ? priorPlans : current.pending,
+        panel = get(`capital-${period}-signals`),
+        list = panel.querySelector('.signal-stocks')
+      panel.dataset.signalDate = date || ''
+      panel.dataset.active = String(prior === opening && available)
+      panel.dataset.signalState = available ? (ranked ? 'ranked' : 'unranked') : 'unavailable'
+      panel.querySelector('.signal-date').textContent = date ? dayLabel(date) : '—'
+      panel.querySelector('.signal-timing').textContent = prior
+        ? date
+          ? priorPlans.some(Boolean)
+            ? '15:00 → 今日 09:30'
+            : '收盘已知 · 无买入计划'
+          : '演示从 T 日开始'
+        : opening
+          ? '收盘信号尚未产生'
+          : ranked
+            ? `15:00 → ${nextDate ? dayLabel(nextDate) : '次日'} 09:30`
+            : '15:00 · 候选待评分排序'
+      const previousRows = new Map(
+        [...list.querySelectorAll('[data-candidate]')].map((row) => [
+          row.dataset.candidate,
+          row.getBoundingClientRect(),
+        ]),
+      )
+      list.replaceChildren()
+      if (!available) {
+        html('li', 'signal-empty', prior ? '暂无前日记录' : '等待今日收盘', list)
+        continue
       }
-    }
-    const candidateWidth = width * 0.29,
-      slotX = candidateWidth + 34,
-      plotWidth = width - slotX - 84,
-      w = (plotWidth - 14) / 2
-    return {
-      width,
-      compact,
-      slotX,
-      plotWidth,
-      gutter: width - 42,
-      candidates: current.order.map((code, i) => ({ code, x: 0, y: 73 + i * 52, w: candidateWidth })),
-      slots: [0, 1, 2, 3].map((i) => ({ x: slotX + (i % 2) * (w + 14), w, base: 250 + Math.floor(i / 2) * 215 })),
-      receipt: { x: slotX, y: 496, w: width - slotX, h: 79 },
-      height: 593,
-    }
-  }
-  function pointAlong(points, t) {
-    const distances = points.slice(1).map((p, i) => Math.hypot(p.x - points[i].x, p.y - points[i].y))
-    let d = t * distances.reduce((a, b) => a + b, 0)
-    for (let i = 0; i < distances.length; i++) {
-      if (d <= distances[i] || i === distances.length - 1) {
-        const r = distances[i] ? Math.min(1, d / distances[i]) : 1
-        return {
-          x: points[i].x + (points[i + 1].x - points[i].x) * r,
-          y: points[i].y + (points[i + 1].y - points[i].y) * r,
+      const order = prior ? codes(date) : current.order
+      order.forEach((code, rank) => {
+        const slot = plans.indexOf(code),
+          selected = prior ? rank < 4 : current.picked.includes(code),
+          row = html('li', 'signal-stock', undefined, list)
+        row.dataset.candidate = code
+        row.dataset.candidateDate = date
+        row.dataset.selected = String(selected)
+        html('span', 'signal-rank', ranked ? rank + 1 : '—', row)
+        html('span', 'signal-name', info[code].name, row)
+        html('span', 'signal-code', code.slice(0, 6), row).title = code
+        const score = ranked ? 96 - codes(date).indexOf(code) * 6 : null
+        html('span', 'signal-score', score === null ? '评分 —' : `${score} 分`, row)
+        let planText = ''
+        if (slot >= 0) {
+          row.dataset.planSlot = slot + 1
+          planText =
+            prior && moving && current.move.type === 'buy' && current.move.code === code
+              ? `→${slot + 1}`
+              : prior && current.positions[slot] === code
+                ? `✓${slot + 1}`
+                : `→${slot + 1}`
+          html('span', 'signal-plan', planText, row)
         }
+        row.setAttribute(
+          'aria-label',
+          `${ranked ? `第 ${rank + 1} 名，评分 ${score}` : '待排序'}，${info[code].name} ${code}${planText ? `，${planText.startsWith('✓') ? '已买入' : '计划买入'}槽位 ${slot + 1}` : ''}`,
+        )
+        row.title = row.getAttribute('aria-label')
+      })
+      if (!reduced.matches && fraction < 1) {
+        list.querySelectorAll('[data-candidate]').forEach((row) => {
+          const before = previousRows.get(row.dataset.candidate)
+          if (!before) return
+          const after = row.getBoundingClientRect(),
+            dx = before.x - after.x,
+            dy = before.y - after.y
+          if (dx || dy)
+            row.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'translate(0, 0)' }], {
+              duration: 500,
+              easing: 'ease-out',
+            })
+        })
       }
-      d -= distances[i]
     }
-    return points.at(-1)
+    const sellPanel = get('capital-sell-signals'),
+      sellList = sellPanel.querySelector('.signal-stocks'),
+      history = sellPanel.querySelector('.sell-history')
+    sellPanel.dataset.signalDate = current.date
+    sellList.replaceChildren()
+    let code,
+      slot,
+      state = 'none',
+      status = ''
+    if (current.blocked !== undefined) {
+      slot = current.blocked
+      code = current.positions[slot]
+      state = 'blocked'
+      status = '跌停未成交 · 仍持仓'
+    } else if (current.exiting !== undefined) {
+      slot = current.exiting
+      code = current.positions[slot]
+      state = 'pending'
+      status = '待收盘卖出'
+    } else if (current.receipt?.date === current.date) {
+      code = current.receipt.code
+      slot = 1
+      state = moving && current.move.type === 'exit' ? 'executing' : 'filled'
+      status = state === 'executing' ? '收盘卖出中' : `已成交 · ${money(current.receipt.cash)} 万留槽位 ${slot + 1}`
+    }
+    sellPanel.dataset.sellState = state
+    if (code) {
+      const row = html('li', 'sell-signal', undefined, sellList)
+      row.dataset.sellCode = code
+      row.dataset.sellState = state
+      row.dataset.sellDate = current.date
+      row.dataset.sellSlot = slot + 1
+      html('span', 'sell-signal-stock', `${info[code].name} ${code}`, row)
+      html('span', 'signal-code', `${dayLabel(current.date)} 15:00`, row)
+      html('span', 'sell-signal-status', status, row)
+    } else html('li', 'sell-empty', '当日暂无卖出信号', sellList)
+    // Keep the receipt explicitly historical after its execution day, even when the slot is reinvested.
+    history.hidden = !current.receipt || current.receipt.date === current.date
+    history.textContent = history.hidden
+      ? ''
+      : `历史成交：${info[current.receipt.code].name} · ${dayLabel(current.receipt.date)} 15:00 · 卖出款 ${money(current.receipt.cash)} 万留原槽`
   }
   function interpolatedAssets() {
-    const t = ease(fraction)
+    const t = current.move ? visual.execution(fraction) : ease(fraction)
     return current.assets.map((v, i) => previous.assets[i] + (v - previous.assets[i]) * t)
   }
   function draw() {
-    const g = layout(),
-      t = ease(fraction),
-      moving = current.move && fraction < 1
+    const g = visual.layout(svg, true),
+      t = visual.execution(fraction),
+      moving = Boolean(current.move && fraction < 1)
     syncAction(moving)
+    syncSignals(moving)
     const assets = interpolatedAssets(),
       total = assets.reduce((a, b) => a + b, 0),
       average = total / 4
     const actual = current.positions.map((code, i) =>
-      moving && current.move.slot === i ? previous.positions[i] : code,
+      moving && fraction < 0.88 && current.move.slot === i ? previous.positions[i] : code,
     )
-    svg.setAttribute('viewBox', `0 0 ${g.width} ${g.height}`)
-    svg.style.height = g.height + 'px'
-    svg.replaceChildren()
+    visual.begin(
+      svg,
+      g,
+      'capital-title',
+      'capital-desc',
+      `${dayLabel(current.date)} ${current.time} ${current.phase}`,
+      current.detail +
+        ' 面积按资产金额同比例显示。' +
+        assets.map((v, i) => `槽位${i + 1} ${actual[i] || '现金'} ${money(v)}万元`).join('，'),
+    )
     svg.setAttribute('data-step', index)
     svg.setAttribute('data-date', current.date)
     svg.setAttribute('data-time', current.time)
     svg.setAttribute('data-active-group', current.activeGroup || '')
     svg.setAttribute('data-average', average)
-    get('capital-summary').textContent = `组合资产 ${money(total)} 万 · 当前四等分参照 ${money(average)} 万 / 槽`
-    node('title', { id: 'capital-title' }, `${dayLabel(current.date)} ${current.time} ${current.phase}`)
-    node(
-      'desc',
-      { id: 'capital-desc' },
-      current.detail +
-        ' 面积按资产金额同比例显示。' +
-        assets.map((v, i) => `槽位${i + 1} ${actual[i] || '现金'} ${money(v)}万元`).join('，'),
-    )
-    const opening = current.time === '09:30'
-    text(0, 24, opening ? '当日观察池' : current.ranked ? '当日候选 / Top4' : '当日买入候选')
-    text(
-      0,
-      46,
-      dayLabel(current.date) + ' · ' + (opening ? '尚无收盘信号' : current.ranked ? '收盘排序' : '待收盘排序'),
-      true,
-      'start',
-      true,
-    )
-    text(g.compact ? 0 : g.slotX, g.compact ? 223 : 24, '槽位资产（万元）')
-    if (!g.compact && current.buySignal) {
-      text(0, 418, '开盘买入计划来自', true, 'start', true)
-      text(0, 439, dayLabel(current.buySignal) + ' 收盘', true, 'start', true)
+    get('capital-summary').textContent = `合计 ${money(total)} 万`
+    for (const i of [0, 2]) {
+      const box = g.cards[i]
+      visual.text(
+        svg,
+        box.x,
+        box.y - 9,
+        `${i === 0 ? '第一组 · T+1' : '第二组 · T+2'} 建仓`,
+        `group-label${current.activeGroup === (i === 0 ? 1 : 2) ? ' active' : ''}`,
+      )
     }
-    const oldDisplay = g.compact ? previous.order.slice(0, 4) : previous.order
-    g.candidates.forEach((c, rank) => {
-      let old = oldDisplay.indexOf(c.code)
-      if (old < 0) old = rank
-      const oldX = g.compact ? (old % 2) * (c.w + 10) : 0,
-        oldY = g.compact ? 73 + Math.floor(old / 2) * 54 : 73 + old * 52
-      const x = oldX + (c.x - oldX) * t,
-        y = oldY + (c.y - oldY) * t,
-        selected = current.picked.includes(c.code),
-        slot = current.pending.indexOf(c.code)
-      const group = node('g', { 'data-candidate': c.code, 'data-candidate-date': current.date })
-      rectangle(x, y, c.w, 47, selected ? 'var(--viz-series-1)' : 'var(--muted)', 'none', group).setAttribute(
-        'fill-opacity',
-        selected ? '.14' : '.65',
-      )
-      if (selected) rectangle(x, y, 3, 47, 'var(--viz-series-1)', 'none', group)
-      text(x + 7, y + 18, current.ranked ? rank + 1 : '—', true, 'start', true, group)
-      text(x + 23, y + 18, c.code, true, 'start', false, group)
-      text(x + 7, y + 38, info[c.code].name, true, 'start', true, group)
-      text(
-        x + c.w - 8,
-        y + 38,
-        current.ranked ? `分数 ${96 - codes(current.date).indexOf(c.code) * 6}` : '分数 —',
-        true,
-        'end',
-        true,
-        group,
-      )
-      if (slot >= 0 && !(moving && current.move.code === c.code))
-        text(x + c.w - 8, y + 18, '→' + (slot + 1), true, 'end', false, group)
-    })
-    if (g.compact) text(0, 201, '展示 4 只；代码随交易日更新', true, 'start', true)
-    const backgrounds = node('g', { 'data-asset-fills': 'true' }),
-      references = node('g', { 'data-references': 'true' }),
-      labels = node('g', { 'data-slot-labels': 'true' })
-    ;[...new Set(g.slots.map((s) => s.base))].forEach((base) => {
-      const y = base - average * scale
-      node(
-        'line',
-        {
-          x1: g.slotX,
-          y1: y,
-          x2: g.slotX + g.plotWidth,
-          y2: y,
-          stroke: 'var(--muted-foreground)',
-          'stroke-width': 1,
-          'stroke-dasharray': '4 4',
-          'stroke-opacity': 0.6,
-          'data-average-line': average,
-        },
-        undefined,
-        references,
-      )
-      if (!g.compact && !(moving && current.move.type === 'exit')) {
-        text(g.slotX + g.plotWidth + 9, y - 5, '四等分', true, 'start', true, references)
-        text(g.slotX + g.plotWidth + 9, y + 14, money(average) + '万', true, 'start', true, references)
+    g.cards.forEach((box, i) => {
+      const code = actual[i],
+        selected = current.move?.slot === i,
+        receiving = selected && moving && current.move.type === 'buy',
+        leaving = selected && moving && current.move.type === 'exit',
+        pending = receiving ? null : current.pending[i],
+        blocked = current.blocked === i
+      const kind = blocked
+        ? 'blocked'
+        : selected
+          ? current.move.type === 'buy'
+            ? 'buy'
+            : 'sell'
+          : pending
+            ? 'plan'
+            : ''
+      const status = blocked
+        ? '跌停'
+        : receiving
+          ? '买入中'
+          : leaving
+            ? '卖出中'
+            : current.exiting === i
+              ? '待卖'
+              : pending
+                ? '待买'
+                : code
+                  ? '持有'
+                  : '现金'
+      let caption = code ? '继续持有' : '本槽独立资金'
+      if (blocked) caption = '卖出 × 现金不增加'
+      else if (current.exiting === i) caption = '收盘前信号 → 收盘卖'
+      else if (selected)
+        caption = moving ? '' : current.move.type === 'buy' ? '现金 → 股票 · 已成交' : '股票 → 本槽现金'
+      else if (code && current.time === '15:00') {
+        const change = (assets[i] / current.dayBase[i] - 1) * 100
+        caption = Math.abs(change) < 0.005 ? '继续持有' : `估值 ${change >= 0 ? '+' : ''}${change.toFixed(2)}%`
       }
-    })
-    const targets = []
-    g.slots.forEach((slot, i) => {
-      const height = assets[i] * scale,
-        y = slot.base - height,
-        code = actual[i],
-        isTarget = moving && current.move.slot === i
-      const receiving = isTarget && current.move.type === 'buy',
-        leaving = isTarget && current.move.type === 'exit',
-        pending = receiving ? null : current.pending[i]
-      const group = node(
-        'g',
-        {
+      const point = visual.card(svg, g, i, {
+        data: {
           'data-slot': i + 1,
           'data-group': i < 2 ? 1 : 2,
           'data-holding': code || '',
           'data-pending': pending || '',
           'data-equity': assets[i],
-          'data-cash': code ? 0 : assets[i],
+          'data-cash': selected && moving ? assets[i] * (receiving ? 1 - t : t) : code ? 0 : assets[i],
         },
-        undefined,
-        backgrounds,
-      )
-      const labelGroup = node('g', { 'data-label-slot': i + 1 }, undefined, labels)
-      const fill = code ? 'color-mix(in srgb, var(--viz-series-3) 18%, var(--background))' : 'var(--muted)'
-      const rect = rectangle(slot.x, y, slot.w, height, fill, 'none', group)
-      if (current.activeGroup === (i < 2 ? 1 : 2)) rect.setAttribute('stroke', 'var(--viz-series-1)')
-      rect.setAttribute('data-asset-area', slot.w * height)
-      rect.setAttribute('data-asset-rect', 'true')
-      rect.setAttribute(
-        'data-tooltip',
-        `槽位 ${i + 1} · ${code ? info[code].name + ' ' + code : '现金'} · 资产 ${money(assets[i])} 万 · 四等分参照 ${money(average)} 万 · 较初始 ${((assets[i] / 25 - 1) * 100).toFixed(2)}%`,
-      )
-      if (!receiving)
-        text(slot.x + 10, y + 20, `第${i < 2 ? '一' : '二'}组 · 槽位${i + 1}`, true, 'start', true, labelGroup)
-      if (!receiving && !leaving)
-        text(slot.x + 10, y + 43, code || (pending ? '待买 ' + pending : '现金'), true, 'start', false, labelGroup)
-      if (!receiving && !(g.compact && leaving))
-        text(slot.x + 10, y + 75, money(assets[i]) + ' 万', false, 'start', false, labelGroup)
-      let status = '现金'
-      if (current.blocked === i) status = '跌停，无法卖出'
-      else if (leaving) status = '收盘卖出中'
-      else if (current.exiting === i) status = '当日收盘待卖出'
-      else if (receiving) status = '开盘买入进行中'
-      else if (pending) status = `待买 ${dayLabel(current.nextBuy)} 09:30`
-      else if (code)
-        status =
-          current.time === '09:30'
-            ? current.move?.type === 'buy' && current.move.slot === i
-              ? '开盘买入成交'
-              : '继续持仓'
-            : `本日 ${assets[i] >= current.dayBase[i] ? '+' : ''}${((assets[i] / current.dayBase[i] - 1) * 100).toFixed(2)}%`
-      else if (i >= 2 && tradingDays.indexOf(current.date) < 2) status = '第二组尚未建仓'
-      if (!receiving && !(g.compact && leaving)) text(slot.x + 10, y + 102, status, true, 'start', true, labelGroup)
-      if (current.blocked === i)
-        node(
-          'circle',
-          { cx: slot.x + slot.w - 13, cy: y + 15, r: 5, fill: 'var(--destructive)' },
-          undefined,
-          labelGroup,
+        slot: true,
+        name: receiving && fraction >= 0.34 ? info[current.move.code].name : code ? info[code].name : '现金',
+        cash: !code,
+        stockFraction: selected && moving ? (receiving ? t : 1 - t) : undefined,
+        value: assets[i],
+        status,
+        kind,
+        pending: pending ? info[pending].name : '',
+        caption: selected ? '' : caption,
+        description: `槽位 ${i + 1} · ${code ? info[code].name + ' ' + code : '现金'} · ${money(assets[i])} 万 · ${caption}`,
+      })
+      if (selected) {
+        const buy = current.move.type === 'buy',
+          y = box.y + box.h - 13,
+          points = [
+            { x: box.x + 42, y },
+            { x: box.x + box.w - 42, y },
+          ]
+        visual.text(point.group, box.x + 12, y + 4, '现金', 'small')
+        visual.text(point.group, box.x + box.w - 12, y + 4, '股票', 'small', 'end')
+        visual.flow(
+          svg,
+          buy ? points : [...points].reverse(),
+          moving && fraction >= 0.34 && fraction < 0.88 ? t : null,
+          buy ? 'buy' : 'sell',
+          {
+            'data-moving-stock': current.move.code,
+            'data-motion': current.move.type,
+            'data-moving-amount': assets[i],
+            'data-flow-phase': fraction < 0.34 ? 'pending' : 'executed',
+          },
         )
-      targets.push({ x: slot.x + slot.w * 0.5, y: y + 43, top: y, slot })
+      }
     })
-    const collector = g.receipt,
-      completed = current.receipt && !(moving && current.move.type === 'exit')
-    if (!g.compact) rectangle(collector.x, collector.y, collector.w, collector.h, 'transparent', 'var(--border)')
-    text(collector.x + 10, collector.y + (g.compact ? 14 : 21), '卖出成交记录', true, 'start', true)
-    if (completed) {
-      text(collector.x + 10, collector.y + (g.compact ? 36 : 43), '000858.SZ · T+3 15:00 收盘卖出', true)
-      if (!g.compact) text(collector.x + 10, collector.y + 64, '槽位 2 保留现金 20.25 万', true, 'start', true)
-    } else if (!(moving && current.move.type === 'exit'))
-      text(collector.x + 10, collector.y + (g.compact ? 36 : 48), '资金留在原槽位，不重新平分', true, 'start', true)
-    if (current.move) {
-      const move = current.move,
-        target = targets[move.slot]
-      let points,
-        color = move.type === 'exit' ? 'var(--viz-series-3)' : 'var(--viz-series-1)'
-      if (move.type === 'exit') {
-        const origin = target
-        points = g.compact
-          ? [origin, { x: origin.x, y: collector.y + 34 }]
-          : [
-              origin,
-              { x: g.gutter, y: origin.y },
-              { x: g.gutter, y: collector.y + 42 },
-              { x: collector.x + collector.w * 0.5, y: collector.y + 42 },
-            ]
-      } else {
-        // Buy with this slot's cash; today's observation pool is not the signal source.
-        points = [{ x: target.x, y: target.slot.base - 22 }, target]
-      }
-      if (moving) {
-        const d = points.map((p, i) => `${i ? 'L' : 'M'} ${p.x} ${p.y}`).join(' ')
-        node('path', {
-          d,
-          fill: 'none',
-          stroke: color,
-          'stroke-width': 1.6,
-          'stroke-linejoin': 'round',
-          'stroke-opacity': 0.7,
-          'data-motion-path': move.type,
-        })
-        const p = pointAlong(points, t),
-          bubble = node('g', {
-            'data-moving-stock': move.code,
-            'data-motion': move.type,
-            transform: `translate(${p.x},${p.y})`,
-          })
-        rectangle(-47, -23, 94, 46, 'var(--background)', 'none', bubble)
-        rectangle(-47, -23, 94, 46, color, 'none', bubble).setAttribute('fill-opacity', '.3')
-        text(0, -4, move.code, true, 'middle', false, bubble)
-        text(0, 14, move.type === 'buy' ? '开盘买入' : '收盘卖出', true, 'middle', false, bubble)
-      }
-    }
+    const headlines = [
+      '先为第一组准备买入',
+      '候选按评分排序',
+      '第一组选中前两只',
+      '茅台进入待买计划',
+      '五粮液进入待买计划',
+      'T+1 开盘：执行第一组计划',
+      '买入贵州茅台',
+      '第一组建仓完成',
+      '股票估值变化，现金不变',
+      '第二组使用今天的新信号',
+      '中国平安进入待买计划',
+      '平安银行进入待买计划',
+      'T+2 开盘：执行第二组计划',
+      '买入中国平安',
+      '两组建仓完成',
+      '各槽位独立涨跌',
+      '五粮液触发卖出信号',
+      '跌停：仍是股票，没有现金释放',
+      '五粮液再次触发卖出',
+      '卖出后，钱留在原槽位',
+      '只为空出的槽位安排新股票',
+      'T+4 开盘：执行补仓计划',
+      '用原槽的 20.25 万补仓',
+      '新持仓上涨，其他槽位不变',
+    ]
+    const bridge =
+      current.blocked !== undefined
+        ? '卖出未成交 · 原持仓保留'
+        : current.plan
+          ? `${dayLabel(current.date)} 收盘信号 → ${dayLabel(current.nextBuy)} 09:30 买入`
+          : current.move?.type === 'buy'
+            ? `${dayLabel(current.buySignal)} 信号 → ${dayLabel(current.date)} 开盘 · 仅用本槽现金`
+            : current.exiting !== undefined || current.move?.type === 'exit'
+              ? '收盘前信号 → 当日 15:00 卖出'
+              : current.time === '09:30'
+                ? '前日信号 → 今日开盘；今日信号待收盘'
+                : '收盘产生新信号 · 新排名不替换已有持仓'
+    visual.story(root, index, headlines[index], bridge, current.blocked !== undefined ? 'blocked' : '')
+    const order = current.move || current.plan,
+      sellSlot = current.blocked ?? current.exiting,
+      slot = order?.slot ?? sellSlot,
+      code = order?.code || current.positions[slot],
+      kind =
+        current.blocked !== undefined
+          ? 'blocked'
+          : current.move
+            ? current.move.type === 'buy'
+              ? 'buy'
+              : 'sell'
+            : current.plan
+              ? 'plan'
+              : current.exiting !== undefined
+                ? 'sell'
+                : ''
+    const source =
+      kind === 'buy' || kind === 'plan'
+        ? get(`capital-${kind === 'buy' ? 'prior' : 'today'}-signals`).querySelector(`[data-candidate="${code}"]`)
+        : null
+    visual.trade(
+      root,
+      svg,
+      g,
+      kind
+        ? {
+            kind,
+            asset: slot,
+            code,
+            name: info[code].name,
+            fraction: current.exiting !== undefined ? 1 : fraction,
+            source,
+            labels:
+              kind === 'plan'
+                ? ['买入信号', '等待次日开盘', `槽位 ${slot + 1} 待买`]
+                : kind === 'buy'
+                  ? ['前日买入信号', '今日开盘买入', `槽位 ${slot + 1} 持仓`]
+                  : kind === 'blocked'
+                    ? ['五粮液卖出', '跌停 × 未成交', '原持仓保留']
+                    : ['五粮液卖出', current.exiting !== undefined ? '等待收盘' : '当日收盘卖出', '现金留原槽'],
+          }
+        : null,
+    )
   }
   function sync() {
     get('capital-date').textContent = dayLabel(current.date)
@@ -604,7 +656,7 @@
       changed = previous.date !== current.date
     dateChange.dataset.changed = String(changed)
     const message = changed
-      ? `交易日${tradingDays.indexOf(current.date) < tradingDays.indexOf(previous.date) ? '回看' : '推进'}：${dayLabel(previous.date)} → ${dayLabel(current.date)} · 今日观察池随交易日更新`
+      ? `交易日${tradingDays.indexOf(current.date) < tradingDays.indexOf(previous.date) ? '回看' : '推进'}：${dayLabel(previous.date)} → ${dayLabel(current.date)} · 前日 / 当日信号随交易日更新`
       : `${dayLabel(current.date)} · ${current.time === '09:30' ? '开盘执行已有买入计划' : '收盘信号与估值'}`
     if (dateChange.textContent !== message) dateChange.textContent = message
     get('capital-time').textContent = current.time + (current.time === '09:30' ? ' · 开盘' : ' · 收盘')
@@ -673,7 +725,7 @@
     previous = { ...current, assets: displayedAssets }
     index = Math.max(0, Math.min(frames.length - 1, next))
     current = frames[index]
-    fraction = animated && !reduced.matches && current.blocked === undefined ? 0 : 1
+    fraction = animated && !reduced.matches ? 0 : 1
     elapsed = 0
     start = performance.now()
     sync()

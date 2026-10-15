@@ -176,7 +176,7 @@ dd.is-down {
     padding: 12px 9px;
   }
   dt {
-    font-size: 11px;
+    font-size: var(--ui-font-size-meta);
   }
   dd {
     font-size: 15px;

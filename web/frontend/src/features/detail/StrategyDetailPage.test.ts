@@ -521,7 +521,7 @@ describe('StrategyDetailPage', () => {
     wrapper.unmount()
   })
 
-  it('renders the LLM-authored strategy summary without interpreting source text', async () => {
+  it('keeps the detail heading free of strategy descriptions and source text', async () => {
     libraryApi.fetchLibraryDetail.mockResolvedValueOnce({
       ...detail,
       catalog_entry: {
@@ -534,9 +534,9 @@ describe('StrategyDetailPage', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    const summary = wrapper.get('.strategy-identity-description').text()
-    expect(summary).toBe('LLM 摘要')
-    expect(summary).not.toContain('源码条件')
+    expect(wrapper.find('.strategy-identity-description').exists()).toBe(false)
+    expect(wrapper.get('.strategy-identity-band').text()).not.toContain('LLM 摘要')
+    expect(wrapper.get('.strategy-identity-band').text()).not.toContain('源码条件')
     wrapper.unmount()
   })
 

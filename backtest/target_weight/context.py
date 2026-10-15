@@ -126,6 +126,15 @@ def build_decision_context(
         unavailable = pd.DataFrame(
             {"stock_code": missing_codes, "trade_date": timestamp, "quote_available": False, "new_buy_eligible": False}
         )
+        construction = program.plan.mode_contract["portfolio_construction"]
+        if construction["allocation_method"] != "custom":
+            eligibility = construction["eligibility_col"]
+            # These account-only rows have no current feature observation and
+            # cannot be allocation candidates. Keep the declared boolean mask
+            # boolean instead of allowing concat to introduce NaN/object dtype.
+            # Invalid masks on actual market rows still fail provider checks.
+            if pd.api.types.is_bool_dtype(frame[eligibility].dtype):
+                unavailable[eligibility] = False
         frame = (
             unavailable.reindex(columns=frame.columns)
             if frame.empty

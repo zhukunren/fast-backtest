@@ -22,6 +22,14 @@ const evaluationEnabled = ref(false)
 const query = useFactorQueryState()
 const selection = useFactorSelection(items)
 const advancedFilters = ref(false)
+const expandedMetrics = ref(new Set<string>())
+const metricId = (name: string, key: string) => `factor-${encodeURIComponent(name)}-${key}`
+const secondaryMetricIds = (name: string) =>
+  ['horizon', 'long-short', 'coverage', 'window'].map((key) => metricId(name, key)).join(' ')
+function toggleMetrics(name: string) {
+  if (expandedMetrics.value.has(name)) expandedMetrics.value.delete(name)
+  else expandedMetrics.value.add(name)
+}
 const advancedFilterCount = computed(
   () =>
     [query.family.value, query.horizon.value, query.evidence.value, query.neutralization.value].filter(
@@ -273,17 +281,23 @@ onBeforeUnmount(() => {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="item in filteredItems" :key="item.name" :class="{ 'is-stale': item.status === 'stale' }">
+          <tr
+            v-for="item in filteredItems"
+            :key="item.name"
+            :class="{ 'is-stale': item.status === 'stale' }"
+            :data-mobile-metrics-open="expandedMetrics.has(item.name)"
+          >
             <td class="factor-select-cell">
-              <input
-                type="checkbox"
-                :checked="selection.selectedNames.value.includes(item.name)"
-                :disabled="
-                  !selection.selectedNames.value.includes(item.name) && selection.selectedNames.value.length >= 4
-                "
-                :aria-label="`选择 ${item.title}`"
-                @change="selection.toggle(item.name)"
-              />
+              <label class="factor-compare-option"
+                ><input
+                  type="checkbox"
+                  :checked="selection.selectedNames.value.includes(item.name)"
+                  :disabled="
+                    !selection.selectedNames.value.includes(item.name) && selection.selectedNames.value.length >= 4
+                  "
+                  :aria-label="`选择 ${item.title}`"
+                  @change="selection.toggle(item.name)"
+              /></label>
             </td>
             <td class="factor-name-cell">
               <a :href="`/factors/${encodeURIComponent(item.name)}?returnTo=${returnTo}`">{{ item.title }}</a>
@@ -302,15 +316,34 @@ onBeforeUnmount(() => {
                 </ul>
               </details>
             </td>
-            <td>{{ item.objective_horizon ?? '未生成' }}</td>
-            <td class="factor-number">{{ metric(item.mean_rank_ic) }}</td>
-            <td class="factor-number">{{ metric(item.rank_ic_ir) }}</td>
-            <td class="factor-number">{{ metric(item.mean_long_short, true) }}</td>
-            <td class="factor-number">{{ metric(item.coverage, true) }}</td>
-            <td>
-              {{ item.evaluation_window.start_date || '未生成' }}<br />{{ item.evaluation_window.end_date || '未生成' }}
+            <td :id="metricId(item.name, 'horizon')" class="factor-secondary-cell" data-label="周期">
+              {{ item.objective_horizon ?? '未生成' }}
             </td>
-            <td v-if="evaluationEnabled">
+            <td class="factor-number factor-core-metric" data-label="RankIC">{{ metric(item.mean_rank_ic) }}</td>
+            <td class="factor-number factor-core-metric" data-label="RankIC IR">{{ metric(item.rank_ic_ir) }}</td>
+            <td :id="metricId(item.name, 'long-short')" class="factor-number factor-secondary-cell" data-label="多空">
+              {{ metric(item.mean_long_short, true) }}
+            </td>
+            <td :id="metricId(item.name, 'coverage')" class="factor-number factor-secondary-cell" data-label="覆盖率">
+              {{ metric(item.coverage, true) }}
+            </td>
+            <td :id="metricId(item.name, 'window')" class="factor-secondary-cell factor-window-cell" data-label="窗口">
+              {{ item.evaluation_window.start_date || '未生成' }}<span class="factor-window-separator"> — </span
+              ><br />{{ item.evaluation_window.end_date || '未生成' }}
+            </td>
+            <td class="factor-mobile-toggle-cell">
+              <button
+                type="button"
+                class="factor-text-button"
+                :aria-label="`${item.title}${expandedMetrics.has(item.name) ? '收起指标' : '更多指标'}`"
+                :aria-expanded="expandedMetrics.has(item.name)"
+                :aria-controls="secondaryMetricIds(item.name)"
+                @click="toggleMetrics(item.name)"
+              >
+                {{ expandedMetrics.has(item.name) ? '收起指标' : '更多指标' }}
+              </button>
+            </td>
+            <td v-if="evaluationEnabled" class="factor-row-actions">
               <button type="button" class="factor-row-command" :disabled="running" @click="evaluate([item.name])">
                 <Play :size="14" />评价
               </button>

@@ -92,6 +92,87 @@ afterEach(() => {
 })
 
 describe('Codex production panel', () => {
+  it('guides a first connection without an error banner and clears a rejected token after reconnecting', async () => {
+    const readyFetch = globalThis.fetch
+    let rejectAuth = true
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (...args: Parameters<typeof fetch>) => {
+        if (rejectAuth) return { ok: false, status: 401, json: async () => ({ error: 'admin_token_required' }) }
+        return readyFetch(...args)
+      }),
+    )
+    wrapper = mount(CodexPage)
+    await flushPromises()
+    expect(wrapper.find('.codex-error').exists()).toBe(false)
+    expect(wrapper.get('.codex-auth-hint').text()).toContain('访问令牌')
+    expect(wrapper.get('.codex-auth button').attributes('disabled')).toBeDefined()
+    await wrapper.get('#codex-token').setValue('invalid-visual-test-token')
+    await wrapper.get('.codex-auth').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('.codex-error').text()).toContain('无效或已过期')
+    rejectAuth = false
+    await wrapper.get('.codex-auth').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('.codex-error').exists()).toBe(false)
+    expect(wrapper.find('.codex-auth').exists()).toBe(false)
+    expect(wrapper.get('.connection-state').text()).toContain('已连接')
+  })
+  it.each([false, true])(
+    'opens a new strategy even with an existing running=%s record and preserves it on polling',
+    async (running) => {
+      vi.useFakeTimers()
+      const old = productionRecord('previous', '历史策略', running)
+      history = [
+        {
+          ...old,
+          request: {
+            ...old.request,
+            start_date: '20210101',
+            portfolio_engine: 'target_weight',
+            target_exposure: 0.5,
+            model: 'gpt-6-luna',
+          },
+        },
+      ]
+      wrapper = mount(CodexPage)
+      await flushPromises()
+      expect(wrapper.get('.codex-composer h2').text()).toBe('新建策略')
+      expect(wrapper.find('.codex-detail').exists()).toBe(false)
+      expect(wrapper.find('.history-run-select[aria-current]').exists()).toBe(false)
+      expect((wrapper.get('#strategy-requirement').element as HTMLTextAreaElement).value).toBe('')
+      expect((wrapper.get('#codex-engine').element as HTMLSelectElement).value).toBe('slot_broker')
+      expect((wrapper.get('#codex-model').element as HTMLSelectElement).value).toBe('gpt-5.6-sol')
+      expect((wrapper.get('input[type="date"]').element as HTMLInputElement).value).toBe('2024-01-01')
+      await wrapper.get('#strategy-requirement').setValue('新策略草稿')
+      await vi.advanceTimersByTimeAsync(3000)
+      await flushPromises()
+      expect(wrapper.find('.codex-detail').exists()).toBe(false)
+      expect((wrapper.get('#strategy-requirement').element as HTMLTextAreaElement).value).toBe('新策略草稿')
+      await wrapper.get('.history-run-select').trigger('click')
+      expect(wrapper.get('.codex-detail').text()).toContain('历史策略')
+    },
+  )
+
+  it('keeps run mode and portfolio rule inside collapsed advanced settings for new strategies', async () => {
+    wrapper = mount(CodexPage)
+    await flushPromises()
+    const advanced = wrapper.get<HTMLDetailsElement>('.advanced-settings')
+    expect(advanced.attributes('open')).toBeUndefined()
+    expect(advanced.find('#codex-mode').exists()).toBe(true)
+    expect(advanced.find('#codex-engine').exists()).toBe(true)
+    expect(wrapper.get('.essential-settings').findAll('select')).toHaveLength(0)
+    advanced.element.open = true
+    await advanced.trigger('toggle')
+    await advanced.get('#codex-engine').setValue('target_weight')
+    expect(wrapper.find('#codex-exposure').exists()).toBe(true)
+    await advanced.get('#codex-mode').setValue('single')
+    expect(wrapper.find('#codex-engine').exists()).toBe(false)
+    expect(wrapper.find('#codex-single-stock').exists()).toBe(true)
+    await wrapper.get('.new-task').trigger('click')
+    expect(advanced.attributes('open')).toBeUndefined()
+  })
+
   it('offers only the three Chinese portfolio rules even when the server returns historical engines', async () => {
     wrapper = mount(CodexPage)
     await flushPromises()
@@ -111,6 +192,8 @@ describe('Codex production panel', () => {
     const historical = productionRecord('historical', '已有策略')
     history = [{ ...historical, request: { ...historical.request, portfolio_engine: 'broker' } }]
     wrapper = mount(CodexPage)
+    await flushPromises()
+    await wrapper.get('.history-run-select').trigger('click')
     await flushPromises()
     expect(wrapper.get('[aria-label="生产配置概览"]').text()).toContain('共享资金（历史规则）')
     await wrapper.get('.new-task').trigger('click')
@@ -172,6 +255,8 @@ describe('Codex production panel', () => {
     ]
     wrapper = mount(CodexPage)
     await flushPromises()
+    await wrapper.get('.history-run-select').trigger('click')
+    await flushPromises()
     expect(wrapper.text()).toContain('策略服务: gpt-6-luna request failed')
     expect(wrapper.text()).toContain('策略服务正在生成策略')
     expect(wrapper.get('.codex-activity-list').text()).toContain('任务消息')
@@ -182,6 +267,8 @@ describe('Codex production panel', () => {
   it('confirms the exact record before deletion and restores focus on cancellation', async () => {
     history = [productionRecord('first', '趋势动量')]
     wrapper = mount(CodexPage, { attachTo: document.body })
+    await flushPromises()
+    await wrapper.get('.history-run-select').trigger('click')
     await flushPromises()
     const trigger = wrapper.get<HTMLButtonElement>('.workbench-delete')
     await trigger.trigger('click')
@@ -205,6 +292,8 @@ describe('Codex production panel', () => {
     history = [productionRecord('first', '趋势动量'), productionRecord('second', '低波策略')]
     wrapper = mount(CodexPage, { attachTo: document.body })
     await flushPromises()
+    await wrapper.get('.history-run-select').trigger('click')
+    await flushPromises()
     await wrapper.get('.workbench-delete').trigger('click')
     deleteDialogButton('.is-danger').click()
     await flushPromises()
@@ -226,6 +315,8 @@ describe('Codex production panel', () => {
     history = [productionRecord('first', '趋势动量'), productionRecord('second', '低波策略')]
     wrapper = mount(CodexPage, { attachTo: document.body })
     await flushPromises()
+    await wrapper.get('.history-run-select').trigger('click')
+    await flushPromises()
     await wrapper.get('[aria-label="删除生产记录：低波策略"]').trigger('click')
     deleteDialogButton('.is-danger').click()
     await flushPromises()
@@ -237,6 +328,8 @@ describe('Codex production panel', () => {
   it('returns to the new strategy form after deleting the last record', async () => {
     history = [productionRecord('only', '趋势动量')]
     wrapper = mount(CodexPage, { attachTo: document.body })
+    await flushPromises()
+    await wrapper.get('.history-run-select').trigger('click')
     await flushPromises()
     await wrapper.get('.workbench-delete').trigger('click')
     deleteDialogButton('.is-danger').click()
@@ -267,6 +360,8 @@ describe('Codex production panel', () => {
     })
     wrapper = mount(CodexPage, { attachTo: document.body })
     await flushPromises()
+    await wrapper.get('.history-run-select').trigger('click')
+    await flushPromises()
     await wrapper
       .findAll('.run-card button')
       .find((button) => button.text() === '回测并导出缓存')!
@@ -293,6 +388,8 @@ describe('Codex production panel', () => {
     })
     wrapper = mount(CodexPage, { attachTo: document.body })
     await flushPromises()
+    await wrapper.get('.history-run-select').trigger('click')
+    await flushPromises()
     expect(wrapper.get('[aria-label="删除生产记录：运行策略"]').attributes('disabled')).toBeDefined()
     await wrapper.get('.workbench-delete').trigger('click')
     deleteDialogButton('.is-danger').click()
@@ -312,6 +409,8 @@ describe('Codex production panel', () => {
     })
     wrapper = mount(CodexPage, { attachTo: document.body })
     await flushPromises()
+    await wrapper.get('.history-run-select').trigger('click')
+    await flushPromises()
     await wrapper.get('.workbench-delete').trigger('click')
     deleteDialogButton('.is-danger').click()
     await flushPromises()
@@ -330,6 +429,8 @@ describe('Codex production panel', () => {
       return originalFetch(url, options)
     })
     wrapper = mount(CodexPage, { attachTo: document.body })
+    await flushPromises()
+    await wrapper.get('.history-run-select').trigger('click')
     await flushPromises()
     await wrapper.get('.workbench-delete').trigger('click')
     deleteDialogButton('.is-danger').click()
@@ -358,6 +459,8 @@ describe('Codex production panel', () => {
       return originalFetch(url, options)
     })
     wrapper = mount(CodexPage, { attachTo: document.body })
+    await flushPromises()
+    await wrapper.get('.history-run-select').trigger('click')
     await flushPromises()
     blockHistory = true
     vi.advanceTimersByTime(3000)
@@ -417,6 +520,8 @@ describe('Codex production panel', () => {
       return defaultFetch(url, options)
     })
     wrapper = mount(CodexPage)
+    await flushPromises()
+    await wrapper.get('.history-run-select').trigger('click')
     await flushPromises()
     await wrapper
       .findAll('button')
@@ -492,6 +597,8 @@ describe('Codex production panel', () => {
     history = [run]
     wrapper = mount(CodexPage)
     await flushPromises()
+    await wrapper.get('.history-run-select').trigger('click')
+    await flushPromises()
     expect(wrapper.get('[aria-label="策略运行记录"]').attributes('open')).toBeUndefined()
     expect(wrapper.get('[aria-label="策略运行记录"]').text()).toContain('过程摘要')
     expect(wrapper.get('.codex-activity-list').text()).toContain('<script>alert(1)</script>分析动量与风险')
@@ -544,6 +651,8 @@ describe('Codex production panel', () => {
     ]
     wrapper = mount(CodexPage)
     await flushPromises()
+    await wrapper.get('.history-run-select').trigger('click')
+    await flushPromises()
     expect(wrapper.text()).toContain('有效回测 1 / 5 · 修复 1 次')
     expect(wrapper.text()).toContain('1 次有效回测 · 1 次修复反馈')
     expect(wrapper.text()).not.toContain('0.162.1')
@@ -587,6 +696,8 @@ describe('Codex production panel', () => {
       },
     ]
     wrapper = mount(CodexPage)
+    await flushPromises()
+    await wrapper.get('.history-run-select').trigger('click')
     await flushPromises()
     expect(wrapper.findAll('.result-state').map((item) => item.text())).toEqual(['内存超限', '重复已跳过'])
     expect(wrapper.findAll('.iteration-error').map((item) => item.text())).toEqual([
@@ -646,6 +757,8 @@ describe('Codex production panel', () => {
     const original = productionRecord('astra', '历史策略')
     history = [{ ...original, request: { ...original.request, model: 'gpt-6-astra' } }]
     wrapper = mount(CodexPage)
+    await flushPromises()
+    await wrapper.get('.history-run-select').trigger('click')
     await flushPromises()
     await wrapper.get('.reuse-conditions').trigger('click')
     expect((wrapper.get('#codex-model').element as HTMLSelectElement).value).toBe('gpt-5.6-sol')
@@ -723,6 +836,8 @@ describe('Codex production panel', () => {
     ]
     wrapper = mount(CodexPage)
     await flushPromises()
+    await wrapper.get('.history-run-select').trigger('click')
+    await flushPromises()
     expect(wrapper.text()).toContain('取消任务')
     expect(wrapper.text()).not.toContain('安装到策略库')
     expect(wrapper.find('.codex-primary').exists()).toBe(false)
@@ -746,6 +861,8 @@ describe('Codex production panel', () => {
       },
     ]
     wrapper = mount(CodexPage)
+    await flushPromises()
+    await wrapper.get('.history-run-select').trigger('click')
     await flushPromises()
     expect(wrapper.find('a[href="/strategies/codex_task"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('回测并导出缓存')
@@ -863,6 +980,8 @@ describe('Codex production panel', () => {
     ]
     wrapper = mount(CodexPage)
     await flushPromises()
+    await wrapper.get('.history-run-select').trigger('click')
+    await flushPromises()
     expect(wrapper.text()).not.toContain('安装到策略库')
     await wrapper
       .findAll('button')
@@ -953,6 +1072,8 @@ describe('Codex production panel', () => {
     ]
     wrapper = mount(CodexPage)
     await flushPromises()
+    await wrapper.get('.history-run-select').trigger('click')
+    await flushPromises()
     expect(wrapper.find('.codex-request').exists()).toBe(false)
     expect(wrapper.get('[aria-label="生产配置概览"]').text()).toContain('120%')
     expect(wrapper.get('[aria-label="生产配置概览"]').text()).toContain('2023.01.01')
@@ -983,6 +1104,8 @@ describe('Codex production panel', () => {
       },
     ]
     wrapper = mount(CodexPage)
+    await flushPromises()
+    await wrapper.get('.history-run-select').trigger('click')
     await flushPromises()
     expect(wrapper.find('form.codex-request').exists()).toBe(false)
     expect(wrapper.find('.codex-composer').exists()).toBe(false)
@@ -1024,6 +1147,8 @@ describe('Codex production panel', () => {
     ]
     wrapper = mount(CodexPage)
     await flushPromises()
+    await wrapper.get('.history-run-select').trigger('click')
+    await flushPromises()
     expect(wrapper.find('.run-card').exists()).toBe(true)
     await wrapper.get('.new-task').trigger('click')
     await wrapper.get('#codex-mode').setValue('single')
@@ -1064,6 +1189,8 @@ describe('Codex production panel', () => {
       },
     ]
     wrapper = mount(CodexPage)
+    await flushPromises()
+    await wrapper.get('.history-run-select').trigger('click')
     await flushPromises()
     const overview = wrapper.get('[aria-label="最近有效回测"]')
     expect(overview.text()).toContain('第 2 轮')
@@ -1109,6 +1236,8 @@ describe('Codex production panel', () => {
     }))
     wrapper = mount(CodexPage)
     await flushPromises()
+    await wrapper.get('.history-run-select').trigger('click')
+    await flushPromises()
     const filters = wrapper.get('[aria-label="筛选生产任务"]').findAll('button')
     await filters.find((button) => button.text() === '已达标')!.trigger('click')
     expect(wrapper.get('[aria-label="生产任务"]').findAll('.history-run-select')).toHaveLength(1)
@@ -1148,6 +1277,8 @@ describe('Codex production panel', () => {
       },
     ]
     wrapper = mount(CodexPage)
+    await flushPromises()
+    await wrapper.get('.history-run-select').trigger('click')
     await flushPromises()
     await wrapper.get('.new-task').trigger('click')
     expect(wrapper.find('.run-card').exists()).toBe(false)
@@ -1222,6 +1353,8 @@ describe('Codex production panel', () => {
     }
     history = [record]
     wrapper = mount(CodexPage)
+    await flushPromises()
+    await wrapper.get('.history-run-select').trigger('click')
     await flushPromises()
     await wrapper.get('.reuse-conditions').trigger('click')
     expect(wrapper.find('.run-card').exists()).toBe(false)

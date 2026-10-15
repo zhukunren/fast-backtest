@@ -22,7 +22,7 @@ h1 {
 .codex-subtitle {
   margin: 8px 0 0;
   color: var(--ui-text-faint);
-  font-size: 12px;
+  font-size: var(--ui-font-size-body);
 }
 button,
 .codex-account a {
@@ -37,7 +37,7 @@ button,
   background: var(--ui-surface);
   color: var(--ui-text-muted);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--ui-font-size-body);
   line-height: 1.5;
   text-decoration: none;
   cursor: pointer;
@@ -67,7 +67,7 @@ summary:focus-visible {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--ui-font-size-body);
   color: var(--ui-text-muted);
 }
 .connection-state {
@@ -131,7 +131,7 @@ summary:focus-visible {
   padding-left: 32px;
   border-color: transparent;
   background: var(--ui-surface);
-  font-size: 12px;
+  font-size: var(--ui-font-size-body);
 }
 .sidebar-section-heading {
   display: flex;
@@ -143,12 +143,12 @@ summary:focus-visible {
 .sidebar-section-heading h2 {
   margin: 0;
   color: var(--ui-text-muted);
-  font-size: 12px;
+  font-size: var(--ui-font-size-body);
   font-weight: 550;
 }
 .sidebar-section-heading > span {
   color: var(--ui-text-faint);
-  font: 11px var(--ui-font-mono);
+  font: var(--ui-font-size-meta) var(--ui-font-mono);
 }
 .history-filters {
   display: flex;
@@ -162,7 +162,7 @@ summary:focus-visible {
   gap: 3px;
   border: 0;
   background: transparent;
-  font-size: 11px;
+  font-size: var(--ui-font-size-meta);
   white-space: nowrap;
 }
 .history-filters button[aria-pressed='true'] {
@@ -171,7 +171,7 @@ summary:focus-visible {
   font-weight: 600;
 }
 .history-filters button > span {
-  font-size: 10px;
+  font-size: var(--ui-font-size-meta);
 }
 .codex-history {
   display: grid;
@@ -194,14 +194,14 @@ summary:focus-visible {
 .history-date-heading {
   margin: 12px 0 2px;
   padding-inline: 10px;
-  font-size: 10px;
+  font-size: var(--ui-font-size-meta);
   font-weight: 600;
   color: var(--ui-text-faint);
 }
 .history-run-time {
   padding-left: 22px;
   color: var(--ui-text-faint);
-  font-size: 10px;
+  font-size: var(--ui-font-size-meta);
   line-height: 1.5;
   font-variant-numeric: tabular-nums;
 }
@@ -254,7 +254,7 @@ summary:focus-visible {
   -webkit-line-clamp: 2;
   overflow: hidden;
   overflow-wrap: anywhere;
-  font-size: 12px;
+  font-size: var(--ui-font-size-body);
   line-height: 1.7;
   font-weight: 500;
   color: var(--ui-text);
@@ -266,7 +266,7 @@ summary:focus-visible {
   gap: 5px;
   padding-left: 22px;
   color: var(--ui-text-faint);
-  font-size: 10px;
+  font-size: var(--ui-font-size-meta);
   white-space: nowrap;
 }
 .history-run-meta > span {
@@ -295,7 +295,7 @@ summary:focus-visible {
   padding: 26px 4px;
   color: var(--ui-text-faint);
   text-align: center;
-  font-size: 12px;
+  font-size: var(--ui-font-size-body);
 }
 .history-empty p {
   margin: 12px 0 6px;
@@ -315,7 +315,7 @@ summary:focus-visible {
 }
 .production-settings > summary {
   padding: 18px 0;
-  font-size: 13px;
+  font-size: var(--ui-font-size-body);
 }
 .settings-title {
   display: flex;
@@ -326,7 +326,7 @@ summary:focus-visible {
   font-weight: 600;
 }
 .settings-title small {
-  font-size: 10px;
+  font-size: var(--ui-font-size-meta);
   font-weight: 400;
   color: var(--ui-text-faint);
 }
@@ -339,7 +339,7 @@ summary:focus-visible {
 }
 .configuration-section h3 {
   margin: 0 0 12px;
-  font-size: 12px;
+  font-size: var(--ui-font-size-body);
   font-weight: 600;
 }
 .configuration-section .codex-fields {
@@ -347,19 +347,19 @@ summary:focus-visible {
 }
 .configuration-section :is(input, select) {
   background: var(--ui-surface);
-  font-size: 12px;
+  font-size: var(--ui-font-size-body);
   font-variant-numeric: tabular-nums;
 }
 .configuration-note {
   margin: 12px 0;
   color: var(--ui-text-faint);
-  font-size: 11px;
+  font-size: var(--ui-font-size-meta);
   line-height: 1.8;
 }
 .reuse-conditions {
   min-height: 32px;
   padding: 5px 10px;
-  font-size: 11px;
+  font-size: var(--ui-font-size-meta);
 }
 .workbench-heading,
 .workbench-heading > div {
@@ -381,7 +381,7 @@ summary:focus-visible {
   margin: 0;
 }
 .workbench-task-id {
-  font-size: 11px;
+  font-size: var(--ui-font-size-meta);
   color: var(--ui-text-faint);
 }
 .workbench-delete {
@@ -389,12 +389,12 @@ summary:focus-visible {
   padding: 5px 8px;
   border-color: transparent;
   background: transparent;
-  font-size: 11px;
+  font-size: var(--ui-font-size-meta);
 }
 .codex-delete-feedback {
   margin: 0 0 16px;
   color: var(--ui-success);
-  font-size: 13px;
+  font-size: var(--ui-font-size-body);
 }
 .codex-delete-backdrop {
   position: fixed;
@@ -415,7 +415,7 @@ summary:focus-visible {
   background: var(--ui-surface);
   color: var(--ui-text);
   box-shadow: var(--ui-shadow-overlay);
-  font-size: 13px;
+  font-size: var(--ui-font-size-body);
 }
 .codex-delete-dialog header,
 .codex-delete-dialog footer {
@@ -452,7 +452,7 @@ summary:focus-visible {
 .codex-delete-content code {
   color: var(--ui-text-faint);
   font-family: var(--ui-font-mono);
-  font-size: 11px;
+  font-size: var(--ui-font-size-meta);
 }
 .codex-delete-content p {
   margin: 0;
@@ -549,19 +549,19 @@ fieldset {
 }
 .request-section-heading h3 {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--ui-font-size-body);
   font-weight: 600;
 }
 .request-section-heading > span {
   color: var(--ui-text-faint);
-  font-size: 11px;
+  font-size: var(--ui-font-size-meta);
 }
 label {
   display: flex;
   flex-direction: column;
   gap: 8px;
   color: var(--ui-text-muted);
-  font-size: 12px;
+  font-size: var(--ui-font-size-body);
 }
 input,
 select,
@@ -575,7 +575,7 @@ textarea {
   color: var(--ui-text);
   padding: 9px 10px;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--ui-font-size-body);
   line-height: 1.6;
 }
 input::placeholder,
@@ -617,7 +617,7 @@ textarea {
 .starter-prompts button {
   min-height: 29px;
   padding: 4px 10px;
-  font-size: 11px;
+  font-size: var(--ui-font-size-meta);
   border-radius: 6px;
   border-color: transparent;
   background: var(--ui-surface-subtle);
@@ -635,7 +635,7 @@ textarea {
 }
 .advanced-settings > summary {
   padding: 17px 0;
-  font-size: 12px;
+  font-size: var(--ui-font-size-body);
   color: var(--ui-text-muted);
 }
 .advanced-settings > summary > svg:last-child {
@@ -644,7 +644,7 @@ textarea {
 .configuration-summary {
   margin-left: auto;
   color: var(--ui-text-faint);
-  font-size: 11px;
+  font-size: var(--ui-font-size-meta);
   text-align: right;
 }
 .advanced-body {
@@ -659,7 +659,7 @@ textarea {
   margin-bottom: 0;
 }
 .codex-help {
-  font-size: 12px;
+  font-size: var(--ui-font-size-body);
   line-height: 1.8;
   color: var(--ui-text-faint);
 }
@@ -670,7 +670,7 @@ textarea {
   margin-top: 20px;
 }
 .codex-weights h4 {
-  font-size: 12px;
+  font-size: var(--ui-font-size-body);
   font-weight: 500;
   margin: 0 0 12px;
 }
@@ -693,7 +693,7 @@ textarea {
 }
 .weight-footer > span {
   color: var(--ui-success);
-  font-size: 12px;
+  font-size: var(--ui-font-size-body);
   font-variant-numeric: tabular-nums;
 }
 .weight-footer > span.weight-invalid {
@@ -723,7 +723,7 @@ textarea {
 }
 .submit-summary {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--ui-font-size-body);
   color: var(--ui-text-muted);
   line-height: 1.7;
 }
@@ -734,7 +734,7 @@ textarea {
   border-color: var(--codex-brand);
   background: var(--codex-brand);
   color: var(--ui-on-primary);
-  font-size: 13px;
+  font-size: var(--ui-font-size-body);
   font-weight: 550;
 }
 .codex-primary:hover:not(:disabled) {
@@ -743,7 +743,7 @@ textarea {
   border-color: var(--ui-primary-hover);
 }
 .submission-hint {
-  font-size: 11px;
+  font-size: var(--ui-font-size-meta);
   color: var(--ui-text-faint);
   line-height: 1.8;
   margin: 12px 0 0;
@@ -763,13 +763,20 @@ textarea {
   flex: 1;
   min-width: 150px;
 }
+.codex-auth-hint {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--ui-text-muted);
+  font-size: var(--ui-font-size-body);
+  line-height: 1.6;
+}
 .codex-error {
   border: 1px solid var(--ui-danger-border);
   border-radius: 6px;
   background: var(--ui-danger-soft);
   color: var(--ui-danger);
   padding: 13px 15px;
-  font-size: 13px;
+  font-size: var(--ui-font-size-body);
   line-height: 1.8;
   margin: 0 0 20px;
   overflow-wrap: anywhere;
@@ -802,7 +809,7 @@ textarea {
   }
   .codex-account {
     max-width: 46%;
-    font-size: 11px;
+    font-size: var(--ui-font-size-meta);
   }
   .codex-workspace {
     grid-template-columns: minmax(0, 1fr);
@@ -858,11 +865,11 @@ textarea {
     font-size: 16px;
   }
   label {
-    font-size: 11px;
+    font-size: var(--ui-font-size-meta);
   }
   .configuration-summary {
     max-width: 58%;
-    font-size: 10px;
+    font-size: var(--ui-font-size-meta);
   }
   .request-submit {
     flex-wrap: wrap;
@@ -873,10 +880,10 @@ textarea {
     min-height: 44px;
   }
   .submit-summary {
-    font-size: 11px;
+    font-size: var(--ui-font-size-meta);
   }
   .submission-hint {
-    font-size: 10px;
+    font-size: var(--ui-font-size-meta);
   }
   .workbench-task-id {
     display: none;

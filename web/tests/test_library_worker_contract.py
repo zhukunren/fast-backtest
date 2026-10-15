@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from web.library_worker import _watch_lease
 from web.library_worker_contract import (
     WorkerJob,
     WorkerProtocolError,
@@ -213,3 +214,69 @@ def test_public_binding_attaches_same_owner_and_rejects_stale_or_foreign_lease(t
         SharedProgressState.attach_worker(binding)
     with pytest.raises(TaskOwnershipError):
         lease.worker_binding()
+
+
+@pytest.mark.parametrize("invalid", [None, "cancel", "expired", "foreign", "missing", "finished"])
+def test_worker_watchdog_checks_owner_without_renewing_the_parent(tmp_path, monkeypatch, invalid):
+    import web.library_worker as worker_module
+
+    store = SQLiteTaskStore(tmp_path / "watchdog.sqlite3", lease_timeout_sec=60)
+    state = SharedProgressState(store=store, state_key="backtest", current_key="current")
+    lease = state.start_task(total=1)
+    assert lease is not None
+    binding = lease.worker_binding()
+    lease.stop_heartbeat()
+    if invalid == "cancel":
+        lease.update_metadata(cancellation_requested=True)
+    elif invalid == "expired":
+        with store._connect() as connection:
+            row = connection.execute("SELECT * FROM web_task_state WHERE state_key = 'backtest'").fetchone()
+            payload = store._row_payload(row)
+            payload["updated_at"] = time.time() - 120
+            connection.execute(
+                "UPDATE web_task_state SET updated_at = ?, payload_json = ? WHERE state_key = 'backtest'",
+                (payload["updated_at"], json.dumps(payload)),
+            )
+    elif invalid == "foreign":
+        binding = replace(binding, owner_token="another-owner")
+    elif invalid == "missing":
+        binding = replace(binding, state_key="missing")
+    elif invalid == "finished":
+        lease.finish()
+    with store._connect() as connection:
+        before = tuple(connection.execute("SELECT * FROM web_task_state").fetchone())
+    exits = []
+    monkeypatch.setattr(worker_module, "_exit_worker", exits.append)
+    waits = iter([False, True])
+    _watch_lease(binding, SimpleNamespace(wait=lambda _seconds: next(waits)))
+    assert exits == ([] if invalid is None else [1])
+    with store._connect() as connection:
+        after = tuple(connection.execute("SELECT * FROM web_task_state").fetchone())
+    assert after == before
+
+
+@pytest.mark.parametrize("failure", ["initialize", "read"])
+def test_worker_watchdog_stops_on_unreadable_task_store(tmp_path, monkeypatch, failure):
+    import web.library_worker as worker_module
+    import web.task_store as store_module
+
+    binding = TaskLeaseBinding(
+        state_db=tmp_path / "tasks.sqlite3",
+        state_key="backtest",
+        current_key="current",
+        lease_timeout_sec=60,
+        task_id="task",
+        owner_token="owner",
+    )
+
+    def unavailable(*args, **kwargs):
+        raise OSError("task store unavailable")
+
+    if failure == "initialize":
+        monkeypatch.setattr(store_module, "SQLiteTaskStore", unavailable)
+    else:
+        monkeypatch.setattr(store_module.SQLiteTaskStore, "is_active_owner", unavailable)
+    exits = []
+    monkeypatch.setattr(worker_module, "_exit_worker", exits.append)
+    _watch_lease(binding, SimpleNamespace(wait=lambda _seconds: False))
+    assert exits == [1]

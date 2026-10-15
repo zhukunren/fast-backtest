@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ArrowUpRight, Play } from '@lucide/vue'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import type { StrategyLibraryItem } from '../../../types/library'
 import { catalogItemState, formatEvaluationWindow } from '../catalogModel'
 
@@ -28,6 +28,9 @@ const emit = defineEmits<{
 }>()
 
 const title = computed(() => props.item.title || props.item.name)
+const mobileMetricsOpen = ref(false)
+const metricId = (key: string) => `record-${encodeURIComponent(props.item.name)}-${key}`
+const secondaryMetricIds = computed(() => ['curve', 'sharpe', 'win', 'trades', 'meta'].map(metricId).join(' '))
 const description = computed(() => props.item.summary || '未提供 LLM 策略描述')
 const itemState = computed(() => catalogItemState(props.item))
 const hasUsableResult = computed(() => props.running || itemState.value === 'ready')
@@ -167,6 +170,7 @@ const tradeCountText = computed(() => (hasUsableResult.value ? formatCount(props
       'is-preview-active': activeForPreview,
     }"
     tabindex="0"
+    :data-mobile-metrics-open="mobileMetricsOpen"
     @click="handleRecordClick"
   >
     <div class="record-primary" role="cell">
@@ -205,7 +209,7 @@ const tradeCountText = computed(() => (hasUsableResult.value ? formatCount(props
       </div>
     </div>
 
-    <div class="record-curve" role="cell">
+    <div :id="metricId('curve')" class="record-curve" role="cell">
       <span class="record-label">净值走势</span>
       <span v-if="!sparkline" class="sparkline-empty">暂无净值</span>
       <svg v-else viewBox="0 0 100 36" preserveAspectRatio="none" role="img" :aria-label="`${title}净值走势`">
@@ -242,22 +246,22 @@ const tradeCountText = computed(() => (hasUsableResult.value ? formatCount(props
       }}</strong>
     </div>
 
-    <div class="record-metric record-sharpe" role="cell">
+    <div :id="metricId('sharpe')" class="record-metric record-sharpe" role="cell">
       <span class="record-label">Sharpe</span>
       <strong :title="sharpeText">{{ sharpeText }}</strong>
     </div>
 
-    <div class="record-metric record-win" role="cell">
+    <div :id="metricId('win')" class="record-metric record-win" role="cell">
       <span class="record-label">胜率</span>
       <strong :title="winRateText">{{ winRateText }}</strong>
     </div>
 
-    <div class="record-metric record-trades" role="cell">
+    <div :id="metricId('trades')" class="record-metric record-trades" role="cell">
       <span class="record-label">交易数</span>
       <strong :title="tradeCountText">{{ tradeCountText }}</strong>
     </div>
 
-    <div class="record-meta" role="cell">
+    <div :id="metricId('meta')" class="record-meta" role="cell">
       <span class="record-label">最近回测</span>
       <time>{{ formatDate(item.timestamp) }}</time>
       <small v-if="formatEvaluationWindow(item)" :title="formatEvaluationWindow(item)">{{
@@ -265,6 +269,16 @@ const tradeCountText = computed(() => (hasUsableResult.value ? formatCount(props
       }}</small>
     </div>
 
+    <div class="record-more-metrics" role="cell">
+      <button
+        type="button"
+        :aria-expanded="mobileMetricsOpen"
+        :aria-controls="secondaryMetricIds"
+        @click="mobileMetricsOpen = !mobileMetricsOpen"
+      >
+        {{ mobileMetricsOpen ? '收起指标' : '更多指标' }}
+      </button>
+    </div>
     <div class="record-actions" role="cell">
       <button
         class="library-run-button"
@@ -275,7 +289,7 @@ const tradeCountText = computed(() => (hasUsableResult.value ? formatCount(props
         @click="requestBacktest"
       >
         <Play :size="12" fill="currentColor" aria-hidden="true" />
-        <span class="sr-only">{{ running ? '运行中' : '回测' }}</span>
+        <span class="mobile-command-label">{{ running ? '运行中' : '回测' }}</span>
       </button>
       <a
         class="library-result-link"
@@ -284,7 +298,7 @@ const tradeCountText = computed(() => (hasUsableResult.value ? formatCount(props
         :aria-label="`查看 ${title} 详情`"
         @click="recordDetailNavigation"
       >
-        <ArrowUpRight :size="16" aria-hidden="true" /><span class="sr-only">详情</span>
+        <ArrowUpRight :size="16" aria-hidden="true" /><span class="mobile-command-label">查看详情</span>
       </a>
     </div>
   </article>

@@ -36,8 +36,8 @@ loopback，启用 threaded Flask 并固定 `use_reloader=False`；远程
 
 SQLite 全局 worker 槽位默认最多允许 2 个独立进程；可用内存不足时减少启动数，未知内存
 不启动。每个进程默认预留并限制为 2 GiB，另默认保留父进程 1 GiB；已有进程也按保守余量
-计费。worker 在同一请求内复用基础配置、股票列表与有界 RuntimeHost 缓存，请求结束后
-回收。每个策略仍先写 Web 导出数据，再由原有输出落盘和正式缓存流程发布 generation。
+计费。worker 在同一请求内复用基础配置、股票列表与有界 RuntimeHost 缓存，达到策略数上限或请求
+结束后回收。每个策略仍先写 Web 导出数据，再由原有输出落盘和正式缓存流程发布 generation。
 
 父子进程采用 `web/library_worker_contract.py` 的 version 1 类型合同；未知版本、非法字段、日期、资源预算
 及错误 task/job/name 归属会被拒绝。worker 通过公开租约 binding 附着，使用
@@ -49,6 +49,11 @@ SQLite 全局 worker 槽位默认最多允许 2 个独立进程；可用内存�
 `WEB_BACKTEST_PARENT_RESERVE_MB`（worker 与父进程预留均至少 512 MiB，降低前须测量峰值）、
 `WEB_BACKTEST_TIMEOUT_SEC`（每策略默认 1800 秒，含首次 worker 启动）和
 `WEB_BACKTEST_RESOURCE_WAIT_SEC`（有空槽但无足够内存时默认等待 120 秒）。
+`WEB_BACKTEST_MAX_JOBS_PER_WORKER` 必须为正整数：普通部署默认每个进程最多运行 32 个策略，
+启用 swap 准入时默认 1 个。达到上限后先退出整个 worker，再释放槽位并重新检查内存准入，
+使操作系统回收进程持有的物理内存和 swap；单次回测的完整读取与预读设置保持原样。
+worker 自身每秒检查任务 owner、取消和租约过期，检查不续约；父进程停止轮询时也会终止所属
+进程树。每个策略结束后还会回收不可达的会话循环引用。
 
 低内存 Linux 宿主机可显式设置 `WEB_BACKTEST_SWAP_BUDGET_MB`（默认 0，保持只按物理内存准入）。
 启用后，批量回测全局最多 1 个 worker，策略生产会话和回测也使用相同准入检查；原有独立 RSS
@@ -70,7 +75,10 @@ WEB_BACKTEST_SWAP_RESERVE_MB=1024
 ```
 
 宿主机 swap 可扩至约 8 GiB；新增独立 swap 文件并写入 `/etc/fstab`，保留正在使用的原 swap。
-systemd 服务还需有足够的 `MemorySwapMax`（例如 3 GiB），宿主机扩容不会自动提高服务额度。
+systemd 服务还需有足够的 `MemorySwapMax`，额度须包含策略和 Web 父进程：例如实测单策略接近
+3 GiB swap 时，可在 8 GiB 宿主机 swap 内给服务设置 4 GiB 上限。宿主机扩容不会自动提高服务额度。
+`MemoryHigh` 应低于物理内存硬限制，尽早触发换页；当前低内存部署使用 1536 MiB，
+`MemoryMax` 保持 3 GiB，worker RSS 保护保持 1664 MiB。具体值需按实际部署测量。
 配置变更后重启 Web 服务，新建或恢复任务生效。磁盘换页可能增加耗时；swap 扩容及准入测试不代表
 真实全量回测的内存或性能验收通过，低于保护底线时仍会排队。
 
@@ -182,7 +190,8 @@ Vue 3 前端位于 `web/frontend/`：
 - `/strategy-production`：策略生产、新建任务、历史记录、已结束记录删除与缓存导出任务跟踪；兼容旧 `/codex` 链接，页面加载后自动转为新地址并保留查询参数。
 - `/admin`：受限策略安装/可恢复删除、使用 TuShare 更新 Panel、版本检查和 GitHub fast-forward 更新。
 
-策略生产页的组合方式只提供“独立槽位”“固定权重再平衡”“动态目标权重”，持仓规则教学演示使用相同名称。
+策略生产页默认打开“新建策略”，历史与正在运行的记录需从左侧主动选择，轮询不会自动切到旧任务。
+运行模式与组合方式收在默认折叠的高级设置中；组合方式只提供“独立槽位”“固定权重再平衡”“动态目标权重”，持仓规则教学演示使用相同名称。
 内部配置与 API 仍使用 `slot_broker`、`fixed_rebalance`、`target_weight`；命令行引擎支持范围不受页面选择限制。
 页面将账号连接与执行状态表述为策略服务登录和服务状态，提交任务仍须通过实际服务认证。
 
@@ -279,6 +288,53 @@ Flask 开发代理：
 $env:WEB_VUE_DEV_SERVER="http://127.0.0.1:5173"
 python -m web
 ```
+
+## 交易日自动更新
+
+Linux 宿主机使用 `web/systemd/fast-backtest-daily-refresh.timer`，在 **Asia/Shanghai 每日 20:00**
+唤起 `python -m web.daily_refresh`。执行前从 TuShare 查询当日 SSE 交易所日历，休市跳过；
+日历不可用或响应不完整则失败重试，不把未知日期当作休市。定时器使用 `Persistent=true`，停机期间
+错过触发后会补触发一次；目标为最近已到北京时间 20:00 的日期，凌晨补触发不会读取未收盘的当天。
+目标日期为休市日时跳过，不补跑更早的历史批次；同日已完成或休市的任务不会重复执行。
+
+执行顺序：取得现有 Web 维护互斥，调用正式增量更新命令（`--verify`，下载并发 2），确认已发布
+manifest 最新日期达到目标日，再枚举全部已安装策略并依名称排序，逐个回测。已更新到目标日的
+Panel 不重复合并。回测保留当前 generation 的起点；新策略采用自身配置起点。结束日推进到目标
+交易日，其他交易参数和完整预读保持原样。回测仍通过正式队列和 generation 发布；固定一个
+worker、每个进程只运行一个策略，先清理进程再释放槽位。Web 页面可查询原有行情更新和回测进度。
+
+默认终止和重试边界：
+
+- 行情更新连续 10 分钟无输出/进展，或总耗时达到 1 小时，终止本次更新。
+- 单策略最多 15 分钟；有空槽但内存不足最多等待 10 分钟。批量协调连续 17 分钟无进展，
+  或整批达到 4 小时，终止所属进程树。
+- 已有 Web 任务占用互斥时最多等待 30 分钟；不会终止其他请求的进程。
+- 每阶段最多尝试 3 次，失败后先清理所属进程树、回收槽位，再等待 60 秒、120 秒重试。
+  回测只重试失败或未完成的策略；手动取消后不自动重试。行情最终失败不会启动回测。
+- systemd 对整个服务保留 12 小时硬上限，`KillMode=control-group` 清理全部所属进程。
+  OOM/信号/服务超时导致异常退出时，120 秒后重新启动，24 小时最多启动 3 次；普通最终失败不会
+  触发额外整批重跑。异常恢复只复用日期、源码和配置未变化策略的已记录成功结果。
+
+部署示例针对当前 `ubuntu` 用户及其项目目录；其他宿主机先调整 unit 中路径和用户，
+并复用 Web 的行情路径、任务 SQLite、TuShare 凭据及内存环境配置。凭据文件由宿主机管理。
+服务模板允许 3 GiB RAM、4 GiB swap，保留 1536 MiB `MemoryHigh` 与独立 worker RSS/准入保护。
+
+```bash
+# 只读核对目标日期、全部策略窗口及超时，不请求网络、不启动任务
+.venv/bin/python -m web.daily_refresh --date 20261016 --plan
+
+sudo install -m 0644 web/systemd/fast-backtest-daily-refresh.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now fast-backtest-daily-refresh.timer
+systemctl list-timers fast-backtest-daily-refresh.timer
+journalctl -u fast-backtest-daily-refresh.service -n 100 --no-pager
+cat output/daily-refresh/latest.json
+```
+
+每日状态及各阶段错误尾部写入 `output/daily-refresh/YYYYMMDD/status.json`；`latest.json` 为最近任务。
+SQLite 保留正式回测 task_id 与逐策略结果，单实例文件锁避免重复启动；任务日志进入 journal。
+可用 `sudo systemctl stop fast-backtest-daily-refresh.service` 停止当前运行，
+`sudo systemctl disable --now fast-backtest-daily-refresh.timer` 停用后续调度。
 
 ## 维护台
 

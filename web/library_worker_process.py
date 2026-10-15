@@ -196,8 +196,9 @@ class LibraryWorkerProcess:
                     self.process.wait(timeout=3)
                 except (OSError, subprocess.TimeoutExpired):
                     force = True
-            if force or self.process.poll() is None:
-                terminate_worker_tree(self.process)
+            # A graceful worker exit can still leave a strategy's children in
+            # its process group. Reap those before returning its slot.
+            terminate_worker_tree(self.process)
             self._closed = True
         finally:
             if self._closed:

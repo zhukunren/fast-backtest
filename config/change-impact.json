@@ -211,6 +211,7 @@
         "web/holdings/**",
         "web/shared/**",
         "web/tools/**",
+        "web/systemd/**",
         "web/cache_compatibility.py",
         "web/strategy_library/**",
         "web/docs/**",

@@ -13,7 +13,6 @@ const dialog = ref<HTMLDialogElement | null>(null)
 const frame = ref<HTMLIFrameElement | null>(null)
 const opened = ref(false)
 const ready = ref(false)
-const frameHeight = ref(900)
 const demoEngine = ref<DemoEngine>(supportedEngine(props.engine))
 const source = `${import.meta.env.BASE_URL}portfolio-rules/index.html`
 const themeVariables = [
@@ -80,8 +79,6 @@ function receiveMessage(event: MessageEvent) {
   if (data.type === 'portfolio-rules:ready') {
     ready.value = true
     configure()
-  } else if (data.type === 'portfolio-rules:resize' && Number.isFinite(data.height)) {
-    frameHeight.value = Math.max(300, Math.min(5000, Math.ceil(data.height)))
   } else if (data.type === 'portfolio-rules:selection' && engines.includes(data.engine)) {
     demoEngine.value = data.engine
   } else if (data.type === 'portfolio-rules:close') {
@@ -130,7 +127,7 @@ onBeforeUnmount(() => {
         <header class="demo-dialog-heading">
           <div>
             <h2 id="portfolio-demo-title">持仓规则演示</h2>
-            <p>查看三种组合方式的买卖、实际持仓与现金变化。</p>
+            <p>看信号如何变成持仓，资金如何流动。</p>
           </div>
           <button class="demo-close" type="button" aria-label="关闭持仓规则演示" autofocus @click="close">
             <X :size="18" aria-hidden="true" />
@@ -143,7 +140,6 @@ onBeforeUnmount(() => {
             :src="source"
             title="三种组合持仓规则交互演示"
             sandbox="allow-scripts"
-            :style="{ height: `${frameHeight}px` }"
             @load="handleLoad"
           />
         </div>
@@ -180,8 +176,10 @@ onBeforeUnmount(() => {
   outline-offset: 3px;
 }
 .portfolio-demo-dialog {
-  width: min(900px, calc(100vw - 40px));
-  max-height: calc(100dvh - 48px);
+  width: min(1320px, calc(100vw - 32px));
+  height: min(780px, calc(100dvh - 32px));
+  max-width: none;
+  max-height: none;
   padding: 0;
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-md);
@@ -189,15 +187,20 @@ onBeforeUnmount(() => {
   color: var(--ui-text);
   box-shadow: var(--ui-shadow-overlay);
 }
+.portfolio-demo-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
 .portfolio-demo-dialog::backdrop {
   background: color-mix(in srgb, var(--ui-text) 30%, transparent);
 }
 .demo-dialog-heading {
   display: flex;
-  align-items: flex-start;
+  flex: 0 0 auto;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 20px 24px;
+  padding: 12px 18px;
   border-bottom: 1px solid var(--ui-border);
 }
 .demo-dialog-heading h2 {
@@ -206,7 +209,7 @@ onBeforeUnmount(() => {
   font-weight: 600;
 }
 .demo-dialog-heading p {
-  margin: 6px 0 0;
+  margin: 3px 0 0;
   color: var(--ui-text-muted);
   font-size: 12px;
 }
@@ -214,26 +217,35 @@ onBeforeUnmount(() => {
   flex: 0 0 auto;
 }
 .demo-dialog-content {
-  padding: 22px 24px;
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  padding: 12px 16px 16px;
 }
 .demo-dialog-content iframe {
   display: block;
   width: 100%;
+  height: 100%;
   border: 0;
 }
 .demo-loading {
-  margin: 0 0 16px;
+  position: absolute;
+  inset: 12px 16px auto;
+  margin: 0;
   color: var(--ui-text-muted);
   font-size: 13px;
 }
 @media (max-width: 600px) {
   .portfolio-demo-dialog {
     width: calc(100vw - 16px);
-    max-height: calc(100dvh - 24px);
+    height: calc(100dvh - 16px);
   }
   .demo-dialog-heading,
   .demo-dialog-content {
-    padding: 16px;
+    padding: 10px;
+  }
+  .demo-dialog-heading p {
+    display: none;
   }
 }
 </style>

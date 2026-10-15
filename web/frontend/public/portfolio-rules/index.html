@@ -5,159 +5,271 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>三种组合持仓规则演示</title>
     <link rel="stylesheet" href="./styles.css" />
+    <script src="./visuals.js" defer></script>
     <script src="./slot-broker.js" defer></script>
     <script src="./fixed-rebalance.js" defer></script>
     <script src="./target-weight.js" defer></script>
     <script src="./integration.js" defer></script>
   </head>
   <body>
-    <div id="capital-comparison">
-      <div class="viz-controls comparison-switcher" role="group" aria-label="选择组合持仓规则">
-        <button
-          class="btn"
-          type="button"
-          data-capital-mode="slot_broker"
-          aria-pressed="true"
-          aria-controls="capital-panel-slot"
-        >
-          独立槽位
-        </button>
-        <button
-          class="btn"
-          type="button"
-          data-capital-mode="fixed_rebalance"
-          aria-pressed="false"
-          aria-controls="capital-panel-fixed"
-        >
-          固定权重再平衡
-        </button>
-        <button
-          class="btn"
-          type="button"
-          data-capital-mode="target_weight"
-          aria-pressed="false"
-          aria-controls="capital-panel-target"
-        >
-          动态目标权重
-        </button>
+    <div id="capital-comparison" data-view="animation">
+      <div class="demo-toolbar">
+        <div class="comparison-switcher" role="group" aria-label="选择组合持仓规则">
+          <button
+            class="btn"
+            type="button"
+            data-capital-mode="slot_broker"
+            aria-pressed="true"
+            aria-controls="capital-panel-slot"
+          >
+            独立槽位
+          </button>
+          <button
+            class="btn"
+            type="button"
+            data-capital-mode="fixed_rebalance"
+            aria-pressed="false"
+            aria-controls="capital-panel-fixed"
+          >
+            固定权重再平衡
+          </button>
+          <button
+            class="btn"
+            type="button"
+            data-capital-mode="target_weight"
+            aria-pressed="false"
+            aria-controls="capital-panel-target"
+          >
+            动态目标权重
+          </button>
+        </div>
       </div>
-      <p class="capital-timeline-hint text-small text-muted">
-        T 为示例首个交易日；T+n 按交易日递增，不含周末与休市日。
-      </p>
       <section id="capital-panel-slot" data-capital-panel="slot_broker" aria-label="独立槽位持仓规则">
-        <div id="slot-capital-review">
-          <div class="capital-heading">
-            <h2>独立槽位与每日 TopN</h2>
-            <span class="text-small text-muted">2 组 × 2 槽位 · 初始 100 万，每槽 25 万 · 面积与资产金额成正比</span>
+        <div id="slot-capital-review" class="demo-workspace">
+          <div class="demo-visual" aria-label="持仓变化动画">
+            <div class="demo-date-band">
+              <time id="capital-date">T</time>
+              <span id="capital-time" class="text-small text-muted tabular-nums">15:00 · 收盘</span>
+              <span id="capital-count" class="demo-step-count text-small text-muted tabular-nums">1 / 24</span>
+            </div>
+            <div id="capital-summary" class="demo-summary text-small text-muted tabular-nums"></div>
+            <div class="demo-story" aria-live="polite">
+              <h2 data-headline></h2>
+              <p data-bridge></p>
+            </div>
+            <nav class="demo-chapters" aria-label="独立槽位动画章节">
+              <button type="button" data-jump="0">第一组</button>
+              <button type="button" data-jump="8">第二组</button>
+              <button type="button" data-jump="16">卖出受阻</button>
+              <button type="button" data-jump="18">原槽卖出</button>
+              <button type="button" data-jump="20">原槽补仓</button>
+            </nav>
+            <div class="demo-signal-lists" aria-label="前一交易日与当日买入信号">
+              <section id="capital-prior-signals" class="demo-signal-list" aria-labelledby="capital-prior-title">
+                <h3 id="capital-prior-title">前日信号 <span class="signal-date"></span></h3>
+                <p class="signal-timing"></p>
+                <ol class="signal-stocks" aria-label="前一交易日候选列表"></ol>
+              </section>
+              <section id="capital-today-signals" class="demo-signal-list" aria-labelledby="capital-today-title">
+                <h3 id="capital-today-title">当日信号 <span class="signal-date"></span></h3>
+                <p class="signal-timing"></p>
+                <ol class="signal-stocks" aria-label="当日候选列表"></ol>
+              </section>
+            </div>
+            <div class="demo-canvas">
+              <svg id="capital-svg" class="demo-diagram" role="img" aria-labelledby="capital-title capital-desc"></svg>
+            </div>
+            <div class="demo-visual-key text-small text-muted">
+              <span><i class="demo-cash" aria-hidden="true"></i>现金</span>
+              <span><i class="demo-held" aria-hidden="true"></i>股票</span>
+              <span><i class="demo-pending" aria-hidden="true"></i>待买计划</span>
+              <span class="demo-example">示意数据 · 不含费用与手数</span>
+            </div>
+            <section id="capital-sell-signals" class="demo-sell-signals" aria-labelledby="capital-sell-title">
+              <h3 id="capital-sell-title">卖出信号 <span>收盘前已知 → 当日 15:00 执行</span></h3>
+              <ul class="signal-stocks" aria-label="当日卖出信号列表"></ul>
+              <p class="sell-history" hidden></p>
+            </section>
+            <div class="demo-playback">
+              <div class="viz-controls">
+                <button id="capital-play" class="btn btn-primary" type="button">播放动画</button>
+                <button id="capital-prev" class="btn" type="button" disabled>上一步</button>
+                <button id="capital-next" class="btn" type="button">下一步</button>
+              </div>
+              <label class="sr-only" for="capital-scrub">动画步骤</label>
+              <input id="capital-scrub" class="form-range" type="range" min="0" max="23" value="0" step="1" />
+            </div>
           </div>
-          <div class="capital-rules text-small">
-            <span>买：信号日 → 下一交易日 09:30 开盘</span>
-            <span>卖：收盘前已知信号 → 当日 15:00 收盘</span>
-            <span>本例逐组建仓：T+1 买第一组，T+2 买第二组</span>
-          </div>
-          <div class="viz-controls">
-            <button id="capital-play" class="btn btn-primary" type="button">播放动画</button>
-            <button id="capital-prev" class="btn" type="button" disabled>上一步</button>
-            <button id="capital-next" class="btn" type="button">下一步</button>
-          </div>
-          <div class="capital-date-band">
-            <time id="capital-date" datetime="2025-05-16">T</time>
-            <span id="capital-time" class="text-small text-muted tabular-nums">15:00 · 收盘</span>
-            <span id="capital-count" class="text-small text-muted tabular-nums">1 / 24</span>
-          </div>
-          <div id="capital-date-change" class="capital-date-change" aria-live="polite"></div>
-          <div id="capital-phase" aria-live="polite"></div>
-          <div id="capital-action" class="capital-event" aria-live="polite" aria-atomic="true"></div>
-          <div id="capital-summary" class="text-small tabular-nums">
-            组合资产 100.00 万 · 当前四等分参照 25.00 万 / 槽
-          </div>
-          <svg id="capital-svg" class="capital-diagram" role="img" aria-labelledby="capital-title capital-desc"></svg>
-          <label class="text-small text-muted" for="capital-scrub">动画步骤</label>
-          <input id="capital-scrub" class="form-range" type="range" min="0" max="23" value="0" step="1" />
-          <div id="capital-detail" class="capital-detail text-small" aria-live="polite"></div>
-          <div class="capital-legend text-small">
-            <span><i class="capital-dot selected"></i>当日 Top4</span>
-            <span><i class="capital-dot held"></i>股票资产</span>
-            <span><i class="capital-dot cash"></i>现金</span>
-            <span><i class="capital-reference"></i>当前四等分参照</span>
-            <span class="text-muted">真实代码；信号、涨跌、资金与交易为教学示意，省略费用和手数。</span>
-          </div>
+          <details class="demo-details">
+            <summary>详细规则</summary>
+            <aside class="demo-notes" aria-label="规则与步骤说明">
+              <div class="demo-heading">
+                <h2>独立槽位与每日 TopN</h2>
+                <p class="text-small text-muted">2 组 × 2 槽位 · 每槽初始 25 万</p>
+              </div>
+              <ul class="demo-rules text-small">
+                <li>买入：信号日的下一交易日 09:30 开盘。</li>
+                <li>卖出：收盘前已知信号，当日 15:00 收盘执行。</li>
+                <li>逐组建仓：T+1 买第一组，T+2 买第二组。</li>
+              </ul>
+              <div class="demo-explanation">
+                <h3 id="capital-phase" aria-live="polite"></h3>
+                <div id="capital-date-change" class="capital-date-change" aria-live="polite"></div>
+                <div id="capital-action" class="capital-event" aria-live="polite" aria-atomic="true"></div>
+                <p id="capital-detail" class="demo-detail text-small" aria-live="polite"></p>
+              </div>
+              <div class="demo-footnotes text-small text-muted">
+                <div class="demo-legend">
+                  <span><i class="demo-selected" aria-hidden="true"></i>Top4 候选</span>
+                  <span><i class="demo-held" aria-hidden="true"></i>股票资产</span>
+                  <span><i class="demo-cash" aria-hidden="true"></i>现金</span>
+                </div>
+                <p>前日信号 → 今日开盘买；今日信号 → 下一交易日买。新排名不触发旧持仓自动卖出。</p>
+                <p>色条面积与资产金额成正比；T+n 按交易日递增，不含休市日。</p>
+                <p>真实代码，示意信号、价格与交易；省略费用和手数。</p>
+              </div>
+            </aside>
+          </details>
         </div>
       </section>
       <section id="capital-panel-fixed" data-capital-panel="fixed_rebalance" aria-label="固定权重再平衡持仓规则" hidden>
-        <div id="fixed-capital-review">
-          <div class="fixed-heading">
-            <h2>固定权重再平衡</h2>
-            <span class="text-small text-muted">初始 100 万 · 四只股票各占 25% · 矩形面积与股票资产金额成正比</span>
+        <div id="fixed-capital-review" class="demo-workspace">
+          <div class="demo-visual" aria-label="持仓变化动画">
+            <div class="demo-date-band">
+              <time id="fixed-date">T</time>
+              <span id="fixed-time" class="text-small text-muted tabular-nums">09:30 · 开盘</span>
+              <span id="fixed-count" class="demo-step-count text-small text-muted tabular-nums">1 / 14</span>
+            </div>
+            <div id="fixed-summary" class="demo-summary text-small text-muted tabular-nums"></div>
+            <div class="demo-story" aria-live="polite">
+              <h2 data-headline></h2>
+              <p data-bridge></p>
+            </div>
+            <nav class="demo-chapters" aria-label="固定权重动画章节">
+              <button type="button" data-jump="0">首次建仓</button>
+              <button type="button" data-jump="6">月中漂移</button>
+              <button type="button" data-jump="7">月初调仓</button>
+              <button type="button" data-jump="13">继续持有</button>
+            </nav>
+            <div class="demo-canvas">
+              <svg id="fixed-svg" class="demo-diagram" role="img" aria-labelledby="fixed-title fixed-desc"></svg>
+            </div>
+            <div class="demo-visual-key text-small text-muted">
+              <span><i class="demo-cash" aria-hidden="true"></i>现金</span>
+              <span><i class="demo-held" aria-hidden="true"></i>股票</span>
+              <span><i class="demo-reference" aria-hidden="true"></i>固定目标</span>
+              <span class="demo-example">示意数据 · 不含费用与手数</span>
+            </div>
+            <div class="demo-playback">
+              <div class="viz-controls">
+                <button id="fixed-play" class="btn btn-primary" type="button">播放动画</button>
+                <button id="fixed-prev" class="btn" type="button" disabled>上一步</button>
+                <button id="fixed-next" class="btn" type="button">下一步</button>
+              </div>
+              <label class="sr-only" for="fixed-scrub">动画步骤</label>
+              <input id="fixed-scrub" class="form-range" type="range" min="0" max="13" value="0" step="1" />
+            </div>
           </div>
-          <div class="fixed-rules text-small">
-            <span>目标：配置中的固定权重</span>
-            <span>调仓：每月首个交易日 09:30 · 先卖后买</span>
-          </div>
-          <div class="viz-controls">
-            <button id="fixed-play" class="btn btn-primary" type="button">播放动画</button>
-            <button id="fixed-prev" class="btn" type="button" disabled>上一步</button>
-            <button id="fixed-next" class="btn" type="button">下一步</button>
-          </div>
-          <div class="fixed-date-band">
-            <time id="fixed-date" datetime="2025-05-06">T</time>
-            <span id="fixed-time" class="text-small text-muted tabular-nums">09:30 · 开盘</span>
-            <span id="fixed-count" class="text-small text-muted tabular-nums">1 / 14</span>
-          </div>
-          <div id="fixed-date-change" class="capital-date-change" aria-live="polite"></div>
-          <div id="fixed-phase" aria-live="polite"></div>
-          <div id="fixed-action" class="capital-event" aria-live="polite" aria-atomic="true"></div>
-          <div id="fixed-summary" class="text-small text-muted tabular-nums"></div>
-          <svg id="fixed-svg" class="fixed-diagram" role="img" aria-labelledby="fixed-title fixed-desc"></svg>
-          <label class="text-small text-muted" for="fixed-scrub">动画步骤</label>
-          <input id="fixed-scrub" class="form-range" type="range" min="0" max="13" value="0" step="1" />
-          <div id="fixed-detail" class="fixed-detail text-small" aria-live="polite"></div>
-          <div class="fixed-legend text-small">
-            <span><i class="fixed-dot fixed-config"></i>固定目标 25%</span>
-            <span><i class="fixed-dot fixed-assets"></i>股票资产</span>
-            <span><i class="fixed-reference"></i>当前净资产 × 25%</span>
-            <span class="text-muted">真实代码；价格与交易为教学示意，省略费用、滑点和手数。</span>
-          </div>
+          <details class="demo-details">
+            <summary>详细规则</summary>
+            <aside class="demo-notes" aria-label="规则与步骤说明">
+              <div class="demo-heading">
+                <h2>固定权重再平衡</h2>
+                <p class="text-small text-muted">初始 100 万 · 四只股票各占 25%</p>
+              </div>
+              <ul class="demo-rules text-small">
+                <li>目标：始终使用配置中的固定权重。</li>
+                <li>调仓：每月首个交易日 09:30，先卖后买。</li>
+                <li>调仓间隔内，实际权重随价格变化。</li>
+              </ul>
+              <div class="demo-explanation">
+                <h3 id="fixed-phase" aria-live="polite"></h3>
+                <div id="fixed-date-change" class="capital-date-change" aria-live="polite"></div>
+                <div id="fixed-action" class="capital-event" aria-live="polite" aria-atomic="true"></div>
+                <p id="fixed-detail" class="demo-detail text-small" aria-live="polite"></p>
+              </div>
+              <div class="demo-footnotes text-small text-muted">
+                <div class="demo-legend">
+                  <span><i class="demo-selected" aria-hidden="true"></i>固定目标 25%</span>
+                  <span><i class="demo-held" aria-hidden="true"></i>股票资产</span>
+                  <span><i class="demo-reference" aria-hidden="true"></i>目标金额</span>
+                </div>
+                <p>色条面积与资产金额成正比；T+n 按交易日递增，不含休市日。</p>
+                <p>真实代码，示意价格与交易；省略费用、滑点和手数。</p>
+              </div>
+            </aside>
+          </details>
         </div>
       </section>
       <section id="capital-panel-target" data-capital-panel="target_weight" aria-label="动态目标权重持仓规则" hidden>
-        <div id="target-capital-review">
-          <div class="tw-heading">
-            <h2>动态目标权重与实际持仓</h2>
-            <span class="text-small text-muted">初始 100 万 · 股票与共享现金 · 面积与实际资产金额成正比</span>
+        <div id="target-capital-review" class="demo-workspace">
+          <div class="demo-visual" aria-label="持仓变化动画">
+            <div class="demo-date-band">
+              <time id="tw-date">T</time>
+              <span id="tw-time" class="text-small text-muted tabular-nums">15:00 后 · 收盘决策</span>
+              <span id="tw-count" class="demo-step-count text-small text-muted tabular-nums">1 / 14</span>
+            </div>
+            <div id="tw-summary" class="demo-summary text-small text-muted tabular-nums"></div>
+            <div class="demo-story" aria-live="polite">
+              <h2 data-headline></h2>
+              <p data-bridge></p>
+            </div>
+            <nav class="demo-chapters" aria-label="动态目标动画章节">
+              <button type="button" data-jump="0">收盘定目标</button>
+              <button type="button" data-jump="2">次日建仓</button>
+              <button type="button" data-jump="5">更新目标</button>
+              <button type="button" data-jump="6">停牌与重试</button>
+            </nav>
+            <div class="demo-canvas">
+              <svg id="tw-svg" class="demo-diagram" role="img" aria-labelledby="tw-svg-title tw-svg-desc"></svg>
+            </div>
+            <div class="demo-visual-key text-small text-muted">
+              <span><i class="demo-cash" aria-hidden="true"></i>现金</span>
+              <span><i class="demo-held" aria-hidden="true"></i>股票</span>
+              <span><i class="demo-reference" aria-hidden="true"></i>策略目标</span>
+              <span class="demo-example">示意数据 · 不含费用与手数</span>
+            </div>
+            <div class="demo-playback">
+              <div class="viz-controls">
+                <button id="tw-play" class="btn btn-primary" type="button">播放动画</button>
+                <button id="tw-prev" class="btn" type="button" disabled>上一步</button>
+                <button id="tw-next" class="btn" type="button">下一步</button>
+              </div>
+              <label class="sr-only" for="tw-scrub">动画步骤</label>
+              <input id="tw-scrub" class="form-range" type="range" min="0" max="13" value="0" step="1" />
+              <span id="tw-step-label" class="sr-only">1 / 14</span>
+            </div>
           </div>
-          <div class="tw-rules text-small">
-            <span>决策：收盘后计算目标</span>
-            <span>执行：下一官方交易日 09:30 开盘</span>
-            <span>当日买入的股票，下一交易日才可卖出</span>
-          </div>
-          <div class="viz-controls">
-            <button id="tw-play" class="btn btn-primary" type="button">播放动画</button>
-            <button id="tw-prev" class="btn" type="button" disabled>上一步</button>
-            <button id="tw-next" class="btn" type="button">下一步</button>
-          </div>
-          <div class="tw-date-band">
-            <time id="tw-date" datetime="2025-05-16">T</time>
-            <span id="tw-time" class="text-small text-muted tabular-nums">15:00 后 · 收盘决策</span>
-            <span id="tw-count" class="text-small text-muted tabular-nums">1 / 14</span>
-          </div>
-          <div id="tw-date-change" class="capital-date-change" aria-live="polite"></div>
-          <div id="tw-phase" aria-live="polite"></div>
-          <div id="tw-action" class="capital-event" aria-live="polite" aria-atomic="true"></div>
-          <div id="tw-summary" class="text-small text-muted tabular-nums"></div>
-          <svg id="tw-svg" class="tw-diagram" role="img" aria-labelledby="tw-svg-title tw-svg-desc"></svg>
-          <label class="form-label text-small" for="tw-scrub"
-            >动画步骤 <span id="tw-step-label" class="tabular-nums">1 / 14</span></label
-          >
-          <input id="tw-scrub" class="form-range" type="range" min="0" max="13" value="0" step="1" />
-          <div id="tw-detail" class="tw-detail text-small" aria-live="polite"></div>
-          <div class="tw-legend text-small">
-            <span><i class="tw-dot tw-target"></i>策略目标</span>
-            <span><i class="tw-dot tw-stock"></i>实际股票资产</span>
-            <span><i class="tw-dot tw-cash"></i>实际现金</span>
-            <span><i class="tw-reference"></i>目标金额</span>
-            <span class="text-muted">真实代码；比例、资金与交易为教学示意，省略费用、滑点和手数；价格假定不变。</span>
-          </div>
+          <details class="demo-details">
+            <summary>详细规则</summary>
+            <aside class="demo-notes" aria-label="规则与步骤说明">
+              <div class="demo-heading">
+                <h2>动态目标权重</h2>
+                <p class="text-small text-muted">初始 100 万 · 股票与共享现金</p>
+              </div>
+              <ul class="demo-rules text-small">
+                <li>决策：收盘后计算各资产的目标权重。</li>
+                <li>执行：下一交易日 09:30 开盘。</li>
+                <li>当日买入的股票，下一交易日才可卖出。</li>
+              </ul>
+              <div class="demo-explanation">
+                <h3 id="tw-phase" aria-live="polite"></h3>
+                <div id="tw-date-change" class="capital-date-change" aria-live="polite"></div>
+                <div id="tw-action" class="capital-event" aria-live="polite" aria-atomic="true"></div>
+                <p id="tw-detail" class="demo-detail text-small" aria-live="polite"></p>
+              </div>
+              <div class="demo-footnotes text-small text-muted">
+                <div class="demo-legend">
+                  <span><i class="demo-selected" aria-hidden="true"></i>策略目标</span>
+                  <span><i class="demo-held" aria-hidden="true"></i>实际股票</span>
+                  <span><i class="demo-cash" aria-hidden="true"></i>实际现金</span>
+                  <span><i class="demo-reference" aria-hidden="true"></i>目标金额</span>
+                </div>
+                <p>色条面积与资产金额成正比；T+n 按交易日递增，不含休市日。</p>
+                <p>真实代码，示意比例与交易，价格假定不变；省略费用、滑点和手数。</p>
+              </div>
+            </aside>
+          </details>
         </div>
       </section>
     </div>

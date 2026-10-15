@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { StrategyLibraryItem } from '../../../types/library'
 import CompareToolbar from './CompareToolbar.vue'
 import StrategyCard from './StrategyCard.vue'
+import StrategyIndexEntry from './StrategyIndexEntry.vue'
 
 const failedItem: StrategyLibraryItem = {
   name: 'alpha',
@@ -21,6 +22,32 @@ const failedItem: StrategyLibraryItem = {
 }
 
 describe('StrategyCard', () => {
+  it('expands secondary metrics independently of preview and comparison', async () => {
+    const wrapper = mount(StrategyCard, {
+      props: {
+        item: { ...failedItem, status: 'completed', error: '', cache_status: 'valid', sharpe: 1.234 },
+        displayRank: 1,
+        running: false,
+        runDisabled: false,
+        selectedForCompare: false,
+        compareDisabled: false,
+        detailHref: '/strategies/alpha',
+      },
+    })
+    const toggle = wrapper.get('.record-more-metrics button')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    for (const id of toggle.attributes('aria-controls')!.split(' ')) {
+      expect(wrapper.find(`[id="${id}"]`).exists()).toBe(true)
+    }
+    await toggle.trigger('click')
+    expect(wrapper.get('article').attributes('data-mobile-metrics-open')).toBe('true')
+    expect(wrapper.get('.record-sharpe strong').text()).toBe('1.23')
+    expect(wrapper.emitted('selectPreview')).toBeUndefined()
+    expect(wrapper.emitted('toggleCompare')).toBeUndefined()
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.get('.record-actions').text()).toContain('查看详情')
+  })
   it('formats a failed strategy and forwards user commands', async () => {
     const wrapper = mount(StrategyCard, {
       props: {
@@ -98,6 +125,32 @@ describe('StrategyCard', () => {
     expect(wrapper.get('.record-attempt-warning').text()).toBe('最近运行失败')
     expect(wrapper.get('.record-attempt-warning').attributes('title')).toContain('Tushare 连接超时')
     expect(wrapper.get('.library-status').attributes('title')).toContain('最近一次回测失败')
+  })
+})
+
+describe('StrategyIndexEntry', () => {
+  it('expands mobile metrics without opening the research preview', async () => {
+    const wrapper = mount(StrategyIndexEntry, {
+      props: {
+        item: { ...failedItem, status: 'completed', cache_status: 'valid', error: '', ann_return: 0.12345 },
+        displayRank: 1,
+        expanded: false,
+        running: false,
+        runDisabled: false,
+        selectedForCompare: false,
+        compareDisabled: false,
+        detailHref: '/strategies/alpha',
+      },
+    })
+    const toggle = wrapper.get('.index-more-metrics')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.get('.index-secondary-metric strong').text()).toBe('+12.35%')
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.emitted('togglePreview')).toBeUndefined()
+    expect(wrapper.emitted('toggleCompare')).toBeUndefined()
+    await wrapper.get('.library-run-button').trigger('click')
+    expect(wrapper.emitted('run')).toEqual([['alpha']])
   })
 })
 

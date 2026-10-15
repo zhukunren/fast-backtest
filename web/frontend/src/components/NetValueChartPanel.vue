@@ -11,6 +11,7 @@ import {
   Pin,
   RotateCcw,
   ScanLine,
+  Settings2,
   ZoomIn,
   ZoomOut,
 } from '@lucide/vue'
@@ -134,6 +135,7 @@ const isLogScale = ref(false)
 const benchmarkVisible = ref(props.presentation !== 'editorial')
 const excessVisible = ref(props.presentation !== 'editorial')
 const interactionMode = ref<'inspect' | 'select'>('inspect')
+const mobileToolsOpen = ref(false)
 const showIntervalEditor = ref(false)
 const analysisRange = ref<IndexRange | null>(null)
 const pendingIntervalStart = ref<number | null>(null)
@@ -1861,7 +1863,7 @@ function attachSelectionHandlers() {
       <div
         v-if="presentation === 'editorial' && hasChartData && showControls"
         class="net-value-chart-actions chart-panel-actions chart-interaction-toolbar"
-        :class="{ 'is-fullscreen-toolbar': isFullscreen }"
+        :class="{ 'is-fullscreen-toolbar': isFullscreen, 'is-tools-open': mobileToolsOpen }"
       >
         <div class="chart-toolbar-primary">
           <div class="range-chip-group" role="group" aria-label="净值显示区间">
@@ -1918,6 +1920,14 @@ function attachSelectionHandlers() {
             </button>
           </div>
         </div>
+        <button
+          class="chart-mobile-tools-toggle"
+          type="button"
+          :aria-expanded="mobileToolsOpen"
+          @click="mobileToolsOpen = !mobileToolsOpen"
+        >
+          <Settings2 :size="14" aria-hidden="true" />{{ mobileToolsOpen ? '收起工具' : '图表工具' }}
+        </button>
         <div class="chart-toolbar-secondary">
           <div class="chart-interaction-modes" role="group" aria-label="图表交互模式">
             <button type="button" :aria-pressed="interactionMode === 'inspect'" @click="interactionMode = 'inspect'">

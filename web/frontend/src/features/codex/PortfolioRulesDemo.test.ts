@@ -27,7 +27,9 @@ describe('Portfolio rules demonstration', () => {
     expect(iframe.getAttribute('sandbox')).toBe('allow-scripts')
     expect(iframe.getAttribute('src')).toBe('/portfolio-rules/index.html')
     message({ type: 'portfolio-rules:resize', height: 1500 }, window)
-    expect(iframe.style.height).toBe('900px')
+    message({ type: 'portfolio-rules:ready' }, window)
+    expect(post).not.toHaveBeenCalled()
+    expect(iframe.style.height).toBe('')
     message({ type: 'portfolio-rules:ready' })
     expect(post).toHaveBeenLastCalledWith(expect.objectContaining({ engine: 'fixed_rebalance', theme: 'light' }), '*')
     message({ type: 'portfolio-rules:selection', engine: 'target_weight' })
@@ -37,10 +39,10 @@ describe('Portfolio rules demonstration', () => {
     await flushPromises()
     expect(post).toHaveBeenLastCalledWith(expect.objectContaining({ engine: 'target_weight', theme: 'dark' }), '*')
     message({ type: 'portfolio-rules:resize', height: Infinity })
-    expect(iframe.style.height).toBe('900px')
     message({ type: 'portfolio-rules:resize', height: 1234.1 })
     await flushPromises()
-    expect(iframe.style.height).toBe('1235px')
+    // The viewport owns the iframe size; a content message cannot enlarge the modal.
+    expect(iframe.style.height).toBe('')
     wrapper.unmount()
   })
 

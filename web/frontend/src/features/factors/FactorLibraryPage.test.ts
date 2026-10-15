@@ -83,6 +83,24 @@ beforeEach(() => {
 })
 
 describe('FactorLibraryPage', () => {
+  it('expands each factor independently while keeping selection and evaluation available', async () => {
+    const wrapper = await mountPage()
+    const rows = wrapper.findAll('.factor-table tbody tr')
+    const toggle = rows[0]!.get('.factor-mobile-toggle-cell button')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    for (const id of toggle.attributes('aria-controls')!.split(' ')) {
+      expect(rows[0]!.find(`[id="${id}"]`).exists()).toBe(true)
+    }
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    expect(rows[1]!.attributes('data-mobile-metrics-open')).toBe('false')
+    expect(rows[0]!.get('.factor-core-metric').text()).toBe('0.120')
+    expect(rows[0]!.get('.factor-row-actions button').attributes('disabled')).toBeUndefined()
+    expect(factorApi.submitFactorRun).not.toHaveBeenCalled()
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    wrapper.unmount()
+  })
   it('filters independently and persists only the factor compare selection', async () => {
     window.sessionStorage.setItem('strategy-library:compare-selection', JSON.stringify(['strategy_a']))
     const wrapper = await mountPage()
@@ -130,7 +148,7 @@ describe('FactorLibraryPage', () => {
     expect(wrapper.text()).toContain('结果已过期')
     expect(wrapper.get('tbody tr.is-stale .factor-status-cell > small').text()).toContain('源码已变化')
     const row = wrapper.findAll('tbody tr')[1]
-    await row.get('button').trigger('click')
+    await row.get('.factor-row-actions button').trigger('click')
     await flushPromises()
     expect(factorApi.submitFactorRun).toHaveBeenCalledWith(['factor_b'])
     expect(wrapper.get('.factor-task-strip').text()).toContain('queued')
