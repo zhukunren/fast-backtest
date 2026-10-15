@@ -18,12 +18,14 @@ import numpy as np
 import pandas as pd
 
 from strategies.api import (
+    PANEL_SORTED_ATTR,
     BaseStrategy,
     FeatureBatch,
     PanelView,
     SignalBatch,
     apply_guardrails,
     build_index_time_ok,
+    build_shared_panel_feature_graph,
     compute_feature_batch,
     compute_signal_batch,
     resolve_declared_parameters,
@@ -217,7 +219,11 @@ def _rolling_std(frame: pd.DataFrame, column: str, window: int) -> pd.Series:
 
 def feature_engine(df: pd.DataFrame) -> pd.DataFrame:
     """Build all stock-local features before any full-panel market stage."""
-    out = df.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
+    # Production inputs are already sealed in stock/date order. Only standalone
+    # callers need sorting; never repeat a wide-panel sort in the runtime path.
+    out = df.copy(deep=False)
+    if not df.attrs.get(PANEL_SORTED_ATTR, False):
+        out = out.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
     grouped = out.groupby("stock_code", sort=False)
     momentum_window = int(PARAMETERS["momentum_lookback"])
     fast_window = int(PARAMETERS["fast_window"])
@@ -247,7 +253,7 @@ def feature_engine(df: pd.DataFrame) -> pd.DataFrame:
 
 def market_feature_sources(df: pd.DataFrame) -> pd.DataFrame:
     """Produce only stock-local sources consumed by the framework market stage."""
-    out = df.copy()
+    out = df.copy(deep=False)
     out["mf_momentum"] = (0.70 * out["ret_momentum"] + 0.30 * out["ret_5"]).replace([np.inf, -np.inf], np.nan)
     out["mf_liquidity"] = (0.60 * out["volume_ratio"] + 0.40 * out["amount_ratio"]).replace([np.inf, -np.inf], np.nan)
     out["mf_low_volatility"] = out["volatility_20"].replace([np.inf, -np.inf], np.nan)
@@ -260,7 +266,13 @@ def market_feature_sources(df: pd.DataFrame) -> pd.DataFrame:
 
 def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
     """Run the formula once; declared market sources remain aligned panel columns."""
-    return market_feature_sources(feature_engine(df))
+    out = market_feature_sources(feature_engine(df))
+    # Project keys and declared features without retaining duplicate OHLCV blocks.
+    return pd.DataFrame(
+        {name: out[name] for name in out if name in ("stock_code", "trade_date") or name not in df},
+        index=out.index,
+        copy=False,
+    )
 
 
 def _required_signal_columns() -> tuple[str, ...]:
@@ -290,7 +302,8 @@ def _required_signal_columns() -> tuple[str, ...]:
 
 def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     """Combine injected framework columns into raw intent and TopN priority."""
-    out = df.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
+    # Signals consume materialized features and preserve the input index/order.
+    out = df.copy(deep=False)
     missing = sorted(set(_required_signal_columns()) - set(out.columns), key=str.casefold)
     if missing:
         raise ValueError(f"capability showcase signal stage is missing columns: {missing}")
@@ -385,3 +398,46 @@ class Strategy(BaseStrategy):
 
     build_time_ok = staticmethod(build_time_ok)
     build_board_time_ok = staticmethod(build_board_time_ok)
+
+
+FEATURE_GRAPH = build_shared_panel_feature_graph(
+    Strategy,
+    graph_id="capability_showcase_reference",
+    input_names=("open", "high", "low", "close", "volume", "amount", "pct_chg"),
+    output_names=(
+        "ret_1",
+        "ret_5",
+        "ret_momentum",
+        "reported_return_1",
+        "ma_fast",
+        "ma_slow",
+        "volatility_20",
+        "volume_ma20",
+        "volume_ratio",
+        "amount_ma20",
+        "amount_ratio",
+        "prior_high_20",
+        "trend_gap",
+        "mf_momentum",
+        "mf_liquidity",
+        "mf_low_volatility",
+        "mf_is_up",
+        "mf_breakout",
+        "mf_volume_ratio",
+        "mf_return_5",
+    ),
+)
+Strategy.FEATURE_GRAPH = FEATURE_GRAPH
+
+# Passthrough columns are produced by the feature graph and keep that owner;
+# only newly injected ranks, aggregates and transforms belong to market.
+Strategy.PLAN_OUTPUT_BOUNDARIES = {
+    "feature": tuple(node.output.name for node in FEATURE_GRAPH.nodes),
+    "market": tuple(
+        [item[key] for item in STRATEGY_META["market_rank_specs"] for key in ("rank_col", "pct_col", "count_col")]
+        + [item["output_col"] for item in STRATEGY_META["market_aggregate_specs"]]
+        + [item["output_col"] for item in STRATEGY_META["cross_section_transform_specs"]]
+    ),
+    "raw_signal": ("buy_signal_raw", "sell_signal_raw"),
+    "selection": ("selected_rows",),
+}

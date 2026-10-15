@@ -271,6 +271,22 @@
 .repository-index .catalog-density-control {
   display: flex;
 }
+.research-shell .repository-index .catalog-density-control button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--ui-text-faint);
+  cursor: pointer;
+}
+.research-shell .repository-index .catalog-density-control button[aria-pressed='true'] {
+  color: var(--ui-primary);
+  background: var(--ui-primary-soft);
+}
 .repository-catalog-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 270px;
@@ -1242,4 +1258,197 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 6px;
   }
+}
+
+/* Dense index rows keep the summary readable and the actions within reach. */
+.repository-index .index-entry-description {
+  -webkit-line-clamp: 1;
+}
+.repository-index .repository-index-entry.is-expanded .index-entry-description {
+  display: none;
+}
+.research-shell .repository-index .index-entry-actions .index-preview-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 7px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-xs);
+  background: var(--ui-surface);
+  color: var(--ui-text-muted);
+  font: 11px var(--ui-font-sans);
+  cursor: pointer;
+}
+.research-shell .repository-index .index-entry-actions .index-preview-button:hover,
+.research-shell .repository-index .index-entry-actions .index-preview-button[aria-expanded='true'] {
+  color: var(--ui-primary);
+  border-color: var(--ui-primary-border);
+  background: var(--ui-primary-soft);
+}
+.repository-index :is(.index-entry-toggle, .index-preview-button, .repository-focus-start):focus-visible {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: 3px;
+}
+.index-expanded-summary {
+  margin: 0;
+  color: var(--ui-text-muted);
+  font-size: 12px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.index-expanded-rules {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 14px 0 0;
+}
+.index-expanded-rules dt {
+  color: var(--ui-primary);
+  font-size: 11px;
+  font-weight: 600;
+}
+.index-expanded-rules dd {
+  margin: 5px 0 0;
+  color: var(--ui-text-muted);
+  font-size: 12px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.research-shell .repository-index.is-compact .repository-index-entry {
+  grid-template-columns: 26px minmax(0, 1fr) 196px;
+  padding-block: 7px;
+  gap: 12px;
+}
+.research-shell .repository-index.is-compact .index-entry-trend {
+  display: none;
+}
+.research-shell .repository-index.is-compact .index-entry-copy h2 {
+  margin-block: 3px;
+}
+.research-shell .repository-index.is-compact .index-entry-meta {
+  margin-top: 3px;
+}
+.research-shell .repository-index.is-compact .index-entry-order {
+  gap: 12px;
+}
+.repository-focus-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.repository-focus-heading button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-radius-xs);
+  background: transparent;
+  color: var(--ui-text-muted);
+  cursor: pointer;
+}
+.repository-focus-heading button:hover {
+  background: var(--ui-surface-hover);
+  color: var(--ui-primary);
+}
+.repository-filter-summary ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0;
+  margin: 12px 0;
+  list-style: none;
+}
+.repository-filter-summary li {
+  max-width: 100%;
+  padding: 3px 7px;
+  background: var(--ui-primary-soft);
+  color: var(--ui-primary);
+  border: 1px solid var(--ui-primary-border);
+  border-radius: var(--ui-radius-xs);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.research-shell .repository-filter-summary .repository-focus-instruction,
+.research-shell .repository-featured-result .repository-focus-help {
+  margin-top: 12px;
+  color: var(--ui-text-muted);
+}
+.repository-focus-start {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 14px;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid var(--ui-primary-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-primary-soft);
+  color: var(--ui-primary);
+  font: 12px var(--ui-font-sans);
+  cursor: pointer;
+}
+.repository-focus-start:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.repository-focus-start:hover:not(:disabled) {
+  background: var(--ui-surface-hover);
+}
+@media (max-width: 1200px) and (min-width: 641px) {
+  .research-shell .repository-index .repository-index-entry {
+    grid-template-columns: 24px minmax(0, 1fr) 196px;
+    gap: 12px;
+  }
+  .research-shell .repository-index .index-entry-trend {
+    display: none;
+  }
+}
+@media (max-width: 640px) {
+  .research-shell .repository-index.is-compact .repository-index-entry {
+    grid-template-columns: 22px minmax(0, 1fr);
+    gap: 9px;
+    padding: 10px 12px;
+  }
+  .research-shell .repository-index.is-compact .index-entry-metrics {
+    padding-top: 9px;
+  }
+  .research-shell .repository-index .repository-index-tools > div {
+    width: 100%;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .research-shell .repository-index .catalog-density-control button {
+    min-height: 32px;
+    min-width: 32px;
+  }
+  .research-shell .repository-index .index-entry-actions {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+  .index-expanded-rules {
+    grid-template-columns: 1fr;
+  }
+}
+
+.research-shell .repository-index .index-entry-actions > :is(button, a) {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.index-entry-mobile-chart {
+  min-width: 0;
+  margin-top: 16px;
+  border-top: 1px solid var(--ui-border-subtle);
+  padding-top: 12px;
+}
+.index-entry-mobile-chart > h3 {
+  margin: 0;
+  color: var(--ui-text);
+  font-size: 12px;
+  font-weight: 600;
 }

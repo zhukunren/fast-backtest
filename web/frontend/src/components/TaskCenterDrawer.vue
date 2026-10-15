@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import UserFacingMessage from './UserFacingMessage.vue'
+import CacheExportTaskPanel from './CacheExportTaskPanel.vue'
+import { refreshCacheExportTaskById } from '../stores/cacheExportStore'
 import { CheckCircle2, Clock, Loader2, PlayCircle, X, XCircle } from '@lucide/vue'
 import {
   clearFinishedTask,
@@ -33,7 +35,7 @@ function formatTime(timestamp?: number): string {
       <Clock v-else :size="15" aria-hidden="true" />
       <span class="task-trigger-text">
         <template v-if="isBacktestRunning">
-          回测中
+          {{ currentBacktestTask?.cacheExport ? '导出中' : '回测中' }}
           <span v-if="currentBacktestTask?.percent != null">{{ currentBacktestTask.percent }}%</span>
         </template>
         <template v-else>任务</template>
@@ -57,32 +59,40 @@ function formatTime(timestamp?: number): string {
       <div class="task-drawer-body">
         <!-- 当前运行任务 -->
         <div v-if="currentBacktestTask" class="task-current-card" :class="`status-${currentBacktestTask.status}`">
-          <div class="task-card-head">
-            <div class="task-card-title">
-              <Loader2 v-if="currentBacktestTask.status === 'running'" class="task-spinner" :size="16" />
-              <CheckCircle2 v-else-if="currentBacktestTask.status === 'completed'" class="icon-success" :size="16" />
-              <XCircle v-else class="icon-danger" :size="16" />
-              <strong>{{ currentBacktestTask.title }}</strong>
+          <CacheExportTaskPanel
+            v-if="currentBacktestTask.cacheExport"
+            :task="currentBacktestTask.cacheExport"
+            compact
+            @refresh="refreshCacheExportTaskById(currentBacktestTask.id)"
+          />
+          <template v-else>
+            <div class="task-card-head">
+              <div class="task-card-title">
+                <Loader2 v-if="currentBacktestTask.status === 'running'" class="task-spinner" :size="16" />
+                <CheckCircle2 v-else-if="currentBacktestTask.status === 'completed'" class="icon-success" :size="16" />
+                <XCircle v-else class="icon-danger" :size="16" />
+                <strong>{{ currentBacktestTask.title }}</strong>
+              </div>
+              <span class="task-time">{{ formatTime(currentBacktestTask.startedAt) }}</span>
             </div>
-            <span class="task-time">{{ formatTime(currentBacktestTask.startedAt) }}</span>
-          </div>
 
-          <div v-if="currentBacktestTask.percent != null" class="task-progress-track">
-            <div class="task-progress-fill" :style="{ width: `${currentBacktestTask.percent}%` }"></div>
-          </div>
+            <div v-if="currentBacktestTask.percent != null" class="task-progress-track">
+              <div class="task-progress-fill" :style="{ width: `${currentBacktestTask.percent}%` }"></div>
+            </div>
 
-          <p class="task-card-msg">
-            <UserFacingMessage
-              :message="currentBacktestTask.message || '运行中...'"
-              :fallback="
-                currentBacktestTask.status === 'running'
-                  ? '回测正在运行，可稍后查看结果。'
-                  : currentBacktestTask.status === 'completed'
-                    ? '任务已完成。'
-                    : '任务未能完成，请重试；若仍失败，请联系维护人员。'
-              "
-            />
-          </p>
+            <p class="task-card-msg">
+              <UserFacingMessage
+                :message="currentBacktestTask.message || '运行中...'"
+                :fallback="
+                  currentBacktestTask.status === 'running'
+                    ? '回测正在运行，可稍后查看结果。'
+                    : currentBacktestTask.status === 'completed'
+                      ? '任务已完成。'
+                      : '任务未能完成，请重试；若仍失败，请联系维护人员。'
+                "
+              />
+            </p>
+          </template>
 
           <div v-if="currentBacktestTask.status !== 'running'" class="task-card-actions">
             <button class="task-clear-btn" type="button" @click="clearFinishedTask">清除已完成</button>
@@ -107,9 +117,21 @@ function formatTime(timestamp?: number): string {
               <div class="history-item-top">
                 <span class="history-title">{{ task.title }}</span>
                 <span class="history-badge" :class="task.status">
-                  {{ task.status === 'running' ? '运行中' : task.status === 'completed' ? '成功' : '失败' }}
+                  {{
+                    task.status === 'running'
+                      ? '运行中'
+                      : task.status === 'completed'
+                        ? '成功'
+                        : task.status === 'cancelled'
+                          ? '已取消'
+                          : '失败'
+                  }}
                 </span>
               </div>
+              <details v-if="task.cacheExport && task.id !== currentBacktestTask?.id" class="history-task-details">
+                <summary>查看导出详情</summary>
+                <CacheExportTaskPanel :task="task.cacheExport" compact @refresh="refreshCacheExportTaskById(task.id)" />
+              </details>
               <div class="history-item-bottom">
                 <span class="history-msg"
                   ><UserFacingMessage
@@ -404,6 +426,18 @@ function formatTime(timestamp?: number): string {
 .history-badge.running {
   background: var(--ui-primary-soft);
   color: var(--ui-primary);
+}
+.history-badge.cancelled {
+  background: var(--ui-warning-soft);
+  color: var(--ui-warning);
+}
+.history-task-details summary {
+  cursor: pointer;
+  color: var(--ui-primary);
+  font-size: 11px;
+}
+.history-task-details > section {
+  margin-top: 10px;
 }
 
 .history-item-bottom {

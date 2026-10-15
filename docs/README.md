@@ -38,6 +38,10 @@ Last verified: 2026-10-04
   Python 3.12 的 NumPy 2.5.3 验证边界见 `docs/validation/pydantic.md`，安装命令见根目录 `README.md`。
 - Web 策略批量回测使用有限任务队列和受内存预算限制的独立 worker 进程；同一请求内复用 RuntimeHost，
   保留两段导出。配置项与取消/租约边界见 `web/README.md`，owner 分工见 `docs/architecture/CURRENT_ARCHITECTURE.md`。
+- 策略生产的低内存模板、任务预算与超限修复见 `strategies/templates/README.md`、`web/README.md`；
+  项目会话与回测预算分别计量且串行运行，提交快照、内存排队、恢复去重、真实超限和诊断子进程的回归边界见 `docs/validation/pydantic.md`。
+- Linux 有限 swap 准入、单 worker、物理内存底线及服务 `MemorySwapMax` 的部署配置见 `web/README.md`；
+  cgroup 层级、换页压力和未知资源继续排队的验证边界见 `docs/validation/pydantic.md`。
 - 两段导出间的同结果纯产物投影复用与释放边界见 `docs/architecture/CURRENT_ARCHITECTURE.md`；
   请求/参数隔离和完整输出链计时的验证口径见 `docs/validation/pydantic.md`。策略公式保持各自所有权。
 - 通用 JSON 整块投影的 dtype/行行为兼容、generation 校验对象生命周期及股票/指数共同冻结的配对
@@ -54,9 +58,11 @@ Last verified: 2026-10-04
 
 ### 开发指南
 
-Web 阅读体验与故障提示分层见 `web/README.md`：固定页签、手机双行导航、按需展开、子锚点兼容及技术详情入口。
+Web 阅读体验、故障提示分层及生产启动的令牌长度配置见 `web/README.md`：固定页签、手机双行导航、按需展开、子锚点兼容及技术详情入口。
+维护台统一逐交易日拉取全市场行情；实时控制台日志、交易日下载计数、行情条数、处理阶段及试运行行为见 `web/README.md`“维护台”，
+专项验证见 `docs/validation/pydantic.md`。
 
-- `web/README.md` - 正式索引浏览策略仓库：精简首页、按需筛选与默认展示的研究聚焦、可移除条件标签、分层指标说明、原位预览、净值框选与历史情景、双版本回测比较、个股 K 线成交穿透、筛选分页、六页签详情、双栏规则、成交／订单账本、任务回测及维护台。
+- `web/README.md` - 正式索引浏览策略仓库：精简首页、按需筛选、默认筛选概况与选中后的研究聚焦、可移除条件标签、分层指标说明、原位预览、净值框选与历史情景、双版本回测比较、个股 K 线成交穿透、筛选分页、六页签详情、双栏规则、成交／订单账本、任务回测及维护台。
 - **`docs/guides/VERIFICATION_GUIDE.md`** - 验证指南：决策树、门禁类型、验证级别
 - **`docs/TESTING.md`** - 测试指南：测试组织、编写测试、覆盖率要求
 - **`docs/strategy_development/README.md`** - 策略开发指南：Profile 选择、工作流程、示例
@@ -64,14 +70,13 @@ Web 阅读体验与故障提示分层见 `web/README.md`：固定页签、手机
 
 ### 架构与验证
 - `docs/agent/CODEX_ONLY_WORKFLOW.md` - Codex 单策略生产、参数圆整、promotion、campaign 和 sealed holdout 的当前工作流。
-- `web/README.md#codex-策略生产面板` - 官方 Codex SDK 的本机账号登录、六种组合与三种运行模式选择、固定条件回测、摘要证据校验及源码/配置下载和达标安装；验证边界见 `docs/validation/pydantic.md`。
 - `docs/CHANGE_RECIPES.md` - 按变更面选择本地最小验证和 CI/full gate 的路由表；机器规则见 `config/change-impact.json`。
 - **`docs/architecture/MODULE_OWNERSHIP.md`** - 主体与日线/Web/因子的实际入口、公共合同、因子作者服务注入、六种引擎差异和导入边界
 - `config/module_inventory.json` - 机器可读的模块状态、owner、消费者、测试、策略/工具/测试数量和质量来源清单。
 - `tools/audit_module_inventory.py` - 校验 inventory 与当前工作区源码、策略 descriptor、测试树和覆盖率 manifest 一致。
 - `tools/audit_web_strategy_drift.py` - 统计 27 个信号型 Web 策略与独立参考实现的 hash、逻辑相似度和漂移状态；结果是 owner 审计，不是自动同步或公式抽取的授权。
 - `tools/audit_dependency_graph.py` - 检查活动产品源码的本地 import graph，禁止新增依赖环。
-- `docs/validation/pydantic.md` - 数据与生产证据合同，含 Numba 不可用时 rolling 的 Pandas exact、Web 配对源码隔离、Codex 摘要校验及 Windows 大批量 staged Ruff 路径分批检查。
+- `docs/validation/pydantic.md` - 数据与生产证据合同，含 Numba 不可用时 rolling 的 Pandas exact、Web 配对源码隔离及 Windows 大批量 staged Ruff 路径分批检查。
 - `tools/test_run_metrics.py` - 从 JUnit XML 生成测试耗时、失败定位、慢测试和多次运行波动率指标。
 - `tools/public_surface_metrics.py` - 静态统计公共 CLI、Web route 声明、facade 和 compatibility surface。
 - `config/web_strategy_drift_baseline.json` - Web 策略 drift 的受审计基线；只有确认 owner/迁移变化后才能更新。
@@ -129,6 +134,9 @@ curve/assess 运行从本地 `stock_basic.csv` 和 `trade_calendar.csv` 读取�
 `STOCK_BASIC_PATH` / `TRADE_CALENDAR_PATH` 可分别覆盖 sidecar。指数行情在没有本地测试 fixture 时由
 AkShare 在线读取（包括板块指数），因此 token-free 不等于完全断网。TuShare token 只在维护环境运行
 `python tools/build_panel_parquet.py` 或管理后台更新 Panel 时需要。
+在线更新的逐日落盘、失败续传、元数据准备和分批历史合并见
+[`full/data_onboarding.md`](full/data_onboarding.md)；控制台行数进度和发布校验合同见
+[`validation/pydantic.md`](validation/pydantic.md)。
 
 执行时点默认是收盘后信号、次日开盘买入；科创板/创业板股票池可显式开启盘后固定价格卖出假设，
 具体约束和回测局限见 `docs/handbook.md`。
@@ -192,6 +200,13 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `strategies/authoring/recipes/` - 作者指南：常见失败、数据字段、能力选择
 
 ### Web 与前端
+- `web/frontend/README.md` - 策略生产集中设置表单、结果上方的折叠固定条件、逐轮结果与目标差距、日志和源码页签及复用条件新建；前端构建、失败保留当前版本、原子入口切换、旧哈希资源保留及 Nginx 缺失资源回源；发布回归纳入 `test:unit`。
+  依赖修复、前端发布检查和公网资源核对见该文档与 `docs/validation/pydantic.md`；集中设置版证据归档于 `output/tools/strategy_settings_release_20261015/`，此前版本的发布记录保留于 `output/tools/strategy_workbench_release_20261014/`。
+  “页面阅读与视觉验证”章节说明策略与因子目录、详情和对比的密度、信息顺序、状态文案、真实面包屑与八页面视觉验收范围。
+  “策略生产面板”章节说明 `/strategy-production` 入口与旧 `/codex` 链接兼容、仅有“独立槽位”“固定权重再平衡”“动态目标权重”三种中文组合选择、统一命名的 SVG 教学演示与直达入口、策略服务状态与登录，以及生产记录删除、缓存导出进度、可展开任务详情、全局任务中心及同标签页刷新恢复的使用与验证。
+  教学演示使用相对交易日 `T`、`T+1` 等日期、明确的候选评分标签及同步买卖、跌停受阻与跨日事件说明。
+  独立槽位示例按两组逐日建仓，每组取当日 Top4 候选的前两只：`T` 收盘计划在 `T+1` 开盘买入第一组，`T+1` 收盘的新计划在 `T+2` 开盘买入第二组。
+  “管理后台”章节说明 `/admin` 状态概览、维护卡、折叠上传与控制台、移动端逐条管理操作、弹窗键盘操作及视觉验收边界。
 - `web/README.md` - Web 策略库、服务器策略管理、数据更新和 GitHub 更新运维。
 - **`web/frontend/ARCHITECTURE.md`** - 前端架构：Vue 3 组件、状态管理、路由
 - **`web/SECURITY.md`** - Web 安全模型：部署模式、认证、CORS、安全头

@@ -2647,3 +2647,272 @@
     flex: 0 1 auto;
   }
 }
+
+/* Keep the main curve in the opening viewport while retaining every chart control. */
+.repository-detail .repository-back-link {
+  min-height: 28px;
+  margin-bottom: 8px;
+}
+.repository-detail .strategy-identity-band {
+  padding-bottom: 14px;
+}
+.repository-detail .strategy-identity-overline {
+  margin-bottom: 4px;
+}
+.repository-detail #strategy-detail-title {
+  font-size: var(--research-title-size, 28px);
+  line-height: var(--research-title-line-height, 1.35);
+}
+.repository-detail .strategy-identity-meta {
+  margin-top: 7px;
+}
+.repository-detail .strategy-identity-description {
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.75;
+}
+.repository-detail .repository-more-actions {
+  position: relative;
+  flex: none;
+}
+.repository-detail .repository-more-actions > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 9px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-xs);
+  color: var(--ui-text-muted);
+  background: var(--ui-surface);
+  cursor: pointer;
+  list-style: none;
+}
+.repository-detail .repository-more-actions > summary::-webkit-details-marker {
+  display: none;
+}
+.repository-detail .repository-more-actions > summary:focus-visible {
+  outline: 2px solid var(--ui-focus-outline);
+  outline-offset: 2px;
+}
+.repository-detail .repository-more-content {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 30;
+  width: min(350px, calc(100vw - 40px));
+  padding: 6px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow-raised);
+}
+.repository-detail .repository-more-content > button,
+.repository-detail .repository-more-content .repository-result-information > summary {
+  justify-content: flex-start;
+  width: 100%;
+  border: 0;
+}
+.repository-detail .repository-more-content .repository-result-information > dl {
+  position: static;
+  width: 100%;
+  padding: 0 10px;
+  border: 0;
+  box-shadow: none;
+}
+.repository-detail .repository-more-content dl > div {
+  gap: 12px;
+  padding: 8px 0;
+  font-size: 11px;
+}
+.repository-detail .repository-detail-navigation {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md) var(--ui-radius-md) 0 0;
+}
+.repository-detail .repository-detail-tabs {
+  flex: 1;
+  min-width: 0;
+  gap: 24px;
+  padding: 0 20px;
+  border: 0;
+}
+.repository-detail .repository-detail-tabs a {
+  min-height: 42px;
+  padding: 9px 0;
+  font-size: 12px;
+}
+.repository-detail .detail-return-top {
+  align-self: center;
+  flex: none;
+  min-height: 30px;
+  padding: 4px 9px;
+  margin-right: 12px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--ui-text-muted);
+}
+.repository-detail .repository-tab-panel {
+  padding: 16px 20px 24px;
+}
+.repository-detail .metrics-dashboard {
+  margin-bottom: 6px;
+}
+.repository-detail .dashboard-metrics.dashboard-primary {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0;
+  padding: 6px 0 8px;
+}
+.repository-detail .dashboard-primary .dashboard-metric {
+  padding-inline: 16px;
+}
+.repository-detail .dashboard-primary .dashboard-metric:first-child {
+  padding-left: 0;
+}
+.repository-detail .dashboard-primary .dashboard-metric dd:not(.metric-explanation) {
+  margin-top: 5px;
+  font-size: 24px;
+}
+.repository-detail .dashboard-primary .dashboard-metric .metric-explanation {
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.repository-detail .dashboard-more {
+  padding: 5px 0;
+}
+.repository-detail .showcase-chart-panel {
+  padding: 8px 0 10px;
+}
+.repository-detail .chart-editorial > .panel-head {
+  margin-bottom: 8px;
+}
+.repository-detail .chart-editorial .net-value-chart-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.repository-detail .chart-editorial .net-value-chart-heading .panel-note {
+  margin: 0;
+  font-size: 11px;
+}
+.repository-detail .chart-editorial .chart-interaction-toolbar:not(.is-fullscreen-toolbar) {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  padding: 6px 8px;
+  margin-bottom: 8px;
+}
+.repository-detail .chart-interaction-toolbar:not(.is-fullscreen-toolbar) > .chart-toolbar-primary,
+.repository-detail .chart-interaction-toolbar:not(.is-fullscreen-toolbar) > .chart-toolbar-secondary {
+  display: contents;
+}
+.repository-detail .chart-editorial .range-chip-group .toolbar-btn {
+  min-height: 28px;
+  padding: 4px 8px;
+  font-size: 11px;
+}
+.repository-detail .chart-interaction-modes button,
+.repository-detail .chart-view-tools button {
+  min-height: 28px;
+  padding: 4px 6px;
+}
+.repository-detail .chart-point-inspector {
+  gap: 8px 20px;
+  padding: 7px 10px;
+}
+.repository-detail .chart-point-inspector > div:not(.chart-inspector-navigation) {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+}
+.repository-detail .chart-point-inspector > div > span {
+  margin: 0;
+  font-size: 10px;
+}
+.repository-detail .chart-point-inspector > div > strong {
+  font-size: 13px;
+}
+.repository-detail .chart-editorial > .detail-chart-wrap:not(.is-chart-fullscreen) {
+  height: 350px;
+  margin-top: 8px;
+}
+.repository-detail :is(.repository-tab-panel, .detail-subsection-anchor) {
+  scroll-margin-top: 70px;
+}
+@media (max-width: 740px) {
+  .repository-detail .repository-title-line {
+    gap: 10px;
+  }
+  .repository-detail #strategy-detail-title {
+    font-size: var(--research-title-size, 24px);
+  }
+  .repository-detail .research-topbar-actions {
+    gap: 6px;
+  }
+  .repository-detail .research-topbar-actions :is(button, a, summary) {
+    min-height: 34px;
+    gap: 5px;
+    padding: 5px 7px;
+    font-size: 11px;
+  }
+  .repository-detail .repository-detail-tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0 8px;
+    padding-inline: 10px;
+  }
+  .repository-detail .detail-return-top {
+    width: 28px;
+    padding: 4px;
+    margin-right: 6px;
+  }
+  .repository-detail .detail-return-top > span {
+    display: none;
+  }
+  .repository-detail .repository-tab-panel {
+    padding: 12px;
+  }
+  .repository-detail .dashboard-primary .dashboard-metric {
+    padding-inline: 8px;
+  }
+  .repository-detail .dashboard-primary .dashboard-metric dd:not(.metric-explanation) {
+    font-size: 17px;
+  }
+  .repository-detail .dashboard-primary .dashboard-metric .metric-explanation {
+    font-size: 10px;
+  }
+  .repository-detail .chart-editorial .range-chip-group {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+  .repository-detail .chart-editorial .chart-interaction-toolbar:not(.is-fullscreen-toolbar) {
+    gap: 6px;
+    padding: 6px;
+  }
+  .repository-detail .chart-interaction-modes,
+  .repository-detail .chart-view-tools {
+    gap: 3px;
+    max-width: 100%;
+  }
+  .repository-detail .chart-point-inspector {
+    gap: 6px 12px;
+  }
+  .repository-detail .chart-point-inspector .chart-inspector-navigation {
+    margin-left: 0;
+  }
+  .repository-detail .chart-editorial > .detail-chart-wrap:not(.is-chart-fullscreen) {
+    height: 300px;
+  }
+  .repository-detail :is(.repository-tab-panel, .detail-subsection-anchor) {
+    scroll-margin-top: 110px;
+  }
+}
+@media (max-width: 740px) {
+  .repository-detail .research-topbar-actions .repository-more-actions {
+    margin-left: auto;
+  }
+}

@@ -8,8 +8,8 @@ export interface BacktestRunPayload {
   date_overrides?: Record<string, { start_time?: string; end_time?: string }>
 }
 
-export function fetchBacktestStatus(taskId: string): Promise<BacktestProgress> {
-  return getJson<BacktestProgress>(`/api/strategy-runs/${encodeURIComponent(taskId)}`, undefined, true)
+export function fetchBacktestStatus(taskId: string, signal?: AbortSignal): Promise<BacktestProgress> {
+  return getJson<BacktestProgress>(`/api/strategy-runs/${encodeURIComponent(taskId)}`, signal, true)
 }
 
 export function startBacktestRun(payload: BacktestRunPayload) {

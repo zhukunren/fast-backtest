@@ -154,7 +154,13 @@ interface CompareConclusionItem {
   label: string
   title: string
   value: string
+  valueClass: string
   detail: string
+}
+
+function metricDirectionClass(value?: number | null): string {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value === 0) return ''
+  return value > 0 ? 'metric-up' : 'metric-down'
 }
 
 const compareQuickConclusion = computed<{ items: CompareConclusionItem[]; sentence: string }>(() => {
@@ -176,6 +182,7 @@ const compareQuickConclusion = computed<{ items: CompareConclusionItem[]; senten
       label: '累计收益最高',
       title: highestReturn.title || highestReturn.name,
       value: formatPercent(highestReturn.cum_return),
+      valueClass: metricDirectionClass(highestReturn.cum_return),
       detail: '按当前共同评估区间',
     })
   }
@@ -184,6 +191,7 @@ const compareQuickConclusion = computed<{ items: CompareConclusionItem[]; senten
       label: '最大回撤最小',
       title: lowestDrawdown.title || lowestDrawdown.name,
       value: formatDrawdown(lowestDrawdown.max_drawdown),
+      valueClass: metricDirectionClass(-Math.abs(Number(lowestDrawdown.max_drawdown))),
       detail: '回撤绝对值较低',
     })
   }
@@ -192,6 +200,7 @@ const compareQuickConclusion = computed<{ items: CompareConclusionItem[]; senten
       label: riskMetric === 'calmar' ? 'Calmar 最优' : 'Sharpe 最优',
       title: bestRiskAdjusted.title || bestRiskAdjusted.name,
       value: formatNumber(bestRiskAdjusted[riskMetric], 2),
+      valueClass: '',
       detail: riskMetric === 'calmar' ? '收益与回撤的综合参考' : '收益与波动的综合参考',
     })
   }
@@ -201,8 +210,9 @@ const compareQuickConclusion = computed<{ items: CompareConclusionItem[]; senten
   return { items, sentence }
 })
 const compareSectionLinks = [
-  { id: 'compare-score', label: '评分' },
   { id: 'compare-curves', label: '净值曲线' },
+  { id: 'compare-summary', label: '策略指标' },
+  { id: 'compare-score', label: '评分' },
   { id: 'compare-heatmap', label: '收益热力图' },
   { id: 'compare-correlation', label: '相关性' },
 ]
@@ -419,11 +429,6 @@ function navigateWithinApp(target: string) {
   window.dispatchEvent(new PopStateEvent('popstate'))
 }
 
-function adjustCompareSelection() {
-  persistCompareSelection(comparedNames.value)
-  navigateWithinApp(catalogReturnHref.value)
-}
-
 function removeComparedStrategy(name: string) {
   const nextNames = comparedNames.value.filter((item) => item !== name)
   persistCompareSelection(nextNames)
@@ -608,7 +613,7 @@ function formatNumber(value?: number | null, digits = 2): string {
 </script>
 
 <template>
-  <section class="detail-layout">
+  <section class="detail-layout repository-compare-page">
     <div class="detail-page-nav">
       <a class="secondary-btn" :href="catalogReturnHref"><ArrowLeft :size="16" aria-hidden="true" />返回策略列表</a>
       <button
@@ -618,7 +623,7 @@ function formatNumber(value?: number | null, digits = 2): string {
         aria-controls="repository-compare-picker"
         @click="pickerOpen ? (pickerOpen = false) : openPicker()"
       >
-        <SlidersHorizontal :size="15" />选择策略
+        <SlidersHorizontal :size="15" />{{ selectedEntries.length ? '调整对比策略' : '选择策略' }}
       </button>
     </div>
     <section
@@ -672,9 +677,8 @@ function formatNumber(value?: number | null, digits = 2): string {
     <template v-else>
       <section class="page-head compare-page-head">
         <div class="page-head-main">
-          <p class="eyebrow">Strategy Compare</p>
           <h1>净值与超额对比</h1>
-          <p class="intro">同一页面查看多个策略的净值曲线、超额曲线、收益热力图、相关性分析与核心绩效指标。</p>
+          <p class="intro">在共同区间内比较净值、超额收益与风险表现。</p>
         </div>
         <div class="page-side compare-head-side">
           <div class="page-count">已选 {{ selectedEntries.length }} 个策略</div>
@@ -691,9 +695,6 @@ function formatNumber(value?: number | null, digits = 2): string {
               </button>
             </span>
           </div>
-          <button class="secondary-btn" type="button" @click="adjustCompareSelection">
-            <SlidersHorizontal :size="16" aria-hidden="true" />调整对比策略
-          </button>
         </div>
       </section>
 
@@ -718,23 +719,31 @@ function formatNumber(value?: number | null, digits = 2): string {
             <dt>{{ item.label }}</dt>
             <dd>
               <strong>{{ item.title }}</strong>
-              <span>{{ item.value }}</span>
+              <span :class="item.valueClass">{{ item.value }}</span>
               <small>{{ item.detail }}</small>
             </dd>
           </div>
         </dl>
       </section>
 
+      <section id="compare-curves" class="compare-analysis-section"><CompareChartsPanel :curves="curves" /></section>
+
       <nav class="compare-section-nav" aria-label="对比分析导航">
         <span>分析目录</span>
         <a v-for="link in compareSectionLinks" :key="link.id" :href="`#${link.id}`">{{ link.label }}</a>
       </nav>
 
-      <div class="compare-summary-grid">
+      <div
+        id="compare-summary"
+        class="compare-summary-grid compare-analysis-section"
+        :style="{ '--compare-strategy-count': selectedEntries.length || 1 }"
+        aria-label="策略指标摘要"
+      >
         <article v-for="item in selectedEntries" :key="item.name" class="compare-summary-card">
           <h3 class="compare-summary-title">
-            <a :href="buildStrategyDetailHref(item.name)">
-              {{ item.title || item.name }}<ArrowUpRight :size="15" aria-hidden="true" />
+            <a :href="buildStrategyDetailHref(item.name)" :title="item.title || item.name">
+              <span class="compare-summary-name">{{ item.title || item.name }}</span
+              ><ArrowUpRight :size="15" aria-hidden="true" />
             </a>
           </h3>
           <p class="compare-summary-note">{{ item.name }}</p>
@@ -744,16 +753,17 @@ function formatNumber(value?: number | null, digits = 2): string {
           <div class="compare-summary-metrics">
             <div>
               <span class="metric-label">累计收益</span>
-              <span
-                class="compare-summary-value"
-                :class="{ 'metric-up': (item.cum_return ?? 0) >= 0, 'metric-down': (item.cum_return ?? 0) < 0 }"
-              >
+              <span class="compare-summary-value" :class="metricDirectionClass(item.cum_return)">
                 {{ formatPercent(item.cum_return) }}
               </span>
             </div>
             <div>
               <span class="metric-label">最大回撤</span>
-              <span class="compare-summary-value">{{ formatDrawdown(item.max_drawdown) }}</span>
+              <span
+                class="compare-summary-value"
+                :class="metricDirectionClass(item.max_drawdown == null ? null : -Math.abs(item.max_drawdown))"
+                >{{ formatDrawdown(item.max_drawdown) }}</span
+              >
             </div>
             <div>
               <span class="metric-label">交易笔数</span>
@@ -802,7 +812,6 @@ function formatNumber(value?: number | null, digits = 2): string {
         />
       </section>
 
-      <section id="compare-curves" class="compare-analysis-section"><CompareChartsPanel :curves="curves" /></section>
       <section id="compare-heatmap" class="compare-analysis-section">
         <CompareReturnHeatmapPanel :strategies="heatmapStrategies" />
       </section>

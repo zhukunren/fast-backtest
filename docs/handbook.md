@@ -2,7 +2,7 @@
 
 ## 1. 项目定位
 
-本项目是性能优先的 A 股日线级回测系统。主项目只保留 V1 引擎，Web Codex 生产任务调用 canonical 作者工具，不把研究脚本或 replacement 逻辑混入主执行链。
+本项目是性能优先的 A 股日线级回测系统。主项目只保留 V1 引擎，不把研究脚本或 replacement 逻辑混入主执行链。
 
 V2、V3 已迁移到主项目上级目录的 sibling 项目 `../engine_v2/`、`../engine_v3/`，作为独立项目维护；主项目不依赖它们的文件。
 
@@ -72,7 +72,7 @@ state 和 position snapshots 不再通过可选容器、反射 accessor 或 `Dat
 执行形状始终是 panel-native，但作者可选择与任务匹配的输入形状：
 
 - 默认 rule/factor：从 `strategies/templates/iterative_template.py` 开始，在一次完整 panel DataFrame
-  上实现作者公式；先按 `stock_code`, `trade_date` 稳定排序并使用 grouped 时序操作，
+  上实现作者公式；复用 sealed panel 已有的 `stock_code`, `trade_date` 稳定顺序并使用 grouped 时序操作，
   `compute_feature_batch()` / `compute_signal_batch()` 各只调用一次。这是普通 OHLCV 策略的标准路径。
 - 专家数组路径：需要更低开销或直接 NumPy 计算时，使用 `scaffold --profile panel` 并直接实现
   `PanelView -> FeatureBatch/SignalBatch` hooks；两种 profile 都不拆分逐股 DataFrame。
@@ -416,6 +416,14 @@ Web 的主产品面仍是策略库：
 - schema-v2 cache 先进入 staging，严格校验 payload、manifest、READY、大小和 SHA-256 后才原子切换 current；reader 不回退到旧平面缓存。
 - 每策略仍先导出本轮 Web run 数据，再保存策略结果 CSV 并发布正式 cache generation；取消或失效租约禁止正式发布。
 
+`/admin` 的“更新数据”面板以控制台实时显示更新程序输出，逐行打印处理阶段、交易日、本日/累计行情条数、
+完成数量和比例、耗时、重试及失败原因；新日志自动跟随，向上查看时暂停跟随。面板显示已保存行情的最新日期，
+运行中每 2 秒刷新最近日志，成功结束后自动刷新日期。试运行不改写行情日期；状态读取只访问本地元数据与日志。
+在线增量更新准备时只读 manifest 与 Parquet footer，每个全市场交易日请求完成后立即写入本地暂存，
+并在控制台报告“已落盘”；失败后重跑复用校验通过的历史日期，当日和空响应始终重新请求。
+历史数据分批合并并写入临时 Parquet，打印已处理的历史行数；维护台使用 `--verify` 分批校验，
+成功后替换正式行情并发布 manifest/sidecar，再清理本轮暂存。试运行保留暂存供正式运行复用。
+
 `/admin` 提供受限维护台，可安装经过校验的 `.py/.zip` 策略、执行可恢复删除，以及触发固定的
 行情/panel 和 GitHub fast-forward 更新。策略源码必须通过路径、大小、静态风险筛查与合同校验；覆盖和
 删除会先移入 `web/data/admin/deleted_strategies/`。静态筛查不是沙箱，上传代码必须来自可信管理员，
@@ -432,10 +440,6 @@ TLS 反代必须显式配置 `WEB_PUBLIC_ORIGIN=https://...`；授权不读取 `
 development 模式只允许 loopback；远程部署必须设置 `WEB_SERVE_MODE=production`、关闭 debug、配置
 至少 32 字符 token，并使用受控线程数的 Waitress。
 
-Web `/codex` 使用官方 SDK、本机账号和结构化源码返回，后端以固定条件调用 canonical 作者回测，
-达标后经过现有包校验安装。全部 API 使用敏感鉴权；登录只允许服务器本机发起，账号凭据只在服务端。
-任务、取消及资源限制见 `web/README.md`。Web 不包含生成终端、替代引擎接口或研究脚本入口。
-
 Web 回测/维护进度、owner lease 和互斥记录持久化到本地 SQLite，默认路径为
 `web/data/task_state.sqlite3`；它用于本地审计、异常恢复和阻止 stale owner 写入，不构成受支持的
 跨主机协调或策略隔离合同。内置启动器使用单进程：development 启用 threaded Flask 并固定
@@ -446,6 +450,12 @@ Web 回测/维护进度、owner lease 和互斥记录持久化到本地 SQLite�
 默认内部线程为 1；内存未知或不足时排队等待，不关闭内存保护。取消先禁止发布，再清理所属进程树，
 最后释放槽位和维护互斥。参数与运维方式见 `web/README.md`；不可信策略和跨主机共享协调必须由部署层
 独立进程、容器或外部服务承担。
+
+Linux 低内存部署可显式配置 `WEB_BACKTEST_SWAP_BUDGET_MB`，默认 0 保持物理内存准入。
+启用后只允许 1 个批量 worker；有限 swap 额度受宿主机与全部祖先 cgroup 剩余额度约束，保留
+物理内存启动底线和未计入的 swap 余量，并在 memory PSI `full avg10` 达到 10% 或监测未知时排队。
+策略生产会话和回测复用该准入检查，独立 RSS 上限、取消、超时和金融语义保持原合同；
+swap 文件扩容及 systemd `MemorySwapMax` 配置见 `web/README.md`，专项测试见 `docs/validation/pydantic.md`。
 
 全部 28 个 checked-in Web 条目都由各自目录独立拥有 `config.ini` 和 `strategy.py`；其中 27 个是信号策略，1 个是动态目标仓位参考策略。
 `strategy.module` 固定为目录内相对路径 `strategy.py`。catalog、源码 hash、策略描述、缓存身份和

@@ -6,7 +6,11 @@ vi.mock('../features/catalog/StrategyLibraryPage.vue', () => ({
 }))
 vi.mock('../features/detail/StrategyDetailPage.vue', () => ({
   __esModule: true,
-  default: { props: ['name'], template: '<section data-page="strategy-detail" :data-name="name" />' },
+  default: {
+    name: 'StrategyDetailStub',
+    props: ['name'],
+    template: '<section data-page="strategy-detail" :data-name="name" />',
+  },
 }))
 vi.mock('../features/compare/StrategyComparePage.vue', () => ({
   __esModule: true,
@@ -20,7 +24,11 @@ vi.mock('../features/factors/FactorLibraryPage.vue', () => ({
 }))
 vi.mock('../features/factors/FactorDetailPage.vue', () => ({
   __esModule: true,
-  default: { props: ['name'], template: '<section data-page="factor-detail" :data-name="name" />' },
+  default: {
+    name: 'FactorDetailStub',
+    props: ['name'],
+    template: '<section data-page="factor-detail" :data-name="name" />',
+  },
 }))
 vi.mock('../features/factors/FactorComparePage.vue', () => ({
   __esModule: true,
@@ -30,9 +38,13 @@ vi.mock('../features/admin/AdminPage.vue', () => ({
   __esModule: true,
   default: { template: '<section data-page="admin" />' },
 }))
+vi.mock('../features/codex/CodexPage.vue', () => ({
+  __esModule: true,
+  default: { template: '<section data-page="strategy-production" />' },
+}))
 
 import ResearchWorkspaceShell from './ResearchWorkspaceShell.vue'
-import { resolveResearchRoute, safeWorkspaceReturnTarget } from './researchRoutes'
+import { isResearchPath, resolveResearchRoute, safeWorkspaceReturnTarget } from './researchRoutes'
 
 async function mountAt(url: string) {
   window.history.replaceState({}, '', url)
@@ -47,6 +59,19 @@ beforeEach(() => {
 })
 
 describe('ResearchWorkspaceShell', () => {
+  it('opens strategy production at its neutral address and preserves legacy deep-link state', async () => {
+    const wrapper = await mountAt('/codex/?portfolio_demo=fixed_rebalance#rules')
+    expect(wrapper.find('[data-page="strategy-production"]').exists()).toBe(true)
+    expect(window.location.pathname).toBe('/strategy-production')
+    expect(window.location.search).toBe('?portfolio_demo=fixed_rebalance')
+    expect(window.location.hash).toBe('#rules')
+    expect(document.title).toBe('策略生产 | 东吴证券')
+    expect(wrapper.get('a[href="/strategy-production"]').attributes('aria-current')).toBe('page')
+    expect(isResearchPath('/strategy-production')).toBe(true)
+    expect(resolveResearchRoute('/strategy-production/')).toEqual({ workspace: 'strategies', view: 'codex' })
+    wrapper.unmount()
+  })
+
   it('keeps factor and strategy routes in separate workspace navigation', async () => {
     const wrapper = await mountAt('/factors?status=Passed')
     expect(wrapper.find('[data-page="factor-catalog"]').exists()).toBe(true)
@@ -74,6 +99,38 @@ describe('ResearchWorkspaceShell', () => {
     const pushState = vi.spyOn(window.history, 'pushState')
     await wrapper.get('[data-page="strategy-catalog"] a').trigger('click', { button: 0, ctrlKey: true })
     expect(pushState).not.toHaveBeenCalled()
+  })
+
+  it('shows the loaded detail title, preserves catalog filters and rejects a late title from another strategy', async () => {
+    const wrapper = await mountAt('/strategies/alpha?returnTo=%2Fstrategies%3Fq%3Dtrend')
+    const detail = wrapper.getComponent({ name: 'StrategyDetailStub' })
+    detail.vm.$emit('page-title', { name: 'alpha', title: '趋势策略' })
+    await flushPromises()
+    expect(wrapper.get('.repository-breadcrumb [aria-current="page"]').text()).toBe('趋势策略')
+    expect(wrapper.get('.repository-breadcrumb a').attributes('href')).toBe('/strategies?q=trend')
+    expect(document.title).toBe('趋势策略 | 东吴证券')
+
+    window.history.pushState({}, '', '/strategies/beta')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    await flushPromises()
+    detail.vm.$emit('page-title', { name: 'alpha', title: '过期标题' })
+    await flushPromises()
+    expect(wrapper.get('.repository-breadcrumb [aria-current="page"]').text()).toBe('策略详情')
+    expect(document.title).toBe('策略回测结果 | 东吴证券')
+    wrapper.unmount()
+  })
+
+  it('identifies comparison and factor detail routes in breadcrumbs', async () => {
+    const wrapper = await mountAt('/factors/compare?names=a,b')
+    expect(wrapper.get('.repository-breadcrumb [aria-current="page"]').text()).toBe('因子对比')
+    window.history.pushState({}, '', '/factors/a?returnTo=%2Fstrategies')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    await flushPromises()
+    wrapper.getComponent({ name: 'FactorDetailStub' }).vm.$emit('page-title', { name: 'a', title: 'M5' })
+    await flushPromises()
+    expect(wrapper.get('.repository-breadcrumb [aria-current="page"]').text()).toBe('M5')
+    expect(wrapper.get('.repository-breadcrumb a').attributes('href')).toBe('/factors')
+    wrapper.unmount()
   })
 })
 

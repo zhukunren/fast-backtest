@@ -21,6 +21,16 @@ description: Create or repeatedly improve one V1 daily TopN strategy by editing 
    local data contract as the standard hook API. Read deeper runtime source or
    recipes only when the chosen strategy path or a specific failure requires it.
    The showcase is a reference, not a strategy to publish or benchmark.
+5. Batch independent required reads and reuse already-read, unchanged contracts.
+   Once the required interfaces and capabilities are clear, implement the first
+   version that satisfies the user's strategy requirements and run the fixed
+   backtest. Do not browse pools of past generated strategies by default.
+   Expand into `strategies/API.md`, `strategies/templates/AI_STRATEGY_CONTRACT.md`,
+   recipes or runtime implementation only for a specific capability question,
+   conflicting contract or actual failure. NAV/drawdown scaling is documented in
+   `strategies/authoring/recipes/risk_controls.md`; it does not implement exits
+   based on actual position cost. Report unsupported required behavior rather
+   than silently substituting a different financial rule.
 
 ## Loop
 

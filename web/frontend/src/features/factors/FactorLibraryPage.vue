@@ -1,11 +1,17 @@
 <script setup lang="ts">
-import { GitCompareArrows, Play, RefreshCw, Search, X } from '@lucide/vue'
+import { ChevronDown, GitCompareArrows, Play, RefreshCw, Search, SlidersHorizontal, X } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { fetchFactorCatalog, fetchResearchTask, submitFactorRun } from '../../api/factors'
 import type { FactorCatalogItem, ResearchTask } from '../../types/factors'
 import FactorStatusBadge from './components/FactorStatusBadge.vue'
 import { useFactorQueryState } from './useFactorQueryState'
 import { useFactorSelection } from './useFactorSelection'
+import {
+  factorDiagnosticSummary,
+  factorMetric as metric,
+  factorStatusLabel,
+  neutralizationLabel,
+} from './factorPresentation'
 
 const items = ref<FactorCatalogItem[]>([])
 const loading = ref(true)
@@ -15,6 +21,14 @@ const taskError = ref('')
 const evaluationEnabled = ref(false)
 const query = useFactorQueryState()
 const selection = useFactorSelection(items)
+const advancedFilters = ref(false)
+const advancedFilterCount = computed(
+  () =>
+    [query.family.value, query.horizon.value, query.evidence.value, query.neutralization.value].filter(
+      (value) => value !== 'all',
+    ).length,
+)
+const neutralizationStates = computed(() => [...new Set(items.value.map((item) => item.neutralization_state))].sort())
 let requestController: AbortController | null = null
 let pollTimer: number | null = null
 
@@ -56,9 +70,8 @@ const filteredItems = computed(() => {
 })
 const factorOverview = computed(() => ({
   total: items.value.length,
-  visible: filteredItems.value.length,
-  ready: items.value.filter((item) => item.status === 'ready' || item.classification === 'Passed').length,
-  stale: items.value.filter((item) => item.status === 'stale' || item.classification === 'Invalid').length,
+  ready: items.value.filter((item) => item.status === 'ready' && item.classification !== 'Invalid').length,
+  stale: items.value.filter((item) => item.status !== 'ready' || item.classification === 'Invalid').length,
 }))
 
 const running = computed(() => task.value?.status === 'pending' || task.value?.status === 'running')
@@ -67,11 +80,6 @@ const compareHref = computed(
   () =>
     `/factors/compare?names=${encodeURIComponent(selection.selectedNames.value.join(','))}&returnTo=${returnTo.value}`,
 )
-
-function metric(value: number | null, percent = false): string {
-  if (value === null || !Number.isFinite(value)) return '--'
-  return percent ? `${(value * 100).toFixed(2)}%` : value.toFixed(3)
-}
 
 async function loadCatalog() {
   requestController?.abort()
@@ -131,7 +139,7 @@ onBeforeUnmount(() => {
       <div>
         <p class="factor-kicker">FACTOR RESEARCH</p>
         <h1 id="factor-catalog-title">因子库</h1>
-        <p class="factor-page-summary">{{ items.length }} 个静态股票池研究结果</p>
+        <p class="factor-page-summary">浏览静态股票池的因子定义与研究证据</p>
       </div>
       <div class="factor-command-row">
         <button
@@ -163,14 +171,10 @@ onBeforeUnmount(() => {
     </div>
     <div v-if="taskError" class="factor-inline-error" role="alert">{{ taskError }}</div>
 
-    <section class="factor-overview-strip" aria-label="因子目录概览">
+    <section class="factor-overview-strip factor-catalog-overview" aria-label="因子目录概览">
       <div>
         <span>目录因子</span><strong>{{ loading ? '—' : factorOverview.total }}</strong
         ><small>静态研究定义</small>
-      </div>
-      <div>
-        <span>当前可见</span><strong>{{ loading ? '—' : factorOverview.visible }}</strong
-        ><small>筛选后的结果</small>
       </div>
       <div>
         <span>可用结果</span><strong class="is-positive">{{ loading ? '—' : factorOverview.ready }}</strong
@@ -195,17 +199,9 @@ onBeforeUnmount(() => {
           aria-label="搜索因子"
         />
       </label>
-      <select v-model="query.family.value" aria-label="因子家族">
-        <option value="all">全部家族</option>
-        <option v-for="family in families" :key="family" :value="family">{{ family }}</option>
-      </select>
       <select v-model="query.status.value" aria-label="评价状态">
         <option value="all">全部状态</option>
-        <option v-for="status in statuses" :key="status" :value="status">{{ status }}</option>
-      </select>
-      <select v-model="query.horizon.value" aria-label="目标周期">
-        <option value="all">全部周期</option>
-        <option v-for="horizon in horizons" :key="horizon" :value="String(horizon)">{{ horizon }} 日</option>
+        <option v-for="status in statuses" :key="status" :value="status">{{ factorStatusLabel(status) }}</option>
       </select>
       <select v-model="query.sort.value" aria-label="排序方式">
         <option value="rank_ic">RankIC</option>
@@ -214,7 +210,37 @@ onBeforeUnmount(() => {
         <option value="coverage">覆盖率</option>
         <option value="updated">更新时间</option>
       </select>
+      <button
+        type="button"
+        class="factor-text-button"
+        :aria-expanded="advancedFilters"
+        aria-controls="factor-advanced-filters"
+        @click="advancedFilters = !advancedFilters"
+      >
+        <SlidersHorizontal :size="15" />高级筛选<span v-if="advancedFilterCount">{{ advancedFilterCount }}</span
+        ><ChevronDown :size="14" />
+      </button>
       <button type="button" class="factor-text-button" @click="query.reset"><X :size="15" />清除</button>
+      <div v-show="advancedFilters" id="factor-advanced-filters" class="factor-advanced-filters">
+        <select v-model="query.family.value" aria-label="因子家族">
+          <option value="all">全部家族</option>
+          <option v-for="family in families" :key="family" :value="family">{{ family }}</option>
+        </select>
+        <select v-model="query.horizon.value" aria-label="目标周期">
+          <option value="all">全部周期</option>
+          <option v-for="horizon in horizons" :key="horizon" :value="String(horizon)">{{ horizon }} 日</option>
+        </select>
+        <select v-model="query.evidence.value" aria-label="证据范围">
+          <option value="all">全部证据范围</option>
+          <option value="static_universe">静态股票池</option>
+        </select>
+        <select v-model="query.neutralization.value" aria-label="中性化状态">
+          <option value="all">全部中性化状态</option>
+          <option v-for="state in neutralizationStates" :key="state" :value="state">
+            {{ neutralizationLabel(state) }}
+          </option>
+        </select>
+      </div>
     </section>
 
     <div v-if="loading" class="factor-state" aria-busy="true">正在加载因子目录...</div>
@@ -224,7 +250,12 @@ onBeforeUnmount(() => {
     <div v-else-if="!filteredItems.length" class="factor-state">没有符合当前筛选条件的因子</div>
     <div v-else class="factor-table-wrap">
       <div class="factor-table-meta">
-        <span>显示 {{ filteredItems.length }} / {{ items.length }} 个因子</span><span>点击名称查看完整研究证据</span>
+        <span>{{
+          query.searchQuery.value || query.status.value !== 'all' || advancedFilterCount
+            ? `筛选结果 ${filteredItems.length} 个`
+            : '因子研究目录'
+        }}</span
+        ><span>点击名称查看完整研究证据</span>
       </div>
       <table class="factor-table">
         <thead>
@@ -258,13 +289,27 @@ onBeforeUnmount(() => {
               <a :href="`/factors/${encodeURIComponent(item.name)}?returnTo=${returnTo}`">{{ item.title }}</a>
               <span>{{ item.family }} · {{ item.name }}</span>
             </td>
-            <td><FactorStatusBadge :classification="item.classification" :status="item.status" /></td>
-            <td>{{ item.objective_horizon ?? '--' }}</td>
+            <td class="factor-status-cell">
+              <FactorStatusBadge :classification="item.classification" :status="item.status" />
+              <small v-if="item.status !== 'ready' || item.classification === 'Invalid'">{{
+                factorDiagnosticSummary(item.diagnostics) ||
+                (item.status === 'unpublished' ? '请先完成评价' : '请检查后重新评价')
+              }}</small>
+              <details v-if="item.diagnostics.length" class="factor-diagnostics">
+                <summary>原因详情</summary>
+                <ul>
+                  <li v-for="reason in item.diagnostics" :key="reason">{{ reason }}</li>
+                </ul>
+              </details>
+            </td>
+            <td>{{ item.objective_horizon ?? '未生成' }}</td>
             <td class="factor-number">{{ metric(item.mean_rank_ic) }}</td>
             <td class="factor-number">{{ metric(item.rank_ic_ir) }}</td>
             <td class="factor-number">{{ metric(item.mean_long_short, true) }}</td>
             <td class="factor-number">{{ metric(item.coverage, true) }}</td>
-            <td>{{ item.evaluation_window.start_date || '--' }}<br />{{ item.evaluation_window.end_date || '--' }}</td>
+            <td>
+              {{ item.evaluation_window.start_date || '未生成' }}<br />{{ item.evaluation_window.end_date || '未生成' }}
+            </td>
             <td v-if="evaluationEnabled">
               <button type="button" class="factor-row-command" :disabled="running" @click="evaluate([item.name])">
                 <Play :size="14" />评价

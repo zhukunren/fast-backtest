@@ -10,6 +10,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 
+from web.codex_memory import memory_authoring_guidance
 from web.library_metadata_contract import (
     validate_indicators,
     validate_investor_explanation,
@@ -19,13 +20,14 @@ from web.library_metadata_contract import (
 
 PROFILE_FIELDS = ("title", "summary", "buy_logic", "sell_logic", "position_text", "style_label")
 ENGINE_LABELS = {
-    "slot_broker": ("槽位组合与成交账本", "逐槽现金管理，保留订单和成交账本。"),
+    "slot_broker": ("独立槽位", "每个槽位独立保管资金，卖出后沿用原槽位余额买入。"),
     "slot": ("槽位现金组合", "按组合数量与每组持仓管理槽位现金。"),
     "broker": ("组合现金池", "按组合账户处理现金、订单和部分成交。"),
     "legacy": ("历史收益率口径", "按历史分段收益率计算，适合研究对照。"),
-    "fixed_rebalance": ("固定权重再平衡", "直接回测用户配置的股票权重，无需模型生成代码。"),
-    "target_weight": ("动态目标仓位", "策略根据实际账户生成绝对目标权重，次日开盘执行。"),
+    "fixed_rebalance": ("固定权重再平衡", "按预设股票权重定期调仓，账户现金由组合统一管理。"),
+    "target_weight": ("动态目标权重", "策略根据实际账户生成目标权重，次日开盘执行。"),
 }
+SELECTABLE_ENGINES = ("slot_broker", "fixed_rebalance", "target_weight")
 SYMBOL_PATTERN = re.compile(r"^\d{6}\.(SH|SZ)$")
 
 
@@ -36,11 +38,11 @@ def authoring_capabilities() -> dict:
         "engines": [
             {
                 "id": key,
-                "label": label,
-                "description": description,
+                "label": ENGINE_LABELS[key][0],
+                "description": ENGINE_LABELS[key][1],
                 "modes": sorted(engine_registration(key).supported_modes),
             }
-            for key, (label, description) in ENGINE_LABELS.items()
+            for key in SELECTABLE_ENGINES
         ],
         "modes": [
             {"id": "curve", "label": "组合净值回测", "description": "验证组合收益、回撤及适用的交易胜率目标。"},
@@ -90,6 +92,8 @@ RESPONSE_SCHEMA = {
 
 
 def normalize_request(data: object) -> dict:
+    from backtest.engines.registry import engine_registration
+
     if not isinstance(data, dict):
         raise ValueError("请求必须是 JSON 对象")
     allowed = {
@@ -122,7 +126,7 @@ def normalize_request(data: object) -> dict:
             raise ValueError("单股模式不使用组合引擎")
     elif engine not in ENGINE_LABELS:
         raise ValueError("不支持的组合方式")
-    elif mode not in next(item["modes"] for item in authoring_capabilities()["engines"] if item["id"] == engine):
+    elif mode not in engine_registration(engine).supported_modes:
         raise ValueError("所选组合方式不支持此运行模式")
     requirement = str(data.get("requirement") or ("固定权重组合" if engine == "fixed_rebalance" else "")).strip()
     if not 1 <= len(requirement) <= 12000:
@@ -175,7 +179,7 @@ def normalize_request(data: object) -> dict:
     if engine != "fixed_rebalance" and data.get("target_weights") is not None:
         raise ValueError("只有固定组合可指定固定权重")
     if engine != "target_weight" and any(data.get(key) is not None for key in ("target_exposure", "max_positions")):
-        raise ValueError("动态仓位参数仅适用于动态目标仓位")
+        raise ValueError("动态权重参数仅适用于动态目标权重")
     if engine not in {"fixed_rebalance", "target_weight"} and data.get("rebalance_frequency") is not None:
         raise ValueError("所选组合不使用调仓频率参数")
     for key in ("min_return", "max_drawdown", "min_win_rate"):
@@ -269,7 +273,7 @@ def _validate_meta(meta: dict, request: dict) -> None:
         raise ValueError("策略接口与固定运行模式不一致")
     if engine == "target_weight":
         if any(key in meta for key in ("portfolio_num_j", "portfolio_num_i", "top_n", "sort_spec")):
-            raise ValueError("动态目标仓位不能声明 TopN 或槽位参数")
+            raise ValueError("动态目标权重不能声明 TopN 或槽位参数")
         construction = meta.get("portfolio_construction")
         expected = {
             "mode": "target_weight",
@@ -278,7 +282,7 @@ def _validate_meta(meta: dict, request: dict) -> None:
             "rebalance_frequency": request["rebalance_frequency"],
         }
         if not isinstance(construction, dict) or any(construction.get(key) != value for key, value in expected.items()):
-            raise ValueError("动态目标仓位条件与用户选择不一致")
+            raise ValueError("动态目标权重条件与用户选择不一致")
     elif engine != "fixed_rebalance":
         if any(
             meta.get(key) != (1 if mode == "single" else request[key]) for key in ("portfolio_num_j", "portfolio_num_i")
@@ -288,16 +292,23 @@ def _validate_meta(meta: dict, request: dict) -> None:
 
 def validate_candidate(response: object, request: dict) -> tuple[str, dict]:
     if not isinstance(response, dict):
-        raise ValueError("Codex 必须返回 source/description JSON 对象")
+        raise ValueError("策略生成结果必须为 source/description JSON 对象")
     source = response.get("source")
     if not isinstance(source, str) or not source.strip() or len(source.encode("utf-8")) > 200000:
-        raise ValueError("Codex 未返回有效策略源码")
+        raise ValueError("未生成有效策略源码")
     from strategies.installation_validation import validate_strategy_source
 
     validate_strategy_source(source, source_name="strategy.py")
     tree = ast.parse(source)
     _validate_meta(_source_meta(tree), request)
-    description = json.loads(response.get("description") or "null")
+    if request.get("run_mode") != "single" and request.get("portfolio_engine") != "fixed_rebalance":
+        _validate_panel_feature_wiring(tree)
+        _validate_feature_formula_projections(tree)
+    description = response.get("description")
+    if isinstance(description, str):
+        description = json.loads(description)
+    if isinstance(description, dict):
+        description = dict(description)
     if not isinstance(description, dict):
         raise ValueError("策略说明必须是 JSON 对象")
     errors = validate_profile(description.get("profile")) + validate_runtime(description.get("runtime"))
@@ -313,6 +324,104 @@ def validate_candidate(response: object, request: dict) -> tuple[str, dict]:
     description.update(schema_version=2, authoring={"method": method, "language": "zh-CN"})
     description["source"] = {"file": "strategy.py", "sha256": hashlib.sha256(source.encode("utf-8")).hexdigest()}
     return source, description
+
+
+def _validate_panel_feature_wiring(tree: ast.Module) -> None:
+    """Reject known missing/retired wiring without executing model code in Web."""
+    class_wiring = any(
+        isinstance(target, ast.Name) and target.id == "FEATURE_GRAPH"
+        for cls in ast.walk(tree)
+        if isinstance(cls, ast.ClassDef)
+        for node in cls.body
+        if isinstance(node, (ast.Assign, ast.AnnAssign))
+        for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+    )
+    module_wiring = any(
+        isinstance(node, (ast.Assign, ast.AnnAssign))
+        and any(
+            isinstance(target, ast.Attribute) and target.attr == "FEATURE_GRAPH"
+            for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+        )
+        for node in ast.walk(tree)
+    )
+    if not class_wiring and not module_wiring:
+        raise ValueError(
+            "panel 策略缺少共享 FEATURE_GRAPH 装配：使用 build_shared_panel_feature_graph 声明真实输入和全部特征输出，并绑定 Strategy.FEATURE_GRAPH；仅实现 compute_features/compute_signals 不足以运行生产回测"
+        )
+    legacy_names = {
+        alias.asname or alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        and node.module in {"strategies.api", "strategies.protocol", "strategies.feature_graph"}
+        for alias in node.names
+        if alias.name == "FeatureGraph"
+    }
+    if any(
+        isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in legacy_names
+        for node in ast.walk(tree)
+    ):
+        raise ValueError(
+            "旧版 FeatureGraph 仅供作者兼容测试，不能用于生产 descriptor；请使用 build_shared_panel_feature_graph 或 SharedFeatureGraph/SharedFeatureNodeSpec"
+        )
+
+
+def _validate_feature_formula_projections(tree: ast.Module) -> None:
+    """Reject literal key-dropping returns in DataFrame feature callbacks.
+
+    This is intentionally a narrow, non-executing check. Dynamic projections
+    and array-native FeatureBatch hooks still use the runtime alignment check.
+    """
+    adapters = {
+        alias.asname or alias.name
+        for node in tree.body
+        if isinstance(node, ast.ImportFrom) and node.module == "strategies.api"
+        for alias in node.names
+        if alias.name == "compute_feature_batch"
+    }
+    builders = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name) or node.func.id not in adapters:
+            continue
+        builder = (
+            node.args[1]
+            if len(node.args) > 1
+            else next((item.value for item in node.keywords if item.arg == "builder"), None)
+        )
+        if isinstance(builder, ast.Name):
+            builders.add(builder.id)
+    for function in tree.body:
+        if not isinstance(function, ast.FunctionDef) or function.name not in builders:
+            continue
+        pending = list(function.body)
+        while pending:
+            node = pending.pop()
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+                continue
+            pending.extend(ast.iter_child_nodes(node))
+            if not isinstance(node, ast.Return):
+                continue
+            value = node.value
+            if isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute) and value.func.attr == "copy":
+                value = value.func.value
+            if not isinstance(value, ast.Subscript):
+                continue
+            columns = value.slice
+            if isinstance(value.value, ast.Attribute) and value.value.attr == "loc":
+                if not isinstance(columns, ast.Tuple) or len(columns.elts) != 2:
+                    continue
+                columns = columns.elts[1]
+            if not isinstance(columns, (ast.List, ast.Tuple)) or not all(
+                isinstance(item, ast.Constant) and isinstance(item.value, str) for item in columns.elts
+            ):
+                continue
+            missing = sorted({"stock_code", "trade_date"} - {item.value for item in columns.elts}, key=str.casefold)
+            if missing:
+                raise ValueError(
+                    f"{function.name} 的 DataFrame 返回值缺少 panel 键 {missing}；"
+                    "请返回包含原始 stock_code、trade_date 和派生特征的完整对齐 DataFrame，"
+                    "例如 out.loc[:, ['stock_code', 'trade_date', 'ret_1']]，不能仅返回特征列。"
+                    "compute_feature_batch 会提取派生特征；FEATURE_GRAPH.output_names 不包含两个键列。"
+                )
 
 
 def valid_backtest(summary: dict, request: dict) -> bool:
@@ -382,30 +491,57 @@ def qualified(summary: dict, request: dict) -> bool:
     return True
 
 
-def authoring_prompt(root: Path, request: dict) -> str:
-    template = (root / "strategies/templates/iterative_template.py").read_text(encoding="utf-8")
+def authoring_template(request: dict) -> str | None:
+    if request.get("run_mode") == "single":
+        return None
     if request.get("portfolio_engine") == "target_weight":
-        template = (root / "strategy_library/generated/target_weight_reference.py").read_text(encoding="utf-8")
-    elif request.get("run_mode") == "single":
-        template = single_template()
-    api = (root / "strategies/templates/AI_STRATEGY_CONTRACT.md").read_text(encoding="utf-8")
-    public_api = (root / "strategies/API.md").read_text(encoding="utf-8")
-    capabilities = (root / "strategies/templates/FRAMEWORK_CAPABILITIES.md").read_text(encoding="utf-8")
-    showcase = (root / "strategies/templates/capability_showcase.py").read_text(encoding="utf-8")
+        return "strategy_library/generated/target_weight_reference.py"
+    return "strategies/templates/iterative_template.py"
+
+
+def authoring_prompt(root: Path, request: dict, *, memory_bytes: int | None = None) -> str:
+    template = authoring_template(request)
     return (
-        "编写一个自包含的 V1 日线策略，使用以下接口参考与合同。只输出 JSON source 和 description。"
-        "不执行命令、不访问文件；后端将固定条件并运行真实回测。不得使用未来数据、改变输入键、行序或 OHLCV。"
-        "只允许导入 NumPy/Pandas/基础依赖及 strategies.api、backtest.panel_native、core.dataframe_utils、data.timing_readers。"
-        "每轮修改同一策略，不引入 campaign/promotion/sealed validation。"
-        "先阅读公共 API、能力地图和完整 wiring 参考，再基于中性模板实现用户策略；"
-        "参考公式与参数不是必须照搬的策略。严格使用用户选择的 portfolio_engine 与 run_mode，不能在迭代中切换。"
-        "动态目标仓位须按固定 target_exposure、max_positions、rebalance_frequency 声明 portfolio_construction，"
-        "不声明 TopN/槽位；单股模式使用 build_single_signals，STRATEGY_META 的槽位固定为 1x1。\n"
-        "description 是 JSON 字符串，含 profile(title/summary/buy_logic/sell_logic/position_text/style_label)、runtime、"
-        "buy/sell 非空数组、indicators[{name,formula}]、investor_explanation{buy/sell:{summary,groups:[{title,items:[{title,description}]}]}}。"
-        "说明必须对应本轮源码，source hash 由后端绑定。\n"
-        f"固定条件和用户策略要求：{json.dumps(request, ensure_ascii=False)}\n公共 API：\n{public_api}"
-        f"\n能力地图：\n{capabilities}\n完整 wiring 参考：\n{showcase}\n模板：\n{template}\n合同：\n{api}"
+        "你在完整项目副本中进行策略研究。按以下启动流程开始：\n"
+        "1. 先读 .codex-task/task.json，确认指定源码、说明文件、固定条件与 backtest_command。"
+        "新任务已预置匹配模式的策略骨架及说明 JSON 结构；恢复任务沿用已有文件。"
+        "骨架只提供接口，必须实现用户要求并补全说明中的空字段后再提交。"
+        "首次回测前 requests/responses/runs 为空属于正常状态，无需反复扫描目录或阅读 backtest.py 实现。\n"
+        "2. 一次完成 AGENTS.md、.agents/skills/strategy-research/SKILL.md、"
+        "strategies/templates/FRAMEWORK_CAPABILITIES.md、完整 strategies/templates/capability_showcase.py "
+        "及指定策略源码的阅读。独立读取合并调用；未变化且已完整读取的资料不重复读。"
+        + (
+            f"当前骨架来自 {template}，以所选模板的局部合同为准。\n"
+            if template
+            else "单股骨架使用 build_single_signals。\n"
+        )
+        + "3. 确认接口和必要能力后，立即在指定的同一策略及说明文件实现符合用户要求的第一版。"
+        "默认不批量阅读历史 generated 策略。仅当必要能力用法不明确、公共合同冲突或真实运行报错时，"
+        "才定位 strategies/API.md、strategies/templates/AI_STRATEGY_CONTRACT.md、相关 recipe 或最小范围源码。"
+        "需要组合 NAV/回撤缩放时直接读 strategies/authoring/recipes/risk_controls.md；"
+        "risk_control 只缩放新仓位，不能替代基于实际持仓成本的止损。"
+        "必需能力不支持或需求有实质歧义时明确报告，不能省略或擅自替换用户要求。\n"
+        "4. 完成第一版后直接运行固定回测命令，先读 summary，再根据实际失败阶段或未达标指标迭代。\n"
+        "说明文件是直接的 JSON 对象，含 profile(title/summary/buy_logic/sell_logic/position_text/style_label)、"
+        "runtime、buy/sell 非空数组、indicators[{name,formula}]、"
+        "investor_explanation{buy/sell:{summary,groups:[{title,items:[{title,description}]}]}}。"
+        "不要把说明再编码成 JSON 字符串，source hash 由后端绑定。"
+        "STRATEGY_META 必须为字面量，并与固定条件一致。生产 panel 策略使用 "
+        "build_shared_panel_feature_graph 并绑定 Strategy.FEATURE_GRAPH = FEATURE_GRAPH；"
+        "compute_feature_batch 的 DataFrame builder 返回对齐的 stock_code、trade_date 与派生特征，"
+        "保留行数和行序；不必返回 OHLCV，若返回原始输入列，其值必须保持不变。不得修改原始行情。"
+        "FEATURE_GRAPH.output_names 只包含派生特征。不得使用未来数据。"
+        "每次编辑后运行 .venv/bin/python .codex-task/backtest.py；该任务命令把当前源码快照提交给后端，"
+        "返回 submitted=true、yield_turn=true，仅表示请求已保存，不是回测完成或达标。"
+        "收到提交确认后立即结束当前回合，不要轮询等待结果、再次提交、继续修改或运行诊断。"
+        "后端先释放 SDK、Codex 和诊断子进程，再执行 tools/codex_strategy.py backtest 的固定条件真实回测，"
+        "完成后恢复同一线程，提供 summary、诊断和剩余预算；已提交请求不会使用随后修改的源码。"
+        "本任务以这个命令替代技能中直接调用 canonical backtest 的方式，保证资源调度与评估条件。"
+        "可以自行运行源码检查及预算内的多年全市场行情诊断。收到无效结果则修复，有效但未达标则调整同一策略；"
+        "stop=true 时立即停止修改，报告真实结果。未回测或未达标不得宣告成功。"
+        "最终用中文简述结果即可，不要把源码放进回复 JSON。"
+        + (memory_authoring_guidance(memory_bytes) if memory_bytes is not None else "")
+        + f"\n固定条件和用户策略要求：{json.dumps(request, ensure_ascii=False)}"
     )
 
 
@@ -421,7 +557,7 @@ class Strategy(BaseStrategy):
 
     def build_single_signals(self, df):
         # Preserve the input keys, row order and OHLCV. Sort before time-series operations.
-        out = df.copy()
+        out = df.copy(deep=False)
         out["score"] = 0.0
         buy_cond = pd.Series(False, index=out.index, dtype=bool)
         sell_cond = pd.Series(False, index=out.index, dtype=bool)

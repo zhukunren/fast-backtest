@@ -1,9 +1,51 @@
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { clearFinishedTask, registerTaskCompleted, registerTaskStarted, setTaskDrawerOpen } from '../stores/taskStore'
+import {
+  clearFinishedTask,
+  registerTaskCompleted,
+  registerTaskStarted,
+  setTaskDrawerOpen,
+  syncCacheExportTask,
+} from '../stores/taskStore'
 import TaskCenterDrawer from './TaskCenterDrawer.vue'
 
 describe('TaskCenterDrawer', () => {
+  it('shows shared export progress and per-strategy details in the task center', async () => {
+    const task = {
+      taskId: 'export-drawer',
+      strategyName: 'trend',
+      progress: {
+        task_id: 'export-drawer',
+        running: true,
+        status: 'running',
+        total: 1,
+        completed: 0,
+        elapsed_sec: 18,
+        results: [],
+      },
+    }
+    syncCacheExportTask(task)
+    const wrapper = mount(TaskCenterDrawer)
+    expect(wrapper.get('.task-trigger-text').text()).toContain('导出中')
+    await wrapper.get('.task-center-trigger').trigger('click')
+    expect(wrapper.get('[aria-label="缓存导出任务"]').classes()).toContain('is-compact')
+    expect(wrapper.get('[aria-label="缓存导出任务"]').text()).toContain('耗时 18.0 秒')
+    syncCacheExportTask({
+      ...task,
+      progress: {
+        ...task.progress,
+        running: false,
+        completed: 1,
+        status: 'completed',
+        results: [{ name: 'trend', status: 'completed', duration_sec: 40 }],
+      },
+    })
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('[aria-label="缓存导出任务"]').text()).toContain('缓存导出完成')
+    expect(wrapper.get('[aria-label="策略执行结果"]').text()).toContain('耗时 40.0 秒')
+    expect(wrapper.get('[aria-label="缓存导出任务进度"]').attributes('aria-valuenow')).toBe('100')
+  })
+
   beforeEach(() => {
     clearFinishedTask()
     setTaskDrawerOpen(false)

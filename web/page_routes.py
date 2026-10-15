@@ -55,6 +55,8 @@ def create_page_blueprint(services: PageRouteServices) -> Blueprint:
     @blueprint.route("/admin/")
     @blueprint.route("/codex")
     @blueprint.route("/codex/")
+    @blueprint.route("/strategy-production")
+    @blueprint.route("/strategy-production/")
     def admin_page():
         return render_frontend_entry()
 

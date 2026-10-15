@@ -18,9 +18,16 @@ SENSITIVE_API_ENDPOINTS = frozenset(
         "codex_api.runs",
         "codex_api.submit",
         "codex_api.run_detail",
+        "codex_api.remove_run",
         "codex_api.cancel",
+        "codex_api.resume",
         "codex_api.source",
         "codex_api.install",
+        "codex_api.conversations",
+        "codex_api.new_conversation",
+        "codex_api.conversation_detail",
+        "codex_api.conversation_message",
+        "codex_api.conversation_cancel",
         "operations_api.client_log",
         "operations_api.log_tail",
         "operations_api.logs",
@@ -77,8 +84,16 @@ def authorize_sensitive_request():
 
 def apply_security_response_headers(response: Response) -> Response:
     """Prevent UI redressing and caching of authenticated operational data."""
-    response.headers["Content-Security-Policy"] = _content_security_policy()
-    response.headers["X-Frame-Options"] = "DENY"
+    allow_same_origin_frame = (
+        request.endpoint == "pages.frontend_asset"
+        and (request.view_args or {}).get("filename") == "portfolio-rules/index.html"
+        and (200 <= response.status_code < 300 or response.status_code == 304)
+        and response.mimetype == "text/html"
+    )
+    response.headers["Content-Security-Policy"] = _content_security_policy(
+        allow_same_origin_frame=allow_same_origin_frame
+    )
+    response.headers["X-Frame-Options"] = "SAMEORIGIN" if allow_same_origin_frame else "DENY"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
     if request.blueprint == "admin_api" or request.endpoint in SENSITIVE_API_ENDPOINTS:
@@ -190,7 +205,7 @@ def _origin_source(origin: tuple[str, str, int | None]) -> str:
     return f"{scheme}://{rendered_host}{suffix}"
 
 
-def _content_security_policy() -> str:
+def _content_security_policy(*, allow_same_origin_frame: bool = False) -> str:
     script_sources = ["'self'"]
     connect_sources = ["'self'"]
     image_sources = ["'self'", "data:", "blob:"]
@@ -212,7 +227,7 @@ def _content_security_policy() -> str:
         f"connect-src {' '.join(connect_sources)}",
         f"font-src {' '.join(font_sources)}",
         "form-action 'self'",
-        "frame-ancestors 'none'",
+        "frame-ancestors 'self'" if allow_same_origin_frame else "frame-ancestors 'none'",
         f"img-src {' '.join(image_sources)}",
         "object-src 'none'",
         f"script-src {' '.join(script_sources)}",

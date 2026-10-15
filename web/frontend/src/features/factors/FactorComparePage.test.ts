@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const factorApi = vi.hoisted(() => ({ fetchFactorCompare: vi.fn() }))
+const factorApi = vi.hoisted(() => ({ fetchFactorCompare: vi.fn(), fetchFactorCatalog: vi.fn() }))
 vi.mock('../../api/factors', () => factorApi)
 
 import FactorComparePage from './FactorComparePage.vue'
@@ -35,6 +35,7 @@ const item = (name: string) => ({
 beforeEach(() => {
   vi.clearAllMocks()
   window.history.replaceState({}, '', '/factors/compare?names=a,b')
+  factorApi.fetchFactorCatalog.mockResolvedValue({ items: [item('a'), item('b')] })
 })
 
 describe('FactorComparePage', () => {
@@ -62,7 +63,7 @@ describe('FactorComparePage', () => {
     })
     const wrapper = mount(FactorComparePage, { props: { names: ['a', 'b'] } })
     await flushPromises()
-    expect(wrapper.findAll('.factor-series-chart')).toHaveLength(2)
+    expect(wrapper.findAll('.factor-series-chart')).toHaveLength(1)
     expect(wrapper.text()).toContain('A')
     expect(factorApi.fetchFactorCompare).toHaveBeenCalledWith(['a', 'b'])
     expect(wrapper.findAll('[data-horizon]').map((group) => group.attributes('data-horizon'))).toEqual(['5', '5'])
@@ -189,11 +190,44 @@ describe('FactorComparePage', () => {
     expect(wrapper.text()).toContain('0.110')
   })
 
-  it('rejects fewer than two names before requesting the API', async () => {
+  it('shows a neutral empty state for fewer than two names before requesting the API', async () => {
     const wrapper = mount(FactorComparePage, { props: { names: ['a'] } })
     await flushPromises()
-    expect(wrapper.get('[role="alert"]').text()).toContain('2 至 4')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.get('.factor-compare-empty').text()).toContain('2 至 4')
     expect(factorApi.fetchFactorCompare).not.toHaveBeenCalled()
+  })
+
+  it('offers an inline selector with count limits and truthful insufficient catalog feedback', async () => {
+    factorApi.fetchFactorCatalog.mockResolvedValueOnce({ items: [item('a')] })
+    const wrapper = mount(FactorComparePage, { props: { names: [] }, attachTo: document.body })
+    await flushPromises()
+    await wrapper.get('button[aria-controls="factor-compare-selector"]').trigger('click')
+    expect(wrapper.get('#factor-compare-selector').text()).toContain('当前目录仅有 1 个因子')
+    expect(wrapper.get('input[aria-label="搜索对比因子"]').element).toBe(document.activeElement)
+    await wrapper.get('input[aria-label="对比选择 A"]').setValue(true)
+    expect(wrapper.get('.factor-selector-actions a').attributes('aria-disabled')).toBe('true')
+    expect(wrapper.get('.factor-selector-actions a').attributes('href')).toBeUndefined()
+    expect(factorApi.fetchFactorCompare).not.toHaveBeenCalled()
+  })
+
+  it('persists 2 to 4 selected real factors and preserves a safe return target', async () => {
+    factorApi.fetchFactorCatalog.mockResolvedValueOnce({ items: ['a', 'b', 'c', 'd', 'e'].map(item) })
+    const wrapper = mount(FactorComparePage, { props: { names: [], returnTo: '/factors?family=quality' } })
+    await flushPromises()
+    await wrapper.get('button[aria-controls="factor-compare-selector"]').trigger('click')
+    for (const name of ['A', 'B', 'C', 'D']) await wrapper.get(`input[aria-label="对比选择 ${name}"]`).setValue(true)
+    expect(wrapper.get('input[aria-label="对比选择 E"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('.factor-selector-actions a').attributes('href')).toBe(
+      '/factors/compare?names=a%2Cb%2Cc%2Cd&returnTo=%2Ffactors%3Ffamily%3Dquality',
+    )
+    await wrapper.get('.factor-selector-actions a').trigger('click')
+    expect(JSON.parse(window.sessionStorage.getItem('factor-library:compare-selection') || '[]')).toEqual([
+      'a',
+      'b',
+      'c',
+      'd',
+    ])
   })
 
   it('reloads changed names and ignores responses from the previous route', async () => {

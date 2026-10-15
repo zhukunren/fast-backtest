@@ -252,6 +252,37 @@ afterEach(() => {
 })
 
 describe('StrategyDetailPage', () => {
+  it('prioritizes rerunning and returns keyboard focus when closing more actions', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.get('.rerun-command').classes()).toContain('primary-btn')
+    expect(wrapper.get('.command-download').classes()).toContain('secondary-btn')
+    expect(wrapper.find('.repository-more-actions .repository-result-information').exists()).toBe(true)
+    const disclosure = wrapper.get('.repository-more-actions')
+    ;(disclosure.element as HTMLDetailsElement).open = true
+    await disclosure.get('.command-refresh').trigger('keydown', { key: 'Escape' })
+    expect((disclosure.element as HTMLDetailsElement).open).toBe(false)
+    expect(document.activeElement).toBe(disclosure.get(':scope > summary').element)
+    wrapper.unmount()
+  })
+
+  it('publishes only a loaded title that belongs to the current strategy', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.emitted('page-title')).toEqual([[{ name: 'alpha', title: 'Alpha 动量' }]])
+    let resolveDetail!: (value: LibraryDetailResponse) => void
+    libraryApi.fetchLibraryDetail.mockImplementationOnce(
+      () => new Promise<LibraryDetailResponse>((resolve) => (resolveDetail = resolve)),
+    )
+    await wrapper.setProps({ name: 'beta' })
+    await flushPromises()
+    expect(wrapper.emitted('page-title')).toHaveLength(1)
+    resolveDetail({ ...detail, name: 'beta', title: 'Beta 反转', catalog_entry: { name: 'beta', title: 'Beta 反转' } })
+    await flushPromises()
+    expect(wrapper.emitted('page-title')?.at(-1)).toEqual([{ name: 'beta', title: 'Beta 反转' }])
+    wrapper.unmount()
+  })
+
   it('validates a chosen run window and submits only supported date overrides', async () => {
     libraryApi.fetchLibraryDetail.mockResolvedValueOnce({
       ...detail,
@@ -477,7 +508,7 @@ describe('StrategyDetailPage', () => {
     const navigationLabels = wrapper.findAll('.repository-detail-tabs .research-main-tab').map((item) => item.text())
     expect(navigationLabels).toEqual(['绩效表现', '交易复盘', '持仓与仓位', '交易账本', '策略规则', '研究诊断'])
 
-    expect(wrapper.get('.strategy-identity-overline').text()).toContain('研究档案')
+    expect(wrapper.get('#strategy-detail-title').text()).toBe('Alpha 动量')
     await wrapper.get('.research-main-tab[href="#rules"]').trigger('click')
     await flushPromises()
     expect(wrapper.get('.strategy-rules-panel').isVisible()).toBe(true)
@@ -734,7 +765,7 @@ describe('StrategyDetailPage', () => {
     window.history.replaceState({}, '', '/strategies/alpha#performance/distribution')
     const wrapper = mountPage()
     await flushPromises()
-    expect(wrapper.get('.detail-location-bar').text()).toContain('研究诊断')
+    expect(wrapper.get('#repository-tab-control-performance').text()).toBe('研究诊断')
     expect(wrapper.get('#performance-distribution .collapsible-panel-trigger').attributes('aria-expanded')).toBe('true')
     expect(wrapper.get('#repository-tab-control-performance').attributes('tabindex')).toBe('0')
     expect(wrapper.findAll('.repository-tab-panel').filter((panel) => panel.isVisible())).toHaveLength(1)
@@ -742,7 +773,7 @@ describe('StrategyDetailPage', () => {
     await flushPromises()
     expect(wrapper.get('#repository-tab-control-overview').attributes('aria-selected')).toBe('true')
     expect(document.activeElement?.id).toBe('repository-tab-control-overview')
-    await wrapper.get('.detail-location-bar button').trigger('click')
+    await wrapper.get('.detail-return-top').trigger('click')
     expect(document.activeElement?.id).toBe('repository-tab-control-overview')
     wrapper.unmount()
   })

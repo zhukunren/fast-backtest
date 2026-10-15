@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
 
+from web.memory_admission import MemoryAdmissionSettings, memory_admission
 from web.progress_state import snapshot_progress, start_progress
 from web.task_coordinator import DEFAULT_EXCLUSIVE_GROUP, SharedProgressState
 from web.task_store import SQLiteTaskStore, _expire_payload
@@ -50,6 +51,8 @@ class WebWorkerSettings:
     @classmethod
     def from_environment(cls) -> "WebWorkerSettings":
         workers = min(os.cpu_count() or 1, _integer_setting("WEB_BACKTEST_WORKERS", 2))
+        if MemoryAdmissionSettings.from_environment().swap_budget_bytes:
+            workers = 1
         threads = _integer_setting("WEB_BACKTEST_KERNEL_THREADS", 1)
         return cls(
             workers=max(1, workers),
@@ -217,7 +220,9 @@ class WebBacktestQueue:
 
     def claim_slot(self, lease, settings: WebWorkerSettings, available_bytes: int | None) -> str | None:
         # A reserve is additional to current RSS, including other active/idle
-        # workers. Unknown or insufficient memory never starts another child.
+        # workers. Optional swap credit retains independent physical safeguards.
+        admission = memory_admission(available_bytes)
+        available_bytes = admission.budget_bytes
         if available_bytes is None or available_bytes < settings.memory_bytes + settings.parent_reserve_bytes:
             return None
         connection = self.store._connect()
@@ -232,7 +237,8 @@ class WebBacktestQueue:
             if available_bytes < (len(live) + 1) * settings.memory_bytes + settings.parent_reserve_bytes:
                 connection.commit()
                 return None
-            if (lease.task_id, lease._owner_token) not in owners or len(live) >= settings.workers:
+            worker_limit = 1 if admission.serial_only else settings.workers
+            if (lease.task_id, lease._owner_token) not in owners or len(live) >= worker_limit:
                 connection.commit()
                 return None
             current = next(item for row, item in active if row["task_id"] == lease.task_id)

@@ -6,7 +6,9 @@ import os
 import subprocess
 import tempfile
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -40,26 +42,67 @@ def command_environment() -> dict[str, str]:
 
 def _read_binary_tail(handle, *, max_bytes: int = OUTPUT_TAIL_BYTES) -> str:
     handle.flush()
-    size = handle.tell()
-    handle.seek(max(0, size - max_bytes))
-    return handle.read().decode("utf-8", errors="replace")
+    # Use a separate reader so polling cannot change the child's write offset.
+    with open(handle.name, "rb") as reader:
+        size = reader.seek(0, os.SEEK_END)
+        reader.seek(max(0, size - max_bytes))
+        return reader.read(max_bytes).decode("utf-8", errors="replace")
 
 
-def run_command(task: MaintenanceTask, *, timeout: float | None = None) -> dict[str, Any]:
+def run_command(
+    task: MaintenanceTask,
+    *,
+    timeout: float | None = None,
+    on_tick: Callable[[], None] | None = None,
+    on_output: Callable[[str, str], None] | None = None,
+) -> dict[str, Any]:
     started = time.time()
-    with tempfile.TemporaryFile() as stdout_file, tempfile.TemporaryFile() as stderr_file:
+    with (
+        tempfile.TemporaryDirectory(prefix="web-command-output-") as output_dir,
+        (Path(output_dir) / "stdout.log").open("w+b") as stdout_file,
+        (Path(output_dir) / "stderr.log").open("w+b") as stderr_file,
+    ):
+        last_output = None
+
+        def publish_output() -> None:
+            nonlocal last_output
+            if on_output is None:
+                return
+            output = (_read_binary_tail(stdout_file), _read_binary_tail(stderr_file))
+            if output != last_output:
+                on_output(*output)
+                last_output = output
+
         try:
-            completed = subprocess.run(
+            with subprocess.Popen(
                 list(task.command),
                 cwd=str(PROJECT_ROOT),
                 env=command_environment(),
                 stdout=stdout_file,
                 stderr=stderr_file,
-                timeout=timeout,
-                check=False,
-            )
-            return_code: int | None = completed.returncode
-            status = "completed" if completed.returncode == 0 else "failed"
+            ) as process:
+                try:
+                    while True:
+                        if on_tick is not None:
+                            on_tick()
+                        publish_output()
+                        remaining = None if timeout is None else timeout - (time.time() - started)
+                        if remaining is not None and remaining <= 0:
+                            raise subprocess.TimeoutExpired(task.command, timeout)
+                        try:
+                            process.wait(timeout=min(0.5, remaining) if remaining is not None else 0.5)
+                            break
+                        except subprocess.TimeoutExpired:
+                            continue
+                    if on_tick is not None:
+                        on_tick()
+                    publish_output()
+                except BaseException:
+                    process.kill()
+                    process.wait()
+                    raise
+                return_code: int | None = process.returncode
+                status = "completed" if return_code == 0 else "failed"
         except subprocess.TimeoutExpired:
             return_code = None
             status = "failed"
@@ -69,6 +112,7 @@ def run_command(task: MaintenanceTask, *, timeout: float | None = None) -> dict[
             return_code = None
             status = "failed"
             stderr_file.write(str(exc).encode("utf-8", errors="replace"))
+        publish_output()
         return {
             "task": task.kind,
             "label": task.label,
@@ -97,7 +141,31 @@ def checkpoint_task(task_lease: TaskLease) -> None:
 def get_maintenance_progress() -> dict[str, Any]:
     progress = MAINTENANCE_PROGRESS.snapshot(deep=True)
     progress.setdefault("task_kind", "")
+    progress["latest_trade_date"] = _latest_market_trade_date()
     return progress
+
+
+def _latest_market_trade_date() -> str | None:
+    """Read only local metadata; polling must not load the price panel."""
+    from config import get_config
+    from data.market_panel import _resolve_panel_path
+    from data.panel_contract import PANEL_CONTRACT
+
+    try:
+        panel_path = _resolve_panel_path(None, cfg=get_config())
+        if not panel_path.is_file():
+            return None
+        manifest = PANEL_CONTRACT.load_manifest(panel_path) or {}
+        raw = str(manifest.get("max_trade_date") or "").strip()
+        for fmt in ("%Y%m%d", "%Y-%m-%d"):
+            try:
+                return datetime.strptime(raw, fmt).strftime("%Y-%m-%d")
+            except ValueError:
+                continue
+    except Exception:
+        # Missing or unreadable metadata must not break maintenance controls.
+        return None
+    return None
 
 
 def is_maintenance_running() -> bool:

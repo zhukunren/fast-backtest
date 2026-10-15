@@ -40,6 +40,8 @@ def test_change_impact_manifest_is_well_formed_and_unique() -> None:
         ("backtest/broker/entry_execution.py", {"offline_smoke", "perf", "hotpath", "topn"}),
         ("backtest/allocation/transition.py", {"offline_smoke", "perf", "hotpath", "topn"}),
         ("tools/build_panel_parquet.py", {"offline_smoke", "perf"}),
+        ("tools/panel_daily_cache.py", {"offline_smoke", "perf", "hotpath"}),
+        ("tools/panel_online_stream.py", {"offline_smoke", "perf", "hotpath"}),
         ("core/factor_authoring.py", {"authoring", "offline_smoke", "perf"}),
         ("factor_runtime/authoring_tools.py", {"authoring", "offline_smoke", "perf"}),
         ("web/domains/factors/templates.py", {"authoring", "web_tests"}),

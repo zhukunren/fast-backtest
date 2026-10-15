@@ -4,8 +4,8 @@
 模型和项目公开 API；这里没有 editable zone 或复杂度限制。固定 runtime 负责标准信号、下一根
 K 线成交、可交易性、持仓、现金、费用、组合风控和净值。
 
-普通策略只需修改作者 hooks。横截面、择时、额外字段和其他能力仅在策略确实需要时按需查询
-capability 或框架源码，不在默认模板中展开。
+普通策略修改作者 hooks，并同步声明共享特征图的输入和输出。横截面、择时、额外字段和其他
+能力仅在策略确实需要时按需查询 capability 或框架源码，不在默认模板中展开。
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from strategies.api import (
     PanelView,
     SignalBatch,
     build_index_time_ok,
+    build_shared_panel_feature_graph,
     compute_feature_batch,
     compute_signal_batch,
 )
@@ -79,14 +80,17 @@ STRATEGY_LIMITS: dict[str, int] = {}
 #
 # 不要 dropna 删除行情行，不要改写原始 OHLCV，不要直接写标准信号列。公式必须保持完整 panel
 # 行数、键和顺序；框架负责最终信号过滤、可成交性和组合执行。
+#
+# 内存合同：复用框架已排序的只读输入，不再次排序或深拷贝完整 panel。特征只返回键和后续
+# 真正消费的派生列；临时 rolling/布尔数组用完即释放，不全部挂到 out 上。信号阶段只新增列，
+# 不原地修改共享列或 to_numpy(copy=False) 的视图。保持原有数值精度，不以 float32 降精度过关。
 
 
 def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     """生成对齐的买入候选、退出意图和候选优先级；当前中性实现不产生任何信号。"""
-    out = df.copy()
+    out = df.copy(deep=False)
     buy_cond = pd.Series(False, index=out.index, dtype=bool)
     sell_cond = pd.Series(False, index=out.index, dtype=bool)
-    out["candidate_priority"] = 0.0
     return buy_cond, sell_cond, out
 
 
@@ -95,9 +99,12 @@ def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
 
     输入是完整 panel。输出必须保持全部 trade_date/stock_code 键行及顺序，并包含
     market_rank_specs、market_aggregate_specs 和 passthrough 声明的源列。框架随后按位置计算
-    横截面排名或按日聚合。未声明市场特征时只返回两个键列即可。
+    横截面排名或按日聚合。返回全部策略特征及两个键列；派生特征及其顺序与共享 graph 声明一致。
+    无需返回 OHLCV；若带回原始输入列，其值必须保持不变。不得修改原始行情。
     """
-    return df.loc[:, ["trade_date", "stock_code"]].copy()
+    out = df.loc[:, ["trade_date", "stock_code"]].copy()
+    out["candidate_priority"] = 0.0
+    return out
 
 
 def build_index_timing_signal(index_df: pd.DataFrame) -> pd.Series:
@@ -118,8 +125,8 @@ def build_board_timing_signal(board_df: pd.DataFrame) -> pd.Series:
     return pd.Series(True, index=board_df.index, dtype=bool)
 
 
-# 框架装配：回测引擎调用下列入口。普通策略只修改上方作者 hooks，不应在策略逻辑中主动调用、
-# 复制或重写这些 wrapper、交易状态机或 guardrail。
+# 框架装配：回测引擎调用下列入口。修改特征 hook 后还需同步下方 graph 的输入/输出声明；
+# 不应在策略逻辑中主动调用、复制或重写这些 wrapper、交易状态机或 guardrail。
 def build_time_ok(stock_code: str) -> pd.DataFrame:
     return build_index_time_ok(
         strategy_meta=STRATEGY_META, build_index_timing_signal=build_index_timing_signal, stock_code=stock_code
@@ -146,3 +153,15 @@ class Strategy(BaseStrategy):
 
     build_time_ok = staticmethod(build_time_ok)
     build_board_time_ok = staticmethod(build_board_time_ok)
+
+
+# 生产 descriptor 必须拥有编译后的共享特征计划。input_names 声明特征公式读取的行情列，
+# output_names 必须与 compute_features 返回的列及顺序完全一致；不能使用旧版 FeatureGraph。
+# 所有时序特征放在 _compute_panel_features 中，信号 hook 消费已物化的列，不重复计算特征。
+FEATURE_GRAPH = build_shared_panel_feature_graph(
+    Strategy,
+    graph_id="codex_iterative_strategy",
+    input_names=("open", "high", "low", "close", "volume"),
+    output_names=("candidate_priority",),
+)
+Strategy.FEATURE_GRAPH = FEATURE_GRAPH

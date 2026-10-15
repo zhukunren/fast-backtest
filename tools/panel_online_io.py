@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from core.exceptions import DataSourceError, DataValidationError
+from core.exceptions import DataSourceError
 from core.panel_identity import (
     PANEL_MANIFEST_SCHEMA_VERSION,
     canonical_manifest_hash,
@@ -19,7 +19,6 @@ from core.panel_identity import (
     source_config_hash,
 )
 from core.research_identity import sha256_file
-from tools.panel_build_outputs import normalize_panel_frame as _normalize_panel_frame
 from tools.panel_build_sources import manifest_path as _manifest_path
 from tools.panel_build_stats import STOCK_BASIC_FILENAME, TRADE_CALENDAR_FILENAME, VerifyStats
 
@@ -55,23 +54,6 @@ def merge_frames(existing: pd.DataFrame, incoming: pd.DataFrame) -> pd.DataFrame
         .sort_values(["stock_code", "trade_date"], kind="mergesort")
         .reset_index(drop=True)
     )
-
-
-def load_existing(output: Path, *, policy: str) -> tuple[pd.DataFrame, dict[str, object]]:
-    manifest_path = _manifest_path(output)
-    if not output.is_file() or not manifest_path.is_file():
-        raise DataSourceError("增量更新需要现有 Panel 和 manifest；请先运行 build_panel_parquet.py")
-    try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        existing = pd.read_parquet(output)
-    except Exception as exc:
-        raise DataSourceError(f"现有 Panel/manifest 读取失败: {exc}") from exc
-    if not isinstance(manifest, dict):
-        raise DataValidationError(f"Panel manifest 格式无效: {manifest_path}")
-    normalized = _normalize_panel_frame(existing, incomplete_ohlcv_policy=policy)
-    if normalized.empty:
-        raise DataSourceError("现有 Panel 为空，无法增量更新")
-    return normalized, manifest
 
 
 def stage_sidecars(output: Path, stock_basic: pd.DataFrame, trade_calendar: pd.DataFrame):
@@ -175,7 +157,6 @@ def write_manifest(
 __all__ = [
     "atomic_write_frame",
     "cleanup_sidecars",
-    "load_existing",
     "merge_frames",
     "publish_sidecars",
     "stage_sidecars",

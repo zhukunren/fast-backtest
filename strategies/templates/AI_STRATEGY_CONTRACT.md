@@ -39,21 +39,28 @@ Status: active deep reference
 行数且按位置对齐。策略不得覆盖键、OHLCV、框架列或共享可写底层数组。公式可以添加任意因果指标、
 函数、类、模型和公共 API 调用，但必须保持输入行数、键、行序和原始 OHLCV。
 
+使用 `compute_feature_batch()` 时，DataFrame builder 可返回两个键列与派生特征，无需带回 OHLCV；
+返回的原始输入列必须保持原值，行数、键和行序必须对齐。helper 保留基础 panel，只提取派生列；
+`FEATURE_GRAPH.output_names` 只声明这些派生输出及其顺序。这与禁止修改原始行情是同一个合同。
+
 ## feature_scope 与 FeatureGraph
 
-panel metadata 必须显式写 `feature_scope`，并在需要多核的复合策略中声明 `FeatureGraph`：
+panel metadata 必须显式写 `feature_scope`。所有生产 panel 策略必须绑定共享 `Strategy.FEATURE_GRAPH`：
+普通特征 hook 使用 `build_shared_panel_feature_graph`，按真实输入列和完整有序输出列装配；直接声明
+节点时使用 `SharedFeatureGraph` / `SharedFeatureNodeSpec` / `SharedBaseRef` / `SharedFeatureRef`。
+旧版 `FeatureGraph.add` 仅供作者兼容观察，不可用于生产 descriptor；缺少共享计划不能通过回测。
 
 - `feature_scope="stock"`：默认说明 feature 可以按完整股票历史组织；rolling、shift、pct_change 等
   必须按股票边界处理。
 - `feature_scope="cross_section"`：说明 feature 本身可以读取完整 panel 的横截面状态，不能错误按股票
   切分；如果拆成显式 date/date_group 节点，仍可按完整交易日截面并行。
-- `FeatureGraph` 可以把同一策略拆成 `stock`、`date`、`date_group` 和 `row` 节点；每个节点分别声明
+- `SharedFeatureGraph` 可以把同一策略拆成 `stock`、`date`、`date_group`、`row` 和 `panel` 节点；每个节点分别声明
   输入、lookback/warmup/halo、dtype、backend、deterministic 和 parallel_safe。
 
 需要数组级热点时，可从公共 API 使用 `StandardStockKernel` 或 `NativeStockFeatureKernel`。后者适合
 把多个股票内公式合并为一个纯数组 kernel；它必须返回固定顺序、固定 dtype、完整 panel 对齐的列，且
-不能读取组合状态、文件、网络或未声明输入。`native_feature_graph_template.py` 是可运行参考；普通
-策略仍以 `iterative_template.py` 为默认入口。
+不能读取组合状态、文件、网络或未声明输入。`native_feature_graph_template.py` 是直接作者/native
+兼容参考，旧图迁移到共享图后才能用于生产 descriptor；普通策略使用已装配共享图的 `iterative_template.py`。
 
 `stock` 节点可在完整股票历史上并行，`date/date_group` 节点可在完整交易日截面上并行，纯 `row/date`
 signal 节点可按独立块并行。节点之间存在 barrier；组合分配、broker、风险和 NAV 的所有权不变，并始终

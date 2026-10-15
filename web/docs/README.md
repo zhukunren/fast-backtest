@@ -6,8 +6,6 @@
 ## 当前规则
 
 - `web/docs/WORKFLOW_RULES.md` - Web 子系统修改规则。
-- `/codex` 提供鉴权后的 SDK 策略生产面板，本机账号登录、固定条件迭代、真实回测反馈和安装流程见
-  `web/README.md` 的“Codex 策略生产面板”；正式缓存仍走现有两段导出。
 - Web 回测采用独立任务队列和受内存预算限制的 worker 进程；同一请求内复用 RuntimeHost，保留先导出本轮
   Web 数据再发布正式缓存的两段流程。队列、取消、资源参数及同机 WSGI 约束见 `web/README.md`。
 - Web 策略库按当前 generation 展示历史回测结果；源码或配置变化不会单独使结果过期，策略对比只要求回测起止区间一致。
@@ -20,6 +18,9 @@
   `web/README.md`。
 - 因子 `config.ini` 使用 `factor_runtime.config` 的 canonical schema；catalog/detail/health 会校验配置 hash
   与当前 FactorRunResult RunContract，配置变化不会复用旧因子 generation。
+- 八个页面的密度、图表顺序、中文因子状态、真实标题导航、窄屏生产指标与后台操作说明见
+  `web/frontend/README.md`“页面阅读与视觉验证”；本轮浏览器证据位于 `output/tools/site_visual_refresh_20261014/`。
+  使用模拟响应验证布局与交互，结果以实际报告为准，不构成真实回测、因子评价或部署成功证明。
 
 ## 发布证据
 

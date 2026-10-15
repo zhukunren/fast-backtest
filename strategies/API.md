@@ -46,10 +46,16 @@ class Strategy(BaseStrategy):
 ```
 
 普通 `rule` / `factor` 策略以 `strategies/templates/iterative_template.py` 为唯一默认起点。作者在
-一次完整 panel DataFrame 上编写 rolling、shift、指标和条件；先按 `stock_code`, `trade_date` 做
-稳定排序，再进行 grouped 时序运算并恢复输入行序。`compute_feature_batch()` /
+一次完整 panel DataFrame 上编写 rolling、shift、指标和条件；框架 sealed panel 已按
+`stock_code`, `trade_date` 稳定排序，直接进行 grouped 时序运算。只有独立调用收到未排序输入时
+才排序并恢复输入行序，生产路径不重复复制排序完整表。`compute_feature_batch()` /
 `compute_signal_batch()` 各只调用公式一次。需要更低开销的数组实现时可使用
 `scaffold --profile panel`，直接实现上述数组合同。profile 只决定作者组织方式，不限制算法、模型或辅助代码。
+
+`compute_feature_batch()` 的 DataFrame builder 返回与输入逐行对齐的 `stock_code`、`trade_date`
+和派生特征，保留行数与行序；无需带回 OHLCV。若返回任一原始输入列，其值必须与输入一致。
+helper 只把派生列投影为 `FeatureBatch`，共享图的 `output_names` 只声明这些派生列及其顺序。
+省略返回 OHLCV 不等于允许修改原始行情，框架仍保有完整的只读基础 panel。
 
 策略只返回原始买卖意图，不写 `direction`、最终信号、下一根行情或成交状态。框架统一拥有窗口、
 择时、板块、冲突、T+1、可成交预检、TopN、费用、持仓和净值。所有作者合同只从
@@ -87,30 +93,35 @@ Web、CLI 或源码目录选择包装器，也不提供异常 fallback。直接 
 观察；该标记不会出现在 descriptor-loaded 生产计划的计算替代路径中。`StrategyPlan.to_dict()` 只暴露
 schema、owner、hook、阶段和 plan hash，不暴露可变运行时状态。
 
-需要 Panel 内部并行时，策略可以在同一计划中声明 `FeatureGraph`。图中的节点分别声明 `stock`、
-`date`、`date_group` 或 `row` scope；只有显式声明 `deterministic=True`、`parallel_safe=True` 的
-非 Python backend 节点才进入对应并行 wave。普通策略 hook 可以继续运行，但不会因资源配置被强制并发。
+生产 panel 策略必须在 `Strategy.FEATURE_GRAPH` 绑定共享图，由 descriptor loader 编译为共享特征计划。
+普通 Pandas/NumPy 特征 hook 可用 `build_shared_panel_feature_graph(Strategy, graph_id=..., input_names=...,
+output_names=...)` 装配；真实输入和全部输出（含顺序、dtype）必须显式声明。默认 `iterative_template.py`
+和完整 `capability_showcase.py` 均提供这种装配。信号 hook 消费已物化特征，不重复计算特征。
+如果 feature graph 已产生 market passthrough 源列，这些列只归 feature 所有；通过显式
+`PLAN_OUTPUT_BOUNDARIES` 将新注入的 rank/aggregate/transform 列归给 market，避免重复归属。
+完整写法见 `capability_showcase.py`。
+
+也可直接使用公共 `SharedFeatureGraph`、`SharedFeatureNodeSpec`、`SharedBaseRef`、`SharedFeatureRef`
+声明标准运算节点。图中的节点分别声明 `stock`、`date`、`date_group`、`row` 或 `panel` scope；
+loader/compiler 负责依赖、因果性与输出校验，runtime 负责执行和调度。
+旧版 `FeatureGraph` / `.add()` 仅用于直接作者兼容观察，不能用于 descriptor-loaded 生产回测；
+仅实现 `compute_features` / `compute_signals` 而没有共享图同样会被拒绝。不要关闭计划校验或改走 fallback。
 
 ```python
-from strategies.api import BaseStrategy, FeatureGraph, StandardStockKernel
+from strategies.api import BaseStrategy, SharedBaseRef, SharedFeatureGraph, SharedFeatureNodeSpec, SharedFeatureRef
 
 
-FEATURE_GRAPH = FeatureGraph()
-FEATURE_GRAPH.add(
+FEATURE_GRAPH = SharedFeatureGraph()
+FEATURE_GRAPH.add_node(SharedFeatureNodeSpec(
     node_id="stock_momentum",
-    outputs=("momentum_20",),
-    inputs=("close",),
-    kernel=StandardStockKernel(
-        operation="pct_change",
-        input_names=("close",),
-        output_name="momentum_20",
-        periods=20,
-    ),
+    operation_id="pct_change",
+    inputs=(SharedBaseRef("close"),),
+    output=SharedFeatureRef("momentum_20", node_id="stock_momentum"),
+    params={"periods": 20},
+    required_raw_fields=("close",),
     scope="stock",
     lookback=20,
-    parallel_safe=True,
-    backend="native",
-)
+))
 
 
 class Strategy(BaseStrategy):
@@ -127,7 +138,8 @@ cold-start 与 warm-run，并以端到端 wall-clock 与 exact financial digest 
 当多个股票内公式共享同一次数组扫描时，可使用 `NativeStockFeatureKernel`；它要求显式输入/输出列、
 固定输出顺序、完整 panel 对齐和确定性 dtype。该 kernel 与 `FeatureGraph` 一起由 runtime 分区和合并，
 作者不需要编写线程池、worker、共享内存或数组回填。`strategies/templates/native_feature_graph_template.py`
-提供可运行参考；普通规则/因子策略仍以 `iterative_template.py` 为默认入口。
+提供直接作者/native 兼容参考；该参考的旧图需迁移到共享图后才能用于生产 descriptor。
+普通规则策略以已装配共享图的 `iterative_template.py` 为默认入口。
 
 旧的 `StockFeatureKernel` 仍可用于单一股票内阶段，但复合策略应使用节点图，不能把横截面节点塞进
 股票分区。

@@ -26,6 +26,7 @@ Status: active authoring reference
 | --- | --- | --- | --- |
 | 股票内时序 | grouped rolling、shift、pct_change、指标、事件和因果模型 | 完整 panel 装载和行位对齐 | 支持 |
 | 策略执行计划 | `Strategy` 的类型化执行 hook | `LoadedStrategyDescriptor.plan`、计划 hash 和阶段路由 | 支持 |
+| 生产共享特征计划 | `build_shared_panel_feature_graph` 或 `SharedFeatureGraph`，绑定 `Strategy.FEATURE_GRAPH` | descriptor 编译、输入/输出与因果性校验 | panel 必须；旧 `FeatureGraph.add` 不支持生产加载 |
 | 普通 `panel` features/signals | `compute_features(PanelView)`、`compute_signals(PanelView)` | `FeatureBatch`、`SignalBatch` 校验和生命周期 | 支持 |
 | 动态目标权重 | `compute_features(PanelView)` 加内置分配或 `build_target_weights(context)` | account-aware target program、目标替换、下单、成交、实际持仓快照和 broker-ledger assess 投影 | `portfolio.engine=target_weight` + `curve` / `assess` |
 | 市场 rank | 因果源列和 `market_rank_specs` | 同日 rank、percentile、有效样本 count | 支持 |
@@ -49,7 +50,7 @@ Status: active authoring reference
 ```text
 normalize and seal PricePanel
 -> inject declared PIT/reference inputs when the runtime supports them
--> StrategyPlan.panel_features(PanelView) -> FeatureBatch
+-> descriptor-owned compiled shared feature plan -> FeatureBatch
 -> inject market ranks and date aggregates
 -> apply cross_section_transform_specs
 -> StrategyPlan.panel_signals(PanelView) -> SignalBatch

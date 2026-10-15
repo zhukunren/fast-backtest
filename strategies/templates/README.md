@@ -7,36 +7,45 @@
 
 ## 阅读顺序
 
-1. `FRAMEWORK_CAPABILITIES.md`：面向 agent 的能力地图、生命周期、输入/输出所有权、FeatureGraph 并行条件和标准
+1. `FRAMEWORK_CAPABILITIES.md`：面向 agent 的能力地图、生命周期、输入/输出所有权、共享特征计划和标准
    runtime 边界。
 2. `capability_showcase.py`：把标准 V1 可执行的多项能力接在同一个 panel 策略中的完整代码参考。
 3. `iterative_template.py`：唯一默认作者入口，适合复制到
    `strategy_library/generated/<name>.py` 后持续迭代。
-4. `native_feature_graph_template.py`：需要股票内数组/Numba 特征波次时使用的可运行参考；它不是普通
-   策略的强制入口。
+4. `native_feature_graph_template.py`：股票内数组/Numba 的直接作者兼容参考；其中旧图须迁移为共享图
+   后才可加载到生产 descriptor。它不是普通策略的强制入口。
 5. `AI_STRATEGY_CONTRACT.md`：需要逐项核对公共 API 与禁止行为时使用。
 6. `strategies/API.md`：当前唯一公共策略合同；框架实现模块不属于稳定作者 API。
 
 ## 模块角色
 
 - `iterative_template.py`：中性、可运行的默认起点。作者在一次完整 panel DataFrame 上编写因果公式，
-  batch helper 将结果投影为 panel-native 数组；它刻意不打开所有可选能力。
+  batch helper 将结果投影为 panel-native 数组，`build_shared_panel_feature_graph` 将 hook 输入/输出
+  显式编译进 descriptor；它刻意不打开所有可选能力。修改特征时须同步 graph 声明，信号只消费已物化特征。
 - `native_feature_graph_template.py`：展示两个独立的 stock-scoped native 节点。它适合特征计算已经
   成为主要耗时、且每个节点只读取单股完整历史的策略；Graph 只描述计算，不描述线程池、分区回填或
   组合状态。内置 Numba kernel 使用持久化编译缓存，但每个新进程首次运行仍有编译成本；小 Panel
   或短任务应先比较 cold/warm 端到端耗时，再决定是否迁移。
 - `capability_showcase.py`：完整能力展示。它实际配置类型化参数、额外字段、股票内 rolling/shift、
   市场 rank、市场 breadth、passthrough、横截面变换、TopN 优先级和 timing hook，并在代码与 metadata
-  中说明引擎所有权和关闭的高级开关。
+  中说明引擎所有权和关闭的高级开关。共享图显式声明全部输出，passthrough 列保留 feature 所有权，
+  `PLAN_OUTPUT_BOUNDARIES` 将新注入的 rank/aggregate/transform 列归给 market。
 - `template.py`、`factor_template.py`：带公式的规则/因子参考和回归夹具，均为 `REFERENCE_ONLY`。
 - `examples/`：按能力拆开的回归夹具。`minimal_momentum.py` 保留用于测试，不是 agent 的完整作者示例。
 - `guardrails.py`：固定的原始信号与排序校验边界，策略不复制、不修改。
 
 ## Native Graph 使用边界
 
+默认作者路径按有限内存设计：特征只返回两个键和下游必需派生列，信号通过浅拷贝新增列；复用
+sealed panel 已有的股票/日期顺序，避免重复深拷贝与排序。共享输入及数组视图只读，临时量尽早释放。
+内存优化须保持数值精度、键、行序、OHLCV、信号与候选排序；不得靠缩短回测、减少股票或降为
+float32 规避预算。Web 任务的 `.codex-task/task.json` 提供实际 RSS 上限与建议余量，超限时先按
+`memory_repair` 反馈修复同一策略，取得有效回测后再继续绩效优化。
+
 先用默认模板完成一条正确的完整 panel 回测；只有 profile 明确是股票内纯计算、Panel 足够大且
 `KERNEL_THREADS=1` 与 native graph 的 raw signal/financial digest 已经 exact 一致时，才迁移
-`FEATURE_GRAPH`。常用股票内 rolling、shift、pct_change 可使用 `StandardStockKernel`；多个相关数组
+`FEATURE_GRAPH`。生产图使用 `SharedFeatureGraph` / `SharedFeatureNodeSpec`；常用股票内 rolling、shift、
+pct_change 使用共享图的标准 operation。`StandardStockKernel` 属于直接作者兼容参考；多个相关数组
 公式可以封装为 `NativeStockFeatureKernel`，但 kernel 必须只读取声明的只读输入，并返回固定顺序、固定
 dtype、与 panel 行一一对应的输出列。
 
@@ -126,8 +135,8 @@ panel 策略应显式声明 `STRATEGY_META["feature_scope"]`：
 
 ## Agent 工作流
 
-1. 读取本页、`FRAMEWORK_CAPABILITIES.md` 和 `strategies/API.md`；按假设从完整 showcase 选择需要的
-   wiring，而不是从最小夹具推断框架能力。
+1. 一次完成技能规定的必读资料、`FRAMEWORK_CAPABILITIES.md`、完整 `capability_showcase.py` 和所选
+   模板的阅读；独立读取合并，未变化的资料不重复读取。
 2. 普通策略复制 `iterative_template.py` 到唯一活动的
    `strategy_library/generated/<name>.py`，或按明确理由使用 `scaffold --profile panel`。动态目标权重先
    查询 `target_weight_decision`，再使用带 `--portfolio-engine target_weight --run-mode curve` 或
@@ -137,6 +146,11 @@ panel 策略应显式声明 `STRATEGY_META["feature_scope"]`：
    直接失败，不依赖静默降级。
 4. 固定回测窗口、数据、股票池、费用和目标，反复运行同一条 backtest 命令；先读
    `summary.json`，无效就修复合同，有效但未达标就继续修改同一文件。
+
+接口与必要能力明确后就实现符合用户要求的第一版并回测，不默认批量浏览历史 generated 策略。
+仅在具体能力用法不明确、合同冲突或真实运行失败时进一步定位 `strategies/API.md`、
+`AI_STRATEGY_CONTRACT.md`、对应 recipe 或最小范围实现。NAV/回撤缩放直接参考
+`strategies/authoring/recipes/risk_controls.md`，不能把新仓位缩放替换成基于持仓成本的止损。
 
 ```powershell
 python tools/codex_strategy.py fields --configured

@@ -69,6 +69,11 @@ const {
 } = useCatalogQueryState()
 const splitView = ref(false)
 const activePreviewName = ref('')
+const inlinePreviewMedia = window.matchMedia('(max-width: 1000px)')
+const inlinePreview = ref(inlinePreviewMedia.matches)
+function updateInlinePreview(event: MediaQueryListEvent) {
+  inlinePreview.value = event.matches
+}
 const initialQuery = new URLSearchParams(window.location.search)
 const pageSize = ref([8, 16, 32].includes(Number(initialQuery.get('size'))) ? Number(initialQuery.get('size')) : 8)
 const page = ref(Math.max(1, Math.floor(Number(initialQuery.get('page')) || 1)))
@@ -145,6 +150,7 @@ watch(pageCount, (value) => {
 watch([searchQuery, familyFilter, statusFilter, styleFilter, portfolioFilter, evaluationWindowFilter, sortMode], () => {
   page.value = 1
   splitView.value = false
+  activePreviewName.value = ''
 })
 watch([page, pageSize, indexView], () => {
   const url = new URL(window.location.href)
@@ -159,11 +165,25 @@ watch([page, pageSize, indexView], () => {
   }
   window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash)
 })
-function handleSelectPreview(name: string) {
-  splitView.value = !(splitView.value && activePreviewName.value === name)
+function clearPreview() {
+  splitView.value = false
+  activePreviewName.value = ''
+}
+function selectPreview(name: string) {
+  const index = filteredItems.value.findIndex((item) => item.name === name)
+  if (index < 0) return
+  splitView.value = true
   activePreviewName.value = name
+  page.value = Math.floor(index / pageSize.value) + 1
   indexView.value = true
 }
+function handleSelectPreview(name: string) {
+  if (splitView.value && activePreviewName.value === name) clearPreview()
+  else selectPreview(name)
+}
+watch(filteredItems, (rows) => {
+  if (!rows.some((item) => item.name === activePreviewName.value)) clearPreview()
+})
 function closeExportMenu() {
   if (exportMenu.value) exportMenu.value.open = false
 }
@@ -220,11 +240,9 @@ const statusCounts = computed(() => {
   }
 })
 const featuredStrategies = computed(() =>
-  sortCatalogItems(
-    items.value.filter((item) => catalogItemState(item) === 'ready'),
-    'risk_adjusted',
-  ).map((item) => ({ item, detailHref: buildDetailHref(item.name) })),
+  filteredItems.value.map((item) => ({ item, detailHref: buildDetailHref(item.name) })),
 )
+const focusFilterSummary = computed(() => activeFilters.value.map((filter) => filter.label))
 const hasEvaluationSummary = computed(() =>
   Boolean(catalog.value?.evaluation || items.value.some(hasEvaluationMetadata)),
 )
@@ -479,7 +497,7 @@ function handleGlobalKeydown(event: KeyboardEvent) {
   } else if (event.key === 'Escape') {
     if (splitView.value) {
       event.preventDefault()
-      splitView.value = false
+      clearPreview()
     }
   }
 }
@@ -538,6 +556,7 @@ watch(runDialogOpen, async (open) => {
 
 onMounted(async () => {
   window.addEventListener('keydown', handleGlobalKeydown)
+  inlinePreviewMedia.addEventListener('change', updateInlinePreview)
   await Promise.all([loadCatalog(), syncBacktestStatus()])
   await restoreCatalogScroll()
 })
@@ -548,6 +567,7 @@ onBeforeUnmount(() => {
   catalogController = null
   document.body.style.overflow = ''
   window.removeEventListener('keydown', handleGlobalKeydown)
+  inlinePreviewMedia.removeEventListener('change', updateInlinePreview)
 })
 </script>
 
@@ -564,7 +584,7 @@ onBeforeUnmount(() => {
       <div>
         <p class="strategy-kicker"><span></span>STRATEGY RESEARCH</p>
         <h1>策略库<span class="strategy-title-mark">.</span></h1>
-        <p class="strategy-hero-meta">点击策略名称看摘要，勾选 2–4 个策略做对比。</p>
+        <p class="strategy-hero-meta">点击名称预览策略，勾选 2–4 个策略做对比。</p>
       </div>
       <div class="catalog-page-actions">
         <button
@@ -730,7 +750,7 @@ onBeforeUnmount(() => {
             <Rows3 :size="14" aria-hidden="true" />指标表
           </button>
         </div>
-        <div v-if="!indexView" class="catalog-density-control" role="group" aria-label="列表密度">
+        <div class="catalog-density-control" role="group" aria-label="列表密度">
           <button title="舒适视图" aria-label="舒适视图" :aria-pressed="!compactRows" @click="compactRows = false">
             <Rows3 :size="15" /></button
           ><button title="紧凑视图" aria-label="紧凑视图" :aria-pressed="compactRows" @click="compactRows = true">
@@ -761,7 +781,7 @@ onBeforeUnmount(() => {
         </div>
         <section v-else-if="indexView" class="repository-index-list" aria-label="策略研究索引">
           <div class="repository-index-head">
-            <span>策略 / RESEARCH INDEX</span><span>点击名称，原位展开研究摘要</span>
+            <span>策略研究索引</span><span>点击名称预览 · J / K 切换 · 空格对比</span>
           </div>
           <StrategyIndexEntry
             v-for="(item, index) in pageItems"
@@ -769,6 +789,7 @@ onBeforeUnmount(() => {
             :item="item"
             :display-rank="(page - 1) * pageSize + index + 1"
             :expanded="splitView && activePreviewName === item.name"
+            :inline-preview="inlinePreview"
             :running="backtestProgress.running && backtestProgress.current === item.name"
             :run-disabled="backtestBusy"
             :selected-for-compare="selectedCompareNames.includes(item.name)"
@@ -860,13 +881,16 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <StrategyResearchAside
-        v-if="indexView"
+        v-if="indexView && !inlinePreview"
         :strategies="featuredStrategies"
+        :active-name="splitView ? activePreviewName : ''"
+        :filter-summary="focusFilterSummary"
         :styles="styleOptions"
         :style-filter="styleFilter"
         :loading="loading"
         @style="styleFilter = $event"
-        @open-detail="recordCatalogScroll"
+        @select="selectPreview"
+        @clear="clearPreview"
       />
     </div>
     <CompareToolbar

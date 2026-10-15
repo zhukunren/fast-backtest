@@ -825,3 +825,31 @@ def test_agent_strategy_backtest_cli_rejects_sensitive_overrides(tmp_path, capsy
 def test_agent_strategy_backtest_rejects_identity_and_storage_overrides(item) -> None:
     with pytest.raises(ValueError, match="identity or storage override"):
         agent_strategy_backtest.parse_override_items([item])
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_memory_stage_sampler_is_optional_and_stops_on_exception(tmp_path, monkeypatch, enabled):
+    import threading
+
+    monkeypatch.setenv("CODEX_BACKTEST_MEMORY_DIAGNOSTICS", "1" if enabled else "0")
+    sampled = threading.Event()
+    original = agent_strategy_backtest._write_json
+
+    def write(path, payload):
+        original(path, payload)
+        sampled.set()
+
+    monkeypatch.setattr(agent_strategy_backtest, "_write_json", write)
+    with pytest.raises(ValueError, match="backtest failed"):
+        with agent_strategy_backtest._memory_stage_diagnostics(tmp_path):
+            if enabled:
+                assert sampled.wait(2)
+            raise ValueError("backtest failed")
+    assert not any(t.name == "backtest-memory-stage" for t in threading.enumerate())
+    if enabled:
+        stage = json.loads((tmp_path / "memory_stage.json").read_text())
+        assert stage["stage"] == stage["stack"][0]
+        assert 1 <= len(stage["stack"]) <= 12
+        assert all(not s.startswith((".venv/", ".local_tools/")) for s in stage["stack"])
+    else:
+        assert not (tmp_path / "memory_stage.json").exists()

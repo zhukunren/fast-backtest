@@ -127,7 +127,8 @@ describe('FactorLibraryPage', () => {
       progress: 1,
     })
     const wrapper = await mountPage()
-    expect(wrapper.text()).toContain('Stale')
+    expect(wrapper.text()).toContain('结果已过期')
+    expect(wrapper.get('tbody tr.is-stale .factor-status-cell > small').text()).toContain('源码已变化')
     const row = wrapper.findAll('tbody tr')[1]
     await row.get('button').trigger('click')
     await flushPromises()
@@ -147,6 +148,20 @@ describe('FactorLibraryPage', () => {
     expect(wrapper.findAll('button.factor-row-command')).toHaveLength(0)
     expect(wrapper.text()).not.toContain('评价选中')
     expect(factorApi.submitFactorRun).not.toHaveBeenCalled()
+  })
+
+  it('collapses advanced filters while preserving their query and supports zero metrics', async () => {
+    window.history.replaceState({}, '', '/factors?family=quality')
+    factorApi.fetchFactorCatalog.mockResolvedValueOnce({ items: [{ ...items[0], mean_rank_ic: 0, coverage: null }] })
+    const wrapper = await mountPage()
+    expect(wrapper.get('#factor-advanced-filters').isVisible()).toBe(false)
+    expect(wrapper.get('select[aria-label="因子家族"]').element).toHaveProperty('value', 'quality')
+    expect(wrapper.get('tbody').text()).toContain('0.000')
+    expect(wrapper.get('tbody').text()).toContain('未生成')
+    await wrapper.get('button[aria-controls="factor-advanced-filters"]').trigger('click')
+    expect(wrapper.get('#factor-advanced-filters').isVisible()).toBe(true)
+    expect(wrapper.findAll('.factor-overview-strip > div')).toHaveLength(3)
+    expect(wrapper.text()).not.toContain('当前可见')
   })
 
   it('renders error and empty states without stale rows', async () => {

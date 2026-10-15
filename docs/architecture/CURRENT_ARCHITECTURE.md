@@ -1,13 +1,8 @@
 # 当前架构
 
-**更新日期**: 2026-10-04
+**更新日期**: 2026-10-13
 
 本文是主项目当前结构的事实源。历史计划不覆盖本文。
-
-Web `/codex` 策略生产由 `web/codex_routes.py`、`codex_service.py` 与独立 SDK worker 所有。
-SDK 使用本机 ChatGPT/Codex 账号，只读工作目录并返回结构化候选；后端固定日期、槽位及绩效目标，
-调用 canonical 作者回测并以真实 `summary.json` 反馈迭代。生成与回测/维护共享 SQLite 互斥和租约，
-达标候选经过已有安装校验进入独立 Web 目录；正式缓存仍使用既有两段导出。使用与权限边界见 `web/README.md`。
 
 配套的项目分层架构图和核心函数调用关系图见
 [`docs/architecture/DIAGRAMS.md`](./DIAGRAMS.md)。
@@ -553,6 +548,12 @@ Web 策略均提供当前 panel feature/signal hooks 或动态目标 provider；
 `WEB_TASK_STATE_DB` 时由 SQLite owner lease 和事务互斥协调；跨主机协调以及不可信策略的文件、网络、
 凭据和资源隔离只能由部署层独立进程、容器或外部服务提供。SQLite、静态检查、线程池和 owner lease
 均不是策略沙箱。
+
+Codex 项目任务使用提交后结束回合的串行回测协议：宿主机保存源码快照并确认提交，
+释放项目会话进程树后执行固定条件回测，再恢复同一线程提供反馈。待执行请求及已提交结果
+保存在不可由项目代理写入的宿主机日志中，通过 `request_id` 去重；恢复先处理待执行请求。
+内存未知或不足时在任务总时长内排队，保留源码快照且不消耗策略修复次数。
+项目会话和正式回测各自的进程树内存上限、准入余量及取消/租约保护继续生效。
 
 V1 后端 writer 在写入点返回包含 physical path、stable relative path、catalog key 和 required 的
 `ArtifactSource`。`ArtifactSpec` 冻结 owner、schema、writer/reader、generation rule、media type、

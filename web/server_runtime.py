@@ -110,8 +110,15 @@ def serve_web_app(app: Any, *, event_logger: Callable[..., None], environ: Mappi
         )
     if mode == "production" and debug:
         raise RuntimeError("WEB_DEBUG must be disabled in production mode")
-    if mode == "production" and len(str(env.get("WEB_ADMIN_TOKEN") or "")) < 32:
-        raise RuntimeError("production mode requires WEB_ADMIN_TOKEN with at least 32 characters")
+    if mode == "production":
+        try:
+            token_min_length = int(str(env.get("WEB_ADMIN_TOKEN_MIN_LENGTH") or "32"))
+        except ValueError as exc:
+            raise RuntimeError("WEB_ADMIN_TOKEN_MIN_LENGTH must be a positive integer") from exc
+        if token_min_length < 1:
+            raise RuntimeError("WEB_ADMIN_TOKEN_MIN_LENGTH must be a positive integer")
+        if len(str(env.get("WEB_ADMIN_TOKEN") or "")) < token_min_length:
+            raise RuntimeError(f"production mode requires WEB_ADMIN_TOKEN with at least {token_min_length} characters")
     if mode == "production" and str(env.get("WEB_VUE_DEV_SERVER") or "").strip():
         raise RuntimeError("WEB_VUE_DEV_SERVER is not allowed in production mode")
     public_origin = _validated_public_origin(env, mode=mode)

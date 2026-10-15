@@ -71,6 +71,7 @@
   display: flex;
   align-items: center;
   gap: 11px;
+  min-width: 0;
   color: var(--ui-text-faint);
   font-size: 12px;
 }
@@ -82,6 +83,19 @@
 
 .repository-breadcrumb span:last-child {
   color: var(--ui-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.repository-breadcrumb a {
+  flex-shrink: 0;
+  color: var(--ui-text-faint);
+  text-decoration: none;
+}
+
+.repository-breadcrumb a:hover {
+  color: var(--ui-primary);
 }
 
 .research-header-right {
@@ -213,6 +227,12 @@
   padding-inline: clamp(14px, 2vw, 28px);
 }
 
+.research-shell-main {
+  --research-title-size: 28px;
+  --research-title-line-height: 1.35;
+  --research-header-gap: 22px;
+}
+
 .repository-page-footer {
   display: flex;
   justify-content: space-between;
@@ -241,6 +261,26 @@
 }
 
 @media (max-width: 740px) {
+  .research-shell-main {
+    --research-title-size: 24px;
+    --research-header-gap: 18px;
+  }
+
+  .research-shell:is([data-view='detail'], [data-view='compare']) .research-shell-header {
+    flex-wrap: wrap;
+    height: auto;
+    padding-block: 12px;
+    row-gap: 12px;
+  }
+
+  .research-shell:is([data-view='detail'], [data-view='compare']) .repository-breadcrumb {
+    display: flex;
+    order: 3;
+    flex: 0 0 100%;
+    gap: 8px;
+    font-size: 11px;
+  }
+
   .research-admin-link span {
     display: none;
   }

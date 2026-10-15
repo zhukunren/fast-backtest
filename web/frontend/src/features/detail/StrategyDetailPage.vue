@@ -14,11 +14,13 @@ import {
 } from 'vue'
 import {
   ArrowLeft,
+  ArrowUp,
   Fingerprint,
   GitCompareArrows,
   ChartNoAxesCombined,
   CircleCheck,
   Info,
+  MoreHorizontal,
   Play,
   RefreshCw,
   ReceiptText,
@@ -65,6 +67,9 @@ const stockSelection = ref<StockSelection | null>(null)
 const props = defineProps<{
   name: string
   returnTo?: string | null
+}>()
+const emit = defineEmits<{
+  'page-title': [page: { name: string; title: string }]
 }>()
 
 const returnHref = computed(() => safeWorkspaceReturnTarget(props.returnTo ?? null, 'strategies') || '/strategies')
@@ -167,7 +172,6 @@ const DETAIL_SUBSECTIONS: ReadonlyArray<DetailSubsectionNavItem> = [
 const activeSection = ref('overview')
 const visitedSections = ref(new Set(['overview']))
 const activeSubsection = ref<string | null>(null)
-const currentSection = computed(() => DETAIL_SECTIONS.find((section) => section.id === activeSection.value)!)
 const detailViewMode = ref<'simple' | 'advanced'>('advanced')
 const isResearchMode = computed(() => detailViewMode.value === 'advanced')
 
@@ -234,6 +238,12 @@ function setDetailViewMode(mode: 'simple' | 'advanced') {
 
 // 1. Data Composable
 const dataState = useStrategyData(() => props.name)
+watch(
+  () => [dataState.detail.value?.name, dataState.pageTitle.value, props.name] as const,
+  ([name, title, requestedName]) => {
+    if (name && name === requestedName) emit('page-title', { name, title })
+  },
+)
 const definitionOnly = computed(() => dataState.detail.value?.view === 'definition')
 const { selectedNames: comparisonNames, toggle: toggleComparison } = useCompareSelection(
   computed(() => [{ name: props.name, title: dataState.pageTitle.value }]),
@@ -245,6 +255,12 @@ const resultInformation = computed(() => [
   { label: '源码版本', value: String(dataState.detail.value?.catalog_entry?.strategy_version || '—') },
   { label: '结果更新时间', value: dataState.detailCreatedDate.value || '—' },
 ])
+
+function closeMoreActions(event: KeyboardEvent) {
+  const disclosure = event.currentTarget as HTMLDetailsElement
+  disclosure.open = false
+  disclosure.querySelector<HTMLElement>(':scope > summary')?.focus()
+}
 
 // 2. Holdings Composable
 const holdingsState = useStrategyHoldings({
@@ -695,21 +711,11 @@ watch(
       <section id="strategy-summary" class="strategy-identity-band" aria-labelledby="strategy-detail-title">
         <div class="repository-title-line">
           <div>
-            <p class="strategy-identity-overline">策略库 / 研究档案</p>
             <h1 id="strategy-detail-title">{{ dataState.pageTitle.value }}</h1>
           </div>
           <div class="research-topbar-actions">
-            <a
-              v-if="!definitionOnly"
-              class="primary-btn command-download"
-              :href="dataState.strategyReportUrl.value"
-              target="_blank"
-              rel="noreferrer"
-              aria-label="查看报告（新窗口）"
-              ><ReceiptText :size="14" />策略报告</a
-            >
             <button
-              class="secondary-btn rerun-command"
+              class="primary-btn rerun-command"
               type="button"
               aria-label="设置回测区间"
               :disabled="backtestActionPending"
@@ -719,33 +725,40 @@ watch(
                 rerunButtonText
               }}
             </button>
-            <span class="research-topbar-secondary" aria-label="其他操作">
-              <details class="repository-result-information">
-                <summary><Fingerprint :size="14" />结果信息</summary>
-                <dl>
-                  <div v-for="item in resultInformation" :key="item.label">
-                    <dt>{{ item.label }}</dt>
-                    <dd>{{ item.value }}</dd>
-                  </div>
-                </dl>
-              </details>
-              <button
-                class="secondary-btn detail-compare-button"
-                :aria-pressed="inComparison"
-                :disabled="!inComparison && comparisonNames.length >= 4"
-                @click="toggleComparison(props.name)"
-              >
-                <GitCompareArrows :size="14" />{{ inComparison ? '移出对比' : '加入对比' }}
-              </button>
-              <button
-                class="secondary-btn icon-btn command-refresh"
-                aria-label="刷新数据"
-                title="刷新数据"
-                @click="handlePageLoad"
-              >
-                <RefreshCw :size="14" />
-              </button>
-            </span>
+            <a
+              v-if="!definitionOnly"
+              class="secondary-btn command-download"
+              :href="dataState.strategyReportUrl.value"
+              target="_blank"
+              rel="noreferrer"
+              aria-label="查看报告（新窗口）"
+              ><ReceiptText :size="14" />策略报告</a
+            >
+            <button
+              class="secondary-btn detail-compare-button"
+              :aria-pressed="inComparison"
+              :disabled="!inComparison && comparisonNames.length >= 4"
+              @click="toggleComparison(props.name)"
+            >
+              <GitCompareArrows :size="14" />{{ inComparison ? '移出对比' : '加入对比' }}
+            </button>
+            <details class="repository-more-actions" @keydown.esc.prevent.stop="closeMoreActions">
+              <summary><MoreHorizontal :size="16" />更多</summary>
+              <div class="repository-more-content">
+                <details class="repository-result-information">
+                  <summary><Fingerprint :size="14" />结果信息</summary>
+                  <dl>
+                    <div v-for="item in resultInformation" :key="item.label">
+                      <dt>{{ item.label }}</dt>
+                      <dd>{{ item.value }}</dd>
+                    </div>
+                  </dl>
+                </details>
+                <button class="secondary-btn command-refresh" type="button" @click="handlePageLoad">
+                  <RefreshCw :size="14" />刷新数据
+                </button>
+              </div>
+            </details>
           </div>
         </div>
         <div class="strategy-identity-meta">
@@ -797,16 +810,14 @@ watch(
             :aria-selected="activeSection === section.id"
             :aria-current="activeSection === section.id ? 'location' : undefined"
             :aria-controls="'repository-tab-' + section.id"
+            :title="section.note"
             @click.prevent="scrollToSection(section.id)"
             >{{ section.label }}</a
           >
         </nav>
-        <div class="detail-location-bar">
-          <span
-            ><strong>{{ currentSection.label }}</strong
-            ><span>{{ currentSection.note }}</span></span
-          ><button type="button" @click="returnToSectionTop">回到本页顶部</button>
-        </div>
+        <button class="detail-return-top" type="button" aria-label="回到本页顶部" @click="returnToSectionTop">
+          <ArrowUp :size="14" aria-hidden="true" /><span>页首</span>
+        </button>
       </div>
       <div v-if="dataState.coreDataWarning.value" class="strategy-data-notice warning" role="alert">
         <span>{{ dataState.coreDataWarning.value }}</span>

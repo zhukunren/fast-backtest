@@ -73,6 +73,28 @@ def test_production_launcher_defaults_to_four_waitress_threads(monkeypatch) -> N
     assert calls[0]["threads"] == 4
 
 
+def test_production_launcher_accepts_explicit_token_length(monkeypatch) -> None:
+    calls = []
+    monkeypatch.setitem(sys.modules, "waitress", SimpleNamespace(serve=lambda app, **kwargs: calls.append(app)))
+    app = _App()
+    environment = {"WEB_SERVE_MODE": "production", "WEB_ADMIN_TOKEN": "601555", "WEB_ADMIN_TOKEN_MIN_LENGTH": "6"}
+    serve_web_app(app, event_logger=_logger, environ=environment)
+    assert calls == [app]
+    for token in ("", "12345"):
+        with pytest.raises(RuntimeError, match="at least 6"):
+            serve_web_app(app, event_logger=_logger, environ={**environment, "WEB_ADMIN_TOKEN": token})
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "invalid"])
+def test_production_launcher_rejects_invalid_token_length(value) -> None:
+    with pytest.raises(RuntimeError, match="positive integer"):
+        serve_web_app(
+            _App(),
+            event_logger=_logger,
+            environ={"WEB_SERVE_MODE": "production", "WEB_ADMIN_TOKEN": "x" * 32, "WEB_ADMIN_TOKEN_MIN_LENGTH": value},
+        )
+
+
 @pytest.mark.parametrize("value", ["0", "-1", "65", "not-an-integer"])
 def test_launcher_rejects_invalid_thread_count(value: str) -> None:
     with pytest.raises(RuntimeError, match="WEB_THREADS must be an integer between 1 and 64"):

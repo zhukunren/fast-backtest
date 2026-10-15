@@ -685,15 +685,20 @@ export interface BacktestWindow {
 
 export interface BacktestProgress {
   running: boolean
+  status?: string
   task_id?: string
+  names?: string[]
   total?: number
   completed?: number
   current?: string
   elapsed_sec?: number
   task_age_sec?: number
-  updated_at?: string
-  finished_at?: string
+  start_time?: number
+  queued_at?: number
+  updated_at?: number | string
+  finished_at?: number | string
   cancelled?: boolean
+  cancellation_requested?: boolean
   failed?: boolean
   error?: string
   results?: BacktestRunResult[]

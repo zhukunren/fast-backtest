@@ -5,21 +5,21 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "prebuild": "node scripts/clean-dist.mjs",
     "test": "vitest",
-    "test:unit": "vitest run --coverage",
+    "test:build": "node --test scripts/build-checks.mjs",
+    "test:unit": "npm run test:build && vitest run --coverage",
     "test:coverage:all": "vitest run --config vitest.all.config.ts --coverage",
     "audit:dependencies": "python ../../tools/audit_frontend_dependencies.py",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "vue-tsc --noEmit",
-    "build": "vue-tsc -b && vite build",
+    "build": "node scripts/build.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
     "@lucide/vue": "^1.26.0",
     "echarts": "^6.1.0",
-    "vue": "^3.5.40"
+    "vue": "^3.5.44"
   },
   "devDependencies": {
     "@types/node": "^24.13.3",

@@ -1,38 +1,44 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Bot, Check, Code, Download, ExternalLink, LogIn, Play, RefreshCw, Square, Upload } from '@lucide/vue'
-import { getJson, HttpError, postJson } from '../../api/http'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import {
+  Bot,
+  Check,
+  ChevronDown,
+  ExternalLink,
+  FileText,
+  ListFilter,
+  LogIn,
+  Play,
+  Plus,
+  Search,
+  Settings2,
+  Sparkles,
+  Trash2,
+  X,
+} from '@lucide/vue'
+import { deleteJson, getJson, HttpError, postJson } from '../../api/http'
 import { readStoredAdminToken, storeAdminToken } from '../../api/admin-auth'
+import type { BacktestProgress } from '../../types/library'
+import {
+  cacheExportTasks,
+  isCacheExportTaskActive,
+  refreshCacheExportTask,
+  trackCacheExportTask,
+} from '../../stores/cacheExportStore'
 
-interface Result {
-  iteration: number
-  valid: boolean
-  qualified?: boolean
-  validated?: boolean
-  error?: string
-  metrics?: Record<string, number>
-  objective?: { unmet?: string[] }
-}
-interface Run {
-  task_id: string
-  status: string
-  running: boolean
-  iteration: number
-  total: number
-  current: string
-  error?: string
-  results: Result[]
-  elapsed_sec: number
-  installed_strategy?: string
-  request: {
-    requirement: string
-    start_date: string
-    end_date: string
-    portfolio_engine?: string | null
-    run_mode?: string
-    single_stock_code?: string
-  }
-}
+import CodexRunCard from './CodexRunCard.vue'
+import CodexBriefPanel from './CodexBriefPanel.vue'
+import PortfolioRulesDemo from './PortfolioRulesDemo.vue'
+import type { Run } from './codexTypes'
+import {
+  formatRecordTime,
+  groupRunRecords,
+  isPortfolioRule,
+  portfolioRuleLabel,
+  portfolioRuleLabels,
+  runRecordTime,
+  serviceMessage,
+} from './codexPresentation'
 interface Account {
   available: boolean
   authenticated: boolean
@@ -48,6 +54,14 @@ interface Capability {
 const capabilities = ref<{ engines: Capability[]; modes: Capability[] }>({ engines: [], modes: [] })
 const capabilitiesReady = ref(false)
 const portfolioEngine = ref('slot_broker')
+const selectableEngines = computed(() =>
+  Object.entries(portfolioRuleLabels).map(([id, label]) => ({
+    id,
+    label,
+    modes: capabilities.value.engines.find((item) => item.id === id)?.modes || [],
+  })),
+)
+const historicalEngine = computed(() => !isPortfolioRule(portfolioEngine.value))
 const runMode = ref('curve')
 const singleStock = ref('300001.SZ')
 const targetExposure = ref(100)
@@ -62,16 +76,29 @@ const engineCapability = computed(() => capabilities.value.engines.find((item) =
 watch(runMode, (value) => {
   if (value !== 'single' && !engineCapability.value?.modes?.includes(value)) portfolioEngine.value = 'slot_broker'
 })
-watch(portfolioEngine, (value) => {
-  frequency.value = value === 'fixed_rebalance' ? 'month_start' : 'daily'
-})
+watch(
+  portfolioEngine,
+  (value) => {
+    frequency.value = value === 'fixed_rebalance' ? 'month_start' : 'daily'
+  },
+  { flush: 'sync' },
+)
 const account = ref<Account | null>(null)
 const runs = ref<Run[]>([])
 const selectedId = ref('')
 const selected = computed(() => runs.value.find((run) => run.task_id === selectedId.value))
 const active = computed(() => runs.value.some((run) => run.running))
 const requirement = ref('')
-const model = ref('')
+const DEFAULT_MODEL = 'gpt-5.6-sol'
+const model = ref(DEFAULT_MODEL)
+const modelOptions = computed(() =>
+  (account.value?.models || []).map((item) => ({
+    ...item,
+    disabled: /astra/i.test(`${item.id} ${item.name}`),
+  })),
+)
+const selectedModel = computed(() => modelOptions.value.find((item) => item.id === model.value))
+const blockedModel = computed(() => selectedModel.value?.disabled || /astra/i.test(model.value))
 const startDate = ref('2024-01-01')
 const today = new Date()
 const endDate = ref(
@@ -93,15 +120,104 @@ const source = ref('')
 const runConfig = ref('')
 const showSource = ref(false)
 const installed = ref<Record<string, string>>({})
-const cacheRun = ref<Record<string, string>>({})
-let timer: ReturnType<typeof setTimeout> | undefined
-let disposed = false
-let refreshing = false
-const controller = new AbortController()
+const historySearch = ref('')
+const historyFilter = ref('all')
+const historyOpen = ref(false)
+const advancedOpen = ref(false)
+const conditionsOpen = ref(true)
+const filteredRuns = computed(() =>
+  runs.value.filter((run) => {
+    const matchesStatus =
+      historyFilter.value === 'all' || (historyFilter.value === 'running' ? run.running : run.status === 'qualified')
+    return (
+      matchesStatus &&
+      `${run.request.requirement} ${run.task_id}`
+        .toLocaleLowerCase()
+        .includes(historySearch.value.trim().toLocaleLowerCase())
+    )
+  }),
+)
+const runningCount = computed(() => runs.value.filter((run) => run.running).length)
+const historyGroups = computed(() => groupRunRecords(filteredRuns.value))
+const settingsForm = ref<HTMLFormElement | null>(null)
+const workspaceTitle = ref<HTMLElement | null>(null)
+const deleteDialog = ref<HTMLElement | null>(null)
+const deleteTarget = ref<Run | null>(null)
+const deleteError = ref('')
+const deleteFeedback = ref('')
+const deleting = ref(false)
+const deletedRunIds = new Set<string>()
+let deleteTrigger: HTMLElement | null = null
+let previousBodyOverflow: string | undefined
+const deletionBlocked = computed(() => !!runs.value.find((run) => run.task_id === deleteTarget.value?.task_id)?.running)
+function restoreDeleteScroll() {
+  if (previousBodyOverflow == null) return
+  document.body.style.overflow = previousBodyOverflow
+  previousBodyOverflow = undefined
+}
+watch(deleteTarget, (target) => {
+  if (!target) restoreDeleteScroll()
+  else if (previousBodyOverflow == null) {
+    previousBodyOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+  }
+})
+let initialSelection = true
+const configurationSummary = computed(() => {
+  const mode = capabilityLabel(runMode.value, true)
+  if (runMode.value === 'single') return `${mode} · ${singleStock.value}`
+  const allocation = configured.value
+    ? `${weights.value.length} 只股票`
+    : dynamic.value
+      ? `${targetExposure.value}% 仓位 · 最多 ${maxPositions.value} 只`
+      : `${slotsJ.value} 组 × ${slotsI.value} 只`
+  return `${mode} · ${capabilityLabel(portfolioEngine.value)} · ${allocation}`
+})
+const strategyDisabled = computed(
+  () =>
+    busy.value ||
+    needsAuth.value ||
+    active.value ||
+    !capabilitiesReady.value ||
+    (runMode.value !== 'single' && historicalEngine.value) ||
+    (runMode.value !== 'single' && !engineCapability.value?.modes?.includes(runMode.value)) ||
+    (!configured.value &&
+      (!account.value?.authenticated || !requirement.value.trim() || !selectedModel.value || blockedModel.value)) ||
+    (configured.value && Math.abs(weightTotal.value - 100) > 0.000001),
+)
+const submissionHint = computed(() => {
+  if (busy.value) return '正在处理请求…'
+  if (needsAuth.value) return '请先填写访问令牌并连接。'
+  if (active.value) return '请等待当前任务结束。'
+  if (!capabilitiesReady.value) return '正在加载配置…'
+  if (runMode.value !== 'single' && historicalEngine.value) return '请选择新的组合方式后提交。'
+  if (runMode.value !== 'single' && !engineCapability.value?.modes?.includes(runMode.value))
+    return '当前模式不支持此组合方式，请重新选择。'
+  if (configured.value) return Math.abs(weightTotal.value - 100) > 0.000001 ? '请将股票权重合计调整为 100%。' : ''
+  if (!account.value?.authenticated) return '请先连接策略服务。'
+  if (blockedModel.value) return 'Astra 暂不可选，请选择其他模型。'
+  if (!selectedModel.value) return '所选模型当前不可用，请选择其他模型。'
+  return ''
+})
+const starters = [
+  {
+    label: '趋势动量',
+    text: '生成 A 股日线趋势动量策略：结合价格趋势与成交量确认买入，按动量强度排序，并设置明确的离场和风险控制规则。',
+  },
+  {
+    label: '回调修复',
+    text: '生成 A 股日线回调修复策略：在中期上升趋势中寻找缩量回调后的企稳信号，按修复强度排序，并定义趋势失效时的离场规则。',
+  },
+  {
+    label: '风险控制',
+    text: '生成 A 股日线策略：选择趋势稳定、波动较低的股票，明确买入确认、排序、止盈与止损规则，重点控制组合回撤。',
+  },
+]
 const labels: Record<string, string> = {
   starting: '准备中',
   generating: '生成中',
   backtesting: '回测中',
+  waiting_memory: '等待内存',
   cancelling: '取消中',
   qualified: '目标达成',
   validated: '单股验证通过',
@@ -109,31 +225,116 @@ const labels: Record<string, string> = {
   failed: '失败',
   cancelled: '已取消',
 }
+async function focusRequest() {
+  await nextTick()
+  settingsForm.value?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+  settingsForm.value?.querySelector<HTMLTextAreaElement>('textarea')?.focus()
+}
+function useStarter(text: string) {
+  requirement.value = text
+  void focusRequest()
+}
+function newTask() {
+  initialSelection = false
+  selectedId.value = ''
+  requirement.value = ''
+  model.value = DEFAULT_MODEL
+  if (historicalEngine.value) portfolioEngine.value = 'slot_broker'
+  source.value = ''
+  runConfig.value = ''
+  showSource.value = false
+  error.value = ''
+  historySearch.value = ''
+  historyFilter.value = 'all'
+  historyOpen.value = false
+  conditionsOpen.value = true
+  void nextTick(focusRequest)
+}
+function reuseConditions() {
+  const run = selected.value
+  if (!run) return
+  newTask()
+  restoreConditions(run)
+  if (blockedModel.value) model.value = DEFAULT_MODEL
+  requirement.value = run.request.requirement
+  minReturn.value = run.request.min_return == null ? '' : run.request.min_return * 100
+  maxDrawdown.value = run.request.max_drawdown == null ? '' : run.request.max_drawdown * 100
+  minWinRate.value = run.request.min_win_rate == null ? '' : run.request.min_win_rate * 100
+  conditionsOpen.value = true
+}
+function restoreConditions(run?: Run) {
+  if (!run) return
+  const request = run.request
+  const isoDate = (date: string) =>
+    /^\d{8}$/.test(date) ? `${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6)}` : date
+  startDate.value = isoDate(request.start_date)
+  endDate.value = isoDate(request.end_date)
+  runMode.value = request.run_mode || 'curve'
+  portfolioEngine.value = request.portfolio_engine || 'slot_broker'
+  if (request.model) model.value = request.model
+  if (request.single_stock_code) singleStock.value = request.single_stock_code
+  if (request.iterations) iterations.value = request.iterations
+  if (request.portfolio_num_j) slotsJ.value = request.portfolio_num_j
+  if (request.portfolio_num_i) slotsI.value = request.portfolio_num_i
+  if (request.target_exposure != null) targetExposure.value = request.target_exposure * 100
+  if (request.max_positions) maxPositions.value = request.max_positions
+  if (request.rebalance_frequency) frequency.value = request.rebalance_frequency
+  if (request.target_weights)
+    weights.value = Object.entries(request.target_weights).map(([symbol, value]) => ({ symbol, percent: value * 100 }))
+  if ('min_return' in request) minReturn.value = request.min_return == null ? '' : request.min_return * 100
+  if ('max_drawdown' in request) maxDrawdown.value = request.max_drawdown == null ? '' : request.max_drawdown * 100
+  if ('min_win_rate' in request) minWinRate.value = request.min_win_rate == null ? '' : request.min_win_rate * 100
+}
+async function submitStrategy() {
+  if (strategyDisabled.value || !settingsForm.value) return
+  // Reveal invalid controls before native validation tries to focus a closed section.
+  const invalid = Array.from(
+    settingsForm.value.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
+      'input, select, textarea',
+    ),
+  ).find((field) => field.willValidate && !field.validity.valid)
+  if (invalid) {
+    if (invalid.closest('.advanced-settings')) advancedOpen.value = true
+    if (invalid.closest('.production-settings')) conditionsOpen.value = true
+    await nextTick()
+  }
+  if (!settingsForm.value.reportValidity()) return
+  await submit()
+}
+let timer: ReturnType<typeof setTimeout> | undefined
+let disposed = false
+let refreshing = false
+const controller = new AbortController()
 
 function message(cause: unknown) {
   if (cause instanceof HttpError && cause.status === 401) {
     needsAuth.value = true
     return '请输入访问令牌'
   }
-  return cause instanceof Error ? cause.message : '请求失败'
+  return cause instanceof Error ? serviceMessage(cause.message) : '请求失败'
 }
-async function refresh() {
+async function refresh(includeAccount = true) {
   if (disposed || refreshing) return
   refreshing = true
   try {
     const [status, history, choices] = await Promise.all([
-      getJson<Account>('/api/codex/status', controller.signal, true),
+      includeAccount ? getJson<Account>('/api/codex/status', controller.signal, true) : Promise.resolve(account.value),
       getJson<{ runs: Run[] }>('/api/codex/runs', controller.signal, true),
-      getJson<{ engines: Capability[]; modes: Capability[] }>('/api/codex/capabilities', controller.signal, true),
+      capabilitiesReady.value
+        ? Promise.resolve(capabilities.value)
+        : getJson<{ engines: Capability[]; modes: Capability[] }>('/api/codex/capabilities', controller.signal, true),
     ])
     if (disposed) return
     account.value = status
     capabilities.value = choices
     capabilitiesReady.value = true
-    runs.value = history.runs
-    for (const run of history.runs) if (run.installed_strategy) installed.value[run.task_id] = run.installed_strategy
-    if (!selectedId.value && history.runs[0]) selectedId.value = history.runs[0].task_id
-    if (status.authenticated) loginUrl.value = ''
+    runs.value = history.runs.filter((run) => !deletedRunIds.has(run.task_id))
+    for (const run of runs.value) if (run.installed_strategy) installed.value[run.task_id] = run.installed_strategy
+    if (initialSelection) {
+      initialSelection = false
+      if (runs.value[0]) select(runs.value[0])
+    }
+    if (status?.authenticated) loginUrl.value = ''
     needsAuth.value = false
   } catch (cause) {
     if (!disposed) error.value = message(cause)
@@ -148,8 +349,8 @@ function submitAdminToken() {
   void refresh()
 }
 async function poll() {
-  await refresh()
-  if (!disposed) timer = setTimeout(poll, 3000)
+  await refresh(!account.value || !!loginUrl.value)
+  if (!disposed) timer = setTimeout(poll, active.value ? 1000 : 3000)
 }
 async function command<T extends { error?: string }>(url: string, data: unknown): Promise<T> {
   const response = await postJson<T>(url, data, true)
@@ -203,6 +404,9 @@ async function submit() {
           : Number(minWinRate.value) / 100,
     })
     selectedId.value = result.run.task_id
+    historyFilter.value = 'all'
+    runs.value = [result.run, ...runs.value.filter((item) => item.task_id !== result.run.task_id)]
+    requirement.value = ''
     source.value = ''
     runConfig.value = ''
     showSource.value = false
@@ -225,6 +429,13 @@ async function cancel() {
     await refresh()
   })
 }
+async function resume() {
+  const id = selectedId.value
+  await act(async () => {
+    await command(`/api/codex/runs/${id}/resume`, {})
+    await refresh()
+  })
+}
 async function viewSource() {
   const id = selectedId.value
   await act(async () => {
@@ -241,11 +452,103 @@ async function viewSource() {
   })
 }
 function select(run: Run) {
+  initialSelection = false
   selectedId.value = run.task_id
+  restoreConditions(run)
   source.value = ''
   runConfig.value = ''
   showSource.value = false
+  historyOpen.value = false
   error.value = ''
+}
+async function openDeleteDialog(run: Run, event: Event) {
+  if (busy.value || run.running) return
+  deleteTrigger = event.currentTarget as HTMLElement | null
+  deleteTarget.value = run
+  deleteError.value = ''
+  await nextTick()
+  deleteDialog.value?.querySelector<HTMLElement>('[data-delete-cancel]')?.focus()
+}
+async function restoreDeleteFocus() {
+  await nextTick()
+  if (deleteTrigger?.isConnected) deleteTrigger.focus()
+  else workspaceTitle.value?.focus()
+  deleteTrigger = null
+}
+function closeDeleteDialog() {
+  if (deleting.value) return
+  deleteTarget.value = null
+  deleteError.value = ''
+  void restoreDeleteFocus()
+}
+function handleDeleteKeydown(event: KeyboardEvent) {
+  if (!deleteTarget.value) return
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    closeDeleteDialog()
+    return
+  }
+  if (event.key !== 'Tab') return
+  const focusable = Array.from(deleteDialog.value?.querySelectorAll<HTMLElement>('button:not(:disabled)') || [])
+  const first = focusable[0]
+  const last = focusable.at(-1)
+  if (!first || !last) {
+    event.preventDefault()
+    deleteDialog.value?.focus()
+  } else if (!deleteDialog.value?.contains(document.activeElement)) {
+    event.preventDefault()
+    ;(event.shiftKey ? last : first).focus()
+  } else if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault()
+    first.focus()
+  }
+}
+async function confirmDelete() {
+  const target = deleteTarget.value
+  if (!target || busy.value || deletionBlocked.value) return
+  busy.value = true
+  deleting.value = true
+  deleteError.value = ''
+  let removed = false
+  try {
+    const response = await deleteJson<{ deleted?: boolean; task_id?: string; error?: string }>(
+      `/api/codex/runs/${encodeURIComponent(target.task_id)}`,
+      true,
+    )
+    if (disposed) return
+    if (
+      response.status !== 404 &&
+      (!response.ok || !response.data?.deleted || response.data.task_id !== target.task_id)
+    )
+      throw new HttpError(response.status, response.data?.error || '未能确认删除结果，请重试。')
+    const index = filteredRuns.value.findIndex((run) => run.task_id === target.task_id)
+    deletedRunIds.add(target.task_id)
+    runs.value = runs.value.filter((run) => run.task_id !== target.task_id)
+    delete installed.value[target.task_id]
+    if (selectedId.value === target.task_id) {
+      const next = filteredRuns.value[Math.max(0, index)] || filteredRuns.value.at(-1) || runs.value[0]
+      if (next) select(next)
+      else newTask()
+    }
+    deleteFeedback.value = response.status === 404 ? '该生产记录已不存在，列表已更新。' : '生产记录已删除。'
+    deleteTarget.value = null
+    removed = true
+  } catch (cause) {
+    if (!disposed) {
+      deleteError.value = message(cause)
+      if (cause instanceof HttpError && cause.status === 409) await refresh(false)
+    }
+  } finally {
+    busy.value = false
+    deleting.value = false
+    if (removed && !disposed) {
+      deleteTrigger = null
+      void restoreDeleteFocus()
+    }
+  }
 }
 async function install() {
   const id = selectedId.value
@@ -256,11 +559,13 @@ async function install() {
 }
 async function exportCache() {
   const id = selectedId.value
+  const strategyName = installed.value[id]
+  if (!strategyName || isCacheExportTaskActive(cacheExportTasks.value[id])) return
   await act(async () => {
-    const result = await command<{ progress: { task_id: string }; error?: string }>('/api/strategy-runs', {
-      names: [installed.value[id]],
+    const result = await command<{ progress: BacktestProgress; error?: string }>('/api/strategy-runs', {
+      names: [strategyName],
     })
-    cacheRun.value[id] = result.progress.task_id
+    trackCacheExportTask(id, strategyName, result.progress)
   })
 }
 function download(filename = 'strategy.py', content = source.value) {
@@ -271,21 +576,18 @@ function download(filename = 'strategy.py', content = source.value) {
   anchor.click()
   URL.revokeObjectURL(url)
 }
-function percent(value: number | undefined) {
-  return typeof value !== 'number' || !Number.isFinite(value) ? '-' : `${(value * 100).toFixed(2)}%`
-}
 function capabilityLabel(id: string | null | undefined, mode = false) {
-  return (
-    (mode ? capabilities.value.modes : capabilities.value.engines).find((item) => item.id === id)?.label ||
-    id ||
-    '单股，无组合引擎'
-  )
+  if (!mode) return portfolioRuleLabel(id)
+  return capabilities.value.modes.find((item) => item.id === id)?.label || '未设置'
 }
 onMounted(() => {
+  window.addEventListener('keydown', handleDeleteKeydown)
   void poll()
 })
 onBeforeUnmount(() => {
   disposed = true
+  restoreDeleteScroll()
+  window.removeEventListener('keydown', handleDeleteKeydown)
   controller.abort()
   if (timer) clearTimeout(timer)
 })
@@ -293,706 +595,485 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="codex-page">
-    <div class="codex-heading">
-      <div>
-        <h1><Bot :size="23" />Codex 策略生产</h1>
+    <header class="codex-heading">
+      <div class="page-title">
+        <h1>策略生产</h1>
+        <p class="codex-subtitle">固定条件 · 持续迭代 · 达标即停</p>
       </div>
       <div class="codex-account">
-        <span class="account-indicator" :class="{ connected: account?.authenticated }"></span>
-        <span>{{ loading ? '连接中' : account?.authenticated ? '本机账号已登录' : '本机账号未登录' }}</span>
-        <button
-          type="button"
-          class="icon-command"
-          title="刷新连接状态"
-          aria-label="刷新连接状态"
-          :disabled="busy"
-          @click="refresh"
-        >
-          <RefreshCw :size="16" />
+        <PortfolioRulesDemo :engine="selected?.request.portfolio_engine || portfolioEngine" />
+        <span class="connection-state"
+          ><i class="account-indicator" :class="{ connected: account?.authenticated }"></i>
+          {{ loading ? '连接中' : account?.authenticated ? '策略服务已连接' : '策略服务未连接' }}
+        </span>
+        <button v-if="!loading && !account?.authenticated" type="button" :disabled="busy" @click="login">
+          <LogIn :size="15" />连接策略服务
         </button>
-        <button v-if="!account?.authenticated" type="button" :disabled="busy" @click="login">
-          <LogIn :size="16" />登录 Codex
-        </button>
-        <a v-if="loginUrl" :href="loginUrl" target="_blank" rel="noopener noreferrer"
-          ><ExternalLink :size="16" />完成账号登录</a
-        >
+        <a v-if="loginUrl" :href="loginUrl" target="_blank" rel="noopener noreferrer">
+          <ExternalLink :size="15" />完成账号登录
+        </a>
       </div>
-    </div>
+    </header>
     <form v-if="needsAuth" class="codex-auth" @submit.prevent="submitAdminToken">
-      <label for="codex-token">访问令牌</label
-      ><input id="codex-token" v-model="token" type="password" autocomplete="off" /><button type="submit">
-        <Check :size="16" />连接
-      </button>
+      <label for="codex-token">访问令牌</label>
+      <input id="codex-token" v-model="token" type="password" autocomplete="off" />
+      <button type="submit"><Check :size="16" />连接</button>
     </form>
-    <div v-if="error || account?.error" role="alert" class="codex-error">{{ error || account?.error }}</div>
+    <div v-if="error || account?.error" role="alert" class="codex-error">
+      {{ serviceMessage(error || account?.error) }}
+    </div>
+    <p v-if="deleteFeedback" class="codex-delete-feedback" role="status">{{ deleteFeedback }}</p>
+
     <div class="codex-workspace">
-      <form class="codex-request" @submit.prevent="submit">
-        <fieldset :disabled="busy || active">
-          <h2>新建策略</h2>
-          <label for="codex-mode">运行模式</label
-          ><select id="codex-mode" v-model="runMode">
-            <option v-for="item in capabilities.modes" :key="item.id" :value="item.id">{{ item.label }}</option>
-          </select>
-          <p class="codex-help">{{ capabilities.modes.find((item) => item.id === runMode)?.description }}</p>
-          <template v-if="runMode !== 'single'">
-            <label for="codex-engine">组合方式</label
-            ><select id="codex-engine" v-model="portfolioEngine">
-              <option
-                v-for="item in capabilities.engines"
-                :key="item.id"
-                :value="item.id"
-                :disabled="!item.modes?.includes(runMode)"
-              >
-                {{ item.label }}
-              </option>
-            </select>
-            <p class="codex-help">{{ engineCapability?.description }}</p>
-          </template>
-          <label for="strategy-requirement">策略要求</label>
-          <textarea
-            id="strategy-requirement"
-            v-model="requirement"
-            :required="!configured"
-            maxlength="12000"
-            rows="7"
-            :placeholder="configured ? '可选：固定组合的名称与用途' : 'A 股日线策略：买入、卖出、排序及风控要求'"
-          />
-          <template v-if="!configured"
-            ><label for="codex-model">模型</label
-            ><select id="codex-model" v-model="model">
-              <option value="">账号默认模型</option>
-              <option v-for="item in account?.models || []" :key="item.id" :value="item.id">{{ item.name }}</option>
-            </select></template
-          >
-          <h3>回测条件</h3>
-          <div class="codex-fields">
-            <label>开始日期<input v-model="startDate" type="date" required /></label>
-            <label>结束日期<input v-model="endDate" type="date" required :min="startDate" /></label>
-            <template v-if="usesSlots"
-              ><label>组合数量<input v-model.number="slotsJ" type="number" required min="1" max="20" step="1" /></label>
-              <label>每组持仓<input v-model.number="slotsI" type="number" required min="1" max="20" step="1" /></label
-            ></template>
-            <label v-if="runMode === 'single'"
-              >股票代码<input
-                id="codex-single-stock"
-                v-model="singleStock"
-                required
-                pattern="[0-9]{6}\.(SH|SZ)"
-                placeholder="300001.SZ"
-            /></label>
-            <template v-if="dynamic"
-              ><label
-                >目标总仓位 (%)<input
-                  id="codex-exposure"
-                  v-model.number="targetExposure"
-                  type="number"
-                  required
-                  min="0.1"
-                  max="100"
-                  step="0.1"
-              /></label>
-              <label
-                >最多持仓数<input
-                  id="codex-max-positions"
-                  v-model.number="maxPositions"
-                  type="number"
-                  required
-                  min="1"
-                  max="20"
-                  step="1" /></label
-            ></template>
-            <label v-if="dynamic || configured"
-              >调仓频率<select id="codex-frequency" v-model="frequency">
-                <option value="daily">每天</option>
-                <option :value="configured ? 'week_start' : 'week_end'">
-                  {{ configured ? '周初' : '周末决策，下一交易日执行' }}
-                </option>
-                <option :value="configured ? 'month_start' : 'month_end'">
-                  {{ configured ? '月初' : '月末决策，下一交易日执行' }}
-                </option>
-              </select></label
-            >
-          </div>
-          <div v-if="configured" class="codex-weights">
-            <h3>固定股票权重</h3>
-            <div v-for="(item, index) in weights" :key="index" class="codex-weight-row">
-              <label
-                >股票代码<input
-                  v-model="item.symbol"
-                  required
-                  pattern="[0-9]{6}\.(SH|SZ)"
-                  placeholder="300001.SZ" /></label
-              ><label
-                >权重 (%)<input
-                  v-model.number="item.percent"
-                  type="number"
-                  required
-                  min="0.1"
-                  max="100"
-                  step="0.1" /></label
-              ><button type="button" :disabled="weights.length === 1" @click="weights.splice(index, 1)">移除</button>
-            </div>
-            <button type="button" :disabled="weights.length >= 20" @click="weights.push({ symbol: '', percent: 10 })">
-              添加股票
-            </button>
-            <p class="codex-help">
-              总权重 {{ weightTotal.toFixed(1) }}%，须为 100%，不自动归一化。固定配置只回测一次，无需登录模型账号。
-            </p>
-          </div>
-          <h3>{{ runMode === 'single' ? '调试条件' : '绩效目标' }}</h3>
-          <div class="codex-fields">
-            <template v-if="runMode === 'curve'"
-              ><label>累计收益下限 (%)<input v-model.number="minReturn" type="number" min="0" step="0.1" /></label>
-              <label
-                >最大回撤上限 (%)<input
-                  v-model.number="maxDrawdown"
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="0.1" /></label
-            ></template>
-            <label v-if="runMode !== 'single' && !configured"
-              >实际交易胜率下限 (%)<input
-                id="codex-win-rate"
-                v-model.number="minWinRate"
-                type="number"
-                :required="runMode === 'assess'"
-                min="0"
-                max="100"
-                step="0.1"
-            /></label>
-            <label v-if="!configured"
-              >最多迭代轮数<input v-model.number="iterations" type="number" required min="1" max="20" step="1"
-            /></label>
-          </div>
-          <p class="codex-help">
-            任务开始后，组合方式、运行模式与回测条件在所有迭代中固定。{{
-              runMode !== 'curve' ? '此模式可下载源码和配置，不安装到组合净值目录。' : ''
-            }}
-          </p>
+      <aside class="codex-sidebar" :class="{ 'is-open': historyOpen }" aria-label="研究记录">
+        <div class="sidebar-actions">
+          <button type="button" class="new-task" :disabled="busy" @click="newTask"><Plus :size="16" />新建任务</button>
           <button
-            class="codex-primary"
-            type="submit"
-            :disabled="
-              busy ||
-              active ||
-              !capabilitiesReady ||
-              (!configured && !account?.authenticated) ||
-              (configured && Math.abs(weightTotal - 100) > 0.000001)
-            "
+            type="button"
+            class="history-toggle"
+            :aria-expanded="historyOpen"
+            aria-controls="codex-history-panel"
+            @click="historyOpen = !historyOpen"
           >
-            <Play :size="16" />{{ configured ? '回测固定组合' : runMode === 'single' ? '生成并调试' : '开始生成' }}
+            <ListFilter :size="15" />记录<ChevronDown :size="12" />
           </button>
-        </fieldset>
-      </form>
-      <section class="codex-results">
-        <div class="codex-results-header">
-          <h2>生产任务</h2>
-          <span>{{ runs.length }} 条记录</span>
         </div>
-        <div v-if="!runs.length" class="codex-empty">
-          <Bot :size="32" /><span>{{ loading ? '正在读取任务' : '暂无生产任务' }}</span>
-        </div>
-        <div v-else class="codex-task-layout">
-          <nav class="codex-history" aria-label="生产任务">
-            <button
-              v-for="run in runs"
-              :key="run.task_id"
-              type="button"
-              :aria-current="run.task_id === selectedId ? 'true' : undefined"
-              @click="select(run)"
-            >
-              <strong>{{ run.request.requirement }}</strong
-              ><span>{{ labels[run.status] || run.status }} · 第 {{ run.iteration }} 轮</span>
+        <div id="codex-history-panel" class="sidebar-content">
+          <label class="codex-task-search"
+            ><Search :size="15" /><input
+              v-model="historySearch"
+              type="search"
+              aria-label="搜索生产任务"
+              placeholder="搜索记录"
+          /></label>
+          <div class="sidebar-section-heading">
+            <h2>生产记录</h2>
+            <span>{{ runs.length }}</span>
+          </div>
+          <div class="history-filters" role="group" aria-label="筛选生产任务">
+            <button type="button" :aria-pressed="historyFilter === 'all'" @click="historyFilter = 'all'">全部</button>
+            <button type="button" :aria-pressed="historyFilter === 'running'" @click="historyFilter = 'running'">
+              进行中<span v-if="runningCount">{{ runningCount }}</span>
             </button>
-          </nav>
-          <div v-if="selected" class="codex-detail">
-            <div class="codex-detail-heading">
-              <h3>{{ labels[selected.status] || selected.status }}</h3>
-              <span>{{ selected.elapsed_sec.toFixed(1) }} 秒</span>
-            </div>
-            <p class="codex-request-text">{{ selected.request.requirement }}</p>
-            <div class="codex-run-conditions">
-              {{ selected.request.start_date }} 至 {{ selected.request.end_date
-              }}<span>第 {{ selected.iteration }} / {{ selected.total }} 轮</span>
-            </div>
-            <p class="codex-help">
-              {{ capabilityLabel(selected.request.run_mode || 'curve', true) }} ·
-              {{
-                capabilityLabel(
-                  selected.request.run_mode === 'single' ? null : selected.request.portfolio_engine || 'slot_broker',
-                )
-              }}{{ selected.request.single_stock_code ? ' · ' + selected.request.single_stock_code : '' }}
-            </p>
-            <progress
-              v-if="selected.running"
-              :value="selected.iteration - 1"
-              :max="selected.total"
-              aria-label="生成进度"
-            ></progress>
-            <p v-if="selected.current" class="codex-current">{{ selected.current }}</p>
-            <div v-if="selected.error" class="codex-error" role="status">{{ selected.error }}</div>
-            <div class="codex-toolbar">
-              <button
-                v-if="selected.running"
-                type="button"
-                :disabled="busy || selected.status === 'cancelling'"
-                @click="cancel"
+            <button type="button" :aria-pressed="historyFilter === 'qualified'" @click="historyFilter = 'qualified'">
+              已达标
+            </button>
+          </div>
+          <nav class="codex-history" aria-label="生产任务">
+            <div v-for="group in historyGroups" :key="group.label" class="history-run-group">
+              <p v-if="group.label" class="history-date-heading">{{ group.label }}</p>
+              <div
+                v-for="run in group.runs"
+                :key="run.task_id"
+                class="history-run-row"
+                :class="{ 'is-selected': run.task_id === selectedId }"
               >
-                <Square :size="15" />取消任务
-              </button>
-              <button type="button" :disabled="busy || selected.running" @click="viewSource">
-                <Code :size="16" />策略源码
-              </button>
-              <button
-                v-if="
-                  selected.status === 'qualified' &&
-                  (selected.request.run_mode || 'curve') === 'curve' &&
-                  !installed[selectedId]
-                "
-                type="button"
-                :disabled="busy || active"
-                @click="install"
-              >
-                <Upload :size="16" />安装到策略库
-              </button>
-              <button
-                v-if="installed[selectedId] && !cacheRun[selectedId]"
-                type="button"
-                :disabled="busy || active"
-                @click="exportCache"
-              >
-                <Play :size="16" />回测并导出缓存
-              </button>
-              <a v-if="installed[selectedId]" :href="`/strategies/${installed[selectedId]}`"
-                ><ExternalLink :size="16" />策略详情</a
-              >
-            </div>
-            <p v-if="cacheRun[selectedId]" class="codex-current">缓存导出任务已提交：{{ cacheRun[selectedId] }}</p>
-            <div class="codex-table-scroll">
-              <table v-if="selected.results.length">
-                <thead>
-                  <tr>
-                    <th>轮次</th>
-                    <th>回测</th>
-                    <th>累计收益</th>
-                    <th>最大回撤</th>
-                    <th>实际胜率</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <template v-for="result in selected.results" :key="result.iteration"
-                    ><tr>
-                      <td>{{ result.iteration }}</td>
-                      <td>
-                        {{
-                          result.validated
-                            ? '单股验证通过'
-                            : result.qualified
-                              ? '达标'
-                              : result.valid
-                                ? '未达标'
-                                : '无效'
-                        }}
-                      </td>
-                      <td>{{ percent(result.metrics?.cum_return) }}</td>
-                      <td>{{ percent(result.metrics?.max_drawdown) }}</td>
-                      <td>{{ percent(result.metrics?.actual_segment_win_rate) }}</td>
-                    </tr>
-                    <tr v-if="result.error">
-                      <td colspan="5" class="iteration-error">{{ result.error }}</td>
-                    </tr></template
-                  >
-                </tbody>
-              </table>
-            </div>
-            <div v-if="showSource" class="codex-source">
-              <div>
-                <h3>strategy.py</h3>
-                <button type="button" :disabled="!runConfig" @click="download('config.ini', runConfig)">
-                  <Download :size="16" />下载运行配置</button
-                ><button
-                  class="icon-command"
+                <button
+                  class="history-run-select"
                   type="button"
-                  title="下载策略源码"
-                  aria-label="下载策略源码"
-                  :disabled="!source"
-                  @click="download()"
+                  :aria-current="run.task_id === selectedId ? 'true' : undefined"
+                  @click="select(run)"
                 >
-                  <Download :size="16" />
+                  <span class="history-run-title"
+                    ><FileText :size="14" /><strong>{{ run.request.requirement || '固定组合回测' }}</strong></span
+                  >
+                  <span class="history-run-meta"
+                    ><i
+                      :class="{
+                        running: run.running,
+                        qualified: run.status === 'qualified',
+                        failed: run.status === 'failed',
+                      }"
+                    ></i>
+                    {{ labels[run.status] || run.status
+                    }}<span
+                      >{{ run.valid_iterations ?? run.results.filter((item) => item.valid).length }} /
+                      {{ run.total }} 轮</span
+                    >
+                  </span>
+                  <time class="history-run-time" :datetime="runRecordTime(run)?.date.toISOString()">{{
+                    formatRecordTime(run)
+                  }}</time>
+                </button>
+                <button
+                  class="history-run-delete"
+                  type="button"
+                  :aria-label="`删除生产记录：${run.request.requirement || '固定组合回测'}`"
+                  :title="run.running ? '请先取消任务，等待停止后再删除' : '删除生产记录'"
+                  :disabled="busy || run.running"
+                  @click="openDeleteDialog(run, $event)"
+                >
+                  <Trash2 :size="14" aria-hidden="true" />
                 </button>
               </div>
-              <pre>{{ source || '暂无有效源码' }}</pre>
-              <details v-if="runConfig">
-                <summary>固定运行配置</summary>
-                <pre>{{ runConfig }}</pre>
-              </details>
             </div>
-          </div>
+            <div v-if="!filteredRuns.length" class="history-empty">
+              <FileText :size="20" />
+              <p>
+                {{
+                  loading
+                    ? '正在读取任务…'
+                    : historySearch || historyFilter !== 'all'
+                      ? '没有符合条件的任务'
+                      : '暂无记录'
+                }}
+              </p>
+            </div>
+          </nav>
         </div>
+      </aside>
+
+      <section class="codex-results" aria-label="生产工作区">
+        <header v-if="selected" class="workbench-heading">
+          <div>
+            <span class="workbench-dot"></span>
+            <h2 ref="workspaceTitle" tabindex="-1">任务详情</h2>
+          </div>
+          <div class="workbench-actions">
+            <span class="workbench-task-id">任务 {{ selected.task_id.replace(/^codex[-_:]?/i, '').slice(0, 8) }}</span>
+            <button class="reuse-conditions" type="button" :disabled="busy" @click="reuseConditions">
+              <Plus :size="14" />复用条件新建
+            </button>
+            <button
+              class="workbench-delete"
+              type="button"
+              :disabled="busy || selected.running"
+              :title="selected.running ? '请先取消任务，等待停止后再删除' : '删除这条生产记录'"
+              @click="openDeleteDialog(selected, $event)"
+            >
+              <Trash2 :size="14" aria-hidden="true" />删除记录
+            </button>
+          </div>
+        </header>
+        <div v-if="selected" class="codex-detail">
+          <CodexBriefPanel
+            :key="selected.task_id"
+            :request="selected.request"
+            :mode-label="capabilityLabel(selected.request.run_mode || 'curve', true)"
+            :engine-label="
+              capabilityLabel(
+                selected.request.run_mode === 'single' ? null : selected.request.portfolio_engine || 'slot_broker',
+              )
+            "
+          />
+          <CodexRunCard
+            :key="selected.task_id"
+            :run="selected"
+            :busy="busy"
+            :active="active"
+            :installed-strategy="installed[selectedId]"
+            :cache-task="cacheExportTasks[selectedId]"
+            :source="source"
+            :config="runConfig"
+            :show-source="showSource"
+            :mode-label="capabilityLabel(selected.request.run_mode || 'curve', true)"
+            :engine-label="
+              capabilityLabel(
+                selected.request.run_mode === 'single' ? null : selected.request.portfolio_engine || 'slot_broker',
+              )
+            "
+            @cancel="cancel"
+            @resume="resume"
+            @source="viewSource"
+            @install="install"
+            @export="exportCache"
+            @refresh-cache="refreshCacheExportTask(selectedId)"
+            @download="download()"
+            @download-config="download('config.ini', runConfig)"
+          />
+        </div>
+
+        <section v-if="!selected" class="codex-composer" aria-label="新建策略">
+          <header class="composer-heading">
+            <Sparkles :size="16" />
+            <h2 ref="workspaceTitle" tabindex="-1">新建策略</h2>
+          </header>
+          <form
+            id="codex-production-form"
+            ref="settingsForm"
+            class="codex-request"
+            novalidate
+            @submit.prevent="submitStrategy"
+          >
+            <fieldset :disabled="busy || active">
+              <section class="request-section strategy-definition">
+                <label class="sr-only" for="strategy-requirement">策略要求</label>
+                <textarea
+                  id="strategy-requirement"
+                  v-model="requirement"
+                  :required="!configured"
+                  maxlength="12000"
+                  rows="3"
+                  :placeholder="configured ? '组合名称（可选）' : '描述选股、买卖和风控规则…'"
+                />
+                <div v-if="!configured" class="starter-prompts">
+                  <button v-for="item in starters" :key="item.label" type="button" @click="useStarter(item.text)">
+                    {{ item.label }}
+                  </button>
+                </div>
+              </section>
+              <details
+                class="production-settings"
+                :open="conditionsOpen"
+                @toggle="conditionsOpen = ($event.target as HTMLDetailsElement).open"
+              >
+                <summary>
+                  <Settings2 :size="15" /><span class="settings-title">生产设置<small>提交后固定</small></span>
+                  <span class="configuration-summary">{{ configurationSummary }}</span
+                  ><ChevronDown :size="15" />
+                </summary>
+                <section class="configuration-section essential-settings" aria-label="回测方式与区间">
+                  <h3>回测方式与区间</h3>
+                  <div class="codex-fields">
+                    <label for="codex-mode"
+                      >运行模式<select id="codex-mode" v-model="runMode">
+                        <option v-for="item in capabilities.modes" :key="item.id" :value="item.id">
+                          {{ item.label }}
+                        </option>
+                      </select></label
+                    >
+                    <label v-if="runMode !== 'single'" for="codex-engine"
+                      >组合方式<select id="codex-engine" v-model="portfolioEngine">
+                        <option
+                          v-for="item in selectableEngines"
+                          :key="item.id"
+                          :value="item.id"
+                          :disabled="!item.modes?.includes(runMode)"
+                        >
+                          {{ item.label }}
+                        </option>
+                      </select></label
+                    >
+                    <label>开始日期<input v-model="startDate" type="date" required /></label>
+                    <label>结束日期<input v-model="endDate" type="date" required :min="startDate" /></label>
+                  </div>
+                  <p v-if="runMode !== 'single' && historicalEngine" class="codex-help">
+                    原记录使用{{ portfolioRuleLabel(portfolioEngine) }}，请选择新的组合方式后提交。
+                  </p>
+                  <p v-if="runMode !== 'curve'" class="codex-help">仅下载结果，不入库。</p>
+                </section>
+                <section class="configuration-section" aria-label="持仓配置">
+                  <h3>{{ runMode === 'single' ? '验证股票' : '持仓配置' }}</h3>
+                  <div class="codex-fields">
+                    <template v-if="usesSlots"
+                      ><label
+                        >组合数量<input v-model.number="slotsJ" type="number" required min="1" max="20" step="1"
+                      /></label>
+                      <label
+                        >每组持仓<input
+                          v-model.number="slotsI"
+                          type="number"
+                          required
+                          min="1"
+                          max="20"
+                          step="1" /></label
+                    ></template>
+                    <label v-if="runMode === 'single'"
+                      >股票代码<input
+                        id="codex-single-stock"
+                        v-model="singleStock"
+                        required
+                        pattern="[0-9]{6}\.(SH|SZ)"
+                        placeholder="300001.SZ"
+                    /></label>
+                    <template v-if="dynamic"
+                      ><label
+                        >目标总仓位 (%)<input
+                          id="codex-exposure"
+                          v-model.number="targetExposure"
+                          type="number"
+                          required
+                          min="0.1"
+                          max="100"
+                          step="0.1"
+                      /></label>
+                      <label
+                        >最多持仓数<input
+                          id="codex-max-positions"
+                          v-model.number="maxPositions"
+                          type="number"
+                          required
+                          min="1"
+                          max="20"
+                          step="1" /></label
+                    ></template>
+                    <label v-if="dynamic || configured"
+                      >调仓频率<select id="codex-frequency" v-model="frequency">
+                        <option value="daily">每天</option>
+                        <option :value="configured ? 'week_start' : 'week_end'">
+                          {{ configured ? '周初' : '周末决策，下一交易日执行' }}
+                        </option>
+                        <option :value="configured ? 'month_start' : 'month_end'">
+                          {{ configured ? '月初' : '月末决策，下一交易日执行' }}
+                        </option>
+                      </select></label
+                    >
+                  </div>
+                  <div v-if="configured" class="codex-weights">
+                    <h4>固定股票权重</h4>
+                    <div v-for="(item, index) in weights" :key="index" class="codex-weight-row">
+                      <label
+                        >股票代码<input
+                          v-model="item.symbol"
+                          required
+                          pattern="[0-9]{6}\.(SH|SZ)"
+                          placeholder="300001.SZ"
+                      /></label>
+                      <label
+                        >权重 (%)<input
+                          v-model.number="item.percent"
+                          type="number"
+                          required
+                          min="0.1"
+                          max="100"
+                          step="0.1"
+                      /></label>
+                      <button
+                        type="button"
+                        :disabled="weights.length === 1"
+                        :aria-label="`移除股票 ${index + 1}`"
+                        @click="weights.splice(index, 1)"
+                      >
+                        移除
+                      </button>
+                    </div>
+                    <div class="weight-footer">
+                      <button
+                        type="button"
+                        :disabled="weights.length >= 20"
+                        @click="weights.push({ symbol: '', percent: 10 })"
+                      >
+                        <Plus :size="13" />添加股票
+                      </button>
+                      <span :class="{ 'weight-invalid': Math.abs(weightTotal - 100) > 0.000001 }"
+                        >合计 {{ weightTotal.toFixed(1) }}% / 100%</span
+                      >
+                    </div>
+                    <p class="codex-help">权重合计须为 100%。</p>
+                  </div>
+                </section>
+                <section v-if="runMode !== 'single'" class="configuration-section" aria-label="达标条件">
+                  <h3>达标条件</h3>
+                  <p class="configuration-note">收益与胜率填下限，回撤填上限；留空表示不限制。</p>
+                  <div class="codex-fields">
+                    <template v-if="runMode === 'curve'">
+                      <label
+                        >累计收益下限 (%)<input
+                          id="codex-min-return"
+                          v-model.number="minReturn"
+                          type="number"
+                          min="0"
+                          step="0.1"
+                          placeholder="不限制"
+                      /></label>
+                      <label
+                        >最大回撤上限 (%)<input
+                          id="codex-max-drawdown"
+                          v-model.number="maxDrawdown"
+                          type="number"
+                          min="0"
+                          max="100"
+                          step="0.1"
+                          placeholder="不限制"
+                      /></label>
+                    </template>
+                    <label v-if="!configured"
+                      >实际交易胜率下限 (%)<input
+                        id="codex-win-rate"
+                        v-model.number="minWinRate"
+                        type="number"
+                        :required="runMode === 'assess'"
+                        min="0"
+                        max="100"
+                        step="0.1"
+                        placeholder="不限制"
+                    /></label>
+                  </div>
+                </section>
+                <details
+                  class="advanced-settings"
+                  :open="advancedOpen"
+                  @toggle="advancedOpen = ($event.target as HTMLDetailsElement).open"
+                >
+                  <summary><span>高级设置</span><ChevronDown :size="15" /></summary>
+                  <div class="advanced-body">
+                    <div v-if="!configured" class="request-section-heading advanced-goals-heading">
+                      <h3>{{ runMode === 'single' ? '调试条件' : '执行设置' }}</h3>
+                    </div>
+                    <label v-if="!configured"
+                      >最多有效回测次数<input
+                        v-model.number="iterations"
+                        type="number"
+                        required
+                        min="1"
+                        max="20"
+                        step="1"
+                    /></label>
+                    <label v-if="!configured" for="codex-model" class="model-field">
+                      <span><Bot :size="15" />生成模型</span>
+                      <select id="codex-model" v-model="model" required>
+                        <option v-if="!selectedModel" :value="model" disabled>{{ model }}（当前不可用）</option>
+                        <option v-for="item in modelOptions" :key="item.id" :value="item.id" :disabled="item.disabled">
+                          {{ item.name || item.id }}{{ item.id === DEFAULT_MODEL ? '（默认）' : ''
+                          }}{{ item.disabled ? '（暂不可选）' : '' }}
+                        </option>
+                      </select>
+                    </label>
+                    <p v-if="configured" class="codex-help">固定组合按输入的股票、权重与调仓频率回测 1 次。</p>
+                  </div>
+                </details>
+              </details>
+              <div class="request-submit">
+                <p class="submit-summary">
+                  {{ configured ? '按固定权重回测 1 次' : `最多 ${iterations} 次有效回测 · 达标即停` }}
+                </p>
+                <button class="codex-primary" type="submit" :disabled="strategyDisabled">
+                  <Play :size="15" />{{
+                    configured ? '回测固定组合' : runMode === 'single' ? '生成并调试' : '开始生成'
+                  }}
+                </button>
+              </div>
+              <p v-if="submissionHint" class="submission-hint" role="status">{{ submissionHint }}</p>
+            </fieldset>
+          </form>
+        </section>
       </section>
     </div>
+    <Teleport to="body">
+      <div v-if="deleteTarget" class="codex-delete-backdrop" @click.self="closeDeleteDialog">
+        <section
+          ref="deleteDialog"
+          class="codex-delete-dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="codex-delete-title"
+          aria-describedby="codex-delete-description"
+          :aria-busy="deleting"
+          tabindex="-1"
+        >
+          <header>
+            <h2 id="codex-delete-title">删除生产记录</h2>
+            <button type="button" aria-label="关闭删除确认" :disabled="deleting" @click="closeDeleteDialog">
+              <X :size="16" aria-hidden="true" />
+            </button>
+          </header>
+          <div class="codex-delete-content">
+            <strong>{{ deleteTarget.request.requirement || '固定组合回测' }}</strong>
+            <code>{{ deleteTarget.task_id }}</code>
+            <p id="codex-delete-description">删除后，这条记录将从生产记录中移除。已安装策略和导出缓存会保留。</p>
+            <p v-if="deletionBlocked" class="codex-delete-error" role="alert">任务正在运行，请先取消并等待停止。</p>
+            <p v-if="deleteError" class="codex-delete-error" role="alert">{{ deleteError }}</p>
+          </div>
+          <footer>
+            <button data-delete-cancel type="button" :disabled="deleting" @click="closeDeleteDialog">取消</button>
+            <button class="is-danger" type="button" :disabled="deleting || deletionBlocked" @click="confirmDelete">
+              {{ deleting ? '删除中…' : '确认删除' }}
+            </button>
+          </footer>
+        </section>
+      </div>
+    </Teleport>
   </div>
 </template>
 
-<style scoped>
-.codex-page {
-  max-width: 1500px;
-  margin: 0 auto;
-  padding: 28px 24px;
-  letter-spacing: 0;
-}
-fieldset {
-  min-width: 0;
-  border: 0;
-  padding: 0;
-  margin: 0;
-}
-.codex-help {
-  font-size: 12px;
-  line-height: 1.7;
-  color: var(--ui-text-muted);
-}
-.codex-weight-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 85px auto;
-  gap: 8px;
-  align-items: end;
-  margin-bottom: 10px;
-}
-.codex-heading,
-.codex-account,
-.codex-results-header,
-.codex-detail-heading,
-.codex-toolbar,
-.codex-source > div {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.codex-heading {
-  justify-content: space-between;
-  flex-wrap: wrap;
-  margin-bottom: 24px;
-}
-h1 {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 21px;
-  margin: 0;
-}
-h2 {
-  font-size: 16px;
-  margin: 0 0 18px;
-}
-h3 {
-  font-size: 13px;
-  margin: 22px 0 12px;
-}
-.codex-account {
-  font-size: 12px;
-  flex-wrap: wrap;
-  color: var(--ui-text-muted);
-}
-.account-indicator {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #9a9da1;
-}
-.account-indicator.connected {
-  background: #16834c;
-}
-button,
-.codex-toolbar a,
-.codex-account a {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  min-height: 34px;
-  padding: 7px 11px;
-  border: 1px solid var(--ui-border);
-  border-radius: 4px;
-  background: var(--ui-surface);
-  color: var(--ui-text);
-  font: inherit;
-  font-size: 12px;
-  text-decoration: none;
-  cursor: pointer;
-}
-button:hover {
-  background: var(--ui-surface-subtle);
-}
-button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.icon-command {
-  width: 34px;
-  padding: 7px;
-  flex-shrink: 0;
-}
-.codex-workspace {
-  display: grid;
-  grid-template-columns: minmax(300px, 370px) minmax(0, 1fr);
-  gap: 28px;
-  border-top: 1px solid var(--ui-border);
-}
-.codex-request {
-  padding: 24px 28px 0 0;
-  border-right: 1px solid var(--ui-border);
-}
-label {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--ui-text-muted);
-}
-input,
-select,
-textarea {
-  width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-  border: 1px solid var(--ui-border);
-  border-radius: 4px;
-  background: var(--ui-surface);
-  color: var(--ui-text);
-  padding: 9px 10px;
-  font: inherit;
-  font-size: 13px;
-}
-textarea {
-  resize: vertical;
-  line-height: 1.7;
-  margin: 8px 0 18px;
-}
-input:focus,
-textarea:focus,
-select:focus {
-  outline: 2px solid var(--ui-primary);
-  outline-offset: 1px;
-}
-.codex-fields {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 14px;
-}
-.codex-primary {
-  width: 100%;
-  margin-top: 24px;
-  background: var(--ui-primary);
-  color: white;
-  border-color: var(--ui-primary);
-}
-.codex-primary:hover {
-  background: var(--ui-primary);
-  opacity: 0.9;
-}
-.codex-results {
-  min-width: 0;
-  padding-top: 24px;
-}
-.codex-results-header {
-  justify-content: space-between;
-}
-.codex-results-header > span {
-  font-size: 12px;
-  color: var(--ui-text-muted);
-}
-.codex-task-layout {
-  display: grid;
-  grid-template-columns: 170px minmax(0, 1fr);
-  gap: 20px;
-}
-.codex-history {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  border-right: 1px solid var(--ui-border);
-  padding-right: 12px;
-  max-height: 650px;
-  overflow: auto;
-}
-.codex-history button {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  text-align: left;
-  border: 0;
-  border-radius: 3px;
-  padding: 12px 9px;
-  width: 100%;
-}
-.codex-history strong {
-  font-size: 12px;
-  font-weight: 500;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-}
-.codex-history span {
-  font-size: 11px;
-  color: var(--ui-text-muted);
-}
-.codex-history button[aria-current] {
-  background: var(--ui-surface-subtle);
-  box-shadow: inset 2px 0 var(--ui-primary);
-}
-.codex-detail {
-  min-width: 0;
-}
-.codex-detail-heading {
-  justify-content: space-between;
-}
-.codex-detail-heading h3 {
-  margin: 0;
-  font-size: 16px;
-}
-.codex-detail-heading span {
-  font-size: 12px;
-  color: var(--ui-text-muted);
-}
-.codex-request-text {
-  font-size: 13px;
-  line-height: 1.8;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.codex-run-conditions {
-  display: flex;
-  gap: 12px;
-  flex-wrap: wrap;
-  font-size: 11px;
-  color: var(--ui-text-muted);
-}
-progress {
-  width: 100%;
-  height: 5px;
-  margin: 18px 0 6px;
-  accent-color: var(--ui-primary);
-}
-.codex-current {
-  color: var(--ui-text-muted);
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-.codex-toolbar {
-  flex-wrap: wrap;
-  margin: 22px 0;
-}
-.codex-table-scroll {
-  overflow-x: auto;
-}
-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12px;
-  white-space: nowrap;
-}
-th,
-td {
-  border-bottom: 1px solid var(--ui-border);
-  padding: 11px 8px;
-  text-align: right;
-}
-th {
-  font-weight: 500;
-  color: var(--ui-text-muted);
-}
-th:first-child,
-td:first-child {
-  text-align: left;
-}
-.iteration-error {
-  white-space: normal;
-  overflow-wrap: anywhere;
-  color: #bf4545;
-}
-.codex-error {
-  background: rgba(193, 57, 57, 0.07);
-  border-left: 3px solid #c13939;
-  color: var(--ui-text);
-  padding: 12px;
-  font-size: 12px;
-  line-height: 1.7;
-  margin: 14px 0;
-  overflow-wrap: anywhere;
-}
-.codex-empty {
-  min-height: 300px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-direction: column;
-  gap: 14px;
-  color: var(--ui-text-faint);
-  font-size: 13px;
-}
-.codex-source {
-  border-top: 1px solid var(--ui-border);
-  margin-top: 24px;
-}
-.codex-source > div {
-  justify-content: space-between;
-}
-pre {
-  max-height: 450px;
-  overflow: auto;
-  background: var(--ui-surface-subtle);
-  padding: 14px;
-  font-size: 12px;
-  line-height: 1.7;
-}
-.codex-auth {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 16px;
-}
-.codex-auth input {
-  max-width: 320px;
-}
-@media (max-width: 1100px) {
-  .codex-task-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .codex-history {
-    flex-direction: row;
-    border: 0;
-    border-bottom: 1px solid var(--ui-border);
-    padding: 0 0 12px;
-  }
-  .codex-history button {
-    flex: 0 0 150px;
-  }
-}
-@media (max-width: 760px) {
-  .codex-page {
-    padding: 20px 16px;
-  }
-  .codex-workspace {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 28px;
-  }
-  .codex-request {
-    border-right: 0;
-    padding-right: 0;
-  }
-  .codex-results {
-    border-top: 1px solid var(--ui-border);
-  }
-  .codex-account {
-    width: 100%;
-  }
-  .codex-fields {
-    gap: 12px;
-  }
-}
-</style>
+<style scoped src="./codex-page.css"></style>
