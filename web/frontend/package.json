@@ -27,7 +27,7 @@
     "@vitest/coverage-v8": "4.1.11",
     "@vue/test-utils": "^2.4.11",
     "@vue/tsconfig": "^0.9.1",
-    "happy-dom": "^20.11.1",
+    "happy-dom": "^21.0.1",
     "prettier": "3.9.9",
     "typescript": "~6.0.2",
     "vite": "^8.1.5",
