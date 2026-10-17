@@ -34,7 +34,7 @@ setuptools==83.0.0
 wheel==0.46.2
 
 # Active transitive dependency closure.
-annotated-types==0.7.0
+annotated-types==0.8.0
 ast_serialize==0.5.0
 beautifulsoup4==4.13.4
 blinker==1.9.0
