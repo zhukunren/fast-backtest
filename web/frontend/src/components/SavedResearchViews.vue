@@ -1,0 +1,121 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { useResearchPreferences, type SavedResearchView } from '../stores/researchPreferences'
+const props = defineProps<{ kind: SavedResearchView['kind']; values: Record<string, string>; disabled?: boolean }>()
+const emit = defineEmits<{ select: [values: Record<string, string>] }>()
+const { views, feedback, saveView, removeView } = useResearchPreferences()
+const title = ref(''),
+  expanded = ref(false),
+  message = ref('')
+const label = computed(() => (props.kind === 'filters' ? '筛选' : '对比组合'))
+const records = computed(() => views.value.filter((item) => item.kind === props.kind))
+function save() {
+  if (!title.value.trim() || props.disabled) return
+  saveView(props.kind, title.value, props.values)
+  message.value = feedback.value || `已保存“${title.value.trim()}”`
+  title.value = ''
+}
+</script>
+<template>
+  <section class="saved-research" :aria-label="`保存的${label}`">
+    <button class="saved-research-toggle" type="button" :aria-expanded="expanded" @click="expanded = !expanded">
+      保存与恢复{{ label }}<span v-if="records.length"> · {{ records.length }}</span>
+    </button>
+    <div v-if="expanded" class="saved-research-content">
+      <form @submit.prevent="save">
+        <label
+          >{{ label }}名称<input
+            v-model="title"
+            maxlength="60"
+            :placeholder="kind === 'filters' ? '例如：趋势策略观察' : '例如：动量与低波动'" /></label
+        ><button type="submit" :disabled="disabled || !title.trim()">保存当前{{ label }}</button>
+      </form>
+      <p class="saved-research-hint">保存在本浏览器；相同名称会更新原记录。</p>
+      <ul v-if="records.length">
+        <li v-for="record in records" :key="record.id">
+          <button type="button" @click="emit('select', record.values)">{{ record.title }}</button
+          ><button type="button" :aria-label="`删除保存的${label}：${record.title}`" @click="removeView(record.id)">
+            删除
+          </button>
+        </li>
+      </ul>
+      <p v-else>尚未保存{{ label }}</p>
+      <p v-if="message || feedback" role="status">{{ feedback || message }}</p>
+    </div>
+  </section>
+</template>
+<style scoped>
+.saved-research {
+  margin: 10px 0;
+  font-size: 13px;
+}
+.saved-research button {
+  cursor: pointer;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: 5px;
+  padding: 7px 10px;
+  color: var(--ui-text);
+}
+.saved-research button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.saved-research-toggle {
+  color: var(--ui-primary) !important;
+}
+.saved-research-content {
+  padding: 12px;
+  margin-top: 8px;
+  border: 1px solid var(--ui-border);
+  border-radius: 6px;
+}
+.saved-research form,
+.saved-research label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.saved-research input {
+  padding: 7px 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: 5px;
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  max-width: 100%;
+  min-width: 0;
+}
+.saved-research ul {
+  list-style: none;
+  padding: 0;
+  margin: 10px 0 0;
+  display: grid;
+  gap: 8px;
+}
+.saved-research li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.saved-research li button:first-child {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.saved-research-hint {
+  color: var(--ui-text-muted);
+  font-size: 12px;
+}
+@media (max-width: 760px) {
+  .saved-research button,
+  .saved-research input {
+    min-height: 44px;
+  }
+  .saved-research label {
+    width: 100%;
+  }
+  .saved-research input {
+    flex: 1;
+  }
+}
+</style>

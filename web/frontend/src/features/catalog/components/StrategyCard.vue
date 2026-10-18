@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FavoriteStrategyButton from '../../../components/FavoriteStrategyButton.vue'
 import { ArrowUpRight, Play } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import type { StrategyLibraryItem } from '../../../types/library'
@@ -192,6 +193,7 @@ const tradeCountText = computed(() => (hasUsableResult.value ? formatCount(props
       </div>
       <div class="record-identity">
         <div class="record-title-line">
+          <FavoriteStrategyButton :name="item.name" :title="item.title || item.name" />
           <a :href="detailHref" :title="title" @click="recordDetailNavigation">{{ title }}</a>
           <span class="library-status" :class="statusClass" :title="statusTitle">
             <span class="status-dot" aria-hidden="true"></span>

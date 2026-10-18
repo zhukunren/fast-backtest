@@ -20,13 +20,22 @@ MAX_RESPONSE_BYTES = 4 * 1024**2
 
 
 def codex_binary() -> str | None:
-    configured = os.environ.get("WEB_CODEX_BIN")
-    found = configured or shutil.which("codex")
-    if not found and (Path.home() / ".local/bin/codex").is_file():
-        found = str(Path.home() / ".local/bin/codex")
-    if configured and not Path(configured).is_file():
-        raise RuntimeError("WEB_CODEX_BIN 指定的 Codex 可执行文件不存在")
-    return found
+    configured = str(os.environ.get("WEB_CODEX_BIN") or "").strip()
+    if len(configured) >= 2 and configured[0] == configured[-1] and configured[0] in {"'", '"'}:
+        configured = configured[1:-1].strip()
+    if configured:
+        expanded = os.path.expandvars(os.path.expanduser(configured))
+        found = shutil.which(expanded)
+        if not found:
+            raise RuntimeError(
+                f"WEB_CODEX_BIN 指定的 Codex 可执行文件不存在或不可执行：{configured!r}。"
+                "请将其改为有效的可执行文件路径或 PATH 中的命令名，"
+                "也可取消 WEB_CODEX_BIN 使用自动查找；修改后重启 Web 服务。"
+            )
+    else:
+        found = shutil.which("codex") or shutil.which(str(Path.home() / ".local/bin/codex"))
+    # The SDK launches Codex from a different working directory.
+    return str(Path(found).absolute()) if found else None
 
 
 def codex_worker_memory_bytes() -> int:
@@ -68,6 +77,8 @@ def worker_tree_rss(process: subprocess.Popen) -> int | None:
 
 
 class CodexBridge:
+    worker_module = "web.codex_sdk_worker"
+
     def __init__(self) -> None:
         self.lock = threading.Lock()
         self.responses: queue.Queue = queue.Queue(maxsize=128)
@@ -80,12 +91,13 @@ class CodexBridge:
         executable = Path(os.environ.get("WEB_CODEX_PYTHON") or default)
         if not executable.is_file():
             raise RuntimeError("Codex SDK 未安装，请按 web/README.md 安装独立 SDK 环境")
+        binary = codex_binary()
         home = Path(os.environ.get("WEB_CODEX_HOME") or Path.home() / ".codex").resolve()
         home.mkdir(parents=True, exist_ok=True)
         workspace = ROOT / ".local_tools" / "codex_workspace"
         workspace.mkdir(parents=True, exist_ok=True)
         external = bool(agent_workspace) and os.environ.get("WEB_CODEX_SANDBOX") == "systemd"
-        command = [str(executable), "-m", "web.codex_sdk_worker"]
+        command = [str(executable), "-m", self.worker_module]
         if external:
             from web.codex_agent_runtime import systemd_command, task_codex_home
 
@@ -115,7 +127,7 @@ class CodexBridge:
                     "home": str(home),
                     "workspace": str(workspace),
                     "model": str(os.environ.get("WEB_CODEX_MODEL") or "").strip(),
-                    "binary": codex_binary(),
+                    "binary": binary,
                     "reasoning_effort": str(os.environ.get("WEB_CODEX_REASONING_EFFORT") or "").strip(),
                 }
             )

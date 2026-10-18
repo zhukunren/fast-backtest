@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import SavedResearchViews from '../../components/SavedResearchViews.vue'
+import { useResearchPreferences } from '../../stores/researchPreferences'
 import UserFacingMessage from '../../components/UserFacingMessage.vue'
 import {
   ArrowDown,
@@ -39,6 +41,8 @@ import { useCatalogBacktestPolling } from './useCatalogBacktestPolling'
 import { useCatalogQueryState } from './useCatalogQueryState'
 import { useCompareSelection } from './useCompareSelection'
 
+const { favorites, feedback: preferenceFeedback } = useResearchPreferences()
+const favoritesOnly = ref(new URLSearchParams(window.location.search).get('favorites') === '1')
 const MAX_COMPARE_ITEMS = 4
 const CATALOG_SCROLL_KEY = 'strategy-library:scroll-position'
 
@@ -119,6 +123,7 @@ const {
 const filteredItems = computed<StrategyLibraryItem[]>(() => {
   const query = searchQuery.value.trim().toLowerCase()
   const rows = items.value.filter((item) => {
+    if (favoritesOnly.value && !favorites.value.includes(item.name)) return false
     if (familyFilter.value !== 'all' && item.family !== familyFilter.value) return false
     if (!matchesCatalogStatus(item, statusFilter.value)) return false
     if (styleFilter.value !== 'all' && item.style !== styleFilter.value && item.style_label !== styleFilter.value)
@@ -140,6 +145,59 @@ const filteredItems = computed<StrategyLibraryItem[]>(() => {
   return sortCatalogItems(rows, sortMode.value)
 })
 
+const savedFilterValues = computed(() => ({
+  q: searchQuery.value,
+  family: familyFilter.value,
+  status: statusFilter.value,
+  style: styleFilter.value,
+  portfolio: portfolioFilter.value,
+  evaluation_window: evaluationWindowFilter.value,
+  sort: sortMode.value,
+  favorites: String(favoritesOnly.value),
+  view: indexView.value ? 'index' : 'table',
+}))
+function clearAllCatalogFilters() {
+  resetFilters()
+  favoritesOnly.value = false
+}
+function restoreSavedFilters(values: Record<string, string>) {
+  searchQuery.value = values.q || ''
+  familyFilter.value = values.family || 'all'
+  statusFilter.value = values.status || 'all'
+  styleFilter.value = values.style || 'all'
+  portfolioFilter.value = values.portfolio || 'all'
+  evaluationWindowFilter.value = values.evaluation_window || 'all'
+  if (
+    [
+      'risk_adjusted',
+      'return_desc',
+      'ann_return_desc',
+      'drawdown_asc',
+      'sharpe_desc',
+      'calmar_desc',
+      'win_desc',
+      'trades_desc',
+      'updated_desc',
+      'name',
+    ].includes(values.sort || '')
+  )
+    sortMode.value = values.sort as CatalogSortMode
+  favoritesOnly.value = values.favorites === 'true'
+  indexView.value = values.view !== 'table'
+  if (catalog.value) normalizeLoadedFilters(catalog.value.filters)
+  page.value = 1
+}
+function restoreFavoriteFilter() {
+  favoritesOnly.value = new URLSearchParams(window.location.search).get('favorites') === '1'
+}
+watch(favoritesOnly, (value) => {
+  page.value = 1
+  const url = new URL(window.location.href)
+  if (!['/', '/strategies'].includes(url.pathname)) return
+  if (value) url.searchParams.set('favorites', '1')
+  else url.searchParams.delete('favorites')
+  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
+})
 const pageCount = computed(() => Math.max(1, Math.ceil(filteredItems.value.length / pageSize.value)))
 const pageItems = computed(() =>
   filteredItems.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value),
@@ -556,6 +614,7 @@ watch(runDialogOpen, async (open) => {
 
 onMounted(async () => {
   window.addEventListener('keydown', handleGlobalKeydown)
+  window.addEventListener('popstate', restoreFavoriteFilter)
   inlinePreviewMedia.addEventListener('change', updateInlinePreview)
   await Promise.all([loadCatalog(), syncBacktestStatus()])
   await restoreCatalogScroll()
@@ -567,6 +626,7 @@ onBeforeUnmount(() => {
   catalogController = null
   document.body.style.overflow = ''
   window.removeEventListener('keydown', handleGlobalKeydown)
+  window.removeEventListener('popstate', restoreFavoriteFilter)
   inlinePreviewMedia.removeEventListener('change', updateInlinePreview)
 })
 </script>
@@ -643,6 +703,13 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
+    <div class="research-saved-toolbar">
+      <button type="button" class="secondary-btn" :aria-pressed="favoritesOnly" @click="favoritesOnly = !favoritesOnly">
+        {{ favoritesOnly ? '显示全部策略' : '我的关注' }} · {{ favorites.length }}
+      </button>
+      <SavedResearchViews kind="filters" :values="savedFilterValues" @select="restoreSavedFilters" />
+      <p v-if="preferenceFeedback" role="status">{{ preferenceFeedback }}</p>
+    </div>
     <section class="catalog-toolbar" :class="{ 'is-expanded': filtersExpanded }" aria-label="筛选与排序">
       <div id="catalog-filter-grid" class="catalog-filter-grid">
         <label class="strategy-search"
@@ -736,7 +803,7 @@ onBeforeUnmount(() => {
           <span>{{ filter.label }}</span
           ><X :size="12" aria-hidden="true" />
         </button>
-        <button class="repository-reset" type="button" @click="resetFilters">清除筛选</button>
+        <button class="repository-reset" type="button" @click="clearAllCatalogFilters">清除筛选</button>
       </div>
     </section>
     <div class="repository-index-tools">
@@ -776,7 +843,7 @@ onBeforeUnmount(() => {
         <div v-else-if="!filteredItems.length" class="catalog-state">
           <strong>没有匹配的策略</strong>
           <p>调整关键词或筛选条件后重试。</p>
-          <button @click="resetFilters">清除筛选</button>
+          <button @click="clearAllCatalogFilters">清除筛选</button>
         </div>
         <section v-else-if="indexView" class="repository-index-list" aria-label="策略研究索引">
           <div class="repository-index-head">
@@ -961,3 +1028,43 @@ onBeforeUnmount(() => {
 </template>
 
 <style src="./strategy-index.css"></style>
+
+<style scoped>
+.research-saved-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 12px 0;
+}
+.catalog-favorites-toggle {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+}
+.catalog-favorites-toggle[aria-pressed='true'] {
+  color: var(--ui-primary);
+  background: var(--ui-primary-soft);
+  border-color: var(--ui-primary-border);
+}
+@media (pointer: coarse) {
+  .catalog-favorites-toggle {
+    min-height: 44px;
+  }
+}
+.research-saved-toolbar > button {
+  margin-top: 10px;
+}
+.research-saved-toolbar .saved-research {
+  flex: 1;
+  min-width: min(280px, 100%);
+}
+</style>

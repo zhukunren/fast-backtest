@@ -408,3 +408,9 @@
     animation-duration: 0.01ms !important;
   }
 }
+
+@media (min-width: 1100px) {
+  body[data-assistant-docked] .research-shell {
+    padding-right: var(--assistant-width, 460px);
+  }
+}

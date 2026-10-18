@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import queue
+import sys
 import threading
 from pathlib import Path
 from types import SimpleNamespace
@@ -788,6 +789,89 @@ def test_web_authoring_runner_produces_real_canonical_summary(task, request_data
         assert service.get_run(TASK)["installed_strategy"] == installed["name"]
     finally:
         source_path.unlink(missing_ok=True)
+
+
+@pytest.mark.parametrize("configured", ["codex", '  "codex"  '])
+def test_codex_binary_resolves_configured_command_from_path(monkeypatch, tmp_path, configured):
+    binary = tmp_path / ("codex.exe" if sdk_process.os.name == "nt" else "codex")
+    binary.write_bytes(b"test executable")
+    binary.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setenv("WEB_CODEX_BIN", configured)
+    assert sdk_process.codex_binary() == str(binary)
+
+
+@pytest.mark.parametrize("configured", ["absolute", "quoted", "home", "variable", "relative"])
+def test_codex_binary_expands_configured_paths_before_worker_changes_directory(monkeypatch, tmp_path, configured):
+    binary = tmp_path / "with spaces" / "codex.exe"
+    binary.parent.mkdir()
+    binary.write_bytes(b"test executable")
+    binary.chmod(0o755)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PATH", "")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setenv("TEST_CODEX_DIR", str(binary.parent))
+    values = {
+        "absolute": str(binary),
+        "quoted": f'  "{binary}"  ',
+        "home": "~/with spaces/codex.exe",
+        "variable": "$TEST_CODEX_DIR/codex.exe",
+        "relative": "./with spaces/codex.exe",
+    }
+    monkeypatch.setenv("WEB_CODEX_BIN", values[configured])
+    assert sdk_process.codex_binary() == str(binary)
+
+
+@pytest.mark.parametrize("configured", [None, "", "   "])
+def test_codex_binary_autodiscovers_when_override_is_empty(monkeypatch, tmp_path, configured):
+    binary = tmp_path / ("codex.exe" if sdk_process.os.name == "nt" else "codex")
+    binary.write_bytes(b"test executable")
+    binary.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.delenv("WEB_CODEX_BIN", raising=False)
+    if configured is not None:
+        monkeypatch.setenv("WEB_CODEX_BIN", configured)
+    assert sdk_process.codex_binary() == str(binary)
+
+
+@pytest.mark.parametrize("kind", ["missing", "directory", "not_executable"])
+def test_codex_binary_rejects_invalid_override_with_recovery_guidance(monkeypatch, tmp_path, kind):
+    if kind == "not_executable" and sdk_process.os.name == "nt":
+        pytest.skip("Windows does not use POSIX executable permission bits")
+    binary = tmp_path / "invalid-codex.exe"
+    if kind == "directory":
+        binary.mkdir()
+    elif kind == "not_executable":
+        binary.write_bytes(b"not executable")
+        binary.chmod(0o644)
+    monkeypatch.setenv("WEB_CODEX_BIN", str(binary))
+    with pytest.raises(RuntimeError, match="WEB_CODEX_BIN") as error:
+        sdk_process.codex_binary()
+    assert str(binary) in str(error.value)
+    assert "取消" in str(error.value) and "重启" in str(error.value)
+
+
+@pytest.mark.parametrize("available", [True, False])
+def test_codex_binary_preserves_local_install_and_sdk_default_discovery(monkeypatch, tmp_path, available):
+    binary = tmp_path / ".local/bin" / ("codex.exe" if sdk_process.os.name == "nt" else "codex")
+    binary.parent.mkdir(parents=True)
+    if available:
+        binary.write_bytes(b"test executable")
+        binary.chmod(0o755)
+    monkeypatch.delenv("WEB_CODEX_BIN", raising=False)
+    monkeypatch.setenv("PATH", "")
+    monkeypatch.setattr(sdk_process.Path, "home", lambda: tmp_path)
+    assert sdk_process.codex_binary() == (str(binary) if available else None)
+
+
+def test_sdk_start_rejects_invalid_binary_before_launching_worker(monkeypatch, tmp_path):
+    monkeypatch.setenv("WEB_CODEX_PYTHON", sys.executable)
+    monkeypatch.setenv("WEB_CODEX_BIN", str(tmp_path / "missing-codex"))
+    monkeypatch.setattr(sdk_process.subprocess, "Popen", lambda *args, **kwargs: pytest.fail("worker was launched"))
+    bridge = sdk_process.CodexBridge()
+    with pytest.raises(RuntimeError, match="WEB_CODEX_BIN"):
+        bridge._start()
 
 
 @pytest.mark.parametrize("failure", ["send", "timeout", "identity", "result", "cancel"])

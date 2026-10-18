@@ -12,6 +12,14 @@ from flask import Response, g, jsonify, request
 
 SENSITIVE_API_ENDPOINTS = frozenset(
     {
+        "strategy_assistant.status",
+        "strategy_assistant.conversations",
+        "strategy_assistant.create",
+        "strategy_assistant.detail",
+        "strategy_assistant.message",
+        "strategy_assistant.cancel",
+        "strategy_assistant.files",
+        "strategy_assistant.download",
         "codex_api.status",
         "codex_api.capabilities",
         "codex_api.login",
@@ -94,9 +102,12 @@ def apply_security_response_headers(response: Response) -> Response:
         and (200 <= response.status_code < 300 or response.status_code == 304)
         and response.mimetype == "text/html"
     )
-    response.headers["Content-Security-Policy"] = _content_security_policy(
-        allow_same_origin_frame=allow_same_origin_frame
-    )
+    if request.endpoint == "strategy_assistant.download" and response.mimetype == "application/octet-stream":
+        response.headers["Content-Security-Policy"] = "sandbox; default-src 'none'"
+    else:
+        response.headers["Content-Security-Policy"] = _content_security_policy(
+            allow_same_origin_frame=allow_same_origin_frame
+        )
     response.headers["X-Frame-Options"] = "SAMEORIGIN" if allow_same_origin_frame else "DENY"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"

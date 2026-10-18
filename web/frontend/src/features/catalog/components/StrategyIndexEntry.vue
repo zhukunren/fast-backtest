@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FavoriteStrategyButton from '../../../components/FavoriteStrategyButton.vue'
 import UserFacingMessage from '../../../components/UserFacingMessage.vue'
 import { ArrowUpRight, ChevronDown, Eye, Play } from '@lucide/vue'
 import { computed, ref } from 'vue'
@@ -133,6 +134,7 @@ const updated = computed(() => {
         {{ mobileMetricsOpen ? '收起指标' : '更多指标' }}
       </button>
       <div class="index-entry-actions">
+        <FavoriteStrategyButton :name="item.name" :title="item.title || item.name" />
         <button
           class="index-preview-button"
           :aria-label="`${expanded ? '收起预览' : '预览'} ${title}`"
@@ -192,3 +194,9 @@ const updated = computed(() => {
     </div>
   </article>
 </template>
+
+<style scoped>
+.index-entry-actions {
+  flex-wrap: wrap;
+}
+</style>

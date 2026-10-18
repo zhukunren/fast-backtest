@@ -5,6 +5,7 @@
 
 ## 当前规则
 
+- 策略详情的“AI 助手”通过右下角悬浮入口打开，允许原生命令与临时工具，项目源码保持只读；会话固定历史 generation，正式诊断回测经受控 worker 写入独立目录，使用和部署边界见 `web/README.md`“AI 助手”。
 - `web/docs/WORKFLOW_RULES.md` - Web 子系统修改规则。
 - Web 回测采用独立任务队列和受内存预算限制的 worker 进程；同一请求内复用 RuntimeHost，保留先导出本轮
   Web 数据再发布正式缓存的两段流程。启用 swap 时默认逐策略回收进程，worker 独立检查租约。
@@ -31,3 +32,5 @@
 发布证据是固定日期记录，不覆盖 `docs/architecture/CURRENT_ARCHITECTURE.md` 的当前事实源地位。
 更早的迁移和修复记录由 Git 保存，取回方法见 `web/docs/archive/README.md` 和
 `docs/archive/README.md`。
+
+- 当前研究交互：草稿恢复、任务跟踪、并排 AI 分析与保存研究条件见 `web/README.md`“研究操作连续性”；前端验证证据说明见 `web/frontend/README.md`。

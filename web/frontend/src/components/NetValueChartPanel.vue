@@ -96,6 +96,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   focusDate: [date: string]
+  analysisRange: [range: { start: string; end: string } | null]
   fullRange: []
 }>()
 
@@ -138,6 +139,15 @@ const interactionMode = ref<'inspect' | 'select'>('inspect')
 const mobileToolsOpen = ref(false)
 const showIntervalEditor = ref(false)
 const analysisRange = ref<IndexRange | null>(null)
+watch(analysisRange, (range) => {
+  const dates = props.data?.dates || []
+  emit(
+    'analysisRange',
+    range && dates[range.startIndex] && dates[range.endIndex]
+      ? { start: String(dates[range.startIndex]), end: String(dates[range.endIndex]) }
+      : null,
+  )
+})
 const pendingIntervalStart = ref<number | null>(null)
 const intervalPreview = ref<SelectionState | null>(null)
 const selectionShape = ref<SelectionState | null>(null)

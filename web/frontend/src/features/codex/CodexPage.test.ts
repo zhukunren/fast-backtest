@@ -92,6 +92,30 @@ afterEach(() => {
 })
 
 describe('Codex production panel', () => {
+  it('restores a production draft after navigating away and allows editing while another task runs', async () => {
+    wrapper = mount(CodexPage)
+    await flushPromises()
+    await wrapper.get('#strategy-requirement').setValue('保留这份尚未提交的策略要求')
+    const dates = wrapper.findAll('input[type="date"]')
+    await dates[0]!.setValue('2025-01-01')
+    await dates[1]!.setValue('2025-12-31')
+    wrapper.unmount()
+    wrapper = undefined
+    history = [productionRecord('running-other', '正在执行的策略', true)]
+    wrapper = mount(CodexPage)
+    await flushPromises()
+    const restore = wrapper.findAll('button').find((button) => button.text() === '恢复草稿')!
+    await restore.trigger('click')
+    expect((wrapper.get('#strategy-requirement').element as HTMLTextAreaElement).value).toBe(
+      '保留这份尚未提交的策略要求',
+    )
+    expect((wrapper.findAll('input[type="date"]')[0]!.element as HTMLInputElement).value).toBe('2025-01-01')
+    expect(wrapper.get('fieldset').attributes('disabled')).toBeUndefined()
+    expect(wrapper.get('.codex-primary').attributes('disabled')).toBeDefined()
+    await wrapper.get('#strategy-requirement').setValue('可以继续编辑下一份草稿')
+    expect(wrapper.text()).toContain('草稿已保存')
+  })
+
   it('guides a first connection without an error banner and clears a rejected token after reconnecting', async () => {
     const readyFetch = globalThis.fetch
     let rejectAuth = true

@@ -38,6 +38,9 @@ Last verified: 2026-10-04
   Python 3.12 的 NumPy 2.5.3 验证边界见 `docs/validation/pydantic.md`，安装命令见根目录 `README.md`。
 - Web 策略批量回测使用有限任务队列和受内存预算限制的独立 worker 进程；同一请求内复用 RuntimeHost，
   保留两段导出。配置项与取消/租约边界见 `web/README.md`，owner 分工见 `docs/architecture/CURRENT_ARCHITECTURE.md`。
+- 策略服务 `WEB_CODEX_BIN` 的命令名与路径解析、无效配置排查和重启步骤见 `web/README.md`。
+- 策略详情右下角悬浮“AI 助手”的原生 Codex 会话、独立分析工作区、受保护源码、诊断回测与身份边界见 `web/README.md`“AI 助手”；验证合同见 `docs/validation/pydantic.md`。
+- 诊断会话冻结费用与组合规则、历史 PIT 版本选择、执行前快照校验和诊断摘要/结果下载的回归边界见 `docs/validation/pydantic.md`。
 - 策略生产的低内存模板、任务预算与超限修复见 `strategies/templates/README.md`、`web/README.md`；
   项目会话与回测预算分别计量且串行运行，提交快照、内存排队、恢复去重、真实超限和诊断子进程的回归边界见 `docs/validation/pydantic.md`。
 - Linux 有限 swap 准入、单 worker、物理内存底线及服务 `MemorySwapMax` 的部署配置见 `web/README.md`；
@@ -58,6 +61,8 @@ Last verified: 2026-10-04
 - [动态目标仓位重构计划](architecture/DYNAMIC_TARGET_WEIGHT_REFACTOR_PLAN_2026-09-15.md) - `IMPLEMENTING / CLI CURVE + ASSESS, WEB CURVE`：已实施绝对权重、无槽位编译、逐日 runner、共享 broker 的 T+1/买入预算与实际账本 `assess`；执行日 PIT 资格变化、受阻卖出恢复、方向性涨跌停和现金缩量均有账本回归。标准 CLI 支持 `curve/assess`，checked-in Web reference 仍仅 `curve`，风险覆盖和其他未适配组合能力仍明确拒绝。
 
 ### 开发指南
+
+- 研究操作连续性：生产与 AI 草稿恢复、统一任务中心、并排分析、策略关注、保存筛选/对比及统一区间回测，见 `web/README.md`“研究操作连续性”；交互验证边界见 `docs/validation/pydantic.md`。
 
 Web 阅读体验、故障提示分层及生产启动的令牌长度配置见 `web/README.md`：固定页签、手机双行导航、按需展开、子锚点兼容及技术详情入口。
 维护台统一逐交易日拉取全市场行情；实时控制台日志、交易日下载计数、行情条数、处理阶段及试运行行为见 `web/README.md`“维护台”，

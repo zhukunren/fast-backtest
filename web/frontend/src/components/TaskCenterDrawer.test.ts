@@ -25,7 +25,7 @@ describe('TaskCenterDrawer', () => {
       },
     }
     syncCacheExportTask(task)
-    const wrapper = mount(TaskCenterDrawer)
+    const wrapper = mount(TaskCenterDrawer, { global: { stubs: { Teleport: true } } })
     expect(wrapper.get('.task-trigger-text').text()).toContain('导出中')
     await wrapper.get('.task-center-trigger').trigger('click')
     expect(wrapper.get('[aria-label="缓存导出任务"]').classes()).toContain('is-compact')
@@ -52,13 +52,13 @@ describe('TaskCenterDrawer', () => {
   })
 
   it('renders idle trigger button and opens drawer on click', async () => {
-    const wrapper = mount(TaskCenterDrawer)
+    const wrapper = mount(TaskCenterDrawer, { global: { stubs: { Teleport: true } } })
     expect(wrapper.get('.task-trigger-text').text()).toContain('任务')
     expect(wrapper.find('.task-drawer-panel').exists()).toBe(false)
 
     await wrapper.get('.task-center-trigger').trigger('click')
     expect(wrapper.find('.task-drawer-panel').exists()).toBe(true)
-    expect(wrapper.text()).toContain('回测任务中心')
+    expect(wrapper.text()).toContain('研究任务中心')
 
     await wrapper.get('.task-close-btn').trigger('click')
     expect(wrapper.find('.task-drawer-panel').exists()).toBe(false)
@@ -66,7 +66,7 @@ describe('TaskCenterDrawer', () => {
 
   it('displays running task status in trigger and inside drawer', async () => {
     registerTaskStarted('task-run-99', '多因子日频回测')
-    const wrapper = mount(TaskCenterDrawer)
+    const wrapper = mount(TaskCenterDrawer, { global: { stubs: { Teleport: true } } })
 
     expect(wrapper.get('.task-center-trigger').classes()).toContain('is-running')
     expect(wrapper.get('.task-trigger-text').text()).toContain('回测中')

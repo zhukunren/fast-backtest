@@ -59,6 +59,7 @@ from web.server_runtime import serve_web_app
 from web.server_startup import cleanup_stale_server_processes as _cleanup_stale_server_processes
 from web.shared.routes import DYNAMIC_API_PREFIXES, create_task_blueprint
 from web.shared.task_coordinator import ResearchTaskCoordinator
+from web.strategy_assistant_routes import create_strategy_assistant_blueprint
 from web.strategy_routes import StrategyRouteServices, create_strategy_blueprint
 from web.task_gate import reject_backtest_submission_if_busy
 from web.task_states import get_backtest_progress, is_backtest_running
@@ -163,6 +164,7 @@ def create_app() -> Flask:
     )
     web_app.register_blueprint(create_strategy_blueprint(_strategy_route_services()))
     web_app.register_blueprint(create_research_blueprint(lambda: LIBRARY_ROOT, _valid_name))
+    web_app.register_blueprint(create_strategy_assistant_blueprint(lambda: LIBRARY_ROOT, _valid_name))
     web_app.register_blueprint(create_operations_blueprint(_operations_route_services()))
     web_app.after_request(apply_security_response_headers)
     configure_cors(web_app, os.environ.get("WEB_CORS_ORIGINS"))

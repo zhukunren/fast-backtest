@@ -21,6 +21,7 @@ import {
   CircleCheck,
   Info,
   MoreHorizontal,
+  MessageCircle,
   Play,
   RefreshCw,
   ReceiptText,
@@ -62,12 +63,51 @@ import { STOCK_DRILLDOWN, type StockSelection } from './stockDrilldown'
 const NetValueChartPanel = defineAsyncComponent(() => import('../../components/NetValueChartPanel.vue'))
 const BacktestHistoryPanel = defineAsyncComponent(() => import('./components/BacktestHistoryPanel.vue'))
 const StockDrilldownDrawer = defineAsyncComponent(() => import('./components/StockDrilldownDrawer.vue'))
+const StrategyAssistantPanel = defineAsyncComponent(() => import('./components/StrategyAssistantPanel.vue'))
+const assistantConversationId = new URLSearchParams(window.location.search).get('assistant') || ''
+const assistantOpen = ref(Boolean(assistantConversationId))
+const assistantInterval = ref<{ start: string; end: string } | null>(null)
+const assistantTradeContext = ref('')
 const stockSelection = ref<StockSelection | null>(null)
 
 const props = defineProps<{
   name: string
   returnTo?: string | null
 }>()
+const assistantContext = computed(
+  () =>
+    assistantTradeContext.value ||
+    (assistantInterval.value
+      ? `净值区间 ${assistantInterval.value.start} 至 ${assistantInterval.value.end}`
+      : holdingsState.showcaseFocusDate.value
+        ? `净值日期 ${holdingsState.showcaseFocusDate.value}`
+        : `净值区间 ${performanceState.visibleDateRangeText.value}`),
+)
+function focusAssistantDate(date: string) {
+  handleChartFocusDate(date)
+  assistantTradeContext.value = ''
+}
+function selectAssistantInterval(range: { start: string; end: string } | null) {
+  assistantInterval.value = range
+  assistantTradeContext.value = ''
+}
+function locateAssistantEvidence(target: { kind: 'date' | 'stock'; value: string }) {
+  if (target.kind === 'date') {
+    activeSection.value = 'overview'
+    visitedSections.value.add('overview')
+    handleChartFocusDate(target.value)
+  } else
+    stockSelection.value = {
+      symbol: target.value,
+      date: holdingsState.showcaseFocusDate.value || '',
+      generation: String(dataState.detail.value?.cache_generation_id || ''),
+    }
+}
+async function askAboutTrade() {
+  stockSelection.value = null
+  await nextTick()
+  assistantOpen.value = true
+}
 const emit = defineEmits<{
   'page-title': [page: { name: string; title: string }]
 }>()
@@ -663,6 +703,12 @@ provide(STOCK_DRILLDOWN, (symbol, row, source) => {
       '',
   )
   const key = rawDate.replaceAll('-', '').slice(0, 8)
+  assistantTradeContext.value = `${symbol} · ${rawDate} · ${source === 'holdings' ? '持仓' : '成交记录'}：${Object.entries(
+    row,
+  )
+    .slice(0, 16)
+    .map(([key, value]) => `${key}=${String(value)}`)
+    .join('，')}`
   stockSelection.value = {
     symbol,
     generation: generation || '',
@@ -887,7 +933,8 @@ watch(
               variant="workbench"
               :show-summary="false"
               presentation="editorial"
-              @focus-date="handleChartFocusDate"
+              @focus-date="focusAssistantDate"
+              @analysis-range="selectAssistantInterval"
               @full-range="performanceState.setActiveRange('all')"
             >
               <template #range-controls
@@ -1000,6 +1047,20 @@ watch(
           /></template>
         </section>
       </div>
+      <Teleport to="body">
+        <button
+          class="strategy-ai-launcher"
+          type="button"
+          aria-label="打开 AI 助手"
+          aria-haspopup="dialog"
+          :aria-expanded="assistantOpen"
+          :tabindex="assistantOpen ? -1 : 0"
+          @click="assistantOpen = true"
+        >
+          <MessageCircle :size="20" aria-hidden="true" />
+          <span>AI 助手</span>
+        </button>
+      </Teleport>
     </template>
     <BacktestPeriodDialog
       :open="runDialogOpen"
@@ -1011,8 +1072,25 @@ watch(
       @close="runDialogOpen = false"
       @submit="submitDetailRun"
     />
-    <StockDrilldownDrawer :name="props.name" :selection="stockSelection" @close="stockSelection = null" />
+    <StockDrilldownDrawer
+      :name="props.name"
+      :selection="stockSelection"
+      @close="stockSelection = null"
+      @ask="askAboutTrade"
+    />
+    <StrategyAssistantPanel
+      v-if="assistantOpen"
+      :key="props.name"
+      :name="props.name"
+      :title="dataState.pageTitle.value"
+      :generation="String(dataState.detail.value?.cache_generation_id || '')"
+      :conversation-id="assistantConversationId"
+      :context="assistantContext"
+      @locate="locateAssistantEvidence"
+      @close="assistantOpen = false"
+    />
   </section>
 </template>
 
 <style src="./strategy-repository-detail.css"></style>
+<style src="./components/strategy-assistant-launcher.css"></style>

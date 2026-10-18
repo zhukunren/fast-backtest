@@ -225,30 +225,31 @@
       "internal_modules": 59
     },
     "strategies": {
-      "loaded_owners": 78,
-      "panel": 76,
+      "loaded_owners": 93,
+      "panel": 90,
       "single": 1,
       "fixed_rebalance": 1,
-      "web_owners": 28
+      "web_owners": 30
     },
     "tests": {
-      "python_files": 364,
-      "root_tests": 315,
-      "web_tests": 49
+      "python_files": 374,
+      "root_tests": 316,
+      "web_tests": 58
     }
   },
   "public_surface_metrics": {
     "public_cli_count": 35,
-    "route_declaration_count": 67,
+    "route_declaration_count": 84,
     "route_declarations_by_file": {
       "web/admin_routes.py": 7,
-      "web/codex_routes.py": 9,
+      "web/codex_routes.py": 16,
       "web/domains/factors/routes.py": 9,
       "web/domains/factors/templates.py": 3,
       "web/operations_routes.py": 5,
-      "web/page_routes.py": 18,
+      "web/page_routes.py": 20,
       "web/research_routes.py": 3,
       "web/shared/routes.py": 2,
+      "web/strategy_assistant_routes.py": 8,
       "web/strategy_routes.py": 11
     },
     "facade_module_count": 15,

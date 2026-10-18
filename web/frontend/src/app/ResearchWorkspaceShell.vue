@@ -16,6 +16,7 @@ import FactorLibraryPage from '../features/factors/FactorLibraryPage.vue'
 import StrategyCatalogPage from '../features/catalog/StrategyLibraryPage.vue'
 import ThemeToggle from '../components/ThemeToggle.vue'
 import TaskCenterDrawer from '../components/TaskCenterDrawer.vue'
+import { startWorkspaceTracking, stopWorkspaceTracking } from '../stores/workspaceTasks'
 import { initTheme } from '../stores/themeStore'
 import { startCacheExportTracking, stopCacheExportTracking } from '../stores/cacheExportStore'
 import { isResearchPath, resolveResearchRoute, safeWorkspaceReturnTarget, type Workspace } from './researchRoutes'
@@ -122,11 +123,13 @@ onMounted(() => {
   syncRoute()
   initTheme()
   startCacheExportTracking()
+  startWorkspaceTracking()
   window.addEventListener('popstate', syncRoute)
   document.addEventListener('click', handleNavigation)
 })
 onBeforeUnmount(() => {
   stopCacheExportTracking()
+  stopWorkspaceTracking()
   window.removeEventListener('popstate', syncRoute)
   document.removeEventListener('click', handleNavigation)
 })

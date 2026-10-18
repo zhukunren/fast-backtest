@@ -2,6 +2,10 @@
 import { ArrowLeft, ArrowUpRight, RefreshCw, SlidersHorizontal, X } from '@lucide/vue'
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
 import { fetchEnhancedCompare, fetchLibraryCatalog, fetchLibraryNetValue } from '../../api/strategies'
+import BacktestPeriodDialog from '../../components/BacktestPeriodDialog.vue'
+import SavedResearchViews from '../../components/SavedResearchViews.vue'
+import { startBacktestRun } from '../../api/backtest'
+import { trackBacktest, workspaceTasks } from '../../stores/workspaceTasks'
 import DataTable from '../../components/DataTable.vue'
 import type {
   EnhancedCompareResponse,
@@ -12,6 +16,7 @@ import type {
 } from '../../types/library'
 import {
   analyzeEvaluationComparability,
+  itemEvaluationWindow,
   formatEvaluationWindow,
   type EvaluationComparability,
 } from '../catalog/catalogModel'
@@ -150,6 +155,78 @@ const selectedEvaluationWindow = computed(() => {
   const windows = selectedEntries.value.map(formatEvaluationWindow).filter(Boolean)
   return new Set(windows).size === 1 ? windows[0] : ''
 })
+const unifiedDialog = ref(false),
+  unifiedPending = ref(false),
+  unifiedError = ref('')
+const unifiedTaskId = ref(new URLSearchParams(window.location.search).get('task') || '')
+const unifiedTask = computed(() =>
+  workspaceTasks.value.find((task) => task.kind === 'backtest' && task.id === unifiedTaskId.value),
+)
+const unifiedDates = computed(() => {
+  const windows = selectedEntries.value.map(itemEvaluationWindow)
+  const starts = windows
+    .map((item) => item.start)
+    .filter(Boolean)
+    .sort()
+  const ends = windows
+    .map((item) => item.end)
+    .filter(Boolean)
+    .sort()
+  const start = starts.at(-1) || '',
+    end = ends[0] || ''
+  return start <= end ? { start, end } : { start: '', end: '' }
+})
+function openUnifiedBacktest() {
+  unifiedError.value = ''
+  unifiedDialog.value = true
+}
+async function submitUnifiedBacktest(dates: { start_time?: string; end_time?: string }) {
+  if (unifiedPending.value || !dates.start_time || !dates.end_time) return
+  unifiedPending.value = true
+  unifiedError.value = ''
+  try {
+    const names = [...comparedNames.value]
+    const response = await startBacktestRun({
+      names,
+      date_overrides: Object.fromEntries(names.map((name) => [name, dates])),
+    })
+    if (!response.ok || !response.data?.progress?.task_id) {
+      unifiedError.value =
+        response.status === 409
+          ? '已有回测任务正在执行，请在任务中心查看，结束后再提交本次对比回测。'
+          : response.data?.error || '回测提交失败，请重试。'
+      return
+    }
+    unifiedTaskId.value = response.data.progress.task_id
+    const href = `${buildComparePath(names)}&task=${encodeURIComponent(unifiedTaskId.value)}`
+    trackBacktest(response.data.progress, `${names.length} 个策略 · 统一区间回测`, href)
+    window.history.replaceState(window.history.state, '', href)
+    unifiedDialog.value = false
+  } catch (reason) {
+    unifiedError.value = reason instanceof Error ? reason.message : '无法提交回测，请重试。'
+  } finally {
+    unifiedPending.value = false
+  }
+}
+watch(
+  () => unifiedTask.value?.status,
+  (status, previous) => {
+    if (status === 'completed' && previous && previous !== 'completed') void loadPage()
+  },
+)
+watch(
+  () => props.names.join(','),
+  () => {
+    unifiedTaskId.value = ''
+    unifiedDialog.value = false
+  },
+)
+function restoreComparison(values: Record<string, string>) {
+  const names = normalizeNames((values.names || '').split(',')).slice(0, 4)
+  if (names.length < 2) return
+  persistCompareSelection(names)
+  navigateWithinApp(buildComparePath(names))
+}
 interface CompareConclusionItem {
   label: string
   title: string
@@ -626,6 +703,26 @@ function formatNumber(value?: number | null, digits = 2): string {
         <SlidersHorizontal :size="15" />{{ selectedEntries.length ? '调整对比策略' : '选择策略' }}
       </button>
     </div>
+    <SavedResearchViews
+      kind="comparison"
+      :values="{ names: normalizeNames(props.names).join(',') }"
+      :disabled="normalizeNames(props.names).length < 2"
+      @select="restoreComparison"
+    />
+    <p v-if="unifiedTask" class="compare-evaluation-notice" role="status">
+      {{ unifiedTask.message }}<span v-if="unifiedTask.syncError">{{ unifiedTask.syncError }}</span>
+    </p>
+    <BacktestPeriodDialog
+      :open="unifiedDialog"
+      :title="selectedEntries.map((item) => item.title || item.name).join('、')"
+      :start="unifiedDates.start"
+      :end="unifiedDates.end"
+      :pending="unifiedPending"
+      :error="unifiedError"
+      require-dates
+      @close="unifiedDialog = false"
+      @submit="submitUnifiedBacktest"
+    />
     <section
       v-if="pickerOpen"
       id="repository-compare-picker"
@@ -700,6 +797,14 @@ function formatNumber(value?: number | null, digits = 2): string {
 
       <section class="compare-evaluation-notice" :class="`is-${evaluationComparison.status}`" aria-live="polite">
         <strong>{{ evaluationComparison.label }}</strong>
+        <button
+          type="button"
+          class="secondary-btn"
+          :disabled="unifiedPending || unifiedTask?.running"
+          @click="openUnifiedBacktest"
+        >
+          统一区间并回测
+        </button>
         <span>{{ evaluationComparison.detail }}</span>
         <span v-if="evaluationComparison.windowText || selectedEvaluationWindow">
           共同评估区间：{{ evaluationComparison.windowText || selectedEvaluationWindow }}

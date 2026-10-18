@@ -70,6 +70,8 @@ def terminate_worker_tree(process: subprocess.Popen[bytes]) -> None:
 class LibraryWorkerProcess:
     """One serial resident host, reusable for this task's remaining targets."""
 
+    worker_module = "web.library_worker"
+
     def __init__(
         self, *, queue_owner: WebBacktestQueue, lease: TaskLease, settings: WebWorkerSettings, slot: str, work_dir: Path
     ):
@@ -109,7 +111,7 @@ class LibraryWorkerProcess:
             from web.library_metadata import LIBRARY_ROOT
 
             self.process = subprocess.Popen(
-                [sys.executable, "-m", "web.library_worker"],
+                [sys.executable, "-m", self.worker_module],
                 cwd=Path(__file__).resolve().parents[1],
                 env=env,
                 stdin=subprocess.PIPE,

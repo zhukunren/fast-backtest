@@ -186,6 +186,11 @@ function mountPage() {
     props: { name: 'alpha' },
     global: {
       stubs: {
+        StrategyAssistantPanel: {
+          name: 'StrategyAssistantPanel',
+          props: ['name', 'title', 'generation'],
+          template: '<aside />',
+        },
         BacktestPeriodDialog: false,
         UserFacingMessage: false,
         teleport: true,
@@ -252,6 +257,27 @@ afterEach(() => {
 })
 
 describe('StrategyDetailPage', () => {
+  it('opens the assistant with the displayed strategy and pinned generation', async () => {
+    libraryApi.fetchLibraryDetail.mockResolvedValueOnce({ ...detail, cache_generation_id: 'pinned-run' })
+    const wrapper = mountPage()
+    await flushPromises()
+    const button = wrapper.get('.strategy-ai-launcher')
+    expect(button.text()).toBe('AI 助手')
+    expect(button.attributes('aria-haspopup')).toBe('dialog')
+    expect(button.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.find('.research-topbar-actions .strategy-ai-launcher').exists()).toBe(false)
+    await button.trigger('click')
+    await flushPromises()
+    const assistant = wrapper.findComponent({ name: 'StrategyAssistantPanel' })
+    expect(assistant.exists()).toBe(true)
+    expect(assistant.props()).toMatchObject({ name: 'alpha', title: 'Alpha 动量', generation: 'pinned-run' })
+    expect(wrapper.get('.strategy-ai-launcher').attributes('aria-expanded')).toBe('true')
+    assistant.vm.$emit('close')
+    await flushPromises()
+    expect(wrapper.findComponent({ name: 'StrategyAssistantPanel' }).exists()).toBe(false)
+    expect(wrapper.get('.strategy-ai-launcher').attributes('aria-expanded')).toBe('false')
+    wrapper.unmount()
+  })
   it('prioritizes rerunning and returns keyboard focus when closing more actions', async () => {
     const wrapper = mountPage()
     await flushPromises()

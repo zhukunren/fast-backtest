@@ -26,6 +26,8 @@ import {
   trackCacheExportTask,
 } from '../../stores/cacheExportStore'
 
+import { useProductionDraft } from './useProductionDraft'
+import { trackProduction } from '../../stores/workspaceTasks'
 import CodexRunCard from './CodexRunCard.vue'
 import CodexBriefPanel from './CodexBriefPanel.vue'
 import PortfolioRulesDemo from './PortfolioRulesDemo.vue'
@@ -86,6 +88,8 @@ watch(
 const account = ref<Account | null>(null)
 const runs = ref<Run[]>([])
 const selectedId = ref('')
+const requestedTask = new URLSearchParams(window.location.search).get('task') || ''
+let requestedTaskLoaded = false
 const selected = computed(() => runs.value.find((run) => run.task_id === selectedId.value))
 const active = computed(() => runs.value.some((run) => run.running))
 const requirement = ref('')
@@ -119,6 +123,28 @@ const loginUrl = ref('')
 const runConfig = ref('')
 const showConfig = ref(false)
 const installed = ref<Record<string, string>>({})
+const draft = useProductionDraft(
+  {
+    runMode,
+    portfolioEngine,
+    requirement,
+    model,
+    startDate,
+    endDate,
+    iterations,
+    slotsJ,
+    slotsI,
+    minReturn,
+    maxDrawdown,
+    minWinRate,
+    singleStock,
+    targetExposure,
+    maxPositions,
+    frequency,
+    weights,
+  },
+  selectedId,
+)
 const historySearch = ref('')
 const historyFilter = ref('all')
 const historyOpen = ref(false)
@@ -186,7 +212,7 @@ const strategyDisabled = computed(
 const submissionHint = computed(() => {
   if (busy.value) return '正在处理请求…'
   if (needsAuth.value) return '请先填写访问令牌并连接。'
-  if (active.value) return '请等待当前任务结束。'
+  if (active.value) return '当前任务正在运行，你可以先编辑并保存下一份草稿，结束后再提交。'
   if (!capabilitiesReady.value) return '正在加载配置…'
   if (runMode.value !== 'single' && historicalEngine.value) return '请选择新的组合方式后提交。'
   if (runMode.value !== 'single' && !engineCapability.value?.modes?.includes(runMode.value))
@@ -233,6 +259,7 @@ function useStarter(text: string) {
   void focusRequest()
 }
 function newTask() {
+  draft.offerRestore()
   selectedId.value = ''
   requirement.value = ''
   model.value = DEFAULT_MODEL
@@ -327,6 +354,11 @@ async function refresh(includeAccount = true) {
     capabilities.value = choices
     capabilitiesReady.value = true
     runs.value = history.runs.filter((run) => !deletedRunIds.has(run.task_id))
+    runs.value.forEach(trackProduction)
+    if (requestedTask && !requestedTaskLoaded && runs.value.some((run) => run.task_id === requestedTask)) {
+      selectedId.value = requestedTask
+      requestedTaskLoaded = true
+    }
     for (const run of runs.value) if (run.installed_strategy) installed.value[run.task_id] = run.installed_strategy
     if (status?.authenticated) loginUrl.value = ''
     needsAuth.value = false
@@ -401,6 +433,8 @@ async function submit() {
           : Number(minWinRate.value) / 100,
     })
     selectedId.value = result.run.task_id
+    draft.discard()
+    trackProduction(result.run)
     historyFilter.value = 'all'
     runs.value = [result.run, ...runs.value.filter((item) => item.task_id !== result.run.task_id)]
     requirement.value = ''
@@ -782,8 +816,17 @@ onBeforeUnmount(() => {
             class="codex-request"
             novalidate
             @submit.prevent="submitStrategy"
+            @input="draft.saveCurrent"
           >
-            <fieldset :disabled="busy || active">
+            <fieldset :disabled="busy">
+              <div v-if="draft.recoverable.value" class="production-draft-notice" role="status">
+                <span>有一份未提交的草稿</span>
+                <button type="button" @click="draft.restore">恢复草稿</button>
+                <button type="button" @click="draft.saveCurrent">使用当前内容</button>
+              </div>
+              <p v-else-if="draft.feedback.value" class="configuration-note" role="status">
+                {{ draft.feedback.value }}
+              </p>
               <section class="request-section strategy-definition">
                 <label class="sr-only" for="strategy-requirement">策略要求</label>
                 <textarea

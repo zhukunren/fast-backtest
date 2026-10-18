@@ -180,7 +180,7 @@ def test_pit_snapshot_root_pointer_and_version_resolution(tmp_path: Path) -> Non
 
     with pytest.raises(PitIdentityError, match="version mismatch"):
         pit_snapshot_from_root(root, expected_version="v2")
-    with pytest.raises(PitIdentityError, match="id mismatch"):
+    with pytest.raises(PitIdentityError, match="version is missing"):
         pit_snapshot_from_root(root, snapshot_id="other")
     (root / "current.json").write_text(
         json.dumps({"manifest_path": "versions/snapshot-001/manifest.json", "manifest_sha256": "0" * 64}),
@@ -188,6 +188,31 @@ def test_pit_snapshot_root_pointer_and_version_resolution(tmp_path: Path) -> Non
     )
     with pytest.raises(PitIdentityError, match="pointer manifest"):
         pit_snapshot_from_root(root)
+
+
+@pytest.mark.parametrize("pointer_valid", [True, False])
+def test_explicit_pit_version_is_independent_of_current_pointer(tmp_path: Path, pointer_valid: bool) -> None:
+    old_path, old = _write_snapshot(tmp_path / "root", snapshot_id="old", nested=True)
+    new_path, new = _write_snapshot(tmp_path / "new", snapshot_id="new")
+    root = old_path.parents[2]
+    new_path.parent.rename(root / "versions/new")
+    pointer = {
+        "snapshot_id": "new",
+        "manifest_path": "versions/new/manifest.json",
+        "manifest_sha256": pit_snapshot_identity(new)["manifest_sha256"],
+    }
+    (root / "current.json").write_text(json.dumps(pointer) if pointer_valid else "broken pointer")
+    before = (root / "current.json").read_bytes()
+    loaded = pit_snapshot_from_root(root, snapshot_id="old", expected_version="v1", verify_content=True)
+    assert loaded["identity_hash"] == pit_snapshot_identity(old)["identity_hash"]
+    assert loaded["manifest_path"] == str(old_path)
+    assert (root / "current.json").read_bytes() == before
+    assert pit_snapshot_from_root(old_path.parent, snapshot_id="old")["snapshot_id"] == "old"
+    with pytest.raises(PitIdentityError, match="id mismatch"):
+        pit_snapshot_from_root(old_path.parent, snapshot_id="wrong")
+    (old_path.parent / "universe.csv").write_text("tampered")
+    with pytest.raises(PitIdentityError, match="hash mismatch"):
+        pit_snapshot_from_root(root, snapshot_id="old", verify_content=True)
 
 
 @pytest.mark.parametrize(
