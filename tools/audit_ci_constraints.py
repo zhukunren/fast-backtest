@@ -44,7 +44,9 @@ def _requirement_roots(path: Path) -> list[str]:
     for raw in Path(path).read_text(encoding="utf-8").splitlines():
         line = raw.strip()
         if line and not line.startswith("#"):
-            roots.append(Requirement(line).name)
+            requirement = Requirement(line)
+            if requirement.marker is None or requirement.marker.evaluate():
+                roots.append(requirement.name)
     return sorted({canonicalize_name(name) for name in roots}, key=str.casefold)
 
 
