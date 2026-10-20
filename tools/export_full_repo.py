@@ -50,7 +50,17 @@ ROOT_FILES = {
     "main.py",
 }
 
-SOURCE_ROOTS = {"app", "backtest", "core", "runtime_lifecycle", "strategies", "trading", "web"}
+SOURCE_ROOTS = {
+    "app",
+    "backtest",
+    "core",
+    "factor_runtime",
+    "quant_runtime",
+    "runtime_lifecycle",
+    "strategies",
+    "trading",
+    "web",
+}
 
 DOC_PREFIXES = ("docs/full/", "docs/validation/")
 
@@ -266,6 +276,12 @@ def _include(relative: str) -> bool:
         return normalized not in {"config/config.ini", "config/config.local.ini", "config/users.json"}
     if normalized.startswith("strategy_library/"):
         return normalized in PUBLIC_STRATEGY_FILES
+    if normalized.startswith("factor_library/"):
+        return normalized in {
+            "factor_library/__init__.py",
+            "factor_library/generated/__init__.py",
+            "factor_library/README.md",
+        } or normalized.startswith("factor_library/templates/")
     if normalized.startswith("tests/"):
         return normalized in PUBLIC_TEST_FILES or normalized.startswith("tests/test_public_")
     if normalized.startswith("tests_support/"):

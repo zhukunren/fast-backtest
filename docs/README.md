@@ -29,8 +29,10 @@ Last verified: 2026-10-13
 - `docs/agent/CODEX_PLUGIN.md` - JSHS companion plugin 的安装形态、完整 checkout 依赖和公开发布边界。
 - `OPEN_SOURCE_RELEASE.md` - 开源边界、完整公共源码导出、数据授权和发布前检查。
 - `docs/full/public_release.md` - V1 完整功能公共发行版的范围、安装、数据、Web 安全和导出候选 CI 验证。
+- 公开候选的包声明须全部落盘，包含共享量化/因子运行包和通用模板；生成的私有因子继续排除。
 - 验证提速的相似度阈值等价、清单单次扫描、Git 原始内容批量读取及无本地数据的因果性夹具，
   见 `docs/validation/pydantic.md`；完整 required CI 和覆盖率门槛继续执行。
+- 干净检出的并行、缓存和 Web 页面测试须自带行情包、元数据与前端入口夹具，不能依赖本机数据或构建产物。
 - `docs/full/public_readme_zh.md` - 公共仓库根目录 `README_CN.md` 的中文安装、运行和边界说明。
 - `docs/handbook.md` - V1 运行合同：信号时点 TopN、统一成交约束、按日 PIT/ST 资格列，以及配置、缓存、Web 有限任务队列、Ruff / Prettier 风格规则、格式修复命令和验证。
 - `docs/parallelization.md` - 多核并行化指南：股票特征分区、稳定 rolling、日期分组、按需特征、Pandas 并发隔离、缓存阶段边界和实际 owner 性能验收。

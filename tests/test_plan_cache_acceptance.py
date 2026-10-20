@@ -40,13 +40,14 @@ class _StageCacheStrategy(BaseStrategy):
         return SignalBatch(buy_raw=feature > 0, sell_raw=feature < 0, columns={"score": feature + 1.0})
 
 
-def test_batch_reuses_node_cache_only_for_the_same_panel_identity(monkeypatch) -> None:
+def test_batch_reuses_node_cache_only_for_the_same_panel_identity(monkeypatch, tmp_path) -> None:
     dates = pd.bdate_range("2024-01-02", periods=6)
     codes = ("000001.SZ", "000002.SZ")
     frame = pd.DataFrame(
         [
             {
                 "stock_code": code,
+                "stock_name": f"TEST_{code}",
                 "trade_date": date,
                 "open": 10.0,
                 "high": 10.2,
@@ -80,7 +81,14 @@ def test_batch_reuses_node_cache_only_for_the_same_panel_identity(monkeypatch) -
     )
 
     cfg = apply_config_overrides(
-        get_config(reload=True), {"mysql.daily_fields": (), "backtest.offset_days": 0, "run.quiet": True}
+        get_config(reload=True),
+        {
+            "mysql.daily_fields": (),
+            "backtest.offset_days": 0,
+            "run.quiet": True,
+            "panel.source": "parquet",
+            "panel.path": str(tmp_path / "fixture_panel.parquet"),
+        },
     )
     descriptor = load_strategy_descriptor("strategy_library.builtin.offline_smoke")
     cache = ExecutionCache()

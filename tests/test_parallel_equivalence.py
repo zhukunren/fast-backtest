@@ -84,7 +84,7 @@ def test_market_feature_strategy_parallelizes_only_stock_features():
     assert np.array_equal(sequential.sell_raw, parallel.sell_raw)
 
 
-def test_market_feature_strategy_entrypoint_parallel_equivalence(monkeypatch):
+def test_market_feature_strategy_entrypoint_parallel_equivalence(monkeypatch, tmp_path):
     """The production panel entrypoint preserves full-panel market stages."""
     import backtest.engine_batch_parallel_support as parallel_support
     import data.market_panel as market_panel
@@ -101,6 +101,7 @@ def test_market_feature_strategy_entrypoint_parallel_equivalence(monkeypatch):
                 {
                     "trade_date": date,
                     "stock_code": code,
+                    "stock_name": f"TEST_{code}",
                     "open": close,
                     "high": close * 1.01,
                     "low": close * 0.99,
@@ -134,6 +135,8 @@ def test_market_feature_strategy_entrypoint_parallel_equivalence(monkeypatch):
         {
             "mysql.daily_fields": (),
             "backtest.offset_days": 0,
+            "panel.source": "parquet",
+            "panel.path": str(tmp_path / "fixture_panel.parquet"),
             "performance.kernel_threads": 1,
             "performance.parallel_partition_threshold": 1,
         },
@@ -190,6 +193,7 @@ def test_full_curve_result_is_parallel_equivalent(monkeypatch, tmp_path):
                 {
                     "trade_date": date,
                     "stock_code": code,
+                    "stock_name": f"TEST_{code}",
                     "open": close,
                     "high": close * 1.01,
                     "low": close * 0.99,
@@ -199,6 +203,7 @@ def test_full_curve_result_is_parallel_equivalent(monkeypatch, tmp_path):
                 }
             )
     frame = pd.DataFrame(rows).sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
+    panel_path = _write_parquet_fixture(tmp_path, frame)
 
     def fake_read_price_panel(stock_codes_arg, *, start_date, end_date, columns, cfg):
         assert tuple(stock_codes_arg) == stock_codes
@@ -223,6 +228,8 @@ def test_full_curve_result_is_parallel_equivalent(monkeypatch, tmp_path):
         {
             "mysql.daily_fields": (),
             "backtest.offset_days": 0,
+            "panel.source": "parquet",
+            "panel.path": str(panel_path),
             "run.run_mode": "curve",
             "run.compute_metrics": False,
             "run.plot_net_value": False,
@@ -258,13 +265,32 @@ def test_full_curve_result_is_parallel_equivalent(monkeypatch, tmp_path):
     assert signal_panel_rows == [len(frame), len(frame)]
 
 
+def _write_parquet_fixture(sample_dir: Path, frame: pd.DataFrame) -> Path:
+    from app.offline_smoke_service import build_offline_smoke_panel
+
+    sample_dir.mkdir(parents=True, exist_ok=True)
+    panel = frame.assign(trade_date=pd.to_datetime(frame["trade_date"], format="mixed"))
+    panel = panel.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
+    panel_path = sample_dir / "stock_daily.parquet"
+    serialized = panel.assign(trade_date=panel["trade_date"].dt.strftime("%Y%m%d"))
+    write_local_market_dataset(
+        sample_dir,
+        price_frames={str(code): group for code, group in serialized.groupby("stock_code", sort=True)},
+        stock_rows=panel[["stock_code", "stock_name"]].drop_duplicates("stock_code").to_dict("records"),
+    )
+    trade_dates = panel["trade_date"].drop_duplicates().sort_values(kind="mergesort").dt.strftime("%Y%m%d")
+    pd.DataFrame(
+        {"exchange": "", "cal_date": trade_dates, "is_open": 1, "pretrade_date": trade_dates.shift(1).fillna("")}
+    ).to_csv(sample_dir / "trade_calendar.csv", index=False)
+    build_offline_smoke_panel(sample_dir, panel_path)
+    return panel_path
+
+
 def _create_large_panel_dataset(sample_dir: Path, n_stocks: int = 50, n_days: int = 250) -> tuple[str, str]:
-    """Create a test dataset with enough rows to trigger parallelization (>100k rows)."""
+    """Create a local Parquet bundle for the configured parallelization threshold."""
     trade_days = pd.bdate_range("2023-01-01", periods=n_days)
 
     stock_codes = [f"{300000 + i:06d}.SZ" for i in range(n_stocks)]
-    stock_rows = [{"stock_code": code, "stock_name": f"TEST_{code}"} for code in stock_codes]
-
     price_frames = {}
     for idx, code in enumerate(stock_codes):
         x = np.arange(len(trade_days), dtype=float)
@@ -288,7 +314,7 @@ def _create_large_panel_dataset(sample_dir: Path, n_stocks: int = 50, n_days: in
         )
         price_frames[code] = price_df
 
-    write_local_market_dataset(sample_dir, price_frames=price_frames, stock_rows=stock_rows)
+    _write_parquet_fixture(sample_dir, pd.concat([price_frames[code] for code in stock_codes], ignore_index=True))
 
     # Return date range for backtest
     return trade_days[0].strftime("%Y%m%d"), trade_days[-1].strftime("%Y%m%d")
@@ -367,7 +393,7 @@ def _compare_results(result1, result2, label1: str, label2: str) -> list[str]:
 
 def test_sequential_vs_parallel_equivalence():
     """Test that parallel execution produces identical results to sequential."""
-    # Create large dataset (50 stocks * 250 days = 12,500 rows, exceeds 100k threshold with more stocks)
+    # 100 stocks * 200 days exceeds the configured 10,000-row threshold.
     sample_dir = Path(tempfile.mkdtemp(prefix="parallel_test_"))
     start_date, end_date = _create_large_panel_dataset(sample_dir, n_stocks=100, n_days=200)
 
@@ -380,6 +406,8 @@ def test_sequential_vs_parallel_equivalence():
                 {
                     "mysql.daily_fields": (),
                     "backtest.offset_days": 0,
+                    "panel.source": "parquet",
+                    "panel.path": str(sample_dir / "stock_daily.parquet"),
                     "performance.kernel_threads": 1,
                     "performance.parallel_partition_threshold": 10_000,  # Lower threshold for test
                 },
@@ -404,6 +432,7 @@ def test_sequential_vs_parallel_equivalence():
                 strategy_descriptor=descriptor,
             )
             result_seq = run_backtest_all_stocks(start_date, end_date, ctx=ctx_seq)
+            assert result_seq.price_panel.row_count == 100 * 200
 
             # Run with kernel_threads=4 (parallel)
             cfg_parallel = apply_config_overrides(cfg, {"performance.kernel_threads": 4})
@@ -447,6 +476,8 @@ def test_parallel_determinism():
                 {
                     "mysql.daily_fields": (),
                     "backtest.offset_days": 0,
+                    "panel.source": "parquet",
+                    "panel.path": str(sample_dir / "stock_daily.parquet"),
                     "performance.kernel_threads": 4,  # Use 4 threads for faster test
                     "performance.parallel_partition_threshold": 10_000,
                 },
@@ -472,6 +503,7 @@ def test_parallel_determinism():
                     strategy_descriptor=descriptor,
                 )
                 result = run_backtest_all_stocks(start_date, end_date, ctx=ctx)
+                assert result.price_panel.row_count == 80 * 200
                 hash_val = _hash_run_result(result)
                 hashes.append(hash_val)
                 print(f"  Run {i + 1}: hash={hash_val[:16]}...")
@@ -506,6 +538,8 @@ def test_parallel_below_threshold():
                 {
                     "mysql.daily_fields": (),
                     "backtest.offset_days": 0,
+                    "panel.source": "parquet",
+                    "panel.path": str(sample_dir / "stock_daily.parquet"),
                     "performance.kernel_threads": 4,
                     "performance.parallel_partition_threshold": 100_000,  # High threshold
                 },
@@ -531,7 +565,7 @@ def test_parallel_below_threshold():
             result = run_backtest_all_stocks(start_date, end_date, ctx=ctx)
 
             # Should complete without error
-            assert result.price_panel.row_count > 0
+            assert result.price_panel.row_count == 10 * 50
             assert len(result.column_store.names) > 0
 
             print(f"OK: small panel ({result.price_panel.row_count} rows) handled correctly")

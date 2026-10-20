@@ -46,6 +46,7 @@ FORBIDDEN_PREFIXES = (
     "strategy_library/generated/",
     "strategy_library/custom/",
     "strategy_library/validated/",
+    "factor_library/generated/",
     "web/data/",
     "web/user_workspaces/",
     "web/frontend/node_modules/",
@@ -172,6 +173,7 @@ def _is_forbidden(relative: str) -> bool:
         "strategy_library/custom/__init__.py",
         "strategy_library/generated/__init__.py",
         "strategy_library/validated/__init__.py",
+        "factor_library/generated/__init__.py",
     }:
         return False
     return any(relative == prefix.rstrip("/") or relative.startswith(prefix) for prefix in FORBIDDEN_PREFIXES)

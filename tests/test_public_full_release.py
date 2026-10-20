@@ -34,6 +34,14 @@ def test_full_public_include_policy_excludes_private_boundaries() -> None:
     assert not public_audit._is_forbidden("web/strategy_library/public_offline_smoke/config.ini")
     assert public_export._include("web/server.py")
     assert public_export._include("web/frontend/package-lock.json")
+    assert public_export._include("quant_runtime/planning/compiler.py")
+    assert public_export._include("factor_runtime/evaluator.py")
+    assert public_export._include("factor_library/generated/__init__.py")
+    assert public_export._include("factor_library/templates/momentum_template.py")
+    assert not public_export._include("factor_library/generated/private_candidate.py")
+    assert not public_export._include("factor_library/generated/private_candidate.config.ini")
+    assert public_audit._is_forbidden("factor_library/generated/private_candidate.py")
+    assert not public_audit._is_forbidden("factor_library/generated/__init__.py")
 
 
 def test_committed_file_bytes_ignore_dirty_worktree(tmp_path: Path, monkeypatch) -> None:
@@ -130,6 +138,8 @@ def test_full_public_export_is_redacted_and_manifested(tmp_path: Path) -> None:
     assert project["project"]["name"] == "jshs-v1"
     assert project["project"]["readme"] == "README.md"
     assert "scripts" not in project["project"]
+    for package in project["tool"]["setuptools"]["packages"]:
+        assert (target / package.replace(".", "/")).is_dir(), f"missing declared package: {package}"
 
     release_manifest = json.loads((target / "FULL_PUBLIC_RELEASE_MANIFEST.json").read_text(encoding="utf-8"))
     assert release_manifest["source_commit"]

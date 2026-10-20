@@ -80,8 +80,11 @@ The `full-public-ci` workflow first exports committed source into
 dependencies there, and runs the complete offline and Web smoke from that
 directory. The smoke owns frontend installation, both coverage configurations,
 type checking, and the build. Internal checkout validation remains in `full-ci`.
-Export reads raw Git blobs in a batch and keeps the existing file selection,
-redaction, manifest, and single-file fallback behavior.
+Export reads raw Git blobs in a batch and validates framing before use.
+Export tests cover the allow/deny policy, redaction, manifest, and single-file fallback.
+The candidate includes every declared runtime package, including `quant_runtime`
+and `factor_runtime`, plus reusable factor templates. Generated factor candidates
+remain excluded; only their package initializer is included.
 
 From a clean exported checkout, run:
 

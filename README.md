@@ -349,6 +349,7 @@ CI 中的 lint、格式和发布审计统一由完整门禁执行一次。维护
 验证提速保留原检查结果和阈值：策略相似度先用上界筛选，候选配对仍精确比较；清单在同次审计中
 复用工具入口扫描。公共源码导出批量读取 `HEAD` 的原始文件内容，公开版 CI 在导出的候选目录中
 安装依赖并完成审计、离线与 Web 验证，见 [公开版验证](docs/full/public_release.md)。
+候选包含声明的共享量化/因子运行包和通用因子模板；生成的私有因子不进入导出。
 
 当前门槛：
 - Python 测试：已记录的非外部套件结果见 `config/module_inventory.json` 的 `quality_sources.last_full_non_external_run`；当前测试文件数量见 inventory 审计报告的 `counts.tests`
