@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import shutil
 import subprocess
@@ -162,6 +163,15 @@ def export_full_repo(*, target: Path, clean: bool = False) -> list[str]:
         return failures
 
     committed_set = set(committed)
+    release_texts = {
+        "docs/full/public_release.md": target / "docs" / "full" / "public_release.md",
+        "docs/full/public_readme.md": target / "README.md",
+        "docs/full/public_readme_zh.md": target / "README_CN.md",
+        "config/config.example.ini": target / "config" / "config.ini",
+    }
+    committed_contents = _committed_files(
+        sorted((set(filter(_include, committed)) | set(release_texts)) & committed_set, key=str.casefold)
+    )
     copied: list[str] = []
     untracked_release_inputs: list[str] = []
     for relative in sorted(committed_set | EXTRA_FILES, key=str.casefold):
@@ -170,7 +180,7 @@ def export_full_repo(*, target: Path, clean: bool = False) -> list[str]:
         destination = target / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         if relative in committed_set:
-            contents = _committed_file_bytes(relative)
+            contents = committed_contents[relative]
             if contents is None:
                 failures.append(f"cannot read committed exporter source: {relative}")
                 continue
@@ -183,12 +193,8 @@ def export_full_repo(*, target: Path, clean: bool = False) -> list[str]:
             shutil.copy2(source, destination)
         copied.append(relative)
 
-    _copy_release_text(
-        "docs/full/public_release.md", target / "docs" / "full" / "public_release.md", committed_set, failures
-    )
-    _copy_release_text("docs/full/public_readme.md", target / "README.md", committed_set, failures)
-    _copy_release_text("docs/full/public_readme_zh.md", target / "README_CN.md", committed_set, failures)
-    _copy_release_text("config/config.example.ini", target / "config" / "config.ini", committed_set, failures)
+    for relative, destination in release_texts.items():
+        _copy_release_text(relative, destination, committed_contents, failures)
     _write_public_config(target, failures)
     _write_public_web_strategy(target, failures)
     _write_manifest(target, copied, failures, untracked_release_inputs=untracked_release_inputs)
@@ -290,9 +296,45 @@ def _committed_file_bytes(relative: str) -> bytes | None:
         return None
 
 
-def _copy_release_text(relative: str, destination: Path, committed_set: set[str], failures: list[str]) -> None:
-    if relative in committed_set:
-        contents = _committed_file_bytes(relative)
+def _committed_files(paths: list[str]) -> dict[str, bytes | None]:
+    """Read raw Git blobs in one process, preserving the single-file fallback."""
+    batch_paths = [path for path in paths if "\n" not in path and "\r" not in path]
+    contents: dict[str, bytes | None] = {}
+    if batch_paths:
+        requests = "".join(f"HEAD:{path}\n" for path in batch_paths).encode("utf-8", errors="surrogateescape")
+        try:
+            output = run_git(
+                ["git", "cat-file", "--batch"], cwd=ROOT, input=requests, capture_output=True, check=True
+            ).stdout
+            stream = io.BytesIO(output)
+            for path in batch_paths:
+                header = stream.readline()
+                if header.endswith(b" missing\n"):
+                    contents[path] = None
+                    continue
+                _, kind, raw_size = header.rstrip(b"\n").split(b" ")
+                size = int(raw_size)
+                if kind != b"blob" or size < 0:
+                    raise ValueError("unexpected Git object header")
+                blob = stream.read(size)
+                if len(blob) != size or stream.read(1) != b"\n":
+                    raise ValueError("incomplete Git blob")
+                contents[path] = blob
+            if stream.read(1):
+                raise ValueError("unexpected trailing Git output")
+        except (OSError, subprocess.CalledProcessError, ValueError):
+            contents = {path: _committed_file_bytes(path) for path in batch_paths}
+    for path in paths:
+        if path not in contents:
+            contents[path] = _committed_file_bytes(path)
+    return contents
+
+
+def _copy_release_text(
+    relative: str, destination: Path, committed_contents: dict[str, bytes | None], failures: list[str]
+) -> None:
+    if relative in committed_contents:
+        contents = committed_contents[relative]
         if contents is None:
             failures.append(f"cannot read committed exporter source: {relative}")
             return

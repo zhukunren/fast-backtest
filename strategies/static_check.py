@@ -349,6 +349,15 @@ def _independence_meta(tree: ast.AST, *, path: str) -> tuple[str, list[dict[str,
     return family.casefold(), issues
 
 
+def _similarity_at_threshold(matcher: difflib.SequenceMatcher[str]) -> float | None:
+    """Keep exact rejection scores; both quick ratios are upper bounds."""
+    limit = STRATEGY_CLUSTER_SIMILARITY_LIMIT
+    if matcher.real_quick_ratio() < limit or matcher.quick_ratio() < limit:
+        return None
+    similarity = matcher.ratio()
+    return similarity if similarity >= limit else None
+
+
 def _strategy_independence_issues(parsed: list[tuple[str, ast.AST]]) -> list[dict[str, str]]:
     issues: list[dict[str, str]] = []
     families: dict[str, str] = {}
@@ -385,8 +394,8 @@ def _strategy_independence_issues(parsed: list[tuple[str, ast.AST]]) -> list[dic
             right = logic[right_path]
             if len(right) < 40:
                 continue
-            similarity = difflib.SequenceMatcher(None, left, right, autojunk=False).ratio()
-            if similarity >= STRATEGY_CLUSTER_SIMILARITY_LIMIT:
+            similarity = _similarity_at_threshold(difflib.SequenceMatcher(None, left, right, autojunk=False))
+            if similarity is not None:
                 issues.append(
                     _issue(
                         "error",
@@ -448,6 +457,7 @@ def _completed_strategy_reference_issues(
         reference_path = str(reference)
         reference_family, _ = _independence_meta(tree, path=reference_path)
         reference_logic = normalized_signal_logic_tokens(tree)
+        matcher = difflib.SequenceMatcher(None, (), reference_logic, autojunk=False)
         for target_path, _ in targets:
             family = target_families[target_path]
             if family and reference_family and family == reference_family:
@@ -464,8 +474,9 @@ def _completed_strategy_reference_issues(
             logic = target_logic[target_path]
             if len(logic) < 40 or len(reference_logic) < 40:
                 continue
-            similarity = difflib.SequenceMatcher(None, logic, reference_logic, autojunk=False).ratio()
-            if similarity >= STRATEGY_CLUSTER_SIMILARITY_LIMIT:
+            matcher.set_seq1(logic)
+            similarity = _similarity_at_threshold(matcher)
+            if similarity is not None:
                 issues.append(
                     _issue(
                         "error",

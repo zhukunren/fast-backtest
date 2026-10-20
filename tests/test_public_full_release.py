@@ -7,6 +7,8 @@ import subprocess
 import tomllib
 from pathlib import Path
 
+import pytest
+
 import tools.audit_full_public_surface as public_audit
 import tools.export_full_repo as public_export
 
@@ -37,12 +39,13 @@ def test_full_public_include_policy_excludes_private_boundaries() -> None:
 def test_committed_file_bytes_ignore_dirty_worktree(tmp_path: Path, monkeypatch) -> None:
     repository = tmp_path / "repository"
     repository.mkdir()
-    source = repository / "tracked.txt"
-    source.write_text("committed\n", encoding="utf-8")
+    files = {"tracked.txt": b"committed\n", "含 空格.bin": b"\x00\xff\r\nbinary\n", "empty.txt": b""}
+    for name, contents in sorted(files.items(), key=lambda item: item[0].casefold()):
+        (repository / name).write_bytes(contents)
 
     for command in (
         ["git", "init", "-q"],
-        ["git", "add", "tracked.txt"],
+        ["git", "add", "--all"],
         [
             "git",
             "-c",
@@ -55,12 +58,45 @@ def test_committed_file_bytes_ignore_dirty_worktree(tmp_path: Path, monkeypatch)
         ],
     ):
         _run_isolated_git(command, cwd=repository)
-    source.write_text("dirty working copy\n", encoding="utf-8")
+    (repository / "tracked.txt").write_text("dirty working copy\n", encoding="utf-8")
+    (repository / "含 空格.bin").unlink()
 
     monkeypatch.setattr(public_export, "ROOT", repository)
 
-    assert public_export._committed_paths() == ["tracked.txt"]
+    assert public_export._committed_paths() == sorted(files, key=str.casefold)
     assert public_export._committed_file_bytes("tracked.txt") == b"committed\n"
+    assert public_export._committed_files([*sorted(files, key=str.casefold), "missing.txt"]) == {
+        **files,
+        "missing.txt": None,
+    }
+
+
+@pytest.mark.parametrize("output", [b"", b"abc blob 9\nshort", b"abc tree 0\n\n", b"abc blob 0\n\nextra"])
+def test_incomplete_blob_batch_falls_back_without_exporting_partial_bytes(monkeypatch, output: bytes) -> None:
+    monkeypatch.setattr(
+        public_export, "run_git", lambda *args, **kwargs: subprocess.CompletedProcess(args[0], 0, stdout=output)
+    )
+    monkeypatch.setattr(public_export, "_committed_file_bytes", lambda path: {"one.py": b"complete\n"}.get(path))
+
+    assert public_export._committed_files(["one.py", "missing.py"]) == {"one.py": b"complete\n", "missing.py": None}
+
+
+def test_failed_blob_batch_uses_single_file_reads(monkeypatch) -> None:
+    def fail(*args, **kwargs):
+        raise OSError("git unavailable")
+
+    monkeypatch.setattr(public_export, "run_git", fail)
+
+    assert public_export._committed_files(["missing.py"]) == {"missing.py": None}
+
+
+def test_blob_batch_handles_line_break_paths_separately(monkeypatch) -> None:
+    monkeypatch.setattr(public_export, "_committed_file_bytes", lambda path: path.encode())
+
+    assert public_export._committed_files(["with\nnewline", "with\rcarriage"]) == {
+        "with\nnewline": b"with\nnewline",
+        "with\rcarriage": b"with\rcarriage",
+    }
 
 
 def test_full_public_export_is_redacted_and_manifested(tmp_path: Path) -> None:

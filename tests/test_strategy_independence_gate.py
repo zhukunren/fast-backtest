@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import difflib
+import random
 from pathlib import Path
+
+import pytest
 
 from strategies import static_check
 
@@ -46,6 +50,55 @@ def test_reference_scan_rejects_completed_signal_logic_reuse(tmp_path: Path) -> 
     assert report["ok"] is False
     assert "completed_strategy_cluster_reuse" in {issue["code"] for issue in report["independence_issues"]}
     assert report["independence_reference_count"] == 1
+
+
+@pytest.mark.parametrize("common", [45, 46, 47, 50])
+def test_similarity_prefilter_preserves_threshold_boundary(common: int) -> None:
+    left = tuple(f"node-{index}" for index in range(50))
+    right = left[:common] + tuple(f"other-{index}" for index in range(50 - common))
+    matcher = difflib.SequenceMatcher(None, left, right, autojunk=False)
+
+    score = static_check._similarity_at_threshold(matcher)
+
+    assert score == (common / 50 if common >= 46 else None)
+
+
+def test_similarity_prefilter_matches_exact_scores_with_reused_reference() -> None:
+    rng = random.Random(20261020)
+    reference = tuple(rng.choice("abcdef") for _ in range(120))
+    matcher = difflib.SequenceMatcher(None, (), reference, autojunk=False)
+    candidates = [reference, reference[::-1], reference[:40], reference * 3]
+    candidates.extend(
+        tuple(value if rng.random() < 0.95 else rng.choice("abcdef") for value in reference) for _ in range(60)
+    )
+    for candidate in candidates:
+        exact = difflib.SequenceMatcher(None, candidate, reference, autojunk=False).ratio()
+        matcher.set_seq1(candidate)
+        assert static_check._similarity_at_threshold(matcher) == (
+            exact if exact >= static_check.STRATEGY_CLUSTER_SIMILARITY_LIMIT else None
+        )
+
+
+def test_reference_prefilter_preserves_family_errors_and_unreadable_warnings(tmp_path: Path) -> None:
+    target = tmp_path / "target.py"
+    shared = tmp_path / "a_shared.py"
+    broken = tmp_path / "b_broken.py"
+    missing = tmp_path / "c_missing.py"
+    target.write_text(INDEPENDENT_SOURCE, encoding="utf-8")
+    shared.write_text(INDEPENDENT_SOURCE, encoding="utf-8")
+    broken.write_text("def incomplete(", encoding="utf-8")
+
+    report = static_check.check_strategy_files(
+        (target,), enforce_independence=True, independence_reference_paths=(missing, broken, shared)
+    )
+
+    assert report["independence_reference_count"] == 1
+    assert [issue["code"] for issue in report["independence_issues"]] == [
+        "completed_strategy_signal_family_reuse",
+        "completed_strategy_cluster_reuse",
+        "independence_reference_unavailable",
+        "independence_reference_unavailable",
+    ]
 
 
 def test_cli_reference_discovery_excludes_the_target_web_mirror() -> None:

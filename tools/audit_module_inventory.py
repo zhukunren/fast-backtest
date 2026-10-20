@@ -222,9 +222,9 @@ def _strategy_mode(path: str, root: Path) -> str | None:
     return str(descriptor.strategy.STRATEGY_META.get("execution_mode", "panel")).strip().casefold()
 
 
-def _workspace_counts(paths: list[str], root: Path) -> dict[str, Any]:
+def _workspace_counts(paths: list[str], root: Path, *, tool_entrypoints: list[str]) -> dict[str, Any]:
     tool_paths = [path for path in paths if path == "tools" or path.startswith("tools/")]
-    direct = len(_tool_entrypoints(tool_paths, root))
+    direct = len(tool_entrypoints)
     strategy_paths = [
         path for path in paths if path.startswith("strategy_library/") or path.startswith("web/strategy_library/")
     ]
@@ -263,14 +263,14 @@ def _tool_entrypoints(paths: Iterable[str], root: Path) -> list[str]:
     return sorted(direct, key=str.casefold)
 
 
-def _validate_tool_entrypoint_policy(payload: Mapping[str, Any], paths: list[str], root: Path) -> list[str]:
+def _validate_tool_entrypoint_policy(payload: Mapping[str, Any], *, tool_entrypoints: list[str]) -> list[str]:
     policy = payload.get("tool_entrypoint_policy")
     if not isinstance(policy, Mapping):
         return ["tool_entrypoint_policy must be an object"]
     categories = policy.get("categories")
     if not isinstance(categories, Mapping) or not categories:
         return ["tool_entrypoint_policy.categories must be a non-empty object"]
-    actual = set(_tool_entrypoints([path for path in paths if path.startswith("tools/")], root))
+    actual = set(tool_entrypoints)
     classified: list[str] = []
     failures: list[str] = []
     for category, values in categories.items():
@@ -349,8 +349,9 @@ def audit_inventory(inventory_path: str | Path = DEFAULT_INVENTORY, *, root: Pat
     python_paths = [path for path in _git_python_paths(root) if _is_audited_python_path(path)]
     failures.extend(_validate_path_ownership(payload, python_paths))
     failures.extend(_validate_experimental_import_boundaries(python_paths, root))
-    actual_counts = _workspace_counts(python_paths, root)
-    failures.extend(_validate_tool_entrypoint_policy(payload, python_paths, root))
+    tool_entrypoints = _tool_entrypoints([path for path in python_paths if path.startswith("tools/")], root)
+    actual_counts = _workspace_counts(python_paths, root, tool_entrypoints=tool_entrypoints)
+    failures.extend(_validate_tool_entrypoint_policy(payload, tool_entrypoints=tool_entrypoints))
     failures.extend(_validate_quality_sources(payload, root))
     surface_metrics = _public_surface_metrics(payload, root)
     failures.extend(surface_metrics["failures"])
