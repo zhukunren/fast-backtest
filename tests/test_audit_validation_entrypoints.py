@@ -134,16 +134,17 @@ def test_maintainability_audit_detects_unbudgeted_oversize_files() -> None:
     ]
 
 
-def test_maintainability_audit_rejects_stale_budget() -> None:
+def test_maintainability_audit_warns_for_resolved_budget() -> None:
     payload = audit_maintainability.evaluate_file_sizes(
         [audit_maintainability.FileSizeRecord(path="resolved.py", lines=1100)],
         line_limit=1200,
         budgets={"resolved.py": 1300},
     )
 
-    assert payload["ok"] is False
+    assert payload["ok"] is True
     assert payload["stale_budget_paths"] == ["resolved.py"]
-    assert payload["violations"][0]["kind"] == "stale_oversize_budget"
+    assert payload["violations"] == []
+    assert payload["warnings"][0]["kind"] == "stale_oversize_budget"
 
 
 def test_complexity_audit_rejects_new_growth_and_stale_budgets() -> None:
@@ -158,7 +159,8 @@ def test_complexity_audit_rejects_new_growth_and_stale_budgets() -> None:
 
     kinds = {item["kind"] for item in payload["violations"]}
     assert payload["ok"] is False
-    assert kinds == {"unbudgeted_complexity", "complexity_budget_exceeded", "stale_complexity_budget"}
+    assert kinds == {"unbudgeted_complexity", "complexity_budget_exceeded"}
+    assert {item["kind"] for item in payload["warnings"]} == {"stale_complexity_budget"}
 
 
 def test_long_window_validation_dry_run_writes_report(tmp_path, capsys) -> None:

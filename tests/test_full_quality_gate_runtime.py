@@ -329,13 +329,20 @@ def test_full_quality_gate_dry_run_serializes_portable_python_and_temp_paths() -
     assert "gate-tmp://" in serialized
 
 
-def test_full_ci_installs_dev_tools_and_runs_scoped_static_checks() -> None:
+def test_full_ci_runs_static_checks_once_through_required_gate() -> None:
     workflow = (ROOT / ".github" / "workflows" / "full-ci.yml").read_text(encoding="utf-8")
 
     assert 'python -m pip install --no-build-isolation -e ".[dev]" -c constraints-ci.txt' in workflow
-    assert "python -m ruff check" in workflow
-    assert "python -m ruff format --check" in workflow
-    assert "strategy_library" in workflow
+    assert "python -m ruff check" not in workflow
+    assert "python -m ruff format --check" not in workflow
+    assert "python tools/audit_full_release.py" not in workflow
+    assert workflow.count("python tools/full_quality_gate.py") == 1
+    commands = full_quality_gate.build_gate_commands(profile="ci", gate_set="required", include_web_build=True)
+    for name in ("full_release_audit", "active_source_lint", "active_source_format"):
+        matching = [spec for spec in commands if spec.name == name]
+        assert len(matching) == 1 and matching[0].required
+        if name != "full_release_audit":
+            assert "strategy_library" in matching[0].command
     assert "npm ci" in workflow
     assert "--gate-set required" in workflow
     assert "--expected-gate-set required" in workflow

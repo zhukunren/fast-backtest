@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from tools import audit_module_inventory as inventory_module
 from tools.audit_module_inventory import DEFAULT_INVENTORY, _validate_experimental_import_boundaries, audit_inventory
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -12,24 +13,59 @@ ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.unit
 
 
+@pytest.fixture
+def inventory_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    sources = {
+        "core/runtime.py": "value = 1\n",
+        "tests/test_runtime.py": "def test_runtime():\n    assert True\n",
+        "tools/check.py": 'if __name__ == "__main__":\n    pass\n',
+        "web/routes.py": '@app.get("/health")\ndef health():\n    return {}\n',
+    }
+    for relative, source in sorted(sources.items(), key=lambda item: item[0].casefold()):
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(source, encoding="utf-8")
+    floors = {"statement": 75, "branch": 75, "combined": 75}
+    (tmp_path / "coverage.json").write_text(json.dumps({"overall": {"floors": floors}}), encoding="utf-8")
+    payload = {
+        "schema_version": 1,
+        "module_families": [
+            {
+                "id": "workspace",
+                "paths": ["**"],
+                "status": "core",
+                "owner": "runtime",
+                "consumers": ["operator"],
+                "tests": ["tests/test_runtime.py"],
+            }
+        ],
+        "tool_entrypoint_policy": {"categories": {"public": ["tools/check.py"]}},
+        "public_surface_metrics": {"facade_modules": ["core/runtime.py"], "compatibility_entries": []},
+        "quality_sources": {"coverage_manifest": "coverage.json", "coverage_floors": floors},
+    }
+    path = tmp_path / "inventory.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    monkeypatch.setattr(
+        inventory_module,
+        "_git_python_paths",
+        lambda root: sorted((p.relative_to(root).as_posix() for p in root.rglob("*.py")), key=str.casefold),
+    )
+    return tmp_path, path
+
+
 def test_module_inventory_matches_current_workspace() -> None:
     payload = audit_inventory(DEFAULT_INVENTORY, root=ROOT)
 
     assert payload["ok"], payload["failures"]
-    assert payload["counts"]["tools"]["python_files"] == 123
-    assert payload["counts"]["tools"]["direct_entrypoints"] == 67
-    assert payload["counts"]["tools"]["internal_modules"] == 56
-    assert payload["counts"]["strategies"]["loaded_owners"] == 81
-    assert payload["counts"]["tests"]["python_files"] == 379
 
 
-def test_module_inventory_rejects_missing_owner(tmp_path: Path) -> None:
-    payload = json.loads(DEFAULT_INVENTORY.read_text(encoding="utf-8"))
+def test_module_inventory_rejects_missing_owner(inventory_workspace) -> None:
+    root, candidate = inventory_workspace
+    payload = json.loads(candidate.read_text(encoding="utf-8"))
     payload["module_families"][0]["owner"] = ""
-    candidate = tmp_path / "module_inventory.json"
     candidate.write_text(json.dumps(payload), encoding="utf-8")
 
-    result = audit_inventory(candidate, root=ROOT)
+    result = audit_inventory(candidate, root=root)
 
     assert result["ok"] is False
     assert any("owner" in failure for failure in result["failures"])
@@ -45,36 +81,68 @@ def test_module_inventory_rejects_v1_import_of_experimental_surface(tmp_path: Pa
     assert failures == ["app/bad.py: V1 core imports experimental surface ['factor_runtime']"]
 
 
-def test_module_inventory_rejects_unclassified_tool_entrypoint(tmp_path: Path) -> None:
-    payload = json.loads(DEFAULT_INVENTORY.read_text(encoding="utf-8"))
-    payload["tool_entrypoint_policy"]["categories"]["worker"] = []
-    candidate = tmp_path / "module_inventory.json"
-    candidate.write_text(json.dumps(payload), encoding="utf-8")
+def test_module_inventory_rejects_unclassified_tool_entrypoint(inventory_workspace) -> None:
+    root, candidate = inventory_workspace
+    (root / "tools" / "new.py").write_text('if __name__ == "__main__":\n    pass\n', encoding="utf-8")
 
-    result = audit_inventory(candidate, root=ROOT)
+    result = audit_inventory(candidate, root=root)
 
     assert result["ok"] is False
     assert any("missing category" in failure for failure in result["failures"])
 
 
-def test_module_inventory_rejects_public_surface_drift(tmp_path: Path) -> None:
-    payload = json.loads(DEFAULT_INVENTORY.read_text(encoding="utf-8"))
-    payload["public_surface_metrics"]["route_declaration_count"] += 1
-    candidate = tmp_path / "module_inventory.json"
-    candidate.write_text(json.dumps(payload), encoding="utf-8")
+def test_module_inventory_reports_added_tests_and_routes_without_manual_counts(inventory_workspace) -> None:
+    root, candidate = inventory_workspace
+    before = audit_inventory(candidate, root=root)
+    (root / "tests" / "test_added.py").write_text("def test_added():\n    assert True\n", encoding="utf-8")
+    (root / "web" / "more_routes.py").write_text('@app.post("/run")\ndef run():\n    return {}\n', encoding="utf-8")
+    after = audit_inventory(candidate, root=root)
 
-    result = audit_inventory(candidate, root=ROOT)
+    assert before["ok"] and after["ok"], (before["failures"], after["failures"])
+    assert before["counts"]["tests"]["python_files"] == 1
+    assert after["counts"]["tests"]["python_files"] == 2
+    assert before["public_surface_metrics"]["route_declaration_count"] == 1
+    assert after["public_surface_metrics"]["route_declaration_count"] == 2
+
+
+def test_module_inventory_rejects_missing_declared_surface(inventory_workspace) -> None:
+    root, candidate = inventory_workspace
+    (root / "core" / "runtime.py").unlink()
+    result = audit_inventory(candidate, root=root)
 
     assert result["ok"] is False
-    assert any("public_surface_metrics.route_declaration_count" in failure for failure in result["failures"])
+    assert any("facade modules references missing file" in failure for failure in result["failures"])
+
+
+@pytest.mark.parametrize("field", ["facade_modules", "compatibility_entries"])
+def test_module_inventory_rejects_malformed_surface_lists(inventory_workspace, field: str) -> None:
+    root, candidate = inventory_workspace
+    payload = json.loads(candidate.read_text(encoding="utf-8"))
+    payload["public_surface_metrics"][field] = "core/runtime.py"
+    candidate.write_text(json.dumps(payload), encoding="utf-8")
+
+    result = audit_inventory(candidate, root=root)
+
+    assert result["ok"] is False
+    assert f"public_surface_metrics.{field} must be a list" in result["failures"]
+
+
+def test_module_inventory_command_writes_generated_statistics(inventory_workspace, monkeypatch) -> None:
+    root, candidate = inventory_workspace
+    output = root / "report.json"
+    monkeypatch.setattr(inventory_module, "ROOT", root)
+
+    assert inventory_module.main(["--inventory", str(candidate), "--json-out", str(output)]) == 0
+    result = json.loads(output.read_text(encoding="utf-8"))
+    assert result["counts"]["tools"] == {"python_files": 1, "direct_entrypoints": 1, "internal_modules": 0}
+    assert result["counts"]["tests"] == {"python_files": 1, "root_tests": 1, "web_tests": 0}
+    assert result["public_surface_metrics"]["route_declaration_count"] == 1
 
 
 def test_module_inventory_ignores_deleted_cached_python_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     kept = tmp_path / "core" / "kept.py"
     kept.parent.mkdir()
     kept.write_text("value = 1\n", encoding="utf-8")
-
-    from tools import audit_module_inventory as inventory_module
 
     monkeypatch.setattr(
         inventory_module.subprocess,

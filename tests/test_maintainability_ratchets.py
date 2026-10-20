@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import json
+
+import pytest
+
+from tools import audit_complexity, audit_maintainability
 from tools.audit_complexity import ComplexityRecord, evaluate_complexity
 from tools.audit_maintainability import FileSizeRecord, evaluate_file_sizes
 
 
-def test_large_file_ratchet_rejects_count_and_line_growth() -> None:
+def test_large_file_totals_warn_on_count_and_line_growth() -> None:
     payload = evaluate_file_sizes(
         [FileSizeRecord(path="a.py", lines=700), FileSizeRecord(path="b.py", lines=600)],
         line_limit=1200,
@@ -14,13 +19,15 @@ def test_large_file_ratchet_rejects_count_and_line_growth() -> None:
         large_file_lines_budget=1200,
     )
 
-    assert {item["kind"] for item in payload["violations"]} == {
+    assert payload["ok"] is True
+    assert payload["violations"] == []
+    assert {item["kind"] for item in payload["warnings"]} == {
         "large_file_count_budget_exceeded",
         "large_file_lines_budget_exceeded",
     }
 
 
-def test_large_file_ratchet_rejects_stale_aggregate_budgets() -> None:
+def test_large_file_improvements_need_no_budget_update() -> None:
     payload = evaluate_file_sizes(
         [FileSizeRecord(path="a.py", lines=600)],
         line_limit=1200,
@@ -30,13 +37,12 @@ def test_large_file_ratchet_rejects_stale_aggregate_budgets() -> None:
         large_file_lines_budget=700,
     )
 
-    assert {item["kind"] for item in payload["violations"]} == {
-        "stale_large_file_count_budget",
-        "stale_large_file_lines_budget",
-    }
+    assert payload["ok"] is True
+    assert payload["violations"] == []
+    assert payload["warnings"] == []
 
 
-def test_advisory_complexity_ratchet_rejects_growth() -> None:
+def test_advisory_complexity_warns_on_growth() -> None:
     payload = evaluate_complexity(
         [
             ComplexityRecord(path="a.py", symbol="a", complexity=20, line=1),
@@ -50,14 +56,16 @@ def test_advisory_complexity_ratchet_rejects_growth() -> None:
         advisory_max_budget=19,
     )
 
-    assert {item["kind"] for item in payload["violations"]} == {
+    assert payload["ok"] is True
+    assert payload["violations"] == []
+    assert {item["kind"] for item in payload["warnings"]} == {
         "advisory_complexity_count_budget_exceeded",
         "advisory_complexity_excess_budget_exceeded",
         "advisory_complexity_max_budget_exceeded",
     }
 
 
-def test_advisory_complexity_ratchet_rejects_stale_budgets() -> None:
+def test_complexity_improvements_need_no_budget_update() -> None:
     payload = evaluate_complexity(
         [ComplexityRecord(path="a.py", symbol="a", complexity=16, line=1)],
         threshold=30,
@@ -68,8 +76,49 @@ def test_advisory_complexity_ratchet_rejects_stale_budgets() -> None:
         advisory_max_budget=17,
     )
 
-    assert {item["kind"] for item in payload["violations"]} == {
-        "stale_advisory_complexity_count_budget",
-        "stale_advisory_complexity_excess_budget",
-        "stale_advisory_complexity_max_budget",
-    }
+    assert payload["ok"] is True
+    assert payload["violations"] == []
+    assert payload["warnings"] == []
+
+
+@pytest.mark.parametrize(("lines", "expected_rc"), [(600, 0), (1201, 1)])
+def test_file_size_cli_reports_warnings_and_preserves_hard_limit(lines, expected_rc, monkeypatch, capsys, tmp_path):
+    monkeypatch.setattr(audit_maintainability, "collect_python_files", lambda root: [])
+    monkeypatch.setattr(
+        audit_maintainability, "measure_files", lambda paths, root: [FileSizeRecord(path="module.py", lines=lines)]
+    )
+    report = tmp_path / "sizes.json"
+
+    rc = audit_maintainability.main(
+        ["--large-file-count-budget", "0", "--large-file-lines-budget", "0", "--quiet", "--json-out", str(report)]
+    )
+
+    output = capsys.readouterr().out
+    payload = json.loads(report.read_text(encoding="utf-8"))
+    assert rc == expected_rc
+    assert "[WARN]" in output
+    assert ("[FAIL]" in output) == bool(expected_rc)
+    assert payload["ok"] == (expected_rc == 0)
+    assert payload["warnings"]
+
+
+@pytest.mark.parametrize(("complexity", "expected_rc"), [(16, 0), (31, 1)])
+def test_complexity_cli_reports_warnings_and_preserves_hard_limit(
+    complexity, expected_rc, monkeypatch, capsys, tmp_path
+):
+    monkeypatch.setattr(
+        audit_complexity,
+        "collect_complexity",
+        lambda **kwargs: [ComplexityRecord(path="module.py", symbol="run", complexity=complexity, line=1)],
+    )
+    report = tmp_path / "complexity.json"
+
+    rc = audit_complexity.main(["--advisory-count-budget", "0", "--quiet", "--json-out", str(report)])
+
+    output = capsys.readouterr().out
+    payload = json.loads(report.read_text(encoding="utf-8"))
+    assert rc == expected_rc
+    assert "[WARN]" in output
+    assert ("[FAIL]" in output) == bool(expected_rc)
+    assert payload["ok"] == (expected_rc == 0)
+    assert payload["warnings"]

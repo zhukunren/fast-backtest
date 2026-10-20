@@ -15,6 +15,7 @@ from core.caching.plan_cache import ExecutionCache
 from strategies.api import load_strategy_descriptor
 from strategies.spec import get_strategy_spec
 from tests_support.panel_native_fixtures import run_panel_strategy
+from tools.audit_module_inventory import audit_inventory
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB_STRATEGY_ROOT = ROOT / "web" / "strategy_library"
@@ -185,19 +186,22 @@ def test_active_v1_strategy_modes_and_capabilities_are_fully_inventoried() -> No
         modes.update([str(descriptor.strategy.STRATEGY_META.get("execution_mode", "panel")).casefold()])
         capabilities.update(descriptor.requirements.capabilities)
 
-    assert len(ALL_ACTIVE_V1_STRATEGIES) == 78
-    assert modes == Counter({"panel": 76, "single": 1, "fixed_rebalance": 1})
+    inventory = audit_inventory(root=ROOT)
+    assert inventory["ok"], inventory["failures"]
+    expected = inventory["counts"]["strategies"]
+    assert len(ALL_ACTIVE_V1_STRATEGIES) == expected["loaded_owners"]
+    assert modes == Counter({mode: expected[mode] for mode in ("panel", "single", "fixed_rebalance")})
     assert capabilities == Counter(
         {
-            "time_series_rules": 77,
-            "panel_features": 76,
-            "panel_signals": 73,
-            "extra_price_columns": 40,
-            "market_features": 30,
-            "market_breadth": 30,
+            "time_series_rules": 80,
+            "panel_features": 79,
+            "panel_signals": 76,
+            "extra_price_columns": 43,
+            "market_features": 32,
+            "market_breadth": 32,
             "index_timing": 23,
-            "market_rank": 13,
-            "drawdown_risk": 2,
+            "market_rank": 15,
+            "drawdown_risk": 3,
             "board_membership": 1,
             "portfolio_construction": 3,
             "target_weight_decision": 3,

@@ -1,4 +1,4 @@
-"""Validate the machine-readable module and workspace inventory."""
+"""Validate declared ownership and report automatically measured workspace counts."""
 
 from __future__ import annotations
 
@@ -228,7 +228,8 @@ def _workspace_counts(paths: list[str], root: Path) -> dict[str, Any]:
     strategy_paths = [
         path for path in paths if path.startswith("strategy_library/") or path.startswith("web/strategy_library/")
     ]
-    modes = [mode for path in strategy_paths if (mode := _strategy_mode(path, root)) is not None]
+    strategy_modes = [(path, mode) for path in strategy_paths if (mode := _strategy_mode(path, root)) is not None]
+    modes = [mode for _, mode in strategy_modes]
     test_paths = [path for path in paths if path.startswith("tests/") or path.startswith("web/tests/")]
     return {
         "tools": {
@@ -241,9 +242,7 @@ def _workspace_counts(paths: list[str], root: Path) -> dict[str, Any]:
             "panel": modes.count("panel"),
             "single": modes.count("single"),
             "fixed_rebalance": modes.count("fixed_rebalance"),
-            "web_owners": sum(
-                path.startswith("web/strategy_library/") for path in strategy_paths if _strategy_mode(path, root)
-            ),
+            "web_owners": sum(path.startswith("web/strategy_library/") for path, _ in strategy_modes),
         },
         "tests": {
             "python_files": len(test_paths),
@@ -292,21 +291,6 @@ def _validate_tool_entrypoint_policy(payload: Mapping[str, Any], paths: list[str
     return failures
 
 
-def _compare_counts(expected: Mapping[str, Any], actual: Mapping[str, Any], prefix: str = "") -> list[str]:
-    failures: list[str] = []
-    for key, expected_value in expected.items():
-        label = f"{prefix}.{key}" if prefix else str(key)
-        actual_value = actual.get(key)
-        if isinstance(expected_value, Mapping):
-            if not isinstance(actual_value, Mapping):
-                failures.append(f"{label}: inventory expects an object")
-            else:
-                failures.extend(_compare_counts(expected_value, actual_value, label))
-        elif expected_value != actual_value:
-            failures.append(f"{label}: expected={expected_value!r} actual={actual_value!r}")
-    return failures
-
-
 def _validate_quality_sources(payload: Mapping[str, Any], root: Path) -> list[str]:
     quality = payload.get("quality_sources")
     if not isinstance(quality, Mapping):
@@ -329,27 +313,29 @@ def _validate_quality_sources(payload: Mapping[str, Any], root: Path) -> list[st
     return failures
 
 
-def _validate_public_surface_metrics(payload: Mapping[str, Any], root: Path) -> list[str]:
+def _public_surface_metrics(payload: Mapping[str, Any], root: Path) -> dict[str, Any]:
     surface = payload.get("public_surface_metrics")
     if not isinstance(surface, Mapping):
-        return ["public_surface_metrics must be an object"]
+        return {"failures": ["public_surface_metrics must be an object"]}
     policy = payload.get("tool_entrypoint_policy")
     categories = policy.get("categories") if isinstance(policy, Mapping) else None
     public_cli = categories.get("public", []) if isinstance(categories, Mapping) else []
-    facades = surface.get("facade_modules", [])
-    compatibility = surface.get("compatibility_entries", [])
+    facades = surface.get("facade_modules")
+    compatibility = surface.get("compatibility_entries")
+    failures: list[str] = []
     if not isinstance(public_cli, list):
         public_cli = []
     if not isinstance(facades, list):
+        failures.append("public_surface_metrics.facade_modules must be a list")
         facades = []
     if not isinstance(compatibility, list):
+        failures.append("public_surface_metrics.compatibility_entries must be a list")
         compatibility = []
     actual = collect_public_surface_metrics(
         root=root, public_cli_paths=public_cli, facade_modules=facades, compatibility_entries=compatibility
     )
-    failures = [str(item) for item in actual.get("failures", [])]
-    failures.extend(_compare_counts(surface, actual, prefix="public_surface_metrics"))
-    return failures
+    actual["failures"].extend(failures)
+    return actual
 
 
 def audit_inventory(inventory_path: str | Path = DEFAULT_INVENTORY, *, root: Path = ROOT) -> dict[str, Any]:
@@ -365,19 +351,16 @@ def audit_inventory(inventory_path: str | Path = DEFAULT_INVENTORY, *, root: Pat
     failures.extend(_validate_experimental_import_boundaries(python_paths, root))
     actual_counts = _workspace_counts(python_paths, root)
     failures.extend(_validate_tool_entrypoint_policy(payload, python_paths, root))
-    expected_counts = payload.get("counts")
-    if not isinstance(expected_counts, Mapping):
-        failures.append("counts must be an object")
-    else:
-        failures.extend(_compare_counts(expected_counts, actual_counts))
     failures.extend(_validate_quality_sources(payload, root))
-    failures.extend(_validate_public_surface_metrics(payload, root))
+    surface_metrics = _public_surface_metrics(payload, root)
+    failures.extend(surface_metrics["failures"])
     return {
         "ok": not failures,
         "inventory": str(path),
         "python_files": len(python_paths),
         "module_family_count": len(payload.get("module_families", [])),
         "counts": actual_counts,
+        "public_surface_metrics": surface_metrics,
         "failures": failures,
     }
 

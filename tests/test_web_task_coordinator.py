@@ -6,9 +6,11 @@ import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from web import progress_state, task_coordinator, task_store
 from web.progress_state import finish_progress
 from web.task_coordinator import (
     SharedProgressState,
@@ -19,6 +21,20 @@ from web.task_coordinator import (
 )
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.fixture
+def lease_clock(monkeypatch: pytest.MonkeyPatch):
+    """Advance lease expiry explicitly while real thread/SQLite synchronization runs."""
+    now = [time.time()]
+    clock = SimpleNamespace(time=lambda: now[0], sleep=time.sleep)
+    for module in (progress_state, task_coordinator, task_store):
+        monkeypatch.setattr(module, "time", clock)
+
+    def advance(seconds: float) -> None:
+        now[0] += seconds
+
+    return advance
 
 
 def test_production_task_call_sites_do_not_restore_process_local_state() -> None:
@@ -202,13 +218,13 @@ def test_shared_progress_is_visible_from_another_python_process(tmp_path: Path) 
     assert payload["current"] == "strategy_library.generated.demo"
 
 
-def test_expired_owner_lease_is_recovered_without_stale_writes(tmp_path: Path) -> None:
+def test_expired_owner_lease_is_recovered_without_stale_writes(tmp_path: Path, lease_clock) -> None:
     path = tmp_path / "task-state.sqlite3"
     stale_owner = _state(path, "backtest", lease_timeout_sec=0.2, heartbeat_sec=10.0)
     replacement = _state(path, "maintenance", lease_timeout_sec=0.2, heartbeat_sec=0.01)
     stale_lease = stale_owner.start_task(total=1, task_id="stale-task")
     assert stale_lease is not None
-    time.sleep(0.25)
+    lease_clock(0.25)
 
     replacement_lease = replacement.start_task(total=1, task_id="replacement-task")
     assert replacement_lease is not None
@@ -224,13 +240,13 @@ def test_expired_owner_lease_is_recovered_without_stale_writes(tmp_path: Path) -
     replacement_lease.finish()
 
 
-def test_replaced_owner_cannot_reset_same_task_record(tmp_path: Path) -> None:
+def test_replaced_owner_cannot_reset_same_task_record(tmp_path: Path, lease_clock) -> None:
     path = tmp_path / "task-state.sqlite3"
     stale_owner = _state(path, "backtest", lease_timeout_sec=0.2, heartbeat_sec=10.0)
     replacement = _state(path, "backtest", lease_timeout_sec=0.2, heartbeat_sec=0.01)
     stale_lease = stale_owner.start_task(total=1, task_id="stale-task")
     assert stale_lease is not None
-    time.sleep(0.25)
+    lease_clock(0.25)
     replacement_lease = replacement.start_task(total=1, task_id="replacement-task")
     assert replacement_lease is not None
 
@@ -244,14 +260,16 @@ def test_replaced_owner_cannot_reset_same_task_record(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("action", ("finish", "cancel", "reset"))
-def test_stale_lease_cannot_terminate_replacement_started_by_same_instance(tmp_path: Path, action: str) -> None:
+def test_stale_lease_cannot_terminate_replacement_started_by_same_instance(
+    tmp_path: Path, action: str, lease_clock
+) -> None:
     path = tmp_path / "task-state.sqlite3"
     state = _state(path, "backtest", lease_timeout_sec=0.2, heartbeat_sec=0.01)
 
     old_lease = state.start_task(total=1, task_id="old-task")
     assert old_lease is not None
     old_lease._heartbeat_stop.set()
-    time.sleep(0.25)
+    lease_clock(0.25)
 
     new_lease = state.start_task(total=1, task_id="new-task")
     assert new_lease is not None
@@ -267,13 +285,13 @@ def test_stale_lease_cannot_terminate_replacement_started_by_same_instance(tmp_p
     new_lease.finish()
 
 
-def test_stale_lease_checkpoint_stops_worker_before_next_step(tmp_path: Path) -> None:
+def test_stale_lease_checkpoint_stops_worker_before_next_step(tmp_path: Path, lease_clock) -> None:
     path = tmp_path / "task-state.sqlite3"
     state = _state(path, "backtest", lease_timeout_sec=0.2, heartbeat_sec=0.01)
     old_lease = state.start_task(total=1, task_id="old-task")
     assert old_lease is not None
     old_lease._heartbeat_stop.set()
-    time.sleep(0.25)
+    lease_clock(0.25)
     replacement = state.start_task(total=1, task_id="replacement-task")
     assert replacement is not None
 
@@ -298,7 +316,7 @@ def test_task_state_environment_contract(tmp_path: Path) -> None:
         task_timing_from_environment({"WEB_TASK_LEASE_TIMEOUT_SEC": "10", "WEB_TASK_HEARTBEAT_SEC": "5"})
 
 
-def test_publication_and_task_takeover_share_atomic_ownership(tmp_path: Path) -> None:
+def test_publication_and_task_takeover_share_atomic_ownership(tmp_path: Path, lease_clock) -> None:
     path = tmp_path / "task-state.sqlite3"
     owner = _state(path, "backtest", lease_timeout_sec=0.2, heartbeat_sec=10.0)
     replacement = _state(path, "maintenance", lease_timeout_sec=0.2)
@@ -329,7 +347,7 @@ def test_publication_and_task_takeover_share_atomic_ownership(tmp_path: Path) ->
     worker_thread.start()
     try:
         assert entered.wait(2.0), errors
-        time.sleep(0.25)
+        lease_clock(0.25)
         takeover_thread.start()
         assert not claimed.wait(0.1)
     finally:
@@ -343,12 +361,12 @@ def test_publication_and_task_takeover_share_atomic_ownership(tmp_path: Path) ->
     lease.finish()
 
 
-def test_expired_lease_cannot_publish_after_replacement(tmp_path: Path) -> None:
+def test_expired_lease_cannot_publish_after_replacement(tmp_path: Path, lease_clock) -> None:
     path = tmp_path / "task-state.sqlite3"
     owner = _state(path, "backtest", lease_timeout_sec=0.2, heartbeat_sec=10.0)
     lease = owner.start_task(total=1)
     assert lease is not None
-    time.sleep(0.25)
+    lease_clock(0.25)
     replacement = _state(path, "backtest", lease_timeout_sec=0.2)
     replacement_lease = replacement.start_task(total=1)
     assert replacement_lease is not None

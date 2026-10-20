@@ -17,9 +17,8 @@ except ModuleNotFoundError:
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_THRESHOLD = 30
 DEFAULT_ADVISORY_THRESHOLD = 15
-# Exact baseline after the WP-47 Web metadata/runtime owner splits (2026-08-31). These are
-# ratchets, not exemptions: later changes must keep all three values at or
-# below this baseline, while hard C901 > 30 remains a failure.
+# Reference totals after the WP-47 Web metadata/runtime owner splits (2026-08-31).
+# Aggregate growth is advisory; hard C901 > 30 remains a failure.
 ADVISORY_HOTSPOT_COUNT_BUDGET = 23
 ADVISORY_EXCESS_BUDGET = 63
 ADVISORY_MAX_COMPLEXITY_BUDGET = 21
@@ -96,6 +95,7 @@ def evaluate_complexity(
         key=lambda item: (-item.complexity, item.path.casefold(), item.symbol.casefold()),
     )
     violations: list[dict[str, Any]] = []
+    warnings: list[dict[str, Any]] = []
     seen: set[str] = set()
     for record in hotspots:
         seen.add(record.key)
@@ -107,7 +107,7 @@ def evaluate_complexity(
 
     stale_budgets = sorted(set(effective_budgets) - seen, key=str.casefold)
     for key in stale_budgets:
-        violations.append(
+        warnings.append(
             {
                 "kind": "stale_complexity_budget",
                 "key": key,
@@ -130,18 +130,9 @@ def evaluate_complexity(
         if budget is None:
             continue
         if actual > int(budget):
-            violations.append(
+            warnings.append(
                 {
                     "kind": f"advisory_complexity_{metric}_budget_exceeded",
-                    "actual": actual,
-                    "budget": int(budget),
-                    "advisory_threshold": advisory_threshold,
-                }
-            )
-        elif actual < int(budget):
-            violations.append(
-                {
-                    "kind": f"stale_advisory_complexity_{metric}_budget",
                     "actual": actual,
                     "budget": int(budget),
                     "advisory_threshold": advisory_threshold,
@@ -163,6 +154,7 @@ def evaluate_complexity(
         "advisory_excess_budget": advisory_excess_budget,
         "advisory_max_budget": advisory_max_budget,
         "violations": violations,
+        "warnings": warnings,
     }
 
 
@@ -218,6 +210,9 @@ def main(argv: list[str] | None = None) -> int:
         out = out if out.is_absolute() else ROOT / out
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True), encoding="utf-8")
+    for warning in payload["warnings"]:
+        target = warning.get("key") or warning.get("path") or "aggregate"
+        print(f"[WARN] {warning['kind']}: {target} actual={warning.get('actual', '')}")
     if payload["violations"]:
         for violation in payload["violations"]:
             target = violation.get("key") or violation.get("path") or "aggregate"

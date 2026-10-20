@@ -15,7 +15,7 @@ INVENTORY_PATH = ROOT / "config" / "module_inventory.json"
 pytestmark = pytest.mark.unit
 
 
-def test_public_surface_metrics_match_inventory_baseline() -> None:
+def test_public_surface_metrics_validate_declared_paths() -> None:
     inventory = json.loads(INVENTORY_PATH.read_text(encoding="utf-8"))
     expected = inventory["public_surface_metrics"]
 
@@ -27,7 +27,8 @@ def test_public_surface_metrics_match_inventory_baseline() -> None:
     )
 
     assert actual.pop("failures") == []
-    assert actual == expected
+    assert actual["facade_modules"] == sorted(expected["facade_modules"], key=str.casefold)
+    assert actual["compatibility_entries"] == sorted(expected["compatibility_entries"], key=str.casefold)
 
 
 def test_route_scanner_counts_decorators_and_url_rules(tmp_path: Path) -> None:

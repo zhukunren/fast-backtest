@@ -33,21 +33,6 @@ jobs:
           python -m pip install -r requirements.txt -c constraints-ci.txt
           python -m pip install --no-build-isolation -e ".[dev]" -c constraints-ci.txt
 
-      - name: Python lint
-        run: >
-          python -m ruff check
-          app backtest config conftest.py core data factor_library factor_runtime main.py quant_runtime runtime_lifecycle
-          strategies strategy_library tests tests_support tools trading web
-
-      - name: Python format
-        run: >
-          python -m ruff format --check
-          app backtest config conftest.py core data factor_library factor_runtime main.py quant_runtime runtime_lifecycle
-          strategies strategy_library tests tests_support tools trading web
-
-      - name: Full release audit
-        run: python tools/audit_full_release.py
-
       - name: Install frontend dependencies
         working-directory: web/frontend
         run: npm ci
