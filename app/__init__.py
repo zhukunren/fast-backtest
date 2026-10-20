@@ -32,7 +32,7 @@ def run_application() -> int:
 
     def raw_print(*args, **kwargs) -> None:
         nonlocal error_emitted
-        if any(str(arg).lstrip().startswith("[ERROR]") for arg in args):
+        if any(str(arg).lstrip().startswith(("[ERROR]", "[CANCELLED]")) for arg in args):
             error_emitted = True
         print(*args, **kwargs)
 
@@ -53,6 +53,12 @@ def run_application() -> int:
             session_kwargs["runtime_host"] = get_runtime_host()
         outcome = run_backtest_session(get_config(), **session_kwargs)
     except Exception as exc:
+        from .runtime_resources import RuntimeCancelledError
+
+        if isinstance(exc, RuntimeCancelledError):
+            if not error_emitted:
+                raw_print("[CANCELLED] 回测已取消")
+            return 130
         if not error_emitted:
             raw_print(f"[ERROR] 回测启动或执行失败: {type(exc).__name__}: {exc}")
         return 4
@@ -61,9 +67,17 @@ def run_application() -> int:
 
     meta = getattr(getattr(outcome, "ctx", None), "meta", None)
     status = read_session_meta_status(meta)
+    if status == "cancelled":
+        return 130
     if status in {"failed", "error"}:
         return _failed_reason_exit_code(read_session_meta_reason(meta))
     if getattr(outcome, "result", None) is not None or status == "completed":
+        if status == "completed":
+            try:
+                raw_print("全部任务完成")
+            except Exception:
+                # The result is committed; a closed console cannot undo it.
+                pass
         return 0
     return 4
 

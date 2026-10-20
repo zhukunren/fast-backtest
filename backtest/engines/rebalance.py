@@ -56,6 +56,7 @@ class FixedRebalancePreset:
                 trade_constraints=getattr(runtime, "trade_constraints", None),
                 normalize_weights=decision.normalize_weights,
             ),
+            check_cancelled=request.services.check_cancelled,
         )
         diagnostics: dict[str, object] = {
             "target_count": len(result.target_weights),

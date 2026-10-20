@@ -15,6 +15,40 @@ import app
 pytestmark = pytest.mark.unit
 
 
+@pytest.mark.parametrize("status", ["completed", "failed"])
+def test_completion_notice_follows_the_successful_session_return(monkeypatch, status) -> None:
+    events = []
+
+    def run_session(cfg, **kwargs):
+        events.append("session_returned")
+        return SimpleNamespace(ctx=SimpleNamespace(meta={"extra": {"status": status}}), result=object())
+
+    monkeypatch.setattr(
+        app,
+        "_load_run_application_deps",
+        lambda: (lambda: object(), run_session, lambda meta: meta["extra"]["status"], lambda meta: "failure"),
+    )
+    monkeypatch.setattr("builtins.print", lambda *args, **kwargs: events.append(" ".join(map(str, args))))
+    assert app.run_application() == (0 if status == "completed" else 4)
+    assert events == (["session_returned", "全部任务完成"] if status == "completed" else ["session_returned"])
+
+
+def test_completion_notice_failure_does_not_reverse_a_committed_session(monkeypatch) -> None:
+    def run_session(cfg, **kwargs):
+        return SimpleNamespace(ctx=SimpleNamespace(meta={"extra": {"status": "completed"}}), result=object())
+
+    def broken_stdout(*args, **kwargs):
+        raise BrokenPipeError("closed output")
+
+    monkeypatch.setattr(
+        app,
+        "_load_run_application_deps",
+        lambda: (lambda: object(), run_session, lambda meta: meta["extra"]["status"], lambda meta: ""),
+    )
+    monkeypatch.setattr("builtins.print", broken_stdout)
+    assert app.run_application() == 0
+
+
 def test_run_application_loads_default_deps_and_runs_session(monkeypatch) -> None:
     seen: dict[str, object] = {}
 
@@ -54,11 +88,12 @@ def test_run_application_loads_default_deps_and_runs_session(monkeypatch) -> Non
     assert rc == 0
 
 
-def test_run_application_does_not_treat_error_metadata_with_result_as_success(monkeypatch) -> None:
+@pytest.mark.parametrize("status", ["error", "cancelled"])
+def test_run_application_does_not_treat_error_metadata_with_result_as_success(monkeypatch, status) -> None:
     def _fake_run_backtest_session(cfg, *, raw_print, print_summary):
         _ = cfg, raw_print, print_summary
         return SimpleNamespace(
-            ctx=SimpleNamespace(meta={"extra": {"status": "error", "reason": "execution error"}}), result=object()
+            ctx=SimpleNamespace(meta={"extra": {"status": status, "reason": "execution error"}}), result=object()
         )
 
     monkeypatch.setattr(
@@ -72,7 +107,25 @@ def test_run_application_does_not_treat_error_metadata_with_result_as_success(mo
         ),
     )
 
-    assert app.run_application() == 4
+    assert app.run_application() == (130 if status == "cancelled" else 4)
+
+
+@pytest.mark.parametrize("already_reported", [False, True])
+def test_run_application_reports_cancellation_once_and_returns_interruption_code(monkeypatch, capsys, already_reported):
+    from app.runtime_resources import RuntimeCancelledError
+
+    def cancel(cfg, *, raw_print, print_summary):
+        if already_reported:
+            raw_print("[CANCELLED] 回测已取消")
+        raise RuntimeCancelledError("cancelled")
+
+    monkeypatch.setattr(
+        app, "_load_run_application_deps", lambda: (lambda: object(), cancel, lambda _: "", lambda _: "")
+    )
+    assert app.run_application() == 130
+    output = capsys.readouterr().out
+    assert output.count("[CANCELLED]") == 1
+    assert "[ERROR]" not in output
 
 
 @pytest.mark.parametrize(

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 import numpy as np
 import pandas as pd
@@ -361,7 +361,11 @@ def _fills_frame(broker: SimpleBroker) -> pd.DataFrame:
     return pd.DataFrame([fill.to_event().to_record() for fill in broker.fills]) if broker.fills else pd.DataFrame()
 
 
-def run_static_allocation_backtest(quotes: QuoteStore, config: StaticAllocationConfig) -> StaticAllocationResult:
+def run_static_allocation_backtest(
+    quotes: QuoteStore, config: StaticAllocationConfig, *, check_cancelled: Callable[[], None] | None = None
+) -> StaticAllocationResult:
+    if check_cancelled is not None:
+        check_cancelled()
     if config.initial_capital <= 0:
         raise DataValidationError("initial_capital must be positive.")
     if config.lot_size < 1:
@@ -431,6 +435,7 @@ def run_static_allocation_backtest(quotes: QuoteStore, config: StaticAllocationC
     ExecutionStateMachine(
         trade_days=trade_days,
         phases=(ExecutionPhase("decision", _decision_phase), ExecutionPhase("snapshot", _snapshot_phase)),
+        check_cancelled=check_cancelled,
     ).run()
 
     merged_df = pd.DataFrame(rows)

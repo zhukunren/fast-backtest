@@ -10,6 +10,7 @@ from backtest.broker.cost_summary import build_broker_cost_summary
 from backtest.broker.result import BrokerPortfolioResult
 from backtest.broker.risk_fills import build_synthetic_risk_fill_result
 from backtest.decisions import DecisionBatch, DecisionIdentity
+from backtest.engines import EngineServices
 from backtest.engines.broker import BrokerPreset
 from core.exceptions import DataValidationError
 from tests_support.panel_native_fixtures import make_panel_selection
@@ -152,7 +153,7 @@ def test_broker_preset_attaches_cost_summary_to_ledger_execution(
         decision=decision,
         execution_policy=object(),
         risk_policy=object(),
-        services=SimpleNamespace(logger=None, run_id=None, output_root=tmp_path, net_value_runtime=None),
+        services=EngineServices(output_root=tmp_path),
     )
     monkeypatch.setattr("backtest.engines.broker.run_broker_portfolio", lambda *args, **kwargs: broker_result)
     monkeypatch.setattr(
@@ -264,7 +265,7 @@ def test_broker_preset_exposes_nonfilled_orders_as_rejections(monkeypatch: pytes
         ),
         execution_policy=object(),
         risk_policy=object(),
-        services=SimpleNamespace(logger=None, run_id=None, output_root=tmp_path, net_value_runtime=None),
+        services=EngineServices(output_root=tmp_path),
     )
     monkeypatch.setattr("backtest.engines.broker.run_broker_portfolio", lambda *args, **kwargs: broker_result)
     monkeypatch.setattr(

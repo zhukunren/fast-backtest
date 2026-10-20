@@ -95,6 +95,7 @@ class BacktestOrchestrator:
             return self._run_locked()
 
     def _run_locked(self) -> RunResult:
+        self.ctx.check_cancelled()
         started_at = time.time()
         self._log_run_header()
         self._write_strategy_contract()
@@ -111,11 +112,14 @@ class BacktestOrchestrator:
             result = run_assess(self)
         else:
             result = run_curve(self)
+        self.ctx.check_cancelled()
         # The live read-only view keeps the writer and caller on the same RunResult instance.
         result = replace(result, timings_sec=MappingProxyType(self.timer.times), duration_sec=time.time() - started_at)
         if self.write_outputs:
             from backtest.artifacts import write_run_result_artifacts
 
+            if not self.ctx.defer_artifact_publish:
+                self.ctx.begin_completion()
             with self.timer.measure("artifact_projection"):
                 write_run_result_artifacts(cfg=self.cfg, result=result, defer_publish=self.ctx.defer_artifact_publish)
             result = replace(
@@ -201,6 +205,7 @@ class BacktestOrchestrator:
 
     def _run_engine(self, decision: Decision, *, nested_stage: str | None = None) -> EngineResult:
         """Run the statically composed engine with shared timing semantics."""
+        self.ctx.check_cancelled()
         with self.timer.measure("engine_run"):
             if nested_stage is None:
                 return compose_engine(self.engine_id).run(self._engine_request(decision))
@@ -225,6 +230,7 @@ class BacktestOrchestrator:
                 logger=self.logger,
                 run_id=self.ctx.run_id,
                 output_root=self.output_root,
+                cancellation_check=self.ctx.check_cancelled,
             ),
         )
 

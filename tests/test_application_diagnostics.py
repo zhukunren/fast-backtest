@@ -115,6 +115,25 @@ def test_print_final_summary_outputs_diagnostics_path(tmp_path: Path):
     assert "诊断提示: 多起始点稳健性较差" in text
 
 
+def test_summary_enrichment_failure_does_not_announce_session_completion(tmp_path: Path, monkeypatch) -> None:
+    outputs: list[str] = []
+    ctx = _make_ctx(tmp_path)
+    ctx.raw_print = lambda *args: outputs.append(" ".join(str(value) for value in args))
+    result = curve_result(
+        equity_curve=pd.DataFrame(
+            {"trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]), "sum_net_value": [1.0, 1.1]}
+        )
+    )
+
+    def fail_market_summary(*args, **kwargs):
+        raise RuntimeError("benchmark enrichment failed")
+
+    monkeypatch.setattr("app.run_summary_service.build_market_state_summary_line", fail_market_summary)
+    with pytest.raises(RuntimeError, match="benchmark enrichment failed"):
+        RunSummaryService().print_final_summary(ctx, result)
+    assert "全部任务完成" not in "\n".join(outputs)
+
+
 def test_build_diagnostic_snapshot_filters_issue_types() -> None:
     snapshot = build_diagnostic_snapshot(
         {

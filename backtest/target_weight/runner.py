@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from types import MappingProxyType
 
 import pandas as pd
@@ -39,7 +39,16 @@ TARGET_ROW_COLUMNS = (
 
 
 class TargetWeightRunner:
-    def __init__(self, program: TargetWeightProgramDecision, *, runtime_config, start_time: str, end_time: str) -> None:
+    def __init__(
+        self,
+        program: TargetWeightProgramDecision,
+        *,
+        runtime_config,
+        start_time: str,
+        end_time: str,
+        check_cancelled: Callable[[], None] | None = None,
+    ) -> None:
+        self._cancellation_check = check_cancelled
         self.program = program
         self.cfg = runtime_config
         validate_target_weight_trade_constraints(runtime_config.trade_constraints)
@@ -75,7 +84,12 @@ class TargetWeightRunner:
         self.decision_count = 0
         self._result = None
 
+    def _check_cancelled(self) -> None:
+        if self._cancellation_check is not None:
+            self._cancellation_check()
+
     def _decide(self, day: pd.Timestamp) -> None:
+        self._check_cancelled()
         execution_date = self.schedule[day]
         feedback = tuple(intent.to_record() for intent in self.book.active)
         context = build_decision_context(
@@ -87,6 +101,7 @@ class TargetWeightRunner:
             execution_feedback=feedback,
         )
         output = self.program.plan.execute_target_weights(context)
+        self._check_cancelled()
         self.decision_count += 1
         decision_id = f"decision_{self.decision_count}"
         weights = self.last_target_weights
@@ -176,6 +191,7 @@ class TargetWeightRunner:
         )
 
     def run(self):
+        self._check_cancelled()
         if self._result is not None:
             return self._result
         first_position = int(self.program.trade_days.get_indexer([self.days[0]])[0])
@@ -185,6 +201,7 @@ class TargetWeightRunner:
             if previous >= first_data and self.schedule.get(previous) == self.days[0]:
                 self._decide(previous)
         for day in self.days:
+            self._check_cancelled()
             first_fill = len(self.broker.fills)
             opening = mark_account(self.broker, self.program.quote_store, day, column="open")
             if self.pending is not None and self.pending.execution_date == day:
@@ -192,8 +209,10 @@ class TargetWeightRunner:
                 self.pending = None
             self.book.execute_open(day)
             self._snapshot(day, first_fill)
+            self._check_cancelled()
             if day in self.schedule:
                 self._decide(day)
+        self._check_cancelled()
         self.book.finish()
         validate_ledger_invariants(self.broker.orders, self.broker.fills, self.daily_rows)
         orders, fills, intents = self.book.frames()
@@ -240,5 +259,18 @@ class TargetWeightRunner:
         return self._result
 
 
-def run_target_weight_program(program: TargetWeightProgramDecision, *, runtime_config, start_time: str, end_time: str):
-    return TargetWeightRunner(program, runtime_config=runtime_config, start_time=start_time, end_time=end_time).run()
+def run_target_weight_program(
+    program: TargetWeightProgramDecision,
+    *,
+    runtime_config,
+    start_time: str,
+    end_time: str,
+    check_cancelled: Callable[[], None] | None = None,
+):
+    return TargetWeightRunner(
+        program,
+        runtime_config=runtime_config,
+        start_time=start_time,
+        end_time=end_time,
+        check_cancelled=check_cancelled,
+    ).run()

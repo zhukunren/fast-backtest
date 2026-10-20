@@ -93,12 +93,13 @@ def test_execute_web_backtest_uses_reason_for_config_failed(monkeypatch) -> None
     assert execution_result.run_result is None
 
 
-def test_execute_web_backtest_returns_failed_when_meta_status_failed(monkeypatch) -> None:
+@pytest.mark.parametrize("status", ["failed", "cancelled"])
+def test_execute_web_backtest_returns_failed_when_meta_status_failed(monkeypatch, status) -> None:
     run_result = curve_result()
     outcome = SimpleNamespace(
         result=run_result,
         ctx=SimpleNamespace(
-            run_id="web_run", meta={"extra": {"status": "failed", "reason": "backtest_failed: empty signal set"}}
+            run_id="web_run", meta={"extra": {"status": status, "reason": "backtest_failed: empty signal set"}}
         ),
     )
 

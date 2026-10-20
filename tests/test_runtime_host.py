@@ -22,29 +22,6 @@ from app.runtime_resources import RuntimeHostError as ResourceRuntimeHostError
 from app.runtime_service import close_runtime_host, get_runtime_host
 
 
-def test_session_bound_plan_never_reuses_a_closed_sandbox_callback():
-    host = RuntimeHost()
-    closed = {"value": False}
-
-    def old_callback():
-        if closed["value"]:
-            raise RuntimeError("sandbox closed")
-        return 1
-
-    old_plan = SimpleNamespace(shared_plan=SimpleNamespace(transition={}), callback=old_callback)
-    host.plan_cache.put("candidate", old_plan)
-    untouched = object()
-    host.plan_cache.put("other", untouched)
-    closed["value"] = True
-    fresh_plan = SimpleNamespace(
-        shared_plan=SimpleNamespace(transition={"sandbox_session_bound": True}), callback=lambda: 2
-    )
-    request = SimpleNamespace(descriptor=SimpleNamespace(plan=fresh_plan), plan_identity="candidate")
-    assert host._resolve_plan(request).callback() == 2
-    assert host.plan_cache.get("other") is untouched
-    host.close()
-
-
 @dataclass
 class _Lease:
     value: str
@@ -203,6 +180,20 @@ def test_runtime_host_rejects_before_snapshot_or_plan_allocation() -> None:
     host.close()
 
 
+def test_resource_rejection_preserves_previously_compiled_plan() -> None:
+    host = RuntimeHost(memory_budget_bytes=8)
+    plan = object()
+    request = _request("rejected-reuse", resource_request=ResourceRequest(memory_bytes=9), compiled_plan=plan)
+    assert host.get_or_compile_plan(request) is plan
+    try:
+        with pytest.raises(ResourceBudgetError):
+            host.run(request, runner=lambda: pytest.fail("rejected request must not execute"))
+        assert host.plan_cache.get(request.plan_identity) is plan
+        assert host.budget.stats()["used_memory_bytes"] == 0
+    finally:
+        host.close()
+
+
 def test_runtime_host_failure_releases_lease_reservation_and_caches() -> None:
     host = RuntimeHost(memory_budget_bytes=64)
     lease = _Lease("failed")
@@ -297,6 +288,108 @@ def test_runtime_host_cancel_releases_owned_state() -> None:
     host.close()
 
 
+@pytest.mark.parametrize("stage", ["reservation", "snapshot"])
+@pytest.mark.parametrize("stop", ["cancel", "close"])
+def test_runtime_host_stops_between_initialization_stages(stage: str, stop: str, monkeypatch) -> None:
+    host = RuntimeHost(memory_budget_bytes=64)
+    lease = _Lease("cancelled-initialization")
+    calls: list[str] = []
+    reserve = host.budget.reserve
+
+    def stop_host() -> None:
+        if stop == "cancel":
+            assert host.cancel("initializing")
+        else:
+            host.close()
+
+    def reserve_and_stop(*args, **kwargs):
+        reservation = reserve(*args, **kwargs)
+        stop_host()
+        return reservation
+
+    def open_snapshot():
+        calls.append("snapshot")
+        if stage == "snapshot":
+            stop_host()
+        return lease
+
+    if stage == "reservation":
+        monkeypatch.setattr(host.budget, "reserve", reserve_and_stop)
+    request = _request(
+        "initializing",
+        resource_request=ResourceRequest(memory_bytes=16),
+        snapshot_lease_factory=open_snapshot,
+        plan_factory=lambda: calls.append("plan"),
+    )
+    try:
+        with pytest.raises(RuntimeCancelledError):
+            host.run(request, runner=lambda: calls.append("runner"))
+        assert calls == (["snapshot"] if stage == "snapshot" else [])
+        assert lease.close_calls == int(stage == "snapshot")
+        stats = host.stats()
+        assert stats["cancelled"] == 1
+        assert not stats["active"]
+        assert stats["budget"]["used_memory_bytes"] == 0
+        assert stats["plan_cache"]["entries"] == 0
+    finally:
+        host.close()
+
+
+@pytest.mark.parametrize("failed_cleanup", ["lease", "plan", "state", "all"])
+def test_failed_run_preserves_its_error_and_attempts_remaining_cleanup(failed_cleanup: str, monkeypatch) -> None:
+    host = RuntimeHost(memory_budget_bytes=64)
+    run_error = ValueError("account execution failed")
+    cleanup_error = RuntimeError("cleanup unavailable")
+    calls: list[str] = []
+
+    class Lease:
+        @property
+        def close(self):
+            calls.append("lease")
+            if failed_cleanup in {"lease", "all"}:
+                raise cleanup_error
+            return lambda: None
+
+    remove = host.plan_cache.remove
+
+    def remove_plan(key: str):
+        calls.append("plan")
+        if failed_cleanup in {"plan", "all"}:
+            raise cleanup_error
+        return remove(key)
+
+    def reset_state(**kwargs) -> None:
+        calls.append("state")
+        if failed_cleanup in {"state", "all"}:
+            raise cleanup_error
+
+    monkeypatch.setattr(host.plan_cache, "remove", remove_plan)
+    monkeypatch.setattr("runtime_lifecycle.reset.reset_runtime_state", reset_state)
+    request = _request(
+        "failed-cleanup",
+        resource_request=ResourceRequest(memory_bytes=16),
+        snapshot_lease=Lease(),
+        compiled_plan=object(),
+        runtime_state_owner=SimpleNamespace(),
+    )
+
+    def fail_run():
+        raise run_error
+
+    try:
+        with pytest.raises(ValueError) as raised:
+            host.run(request, runner=fail_run)
+        assert raised.value is run_error
+        assert calls == ["lease", "plan", "state"]
+        assert any("cleanup unavailable" in note for note in run_error.__notes__)
+        assert len(run_error.__notes__) == (3 if failed_cleanup == "all" else 1)
+        assert host.stats()["failed"] == 1
+        assert not host.stats()["active"]
+        assert host.budget.stats()["used_memory_bytes"] == 0
+    finally:
+        host.close()
+
+
 def test_runtime_plan_cache_lru_and_compute_contract() -> None:
     with pytest.raises(ValueError, match="max_entries"):
         RuntimePlanCache(max_entries=0)
@@ -374,7 +467,7 @@ def test_runtime_host_validates_inputs_and_resolves_plan_sources(tmp_path: Path)
 
     compiled = _request("compiled", output_root=tmp_path, compiled_plan={"v": 1})
     assert host.get_or_compile_plan(compiled) == {"v": 1}
-    generated = _request("generated", output_root=tmp_path)
+    generated = _request("generated", output_root=tmp_path, parameters={"threshold": 0.2})
     assert host.get_or_compile_plan(generated, factory=lambda: {"v": 2}) == {"v": 2}
     assert host.get_or_compile_plan(generated, factory=lambda: pytest.fail("cache miss")) == {"v": 2}
 

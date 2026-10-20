@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Dict, Literal
 
 import pandas as pd
@@ -27,6 +28,7 @@ def process_trading_frames(
     position_cash_builder=build_position_and_returns_cash_result,
     position_close_builder=build_position_and_returns_close_result,
     risk_controller=apply_risk_control,
+    check_cancelled: Callable[[], None] | None = None,
 ) -> tuple[dict[str, pd.DataFrame], dict[str, pd.DataFrame], dict[str, PositionAccountingResult]]:
     processed: dict[str, pd.DataFrame] = {}
     raw_processed: dict[str, pd.DataFrame] = {}
@@ -35,6 +37,8 @@ def process_trading_frames(
         raise DataValidationError(f"unsupported net-value accounting mode: {accounting_mode!r}")
     cash_accounting = accounting_mode == "cash"
     for name, df in trading_dfs.items():
+        if check_cancelled is not None:
+            check_cancelled()
         if df is None or df.empty:
             raise DataValidationError(f"{name}: trading_df 为空，无法计算净值。")
         if cash_accounting:
@@ -50,6 +54,8 @@ def process_trading_frames(
             accounting_result = position_close_builder(
                 df, execution_policy=execution_policy, cfg=cfg, runtime=net_value_runtime
             )
+        if check_cancelled is not None:
+            check_cancelled()
         processed_df = accounting_result.frame
         accounting_results[name] = accounting_result
         raw_processed[name] = processed_df
@@ -77,6 +83,8 @@ def process_trading_frames(
                     else None
                 ),
             )
+        if check_cancelled is not None:
+            check_cancelled()
         processed[name] = processed_df
     return processed, raw_processed, accounting_results
 

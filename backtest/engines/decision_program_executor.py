@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from concurrent.futures import Executor
 from dataclasses import dataclass
 from typing import Any, Mapping
@@ -104,6 +105,7 @@ class DecisionProgramExecutor:
         parallel_signal_stages: bool = True,
         execution_cache: Any | None = None,
         node_cache_identity: Mapping[str, object] | None = None,
+        check_cancelled: Callable[[], None] | None = None,
     ) -> None:
         self.descriptor = descriptor
         self.strategy = strategy
@@ -115,8 +117,13 @@ class DecisionProgramExecutor:
         self.parallel_signal_stages = bool(parallel_signal_stages)
         self.execution_cache = execution_cache
         self.node_cache_identity = node_cache_identity
+        self._cancellation_check = check_cancelled
         self._feature_execution_path = "shared"
         self._feature_node_count = 0
+
+    def _check_cancelled(self) -> None:
+        if self._cancellation_check is not None:
+            self._cancellation_check()
 
     @property
     def _signal_executor(self) -> Executor | None:
@@ -148,6 +155,7 @@ class DecisionProgramExecutor:
             raise DataValidationError("typed stock feature execution requires a callable FEATURE_KERNEL")
 
         for stock_id in range(len(panel.index.stock_codes)):
+            self._check_cancelled()
             stock_panel = panel.stock_range(stock_id, stock_id + 1)
             stock_store = ColumnStore(stock_panel)
             feature_batch = kernel.execute(PanelView(stock_panel, stock_store))
@@ -276,6 +284,7 @@ class DecisionProgramExecutor:
 
     def compute_features(self, panel: PricePanel) -> ColumnStore:
         """Compute and register only stock-local feature columns."""
+        self._check_cancelled()
         if panel is None:
             raise DataValidationError("decision program execution requires a sealed PricePanel")
 
@@ -310,10 +319,12 @@ class DecisionProgramExecutor:
         else:
             raise DataValidationError("panel execution requires a compiled shared feature plan or typed FEATURE_KERNEL")
         self._record_stage(enabled=self.profile_timing, name="batch_panel_build_features", started=started)
+        self._check_cancelled()
         return store
 
     def apply_market_stages(self, panel: PricePanel, store: ColumnStore) -> None:
         """Apply causal market and cross-section features for either decision kind."""
+        self._check_cancelled()
         if panel is None:
             raise DataValidationError("decision program execution requires a sealed PricePanel")
         if store is None:
@@ -331,6 +342,7 @@ class DecisionProgramExecutor:
             )
             self._record_stage(enabled=self.profile_timing, name="batch_panel_prepare_market_features", started=started)
 
+        self._check_cancelled()
         advanced = getattr(self.descriptor, "advanced", None)
         cross_section_transforms = getattr(advanced, "cross_section_transforms", ())
         if cross_section_transforms:
@@ -353,14 +365,17 @@ class DecisionProgramExecutor:
             self._record_stage(
                 enabled=self.profile_timing, name="batch_panel_cross_section_wave", started=cross_section_started
             )
+        self._check_cancelled()
 
     def execute_signal_stage(self, panel: PricePanel, store: ColumnStore) -> DecisionProgramExecutionResult:
         """Apply full-panel stages and generate raw signals from features."""
+        self._check_cancelled()
         if panel is None or store is None:
             self.apply_market_stages(panel, store)
         feature_names = store.names
         panel_view = PanelView(panel, store)
         self.apply_market_stages(panel, store)
+        self._check_cancelled()
         started = time.perf_counter()
         signal_kernel = getattr(self.descriptor.plan, "signal_kernel", None)
         if signal_kernel is not None:
@@ -419,6 +434,7 @@ class DecisionProgramExecutor:
             signal_batch = self.descriptor.plan.execute_signals(panel_view)
             buy_raw, sell_raw = store.register_signals(signal_batch)
         self._record_stage(enabled=self.profile_timing, name="batch_panel_build_signals", started=started)
+        self._check_cancelled()
         return DecisionProgramExecutionResult(
             column_store=store,
             buy_raw=buy_raw,

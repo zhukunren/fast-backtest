@@ -14,6 +14,7 @@ if str(ROOT) not in sys.path:
 
 import backtest.engines.vectorized as vectorized_engine
 from backtest.decisions import DecisionBatch, DecisionIdentity
+from backtest.engines import EngineServices
 from backtest.engines.vectorized import VectorizedPreset
 from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
 from backtest.netvalue.result import NetValueMergeResult, PositionAccountingResult
@@ -340,7 +341,7 @@ def test_slot_broker_preset_projects_shadow_rejections_to_ledger_csv(
         execution_policy=object(),
         risk_policy=object(),
         run_spec=SimpleNamespace(mode="curve"),
-        services=SimpleNamespace(net_value_runtime=None),
+        services=EngineServices(),
     )
     monkeypatch.setattr(
         vectorized_engine,

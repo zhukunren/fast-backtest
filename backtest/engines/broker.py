@@ -42,6 +42,7 @@ class BrokerPreset:
             spec=strategy_spec,
             execution_policy=request.execution_policy,
             risk_cfg=request.risk_policy,
+            check_cancelled=request.services.check_cancelled,
         )
         trade_segments_df = build_actual_trade_segments_from_broker(
             fills_df=broker_result.fills_df, risk_fills_df=broker_result.risk_fills_df, logger=request.services.logger

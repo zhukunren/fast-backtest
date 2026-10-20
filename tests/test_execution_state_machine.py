@@ -36,7 +36,7 @@ def test_execution_state_machine_submits_each_phase_in_date_order() -> None:
 
 
 def test_execution_state_machine_rejects_non_monotonic_days() -> None:
-    with pytest.raises(DataValidationError, match="strictly increasing"):
+    with pytest.raises(DataValidationError, match="sorted"):
         ExecutionStateMachine(
             trade_days=("2024-01-04", "2024-01-03"), phases=(ExecutionPhase("snapshot", lambda *_args: None),)
         )
@@ -59,7 +59,21 @@ def test_execution_state_machine_rejects_invalid_or_empty_inputs() -> None:
     phase = ExecutionPhase("snapshot", lambda *_args: None)
     with pytest.raises(DataValidationError, match="valid dates"):
         ExecutionStateMachine(trade_days=("not-a-date",), phases=(phase,))
-    with pytest.raises(DataValidationError, match="requires trade_days"):
+    with pytest.raises(DataValidationError, match="non-empty"):
         ExecutionStateMachine(trade_days=(), phases=(phase,))
     with pytest.raises(DataValidationError, match="requires phases"):
         ExecutionStateMachine(trade_days=("2024-01-03",), phases=())
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [None, pd.NaT, np.datetime64("NaT", "ns"), float("nan"), "NaT", "", pd.Timestamp("2024-01-03", tz="UTC"), 20240103],
+)
+def test_execution_state_machine_rejects_invalid_days_before_any_account_mutation(invalid) -> None:
+    calls: list[object] = []
+    with pytest.raises(DataValidationError):
+        ExecutionStateMachine(
+            trade_days=(pd.Timestamp("2024-01-02"), invalid),
+            phases=(ExecutionPhase("account", lambda day, day_np: calls.append(day)),),
+        )
+    assert calls == []

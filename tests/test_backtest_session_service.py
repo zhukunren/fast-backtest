@@ -57,8 +57,8 @@ class _BootstrapStub:
         self.execution_policy = execution_policy
         self.ctx.strategy_descriptor = None if strategy is None else SimpleNamespace(strategy=strategy)
 
-    def build_runtime(self, cfg, *, raw_print, warn_collector):
-        _ = raw_print, warn_collector
+    def build_runtime(self, cfg, *, raw_print, warn_collector, run_id=None, output_root=None):
+        _ = raw_print, warn_collector, run_id, output_root
         self.ctx.cfg = cfg
         return self.ctx
 
@@ -76,8 +76,8 @@ class _BootstrapStub:
     def clear_outputs_if_needed(self, ctx):
         _ = ctx
 
-    def load_strategy_or_fail(self, ctx):
-        _ = ctx
+    def load_strategy_or_fail(self, ctx, *, reload_module=True):
+        _ = ctx, reload_module
         return self.strategy
 
     def log_strategy_contract(self, ctx, strategy):
@@ -367,7 +367,9 @@ def test_run_backtest_session_prints_error_when_engine_fails(monkeypatch) -> Non
     monkeypatch.setattr(
         session_service,
         "write_failed_metadata",
-        lambda ctx_arg, *, reason, strategy_meta=None, risk_cfg=None: {"extra": {"status": "failed", "reason": reason}},
+        lambda ctx_arg, *, reason, strategy_meta=None, risk_cfg=None, status="failed": {
+            "extra": {"status": status, "reason": reason}
+        },
     )
     monkeypatch.setattr(
         session_service, "run_backtest", lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("database offline"))
@@ -383,7 +385,7 @@ def test_run_backtest_session_prints_error_when_engine_fails(monkeypatch) -> Non
             diagnostics=_DiagnosticsStub(),
         )
 
-    assert printed[0] == "[ERROR] 回测失败: database offline"
+    assert printed[0] == "[ERROR] 回测失败 [run_backtest]: RuntimeError: database offline"
     assert printed[1] == f"详情见日志: {ctx.tag_log_path}"
 
 
@@ -551,7 +553,9 @@ def test_run_backtest_session_marks_universe_resolution_failure(monkeypatch) -> 
     monkeypatch.setattr(
         session_service,
         "write_failed_metadata",
-        lambda ctx_arg, *, reason, strategy_meta=None, risk_cfg=None: {"extra": {"status": "failed", "reason": reason}},
+        lambda ctx_arg, *, reason, strategy_meta=None, risk_cfg=None, status="failed": {
+            "extra": {"status": status, "reason": reason}
+        },
     )
 
     def _raise_universe_failure(*args, **kwargs):

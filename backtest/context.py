@@ -56,6 +56,19 @@ class BacktestContext:
     defer_artifact_publish: bool = False
     pit_snapshot: PitSnapshot | None = None
 
+    def check_cancelled(self) -> None:
+        """Use the caller-owned cancellation handle without importing an app host."""
+        callback = getattr(self.runtime_resources, "check_cancelled", None)
+        if callback is not None:
+            callback()
+
+    def begin_completion(self) -> None:
+        callback = getattr(self.runtime_resources, "begin_completion", None)
+        if callback is not None:
+            callback()
+        else:
+            self.check_cancelled()
+
 
 def validate_panel_context(
     ctx: BacktestContext | None, *, requires_signals: bool

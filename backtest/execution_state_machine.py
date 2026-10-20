@@ -7,6 +7,8 @@ from dataclasses import dataclass
 
 from core.exceptions import DataValidationError
 
+from .trade_calendar import validate_explicit_trade_days
+
 ExecutionPhaseHandler = Callable[[object, object], None]
 
 
@@ -34,17 +36,14 @@ class ExecutionStateMachine:
     operations serial while allowing pure work outside this boundary to scale.
     """
 
-    def __init__(self, *, trade_days: Iterable[object], phases: Iterable[ExecutionPhase]) -> None:
-        import pandas as pd
-
-        try:
-            normalized_days = tuple(pd.Timestamp(day).normalize() for day in trade_days)
-        except (TypeError, ValueError, OverflowError) as exc:
-            raise DataValidationError("execution state machine trade_days must contain valid dates") from exc
-        if not normalized_days:
-            raise DataValidationError("execution state machine requires trade_days")
-        if any(current <= previous for previous, current in zip(normalized_days, normalized_days[1:])):
-            raise DataValidationError("execution trade_days must be strictly increasing")
+    def __init__(
+        self,
+        *,
+        trade_days: Iterable[object],
+        phases: Iterable[ExecutionPhase],
+        check_cancelled: Callable[[], None] | None = None,
+    ) -> None:
+        normalized_days = tuple(validate_explicit_trade_days(trade_days, name="execution state machine trade_days"))
         normalized_phases = tuple(phases)
         if not normalized_phases:
             raise DataValidationError("execution state machine requires phases")
@@ -53,6 +52,7 @@ class ExecutionStateMachine:
             raise DataValidationError("execution phase names must be unique")
         self.trade_days = normalized_days
         self.phases = normalized_phases
+        self.check_cancelled = check_cancelled
 
     def run(self) -> None:
         import numpy as np
@@ -60,7 +60,11 @@ class ExecutionStateMachine:
         for date in self.trade_days:
             date_np = np.datetime64(date, "ns")
             for phase in self.phases:
+                if self.check_cancelled is not None:
+                    self.check_cancelled()
                 phase.handler(date, date_np)
+        if self.check_cancelled is not None:
+            self.check_cancelled()
 
 
 __all__ = ["ExecutionPhase", "ExecutionStateMachine", "ExecutionPhaseHandler"]

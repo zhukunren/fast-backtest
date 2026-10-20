@@ -20,6 +20,7 @@ import pandas as pd
 from core.research_identity import stable_hash
 
 OFFLINE_SMOKE_STOCK_CODE = "300001.SZ"
+OFFLINE_SMOKE_BENCHMARK_CODE = "399006.SZ"
 _OFFLINE_MANIFEST_VOLATILE_KEYS = frozenset(
     {
         "created_at_utc",
@@ -176,6 +177,9 @@ def materialize_offline_smoke_data(sample_dir: Path) -> None:
     prices_dir = sample_dir / "prices"
     prices_dir.mkdir(parents=True, exist_ok=True)
     frame.to_csv(prices_dir / f"{OFFLINE_SMOKE_STOCK_CODE}.csv", index=False)
+    benchmark = frame.copy()
+    benchmark["stock_code"] = OFFLINE_SMOKE_BENCHMARK_CODE
+    benchmark.to_csv(sample_dir / f"{OFFLINE_SMOKE_BENCHMARK_CODE}.csv", index=False)
     pd.DataFrame({"stock_code": [OFFLINE_SMOKE_STOCK_CODE], "stock_name": ["OFFLINE_SMOKE"]}).to_csv(
         sample_dir / "stock_basic.csv", index=False
     )
@@ -264,6 +268,8 @@ def _env_overrides(
         "START_TIME": "20250102",
         "END_TIME": "20250331",
         "DEFAULT_STOCK_CODE": OFFLINE_SMOKE_STOCK_CODE,
+        "BENCHMARK_CODE": OFFLINE_SMOKE_BENCHMARK_CODE,
+        "BENCHMARK_SOURCE_CODES": OFFLINE_SMOKE_BENCHMARK_CODE,
         "COMPUTE_METRICS": "1",
         "RUN_QUIET": "1",
         "PROFILE_TIMING": "1" if profile_timing else "0",
@@ -394,6 +400,7 @@ def run_offline_smoke_backtest(
 
 
 __all__ = [
+    "OFFLINE_SMOKE_BENCHMARK_CODE",
     "OFFLINE_SMOKE_PRICE_ROW_COUNT",
     "OFFLINE_SMOKE_STOCK_CODE",
     "OfflineSmokeRun",

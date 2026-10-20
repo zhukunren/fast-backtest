@@ -69,7 +69,7 @@ def test_run_broker_portfolio_preserves_success_when_owned_logger_close_fails(
     prepared = SimpleNamespace(daily_position_snapshots=[])
     expected = _empty_result()
     monkeypatch.setattr(runner, "_prepare_broker_execution", lambda *args, **kwargs: prepared)
-    monkeypatch.setattr(runner, "_run_broker_days", lambda value: None)
+    monkeypatch.setattr(runner, "_run_broker_days", lambda value, *, check_cancelled=None: None)
     monkeypatch.setattr(runner, "BrokerResultProjector", lambda value: SimpleNamespace(build=lambda: expected))
 
     result = runner.run_broker_portfolio(**_run_kwargs(tmp_path))

@@ -27,11 +27,4 @@ def build_single_run_diagnostic_report(*, ctx: RuntimeContext, result: RunResult
     )
 
 
-class SingleRunDiagnosticsService:
-    """只读取本次回测显式结果，生成单次回测诊断。"""
-
-    def build_report(self, *, ctx: RuntimeContext, result: RunResult | None) -> dict[str, Any] | None:
-        return build_single_run_diagnostic_report(ctx=ctx, result=result)
-
-
-__all__ = ["SingleRunDiagnosticsService", "build_single_run_diagnostic_report"]
+__all__ = ["build_single_run_diagnostic_report"]

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, cast
 
@@ -324,7 +325,7 @@ def _run_broker_day(
     )
 
 
-def _run_broker_days(run: _BrokerExecution) -> None:
+def _run_broker_days(run: _BrokerExecution, *, check_cancelled: Callable[[], None] | None = None) -> None:
     entry_executor = BrokerEntryExecutor(run)
     exit_executor = BrokerExitExecutor(run)
 
@@ -337,7 +338,7 @@ def _run_broker_days(run: _BrokerExecution) -> None:
         )
         for name in ("open_exits", "open_entries", "close_exits", "close_entries", "intraday_exits", "snapshot")
     )
-    ExecutionStateMachine(trade_days=run.trade_days, phases=phases).run()
+    ExecutionStateMachine(trade_days=run.trade_days, phases=phases, check_cancelled=check_cancelled).run()
 
 
 def run_broker_portfolio(
@@ -352,7 +353,10 @@ def run_broker_portfolio(
     spec=None,
     execution_policy=None,
     risk_cfg=None,
+    check_cancelled: Callable[[], None] | None = None,
 ) -> BrokerPortfolioResult:
+    if check_cancelled is not None:
+        check_cancelled()
     if cfg is None or spec is None or execution_policy is None:
         raise DataValidationError("run_broker_portfolio 需要显式传入 cfg/spec/execution_policy。")
     owned_logger = None
@@ -376,9 +380,11 @@ def run_broker_portfolio(
             risk_cfg=risk_cfg,
             logger=logger,
         )
+        if check_cancelled is not None:
+            check_cancelled()
         if isinstance(prepared, BrokerPortfolioResult):
             return prepared
-        _run_broker_days(prepared)
+        _run_broker_days(prepared, check_cancelled=check_cancelled)
         return BrokerResultProjector(prepared).build()
     finally:
         close_run_logger_safely(owned_logger)

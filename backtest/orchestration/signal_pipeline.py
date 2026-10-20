@@ -140,6 +140,7 @@ class SignalDecisionPipeline:
         return ThreadPoolExecutor(max_workers=workers, thread_name_prefix="panel-selection"), workers
 
     def run(self, *, no_signal_warning: str, topn_empty_warning: str, log_empty_info: bool) -> SignalPipelineResult:
+        self.ctx.check_cancelled()
         deps = _load_signal_pipeline_deps()
         with self.timer.measure("backtest_all_stocks"):
             batch = deps.run_backtest_all_stocks(
@@ -150,12 +151,15 @@ class SignalDecisionPipeline:
                 ctx=self.ctx,
             )
         self.timer.add_many(getattr(batch, "stage_timings_sec", None))
+        self.ctx.check_cancelled()
         # Panel execution is owned by engine_batch and delegates feature,
         # market-stage, and signal work to the typed DecisionProgramExecutor.
         self._ensure_index_timing(batch)
+        self.ctx.check_cancelled()
         board_keep = self._board_keep_mask(batch)
         trade_days = self._trade_days()
         start_eval, end_eval = self._evaluation_window(batch)
+        self.ctx.check_cancelled()
         selection_context, selection_workers = self._selection_executor(batch.price_panel)
         with selection_context as selection_executor:
             with self.timer.measure("panel_selection"):
@@ -174,6 +178,7 @@ class SignalDecisionPipeline:
                     parallel_executor=selection_executor,
                     parallel_workers=selection_workers,
                 )
+        self.ctx.check_cancelled()
         if not len(selection.buy_rows):
             return self._empty_result(
                 warning=no_signal_warning,

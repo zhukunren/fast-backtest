@@ -171,7 +171,7 @@ def test_market_feature_strategy_entrypoint_parallel_equivalence(monkeypatch):
     assert len(partition_calls) >= 2
 
 
-def test_full_curve_result_is_parallel_equivalent(monkeypatch):
+def test_full_curve_result_is_parallel_equivalent(monkeypatch, tmp_path):
     """Stock partitioning must preserve the final portfolio/equity result."""
     import data.market_panel as market_panel
     from backtest.engines.decision_program_executor import DecisionProgramExecutor
@@ -226,6 +226,7 @@ def test_full_curve_result_is_parallel_equivalent(monkeypatch):
             "run.run_mode": "curve",
             "run.compute_metrics": False,
             "run.plot_net_value": False,
+            "paths.signal_data": str(tmp_path / "signal_data"),
             "performance.kernel_threads": 1,
             "performance.parallel_partition_threshold": 1,
         },

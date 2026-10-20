@@ -80,6 +80,7 @@ def _prepare_panel_batch(start_time: str, end_time: str, *, requires_signals: bo
         descriptor, strategy = validate_panel_context(ctx, requires_signals=requires_signals)
     except DataValidationError as exc:
         raise ConfigurationError(str(exc)) from exc
+    ctx.check_cancelled()
     spec = getattr(ctx, "spec", None) or descriptor.spec
     cfg = ctx.cfg
     from data.market_panel import panel_source_from_env
@@ -115,6 +116,7 @@ def _prepare_panel_batch(start_time: str, end_time: str, *, requires_signals: bo
         profile_timing=profile_timing,
         timings=timings,
     )
+    ctx.check_cancelled()
     execution_cache = getattr(ctx, "execution_cache", None)
     node_cache_identity = None
     # The resident host supplies the node-capable cache.  Direct legacy
@@ -139,6 +141,7 @@ def _prepare_panel_batch(start_time: str, end_time: str, *, requires_signals: bo
         execution_cache=execution_cache,
         node_cache_identity=node_cache_identity,
         runtime_resources=getattr(ctx, "runtime_resources", None),
+        check_cancelled=ctx.check_cancelled,
     ), resolved_window
 
 
@@ -176,6 +179,7 @@ def run_target_weight_features(start_time: str, end_time: str, *, ctx):
                 "timings",
                 "execution_cache",
                 "node_cache_identity",
+                "check_cancelled",
             )
         }
     )

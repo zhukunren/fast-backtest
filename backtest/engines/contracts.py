@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Mapping, Protocol, TypeAlias
@@ -66,6 +67,11 @@ class EngineServices:
     logger: Any = None
     run_id: str | None = None
     output_root: Path | None = None
+    cancellation_check: Callable[[], None] | None = None
+
+    def check_cancelled(self) -> None:
+        if self.cancellation_check is not None:
+            self.cancellation_check()
 
 
 @dataclass(frozen=True, slots=True)

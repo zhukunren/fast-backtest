@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pandas as pd
 
 from backtest.decisions import DecisionIdentity, TargetWeightDecision, TargetWeightDecisionArtifacts
+from backtest.engines.contracts import EngineServices
 from backtest.engines.rebalance import FixedRebalancePreset
 from backtest.static_allocation import (
     StaticAllocationConfig,
@@ -82,6 +83,7 @@ def test_fixed_rebalance_preset_matches_quote_store_kernel_exactly() -> None:
         run_spec=SimpleNamespace(mode="curve", start_time="20240102", end_time="20240202"),
         engine_spec=SimpleNamespace(engine_id="fixed_rebalance", runtime_config=runtime),
         decision=decision,
+        services=EngineServices(),
     )
 
     actual = FixedRebalancePreset().run(request).execution
@@ -143,6 +145,7 @@ def test_fixed_rebalance_preset_injects_shared_trade_constraints() -> None:
         run_spec=SimpleNamespace(mode="curve", start_time="20240102", end_time="20240102"),
         engine_spec=SimpleNamespace(engine_id="fixed_rebalance", runtime_config=runtime),
         decision=decision,
+        services=EngineServices(),
     )
 
     actual = FixedRebalancePreset().run(request).execution

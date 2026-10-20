@@ -1,21 +1,24 @@
+"""Shared CLI/Web session lifecycle, from preparation through final publication."""
+
 from __future__ import annotations
 
 from collections.abc import Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import TYPE_CHECKING, Any, Callable, Mapping
 
 from backtest.artifacts import ArtifactPolicy, output_run_lock
+from backtest.engines import engine_registration
 from backtest.orchestration import run_backtest
 from backtest.result import CurvePayload, RunResult
-from config import AppConfig, apply_config_overrides
+from config import AppConfig, apply_config_overrides, session_config_scope
 from core.logging import close_run_logger
+from core.runtime_flags import runtime_flags_scope
 from strategies.spec import RiskControlSpec
 
 from .backtest_session_failures import record_unhandled_session_failure as _record_unhandled_session_failure_impl
-from .backtest_session_workflow import SessionWorkflowHooks
-from .backtest_session_workflow import run_backtest_session_impl as _run_backtest_session_workflow
+from .console import WarningCollector
 from .diagnostics_service import BacktestDiagnosticsService
 from .run_summary_service import RunSummaryService
 from .runtime import RuntimeContext
@@ -25,6 +28,9 @@ from .runtime_request import ResourceRequest, RuntimeRequest
 from .runtime_service import get_runtime_host
 from .session_metadata import read_session_meta_status, write_failed_metadata, write_running_metadata
 from .session_metadata import write_completed_metadata_or_fail as write_completed_metadata
+
+if TYPE_CHECKING:
+    from core.caching.plan_cache import ExecutionCache
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,19 +120,29 @@ def _disabled_risk_policy() -> RiskControlSpec:
 def _complete_successful_session(
     ctx: RuntimeContext, *, strategy: object | None, result: RunResult
 ) -> BacktestSessionOutcome:
+    resources = getattr(ctx, "runtime_resources", None)
+    if resources is not None:
+        resources.begin_completion()
     meta = write_completed_metadata(ctx, result=result, strategy_meta=ctx.strategy_spec, risk_cfg=ctx.risk_cfg)
-    ctx.logger.info("run_complete run_id=%s duration=%.2f", ctx.run_id, meta["duration_sec"])
+    # Completion is committed; notification failures cannot change that outcome.
+    try:
+        ctx.logger.info("run_complete run_id=%s duration=%.2f", ctx.run_id, meta["duration_sec"])
+    except Exception:
+        pass
     event_logger = getattr(ctx, "event_logger", None)
     if event_logger is not None:
         payload = result.payload if isinstance(result, RunResult) else None
         metrics = payload.metrics if isinstance(payload, CurvePayload) else None
-        event_logger.emit(
-            "run_complete",
-            status="completed",
-            duration_sec=round(float(meta["duration_sec"]), 6),
-            final_net_value=metrics.final_net_value if metrics is not None else None,
-            max_drawdown=metrics.max_drawdown if metrics is not None else None,
-        )
+        try:
+            event_logger.emit(
+                "run_complete",
+                status="completed",
+                duration_sec=round(float(meta["duration_sec"]), 6),
+                final_net_value=metrics.final_net_value if metrics is not None else None,
+                max_drawdown=metrics.max_drawdown if metrics is not None else None,
+            )
+        except Exception:
+            pass
     return _outcome(ctx, strategy=strategy, result=result)
 
 
@@ -141,41 +157,266 @@ def _run_backtest_execution(
     stock_code_list: Sequence[str] | None = None,
     pit_snapshot=None,
 ) -> RunResult:
-    failure_stage = "run_backtest"
+    return run_backtest(
+        ctx.cfg.backtest.start_time,
+        ctx.cfg.backtest.end_time,
+        logger=ctx.logger,
+        run_id=ctx.run_id,
+        cfg=ctx.cfg,
+        spec=spec,
+        execution_policy=execution_policy,
+        risk_cfg=risk_cfg,
+        artifact_policy=artifact_policy,
+        stock_code_list=stock_code_list,
+        universe_resolution=getattr(ctx, "universe_resolution", None),
+        strategy=strategy,
+        strategy_descriptor=ctx.strategy_descriptor,
+        execution_cache=getattr(ctx, "execution_cache", None),
+        runtime_resources=getattr(ctx, "runtime_resources", None),
+        defer_artifact_publish=True,
+        pit_snapshot=pit_snapshot,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _SessionPreparation:
+    ready: bool
+    fixed_rebalance: bool
+    strategy: object | None
+    spec: Any
+    risk_cfg: Any
+
+
+@dataclass(slots=True)
+class _FailureStage:
+    value: str = "runtime_scope"
+
+
+def _session_span(event_logger: Any, name: str):
+    return event_logger.span(name) if event_logger is not None else nullcontext()
+
+
+def _check_session_cancelled(ctx: RuntimeContext) -> None:
+    resources = getattr(ctx, "runtime_resources", None)
+    if resources is not None:
+        resources.check_cancelled()
+
+
+def _run_diagnostic_session(*, cfg, overrides):
+    # Diagnostics can launch a nested session while the caller owns the
+    # process singleton host.  Give that explicit nested request an
+    # isolated host so the resident host's serial lock is never re-entered.
+    diagnostic_host = RuntimeHost()
     try:
-        return run_backtest(
-            ctx.cfg.backtest.start_time,
-            ctx.cfg.backtest.end_time,
-            logger=ctx.logger,
-            run_id=ctx.run_id,
-            cfg=ctx.cfg,
+        return run_backtest_session_with_overrides(
+            cfg, overrides, raw_print=lambda *args, **kwargs: None, print_summary=False, runtime_host=diagnostic_host
+        )
+    finally:
+        diagnostic_host.close()
+
+
+def _build_session_context(
+    cfg: AppConfig,
+    *,
+    raw_print: Callable[..., None],
+    bootstrap: RuntimeBootstrapService,
+    runtime_request: RuntimeRequest | None,
+    runtime_resources: RuntimeResources | None,
+    execution_cache: ExecutionCache | None,
+) -> RuntimeContext:
+    warn_collector = WarningCollector()
+    ctx = bootstrap.build_runtime(
+        cfg,
+        raw_print=raw_print,
+        warn_collector=warn_collector,
+        run_id=runtime_request.run_id if runtime_request is not None else None,
+        output_root=runtime_request.output_root if runtime_request is not None else None,
+    )
+    if runtime_request is not None:
+        ctx.runtime_request = runtime_request
+    if runtime_resources is not None:
+        ctx.runtime_resources = runtime_resources
+    ctx.execution_cache = (
+        execution_cache
+        if execution_cache is not None
+        else (runtime_resources.execution_cache if runtime_resources is not None else None)
+    )
+    return ctx
+
+
+def _clear_session_outputs(ctx: Any, *, bootstrap: RuntimeBootstrapService, event_logger: Any) -> None:
+    with _session_span(event_logger, "clear_outputs"):
+        bootstrap.clear_outputs_if_needed(ctx)
+
+
+def _prepare_session_strategy(
+    ctx: Any,
+    cfg: AppConfig,
+    *,
+    bootstrap: RuntimeBootstrapService,
+    event_logger: Any,
+    prepared_strategy: object | None,
+    prepared_strategy_descriptor: object | None,
+    runtime_request: RuntimeRequest | None,
+    stage: _FailureStage,
+) -> _SessionPreparation:
+    stage.value = "engine_registration"
+    registration = engine_registration(getattr(getattr(cfg, "portfolio", None), "engine", "legacy"))
+    fixed_rebalance = registration.decision_source == "config"
+    if fixed_rebalance and bool(
+        getattr(getattr(prepared_strategy_descriptor, "plan", None), "uses_target_weights", False)
+    ):
+        raise ValueError("strategy decision kind does not match portfolio engine")
+    if not registration.requires_strategy:
+        stage.value = "clear_outputs"
+        _clear_session_outputs(ctx, bootstrap=bootstrap, event_logger=event_logger)
+        ctx.logger.info("strategy_load_skipped engine=fixed_rebalance")
+        return _SessionPreparation(
+            ready=True, fixed_rebalance=fixed_rebalance, strategy=None, spec=None, risk_cfg=_disabled_risk_policy()
+        )
+
+    if (prepared_strategy is None) != (prepared_strategy_descriptor is None):
+        raise ValueError("prepared strategy and descriptor must be provided together")
+    if prepared_strategy is not None:
+        if getattr(prepared_strategy_descriptor, "strategy", None) is not prepared_strategy:
+            raise ValueError("prepared strategy must be owned by prepared strategy descriptor")
+        strategy = prepared_strategy
+        ctx.strategy_descriptor = prepared_strategy_descriptor
+    else:
+        stage.value = "load_strategy"
+        strategy = bootstrap.load_strategy_or_fail(ctx, reload_module=runtime_request is None)
+    if strategy is None:
+        if event_logger is not None:
+            event_logger.emit("run_failed", stage="load_strategy", status="failed")
+        return _SessionPreparation(
+            ready=False, fixed_rebalance=fixed_rebalance, strategy=None, spec=None, risk_cfg=None
+        )
+
+    stage.value = "clear_outputs"
+    _clear_session_outputs(ctx, bootstrap=bootstrap, event_logger=event_logger)
+    stage.value = "strategy_contract"
+    with _session_span(event_logger, "strategy_contract"):
+        spec, risk_cfg = bootstrap.log_strategy_contract(ctx, strategy)
+    return _SessionPreparation(
+        ready=True, fixed_rebalance=fixed_rebalance, strategy=strategy, spec=spec, risk_cfg=risk_cfg
+    )
+
+
+def _resolve_session_universe(
+    ctx: Any,
+    *,
+    stock_code_list: Sequence[str] | None,
+    fixed_rebalance: bool,
+    stage: _FailureStage,
+    spec: Any,
+    risk_cfg: Any,
+) -> tuple[Callable[..., Any], Sequence[str] | None]:
+    stage.value = "running_metadata"
+    ensure_meta = _bind_strategy_runtime_context(ctx, spec=spec, risk_cfg=risk_cfg)
+    stage.value = "universe_resolution"
+    _emit_session_progress(ctx, stage=stage.value, message="[RUN] 正在解析回测股票池...")
+    resolved = _bind_runtime_universe(ctx, stock_code_list=stock_code_list, fixed_rebalance=fixed_rebalance)
+    if resolved is not None:
+        _emit_session_progress(ctx, stage="universe_resolved", message=f"[RUN] 股票池解析完成: stocks={len(resolved)}")
+    return ensure_meta, resolved
+
+
+def _execute_session_backtest(
+    ctx: Any,
+    strategy: object | None,
+    *,
+    spec: Any,
+    execution_policy: Any,
+    risk_cfg: Any,
+    artifact_policy: ArtifactPolicy,
+    stock_code_list: Sequence[str] | None,
+    stage: _FailureStage,
+) -> Any:
+    stage.value = "run_backtest"
+    _emit_session_progress(ctx, stage=stage.value, message="[RUN] 正在执行回测...")
+    with _session_span(getattr(ctx, "event_logger", None), stage.value):
+        return _run_backtest_execution(
+            ctx,
+            strategy,
             spec=spec,
             execution_policy=execution_policy,
             risk_cfg=risk_cfg,
             artifact_policy=artifact_policy,
             stock_code_list=stock_code_list,
-            universe_resolution=getattr(ctx, "universe_resolution", None),
-            strategy=strategy,
-            strategy_descriptor=ctx.strategy_descriptor,
-            execution_cache=getattr(ctx, "execution_cache", None),
-            runtime_resources=getattr(ctx, "runtime_resources", None),
-            defer_artifact_publish=True,
-            pit_snapshot=pit_snapshot,
+            pit_snapshot=getattr(ctx, "pit_snapshot", None),
         )
-    except Exception as exc:
-        ctx.logger.exception("portfolio_backtest_failed run_id=%s", ctx.run_id)
-        ctx.raw_print(f"[ERROR] 回测失败: {exc}")
-        ctx.raw_print(f"详情见日志: {ctx.tag_log_path}")
-        event_logger = getattr(ctx, "event_logger", None)
-        if event_logger is not None:
-            event_logger.emit(
-                "run_failed", stage=failure_stage, status="failed", error_type=type(exc).__name__, error=str(exc)
-            )
-        ctx.meta = write_failed_metadata(
-            ctx, reason=f"{failure_stage}: {exc}", strategy_meta=ctx.strategy_spec, risk_cfg=ctx.risk_cfg
-        )
-        ctx.warn_collector.emit_summary(ctx.raw_print)
-        raise
+
+
+def _collect_session_diagnostics(
+    ctx: Any,
+    result: Any,
+    *,
+    diagnostics: BacktestDiagnosticsService,
+    ensure_meta: Callable[..., Any],
+    stage: _FailureStage,
+) -> None:
+    stage.value = "diagnostics"
+    _emit_session_progress(ctx, stage=stage.value, message="[RUN] 回测计算完成，正在整理结果...")
+    with _session_span(getattr(ctx, "event_logger", None), stage.value):
+        diagnostics.collect_and_write(ctx, result, ensure_meta=ensure_meta)
+
+
+def _print_session_summary(
+    ctx: Any,
+    result: Any,
+    *,
+    summary: RunSummaryService,
+    print_summary: bool,
+    ensure_meta: Callable[..., Any],
+    stage: _FailureStage,
+) -> None:
+    if not print_summary:
+        return
+    stage.value = "summary"
+    with _session_span(getattr(ctx, "event_logger", None), stage.value):
+        summary.print_final_summary(ctx, result, ensure_meta=ensure_meta)
+
+
+def _run_session_body(
+    ctx: Any,
+    *,
+    preparation: _SessionPreparation,
+    execution_policy: Any,
+    artifact_policy: ArtifactPolicy,
+    stock_code_list: Sequence[str] | None,
+    diagnostics: BacktestDiagnosticsService,
+    summary: RunSummaryService,
+    print_summary: bool,
+    stage: _FailureStage,
+) -> BacktestSessionOutcome:
+    _check_session_cancelled(ctx)
+    ensure_meta, resolved_stock_code_list = _resolve_session_universe(
+        ctx,
+        stock_code_list=stock_code_list,
+        fixed_rebalance=preparation.fixed_rebalance,
+        stage=stage,
+        spec=preparation.spec,
+        risk_cfg=preparation.risk_cfg,
+    )
+    _check_session_cancelled(ctx)
+    result = _execute_session_backtest(
+        ctx,
+        preparation.strategy,
+        spec=preparation.spec,
+        execution_policy=execution_policy,
+        risk_cfg=preparation.risk_cfg,
+        artifact_policy=artifact_policy,
+        stock_code_list=resolved_stock_code_list,
+        stage=stage,
+    )
+    _check_session_cancelled(ctx)
+    _collect_session_diagnostics(ctx, result, diagnostics=diagnostics, ensure_meta=ensure_meta, stage=stage)
+    _check_session_cancelled(ctx)
+    _print_session_summary(
+        ctx, result, summary=summary, print_summary=print_summary, ensure_meta=ensure_meta, stage=stage
+    )
+    stage.value = "complete_metadata"
+    return _complete_successful_session(ctx, strategy=preparation.strategy, result=result)
 
 
 def _run_backtest_session_impl(
@@ -194,35 +435,83 @@ def _run_backtest_session_impl(
     runtime_request: RuntimeRequest | None = None,
     runtime_resources: RuntimeResources | None = None,
 ) -> BacktestSessionOutcome:
-    hooks = SessionWorkflowHooks(
-        outcome=_outcome,
-        session_output_lock=_session_output_lock,
-        run_backtest_session_with_overrides=run_backtest_session_with_overrides,
-        bind_strategy_runtime_context=_bind_strategy_runtime_context,
-        bind_runtime_universe=_bind_runtime_universe,
-        emit_session_progress=_emit_session_progress,
-        disabled_risk_policy=_disabled_risk_policy,
-        run_backtest_execution=_run_backtest_execution,
-        complete_successful_session=_complete_successful_session,
-        record_unhandled_session_failure=_record_unhandled_session_failure,
-        close_run_logger=close_run_logger,
-    )
-    return _run_backtest_session_workflow(
+    bootstrap = bootstrap or RuntimeBootstrapService()
+    summary = summary or RunSummaryService()
+    diagnostics = diagnostics or BacktestDiagnosticsService(session_runner=_run_diagnostic_session)
+    artifact_policy = ArtifactPolicy.coerce(artifact_policy)
+    ctx = _build_session_context(
         cfg,
         raw_print=raw_print,
-        print_summary=print_summary,
-        stock_code_list=stock_code_list,
         bootstrap=bootstrap,
-        summary=summary,
-        diagnostics=diagnostics,
-        prepared_strategy=prepared_strategy,
-        prepared_strategy_descriptor=prepared_strategy_descriptor,
-        execution_cache=execution_cache,
-        artifact_policy=artifact_policy,
         runtime_request=runtime_request,
         runtime_resources=runtime_resources,
-        hooks=hooks,
+        execution_cache=execution_cache,
     )
+    stage = _FailureStage()
+    try:
+        with (
+            _session_output_lock(ctx),
+            session_config_scope(cfg),
+            runtime_flags_scope(quiet=bool(cfg.run.quiet), tag_log_path=ctx.tag_log_path, sync_env=False),
+        ):
+            _check_session_cancelled(ctx)
+            stage.value = "run_start"
+            event_logger = getattr(ctx, "event_logger", None)
+            if event_logger is not None:
+                event_logger.emit(
+                    "run_start",
+                    status="starting",
+                    start_time=cfg.backtest.start_time,
+                    end_time=cfg.backtest.end_time,
+                    artifact_policy=artifact_policy.value,
+                    run_mode=getattr(cfg.run, "run_mode", None),
+                    engine="v1",
+                )
+            stage.value = "execution_policy"
+            execution_policy = bootstrap.log_execution_policy(ctx)
+            ctx.execution_policy = execution_policy
+            stage.value = "config_validation"
+            if not bootstrap.validate_and_log_config(ctx):
+                if event_logger is not None:
+                    event_logger.emit("run_failed", stage="config_validation", status="failed")
+                return _outcome(ctx)
+
+            stage.value = "run_start_logging"
+            bootstrap.log_run_start(ctx)
+            preparation = _prepare_session_strategy(
+                ctx,
+                cfg,
+                bootstrap=bootstrap,
+                event_logger=event_logger,
+                prepared_strategy=prepared_strategy,
+                prepared_strategy_descriptor=prepared_strategy_descriptor,
+                runtime_request=runtime_request,
+                stage=stage,
+            )
+            if not preparation.ready:
+                return _outcome(ctx)
+            return _run_session_body(
+                ctx,
+                preparation=preparation,
+                execution_policy=execution_policy,
+                artifact_policy=artifact_policy,
+                stock_code_list=stock_code_list,
+                diagnostics=diagnostics,
+                summary=summary,
+                print_summary=print_summary,
+                stage=stage,
+            )
+    except Exception as exc:
+        try:
+            _record_unhandled_session_failure(ctx, exc, stage=stage.value)
+        except Exception as report_error:
+            exc.add_note(f"session failure reporter failed: {report_error}")
+        raise
+    finally:
+        try:
+            close_run_logger(ctx.logger)
+        except Exception:
+            pass
 
 
 def run_backtest_session(

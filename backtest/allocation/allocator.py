@@ -5,6 +5,7 @@ Rolling portfolio allocation from TopN daily signals.
 from __future__ import annotations
 
 import sys
+from collections.abc import Callable
 from functools import partial
 from typing import Any, Dict, Literal, Optional
 
@@ -357,7 +358,13 @@ def _initialize_allocation_state(inputs: AllocationInputs) -> tuple[AllocationSt
     return state, diagnostics
 
 
-def _process_trade_days(inputs: AllocationInputs, state: AllocationState, diagnostics: AllocationDiagnostics) -> None:
+def _process_trade_days(
+    inputs: AllocationInputs,
+    state: AllocationState,
+    diagnostics: AllocationDiagnostics,
+    *,
+    check_cancelled: Callable[[], None] | None = None,
+) -> None:
     from ..execution_state_machine import ExecutionPhase, ExecutionStateMachine
 
     slot_count = len(state.keys)
@@ -371,7 +378,9 @@ def _process_trade_days(inputs: AllocationInputs, state: AllocationState, diagno
             pbar.update(slot_count)
 
         ExecutionStateMachine(
-            trade_days=inputs.trade_days, phases=(ExecutionPhase("allocation_transition", _process_and_update),)
+            trade_days=inputs.trade_days,
+            phases=(ExecutionPhase("allocation_transition", _process_and_update),),
+            check_cancelled=check_cancelled,
         ).run()
 
 
@@ -383,7 +392,10 @@ def build_trade_segments(
     execution_policy=None,
     cfg=None,
     spec=None,
+    check_cancelled: Callable[[], None] | None = None,
 ) -> AllocationBuildResult:
+    if check_cancelled is not None:
+        check_cancelled()
     inputs = _prepare_allocation_inputs(
         selection=selection,
         quote_store=quote_store,
@@ -393,7 +405,7 @@ def build_trade_segments(
         spec=spec,
     )
     state, diagnostics = _initialize_allocation_state(inputs)
-    _process_trade_days(inputs, state, diagnostics)
+    _process_trade_days(inputs, state, diagnostics, check_cancelled=check_cancelled)
     return AllocationResultProjector(inputs, state, diagnostics).build()
 
 

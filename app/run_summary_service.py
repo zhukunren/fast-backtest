@@ -40,10 +40,10 @@ class RunSummaryService:
 
         ctx.warn_collector.emit_summary(ctx.raw_print)
         ctx.raw_print("\n" + "=" * 50)
-        ctx.raw_print("全部任务完成")
+        ctx.raw_print("回测结果汇总")
         ctx.raw_print(f"回测周期: {ctx.cfg.backtest.start_time} ~ {ctx.cfg.backtest.end_time}")
         ctx.raw_print(build_universe_summary_line(ctx.cfg))
-        ctx.raw_print(f"总耗时: {time.time() - ctx.start_ts:.2f} 秒")
+        ctx.raw_print(f"当前耗时: {time.time() - ctx.start_ts:.2f} 秒")
 
         if run_mode == RunMode.ASSESS or run_mode == "assess":
             payload = result.payload

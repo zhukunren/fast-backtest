@@ -10,6 +10,27 @@ from core.run_events import JsonlRunEventLogger, read_run_event_tail, summarize_
 pytestmark = pytest.mark.unit
 
 
+def test_stage_error_reporting_cannot_replace_the_operation_error(tmp_path: Path, monkeypatch) -> None:
+    logger = JsonlRunEventLogger(path=tmp_path / "events.jsonl", run_id="stage-failure")
+    original = ValueError("operation failed")
+    emit = JsonlRunEventLogger.emit
+    attempted: list[str] = []
+
+    def emit_with_failed_error_reporting(self, event, **fields):
+        attempted.append(event)
+        if event == "stage_error":
+            raise OSError("event file unavailable")
+        return emit(self, event, **fields)
+
+    monkeypatch.setattr(JsonlRunEventLogger, "emit", emit_with_failed_error_reporting)
+    with pytest.raises(ValueError) as raised:
+        with logger.span("backtest"):
+            raise original
+    assert raised.value is original
+    assert attempted == ["stage_start", "stage_error"]
+    assert "event file unavailable" in original.__notes__[0]
+
+
 def test_jsonl_run_event_logger_emits_events_and_stage_duration(tmp_path: Path) -> None:
     path = tmp_path / "events.jsonl"
     logger = JsonlRunEventLogger(path=path, run_id="run-1", common={"strategy": "demo"})

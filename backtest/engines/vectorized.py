@@ -39,7 +39,9 @@ class VectorizedPreset:
             execution_policy=request.execution_policy,
             cfg=request.engine_spec.runtime_config,
             spec=strategy_spec,
+            check_cancelled=request.services.check_cancelled,
         )
+        request.services.check_cancelled()
         diagnostics = dict(allocation.diagnostics or {})
         assessment_source = SegmentAssessmentSource(
             trading_frames=dict(allocation.trading_dfs),
@@ -70,7 +72,9 @@ class VectorizedPreset:
             spec=strategy_spec,
             risk_cfg=request.risk_policy,
             net_value_runtime=request.services.net_value_runtime,
+            check_cancelled=request.services.check_cancelled,
         )
+        request.services.check_cancelled()
         if self.engine_id == "slot_broker":
             execution = LedgerExecutionArtifacts(
                 equity_curve=merge_result.merged_df,

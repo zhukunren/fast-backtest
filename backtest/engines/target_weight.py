@@ -38,6 +38,7 @@ class TargetWeightPreset:
             runtime_config=request.engine_spec.runtime_config,
             start_time=request.run_spec.start_time,
             end_time=request.run_spec.end_time,
+            check_cancelled=request.services.check_cancelled,
         )
         assessment_source = None
         if mode == "assess":

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Dict, Literal
 
 import pandas as pd
@@ -68,6 +69,7 @@ def merge_net_value_result_from_trading_dfs(
     spec=None,
     risk_cfg=None,
     net_value_runtime=None,
+    check_cancelled: Callable[[], None] | None = None,
 ) -> NetValueMergeResult:
     if cfg is None or spec is None or execution_policy is None:
         raise DataValidationError("merge_net_value_result_from_trading_dfs 需要显式传入 cfg/spec/execution_policy。")
@@ -90,6 +92,7 @@ def merge_net_value_result_from_trading_dfs(
         position_cash_builder=build_position_and_returns_cash_result,
         position_close_builder=build_position_and_returns_close_result,
         risk_controller=apply_risk_control,
+        check_cancelled=check_cancelled,
     )
     if not processed:
         raise DataValidationError("processed 为空，无法合并净值。")
@@ -117,6 +120,8 @@ def merge_net_value_result_from_trading_dfs(
         accounting_results=accounting_results,
         quote_store=quote_store,
     )
+    if check_cancelled is not None:
+        check_cancelled()
     initial_slot_capital = _slot_initial_capital(cfg, spec=spec)
     if build_risk_accounting:
         _artifacts.apply_slot_risk_accounting(

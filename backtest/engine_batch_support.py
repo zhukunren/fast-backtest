@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from typing import Iterable
 
 import numpy as np
@@ -171,6 +172,7 @@ def execute_panel_plan(
     execution_cache=None,
     node_cache_identity=None,
     runtime_resources=None,
+    check_cancelled: Callable[[], None] | None = None,
 ) -> tuple[ColumnStore, np.ndarray, np.ndarray, tuple[str, ...]]:
     from backtest.engines.decision_program_executor import DecisionProgramExecutor
 
@@ -190,6 +192,7 @@ def execute_panel_plan(
             timings=timings,
             execution_cache=execution_cache,
             node_cache_identity=node_cache_identity,
+            check_cancelled=check_cancelled,
         ).execute(panel)
         return result.column_store, result.buy_raw, result.sell_raw, result.feature_names
 
@@ -242,6 +245,7 @@ def execute_panel_plan(
             parallel_signal_stages=False,
             execution_cache=execution_cache,
             node_cache_identity=node_cache_identity,
+            check_cancelled=check_cancelled,
         ).execute(panel)
         return result.column_store, result.buy_raw, result.sell_raw, result.feature_names
     advanced = getattr(descriptor, "advanced", None)
@@ -282,6 +286,7 @@ def execute_panel_plan(
             parallel_signal_stages=False,
             execution_cache=execution_cache,
             node_cache_identity=node_cache_identity,
+            check_cancelled=check_cancelled,
         ).execute(panel)
         return result.column_store, result.buy_raw, result.sell_raw, result.feature_names
     worker_count = min(effective_threads, max_partitions, max(stock_count, date_count, panel.row_count))
@@ -316,6 +321,7 @@ def execute_panel_plan(
             "parallel_signal_stages": stage_parallel_candidate,
             "execution_cache": execution_cache,
             "node_cache_identity": node_cache_identity,
+            "check_cancelled": check_cancelled,
         }
         if stock_partition_candidate and not shared_feature_parallel:
             feature_store = _execute_stock_feature_partitions(
