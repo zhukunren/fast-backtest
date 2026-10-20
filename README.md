@@ -346,6 +346,10 @@ CI 中的 lint、格式和发布审计统一由完整门禁执行一次。维护
 同步修改预算；单文件 1200 行和函数复杂度 30 的硬限继续执行。工作区数量由
 `python tools/audit_module_inventory.py --json-out output/tools/module_inventory.json` 自动生成。
 
+验证提速保留原检查结果和阈值：策略相似度先用上界筛选，候选配对仍精确比较；清单在同次审计中
+复用工具入口扫描。公共源码导出批量读取 `HEAD` 的原始文件内容，公开版 CI 在导出的候选目录中
+安装依赖并完成审计、离线与 Web 验证，见 [公开版验证](docs/full/public_release.md)。
+
 当前门槛：
 - Python 测试：已记录的非外部套件结果见 `config/module_inventory.json` 的 `quality_sources.last_full_non_external_run`；当前测试文件数量见 inventory 审计报告的 `counts.tests`
 - 覆盖率门槛：statement 84.70% / branch 70.30% / combined 81.05%，来源为 `config/coverage-groups-v1.json`

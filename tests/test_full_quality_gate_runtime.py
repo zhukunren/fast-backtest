@@ -421,11 +421,17 @@ def test_workflow_actions_are_immutable_and_token_permissions_are_minimal() -> N
         assert workflow.count("persist-credentials: false") == workflow.count("uses: actions/checkout@"), path
 
 
-def test_full_public_workflow_validates_the_complete_workspace() -> None:
+def test_full_public_workflow_validates_the_exported_workspace() -> None:
     workflow = (ROOT / ".github" / "workflows" / "full-public-ci.yml").read_text(encoding="utf-8")
 
+    export_step = workflow.index("python tools/export_full_repo.py --target output/full_public_ci")
+    assert export_step < workflow.index("python tools/audit_full_public_surface.py")
+    assert export_step < workflow.index("Install Python dependencies")
     assert "python tools/audit_full_public_surface.py" in workflow
     assert "python tools/smoke_full_public_repo.py" in workflow
+    for name in ("Audit public surface", "Install Python dependencies", "Run offline and Web smoke"):
+        step = workflow.split(f"- name: {name}\n", 1)[1].split("\n      - ", 1)[0]
+        assert "working-directory: output/full_public_ci" in step
     assert "TUSHARE_TOKEN: ${{ secrets.TUSHARE_TOKEN }}" not in workflow
 
 

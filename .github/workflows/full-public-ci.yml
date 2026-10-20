@@ -27,18 +27,20 @@ jobs:
           cache: npm
           cache-dependency-path: web/frontend/package-lock.json
 
+      - name: Export full public candidate
+        run: python tools/export_full_repo.py --target output/full_public_ci
+
+      - name: Audit public surface
+        working-directory: output/full_public_ci
+        run: python tools/audit_full_public_surface.py
+
       - name: Install Python dependencies
+        working-directory: output/full_public_ci
         run: |
           python -m pip install pip setuptools wheel -c constraints-ci.txt
           python -m pip install -r requirements.txt -c constraints-ci.txt
           python -m pip install --no-build-isolation -e ".[dev]" -c constraints-ci.txt
 
-      - name: Install frontend dependencies
-        working-directory: web/frontend
-        run: npm ci
-
-      - name: Audit public surface
-        run: python tools/audit_full_public_surface.py
-
       - name: Run offline and Web smoke
+        working-directory: output/full_public_ci
         run: python tools/smoke_full_public_repo.py

@@ -197,7 +197,7 @@ def test_dynamic_compile_validates_shared_contract_without_executing_or_reloweri
     assert plan.uses_target_weights
 
 
-def test_feature_entrypoint_keeps_prefix_causality_without_precomputing_targets(monkeypatch):
+def test_feature_entrypoint_keeps_prefix_causality_without_precomputing_targets(monkeypatch, tmp_path):
     import data.market_panel as market_panel
     from backtest.context import create_backtest_context
     from backtest.engine_batch import run_backtest_all_stocks, run_target_weight_features
@@ -228,6 +228,7 @@ def test_feature_entrypoint_keeps_prefix_causality_without_precomputing_targets(
         [
             {
                 "stock_code": code,
+                "stock_name": f"Fixture {code}",
                 "trade_date": day,
                 "open": price,
                 "high": price + 1,
@@ -246,6 +247,7 @@ def test_feature_entrypoint_keeps_prefix_causality_without_precomputing_targets(
             "backtest.offset_days": 0,
             "performance.kernel_threads": 1,
             "panel.source": "parquet",
+            "panel.path": str(tmp_path / "fixture_panel.parquet"),
             "backtest.exclude_st": False,
             "backtest.universe_prefixes": (),
         },

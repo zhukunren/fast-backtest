@@ -2,6 +2,19 @@
 
 Pydantic 行级校验用于数据审计和问题排查，不属于默认热路径。
 
+验证工具的提速保持原错误、告警与阈值。源码独立性检查以 `real_quick_ratio` 和 `quick_ratio`
+上界排除不可能达到原阈值的配对，其余仍以 `SequenceMatcher(..., autojunk=False).ratio()` 精确判定，
+保留比较方向、顺序与报告分数。专项覆盖阈值两侧、等于阈值、重复参考复用、家族冲突和不可读源码。
+inventory 在同次审计中共用工具入口列表；下一次审计重新读取，策略 descriptor 仍实际加载验证。
+
+公共导出通过 `git cat-file --batch` 读取 `HEAD` 原始 blob，保留单文件读取回退；二进制、空文件、
+中文空格路径、缺失 blob、异常响应和工作区未提交内容的隔离由 `tests/test_public_full_release.py`
+覆盖。公开版 CI 先导出候选，在候选目录中执行依赖安装、公开面审计和完整 smoke；内部源码树
+由主工作区 CI 验证。两条工作流与全部 required 门禁均保留。
+
+动态目标仓位的特征 prefix 因果性测试自行提供股票名称，并绑定临时行情路径；行情由确定性夹具
+注入，不能依赖开发机上的 `stock_basic.csv`。所有前缀、未来价格变更和未提前生成账户目标的断言保留。
+
 常驻宿主的计划解析回归见 `tests/test_runtime_plan_resolution.py`：公开查询与实际执行共用解析规则，
 隔离会话计划即使遇到同 identity 的旧缓存和显式 factory 也只使用当前 descriptor，且不进入缓存。
 普通 compiled/factory/descriptor 计划在查询后由执行复用；显式 factory 支持零参或单参，异常只传播一次，

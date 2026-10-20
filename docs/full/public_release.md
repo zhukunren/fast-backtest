@@ -75,6 +75,14 @@ add their own strategies under the documented strategy contract.
 
 ## Release verification
 
+The `full-public-ci` workflow first exports committed source into
+`output/full_public_ci`. It audits that candidate, installs its Python
+dependencies there, and runs the complete offline and Web smoke from that
+directory. The smoke owns frontend installation, both coverage configurations,
+type checking, and the build. Internal checkout validation remains in `full-ci`.
+Export reads raw Git blobs in a batch and keeps the existing file selection,
+redaction, manifest, and single-file fallback behavior.
+
 From a clean exported checkout, run:
 
 ```powershell
