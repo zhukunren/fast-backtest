@@ -1,11 +1,16 @@
 """Tests for factor visualization module."""
 
+import base64
+from dataclasses import replace
+
+import matplotlib
 import pytest
 
 from factor_runtime.contracts import FactorMetrics, FactorRunResult
 from factor_runtime.visualization import (
     create_factor_dashboard,
     plot_factor_comparison,
+    plot_factor_correlation_matrix,
     plot_ic_time_series,
     plot_layer_returns_heatmap,
 )
@@ -158,6 +163,42 @@ def test_plot_ic_time_series_no_output(sample_result):
     assert result["status"] == "success"
     assert "html" in result
     assert len(result["html"]) > 0
+
+
+@pytest.mark.parametrize("plot", ["ic", "layers", "comparison", "correlation"])
+def test_exports_use_no_gui_and_preserve_host_plot_settings(sample_result, monkeypatch, plot):
+    from matplotlib import pyplot
+
+    def forbid_pyplot(*args, **kwargs):
+        raise AssertionError("HTML export must not create pyplot windows")
+
+    monkeypatch.setattr(pyplot, "subplots", forbid_pyplot)
+    monkeypatch.setitem(matplotlib.rcParams, "backend", "svg")
+    existing_figures = pyplot.get_fignums()
+    other = replace(sample_result, factor_definition=replace(sample_result.factor_definition, name="other"))
+    renderers = {
+        "ic": lambda: plot_ic_time_series(sample_result, horizon=1),
+        "layers": lambda: plot_layer_returns_heatmap(sample_result, horizon=1),
+        "comparison": lambda: plot_factor_comparison([sample_result, other], horizon=1),
+        "correlation": lambda: plot_factor_correlation_matrix([sample_result, other], horizon=1),
+    }
+    with matplotlib.rc_context({"axes.facecolor": "white", "axes.grid": False}):
+        rendered = renderers[plot]()
+        assert rendered["status"] == "success", rendered
+        encoded = rendered["html"].split("base64,", 1)[1].split('"', 1)[0]
+        assert base64.b64decode(encoded, validate=True).startswith(b"\x89PNG\r\n\x1a\n")
+        assert matplotlib.get_backend() == "svg"
+        assert matplotlib.rcParams["axes.facecolor"] == "white"
+        assert matplotlib.rcParams["axes.grid"] is False
+        assert pyplot.get_fignums() == existing_figures
+
+
+def test_failed_plot_restores_host_style(sample_result):
+    with matplotlib.rc_context({"axes.facecolor": "white", "axes.grid": False}):
+        result = plot_ic_time_series(sample_result, horizon=999)
+        assert result["status"] == "error"
+        assert matplotlib.rcParams["axes.facecolor"] == "white"
+        assert matplotlib.rcParams["axes.grid"] is False
 
 
 def test_plot_missing_horizon(sample_result, tmp_path):

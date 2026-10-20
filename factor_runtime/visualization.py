@@ -8,9 +8,10 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any, Callable, Literal
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from matplotlib import style
+from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
 from .contracts import FactorRunResult
@@ -24,14 +25,29 @@ ACCENT_CYAN = "#38BDF8"
 ACCENT_GREEN = "#6EE7B7"
 ACCENT_RED = "#F87171"
 GRID_COLOR = "#1E2636"
+_DARK_STYLE = {
+    "figure.facecolor": BACKGROUND,
+    "axes.facecolor": SURFACE,
+    "axes.edgecolor": GRID_COLOR,
+    "axes.labelcolor": TEXT_PRIMARY,
+    "axes.grid": True,
+    "grid.color": GRID_COLOR,
+    "grid.alpha": 0.3,
+    "text.color": TEXT_PRIMARY,
+    "xtick.color": TEXT_SECONDARY,
+    "ytick.color": TEXT_SECONDARY,
+    "legend.facecolor": SURFACE,
+    "legend.edgecolor": GRID_COLOR,
+}
 
 
 def _render_result(builder: Callable[[], Figure], *, output_path: Path | None, title: str) -> dict[str, Any]:
     """Render a figure as a portable HTML result for CLI and Web consumers."""
     try:
-        figure = builder()
-        image = BytesIO()
-        figure.savefig(image, format="png", dpi=120, facecolor=BACKGROUND, edgecolor="none")
+        with style.context(["dark_background", _DARK_STYLE]):
+            figure = builder()
+            image = BytesIO()
+            figure.savefig(image, format="png", dpi=120, facecolor=BACKGROUND, edgecolor="none")
         encoded = base64.b64encode(image.getvalue()).decode("ascii")
         html = (
             "<!doctype html>\n"
@@ -56,27 +72,6 @@ def _render_result(builder: Callable[[], Figure], *, output_path: Path | None, t
         return {"status": "error", "message": str(exc)}
 
 
-def _setup_dark_style() -> None:
-    """Configure matplotlib for dark theme."""
-    plt.style.use("dark_background")
-    plt.rcParams.update(
-        {
-            "figure.facecolor": BACKGROUND,
-            "axes.facecolor": SURFACE,
-            "axes.edgecolor": GRID_COLOR,
-            "axes.labelcolor": TEXT_PRIMARY,
-            "axes.grid": True,
-            "grid.color": GRID_COLOR,
-            "grid.alpha": 0.3,
-            "text.color": TEXT_PRIMARY,
-            "xtick.color": TEXT_SECONDARY,
-            "ytick.color": TEXT_SECONDARY,
-            "legend.facecolor": SURFACE,
-            "legend.edgecolor": GRID_COLOR,
-        }
-    )
-
-
 def _plot_ic_time_series_figure(
     result: FactorRunResult,
     horizon: int,
@@ -99,8 +94,6 @@ def _plot_ic_time_series_figure(
     Returns:
         Matplotlib Figure object
     """
-    _setup_dark_style()
-
     # Extract daily IC series
     daily_records = [r for r in result.daily_records if r.get("horizon") == horizon]
 
@@ -122,7 +115,9 @@ def _plot_ic_time_series_figure(
     df["lower_band"] = df["rolling_mean"] - df["rolling_std"]
 
     # Create figure
-    fig, ax = plt.subplots(figsize=figsize)
+    fig = Figure(figsize=figsize)
+    FigureCanvasAgg(fig)
+    ax = fig.subplots()
 
     # Plot IC values
     ax.plot(df["date"], df[metric], color=ACCENT_CYAN, alpha=0.6, linewidth=1, label=f"Daily {metric.upper()}")
@@ -175,8 +170,6 @@ def _plot_layer_returns_heatmap_figure(
     Returns:
         Matplotlib Figure object
     """
-    _setup_dark_style()
-
     # Extract layer records
     layer_records = [r for r in result.layer_records if r.get("horizon") == horizon]
 
@@ -211,7 +204,9 @@ def _plot_layer_returns_heatmap_figure(
     scale = max(scale, 1e-12)
 
     # Create figure
-    fig, ax = plt.subplots(figsize=figsize)
+    fig = Figure(figsize=figsize)
+    FigureCanvasAgg(fig)
+    ax = fig.subplots()
 
     # Plot heatmap
     im = ax.imshow(matrix, aspect="auto", cmap="RdYlGn", interpolation="nearest", vmin=-scale, vmax=scale)
@@ -271,8 +266,6 @@ def _plot_factor_correlation_matrix_figure(
     Returns:
         Matplotlib Figure object
     """
-    _setup_dark_style()
-
     if len(results) < 2:
         raise ValueError("Need at least 2 factors to compute correlation")
 
@@ -302,7 +295,9 @@ def _plot_factor_correlation_matrix_figure(
     corr_matrix = df_combined.corr()
 
     # Create figure
-    fig, ax = plt.subplots(figsize=figsize)
+    fig = Figure(figsize=figsize)
+    FigureCanvasAgg(fig)
+    ax = fig.subplots()
 
     # Plot heatmap
     im = ax.imshow(corr_matrix, aspect="auto", cmap="RdBu_r", vmin=-1, vmax=1, interpolation="nearest")
@@ -422,8 +417,9 @@ def plot_factor_comparison(
             names.append(item.factor_definition.name)
             values.append(float(value))
 
-        _setup_dark_style()
-        figure, axis = plt.subplots(figsize=figsize)
+        figure = Figure(figsize=figsize)
+        FigureCanvasAgg(figure)
+        axis = figure.subplots()
         axis.bar(names, values, color=ACCENT_CYAN)
         axis.set_title(f"Factor Comparison: {metric} (Horizon={horizon})", color=TEXT_PRIMARY)
         axis.set_ylabel(metric, color=TEXT_SECONDARY)
