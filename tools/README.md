@@ -110,7 +110,7 @@ python tools/output_gc.py paths
   identity，以及 canonical step 顺序、命令语义、cwd 和严格整数返回码；拒绝 dirty、失败、不完整、集合
   混用、宿主绝对路径及 `latest.json`。`--require-topn-slice` 还要求目标日期/TopN、`repo://` 输入引用、
   输入 SHA256、行数和 preview。
-- `tools/audit_complexity.py`：活动源码圈复杂度债务门禁；30 为硬红线，15 以上热点使用精确总量棘轮。
+- `tools/audit_complexity.py`：活动源码圈复杂度门禁；30 为硬红线，15 以上热点总量增长只告警，改善不因预算过期失败。
 - `tools/audit_dependency_graph.py`：解析活动本地 Python import graph，要求项目依赖环为零。
 - `tools/change_surface_metrics.py`：由 `verify_changed.py` 使用单次变更面指标，也可从多份结构化计划
   聚合跨变更平均模块数、测试文件数、owner 数和首末变化量。
@@ -237,8 +237,8 @@ python tools/smoke_full_public_repo.py
   不构成正式性能证据，不读取或更新 canonical baseline。
 - `tools/benchmarks/v1_panel_native/`：历史 panel-native 验收的冻结输入，仅作为已归档证据来源保留；当前
   checkout 不再提供对应的重放或比较 runner。
-- `tools/audit_maintainability.py`：1200 行硬红线和 500 行存量大文件的数量/总行数棘轮。
-- `tools/audit_complexity.py`：30 复杂度硬红线和 15 以上存量热点棘轮；覆盖 tracked/untracked 活动源码范围。
+- `tools/audit_maintainability.py`：1200 行硬红线；500 行存量大文件的数量/总行数增长只告警，改善不要求更新预算。
+- `tools/audit_complexity.py`：30 复杂度硬红线和 15 以上热点告警；覆盖 tracked/untracked 活动源码范围。
 
 ```powershell
 python tools/perf_smoke.py --repeat-runs 3

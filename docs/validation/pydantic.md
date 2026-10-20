@@ -2,6 +2,69 @@
 
 Pydantic 行级校验用于数据审计和问题排查，不属于默认热路径。
 
+常驻宿主的计划解析回归见 `tests/test_runtime_plan_resolution.py`：公开查询与实际执行共用解析规则，
+隔离会话计划即使遇到同 identity 的旧缓存和显式 factory 也只使用当前 descriptor，且不进入缓存。
+普通 compiled/factory/descriptor 计划在查询后由执行复用；显式 factory 支持零参或单参，异常只传播一次，
+不重试、不回退。资源释放、取消与缓存预算仍由 `tests/test_runtime_host.py` 及既有预算和 reset 专项验证，
+这些离线回归不代表 Web27 exact 或正式性能验收通过。
+
+同一专项还覆盖关闭后查询拒绝、编译回调关闭宿主后的缓存为空、并发查询只编译一次、
+并发关闭只释放一次租约、runner 内查询及嵌套回测立即拒绝。线程回归使用有界等待，
+并核对外层 run id、完成计数和预算释放，不将线程超时误记为性能测量。
+
+`tests/test_runtime_reset.py` 覆盖资源逐项收尾、重复租约按身份去重、方法读取失败、单异常身份保留、
+多异常组和宿主日志模式。宿主专项验证缓存/租约只清理一次、缓存失败后仍清理计划与其他租约、
+保留未释放缓存的真实计费，以及关闭清理失败时原始回测异常不被替换。
+`raise_on_error=False` 仅供关闭路径记录清理错误；不会放行关闭后的运行或绕过内存预算。
+
+宿主专项在资源预留和快照取得时分别触发取消或关闭，核对下一阶段未启动、已取得租约关闭、
+预算归零和取消计数；资源拒绝还须保留此前编译的同 identity 计划。失败路径对租约方法读取、
+计划逐出和状态重置逐项及同时注入异常，核对原始业务异常对象、各项清理诊断和后续收尾。
+reset 专项另验证日志通道失效后仍释放其他资源，以及进程状态某项重置失败后仍执行后续回调
+和策略收尾；单个错误保持原异常对象，多个错误按执行顺序组成 `ExceptionGroup`。
+
+回测交易日历统一由 `backtest/trade_calendar.py` 校验。`tests/test_backtest_trade_calendar.py` 对列表、
+DatetimeIndex、trade_date/cal_date 表验证同一日期合同：不丢弃缺失日、不隐式转换时区或将数字当作
+epoch 纳秒，日归一化越过纳秒范围时拒绝而不是溢出到其他年份。普通日历继续排序去重，严格执行
+日历则拒绝乱序、重复和超出请求窗口的日期；窗口边界与日历值使用同一校验。
+`tests/test_execution_state_machine.py` 验证异常日历在提交账户阶段前拒绝，固定调仓的既有导入入口
+仍由原专项覆盖。合法输入须继续满足账本/调仓回归及固定输入的金融结果 exact；日期校验通过不代表
+真实市场样本或正式性能通过。
+
+`tests/test_backtest_cancellation.py` 使用真实离线输入覆盖六种引擎的 11 个受支持 curve/assess 组合，
+在首个执行阶段注入取消，验证下一阶段不再执行、宿主恢复后新请求的金融摘要与全新宿主一致。
+同组还覆盖 feature/market/signal 和槽位会计边界、最后一个交易阶段的取消、取消与提交的并发竞争，
+以及执行错误与取消并发时原异常及 failed 计数保留。会话取消必须中止本轮 pending generation，
+保留先前 current 指针，写入 cancelled 元数据与 run_cancelled 事件；提交开始后的取消被拒绝，
+关闭宿主不反转已开始的结果提交。CLI 和结果适配器不得把携带中间结果的 cancelled 元数据当作成功。
+这些检查验证协作取消与结果一致性，不证明单个计算内核可抢占或正式容量/性能已经通过。
+
+`tests/test_runtime_bootstrap_service.py` 使用真实 context builder 与 `**kwargs` 包装器，
+核对显式 run id、输出根、日志目录和缓存身份；同时覆盖独立工作流默认身份、常驻加载禁止重载及
+独立加载默认重载。不接受身份参数的注入实现立即拒绝，不能静默生成另一个运行身份。
+`tests/test_run_identity_logging_lifecycle.py` 验证各退出路径继续关闭本轮日志。
+
+同一生命周期专项对日志、控制台、事件、失败元数据、警告汇总和失败 reporter 注入故障，
+核对执行失败只发布一次、原异常对象和错误原因保留，并验证完成通知失败不会降级已完成状态。
+`tests/test_backtest_session_metadata.py` 验证发布失败时三个报告通道仍逐项尝试且保留发布异常；
+`tests/test_run_events.py` 验证 `stage_error` 写入失败不替换阶段操作异常。真正的 generation
+发布失败和现有 abort/READY/current 校验继续由产物专项覆盖，不能作为通知错误忽略。
+
+公共 smoke fixture 提供本地展示指数；指数放在 sample 根目录，股票 panel 仍只收录 `prices/` 子目录。
+离线环境固定指数代码，直接运行动态仓位 CLI 的 fixture 也显式绑定 `LOCAL_DATA_DIR` 并拒绝远端指数读取。
+`tests/test_cli_entrypoints.py` 断言零 AkShare 远端读取；`tests/test_offline_smoke.py` 核对指数与股票
+行情值及股票 panel 成员，避免改变股票输入或依赖机器上的行情缓存。
+
+本机 Windows 的 MiniRacer 0.12.4 在中文路径虚拟环境中无法读取 V8 snapshot，独立初始化可原生崩溃。
+当前 Windows 依赖下限及 CI 锁版本为 0.14.1，采用内置快照。`tests/test_miniracer_windows_path.py`
+把实际安装的包复制到中文路径，在独立子进程验证 V8 初始化、Unicode/对象调用、Intl 和 AkShare 新浪
+解码脚本加载；崩溃或超时均失败，不用 mock 替代原生库。历史纯英文路径验证记录保留为历史证据。
+直接依赖的环境 marker 与传递依赖同样参与 CI 闭包审计；Windows 专属依赖不强加给其他平台。
+控制台在汇总阶段只显示“回测结果汇总”，会话成功返回后才打印“全部任务完成”；摘要异常不能提前宣告完成。
+
+活动策略 owner 和模式总数由 `config/module_inventory.json` 提供；panel 迁移回归逐个加载
+descriptor 核对清单及能力计数，避免与另一份固定 owner 总数分叉。历史 Web27 验收集合保持原有边界。
+
 Web Codex 生产请求固定日期、组合引擎、运行模式、适用的槽位/权重/调仓参数、目标和有界轮数。
 能力 API 从引擎注册表提供六种组合与 curve/assess/single 三种模式，拒绝不兼容搭配和无关参数。
 源码在执行前经过编译、静态风险及依赖合同筛查，真实 canonical `summary.json` 必须完成、包含通过或警告级的审计及有效合同，
@@ -148,6 +211,19 @@ Web 配对性能采集在隔离 worker 内启用 profile，warmup 后清空阶�
 阶段增长只列为调查优先级，不增加或放宽原有性能阈值。`--require-architecture-evidence` 在 DEFER 时
 返回 2。`tests/test_rewrite_acceptance_capture.py` 和 `tests/test_rewrite_acceptance_compare.py` 覆盖实际
 边界计时、warmup 排除、缺测位置、错序样本和决策；旧报告与 quick 都不能替代正式 Web27 证据。
+
+真实配对协议可通过 `additional_frozen_indices` 登记指数的 code/path/SHA；文件必须位于绑定股票
+panel 的数据目录内。采集器在父进程和 worker 中校验指数，禁止远端 provider/socket fallback，
+即使产品捕获了网络异常，样本也判失败。两侧使用同一份已记录 SHA 的金融 oracle；完整产品调用
+及导出/发布结束后，worker 与资源观察器握手冻结耗时和峰值，再计算金融摘要，oracle 不混入性能。
+Web 独立导出重定向到样本目录，冻结基线与线上产物不受回放写入。每个原始样本另存 `sample.json`，
+中断后的已采集事实可保留；未测完的集合不能发布 PASS。相关故障注入在同一 capture 专项中。
+若选定源码已实施部署准入，样本副本只允许从该源码树原部署清单中相同路径/SHA 的条目重定位；
+不自动信任未登记或已修改的源码。内存可用量未知时也拒绝启动，不能把测量失败当成余量充足。
+
+个人策略首次并发保存时，Windows 可能在目录创建期间交替返回普通路径与 `\\?\` 扩展路径。
+存储边界使用目录文件身份核对等价路径，仍拒绝部署目录内部存储与 owner/strategy/revision 链接越界。
+`web/tests/test_strategy_artifact_store.py` 覆盖等价路径、部署目录拒绝与真实目录链接的隔离边界。
 
 Web 索引浏览的详情读取区分回测结果与策略定义。已登记但没有可用 generation 的策略可返回
 `view: "definition"`：仅保留当前规则与配置，`result` 为空且绩效标量为空；未知策略保持 404。
@@ -407,7 +483,11 @@ artifact contract 或外部验证的既有要求。
   `format:check`。规划器分别路由 `python_format` / `frontend_format`，格式配置变更检查两侧。
   formatter 只固定排版；导入排序、命名由 Ruff lint 检查，策略既有 lint 豁免保持，格式检查
   覆盖策略源码。格式通过不能代替 schema、因果性、金融结果或既有质量门禁。
-  格式迁移只允许下调物理行数棘轮；文件数、行数阈值和复杂度上限不得为了排版放宽。
+  push/PR 工作流通过完整门禁执行这些检查，不再在外层重复 lint、格式和发布审计。
+- 维护性审计的 1200 行/复杂度 30 硬限保持；500 行存量和低阈值复杂度总量改为可见告警，
+  指标改善和已消除例外不再因预算过期失败。参考预算不自动改写，也不以提高硬限消除失败。
+  模块、工具、测试与公共 surface 数量由 `audit_module_inventory.py --json-out <path>` 自动生成；
+  配置仅声明职责、入口归类和显式路径，唯一 owner、缺失/重复/非法路径、导入边界与覆盖率校验仍阻断失败。
 - pre-commit 的 `verify_changed.py --staged --ruff-only` 按 UTF-16 命令长度分批检查 staged Python
   路径，避免 Windows 大批量提交超过进程命令长度限制。全部路径仍进入 Ruff，任一批失败即阻断提交；
   分批不修改检查规则、文件范围或 required CI。
@@ -549,6 +629,8 @@ formal run。实验入口、trajectory schema、候选 freeze 和一次性 OOS c
 
 因子域的键、日期、OHLCV、标签 horizon、store 封存和产物身份校验不采用行级抽样。
 `tools/factor_research_gate.py` 持续覆盖作者工具、评价、组合、可视化、研究报告及 Web 只读合同。
+因子图表导出直接使用无界面画布，输出内嵌 PNG 的 HTML；回归覆盖四种图表不创建 pyplot 窗口、
+不切换调用方后端，并在成功和失败时恢复样式设置，不能依赖桌面 Tk/Tcl 安装使测试通过。
 作者回归对八种模板执行参数覆盖后的 scaffold/check/evaluate，验证配置与图参数同步、源码
 重新加载和非法输入不生成伪成功结果。组合回归检查追加未来日期不改变历史正交化输出。
 报告回归覆盖共同日期配对、HAC 诊断的不足样本状态、跨合同分组、缺失 IC 的日期对齐，以及

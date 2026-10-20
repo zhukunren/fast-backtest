@@ -1,21 +1,28 @@
 # Maintainability Debt Register
 
 Status: active
-Last verified: 2026-09-06
+Policy updated: 2026-10-18
 
-本登记只保存当前预算、下一优先级和重开规则。已完成的清债流水由 Git 保存；当前结构事实
+本登记保存当前维护性政策、历史基线、下一优先级和重开规则。当前结构事实
 见 `CURRENT_ARCHITECTURE.md`，最终证据恢复协议见
 `V1_DEBT_ARCHITECTURE_CLOSEOUT_2026-07-25.md`。
 
-## 当前棘轮
+## 当前规则
 
 | 指标 | 当前预算 | 规则 |
 | --- | ---: | --- |
 | 超过 1200 行的受控 Python 文件 | 0 | 普通框架硬红线；不含 Codex 策略生产面 |
 | 圈复杂度超过 30 的受控函数 | 0 | 普通框架硬红线；不含 Codex 策略生产面 |
-| 500 行存量 | 21 个 / 13,457 行 | 2026-10-03 Ruff 格式统一与验证命令描述归属收口后的物理行数基线；只能下降；不含 Codex 策略生产面；排版减少不代表复杂度下降 |
-| 复杂度 15 存量 | 以 `tools/audit_complexity.py` 的 `ADVISORY_*_BUDGET` 为准 | 预算只能下降；不含 Codex 策略生产面；文档不复制一份可漂移的数字 |
+| 500 行存量 | 以 `tools/audit_maintainability.py` 的 `LARGE_FILE_*_BUDGET` 为参考 | 超过参考值只告警；改善不要求更新预算；不含 Codex 策略生产面；排版减少不代表复杂度下降 |
+| 复杂度 15 存量 | 以 `tools/audit_complexity.py` 的 `ADVISORY_*_BUDGET` 为参考 | 超过参考值只告警；改善不要求更新预算；不含 Codex 策略生产面 |
 | `legacy + curve` 本地运行时模块数 | 以 `tests/test_runtime_import_footprint.py::LEGACY_RUNTIME_MODULE_BUDGET` 为准 | 模块迁移依据与预算在测试中维护；`assessment_projection` 保持惰性；上限只能下降，可选模式 denylist 为零例外 |
+
+2026-10-18 起，维护性总量用于审查趋势，不再要求与历史数字精确相等。硬限违规仍失败；
+已消除的历史例外只保留在报告中提醒清理。模块、工具、测试和公共入口数量由 inventory 审计
+实时统计，配置保留职责和路径清单，不手工维护数字副本。下列工作包中的精确棘轮均为历史执行记录，
+不覆盖本节现行规则。覆盖率、导入隔离、金融正确性、安全和性能门槛保持原合同。
+
+## 历史基线
 
 500 行存量、复杂度热点数和最大值由 `WP-00` 在 clean commit
 `3298a3bc7b62ea75ade5d3bd8ad1187976ff1a08` 上重新验证。主证据为
@@ -30,7 +37,7 @@ logger cleanup 和 runtime-flags snapshot scope 下沉到共享基础设施后�
 `WP-22` 将 `app/run_protocol_artifacts.py` 拆为四个协议实现模块和稳定编排入口后，存量降至
 `65` 个 / `49,998` 行；`WP-23` 将 `data/market_data.py` 收口为低于 500 行的 facade 后，
 存量降至 `64` 个 / `49,035` 行。对应 clean SHA 和验证证据由 Git 历史保存。上述工作包当时按
-逐提交精确棘轮执行；当前更新节奏以下方现行批量对账规则为准，预算仍不得因恶化而提高。
+逐提交精确棘轮执行；当前维护规则以上方“当前规则”为准。
 
 2026-09-05 完成本轮结构债和技术债治理：将高体积契约测试按 authoring/lazy、precheck 和 execution
 边界拆分，保持测试数量和行为不变；将 `data.catalog_paths` 的 sidecar manifest 读取、记录校验和
@@ -39,8 +46,8 @@ progressive/contract Mypy 配置路径。最终受控存量收紧为 large files
 advisory `24` / excess `69` / max `22`，oversize 和 hard hotspot 均为 `0`。本轮没有提高预算、
 缩小审计范围、复制生产实现或降低 Codex 策略能力；module inventory 为 `324` 个 Python 文件、
 `285` 个 root tests、`39` 个 Web tests，依赖图为 `653` modules / `1,831` edges / `0` cycles。
-代码阶段与最终证据均绑定 clean candidate；残余 500 行/复杂度 advisory 存量继续按本登记的只能下降
-规则治理，不作为本轮结果不漂移或性能不下降的豁免。
+代码阶段与最终证据均绑定 clean candidate；当时残余 500 行/复杂度 advisory 存量按只能下降
+规则治理，该历史结果不作为当前结果不漂移或性能不下降的豁免。
 
 2026-09-06 完成单次回测多核 DAG 重构的结构收口：新增 stock/date/date-group/row wave
 runtime、typed FeatureGraph/native kernel 合同、PanelView 和分区合并校验；将顺序状态机保留为
@@ -331,8 +338,8 @@ python tools/audit_complexity.py
 python -m pytest tests/test_runtime_import_footprint.py -q
 ```
 
-硬红线不得恶化，普通修复也不得通过提高预算变绿。精确存量预算只在专门债务治理或正式 release
-对账时批量更新；普通产品改动不因偶然指标改善同步修改工具常量和本表。
+硬限不得为消除失败而提高。总量参考预算在专门治理时复核；普通产品改动无需因指标改善
+同步修改工具常量和本表。对增长告警应审查职责、耦合和实际维护成本，不以增加薄包装凑数字。
 
 ## 当前优先级
 
@@ -354,7 +361,7 @@ fixed-rebalance 中增加第二套隐式解释路径。single、resolved config�
 ### 延期工作包
 
 本轮结构债、技术债和 V1 重构代码阶段已经完成并通过最终门禁。以下仅保留不属于本轮关闭条件的部署、
-真实容量、外部行情和生产成交校准事项；它们不能反向改变已冻结的精确棘轮：
+真实容量、外部行情和生产成交校准事项；它们不能反向改写历史验收证据：
 
 1. `WP-45` 交易执行状态最终验收：固定 TopN、P1/P4 clean-worktree canonical digest correctness、
    75 owner exact financial digest 和正式 paired resource protocol 均已通过。继续保持现有
@@ -369,7 +376,7 @@ fixed-rebalance 中增加第二套隐式解释路径。single、resolved config�
    拆分已完成。后续测试增长仍须遵守行为合同，不得仅移动测试或增加 wrapper 伪造产品债务下降。
 
 每个工作包的共同退出条件是：行为等价证据、聚焦回归、`verify_changed.py --execute` 自动步骤、维护性/
-复杂度棘轮和文档索引同步通过；缺少真实数据、容量或生产部署证据时，只登记为延期，不得标记为完成。
+复杂度硬限、告警审查和文档索引同步；缺少真实数据、容量或生产部署证据时，只登记为延期，不得标记为完成。
 
 ## 延期证据
 
@@ -378,6 +385,6 @@ fixed-rebalance 中增加第二套隐式解释路径。single、resolved config�
 
 ## 重开规则
 
-任何预算例外必须同时给出 owner、原因、降低方案、到期时间和聚焦回归证据，并证明当前无法
+任何硬限例外必须同时给出 owner、原因、降低方案、到期时间和聚焦回归证据，并证明当前无法
 进行行为等价拆分。历史已关闭项目不因说明方便而重新进入活动文档；出现真实回归时建立新的
 工作包和可复现测试。

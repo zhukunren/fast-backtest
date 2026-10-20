@@ -11,7 +11,7 @@ curated public candidate with `python tools\export_full_repo.py --clean`.
 
 **策略开发**
 - Codex 驱动的策略生成工作流，支持规则策略的快速迭代
-- 78 个直接策略源码 owner：76 个完整市场 panel、1 个单股、1 个固定配置；Web catalog 独立拥有 27 个信号策略和 1 个动态目标仓位参考策略
+- 策略覆盖完整市场 panel、单股和固定配置；Web catalog 独立拥有各策略源码与配置，职责见 [机器清单](config/module_inventory.json)，当前数量和模式分布由 `python tools/audit_module_inventory.py` 统计
 - 面板原生执行：完整市场数据作为对齐数组处理，最小化开销
 - 两种作者模式：规则/因子公式（分组 DataFrame）和专家数组路径
 
@@ -63,6 +63,11 @@ NumPy 与 Numba 必须兼容，当前 CI 组合为 NumPy 2.4.6 / Numba 0.68.0 / 
 Python 3.12 也已验证 NumPy 2.5.3 与同一 Numba/llvmlite 组合。CI 保留 NumPy 2.4.6 以支持 Python 3.11。
 `requirements.txt` 限制 NumPy `<2.6`、Numba `>=0.68,<0.69`，完整工作区同时安装 Matplotlib。
 请在项目 `.venv` 中启动 CLI 和 Web；依赖更新后，已运行进程需要重启才能加载新原生后端。
+
+Windows 的 MiniRacer 下限为 0.14.1，CI 锁定同版本；原有中文项目和虚拟环境路径可继续使用。
+旧版 0.12.4 在中文路径下加载独立 V8 快照可能导致原生崩溃，修改终端编码不能解决。
+激活项目虚拟环境后，可执行 `python -m pip install --upgrade mini-racer -c constraints-ci.txt` 更新。
+新版采用内置快照，见 [上游架构说明](https://bpcreech.com/PyMiniRacer/architecture/)。
 
 **配置**
 
@@ -187,6 +192,7 @@ python web\server.py
 
 评价结果包括日度 IC、分层标签收益/单调性/成员更替、中性化暴露诊断和跨 horizon 保留率；这些均是
 研究诊断，不是扣成本后的可执行组合净值。
+因子 HTML 图表使用无界面画布导出内嵌 PNG，可在 CLI、Web 和 CI 中使用，无需安装 Tk 桌面组件。
 
 M5 示例位于 `web/factor_library/m5/`，只使用静态股票池 `300/301/688`，当前结果仍是
 `Diagnostic`，不能解释为真实绩效结论。
@@ -336,8 +342,12 @@ push/PR 的产品 CI 只运行 `required` 集合。性能/hotpath 与外部验�
 `additional` 集合，由定时或手工工作流运行；发布候选使用 `--gate-set all` 将两套报告合同合并到同一
 commit-bound 证据中。
 
+CI 中的 lint、格式和发布审计统一由完整门禁执行一次。维护性总量指标用于告警，改善不再要求
+同步修改预算；单文件 1200 行和函数复杂度 30 的硬限继续执行。工作区数量由
+`python tools/audit_module_inventory.py --json-out output/tools/module_inventory.json` 自动生成。
+
 当前门槛：
-- Python 测试：最新非外部套件结果和测试文件数量以 `config/module_inventory.json` 的 `quality_sources.last_full_non_external_run` 与 `counts.tests` 为准
+- Python 测试：已记录的非外部套件结果见 `config/module_inventory.json` 的 `quality_sources.last_full_non_external_run`；当前测试文件数量见 inventory 审计报告的 `counts.tests`
 - 覆盖率门槛：statement 84.70% / branch 70.30% / combined 81.05%，来源为 `config/coverage-groups-v1.json`
 - 前端白名单：98.65% / 92.80%
 - 前端全源：77.52% / 65.62% / 74.25% / 80.64%
@@ -507,10 +517,10 @@ main.py → app/ → backtest/orchestration/ → engines/ → result/
 - `strategy_library/`：具体策略（builtin/generated/custom/validated）
 - `data/`：行情读取器、交易日历、panel 快照
 - `web/`：Flask 后端 + Vue 3 前端
-- `tools/`：123 个 Python 工具（验证、基准、authoring、研究证据）
+- `tools/`：验证、基准、authoring 和研究证据工具，数量由 inventory 审计实时统计
 
 **设计原则**
-- 性能优先：panel 一次密封，数组传递，惰性导入，130 模块预算（WP-46/47 owner split 后精确棘轮）
+- 性能优先：panel 一次密封，数组传递，惰性导入；运行时模块上限见 `tests/test_runtime_import_footprint.py`
 - 确定性：排序文件列表、稳定 DataFrame 顺序、SHA-256 验证
 - 不可变性：密封 panel、冻结快照、原子 generation 发布
 - 显式合约：类型化 decision/payload、静态引擎注册表、无反射 accessor
@@ -680,6 +690,19 @@ MIT。详见 `LICENSE`
 
 日线回测入口、Web、因子保留各自的公式和业务逻辑，共用同进程数据、计算、执行及结果服务。
 入口与依赖边界见 [模块所有权](docs/architecture/MODULE_OWNERSHIP.md)。
+
+注入自定义 bootstrap 时，`build_runtime` 必须接受 `run_id/output_root`，
+`load_strategy_or_fail` 必须接受 `reload_module`；包装器应转发这些关键字参数。
+常驻会话显式使用请求身份与输出根，并禁用模块重载；完整合同见
+[当前架构](docs/architecture/CURRENT_ARCHITECTURE.md)。
+
+执行失败按阶段和异常类型统一报告；报告通道故障保留原始异常。完成产物提交后，
+日志或通知故障不会将成功回测改记为失败，产物发布本身仍须通过完整性校验。
+`RuntimeHost.cancel(run_id)` 在结果提交开始前接受取消并返回 `True`，进入最终提交后返回 `False`。
+取消在信号、交易阶段和净值处理边界协作生效；正在运行的单个计算内核会执行到边界。
+取消会话记录 `cancelled` 元数据和 `run_cancelled` 事件，CLI 返回 130；本轮暂存 generation 会中止，
+既有已发布结果保留。结果提交开始后，关闭宿主会禁止新请求，并在当前调用收尾后释放资源，
+不将提交改记为取消。
 Web 特征公式的旧公共导入迁移见 [策略 API](strategies/API.md#具体-web-特征公式的所有权)。
 
 可选因子模板 host 的两个 Python 工厂现在要求显式传入 `authoring=`；HTTP 路径与默认主站

@@ -45,9 +45,27 @@ Last verified: 2026-10-13
 - Codex 隔离改造第七轮本地 full/all **33 步骤通过**（3981 个 Python 测试、281 个前端测试、全部 coverage/type/默认性能基线）；资源与平台 skip、当前源码模型及正式上线专项仍待验。页面闭环、依赖修复、同策略版本与真实 Docker 证据见执行计划第 15 节及 `docs/validation/pydantic.md`。
 - 进程 version 1 类型合同、公共租约 binding 和配对阶段性能的 BLOCK/DEFER/ACCEPT 决策规则见
   `docs/architecture/CURRENT_ARCHITECTURE.md`；协议与证据验证入口见 `docs/validation/pydantic.md`。
+- 真实 Web 配对的指数冻结、网络回退拒绝、共同金融 oracle、计时/峰值结束握手与逐样本留存，见
+  `docs/validation/pydantic.md` 的 Web 配对采集合同及 `tests/test_rewrite_acceptance_capture.py`。
+- Windows 个人策略并发首次保存的目录身份核对与部署目录/链接越界拒绝，见同一 validation 合同
+  和 `web/tests/test_strategy_artifact_store.py`。
 - 节点缓存的 128-entry / 64 MiB 双重边界、缓存数组所有权复用和输出边界下的保守融合见
   `docs/architecture/CURRENT_ARCHITECTURE.md`“会话状态”；专项验证与诊断/正式性能证据的区分见
   `docs/validation/pydantic.md`。
+- 宿主计划解析、隔离会话缓存、串行查询/关闭及资源清理与计费边界见
+  `docs/architecture/CURRENT_ARCHITECTURE.md`“会话状态”；计划和并发回归在 `tests/test_runtime_plan_resolution.py`，
+  资源清理回归在 `tests/test_runtime_reset.py`。
+- 初始化阶段之间的取消、资源拒绝后保留既有计划，以及故障收尾保留原异常并继续后续清理，见
+  `tests/test_runtime_host.py`；进程状态逐项重置和清理日志失效回归见 `tests/test_runtime_reset.py`。
+- 回测框架统一交易日历合同见 `backtest/trade_calendar.py` 与架构文档；输入容器一致性、异常日期
+  拒绝、执行顺序及窗口边界分别由 `tests/test_backtest_trade_calendar.py`、`tests/test_execution_state_machine.py`
+  和固定调仓/账本专项验证，详细协议见 `docs/validation/pydantic.md`。
+- 回测取消的阶段检查、六引擎中断后账户隔离、结果提交截止点和 cancelled 终态见
+  `tests/test_backtest_cancellation.py` 与 `docs/validation/pydantic.md`；调用与 CLI 语义见 `README.md`。
+- 会话身份、加载、终态与通知合同见同一架构文档的主调用链说明；bootstrap 包装器、日志退出和
+  离线 CLI 与次生报告错误的验证入口见 `docs/validation/pydantic.md` 及对应会话专项。
+- Windows MiniRacer 中文路径修复、0.14.1 依赖约束及真实原生子进程回归见 `README.md` 安装说明、
+  `tests/test_miniracer_windows_path.py` 和 `docs/validation/pydantic.md`。
 - `strategies/templates/native_feature_graph_template.py` - 可运行的 native FeatureGraph 参考模板：股票内节点、barrier、输出契约和 signal 消费边界。
 - `docs/architecture/SINGLE_BACKTEST_PARALLEL_DAG_REFACTOR_PLAN_2026-09-05.md` - 已完成的单次回测多核加速记录（`DONE`）：节点级 Feature DAG、并行 wave、交易状态串行和既有验收证据。
 - `docs/architecture/V1_RESIDENT_RUNTIME_LUNA_EXECUTION_PLAN_2026-09-09.md` - 常驻增量运行时的 GPT 5.6 Luna 执行入口（L21 本地 full/all gate 已完成；Web27 `_004` 仅部分完成，正式 exact/performance 仍为 `DEFERRED_RESOURCE`/`NOT_MEASURED`）：文件级任务、启动指令与交接表；27 个 Web 策略结果 exact、逐项真实性能不下降，最后集中全量验收；取代旧 R0/R3 倍数收益闸门，不代表外部正式验收已完成。
@@ -74,13 +92,13 @@ Web 阅读体验与故障提示分层见 `web/README.md`：固定页签、手机
 - `web/README.md#codex-策略生产面板` - Python SDK 本机登录、六种组合动画（含 TopN 入槽、买卖日期与槽位资产面积）与三种模式、固定条件回测、个人策略保存/重跑、补充要求与继续研究；普通用户发布和认证限制见执行计划，验证边界见 `docs/validation/pydantic.md`。
 - `docs/CHANGE_RECIPES.md` - 按变更面选择本地最小验证和 CI/full gate 的路由表；机器规则见 `config/change-impact.json`。
 - **`docs/architecture/MODULE_OWNERSHIP.md`** - 主体与日线/Web/因子的实际入口、公共合同、因子作者服务注入、六种引擎差异和导入边界
-- `config/module_inventory.json` - 机器可读的模块状态、owner、消费者、测试、策略/工具/测试数量和质量来源清单。
-- `tools/audit_module_inventory.py` - 校验 inventory 与当前工作区源码、策略 descriptor、测试树和覆盖率 manifest 一致。
+- `config/module_inventory.json` - 机器可读的模块状态、owner、消费者、测试入口、公共路径和质量来源清单。
+- `tools/audit_module_inventory.py` - 校验职责、路径和覆盖率来源，自动生成策略/工具/测试与公共入口数量；可用 `--json-out` 保存当前报告。
 - `tools/audit_web_strategy_drift.py` - 统计 27 个信号型 Web 策略与独立参考实现的 hash、逻辑相似度和漂移状态；结果是 owner 审计，不是自动同步或公式抽取的授权。
 - `tools/audit_dependency_graph.py` - 检查活动产品源码的本地 import graph，禁止新增依赖环。
 - `docs/validation/pydantic.md` - 数据与生产证据合同，含 Numba 不可用时 rolling 的 Pandas exact、Web 配对源码隔离、Codex 摘要校验及 Windows 大批量 staged Ruff 路径分批检查。
 - `tools/test_run_metrics.py` - 从 JUnit XML 生成测试耗时、失败定位、慢测试和多次运行波动率指标。
-- `tools/public_surface_metrics.py` - 静态统计公共 CLI、Web route 声明、facade 和 compatibility surface。
+- `tools/public_surface_metrics.py` - 静态统计公共 CLI、Web route 声明、facade 和 compatibility surface；数量由 inventory 审计报告生成，显式路径与职责仍校验。
 - `config/web_strategy_drift_baseline.json` - Web 策略 drift 的受审计基线；只有确认 owner/迁移变化后才能更新。
 - `config/web_strategy_drift_dispositions.json` - 6 个 Web logic drift owner 的人工处置记录；门禁要求每个漂移项都有明确保留或退役决定，不引入跨策略共享实现。
 - `docs/STORAGE_GOVERNANCE.md` - 存储治理指南：output/paper_archive 论文证据归档、.tmp/jshs 工作树清理、自动 GC 范围和定期维护流程。
@@ -111,7 +129,7 @@ Web 阅读体验与故障提示分层见 `web/README.md`：固定页签、手机
   当前状态为 `DONE`。
 - `docs/architecture/V1_MARK_TO_MARKET_EXECUTION_REFACTOR_PLAN_2026-09-01.md` - 当前活动总计划：
   P0-P5 依次覆盖窗口末语义、成本与账本、风险执行、PIT 数据、性能和结构；每阶段先快速重构再精简验收，最后执行全量门禁；包含进度记录区。
-- `docs/architecture/MAINTAINABILITY_DEBT_REGISTER.md` - V1 当前体积/复杂度/覆盖率棘轮、Ruff 格式迁移后的物理行数基线、已关闭 WP-44、
+- `docs/architecture/MAINTAINABILITY_DEBT_REGISTER.md` - V1 体积/复杂度硬限与总量告警、覆盖率门槛、历史物理行数基线、已关闭 WP-44、
   WP-45 broker/allocator 阶段性进展及 P1/P4 canonical digest correctness、WP-46 panel/diagnostic/orchestration owner 收口、WP-47～WP-48
   后续治理路线和外部进程/容器隔离等剩余风险。
 - `docs/architecture/V1_DEBT_ARCHITECTURE_CLOSEOUT_2026-07-25.md` - V1 清债最终分类和可恢复证据协议。
@@ -127,7 +145,8 @@ python tools/perf_smoke.py --quick
 ```
 
 `.github/workflows/full-ci.yml` 在 push/PR 中只运行产品 `required` gate（全量产品测试、覆盖率、类型和
-前端构建）。性能/hotpath 与外部验证合同由
+前端构建）；lint、格式和发布审计通过完整门禁运行一次。会话阶段已合并到现有服务模块，
+统计自动生成与维护性告警规则见 `docs/handbook.md`。性能/hotpath 与外部验证合同由
 `.github/workflows/additional-quality-gates.yml` 的定时/手工 `additional` gate 承担；发布候选的
 `full --gate-set all` / TopN 证据仍按 `docs/handbook.md` 执行。
 
@@ -178,7 +197,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - **`docs/architecture/MODULE_OWNERSHIP.md`** - 模块所有权表：模块 → 所有者 → API → 消费者
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前架构、唯一执行合同、模式 owner
 - `docs/architecture/DIAGRAMS.md` - 项目分层架构图与核心函数调用关系图
-- `docs/architecture/MAINTAINABILITY_DEBT_REGISTER.md` - V1 体积/复杂度/覆盖率棘轮、WP 治理路线
+- `docs/architecture/MAINTAINABILITY_DEBT_REGISTER.md` - V1 体积/复杂度硬限与总量告警、覆盖率门槛、WP 治理路线
 
 ### 验证与测试
 - `docs/validation/README.md` - 数据、策略和长窗口验证协议。
@@ -191,6 +210,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 ### 策略开发
 - `docs/FACTOR_RESEARCH_QUICKSTART.md` - 八个因子模板、配置绑定、CLI 评价与报告命令；分层、暴露、衰减统计和静态股票池边界。
 - `factor_runtime/README.md` - 因子计算与评价合同、分组加权中性化、分层/衰减分析、完整产物读取、只读资源接口和比较诊断。
+- `factor_runtime/visualization.py` - 因子图表的无界面 PNG/HTML 导出；渲染不创建桌面窗口，退出时恢复调用方样式。
 - **`docs/strategy_development/README.md`** - 策略开发指南：Profile 选择、工作流程、示例
 - `strategies/API.md` - 策略作者唯一公共 API、能力清单、参数圆整规则
 - `strategies/templates/README.md` - 模板角色、阅读顺序和完整 showcase 入口
@@ -200,7 +220,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 
 ### Web 与前端
 - `web/README.md` - Web 策略库、服务器策略管理、数据更新和 GitHub 更新运维。
-- **`web/frontend/ARCHITECTURE.md`** - 前端架构：Vue 3 组件、状态管理、路由
+- **`web/frontend/ARCHITECTURE.md`** - 当前前端入口与职责：研究工作区 shell、History API 路由、Vue 响应式 store、fetch API 和修改落点。
 - **`web/SECURITY.md`** - Web 安全模型：部署模式、认证、CORS、安全头
 - `web/docs/README.md` - Web 子系统规则和发布证据索引。
 

@@ -3,7 +3,9 @@
 Status: active  
 Last verified: 2026-09-11
 
-本页覆盖 123 个 Python 文件：67 个可直接执行入口和 56 个内部模块，包含因子研究、性能、数据维护、研究证据和质量门禁工具。
+本页覆盖工具目录中的 Python 文件，包含因子研究、性能、数据维护、研究证据和质量门禁工具。
+当前文件数、可直接执行入口和内部模块数由 `python tools/audit_module_inventory.py` 自动统计；
+需要保存统计时使用 `--json-out output/tools/module_inventory.json`，本页不维护数量副本。
 详细参数、协议说明和常用命令见 [`tools/README.md`](README.md)；具体参数以脚本的 `--help`
 为准。
 
@@ -92,13 +94,13 @@ Last verified: 2026-09-11
 | --- | --- | --- |
 | [`audit_ci_constraints.py`](audit_ci_constraints.py) | 门禁 | 检查 CI 依赖闭包是否全部精确固定 |
 | [`audit_dependency_graph.py`](audit_dependency_graph.py) | 门禁 | 检查活动本地 Python import graph 是否存在依赖环 |
-| [`audit_complexity.py`](audit_complexity.py) | 门禁 | 检查活动 Python 源码圈复杂度棘轮 |
+| [`audit_complexity.py`](audit_complexity.py) | 门禁 | 检查活动 Python 源码复杂度硬限并报告热点告警 |
 | [`audit_frontend_bundle.py`](audit_frontend_bundle.py) | 门禁 | 检查生产 JavaScript chunk 体积 |
 | [`audit_frontend_dependencies.py`](audit_frontend_dependencies.py) | 门禁 | 审计前端完整和生产依赖树 |
 | [`audit_full_release.py`](audit_full_release.py) | 门禁 | 审计完整工作区 release candidate |
 | [`audit_grouped_coverage.py`](audit_grouped_coverage.py) | 门禁 | 按 manifest 分组审计语句和分支覆盖率 |
 | [`audit_maintainability.py`](audit_maintainability.py) | 门禁 | 检查活动 Python 文件体积债务 |
-| [`audit_module_inventory.py`](audit_module_inventory.py) | 门禁 | 校验模块状态、owner、消费者、测试和工作区数量清单 |
+| [`audit_module_inventory.py`](audit_module_inventory.py) | 门禁 | 校验模块职责与路径，自动统计工作区和公共入口数量 |
 | [`audit_web_strategy_drift.py`](audit_web_strategy_drift.py) | 门禁 | 统计 Web 策略与 canonical 源的 hash、逻辑相似度和漂移状态 |
 | [`audit_python_dependencies.py`](audit_python_dependencies.py) | 门禁 | 审计 Python CI 依赖漏洞 |
 | [`change_surface_metrics.py`](change_surface_metrics.py) | automation | 聚合 verify_changed 计划的跨变更改动面指标 |

@@ -6,6 +6,7 @@
 ## 当前规则
 
 - `web/docs/WORKFLOW_RULES.md` - Web 子系统修改规则。
+- `web/frontend/ARCHITECTURE.md` - 当前前端入口、目录职责、History API 路由、响应式状态和 HTTP 数据流。
 - `/codex` 提供鉴权后的 SDK 策略生产面板，本机账号登录、固定条件迭代、真实回测反馈和安装流程见
   `web/README.md` 的“Codex 策略生产面板”；正式缓存仍走现有两段导出。
 - Web 回测采用独立任务队列和受内存预算限制的 worker 进程；同一请求内复用 RuntimeHost，保留先导出本轮

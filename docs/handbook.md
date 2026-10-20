@@ -587,18 +587,23 @@ npm --prefix web/frontend run format:check
 ```
 
 变更规划器为 Python 变更选择 `python_format`，为前端变更选择 `frontend_format`。
-格式配置变更同时检查两侧。required CI 和 `full_quality_gate` 的 `active_source_format`
+格式配置变更同时检查两侧。required CI 统一通过 `full_quality_gate` 的 `active_source_format`
 运行 Python 格式检查；`--include-web-build` 在前端单测前运行 `web_frontend_format`。
-这些检查不会改写文件，格式修复命令需要显式执行。
+lint、格式和发布审计不再在工作流外层重复执行。这些检查不会改写文件，格式修复命令需要显式执行。
 
 `full_quality_gate` 有两个显式集合：`required` 固定包含产品正确性、全量产品测试、覆盖率、类型和前端
 发布检查，由 `.github/workflows/full-ci.yml` 在每次 push/PR 运行；`additional` 固定包含 canonical
 perf/hotpath 与带 `external_evidence` marker 的外部验证合同，只由定时/手工工作流运行。
 发布候选必须使用同 SHA 的 `full --gate-set all` 和必要的 TopN 证据；本地规划器不能替代 CI。
 
-模块责任和工作区数量以 `config/module_inventory.json` 为机器可读事实源，由
+模块责任以 `config/module_inventory.json` 为机器可读事实源，由
 `python tools/audit_module_inventory.py` 在 required gate 中校验。每个模块族必须声明状态、唯一 owner、
-消费者和测试入口；策略、工具和测试数量不得在文档中单独维护第二份事实。
+消费者和测试入口。策略、工具、测试和公共入口数量在审计时自动生成；加上
+`--json-out output/tools/module_inventory.json` 可保存当前统计，配置、测试和文档不维护工作区总数副本。
+
+维护性审计保留单文件 1200 行和函数复杂度 30 的硬限。500 行存量、复杂度 15 以上热点的
+数量/总量/最大值用于观察趋势，超过参考预算输出 `[WARN]`，不会单独使检查失败；改善或已消除的
+历史例外不再触发过期预算失败。职责和耦合的改善优先于机械拆文件，覆盖率、金融语义、安全和性能门槛不变。
 
 工具直接入口还必须在 inventory 中归类为 `public`、`automation` 或 `worker`。当前 worker 只有
 `agent_strategy_backtest.py`，由 `codex_strategy.py` 和研究 runner 调用；删除或合并入口必须先给出替代
@@ -608,10 +613,10 @@ perf/hotpath 与带 `external_evidence` marker 的外部验证合同，只由定
 数、owner 到路径映射、门禁数和权威文档数。该字段用于比较“改动是否变容易”，不替代正确性、覆盖率或
 性能门禁。
 
-公共 surface 度量由 `tools/public_surface_metrics.py` 生成并由 module inventory 审计：
+公共 surface 度量由 `tools/public_surface_metrics.py` 生成并写入 module inventory 审计报告：
 公共 CLI 取自工具入口 policy 的 `public` 类别，route 统计只计算 Web 源码中的 route decorator 和
-`add_url_rule` 声明，facade/compatibility 则使用 inventory 的显式路径清单。新增或删除这些 surface
-必须同时更新清单和对应合同测试，文档只引用 `config/module_inventory.json` 的结果。
+`add_url_rule` 声明，facade/compatibility 则使用 inventory 的显式路径清单。入口归类和显式路径变更
+仍须更新清单，对外行为由合同测试验证；审计拒绝缺失、重复和非法路径，不要求人工对齐数量。
 
 跨变更改动趋势使用 `python tools/change_surface_metrics.py --plan <plan-a.json> <plan-b.json>`，
 输入为 `verify_changed.py --json-out` 生成的结构化计划；输出平均模块数、测试文件数、owner 数、
@@ -746,7 +751,7 @@ session 失败。
 CI/full 模式对主 V1 执行不低于 75% 的全局语句/分支联合覆盖率门槛，并复用同一 coverage JSON
 执行 `config/coverage-groups-v1.json` 的六组精确 floor。tracked 产品 Python 文件必须唯一归组或
 具名排除；缺报告、缺文件、重复归组、陈旧 pattern、未跟踪产品文件或 floor 回退都会 fail closed。
-最新非外部套件结果和测试数量由 `config/module_inventory.json` 的机器清单维护；覆盖率门槛由
+已记录的非外部套件结果见 `config/module_inventory.json`，当前测试数量由 inventory 审计报告自动生成；覆盖率门槛由
 `config/coverage-groups-v1.json` 维护，当前 floor 为
 `84.70 / 70.30 / 81.05`。2026-08-07 的历史覆盖率证据为 overall
 statement/branch/combined `85.48 / 70.52 / 81.68`；六组 floor 依次为 contracts `84.91 / 72.50 / 81.90`、data/cache

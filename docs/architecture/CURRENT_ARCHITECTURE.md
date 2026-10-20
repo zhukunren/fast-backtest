@@ -1,6 +1,6 @@
 # 当前架构
 
-**更新日期**: 2026-10-13
+**更新日期**: 2026-10-16
 
 本文是主项目当前结构的事实源。历史计划不覆盖本文。
 
@@ -90,6 +90,10 @@ Web 两段导出在同一个 `RunResult` 内复用净值、交易和持仓的纯
 架构决策入口可加 `--require-architecture-evidence`：BLOCK 返回 1，DEFER 返回 2，ACCEPT 返回 0。
 历史缺测报告只能重新分析已有样本，不能反推缺失阶段或改写为通过。
 
+真实 Web 配对采集支持股票目录内登记 SHA 的指数冻结输入，worker 禁止远端回退。两侧使用相同
+金融 oracle；产品调用结束后与资源观察器握手，冻结计时和峰值后再计算摘要。独立 Web 导出和
+逐样本证据写入实验目录，不写冻结源码树。协议与回归入口见 `docs/validation/pydantic.md`。
+
 2026-08-28 Web namespace cutover 已收口：前端与后端只注册 `/api/strategies*` 和带 task id 的
 `/api/strategy-runs*`；`/api/library*`、`/api/compare/enhanced` 与全局 `/api/backtest/*` 均已退役。
 `web/server.py` 只负责 app composition，页面、策略 API、日志/run-event 与 stale listener 启动编排分别归属
@@ -166,6 +170,9 @@ main.py
   `runner.py` 只保留按 open/close 时间顺序的日循环、日末快照和稳定 facade。
 - `backtest/execution_state_machine.py`：统一拥有组合执行的日期/阶段提交顺序；broker 与
   fixed-rebalance policy 通过同一状态机提交 open/close/日末快照，资金、成交和风控仍由 policy owner 处理。
+- `backtest/trade_calendar.py`：统一拥有交易日期、执行日历和窗口边界校验；列表、索引及日历表使用
+  同一有效日期合同，拒绝缺失值、时区、数字 epoch 和纳秒范围溢出。普通日历保留排序去重，
+  固定调仓与执行状态机严格拒绝乱序或重复日期；`static_allocation_contracts` 保留已有导入入口。
 - `backtest/ledger_contracts.py`：统一拥有 `OrderIntent`、`FillEvent`、`RejectEvent`、`DailySnapshot`、
   `RiskEvent` 及 order/fill/snapshot 账本不变量；P2/P3 的 broker、slot 和风险入口只通过该合同交换事件。
 - `backtest/slot_broker_risk_accounting.py`：单一拥有 slot-broker 风险影子账本的每日快照、现金、持仓价值、
@@ -239,6 +246,21 @@ main.py
 `run_backtest_session_with_overrides()` 是 Web 和测试复用的同一 V1 session facade。旧
 `backtest/portfolio_runner.py`、`backtest/results.py` 及其兼容 accessors 已删除。
 
+会话准备、执行、诊断、完成与异常清理统一由 `app/backtest_session_service.py` 拥有，直接调用本模块
+函数；原 workflow 文件和 11 项 `SessionWorkflowHooks` 转发已合并。公共会话 API、独立诊断 host、
+取消检查和提交边界保持原合同。单次诊断直接调用报告构造函数，不再经过无状态 service 包装。
+
+会话工作流直接调用 bootstrap 的既有关键字合同：`build_runtime` 接收 `run_id/output_root`，
+`load_strategy_or_fail` 接收 `reload_module`。常驻请求显式携带请求身份与输出根，并禁止模块重载；
+无请求的独立工作流保留自动身份和默认重载。注入实现与装饰器必须接受并转发这些参数，
+不通过签名探测或异常回退省略参数；策略加载归准备阶段直接编排。
+
+执行适配器只构造执行请求，执行异常由会话工作流统一发布失败状态；日志、控制台、事件、
+失败元数据和警告汇总分别尝试，次生错误附加到原异常，不替换原始执行异常。阶段事件的
+`stage_error` 写入同样保留操作异常。已失败的元数据不再重复发布。
+完成元数据和 generation 提交成功后，完成日志/通知的异常不回写失败状态；generation 发布
+本身仍严格失败并执行原有 abort 协议，发布失败的报告错误也不覆盖发布异常。
+
 manifest 产品的 Web curve 调用链为：
 
 ```text
@@ -278,14 +300,14 @@ panel 中的单股结果对照独立单股输入；`cross_section` 可以读取�
 等价断言。两种 scope 都必须通过完整 panel 流水线、输入顺序不变和 prefix causality 验证，并保持
 输入键、行序与 OHLCV 不变。
 
-当前活动 V1 清单包含 78 个可加载源码所有者：76 个 panel、1 个 single 和 1 个
-fixed-rebalance。73 个信号型 panel 模块全部通过完整 panel 流水线、输入顺序不变和 prefix causality 测试；
+当前活动 V1 清单包含 81 个可加载源码所有者：79 个 panel、1 个 single 和 1 个
+fixed-rebalance。76 个信号型 panel 模块全部通过完整 panel 流水线、输入顺序不变和 prefix causality 测试；
 三个动态目标仓位程序使用共享 feature 与专用 close-decision/next-open 账本合同。只有 `feature_scope=stock`
-额外执行单股特征隔离测试。能力实例计数为：77 个 time-series rules、76 个 panel features、
-73 个 panel signals、40 个 extra price columns、30 个 market features、
-30 个 market breadth、23 个 index timing、13 个 market rank、1 个 board membership、2 个
+额外执行单股特征隔离测试。能力实例计数为：80 个 time-series rules、79 个 panel features、
+76 个 panel signals、43 个 extra price columns、32 个 market features、
+32 个 market breadth、23 个 index timing、15 个 market rank、1 个 board membership、3 个
 drawdown risk、3 个 portfolio construction、3 个 target-weight decision 和 1 个 single signal。该计数包含
-27 个由 Web 目录独立拥有的信号策略和 1 个独立的动态目标仓位策略。它统计可加载
+28 个由 Web 目录独立拥有的信号策略和 1 个独立的动态目标仓位策略。它统计可加载
 所有者与测试面，不把目录所有者解释成新的算法种类。Web 与 `strategy_library/` 的同名实现只能作为
 独立参考对照：不得自动同步、互相导入或抽取跨策略公共公式；差异也不等于金融语义等价或不等价，仍须由
 各 owner 的 fixture、因果性和真实数据验收判断。
@@ -300,6 +322,33 @@ helper 做静态阻断。
 
 ### 3.1 会话状态
 
+- `RuntimeHost.run()` 与 `get_or_compile_plan()` 共用一个计划解析入口。绑定隔离会话的
+  descriptor plan 优先返回，不读取或写入跨请求计划缓存；普通计划依次使用已有缓存、显式
+  factory、请求自带 compiled plan、请求 factory 和 descriptor plan。factory 抛错直接传播，
+  返回空值时不改用另一来源。宿主按不透明对象持有计划和快照，具体语义由消费者拥有；显式 runner
+  的返回类型贯通 `run()`，不将所有业务结果统一擦除为 `Any`。
+- `RuntimeHost` 的运行、公开计划查询与关闭清理共用可重入串行锁：同 identity 并发查询只编译
+  一次；runner 可以查询计划，同宿主嵌套账户运行则立即拒绝。关闭先设置状态并取消活跃运行，
+  空闲宿主的清理等待已开始的查询退出；关闭期间返回的编译结果不再缓存。重复关闭不再次释放租约，
+  清理回调在状态锁外执行，状态读取和取消不等待清理回调。
+- `runtime_lifecycle.reset.reset_runtime_resources()` 唯一拥有缓存与租约的关闭顺序，逐项尝试后
+  返回成功操作；重复租约按对象身份只关闭一次。独立调用默认在收尾后抛出原异常或多异常组，
+  宿主关闭则记录错误并继续收尾，避免清理错误覆盖回测错误。宿主只在执行缓存成功清空后解绑
+  计费；失败缓存保留原计费 owner 和 resident hold，后续真正清空时才释放预算。
+- 宿主在资源预留、快照取得和计划编译之间检查取消；已取消的请求不再启动下一阶段，
+  已取得的快照仍先登记所有权再收尾。资源预检拒绝或取消不能逐出此前请求的已编译计划。
+  失败收尾分别尝试租约关闭、计划逐出和状态重置；清理异常附加到原始异常，不能替换业务错误。
+  显式进程状态重置逐项尝试所有回调及策略收尾，最后抛出原异常或多异常组；资源清理的日志通道
+  自身失效也不能阻断其他资源的释放。
+- `BacktestContext` 将宿主取消句柄转换为 `EngineServices.cancellation_check`；引擎只消费零参检查
+  回调，不导入应用宿主。共享执行状态机在交易阶段之间检查，动态目标仓位在每日执行与策略决策之间
+  检查；信号计算在 feature/market/signal/selection 边界检查，向量化净值在槽位会计与风险处理之间检查。
+  已运行的单个计算内核或并行波次执行到边界，不能宣称任意指令点中断或固定取消延迟。
+- `CancellationToken.begin_completion()` 与 `cancel()` 原子竞争：取消先发生时拒绝提交；会话在最终
+  元数据/generation 提交前关闭取消窗口，后续 `cancel()` 返回 False。关闭宿主仍禁止新请求并在当前
+  调用收尾后释放资源，已进入提交的结果不因关闭而变成取消。提交自身失败仍传播原始错误并计为失败。
+  取消异常计入 cancelled，其他执行异常即使同时存在取消请求也计入 failed。取消/失败只中止本 run 的
+  暂存 generation；取消元数据为 `cancelled`、终态事件为 `run_cancelled`，CLI 返回 130。
 - `config.session_config_scope()` 与 `core.runtime_flags` 通过 `ContextVar` 分别绑定当前 session
   配置和 quiet/tag-log flags，不默认回写进程环境。
 - `BacktestContext` 为每个 session 独立持有 timing/board/trade-calendar cache、

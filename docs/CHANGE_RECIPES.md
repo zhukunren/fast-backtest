@@ -30,6 +30,10 @@ python tools/verify_changed.py --base origin/main
 required CI check 消失；它们只负责降低本地反馈成本。canonical 性能和外部证据合同由独立
 `additional` 定时/手工工作流运行，不参与普通 push/PR 的产品阻塞结果。
 
+push/PR 工作流统一通过 `full_quality_gate` 执行 lint、格式和发布审计，不在外层重复运行。
+维护性检查仍执行：1200 行和复杂度 30 的硬限保留，500 行存量与低阈值复杂度总量只报告增长告警；
+指标改善不要求同步修改预算。模块、工具、测试和公共入口数量由 inventory 审计实时统计，不作为精确匹配门禁。
+
 所有 Python 变更追加 `python_format`（Ruff `format --check`），前端变更追加
 `frontend_format`（Prettier `format:check`）。`.editorconfig`、`pyproject.toml` 和前端格式/依赖
 配置变更覆盖两侧格式检查。格式规则和修复命令见 `docs/handbook.md`“验证”；这些检查不替代
@@ -84,7 +88,7 @@ Web cache 使用 immutable generation。新运行始终从当前 `RunResult` 发
 - D4 是 release/rollback 协议，不是普通 Markdown、配置或论文编辑的默认步骤。
 - unknown 或高风险路径不允许静默降级为“无需验证”。
 - P5 结构收口还需运行 `python tools/audit_mark_to_market_paths.py`、`python tools/audit_complexity.py`
-  和 `python tools/audit_maintainability.py`；不能上调模块/复杂度/文件预算来恢复通过。
+  和 `python tools/audit_maintainability.py`；不能提高硬限来恢复通过，维护性总量告警用于审查职责和耦合。
 
 ## 规则维护
 
@@ -97,6 +101,6 @@ Web cache 使用 immutable generation。新运行始终从当前 `RunResult` 发
 `factor_research_gate` 共用因子测试清单，覆盖模板 HTTP、脚手架和定义比较。
 
 新增代码边界时先修改 `config/change-impact.json`，再补充
-`tests/test_verify_changed.py`。公共 CLI、route、facade 或 compatibility surface 变化还必须同步
-`config/module_inventory.json` 和对应 surface 合同测试。文档入口同步更新 `docs/README.md`；涉及使用方式时同步更新根目录
+`tests/test_verify_changed.py`。公共 CLI、facade 或 compatibility 的入口归类和路径变化还必须同步
+`config/module_inventory.json`；route 等对外行为变化由对应 surface 合同测试验证，数量自动生成。文档入口同步更新 `docs/README.md`；涉及使用方式时同步更新根目录
 `README.md` 和 `docs/handbook.md`。
