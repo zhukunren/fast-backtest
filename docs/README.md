@@ -29,6 +29,7 @@ Last verified: 2026-10-13
 - `docs/agent/CODEX_PLUGIN.md` - JSHS companion plugin 的安装形态、完整 checkout 依赖和公开发布边界。
 - `OPEN_SOURCE_RELEASE.md` - 开源边界、完整公共源码导出、数据授权和发布前检查。
 - `docs/full/public_release.md` - V1 完整功能公共发行版的范围、安装、数据、Web 安全和导出候选 CI 验证。
+- 公开候选的包声明须全部落盘，包含共享量化/因子运行包和通用模板；生成的私有因子继续排除。
 - 验证提速的相似度阈值等价、清单单次扫描、Git 原始内容批量读取及无本地数据的因果性夹具，
   见 `docs/validation/pydantic.md`；完整 required CI 和覆盖率门槛继续执行。
 - `docs/full/public_readme_zh.md` - 公共仓库根目录 `README_CN.md` 的中文安装、运行和边界说明。
@@ -84,6 +85,8 @@ Web 阅读体验与故障提示分层见 `web/README.md`：固定页签、手机
 - **`docs/configuration/README.md`** - 配置参考：环境变量、INI 部分、优先级
 
 ### 架构与验证
+- [V1 主执行链重构计划](architecture/V1_EXECUTION_CORE_REFACTOR_PLAN_2026-10-20.md) - `IMPLEMENTING / E08`：E00–E07 已完成，生产消费者使用唯一会话请求和显式准备/执行/投影边界，旧混合入口与整批缓存已移除；当前正在执行 E08 全量集成验收，结果以执行记录中的当前源码证据为准。
+- E08 的依赖安全更新、单股滚动结果对齐及动态能力清单验证见 `docs/validation/pydantic.md`；全市场配对保留原资源准入条件。
 - [Codex Web 策略生产隔离与源码保密执行计划](architecture/CODEX_WEB_STRATEGY_ISOLATION_EXECUTION_PLAN_2026-10-12.md) - `IMPLEMENTING / M1_BASIC_CLOSED_LOOP_PASS`：保留 Python SDK，含 40 个任务、依赖、26 条验收及文件落点。P6 五项真实统一复验已同源码通过；第 14 节保留历史失败和剩余验收。P7 的团队内部本机部署与个人 Plus/Pro 认证边界、金融 golden 修复、对抗提示资源待验、完整门禁发现的依赖环及修复见第 15 节；未开放普通用户。
 - `docs/agent/CODEX_ONLY_WORKFLOW.md` - Codex 单策略生产、参数圆整、promotion、campaign 和 sealed holdout 的当前工作流。
 - Web 提示、公开作者合同与本地策略技能的择时选择原则见 `docs/handbook.md`“Codex 策略生产”：按假设选择，
@@ -106,7 +109,9 @@ Web 阅读体验与故障提示分层见 `web/README.md`：固定页签、手机
 - `docs/STORAGE_GOVERNANCE.md` - 存储治理指南：output/paper_archive 论文证据归档、.tmp/jshs 工作树清理、自动 GC 范围和定期维护流程。
 - `tools/output_gc.py` - 查看仓库外 cache/temp 共享路径并清理过期工作区和运维日志；所有变更默认 dry-run，研究证据目录不处理。
 - `tools/cleanup_immediate.ps1` - 立即释放空间的安全清理脚本：删除历史重构工作树、prunable worktrees 和旧 agent 运行产物。
-- `docs/paper_submission/README.md` - SoftwareX 历史投稿包、证据摘要和 release 记录；其中的论文实验、重放和文档构建入口仅对应不可变历史归档，当前源码不再维护这些 runner。
+- `docs/paper_submission/README.md` - 论文投稿入口；其中的 SoftwareX Current-Version V2 计划和稿件草稿是当前工作线，旧稿件、历史实验和 release 记录仍绑定不可变的 `softwarex-v1.0.0` 归档。
+- `docs/paper_submission/softwarex_current_v2_plan.md` - 基于当前 V1 工作区的 SoftwareX 研究问题、证据门禁、冻结发布和撰稿计划。
+- `docs/paper_submission/softwarex_current_v2_manuscript.md` - 当前版本 SoftwareX 英文稿件初稿，待最终 release 证据填入结果。
 - `docs/paper_submission/research_snapshot_release.md` - 已评价 V1 软件快照的历史边界、候选轨迹、发布身份和归档证据；快照构建与审计命令只适用于对应的不可变 release。
 - `docs/paper_submission/independent_reproduction_protocol.md` - 绑定历史 release 的独立第三方复现协议；当前 checkout 不再提供其中的论文实验、D4 或 panel-native benchmark runner。
 - `docs/paper_submission/ESWA_EXECUTABLE_PROTOCOL.md` - 当前维护的 ESWA V4 可执行实验层；提供 formal/pilot protocol、matched-budget runner、trajectory logging、结果提取和 OOS freeze 入口。

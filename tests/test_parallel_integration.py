@@ -22,7 +22,7 @@ _CHILD = textwrap.dedent("""
     from config import get_config, apply_config_overrides
     from core.execution_policy import get_execution_policy
     from strategies.api import load_strategy_descriptor
-    from backtest.orchestration import run_backtest
+    from tests_support.backtest_execution import compute_test_backtest
     from tools.rewrite_acceptance_projection import financial_digest_from_result
 
     cfg = apply_config_overrides(get_config(reload=True), {"mysql.daily_fields": (), "run.run_mode": "curve"})
@@ -31,7 +31,7 @@ _CHILD = textwrap.dedent("""
     # host memory pressure, so exercise the requested worker count in CI.
     with patch("backtest.engine_batch_parallel_common._memory_safe_kernel_threads",
                side_effect=lambda rows, requested, **kwargs: (requested, None)):
-        result = run_backtest(
+        result = compute_test_backtest(
             cfg.backtest.start_time, cfg.backtest.end_time, cfg=cfg,
             spec=descriptor.spec, strategy=descriptor.strategy, strategy_descriptor=descriptor,
             execution_policy=get_execution_policy(cfg), risk_cfg=descriptor.risk_control,

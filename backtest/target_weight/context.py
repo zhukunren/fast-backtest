@@ -2,39 +2,17 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping
-from dataclasses import dataclass
-from types import MappingProxyType
-from typing import Any, cast
 
 import numpy as np
 import pandas as pd
 
 from backtest.broker.engine import SimpleBroker
-from backtest.broker.engine_primitives import finite_positive_price
 from backtest.decisions.contracts import TargetWeightProgramDecision
-from backtest.panel_native import PanelIndex, QuoteStore
+from backtest.panel_native import PanelIndex
+from backtest.portfolio_quotes import account_trade_date, mark_account
 from core.exceptions import DataValidationError
 from strategies.portfolio import TargetWeightContext
-
-
-@dataclass(frozen=True, slots=True)
-class AccountMark:
-    equity: float
-    prices: Mapping[str, float]
-    stale_codes: tuple[str, ...]
-
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "prices", MappingProxyType(dict(self.prices)))
-        object.__setattr__(self, "stale_codes", tuple(self.stale_codes))
-
-
-def _decision_day(day: object) -> pd.Timestamp:
-    value = pd.Timestamp(cast(Any, day))
-    if pd.isna(value) or value.tz is not None or value != value.normalize():
-        raise DataValidationError("account snapshot requires a timezone-naive trading date")
-    return value
 
 
 def _date_rows(index: PanelIndex, day: pd.Timestamp) -> np.ndarray:
@@ -44,47 +22,6 @@ def _date_rows(index: PanelIndex, day: pd.Timestamp) -> np.ndarray:
     if date_id == len(dates) or dates[date_id] != value:
         return np.empty(0, dtype=np.int64)
     return index.date_rows(date_id)
-
-
-def mark_account(broker: SimpleBroker, quotes: QuoteStore, day: object, *, column: str) -> AccountMark:
-    """Value actual positions using this phase's quotes and prior account marks."""
-    timestamp = _decision_day(day)
-    if column not in {"open", "close"}:
-        raise DataValidationError("target-weight valuation phase must use open or close")
-    if not math.isfinite(broker.cash) or broker.cash < 0:
-        raise DataValidationError("broker cash must be finite and non-negative")
-    try:
-        source = quotes.column(column)
-    except KeyError as exc:
-        raise DataValidationError(f"valuation requires quote column {column!r}") from exc
-    prices: dict[str, float] = {}
-    stale: list[str] = []
-    for code in sorted(broker.positions, key=str.casefold):
-        position = broker.positions[code]
-        if position.qty < 0 or not math.isfinite(position.qty) or int(position.qty) != position.qty:
-            raise DataValidationError(f"broker position quantity must be a non-negative integer: {code}")
-        if position.qty == 0:
-            continue
-        if position.last_date is not None and pd.Timestamp(position.last_date) > timestamp:
-            raise DataValidationError(f"broker position contains a future account mark: {code}")
-        try:
-            row = quotes.position(code, timestamp)
-        except KeyError:
-            row = -1
-        price = finite_positive_price(source[row]) if row >= 0 else None
-        if price is None:
-            price = finite_positive_price(position.last_price)
-            if price is None:
-                raise DataValidationError(f"non-zero position has no valid current or historical mark: {code}")
-            stale.append(code)
-        prices[code] = price
-    try:
-        equity = broker.mark_to_market(prices, trade_date=timestamp.date().isoformat())
-    except (OverflowError, ValueError) as exc:
-        raise DataValidationError("broker equity must be finite and non-negative") from exc
-    if not math.isfinite(equity) or equity < 0:
-        raise DataValidationError("broker equity must be finite and non-negative")
-    return AccountMark(equity=float(equity), prices=prices, stale_codes=tuple(stale))
 
 
 def build_decision_context(
@@ -97,13 +34,13 @@ def build_decision_context(
     execution_feedback: tuple[Mapping[str, object], ...] = (),
 ) -> TargetWeightContext:
     """Build a detached close snapshot without copying or exposing full history."""
-    timestamp = _decision_day(day)
+    timestamp = account_trade_date(day)
     calendar = program.trade_days
     position = int(calendar.searchsorted(timestamp))
     if position == len(calendar) or calendar[position] != timestamp:
         raise DataValidationError("decision date is not in the official trading calendar")
     next_day = calendar[position + 1] if position + 1 < len(calendar) else None
-    if execution_date is not None and _decision_day(execution_date) != next_day:
+    if execution_date is not None and account_trade_date(execution_date) != next_day:
         raise DataValidationError("execution_date must be the next official trading session")
     panel = program.price_panel
     store = program.column_store
@@ -158,4 +95,4 @@ def build_decision_context(
     )
 
 
-__all__ = ["AccountMark", "build_decision_context", "mark_account"]
+__all__ = ["build_decision_context"]

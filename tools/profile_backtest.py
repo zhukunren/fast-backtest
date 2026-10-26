@@ -28,7 +28,7 @@ def _warm_offline_smoke_imports() -> None:
     # Keep the structured timer focused on the backtest path itself
     # rather than one-time import cost from the runner stack.
     from backtest.engines import compose_engine
-    from backtest.orchestration import run_backtest  # noqa: F401
+    from backtest.orchestration import run_prepared_backtest  # noqa: F401
     from backtest.orchestration.signal_pipeline import _load_signal_pipeline_deps
     from config import get_config  # noqa: F401
     from core.execution_policy import get_execution_policy  # noqa: F401
@@ -208,7 +208,8 @@ def _build_mysql_profile_overrides(options: dict[str, object]) -> dict[str, obje
 def _profile_mysql_real(options: dict[str, object]) -> dict[str, object]:
     import pandas  # noqa: F401
 
-    from backtest.orchestration import run_backtest
+    from backtest.context import prepare_backtest
+    from backtest.orchestration import run_prepared_backtest
     from config import apply_config_overrides, get_config
     from core.execution_policy import get_execution_policy
     from runtime_lifecycle.reset import reset_runtime_state
@@ -237,9 +238,9 @@ def _profile_mysql_real(options: dict[str, object]) -> dict[str, object]:
     risk_cfg = descriptor.risk_control
 
     started = perf_counter()
-    result = run_backtest(
-        cfg.backtest.start_time,
-        cfg.backtest.end_time,
+    prepared = prepare_backtest(
+        start_time=cfg.backtest.start_time,
+        end_time=cfg.backtest.end_time,
         cfg=cfg,
         spec=spec,
         execution_policy=execution_policy,
@@ -247,8 +248,8 @@ def _profile_mysql_real(options: dict[str, object]) -> dict[str, object]:
         stock_code_list=stock_codes,
         strategy=strategy,
         strategy_descriptor=descriptor,
-        run_id="profile_mysql_real",
     )
+    result = run_prepared_backtest(prepared, run_id="profile_mysql_real")
     elapsed = perf_counter() - started
     return _profile_payload_from_result(
         case="mysql_real",

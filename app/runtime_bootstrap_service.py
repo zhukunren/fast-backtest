@@ -14,7 +14,7 @@ from core.run_metadata import create_run_id
 from strategies.api import RuntimeEnvironment, load_strategy_descriptor, preflight_strategy_requirements
 
 from .console import WarningCollector
-from .runtime import RuntimeContext
+from .runtime import RunPreparation, RuntimeContext
 from .session_metadata import write_failed_metadata
 
 
@@ -128,7 +128,7 @@ class RuntimeBootstrapService:
             warn_collector.set_logger(logger)
 
             return RuntimeContext(
-                cfg=cfg,
+                _inputs=RunPreparation(cfg=cfg),
                 start_ts=time.time(),
                 run_id=resolved_run_id,
                 output_root=resolved_output_root,
@@ -169,11 +169,11 @@ class RuntimeBootstrapService:
             try:
                 from data.pit_contract import configured_pit_snapshot
 
-                ctx.pit_snapshot = configured_pit_snapshot(ctx.cfg)
+                ctx.preparation.pit_snapshot = configured_pit_snapshot(ctx.cfg)
             except Exception as exc:
                 errors.append(f"PIT snapshot validation failed: {exc}")
         else:
-            ctx.pit_snapshot = None
+            ctx.preparation.pit_snapshot = None
         _emit_config_validation_messages(ctx, warnings=warnings, errors=errors)
         if not errors:
             return True
@@ -209,7 +209,7 @@ class RuntimeBootstrapService:
             descriptor = load_strategy_descriptor(
                 ctx.cfg.strategy.module, engine="v1", reload_module=bool(reload_module)
             )
-            ctx.strategy_descriptor = descriptor
+            ctx.preparation.strategy_descriptor = descriptor
             strategy = descriptor.strategy
             self.print_info(ctx, f"[STRATEGY] 已加载策略: {strategy}")
             return strategy
@@ -238,7 +238,7 @@ class RuntimeBootstrapService:
             portfolio_engine=str(engine_id),
             run_mode=run_mode,
         )
-        ctx.strategy_runtime_requirements = preflight_strategy_requirements(
+        ctx.preparation.requirements = preflight_strategy_requirements(
             spec=spec, strategy=strategy, advanced_spec=descriptor.advanced, runtime=runtime_environment
         )
         _warn_risk_threshold_order(ctx, risk_cfg)

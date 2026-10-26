@@ -82,6 +82,9 @@ directory. The smoke owns frontend installation, both coverage configurations,
 type checking, and the build. Internal checkout validation remains in `full-ci`.
 Export reads raw Git blobs in a batch and keeps the existing file selection,
 redaction, manifest, and single-file fallback behavior.
+The candidate includes every declared runtime package, including `quant_runtime`
+and `factor_runtime`, plus reusable factor templates. Generated factor candidates
+remain excluded; only their package initializer is included.
 
 From a clean exported checkout, run:
 

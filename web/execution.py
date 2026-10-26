@@ -11,9 +11,11 @@ from typing import Any
 
 import pandas as pd
 
-from app.backtest_session_service import BacktestSessionOutcome, run_backtest_session_with_overrides
+from app.backtest_session_service import BacktestSessionOutcome, run_backtest_session
+from app.runtime_request import SessionRequest
 from app.session_metadata import read_session_meta_reason, read_session_meta_status
 from backtest.result import CurvePayload, RunResult
+from config import apply_config_overrides
 
 from .exporter import WebPayloadProjection, export_run, use_web_payload_projection
 from .log_service import log_event
@@ -35,10 +37,10 @@ def _default_runtime_host():
     return getattr(import_module("app.runtime_service"), "get_runtime_host")()
 
 
-def _execution_port(base_cfg, overrides):
+def _execution_port(cfg):
     from web.strategy_execution_trust import strategy_execution_port
 
-    return strategy_execution_port(base_cfg, overrides)
+    return strategy_execution_port(cfg)
 
 
 def execute_web_backtest(
@@ -46,15 +48,14 @@ def execute_web_backtest(
 ) -> WebExecutionResult:
     try:
         install_shared_jit_dispatchers()
-        with _execution_port(base_cfg, overrides) as strategy_args:
-            outcome = run_backtest_session_with_overrides(
-                base_cfg,
-                overrides,
+        cfg = apply_config_overrides(base_cfg, overrides)
+        with _execution_port(cfg) as descriptor:
+            request = SessionRequest.from_config(cfg, descriptor=descriptor, stock_code_list=stock_code_list)
+            outcome = run_backtest_session(
+                request,
                 raw_print=lambda *args, **kwargs: None,
                 print_summary=False,
-                stock_code_list=stock_code_list,
                 runtime_host=runtime_host or _default_runtime_host(),
-                **strategy_args,
             )
         run_result = outcome.result
         meta = dict(outcome.ctx.meta or {})

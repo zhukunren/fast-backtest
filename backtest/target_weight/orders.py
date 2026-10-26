@@ -5,6 +5,8 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
+from types import MappingProxyType
+from typing import Literal
 
 import numpy as np
 import pandas as pd
@@ -13,10 +15,9 @@ from backtest.broker.engine import SimpleBroker
 from backtest.constraints import check_execution_quote
 from backtest.costs import calculate_execution_cost, max_affordable_execution
 from backtest.decisions import TargetWeightProgramDecision
-from backtest.portfolio_quotes import quote_bar_for_date
+from backtest.portfolio_quotes import AccountMark, mark_account, quote_bar_for_date
 from trading.lot_rules import buy_min_qty, buy_qty_step, normalize_buy_qty, normalize_sell_qty
 
-from .context import AccountMark, mark_account
 from .decision import validate_target_weight_trade_constraints
 
 TARGET_INTENT_COLUMNS = (
@@ -92,13 +93,25 @@ class TargetSnapshot:
     weights: Mapping[str, float]
     eligible_codes: frozenset[str]
 
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "weights", MappingProxyType(dict(self.weights)))
+        object.__setattr__(self, "eligible_codes", frozenset(self.eligible_codes))
+
+
+@dataclass(slots=True)
+class OpenOrderAttempt:
+    day: pd.Timestamp
+    sells_complete: bool = False
+    buys_started: bool = False
+    buys_complete: bool = False
+
 
 @dataclass(slots=True)
 class TargetIntent:
     intent_id: str
     target_id: str
     stock_code: str
-    side: str
+    side: Literal["buy", "sell"]
     initial_qty: int
     target_qty: int
     sizing_price: float | None
@@ -129,6 +142,7 @@ class TargetOrderBook:
         self.fill_metadata: dict[str, dict] = {}
         self._last_attempt: pd.Timestamp | None = None
         self._last_activation: pd.Timestamp | None = None
+        self._open_attempt: OpenOrderAttempt | None = None
 
     def _sizing_price(self, code: str, day: pd.Timestamp) -> tuple[float | None, str]:
         quotes = self.program.quote_store
@@ -150,6 +164,8 @@ class TargetOrderBook:
         return None, "missing"
 
     def activate(self, snapshot: TargetSnapshot, day: pd.Timestamp, mark: AccountMark) -> None:
+        if self._open_attempt is not None and not self._open_attempt.buys_complete:
+            raise ValueError("cannot replace targets during an unfinished opening execution")
         if self._last_activation is not None and day <= self._last_activation:
             raise ValueError("target activation dates must be strictly increasing")
         for intent in self.active:
@@ -167,7 +183,7 @@ class TargetOrderBook:
             if weight and price is None:
                 reason = "missing_sizing_price"
                 wanted = current
-            side = "buy" if wanted >= current else "sell"
+            side: Literal["buy", "sell"] = "buy" if wanted >= current else "sell"
             delta = abs(wanted - current)
             if side == "buy":
                 qty = normalize_buy_qty(code, delta, lot_size=self.cfg.portfolio.lot_size)
@@ -228,8 +244,9 @@ class TargetOrderBook:
         current = self.broker.position_qty(code)
         gap = current - intent.target_qty if side == "sell" else intent.target_qty - current
         qty = min(intent.remaining_qty, max(gap, 0))
-        sellable = self.broker.sellable_qty(code, trade_date=day.date().isoformat()) if side == "sell" else None
+        sellable = None
         if side == "sell":
+            sellable = self.broker.sellable_qty(code, trade_date=day.date().isoformat())
             qty = min(qty, sellable)
             if not qty:
                 return 0, price, "t_plus_one" if gap > 0 else "target_reached"
@@ -368,32 +385,56 @@ class TargetOrderBook:
         return {key: value.qty if value is not None else 0 for key, value in prepared.items()}
 
     def execute_open(self, day: pd.Timestamp) -> None:
+        """Direct-call adapter; the account runner dispatches the two sides separately."""
+        if self._last_attempt == day:
+            return
+        self.execute_open_sells(day)
+        self.execute_open_buys(day)
+
+    def execute_open_sells(self, day: pd.Timestamp) -> None:
         if self._last_attempt is not None:
             if day == self._last_attempt:
                 return
             if day < self._last_attempt:
                 raise ValueError("target execution dates must be non-decreasing")
         self._last_attempt = day
-        candidates = []
-        for intent in sorted(self.active, key=lambda item: (item.side != "sell", item.stock_code.casefold())):
-            if intent.status != "pending":
+        self._open_attempt = OpenOrderAttempt(day)
+        for intent in sorted(self.active, key=lambda item: item.stock_code.casefold()):
+            if intent.status != "pending" or intent.side != "sell":
                 continue
             qty, price, reason = self._tradable_qty(intent, day)
             if reason:
                 self._record_attempt(intent, day, price=price, reason=reason)
                 continue
-            if intent.side == "sell":
-                cost = calculate_execution_cost(price, side="sell", qty=qty, cfg=self.cfg.transaction_cost)
-                if cost is None or self.broker.cash + cost.cash_delta < 0:
-                    self._record_attempt(intent, day, price=price, reason="insufficient_cash_for_sell_fee")
-                else:
-                    self._record_attempt(intent, day, price=price, qty=qty)
+            cost = calculate_execution_cost(price, side="sell", qty=qty, cfg=self.cfg.transaction_cost)
+            if cost is None or self.broker.cash + cost.cash_delta < 0:
+                self._record_attempt(intent, day, price=price, reason="insufficient_cash_for_sell_fee")
             else:
-                if price is None:
-                    self._record_attempt(intent, day, price=None, reason="missing_quote")
-                    continue
+                self._record_attempt(intent, day, price=price, qty=qty)
+        self._open_attempt.sells_complete = True
+
+    def execute_open_buys(self, day: pd.Timestamp) -> None:
+        attempt = self._open_attempt
+        if attempt is None or attempt.day != day or not attempt.sells_complete:
+            raise ValueError("opening buys require that session's completed sell phase")
+        if attempt.buys_started:
+            if not attempt.buys_complete:
+                raise ValueError("opening buy execution previously failed")
+            return
+        attempt.buys_started = True
+        candidates = []
+        for intent in sorted(self.active, key=lambda item: item.stock_code.casefold()):
+            if intent.status != "pending" or intent.side != "buy":
+                continue
+            qty, price, reason = self._tradable_qty(intent, day)
+            if reason:
+                self._record_attempt(intent, day, price=price, reason=reason)
+            elif price is None:
+                self._record_attempt(intent, day, price=None, reason="missing_quote")
+            else:
                 candidates.append((intent, qty, price))
         if not candidates:
+            attempt.buys_complete = True
             return
         mark = mark_account(self.broker, self.program.quote_store, day, column="open")
         available = max(
@@ -412,6 +453,7 @@ class TargetOrderBook:
             if not self.cfg.portfolio.allow_partial_fill and qty < intent.remaining_qty:
                 qty, reason = 0, "partial_fill_disabled"
             self._record_attempt(intent, day, price=price, qty=qty, reason=reason, budget=self.broker.cash)
+        attempt.buys_complete = True
 
     def finish(self) -> None:
         for intent in self.active:

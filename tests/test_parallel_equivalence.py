@@ -11,7 +11,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from backtest.context import create_backtest_context
 from backtest.engine_batch import run_backtest_all_stocks
 from backtest.engine_batch_parallel_support import (
     _execute_stock_feature_partition,
@@ -23,6 +22,7 @@ from core.execution_policy import get_execution_policy
 from strategies.api import load_strategy
 from strategies.spec import get_strategy_spec
 from tests_support import build_price_frame, temporary_env, write_local_market_dataset
+from tests_support.backtest_execution import build_test_context
 
 pytestmark = pytest.mark.integration
 
@@ -139,7 +139,7 @@ def test_market_feature_strategy_entrypoint_parallel_equivalence(monkeypatch):
         },
     )
 
-    ctx_seq = create_backtest_context(
+    ctx_seq = build_test_context(
         cfg=cfg,
         spec=spec,
         execution_policy=get_execution_policy(cfg),
@@ -150,7 +150,7 @@ def test_market_feature_strategy_entrypoint_parallel_equivalence(monkeypatch):
     sequential = run_backtest_all_stocks(dates[0].strftime("%Y%m%d"), dates[-1].strftime("%Y%m%d"), ctx=ctx_seq)
 
     cfg_parallel = apply_config_overrides(cfg, {"performance.kernel_threads": 2})
-    ctx_parallel = create_backtest_context(
+    ctx_parallel = build_test_context(
         cfg=cfg_parallel,
         spec=spec,
         execution_policy=get_execution_policy(cfg_parallel),
@@ -175,9 +175,9 @@ def test_full_curve_result_is_parallel_equivalent(monkeypatch, tmp_path):
     """Stock partitioning must preserve the final portfolio/equity result."""
     import data.market_panel as market_panel
     from backtest.engines.decision_program_executor import DecisionProgramExecutor
-    from backtest.orchestration import run_backtest
     from backtest.result import CurvePayload
     from strategies.descriptor import LoadedStrategyDescriptor
+    from tests_support.backtest_execution import compute_test_backtest
 
     dates = pd.bdate_range("2023-01-03", periods=12)
     stock_codes = tuple(f"00000{index}.SZ" for index in range(1, 4))
@@ -233,7 +233,7 @@ def test_full_curve_result_is_parallel_equivalent(monkeypatch, tmp_path):
     )
 
     def run_with_cfg(run_cfg):
-        return run_backtest(
+        return compute_test_backtest(
             dates[0].strftime("%Y%m%d"),
             dates[-1].strftime("%Y%m%d"),
             cfg=run_cfg,
@@ -396,7 +396,7 @@ def test_sequential_vs_parallel_equivalence():
             )
 
             # Run with kernel_threads=1 (sequential)
-            ctx_seq = create_backtest_context(
+            ctx_seq = build_test_context(
                 cfg=cfg,
                 spec=spec,
                 execution_policy=get_execution_policy(cfg),
@@ -407,7 +407,7 @@ def test_sequential_vs_parallel_equivalence():
 
             # Run with kernel_threads=4 (parallel)
             cfg_parallel = apply_config_overrides(cfg, {"performance.kernel_threads": 4})
-            ctx_par = create_backtest_context(
+            ctx_par = build_test_context(
                 cfg=cfg_parallel,
                 spec=spec,
                 execution_policy=get_execution_policy(cfg_parallel),
@@ -464,7 +464,7 @@ def test_parallel_determinism():
             # Run 3 times
             hashes = []
             for i in range(3):
-                ctx = create_backtest_context(
+                ctx = build_test_context(
                     cfg=cfg,
                     spec=spec,
                     execution_policy=get_execution_policy(cfg),
@@ -520,7 +520,7 @@ def test_parallel_below_threshold():
                 module_path="strategy_library.builtin.offline_smoke", strategy=strategy
             )
 
-            ctx = create_backtest_context(
+            ctx = build_test_context(
                 cfg=cfg,
                 spec=spec,
                 execution_policy=get_execution_policy(cfg),

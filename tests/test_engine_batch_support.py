@@ -199,7 +199,7 @@ def test_panel_execution_rejects_invalid_worker_configuration(threads):
     with pytest.raises(ConfigurationError, match="kernel_threads"):
         execute_panel_plan(
             panel=None,
-            panel_frame=None,
+            panel_memory_bytes=0,
             descriptor=None,
             strategy=None,
             spec=None,

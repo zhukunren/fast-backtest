@@ -9,6 +9,7 @@ Last verified: 2026-10-13
 
 ## 当前文档
 
+- `docs/architecture/V1_EXECUTION_CORE_REFACTOR_PLAN_2026-10-20.md` - 正在实施的主执行链重构：唯一会话请求、准备与执行边界、交易阶段、输出事务及行空间所有权；按 E00–E08 推进。
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前运行结构和调用链的唯一事实源。
 - `docs/architecture/DIAGRAMS.md` - 项目分层架构图、核心函数调用关系图和维护范围说明。
 - [Codex Web 策略生产隔离与源码保密执行计划](CODEX_WEB_STRATEGY_ISOLATION_EXECUTION_PLAN_2026-10-12.md) - `IMPLEMENTING / M1_BASIC_CLOSED_LOOP_PASS`：保留 Python SDK；P6 历史原生闭环已验证，当前源码八项模型套件待内存通知。P7 第七轮本地 full/all 33 步骤通过，前端依赖零漏洞；资源/平台 skip、团队认证、P4/P5 全链及正式 Web27/隔离性能仍待逐项验收。

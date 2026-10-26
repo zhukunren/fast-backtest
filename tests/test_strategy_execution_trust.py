@@ -11,8 +11,8 @@ from web import strategy_execution_trust as trust
 def test_deployment_trust_is_bound_to_actual_path_and_content():
     path = trust.ROOT / "strategy_library/builtin/offline_smoke.py"
     cfg = SimpleNamespace(strategy=SimpleNamespace(module=str(path)))
-    with trust.strategy_execution_port(cfg, {}) as arguments:
-        assert arguments == {}
+    with trust.strategy_execution_port(cfg) as arguments:
+        assert arguments is None
     assert trust._trusted(path, "0" * 64) is False
 
 
@@ -39,13 +39,75 @@ def test_operator_registered_relocated_source_requires_unchanged_bytes(tmp_path,
     manifest.write_text(json.dumps({"version": 1, "trusted_sources": [entry]}), encoding="utf-8")
     monkeypatch.setenv("WEB_STRATEGY_DEPLOYMENT_MANIFEST", str(manifest))
     cfg = SimpleNamespace(strategy=SimpleNamespace(module=str(source)))
-    with trust.strategy_execution_port(cfg, {}) as arguments:
-        assert arguments == {}
+    with trust.strategy_execution_port(cfg) as arguments:
+        assert arguments is None
     source.write_bytes(b"changed\n")
     with pytest.raises(IsolationExecutionError, match="not_admitted"):
         trust._source_path(str(source))
     with pytest.raises(IsolationExecutionError, match="not_admitted"):
         trust._source_path(str(tmp_path / "unregistered.py"))
+
+
+def test_trusted_source_is_rechecked_after_the_session_finishes(tmp_path, monkeypatch):
+    source = tmp_path / "deployed.py"
+    source.write_bytes(b"raise AssertionError('must not execute during trust checks')\n")
+    manifest = tmp_path / "deployment.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "trusted_sources": [{"path": str(source), "sha256": hashlib.sha256(source.read_bytes()).hexdigest()}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("WEB_STRATEGY_DEPLOYMENT_MANIFEST", str(manifest))
+    cfg = SimpleNamespace(strategy=SimpleNamespace(module=str(source)))
+    with pytest.raises(IsolationExecutionError, match="strategy_source_changed"):
+        with trust.strategy_execution_port(cfg) as descriptor:
+            assert descriptor is None
+            source.write_bytes(b"changed during execution\n")
+
+
+@pytest.mark.parametrize("engine,count", [("slot_broker", 1), ("target_weight", 2)])
+def test_untrusted_descriptor_owns_separate_feature_and_decision_sessions(tmp_path, monkeypatch, engine, count):
+    source = tmp_path / "web" / "strategy_library" / "user" / "strategy.py"
+    source.parent.mkdir(parents=True)
+    source.write_text("raise AssertionError('source is never imported in the host')", encoding="utf-8")
+    monkeypatch.setattr(trust, "ROOT", tmp_path)
+    manifest = tmp_path / "deployment.json"
+    manifest.write_text(json.dumps({"version": 1, "trusted_sources": []}), encoding="utf-8")
+    monkeypatch.setattr(trust, "MANIFEST", manifest)
+    monkeypatch.delenv("WEB_STRATEGY_DEPLOYMENT_MANIFEST", raising=False)
+    sessions, closed, descriptors = [], [], []
+
+    class Session:
+        def __init__(self, **kwargs):
+            sessions.append(self)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            closed.append(self)
+
+    def descriptor(**kwargs):
+        assert kwargs["session"] is sessions[0]
+        assert kwargs["decision_session"] is (sessions[1] if count == 2 else None)
+        assert kwargs["source_path"] == source
+        assert not closed
+        result = SimpleNamespace(strategy=object())
+        descriptors.append(result)
+        return result
+
+    monkeypatch.setattr(trust, "DockerStrategySession", Session)
+    monkeypatch.setattr(trust, "isolated_descriptor", descriptor)
+    cfg = SimpleNamespace(strategy=SimpleNamespace(module=str(source)), portfolio=SimpleNamespace(engine=engine))
+    with trust.strategy_execution_port(cfg) as actual:
+        assert actual is descriptors[0]
+        assert len(sessions) == count
+        assert closed == []
+    assert closed == list(reversed(sessions))
 
 
 @pytest.mark.parametrize(
@@ -96,7 +158,7 @@ def test_unknown_library_python_is_loaded_only_in_a_real_container(pytestconfig,
     cfg = SimpleNamespace(
         strategy=SimpleNamespace(module=str(source_path)), portfolio=SimpleNamespace(engine="slot_broker")
     )
-    with trust.strategy_execution_port(cfg, {}) as arguments:
-        descriptor = arguments["prepared_strategy_descriptor"]
+    with trust.strategy_execution_port(cfg) as arguments:
+        descriptor = arguments
         assert descriptor.strategy.__class__.__module__ == "strategies.isolation.adapter"
         assert descriptor.strategy._isolated_source_sha256 == hashlib.sha256(source.encode()).hexdigest()

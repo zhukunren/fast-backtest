@@ -7,7 +7,6 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-from backtest.context import create_backtest_context
 from backtest.decisions import DecisionIdentity, TargetWeightProgramDecision
 from backtest.engines.target_weight import TargetWeightPreset
 from backtest.target_weight.decision import validate_target_weight_context
@@ -16,6 +15,7 @@ from core.exceptions import DataValidationError
 from core.execution_policy import get_execution_policy
 from strategies.descriptor import LoadedStrategyDescriptor
 from strategy_library.generated.target_weight_reference import Strategy as ReferenceStrategy
+from tests_support.backtest_execution import build_test_context
 
 pytestmark = pytest.mark.unit
 
@@ -49,7 +49,7 @@ def _context(*, config_updates: dict | None = None, strategy=None):
     cfg = apply_config_overrides(get_config(reload=True), {**_DYNAMIC_OVERRIDES, **(config_updates or {})})
     strategy = strategy or _strategy()
     descriptor = LoadedStrategyDescriptor.build(module_path="tests.dynamic_target_preflight", strategy=strategy)
-    return create_backtest_context(
+    return build_test_context(
         cfg=cfg,
         spec=descriptor.spec,
         execution_policy=get_execution_policy(cfg),
@@ -72,7 +72,7 @@ def test_dynamic_target_preflight_accepts_the_supported_execution_contract(run_m
     [
         ({"run.exec_shift_t1": False}, "after_close decisions"),
         ({"run.exec_allow_after_hours_fixed_price_sell": True}, "after_close decisions"),
-        ({"run.run_mode": "single"}, "portfolio.engine=target_weight and run_mode=curve/assess"),
+        ({"run.run_mode": "single"}, "target_weight strategy does not support single mode"),
         ({"portfolio.force_close_mode": "unsupported"}, "force_close_mode=mark_to_market"),
         ({"portfolio.enable_group_diversify": True}, "signal grouping"),
         ({"portfolio.position_size_method": "volatility"}, "position_size_method overrides"),
@@ -91,8 +91,13 @@ def test_dynamic_target_preflight_rejects_daily_volume_participation_limit() -> 
 def test_target_weight_preset_rejects_daily_volume_participation_limit() -> None:
     context = _context(config_updates={"trade_constraints.enable_volume_limit": True})
     request = SimpleNamespace(
-        run_spec=SimpleNamespace(mode="curve", start_time="20250102", end_time="20250103"),
-        engine_spec=SimpleNamespace(engine_id="target_weight", runtime_config=context.cfg, strategy_spec=object()),
+        run_spec=SimpleNamespace(start_time="20250102", end_time="20250103"),
+        engine_spec=SimpleNamespace(
+            engine_id="target_weight",
+            calculation=context.execution.calculation,
+            runtime_config=context.cfg,
+            strategy_spec=object(),
+        ),
         decision=TargetWeightProgramDecision(
             identity=DecisionIdentity(source="tests.dynamic_target_preflight"),
             plan=object(),
@@ -142,7 +147,9 @@ def test_dynamic_target_preflight_rejects_descriptor_plan_construction_mismatch(
     )
     altered_plan = replace(descriptor.plan, contract_hash=altered_contract.contract_hash)
     altered_descriptor = replace(descriptor, contract=altered_contract, plan=altered_plan)
-    mismatched_context = replace(context, strategy_descriptor=altered_descriptor, strategy_plan=altered_plan)
+    mismatched_context = replace(
+        context, prepared=replace(context.prepared, strategy_descriptor=altered_descriptor, strategy_plan=altered_plan)
+    )
 
     with pytest.raises(DataValidationError, match="does not match its compiled plan"):
         validate_target_weight_context(mismatched_context)

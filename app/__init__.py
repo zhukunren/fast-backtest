@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import inspect
 from collections.abc import Callable
 from typing import Any
 
@@ -40,18 +39,10 @@ def run_application() -> int:
         (get_config, run_backtest_session, read_session_meta_status, read_session_meta_reason) = (
             _load_run_application_deps()
         )
-        session_kwargs: dict[str, Any] = {"raw_print": raw_print, "print_summary": True}
-        try:
-            parameters = inspect.signature(run_backtest_session).parameters
-        except (TypeError, ValueError):
-            parameters = {}
-        if "runtime_host" in parameters or any(
-            parameter.kind == inspect.Parameter.VAR_KEYWORD for parameter in parameters.values()
-        ):
-            from .runtime_service import get_runtime_host
+        from .runtime_request import SessionRequest
 
-            session_kwargs["runtime_host"] = get_runtime_host()
-        outcome = run_backtest_session(get_config(), **session_kwargs)
+        request = SessionRequest.from_config(get_config())
+        outcome = run_backtest_session(request, raw_print=raw_print, print_summary=True)
     except Exception as exc:
         from .runtime_resources import RuntimeCancelledError
 

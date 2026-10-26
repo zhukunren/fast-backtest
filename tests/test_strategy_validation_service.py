@@ -479,7 +479,8 @@ def test_run_validation_case_reaches_v1_session_with_case_overrides(tmp_path: Pa
     )
     captured: dict[str, object] = {}
 
-    def _session(session_cfg, **kwargs):
+    def _session(request, **kwargs):
+        session_cfg = request.config
         captured["strategy_module"] = session_cfg.strategy.module
         captured["start_time"] = session_cfg.backtest.start_time
         captured["end_time"] = session_cfg.backtest.end_time

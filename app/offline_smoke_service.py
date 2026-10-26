@@ -360,7 +360,9 @@ def run_offline_smoke_backtest(
         build_offline_smoke_panel(sample_dir, generated_panel_path)
         effective_panel_path = Path(panel_path).resolve() if panel_path is not None else generated_panel_path
         with offline_smoke_environment(sample_dir, profile_timing=profile_timing, panel_path=effective_panel_path):
-            from backtest.orchestration import run_backtest
+            from backtest.artifacts.runtime import project_run_result_artifacts
+            from backtest.context import RunControl, prepare_backtest
+            from backtest.orchestration import run_prepared_backtest
             from config import apply_config_overrides, get_config
             from core.execution_policy import get_execution_policy
             from core.market_timing import BoardMemberCache
@@ -376,9 +378,9 @@ def run_offline_smoke_backtest(
             execution_policy = get_execution_policy(cfg)
             setup_elapsed_sec = perf_counter() - setup_started
             backtest_started = perf_counter()
-            result = run_backtest(
-                "20250102",
-                "20250331",
+            prepared = prepare_backtest(
+                start_time="20250102",
+                end_time="20250331",
                 cfg=cfg,
                 spec=descriptor.spec,
                 execution_policy=execution_policy,
@@ -387,8 +389,17 @@ def run_offline_smoke_backtest(
                 strategy_descriptor=descriptor,
                 strategy=descriptor.strategy,
                 artifact_policy=artifact_policy,
-                board_member_cache=BoardMemberCache({}),
             )
+            control = RunControl()
+            result = run_prepared_backtest(prepared, control=control, board_member_cache=BoardMemberCache({}))
+            if prepared.artifact_policy.writes_outputs:
+                result = project_run_result_artifacts(
+                    cfg=cfg,
+                    result=result,
+                    strategy_descriptor=prepared.strategy_descriptor,
+                    control=control,
+                    defer_publish=False,
+                )
             return OfflineSmokeRun(
                 result=result,
                 setup_elapsed_sec=setup_elapsed_sec,

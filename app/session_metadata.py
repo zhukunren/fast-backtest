@@ -15,6 +15,8 @@ from backtest.artifacts import (
     publish_artifact_generation,
 )
 from backtest.artifacts.keys import DIAGNOSTICS, RUN_METADATA
+from backtest.artifacts.runtime import project_run_result_artifacts
+from backtest.result import RunResult
 from core.run_events import build_run_event_snapshot
 from core.run_metadata import build_run_metadata, write_run_metadata
 
@@ -22,6 +24,25 @@ from .run_protocol_artifacts import write_artifact_manifest, write_completed_run
 from .runtime import RuntimeContext
 
 _REQUIRED_GENERATION_PROTOCOL_PATHS = ("artifact_manifest", "audit_research", "compiled_plan", "robustness")
+
+
+def stage_session_result(ctx: RuntimeContext, result: RunResult) -> RunResult:
+    """Stage calculation output; diagnostics and metadata join before activation."""
+    prepared = ctx.prepared
+    if prepared is None:
+        raise ValueError("session result requires sealed preparation")
+    if not prepared.artifact_policy.writes_outputs:
+        return result
+    if result.identity.run_id != ctx.run_id:
+        raise ValueError("session result belongs to a different run")
+    return project_run_result_artifacts(
+        cfg=ctx.cfg,
+        result=result,
+        strategy_descriptor=prepared.strategy_descriptor,
+        control=ctx.control,
+        defer_publish=True,
+        logger=ctx.logger,
+    )
 
 
 def read_session_meta_extra(meta: dict[str, Any] | None) -> dict[str, Any]:
@@ -263,6 +284,7 @@ __all__ = [
     "read_session_meta_extra",
     "read_session_meta_reason",
     "read_session_meta_status",
+    "stage_session_result",
     "write_completed_metadata",
     "write_completed_metadata_or_fail",
     "write_failed_metadata",

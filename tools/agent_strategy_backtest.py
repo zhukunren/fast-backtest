@@ -292,42 +292,16 @@ def build_backtest_overrides(
 
 
 def _load_runtime_deps():
-    from app.backtest_session_service import run_backtest_session_with_overrides
+    from app.backtest_session_service import run_backtest_session
     from config import get_config
 
-    return get_config, run_backtest_session_with_overrides
+    return get_config, run_backtest_session
 
 
 def _load_runtime_host():
     from app.runtime_service import get_runtime_host
 
     return get_runtime_host()
-
-
-def _runtime_session_kwargs(run_backtest_session_with_overrides, *, get_runtime_host) -> dict[str, Any]:
-    """Add the resident host when the injected session supports it."""
-
-    try:
-        import inspect
-
-        parameters = inspect.signature(run_backtest_session_with_overrides).parameters
-    except (TypeError, ValueError):
-        parameters = {}
-    supports_host = "runtime_host" in parameters or any(
-        parameter.kind == parameter.VAR_KEYWORD for parameter in parameters.values()
-    )
-    return {"runtime_host": get_runtime_host()} if supports_host else {}
-
-
-def _runtime_accepts_keyword(function: object, name: str) -> bool:
-    """Return whether an injected session seam accepts one named keyword."""
-    try:
-        import inspect
-
-        parameters = inspect.signature(function).parameters
-    except (TypeError, ValueError):
-        return False
-    return name in parameters or any(parameter.kind == parameter.VAR_KEYWORD for parameter in parameters.values())
 
 
 def _dynamic_execution_artifact_policy(overrides: Mapping[str, Any]) -> str | None:
@@ -1199,7 +1173,7 @@ def _run_agent_strategy_backtest_once(
     _write_json(out_dir / "overrides.json", overrides)
 
     try:
-        get_config, run_backtest_session_with_overrides = _load_runtime_deps()
+        get_config, run_backtest_session = _load_runtime_deps()
     except Exception as exc:
         stages["framework"] = {"status": "fail", "failure_stage": "framework_import"}
         payload = _finish_failure(
@@ -1220,24 +1194,19 @@ def _run_agent_strategy_backtest_once(
         return payload
 
     try:
-        base_cfg = get_config(reload=True)
-        session_kwargs: dict[str, Any] = {"raw_print": lambda *args, **kwargs: None, "print_summary": False}
-        if stock_code_list is not None:
-            session_kwargs["stock_code_list"] = tuple(stock_code_list)
-        if prepared_strategy_descriptor is not None:
-            session_kwargs.update(
-                prepared_strategy=prepared_strategy_descriptor.strategy,
-                prepared_strategy_descriptor=prepared_strategy_descriptor,
-            )
-        session_kwargs.update(
-            _runtime_session_kwargs(run_backtest_session_with_overrides, get_runtime_host=_load_runtime_host)
+        from app.runtime_request import SessionRequest
+        from config import apply_config_overrides
+
+        cfg = apply_config_overrides(get_config(reload=True), overrides)
+        request = SessionRequest.from_config(
+            cfg,
+            stock_code_list=stock_code_list,
+            descriptor=prepared_strategy_descriptor,
+            artifact_policy=_dynamic_execution_artifact_policy(overrides) or "none",
         )
-        artifact_policy = _dynamic_execution_artifact_policy(overrides)
-        if artifact_policy is not None:
-            if not _runtime_accepts_keyword(run_backtest_session_with_overrides, "artifact_policy"):
-                raise RuntimeError("target_weight requires a session entrypoint with artifact_policy support")
-            session_kwargs["artifact_policy"] = artifact_policy
-        outcome = run_backtest_session_with_overrides(base_cfg, overrides, **session_kwargs)
+        outcome = run_backtest_session(
+            request, raw_print=lambda *args, **kwargs: None, print_summary=False, runtime_host=_load_runtime_host()
+        )
     except Exception as exc:
         failure = _runtime_failure_details(_latest_runtime_meta(out_dir), fallback=exc)
         stages["framework"] = {

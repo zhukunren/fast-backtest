@@ -5,7 +5,6 @@ from __future__ import annotations
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any, Iterator, Mapping, Protocol
 
 import numpy as np
@@ -15,7 +14,7 @@ from backtest.context import BacktestContext
 from backtest.decisions import Decision, SignalDecisionArtifacts
 from backtest.engines import EngineResult
 from backtest.pipeline_result import SignalPipelineResult, TradeSegmentsBuildResult
-from backtest.result import AssessPayload, CurvePayload, RunResult, SinglePayload, compute_curve_metrics
+from backtest.result import AssessPayload, CurvePayload, RunResult, compute_curve_metrics
 from core.exceptions import DataValidationError
 
 
@@ -61,8 +60,7 @@ class ModeRuntime(Protocol):
     mode: str
     engine_id: str
     logger: Any
-    output_root: Path
-    write_outputs: bool
+    include_report_details: bool
     timer: Any
 
     def _base_result(
@@ -102,7 +100,7 @@ def build_assess_stock_scope(selection: Any, quote_store: Any) -> tuple[set[str]
 
 def run_single(runtime: ModeRuntime) -> RunResult:
     """Run the single-stock mode without composing a portfolio engine."""
-    from backtest.single_runner import run_single_stock
+    from backtest.single_runner import compute_single_stock
 
     spec = runtime.ctx.spec
     if spec is None:
@@ -112,7 +110,7 @@ def run_single(runtime: ModeRuntime) -> RunResult:
         raise DataValidationError("single run requires a compiled StrategyPlan")
     if str(getattr(strategy_plan, "execution_mode", "")).strip().casefold() != "single":
         raise DataValidationError("single run requires a single-mode StrategyPlan")
-    frame = run_single_stock(
+    payload = compute_single_stock(
         cfg=runtime.cfg,
         spec=spec,
         start_time=runtime.start_time,
@@ -120,11 +118,11 @@ def run_single(runtime: ModeRuntime) -> RunResult:
         strategy=runtime.ctx.strategy,
         strategy_plan=strategy_plan,
         execution_policy=runtime.ctx.execution_policy,
-        write_outputs=runtime.write_outputs,
-        logger=runtime.logger,
+        include_artifact_details=runtime.include_report_details,
     )
+    frame = payload.frame
     count = 1 if isinstance(frame, pd.DataFrame) and not frame.empty else 0
-    return runtime._base_result(payload=SinglePayload(frame=frame), signal_stock_count=count)
+    return runtime._base_result(payload=payload, signal_stock_count=count)
 
 
 def run_fixed_rebalance(runtime: ModeRuntime) -> RunResult:
@@ -152,14 +150,11 @@ def run_fixed_rebalance(runtime: ModeRuntime) -> RunResult:
 
     engine_result = runtime._run_engine(decision, nested_stage="fixed_rebalance")
     with runtime.timer.measure("result_projection"):
-        from .result_projection import execution_equity_curve, log_curve_metrics, maybe_plot_equity_curve
+        from .result_projection import execution_equity_curve, log_curve_metrics
 
         execution = engine_result.execution
         equity_curve = execution_equity_curve(execution)
         metrics = compute_curve_metrics(equity_curve)
-        maybe_plot_equity_curve(
-            cfg=runtime.cfg, equity_curve=equity_curve, write_outputs=runtime.write_outputs, timer=runtime.timer
-        )
         log_curve_metrics(logger=runtime.logger, run_id=runtime.ctx.run_id, metrics=metrics)
         payload = CurvePayload(
             engine_id=runtime.engine_id,
@@ -201,21 +196,17 @@ def run_curve(runtime: ModeRuntime) -> RunResult:
             execution_equity_curve,
             execution_trade_summary,
             log_curve_metrics,
-            maybe_plot_equity_curve,
         )
 
         execution = engine_result.execution
         equity_curve = execution_equity_curve(execution)
         metrics = compute_curve_metrics(equity_curve, trade_segments_summary_df=execution_trade_summary(execution))
-        maybe_plot_equity_curve(
-            cfg=runtime.cfg, equity_curve=equity_curve, write_outputs=runtime.write_outputs, timer=runtime.timer
-        )
         log_curve_metrics(logger=runtime.logger, run_id=runtime.ctx.run_id, metrics=metrics)
         topn_segments = build_topn_artifact_segments(
             cfg=runtime.cfg,
             ctx=runtime.ctx,
             pipeline=pipeline,
-            write_outputs=runtime.write_outputs,
+            include_report_details=runtime.include_report_details,
             timer=runtime.timer,
         )
         artifacts = runtime._project_signal_artifacts(pipeline, topn_segments=topn_segments)
@@ -246,12 +237,11 @@ def run_dynamic_target_weight(runtime: ModeRuntime) -> RunResult:
         targets_df=execution.targets_df, portfolio_policy=program.policy.to_dict(), plan_hash=program.plan.plan_hash
     )
     stock_count = int(execution.fills_df["stock_code"].nunique()) if not execution.fills_df.empty else 0
-    if runtime.mode == "assess":
-        if engine_result.assessment_source is None:
-            raise DataValidationError("target_weight assess requires an explicit ledger assessment source")
+    if runtime.ctx.execution.report_kind == "ledger_assessment":
         with runtime.timer.measure("result_projection"):
-            from .assessment_projection import project_assessment_summary
+            from .assessment_projection import project_assessment_summary, project_ledger_assessment
 
+            engine_result = project_ledger_assessment(engine_result, logger=runtime.logger)
             summary_df = project_assessment_summary(
                 runtime.ctx,
                 assessment_source=engine_result.assessment_source,
@@ -263,13 +253,13 @@ def run_dynamic_target_weight(runtime: ModeRuntime) -> RunResult:
                 engine_id=runtime.engine_id,
                 summary_df=(summary_df if isinstance(summary_df, pd.DataFrame) and not summary_df.empty else None),
                 decision_artifacts=artifacts,
-                execution=execution,
+                execution=engine_result.execution,
             )
         return runtime._base_result(
             payload=payload, signal_stock_count=stock_count, diagnostics=engine_result.diagnostics
         )
-    if runtime.mode != "curve":
-        raise DataValidationError("target_weight supports only curve or assess mode")
+    if runtime.ctx.execution.report_kind != "curve":
+        raise DataValidationError("target_weight supports only curve or ledger assessment reports")
     payload = CurvePayload(
         engine_id=runtime.engine_id,
         decision_artifacts=artifacts,

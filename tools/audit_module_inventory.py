@@ -9,6 +9,7 @@ import json
 import re
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterable, Mapping
 
@@ -203,7 +204,7 @@ def _validate_experimental_import_boundaries(paths: Iterable[str], root: Path) -
     return failures
 
 
-def _strategy_mode(path: str, root: Path) -> str | None:
+def _strategy_contract(path: str, root: Path) -> tuple[str, tuple[str, ...]] | None:
     try:
         tree = ast.parse((root / path).read_text(encoding="utf-8"), filename=path)
     except (OSError, SyntaxError):
@@ -218,8 +219,9 @@ def _strategy_mode(path: str, root: Path) -> str | None:
 
         descriptor = load_strategy_descriptor(module_name, reload_module=True)
     except Exception:
-        return "unknown"
-    return str(descriptor.strategy.STRATEGY_META.get("execution_mode", "panel")).strip().casefold()
+        return "unknown", ()
+    mode = str(descriptor.strategy.STRATEGY_META.get("execution_mode", "panel")).strip().casefold()
+    return mode, tuple(descriptor.requirements.capabilities)
 
 
 def _workspace_counts(paths: list[str], root: Path, *, tool_entrypoints: list[str]) -> dict[str, Any]:
@@ -228,8 +230,11 @@ def _workspace_counts(paths: list[str], root: Path, *, tool_entrypoints: list[st
     strategy_paths = [
         path for path in paths if path.startswith("strategy_library/") or path.startswith("web/strategy_library/")
     ]
-    strategy_modes = [(path, mode) for path in strategy_paths if (mode := _strategy_mode(path, root)) is not None]
-    modes = [mode for _, mode in strategy_modes]
+    strategy_contracts = [
+        (path, contract) for path in strategy_paths if (contract := _strategy_contract(path, root)) is not None
+    ]
+    modes = [contract[0] for _, contract in strategy_contracts]
+    capabilities = Counter(capability for _, contract in strategy_contracts for capability in contract[1])
     test_paths = [path for path in paths if path.startswith("tests/") or path.startswith("web/tests/")]
     return {
         "tools": {
@@ -242,7 +247,8 @@ def _workspace_counts(paths: list[str], root: Path, *, tool_entrypoints: list[st
             "panel": modes.count("panel"),
             "single": modes.count("single"),
             "fixed_rebalance": modes.count("fixed_rebalance"),
-            "web_owners": sum(path.startswith("web/strategy_library/") for path, _ in strategy_modes),
+            "web_owners": sum(path.startswith("web/strategy_library/") for path, _ in strategy_contracts),
+            "capabilities": dict(sorted(capabilities.items(), key=lambda item: item[0].casefold())),
         },
         "tests": {
             "python_files": len(test_paths),

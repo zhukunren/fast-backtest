@@ -8,54 +8,65 @@ global. Cached arrays are copied once and then exposed read-only.
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Mapping
-from typing import Any
-
-import numpy as np
+from collections.abc import Callable
+from typing import Any, TypedDict
 
 from core.research_identity import stable_hash
 
 from .plan_cache_keys import (
     DEFAULT_NODE_CACHE_BYTES,
     NODE_CACHE_KEY_SCHEMA_VERSION,
-    PLAN_CACHE_SCHEMA_VERSION,
-    CachedSignalBatch,
-    FeatureCacheKey,
     NodeCacheKey,
-    PanelSnapshotKey,
-    SignalCacheKey,
-    _freeze_array,
-    _freeze_columns,
     _freeze_node_value,
     _node_value_bytes,
     _NodeFlight,
 )
 
 
-class ExecutionCache:
-    """Explicit bounded cache for feature and signal plan results."""
+class _NodeStats(TypedDict):
+    hits: int
+    misses: int
+    waits: int
+    computations: int
+    hit_bytes: int
+    failures: int
+    invalidations: int
+    evictions: int
+    reclaims: int
+    reclaimed_bytes: int
+    oversize: int
+    stale_results: int
+    miss_reasons: dict[str, int]
 
-    def __init__(
-        self,
-        *,
-        max_feature_entries: int = 2,
-        max_signal_entries: int = 2,
-        max_node_entries: int = 128,
-        max_node_bytes: int = DEFAULT_NODE_CACHE_BYTES,
-    ) -> None:
-        if (
-            int(max_feature_entries) < 1
-            or int(max_signal_entries) < 1
-            or int(max_node_entries) < 1
-            or int(max_node_bytes) < 1
-        ):
+
+class _ExecutionCacheStats(TypedDict):
+    node_entries: int
+    node_bytes: int
+    memory_bytes: int
+    node_inflight: int
+    node_hits: int
+    node_misses: int
+    node_waits: int
+    node_computations: int
+    node_hit_bytes: int
+    node_failures: int
+    node_invalidations: int
+    node_evictions: int
+    node_reclaims: int
+    node_reclaimed_bytes: int
+    node_oversize: int
+    node_stale_results: int
+    node_miss_reasons: dict[str, int]
+
+
+class ExecutionCache:
+    """Explicit bounded cache for pure execution node results."""
+
+    def __init__(self, *, max_node_entries: int = 128, max_node_bytes: int = DEFAULT_NODE_CACHE_BYTES) -> None:
+        if int(max_node_entries) < 1 or int(max_node_bytes) < 1:
             raise ValueError("cache entry limits must be >= 1")
-        self.max_feature_entries = int(max_feature_entries)
-        self.max_signal_entries = int(max_signal_entries)
         self.max_node_entries = int(max_node_entries)
         self.max_node_bytes = int(max_node_bytes)
-        self._features: dict[FeatureCacheKey, Mapping[str, np.ndarray]] = {}
-        self._signals: dict[SignalCacheKey, CachedSignalBatch] = {}
         self._nodes: dict[NodeCacheKey, Any] = {}
         self._node_bytes = 0
         self._node_generations: dict[str, int] = {}
@@ -63,9 +74,7 @@ class ExecutionCache:
         self._lock = threading.RLock()
         self._memory_bytes = 0
         self._memory_accountant: Callable[[int], None] | None = None
-        self._hits = {"feature": 0, "signal": 0}
-        self._misses = {"feature": 0, "signal": 0}
-        self._node_stats = {
+        self._node_stats: _NodeStats = {
             "hits": 0,
             "misses": 0,
             "waits": 0,
@@ -89,18 +98,10 @@ class ExecutionCache:
                 accountant(self._memory_bytes)
             self._memory_accountant = accountant
 
-    def _account_memory_locked(self, *, features=None, signals=None, nodes=None) -> None:
+    def _account_memory_locked(self, *, nodes=None) -> None:
         seen: set[int] = set()
-        feature_values = self._features if features is None else features
-        signal_values = self._signals if signals is None else signals
         node_values = self._nodes if nodes is None else nodes
-        amount = sum(
-            _node_value_bytes(value, _seen=seen) for value in (*feature_values.values(), *node_values.values())
-        )
-        for signal in signal_values.values():
-            amount += _node_value_bytes(signal.columns, _seen=seen)
-            amount += _node_value_bytes(signal.buy_raw, _seen=seen)
-            amount += _node_value_bytes(signal.sell_raw, _seen=seen)
+        amount = sum(_node_value_bytes(value, _seen=seen) for value in node_values.values())
         if self._memory_accountant is not None:
             self._memory_accountant(amount)
         self._memory_bytes = amount
@@ -122,71 +123,6 @@ class ExecutionCache:
 
         with self._lock:
             self._node_stats["computations"] += 1
-
-    def get_features(self, key: FeatureCacheKey) -> Mapping[str, np.ndarray] | None:
-        with self._lock:
-            value = self._features.get(key)
-            self._hits["feature"] += int(value is not None)
-            self._misses["feature"] += int(value is None)
-            return value
-
-    def put_features(self, key: FeatureCacheKey, columns: Mapping[str, object], *, row_count: int) -> None:
-        value = _freeze_columns(columns, row_count=row_count)
-        with self._lock:
-            features = dict(self._features)
-            features.pop(key, None)
-            features[key] = value
-            while len(features) > self.max_feature_entries:
-                features.pop(next(iter(features)))
-            self._account_memory_locked(features=features)
-            self._features = features
-
-    def get_signal(self, key: SignalCacheKey) -> CachedSignalBatch | None:
-        with self._lock:
-            value = self._signals.get(key)
-            self._hits["signal"] += int(value is not None)
-            self._misses["signal"] += int(value is None)
-            return value
-
-    def put_signal(
-        self,
-        key: SignalCacheKey,
-        *,
-        feature_names: tuple[str, ...],
-        signal_names: tuple[str, ...],
-        columns: Mapping[str, object],
-        buy_raw: object,
-        sell_raw: object,
-        row_count: int,
-    ) -> None:
-        normalized_feature_names = tuple(str(name).strip() for name in feature_names)
-        normalized_signal_names = tuple(str(name).strip() for name in signal_names)
-        all_names = normalized_feature_names + normalized_signal_names
-        if len(set(all_names)) != len(all_names):
-            raise ValueError("feature and signal cache column names must be unique")
-        frozen_columns = _freeze_columns(columns, row_count=row_count)
-        if tuple(frozen_columns) != all_names:
-            raise ValueError(
-                "signal cache columns do not match feature/signal name order: "
-                f"expected={all_names} got={tuple(frozen_columns)}"
-            )
-        value = CachedSignalBatch(
-            feature_names=normalized_feature_names,
-            signal_names=normalized_signal_names,
-            columns=frozen_columns,
-            buy_raw=_freeze_array(buy_raw, row_count=row_count, name="buy_raw"),
-            sell_raw=_freeze_array(sell_raw, row_count=row_count, name="sell_raw"),
-        )
-        if value.buy_raw.dtype != np.dtype(bool) or value.sell_raw.dtype != np.dtype(bool):
-            raise ValueError("cached buy_raw and sell_raw must use bool dtype")
-        with self._lock:
-            signals = dict(self._signals)
-            signals.pop(key, None)
-            signals[key] = value
-            while len(signals) > self.max_signal_entries:
-                signals.pop(next(iter(signals)))
-            self._account_memory_locked(signals=signals)
-            self._signals = signals
 
     @staticmethod
     def _require_node_key(key: object) -> NodeCacheKey:
@@ -261,12 +197,13 @@ class ExecutionCache:
             generation = self._node_generations.get(digest, 0)
             flight_key = (digest, generation)
             flight = self._node_inflight.get(flight_key)
-            owner = flight is None
-            if owner:
+            if flight is None:
+                owner = True
                 self._record_node_miss_locked("cache_lookup")
                 flight = _NodeFlight(generation=generation)
                 self._node_inflight[flight_key] = flight
             else:
+                owner = False
                 self._record_node_miss_locked("inflight")
                 self._node_stats["waits"] += 1
 
@@ -334,15 +271,9 @@ class ExecutionCache:
                 self._node_stats["invalidations"] += 1
         return tuple(digests)
 
-    def stats(self) -> dict[str, int]:
+    def stats(self) -> _ExecutionCacheStats:
         with self._lock:
             return {
-                "feature_entries": len(self._features),
-                "signal_entries": len(self._signals),
-                "feature_hits": self._hits["feature"],
-                "feature_misses": self._misses["feature"],
-                "signal_hits": self._hits["signal"],
-                "signal_misses": self._misses["signal"],
                 "node_entries": len(self._nodes),
                 "node_bytes": self._node_bytes,
                 "memory_bytes": self._memory_bytes,
@@ -364,9 +295,7 @@ class ExecutionCache:
 
     def clear(self) -> None:
         with self._lock:
-            self._account_memory_locked(features={}, signals={}, nodes={})
-            self._features.clear()
-            self._signals.clear()
+            self._account_memory_locked(nodes={})
             for digest in {
                 *self._node_generations,
                 *(digest for digest, _generation in self._node_inflight),
@@ -375,8 +304,6 @@ class ExecutionCache:
                 self._node_generations[digest] = self._node_generations.get(digest, 0) + 1
             self._nodes.clear()
             self._node_bytes = 0
-            self._hits = {"feature": 0, "signal": 0}
-            self._misses = {"feature": 0, "signal": 0}
             self._node_stats = {
                 "hits": 0,
                 "misses": 0,
@@ -395,19 +322,9 @@ class ExecutionCache:
 
 
 def parameter_digest(value: Any) -> str:
-    """Hash a declared feature/signal parameter payload."""
+    """Hash a declared node parameter payload."""
 
     return stable_hash(value)
 
 
-__all__ = [
-    "CachedSignalBatch",
-    "ExecutionCache",
-    "FeatureCacheKey",
-    "NodeCacheKey",
-    "NODE_CACHE_KEY_SCHEMA_VERSION",
-    "PLAN_CACHE_SCHEMA_VERSION",
-    "PanelSnapshotKey",
-    "SignalCacheKey",
-    "parameter_digest",
-]
+__all__ = ["ExecutionCache", "NodeCacheKey", "NODE_CACHE_KEY_SCHEMA_VERSION", "parameter_digest"]

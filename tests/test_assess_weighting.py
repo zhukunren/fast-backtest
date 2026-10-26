@@ -11,9 +11,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.context import create_backtest_context
 from backtest.evaluation.assess import build_assess_summary_from_segments
 from core.local_artifact_paths import pytest_workspace_root
+from tests_support.backtest_execution import build_test_context
 
 
 def _make_cfg():
@@ -94,7 +94,7 @@ def test_assess_summary_applies_risk_position_weighting():
         nv_ratios=(1.0, 0.8, 0.5, 0.3),
         dd_ratios=(1.0, 0.8, 0.5, 0.3),
     )
-    ctx = create_backtest_context(cfg=cfg, spec=spec, execution_policy=policy, risk_cfg=risk_cfg)
+    ctx = build_test_context(cfg=cfg, spec=spec, execution_policy=policy, risk_cfg=risk_cfg)
 
     trading_df = pd.DataFrame(
         {
@@ -161,7 +161,7 @@ def test_assess_summary_handles_duplicate_trade_dates_from_segments():
         nv_ratios=(1.0, 0.8, 0.5, 0.3),
         dd_ratios=(1.0, 0.8, 0.5, 0.3),
     )
-    ctx = create_backtest_context(cfg=cfg, spec=spec, execution_policy=policy, risk_cfg=risk_cfg)
+    ctx = build_test_context(cfg=cfg, spec=spec, execution_policy=policy, risk_cfg=risk_cfg)
 
     trading_df = pd.DataFrame(
         {
@@ -211,7 +211,7 @@ def test_assess_summary_uses_processed_slot_trades_for_partial_sell_roundtrip():
         nv_ratios=(1.0, 0.8, 0.5, 0.3),
         dd_ratios=(1.0, 0.8, 0.5, 0.3),
     )
-    ctx = create_backtest_context(cfg=cfg, spec=spec, execution_policy=policy, risk_cfg=risk_cfg)
+    ctx = build_test_context(cfg=cfg, spec=spec, execution_policy=policy, risk_cfg=risk_cfg)
 
     trading_df = pd.DataFrame(
         {

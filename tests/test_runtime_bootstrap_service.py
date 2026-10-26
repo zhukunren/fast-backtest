@@ -12,7 +12,9 @@ if str(ROOT) not in sys.path:
 
 import app.runtime_bootstrap_service as bootstrap_module
 from app import backtest_session_service as session_service
-from app.runtime_request import RuntimeRequest
+from app.runtime import RunPreparation, RuntimeContext
+from app.runtime_request import RuntimeRequest, SessionRequest
+from backtest.artifacts import ArtifactPolicy
 from core.caching.plan_cache import ExecutionCache
 from core.logging import close_run_logger
 
@@ -45,7 +47,14 @@ def test_session_builder_preserves_request_identity_through_kwargs_wrapper(tmp_p
         paths=SimpleNamespace(signal_data=tmp_path / "default" / "signal_data"),
         strategy=SimpleNamespace(module="strategy_library.builtin.offline_smoke"),
     )
-    request = RuntimeRequest(run_id="explicit-session", output_root=tmp_path / "requested") if resident else None
+    runtime_request = (
+        RuntimeRequest(
+            config=cfg, output_policy=ArtifactPolicy.NONE, run_id="explicit-session", output_root=tmp_path / "requested"
+        )
+        if resident
+        else None
+    )
+    request = SessionRequest(runtime_request) if runtime_request else SessionRequest.from_config(cfg)
     service = bootstrap_module.RuntimeBootstrapService()
     cache = ExecutionCache()
 
@@ -53,22 +62,21 @@ def test_session_builder_preserves_request_identity_through_kwargs_wrapper(tmp_p
         return service.build_runtime(*args, **kwargs)
 
     ctx = session_service._build_session_context(
-        cfg,
+        request,
         raw_print=lambda *args: None,
         bootstrap=SimpleNamespace(build_runtime=build_runtime),
-        runtime_request=request,
-        runtime_resources=None,
-        execution_cache=cache,
+        resources=SimpleNamespace(request=request.runtime, execution_cache=cache),
     )
     try:
-        if request is not None:
-            assert ctx.run_id == request.run_id
-            assert ctx.output_root == request.output_root
+        if runtime_request is not None:
+            assert ctx.run_id == runtime_request.run_id
+            assert ctx.output_root == runtime_request.output_root
         else:
             assert ctx.run_id
             assert ctx.output_root == cfg.paths.signal_data.parent
         assert ctx.run_meta_dir == ctx.output_root / "run_meta"
-        assert ctx.runtime_request is request
+        assert ctx.cfg is request.config
+        assert ctx.runtime_request is request.runtime
         assert ctx.execution_cache is cache
     finally:
         close_run_logger(ctx.logger)
@@ -81,14 +89,15 @@ def test_session_identity_is_not_silently_dropped_for_an_incompatible_bootstrap(
         calls.append("built")
         return SimpleNamespace()
 
+    request = SessionRequest(
+        RuntimeRequest(config=SimpleNamespace(), output_policy=ArtifactPolicy.NONE, output_root=tmp_path)
+    )
     with pytest.raises(TypeError, match="run_id"):
         session_service._build_session_context(
-            SimpleNamespace(),
+            request,
             raw_print=lambda *args: None,
             bootstrap=SimpleNamespace(build_runtime=build_runtime),
-            runtime_request=RuntimeRequest(output_root=tmp_path),
-            runtime_resources=None,
-            execution_cache=None,
+            resources=SimpleNamespace(request=request.runtime, execution_cache=None),
         )
     assert calls == []
 
@@ -116,28 +125,27 @@ def test_session_load_policy_survives_kwargs_wrappers(resident: bool, monkeypatc
     )
     stage = session_service._FailureStage()
     preparation = session_service._prepare_session_strategy(
-        ctx,
-        ctx.cfg,
-        bootstrap=bootstrap,
-        event_logger=None,
-        prepared_strategy=None,
-        prepared_strategy_descriptor=None,
-        runtime_request=RuntimeRequest(output_root=tmp_path) if resident else None,
-        stage=stage,
+        ctx, bootstrap=bootstrap, event_logger=None, descriptor=None, reload_module=not resident, stage=stage
     )
-    assert preparation.ready and preparation.strategy is strategy
-    assert preparation.spec is spec and preparation.risk_cfg is risk
+    assert preparation.ready and ctx.preparation.strategy is strategy
+    assert ctx.strategy_spec is spec and ctx.risk_cfg is risk
     assert loads == [not resident]
 
 
-def _make_ctx(*, quiet: bool = True, universe_prefixes: tuple[str, ...] = ("300", "688")) -> SimpleNamespace:
-    return SimpleNamespace(
-        cfg=SimpleNamespace(
-            run=SimpleNamespace(quiet=quiet, compute_metrics=False, build_topn_trade_segments_report=False),
-            backtest=SimpleNamespace(universe_prefixes=universe_prefixes, exclude_bj=True, exclude_st=True),
-            strategy=SimpleNamespace(module="strategy_library.builtin.offline_smoke"),
+def _make_ctx(*, quiet: bool = True, universe_prefixes: tuple[str, ...] = ("300", "688")) -> RuntimeContext:
+    return RuntimeContext(
+        _inputs=RunPreparation(
+            cfg=SimpleNamespace(
+                run=SimpleNamespace(quiet=quiet, compute_metrics=False, build_topn_trade_segments_report=False),
+                backtest=SimpleNamespace(universe_prefixes=universe_prefixes, exclude_bj=True, exclude_st=True),
+                strategy=SimpleNamespace(module="strategy_library.builtin.offline_smoke"),
+            )
         ),
+        start_ts=0.0,
         run_id="bootstrap_test",
+        output_root=None,
+        run_meta_dir=Path("output/run_meta"),
+        tag_log_path=Path("output/logs/bootstrap_test.log"),
         raw_print=lambda *args: None,
         logger=_LoggerStub(),
         warn_collector=SimpleNamespace(emit_summary=lambda raw_print: None),
@@ -320,7 +328,7 @@ def test_log_strategy_contract_warns_when_risk_thresholds_out_of_order(monkeypat
     descriptor = SimpleNamespace(
         strategy=strategy, spec=spec, risk_control=risk_cfg, advanced=advanced, contract_hash="contract-abc123"
     )
-    ctx.strategy_descriptor = descriptor
+    ctx.preparation.strategy_descriptor = descriptor
     requirements = object()
     preflight_calls: list[dict[str, object]] = []
 
@@ -395,7 +403,7 @@ def _dynamic_strategy_context(*, engine_id="target_weight", run_mode="curve"):
     ctx.cfg.panel = SimpleNamespace(source="parquet")
     ctx.cfg.portfolio = SimpleNamespace(engine=engine_id)
     ctx.cfg.run.run_mode = run_mode
-    ctx.strategy_descriptor = descriptor
+    ctx.preparation.strategy_descriptor = descriptor
     return ctx, strategy
 
 
@@ -432,7 +440,7 @@ def test_bootstrap_rejects_signal_strategy_on_dynamic_engine():
     ctx.cfg.portfolio = SimpleNamespace(engine="target_weight")
     ctx.cfg.run.run_mode = "curve"
     strategy = object()
-    ctx.strategy_descriptor = SimpleNamespace(strategy=strategy, spec=object(), risk_control=object())
+    ctx.preparation.strategy_descriptor = SimpleNamespace(strategy=strategy, spec=object(), risk_control=object())
 
     with pytest.raises(ValueError, match="decision kind does not match"):
         bootstrap_module.RuntimeBootstrapService().log_strategy_contract(ctx, strategy)

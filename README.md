@@ -64,6 +64,9 @@ Python 3.12 也已验证 NumPy 2.5.3 与同一 Numba/llvmlite 组合。CI 保留
 `requirements.txt` 限制 NumPy `<2.6`、Numba `>=0.68,<0.69`，完整工作区同时安装 Matplotlib。
 请在项目 `.venv` 中启动 CLI 和 Web；依赖更新后，已运行进程需要重启才能加载新原生后端。
 
+2026-10-26 的安全约束更新固定 certifi 2026.10.19、filelock 4.2.1、Pillow 13.0.0 和
+setuptools 84.1.0；构建环境与 CI 继续使用同一份 `constraints-ci.txt`，Python 最低版本保持 3.11。
+
 Windows 的 MiniRacer 下限为 0.14.1，CI 锁定同版本；原有中文项目和虚拟环境路径可继续使用。
 旧版 0.12.4 在中文路径下加载独立 V8 快照可能导致原生崩溃，修改终端编码不能解决。
 激活项目虚拟环境后，可执行 `python -m pip install --upgrade mini-racer -c constraints-ci.txt` 更新。
@@ -349,6 +352,7 @@ CI 中的 lint、格式和发布审计统一由完整门禁执行一次。维护
 验证提速保留原检查结果和阈值：策略相似度先用上界筛选，候选配对仍精确比较；清单在同次审计中
 复用工具入口扫描。公共源码导出批量读取 `HEAD` 的原始文件内容，公开版 CI 在导出的候选目录中
 安装依赖并完成审计、离线与 Web 验证，见 [公开版验证](docs/full/public_release.md)。
+候选包含声明的共享量化/因子运行包和通用因子模板；生成的私有因子不进入导出。
 
 当前门槛：
 - Python 测试：已记录的非外部套件结果见 `config/module_inventory.json` 的 `quality_sources.last_full_non_external_run`；当前测试文件数量见 inventory 审计报告的 `counts.tests`
@@ -699,6 +703,40 @@ MIT。详见 `LICENSE`
 `load_strategy_or_fail` 必须接受 `reload_module`；包装器应转发这些关键字参数。
 常驻会话显式使用请求身份与输出根，并禁用模块重载；完整合同见
 [当前架构](docs/architecture/CURRENT_ARCHITECTURE.md)。
+
+程序化会话先应用配置覆盖，再通过 `SessionRequest.from_config(cfg, ...)` 构造请求，
+然后调用 `run_backtest_session(request, print_summary=True)`。股票范围、产物政策、
+预加载 `descriptor` 和资源要求在构造请求时确定；会话入口只接收这一份业务输入。
+需要指定 run id 或输出根时，先构造含配置与 `ArtifactPolicy` 的 `RuntimeRequest`，
+再用 `SessionRequest(runtime)` 包装。缺失字段会直接报错，不从另一份配置补齐。
+内部执行使用请求的配置快照，不依赖调用方配置对象的身份。
+
+准备阶段通过 `RunPreparation` 解析政策、策略和股票池，完成后封存为应用与计算共用的
+`PreparedBacktest`；每次执行独立创建账户与时序缓存。自定义 bootstrap 应返回 `RuntimeContext`，
+准备字段通过 `ctx.preparation` 写入；准备完成后这些字段只读。建议复用
+`RuntimeBootstrapService.build_runtime` 创建上下文。阶段与迁移边界见
+[主执行链计划](docs/architecture/V1_EXECUTION_CORE_REFACTOR_PLAN_2026-10-20.md)。
+
+嵌入式调用 `run_prepared_backtest(prepared, ...)` 只计算并返回 `RunResult`，即使准备时选择
+`ArtifactPolicy.FULL` 也不写文件或绘图；该政策在计算阶段控制报告明细。CLI/Web 会话随后显式暂存
+产物，在诊断和协议元数据齐备后发布。纯计算工具显式调用 `prepare_backtest()` 和
+`run_prepared_backtest()`，需要写出时再调用 `project_run_result_artifacts()`，并传入同一
+`RunControl` 与明确的 `defer_publish`。旧 `run_backtest()` 和
+`run_backtest_session_with_overrides()` 已移除。运行会话仍写日志和元数据。
+
+broker、固定调仓与动态目标仓位共用账户阶段顺序和日末估值边界。固定调仓先按开盘信息冻结数量，
+再在配置指定的开/收盘时点执行，收盘卖出资金不能反向支持当日开盘买入；动态目标仍在收盘决策、
+下一交易日开盘执行。各引擎原有 T+1、缺价与受阻重试政策保持。
+
+准备结果还固定数据范围、决策来源、账户模型、计算任务和报告用途；旧 `engine/run_mode` 配置由
+内置注册表转换一次。`legacy/slot/slot_broker` 的 `assess` 保持信号交易段评估，
+`broker/target_weight` 的 `assess` 保持实际账本评估；`fixed_rebalance` 仍只支持 `curve`。
+引擎请求使用显式计算政策，报告投影不再通过 `run_mode` 改变计算分支。
+程序化结果的 `diagnostics.values["execution_profile"]` 可查看本轮已解析的口径。
+
+面板输入在 `PricePanel.from_frame()` 边界复制并封存，后续修改调用方 DataFrame 不会改变运行输入。
+内部共享特征计划通过 `RowSpace.from_panel(panel)` 复用同一行索引及只读数组；作者登记的特征与信号
+仍复制输入。封存后的批量执行仅传递面板和内存估计字节数，不再为并行调度保留原始 DataFrame。
 
 执行失败按阶段和异常类型统一报告；报告通道故障保留原始异常。完成产物提交后，
 日志或通知故障不会将成功回测改记为失败，产物发布本身仍须通过完整性校验。

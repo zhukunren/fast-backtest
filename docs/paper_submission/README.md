@@ -1,4 +1,15 @@
-# ESWA 投稿项目文档索引
+# 论文投稿项目文档索引
+
+## Current SoftwareX V2（当前工作线）
+
+当前版本的 SoftwareX 重规划见：
+
+- [SoftwareX Current-Version V2 Plan](softwarex_current_v2_plan.md)：当前版本边界、研究问题、证据门禁、发布流程和写作结构。
+- [SoftwareX Current-Version V2 Manuscript](softwarex_current_v2_manuscript.md)：英文稿件初稿；所有尚未由最终 release 证明的数字均标记为 `EVIDENCE REQUIRED`。
+
+这两份文件以当前 V1 工作区完成 E07-E08、冻结输入、形成干净 release candidate 为前提。旧的
+`softwarex_manuscript.md`、`research_snapshot_release.md`、`supplementary_material.md` 和旧 DOI
+只描述历史 `softwarex-v1.0.0` 评价对象，不得直接作为当前版本结果。
 
 ## 中科院二区研究设计 V3
 

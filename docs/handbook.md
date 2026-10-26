@@ -50,7 +50,7 @@ main.py
 -> strategies.api.load_strategy()
 -> strategy_library.<family>.<module>.Strategy
 -> LoadedStrategyDescriptor.plan
--> backtest.orchestration.run_backtest()
+-> SessionRequest -> prepare_backtest() -> run_prepared_backtest()
 -> BacktestOrchestrator
 -> Decision -> compose_engine().run(EngineRequest)
 -> backtest.result.RunResult
@@ -59,7 +59,8 @@ main.py
 `run_mode` 支持：
 
 - `curve`：完整 panel 决策 -> TopN 信号组合或动态目标权重 -> 组合净值。
-- `assess`：完整 panel 决策 -> 实际成交驱动的交易段评估。
+- `assess`：完整 panel 决策 -> 显式评估政策；`legacy/slot/slot_broker` 评估信号交易段，
+  `broker/target_weight` 评估实际成交账本。
 - `single`：`build_single_signals` -> 单票净值和可选图表。
 
 结果统一返回 schema-v2 `backtest.result.RunResult`。读侧先按 `CurvePayload`、`AssessPayload`
@@ -169,8 +170,9 @@ validation 时进入任务；coverage、性能、回测可复现性和研究治�
   成交重建和实际交易段投影；`backtest.evaluation.assess` 只组合风险权重与评估摘要，旧 assess 导出位置
   保持不变。
 - `backtest.orchestration.result_projection` 统一拥有 execution/artifact/TopN 投影和净值日志，
-  `assessment_projection` 统一拥有显式 assessment source 到 summary 的分派；`runner` 保留模式路由、
-  生命周期和输出发布顺序。
+  `assessment_projection` 统一拥有显式 assessment source 到 summary 的分派，以及动态账本的终端持仓
+  交易段投影；同一计算结果可生成评估报告，无需再次执行账户。`runner` 保留准备后路由、
+  计算编排和直接调用适配。准备后的计算入口不写盘，输出暂存、诊断和最终发布由应用会话编排。
 - `web.library_metadata_contract` 统一拥有本地源码 identity、目录边界和描述 manifest 的
   schema/hash fail-closed 校验；`web.library_runtime_batch` 保留顺序批量入口与 progress lease。
   Web API 的有限队列和全局 worker 槽位由 `web.backtest_queue` 管理，`web.library_queue_runtime`
@@ -179,12 +181,28 @@ validation 时进入任务；coverage、性能、回测可复现性和研究治�
   不复制 catalog/detail/health 或 schema-v2 缓存语义。
 - `PricePanel` 在读取边界一次规范化并 seal 行情；`PanelIndex` 固定 stock/date offset、日期排列和同股
   next-row 关系。
+- `PricePanel.from_frame()` 将调用方的 key 与行情数组复制到独立存储，不修改调用方数组的可写性。
+  已映射的只读 snapshot 继续按原租约借用。批量入口封存后只返回面板、内存字节数和 sidecar；
+  原始 DataFrame 不再随执行参数留存。内存估计包含原输入深度估计及位置索引，worker 门槛保持。
+- `RowSpace.from_panel()` 在面板寿命内复用同一行空间，直接借用 `PanelIndex` 的资产/日期索引；
+  因子 `RowSpace.from_frame()` 也使用同一索引构造器，并保持原 int64 行 id。策略面板保留 int32 行 id。
+  horizon 视图复用基础索引，按官方日历与实际资产/日期键定位目标，不用缺行情后的下一条记录代替目标日。
+- 布局身份包含实际行排列和 dtype，按封存数组字节计算并缓存；同样股票、日期集合与分组长度下的
+  不同缺行情位置不能碰撞。RowSpace 身份另外包含 universe、eligibility、availability、日历与目标映射。
+  NodeCacheKey 仍校验并冻结完整依赖，仅将 digest 从重复访问时计算改为构造时计算一次。
 - `ColumnStore` 只登记与 panel 等长的只读派生数组；`QuoteStore` 在组合执行中复用相同索引，不再拆出
   逐股 DataFrame 或维护第二份价格 cache。
-- `backtest.execution_state_machine.ExecutionStateMachine` 统一提交 allocation、broker 和
-  fixed-rebalance 的日期/阶段顺序；它只拥有顺序，不拥有第二份资金或成交语义。`ExecutionCache` 只能由
+- 作者特征/信号登记复制数组，即使作者已标为只读；已封存的内部 FeatureStore 输出通过专用借用入口
+  进入 ColumnStore。BaseColumnStore 拒绝底层仍可写的只读视图，借用切片的 memory_bytes 计入完整底层
+  数组或 bytes 缓冲区并去重。缓存淘汰、清空失败和 snapshot 租约释放仍沿用既有资源所有者。
+- `backtest.execution_state_machine.ExecutionStateMachine` 统一提交日期/阶段顺序；
+  `AccountPhases` / `run_account_days()` 为 broker、fixed-rebalance 和 target-weight 固定真实账户阶段：
+  先结算库存，再按开盘/收盘卖买、同日退出、日末快照和收盘决策执行。固定调仓在开盘冻结数量，
+  收盘卖出不能给当日开盘买入提供现金；动态目标在卖出阶段完成后执行买入，执行途中不能替换目标。
+  `portfolio_quotes` 共用账户估值与快照，保留各路径的缺价政策；资金和成交仍由唯一 `SimpleBroker` 拥有。
+  `ExecutionCache` 只能由
   调用方显式注入，按 immutable snapshot、PIT、schema、sidecar、universe、窗口、plan hash 和参数 hash
-  命中只读 feature/signal arrays。
+  命中只读纯节点结果；旧 feature/signal 整批缓存已删除，信号阶段始终按本次请求重新执行。
 - `core.caching.price_frame` 与 `core.caching.price_l2` 只服务读取/规范化工具，不是 curve/assess 的
   runtime facade 或执行路径选择器。
 - `runtime_lifecycle.reset` 以固定、延迟导入的函数清单清理测试进程状态；没有动态 registry、模块导入期
@@ -256,12 +274,21 @@ validation 时进入任务；coverage、性能、回测可复现性和研究治�
 ## 7. A 股交易语义
 
 - V1 支持 `legacy`、`slot`、`slot_broker`、`broker`、`fixed_rebalance`、`target_weight` 六个内置 engine id；不可变
-  built-in registry 统一拥有 ID、惰性 factory 和通用 capability，`single` 不进入组合 engine，
+  `engines.contracts` 单一声明 ID 和执行政策，built-in registry 将同一份定义与惰性 factory 绑定；
+  准备阶段不依赖具体引擎。`single` 不进入组合 engine，
   `fixed_rebalance` 只支持 `curve`，`target_weight` 只支持受限的 `curve/assess`。
-- `legacy/slot/slot_broker` 共享 vectorized preset，但由 preset 显式选择 close/cash 记账和账本投影；`broker` 使用订单、成交和持仓账本；`fixed_rebalance` 消费配置目标权重 Decision；`target_weight` 消费策略程序生成的目标权重并使用共享 broker 账本。
+- 准备阶段将旧 `engine/run_mode` 配置解析为不可变 `ResolvedExecution`，固定数据范围、决策来源、
+  账户模型、计算任务和报告用途。引擎仅消费 `CalculationPolicy`；`RunSpec` 只含日期范围。
+  supported modes、execution kinds 和 requires-strategy 从注册表政策派生，不保留重复声明。
+- `legacy/slot/slot_broker` 共享 vectorized preset；计算政策分别声明收盘收益、现金槽位和现金槽位账本。
+  三者的 `assess` 只计算信号交易段，保持原统计口径。`broker` 使用共享现金账户和实际成交；
+  `fixed_rebalance` 消费配置目标权重 Decision；`target_weight` 消费策略程序生成的目标权重并使用共享
+  broker 账本。后两种目标权重仍保留各自调仓/订单语义。
 - `fixed_rebalance` 在每次目标权重调仓前也应用共享 `trade_constraints`：停牌/无量、涨跌停和启用的成交量参与率会阻止或缩减对应成交；当日仍按可用收盘价估值。
 - `fixed_rebalance` 的目标数量先按当日开盘价冻结，再按订单 phase 执行。`open -> close` 时开盘卖出资金可用于收盘买入；`close -> open` 时收盘卖出资金不能提前用于开盘买入。成交价只允许 `open`/`close`，`high`/`low` 会被拒绝，因为不能定义因果执行阶段。
 - engine 通过 `SegmentAssessmentSource` 或 `LedgerAssessmentSource` 显式提供 assess 输入，评估与净值底层不再读取 engine 名称。
+- `RunResult.diagnostics.values["execution_profile"]` 显式标注本轮账户与报告口径；动态目标的评估交易段
+  在 orchestration 投影阶段从实际 fills 和终端持仓生成，复用计算后的净值、成交和持仓。
 - 各引擎不是 parity 实现，成交、收益、回撤、交易数和资金利用率不要求一致。候选、基线或回归比较必须绑定相同 engine、相同 protocol hash、相同 resolved config 和相同 data identity。
 - 默认验真协议中的 `broker_replay_full` 只是可选跨引擎观察，不是 legacy/broker 数值一致性 gate，也不替代同引擎比较。
 - 默认 `run.signal_available_at=after_close`；收盘后生成或收盘后才可见的信号买入使用 `next_open`。
@@ -352,7 +379,7 @@ output/artifact_generations/v1-schema-v2/
   current.json
 ```
 
-- direct `run_backtest()` 在 reporting 文件全部完成后立即发布 `run_result_only` generation。
+- 工具显式调用 `project_run_result_artifacts(defer_publish=False, ...)`，在 reporting 完成后发布 `run_result_only` generation。
 - application session 先暂存结果，等 run metadata、compiled plan、research audit、robustness 和 artifact manifest 完成后再发布 `session_complete` generation。
 - reporting 和 protocol writer 在写入点返回显式 `ArtifactSource`；semantic `catalog_key` 不再从目录、
   文件名或后缀反推。仍需裸路径的调用方从同一结果投影 `.path`，不会二次执行 writer。

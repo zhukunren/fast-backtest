@@ -12,7 +12,6 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.context import create_backtest_context
 from backtest.engines import EngineResult, LedgerAssessmentSource
 from backtest.evaluation.assess import build_assess_summary_from_broker, load_assess_broker_fills
 from backtest.orchestration.runner import BacktestOrchestrator, _build_assess_stock_scope
@@ -21,6 +20,7 @@ from backtest.pipeline_result import SignalPipelineResult
 from backtest.result import AssessPayload
 from core.exceptions import DataValidationError
 from core.local_artifact_paths import pytest_workspace_root
+from tests_support.backtest_execution import build_test_context
 from tests_support.panel_native_fixtures import make_panel_selection
 from tests_support.run_result_factory import ledger_execution
 
@@ -63,7 +63,7 @@ def _make_policy():
 
 def _make_ctx(cfg, spec, policy, risk_cfg):
     strategy = SimpleNamespace(compute_features=lambda panel: None, compute_signals=lambda panel: None)
-    return create_backtest_context(
+    return build_test_context(
         cfg=cfg,
         spec=spec,
         execution_policy=policy,

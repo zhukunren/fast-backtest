@@ -11,11 +11,13 @@ import pandas as pd
 from backtest.broker.engine import BrokerConfig, SimpleBroker
 from backtest.broker.snapshots import snapshot_positions
 from backtest.decisions import TargetWeightProgramDecision
-from backtest.ledger_contracts import DailySnapshot, validate_ledger_invariants
+from backtest.execution_state_machine import AccountDay, AccountPhases, run_account_days
+from backtest.ledger_contracts import validate_ledger_invariants
+from backtest.portfolio_quotes import mark_account, snapshot_account
 from strategies.advanced import PortfolioConstructionSpec
 from strategies.target_weights import ResolvedPortfolioPolicy, target_turnover, validate_absolute_weights
 
-from .context import build_decision_context, mark_account
+from .context import build_decision_context
 from .decision import validate_target_weight_trade_constraints
 from .orders import TargetOrderBook, TargetSnapshot
 from .schedule import build_decision_schedule
@@ -146,15 +148,7 @@ class TargetWeightRunner:
     def _snapshot(self, day: pd.Timestamp, first_fill: int) -> None:
         mark = mark_account(self.broker, self.program.quote_store, day, column="close")
         capital = float(self.cfg.portfolio.initial_capital)
-        position_value = mark.equity - self.broker.cash
-        state = DailySnapshot(
-            trade_date=day,
-            equity=mark.equity,
-            cash=self.broker.cash,
-            position_value=position_value,
-            utilization_rate=position_value / mark.equity if mark.equity else 0.0,
-            net_value=mark.equity / capital,
-        ).to_record()
+        state = snapshot_account(self.broker, mark, day, initial_capital=capital).to_record()
         traded_value = math.fsum(fill.qty * fill.price for fill in self.broker.fills[first_fill:])
         state.update(
             {
@@ -190,6 +184,16 @@ class TargetWeightRunner:
             }
         )
 
+    def _prepare_open(self, day: AccountDay) -> None:
+        opening = mark_account(self.broker, self.program.quote_store, day.date, column="open")
+        if self.pending is not None and self.pending.execution_date == day.date:
+            self.book.activate(self.pending, day.date, opening)
+            self.pending = None
+
+    def _decide_close(self, day: AccountDay) -> None:
+        if day.date in self.schedule:
+            self._decide(day.date)
+
     def run(self):
         self._check_cancelled()
         if self._result is not None:
@@ -200,19 +204,18 @@ class TargetWeightRunner:
             first_data = pd.Timestamp(self.program.price_panel.index.trade_dates.min())
             if previous >= first_data and self.schedule.get(previous) == self.days[0]:
                 self._decide(previous)
-        for day in self.days:
-            self._check_cancelled()
-            first_fill = len(self.broker.fills)
-            opening = mark_account(self.broker, self.program.quote_store, day, column="open")
-            if self.pending is not None and self.pending.execution_date == day:
-                self.book.activate(self.pending, day, opening)
-                self.pending = None
-            self.book.execute_open(day)
-            self._snapshot(day, first_fill)
-            self._check_cancelled()
-            if day in self.schedule:
-                self._decide(day)
-        self._check_cancelled()
+        run_account_days(
+            broker=self.broker,
+            trade_days=self.days,
+            phases=AccountPhases(
+                open_prepare=self._prepare_open,
+                open_exits=lambda day: self.book.execute_open_sells(day.date),
+                open_entries=lambda day: self.book.execute_open_buys(day.date),
+                snapshot=lambda day: self._snapshot(day.date, day.first_fill),
+                close_decision=self._decide_close,
+            ),
+            check_cancelled=self._check_cancelled,
+        )
         self.book.finish()
         validate_ledger_invariants(self.broker.orders, self.broker.fills, self.daily_rows)
         orders, fills, intents = self.book.frames()

@@ -31,11 +31,15 @@ def validate_target_weight_context(ctx):
     if plan.feature_plan is None:
         raise DataValidationError("target_weight requires a compiled shared feature plan")
     cfg = ctx.cfg
-    run_mode = str(cfg.run.run_mode or "").strip().casefold()
-    if str(cfg.portfolio.engine) != "target_weight" or run_mode not in {"curve", "assess"}:
-        raise DataValidationError(
-            "target_weight currently requires portfolio.engine=target_weight and run_mode=curve/assess"
-        )
+    route = ctx.execution
+    if (
+        route.decision_kind != "target_weight"
+        or route.decision_source != "strategy"
+        or route.calculation.account_model != "shared_cash"
+        or route.calculation.kind != "ledger"
+        or route.report_kind not in {"curve", "ledger_assessment"}
+    ):
+        raise DataValidationError("target_weight requires a strategy-owned shared-cash account and curve/assess report")
     validate_target_weight_trade_constraints(cfg.trade_constraints)
     execution = ctx.execution_policy
     if (

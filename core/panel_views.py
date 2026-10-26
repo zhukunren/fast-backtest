@@ -10,7 +10,7 @@ import numpy as np
 from core.exceptions import StrategyError
 
 from .panel_contracts import DecisionBatch, FeatureBatch, QuoteStore, SignalBatch
-from .panel_storage import PricePanel, _readonly
+from .panel_storage import PricePanel, _has_readonly_storage, _readonly
 
 
 class ColumnStore:
@@ -39,6 +39,13 @@ class ColumnStore:
             raise KeyError(f"unknown panel column: {name}") from None
 
     def register(self, name: str, values: np.ndarray, *, owner: str) -> np.ndarray:
+        return self._register(name, values, owner=owner, borrow=False)
+
+    def _register_runtime_output(self, name: str, values: np.ndarray, *, owner: str) -> np.ndarray:
+        """Borrow an already sealed runtime result; author registration detaches."""
+        return self._register(name, values, owner=owner, borrow=True)
+
+    def _register(self, name: str, values: np.ndarray, *, owner: str, borrow: bool) -> np.ndarray:
         column = str(name).strip()
         if not column:
             raise StrategyError(f"{owner} returned a blank column name")
@@ -56,7 +63,12 @@ class ColumnStore:
         for existing_name, existing in self._columns.items():
             if np.shares_memory(array, existing):
                 raise StrategyError(f"{owner} column {column!r} shares storage with {existing_name!r}")
-        sealed = _readonly(array)
+        if borrow:
+            if not _has_readonly_storage(array):
+                raise StrategyError(f"{owner} must provide sealed runtime storage")
+            sealed = array
+        else:
+            sealed = _readonly(np.array(array, copy=True, order="C"))
         self._columns[column] = sealed
         return sealed
 
@@ -95,7 +107,7 @@ class ColumnStore:
         for base in self._panel.columns.values():
             if np.shares_memory(array, base):
                 raise StrategyError(f"compute_signals {name} shares storage with a base column")
-        return _readonly(array)
+        return _readonly(np.array(array, copy=True, order="C"))
 
 
 __all__ = ["ColumnStore", "QuoteStore"]

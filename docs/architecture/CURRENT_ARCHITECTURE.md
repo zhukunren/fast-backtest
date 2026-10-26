@@ -1,6 +1,6 @@
 # 当前架构
 
-**更新日期**: 2026-10-16
+**更新日期**: 2026-10-20
 
 本文是主项目当前结构的事实源。历史计划不覆盖本文。
 
@@ -132,8 +132,8 @@ main.py
       -> backtest/decisions/    immutable decision and quote contracts
       -> backtest/engines/      six statically composed presets
       -> backtest/result/       schema-v2 run result contracts
-      -> backtest/reporting/    artifact projection and explicit sources
-      -> backtest/artifacts/    immutable generation publication and reading
+   -> backtest/reporting/       artifact projection and explicit sources
+   -> backtest/artifacts/       immutable generation publication and reading
 ```
 
 目录职责：
@@ -167,9 +167,14 @@ main.py
   与执行状态 Protocol，`entry_execution.py` / `exit_execution.py` 分别拥有买卖预检、数量准备和成交提交；
   `risk_portfolio_overlay.py` 返回 typed `RiskOverlayResult`，`result.py` 的 `BrokerResultProjector` 拥有
   orders/fills/NAV/risk projection；`risk_fill_accounting.py` 单一拥有 broker 风险影子账本的每日会计投影；
-  `runner.py` 只保留按 open/close 时间顺序的日循环、日末快照和稳定 facade。
-- `backtest/execution_state_machine.py`：统一拥有组合执行的日期/阶段提交顺序；broker 与
-  fixed-rebalance policy 通过同一状态机提交 open/close/日末快照，资金、成交和风控仍由 policy owner 处理。
+  `runner.py` 向共享账户阶段提供买卖执行与日末持仓投影，现金、仓位和成交只由 `SimpleBroker` 修改。
+- `backtest/execution_state_machine.py`：`ExecutionStateMachine` 保留通用日期/阶段调度；
+  `AccountPhases` / `run_account_days()` 固定真实账户的结算、开盘准备、开盘卖/买、收盘卖/买、
+  同日退出、日末快照和收盘决策顺序。broker、fixed-rebalance、target-weight 都使用该合同，
+  不再由各 runner 决定阶段排序。`AccountDay` 记录当日首笔成交的位置，日内统计不混入前日成交。
+- `backtest/portfolio_quotes.py`：统一拥有 `AccountMark`、阶段报价、账户估值和 `DailySnapshot` 构建。
+  动态目标路径使用严格估值，缺有效当前/历史标记或账户状态不合法时拒绝；信号 broker 和固定调仓保留
+  原有缺价回退政策。估值标记不等于允许成交，成交限制继续由相应政策和 `SimpleBroker` 检查。
 - `backtest/trade_calendar.py`：统一拥有交易日期、执行日历和窗口边界校验；列表、索引及日历表使用
   同一有效日期合同，拒绝缺失值、时区、数字 epoch 和纳秒范围溢出。普通日历保留排序去重，
   固定调仓与执行状态机严格拒绝乱序或重复日期；`static_allocation_contracts` 保留已有导入入口。
@@ -229,7 +234,8 @@ main.py
 -> RuntimeBootstrapService
 -> strategies.api.load_strategy_descriptor()
 -> descriptor-owned StrategyPlan / SharedStrategyPlan
--> backtest.orchestration.run_backtest()
+-> RunPreparation -> PreparedBacktest
+-> backtest.orchestration.run_prepared_backtest(PreparedBacktest)
 -> BacktestOrchestrator
    -> SignalDecisionPipeline
       -> read_price_panel() -> PricePanel + ColumnStore
@@ -243,7 +249,7 @@ main.py
 -> backtest.result.RunResult
 ```
 
-`run_backtest_session_with_overrides()` 是 Web 和测试复用的同一 V1 session facade。旧
+`run_backtest_session(SessionRequest, ...)` 是 CLI、Web、作者工具和结构化验证共用的会话入口。旧
 `backtest/portfolio_runner.py`、`backtest/results.py` 及其兼容 accessors 已删除。
 
 会话准备、执行、诊断、完成与异常清理统一由 `app/backtest_session_service.py` 拥有，直接调用本模块
@@ -251,9 +257,41 @@ main.py
 取消检查和提交边界保持原合同。单次诊断直接调用报告构造函数，不再经过无状态 service 包装。
 
 会话工作流直接调用 bootstrap 的既有关键字合同：`build_runtime` 接收 `run_id/output_root`，
-`load_strategy_or_fail` 接收 `reload_module`。常驻请求显式携带请求身份与输出根，并禁止模块重载；
-无请求的独立工作流保留自动身份和默认重载。注入实现与装饰器必须接受并转发这些参数，
-不通过签名探测或异常回退省略参数；策略加载归准备阶段直接编排。
+`load_strategy_or_fail` 接收 `reload_module`。公开会话总是先形成 `SessionRequest`，显式携带运行身份
+与输出根，并禁止模块重载。注入实现与装饰器必须接受并转发这些参数，不通过签名探测或异常回退
+省略参数；策略加载归准备阶段直接编排。
+
+`SessionRequest` 只保存一个 `RuntimeRequest` 与冻结的股票范围，配置、产物政策和预加载策略描述符
+从该请求读取。适配器先调用 `apply_config_overrides()`，再用 `SessionRequest.from_config()` 构造
+请求；已有完整 RuntimeRequest 的调用方直接使用 `SessionRequest(runtime)`。配置缺失或未解析的
+产物政策会被拒绝，入口不再接收第二份 cfg、策略实例、descriptor、资源、缓存或 overrides。
+预加载描述符在宿主计划解析与会话执行中是同一对象；未预加载的策略继续由 bootstrap 加载。
+CLI 和作者工具直接调用既定合同，不探测签名决定是否传递宿主或产物政策。诊断复跑先形成新请求，
+用独立 RuntimeHost 执行并在成功或失败后关闭，避免重新进入父请求的串行锁。
+
+准备阶段将政策、策略、运行时能力要求、股票池和 PIT 输入写入 `RunPreparation`。
+`RuntimeContext.finish_preparation()` 只允许成功完成一次，并用不可变的 `PreparedBacktest`
+替换准备状态；后续代码无法再次取得可写准备记录。应用上下文与计算上下文共享同一个准备结果，
+其配置、策略、计划和股票池的读取属性不再各自存储一份业务字段。
+计算入口 `run_prepared_backtest()` 只为本次调用创建账户、时序缓存和净值运行时，不重新加载或编译策略。
+离线、profile、批量和验收工具也直接使用 `prepare_backtest()` 后执行；已移除
+`run_backtest()` / `create_backtest_context()` 混合入口。嵌入式作者 hook 和 single 的补充编译
+只在准备边界发生；需要独立上下文的调用方使用 `create_prepared_context(prepared)`。
+
+取消通过 `RunControl` 的明确回调进入计算层，提交准入由输出 owner 调用；宿主资源仍负责执行缓存和并行预算。
+应用上下文的请求与执行缓存从已绑定资源读取，不再独立绑定第二份引用。资源准入先于会话内部准备，
+`prepare_backtest` 阶段结束后再次检查取消，再进入计算。日志、元数据和诊断继续由应用上下文拥有。
+`run_prepared_backtest()` 不取得输出目录锁、不写策略合同/CSV、不绘图，也不提交 generation。
+`ArtifactPolicy` 在这个入口只控制内存中的报告明细，`FULL` 也只返回 `RunResult`；行情读取和显式日志仍正常执行。
+`BacktestContext` 不再保存延期发布标志。`EngineRuntimeConfig` 和 `EngineServices` 不携带输出路径，
+broker 消费调用者注入的 logger，不在引擎入口自行创建输出日志。
+
+会话在计算完成后显式调用 `stage_session_result()`，再收集诊断、输出摘要并进入完成提交；
+应用输出锁覆盖这段生命周期。共享 `project_run_result_artifacts()` 从结果写盘与绘图，并返回追加投影耗时的结果。
+`SinglePayload` 携带信号、行情和交易表；单股 CSV 从这些表写出，不再扫描可能属于上一轮的平面文件。
+低层 `backtest_one_stock(write_outputs=True)` 仍保留独立调用合同；主计算入口始终关闭这个写盘分支。
+离线与批量工具自行拥有输出要求，在计算后显式调用同一投影并传入执行时使用的 RunControl。
+会话即使不请求金融产物，仍保留运行日志、元数据和诊断；无输出目录副作用的边界是准备后的计算入口。
 
 执行适配器只构造执行请求，执行异常由会话工作流统一发布失败状态；日志、控制台、事件、
 失败元数据和警告汇总分别尝试，次生错误附加到原异常，不替换原始执行异常。阶段事件的
@@ -267,13 +305,16 @@ manifest 产品的 Web curve 调用链为：
 web.library_runtime
 -> build V1 session overrides from the manifest-owned snapshot
 -> web.execution.execute_web_backtest(...)
--> run_backtest_session_with_overrides(...)
+-> apply_config_overrides once
+-> strategy_execution_port(resolved_config) yields descriptor or trusted-source marker
+-> run_backtest_session(SessionRequest.from_config(...))
 -> app/runtime bootstrap owns strategy loading and validation
 -> SignalDecisionPipeline
 -> complete-panel signal batch result
 ```
 
-Web 只经 session facade 编排请求并读取已发布的 schema-v2 产物；策略源码的加载、合同校验和语义执行属于
+Web 的信任检查与会话请求从同一份已解析配置选择策略；隔离 descriptor 的 feature/decision 会话存活至
+会话调用返回，退出时仍复核源码。Web 经 session 编排请求并读取已发布的 schema-v2 产物；策略源码的加载、合同校验和语义执行属于
 `app/` 与 V1 session owner。Web 不直接调用 descriptor loader、解释器或语义编译器；动态 reference 仍由同一
 session owner 路由到 `target_weight` curve preset，Web catalog 不开放该 reference 的 `assess`。
 
@@ -353,12 +394,14 @@ helper 做静态阻断。
   配置和 quiet/tag-log flags，不默认回写进程环境。
 - `BacktestContext` 为每个 session 独立持有 timing/board/trade-calendar cache、
   `TradeStateRuntime` 和 `NetValueRuntime`；可由调用方显式注入有界 `ExecutionCache` 复用带完整 identity
-  的 feature/signal arrays，但不存在隐式全局 `RuntimeCache` 或逐股 price-frame cache。
-  engine 所需的净值运行时、logger、run id 和输出根通过 `EngineServices` 显式贯通。
+  的纯节点结果，但不存在隐式全局 `RuntimeCache` 或逐股 price-frame cache。
+  engine 所需的净值运行时、logger、run id 和取消检查通过 `EngineServices` 显式贯通。
 - `RuntimeHost` 只为执行缓存保留一个聚合 resident hold。`ResourceRequest.cache_bytes` 是运行前预留估计；
-  feature/signal/node 的真实留存字节在写入、替换、LRU eviction、节点失效和 `clear()` 时同步调整预算，
+  节点结果的真实留存字节在写入、替换、LRU eviction、节点失效和 `clear()` 时同步调整预算，
   不再按历史请求永久占用预算。
 - `ExecutionCache` 默认最多保留 128 个节点，节点字节预算仍为 64 MiB；节点数和字节数同时限制 LRU。
+  历史 feature/signal 整批缓存、三种旧批次键及恢复/发布接口已删除；特征命中后仍重新执行信号阶段。
+  数组长度、列顺序、归属与 bool mask 校验由实际 ColumnStore 边界承担。
   `FeatureStore` 内部可借用该缓存已冻结、独立拥有且 dtype 匹配的只读数组，避免缓存命中后的第二次复制；
   作者 `register()` 仍复制输入，dtype 转换仍生成独立数组。缓存清空或淘汰不改变已返回结果的寿命。
 - 共享 feature plan 的输出边界不再整体禁用融合：请求的中间列、export、alias 和多消费者仍是保留边界。
@@ -397,33 +440,62 @@ helper 做静态阻断。
 
 ## 4. 决策与 Engine 合同
 
+真实账户在每个交易日开始先推进 `SimpleBroker` 的结算日期，释放前日买入库存；当日买入是否可卖
+继续由原 `enforce_t1` 政策决定。阶段之间检查取消，异常后不会生成当日快照或下一期策略决策；
+已中断的账户由会话丢弃，不能解释为撤回已经发生的内存成交。
+
+固定调仓通过不可变 `RebalancePlan` 在开盘冻结目标数量与现金预留，买卖分派到配置指定的开/收盘阶段。
+同一时点先卖后买，收盘卖出资金不能支持此前的开盘买入；原本只在调仓日重新计划的行为保持。
+动态目标的 `TargetSnapshot` 复制并封存权重与资格集，`TargetOrderBook` 分别处理开盘卖出和买入，
+`OpenOrderAttempt` 明确记录两侧完成状态；买入不得越过卖出阶段，执行中不能替换目标，失败阶段不能
+从半处理候选继续。当日幂等、跨日重试和冻结剩余数量保持原合同。
+信号 broker 继续持有 `pending_exits` 和已成交信号周期；`same_day_exits` 保留原收盘建仓后处理同日退出的
+顺序，没有改成新的盘中撮合模型。三种策略意图的寿命各自明确，成交与记账继续共用 `SimpleBroker`。
+
 `SignalDecisionPipeline` 是唯一调用批量策略与 TopN 信号处理的组合层。engine 接收：
 
-- `RunSpec`：mode 和日期范围；
-- `EngineSpec`：engine id、受限 runtime config 和可选策略合同；
+- `RunSpec`：日期范围；
+- `EngineSpec`：engine id、显式 `CalculationPolicy`、受限 runtime config 和可选策略合同；
 - `Decision`：信号选择或目标权重；信号决策直接携带 `SelectionBatch + QuoteStore`，目标权重决策
   也携带同一种只读 `QuoteStore`；
 - execution/risk policy；
 - run-scoped services。
 
-`backtest.engines.registry.ENGINE_REGISTRY` 是六个 engine id、惰性 factory、supported modes、
-requires-strategy、decision kind 和 execution kind 的唯一事实源；registry 由代码内固定声明构建为
+`PreparedBacktest.execution` 持有一次解析的 `ResolvedExecution`，声明 `data_scope`、decision kind/source、
+account model、calculation kind 和 report kind。准备阶段拒绝未支持的模式/模型组合；执行前继续检查
+策略计划、时点、风险及能力兼容性。路由读取准备结果，不再次从可变 cfg 的 engine/run_mode 推导。
+旧模式是配置适配入口，内部计算请求不含报告选择；报告需求由 orchestration 消费。
+
+`backtest.engines.contracts.ENGINE_DEFINITIONS` 单一声明六个 engine id、decision kind/source 和逐模式
+`ExecutionProfile`，不依赖具体引擎。`registry.ENGINE_REGISTRY` 将同一份不可变 definition 与惰性 factory
+绑定；准备上下文只依赖政策定义，不能经工厂回到执行层。supported modes、requires-strategy、
+execution kinds 都从政策派生。registry 及 profile 映射构建为
 `MappingProxyType`，不扫描目录、环境、安装包或 entry point，也没有 `register_engine()`。配置组合层
 把同一冻结 registry 元数据传给 `core.config_validator`，发布验证与编排层不维护第二份 ID 白名单。
 
 `compose_engine()` 保留稳定入口并执行 registry lookup 与 factory identity 校验。`fixed_rebalance`
-只接受 `curve`；非法 mode/engine 组合在运行前失败。`legacy/slot/slot_broker` 使用 vectorized preset，
+只接受 `curve`；非法 mode/engine 组合在准备时失败。`legacy/slot/slot_broker` 使用 vectorized preset，
 `broker` 使用账本 preset，`fixed_rebalance` 使用配置目标权重 preset，`target_weight` 使用策略目标权重
 账本 preset。`target_weight` 仅接受 `curve/assess` 与 `after_close -> next_open` 的 T+1 合同，拒绝风险覆盖和
-未适配策略能力。它的 `assess` 使用实际 ledger fills 与终端实际持仓标记，严格开盘可交易性只使用开盘阶段可用信息；
+未适配策略能力。其账户引擎始终返回实际 fills、净值和持仓；`assessment_projection.project_ledger_assessment`
+随后为 `assess` 生成交易段与摘要，复用同一计算结果。严格开盘可交易性只使用开盘阶段可用信息；
 日成交量参与率因依赖日终量而明确拒绝。factory 内部才导入具体 preset，
 registry import 不加载可选 engine。preset 通过 `SegmentAssessmentSource` 或
 `LedgerAssessmentSource` 显式声明评估输入；evaluation 不读取配置中的 engine 名称。目标权重解析、
 行情装载和 decision 构建分别是 `fixed_rebalance` 与动态 `target_weight` 的显式领域逻辑。
 
+`CalculationPolicy` 保留四种账户模型：single-stock、close-returns、cash-slots、shared-cash。
+`legacy` 曲线聚合收盘收益，`slot` 曲线聚合现金槽位，`slot_broker` 曲线增加槽位账本；三者的旧 `assess`
+均使用 segments 计算和 signal-assessment 报告，不会被重构升级为实际账户模拟。
+`broker/target_weight` 使用 shared-cash ledger，曲线和账本评估复用相同计算政策；
+`fixed_rebalance` 使用 shared-cash rebalance。vectorized preset 由显式政策选择记账与账本产物，
+不按 engine 名称或 run mode 分支。`slot_broker.execution_kinds` 因此准确派生为
+`{"vectorized", "ledger"}`，分别覆盖其评估和曲线结果。
+本轮解析值附在 `RunResult.diagnostics.values["execution_profile"]`，已有 CSV 与 payload 金融口径保持。
+
 ## 5. 结果合同
 
-`run_backtest()` 返回 schema version 2 的 `RunResult`：
+`run_prepared_backtest()` 返回 schema version 2 的 `RunResult`：
 
 - `identity/request/diagnostics/timings_sec/provenance/duration_sec` 是 run 级事实；
 - `CurvePayload` 持有 decision artifacts、equity curve、metrics 和 execution；
@@ -473,6 +545,23 @@ SignalDecisionPipeline
 - panel 行情在单次 run 内由 `PricePanel` 持有；`ColumnStore` 拒绝覆盖 key、OHLCV、框架信号列或
   已登记派生列，并把数组封为只读。`QuoteStore` 复用同一 `PanelIndex` 提供 stock/date/next-row
   位置查询，vectorized、broker、allocator、netvalue 与 fixed-rebalance 不再接收逐股行情字典。
+- E06 的输入与借用边界由现有 `core.panel_storage`、`quant_runtime.row_space` 和 typed stores 拥有。
+  外部 DataFrame 在 PricePanel 边界复制；映射 snapshot 继续以只读 memmap 进入原租约流程。
+  `load_and_seal_panel()` 返回计算好的内存字节数，数组执行不再持有仅供估算内存的 DataFrame；
+  并行调度只接收非负整数的字节数，旧 frame 参数和未知估算回退已移除，内存门槛未放宽。
+- 共享策略执行使用 `RowSpace.from_panel()`，在同一 PricePanel 内取得同一 RowSpace 对象，位置数组
+  与 PanelIndex 为同一数组；默认全体可用 mask 是只读标量的广播视图，不新增按行常驻缓冲区。
+  因子输入通过相同 PanelIndex 构造算法建立布局，保留原 int64 id；策略布局保留 int32 id。
+  日期集合在索引内复用，资产/日期查询是索引视图，避免为每一行建立 Python tuple/dict 条目。
+- `with_horizons()` 复用基础索引，精确匹配日历上的目标日期与股票键；缺目标行情记为 -1。
+  RowSpace.identity 的 schema 2 包含布局、掩码、日历与目标映射内容；因子评估对同一 RowSpace
+  直接复用，对不同实例仍校验完整身份，不能只凭相同主键接受不同资格或可用性政策。
+- `PanelIndex.identity_hash` 使用 schema 2 的数组字节、dtype 和实际排列，生产节点缓存消费该身份。
+  旧“股票/日期集合加 offsets”的摘要不能继续产生缓存命中。
+  `NodeCacheKey` 的字段与序列化协议保持，冻结依赖后计算一次 digest；后续字典查找不重复序列化。
+- 作者登记的数组仍复制；内部已封存 FeatureStore 输出经专用入口借用到 panel ColumnStore。
+  只读 view 若有可写 ndarray/bytearray 父存储仍被借用入口拒绝。typed store 的 memory_bytes 对切片
+  计入完整底层存储并去重，既有节点缓存的发布/清空事务和 snapshot 租约计费逻辑保持。
 - `data.incomplete_ohlcv` 是读取和构建边界唯一的不完整必需 OHLCV 策略 owner。默认 `drop_warn`
   在丢弃前生成结构化、确定性诊断；`reject` 遇到任一不完整行失败；全部行无效在两种模式下均失败。
   诊断进入 DataFrame attrs，panel builder 的聚合输入/保留/丢弃计数及有界样本进入相邻 manifest。
@@ -636,7 +725,8 @@ manifest/READY/current 身份、协议版本和文件 hash；旧 READY generatio
 配置或 schema，也不是完整 release rollback。完整回滚证据属于独立的发布流程。
 本轮没有改变 manifest shape、`GENERATION_PROTOCOL_VERSION=1` 或 `RELEASE_ID=v1-schema-v2`。
 
-direct `run_backtest()` 在 reporting 完成后发布 `scope=run_result_only`；application session 延迟到
+工具显式调用 `project_run_result_artifacts(defer_publish=False, ...)` 在 reporting 完成后发布
+`scope=run_result_only`；application session 延迟到
 run metadata、compiled plan、research audit、robustness 和 artifact manifest 全部完成，再发布
 `scope=session_complete`。协议失败时 session fail closed，旧 current 不变。完成后仍会追加的
 `run_log`/`run_events` 是 `external_append_only`，不进入 immutable generation。

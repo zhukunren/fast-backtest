@@ -129,15 +129,14 @@ def test_dynamic_target_weight_smoke_uses_the_curve_execution_contract(
     fixture = smoke.prepare_smoke_fixture(tmp_path / "fixture")
     captured: dict[str, object] = {}
 
-    def fake_run_backtest(*args, **kwargs):
-        _ = args
-        captured["cfg"] = kwargs["cfg"]
+    def fake_run_prepared_backtest(prepared):
+        captured["cfg"] = prepared.cfg
         return curve_result(
             engine_id="target_weight",
             equity_curve=pd.DataFrame({"trade_date": pd.to_datetime(["2025-01-02"]), "sum_net_value": [1.0]}),
         )
 
-    monkeypatch.setattr(orchestration, "run_backtest", fake_run_backtest)
+    monkeypatch.setattr(orchestration, "run_prepared_backtest", fake_run_prepared_backtest)
 
     result = smoke._run_target_backtest(
         target, fixture=fixture, output_root=tmp_path / "output", start="20250102", end="20250331", quiet=True

@@ -46,8 +46,10 @@ os.environ["DATA_MANIFEST_WRITE"] = "0"
 
 import config.app_config as app_config_module
 from backtest.artifacts import ArtifactPolicy
+from backtest.artifacts.runtime import project_run_result_artifacts
+from backtest.context import RunControl, prepare_backtest
 from backtest.engines import ENGINE_REGISTRY
-from backtest.orchestration import run_backtest
+from backtest.orchestration import run_prepared_backtest
 from backtest.result import CurvePayload
 from config import get_config
 from core.config_validator import validate_config
@@ -754,9 +756,9 @@ def run_one(
                         meta = _write_metadata(strategy_meta=spec, risk_cfg=risk_cfg, extra={"status": "running"})
 
                     try:
-                        result = run_backtest(
-                            cfg.backtest.start_time,
-                            cfg.backtest.end_time,
+                        prepared = prepare_backtest(
+                            start_time=cfg.backtest.start_time,
+                            end_time=cfg.backtest.end_time,
                             cfg=cfg,
                             spec=spec,
                             execution_policy=policy,
@@ -765,9 +767,18 @@ def run_one(
                             stock_code_list=stock_code_list,
                             strategy=strategy,
                             strategy_descriptor=descriptor,
-                            logger=logger,
-                            run_id=run_id,
                         )
+                        control = RunControl()
+                        result = run_prepared_backtest(prepared, control=control, logger=logger, run_id=run_id)
+                        if prepared.artifact_policy.writes_outputs:
+                            result = project_run_result_artifacts(
+                                cfg=cfg,
+                                result=result,
+                                strategy_descriptor=prepared.strategy_descriptor,
+                                control=control,
+                                defer_publish=False,
+                                logger=logger,
+                            )
                     except Exception as e:
                         meta = _write_metadata(
                             strategy_meta=spec,

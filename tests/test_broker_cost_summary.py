@@ -12,6 +12,7 @@ from backtest.broker.risk_fills import build_synthetic_risk_fill_result
 from backtest.decisions import DecisionBatch, DecisionIdentity
 from backtest.engines import EngineServices
 from backtest.engines.broker import BrokerPreset
+from backtest.engines.contracts import SHARED_LEDGER
 from core.exceptions import DataValidationError
 from tests_support.panel_native_fixtures import make_panel_selection
 
@@ -149,11 +150,13 @@ def test_broker_preset_attaches_cost_summary_to_ledger_execution(
     )
     runtime_config = SimpleNamespace(portfolio=SimpleNamespace(initial_capital=1000.0), transaction_cost=cost_cfg)
     request = SimpleNamespace(
-        engine_spec=SimpleNamespace(engine_id="broker", strategy_spec=object(), runtime_config=runtime_config),
+        engine_spec=SimpleNamespace(
+            engine_id="broker", calculation=SHARED_LEDGER, strategy_spec=object(), runtime_config=runtime_config
+        ),
         decision=decision,
         execution_policy=object(),
         risk_policy=object(),
-        services=EngineServices(output_root=tmp_path),
+        services=EngineServices(),
     )
     monkeypatch.setattr("backtest.engines.broker.run_broker_portfolio", lambda *args, **kwargs: broker_result)
     monkeypatch.setattr(
@@ -252,6 +255,7 @@ def test_broker_preset_exposes_nonfilled_orders_as_rejections(monkeypatch: pytes
     request = SimpleNamespace(
         engine_spec=SimpleNamespace(
             engine_id="broker",
+            calculation=SHARED_LEDGER,
             strategy_spec=object(),
             runtime_config=SimpleNamespace(
                 portfolio=SimpleNamespace(initial_capital=1000.0), transaction_cost=cost_cfg
@@ -265,7 +269,7 @@ def test_broker_preset_exposes_nonfilled_orders_as_rejections(monkeypatch: pytes
         ),
         execution_policy=object(),
         risk_policy=object(),
-        services=EngineServices(output_root=tmp_path),
+        services=EngineServices(),
     )
     monkeypatch.setattr("backtest.engines.broker.run_broker_portfolio", lambda *args, **kwargs: broker_result)
     monkeypatch.setattr(

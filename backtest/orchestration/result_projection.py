@@ -73,11 +73,11 @@ def project_signal_artifacts(
     cfg: Any,
     ctx: BacktestContext,
     pipeline: SignalPipelineResult,
-    write_outputs: bool,
+    include_report_details: bool,
     topn_segments: TradeSegmentsBuildResult | None = None,
 ) -> SignalArtifactsProjection:
     """Project panel-native decisions into the stable artifact contract."""
-    if not write_outputs:
+    if not include_report_details:
         return SignalArtifactsProjection(artifacts=SignalDecisionArtifacts(), stock_results=[])
 
     from backtest.panel_native import project_daily_summary, project_selection_frame
@@ -106,9 +106,13 @@ def project_signal_artifacts(
 
 
 def build_topn_artifact_segments(
-    *, cfg: Any, ctx: BacktestContext, pipeline: SignalPipelineResult, write_outputs: bool, timer: Any
+    *, cfg: Any, ctx: BacktestContext, pipeline: SignalPipelineResult, include_report_details: bool, timer: Any
 ) -> TradeSegmentsBuildResult | None:
-    if not (write_outputs and bool(cfg.run.build_topn_trade_segments_report) and len(pipeline.selection.selected_rows)):
+    if not (
+        include_report_details
+        and bool(cfg.run.build_topn_trade_segments_report)
+        and len(pipeline.selection.selected_rows)
+    ):
         return None
     from backtest.allocation.trade_extraction import build_all_trade_segments
 
@@ -120,20 +124,6 @@ def build_topn_artifact_segments(
             ctx=ctx,
             trade_days=pipeline.trade_days,
         )
-
-
-def maybe_plot_equity_curve(*, cfg: Any, equity_curve: pd.DataFrame | None, write_outputs: bool, timer: Any) -> None:
-    if not (
-        write_outputs
-        and bool(cfg.run.plot_net_value)
-        and isinstance(equity_curve, pd.DataFrame)
-        and not equity_curve.empty
-    ):
-        return
-    from backtest.netvalue.plot import plot_net_value
-
-    with timer.measure("plot_net_value"):
-        plot_net_value(equity_curve)
 
 
 def log_curve_metrics(*, logger: Any, run_id: str | None, metrics: Any) -> None:
@@ -153,6 +143,5 @@ __all__ = [
     "execution_equity_curve",
     "execution_trade_summary",
     "log_curve_metrics",
-    "maybe_plot_equity_curve",
     "project_signal_artifacts",
 ]

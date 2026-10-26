@@ -2,11 +2,49 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pandas as pd
 
 from backtest.context import BacktestContext
-from backtest.engines import LedgerAssessmentSource, SegmentAssessmentSource
+from backtest.engines import EngineResult, LedgerAssessmentSource, SegmentAssessmentSource
+from backtest.result import TargetWeightExecutionArtifacts
 from core.exceptions import DataValidationError
+
+
+def project_ledger_assessment(result: EngineResult, *, logger=None) -> EngineResult:
+    """Add report trade segments to an existing account result without trading again."""
+    execution = result.execution
+    if not isinstance(result.assessment_source, LedgerAssessmentSource):
+        raise DataValidationError("ledger assessment requires an explicit account source")
+    if not isinstance(execution, TargetWeightExecutionArtifacts):
+        return result
+    from backtest.evaluation.assess_broker_projection import build_assess_trades_from_broker_fills
+    from backtest.evaluation.trade_segment_summary import build_trade_segments_summary_df
+    from backtest.target_weight.assessment import terminal_marks_from_positions
+
+    trade_segments_df = build_assess_trades_from_broker_fills(
+        execution.fills_df,
+        risk_fills_df=execution.risk_fills_df,
+        logger=logger,
+        terminal_marks=terminal_marks_from_positions(execution.positions_df),
+        require_terminal_marks=True,
+    )
+    projected = replace(
+        execution,
+        trade_segments_df=trade_segments_df,
+        trade_segments_summary_df=build_trade_segments_summary_df(trade_segments_df, prefix="实际交易段"),
+    )
+    return replace(
+        result,
+        execution=projected,
+        assessment_source=LedgerAssessmentSource(
+            equity_curve=execution.equity_curve,
+            fills_df=execution.fills_df,
+            risk_fills_df=execution.risk_fills_df,
+            trade_segments_df=trade_segments_df,
+        ),
+    )
 
 
 def project_assessment_summary(
@@ -22,6 +60,11 @@ def project_assessment_summary(
     # remain effective for tests and downstream integrations.
     from backtest.evaluation import assess
 
+    report_kind = ctx.execution.report_kind
+    if report_kind == "signal_assessment" and not isinstance(assessment_source, SegmentAssessmentSource):
+        raise DataValidationError("signal assessment requires an explicit segment source")
+    if report_kind == "ledger_assessment" and not isinstance(assessment_source, LedgerAssessmentSource):
+        raise DataValidationError("ledger assessment requires an explicit account source")
     if isinstance(assessment_source, SegmentAssessmentSource):
         summary_df = assess.build_assess_summary_from_segments(
             ctx,
@@ -43,4 +86,4 @@ def project_assessment_summary(
     return assess.attach_topn_trade_segments_summary(summary_df, topn_summary_df)
 
 
-__all__ = ["project_assessment_summary"]
+__all__ = ["project_assessment_summary", "project_ledger_assessment"]

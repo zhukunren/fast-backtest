@@ -7,8 +7,10 @@ import pytest
 
 from backtest.decisions import DecisionIdentity, TargetWeightProgramDecision
 from backtest.engines import EngineRequest, EngineRuntimeConfig, EngineServices, EngineSpec, RunSpec
+from backtest.engines.contracts import SHARED_LEDGER
 from backtest.engines.target_weight import TargetWeightPreset
 from backtest.evaluation.assess_broker_projection import build_assess_trades_from_broker_fills
+from backtest.orchestration.assessment_projection import project_ledger_assessment
 from backtest.panel_native import ColumnStore, PricePanel
 from backtest.target_weight.runner import TargetWeightRunner, run_target_weight_program
 from config import apply_config_overrides, get_config
@@ -407,9 +409,12 @@ def test_target_weight_assess_uses_the_final_actual_mark_for_open_inventory():
         },
     )
     request = EngineRequest(
-        run_spec=RunSpec(mode="assess", start_time="20250106", end_time="20250107"),
+        run_spec=RunSpec(start_time="20250106", end_time="20250107"),
         engine_spec=EngineSpec(
-            engine_id="target_weight", runtime_config=EngineRuntimeConfig.from_app_config(cfg), strategy_spec=object()
+            engine_id="target_weight",
+            calculation=SHARED_LEDGER,
+            runtime_config=EngineRuntimeConfig.from_app_config(cfg),
+            strategy_spec=object(),
         ),
         decision=program,
         execution_policy=get_execution_policy(cfg),
@@ -417,8 +422,13 @@ def test_target_weight_assess_uses_the_final_actual_mark_for_open_inventory():
         services=EngineServices(),
     )
 
-    outcome = TargetWeightPreset().run(request)
+    computed = TargetWeightPreset().run(request)
+    outcome = project_ledger_assessment(computed)
 
+    assert computed.execution.trade_segments_df is None
+    assert outcome.execution.equity_curve is computed.execution.equity_curve
+    assert outcome.execution.fills_df is computed.execution.fills_df
+    assert outcome.execution.positions_df is computed.execution.positions_df
     assert outcome.assessment_source is not None
     execution = outcome.execution
     assert execution.positions_df.loc[0, "last_price"] == 12.0

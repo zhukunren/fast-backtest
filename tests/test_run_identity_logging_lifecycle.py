@@ -16,6 +16,8 @@ import app.backtest_session_service as session_service
 import app.runtime_bootstrap_service as runtime_bootstrap
 import core.logging as core_logging
 import core.run_metadata as run_metadata
+from app.runtime import RunPreparation, RuntimeContext
+from app.runtime_request import SessionRequest
 from core.logging import close_run_logger, get_run_logger
 from tests_support.run_result_factory import curve_result
 
@@ -148,10 +150,11 @@ class _SessionBootstrapStub:
         self.spec = SimpleNamespace(top_n=1)
         self.risk_cfg = SimpleNamespace(enabled=False)
         self.execution_policy = SimpleNamespace(name="policy")
-        self.ctx.strategy_descriptor = SimpleNamespace(strategy=self.strategy)
+        self.ctx.preparation.strategy_descriptor = SimpleNamespace(strategy=self.strategy, plan=object())
 
     def build_runtime(self, cfg, *, raw_print, warn_collector, run_id=None, output_root=None):
-        _ = cfg, raw_print, warn_collector, run_id, output_root
+        _ = raw_print, warn_collector, run_id, output_root
+        self.ctx.preparation.cfg = cfg
         return self.ctx
 
     def log_execution_policy(self, ctx):
@@ -186,18 +189,16 @@ def _session_fixture(exit_path: str) -> tuple[SimpleNamespace, _SessionBootstrap
     cfg = SimpleNamespace(
         run=SimpleNamespace(quiet=True), backtest=SimpleNamespace(start_time="20240101", end_time="20240131")
     )
-    ctx = SimpleNamespace(
-        cfg=cfg,
+    ctx = RuntimeContext(
+        _inputs=RunPreparation(cfg=cfg),
         start_ts=0.0,
         run_id=f"session-{exit_path}",
+        output_root=None,
+        run_meta_dir=Path("output/run_meta"),
         tag_log_path=Path(f"output/logs/session-{exit_path}.log"),
         logger=_LoggerStub(),
         raw_print=lambda *args, **kwargs: None,
         warn_collector=SimpleNamespace(emit_summary=lambda raw_print: None),
-        execution_policy=None,
-        strategy_spec=None,
-        strategy_descriptor=None,
-        risk_cfg=None,
         meta=None,
         event_logger=None,
     )
@@ -222,17 +223,20 @@ def test_run_backtest_session_closes_logger_once_on_every_exit_path(monkeypatch,
     if raises:
         monkeypatch.setattr(
             session_service,
-            "run_backtest",
+            "run_prepared_backtest",
             lambda *args, **kwargs: (_ for _ in ()).throw(ValueError("execution failed")),
         )
         with pytest.raises(ValueError, match="execution failed"):
             session_service.run_backtest_session(
-                cfg, print_summary=False, bootstrap=bootstrap, diagnostics=_DiagnosticsStub()
+                SessionRequest.from_config(cfg),
+                print_summary=False,
+                bootstrap=bootstrap,
+                diagnostics=_DiagnosticsStub(),
             )
     else:
-        monkeypatch.setattr(session_service, "run_backtest", lambda *args, **kwargs: fake_result)
+        monkeypatch.setattr(session_service, "run_prepared_backtest", lambda *args, **kwargs: fake_result)
         session_service.run_backtest_session(
-            cfg, print_summary=False, bootstrap=bootstrap, diagnostics=_DiagnosticsStub()
+            SessionRequest.from_config(cfg), print_summary=False, bootstrap=bootstrap, diagnostics=_DiagnosticsStub()
         )
 
     assert close_calls == [bootstrap.ctx.logger]
@@ -245,7 +249,7 @@ def test_logger_cleanup_failure_does_not_mask_execution_error(monkeypatch) -> No
     monkeypatch.setattr(session_service, "write_failed_metadata", lambda *args, **kwargs: {})
     monkeypatch.setattr(
         session_service,
-        "run_backtest",
+        "run_prepared_backtest",
         lambda *args, **kwargs: (_ for _ in ()).throw(ValueError("original execution error")),
     )
     monkeypatch.setattr(
@@ -254,7 +258,7 @@ def test_logger_cleanup_failure_does_not_mask_execution_error(monkeypatch) -> No
 
     with pytest.raises(ValueError, match="original execution error"):
         session_service.run_backtest_session(
-            cfg, print_summary=False, bootstrap=bootstrap, diagnostics=_DiagnosticsStub()
+            SessionRequest.from_config(cfg), print_summary=False, bootstrap=bootstrap, diagnostics=_DiagnosticsStub()
         )
 
 
@@ -290,7 +294,7 @@ def test_failure_reporting_preserves_the_execution_error_and_attempts_each_chann
     ctx.event_logger = SimpleNamespace(emit=emit, span=lambda *args: nullcontext())
     monkeypatch.setattr(session_service, "write_running_metadata", lambda *args, **kwargs: {})
     monkeypatch.setattr(session_service, "write_failed_metadata", write_failed)
-    monkeypatch.setattr(session_service, "run_backtest", fail_execution)
+    monkeypatch.setattr(session_service, "run_prepared_backtest", fail_execution)
     monkeypatch.setattr(session_service, "close_run_logger", closed.append)
     if broken == "reporter":
         monkeypatch.setattr(
@@ -299,7 +303,7 @@ def test_failure_reporting_preserves_the_execution_error_and_attempts_each_chann
 
     with pytest.raises(ValueError) as raised:
         session_service.run_backtest_session(
-            cfg, print_summary=False, bootstrap=bootstrap, diagnostics=_DiagnosticsStub()
+            SessionRequest.from_config(cfg), print_summary=False, bootstrap=bootstrap, diagnostics=_DiagnosticsStub()
         )
     assert raised.value is original
     assert closed == [ctx.logger]
@@ -334,11 +338,11 @@ def test_notifications_cannot_downgrade_a_completed_session(monkeypatch, broken:
     monkeypatch.setattr(session_service, "write_running_metadata", lambda *args, **kwargs: {})
     monkeypatch.setattr(session_service, "write_completed_metadata", complete)
     monkeypatch.setattr(session_service, "write_failed_metadata", lambda *args, **kwargs: failures.append("failed"))
-    monkeypatch.setattr(session_service, "run_backtest", lambda *args, **kwargs: result)
+    monkeypatch.setattr(session_service, "run_prepared_backtest", lambda *args, **kwargs: result)
     monkeypatch.setattr(session_service, "close_run_logger", closed.append)
 
     outcome = session_service.run_backtest_session(
-        cfg, print_summary=False, bootstrap=bootstrap, diagnostics=_DiagnosticsStub()
+        SessionRequest.from_config(cfg), print_summary=False, bootstrap=bootstrap, diagnostics=_DiagnosticsStub()
     )
     assert outcome.result is result
     assert ctx.meta["extra"]["status"] == "completed"

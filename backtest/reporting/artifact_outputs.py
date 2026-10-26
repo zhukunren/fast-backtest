@@ -28,7 +28,7 @@ def _ensure_parent(path: Path) -> None:
 
 def _write_csv(df: pd.DataFrame, path: Path, *, encoding: str | None = None) -> Path:
     _ensure_parent(path)
-    kwargs = {"index": False}
+    kwargs: dict[str, Any] = {"index": False}
     if encoding is not None:
         kwargs["encoding"] = encoding
     df.to_csv(path, **kwargs)
@@ -186,25 +186,33 @@ def _write_market_state(*, cfg, equity_curve: pd.DataFrame | None) -> ArtifactSo
 def _single_stock_sources(cfg, result: RunResult) -> tuple[ArtifactSource, ...]:
     if not isinstance(result.payload, SinglePayload) or result.request.signal_stock_count <= 0:
         return ()
+    payload = result.payload
     stock_code = str(cfg.backtest.default_stock_code)
     candidates = (
         (
+            payload.signal_df,
             Path(cfg.paths.signal_data) / f"{stock_code}_signal.csv",
             f"signal_data/{stock_code}_signal.csv",
             "single_signal",
         ),
-        (Path(cfg.paths.stock_data) / f"{stock_code}_data.csv", f"stock_data/{stock_code}_data.csv", "single_price"),
         (
+            payload.price_df,
+            Path(cfg.paths.stock_data) / f"{stock_code}_data.csv",
+            f"stock_data/{stock_code}_data.csv",
+            "single_price",
+        ),
+        (
+            payload.trades_df,
             Path(cfg.paths.trade_data) / f"{stock_code}_trades.csv",
             f"trade_data/{stock_code}_trades.csv",
             "single_trades",
         ),
     )
-    return tuple(
-        ArtifactSource(path=path, relative_path=relative_path, catalog_key=catalog_key)
-        for path, relative_path, catalog_key in candidates
-        if path.is_file()
-    )
+    written = [
+        _write_if_frame(frame, path, relative_path=relative_path, catalog_key=catalog_key)
+        for frame, path, relative_path, catalog_key in candidates
+    ]
+    return tuple(source for source in written if source is not None)
 
 
 def _ordered_unique_sources(sources: list[ArtifactSource]) -> tuple[ArtifactSource, ...]:

@@ -72,14 +72,18 @@ class SQLiteTaskStore:
     def __init__(self, path: Path, *, lease_timeout_sec: float) -> None:
         self.path = Path(path).resolve()
         self.lease_timeout_sec = float(lease_timeout_sec)
+        # TaskLease.publish holds the SQLite write transaction until output
+        # files and the cache pointer are published. Concurrent heartbeats and
+        # progress writes must wait for that owned publication to finish.
+        self.busy_timeout_ms = max(30_000, int(self.lease_timeout_sec * 1000))
         self._schema_lock = threading.Lock()
         self._schema_ready = False
 
     def _connect(self) -> sqlite3.Connection:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        connection = sqlite3.connect(str(self.path), timeout=5.0, isolation_level=None)
+        connection = sqlite3.connect(str(self.path), timeout=self.busy_timeout_ms / 1000.0, isolation_level=None)
         connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA busy_timeout = 5000")
+        connection.execute(f"PRAGMA busy_timeout = {self.busy_timeout_ms}")
         self._ensure_schema(connection)
         return connection
 

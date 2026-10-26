@@ -134,13 +134,13 @@ def test_stock_range_feature_tasks_receive_panel_views_without_dataframes():
     panel = PricePanel.from_frame(frame)
     strategy = BaseStrategy()
 
+    def execute_features(view):
+        assert not isinstance(view, pd.DataFrame)
+        assert np.shares_memory(view.column("close"), panel.columns["close"])
+        return FeatureBatch(columns={"score": np.asarray(view.column("close"), dtype=float).copy()})
+
     class _Descriptor:
-        plan = SimpleNamespace(
-            execute_features=lambda view: FeatureBatch(
-                columns={"score": np.asarray(view.column("close"), dtype=float).copy()}
-            ),
-            author_hook_compatibility=True,
-        )
+        plan = SimpleNamespace(execute_features=execute_features, author_hook_compatibility=True)
 
     from backtest.engine_batch_parallel_support import _execute_stock_feature_partition
 
@@ -151,7 +151,7 @@ def test_stock_range_feature_tasks_receive_panel_views_without_dataframes():
 
     assert (result_start, result_stop) == (start, stop)
     assert columns["score"].tolist() == frame["close"].iloc[:4].tolist()
-    assert np.shares_memory(panel.columns["close"], frame["close"].to_numpy())
+    assert not np.shares_memory(panel.columns["close"], frame["close"].to_numpy())
 
 
 def test_merge_feature_results_rejects_noncontiguous_row_space():

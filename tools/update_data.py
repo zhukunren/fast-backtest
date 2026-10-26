@@ -658,7 +658,7 @@ cli_main = _update_runner.cli_main
 if __name__ == "__main__":
     if len(sys.argv) == 1:
         main(
-            start_date="20000101",
+            start_date="19920101",
             end_date="20261231",
             update_stock=True,
             update_index=True,

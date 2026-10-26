@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from backtest.broker.cost_summary import build_broker_cost_summary
 from backtest.broker.runner import run_broker_portfolio
 from backtest.decisions import DecisionBatch
@@ -24,20 +22,19 @@ class BrokerPreset:
     def run(self, request: EngineRequest) -> EngineResult:
         if request.engine_spec.engine_id != self.engine_id:
             raise DataValidationError("engine request does not match broker preset")
+        request.engine_spec.calculation.require("shared_cash", "ledger")
         if not isinstance(request.decision, DecisionBatch):
             raise DataValidationError("broker requires DecisionBatch")
         strategy_spec = request.engine_spec.strategy_spec
         if strategy_spec is None:
             raise DataValidationError("broker requires strategy_spec")
         decision = request.decision
-        output_root = request.services.output_root
         broker_result = run_broker_portfolio(
             decision.selection,
             decision.quote_store,
             decision.trade_days,
             logger=request.services.logger,
             run_id=request.services.run_id,
-            log_dir=(Path(output_root) / "logs") if output_root is not None else None,
             cfg=request.engine_spec.runtime_config,
             spec=strategy_spec,
             execution_policy=request.execution_policy,

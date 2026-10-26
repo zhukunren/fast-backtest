@@ -187,7 +187,9 @@ def capture_owner_report(
 
     import app.offline_smoke_service as offline_smoke_service
     import config.app_config as app_config_module
-    from backtest.orchestration import run_backtest
+    from backtest.artifacts.runtime import project_run_result_artifacts
+    from backtest.context import RunControl, prepare_backtest
+    from backtest.orchestration import run_prepared_backtest
     from config import apply_config_overrides, get_config
     from core.execution_policy import get_execution_policy
     from runtime_lifecycle.reset import reset_runtime_state
@@ -274,9 +276,9 @@ def capture_owner_report(
                     with app_config_module.config_cache_scope(cfg):
                         with open(capture_os.devnull, "w", encoding="utf-8") as sink:
                             with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
-                                result = run_backtest(
-                                    start,
-                                    end,
+                                prepared = prepare_backtest(
+                                    start_time=start,
+                                    end_time=end,
                                     cfg=cfg,
                                     spec=descriptor.spec,
                                     execution_policy=get_execution_policy(cfg),
@@ -285,6 +287,15 @@ def capture_owner_report(
                                     strategy=strategy,
                                     strategy_descriptor=descriptor,
                                     artifact_policy="full",
+                                )
+                                control = RunControl()
+                                result = run_prepared_backtest(prepared, control=control)
+                                result = project_run_result_artifacts(
+                                    cfg=cfg,
+                                    result=result,
+                                    strategy_descriptor=prepared.strategy_descriptor,
+                                    control=control,
+                                    defer_publish=False,
                                 )
                     digest, financial_payload = financial_digest_from_result(result)
                     metrics = getattr(getattr(result, "payload", None), "metrics", None)

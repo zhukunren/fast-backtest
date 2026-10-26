@@ -191,23 +191,26 @@ def test_active_v1_strategy_modes_and_capabilities_are_fully_inventoried() -> No
     expected = inventory["counts"]["strategies"]
     assert len(ALL_ACTIVE_V1_STRATEGIES) == expected["loaded_owners"]
     assert modes == Counter({mode: expected[mode] for mode in ("panel", "single", "fixed_rebalance")})
-    assert capabilities == Counter(
-        {
-            "time_series_rules": 80,
-            "panel_features": 79,
-            "panel_signals": 76,
-            "extra_price_columns": 43,
-            "market_features": 32,
-            "market_breadth": 32,
-            "index_timing": 23,
-            "market_rank": 15,
-            "drawdown_risk": 3,
-            "board_membership": 1,
-            "portfolio_construction": 3,
-            "target_weight_decision": 3,
-            "single_signals": 1,
-        }
-    )
+    assert capabilities == Counter(expected["capabilities"])
+
+
+@pytest.mark.parametrize("stock_count", [1, 3])
+def test_generated_family_range_is_row_aligned_and_matches_direct_price_windows(stock_count):
+    from strategy_library.generated._codex_2026_family_core import compute_family_features
+
+    frame = _panel_frame(periods=9).iloc[: stock_count * 9].copy()
+    frame.index = np.arange(len(frame)) * 7 + 101
+    frame = frame.sample(frac=1.0, random_state=17)
+    untouched = frame.copy(deep=True)
+    actual = compute_family_features(frame, "post_burst_flag")
+    expected = pd.Series(np.nan, index=frame.index, name="range_5")
+    for code in sorted(frame["stock_code"].unique()):
+        stock = frame.loc[frame["stock_code"].eq(code)].sort_values("trade_date")
+        for offset in range(4, len(stock)):
+            window = stock.iloc[offset - 4 : offset + 1]
+            expected.loc[stock.index[offset]] = max(window["high"]) / min(window["low"]) - 1.0
+    pd.testing.assert_series_equal(actual["range_5"], expected, check_exact=True)
+    pd.testing.assert_frame_equal(frame, untouched)
 
 
 @pytest.mark.parametrize(

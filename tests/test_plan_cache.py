@@ -9,24 +9,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from backtest.engine_batch_cache import (
-    ExecutionCacheContext,
-    _cache_payload,
-    build_execution_cache_context,
-    publish_execution_cache,
-    restore_cached_batch,
-)
+from backtest.engine_batch_cache import _cache_payload, build_node_cache_identity
 from backtest.engine_batch_support import execute_panel_plan
-from core.caching.plan_cache import (
-    ExecutionCache,
-    FeatureCacheKey,
-    NodeCacheKey,
-    PanelSnapshotKey,
-    SignalCacheKey,
-    parameter_digest,
-)
+from core.caching.plan_cache import ExecutionCache, NodeCacheKey
 from core.panel_contracts import FeatureBatch, SignalBatch
-from core.panel_native import PricePanel
+from core.panel_native import ColumnStore, PricePanel
+from core.panel_storage import frame_memory_bytes
 from strategies.base import BaseStrategy
 from strategies.protocol import FeatureGraph, StrategyPlan
 
@@ -34,18 +22,22 @@ pytestmark = pytest.mark.unit
 
 
 class _StageCacheStrategy(BaseStrategy):
+    signal_calls = 0
+    threshold = 0
+
     def compute_features(self, panel):
         return FeatureBatch(columns={"feature": panel.column("close") * 2.0})
 
     def compute_signals(self, panel):
+        self.signal_calls += 1
         feature = panel.column("feature")
-        return SignalBatch(buy_raw=feature > 0, sell_raw=feature < 0, columns={"score": feature + 1.0})
+        return SignalBatch(buy_raw=feature > self.threshold, sell_raw=feature < 0, columns={"score": feature + 1.0})
 
 
 @pytest.mark.parametrize(
     "threads,graph_enabled", [(1, False), (4, False), (1, True), (4, True), (-1, True), ("auto", True), ("4", True)]
 )
-def test_feature_cache_rebuilds_signals_after_a_signal_key_miss(monkeypatch, threads, graph_enabled) -> None:
+def test_node_reuse_preserves_features_and_recomputes_signals(monkeypatch, threads, graph_enabled) -> None:
     frame = pd.DataFrame(
         {
             "stock_code": ["000001.SZ"] * 3 + ["000002.SZ"] * 3,
@@ -85,39 +77,45 @@ def test_feature_cache_rebuilds_signals_after_a_signal_key_miss(monkeypatch, thr
         "backtest.engine_batch_parallel_common._memory_safe_kernel_threads",
         lambda _rows, requested, **_kw: (requested, None),
     )
+    cache = ExecutionCache()
+    key = _node_key()
+    identity = {name: getattr(key, name) for name in ("snapshot_identity", "row_space_identity", "window")}
     store, buy, sell, feature_names = execute_panel_plan(
         panel=panel,
-        panel_frame=frame,
+        panel_memory_bytes=frame_memory_bytes(frame),
         descriptor=descriptor,
         strategy=strategy,
         spec=spec,
         cfg=cfg,
         profile_timing=False,
         timings={},
+        execution_cache=cache,
+        node_cache_identity=identity,
     )
     assert feature_names == ("feature",)
-    feature_key, signal_key = _keys()
-    cache = ExecutionCache()
-    context = ExecutionCacheContext(cache, feature_key, signal_key)
-    publish_execution_cache(
-        context, panel=panel, column_store=store, feature_names=feature_names, buy_raw=buy, sell_raw=sell
-    )
-    changed_signal_key = SignalCacheKey(signal_key.snapshot, feature_key.digest, "plan-a", "new-execution-policy")
-    restored = restore_cached_batch(
-        ExecutionCacheContext(cache, feature_key, changed_signal_key),
+    first_calls = strategy.signal_calls
+    first_hits = cache.stats()["node_hits"]
+    strategy.threshold = 10000
+    second, second_buy, second_sell, second_names = execute_panel_plan(
         panel=panel,
+        panel_memory_bytes=frame_memory_bytes(frame),
         descriptor=descriptor,
         strategy=strategy,
         spec=spec,
+        cfg=cfg,
         profile_timing=False,
         timings={},
-        resolved_window=None,
+        execution_cache=cache,
+        node_cache_identity=identity,
     )
-    assert cache.stats()["feature_hits"] == 1
-    np.testing.assert_array_equal(restored.buy_raw, buy)
-    np.testing.assert_array_equal(restored.sell_raw, sell)
+    assert strategy.signal_calls > first_calls
+    assert buy.all() and not second_buy.any()
+    assert second_names == feature_names
+    np.testing.assert_array_equal(second_sell, sell)
     for name in store.names:
-        np.testing.assert_array_equal(restored.column_store.column(name), store.column(name))
+        np.testing.assert_array_equal(second.column(name), store.column(name))
+    if graph_enabled:
+        assert cache.stats()["node_hits"] > first_hits
 
 
 @dataclass(frozen=True)
@@ -164,31 +162,15 @@ def test_cache_payload_serializes_supported_values_deterministically() -> None:
 
 
 class _CacheInterface:
-    def get_features(self, *_args, **_kwargs):
-        return None
-
-    def put_features(self, *_args, **_kwargs):
-        return None
-
-    def get_signal(self, *_args, **_kwargs):
-        return None
-
-    def put_signal(self, *_args, **_kwargs):
-        return None
+    def get_or_compute_node(self, *_args, **_kwargs):
+        raise AssertionError("identity resolution must not execute a node")
 
 
-def test_build_execution_cache_context_fails_closed_before_panel_access(monkeypatch) -> None:
-    descriptor = SimpleNamespace(plan=SimpleNamespace(plan_hash=""))
-    base_args = {
-        "panel": None,
-        "start_date": "20240101",
-        "end_date": "20240131",
-        "descriptor": descriptor,
-        "spec": None,
-    }
+def test_build_node_cache_identity_fails_closed_before_panel_access(monkeypatch) -> None:
+    base_args = {"panel": None, "start_date": "20240101", "end_date": "20240131"}
 
-    assert build_execution_cache_context(SimpleNamespace(execution_cache=None), **base_args) is None
-    assert build_execution_cache_context(SimpleNamespace(execution_cache=object()), **base_args) is None
+    assert build_node_cache_identity(SimpleNamespace(execution_cache=None), **base_args) is None
+    assert build_node_cache_identity(SimpleNamespace(execution_cache=object()), **base_args) is None
 
     cache = _CacheInterface()
     ctx = SimpleNamespace(execution_cache=cache, cfg=SimpleNamespace())
@@ -196,46 +178,22 @@ def test_build_execution_cache_context_fails_closed_before_panel_access(monkeypa
         "core.panel_identity.panel_data_identity",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("identity unavailable")),
     )
-    assert build_execution_cache_context(ctx, **base_args) is None
+    assert build_node_cache_identity(ctx, **base_args) is None
 
     monkeypatch.setattr(
         "core.panel_identity.panel_data_identity",
         lambda *_args, **_kwargs: {"manifest_consistent": False, "immutable_snapshot": True},
     )
-    assert build_execution_cache_context(ctx, **base_args) is None
+    assert build_node_cache_identity(ctx, **base_args) is None
 
     monkeypatch.setattr(
         "core.panel_identity.panel_data_identity",
         lambda *_args, **_kwargs: {"manifest_consistent": True, "immutable_snapshot": True},
     )
-    descriptor.plan = SimpleNamespace(plan_hash="")
-    assert build_execution_cache_context(ctx, **base_args) is None
-
-
-def _snapshot(seed: str = "a") -> PanelSnapshotKey:
-    return PanelSnapshotKey(
-        dataset_id=f"dataset-{seed}",
-        manifest_sha256=f"manifest-{seed}",
-        source_config_hash=f"source-{seed}",
-        pit_identity=f"pit-{seed}",
-        sidecar_hash=f"sidecar-{seed}",
-        schema_hash=f"schema-{seed}",
-        universe_hash=f"universe-{seed}",
-        start_date="20240101",
-        end_date="20240131",
+    base_args["panel"] = PricePanel.from_frame(
+        pd.DataFrame({"stock_code": ["A"], "trade_date": pd.to_datetime(["2024-01-02"]), "close": [1.0]})
     )
-
-
-def _keys(seed: str = "a") -> tuple[FeatureCacheKey, SignalCacheKey]:
-    feature = FeatureCacheKey(
-        snapshot=_snapshot(seed), strategy_plan_hash=f"plan-{seed}", parameters_hash=parameter_digest({"window": 20})
-    )
-    return feature, SignalCacheKey(
-        snapshot=_snapshot(seed),
-        feature_key_digest=feature.digest,
-        strategy_plan_hash=f"plan-{seed}",
-        parameters_hash=parameter_digest({"threshold": 0.1}),
-    )
+    assert build_node_cache_identity(ctx, **base_args) is None
 
 
 def _node_key(seed: str = "a", **changes: object) -> NodeCacheKey:
@@ -388,14 +346,14 @@ def test_node_cache_reclaims_by_entry_and_byte_limits() -> None:
 
 
 def test_execution_cache_freezes_feature_arrays_and_enforces_capacity() -> None:
-    cache = ExecutionCache(max_feature_entries=1, max_signal_entries=1)
-    first, _ = _keys("a")
-    second, _ = _keys("b")
+    cache = ExecutionCache(max_node_entries=1)
+    first = _node_key("a")
+    second = _node_key("b")
     values = np.arange(3.0)
 
-    cache.put_features(first, {"score": values}, row_count=3)
+    cache.get_or_compute_node(first, lambda: {"score": values})
     values[0] = 99.0
-    stored = cache.get_features(first)
+    stored = cache.get_node(first)
 
     assert stored is not None
     assert stored["score"].tolist() == [0.0, 1.0, 2.0]
@@ -403,33 +361,27 @@ def test_execution_cache_freezes_feature_arrays_and_enforces_capacity() -> None:
     with pytest.raises(ValueError):
         stored["score"][0] = 7.0
 
-    cache.put_features(second, {"score": np.ones(3)}, row_count=3)
-    assert cache.get_features(first) is None
-    assert cache.stats()["feature_entries"] == 1
+    cache.get_or_compute_node(second, lambda: {"score": np.ones(3)})
+    assert cache.get_node(first) is None
+    assert cache.stats()["node_entries"] == 1
 
 
-def test_execution_cache_rebuilds_signal_columns_in_declared_stage_order() -> None:
-    cache = ExecutionCache()
-    feature, signal = _keys()
-    cache.put_signal(
-        signal,
-        feature_names=("feature",),
-        signal_names=("score",),
-        columns={"feature": np.array([1.0, 2.0]), "score": np.array([0.2, 0.1])},
-        buy_raw=np.array([True, False], dtype=bool),
-        sell_raw=np.array([False, True], dtype=bool),
-        row_count=2,
+def test_column_store_preserves_feature_signal_order_and_readonly_masks() -> None:
+    panel = PricePanel.from_frame(
+        pd.DataFrame(
+            {"stock_code": ["A", "A"], "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]), "close": [1.0, 2.0]}
+        )
     )
-
-    stored = cache.get_signal(signal)
-    assert stored is not None
-    assert stored.feature_names == ("feature",)
-    assert stored.signal_names == ("score",)
-    assert tuple(stored.columns) == ("feature", "score")
-    assert stored.buy_raw.dtype == np.dtype(bool)
-    assert stored.sell_raw.tolist() == [False, True]
-    assert stored.buy_raw.flags.writeable is False
-
-    other_feature, other_signal = _keys("other")
-    assert other_feature.digest != feature.digest
-    assert other_signal.digest != signal.digest
+    store = ColumnStore(panel)
+    store.register_features(FeatureBatch(columns={"feature": np.array([1.0, 2.0])}))
+    source = np.array([True, False])
+    buy, sell = store.register_signals(
+        SignalBatch(columns={"score": np.array([0.2, 0.1])}, buy_raw=source, sell_raw=np.array([False, True]))
+    )
+    source.setflags(write=True)
+    source[:] = False
+    assert store.names == ("feature", "score")
+    assert buy.dtype == np.dtype(bool)
+    assert buy.tolist() == [True, False]
+    assert sell.tolist() == [False, True]
+    assert not buy.flags.writeable and not sell.flags.writeable

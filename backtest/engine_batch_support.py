@@ -14,6 +14,7 @@ from core import resolve_worker_count
 from core.caching.price_frame import normalize_price_cache_code
 from core.exceptions import ConfigurationError, DataValidationError
 from core.logging import log_info, log_warn
+from core.panel_storage import frame_memory_bytes
 from core.universe import UniverseResolution, build_config_universe_spec, build_runtime_symbols_universe_spec
 from data import get_all_stocks
 from trading.market_rules import is_st_name
@@ -106,7 +107,7 @@ def load_and_seal_panel(
     source: str,
     profile_timing: bool,
     timings: dict[str, float],
-) -> tuple[PricePanel, pd.DataFrame, dict[str, object] | None]:
+) -> tuple[PricePanel, int, dict[str, object] | None]:
     from data.market_panel import read_price_panel
 
     preload_started = time.perf_counter()
@@ -144,6 +145,17 @@ def load_and_seal_panel(
         panel_frame["industry"] = panel_frame["stock_code"].map(stock_industry_map)
     seal_started = time.perf_counter()
     panel = PricePanel.from_frame(panel_frame)
+    panel_memory_bytes = frame_memory_bytes(panel_frame) + sum(
+        getattr(panel.index, name).nbytes
+        for name in (
+            "stock_id_by_row",
+            "stock_offsets",
+            "date_id_by_row",
+            "rows_by_date",
+            "date_offsets",
+            "next_row_by_row",
+        )
+    )
     _record_stage(timings, enabled=profile_timing, name="panel_seal", started=seal_started)
     panel_codes = list(panel.index.stock_codes)
     if not panel_codes:
@@ -156,13 +168,13 @@ def load_and_seal_panel(
         )
     if stock_industry_map is not None:
         stock_industry_map = {code: stock_industry_map[code] for code in panel_codes if code in stock_industry_map}
-    return panel, panel_frame, stock_industry_map
+    return panel, int(panel_memory_bytes), stock_industry_map
 
 
 def execute_panel_plan(
     *,
     panel: PricePanel,
-    panel_frame: pd.DataFrame,
+    panel_memory_bytes: int,
     descriptor,
     strategy,
     spec,
@@ -220,7 +232,7 @@ def execute_panel_plan(
         requested_threads,
         panel_row_count=panel.row_count,
         units=max(stock_count, date_count, panel.row_count),
-        panel_frame=panel_frame,
+        panel_memory_bytes=panel_memory_bytes,
         auto_mode=auto_mode,
         max_partitions=max_partitions,
         scratch_bytes_per_row=scratch_bytes_per_row,

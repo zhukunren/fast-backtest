@@ -10,21 +10,28 @@ from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
 from backtest.result import LedgerExecutionArtifacts, VectorizedExecutionArtifacts, merge_ledger_rejections
 from core.exceptions import DataValidationError
 
-from .contracts import EngineRequest, EngineResult, SegmentAssessmentSource
-
-_VECTORIZED_ENGINE_IDS = frozenset({"legacy", "slot", "slot_broker"})
+from .contracts import CalculationPolicy, EngineRequest, EngineResult, SegmentAssessmentSource
 
 
 class VectorizedPreset:
-    def __init__(self, engine_id: str) -> None:
-        normalized = str(engine_id).strip().lower()
-        if normalized not in _VECTORIZED_ENGINE_IDS:
-            raise ValueError(f"unsupported vectorized engine: {engine_id!r}")
-        self.engine_id = normalized
+    def __init__(self, engine_id: str, portfolio_policy: CalculationPolicy) -> None:
+        if portfolio_policy.account_model not in {"close_returns", "cash_slots"} or portfolio_policy.kind not in {
+            "aggregate",
+            "ledger",
+        }:
+            raise ValueError("vectorized preset requires a segment aggregation policy")
+        self.engine_id = engine_id
+        self.portfolio_policy = portfolio_policy
 
     def run(self, request: EngineRequest) -> EngineResult:
         if request.engine_spec.engine_id != self.engine_id:
             raise DataValidationError("engine request does not match composed preset")
+        calculation = request.engine_spec.calculation
+        if calculation.account_model != self.portfolio_policy.account_model or calculation.kind not in {
+            "segments",
+            self.portfolio_policy.kind,
+        }:
+            raise DataValidationError("calculation policy does not match composed vectorized preset")
         if not isinstance(request.decision, DecisionBatch):
             raise DataValidationError(f"{self.engine_id} requires DecisionBatch")
         strategy_spec = request.engine_spec.strategy_spec
@@ -44,10 +51,9 @@ class VectorizedPreset:
         request.services.check_cancelled()
         diagnostics = dict(allocation.diagnostics or {})
         assessment_source = SegmentAssessmentSource(
-            trading_frames=dict(allocation.trading_dfs),
-            accounting_mode="cash" if self.engine_id in {"slot", "slot_broker"} else "close",
+            trading_frames=dict(allocation.trading_dfs), accounting_mode=calculation.accounting_mode
         )
-        if request.run_spec.mode == "assess":
+        if calculation.kind == "segments":
             execution = VectorizedExecutionArtifacts(
                 equity_curve=None,
                 trading_frames=dict(allocation.trading_dfs),
@@ -64,7 +70,7 @@ class VectorizedPreset:
         merge_result = merge_net_value_result_from_trading_dfs(
             allocation.trading_dfs,
             accounting_mode=assessment_source.accounting_mode,
-            collect_ledger_artifacts=self.engine_id == "slot_broker",
+            collect_ledger_artifacts=calculation.kind == "ledger",
             quote_store=decision.quote_store,
             trade_days=decision.trade_days,
             execution_policy=request.execution_policy,
@@ -75,7 +81,7 @@ class VectorizedPreset:
             check_cancelled=request.services.check_cancelled,
         )
         request.services.check_cancelled()
-        if self.engine_id == "slot_broker":
+        if calculation.kind == "ledger":
             execution = LedgerExecutionArtifacts(
                 equity_curve=merge_result.merged_df,
                 orders_df=_frame_or_empty(merge_result.portfolio_orders_df),

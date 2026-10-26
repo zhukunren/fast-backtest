@@ -14,14 +14,14 @@ from app.offline_smoke_service import (
     offline_smoke_environment,
 )
 from app.runtime_host import CancellationToken, RuntimeCancelledError, RuntimeHost
-from app.runtime_request import RuntimeRequest
-from backtest.artifacts import current_pointer_path, has_pending_generation
+from app.runtime_request import RuntimeRequest, SessionRequest
+from backtest.artifacts import ArtifactPolicy, current_pointer_path, has_pending_generation
 from backtest.execution_state_machine import ExecutionPhase, ExecutionStateMachine
-from backtest.orchestration import run_backtest
 from config import apply_config_overrides, get_config
 from core.execution_policy import get_execution_policy
 from core.run_events import default_run_events_path, read_run_event_entries, summarize_run_events
 from strategies.api import load_strategy_descriptor
+from tests_support.backtest_execution import compute_test_backtest
 from tools.rewrite_acceptance_projection import financial_digest_from_result
 
 
@@ -166,7 +166,7 @@ def _cancellation_owner(engine):
 
 
 def _execute_reference(cfg, descriptor, resources):
-    return run_backtest(
+    return compute_test_backtest(
         cfg.backtest.start_time,
         cfg.backtest.end_time,
         cfg=cfg,
@@ -256,7 +256,7 @@ def test_each_engine_stops_mid_execution_and_next_request_has_a_fresh_account(
 
     def execute(resources):
         fixed = engine == "fixed_rebalance"
-        return run_backtest(
+        return compute_test_backtest(
             cfg.backtest.start_time,
             cfg.backtest.end_time,
             cfg=cfg,
@@ -299,9 +299,14 @@ def test_session_cancellation_aborts_staged_generation_and_records_cancelled(can
     from app.diagnostics_service import BacktestDiagnosticsService
 
     cfg, host = cancellation_runtime
-    request = RuntimeRequest.for_session(cfg, output_policy="full")
+    request = RuntimeRequest.for_session(cfg, output_policy=ArtifactPolicy.FULL)
     monkeypatch.setenv("RUN_EVENTS_JSONL", "1")
-    run_backtest_session(cfg, runtime_host=host, artifact_policy="full", print_summary=False, raw_print=lambda *_: None)
+    run_backtest_session(
+        SessionRequest.from_config(cfg, artifact_policy="full"),
+        runtime_host=host,
+        print_summary=False,
+        raw_print=lambda *_: None,
+    )
     original_pointer = current_pointer_path(request.output_root).read_bytes()
 
     def cancel_diagnostics(self, ctx, result, **kwargs):
@@ -310,9 +315,7 @@ def test_session_cancellation_aborts_staged_generation_and_records_cancelled(can
 
     monkeypatch.setattr(BacktestDiagnosticsService, "collect_and_write", cancel_diagnostics)
     with pytest.raises(RuntimeCancelledError):
-        run_backtest_session(
-            cfg, runtime_host=host, runtime_request=request, print_summary=False, raw_print=lambda *_: None
-        )
+        run_backtest_session(SessionRequest(request), runtime_host=host, print_summary=False, raw_print=lambda *_: None)
     root = request.output_root
     metadata = json.loads((root / "run_meta" / f"{request.run_id}.json").read_text(encoding="utf-8"))
     assert metadata["extra"]["status"] == "cancelled"
@@ -328,7 +331,7 @@ def test_session_completion_is_the_cancellation_boundary(cancellation_runtime, m
     import app.backtest_session_service as service
 
     cfg, host = cancellation_runtime
-    request = RuntimeRequest.for_session(cfg)
+    request = RuntimeRequest.for_session(cfg, output_policy=ArtifactPolicy.NONE)
     original = service.write_completed_metadata
 
     def complete(ctx, **kwargs):
@@ -340,7 +343,7 @@ def test_session_completion_is_the_cancellation_boundary(cancellation_runtime, m
 
     monkeypatch.setattr(service, "write_completed_metadata", complete)
     outcome = run_backtest_session(
-        cfg, runtime_host=host, runtime_request=request, print_summary=False, raw_print=lambda *_: None
+        SessionRequest(request), runtime_host=host, print_summary=False, raw_print=lambda *_: None
     )
     assert outcome.ctx.meta["extra"]["status"] == "completed"
     assert host.stats()["completed"] == 1

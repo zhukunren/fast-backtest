@@ -84,6 +84,45 @@ def test_factor_evaluator_matches_perfect_positive_rank_signal_and_layers() -> N
     assert result.evidence.evidence_tier == "static_universe"
 
 
+def test_factor_evaluation_reuses_the_same_row_space_without_rebuilding_identity(monkeypatch) -> None:
+    row_space, features, labels, metadata = _fixture()
+    label_ref, contract, definition = metadata
+    monkeypatch.setattr(RowSpace, "identity", lambda self: pytest.fail("identical row space was rehashed"))
+    result = FactorEvaluator().evaluate(
+        definition=definition,
+        feature_store=features,
+        label_store=labels,
+        row_space=row_space,
+        label_refs_by_horizon={1: label_ref},
+        run_contract=contract,
+    )
+    assert result.metrics[0].mean_rank_ic == 1.0
+
+
+@pytest.mark.parametrize("changed", ["eligibility", "availability", "calendar"])
+def test_factor_evaluation_rejects_equal_keys_with_different_row_policies(changed) -> None:
+    row_space, features, labels, metadata = _fixture()
+    label_ref, contract, definition = metadata
+    if changed == "eligibility":
+        alternate = replace(row_space, eligibility_mask=np.zeros(row_space.n_rows, dtype=bool))
+    elif changed == "availability":
+        alternate = replace(row_space, availability_masks={"close": np.zeros(row_space.n_rows, dtype=bool)})
+    else:
+        alternate = replace(row_space, calendar_dates=(*row_space.calendar_dates, "2024-01-05"))
+    different_features = FeatureStore(alternate)
+    different_features.register(definition.primary, features.get(definition.primary))
+    different_features.seal()
+    with pytest.raises(ContractError, match="feature store and RowSpace"):
+        FactorEvaluator().evaluate(
+            definition=definition,
+            feature_store=different_features,
+            label_store=labels,
+            row_space=row_space,
+            label_refs_by_horizon={1: label_ref},
+            run_contract=contract,
+        )
+
+
 def test_layer_analysis_separates_partial_dates_and_membership_turnover() -> None:
     records = [
         {"trade_date": "2024-01-01", "horizon": 1, "layer": 1, "count": 2, "equal_weight_return": 0.1},

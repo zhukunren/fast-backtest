@@ -15,6 +15,7 @@ if str(ROOT) not in sys.path:
 import backtest.engines.vectorized as vectorized_engine
 from backtest.decisions import DecisionBatch, DecisionIdentity
 from backtest.engines import EngineServices
+from backtest.engines.contracts import CASH_LEDGER
 from backtest.engines.vectorized import VectorizedPreset
 from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
 from backtest.netvalue.result import NetValueMergeResult, PositionAccountingResult
@@ -331,7 +332,9 @@ def test_slot_broker_preset_projects_shadow_rejections_to_ledger_csv(
         ),
     )
     request = SimpleNamespace(
-        engine_spec=SimpleNamespace(engine_id="slot_broker", strategy_spec=object(), runtime_config=SimpleNamespace()),
+        engine_spec=SimpleNamespace(
+            engine_id="slot_broker", calculation=CASH_LEDGER, strategy_spec=object(), runtime_config=SimpleNamespace()
+        ),
         decision=DecisionBatch(
             identity=DecisionIdentity(source="test"),
             selection=selection,
@@ -340,7 +343,7 @@ def test_slot_broker_preset_projects_shadow_rejections_to_ledger_csv(
         ),
         execution_policy=object(),
         risk_policy=object(),
-        run_spec=SimpleNamespace(mode="curve"),
+        run_spec=SimpleNamespace(),
         services=EngineServices(),
     )
     monkeypatch.setattr(
@@ -352,7 +355,7 @@ def test_slot_broker_preset_projects_shadow_rejections_to_ledger_csv(
         vectorized_engine, "merge_net_value_result_from_trading_dfs", lambda *args, **kwargs: merge_result
     )
 
-    execution = VectorizedPreset("slot_broker").run(request).execution
+    execution = VectorizedPreset("slot_broker", CASH_LEDGER).run(request).execution
 
     assert execution.rejections_df["order_id"].tolist() == ["order_7", "order_8"]
     assert execution.rejections_df["reason"].tolist() == ["risk_position_cap", "limit_locked"]

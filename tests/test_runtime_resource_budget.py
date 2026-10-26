@@ -72,20 +72,12 @@ def _cache_key(operation: str) -> NodeCacheKey:
 
 def _put_cache_value(cache, kind, key, count):
     values = np.arange(count, dtype=float)
+    payload = values
     if kind == "feature":
-        cache.put_features(key, {"value": values}, row_count=count)
+        payload = {"value": values}
     elif kind == "signal":
-        cache.put_signal(
-            key,
-            feature_names=("value",),
-            signal_names=(),
-            columns={"value": values},
-            buy_raw=values > 0,
-            sell_raw=values < 0,
-            row_count=count,
-        )
-    else:
-        cache.get_or_compute_node(key, lambda: values)
+        payload = {"value": values, "buy_raw": values > 0, "sell_raw": values < 0}
+    cache.get_or_compute_node(key, lambda: payload)
 
 
 def test_unused_cache_estimates_do_not_accumulate_across_requests():
@@ -106,7 +98,7 @@ def test_unused_cache_estimates_do_not_accumulate_across_requests():
 
 @pytest.mark.parametrize("kind", ["feature", "signal", "node"])
 def test_resident_cache_budget_follows_replacement_eviction_and_clear(kind):
-    cache = ExecutionCache(max_feature_entries=1, max_signal_entries=1, max_node_entries=1)
+    cache = ExecutionCache(max_node_entries=1)
     host = RuntimeHost(execution_cache=cache, memory_budget_bytes=16_384, cpu_tokens=1)
     request = RuntimeRequest(run_id="cache-first", resource_request=ResourceRequest(cache_bytes=8_192))
     try:
@@ -132,7 +124,7 @@ def test_resident_cache_budget_follows_replacement_eviction_and_clear(kind):
 
 @pytest.mark.parametrize("kind", ["feature", "signal", "node"])
 def test_cache_budget_rejection_preserves_previously_accounted_entries(kind):
-    cache = ExecutionCache(max_feature_entries=1, max_signal_entries=1, max_node_entries=1)
+    cache = ExecutionCache(max_node_entries=1)
     host = RuntimeHost(execution_cache=cache, memory_budget_bytes=2_048, cpu_tokens=1)
     first_key = _cache_key("first")
     try:
@@ -145,10 +137,8 @@ def test_cache_budget_rejection_preserves_previously_accounted_entries(kind):
         assert cache.stats()["node_inflight"] == 0
         if kind == "node":
             np.testing.assert_array_equal(cache.get_node(first_key), np.arange(8, dtype=float))
-        elif kind == "feature":
-            assert cache.get_features(first_key) is not None
         else:
-            assert cache.get_signal(first_key) is not None
+            np.testing.assert_array_equal(cache.get_node(first_key)["value"], np.arange(8, dtype=float))
     finally:
         host.close()
     assert host.budget.stats()["used_memory_bytes"] == 0

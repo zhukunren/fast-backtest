@@ -213,27 +213,7 @@ class DecisionProgramExecutor:
     @staticmethod
     def _row_space_adapter(panel: PricePanel):
         RowSpace = getattr(__import__("quant_runtime.row_space", fromlist=("RowSpace",)), "RowSpace")
-
-        trade_dates = tuple(str(value) for value in np.datetime_as_string(panel.index.unique_trade_dates, unit="D"))
-        eligible = panel.universe_eligible
-        if eligible is None:
-            eligible = np.ones(panel.row_count, dtype=bool)
-            eligible.setflags(write=False)
-        return RowSpace(
-            stock_codes=tuple(panel.index.stock_codes),
-            trade_dates=trade_dates,
-            asset_id_by_row=panel.index.stock_id_by_row,
-            date_id_by_row=panel.index.date_id_by_row,
-            asset_offsets=panel.index.stock_offsets,
-            date_offsets=panel.index.date_offsets,
-            rows_by_date=panel.index.rows_by_date,
-            target_rows_by_horizon={},
-            universe_mask=eligible,
-            availability_masks={},
-            eligibility_mask=eligible,
-            calendar_dates=trade_dates,
-            row_by_asset_date={},
-        )
+        return RowSpace.from_panel(panel)
 
     def _compute_shared_feature_plan(self, panel: PricePanel, feature_plan) -> ColumnStore:
         stores = __import__("quant_runtime.stores", fromlist=("BaseColumnStore", "BaseRef"))
@@ -272,7 +252,7 @@ class DecisionProgramExecutor:
         output = ColumnStore(panel)
         for name in boundary_names:
             node_ref = refs_by_name[name]
-            output.register(name, feature_store.get(node_ref), owner="shared_feature_plan")
+            output._register_runtime_output(name, feature_store.get(node_ref), owner="shared_feature_plan")
         self._feature_execution_path = "shared"
         self._feature_node_count = len(feature_plan.nodes)
         self.timings["batch_shared_feature_node_count"] = float(len(feature_plan.nodes))

@@ -10,6 +10,7 @@ import pytest
 
 from backtest.decisions import DecisionBatch, DecisionIdentity
 from backtest.engines.broker import BrokerPreset
+from backtest.engines.contracts import CLOSE_AGGREGATE, resolve_execution
 from backtest.engines.vectorized import VectorizedPreset
 from core.exceptions import DataValidationError
 from core.panel_contracts import DecisionBatch as RawDecisionBatch
@@ -20,12 +21,17 @@ pytestmark = pytest.mark.unit
 
 def _signal_request(engine_id: str, decision: object) -> SimpleNamespace:
     return SimpleNamespace(
-        engine_spec=SimpleNamespace(engine_id=engine_id, strategy_spec=object(), runtime_config=SimpleNamespace()),
+        engine_spec=SimpleNamespace(
+            engine_id=engine_id,
+            calculation=resolve_execution(engine_id, "curve").calculation,
+            strategy_spec=object(),
+            runtime_config=SimpleNamespace(),
+        ),
         decision=decision,
         execution_policy=object(),
         risk_policy=object(),
         services=SimpleNamespace(logger=None, run_id=None, output_root=None, net_value_runtime=None),
-        run_spec=SimpleNamespace(mode="curve"),
+        run_spec=SimpleNamespace(),
     )
 
 
@@ -56,7 +62,7 @@ def test_signal_presets_reject_raw_panel_decision_batch() -> None:
     raw = RawDecisionBatch(buy_raw=np.zeros(1, dtype=bool), sell_raw=np.zeros(1, dtype=bool), columns={})
 
     with pytest.raises(DataValidationError, match="requires DecisionBatch"):
-        VectorizedPreset("legacy").run(_signal_request("legacy", raw))
+        VectorizedPreset("legacy", CLOSE_AGGREGATE).run(_signal_request("legacy", raw))
     with pytest.raises(DataValidationError, match="requires DecisionBatch"):
         BrokerPreset().run(_signal_request("broker", raw))
 

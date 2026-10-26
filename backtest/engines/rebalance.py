@@ -20,8 +20,7 @@ class FixedRebalancePreset:
     def run(self, request: EngineRequest) -> EngineResult:
         if request.engine_spec.engine_id != self.engine_id:
             raise DataValidationError("engine request does not match fixed_rebalance preset")
-        if request.run_spec.mode != "curve":
-            raise DataValidationError("fixed_rebalance only supports curve mode")
+        request.engine_spec.calculation.require("shared_cash", "rebalance")
         if not isinstance(request.decision, TargetWeightDecision):
             raise DataValidationError("fixed_rebalance requires TargetWeightDecision")
 

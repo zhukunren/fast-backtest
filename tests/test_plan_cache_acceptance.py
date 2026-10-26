@@ -6,26 +6,23 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from backtest.context import create_backtest_context
 from backtest.engine_batch import run_backtest_all_stocks
 from config import apply_config_overrides, get_config
 from core.caching.plan_cache import ExecutionCache
 from core.caching.plan_cache_keys import (
-    CachedSignalBatch,
-    FeatureCacheKey,
     NodeCacheKey,
-    PanelSnapshotKey,
-    SignalCacheKey,
-    _freeze_columns,
     _freeze_identity,
     _freeze_node_value,
     _node_value_bytes,
     _require_identity_mapping,
 )
+from core.exceptions import StrategyError
 from core.execution_policy import get_execution_policy
 from core.panel_contracts import FeatureBatch, SignalBatch
+from core.panel_native import ColumnStore, PricePanel
 from strategies.api import load_strategy_descriptor
 from strategies.base import BaseStrategy
+from tests_support.backtest_execution import build_test_context
 from tools.rewrite_acceptance import compare_reports, financial_digest_from_result
 
 pytestmark = pytest.mark.unit
@@ -84,7 +81,7 @@ def test_batch_reuses_node_cache_only_for_the_same_panel_identity(monkeypatch) -
     )
     descriptor = load_strategy_descriptor("strategy_library.builtin.offline_smoke")
     cache = ExecutionCache()
-    ctx = create_backtest_context(
+    ctx = build_test_context(
         cfg=cfg,
         spec=descriptor.spec,
         execution_policy=get_execution_policy(cfg),
@@ -101,8 +98,8 @@ def test_batch_reuses_node_cache_only_for_the_same_panel_identity(monkeypatch) -
     stats = cache.stats()
     assert stats["node_computations"] == 1
     assert stats["node_hits"] == 1
-    assert stats["feature_hits"] == 0
-    assert stats["signal_hits"] == 0
+    assert "feature_hits" not in stats
+    assert "signal_hits" not in stats
     assert first.column_store.names == second.column_store.names
     assert np.array_equal(first.buy_raw, second.buy_raw)
     assert np.array_equal(first.sell_raw, second.sell_raw)
@@ -227,35 +224,6 @@ def test_rewrite_acceptance_rejects_candidate_only_performance_owner() -> None:
 
 
 def test_plan_cache_key_contracts_freeze_identity_and_arrays() -> None:
-    snapshot = PanelSnapshotKey(
-        dataset_id="dataset",
-        manifest_sha256="manifest",
-        source_config_hash="config",
-        pit_identity="pit",
-        sidecar_hash="sidecar",
-        schema_hash="schema",
-        universe_hash="universe",
-        start_date="20240101",
-        end_date="20240131",
-    )
-    assert snapshot.to_dict()["schema_version"] == 1
-    feature = FeatureCacheKey(snapshot, "plan", "params")
-    signal = SignalCacheKey(snapshot, "feature", "plan", "params")
-    assert feature.digest != signal.digest
-    assert snapshot.digest == snapshot.digest
-    with pytest.raises(ValueError, match="required"):
-        PanelSnapshotKey(
-            dataset_id="",
-            manifest_sha256="manifest",
-            source_config_hash="config",
-            pit_identity="",
-            sidecar_hash="sidecar",
-            schema_hash="schema",
-            universe_hash="universe",
-            start_date="20240101",
-            end_date="20240131",
-        )
-
     identity = {
         "dataset_id": "dataset",
         "content_sha256": "content",
@@ -307,12 +275,21 @@ def test_plan_cache_key_contracts_freeze_identity_and_arrays() -> None:
         _freeze_node_value(object())
     with pytest.raises(ValueError, match="duplicate node"):
         _freeze_node_value({1: "a", "1": "b"})
-    with pytest.raises(ValueError, match="length"):
-        _freeze_columns({"score": [1]}, row_count=2)
-    columns = _freeze_columns({"score": [1, 2]}, row_count=2)
-    assert columns["score"].flags.writeable is False
-    with pytest.raises(ValueError, match="blank"):
-        _freeze_columns({" ": [1]}, row_count=1)
-    assert isinstance(
-        CachedSignalBatch((), (), columns, np.array([True, False]), np.array([False, True])), CachedSignalBatch
+    panel = PricePanel.from_frame(
+        pd.DataFrame(
+            {"stock_code": ["A", "A"], "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]), "close": [1.0, 2.0]}
+        )
     )
+    store = ColumnStore(panel)
+    with pytest.raises(StrategyError, match="length"):
+        store.register("score", np.array([1]), owner="test")
+    column = store.register("score", np.array([1, 2]), owner="test")
+    assert column.flags.writeable is False
+    with pytest.raises(StrategyError, match="blank"):
+        store.register(" ", np.array([1, 2]), owner="test")
+    with pytest.raises(StrategyError, match="overwrite"):
+        store.register("score", np.array([1, 2]), owner="test")
+    with pytest.raises(StrategyError, match="bool dtype"):
+        store.register_signals(SignalBatch(buy_raw=np.array([1, 0]), sell_raw=np.array([False, True]), columns={}))
+    with pytest.raises(StrategyError, match="length"):
+        store.register_signals(SignalBatch(buy_raw=np.array([True]), sell_raw=np.array([False, True]), columns={}))

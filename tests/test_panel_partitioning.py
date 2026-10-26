@@ -13,7 +13,6 @@ from app.runtime_request import ResourceRequest, RuntimeRequest
 from backtest.engine_batch_parallel_common import (
     ParallelExecutionPlan,
     _memory_safe_kernel_threads,
-    _panel_frame_memory_bytes,
     _parallel_worker_scratch_bytes,
     _reserve_parallel_execution_plan,
     _resolve_parallel_execution_plan,
@@ -23,6 +22,7 @@ from backtest.engine_batch_parallel_common import (
 from backtest.engine_batch_parallel_support import _check_partition_safety, _should_use_parallel_partitioning
 from backtest.engines.panel_wave_executor import PanelWaveExecutor
 from backtest.panel_native import PricePanel
+from core.panel_storage import frame_memory_bytes
 from strategies.base import BaseStrategy
 
 pytestmark = pytest.mark.unit
@@ -146,8 +146,9 @@ def test_large_stock_local_panel_is_parallel_candidate():
     assert reason is None
 
 
-def test_memory_guard_does_not_change_small_panels():
-    workers, reason = _memory_safe_kernel_threads(200_000, 24)
+def test_memory_guard_does_not_change_small_panels(monkeypatch):
+    monkeypatch.setattr("psutil.virtual_memory", lambda: SimpleNamespace(available=8 * 1024**3))
+    workers, reason = _memory_safe_kernel_threads(200_000, 24, panel_memory_bytes=64 * 1024**2)
 
     assert workers == 24
     assert reason is None
@@ -158,7 +159,7 @@ def test_memory_guard_disables_large_panel_when_available_memory_is_low(monkeypa
 
     monkeypatch.setattr(psutil, "virtual_memory", lambda: SimpleNamespace(available=1_500 * 1024**2))
 
-    workers, reason = _memory_safe_kernel_threads(2_000_000, 24)
+    workers, reason = _memory_safe_kernel_threads(2_000_000, 24, panel_memory_bytes=512 * 1024**2)
 
     assert workers == 1
     assert reason and "可用内存不足" in reason
@@ -170,7 +171,9 @@ def test_memory_guard_reserves_shared_panel_and_thread_scratch(monkeypatch):
     frame = _make_test_panel(n_stocks=4, n_dates=3)
     monkeypatch.setattr(psutil, "virtual_memory", lambda: SimpleNamespace(available=600 * 1024**2))
 
-    workers, reason = _memory_safe_kernel_threads(len(frame), 4, panel_frame=frame, stock_count=4, max_partitions=4)
+    workers, reason = _memory_safe_kernel_threads(
+        len(frame), 4, panel_memory_bytes=frame_memory_bytes(frame), stock_count=4, max_partitions=4
+    )
 
     assert workers == 1
     assert reason and "可用内存不足" in reason
@@ -182,15 +185,20 @@ def test_memory_guard_preserves_budget_after_panel_is_sealed(monkeypatch, availa
 
     frame = _make_test_panel(n_stocks=24, n_dates=3)
     monkeypatch.setattr(psutil, "virtual_memory", lambda: SimpleNamespace(available=available_mb * 1024**2))
-    before = _memory_safe_kernel_threads(len(frame), 24, panel_frame=frame, stock_count=24)
+    before = _memory_safe_kernel_threads(len(frame), 24, panel_memory_bytes=frame_memory_bytes(frame), stock_count=24)
     panel = PricePanel.from_frame(frame)
 
-    after = _memory_safe_kernel_threads(len(frame), 24, panel_frame=frame, stock_count=24)
+    after = _memory_safe_kernel_threads(len(frame), 24, panel_memory_bytes=frame_memory_bytes(frame), stock_count=24)
 
     assert before[0] == expected_workers
     assert after == before
+    assert (
+        _memory_safe_kernel_threads(len(frame), 24, panel_memory_bytes=frame_memory_bytes(frame), stock_count=24)
+        == before
+    )
     assert not panel.stock_code_by_row.flags.writeable
-    assert np.shares_memory(panel.stock_code_by_row, frame["stock_code"].to_numpy(copy=False))
+    assert not np.shares_memory(panel.stock_code_by_row, frame["stock_code"].to_numpy(copy=False))
+    assert frame["stock_code"].to_numpy(copy=False).flags.writeable
 
 
 def test_memory_guard_fails_closed_when_estimation_raises(monkeypatch):
@@ -204,8 +212,9 @@ def test_memory_guard_fails_closed_when_estimation_raises(monkeypatch):
 
     monkeypatch.setattr(pd.Series, "memory_usage", unavailable_memory_usage)
 
-    workers, reason = _memory_safe_kernel_threads(len(frame), 24, panel_frame=frame)
-
+    with pytest.raises(ValueError, match="cannot estimate"):
+        frame_memory_bytes(frame)
+    workers, reason = _memory_safe_kernel_threads(len(frame), 24, panel_memory_bytes=None)
     assert workers == 1
     assert reason and "无法估算 panel 内存" in reason
 
@@ -220,7 +229,7 @@ def test_sealed_panel_memory_estimate_matches_pandas_without_mutation():
     panel = PricePanel.from_frame(frame)
     column_arrays = dict(panel.columns)
 
-    actual_bytes = _panel_frame_memory_bytes(frame)
+    actual_bytes = frame_memory_bytes(frame)
 
     assert actual_bytes == expected_bytes
     pd.testing.assert_frame_equal(frame, expected_frame)
@@ -236,8 +245,10 @@ def test_memory_guard_keeps_declared_scratch_budget_after_seal(monkeypatch):
     PricePanel.from_frame(frame)
     monkeypatch.setattr(psutil, "virtual_memory", lambda: SimpleNamespace(available=2 * 1024**3))
 
-    without_scratch = _memory_safe_kernel_threads(2_000_000, 4, panel_frame=frame)
-    workers, reason = _memory_safe_kernel_threads(2_000_000, 4, panel_frame=frame, scratch_bytes_per_row=1024)
+    without_scratch = _memory_safe_kernel_threads(2_000_000, 4, panel_memory_bytes=frame_memory_bytes(frame))
+    workers, reason = _memory_safe_kernel_threads(
+        2_000_000, 4, panel_memory_bytes=frame_memory_bytes(frame), scratch_bytes_per_row=1024
+    )
 
     assert without_scratch == (4, None)
     assert workers == 1
@@ -255,7 +266,7 @@ def test_host_parallel_plan_reserves_actual_workers_and_scratch():
             24,
             panel_row_count=200_000,
             units=8,
-            panel_frame=_make_test_panel(n_stocks=8, n_dates=4),
+            panel_memory_bytes=frame_memory_bytes(_make_test_panel(n_stocks=8, n_dates=4)),
             max_partitions=24,
             threshold=0,
             runtime_resources=resources,
@@ -287,7 +298,7 @@ def test_host_parallel_plan_fails_closed_when_scratch_budget_is_too_small():
             8,
             panel_row_count=200_000,
             units=8,
-            panel_frame=_make_test_panel(n_stocks=8, n_dates=4),
+            panel_memory_bytes=frame_memory_bytes(_make_test_panel(n_stocks=8, n_dates=4)),
             max_partitions=8,
             threshold=0,
             runtime_resources=resources,
@@ -333,10 +344,10 @@ def test_common_parallel_planner_covers_serial_memory_and_budget_paths(monkeypat
     assert _runtime_resource_handles(SimpleNamespace()) == (None, None)
 
     monkeypatch.setattr(psutil, "virtual_memory", lambda: SimpleNamespace(available=8 * 1024**3))
-    assert _memory_safe_kernel_threads(10, 1) == (1, None)
-    assert _memory_safe_kernel_threads(10, 4, panel_frame=None) == (4, None)
+    assert _memory_safe_kernel_threads(10, 1, panel_memory_bytes=4096) == (1, None)
+    assert _memory_safe_kernel_threads(10, 4, panel_memory_bytes=4096) == (4, None)
     monkeypatch.setattr(psutil, "virtual_memory", lambda: SimpleNamespace(available=2 * 1024**3))
-    limited_workers = _memory_safe_kernel_threads(2_000_000, 8, panel_frame=None)
+    limited_workers = _memory_safe_kernel_threads(2_000_000, 8, panel_memory_bytes=4096)
     assert limited_workers[0] < 8
     assert limited_workers[1] and "限制" in limited_workers[1]
 
@@ -345,7 +356,7 @@ def test_common_parallel_planner_covers_serial_memory_and_budget_paths(monkeypat
         2,
         panel_row_count=len(frame),
         units=2,
-        panel_frame=frame,
+        panel_memory_bytes=frame_memory_bytes(frame),
         max_partitions=3,
         scratch_bytes_per_row=2,
         runtime_resources=None,
@@ -363,7 +374,7 @@ def test_common_parallel_planner_covers_serial_memory_and_budget_paths(monkeypat
             4,
             panel_row_count=2_000_000,
             units=4,
-            panel_frame=frame,
+            panel_memory_bytes=frame_memory_bytes(frame),
             max_partitions=4,
             scratch_bytes_per_row=1024,
             runtime_resources=resources,
@@ -394,7 +405,7 @@ def test_parallel_plans_share_one_result_contract(
         requested,
         panel_row_count=rows,
         units=units,
-        panel_frame=None,
+        panel_memory_bytes=4096,
         max_partitions=4,
         threshold=threshold,
         auto_mode=auto_mode,

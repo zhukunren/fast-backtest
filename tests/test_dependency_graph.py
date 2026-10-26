@@ -91,7 +91,13 @@ def test_web_uses_shared_session_services_without_importing_cli_entry() -> None:
         for dep in deps
         if dep == "app" or dep.startswith("app.")
     }
-    assert imported_app == {"app.backtest_session_service", "app.session_metadata", "app.runtime_host"}
+    assert imported_app == {
+        "app.backtest_session_service",
+        "app.session_metadata",
+        "app.runtime_host",
+        "app.runtime_request",
+    }
+    assert "app.runtime_request" in graph["web.execution"]
     runtime_host_consumers = {
         module
         for module, deps in graph.items()

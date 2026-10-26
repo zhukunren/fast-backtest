@@ -3,22 +3,24 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
+from typing import TYPE_CHECKING
 
 from core.universe import UniverseResolution, build_config_universe_spec, build_fixed_rebalance_universe_resolution
 
+if TYPE_CHECKING:
+    from config import AppConfig
 
-def _attach_universe_to_meta(ctx: Any) -> None:
-    resolution = getattr(ctx, "universe_resolution", None)
-    meta = getattr(ctx, "meta", None)
+    from .runtime import RuntimeContext
+
+
+def _attach_universe_to_meta(ctx: RuntimeContext) -> None:
+    resolution = ctx.universe_resolution
+    meta = ctx.meta
     if resolution is None or not isinstance(meta, dict):
         return
-    to_dict = getattr(resolution, "to_dict", None)
-    if not callable(to_dict):
-        return
-    universe = to_dict()
+    universe = resolution.to_dict()
     meta["universe"] = universe
-    if getattr(ctx, "pit_snapshot", None) is None or not isinstance(universe, dict):
+    if ctx.pit_snapshot is None:
         return
     data_identity = meta.get("data_identity")
     if not isinstance(data_identity, dict):
@@ -29,20 +31,20 @@ def _attach_universe_to_meta(ctx: Any) -> None:
     meta["data_identity"] = data_identity
 
 
-def _can_resolve_config_universe(cfg: Any) -> bool:
+def _can_resolve_config_universe(cfg: AppConfig) -> bool:
     backtest = getattr(cfg, "backtest", None)
     return all(hasattr(backtest, attr) for attr in ("universe_prefixes", "exclude_bj", "exclude_st"))
 
 
 def bind_runtime_universe(
-    ctx: Any, *, stock_code_list: Sequence[str] | None, fixed_rebalance: bool
+    ctx: RuntimeContext, *, stock_code_list: Sequence[str] | None, fixed_rebalance: bool
 ) -> tuple[str, ...] | None:
     if fixed_rebalance:
-        ctx.universe_resolution = build_fixed_rebalance_universe_resolution(cfg=ctx.cfg)
+        ctx.preparation.universe_resolution = build_fixed_rebalance_universe_resolution(cfg=ctx.cfg)
         _attach_universe_to_meta(ctx)
         return None
 
-    pit_snapshot = getattr(ctx, "pit_snapshot", None)
+    pit_snapshot = ctx.pit_snapshot
     if pit_snapshot is not None:
         backtest = ctx.cfg.backtest
         provider = pit_snapshot.universe_provider()
@@ -53,7 +55,7 @@ def bind_runtime_universe(
         )
         if not pit_codes:
             raise ValueError("PIT universe resolves to no stock codes")
-        ctx.universe_resolution = UniverseResolution(
+        ctx.preparation.universe_resolution = UniverseResolution(
             spec=build_config_universe_spec(cfg=ctx.cfg, strategy_spec=ctx.strategy_spec),
             stock_code_list=pit_codes,
             source="pit.snapshot",
@@ -73,7 +75,7 @@ def bind_runtime_universe(
     resolution = resolve_backtest_universe(
         cfg=ctx.cfg, stock_code_list=stock_code_list, strategy_spec=ctx.strategy_spec
     )
-    ctx.universe_resolution = resolution
+    ctx.preparation.universe_resolution = resolution
     _attach_universe_to_meta(ctx)
     return tuple(resolution.stock_code_list)
 

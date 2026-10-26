@@ -12,13 +12,15 @@ import os
 import sys
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
+from tqdm import tqdm
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -120,6 +122,45 @@ def _resolve_workers(raw: object, *, count: int) -> int:
     if workers <= 0:
         raise DataValidationError(f"--workers 必须是正整数或 auto: {raw!r}")
     return max(1, min(workers, max(1, count)))
+
+
+def _fetch_many(
+    items: list[Any],
+    fetch: Callable[[Any], Any],
+    *,
+    workers: int,
+    description: str,
+    unit: str,
+    quiet: bool,
+    progress_every: int,
+    item_label: Callable[[Any], str],
+) -> list[Any]:
+    if not items:
+        return []
+
+    results: list[Any] = [None] * len(items)
+    progress_interval = max(1, int(progress_every or 1))
+    completed = 0
+
+    def record_result(index: int, item: Any, value: Any, progress) -> None:
+        nonlocal completed
+        results[index] = value
+        completed += 1
+        progress.update(1)
+        if completed % progress_interval == 0 or completed == len(items):
+            progress.set_postfix_str(item_label(item), refresh=False)
+
+    with tqdm(total=len(items), desc=description, unit=unit, dynamic_ncols=True, disable=quiet) as progress:
+        if workers <= 1:
+            for index, item in enumerate(items):
+                record_result(index, item, fetch(item), progress)
+        else:
+            with ThreadPoolExecutor(max_workers=workers) as executor:
+                future_indexes = {executor.submit(fetch, item): index for index, item in enumerate(items)}
+                for future in as_completed(future_indexes):
+                    index = future_indexes[future]
+                    record_result(index, items[index], future.result(), progress)
+    return results
 
 
 def _call_with_retry(operation, *, label: str, token: str):
@@ -279,7 +320,7 @@ def _full_build(*, args, cfg, pro, token, stock_rows, columns, output, start_dat
             raise DataSourceError(f"写入 Parquet panel 需要 pyarrow: {exc}") from exc
     workers = _resolve_workers(args.workers, count=len(stock_rows))
     tmp = output.with_name(f".{output.name}.online-{os.getpid()}-{time.time_ns()}")
-    worker_args = argparse.Namespace(dry_run=args.dry_run, quiet=args.quiet, progress_every=args.progress_every)
+    worker_args = argparse.Namespace(dry_run=args.dry_run, quiet=True, progress_every=args.progress_every)
     stats = _StatsAccumulator(
         columns,
         incomplete_ohlcv_policy=configured_incomplete_ohlcv_policy(cfg),
@@ -304,14 +345,25 @@ def _full_build(*, args, cfg, pro, token, stock_rows, columns, output, start_dat
         )
 
     try:
-        if workers <= 1:
-            results = [fetch(meta) for meta in ordered]
-        else:
-            with ThreadPoolExecutor(max_workers=workers) as executor:
-                futures = [executor.submit(fetch, meta) for meta in ordered]
-                results = [future.result() for future in futures]
-        for completed, (code, frame) in enumerate(results, start=1):
-            sink.handle(completed, code, frame)
+        results = _fetch_many(
+            ordered,
+            fetch,
+            workers=workers,
+            description="TuShare pro_bar",
+            unit="stock",
+            quiet=args.quiet,
+            progress_every=args.progress_every,
+            item_label=lambda meta: str(meta.get("ts_code") or "").strip().upper(),
+        )
+        with tqdm(
+            total=len(results), desc="Build Panel", unit="stock", dynamic_ncols=True, disable=args.quiet
+        ) as progress:
+            for completed, result in enumerate(results, start=1):
+                code, frame = result
+                sink.handle(completed, code, frame)
+                progress.update(1)
+                if completed % max(1, int(args.progress_every or 1)) == 0 or completed == len(results):
+                    progress.set_postfix_str(code, refresh=False)
         snapshot = stats.snapshot()
         if snapshot.rows <= 0:
             raise DataSourceError("TuShare pro_bar 未读取到任何行情")
@@ -387,14 +439,16 @@ def update_panel(args: argparse.Namespace):
         )
         incoming_frames = []
         workers = _resolve_workers(args.workers, count=max(1, len(dates)))
-        if workers <= 1:
-            incoming_frames = [_daily(pro, trade_date=date, columns=columns, token=token) for date in dates]
-        else:
-            with ThreadPoolExecutor(max_workers=workers) as executor:
-                futures = [
-                    executor.submit(_daily, pro, trade_date=date, columns=columns, token=token) for date in dates
-                ]
-                incoming_frames = [future.result() for future in futures]
+        incoming_frames = _fetch_many(
+            dates,
+            lambda date: _daily(pro, trade_date=date, columns=columns, token=token),
+            workers=workers,
+            description="TuShare daily",
+            unit="date",
+            quiet=args.quiet,
+            progress_every=args.progress_every,
+            item_label=str,
+        )
         incoming = (
             pd.concat([frame for frame in incoming_frames if not frame.empty], ignore_index=True)
             if any(not frame.empty for frame in incoming_frames)
@@ -470,7 +524,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--include", default="")
     parser.add_argument("--stock-limit", type=int, default=0)
     parser.add_argument("--workers", default="auto")
-    parser.add_argument("--progress-every", type=int, default=100)
+    parser.add_argument("--progress-every", type=int, default=100, help="每 N 个请求更新一次进度项标注。")
     parser.add_argument("--tushare-timeout", default=None)
     parser.add_argument("--calendar-start", default="")
     parser.add_argument("--calendar-end", default="")

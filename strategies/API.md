@@ -178,7 +178,7 @@ rule/factor profile 的完整 panel 公式由 batch helper 一次调用并直接
 
 共享计划的 feature output boundary 按作者声明顺序投影；未导出的中间节点仍可参与节点执行和缓存，
 但不会越过 descriptor 的 feature 输出边界。节点缓存以节点身份、参数依赖、源码闭包和输入身份为键，
-生产入口不写入 feature/signal 整段缓存。
+执行缓存只保留纯节点结果；旧 feature/signal 整段缓存与恢复 API 已删除。特征节点命中不省略信号计算。
 
 三阶段列所有权不可互换：`stock` scope 的 feature 阶段只生成股票内特征，`cross_section` scope
 可以生成依赖完整 panel 的横截面状态；声明的 `mf_*` 市场源及框架 rank、aggregate 和
@@ -188,9 +188,10 @@ feature builder、覆盖框架输出、读取未来 next-open，或写 `directio
 `_add_market_source_features()` 别名。`tools/retired_panel_path_gate.py` 和活动策略迁移测试共同阻止这些
 旧路径恢复。
 
-`ArtifactPolicy` 不是策略能力，也不能改变策略或组合执行。程序化 `run_backtest()` 调用可选择 `none`
-或 `full`：`none` 不物化报告 DataFrame，`full` 在组合完成后投影并写盘；两者共享同一
-`SelectionBatch`、`QuoteStore` 和 financial result，任何财务差异都是合同错误。
+`ArtifactPolicy` 不是策略能力，也不能改变策略或组合执行。`prepare_backtest()` 可选择 `none`
+或 `full`，随后 `run_prepared_backtest()` 只计算：`none` 不物化报告 DataFrame，`full` 在组合完成后
+形成内存报告明细。写盘由会话或工具显式调用结果投影；旧混合入口 `run_backtest()` 已移除。
+两种政策共享同一 `SelectionBatch`、`QuoteStore` 和 financial result，任何财务差异都是合同错误。
 
 panel、single、fixed_rebalance 是互斥执行阶段。panel 和 `use_market_features` 策略固定读取
 唯一 canonical 的 `parquet` 完整 panel；缺少 panel 或所需 hook 会在执行前失败，不会回退到

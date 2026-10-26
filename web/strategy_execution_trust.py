@@ -81,8 +81,8 @@ def _trusted(path, digest):
 
 
 @contextmanager
-def strategy_execution_port(base_cfg, overrides):
-    module = overrides.get("strategy.module") or getattr(getattr(base_cfg, "strategy", None), "module", "")
+def strategy_execution_port(cfg):
+    module = cfg.strategy.module
     path = _source_path(module)
     with path.open("rb") as handle:
         source = handle.read(200001)
@@ -90,7 +90,7 @@ def strategy_execution_port(base_cfg, overrides):
         raise IsolationExecutionError("candidate_source_size_invalid")
     digest = hashlib.sha256(source).hexdigest()
     if _trusted(path, digest):
-        yield {}
+        yield None
         if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
             raise IsolationExecutionError("strategy_source_changed")
         return
@@ -101,7 +101,7 @@ def strategy_execution_port(base_cfg, overrides):
     limits = SandboxLimits(memory_bytes=settings.memory_bytes, timeout_sec=min(settings.timeout_sec, 600))
     with ExitStack() as stack:
         features = stack.enter_context(DockerStrategySession(image=image, limits=limits))
-        engine = overrides.get("portfolio.engine", base_cfg.portfolio.engine)
+        engine = cfg.portfolio.engine
         decisions = (
             stack.enter_context(DockerStrategySession(image=image, limits=limits))
             if engine == "target_weight"
@@ -114,6 +114,6 @@ def strategy_execution_port(base_cfg, overrides):
             owner="strategy_library.generated.user_" + digest,
             source_path=path,
         )
-        yield {"prepared_strategy": descriptor.strategy, "prepared_strategy_descriptor": descriptor}
+        yield descriptor
         if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
             raise IsolationExecutionError("strategy_source_changed")

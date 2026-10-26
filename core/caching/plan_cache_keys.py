@@ -15,7 +15,6 @@ import numpy as np
 
 from core.research_identity import stable_hash
 
-PLAN_CACHE_SCHEMA_VERSION = 1
 NODE_CACHE_KEY_SCHEMA_VERSION = 1
 DEFAULT_NODE_CACHE_BYTES = 64 * 1024 * 1024
 
@@ -95,6 +94,7 @@ class NodeCacheKey:
     numeric_semantics: Mapping[str, Any]
     output_schema: Mapping[str, Any]
     schema_version: int = NODE_CACHE_KEY_SCHEMA_VERSION
+    _digest: str = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         snapshot = _require_identity_mapping(
@@ -134,6 +134,7 @@ class NodeCacheKey:
         object.__setattr__(self, "numeric_semantics", numeric_semantics)
         object.__setattr__(self, "output_schema", output_schema)
         object.__setattr__(self, "schema_version", int(self.schema_version))
+        object.__setattr__(self, "_digest", stable_hash(self.to_dict()))
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -152,7 +153,7 @@ class NodeCacheKey:
 
     @property
     def digest(self) -> str:
-        return stable_hash(self.to_dict())
+        return self._digest
 
     def __hash__(self) -> int:
         return hash(self.digest)
@@ -211,130 +212,3 @@ def _node_value_bytes(value: Any, *, _seen: set[int] | None = None) -> int:
     if isinstance(value, (tuple, list, set, frozenset)):
         return sys.getsizeof(value) + sum(_node_value_bytes(item, _seen=seen) for item in value)
     return sys.getsizeof(value)
-
-
-@dataclass(frozen=True, slots=True)
-class PanelSnapshotKey:
-    """Stable identity for one immutable panel/PIT/window view."""
-
-    dataset_id: str
-    manifest_sha256: str
-    source_config_hash: str
-    pit_identity: str
-    sidecar_hash: str
-    schema_hash: str
-    universe_hash: str
-    start_date: str
-    end_date: str
-
-    def __post_init__(self) -> None:
-        for name in (
-            "dataset_id",
-            "manifest_sha256",
-            "source_config_hash",
-            "sidecar_hash",
-            "schema_hash",
-            "universe_hash",
-            "start_date",
-            "end_date",
-        ):
-            object.__setattr__(self, name, _required_text(getattr(self, name), name=name))
-        object.__setattr__(self, "pit_identity", str(self.pit_identity or "").strip())
-
-    def to_dict(self) -> dict[str, object]:
-        return {
-            "schema_version": PLAN_CACHE_SCHEMA_VERSION,
-            "dataset_id": self.dataset_id,
-            "manifest_sha256": self.manifest_sha256,
-            "source_config_hash": self.source_config_hash,
-            "pit_identity": self.pit_identity,
-            "sidecar_hash": self.sidecar_hash,
-            "schema_hash": self.schema_hash,
-            "universe_hash": self.universe_hash,
-            "start_date": self.start_date,
-            "end_date": self.end_date,
-        }
-
-    @property
-    def digest(self) -> str:
-        return stable_hash(self.to_dict())
-
-
-@dataclass(frozen=True, slots=True)
-class FeatureCacheKey:
-    snapshot: PanelSnapshotKey
-    strategy_plan_hash: str
-    parameters_hash: str
-
-    def __post_init__(self) -> None:
-        object.__setattr__(
-            self, "strategy_plan_hash", _required_text(self.strategy_plan_hash, name="strategy_plan_hash")
-        )
-        object.__setattr__(self, "parameters_hash", _required_text(self.parameters_hash, name="parameters_hash"))
-
-    @property
-    def digest(self) -> str:
-        return stable_hash(
-            {
-                "schema_version": PLAN_CACHE_SCHEMA_VERSION,
-                "snapshot": self.snapshot.to_dict(),
-                "strategy_plan_hash": self.strategy_plan_hash,
-                "parameters_hash": self.parameters_hash,
-            }
-        )
-
-
-@dataclass(frozen=True, slots=True)
-class SignalCacheKey:
-    snapshot: PanelSnapshotKey
-    feature_key_digest: str
-    strategy_plan_hash: str
-    parameters_hash: str
-
-    def __post_init__(self) -> None:
-        for name in ("feature_key_digest", "strategy_plan_hash", "parameters_hash"):
-            object.__setattr__(self, name, _required_text(getattr(self, name), name=name))
-
-    @property
-    def digest(self) -> str:
-        return stable_hash(
-            {
-                "schema_version": PLAN_CACHE_SCHEMA_VERSION,
-                "snapshot": self.snapshot.to_dict(),
-                "feature_key_digest": self.feature_key_digest,
-                "strategy_plan_hash": self.strategy_plan_hash,
-                "parameters_hash": self.parameters_hash,
-            }
-        )
-
-
-@dataclass(frozen=True, slots=True)
-class CachedSignalBatch:
-    """Immutable signal-stage arrays plus the order needed to rebuild a store."""
-
-    feature_names: tuple[str, ...]
-    signal_names: tuple[str, ...]
-    columns: Mapping[str, np.ndarray]
-    buy_raw: np.ndarray
-    sell_raw: np.ndarray
-
-
-def _freeze_array(values: object, *, row_count: int, name: str) -> np.ndarray:
-    array = np.asarray(values)
-    if array.ndim != 1 or len(array) != int(row_count):
-        raise ValueError(f"cached array {name!r} must have length {row_count}; got {array.shape}")
-    frozen = np.array(array, copy=True, order="C")
-    frozen.setflags(write=False)
-    return frozen
-
-
-def _freeze_columns(columns: Mapping[str, object], *, row_count: int) -> Mapping[str, np.ndarray]:
-    frozen: dict[str, np.ndarray] = {}
-    for raw_name, values in columns.items():
-        name = str(raw_name).strip()
-        if not name:
-            raise ValueError("cached column names must not be blank")
-        if name in frozen:
-            raise ValueError(f"duplicate cached column: {name!r}")
-        frozen[name] = _freeze_array(values, row_count=row_count, name=name)
-    return MappingProxyType(frozen)

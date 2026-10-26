@@ -7,7 +7,7 @@ import pytest
 
 from backtest.broker.engine import BrokerConfig, SimpleBroker
 from backtest.panel_native import PricePanel
-from backtest.target_weight.context import mark_account
+from backtest.portfolio_quotes import mark_account
 from backtest.target_weight.orders import TargetOrderBook, TargetSnapshot
 from config import apply_config_overrides, get_config
 from strategies.target_weights import ResolvedPortfolioPolicy
@@ -70,6 +70,60 @@ def _activate(book, weights, *, day="2025-01-06", target_id="target_1", eligible
     )
     mark = mark_account(book.broker, book.program.quote_store, execution_day, column="open")
     book.activate(snapshot, execution_day, mark)
+
+
+def test_target_snapshot_detaches_mutable_weights_and_eligibility():
+    weights = {"000001.SZ": 0.3}
+    eligible = {"000001.SZ"}
+    snapshot = TargetSnapshot("frozen", pd.Timestamp("2025-01-03"), pd.Timestamp("2025-01-06"), weights, eligible)
+    weights["000001.SZ"] = 1.0
+    eligible.clear()
+    assert snapshot.weights == {"000001.SZ": 0.3}
+    assert snapshot.eligible_codes == frozenset({"000001.SZ"})
+    with pytest.raises(TypeError):
+        snapshot.weights["000001.SZ"] = 0.9
+
+
+def test_opening_sides_preserve_frozen_targets_and_same_day_idempotency():
+    book, broker = _book(
+        {"000001.SZ": {"2025-01-03": 10.0, "2025-01-06": 10.0}, "000002.SZ": {"2025-01-03": 10.0, "2025-01-06": 10.0}}
+    )
+    broker.buy(trade_date="2025-01-03", stock_code="000001.SZ", price=10.0, qty=1000)
+    _activate(book, {"000002.SZ": 1.0})
+    day = pd.Timestamp("2025-01-06")
+    with pytest.raises(ValueError, match="completed sell phase"):
+        book.execute_open_buys(day)
+    assert broker.cash == 0.0 and broker.position_qty("000001.SZ") == 1000
+    book.execute_open_sells(day)
+    assert broker.cash == 10_000.0 and not broker.positions
+    with pytest.raises(ValueError, match="unfinished opening"):
+        _activate(book, {}, day="2025-01-07", target_id="replacement")
+    book.execute_open_buys(day)
+    assert broker.position_qty("000002.SZ") == 1000
+    order_count, fill_count = len(broker.orders), len(broker.fills)
+    book.execute_open_sells(day)
+    book.execute_open_buys(day)
+    book.execute_open(day)
+    assert (len(broker.orders), len(broker.fills)) == (order_count, fill_count)
+
+
+def test_failed_buy_phase_cannot_be_resumed_with_half_processed_candidates(monkeypatch):
+    book, broker = _book({"000001.SZ": {"2025-01-03": 10.0, "2025-01-06": 10.0}})
+    _activate(book, {"000001.SZ": 0.3})
+    day = pd.Timestamp("2025-01-06")
+    book.execute_open_sells(day)
+    original = RuntimeError("buy preparation failed")
+
+    def fail(*args):
+        raise original
+
+    monkeypatch.setattr(book, "_buy_quantities", fail)
+    with pytest.raises(RuntimeError) as raised:
+        book.execute_open_buys(day)
+    assert raised.value is original
+    with pytest.raises(ValueError, match="previously failed"):
+        book.execute_open_buys(day)
+    assert broker.cash == 10_000.0 and broker.fills == []
 
 
 def test_absolute_thirty_percent_target_retains_seventy_percent_cash():

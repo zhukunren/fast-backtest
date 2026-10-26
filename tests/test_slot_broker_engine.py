@@ -13,7 +13,6 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.context import create_backtest_context
 from backtest.evaluation.assess import build_assess_summary_from_segments
 from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
 from backtest.netvalue.positions import build_position_and_returns_cash_result
@@ -21,6 +20,7 @@ from backtest.netvalue.result import PositionAccountingResult
 from backtest.slot_broker import _build_slot_snapshot_by_date
 from core.execution_policy import ExecutionPolicy, get_execution_policy
 from strategies.spec import get_strategy_risk_config, get_strategy_spec
+from tests_support.backtest_execution import build_test_context
 from tests_support.slot_broker_engine import DummyStrategy
 from tests_support.slot_broker_engine import make_processed_df as _make_processed_df
 from tests_support.slot_broker_engine import make_slot_broker_cfg as _make_slot_broker_cfg
@@ -68,7 +68,7 @@ def test_assess_uses_cash_accounting_for_slot_broker_engine():
     spec = get_strategy_spec(module=strategy)
     risk_cfg = get_strategy_risk_config(module=strategy)
     policy = get_execution_policy(cfg)
-    ctx = create_backtest_context(cfg=cfg, spec=spec, execution_policy=policy, risk_cfg=risk_cfg)
+    ctx = build_test_context(cfg=cfg, spec=spec, execution_policy=policy, risk_cfg=risk_cfg)
     trading_df = _make_trading_df()
     processed_df = _make_processed_df()
 

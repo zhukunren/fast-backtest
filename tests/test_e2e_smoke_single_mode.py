@@ -87,11 +87,11 @@ def test_e2e_smoke_single_mode_runs_full_pipeline(tmp_path: Path):
 
         with _with_env(sample_dir):
             from backtest.artifacts import ArtifactPolicy, resolve_current_generation
-            from backtest.orchestration import run_backtest
             from backtest.result import SinglePayload
             from config import apply_config_overrides, get_config
             from core.execution_policy import get_execution_policy
             from strategies.api import load_strategy_descriptor
+            from tests_support.backtest_execution import compute_test_backtest
 
             cfg = apply_config_overrides(get_config(reload=True), {"mysql.daily_fields": ()})
             descriptor = load_strategy_descriptor(cfg.strategy.module)
@@ -112,7 +112,7 @@ def test_e2e_smoke_single_mode_runs_full_pipeline(tmp_path: Path):
             execution_policy = get_execution_policy(cfg)
             risk_cfg = descriptor.risk_control
 
-            result = run_backtest(
+            result = compute_test_backtest(
                 "20250102",
                 "20250131",
                 cfg=cfg,

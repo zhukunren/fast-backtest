@@ -9,14 +9,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-import numpy as np
-import pandas as pd
-
 _LARGE_PANEL_ROW_THRESHOLD = 100_000
 _MAX_PARTITIONS = 32
 _PARALLEL_MEMORY_GUARD_ROWS = 1_000_000
 _PARALLEL_PARENT_MEMORY_RESERVE = 1 * 1024**3
-_PARALLEL_WORKER_MEMORY_RESERVE = 2 * 1024**3
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,22 +28,17 @@ class ParallelExecutionPlan:
     reason: str | None = None
 
 
-def _panel_frame_memory_bytes(frame: pd.DataFrame) -> int:
-    total = int(frame.index.memory_usage(deep=True))
-    for _column_name, column in frame.items():
-        if column.dtype == np.dtype(object):
-            values = column.to_numpy(copy=False)
-            if not values.flags.writeable:
-                column = pd.Series(values.copy(), dtype=values.dtype, copy=False)
-        total += int(column.memory_usage(index=False, deep=True))
-    return total
+def _validate_panel_memory_bytes(panel_memory_bytes: int) -> int:
+    if isinstance(panel_memory_bytes, bool) or not isinstance(panel_memory_bytes, int) or panel_memory_bytes < 0:
+        raise ValueError("panel_memory_bytes must be a non-negative integer")
+    return panel_memory_bytes
 
 
 def _memory_safe_kernel_threads(
     panel_row_count: int,
     requested_threads: int,
     *,
-    panel_frame: pd.DataFrame | None = None,
+    panel_memory_bytes: int,
     stock_count: int | None = None,
     max_partitions: int | None = None,
     scratch_bytes_per_row: int = 0,
@@ -63,32 +54,25 @@ def _memory_safe_kernel_threads(
     except Exception:
         return 1, "无法读取可用内存，已关闭 panel 并行分区"
 
-    if panel_frame is None:
-        if int(panel_row_count) < _PARALLEL_MEMORY_GUARD_ROWS:
-            return requested, None
-        parent_reserve = _PARALLEL_PARENT_MEMORY_RESERVE
-        worker_reserve = _PARALLEL_WORKER_MEMORY_RESERVE // 4
-        safe = min(requested, (available - parent_reserve) // worker_reserve)
-    else:
-        try:
-            panel_bytes = max(0, _panel_frame_memory_bytes(panel_frame))
-        except Exception:
-            return 1, "无法估算 panel 内存，已关闭 panel 并行分区"
-        parent_reserve = (_PARALLEL_PARENT_MEMORY_RESERVE // 2) + panel_bytes
-        units = max(1, int(stock_count or requested))
-        configured_max = max(2, int(max_partitions or requested))
-        safe = 1
-        for candidate in range(requested, 1, -1):
-            partition_count = max(1, min(candidate, units, configured_max))
-            partition_bytes = (panel_bytes + partition_count - 1) // partition_count
-            scratch_bytes = max(0, int(scratch_bytes_per_row)) * max(
-                1, (int(panel_row_count) + partition_count - 1) // partition_count
-            )
-            worker_reserve = max(256 * 1024**2, partition_bytes * 2 + scratch_bytes)
-            required = parent_reserve + candidate * worker_reserve
-            if available >= required:
-                safe = candidate
-                break
+    try:
+        panel_bytes = _validate_panel_memory_bytes(panel_memory_bytes)
+    except Exception:
+        return 1, "无法估算 panel 内存，已关闭 panel 并行分区"
+    parent_reserve = (_PARALLEL_PARENT_MEMORY_RESERVE // 2) + panel_bytes
+    units = max(1, int(stock_count or requested))
+    configured_max = max(2, int(max_partitions or requested))
+    safe = 1
+    for candidate in range(requested, 1, -1):
+        partition_count = max(1, min(candidate, units, configured_max))
+        partition_bytes = (panel_bytes + partition_count - 1) // partition_count
+        scratch_bytes = max(0, int(scratch_bytes_per_row)) * max(
+            1, (int(panel_row_count) + partition_count - 1) // partition_count
+        )
+        worker_reserve = max(256 * 1024**2, partition_bytes * 2 + scratch_bytes)
+        required = parent_reserve + candidate * worker_reserve
+        if available >= required:
+            safe = candidate
+            break
 
     if safe < 2:
         return 1, (
@@ -130,17 +114,12 @@ def _resolve_parallel_capacity(
     panel_row_count: int,
     units: int,
     requested: int,
-    panel_frame: Any,
+    panel_memory_bytes: int,
     max_partitions: int,
     scratch_bytes_per_row: int,
     runtime_resources: Any,
 ) -> tuple[int, str | None, int, int | None, int | None, int, int]:
-    panel_bytes = 0
-    if panel_frame is not None:
-        try:
-            panel_bytes = _panel_frame_memory_bytes(panel_frame)
-        except Exception:
-            panel_bytes = 0
+    panel_bytes = _validate_panel_memory_bytes(panel_memory_bytes)
     budget, reservation = _runtime_resource_handles(runtime_resources)
     if budget is not None or int(panel_row_count) < _PARALLEL_MEMORY_GUARD_ROWS:
         memory_safe, memory_reason = requested, None
@@ -148,7 +127,7 @@ def _resolve_parallel_capacity(
         memory_safe, memory_reason = _memory_safe_kernel_threads(
             panel_row_count,
             requested,
-            panel_frame=panel_frame,
+            panel_memory_bytes=panel_memory_bytes,
             stock_count=units,
             max_partitions=max_partitions,
             scratch_bytes_per_row=scratch_bytes_per_row,
@@ -260,7 +239,7 @@ def _resolve_parallel_execution_plan(
     *,
     panel_row_count: int,
     units: int,
-    panel_frame: pd.DataFrame | None,
+    panel_memory_bytes: int,
     max_partitions: int,
     scratch_bytes_per_row: int = 0,
     threshold: int = _LARGE_PANEL_ROW_THRESHOLD,
@@ -274,6 +253,7 @@ def _resolve_parallel_execution_plan(
     The execution entrypoint resolves worker configuration once. Callers reserve
     CPU and scratch only after confirming a stage uses the wave.
     """
+    _validate_panel_memory_bytes(panel_memory_bytes)
     requested = max(1, min(requested_workers, max(1, int(max_partitions))))
     units = max(1, int(units))
     threshold = max(0, int(threshold))
@@ -292,7 +272,7 @@ def _resolve_parallel_execution_plan(
         requested,
         panel_row_count=panel_row_count,
         units=units,
-        panel_frame=panel_frame,
+        panel_memory_bytes=panel_memory_bytes,
         max_partitions=max_partitions,
         scratch_bytes_per_row=scratch_bytes_per_row,
         runtime_resources=runtime_resources,
@@ -314,7 +294,7 @@ def resolve_parallel_execution_plan(
     *,
     panel_row_count: int,
     units: int,
-    panel_frame: Any,
+    panel_memory_bytes: int,
     max_partitions: int,
     scratch_bytes_per_row: int,
     runtime_resources: Any,
@@ -325,7 +305,7 @@ def resolve_parallel_execution_plan(
             panel_row_count=panel_row_count,
             units=units,
             requested=requested,
-            panel_frame=panel_frame,
+            panel_memory_bytes=panel_memory_bytes,
             max_partitions=max_partitions,
             scratch_bytes_per_row=scratch_bytes_per_row,
             runtime_resources=runtime_resources,
@@ -383,7 +363,6 @@ __all__ = [
     "ParallelExecutionPlan",
     "resolve_parallel_execution_plan",
     "_memory_safe_kernel_threads",
-    "_panel_frame_memory_bytes",
     "_parallel_worker_scratch_bytes",
     "_runtime_resource_handles",
     "_resolve_parallel_execution_plan",

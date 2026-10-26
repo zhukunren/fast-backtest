@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
-from typing import Iterable, Mapping
+from typing import Iterable, Mapping, cast
 
 import numpy as np
 import pandas as pd
 
-from core.array_ops import group_index, group_offsets
+from core.exceptions import DataValidationError
+from core.panel_storage import PanelIndex, PricePanel, _has_readonly_storage, _readonly_input, array_identity_hash
 from core.research_identity import stable_hash
 
 from .exceptions import ContractError
@@ -30,6 +32,33 @@ def _normalize_dates(values: Iterable[object]) -> pd.DatetimeIndex:
     return pd.DatetimeIndex(result).normalize()
 
 
+class _AssetDateRows(Mapping[tuple[int, int], int]):
+    """Read-only lookup over the canonical index, without one dict entry per row."""
+
+    def __init__(self, layout: PanelIndex) -> None:
+        self._layout = layout
+
+    def __len__(self) -> int:
+        return self._layout.row_count
+
+    def __iter__(self) -> Iterator[tuple[int, int]]:
+        return (
+            (int(asset), int(date))
+            for asset, date in zip(self._layout.stock_id_by_row, self._layout.date_id_by_row, strict=True)
+        )
+
+    def __getitem__(self, key: tuple[int, int]) -> int:
+        asset, date = key
+        if asset < 0 or asset >= len(self._layout.stock_codes):
+            raise KeyError(key)
+        start, stop = self._layout.stock_offsets[asset : asset + 2]
+        dates = self._layout.date_id_by_row[int(start) : int(stop)]
+        offset = int(np.searchsorted(dates, date))
+        if offset >= len(dates) or int(dates[offset]) != date:
+            raise KeyError(key)
+        return int(start) + offset
+
+
 @dataclass(frozen=True, slots=True)
 class RowSpace:
     """Immutable stock-major layout plus date-major permutations."""
@@ -47,8 +76,12 @@ class RowSpace:
     eligibility_mask: np.ndarray | None = None
     calendar_dates: tuple[str, ...] = ()
     row_by_asset_date: Mapping[tuple[int, int], int] = field(default_factory=dict, repr=False)
+    _layout: PanelIndex | None = field(default=None, repr=False, compare=False)
+    _identity_cache: Mapping[str, object] | None = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "stock_codes", tuple(self.stock_codes))
+        object.__setattr__(self, "trade_dates", tuple(self.trade_dates))
         n_rows = len(self.asset_id_by_row)
         if len(self.date_id_by_row) != n_rows:
             raise ContractError("asset and date row identities must have equal length")
@@ -58,6 +91,19 @@ class RowSpace:
             raise ContractError("date_offsets length is inconsistent with trade_dates")
         if len(self.rows_by_date) != n_rows:
             raise ContractError("rows_by_date must contain every row exactly once")
+        layout_fields = {
+            "asset_id_by_row": "stock_id_by_row",
+            "date_id_by_row": "date_id_by_row",
+            "asset_offsets": "stock_offsets",
+            "date_offsets": "date_offsets",
+            "rows_by_date": "rows_by_date",
+        }
+        if self._layout is not None:
+            if self.stock_codes != self._layout.stock_codes:
+                raise ContractError("RowSpace stock codes do not match its sealed layout")
+            expected_dates = tuple(np.datetime_as_string(self._layout.unique_trade_dates, unit="D"))
+            if self.trade_dates != expected_dates:
+                raise ContractError("RowSpace dates do not match its sealed layout")
         for name, value in (
             ("asset_id_by_row", self.asset_id_by_row),
             ("date_id_by_row", self.date_id_by_row),
@@ -66,21 +112,32 @@ class RowSpace:
             ("rows_by_date", self.rows_by_date),
             ("universe_mask", self.universe_mask),
         ):
-            array = _readonly(value)
+            if self._layout is not None and name in layout_fields:
+                array = getattr(self._layout, layout_fields[name])
+                if value is not array or not _has_readonly_storage(array):
+                    raise ContractError(f"{name} does not borrow the sealed layout")
+            else:
+                raw = np.asarray(value)
+                if raw.ndim != 1:
+                    raise ContractError(f"{name} must be one-dimensional")
+                if self._layout is None:
+                    array = _readonly(value)
+                else:
+                    array = raw if _has_readonly_storage(raw) else _readonly_input(raw)
             if array.ndim != 1:
                 raise ContractError(f"{name} must be one-dimensional")
             if name == "universe_mask" and len(array) != n_rows:
                 raise ContractError("universe_mask length is inconsistent with row space")
             object.__setattr__(self, name, array)
         if self.eligibility_mask is not None:
-            mask = _readonly(self.eligibility_mask, dtype=bool)
-            if len(mask) != n_rows:
+            mask = self._freeze_vector(self.eligibility_mask, dtype=bool)
+            if mask.ndim != 1 or len(mask) != n_rows:
                 raise ContractError("eligibility_mask length is inconsistent with row space")
             object.__setattr__(self, "eligibility_mask", mask)
         masks = {}
         for name, values in self.availability_masks.items():
-            mask = _readonly(values, dtype=bool)
-            if len(mask) != n_rows:
+            mask = self._freeze_vector(values, dtype=bool)
+            if mask.ndim != 1 or len(mask) != n_rows:
                 raise ContractError(f"availability mask {name!r} length is inconsistent with row space")
             masks[str(name)] = mask
         object.__setattr__(self, "availability_masks", MappingProxyType(masks))
@@ -89,15 +146,28 @@ class RowSpace:
             horizon_int = int(horizon)
             if horizon_int <= 0:
                 raise ContractError("target horizon must be positive")
-            target = _readonly(values, dtype=np.int64)
-            if len(target) != n_rows:
+            target = self._freeze_vector(values, dtype=np.int64)
+            if target.ndim != 1 or len(target) != n_rows:
                 raise ContractError(f"target map {horizon_int} length is inconsistent with row space")
             target_maps[horizon_int] = target
         object.__setattr__(self, "target_rows_by_horizon", MappingProxyType(target_maps))
         object.__setattr__(
             self, "calendar_dates", tuple(str(value) for value in (self.calendar_dates or self.trade_dates))
         )
-        object.__setattr__(self, "row_by_asset_date", MappingProxyType(dict(self.row_by_asset_date)))
+        lookup = self.row_by_asset_date
+        if self._layout is not None and not lookup:
+            lookup = _AssetDateRows(self._layout)
+        elif not isinstance(lookup, _AssetDateRows):
+            lookup = MappingProxyType(dict(lookup))
+        object.__setattr__(self, "row_by_asset_date", lookup)
+
+    def _freeze_vector(self, values: object, *, dtype: object) -> np.ndarray:
+        if self._layout is None:
+            return _readonly(values, dtype=dtype)
+        array = np.asarray(values, dtype=dtype)
+        if array.ndim != 1:
+            raise ContractError("row-space masks and target maps must be one-dimensional")
+        return array if _has_readonly_storage(array) else _readonly_input(array)
 
     @property
     def n_rows(self) -> int:
@@ -110,6 +180,49 @@ class RowSpace:
     @property
     def n_dates(self) -> int:
         return len(self.trade_dates)
+
+    @classmethod
+    def _from_layout(
+        cls,
+        layout: PanelIndex,
+        *,
+        universe: np.ndarray,
+        availability: Mapping[str, np.ndarray],
+        eligibility: np.ndarray | None,
+        calendar_dates: tuple[str, ...] = (),
+    ) -> "RowSpace":
+        dates = tuple(str(value) for value in np.datetime_as_string(layout.unique_trade_dates, unit="D"))
+        return cls(
+            stock_codes=layout.stock_codes,
+            trade_dates=dates,
+            asset_id_by_row=layout.stock_id_by_row,
+            date_id_by_row=layout.date_id_by_row,
+            asset_offsets=layout.stock_offsets,
+            date_offsets=layout.date_offsets,
+            rows_by_date=layout.rows_by_date,
+            target_rows_by_horizon={},
+            universe_mask=universe,
+            availability_masks=availability,
+            eligibility_mask=eligibility,
+            calendar_dates=calendar_dates or dates,
+            _layout=layout,
+        )
+
+    @classmethod
+    def from_panel(cls, panel: PricePanel) -> "RowSpace":
+        """Reuse the sealed panel's layout and its default PIT mask for the run."""
+        if not isinstance(panel, PricePanel):
+            raise TypeError("RowSpace.from_panel requires PricePanel")
+        cached = panel._row_space_cache.get("default")
+        if cached is not None:
+            return cast(RowSpace, cached)
+        eligible = panel.universe_eligible
+        if eligible is None:
+            available = np.array(True, dtype=bool)
+            available.setflags(write=False)
+            eligible = np.broadcast_to(available, (panel.row_count,))
+        result = cls._from_layout(panel.index, universe=eligible, availability={}, eligibility=eligible)
+        return cast(RowSpace, panel._row_space_cache.setdefault("default", result))
 
     @classmethod
     def from_frame(
@@ -137,18 +250,20 @@ class RowSpace:
         if bool(work.duplicated(["stock_code", "trade_date"]).any()):
             duplicate = work.loc[work.duplicated(["stock_code", "trade_date"], keep=False)].head(5)
             raise ContractError(f"row space contains duplicate asset/date keys: {duplicate.to_dict('records')}")
-        codes = tuple(str(value) for value in pd.unique(work["stock_code"]))
-        dates_index = pd.DatetimeIndex(sorted(pd.unique(work["trade_date"])))
-        date_to_id = {value: index for index, value in enumerate(dates_index)}
-        code_to_id = {value: index for index, value in enumerate(codes)}
-        asset_ids = work["stock_code"].map(code_to_id).to_numpy(dtype=np.int64)
-        date_ids = work["trade_date"].map(date_to_id).to_numpy(dtype=np.int64)
-        asset_offsets = group_offsets(asset_ids)
-        rows_by_date, date_offsets = group_index(date_ids)
+        try:
+            layout = PanelIndex.build(
+                work["stock_code"].to_numpy(),
+                work["trade_date"].to_numpy(),
+                assume_normalized=True,
+                id_dtype=np.dtype(np.int64),
+            )
+        except DataValidationError as exc:
+            raise ContractError(str(exc)) from exc
+        dates_index = pd.DatetimeIndex(layout.unique_trade_dates)
         n_rows = len(work)
         source_order = work["_source_row"].to_numpy(dtype=np.int64)
         if universe_mask is None:
-            universe = np.ones(n_rows, dtype=bool)
+            universe: np.ndarray = np.ones(n_rows, dtype=bool)
         else:
             raw_universe = np.asarray(list(universe_mask), dtype=bool)
             if len(raw_universe) != n_rows:
@@ -172,47 +287,50 @@ class RowSpace:
         missing_dates = sorted(set(dates_index) - set(calendar))
         if missing_dates:
             raise ContractError(f"trading calendar does not contain panel dates: {missing_dates[:3]}")
-        row_by_asset_date = {
-            (int(asset), int(date_id)): int(row)
-            for row, (asset, date_id) in enumerate(zip(asset_ids, date_ids, strict=True))
-        }
-        return cls(
-            stock_codes=codes,
-            trade_dates=tuple(value.strftime("%Y-%m-%d") for value in dates_index),
-            asset_id_by_row=asset_ids,
-            date_id_by_row=date_ids,
-            asset_offsets=asset_offsets,
-            date_offsets=date_offsets,
-            rows_by_date=rows_by_date,
-            target_rows_by_horizon={},
-            universe_mask=universe,
-            availability_masks=masks,
-            eligibility_mask=eligibility,
+        for array in (universe, eligibility, *masks.values()):
+            if array is not None:
+                array.setflags(write=False)
+        return cls._from_layout(
+            layout,
+            universe=universe,
+            availability=masks,
+            eligibility=eligibility,
             calendar_dates=tuple(value.strftime("%Y-%m-%d") for value in calendar),
-            row_by_asset_date=row_by_asset_date,
         )
 
     def with_horizons(self, horizons: Iterable[int]) -> "RowSpace":
         calendar = self.calendar_dates or self.trade_dates
         calendar_index = {date: index for index, date in enumerate(calendar)}
         panel_date_index = {date: index for index, date in enumerate(self.trade_dates)}
+        missing_dates = sorted(set(self.trade_dates) - set(calendar), key=str.casefold)
+        if missing_dates:
+            raise ContractError(f"row date {missing_dates[0]} is absent from trading calendar")
+        positions = np.asarray([calendar_index[date] for date in self.trade_dates], dtype=np.int64)
+        calendar_to_panel = np.asarray([panel_date_index.get(date, -1) for date in calendar], dtype=np.int64)
+        date_count = max(1, self.n_dates)
+        asset_keys: np.ndarray = self.asset_id_by_row.astype(np.int64) * date_count
+        row_keys = asset_keys + self.date_id_by_row
         target_maps: dict[int, np.ndarray] = {}
         for raw_horizon in sorted({int(item) for item in horizons}):
             if raw_horizon <= 0:
                 raise ContractError("horizon must be positive")
-            target = np.full(self.n_rows, -1, dtype=np.int64)
-            for row, (asset_id, date_id) in enumerate(zip(self.asset_id_by_row, self.date_id_by_row, strict=True)):
-                signal_date = self.trade_dates[int(date_id)]
-                calendar_position = calendar_index.get(signal_date)
-                if calendar_position is None:
-                    raise ContractError(f"row date {signal_date} is absent from trading calendar")
-                target_position = calendar_position + raw_horizon
-                if target_position >= len(calendar):
-                    continue
-                target_date_id = panel_date_index.get(calendar[target_position])
-                if target_date_id is None:
-                    continue
-                target[row] = self.row_by_asset_date.get((int(asset_id), target_date_id), -1)
+            target: np.ndarray = np.full(self.n_rows, -1, dtype=np.int64)
+            if raw_horizon >= len(calendar):
+                target.setflags(write=False)
+                target_maps[raw_horizon] = target
+                continue
+            target_positions = positions + raw_horizon
+            dates: np.ndarray = np.full(self.n_dates, -1, dtype=np.int64)
+            available = target_positions < len(calendar)
+            dates[available] = calendar_to_panel[target_positions[available]]
+            desired_dates = dates[self.date_id_by_row]
+            desired_keys = asset_keys + desired_dates
+            rows = np.asarray(np.searchsorted(row_keys, desired_keys), dtype=np.int64)
+            valid = (desired_dates >= 0) & (rows < self.n_rows)
+            candidates = np.flatnonzero(valid)
+            matched = candidates[row_keys[rows[candidates]] == desired_keys[candidates]]
+            target[matched] = rows[matched]
+            target.setflags(write=False)
             target_maps[raw_horizon] = target
         return replace(self, target_rows_by_horizon=target_maps)
 
@@ -240,12 +358,55 @@ class RowSpace:
         return mask
 
     def identity(self) -> dict[str, object]:
+        if self._identity_cache is None:
+            layout_identity = (
+                self._layout.identity_hash
+                if self._layout is not None
+                else stable_hash(
+                    {
+                        "stock_codes": self.stock_codes,
+                        "trade_dates": self.trade_dates,
+                        "arrays": {
+                            name: array_identity_hash(getattr(self, name))
+                            for name in (
+                                "asset_id_by_row",
+                                "date_id_by_row",
+                                "asset_offsets",
+                                "date_offsets",
+                                "rows_by_date",
+                            )
+                        },
+                    }
+                )
+            )
+            object.__setattr__(
+                self,
+                "_identity_cache",
+                MappingProxyType(
+                    {
+                        "schema_version": 2,
+                        "layout_sha256": layout_identity,
+                        "universe_mask_sha256": array_identity_hash(self.universe_mask),
+                        "eligibility_mask_sha256": (
+                            None if self.eligibility_mask is None else array_identity_hash(self.eligibility_mask)
+                        ),
+                        "availability_sha256": stable_hash(
+                            {name: array_identity_hash(values) for name, values in self.availability_masks.items()}
+                        ),
+                        "calendar_sha256": stable_hash(self.calendar_dates),
+                        "targets_sha256": stable_hash(
+                            {
+                                str(horizon): array_identity_hash(values)
+                                for horizon, values in self.target_rows_by_horizon.items()
+                            }
+                        ),
+                    }
+                ),
+            )
         return {
+            **cast(Mapping[str, object], self._identity_cache),
             "stock_codes": list(self.stock_codes),
             "trade_dates": list(self.trade_dates),
-            "asset_id_by_row_sha256": stable_hash(self.asset_id_by_row.tolist()),
-            "date_id_by_row_sha256": stable_hash(self.date_id_by_row.tolist()),
-            "universe_mask_sha256": stable_hash(self.universe_mask.astype(int).tolist()),
             "target_horizons": sorted(int(item) for item in self.target_rows_by_horizon),
         }
 

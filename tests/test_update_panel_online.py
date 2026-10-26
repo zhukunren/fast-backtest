@@ -45,6 +45,44 @@ def _args(output, *, mode="auto"):
     )
 
 
+def test_fetch_many_reports_progress_and_preserves_input_order(monkeypatch) -> None:
+    class _Progress:
+        def __init__(self, **kwargs) -> None:
+            self.total = kwargs["total"]
+            self.updates = 0
+            self.labels: list[str] = []
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, traceback):
+            return False
+
+        def update(self, count=1):
+            self.updates += count
+
+        def set_postfix_str(self, label, *, refresh):
+            self.labels.append(label)
+
+    progress = _Progress(total=3)
+    monkeypatch.setattr(online, "tqdm", lambda **kwargs: progress)
+
+    result = online._fetch_many(
+        ["20240103", "20240104", "20240105"],
+        lambda date: f"frame:{date}",
+        workers=2,
+        description="TuShare daily",
+        unit="date",
+        quiet=False,
+        progress_every=1,
+        item_label=str,
+    )
+
+    assert result == ["frame:20240103", "frame:20240104", "frame:20240105"]
+    assert progress.total == progress.updates == 3
+    assert sorted(progress.labels) == ["20240103", "20240104", "20240105"]
+
+
 @pytest.mark.parametrize("verify", [False, True])
 @pytest.mark.parametrize("new_rows", [True, False])
 def test_online_update_uses_daily_after_existing_manifest(monkeypatch, tmp_path, verify, new_rows) -> None:

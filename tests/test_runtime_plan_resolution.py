@@ -12,6 +12,7 @@ import pytest
 from app.runtime_host import RuntimeHost, RuntimeHostBusyError, RuntimeHostClosedError
 from app.runtime_request import ResourceRequest, RuntimeRequest
 from core.caching.plan_cache import ExecutionCache
+from tests_support.cache_fixtures import make_node_key
 
 
 def _thread_call(callback: Callable[[], object]) -> Future[object]:
@@ -158,7 +159,7 @@ def test_cache_clear_failure_keeps_accounting_and_releases_other_resources(tmp_p
         resource_request=ResourceRequest(memory_bytes=64),
     )
     host.run(request, runner=lambda: None)
-    cache.put_features(object(), {}, row_count=0)
+    cache.get_or_compute_node(make_node_key("retained"), lambda: {})
     retained = cache.stats()["memory_bytes"]
     assert retained > 0
     original_clear = cache.clear
@@ -189,7 +190,7 @@ def test_shutdown_cleanup_failure_does_not_replace_the_original_run_error(tmp_pa
         raise RuntimeError("cache clear failed")
 
     def fail_run(resources) -> None:
-        cache.put_features(object(), {}, row_count=0)
+        cache.get_or_compute_node(make_node_key("retained"), lambda: {})
         host.close()
         raise run_error
 

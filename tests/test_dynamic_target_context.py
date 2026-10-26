@@ -11,7 +11,8 @@ from backtest.broker.engine import BrokerConfig, SimpleBroker
 from backtest.broker.order import Position
 from backtest.decisions.contracts import DecisionIdentity, TargetWeightProgramDecision
 from backtest.panel_native import ColumnStore, PricePanel
-from backtest.target_weight.context import build_decision_context, mark_account
+from backtest.portfolio_quotes import mark_account
+from backtest.target_weight.context import build_decision_context
 from backtest.target_weight.schedule import build_decision_schedule
 from core.exceptions import DataValidationError
 from strategies.advanced import PortfolioConstructionSpec

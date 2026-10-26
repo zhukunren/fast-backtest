@@ -20,6 +20,7 @@ from app.runtime_request import ResourceRequest, RuntimeRequest
 from app.runtime_resources import CancellationToken, ResourceBudget, _invoke
 from app.runtime_resources import RuntimeHostError as ResourceRuntimeHostError
 from app.runtime_service import close_runtime_host, get_runtime_host
+from tests_support.cache_fixtures import make_node_key
 
 
 @dataclass
@@ -129,14 +130,7 @@ def test_runtime_host_reuses_snapshot_and_plan_but_isolates_request_state(tmp_pa
                 str(resources.request.output_root),
             )
         )
-        resources.execution_cache.put_features(
-            # The host contract only requires ownership here; a real engine
-            # supplies complete keys.  The test records that the same cache is
-            # visible without sharing account/output state.
-            object(),
-            {},
-            row_count=0,
-        )
+        resources.execution_cache.get_or_compute_node(make_node_key("same-pure-node"), lambda: {})
         return resources.request.run_id
 
     assert host.run(first, runner=run) == "run-a"
@@ -157,7 +151,7 @@ def test_runtime_host_reuses_snapshot_and_plan_but_isolates_request_state(tmp_pa
     assert leases[0].close_calls == 1
     assert host.stats()["snapshot_leases"] == 0
     assert host.stats()["budget"]["used_memory_bytes"] == 0
-    assert host.stats()["execution_cache"]["feature_entries"] == 0
+    assert host.stats()["execution_cache"]["node_entries"] == 0
 
 
 def test_runtime_host_rejects_before_snapshot_or_plan_allocation() -> None:
@@ -211,7 +205,7 @@ def test_runtime_host_failure_releases_lease_reservation_and_caches() -> None:
     assert lease.close_calls == 1
     assert stats["snapshot_leases"] == 0
     assert stats["budget"]["used_memory_bytes"] == 0
-    assert stats["execution_cache"]["feature_entries"] == 0
+    assert stats["execution_cache"]["node_entries"] == 0
     assert stats["plan_cache"]["entries"] == 0
     host.close()
 

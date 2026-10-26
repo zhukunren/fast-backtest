@@ -18,9 +18,9 @@ from core.constants import COL_TRADE_DATE, DEFAULT_LOT_SIZE
 from core.exceptions import DataValidationError
 from core.logging import close_run_logger_safely, get_run_logger, log_warn
 
-from ..execution_state_machine import ExecutionPhase, ExecutionStateMachine
-from ..ledger_contracts import DailySnapshot
+from ..execution_state_machine import AccountDay, AccountPhases, run_account_days
 from ..panel_native import QuoteStore, SelectionBatch
+from ..portfolio_quotes import mark_account_prices, snapshot_account
 from .engine import BrokerConfig, SimpleBroker
 from .entry_execution import BrokerEntryExecutor
 from .execution_contracts import PriceMeta
@@ -254,9 +254,7 @@ def _run_broker_day(
         open_map_for_budget = _build_price_map_for_codes(
             price_meta, codes=tuple(broker.positions), date_np=date_np, field="open"
         )
-        open_equity_for_budget = broker.mark_to_market(
-            open_map_for_budget, trade_date=str(date.date()), log_missing=True
-        )
+        open_equity_for_budget = mark_account_prices(broker, open_map_for_budget, date, log_missing=True).equity
         open_invested_value = open_equity_for_budget - broker.cash
         entry_executor.process_entries(
             entry_executor.plans_for_phase(date=date, phase="open"),
@@ -274,9 +272,7 @@ def _run_broker_day(
         close_map_for_budget = _build_price_map_for_codes(
             price_meta, codes=tuple(broker.positions), date_np=date_np, field="close"
         )
-        close_equity_for_budget = broker.mark_to_market(
-            close_map_for_budget, trade_date=str(date.date()), log_missing=True
-        )
+        close_equity_for_budget = mark_account_prices(broker, close_map_for_budget, date, log_missing=True).equity
         close_invested_value = close_equity_for_budget - broker.cash
         entry_executor.process_entries(
             entry_executor.plans_for_phase(date=date, phase="close"),
@@ -296,15 +292,8 @@ def _run_broker_day(
     close_map_after = _build_price_map_for_codes(
         price_meta, codes=tuple(broker.positions), date_np=date_np, field="close"
     )
-    equity = broker.mark_to_market(close_map_after, trade_date=str(date.date()), log_missing=True)
-    position_value = equity - broker.cash
-    snapshot = DailySnapshot(
-        trade_date=date,
-        equity=float(equity),
-        cash=float(broker.cash),
-        position_value=float(position_value),
-        utilization_rate=(position_value / equity if equity else 0.0),
-    )
+    mark = mark_account_prices(broker, close_map_after, date, log_missing=True)
+    snapshot = snapshot_account(broker, mark, date)
     snapshot_row = snapshot.to_record()
     snapshot_row[COL_TRADE_DATE] = snapshot_row.pop("trade_date")
     run.daily_rows.append(snapshot_row)
@@ -329,16 +318,32 @@ def _run_broker_days(run: _BrokerExecution, *, check_cancelled: Callable[[], Non
     entry_executor = BrokerEntryExecutor(run)
     exit_executor = BrokerExitExecutor(run)
 
-    phases = tuple(
-        ExecutionPhase(
-            name,
-            lambda date, date_np, phase=name: _run_broker_day(
-                run, entry_executor=entry_executor, exit_executor=exit_executor, date=date, date_np=date_np, phase=phase
-            ),
-        )
-        for name in ("open_exits", "open_entries", "close_exits", "close_entries", "intraday_exits", "snapshot")
+    def phase(name: str):
+        def execute(day: AccountDay) -> None:
+            _run_broker_day(
+                run,
+                entry_executor=entry_executor,
+                exit_executor=exit_executor,
+                date=day.date,
+                date_np=day.date_np,
+                phase=name,
+            )
+
+        return execute
+
+    run_account_days(
+        broker=run.broker,
+        trade_days=run.trade_days,
+        phases=AccountPhases(
+            open_exits=phase("open_exits"),
+            open_entries=phase("open_entries"),
+            close_exits=phase("close_exits"),
+            close_entries=phase("close_entries"),
+            same_day_exits=phase("intraday_exits"),
+            snapshot=phase("snapshot"),
+        ),
+        check_cancelled=check_cancelled,
     )
-    ExecutionStateMachine(trade_days=run.trade_days, phases=phases, check_cancelled=check_cancelled).run()
 
 
 def run_broker_portfolio(

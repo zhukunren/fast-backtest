@@ -2,87 +2,88 @@
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Callable, Iterable, Literal, Mapping, cast
+from typing import Callable, Iterable, Mapping, cast
 
 from core.enums import EngineId, normalize_portfolio_engine
 from core.exceptions import DataValidationError
 
-from .contracts import PortfolioEngine
+from .contracts import (
+    CASH_AGGREGATE,
+    CASH_LEDGER,
+    CLOSE_AGGREGATE,
+    ENGINE_DEFINITIONS,
+    DecisionKind,
+    DecisionSource,
+    EngineDefinition,
+    ExecutionProfile,
+    PortfolioEngine,
+)
 
-DecisionKind = Literal["signal", "target_weight"]
-DecisionSource = Literal["config", "strategy"]
 EngineFactory = Callable[[], PortfolioEngine]
-
-_SUPPORTED_MODES = frozenset({"curve", "assess"})
-_EXECUTION_KINDS = frozenset({"vectorized", "ledger", "rebalance"})
-_ENGINE_ID_RE = re.compile(r"[a-z][a-z0-9_]*\Z")
 
 
 @dataclass(frozen=True, slots=True)
 class EngineRegistration:
-    engine_id: str
-    api_version: int
+    definition: EngineDefinition
     factory: EngineFactory
-    supported_modes: frozenset[str]
-    decision_kind: DecisionKind
-    execution_kinds: frozenset[str]
-    requires_strategy: bool
-    decision_source: DecisionSource
 
     def __post_init__(self) -> None:
-        normalized = normalize_portfolio_engine(self.engine_id)
-        if normalized != self.engine_id or not _ENGINE_ID_RE.fullmatch(self.engine_id):
-            raise ValueError(f"engine id must be normalized: {self.engine_id!r}")
-        if not isinstance(self.api_version, int) or isinstance(self.api_version, bool):
-            raise ValueError(f"engine {self.engine_id!r} has an invalid API version")
-        if self.api_version <= 0:
-            raise ValueError(f"engine {self.engine_id!r} has a non-positive API version")
+        if not isinstance(self.definition, EngineDefinition):
+            raise ValueError("engine registration requires an execution definition")
         if not callable(self.factory):
             raise ValueError(f"engine {self.engine_id!r} has no callable factory")
-        if not self.supported_modes or not self.supported_modes <= _SUPPORTED_MODES:
-            raise ValueError(f"engine {self.engine_id!r} has invalid supported modes")
-        if self.decision_kind not in {"signal", "target_weight"}:
-            raise ValueError(f"engine {self.engine_id!r} has an invalid decision kind")
-        if self.decision_source not in {"config", "strategy"}:
-            raise ValueError(f"engine {self.engine_id!r} has an invalid decision source")
-        if not self.execution_kinds or not self.execution_kinds <= _EXECUTION_KINDS:
-            raise ValueError(f"engine {self.engine_id!r} has invalid execution kinds")
-        if not isinstance(self.requires_strategy, bool):
-            raise ValueError(f"engine {self.engine_id!r} has an invalid requires_strategy flag")
-        if self.requires_strategy != (self.decision_source == "strategy"):
-            raise ValueError(f"engine {self.engine_id!r} has inconsistent capabilities")
-        if self.decision_kind == "target_weight":
-            expected_modes = (
-                frozenset({"curve", "assess"}) if self.decision_source == "strategy" else frozenset({"curve"})
-            )
-            if self.supported_modes != expected_modes:
-                raise ValueError(f"target-weight engine {self.engine_id!r} has inconsistent capabilities")
-            expected_execution = "rebalance" if self.decision_source == "config" else "ledger"
-            if self.execution_kinds != frozenset({expected_execution}):
-                raise ValueError(f"target-weight engine {self.engine_id!r} has inconsistent execution kinds")
-        elif not self.requires_strategy or "rebalance" in self.execution_kinds:
-            raise ValueError(f"signal engine {self.engine_id!r} has inconsistent capabilities")
+
+    @property
+    def engine_id(self) -> str:
+        return self.definition.engine_id
+
+    @property
+    def api_version(self) -> int:
+        return self.definition.api_version
+
+    @property
+    def decision_kind(self) -> DecisionKind:
+        return self.definition.decision_kind
+
+    @property
+    def decision_source(self) -> DecisionSource:
+        return self.definition.decision_source
+
+    @property
+    def profiles(self) -> Mapping[str, ExecutionProfile]:
+        return self.definition.profiles
+
+    @property
+    def supported_modes(self) -> frozenset[str]:
+        return self.definition.supported_modes
+
+    @property
+    def execution_kinds(self) -> frozenset[str]:
+        return self.definition.execution_kinds
+
+    @property
+    def requires_strategy(self) -> bool:
+        return self.definition.requires_strategy
 
 
 def compose_legacy_preset() -> PortfolioEngine:
     from .vectorized import VectorizedPreset
 
-    return cast(PortfolioEngine, VectorizedPreset("legacy"))
+    return cast(PortfolioEngine, VectorizedPreset("legacy", CLOSE_AGGREGATE))
 
 
 def compose_slot_preset() -> PortfolioEngine:
     from .vectorized import VectorizedPreset
 
-    return cast(PortfolioEngine, VectorizedPreset("slot"))
+    return cast(PortfolioEngine, VectorizedPreset("slot", CASH_AGGREGATE))
 
 
 def compose_slot_broker_preset() -> PortfolioEngine:
     from .vectorized import VectorizedPreset
 
-    return cast(PortfolioEngine, VectorizedPreset("slot_broker"))
+    return cast(PortfolioEngine, VectorizedPreset("slot_broker", CASH_LEDGER))
 
 
 def compose_broker_preset() -> PortfolioEngine:
@@ -117,70 +118,18 @@ def build_engine_registry(registrations: Iterable[EngineRegistration]) -> Mappin
 
 
 _REGISTRATIONS = (
-    EngineRegistration(
-        engine_id=EngineId.LEGACY.value,
-        api_version=1,
-        factory=compose_legacy_preset,
-        supported_modes=frozenset({"curve", "assess"}),
-        decision_kind="signal",
-        execution_kinds=frozenset({"vectorized"}),
-        requires_strategy=True,
-        decision_source="strategy",
-    ),
-    EngineRegistration(
-        engine_id=EngineId.SLOT.value,
-        api_version=1,
-        factory=compose_slot_preset,
-        supported_modes=frozenset({"curve", "assess"}),
-        decision_kind="signal",
-        execution_kinds=frozenset({"vectorized"}),
-        requires_strategy=True,
-        decision_source="strategy",
-    ),
-    EngineRegistration(
-        engine_id=EngineId.SLOT_BROKER.value,
-        api_version=1,
-        factory=compose_slot_broker_preset,
-        supported_modes=frozenset({"curve", "assess"}),
-        decision_kind="signal",
-        execution_kinds=frozenset({"ledger"}),
-        requires_strategy=True,
-        decision_source="strategy",
-    ),
-    EngineRegistration(
-        engine_id=EngineId.BROKER.value,
-        api_version=1,
-        factory=compose_broker_preset,
-        supported_modes=frozenset({"curve", "assess"}),
-        decision_kind="signal",
-        execution_kinds=frozenset({"ledger"}),
-        requires_strategy=True,
-        decision_source="strategy",
-    ),
-    EngineRegistration(
-        engine_id=EngineId.FIXED_REBALANCE.value,
-        api_version=1,
-        factory=compose_fixed_rebalance_preset,
-        supported_modes=frozenset({"curve"}),
-        decision_kind="target_weight",
-        execution_kinds=frozenset({"rebalance"}),
-        requires_strategy=False,
-        decision_source="config",
-    ),
-    EngineRegistration(
-        engine_id=EngineId.TARGET_WEIGHT.value,
-        api_version=1,
-        factory=compose_target_weight_preset,
-        supported_modes=frozenset({"curve", "assess"}),
-        decision_kind="target_weight",
-        execution_kinds=frozenset({"ledger"}),
-        requires_strategy=True,
-        decision_source="strategy",
-    ),
+    EngineRegistration(ENGINE_DEFINITIONS[EngineId.LEGACY.value], compose_legacy_preset),
+    EngineRegistration(ENGINE_DEFINITIONS[EngineId.SLOT.value], compose_slot_preset),
+    EngineRegistration(ENGINE_DEFINITIONS[EngineId.SLOT_BROKER.value], compose_slot_broker_preset),
+    EngineRegistration(ENGINE_DEFINITIONS[EngineId.BROKER.value], compose_broker_preset),
+    EngineRegistration(ENGINE_DEFINITIONS[EngineId.FIXED_REBALANCE.value], compose_fixed_rebalance_preset),
+    EngineRegistration(ENGINE_DEFINITIONS[EngineId.TARGET_WEIGHT.value], compose_target_weight_preset),
 )
 
 ENGINE_REGISTRY = build_engine_registry(_REGISTRATIONS)
 ENGINE_IDS = tuple(ENGINE_REGISTRY)
+if ENGINE_IDS != tuple(ENGINE_DEFINITIONS):
+    raise ValueError("engine factories must cover every execution definition in declaration order")
 
 
 def engine_registration(engine_id: object) -> EngineRegistration:

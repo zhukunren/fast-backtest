@@ -14,14 +14,14 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.artifacts import ArtifactPolicy
-from backtest.context import create_backtest_context
 from backtest.decisions import DecisionBatch, DecisionIdentity, TargetWeightDecision, TargetWeightDecisionArtifacts
 from backtest.engines import EngineResult, LedgerAssessmentSource, SegmentAssessmentSource
-from backtest.orchestration import BacktestOrchestrator, run_backtest
+from backtest.orchestration import BacktestOrchestrator
 from backtest.panel_native import ColumnStore
 from backtest.pipeline_result import SignalPipelineResult
 from backtest.result import AssessPayload, CurvePayload, RebalanceExecutionArtifacts, SinglePayload
 from core.exceptions import DataSourceError, DataValidationError
+from tests_support.backtest_execution import build_test_context, compute_test_backtest
 from tests_support.panel_native_fixtures import make_panel_selection, make_quote_store
 from tests_support.run_result_factory import ledger_execution, vectorized_execution
 
@@ -200,15 +200,14 @@ def test_orchestrator_validates_route_contracts(
     tmp_path: Path, mode: str, engine: str, spec, risk_policy, panel_contract: bool, message: str
 ) -> None:
     cfg = _make_cfg(tmp_path, mode=mode, engine=engine)
-    ctx = create_backtest_context(
-        cfg=cfg,
-        spec=spec,
-        execution_policy=_make_policy(),
-        risk_cfg=risk_policy,
-        **(_panel_runtime_kwargs() if panel_contract else {}),
-    )
-
     with pytest.raises(DataValidationError, match=message):
+        ctx = build_test_context(
+            cfg=cfg,
+            spec=spec,
+            execution_policy=_make_policy(),
+            risk_cfg=risk_policy,
+            **(_panel_runtime_kwargs() if panel_contract else {}),
+        )
         BacktestOrchestrator(ctx=ctx, start_time="20240101", end_time="20240131")
 
 
@@ -231,7 +230,7 @@ def test_curve_mode_builds_explicit_engine_request_and_discriminated_result(tmp_
         patch("backtest.orchestration.runner.SignalDecisionPipeline.run", return_value=pipeline),
         patch("backtest.orchestration.runner.compose_engine", return_value=engine) as compose_mock,
     ):
-        result = run_backtest(
+        result = compute_test_backtest(
             "20240101",
             "20240131",
             cfg=cfg,
@@ -260,12 +259,53 @@ def test_curve_mode_builds_explicit_engine_request_and_discriminated_result(tmp_
     request = engine.requests[0]
     assert isinstance(request.decision, DecisionBatch)
     assert request.engine_spec.engine_id == "slot"
+    assert request.engine_spec.calculation.account_model == "cash_slots"
+    assert request.engine_spec.calculation.kind == "aggregate"
+    assert not hasattr(request.run_spec, "mode")
     assert request.engine_spec.strategy_spec is spec
     assert request.execution_policy is policy
     assert request.risk_policy is risk_policy
     assert request.services.net_value_runtime is not None
     assert request.decision.trade_days.tolist() == pipeline.trade_days.tolist()
     assert request.decision.quote_store.trade_days.tolist() == pipeline.trade_days.tolist()
+    assert result.diagnostics.values["execution_profile"] == {
+        "engine_id": "slot",
+        "data_scope": "universe",
+        "decision_kind": "signal",
+        "decision_source": "strategy",
+        "account_model": "cash_slots",
+        "calculation_kind": "aggregate",
+        "report_kind": "curve",
+    }
+
+
+def test_execution_consumes_the_prepared_route_after_config_mode_and_engine_change(tmp_path: Path) -> None:
+    cfg = _make_cfg(tmp_path, mode="curve", engine="slot")
+    ctx = build_test_context(
+        cfg=cfg,
+        spec=_make_spec(),
+        execution_policy=_make_policy(),
+        risk_cfg=_make_risk_policy(),
+        **_panel_runtime_kwargs(),
+    )
+    cfg.run.run_mode = "assess"
+    cfg.portfolio.engine = "broker"
+    runtime = BacktestOrchestrator(ctx=ctx, start_time="20240101", end_time="20240131")
+    pipeline = _pipeline_with_topn()
+    execution = vectorized_execution(
+        equity_curve=pd.DataFrame({"trade_date": pipeline.trade_days, "sum_net_value": [1.0, 1.1]})
+    )
+    engine = _RecordingEngine(engine_id="slot", execution=execution)
+    with (
+        patch("backtest.orchestration.runner.SignalDecisionPipeline.run", return_value=pipeline),
+        patch("backtest.orchestration.runner.compose_engine", return_value=engine) as compose_mock,
+    ):
+        result = runtime.run()
+    compose_mock.assert_called_once_with("slot")
+    assert isinstance(result.payload, CurvePayload)
+    assert result.request.mode == "curve"
+    assert engine.requests[0].engine_spec.calculation is ctx.execution.calculation
+    assert result.diagnostics.values["execution_profile"]["account_model"] == "cash_slots"
 
 
 def test_curve_mode_returns_explicit_empty_payload_without_composing_engine(tmp_path: Path) -> None:
@@ -276,7 +316,7 @@ def test_curve_mode_returns_explicit_empty_payload_without_composing_engine(tmp_
         patch("backtest.orchestration.runner.SignalDecisionPipeline.run", return_value=pipeline),
         patch("backtest.orchestration.runner.compose_engine") as compose_mock,
     ):
-        result = run_backtest(
+        result = compute_test_backtest(
             "20240101",
             "20240131",
             cfg=cfg,
@@ -336,7 +376,7 @@ def test_assess_mode_passes_strategy_and_risk_fills_explicitly(tmp_path: Path) -
         patch.object(BacktestOrchestrator, "_evaluate_topn_segments", return_value=(pd.DataFrame(), pd.DataFrame())),
         patch("backtest.evaluation.assess.build_assess_summary_from_broker", return_value=summary_df) as summary_mock,
     ):
-        result = run_backtest(
+        result = compute_test_backtest(
             "20240101",
             "20240131",
             cfg=cfg,
@@ -362,7 +402,7 @@ def test_assess_mode_without_topn_does_not_compose_engine(tmp_path: Path) -> Non
         patch("backtest.orchestration.runner.SignalDecisionPipeline.run", return_value=_pipeline_without_topn()),
         patch("backtest.orchestration.runner.compose_engine") as compose_mock,
     ):
-        result = run_backtest(
+        result = compute_test_backtest(
             "20240101",
             "20240131",
             cfg=cfg,
@@ -383,10 +423,10 @@ def test_single_mode_returns_single_payload_without_composing_portfolio_engine(t
     frame = pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]), "close": [10.0, 10.5]})
 
     with (
-        patch("backtest.single_runner.run_single_stock", return_value=frame),
+        patch("backtest.single_runner.compute_single_stock", return_value=SinglePayload(frame=frame)),
         patch("backtest.orchestration.runner.compose_engine") as compose_mock,
     ):
-        result = run_backtest(
+        result = compute_test_backtest(
             "20240101",
             "20240131",
             cfg=cfg,
@@ -453,7 +493,7 @@ def test_fixed_rebalance_bypasses_signal_pipeline_and_strategy_contract(tmp_path
             side_effect=AssertionError("fixed_rebalance must bypass signal pipeline"),
         ),
     ):
-        result = run_backtest(
+        result = compute_test_backtest(
             "20240101",
             "20240131",
             cfg=cfg,
@@ -483,7 +523,7 @@ def test_fixed_rebalance_requires_local_calendar_before_quote_loading(tmp_path: 
         side_effect=AssertionError("quote loading must not start without a calendar"),
     ) as decision_mock:
         with pytest.raises(DataSourceError, match="trade_calendar\\.csv"):
-            run_backtest(
+            compute_test_backtest(
                 "20240101",
                 "20240131",
                 cfg=cfg,
@@ -506,10 +546,10 @@ def test_curve_plotting_receives_explicit_equity_curve(tmp_path: Path) -> None:
         patch("backtest.orchestration.runner.SignalDecisionPipeline.run", return_value=pipeline),
         patch("backtest.orchestration.runner.compose_engine", return_value=engine),
         patch("strategies.spec.write_complete_strategy_spec"),
-        patch("backtest.artifacts.write_run_result_artifacts"),
+        patch("backtest.artifacts.runtime.write_run_result_artifacts"),
         patch("backtest.netvalue.plot.plot_net_value") as plot_mock,
     ):
-        run_backtest(
+        compute_test_backtest(
             "20240101",
             "20240131",
             cfg=cfg,
@@ -533,7 +573,7 @@ def test_output_boundary_receives_only_run_result(tmp_path: Path) -> None:
         patch("strategies.spec.write_complete_strategy_spec"),
         patch("backtest.reporting.artifact_outputs.write_run_result_outputs") as output_mock,
     ):
-        result = run_backtest(
+        result = compute_test_backtest(
             "20240101",
             "20240131",
             cfg=cfg,
@@ -579,15 +619,15 @@ def test_artifact_policy_none_and_full_preserve_financial_results(tmp_path: Path
             side_effect=AssertionError("ArtifactPolicy.NONE projected daily summary"),
         ),
     ):
-        none_result = run_backtest("20240101", "20240131", artifact_policy=ArtifactPolicy.NONE, **common)
+        none_result = compute_test_backtest("20240101", "20240131", artifact_policy=ArtifactPolicy.NONE, **common)
 
     with (
         patch("backtest.orchestration.runner.SignalDecisionPipeline.run", return_value=pipeline),
         patch("backtest.orchestration.runner.compose_engine", return_value=engine),
         patch("strategies.spec.write_complete_strategy_spec"),
-        patch("backtest.artifacts.write_run_result_artifacts"),
+        patch("backtest.artifacts.runtime.write_run_result_artifacts"),
     ):
-        full_result = run_backtest("20240101", "20240131", artifact_policy=ArtifactPolicy.FULL, **common)
+        full_result = compute_test_backtest("20240101", "20240131", artifact_policy=ArtifactPolicy.FULL, **common)
 
     assert isinstance(none_result.payload, CurvePayload)
     assert isinstance(full_result.payload, CurvePayload)
@@ -605,7 +645,7 @@ def test_artifact_policy_none_and_full_preserve_financial_results(tmp_path: Path
 def test_summary_metrics_do_not_log_execution_metrics_from_stock_rows(tmp_path: Path) -> None:
     cfg = _make_cfg(tmp_path)
     logger = logging.getLogger("test_summary_metrics")
-    ctx = create_backtest_context(
+    ctx = build_test_context(
         cfg=cfg,
         spec=_make_spec(),
         execution_policy=_make_policy(),

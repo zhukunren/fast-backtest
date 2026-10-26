@@ -11,11 +11,14 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
+from app.runtime_request import SessionRequest
+
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import app.backtest_session_service as session_service
+from app.runtime import RunPreparation, RuntimeContext
 from config import get_session_config
 from core.run_events import JsonlRunEventLogger
 from tests_support.run_result_factory import curve_result
@@ -29,20 +32,17 @@ def _make_cfg() -> SimpleNamespace:
     )
 
 
-def _make_ctx(cfg: SimpleNamespace) -> SimpleNamespace:
-    return SimpleNamespace(
-        cfg=cfg,
+def _make_ctx(cfg: SimpleNamespace) -> RuntimeContext:
+    return RuntimeContext(
+        _inputs=RunPreparation(cfg=cfg),
         start_ts=time.time() - 1.0,
         run_id="session_run",
+        output_root=None,
         run_meta_dir=Path("output/run_meta"),
         tag_log_path=Path("output/logs/backtest_session_run.log"),
         logger=logging.getLogger("test_backtest_session_service"),
         raw_print=lambda *args, **kwargs: None,
         warn_collector=SimpleNamespace(emit_summary=lambda raw_print: None),
-        strategy_spec=None,
-        strategy_descriptor=None,
-        risk_cfg=None,
-        execution_policy=None,
         meta=None,
         event_logger=None,
     )
@@ -55,11 +55,13 @@ class _BootstrapStub:
         self.spec = spec
         self.risk_cfg = risk_cfg
         self.execution_policy = execution_policy
-        self.ctx.strategy_descriptor = None if strategy is None else SimpleNamespace(strategy=strategy)
+        self.ctx.preparation.strategy_descriptor = (
+            None if strategy is None else SimpleNamespace(strategy=strategy, plan=object())
+        )
 
     def build_runtime(self, cfg, *, raw_print, warn_collector, run_id=None, output_root=None):
         _ = raw_print, warn_collector, run_id, output_root
-        self.ctx.cfg = cfg
+        self.ctx.preparation.cfg = cfg
         return self.ctx
 
     def log_execution_policy(self, ctx):
@@ -134,10 +136,10 @@ def test_run_backtest_session_reuses_same_running_meta_callback(monkeypatch) -> 
         "write_completed_metadata",
         lambda ctx_arg, *, result, strategy_meta=None, risk_cfg=None: {"duration_sec": 1.0},
     )
-    monkeypatch.setattr(session_service, "run_backtest", lambda *args, **kwargs: fake_result)
+    monkeypatch.setattr(session_service, "run_prepared_backtest", lambda *args, **kwargs: fake_result)
 
     outcome = session_service.run_backtest_session(
-        cfg,
+        SessionRequest.from_config(cfg),
         raw_print=lambda *args, **kwargs: None,
         print_summary=True,
         bootstrap=bootstrap,
@@ -175,12 +177,12 @@ def test_run_backtest_session_binds_config_without_mutating_runtime_env(monkeypa
 
     monkeypatch.setattr(session_service, "write_running_metadata", lambda *args, **kwargs: {})
     monkeypatch.setattr(session_service, "write_completed_metadata", lambda *args, **kwargs: {"duration_sec": 0.0})
-    monkeypatch.setattr(session_service, "run_backtest", _fake_run)
+    monkeypatch.setattr(session_service, "run_prepared_backtest", _fake_run)
     monkeypatch.setenv("RUN_QUIET", "outer-quiet")
     monkeypatch.setenv("TAG_LOG_PATH", "outer-log")
 
     outcome = session_service.run_backtest_session(
-        cfg,
+        SessionRequest.from_config(cfg),
         raw_print=lambda *args, **kwargs: None,
         print_summary=False,
         bootstrap=bootstrap,
@@ -207,7 +209,7 @@ def test_run_backtest_session_returns_empty_outcome_on_validation_failure() -> N
     bootstrap.validate_and_log_config = lambda current_ctx: False
 
     outcome = session_service.run_backtest_session(
-        cfg,
+        SessionRequest.from_config(cfg),
         raw_print=lambda *args, **kwargs: None,
         print_summary=False,
         bootstrap=bootstrap,
@@ -234,7 +236,7 @@ def test_run_backtest_session_does_not_clear_outputs_when_strategy_load_fails() 
     bootstrap.clear_outputs_if_needed = lambda current_ctx: clear_calls.append(current_ctx)
 
     outcome = session_service.run_backtest_session(
-        cfg,
+        SessionRequest.from_config(cfg),
         raw_print=lambda *args, **kwargs: None,
         print_summary=False,
         bootstrap=bootstrap,
@@ -283,10 +285,10 @@ def test_run_backtest_session_fixed_rebalance_skips_strategy_load(monkeypatch) -
         run_calls.append({"args": args, "kwargs": dict(kwargs)})
         return fake_result
 
-    monkeypatch.setattr(session_service, "run_backtest", _fake_run_backtest)
+    monkeypatch.setattr(session_service, "run_prepared_backtest", _fake_run_backtest)
 
     outcome = session_service.run_backtest_session(
-        cfg,
+        SessionRequest.from_config(cfg),
         raw_print=lambda *args, **kwargs: None,
         print_summary=False,
         bootstrap=bootstrap,
@@ -298,10 +300,11 @@ def test_run_backtest_session_fixed_rebalance_skips_strategy_load(monkeypatch) -
     assert outcome.strategy is None
     assert clear_calls == [ctx]
     assert len(run_calls) == 1
-    assert run_calls[0]["kwargs"]["strategy"] is None
+    assert run_calls[0]["args"][0] is ctx.prepared
+    assert ctx.prepared.strategy is None
     assert "trade_func" not in run_calls[0]["kwargs"]
-    assert run_calls[0]["kwargs"]["spec"] is None
-    assert run_calls[0]["kwargs"]["risk_cfg"].enable_nv is False
+    assert ctx.prepared.spec is None
+    assert ctx.prepared.risk_cfg.enable_nv is False
 
 
 def test_run_backtest_session_writes_jsonl_run_events(monkeypatch, tmp_path) -> None:
@@ -328,10 +331,10 @@ def test_run_backtest_session_writes_jsonl_run_events(monkeypatch, tmp_path) -> 
         "write_completed_metadata",
         lambda ctx_arg, *, result, strategy_meta=None, risk_cfg=None: {"duration_sec": 1.0},
     )
-    monkeypatch.setattr(session_service, "run_backtest", lambda *args, **kwargs: fake_result)
+    monkeypatch.setattr(session_service, "run_prepared_backtest", lambda *args, **kwargs: fake_result)
 
     outcome = session_service.run_backtest_session(
-        cfg,
+        SessionRequest.from_config(cfg),
         raw_print=lambda *args, **kwargs: None,
         print_summary=False,
         bootstrap=bootstrap,
@@ -372,12 +375,14 @@ def test_run_backtest_session_prints_error_when_engine_fails(monkeypatch) -> Non
         },
     )
     monkeypatch.setattr(
-        session_service, "run_backtest", lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("database offline"))
+        session_service,
+        "run_prepared_backtest",
+        lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("database offline")),
     )
 
     with pytest.raises(RuntimeError, match="database offline"):
         session_service.run_backtest_session(
-            cfg,
+            SessionRequest.from_config(cfg),
             raw_print=lambda *args, **kwargs: None,
             print_summary=False,
             bootstrap=bootstrap,
@@ -417,10 +422,10 @@ def test_run_backtest_session_uses_v1_orchestrator_directly(monkeypatch) -> None
         calls.append({"args": args, "kwargs": dict(kwargs)})
         return fake_result
 
-    monkeypatch.setattr(session_service, "run_backtest", _fake_run_backtest)
+    monkeypatch.setattr(session_service, "run_prepared_backtest", _fake_run_backtest)
 
     outcome = session_service.run_backtest_session(
-        cfg,
+        SessionRequest.from_config(cfg),
         raw_print=lambda *args, **kwargs: None,
         print_summary=False,
         bootstrap=bootstrap,
@@ -430,14 +435,18 @@ def test_run_backtest_session_uses_v1_orchestrator_directly(monkeypatch) -> None
 
     assert outcome.result is fake_result
     assert len(calls) == 1
-    assert calls[0]["args"][:2] == ("20240101", "20240131")
-    assert calls[0]["kwargs"]["strategy_descriptor"] is ctx.strategy_descriptor
+    prepared = calls[0]["args"][0]
+    assert prepared is ctx.prepared
+    assert (prepared.start_time, prepared.end_time) == ("20240101", "20240131")
+    assert prepared.strategy_descriptor is ctx.strategy_descriptor
     assert "trade_func" not in calls[0]["kwargs"]
-    assert calls[0]["kwargs"]["cfg"] is cfg
-    assert calls[0]["kwargs"]["spec"] is spec
-    assert calls[0]["kwargs"]["execution_policy"] is execution_policy
-    assert calls[0]["kwargs"]["risk_cfg"] is risk_cfg
-    assert calls[0]["kwargs"]["strategy"] is strategy
+    assert prepared.cfg is outcome.ctx.runtime_request.config
+    assert prepared.cfg == cfg
+    assert prepared.spec is spec
+    assert prepared.execution_policy is execution_policy
+    assert prepared.risk_cfg is risk_cfg
+    assert prepared.strategy is strategy
+    assert calls[0]["kwargs"]["control"] is ctx.control
 
 
 def test_run_backtest_session_binds_runtime_stock_code_universe(monkeypatch) -> None:
@@ -468,13 +477,12 @@ def test_run_backtest_session_binds_runtime_stock_code_universe(monkeypatch) -> 
         calls.append({"args": args, "kwargs": dict(kwargs)})
         return fake_result
 
-    monkeypatch.setattr(session_service, "run_backtest", _fake_run_backtest)
+    monkeypatch.setattr(session_service, "run_prepared_backtest", _fake_run_backtest)
 
     session_service.run_backtest_session(
-        cfg,
+        SessionRequest.from_config(cfg, stock_code_list=(" aaa.sz ", "BBB.SZ")),
         raw_print=lambda *args, **kwargs: None,
         print_summary=False,
-        stock_code_list=(" aaa.sz ", "BBB.SZ"),
         bootstrap=bootstrap,
         summary=_SummaryStub(),
         diagnostics=_DiagnosticsStub(),
@@ -482,8 +490,8 @@ def test_run_backtest_session_binds_runtime_stock_code_universe(monkeypatch) -> 
 
     assert ctx.universe_resolution.source == "runtime.stock_code_list"
     assert ctx.universe_resolution.stock_code_list == ("AAA.SZ", "BBB.SZ")
-    assert calls[0]["kwargs"]["stock_code_list"] == ("AAA.SZ", "BBB.SZ")
-    assert calls[0]["kwargs"]["universe_resolution"] is ctx.universe_resolution
+    assert calls[0]["args"][0].stock_code_list == ("AAA.SZ", "BBB.SZ")
+    assert calls[0]["args"][0].universe_resolution is ctx.universe_resolution
 
 
 def test_run_backtest_session_emits_terminal_progress_for_long_runs(monkeypatch) -> None:
@@ -509,13 +517,12 @@ def test_run_backtest_session_emits_terminal_progress_for_long_runs(monkeypatch)
         lambda ctx_arg, *, strategy_meta, risk_cfg=None: {"extra": {"status": "running"}},
     )
     monkeypatch.setattr(session_service, "write_completed_metadata", lambda *args, **kwargs: {"duration_sec": 1.0})
-    monkeypatch.setattr(session_service, "run_backtest", lambda *args, **kwargs: fake_result)
+    monkeypatch.setattr(session_service, "run_prepared_backtest", lambda *args, **kwargs: fake_result)
 
     outcome = session_service.run_backtest_session(
-        cfg,
+        SessionRequest.from_config(cfg, stock_code_list=("aaa.sz", "BBB.SZ")),
         raw_print=lambda *args, **kwargs: None,
         print_summary=False,
-        stock_code_list=("aaa.sz", "BBB.SZ"),
         bootstrap=bootstrap,
         summary=_SummaryStub(),
         diagnostics=_DiagnosticsStub(),
@@ -566,7 +573,7 @@ def test_run_backtest_session_marks_universe_resolution_failure(monkeypatch) -> 
 
     with pytest.raises(RuntimeError, match="stock source unavailable"):
         session_service.run_backtest_session(
-            cfg,
+            SessionRequest.from_config(cfg),
             raw_print=lambda *args, **kwargs: None,
             print_summary=False,
             bootstrap=bootstrap,

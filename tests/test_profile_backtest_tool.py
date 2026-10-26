@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
+from importlib import import_module
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -89,6 +90,8 @@ def test_profile_parquet_snapshot_stock_codes_come_from_manifest(tmp_path) -> No
 def test_profile_mysql_real_uses_panel_stock_codes_and_enables_stage_timing(monkeypatch) -> None:
     import strategies.api
 
+    context_module = import_module("backtest.context")
+
     calls: dict[str, object] = {}
     cfg = SimpleNamespace(
         backtest=SimpleNamespace(start_time="20240101", end_time="20240131", offset_days=0),
@@ -130,8 +133,16 @@ def test_profile_mysql_real_uses_panel_stock_codes_and_enables_stage_timing(monk
     )
     monkeypatch.setattr(strategies.api, "load_strategy_descriptor", lambda module: descriptor)
 
-    def _fake_run_backtest(*args, **kwargs):
-        calls["run_args"] = args
+    prepared = object()
+
+    def _fake_prepare(**kwargs):
+        calls["prepare_kwargs"] = kwargs
+        return prepared
+
+    monkeypatch.setattr(context_module, "prepare_backtest", _fake_prepare)
+
+    def _fake_run_backtest(actual_prepared, **kwargs):
+        assert actual_prepared is prepared
         calls["run_kwargs"] = kwargs
         return curve_result(
             equity_curve=pd.DataFrame({"sum_net_value": [1.02]}),
@@ -140,7 +151,9 @@ def test_profile_mysql_real_uses_panel_stock_codes_and_enables_stage_timing(monk
             timings_sec={"backtest_all_stocks": 0.2},
         )
 
-    monkeypatch.setitem(sys.modules, "backtest.orchestration", SimpleNamespace(run_backtest=_fake_run_backtest))
+    monkeypatch.setitem(
+        sys.modules, "backtest.orchestration", SimpleNamespace(run_prepared_backtest=_fake_run_backtest)
+    )
 
     payload = profile_backtest._profile_mysql_real(
         {
@@ -160,9 +173,10 @@ def test_profile_mysql_real_uses_panel_stock_codes_and_enables_stage_timing(monk
     assert calls["overrides"]["run.build_topn_trade_segments_report"] is True
     assert calls["overrides"]["panel.source"] == "parquet"
     assert calls["reset"] == {"clear_strategy_cache": True}
-    assert calls["run_kwargs"]["stock_code_list"] == ("300001.SZ", "300002.SZ")
-    assert calls["run_kwargs"]["strategy_descriptor"] is descriptor
-    assert calls["run_kwargs"]["strategy"] is descriptor.strategy
+    assert calls["prepare_kwargs"]["stock_code_list"] == ("300001.SZ", "300002.SZ")
+    assert calls["prepare_kwargs"]["strategy_descriptor"] is descriptor
+    assert calls["prepare_kwargs"]["strategy"] is descriptor.strategy
+    assert calls["run_kwargs"] == {"run_id": "profile_mysql_real"}
     assert payload["case"] == "mysql_real"
     assert payload["stock_count"] == 2
     assert payload["stage_timings_sec"] == {"backtest_all_stocks": 0.2}

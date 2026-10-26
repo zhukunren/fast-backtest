@@ -199,12 +199,12 @@ def test_dynamic_compile_validates_shared_contract_without_executing_or_reloweri
 
 def test_feature_entrypoint_keeps_prefix_causality_without_precomputing_targets(monkeypatch, tmp_path):
     import data.market_panel as market_panel
-    from backtest.context import create_backtest_context
     from backtest.engine_batch import run_backtest_all_stocks, run_target_weight_features
     from config import apply_config_overrides, get_config
     from core.exceptions import ConfigurationError
     from core.execution_policy import get_execution_policy
     from strategies.api import build_shared_panel_feature_graph
+    from tests_support.backtest_execution import build_test_context
 
     class FeatureStrategy(CustomStrategy):
         STRATEGY_META = {
@@ -252,7 +252,7 @@ def test_feature_entrypoint_keeps_prefix_causality_without_precomputing_targets(
             "backtest.universe_prefixes": (),
         },
     )
-    ctx = create_backtest_context(
+    ctx = build_test_context(
         cfg=cfg,
         spec=descriptor.spec,
         strategy=strategy,

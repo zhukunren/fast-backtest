@@ -11,14 +11,20 @@ same host without introducing an import cycle into ``core`` or
 from __future__ import annotations
 
 import copy
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field, is_dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable, cast
 
 from core.research_identity import stable_hash
 from core.run_metadata import create_run_id
+
+if TYPE_CHECKING:
+    from backtest.artifacts import ArtifactPolicy
+    from config import AppConfig
+    from strategies.descriptor import LoadedStrategyDescriptor
+    from strategies.protocol import StrategyLike
 
 RUNTIME_REQUEST_SCHEMA_VERSION = 1
 
@@ -41,6 +47,8 @@ def _freeze(value: Any) -> Any:
     if isinstance(value, Path):
         return value.resolve()
     if is_dataclass(value):
+        if isinstance(value, type):
+            raise TypeError("request payloads require dataclass instances")
         return _freeze(asdict(value))
     return value
 
@@ -225,7 +233,7 @@ class RuntimeRequest:
 
     @property
     def resources(self) -> ResourceRequest:
-        return self.resource_request
+        return cast(ResourceRequest, self.resource_request)
 
     @property
     def cache_identity(self) -> str:
@@ -253,6 +261,7 @@ class RuntimeRequest:
         )
 
     def to_identity_dict(self) -> dict[str, Any]:
+        resources = self.resources
         return {
             "schema_version": self.schema_version,
             "run_id": self.run_id,
@@ -263,11 +272,11 @@ class RuntimeRequest:
             "output_policy": _portable_identity(self.output_policy),
             "output_root": str(self.output_root),
             "resource_request": {
-                "memory_bytes": self.resource_request.memory_bytes,
-                "scratch_bytes": self.resource_request.scratch_bytes,
-                "cache_bytes": self.resource_request.cache_bytes,
-                "cpu_tokens": self.resource_request.cpu_tokens,
-                "workers": self.resource_request.workers,
+                "memory_bytes": resources.memory_bytes,
+                "scratch_bytes": resources.scratch_bytes,
+                "cache_bytes": resources.cache_bytes,
+                "cpu_tokens": resources.cpu_tokens,
+                "workers": resources.workers,
             },
         }
 
@@ -316,4 +325,79 @@ class RuntimeRequest:
         )
 
 
-__all__ = ["RUNTIME_REQUEST_SCHEMA_VERSION", "ResourceRequest", "RuntimeResourceRequest", "RuntimeRequest"]
+@dataclass(frozen=True, slots=True)
+class SessionRequest:
+    """Resolved session inputs; the runtime request owns all overlapping fields."""
+
+    runtime: RuntimeRequest
+    stock_code_list: tuple[str, ...] | None = None
+
+    def __post_init__(self) -> None:
+        from backtest.artifacts import ArtifactPolicy
+
+        if not isinstance(self.runtime, RuntimeRequest):
+            raise TypeError("session request requires a RuntimeRequest")
+        if self.runtime.config is None:
+            raise ValueError("session request requires a config")
+        if not isinstance(self.runtime.output_policy, ArtifactPolicy):
+            raise TypeError("session request requires a resolved ArtifactPolicy")
+        descriptor = self.runtime.descriptor
+        if descriptor is not None and getattr(descriptor, "strategy", None) is None:
+            raise ValueError("session descriptor must own a strategy")
+        if self.stock_code_list is not None:
+            if isinstance(self.stock_code_list, (str, bytes)):
+                raise TypeError("stock_code_list must be a sequence of stock codes")
+            codes = tuple(self.stock_code_list)
+            if any(not isinstance(code, str) for code in codes):
+                raise TypeError("stock_code_list must contain strings")
+            object.__setattr__(self, "stock_code_list", codes)
+
+    @property
+    def config(self) -> AppConfig:
+        return cast("AppConfig", self.runtime.config)
+
+    @property
+    def artifact_policy(self) -> ArtifactPolicy:
+        return cast("ArtifactPolicy", self.runtime.output_policy)
+
+    @property
+    def descriptor(self) -> LoadedStrategyDescriptor | None:
+        return cast("LoadedStrategyDescriptor | None", self.runtime.descriptor)
+
+    @property
+    def strategy(self) -> StrategyLike | None:
+        descriptor = self.descriptor
+        return descriptor.strategy if descriptor is not None else None
+
+    @classmethod
+    def from_config(
+        cls,
+        cfg: AppConfig,
+        *,
+        artifact_policy: ArtifactPolicy | str = "none",
+        stock_code_list: Sequence[str] | None = None,
+        descriptor: LoadedStrategyDescriptor | None = None,
+        resource_request: ResourceRequest | None = None,
+    ) -> SessionRequest:
+        """Snapshot config once; explicit runtime requests use the constructor."""
+        from backtest.artifacts import ArtifactPolicy
+
+        request = RuntimeRequest.for_session(
+            cfg,
+            output_policy=ArtifactPolicy.coerce(artifact_policy),
+            descriptor=descriptor,
+            resource_request=resource_request,
+        )
+        if isinstance(stock_code_list, (str, bytes)):
+            raise TypeError("stock_code_list must be a sequence of stock codes")
+        codes = tuple(stock_code_list) if stock_code_list is not None else None
+        return cls(runtime=request, stock_code_list=codes)
+
+
+__all__ = [
+    "RUNTIME_REQUEST_SCHEMA_VERSION",
+    "ResourceRequest",
+    "RuntimeResourceRequest",
+    "RuntimeRequest",
+    "SessionRequest",
+]

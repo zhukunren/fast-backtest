@@ -89,6 +89,11 @@ class SimpleBroker:
         self._advance_settlement(trade_date)
         return max(0, self.position_qty(stock_code) - self._unsettled_buys.get(stock_code, 0))
 
+    def begin_trade_day(self, trade_date: str) -> None:
+        """Release prior-session inventory at the shared account day boundary."""
+        if self.cfg.enforce_t1:
+            self._advance_settlement(trade_date)
+
     def record_skipped_order(
         self,
         *,

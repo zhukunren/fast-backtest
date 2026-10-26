@@ -263,9 +263,9 @@ class FactorEvaluator:
             raise ContractError("RunContract minimum_breadth does not match FactorDefinition evaluation")
         if run_contract.factor_direction != definition.direction:
             raise ContractError("RunContract factor_direction does not match FactorDefinition")
-        if feature_store.row_space.identity() != row_space.identity():
+        if feature_store.row_space is not row_space and feature_store.row_space.identity() != row_space.identity():
             raise ContractError("feature store and RowSpace do not describe the same rows")
-        if label_store.row_space.identity() != row_space.identity():
+        if label_store.row_space is not row_space and label_store.row_space.identity() != row_space.identity():
             raise ContractError("label store and RowSpace do not describe the same rows")
         try:
             primary = np.asarray(feature_store.get(definition.primary), dtype=float)

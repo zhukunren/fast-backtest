@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
+from typing import cast
 
 import numpy as np
 import pandas as pd
@@ -35,6 +37,57 @@ def _readonly(array: np.ndarray) -> np.ndarray:
     return out
 
 
+def _has_readonly_storage(array: np.ndarray) -> bool:
+    """A read-only view is borrowable only when its backing arrays are sealed."""
+    current = array
+    while isinstance(current, np.ndarray):
+        if current.flags.writeable:
+            return False
+        if isinstance(current, np.memmap) and current.mode != "r":
+            return False
+        parent = current.base
+        if parent is None or isinstance(current, np.memmap):
+            return True
+        if not isinstance(parent, np.ndarray):
+            return isinstance(parent, bytes) or (
+                isinstance(parent, memoryview) and parent.readonly and isinstance(parent.obj, bytes)
+            )
+        current = parent
+    return False
+
+
+def _readonly_input(values: np.ndarray) -> np.ndarray:
+    """Detach caller-owned writable storage once; borrow sealed internal arrays."""
+    array = values if isinstance(values, np.ndarray) else np.asarray(values)
+    if not _has_readonly_storage(array):
+        array = np.array(array, copy=True, order="C")
+    return _readonly(array)
+
+
+def array_identity_hash(values: np.ndarray) -> str:
+    """Hash array representation without materializing per-row Python objects."""
+    array = np.asarray(values)
+    if array.dtype.hasobject:
+        raise DataValidationError("array identity requires a non-object dtype")
+    contiguous = np.ascontiguousarray(array)
+    digest = hashlib.sha256()
+    digest.update(str((contiguous.dtype.str, contiguous.shape)).encode("ascii"))
+    digest.update(memoryview(contiguous.view(np.uint8)).cast("B"))
+    return digest.hexdigest()
+
+
+def frame_memory_bytes(frame: pd.DataFrame) -> int:
+    """Measure the input at its boundary; execution carries the byte count only."""
+    total = int(frame.index.memory_usage(deep=True))
+    for _name, column in frame.items():
+        if column.dtype == np.dtype(object):
+            values = column.to_numpy(copy=False)
+            if not values.flags.writeable:
+                column = pd.Series(values.copy(), dtype=values.dtype, copy=False)
+        total += int(column.memory_usage(index=False, deep=True))
+    return total
+
+
 def _readonly_int(values: np.ndarray, *, dtype: np.dtype) -> np.ndarray:
     if isinstance(values, np.memmap) and values.dtype == dtype:
         return _readonly(values)
@@ -50,17 +103,17 @@ def _prepare_mapped_index_arrays(
     date_offsets: np.ndarray,
     next_row_by_row: np.ndarray,
 ) -> tuple[np.ndarray, ...]:
-    stock_ids = _readonly_int(stock_id_by_row, dtype=np.dtype(np.int32))
-    offsets = _readonly_int(stock_offsets, dtype=np.dtype(np.int64))
+    stock_ids = _readonly_input(np.asanyarray(stock_id_by_row, dtype=np.int32))
+    offsets = _readonly_input(np.asanyarray(stock_offsets, dtype=np.int64))
     dates = (
-        _readonly(trade_dates)
+        _readonly_input(trade_dates)
         if isinstance(trade_dates, np.memmap) and trade_dates.dtype == np.dtype("datetime64[ns]")
-        else _readonly(np.asarray(trade_dates, dtype="datetime64[ns]"))
+        else _readonly_input(np.asarray(trade_dates, dtype="datetime64[ns]"))
     )
-    date_ids = _readonly_int(date_id_by_row, dtype=np.dtype(np.int32))
-    date_rows = _readonly_int(rows_by_date, dtype=np.dtype(np.int64))
-    date_offsets_array = _readonly_int(date_offsets, dtype=np.dtype(np.int64))
-    next_rows = _readonly_int(next_row_by_row, dtype=np.dtype(np.int64))
+    date_ids = _readonly_input(np.asanyarray(date_id_by_row, dtype=np.int32))
+    date_rows = _readonly_input(np.asanyarray(rows_by_date, dtype=np.int64))
+    date_offsets_array = _readonly_input(np.asanyarray(date_offsets, dtype=np.int64))
+    next_rows = _readonly_input(np.asanyarray(next_row_by_row, dtype=np.int64))
     return stock_ids, offsets, dates, date_ids, date_rows, date_offsets_array, next_rows
 
 
@@ -75,18 +128,27 @@ class PanelIndex:
     rows_by_date: np.ndarray
     date_offsets: np.ndarray
     next_row_by_row: np.ndarray
+    _memo: dict[str, object] = field(default_factory=dict, init=False, repr=False, compare=False)
 
     @classmethod
     def build(
-        cls, stock_code_by_row: np.ndarray, trade_dates: np.ndarray, *, assume_normalized: bool = False
+        cls,
+        stock_code_by_row: np.ndarray,
+        trade_dates: np.ndarray,
+        *,
+        assume_normalized: bool = False,
+        id_dtype: np.dtype = np.dtype(np.int32),
     ) -> PanelIndex:
         codes = np.asarray(stock_code_by_row)
-        dates = np.asarray(trade_dates, dtype="datetime64[ns]")
+        dates = _readonly_input(np.asarray(trade_dates, dtype="datetime64[ns]"))
+        id_dtype = np.dtype(id_dtype)
+        if id_dtype not in {np.dtype(np.int32), np.dtype(np.int64)}:
+            raise DataValidationError("panel row ids must use int32 or int64")
         if codes.ndim != 1 or dates.ndim != 1 or len(codes) != len(dates):
             raise DataValidationError("panel keys must be one-dimensional arrays with equal length")
         row_count = len(codes)
         if row_count == 0:
-            empty_i32 = _readonly_int(np.empty(0), dtype=np.dtype(np.int32))
+            empty_i32 = _readonly_int(np.empty(0), dtype=id_dtype)
             empty_i64 = _readonly_int(np.empty(0), dtype=np.dtype(np.int64))
             offsets = _readonly_int(np.array([0]), dtype=np.dtype(np.int64))
             return cls(
@@ -95,7 +157,7 @@ class PanelIndex:
                 stock_id_by_row=empty_i32,
                 stock_offsets=offsets,
                 trade_dates=_readonly(dates),
-                date_id_by_row=_readonly_int(np.empty(0), dtype=np.dtype(np.int32)),
+                date_id_by_row=_readonly_int(np.empty(0), dtype=id_dtype),
                 rows_by_date=empty_i64,
                 date_offsets=_readonly_int(np.array([0]), dtype=np.dtype(np.int64)),
                 next_row_by_row=_readonly_int(np.empty(0), dtype=np.dtype(np.int64)),
@@ -123,8 +185,8 @@ class PanelIndex:
         # repeated slice setup and small allocations thousands of times on large
         # panels.
         stock_lengths = np.diff(stock_offsets)
-        stock_id_by_row = np.repeat(np.arange(len(stock_codes), dtype=np.int32), stock_lengths)
-        next_row_by_row = np.arange(1, row_count + 1, dtype=np.int64)
+        stock_id_by_row: np.ndarray = np.repeat(np.arange(len(stock_codes), dtype=id_dtype), stock_lengths)
+        next_row_by_row: np.ndarray = np.arange(1, row_count + 1, dtype=np.int64)
         next_row_by_row[-1] = -1
         last_rows = stock_offsets[1:] - 1
         next_row_by_row[last_rows] = -1
@@ -147,16 +209,16 @@ class PanelIndex:
                 )
 
         unique_dates = np.unique(dates)
-        date_id_by_row = np.searchsorted(unique_dates, dates).astype(np.int32, copy=False)
+        date_id_by_row = np.searchsorted(unique_dates, dates).astype(id_dtype, copy=False)
         rows_by_date, date_offsets = group_index(date_id_by_row)
 
         return cls(
             row_count=row_count,
             stock_codes=stock_codes,
-            stock_id_by_row=_readonly_int(stock_id_by_row, dtype=np.dtype(np.int32)),
+            stock_id_by_row=_readonly(stock_id_by_row),
             stock_offsets=_readonly_int(stock_offsets, dtype=np.dtype(np.int64)),
             trade_dates=_readonly(dates),
-            date_id_by_row=_readonly_int(date_id_by_row, dtype=np.dtype(np.int32)),
+            date_id_by_row=_readonly(date_id_by_row),
             rows_by_date=_readonly_int(rows_by_date, dtype=np.dtype(np.int64)),
             date_offsets=_readonly_int(date_offsets, dtype=np.dtype(np.int64)),
             next_row_by_row=_readonly_int(next_row_by_row, dtype=np.dtype(np.int64)),
@@ -203,6 +265,10 @@ class PanelIndex:
         validate_mapped_stock_layout(codes, stock_ids, offsets, row_count)
         validate_mapped_date_layout(dates, date_ids, date_rows, date_offsets_array, row_count)
         validate_mapped_next_rows(stock_ids, next_rows, row_count)
+        if np.isnat(dates).any():
+            raise DataValidationError("mapped panel trade_dates contains NaT")
+        if row_count > 1 and np.any((stock_ids[1:] == stock_ids[:-1]) & (dates[1:] <= dates[:-1])):
+            raise DataValidationError("mapped panel stock/date keys must be unique and increasing")
 
         return cls(
             row_count=row_count,
@@ -218,10 +284,37 @@ class PanelIndex:
 
     @property
     def unique_trade_dates(self) -> np.ndarray:
-        if self.row_count == 0:
-            return _readonly(np.empty(0, dtype="datetime64[ns]"))
-        rows = self.rows_by_date[self.date_offsets[:-1]]
-        return _readonly(self.trade_dates[rows])
+        if "unique_trade_dates" not in self._memo:
+            rows = self.rows_by_date[self.date_offsets[:-1]]
+            self._memo.setdefault("unique_trade_dates", _readonly(self.trade_dates[rows]))
+        return cast(np.ndarray, self._memo["unique_trade_dates"])
+
+    @property
+    def identity_hash(self) -> str:
+        """Identity of the full positional layout, including missing-bar placement."""
+        if "identity_hash" not in self._memo:
+            from core.research_identity import stable_hash
+
+            identity = stable_hash(
+                {
+                    "schema_version": 2,
+                    "stock_codes": self.stock_codes,
+                    "arrays": {
+                        name: array_identity_hash(getattr(self, name))
+                        for name in (
+                            "stock_id_by_row",
+                            "stock_offsets",
+                            "trade_dates",
+                            "date_id_by_row",
+                            "rows_by_date",
+                            "date_offsets",
+                            "next_row_by_row",
+                        )
+                    },
+                }
+            )
+            self._memo.setdefault("identity_hash", identity)
+        return cast(str, self._memo["identity_hash"])
 
     def stock_slice(self, stock_id: int) -> slice:
         if stock_id < 0 or stock_id >= len(self.stock_codes):
@@ -241,6 +334,7 @@ class PricePanel:
     index: PanelIndex
     stock_code_by_row: np.ndarray
     columns: Mapping[str, np.ndarray]
+    _row_space_cache: dict[str, object] = field(default_factory=dict, init=False, repr=False, compare=False)
 
     @classmethod
     def from_frame(cls, frame: pd.DataFrame) -> PricePanel:
@@ -249,8 +343,8 @@ class PricePanel:
         missing = sorted(_KEY_COLUMNS - set(frame.columns), key=str.casefold)
         if missing:
             raise DataValidationError(f"PricePanel is missing key columns: {missing}")
-        codes = _readonly(frame[COL_STOCK_CODE].to_numpy(copy=False))
-        dates = _readonly(frame[COL_TRADE_DATE].to_numpy(dtype="datetime64[ns]", copy=False))
+        codes = _readonly(np.array(frame[COL_STOCK_CODE].to_numpy(copy=False), copy=True))
+        dates = _readonly(np.array(frame[COL_TRADE_DATE].to_numpy(dtype="datetime64[ns]", copy=False), copy=True))
         index = PanelIndex.build(codes, dates, assume_normalized=bool(frame.attrs.get(PANEL_SORTED_ATTR, False)))
         columns: dict[str, np.ndarray] = {COL_STOCK_CODE: codes, COL_TRADE_DATE: index.trade_dates}
         for name in frame.columns:
@@ -262,7 +356,7 @@ class PricePanel:
                 raise DataValidationError("PIT universe eligibility must use non-null bool dtype")
             if len(values) != index.row_count:
                 raise DataValidationError(f"panel column {column!r} has invalid length: {len(values)}")
-            columns[column] = _readonly(values)
+            columns[column] = _readonly(np.array(values, copy=True))
         return cls(index=index, stock_code_by_row=codes, columns=MappingProxyType(columns))
 
     @classmethod
@@ -284,12 +378,12 @@ class PricePanel:
         missing = sorted(_KEY_COLUMNS - set(columns), key=str.casefold)
         if missing:
             raise DataValidationError(f"mapped PricePanel is missing key columns: {missing}")
-        codes = _readonly(columns[COL_STOCK_CODE])
+        codes = _readonly_input(columns[COL_STOCK_CODE])
         dates = (
-            _readonly(columns[COL_TRADE_DATE])
+            _readonly_input(columns[COL_TRADE_DATE])
             if isinstance(columns[COL_TRADE_DATE], np.memmap)
             and columns[COL_TRADE_DATE].dtype == np.dtype("datetime64[ns]")
-            else _readonly(np.asarray(columns[COL_TRADE_DATE], dtype="datetime64[ns]"))
+            else _readonly_input(np.asarray(columns[COL_TRADE_DATE], dtype="datetime64[ns]"))
         )
         index = PanelIndex.from_arrays(
             stock_codes=stock_codes,
@@ -315,7 +409,7 @@ class PricePanel:
             column = str(name)
             if column in sealed:
                 continue
-            array = _readonly(values)
+            array = _readonly_input(values)
             if len(array) != index.row_count:
                 raise DataValidationError(f"mapped panel column {column!r} has invalid length: {len(array)}")
             if column == COL_UNIVERSE_ELIGIBLE and array.dtype != np.dtype(bool):

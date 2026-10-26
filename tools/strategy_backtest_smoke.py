@@ -393,7 +393,8 @@ def _run_target_backtest(
     t0 = time.perf_counter()
     try:
         import config.app_config as app_config_module
-        from backtest.orchestration import run_backtest
+        from backtest.context import prepare_backtest
+        from backtest.orchestration import run_prepared_backtest
         from config import apply_config_overrides, get_config
         from core.execution_policy import get_execution_policy
         from runtime_lifecycle.reset import reset_runtime_state
@@ -462,12 +463,17 @@ def _run_target_backtest(
                 spec = descriptor.spec
                 risk_cfg = descriptor.risk_control
                 execution_policy = get_execution_policy(cfg)
-                devnull_ctx = open(os.devnull, "w", encoding="utf-8") if quiet else None
+                from contextlib import ExitStack
+
                 try:
-                    if devnull_ctx is None:
-                        result = run_backtest(
-                            start,
-                            end,
+                    with ExitStack() as output_scope:
+                        if quiet:
+                            devnull = output_scope.enter_context(open(os.devnull, "w", encoding="utf-8"))
+                            output_scope.enter_context(redirect_stdout(devnull))
+                            output_scope.enter_context(redirect_stderr(devnull))
+                        prepared = prepare_backtest(
+                            start_time=start,
+                            end_time=end,
                             cfg=cfg,
                             spec=spec,
                             execution_policy=execution_policy,
@@ -476,19 +482,7 @@ def _run_target_backtest(
                             strategy=strategy,
                             strategy_descriptor=descriptor,
                         )
-                    else:
-                        with devnull_ctx as devnull, redirect_stdout(devnull), redirect_stderr(devnull):
-                            result = run_backtest(
-                                start,
-                                end,
-                                cfg=cfg,
-                                spec=spec,
-                                execution_policy=execution_policy,
-                                risk_cfg=risk_cfg,
-                                stock_code_list=fixture.stock_codes,
-                                strategy=strategy,
-                                strategy_descriptor=descriptor,
-                            )
+                        result = run_prepared_backtest(prepared)
                 finally:
                     reset_runtime_state(clear_strategy_cache=True)
 

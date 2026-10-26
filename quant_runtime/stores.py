@@ -9,6 +9,8 @@ from typing import Iterable
 
 import numpy as np
 
+from core.panel_storage import _has_readonly_storage
+
 from .exceptions import ContractError, OwnershipError
 
 
@@ -101,10 +103,20 @@ class _ColumnStore:
 
     @property
     def memory_bytes(self) -> int:
-        """Bytes retained by distinct arrays currently owned by the store."""
-
-        arrays = {id(array): array for array in self._columns.values()}
-        return int(sum(int(array.nbytes) for array in arrays.values()))
+        """Retained backing bytes, including full parents of borrowed slices."""
+        arrays: dict[int, int] = {}
+        for array in self._columns.values():
+            owner = array
+            while isinstance(owner.base, np.ndarray):
+                owner = owner.base
+            backing = owner.base
+            if isinstance(backing, memoryview) and isinstance(backing.obj, bytes):
+                backing = backing.obj
+            if isinstance(backing, bytes):
+                arrays[id(backing)] = len(backing)
+            else:
+                arrays[id(owner)] = int(owner.nbytes)
+        return sum(arrays.values())
 
     @property
     def execution_diagnostics(self) -> Mapping[str, object]:
@@ -194,7 +206,7 @@ class BaseColumnStore(_ColumnStore):
             array = np.asarray(values)
             if array.ndim != 1 or len(array) != length:
                 raise ContractError(f"borrowed base column {ref.name!r} is not row aligned")
-            if array.flags.writeable:
+            if not _has_readonly_storage(array):
                 raise OwnershipError(f"borrowed base column {ref.name!r} must already be read-only")
             if ref in store._columns:
                 raise OwnershipError(f"column already registered: {ref}")

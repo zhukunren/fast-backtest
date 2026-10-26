@@ -147,6 +147,9 @@ class AssessPayload:
 @dataclass(frozen=True, slots=True)
 class SinglePayload:
     frame: pd.DataFrame | None
+    signal_df: pd.DataFrame | None = None
+    price_df: pd.DataFrame | None = None
+    trades_df: pd.DataFrame | None = None
 
 
 RunPayload: TypeAlias = CurvePayload | AssessPayload | SinglePayload

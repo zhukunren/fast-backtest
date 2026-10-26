@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 
 import core.logging as core_logging
+from backtest.artifacts import ArtifactPolicy
 from backtest.result import CurveMetrics
 from config import get_config
 from core.execution_policy import get_execution_policy
@@ -40,8 +41,14 @@ def _descriptor(strategy):
     return SimpleNamespace(strategy=strategy, spec={"top_n": 1}, risk_control={"enable_nv": False})
 
 
+def _prepared_fixture(**kwargs):
+    kwargs["artifact_policy"] = ArtifactPolicy.coerce(kwargs["artifact_policy"])
+    return SimpleNamespace(**kwargs)
+
+
 @pytest.mark.parametrize(
-    ("failure_phase", "expected_status"), [(None, "completed"), ("descriptor", "load_failed"), ("run", "failed")]
+    ("failure_phase", "expected_status"),
+    [(None, "completed"), ("descriptor", "load_failed"), ("prepare", "failed"), ("run", "failed")],
 )
 def test_run_one_closes_owned_logger_exactly_once_on_all_result_paths(tmp_path, failure_phase, expected_status):
     base_cfg = get_config(reload=True)
@@ -60,13 +67,19 @@ def test_run_one_closes_owned_logger_exactly_once_on_all_result_paths(tmp_path, 
             raise RuntimeError("run failed")
         return _completed_result()
 
+    def _prepare(**kwargs):
+        if failure_phase == "prepare":
+            raise ValueError("preparation failed")
+        return _prepared_fixture(**kwargs)
+
     with (
         patch("tools.multi_strategy_backtest.prepare_env", return_value=out_root),
         patch("tools.multi_strategy_backtest.reset_runtime_state"),
         patch("tools.multi_strategy_backtest.get_run_logger", return_value=owned_logger) as get_logger,
         patch.object(core_logging, "close_run_logger") as close_logger,
         patch("tools.multi_strategy_backtest.load_strategy_descriptor", side_effect=_load_descriptor),
-        patch("tools.multi_strategy_backtest.run_backtest", side_effect=_run_backtest),
+        patch("tools.multi_strategy_backtest.prepare_backtest", side_effect=_prepare),
+        patch("tools.multi_strategy_backtest.run_prepared_backtest", side_effect=_run_backtest),
     ):
         result = run_one(
             _MODULE,
@@ -130,7 +143,8 @@ def test_run_one_does_not_mask_unhandled_error_when_logger_close_raises(tmp_path
         patch("tools.multi_strategy_backtest.get_run_logger", return_value=owned_logger),
         patch("core.logging.close_run_logger", side_effect=RuntimeError("close failed")) as close_logger,
         patch("tools.multi_strategy_backtest.load_strategy_descriptor", return_value=descriptor),
-        patch("tools.multi_strategy_backtest.run_backtest", return_value=_InvalidResult()),
+        patch("tools.multi_strategy_backtest.prepare_backtest", side_effect=_prepared_fixture),
+        patch("tools.multi_strategy_backtest.run_prepared_backtest", return_value=_InvalidResult()),
         patch("tools.multi_strategy_backtest._remove_path") as remove_path,
     ):
         with pytest.raises(ValueError, match="invalid result payload"):

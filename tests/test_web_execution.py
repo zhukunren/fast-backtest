@@ -14,7 +14,7 @@ import pytest
 def verified_deployment_port(monkeypatch):
     # These session/result projection tests isolate the trusted deployment
     # branch. The trust boundary has separate real-source/container tests.
-    monkeypatch.setattr("web.execution._execution_port", lambda *args: nullcontext({}))
+    monkeypatch.setattr("web.execution._execution_port", lambda *args: nullcontext(None))
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,12 +48,12 @@ def test_execute_web_backtest_returns_completed_with_explicit_result(monkeypatch
     )
     export_calls: list[tuple[str, object]] = []
 
-    monkeypatch.setattr(web_execution, "run_backtest_session_with_overrides", lambda *args, **kwargs: outcome)
+    monkeypatch.setattr(web_execution, "run_backtest_session", lambda *args, **kwargs: outcome)
     monkeypatch.setattr(
         web_execution, "export_run", lambda run_id, *, run_result, cfg=None: export_calls.append((run_id, run_result))
     )
 
-    execution_result = web_execution.execute_web_backtest(base_cfg=object(), overrides={})
+    execution_result = web_execution.execute_web_backtest(base_cfg=get_config(reload=True), overrides={})
 
     assert execution_result.status == "completed"
     assert execution_result.error is None
@@ -68,9 +68,9 @@ def test_execute_web_backtest_rejects_unsupported_result_contract(monkeypatch) -
         result=run_result, ctx=SimpleNamespace(run_id="web_run", meta={"extra": {"status": "completed"}})
     )
 
-    monkeypatch.setattr(web_execution, "run_backtest_session_with_overrides", lambda *args, **kwargs: outcome)
+    monkeypatch.setattr(web_execution, "run_backtest_session", lambda *args, **kwargs: outcome)
 
-    execution_result = web_execution.execute_web_backtest(base_cfg=object(), overrides={})
+    execution_result = web_execution.execute_web_backtest(base_cfg=get_config(reload=True), overrides={})
 
     assert execution_result.status == "failed"
     assert "unsupported run result type" in str(execution_result.error)
@@ -84,9 +84,9 @@ def test_execute_web_backtest_uses_reason_for_config_failed(monkeypatch) -> None
         ctx=SimpleNamespace(run_id="web_run", meta={"extra": {"reason": "config_validation: missing strategy.module"}}),
     )
 
-    monkeypatch.setattr(web_execution, "run_backtest_session_with_overrides", lambda *args, **kwargs: outcome)
+    monkeypatch.setattr(web_execution, "run_backtest_session", lambda *args, **kwargs: outcome)
 
-    execution_result = web_execution.execute_web_backtest(base_cfg=object(), overrides={})
+    execution_result = web_execution.execute_web_backtest(base_cfg=get_config(reload=True), overrides={})
 
     assert execution_result.status == "config_failed"
     assert execution_result.error == "config_validation: missing strategy.module"
@@ -103,10 +103,10 @@ def test_execute_web_backtest_returns_failed_when_meta_status_failed(monkeypatch
         ),
     )
 
-    monkeypatch.setattr(web_execution, "run_backtest_session_with_overrides", lambda *args, **kwargs: outcome)
+    monkeypatch.setattr(web_execution, "run_backtest_session", lambda *args, **kwargs: outcome)
     monkeypatch.setattr(web_execution, "export_run", lambda *args, **kwargs: None)
 
-    execution_result = web_execution.execute_web_backtest(base_cfg=object(), overrides={})
+    execution_result = web_execution.execute_web_backtest(base_cfg=get_config(reload=True), overrides={})
 
     assert execution_result.status == "failed"
     assert execution_result.error == "backtest_failed: empty signal set"
@@ -120,16 +120,15 @@ def test_execute_web_backtest_passes_overrides_to_v1_session(monkeypatch) -> Non
     run_result = curve_result(equity_curve=merged_df)
     captured: dict[str, object] = {}
 
-    def _fake_session(base_cfg, overrides, **kwargs):
-        captured["base_cfg"] = base_cfg
-        captured["overrides"] = dict(overrides)
+    def _fake_session(request, **kwargs):
+        captured["request"] = request
         captured["print_summary"] = kwargs["print_summary"]
         return SimpleNamespace(
             result=run_result,
-            ctx=SimpleNamespace(run_id="web_v1", cfg=base_cfg, meta={"extra": {"status": "completed"}}),
+            ctx=SimpleNamespace(run_id="web_v1", cfg=request.config, meta={"extra": {"status": "completed"}}),
         )
 
-    monkeypatch.setattr(web_execution, "run_backtest_session_with_overrides", _fake_session)
+    monkeypatch.setattr(web_execution, "run_backtest_session", _fake_session)
     monkeypatch.setattr(web_execution, "export_run", lambda *args, **kwargs: None)
 
     execution_result = web_execution.execute_web_backtest(
@@ -137,8 +136,8 @@ def test_execute_web_backtest_passes_overrides_to_v1_session(monkeypatch) -> Non
     )
 
     assert execution_result.status == "completed"
-    assert captured["base_cfg"] is cfg
-    assert captured["overrides"] == {"strategy.module": "strategies.demo"}
+    assert captured["request"].config is not cfg
+    assert captured["request"].config.strategy.module == "strategies.demo"
     assert captured["print_summary"] is False
 
 
@@ -226,16 +225,17 @@ def test_execute_web_backtest_v1_runtime_exports_readable_web_artifacts(monkeypa
 def test_web_execution_does_not_prepare_strategy_or_trade_callback(monkeypatch: pytest.MonkeyPatch) -> None:
     from contextlib import nullcontext
 
-    monkeypatch.setattr(web_execution, "_execution_port", lambda *args: nullcontext({}))
+    monkeypatch.setattr(web_execution, "_execution_port", lambda *args: nullcontext(None))
     calls: list[dict[str, object]] = []
 
-    def _run_session(_base_cfg, _overrides, **kwargs):
+    def _run_session(request, **kwargs):
+        assert request.descriptor is None
         calls.append(dict(kwargs))
         return SimpleNamespace(result=None, ctx=SimpleNamespace(meta={"extra": {"status": "failed"}}))
 
-    monkeypatch.setattr(web_execution, "run_backtest_session_with_overrides", _run_session)
+    monkeypatch.setattr(web_execution, "run_backtest_session", _run_session)
 
-    web_execution.execute_web_backtest(base_cfg=object(), overrides={})
+    web_execution.execute_web_backtest(base_cfg=get_config(reload=True), overrides={})
 
     assert len(calls) == 1
     assert "prepared_strategy" not in calls[0]

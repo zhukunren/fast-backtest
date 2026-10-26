@@ -11,6 +11,7 @@ from config import AppConfig, apply_config_overrides
 
 from ..backtest_session_service import BacktestSessionOutcome
 from ..diagnostics.snapshot import build_diagnostic_snapshot
+from ..runtime_request import SessionRequest
 from ..session_metadata import read_session_meta_reason
 from .common import ensure_dict, slugify
 from .models import StrategyValidationCase, StrategyValidationProtocol
@@ -146,9 +147,8 @@ def run_validation_case(
         merged_overrides["backtest.end_time"] = case.end_time
     cfg = apply_config_overrides(base_cfg, merged_overrides)
 
-    outcome = session(
-        cfg, raw_print=lambda *args, **kwargs: None, print_summary=False, stock_code_list=case.stock_code_list
-    )
+    request = SessionRequest.from_config(cfg, stock_code_list=case.stock_code_list)
+    outcome = session(request, raw_print=lambda *args, **kwargs: None, print_summary=False)
     run_meta_path = outcome.ctx.run_meta_dir / f"{outcome.ctx.run_id}.json"
     diagnostic_path = outcome.ctx.diagnostic_path
     meta: dict[str, Any] = {}

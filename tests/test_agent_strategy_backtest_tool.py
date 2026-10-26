@@ -12,6 +12,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tools.agent_strategy_backtest as agent_strategy_backtest
+from config import get_config
 
 pytestmark = pytest.mark.unit
 
@@ -358,7 +359,7 @@ def test_skip_static_check_is_a_distinct_recorded_debug_profile(tmp_path, monkey
     strategy_path.write_text(MISSING_STRATEGY_EXPORT_SOURCE, encoding="utf-8")
 
     def _fake_get_config(*, reload=False):
-        return SimpleNamespace(reload=reload)
+        return get_config(reload=reload)
 
     def _fake_run(*args, **kwargs):
         raise RuntimeError("debug profile reached runtime")
@@ -441,7 +442,7 @@ def test_framework_load_failures_preserve_stage(reason, expected_status, expecte
     strategy_path.write_text(MISSING_STRATEGY_EXPORT_SOURCE, encoding="utf-8")
 
     def _fake_get_config(*, reload=False):
-        return SimpleNamespace(reload=reload)
+        return get_config(reload=reload)
 
     def _fake_run(*args, **kwargs):
         return SimpleNamespace(
@@ -506,13 +507,12 @@ def test_agent_strategy_backtest_success_writes_artifacts_and_evaluates_objectiv
 
     def _fake_get_config(*, reload=False):
         seen["reload"] = reload
-        return SimpleNamespace()
+        return get_config(reload=reload)
 
-    def _fake_run(base_cfg, overrides, raw_print, print_summary):
+    def _fake_run(request, *, raw_print, print_summary, runtime_host):
         strategy = _FakeStrategy()
         descriptor = _descriptor_for(strategy)
-        seen["base_cfg"] = base_cfg
-        seen["overrides"] = dict(overrides)
+        seen["request"] = request
         assert print_summary is False
         raw_print("suppressed")
         run_meta_dir = tmp_path / "run" / "runtime" / "run_meta"
@@ -639,8 +639,8 @@ def test_agent_strategy_backtest_success_writes_artifacts_and_evaluates_objectiv
     assert result["evidence_policy"]["json_artifacts_role"] == "stable_index"
     assert "source_code" in result["evidence_policy"]["first_class_evidence"]
     assert result["evidence_policy"]["codex_may_inspect_full_workspace"] is True
-    assert seen["overrides"]["panel.source"] == "parquet"
-    assert seen["overrides"]["paths.signal_data"] == "signal_data"
+    assert seen["request"].config.panel.source == "parquet"
+    assert seen["request"].config.paths.signal_data.name == "signal_data"
     assert json.loads((tmp_path / "run" / "summary.json").read_text(encoding="utf-8"))["ok"] is True
     assert (tmp_path / "run" / "overrides.json").exists()
     assert (tmp_path / "run" / "metrics.json").exists()
@@ -707,7 +707,7 @@ def test_promotion_runtime_contract_controls_result_and_artifacts(
     )
 
     def _fake_get_config(*, reload=False):
-        return SimpleNamespace(reload=reload)
+        return get_config(reload=reload)
 
     def _fake_run(*args, **kwargs):
         descriptor = SimpleNamespace(

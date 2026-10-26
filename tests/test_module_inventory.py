@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -57,6 +58,31 @@ def test_module_inventory_matches_current_workspace() -> None:
     payload = audit_inventory(DEFAULT_INVENTORY, root=ROOT)
 
     assert payload["ok"], payload["failures"]
+
+
+def test_module_inventory_counts_capabilities_from_each_loaded_owner(inventory_workspace, monkeypatch):
+    root, candidate = inventory_workspace
+    monkeypatch.syspath_prepend(str(root))
+    folder = root / "strategy_library"
+    folder.mkdir()
+    for name in ("one", "two"):
+        (folder / f"{name}.py").write_text("class Strategy: pass\n", encoding="utf-8")
+    calls = []
+
+    def load(module, *, reload_module):
+        assert reload_module is True
+        calls.append(module)
+        capabilities = ("time_series_rules", "panel_features") if module.endswith("one") else ("time_series_rules",)
+        return SimpleNamespace(
+            strategy=SimpleNamespace(STRATEGY_META={"execution_mode": "panel"}),
+            requirements=SimpleNamespace(capabilities=capabilities),
+        )
+
+    monkeypatch.setattr("strategies.api.load_strategy_descriptor", load)
+    counts = audit_inventory(candidate, root=root)["counts"]["strategies"]
+    assert calls == ["strategy_library.one", "strategy_library.two"]
+    assert counts["loaded_owners"] == counts["panel"] == 2
+    assert counts["capabilities"] == {"panel_features": 1, "time_series_rules": 2}
 
 
 def test_module_inventory_rejects_missing_owner(inventory_workspace) -> None:

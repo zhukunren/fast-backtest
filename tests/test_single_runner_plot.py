@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.single_runner import _plot_single_stock_outputs
+from backtest.reporting.single_stock_outputs import _plot_single_stock_outputs
 
 
 def test_plot_single_stock_outputs_writes_candlestick_html(tmp_path):
@@ -41,7 +41,7 @@ def test_plot_single_stock_outputs_writes_candlestick_html(tmp_path):
         }
     )
 
-    with patch("backtest.single_runner.show_plotly_figure", return_value="browser"):
+    with patch("backtest.reporting.single_stock_outputs.show_plotly_figure", return_value="browser"):
         _plot_single_stock_outputs(
             cfg=cfg,
             stock_code="000300.SH",

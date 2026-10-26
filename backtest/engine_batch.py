@@ -101,7 +101,7 @@ def _prepare_panel_batch(start_time: str, end_time: str, *, requires_signals: bo
     stock_industry_map = None
     if _should_attach_industry_to_signals(cfg) and pit_snapshot is None:
         stock_industry_map = _load_stock_industry_map(cfg=cfg, stock_code_list=requested_codes, universe_df=universe_df)
-    panel, panel_frame, stock_industry_map = _load_and_seal_panel(
+    panel, panel_memory_bytes, stock_industry_map = _load_and_seal_panel(
         requested_codes=requested_codes,
         start_read=start_read,
         end_read=end_read,
@@ -131,7 +131,7 @@ def _prepare_panel_batch(start_time: str, end_time: str, *, requires_signals: bo
         )
     return dict(
         panel=panel,
-        panel_frame=panel_frame,
+        panel_memory_bytes=panel_memory_bytes,
         descriptor=descriptor,
         strategy=strategy,
         spec=spec,

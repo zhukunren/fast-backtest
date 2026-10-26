@@ -2,10 +2,21 @@ from __future__ import annotations
 
 import inspect
 
-from app.backtest_session_service import run_backtest_session_with_overrides
+from app.backtest_session_service import run_backtest_session
 
 
-def test_backtest_session_service_exposes_small_override_signature() -> None:
-    params = list(inspect.signature(run_backtest_session_with_overrides).parameters)
-    assert params[:2] == ["base_cfg", "overrides"]
-    assert "print_summary" in params
+def test_backtest_session_service_accepts_one_request_and_explicit_execution_services() -> None:
+    params = inspect.signature(run_backtest_session).parameters
+    assert list(params) == [
+        "request",
+        "raw_print",
+        "print_summary",
+        "bootstrap",
+        "summary",
+        "diagnostics",
+        "runtime_host",
+    ]
+    assert params["request"].kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
+    assert all(
+        parameter.kind is inspect.Parameter.KEYWORD_ONLY for name, parameter in params.items() if name != "request"
+    )

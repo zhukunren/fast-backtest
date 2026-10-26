@@ -3,6 +3,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pandas as pd
+import pytest
 
 from backtest.engines import LedgerAssessmentSource
 from backtest.orchestration import assessment_projection as assessment_owner
@@ -19,7 +20,8 @@ def test_execution_projection_uses_explicit_schema_v2_artifact_types() -> None:
     assert result_owner.execution_equity_curve(object()) is None
 
 
-def test_assessment_projection_dispatches_ledger_source_and_attaches_topn(monkeypatch) -> None:
+@pytest.mark.parametrize("engine_id", ["broker", "renamed-engine"])
+def test_assessment_projection_dispatches_ledger_source_and_attaches_topn(monkeypatch, engine_id) -> None:
     summary_df = pd.DataFrame({"交易笔数": [1]})
     topn_df = pd.DataFrame({"实际交易段交易笔数": [2]})
     calls: dict[str, object] = {}
@@ -44,9 +46,9 @@ def test_assessment_projection_dispatches_ledger_source_and_attaches_topn(monkey
     )
 
     source = LedgerAssessmentSource(equity_curve=pd.DataFrame(), fills_df=pd.DataFrame(), risk_fills_df=pd.DataFrame())
-    ctx = SimpleNamespace()
+    ctx = SimpleNamespace(execution=SimpleNamespace(report_kind="ledger_assessment"))
     result = assessment_owner.project_assessment_summary(
-        ctx, assessment_source=source, engine_id="broker", assess_stock_count=1, topn_summary_df=topn_df
+        ctx, assessment_source=source, engine_id=engine_id, assess_stock_count=1, topn_summary_df=topn_df
     )
 
     assert int(result.iloc[0]["交易笔数"]) == 1

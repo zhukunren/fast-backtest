@@ -56,7 +56,8 @@ def test_run_application_loads_default_deps_and_runs_session(monkeypatch) -> Non
         seen["get_config_called"] = True
         return "cfg-object"
 
-    def _fake_run_backtest_session(cfg, *, raw_print, print_summary):
+    def _fake_run_backtest_session(request, *, raw_print, print_summary):
+        cfg = request.config
         seen["cfg"] = cfg
         seen["raw_print"] = raw_print
         seen["print_summary"] = print_summary
@@ -90,7 +91,8 @@ def test_run_application_loads_default_deps_and_runs_session(monkeypatch) -> Non
 
 @pytest.mark.parametrize("status", ["error", "cancelled"])
 def test_run_application_does_not_treat_error_metadata_with_result_as_success(monkeypatch, status) -> None:
-    def _fake_run_backtest_session(cfg, *, raw_print, print_summary):
+    def _fake_run_backtest_session(request, *, raw_print, print_summary):
+        cfg = request.config
         _ = cfg, raw_print, print_summary
         return SimpleNamespace(
             ctx=SimpleNamespace(meta={"extra": {"status": status, "reason": "execution error"}}), result=object()
@@ -138,7 +140,8 @@ def test_run_application_reports_cancellation_once_and_returns_interruption_code
     ],
 )
 def test_run_application_maps_failed_metadata_to_exit_codes(monkeypatch, reason: str, expected_rc: int) -> None:
-    def _fake_run_backtest_session(cfg, *, raw_print, print_summary):
+    def _fake_run_backtest_session(request, *, raw_print, print_summary):
+        cfg = request.config
         _ = cfg, raw_print, print_summary
         return SimpleNamespace(ctx=SimpleNamespace(meta={"extra": {"status": "failed", "reason": reason}}), result=None)
 
@@ -157,7 +160,8 @@ def test_run_application_maps_failed_metadata_to_exit_codes(monkeypatch, reason:
 
 
 def test_run_application_returns_execution_failure_code_when_session_raises(monkeypatch, capsys) -> None:
-    def _fake_run_backtest_session(cfg, *, raw_print, print_summary):
+    def _fake_run_backtest_session(request, *, raw_print, print_summary):
+        cfg = request.config
         _ = cfg, raw_print, print_summary
         raise RuntimeError("execution failed")
 
@@ -172,7 +176,8 @@ def test_run_application_returns_execution_failure_code_when_session_raises(monk
 
 
 def test_run_application_does_not_repeat_session_error(monkeypatch, capsys) -> None:
-    def _fake_run_backtest_session(cfg, *, raw_print, print_summary):
+    def _fake_run_backtest_session(request, *, raw_print, print_summary):
+        cfg = request.config
         _ = cfg, print_summary
         raw_print("[ERROR] 回测失败: database offline")
         raise RuntimeError("database offline")
