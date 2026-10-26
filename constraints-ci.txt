@@ -55,7 +55,7 @@ decorator==5.2.1
 defusedxml==0.7.1
 et_xmlfile==2.0.0
 filelock==4.2.1
-fonttools==4.66.1
+fonttools==4.67.0
 greenlet==3.2.3
 html5lib==1.1
 idna==3.15
