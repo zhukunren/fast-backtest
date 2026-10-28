@@ -134,6 +134,7 @@ def run_isolated(command: dict) -> int:
             max_drawdown=request.get("max_drawdown"),
             min_win_rate=request.get("min_win_rate"),
             prepared_strategy_descriptor=descriptor,
+            panel_debug_stock=request.get("panel_debug_stock", ""),
         )
     return 0 if summary.get("ok") is True else 1
 

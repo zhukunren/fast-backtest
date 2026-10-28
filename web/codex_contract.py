@@ -106,6 +106,7 @@ def normalize_request(data: object) -> dict:
         "portfolio_engine",
         "run_mode",
         "single_stock_code",
+        "panel_debug_stock",
         "target_weights",
         "rebalance_frequency",
         "target_exposure",
@@ -159,6 +160,13 @@ def _normalize_window(data, result):
 
 
 def _normalize_execution_fields(data, result, *, mode, engine):
+    debug_symbol = data.get("panel_debug_stock")
+    if debug_symbol is not None and debug_symbol != "":
+        if mode == "single" or engine == "fixed_rebalance":
+            raise ValueError("panel 单股查看需要 curve/assess 下的 panel 策略")
+        if not isinstance(debug_symbol, str) or not SYMBOL_PATTERN.fullmatch(debug_symbol):
+            raise ValueError("panel 单股查看需要有效的 .SH/.SZ 股票代码")
+        result["panel_debug_stock"] = debug_symbol
     if mode == "single":
         symbol = data.get("single_stock_code")
         if not isinstance(symbol, str) or not SYMBOL_PATTERN.fullmatch(symbol):
@@ -220,6 +228,8 @@ def execution_overrides(request: dict) -> dict:
     }
     if mode == "single":
         overrides["backtest.default_stock_code"] = request["single_stock_code"]
+    if request.get("panel_debug_stock"):
+        overrides["run.panel_debug_stock"] = request["panel_debug_stock"]
     if engine == "fixed_rebalance":
         overrides.update(
             {
@@ -409,10 +419,14 @@ def authoring_prompt(root: Path, request: dict, *, native_tools: bool = False) -
         "每轮修改同一策略，不引入 campaign/promotion/sealed validation。"
         "日期、数据、股票池、引擎、费用、组合参数和目标等固定条件保持不变；真实回测有效且所有固定目标首次达标即停止。"
         "依据公开接口、字段和完整能力目录编写策略；中性示例不产生信号，需要自行实现策略公式。"
-        "首次编写前按公开合同 timing_selection 判断是否需要额外择时、所选信息为何匹配策略假设、"
-        "以及相较一个适用替代方案的选择理由；遵守用户明确指定的择时要求，无额外择时也是有效选择。"
+        "首次编写前按公开合同 strategy_design 选择指标、横截面处理、市场状态和择时，说明所选信息为何匹配策略假设、"
+        "以及相较一个适用替代方案的选择理由；遵守用户明确选择，横截面处理与额外择时均按需启用。"
         "将简短结论写入现有 description.profile.buy_logic，选择改变时更新。"
-        "指数趋势、市场宽度、波动状态和成交活跃度参考没有优先排名；不要默认套用宽度或示例阈值。"
+        "能力目录没有推荐组合或搜索顺序；中性骨架的关闭开关也不是策略建议。"
+        "带公式示例仅按需用于接线，不默认继承指标族、排名方向、窗口、阈值或市场过滤；"
+        "市场状态不必转成统一买入开关。择时路径还须遵循 timing_selection 的输入与模式限制。"
+        "自定义横截面按 custom_cross_section 的 feature 入口与边界实现，六种内置变换不构成公式白名单；"
+        "需要跨股票信息时声明 cross_section scope，自有对齐输出供后续决策消费。"
         "核对当前引擎/模式限制和实际输入，能力可用不代表数据已提供；缺口须说明，不能改固定条件绕过。"
         "这些选择说明不要求额外回测、候选池或对照实验，不新增达标门槛。"
         "参考公式与参数不是必须照搬的策略。严格使用用户选择的 portfolio_engine 与 run_mode，不能在迭代中切换。"

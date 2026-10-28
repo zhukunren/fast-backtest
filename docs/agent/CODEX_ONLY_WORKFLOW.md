@@ -17,12 +17,25 @@ Effective date: 2026-07-27
 
 ## 2. 默认单策略生产
 
+本流程只生产确定性规则策略，不训练或运行机器学习预测器、分类器、拟合评分器或标签训练的
+fit/predict 流程。预训练、在线拟合、嵌入学习得到的树/权重都不能计为规则策略；只写
+`strategy_type="rule"` 也不改变实现性质。允许描述性统计与人工回测反馈下的显式规则迭代。
+
 每个任务维护一个 `strategy_library/generated/<name>.py`。首次创建后，日期、数据、股票池、engine、
 费用、组合设置、指标定义、阈值和回测命令在整个循环中保持不变。
 
 新策略默认以 `strategies/templates/iterative_template.py` 为接口参考；新旧模板实验使用用户指定的
-比较模板。Codex 可以自由重写整个模块。scaffold、完整 capabilities、recipes 和可运行 examples
-都不是普通策略的前置步骤；需要可选框架路径时才按需查询或阅读源码。
+比较模板。Codex 可以自由重写整个模块。先读 `strategies/templates/FRAMEWORK_CAPABILITIES.md`
+的完整能力地图和模板数据合同；选定能力后按需查看 `strategies/templates/CAPABILITY_WIRING.md`、recipes 或源码。
+scaffold、capability 查询和带公式可运行 examples 不是普通策略的前置步骤，无需预读完整 showcase。
+
+本地与 Web 均按假设和实际输入选择指标、横截面处理、市场状态与择时；不预设指标族、排名方向、变换
+或过滤组合。能力目录顺序与骨架默认值不表达偏好，市场状态不必转成统一买入开关。在现有说明中简述
+选择及一个适用替代方案，无可用替代时说明限制；不增加必做实验、候选池或达标门槛。
+
+自定义横截面在 `feature_scope="cross_section"` 的 feature hook 中生成自有对齐列，不限于六种内置
+变换，也不要求额外 market specs/passthrough。完整入口、资格掩码、因果性和资源边界见
+`strategies/templates/CAPABILITY_WIRING.md`“自定义横截面计算”，Web 使用同一口径；不默认启用或推荐指标。
 
 ### 生产参数圆整规则
 
@@ -299,3 +312,11 @@ manifest 的数据只能用于 diagnostic，不能作为 promotion-grade 证据�
 当前缺少完整的历史上市/退市、历史名称/ST 和板块归属时点数据，因此幸存者偏差仍是未解决的数据债务。
 campaign、sealed holdout、Bonferroni 和源码/数据 hash 不会消除该偏差。在点时证券主数据补齐前，
 验真结论必须保留这一限定，不得宣称已解决历史股票池偏差。
+
+
+横截面框架计算统一使用 `cross_section_specs`：`rank` 按需输出名次、百分位及有效样本数，
+聚合、标准化和 OLS/WLS 中性化使用同一份样本合同，并编译为现有 FeatureGraph 日期节点。
+`CrossSectionSampleSpec` 与 `cross_section_sample_mask` 公开给自定义公式复用；所有参数与默认口径
+见 `strategies/templates/CAPABILITY_WIRING.md`。旧声明入口已删除，存量策略显式迁移原数学参数。
+可选 `--panel-debug-stock <代码>` 在完整 panel 计算后导出指定股票特征与信号，Web 提供相同查看入口；
+计算股票池和绩效目标保持固定。不会增加必做实验、候选池或改变首次有效达标即停。

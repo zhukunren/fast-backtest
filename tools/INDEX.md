@@ -1,7 +1,7 @@
 # 工具索引
 
 Status: active  
-Last verified: 2026-09-11
+Last verified: 2026-10-27
 
 本页覆盖工具目录中的 Python 文件，包含因子研究、性能、数据维护、研究证据和质量门禁工具。
 当前文件数、可直接执行入口和内部模块数由 `python tools/audit_module_inventory.py` 自动统计；
@@ -14,8 +14,10 @@ Last verified: 2026-09-11
 - 顶层入口通常使用 `python tools/<name>.py --help`。
 - 标为“worker”或“内部”的模块由上层工具调用，不应作为日常命令。
 - 发布和基线更新工具受固定协议约束，运行前先阅读对应文档。
-- 常驻运行时的 `rewrite_acceptance.py` 必须使用冻结 Web27 protocol、独立 baseline/candidate root 和新输出目录；
+- 常驻运行时的 `rewrite_acceptance.py` 必须使用覆盖当前 29 个 owner 的冻结 protocol、独立 baseline/candidate root 和新输出目录；
   `--quick` 的性能命令只验证测量链，不构成逐 owner 非回退证据。资源预检不足时保留 `DEFERRED_RESOURCE`。
+- `--final-returns-only` 是用户明确选用的独立精简范围：29 个最终累计收益率须精确一致，报告可核验续跑；
+  不进行性能验收，不替代完整金融/性能门槛。
 
 ## 快速查找
 
@@ -105,6 +107,7 @@ Last verified: 2026-09-11
 | [`audit_python_dependencies.py`](audit_python_dependencies.py) | 门禁 | 审计 Python CI 依赖漏洞 |
 | [`change_surface_metrics.py`](change_surface_metrics.py) | automation | 聚合 verify_changed 计划的跨变更改动面指标 |
 | [`full_quality_gate.py`](full_quality_gate.py) | 主门禁 | 分别编排 required 产品检查和 additional 支撑证据 |
+| [`quality_gate_process.py`](quality_gate_process.py) | 内部 | 双流输出转发、耗时心跳及质量门禁子进程回收 |
 | [`generate_dependency_diagram.py`](generate_dependency_diagram.py) | automation | 从 AST/import graph 生成 JSON、Mermaid 和可选 DOT 依赖图；不替代业务调用图 |
 | [`test_run_metrics.py`](test_run_metrics.py) | 门禁 | 从 JUnit XML 提取测试耗时、失败定位、慢测试和多次运行波动率 |
 | [`git_path_guard.py`](git_path_guard.py) | 门禁 | 校验 staged 路径的项目轨道隔离规则 |
@@ -127,7 +130,7 @@ Last verified: 2026-09-11
 | [`perf_smoke.py`](perf_smoke.py) | 门禁 | token-free 本地价格回测耗时和进程树峰值内存基线 |
 | [`performance_budget.py`](performance_budget.py) | 门禁 | 对结构化 profile 应用耗时和阶段预算 |
 | [`profile_backtest.py`](profile_backtest.py) | 入口 | 运行结构化回测 profile 并输出 JSON |
-| [`rewrite_acceptance.py`](rewrite_acceptance.py) | 验收 | 比较重构前后 exact financial digest 与配对 wall/RSS 报告；支持冻结 Web27 protocol、owner/case 选择和 financial-only |
+| [`rewrite_acceptance.py`](rewrite_acceptance.py) | 验收 | 比较重构前后 exact financial digest 与配对 wall/RSS；支持冻结 Web29 protocol、financial-only 和独立 final-returns-only 精简范围 |
 | [`build_web27_protocol.py`](build_web27_protocol.py) | 验收 | 冻结 27 个信号型 Web owner 的可重放身份、输入 hash、窗口和输出政策；动态 target-weight reference 由专项 curve 合同验证 |
 | [`build_web27_protocol_support.py`](build_web27_protocol_support.py) | 内部 | 构建 Web27 protocol 的 owner 发现、输入身份和规范化辅助逻辑 |
 | [`run_long_window_validation.py`](run_long_window_validation.py) | 入口 | 包装真实数据长窗口 profile 与预算检查 |
@@ -182,6 +185,8 @@ Last verified: 2026-09-11
 | --- | --- |
 | [`coverage_grouping.py`](coverage_grouping.py) | grouped coverage 清单和聚合实现 |
 | [`rewrite_acceptance_capture.py`](rewrite_acceptance_capture.py) | 重构验收固定 workload、Web27 独立 root/进程树采样与 owner digest 采集 |
+| [`rewrite_acceptance_freeze.py`](rewrite_acceptance_freeze.py) | 核验修复前独立源码并冻结 29-owner 基线、候选及完整输入 |
+| [`rewrite_acceptance_final_returns.py`](rewrite_acceptance_final_returns.py) | 显式精简验收：核验既有回测或补跑缺项，逐个精确比较 29 个策略的最终累计收益率，不评估性能 |
 | [`rewrite_acceptance_capture_common.py`](rewrite_acceptance_capture_common.py) | 重构验收公共采样规格、状态和结果合同 |
 | [`rewrite_acceptance_capture_offline.py`](rewrite_acceptance_capture_offline.py) | 重构验收离线 fixture 捕获与 financial-only 样本 |
 | [`rewrite_acceptance_capture_web_protocol.py`](rewrite_acceptance_capture_web_protocol.py) | 重构验收 Web27 protocol 读取和 owner 选择 |

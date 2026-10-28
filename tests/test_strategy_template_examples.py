@@ -89,16 +89,10 @@ def test_panel_examples_accept_multiple_stocks_on_the_same_dates(module_name: st
     shuffled = ordered.sample(frac=1.0, random_state=20260807).reset_index(drop=True)
 
     expected = run_panel_strategy(
-        descriptor.strategy,
-        ordered,
-        spec=descriptor.spec,
-        cross_section_specs=descriptor.advanced.cross_section_transforms,
+        descriptor.strategy, ordered, spec=descriptor.spec, cross_section_specs=descriptor.advanced.cross_section_specs
     ).signal_frame()
     actual = run_panel_strategy(
-        descriptor.strategy,
-        shuffled,
-        spec=descriptor.spec,
-        cross_section_specs=descriptor.advanced.cross_section_transforms,
+        descriptor.strategy, shuffled, spec=descriptor.spec, cross_section_specs=descriptor.advanced.cross_section_specs
     ).signal_frame()
 
     pd.testing.assert_frame_equal(actual, expected)
@@ -127,7 +121,7 @@ def test_moneyflow_example_declares_and_uses_canonical_raw_fields() -> None:
         descriptor.strategy,
         _moneyflow_frame(),
         spec=descriptor.spec,
-        cross_section_specs=descriptor.advanced.cross_section_transforms,
+        cross_section_specs=descriptor.advanced.cross_section_specs,
     )
     out = run.signal_frame()
 
@@ -148,7 +142,7 @@ def test_moneyflow_example_does_not_fallback_to_noncanonical_aliases() -> None:
             descriptor.strategy,
             frame,
             spec=descriptor.spec,
-            cross_section_specs=descriptor.advanced.cross_section_transforms,
+            cross_section_specs=descriptor.advanced.cross_section_specs,
         )
 
 
@@ -160,9 +154,8 @@ def test_capability_showcase_exposes_complete_v1_panel_wiring() -> None:
     assert descriptor.requirements.ready is True
     assert spec.feature_scope == "stock"
     assert spec.price_columns == ("amount", "pct_chg")
-    assert len(spec.market_rank_specs) == 3
-    assert len(spec.market_aggregate_specs) == 2
-    assert len(advanced.cross_section_transforms) == 3
+    assert len(advanced.cross_section_specs) == 8
+    assert sum(item.method == "rank" for item in advanced.cross_section_specs) == 4
     assert set(advanced.parameters) == {
         "momentum_lookback",
         "fast_window",
@@ -172,23 +165,15 @@ def test_capability_showcase_exposes_complete_v1_panel_wiring() -> None:
         "min_breakout_count",
         "signal_mode",
     }
-    assert {
-        "market_features",
-        "market_rank",
-        "market_breadth",
-        "market_passthrough",
-        "cross_section_transforms",
-        "typed_parameters",
-        "extra_price_columns",
-    } <= set(descriptor.requirements.capabilities)
+    assert {"cross_section", "typed_parameters", "extra_price_columns"} <= set(descriptor.requirements.capabilities)
 
     source = _capability_showcase_frame()
     shuffled = source.sample(frac=1.0, random_state=20260904).reset_index(drop=True)
     expected = run_panel_strategy(
-        descriptor.strategy, source, spec=spec, cross_section_specs=advanced.cross_section_transforms
+        descriptor.strategy, source, spec=spec, cross_section_specs=advanced.cross_section_specs
     ).signal_frame()
     actual = run_panel_strategy(
-        descriptor.strategy, shuffled, spec=spec, cross_section_specs=advanced.cross_section_transforms
+        descriptor.strategy, shuffled, spec=spec, cross_section_specs=advanced.cross_section_specs
     ).signal_frame()
 
     pd.testing.assert_frame_equal(actual, expected)

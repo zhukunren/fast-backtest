@@ -114,4 +114,5 @@ def test_legacy_curve_runtime_does_not_load_optional_modes_or_engines() -> None:
     loaded = _legacy_runtime_modules()
 
     assert sorted(loaded & OPTIONAL_MODULES) == []
+    assert not any(name.startswith("strategies.cross_section") for name in loaded)
     assert len(loaded) <= LEGACY_RUNTIME_MODULE_BUDGET, sorted(loaded)

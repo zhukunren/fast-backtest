@@ -38,7 +38,7 @@ sealed PricePanel
 -> declared PIT/reference inputs
 -> compute_features -> FeatureBatch
 -> market rank/breadth injection
--> cross_section_transform_specs
+-> cross_section_specs FeatureGraph date stage
 -> compute_signals -> SignalBatch
 -> finalization / tradability / TopN / portfolio / broker / NAV
 ```
@@ -75,12 +75,9 @@ broker、风险和 NAV 始终保持交易日顺序。并行化能否获益取决
 完整 metadata 和公式顺序在 `capability_showcase.py` 中逐项可见。生成策略时按假设选择能力：
 
 - 股票内时序：用 grouped `rolling` / `shift` / `pct_change`，保留所有 warm-up 行。
-- 市场排名：声明 `use_market_features=True` 和 `market_rank_specs`，让 feature hook 产生因果源列，
-  由框架注入 rank、percentile 和 count。
-- 市场宽度：声明 `market_aggregate_specs`，源列建议显式使用 0/1，以保持完整可用行分母。
-- passthrough：声明 `market_feature_passthrough_cols` 传递作者源列；它不能单独激活市场层。
-- 横截面变换：声明 `cross_section_transform_specs`，支持 rank、pct_rank、winsorize、zscore、
-  winsorized_zscore 和 neutralize。
+- 横截面：统一声明 `cross_section_specs`，覆盖排名、聚合、归一化和描述性 OLS/WLS 中性化。
+  样本口径和方法字段见 `strategies/templates/CAPABILITY_WIRING.md`。自定义公式复用公共采样函数，
+  返回自有对齐列；内置目录不限制因果公式。
 - 指数/板块择时：实现对齐 bool timing hook，配置显式指数或板块代码；它只阻止新买入。
 - 额外字段：将真实依赖同时记录在 `required_fields` 和 `price_columns`，并核对字段单位。
 - 类型化参数：在 `strategy_parameter_specs` 声明类型、默认值、范围或 choices，覆盖只能使用已声明名。
@@ -94,7 +91,7 @@ auxiliary/reference、grouping 与 `position_size_method` 覆盖仍 fail closed�
 
 ## Agent 工作流
 
-1. 读取 `FRAMEWORK_CAPABILITIES.md`、`capability_showcase.py` 和 `strategies/API.md`，明确数据依赖、
+1. 读取 `FRAMEWORK_CAPABILITIES.md` 与模板数据合同，按需查看独立接线和 `strategies/API.md`，明确数据依赖、
    scope、执行模式和引擎所有权。
 2. 复制 `iterative_template.py` 到唯一活动文件
    `strategy_library/generated/<name>.py`；只有需要完整数组向量化时才使用 panel scaffold。

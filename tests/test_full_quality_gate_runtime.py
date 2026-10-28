@@ -75,7 +75,7 @@ def test_full_quality_gate_worktree_hash_disables_git_textconv(monkeypatch) -> N
     assert calls[0] == ("diff", "--binary", "--no-ext-diff", "--no-textconv", "HEAD", "--")
 
 
-def test_full_quality_gate_records_identity_duration_and_test_summary(monkeypatch) -> None:
+def test_full_quality_gate_records_identity_duration_and_test_summary(monkeypatch, capsys) -> None:
     class _Completed:
         returncode = 0
         stdout = "86 passed in 1.23s\n"
@@ -101,7 +101,7 @@ def test_full_quality_gate_records_identity_duration_and_test_summary(monkeypatc
         "build_gate_commands",
         lambda **kwargs: [full_quality_gate.GateCommand("tests", ("python", "-m", "pytest"))],
     )
-    monkeypatch.setattr(full_quality_gate.subprocess, "run", lambda *args, **kwargs: _Completed())
+    monkeypatch.setattr(full_quality_gate, "run_live_command", lambda *args, **kwargs: _Completed())
 
     payload = full_quality_gate.run_full_quality_gate(profile="quick")
 
@@ -116,6 +116,11 @@ def test_full_quality_gate_records_identity_duration_and_test_summary(monkeypatc
     assert payload["steps"][0]["summary"] == {"pytest": {"passed": 86}}
     assert payload["steps"][-1]["name"] == "worktree_stability"
     assert payload["steps"][-1]["ok"] is True
+    console = capsys.readouterr().out
+    assert "[required-gate 1/1 tests]" in console
+    assert "[OK] 1/1 tests; elapsed=" in console
+    assert "[GATE] completed; elapsed=" in console
+    assert "[TIME] tests:" in console
 
 
 def test_full_quality_gate_fails_when_worktree_changes_during_run(monkeypatch) -> None:
@@ -156,7 +161,7 @@ def test_full_quality_gate_fails_when_worktree_changes_during_run(monkeypatch) -
         "build_gate_commands",
         lambda **kwargs: [full_quality_gate.GateCommand("tests", ("python", "-m", "pytest"))],
     )
-    monkeypatch.setattr(full_quality_gate.subprocess, "run", lambda *args, **kwargs: _Completed())
+    monkeypatch.setattr(full_quality_gate, "run_live_command", lambda *args, **kwargs: _Completed())
 
     payload = full_quality_gate.run_full_quality_gate(profile="quick")
 
@@ -169,6 +174,20 @@ def test_full_quality_gate_fails_when_worktree_changes_during_run(monkeypatch) -
     assert stability["returncode"] == 1
     assert stability["summary"]["start_worktree_sha256"] == "worktree-a"
     assert stability["summary"]["end_worktree_sha256"] == "worktree-b"
+
+
+def test_full_gate_live_output_is_not_replayed_and_keeps_raw_summary(monkeypatch, capsys):
+    monkeypatch.setattr(
+        full_quality_gate,
+        "build_gate_commands",
+        lambda **kwargs: [
+            full_quality_gate.GateCommand("sample", (sys.executable, "-c", "print('2 passed in 0.01s')"))
+        ],
+    )
+    payload = full_quality_gate.run_full_quality_gate(profile="quick", heartbeat_seconds=0.05)
+    assert payload["ok"] is True
+    assert payload["steps"][0]["summary"] == {"pytest": {"passed": 2}}
+    assert capsys.readouterr().out.splitlines().count("2 passed in 0.01s") == 1
 
 
 @pytest.mark.parametrize("executable", (r"C:\runtime\pypy3.exe", "/opt/runtime/custom-interpreter"))
@@ -260,7 +279,7 @@ def test_full_quality_gate_summary_extracts_elapsed_and_process_tree_rss() -> No
 
 
 def test_full_quality_gate_emits_non_console_characters_safely(capsys) -> None:
-    full_quality_gate._emit_process_output("replacement: \ufffd", "")
+    full_quality_gate.write_console("replacement: \ufffd")
 
     assert "replacement:" in capsys.readouterr().out
 
@@ -302,8 +321,8 @@ def test_full_quality_gate_reports_missing_executable(monkeypatch) -> None:
         lambda **kwargs: [full_quality_gate.GateCommand("missing", ("missing-command",))],
     )
     monkeypatch.setattr(
-        full_quality_gate.subprocess,
-        "run",
+        full_quality_gate,
+        "run_live_command",
         lambda *args, **kwargs: (_ for _ in ()).throw(FileNotFoundError("missing-command")),
     )
 

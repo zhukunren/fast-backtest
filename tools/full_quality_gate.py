@@ -3,17 +3,33 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import subprocess
-import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from time import perf_counter
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from tools.quality_gate_process import (
+        DEFAULT_HEARTBEAT_SECONDS,
+        elapsed_text,
+        heartbeat_interval,
+        run_live_command,
+        write_console,
+    )
 
 try:
     from quality_gate_output import ANSI_ESCAPE_RE, summarize_gate_step
     from quality_gate_output import summarize_command_output as summarize_command_output
     from quality_gate_plan import build_gate_commands
+
+    if not TYPE_CHECKING:
+        from quality_gate_process import (
+            DEFAULT_HEARTBEAT_SECONDS,
+            elapsed_text,
+            heartbeat_interval,
+            run_live_command,
+            write_console,
+        )
     from quality_gate_runtime import GateCommand as GateCommand
     from quality_gate_runtime import (
         collect_run_identity,
@@ -25,6 +41,15 @@ except ModuleNotFoundError:
     from tools.quality_gate_output import ANSI_ESCAPE_RE, summarize_gate_step
     from tools.quality_gate_output import summarize_command_output as summarize_command_output
     from tools.quality_gate_plan import build_gate_commands
+
+    if not TYPE_CHECKING:
+        from tools.quality_gate_process import (
+            DEFAULT_HEARTBEAT_SECONDS,
+            elapsed_text,
+            heartbeat_interval,
+            run_live_command,
+            write_console,
+        )
     from tools.quality_gate_runtime import GateCommand as GateCommand
     from tools.quality_gate_runtime import (
         collect_run_identity,
@@ -39,15 +64,6 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
-
-
-def _emit_process_output(stdout: str, stderr: str) -> None:
-    for value in (stdout, stderr):
-        if not value:
-            continue
-        output_encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
-        safe_value = value.encode(output_encoding, errors="replace").decode(output_encoding, errors="replace")
-        print(safe_value, end="" if safe_value.endswith("\n") else "\n")
 
 
 def _required_failure_state(
@@ -69,7 +85,9 @@ def run_full_quality_gate(
     dry_run: bool = False,
     include_topn_slice: bool = False,
     include_web_build: bool = False,
+    heartbeat_seconds: float = DEFAULT_HEARTBEAT_SECONDS,
 ) -> dict[str, Any]:
+    heartbeat_interval(heartbeat_seconds)
     gate_started_at = _utc_now()
     gate_started = perf_counter()
     identity = collect_run_identity()
@@ -138,6 +156,11 @@ def run_full_quality_gate(
         }
         if effective_failed_step:
             payload["failed_step"] = effective_failed_step
+        if not dry_run:
+            write_console(f"[GATE] {effective_status}; elapsed={elapsed_text(payload['duration_sec'])}\n")
+            timed = [item for item in results if isinstance(item.get("duration_sec"), (int, float))]
+            for item in sorted(timed, key=lambda item: float(item["duration_sec"]), reverse=True)[:3]:
+                write_console(f"[TIME] {item['name']}: {elapsed_text(float(item['duration_sec']))}\n")
         return payload
 
     if not identity_collection_ok(identity):
@@ -145,9 +168,10 @@ def run_full_quality_gate(
     python_identity = identity.get("python")
     python_token = str(python_identity.get("executable") or "") if isinstance(python_identity, dict) else ""
 
-    for spec in commands:
+    for step_number, spec in enumerate(commands, 1):
         cwd = ROOT / spec.cwd if spec.cwd else ROOT
-        print(f"[{gate_set}-gate] {spec.name}: {spec.display}")
+        label = f"{step_number}/{len(commands)} {spec.name}"
+        write_console(f"[{gate_set}-gate {label}] {spec.display}\n")
         if dry_run:
             results.append(
                 {
@@ -169,17 +193,18 @@ def run_full_quality_gate(
         step_started_at = _utc_now()
         step_started = perf_counter()
         try:
-            completed = subprocess.run(
+            completed = run_live_command(
                 list(spec.command),
                 cwd=str(cwd),
                 env=env,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                check=False,
+                label=label,
+                heartbeat_seconds=heartbeat_seconds,
+                overall_started=gate_started,
             )
         except OSError as exc:
+            write_console(
+                f"[FAIL] {label}; elapsed={elapsed_text(perf_counter() - step_started)}; {type(exc).__name__}: {exc}\n"
+            )
             results.append(
                 {
                     "name": spec.name,
@@ -197,7 +222,6 @@ def run_full_quality_gate(
             continue
         stdout = str(completed.stdout or "")
         stderr = str(completed.stderr or "")
-        _emit_process_output(stdout, stderr)
         summary, evidence_error = summarize_gate_step(
             spec, returncode=int(completed.returncode), stdout=stdout, stderr=stderr
         )
@@ -217,6 +241,11 @@ def run_full_quality_gate(
         if not step_ok:
             item["output_tail"] = ANSI_ESCAPE_RE.sub("", "\n".join((stdout, stderr)))[-4000:]
         results.append(item)
+        write_console(
+            f"[{'OK' if step_ok else 'FAIL'}] {label}; "
+            f"elapsed={elapsed_text(float(item['duration_sec']))} "
+            f"total={elapsed_text(perf_counter() - gate_started)} returncode={completed.returncode}\n"
+        )
         deferred_failure, immediate_failure = _required_failure_state(
             spec, step_ok=step_ok, deferred_failure=deferred_failure
         )
@@ -237,6 +266,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--include-topn-slice", action="store_true")
     parser.add_argument("--include-web-build", action="store_true")
     parser.add_argument("--json-out", type=Path, default=None)
+    parser.add_argument(
+        "--heartbeat-seconds",
+        type=heartbeat_interval,
+        default=DEFAULT_HEARTBEAT_SECONDS,
+        help="Elapsed-time heartbeat interval while a command runs (default: 30).",
+    )
     args = parser.parse_args(argv)
 
     if args.include_topn_slice and args.gate_set == "required":
@@ -255,6 +290,7 @@ def main(argv: list[str] | None = None) -> int:
         dry_run=args.dry_run,
         include_topn_slice=args.include_topn_slice,
         include_web_build=args.include_web_build,
+        heartbeat_seconds=args.heartbeat_seconds,
     )
     if args.json_out is not None:
         args.json_out.parent.mkdir(parents=True, exist_ok=True)

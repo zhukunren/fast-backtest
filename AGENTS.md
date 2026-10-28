@@ -99,6 +99,8 @@
 
 Codex 策略研究：
 - 操作流程使用 `.agents/skills/strategy-research/SKILL.md`
+- 先读完整能力地图，指标、横截面、市场状态和择时按假设与实际输入选择；独立接线按需查看，
+  带公式示例不作为必读策略。与 Web 作者合同保持相同原则，不预设方法组合或搜索顺序。
 - 固定用户给定的回测条件，持续修改同一个 `strategy_library/generated/<name>.py`
 - 每次修改后直接运行同一个 `python tools/codex_strategy.py backtest ...`；先读本轮
   `summary.json`，其余产物按需读取，独立 draft `check` 只用于定位问题

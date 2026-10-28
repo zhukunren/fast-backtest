@@ -21,11 +21,7 @@ STRATEGY_META = {
     "strategy_contract_version": "2.0",
     "execution_mode": "panel",
     "name": "codex_paper_2021_2025_target_search",
-    "hypothesis": (
-        "Among ChiNext and STAR Market stocks, leaders with persistent multi-horizon "
-        "momentum, controlled volatility, confirmed breakouts, and supportive market "
-        "breadth can outperform a broad candidate pool under causal execution."
-    ),
+    "hypothesis": "Among ChiNext and STAR Market stocks, leaders with persistent multi-horizon momentum, controlled volatility, confirmed breakouts, and supportive market breadth can outperform a broad candidate pool under causal execution.",
     "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume"],
     "universe_assumption": {
         "type": "freeze_date_prefix_filter",
@@ -39,44 +35,79 @@ STRATEGY_META = {
     "sort_spec": ["-candidate_priority"],
     "portfolio_num_j": 3,
     "portfolio_num_i": 2,
-    "use_market_features": True,
-    "market_rank_specs": [
-        {
-            "feature_col": "mf_momentum_quality",
-            "rank_col": "momentum_quality_rank",
-            "pct_col": "momentum_quality_pct",
-            "count_col": "momentum_quality_count",
-            "ascending": False,
-        },
-        {
-            "feature_col": "mf_acceleration",
-            "rank_col": "acceleration_rank",
-            "pct_col": "acceleration_pct",
-            "count_col": "acceleration_count",
-            "ascending": False,
-        },
-        {
-            "feature_col": "mf_volatility",
-            "rank_col": "volatility_rank",
-            "pct_col": "volatility_pct",
-            "count_col": "volatility_count",
-            "ascending": True,
-        },
-    ],
-    "market_aggregate_specs": [
-        {"source_col": "mf_above_ma60", "output_col": "market_above_ma60", "agg": "mean"},
-        {"source_col": "mf_positive_mom20", "output_col": "market_positive_mom20", "agg": "mean"},
-        {"source_col": "mf_reversal_cluster_candidate", "output_col": "market_reversal_cluster_count", "agg": "sum"},
-        {"source_col": "mf_ret_1", "output_col": "market_mean_ret_1", "agg": "mean"},
-        {"source_col": "mf_ret_20", "output_col": "market_mean_ret_20", "agg": "mean"},
-        {"source_col": "mf_close_location", "output_col": "market_median_close_location", "agg": "median"},
-    ],
-    "market_feature_passthrough_cols": [],
     "use_index_timing": False,
     "use_board_timing": False,
     "require_board_member": False,
     "board_index_codes": [],
     "risk_control": {"enable_nv": False, "enable_dd": False},
+    "cross_section_specs": [
+        {
+            "source_col": "mf_momentum_quality",
+            "output_col": "momentum_quality_rank",
+            "pct_col": "momentum_quality_pct",
+            "count_col": "momentum_quality_count",
+            "method": "rank",
+            "rank_method": "ordinal",
+            "ascending": False,
+            "sample": {"finite_only": False, "group_missing": "keep"},
+        },
+        {
+            "source_col": "mf_acceleration",
+            "output_col": "acceleration_rank",
+            "pct_col": "acceleration_pct",
+            "count_col": "acceleration_count",
+            "method": "rank",
+            "rank_method": "ordinal",
+            "ascending": False,
+            "sample": {"finite_only": False, "group_missing": "keep"},
+        },
+        {
+            "source_col": "mf_volatility",
+            "output_col": "volatility_rank",
+            "pct_col": "volatility_pct",
+            "count_col": "volatility_count",
+            "method": "rank",
+            "rank_method": "ordinal",
+            "ascending": True,
+            "sample": {"finite_only": False, "group_missing": "keep"},
+        },
+        {
+            "source_col": "mf_above_ma60",
+            "output_col": "market_above_ma60",
+            "method": "mean",
+            "sample": {"finite_only": False, "group_missing": "keep"},
+        },
+        {
+            "source_col": "mf_positive_mom20",
+            "output_col": "market_positive_mom20",
+            "method": "mean",
+            "sample": {"finite_only": False, "group_missing": "keep"},
+        },
+        {
+            "source_col": "mf_reversal_cluster_candidate",
+            "output_col": "market_reversal_cluster_count",
+            "method": "sum",
+            "sample": {"finite_only": False, "group_missing": "keep"},
+        },
+        {
+            "source_col": "mf_ret_1",
+            "output_col": "market_mean_ret_1",
+            "method": "mean",
+            "sample": {"finite_only": False, "group_missing": "keep"},
+        },
+        {
+            "source_col": "mf_ret_20",
+            "output_col": "market_mean_ret_20",
+            "method": "mean",
+            "sample": {"finite_only": False, "group_missing": "keep"},
+        },
+        {
+            "source_col": "mf_close_location",
+            "output_col": "market_median_close_location",
+            "method": "median",
+            "sample": {"finite_only": False, "group_missing": "keep"},
+        },
+    ],
 }
 
 STRATEGY_SEMANTICS = {

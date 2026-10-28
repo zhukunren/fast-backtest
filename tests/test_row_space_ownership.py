@@ -253,6 +253,12 @@ def test_layout_identity_and_node_digest_do_not_rehash_on_repeated_access(monkey
     monkeypatch.setattr("core.panel_storage.array_identity_hash", lambda _: pytest.fail("layout rehashed"))
     assert panel.index.identity_hash == digest
     key = NodeCacheKey(
+        strategy_identity={
+            "owner": "fixture.strategy",
+            "source_sha256": "source",
+            "contract_hash": "contract",
+            "plan_hash": "plan",
+        },
         snapshot_identity={
             name: "same"
             for name in (

@@ -15,6 +15,14 @@ interface Result {
   error?: string
   metrics?: Record<string, number>
   objective?: { unmet?: string[] }
+  panel_debug?: {
+    status: string
+    stock_code: string
+    row_count?: number
+    columns?: string[]
+    rows?: Record<string, string | number | boolean | null>[]
+    preview_truncated?: boolean
+  }
 }
 interface Run {
   task_id: string
@@ -39,6 +47,7 @@ interface Run {
     portfolio_engine?: string | null
     run_mode?: string
     single_stock_code?: string
+    panel_debug_stock?: string
   }
 }
 interface Account {
@@ -60,6 +69,7 @@ const portfolioEngine = ref('slot_broker')
 const showPortfolioExplanation = ref(false)
 const runMode = ref('curve')
 const singleStock = ref('300001.SZ')
+const panelDebugStock = ref('')
 const targetExposure = ref(100)
 const maxPositions = ref(5)
 const frequency = ref('daily')
@@ -221,6 +231,9 @@ async function submit() {
       iterations: configured.value ? 1 : iterations.value,
       ...(usesSlots.value ? { portfolio_num_j: slotsJ.value, portfolio_num_i: slotsI.value } : {}),
       ...(runMode.value === 'single' ? { single_stock_code: singleStock.value } : {}),
+      ...(runMode.value !== 'single' && !configured.value && panelDebugStock.value.trim()
+        ? { panel_debug_stock: panelDebugStock.value.trim().toUpperCase() }
+        : {}),
       ...(configured.value ? { target_weights: fixedWeights(), rebalance_frequency: frequency.value } : {}),
       ...(dynamic.value
         ? {
@@ -481,6 +494,14 @@ onBeforeUnmount(() => {
                 pattern="[0-9]{6}\.(SH|SZ)"
                 placeholder="300001.SZ"
             /></label>
+            <label v-if="runMode !== 'single' && !configured"
+              >查看指定股票（可选）<input
+                id="codex-panel-debug-stock"
+                v-model="panelDebugStock"
+                pattern="[0-9]{6}\.(SH|SZ)"
+                placeholder="300001.SZ"
+              /><small>完整股票池计算后查看该股，不改变选股范围或绩效目标。</small></label
+            >
             <template v-if="dynamic"
               ><label
                 >目标总仓位 (%)<input
@@ -731,6 +752,36 @@ onBeforeUnmount(() => {
                 </tbody>
               </table>
             </div>
+            <details
+              v-for="result in selected.results.filter((item) => item.panel_debug?.status)"
+              :key="`debug-${result.iteration}`"
+              class="codex-panel-debug"
+            >
+              <summary>
+                第 {{ result.iteration }} 轮 · 股票 {{ result.panel_debug?.stock_code }} 的截面特征与信号
+              </summary>
+              <p v-if="result.panel_debug?.status !== 'available'">该股票在本轮完整 panel 中没有可查看的数据。</p>
+              <template v-else>
+                <p>共 {{ result.panel_debug?.row_count }} 行。截面使用完整股票池；实际成交以交易账本为准。</p>
+                <p v-if="result.panel_debug?.preview_truncated">
+                  当前为有限预览，完整数据保存在本轮 panel_debug.csv 产物中。
+                </p>
+                <div class="codex-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th v-for="column in result.panel_debug?.columns" :key="column">{{ column }}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr v-for="(row, index) in result.panel_debug?.rows" :key="index">
+                        <td v-for="column in result.panel_debug?.columns" :key="column">{{ row[column] ?? '—' }}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </template>
+            </details>
             <div v-if="showSource" class="codex-source">
               <div>
                 <h3>strategy.py</h3>

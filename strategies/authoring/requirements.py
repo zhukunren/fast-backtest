@@ -14,7 +14,7 @@ from .fields import BASE_INPUT_FIELDS, normalize_field_names, validate_declared_
 REQUIREMENTS_SCHEMA_VERSION = "2.0"
 FULL_PANEL_SOURCES = ("parquet",)
 STANDARD_RUNTIME_ID = "v1"
-STANDARD_RUNTIME_CAPABILITIES = frozenset({"cross_section_transforms"})
+STANDARD_RUNTIME_CAPABILITIES = frozenset({"cross_section"})
 PANEL_EXECUTION_STAGES = (
     "parameter_resolution",
     "data_load",
@@ -22,7 +22,7 @@ PANEL_EXECUTION_STAGES = (
     "reference_series_injection",
     "panel_features",
     "market_feature_injection",
-    "cross_section_transforms",
+    "cross_section",
     "panel_signals",
     "single_signals",
     "signal_filters",
@@ -255,29 +255,6 @@ def resolve_strategy_requirements(
     if bool(getattr(spec, "require_board_member", False)):
         capabilities.add("board_membership")
         stages.add("signal_filters")
-    if bool(getattr(spec, "use_market_features", False)):
-        capabilities.add("market_features")
-        stages.add("market_feature_injection")
-        if execution_mode != "panel":
-            issues.append(
-                RequirementIssue(
-                    "error", "market_features_require_panel", "use_market_features requires execution_mode=panel"
-                )
-            )
-    rank_specs = tuple(getattr(spec, "market_rank_specs", ()) or ())
-    aggregate_specs = tuple(getattr(spec, "market_aggregate_specs", ()) or ())
-    passthrough = tuple(getattr(spec, "market_feature_passthrough_cols", ()) or ())
-    if rank_specs:
-        capabilities.add("market_rank")
-        for item in rank_specs:
-            produced.update(str(getattr(item, name, "") or "").strip() for name in ("rank_col", "pct_col", "count_col"))
-    if aggregate_specs:
-        capabilities.add("market_breadth")
-        produced.update(str(getattr(item, "output_col", "") or "").strip() for item in aggregate_specs)
-    if passthrough:
-        capabilities.add("market_passthrough")
-        produced.update(str(item).strip() for item in passthrough)
-
     has_panel_features = strategy is not None and callable(getattr(strategy, "compute_features", None))
     has_panel_signals = strategy is not None and callable(getattr(strategy, "compute_signals", None))
     if execution_mode == "panel":
@@ -352,11 +329,11 @@ def resolve_strategy_requirements(
         produced.update(
             f"{item.output_prefix}{field_name}" for item in advanced.reference_series for field_name in item.fields
         )
-    if advanced.cross_section_transforms:
-        capabilities.add("cross_section_transforms")
-        runtime_capabilities.add("cross_section_transforms")
-        stages.add("cross_section_transforms")
-        produced.update(item.output_col for item in advanced.cross_section_transforms)
+    if advanced.cross_section_specs:
+        capabilities.add("cross_section")
+        runtime_capabilities.add("cross_section")
+        stages.add("cross_section")
+        produced.update(name for item in advanced.cross_section_specs for name in item.output_names)
         if not dynamic:
             hooks.add("compute_signals")
         if not has_panel_signals and not dynamic:
@@ -378,7 +355,7 @@ def resolve_strategy_requirements(
         or has_panel_signals
         or bool(advanced.auxiliary_data)
         or bool(advanced.reference_series)
-        or bool(advanced.cross_section_transforms)
+        or bool(advanced.cross_section_specs)
     ):
         issues.append(
             RequirementIssue(

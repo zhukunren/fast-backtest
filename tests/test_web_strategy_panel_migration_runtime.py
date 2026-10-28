@@ -280,10 +280,6 @@ def test_each_active_v1_panel_strategy_executes_the_full_panel_pipeline(module_n
         full_prefix_signals, prefix_run.signal_frame().loc[:, causal_signal_columns], check_dtype=False
     )
 
-    if (
-        spec.feature_scope == "stock"
-        and not spec.use_market_features
-        and not descriptor.advanced.cross_section_transforms
-    ):
+    if spec.feature_scope == "stock" and not descriptor.advanced.cross_section_specs:
         combined_signals = expected.loc[expected["stock_code"].eq("300001.SZ")].reset_index(drop=True)
         pd.testing.assert_frame_equal(combined_signals, solo_run.signal_frame(), check_dtype=False)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import faulthandler
+import gc
 import os
 import queue
 import select
@@ -137,6 +138,9 @@ def main() -> None:
                             base_cfg=base_cfg,
                             runtime_host=host,
                         )
+                    # Session/context graphs can contain cycles. Release their
+                    # arrays before reusing the resident worker for another job.
+                    gc.collect()
                     result["worker"] = {
                         "pid": os.getpid(),
                         "kernel_threads": setup.kernel_threads,

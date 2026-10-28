@@ -1,91 +1,12 @@
-"""REFERENCE_ONLY: formula-bearing rule strategy and runtime regression fixture.
+"""REFERENCE_ONLY: complete deterministic rule-strategy regression fixture.
 
-Runnable rule-first reference strategy for V1 daily TopN backtests.
-
-AUTHORING_STATUS:
-- `strategies/templates/iterative_template.py` is the unique default entrypoint.
-- This module deliberately contains a complete example for runtime regression.
-  Its indicators, hypothesis, dates, and section boundaries are references, not
-  defaults or restrictions to copy.
-- Capabilities, fields, scaffold, and check are optional discovery/diagnostic
-  tools. An ordinary OHLCV strategy does not need to run them before backtesting.
-
-REFERENCE_NAVIGATION: feature_engine, market_feature_sources, entry_exit_rules, priority_score, index_timing, board_timing
-
-SCOPE:
-- This template is for V1 daily TopN stock strategies.
-- Strategy files generate features, buy candidates, sell intents, and sortable
-  priority columns. The engine owns execution, holdings, costs, risk controls,
-  TopN allocation, A-share trading rules, and NAV.
-- Codex may read the whole repository and all run artifacts. This module is a
-  high-signal reference, not a closed interface or required starting point.
-
-CAPABILITY_FREEDOM:
-- Every formula and indicator below is replaceable example scaffolding, not a
-  required strategy pattern.
-- During research, Codex may inspect all repository source, tests, data, and
-  artifacts and use any available backtest, validation, diagnostic, profiling,
-  or experiment tool. TOOL_MAP is not exhaustive.
-- Strategy hooks may define helper functions or classes and use available
-  project APIs or installed libraries for any causal and reproducible
-  computation, including custom indicators, statistics, models, state or
-  sequence rules, and event logic.
-- Every curve/assess strategy receives one complete panel. Use grouped
-  stock-local operations for time-series formulas and direct cross-section
-  operations when whole-market vectorization materially helps.
-- Research tools belong in the authoring and analysis workflow.
-- Do not launch CLIs or subprocesses or perform external writes from per-symbol
-  or panel hot-path hooks.
-- Only causality, input invariants, output contracts, and engine ownership of
-  execution, holdings, costs, allocation, risk controls, and NAV are fixed.
-
-CAPABILITY_MAP:
-- Stock-local time-series rules:
-  edit feature_engine() and entry_exit_rules(); sort by stock_code/trade_date and
-  use grouped rolling/shift/pct_change so stock boundaries are explicit.
-- Cross-sectional ranks:
-  set STRATEGY_META["use_market_features"] = True, configure
-  market_rank_specs, generate mf_* source columns in market_feature_sources(),
-  then use injected rank_col/pct_col/count_col in entry_exit_rules() or
-  priority_score().
-- Market breadth / daily aggregates:
-  set use_market_features=True, configure market_aggregate_specs, generate
-  mf_* source columns such as mf_is_up or mf_is_strong, then use injected
-  market_* columns in entry_exit_rules() or priority_score().
-- Index / board timing:
-  set use_index_timing/use_board_timing/require_board_member and edit the
-  timing hooks. The framework applies timing filters after signal generation.
-- Candidate priority:
-  buy_cond=True means "eligible candidate"; score only ranks same-day
-  candidates for TopN selection and is not a position weight.
-- Full-panel hooks:
-  implement `compute_features(PanelView)` plus `compute_signals(PanelView)` and
-  use grouped pandas or array-native operations. Return aligned `FeatureBatch`
-  and `SignalBatch` arrays; the framework owns final signal filtering and execution.
-
-TOOL_MAP (optional common entry points, not a whitelist or prerequisite):
-- codex_strategy.py fields/capabilities/scaffold/check: inspect, generate, and diagnose.
-- codex_strategy.py backtest/validate: canonical trusted-local execution entry.
-- codex_campaign.py: optional candidate/campaign state and shortlist tooling.
-- strategy_static_check.py / strategy_backtest_smoke.py: fast authoring checks.
-- perf_smoke.py / inspect_run_artifacts.py: performance and evidence.
-
-FLOW:
-- feature_engine -> entry_exit_rules -> priority_score -> raw-mask guardrails -> SignalBatch
-
-HARD_RULES:
-- Do not write direction/buy_signal_raw/sell_signal_raw/buy_signal/sell_signal/next_up_limit_ok.
-- Return boolean buy_cond/sell_cond Series with exactly the working DataFrame index.
-- Panel formulas preserve every input trade_date/stock_code row, its order,
-  and original OHLCV. Hooks return only row-aligned FeatureBatch/SignalBatch
-  arrays and cannot replace keys, OHLCV, or framework-owned columns.
-- Do not implement a portfolio state machine, cash curve, matching engine, or
-  fee model inside a strategy file.
-- Do not use future data: no shift(-1), negative pct_change, centered rolling,
-  future windows, or t+1 prices in t-day signals.
-- Do not do cross-sectional rank/aggregate inside a stock-local transform; use
-  market_rank_specs and market_aggregate_specs so the framework can build the
-  full panel first.
+Use iterative_template.py for authoring. This formula-bearing module demonstrates
+one concrete hypothesis, not a recommended indicator family. Cross-sectional
+operations use only cross_section_specs and one framework FeatureGraph stage.
+Strategy hooks own causal features and raw intent; the engine owns execution,
+tradability, holdings, costs, risk state and NAV. Formulas preserve all input
+keys, row order and OHLCV. Full capabilities and on-demand wiring are described
+in FRAMEWORK_CAPABILITIES.md and CAPABILITY_WIRING.md.
 """
 
 from __future__ import annotations
@@ -104,35 +25,6 @@ from strategies.api import (
 )
 from strategies.api import build_board_time_ok as _build_board_time_ok
 
-# SWITCH_GUIDE:
-# - use_market_features=False:
-#   Use only stock-local time-series features. Do not read injected
-#   *_rank/*_pct_rank/*_rank_count or market_* columns.
-# - use_market_features=True:
-#   Requires at least one market_rank_specs or market_aggregate_specs entry.
-#   market_feature_sources() must generate every declared feature_col/source_col.
-#   The framework builds the full market panel, then injects rank/pct/count and
-#   market_* aggregate columns back into _compute_panel_signals().
-# - market_rank_specs:
-#   Cross-sectional rank contract. feature_col should normally be mf_* and must
-#   not be the final TopN score. Use pct_col in rules when "top x%" matters.
-# - market_aggregate_specs:
-#   Market breadth contract. source_col is a stock-local mf_* numeric/boolean
-#   source; output_col is the per-date market_* aggregate injected later.
-# - market_feature_passthrough_cols:
-#   Extra mf_* columns copied from market_feature_sources() into _compute_panel_signals()
-#   without rank or aggregation.
-# - use_index_timing:
-#   Enables build_index_timing_signal(index_df). The framework filters new buys
-#   after raw signal generation; existing positions remain engine-managed.
-# - use_board_timing / require_board_member:
-#   board_index_codes selects board indices. require_board_member filters
-#   candidates to board members; use_board_timing filters new buys by board date.
-# - risk_control:
-#   Engine-level new-position scaling. Do not implement cash, holdings, or NAV
-#   state inside this strategy template. Query nav_risk/drawdown_risk with
-#   `codex_strategy.py capabilities --runtime v1 --id ...` for thresholds and ratios;
-#   parsing truth remains in the strategies.api contract implementation.
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
     "execution_mode": "panel",
@@ -150,22 +42,6 @@ STRATEGY_META = {
     "sort_spec": ["-score"],
     "portfolio_num_j": 5,
     "portfolio_num_i": 2,
-    # Enable this only when market_rank_specs or market_aggregate_specs is non-empty.
-    "use_market_features": False,
-    # Cross-sectional rank example:
-    # [{
-    #     "feature_col": "mf_rank_score",
-    #     "rank_col": "mf_rank",
-    #     "pct_col": "mf_pct_rank",
-    #     "count_col": "mf_rank_count",
-    #     "ascending": False,
-    # }]
-    "market_rank_specs": [],
-    # Market breadth example:
-    # [{"source_col": "mf_is_up", "output_col": "market_pos_ratio", "agg": "mean"}]
-    "market_aggregate_specs": [],
-    # Extra mf_* columns to inject unchanged into _compute_panel_signals.
-    "market_feature_passthrough_cols": [],
     "use_index_timing": False,
     "index_code": "399006.SZ",
     "use_board_timing": False,
@@ -201,73 +77,44 @@ STRATEGY_DESCRIPTION = {
 STRATEGY_LIMITS = {}
 
 
-def _declared_market_feature_columns() -> list[str]:
-    """Return market feature columns that _compute_panel_features must expose."""
-    rank_specs = STRATEGY_META.get("market_rank_specs", []) or []
-    if isinstance(rank_specs, dict):
-        rank_specs = [rank_specs]
-    aggregate_specs = STRATEGY_META.get("market_aggregate_specs", []) or []
-    if isinstance(aggregate_specs, dict):
-        aggregate_specs = [aggregate_specs]
-
-    columns: list[str] = []
-    for item in rank_specs:
-        if isinstance(item, dict):
-            col = str(item.get("feature_col", "")).strip()
-            if col:
-                columns.append(col)
-    for item in aggregate_specs:
-        if isinstance(item, dict):
-            col = str(item.get("source_col", "")).strip()
-            if col:
-                columns.append(col)
-
-    raw_passthrough = STRATEGY_META.get("market_feature_passthrough_cols", []) or []
-    if isinstance(raw_passthrough, str):
-        columns.extend(col.strip() for col in raw_passthrough.split(",") if col.strip())
-    elif isinstance(raw_passthrough, (list, tuple)):
-        columns.extend(str(col).strip() for col in raw_passthrough if str(col).strip())
-
-    return list(dict.fromkeys(columns))
+def _declared_cross_section_feature_columns() -> list[str]:
+    return list(
+        dict.fromkeys(
+            name
+            for item in STRATEGY_META.get("cross_section_specs", ())
+            for name in (
+                item["source_col"],
+                *item.get("exposure_cols", ()),
+                *item.get("categorical_exposure_cols", ()),
+                *item.get("group_by", ()),
+                item.get("weight_col", ""),
+            )
+            if name
+        )
+    )
 
 
 def _first_declared_pct_rank_col() -> str:
-    rank_specs = STRATEGY_META.get("market_rank_specs", []) or []
-    if isinstance(rank_specs, dict):
-        rank_specs = [rank_specs]
-    for item in rank_specs:
-        if isinstance(item, dict):
-            col = str(item.get("pct_col", "")).strip()
-            if col:
-                return col
-    return ""
+    return next(
+        (item.get("pct_col", "") for item in STRATEGY_META.get("cross_section_specs", ()) if item.get("pct_col")), ""
+    )
 
 
-def _declared_market_aggregate_outputs() -> list[str]:
-    aggregate_specs = STRATEGY_META.get("market_aggregate_specs", []) or []
-    if isinstance(aggregate_specs, dict):
-        aggregate_specs = [aggregate_specs]
-    outputs = [
-        str(item.get("output_col", "")).strip()
-        for item in aggregate_specs
-        if isinstance(item, dict) and str(item.get("output_col", "")).strip()
+def _declared_cross_section_aggregate_outputs() -> list[str]:
+    return [
+        item["output_col"]
+        for item in STRATEGY_META.get("cross_section_specs", ())
+        if item["method"] in {"mean", "sum", "count", "median", "min", "max", "std"}
     ]
-    return list(dict.fromkeys(outputs))
 
 
-def _declared_market_output_columns() -> list[str]:
-    rank_specs = STRATEGY_META.get("market_rank_specs", []) or []
-    if isinstance(rank_specs, dict):
-        rank_specs = [rank_specs]
-    outputs = [
-        str(item.get(name, "")).strip()
-        for item in rank_specs
-        if isinstance(item, dict)
-        for name in ("rank_col", "pct_col", "count_col")
-        if str(item.get(name, "")).strip()
+def _declared_cross_section_output_columns() -> list[str]:
+    return [
+        item[name]
+        for item in STRATEGY_META.get("cross_section_specs", ())
+        for name in ("output_col", "pct_col", "count_col")
+        if item.get(name)
     ]
-    outputs.extend(_declared_market_aggregate_outputs())
-    return list(dict.fromkeys(outputs))
 
 
 def feature_engine(df: pd.DataFrame) -> pd.DataFrame:
@@ -310,13 +157,12 @@ def feature_engine(df: pd.DataFrame) -> pd.DataFrame:
 def market_feature_sources(df: pd.DataFrame) -> pd.DataFrame:
     """Build mf_* source columns for framework-generated market features.
 
-    This hook is optional. It is used only when use_market_features=True. The
-    the input is already the complete panel; the framework computes ranks or
+    This hook prepares declared cross-sectional inputs. The input is already the complete panel; the framework computes ranks or
     aggregates from aligned feature arrays after this hook returns.
     """
     # Input: complete panel, already passed through feature_engine().
-    # Output: every market_rank_specs[].feature_col,
-    # market_aggregate_specs[].source_col, and passthrough column declared in
+    # Output: every cross_section_specs[].source_col,
+    # all additional input columns declared in
     # STRATEGY_META. Prefer mf_* names.
     # Effect: the framework later computes cross-sectional ranks and market
     # breadth from aligned panel arrays.
@@ -345,12 +191,11 @@ def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
     df = feature_engine(df)
     df = market_feature_sources(df)
 
-    return_cols = ["trade_date", "stock_code", *_declared_market_feature_columns()]
+    return_cols = ["trade_date", "stock_code", *_declared_cross_section_feature_columns()]
     missing = [col for col in return_cols if col not in df.columns]
     if missing:
         raise ValueError(
-            "_compute_panel_features missing declared columns: "
-            f"{missing}; check market_rank_specs/market_aggregate_specs/market_feature_passthrough_cols"
+            f"_compute_panel_features missing declared columns: {missing}; check cross_section_specs input declarations"
         )
     return df
 
@@ -373,12 +218,12 @@ def entry_exit_rules(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFra
 
     rank_ok = pd.Series(True, index=df.index)
     pct_col = _first_declared_pct_rank_col()
-    if bool(STRATEGY_META.get("use_market_features", False)) and pct_col and pct_col in df.columns:
+    if bool(STRATEGY_META.get("cross_section_specs")) and pct_col and pct_col in df.columns:
         # pct_rank is usually 0..1 where smaller means better rank.
         rank_ok = pd.to_numeric(df[pct_col], errors="coerce").fillna(1.0) <= 0.35
 
     breadth_ok = pd.Series(True, index=df.index)
-    for output_col in _declared_market_aggregate_outputs():
+    for output_col in _declared_cross_section_aggregate_outputs():
         if output_col in df.columns:
             breadth_ok &= pd.to_numeric(df[output_col], errors="coerce").fillna(0.0) >= 0.45
 
@@ -409,7 +254,7 @@ def priority_score(df: pd.DataFrame, buy_cond: pd.Series, sell_cond: pd.Series) 
     raw_score = 0.35 * trend_score + 0.45 * momentum_score + 0.15 * liquidity_score - 0.20 * volatility_penalty
 
     pct_col = _first_declared_pct_rank_col()
-    if bool(STRATEGY_META.get("use_market_features", False)) and pct_col and pct_col in df.columns:
+    if bool(STRATEGY_META.get("cross_section_specs")) and pct_col and pct_col in df.columns:
         market_rank_bonus = 1.0 - pd.to_numeric(df[pct_col], errors="coerce").fillna(1.0)
         raw_score = raw_score + 0.25 * market_rank_bonus.clip(0.0, 1.0)
 
@@ -426,7 +271,7 @@ def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.D
         "momentum_20",
         "volatility_20",
         "volume_ratio",
-        *(_declared_market_output_columns() if bool(STRATEGY_META.get("use_market_features", False)) else ()),
+        *(_declared_cross_section_output_columns() if bool(STRATEGY_META.get("cross_section_specs")) else ()),
     }
     missing = sorted(required - set(df.columns), key=str.casefold)
     if missing:

@@ -15,110 +15,257 @@
   "module_families": [
     {
       "id": "v1.entrypoint",
-      "paths": ["main.py"],
+      "paths": [
+        "main.py"
+      ],
       "status": "core",
       "owner": "application bootstrap",
-      "consumers": ["operator"],
-      "tests": ["tests/test_app_entrypoint.py"],
+      "consumers": [
+        "operator"
+      ],
+      "tests": [
+        "tests/test_app_entrypoint.py"
+      ],
       "notes": "The single supported V1 process entrypoint."
     },
     {
       "id": "v1.application",
-      "paths": ["app/**"],
+      "paths": [
+        "app/**"
+      ],
       "status": "core",
       "owner": "app",
-      "consumers": ["main.py", "web/server.py", "tools/codex_strategy.py"],
-      "tests": ["tests/test_app_entrypoint.py", "tests/test_backtest_session_service.py", "tests/test_application_diagnostics.py", "tests/test_runtime_host.py", "tests/test_runtime_plan_resolution.py", "tests/test_runtime_transport.py"],
+      "consumers": [
+        "main.py",
+        "web/server.py",
+        "tools/codex_strategy.py"
+      ],
+      "tests": [
+        "tests/test_app_entrypoint.py",
+        "tests/test_backtest_session_service.py",
+        "tests/test_application_diagnostics.py",
+        "tests/test_runtime_host.py",
+        "tests/test_runtime_plan_resolution.py",
+        "tests/test_runtime_transport.py"
+      ],
       "notes": "Session bootstrap, configuration binding, strategy loading, run protocol composition, and loopback resident transport. Plan lookup and execution share session-bound isolation and cache resolution."
     },
     {
       "id": "v1.backtest",
-      "paths": ["backtest/**"],
+      "paths": [
+        "backtest/**"
+      ],
       "status": "core",
       "owner": "backtest",
-      "consumers": ["app", "strategies.api"],
-      "tests": ["tests/test_run_modes.py", "tests/test_broker_execution_accounting_edges.py", "tests/test_broker_dynamic_settlement.py", "tests/test_panel_native_contracts.py", "tests/test_dynamic_target_weight_plan.py", "tests/test_dynamic_target_runner.py", "tests/test_dynamic_target_cli.py", "tests/test_diagnostic_projection_owner.py"],
+      "consumers": [
+        "app",
+        "strategies.api"
+      ],
+      "tests": [
+        "tests/test_run_modes.py",
+        "tests/test_broker_execution_accounting_edges.py",
+        "tests/test_broker_dynamic_settlement.py",
+        "tests/test_panel_native_contracts.py",
+        "tests/test_dynamic_target_weight_plan.py",
+        "tests/test_dynamic_target_runner.py",
+        "tests/test_dynamic_target_cli.py",
+        "tests/test_diagnostic_projection_owner.py"
+      ],
       "notes": "Panel-native decisions, execution engines, accounting, evaluation, reporting, and artifacts. engine_batch_support resolves worker configuration once; engine_batch_parallel_common owns planning, frame memory estimates, and reservations. engine_batch_parallel_support executes partitions directly without the retired parallel_plan/runtime facades. context owns panel validation; netvalue.merge calls accounting and risk owners directly. The registered target_weight preset runs descriptor-owned dynamic panel programs through the standard curve/assess session/CLI path, with target, intent, fill, position, daily-account, and program artifacts. Assess reconstructs actual-ledger trade segments from fills plus final marks for open inventory; both modes are restricted to the documented after_close/next_open T+1 contract."
     },
     {
       "id": "v1.configuration",
-      "paths": ["config/**"],
+      "paths": [
+        "config/**"
+      ],
       "status": "core",
       "owner": "config",
-      "consumers": ["app", "backtest", "data", "web"],
-      "tests": ["tests/test_app_config.py", "tests/test_config_sections.py", "tests/test_config_validation.py"],
+      "consumers": [
+        "app",
+        "backtest",
+        "data",
+        "web"
+      ],
+      "tests": [
+        "tests/test_app_config.py",
+        "tests/test_config_sections.py",
+        "tests/test_config_validation.py"
+      ],
       "notes": "Configuration and schema contracts are runtime inputs, not documentation-only data."
     },
     {
       "id": "v1.core",
-      "paths": ["core/**"],
+      "paths": [
+        "core/**"
+      ],
       "status": "core",
       "owner": "core",
-      "consumers": ["app", "backtest", "data", "strategies", "web", "factor_runtime", "quant_runtime", "tools/codex_factor.py", "tools/agent_strategy_backtest.py"],
-      "tests": ["tests/test_core_invariants.py", "tests/test_import_boundaries.py", "tests/test_local_artifact_paths.py", "tests/test_dependency_graph.py", "tests/test_agent_strategy_backtest_tool.py", "web/tests/test_codex_disclosure_boundary.py"],
+      "consumers": [
+        "app",
+        "backtest",
+        "data",
+        "strategies",
+        "web",
+        "factor_runtime",
+        "quant_runtime",
+        "tools/codex_factor.py",
+        "tools/agent_strategy_backtest.py"
+      ],
+      "tests": [
+        "tests/test_core_invariants.py",
+        "tests/test_import_boundaries.py",
+        "tests/test_local_artifact_paths.py",
+        "tests/test_dependency_graph.py",
+        "tests/test_agent_strategy_backtest_tool.py",
+        "web/tests/test_codex_disclosure_boundary.py"
+      ],
       "notes": "Shared contracts, identities, paths, logging, validation, and infrastructure primitives; core/iteration_diagnostics.py owns bounded authoring observations and canonical metric aliases."
     },
     {
       "id": "v1.data",
-      "paths": ["data/**"],
+      "paths": [
+        "data/**"
+      ],
       "status": "core",
       "owner": "data",
-      "consumers": ["app", "backtest", "tools/build_panel_parquet.py", "web"],
-      "tests": ["tests/test_read_ohlcv_fallback.py", "tests/test_data_quality.py", "tests/test_pit_coverage_contracts.py"],
+      "consumers": [
+        "app",
+        "backtest",
+        "tools/build_panel_parquet.py",
+        "web"
+      ],
+      "tests": [
+        "tests/test_read_ohlcv_fallback.py",
+        "tests/test_data_quality.py",
+        "tests/test_pit_coverage_contracts.py"
+      ],
       "notes": "Panel, local/MySQL readers, calendars, PIT providers, and data quality contracts."
     },
     {
       "id": "research.factor_runtime",
-      "paths": ["factor_library/**", "factor_runtime/**"],
+      "paths": [
+        "factor_library/**",
+        "factor_runtime/**"
+      ],
       "status": "experimental",
       "owner": "factor_runtime",
-      "consumers": ["tools/codex_factor.py", "web/factor_library/**", "tests"],
-      "tests": ["tests/test_codex_factor_runtime.py", "tests/test_factor_runtime_evaluator.py", "tests/test_quant_runtime_contracts.py", "web/tests/test_factor_routes.py"],
+      "consumers": [
+        "tools/codex_factor.py",
+        "web/factor_library/**",
+        "tests"
+      ],
+      "tests": [
+        "tests/test_codex_factor_runtime.py",
+        "tests/test_factor_runtime_evaluator.py",
+        "tests/test_quant_runtime_contracts.py",
+        "web/tests/test_factor_routes.py"
+      ],
       "notes": "Candidate factor research surface; it does not own the standard V1 strategy execution chain."
     },
     {
       "id": "v1.quant_runtime",
-      "paths": ["quant_runtime/**"],
+      "paths": [
+        "quant_runtime/**"
+      ],
       "status": "core",
       "owner": "quant_runtime shared plan and node execution",
-      "consumers": ["app", "backtest", "strategies", "web", "tests"],
-      "tests": ["tests/test_quant_runtime_contracts.py", "tests/test_plan_cache.py", "tests/test_web_strategy_panel_migration.py", "tests/test_shared_feature_parallel.py", "tests/test_import_boundaries.py"],
+      "consumers": [
+        "app",
+        "backtest",
+        "strategies",
+        "web",
+        "tests"
+      ],
+      "tests": [
+        "tests/test_quant_runtime_contracts.py",
+        "tests/test_plan_cache.py",
+        "tests/test_web_strategy_panel_migration.py",
+        "tests/test_shared_feature_parallel.py",
+        "tests/test_import_boundaries.py"
+      ],
       "notes": "Descriptor-owned shared feature plans, canonical graph nodes, typed stores, node cache contracts, and resident strategy execution support."
     },
     {
       "id": "v1.runtime_lifecycle",
-      "paths": ["runtime_lifecycle/**"],
+      "paths": [
+        "runtime_lifecycle/**"
+      ],
       "status": "core",
       "owner": "runtime_lifecycle",
-      "consumers": ["tests", "batch tools"],
-      "tests": ["tests/test_runtime_reset.py", "tests/test_import_boundaries.py"],
+      "consumers": [
+        "tests",
+        "batch tools"
+      ],
+      "tests": [
+        "tests/test_runtime_reset.py",
+        "tests/test_import_boundaries.py"
+      ],
       "notes": "Explicit process reset boundaries only; no import-time registration."
     },
     {
       "id": "v1.strategy_contract",
-      "paths": ["strategies/**"],
+      "paths": [
+        "strategies/**"
+      ],
       "status": "core",
       "owner": "strategies.api and descriptor",
-      "consumers": ["app", "backtest", "strategy_library", "web", "tools/codex_strategy.py"],
-      "tests": ["tests/test_strategy_authoring.py", "tests/test_strategy_template_contract.py", "tests/test_strategy_validation_service.py", "tests/test_retired_panel_paths.py", "tests/test_dynamic_target_weight_plan.py", "tests/test_dynamic_target_weights.py", "web/tests/test_codex_disclosure_boundary.py"],
-      "notes": "The only public strategy authoring contract and its static/runtime validation. ResolvedPortfolioPolicy and allocate_target_weights are public absolute-weight authoring helpers; dynamic plans compile without signal or slot metadata and run only through the documented target_weight curve/assess contract."
+      "consumers": [
+        "app",
+        "backtest",
+        "strategy_library",
+        "web",
+        "tools/codex_strategy.py"
+      ],
+      "tests": [
+        "tests/test_cross_section_contract.py",
+        "tests/test_dynamic_target_weight_plan.py",
+        "tests/test_dynamic_target_weights.py",
+        "tests/test_panel_stock_debug.py",
+        "tests/test_retired_panel_paths.py",
+        "tests/test_strategy_authoring.py",
+        "tests/test_strategy_template_contract.py",
+        "tests/test_strategy_validation_service.py",
+        "web/tests/test_codex_disclosure_boundary.py"
+      ],
+      "notes": "The only public strategy authoring contract and its static/runtime validation. ResolvedPortfolioPolicy and allocate_target_weights are public absolute-weight authoring helpers; dynamic plans compile without signal or slot metadata and run only through the documented target_weight curve/assess contract. Cross-sectional declarations use CrossSectionSpec and a single FeatureGraph date stage; sample policy, OLS/WLS, rank outputs and panel stock projection are covered by dedicated contract tests."
     },
     {
       "id": "v1.strategy_implementations",
-      "paths": ["strategy_library/**"],
+      "paths": [
+        "strategy_library/**"
+      ],
       "status": "core",
       "owner": "strategy_library owners",
-      "consumers": ["app", "tools/codex_strategy.py", "tests"],
-      "tests": ["tests/test_strategy_panel_contract_inventory.py", "tests/test_strategy_independence_gate.py", "tests/test_strategy_backtest_smoke_tool.py"],
+      "consumers": [
+        "app",
+        "tools/codex_strategy.py",
+        "tests"
+      ],
+      "tests": [
+        "tests/test_strategy_panel_contract_inventory.py",
+        "tests/test_strategy_independence_gate.py",
+        "tests/test_strategy_backtest_smoke_tool.py"
+      ],
       "notes": "Concrete V1 strategy owners; implementation size is governed by strategy contracts and research checks."
     },
     {
       "id": "v1.web_strategy_owners",
-      "paths": ["web/strategy_library/**", "web/strategy_features/**"],
+      "paths": [
+        "web/strategy_library/**",
+        "web/strategy_features/**"
+      ],
       "status": "core",
       "owner": "web catalog strategy owners",
-      "consumers": ["web/library_runtime.py", "web/library_metadata.py", "web/server.py"],
-      "tests": ["tests/test_strategy_panel_contract_inventory.py", "web/tests/test_strategy_library_catalog.py", "web/tests/test_library_runtime_contracts.py"],
+      "consumers": [
+        "web/library_runtime.py",
+        "web/library_metadata.py",
+        "web/server.py"
+      ],
+      "tests": [
+        "tests/test_strategy_panel_contract_inventory.py",
+        "web/tests/test_strategy_library_catalog.py",
+        "web/tests/test_library_runtime_contracts.py"
+      ],
       "notes": "Directory-owned Web strategy sources and configurations resolved through the Web catalog contract. The direct-class metric counts 28 signal owners and one independent curve-only target_weight reference; no Web strategy imports a root strategy implementation."
     },
     {
@@ -132,22 +279,35 @@
       ],
       "status": "experimental",
       "owner": "tools.eswa_experiments",
-      "consumers": ["research operator", "docs/paper_submission/ESWA_EXECUTABLE_PROTOCOL.md"],
-      "tests": ["tests/test_eswa_experiments.py"],
+      "consumers": [
+        "research operator",
+        "docs/paper_submission/ESWA_EXECUTABLE_PROTOCOL.md"
+      ],
+      "tests": [
+        "tests/test_eswa_experiments.py"
+      ],
       "notes": "Matched-budget research evidence layer isolated from default V1 runtime."
     },
     {
       "id": "governance.research_archive",
-      "paths": ["tools/archive_research_evidence.py"],
+      "paths": [
+        "tools/archive_research_evidence.py"
+      ],
       "status": "optional",
       "owner": "research evidence governance",
-      "consumers": ["research operator"],
-      "tests": ["tests/test_archive_research_evidence.py"],
+      "consumers": [
+        "research operator"
+      ],
+      "tests": [
+        "tests/test_archive_research_evidence.py"
+      ],
       "notes": "Explicit archive/retention operation; never part of the V1 execution path."
     },
     {
       "id": "governance.tools",
-      "paths": ["tools/**"],
+      "paths": [
+        "tools/**"
+      ],
       "exclude_paths": [
         "tools/archive_research_evidence.py",
         "tools/eswa_experiment_runner.py",
@@ -158,63 +318,134 @@
       ],
       "status": "optional",
       "owner": "tools and quality governance",
-      "consumers": ["developers", "CI", "release operators"],
-      "tests": ["tests/test_full_release_tools.py", "tests/test_generate_dependency_diagram.py", "tests/test_public_surface_metrics.py", "tests/test_test_run_metrics.py", "tests/test_tool_entrypoints.py", "tests/test_tools_index.py", "tests/test_verify_changed.py", "tests/test_web_strategy_drift.py"],
-      "notes": "Operational and quality tooling; top-level commands are not imported by the application layer."
+      "consumers": [
+        "developers",
+        "CI",
+        "release operators"
+      ],
+      "tests": [
+        "tests/test_full_release_tools.py",
+        "tests/test_generate_dependency_diagram.py",
+        "tests/test_public_surface_metrics.py",
+        "tests/test_rewrite_acceptance_capture.py",
+        "tests/test_rewrite_acceptance_compare.py",
+        "tests/test_test_run_metrics.py",
+        "tests/test_tool_entrypoints.py",
+        "tests/test_tools_index.py",
+        "tests/test_verify_changed.py",
+        "tests/test_web_final_returns_acceptance.py",
+        "tests/test_web_strategy_drift.py"
+      ],
+      "notes": "Operational and quality tooling, including the complete 29-owner independent-source acceptance freeze, replay and exact/per-case non-regression checks; top-level commands are not imported by the application layer."
     },
     {
       "id": "v1.trading",
-      "paths": ["trading/**"],
+      "paths": [
+        "trading/**"
+      ],
       "status": "core",
       "owner": "trading",
-      "consumers": ["backtest", "strategies"],
-      "tests": ["tests/test_market_timing.py", "tests/test_broker_edge_regressions.py"],
+      "consumers": [
+        "backtest",
+        "strategies"
+      ],
+      "tests": [
+        "tests/test_market_timing.py",
+        "tests/test_broker_edge_regressions.py"
+      ],
       "notes": "A-share market rules and signal guardrails."
     },
     {
       "id": "v1.web_backend",
-      "paths": ["web/**"],
-      "exclude_paths": ["web/tests/**", "web/strategy_library/**", "web/strategy_features/**"],
+      "paths": [
+        "web/**"
+      ],
+      "exclude_paths": [
+        "web/tests/**",
+        "web/strategy_library/**",
+        "web/strategy_features/**"
+      ],
       "status": "core",
       "owner": "web backend",
-      "consumers": ["browser", "web task workers"],
-      "tests": ["web/tests/test_server_runtime.py", "web/tests/test_library_runtime_contracts.py", "web/tests/test_product_boundary.py", "web/tests/test_library_queue_runtime.py", "web/tests/test_library_worker_process.py"],
+      "consumers": [
+        "browser",
+        "web task workers"
+      ],
+      "tests": [
+        "web/tests/test_server_runtime.py",
+        "web/tests/test_library_runtime_contracts.py",
+        "web/tests/test_product_boundary.py",
+        "web/tests/test_library_queue_runtime.py",
+        "web/tests/test_library_worker_process.py"
+      ],
       "notes": "Flask composition, API, catalog, bounded resident worker queue, task coordination, artifact projection, and maintenance boundary."
     },
     {
       "id": "test.python",
-      "paths": ["tests/**"],
+      "paths": [
+        "tests/**"
+      ],
       "status": "core",
       "owner": "V1 test suite",
-      "consumers": ["CI", "developers"],
-      "tests": ["tests/test_basic.py", "tests/test_import_boundaries.py", "tests/test_tools_index.py"],
+      "consumers": [
+        "CI",
+        "developers"
+      ],
+      "tests": [
+        "tests/test_basic.py",
+        "tests/test_import_boundaries.py",
+        "tests/test_tools_index.py"
+      ],
       "notes": "Python unit, integration, e2e, contract, and governance tests."
     },
     {
       "id": "test.web",
-      "paths": ["web/tests/**"],
+      "paths": [
+        "web/tests/**"
+      ],
       "status": "core",
       "owner": "Web test suite",
-      "consumers": ["CI", "developers"],
-      "tests": ["web/tests/test_server_runtime.py", "web/tests/test_library_regressions.py"],
+      "consumers": [
+        "CI",
+        "developers"
+      ],
+      "tests": [
+        "web/tests/test_server_runtime.py",
+        "web/tests/test_library_regressions.py"
+      ],
       "notes": "Web backend and catalog regression tests."
     },
     {
       "id": "test.support",
-      "paths": ["tests_support/**", "conftest.py"],
+      "paths": [
+        "tests_support/**",
+        "conftest.py"
+      ],
       "status": "core",
       "owner": "test support",
-      "consumers": ["tests", "pytest"],
-      "tests": ["tests/test_pytest_collection_and_temp_contract.py", "tests/test_pytest_temp_lifecycle.py"],
+      "consumers": [
+        "tests",
+        "pytest"
+      ],
+      "tests": [
+        "tests/test_pytest_collection_and_temp_contract.py",
+        "tests/test_pytest_temp_lifecycle.py"
+      ],
       "notes": "Deterministic fixtures, environment isolation, and pytest lifecycle helpers."
     },
     {
       "id": "optional.plugin_bundle",
-      "paths": ["plugins/**"],
+      "paths": [
+        "plugins/**"
+      ],
       "status": "optional",
       "owner": "Codex companion plugin",
-      "consumers": ["plugin installer"],
-      "tests": ["tests/test_codex_plugin_bundle.py"],
+      "consumers": [
+        "plugin installer"
+      ],
+      "tests": [
+        "tests/test_codex_plugin_bundle.py"
+      ],
       "notes": "Optional companion packaging; it is not imported by the V1 runtime."
     }
   ],

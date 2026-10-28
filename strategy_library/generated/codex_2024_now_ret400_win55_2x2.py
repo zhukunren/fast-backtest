@@ -15,10 +15,7 @@ from strategies.api import (
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
     "name": "codex_2024_now_ret400_win55_2x2",
-    "hypothesis": (
-        "Growth-board range expansion can continue when same-date breadth confirms broad participation "
-        "and individual candidates show clean close acceptance with sufficient liquidity."
-    ),
+    "hypothesis": "Growth-board range expansion can continue when same-date breadth confirms broad participation and individual candidates show clean close acceptance with sufficient liquidity.",
     "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
     "sort_spec": ["-score"],
     "price_columns": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
@@ -26,24 +23,6 @@ STRATEGY_META = {
     "use_board_timing": False,
     "board_index_codes": [],
     "require_board_member": False,
-    "use_market_features": True,
-    "market_rank_specs": [
-        {
-            "feature_col": "mf_acceptance_score",
-            "rank_col": "accept_rank",
-            "pct_col": "accept_pct_rank",
-            "count_col": "accept_rank_count",
-            "ascending": False,
-        }
-    ],
-    "market_aggregate_specs": [
-        {"source_col": "mf_growth_is_up", "output_col": "market_pos_ratio", "agg": "mean"},
-        {"source_col": "mf_growth_is_strong", "output_col": "market_strong_ratio", "agg": "mean"},
-        {"source_col": "mf_growth_is_limit_like", "output_col": "market_limit_ratio", "agg": "mean"},
-        {"source_col": "mf_growth_ret_5", "output_col": "market_median_ret_5", "agg": "median"},
-        {"source_col": "mf_growth_ret_20", "output_col": "market_median_ret_20", "agg": "median"},
-    ],
-    "market_feature_passthrough_cols": [],
     "universe_assumption": {
         "source": "config.backtest",
         "locked": True,
@@ -81,6 +60,48 @@ STRATEGY_META = {
         "dd_ratio_danger": 0.5,
         "dd_ratio_lock": 0.3,
     },
+    "cross_section_specs": [
+        {
+            "source_col": "mf_acceptance_score",
+            "output_col": "accept_rank",
+            "pct_col": "accept_pct_rank",
+            "count_col": "accept_rank_count",
+            "method": "rank",
+            "rank_method": "ordinal",
+            "ascending": False,
+            "sample": {"finite_only": False, "group_missing": "keep"},
+        },
+        {
+            "source_col": "mf_growth_is_up",
+            "output_col": "market_pos_ratio",
+            "method": "mean",
+            "sample": {"finite_only": False, "group_missing": "keep"},
+        },
+        {
+            "source_col": "mf_growth_is_strong",
+            "output_col": "market_strong_ratio",
+            "method": "mean",
+            "sample": {"finite_only": False, "group_missing": "keep"},
+        },
+        {
+            "source_col": "mf_growth_is_limit_like",
+            "output_col": "market_limit_ratio",
+            "method": "mean",
+            "sample": {"finite_only": False, "group_missing": "keep"},
+        },
+        {
+            "source_col": "mf_growth_ret_5",
+            "output_col": "market_median_ret_5",
+            "method": "median",
+            "sample": {"finite_only": False, "group_missing": "keep"},
+        },
+        {
+            "source_col": "mf_growth_ret_20",
+            "output_col": "market_median_ret_20",
+            "method": "median",
+            "sample": {"finite_only": False, "group_missing": "keep"},
+        },
+    ],
 }
 
 

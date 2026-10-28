@@ -39,6 +39,9 @@ push/PR 工作流统一通过 `full_quality_gate` 执行 lint、格式和发布�
 配置变更覆盖两侧格式检查。格式规则和修复命令见 `docs/handbook.md`“验证”；这些检查不替代
 矩阵中的运行、作者能力、覆盖率或性能验证，也不修改 required CI 的原有门槛。
 
+`plugins/jshs-strategy-research/skills/strategy-research/**` 与仓库本地策略 skill、模板使用相同
+authoring surface 验证；公开作者合同和普通/原生提示回归纳入完整 `llm_authoring_gate`。
+
 所有列出的 curve/assess smoke 都会物化本地价格、`stock_basic.csv` 和 `trade_calendar.csv` fixture，
 不要求 TuShare token。真实回测使用 panel 同目录的两个 sidecar；需要指数行情的策略还要求可访问
 AkShare，或在 `LOCAL_DATA_DIR` 中提供确定性指数 fixture。

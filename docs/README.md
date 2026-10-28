@@ -1,7 +1,7 @@
 # Docs Index
 
 Status: active
-Last verified: 2026-10-13
+Last verified: 2026-10-28
 
 本页是主项目文档的唯一总入口。子系统细节由各自索引维护；已完成计划、旧审计和评分
 快照不留在活动文档树中，需要时从 Git 历史取回。
@@ -9,6 +9,22 @@ Last verified: 2026-10-13
 当前公共发行面只有完整 V1 工作区；独立 alpha 公共包已退役。每个 Web catalog 目录独立拥有
 `config.ini`、`strategy.py` 和与源码哈希绑定的 LLM 描述；同名策略文件只可作为对照，不能自动同步、
 互相导入或抽取跨策略公共公式。
+
+标准模板接线与策略隔离合同见 `strategies/API.md`；正式回测、同名节点隔离、辅助函数及参数变更失效
+由 `tests/test_strategy_runtime_isolation.py` 覆盖，并纳入完整 `llm_authoring_gate`。
+
+规则类策略边界以 `docs/PRODUCT_BOUNDARY.md` 和 `strategies/API.md` 为准；
+`.agents/skills/strategy-research/SKILL.md`、标准模板和作者合同均明确禁止机器学习训练、预测及拟合评分器，
+包括预训练或把学习得到的树/权重嵌入源码。描述性统计与显式规则参数迭代仍允许。
+
+当前 29-owner 正式金融/性能协议、配对续跑与资源保护见 `docs/validation/pydantic.md` 的 Web 配对验收合同；
+入口为 `tools/build_web27_protocol.py` 和 `tools/rewrite_acceptance.py`，协议测试在 `tests/test_rewrite_acceptance_capture.py`。
+
+观测器采用单次进程树/USS 读取；测量源码固定、完整工作负载复用和中断恢复同样由上述协议测试覆盖。
+
+2026-10-27 本轮改用 `rewrite_acceptance.py --final-returns-only`，仅验收 29 个策略最终累计收益率精确一致；
+性能验收已停止，策略生产保持暂停。实现为 `tools/rewrite_acceptance_final_returns.py`，
+专项测试为 `tests/test_web_final_returns_acceptance.py`；该报告不构成完整金融或性能验收证据。
 
 ## 权威层级
 
@@ -26,53 +42,20 @@ Last verified: 2026-10-13
 - **`CONTRIBUTING.md`** - 贡献指南：工作流程、PR 规范、验证要求
 
 ### 核心文档
-- `docs/agent/CODEX_PLUGIN.md` - JSHS companion plugin 的安装形态、完整 checkout 依赖和公开发布边界。
-- `OPEN_SOURCE_RELEASE.md` - 开源边界、完整公共源码导出、数据授权和发布前检查。
-- `docs/full/public_release.md` - V1 完整功能公共发行版的范围、安装、数据、Web 安全和导出候选 CI 验证。
-- 公开候选的包声明须全部落盘，包含共享量化/因子运行包和通用模板；生成的私有因子继续排除。
-- 验证提速的相似度阈值等价、清单单次扫描、Git 原始内容批量读取及无本地数据的因果性夹具，
-  见 `docs/validation/pydantic.md`；完整 required CI 和覆盖率门槛继续执行。
-- `docs/full/public_readme_zh.md` - 公共仓库根目录 `README_CN.md` 的中文安装、运行和边界说明。
-- `docs/handbook.md` - V1 运行合同：信号时点 TopN、统一成交约束、按日 PIT/ST 资格列，以及配置、缓存、Web 有限任务队列、Ruff / Prettier 风格规则、格式修复命令和验证。
-- `docs/parallelization.md` - 多核并行化指南：股票特征分区、稳定 rolling、日期分组、按需特征、Pandas 并发隔离、缓存阶段边界和实际 owner 性能验收。
-- 共享计划的 stock/date 分阶段调度、日期块打包与广播索引复用、补偿 rolling 的状态边界、实际 worker
-  计数及兼容 NumPy/Numba 后端见 `docs/parallelization.md`；exact 专项覆盖见 `docs/validation/pydantic.md`。
-- 原生依赖已升级为 Numba 0.68.0 / llvmlite 0.50.0；CI 保留支持 Python 3.11 的 NumPy 2.4.6，
-  Python 3.12 的 NumPy 2.5.3 验证边界见 `docs/validation/pydantic.md`，安装命令见根目录 `README.md`。
-- Web 策略批量回测使用有限任务队列和受内存预算限制的独立 worker 进程；同一请求内复用 RuntimeHost，
-  保留两段导出。配置项与取消/租约边界见 `web/README.md`，owner 分工见 `docs/architecture/CURRENT_ARCHITECTURE.md`。
-- 两段导出间的同结果纯产物投影复用与释放边界见 `docs/architecture/CURRENT_ARCHITECTURE.md`；
-  请求/参数隔离和完整输出链计时的验证口径见 `docs/validation/pydantic.md`。策略公式保持各自所有权。
-- 通用 JSON 整块投影的 dtype/行行为兼容、generation 校验对象生命周期及股票/指数共同冻结的配对
-  验证边界见 `docs/validation/pydantic.md`；阶段回放不能替代全回测性能验收。
-- Codex 隔离改造第七轮本地 full/all **33 步骤通过**（3981 个 Python 测试、281 个前端测试、全部 coverage/type/默认性能基线）；资源与平台 skip、当前源码模型及正式上线专项仍待验。页面闭环、依赖修复、同策略版本与真实 Docker 证据见执行计划第 15 节及 `docs/validation/pydantic.md`。
-- 进程 version 1 类型合同、公共租约 binding 和配对阶段性能的 BLOCK/DEFER/ACCEPT 决策规则见
-  `docs/architecture/CURRENT_ARCHITECTURE.md`；协议与证据验证入口见 `docs/validation/pydantic.md`。
-- 真实 Web 配对的指数冻结、网络回退拒绝、共同金融 oracle、计时/峰值结束握手与逐样本留存，见
-  `docs/validation/pydantic.md` 的 Web 配对采集合同及 `tests/test_rewrite_acceptance_capture.py`。
-- Windows 个人策略并发首次保存的目录身份核对与部署目录/链接越界拒绝，见同一 validation 合同
-  和 `web/tests/test_strategy_artifact_store.py`。
-- 节点缓存的 128-entry / 64 MiB 双重边界、缓存数组所有权复用和输出边界下的保守融合见
-  `docs/architecture/CURRENT_ARCHITECTURE.md`“会话状态”；专项验证与诊断/正式性能证据的区分见
-  `docs/validation/pydantic.md`。
-- 宿主计划解析、隔离会话缓存、串行查询/关闭及资源清理与计费边界见
-  `docs/architecture/CURRENT_ARCHITECTURE.md`“会话状态”；计划和并发回归在 `tests/test_runtime_plan_resolution.py`，
-  资源清理回归在 `tests/test_runtime_reset.py`。
-- 初始化阶段之间的取消、资源拒绝后保留既有计划，以及故障收尾保留原异常并继续后续清理，见
-  `tests/test_runtime_host.py`；进程状态逐项重置和清理日志失效回归见 `tests/test_runtime_reset.py`。
-- 回测框架统一交易日历合同见 `backtest/trade_calendar.py` 与架构文档；输入容器一致性、异常日期
-  拒绝、执行顺序及窗口边界分别由 `tests/test_backtest_trade_calendar.py`、`tests/test_execution_state_machine.py`
-  和固定调仓/账本专项验证，详细协议见 `docs/validation/pydantic.md`。
-- 回测取消的阶段检查、六引擎中断后账户隔离、结果提交截止点和 cancelled 终态见
-  `tests/test_backtest_cancellation.py` 与 `docs/validation/pydantic.md`；调用与 CLI 语义见 `README.md`。
-- 会话身份、加载、终态与通知合同见同一架构文档的主调用链说明；bootstrap 包装器、日志退出和
-  离线 CLI 与次生报告错误的验证入口见 `docs/validation/pydantic.md` 及对应会话专项。
-- Windows MiniRacer 中文路径修复、0.14.1 依赖约束及真实原生子进程回归见 `README.md` 安装说明、
-  `tests/test_miniracer_windows_path.py` 和 `docs/validation/pydantic.md`。
-- `strategies/templates/native_feature_graph_template.py` - 可运行的 native FeatureGraph 参考模板：股票内节点、barrier、输出契约和 signal 消费边界。
-- `docs/architecture/SINGLE_BACKTEST_PARALLEL_DAG_REFACTOR_PLAN_2026-09-05.md` - 已完成的单次回测多核加速记录（`DONE`）：节点级 Feature DAG、并行 wave、交易状态串行和既有验收证据。
-- `docs/architecture/V1_RESIDENT_RUNTIME_LUNA_EXECUTION_PLAN_2026-09-09.md` - 常驻增量运行时的 GPT 5.6 Luna 执行入口（L21 本地 full/all gate 已完成；Web27 `_004` 仅部分完成，正式 exact/performance 仍为 `DEFERRED_RESOURCE`/`NOT_MEASURED`）：文件级任务、启动指令与交接表；27 个 Web 策略结果 exact、逐项真实性能不下降，最后集中全量验收；取代旧 R0/R3 倍数收益闸门，不代表外部正式验收已完成。
-- [动态目标仓位重构计划](architecture/DYNAMIC_TARGET_WEIGHT_REFACTOR_PLAN_2026-09-15.md) - `IMPLEMENTING / CLI CURVE + ASSESS, WEB CURVE`：已实施绝对权重、无槽位编译、逐日 runner、共享 broker 的 T+1/买入预算与实际账本 `assess`；执行日 PIT 资格变化、受阻卖出恢复、方向性涨跌停和现金缩量均有账本回归。标准 CLI 支持 `curve/assess`，checked-in Web reference 仍仅 `curve`，风险覆盖和其他未适配组合能力仍明确拒绝。
+
+- `docs/handbook.md` - 日常操作、数据准备、交易语义、验证命令与长任务进度。
+- `docs/architecture/CURRENT_ARCHITECTURE.md` - 会话/准备/执行/发布合同、账户政策、数据所有权和依赖边界。
+- `docs/architecture/MODULE_OWNERSHIP.md` - 模块职责与消费者；数量从实际 inventory 审计读取。
+- `docs/validation/pydantic.md` - 必须保留的验证合同、证据边界与相关专项测试。
+- `docs/parallelization.md` - 并行调度、状态边界与真实性能验收。
+- `strategies/API.md` - 策略 API 与能力合同；模板选择见 `strategies/templates/README.md`。
+- `web/README.md` - Web 的使用、维护、鉴权与运行边界，含策略库单 worker 预算、Windows commit/物理内存准入与回收。
+- `docs/agent/CODEX_PLUGIN.md` - JSHS companion plugin 的安装与完整 checkout 依赖。
+- `OPEN_SOURCE_RELEASE.md`、`docs/full/public_release.md` - 数据授权、完整公共源码导出与发布验证。
+- `docs/full/public_readme_zh.md` - 公共仓库的中文安装与运行说明。
+
+本索引只负责定位：当前规则在上述文档维护，历史测量与阶段结果在对应执行记录维护。
+不在索引重复测试数量、覆盖率、依赖版本和运行合同。
 
 ### 开发指南
 
@@ -89,9 +72,13 @@ Web 阅读体验与故障提示分层见 `web/README.md`：固定页签、手机
 - E08 的依赖安全更新、单股滚动结果对齐及动态能力清单验证见 `docs/validation/pydantic.md`；全市场配对保留原资源准入条件。
 - [Codex Web 策略生产隔离与源码保密执行计划](architecture/CODEX_WEB_STRATEGY_ISOLATION_EXECUTION_PLAN_2026-10-12.md) - `IMPLEMENTING / M1_BASIC_CLOSED_LOOP_PASS`：保留 Python SDK，含 40 个任务、依赖、26 条验收及文件落点。P6 五项真实统一复验已同源码通过；第 14 节保留历史失败和剩余验收。P7 的团队内部本机部署与个人 Plus/Pro 认证边界、金融 golden 修复、对抗提示资源待验、完整门禁发现的依赖环及修复见第 15 节；未开放普通用户。
 - `docs/agent/CODEX_ONLY_WORKFLOW.md` - Codex 单策略生产、参数圆整、promotion、campaign 和 sealed holdout 的当前工作流。
-- Web 提示、公开作者合同与本地策略技能的择时选择原则见 `docs/handbook.md`“Codex 策略生产”：按假设选择，
-  平等参考无额外择时/指数/宽度/波动/成交活跃度，区分模式支持和实际数据；固定条件、同策略迭代和达标即停不变。
+- Web 提示、公开作者合同、本地及 companion plugin 技能的指标、横截面、市场状态与择时选择原则见
+  `docs/handbook.md`“Codex 策略生产”：按假设和实际输入选择，不预设方法组合；完整能力地图加按需独立
+  接线，带公式示例仅作可选回归参考。固定条件、同策略迭代和首次有效达标即停不变。
   对应公开合同与生成提示回归见 `docs/validation/pydantic.md`。
+- 自定义横截面入口及数据、资格掩码、因果性、阶段、图依赖和资源边界见
+  `strategies/templates/CAPABILITY_WIRING.md`“自定义横截面计算”；本地技能与 Web `custom_cross_section`
+  合同同步，六种内置变换不构成公式白名单，不改变既有迭代流程。
 - 迭代诊断的四类观察、指标别名、缺失值和成本/持有跨度口径见 `docs/handbook.md`“Codex 策略生产”及
   `docs/validation/pydantic.md`；Web 普通生成、原生研究和本地技能共用“先诊断再修改”的原则。
 - `web/README.md#codex-策略生产面板` - Python SDK 本机登录、六种组合动画（含 TopN 入槽、买卖日期与槽位资产面积）与三种模式、固定条件回测、个人策略保存/重跑、补充要求与继续研究；普通用户发布和认证限制见执行计划，验证边界见 `docs/validation/pydantic.md`。
@@ -220,8 +207,9 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `factor_runtime/visualization.py` - 因子图表的无界面 PNG/HTML 导出；渲染不创建桌面窗口，退出时恢复调用方样式。
 - **`docs/strategy_development/README.md`** - 策略开发指南：Profile 选择、工作流程、示例
 - `strategies/API.md` - 策略作者唯一公共 API、能力清单、参数圆整规则
-- `strategies/templates/README.md` - 模板角色、阅读顺序和完整 showcase 入口
+- `strategies/templates/README.md` - 模板角色、完整能力地图、按需独立接线和可选组合回归参考
 - `strategies/templates/FRAMEWORK_CAPABILITIES.md` - agent-facing 完整能力、feature_scope、并行和 runtime 边界
+- `strategies/templates/CAPABILITY_WIRING.md` - 按需独立接线，不附投资公式，不规定指标、方向、横截面或择时组合
 - `strategies/templates/capability_showcase.py` - 覆盖标准 V1 多项能力的 `REFERENCE_ONLY` 代码参考
 - `strategies/authoring/recipes/` - 作者指南：常见失败、数据字段、能力选择
 
@@ -262,3 +250,9 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `D:\项目\engine_v3\README.md` - 位于主项目上级目录的独立 V3 项目；其测试和发布在 sibling 项目内维护。
 
 策略报告导出：报告基本信息、样本设计、绩效摘要及数据追溯由 `web/library_reports.py` 生成；区间口径见 [验证协议](validation/pydantic.md)。
+
+- 统一横截面声明、样本准备、OLS/WLS 与 panel 单股查看见 `strategies/templates/CAPABILITY_WIRING.md`；
+  实现由 `strategies/cross_section_contract.py`、`strategies/cross_section_policy.py`、
+  `strategies/cross_section_ops.py` 和现有 FeatureGraph 执行器共同承担。
+- 横截面本地收口证据、最终源码重放入口及仍待资源/既有复杂度门禁的状态见
+  [验证协议](validation/pydantic.md)末尾的 2026-10-28 记录。

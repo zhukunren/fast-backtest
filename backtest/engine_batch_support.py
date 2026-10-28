@@ -261,7 +261,7 @@ def execute_panel_plan(
         ).execute(panel)
         return result.column_store, result.buy_raw, result.sell_raw, result.feature_names
     advanced = getattr(descriptor, "advanced", None)
-    cross_section_transforms = getattr(advanced, "cross_section_transforms", ())
+    cross_section_specs = getattr(advanced, "cross_section_specs", ())
     signal_kernel = getattr(plan, "signal_kernel", None)
     signal_kernel_parallel = bool(
         signal_kernel is not None
@@ -282,7 +282,7 @@ def execute_panel_plan(
         effective_threads > 1
         and panel.row_count >= threshold
         and date_count > 1
-        and bool(getattr(spec, "use_market_features", False) or cross_section_transforms or signal_kernel_parallel)
+        and bool(cross_section_specs or signal_kernel_parallel)
     )
     if not (stock_partition_candidate or stage_parallel_candidate or shared_feature_parallel):
         if requested_threads != 1 and memory_reason:

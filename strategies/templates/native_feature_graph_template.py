@@ -13,8 +13,15 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch
-from strategies.native_feature_runtime import make_native_stock_feature_graph, stock_pct_change, stock_rolling
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    make_native_stock_feature_graph,
+    stock_pct_change,
+    stock_rolling,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -25,10 +32,6 @@ STRATEGY_META = {
     "sort_spec": ["-candidate_priority"],
     "portfolio_num_j": 1,
     "portfolio_num_i": 1,
-    "use_market_features": False,
-    "market_rank_specs": [],
-    "market_aggregate_specs": [],
-    "market_feature_passthrough_cols": [],
     "use_index_timing": False,
     "use_board_timing": False,
     "require_board_member": False,
@@ -105,6 +108,3 @@ class Strategy(BaseStrategy):
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return _compute_panel_signals(panel)
-
-
-__all__ = ["FEATURE_GRAPH", "STRATEGY_META", "Strategy"]

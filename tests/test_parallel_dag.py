@@ -92,7 +92,7 @@ def _run(strategy, descriptor, panel, *, executor=None, workers=1):
     return DecisionProgramExecutor(
         descriptor=descriptor,
         strategy=strategy,
-        spec=SimpleNamespace(use_market_features=False),
+        spec=SimpleNamespace(),
         profile_timing=False,
         timings={},
         parallel_executor=executor,
@@ -144,7 +144,7 @@ def test_mixed_scope_feature_graph_parallel_equivalence() -> None:
     plan = StrategyPlan.compile(
         module_path="tests.mixed_scope_graph", strategy=strategy, execution_mode="panel", feature_graph=graph
     )
-    descriptor = SimpleNamespace(plan=plan, strategy=strategy, advanced=SimpleNamespace(cross_section_transforms=()))
+    descriptor = SimpleNamespace(plan=plan, strategy=strategy, advanced=SimpleNamespace(cross_section_specs=()))
     sequential = _run(strategy, descriptor, panel)
     with ThreadPoolExecutor(max_workers=4, thread_name_prefix="test-graph") as executor:
         parallel = _run(strategy, descriptor, panel, executor=executor, workers=4)
@@ -177,7 +177,7 @@ def test_date_signal_kernel_parallel_equivalence() -> None:
     plan = StrategyPlan.compile(
         module_path="tests.date_signal_kernel", strategy=strategy, execution_mode="panel", signal_kernel=_SignalKernel()
     )
-    descriptor = SimpleNamespace(plan=plan, strategy=strategy, advanced=SimpleNamespace(cross_section_transforms=()))
+    descriptor = SimpleNamespace(plan=plan, strategy=strategy, advanced=SimpleNamespace(cross_section_specs=()))
     sequential = _run(strategy, descriptor, panel)
     with ThreadPoolExecutor(max_workers=3, thread_name_prefix="test-signal") as executor:
         parallel = _run(strategy, descriptor, panel, executor=executor, workers=3)
@@ -233,7 +233,7 @@ def test_standard_native_feature_graph_uses_both_stock_and_date_waves() -> None:
     plan = StrategyPlan.compile(
         module_path="tests.standard_native_graph", strategy=strategy, execution_mode="panel", feature_graph=graph
     )
-    descriptor = SimpleNamespace(plan=plan, strategy=strategy, advanced=SimpleNamespace(cross_section_transforms=()))
+    descriptor = SimpleNamespace(plan=plan, strategy=strategy, advanced=SimpleNamespace(cross_section_specs=()))
     sequential = _run(strategy, descriptor, panel)
     with ThreadPoolExecutor(max_workers=3, thread_name_prefix="test-native") as executor:
         parallel = _run(strategy, descriptor, panel, executor=executor, workers=3)

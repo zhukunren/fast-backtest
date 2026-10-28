@@ -20,7 +20,6 @@ from .advanced import (
     AdvancedStrategySpec,
     AuxiliaryDataSpec,
     BoardTimingSpec,
-    CrossSectionTransformSpec,
     IndexTimingSpec,
     PortfolioConstructionSpec,
     PositionPolicySpec,
@@ -30,34 +29,6 @@ from .advanced import (
 )
 
 COMPLETE_SPEC_SCHEMA_VERSION = "3.0"
-
-
-@dataclass(frozen=True)
-class MarketRankSpec:
-    feature_col: str
-    rank_col: str
-    pct_col: str
-    count_col: str
-    ascending: bool
-
-    def to_dict(self) -> dict:
-        return {
-            "feature_col": str(self.feature_col),
-            "rank_col": str(self.rank_col),
-            "pct_col": str(self.pct_col),
-            "count_col": str(self.count_col),
-            "ascending": bool(self.ascending),
-        }
-
-
-@dataclass(frozen=True)
-class MarketAggregateSpec:
-    source_col: str
-    output_col: str
-    agg: str
-
-    def to_dict(self) -> dict:
-        return {"source_col": str(self.source_col), "output_col": str(self.output_col), "agg": str(self.agg)}
 
 
 @dataclass(frozen=True)
@@ -71,11 +42,7 @@ class StrategySpec:
     require_board_member: bool
     portfolio_num_j: int
     portfolio_num_i: int
-    use_market_features: bool = False
     feature_scope: str = "stock"
-    market_rank_specs: tuple[MarketRankSpec, ...] = ()
-    market_aggregate_specs: tuple[MarketAggregateSpec, ...] = ()
-    market_feature_passthrough_cols: tuple[str, ...] = ()
     name: str = ""
     hypothesis: str = ""
     required_fields: tuple[str, ...] = ()
@@ -95,11 +62,7 @@ class StrategySpec:
             "require_board_member": bool(self.require_board_member),
             "portfolio_num_j": int(self.portfolio_num_j),
             "portfolio_num_i": int(self.portfolio_num_i),
-            "use_market_features": bool(self.use_market_features),
             "feature_scope": str(self.feature_scope),
-            "market_rank_specs": [item.to_dict() for item in self.market_rank_specs],
-            "market_aggregate_specs": [item.to_dict() for item in self.market_aggregate_specs],
-            "market_feature_passthrough_cols": list(self.market_feature_passthrough_cols),
             "name": str(self.name),
             "hypothesis": str(self.hypothesis),
             "required_fields": list(self.required_fields),
@@ -358,162 +321,12 @@ def _required_string(value: Any, *, field: str) -> str:
     return out
 
 
-def _parse_market_rank_spec_item(raw: Any, *, index: int) -> MarketRankSpec:
-    if not isinstance(raw, dict):
-        raise ConfigurationError(f"market_rank_specs[{index}] 类型不支持: {type(raw).__name__} (需要 dict)")
-    prefix = f"market_rank_specs[{index}]"
-    required_keys = ("feature_col", "rank_col", "pct_col", "count_col", "ascending")
-    missing = [key for key in required_keys if key not in raw]
-    if missing:
-        raise ConfigurationError(f"{prefix} 缺少字段: {missing}")
-    return MarketRankSpec(
-        feature_col=_required_string(raw.get("feature_col"), field=f"{prefix}.feature_col"),
-        rank_col=_required_string(raw.get("rank_col"), field=f"{prefix}.rank_col"),
-        pct_col=_required_string(raw.get("pct_col"), field=f"{prefix}.pct_col"),
-        count_col=_required_string(raw.get("count_col"), field=f"{prefix}.count_col"),
-        ascending=_require_bool(raw.get("ascending"), field=f"{prefix}.ascending"),
-    )
-
-
 _MARKET_AGGREGATE_AGGS = {"mean", "sum", "median", "count", "min", "max", "std"}
 _MARKET_FEATURE_INTERNAL_COLUMNS = {"__market_rank_row_order__", "__risk_portfolio_position_ratio_input__"}
 _MARKET_FEATURE_RESERVED_COLUMNS = frozenset(
     str(column).casefold()
     for column in (*OHLCV_COLS, *SIGNAL_COLS_ALL, RISK_COL_NEXT_UP_LIMIT_OK, *_MARKET_FEATURE_INTERNAL_COLUMNS)
 )
-
-
-def _parse_market_aggregate_spec_item(raw: Any, *, index: int) -> MarketAggregateSpec:
-    if not isinstance(raw, dict):
-        raise ConfigurationError(f"market_aggregate_specs[{index}] 类型不支持: {type(raw).__name__} (需要 dict)")
-    prefix = f"market_aggregate_specs[{index}]"
-    required_keys = ("source_col", "output_col", "agg")
-    missing = [key for key in required_keys if key not in raw]
-    if missing:
-        raise ConfigurationError(f"{prefix} 缺少字段: {missing}")
-    agg = _required_string(raw.get("agg"), field=f"{prefix}.agg").casefold()
-    if agg not in _MARKET_AGGREGATE_AGGS:
-        allowed = ", ".join(sorted(_MARKET_AGGREGATE_AGGS))
-        raise ConfigurationError(f"{prefix}.agg={agg!r} 不支持；可选: {allowed}")
-    return MarketAggregateSpec(
-        source_col=_required_string(raw.get("source_col"), field=f"{prefix}.source_col"),
-        output_col=_required_string(raw.get("output_col"), field=f"{prefix}.output_col"),
-        agg=agg,
-    )
-
-
-def parse_market_aggregate_specs(raw: Any) -> tuple[MarketAggregateSpec, ...]:
-    if raw is None:
-        return ()
-    if not isinstance(raw, (list, tuple)):
-        raise ConfigurationError(f"market_aggregate_specs 类型不支持: {type(raw).__name__} (需要 list/tuple)")
-    specs = tuple(_parse_market_aggregate_spec_item(item, index=idx) for idx, item in enumerate(raw))
-    seen_output_cols: set[str] = set()
-    for spec in specs:
-        key = spec.output_col.casefold()
-        if key in seen_output_cols:
-            raise ConfigurationError(f"market_aggregate_specs 输出列重复: {spec.output_col!r}")
-        seen_output_cols.add(key)
-    return specs
-
-
-def parse_market_rank_specs(raw: Any, *, use_market_features: bool) -> tuple[MarketRankSpec, ...]:
-    if raw is None:
-        if use_market_features:
-            raise ConfigurationError("use_market_features=True 时必须配置非空 market_rank_specs。")
-        return ()
-    if not isinstance(raw, (list, tuple)):
-        raise ConfigurationError(f"market_rank_specs 类型不支持: {type(raw).__name__} (需要 list/tuple)")
-    specs = tuple(_parse_market_rank_spec_item(item, index=idx) for idx, item in enumerate(raw))
-    if use_market_features and not specs:
-        raise ConfigurationError("use_market_features=True 时必须配置非空 market_rank_specs。")
-    seen_output_cols: set[str] = set()
-    feature_col_keys = {spec.feature_col.casefold() for spec in specs}
-    for spec in specs:
-        for field_name, col in (("rank_col", spec.rank_col), ("pct_col", spec.pct_col), ("count_col", spec.count_col)):
-            key = col.casefold()
-            if key in feature_col_keys:
-                raise ConfigurationError(f"market_rank_specs {field_name} 不能与 feature_col 重名: {col!r}")
-            if key in seen_output_cols:
-                raise ConfigurationError(f"market_rank_specs 输出列重复: {col!r}")
-            seen_output_cols.add(key)
-    return specs
-
-
-def validate_market_feature_specs(
-    *,
-    use_market_features: bool,
-    market_rank_specs: tuple[MarketRankSpec, ...],
-    market_aggregate_specs: tuple[MarketAggregateSpec, ...],
-    market_feature_passthrough_cols: tuple[str, ...] = (),
-) -> None:
-    declarations: list[tuple[str, str]] = []
-    for index, rank_spec in enumerate(market_rank_specs):
-        declarations.extend(
-            (
-                (f"market_rank_specs[{index}].feature_col", rank_spec.feature_col),
-                (f"market_rank_specs[{index}].rank_col", rank_spec.rank_col),
-                (f"market_rank_specs[{index}].pct_col", rank_spec.pct_col),
-                (f"market_rank_specs[{index}].count_col", rank_spec.count_col),
-            )
-        )
-    for index, aggregate_spec in enumerate(market_aggregate_specs):
-        declarations.extend(
-            (
-                (f"market_aggregate_specs[{index}].source_col", aggregate_spec.source_col),
-                (f"market_aggregate_specs[{index}].output_col", aggregate_spec.output_col),
-            )
-        )
-    declarations.extend(
-        (f"market_feature_passthrough_cols[{index}]", column)
-        for index, column in enumerate(market_feature_passthrough_cols)
-    )
-    reserved = sorted(
-        (
-            f"{field}={column!r}"
-            for field, column in declarations
-            if column.casefold() in _MARKET_FEATURE_RESERVED_COLUMNS
-            or (column.startswith("__") and column.endswith("__"))
-        ),
-        key=str.casefold,
-    )
-    if reserved:
-        raise ConfigurationError(f"市场特征声明不能使用框架保留列: {reserved}")
-
-    if use_market_features and not market_rank_specs and not market_aggregate_specs:
-        raise ConfigurationError(
-            "use_market_features=True 时必须配置非空 market_rank_specs 或 market_aggregate_specs。"
-        )
-    rank_feature_keys = {spec.feature_col.casefold() for spec in market_rank_specs}
-    aggregate_source_keys = {spec.source_col.casefold() for spec in market_aggregate_specs}
-    source_keys = rank_feature_keys | aggregate_source_keys
-    output_cols: dict[str, str] = {}
-    for rank_spec in market_rank_specs:
-        for field_name, col in (
-            ("rank_col", rank_spec.rank_col),
-            ("pct_col", rank_spec.pct_col),
-            ("count_col", rank_spec.count_col),
-        ):
-            key = col.casefold()
-            if key in source_keys:
-                raise ConfigurationError(f"market_rank_specs {field_name} 不能与市场特征源列重名: {col!r}")
-            if key in output_cols:
-                raise ConfigurationError(f"市场特征输出列重复: {col!r}")
-            output_cols[key] = col
-    for aggregate_spec in market_aggregate_specs:
-        key = aggregate_spec.output_col.casefold()
-        if key in source_keys:
-            raise ConfigurationError(
-                f"market_aggregate_specs output_col 不能与市场特征源列重名: {aggregate_spec.output_col!r}"
-            )
-        if key in output_cols:
-            raise ConfigurationError(f"市场特征输出列重复: {aggregate_spec.output_col!r}")
-        output_cols[key] = aggregate_spec.output_col
-    passthrough_keys = {col.casefold() for col in market_feature_passthrough_cols}
-    duplicate_passthrough = passthrough_keys & set(output_cols)
-    if duplicate_passthrough:
-        dup = sorted(duplicate_passthrough)
-        raise ConfigurationError(f"market_feature_passthrough_cols 不能与市场特征输出列重名: {dup}")
 
 
 def _contract_issue(*, severity: str, code: str, message: str) -> dict[str, str]:
@@ -771,15 +584,20 @@ def _build_strategy_spec_from_meta(meta: dict[str, Any]) -> StrategySpec:
             "包含: sort_spec, portfolio_num_j, portfolio_num_i。"
         )
     removed_meta_keys = {
-        "use_market_rank": "use_market_features",
-        "market_feature_source_col": "market_rank_specs",
-        "market_rank_feature_col": "market_rank_specs",
-        "market_rank_passthrough_cols": "market_feature_passthrough_cols",
-        "market_rank_col": "market_rank_specs",
-        "market_rank_ascending": "market_rank_specs",
-        "market_rank_output_col": "market_rank_specs",
-        "market_rank_pct_col": "market_rank_specs",
-        "market_rank_count_col": "market_rank_specs",
+        "use_market_features": "cross_section_specs",
+        "market_rank_specs": "cross_section_specs",
+        "market_aggregate_specs": "cross_section_specs",
+        "market_feature_passthrough_cols": "feature output columns",
+        "cross_section_transform_specs": "cross_section_specs",
+        "use_market_rank": "cross_section_specs",
+        "market_feature_source_col": "cross_section_specs",
+        "market_rank_feature_col": "cross_section_specs",
+        "market_rank_passthrough_cols": "cross_section_specs",
+        "market_rank_col": "cross_section_specs",
+        "market_rank_ascending": "cross_section_specs",
+        "market_rank_output_col": "cross_section_specs",
+        "market_rank_pct_col": "cross_section_specs",
+        "market_rank_count_col": "cross_section_specs",
     }
     for old_key, new_key in removed_meta_keys.items():
         if old_key in meta:
@@ -809,21 +627,9 @@ def _build_strategy_spec_from_meta(meta: dict[str, Any]) -> StrategySpec:
     price_columns = parse_price_columns(meta.get("price_columns", meta.get("required_price_columns")))
     use_index_timing = _require_bool(meta.get("use_index_timing", False), field="use_index_timing")
     use_board_timing = _require_bool(meta.get("use_board_timing", False), field="use_board_timing")
-    use_market_features = _optional_bool(meta.get("use_market_features"), field="use_market_features", default=False)
     feature_scope = _optional_string(meta.get("feature_scope"), field="feature_scope", default="stock").casefold()
     if feature_scope not in {"stock", "cross_section"}:
         raise ConfigurationError("feature_scope 必须为 'stock' 或 'cross_section'。")
-    market_aggregate_specs = parse_market_aggregate_specs(meta.get("market_aggregate_specs"))
-    market_rank_specs = parse_market_rank_specs(meta.get("market_rank_specs"), use_market_features=False)
-    market_feature_passthrough_cols = parse_string_columns(
-        meta.get("market_feature_passthrough_cols"), field="market_feature_passthrough_cols"
-    )
-    validate_market_feature_specs(
-        use_market_features=use_market_features,
-        market_rank_specs=market_rank_specs,
-        market_aggregate_specs=market_aggregate_specs,
-        market_feature_passthrough_cols=market_feature_passthrough_cols,
-    )
     board_raw = meta.get("board_index_code", meta.get("board_index_codes", ""))
     if isinstance(board_raw, str):
         board_token_list = [s.strip() for s in str(board_raw).split(",") if s.strip()]
@@ -862,11 +668,7 @@ def _build_strategy_spec_from_meta(meta: dict[str, Any]) -> StrategySpec:
         require_board_member=require_board_member,
         portfolio_num_j=num_j,
         portfolio_num_i=num_i,
-        use_market_features=use_market_features,
         feature_scope=feature_scope,
-        market_rank_specs=market_rank_specs,
-        market_aggregate_specs=market_aggregate_specs,
-        market_feature_passthrough_cols=market_feature_passthrough_cols,
         name=name,
         hypothesis=hypothesis,
         required_fields=required_fields,
@@ -977,10 +779,7 @@ __all__ = [
     "BoardTimingSpec",
     "COMPLETE_SPEC_SCHEMA_VERSION",
     "CompleteStrategySpec",
-    "CrossSectionTransformSpec",
     "IndexTimingSpec",
-    "MarketAggregateSpec",
-    "MarketRankSpec",
     "PortfolioConstructionSpec",
     "PositionPolicySpec",
     "ReferenceSeriesSpec",
@@ -994,15 +793,12 @@ __all__ = [
     "get_strategy_risk_config",
     "get_strategy_runtime_specs",
     "get_strategy_spec",
-    "parse_market_aggregate_specs",
-    "parse_market_rank_specs",
     "parse_price_columns",
     "parse_sort_spec",
     "parse_string_columns",
     "resolve_complete_strategy_parameters",
     "resolve_strategy_parameters",
     "validate_board_timing_config",
-    "validate_market_feature_specs",
     "validate_strategy_contract",
     "write_complete_strategy_spec",
 ]

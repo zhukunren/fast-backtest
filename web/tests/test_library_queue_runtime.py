@@ -70,6 +70,73 @@ def test_competing_admission_and_worker_slots_are_atomic(owner):
         lease.cancel()
 
 
+def test_commit_aware_admission_requires_both_physical_startup_and_full_commit(owner):
+    gib = 1024**3
+    settings = WebWorkerSettings(workers=1, memory_bytes=4 * gib)
+    lease = owner.enqueue(["alpha"], settings)
+    slot = None
+    try:
+        assert owner.claim_slot(lease, settings, gib, available_commit=16 * gib) is None
+        assert owner.claim_slot(lease, settings, 2 * gib, available_commit=5 * gib - 1) is None
+        slot = owner.claim_slot(lease, settings, 2 * gib, available_commit=5 * gib)
+        assert slot is not None
+    finally:
+        if slot:
+            owner.release_slot(slot)
+        lease.cancel()
+
+
+def test_unknown_commit_preserves_full_physical_memory_reserve(owner):
+    gib = 1024**3
+    settings = WebWorkerSettings(workers=1, memory_bytes=4 * gib)
+    lease = owner.enqueue(["alpha"], settings)
+    slot = None
+    try:
+        assert owner.claim_slot(lease, settings, 5 * gib - 1) is None
+        slot = owner.claim_slot(lease, settings, 5 * gib)
+        assert slot is not None
+    finally:
+        if slot:
+            owner.release_slot(slot)
+        lease.cancel()
+
+
+def test_commit_admission_accounts_for_other_slots_atomically(owner):
+    gib = 1024**3
+    settings = WebWorkerSettings(workers=2, memory_bytes=4 * gib)
+    lease = owner.enqueue(["alpha", "beta"], settings)
+    slots = []
+    try:
+        first = owner.claim_slot(lease, settings, 2 * gib, available_commit=5 * gib)
+        assert first is not None
+        slots.append(first)
+        assert owner.claim_slot(lease, settings, 3 * gib - 1, available_commit=16 * gib) is None
+        assert owner.claim_slot(lease, settings, 3 * gib, available_commit=9 * gib - 1) is None
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            claimed = list(
+                pool.map(lambda _: owner.claim_slot(lease, settings, 3 * gib, available_commit=9 * gib), range(2))
+            )
+        slots.extend(slot for slot in claimed if slot)
+        assert len(slots) == 2
+    finally:
+        for slot in slots:
+            owner.release_slot(slot)
+        lease.cancel()
+
+
+def test_library_defaults_fit_measured_peaks_and_preserve_explicit_overrides(monkeypatch):
+    monkeypatch.delenv("WEB_BACKTEST_WORKERS", raising=False)
+    monkeypatch.delenv("WEB_BACKTEST_WORKER_RESERVE_MB", raising=False)
+    assert WebWorkerSettings.for_library().workers == 1
+    assert WebWorkerSettings.for_library().memory_bytes == 6 * 1024**3
+    assert WebWorkerSettings.from_environment().memory_bytes == 2 * 1024**3
+    monkeypatch.setenv("WEB_BACKTEST_WORKERS", "2")
+    monkeypatch.setenv("WEB_BACKTEST_WORKER_RESERVE_MB", "8192")
+    settings = WebWorkerSettings.for_library()
+    assert settings.workers == min(2, __import__("os").cpu_count() or 1)
+    assert settings.memory_bytes == 8 * 1024**3
+
+
 def test_queue_keeps_maintenance_excluded_until_cancellation_cleanup(owner):
     maintenance = SharedProgressState(store=owner.store, state_key="maintenance", current_key="current")
     lease = owner.enqueue(["alpha"], WebWorkerSettings())

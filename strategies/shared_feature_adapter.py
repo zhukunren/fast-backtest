@@ -12,17 +12,50 @@ from __future__ import annotations
 import hashlib
 import inspect
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from typing import Callable
 
 import numpy as np
 import pandas as pd
 
 from core.exceptions import DataValidationError
 from core.panel_contracts import FeatureBatch
+from core.panel_native import PanelView
 from strategies.api import SharedArrayBatchKernel as ArrayBatchKernel
 from strategies.api import SharedBaseRef as BaseRef
 from strategies.api import SharedFeatureGraph as FeatureGraph
 from strategies.api import SharedFeatureNodeSpec as FeatureNodeSpec
 from strategies.api import SharedFeatureRef as FeatureRef
+
+
+@dataclass(frozen=True, slots=True)
+class CompiledPanelHookPlan:
+    """An owned panel hook compiled at loading, with no result cache.
+
+    Output columns remain the hook's responsibility, including an empty batch.
+    Loading never probes the formula with synthetic data. This is an explicit
+    plan kind, not a fallback after graph execution or validation fails.
+    """
+
+    owner: str
+    source_sha256: str
+    hook: Callable[[PanelView], FeatureBatch] = field(repr=False, compare=False)
+    partition_parallel_safe: bool = False
+
+    def execute(self, panel: PanelView) -> FeatureBatch:
+        result = self.hook(panel)
+        if not isinstance(result, FeatureBatch):
+            raise DataValidationError(f"{self.owner} feature hook must return FeatureBatch")
+        return result
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "kind": "strategy_owned_panel_hook",
+            "owner": self.owner,
+            "source_sha256": self.source_sha256,
+            "output_schema": "runtime_validated_feature_batch",
+            "result_cache": False,
+        }
 
 
 class HookPanelView:
@@ -165,4 +198,4 @@ def build_shared_panel_feature_graph(
     return graph.freeze()
 
 
-__all__ = ["HookPanelView", "build_shared_panel_feature_graph"]
+__all__ = ["CompiledPanelHookPlan", "HookPanelView", "build_shared_panel_feature_graph"]

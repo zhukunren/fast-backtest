@@ -15,6 +15,11 @@ curated public candidate with `python tools\export_full_repo.py --clean`.
 - 面板原生执行：完整市场数据作为对齐数组处理，最小化开销
 - 两种作者模式：规则/因子公式（分组 DataFrame）和专家数组路径
 
+标准模板和 scaffold 的 panel hooks 可直接进入正式回测，加载器负责生成策略自有计划。
+各策略独立包含指标、公式和辅助函数；特征结果禁止跨策略复用，详见 [策略 API](strategies/API.md)。
+策略生产仅限确定性规则，不训练或运行机器学习预测器、分类器或拟合评分器；预训练、在线拟合、
+嵌入学习得到的树/权重均不能替代规则策略。Codex/LLM 用于编写和解释规则。
+
 **回测引擎**
 - 六种内置引擎预设：legacy、slot、slot_broker、broker、fixed_rebalance、target_weight
 - 三种运行模式：curve（净值曲线）、assess（交易评估）、single（单股测试）
@@ -36,7 +41,7 @@ TopN 仅使用信号时点数据，成交约束由执行层统一处理。旧的
 
 **Web 策略库**
 - 策略工作台：搜索与列表优先，研究聚焦固定展示在索引右侧，筛选按需展开，已选条件可单独移除；支持表头排序、批量回测和手机浏览
-- 批量回测采用受内存预算限制的独立 worker 进程；每个策略保留 Web 导出与正式缓存发布两段流程，部署参数见 `web/README.md`
+- 策略库批量回测默认使用单 worker、6 GiB 预算；Windows 同时检查物理启动余量与可提交内存，每个策略保留 Web 导出与正式缓存发布两段流程，部署参数见 `web/README.md`
 - 详情页面：先看收益和回撤，更多指标附解释；支持可缩放/全屏净值图、持仓、成交明细，返回时保留目录筛选
 - 详情阅读：固定页签和当前位置，长分析按需展开；工程错误以简明状态呈现，技术详情按需查看
 - 策略对比：同时比较 2-4 个策略的净值、超额收益、相关性
@@ -148,10 +153,14 @@ python tools\codex_strategy.py backtest `
 4. 查看 `summary.json` 中的结构化结果
 5. 继续修改直到所有目标指标达标
 
-Web 与本地策略生产先简述是否需要额外择时、所选信息与策略假设的关系，以及相较一个适用替代方案的理由。
-无额外择时、指数趋势、市场宽度、波动状态和成交活跃度均为按需参考，不默认套用宽度或示例阈值。
-能力目录不保证本次数据已提供，须核对固定引擎/模式和实际输入；选择说明写入现有策略描述。
+Web 与本地策略生产均按假设和实际输入选择指标、横截面处理、市场状态与择时，简述所选信息的作用
+及相较一个适用替代方案的理由。能力目录没有推荐组合或搜索顺序，骨架默认值也不是方法建议。
+市场状态不必转成统一买入开关。能力目录不保证本次数据已提供，须核对固定引擎/模式和实际输入；
+选择说明写入现有策略描述，缺少可用替代时说明限制。
 固定条件、同一策略迭代和首次有效达标即停保持不变，不增加强制对照回测或候选池。
+自定义横截面不限于内置横截面操作：声明 `feature_scope="cross_section"`，在 DataFrame feature hook 或
+`compute_features(PanelView)` 生成自有对齐列，无需额外市场开关。入口、资格掩码、因果性、阶段与资源
+边界见[按需接线说明](strategies/templates/CAPABILITY_WIRING.md#自定义横截面计算)，Web 使用相同公开合同。
 未达标时先读取 `summary.json` 的 `metrics` 与 `diagnostics_summary`，根据选股/组合、择时、持有/退出和成本
 证据说明主要问题、待验证原因及本轮修改位置。缺失值表示未采集；择时开关不能证明择时贡献。
 Web 普通生成与原生研究共用迭代指引，固定费率与目标不因诊断改变。
@@ -202,12 +211,13 @@ M5 示例位于 `web/factor_library/m5/`，只使用静态股票池 `300/301/688
 
 **完整策略能力参考**
 
-不要用最小片段推断作者 API。需要生成策略时，先读取
+不要用最小片段推断作者 API。需要生成策略时，读取
 [`strategies/templates/FRAMEWORK_CAPABILITIES.md`](strategies/templates/FRAMEWORK_CAPABILITIES.md)，
-再参考 [`capability_showcase.py`](strategies/templates/capability_showcase.py)。该完整
-`REFERENCE_ONLY` 示例同时展示 `feature_scope`、股票内时序、额外字段、市场 rank/breadth、passthrough、
-声明式横截面变换、类型化参数、TopN 优先级和 timing hook；实际策略仍从
-`strategies/templates/iterative_template.py` 复制并只保留需要的能力。
+并从 `strategies/templates/iterative_template.py` 的数据合同开始；选定能力后按需查看
+[`CAPABILITY_WIRING.md`](strategies/templates/CAPABILITY_WIRING.md) 的独立接线。
+[`capability_showcase.py`](strategies/templates/capability_showcase.py) 完整保留 `feature_scope`、股票内时序、
+额外字段、市场 rank/breadth、passthrough、横截面变换、类型化参数、TopN 和 timing hook 的可执行参考，
+仅在需要组合代码时查阅，不预读或继承其整套投资公式。
 
 复合策略使用节点级 `FeatureGraph`：`stock` 节点按股票、`date/date_group` 节点按日期块、纯 `row/date`
 signal 节点按独立行或日期执行；跨日期窗口使用 halo/前缀状态，不直接截断。无论 scope 如何声明，市场
@@ -307,6 +317,23 @@ exact 与逐策略性能配对在 `_004` 中因可用内存不足仅完成部分
 ```powershell
 python tools/rewrite_acceptance.py --baseline output/baseline.json --candidate output/candidate.json --paired-runs 15 --all-owners --require-architecture-evidence --json-out output/architecture_comparison.json
 ```
+
+当前 Web 正式验收覆盖全部 29 个 owner（含动态目标仓位参考策略）。
+`python -m tools.build_web27_protocol --freeze-repair-baseline --freeze-root <新冻结目录> --output-dir <新协议目录>`
+冻结独立的修复前源码、候选源码、原配置、完整行情和指数输入；重放时使用
+`rewrite_acceptance.py --web-protocol <协议> --baseline-root <基线快照> --candidate-root <候选快照> --cases cold warm --paired-runs 3 --all-owners --require-architecture-evidence --json-out <报告>`。
+逐 owner/case 比较金融 exact、端到端/产品调用耗时、工作集和私有内存中位数，候选均须不大于基线。
+有噪声的场景用 `--extend-case web:<owner>:<case>` 保留原始 3 对并补足 7 对；资源推迟记录单独保留，恢复后可用同一命令续跑。
+
+用户于 2026-10-27 将本轮收口改为精简验收：使用相同冻结源码、输入、配置及日期，
+运行 `python tools/rewrite_acceptance.py --web-protocol <协议> --baseline-root <基线快照> --candidate-root <候选快照> --final-returns-only --json-out <精简报告>`。
+可重复添加 `--reuse-runs <已有配对样本目录>`，仅复用合同、源码、配置及金融产物完整性均核验通过的回测。
+逐个比较全部 29 个策略的 `final_net_value - 1.0`，不舍入、不设容差；缺失或非有限值不能当作零。
+该模式不采集性能样本，不运行预热与重复配对，不发布 Web 缓存；PASS 仅表示最终累计收益率一致。
+本轮性能验收停止、策略生产继续暂停；正式发布的完整金融/性能门槛保持不变。
+
+仅修复测量实现时，可用 `build_web27_protocol --reuse-contract <原完整协议> --output-dir <新目录>`
+保留原工作负载和门槛、冻结新的观测器版本；原始测量记录继续保留。
 
 报告新增阶段差值与 `architecture_decision`：ACCEPT 返回 0，BLOCK 返回 1，DEFER 返回 2。
 新 Web 配对采集保留 profile 及导出/发布边界；缺测、旧报告和 quick 不构成完整架构验收。
@@ -664,7 +691,7 @@ MIT。详见 `LICENSE`
 1. 运行变更感知验证：`python tools\verify_changed.py --execute`
 2. 确保测试通过：`python -m pytest tests web/tests -q`
 3. 对于策略模板/能力变更：`python tools\llm_authoring_gate.py`
-4. 保持覆盖率：statement >= 84.70%, branch >= 70.30%
+4. 覆盖率按 `config/coverage-groups-v1.json` 的总量与分组门槛执行。
 5. 遵循 `.editorconfig` 和 `pyproject.toml` 的 Python 规则：4 空格、snake_case、双引号、
    Ruff 导入排序与格式检查；前端使用 `npm --prefix web/frontend run format:check`。
    修复命令和检查范围见 [项目手册“验证”](docs/handbook.md#11-验证)。
@@ -696,68 +723,23 @@ MIT。详见 `LICENSE`
 
 ## 业务与共享服务
 
-日线回测入口、Web、因子保留各自的公式和业务逻辑，共用同进程数据、计算、执行及结果服务。
-入口与依赖边界见 [模块所有权](docs/architecture/MODULE_OWNERSHIP.md)。
+日线 CLI、Web 和因子各自拥有业务公式，共用数据、计算、执行和结果服务。
+程序化会话先应用配置覆盖，再构造 `SessionRequest.from_config(cfg, ...)`，交给
+`run_backtest_session(request, print_summary=True)` 执行。
 
-注入自定义 bootstrap 时，`build_runtime` 必须接受 `run_id/output_root`，
-`load_strategy_or_fail` 必须接受 `reload_module`；包装器应转发这些关键字参数。
-常驻会话显式使用请求身份与输出根，并禁用模块重载；完整合同见
-[当前架构](docs/architecture/CURRENT_ARCHITECTURE.md)。
+- 会话、准备/执行、输出提交与取消：见[会话执行合同](docs/architecture/CURRENT_ARCHITECTURE.md#session-execution-contract)。
+- 各 preset 的账户模型和支持模式：见[执行政策](docs/architecture/CURRENT_ARCHITECTURE.md#execution-policies)。
+- 面板、行空间和只读数组的所有权：见[数据与缓存合同](docs/architecture/CURRENT_ARCHITECTURE.md#panel-ownership)。
+- 模块分工见[模块所有权](docs/architecture/MODULE_OWNERSHIP.md)；可选因子 host 的 `authoring=` 注入方式见[手册](docs/handbook.md#主体服务与业务所有权)。
 
-程序化会话先应用配置覆盖，再通过 `SessionRequest.from_config(cfg, ...)` 构造请求，
-然后调用 `run_backtest_session(request, print_summary=True)`。股票范围、产物政策、
-预加载 `descriptor` 和资源要求在构造请求时确定；会话入口只接收这一份业务输入。
-需要指定 run id 或输出根时，先构造含配置与 `ArtifactPolicy` 的 `RuntimeRequest`，
-再用 `SessionRequest(runtime)` 包装。缺失字段会直接报错，不从另一份配置补齐。
-内部执行使用请求的配置快照，不依赖调用方配置对象的身份。
+本地验证与长任务进度说明统一维护在[手册“验证”](docs/handbook.md#11-验证)。
+Web 使用与报告导出见 [Web 文档](web/README.md)。
+策略详情可导出 Markdown 研究报告；训练、测试区间来自策略声明，缺失时显示“未披露”。
 
-准备阶段通过 `RunPreparation` 解析政策、策略和股票池，完成后封存为应用与计算共用的
-`PreparedBacktest`；每次执行独立创建账户与时序缓存。自定义 bootstrap 应返回 `RuntimeContext`，
-准备字段通过 `ctx.preparation` 写入；准备完成后这些字段只读。建议复用
-`RuntimeBootstrapService.build_runtime` 创建上下文。阶段与迁移边界见
-[主执行链计划](docs/architecture/V1_EXECUTION_CORE_REFACTOR_PLAN_2026-10-20.md)。
 
-嵌入式调用 `run_prepared_backtest(prepared, ...)` 只计算并返回 `RunResult`，即使准备时选择
-`ArtifactPolicy.FULL` 也不写文件或绘图；该政策在计算阶段控制报告明细。CLI/Web 会话随后显式暂存
-产物，在诊断和协议元数据齐备后发布。纯计算工具显式调用 `prepare_backtest()` 和
-`run_prepared_backtest()`，需要写出时再调用 `project_run_result_artifacts()`，并传入同一
-`RunControl` 与明确的 `defer_publish`。旧 `run_backtest()` 和
-`run_backtest_session_with_overrides()` 已移除。运行会话仍写日志和元数据。
-
-broker、固定调仓与动态目标仓位共用账户阶段顺序和日末估值边界。固定调仓先按开盘信息冻结数量，
-再在配置指定的开/收盘时点执行，收盘卖出资金不能反向支持当日开盘买入；动态目标仍在收盘决策、
-下一交易日开盘执行。各引擎原有 T+1、缺价与受阻重试政策保持。
-
-准备结果还固定数据范围、决策来源、账户模型、计算任务和报告用途；旧 `engine/run_mode` 配置由
-内置注册表转换一次。`legacy/slot/slot_broker` 的 `assess` 保持信号交易段评估，
-`broker/target_weight` 的 `assess` 保持实际账本评估；`fixed_rebalance` 仍只支持 `curve`。
-引擎请求使用显式计算政策，报告投影不再通过 `run_mode` 改变计算分支。
-程序化结果的 `diagnostics.values["execution_profile"]` 可查看本轮已解析的口径。
-
-面板输入在 `PricePanel.from_frame()` 边界复制并封存，后续修改调用方 DataFrame 不会改变运行输入。
-内部共享特征计划通过 `RowSpace.from_panel(panel)` 复用同一行索引及只读数组；作者登记的特征与信号
-仍复制输入。封存后的批量执行仅传递面板和内存估计字节数，不再为并行调度保留原始 DataFrame。
-
-执行失败按阶段和异常类型统一报告；报告通道故障保留原始异常。完成产物提交后，
-日志或通知故障不会将成功回测改记为失败，产物发布本身仍须通过完整性校验。
-`RuntimeHost.cancel(run_id)` 在结果提交开始前接受取消并返回 `True`，进入最终提交后返回 `False`。
-取消在信号、交易阶段和净值处理边界协作生效；正在运行的单个计算内核会执行到边界。
-取消会话记录 `cancelled` 元数据和 `run_cancelled` 事件，CLI 返回 130；本轮暂存 generation 会中止，
-既有已发布结果保留。结果提交开始后，关闭宿主会禁止新请求，并在当前调用收尾后释放资源，
-不将提交改记为取消。
-Web 特征公式的旧公共导入迁移见 [策略 API](strategies/API.md#具体-web-特征公式的所有权)。
-
-可选因子模板 host 的两个 Python 工厂现在要求显式传入 `authoring=`；HTTP 路径与默认主站
-只读行为保持现有合同。例如，外部 host 可这样接入因子服务：
-
-```python
-from factor_runtime import authoring_tools
-from web.domains.factors import create_combined_factor_blueprint, create_template_blueprint
-
-app.register_blueprint(create_template_blueprint(repo_root, authoring=authoring_tools))
-```
-
-组合工厂同样使用 `create_combined_factor_blueprint(web_root, authoring=authoring_tools)`。
-模板写入授权继续由 host 的 `authorize_write` 回调提供；完整合同见 [项目手册](docs/handbook.md#主体服务与业务所有权)。
-
-Web 策略详情的“策略报告”导出正式 Markdown 研究报告，包含回测记录中策略模块声明的训练、测试样本区间；未提供声明时显示“未披露”。
+横截面框架计算统一使用 `cross_section_specs`：`rank` 按需输出名次、百分位及有效样本数，
+聚合、标准化和 OLS/WLS 中性化使用同一份样本合同，并编译为现有 FeatureGraph 日期节点。
+`CrossSectionSampleSpec` 与 `cross_section_sample_mask` 公开给自定义公式复用；所有参数与默认口径
+见 `strategies/templates/CAPABILITY_WIRING.md`。旧声明入口已删除，存量策略显式迁移原数学参数。
+可选 `--panel-debug-stock <代码>` 在完整 panel 计算后导出指定股票特征与信号，Web 提供相同查看入口；
+计算股票池和绩效目标保持固定。不会增加必做实验、候选池或改变首次有效达标即停。

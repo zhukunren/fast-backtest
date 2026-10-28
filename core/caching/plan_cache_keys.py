@@ -15,7 +15,7 @@ import numpy as np
 
 from core.research_identity import stable_hash
 
-NODE_CACHE_KEY_SCHEMA_VERSION = 1
+NODE_CACHE_KEY_SCHEMA_VERSION = 2
 DEFAULT_NODE_CACHE_BYTES = 64 * 1024 * 1024
 
 
@@ -93,6 +93,7 @@ class NodeCacheKey:
     upstream_key_digests: tuple[str, ...]
     numeric_semantics: Mapping[str, Any]
     output_schema: Mapping[str, Any]
+    strategy_identity: Mapping[str, Any]
     schema_version: int = NODE_CACHE_KEY_SCHEMA_VERSION
     _digest: str = field(init=False, repr=False, compare=False)
 
@@ -114,6 +115,13 @@ class NodeCacheKey:
         window = _require_identity_mapping(self.window, name="window")
         numeric_semantics = _require_identity_mapping(self.numeric_semantics, name="numeric_semantics")
         output_schema = _require_identity_mapping(self.output_schema, name="output_schema")
+        strategy_identity = _require_identity_mapping(
+            self.strategy_identity,
+            name="strategy_identity",
+            required_keys=("owner", "source_sha256", "contract_hash", "plan_hash"),
+        )
+        for name in ("owner", "source_sha256", "contract_hash", "plan_hash"):
+            _required_text(strategy_identity[name], name=f"strategy_identity.{name}")
         if int(self.schema_version) < 1:
             raise ValueError("schema_version must be >= 1")
         if not isinstance(self.upstream_key_digests, (list, tuple)):
@@ -133,6 +141,7 @@ class NodeCacheKey:
         object.__setattr__(self, "upstream_key_digests", upstream)
         object.__setattr__(self, "numeric_semantics", numeric_semantics)
         object.__setattr__(self, "output_schema", output_schema)
+        object.__setattr__(self, "strategy_identity", strategy_identity)
         object.__setattr__(self, "schema_version", int(self.schema_version))
         object.__setattr__(self, "_digest", stable_hash(self.to_dict()))
 
@@ -149,6 +158,7 @@ class NodeCacheKey:
             "upstream_key_digests": list(self.upstream_key_digests),
             "numeric_semantics": _thaw_identity(self.numeric_semantics),
             "output_schema": _thaw_identity(self.output_schema),
+            "strategy_identity": _thaw_identity(self.strategy_identity),
         }
 
     @property

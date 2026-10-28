@@ -3,8 +3,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from backtest.panel_native import ColumnStore, PanelView, PricePanel, apply_market_features
-from strategies.spec import get_strategy_spec
+from backtest.panel_native import ColumnStore, PanelView, PricePanel, apply_cross_section
+from strategies.spec import get_advanced_strategy_spec, get_strategy_spec
 from strategy_library.generated.codex_post_burst_quiet_reclaim import (
     MARKET_FEATURE_SOURCE_COLUMNS,
     Strategy,
@@ -44,7 +44,7 @@ def _panel_fixture() -> pd.DataFrame:
 
 def _ranked_panel() -> tuple[StrategyPanelRun, object]:
     spec = get_strategy_spec(module=Strategy)
-    return run_panel_strategy(Strategy(), _panel_fixture(), spec=spec), spec
+    return run_panel_strategy(Strategy(), _panel_fixture(), spec=spec), get_advanced_strategy_spec(module=Strategy)
 
 
 def _pre_signal_frame() -> tuple[pd.DataFrame, object]:
@@ -58,7 +58,7 @@ def _pre_signal_frame() -> tuple[pd.DataFrame, object]:
     store = ColumnStore(panel)
     strategy = Strategy()
     store.register_features(strategy.compute_features(PanelView(panel, store)))
-    apply_market_features(panel, store, spec=spec)
+    apply_cross_section(panel, store, get_advanced_strategy_spec(module=Strategy).cross_section_specs)
     frame = panel.quote_store(store.columns).to_frame()
     return frame.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True), spec
 
@@ -67,8 +67,11 @@ def test_post_burst_panel_rank_store_produces_declared_features() -> None:
     run, spec = _ranked_panel()
     ranked = run.signal_frame()
 
-    assert tuple(item.feature_col for item in spec.market_rank_specs) == ("pbqr_score_xs", "burst_score_xs")
-    assert tuple(name for item in spec.market_rank_specs for name in (item.rank_col, item.pct_col, item.count_col)) == (
+    assert tuple(item.source_col for item in spec.cross_section_specs if item.method == "rank") == (
+        "pbqr_score_xs",
+        "burst_score_xs",
+    )
+    assert tuple(name for item in spec.cross_section_specs if item.method == "rank" for name in item.output_names) == (
         "pbqr_rank",
         "pbqr_pct_rank",
         "pbqr_rank_count",
@@ -76,7 +79,7 @@ def test_post_burst_panel_rank_store_produces_declared_features() -> None:
         "burst_pct_rank",
         "burst_rank_count",
     )
-    assert tuple(item.output_col for item in spec.market_aggregate_specs) == BREADTH_COLUMNS
+    assert tuple(item.output_col for item in spec.cross_section_specs if item.method != "rank") == BREADTH_COLUMNS
     for col in MARKET_FEATURE_SOURCE_COLUMNS:
         assert col in ranked.columns
     for col in (*BREADTH_COLUMNS, "pbqr_rank", "burst_rank"):
@@ -86,11 +89,11 @@ def test_post_burst_panel_rank_store_produces_declared_features() -> None:
 def test_post_burst_ranked_breadth_matches_panel_features() -> None:
     run, spec = _ranked_panel()
     actual = run.signal_frame()
-    for aggregate in spec.market_aggregate_specs:
+    for aggregate in (item for item in spec.cross_section_specs if item.method != "rank"):
         expected = (
             pd.to_numeric(actual[aggregate.source_col], errors="coerce")
             .groupby(actual["trade_date"], sort=False)
-            .transform(aggregate.agg)
+            .transform(aggregate.method)
         )
         np.testing.assert_allclose(
             actual[aggregate.output_col].to_numpy(dtype=float),

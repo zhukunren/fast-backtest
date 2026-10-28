@@ -348,7 +348,7 @@ def test_log_strategy_contract_warns_when_risk_thresholds_out_of_order(monkeypat
     assert preflight_calls[0]["advanced_spec"] is advanced
     runtime = preflight_calls[0]["runtime"]
     assert runtime.engine == "v1"
-    assert runtime.supported_capabilities == frozenset({"cross_section_transforms"})
+    assert runtime.supported_capabilities == frozenset({"cross_section"})
     assert emitted[0].startswith("[WARN] risk_control thresholds not ordered:")
     assert emitted[1] == "[STRATEGY] TopN=3 sort_spec=[('score', False)] portfolio=1x1"
     assert ctx.logger.warnings[-1][0] == "risk_control_config %s"
@@ -377,7 +377,7 @@ def test_runtime_capabilities_follow_registered_decision_source_and_mode(engine_
     )
     assert ("target_weight_decision" in runtime.supported_capabilities) is supports_dynamic
     assert ("portfolio_construction" in runtime.supported_capabilities) is supports_dynamic
-    assert "cross_section_transforms" in runtime.supported_capabilities
+    assert "cross_section" in runtime.supported_capabilities
 
 
 def _dynamic_strategy_context(*, engine_id="target_weight", run_mode="curve"):

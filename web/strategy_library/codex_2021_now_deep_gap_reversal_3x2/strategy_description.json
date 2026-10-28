@@ -6,7 +6,7 @@
   },
   "source": {
     "file": "strategy.py",
-    "sha256": "147c1dfbd4629c5d7be413183c6b0128a13f67670ea32867ea52486c493d4ed3"
+    "sha256": "5b5bf4507de109014b56178eadee96055cdcdcf2a0202d21bf5f6a0b2b1456f5"
   },
   "profile": {
     "title": "深度缺口反转",

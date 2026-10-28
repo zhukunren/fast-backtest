@@ -274,13 +274,9 @@ def test_stock_feature_kernel_is_called_once_per_complete_stock_history() -> Non
 
     from backtest.engines.decision_program_executor import DecisionProgramExecutor
 
-    descriptor = SimpleNamespace(plan=plan, advanced=SimpleNamespace(cross_section_transforms=()))
+    descriptor = SimpleNamespace(plan=plan, advanced=SimpleNamespace(cross_section_specs=()))
     result = DecisionProgramExecutor(
-        descriptor=descriptor,
-        strategy=strategy,
-        spec=SimpleNamespace(use_market_features=False),
-        profile_timing=False,
-        timings={},
+        descriptor=descriptor, strategy=strategy, spec=SimpleNamespace(), profile_timing=False, timings={}
     ).compute_features(panel)
 
     assert kernel.calls == [(3, ("000001.SZ",) * 3), (3, ("000002.SZ",) * 3)]

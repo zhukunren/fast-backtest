@@ -4,10 +4,11 @@ Select only the capabilities required by the hypothesis. The registry is the mac
 
 ## Decision map
 
-- Use `time_series_rules` when every feature and condition can be computed from stock-local history. Leave `use_market_features=False`.
-- Use `market_rank` when a rule needs a same-date cross-sectional rank or percentile. Return one causal source feature per panel row; the framework builds rank, percentile, and count columns after the panel feature stage.
-- Use `market_breadth` when a rule needs a same-date aggregate such as a ratio, sum, median, or count. Return the stock-local grouped source column; the framework performs the date aggregate.
-- Use `market_passthrough` to inject extra source columns from the market-feature pass. It requires `market_rank` or `market_breadth`, because passthrough alone does not activate the market-feature layer.
+- Use `time_series_rules` for causal stock-local formulas.
+- Use `cross_section` for declared rankings, aggregates, normalization or descriptive OLS/WLS exposure residuals.
+  Declare `cross_section_specs`; all operations share one sample contract and one FeatureGraph date stage.
+- Custom cross-stock formulas use `feature_scope="cross_section"` in the feature hook. Reuse the public
+  `cross_section_sample_mask` and return aligned author-owned columns directly.
 - Use `index_timing` to block new buys by an index history signal.
 - Use `board_membership` to restrict candidates to explicit board constituents.
 - Use `board_timing` to block new buys by explicit board-index signals. It does not imply membership.
@@ -17,25 +18,18 @@ Select only the capabilities required by the hypothesis. The registry is the mac
 
 ## Required wiring
 
-When any market rank or breadth capability is selected, set `use_market_features=True` and declare the
-matching specs. In the standard `rule` / `factor` path, return every declared source and passthrough column
-from the complete-panel feature formula. In the expert `panel` profile, produce those aligned columns directly
-in `compute_features(panel)`.
+Use only `cross_section_specs` for framework cross-sections. `CrossSectionSpec` validates method-specific
+fields; ranks can expose rank, percentile and sample-count columns in one operation. Methods have a common
+sample policy (`CrossSectionSampleSpec`), including eligible/panel population, optional boolean mask,
+missing/finite handling and missing groups. Statistical variants are explicit, not selected by entry point.
 
-Every declared rank/aggregate source, output, and passthrough must use an author-owned derived column name.
-`trade_date`, `stock_code`, OHLCV, standard signal columns, `next_up_limit_ok`, and framework-internal
-`__...__` names are reserved because the market-feature attachment stage must never replace engine-owned data.
-Copy a raw field into a derived name such as `mf_close_level` before ranking or aggregation.
+Sources must be available from base inputs, the feature hook or declared predecessor operations. Output
+names must be unique and cannot replace input or framework-owned columns. Industry, exposure and weight
+data must actually exist. Parameters and data availability are distinct from capability availability.
 
-`market_aggregate_specs[].agg` accepts `mean`, `sum`, `median`, `count`, `min`, `max`, or `std`.
-Sources are coerced to numeric and pandas-style aggregates exclude `NaN`; `count` counts non-null source rows.
-For a breadth ratio over every available row, emit explicit `0/1` values instead of leaving false observations
-as `NaN`, otherwise the denominator becomes the date's non-null subset.
-
-For `rule` / `factor`, the feature formula runs once before any `market_*` aggregate has been injected. Keep
-that base feature formula computable without aggregate output; consume injected market breadth in entry/exit
-rules or another later stage. The direct
-`panel` profile instead produces sources once from the complete panel.
+The same kernels serve serial and parallel execution; the existing FeatureGraph partitions complete dates
+and propagates eligibility. No legacy declaration is interpreted or converted at runtime. See
+`strategies/templates/CAPABILITY_WIRING.md` for complete fields and neutral wiring shapes.
 
 When board timing is enabled without membership, `board_index_codes` still cannot be empty. Membership and timing may share the same explicit board list but remain independent switches.
 
@@ -44,4 +38,4 @@ The timing runtimes load only their declared columns. Keep the scaffold defaults
 A declared `compute_signals()` hook is always the panel signal entry. A full price-panel source is
 required; without it execution fails before signal generation.
 
-Do not enable a switch speculatively. An enabled switch with an empty spec, placeholder hook, or absent data source is a contract error, not a no-op.
+Do not declare unsupported capabilities or absent inputs. A placeholder hook or missing required data is an authoring error.

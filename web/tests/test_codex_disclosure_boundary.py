@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 from types import ModuleType
 
+import numpy as np
+import pandas as pd
 import pytest
 
 from strategies.authoring.capabilities import capability_payload
@@ -20,7 +22,9 @@ def _request(**values):
 
 
 @pytest.mark.parametrize("mode", ["panel", "target_weight", "single"])
-def test_public_examples_compile_with_the_real_descriptor(mode):
+@pytest.mark.parametrize("closes", [(10.0, 11.0, 12.0, 13.0), (13.0, 11.0, 14.0, 9.0)])
+def test_public_examples_compile_with_the_real_descriptor_and_remain_neutral(mode, closes):
+    from backtest.panel_native import ColumnStore, PanelView, PricePanel
     from strategies.descriptor import LoadedStrategyDescriptor
     from strategies.installation_validation import validate_strategy_source
 
@@ -40,6 +44,33 @@ def test_public_examples_compile_with_the_real_descriptor(mode):
     assert descriptor.plan.execution_mode == ("single" if mode == "single" else "panel")
     if mode != "single":
         assert descriptor.plan.feature_plan is not None
+
+    close = np.asarray(closes)
+    frame = pd.DataFrame(
+        {
+            "trade_date": pd.bdate_range("2025-01-02", periods=len(close)),
+            "stock_code": "300001.SZ",
+            "open": close,
+            "high": close * 1.01,
+            "low": close * 0.99,
+            "close": close,
+            "volume": 100_000.0,
+        }
+    )
+    if mode == "single":
+        signals = descriptor.strategy.build_single_signals(frame)
+        assert not signals["buy_signal_raw"].any()
+        assert not signals["sell_signal_raw"].any()
+    else:
+        panel = PricePanel.from_frame(frame)
+        store = ColumnStore(panel)
+        store.register_features(descriptor.strategy.compute_features(PanelView(panel, store)))
+        if mode == "target_weight":
+            assert not store.column("eligible").any()
+        else:
+            buy, sell = store.register_signals(descriptor.strategy.compute_signals(PanelView(panel, store)))
+            assert not buy.any()
+            assert not sell.any()
 
 
 def test_public_contract_retains_all_capabilities_but_not_implementation_locations():
@@ -87,13 +118,19 @@ def test_timing_guidance_distinguishes_engine_support_from_unverified_inputs(eng
         )
         if engine == "target_weight":
             assert capabilities[capability_id]["availability_reason"] == constraints["index_board_timing"]["reason"]
-    assert {item["id"] for item in timing["examples"]} == {
-        "none",
-        "index_trend",
-        "market_breadth",
-        "volatility",
-        "activity",
-    }
+    actual = capability_payload(runtime_id="v1", portfolio_engine=engine, run_mode=mode)
+    assert set(capabilities) == {item["id"] for item in actual["capabilities"]}
+    # Selection guidance carries no ready-made investment formulas in the default prompt.
+    assert "examples" not in timing
+    design = contract["strategy_design"]
+    assert design["record_in"] == timing["record_in"]
+    assert design["mandatory_comparison_runs"] is False
+    custom = contract["custom_cross_section"]
+    assert custom["availability"] == "requires_inputs"
+    assert custom["data_availability"] == "not_inspected"
+    assert custom["builtins_are_exhaustive"] is False
+    assert custom["entry_points"]["metadata"] == {"execution_mode": "panel", "feature_scope": "cross_section"}
+    assert custom["entry_points"]["requires_builtin_operation"] is False
     assert timing["record_in"] == "description.profile.buy_logic"
     assert timing["iteration_policy"]["fixed_conditions"] is True
     assert timing["iteration_policy"]["same_strategy"] is True
@@ -108,6 +145,20 @@ def test_single_timing_guidance_does_not_advertise_a_full_market_panel():
     assert constraints["market_scope"] == "stock_history_only"
     assert constraints["data_availability"] == "not_inspected"
     assert constraints["index_board_timing"]["status"] == "requires_path_verification"
+    assert public_authoring_contract(request)["custom_cross_section"]["availability"] == "unsupported"
+    capabilities = {item["id"]: item for item in public_authoring_contract(request)["capabilities"]}
+    assert capabilities["cross_section"]["availability"] == "unavailable"
+
+
+def test_fixed_rebalance_does_not_advertise_a_custom_feature_hook():
+    from strategies.authoring.public_contract import _custom_cross_section
+
+    # Fixed allocations bypass SDK authoring and do not have a panel example;
+    # validate the mode boundary without sending them through that unused path.
+    request = _request(portfolio_engine="fixed_rebalance", target_weights={"300001.SZ": 1.0})
+    custom = _custom_cross_section(request)
+    assert custom["availability"] == "unsupported"
+    assert custom["data_availability"] == "not_inspected"
 
 
 def test_feedback_omits_private_fields_and_nonfinite_metrics():

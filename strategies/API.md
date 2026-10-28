@@ -6,6 +6,25 @@ Status: active
 `strategies.base`、`strategies.factory`、`strategies.templates.runtime`、`core`、`data` 或
 `trading` 的实现模块导入作者接口。仓库不提供旧路径转发、别名 shim、双轨解析或静默降级。
 
+每个策略必须在自己的 Python 模块内定义指标、公式和辅助函数。正式 loader 在导入前拒绝其他
+策略模块、`web.strategy_features` 以及非框架项目模块的依赖。公共数组运算、只读输入与执行合同
+可以由框架提供，但不得从公共包导入已组合的策略特征或信号公式。
+
+项目只生产确定性规则策略：显式因果指标、描述性统计量、评分公式、比较、排序与买卖条件。
+不训练或运行机器学习预测器、分类器、回归预测器、拟合评分器、树/Boosting/神经网络或在线拟合流程。
+预先训练以及把学习得到的树、系数或预测表写成源码常量，仍属于模型，不能伪装成规则策略。
+波动率、相关性、β、历史趋势斜率等可作为规则指标，但不得使用标签拟合未来收益或胜率预测器。
+人工根据回测反馈修改显式规则参数仍是正常生产流程；Codex/LLM 用于编写与解释规则，不充当交易预测器。
+
+普通 panel hook 在 descriptor 加载时编译为 `strategy_owned_panel_hook`，无需声明 `FEATURE_GRAPH`，
+也不会在编译期间试算公式；运行时只调用本策略 hook 一次，并校验包括空批次在内的 `FeatureBatch`。
+显式图仍在同一加载阶段编译，图的编译或执行失败直接报错。这里的 shared 表示各消费者使用统一计划合同，
+各策略拥有独立计划、函数和派生数组。
+
+普通 hook 不缓存特征结果；显式图节点的缓存键使用 schema 2，必须包含策略 owner、完整模块源码
+SHA256、合同 hash 和计划 hash。不同策略即使节点名、公式与输入完全相同也不能复用结果；本地辅助函数、
+常量或参数变化会失效。身份缺失时正常重新计算，不降级使用无策略身份的缓存。
+
 ## 最小策略合同
 
 `execution_mode` 决定引擎入口：`panel` 用于 V1 `curve` / `assess`，`single` 只接受单票 frame，
@@ -30,18 +49,14 @@ class Strategy(BaseStrategy):
     }
 
     def compute_features(self, panel: PanelView) -> FeatureBatch:
-        close = panel.series("close")
-        momentum = close.groupby(panel.stock_id_by_row, sort=False).pct_change(20)
-        return FeatureBatch(
-            columns={"momentum": momentum.to_numpy(copy=False)}
-        )
+        # Interface placeholder: implement features from the selected hypothesis.
+        return FeatureBatch(columns={"score": np.zeros(panel.row_count, dtype=float)})
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
-        momentum = np.asarray(panel.column("momentum"), dtype=float)
         return SignalBatch(
-            buy_raw=np.asarray(momentum > 0.1, dtype=bool),
-            sell_raw=np.asarray(momentum < 0.0, dtype=bool),
-            columns={"score": momentum.copy()},
+            buy_raw=np.zeros(panel.row_count, dtype=bool),
+            sell_raw=np.zeros(panel.row_count, dtype=bool),
+            columns={},
         )
 ```
 
@@ -49,7 +64,13 @@ class Strategy(BaseStrategy):
 一次完整 panel DataFrame 上编写 rolling、shift、指标和条件；先按 `stock_code`, `trade_date` 做
 稳定排序，再进行 grouped 时序运算并恢复输入行序。`compute_feature_batch()` /
 `compute_signal_batch()` 各只调用公式一次。需要更低开销的数组实现时可使用
-`scaffold --profile panel`，直接实现上述数组合同。profile 只决定作者组织方式，不限制算法、模型或辅助代码。
+`scaffold --profile panel`，直接实现上述数组合同。profile 只决定作者组织方式，不限制确定性规则算法或辅助代码的复杂度。
+
+本地与 Web 作者均按假设和实际输入选择指标、横截面处理、市场状态与择时，不预设指标族、排名方向、
+变换或市场过滤组合；空骨架默认值也不是方法建议。完整能力地图保留在
+`strategies/templates/FRAMEWORK_CAPABILITIES.md`，独立接线按需查看 `strategies/templates/CAPABILITY_WIRING.md`；
+带公式示例是可选回归参考。市场状态可服务于不同决策，不必转成统一买入开关。选择依据简述在现有
+说明中，不新增必做实验、候选池或达标条件；固定条件、同一策略迭代、首次有效达标即停。
 
 策略只返回原始买卖意图，不写 `direction`、最终信号、下一根行情或成交状态。框架统一拥有窗口、
 择时、板块、冲突、T+1、可成交预检、TopN、费用、持仓和净值。所有作者合同只从
@@ -143,8 +164,7 @@ cold-start 与 warm-run，并以端到端 wall-clock 与 exact financial digest 
 read and normalize price panel
 -> inject declared PIT auxiliary data and reference series
 -> compute_features(PanelView) -> FeatureBatch
--> inject market rank and breadth columns
--> apply declared cross-section transforms
+-> execute cross_section_specs through FeatureGraph date nodes
 -> compute_signals(PanelView) -> SignalBatch
 -> framework signal finalization, precheck and stable TopN
 -> portfolio engine and result projection
@@ -152,7 +172,7 @@ read and normalize price panel
 
 `FeatureBatch` 的每列和 `SignalBatch.buy_raw/sell_raw` 必须是一维、长度等于 panel 行数的位置对齐
 数组。基础键、OHLCV 和框架列不可覆盖，共享可写底层数组会被拒绝。横截面变换由
-`cross_section_transform_specs` 声明；不要在单票 frame 中伪造市场排名。
+`cross_section_specs` 声明；不要在单票 frame 中伪造市场排名。
 
 `feature_scope` 是 panel 策略的显式特征合同，默认值为 `stock`：
 
@@ -163,6 +183,17 @@ read and normalize price panel
 
 两种 scope 都不能改变键、行数、行序或 OHLCV，也不能绕过 `FeatureBatch` / `SignalBatch` 的位置对齐
 和只读合同。`feature_scope` 不创建第二条运行时路径。
+
+`cross_section_specs` 的内置横截面操作只是便捷接口，不限制自定义因果公式。自定义横截面在
+`cross_section` scope 的 DataFrame feature hook（由 `compute_feature_batch` 装配）或直接
+`compute_features(PanelView)` 中生成自有一维对齐列，不要求额外声明虚假的内置操作。通过 `date_id_by_row/date_rows` 或同日 DataFrame 分组定位统计截面；
+明确固定股票池、资格掩码、缺失值、并列值和分母。资格掩码不会自动用于自定义公式，不假定 DataFrame
+有普通业务资格列；需要时从外层 `panel.universe_eligible` 显式传入，已有框架资格列保持只读。
+只过滤计算样本并回填原行，不删除行情。
+历史描述性统计只使用截至决策日可知数据；feature 不读取后续框架注入列，不覆盖内置输出。普通信号或
+受支持的目标权重路径消费自有特征；显式图仍须声明真实依赖、完整日期 scope 和 halo，遵守资源预算。
+自定义计算不带来新的数据 provider、引擎模式或自动并行保证；接线形状见
+`strategies/templates/CAPABILITY_WIRING.md`“自定义横截面计算”。
 
 rule/factor profile 的完整 panel 公式由 batch helper 一次调用并直接产生对齐列；panel profile 直接读取
 `PanelView`。两种 profile 最终都走同一个 `FeatureBatch`、
@@ -193,7 +224,7 @@ feature builder、覆盖框架输出、读取未来 next-open，或写 `directio
 形成内存报告明细。写盘由会话或工具显式调用结果投影；旧混合入口 `run_backtest()` 已移除。
 两种政策共享同一 `SelectionBatch`、`QuoteStore` 和 financial result，任何财务差异都是合同错误。
 
-panel、single、fixed_rebalance 是互斥执行阶段。panel 和 `use_market_features` 策略固定读取
+panel、single、fixed_rebalance 是互斥执行阶段。`panel` 策略固定读取
 唯一 canonical 的 `parquet` 完整 panel；缺少 panel 或所需 hook 会在执行前失败，不会回退到
 另一条路径。single 只解析 `build_single_signals(frame)`，fixed_rebalance 不解析信号 hook。
 
@@ -316,10 +347,7 @@ shared feature graph，市场及横截面特征可独立计算。
 | PIT auxiliary / reference series | 无通用 provider | 支持传入 `StrategyDataInputs` | 标准 session preflight 拒绝 |
 | position / portfolio / target weight | target-weight curve / assess | schema、绝对权重分配、无槽位计划、动态 runner、CLI 与 Web reference | curve 投影账户曲线；assess 评估实际 broker 账本；Web reference 仅 curve；未适配组合能力 preflight 拒绝 |
 
-当前活动清单为 77 个直接定义的 V1 源码 owner：75 个 panel、1 个 single、1 个 fixed-rebalance。能力审计计数为
-76 time-series rules、75 panel features、73 panel signals、40 extra price columns、
-30 market features、30 market breadth、23 index timing、13 market rank、1 board membership、
-2 drawdown risk、2 portfolio construction、2 target-weight decision 和 1 single signal。73 个信号型
+活动源码 owner 和能力数量以 inventory 与 capability 查询的实际结果为准。信号型
 panel 模块接受完整流水线、输入顺序不变与 prefix causality 测试；两个动态目标仓位程序只运行共享
 feature 和专用 close-decision/next-open 账本合同。`feature_scope=stock` 的模块还接受单股特征隔离测试，
 `cross_section` 模块则验证完整 panel 横截面合同，不宣称单股隔离。
@@ -328,7 +356,7 @@ reference adapter 受控 re-export canonical source，不重复计入 direct-cla
 它不向 Web 公开 assess。该清单证明现有能力已
 迁入唯一运行合同，不表示上表中 fail-closed 的高级能力已获得标准 session provider。
 
-能力注册表描述依赖、输入、hook 和运行前提，不是指标或模型白名单。日线 OHLCV 策略通常已经由
+能力注册表描述依赖、输入、hook 和运行前提，不是规则指标白名单，也不授权机器学习训练或预测。日线 OHLCV 策略通常已经由
 时序特征、市场 rank/breadth、panel、择时、类型化参数和引擎风控覆盖；只有策略确实需要新的
 数据所有权或执行语义时，才应增加高级工具。
 
@@ -385,3 +413,11 @@ python tools/strategy_static_check.py strategy_library/generated/<name>.py --enf
 源码身份变化会使旧 cache generation 失效，应使用正常重建流程生成当前结果。
 通用原生特征构建仍由 `strategies.native_feature_runtime` 提供；共享分组、rolling 参考实现和
 排名原语由 `core.array_ops` 提供，不承载家族公式。
+
+
+横截面框架计算统一使用 `cross_section_specs`：`rank` 按需输出名次、百分位及有效样本数，
+聚合、标准化和 OLS/WLS 中性化使用同一份样本合同，并编译为现有 FeatureGraph 日期节点。
+`CrossSectionSampleSpec` 与 `cross_section_sample_mask` 公开给自定义公式复用；所有参数与默认口径
+见 `strategies/templates/CAPABILITY_WIRING.md`。旧声明入口已删除，存量策略显式迁移原数学参数。
+可选 `--panel-debug-stock <代码>` 在完整 panel 计算后导出指定股票特征与信号，Web 提供相同查看入口；
+计算股票池和绩效目标保持固定。不会增加必做实验、候选池或改变首次有效达标即停。

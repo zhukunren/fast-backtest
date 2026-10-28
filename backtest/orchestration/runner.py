@@ -117,7 +117,7 @@ class BacktestOrchestrator:
     def _project_signal_artifacts(
         self, pipeline: SignalPipelineResult, *, topn_segments: TradeSegmentsBuildResult | None = None
     ) -> SignalDecisionArtifacts:
-        if not self.include_report_details:
+        if not self.include_report_details and not getattr(self.cfg.run, "panel_debug_stock", ""):
             return SignalDecisionArtifacts()
 
         from .result_projection import project_signal_artifacts

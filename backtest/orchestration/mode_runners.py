@@ -224,6 +224,7 @@ def run_curve(runtime: ModeRuntime) -> RunResult:
 
 def run_dynamic_target_weight(runtime: ModeRuntime) -> RunResult:
     from backtest.decisions import TargetWeightProgramArtifacts
+    from backtest.reporting.panel_debug import project_panel_stock
     from backtest.result import TargetWeightExecutionArtifacts
     from backtest.target_weight.decision import build_target_weight_program
 
@@ -234,7 +235,15 @@ def run_dynamic_target_weight(runtime: ModeRuntime) -> RunResult:
     if not isinstance(execution, TargetWeightExecutionArtifacts):
         raise DataValidationError("target_weight preset returned an incompatible result")
     artifacts = TargetWeightProgramArtifacts(
-        targets_df=execution.targets_df, portfolio_policy=program.policy.to_dict(), plan_hash=program.plan.plan_hash
+        targets_df=execution.targets_df,
+        portfolio_policy=program.policy.to_dict(),
+        plan_hash=program.plan.plan_hash,
+        panel_debug_df=project_panel_stock(
+            program.price_panel,
+            program.column_store,
+            getattr(runtime.cfg.run, "panel_debug_stock", ""),
+            trade_days=program.trade_days,
+        ),
     )
     stock_count = int(execution.fills_df["stock_code"].nunique()) if not execution.fills_df.empty else 0
     if runtime.ctx.execution.report_kind == "ledger_assessment":

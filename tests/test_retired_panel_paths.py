@@ -251,17 +251,17 @@ def compute_signal_batch(panel, builder):
         """
 STRATEGY_META = {
     "execution_mode": "panel",
-    "market_rank_specs": [{
-        "feature_col": "mf_score",
-        "rank_col": "market_rank",
+    "cross_section_specs": [{
+        "source_col": "mf_score",
+        "method": "rank",
+        "output_col": "market_rank",
         "pct_col": "market_pct_rank",
         "count_col": "market_rank_count",
         "ascending": False,
-    }],
-    "market_aggregate_specs": [{
+    }, {
         "source_col": "mf_is_up",
         "output_col": "market_pos_ratio",
-        "agg": "mean",
+        "method": "mean",
     }],
 }
 
@@ -308,10 +308,10 @@ PARAMS = {"window": 20}
 STRATEGY_META = {
     "execution_mode": "panel",
     "runtime_parameters": dict(PARAMS),
-    "market_aggregate_specs": [{
+    "cross_section_specs": [{
         "source_col": "mf_is_up",
         "output_col": "market_pos_ratio",
-        "agg": "mean",
+        "method": "mean",
     }],
 }
 

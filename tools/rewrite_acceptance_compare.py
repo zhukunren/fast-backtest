@@ -248,7 +248,10 @@ def compare_reports(
     owner_difference = _owner_set_difference(baseline_owners, candidate_owners, require_all_owners=require_all_owners)
     expected_owner_difference = _expected_owner_difference(expected_owners, baseline_owners, candidate_owners)
     digest_findings = _collect_digest_findings(baseline_owners, candidate_owners)
-    performance = _compare_performance(baseline_owners, candidate_owners, paired_runs=paired_runs)
+    case_runs = baseline.get("workload", {}).get("paired_runs_by_case")
+    performance = _compare_performance(
+        baseline_owners, candidate_owners, paired_runs=paired_runs, paired_runs_by_case=case_runs
+    )
     hard_failures = _report_status_findings(baseline, candidate)
     hard_failures.extend(
         {"code": code, "difference": difference}

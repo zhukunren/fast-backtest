@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import inspect
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType, ModuleType
@@ -82,7 +84,21 @@ class LoadedStrategyDescriptor:
             )
             raise ValueError(f"invalid strategy requirements: {details}")
         source = getattr(module, "__file__", None)
+        if source is None:
+            try:
+                source = inspect.getsourcefile(type(strategy))
+            except (OSError, TypeError):
+                source = None
         source_path = str(Path(source).resolve()) if source else None
+        source_sha256 = str(
+            getattr(module, "__strategy_source_sha256__", "") or getattr(strategy, "_isolated_source_sha256", "") or ""
+        )
+        if not source_sha256 and source_path:
+            try:
+                source_sha256 = hashlib.sha256(Path(source_path).read_bytes()).hexdigest()
+            except OSError:
+                # An unknown source can execute but may never reuse feature results.
+                source_sha256 = ""
         raw_meta = getattr(strategy, "STRATEGY_META", {})
         execution_mode = (
             str(raw_meta.get("execution_mode", "panel") if isinstance(raw_meta, Mapping) else "panel")
@@ -96,6 +112,8 @@ class LoadedStrategyDescriptor:
             execution_mode=execution_mode,
             feature_graph=feature_graph,
             parameters=resolved_contract.resolved_parameters,
+            compile_panel_hook=True,
+            source_sha256=source_sha256,
         )
         plan = StrategyPlan.compile(
             module_path=module_path,

@@ -27,6 +27,11 @@ def _node_cache_skip_reason(
         return "nondeterministic_node"
     if identity is None:
         return "identity_unavailable"
+    strategy = identity.get("strategy_identity")
+    if not isinstance(strategy, Mapping) or not all(
+        str(strategy.get(name) or "").strip() for name in ("owner", "source_sha256", "contract_hash", "plan_hash")
+    ):
+        return "strategy_identity_unavailable"
     snapshot_identity = identity.get("snapshot_identity")
     if not isinstance(snapshot_identity, Mapping) or not snapshot_identity:
         return "snapshot_identity_unavailable"
@@ -63,8 +68,9 @@ def _node_cache_key(
 ):
     """Build a complete pure-node identity, or disable caching conservatively."""
 
-    if identity is None or not node.pure or not node.deterministic or not upstream_keys_complete:
+    if _node_cache_skip_reason(node, identity=identity, upstream_keys_complete=upstream_keys_complete) is not None:
         return None
+    assert identity is not None
     snapshot_identity = identity.get("snapshot_identity")
     row_space_identity = str(identity.get("row_space_identity") or "").strip()
     base_window = identity.get("window")
@@ -85,6 +91,7 @@ def _node_cache_key(
     window = dict(base_window)
     window.update({"node_id": node.node_id, "lookback": node.lookback, "warmup": node.warmup})
     return NodeCacheKey(
+        strategy_identity=identity["strategy_identity"],
         snapshot_identity=snapshot_identity,
         row_space_identity=row_space_identity,
         window=window,

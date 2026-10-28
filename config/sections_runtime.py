@@ -161,6 +161,9 @@ def build_run(parser: configparser.ConfigParser) -> RunConfig:
         profile_timing=_pick_section_bool(
             parser, "run", "profile_timing", env="PROFILE_TIMING", fallback="0", default=False
         ),
+        panel_debug_stock=_pick_section_text(
+            parser, "run", "panel_debug_stock", env="PANEL_DEBUG_STOCK", fallback="", lower=False
+        ).upper(),
         quiet=_pick_section_bool(parser, "run", "quiet", env="RUN_QUIET", fallback="0", default=False),
         topn_candidate_factor=_pick_section_float(
             parser, "run", "topn_candidate_factor", env="TOPN_CANDIDATE_FACTOR", fallback="1.0", default=1.0

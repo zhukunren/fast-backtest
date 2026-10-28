@@ -12,7 +12,6 @@ import numpy as np
 
 from backtest.panel_native import ColumnStore, PanelView, PricePanel
 from core.exceptions import DataValidationError
-from strategies.market_features import apply_cross_section_transforms, apply_market_features
 
 
 def _row_ranges(row_count: int, workers: int) -> list[np.ndarray]:
@@ -216,6 +215,15 @@ class DecisionProgramExecutor:
         return RowSpace.from_panel(panel)
 
     def _compute_shared_feature_plan(self, panel: PricePanel, feature_plan) -> ColumnStore:
+        from strategies.shared_feature_adapter import CompiledPanelHookPlan
+
+        if isinstance(feature_plan, CompiledPanelHookPlan):
+            output = ColumnStore(panel)
+            output.register_features(feature_plan.execute(PanelView(panel, output)))
+            self._feature_execution_path = "strategy_owned_panel_hook"
+            self._feature_node_count = 0
+            return output
+
         stores = __import__("quant_runtime.stores", fromlist=("BaseColumnStore", "BaseRef"))
         BaseColumnStore, BaseRef = stores.BaseColumnStore, stores.BaseRef
 
@@ -244,7 +252,7 @@ class DecisionProgramExecutor:
             base_store,
             parameters=getattr(self.descriptor, "parameters", None),
             node_cache=self.execution_cache,
-            node_cache_identity=self.node_cache_identity,
+            node_cache_identity=self._strategy_node_cache_identity(),
             requested_outputs=boundary_names,
             parallel_executor=self.parallel_executor,
             parallel_workers=self.parallel_workers,
@@ -261,6 +269,26 @@ class DecisionProgramExecutor:
                 if name.startswith("parallel_"):
                     self.timings[f"batch_shared_{name}"] = float(value)
         return output
+
+    def _strategy_node_cache_identity(self) -> Mapping[str, object] | None:
+        """Bind cache lookup to this descriptor; caller-provided owners are ignored."""
+        plan = self.descriptor.plan
+        shared = getattr(plan, "shared_plan", None)
+        owner = str(getattr(plan, "owner", "") or "").strip()
+        source = str(getattr(shared, "source_sha256", "") or "").strip()
+        contract = str(getattr(plan, "contract_hash", "") or "").strip()
+        plan_hash = str(getattr(plan, "plan_hash", "") or "").strip()
+        if self.node_cache_identity is None or not all((owner, source, contract, plan_hash)):
+            return None
+        return {
+            **self.node_cache_identity,
+            "strategy_identity": {
+                "owner": owner,
+                "source_sha256": source,
+                "contract_hash": contract,
+                "plan_hash": plan_hash,
+            },
+        }
 
     def compute_features(self, panel: PricePanel) -> ColumnStore:
         """Compute and register only stock-local feature columns."""
@@ -302,59 +330,39 @@ class DecisionProgramExecutor:
         self._check_cancelled()
         return store
 
-    def apply_market_stages(self, panel: PricePanel, store: ColumnStore) -> None:
+    def apply_cross_section_stage(self, panel: PricePanel, store: ColumnStore) -> None:
         """Apply causal market and cross-section features for either decision kind."""
         self._check_cancelled()
         if panel is None:
             raise DataValidationError("decision program execution requires a sealed PricePanel")
         if store is None:
             raise DataValidationError("decision program signal stage requires a ColumnStore")
-        cross_section_started = time.perf_counter()
-
-        if bool(getattr(self.spec, "use_market_features", False)):
-            started = time.perf_counter()
-            apply_market_features(
-                panel,
-                store,
-                spec=self.spec,
-                parallel_executor=self._signal_executor,
-                parallel_workers=self._signal_workers,
-            )
-            self._record_stage(enabled=self.profile_timing, name="batch_panel_prepare_market_features", started=started)
-
-        self._check_cancelled()
+        started = time.perf_counter()
         advanced = getattr(self.descriptor, "advanced", None)
-        cross_section_transforms = getattr(advanced, "cross_section_transforms", ())
-        if cross_section_transforms:
-            started = time.perf_counter()
-            apply_cross_section_transforms(
+        declarations = getattr(advanced, "cross_section_specs", ())
+        if declarations:
+            from strategies.cross_section import apply_cross_section
+
+            shared = self.descriptor.plan.shared_plan
+            apply_cross_section(
                 panel,
                 store,
-                cross_section_transforms,
+                declarations,
+                plan=shared.cross_section_plan,
                 parallel_executor=self._signal_executor,
                 parallel_workers=self._signal_workers,
             )
-            self._record_stage(
-                enabled=self.profile_timing, name="batch_panel_cross_section_transforms", started=started
-            )
-        if (
-            self._signal_executor is not None
-            and self._signal_workers > 1
-            and (bool(getattr(self.spec, "use_market_features", False)) or bool(cross_section_transforms))
-        ):
-            self._record_stage(
-                enabled=self.profile_timing, name="batch_panel_cross_section_wave", started=cross_section_started
-            )
+            self._record_stage(enabled=self.profile_timing, name="batch_panel_cross_section", started=started)
         self._check_cancelled()
 
     def execute_signal_stage(self, panel: PricePanel, store: ColumnStore) -> DecisionProgramExecutionResult:
         """Apply full-panel stages and generate raw signals from features."""
         self._check_cancelled()
         if panel is None or store is None:
-            self.apply_market_stages(panel, store)
+            self.apply_cross_section_stage(panel, store)
         feature_names = store.names
         panel_view = PanelView(panel, store)
-        self.apply_market_stages(panel, store)
+        self.apply_cross_section_stage(panel, store)
         self._check_cancelled()
         started = time.perf_counter()
         signal_kernel = getattr(self.descriptor.plan, "signal_kernel", None)

@@ -12,6 +12,7 @@ from web.backtest_queue import BacktestQueueError, WebBacktestQueue, WebWorkerSe
 from web.library_worker_process import LibraryWorkerFactory, LibraryWorkerHandle, LibraryWorkerProcess
 from web.task_coordinator import TaskOwnershipError
 from web.task_lease import TaskLease, task_lease_scope
+from web.worker_memory import available_commit_bytes
 
 
 def _queue_owner() -> WebBacktestQueue:
@@ -136,12 +137,17 @@ def _update_worker_metadata(
 
 
 def _resource_wait_since(
-    workers: list[LibraryWorkerHandle], owner: WebBacktestQueue, settings: WebWorkerSettings, waiting_since: float
+    workers: list[LibraryWorkerHandle],
+    owner: WebBacktestQueue,
+    settings: WebWorkerSettings,
+    waiting_since: float,
+    admission: dict[str, Any] | None = None,
 ) -> float:
     if workers or owner.slot_count() >= settings.workers:
         return time.monotonic()
     if time.monotonic() - waiting_since > settings.resource_wait_sec:
-        raise MemoryError("Web worker admission timed out: memory unavailable or insufficient")
+        details = f"; memory_admission={admission}" if admission else ""
+        raise MemoryError("Web worker admission timed out: memory unavailable or insufficient" + details)
     return waiting_since
 
 
@@ -174,6 +180,8 @@ def run_queued_library_task(
     lost = False
     previous_metadata = None
     last_checkpoint = 0.0
+    admission: dict[str, Any] | None = None
+    last_admission_update = 0.0
     try:
         with tempfile.TemporaryDirectory(prefix="web-backtest-") as temporary:
             try:
@@ -195,7 +203,9 @@ def run_queued_library_task(
                             worker.submit(name, dates.get(name), windows.get(name))
                             next_target += 1
                     if next_target < len(names) and len(workers) < settings.workers:
-                        slot = owner.claim_slot(lease, settings, available_memory_bytes())
+                        physical = available_memory_bytes()
+                        commit = available_commit_bytes()
+                        slot = owner.claim_slot(lease, settings, physical, available_commit=commit)
                         if slot is not None:
                             new_worker = _start_worker(
                                 owner,
@@ -210,8 +220,20 @@ def run_queued_library_task(
                             )
                             workers.append(new_worker)
                             next_target += 1
+                        elif time.monotonic() - last_admission_update > 2.0:
+                            required_physical, required_commit = settings.required_memory(
+                                owner.slot_count(), commit_aware=commit is not None
+                            )
+                            admission = {
+                                "available_physical_bytes": physical,
+                                "available_commit_bytes": commit,
+                                "required_physical_bytes": required_physical,
+                                "required_commit_bytes": required_commit,
+                            }
+                            lease.update_metadata(memory_admission=admission)
+                            last_admission_update = time.monotonic()
                     previous_metadata = _update_worker_metadata(workers, lease, settings, previous_metadata)
-                    waiting_since = _resource_wait_since(workers, owner, settings, waiting_since)
+                    waiting_since = _resource_wait_since(workers, owner, settings, waiting_since, admission)
                     if next_result < len(names):
                         time.sleep(0.1)
             finally:
@@ -249,7 +271,7 @@ def submit_library_backtest(
     if not names:
         return False
     try:
-        settings = WebWorkerSettings.from_environment()
+        settings = WebWorkerSettings.for_library()
     except (ValueError, OverflowError) as exc:
         raise BacktestQueueError(f"invalid_web_worker_settings: {exc}", status_code=503) from exc
     if len(names) > settings.target_capacity:
@@ -260,6 +282,9 @@ def submit_library_backtest(
     lease = owner.enqueue(names, settings)
     # Return the admitted run, independent of other users' latest task rows.
     progress = owner.get(lease.task_id)
+    if progress is None:
+        lease.cancel(reason="task_state_unavailable")
+        raise BacktestQueueError("backtest_task_state_unavailable", status_code=503)
     thread = threading.Thread(
         target=run_queued_library_task,
         kwargs={

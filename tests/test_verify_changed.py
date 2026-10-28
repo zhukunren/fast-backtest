@@ -31,6 +31,14 @@ def test_change_impact_manifest_is_well_formed_and_unique() -> None:
     assert all(rule.patterns and rule.local_gates for rule in rules)
 
 
+@pytest.mark.parametrize("relative", ["SKILL.md", "references/panel_strategy_skeleton.py"])
+def test_companion_strategy_skill_uses_the_authoring_validation_contract(relative) -> None:
+    plan = build_plan([f"plugins/jshs-strategy-research/skills/strategy-research/{relative}"])
+    assert not plan.unknown_paths
+    assert "authoring" in plan.local_gates
+    assert plan.requires_full_ci
+
+
 @pytest.mark.parametrize(
     ("path", "expected_gates"),
     (
@@ -182,6 +190,36 @@ def test_manifest_file_is_valid_json() -> None:
 
     assert payload["schema_version"] == 1
     assert payload["default_rule"] == "unknown"
+
+
+def test_execute_plan_streams_ordered_steps_and_stops_at_failure(monkeypatch, capsys):
+    from tools import verify_changed
+
+    plan = verify_changed.build_plan(("tests/test_verify_changed.py",))
+    calls = []
+    monkeypatch.setattr(verify_changed, "_runnable_gate", lambda name, paths: ([name], verify_changed.ROOT))
+
+    def run(command, **kwargs):
+        calls.append((command, kwargs))
+        return SimpleNamespace(returncode=7)
+
+    monkeypatch.setattr(verify_changed, "run_live_command", run)
+    assert verify_changed.execute_plan(plan, heartbeat_seconds=0.1) == 7
+    assert len(calls) == 1
+    assert calls[0][1]["label"].startswith("1/")
+    assert calls[0][1]["heartbeat_seconds"] == 0.1
+    assert calls[0][1]["capture_output"] is False
+    assert "returncode=7" in capsys.readouterr().out
+
+
+def test_execute_plan_preserves_manual_validation_exit_code(monkeypatch, capsys):
+    from tools import verify_changed
+
+    plan = verify_changed.build_plan(("strategy_library/generated/example.py",))
+    monkeypatch.setattr(verify_changed, "_runnable_gate", lambda name, paths: None)
+    monkeypatch.setattr(verify_changed, "run_live_command", lambda *args, **kwargs: pytest.fail("manual step executed"))
+    assert verify_changed.execute_plan(plan) == 2
+    assert "[MANUAL]" in capsys.readouterr().out
 
 
 def test_ruff_only_batches_large_staged_path_sets(monkeypatch) -> None:

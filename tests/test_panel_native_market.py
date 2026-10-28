@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from types import SimpleNamespace
 
 import numpy as np
@@ -8,9 +9,51 @@ import pandas as pd
 import pandas.testing as pdt
 
 from backtest.panel_native import ColumnStore, PricePanel
-from strategies.advanced import CrossSectionTransformSpec
-from strategies.market_features import apply_cross_section_transforms, apply_market_features
-from strategies.spec import MarketAggregateSpec, MarketRankSpec
+from strategies.api import CrossSectionSpec
+from strategies.cross_section import apply_cross_section
+
+
+@dataclass(frozen=True)
+class _RankReference:
+    feature_col: str
+    rank_col: str
+    pct_col: str
+    count_col: str
+    ascending: bool
+
+
+@dataclass(frozen=True)
+class _AggregateReference:
+    source_col: str
+    output_col: str
+    agg: str
+
+
+def _run_market_case(panel, store, *, spec, **options):
+    declarations = [
+        CrossSectionSpec(
+            item.feature_col,
+            item.rank_col,
+            "rank",
+            pct_col=item.pct_col,
+            count_col=item.count_col,
+            ascending=item.ascending,
+            rank_method="ordinal",
+            sample={"finite_only": False, "group_missing": "keep"},
+        )
+        for item in spec.market_rank_specs
+    ]
+    declarations += [
+        CrossSectionSpec(
+            item.source_col,
+            item.output_col,
+            item.agg,
+            ddof=1 if item.agg == "std" else 0,
+            sample={"finite_only": False, "group_missing": "keep"},
+        )
+        for item in spec.market_aggregate_specs
+    ]
+    return apply_cross_section(panel, store, declarations, **options)
 
 
 def _feature_frame() -> pd.DataFrame:
@@ -35,11 +78,11 @@ def _market_spec() -> SimpleNamespace:
     return SimpleNamespace(
         use_market_features=True,
         market_rank_specs=(
-            MarketRankSpec("score", "rank_desc", "pct_desc", "count_desc", False),
-            MarketRankSpec("score", "rank_asc", "pct_asc", "count_asc", True),
+            _RankReference("score", "rank_desc", "pct_desc", "count_desc", False),
+            _RankReference("score", "rank_asc", "pct_asc", "count_asc", True),
         ),
         market_aggregate_specs=tuple(
-            MarketAggregateSpec("is_up", f"agg_{agg}", agg)
+            _AggregateReference("is_up", f"agg_{agg}", agg)
             for agg in ("mean", "sum", "median", "count", "min", "max", "std")
         ),
         market_feature_passthrough_cols=("sector",),
@@ -76,7 +119,7 @@ def _reference_market_columns(frame: pd.DataFrame, spec: SimpleNamespace) -> pd.
     return expected
 
 
-def _reference_cross_section(frame: pd.DataFrame, specs: tuple[CrossSectionTransformSpec, ...]) -> pd.DataFrame:
+def _reference_cross_section(frame: pd.DataFrame, specs: tuple[CrossSectionSpec, ...]) -> pd.DataFrame:
     expected = frame.copy()
     for spec in specs:
         values = pd.to_numeric(expected[spec.source_col], errors="coerce")
@@ -122,7 +165,10 @@ def _reference_cross_section(frame: pd.DataFrame, specs: tuple[CrossSectionTrans
                 output.loc[valid_rows] = y[valid] - design @ coefficients
         else:  # pragma: no cover - the contract rejects unsupported methods
             raise AssertionError(spec.method)
-        expected[spec.output_col] = output.replace([np.inf, -np.inf], np.nan)
+        if spec.output_col:
+            expected[spec.output_col] = output.replace([np.inf, -np.inf], np.nan)
+        if spec.pct_col:
+            expected[spec.pct_col] = output / grouped.transform("count")
     return expected
 
 
@@ -133,7 +179,7 @@ def test_panel_native_market_columns_match_existing_dataframe_semantics() -> Non
 
     panel = PricePanel.from_frame(frame)
     columns = ColumnStore(panel)
-    diagnostics = apply_market_features(panel, columns, spec=spec)
+    diagnostics = _run_market_case(panel, columns, spec=spec)
 
     assert diagnostics["enabled"] is True
     for name in (
@@ -152,7 +198,7 @@ def test_panel_native_market_columns_match_existing_dataframe_semantics() -> Non
         "agg_std",
     ):
         actual = pd.Series(columns.column(name), name=name)
-        wanted = expected[name].reset_index(drop=True)
+        wanted = expected[name].reset_index(drop=True).astype(float)
         pdt.assert_series_equal(actual, wanted, check_names=True, check_dtype=True)
         assert columns.column(name).flags.writeable is False
 
@@ -163,30 +209,29 @@ def test_panel_native_market_columns_match_existing_dataframe_semantics() -> Non
 def test_panel_native_cross_section_matches_existing_dataframe_semantics() -> None:
     frame = _feature_frame()
     specs = (
-        CrossSectionTransformSpec("score", "rank", "rank", group_by=("sector",)),
-        CrossSectionTransformSpec("score", "pct_rank", "pct_rank", ascending=True),
-        CrossSectionTransformSpec("score", "winsor", "winsorize", lower_quantile=0.2, upper_quantile=0.8),
-        CrossSectionTransformSpec("score", "zscore", "zscore"),
-        CrossSectionTransformSpec(
-            "score", "winsor_zscore", "winsorized_zscore", lower_quantile=0.2, upper_quantile=0.8
-        ),
-        CrossSectionTransformSpec("score", "neutral", "neutralize", exposure_cols=("exposure",)),
+        CrossSectionSpec("score", "rank", "rank", group_by=("sector",)),
+        CrossSectionSpec("score", "", "rank", pct_col="pct_rank", ascending=True),
+        CrossSectionSpec("score", "winsor", "winsorize", lower_quantile=0.2, upper_quantile=0.8),
+        CrossSectionSpec("score", "zscore", "zscore"),
+        CrossSectionSpec("score", "winsor_zscore", "winsorized_zscore", lower_quantile=0.2, upper_quantile=0.8),
+        CrossSectionSpec("score", "neutral", "neutralize", exposure_cols=("exposure",)),
     )
     expected = _reference_cross_section(frame, specs)
     panel = PricePanel.from_frame(frame)
     columns = ColumnStore(panel)
-    diagnostics = apply_cross_section_transforms(panel, columns, specs)
+    diagnostics = apply_cross_section(panel, columns, specs)
 
-    assert diagnostics["output_columns"] == tuple(spec.output_col for spec in specs)
+    assert diagnostics["output_columns"] == tuple(name for spec in specs for name in spec.output_names)
     for spec in specs:
-        pdt.assert_series_equal(
-            pd.Series(columns.column(spec.output_col), name=spec.output_col),
-            expected[spec.output_col].reset_index(drop=True),
-            check_names=True,
-            check_dtype=True,
-            atol=0.0,
-            rtol=0.0,
-        )
+        for output_name in spec.output_names:
+            pdt.assert_series_equal(
+                pd.Series(columns.column(output_name), name=output_name),
+                expected[output_name].reset_index(drop=True),
+                check_names=True,
+                check_dtype=True,
+                atol=0.0,
+                rtol=0.0,
+            )
 
 
 def test_panel_native_market_and_cross_section_parallel_are_exactly_equivalent() -> None:
@@ -206,21 +251,19 @@ def test_panel_native_market_and_cross_section_parallel_are_exactly_equivalent()
     frame = frame.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
     panel = PricePanel.from_frame(frame)
     specs = (
-        CrossSectionTransformSpec("score", "rank", "rank", group_by=("sector",)),
-        CrossSectionTransformSpec("score", "zscore", "zscore"),
+        CrossSectionSpec("score", "rank", "rank", group_by=("sector",)),
+        CrossSectionSpec("score", "zscore", "zscore"),
     )
     sequential_market = ColumnStore(panel)
     sequential_cross = ColumnStore(panel)
-    apply_market_features(panel, sequential_market, spec=_market_spec())
-    apply_cross_section_transforms(panel, sequential_cross, specs)
+    _run_market_case(panel, sequential_market, spec=_market_spec())
+    apply_cross_section(panel, sequential_cross, specs)
 
     with ThreadPoolExecutor(max_workers=3, thread_name_prefix="test-market") as executor:
         parallel_market = ColumnStore(panel)
         parallel_cross = ColumnStore(panel)
-        apply_market_features(
-            panel, parallel_market, spec=_market_spec(), parallel_executor=executor, parallel_workers=3
-        )
-        apply_cross_section_transforms(panel, parallel_cross, specs, parallel_executor=executor, parallel_workers=3)
+        _run_market_case(panel, parallel_market, spec=_market_spec(), parallel_executor=executor, parallel_workers=3)
+        apply_cross_section(panel, parallel_cross, specs, parallel_executor=executor, parallel_workers=3)
 
     for name in sequential_market.names:
         assert np.array_equal(sequential_market.column(name), parallel_market.column(name), equal_nan=True)
@@ -253,14 +296,14 @@ def test_parallel_float_aggregates_match_pandas_groupby_exactly() -> None:
         use_market_features=True,
         market_rank_specs=(),
         market_aggregate_specs=tuple(
-            MarketAggregateSpec("is_up", f"float_{aggregation}", aggregation)
+            _AggregateReference("is_up", f"float_{aggregation}", aggregation)
             for aggregation in ("mean", "sum", "median", "count", "min", "max", "std")
         ),
     )
     sequential = ColumnStore(panel)
-    apply_market_features(panel, sequential, spec=spec)
+    _run_market_case(panel, sequential, spec=spec)
     with ThreadPoolExecutor(max_workers=3, thread_name_prefix="test-market-float") as executor:
         parallel = ColumnStore(panel)
-        apply_market_features(panel, parallel, spec=spec, parallel_executor=executor, parallel_workers=3)
+        _run_market_case(panel, parallel, spec=spec, parallel_executor=executor, parallel_workers=3)
     for name in sequential.names:
         assert np.array_equal(sequential.column(name), parallel.column(name), equal_nan=True), name

@@ -15,6 +15,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from time import perf_counter
 from typing import Any, Iterable, Sequence
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,6 +23,13 @@ MANIFEST_PATH = ROOT / "config" / "change-impact.json"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from tools.change_surface_metrics import build_change_surface_metrics
+from tools.quality_gate_process import (
+    DEFAULT_HEARTBEAT_SECONDS,
+    elapsed_text,
+    heartbeat_interval,
+    run_live_command,
+    write_console,
+)
 from tools.verify_changed_commands import GATE_DESCRIPTIONS
 from tools.verify_changed_commands import runnable_gate as _runnable_gate_command
 from tools.verify_changed_commands import topn_input_available as _topn_input_available_command
@@ -188,10 +196,7 @@ def build_plan(paths: Iterable[str], *, manifest_path: Path = MANIFEST_PATH) -> 
     if not _changed_test_paths(changed_paths):
         gate_set.discard("changed_tests")
     ordered_gates = tuple(gate for gate in GATE_ORDER if gate in gate_set)
-    if changed_paths:
-        ci_gates = (FULL_CI_GATE,)
-    else:
-        ci_gates = ()
+    ci_gates: tuple[str, ...] = (FULL_CI_GATE,) if changed_paths else ()
     return ValidationPlan(
         changed_paths=changed_paths,
         matched_rules=matched_rules,
@@ -366,15 +371,29 @@ def _runnable_gate(gate: str, paths: Iterable[str]) -> tuple[list[str], Path] | 
     )
 
 
-def execute_plan(plan: ValidationPlan) -> int:
-    manual = [gate for gate in plan.local_gates if _runnable_gate(gate, plan.changed_paths) is None]
-    for gate in plan.local_gates:
-        command = _runnable_gate(gate, plan.changed_paths)
-        if command is None:
-            continue
+def execute_plan(plan: ValidationPlan, *, heartbeat_seconds: float = DEFAULT_HEARTBEAT_SECONDS) -> int:
+    heartbeat_interval(heartbeat_seconds)
+    resolved = [(gate, _runnable_gate(gate, plan.changed_paths)) for gate in plan.local_gates]
+    manual = [gate for gate, command in resolved if command is None]
+    runnable = [(gate, command) for gate, command in resolved if command is not None]
+    started = perf_counter()
+    for number, (gate, command) in enumerate(runnable, 1):
         argv, cwd = command
-        print(f"[RUN] {' '.join(argv)}")
-        completed = subprocess.run(argv, cwd=cwd, check=False)
+        label = f"{number}/{len(runnable)} {gate}"
+        write_console(f"[RUN {label}] {' '.join(argv)}\n")
+        step_started = perf_counter()
+        completed = run_live_command(
+            argv,
+            cwd=cwd,
+            label=label,
+            heartbeat_seconds=heartbeat_seconds,
+            overall_started=started,
+            capture_output=False,
+        )
+        write_console(
+            f"[TIME] {label}; elapsed={elapsed_text(perf_counter() - step_started)} "
+            f"total={elapsed_text(perf_counter() - started)} returncode={completed.returncode}\n"
+        )
         if completed.returncode != 0:
             print(f"[FAIL] local gate: {gate}")
             return completed.returncode or 1
@@ -455,6 +474,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--ruff-only", action="store_true", help="仅对 staged Python 文件运行 Ruff，供 pre-commit 使用。"
     )
     parser.add_argument("--json-out", type=Path, default=None, help="写出结构化验证计划。")
+    parser.add_argument(
+        "--heartbeat-seconds",
+        type=heartbeat_interval,
+        default=DEFAULT_HEARTBEAT_SECONDS,
+        help="执行期间输出耗时心跳的间隔秒数，默认 30。",
+    )
     return parser
 
 
@@ -488,7 +513,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.json_out.write_text(json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True), encoding="utf-8")
     print_plan(plan)
     if args.execute:
-        return execute_plan(plan)
+        return execute_plan(plan, heartbeat_seconds=args.heartbeat_seconds)
     return 0
 
 

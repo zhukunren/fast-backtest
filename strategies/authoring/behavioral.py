@@ -10,7 +10,7 @@ import pandas as pd
 
 from core.invariants import assert_price_frame_preserved, capture_price_frame_invariants
 from core.panel_native import ColumnStore, PanelView, PricePanel
-from strategies.market_features import apply_cross_section_transforms, apply_market_features
+from strategies.cross_section import apply_cross_section
 from strategies.point_in_time import StrategyDataInputs, apply_declared_data_inputs
 
 if TYPE_CHECKING:
@@ -216,17 +216,15 @@ def probe_strategy_behavior(descriptor: LoadedStrategyDescriptor, inputs: Behavi
         price_panel = PricePanel.from_frame(_normalized_panel(frame))
         store = ColumnStore(price_panel)
         store.register_features(feature_hook(PanelView(price_panel, store)))
-        if bool(getattr(descriptor.spec, "use_market_features", False)):
-            apply_market_features(price_panel, store, spec=descriptor.spec)
-        if descriptor.advanced.cross_section_transforms:
-            apply_cross_section_transforms(price_panel, store, descriptor.advanced.cross_section_transforms)
+        if descriptor.advanced.cross_section_specs:
+            apply_cross_section(price_panel, store, descriptor.advanced.cross_section_specs)
         return _PanelProbeState(panel=price_panel, store=store, features=_project_panel_state(price_panel, store))
 
     feature_result = _record(checks, "panel_features_contract", lambda: run_features(prepared_panel))
     if not isinstance(feature_result, _PanelProbeState):
         return BehavioralReport(tuple(checks))
     checks.append(
-        BehavioralCheck("cross_section_contract", "pass" if descriptor.advanced.cross_section_transforms else "skipped")
+        BehavioralCheck("cross_section_contract", "pass" if descriptor.advanced.cross_section_specs else "skipped")
     )
 
     def finish_signals(state: _PanelProbeState) -> pd.DataFrame:

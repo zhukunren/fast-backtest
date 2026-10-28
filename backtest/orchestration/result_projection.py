@@ -77,8 +77,17 @@ def project_signal_artifacts(
     topn_segments: TradeSegmentsBuildResult | None = None,
 ) -> SignalArtifactsProjection:
     """Project panel-native decisions into the stable artifact contract."""
+    from backtest.reporting.panel_debug import project_panel_stock
+
+    debug = project_panel_stock(
+        pipeline.price_panel,
+        pipeline.column_store,
+        getattr(cfg.run, "panel_debug_stock", ""),
+        selection=pipeline.selection,
+        trade_days=pipeline.trade_days,
+    )
     if not include_report_details:
-        return SignalArtifactsProjection(artifacts=SignalDecisionArtifacts(), stock_results=[])
+        return SignalArtifactsProjection(artifacts=SignalDecisionArtifacts(panel_debug_df=debug), stock_results=[])
 
     from backtest.panel_native import project_daily_summary, project_selection_frame
 
@@ -87,6 +96,7 @@ def project_signal_artifacts(
     selection = pipeline.selection
     return SignalArtifactsProjection(
         artifacts=SignalDecisionArtifacts(
+            panel_debug_df=debug,
             backtest_summary_df=pd.DataFrame(stock_results) if stock_results else None,
             selected_df=project_selection_frame(
                 pipeline.price_panel, pipeline.column_store, selection, selection.selected_rows

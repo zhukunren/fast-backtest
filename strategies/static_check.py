@@ -24,15 +24,20 @@ STANDARD_SIGNAL_COLUMNS = frozenset(
     {"direction", "buy_signal_raw", "sell_signal_raw", "buy_signal", "sell_signal", "next_up_limit_ok"}
 )
 REMOVED_META_KEYS = {
-    "use_market_rank": "use_market_features",
-    "market_feature_source_col": "market_rank_specs",
-    "market_rank_feature_col": "market_rank_specs",
-    "market_rank_passthrough_cols": "market_feature_passthrough_cols",
-    "market_rank_col": "market_rank_specs",
-    "market_rank_ascending": "market_rank_specs",
-    "market_rank_output_col": "market_rank_specs",
-    "market_rank_pct_col": "market_rank_specs",
-    "market_rank_count_col": "market_rank_specs",
+    "use_market_features": "cross_section_specs",
+    "market_rank_specs": "cross_section_specs",
+    "market_aggregate_specs": "cross_section_specs",
+    "market_feature_passthrough_cols": "feature output columns",
+    "cross_section_transform_specs": "cross_section_specs",
+    "use_market_rank": "cross_section_specs",
+    "market_feature_source_col": "cross_section_specs",
+    "market_rank_feature_col": "cross_section_specs",
+    "market_rank_passthrough_cols": "cross_section_specs",
+    "market_rank_col": "cross_section_specs",
+    "market_rank_ascending": "cross_section_specs",
+    "market_rank_output_col": "cross_section_specs",
+    "market_rank_pct_col": "cross_section_specs",
+    "market_rank_count_col": "cross_section_specs",
 }
 RETIRED_PANEL_SYMBOLS = frozenset(
     {
@@ -570,7 +575,7 @@ def _meta_issues(meta_status: str, meta: dict[str, Any], *, path: str, strict: b
                     "error", "removed_strategy_meta_key", f"{path}: STRATEGY_META.{old} was removed; use {replacement}"
                 )
             )
-    for flag in ("use_market_features", "use_index_timing", "use_board_timing", "require_board_member"):
+    for flag in ("use_index_timing", "use_board_timing", "require_board_member"):
         if flag in meta and _bool_meta(meta, flag) is None:
             issues.append(_issue("error", "invalid_capability_flag", f"{path}: STRATEGY_META.{flag} must be boolean"))
     if strict:

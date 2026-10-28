@@ -31,6 +31,7 @@ def capture_web_protocol_pair(
     cases: Sequence[str] = ("warm",),
     paired_runs: int = 3,
     financial_only: bool = False,
+    extended_cases: Sequence[str] = (),
 ) -> dict[str, Any]:
     return _capture_web_protocol_pair(
         output_path,
@@ -41,6 +42,7 @@ def capture_web_protocol_pair(
         cases=cases,
         paired_runs=paired_runs,
         financial_only=financial_only,
+        extended_cases=extended_cases,
         run_sample=_run_web_sample,
     )
 

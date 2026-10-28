@@ -51,20 +51,20 @@ def _make_mock_cfg(threshold=100_000, max_partitions=32):
     )
 
 
-def _make_descriptor(*, strategy=None, cross_section_transforms=()):
+def _make_descriptor(*, strategy=None, cross_section_specs=()):
     return SimpleNamespace(
         strategy=BaseStrategy() if strategy is None else strategy,
         plan=SimpleNamespace(parallel_feature_safe=True),
-        advanced=SimpleNamespace(cross_section_transforms=cross_section_transforms),
+        advanced=SimpleNamespace(cross_section_specs=cross_section_specs),
     )
 
 
 @pytest.mark.parametrize(
-    ("use_market_features", "cross_section_transforms"), [(False, ()), (True, ()), (False, (("feature", "rank"),))]
+    ("use_market_features", "cross_section_specs"), [(False, ()), (True, ()), (False, (("feature", "rank"),))]
 )
-def test_partition_safety_allows_stock_local_feature_stage(use_market_features, cross_section_transforms):
-    descriptor = _make_descriptor(cross_section_transforms=cross_section_transforms)
-    spec = SimpleNamespace(feature_scope="stock", use_market_features=use_market_features)
+def test_partition_safety_allows_stock_local_feature_stage(use_market_features, cross_section_specs):
+    descriptor = _make_descriptor(cross_section_specs=cross_section_specs)
+    spec = SimpleNamespace(feature_scope="stock")
 
     is_safe, reason = _check_partition_safety(descriptor, spec)
 

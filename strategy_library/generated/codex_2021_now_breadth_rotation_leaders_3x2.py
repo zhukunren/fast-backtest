@@ -28,10 +28,7 @@ STRATEGY_META = {
     "execution_mode": "panel",
     "feature_scope": "cross_section",
     "name": "codex_2021_now_breadth_rotation_leaders_3x2",
-    "hypothesis": (
-        "Cross-sectional leadership rotates into moderate-return growth-board names "
-        "when breadth, gap, and participation states confirm a fresh demand wave."
-    ),
+    "hypothesis": "Cross-sectional leadership rotates into moderate-return growth-board names when breadth, gap, and participation states confirm a fresh demand wave.",
     "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
     "price_columns": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
     "universe_assumption": {
@@ -44,10 +41,6 @@ STRATEGY_META = {
     "sort_spec": ["-candidate_priority"],
     "portfolio_num_j": 3,
     "portfolio_num_i": 2,
-    "use_market_features": False,
-    "market_rank_specs": [],
-    "market_aggregate_specs": [],
-    "market_feature_passthrough_cols": [],
     "use_index_timing": False,
     "use_board_timing": False,
     "require_board_member": False,

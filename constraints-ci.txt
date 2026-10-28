@@ -72,7 +72,7 @@ markdown-it-py==4.2.0
 MarkupSafe==3.0.2
 mdurl==0.1.2
 mini-racer==0.14.1
-msgpack==1.2.1
+msgpack==1.2.3
 mypy_extensions==1.1.0
 narwhals==2.0.1
 packageurl-python==0.17.6

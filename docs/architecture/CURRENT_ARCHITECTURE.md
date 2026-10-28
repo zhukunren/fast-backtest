@@ -1,8 +1,18 @@
 # 当前架构
 
-**更新日期**: 2026-10-20
+**更新日期**: 2026-10-27
 
 本文是主项目当前结构的事实源。历史计划不覆盖本文。
+
+策略计算所有权：每个策略独立保存指标、公式、辅助函数与显式节点构造，正式 loader 在导入前拒绝
+跨策略公式依赖。无显式图的 panel hooks 在加载阶段形成 `CompiledPanelHookPlan`，走正式执行器并验证
+`FeatureBatch`，无需模板人工接图或运行异常回退。显式图缓存的 schema 2 身份强制包含策略 owner、
+完整模块源码 SHA256、合同及计划 hash；不同策略不得共享特征数组或计算结果。未知源码身份时不缓存。
+源码更新通过新模块字典加载捕获的源码字节，避免 `.pyc` 时间戳误命中和 reload 改变在途函数的全局环境。
+
+正式 Web 配对验收使用完整 29-owner 冻结清单。每个 owner 独立绑定旧版/候选源码、原语义配置及有效窗口；
+全量价格、股票池、日历和指数输入共享只读冻结快照。金融 exact 与逐场景耗时/内存非回退分别判断，
+3 对原样保留，噪声场景可补至 7 对；原 G3 15 对门槛不变。资源不足保留待验并支持原协议续跑。
 
 Web `/codex` 策略生产由 `web/codex_routes.py`、`codex_service.py` 与独立 SDK worker 所有。
 本机验证保留 Python SDK 0.160.0 与配套 CLI，默认返回结构化候选；后端固定条件并用真实 canonical 回测反馈。
@@ -224,6 +234,8 @@ main.py
   跨模块 globals；WP-44 已关闭。论文 workflow comparison 由
   论文 workflow 的历史结果已随发布归档保存；当前 `tools/` 不再包含论文实验编排或重放入口。
 
+<a id="session-execution-contract"></a>
+
 ## 3. 主调用链
 
 ```text
@@ -341,21 +353,16 @@ panel 中的单股结果对照独立单股输入；`cross_section` 可以读取�
 等价断言。两种 scope 都必须通过完整 panel 流水线、输入顺序不变和 prefix causality 验证，并保持
 输入键、行序与 OHLCV 不变。
 
-当前活动 V1 清单包含 81 个可加载源码所有者：79 个 panel、1 个 single 和 1 个
-fixed-rebalance。76 个信号型 panel 模块全部通过完整 panel 流水线、输入顺序不变和 prefix causality 测试；
-三个动态目标仓位程序使用共享 feature 与专用 close-decision/next-open 账本合同。只有 `feature_scope=stock`
-额外执行单股特征隔离测试。能力实例计数为：80 个 time-series rules、79 个 panel features、
-76 个 panel signals、43 个 extra price columns、32 个 market features、
-32 个 market breadth、23 个 index timing、15 个 market rank、1 个 board membership、3 个
-drawdown risk、3 个 portfolio construction、3 个 target-weight decision 和 1 个 single signal。该计数包含
-28 个由 Web 目录独立拥有的信号策略和 1 个独立的动态目标仓位策略。它统计可加载
-所有者与测试面，不把目录所有者解释成新的算法种类。Web 与 `strategy_library/` 的同名实现只能作为
-独立参考对照：不得自动同步、互相导入或抽取跨策略公共公式；差异也不等于金融语义等价或不等价，仍须由
-各 owner 的 fixture、因果性和真实数据验收判断。
+活动策略、执行模式和能力实例数由 `tools/audit_module_inventory.py` 从实际 descriptor 生成，
+当前数量读取其 JSON 报告的 `counts.strategies`；不在架构文档保存总数副本。
+`tests/test_web_strategy_panel_migration_runtime.py` 独立扫描可加载策略并与该清单核对。
+信号型 panel 执行完整流水线、输入顺序不变和 prefix causality 验证；`feature_scope=stock`
+另外检查单股特征隔离，动态目标程序使用专用的 close-decision/next-open 账本合同。
+Web 与 `strategy_library/` 的同名实现保持独立所有权；差异的金融含义须由各自验证判断。
 
 列所有权固定为三段：`feature_scope=stock` 的 `compute_features` 只生成股票内派生列，
 `feature_scope=cross_section` 可以生成完整 panel 横截面状态；声明式市场源和框架根据
-`market_rank_specs`、`market_aggregate_specs` 及 cross-section 声明生成的列仍归各自所有者；
+`cross_section_specs` 的所有输出归统一横截面阶段所有，由现有 FeatureGraph 日期节点执行；
 `compute_signals` 消费前两段结果，只返回 raw bool 意图及排序分数。策略不得重新计算框架声明输出，
 不得在信号阶段回调特征构建器，也不得写 `direction`、最终买卖列、`next_up_limit_ok` 或自行读取
 next-open。`tools/retired_panel_path_gate.py` 对这些所有权、已删除 helper、逐股 fallback 和跨模块私有
@@ -438,6 +445,8 @@ helper 做静态阻断。
 - `runtime_lifecycle.reset.reset_runtime_state()` 只用于测试、批任务和显式生命周期边界；调用点持有固定函数清单并延迟导入目标，领域模块没有导入期自注册副作用。
 - adapter 可以按自身部署约束串行请求；同进程并发仍要求策略实现不修改模块级可变状态。
 
+<a id="execution-policies"></a>
+
 ## 4. 决策与 Engine 合同
 
 真实账户在每个交易日开始先推进 `SimpleBroker` 的结算日期，释放前日买入库存；当日买入是否可卖
@@ -509,6 +518,8 @@ registry import 不加载可选 engine。preset 通过 `SegmentAssessmentSource`
 
 读侧按 payload/execution 类型收窄后读取字段。运行结果不再使用可选容器、反射 accessor 或
 `DataFrame.attrs` 传递账本事实。
+
+<a id="panel-ownership"></a>
 
 ## 6. 热路径与缓存
 
@@ -658,8 +669,11 @@ Web API 使用 `web/backtest_queue.py` 在同一 SQLite task store 中持久化�
 `LibraryWorkerFactory` Protocol 调度；worker 通过 `TaskLease.worker_binding()` 与
 `SharedProgressState.attach_worker()` 传递所有权，使用公开的 `run_library_strategy` / `publish_library_failure`
 执行和发布失败。状态存储通过 `task_store` 暴露，租约导出和重新附着都检查当前 owner。
-每次策略执行仍使用新的 session/context，worker 不跨请求复用。默认最多 2 个 worker，内部线程
-为 1；只有外层上限为 1 时才接受显式内部线程配置。内存未知或预算不足时不启动新进程，
+每次策略执行仍使用新的 session/context，worker 不跨请求复用，每项结束收集循环引用。
+策略库默认 1 个 worker、6 GiB 进程预算，内部线程为 1；只有外层上限为 1 时才接受显式内部线程配置。
+`web/worker_memory.py` 读取 Windows 可提交额度；准入同时保留物理启动余量与完整 commit 预算，
+未知 commit 回到完整物理预算。父进程监测进程树 RSS、私有 commit、Windows 历史峰值和持续系统压力，
+结果中的 `worker.memory` 记录用量与峰值。内存未知或预算不足时不启动新进程，
 超时和取消均清理所属进程树，清理完成后释放槽位及维护互斥。配置与 API 见 `web/README.md`。
 
 两段导出保留：`execute_web_backtest()` 先调用 `export_run()` 写本轮 Web 数据，随后
@@ -818,3 +832,10 @@ Web 专属公式在 `web/strategy_features/`，不进入主体公共策略 API�
 因子配置读取共用 `core.factor_config`；可选模板路由消费 `core.factor_authoring.FactorAuthoring`，
 由 host 显式提供因子拥有的服务。两个可选 blueprint 工厂要求 `authoring=`，Web 不反向导入
 因子实现。因子 CLI 共用该服务合同，默认 Web 主站仍只挂载只读因子工作区。
+
+
+横截面统一后，声明由 `strategies/cross_section_contract.py` 校验，公共样本规则由
+`strategies/cross_section_policy.py` 提供，`strategies/cross_section_ops.py` 复用共有排序和最小二乘原语。
+`strategies/cross_section.py` 在加载时构建 `SharedStrategyPlan.cross_section_plan`；执行仍使用现有
+FeatureGraph 编译器和日期分块执行器，资格掩码随分块传递。旧分散声明和两份执行代码已删除。
+`run.panel_debug_stock` 只控制完整计算后的结果投影；不会改变股票池、决策或成交。

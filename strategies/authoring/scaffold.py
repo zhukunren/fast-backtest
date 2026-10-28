@@ -97,28 +97,6 @@ def _strategy_meta(name: str, profile: str, selected: set[str]) -> dict[str, Any
         meta["price_columns"] = ["__REQUIRED__"]
         required_fields.append("__REQUIRED__")
 
-    use_market_features = bool(selected.intersection({"market_rank", "market_breadth"}))
-    meta["use_market_features"] = use_market_features
-    meta["market_rank_specs"] = (
-        [
-            {
-                "feature_col": "__REQUIRED__",
-                "rank_col": "__REQUIRED__",
-                "pct_col": "__REQUIRED__",
-                "count_col": "__REQUIRED__",
-                "ascending": "__REQUIRED__",
-            }
-        ]
-        if "market_rank" in selected
-        else []
-    )
-    meta["market_aggregate_specs"] = (
-        [{"source_col": "__REQUIRED__", "output_col": "__REQUIRED__", "agg": "__REQUIRED__"}]
-        if "market_breadth" in selected
-        else []
-    )
-    meta["market_feature_passthrough_cols"] = ["__REQUIRED__"] if "market_passthrough" in selected else []
-
     meta["use_index_timing"] = "index_timing" in selected
     if "index_timing" in selected:
         meta["index_code"] = "__REQUIRED__"
@@ -174,9 +152,9 @@ def _strategy_meta(name: str, profile: str, selected: set[str]) -> dict[str, Any
                 "join_policy": "asof_backward",
             }
         ]
-    if "cross_section_transforms" in selected:
-        meta["cross_section_transform_specs"] = [
-            {"source_col": "__REQUIRED__", "output_col": "__REQUIRED__", "method": "pct_rank", "ascending": False}
+    if "cross_section" in selected:
+        meta["cross_section_specs"] = [
+            {"source_col": "__REQUIRED__", "output_col": "__REQUIRED__", "method": "__REQUIRED__"}
         ]
     if "position_policy" in selected:
         meta["position_policy"] = {
@@ -245,45 +223,14 @@ def _strategy_limits() -> dict[str, int]:
     return {}
 
 
-def _market_hooks(selected: set[str], profile: str) -> str:
+def _feature_source_hooks(selected: set[str], profile: str) -> str:
     if profile == "panel":
         return ""
-    market_enabled = bool(selected.intersection({"market_rank", "market_breadth"}))
-    if not market_enabled:
+    if "cross_section" not in selected:
         return """def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
     return df.loc[:, ["trade_date", "stock_code"]].copy()"""
-
-    profile_enricher = {"rule": "feature_engine", "factor": "factor_engine"}[profile]
-    return f"""def _declared_market_source_columns() -> list[str]:
-    columns: list[str] = []
-    for item in STRATEGY_META.get("market_rank_specs", []) or []:
-        column = str(item.get("feature_col", "")).strip()
-        if column:
-            columns.append(column)
-    for item in STRATEGY_META.get("market_aggregate_specs", []) or []:
-        column = str(item.get("source_col", "")).strip()
-        if column:
-            columns.append(column)
-    columns.extend(STRATEGY_META.get("market_feature_passthrough_cols", []) or [])
-    return list(dict.fromkeys(str(column).strip() for column in columns if str(column).strip()))
-
-
-def market_feature_sources(df: pd.DataFrame) -> pd.DataFrame:
-    # <editable id="market_feature_sources">
-    raise NotImplementedError(
-        "__REQUIRED__: produce every declared rank, aggregate, and passthrough source column"
-    )
-    # </editable>
-
-
-def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
-    out = {profile_enricher}(df)
-    out = market_feature_sources(out)
-    columns = ["trade_date", "stock_code", *_declared_market_source_columns()]
-    missing = sorted(set(columns) - set(out.columns), key=str.casefold)
-    if missing:
-        raise ValueError(f"market_feature_sources() missing declared columns: {{missing}}")
-    return out.loc[:, columns].copy()"""
+    return """def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
+    raise NotImplementedError("__REQUIRED__: produce aligned inputs for the declared cross_section_specs")"""
 
 
 def _timing_hooks(selected: set[str]) -> str:
@@ -479,7 +426,7 @@ def _render_strategy(name: str, profile: str, capabilities: tuple[str, ...]) -> 
         "{{STRATEGY_LIMITS}}": _literal(_strategy_limits()),
         "{{PROFILE_HOOKS}}": profile_hooks,
         "{{PANEL_HOOKS}}": "" if dynamic else _panel_hooks(profile),
-        "{{MARKET_HOOKS}}": "" if dynamic else _market_hooks(selected, profile),
+        "{{FEATURE_SOURCE_HOOKS}}": "" if dynamic else _feature_source_hooks(selected, profile),
         "{{TIMING_HOOKS}}": "" if dynamic else _timing_hooks(selected),
         "{{ADVANCED_HOOKS}}": _advanced_hooks(selected),
         "{{RUNTIME_WIRING}}": (

@@ -1,11 +1,26 @@
 """Codex 单策略迭代的中性可运行接口。
 
-策略只生成因果特征、买卖意图和同日 TopN 候选优先级。Codex 可以自由添加指标、函数、类、
-模型和项目公开 API；这里没有 editable zone 或复杂度限制。固定 runtime 负责标准信号、下一根
+策略只生成因果特征、买卖意图和同日 TopN 候选优先级。Codex 可以自由添加确定性指标、公式、
+函数、类和项目公开 API；这里没有 editable zone 或复杂度限制。固定 runtime 负责标准信号、下一根
 K 线成交、可交易性、持仓、现金、费用、组合风控和净值。
+
+项目仅生产规则类策略，不训练或运行机器学习预测器、分类器、拟合评分器或 fit/predict 流程。
+即使训练早于回测期，或将学习得到的树与权重写成源码常量，也不属于合格规则策略。
 
 普通策略只需修改作者 hooks。横截面、择时、额外字段和其他能力仅在策略确实需要时按需查询
 capability 或框架源码，不在默认模板中展开。
+
+先按假设和实际输入选择指标、横截面处理、市场状态与择时；能力没有推荐组合或搜索顺序。
+空信号和关闭的开关是接口占位，不推荐采用或省略某类方法。市场状态不必转成统一买入开关。
+完整能力见 FRAMEWORK_CAPABILITIES.md；按需接线见 CAPABILITY_WIRING.md，不预读完整公式示例。
+
+自定义横截面不受内置横截面操作限制：将 feature_scope 改为 cross_section，在
+_compute_panel_features(df) 中新增自有对齐列，或直接实现 compute_features(PanelView)。无需为了
+接入自定义计算声明虚假内置操作；默认空信号保持不变。
+
+加载器会把本模块的 compute_features 编译为策略自有的执行计划，无需补写 FEATURE_GRAPH。
+指标、公式和辅助函数全部在本模块定义；不导入其他策略或公共策略公式包。
+普通 hook 的特征结果每次独立计算。显式图的缓存也只允许相同策略、源码和合同复用。
 """
 
 from __future__ import annotations
@@ -37,18 +52,12 @@ from strategies.api import build_board_time_ok as _build_board_time_ok
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
     "execution_mode": "panel",
-    # Stock-local features may be partitioned by complete stock histories when
-    # the panel is large enough; market stages still run on the merged panel.
     "feature_scope": "stock",
     "name": "codex_iterative_strategy",
     "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume"],
     "sort_spec": ["-candidate_priority"],
     "portfolio_num_j": 1,
     "portfolio_num_i": 1,
-    "use_market_features": False,
-    "market_rank_specs": [],
-    "market_aggregate_specs": [],
-    "market_feature_passthrough_cols": [],
     "use_index_timing": False,
     "use_board_timing": False,
     "require_board_member": False,
@@ -79,6 +88,11 @@ STRATEGY_LIMITS: dict[str, int] = {}
 #
 # 不要 dropna 删除行情行，不要改写原始 OHLCV，不要直接写标准信号列。公式必须保持完整 panel
 # 行数、键和顺序；框架负责最终信号过滤、可成交性和组合执行。
+# 自定义横截面在 feature 阶段按同日完整截面计算；历史窗口仅使用截至该日可知数据。明确股票池、
+# 有效样本和缺失/并列/分母口径，计算子样本后回填原行，不能因过滤样本删除行情行。
+# 需要资格掩码时从 compute_features 的 panel.universe_eligible 显式传入公式；不假定 df 有普通资格列，
+# 输入若已有框架资格列，它仍是受保护的只读输入。
+# 自有输出不要与内置 specs 声明的输出重名；signal 只消费已有列，不重算 feature。
 
 
 def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
@@ -91,11 +105,13 @@ def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.D
 
 
 def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
-    """返回相同键行和 metadata 声明的市场特征源。
+    """返回相同键行、自有特征及 metadata 声明的市场特征源。
 
     输入是完整 panel。输出必须保持全部 trade_date/stock_code 键行及顺序，并包含
-    market_rank_specs、market_aggregate_specs 和 passthrough 声明的源列。框架随后按位置计算
-    横截面排名或按日聚合。未声明市场特征时只返回两个键列即可。
+    cross_section_specs 声明的输入列。框架随后按位置计算
+    横截面排名或按日聚合。自定义跨股票公式需 feature_scope="cross_section"，自有新增列会直接
+    投影为 FeatureBatch 并供 signal 消费，不必加入 passthrough。内置六种变换只是便捷接口。
+    无自定义特征或市场源时只返回两个键列即可。
     """
     return df.loc[:, ["trade_date", "stock_code"]].copy()
 

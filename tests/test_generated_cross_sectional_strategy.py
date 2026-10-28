@@ -53,5 +53,4 @@ def test_qualified_reclaim_chase_strategy_spec_contract() -> None:
     assert spec.sort_spec == (("score", False),)
     assert spec.use_index_timing is True
     assert spec.use_board_timing is False
-    assert spec.use_market_features is False
-    assert spec.market_rank_specs == ()
+    assert not hasattr(spec, "market_rank_specs")

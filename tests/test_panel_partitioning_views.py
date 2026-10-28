@@ -45,11 +45,11 @@ def _make_mock_cfg(threshold=100_000, max_partitions=32):
     )
 
 
-def _make_descriptor(*, strategy=None, cross_section_transforms=()):
+def _make_descriptor(*, strategy=None, cross_section_specs=()):
     return SimpleNamespace(
         strategy=BaseStrategy() if strategy is None else strategy,
         plan=SimpleNamespace(parallel_feature_safe=True),
-        advanced=SimpleNamespace(cross_section_transforms=cross_section_transforms),
+        advanced=SimpleNamespace(cross_section_specs=cross_section_specs),
     )
 
 

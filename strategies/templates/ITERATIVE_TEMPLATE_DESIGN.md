@@ -2,12 +2,13 @@
 
 `iterative_template.py` 是普通 TopN 策略的唯一默认起点。`curve` / `assess` 的默认作者接口都按完整 panel
 执行：策略作者实现因果特征、买卖意图和候选优先级，batch helper 负责一次性投影为
-panel-native 数组，框架负责最终信号。作者可以自由增加指标、函数、类、模型和 `strategies.api` 公共调用；没有
+panel-native 数组，框架负责最终信号。作者可以自由增加确定性指标、公式、函数、类和 `strategies.api` 公共调用；没有
 editable zone、指标数量、代码体积或复杂度上限。
 
-本文件解释默认模板的组织方式，不试图列出所有能力。需要一次查看完整标准 V1 wiring 时，先读
-`FRAMEWORK_CAPABILITIES.md`，再读 `capability_showcase.py`。showcase 是 `REFERENCE_ONLY` 完整参考，
-不应把其中的假设、阈值和日期当作默认策略。
+本文件解释默认模板的组织方式。完整能力见 `FRAMEWORK_CAPABILITIES.md`，按选定能力查阅
+`CAPABILITY_WIRING.md` 的独立接线。`capability_showcase.py` 保留为可选组合回归参考，无需生成前
+预读完整公式。指标、横截面处理、市场状态与择时按假设和实际输入选择，能力顺序和骨架默认值不表达
+方法偏好；市场状态不必成为统一买入开关。本地与 Web 共用这些原则，固定条件、同策略迭代、达标即停。
 
 ## 默认 rule/factor 路径
 
@@ -38,6 +39,10 @@ rank/breadth 时，同一个完整 panel 公式产生声明的源列。框架取
 `feature_scope="cross_section"`，并接受顺序执行和完整 panel 验证。两种 scope 的选择规则和多核边界
 见 `FRAMEWORK_CAPABILITIES.md`。
 
+自定义横截面使用同一 feature hook，在 `feature_scope="cross_section"` 下产生自有逐行列，
+不受内置横截面操作限制，也不要求额外 market specs/passthrough。样本资格掩码须从外层 PanelView
+按需传入 DataFrame 公式；因果性、原行回填、图依赖与资源边界见 `CAPABILITY_WIRING.md` 的对应小节。
+
 ## 专家 full-panel 路径
 
 只有策略确实需要整市场向量化或跨股票计算时，才使用
@@ -46,7 +51,7 @@ rank/breadth 时，同一个完整 panel 公式产生声明的源列。框架取
 ```python
 def compute_features(panel: PanelView) -> FeatureBatch:
     # 每个输出数组与 sealed panel 等长；所有市场 source 列也在这里生成。
-    return FeatureBatch(columns={"score": panel.column("close").copy()})
+    return FeatureBatch(columns={"score": np.zeros(panel.row_count, dtype=float)})
 
 def compute_signals(panel: PanelView) -> SignalBatch:
     return SignalBatch(

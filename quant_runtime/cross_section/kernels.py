@@ -188,6 +188,16 @@ def _weighted_average(values: np.ndarray, weights: np.ndarray) -> float | None:
     return _weighted_mean_and_std(values[finite], weights[finite])[0]
 
 
+def least_squares_coefficients(design: np.ndarray, values: np.ndarray, weights: np.ndarray | None = None) -> np.ndarray:
+    """Solve an explicitly prepared OLS/WLS design without changing its row order."""
+    if weights is None:
+        coefficients, *_ = np.linalg.lstsq(design, values, rcond=None)
+    else:
+        sqrt_weights = np.sqrt(weights)
+        coefficients, *_ = np.linalg.lstsq(design * sqrt_weights[:, None], values * sqrt_weights, rcond=None)
+    return coefficients
+
+
 def neutralize(
     values: np.ndarray,
     exposures: np.ndarray,
@@ -309,11 +319,7 @@ def neutralize(
             except np.linalg.LinAlgError:
                 condition = float("inf")
             date_diag["condition_number"] = _finite_float(condition)
-            if weight_values is None:
-                beta, *_ = np.linalg.lstsq(x, y, rcond=None)
-            else:
-                sqrt_weights = np.sqrt(weight_values[group_rows])
-                beta, *_ = np.linalg.lstsq(x * sqrt_weights[:, None], y * sqrt_weights, rcond=None)
+            beta = least_squares_coefficients(x, y, None if weight_values is None else weight_values[group_rows])
             group_residual = y - x @ beta
             residual[group_rows] = group_residual
             date_diag["status"] = "ok"

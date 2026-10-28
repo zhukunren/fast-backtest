@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import SimpleNamespace
 
 import numpy as np
@@ -62,13 +62,15 @@ def test_node_reuse_preserves_features_and_recomputes_signals(monkeypatch, threa
         )
     plan = StrategyPlan.compile(
         module_path="tests.stage_cache",
+        contract_hash="fixture-contract",
         strategy=strategy,
         execution_mode="panel",
         legacy_stock_parallel_safe=True,
         feature_graph=graph,
     )
-    descriptor = SimpleNamespace(plan=plan, strategy=strategy, advanced=SimpleNamespace(cross_section_transforms=()))
-    spec = SimpleNamespace(use_market_features=False, feature_scope="stock")
+    plan = replace(plan, shared_plan=replace(plan.shared_plan, source_sha256="fixture-source"))
+    descriptor = SimpleNamespace(plan=plan, strategy=strategy, advanced=SimpleNamespace(cross_section_specs=()))
+    spec = SimpleNamespace(feature_scope="stock")
     cfg = SimpleNamespace(
         performance=SimpleNamespace(kernel_threads=threads, parallel_partition_threshold=0, parallel_partition_max=4)
     )
@@ -199,6 +201,12 @@ def test_build_node_cache_identity_fails_closed_before_panel_access(monkeypatch)
 def _node_key(seed: str = "a", **changes: object) -> NodeCacheKey:
     digest = seed * 64
     payload: dict[str, object] = {
+        "strategy_identity": {
+            "owner": "fixture.strategy",
+            "source_sha256": "source",
+            "contract_hash": "contract",
+            "plan_hash": "plan",
+        },
         "snapshot_identity": {
             "dataset_id": f"dataset-{seed}",
             "content_sha256": digest,

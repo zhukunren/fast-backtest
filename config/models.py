@@ -60,6 +60,7 @@ class RunConfig:
     pydantic_validate: bool
     pydantic_validate_sample: int
     allow_missing_stock_data: bool
+    panel_debug_stock: str = ""
 
 
 @dataclass(frozen=True)

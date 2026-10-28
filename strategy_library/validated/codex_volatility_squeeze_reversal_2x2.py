@@ -109,15 +109,6 @@ STRATEGY_META = {
     "use_board_timing": False,
     "board_index_codes": [],
     "require_board_member": False,
-    "use_market_features": True,
-    "market_rank_specs": [],
-    "market_aggregate_specs": [
-        {"source_col": "mf_breadth_is_up", "output_col": "breadth_pos_ratio", "agg": "mean"},
-        {"source_col": "mf_breadth_ret_1", "output_col": "breadth_median_ret", "agg": "median"},
-        {"source_col": "mf_breadth_is_strong", "output_col": "breadth_strong_ratio", "agg": "mean"},
-        {"source_col": "mf_breadth_is_weak", "output_col": "breadth_weak_ratio", "agg": "mean"},
-    ],
-    "market_feature_passthrough_cols": [],
     "runtime_parameters": dict(PARAMS),
     "portfolio_num_j": 2,
     "portfolio_num_i": 2,
@@ -139,6 +130,32 @@ STRATEGY_META = {
         "dd_ratio_danger": 0.5,
         "dd_ratio_lock": 0.3,
     },
+    "cross_section_specs": [
+        {
+            "source_col": "mf_breadth_is_up",
+            "output_col": "breadth_pos_ratio",
+            "method": "mean",
+            "sample": {"finite_only": False, "group_missing": "keep"},
+        },
+        {
+            "source_col": "mf_breadth_ret_1",
+            "output_col": "breadth_median_ret",
+            "method": "median",
+            "sample": {"finite_only": False, "group_missing": "keep"},
+        },
+        {
+            "source_col": "mf_breadth_is_strong",
+            "output_col": "breadth_strong_ratio",
+            "method": "mean",
+            "sample": {"finite_only": False, "group_missing": "keep"},
+        },
+        {
+            "source_col": "mf_breadth_is_weak",
+            "output_col": "breadth_weak_ratio",
+            "method": "mean",
+            "sample": {"finite_only": False, "group_missing": "keep"},
+        },
+    ],
 }
 
 

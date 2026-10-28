@@ -6,6 +6,9 @@ Selected capabilities: {{CAPABILITY_LIST}}
 Implement the strategy hooks, then use draft backtests for framework feedback.
 Complete promotion metadata only before formal validation. Framework execution,
 allocation, costs, tradability, portfolio state, and NAV remain outside this module.
+Keep every indicator formula and strategy helper in this module. The loader
+compiles ordinary panel hooks without extra graph wiring; feature results are
+never reused across strategy owners.
 """
 from __future__ import annotations
 
@@ -46,7 +49,7 @@ STRATEGY_LIMITS = {{STRATEGY_LIMITS}}
 {{PANEL_HOOKS}}
 
 
-{{MARKET_HOOKS}}
+{{FEATURE_SOURCE_HOOKS}}
 
 
 {{TIMING_HOOKS}}

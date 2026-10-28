@@ -5,6 +5,12 @@ from core.caching.plan_cache import NodeCacheKey
 
 def make_node_key(operation: str) -> NodeCacheKey:
     return NodeCacheKey(
+        strategy_identity={
+            "owner": "fixture.strategy",
+            "source_sha256": "source",
+            "contract_hash": "contract",
+            "plan_hash": "plan",
+        },
         snapshot_identity={
             name: "fixture"
             for name in (

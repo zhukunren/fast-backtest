@@ -3,6 +3,9 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
+from types import ModuleType
+
+import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_ROOT = ROOT / "plugins" / "jshs-strategy-research"
@@ -59,6 +62,29 @@ def test_reference_skeleton_explains_the_interface_without_shipping_a_strategy()
     assert "compute_signal_batch" in source
     assert "strategy_library.generated" not in source
     assert "benchmark result" in source
+
+
+def test_reference_skeleton_emits_no_signals_or_indicator_preferences() -> None:
+    from tests_support.panel_native_fixtures import run_panel_strategy
+
+    module = ModuleType("bundled_neutral_skeleton")
+    exec(compile(REFERENCE_SKELETON.read_text(encoding="utf-8"), str(REFERENCE_SKELETON), "exec"), module.__dict__)
+    frame = pd.DataFrame(
+        {
+            "trade_date": pd.bdate_range("2025-01-02", periods=4),
+            "stock_code": "300001.SZ",
+            "open": [10.0, 12.0, 9.0, 11.0],
+            "high": [11.0, 13.0, 10.0, 12.0],
+            "low": [9.0, 11.0, 8.0, 10.0],
+            "close": [10.0, 12.0, 9.0, 11.0],
+            "volume": 100_000.0,
+        }
+    )
+    run = run_panel_strategy(module.Strategy(), frame)
+    assert not run.buy_raw.any()
+    assert not run.sell_raw.any()
+    assert run.feature_names == ()
+    assert (run.signal_frame()["candidate_priority"] == 0.0).all()
 
 
 def test_bundle_has_no_runtime_or_sensitive_payloads() -> None:

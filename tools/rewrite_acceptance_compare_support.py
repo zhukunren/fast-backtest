@@ -285,7 +285,11 @@ def _required_section_difference(
 
 
 def _compare_performance(
-    baseline: Mapping[str, Mapping[str, Any]], candidate: Mapping[str, Mapping[str, Any]], *, paired_runs: int
+    baseline: Mapping[str, Mapping[str, Any]],
+    candidate: Mapping[str, Mapping[str, Any]],
+    *,
+    paired_runs: int,
+    paired_runs_by_case: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     baseline_performance = _performance_case_records(baseline)
     candidate_performance = _performance_case_records(candidate)
@@ -298,6 +302,13 @@ def _compare_performance(
     stage_cases: list[dict[str, Any]] = []
     stage_regressions: list[dict[str, Any]] = []
     for owner, case in sorted(performance_names, key=lambda item: (item[0].casefold(), item[1].casefold())):
+        case_runs = (paired_runs_by_case or {}).get(owner, {}).get(case, paired_runs)
+        if type(case_runs) is not int or case_runs < paired_runs:
+            raise ValueError("per-case paired runs cannot reduce the required sample count")
+        original_cases = [_owner_cases(records.get(owner, {})).get(case, {}) for records in (baseline, candidate)]
+        if any(_case_status(record) in {"deferred_resource", "not_configured"} for record in original_cases):
+            stage_cases.append({"owner": owner, "case": case, "status": "incomplete", "stages": {}, "findings": []})
+            continue
         base_record = baseline_performance.get((owner, case))
         candidate_record = candidate_performance.get((owner, case))
         if base_record is None:
@@ -306,14 +317,14 @@ def _compare_performance(
         if candidate_record is None:
             findings.append({"owner": owner, "case": case, "code": "candidate_owner_missing"})
             continue
-        analysis = _stage_comparison(base_record, candidate_record, paired_runs=paired_runs)
+        analysis = _stage_comparison(base_record, candidate_record, paired_runs=case_runs)
         stage_cases.append({"owner": owner, "case": case, **analysis})
         stage_regressions.extend(
             {"owner": owner, "case": case, "stage": name, **values}
             for name, values in analysis["stages"].items()
             if values["regressed"]
         )
-        order_problem = _paired_order_problem(base_record, candidate_record, paired_runs=paired_runs)
+        order_problem = _paired_order_problem(base_record, candidate_record, paired_runs=case_runs)
         if order_problem:
             findings.append({"owner": owner, "case": case, **order_problem})
             continue
@@ -321,11 +332,17 @@ def _compare_performance(
         for field in PERFORMANCE_FIELDS:
             base_values = _finite_samples(_performance_samples(base_record, field))
             candidate_values = _finite_samples(_performance_samples(candidate_record, field))
+            # These are measured process times/footprints, never counters.
+            # Zero means an unavailable probe, not a free or instantaneous run.
+            if base_values is not None and any(value <= 0 for value in base_values):
+                base_values = None
+            if candidate_values is not None and any(value <= 0 for value in candidate_values):
+                candidate_values = None
             if (
                 base_values is None
                 or candidate_values is None
-                or len(base_values) != paired_runs
-                or len(candidate_values) != paired_runs
+                or len(base_values) != case_runs
+                or len(candidate_values) != case_runs
             ):
                 findings.append(
                     {
@@ -333,7 +350,7 @@ def _compare_performance(
                         "case": case,
                         "field": field,
                         "code": "paired_samples_missing_or_wrong_count",
-                        "expected": paired_runs,
+                        "expected": case_runs,
                         "baseline_count": 0 if base_values is None else len(base_values),
                         "candidate_count": 0 if candidate_values is None else len(candidate_values),
                     }

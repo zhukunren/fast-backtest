@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import math
+import re
+
 from core.iteration_diagnostics import normalize_iteration_metrics, project_iteration_diagnostics
 from web.codex_runtime_port import pending_strategy_save
 
@@ -47,6 +50,7 @@ _REQUEST_FIELDS = frozenset(
         "portfolio_engine",
         "run_mode",
         "single_stock_code",
+        "panel_debug_stock",
         "target_weights",
         "rebalance_frequency",
         "target_exposure",
@@ -158,10 +162,56 @@ def summary_feedback(summary: dict, request: dict, *, valid: bool, qualified: bo
         "qualified": bool(qualified),
         "metrics": metrics,
         "diagnostics_summary": project_iteration_diagnostics(summary.get("diagnostics_summary")),
+        "panel_debug": project_panel_debug(summary.get("panel_debug")),
         "performance_analysis_allowed": bool(valid),
         "objective": {"passed": bool(qualified), "unmet": unmet},
         "status": status if status in _STATUS else "failed",
         "audit": {"status": audit_status if audit_status in _CHECK_STATUS else "not_run"},
         "error": error,
         "failure_stage": stage,
+    }
+
+
+def project_panel_debug(value: object) -> dict:
+    """Bound the table and omit all private filesystem paths on every projection."""
+    if not isinstance(value, dict) or value.get("status") not in {"available", "not_in_panel", "unavailable"}:
+        return {}
+    if not isinstance(value.get("stock_code"), str) or not re.fullmatch(r"\d{6}\.(SH|SZ)", value["stock_code"]):
+        return {}
+    columns = list(
+        dict.fromkeys(
+            name
+            for name in value.get("columns", [])
+            if isinstance(name, str) and 0 < len(name) <= 120 and not name.startswith("__")
+        )
+    )[:80]
+    rows = []
+    incoming = value.get("rows", [])
+    for row in incoming[-200:] if isinstance(incoming, list) else ():
+        if not isinstance(row, dict):
+            continue
+        clean = {}
+        for name in columns:
+            item = row.get(name)
+            if item is None or isinstance(item, bool):
+                clean[name] = item
+            elif isinstance(item, (int, float)):
+                clean[name] = item if math.isfinite(item) else None
+            elif isinstance(item, str):
+                clean[name] = item[:120]
+            else:
+                clean[name] = None
+        rows.append(clean)
+    counts = {
+        key: value.get(key) if type(value.get(key)) is int and value[key] >= 0 else None
+        for key in ("row_count", "column_count")
+    }
+    return {
+        "status": value["status"],
+        "stock_code": str(value.get("stock_code", ""))[:16],
+        "scope": "full_panel_then_stock_projection",
+        **counts,
+        "columns": columns,
+        "rows": rows,
+        "preview_truncated": value.get("preview_truncated") is True,
     }

@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import math
+import shutil
 import sys
 from collections.abc import Mapping, Sequence
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +22,8 @@ from .rewrite_acceptance_capture_web_protocol import (
     _sha256_file,
     load_web_protocol,
     select_web_protocol_owners,
+    verify_measurement_driver,
+    verify_source_snapshot,
 )
 from .rewrite_acceptance_capture_web_runner import _run_web_sample
 from .rewrite_acceptance_compare import WEB_REPORT_KIND, WEB_REPORT_SCHEMA_VERSION
@@ -32,7 +37,9 @@ def _append_web_sample(side_report: dict[str, Any], sample: Mapping[str, Any]) -
     case_record["samples"].append(dict(sample))
 
 
-def _finalize_web_side_report(side_report: dict[str, Any], *, financial_only: bool) -> None:
+def _finalize_web_side_report(
+    side_report: dict[str, Any], *, financial_only: bool, resource_paused: bool = False
+) -> None:
     failed = False
     incomplete = False
     for owner in side_report["owners"].values():
@@ -45,7 +52,10 @@ def _finalize_web_side_report(side_report: dict[str, Any], *, financial_only: bo
             digests = [str(item.get("financial_digest") or "") for item in samples]
             non_empty_digests = [item for item in digests if item]
             status = "failed"
-            if statuses and any(item in WEB_FATAL_SAMPLE_STATUSES for item in statuses):
+            if not statuses and resource_paused:
+                status = "deferred_resource"
+                incomplete = True
+            elif statuses and any(item in WEB_FATAL_SAMPLE_STATUSES for item in statuses):
                 status = next(item for item in statuses if item in WEB_FATAL_SAMPLE_STATUSES)
                 failed = True
             elif statuses and any(item in WEB_INCOMPLETE_SAMPLE_STATUSES for item in statuses):
@@ -111,13 +121,19 @@ def _finalize_web_side_report(side_report: dict[str, Any], *, financial_only: bo
                 case_record.setdefault("performance", {})["sample_order"] = [
                     {"side": item.get("side"), "pair_index": item.get("pair_index")} for item in samples
                 ]
-        if not owner_statuses or any(item in WEB_FATAL_SAMPLE_STATUSES for item in owner_statuses):
+        if not owner_statuses and resource_paused:
+            incomplete = True
+        elif not owner_statuses or any(item in WEB_FATAL_SAMPLE_STATUSES for item in owner_statuses):
             failed = True
         elif any(item in WEB_INCOMPLETE_SAMPLE_STATUSES for item in owner_statuses):
             incomplete = True
         owner["status"] = (
             "failed"
             if any(item in WEB_FATAL_SAMPLE_STATUSES for item in owner_statuses)
+            else "deferred_resource"
+            if resource_paused
+            and not owner_statuses
+            or any(item in WEB_INCOMPLETE_SAMPLE_STATUSES for item in owner_statuses)
             else "no_signal"
             if owner_statuses and all(item == "no_signal" for item in owner_statuses)
             else "completed"
@@ -125,6 +141,19 @@ def _finalize_web_side_report(side_report: dict[str, Any], *, financial_only: bo
             else "failed"
         )
     side_report["status"] = "failed" if failed else "inconclusive" if incomplete else "captured"
+
+
+def _preserve_resource_attempt(sample_path: Path, experiment_root: Path) -> None:
+    """Keep rejected/aborted attempts separately; valid paired samples stay put."""
+    source = sample_path.parent.resolve()
+    root = experiment_root.resolve()
+    relative = source.relative_to(root)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    target = (root / "resource_attempts" / stamp / relative).resolve()
+    if not source.is_relative_to(root) or not target.is_relative_to(root):
+        raise ValueError("resource attempt archive escapes experiment root")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(source), str(target))
 
 
 def capture_web_protocol_pair(
@@ -137,6 +166,7 @@ def capture_web_protocol_pair(
     cases: Sequence[str] = ("warm",),
     paired_runs: int = 3,
     financial_only: bool = False,
+    extended_cases: Sequence[str] = (),
     run_sample: Any | None = None,
 ) -> dict[str, Any]:
     """Run interleaved baseline/candidate Web samples under the frozen protocol."""
@@ -149,14 +179,67 @@ def capture_web_protocol_pair(
         raise ValueError(f"cases must be a subset of {WEB_CASES}")
     protocol_path = Path(protocol_path).resolve()
     protocol = load_web_protocol(protocol_path)
+    verify_measurement_driver(protocol)
     owners = select_web_protocol_owners(protocol, requested_owners)
+    contract = protocol.get("acceptance", {})
+    if contract and not financial_only:
+        if {owner["id"] for owner in owners} != {owner["id"] for owner in protocol["owners"]}:
+            raise ValueError("formal acceptance cannot omit declared owners")
+        required_cases = set(contract["required_cases"])
+        if not required_cases.issubset(normalized_cases):
+            raise ValueError("formal acceptance requires every cold/warm case")
+        if int(paired_runs) < int(contract["required_paired_runs"]):
+            raise ValueError("formal acceptance cannot reduce paired sample count")
     baseline_root = Path(baseline_root).resolve()
     candidate_root = Path(candidate_root).resolve()
+    verify_source_snapshot(protocol, "baseline", baseline_root)
+    verify_source_snapshot(protocol, "candidate", candidate_root)
     data_paths = _protocol_data_paths(protocol, protocol_path, candidate_root)
     output_path = Path(output_path)
     experiment_root = output_path.parent / f"{output_path.stem}_samples"
     experiment_root.mkdir(parents=True, exist_ok=True)
     effective_runs = 1 if financial_only else int(paired_runs)
+    counts = {str(owner["id"]): {case: effective_runs for case in normalized_cases} for owner in owners}
+    if output_path.exists():
+        previous = json.loads(output_path.read_text(encoding="utf-8"))
+        if previous.get("baseline", {}).get("comparison_identity", {}).get("protocol_sha256") != _sha256_file(
+            protocol_path
+        ):
+            raise ValueError("existing report belongs to another protocol")
+        previous_runs = int(previous.get("baseline", {}).get("workload", {}).get("paired_runs", effective_runs))
+        for owner_counts in counts.values():
+            for case in owner_counts:
+                owner_counts[case] = max(owner_counts[case], previous_runs)
+        for owner, cases_count in (
+            previous.get("baseline", {}).get("workload", {}).get("paired_runs_by_case", {}).items()
+        ):
+            if owner in counts:
+                for case, count in cases_count.items():
+                    if case in counts[owner]:
+                        counts[owner][case] = max(counts[owner][case], int(count))
+    for token in extended_cases:
+        owner, separator, case = str(token).rpartition(":")
+        if not separator or owner not in counts or case not in normalized_cases or financial_only:
+            raise ValueError("extension must name a selected owner and case, e.g. web:alpha:cold")
+        counts[owner][case] = max(effective_runs, int(contract.get("noise_extension_paired_runs", 7)))
+    # A completed raw sample can precede an interrupted aggregate-report
+    # publish. Recover its declared case count instead of truncating it.
+    protocol_digest = _sha256_file(protocol_path)
+    for owner in owners:
+        owner_id = str(owner["id"])
+        for case in normalized_cases:
+            case_root = experiment_root / case / str(owner["name"])
+            for saved in sorted(case_root.glob("pair_*/*/sample.json*"), key=lambda path: str(path).casefold()):
+                if saved.name not in {"sample.json", "sample.json.tmp"}:
+                    continue
+                if saved.name.endswith(".tmp") and saved.with_name("sample.json").exists():
+                    continue
+                record = json.loads(saved.read_text(encoding="utf-8"))
+                if record.get("protocol_sha256") != protocol_digest:
+                    raise ValueError("raw sample belongs to another protocol")
+                declared = int(record.get("required_paired_runs_for_case", int(record["pair_index"]) + 1))
+                if declared > effective_runs:
+                    counts[owner_id][case] = max(counts[owner_id][case], declared, 7 if declared > 3 else declared)
     common_identity = {
         "protocol_id": protocol.get("protocol", {}).get("id", "")
         if isinstance(protocol.get("protocol"), Mapping)
@@ -171,6 +254,7 @@ def capture_web_protocol_pair(
     workload = {
         "cases": list(normalized_cases),
         "paired_runs": effective_runs,
+        "paired_runs_by_case": counts,
         "financial_only": bool(financial_only),
         "windows": {
             str(owner.get("id") or ""): {
@@ -208,32 +292,78 @@ def capture_web_protocol_pair(
                 "name": str(owner.get("name") or ""),
                 "cases": {case: {"samples": []} for case in normalized_cases},
             }
+    resource_paused = False
     for owner in owners:
+        owner_id = str(owner["id"])
         for case_index, case in enumerate(normalized_cases):
-            for pair_index in range(effective_runs):
+            for pair_index in range(counts[str(owner["id"])][case]):
                 order = ("baseline", "candidate") if (pair_index + case_index) % 2 == 0 else ("candidate", "baseline")
                 for side in order:
+                    if resource_paused:
+                        continue
                     source_root = baseline_root if side == "baseline" else candidate_root
-                    sample = runner(
-                        protocol=protocol,
-                        protocol_path=protocol_path,
-                        owner=owner,
-                        side=side,
-                        case=case,
-                        pair_index=pair_index,
-                        source_root=source_root,
-                        candidate_root=candidate_root,
-                        data_paths=data_paths,
-                        experiment_root=experiment_root,
-                        financial_only=financial_only,
+                    sample_path = (
+                        experiment_root / case / str(owner["name"]) / f"pair_{pair_index:03d}" / side / "sample.json"
                     )
+                    pending_path = sample_path.with_name(sample_path.name + ".tmp")
+                    if not sample_path.exists() and pending_path.exists():
+                        pending = json.loads(pending_path.read_text(encoding="utf-8"))
+                        expected = (owner_id, case, side, pair_index, common_identity["protocol_sha256"])
+                        actual = (
+                            pending.get("owner"),
+                            pending.get("case"),
+                            pending.get("side"),
+                            pending.get("pair_index"),
+                            pending.get("protocol_sha256"),
+                        )
+                        if actual != expected:
+                            raise ValueError("pending sample identity does not match its slot")
+                        pending_path.replace(sample_path)
+                    if sample_path.exists():
+                        sample = json.loads(sample_path.read_text(encoding="utf-8"))
+                        if sample.get("protocol_sha256") != common_identity["protocol_sha256"]:
+                            raise ValueError("saved sample belongs to another protocol; refusing to replace it")
+                        if not financial_only and sample.get("measurement_class") != "paired_performance":
+                            raise ValueError("financial-only samples cannot stand in for performance samples")
+                        if (sample.get("owner"), sample.get("case"), sample.get("side"), sample.get("pair_index")) != (
+                            owner_id,
+                            case,
+                            side,
+                            pair_index,
+                        ):
+                            raise ValueError("saved sample identity does not match its slot")
+                        if sample.get("status") == "deferred_resource":
+                            _preserve_resource_attempt(sample_path, experiment_root)
+                    if not sample_path.exists():
+                        sample = runner(
+                            protocol=protocol,
+                            protocol_path=protocol_path,
+                            owner=owner,
+                            side=side,
+                            case=case,
+                            pair_index=pair_index,
+                            source_root=source_root,
+                            candidate_root=candidate_root,
+                            data_paths=data_paths,
+                            experiment_root=experiment_root,
+                            financial_only=financial_only,
+                        )
+                        sample["protocol_sha256"] = common_identity["protocol_sha256"]
+                        sample["measurement_class"] = "financial_only" if financial_only else "paired_performance"
+                        sample["required_paired_runs_for_case"] = counts[owner_id][case]
                     _append_web_sample(side_reports[side], sample)
-                    _write_json(
-                        experiment_root / case / str(owner["name"]) / f"pair_{pair_index:03d}" / side / "sample.json",
-                        sample,
+                    _write_json(sample_path, sample)
+                    print(
+                        f"[SAMPLE] {owner['id']} {case} pair={pair_index + 1}/{counts[str(owner['id'])][case]} {side} {sample.get('status')} wall={sample.get('wall_sec', 0):.3f}s",
+                        flush=True,
                     )
+                    if sample.get("status") == "deferred_resource":
+                        resource_paused = True
     for side_report in side_reports.values():
-        _finalize_web_side_report(side_report, financial_only=financial_only)
+        _finalize_web_side_report(side_report, financial_only=financial_only, resource_paused=resource_paused)
+    verify_source_snapshot(protocol, "baseline", baseline_root)
+    verify_source_snapshot(protocol, "candidate", candidate_root)
+    verify_measurement_driver(protocol)
 
     from .rewrite_acceptance_compare import compare_reports
 
@@ -254,6 +384,7 @@ def capture_web_protocol_pair(
         "selected_owner_ids": [str(owner.get("id") or "") for owner in owners],
         "cases": list(normalized_cases),
         "financial_only": bool(financial_only),
+        "resource_paused": resource_paused,
         "baseline": side_reports["baseline"],
         "candidate": side_reports["candidate"],
         "comparison": comparison,

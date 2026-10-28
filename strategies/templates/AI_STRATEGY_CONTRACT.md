@@ -3,8 +3,9 @@
 Status: active deep reference
 
 这是给 agent 逐项核对的合同摘要。完整能力和限制见
-`strategies/templates/FRAMEWORK_CAPABILITIES.md`，全能力代码 wiring 见
-`strategies/templates/capability_showcase.py`，字段和执行事实以 `strategies/API.md` 为准。
+`strategies/templates/FRAMEWORK_CAPABILITIES.md`，按需独立接线见
+`strategies/templates/CAPABILITY_WIRING.md`。`capability_showcase.py` 保留为可选组合回归参考，
+无需在生成前预读完整公式；字段和执行事实以 `strategies/API.md` 为准。
 
 ## Authoring paths
 
@@ -29,15 +30,18 @@ Status: active deep reference
 完整行情 panel
 -> 声明的 PIT/reference inputs
 -> compute_features -> FeatureBatch
--> market rank/breadth injection
--> cross_section_transform_specs
+-> cross_section_specs FeatureGraph date stage
 -> compute_signals -> SignalBatch
 -> framework finalization / precheck / TopN / broker
 ```
 
 `FeatureBatch` 的每个列数组，以及普通信号路径中 `SignalBatch.buy_raw` 和 `sell_raw`，都必须是一维、长度等于 sealed panel
 行数且按位置对齐。策略不得覆盖键、OHLCV、框架列或共享可写底层数组。公式可以添加任意因果指标、
-函数、类、模型和公共 API 调用，但必须保持输入行数、键、行序和原始 OHLCV。
+确定性统计量、函数、类和公共 API 调用，但必须保持输入行数、键、行序和原始 OHLCV。
+
+策略产物限于确定性规则，不得训练或运行机器学习预测器、分类器、拟合评分器或标签训练的
+`fit/predict` 流程。预先训练以及将学习得到的树或权重转换为源码常量，仍属于预测模型，不能计为
+合格规则策略。描述性波动率、相关性、β、趋势斜率等可用于显式规则，不得变成未来收益或胜率预测器。
 
 ## feature_scope 与 FeatureGraph
 
@@ -68,19 +72,16 @@ builder，也不得因为分块而丢失股票历史或日期 halo。
 
 ## Metadata wiring
 
-完整组合请直接参考 `capability_showcase.py`。常用声明的语义如下：
+按需接线见 `CAPABILITY_WIRING.md`；确需核对完整组合时再参考 `capability_showcase.py`。
+指标、方向、变换和择时均由假设与实际输入决定，不从示例继承。常用声明的语义如下：
 
 - `required_fields` 记录真实依赖；基础 OHLCV 之外的输入必须同时在 `price_columns` 请求加载。
 - `sort_spec` 只引用作者生成的非布尔有限数值列，用于同日 TopN 候选优先级，不是仓位权重。
 - `portfolio_num_j * portfolio_num_i` 推导 TopN，不要另写冲突的 `top_n`。
-- `use_market_features=True` 必须配置 rank 或 aggregate；当前解析合同对 rank specs 要求完整的
-  `feature_col/rank_col/pct_col/count_col/ascending`。
-- `market_rank_specs` 的 source 必须由 feature hook 产生；框架按交易日注入 rank、pct 和 count。
-- `market_aggregate_specs` 的 source 必须是作者产生的股票级列；框架按交易日注入 `mean`、`sum`、
-  `median`、`count`、`min`、`max` 或 `std` 结果。
-- `market_feature_passthrough_cols` 只传递作者生成的源列，不能单独打开 market feature 层。
-- `cross_section_transform_specs` 在 market injection 后运行，支持 rank、pct_rank、winsorize、
-  zscore、winsorized_zscore 和带 `exposure_cols` 的 neutralize。
+- `cross_section_specs` 是框架横截面的唯一声明入口，统一排名、聚合、归一化和 OLS/WLS 残差。
+  每项由 `CrossSectionSpec` 校验，样本规则共用 `CrossSectionSampleSpec`，默认值不依入口改变。
+- 自定义公式复用 `cross_section_sample_mask` 并在 feature 阶段返回自有对齐列。内置目录不是公式白名单。
+  输入、时间、输出所有权、日期分块与资源边界见 `CAPABILITY_WIRING.md`。
 
 动态目标权重的 metadata 改用以下边界：`portfolio_construction.mode="target_weight"`，不填写
 `sort_spec`、`top_n` 或 `portfolio_num_j/i`；它声明 close decision、next-open execution 和 next-session

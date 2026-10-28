@@ -21,6 +21,12 @@ pytestmark = pytest.mark.unit
 def _node_cache_identity(tag: str = "a") -> dict[str, object]:
     digest = (tag * 64)[:64]
     return {
+        "strategy_identity": {
+            "owner": "fixture.strategy",
+            "source_sha256": "source",
+            "contract_hash": "contract",
+            "plan_hash": "plan",
+        },
         "snapshot_identity": {
             "dataset_id": f"dataset-{tag}",
             "content_sha256": digest,
@@ -84,6 +90,12 @@ def _opaque_kernel(values, _row_space):
 def _node_key() -> NodeCacheKey:
     value = "a" * 64
     return NodeCacheKey(
+        strategy_identity={
+            "owner": "fixture.strategy",
+            "source_sha256": "source",
+            "contract_hash": "contract",
+            "plan_hash": "plan",
+        },
         snapshot_identity={
             "dataset_id": "dataset-a",
             "content_sha256": value,

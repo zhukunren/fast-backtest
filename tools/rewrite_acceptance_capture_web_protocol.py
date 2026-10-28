@@ -9,6 +9,8 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from .build_web27_protocol_support import EXPECTED_WEB_OWNER_COUNT
+
 
 def _sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
@@ -60,6 +62,10 @@ def load_web_protocol(path: Path) -> dict[str, Any]:
                 raise ValueError(f"owner {owner_id} is missing {side}.source_path")
             if not str(record.get("config_path") or "").strip():
                 raise ValueError(f"owner {owner_id} is missing {side}.config_path")
+    if payload.get("acceptance"):
+        declared_count = payload.get("discovery", {}).get("owner_count")
+        if len(owners) != EXPECTED_WEB_OWNER_COUNT or declared_count != EXPECTED_WEB_OWNER_COUNT:
+            raise ValueError(f"formal acceptance must cover exactly {EXPECTED_WEB_OWNER_COUNT} declared owners")
     return payload
 
 
@@ -177,6 +183,11 @@ def _stage_web_owner(*, owner: Mapping[str, Any], side: str, source_root: Path, 
     actual_source_sha256 = _sha256_file(source)
     actual_config_sha256 = _sha256_file(config)
     expected_source_sha256 = str(identity.get("source_sha256") or "").strip()
+    expected_config_sha256 = str(identity.get("config_sha256") or "").strip()
+    if expected_source_sha256 and actual_source_sha256 != expected_source_sha256:
+        raise ValueError(f"{side} source hash does not match protocol for {name}")
+    if expected_config_sha256 and actual_config_sha256 != expected_config_sha256:
+        raise ValueError(f"{side} config hash does not match protocol for {name}")
     return {
         "side": side,
         "name": name,
@@ -190,3 +201,39 @@ def _stage_web_owner(*, owner: Mapping[str, Any], side: str, source_root: Path, 
         "config_sha256": actual_config_sha256,
         "protocol_source_match": (not expected_source_sha256 or actual_source_sha256 == expected_source_sha256),
     }
+
+
+def verify_source_snapshot(protocol: Mapping[str, Any], side: str, source_root: Path) -> None:
+    """Verify the complete frozen source closure, not only the strategy file."""
+    identity = protocol.get("source", {}).get(side, {})
+    path = identity.get("source_files_manifest")
+    if not path:
+        if protocol.get("acceptance"):
+            raise ValueError(f"{side} source closure manifest is required")
+        return
+    manifest = Path(path)
+    if _sha256_file(manifest) != identity.get("source_files_manifest_sha256"):
+        raise ValueError(f"{side} source closure manifest changed")
+    payload = json.loads(manifest.read_text(encoding="utf-8"))
+    if not isinstance(payload.get("files"), list) or not payload["files"]:
+        raise ValueError(f"{side} source closure is empty")
+    for item in payload["files"]:
+        path = _safe_join(source_root, item["path"])
+        if _sha256_file(path) != item["sha256"]:
+            raise ValueError(f"{side} source dependency changed: {item['path']}")
+
+
+def verify_measurement_driver(protocol: Mapping[str, Any], *, driver_root: Path | None = None) -> None:
+    """Pin the observer/comparator independently of the product snapshots."""
+    identity = protocol.get("measurement_implementation")
+    if identity is None:
+        return
+    root = (driver_root or Path(__file__).resolve().parents[1]).resolve()
+    if Path(identity["root"]).resolve() != root:
+        raise ValueError("measurement driver root does not match executing driver")
+    files = identity.get("files")
+    if not isinstance(files, list) or not files:
+        raise ValueError("measurement driver source closure is empty")
+    for item in files:
+        if _sha256_file(_safe_join(root, item["path"])) != item["sha256"]:
+            raise ValueError("measurement driver changed: " + item["path"])

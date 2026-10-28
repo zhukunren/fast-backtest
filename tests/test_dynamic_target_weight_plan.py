@@ -209,7 +209,7 @@ def test_feature_entrypoint_keeps_prefix_causality_without_precomputing_targets(
     class FeatureStrategy(CustomStrategy):
         STRATEGY_META = {
             **CustomStrategy.STRATEGY_META,
-            "cross_section_transform_specs": [{"source_col": "score", "output_col": "rank", "method": "rank"}],
+            "cross_section_specs": [{"source_col": "score", "output_col": "rank", "method": "rank"}],
         }
 
         def compute_features(self, panel):

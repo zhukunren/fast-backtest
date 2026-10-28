@@ -38,7 +38,6 @@ STRATEGY_META = {
         "net_mf_amount",
     ],
     "price_columns": ["amount", "net_mf_amount"],
-    "use_market_features": False,
     "use_index_timing": False,
     "use_board_timing": False,
     "require_board_member": False,

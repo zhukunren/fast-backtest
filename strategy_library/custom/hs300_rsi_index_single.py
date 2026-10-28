@@ -3,7 +3,11 @@ from __future__ import annotations
 import pandas as pd
 
 from strategies.api import BaseStrategy, PlanOutputBoundaries, finalize_signals, validate_sort_spec_columns
-from strategy_library.builtin.common import preprocess_ohlcv
+from strategies.api import preprocess_ohlcv as _local_common_preprocess_ohlcv
+
+# Strategy-owned formulas; no cross-strategy imports or feature state.
+
+preprocess_ohlcv = _local_common_preprocess_ohlcv
 
 SINGLE_SIGNAL_INPUT_FIELDS = ("trade_date", "stock_code", "open", "high", "low", "close", "volume")
 SINGLE_SIGNAL_OUTPUT_FIELDS = (

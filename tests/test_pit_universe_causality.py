@@ -19,7 +19,7 @@ from config import get_config
 from core.constants import COL_UNIVERSE_ELIGIBLE
 from core.execution_policy import ExecutionPolicy
 from data.pit_contract import PITContractError, PITDatasetSpec, UniverseProvider
-from strategies.market_features import apply_cross_section_transforms, apply_market_features
+from strategies.cross_section import apply_cross_section
 from strategies.native_kernels import StandardDateKernel
 
 pytestmark = pytest.mark.unit
@@ -280,19 +280,23 @@ def test_cross_sections_and_native_date_kernel_share_pit_mask(parallel):
     store = ColumnStore(panel)
     with ThreadPoolExecutor(max_workers=2) as pool:
         options = dict(parallel_executor=pool if parallel else None, parallel_workers=2 if parallel else 1)
-        apply_market_features(
+        apply_cross_section(
             panel,
             store,
-            spec=SimpleNamespace(
-                use_market_features=True,
-                market_rank_specs=[
-                    dict(feature_col="score", rank_col="rank", pct_col="pct", count_col="count", ascending=False)
-                ],
-                market_aggregate_specs=[dict(source_col="score", output_col="mean", agg="mean")],
-            ),
+            [
+                dict(
+                    source_col="score",
+                    output_col="rank",
+                    method="rank",
+                    pct_col="pct",
+                    count_col="count",
+                    ascending=False,
+                ),
+                dict(source_col="score", output_col="mean", method="mean"),
+            ],
             **options,
         )
-        apply_cross_section_transforms(
+        apply_cross_section(
             panel, store, [dict(source_col="score", output_col="xs_rank", method="rank", ascending=False)], **options
         )
     assert np.isnan(store.column("rank")[0])

@@ -235,6 +235,12 @@ def test_plan_cache_key_contracts_freeze_identity_and_arrays() -> None:
         "row_space_hash": "rows",
     }
     key = NodeCacheKey(
+        strategy_identity={
+            "owner": "fixture.strategy",
+            "source_sha256": "source",
+            "contract_hash": "contract",
+            "plan_hash": "plan",
+        },
         snapshot_identity=identity,
         row_space_identity="rows",
         window={"start": "20240101", "end": "20240131"},
@@ -250,6 +256,12 @@ def test_plan_cache_key_contracts_freeze_identity_and_arrays() -> None:
     assert hash(key) == hash(key)
     with pytest.raises(ValueError, match="missing required"):
         NodeCacheKey(
+            strategy_identity={
+                "owner": "fixture.strategy",
+                "source_sha256": "source",
+                "contract_hash": "contract",
+                "plan_hash": "plan",
+            },
             snapshot_identity={"dataset_id": "only"},
             row_space_identity="rows",
             window={"start": "x"},

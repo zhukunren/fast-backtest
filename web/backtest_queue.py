@@ -49,18 +49,36 @@ class WebWorkerSettings:
 
     @classmethod
     def from_environment(cls) -> "WebWorkerSettings":
-        workers = min(os.cpu_count() or 1, _integer_setting("WEB_BACKTEST_WORKERS", 2))
+        return cls._from_environment(default_workers=2, default_memory_mb=2048)
+
+    @classmethod
+    def for_library(cls) -> "WebWorkerSettings":
+        # Real three-year library runs exceed 2 GiB even in a fresh process.
+        # The heaviest current library profile needs over 4 GiB private commit.
+        # One 6 GiB worker leaves headroom without concurrent allocation peaks.
+        return cls._from_environment(default_workers=1, default_memory_mb=6144)
+
+    @classmethod
+    def _from_environment(cls, *, default_workers: int, default_memory_mb: int) -> "WebWorkerSettings":
+        workers = min(os.cpu_count() or 1, _integer_setting("WEB_BACKTEST_WORKERS", default_workers))
         threads = _integer_setting("WEB_BACKTEST_KERNEL_THREADS", 1)
         return cls(
             workers=max(1, workers),
             capacity=_integer_setting("WEB_BACKTEST_QUEUE_CAPACITY", 8),
             target_capacity=_integer_setting("WEB_BACKTEST_TARGET_CAPACITY", 128),
-            memory_bytes=max(512, _integer_setting("WEB_BACKTEST_WORKER_RESERVE_MB", 2048)) * 1024**2,
+            memory_bytes=max(512, _integer_setting("WEB_BACKTEST_WORKER_RESERVE_MB", default_memory_mb)) * 1024**2,
             parent_reserve_bytes=max(512, _integer_setting("WEB_BACKTEST_PARENT_RESERVE_MB", 1024)) * 1024**2,
             timeout_sec=_positive_setting("WEB_BACKTEST_TIMEOUT_SEC", 1800),
             resource_wait_sec=_positive_setting("WEB_BACKTEST_RESOURCE_WAIT_SEC", 120),
             kernel_threads=min(os.cpu_count() or 1, max(1, threads)) if workers == 1 else 1,
         )
+
+    def required_memory(self, occupied_slots: int, *, commit_aware: bool) -> tuple[int, int | None]:
+        count = occupied_slots + 1
+        physical_worker = min(self.memory_bytes, 1024**3) if commit_aware else self.memory_bytes
+        physical = count * physical_worker + self.parent_reserve_bytes
+        commit = count * self.memory_bytes + self.parent_reserve_bytes if commit_aware else None
+        return physical, commit
 
 
 def available_memory_bytes() -> int | None:
@@ -215,10 +233,16 @@ class WebBacktestQueue:
         finally:
             connection.close()
 
-    def claim_slot(self, lease, settings: WebWorkerSettings, available_bytes: int | None) -> str | None:
-        # A reserve is additional to current RSS, including other active/idle
-        # workers. Unknown or insufficient memory never starts another child.
-        if available_bytes is None or available_bytes < settings.memory_bytes + settings.parent_reserve_bytes:
+    def claim_slot(
+        self, lease, settings: WebWorkerSettings, available_bytes: int | None, *, available_commit: int | None = None
+    ) -> str | None:
+        # With measured commit headroom, reserve the full private allocation
+        # budget plus physical startup memory. Windows may page cold memory.
+        # Unknown commit retains the full physical-memory admission rule.
+        physical, commit = settings.required_memory(0, commit_aware=available_commit is not None)
+        if available_bytes is None or available_bytes < physical:
+            return None
+        if available_commit is not None and commit is not None and available_commit < commit:
             return None
         connection = self.store._connect()
         try:
@@ -229,7 +253,10 @@ class WebBacktestQueue:
             active = self._active_rows(connection)
             owners = {(row["task_id"], row["owner_token"]) for row, _ in active}
             live = self._live_slots(connection, owners)
-            if available_bytes < (len(live) + 1) * settings.memory_bytes + settings.parent_reserve_bytes:
+            physical, commit = settings.required_memory(len(live), commit_aware=available_commit is not None)
+            if available_bytes < physical or (
+                available_commit is not None and commit is not None and available_commit < commit
+            ):
                 connection.commit()
                 return None
             if (lease.task_id, lease._owner_token) not in owners or len(live) >= settings.workers:

@@ -26,37 +26,44 @@ STRATEGY_META = {
     "execution_mode": "panel",
     "feature_scope": "stock",
     "sort_spec": ["-composite_score", "+mom_rank", "+low_vol_rank", "+volume_rank"],
-    "use_market_features": True,
-    "market_rank_specs": [
-        {
-            "feature_col": "mom_factor",
-            "rank_col": "mom_rank",
-            "pct_col": "mom_pct_rank",
-            "count_col": "mom_rank_count",
-            "ascending": False,
-        },
-        {
-            "feature_col": "low_vol_factor",
-            "rank_col": "low_vol_rank",
-            "pct_col": "low_vol_pct_rank",
-            "count_col": "low_vol_rank_count",
-            "ascending": True,
-        },
-        {
-            "feature_col": "volume_factor",
-            "rank_col": "volume_rank",
-            "pct_col": "volume_pct_rank",
-            "count_col": "volume_rank_count",
-            "ascending": False,
-        },
-    ],
-    "market_feature_passthrough_cols": ["mom_20", "vol_20", "vol_ratio"],
     "use_index_timing": False,
     "use_board_timing": False,
     "require_board_member": False,
     "portfolio_num_j": 3,
     "portfolio_num_i": 2,
     "risk_control": {"enable_nv": False, "enable_dd": False},
+    "cross_section_specs": [
+        {
+            "source_col": "mom_factor",
+            "output_col": "mom_rank",
+            "pct_col": "mom_pct_rank",
+            "count_col": "mom_rank_count",
+            "method": "rank",
+            "rank_method": "ordinal",
+            "ascending": False,
+            "sample": {"finite_only": False, "group_missing": "keep"},
+        },
+        {
+            "source_col": "low_vol_factor",
+            "output_col": "low_vol_rank",
+            "pct_col": "low_vol_pct_rank",
+            "count_col": "low_vol_rank_count",
+            "method": "rank",
+            "rank_method": "ordinal",
+            "ascending": True,
+            "sample": {"finite_only": False, "group_missing": "keep"},
+        },
+        {
+            "source_col": "volume_factor",
+            "output_col": "volume_rank",
+            "pct_col": "volume_pct_rank",
+            "count_col": "volume_rank_count",
+            "method": "rank",
+            "rank_method": "ordinal",
+            "ascending": False,
+            "sample": {"finite_only": False, "group_missing": "keep"},
+        },
+    ],
 }
 
 STRATEGY_SEMANTICS = {
@@ -72,7 +79,7 @@ STRATEGY_DESCRIPTION = {
     "entry": "动量、低波和量能三组横截面排名同时靠前时进入候选池。",
     "exit": "任一核心横截面排名显著转弱或动量转负时退出候选。",
     "ranking": "按 composite_score 降序，并以三组 rank 升序作为稳定次级排序参与 TopN 轮动。",
-    "market_features": "完整 panel 公式生成 mom_factor/low_vol_factor/volume_factor，框架按 market_rank_specs 注入三组 rank。",
+    "market_features": "完整 panel 公式生成 mom_factor/low_vol_factor/volume_factor，框架按 cross_section_specs 注入三组 rank。",
     "risk": "成交、T+1、涨跌停/停牌/无量过滤、交易成本和风控由回测引擎处理。",
 }
 

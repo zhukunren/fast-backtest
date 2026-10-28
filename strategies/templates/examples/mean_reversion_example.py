@@ -25,7 +25,6 @@ STRATEGY_META = {
     "execution_mode": "panel",
     "feature_scope": "stock",
     "sort_spec": ["-score"],
-    "use_market_features": False,
     "use_index_timing": False,
     "use_board_timing": False,
     "require_board_member": False,

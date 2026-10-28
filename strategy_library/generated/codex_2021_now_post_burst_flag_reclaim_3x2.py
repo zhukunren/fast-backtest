@@ -24,10 +24,7 @@ STRATEGY_META = {
     "execution_mode": "panel",
     "feature_scope": "cross_section",
     "name": "codex_2021_now_post_burst_flag_reclaim_3x2",
-    "hypothesis": (
-        "A narrow twenty-session price envelope with quiet realized volatility can "
-        "resolve into a high-close range expansion when participation returns."
-    ),
+    "hypothesis": "A narrow twenty-session price envelope with quiet realized volatility can resolve into a high-close range expansion when participation returns.",
     "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
     "price_columns": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
     "universe_assumption": {
@@ -47,10 +44,6 @@ STRATEGY_META = {
     "sort_spec": ["-candidate_priority"],
     "portfolio_num_j": 3,
     "portfolio_num_i": 2,
-    "use_market_features": False,
-    "market_rank_specs": [],
-    "market_aggregate_specs": [],
-    "market_feature_passthrough_cols": [],
     "use_index_timing": False,
     "use_board_timing": False,
     "require_board_member": False,

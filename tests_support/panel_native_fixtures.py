@@ -6,15 +6,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from backtest.panel_native import (
-    ColumnStore,
-    PanelView,
-    PricePanel,
-    QuoteStore,
-    SelectionBatch,
-    apply_cross_section_transforms,
-    apply_market_features,
-)
+from backtest.panel_native import ColumnStore, PanelView, PricePanel, QuoteStore, SelectionBatch, apply_cross_section
 from core.constants import DIRECTION_BUY, DIRECTION_SELL, SIGNAL_COL_BUY_RAW, SIGNAL_COL_DIRECTION, SIGNAL_COL_SELL_RAW
 
 
@@ -43,7 +35,7 @@ class StrategyPanelRun:
 
 
 def run_panel_strategy(
-    strategy: object, frame: pd.DataFrame, *, spec: object | None = None, cross_section_specs: object = ()
+    strategy: object, frame: pd.DataFrame, *, spec: object | None = None, cross_section_specs: object = None
 ) -> StrategyPanelRun:
     normalized = frame.copy(deep=True)
     normalized["stock_code"] = normalized["stock_code"].astype(str).str.strip().str.upper()
@@ -56,11 +48,13 @@ def run_panel_strategy(
     signal_hook = getattr(strategy, "compute_signals")
     store.register_features(feature_hook(PanelView(panel, store)))
     feature_names = store.names
-    if spec is not None and bool(getattr(spec, "use_market_features", False)):
-        apply_market_features(panel, store, spec=spec)
-    specs = tuple(cross_section_specs or ())
+    specs = tuple(
+        cross_section_specs
+        if cross_section_specs is not None
+        else getattr(strategy, "STRATEGY_META", {}).get("cross_section_specs", ())
+    )
     if specs:
-        apply_cross_section_transforms(panel, store, specs)
+        apply_cross_section(panel, store, specs)
     pre_signal_names = store.names
     buy_raw, sell_raw = store.register_signals(signal_hook(PanelView(panel, store)))
     return StrategyPanelRun(

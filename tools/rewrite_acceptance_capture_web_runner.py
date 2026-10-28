@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .rewrite_acceptance_capture_common import _process_tree_memory_bytes
+from .rewrite_acceptance_capture_common import _process_tree_memory_snapshot
 from .rewrite_acceptance_capture_web_protocol import _sha256_file, _stage_web_owner
 from .rewrite_acceptance_capture_web_worker import _WEB_WORKER_SCRIPT
 
@@ -110,6 +110,7 @@ def _build_worker_spec(
             {"code": role.removeprefix("index:"), "path": str(path.resolve()), "sha256": _sha256_file(path)}
             for role, path in sorted(data_paths.items(), key=lambda item: item[0].casefold())
             if role.startswith("index:")
+            and (not owner.get("required_index_codes") or role.removeprefix("index:") in owner["required_index_codes"])
         ],
     }
     oracle = Path(__file__).with_name("rewrite_acceptance_projection.py")
@@ -160,12 +161,8 @@ def _update_worker_peaks(
 ) -> tuple[int, int, int]:
     if root_process is None:
         return peaks
-    rss, wset, uss = peaks
-    return (
-        max(rss, _process_tree_memory_bytes(root_process, known_processes, metric="rss")),
-        max(wset, _process_tree_memory_bytes(root_process, known_processes, metric="wset")),
-        max(uss, _process_tree_memory_bytes(root_process, known_processes, metric="uss")),
-    )
+    current = _process_tree_memory_snapshot(root_process, known_processes)
+    return max(peaks[0], current[0]), max(peaks[1], current[1]), max(peaks[2], current[2])
 
 
 def _monitor_web_worker(
@@ -184,9 +181,17 @@ def _monitor_web_worker(
     minimum_available = resource_state.available
     termination_status = ""
     measurement_finished = None
+    observer_cpu_sec = 0.0
+    observer_wall_sec = 0.0
+    observer_samples = 0
     while process.poll() is None:
         if measurement_finished is None:
+            probe_wall_started = time.perf_counter()
+            probe_cpu_started = time.process_time()
             peaks = _update_worker_peaks(root_process, known_processes, peaks)
+            observer_cpu_sec += time.process_time() - probe_cpu_started
+            observer_wall_sec += time.perf_counter() - probe_wall_started
+            observer_samples += 1
             if measurement_path is not None and measurement_path.is_file():
                 measurement_finished = json.loads(measurement_path.read_text(encoding="utf-8"))["finished_at"]
                 measurement_path.with_suffix(".ack").touch()
@@ -222,12 +227,16 @@ def _monitor_web_worker(
         "peak_working_set_bytes": peaks[1],
         "peak_uss_bytes": peaks[2],
         "minimum_available_bytes": minimum_available,
+        "memory_observer_cpu_sec": observer_cpu_sec,
+        "memory_observer_wall_sec": observer_wall_sec,
+        "memory_observer_samples": observer_samples,
         "errors": errors,
         "wall_sec": (measurement_finished or time.perf_counter()) - started,
     }
 
 
 def _merge_worker_result(sample: dict[str, Any], capture_path: Path) -> dict[str, Any]:
+    observer_terminal_status = sample.get("status")
     if capture_path.is_file():
         try:
             worker_result = json.loads(capture_path.read_text(encoding="utf-8"))
@@ -249,7 +258,13 @@ def _merge_worker_result(sample: dict[str, Any], capture_path: Path) -> dict[str
                 "measurement_scope",
             ):
                 if key in worker_result:
-                    sample[key] = worker_result[key]
+                    sample[key] = (
+                        {**sample.get(key, {}), **worker_result[key]}
+                        if key == "source_identity"
+                        else worker_result[key]
+                    )
+    if observer_terminal_status in {"deferred_resource", "timeout", "cancelled", "canceled"}:
+        sample["status"] = observer_terminal_status
     if sample["status"] == "completed" and not sample.get("financial_digest"):
         sample["status"] = "failed"
         sample["error"] = "worker completed without financial digest"
@@ -260,11 +275,13 @@ def _merge_worker_result(sample: dict[str, Any], capture_path: Path) -> dict[str
 
 
 def _terminate_process_tree(process: subprocess.Popen[str], known: dict[int, Any]) -> None:
-    processes: list[Any] = []
+    processes_by_pid = {pid: item for pid, item in known.items() if pid != process.pid}
     try:
-        processes.extend(process.children(recursive=True))
+        root = known.get(process.pid, process)
+        processes_by_pid.update((item.pid, item) for item in root.children(recursive=True))
     except Exception:
         pass
+    processes = list(processes_by_pid.values())
     for child in reversed(processes):
         try:
             child.terminate()
@@ -289,7 +306,6 @@ def _terminate_process_tree(process: subprocess.Popen[str], known: dict[int, Any
             process.kill()
     except Exception:
         pass
-    _ = known
 
 
 def _drain_stream(stream: Any, path: Path, errors: list[str]) -> None:
@@ -322,6 +338,8 @@ def _run_web_sample(
     sample_root = experiment_root / case / owner_name / f"pair_{pair_index:03d}" / side
     sample_root.mkdir(parents=True, exist_ok=True)
     stage_root = sample_root / "source_stage"
+    process = None
+    known_processes = {}
     try:
         identity = _stage_web_owner(owner=owner, side=side, source_root=source_root, stage_root=stage_root)
         if side == "baseline" and not identity["protocol_source_match"]:
@@ -394,6 +412,9 @@ def _run_web_sample(
             "peak_working_set_bytes": monitor["peak_working_set_bytes"],
             "peak_uss_bytes": monitor["peak_uss_bytes"],
             "minimum_available_bytes": monitor["minimum_available_bytes"],
+            "memory_observer_cpu_sec": monitor.get("memory_observer_cpu_sec"),
+            "memory_observer_wall_sec": monitor.get("memory_observer_wall_sec"),
+            "memory_observer_samples": monitor.get("memory_observer_samples"),
             "stdout_path": str(stdout_path.resolve()),
             "stderr_path": str(stderr_path.resolve()),
             "source_identity": identity,
@@ -405,6 +426,8 @@ def _run_web_sample(
             sample["measurement_class"] = "financial_only"
         return sample
     except Exception as exc:
+        if process is not None and process.poll() is None:
+            _terminate_process_tree(process, known_processes)
         return {
             "status": "failed",
             "error": f"{type(exc).__name__}: {exc}",

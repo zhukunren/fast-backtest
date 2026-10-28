@@ -38,9 +38,7 @@ def _panel_frame() -> pd.DataFrame:
 
 
 def _descriptor(strategy: object) -> SimpleNamespace:
-    return SimpleNamespace(
-        strategy=strategy, advanced=AdvancedStrategySpec(), spec=SimpleNamespace(use_market_features=False)
-    )
+    return SimpleNamespace(strategy=strategy, advanced=AdvancedStrategySpec(), spec=SimpleNamespace())
 
 
 class _CausalPanelStrategy:

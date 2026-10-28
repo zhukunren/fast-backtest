@@ -3,35 +3,38 @@
 Status: active authoring reference
 
 本文件面向需要自主生成策略的 agent。它描述当前 V1 框架能接收什么、各阶段由谁负责以及哪些能力在
-标准 session 中可执行。它不是一个最小教程；完整可运行的组合示例见
+标准 session 中可执行。按需接线见 `CAPABILITY_WIRING.md`；完整可运行的组合回归参考仍保留在
 `capability_showcase.py`，公共合同以 `strategies/API.md` 为准。
+
+这些能力用于确定性规则策略：可以编写因果统计量、公式、排序和条件，不用于训练或运行机器学习
+预测模型。预先训练、在线拟合或将学习得到的树/权重嵌入源码，均不能绕过规则类边界。
 
 ## 先读什么
 
-按以下顺序读取，避免从旧示例或单个函数签名推断框架：
+先读完整能力地图和默认模板的数据合同，再按所需能力查阅细节：
 
 1. `strategies/API.md`：唯一公共策略 API、数据所有权和标准 runtime 合同。
-2. `capability_showcase.py`：把多个标准 V1 能力装配到同一个完整 panel 策略中的代码参考。
-3. `iterative_template.py`：实际创建策略时的默认入口；它是中性起点，不是全部能力的展示。
+2. `iterative_template.py`：实际创建策略时的默认入口；它是中性起点，不是全部能力的展示。
+3. `CAPABILITY_WIRING.md`：按需查阅的独立接线，不附投资公式。确需组合代码时，再查
+   `capability_showcase.py` 的相关函数，不要求生成前阅读完整示例。
 4. `strategies/authoring/recipes/capability_selection.md`、`data_fields.md`、`signal_lifecycle.md` 和
    `target_weight.md`：
    按需核对能力声明、字段单位和信号所有权。
 
-公式、参数、日期和阈值只属于 showcase 的研究叙事，不是框架约束。生成真实策略时，保留合同和 wiring，
-重新设计假设、特征、规则和参数。
+本地与 Web 均按假设和实际输入选择指标、横截面处理、市场状态与择时，先遵守用户明确选择。
+能力地图的顺序、示例的指标族与排名方向、空骨架的关闭开关都不表达方法偏好。市场状态不必转成统一
+买入开关；不使用横截面或额外择时也不需要额外辩护。公式、参数、日期和阈值属于示例自身，不能作为
+新策略的依据。选择理由简述在现有说明中，不改变固定条件、同策略迭代、首次有效达标即停的流程。
 
 ## 能力总览
 
 | 能力 | 作者提供 | 框架提供 | 标准 V1 session |
 | --- | --- | --- | --- |
-| 股票内时序 | grouped rolling、shift、pct_change、指标、事件和因果模型 | 完整 panel 装载和行位对齐 | 支持 |
+| 股票内时序 | grouped rolling、shift、pct_change、指标、事件和因果统计量 | 完整 panel 装载和行位对齐 | 支持 |
 | 策略执行计划 | `Strategy` 的类型化执行 hook | `LoadedStrategyDescriptor.plan`、计划 hash 和阶段路由 | 支持 |
 | 普通 `panel` features/signals | `compute_features(PanelView)`、`compute_signals(PanelView)` | `FeatureBatch`、`SignalBatch` 校验和生命周期 | 支持 |
 | 动态目标权重 | `compute_features(PanelView)` 加内置分配或 `build_target_weights(context)` | account-aware target program、目标替换、下单、成交、实际持仓快照和 broker-ledger assess 投影 | `portfolio.engine=target_weight` + `curve` / `assess` |
-| 市场 rank | 因果源列和 `market_rank_specs` | 同日 rank、percentile、有效样本 count | 支持 |
-| 市场 breadth | 因果 0/1 或数值源列和 `market_aggregate_specs` | 按交易日聚合并注入 | 支持 |
-| passthrough | `market_feature_passthrough_cols` 中声明源列 | 在市场 feature 阶段保持位置对齐 | 支持，需与 rank/breadth 同时启用 |
-| 横截面变换 | `cross_section_transform_specs` | rank、pct rank、winsorize、z-score、neutralize | 支持 |
+| 统一横截面操作 | `cross_section_specs` 与显式样本规则 | 排名/百分位/计数、聚合、归一化、OLS/WLS 残差 | 支持 |
 | 指数/板块择时 | 对齐的 timing signal hook 和显式代码 | 新买入过滤、板块成员过滤 | 支持，数据提供者仍是前置条件 |
 | 额外行情列 | `price_columns` 与 `required_fields` | 读取和输入可用性预检 | 支持，数据源必须有列 |
 | 类型化参数 | 参数类型、默认值、范围/choice 和覆盖 | 校验、合同 hash 和运行身份 | 支持 |
@@ -50,8 +53,8 @@ Status: active authoring reference
 normalize and seal PricePanel
 -> inject declared PIT/reference inputs when the runtime supports them
 -> StrategyPlan.panel_features(PanelView) -> FeatureBatch
--> inject market ranks and date aggregates
--> apply cross_section_transform_specs
+-> inject declared cross-sectional operations
+-> apply cross_section_specs
 -> StrategyPlan.panel_signals(PanelView) -> SignalBatch
 -> raw-signal guardrails and finalization
 -> next-bar tradability, timing, TopN, portfolio, broker and NAV
@@ -98,7 +101,7 @@ normalize and seal PricePanel
 | `factor` | `factor_engine`、`factor_entry_exit_rules` + batch helper | 因子值和横截面优先级清晰 |
 | `panel` | 直接使用 `PanelView` 与 NumPy/pandas 位置数组 | 整个 panel 向量化或跨股票计算确实重要 |
 
-profile 只改变代码组织，不限制指标、模型、函数数量或策略复杂度。三者最后都进入同一个
+profile 只改变代码组织，不限制确定性规则的指标、公式、函数数量或策略复杂度。三者最后都进入同一个
 `StrategyPlan -> panel-native` lifecycle；不要自行拆成逐股票 signal hook，也不要在策略中实现进程、
 分区、数组回填或输出清理。
 
@@ -112,7 +115,7 @@ profile 只改变代码组织，不限制指标、模型、函数数量或策略
 | `"cross_section"` | 可读取完整 panel 的横截面状态 | 不创建股票分区 worker；显式 date/date_group 节点仍可按日期块并行，并需完整 panel、输入顺序和 prefix causality 验证 |
 
 `stock` 不等于“只能使用 OHLCV”。它可以使用声明的额外列，也可以在 feature 合并后使用框架的
-market rank、breadth 和横截面变换。关键区别是：feature 自己是否读取其他股票的状态。
+声明式横截面操作。关键区别是：feature 自己是否读取其他股票的状态。
 
 并行边界如下：
 
@@ -156,38 +159,27 @@ panel 或简单公式通常会被线程调度和合并开销抵消。先用 `KER
 `dropna()` 删除 warm-up 行；用显式缺失条件让框架过滤无效候选。数组 profile 可使用
 `panel.stock_id_by_row`、`panel.stock_slice()` 或等价的股票边界逻辑。
 
-### Market rank
+### 统一横截面操作
 
-每个 `market_rank_specs` 项包含 `feature_col`、`rank_col`、`pct_col`、`count_col` 和
-`ascending`。feature hook 先生成 `feature_col`；框架之后按同一 `trade_date` 注入三个输出。`ascending=False`
-表示较大源值获得更靠前的 rank 1，`ascending=True` 表示较小源值更靠前。无效源值保留为缺失，不能在
-signal 阶段把它悄悄当作第一名。
+`cross_section_specs` 是排名、聚合、标准化、去极值和 OLS/WLS 中性化的唯一声明入口。
+`CrossSectionSpec` 校验各操作字段，共用 `CrossSectionSampleSpec` 的股票池、掩码、缺失值和分组规则。
+排名通过一个 `rank` 操作按需输出名次、百分位及有效样本数，统一默认平均并列名次；其他合法口径显式选择。
+`std/zscore` 统一默认 `ddof=0`。中性化支持连续及类别暴露、正权重、截距、最小样本数和秩亏处理。
 
-rank 源必须是作者命名的派生列，不能直接把最终 TopN 分数当作 rank 源。规则/因子 profile 在
-`market_feature_sources()` 中产生源列；panel profile 在 `compute_features()` 中产生对齐数组。两者都不能
-在股票内公式中直接 `groupby("trade_date").rank()` 来替代声明式市场阶段。
+声明编译为现有 FeatureGraph 日期节点；同一内核供串行与并行调用，日期分块保留资格掩码。
+旧声明和执行入口已删除，已有策略显式迁移原数学参数，运行时不提供自动转换或按入口分流。
+完整字段与默认值见 `CAPABILITY_WIRING.md`“统一横截面声明与样本准备”。输入不足不能伪造行业、暴露或权重。
 
-### Market breadth 与 passthrough
+### 自定义横截面特征
 
-`market_aggregate_specs` 的 `source_col` 也是 feature 阶段产生的股票级源列，`output_col` 是按日注入的
-聚合列；`agg` 可用 `mean`、`sum`、`median`、`count`、`min`、`max`、`std`。比例源建议显式输出每行
-`0/1`，不要把 false 写成 NaN，否则 `mean` 的分母只包含非空行。
-
-`market_feature_passthrough_cols` 让作者生成的每股票源列原样进入后续 signal stage。passthrough 单独
-不会激活市场层，至少还需一个 rank 或 aggregate 声明；所有源和输出都必须使用作者命名且互不覆盖。
-
-### 横截面变换
-
-`cross_section_transform_specs` 在 market feature injection 之后、`compute_signals()` 之前执行，输出
-列由框架注册。支持：
-
-- `rank`、`pct_rank`：可设置 `ascending`，并可用 `group_by` 做日内分组。
-- `winsorize`、`winsorized_zscore`：可设置 `lower_quantile` / `upper_quantile`。
-- `zscore`：日内或 `group_by` 分组标准化。
-- `neutralize`：必须声明 `exposure_cols`，按日或分组做暴露回归残差。
-
-source、output、group 和 exposure 列都必须在前置阶段存在；输出不能使用键、OHLCV、标准信号或
-`__...__` 框架保留名。
+声明 `feature_scope="cross_section"`，在默认模板的 `_compute_panel_features(df)` 中新增自有对齐列，
+或直接实现 `compute_features(PanelView) -> FeatureBatch`。自有特征不要求启用市场层或加入 passthrough；
+内置操作不是公式白名单。`date_id_by_row/date_rows` 可定位同日完整截面，股票内历史仍须分组排序。
+统计母体、资格掩码、缺失值、并列值与分母由作者显式定义；不假定 DataFrame 存在普通资格列，
+需要时从外层 `panel.universe_eligible` 传入，已有框架资格列保持只读。结果回填原行，保持因果性、键、OHLCV 和阶段所有权。
+feature 不能读取稍后注入的框架结果；signal 或受支持的目标权重路径消费已生成的自有列。
+显式图完整声明依赖、日期范围和 halo，跨股票状态不得进入 stock 分区；资源预算仍有效。
+入口形状与完整边界见 `CAPABILITY_WIRING.md`“自定义横截面计算”。`single/fixed_rebalance` 不提供该入口。
 
 ## 输入字段与单位
 
@@ -301,7 +293,7 @@ capability 已经明确可用。
 ```powershell
 python tools/codex_strategy.py fields --configured
 python tools/codex_strategy.py capabilities --runtime v1 --available-only
-python tools/codex_strategy.py capabilities --runtime v1 --id market_rank --json
+python tools/codex_strategy.py capabilities --runtime v1 --id cross_section --json
 python tools/codex_strategy.py scaffold --name <name> --profile <rule|factor|panel> --runtime v1
 python tools/codex_strategy.py capabilities --runtime v1 --portfolio-engine target_weight --run-mode curve --id target_weight_decision --json
 python tools/codex_strategy.py scaffold --name <name> --profile panel --runtime v1 --portfolio-engine target_weight --run-mode curve --capability target_weight_decision
@@ -321,18 +313,19 @@ python tools/perf_smoke.py --quick
 python tools/verify_changed.py
 ```
 
-native 策略迁移的最小验收顺序是：固定 worker=1 记录 feature、market/rank、signal、selection 和
+native 策略迁移的最小验收顺序是：固定 worker=1 记录 feature、cross-section、signal、selection 和
 financial digest；再在相同输入下比较 2/4 workers。最终验收以 semantic financial digest exact 为准，
 不能用最终净值、交易数量或 `allclose` 替代；浮点差异即使很小，也必须确认不会改变阈值、排序、成交或
 结果 artifact。
 
-## Showcase 导航
+## 按需组合回归参考
 
-`capability_showcase.py` 的代码对应关系如下：
+先用 `CAPABILITY_WIRING.md` 核对独立接口。确需组合代码时，`capability_showcase.py` 的对应关系如下；
+这不是生成前的阅读清单，也不推荐其中的经济假设：
 
 - `STRATEGY_META`：panel、`feature_scope="stock"`、额外字段、TopN、三组 rank、两组 breadth、passthrough、
   三组 cross-section transform、类型化参数和 timing/risk 开关。
-- `feature_engine()`：股票内 grouped momentum、trend、volatility、volume、amount 和 prior-high 特征。
+- `feature_engine()`：股票内 grouped 时序计算及额外字段的输入、输出位置。
 - `market_feature_sources()`：只生成因果 `mf_*` 源列，不做日内横截面聚合。
 - `_compute_panel_features()`：一次完整 panel feature 调用。
 - `_compute_panel_signals()`：消费框架注入的 rank、aggregate、passthrough 和 transform，生成 raw intent

@@ -33,6 +33,7 @@ class SignalDecisionArtifacts:
     candidate_df: pd.DataFrame | None = None
     daily_summary_df: pd.DataFrame | None = None
     topn_segments: TradeSegmentsBuildResult | None = None
+    panel_debug_df: pd.DataFrame | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +47,7 @@ class TargetWeightProgramArtifacts:
     targets_df: pd.DataFrame
     portfolio_policy: Mapping[str, object]
     plan_hash: str
+    panel_debug_df: pd.DataFrame | None = None
 
 
 @dataclass(frozen=True, slots=True)

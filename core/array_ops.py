@@ -78,13 +78,22 @@ def grouped_rows(ids: np.ndarray):
 
 
 def rank_values(
-    values: np.ndarray, *, ascending: bool = True, as_percent: bool = False
+    values: np.ndarray, *, ascending: bool = True, as_percent: bool = False, method: str = "average"
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Stable sort plus average-tie ranks of already filtered finite values."""
+    """One stable-sort ranking primitive with an explicit tie definition."""
+    if method not in {"average", "ordinal", "min", "max", "dense"}:
+        raise ValueError("unsupported rank method")
     order = np.argsort(values if ascending else -values, kind="stable")
     ordered = values[order]
-    kernel = _rank_kernel() if ordered.dtype.kind in "biufc" else _average_sorted_ranks
-    ranks = kernel(ordered)
+    if method == "ordinal":
+        ranks = np.arange(1, len(order) + 1, dtype=np.float64)
+    elif method == "average":
+        kernel = _rank_kernel() if ordered.dtype.kind in "biufc" else _average_sorted_ranks
+        ranks = kernel(ordered)
+    else:
+        offsets = group_offsets(ordered)
+        positions = {"min": offsets[:-1] + 1, "max": offsets[1:], "dense": np.arange(1, len(offsets))}[method]
+        ranks = np.repeat(positions, np.diff(offsets)).astype(np.float64)
     if as_percent:
         ranks /= len(order)
     return order, ranks

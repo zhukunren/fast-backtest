@@ -95,6 +95,9 @@ def test_real_resident_worker_preserves_both_exports_and_reuses_stock_list(tmp_p
                     encoding="utf-8", errors="replace"
                 )
                 assert result["status"] == "completed", result
+                assert result["worker"]["memory"]["limit_bytes"] == settings.memory_bytes
+                assert result["worker"]["memory"]["process_peak_rss_bytes"] <= settings.memory_bytes
+                assert result["worker"]["memory"]["process_peak_private_commit_bytes"] <= settings.memory_bytes
                 results.append(result)
                 snapshot = resolve_current_web_cache(root / name)
                 assert snapshot is not None

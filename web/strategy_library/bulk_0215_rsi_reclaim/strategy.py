@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+from collections.abc import Mapping as _local_bulk_profiles_Mapping
+from functools import partial as _local_bulk_profiles_partial
+
+import numpy as _local_bulk_profiles_np
 import numpy as np
 import pandas as pd
 
@@ -13,7 +17,138 @@ from strategies.api import (
     compute_signal_batch,
     resolve_backtest_window,
 )
-from web.strategy_features.profiles import build_bulk_rsi_signals, make_bulk_rsi_feature_graph
+from strategies.api import SharedFeatureGraph as _local_bulk_profiles_FeatureGraph
+from strategies.api import finite_clip as _local_bulk_profiles_finite_clip
+from strategies.api import make_native_stock_feature_graph as _local_bulk_profiles_make_native_stock_feature_graph
+from strategies.api import safe_divide as _local_bulk_profiles_safe_divide
+from strategies.api import stock_ema as _local_bulk_profiles_stock_ema
+from strategies.api import stock_pct_change as _local_bulk_profiles_stock_pct_change
+from strategies.api import stock_rolling as _local_bulk_profiles_stock_rolling
+from strategies.api import stock_shift as _local_bulk_profiles_stock_shift
+
+# Strategy-owned formulas; no cross-strategy imports or feature state.
+
+
+def _local_bulk_profiles_build_bulk_rsi_signals(
+    frame,
+    *,
+    fast_span: int,
+    rsi_entry: float,
+    rsi_exit: float,
+    rsi_long_name: str = "rs",
+    holding_period: int,
+    sort_spec: object = ("-score",),
+) -> tuple[_local_bulk_profiles_np.ndarray, _local_bulk_profiles_np.ndarray, object]:
+    """Build bulk RSI raw signals from already materialized native features."""
+    import pandas as pd
+
+    required = {"em", "es", "rf", rsi_long_name, "r5", "ls", "vr", "r1", "close"}
+    missing = sorted(required - set(frame.columns), key=str.casefold)
+    if missing:
+        raise ValueError(f"native bulk RSI signal stage is missing columns: {missing}")
+    codes = frame["stock_code"]
+    buy_cond = (
+        (frame["em"] >= frame["es"] * 0.98)
+        & (frame["rf"] > float(rsi_entry))
+        & (frame["rf"].groupby(codes, sort=False).shift(1) <= float(rsi_entry))
+        & (frame["rf"] > frame[rsi_long_name])
+        & (frame["r5"] > -0.12)
+        & ((frame["ls"] > 0.008) | (frame["close"] > frame["open"]))
+        & (frame["vr"] > 0.85)
+    ).fillna(False)
+    sell_cond = (
+        buy_cond.groupby(codes, sort=False).shift(int(holding_period), fill_value=False)
+        | (frame["rf"] > float(rsi_exit))
+        | (frame["close"] < frame["em"])
+        | (frame["r1"] < -0.05)
+    ).fillna(False)
+    result = frame.copy(deep=False)
+    from strategies.api import apply_guardrails
+
+    buy_raw, sell_raw, result = apply_guardrails(
+        result,
+        pd.Series(buy_cond.to_numpy(dtype=bool), index=frame.index),
+        pd.Series(sell_cond.to_numpy(dtype=bool), index=frame.index),
+        sort_spec,
+    )
+    return (buy_raw, sell_raw, result)
+
+
+def _local_bulk_profiles_stock_rsi(values: object, stock_ids: np.ndarray, window: int) -> np.ndarray:
+    current = np.asarray(values, dtype=np.float64)
+    delta = current - _local_bulk_profiles_stock_shift(current, stock_ids, 1)
+    gain = np.where(np.isfinite(delta), np.maximum(delta, 0.0), np.nan)
+    loss = np.where(np.isfinite(delta), np.maximum(-delta, 0.0), np.nan)
+    average_gain = _local_bulk_profiles_stock_rolling(gain, stock_ids, window)
+    average_loss = _local_bulk_profiles_stock_rolling(loss, stock_ids, window)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        relative = np.divide(
+            average_gain, average_loss, out=np.full(len(current), np.nan, dtype=np.float64), where=average_loss != 0
+        )
+        output = 100.0 - (100.0 / (1.0 + relative))
+    return output
+
+
+def _local_bulk_profiles_bulk_rsi_features(
+    values: _local_bulk_profiles_Mapping[str, _local_bulk_profiles_np.ndarray],
+    stock_ids: _local_bulk_profiles_np.ndarray,
+    *,
+    fast_span: int,
+    slow_span: int,
+    rsi_long: int,
+    volume_window: int,
+) -> _local_bulk_profiles_Mapping[str, object]:
+    close = values["close"]
+    open_ = values["open"]
+    low = values["low"]
+    volume = values["volume"]
+    em = _local_bulk_profiles_stock_ema(close, stock_ids, fast_span)
+    es = _local_bulk_profiles_stock_ema(close, stock_ids, slow_span)
+    rf = _local_bulk_profiles_stock_rsi(close, stock_ids, 4)
+    rs = _local_bulk_profiles_stock_rsi(close, stock_ids, rsi_long)
+    r1 = _local_bulk_profiles_stock_pct_change(close, stock_ids, 1)
+    r5 = _local_bulk_profiles_stock_pct_change(close, stock_ids, 5)
+    lower_body = _local_bulk_profiles_np.minimum(open_, close)
+    ls = _local_bulk_profiles_finite_clip(_local_bulk_profiles_safe_divide(lower_body - low, close), 0.0, 0.2)
+    vm = _local_bulk_profiles_stock_rolling(volume, stock_ids, volume_window)
+    vr = _local_bulk_profiles_safe_divide(volume, vm)
+    raw = (
+        _local_bulk_profiles_finite_clip(_local_bulk_profiles_safe_divide(50.0 - rf, 50.0), -0.5, 1.0)
+        + 0.5 * _local_bulk_profiles_finite_clip(ls, 0.0, 0.12)
+        + 0.6 * _local_bulk_profiles_finite_clip(_local_bulk_profiles_safe_divide(em, es) - 1.0, -0.08, 0.18)
+        + 0.3 * _local_bulk_profiles_finite_clip(-r1, -0.08, 0.12)
+    )
+    score = _local_bulk_profiles_np.where(_local_bulk_profiles_np.isfinite(raw), raw, -1000000000.0).astype(
+        _local_bulk_profiles_np.float64, copy=False
+    )
+    return {"em": em, "es": es, "rf": rf, "rs": rs, "r1": r1, "r5": r5, "ls": ls, "vm": vm, "vr": vr, "score": score}
+
+
+_local_bulk_profiles_BULK_OUTPUTS = ("em", "es", "rf", "rs", "r1", "r5", "ls", "vm", "vr", "score")
+
+
+def _local_bulk_profiles_make_bulk_rsi_feature_graph(
+    *, kernel_id: str, fast_span: int, slow_span: int, rsi_long: int, volume_window: int
+) -> _local_bulk_profiles_FeatureGraph:
+    builder = _local_bulk_profiles_partial(
+        _local_bulk_profiles_bulk_rsi_features,
+        fast_span=int(fast_span),
+        slow_span=int(slow_span),
+        rsi_long=int(rsi_long),
+        volume_window=int(volume_window),
+    )
+    return _local_bulk_profiles_make_native_stock_feature_graph(
+        kernel_id=kernel_id,
+        input_names=("open", "low", "close", "volume"),
+        output_names=_local_bulk_profiles_BULK_OUTPUTS,
+        builder=builder,
+        lookback=max(int(slow_span), int(rsi_long), int(volume_window)),
+        warmup=max(int(slow_span), int(rsi_long), int(volume_window)),
+    )
+
+
+build_bulk_rsi_signals = _local_bulk_profiles_build_bulk_rsi_signals
+make_bulk_rsi_feature_graph = _local_bulk_profiles_make_bulk_rsi_feature_graph
 
 """Auto-generated bulk strategy 215: rsi reclaim."""
 

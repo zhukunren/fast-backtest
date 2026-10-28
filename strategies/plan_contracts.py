@@ -146,6 +146,7 @@ class SharedStrategyPlan:
     owner: str = ""
     execution_mode: str = "panel"
     feature_plan: Any | None = None
+    cross_section_plan: Any | None = None
     output_boundaries: PlanOutputBoundaries = PlanOutputBoundaries()
     parameter_dependencies: Mapping[str, tuple[str, ...]] = MappingProxyType({})
     transition: Mapping[str, Any] = MappingProxyType({})
@@ -153,6 +154,7 @@ class SharedStrategyPlan:
     graph_hash: str = ""
     plan_hash: str = ""
     mode_contract: Mapping[str, Any] = MappingProxyType({})
+    source_sha256: str = ""
 
     def __post_init__(self) -> None:
         schema = str(self.schema_version or "").strip()
@@ -181,6 +183,7 @@ class SharedStrategyPlan:
         object.__setattr__(self, "extension_capabilities", extensions)
         object.__setattr__(self, "graph_hash", str(self.graph_hash or "").strip())
         object.__setattr__(self, "plan_hash", str(self.plan_hash or "").strip())
+        object.__setattr__(self, "source_sha256", str(self.source_sha256 or "").strip())
         mode_contract = self.mode_contract
         if mode_contract.get("kind") == "target_weight_program":
             mode_contract = _freeze_contract(mode_contract)
@@ -199,6 +202,7 @@ class SharedStrategyPlan:
         return {
             "schema_version": self.schema_version,
             "owner": self.owner,
+            "source_sha256": self.source_sha256,
             "execution_mode": self.execution_mode,
             "graph_hash": self.graph_hash,
             "plan_hash": self.plan_hash,
@@ -212,6 +216,7 @@ class SharedStrategyPlan:
                 if self.feature_plan is not None and hasattr(self.feature_plan, "to_dict")
                 else None
             ),
+            "cross_section_plan": self.cross_section_plan.to_dict() if self.cross_section_plan is not None else None,
         }
 
 

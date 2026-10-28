@@ -32,7 +32,7 @@ _FIELDS = {
     "timing": (
         "index_timing_enabled",
         "board_timing_enabled",
-        "market_features_enabled",
+        "cross_section_declared",
         "candidates_before_timing",
         "candidates_after_timing",
         "blocked_candidate_count",
@@ -59,7 +59,7 @@ _FIELDS = {
         "max_reported_cost_drag_pct",
     ),
 }
-_BOOL_FIELDS = frozenset({"index_timing_enabled", "board_timing_enabled", "market_features_enabled"})
+_BOOL_FIELDS = frozenset({"index_timing_enabled", "board_timing_enabled", "cross_section_declared"})
 _BASIS = {
     "selection": "Actual trade segments; concentration describes positive-return contributions, not causal attribution.",
     "timing": "Framework declarations only; embedded formula gates and their effects are not inferred from these flags.",
@@ -140,7 +140,9 @@ def build_iteration_diagnostics(*, metrics: object, report: object, strategy_spe
                 "observations": {
                     "index_timing_enabled": spec.get("use_index_timing"),
                     "board_timing_enabled": spec.get("use_board_timing"),
-                    "market_features_enabled": spec.get("use_market_features"),
+                    "cross_section_declared": bool(spec["cross_section_specs"])
+                    if isinstance(spec.get("cross_section_specs"), (list, tuple))
+                    else None,
                 }
             },
             "holding": {"observations": observations.get("holding")},

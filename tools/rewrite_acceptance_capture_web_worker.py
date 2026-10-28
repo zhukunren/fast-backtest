@@ -52,7 +52,7 @@ for key, value in {
     "OMP_NUM_THREADS": "1",
     "NUMEXPR_NUM_THREADS": "1",
     "NUMBA_NUM_THREADS": "1",
-    "PROFILE_TIMING": "1",
+    "PROFILE_TIMING": "0" if spec.get("final_return_only") else "1",
 }.items():
     os.environ[key] = value
 os.environ["PYTHONPATH"] = str(source_root)
@@ -98,7 +98,24 @@ socket.socket.connect_ex = deny_network
 socket.create_connection = deny_network
 
 try:
-    if spec.get("oracle_path"):
+    if spec.get("final_return_only") and sys.platform == "win32":
+        # This acceptance scope has no timing requirement. Bound only the
+        # disposable worker's physical residency; Windows can page its full
+        # unchanged computation without consuming the system safety reserve.
+        import ctypes
+        from ctypes import wintypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.GetCurrentProcess.restype = wintypes.HANDLE
+        kernel.SetProcessWorkingSetSizeEx.argtypes = (
+            wintypes.HANDLE, ctypes.c_size_t, ctypes.c_size_t, wintypes.DWORD,
+        )
+        kernel.SetProcessWorkingSetSizeEx.restype = wintypes.BOOL
+        if not kernel.SetProcessWorkingSetSizeEx(
+            kernel.GetCurrentProcess(), 32 * 1024**2, 1024**3,
+            0x00000002 | 0x00000004,  # HARDWS_MIN_DISABLE | HARDWS_MAX_ENABLE
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+    if spec.get("oracle_path") and not spec.get("final_return_only"):
         oracle_path = Path(spec["oracle_path"])
         if hashlib.sha256(oracle_path.read_bytes()).hexdigest() != spec["oracle_sha256"]:
             raise ValueError("Acceptance oracle hash mismatch")
@@ -106,7 +123,7 @@ try:
         oracle = importlib.util.module_from_spec(oracle_spec)
         oracle_spec.loader.exec_module(oracle)
         financial_digest_from_result = oracle.financial_digest_from_result
-    else:
+    elif not spec.get("final_return_only"):
         from tools.rewrite_acceptance_projection import financial_digest_from_result
     if (source_root / "web/strategy_execution_trust.py").is_file():
         from web import strategy_execution_trust as execution_trust
@@ -130,6 +147,54 @@ try:
         for name in ("_load_akshare", "read_index_daily_from_akshare", "read_board_index_daily_from_akshare"):
             if hasattr(akshare_source, name):
                 setattr(akshare_source, name, deny_network)
+    if spec.get("final_return_only"):
+        # Serial Arrow decoding avoids concurrent temporary buffers. It does
+        # not change the frozen rows, columns, ordering or strategy math.
+        import pyarrow as pa
+        pa.set_cpu_count(1)
+        pa.set_io_thread_count(1)
+        from config import get_config
+        from web.library_metadata import _parse_strategy_config
+        from web.run_config import build_library_run_overrides
+        from web import execution as final_execution
+
+        owner_dir = library_root / spec["owner_name"]
+        local_config = _parse_strategy_config(owner_dir / "config.ini")
+        local_config["strategy.module"] = str(owner_dir / Path(spec["original_source_path"]).name)
+        overrides = build_library_run_overrides(
+            local_config, output_root=owner_dir / "runtime", date_overrides=dict(spec["window"]),
+        )
+        # The original Web execution/session/engine chain is retained. Export
+        # and cache publication are output-only and unnecessary for this scope.
+        final_execution.export_run = lambda *args, **kwargs: None
+        execution = final_execution.execute_web_backtest(base_cfg=get_config(reload=True), overrides=overrides)
+        if network_attempts:
+            raise RuntimeError("Frozen return-only replay attempted network fallback")
+        if execution.status != "completed" or execution.run_result is None:
+            raise RuntimeError("return-only backtest did not produce a curve: " + str(execution.error or execution.status))
+        payload = execution.run_result.payload
+        metrics = getattr(payload, "metrics", None)
+        nav = getattr(metrics, "final_net_value", None)
+        if isinstance(nav, bool) or not isinstance(nav, (int, float)) or not math.isfinite(float(nav)):
+            raise ValueError("final net value is missing or non-finite")
+        nav = float(nav)
+        foreign = []
+        for module_name, module in list(sys.modules.items()):
+            file_name = getattr(module, "__file__", None)
+            if module_name.split(".", 1)[0] in project_prefixes and file_name and not Path(file_name).resolve().is_relative_to(source_root):
+                foreign.append(str(Path(file_name).resolve()))
+        if foreign:
+            raise RuntimeError("return-only product import escaped selected source")
+        _write(capture_path, {
+            "status": "completed", "scope": "final_cumulative_return_only",
+            "final_net_value": nav, "final_cumulative_return": nav - 1.0,
+            "final_net_value_hex": nav.hex(), "final_cumulative_return_hex": (nav - 1.0).hex(),
+            "engine_id": getattr(payload, "engine_id", ""),
+            "window": spec["window"], "import_isolation_ok": True,
+            "network_fallback_attempts": network_attempts, "performance_evaluated": False,
+            "resident_memory_policy": "win32_hard_max_1_gib" if sys.platform == "win32" else "system_default",
+        })
+        raise SystemExit(0)
     from web import library_cache, library_cache_publication, library_catalog, library_metadata
     from web import execution as web_execution, library_runtime
     from web import exporter as web_exporter
@@ -184,16 +249,19 @@ try:
     owner_name = str(spec["owner_name"])
     date_overrides = dict(spec["window"])
     if bool(spec.get("warmup")):
-        library_runtime._run_single(
+        warm_result = library_runtime._run_single(
             owner_name,
             date_overrides=date_overrides,
             clear_outputs=False,
         )
-        try:
-            from web.cache_generation import clear_web_cache_generations
-            clear_web_cache_generations(library_root / owner_name)
-        except Exception:
-            pass
+        if str(warm_result.get("status")) not in {"completed", "no_signal"}:
+            raise RuntimeError("warm-up failed: " + str(warm_result.get("error")))
+        from web.cache_generation import clear_web_cache_generations
+        from app.runtime_service import get_runtime_host
+        clear_web_cache_generations(library_root / owner_name)
+        host = get_runtime_host()
+        host.plan_cache.clear()
+        host.execution_cache.clear()
 
     captured.clear()
     observed_result = None
@@ -228,8 +296,6 @@ try:
     # may legitimately have no rows for signal/stock/trade families, but the
     # roots must still be materialized so the contract is observable without
     # borrowing artifacts from another generation.
-    for family in required:
-        (owner_dir / family).mkdir(parents=True, exist_ok=True)
     output_contract = {
         item: (owner_dir / item).exists()
         for item in required

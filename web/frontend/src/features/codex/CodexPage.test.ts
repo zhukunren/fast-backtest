@@ -243,6 +243,73 @@ describe('Codex production panel', () => {
     expect(payload).not.toHaveProperty('portfolio_num_j')
   })
 
+  it('requests a stock projection while retaining the panel portfolio conditions', async () => {
+    wrapper = mount(CodexPage)
+    await flushPromises()
+    await wrapper.get('#codex-panel-debug-stock').setValue('300001.SZ')
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: true,
+      status: 202,
+      json: async () => ({ run: { task_id: 'task' } }),
+    } as Response)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    const call = vi
+      .mocked(fetch)
+      .mock.calls.find(([url, options]) => url === '/api/codex/runs' && options?.method === 'POST')!
+    expect(JSON.parse(call[1]!.body as string)).toMatchObject({
+      run_mode: 'curve',
+      portfolio_engine: 'slot_broker',
+      portfolio_num_j: 3,
+      portfolio_num_i: 2,
+      min_return: 1,
+      max_drawdown: 0.3,
+      panel_debug_stock: '300001.SZ',
+    })
+    expect(JSON.parse(call[1]!.body as string)).not.toHaveProperty('single_stock_code')
+  })
+
+  it('shows the projected cross-sectional data in the iteration result', async () => {
+    history = [
+      {
+        task_id: 'task',
+        status: 'qualified',
+        running: false,
+        iteration: 1,
+        total: 5,
+        current: '',
+        elapsed_sec: 1,
+        request: {
+          requirement: 'rules',
+          start_date: '20250102',
+          end_date: '20250331',
+          run_mode: 'curve',
+          panel_debug_stock: '300001.SZ',
+        },
+        results: [
+          {
+            iteration: 1,
+            valid: true,
+            qualified: true,
+            panel_debug: {
+              status: 'available',
+              stock_code: '300001.SZ',
+              row_count: 1,
+              columns: ['trade_date', 'rank'],
+              rows: [{ trade_date: '2025-01-02', rank: 2 }],
+              preview_truncated: false,
+            },
+          },
+        ],
+      },
+    ]
+    wrapper = mount(CodexPage)
+    await flushPromises()
+    expect(wrapper.get('.codex-panel-debug').text()).toContain('300001.SZ')
+    expect(wrapper.get('.codex-panel-debug').text()).toContain('完整股票池')
+    expect(wrapper.get('.codex-panel-debug table').text()).toContain('rank')
+  })
+
   it('offers configuration download and never installs an assessment result', async () => {
     history = [
       {

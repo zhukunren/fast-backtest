@@ -186,26 +186,21 @@ def test_template_priority_orders_candidates_and_sinks_non_candidates() -> None:
 
 
 def test_template_declared_market_features_and_timing_hooks(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(template.STRATEGY_META, "use_market_features", True)
     monkeypatch.setitem(
         template.STRATEGY_META,
-        "market_rank_specs",
+        "cross_section_specs",
         [
             {
-                "feature_col": "mf_rank_score",
-                "rank_col": "mf_rank",
+                "source_col": "mf_rank_score",
+                "output_col": "mf_rank",
                 "pct_col": "mf_pct_rank",
                 "count_col": "mf_rank_count",
+                "method": "rank",
                 "ascending": False,
-            }
+            },
+            {"source_col": "mf_is_up", "output_col": "market_pos_ratio", "method": "mean"},
         ],
     )
-    monkeypatch.setitem(
-        template.STRATEGY_META,
-        "market_aggregate_specs",
-        [{"source_col": "mf_is_up", "output_col": "market_pos_ratio", "agg": "mean"}],
-    )
-    monkeypatch.setitem(template.STRATEGY_META, "market_feature_passthrough_cols", ["mf_is_strong"])
     frame = _price_frame(rows=80)
 
     strategy = template.Strategy()

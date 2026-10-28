@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 from typing import Any, Protocol
 
-from web.backtest_queue import WebBacktestQueue, WebWorkerSettings
+from web.backtest_queue import WebBacktestQueue, WebWorkerSettings, available_memory_bytes
 from web.library_worker_contract import (
     WorkerCommand,
     WorkerJob,
@@ -21,6 +21,7 @@ from web.library_worker_contract import (
     parse_message,
 )
 from web.task_lease import TaskLease
+from web.worker_memory import available_commit_bytes
 
 
 class LibraryWorkerHandle(Protocol):
@@ -83,6 +84,11 @@ class LibraryWorkerProcess:
         self.result_path: Path | None = None
         self.job_number = 0
         self.memory_limit = settings.memory_bytes
+        self.peak_rss = 0
+        self.peak_private = 0
+        self.memory_pressure_since: float | None = None
+        self.minimum_physical_bytes = min(settings.parent_reserve_bytes // 4, 256 * 1024**2)
+        self.minimum_commit_bytes = settings.parent_reserve_bytes
         self.job: WorkerJob | None = None
         self._closed = False
         env = os.environ.copy()
@@ -142,6 +148,8 @@ class LibraryWorkerProcess:
     def submit(self, name: str, dates: dict[str, str] | None, window: dict[str, str] | None) -> None:
         self.name = name
         self.started = time.monotonic()
+        self.peak_rss = 0
+        self.peak_private = 0
         self.job_number += 1
         self.result_path = self.work_dir / f"result-{self.job_number}.json"
         self.job = WorkerJob(
@@ -164,27 +172,75 @@ class LibraryWorkerProcess:
                 raise RuntimeError("strategy worker has no active job")
             result.validate_identity(self.job)
             self.result_path.unlink()
-            return result.to_run_result()
+            payload = result.to_run_result()
+            if getattr(self, "process", None) is not None and self.process.poll() is None:
+                payload.setdefault("worker", {})["memory"] = self._check_memory()
+            return payload
         code = self.process.poll()
         if code is not None:
             raise RuntimeError(f"strategy worker exited with code {code}")
+        self._check_memory()
+        return None
+
+    def _check_memory(self) -> dict[str, int]:
         try:
             import psutil
         except ImportError as exc:
             raise RuntimeError("strategy worker memory monitoring unavailable") from exc
         try:
             resident = psutil.Process(self.process.pid)
-            rss = resident.memory_info().rss
+            info = resident.memory_info()
+            rss = info.rss
+            private = getattr(info, "private", 0)
+            process_peak_rss = getattr(info, "peak_wset", rss)
+            process_peak_private = getattr(info, "peak_pagefile", private)
             for child in resident.children(recursive=True):
                 try:
-                    rss += child.memory_info().rss
+                    info = child.memory_info()
+                    rss += info.rss
+                    private += getattr(info, "private", 0)
+                    process_peak_rss += getattr(info, "peak_wset", info.rss)
+                    process_peak_private += getattr(info, "peak_pagefile", getattr(info, "private", 0))
                 except psutil.NoSuchProcess:
                     continue
-            if rss > self.memory_limit:
-                raise MemoryError(f"strategy worker exceeded {self.memory_limit // 1024**2} MiB memory reserve")
+            self.peak_rss = max(getattr(self, "peak_rss", 0), rss)
+            self.peak_private = max(getattr(self, "peak_private", 0), private)
+            # Private commit includes paged-out allocations on Windows. Paging
+            # must not let a process escape its allocation budget.
+            if max(rss, private, process_peak_rss, process_peak_private) > self.memory_limit:
+                raise MemoryError(
+                    f"strategy worker exceeded {self.memory_limit // 1024**2} MiB memory reserve; "
+                    f"rss={rss} private_commit={private} "
+                    f"process_peak_rss={process_peak_rss} process_peak_private_commit={process_peak_private}"
+                )
+            if getattr(self, "minimum_physical_bytes", 0):
+                self._check_system_pressure()
+            return {
+                "limit_bytes": self.memory_limit,
+                "rss_bytes": rss,
+                "private_commit_bytes": private,
+                "sampled_peak_rss_bytes": self.peak_rss,
+                "sampled_peak_private_commit_bytes": self.peak_private,
+                "process_peak_rss_bytes": process_peak_rss,
+                "process_peak_private_commit_bytes": process_peak_private,
+            }
         except psutil.Error as exc:
             raise RuntimeError("strategy worker memory monitoring failed") from exc
-        return None
+
+    def _check_system_pressure(self) -> None:
+        physical = available_memory_bytes()
+        commit = available_commit_bytes()
+        pressure = physical is None or physical < self.minimum_physical_bytes
+        pressure = pressure or (commit is not None and commit < self.minimum_commit_bytes)
+        if not pressure:
+            self.memory_pressure_since = None
+        elif self.memory_pressure_since is None:
+            self.memory_pressure_since = time.monotonic()
+        elif time.monotonic() - self.memory_pressure_since > 5.0:
+            raise MemoryError(
+                "strategy worker stopped after sustained system memory pressure: "
+                f"available_physical={physical} available_commit={commit}"
+            )
 
     def close(self, *, force: bool = False) -> None:
         if self._closed:

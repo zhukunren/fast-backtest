@@ -37,6 +37,9 @@ def panel_example(request: dict) -> str:
     source = (
         "import numpy as np\n"
         "from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, build_shared_panel_feature_graph\n\n"
+        "# Empty outputs are interface placeholders; choose formulas and capabilities from the hypothesis.\n"
+        "# Custom cross-sections: choose feature_scope='cross_section', implement compute_features,\n"
+        "# and declare all graph inputs/outputs below; the six built-in transforms are optional conveniences.\n"
         f"STRATEGY_META = {meta!r}\n\n"
         "class Strategy(BaseStrategy):\n"
         "    STRATEGY_META = STRATEGY_META\n\n"
@@ -66,6 +69,7 @@ def single_example() -> str:
         STRATEGY_META = {"strategy_contract_version": "2.0", "execution_mode": "single",
                          "sort_spec": ["-score"], "portfolio_num_j": 1, "portfolio_num_i": 1}
 
+        # Empty signals are interface placeholders, not a strategy recommendation.
         class Strategy(BaseStrategy):
             STRATEGY_META = STRATEGY_META
 

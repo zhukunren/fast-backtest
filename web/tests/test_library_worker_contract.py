@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from web import library_worker_process
 from web.library_worker_contract import (
     WorkerJob,
     WorkerProtocolError,
@@ -188,6 +189,72 @@ def test_memory_monitor_tolerates_exited_descendants_but_fails_closed(
     else:
         with pytest.raises(MemoryError if child_error == "over_budget" else RuntimeError):
             worker.poll(10)
+
+
+@pytest.mark.parametrize("field", ["private", "peak_pagefile", "peak_wset"])
+def test_worker_limit_includes_paged_out_allocations_and_short_peaks(job, monkeypatch, field):
+    import psutil
+
+    fields = {"rss": 10, "private": 20, "peak_pagefile": 20, "peak_wset": 10}
+    fields[field] = 101
+    resident = SimpleNamespace(memory_info=lambda: SimpleNamespace(**fields), children=lambda **kwargs: [])
+    monkeypatch.setattr(psutil, "Process", lambda pid: resident)
+    worker = object.__new__(LibraryWorkerProcess)
+    worker.started = time.monotonic()
+    worker.result_path = job.result_path
+    worker.process = SimpleNamespace(pid=1, poll=lambda: None)
+    worker.memory_limit = 100
+    with pytest.raises(MemoryError, match="private_commit="):
+        worker.poll(10)
+
+
+def test_completed_worker_result_reports_memory_and_still_checks_the_limit(job, monkeypatch):
+    import psutil
+
+    info = SimpleNamespace(rss=30, private=50, peak_wset=60, peak_pagefile=80)
+    resident = SimpleNamespace(memory_info=lambda: info, children=lambda **kwargs: [])
+    monkeypatch.setattr(psutil, "Process", lambda pid: resident)
+    job.result_path.write_text(encode_message(WorkerResult(job.task_id, job.job_id, job.name, "completed", 1)))
+    worker = object.__new__(LibraryWorkerProcess)
+    worker.job = job
+    worker.started = time.monotonic()
+    worker.result_path = job.result_path
+    worker.process = SimpleNamespace(pid=1, poll=lambda: None)
+    worker.memory_limit = 100
+    result = worker.poll(10)
+    assert result["worker"]["memory"]["private_commit_bytes"] == 50
+    assert result["worker"]["memory"]["process_peak_private_commit_bytes"] == 80
+
+    job.result_path.write_text(encode_message(WorkerResult(job.task_id, job.job_id, job.name, "completed", 1)))
+    info.private = 101
+    with pytest.raises(MemoryError):
+        worker.poll(10)
+
+
+@pytest.mark.parametrize("resource", ["physical", "commit"])
+def test_system_memory_pressure_allows_reclaim_but_stops_sustained_exhaustion(monkeypatch, resource):
+    clock = [1.0]
+    memory = {"physical": 100, "commit": 100}
+    memory[resource] = 0
+    monkeypatch.setattr(library_worker_process.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(library_worker_process, "available_memory_bytes", lambda: memory["physical"])
+    monkeypatch.setattr(library_worker_process, "available_commit_bytes", lambda: memory["commit"])
+    worker = object.__new__(LibraryWorkerProcess)
+    worker.minimum_physical_bytes = 10
+    worker.minimum_commit_bytes = 10
+    worker.memory_pressure_since = None
+    worker._check_system_pressure()
+    clock[0] = 5.0
+    worker._check_system_pressure()
+    memory[resource] = 100
+    worker._check_system_pressure()
+    assert worker.memory_pressure_since is None
+    memory[resource] = 0
+    clock[0] = 10.0
+    worker._check_system_pressure()
+    clock[0] = 16.0
+    with pytest.raises(MemoryError, match="sustained system memory pressure"):
+        worker._check_system_pressure()
 
 
 def test_public_binding_attaches_same_owner_and_rejects_stale_or_foreign_lease(tmp_path: Path) -> None:

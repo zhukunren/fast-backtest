@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import configparser
+import re
 import sys
 from pathlib import Path
 
@@ -216,6 +217,33 @@ def test_quick_regression_commands_have_one_canonical_source() -> None:
         assert "`docs/handbook.md`" in text
         for line in expected_lines:
             assert line not in text, f"{path.relative_to(ROOT)} duplicates {line}"
+
+
+def test_runtime_guides_link_to_existing_canonical_contract_anchors() -> None:
+    _require_full_workspace()
+    canonical = ROOT / "docs/architecture/CURRENT_ARCHITECTURE.md"
+    anchors = {"session-execution-contract", "execution-policies", "panel-ownership"}
+    source = _read(canonical)
+    for anchor in anchors:
+        assert f'<a id="{anchor}"></a>' in source
+    for guide in (ROOT / "README.md", ROOT / "docs/handbook.md"):
+        observed = set()
+        for target, anchor in re.findall(r"\]\(([^)\s]+)#([^)]*)\)", _read(guide)):
+            if anchor in anchors:
+                assert (guide.parent / target).resolve() == canonical.resolve()
+                observed.add(anchor)
+        assert observed == anchors
+
+
+def test_validation_progress_has_one_usage_owner_and_keeps_evidence_boundary() -> None:
+    _require_full_workspace()
+    handbook = _read(ROOT / "docs/handbook.md")
+    assert "--heartbeat-seconds 10" in handbook
+    assert "不是总耗时百分比" in handbook
+    assert "心跳不进入子进程的原始 stdout/stderr" in handbook
+    index = _read(ROOT / "docs/README.md")
+    assert "不在索引重复测试数量" in index
+    assert "--heartbeat-seconds 10" not in index
 
 
 def test_active_docs_do_not_describe_removed_main_project_surfaces() -> None:

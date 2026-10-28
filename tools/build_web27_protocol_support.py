@@ -1,4 +1,4 @@
-"""Freeze the replay identity for the 27 active Web strategy owners.
+"""Freeze the replay identity for all 29 active Web strategy owners.
 
 This is an identity capture tool only.  It does not run a backtest, copy the
 large panel, or mutate the frozen R0 evidence and Web generation directories.
@@ -16,10 +16,10 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-DEFAULT_FREEZE_ROOT = ROOT / "output" / "tools" / "resident_runtime_r0_20260909"
-EXPECTED_WEB_OWNER_COUNT = 27
+DEFAULT_FREEZE_ROOT = ROOT / "output" / "tools" / "web29_isolation_20261027_v2"
+EXPECTED_WEB_OWNER_COUNT = 29
 PROTOCOL_SCHEMA_VERSION = 1
-PROTOCOL_VERSION = "resident-luna-web27-v1"
+PROTOCOL_VERSION = "strategy-isolation-web29-single-scan-v3"
 
 _PRICE_PANEL_FILE_ROLES = {
     "stock_basic.csv": "stock_universe_sidecar",
@@ -199,8 +199,8 @@ def _validate_frozen_input_files(
                 "path": relative_name,
                 "sha256": expected,
                 "bytes": int(entry.get("bytes") or frozen_path.stat().st_size),
-                "role": _PRICE_PANEL_FILE_ROLES.get(Path(relative_name).name, "frozen_input"),
-                "frozen_path": _relative_path(ROOT, frozen_path),
+                "role": entry.get("role") or _PRICE_PANEL_FILE_ROLES.get(Path(relative_name).name, "frozen_input"),
+                "frozen_path": str(frozen_path.resolve()),
                 "original": _relative_path(ROOT, original_path) if original_path else original_text,
                 "original_status": original_status,
                 "original_sha256": original_hash,
@@ -397,7 +397,7 @@ def _owner_record(
         "module": str(baseline_owner.get("baseline_module") or ""),
         "source_path": baseline_source_rel,
         "source_sha256": file_digest(baseline_source),
-        "config_path": _relative_path(ROOT, baseline_config),
+        "config_path": _relative_path(baseline_root, baseline_config),
         "config_sha256": _config_digest(baseline_config),
         "config": _resolved_config(
             base_config,
@@ -415,11 +415,13 @@ def _owner_record(
     candidate_profile: dict[str, Any] = {
         "module": candidate_module_text,
         "configured_module": candidate_local_config.get("strategy.module", ""),
-        "source_path": _relative_path(ROOT, candidate_module_path) if candidate_module_path is not None else None,
+        "source_path": _relative_path(candidate_root, candidate_module_path)
+        if candidate_module_path is not None
+        else None,
         "source_sha256": file_digest(candidate_module_path)
         if candidate_module_path is not None and candidate_module_path.is_file()
         else None,
-        "config_path": _relative_path(ROOT, candidate_config),
+        "config_path": _relative_path(candidate_root, candidate_config),
         "config_sha256": _config_digest(candidate_config),
         "config": _resolved_config(
             base_config,
@@ -430,9 +432,15 @@ def _owner_record(
         "effective_window": candidate_window,
         "descriptor": candidate_descriptor,
     }
+    if baseline_window != candidate_window:
+        raise ValueError(f"effective windows differ for {owner_id}")
+    for field in ("semantic_overrides", "resolved_config"):
+        if baseline_profile["config"][field] != candidate_profile["config"][field]:
+            raise ValueError(f"semantic config differs for {owner_id}: {field}")
     return {
         "id": owner_id,
         "name": owner_name,
+        "required_index_codes": list(baseline_owner.get("required_index_codes", [])),
         "baseline": baseline_profile,
         "candidate": candidate_profile,
         "comparison": {"financial_status": "NOT_MEASURED", "performance_status": "NOT_MEASURED"},

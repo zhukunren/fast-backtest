@@ -39,7 +39,6 @@ _FRAMEWORK_SIGNAL_IDENTIFIERS = frozenset(
 _FRAMEWORK_SIGNAL_COLUMNS = frozenset(
     {"buy_signal", "buy_signal_raw", "direction", "next_up_limit_ok", "sell_signal", "sell_signal_raw"}
 )
-_META_OUTPUT_SPEC_KEYS = ("market_rank_specs", "market_aggregate_specs", "cross_section_transform_specs")
 
 
 def _python_files(root: Path) -> tuple[Path, ...]:
@@ -99,14 +98,9 @@ def _framework_output_columns(tree: ast.Module) -> frozenset[str]:
         if not any(isinstance(target, ast.Name) and target.id == "STRATEGY_META" for target in node.targets):
             continue
         output: set[str] = set(_FRAMEWORK_SIGNAL_COLUMNS)
-        rank_specs = _meta_spec_value(node.value, "market_rank_specs")
-        for raw in rank_specs or ():
+        for raw in _meta_spec_value(node.value, "cross_section_specs") or ():
             if isinstance(raw, dict):
-                output.update(str(raw.get(name, "") or "").strip() for name in ("rank_col", "pct_col", "count_col"))
-        for key in _META_OUTPUT_SPEC_KEYS[1:]:
-            for raw in _meta_spec_value(node.value, key) or ():
-                if isinstance(raw, dict):
-                    output.add(str(raw.get("output_col", "") or "").strip())
+                output.update(str(raw.get(name, "") or "").strip() for name in ("output_col", "pct_col", "count_col"))
         return frozenset(name for name in output if name)
     return _FRAMEWORK_SIGNAL_COLUMNS
 

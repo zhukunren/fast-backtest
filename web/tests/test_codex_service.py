@@ -279,7 +279,11 @@ def test_authoring_prompt_provides_complete_public_contract_without_private_sour
 
     request_data["requirement"] = "保留个股动量逻辑，无额外择时，不使用市场宽度过滤。"
     prompt = authoring_prompt(ROOT, request_data, native_tools=native_tools)
-    for relative in ("strategies/templates/FRAMEWORK_CAPABILITIES.md", "strategies/templates/capability_showcase.py"):
+    for relative in (
+        "strategies/templates/FRAMEWORK_CAPABILITIES.md",
+        "strategies/templates/capability_showcase.py",
+        "strategies/templates/CAPABILITY_WIRING.md",
+    ):
         assert (ROOT / relative).read_text(encoding="utf-8") not in prompt
         assert relative not in prompt
     assert authoring_prompt(tmp_path, request_data, native_tools=native_tools) == prompt
@@ -288,7 +292,9 @@ def test_authoring_prompt_provides_complete_public_contract_without_private_sour
     assert json.loads(fixed) == request_data
     assert json.loads(public) == contract
     assert contract["timing_selection"]["record_in"] == "description.profile.buy_logic"
-    assert len(contract["capabilities"]) == 20
+    assert contract["custom_cross_section"]["builtins_are_exhaustive"] is False
+    assert contract["custom_cross_section"]["entry_points"]["requires_builtin_operation"] is False
+    assert {item["id"] for item in contract["capabilities"]} >= {"cross_section", "panel_features", "panel_signals"}
     assert "build_shared_panel_feature_graph" in contract["example"]
     assert "slot_broker" in prompt
 

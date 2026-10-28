@@ -163,7 +163,17 @@ class ParallelFeatureExecutor:
             def compute(first, stop):
                 rows = row_space.rows_by_date[int(row_space.date_offsets[first]) : int(row_space.date_offsets[stop])]
                 inputs = {name: array[rows] for name, array in values.items()}
-                space = SimpleNamespace(n_rows=len(rows), date_id_by_row=row_space.date_id_by_row[rows])
+                eligibility = None if row_space.eligibility_mask is None else row_space.eligibility_mask[rows]
+                universe = row_space.universe_mask[rows]
+                universe.setflags(write=False)
+                if eligibility is not None:
+                    eligibility.setflags(write=False)
+                space = SimpleNamespace(
+                    n_rows=len(rows),
+                    date_id_by_row=row_space.date_id_by_row[rows],
+                    eligibility_mask=eligibility,
+                    universe_mask=universe,
+                )
                 result = kernel.execute_batch(inputs, space)
                 self._write(outputs, result, rows, len(rows))
 

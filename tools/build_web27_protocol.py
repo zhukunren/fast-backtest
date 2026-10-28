@@ -1,10 +1,12 @@
-"""Build the frozen identity protocol for the 27 Web strategy owners."""
+"""Build the frozen identity protocol for all 29 current Web strategy owners."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import shutil
 from collections.abc import Mapping
+from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -17,11 +19,63 @@ from .build_web27_protocol_support import (
     ROOT,
     _canonical_digest,
     _json_value,
+    _manifest_path,
     _owner_record,
     _relative_path,
     _validate_frozen_evidence,
     file_digest,
 )
+
+
+def _measurement_identity(output_dir: Path) -> dict[str, Any]:
+    return {
+        "version": "single-tree-walk-single-original-USS-scan-v1",
+        "root": str(ROOT.resolve()),
+        "snapshot_root": str((output_dir / "measurement_driver").resolve()),
+        "poll_sleep_seconds": 0.02,
+        "uss_semantics": "unchanged psutil memory_full_info().uss",
+        "observer_time_subtraction": False,
+        "files": [
+            {"path": path.relative_to(ROOT).as_posix(), "sha256": file_digest(path)}
+            for path in sorted(
+                [
+                    *ROOT.joinpath("tools").glob("rewrite_acceptance*.py"),
+                    *ROOT.joinpath("tools").glob("build_web27_protocol*.py"),
+                ],
+                key=lambda path: str(path).casefold(),
+            )
+        ],
+    }
+
+
+def reissue_measurement_protocol(prior_path: Path, output_dir: Path) -> dict[str, Any]:
+    """Keep the original workload exactly; replace only its observer version."""
+    from .rewrite_acceptance_capture_web_protocol import load_web_protocol, verify_source_snapshot
+
+    prior = load_web_protocol(prior_path)
+    if not prior.get("acceptance") or prior.get("pending_inputs"):
+        raise ValueError("observer reissue requires a complete formal frozen contract")
+    for side in ("baseline", "candidate"):
+        root = Path(prior["source"][side]["root"])
+        if not root.is_absolute():
+            root = ROOT / root
+        if output_dir.resolve().is_relative_to(root.resolve()):
+            raise ValueError("observer output cannot alter a product snapshot")
+        verify_source_snapshot(prior, side, root.resolve())
+    protocol = deepcopy(prior)
+    protocol["protocol"].update(
+        id=PROTOCOL_VERSION,
+        created_at_utc=datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        performance_status="NOT_MEASURED",
+    )
+    protocol["measurement_implementation"] = _measurement_identity(output_dir)
+    protocol["supersedes"] = {
+        "path": str(prior_path.resolve()),
+        "sha256": file_digest(prior_path),
+        "reason": "eliminate repeated memory observations without changing workload, metrics, gates or sample cadence",
+    }
+    protocol["verification"].update(performance_runs=0, financial_comparisons=0)
+    return protocol
 
 
 def build_protocol(*, freeze_root: Path, candidate_root: Path, output_dir: Path) -> dict[str, Any]:
@@ -52,7 +106,7 @@ def build_protocol(*, freeze_root: Path, candidate_root: Path, output_dir: Path)
     configured_ids = {f"web:{name}" for name in configured_names}
     if len(config_paths) != EXPECTED_WEB_OWNER_COUNT or len(discovered_ids) != EXPECTED_WEB_OWNER_COUNT:
         raise ValueError(
-            "active Web discovery must contain exactly 27 owners: "
+            f"active Web discovery must contain exactly {EXPECTED_WEB_OWNER_COUNT} owners: "
             f"configs={len(config_paths)} discovered={len(discovered_ids)}"
         )
     if configured_ids != discovered_ids:
@@ -73,6 +127,17 @@ def build_protocol(*, freeze_root: Path, candidate_root: Path, output_dir: Path)
             f"frozen_only={sorted(set(baseline_owners) - configured_ids)} "
             f"current_only={sorted(configured_ids - set(baseline_owners))}"
         )
+    frozen_indices = {
+        str(item.get("role", "")).removeprefix("index:")
+        for item in frozen["inputs"]
+        if str(item.get("role", "")).startswith("index:")
+    }
+    for owner_id, owner in baseline_owners.items():
+        required = owner.get("required_index_codes")
+        if not isinstance(required, list) or not required:
+            raise ValueError(f"frozen inventory lacks actual index-provider dependencies: {owner_id}")
+        if set(required) - frozen_indices:
+            raise ValueError(f"frozen index inputs missing for {owner_id}: {sorted(set(required) - frozen_indices)}")
 
     from config import get_config
 
@@ -103,7 +168,7 @@ def build_protocol(*, freeze_root: Path, candidate_root: Path, output_dir: Path)
             "status": "FROZEN_WITH_PENDING_INPUTS" if pending_inputs else "FROZEN",
             "created_at_utc": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
             "performance_status": "NOT_MEASURED",
-            "purpose": "Replay identity for the 27 active Web strategy owners before Luna migration.",
+            "purpose": "Independent pre-repair oracle and exact/per-owner non-regression for all 29 Web owners.",
         },
         "discovery": {
             "tool": "tools.strategy_backtest_smoke.discover_web_strategy_targets",
@@ -121,10 +186,14 @@ def build_protocol(*, freeze_root: Path, candidate_root: Path, output_dir: Path)
                 "source_manifest_sha256": frozen["verification"]["source_manifest_sha256"],
                 "source_archive": frozen["verification"]["source_archive"],
                 "source_archive_sha256": frozen["verification"]["source_archive_sha256"],
+                "source_files_manifest": str((freeze_root / "baseline_source_manifest.json").resolve()),
+                "source_files_manifest_sha256": file_digest(freeze_root / "baseline_source_manifest.json"),
             },
             "candidate": {
                 "root": _relative_path(ROOT, candidate_root),
-                "capture_scope": "current workspace at L00 capture; owner source/config hashes are recorded per owner",
+                "capture_scope": "frozen candidate source; owner source/config hashes are recorded per owner",
+                "source_files_manifest": str((freeze_root / "candidate_source_manifest.json").resolve()),
+                "source_files_manifest_sha256": file_digest(freeze_root / "candidate_source_manifest.json"),
             },
         },
         "inputs": {
@@ -186,6 +255,20 @@ def build_protocol(*, freeze_root: Path, candidate_root: Path, output_dir: Path)
             },
             "performance_status": "NOT_MEASURED",
         },
+        "acceptance": {
+            "required_cases": ["cold", "warm"],
+            "required_paired_runs": 3,
+            "noise_extension_paired_runs": 7,
+            "comparison": "exact",
+            "performance": "each owner/case/metric candidate median <= baseline median",
+            "performance_fields": [
+                "backtest_wall_sec_samples",
+                "wall_sec_samples",
+                "peak_working_set_bytes_samples",
+                "peak_uss_bytes_samples",
+            ],
+        },
+        "measurement_implementation": _measurement_identity(output_dir),
         "owners": owners,
         "pending_inputs": pending_inputs,
         "verification": {
@@ -201,26 +284,61 @@ def build_protocol(*, freeze_root: Path, candidate_root: Path, output_dir: Path)
 
 def _write_exclusive(path: Path, payload: Mapping[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=False)
+    driver = payload.get("measurement_implementation")
+    if isinstance(driver, Mapping):
+        root = Path(driver["root"])
+        target_root = path.parent / "measurement_driver"
+        for item in driver["files"]:
+            source = _manifest_path(root, item["path"])
+            if file_digest(source) != item["sha256"]:
+                raise ValueError("measurement driver changed while freezing: " + item["path"])
+            target = _manifest_path(target_root, item["path"])
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
     with path.open("x", encoding="utf-8", newline="\n") as stream:
         json.dump(payload, stream, ensure_ascii=False, indent=2, sort_keys=True)
         stream.write("\n")
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Capture the replay identity for the 27 active Web strategy owners.")
+    parser = argparse.ArgumentParser(description="Freeze the replay identity for all 29 active Web strategy owners.")
     parser.add_argument("--freeze-root", type=Path, default=DEFAULT_FREEZE_ROOT)
     parser.add_argument("--candidate-root", type=Path, default=ROOT)
     parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument(
+        "--reuse-contract",
+        type=Path,
+        help="Reissue an existing complete workload with the repaired observer; do not re-resolve dates or configuration.",
+    )
+    parser.add_argument(
+        "--freeze-repair-baseline",
+        action="store_true",
+        help="Create an independent pre-isolation baseline and candidate snapshots first.",
+    )
+    parser.add_argument(
+        "--baseline-ref", default="HEAD", help="Independent pre-repair Git ref; resolved to a commit before capture."
+    )
+    parser.add_argument("--repair-evidence", type=Path, default=ROOT / "output/strategy_isolation_repair_20261027")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_arg_parser().parse_args(argv)
     try:
-        protocol = build_protocol(
-            freeze_root=args.freeze_root, candidate_root=args.candidate_root, output_dir=args.output_dir
+        if args.reuse_contract is not None and args.freeze_repair_baseline:
+            raise ValueError("reuse-contract and freeze-repair-baseline are mutually exclusive")
+        candidate_root = args.candidate_root
+        if args.freeze_repair_baseline:
+            from .rewrite_acceptance_freeze import freeze_repair_pair
+
+            freeze_repair_pair(ROOT, args.freeze_root, args.repair_evidence, baseline_ref=args.baseline_ref)
+            candidate_root = args.freeze_root / "candidate_source"
+        protocol = (
+            reissue_measurement_protocol(args.reuse_contract, args.output_dir)
+            if args.reuse_contract is not None
+            else build_protocol(freeze_root=args.freeze_root, candidate_root=candidate_root, output_dir=args.output_dir)
         )
-        protocol_path = args.output_dir.resolve() / "web27_protocol.json"
+        protocol_path = args.output_dir.resolve() / "web29_protocol.json"
         _write_exclusive(protocol_path, protocol)
     except (FileExistsError, OSError, TypeError, ValueError) as exc:
         print(f"[FAILED] web27 protocol: {exc}")

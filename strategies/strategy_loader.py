@@ -4,12 +4,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib
 import importlib.util
 import logging
 import os
 import sys
 from pathlib import Path
+from threading import RLock
 from types import ModuleType
 from typing import Any
 
@@ -19,6 +21,7 @@ from .descriptor import LoadedStrategyDescriptor
 from .spec import CompleteStrategySpec, get_complete_strategy_spec
 
 logger = logging.getLogger(__name__)
+_SOURCE_LOAD_LOCK = RLock()
 
 
 # ---------------------------------------------------------------------------
@@ -54,39 +57,49 @@ def import_strategy_module(module_path: str, *, reload_module: bool = False) -> 
     outside the current project root remain blocked unless the caller opts in
     via ``ALLOW_UNSAFE_STRATEGY_PATH=1``.
     """
-    try:
-        if reload_module and module_path in sys.modules:
-            return importlib.reload(sys.modules[module_path])
+    from core.research_identity import resolve_strategy_source
+
+    path = resolve_strategy_source(module_path, repo_root=Path.cwd())
+    if path is None:
         return importlib.import_module(module_path)
-    except ImportError:
-        path = Path(module_path)
-        if not _looks_like_file_path(module_path) and (not path.exists()):
-            raise
-        if path.suffix == "":
-            path = path.with_suffix(".py")
-        if not path.exists():
-            cwd_path = Path.cwd() / path.name
-            if cwd_path.exists():
-                path = cwd_path
-            else:
-                raise FileNotFoundError(f"策略模块不存在: {module_path}")
+    resolved = path.resolve()
+    if _looks_like_file_path(module_path) and not _is_repo_scoped_strategy_path(resolved, root=Path.cwd().resolve()):
+        if not _allow_unsafe_strategy_path_enabled():
+            raise PermissionError(f"策略模块路径不在项目目录内：{resolved}")
+        logger.warning("loading_strategy_outside_repo path=%s", resolved)
+    source = resolved.read_bytes()
+    from .source_policy import find_strategy_dependency_issues
 
-        resolved = path.resolve()
-        root = Path.cwd().resolve()
-        allow_unsafe = _allow_unsafe_strategy_path_enabled()
-        if not _is_repo_scoped_strategy_path(resolved, root=root):
-            if not allow_unsafe:
-                raise PermissionError(
-                    f"策略模块路径不在项目目录内：{resolved}。如需加载外部路径，请设置 ALLOW_UNSAFE_STRATEGY_PATH=1。"
-                )
-            logger.warning("loading_strategy_outside_repo path=%s", resolved)
-
-        module_name = f"strategy_module_{path.stem}"
-        spec = importlib.util.spec_from_file_location(module_name, path)
-        if spec is None or spec.loader is None:
-            raise ImportError(f"无法加载策略模块: {path}")
+    issues = find_strategy_dependency_issues(source.decode("utf-8-sig"))
+    if issues:
+        raise ValueError("strategy formulas must be self-contained: " + "; ".join(issues))
+    digest = hashlib.sha256(source).hexdigest()
+    module_name = (
+        "strategy_module_" + hashlib.sha256(str(resolved).encode("utf-8")).hexdigest()[:20]
+        if _looks_like_file_path(module_path)
+        else module_path
+    )
+    with _SOURCE_LOAD_LOCK:
+        previous = sys.modules.get(module_name)
+        if not reload_module and getattr(previous, "__strategy_source_sha256__", None) == digest:
+            return previous
+        spec = importlib.util.spec_from_file_location(module_name, resolved)
+        if spec is None:
+            raise ImportError(f"无法加载策略模块: {resolved}")
         module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+        # A new module dictionary preserves old descriptors' function globals.
+        # Compile the captured bytes directly; timestamp/size .pyc keys cannot
+        # distinguish same-size edits made within a filesystem clock tick.
+        sys.modules[module_name] = module
+        try:
+            exec(compile(source, str(resolved), "exec"), module.__dict__)
+        except BaseException:
+            if previous is None:
+                sys.modules.pop(module_name, None)
+            else:
+                sys.modules[module_name] = previous
+            raise
+        module.__strategy_source_sha256__ = digest
         return module
 
 

@@ -423,6 +423,8 @@ def _strategy_spec_from_descriptor(descriptor: Any) -> dict[str, Any]:
         payload["risk_control"] = (
             risk_cfg.to_dict() if callable(getattr(risk_cfg, "to_dict", None)) else _json_safe(risk_cfg)
         )
+        declarations = getattr(getattr(descriptor, "advanced", None), "cross_section_specs", None)
+        payload["cross_section_specs"] = None if declarations is None else [item.to_dict() for item in declarations]
         return payload
     except Exception as exc:
         return {"error": str(exc)}
@@ -1002,6 +1004,7 @@ def _run_agent_strategy_backtest_once(
     panel_source: str = "parquet",
     panel_path: str = "",
     profile_timing: bool = False,
+    panel_debug_stock: str = "",
     allow_outside_generated: bool = False,
     skip_static_check: bool = False,
     promotion_check: bool = False,
@@ -1013,6 +1016,19 @@ def _run_agent_strategy_backtest_once(
     stock_code_list: Sequence[str] | None = None,
     prepared_strategy_descriptor: object | None = None,
 ) -> dict[str, Any]:
+    import re
+
+    panel_debug_stock = str(panel_debug_stock or "").strip().upper()
+    if panel_debug_stock:
+        if not re.fullmatch(r"\d{6}\.(SH|SZ)", panel_debug_stock):
+            raise ValueError("panel_debug_stock requires a six-digit .SH/.SZ stock code")
+        extra_overrides = dict(extra_overrides or {})
+        if (
+            extra_overrides.get("run.run_mode", "curve") == "single"
+            or extra_overrides.get("portfolio.engine") == "fixed_rebalance"
+        ):
+            raise ValueError("panel_debug_stock requires a panel strategy in curve/assess mode")
+        extra_overrides["run.panel_debug_stock"] = panel_debug_stock
     module, path = _resolve_prepared_target(module_or_path, prepared_strategy_descriptor)
     static_check_profile = _resolve_static_check_profile(
         skip_static_check=bool(skip_static_check), promotion_check=bool(promotion_check)
@@ -1031,6 +1047,7 @@ def _run_agent_strategy_backtest_once(
         "panel_path": str(panel_path or ""),
         "stock_code_list": list(stock_code_list or ()),
         "profile_timing": bool(profile_timing),
+        "panel_debug_stock": panel_debug_stock,
         "allow_outside_generated": bool(allow_outside_generated),
         "skip_static_check": bool(skip_static_check),
         "promotion_check": static_check_profile == PROMOTION_STATIC_CHECK_PROFILE,
@@ -1343,6 +1360,13 @@ def _run_agent_strategy_backtest_once(
             and suggestion_payload.get("promotable")
         ),
     }
+    from backtest.reporting.panel_debug import write_panel_debug
+
+    payload["panel_debug"] = write_panel_debug(result, panel_debug_stock, out_dir)
+    cross_section_specs = getattr(getattr(descriptor, "advanced", None), "cross_section_specs", None)
+    payload["cross_section_specs"] = (
+        None if cross_section_specs is None else [item.to_dict() for item in cross_section_specs]
+    )
     payload.update(suggestion_payload)
     _write_json(out_dir / "execution_stages.json", stages)
     _write_json(out_dir / "summary.json", payload)
@@ -1358,6 +1382,7 @@ def run_agent_strategy_backtest(
     panel_source: str = "parquet",
     panel_path: str = "",
     profile_timing: bool = False,
+    panel_debug_stock: str = "",
     allow_outside_generated: bool = False,
     skip_static_check: bool = False,
     promotion_check: bool = False,
@@ -1449,6 +1474,7 @@ def run_agent_strategy_backtest(
         panel_source=panel_source,
         panel_path=panel_path,
         profile_timing=profile_timing,
+        panel_debug_stock=panel_debug_stock,
         allow_outside_generated=allow_outside_generated,
         skip_static_check=skip_static_check,
         promotion_check=promotion_check,
@@ -1506,6 +1532,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--panel-source", default="parquet", choices=["parquet"])
     parser.add_argument("--panel-path", default="", help="Optional panel.path override.")
+    parser.add_argument(
+        "--panel-debug-stock",
+        default="",
+        help="Inspect one stock after full-panel computation; never narrows the universe.",
+    )
     parser.add_argument("--profile-timing", action="store_true", help="Enable stage timing in run config.")
     target_weight_mode = parser.add_mutually_exclusive_group()
     target_weight_mode.add_argument(
@@ -1574,6 +1605,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             panel_source=args.panel_source,
             panel_path=args.panel_path,
             profile_timing=bool(args.profile_timing),
+            panel_debug_stock=args.panel_debug_stock,
             allow_outside_generated=bool(args.allow_outside_generated),
             skip_static_check=bool(args.skip_static_check),
             promotion_check=bool(args.promotion),

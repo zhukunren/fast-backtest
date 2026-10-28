@@ -1,17 +1,30 @@
 # 策略模板与完整参考
 
 本目录同时服务于两种目的：给 Codex 提供稳定的作者入口，以及提供覆盖框架能力的可执行参考。普通策略
-默认从 `iterative_template.py` 开始；需要了解完整装配方式时，先读
-`FRAMEWORK_CAPABILITIES.md`，再读 `capability_showcase.py`。后者是完整的 `REFERENCE_ONLY` 参考策略，
-不是最小示例，也不是要求所有策略照抄的固定因子。
+默认从 `iterative_template.py` 开始，读取 `FRAMEWORK_CAPABILITIES.md` 的完整能力与边界；选定所需能力
+后再按需阅读 `CAPABILITY_WIRING.md`。带公式的 `capability_showcase.py` 保留为完整的
+`REFERENCE_ONLY` 接线和回归参考，不再作为生成前的必读策略。
+
+本地与 Web 均按假设和实际输入选择指标、横截面处理、市场状态与择时；能力没有推荐组合或搜索顺序。
+空骨架的默认开关不表达方法偏好，市场状态不必转成统一买入门槛。选择理由写入现有说明，不增加实验
+或候选池，固定条件、同一策略迭代、首次有效达标即停。
+
+项目只生产确定性规则策略。rule/factor/panel 是代码组织方式，均不开放机器学习训练、在线拟合、
+预测器或拟合评分器；把学习得到的树与权重写进源码也不构成规则策略。描述性统计量和显式公式可自由
+组合，详细边界见 `strategies/API.md`。
+
+普通模板和 rule/factor/panel scaffold 的 hooks 由正式 loader 自动编译为策略自有计划，作者无需
+手动补接 `FEATURE_GRAPH`。全部指标、公式和辅助函数保留在各自模块；跨策略公式导入会被拒绝。
+共享的是执行合同和通用数组原语，特征与计算结果按策略、完整源码和合同严格隔离。
 
 ## 阅读顺序
 
 1. `FRAMEWORK_CAPABILITIES.md`：面向 agent 的能力地图、生命周期、输入/输出所有权、FeatureGraph 并行条件和标准
    runtime 边界。
-2. `capability_showcase.py`：把标准 V1 可执行的多项能力接在同一个 panel 策略中的完整代码参考。
-3. `iterative_template.py`：唯一默认作者入口，适合复制到
+2. `iterative_template.py`：唯一默认作者入口，适合复制到
    `strategy_library/generated/<name>.py` 后持续迭代。
+3. `CAPABILITY_WIRING.md`：按所需能力查阅的独立接线，不附投资公式；确需组合代码时再按相关函数
+   查阅 `capability_showcase.py`，无需预读完整公式集合。
 4. `native_feature_graph_template.py`：需要股票内数组/Numba 特征波次时使用的可运行参考；它不是普通
    策略的强制入口。
 5. `AI_STRATEGY_CONTRACT.md`：需要逐项核对公共 API 与禁止行为时使用。
@@ -28,6 +41,7 @@
 - `capability_showcase.py`：完整能力展示。它实际配置类型化参数、额外字段、股票内 rolling/shift、
   市场 rank、市场 breadth、passthrough、横截面变换、TopN 优先级和 timing hook，并在代码与 metadata
   中说明引擎所有权和关闭的高级开关。
+- `CAPABILITY_WIRING.md`：将各能力的声明、输入和消费位置分开说明，不推荐示例中的指标或经济方向。
 - `template.py`、`factor_template.py`：带公式的规则/因子参考和回归夹具，均为 `REFERENCE_ONLY`。
 - `examples/`：按能力拆开的回归夹具。`minimal_momentum.py` 保留用于测试，不是 agent 的完整作者示例。
 - `guardrails.py`：固定的原始信号与排序校验边界，策略不复制、不修改。
@@ -75,8 +89,7 @@ builder，否则会重复计算、覆盖输入列，或改变结果所有权。
 sealed PricePanel
 -> declared PIT/reference inputs (when a compatible runtime supplies them)
 -> compute_features(PanelView) -> FeatureBatch
--> market ranks and date aggregates
--> cross_section_transform_specs
+-> cross_section_specs (one date-scoped FeatureGraph stage)
 -> compute_signals(PanelView) -> SignalBatch
 -> finalization, tradability, TopN, portfolio, broker and NAV
 ```
@@ -104,14 +117,15 @@ panel 策略应显式声明 `STRATEGY_META["feature_scope"]`：
 
 ## 能力选择
 
-完整 wiring 见 `capability_showcase.py`。选择能力时遵循以下边界：
+独立接线见 `CAPABILITY_WIRING.md`；需要组合回归代码时再查看 `capability_showcase.py` 的相关函数。
+选择能力时遵循以下边界：
 
 - 普通股票内指标只需 grouped `rolling` / `shift` / `pct_change`，无需先查询 capability。
-- 同日横截面排名使用 `use_market_features=True` + `market_rank_specs`；日期宽度、均值、计数等使用
-  `market_aggregate_specs`。源列必须由完整 panel feature hook 产生，不能在股票内公式中伪造 rank。
-- `market_feature_passthrough_cols` 只注入作者生成的源列，不会单独激活市场特征层。
-- `cross_section_transform_specs` 支持 `rank`、`pct_rank`、`winsorize`、`zscore`、
-  `winsorized_zscore` 和带 `exposure_cols` 的 `neutralize`。
+- 所有框架横截面计算只用 `cross_section_specs`，通过 `CrossSectionSpec` 统一声明排名、聚合、去极值、
+  标准化和 OLS/WLS 中性化。共同样本规则由 `CrossSectionSampleSpec` 表达，可复用
+  `cross_section_sample_mask`。完整字段和统一默认值见 `CAPABILITY_WIRING.md`。
+- 自定义跨股票公式在 `feature_scope="cross_section"` 的 feature hook 中产生自有对齐列，无需添加
+  虚假的内置操作。框架声明编译为现有 FeatureGraph 日期阶段，串并行调用相同内核。
 - `use_index_timing`、`use_board_timing`、`require_board_member` 只影响新买入；板块 timing 仍需显式
   `board_index_codes`，现有持仓由引擎管理。
 - `risk_control` 是引擎级新仓位缩放；策略不要实现现金、持仓或净值状态。
@@ -126,8 +140,8 @@ panel 策略应显式声明 `STRATEGY_META["feature_scope"]`：
 
 ## Agent 工作流
 
-1. 读取本页、`FRAMEWORK_CAPABILITIES.md` 和 `strategies/API.md`；按假设从完整 showcase 选择需要的
-   wiring，而不是从最小夹具推断框架能力。
+1. 读取完整能力地图和模板数据合同；按假设与实际输入选择能力，再查独立接线或公共 API。
+   不预读完整公式示例，也不从最小夹具推断框架能力上限。
 2. 普通策略复制 `iterative_template.py` 到唯一活动的
    `strategy_library/generated/<name>.py`，或按明确理由使用 `scaffold --profile panel`。动态目标权重先
    查询 `target_weight_decision`，再使用带 `--portfolio-engine target_weight --run-mode curve` 或

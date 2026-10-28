@@ -38,22 +38,24 @@ STRATEGY_META = {
     "validation": {"train_period": ["2020-01-01", "2023-12-31"], "test_period": ["2024-01-01", "2025-12-31"]},
     "expected_market_regimes": ["trend", "risk_on"],
     "sort_spec": ["+factor_rank", "-factor_value"],
-    "use_market_features": True,  # 因子策略启用市场特征预计算/注入层
-    "market_rank_specs": [
-        {
-            "feature_col": "factor_value",
-            "rank_col": "factor_rank",
-            "pct_col": "factor_pct_rank",
-            "count_col": "factor_rank_count",
-            "ascending": False,
-        }
-    ],
     "index_code": "399006.SZ",
     "use_index_timing": False,
     "use_board_timing": False,
     "portfolio_num_j": 10,
     "portfolio_num_i": 1,
     "risk_control": {"enable_nv": False, "enable_dd": False},
+    "cross_section_specs": [
+        {
+            "source_col": "factor_value",
+            "output_col": "factor_rank",
+            "pct_col": "factor_pct_rank",
+            "count_col": "factor_rank_count",
+            "method": "rank",
+            "rank_method": "ordinal",
+            "ascending": False,
+            "sample": {"finite_only": False, "group_missing": "keep"},
+        }
+    ],
 }
 
 STRATEGY_SEMANTICS = {
@@ -69,7 +71,7 @@ STRATEGY_DESCRIPTION = {
     "entry": "所有具有有效 factor_value 的股票进入候选池。",
     "exit": "策略不主动生成因子外退出条件，由 TopN 轮动调仓移出弱势候选。",
     "ranking": "按 factor_rank 升序、factor_value 降序参与 TopN 轮动。",
-    "market_features": "完整 panel 公式生成 factor_value，框架按 market_rank_specs 注入 factor_rank/factor_pct_rank/factor_rank_count。",
+    "market_features": "完整 panel 公式生成 factor_value，框架按 cross_section_specs 注入 factor_rank/factor_pct_rank/factor_rank_count。",
     "risk": "成交、T+1、涨跌停/停牌/无量过滤、交易成本和风控由回测引擎处理。",
 }
 

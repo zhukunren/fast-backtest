@@ -6,7 +6,7 @@
   },
   "source": {
     "file": "strategy.py",
-    "sha256": "4e7ca2c3a942dd1cb74316074a4580587d89f37a7d1e640d38c730aa73c50f6c"
+    "sha256": "7d18b240f1612834b6ab265fcddc6dd72ada0d464f3820ee4228b98811bf4429"
   },
   "profile": {
     "title": "假跌破收复",

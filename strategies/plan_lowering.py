@@ -90,13 +90,9 @@ def _market_outputs(strategy: object) -> tuple[str, ...]:
     if not isinstance(meta, Mapping):
         return ()
     names: list[str] = []
-    for raw in meta.get("market_rank_specs", ()) or ():
+    for raw in meta.get("cross_section_specs", ()) or ():
         if isinstance(raw, Mapping):
-            names.extend(str(raw.get(key) or "").strip() for key in ("rank_col", "pct_col", "count_col"))
-    for raw in meta.get("market_aggregate_specs", ()) or ():
-        if isinstance(raw, Mapping):
-            names.append(str(raw.get("output_col") or "").strip())
-    names.extend(str(item).strip() for item in (meta.get("market_feature_passthrough_cols", ()) or ()))
+            names.extend(str(raw.get(key) or "").strip() for key in ("output_col", "pct_col", "count_col"))
     return tuple(name for name in names if name)
 
 
@@ -309,13 +305,29 @@ def lower_strategy_plan(
     feature_graph: object | None = None,
     parameters: Mapping[str, Any] | None = None,
     _allow_legacy: bool = False,
+    compile_panel_hook: bool = False,
+    source_sha256: str = "",
 ) -> SharedStrategyPlan:
     """Build one shared plan at the descriptor loading boundary."""
+
+    cross_section_plan = None
+    cross_section_specs = getattr(strategy, "STRATEGY_META", {}).get("cross_section_specs", ())
+    if cross_section_specs:
+        from .cross_section import build_cross_section_plan
+
+        cross_section_plan = build_cross_section_plan(cross_section_specs)
 
     mode = str(execution_mode or "").strip().casefold()
     compiled, graph_boundaries, extensions, legacy_graph = _compile_shared_graph(
         feature_graph, parameters=parameters, allow_legacy=bool(_allow_legacy)
     )
+    if mode == "panel" and feature_graph is None and compile_panel_hook:
+        from .shared_feature_adapter import CompiledPanelHookPlan
+
+        hook = getattr(strategy, "compute_features", None)
+        if not callable(hook):
+            raise TypeError("panel strategy must provide a callable compute_features hook")
+        compiled = CompiledPanelHookPlan(owner=str(module_path), source_sha256=source_sha256, hook=hook)
     boundaries = _default_boundaries(
         strategy=strategy,
         execution_mode=mode,
@@ -335,9 +347,11 @@ def lower_strategy_plan(
     identity = {
         "schema_version": "shared-strategy-plan-identity-v1",
         "module_path": str(module_path),
+        "source_sha256": source_sha256,
         "execution_mode": mode,
         "graph_hash": graph_hash,
         "feature_plan": compiled.to_dict() if compiled is not None else None,
+        "cross_section_plan": cross_section_plan.to_dict() if cross_section_plan is not None else None,
         "output_boundaries": boundaries.to_dict(),
         "parameter_dependencies": {node_id: list(names) for node_id, names in dependencies.items()},
         "transition": transition,
@@ -347,8 +361,10 @@ def lower_strategy_plan(
     plan_hash = stable_hash(identity)
     return SharedStrategyPlan(
         owner=str(module_path),
+        source_sha256=source_sha256,
         execution_mode=mode,
         feature_plan=compiled,
+        cross_section_plan=cross_section_plan,
         output_boundaries=boundaries,
         parameter_dependencies=dependencies,
         transition=transition,

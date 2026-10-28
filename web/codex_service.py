@@ -181,6 +181,8 @@ def _backtest(source_path: Path, output: Path, request: dict, lease, settings: W
     ]
     if get_run(lease.task_id).get("execution_backend") != "isolated_preview":
         args.append("--allow-outside-generated")
+    if request.get("panel_debug_stock"):
+        args += ["--panel-debug-stock", request["panel_debug_stock"]]
     for key in ("min_return", "max_drawdown", "min_win_rate"):
         if request[key] is not None:
             args += ["--" + key.replace("_", "-"), str(request[key])]

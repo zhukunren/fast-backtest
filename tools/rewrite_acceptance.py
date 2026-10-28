@@ -83,6 +83,24 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--cases", nargs="+", choices=WEB_CASES, default=None)
     parser.add_argument("--financial-only", action="store_true")
     parser.add_argument(
+        "--final-returns-only",
+        action="store_true",
+        help="User-selected lightweight scope: compare only final cumulative returns for all 29 owners; no performance acceptance.",
+    )
+    parser.add_argument(
+        "--reuse-runs",
+        action="append",
+        type=Path,
+        default=[],
+        help="Reuse verified completed backtests from a prior matching paired-run sample directory (final-returns-only).",
+    )
+    parser.add_argument(
+        "--extend-case",
+        action="append",
+        default=[],
+        help="Retain existing samples and extend one owner/case to seven pairs, e.g. web:alpha:cold.",
+    )
+    parser.add_argument(
         "--capture-offline", action="store_true", help="Capture the fixed token-free offline workload into --json-out."
     )
     parser.add_argument(
@@ -104,11 +122,35 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
+        if args.final_returns_only and args.web_protocol is None:
+            parser.error("--final-returns-only requires --web-protocol")
+        if args.reuse_runs and not args.final_returns_only:
+            parser.error("--reuse-runs requires --final-returns-only")
         if args.web_protocol is not None:
             if args.baseline_root is None or args.candidate_root is None:
                 parser.error("--web-protocol requires --baseline-root and --candidate-root")
             if args.json_out is None:
                 parser.error("--web-protocol requires --json-out")
+            if args.final_returns_only:
+                if args.require_architecture_evidence or args.financial_only or args.owners or args.extend_case:
+                    parser.error(
+                        "final-returns-only is a separate lightweight scope; it cannot assert architecture/performance acceptance or omit owners"
+                    )
+                if __package__ in {None, ""}:
+                    from tools.rewrite_acceptance_final_returns import capture_final_returns
+                else:
+                    from .rewrite_acceptance_final_returns import capture_final_returns
+                report = capture_final_returns(
+                    args.json_out,
+                    protocol_path=args.web_protocol,
+                    baseline_root=args.baseline_root,
+                    candidate_root=args.candidate_root,
+                    reuse_roots=args.reuse_runs,
+                )
+                print(
+                    f"[{report['status']}] final-return-only acceptance: {report['summary']['exact_equal']}/29 exact; performance not evaluated"
+                )
+                return 0 if report["status"] == "PASS" else 1 if report["status"] == "FAIL" else 2
             report = capture_web_protocol_pair(
                 args.json_out,
                 protocol_path=args.web_protocol,
@@ -118,6 +160,7 @@ def main(argv: list[str] | None = None) -> int:
                 cases=tuple(args.cases or ("warm",)),
                 paired_runs=int(args.paired_runs),
                 financial_only=bool(args.financial_only),
+                extended_cases=args.extend_case,
             )
             comparison = report.get("comparison", {})
             print(

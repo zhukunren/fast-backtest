@@ -86,15 +86,9 @@ def frame_from_view(panel: PanelView, *, columns: Iterable[str] | None = None) -
 
 def _framework_output_columns(meta: Mapping[str, object]) -> frozenset[str]:
     output: set[str] = set(SIGNAL_COLS_ALL)
-    for raw in meta.get("market_rank_specs", ()) or ():
+    for raw in meta.get("cross_section_specs", ()) or ():
         getter = raw.get if isinstance(raw, Mapping) else lambda name, default=None: getattr(raw, name, default)
-        output.update(str(getter(name, "") or "").strip() for name in ("rank_col", "pct_col", "count_col"))
-    for raw in meta.get("market_aggregate_specs", ()) or ():
-        getter = raw.get if isinstance(raw, Mapping) else lambda name, default=None: getattr(raw, name, default)
-        output.add(str(getter("output_col", "") or "").strip())
-    for raw in meta.get("cross_section_transform_specs", ()) or ():
-        getter = raw.get if isinstance(raw, Mapping) else lambda name, default=None: getattr(raw, name, default)
-        output.add(str(getter("output_col", "") or "").strip())
+        output.update(str(getter(name, "") or "").strip() for name in ("output_col", "pct_col", "count_col"))
     return frozenset(name for name in output if name)
 
 

@@ -3,6 +3,9 @@
 This module is an executable reference for agents that need to combine several
 standard V1 capabilities in one strategy. It is deliberately more complete
 than the neutral iterative template and is not a default hypothesis to copy.
+Read CAPABILITY_WIRING.md for formula-free, independent wiring references first
+when wiring is needed. Consult this module only for a selected integration or
+runtime regression; do not preload its complete formula set before authoring.
 
 The enabled path demonstrates stock-local features, optional input columns,
 market ranks, market aggregates, passthrough columns, declared cross-sectional
@@ -38,9 +41,7 @@ STRATEGY_META = {
     "execution_mode": "panel",
     "feature_scope": "stock",
     "name": "capability_showcase_reference",
-    "hypothesis": (
-        "Causal trend, liquidity, volatility, and market breadth features can rank a diversified daily TopN basket."
-    ),
+    "hypothesis": "Causal trend, liquidity, volatility, and market breadth features can rank a diversified daily TopN basket.",
     "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount", "pct_chg"],
     "price_columns": ["amount", "pct_chg"],
     "universe_assumption": {
@@ -53,51 +54,6 @@ STRATEGY_META = {
     "sort_spec": ["-showcase_score", "+momentum_rank", "+liquidity_rank", "-mf_volume_ratio"],
     "portfolio_num_j": 3,
     "portfolio_num_i": 2,
-    "use_market_features": True,
-    "market_rank_specs": [
-        {
-            "feature_col": "mf_momentum",
-            "rank_col": "momentum_rank",
-            "pct_col": "momentum_pct_rank",
-            "count_col": "momentum_rank_count",
-            "ascending": False,
-        },
-        {
-            "feature_col": "mf_liquidity",
-            "rank_col": "liquidity_rank",
-            "pct_col": "liquidity_pct_rank",
-            "count_col": "liquidity_rank_count",
-            "ascending": False,
-        },
-        {
-            "feature_col": "mf_low_volatility",
-            "rank_col": "low_volatility_rank",
-            "pct_col": "low_volatility_pct_rank",
-            "count_col": "low_volatility_rank_count",
-            "ascending": True,
-        },
-    ],
-    "market_aggregate_specs": [
-        {"source_col": "mf_is_up", "output_col": "market_up_ratio", "agg": "mean"},
-        {"source_col": "mf_breakout", "output_col": "market_breakout_count", "agg": "sum"},
-    ],
-    "market_feature_passthrough_cols": ["mf_volume_ratio", "mf_return_5"],
-    "cross_section_transform_specs": [
-        {"source_col": "mf_momentum", "output_col": "cs_momentum_pct", "method": "pct_rank", "ascending": False},
-        {
-            "source_col": "mf_liquidity",
-            "output_col": "cs_liquidity_z",
-            "method": "winsorized_zscore",
-            "lower_quantile": 0.05,
-            "upper_quantile": 0.95,
-        },
-        {
-            "source_col": "mf_momentum",
-            "output_col": "cs_momentum_neutral",
-            "method": "neutralize",
-            "exposure_cols": ["mf_low_volatility"],
-        },
-    ],
     "strategy_parameter_specs": {
         "momentum_lookback": {
             "type": "int",
@@ -124,14 +80,14 @@ STRATEGY_META = {
             "type": "float",
             "default": 0.35,
             "min": 0.05,
-            "max": 0.80,
+            "max": 0.8,
             "description": "Maximum cross-sectional percentile for rank-qualified entries.",
         },
         "market_breadth_floor": {
             "type": "float",
-            "default": 0.50,
-            "min": 0.20,
-            "max": 0.90,
+            "default": 0.5,
+            "min": 0.2,
+            "max": 0.9,
             "description": "Minimum daily fraction of stocks with positive return.",
         },
         "min_breakout_count": {
@@ -157,6 +113,74 @@ STRATEGY_META = {
     "use_board_timing": False,
     "require_board_member": False,
     "risk_control": {"enable_nv": False, "enable_dd": False},
+    "cross_section_specs": [
+        {
+            "source_col": "mf_momentum",
+            "output_col": "momentum_rank",
+            "pct_col": "momentum_pct_rank",
+            "count_col": "momentum_rank_count",
+            "method": "rank",
+            "rank_method": "ordinal",
+            "ascending": False,
+            "sample": {"finite_only": False, "group_missing": "keep"},
+        },
+        {
+            "source_col": "mf_liquidity",
+            "output_col": "liquidity_rank",
+            "pct_col": "liquidity_pct_rank",
+            "count_col": "liquidity_rank_count",
+            "method": "rank",
+            "rank_method": "ordinal",
+            "ascending": False,
+            "sample": {"finite_only": False, "group_missing": "keep"},
+        },
+        {
+            "source_col": "mf_low_volatility",
+            "output_col": "low_volatility_rank",
+            "pct_col": "low_volatility_pct_rank",
+            "count_col": "low_volatility_rank_count",
+            "method": "rank",
+            "rank_method": "ordinal",
+            "ascending": True,
+            "sample": {"finite_only": False, "group_missing": "keep"},
+        },
+        {
+            "source_col": "mf_is_up",
+            "output_col": "market_up_ratio",
+            "method": "mean",
+            "sample": {"finite_only": False, "group_missing": "keep"},
+        },
+        {
+            "source_col": "mf_breakout",
+            "output_col": "market_breakout_count",
+            "method": "sum",
+            "sample": {"finite_only": False, "group_missing": "keep"},
+        },
+        {
+            "source_col": "mf_momentum",
+            "method": "rank",
+            "ascending": False,
+            "pct_col": "cs_momentum_pct",
+            "output_col": "",
+            "sample": {"finite_only": False, "group_missing": "keep"},
+        },
+        {
+            "source_col": "mf_liquidity",
+            "output_col": "cs_liquidity_z",
+            "method": "winsorized_zscore",
+            "lower_quantile": 0.05,
+            "upper_quantile": 0.95,
+            "sample": {"finite_only": False, "group_missing": "keep"},
+        },
+        {
+            "source_col": "mf_momentum",
+            "output_col": "cs_momentum_neutral",
+            "method": "neutralize",
+            "exposure_cols": ["mf_low_volatility"],
+            "rank_deficiency": "allow",
+            "sample": {"finite_only": True, "group_missing": "keep"},
+        },
+    ],
 }
 
 PARAMETERS = resolve_declared_parameters(STRATEGY_META)

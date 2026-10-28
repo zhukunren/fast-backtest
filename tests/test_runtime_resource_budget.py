@@ -45,6 +45,12 @@ def test_resource_expansion_counts_resident_memory_without_double_counting() -> 
 
 def _cache_key(operation: str) -> NodeCacheKey:
     return NodeCacheKey(
+        strategy_identity={
+            "owner": "fixture.strategy",
+            "source_sha256": "source",
+            "contract_hash": "contract",
+            "plan_hash": "plan",
+        },
         snapshot_identity={
             name: "fixture"
             for name in (

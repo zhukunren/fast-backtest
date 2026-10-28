@@ -5,7 +5,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from backtest.panel_native import ColumnStore, PanelView, PricePanel, apply_market_features
+from backtest.panel_native import ColumnStore, PanelView, PricePanel, apply_cross_section
 from strategies.authoring import (
     capability_payload,
     check_strategy_path,
@@ -67,7 +67,7 @@ def test_capability_registry_is_sorted_and_uses_current_panel_surfaces() -> None
 
     runtime_payload = capability_payload(runtime_id="v1")
     records = {item["id"]: item for item in runtime_payload["capabilities"]}
-    assert records["cross_section_transforms"]["runtime"]["status"] == "available"
+    assert records["cross_section"]["runtime"]["status"] == "available"
     assert records["portfolio_construction"]["runtime"]["status"] == "unavailable"
     assert records["portfolio_construction"]["runtime"]["missing_capabilities"] == ["portfolio_construction"]
 
@@ -99,10 +99,10 @@ def test_capability_registry_is_sorted_and_uses_current_panel_surfaces() -> None
 
 
 def test_capability_resolution_keeps_panel_execution_explicit() -> None:
-    resolved = resolve_capabilities("panel", ["market_rank"])
+    resolved = resolve_capabilities("panel", ["cross_section"])
 
-    assert {"market_rank", "panel_features", "panel_signals"} <= set(resolved)
-    market_rank = capability_payload("market_rank")
+    assert {"cross_section", "panel_features", "panel_signals"} <= set(resolved)
+    market_rank = capability_payload("cross_section")
     assert market_rank["requires_full_panel"] is True
     assert market_rank["accepted_panel_sources"] == ["parquet"]
 
@@ -122,9 +122,9 @@ def test_dynamic_target_weight_resolution_removes_signal_capability_and_rejects_
 
 
 def test_rule_profile_can_request_market_rank_without_switching_authoring_profile() -> None:
-    resolved = resolve_capabilities("rule", ["market_rank"])
+    resolved = resolve_capabilities("rule", ["cross_section"])
 
-    assert {"market_rank", "time_series_rules"} <= set(resolved)
+    assert {"cross_section", "time_series_rules"} <= set(resolved)
     assert "panel_features" not in resolved
     assert "panel_signals" not in resolved
 
@@ -274,10 +274,11 @@ def _market_rank_panel() -> pd.DataFrame:
 def _configure_market_rank(namespace: dict[str, object]) -> None:
     meta = namespace["STRATEGY_META"]
     assert isinstance(meta, dict)
-    meta["market_rank_specs"] = [
+    meta["cross_section_specs"] = [
         {
-            "feature_col": "alpha",
-            "rank_col": "alpha_rank",
+            "source_col": "alpha",
+            "method": "rank",
+            "output_col": "alpha_rank",
             "pct_col": "alpha_pct_rank",
             "count_col": "alpha_rank_count",
             "ascending": False,
@@ -294,18 +295,18 @@ def _execute_scaffold(source: str, *, module_name: str) -> dict[str, object]:
 
 def _rank_completed_features(namespace: dict[str, object], frame: pd.DataFrame) -> tuple[pd.DataFrame, ColumnStore]:
     strategy_type = namespace["Strategy"]
-    spec = get_strategy_spec(module=strategy_type)
+    get_strategy_spec(module=strategy_type)
     normalized = frame.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
     panel = PricePanel.from_frame(normalized)
     store = ColumnStore(panel)
     strategy = strategy_type()
     store.register_features(strategy.compute_features(PanelView(panel, store)))
-    apply_market_features(panel, store, spec=spec)
+    apply_cross_section(panel, store, strategy_type.STRATEGY_META["cross_section_specs"])
     return panel.quote_store(store.columns).to_frame(), store
 
 
 def test_panel_market_rank_scaffold_executes_direct_full_panel_sequence() -> None:
-    capabilities = resolve_capabilities("panel", ["market_rank"])
+    capabilities = resolve_capabilities("panel", ["cross_section"])
     source = scaffold_module._render_strategy("candidate_panel_rank", "panel", capabilities)
     source = source.replace(
         """    raise NotImplementedError(
@@ -350,7 +351,7 @@ def test_panel_market_rank_scaffold_executes_direct_full_panel_sequence() -> Non
 
 @pytest.mark.parametrize("profile", ["rule", "factor"])
 def test_adapter_profiles_execute_complete_panel_market_sources_before_rank(profile: str) -> None:
-    capabilities = resolve_capabilities(profile, ["market_rank"])
+    capabilities = resolve_capabilities(profile, ["cross_section"])
     source = scaffold_module._render_strategy(f"candidate_{profile}_rank", profile, capabilities)
     source = (
         source.replace(
@@ -367,16 +368,14 @@ def test_adapter_profiles_execute_complete_panel_market_sources_before_rank(prof
     return out""",
         )
         .replace(
-            """    raise NotImplementedError(
-        "__REQUIRED__: produce every declared rank, aggregate, and passthrough source column"
-    )""",
-            "    return df.copy()",
+            '    raise NotImplementedError("__REQUIRED__: produce aligned inputs for the declared cross_section_specs")',
+            '    out = df.copy()\n    out["alpha"] = pd.to_numeric(out["close"], errors="coerce")\n    return out',
         )
     )
     namespace = _execute_scaffold(source, module_name=f"candidate_{profile}_rank")
     ranked, store = _rank_completed_features(namespace, _market_rank_panel())
 
-    assert "market_feature_sources" in source
+    assert "_compute_panel_features" in source
     assert "compute_feature_batch(" in source
     assert ranked.groupby("stock_code", sort=False)["alpha"].count().to_dict() == {"000001.SZ": 2, "000002.SZ": 2}
     assert "alpha" in store.names

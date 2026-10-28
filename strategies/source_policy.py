@@ -5,8 +5,17 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-_STRATEGY_MODULE_PREFIXES = ("strategy_library", "web.strategy_library")
-_ALLOWED_FRAMEWORK_MODULES = {"backtest.panel_native", "core.dataframe_utils", "data.timing_readers", "strategies.api"}
+_STRATEGY_MODULE_PREFIXES = ("strategy_library", "web.strategy_library", "web.strategy_features")
+_ALLOWED_FRAMEWORK_MODULES = {
+    "backtest.panel_native",
+    "core.dataframe_utils",
+    "core.array_ops",
+    "core.date_reduction",
+    "core.invariants",
+    "data.timing_readers",
+    "strategies.api",
+    "trading.market_rules",
+}
 _DYNAMIC_IMPORT_MODULES = {"importlib", "runpy"}
 _DYNAMIC_IMPORT_NAMES = {
     "__import__",
@@ -15,6 +24,12 @@ _DYNAMIC_IMPORT_NAMES = {
     "run_path",
     "spec_from_file_location",
     "SourceFileLoader",
+    "load_strategy",
+    "load_strategy_descriptor",
+    "load_strategy_cached",
+    "load_strategy_descriptor_cached",
+    "resolve_strategy",
+    "import_strategy_module",
 }
 _DEFAULT_PROJECT_ROOT = Path(__file__).resolve().parents[1]
 

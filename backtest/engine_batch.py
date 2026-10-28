@@ -185,7 +185,7 @@ def run_target_weight_features(start_time: str, end_time: str, *, ctx):
     )
     panel = inputs["panel"]
     store = executor.compute_features(panel)
-    executor.apply_market_stages(panel, store)
+    executor.apply_cross_section_stage(panel, store)
     return panel, store, resolved_window, inputs["timings"]
 
 

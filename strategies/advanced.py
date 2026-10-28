@@ -11,12 +11,14 @@ from dataclasses import dataclass, field
 from datetime import date
 from numbers import Integral, Real
 from types import MappingProxyType
-from typing import Any, Mapping
+from typing import TYPE_CHECKING, Any, Mapping
+
+if TYPE_CHECKING:
+    from .cross_section_contract import CrossSectionSpec
 
 ADVANCED_CONTRACT_VERSION = "2.0"
 _PARAMETER_KINDS = frozenset({"bool", "choice", "float", "int", "str"})
 _REBALANCE_FREQUENCIES = frozenset({"calendar", "daily", "month_end", "month_start", "weekly"})
-_CROSS_SECTION_METHODS = frozenset({"neutralize", "pct_rank", "rank", "winsorize", "winsorized_zscore", "zscore"})
 _JOIN_POLICIES = frozenset({"asof_backward", "exact"})
 _DEFAULT_INDEX_TIMING_COLUMNS = ("trade_date", "close", "volume", "high", "low", "open")
 _DEFAULT_BOARD_TIMING_COLUMNS = ("trade_date", "close", "volume", "open", "high", "low")
@@ -443,75 +445,6 @@ class ReferenceSeriesSpec:
 
 
 @dataclass(frozen=True, slots=True)
-class CrossSectionTransformSpec:
-    source_col: str
-    output_col: str
-    method: str
-    group_by: tuple[str, ...] = ()
-    exposure_cols: tuple[str, ...] = ()
-    ascending: bool = False
-    lower_quantile: float = 0.01
-    upper_quantile: float = 0.99
-
-    @classmethod
-    def from_value(cls, value: object, *, index: int = 0) -> CrossSectionTransformSpec:
-        raw = _require_mapping(value, field_name=f"cross_section_transforms[{index}]")
-        source = str(raw.get("source_col", "") or "").strip()
-        output = str(raw.get("output_col", "") or "").strip()
-        method = str(raw.get("method", "") or "").strip().casefold()
-        if not source or not output or method not in _CROSS_SECTION_METHODS:
-            raise ValueError(f"cross_section_transforms[{index}] requires source_col/output_col and a supported method")
-        output = _validate_output_name(output, field_name=f"cross_section_transforms[{index}].output_col")
-        ascending = raw.get("ascending", False)
-        if not isinstance(ascending, bool):
-            raise ValueError(f"cross_section_transforms[{index}].ascending must be bool")
-        lower = float(raw.get("lower_quantile", 0.01))
-        upper = float(raw.get("upper_quantile", 0.99))
-        if not 0 <= lower < upper <= 1:
-            raise ValueError("cross-section quantiles must satisfy 0 <= lower < upper <= 1")
-        exposure_cols = _string_tuple(
-            raw.get("exposure_cols"), field_name=f"cross_section_transforms[{index}].exposure_cols"
-        )
-        group_by = _string_tuple(raw.get("group_by"), field_name=f"cross_section_transforms[{index}].group_by")
-        forbidden_groups = sorted(set(group_by) & {"trade_date", "stock_code"}, key=str.casefold)
-        if forbidden_groups:
-            raise ValueError(
-                f"cross_section_transforms[{index}].group_by contains implicit or "
-                f"non-cross-sectional keys: {forbidden_groups}"
-            )
-        if source == output:
-            raise ValueError(f"cross_section_transforms[{index}].output_col must differ from source_col")
-        if method == "neutralize" and not exposure_cols:
-            raise ValueError(f"cross_section_transforms[{index}] neutralize requires exposure_cols")
-        if method != "neutralize" and exposure_cols:
-            raise ValueError(f"cross_section_transforms[{index}].exposure_cols is only valid for neutralize")
-        if source in exposure_cols:
-            raise ValueError(f"cross_section_transforms[{index}].source_col cannot be an exposure_col")
-        return cls(
-            source_col=source,
-            output_col=output,
-            method=method,
-            group_by=group_by,
-            exposure_cols=exposure_cols,
-            ascending=ascending,
-            lower_quantile=lower,
-            upper_quantile=upper,
-        )
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "source_col": self.source_col,
-            "output_col": self.output_col,
-            "method": self.method,
-            "group_by": list(self.group_by),
-            "exposure_cols": list(self.exposure_cols),
-            "ascending": self.ascending,
-            "lower_quantile": self.lower_quantile,
-            "upper_quantile": self.upper_quantile,
-        }
-
-
-@dataclass(frozen=True, slots=True)
 class StrategyParameterSpec:
     name: str
     kind: str
@@ -674,7 +607,7 @@ class AdvancedStrategySpec:
     portfolio_construction: PortfolioConstructionSpec = field(default_factory=PortfolioConstructionSpec)
     auxiliary_data: tuple[AuxiliaryDataSpec, ...] = ()
     reference_series: tuple[ReferenceSeriesSpec, ...] = ()
-    cross_section_transforms: tuple[CrossSectionTransformSpec, ...] = ()
+    cross_section_specs: tuple[CrossSectionSpec, ...] = ()
     parameters: Mapping[str, StrategyParameterSpec] = field(default_factory=lambda: MappingProxyType({}))
 
     @classmethod
@@ -682,12 +615,12 @@ class AdvancedStrategySpec:
         raw = _require_mapping(meta, field_name="STRATEGY_META")
         auxiliary_raw = raw.get("auxiliary_data_specs", ()) or ()
         reference_raw = raw.get("reference_series_specs", ()) or ()
-        transforms_raw = raw.get("cross_section_transform_specs", ()) or ()
+        transforms_raw = raw.get("cross_section_specs", ()) or ()
         parameters_raw = _require_mapping(raw.get("strategy_parameter_specs"), field_name="strategy_parameter_specs")
         for field_name, value in (
             ("auxiliary_data_specs", auxiliary_raw),
             ("reference_series_specs", reference_raw),
-            ("cross_section_transform_specs", transforms_raw),
+            ("cross_section_specs", transforms_raw),
         ):
             if not isinstance(value, (list, tuple)):
                 raise ValueError(f"{field_name} must be a sequence")
@@ -701,9 +634,13 @@ class AdvancedStrategySpec:
         reference_series = tuple(
             ReferenceSeriesSpec.from_value(value, index=index) for index, value in enumerate(reference_raw)
         )
-        cross_section_transforms = tuple(
-            CrossSectionTransformSpec.from_value(value, index=index) for index, value in enumerate(transforms_raw)
-        )
+        cross_section_specs: tuple[CrossSectionSpec, ...] = ()
+        if transforms_raw:
+            from .cross_section_contract import CrossSectionSpec
+
+            cross_section_specs = tuple(
+                CrossSectionSpec.from_value(value, index=index) for index, value in enumerate(transforms_raw)
+            )
         declared_outputs = [
             *(
                 field_name
@@ -716,7 +653,7 @@ class AdvancedStrategySpec:
                 for item in reference_series
                 for field_name in (*item.fields, "available_at")
             ),
-            *(item.output_col for item in cross_section_transforms),
+            *(name for item in cross_section_specs for name in item.output_names),
         ]
         duplicates = sorted({name for name in declared_outputs if declared_outputs.count(name) > 1}, key=str.casefold)
         if duplicates:
@@ -735,7 +672,7 @@ class AdvancedStrategySpec:
             portfolio_construction=PortfolioConstructionSpec.from_value(raw.get("portfolio_construction")),
             auxiliary_data=auxiliary_data,
             reference_series=reference_series,
-            cross_section_transforms=cross_section_transforms,
+            cross_section_specs=cross_section_specs,
             parameters=MappingProxyType(parameters),
         )
 
@@ -748,7 +685,7 @@ class AdvancedStrategySpec:
             "portfolio_construction": self.portfolio_construction.to_dict(),
             "auxiliary_data_specs": [item.to_dict() for item in self.auxiliary_data],
             "reference_series_specs": [item.to_dict() for item in self.reference_series],
-            "cross_section_transform_specs": [item.to_dict() for item in self.cross_section_transforms],
+            "cross_section_specs": [item.to_dict() for item in self.cross_section_specs],
             "strategy_parameter_specs": {name: spec.to_dict() for name, spec in self.parameters.items()},
         }
 
@@ -788,7 +725,6 @@ __all__ = [
     "AdvancedStrategySpec",
     "AuxiliaryDataSpec",
     "BoardTimingSpec",
-    "CrossSectionTransformSpec",
     "IndexTimingSpec",
     "PortfolioConstructionSpec",
     "PositionPolicySpec",

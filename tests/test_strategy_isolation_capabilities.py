@@ -55,11 +55,10 @@ def test_pit_reference_industry_market_and_cross_section_use_the_original_execut
     )
     source += """
 Strategy.STRATEGY_META = dict(STRATEGY_META,
-    use_market_features=True,
-    market_rank_specs=[{"feature_col": "score", "rank_col": "market_rank", "pct_col": "market_pct", "count_col": "market_count", "ascending": False}],
-    market_aggregate_specs=[{"source_col": "score", "output_col": "market_mean", "agg": "mean"}],
-    market_feature_passthrough_cols=["industry"],
-    cross_section_transform_specs=[{"source_col": "score", "output_col": "industry_rank", "method": "rank", "group_by": ["industry"]}],
+    cross_section_specs=[
+        {"source_col":"score", "output_col":"market_rank", "pct_col":"market_pct", "count_col":"market_count", "method":"rank", "rank_method":"ordinal", "ascending":False},
+        {"source_col":"score", "output_col":"market_mean", "method":"mean"},
+        {"source_col":"score", "output_col":"industry_rank", "method":"rank", "group_by":["industry"]}],
     auxiliary_data_specs=[{"dataset": "fundamentals", "fields": ["profit"]}],
     reference_series_specs=[{"name": "benchmark", "symbol": "399006.SZ", "output_prefix": "benchmark_"}])
 """

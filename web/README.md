@@ -32,10 +32,21 @@ loopback，启用 threaded Flask 并固定 `use_reloader=False`；远程
 数据库及下述配置。`POST /api/strategy-runs/<task_id>/cancel` 使用与提交相同的敏感 API
 授权，先禁止发布，终止所属进程，再结束任务和释放维护互斥。
 
-SQLite 全局 worker 槽位默认最多允许 2 个独立进程；可用内存不足时减少启动数，未知内存
-不启动。每个进程默认预留并限制为 2 GiB，另默认保留父进程 1 GiB；已有进程也按保守余量
-计费。worker 在同一请求内复用基础配置、股票列表与有界 RuntimeHost 缓存，请求结束后
-回收。每个策略仍先写 Web 导出数据，再由原有输出落盘和正式缓存流程发布 generation。
+策略库的 SQLite 全局 worker 槽位默认允许 1 个独立进程，每进程预算为 6 GiB，另保留父进程
+1 GiB；部署环境仍可显式调整并发和预算。Windows 能测得 commit 余量时，同时要求每槽
+1 GiB 物理启动余量（不超过该槽预算）和完整的 worker commit 预算，再加父进程预留；
+因此默认启动需要至少 2 GiB 可用物理内存和 7 GiB 可提交内存。commit 是 RAM/页面文件的
+可提交额度，不是虚拟地址空间，也不直接使用页面文件的剩余磁盘空间。commit 不可测时回到
+完整物理预算准入，物理内存未知时不启动。已有槽位的余量也保守计费。
+
+父进程同时监测进程树 RSS 与 Windows 私有 commit，已换出内存仍受 6 GiB 硬上限约束，
+Windows 的进程历史峰值也纳入检查；系统物理余量低于 256 MiB 或 commit 低于父进程预留
+持续 5 秒时终止该 worker。每项结果的 `worker.memory` 保存限额、当前用量与峰值；排队进度的
+`memory_admission` 保存可用量和所需量，准入超时也带这些数值。worker 在同一请求内复用
+基础配置、股票列表与有界 RuntimeHost 缓存，每策略结束收集 session/context 循环引用，
+请求结束回收进程和全部资源。每个策略仍先写 Web 导出数据，再由原有输出落盘和正式缓存
+流程发布 generation。Codex 生产任务保留原来的默认资源配置，策略库默认值由
+`WebWorkerSettings.for_library()` 解析。
 
 父子进程采用 `web/library_worker_contract.py` 的 version 1 类型合同；未知版本、非法字段、日期、资源预算
 及错误 task/job/name 归属会被拒绝。worker 通过公开租约 binding 附着，使用
@@ -102,6 +113,17 @@ API 使用小数；净值模式至少设置一个目标，交易评估只接受�
 回测产物进入仓库外 `codex-artifacts` 命名空间；仓库内旧路径只用于读取历史证据。
 默认结构化生成与内部原生工具研究都使用独立 SDK 工作目录，后端执行静态筛查、隔离计算和固定条件的 canonical
 作者回测链，读取真实摘要作为下一轮反馈；不由模型宣告收益或达标。
+
+普通生成与原生研究通过公开合同 `strategy_design`，与本地及 companion plugin 技能统一按假设和实际
+输入选择指标、横截面处理、市场状态与择时。完整能力目录保留，不预设方法组合或搜索顺序；空骨架默认
+值不表达偏好，市场状态不必转成统一买入开关。带公式示例只按需用于接线，不注入必读的组合策略。
+选择及适用替代的理由写入现有说明；`timing_selection` 保留模式与未知输入限制。固定条件、同策略迭代、
+首次有效达标即停，不额外要求对照回测或候选池。
+
+公开合同 `custom_cross_section` 明确自定义 feature 入口及边界：声明 `feature_scope="cross_section"`，
+用 DataFrame helper 或 `compute_features(PanelView)` 返回自有对齐列，六种内置变换不是公式白名单。
+作者须明确样本资格掩码、缺失值和分母、因果性、阶段所有权、图依赖与资源预算；无需额外 market specs
+或 passthrough。`single/fixed_rebalance` 不支持该入口，合同保留未知输入状态，不改变固定引擎或迭代流程。
 生成提示词使用显式公开作者合同、全部注册能力的业务目录、字段说明与中性公共例子，不读取完整 wiring 或内部源码。
 模型反馈与用户历史通过字段投影，原始摘要、异常栈、内部路径、SDK thread ID 和执行 owner 不直接返回。
 合格摘要必须完成且包含有效审计与合同证据，
@@ -405,3 +427,11 @@ worktree、非 detached branch、无分叉，并且只执行 fast-forward；更�
 - 前端构建产物在 `web/frontend/dist/`。
 - 策略回测缓存写入各策略目录的 `web_cache/artifact_generations/`。
 - 全量重建报告默认写入 `output/tools/web_cache_rebuild/`。
+
+
+横截面框架计算统一使用 `cross_section_specs`：`rank` 按需输出名次、百分位及有效样本数，
+聚合、标准化和 OLS/WLS 中性化使用同一份样本合同，并编译为现有 FeatureGraph 日期节点。
+`CrossSectionSampleSpec` 与 `cross_section_sample_mask` 公开给自定义公式复用；所有参数与默认口径
+见 `strategies/templates/CAPABILITY_WIRING.md`。旧声明入口已删除，存量策略显式迁移原数学参数。
+可选 `--panel-debug-stock <代码>` 在完整 panel 计算后导出指定股票特征与信号，Web 提供相同查看入口；
+计算股票池和绩效目标保持固定。不会增加必做实验、候选池或改变首次有效达标即停。
