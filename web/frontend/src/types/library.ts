@@ -509,6 +509,7 @@ export interface TradeSummaryPayload {
       items: Array<{ code: string; name: string }>
     }
   }
+  latest_signals_date_kind?: 'signal' | 'trade'
   execution_meta?: Record<string, number>
   order_meta?: Record<string, number>
   diagnostics?: Record<string, unknown>

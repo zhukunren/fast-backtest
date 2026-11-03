@@ -202,27 +202,33 @@ const signalCards = computed(() =>
             <p class="preview-details-note">
               {{ holdingsToday ? '当日回测快照' : '历史回测快照，非今日实时持仓' }} · 仓位占账户总资产
             </p>
-            <table v-if="stockRows.length" class="preview-holdings-table">
-              <thead>
-                <tr>
-                  <th scope="col">持仓股票</th>
-                  <th scope="col">仓位</th>
-                  <th scope="col">浮动盈亏</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="row in stockRows" :key="row.code">
-                  <td>
-                    <strong>{{ row.name || row.code }}</strong
-                    ><code v-if="row.name">{{ row.code }}</code>
-                  </td>
-                  <td class="preview-stock-weight">{{ percent(row.ratio) }}</td>
-                  <td :class="(row.unrealized_pnl_pct ?? 0) >= 0 ? 'metric-positive' : 'metric-negative'">
-                    {{ percent(row.unrealized_pnl_pct, true) }}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+            <div v-if="stockRows.length" class="preview-holdings-table-scroll">
+              <table class="preview-holdings-table">
+                <thead>
+                  <tr>
+                    <th scope="col">持仓股票</th>
+                    <th scope="col">买入价</th>
+                    <th scope="col">最新价</th>
+                    <th scope="col">仓位</th>
+                    <th scope="col">浮动盈亏</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="row in stockRows" :key="row.code">
+                    <td>
+                      <strong>{{ row.name || row.code }}</strong
+                      ><code v-if="row.name">{{ row.code }}</code>
+                    </td>
+                    <td>{{ decimal(row.cost_price, 2) }}</td>
+                    <td>{{ decimal(row.close, 2) }}</td>
+                    <td class="preview-stock-weight">{{ percent(row.ratio) }}</td>
+                    <td :class="(row.unrealized_pnl_pct ?? 0) >= 0 ? 'metric-positive' : 'metric-negative'">
+                      {{ percent(row.unrealized_pnl_pct, true) }}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
             <p v-else class="preview-details-empty">该交易日空仓</p>
           </template>
           <p v-else class="preview-details-empty">暂无持仓数据</p>
@@ -243,7 +249,10 @@ const signalCards = computed(() =>
             <article v-for="card in signalCards" :key="card.kind" class="preview-signal-card" :class="card.kind">
               <header>
                 <h4>{{ card.title }}</h4>
-                <time v-if="card.data?.date">{{ displayDate(card.data.date) }}</time>
+                <time v-if="card.data?.date">
+                  {{ signals.data?.latest_signals_date_kind === 'trade' ? '交易日' : '信号日' }}
+                  {{ displayDate(card.data.date) }}
+                </time>
               </header>
               <ul v-if="card.data?.items.length">
                 <li v-for="stock in card.data.items" :key="stock.code">
@@ -316,8 +325,13 @@ const signalCards = computed(() =>
 }
 .preview-holdings-table {
   width: 100%;
+  min-width: 520px;
   border-collapse: collapse;
   font-variant-numeric: tabular-nums;
+}
+.preview-holdings-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
 }
 .preview-holdings-table :is(th, td) {
   padding: 10px 6px;

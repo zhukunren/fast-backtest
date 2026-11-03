@@ -33,6 +33,7 @@ class SignalDecisionArtifacts:
     candidate_df: pd.DataFrame | None = None
     daily_summary_df: pd.DataFrame | None = None
     topn_segments: TradeSegmentsBuildResult | None = None
+    latest_signals: Mapping[str, object] | None = None
 
 
 @dataclass(frozen=True, slots=True)

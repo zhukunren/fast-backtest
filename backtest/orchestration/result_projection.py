@@ -80,7 +80,7 @@ def project_signal_artifacts(
     if not write_outputs:
         return SignalArtifactsProjection(artifacts=SignalDecisionArtifacts(), stock_results=[])
 
-    from backtest.panel_native import project_daily_summary, project_selection_frame
+    from backtest.panel_native import project_daily_summary, project_latest_signals, project_selection_frame
 
     stock_results = _project_stock_results(cfg=cfg, ctx=ctx, pipeline=pipeline)
     candidate_factor = float(getattr(cfg.run, "topn_candidate_factor", 1.0) or 1.0)
@@ -100,6 +100,7 @@ def project_signal_artifacts(
             ),
             daily_summary_df=project_daily_summary(pipeline.price_panel, selection),
             topn_segments=topn_segments,
+            latest_signals=project_latest_signals(pipeline.price_panel, selection),
         ),
         stock_results=stock_results,
     )

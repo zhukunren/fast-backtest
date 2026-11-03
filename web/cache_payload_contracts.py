@@ -227,15 +227,33 @@ def _validate_payload_contract(payload: Mapping[str, Any], spec: Any) -> None:
             "execution_meta": Mapping,
             "order_meta": Mapping,
             "fills_ledger": Mapping,
+            "latest_signals": Mapping,
         }
         if not any(key in payload for key in body_fields):
             raise ArtifactGenerationError("Web cache trades requires at least one supported data field")
         for key in ("records", "execution_records", "order_records"):
             if key in payload and not isinstance(payload.get(key), list):
                 raise ArtifactGenerationError(f"Web cache {filename} field must be a list: {key}")
-        for key in ("diagnostics", "execution_meta", "order_meta", "fills_ledger"):
+        for key in ("diagnostics", "execution_meta", "order_meta", "fills_ledger", "latest_signals"):
             if key in payload and not isinstance(payload.get(key), Mapping):
                 raise ArtifactGenerationError(f"Web cache {filename} field must be an object: {key}")
+        latest_signals = payload.get("latest_signals")
+        if isinstance(latest_signals, Mapping):
+            if not isinstance(latest_signals.get("missing_code"), bool):
+                raise ArtifactGenerationError(f"Web cache {filename} latest_signals requires boolean missing_code")
+            for side in ("buy", "sell"):
+                signal = latest_signals.get(side)
+                if (
+                    not isinstance(signal, Mapping)
+                    or not isinstance(signal.get("date"), str)
+                    or not isinstance(signal.get("items"), list)
+                ):
+                    raise ArtifactGenerationError(f"Web cache {filename} latest_signals has invalid {side} summary")
+                if any(
+                    not isinstance(item, Mapping) or not str(item.get("code") or "").strip()
+                    for item in signal["items"]
+                ):
+                    raise ArtifactGenerationError(f"Web cache {filename} latest_signals has an invalid {side} item")
         return
     if filename == "market_state.json":
         _require_object(payload, "states", filename=filename)

@@ -164,6 +164,22 @@ def get_library_trades(name: str, *, snapshot: WebCacheSnapshot | None = None) -
     return {**payload, "generation_id": snapshot.generation_id}
 
 
+def get_library_positions(name: str, *, snapshot: WebCacheSnapshot | None = None) -> dict[str, Any] | None:
+    snapshot = snapshot or _resolve_library_cache_snapshot(name)
+    if snapshot is None or not _cache_current_for_config(name, snapshot=snapshot):
+        return None
+    p = _snapshot_artifact_path(snapshot, "positions.json")
+    if p is None or not p.is_file():
+        return None
+    try:
+        payload = json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    if not isinstance(payload, dict) or not isinstance(payload.get("records"), list):
+        return None
+    return {**payload, "generation_id": snapshot.generation_id}
+
+
 def get_library_daily_holdings(name: str, *, snapshot: WebCacheSnapshot | None = None) -> dict[str, Any] | None:
     snapshot = snapshot or _resolve_library_cache_snapshot(name)
     if snapshot is None or not _cache_current_for_config(name, snapshot=snapshot):
