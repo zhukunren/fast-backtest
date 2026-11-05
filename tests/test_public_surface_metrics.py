@@ -7,6 +7,7 @@ import pytest
 
 from tools.change_surface_metrics import aggregate_change_surface_metrics
 from tools.change_surface_metrics import main as change_surface_metrics_main
+from tools.module_inventory import tool_paths_for_category
 from tools.public_surface_metrics import collect_public_surface_metrics
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,7 +22,7 @@ def test_public_surface_metrics_validate_declared_paths() -> None:
 
     actual = collect_public_surface_metrics(
         root=ROOT,
-        public_cli_paths=inventory["tool_entrypoint_policy"]["categories"]["public"],
+        public_cli_paths=tool_paths_for_category(inventory, "public"),
         facade_modules=expected["facade_modules"],
         compatibility_entries=expected["compatibility_entries"],
     )

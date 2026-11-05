@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from bisect import bisect_left
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
@@ -44,7 +44,7 @@ class SignalBatch:
 
     buy_raw: np.ndarray
     sell_raw: np.ndarray
-    columns: Mapping[str, np.ndarray]
+    columns: Mapping[str, np.ndarray] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "buy_raw", _freeze_array(self.buy_raw))
@@ -178,6 +178,7 @@ class PanelView:
         positions = np.flatnonzero(self.date_id_by_row == int(date_id)).astype(np.int64, copy=False)
         if not len(positions):
             raise IndexError(f"date_id out of range: {date_id}")
+        positions.setflags(write=False)
         return positions
 
 

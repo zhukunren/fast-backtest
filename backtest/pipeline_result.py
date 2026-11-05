@@ -79,7 +79,6 @@ class SignalPipelineResult:
     price_panel: PricePanel
     column_store: ColumnStore
     trade_days: pd.DatetimeIndex
-    diagnostics: dict[str, object] | None = None
 
 
 __all__ = ["AllocationBuildResult", "BatchBacktestResult", "SignalPipelineResult", "TradeSegmentsBuildResult"]

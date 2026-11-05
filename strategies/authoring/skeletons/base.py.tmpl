@@ -12,20 +12,7 @@ never reused across strategy owners.
 """
 from __future__ import annotations
 
-import numpy as np
-import pandas as pd
-
-from strategies.api import (
-    BaseStrategy,
-    FeatureBatch,
-    PanelView,
-    SignalBatch,
-    build_board_time_ok as _build_board_time_ok,
-    build_index_time_ok,
-    compute_feature_batch,
-    compute_signal_batch,
-)
-{{EXTRA_IMPORTS}}
+{{IMPORTS}}
 
 
 STRATEGY_META = {{STRATEGY_META}}
@@ -38,9 +25,6 @@ STRATEGY_SEMANTICS = {{STRATEGY_SEMANTICS}}
 
 
 STRATEGY_DESCRIPTION = {{STRATEGY_DESCRIPTION}}
-
-
-STRATEGY_LIMITS = {{STRATEGY_LIMITS}}
 
 
 {{PROFILE_HOOKS}}

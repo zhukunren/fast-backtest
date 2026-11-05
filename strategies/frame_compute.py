@@ -15,21 +15,11 @@ from threading import Lock
 import numpy as np
 import pandas as pd
 
-from core.constants import (
-    COL_STOCK_CODE,
-    COL_TRADE_DATE,
-    DIRECTION_BUY,
-    DIRECTION_SELL,
-    SIGNAL_COL_BUY_RAW,
-    SIGNAL_COL_DIRECTION,
-    SIGNAL_COL_SELL_RAW,
-    SIGNAL_COLS_ALL,
-)
+from core.constants import COL_STOCK_CODE, COL_TRADE_DATE, SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW, SIGNAL_COLS_ALL
 from core.exceptions import StrategyError
 from core.invariants import PANEL_SORTED_ATTR
-from core.panel_contracts import FeatureBatch, SignalBatch
-from core.panel_native import PanelView
-from strategies.signals import coerce_signal_bool_array
+from core.panel_contracts import FeatureBatch, PanelView, SignalBatch
+from core.signal_intent import coerce_signal_bool_array
 
 FrameBuilder = Callable[[pd.DataFrame], object]
 _BUILDER_COW_LOCK = Lock()
@@ -107,6 +97,8 @@ def _with_default_index(frame: pd.DataFrame) -> pd.DataFrame:
 def _validate_result_alignment(source: pd.DataFrame, result: object, *, stage: str) -> pd.DataFrame:
     if not isinstance(result, pd.DataFrame):
         raise StrategyError(f"{stage} formula must return pandas.DataFrame")
+    if not result.columns.is_unique:
+        raise StrategyError(f"{stage} formula must preserve unique column names")
     if len(result) != len(source):
         raise StrategyError(f"{stage} formula must preserve row count ({len(source)} vs {len(result)})")
     normalized = _with_default_index(result)
@@ -141,50 +133,23 @@ def _feature_columns(source: pd.DataFrame, result: pd.DataFrame, *, forbidden: f
     return extracted
 
 
-def _signal_result(source: pd.DataFrame, built: object) -> tuple[pd.DataFrame, object | None, object | None]:
-    if isinstance(built, tuple) and len(built) == 3:
-        buy_raw, sell_raw, result = built
-        return (_validate_result_alignment(source, result, stage="compute_signals"), buy_raw, sell_raw)
-    return (_validate_result_alignment(source, built, stage="compute_signals"), None, None)
+def _signal_result(source: pd.DataFrame, built: object) -> tuple[pd.DataFrame, object, object]:
+    if not isinstance(built, tuple) or len(built) != 3:
+        raise StrategyError("compute_signals formula must return (buy_cond, sell_cond, frame)")
+    buy_raw, sell_raw, result = built
+    return _validate_result_alignment(source, result, stage="compute_signals"), buy_raw, sell_raw
 
 
-def _coerce_raw_signals(
-    result: pd.DataFrame, buy_raw: object | None, sell_raw: object | None
-) -> tuple[np.ndarray, np.ndarray]:
-    if buy_raw is not None or sell_raw is not None:
-        if buy_raw is None or sell_raw is None:
-            raise StrategyError("compute_signals formula must return both buy and sell conditions")
-        return (
-            coerce_signal_bool_array(
-                buy_raw, column_name=SIGNAL_COL_BUY_RAW, expected_index=result.index, error_cls=StrategyError
-            ),
-            coerce_signal_bool_array(
-                sell_raw, column_name=SIGNAL_COL_SELL_RAW, expected_index=result.index, error_cls=StrategyError
-            ),
-        )
-    if SIGNAL_COL_BUY_RAW in result.columns and SIGNAL_COL_SELL_RAW in result.columns:
-        return (
-            coerce_signal_bool_array(
-                result[SIGNAL_COL_BUY_RAW],
-                column_name=SIGNAL_COL_BUY_RAW,
-                expected_index=result.index,
-                error_cls=StrategyError,
-            ),
-            coerce_signal_bool_array(
-                result[SIGNAL_COL_SELL_RAW],
-                column_name=SIGNAL_COL_SELL_RAW,
-                expected_index=result.index,
-                error_cls=StrategyError,
-            ),
-        )
-    if SIGNAL_COL_DIRECTION in result.columns:
-        directions = result[SIGNAL_COL_DIRECTION].astype(str).str.strip().str.casefold()
-        return (
-            directions.eq(DIRECTION_BUY).to_numpy(dtype=bool, copy=False),
-            directions.eq(DIRECTION_SELL).to_numpy(dtype=bool, copy=False),
-        )
-    raise StrategyError(
-        "compute_signals formula must return raw conditions or produce buy_signal_raw and sell_signal_raw"
+def _coerce_raw_signals(result: pd.DataFrame, buy_raw: object, sell_raw: object) -> tuple[np.ndarray, np.ndarray]:
+    if buy_raw is None or sell_raw is None:
+        raise StrategyError("compute_signals formula must return both buy and sell conditions")
+    return (
+        coerce_signal_bool_array(
+            buy_raw, column_name=SIGNAL_COL_BUY_RAW, expected_index=result.index, error_cls=StrategyError
+        ),
+        coerce_signal_bool_array(
+            sell_raw, column_name=SIGNAL_COL_SELL_RAW, expected_index=result.index, error_cls=StrategyError
+        ),
     )
 
 

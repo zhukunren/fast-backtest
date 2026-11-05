@@ -148,7 +148,7 @@ def test_run_backtest_session_reuses_same_running_meta_callback(monkeypatch) -> 
     )
 
     assert outcome.strategy is strategy
-    assert outcome.result is fake_result
+    assert outcome.result.payload is fake_result.payload
     assert diagnostics.ensure_meta is summary.ensure_meta
     assert diagnostics.meta_payload == {"extra": {"status": "running"}}
     assert summary.meta_payload == {"extra": {"status": "running"}}
@@ -190,7 +190,7 @@ def test_run_backtest_session_binds_config_without_mutating_runtime_env(monkeypa
         diagnostics=_DiagnosticsStub(),
     )
 
-    assert outcome.result is fake_result
+    assert outcome.result.payload is fake_result.payload
     assert seen == [cfg]
     assert os.environ["RUN_QUIET"] == "outer-quiet"
     assert os.environ["TAG_LOG_PATH"] == "outer-log"
@@ -296,7 +296,7 @@ def test_run_backtest_session_fixed_rebalance_skips_strategy_load(monkeypatch) -
         diagnostics=_DiagnosticsStub(),
     )
 
-    assert outcome.result is fake_result
+    assert outcome.result.payload is fake_result.payload
     assert outcome.strategy is None
     assert clear_calls == [ctx]
     assert len(run_calls) == 1
@@ -345,7 +345,7 @@ def test_run_backtest_session_writes_jsonl_run_events(monkeypatch, tmp_path) -> 
     rows = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text(encoding="utf-8").splitlines()]
     events = [row["event"] for row in rows]
     stages = [row.get("stage") for row in rows if row["event"] == "stage_end"]
-    assert outcome.result is fake_result
+    assert outcome.result.payload is fake_result.payload
     assert events[0] == "run_start"
     assert "run_complete" in events
     assert "run_backtest" in stages
@@ -433,7 +433,7 @@ def test_run_backtest_session_uses_v1_orchestrator_directly(monkeypatch) -> None
         diagnostics=_DiagnosticsStub(),
     )
 
-    assert outcome.result is fake_result
+    assert outcome.result.payload is fake_result.payload
     assert len(calls) == 1
     prepared = calls[0]["args"][0]
     assert prepared is ctx.prepared
@@ -528,7 +528,7 @@ def test_run_backtest_session_emits_terminal_progress_for_long_runs(monkeypatch)
         diagnostics=_DiagnosticsStub(),
     )
 
-    assert outcome.result is fake_result
+    assert outcome.result.payload is fake_result.payload
     assert printed == [
         "[RUN] 正在解析回测股票池...",
         "[RUN] 股票池解析完成: stocks=2",

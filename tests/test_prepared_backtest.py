@@ -146,6 +146,9 @@ def test_strategy_plan_is_compiled_once_before_runtime_state_is_created(tmp_path
         return original(**kwargs)
 
     monkeypatch.setattr(StrategyPlan, "compile", staticmethod(compile_plan))
+    descriptor.plan = StrategyPlan.compile(
+        module_path="test.prepared", strategy=strategy, execution_mode="single" if mode == "single" else "panel"
+    )
     prepared = prepare_backtest(
         cfg=_config(tmp_path, mode=mode),
         spec=SimpleNamespace(feature_scope="stock"),
@@ -158,6 +161,19 @@ def test_strategy_plan_is_compiled_once_before_runtime_state_is_created(tmp_path
     assert calls == (["single"] if mode == "single" else ["panel"])
     assert first.strategy_plan is second.strategy_plan is prepared.strategy_plan
     assert first.strategy is second.strategy is strategy
+
+
+def test_preparation_rejects_missing_plan_without_compiling(tmp_path, monkeypatch):
+    strategy = _AuthorHooks()
+    monkeypatch.setattr(StrategyPlan, "compile", lambda **kwargs: pytest.fail("runtime compiled a missing plan"))
+    with pytest.raises(DataValidationError, match="loaded descriptor-owned"):
+        prepare_backtest(
+            cfg=_config(tmp_path),
+            spec=None,
+            execution_policy=SimpleNamespace(name="policy"),
+            strategy=strategy,
+            strategy_descriptor=SimpleNamespace(strategy=strategy),
+        )
 
 
 def test_run_control_uses_live_cancellation_and_the_original_commit_boundary(tmp_path):

@@ -4,6 +4,10 @@
 
 先从 [`tools/INDEX.md`](INDEX.md) 按任务查找入口；本页保留详细协议、参数示例和运维说明。
 
+工具入口类别、作者验证归属和维护性豁免只登记在 `config/module_inventory.json`。
+新增或修改工具后运行 `python tools/audit_module_inventory.py --write-index` 更新自动索引；
+索引用途来自模块 docstring，无需再次维护手工文件表。改动规则的通用范围仍由 `config/change-impact.json` 维护。
+
 日常开发先运行：
 
 ```powershell
@@ -12,6 +16,66 @@ python tools/verify_changed.py --execute
 ```
 
 路径规则和验证矩阵由 `config/change-impact.json` 管理；完整质量门禁由 CI 和发布流程负责。
+
+## 当前版本论文研究
+
+本轮入口为 [`current_q2/README.md`](../docs/paper_submission/current_q2/README.md)。
+`paper_q2_study/` 保留冻结、独立盲评、串行评价、同账户语义性能比较、统计复算和稿件生成脚本。
+它只写本轮独立研究目录，不修改生产策略、历史绩效或性能基线。完整命令和排除记录见研究入口。
+`analyze_formal.py` 要求完整候选漏斗，`build_manuscript_assets.py` 要求正式性能系列全部通过精确比较；
+缺失或无效测量不能通过补零生成论文表格。
+大修派生分析用 `python tools/paper_q2_study/revise.py`，数值表/图用
+`python tools/paper_q2_study/build_revision_assets.py`，审稿包用 `build_review_bundle.py`。
+完整标签影响与成本比值审计用 `semantic_audit.py`、`semantic_statistics.py`；新候选系列由
+`replication_run.py generate|judge|outcomes` 顺序执行。`analyze_replication.py lock` 在新回测前登记分析身份，
+`audit` 校核冻结核心与输入，`analyze` 采集完整观测并统计，`recompute --input ... --output ...`
+仅用派生观测复算。恢复中断必须有审计记录，未知耗时不补零，失败候选不替换。
+新队列分析完成后，用 `python tools/paper_q2_study/build_replication_bundle.py` 生成独立统计附件；
+解压后的 `python reproduce.py` 无需模型凭据或原始行情，核对文件身份并完整复算。
+主稿整合图表由 `python tools/paper_q2_study/build_replication_assets.py` 从冻结数据生成，之后运行
+`render_manuscript.py`。渲染目录按 PDF 身份分开，避免旧版本页面混入新版本的逐页检查。
+`revision_account_checks.py` 对冻结核心执行六个合成账户样例；`revision_benchmarks.py` 是新增随机顺序
+计时的父入口，`revision_benchmark_worker.py` 仅作其内部 worker；`revision_backtrader_probe.py`
+保留后续次序/垃圾回收诊断。所有输出与原正式系列分开，不能把成本倍率情景写成实测性能。
+
+## 统一行情原始资金流补列
+
+生产策略和 Web 统一读取配置中的 `panel.path`，指标、公式与信号仍由各策略模块独立计算。
+已发布行情可原位补入 TuShare `moneyflow` 的原始 `net_mf_amount`（万元），无需 MySQL：
+
+```powershell
+python tools/update_panel_online.py --mode enrich-moneyflow --start-date 20230101 --end-date 20261028 --dry-run
+python tools/update_panel_online.py --mode enrich-moneyflow --start-date 20230101 --end-date 20261028 --progress-every 25 --verify --json-out output/tools/moneyflow_enrichment.json
+```
+
+起止日必须明确，截止日不得晚于当前已发布价格数据；此模式仅接受全局行情路径。
+请求按交易日顺序执行，内部 SQLite 保存已完成日期，中断后用同一命令续跑。
+下载完成前不改变已发布文件；写出使用有界批次，对所有原列逐值验证类型、键、行序和数值，
+再发布新文件与 schema-v3 manifest。manifest 发布失败时恢复原文件；恢复失败则保留原文件备份并报错。
+股票列表和交易日历 sidecar 保持原身份。内部 checkpoint 与暂存文件不作为回测输入。
+
+未覆盖日期或供应商缺失记录保留空值，不能当作零流入；策略需要自行声明该原始字段并在模块内处理有效样本。
+schema-v3 source config 记录字段的 `tushare.moneyflow` 来源。已有资金流列时，日常 `--mode auto`
+增量更新继续调用同一原始接口；在线全量构建可在 `--columns` 中显式包含 `net_mf_amount`。
+该补列流程不生成任何跨策略特征或计算结果，也不提供 PIT/sealed validation 结论。
+
+## 原始流通股本
+
+同一补列入口支持 TuShare `daily_basic` 的 `float_share`，单位为万股：
+
+```powershell
+python tools/update_panel_online.py --mode enrich-float-share --start-date 20230101 --end-date 20261028 --progress-every 25 --verify --json-out output/tools/float_share_enrichment.json
+```
+
+它向同一个全局文件加入原始股数，逐值验证所有已有列（包括资金流），保留原股票池 sidecar。
+接口不计算市值或交易指标。策略自行按可用时点选择已知股本，并在模块内计算所需规模、排名和信号。
+没有日内发布时间证据的原始报告不得未经滞后便用于当日收盘卖出；详细规则见
+`strategies/authoring/recipes/data_fields.md`。补列不扩大策略的配置股票池。
+checkpoint 按原始字段和协议版本隔离，不复用不同字段的数据。
+
+若假设需要公司总规模，使用 `--mode enrich-total-share` 补入原始总股本 `total_share`（万股），
+而不是把流通股本当作总股本。相同的日期、唯一路径、断点与全部已有列逐值验证规则继续生效；
+后续日常增量和显式全量构建也支持该原始字段。它不在供应层计算共享市值或策略结果。
 
 自动生成模块依赖图：
 
@@ -300,6 +364,13 @@ typed runtime container 统一传递，不再复制跨模块 globals。上述 ow
 
 ## 策略
 
+作者工作流、命令、完整能力和反馈规则统一见 [策略作者入口](../strategies/templates/README.md)。
+按能力查阅该目录的 reference；本页保留工具职责索引。真实模型工程验收见
+[作者验证边界](../strategies/templates/reference/validation.md)。
+
+- `tools/authoring_capability_eval.py`：显式模型编码工程验收，生成与审核执行分阶段；不进入普通迭代前置步骤。
+- `tools/authoring_model_probe.py`：有时限的结构化模型请求，只保存回答，不执行源码。
+
 - `tools/codex_strategy.py`：Codex 的字段/能力查询、中性 scaffold、默认 draft 诊断、backtest /
   validate 主入口；动态 target weight 用 `--target-weight-curve` 输出账户曲线，或用
   `--target-weight-assess` 基于实际 broker 账本做评估。两个 flag 共享 after-close/next-open/T+1 合同且互斥；
@@ -308,8 +379,7 @@ typed runtime container 统一传递，不再复制跨模块 globals。上述 ow
 - `tools/agent_strategy_backtest.py`：Codex worker 调用的底层单候选 runner；不是另一个主动 agent 入口。
   `--target-weight-curve` 和 `--target-weight-assess` 是互斥的动态 mode helpers，会锁定同一
   after-close/next-open/T+1 执行合同，分别选择账户曲线或实际账本评估投影。
-- `tools/strategy_static_check.py`：底层 AST authoring 诊断；读取 `STRATEGY_LIMITS` 并对复杂度超预算
-  生成 advisory warning；`--enforce-independence` 还会拒绝完成策略导入、重复 signal family、
+- `tools/strategy_static_check.py`：底层 AST authoring 诊断；`--enforce-independence` 还会拒绝完成策略导入、重复 signal family、
   高相似度信号骨架和仅改参数的策略簇变体。
 - `tools/strategy_backtest_smoke.py`：本地价格、股票列表和交易日历 fixture 回测策略库，token-free 验证完整
   V1 链路；识别 `target_weight` descriptor 后使用受限 after-close/next-open/T+1 curve 配置，不把动态策略
@@ -330,61 +400,4 @@ typed runtime container 统一传递，不再复制跨模块 globals。上述 ow
 - `tools/eswa_result_extract.py`：从 append-only budget/trajectory 产物提取配对比较、bootstrap 和多重比较校正结果。
 - `tools/check_topn_slice.py`：检查指定交易日 TopN 切片；默认按确定性顺序查找 `SIGNAL_DATA_DIR`、主流程、compare 结果、`output/agent_strategy_runs/*/runtime/signal_data` 及 `output/tools/*/current/strategies/*` 的多策略产物；`--json-out` 记录 schema、目标日期/TopN、resolved 输入路径、输入 SHA256/大小、行数和 preview。
 
-```powershell
-python tools/codex_strategy.py fields
-python tools/codex_strategy.py fields --id net_mf_amount --json
-python tools/codex_strategy.py fields --configured
-python tools/codex_strategy.py capabilities --runtime v1 --available-only
-python tools/codex_strategy.py capabilities --runtime v1 --id market_rank --json
-python tools/codex_strategy.py capabilities --runtime v1 --portfolio-engine target_weight --run-mode curve --id target_weight_decision --json
-python tools/codex_strategy.py scaffold --name codex_demo_alpha --profile rule --runtime v1 --capability market_rank
-python tools/codex_strategy.py scaffold --name codex_demo_panel --profile panel --runtime v1 --capability market_rank
-python tools/codex_strategy.py scaffold --name codex_dynamic_weights --profile panel --runtime v1 --portfolio-engine target_weight --run-mode curve --capability target_weight_decision
-python tools/codex_strategy.py backtest --module strategy_library.generated.target_weight_reference --start-time 20250102 --end-time 20250331 --target-weight-curve --override portfolio.max_single_position_pct=0.3
-python tools/codex_strategy.py capabilities --runtime v1 --portfolio-engine target_weight --run-mode assess --id target_weight_decision --json
-python tools/codex_strategy.py scaffold --name codex_dynamic_weights_assess --profile panel --runtime v1 --portfolio-engine target_weight --run-mode assess --capability target_weight_decision
-python tools/codex_strategy.py backtest --module strategy_library.generated.target_weight_reference --start-time 20250102 --end-time 20250331 --target-weight-assess --override portfolio.max_single_position_pct=0.3
-python tools/codex_strategy.py check --module strategy_library.generated.codex_demo_alpha
-$sealedProtocolSha = (python tools/codex_campaign.py protocol-hash --protocol path\to\sealed_protocol.json | ConvertFrom-Json).protocol_sha256
-python tools/codex_campaign.py init --campaign-id demo_20260714 --max-candidates 10 --sealed-protocol-sha256 $sealedProtocolSha --familywise-alpha 0.05
-python tools/codex_strategy.py backtest --module strategy_library.generated.codex_demo_alpha --start-time 20240101 --end-time 20260626 --campaign-id demo_20260714 --candidate-id c001 --panel-source parquet --min-return 4.0 --max-drawdown 0.35 --min-win-rate 0.55 --min-slots 2x2
-python tools/codex_strategy.py check --module strategy_library.generated.codex_demo_alpha --profile promotion
-python tools/codex_strategy.py backtest --module strategy_library.generated.codex_demo_alpha --start-time 20240101 --end-time 20260626 --promotion
-python tools/codex_strategy.py validate --module strategy_library.generated.codex_demo_alpha --protocol <protocol.json> --promotion
-python tools/strategy_static_check.py strategies/templates/template.py
-python tools/strategy_static_check.py strategy_library/generated/<name>.py --enforce-independence
-python tools/strategy_backtest_smoke.py --no-web --limit 3
-python tools/validate_strategy_spec.py --module strategy_library.builtin.offline_smoke
-python tools/codex_strategy.py validate --module strategy_library.builtin.offline_smoke
-python tools/build_validation_protocol.py --start 20240102 --end 20260630 --train-days 250 --test-days 60 --step-days 60 --out docs/validation/generated_walk_forward.json
-python tools/multi_strategy_backtest.py --dir strategy_library/custom --timeout-sec 900
-python tools/check_topn_slice.py --date 2025-05-16 --top 10
-python tools/eswa_protocol_audit.py --protocol docs/paper_submission/eswa_experiment_protocol_pilot.json
-python tools/eswa_experiment_runner.py --protocol docs/paper_submission/eswa_experiment_protocol_pilot.json --output-dir output/tools/eswa_pilot_plan --plan-only
-```
-
-普通 OHLCV 策略直接从 `strategies/templates/iterative_template.py` 开始并运行固定 backtest，不要求
-先执行上面的 fields、capabilities、scaffold 或独立 check。rule/factor scaffold 生成一次接收完整
-panel 的作者 hook；公式必须按 `stock_code`, `trade_date` 稳定排序并用 grouped 时序操作，batch
-helper 只调用一次并写入 panel-native 数组。panel scaffold 直接生成
-`PanelView -> FeatureBatch/SignalBatch` hooks。三种 profile 选择的是作者组织方式，不是算法白名单。
-市场 rank/breadth 在所有 profile 中都从完整 panel 的 feature stage 产生，最终进入同一执行链。
-
-`capabilities --runtime v1` 会返回每项能力对标准 V1 的可用状态和原因，`--available-only` 只过滤
-runtime 不可执行项，不保证数据源完整。scaffold 默认拒绝标准 V1 不可用的能力；仅为 schema 或
-自备程序化 runtime 编写模块时才显式传 `--allow-unavailable-runtime`。该开关允许生成源码，不会
-让标准 V1 session 获得缺失能力。`fields --configured` 同样只表示当前配置请求列，不保证底层列或
-每行值实际存在。
-
-默认 `check` 和 `backtest` 都使用 draft profile。AST authoring 发现不阻断回测；Codex 从
-`static_check.json`、`execution_stages.json`、`summary.json` 以及日志、成交和持仓产物迭代。
-`research_contract` 是 scaffold 的按需能力，晋级前再补齐。draft / skipped 不是晋级证据；
-源码安全、敏感 override 拒绝和输出目录隔离始终硬阻断，skip 也不会跳过 security 或 compile。
-`--campaign-db` 及 protocol 中的 `research_governance.campaign_db` 均只能写入
-`output/codex_campaigns/`。
-
-策略生产参数规则：进入生产或 `validated` 前，所有可调阈值、窗口、持有期、权重和评分系数
-必须按业务量纲使用圆整值。收益率/比例按百分比百分点或固定业务步长圆整（例如 `0.04` 表示 4%、
-`0.085` 表示 8.5%），归一化比率通常保留一位业务小数，交易日、数量和金额使用整数；圆整必须
-作用于实际信号计算，不能只改显示格式，也不能把 `0.04` 等比例小数强制转换成 `0`。更高精度
-例外必须记录原因，并用圆整后的源码重新完成验证。
+正式研究命令与条件见 [正式工作流](../docs/agent/CODEX_ONLY_WORKFLOW.md)；其流程不混入普通策略生产。

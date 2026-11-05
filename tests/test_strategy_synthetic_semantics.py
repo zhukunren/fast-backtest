@@ -146,18 +146,7 @@ def test_template_features_are_prefix_causal_and_warmup_is_not_a_candidate() -> 
     prefix = template.feature_engine(frame.iloc[:prefix_rows].copy())
     full_prefix = template.feature_engine(frame.copy()).iloc[:prefix_rows].reset_index(drop=True)
 
-    feature_columns = [
-        "ret_1",
-        "momentum_20",
-        "momentum_60",
-        "ma10",
-        "ma20",
-        "ma60",
-        "volatility_20",
-        "volume_ma20",
-        "volume_ratio",
-        "moneyflow_5",
-    ]
+    feature_columns = sorted(set(prefix.columns) - set(frame.columns), key=str.casefold)
     pd.testing.assert_frame_equal(prefix[feature_columns], full_prefix[feature_columns])
 
     warmup = _run_strategy(template, frame.iloc[:20].copy())

@@ -90,3 +90,48 @@ def test_completed_metadata_includes_stage_timings(tmp_path: Path) -> None:
     assert payload["extra"]["status"] == "completed"
     assert payload["extra"]["stage_timings_sec"] == {"merge_net_value": 0.22, "run_signal_pipeline": 0.31}
     assert payload["duration_sec"] >= 0.0
+
+
+@pytest.mark.parametrize("mode", ["curve", "assess"])
+@pytest.mark.parametrize("writes_outputs", [False, True])
+def test_session_projects_observations_before_optional_artifacts(monkeypatch, mode, writes_outputs) -> None:
+    from dataclasses import replace
+    from unittest.mock import Mock
+
+    import pandas as pd
+
+    from backtest.result import RunDiagnostics
+    from tests_support.run_result_factory import assess_result, ledger_execution
+
+    execution = ledger_execution(fills_df=pd.DataFrame({"stock_code": ["AAA.SZ"], "commission": [2.0]}))
+    result = curve_result(execution=execution) if mode == "curve" else assess_result(execution=execution)
+    result = replace(result, diagnostics=RunDiagnostics(values={"engine": "test"}))
+    ctx = SimpleNamespace(
+        prepared=SimpleNamespace(
+            artifact_policy=SimpleNamespace(writes_outputs=writes_outputs), strategy_descriptor=None
+        ),
+        cfg=SimpleNamespace(run=SimpleNamespace(profile_timing=False)),
+        run_id=result.identity.run_id,
+        control=None,
+        logger=None,
+    )
+    projected = []
+
+    def publish(**kwargs):
+        projected.append(kwargs["result"])
+        return kwargs["result"]
+
+    monkeypatch.setattr(metadata_service, "project_run_result_artifacts", publish)
+    builder = Mock(wraps=metadata_service.build_result_observations)
+    monkeypatch.setattr(metadata_service, "build_result_observations", builder)
+    staged = metadata_service.stage_session_result(ctx, result)
+    assert builder.call_count == 1
+    assert len(projected) == int(writes_outputs)
+    assert staged.payload is result.payload
+    assert staged.diagnostics.values["engine"] == "test"
+    observations = staged.diagnostics.values["iteration_observations"]
+    assert observations["selection"]["fill_count"] == 1
+    assert observations["cost"]["commission"] == 2.0
+    assert "iteration_observations" not in result.diagnostics.values
+    if writes_outputs:
+        assert projected[0] is staged

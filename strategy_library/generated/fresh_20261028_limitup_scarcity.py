@@ -53,7 +53,7 @@ from strategies.api import build_board_time_ok as _build_board_time_ok
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
     "execution_mode": "panel",
-    "feature_scope": "cross_section",
+    "feature_scope": "stock",
     "name": "fresh_20261028_limitup_scarcity",
     "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume"],
     "sort_spec": ["-candidate_priority"],
@@ -69,13 +69,13 @@ STRATEGY_META = {
 STRATEGY_SEMANTICS = {"strategy_type": "rule", "market": "A_share", "timeframe": "daily"}
 
 STRATEGY_DESCRIPTION = {
-    "family": "first_burst_scarcity_pullback",
-    "hypothesis": "After a novel strong price burst, a quiet flag that retains the burst price area may precede continuation only when new demand breaks the short consolidation high. Observe the flag first, then require price and volume reacceleration.",
-    "information_roles": "The novel burst, cumulative observed price/volume peaks and quiet flag define the stock setup; a close above the prior three-session high with volume reacceleration confirms resumption. An independently computed synthetic equal-weight geometric market context uses eligible supplied log returns, minimum 500 valid stocks, and 10/40-session exponential means. It filters entries when the fast mean is above the slow and rising over five sessions. This is descriptive market state, not a tradable account return or fitted predictor. Every feature remains inside this module.",
-    "implementation": "All indicators, formulas and helper functions are defined in this module. No trained predictor, other strategy import, derived-feature cache or shared computed result is used. The framework owns fills, T+1, costs, cash, positions and NAV.",
-    "iteration": "Unconditional flag resumption returned -32.97% with 45.67% drawdown, 33.21% wins and 274 trades. The unfiltered continuation hypothesis failed; a single-stock flag may still be a failed rebound in a weak market. Test one independently calculated medium-term market-trend entry gate while retaining stock setup, priority and every exit. Explicit outer eligibility and a 500-stock minimum define the daily sample; a cumulative index uses only observed past daily log-return means. Lagging market confirmation may exclude early demand shifts and cannot guarantee positive expectancy. The fixed data, universe, costs, execution and user thresholds remain unchanged.",
-    "measurement": "20240101-20261027; frozen complete local panel through 20261027. Original configured universe, legacy engine, enabled costs, next-open entry, signal-close exit and 1x5 slots.",
-    "required_targets": "Strict cumulative return >4.0, maximum drawdown <0.30, actual-segment win rate >0.60, actual-segment trade count >150 and slot dimension product >4.",
+    "family": "deep_limit_panic_repair",
+    "hypothesis": "A severe forced-liquidation session is not itself a sufficient entry. A modest positive next session with a positive body and upper-range close can confirm that selling pressure has reversed before a next-open entry.",
+    "information_roles": "The prior stock session independently supplies total loss, opening gap and intraday continuation, defining two forced-liquidation shapes. The current session must gain 0.5-6%, close above its open and finish above 60% of its observed range. Only then does it become a confirmation event. A causal per-stock confirmation sequence counts two following observed sessions for the response exit; it never reads portfolio holdings, actual fills, costs or NAV. The direct-panic entry and event-price stop alternatives were formally tested and failed.",
+    "implementation": "Every feature, event, event-age formula and helper is defined in this stock-only module. No qualified strategy source, formula package, shared feature array or cross-strategy result is read. No model or return probability is fitted. The framework alone owns next-open fills, tradability, T+1, costs, positions and NAV.",
+    "iteration": "The two-session confirmation rule improved the family to +15.03% return and 11.42% drawdown, but produced only 82 trades and 58.54% wins. Formal execution therefore did not retain the raw screen's short-horizon advantage. Expand the same event rather than adding a new factor: permit the prior 12-17% liquidation to open from -5% to +5%, allow confirmation gains through 10%, and hold through the fifth following close. The unfiltered screen for 6-10% confirmations remained positive through five sessions, and a wider prior gap represents the same intraday forced-selling mechanism. Those observations are hypotheses only; longer holds and broader confirmations can reduce actual win rate or increase drawdown. All calculations, costs, data and five slots remain fixed.",
+    "measurement": "20240101-20261027; identical frozen local panel through 20261027, original configured universe, costs and legacy execution; next-open entry, signal-close/T+1 exit; 1x5 slots.",
+    "required_targets": "Strict cumulative return >4.0, maximum drawdown <0.30, actual-segment win rate >0.60, actual-segment trade count >150 and slot product >4.",
 }
 STRATEGY_LIMITS: dict[str, int] = {}
 
@@ -104,99 +104,41 @@ STRATEGY_LIMITS: dict[str, int] = {}
 # 自有输出不要与内置 specs 声明的输出重名；signal 只消费已有列，不重算 feature。
 
 
-def _compute_panel_features(df: pd.DataFrame, universe_eligible=None) -> pd.DataFrame:
-    eligible = pd.Series(
-        True if universe_eligible is None else np.asarray(universe_eligible, dtype=bool), index=df.index
-    )
+def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
     out = df.sort_values(["stock_code", "trade_date"], kind="mergesort").copy()
+    stock = out["stock_code"]
     g = out.groupby("stock_code", sort=False)
     previous_close = g["close"].shift(1)
     out["ret1"] = out["close"] / previous_close - 1
-    out["prior_ret20"] = previous_close / g["close"].shift(21) - 1
-    out["prior_high20"] = g["high"].transform(lambda a: a.shift(1).rolling(20).max())
-    out["ma20"] = g["close"].transform(lambda a: a.rolling(20).mean())
-    out["prior_peak_return10"] = (
-        out["ret1"].groupby(out["stock_code"], sort=False).transform(lambda a: a.shift(1).rolling(10).max())
-    )
-    out["volume_ratio"] = out["volume"] / g["volume"].transform(lambda a: a.shift(1).rolling(20).mean())
-    out["body"] = out["close"] / out["open"] - 1
-    out["close_location"] = (out["close"] - out["low"]) / (out["high"] - out["low"]).replace(0, np.nan)
-    out["locked_range"] = out["high"].eq(out["low"]) & out["volume"].gt(0)
-    out["close_location"] = out["close_location"].where(~out["locked_range"], 1.0)
-    burst = (
-        out["ret1"].between(0.10, 0.205)
-        & (out["close_location"] > 0.90)
-        & ((out["body"] > 0.06) | out["locked_range"])
-        & (out["prior_peak_return10"] < 0.08)
-        & out["prior_ret20"].between(-0.20, 0.30)
-        & (out["close"] > out["prior_high20"] * 0.99)
-        & out["volume_ratio"].between(0.5, 4.0)
+    out["opening_gap"] = out["open"] / previous_close - 1
+    out["session_body"] = out["close"] / out["open"] - 1
+    deep_gap_liquidation = (
+        out["ret1"].between(-0.205, -0.17) & (out["opening_gap"] < -0.05) & (out["session_body"] < -0.05)
     ).fillna(False)
-    out["burst_context"] = (
-        burst.astype(float)
-        .groupby(out["stock_code"], sort=False)
-        .transform(lambda a: a.shift(1).rolling(20, min_periods=1).max())
-    )
-    for source, name in (("close", "burst_close"), ("low", "burst_low"), ("volume", "burst_volume")):
-        out[name] = out[source].where(burst).groupby(out["stock_code"], sort=False).ffill()
-    event_number = burst.astype("int64").groupby(out["stock_code"], sort=False).cumsum()
-    out["post_burst_peak"] = out["close"].groupby([out["stock_code"], event_number], sort=False).cummax()
-    out["post_burst_volume_peak"] = out["volume"].groupby([out["stock_code"], event_number], sort=False).cummax()
-    out["pullback_volume_share"] = out["volume"] / out["post_burst_volume_peak"].replace(0, np.nan)
-    out["flag_price_ratio"] = out["close"] / out["post_burst_peak"]
-    flag = (
-        (out["burst_context"] > 0)
-        & out["flag_price_ratio"].between(0.90, 0.98)
-        & (out["close"] >= out["burst_close"] * 0.98)
-        & (out["pullback_volume_share"] < 0.70)
+    intraday_liquidation = (
+        out["ret1"].between(-0.17, -0.12) & out["opening_gap"].between(-0.05, 0.05) & (out["session_body"] < -0.05)
     ).fillna(False)
-    out["recent_flag"] = (
-        flag.astype(float)
-        .groupby(out["stock_code"], sort=False)
-        .transform(lambda a: a.shift(1).rolling(3, min_periods=1).max())
-    )
-    out["resumption_level"] = g["high"].transform(lambda a: a.shift(1).rolling(3).max())
-    out["volume_reacceleration"] = out["volume"] / g["volume"].transform(
-        lambda a: a.shift(1).rolling(3).mean()
-    ).replace(0, np.nan)
-    out["ma5"] = g["close"].transform(lambda a: a.rolling(5).mean())
-    sample = eligible.reindex(out.index) & out["ret1"].notna() & out["ret1"].gt(-1)
-    market = (
-        pd.DataFrame({"date": out["trade_date"], "log_change": np.log1p(out["ret1"]).where(sample)})
-        .groupby("date", sort=True)["log_change"]
-        .agg(["mean", "count"])
-        .sort_index()
-    )
-    observed_index = np.exp(market["mean"].where(market["count"] >= 500).cumsum())
-    fast = observed_index.ewm(span=10, adjust=False, min_periods=10).mean()
-    slow = observed_index.ewm(span=40, adjust=False, min_periods=40).mean()
-    market_ok = (fast.gt(slow) & fast.gt(fast.shift(5)) & market["count"].ge(500)).fillna(False)
-    out["market_trend_ok"] = out["trade_date"].map(market_ok).fillna(False)
+    event = (deep_gap_liquidation | intraday_liquidation) & out["volume"].gt(0)
+    out["panic_event"] = event
+    prior_event = event.astype("int8").groupby(stock, sort=False).shift(1).fillna(0).astype(bool)
+    candle_range = (out["high"] - out["low"]).replace(0, np.nan)
+    out["closing_strength"] = (out["close"] - out["low"]) / candle_range
+    confirmation = (
+        prior_event & out["ret1"].between(0.005, 0.10) & out["session_body"].gt(0) & out["closing_strength"].gt(0.60)
+    ).fillna(False)
+    confirmation_number = confirmation.astype("int64").groupby(stock, sort=False).cumsum()
+    out["relief_confirmation"] = confirmation
+    out["confirmation_number"] = confirmation_number
+    out["confirmation_age"] = out.groupby([stock, confirmation_number], sort=False).cumcount()
     return out.reindex(df.index)
 
 
 def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     out = df.copy()
-    c = out["close"]
-    buy = (
-        (out["burst_context"] > 0)
-        & out["market_trend_ok"]
-        & (out["recent_flag"] > 0)
-        & (c > out["resumption_level"])
-        & out["ret1"].between(0.01, 0.08)
-        & (out["body"] > 0.01)
-        & (out["volume_reacceleration"] > 1.2)
-        & (c >= out["burst_close"] * 0.98)
-    ).fillna(False)
-    sell = (
-        (c < out["ma5"] * 0.97)
-        | (c < out["burst_close"] * 0.95)
-        | (out["ret1"] < -0.06)
-        | ((out["body"] < -0.02) & (out["close_location"] < 0.40))
-        | (out["ret1"] > 0.12)
-    ).fillna(False)
+    buy = out["relief_confirmation"].copy()
+    sell = ((out["confirmation_number"] > 0) & (out["confirmation_age"] >= 5)).fillna(False)
     buy &= ~sell
-    score = out["volume_reacceleration"] * out["close_location"]
+    score = out["closing_strength"] - out["ret1"]
     out["candidate_priority"] = score.replace([np.inf, -np.inf], np.nan).fillna(-1e9)
     return buy, sell, out
 
@@ -240,12 +182,7 @@ class Strategy(BaseStrategy):
     STRATEGY_LIMITS = STRATEGY_LIMITS
 
     def compute_features(self, panel: PanelView) -> FeatureBatch:
-        eligible = panel.universe_eligible
-
-        def build(frame):
-            return _compute_panel_features(frame, eligible)
-
-        return compute_feature_batch(panel, build, strategy_meta=self.STRATEGY_META)
+        return compute_feature_batch(panel, _compute_panel_features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_panel_signals)

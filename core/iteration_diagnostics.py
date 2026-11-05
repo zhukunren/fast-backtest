@@ -62,7 +62,11 @@ _FIELDS = {
 _BOOL_FIELDS = frozenset({"index_timing_enabled", "board_timing_enabled", "cross_section_declared"})
 _BASIS = {
     "selection": "Actual trade segments; concentration describes positive-return contributions, not causal attribution.",
-    "timing": "Framework declarations only; embedded formula gates and their effects are not inferred from these flags.",
+    "timing": (
+        "Stock-date candidate counts around framework index/board timing and board membership filters, "
+        "after window/universe eligibility and before terminal-buy, calendar, TopN and execution rules. "
+        "Embedded formula gates and causal performance effects are not inferred."
+    ),
     "holding": "Recorded segment spans in observed trading sessions; window-end marked segments may be included.",
     "cost": "Actual fill costs in CNY; cost-drag ranges are reported percentage values, not a cost-free rerun.",
 }
@@ -114,12 +118,14 @@ def project_iteration_diagnostics(raw: object) -> dict[str, Any]:
     return result
 
 
-def build_iteration_diagnostics(*, metrics: object, report: object, strategy_spec: object) -> dict[str, Any]:
-    """Project the current in-memory report, keeping unavailable evidence explicit."""
-    data, spec = _mapping(report), _mapping(strategy_spec)
+def build_iteration_diagnostics(*, metrics: object, strategy_spec: object, run_diagnostics: object) -> dict[str, Any]:
+    """Project current result observations, keeping unavailable evidence explicit."""
+    data, spec = _mapping(run_diagnostics), _mapping(strategy_spec)
     normalized = normalize_iteration_metrics(metrics)
     observations = _mapping(data.get("iteration_observations"))
-    fills, concentration = _mapping(observations.get("selection")), _mapping(data.get("concentration"))
+    pipeline = _mapping(data.get("signal_pipeline"))
+    finalization = _mapping(pipeline.get("finalization"))
+    fills, concentration = _mapping(observations.get("selection")), _mapping(observations.get("concentration"))
     selection: dict[str, Any] = {
         "trade_count": normalized.get("trade_count"),
         "avg_trade_return": normalized.get("avg_trade_return"),
@@ -138,6 +144,9 @@ def build_iteration_diagnostics(*, metrics: object, report: object, strategy_spe
             "selection": {"observations": selection},
             "timing": {
                 "observations": {
+                    "candidates_before_timing": finalization.get("candidates_before_timing"),
+                    "candidates_after_timing": finalization.get("candidates_after_timing"),
+                    "blocked_candidate_count": finalization.get("blocked_candidate_count"),
                     "index_timing_enabled": spec.get("use_index_timing"),
                     "board_timing_enabled": spec.get("use_board_timing"),
                     "cross_section_declared": bool(spec["cross_section_specs"])

@@ -5,7 +5,7 @@ import pytest
 from web import codex_service as service
 from web import strategy_artifact_store
 from web.codex_identity import CodexPrincipal
-from web.codex_research_runtime import ResearchSession, execute_research
+from web.codex_research_runtime import ResearchSession
 from web.tests import test_codex_service as common
 
 candidate = common.candidate
@@ -85,11 +85,8 @@ def test_native_loop_repairs_invalid_or_unmet_then_stops_and_saves_after_cleanup
         return summary
 
     monkeypatch.setattr(service, "_backtest", backtest)
-    execute_research(
-        research,
-        request_data,
-        runtime=service.runtime_port(),
-        bridge_factory=research_bridge(candidate, events, initial_valid=initial_valid),
+    service.execute_run(
+        research, request_data, bridge_factory=research_bridge(candidate, events, initial_valid=initial_valid)
     )
     task = service.get_run(TASK)
     assert task["status"] == "qualified" and task["save_status"] == "saved" and not task["running"]
@@ -110,14 +107,141 @@ def test_native_loop_repairs_invalid_or_unmet_then_stops_and_saves_after_cleanup
 
 def test_cancel_after_qualification_before_finish_cannot_save(research, monkeypatch, candidate, request_data, summary):
     monkeypatch.setattr(service, "_backtest", lambda *args: summary)
-    execute_research(
-        research,
-        request_data,
-        runtime=service.runtime_port(),
-        bridge_factory=research_bridge(candidate, [], cancel_on_close=True),
-    )
+    service.execute_run(research, request_data, bridge_factory=research_bridge(candidate, [], cancel_on_close=True))
     assert service.get_run(TASK)["status"] == "cancelled"
     assert strategy_artifact_store.list_user_strategies(CodexPrincipal("alice")) == []
+
+
+@pytest.mark.parametrize("failure", ["sdk_close", "jobs_stop", "both"])
+def test_cleanup_failure_drains_jobs_and_blocks_qualified_publication(
+    research, monkeypatch, candidate, request_data, summary, failure
+):
+    from web.codex_tools import StrategyTools
+
+    events, stopped = [], []
+    base_bridge = research_bridge(candidate, events)
+    original_stop = StrategyTools.stop
+
+    class Bridge(base_bridge):
+        def close(self):
+            super().close()
+            if failure in {"sdk_close", "both"}:
+                raise RuntimeError("private SDK cleanup detail")
+
+    def stop(tools):
+        events.append(("stop", None))
+        original_stop(tools)
+        stopped.append(tools)
+        if failure in {"jobs_stop", "both"}:
+            raise RuntimeError("private job cleanup detail")
+
+    monkeypatch.setattr(StrategyTools, "stop", stop)
+    monkeypatch.setattr(service, "_backtest", lambda *args: summary)
+    service.execute_run(research, request_data, bridge_factory=Bridge)
+
+    task = service.get_run(TASK)
+    assert task["results"][-1]["qualified"] is True
+    assert task["status"] == "failed" and task["failed"] and not task["running"]
+    assert events[-2:] == [("close", None), ("stop", None)]
+    assert len(stopped) == 1 and stopped[0].stopped.is_set()
+    assert all(not thread.is_alive() for thread in stopped[0].jobs.threads.values())
+    assert not task.get("saved_strategy") and "private" not in task["error"]
+    assert strategy_artifact_store.list_user_strategies(CodexPrincipal("alice")) == []
+
+
+@pytest.mark.parametrize("failure", ["bridge_creation", "research_call"])
+def test_research_failure_closes_acquired_resources_and_cannot_save(research, monkeypatch, request_data, failure):
+    from web.codex_tools import StrategyTools
+
+    events = []
+    original_stop = StrategyTools.stop
+
+    class Bridge:
+        def __init__(self, *, native_tools):
+            assert native_tools
+            if failure == "bridge_creation":
+                raise RuntimeError("private SDK creation detail")
+
+        def call(self, op, **kwargs):
+            raise RuntimeError("private SDK request detail")
+
+        def close(self):
+            events.append("close")
+
+    def stop(tools):
+        original_stop(tools)
+        events.append("stop")
+
+    monkeypatch.setattr(StrategyTools, "stop", stop)
+    service.execute_run(research, request_data, bridge_factory=Bridge)
+
+    task = service.get_run(TASK)
+    assert task["status"] == "failed" and not task["running"]
+    assert task["results"] == [] and "private" not in task["error"]
+    assert events == ([] if failure == "bridge_creation" else ["close", "stop"])
+    assert strategy_artifact_store.list_user_strategies(CodexPrincipal("alice")) == []
+
+
+@pytest.mark.parametrize("loss_stage", ["research", "sdk_close", "terminal_commit"])
+def test_stale_controller_cleans_up_without_finishing_or_saving_successor(
+    research, monkeypatch, candidate, request_data, summary, loss_stage
+):
+    from web.codex_tools import StrategyTools
+    from web.task_lease import TaskOwnershipError
+
+    events, successors, stopped = [], [], []
+    base_bridge = research_bridge(candidate, events)
+    original_stop, original_finish = StrategyTools.stop, service._finish
+
+    def replace_owner():
+        assert not successors
+        research.finish()
+        successor = service._state(TASK).start_task(total=1, task_id=TASK)
+        assert successor is not None
+        successor.update_metadata(
+            owner_id="alice", request=request_data, status="successor_running", source_hash="successor-source"
+        )
+        successors.append(successor)
+        with pytest.raises(TaskOwnershipError):
+            research.checkpoint()
+
+    class Bridge(base_bridge):
+        def call(self, op, **kwargs):
+            if loss_stage == "research":
+                replace_owner()
+                kwargs["checkpoint"]()
+            return super().call(op, **kwargs)
+
+        def close(self):
+            super().close()
+            if loss_stage == "sdk_close":
+                replace_owner()
+
+    def stop(tools):
+        original_stop(tools)
+        stopped.append(tools)
+
+    def finish(lease, status, **values):
+        if loss_stage == "terminal_commit":
+            replace_owner()
+        return original_finish(lease, status, **values)
+
+    monkeypatch.setattr(StrategyTools, "stop", stop)
+    monkeypatch.setattr(service, "_finish", finish)
+    monkeypatch.setattr(service, "_backtest", lambda *args: summary)
+    try:
+        service.execute_run(research, request_data, bridge_factory=Bridge)
+        assert len(successors) == len(stopped) == 1
+        task = service.get_run(TASK)
+        assert task["running"] and task["status"] == "successor_running"
+        assert task["source_hash"] == "successor-source" and task["results"] == []
+        assert not task.get("saved_strategy") and not task.get("finished_at")
+        assert events[-1] == ("close", None)
+        assert all(not thread.is_alive() for thread in stopped[0].jobs.threads.values())
+        assert strategy_artifact_store.list_user_strategies(CodexPrincipal("alice")) == []
+    finally:
+        for successor in successors:
+            successor.cancel()
 
 
 @pytest.mark.parametrize("mode", ["hosted", "unknown"])
@@ -134,10 +258,9 @@ def test_unverified_hosted_auth_is_rejected_before_model_access(monkeypatch, tmp
 
 
 @pytest.mark.parametrize(
-    "change,native",
-    [({"owner_id": "bob"}, True), ({"native_tools_version": None}, True), ({}, False), ({"running": True}, True)],
+    "change", [{"owner_id": "bob"}, {"native_tools_version": None}, {"native_tools_version": "old"}, {"running": True}]
 )
-def test_resume_cannot_cross_owner_tool_contract_or_running_session(monkeypatch, request_data, change, native):
+def test_resume_cannot_cross_owner_tool_contract_or_running_session(monkeypatch, request_data, change):
     from web.codex_task_submission import _resume_task
 
     previous = {
@@ -151,7 +274,7 @@ def test_resume_cannot_cross_owner_tool_contract_or_running_session(monkeypatch,
     }
     monkeypatch.setattr(service, "get_run", lambda *args, **kwargs: previous)
     with pytest.raises(service.CodexRequestError):
-        _resume_task("previous", request_data, CodexPrincipal("alice"), native, service.runtime_port())
+        _resume_task("previous", request_data, CodexPrincipal("alice"), service.runtime_port())
 
 
 def test_native_steering_is_durable_ordered_and_retried_after_turn_boundary(research, request_data):
@@ -335,10 +458,10 @@ def test_native_continuation_waits_for_a_persisted_save_reference(monkeypatch, r
     monkeypatch.setattr(service, "get_run", lambda *args, **kwargs: previous)
     assert public_run(previous)["can_continue"] is False
     with pytest.raises(service.CodexRequestError, match="保存"):
-        _resume_task(TASK, request_data, CodexPrincipal("alice"), True, service.runtime_port())
+        _resume_task(TASK, request_data, CodexPrincipal("alice"), service.runtime_port())
     previous.update(saved_strategy="strategy-owned", saved_revision="revision-owned")
     assert public_run(previous)["can_continue"] is True
-    assert _resume_task(TASK, request_data, CodexPrincipal("alice"), True, service.runtime_port()) == previous
+    assert _resume_task(TASK, request_data, CodexPrincipal("alice"), service.runtime_port()) == previous
 
 
 @pytest.mark.parametrize("native", [False, True])
@@ -367,8 +490,8 @@ def test_submission_preserves_owned_resume_and_strategy_revision_binding(monkeyp
         running=False,
         thread_id="owned-thread",
         public_contract_version="web-strategy-authoring-v1",
-        native_tools_version="strategy-tools-v1" if native else None,
-        research_mode="native_tools" if native else "structured",
+        native_tools_version="strategy-tools-v1",
+        research_mode="native_tools",
         save_status="saved",
         saved_strategy="strategy-" + "a" * 32,
         saved_revision="revision-" + "b" * 32,
@@ -380,6 +503,7 @@ def test_submission_preserves_owned_resume_and_strategy_revision_binding(monkeyp
         assert task["strategy_id"] == "strategy-" + "a" * 32
         assert task["strategy_revision"] == "revision-" + "b" * 32
         assert len(created) == 1 and created[0]["args"][0].task_id == task["task_id"]
+        assert created[0]["target"] is service.execute_run
     finally:
         created[0]["args"][0].cancel()
 

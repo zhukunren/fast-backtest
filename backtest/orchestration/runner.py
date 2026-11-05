@@ -33,10 +33,8 @@ from backtest.result import (
 from core.exceptions import DataValidationError
 from core.logging import log_info, log_metric, log_warn
 
-from .mode_runners import StageTimer, build_assess_stock_scope, run_assess, run_curve, run_fixed_rebalance, run_single
+from .mode_runners import StageTimer, run_assess, run_curve, run_fixed_rebalance, run_single
 from .signal_pipeline import SignalDecisionPipeline, validate_panel_signal_context
-
-_build_assess_stock_scope = build_assess_stock_scope
 
 
 class BacktestOrchestrator:

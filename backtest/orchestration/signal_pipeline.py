@@ -121,11 +121,7 @@ class SignalDecisionPipeline:
         if log_empty_info and event and self.logger is not None:
             self.logger.info("%s run_id=%s", event, self.ctx.run_id)
         return SignalPipelineResult(
-            selection=selection,
-            price_panel=batch.price_panel,
-            column_store=batch.column_store,
-            trade_days=trade_days,
-            diagnostics=dict(selection.diagnostics),
+            selection=selection, price_panel=batch.price_panel, column_store=batch.column_store, trade_days=trade_days
         )
 
     def _selection_executor(self, panel) -> tuple[object, int]:
@@ -198,11 +194,7 @@ class SignalDecisionPipeline:
                 trade_days=trade_days,
             )
         return SignalPipelineResult(
-            selection=selection,
-            price_panel=batch.price_panel,
-            column_store=batch.column_store,
-            trade_days=trade_days,
-            diagnostics=dict(selection.diagnostics),
+            selection=selection, price_panel=batch.price_panel, column_store=batch.column_store, trade_days=trade_days
         )
 
 

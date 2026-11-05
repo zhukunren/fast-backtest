@@ -1,0 +1,22 @@
+\begin{table}[tb]
+\centering\small
+\caption{Original corrected native series: median [minimum, maximum] seconds across three processes. Changed means a source edit for JSHS and a rotation-period parameter edit for external adapters; they are different modification workloads. All five account comparisons passed exactly.}\label{tab:benchmark}
+\begin{tabular}{llrrr}
+\toprule
+Stocks $\times$ days & Pipeline & Setup + first & Repeat & Changed \\
+\midrule
+64$\times$252 & JSHS & 7.88 [3.27, 10.06] & 1.38 [1.34, 1.84] & 1.43 [1.40, 1.89] \\
+64$\times$252 & Backtrader & 2.01 [1.92, 2.03] & 1.41 [0.92, 2.08] & 7.61 [7.09, 10.43] \\
+64$\times$252 & VBT Numba & 70.17 [63.39, 87.43] & 0.18 [0.14, 0.19] & 0.14 [0.14, 0.18] \\
+64$\times$252 & VBT Rust & 12.04 [11.56, 15.53] & 0.18 [0.13, 0.18] & 0.16 [0.15, 0.19] \\
+64$\times$756 & JSHS & 6.06 [4.71, 6.90] & 2.09 [1.98, 2.34] & 2.32 [1.91, 2.40] \\
+64$\times$756 & Backtrader & 11.86 [9.73, 12.32] & 23.07 [21.31, 27.37] & 22.67 [22.11, 27.30] \\
+64$\times$756 & VBT Numba & 70.66 [67.92, 72.97] & 0.22 [0.21, 0.28] & 0.22 [0.21, 0.23] \\
+64$\times$756 & VBT Rust & 10.55 [10.46, 16.15] & 0.19 [0.18, 0.20] & 0.19 [0.19, 0.21] \\
+256$\times$756 & JSHS & 6.04 [5.14, 6.88] & 2.72 [2.53, 2.75] & 2.62 [2.56, 2.70] \\
+256$\times$756 & Backtrader & 93.75 [93.12, 97.51] & 100.90 [98.81, 106.00] & 98.48 [97.81, 116.34] \\
+256$\times$756 & VBT Numba & 65.18 [62.73, 88.12] & 0.51 [0.48, 0.61] & 0.57 [0.51, 0.59] \\
+256$\times$756 & VBT Rust & 12.79 [12.11, 14.39] & 0.51 [0.42, 0.58] & 0.64 [0.54, 0.69] \\
+\bottomrule
+\end{tabular}
+\end{table}

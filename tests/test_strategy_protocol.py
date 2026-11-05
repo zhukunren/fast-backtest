@@ -8,9 +8,10 @@ import pytest
 
 from backtest.panel_native import ColumnStore, FeatureBatch, PanelView, PricePanel, SignalBatch
 from core.exceptions import StrategyError
+from quant_runtime.exceptions import ContractError
+from strategies.api import SharedBaseRef, SharedFeatureGraph, SharedFeatureRef
 from strategies.base import BaseStrategy
 from strategies.protocol import (
-    FeatureGraph,
     PanelFeatureStrategyLike,
     PanelSignalStrategyLike,
     SingleSignalStrategyLike,
@@ -160,27 +161,17 @@ def test_stock_feature_kernel_is_explicitly_marked_for_parallel_execution() -> N
 
 
 def test_feature_graph_orders_mixed_scope_nodes_and_binds_implementation_identity() -> None:
-    graph = FeatureGraph()
-    graph.add(
+    graph = SharedFeatureGraph()
+    momentum = graph.add(
         node_id="stock_features",
-        outputs=("momentum",),
-        kernel=_StockKernel(),
-        inputs=("close",),
+        operation_id="pct_change",
+        output_name="momentum",
+        inputs=(SharedBaseRef("close"),),
         scope="stock",
         lookback=20,
-        parallel_safe=True,
-        backend="numba",
-        source_hash="stock-implementation-v1",
     )
     graph.add(
-        node_id="market_rank",
-        outputs=("momentum_rank",),
-        kernel=_StockKernel(),
-        inputs=("momentum",),
-        scope="date",
-        parallel_safe=True,
-        backend="native",
-        source_hash="market-implementation-v1",
+        node_id="market_rank", operation_id="identity", output_name="momentum_rank", inputs=(momentum,), scope="date"
     )
 
     plan = StrategyPlan.compile(
@@ -188,17 +179,27 @@ def test_feature_graph_orders_mixed_scope_nodes_and_binds_implementation_identit
     )
 
     assert [node.node_id for node in graph.topological_nodes()] == ["stock_features", "market_rank"]
-    assert plan.feature_graph is graph
-    assert plan.to_dict()["feature_graph"]["nodes"][1]["scope"] == "date"
+    assert [node.node_id for node in plan.feature_plan.nodes] == ["stock_features", "market_rank"]
+    assert plan.feature_plan.nodes[1].scope == "date"
     assert plan.plan_hash
 
 
 def test_feature_graph_rejects_dependency_cycles() -> None:
-    graph = FeatureGraph()
-    graph.add(node_id="first", outputs=("first",), inputs=("second",), kernel=_StockKernel())
-    graph.add(node_id="second", outputs=("second",), inputs=("first",), kernel=_StockKernel())
+    graph = SharedFeatureGraph()
+    graph.add(
+        node_id="first",
+        operation_id="identity",
+        output_name="first",
+        inputs=(SharedFeatureRef("second", node_id="second"),),
+    )
+    graph.add(
+        node_id="second",
+        operation_id="identity",
+        output_name="second",
+        inputs=(SharedFeatureRef("first", node_id="first"),),
+    )
 
-    with pytest.raises(StrategyError, match="dependency cycle"):
+    with pytest.raises(ContractError, match="cycle"):
         graph.topological_nodes()
 
 

@@ -23,8 +23,9 @@ _VALIDATION_MODULE_PREFIXES = (
     "strategy_library.validated.",
 )
 _COMPILE_MODULE_PREFIXES = _VALIDATION_MODULE_PREFIXES + ("web.strategy_library.",)
-_COMMANDS = ("backtest", "validate", "capabilities", "fields", "scaffold", "check", "compile")
+_COMMANDS = ("backtest", "validate", "capabilities", "fields", "scaffold", "check", "compile", "contract")
 _COMMAND_HELP = {
+    "contract": "Read the shared local/Web authoring contract and actual task inputs.",
     "backtest": (
         "Run one generated strategy through the protected backtest worker; "
         "--target-weight-curve selects the dynamic equity-curve contract and "
@@ -184,6 +185,10 @@ def _campaign_db_write_paths(args: list[str]) -> list[Path]:
 
 
 def _write_json_artifact(path: Path, payload: dict[str, object]) -> None:
+    if path.name == "summary.json":
+        from strategies.authoring.run_validity import attach_run_validity
+
+        attach_run_validity(payload)
     path.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
@@ -389,6 +394,10 @@ def _build_fields_parser() -> argparse.ArgumentParser:
         help="Include configured panel source and daily input columns (not a physical-data guarantee).",
     )
     parser.add_argument("--json", action="store_true", help="Print the complete machine-readable payload.")
+    parser.add_argument(
+        "--start-time", default="", help="Task input inspection start date; defaults to configured window."
+    )
+    parser.add_argument("--end-time", default="", help="Task input inspection end date; defaults to configured window.")
     return parser
 
 
@@ -583,6 +592,69 @@ def _capabilities_command(args: list[str]) -> int:
     return 0
 
 
+def _contract_command(args: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="python tools/codex_strategy.py contract", allow_abbrev=False)
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--capability", default="", help="Describe one capability under the fixed task conditions.")
+    selection.add_argument("--compose", default="", help="Explain comma-separated selected capabilities.")
+    parser.add_argument(
+        "--input-field",
+        action="append",
+        default=[],
+        help="Raw input dependency for composition checks; repeat as needed.",
+    )
+    parser.add_argument("--start-time", default="")
+    parser.add_argument("--end-time", default="")
+    parser.add_argument("--run-mode", choices=("curve", "assess", "single"), default="")
+    parser.add_argument("--portfolio-engine", default="")
+    parser.add_argument("--portfolio-num-j", type=int, default=1)
+    parser.add_argument("--portfolio-num-i", type=int, default=1)
+    parser.add_argument("--target-exposure", type=float, default=1.0)
+    parser.add_argument("--max-positions", type=int, default=5)
+    parser.add_argument("--rebalance-frequency", default="daily")
+    parser.add_argument("--json", action="store_true", help="Print the shared JSON contract (also the default).")
+    parsed = parser.parse_args(args)
+    from app.authoring_inputs import inspect_task_inputs
+    from config import apply_config_overrides, get_config
+    from strategies.authoring.public_contract import public_authoring_contract
+
+    cfg = get_config()
+    request = {
+        "start_date": parsed.start_time or str(cfg.backtest.start_time),
+        "end_date": parsed.end_time or str(cfg.backtest.end_time),
+        "run_mode": parsed.run_mode or str(getattr(cfg.run.run_mode, "value", cfg.run.run_mode)),
+        "portfolio_engine": parsed.portfolio_engine
+        or str(getattr(cfg.portfolio.engine, "value", cfg.portfolio.engine)),
+        "portfolio_num_j": parsed.portfolio_num_j,
+        "portfolio_num_i": parsed.portfolio_num_i,
+        "target_exposure": parsed.target_exposure,
+        "max_positions": parsed.max_positions,
+        "rebalance_frequency": parsed.rebalance_frequency,
+    }
+    cfg = apply_config_overrides(
+        cfg, {"run.run_mode": request["run_mode"], "portfolio.engine": request["portfolio_engine"]}
+    )
+    inventory = inspect_task_inputs(cfg=cfg, request=request)
+    from strategies.authoring.capability_details import capability_details, explain_composition
+
+    try:
+        if parsed.capability:
+            payload = capability_details(parsed.capability, request, data_inventory=inventory)
+        elif parsed.compose:
+            payload = explain_composition(
+                [item.strip() for item in parsed.compose.split(",")],
+                request,
+                input_fields=parsed.input_field,
+                data_inventory=inventory,
+            )
+        else:
+            payload = public_authoring_contract(request, data_inventory=inventory)
+    except ValueError as exc:
+        parser.error(str(exc))
+    print(_json_text(payload))
+    return 0
+
+
 def _configured_field_environment(api: Any) -> dict[str, object]:
     from config import get_config
 
@@ -625,6 +697,14 @@ def _fields_command(args: list[str]) -> int:
             payload = dict(api.field_catalog_payload())
         if parsed.configured:
             payload["configured_environment"] = _configured_field_environment(api)
+            from app.authoring_inputs import configured_task_inputs
+
+            window = {
+                key: value
+                for key, value in {"start_time": parsed.start_time, "end_time": parsed.end_time}.items()
+                if value
+            }
+            payload["data_inventory"] = configured_task_inputs(window)
     except (AttributeError, ConfigurationError, KeyError, OSError, TypeError, ValueError) as exc:
         parser.error(str(exc))
 
@@ -657,6 +737,7 @@ def _fields_command(args: list[str]) -> int:
         print(f"configured_mysql_daily_fields={_human_value(configured.get('mysql_daily_fields'))}")
         print(f"configured_input_fields={_human_value(configured.get('configured_input_fields'))}")
         print(f"configured_runtime={_human_value(configured.get('runtime'))}")
+        print("data_inventory=" + _json_text(payload.get("data_inventory", {})))
     return 0
 
 
@@ -877,6 +958,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     command = args.pop(0)
     if command == "capabilities":
         return _capabilities_command(args)
+    if command == "contract":
+        return _contract_command(args)
     if command == "fields":
         return _fields_command(args)
     if command == "scaffold":

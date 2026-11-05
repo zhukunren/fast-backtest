@@ -12,8 +12,12 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.decisions import SignalDecisionArtifacts
-from backtest.reporting.diagnostics import build_backtest_diagnostic_report
-from tests_support.run_result_factory import ledger_execution, vectorized_execution
+from backtest.reporting.diagnostics import (
+    attach_multi_start_to_diagnostic_report,
+    build_backtest_multi_start_summary,
+    build_backtest_single_run_report,
+)
+from tests_support.run_result_factory import curve_result, ledger_execution, vectorized_execution
 
 pytestmark = pytest.mark.unit
 
@@ -28,7 +32,7 @@ def _make_base_artifacts():
     return signal_daily_summary_df, trade_segments_summary_df
 
 
-def test_build_backtest_diagnostic_report_computes_concentration_metrics():
+def test_backtest_report_computes_concentration_metrics():
     signal_daily_summary_df, trade_segments_summary_df = _make_base_artifacts()
     merged_df = pd.DataFrame(
         {"trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]), "sum_net_value": [1.0, 1.225, 1.55]}
@@ -49,17 +53,18 @@ def test_build_backtest_diagnostic_report_computes_concentration_metrics():
         }
     )
 
-    report = build_backtest_diagnostic_report(
-        merged_df=merged_df,
-        decision_artifacts=SignalDecisionArtifacts(daily_summary_df=signal_daily_summary_df),
-        execution=vectorized_execution(
-            processed_frames=return_date_with_returns_dict,
-            trade_segments_df=trade_segments_df,
-            trade_segments_summary_df=trade_segments_summary_df,
-        ),
-        start_time="20240102",
-        end_time="20240104",
-        multi_start_enabled=False,
+    report = build_backtest_single_run_report(
+        result=curve_result(
+            equity_curve=merged_df,
+            decision_artifacts=SignalDecisionArtifacts(daily_summary_df=signal_daily_summary_df),
+            execution=vectorized_execution(
+                processed_frames=return_date_with_returns_dict,
+                trade_segments_df=trade_segments_df,
+                trade_segments_summary_df=trade_segments_summary_df,
+            ),
+            start_time="20240102",
+            end_time="20240104",
+        )
     )
 
     assert math.isclose(float(report["metrics"]["cum_return"]), 0.55, rel_tol=0.0, abs_tol=1e-12)
@@ -86,7 +91,7 @@ def test_build_backtest_diagnostic_report_computes_concentration_metrics():
     )
 
 
-def test_build_backtest_diagnostic_report_uses_portfolio_fills_when_trade_segments_absent():
+def test_backtest_report_uses_portfolio_fills_when_trade_segments_absent():
     merged_df = pd.DataFrame(
         {"trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]), "sum_net_value": [1.0, 1.01, 1.02]}
     )
@@ -100,23 +105,24 @@ def test_build_backtest_diagnostic_report_uses_portfolio_fills_when_trade_segmen
         }
     )
 
-    report = build_backtest_diagnostic_report(
-        merged_df=merged_df,
-        decision_artifacts=None,
-        execution=ledger_execution(
-            fills_df=fills_df,
-            daily_state_df=pd.DataFrame(
-                {
-                    "trade_date": pd.to_datetime(["2024-01-02"]),
-                    "active_position_count": [1],
-                    "active_symbols": ["AAA.SZ"],
-                    "buying_power": [900.0],
-                }
+    report = build_backtest_single_run_report(
+        result=curve_result(
+            equity_curve=merged_df,
+            decision_artifacts=None,
+            execution=ledger_execution(
+                fills_df=fills_df,
+                daily_state_df=pd.DataFrame(
+                    {
+                        "trade_date": pd.to_datetime(["2024-01-02"]),
+                        "active_position_count": [1],
+                        "active_symbols": ["AAA.SZ"],
+                        "buying_power": [900.0],
+                    }
+                ),
             ),
-        ),
-        start_time="20240102",
-        end_time="20240104",
-        multi_start_enabled=False,
+            start_time="20240102",
+            end_time="20240104",
+        )
     )
 
     assert report["trade_diagnostics"]["trade_count"] == 3.0
@@ -129,7 +135,7 @@ def test_build_backtest_diagnostic_report_uses_portfolio_fills_when_trade_segmen
     assert report["concentration"]["fill_stock_contributions"][0]["stock_code"] == "AAA.SZ"
 
 
-def test_build_backtest_diagnostic_report_summarizes_multi_start_robustness():
+def test_backtest_report_summarizes_multi_start_robustness():
     signal_daily_summary_df, trade_segments_summary_df = _make_base_artifacts()
     merged_df = pd.DataFrame(
         {
@@ -173,12 +179,17 @@ def test_build_backtest_diagnostic_report_summarizes_multi_start_robustness():
         _ = end_time
         return window_metrics[start_time]
 
-    report = build_backtest_diagnostic_report(
+    report = build_backtest_single_run_report(
+        result=curve_result(
+            equity_curve=merged_df,
+            decision_artifacts=SignalDecisionArtifacts(daily_summary_df=signal_daily_summary_df),
+            execution=vectorized_execution(trade_segments_summary_df=trade_segments_summary_df),
+            start_time="20240102",
+            end_time="20240117",
+        )
+    )
+    multi_start = build_backtest_multi_start_summary(
         merged_df=merged_df,
-        decision_artifacts=SignalDecisionArtifacts(daily_summary_df=signal_daily_summary_df),
-        execution=vectorized_execution(trade_segments_summary_df=trade_segments_summary_df),
-        start_time="20240102",
-        end_time="20240117",
         multi_start_runner=runner,
         multi_start_enabled=True,
         multi_start_step_days=2,
@@ -187,6 +198,8 @@ def test_build_backtest_diagnostic_report_summarizes_multi_start_robustness():
         robust_lambda=0.5,
         robust_gamma=1.0,
     )
+    assert multi_start is not None
+    report = attach_multi_start_to_diagnostic_report(report, multi_start_summary=multi_start)
 
     multi_start = report["multi_start"]
     assert multi_start is not None

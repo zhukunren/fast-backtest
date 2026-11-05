@@ -10,6 +10,7 @@ from backtest.engine_one_stock import backtest_one_stock
 from backtest.engine_one_stock_signals import _apply_single_signal_builder
 from core.constants import DIRECTION_BUY
 from core.exceptions import DataValidationError
+from strategies.protocol import StrategyPlan
 
 pytestmark = pytest.mark.unit
 
@@ -103,6 +104,7 @@ def test_backtest_one_stock_uses_explicit_single_signal_builder() -> None:
             start_time="20240102",
             end_time="20240104",
             strategy=strategy,
+            strategy_plan=StrategyPlan.compile(module_path="test.single", strategy=strategy, execution_mode="single"),
             execution_policy=_make_policy(),
             cfg=_make_cfg(),
             spec=_make_spec(),
@@ -118,8 +120,8 @@ def test_backtest_one_stock_uses_explicit_single_signal_builder() -> None:
     assert result["price_df"] is not None
 
 
-def test_backtest_one_stock_requires_build_single_signals() -> None:
-    with pytest.raises(Exception, match="build_single_signals"):
+def test_backtest_one_stock_requires_a_loaded_plan() -> None:
+    with pytest.raises(Exception, match="loaded single-mode StrategyPlan"):
         backtest_one_stock(
             stock_code="AAA.SZ",
             start_time="20240102",

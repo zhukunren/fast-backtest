@@ -5,7 +5,7 @@ Authority: reference
 Source of truth: `config/change-impact.json`
 
 本页是验证路由的可读说明。实际变更路径由
-`python tools/verify_changed.py` 读取 `config/change-impact.json` 后计算；如果本页与脚本输出不一致，
+`python tools/verify_changed.py` 读取 `config/change-impact.json`，并合并 `config/module_inventory.json` 中工具登记的验证归属后计算；如果本页与脚本输出不一致，
 以脚本输出和 manifest 为准。
 
 本次常驻增量运行时重构另有用户授权的**执行时机**：见
@@ -107,3 +107,5 @@ Web cache 使用 immutable generation。新运行始终从当前 `RunResult` 发
 `tests/test_verify_changed.py`。公共 CLI、facade 或 compatibility 的入口归类和路径变化还必须同步
 `config/module_inventory.json`；route 等对外行为变化由对应 surface 合同测试验证，数量自动生成。文档入口同步更新 `docs/README.md`；涉及使用方式时同步更新根目录
 `README.md` 和 `docs/handbook.md`。
+
+工具特殊作者路由只在模块清单的 `change_rule` 登记，维护性范围同条记录声明；`tools/INDEX.md` 使用 `audit_module_inventory.py --write-index` 生成。

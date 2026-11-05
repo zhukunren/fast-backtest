@@ -2,13 +2,17 @@
 
 import builtins
 import io
+import shutil
+import subprocess
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
 import pytest
 
+from core.exceptions import DataValidationError, StrategyError
 from strategies.isolation import public_api as api
 from strategies.isolation import public_timing as timing
 from strategies.isolation import worker
@@ -26,7 +30,7 @@ def _transport(value):
 
 @pytest.fixture
 def panel():
-    return api.PanelView(
+    return api.received_panel_view(
         {
             "stock_code": np.array(["A", "A", "B", "B"]),
             "trade_date": np.array(["2025-01-02", "2025-01-03"] * 2, dtype="datetime64[ns]"),
@@ -44,21 +48,112 @@ def test_public_batches_keep_input_ownership_and_signal_alignment(panel):
     np.testing.assert_array_equal(panel.column("close"), [10, 12, 8, 7])
     signal = api.compute_signal_batch(panel, lambda frame: (frame.close > 9, frame.close < 9, frame))
     np.testing.assert_array_equal(signal.buy_raw, [True, True, False, False])
-    result = api.finalize_signals(api._frame(panel), signal.buy_raw, signal.sell_raw)
+    result = api.finalize_signals(api.frame_from_view(panel), signal.buy_raw, signal.sell_raw)
     assert result.direction.tolist() == ["buy", "buy", "sell", "sell"]
     assert panel.stock_slice(1) == slice(2, 4)
     np.testing.assert_array_equal(panel.date_rows(1), [1, 3])
     assert not panel.date_rows(0).flags.writeable
     assert panel.series("close").name == "close"
     with pytest.raises(TypeError):
-        panel._columns["private"] = np.ones(4)
+        batch.columns["private"] = np.ones(4)
     with pytest.raises(IndexError):
         panel.stock_slice(99)
     with pytest.raises(IndexError):
         panel.date_rows(99)
-    panel.stock_id_by_row = np.array([0, 1, 0, 1])
-    with pytest.raises(IndexError):
-        panel.stock_slice(0)
+    with pytest.raises(AttributeError):
+        panel.stock_id_by_row = np.array([0, 1, 0, 1])
+    with pytest.raises(DataValidationError, match="contiguous"):
+        panel.subset([0, 2, 1, 3]).stock_slice(0)
+
+
+@pytest.mark.parametrize("form", ["series", "arrays", "raw_frame", "finalized_frame", "direction_frame"])
+def test_local_and_received_views_share_signal_and_feature_semantics(panel, form):
+    from core.panel_native import ColumnStore, PanelView, PricePanel
+    from strategies.frame_compute import compute_feature_batch, compute_signal_batch
+
+    source = api.frame_from_view(panel)
+    local_panel = PricePanel.from_frame(source)
+    local_view = PanelView(local_panel, ColumnStore(local_panel))
+
+    def features(frame):
+        return frame.assign(score=frame.close * 2, rank=1, buy_signal_raw=False)
+
+    meta = {"cross_section_specs": [{"output_col": "rank"}]}
+    local_features = compute_feature_batch(local_view, features, strategy_meta=meta)
+    remote_features = api.compute_feature_batch(panel, features, strategy_meta=meta)
+    assert tuple(local_features.columns) == tuple(remote_features.columns) == ("score",)
+    np.testing.assert_array_equal(local_features.columns["score"], remote_features.columns["score"])
+
+    def signals(frame):
+        buy = pd.Series([1, None, True, False], index=frame.index)
+        sell = pd.Series([False, True, None, True], index=frame.index, dtype="boolean")
+        if form == "series":
+            return buy, sell, frame
+        if form == "arrays":
+            return buy.to_numpy(), sell.to_numpy(), frame
+        if form == "raw_frame":
+            return frame.assign(buy_signal_raw=buy, sell_signal_raw=sell)
+        if form == "finalized_frame":
+            return api.finalize_signals(frame, buy, sell)
+        return frame.assign(direction=["buy", "sell", "buy", "sell"])
+
+    if form not in {"series", "arrays"}:
+        for view, helper in ((local_view, compute_signal_batch), (panel, api.compute_signal_batch)):
+            with pytest.raises(StrategyError, match="must return"):
+                helper(view, signals)
+        return
+    local = compute_signal_batch(local_view, signals)
+    remote = api.compute_signal_batch(panel, signals)
+    np.testing.assert_array_equal(local.buy_raw, remote.buy_raw)
+    np.testing.assert_array_equal(local.sell_raw, remote.sell_raw)
+    assert tuple(local.columns) == tuple(remote.columns) == ()
+    pd.testing.assert_frame_equal(source, api.frame_from_view(panel))
+
+
+def test_worker_image_copy_set_executes_without_private_framework(tmp_path):
+    """Exercise the actual Docker COPY closure; this does not prove OS isolation."""
+    root = Path(__file__).resolve().parents[1]
+    dockerfile = (root / "strategies/isolation/Dockerfile").read_text(encoding="utf-8")
+    for line in dockerfile.splitlines():
+        if not line.startswith("COPY "):
+            continue
+        *sources, destination = line.split()[1:]
+        target = tmp_path / destination.removeprefix("/opt/strategy/")
+        target.mkdir(parents=True, exist_ok=True)
+        for source in sources:
+            shutil.copyfile(root / source, target / Path(source).name)
+    script = """import importlib.util, pathlib, sys
+sys.meta_path = [finder for finder in sys.meta_path if not getattr(finder, '__module__', '').startswith('__editable_')]
+sys.path.insert(0, sys.argv[1])
+from strategy_isolation import public_api, worker
+worker._install_author_api()
+from strategies.api import resolve_declared_parameters
+import numpy as np
+meta = {
+    'strategy_contract_version': '2.0',
+    'strategy_parameter_specs': {'period': {'type': 'int', 'default': 3}},
+    'cross_section_specs': [{'method': 'rank', 'source_col': 'score', 'output_col': 'rank'}],
+}
+assert resolve_declared_parameters(meta)['period'] == 3
+view = public_api.received_panel_view(
+    {'stock_code': np.array(['A']), 'trade_date': np.array(['2025-01-02'], dtype='datetime64[ns]'), 'close': np.array([1.0])},
+    np.array([0], dtype='int64'), np.array([0], dtype='int64'))
+result = public_api.compute_signal_batch(view, lambda frame: (frame.close > 0, frame.close < 0, frame))
+assert result.buy_raw.tolist() == [True]
+assert importlib.util.find_spec('backtest') is None
+assert importlib.util.find_spec('app') is None
+for name in ('core.panel_contracts', 'core.signal_intent', 'strategies.frame_compute'):
+    assert pathlib.Path(sys.modules[name].__file__).is_relative_to(pathlib.Path(sys.argv[1]))
+"""
+    completed = subprocess.run(
+        [sys.executable, "-I", "-c", script, str(tmp_path)],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=30,
+    )
+    assert completed.returncode == 0, completed.stderr
 
 
 @pytest.mark.parametrize("mutation", ["price", "keys", "rows", "duplicate", "type"])
@@ -74,14 +169,14 @@ def test_feature_builder_cannot_rewrite_prices_keys_or_row_count(panel, mutation
             return pd.concat([frame, frame[["close"]]], axis=1)
         return {}
 
-    with pytest.raises(ValueError):
+    with pytest.raises(StrategyError):
         api.compute_feature_batch(panel, build, strategy_meta={})
 
 
 @pytest.mark.parametrize("condition", [[1, 0, 1, 0], [True], [[True] * 4], pd.Series([True] * 4, index=[4, 5, 6, 7])])
 def test_signal_and_timing_flags_reject_lossy_dtype_or_index_coercion(panel, condition):
-    frame = api._frame(panel)
-    with pytest.raises(ValueError):
+    frame = api.frame_from_view(panel)
+    with pytest.raises(StrategyError):
         api.compute_signal_batch(panel, lambda _: (condition, np.zeros(4, dtype=bool), frame))
     with pytest.raises(ValueError):
         api.finalize_signals(frame.copy(), condition, np.zeros(4, dtype=bool))
@@ -90,7 +185,7 @@ def test_signal_and_timing_flags_reject_lossy_dtype_or_index_coercion(panel, con
 
 
 def test_signal_builder_requires_a_three_part_result(panel):
-    with pytest.raises(ValueError):
+    with pytest.raises(StrategyError):
         api.compute_signal_batch(panel, lambda frame: frame)
 
 
@@ -115,10 +210,11 @@ def test_public_parameters_reject_undeclared_types_and_bounds(spec, override):
 def test_public_parameters_are_explicit_and_immutable():
     value = api.resolve_declared_parameters(
         {
+            "strategy_contract_version": "2.0",
             "strategy_parameter_specs": {
                 "period": {"type": "int", "default": 3},
                 "mode": {"type": "choice", "choices": ["a"], "default": "a"},
-            }
+            },
         }
     )
     assert dict(value) == {"period": 3, "mode": "a"}
@@ -188,7 +284,7 @@ class Strategy(BaseStrategy):
 """
     payload = {
         "rows": 4,
-        "columns": dict(panel._columns),
+        "columns": {name: panel.column(name) for name in panel.column_names},
         "stock_ids": panel.stock_id_by_row,
         "date_ids": panel.date_id_by_row,
     }

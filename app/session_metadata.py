@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Literal
 
 from backtest.artifacts import (
@@ -16,7 +18,8 @@ from backtest.artifacts import (
 )
 from backtest.artifacts.keys import DIAGNOSTICS, RUN_METADATA
 from backtest.artifacts.runtime import project_run_result_artifacts
-from backtest.result import RunResult
+from backtest.reporting.iteration_observations import build_result_observations
+from backtest.result import RunDiagnostics, RunResult
 from core.run_events import build_run_event_snapshot
 from core.run_metadata import build_run_metadata, write_run_metadata
 
@@ -31,6 +34,18 @@ def stage_session_result(ctx: RuntimeContext, result: RunResult) -> RunResult:
     prepared = ctx.prepared
     if prepared is None:
         raise ValueError("session result requires sealed preparation")
+    observed_at = time.perf_counter()
+    observations = build_result_observations(result.payload)
+    timings = dict(result.timings_sec)
+    if bool(getattr(ctx.cfg.run, "profile_timing", False)):
+        timings["iteration_observations"] = time.perf_counter() - observed_at
+    result = replace(
+        result,
+        diagnostics=RunDiagnostics(
+            values=MappingProxyType({**result.diagnostics.values, "iteration_observations": observations})
+        ),
+        timings_sec=MappingProxyType(timings),
+    )
     if not prepared.artifact_policy.writes_outputs:
         return result
     if result.identity.run_id != ctx.run_id:

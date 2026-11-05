@@ -7,9 +7,9 @@ import time
 from web.codex_contract import authoring_prompt
 from web.codex_identity import CodexPrincipal
 from web.codex_result_projection import public_error
-from web.codex_runtime_port import Cancelled, CodexRequestError
+from web.codex_runtime_port import CodexRequestError
 from web.codex_sdk_config import NATIVE_TOOLS_VERSION
-from web.codex_sdk_process import ROOT, CodexBridge
+from web.codex_sdk_process import ROOT
 from web.codex_tools import StrategyTools
 
 
@@ -153,43 +153,3 @@ class ResearchSession:
                 return "unmet"
             prompt = iteration_prompt(feedback, native_tools=True)
             external, resume = "get_job" if feedback else None, None
-
-
-def execute_research(lease, request, *, runtime, bridge_factory=CodexBridge):
-    bridge, session = None, None
-    status, error = "unmet", ""
-    try:
-        settings, _fixed, _configured = runtime.execution_settings(lease, request, None)
-        bridge = bridge_factory(native_tools=True)
-        session = ResearchSession(lease, request, bridge, runtime)
-        session.seed_candidate()
-        lease.update_metadata(status="generating", research_mode="native_tools")
-        status = session.run(settings)
-    except ResearchCompleted as exc:
-        status = str(exc)
-    except Cancelled:
-        status = "cancelled"
-    except Exception as exc:
-        status, error = "failed", public_error(exc)
-    finally:
-        if bridge is not None:
-            bridge.close()
-        if session is not None:
-            try:
-                session.tools.stop()
-            except Exception as exc:
-                status, error = "failed", public_error(exc)
-    runtime.finish(lease, status, error=error)
-    if status == "qualified" and request.get("run_mode") == "curve" and session is not None:
-        _save_completed(lease.task_id, session.tools.principal, runtime)
-
-
-def _save_completed(task_id, principal, runtime):
-    from web.codex_saved_strategies import save_run_artifact
-
-    if runtime.get_run(task_id, principal=principal).get("status") != "qualified":
-        return
-    try:
-        save_run_artifact(task_id, principal=principal, runtime=runtime)
-    except Exception as exc:
-        runtime.state(task_id).update_metadata(save_status="failed", error=public_error(exc))

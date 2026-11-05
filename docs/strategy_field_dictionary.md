@@ -52,7 +52,7 @@ python tools/codex_strategy.py capabilities --runtime v1 --id <capability> --jso
 
 - `STRATEGY_SEMANTICS` 用于声明策略类型、持有周期、市场、时间级别和主要信号，只服务 AI 理解、策略分类和展示，不驱动买卖、排序、择时、成交或风控。
 - `STRATEGY_DESCRIPTION` 用于统一解释入场、出场、排序、市场特征、风险和数据假设，只服务解释、比较、审计和策略进化，不驱动回测执行。
-- `STRATEGY_LIMITS` 是可选研究备注，scaffold 默认留空。即使显式声明，超过其中预算也只生成
+- `STRATEGY_LIMITS` 是可选研究备注，scaffold 省略空声明，由基类提供默认空对象。即使显式声明，超过其中预算也只生成
   warning；指标数、模型结构、代码体积和圈复杂度不构成 Codex 策略生产上限。
 - 策略里可自由计算指标、因子、模型分数和中间列；各函数只约束返回格式和生效语义，框架只要求最终输出 `sort_spec` 引用列、`buy_cond`、`sell_cond`。
 - 市场特征层使用 `market_rank_specs` 声明一组或多组横截面排名源列和输出列，使用 `market_aggregate_specs` 声明日级市场宽度/聚合列，使用 `market_feature_passthrough_cols` 声明额外透传列；框架基于每个 `feature_col` 分别生成对应的 `rank_col/pct_col/count_col` 工具列，并基于每个 `source_col` 按 `trade_date` 生成 `output_col`。标准 rule/factor 路径在一次完整 panel feature hook 中产生 source 列，再由 `compute_feature_batch()` 写入对齐数组；专家 panel profile 直接在 `compute_features(PanelView)` 返回的 `FeatureBatch` 中产生这些列。

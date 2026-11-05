@@ -1,6 +1,10 @@
 {
   "trusted_sources": [
     {
+      "path": "strategy_library/builtin/offline_smoke.py",
+      "sha256": "f54643970a5c75ec004ffc55edb37c328bb2408ffbfa3d8f58d755a9219c7147"
+    },
+    {
       "path": "web/strategy_library/bulk_0215_rsi_reclaim/strategy.py",
       "sha256": "a5334c1b9537a9e63721cf8a03725375de2a103747258bba98df4b11467d8223"
     },
@@ -85,6 +89,10 @@
       "sha256": "397b11e19c7b0c2ca9d50a70a2fa0add9e21a682f0c5fc4206c8183a5f25fc15"
     },
     {
+      "path": "web/strategy_library/codex_2024_2026_strong_flow_leader_breakout_3x2/strategy.py",
+      "sha256": "f7ec837d80aaaca9b12ffb9ed283690829ded5228794af3dc9a7dbb1796a9eb9"
+    },
+    {
       "path": "web/strategy_library/codex_2024_latest_recovery_6slots/strategy.py",
       "sha256": "ef1c325c02f4bc12d425b3036870afb1a3a16ed5bcf4b1ee1c3d4b654107c14d"
     },
@@ -101,6 +109,10 @@
       "sha256": "fb035b82f9043a2c05e6db0a75a84a0e24c884a832f3269592233be8b68402c3"
     },
     {
+      "path": "web/strategy_library/codex_dual_momentum_breakout/strategy.py",
+      "sha256": "bb5dba193c9b564e99118e90847cbf60edac64951e6514e2a7f436215e6662e2"
+    },
+    {
       "path": "web/strategy_library/codex_focus_medium_frontier_ge2/strategy.py",
       "sha256": "e982f77374b36fdf85acef646afb4005ad7e03d083c9f5018dcde71360be32f7"
     },
@@ -113,12 +125,20 @@
       "sha256": "3e85a71d6013e95dcc6f80bd995fe179159c631bc05c642b399f8d60e4e479a5"
     },
     {
+      "path": "web/strategy_library/codex_vol_contraction_acceleration/strategy.py",
+      "sha256": "b2eb3776df2832aa5e23059c9d7e6e4d10142afb6f6223ed9067bec442478957"
+    },
+    {
+      "path": "web/strategy_library/fresh_20261027_volatility_release/strategy.py",
+      "sha256": "6c61278dfacc97e1a97fa2e98712e54f096647a345c00c7c39e1d3254b8e2063"
+    },
+    {
       "path": "web/strategy_library/target_weight_reference/strategy.py",
       "sha256": "89be84ab65f9d15a31ad2886a1a7b0c725a5d3b2c42af52c4b6a93db1913222d"
     },
     {
-      "path": "strategy_library/builtin/offline_smoke.py",
-      "sha256": "f54643970a5c75ec004ffc55edb37c328bb2408ffbfa3d8f58d755a9219c7147"
+      "path": "web/strategy_library/trend_vol_adaptive_v1/strategy.py",
+      "sha256": "90689a8e21d1b1f066ce6554b10e5aa2f3ae09a5f939ca979ca3e1f1e9862de1"
     }
   ],
   "version": 1

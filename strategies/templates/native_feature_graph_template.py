@@ -50,7 +50,6 @@ STRATEGY_DESCRIPTION = {
     "exit": "Exits when momentum turns negative.",
     "ranking": "Ranks candidates by the finite twenty-day return.",
 }
-STRATEGY_LIMITS: dict[str, int] = {}
 
 
 def _native_feature_builder(values, stock_ids):
@@ -99,7 +98,6 @@ class Strategy(BaseStrategy):
     FEATURE_GRAPH = FEATURE_GRAPH
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
-    STRATEGY_LIMITS = STRATEGY_LIMITS
 
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         from strategies.api import compute_feature_batch

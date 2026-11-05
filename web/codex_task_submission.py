@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import os
 import threading
-from functools import partial
 from uuid import uuid4
 
 from web.codex_contract import normalize_request
@@ -25,8 +24,7 @@ def start_run(
         request = normalize_request(data)
     except (ValueError, TypeError, OverflowError) as exc:
         raise CodexRequestError(str(exc)) from exc
-    native = os.environ.get("WEB_CODEX_RESEARCH_TOOLS") == "1" and request["portfolio_engine"] != "fixed_rebalance"
-    resumed = _resume_task(resume_from, request, principal, native, runtime) if resume_from is not None else None
+    resumed = _resume_task(resume_from, request, principal, runtime) if resume_from is not None else None
     if request["portfolio_engine"] != "fixed_rebalance":
         if os.environ.get("WEB_CODEX_DEPLOYMENT_MODE", "local") != "local":
             raise CodexRequestError("托管模型认证尚未完成上线验收，不能使用本机操作者登录提供托管策略服务。", 503)
@@ -57,12 +55,7 @@ def start_run(
                 else {}
             ),
         )
-        target = runtime.execute_run
-        if native:
-            from web.codex_research_runtime import execute_research
-
-            target = partial(execute_research, runtime=runtime)
-        thread = threading.Thread(target=target, args=(lease, request), daemon=True, name=task_id)
+        thread = threading.Thread(target=runtime.execute_run, args=(lease, request), daemon=True, name=task_id)
         thread.start()
     except Exception as exc:
         runtime.finish(lease, "failed", error=str(exc))
@@ -70,7 +63,7 @@ def start_run(
     return runtime.get_run(task_id, principal=principal)
 
 
-def _resume_task(task_id, request, principal, native, runtime):
+def _resume_task(task_id, request, principal, runtime):
     from web.codex_sdk_config import NATIVE_TOOLS_VERSION
 
     resumed = runtime.get_run(task_id, principal=principal)
@@ -85,10 +78,8 @@ def _resume_task(task_id, request, principal, native, runtime):
     fixed_fields = set(request) - {"requirement", "iterations"}
     if any(resumed["request"].get(key) != request[key] for key in fixed_fields):
         raise CodexRequestError("继续会话不能改变固定回测条件。", 409)
-    if native and resumed.get("native_tools_version") != NATIVE_TOOLS_VERSION:
+    if resumed.get("native_tools_version") != NATIVE_TOOLS_VERSION:
         raise CodexRequestError("该历史会话没有当前原生工具合同，请创建新的策略任务。", 409)
-    if not native and resumed.get("native_tools_version"):
-        raise CodexRequestError("原生工具会话须使用相同研究模式继续。", 409)
     if pending_strategy_save(resumed, request):
         raise CodexRequestError("请先完成达标策略保存后再继续研究。", 409)
     return resumed

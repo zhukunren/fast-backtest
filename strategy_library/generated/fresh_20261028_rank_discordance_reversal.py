@@ -58,7 +58,7 @@ STRATEGY_META = {
     "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume"],
     "sort_spec": ["-candidate_priority"],
     "portfolio_num_j": 3,
-    "portfolio_num_i": 2,
+    "portfolio_num_i": 5,
     "use_index_timing": False,
     "use_board_timing": False,
     "require_board_member": False,
@@ -69,12 +69,12 @@ STRATEGY_META = {
 STRATEGY_SEMANTICS = {"strategy_type": "rule", "market": "A_share", "timeframe": "daily"}
 
 STRATEGY_DESCRIPTION = {
-    "family": "oscillator_and_closing_pressure_reversal",
-    "hypothesis": "During broad medium-term participation, short-horizon exhaustion with a close near the bottom of the observed range can represent terminal closing pressure. A reversal may occur without waiting for an intraday lower-wick confirmation.",
-    "information_roles": "Two-session exponential gain/loss ratio, weekly price discount and a low closing-range position describe stock exhaustion; relative activity scales closing pressure. Eligible-sample 50-session participation defines the ordinary trend regime, while the share with ratio<10 defines common extreme exhaustion. The latter permits a deeper stock-trend floor with a compatible structural failure boundary. Minimum 500 valid observations define every daily sample, and each calculation is independent within this module.",
-    "implementation": "Every indicator and helper is defined within this module. All windows are sorted and causal. No machine-learning fit/predict, learned weights, other-strategy import or shared derived results. Standard framework adapters own fills, costs and portfolio state.",
-    "iteration": "Coherent tail-state structural exits returned 47.37%, with 23.53% drawdown, 62.35% wins and 255 trades; they did not improve payoff. Test the role of activity in candidate ordering while leaving the complete eligibility and exit contract fixed: prefer closing weakness and weekly discount on quieter relative volume instead of multiplying by activity. A low-activity markdown may reflect scarce liquidity rather than sustained informed distribution, whereas the prior active-selling interpretation remains the tested alternative. More illiquid false discounts or weaker attention can lower response quality; all calculations and the full run remain strategy-local.",
-    "measurement": "20240101-20261027; frozen complete local panel through 20261027, original runtime universe, legacy execution, enabled costs and 3x2 slots.",
+    "family": "systemic_liquidation_relief",
+    "hypothesis": "A broad liquidation followed by the first positive market median may create relief among stocks with substantial prior losses and a current confirmed positive response. Prior liquidation depth may retain more response potential than simply ranking the strongest current gain.",
+    "information_roles": "The eligible joint sample supplies past liquidation and current first-positive median confirmation. Stock loss is measured over the five sessions before the current response; positive return and a strong close confirm current stabilization. Candidate order uses that already observed prior loss depth and closing location, not a label-trained expected return. Completion/failure states and all stock indicators remain independently inside this source.",
+    "implementation": "All features, aggregates, formulas and helpers are implemented independently in this module. No qualified strategy is referenced, no other computed results are consumed, and no fitted predictor, label-trained score or portfolio-state simulation is used. Actual fills, costs, T+1, holdings and NAV belong to the framework.",
+    "iteration": "Early negative-market easing with positive stocks returned -10.46% over only 60 trades, with 53.33% wins; retain the tested first-positive market confirmation that had 342 trades and 62.57% wins. Test a single selection-role change relative to that benchmark: rank prior five-session liquidation depth times current closing strength, instead of today's gain times closing strength. Paying for the largest already observed response may leave little continuation after next-open entry; this remains an unproven explanation. Every stock entry threshold, exit, fee, date and slot remains fixed. More deeply damaged stocks can fail to recover or reverse after an initial bounce.",
+    "measurement": "20240101-20261027, identical frozen local stock data, original configured universe, legacy execution, enabled costs, next-open entry and signal-close/T+1 rules. 3x5 slots.",
     "required_targets": "Strict cumulative return >4.0, maximum drawdown <0.30, actual-segment win rate >0.60, actual-segment trade count >150 and slot product >4.",
 }
 STRATEGY_LIMITS: dict[str, int] = {}
@@ -111,86 +111,87 @@ def _compute_panel_features(df: pd.DataFrame, universe_eligible=None) -> pd.Data
     out = df.sort_values(["stock_code", "trade_date"], kind="mergesort").copy()
     g = out.groupby("stock_code", sort=False)
     out["ret1"] = g["close"].pct_change(1, fill_method=None)
-    out["ret2"] = g["close"].pct_change(2, fill_method=None)
-    for w in (5, 50):
+    out["ret5"] = g["close"].pct_change(5, fill_method=None)
+    out["prior_ret5"] = g["close"].shift(1) / g["close"].shift(6) - 1
+    out["previous_ret1"] = out["ret1"].groupby(out["stock_code"], sort=False).shift(1)
+    for w in (5, 20):
         out[f"ma{w}"] = g["close"].transform(lambda a: a.rolling(w).mean())
     change = g["close"].diff()
-    up = (
+    gain = (
         change.clip(lower=0)
         .groupby(out["stock_code"], sort=False)
         .transform(lambda a: a.ewm(alpha=0.5, adjust=False, min_periods=2).mean())
     )
-    down = (
+    loss = (
         (-change.clip(upper=0))
         .groupby(out["stock_code"], sort=False)
         .transform(lambda a: a.ewm(alpha=0.5, adjust=False, min_periods=2).mean())
     )
-    out["exhaustion_ratio"] = 100 * up / (up + down).replace(0, np.nan)
-    out["weekly_price_ratio"] = out["close"] / out["ma5"]
-    candle_range = (out["high"] - out["low"]).replace(0, np.nan)
-    out["closing_strength"] = (out["close"] - out["low"]) / candle_range
-    out["relative_volume"] = out["volume"] / g["volume"].transform(lambda a: a.shift(1).rolling(20).mean())
-    mature = eligible.reindex(out.index) & out["ma50"].notna()
-    counts = mature.astype(int).groupby(out["trade_date"], sort=True).sum()
-    above_mean = out["close"].gt(out["ma50"]).astype(float).where(mature)
-    participation = above_mean.groupby(out["trade_date"], sort=True).mean().where(counts >= 500)
-    out["trend_participation"] = out["trade_date"].map(participation)
-    current_sample = eligible.reindex(out.index) & out["ret1"].notna()
-    current_count = current_sample.astype(int).groupby(out["trade_date"], sort=True).sum()
-    decline_share = (
-        out["ret1"]
-        .lt(0)
-        .astype(float)
-        .where(current_sample)
-        .groupby(out["trade_date"], sort=True)
-        .mean()
-        .where(current_count >= 500)
+    out["exhaustion_ratio"] = 100 * gain / (gain + loss).replace(0, np.nan)
+    out["price_ratio20"] = out["close"] / out["ma20"]
+    out["closing_strength"] = (out["close"] - out["low"]) / (out["high"] - out["low"]).replace(0, np.nan)
+    out["relative_volume"] = out["volume"] / g["volume"].transform(lambda a: a.shift(1).rolling(20).mean()).replace(
+        0, np.nan
     )
-    out["common_decline_share"] = out["trade_date"].map(decline_share)
-    oscillator_sample = eligible.reindex(out.index) & out["exhaustion_ratio"].notna()
-    oscillator_count = oscillator_sample.astype(int).groupby(out["trade_date"], sort=True).sum()
-    exhausted_share = (
-        out["exhaustion_ratio"]
-        .lt(10)
-        .astype(float)
-        .where(oscillator_sample)
-        .groupby(out["trade_date"], sort=True)
-        .mean()
-        .where(oscillator_count >= 500)
+    valid = eligible.reindex(out.index) & out["ma20"].notna() & out["ret5"].notna() & out["exhaustion_ratio"].notna()
+    sample = pd.DataFrame(
+        {
+            "date": out["trade_date"],
+            "r1": out["ret1"].where(valid),
+            "r5": out["ret5"].where(valid),
+            "cold": out["exhaustion_ratio"].lt(10).astype(float).where(valid),
+            "hot": out["exhaustion_ratio"].gt(65).astype(float).where(valid),
+        }
     )
-    out["market_exhaustion_share"] = out["trade_date"].map(exhausted_share)
-    setup = (
-        (out["exhaustion_ratio"] < 25)
-        & (out["closing_strength"] < 0.20)
-        & ((out["trend_participation"] > 0.60) | (out["market_exhaustion_share"] > 0.60))
-        & (out["common_decline_share"] > 2 / 3)
-        & out["ret1"].between(-0.08, -0.005)
-        & (
-            (out["close"] > out["ma50"] * 0.95)
-            | ((out["market_exhaustion_share"] > 0.60) & (out["close"] > out["ma50"] * 0.70))
+    daily = (
+        sample.groupby("date", sort=True)
+        .agg(
+            median1=("r1", "median"),
+            median5=("r5", "median"),
+            cold_share=("cold", "mean"),
+            hot_share=("hot", "mean"),
+            count=("r1", "count"),
         )
-        & out["weekly_price_ratio"].between(0.90, 0.99)
-        & out["relative_volume"].between(0.5, 3.0)
-    ).fillna(False)
-    out["exhaustion_setup"] = setup
+        .sort_index()
+    )
+    enough = daily["count"].ge(500)
+    daily.loc[~enough, ["median1", "median5", "cold_share", "hot_share"]] = np.nan
+    extreme = (daily["cold_share"].gt(0.60) & daily["median5"].lt(-0.04)).fillna(False)
+    recent_extreme = extreme.astype(float).shift(1).rolling(5, min_periods=1).max()
+    first_positive = daily["median1"].gt(0) & daily["median1"].shift(1).le(0)
+    setup = (recent_extreme.gt(0) & first_positive & enough).fillna(False)
+    positive_two = daily["median1"].gt(0).astype(int).rolling(2).sum().eq(2)
+    completed = (daily["hot_share"].gt(0.70) & positive_two & enough).fillna(False)
+    renewed = (daily["cold_share"].gt(daily["cold_share"].shift(1)) & daily["median1"].lt(-0.03) & enough).fillna(False)
+    out["market_relief_setup"] = out["trade_date"].map(setup).fillna(False)
+    out["market_relief_complete"] = out["trade_date"].map(completed).fillna(False)
+    out["renewed_market_stress"] = out["trade_date"].map(renewed).fillna(False)
     return out.reindex(df.index)
 
 
 def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     out = df.copy()
     c = out["close"]
-    buy = out["exhaustion_setup"].copy()
+    buy = (
+        out["market_relief_setup"]
+        & out["prior_ret5"].between(-0.40, -0.06)
+        & out["ret1"].between(0.005, 0.08)
+        & (out["ret1"] > out["previous_ret1"])
+        & out["price_ratio20"].between(0.60, 0.98)
+        & (out["closing_strength"] > 0.60)
+        & out["relative_volume"].between(0.50, 5.0)
+    ).fillna(False)
     sell = (
-        (out["exhaustion_ratio"] > 65)
-        | ((out["closing_strength"] > 0.80) & (out["ret1"] > 0.03))
-        | (c > out["ma5"])
-        | (out["weekly_price_ratio"] < 0.90)
-        | (c < out["ma50"] * np.where(out["market_exhaustion_share"] > 0.60, 0.65, 0.90))
+        (out["exhaustion_ratio"] > 75)
+        | (c > out["ma5"] * 1.05)
         | (out["ret1"] < -0.08)
+        | (out["price_ratio20"] < 0.50)
+        | out["market_relief_complete"]
+        | out["renewed_market_stress"]
     ).fillna(False)
     buy &= ~sell
-    pressure = (1 - out["closing_strength"]) * (1 - out["weekly_price_ratio"]) / out["relative_volume"].clip(lower=0.1)
-    out["candidate_priority"] = pressure.replace([np.inf, -np.inf], np.nan).fillna(-1e9)
+    score = (-out["prior_ret5"]).clip(lower=0) * out["closing_strength"]
+    out["candidate_priority"] = score.replace([np.inf, -np.inf], np.nan).fillna(-1e9)
     return buy, sell, out
 
 

@@ -300,7 +300,7 @@ def test_build_panel_normalizes_source_and_env_overrides(monkeypatch) -> None:
     assert cfg.incomplete_ohlcv_policy == "reject"
 
 
-@pytest.mark.parametrize("source", ["off", "panel", "mysql"])
+@pytest.mark.parametrize("source", ["off", "panel", "mysql", "hot"])
 def test_build_panel_rejects_removed_source_aliases(source: str) -> None:
     with pytest.raises(ValueError, match="panel.source only supports parquet"):
         build_panel(_parser({"panel": {"source": source}}))

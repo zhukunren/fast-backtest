@@ -18,6 +18,7 @@ from core.exceptions import ConfigurationError, DataValidationError
 from core.panel_contracts import FeatureBatch
 from core.panel_storage import PanelIndex, _prepare_mapped_index_arrays, _readonly, _readonly_int
 from strategies.base import BaseStrategy
+from strategies.shared_feature_adapter import CompiledPanelHookPlan
 
 pytestmark = pytest.mark.unit
 
@@ -140,7 +141,11 @@ def test_stock_range_feature_tasks_receive_panel_views_without_dataframes():
         return FeatureBatch(columns={"score": np.asarray(view.column("close"), dtype=float).copy()})
 
     class _Descriptor:
-        plan = SimpleNamespace(execute_features=execute_features, author_hook_compatibility=True)
+        plan = SimpleNamespace(
+            shared_plan=SimpleNamespace(
+                execution_mode="panel", feature_plan=CompiledPanelHookPlan("test.partition", "", execute_features)
+            )
+        )
 
     from backtest.engine_batch_parallel_support import _execute_stock_feature_partition
 

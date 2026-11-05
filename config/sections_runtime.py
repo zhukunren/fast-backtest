@@ -248,15 +248,6 @@ def build_performance(parser: configparser.ConfigParser) -> PerformanceConfig:
     )
 
 
-def _normalize_panel_source(raw: str) -> str:
-    value = str(raw or "").strip().lower()
-    if not value:
-        return "parquet"
-    if value not in {"parquet", "hot"}:
-        raise ValueError("panel.source only supports parquet or hot")
-    return value
-
-
 def _normalize_incomplete_ohlcv_policy(raw: str) -> str:
     value = str(raw or "drop_warn").strip().casefold()
     if value not in {"drop_warn", "reject"}:
@@ -265,8 +256,9 @@ def _normalize_incomplete_ohlcv_policy(raw: str) -> str:
 
 
 def build_panel(parser: configparser.ConfigParser) -> PanelConfig:
-    source = _normalize_panel_source(
+    source = (
         _pick_section_text(parser, "panel", "source", env="PRICE_PANEL_SOURCE", fallback="parquet", lower=True)
+        or "parquet"
     )
     path = _pick_section_text(
         parser,
@@ -287,7 +279,6 @@ def build_panel(parser: configparser.ConfigParser) -> PanelConfig:
             lower=True,
         )
     )
-    hot_root = _pick_section_text(parser, "panel", "hot_root", env="PRICE_PANEL_HOT_ROOT", fallback="", default="")
     pit_snapshot_root = _pick_section_text(
         parser, "panel", "pit_snapshot_root", env="PIT_SNAPSHOT_ROOT", fallback="", default=""
     )
@@ -301,7 +292,6 @@ def build_panel(parser: configparser.ConfigParser) -> PanelConfig:
         source=source,
         path=path,
         incomplete_ohlcv_policy=incomplete_ohlcv_policy,
-        hot_root=hot_root,
         pit_snapshot_root=pit_snapshot_root,
         pit_snapshot_id=pit_snapshot_id,
         pit_snapshot_version=pit_snapshot_version,

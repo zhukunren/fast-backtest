@@ -23,6 +23,7 @@ MANIFEST_PATH = ROOT / "config" / "change-impact.json"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from tools.change_surface_metrics import build_change_surface_metrics
+from tools.module_inventory import load_tool_entries
 from tools.quality_gate_process import (
     DEFAULT_HEARTBEAT_SECONDS,
     elapsed_text,
@@ -114,13 +115,18 @@ def load_manifest(path: Path = MANIFEST_PATH) -> tuple[tuple[Rule, ...], str, di
 
     rules: list[Rule] = []
     seen_ids: set[str] = set()
+    inventory_path = path.with_name("module_inventory.json")
+    registered = load_tool_entries(inventory_path) if inventory_path.is_file() or path == MANIFEST_PATH else {}
     for raw in raw_rules:
         if not isinstance(raw, dict):
             raise ValueError("change-impact rule must be an object")
         rule_id = str(raw.get("id") or "").strip()
         if not rule_id or rule_id in seen_ids:
             raise ValueError(f"duplicate or empty change-impact rule id: {rule_id!r}")
-        patterns = tuple(str(item).strip() for item in raw.get("patterns", ()) if str(item).strip())
+        patterns = _sorted_unique(
+            [str(item).strip() for item in raw.get("patterns", ()) if str(item).strip()]
+            + [name for name, entry in registered.items() if entry.get("change_rule") == rule_id]
+        )
         local_gates = tuple(str(item).strip() for item in raw.get("local_gates", ()) if str(item).strip())
         if not patterns or not local_gates:
             raise ValueError(f"change-impact rule {rule_id!r} needs patterns and local_gates")
@@ -143,6 +149,9 @@ def load_manifest(path: Path = MANIFEST_PATH) -> tuple[tuple[Rule, ...], str, di
     if default_rule != "unknown":
         raise ValueError("change-impact manifest default_rule must be 'unknown'")
     rule_ids = {rule.rule_id for rule in rules}
+    unknown_tool_rules = {entry["change_rule"] for entry in registered.values() if "change_rule" in entry} - rule_ids
+    if unknown_tool_rules:
+        raise ValueError(f"tool registry has unknown change rules: {sorted(unknown_tool_rules)}")
     unknown_authority_ids = set(authority_docs) - rule_ids - {default_rule}
     if unknown_authority_ids:
         raise ValueError(f"authority_docs has unknown rule ids: {sorted(unknown_authority_ids)}")

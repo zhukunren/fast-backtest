@@ -1,0 +1,18 @@
+\begin{table}[tb]
+\centering\small
+\caption{Post hoc timing diagnostic: five new processes per cell with randomized implementation order, reported as median [minimum, maximum] seconds. The original series remains separate in Appendix~\ref{app:benchmark}. Every run still passes exact common-task account checks; CPU and Backtrader phase times are included in the artifact.}\label{tab:revision_benchmark}
+\begin{tabular}{llrrr}
+\toprule
+Stocks $\times$ days & Pipeline & Setup + first & Repeat & Changed \\
+\midrule
+64$\times$252 & JSHS & 2.65 [2.51, 6.82] & 1.36 [0.40, 1.59] & 1.41 [1.35, 1.59] \\
+64$\times$252 & Backtrader & 1.88 [1.81, 1.97] & 0.92 [0.89, 1.25] & 7.85 [6.69, 8.15] \\
+64$\times$252 & VBT Numba & 66.45 [64.87, 68.31] & 0.14 [0.14, 0.17] & 0.15 [0.13, 0.19] \\
+64$\times$252 & VBT Rust & 10.20 [6.95, 10.72] & 0.15 [0.13, 0.18] & 0.15 [0.13, 0.17] \\
+64$\times$756 & JSHS & 2.87 [2.55, 5.29] & 1.93 [1.46, 2.10] & 2.19 [1.98, 2.50] \\
+64$\times$756 & Backtrader & 9.26 [7.82, 11.62] & 24.42 [21.97, 26.00] & 25.27 [23.64, 25.56] \\
+64$\times$756 & VBT Numba & 69.09 [64.84, 73.65] & 0.20 [0.19, 0.21] & 0.21 [0.21, 0.22] \\
+64$\times$756 & VBT Rust & 10.17 [7.49, 31.24] & 0.19 [0.19, 0.26] & 0.20 [0.19, 0.24] \\
+\bottomrule
+\end{tabular}
+\end{table}

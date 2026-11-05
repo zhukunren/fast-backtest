@@ -80,6 +80,9 @@ def test_finalize_raw_signals_applies_window_timing_and_terminal_rules() -> None
 
     assert buy.tolist() == [True, False, False, False, False]
     assert sell.tolist() == [True, True, False, True, False]
+    assert diagnostics["candidates_before_timing"] == 3
+    assert diagnostics["candidates_after_timing"] == 2
+    assert diagnostics["blocked_candidate_count"] == 1
     assert diagnostics["terminal_buy_removed"] == 1
     assert buy.flags.writeable is False
 
@@ -241,3 +244,45 @@ def test_argpartition_topn_boundary_matches_full_stable_sort(sort_spec) -> None:
     bounded = _stable_sort_rows(bounded_rows, view=panel_view, sort_spec=list(sort_spec))[:candidate_n]
 
     assert bounded.tolist() == full.tolist()
+
+
+@pytest.mark.parametrize("index_timing", [False, True])
+@pytest.mark.parametrize("board_filter", [False, True])
+@pytest.mark.parametrize("has_signals", [False, True])
+def test_timing_counts_exclude_window_universe_and_terminal_filters(index_timing, board_filter, has_signals) -> None:
+    frame = pd.DataFrame(
+        {
+            "stock_code": ["AAA.SZ"] * 3 + ["BBB.SZ"] * 3,
+            "trade_date": pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-03"] * 2),
+            "open": [10.0] * 6,
+            "high": [10.0] * 6,
+            "low": [10.0] * 6,
+            "close": [10.0] * 6,
+            "volume": [100.0] * 6,
+            "__universe_eligible": [True, True, True, True, False, True],
+            "time_ok": [False, True, False, False, True, True],
+        }
+    )
+    panel, store = _price_panel(frame)
+    raw = np.full(6, has_signals, dtype=bool)
+    raw.setflags(write=False)
+    buy, sell, diagnostics = finalize_raw_signals(
+        panel,
+        store,
+        buy_raw=raw,
+        sell_raw=raw,
+        spec=_spec(use_index_timing=index_timing, require_board_member=board_filter),
+        execution_policy=_policy("next_open"),
+        start_eval="2024-01-02",
+        end_eval="2024-01-03",
+        additional_buy_mask=np.array([True, True, True, True, True, False]) if board_filter else None,
+    )
+    before = 3 if has_signals else 0
+    after = (3 - int(index_timing) - int(board_filter)) if has_signals else 0
+    assert diagnostics["candidates_before_timing"] == before
+    assert diagnostics["candidates_after_timing"] == after
+    assert diagnostics["blocked_candidate_count"] == before - after
+    assert diagnostics["terminal_buy_removed"] == (after - 1 if has_signals else 0)
+    assert buy.tolist() == [False, has_signals, False, False, False, False]
+    assert sell.tolist() == [False, has_signals, has_signals, False, has_signals, has_signals]
+    assert raw.tolist() == [has_signals] * 6

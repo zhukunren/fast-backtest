@@ -15,8 +15,9 @@ from core.caching.plan_cache import ExecutionCache, NodeCacheKey
 from core.panel_contracts import FeatureBatch, SignalBatch
 from core.panel_native import ColumnStore, PricePanel
 from core.panel_storage import frame_memory_bytes
+from strategies.api import SharedBaseRef, SharedFeatureGraph
 from strategies.base import BaseStrategy
-from strategies.protocol import FeatureGraph, StrategyPlan
+from strategies.protocol import StrategyPlan
 
 pytestmark = pytest.mark.unit
 
@@ -49,23 +50,20 @@ def test_node_reuse_preserves_features_and_recomputes_signals(monkeypatch, threa
     strategy = _StageCacheStrategy()
     graph = None
     if graph_enabled:
-        graph = FeatureGraph()
+        graph = SharedFeatureGraph()
         graph.add(
             node_id="feature",
-            outputs=("feature",),
-            inputs=("close",),
-            kernel=strategy.compute_features,
+            operation_id="multiply_scalar",
+            output_name="feature",
+            inputs=(SharedBaseRef("close"),),
+            params={"scalar": 2.0},
             scope="stock",
-            parallel_safe=True,
-            backend="numpy",
-            source_hash="stage-cache-test",
         )
     plan = StrategyPlan.compile(
         module_path="tests.stage_cache",
         contract_hash="fixture-contract",
         strategy=strategy,
         execution_mode="panel",
-        legacy_stock_parallel_safe=True,
         feature_graph=graph,
     )
     plan = replace(plan, shared_plan=replace(plan.shared_plan, source_sha256="fixture-source"))

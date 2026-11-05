@@ -1,0 +1,14 @@
+\begin{table}[tb]
+\centering\small
+\caption{Post hoc paired controls at 120 seconds. Direct (D) evaluates all batch members; streaming (S) evaluates the top two after scoring. Both use the same batch order. Full scoring costs are charged; successful-call-only values happen to coincide at this budget. These are conditional schedule averages, not market-population probabilities.}\label{tab:paired}
+\begin{tabular}{llrrrr}
+\toprule
+Scenario & Batch order & $P_D(\geq1)$ & $P_S(\geq1)$ & $E[N_D]$ & $E[N_S]$ \\
+\midrule
+2022--2023 & Frozen & 1.000 & 1.000 & 1.00 & 1.00 \\
+2022--2023 & Permuted & 0.733 & 0.323 & 0.89 & 0.32 \\
+2024--2025 & Frozen & 1.000 & 1.000 & 5.00 & 2.00 \\
+2024--2025 & Permuted & 0.970 & 0.729 & 2.77 & 1.01 \\
+\bottomrule
+\end{tabular}
+\end{table}

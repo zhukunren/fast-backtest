@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Iterable
 
-FIELD_CATALOG_VERSION = "1.0"
+FIELD_CATALOG_VERSION = "1.2"
 BASE_INPUT_FIELDS = ("trade_date", "stock_code", "open", "high", "low", "close", "volume")
 STANDARD_SIGNAL_FIELDS = ("buy_signal", "buy_signal_raw", "direction", "sell_signal", "sell_signal_raw")
 FRAMEWORK_RESERVED_FIELDS = (*BASE_INPUT_FIELDS, *STANDARD_SIGNAL_FIELDS, "next_up_limit_ok")
@@ -41,6 +41,14 @@ class StrategyField:
 _FIELDS = (
     StrategyField("amount", "optional_input", "float", "CNY_thousand", description="Daily turnover amount."),
     StrategyField("close", "base_input", "float", "CNY"),
+    StrategyField(
+        "float_share",
+        "optional_input",
+        "float",
+        "ten_thousand_shares",
+        nullable=True,
+        description="Vendor-reported circulating shares; verify report availability before use.",
+    ),
     StrategyField("high", "base_input", "float", "CNY"),
     StrategyField("low", "base_input", "float", "CNY"),
     StrategyField("net_amount", "optional_input", "float", "CNY_ten_thousand"),
@@ -51,6 +59,14 @@ _FIELDS = (
     StrategyField("pre_close", "optional_input", "float", "CNY"),
     StrategyField("stock_code", "key", "string"),
     StrategyField("stock_name", "optional_input", "string", nullable=True),
+    StrategyField(
+        "total_share",
+        "optional_input",
+        "float",
+        "ten_thousand_shares",
+        nullable=True,
+        description="Vendor-reported issued shares; capitalization and availability lags belong to the strategy.",
+    ),
     StrategyField("trade_date", "key", "datetime64[ns]"),
     StrategyField("volume", "base_input", "float", "share", aliases=("vol",)),
 )

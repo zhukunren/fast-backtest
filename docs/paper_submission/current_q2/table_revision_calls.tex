@@ -1,0 +1,27 @@
+\begin{table}[tb]
+\centering\small
+\caption{All original scoring calls. Outer cost includes fresh-thread setup and attempt handling. Turn-event time is not server-only compute; missing completion is retained as missing. The per-call CSV also includes generation and alternate-prompt calls, timestamps, diagnostics, and source hashes.}\label{tab:calls}
+\begin{tabular}{lllrrr}
+\toprule
+Judge batch & Attempt & Status & Outer s & Thread s & Turn-event s \\
+\midrule
+astra-01 & 01 & OK & 69.63 & 1.77 & 67.84 \\
+astra-02 & 01 & OK & 55.97 & 0.21 & 55.75 \\
+astra-03 & 01 & OK & 33.54 & 0.20 & 33.34 \\
+astra-04 & 01 & OK & 66.27 & 0.23 & 66.04 \\
+astra-05 & 01 & OK & 46.16 & 0.27 & 45.87 \\
+astra-06 & 01 & OK & 50.00 & 0.24 & 49.75 \\
+astra-07 & 01 & OK & 49.68 & 0.24 & 49.43 \\
+astra-08 & 01 & Failed & 4194.14 & 0.40 & -- \\
+astra-08 & 02 & OK & 134.68 & 9.71 & 124.93 \\
+sol-01 & 01 & OK & 46.00 & 2.91 & 42.94 \\
+sol-02 & 01 & OK & 42.85 & 0.63 & 42.22 \\
+sol-03 & 01 & OK & 37.98 & 0.70 & 37.27 \\
+sol-04 & 01 & OK & 39.59 & 0.45 & 39.10 \\
+sol-05 & 01 & OK & 33.87 & 0.89 & 32.97 \\
+sol-06 & 01 & OK & 39.17 & 0.64 & 38.42 \\
+sol-07 & 01 & OK & 42.27 & 0.74 & 41.52 \\
+sol-08 & 01 & OK & 40.20 & 1.59 & 38.59 \\
+\bottomrule
+\end{tabular}
+\end{table}

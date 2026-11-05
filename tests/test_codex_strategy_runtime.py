@@ -19,7 +19,7 @@ def test_codex_strategy_top_level_help_lists_all_commands(flag, capsys) -> None:
     captured = capsys.readouterr()
     assert rc == 0
     assert captured.err == ""
-    for command in ("backtest", "validate", "capabilities", "fields", "scaffold", "check", "compile"):
+    for command in ("backtest", "validate", "capabilities", "fields", "scaffold", "check", "compile", "contract"):
         assert command in captured.out
 
 

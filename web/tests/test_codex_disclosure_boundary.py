@@ -9,6 +9,7 @@ import pandas as pd
 import pytest
 
 from strategies.authoring.capabilities import capability_payload
+from strategies.authoring.capability_details import capability_details
 from strategies.authoring.public_contract import public_authoring_contract
 from web.codex_contract import normalize_request
 from web.codex_process_environment import sdk_process_environment
@@ -123,19 +124,18 @@ def test_timing_guidance_distinguishes_engine_support_from_unverified_inputs(eng
     # Selection guidance carries no ready-made investment formulas in the default prompt.
     assert "examples" not in timing
     design = contract["strategy_design"]
-    assert design["record_in"] == timing["record_in"]
+    assert design["record_in"] == "description.profile.buy_logic"
     assert design["mandatory_comparison_runs"] is False
-    custom = contract["custom_cross_section"]
+    custom = capability_details("panel_features", request)["custom_cross_section"]
     assert custom["availability"] == "requires_inputs"
     assert custom["data_availability"] == "not_inspected"
     assert custom["builtins_are_exhaustive"] is False
     assert custom["entry_points"]["metadata"] == {"execution_mode": "panel", "feature_scope": "cross_section"}
     assert custom["entry_points"]["requires_builtin_operation"] is False
-    assert timing["record_in"] == "description.profile.buy_logic"
-    assert timing["iteration_policy"]["fixed_conditions"] is True
-    assert timing["iteration_policy"]["same_strategy"] is True
-    assert timing["iteration_policy"]["stop_on_first_valid_target_pass"] is True
-    assert timing["iteration_policy"]["mandatory_comparison_runs"] is False
+    assert contract["iteration_feedback"]["fixed_conditions"] is True
+    assert contract["iteration_feedback"]["same_strategy"] is True
+    assert contract["iteration_feedback"]["stop_on_first_valid_target_pass"] is True
+    assert contract["iteration_feedback"]["mandatory_comparison_runs"] is False
     assert json.dumps(request, sort_keys=True) == original
 
 
@@ -145,18 +145,17 @@ def test_single_timing_guidance_does_not_advertise_a_full_market_panel():
     assert constraints["market_scope"] == "stock_history_only"
     assert constraints["data_availability"] == "not_inspected"
     assert constraints["index_board_timing"]["status"] == "requires_path_verification"
-    assert public_authoring_contract(request)["custom_cross_section"]["availability"] == "unsupported"
+    assert capability_details("panel_features", request)["custom_cross_section"]["availability"] == "unsupported"
     capabilities = {item["id"]: item for item in public_authoring_contract(request)["capabilities"]}
     assert capabilities["cross_section"]["availability"] == "unavailable"
 
 
 def test_fixed_rebalance_does_not_advertise_a_custom_feature_hook():
-    from strategies.authoring.public_contract import _custom_cross_section
-
     # Fixed allocations bypass SDK authoring and do not have a panel example;
     # validate the mode boundary without sending them through that unused path.
     request = _request(portfolio_engine="fixed_rebalance", target_weights={"300001.SZ": 1.0})
-    custom = _custom_cross_section(request)
+    custom = capability_details("panel_features", request)["custom_cross_section"]
+    assert public_authoring_contract(request)["example"] is None
     assert custom["availability"] == "unsupported"
     assert custom["data_availability"] == "not_inspected"
 
@@ -287,12 +286,14 @@ def test_conversation_actions_are_business_flags_without_private_session_identit
     task = {
         "public_contract_version": "web-strategy-authoring-v1",
         "thread_id": "private-thread",
+        "native_tools_version": "strategy-tools-v1",
         "request": {"portfolio_engine": "slot_broker"},
         "status": "generating",
         "running": True,
     }
     assert public_run(task)["can_steer"] is True and public_run(task)["can_continue"] is False
     assert public_run({**task, "running": False})["can_continue"] is True
+    assert public_run({**task, "running": False, "native_tools_version": None})["can_continue"] is False
     assert "private-thread" not in json.dumps(public_run(task))
     for ending in (
         {"tool_qualified": True},

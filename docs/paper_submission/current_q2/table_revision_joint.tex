@@ -1,0 +1,13 @@
+\begin{table}[tb]
+\centering\small
+\caption{Amortized joint tasks at 600 seconds, with randomly permuted batches. Each evaluated program pays both scenarios' costs; scoring is paid once. Entries are expected reward counts. The full direct pool costs 1,024.43 seconds and is not exhausted at this budget. Full-cost global Astra completes no evaluation.}\label{tab:joint}
+\begin{tabular}{lrrrrr}
+\toprule
+Reward definition & Pool & Direct & Stream full & Stream succ. & Global succ. \\
+\midrule
+Either scenario & 12 & 6.97 & 3.25 & 5.76 & 3.79 \\
+Both scenarios & 4 & 2.33 & 1.00 & 2.30 & 2.00 \\
+Program--scenario pairs & 16 & 9.30 & 4.25 & 8.06 & 5.79 \\
+\bottomrule
+\end{tabular}
+\end{table}

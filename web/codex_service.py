@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -11,14 +10,13 @@ import sys
 import threading as threading
 import time
 from contextlib import closing
+from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
 
 from core.local_artifact_paths import cache_root, temporary_workspace_dir
 from web.backtest_queue import WebWorkerSettings, available_memory_bytes
 from web.codex_contract import (
-    RESPONSE_SCHEMA,
-    authoring_prompt,
     execution_overrides,
     fixed_candidate,
     installation_config,
@@ -28,7 +26,7 @@ from web.codex_contract import (
 )
 from web.codex_contract import normalize_request as normalize_request
 from web.codex_identity import OPERATOR, CodexPrincipal
-from web.codex_result_projection import candidate_feedback, public_error, summary_feedback
+from web.codex_result_projection import public_error, summary_feedback
 from web.codex_runtime_port import Cancelled as Cancelled
 from web.codex_runtime_port import CodexRequestError as CodexRequestError
 from web.codex_runtime_port import CodexRuntimePort
@@ -327,82 +325,53 @@ def _execution_settings(lease, request, replay_candidate):
     return settings, fixed, configured
 
 
-def execute_run(lease, request: dict, *, bridge_factory=CodexBridge, backtest=_backtest, replay_candidate=None) -> None:
-    from strategies.authoring.public_contract import iteration_prompt
+def _execute_candidate_once(lease, request, candidate, *, settings, backtest) -> str:
+    """Evaluate a fixed configuration or saved candidate exactly once."""
+    source_path, run_root = _paths(lease.task_id)
+    run_root.mkdir(parents=True, exist_ok=True)
+    _checkpoint(lease)
+    source, description = validate_candidate(candidate, request)
+    source_path.parent.mkdir(parents=True, exist_ok=True)
+    source_path.write_text(source, encoding="utf-8", newline="\n")
+    lease.update_metadata(status="backtesting", iteration=1)
+    lease.set_current("正在执行真实回测")
+    summary = backtest(source_path, run_root / "iteration_01", request, lease, settings)
+    _checkpoint(lease)
+    passed = qualified(summary, request)
+    valid = valid_backtest(summary, request)
+    debug_passed = request.get("run_mode") == "single" and valid
+    lease.append_result(
+        {"iteration": 1, "validated": debug_passed, **summary_feedback(summary, request, valid=valid, qualified=passed)}
+    )
+    (run_root / "candidate.py").write_text(source, encoding="utf-8", newline="\n")
+    (run_root / "strategy_description.json").write_text(
+        json.dumps(description, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    (run_root / "config.ini").write_text(installation_config(request), encoding="utf-8")
+    lease.update_metadata(source_hash=description["source"]["sha256"])
+    return "validated" if debug_passed else "qualified" if passed else "unmet"
 
-    bridge = None
-    terminal = "unmet"
-    error = ""
+
+def execute_run(lease, request: dict, *, bridge_factory=CodexBridge, backtest=None, replay_candidate=None) -> None:
+    """Own the lifecycle for native research and deterministic candidate replay."""
+    from web.codex_research_runtime import ResearchCompleted, ResearchSession
+
+    runtime = replace(runtime_port(), backtest=backtest or _backtest)
+    bridge, session = None, None
+    terminal, error = "unmet", ""
     try:
-        settings, fixed, configured = _execution_settings(lease, request, replay_candidate)
-        source_path, run_root = _paths(lease.task_id)
-        run_root.mkdir(parents=True, exist_ok=True)
-        prompt = "" if configured else authoring_prompt(ROOT, request)
-        if not configured:
-            bridge = bridge_factory()
-        steering = {"sequence": 0}
-
-        def model_checkpoint():
-            _checkpoint(lease)
-            active = get_run(lease.task_id)
-            sequence = int(active.get("steer_sequence", 0))
-            if sequence > steering["sequence"]:
-                bridge._send({"op": "steer", "text": active["steer_message"]})
-                steering["sequence"] = sequence
-
-        for iteration in range(1, request["iterations"] + 1):
-            _checkpoint(lease)
-            lease.update_metadata(status="generating", iteration=iteration)
-            lease.set_current("正在准备固定权重配置" if configured else "Codex 正在生成策略")
-            if configured:
-                candidate = replay_candidate if replay_candidate is not None else fixed_candidate(request)
-            else:
-                response = bridge.call(
-                    "generate",
-                    model=request["model"],
-                    prompt=prompt,
-                    schema=RESPONSE_SCHEMA,
-                    timeout=600,
-                    checkpoint=model_checkpoint,
-                    memory_bytes=settings.memory_bytes,
-                    on_activity=lambda activity: lease.set_current("Codex 正在研究与编写策略"),
-                    resume_thread_id=get_run(lease.task_id).get("resume_thread_id") if iteration == 1 else None,
-                )
-                lease.update_metadata(thread_id=response["thread_id"])
-                candidate = response["response"]
-            try:
-                source, description = validate_candidate(candidate, request)
-            except (ValueError, TypeError, SyntaxError) as exc:
-                feedback = {"iteration": iteration, **candidate_feedback(exc)}
-                lease.append_result(feedback)
-                prompt = iteration_prompt(feedback)
-                continue
-            _checkpoint(lease)
-            source_path.parent.mkdir(parents=True, exist_ok=True)
-            source_path.write_text(source, encoding="utf-8", newline="\n")
-            lease.update_metadata(status="backtesting")
-            lease.set_current("正在执行真实回测")
-            summary = backtest(source_path, run_root / f"iteration_{iteration:02d}", request, lease, settings)
-            _checkpoint(lease)
-            passed = qualified(summary, request)
-            valid = valid_backtest(summary, request)
-            debug_passed = request.get("run_mode") == "single" and valid
-            result = {
-                "iteration": iteration,
-                "validated": debug_passed,
-                **summary_feedback(summary, request, valid=valid, qualified=passed),
-            }
-            lease.append_result(result)
-            (run_root / "candidate.py").write_text(source, encoding="utf-8", newline="\n")
-            (run_root / "strategy_description.json").write_text(
-                json.dumps(description, ensure_ascii=False, indent=2), encoding="utf-8"
-            )
-            (run_root / "config.ini").write_text(installation_config(request), encoding="utf-8")
-            lease.update_metadata(source_hash=description["source"]["sha256"])
-            if passed or debug_passed:
-                terminal = "validated" if debug_passed else "qualified"
-                break
-            prompt = iteration_prompt(result)
+        settings, _fixed, configured = _execution_settings(lease, request, replay_candidate)
+        if configured:
+            candidate = replay_candidate if replay_candidate is not None else fixed_candidate(request)
+            terminal = _execute_candidate_once(lease, request, candidate, settings=settings, backtest=runtime.backtest)
+        else:
+            bridge = bridge_factory(native_tools=True)
+            session = ResearchSession(lease, request, bridge, runtime)
+            session.seed_candidate()
+            lease.update_metadata(status="generating", research_mode="native_tools")
+            terminal = session.run(settings)
+    except ResearchCompleted as exc:
+        terminal = str(exc)
     except Cancelled as exc:
         terminal, error = "cancelled", str(exc)
     except TaskOwnershipError:
@@ -410,15 +379,28 @@ def execute_run(lease, request: dict, *, bridge_factory=CodexBridge, backtest=_b
     except Exception as exc:
         terminal, error = "failed", public_error(exc)
     finally:
-        if bridge is not None:
-            bridge.close()
+        # A bridge failure must not prevent worker jobs from being drained.
+        for resource in (bridge, session.tools if session is not None else None):
+            if resource is not None:
+                try:
+                    resource.close() if resource is bridge else resource.stop()
+                except Exception as exc:
+                    terminal, error = "failed", public_error(exc)
     try:
         _checkpoint(lease)
     except Cancelled as exc:
         terminal, error = "cancelled", str(exc)
     except TaskOwnershipError:
         return
-    _finish(lease, terminal, error=error)
+    try:
+        _finish(lease, terminal, error=error)
+    except TaskOwnershipError:
+        # Ownership can change after the checkpoint but before the terminal transaction.
+        return
+    if terminal == "qualified" and request.get("run_mode") == "curve" and session is not None:
+        from web.codex_saved_strategies import save_completed_run
+
+        save_completed_run(lease.task_id, session.tools.principal, runtime)
 
 
 def start_run(data: object, *, principal: CodexPrincipal = OPERATOR, resume_from: str | None = None) -> dict:
@@ -439,30 +421,6 @@ def config_for_run(task_id: str, *, principal: CodexPrincipal = OPERATOR) -> str
 
 
 def install_run(task_id: str, *, principal: CodexPrincipal = OPERATOR) -> dict:
-    from web.strategy_admin_service import install_generated_strategy
+    from web.codex_saved_strategies import save_run_artifact
 
-    task = get_run(task_id, principal=principal)
-    if task.get("execution_backend") == "isolated_preview":
-        from web.codex_saved_strategies import save_run_artifact
-
-        return save_run_artifact(task_id, principal=principal, runtime=runtime_port())
-    if not principal.operator:
-        raise CodexRequestError("当前账号暂不能保存策略，请联系管理员。", 503)
-    if task.get("running") or task.get("status") != "qualified":
-        raise CodexRequestError("只有真实回测达标的已完成任务才能安装", 409)
-    if task["request"].get("run_mode", "curve") != "curve":
-        raise CodexRequestError("交易评估与单股调试可下载源码和配置；策略目录仅安装组合净值模式", 409)
-    _, run_root = _paths(task_id)
-    source = (run_root / "candidate.py").read_bytes()
-    if hashlib.sha256(source).hexdigest() != task.get("source_hash"):
-        raise CodexRequestError("策略源码在回测后发生变化，请重新生成", 409)
-    request = task["request"]
-    config = installation_config(request)
-    result = install_generated_strategy(
-        "codex_" + task_id.removeprefix("codex-"),
-        source,
-        config,
-        (run_root / "strategy_description.json").read_text(encoding="utf-8"),
-    )
-    _state(task_id).update_metadata(installed_strategy=result["name"])
-    return result
+    return save_run_artifact(task_id, principal=principal, runtime=runtime_port())

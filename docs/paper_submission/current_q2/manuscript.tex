@@ -1,0 +1,54 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=24mm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,graphicx,microtype}
+\usepackage{array,tabularx,longtable}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=black,citecolor=black,urlcolor=blue,breaklinks=true]{hyperref}
+\setlength{\parskip}{0.25em}
+\setlength{\parindent}{1em}
+\setlength{\emergencystretch}{2em} % Keep long identifiers inside the text area.
+\clubpenalty=10000
+\widowpenalty=10000
+\displaywidowpenalty=10000
+\graphicspath{{figures/}}
+\input{numbers}
+\input{replication_numbers}
+\title{Backtesting Cost and Prescreening Value for LLM-Generated Daily Rule Strategies}
+\author{Fan Jiang$^{\dagger}$, Mengyao Yu$^{\dagger}$, Kunren Zhu$^{*}$\\[0.4em]
+\small Soochow Securities Co., Ltd., Suzhou 215000, China\\
+\small $^{\dagger}$Equal first authorship\quad $^{*}$\texttt{zhukunren01@gmail.com}}
+\date{Submission-preparation draft \quad 1 November 2026}
+\begin{document}
+\maketitle
+\begin{abstract}
+LLM scoring can improve which trading programs are selected without improving what a limited evaluation budget delivers. We study complete daily rule programs evaluated by a source-frozen shared-cash runtime. An original cohort contains 64 programs; a prospectively specified replication requests 192 and retains all 176 successfully assembled programs, with generation failures recorded. Scores precede outcomes in two fixed historical scenarios. With an aligned task brief and pre-outcome analysis lock, the replication's primary judge increases global top-quarter qualification precision by \ReplicationLift{} percentage points (95\% paired-block interval [\ReplicationCILow{}, \ReplicationCIHigh{}]); theme-cluster sensitivity also remains positive. An exploratory diagnostic finds within-block selection information, while one-per-block quotas achieve lower precision than global ranking. Under observed costs, global filtering is blocked by upfront scoring, while streaming starts evaluation but yields fewer qualified discoveries than matched direct evaluation. At half the direct-pool budget, streaming yields 1.76 and 2.32 qualifications versus 9.49 and 15.00. These are offline charged-time budgets for a ready pool, not online deadlines or independent repetitions at every grid cell. Numerical-coordinate cost/budget maps expose conditional reversals. Screening value must be assessed jointly through the task label, allocation constraints, relative cost, and available budget; selection enrichment alone does not establish workflow benefit or future trading profitability.
+\end{abstract}
+\noindent\textbf{Keywords:} LLM-generated programs; backtesting; prescreening; runtime cost; empirical software evaluation.
+
+\input{introduction_related}
+\begin{figure}[tb]
+\centering\includegraphics[width=\linewidth]{workflow.pdf}
+\caption{Measured sequence shared by both cohorts. Every assembled candidate is evaluated after score locking, including candidates a screening policy would discard. Generation failures remain in the requested-cohort funnel. The final stage replays schedules over the observed pool.}
+\label{fig:workflow}
+\end{figure}
+\input{methods}
+\input{results}
+\input{discussion}
+\input{threats_artifacts}
+
+\section{Conclusion}
+Target-related scores enrich historical qualification in the original cohort and in a prospectively specified new-candidate replication with aligned task semantics. This information does not justify screening at the observed charged costs: matched direct evaluation delivers more qualified results before pool exhaustion. The replication's cost result does not depend on a failed scoring call. Paired ordering, explicit activity requirements, selection constraints, and relative-cost budgets make the decision assessable. The new diagnostic separates global allocation from one-per-block selection; neither qualification nor ranking enrichment is equivalent to investment merit. A workflow designer should measure the intended evaluator and judge, retain all proposals and failures, and compare schedules for the declared label and utility objective. The original label audit closes the identified residual-cycle concern for that cohort, while the new brief avoids repeating the description mismatch. Shared themes, securities, and historical scenarios still limit transport. Independent markets, external reproduction, and randomized adaptive searches are needed to establish broader or online effects.
+
+\appendix
+\input{reproducibility}
+\input{revision_appendix}
+\bibliographystyle{unsrtnat}
+\begingroup\small\interlinepenalty=10000
+\bibliography{references}
+\endgroup
+\end{document}

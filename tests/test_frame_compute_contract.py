@@ -210,3 +210,24 @@ def test_panel_formula_grouping_resets_at_each_stock_boundary() -> None:
     grouped_prev = batch.columns["grouped_prev"]
     assert np.isnan(grouped_ret[[0, 4]]).all()
     np.testing.assert_allclose(grouped_prev[[1, 5]], [10.1, 30.1])
+
+
+@pytest.mark.parametrize("legacy_column", ["direction", "buy_signal_raw"])
+def test_panel_signals_reject_legacy_dataframe_results(legacy_column) -> None:
+    def builder(frame):
+        out = frame.copy()
+        if legacy_column == "direction":
+            out["direction"] = "buy"
+        else:
+            out["buy_signal_raw"] = True
+            out["sell_signal_raw"] = False
+        return out
+
+    with pytest.raises(StrategyError, match=r"must return \(buy_cond, sell_cond, frame\)"):
+        _signals(builder)
+
+
+@pytest.mark.parametrize("buy,sell", [(None, None), (None, True), (True, None)])
+def test_panel_signals_require_both_explicit_conditions(buy, sell) -> None:
+    with pytest.raises(StrategyError, match="both buy and sell conditions"):
+        _signals(lambda frame: (buy, sell, frame))

@@ -1,0 +1,11 @@
+# Keep data, credentials, outputs and the private engine out of the build context.
+**
+!core/
+!core/*.py
+!strategies/
+!strategies/*.py
+!strategies/authoring/
+!strategies/authoring/fields.py
+!strategies/isolation/
+!strategies/isolation/*.py
+!strategies/isolation/Dockerfile

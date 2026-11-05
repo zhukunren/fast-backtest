@@ -1,0 +1,12 @@
+\begin{table}[tb]
+\centering\small
+\caption{Recorded judging-process components in the replication (48 calls per model; seconds). The disjoint intervals sum to the process total. Residual includes other client work, cleanup, interpreter/finalization and polling. Turn elapsed includes transport and waiting and is not server-only inference; residual time is not proven wholly removable startup.}\label{tab:time_components}
+\begin{tabular}{lrrrrr}
+\toprule
+Judge & Full process & Server setup & Thread setup & Turn elapsed & Residual \\
+\midrule
+Astra & 1,403.83 & 18.61 & 14.81 & 1,356.93 & 13.48 \\
+Sol & 1,217.17 & 20.65 & 18.87 & 1,164.00 & 13.65 \\
+\bottomrule
+\end{tabular}
+\end{table}

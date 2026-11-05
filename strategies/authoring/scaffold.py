@@ -74,6 +74,7 @@ def _strategy_meta(name: str, profile: str, selected: set[str]) -> dict[str, Any
     meta: dict[str, Any] = {
         "strategy_contract_version": "2.0",
         "execution_mode": "panel",
+        "feature_scope": "stock",
         "name": name,
         "required_fields": required_fields,
     }
@@ -218,40 +219,27 @@ def _strategy_description(selected: set[str]) -> dict[str, str]:
     }
 
 
-def _strategy_limits() -> dict[str, int]:
-    # Complexity budgets are opt-in research notes, not an authoring ceiling.
-    return {}
-
-
-def _feature_source_hooks(selected: set[str], profile: str) -> str:
+def _feature_source_hooks(profile: str) -> str:
     if profile == "panel":
         return ""
-    if "cross_section" not in selected:
-        return """def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
-    return df.loc[:, ["trade_date", "stock_code"]].copy()"""
-    return """def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
-    raise NotImplementedError("__REQUIRED__: produce aligned inputs for the declared cross_section_specs")"""
+    engine = "factor_engine" if profile == "factor" else "feature_engine"
+    return f"""def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
+    return {engine}(df)"""
 
 
 def _timing_hooks(selected: set[str]) -> str:
+    hooks = []
     if "index_timing" in selected:
-        index_hook = """def build_index_timing_signal(index_df: pd.DataFrame) -> pd.Series:
+        hooks.append("""def build_index_timing_signal(index_df: pd.DataFrame) -> pd.Series:
     # <editable id="index_timing">
     raise NotImplementedError("__REQUIRED__: implement a causal aligned index timing signal")
-    # </editable>"""
-    else:
-        index_hook = """def build_index_timing_signal(index_df: pd.DataFrame) -> pd.Series:
-    return pd.Series(True, index=index_df.index, dtype=bool)"""
-
+    # </editable>""")
     if "board_timing" in selected:
-        board_hook = """def build_board_timing_signal(board_df: pd.DataFrame) -> pd.Series:
+        hooks.append("""def build_board_timing_signal(board_df: pd.DataFrame) -> pd.Series:
     # <editable id="board_timing">
     raise NotImplementedError("__REQUIRED__: implement a causal aligned board timing signal")
-    # </editable>"""
-    else:
-        board_hook = """def build_board_timing_signal(board_df: pd.DataFrame) -> pd.Series:
-    return pd.Series(True, index=board_df.index, dtype=bool)"""
-    return f"{index_hook}\n\n\n{board_hook}"
+    # </editable>""")
+    return "\n\n\n".join(hooks)
 
 
 def _literal(value: Any) -> str:
@@ -279,28 +267,35 @@ def _dynamic_feature_hooks(profile: str) -> str:
     output_hint = "factor/eligibility" if profile == "factor" else "eligibility/score"
     return f"""def {function_name}(df: pd.DataFrame) -> pd.DataFrame:
     # <editable id="target_weight_features">
-    df = df.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
+    df = df.copy()
     grouped = df.groupby("stock_code", sort=False)
     _ = grouped
     raise NotImplementedError(
         "__REQUIRED__: produce a causal bool eligible column and optional {output_hint} columns"
     )
-    # </editable>
+    # </editable>"""
 
 
-def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
-    return {function_name}(df)"""
-
-
-def _extra_imports(selected: set[str]) -> str:
-    names: list[str] = []
+def _imports(profile: str, selected: set[str]) -> str:
+    dynamic = "target_weight_decision" in selected
+    libraries = ["import numpy as np"] if profile == "panel" else []
+    if profile != "panel" or selected.intersection({"index_timing", "board_timing"}):
+        libraries.append("import pandas as pd")
+    names = ["BaseStrategy", "FeatureBatch", "PanelView"]
+    if not dynamic:
+        names.append("SignalBatch")
+    if profile != "panel":
+        names.append("compute_feature_batch")
+        if not dynamic:
+            names.append("compute_signal_batch")
+    if "index_timing" in selected:
+        names.append("build_index_time_ok")
+    if "board_timing" in selected:
+        names.append("build_board_time_ok as _build_board_time_ok")
     if "typed_parameters" in selected:
         names.append("resolve_declared_parameters")
-    if "target_weight_decision" in selected:
-        names.append("build_shared_panel_feature_graph")
-    if not names:
-        return ""
-    return f"from strategies.api import {', '.join(names)}"
+    public = "from strategies.api import (\n    " + ",\n    ".join(sorted(names, key=str.casefold)) + ",\n)"
+    return "\n".join(libraries) + "\n\n" + public
 
 
 def _panel_hooks(profile: str) -> str:
@@ -309,84 +304,54 @@ def _panel_hooks(profile: str) -> str:
     return ""
 
 
-def _dynamic_runtime_wiring(name: str, profile: str, *, advanced_wiring: str) -> str:
+def _runtime_wiring(profile: str, selected: set[str]) -> str:
+    dynamic = "target_weight_decision" in selected
     feature_body = (
         "        return _compute_features(panel)"
         if profile == "panel"
-        else """        return compute_feature_batch(
-            panel,
-            _compute_panel_features,
-            strategy_meta=self.STRATEGY_META,
-        )"""
+        else "        return compute_feature_batch(panel, _compute_panel_features, strategy_meta=self.STRATEGY_META)"
     )
-    return f"""class Strategy(BaseStrategy):
-    STRATEGY_META = STRATEGY_META
-    STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
-    STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
-    STRATEGY_LIMITS = STRATEGY_LIMITS
-
-    def compute_features(self, panel: PanelView) -> FeatureBatch:
-{feature_body}
-
-{advanced_wiring}
-
-
-FEATURE_GRAPH = build_shared_panel_feature_graph(
-    Strategy,
-    graph_id="strategy_library.generated.{name}",
-    input_names=("open", "high", "low", "close", "volume"),
-    output_names=("eligible",),
-    output_dtypes={{"eligible": "bool"}},
-)
-Strategy.FEATURE_GRAPH = FEATURE_GRAPH"""
-
-
-def _runtime_wiring(profile: str, *, advanced_wiring: str) -> str:
-    feature_body = (
-        "        return _compute_features(panel)"
-        if profile == "panel"
-        else """        return compute_feature_batch(
-            panel,
-            _compute_panel_features,
-            strategy_meta=self.STRATEGY_META,
-        )"""
-    )
-    signal_body = (
-        "        return _compute_signals(panel)"
-        if profile == "panel"
-        else "        return compute_signal_batch(panel, _compute_panel_signals)"
-    )
-    return f"""def build_time_ok(stock_code: str) -> pd.DataFrame:
+    timing_wrappers = []
+    bindings = []
+    if "index_timing" in selected:
+        timing_wrappers.append("""def build_time_ok(stock_code: str) -> pd.DataFrame:
     return build_index_time_ok(
         strategy_meta=STRATEGY_META,
         build_index_timing_signal=build_index_timing_signal,
         stock_code=stock_code,
-    )
-
-
-def build_board_time_ok(board_code: str) -> pd.DataFrame:
+    )""")
+        bindings.append("    build_time_ok = staticmethod(build_time_ok)")
+    if "board_timing" in selected:
+        timing_wrappers.append("""def build_board_time_ok(board_code: str) -> pd.DataFrame:
     return _build_board_time_ok(
         strategy_meta=STRATEGY_META,
         build_board_timing_signal=build_board_timing_signal,
         board_code=board_code,
-    )
-
-
-class Strategy(BaseStrategy):
+    )""")
+        bindings.append("    build_board_time_ok = staticmethod(build_board_time_ok)")
+    if dynamic:
+        decision_methods = "    build_target_weights = staticmethod(build_target_weights)"
+    else:
+        signal_body = (
+            "        return _compute_signals(panel)"
+            if profile == "panel"
+            else "        return compute_signal_batch(panel, _compute_panel_signals)"
+        )
+        decision_methods = f"    def compute_signals(self, panel: PanelView) -> SignalBatch:\n{signal_body}"
+        if bindings:
+            decision_methods += "\n\n" + "\n".join(bindings)
+    prefix = "\n\n\n".join(timing_wrappers)
+    if prefix:
+        prefix += "\n\n\n"
+    return f"""{prefix}class Strategy(BaseStrategy):
     STRATEGY_META = STRATEGY_META
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
-    STRATEGY_LIMITS = STRATEGY_LIMITS
 
     def compute_features(self, panel: PanelView) -> FeatureBatch:
 {feature_body}
 
-    def compute_signals(self, panel: PanelView) -> SignalBatch:
-{signal_body}
-
-    build_time_ok = staticmethod(build_time_ok)
-    build_board_time_ok = staticmethod(build_board_time_ok)
-{advanced_wiring}"""
+{decision_methods}"""
 
 
 def _parameter_binding(selected: set[str]) -> str:
@@ -411,29 +376,21 @@ def _render_strategy(name: str, profile: str, capabilities: tuple[str, ...]) -> 
         if profile == "panel"
         else _read_skeleton(f"{profile}.py.tmpl")
     )
-    advanced_wiring = (
-        "    build_target_weights = staticmethod(build_target_weights)" if "target_weight_decision" in selected else ""
-    )
     replacements = {
         "{{PROFILE}}": profile,
         "{{REGISTRY_VERSION}}": REGISTRY_VERSION,
         "{{CAPABILITY_LIST}}": ", ".join(capabilities),
-        "{{EXTRA_IMPORTS}}": _extra_imports(selected),
+        "{{IMPORTS}}": _imports(profile, selected),
         "{{STRATEGY_META}}": _literal(_strategy_meta(name, profile, selected)),
         "{{PARAMETER_BINDING}}": _parameter_binding(selected),
         "{{STRATEGY_SEMANTICS}}": _literal(_strategy_semantics(profile, selected)),
         "{{STRATEGY_DESCRIPTION}}": _literal(_strategy_description(selected)),
-        "{{STRATEGY_LIMITS}}": _literal(_strategy_limits()),
         "{{PROFILE_HOOKS}}": profile_hooks,
         "{{PANEL_HOOKS}}": "" if dynamic else _panel_hooks(profile),
-        "{{FEATURE_SOURCE_HOOKS}}": "" if dynamic else _feature_source_hooks(selected, profile),
+        "{{FEATURE_SOURCE_HOOKS}}": _feature_source_hooks(profile),
         "{{TIMING_HOOKS}}": "" if dynamic else _timing_hooks(selected),
         "{{ADVANCED_HOOKS}}": _advanced_hooks(selected),
-        "{{RUNTIME_WIRING}}": (
-            _dynamic_runtime_wiring(name, profile, advanced_wiring=advanced_wiring)
-            if dynamic
-            else _runtime_wiring(profile, advanced_wiring=advanced_wiring)
-        ),
+        "{{RUNTIME_WIRING}}": _runtime_wiring(profile, selected),
     }
     rendered = base
     for token, value in replacements.items():

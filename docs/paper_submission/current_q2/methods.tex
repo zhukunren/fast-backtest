@@ -1,0 +1,139 @@
+\section{Task and cost model}
+
+\subsection{Programs, outcomes, and qualification}
+
+A task consists of a price panel, a fixed security set, an evaluation interval, an execution policy, and a target. A candidate is a complete Python rule program with a feature hook and a signal hook. The feature hook computes causal stock-level or same-day cross-sectional features. The signal hook consumes those features and emits aligned entry and exit decisions together with a finite entry-priority value. The runtime owns capital allocation, execution, transaction costs, and portfolio valuation.
+
+For candidate $i$ in scenario $w$, let $V_{iw}$ indicate validity, $R_{iw}$ the net cumulative return, $D_{iw}$ maximum drawdown expressed as a nonnegative loss fraction, and $W_{iw}$ the engine-defined actual trade-segment win rate. The frozen historical qualification target is
+\begin{equation}
+Y_{iw}=V_{iw}\,\mathbf{1}\{R_{iw}\geq0,\ D_{iw}\leq0.30,\ W_{iw}\geq0.50\}.
+\label{eq:target}
+\end{equation}
+Positive return is also analyzed separately using the strict inequality $R_{iw}>0$. Invalid candidates contribute zero achievement to workflow yield. The primary conditional screening endpoint uses programs passing the validity checks. Return correlations additionally require an observed numeric return. A valid program with no signals has zero segments and cannot satisfy the win-rate target; if the runtime omits its return or drawdown, those values remain missing rather than being replaced by zero.
+
+An actual trade segment aggregates a position cycle. The frozen rule-program reporting path closes a fully exited cycle using its net cash flows; for a residual position it adds the remaining cost basis to any realized sale proceeds. This default \emph{cost projection} differs from the account's terminal market valuation. An entirely unsold cycle consequently has zero segment return, even when the holding has an unrealized gain or loss; a partially sold cycle retains its realized contribution. The residual segment's reported end date is the last fill date, not necessarily the window end. Zero-return segments are not wins, and the win rate is zero if there are no segments. The $\geq12$-segment sensitivity counts these reported cycles, not solely completed sales.
+
+An exploratory label audit reconstructs every original primary outcome, including negatives, from fills and terminal holdings. It recomputes win rates under terminal market marking and under a closed-cycle-only definition, leaving portfolio return and drawdown unchanged. The former uses stored final account marks without fabricating a sale or liquidation fees. The latter restricts the win-rate denominator and activity count to fully exited cycles; zero closed cycles implies zero win rate. Terminal values are checked against aggregate market value and equity. These alternatives do not overwrite the frozen labels.
+
+\subsection{Cost accounting}
+
+We distinguish candidate generation $G$, scoring $S$, preparation and validation $P$, portfolio evaluation $E$, output projection $A$, and resource waiting $Q$. An observed workflow can be written as
+\begin{equation}
+T=G+S+P+E+A+Q,
+\end{equation}
+provided the terms refer to disjoint outer boundaries. Internal runtime stage timings may overlap and are used to locate costs, not summed as if independent. Outer financial-process measurement includes Python startup, validity checks, evaluation, and research-artifact serialization. Session measurement excludes startup and preceding probes. The original model transport uses a persistent server and fresh threads; the replication measures a fresh worker/server process per attempt, including startup and cleanup. Turn-event time is not server-only inference. Resource-gate waiting is outside the charged ready-pool replay and distinguished from process time. An interrupted generation attempt with no complete duration remains unknown rather than being charged zero.
+
+A simple cost model illustrates why ranking accuracy is not enough. Suppose direct evaluation costs $e$ per candidate and the underlying qualification probability is $p$. A screening policy scores every candidate at cost $a$, evaluates a fraction $f$, and achieves precision $q$ among those retained. Under a stationary, equal-cost approximation, the expected cost per qualification is $e/p$ for direct evaluation and $(a+fe)/(fq)$ for screening. Screening is less expensive only if
+\begin{equation}
+\frac{a}{e}< f\left(\frac{q}{p}-1\right),\qquad p,q>0.
+\label{eq:break_even}
+\end{equation}
+This relation is an explanatory approximation, not a fitted law. Real candidates have different costs, a finite pool can be exhausted, global ranking charges scoring up front, and first-success probabilities differ from average yield. Our scheduling replay uses the observed costs and labels to address those differences.
+
+\section{Evaluated system}
+
+The evaluated core is JSHS at Git revision \texttt{869fc6aa42e0}, extracted into an isolated study directory. The archive and its 1,728 files are checked against the frozen source; uncommitted development work is excluded. Research wrappers and generated programs have separate identities. Both cohorts use this core, while their worker and model-transport boundaries are disclosed rather than assumed to have identical costs.
+
+The runtime accepts a panel with stable security and date keys and explicit OHLCV input contracts. Strategy descriptors bind metadata and source-owned feature computation. The execution path separates preparation, feature and signal construction, decision formation, portfolio simulation, and result projection. Pure feature work can be organized independently of the account transition, while shared cash and holdings are updated sequentially across trading dates. This distinction avoids treating financially dependent account updates as independent vector operations.
+
+The production entry point, \texttt{run\_backtest\_session}, separates process-owned caches and input resources from request-owned account state. Feature hooks produce validated features; signal hooks consume them, and the decision stage applies priorities, timing, and tradability. The broker processes dated account phases and emits orders, fills, cash, and holdings. End-of-window marking does not fabricate a sale. Plans and caches are scoped by strategy owner and source identity, so repeated evaluation is distinguished from evaluating stale code after a source change. Each financial outcome uses a fresh process and one kernel thread. It measures the callable application entry point, not a continuously resident or parallel search service.
+
+The experimental harness preserves candidate keys, source hashes, price identities, score locks, process exits, and failures. It invokes the frozen static authoring check and behavioral probes before financial evaluation. Behavioral checks cover the declared data contract, feature and signal alignment, repeatability, row-order handling, and prefix causality on the probe inputs. Passing those checks is necessary for a valid run, but cannot prove every semantic property of unrestricted Python. The generated programs are evaluated in a trusted research copy after inspection and checking; this experiment is not an adversarial sandbox-security evaluation.
+
+The financial worker requests the normal curve-mode session, with research serialization outside the session boundary, and does not substitute a custom broker. Synthetic comparisons use the production entry for JSHS and native portfolio APIs for external baselines. JSHS consequently includes application preparation, contract handling, decisions, and projection; these timings are not presented as pure accounting-kernel measurements.
+
+\section{Research design}
+
+\subsection{Study sequence and frozen decisions}
+
+A four-candidate pilot was used to validate the data, model transport, and measurement chain. Pilot candidates and securities are excluded from the formal cohort. The pilot revealed both sparse trading and large CLI initialization overhead. We therefore retained an explicit activity sensitivity and used a persistent model server with a new isolated ephemeral thread for each job. The formal protocol was locked before formal candidate generation and financial outcomes. It fixes the 64-candidate sample, 16 themes, model profiles, scenarios, target, primary judge, screening fraction, bootstrap plan, and budget grid.
+
+Two pre-outcome amendments are retained with the original protocol. The first extends warmup input into December 2020 because the runtime's 250-trading-day offset begins before the initially prepared 2021 boundary. Original prices, evaluation dates, securities, target, and execution settings remain unchanged. A separate scoring round added an explanation of terminal segments. A source audit during revision established that this explanation incorrectly described market marking for the rule-program segment statistic. We therefore relabel it the \emph{alternate-prompt round}, disclose the mismatch, and do not interpret its difference from the original round as an effect of correct clarification. Both rounds preceded outcomes; original judgments remain primary, and no scores or labels are retrospectively repaired.
+
+Paired schedules, cost multipliers, influence analyses, activity reconstruction, alternative-label audits, account examples, and additional performance repetitions were designed after the original outcomes. They are exploratory and retain separate scripts, seeds, and artifacts. The subsequent new-candidate cohort has its own pre-outcome protocol and analysis lock.
+
+\subsection{Prospective new-candidate replication}
+
+The replication keeps the same 16 themes, securities, historical scenarios, core, and primary target. A complete execution brief supplies the residual-cycle definition, allocation formula, board quantities, rounding, costs, and worked examples identically to both generators and judges. Both model profiles pass a synthetic semantics check. Before new outcome collection, the evaluation worker reproduces the complete financial digests of one original candidate in both scenarios. This supports worker consistency for those references, not a new independent account oracle.
+
+The fixed request is 192 programs in 48 blocks: three blocks per theme, with each block containing one fresh call per generator requesting two programs. Each judge scores that block in a fresh tool-disabled process; the second judge reverses candidate presentation. Prior candidates and outcomes are not supplied. Job order, profiles, targets, selection fractions, cost boundaries, seeds, and stopping rules are fixed before collection. Analysis implementation hashes are locked before the first new financial outcome. Failures remain in the requested-cohort funnel and are not replaced.
+
+Sample planning uses the original family-bootstrap standard deviation, approximately 0.0675, as a reference for a nominal 95\% half-width of 0.08. An inverse-square-root approximation requires 44 four-program groups, rounded to 48 to balance the 16 themes. These assumptions do not guarantee the realized width, especially with missing proposals or changed variation. The protocol requires finishing the fixed requests regardless of effect direction, invalid fraction, or significance, without success-based expansion.
+
+Each model job allows at most two attempts, with a 360-second client deadline and a 600-second outer process watchdog. An audited generation interruption consumes its first permitted attempt; its unknown duration is retained and only the second attempt is used. The financial worker allows one infrastructure retry and retains resource protection. No financial outcomes or score assignments are changed to repair an execution or transport incident.
+
+\subsection{Market data and account conventions}
+
+The formal universe contains 64 current A-share securities with codes beginning 300, 301, or 688, listed by 1 January 2021. Eligible codes were ordered by SHA-256 of a fixed seed string and code; the first 64 were selected after excluding pilot symbols. Selection did not use strategy returns. The resulting security set is static and does not reconstruct point-in-time exchange membership or delistings.
+
+The two evaluation scenarios are 2022--2023 and 2024--2025. TuShare is the data provider. The local parent panel's manifest records a \texttt{daily} incremental snapshot created on 28 October 2026 at 15:27:09 UTC; the builder uses unadjusted \texttt{pro\_bar} for a full build and \texttt{daily} for incremental updates. This is a snapshot-construction timestamp, not a complete record of when each historical quote was first acquired. The field map is \texttt{ts\_code}$\to$\texttt{stock\_code} and \texttt{vol}$\to$\texttt{volume}; raw OHLC is CNY, volume is vendor hands, and amount is CNY thousands \cite{tushare_daily}. The builder does not convert hands to shares. Adjustment factors were retrieved separately on 28--29 October using \texttt{adj\_factor}.
+
+Warmup observations precede evaluation. Primary OHLC is multiplied by the observation's factor divided by the security's first observed factor in 2021; volume is divided by the same ratio and amount is unchanged. Inputs are sorted by security and date before deriving the previous observed close; the first observation uses its own close. Duplicate keys, nonfinite required values, and invalid OHLCV rows are rejected in formal preparation. Absent vendor rows are not fabricated as new tradable bars: execution requires an available quote, while valuation can carry the last valid holding price. The official daily interface omits suspended periods \cite{tushare_daily}. Raw prices form a separate sensitivity. Neither representation reconstructs a full dividend/share ledger or point-in-time membership.
+
+The account starts with CNY 1,000,000 and no positions, uses equal allocation weights, and permits at most two positions with a 50\% per-position cap. Signals become available after the close and execute at the next opening quote under T+1 timing. Commission is 0.03\% per side with a CNY 5 minimum; sell stamp duty is fixed at 0.1\%; slippage is 5 basis points, followed by adverse rounding to CNY 0.01 (up for buys, down for sells). The configured default lot is 100. The frozen market-aware normalizer instead uses a 200-share minimum and one-share increments for STAR codes. These rules apply to normalized-price nominal quantities, not a reconstructed corporate-action share register. Fees are fixed experimental conventions rather than historical tax reconstruction. Volume-participation limits are disabled. A constant-price cash fixture supplies the benchmark input.
+
+\paragraph{Actual sequential allocation.}
+Let $C$, $E$, and $V$ be cash, equity, and invested value at an entry phase, after any opening sales. With cash-buffer parameter $b=0.05$ and gross cap $g=1$, the initial spendable budget is
+\begin{equation}
+B_0=\min\{(1-b)C,\ (gE-V)_+\}.
+\end{equation}
+Candidates are ordered by runtime priority and security code. For remaining positions $L_i$ and remaining candidates $m_i$, equal allocation uses $w_i=1/\min(L_i,m_i)$. The requested quantity is the market-lot normalization of $\lfloor \min(B_iw_i,(0.5E-V_i)_+)/P_i\rfloor$, where $P_i$ is the executable opening quote. The broker then enforces affordability, including fees and rounded slippage, within $\min(B_i,(0.5E-V_i)_+)$. After a fill, actual cash debit is subtracted from $B_i$ and the weights are recomputed. An unavailable quote is skipped. Thus ``equal'' describes allocation weights, not identical filled values; the buffer reserves 5\% of entry-phase cash, not necessarily 5\% of equity. The original score packets reported the generic lot and fee settings but did not enumerate the STAR override, tick rounding, or this full allocation formula. This limits what their task probabilities could condition on.
+
+\subsection{Candidate generation and blinded scoring}
+
+Sixteen mechanism themes span continuation, reversals, price--volume disagreement, volatility changes, relative strength, breadth, gaps, range persistence, liquidity, and multi-horizon disagreement (Appendix~\ref{app:themes}). The original cohort requests two programs per model/theme; the replication requests two per model in each of three blocks per theme. Distinct function ASTs do not establish independent economic mechanisms or trading behavior. The serving profiles are named \texttt{gpt-6-astra} and \texttt{gpt-6.1-sol}, both with medium reasoning effort. An immutable serving revision, sampling seed, and billed currency amount are not exposed. Appendix~\ref{app:example} traces the first original candidate from mechanism to rule, score, and result.
+
+Original generation jobs contain two themes and request four programs; replication jobs request two programs for one theme. They receive the complete authoring capability description and fixed execution context, but no backtest feedback. Instructions restrict inputs to prices, volume, security keys, and dates, require grouped causal temporal operations, and limit history to 120 bars. Compilation and assembly records are retained for every request. Stricter static and behavioral checks occur in the outcome worker, so their failures remain visible after scoring.
+
+An original judging job contains eight programs; a replication job contains the assembled subset of its four requested block members. Packets contain the mechanism, an alternative explanation, complete executable source, common account conventions, and the static security list. Generator identity and measured outcomes are withheld. Judges independently provide a financial-plausibility score on a 0--100 scale and probabilities of positive net return and joint qualification in each scenario. Financial plausibility means mechanism coherence, agreement between rule and mechanism, and awareness of costs and conditions. It is an LLM rating rather than expert consensus.
+
+Each job uses a fresh tool-disabled ephemeral thread with no inherited conversation or project instruction files. Raw events, prompt hashes, model responses, and timing are saved. Tool events invalidate the model run. Score collections are locked before any financial outcome is evaluated, including the outcomes of candidates a judge would reject. This chronology isolates measured evaluation feedback. It cannot eliminate information acquired during model pretraining or familiarity with the historical period.
+
+\subsection{Endpoints and uncertainty}
+
+The primary judge in each cohort is Astra. Valid candidates are ranked within each scenario by its locked joint-qualification probability, retaining $k=\lceil n/4\rceil$. Fractional inclusion at a tied threshold gives the expectation under uniform tie breaking. The primary endpoint is
+\begin{equation}
+\Delta=\frac{1}{2}\sum_w\left(\operatorname{Precision}_{w,\mathrm{top\ quarter}}-\overline{Y}_{w,\mathrm{valid}}\right).
+\end{equation}
+The full valid-cohort qualification rate is the expected precision of a same-size random selection. The endpoint measures enrichment in percentage points, not a return improvement.
+
+The original primary interval uses 10,000 paired bootstrap resamples of the 16 predefined families, retaining both generators and scenarios together. The replication's primary interval resamples 48 complete generation/scoring blocks, retaining both generators and both scenarios within each block. Its \emph{theme-cluster resampling sensitivity} instead samples 16 theme groups with replacement and carries all their blocks together, addressing within-theme dependence at the larger grouping level. Themes were predefined in the design, but either bootstrap can repeat or omit themes and change their representation; neither conditions on the original theme composition being fixed. The positive primary criterion requires a positive estimate and a block lower percentile bound above zero. Undefined draws are counted explicitly; model differences use the same paired resamples. These are not 352 independent market observations or a random sample of economic mechanisms.
+
+Secondary descriptions include qualification recall, plausibility--return Spearman correlation, Brier score, positive-return ranking, the activity sensitivity, and a simple source-AST-size ranking. The scenario base-rate Brier comparator is an in-sample reference, not an independently trained predictor. Original Sol judgments, alternate-prompt judgments, and raw-price outcomes are reported separately. Post hoc diagnostics add within-generator ranking, leave-one-group-out influence, scoring-batch resampling, and the paired Astra-minus-Sol difference using the same family resample for both judges. Four static controls rank by ascending function AST size, comparison-node count, temporal-operation calls, or numeric-literal count; none uses realized returns to fit a scoring rule. Component analyses use the original joint-probability ranking and the same 64-candidate denominator. A missing return or drawdown does not meet that component; this does not impute a numeric value.
+
+The replication predeclares within-generator screening, the paired judge contrast, activity-sensitive intervals and budgets, calibration, plausibility--return association, and the full validity/activity funnel as secondary analyses. They retain the same primary probability scores rather than eliciting outcome-informed replacements.
+
+\subsection{Post hoc selection-constraint and timing diagnostics}
+
+The final diagnostics reuse frozen scores, labels, and timing records; they collect no new programs or outcomes and do not change the primary replication criterion. Selection quality compares the global top 44, the highest-scoring member of each observed block (48 programs), and one uniformly random member per block (48 programs). Precision and recall integrate score ties exactly. The random comparator is a selection-quality control with no assigned scoring charge, not a deployed paid-judging policy. A supplementary global-top-48 comparison matches cardinality. Exploratory local precision gains over block-random selection use 10,000 paired resamples of complete blocks (seed 20261031), retaining both scenarios together. This does not uniquely decompose the gap into between-theme information.
+
+The cost audit partitions each successful judging process into recorded server initialization, thread setup, turn elapsed time, and residual client/process work. Nested intervals are not added twice. A conditional sensitivity charges only the recorded turn intervals; it does not measure a persistent service or pure inference. New stationary crossover points use the unrounded global-selection probabilities and observed mean costs.
+
+\subsection{Budget replay}
+
+The principal comparison is paired direct evaluation, global top-quarter filtering, and streaming top-quarter selection within each judging batch. Additional direct controls use packet order or globally random candidate order; original-cohort global ranking without filtering is retained separately. Absolute budgets are 30, 60, 120, 300, 600, 1,200, and 2,400 seconds. Global filtering pays all judge calls before evaluating any candidate. Streaming pays each batch's cost before evaluating $\lceil n_b/4\rceil$ members, where $n_b$ is its assembled size. Every evaluation pays its observed process cost, including validity checks and research output; attempts and retries remain attached to their candidates or batches. Order and score ties use 10,000 seeded randomizations.
+
+Expected qualification count and probability of any qualification are separate utilities. Randomization bands describe order variation conditional on the observed pool, not uncertainty about future markets. Each historical scenario is treated as a standalone decision task and charged the complete two-scenario score packet; this does not mean score calls were actually repeated for each scenario. Shared generation cost and resource-gate waiting lie outside the ready-pool budget. Total workflow cost is not claimed where generation time is incomplete. The original turn-event sensitivity is unavailable for a failed call without that interval. A successful-call-only diagnostic excludes observed failed attempts conditionally; it is not a reliability estimate. This diagnostic is post hoc for the original cohort and predeclared for the replication. No policy receives iterative feedback or constitutes a measured online search.
+
+\paragraph{Paired ordering.}
+Whole batches are permuted jointly for direct evaluation and streaming, using seed 20261030 for the original exploratory control and the predeclared seed 20261102 for the replication. Each batch carries its candidates, scores, and attempt costs. Direct evaluation processes all assembled members in random order; streaming uses the same candidate random keys to break score ties. A second direct control retains packet order. Differences are computed within each draw. Generation failures have no executable source and are absent from the ready pool, while remaining in the full requested-cohort funnel; invalid assembled programs remain eligible for ranking and incur observed evaluation cost with zero delivered achievement.
+
+\paragraph{Cost and joint-task scenarios.}
+Let $T_D=\sum_i e_i$ and $\beta=B/T_D$. Original exploratory grids multiply evaluation times by $\lambda_e$, scoring times by $\lambda_a$, and budgets by $\lambda_e$, holding scores and labels fixed. For cumulative path costs $C_s,C_e$ and $\lambda_e>0$,
+\begin{equation}
+\lambda_a C_s+\lambda_e C_e\leq\beta\lambda_e T_D
+\quad\Longleftrightarrow\quad
+\rho C_s+C_e\leq\beta T_D,\qquad \rho=\lambda_a/\lambda_e.
+\label{eq:relative_cost}
+\end{equation}
+Thus a fixed normalized budget depends on the multiplier ratio, not two independent cost dimensions. The principal decision map uses scaled mean scoring/evaluation cost on one axis and normalized budget on the other. The predeclared replication grids are
+\[
+\begin{aligned}
+\rho &\in \{0,0.01,0.025,0.05,0.1,0.2,0.25\}\\
+     &\quad\cup\{1/3,0.5,0.75,1,1.5,2,4,8\},\\
+\beta&\in \{0.05,0.1,0.2,0.25,0.4,0.5,0.6,0.75,1\}.
+\end{aligned}
+\]
+These are counterfactual schedules, not measurements on alternative engines or hardware. Original crossover uncertainty retains $q\leq p$ draws at infinity and reports no-positive-example draws separately rather than restricting inference to finite thresholds.
+
+A second sensitivity pays one scoring packet and evaluates both scenarios for each candidate. Its evaluation cost is $e_{i1}+e_{i2}$; outcomes are revealed together after both finish. We separately define any-scenario qualification, both-scenario qualification, and the count $Y_{i1}+Y_{i2}$ of qualifying program--scenario pairs. Only marginal probabilities were elicited. We use post hoc max/min heuristics for the first two rankings, without calling them calibrated joint probabilities; the sum ranks expected pair counts. The policy does not stop early within a candidate's two evaluations. We make no measured online-deadline or overlapped-execution claim.

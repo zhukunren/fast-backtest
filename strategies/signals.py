@@ -2,65 +2,15 @@
 
 from __future__ import annotations
 
-import numpy as np
 import pandas as pd
 
-from core.constants import (
-    COL_STOCK_CODE,
-    COL_TRADE_DATE,
-    DIRECTION_BUY,
-    DIRECTION_NONE,
-    DIRECTION_SELL,
-    SIGNAL_COL_BUY,
-    SIGNAL_COL_BUY_RAW,
-    SIGNAL_COL_DIRECTION,
-    SIGNAL_COL_SELL,
-    SIGNAL_COL_SELL_RAW,
-)
+from core.constants import COL_STOCK_CODE, COL_TRADE_DATE
 from core.dataframe_utils import normalize_columns, parse_trade_date, validate_no_duplicate_dates
+from core.signal_intent import coerce_signal_bool_array, finalize_signals
 
 from .validation import validate_sort_spec_columns
 
 _NUMERIC_COLS = ("open", "high", "low", "close", "volume")
-
-
-def _coerce_signal_value(value: object, *, column_name: str, error_cls: type[Exception]) -> bool:
-    if value is None or value is pd.NA or value is pd.NaT:
-        return False
-    if isinstance(value, (bool, np.bool_)):
-        return bool(value)
-    if isinstance(value, (int, np.integer)) and value in (0, 1):
-        return bool(value)
-    if isinstance(value, (float, np.floating)):
-        if np.isnan(value):
-            return False
-        if np.isfinite(value) and value in (0.0, 1.0):
-            return bool(value)
-    raise error_cls(f"{column_name} must contain only boolean-compatible values (bool, 0/1, or null)")
-
-
-def coerce_signal_bool_array(
-    series: pd.Series,
-    *,
-    column_name: str,
-    expected_index: pd.Index | None = None,
-    copy: bool = False,
-    error_cls: type[Exception] = ValueError,
-) -> np.ndarray:
-    """Convert a signal Series without treating arbitrary values as true."""
-    if not isinstance(series, pd.Series):
-        raise error_cls(f"{column_name} must be a pandas Series")
-    if expected_index is not None and not series.index.equals(expected_index):
-        raise error_cls(f"{column_name} index must exactly match the strategy DataFrame index")
-    if pd.api.types.is_bool_dtype(series.dtype):
-        return series.fillna(False).to_numpy(dtype=bool, copy=copy)
-
-    values = [
-        _coerce_signal_value(value, column_name=column_name, error_cls=error_cls)
-        for value in series.to_numpy(copy=False)
-    ]
-    array = np.asarray(values, dtype=bool)
-    return array.copy() if copy else array
 
 
 def preprocess_ohlcv(df: pd.DataFrame) -> pd.DataFrame:
@@ -117,20 +67,36 @@ def preprocess_ohlcv(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def finalize_signals(df: pd.DataFrame, buy_cond: pd.Series, sell_cond: pd.Series) -> pd.DataFrame:
-    """Write raw strategy intent; tradability and execution remain engine-owned."""
-    buy_raw = coerce_signal_bool_array(buy_cond, column_name="buy_cond", expected_index=df.index)
-    sell_raw = coerce_signal_bool_array(sell_cond, column_name="sell_cond", expected_index=df.index)
+def apply_guardrails(
+    df: pd.DataFrame, buy_cond: pd.Series, sell_cond: pd.Series, sort_spec
+) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+    """
+    公共信号校验
+    - 严格校验并返回标准 RAW 信号掩码
+    - 校验 sort_spec 所需列存在，且买入候选值为非布尔的有限实数
 
-    df[SIGNAL_COL_BUY_RAW] = buy_raw
-    df[SIGNAL_COL_SELL_RAW] = sell_raw
-    df[SIGNAL_COL_BUY] = buy_raw
-    df[SIGNAL_COL_SELL] = sell_raw
-    direction = np.full(len(df), DIRECTION_NONE, dtype=object)
-    direction[buy_raw] = DIRECTION_BUY
-    direction[sell_raw] = DIRECTION_SELL
-    df[SIGNAL_COL_DIRECTION] = direction
-    return df
+    涨跌停、停牌、无量和 next-bar 可成交性由回测引擎统一处理。
+    """
+    buy_raw = pd.Series(
+        coerce_signal_bool_array(buy_cond, column_name="buy_cond", expected_index=df.index),
+        index=df.index,
+        dtype=bool,
+        copy=False,
+    )
+    sell_raw = pd.Series(
+        coerce_signal_bool_array(sell_cond, column_name="sell_cond", expected_index=df.index),
+        index=df.index,
+        dtype=bool,
+        copy=False,
+    )
+    validate_sort_spec_columns(df, sort_spec, candidate_mask=buy_raw)
+    return buy_raw, sell_raw, df
 
 
-__all__ = ["coerce_signal_bool_array", "finalize_signals", "preprocess_ohlcv", "validate_sort_spec_columns"]
+__all__ = [
+    "apply_guardrails",
+    "coerce_signal_bool_array",
+    "finalize_signals",
+    "preprocess_ohlcv",
+    "validate_sort_spec_columns",
+]

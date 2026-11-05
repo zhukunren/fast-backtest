@@ -34,7 +34,7 @@ class BacktestDiagnosticsService:
             return
 
         try:
-            report = build_single_run_diagnostic_report(ctx=ctx, result=result)
+            report = build_single_run_diagnostic_report(result=result)
             if not isinstance(report, dict):
                 return
             payload = result.payload if isinstance(result, RunResult) else None

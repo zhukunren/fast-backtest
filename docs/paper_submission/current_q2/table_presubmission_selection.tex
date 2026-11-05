@@ -1,0 +1,16 @@
+\begin{table}[tb]
+\centering\small
+\caption{Post hoc selection quality without a time budget. Precision and recall are expectations under uniform score ties; the random comparator selects one member uniformly in each of the same 48 blocks. It is a constraint-matched diagnostic, not a deployment policy charged for scoring. The matched-cardinality global-48 comparison is supplied separately.}\label{tab:selection_constraints}
+\begin{tabular}{llrrrr}
+\toprule
+Selection & Kept $n$ (\%) & \multicolumn{2}{c}{2022--23 (\%)} & \multicolumn{2}{c}{2024--25 (\%)} \\
+ & & Precision & Recall & Precision & Recall \\
+\midrule
+Astra: global quarter & 44 (25.00) & 35.45 & 82.11 & 37.73 & 55.33 \\
+Astra: one best per block & 48 (27.27) & 18.75 & 47.37 & 25.00 & 40.00 \\
+Sol: global quarter & 44 (25.00) & 30.30 & 70.18 & 35.49 & 52.05 \\
+Sol: one best per block & 48 (27.27) & 16.67 & 42.11 & 18.75 & 30.00 \\
+One random per block & 48 (27.27) & 9.90 & 25.00 & 16.15 & 25.83 \\
+\bottomrule
+\end{tabular}
+\end{table}

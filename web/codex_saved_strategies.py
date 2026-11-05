@@ -3,9 +3,18 @@
 import hashlib
 import json
 
-from web.codex_result_projection import summary_feedback
+from web.codex_result_projection import public_error, summary_feedback
 from web.codex_runtime_port import CodexRequestError
 from web.strategy_artifact_store import save_user_strategy
+
+
+def save_completed_run(task_id, principal, runtime):
+    if runtime.get_run(task_id, principal=principal).get("status") != "qualified":
+        return
+    try:
+        save_run_artifact(task_id, principal=principal, runtime=runtime)
+    except Exception as exc:
+        runtime.state(task_id).update_metadata(save_status="failed", error=public_error(exc))
 
 
 def save_run_artifact(task_id, *, principal, runtime):

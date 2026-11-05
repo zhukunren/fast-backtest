@@ -7,7 +7,9 @@ import pytest
 
 import web.admin_routes as admin_routes
 import web.server as server
+from backtest.engines.contracts import resolve_execution
 from tests_support.library_owners import library
+from tests_support.strategy_inventory import deployed_web_strategy_names
 from web.request_security import redact_ini_secrets
 from web.server import app
 
@@ -31,24 +33,21 @@ def test_all_library_strategies_use_their_declared_engine_and_canonical_config()
         key=lambda path: path.name.casefold(),
     )
 
-    assert len(strategy_dirs) == 29
-    dynamic_names: list[str] = []
+    assert strategy_dirs
+    assert {path.name for path in strategy_dirs} == deployed_web_strategy_names(ROOT)
     for strategy_dir in strategy_dirs:
         parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
         parser.read(str(strategy_dir / "config.ini"), encoding="utf-8")
 
         engine = parser.get("portfolio", "engine")
+        assert resolve_execution(engine, parser.get("run", "run_mode", fallback="curve"))
         if engine == "target_weight":
-            dynamic_names.append(strategy_dir.name)
             assert parser.get("run", "signal_available_at") == "after_close"
             assert parser.get("run", "exec_buy_timing") == "next_open"
             assert parser.get("run", "exec_sell_timing") == "next_open"
-        else:
-            assert engine == "slot_broker"
         assert not parser.has_section("panel")
         assert parser.get("strategy", "module") == "strategy.py"
         assert (strategy_dir / "strategy.py").is_file()
-    assert dynamic_names == ["target_weight_reference"]
 
 
 def test_deleted_strategies_are_absent_from_product_library():

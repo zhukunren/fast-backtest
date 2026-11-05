@@ -37,16 +37,15 @@ def steer_conversation(task_id, data, *, principal):
         if payload.get("tool_qualified") or payload.get("tool_validated") or payload.get("cancellation_requested"):
             raise CodexRequestError("当前任务正在结束；完成后可继续会话。", 409)
         sequence = int(payload.get("steer_sequence", 0)) + 1
-        if payload.get("research_mode") == "native_tools":
-            pending = [
-                item
-                for item in payload.get("steer_messages", [])
-                if item["sequence"] > int(payload.get("steer_delivered", 0))
-            ]
-            if len(pending) >= 16:
-                raise CodexRequestError("补充要求队列已满，请等待处理。", 429)
-            payload["steer_messages"] = [*pending, {"sequence": sequence, "message": data["message"]}]
-        payload.update(steer_sequence=sequence, steer_message=data["message"])
+        pending = [
+            item
+            for item in payload.get("steer_messages", [])
+            if item["sequence"] > int(payload.get("steer_delivered", 0))
+        ]
+        if len(pending) >= 16:
+            raise CodexRequestError("补充要求队列已满，请等待处理。", 429)
+        payload["steer_messages"] = [*pending, {"sequence": sequence, "message": data["message"]}]
+        payload.update(steer_sequence=sequence)
         state._store._write_row(
             connection,
             state_key=row["state_key"],

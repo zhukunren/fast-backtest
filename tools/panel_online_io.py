@@ -167,6 +167,25 @@ def write_manifest(
         "incomplete_ohlcv": dict(stats.incomplete_ohlcv),
         "sidecars": sidecars,
     }
+    if "net_mf_amount" in stats.columns:
+        source_config["field_sources"] = {
+            "net_mf_amount": {"source_provider": "tushare", "source_table": "moneyflow", "unit": "CNY_ten_thousand"}
+        }
+        payload["source_config_hash"] = source_config_hash({"source_config": source_config})
+    if "float_share" in stats.columns:
+        source_config.setdefault("field_sources", {})["float_share"] = {
+            "source_provider": "tushare",
+            "source_table": "daily_basic",
+            "unit": "ten_thousand_shares",
+        }
+        payload["source_config_hash"] = source_config_hash({"source_config": source_config})
+    if "total_share" in stats.columns:
+        source_config.setdefault("field_sources", {})["total_share"] = {
+            "source_provider": "tushare",
+            "source_table": "daily_basic",
+            "unit": "ten_thousand_shares",
+        }
+        payload["source_config_hash"] = source_config_hash({"source_config": source_config})
     payload["semantic_fingerprint"] = semantic_fingerprint(payload)
     payload["dataset_id"] = dataset_id_for_manifest(payload)
     payload["canonical_manifest_sha256"] = canonical_manifest_hash(payload)

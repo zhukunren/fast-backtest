@@ -13,6 +13,7 @@ from backtest.panel_native import PricePanel
 from strategies.api import load_strategy_descriptor
 from strategies.spec import get_strategy_spec
 from tests_support.panel_native_fixtures import run_panel_strategy
+from tests_support.strategy_inventory import deployed_web_strategy_names
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB_STRATEGY_ROOT = ROOT / "web" / "strategy_library"
@@ -97,6 +98,7 @@ def _panel_frame(*, periods: int = 180) -> pd.DataFrame:
                     "close": close,
                     "volume": volume,
                     "amount": close * volume / 1000.0,
+                    "net_mf_amount": 500.0 * np.sin(step / 5.0 + offset),
                 }
             )
         )
@@ -104,10 +106,15 @@ def _panel_frame(*, periods: int = 180) -> pd.DataFrame:
 
 
 def test_active_web_strategy_inventory_is_config_owned_and_complete() -> None:
-    assert len(ACTIVE_WEB_PANEL_STRATEGIES) == 28
-    assert len(set(ACTIVE_WEB_PANEL_STRATEGIES)) == 28
-    assert sum(module.startswith("strategy_library.") for module in ACTIVE_WEB_PANEL_STRATEGIES) == 0
-    assert sum(module.startswith("web.strategy_library.") for module in ACTIVE_WEB_PANEL_STRATEGIES) == 28
+    expected = set()
+    for name in sorted(deployed_web_strategy_names(ROOT), key=str.casefold):
+        parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
+        parser.read(WEB_STRATEGY_ROOT / name / "config.ini", encoding="utf-8")
+        if parser.get("portfolio", "engine") != "target_weight":
+            expected.add(f"web.strategy_library.{name}.strategy")
+    assert expected
+    assert len(ACTIVE_WEB_PANEL_STRATEGIES) == len(set(ACTIVE_WEB_PANEL_STRATEGIES))
+    assert set(ACTIVE_WEB_PANEL_STRATEGIES) == expected
 
 
 @pytest.mark.parametrize(

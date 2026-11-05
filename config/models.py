@@ -79,11 +79,16 @@ class PanelConfig:
     source: str
     path: str
     incomplete_ohlcv_policy: str = "drop_warn"
-    hot_root: str = ""
     # Empty keeps the legacy frozen panel/sidecar contract active.
     pit_snapshot_root: str = ""
     pit_snapshot_id: str = ""
     pit_snapshot_version: str = ""
+
+    def __post_init__(self) -> None:
+        if self.source != "parquet":
+            raise ValueError(
+                "panel.source only supports parquet in standard sessions; hot storage is a programmatic experiment"
+            )
 
 
 @dataclass(frozen=True)

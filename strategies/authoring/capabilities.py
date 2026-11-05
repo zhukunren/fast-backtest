@@ -10,7 +10,20 @@ from .requirements import STANDARD_RUNTIME_ID, standard_runtime_payload
 REGISTRY_VERSION = "2.0"
 SCHEMA_VERSION = "2.0"
 SUPPORTED_PROFILES = ("factor", "panel", "rule")
-COMMON_FAILURES_RECIPE = "strategies/authoring/recipes/common_failures.md"
+COMMON_FAILURES_RECIPE = "strategies/templates/reference/feedback.md"
+TARGET_WEIGHT_INCOMPATIBLE = frozenset(
+    {
+        "board_membership",
+        "board_timing",
+        "drawdown_risk",
+        "index_timing",
+        "nav_risk",
+        "panel_signals",
+        "point_in_time_data",
+        "position_policy",
+        "reference_series",
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,7 +99,7 @@ _CAPABILITIES = (
         required_input_columns=("stock_code",),
         execution_stage="signal_filters",
         prerequisites=("Set at least one explicit board_index_codes value.",),
-        recipe="strategies/authoring/recipes/capability_selection.md",
+        recipe="strategies/templates/reference/timing_risk.md",
     ),
     Capability(
         capability_id="board_timing",
@@ -104,7 +117,7 @@ _CAPABILITIES = (
             "Set at least one explicit board_index_codes value.",
             "Return a boolean Series aligned to the board input index.",
         ),
-        recipe="strategies/authoring/recipes/capability_selection.md",
+        recipe="strategies/templates/reference/timing_risk.md",
     ),
     Capability(
         capability_id="cross_section",
@@ -131,7 +144,7 @@ _CAPABILITIES = (
             "Declare numeric or categorical exposure columns and optional positive weights for neutralize.",
             "Ranks, aggregates and transforms share one explicit sample policy and one execution owner.",
         ),
-        recipe="strategies/authoring/recipes/capability_selection.md",
+        recipe="strategies/templates/reference/cross_section.md",
     ),
     Capability(
         capability_id="drawdown_risk",
@@ -150,7 +163,7 @@ _CAPABILITIES = (
             "Choose finite thresholds with lock_dd <= danger_dd <= warn_dd <= 0.",
             "Provide four non-negative dd_ratios in normal, warning, danger, lock order.",
         ),
-        recipe="strategies/authoring/recipes/risk_controls.md",
+        recipe="strategies/templates/reference/timing_risk.md",
     ),
     Capability(
         capability_id="extra_price_columns",
@@ -160,7 +173,7 @@ _CAPABILITIES = (
         meta_keys=("price_columns", "required_fields"),
         execution_stage="data_load",
         prerequisites=("Confirm every requested column exists in the configured data source.",),
-        recipe="strategies/authoring/recipes/data_fields.md",
+        recipe="strategies/templates/reference/data.md",
     ),
     Capability(
         capability_id="index_timing",
@@ -175,7 +188,7 @@ _CAPABILITIES = (
         produced_columns=("time_ok",),
         execution_stage="signal_filters",
         prerequisites=("Choose an index code and return a boolean Series aligned to its input index.",),
-        recipe="strategies/authoring/recipes/capability_selection.md",
+        recipe="strategies/templates/reference/timing_risk.md",
     ),
     Capability(
         capability_id="nav_risk",
@@ -194,7 +207,7 @@ _CAPABILITIES = (
             "Choose finite thresholds with 0 <= nv_clear <= nv_danger <= nv_warn.",
             "Provide four non-negative nv_ratios in normal, warning, danger, clear order.",
         ),
-        recipe="strategies/authoring/recipes/risk_controls.md",
+        recipe="strategies/templates/reference/timing_risk.md",
     ),
     Capability(
         capability_id="panel_features",
@@ -215,7 +228,7 @@ _CAPABILITIES = (
             "Use stock_id_by_row or stock_code-grouped operations for shift and rolling; do not split the panel into DataFrame slices.",
             "Custom cross-sectional features are not limited to the six declared transforms; apply sample eligibility explicitly and preserve causal date boundaries.",
         ),
-        recipe="strategies/authoring/recipes/signal_lifecycle.md",
+        recipe="strategies/templates/CONTRACT.md",
     ),
     Capability(
         capability_id="panel_signals",
@@ -236,7 +249,7 @@ _CAPABILITIES = (
             "Return a SignalBatch with aligned raw boolean arrays instead of writing standard signal columns.",
             "Provide a full price-panel source; execution fails when the declared panel path is unavailable.",
         ),
-        recipe="strategies/authoring/recipes/signal_lifecycle.md",
+        recipe="strategies/templates/CONTRACT.md",
     ),
     Capability(
         capability_id="point_in_time_data",
@@ -256,7 +269,7 @@ _CAPABILITIES = (
             "Ensure key plus normalized available_at is unique.",
             "Provide a full price-panel source and StrategyDataInputs at runtime.",
         ),
-        recipe="strategies/authoring/recipes/data_fields.md",
+        recipe="strategies/templates/reference/data.md",
     ),
     Capability(
         capability_id="portfolio_construction",
@@ -271,7 +284,7 @@ _CAPABILITIES = (
             "Keep weights non-negative and finite.",
             "Pass previous weights when max_turnover is configured.",
         ),
-        recipe="strategies/authoring/recipes/risk_controls.md",
+        recipe="strategies/templates/reference/target_weight.md",
     ),
     Capability(
         capability_id="position_policy",
@@ -286,7 +299,7 @@ _CAPABILITIES = (
             "Keep stateful holding and exit enforcement in the engine.",
             "Use non-positive returns for stop_loss_return and trailing_drawdown.",
         ),
-        recipe="strategies/authoring/recipes/risk_controls.md",
+        recipe="strategies/templates/reference/target_weight.md",
     ),
     Capability(
         capability_id="reference_series",
@@ -306,7 +319,7 @@ _CAPABILITIES = (
             "Use backward as-of alignment unless exact-date behavior is required.",
             "Provide a full price-panel source and StrategyDataInputs at runtime.",
         ),
-        recipe="strategies/authoring/recipes/data_fields.md",
+        recipe="strategies/templates/reference/data.md",
     ),
     Capability(
         capability_id="research_contract",
@@ -330,7 +343,7 @@ _CAPABILITIES = (
             "Choose positive integer portfolio_num_j and portfolio_num_i values; TopN is their product.",
             "Complete STRATEGY_SEMANTICS and STRATEGY_DESCRIPTION so they describe the implemented candidate.",
         ),
-        recipe="strategies/authoring/recipes/data_fields.md",
+        recipe="strategies/templates/reference/validation.md",
     ),
     Capability(
         capability_id="target_weight_decision",
@@ -346,6 +359,7 @@ _CAPABILITIES = (
         framework_surfaces=("strategies.api.TargetWeightContext", "strategies.api.BaseStrategy"),
         meta_keys=("portfolio_construction",),
         depends_on=("portfolio_construction",),
+        conflicts_with=tuple(sorted(TARGET_WEIGHT_INCOMPATIBLE, key=str.casefold)),
         required_runtime_capabilities=("target_weight_decision",),
         accepted_panel_sources=("parquet",),
         requires_full_panel=True,
@@ -356,7 +370,7 @@ _CAPABILITIES = (
             "Use portfolio.engine=target_weight with run_mode=curve for an equity curve or run_mode=assess for actual-ledger assessment; both use close decision and next-open execution.",
             "For allocation_method=custom, return symbol-to-weight intent; leave fills, cash, costs, lots, and T+1 settlement to the engine.",
         ),
-        recipe="strategies/authoring/recipes/target_weight.md",
+        recipe="strategies/templates/reference/target_weight.md",
     ),
     Capability(
         capability_id="time_series_rules",
@@ -384,7 +398,7 @@ _CAPABILITIES = (
         produced_columns=("buy_signal_raw", "sell_signal_raw"),
         execution_stage="panel_signals",
         prerequisites=("Stable-sort by stock_code and trade_date before shift, rolling, or pct_change operations.",),
-        recipe="strategies/authoring/recipes/signal_lifecycle.md",
+        recipe="strategies/templates/CONTRACT.md",
     ),
     Capability(
         capability_id="typed_parameters",
@@ -398,7 +412,7 @@ _CAPABILITIES = (
             "Declare every runtime override and provide a valid default.",
             "Use min/max only for int or float parameters.",
         ),
-        recipe="strategies/authoring/recipes/data_fields.md",
+        recipe="strategies/templates/reference/parameters.md",
     ),
 )
 
@@ -420,6 +434,20 @@ def _runtime_availability(
     missing = sorted(set(capability.required_runtime_capabilities) - supported, key=str.casefold)
     if capability.requires_full_panel and (run_mode == "single" or portfolio_engine == "fixed_rebalance"):
         missing = sorted({*missing, "panel_feature_stage"}, key=str.casefold)
+    if portfolio_engine == "target_weight" and capability.capability_id in TARGET_WEIGHT_INCOMPATIBLE:
+        missing = sorted({*missing, "signal_strategy_engine"}, key=str.casefold)
+    if portfolio_engine == "fixed_rebalance" and capability.capability_id in {
+        "time_series_rules",
+        "panel_signals",
+        "index_timing",
+        "board_timing",
+        "board_membership",
+        "nav_risk",
+        "drawdown_risk",
+    }:
+        missing = sorted({*missing, "strategy_hook_stage"}, key=str.casefold)
+    if run_mode == "single" and capability.capability_id == "panel_signals":
+        missing = sorted({*missing, "panel_signal_stage"}, key=str.casefold)
     status = "available" if not missing else "unavailable"
     reason = (
         "runtime contract is available; data and configuration prerequisites still apply"
@@ -551,21 +579,7 @@ def resolve_capabilities(
         if "panel_signals" in requested_ids:
             raise ValueError("target_weight_decision cannot be combined with panel_signals")
         selected.discard("panel_signals")
-        unsupported = sorted(
-            selected.intersection(
-                {
-                    "board_membership",
-                    "board_timing",
-                    "drawdown_risk",
-                    "index_timing",
-                    "nav_risk",
-                    "point_in_time_data",
-                    "position_policy",
-                    "reference_series",
-                }
-            ),
-            key=str.casefold,
-        )
+        unsupported = sorted(selected.intersection(TARGET_WEIGHT_INCOMPATIBLE), key=str.casefold)
         if unsupported:
             raise ValueError(f"target_weight does not yet support capabilities: {unsupported}")
 

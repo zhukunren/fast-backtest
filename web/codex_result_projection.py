@@ -60,6 +60,8 @@ _REQUEST_FIELDS = frozenset(
 
 
 def _conversation_actions(payload, request):
+    from web.codex_sdk_config import NATIVE_TOOLS_VERSION
+
     conversation = (
         payload.get("public_contract_version") == "web-strategy-authoring-v1"
         and request.get("portfolio_engine") != "fixed_rebalance"
@@ -68,6 +70,7 @@ def _conversation_actions(payload, request):
         "can_continue": bool(
             conversation
             and payload.get("thread_id")
+            and payload.get("native_tools_version") == NATIVE_TOOLS_VERSION
             and not payload.get("running")
             and not pending_strategy_save(payload, request)
         ),
@@ -140,6 +143,15 @@ def candidate_feedback(exc: BaseException) -> dict:
 
 def summary_feedback(summary: dict, request: dict, *, valid: bool, qualified: bool) -> dict:
     """Expose useful metrics and business failure categories, not raw summaries."""
+    from app.authoring_inputs import project_input_inventory
+    from strategies.authoring.run_validity import public_validity
+
+    assessment = summary
+    if "ok" in summary:
+        from web.codex_contract import run_assessment
+
+        assessment = run_assessment(summary, request)
+        valid, qualified = assessment["run_valid"], assessment["qualified"]
     metrics = normalize_iteration_metrics(summary.get("metrics"))
     unmet = []
     for key, (metric, maximum) in _TARGETS.items():
@@ -158,10 +170,12 @@ def summary_feedback(summary: dict, request: dict, *, valid: bool, qualified: bo
         error, stage = "策略回测未通过合同或运行校验，请检查公开接口和固定条件。", "strategy_validation"
     status = summary.get("status")
     return {
+        **public_validity(assessment, valid=valid, qualified=qualified),
         "valid": bool(valid),
         "qualified": bool(qualified),
         "metrics": metrics,
         "diagnostics_summary": project_iteration_diagnostics(summary.get("diagnostics_summary")),
+        "data_inventory": project_input_inventory(summary.get("data_inventory")),
         "panel_debug": project_panel_debug(summary.get("panel_debug")),
         "performance_analysis_allowed": bool(valid),
         "objective": {"passed": bool(qualified), "unmet": unmet},
@@ -190,7 +204,7 @@ def project_panel_debug(value: object) -> dict:
     for row in incoming[-200:] if isinstance(incoming, list) else ():
         if not isinstance(row, dict):
             continue
-        clean = {}
+        clean: dict[str, int | float | bool | str | None] = {}
         for name in columns:
             item = row.get(name)
             if item is None or isinstance(item, bool):

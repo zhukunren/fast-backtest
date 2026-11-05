@@ -17,6 +17,8 @@ except ModuleNotFoundError:
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_THRESHOLD = 30
 DEFAULT_ADVISORY_THRESHOLD = 15
+# Windows CreateProcess accepts at most 32767 UTF-16 command-line characters.
+_MAX_COMMAND_CHARS = 24_000
 # Reference totals after the WP-47 Web metadata/runtime owner splits (2026-08-31).
 # Aggregate growth is advisory; hard C901 > 30 remains a failure.
 ADVISORY_HOTSPOT_COUNT_BUDGET = 23
@@ -158,6 +160,23 @@ def evaluate_complexity(
     }
 
 
+def _scan_commands(command: list[str], paths: Iterable[str]) -> Iterable[list[str]]:
+    prefix_size = len(subprocess.list2cmdline(command).encode("utf-16-le")) // 2
+    batch: list[str] = []
+    size = prefix_size
+    for path in paths:
+        argument_size = 1 + len(subprocess.list2cmdline([path]).encode("utf-16-le")) // 2
+        if prefix_size + argument_size > _MAX_COMMAND_CHARS:
+            raise ValueError(f"complexity scan path exceeds the command-line limit: {path}")
+        if batch and size + argument_size > _MAX_COMMAND_CHARS:
+            yield [*command, *batch]
+            batch, size = [], prefix_size
+        batch.append(path)
+        size += argument_size
+    if batch:
+        yield [*command, *batch]
+
+
 def collect_complexity(*, root: Path = ROOT, threshold: int = DEFAULT_THRESHOLD) -> list[ComplexityRecord]:
     paths = collect_gated_python_files(root, active_roots=ACTIVE_SOURCE_PATHS)
     if not paths:
@@ -167,7 +186,6 @@ def collect_complexity(*, root: Path = ROOT, threshold: int = DEFAULT_THRESHOLD)
         "-m",
         "ruff",
         "check",
-        *(path.resolve().relative_to(root.resolve()).as_posix() for path in paths),
         "--select",
         "C901",
         "--config",
@@ -175,14 +193,24 @@ def collect_complexity(*, root: Path = ROOT, threshold: int = DEFAULT_THRESHOLD)
         "--output-format",
         "json",
     ]
-    completed = subprocess.run(
-        command, cwd=str(root), capture_output=True, text=True, encoding="utf-8", errors="replace", check=False
-    )
-    if completed.returncode not in {0, 1}:
-        raise RuntimeError(completed.stderr.strip() or f"Ruff complexity scan failed: rc={completed.returncode}")
-    payload = json.loads(completed.stdout or "[]")
-    if not isinstance(payload, list):
-        raise RuntimeError("Ruff complexity output must be a JSON list")
+    payload = []
+    relative_paths = (path.resolve().relative_to(root.resolve()).as_posix() for path in paths)
+    for batch_command in _scan_commands(command, relative_paths):
+        completed = subprocess.run(
+            batch_command,
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        if completed.returncode not in {0, 1}:
+            raise RuntimeError(completed.stderr.strip() or f"Ruff complexity scan failed: rc={completed.returncode}")
+        batch_payload = json.loads(completed.stdout or "[]")
+        if not isinstance(batch_payload, list):
+            raise RuntimeError("Ruff complexity output must be a JSON list")
+        payload.extend(batch_payload)
     return parse_ruff_diagnostics(payload, root=root)
 
 

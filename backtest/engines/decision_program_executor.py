@@ -205,10 +205,6 @@ class DecisionProgramExecutor:
         feature_plan = getattr(shared, "feature_plan", None)
         return feature_plan
 
-    def _author_hook_compatibility_enabled(self) -> bool:
-        plan = getattr(self.descriptor, "plan", None)
-        return bool(getattr(plan, "author_hook_compatibility", False))
-
     @staticmethod
     def _row_space_adapter(panel: PricePanel):
         RowSpace = getattr(__import__("quant_runtime.row_space", fromlist=("RowSpace",)), "RowSpace")
@@ -312,18 +308,6 @@ class DecisionProgramExecutor:
         elif self._has_explicit_stock_kernel():
             store = self._compute_stock_kernel_features(panel)
             self._feature_execution_path = "typed_kernel"
-        elif getattr(self.descriptor.plan, "signal_kernel", None) is not None:
-            # A signal-only typed plan is allowed to consume raw panel columns.
-            # It still travels through the same descriptor-owned plan boundary.
-            store = ColumnStore(panel)
-        elif self._author_hook_compatibility_enabled():
-            # This branch is available only to a direct StrategyPlan.compile()
-            # call that explicitly omitted a feature graph.  Descriptor-loaded
-            # production plans are required to carry a compiled shared plan.
-            store = ColumnStore(panel)
-            feature_batch = self.descriptor.plan.execute_features(PanelView(panel, store))
-            store.register_features(feature_batch)
-            self._feature_execution_path = "author_hook_compatibility"
         else:
             raise DataValidationError("panel execution requires a compiled shared feature plan or typed FEATURE_KERNEL")
         self._record_stage(enabled=self.profile_timing, name="batch_panel_build_features", started=started)

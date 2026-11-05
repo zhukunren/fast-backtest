@@ -285,3 +285,28 @@ def test_multi_start_rerun_service_attaches_multi_start_summary(tmp_path: Path):
     assert summary_mock.call_args.kwargs["robust_gamma"] == 1.0
     issue_types = {item["issue_type"] for item in report["issues"]}
     assert "multi_start_unstable" in issue_types
+
+
+@pytest.mark.parametrize("report_state", ["disabled", "write_failed"])
+def test_report_configuration_and_write_failures_do_not_remove_result_observations(tmp_path, report_state) -> None:
+    from core.iteration_diagnostics import build_iteration_diagnostics
+    from tests_support.run_result_factory import ledger_execution
+
+    ctx = _make_ctx(tmp_path)
+    ctx.cfg.diagnostics.enabled = report_state != "disabled"
+    equity = pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]), "sum_net_value": [1.0, 1.1]})
+    result = curve_result(
+        equity_curve=equity,
+        execution=ledger_execution(fills_df=pd.DataFrame({"stock_code": ["AAA.SZ"], "commission": [1.0]})),
+    )
+    before = build_iteration_diagnostics(metrics={}, strategy_spec={}, run_diagnostics=result.diagnostics.values)
+    with patch(
+        "app.diagnostics_service.write_diagnostic_report", side_effect=OSError("report storage unavailable")
+    ) as writer:
+        BacktestDiagnosticsService().collect_and_write(ctx, result)
+    assert writer.call_count == (1 if report_state == "write_failed" else 0)
+    assert ctx.diagnostic_report is None
+    after = build_iteration_diagnostics(metrics={}, strategy_spec={}, run_diagnostics=result.diagnostics.values)
+    assert after == before
+    assert after["selection"]["observations"]["fill_count"] == 1
+    assert after["cost"]["observations"]["commission"] == 1.0

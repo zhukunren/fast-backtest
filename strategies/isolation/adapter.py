@@ -70,7 +70,7 @@ class _ExecutionPort:
     def __init__(self, session, decision_session, outputs):
         self.session = session
         self.decision_session = decision_session
-        self.outputs = tuple(outputs)
+        self.outputs = None if outputs is None else tuple(outputs)
         self.binding: dict[str, LoadedStrategyDescriptor] = {}
 
     def features(self, panel):
@@ -78,7 +78,9 @@ class _ExecutionPort:
         if set(result) != {"columns"}:
             raise IsolationExecutionError("candidate_feature_result_invalid")
         columns = received_columns(result["columns"], expected_rows=panel.row_count)
-        if tuple(columns) != tuple(self.outputs) or set(columns).intersection(panel.column_names):
+        if (self.outputs is not None and tuple(columns) != self.outputs) or set(columns).intersection(
+            panel.column_names
+        ):
             raise IsolationExecutionError("candidate_feature_ownership_invalid")
         return FeatureBatch(columns=columns)
 
@@ -173,7 +175,9 @@ def isolated_descriptor(
     declaration = manifest["feature_declaration"]
     digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
     declared_graph, inputs, outputs, dtypes = (
-        _feature_manifest(declaration, session, digest) if mode == "panel" else (None, [], [], {})
+        _feature_manifest(declaration, session, digest)
+        if mode == "panel" and declaration is not None
+        else (None, [], None, {})
     )
 
     port = _ExecutionPort(session, decision_session, outputs)
@@ -209,7 +213,7 @@ def isolated_descriptor(
             **({"build_board_time_ok": timing.board} if advanced.get("use_board_timing") else {}),
         },
     )
-    if mode == "panel":
+    if mode == "panel" and declaration is not None:
         graph = declared_graph or build_shared_panel_feature_graph(
             proxy_type, graph_id="isolated:" + digest, input_names=inputs, output_names=outputs, output_dtypes=dtypes
         )
@@ -229,7 +233,6 @@ def isolated_descriptor(
         descriptor.plan,
         shared_plan=shared,
         plan_hash=hashlib.sha256((digest + descriptor.plan.plan_hash).encode()).hexdigest(),
-        legacy_stock_parallel_safe=False,
     )
     descriptor = replace(descriptor, source_path=None if source_path is None else str(source_path), plan=plan)
     port.binding["descriptor"] = descriptor

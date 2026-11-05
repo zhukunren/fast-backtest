@@ -54,6 +54,10 @@ def _json_safe(value: Any) -> Any:
 
 
 def _write_json(path: Path, payload: Mapping[str, Any]) -> Path:
+    if path.name == "summary.json" and isinstance(payload, dict):
+        from strategies.authoring.run_validity import attach_run_validity
+
+        attach_run_validity(payload)
     path.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(_json_safe(dict(payload)), ensure_ascii=True, indent=2, sort_keys=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
@@ -570,13 +574,15 @@ def _runtime_meta_from_ctx(ctx: Any) -> dict[str, Any]:
     return _read_json_file(Path(run_meta_dir) / f"{run_id}.json")
 
 
-def _iteration_diagnostics_from_context(
-    ctx: Any, metrics: dict[str, Any], strategy_spec: dict[str, Any]
+def _iteration_diagnostics_from_result(
+    result: Any, metrics: dict[str, Any], strategy_spec: dict[str, Any]
 ) -> dict[str, Any]:
     from core.iteration_diagnostics import build_iteration_diagnostics
 
     return build_iteration_diagnostics(
-        metrics=metrics, report=getattr(ctx, "diagnostic_report", None), strategy_spec=strategy_spec
+        metrics=metrics,
+        strategy_spec=strategy_spec,
+        run_diagnostics=getattr(getattr(result, "diagnostics", None), "values", None),
     )
 
 
@@ -1254,7 +1260,7 @@ def _run_agent_strategy_backtest_once(
     descriptor = getattr(ctx, "strategy_descriptor", None)
     metrics = _metrics_from_result(result)
     strategy_spec = _strategy_spec_from_descriptor(descriptor)
-    iteration_diagnostics = _iteration_diagnostics_from_context(ctx, metrics, strategy_spec)
+    iteration_diagnostics = _iteration_diagnostics_from_result(result, metrics, strategy_spec)
     promotion_mode = static_check_profile == PROMOTION_STATIC_CHECK_PROFILE
     contract_check = _contract_check_from_descriptor(descriptor, strict=bool(promotion_mode))
     execution_contract = _execution_contract_from_context(ctx)
@@ -1368,6 +1374,16 @@ def _run_agent_strategy_backtest_once(
         None if cross_section_specs is None else [item.to_dict() for item in cross_section_specs]
     )
     payload.update(suggestion_payload)
+    if ctx is not None and descriptor is not None:
+        from app.authoring_inputs import inspect_task_inputs
+
+        universe = getattr(ctx, "universe_resolution", None)
+        payload["data_inventory"] = inspect_task_inputs(
+            cfg=cfg,
+            request={**request_payload, "run_mode": execution_contract.get("run.run_mode", "curve")},
+            stock_codes=getattr(universe, "stock_code_list", stock_code_list),
+            price_columns=getattr(descriptor.spec, "price_columns", ()),
+        )
     _write_json(out_dir / "execution_stages.json", stages)
     _write_json(out_dir / "summary.json", payload)
     return payload

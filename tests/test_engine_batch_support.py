@@ -190,8 +190,8 @@ def test_panel_context_preserves_signal_and_target_weight_hooks(dynamic):
     with pytest.raises(DataValidationError, match="decision kind"):
         validate_panel_context(ctx, requires_signals=dynamic)
     ctx.strategy_plan.shared_plan.feature_plan = None
-    ctx.strategy_plan.author_hook_compatibility = True
-    assert validate_panel_context(ctx, requires_signals=not dynamic) == (ctx.strategy_descriptor, ctx.strategy)
+    with pytest.raises(DataValidationError, match="compiled shared feature plan"):
+        validate_panel_context(ctx, requires_signals=not dynamic)
 
 
 @pytest.mark.parametrize("threads", [0, -2, None, "invalid"])

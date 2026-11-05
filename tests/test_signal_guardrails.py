@@ -100,3 +100,9 @@ def test_apply_guardrails_rejects_stock_code_as_sort_priority() -> None:
 
     with pytest.raises(ValueError, match="finite real numbers"):
         apply_guardrails(frame, pd.Series(True, index=frame.index), pd.Series(False, index=frame.index), ["stock_code"])
+
+
+def test_public_guardrails_are_owned_by_the_signal_module() -> None:
+    from strategies.signals import apply_guardrails as signal_guardrails
+
+    assert apply_guardrails is signal_guardrails

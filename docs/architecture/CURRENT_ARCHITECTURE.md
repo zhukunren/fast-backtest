@@ -1,6 +1,6 @@
 # 当前架构
 
-**更新日期**: 2026-10-27
+**更新日期**: 2026-10-30
 
 本文是主项目当前结构的事实源。历史计划不覆盖本文。
 
@@ -15,10 +15,10 @@
 3 对原样保留，噪声场景可补至 7 对；原 G3 15 对门槛不变。资源不足保留待验并支持原协议续跑。
 
 Web `/codex` 策略生产由 `web/codex_routes.py`、`codex_service.py` 与独立 SDK worker 所有。
-本机验证保留 Python SDK 0.160.0 与配套 CLI，默认返回结构化候选；后端固定条件并用真实 canonical 回测反馈。
-内部原生研究开关经同一 SDK 底层 client 接入具名业务工具；长实验/回测由后台作业执行，SDK 宿主执行仍关闭。
+模型策略统一通过原生工具研究；固定配置与已保存候选各执行一次回测。`codex_service.execute_run`
+单一拥有资源清理、取消、终态和保存。后端固定条件、预算和 canonical 回测反馈；长实验/回测由后台作业执行。
 生成与回测/维护共享 SQLite 互斥和租约。新任务始终隔离，合格组合策略保存到仓库外个人产物库；
-历史受信管理安装流程仍保留。普通产物的目录/批量/缓存/导出全链还需 P5 验收，使用与权限边界见 `web/README.md`。
+Codex 历史任务只读；旧受信安装分支已删除，保存统一经过隔离产物合同。普通产物的目录/批量/缓存/导出全链还需 P5 验收，使用与权限边界见 `web/README.md`。
 
 2026-10-12 的隔离改造首批已接入显式公开作者合同、仓库外 SDK 工作目录、最小进程环境、
 模型/用户结果投影和独立用户身份。任务归属由用户 ID 校验，进程 lease owner 仍只负责执行所有权。
@@ -48,68 +48,9 @@ V1 逐股批量信号路径已完成破坏性退役；当前运行事实和允�
 `output/` 或外部 release 归档中核对，但生成这些报告的一次性 runner 已退役；当前性能验证统一由
 `perf_smoke.py`、`hotpath_smoke.py`、结构化 profile 和 `benchmark_quant_runtime.py` 负责。
 
-单次回测多核加速的既有实施与收口见 [`SINGLE_BACKTEST_PARALLEL_DAG_REFACTOR_PLAN_2026-09-05.md`](./SINGLE_BACKTEST_PARALLEL_DAG_REFACTOR_PLAN_2026-09-05.md)
-（`DONE`）。节点级 Feature DAG 组织股票内时序、同日横截面和纯信号并行波次；allocation、broker、现金、风险和 NAV
-继续按交易日串行提交。历史阶段验收和最终门禁以该记录及其绑定证据为准，不将其重写成本轮新计划。
-
-后续效率改造见 [`V1_RESIDENT_RUNTIME_LUNA_EXECUTION_PLAN_2026-09-09.md`](./V1_RESIDENT_RUNTIME_LUNA_EXECUTION_PLAN_2026-09-09.md)。
-L00–L20 的代码已落地：panel 生产入口使用 descriptor-owned shared plan、`quant_runtime` 节点执行、
-节点缓存和统一 `RuntimeHost`；2026-09-11 的 L21 `full/all` 本地门禁已完成。该历史门禁属于当时的
-worktree 证据，不能替代当前改动的验证；Web27 正式配对仍未完成。旧 R0/R3 的前置校准与倍数收益闸门
-不再阻塞编码，但不替代最终 exact 和性能验收。
-
-本轮 Web 策略迁移与后端专项回归已通过既有 fixture 合同；L20 定向门禁为 `164 passed / 2 skipped`，
-两项 quick 只证明测量链可用。L21 的 `full/all` 门禁已完成，但 Web27 `_004` 只完成 3 个 paired case，
-其余 51 个因资源预检记录为 `deferred_resource`。因此 27 个 owner 的真实 exact 和逐策略性能仍不能在
-本文标为通过；既有策略目录、配置和 Web current generation 未被重写。
-
-2026-09-17 的运行时改动只覆盖实际缓存预算与动态目标仓位的重复估值。股票池定义、价格口径和公司行为
-缺少可验证的数据样本，继续暂缓。历史 Web27 已完成样本记录了候选侧回退：`bulk_0215_rsi_reclaim` warm 的
-`backtest_wall_sec` 中位数为 `26.0259 -> 54.2888 s`，`bulk_0312_rsi_reclaim` cold 为
-`12.0452 -> 13.4406 s`，并有 USS/WSET 增长。前者计时的是一次完整的测量 `_run_single()`，包括输出发布；
-外层 `wall_sec` 还包含子进程、staging 和 warmup，不能当作纯热态内核时间。现有 profile 只保留在单样本
-run metadata，未按成对比较聚合，故该证据证明回退存在但不足以断言单一根因。当前验收采集器在隔离进程内
-启用 `PROFILE_TIMING=1`，保留 `RunResult.timings_sec`，并测量 `web_execution`、`web_export` 和
-`library_publication` 三个调用边界。warmup 后清空计数；阶段缺测保留对应 pair 位置为 null，不能补零。
-`web_execution` 包含首次 Web 导出，内核与边界计时可能重叠，不能相加或仅凭阶段增长断言因果关系。
-
-Web 两段导出在同一个 `RunResult` 内复用净值、交易和持仓的纯产物投影，避免重复遍历结果表。
-投影由本轮执行结果携带；上下文只在导出和发布调用内有效，发布完成、异常或租约拒绝后释放。
-不同结果、请求和参数不会共享投影；持仓快照的不同初始资金参数仍分别计算。
-该生命周期优化只依赖结果合同，不识别策略名称、公式或特征；各策略继续独立实现，不提取跨策略公共公式。
-
-此前输出投影复用的定向回归为 `659 passed`，本地完整股票池对照的金融结果及 Web 产物为 28/28 exact。
-本地诊断汇总耗时下降约 14.4%，但样本数与工作集预算分组不同，未采集计时内的 USS 峰值；目标仓位
-参考策略 7 对样本的完整调用中位数仍增加约 9.6%。这属于待收口的优化，不代表逐策略性能非回退或正式验收通过。
-
-通用产物链进一步按消费边界释放 source JSON 校验对象，只持有元数据和已校验文件名，避免与终态解码
-对象重叠；所有 schema、SHA、READY/current 和终态校验仍执行。普通 DataFrame 的 JSON 投影直接遍历
-共同 dtype 的整块数据，保留原有数值提升、缺失值及日期口径；重复列与自定义 DataFrame 子类沿用既有行行为。
-固定真实产物回放支持发布校验的 Python 分配峰值下降，不构成全回测非回退证据。后续配对同时冻结股票、
-择时指数和展示指数，禁止未登记的远端 fallback；此前的原始样本与回退结论继续保留。
-
-冻结股票与两个实际使用的指数后，以保存点 `5cead644` 为基线的受控复核：目标仓位参考的 7 对完整调用
-中位数为 `2.9440 -> 2.9155 s`；bulk RSI 和 qualified reclaim 两项各 3 对，分别为
-`6.9506 -> 6.1065 s`、`6.6545 -> 6.1034 s`。金融结果、含市场状态的正式 Web 产物一致，网络回退为零。
-这三项观察到基本持平或提速，不改写旧回退，也不代表正式 27 策略 cold/warm 性能和资源门禁通过。
-
-配对比较按 owner/cold/warm 分别输出阶段中位数、差值和每对差值，并按阶段秒数增长排序调查优先级。
-报告的 `architecture_decision` 为 `BLOCK`（财务 exact 或原有整体性能门禁失败）、`DEFER`（验收或完整
-阶段证据不足）或 `ACCEPT`（所选 owner/case 的财务 exact、整体性能和阶段证据均满足）。阶段回退用于调查，
-不替代 backtest/wall/WSET/USS 的非回退门槛；所选子集的 ACCEPT 不代表 Web27 全量通过。
-架构决策入口可加 `--require-architecture-evidence`：BLOCK 返回 1，DEFER 返回 2，ACCEPT 返回 0。
-历史缺测报告只能重新分析已有样本，不能反推缺失阶段或改写为通过。
-
-真实 Web 配对采集支持股票目录内登记 SHA 的指数冻结输入，worker 禁止远端回退。两侧使用相同
-金融 oracle；产品调用结束后与资源观察器握手，冻结计时和峰值后再计算摘要。独立 Web 导出和
-逐样本证据写入实验目录，不写冻结源码树。协议与回归入口见 `docs/validation/pydantic.md`。
-
-2026-08-28 Web namespace cutover 已收口：前端与后端只注册 `/api/strategies*` 和带 task id 的
-`/api/strategy-runs*`；`/api/library*`、`/api/compare/enhanced` 与全局 `/api/backtest/*` 均已退役。
-`web/server.py` 只负责 app composition，页面、策略 API、日志/run-event 与 stale listener 启动编排分别归属
-独立模块；catalog 的条目构建与排序由 `web/library_catalog_entry.py` 拥有，筛选器、概览和评估由
-`web/library_catalog_views.py` 拥有，`web/library_catalog.py` 仅保留缓存 facade 与 detail 读取。
-当前 Web backend 回归为 `382 passed`；前端功能回归基线为 `184 passed`。
+运行时由 descriptor-owned plan、`quant_runtime` 节点执行、节点缓存和统一 `RuntimeHost` 组成。
+原始回退、资源不足和配对验收记录保留在对应实施计划及 Git 历史；不把历史测试计数或 quick 诊断
+作为当前验收结果。当前修改须重新执行 `docs/validation/pydantic.md` 中的适用合同。
 
 ## 1. 边界
 
@@ -129,8 +70,8 @@ Web 两段导出在同一个 `RunResult` 内复用净值、交易和持仓的纯
   quant_runtime` feature nodes -> framework market features -> `SelectionBatch` 链；single 与
   fixed-rebalance 通过同一 descriptor 的 mode contract 进入既有交易执行语义。迁移捕获、矩阵和一次性
   证据登记工具不属于生产计算路径；当前 owner 合同由 Web panel/runtime 回归测试覆盖。直接
-  `StrategyPlan.compile()` 的无 graph/kernel/shared-plan 作者调用可使用显式兼容标记，descriptor-loaded
-  生产计划不能以该分支代替 shared plan，也没有异常 fallback。
+  `StrategyPlan.compile()` 与 descriptor 加载采用同一共享图或已编译 hook 合同；旧图转换、旧波次执行器、
+  `shared` 别名和运行时补建计划已删除，缺失计划在准备边界拒绝。
 
 ## 2. 分层
 
@@ -839,3 +780,20 @@ Web 专属公式在 `web/strategy_features/`，不进入主体公共策略 API�
 `strategies/cross_section.py` 在加载时构建 `SharedStrategyPlan.cross_section_plan`；执行仍使用现有
 FeatureGraph 编译器和日期分块执行器，资格掩码随分块传递。旧分散声明和两份执行代码已删除。
 `run.panel_debug_stock` 只控制完整计算后的结果投影；不会改变股票池、决策或成交。
+
+## 作者与工具维护边界
+
+本地和隔离作者直接复用 `core.panel_contracts`、`core.signal_intent`、`strategies.frame_compute`
+和声明式参数合同。隔离层只适配收到的数组和数据协议，主机仍执行独立的金融合同复验。
+
+工具的入口类别、特殊验证规则和维护性豁免集中在 `config/module_inventory.json`；验证规划器与维护性
+审计读取同一记录，`tools/INDEX.md` 从该登记及模块 docstring 生成。内部实现按现有职责目录维护，
+不为分类新增命令包装层。Web 策略测试比较实际目录与部署清单，不写死策略数量。
+
+`backtest.artifacts` 按公开名称加载实际实现。读取产物政策不会连带加载发布、保留清理和输出锁模块；
+公开导出仍由原模块拥有，运行时导入预算保持原有上限。
+
+标准 `PanelConfig` 只接受 `parquet`。hot store 保留为程序化实验，调用方必须显式提供 `source="hot"`
+和 `hot_root`，不通过标准 CLI/Web 配置启用。PIT 快照的数据身份与可用时间校验仍是正式数据合同；
+策略级 auxiliary/reference 注入及 position policy 的声明合同不代表标准 session 已接通，能力目录和
+preflight 继续明确其运行时可用性，不能静默忽略声明。

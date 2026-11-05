@@ -186,7 +186,11 @@ def run_curve(runtime: ModeRuntime) -> RunResult:
                 metrics=None,
                 execution=None,
             )
-            return runtime._base_result(payload=payload, signal_stock_count=signal_stock_count)
+            return runtime._base_result(
+                payload=payload,
+                signal_stock_count=signal_stock_count,
+                diagnostics={"signal_pipeline": pipeline.selection.diagnostics},
+            )
         decision = runtime._signal_decision(pipeline)
 
     engine_result = runtime._run_engine(decision)
@@ -218,7 +222,9 @@ def run_curve(runtime: ModeRuntime) -> RunResult:
             execution=execution,
         )
     return runtime._base_result(
-        payload=payload, signal_stock_count=signal_stock_count, diagnostics=engine_result.diagnostics
+        payload=payload,
+        signal_stock_count=signal_stock_count,
+        diagnostics={**engine_result.diagnostics, "signal_pipeline": pipeline.selection.diagnostics},
     )
 
 
@@ -294,7 +300,9 @@ def run_assess(runtime: ModeRuntime) -> RunResult:
                 decision_artifacts=runtime._project_signal_artifacts(pipeline),
                 execution=None,
             )
-            return runtime._base_result(payload=payload, signal_stock_count=0)
+            return runtime._base_result(
+                payload=payload, signal_stock_count=0, diagnostics={"signal_pipeline": pipeline.selection.diagnostics}
+            )
         decision = runtime._signal_decision(pipeline)
 
     engine_result = runtime._run_engine(decision)
@@ -323,7 +331,9 @@ def run_assess(runtime: ModeRuntime) -> RunResult:
             execution=engine_result.execution,
         )
     return runtime._base_result(
-        payload=payload, signal_stock_count=assess_stock_count, diagnostics=engine_result.diagnostics
+        payload=payload,
+        signal_stock_count=assess_stock_count,
+        diagnostics={**engine_result.diagnostics, "signal_pipeline": pipeline.selection.diagnostics},
     )
 
 

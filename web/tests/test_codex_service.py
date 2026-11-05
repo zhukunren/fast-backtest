@@ -84,10 +84,41 @@ def task(monkeypatch, tmp_path, request_data):
     monkeypatch.setattr(service, "available_memory_bytes", lambda: 10 * 1024**3)
     state = service._state(TASK)
     lease = state.start_task(total=3, task_id=TASK)
-    lease.update_metadata(request=request_data, iteration=0, status="starting", cancellation_requested=False)
+    lease.update_metadata(
+        request=request_data, owner_id="operator", iteration=0, status="starting", cancellation_requested=False
+    )
     yield lease, tmp_path
     if service.get_run(TASK)["running"]:
         lease.cancel()
+
+
+def native_bridge(candidate, *, calls=None, prompts=None):
+    class Bridge:
+        def __init__(self, *, native_tools):
+            assert native_tools
+            self.turn = 0
+
+        def call(self, op, **kwargs):
+            assert op == "research"
+            self.turn += 1
+            if calls is not None:
+                calls.append(op)
+            if prompts is not None:
+                prompts.append(kwargs["prompt"])
+            kwargs["on_session"]({"thread_id": "thread"})
+            tool = kwargs["on_tool"]
+            current = tool("read_candidate", {})
+            payload = candidate if isinstance(candidate, dict) else {"source": candidate, "description": "{}"}
+            patched = tool("patch_candidate", {**payload, "expected_revision": current["revision"]})
+            if patched.get("ok") is not False:
+                tool("run_backtest", {"idempotency_key": str(self.turn), "expected_revision": patched["revision"]})
+            return {"thread_id": "thread"}
+
+        def close(self):
+            if calls is not None:
+                calls.append("close")
+
+    return Bridge
 
 
 @pytest.mark.parametrize(
@@ -204,19 +235,16 @@ def test_single_validation_stops_without_claiming_portfolio_qualification(task, 
     summary.update(execution_contract=execution_overrides(request), metrics={"final_net_value": 1.1})
     calls = []
 
-    class Bridge:
-        def call(self, op, **kwargs):
-            calls.append(op)
-            return {"thread_id": "thread", "response": {**candidate, "source": single_template()}}
-
-        def close(self):
-            pass
-
-    service.execute_run(lease, request, bridge_factory=Bridge, backtest=lambda *args: summary)
+    service.execute_run(
+        lease,
+        request,
+        bridge_factory=native_bridge({**candidate, "source": single_template()}, calls=calls),
+        backtest=lambda *args: summary,
+    )
     run = service.get_run(TASK)
-    assert calls == ["generate"] and run["status"] == "validated"
+    assert calls == ["research", "close"] and run["status"] == "validated"
     assert run["results"][0]["validated"] is True and run["results"][0]["qualified"] is False
-    assert "run_mode = single" in (root / "run/config.ini").read_text(encoding="utf-8")
+    assert "run_mode = single" in service.config_for_run(TASK)
     with pytest.raises(service.CodexRequestError):
         service.install_run(TASK)
     for value in (None, True, float("nan"), float("inf"), 0, -1):
@@ -273,9 +301,13 @@ def test_canonical_audit_warnings_do_not_require_promotion(summary, request_data
 
 @pytest.mark.parametrize("native_tools", [False, True])
 def test_authoring_prompt_provides_complete_public_contract_without_private_sources(
-    request_data, tmp_path, native_tools
+    request_data, tmp_path, native_tools, monkeypatch
 ):
+    from strategies.authoring.capability_details import capability_details
     from strategies.authoring.public_contract import public_authoring_contract
+
+    inventory = {"status": "available", "scope": "task_window_raw_source", "row_count": 3, "fields": []}
+    monkeypatch.setattr("app.authoring_inputs.inspect_task_inputs", lambda **kwargs: inventory)
 
     request_data["requirement"] = "保留个股动量逻辑，无额外择时，不使用市场宽度过滤。"
     prompt = authoring_prompt(ROOT, request_data, native_tools=native_tools)
@@ -287,15 +319,17 @@ def test_authoring_prompt_provides_complete_public_contract_without_private_sour
         assert (ROOT / relative).read_text(encoding="utf-8") not in prompt
         assert relative not in prompt
     assert authoring_prompt(tmp_path, request_data, native_tools=native_tools) == prompt
-    contract = public_authoring_contract(request_data)
+    contract = public_authoring_contract(request_data, data_inventory=inventory)
     fixed, public = prompt.split("固定条件和用户策略要求：", 1)[1].split("\n公开作者合同：\n", 1)
     assert json.loads(fixed) == request_data
     assert json.loads(public) == contract
-    assert contract["timing_selection"]["record_in"] == "description.profile.buy_logic"
-    assert contract["custom_cross_section"]["builtins_are_exhaustive"] is False
-    assert contract["custom_cross_section"]["entry_points"]["requires_builtin_operation"] is False
+    assert contract["strategy_design"]["record_in"] == "description.profile.buy_logic"
+    custom = capability_details("panel_features", request_data)["custom_cross_section"]
+    assert custom["builtins_are_exhaustive"] is False
+    assert custom["entry_points"]["requires_builtin_operation"] is False
     assert {item["id"] for item in contract["capabilities"]} >= {"cross_section", "panel_features", "panel_signals"}
-    assert "build_shared_panel_feature_graph" in contract["example"]
+    assert "Strategy.FEATURE_GRAPH =" not in contract["example"]
+    assert "no FEATURE_GRAPH declaration is required" in contract["panel_api"]["feature_declaration"]
     assert "slot_broker" in prompt
 
 
@@ -303,25 +337,17 @@ def test_iteration_stops_immediately_after_real_target_pass(task, candidate, req
     lease, root = task
     calls = []
 
-    class Bridge:
-        def call(self, op, **kwargs):
-            calls.append(op)
-            return {"thread_id": "thread", "response": candidate}
-
-        def close(self):
-            calls.append("close")
-
     def backtest(path, output, conditions, owner, settings):
         assert path.read_text(encoding="utf-8") == candidate["source"]
         assert conditions == request_data
         calls.append("backtest")
         return summary
 
-    service.execute_run(lease, request_data, bridge_factory=Bridge, backtest=backtest)
+    service.execute_run(lease, request_data, bridge_factory=native_bridge(candidate, calls=calls), backtest=backtest)
     run = service.get_run(TASK)
     assert run["status"] == "qualified" and not run["failed"] and not run["running"]
     assert run["iteration"] == 1 and len(run["results"]) == 1
-    assert calls == ["generate", "backtest", "close"]
+    assert calls == ["research", "backtest", "close"]
     assert (root / "run/candidate.py").is_file()
 
 
@@ -329,19 +355,12 @@ def test_iteration_stops_immediately_after_real_target_pass(task, candidate, req
 def test_invalid_candidate_is_feedback_and_never_backtested(task, request_data, response):
     lease, root = task
 
-    class Bridge:
-        def call(self, op, **kwargs):
-            return {"thread_id": "thread", "response": response}
-
-        def close(self):
-            pass
-
     def forbidden(*args):
         raise AssertionError("invalid source reached backtest")
 
-    service.execute_run(lease, request_data, bridge_factory=Bridge, backtest=forbidden)
+    service.execute_run(lease, request_data, bridge_factory=native_bridge(response), backtest=forbidden)
     run = service.get_run(TASK)
-    assert run["status"] == "unmet" and len(run["results"]) == 3
+    assert run["status"] == "unmet" and not run.get("tool_jobs")
     assert not (root / "strategy.py").exists()
     with pytest.raises(service.CodexRequestError):
         service.install_run(TASK)
@@ -359,20 +378,14 @@ def test_invalid_and_unmet_backtests_keep_conditions_and_iterate_same_source(tas
         ]
     )
 
-    class Bridge:
-        def call(self, op, **kwargs):
-            prompts.append(kwargs["prompt"])
-            return {"thread_id": "thread", "response": candidate}
-
-        def close(self):
-            pass
-
     def backtest(path, output, fixed, owner, settings):
-        assert path == root / "strategy.py"
+        assert path.read_text(encoding="utf-8") == candidate["source"]
         conditions.append(dict(fixed))
         return next(summaries)
 
-    service.execute_run(lease, request_data, bridge_factory=Bridge, backtest=backtest)
+    service.execute_run(
+        lease, request_data, bridge_factory=native_bridge(candidate, prompts=prompts), backtest=backtest
+    )
     run = service.get_run(TASK)
     assert run["status"] == "qualified"
     assert [item["valid"] for item in run["results"]] == [False, True, True]
@@ -384,15 +397,18 @@ def test_invalid_and_unmet_backtests_keep_conditions_and_iterate_same_source(tas
 
     invalid_prompt, unmet_prompt = json.loads(prompts[1]), json.loads(prompts[2])
     assert invalid_prompt["iteration_guidance"] == unmet_prompt["iteration_guidance"] == iteration_guidance()
-    assert invalid_prompt["feedback"]["performance_analysis_allowed"] is False
-    assert unmet_prompt["feedback"]["performance_analysis_allowed"] is True
-    assert unmet_prompt["feedback"]["diagnostics_summary"]["timing"]["status"] == "not_collected"
+    assert invalid_prompt["jobs"][0]["result"]["performance_analysis_allowed"] is False
+    assert unmet_prompt["jobs"][0]["result"]["performance_analysis_allowed"] is True
+    assert unmet_prompt["jobs"][0]["result"]["diagnostics_summary"]["timing"]["status"] == "not_collected"
 
 
 def test_cancel_between_generation_and_backtest_is_terminal(task, candidate, request_data):
     lease, root = task
 
     class Bridge:
+        def __init__(self, *, native_tools):
+            assert native_tools
+
         def call(self, op, **kwargs):
             service.cancel_run(TASK)
             return {"thread_id": "thread", "response": candidate}
@@ -410,6 +426,7 @@ def test_install_rejects_source_changed_after_backtest(task):
     lease, root = task
     (root / "run").mkdir()
     (root / "run/candidate.py").write_text("changed", encoding="utf-8")
+    lease.update_metadata(execution_backend="isolated_preview")
     service._finish(lease, "qualified", source_hash="0" * 64)
     with pytest.raises(service.CodexRequestError, match="变化"):
         service.install_run(TASK)

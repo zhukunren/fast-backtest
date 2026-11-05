@@ -111,7 +111,10 @@ def test_checked_in_web_strategies_have_one_source_owner() -> None:
         web_owned.append(directory.name)
         assert source == (directory / "strategy.py").resolve()
 
-    assert len(web_owned) == 29
+    from tests_support.strategy_inventory import deployed_web_strategy_names
+
+    assert web_owned
+    assert set(web_owned) == deployed_web_strategy_names(ROOT)
     assert "target_weight_reference" in web_owned
     assert not (ROOT / "web" / "strategy_publication_manifest.json").exists()
     assert not (ROOT / "tools" / "publish_web_strategy_snapshots.py").exists()

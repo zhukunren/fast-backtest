@@ -20,7 +20,6 @@ from backtest.engine_batch_parallel_common import (
     resolve_parallel_execution_plan,
 )
 from backtest.engine_batch_parallel_support import _check_partition_safety, _should_use_parallel_partitioning
-from backtest.engines.panel_wave_executor import PanelWaveExecutor
 from backtest.panel_native import PricePanel
 from core.panel_storage import frame_memory_bytes
 from strategies.base import BaseStrategy
@@ -307,30 +306,6 @@ def test_host_parallel_plan_fails_closed_when_scratch_budget_is_too_small():
         assert plan.reason and "scratch" in plan.reason
     finally:
         reservation.release()
-
-
-def test_panel_wave_halo_and_non_parallel_nodes_are_barriers():
-    executor = PanelWaveExecutor(descriptor=SimpleNamespace(), executor=object(), workers=4)
-    nodes = tuple(
-        SimpleNamespace(node_id=name, scope=scope, halo=halo, deterministic=deterministic, parallel_safe=parallel_safe)
-        for name, scope, halo, deterministic, parallel_safe in (
-            ("date-pure-a", "date", 0, True, True),
-            ("date-halo", "date", 2, True, True),
-            ("date-pure-b", "date", 0, True, True),
-            ("date-opaque", "date", 0, True, False),
-            ("date-pure-c", "date", 0, True, True),
-        )
-    )
-
-    waves = executor._node_waves(nodes)
-
-    assert [[node.node_id for node in wave] for wave in waves] == [
-        ["date-pure-a"],
-        ["date-halo"],
-        ["date-pure-b"],
-        ["date-opaque"],
-        ["date-pure-c"],
-    ]
 
 
 def test_common_parallel_planner_covers_serial_memory_and_budget_paths(monkeypatch):

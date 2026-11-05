@@ -7,7 +7,6 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 from core.exceptions import DataValidationError
@@ -199,7 +198,7 @@ def validate_panel_context(
     if context_plan is not None and context_plan is not plan:
         raise DataValidationError("panel execution requires context.strategy_plan to match descriptor.plan")
     feature_plan = getattr(shared_plan, "feature_plan", None)
-    if not bool(getattr(plan, "author_hook_compatibility", False)) and (
+    if getattr(plan, "feature_kernel", None) is None and (
         feature_plan is None or not callable(getattr(feature_plan, "execute", None))
     ):
         raise DataValidationError("panel execution requires a compiled shared feature plan")
@@ -230,40 +229,14 @@ def prepare_backtest(
     """Resolve strategy plans before allocating mutable account/cache state."""
     from backtest.artifacts import ArtifactPolicy
     from backtest.engines.contracts import resolve_execution
-    from strategies.protocol import StrategyPlan
 
     run_mode = str(getattr(getattr(cfg, "run", None), "run_mode", "curve") or "curve")
     execution = resolve_execution(getattr(getattr(cfg, "portfolio", None), "engine", "legacy"), run_mode)
-    strategy_descriptor = _ensure_panel_author_hook_plan(
-        strategy_descriptor, strategy=strategy, spec=spec, cfg=cfg, run_mode=run_mode
-    )
     strategy_plan = getattr(strategy_descriptor, "plan", None)
-    if strategy_plan is None and run_mode.strip().casefold() == "single":
-        if strategy is None:
-            raise DataValidationError("single run requires an explicit strategy for StrategyPlan compilation")
-        descriptor_strategy = getattr(strategy_descriptor, "strategy", None)
-        if descriptor_strategy is not None and descriptor_strategy is not strategy:
-            raise DataValidationError("single run requires descriptor and context to own the same strategy")
-        module_path = str(
-            getattr(strategy_descriptor, "module_path", "")
-            or getattr(getattr(cfg, "strategy", None), "module", "")
-            or type(strategy).__module__
-        )
-        hooks = tuple(getattr(strategy_descriptor, "hooks", ()) or ())
-        strategy_plan = StrategyPlan.compile(
-            module_path=module_path,
-            strategy=strategy,
-            execution_mode="single",
-            contract_hash=str(getattr(strategy_descriptor, "contract_hash", "") or ""),
-            hooks=hooks,
-            feature_kernel=getattr(strategy, "FEATURE_KERNEL", None),
-            feature_scope=str(getattr(spec, "feature_scope", "stock") or "stock"),
-            legacy_stock_parallel_safe=(
-                str(getattr(spec, "feature_scope", "stock") or "stock").strip().casefold() == "stock"
-            ),
-            feature_graph=getattr(strategy, "FEATURE_GRAPH", None),
-            signal_kernel=getattr(strategy, "SIGNAL_KERNEL", None),
-        )
+    if strategy is not None and strategy_plan is None:
+        raise DataValidationError("backtest preparation requires a loaded descriptor-owned strategy plan")
+    if strategy_descriptor is not None and getattr(strategy_descriptor, "strategy", None) is not strategy:
+        raise DataValidationError("backtest preparation requires descriptor and context to own the same strategy")
 
     window = getattr(cfg, "backtest", None)
     return PreparedBacktest(
@@ -325,64 +298,3 @@ def create_prepared_context(
         logger=logger,
         run_id=str(run_id or "").strip() or create_run_id(),
     )
-
-
-def _ensure_panel_author_hook_plan(
-    descriptor: object | None, *, strategy: object | None, spec: object | None, cfg: object, run_mode: str
-) -> object | None:
-    """Compile the explicit compatibility plan for direct author-hook callers.
-
-    Production descriptors are immutable and always arrive with a lowered
-    shared plan.  A small number of embedded callers construct a lightweight
-    ``SimpleNamespace(strategy=...)`` descriptor around an author hook.  Keep
-    that compatibility surface on the same descriptor-owned plan boundary so
-    the runtime validators and executors do not need a second route.
-    """
-
-    if (
-        descriptor is None
-        or strategy is None
-        or str(run_mode).strip().casefold() not in {"panel", "curve", "assess"}
-        or getattr(descriptor, "plan", None) is not None
-    ):
-        return descriptor
-    from strategies.protocol import StrategyPlan
-
-    module_path = str(
-        getattr(descriptor, "module_path", "")
-        or getattr(getattr(cfg, "strategy", None), "module", "")
-        or type(strategy).__module__
-    )
-    feature_scope = str(getattr(spec, "feature_scope", "stock") or "stock")
-    hooks = tuple(
-        name
-        for name in (
-            "build_board_time_ok",
-            "build_single_signals",
-            "build_target_weights",
-            "compute_features",
-            "compute_signals",
-            "reset_runtime_state",
-        )
-        if callable(getattr(strategy, name, None))
-    )
-    plan = StrategyPlan.compile(
-        module_path=module_path,
-        strategy=strategy,
-        execution_mode="panel",
-        contract_hash=str(getattr(descriptor, "contract_hash", "") or ""),
-        hooks=hooks,
-        feature_kernel=getattr(strategy, "FEATURE_KERNEL", None),
-        feature_scope=feature_scope,
-        legacy_stock_parallel_safe=feature_scope.strip().casefold() == "stock",
-        feature_graph=getattr(strategy, "FEATURE_GRAPH", None),
-        signal_kernel=getattr(strategy, "SIGNAL_KERNEL", None),
-    )
-    try:
-        setattr(descriptor, "plan", plan)
-        return descriptor
-    except (AttributeError, TypeError):
-        values = dict(vars(descriptor)) if hasattr(descriptor, "__dict__") else {}
-        values["plan"] = plan
-        values.setdefault("strategy", strategy)
-        return SimpleNamespace(**values)

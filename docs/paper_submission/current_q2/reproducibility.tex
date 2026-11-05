@@ -1,0 +1,31 @@
+\section{Reproduction procedure and evidence boundaries}
+
+The study root is \texttt{output/paper\_q2\_20261028}. The original and new-candidate protocols have canonical identities
+\begin{quote}\small\ttfamily
+Original:\\
+8158fe2a4bc44027a9a36d7efa1eb31b2c675d087536c6373659c600abab69d1\\[0.3em]
+Replication:\\
+776a015fe2b987007b8ecbb1033f59dda007170b9590cbe10c0f8135f8c89a52
+\end{quote}
+Both use core revision \texttt{869fc6aa42e04da1fe42937687926b304c1ea1b5}. Research workers, analysis implementations, and their permitted amendments have separate identities. The earlier unpublished manuscript's archive is not substituted for this core.
+
+The complete author audit archives and the data-minimized statistical materials are distinct. The latter are prepared for verification subject to the outstanding sharing permissions. Extract them into a clean directory and follow their README. On CPython 3.12:
+\begin{verbatim}
+python -m pip install -r analysis_requirements.txt
+python reproduce_statistical.py
+\end{verbatim}
+The second command needs no network, model credential, database, or raw price panel. It verifies supplied hashes and recomputes frozen statistics, budget comparisons and post hoc selection/cost diagnostics. It also re-evaluates all 128 original outcome labels under the three definitions using supplied dimensionless cycle returns. This checks the statistical and label-definition layer, not the omitted fills-to-cycles derivation. Full original-ledger reconstruction has been checked locally and remains in the restricted author audit archive. The verification report states these boundaries rather than treating numerical agreement as independent financial replication.
+
+Where the full original audit material can lawfully be accessed, it also supports recomputation of its primary and exploratory analyses:
+\begin{verbatim}
+python tools/paper_q2_study/analyze_formal.py --output old.json
+python tools/paper_q2_study/revise.py --output revision
+python tools/paper_q2_study/revision_account_checks.py
+\end{verbatim}
+Each displayed command is one complete line and the latter set requires the full original archive, not just the reduced statistical layer. Frozen runtime, synthetic examples and environment lists remain separate from stochastic collection. Neither command set regenerates model outputs.
+
+The replication's human-readable outputs include candidate records, the validity/activity funnel, all observed budget cells, and the relative-cost map. A source/blinding audit verifies packet semantics, score coverage, unique successful threads, and exact function-AST comparisons without reading new financial outcomes. An assembly audit discloses the eight partial blocks and the 48-versus-44 retained counts. One interrupted generation attempt remains missing in total-cost accounting; known process time is only a lower bound.
+
+The statistical files preserve original absolute paths as run identities. Offline recomputation does not access those locations or rewrite them as if it had performed a fresh experiment. Financial and timing reruns require appropriate market access, a compatible runtime, and a separately recorded series. Editing locked evidence in place would destroy its identity.
+
+Synthetic benchmark prices lie on a binary-representable 1/8 grid and are generated from a fixed seed, stable security order, and weekday calendar. Their oracle rotates one shared-cash position, sizes in 100-unit lots at the next open, sells after fixed holding bars, and marks at each close. They validate only that common account subset and provide no investment-return evidence. The original invalidated timing series, corrected series, and exploratory repetitions remain distinguishable.

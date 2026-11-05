@@ -98,13 +98,7 @@
 - 变更到验证命令的路由表在 `docs/CHANGE_RECIPES.md`
 
 Codex 策略研究：
-- 操作流程使用 `.agents/skills/strategy-research/SKILL.md`
-- 先读完整能力地图，指标、横截面、市场状态和择时按假设与实际输入选择；独立接线按需查看，
-  带公式示例不作为必读策略。与 Web 作者合同保持相同原则，不预设方法组合或搜索顺序。
-- 固定用户给定的回测条件，持续修改同一个 `strategy_library/generated/<name>.py`
-- 每次修改后直接运行同一个 `python tools/codex_strategy.py backtest ...`；先读本轮
-  `summary.json`，其余产物按需读取，独立 draft `check` 只用于定位问题
-- 普通策略不要求预先查询 capabilities；需要可选市场、择时、板块、额外字段、风控或 panel 能力时
-  再查询对应 capability 或直接阅读框架源码
-- 回测无效则修复同一文件，有效但未达标则继续修改，所有用户指标达标后立即停止并保存
-- campaign、源码 hash、promotion 和 sealed validation 不进入默认策略生产流程，除非用户明确要求
+- 技能入口 `.agents/skills/strategy-research/SKILL.md` 只负责路由到作者资料。
+- 默认流程与停止条件统一维护在 `strategies/templates/README.md`。
+- 唯一作者合同为 `strategies/templates/CONTRACT.md`；完整能力目录为 `strategies/templates/CAPABILITIES.md`。
+- 选定能力后按需读取同目录 `reference/` 或对应源码，保留本指南第 2 节的金融语义与不变量要求。

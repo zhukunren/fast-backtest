@@ -7,6 +7,17 @@ backtests, Web strategy-library review, and reproducible full-source delivery.
 The supported source surface: the complete V1 workspace. Generate its
 curated public candidate with `python tools\export_full_repo.py --clean`.
 
+当前版本论文研究与复算入口见 [论文工作线](docs/paper_submission/current_q2/README.md)。
+大修稿的配对调度、成本敏感性和审稿包复算见 [修订说明](docs/paper_submission/current_q2/revision_response.md)。
+完整标签口径审计与语义一致的新候选复验命令见 [研究工作线](docs/paper_submission/current_q2/README.md#标签口径审计与独立候选复验)。
+最新 [28 页主稿](output/pdf/current_q2_manuscript.pdf) 已整合独立复验、全局/区块选择对照及成本分解；
+[投稿准备包](output/pdf/current_q2_presubmission_package_20261101.zip) 包含源码与统计复算材料。授权文件待作者补充，完整价格账本保留在本地。
+该工作线使用新冻结的候选与实验记录，历史 SoftwareX 测量不作为当前论文结果。
+
+Web 模型策略统一使用原生工具研究，固定配置和已保存候选执行单次回测；达标隔离产物进入个人策略库。
+本地与隔离作者共用类型、公式 helper 和信号校验。标准行情配置只支持 `panel.source=parquet`；
+运行计划、工具登记和实验能力边界见 [当前架构](docs/architecture/CURRENT_ARCHITECTURE.md)。
+
 ## 核心特性
 
 **策略开发**
@@ -16,7 +27,7 @@ curated public candidate with `python tools\export_full_repo.py --clean`.
 - 两种作者模式：规则/因子公式（分组 DataFrame）和专家数组路径
 
 标准模板和 scaffold 的 panel hooks 可直接进入正式回测，加载器负责生成策略自有计划。
-各策略独立包含指标、公式和辅助函数；特征结果禁止跨策略复用，详见 [策略 API](strategies/API.md)。
+各策略独立包含指标、公式和辅助函数；特征结果禁止跨策略复用，详见 [策略 API](strategies/templates/CONTRACT.md)。
 策略生产仅限确定性规则，不训练或运行机器学习预测器、分类器或拟合评分器；预训练、在线拟合、
 嵌入学习得到的树/权重均不能替代规则策略。Codex/LLM 用于编写和解释规则。
 
@@ -120,6 +131,9 @@ python -m web
 
 ## 策略开发工作流
 
+从 [策略作者入口](strategies/templates/README.md) 开始；接口规则、能力目录及按需参考均在同一目录。
+该入口统一覆盖本地与 Web 的策略编写、固定条件回测和反馈迭代。
+
 **使用 Codex 创建策略**
 
 Web 用户可在 `/codex` 面板选择六种持仓组合方式，以及组合净值、交易评估或单股调试模式，
@@ -140,35 +154,9 @@ P6 已接入保留 Python SDK 的原生工具与异步回测；页面支持保�
 模型认证按实际部署通过 P7 验收；本机操作者 OAuth 登录成功不能证明共享或托管部署已获支持。
 可信策略迁移目录须由部署方登记路径与源码哈希，配置见 [Web 使用说明](web/README.md)。
 
-1. 从默认模板开始：`strategies/templates/iterative_template.py`
-2. 在 `strategy_library/generated/<name>.py` 实现你的策略
-3. 运行回测并迭代：
-
-```powershell
-python tools\codex_strategy.py backtest `
-  --module strategy_library.generated.<name> `
-  --start 20240101 --end 20260630
-```
-
-4. 查看 `summary.json` 中的结构化结果
-5. 继续修改直到所有目标指标达标
-
-Web 与本地策略生产均按假设和实际输入选择指标、横截面处理、市场状态与择时，简述所选信息的作用
-及相较一个适用替代方案的理由。能力目录没有推荐组合或搜索顺序，骨架默认值也不是方法建议。
-市场状态不必转成统一买入开关。能力目录不保证本次数据已提供，须核对固定引擎/模式和实际输入；
-选择说明写入现有策略描述，缺少可用替代时说明限制。
-固定条件、同一策略迭代和首次有效达标即停保持不变，不增加强制对照回测或候选池。
-自定义横截面不限于内置横截面操作：声明 `feature_scope="cross_section"`，在 DataFrame feature hook 或
-`compute_features(PanelView)` 生成自有对齐列，无需额外市场开关。入口、资格掩码、因果性、阶段与资源
-边界见[按需接线说明](strategies/templates/CAPABILITY_WIRING.md#自定义横截面计算)，Web 使用相同公开合同。
-未达标时先读取 `summary.json` 的 `metrics` 与 `diagnostics_summary`，根据选股/组合、择时、持有/退出和成本
-证据说明主要问题、待验证原因及本轮修改位置。缺失值表示未采集；择时开关不能证明择时贡献。
-Web 普通生成与原生研究共用迭代指引，固定费率与目标不因诊断改变。
-
-进入生产或 `validated` 前，策略参数必须按业务量纲圆整后再参与实际信号计算：比例/收益率按百分比
-百分点或固定业务步长圆整（例如 `0.04` 表示 4%、`0.085` 表示 8.5%）、比率通常一位业务小数、
-窗口/持有期/数量/金额使用整数。圆整不是只改报告显示，
-也不是把 `0.04` 直接变成整数 `0`；圆整后的源码必须重新完成样本外、成本和稳健性验证。
+本地策略编写与回测命令见 [默认工作流](strategies/templates/README.md#默认工作流)，
+运行有效性、实际过滤计数及报告无关的基础反馈见 [反馈参考](strategies/templates/reference/feedback.md)，
+参数量纲与圆整见 [参数参考](strategies/templates/reference/parameters.md)。
 
 **运行 ESWA V4 实验协议**
 
@@ -211,37 +199,9 @@ M5 示例位于 `web/factor_library/m5/`，只使用静态股票池 `300/301/688
 
 **完整策略能力参考**
 
-不要用最小片段推断作者 API。需要生成策略时，读取
-[`strategies/templates/FRAMEWORK_CAPABILITIES.md`](strategies/templates/FRAMEWORK_CAPABILITIES.md)，
-并从 `strategies/templates/iterative_template.py` 的数据合同开始；选定能力后按需查看
-[`CAPABILITY_WIRING.md`](strategies/templates/CAPABILITY_WIRING.md) 的独立接线。
-[`capability_showcase.py`](strategies/templates/capability_showcase.py) 完整保留 `feature_scope`、股票内时序、
-额外字段、市场 rank/breadth、passthrough、横截面变换、类型化参数、TopN 和 timing hook 的可执行参考，
-仅在需要组合代码时查阅，不预读或继承其整套投资公式。
-
-复合策略使用节点级 `FeatureGraph`：`stock` 节点按股票、`date/date_group` 节点按日期块、纯 `row/date`
-signal 节点按独立行或日期执行；跨日期窗口使用 halo/前缀状态，不直接截断。无论 scope 如何声明，市场
-注入、信号、组合、broker、风险和 NAV 的所有权与顺序由框架维护。详见
-[`docs/parallelization.md`](docs/parallelization.md) 和
-[`strategies/API.md`](strategies/API.md)。
-
-策略模块内部的 native 示例见
-[`strategies/templates/native_feature_graph_template.py`](strategies/templates/native_feature_graph_template.py)。
-它只展示纯股票内特征节点；真实复合策略应先用普通模板验证，再按 `stock -> barrier -> date/date_group
--> barrier -> signal` 迁移，并用逐列、raw signal 和 financial digest exact 对比确认结果未变。
-
-**可选发现命令**
-
-```powershell
-# 查看可用字段
-python tools\codex_strategy.py fields --configured
-
-# 查询高级能力（市场特征、择时、板块等）
-python tools\codex_strategy.py capabilities --runtime v1 --available-only
-
-# 生成脚手架
-python tools\codex_strategy.py scaffold --name <name> --profile rule --runtime v1
-```
+[完整能力目录](strategies/templates/CAPABILITIES.md) 由注册表生成；任务合同返回短目录，详细参数按需查询。
+[运行计划与 native](strategies/templates/reference/runtime.md) 仅在解释计划或性能优化时读取；
+可运行 Python 参考的位置见作者入口的“代码文件角色”。
 
 ## Web 应用
 
@@ -406,6 +366,15 @@ manifest 的 `max_trade_date` 之后的交易日使用 TuShare `daily(trade_date
 时使用 `pro_bar` 全量生成。在线请求频率和重试可通过 `PANEL_TUSHARE_MIN_INTERVAL_SEC`、
 `PANEL_TUSHARE_RETRY_ATTEMPTS`、`PANEL_TUSHARE_RETRY_DELAY_SEC` 等环境变量调整。
 
+策略生产与 Web 共用配置中的唯一 `panel.path`。补充原始资金流时使用
+`update_panel_online.py --mode enrich-moneyflow --start-date 20230101 --end-date <已发布行情截止日>`：
+它在同一文件追加 `net_mf_amount`，逐批精确校验原列、类型、键及行序，保留原 sidecar，并支持断点续跑。
+用法与原始字段缺失规则见 [`tools/README.md`](tools/README.md#统一行情原始资金流补列)。
+
+`--mode enrich-float-share` 通过同一链路加入原始流通股本（万股），并精确保留已有资金流与价格列。
+市值、报告滞后和交易公式由各策略模块独立计算；配置的策略股票池保持原样。
+研究公司总规模时可用 `--mode enrich-total-share` 补原始总股本，避免混用流通规模与公司总规模。
+
 运行时路径覆盖顺序和指数 AkShare 网络前置条件见 [`docs/full/data_onboarding.md`](docs/full/data_onboarding.md)。
 
 **冻结快照**
@@ -565,7 +534,7 @@ main.py → app/ → backtest/orchestration/ → engines/ → result/
 - **操作手册**：`docs/handbook.md`（V1 运行合同、配置、验证）
 - **架构**：`docs/architecture/CURRENT_ARCHITECTURE.md`
 - **架构图与调用图**：`docs/architecture/DIAGRAMS.md`
-- **策略 API**：`strategies/API.md`（公共合同、生命周期、能力）
+- **策略作者资料**：`strategies/templates/README.md`（唯一入口、合同、能力与按需参考）
 - **变更路由**：`docs/CHANGE_RECIPES.md`（变更 → 验证映射）
 - **产品边界**：`docs/PRODUCT_BOUNDARY.md`
 - **工具索引**：`tools/INDEX.md`（110 个 Python 文件分类）
@@ -716,7 +685,7 @@ MIT。详见 `LICENSE`
 
 **快速链接**
 - [完整操作手册](docs/handbook.md)
-- [策略 API 文档](strategies/API.md)
+- [策略 API 文档](strategies/templates/CONTRACT.md)
 - [工具索引](tools/INDEX.md)
 - [架构文档](docs/architecture/CURRENT_ARCHITECTURE.md)
 - [开源发布边界](OPEN_SOURCE_RELEASE.md)
@@ -736,10 +705,4 @@ MIT。详见 `LICENSE`
 Web 使用与报告导出见 [Web 文档](web/README.md)。
 策略详情可导出 Markdown 研究报告；训练、测试区间来自策略声明，缺失时显示“未披露”。
 
-
-横截面框架计算统一使用 `cross_section_specs`：`rank` 按需输出名次、百分位及有效样本数，
-聚合、标准化和 OLS/WLS 中性化使用同一份样本合同，并编译为现有 FeatureGraph 日期节点。
-`CrossSectionSampleSpec` 与 `cross_section_sample_mask` 公开给自定义公式复用；所有参数与默认口径
-见 `strategies/templates/CAPABILITY_WIRING.md`。旧声明入口已删除，存量策略显式迁移原数学参数。
-可选 `--panel-debug-stock <代码>` 在完整 panel 计算后导出指定股票特征与信号，Web 提供相同查看入口；
-计算股票池和绩效目标保持固定。不会增加必做实验、候选池或改变首次有效达标即停。
+横截面接口与样本口径见 `strategies/templates/reference/cross_section.md`；单股投影与迭代诊断见同目录 `feedback.md`。

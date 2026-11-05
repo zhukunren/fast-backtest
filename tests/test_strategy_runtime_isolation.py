@@ -261,7 +261,7 @@ def test_hook_plan_executes_once_and_validates_empty_batches(tmp_path, monkeypat
     _run_features(descriptor, cache)
     assert module.CALLS == 1
     assert cache.stats()["node_entries"] == 0
-    assert load_strategy_descriptor("strategies.templates.iterative_template").plan.author_hook_compatibility is False
+    assert callable(load_strategy_descriptor("strategies.templates.iterative_template").plan.feature_plan.execute)
 
 
 @pytest.mark.parametrize(

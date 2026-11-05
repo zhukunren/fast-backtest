@@ -159,22 +159,25 @@ API 使用小数；净值模式至少设置一个目标，交易评估只接受�
 
 管理员内部隔离预览与后续完整改造见
 [P0–P7 执行计划](../docs/architecture/CODEX_WEB_STRATEGY_ISOLATION_EXECUTION_PLAN_2026-10-12.md)。
-先构建 `docker build -t jshs-strategy-sandbox:20261012 strategies/isolation`，再从 `docker image inspect` 取得不可变
+在仓库根目录构建 `docker build -f strategies/isolation/Dockerfile -t jshs-strategy-sandbox:20261030 .`，再从 `docker image inspect` 取得不可变
 镜像 ID，显式配置 `WEB_CODEX_SANDBOX_IMAGE=sha256:<64 hex>`。新 Codex 任务统一使用隔离后端，不回到 trusted_operator。
+构建上下文由同目录 `Dockerfile.dockerignore` 排除数据、凭据、输出和私有引擎；镜像仅复制 Dockerfile 明列的公开计算模块。
+本地与容器共用批次类型、PanelView、DataFrame helper、参数和信号校验实现。升级后需重建镜像并更新固定镜像 ID。
 SDK 工作目录、所有新任务候选与持久产物位于仓库外；旧任务证据仍可按原权限读取。
 容器无主机挂载、无外网、非 root、只读根文件系统并受硬资源上限限制；禁用 Docker 日志持久化。
 协议 v2 使用最多 1 MiB 的帧传输完整数组，并按解码存储累计预算；发送阻塞仍受取消/超时控制。
 启动预留 SDK、可信回测 worker、容器与父进程预算。取消及父进程 EOF 会清理所属容器；不能确认清理时拒绝后续任务。
 已接基础图、single、固定配置、逐日目标权重及高级数据消费者；完整金融与正式规模验收见执行计划。
-隔离结果保存到个人产物库，不能安装成可信插件。`/api/codex/strategies` 提供本人列表、详情、源码和内部重跑入口。
+隔离结果统一保存到个人产物库；Codex 任务的旧受信插件安装分支已删除。历史任务可读取，保存前须重新隔离回测。`/api/codex/strategies` 提供本人列表、详情、源码和内部重跑入口。
 现有 Web 执行入口按 `config/strategy-deployment.json` 的路径/哈希选择可信部署，其余合法用户源码走隔离端口。
 部署方需要迁移可信策略目录时，可配置绝对路径 `WEB_STRATEGY_DEPLOYMENT_MANIFEST` 指向自有登记文件，
 沿用 `version: 1` 与 `trusted_sources` 的逐项 `path`/`sha256` 合同。仓库外路径必须已登记且字节哈希匹配；
 改源后拒绝执行，不能用此配置接收用户上传或让模型登记自身策略。登记文件只能由部署方管理。
 传统管理员流程仍按可信上传边界运行；向普通用户发布须完成高级能力、保存后重跑和正式验收。
 
-P6 内部原生工具验证使用 `WEB_CODEX_RESEARCH_TOOLS=1`，仍保留 `openai-codex==0.160.0` 及配套 CLI。
-该开关选择 SDK 原生工具路径，不开放普通用户入口，也不改变模型认证方式。实验和回测快速返回作业编号，
+模型策略生产统一使用 SDK 原生工具研究，保留现有 SDK 与配套 CLI；原结构化生成循环和研究模式开关已退役。
+固定配置与已保存策略重跑只执行一次确定性回测。三种任务由 `codex_service.execute_run` 统一管理资源清理、
+取消、终态和保存；普通用户入口及模型认证边界仍按现有验收状态控制。实验和回测快速返回作业编号，
 由后端异步执行；固定条件、预算、幂等、取消与真实达标判断仍由后端控制。真实达标的组合净值策略在清理后自动保存，
 交易评估和单股调试只提供源码/配置。原生会话仅恢复同一用户、同一工具合同的历史；原结构化生成历史不能直接恢复为原生会话。
 当前托管认证尚待验收：本机操作者 OAuth 只用于本机技术验证，不作为商业或多用户托管服务上线依据。
@@ -223,7 +226,7 @@ web/strategy_library/
           position_changes.json
 ```
 
-28 个目录都独立拥有 `config.ini` 和 `strategy.py`，其中 27 个是信号策略，1 个是动态目标仓位参考策略；`strategy.module = strategy.py`。源码 hash、
+31 个目录都独立拥有 `config.ini` 和 `strategy.py`，其中 30 个是信号策略，1 个是动态目标仓位参考策略；`strategy.module = strategy.py`。源码 hash、
 详情描述、缓存身份、健康检查和实际执行都由同一个 resolver 绑定到目录内源码；源码变化后必须同步
 更新 `strategy_description.json.source.sha256`，否则描述验证 fail closed。dotted
 `strategy_library.*` module、目录外路径和路径穿越会被拒绝。后台上传策略沿用同一目录所有权合同，

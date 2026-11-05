@@ -125,11 +125,7 @@ def _pipeline_with_topn(*, stock_codes: tuple[object, ...] = ("000001.SZ",)) -> 
     ].drop_duplicates(["trade_date", "stock_code"])
     panel, selection = make_panel_selection(price_frames, native_selected)
     return SignalPipelineResult(
-        selection=selection,
-        price_panel=panel,
-        column_store=ColumnStore(panel),
-        trade_days=trade_days,
-        diagnostics={"pipeline": "ok"},
+        selection=selection, price_panel=panel, column_store=ColumnStore(panel), trade_days=trade_days
     )
 
 
@@ -150,11 +146,7 @@ def _pipeline_without_topn() -> SignalPipelineResult:
     candidate = pd.DataFrame({"trade_date": [trade_days[0]], "stock_code": ["000001.SZ"], "score": [1.0]})
     panel, selection = make_panel_selection({"000001.SZ": price_frame}, empty, candidate_df=candidate)
     return SignalPipelineResult(
-        selection=selection,
-        price_panel=panel,
-        column_store=ColumnStore(panel),
-        trade_days=trade_days,
-        diagnostics={"pipeline": "empty"},
+        selection=selection, price_panel=panel, column_store=ColumnStore(panel), trade_days=trade_days
     )
 
 
@@ -251,6 +243,8 @@ def test_curve_mode_builds_explicit_engine_request_and_discriminated_result(tmp_
     assert result.request.engine_id == "slot"
     assert result.request.signal_stock_count == 1
     assert result.identity.run_id == "curve-run"
+    assert result.diagnostics.values["signal_pipeline"] == pipeline.selection.diagnostics
+    assert result.diagnostics.values["engine"] == "slot"
     assert result.payload.decision_artifacts.backtest_summary_df is None
     assert {"decision_build", "engine_run", "result_projection"}.issubset(result.timings_sec)
     assert all(result.timings_sec[name] > 0 for name in ("decision_build", "engine_run", "result_projection"))
@@ -329,6 +323,7 @@ def test_curve_mode_returns_explicit_empty_payload_without_composing_engine(tmp_
     assert isinstance(result.payload, CurvePayload)
     assert result.payload.equity_curve is None
     assert result.payload.metrics is None
+    assert result.diagnostics.values["signal_pipeline"] == pipeline.selection.diagnostics
     assert result.payload.execution is None
     assert result.request.signal_stock_count == 1
     assert result.payload.decision_artifacts.backtest_summary_df is None
@@ -388,6 +383,8 @@ def test_assess_mode_passes_strategy_and_risk_fills_explicitly(tmp_path: Path) -
 
     assert isinstance(result.payload, AssessPayload)
     assert result.payload.summary_df is summary_df
+    assert result.diagnostics.values["signal_pipeline"] == pipeline.selection.diagnostics
+    assert result.diagnostics.values["engine"] == "broker"
     assert result.request.signal_stock_count == 1
     kwargs = summary_mock.call_args.kwargs
     assert kwargs["fills_df"] is fills_df
@@ -397,9 +394,10 @@ def test_assess_mode_passes_strategy_and_risk_fills_explicitly(tmp_path: Path) -
 
 def test_assess_mode_without_topn_does_not_compose_engine(tmp_path: Path) -> None:
     cfg = _make_cfg(tmp_path, mode="assess", engine="broker")
+    pipeline = _pipeline_without_topn()
 
     with (
-        patch("backtest.orchestration.runner.SignalDecisionPipeline.run", return_value=_pipeline_without_topn()),
+        patch("backtest.orchestration.runner.SignalDecisionPipeline.run", return_value=pipeline),
         patch("backtest.orchestration.runner.compose_engine") as compose_mock,
     ):
         result = compute_test_backtest(
@@ -414,6 +412,7 @@ def test_assess_mode_without_topn_does_not_compose_engine(tmp_path: Path) -> Non
 
     assert isinstance(result.payload, AssessPayload)
     assert result.payload.summary_df is None
+    assert result.diagnostics.values["signal_pipeline"] == pipeline.selection.diagnostics
     assert result.payload.execution is None
     compose_mock.assert_not_called()
 
@@ -633,6 +632,8 @@ def test_artifact_policy_none_and_full_preserve_financial_results(tmp_path: Path
     assert isinstance(full_result.payload, CurvePayload)
     pd.testing.assert_frame_equal(none_result.payload.equity_curve, full_result.payload.equity_curve, check_exact=True)
     assert none_result.payload.metrics == full_result.payload.metrics
+    assert none_result.diagnostics.values["signal_pipeline"] == pipeline.selection.diagnostics
+    assert full_result.diagnostics.values["signal_pipeline"] == pipeline.selection.diagnostics
     assert none_result.payload.execution is full_result.payload.execution
     assert none_result.request.signal_stock_count == full_result.request.signal_stock_count
     assert none_result.payload.decision_artifacts.selected_df is None

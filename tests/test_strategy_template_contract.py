@@ -10,6 +10,7 @@ import pytest
 from strategies.api import FeatureBatch, PanelView, compute_feature_batch
 from strategies.spec import get_strategy_spec
 from strategies.templates import factor_template, iterative_template, template
+from strategies.templates.examples import mean_reversion_example, minimal_momentum, moneyflow_example
 from tests_support.panel_native_fixtures import run_panel_strategy
 
 pytestmark = pytest.mark.unit
@@ -44,7 +45,7 @@ def _custom_cross_section_strategy(entry):
     if entry == "array":
         # Execute the published wiring shape with a test-only formula, so the
         # documentation's API, masking and row placement are exercised directly.
-        guide = (Path(__file__).resolve().parents[1] / "strategies/templates/CAPABILITY_WIRING.md").read_text(
+        guide = (Path(__file__).resolve().parents[1] / "strategies/templates/reference/cross_section.md").read_text(
             encoding="utf-8"
         )
         snippets = re.findall(r"```python\n(.*?)```", guide, flags=re.DOTALL)
@@ -178,3 +179,69 @@ def test_custom_cross_section_without_builtin_specs_preserves_causal_panel(entry
     pd.testing.assert_frame_equal(run_panel_strategy(strategy, prefix, spec=spec).signal_frame(), expected_prefix)
     shuffled = source.sample(frac=1, random_state=20261028).reset_index(drop=True)
     pd.testing.assert_frame_equal(run_panel_strategy(strategy, shuffled, spec=spec).signal_frame(), full)
+
+
+@pytest.mark.parametrize(
+    ("module", "prepared"),
+    [
+        (minimal_momentum, {"ma20": 11.0, "ma60": 10.0, "mom_20": 0.1, "vol_ratio": 2.0}),
+        (mean_reversion_example, {"ma20": 10.0, "ma60": 10.0, "ret_5": -0.04, "discount_to_ma20": -0.08}),
+        (moneyflow_example, {"ma20": 1.0, "ret_5": 0.05, "net_mf_rate_ma5": 1.0, "net_mf_amount_ma5": 50.0}),
+    ],
+)
+def test_reference_signals_consume_prepared_features_without_recomputing(module, prepared) -> None:
+    source = _canonical(_panel(rows=80)).assign(amount=10_000.0, net_mf_amount=50.0)
+    source.index = pd.RangeIndex(100, 100 + len(source))
+    original = source.copy(deep=True)
+    features = module._compute_panel_features(source)
+    pd.testing.assert_frame_equal(features.loc[:, source.columns], original, check_exact=True)
+    assert "score" not in features
+    for name, value in prepared.items():
+        features[name] = value
+    feature_snapshot = features.copy(deep=True)
+    buy, sell, result = module._compute_panel_signals(features)
+    assert buy.all()
+    assert buy.index.equals(source.index)
+    assert sell.index.equals(source.index)
+    pd.testing.assert_frame_equal(features, feature_snapshot, check_exact=True)
+    pd.testing.assert_frame_equal(result.loc[:, features.columns], feature_snapshot, check_exact=True)
+    pd.testing.assert_frame_equal(source, original, check_exact=True)
+    assert np.isfinite(result["score"]).all()
+
+
+@pytest.mark.parametrize("column", ["amount", "net_mf_amount"])
+@pytest.mark.parametrize("missing", [np.nan, np.inf, pd.NA])
+def test_moneyflow_preserves_optional_inputs_and_excludes_incomplete_windows(column, missing) -> None:
+    source = _canonical(_panel(rows=80)).assign(amount=10_000.0, net_mf_amount=50.0)
+    if missing is pd.NA:
+        source[column] = source[column].astype("Float64")
+    source.loc[40, column] = missing
+    original = source.copy(deep=True)
+    direct_features = moneyflow_example._compute_panel_features(source)
+    pd.testing.assert_frame_equal(direct_features.loc[:, source.columns], original, check_exact=True)
+    run = run_panel_strategy(moneyflow_example.Strategy(), source, spec=get_strategy_spec(module=moneyflow_example))
+    features = run.feature_frame()
+    signals = run.signal_frame()
+    pd.testing.assert_frame_equal(source, original, check_exact=True)
+    # The framework normalizes nullable numeric dtypes before invoking the hooks.
+    sealed_source = run.panel.quote_store().to_frame(columns=tuple(source.columns))
+    pd.testing.assert_frame_equal(features.loc[:, source.columns], sealed_source, check_exact=True)
+    assert features.loc[40:44, "net_mf_rate_ma5"].isna().all()
+    assert not signals.loc[40:44, "buy_signal_raw"].any()
+    assert signals.loc[39, "buy_signal_raw"]
+    assert signals.loc[45, "buy_signal_raw"]
+    assert signals.loc[120:124, "buy_signal_raw"].all()
+
+
+def test_default_template_requires_no_optional_timing_hooks_or_empty_limits() -> None:
+    from strategies.descriptor import LoadedStrategyDescriptor
+
+    strategy = iterative_template.Strategy()
+    descriptor = LoadedStrategyDescriptor.build(
+        module_path=iterative_template.__name__, strategy=strategy, module=iterative_template
+    )
+    assert descriptor.requirements.ready
+    assert not hasattr(strategy, "build_time_ok")
+    assert not hasattr(strategy, "build_board_time_ok")
+    assert "STRATEGY_LIMITS" not in iterative_template.__dict__
+    assert strategy.STRATEGY_LIMITS == {}

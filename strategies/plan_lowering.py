@@ -1,88 +1,15 @@
-"""Loading-boundary lowering from the legacy author graph to shared IR.
-
-The legacy graph remains available to the migration-period panel executor.  A
-descriptor also builds a quant-runtime plan while loading so new consumers can
-inspect one typed identity.  No execution exception is allowed to select the
-legacy graph; the transition is explicit in ``SharedStrategyPlan.transition``.
-"""
+"""Compile strategy hooks or the shared feature graph at the loading boundary."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from core.research_identity import stable_hash
-from strategies.api import SharedArrayBatchKernel as ArrayBatchKernel
-from strategies.api import SharedArrayPanelView as ArrayPanelView
-from strategies.api import SharedBaseRef as BaseRef
 from strategies.api import SharedFeatureCompiler as FeatureCompiler
-from strategies.api import SharedFeatureGraph, SharedFeatureNodeSpec
-from strategies.api import SharedFeatureRef as FeatureRef
+from strategies.api import SharedFeatureGraph
 
 from .plan_contracts import PlanOutputBoundaries, SharedStrategyPlan, _plan_callable_hash
-
-if TYPE_CHECKING:
-    from .feature_graph import FeatureGraph as LegacyFeatureGraph
-
-
-_STANDARD_OPERATIONS = frozenset(
-    {
-        "identity",
-        "add",
-        "subtract",
-        "multiply",
-        "divide",
-        "diff",
-        "clip",
-        "abs",
-        "divide_safe",
-        "add_scalar",
-        "subtract_scalar",
-        "subtract_from_scalar",
-        "multiply_scalar",
-        "divide_scalar",
-        "greater_than_scalar",
-        "cast_to_float",
-        "ewm_mean",
-        "shift",
-        "lag",
-        "rolling_mean",
-        "mean",
-        "rolling_std",
-        "std",
-        "rolling_max",
-        "max",
-        "pct_change",
-        "return",
-        "log",
-    }
-)
-
-
-def _run_legacy_kernel(values: Mapping[str, Any], row_space: object, *, kernel: object) -> Mapping[str, object]:
-    panel = ArrayPanelView(values, row_space)
-    execute = getattr(kernel, "execute", None)
-    result = execute(panel) if callable(execute) else kernel(panel)  # type: ignore[operator]
-    columns = getattr(result, "columns", result)
-    if not isinstance(columns, Mapping):
-        raise TypeError("legacy feature kernel must return a mapping-like FeatureBatch")
-    return columns
-
-
-def _kernel_operation(kernel: object) -> str:
-    return str(getattr(kernel, "operation", "") or "").strip().casefold()
-
-
-def _standard_params(kernel: object, operation: str) -> dict[str, object]:
-    params: dict[str, object] = {}
-    if operation in {"shift", "lag", "pct_change", "return", "diff"}:
-        params["periods"] = int(getattr(kernel, "periods", 1))
-    if operation in {"rolling_mean", "rolling_std", "mean", "std", "rolling_max", "max"}:
-        params["window"] = int(getattr(kernel, "window", 1))
-        params["min_periods"] = int(getattr(kernel, "min_periods", 1))
-    if operation in {"add", "subtract", "multiply", "divide"}:
-        return params
-    return params
 
 
 def _market_outputs(strategy: object) -> tuple[str, ...]:
@@ -196,105 +123,19 @@ def _mode_contract(strategy: object, *, execution_mode: str) -> dict[str, Any]:
     return {}
 
 
-def _lower_legacy_graph(graph: LegacyFeatureGraph) -> tuple[object, tuple[str, ...], tuple[str, ...]]:
-    shared_graph = SharedFeatureGraph()
-    feature_refs: dict[str, FeatureRef] = {}
-    extension_capabilities: set[str] = set()
-
-    for legacy_node in graph.topological_nodes():
-        input_refs = tuple(feature_refs.get(name, BaseRef(name)) for name in legacy_node.input_names)
-        operation = _kernel_operation(legacy_node.kernel)
-        is_standard = (
-            len(legacy_node.output_names) == 1
-            and operation in _STANDARD_OPERATIONS
-            and str(getattr(legacy_node.kernel, "output_name", "")) == legacy_node.output_names[0]
-        )
-        batch_kernel = None
-        if not is_standard:
-            capability_id = f"legacy_feature_kernel:{legacy_node.node_id}"
-            extension_capabilities.add(capability_id)
-            batch_kernel = ArrayBatchKernel(
-                kernel_id=capability_id,
-                inputs=input_refs,
-                output_names=legacy_node.output_names,
-                executor=lambda values, row_space, kernel=legacy_node.kernel: _run_legacy_kernel(
-                    values, row_space, kernel=kernel
-                ),
-                source_hash=str(legacy_node.implementation_hash or ""),
-            )
-        for output_name in legacy_node.output_names:
-            node_id = f"{legacy_node.node_id}:{output_name}"
-            output = FeatureRef(output_name, node_id=node_id, dtype=legacy_node.output_dtype)
-            if is_standard and output_name == legacy_node.output_names[0]:
-                operation_id = operation
-                params = _standard_params(legacy_node.kernel, operation)
-                extension = None
-            else:
-                capability_id = f"legacy_feature_kernel:{legacy_node.node_id}"
-                operation_id = f"extension:{capability_id}"
-                params = {}
-                extension = batch_kernel
-            shared_graph.add_node(
-                SharedFeatureNodeSpec(
-                    node_id=node_id,
-                    operation_id=operation_id,
-                    inputs=input_refs,
-                    output=output,
-                    params=params,
-                    lookback=legacy_node.lookback,
-                    warmup=legacy_node.warmup,
-                    scope=legacy_node.scope,
-                    output_dtype=legacy_node.output_dtype,
-                    deterministic=legacy_node.deterministic,
-                    pure=legacy_node.deterministic,
-                    scratch_bytes_per_row=legacy_node.scratch_bytes_per_row,
-                    custom_kernel=extension,
-                    row_space="panel",
-                    output_stage="feature",
-                )
-            )
-            feature_refs[output_name] = output
-
-    compiled = FeatureCompiler().compile(shared_graph)
-    # Preserve the author graph's feature column order at the public boundary.
-    # The compiler may use a deterministic topological order internally, but
-    # legacy panel consumers observe the order emitted by the feature hook.
-    return compiled, tuple(feature_refs), tuple(sorted(extension_capabilities, key=str.casefold))
-
-
 def _compile_shared_graph(
-    feature_graph: object | None, *, parameters: Mapping[str, Any] | None, allow_legacy: bool = False
-) -> tuple[object | None, Mapping[str, tuple[str, ...]], tuple[str, ...], bool]:
+    feature_graph: object | None, *, parameters: Mapping[str, Any] | None
+) -> tuple[object | None, Mapping[str, tuple[str, ...]]]:
     if feature_graph is None:
-        return None, {}, (), False
-    if isinstance(feature_graph, SharedFeatureGraph):
-        compiled = FeatureCompiler().compile(feature_graph, parameters=parameters)
-        staged: dict[str, list[str]] = {}
-        # ``nodes`` is the declared public output order.  The compiler still
-        # uses canonical dependency order internally, but output boundaries
-        # must preserve the author's stage order for stable signal inputs.
-        for node in feature_graph.nodes:
-            if node.export:
-                staged.setdefault(node.output_stage, []).append(node.output.name)
-        return compiled, {stage: tuple(names) for stage, names in staged.items()}, (), False
-    if allow_legacy:
-        # Keep the authoring-only graph outside the resident runtime import
-        # closure.  It is loaded only for the explicit migration compatibility
-        # path.
-        from .feature_graph import FeatureGraph as LegacyFeatureGraph
-
-        if isinstance(feature_graph, LegacyFeatureGraph):
-            compiled, outputs, extensions = _lower_legacy_graph(feature_graph)
-            return compiled, {"feature": outputs}, extensions, True
-    if not allow_legacy:
-        raise TypeError(
-            "legacy strategies.feature_graph.FeatureGraph is authoring-only; "
-            "use quant_runtime.features.graph.FeatureGraph for loaded strategies"
-        )
-    raise TypeError(
-        "strategy feature graph must be strategies.feature_graph.FeatureGraph "
-        "or quant_runtime.features.graph.FeatureGraph"
-    )
+        return None, {}
+    if not isinstance(feature_graph, SharedFeatureGraph):
+        raise TypeError("strategy FEATURE_GRAPH must be SharedFeatureGraph")
+    compiled = FeatureCompiler().compile(feature_graph, parameters=parameters)
+    staged: dict[str, list[str]] = {}
+    for node in feature_graph.nodes:
+        if node.export:
+            staged.setdefault(node.output_stage, []).append(node.output.name)
+    return compiled, {stage: tuple(names) for stage, names in staged.items()}
 
 
 def lower_strategy_plan(
@@ -304,8 +145,7 @@ def lower_strategy_plan(
     execution_mode: str,
     feature_graph: object | None = None,
     parameters: Mapping[str, Any] | None = None,
-    _allow_legacy: bool = False,
-    compile_panel_hook: bool = False,
+    compile_panel_hook: bool = True,
     source_sha256: str = "",
 ) -> SharedStrategyPlan:
     """Build one shared plan at the descriptor loading boundary."""
@@ -318,9 +158,7 @@ def lower_strategy_plan(
         cross_section_plan = build_cross_section_plan(cross_section_specs)
 
     mode = str(execution_mode or "").strip().casefold()
-    compiled, graph_boundaries, extensions, legacy_graph = _compile_shared_graph(
-        feature_graph, parameters=parameters, allow_legacy=bool(_allow_legacy)
-    )
+    compiled, graph_boundaries = _compile_shared_graph(feature_graph, parameters=parameters)
     if mode == "panel" and feature_graph is None and compile_panel_hook:
         from .shared_feature_adapter import CompiledPanelHookPlan
 
@@ -337,10 +175,9 @@ def lower_strategy_plan(
     dependencies = getattr(compiled, "parameter_dependencies", {}) if compiled is not None else {}
     graph_hash = str(getattr(compiled, "graph_hash", "") or "")
     transition = {
-        "source_owner": ("strategies.feature_graph" if legacy_graph else "strategy_hooks"),
+        "source_owner": "shared_feature_graph" if feature_graph is not None else "strategy_hooks",
         "target_owner": "quant_runtime.planning.FeatureCompiler",
         "lowering_owner": "strategies.plan_lowering.lower_strategy_plan",
-        "exit_owner": "quant_runtime.planning",
         "boundary": "descriptor_loading",
         "fallback_allowed": False,
     }
@@ -355,7 +192,6 @@ def lower_strategy_plan(
         "output_boundaries": boundaries.to_dict(),
         "parameter_dependencies": {node_id: list(names) for node_id, names in dependencies.items()},
         "transition": transition,
-        "extensions": list(extensions),
         "mode_contract": _mode_contract(strategy, execution_mode=mode),
     }
     plan_hash = stable_hash(identity)
@@ -368,7 +204,6 @@ def lower_strategy_plan(
         output_boundaries=boundaries,
         parameter_dependencies=dependencies,
         transition=transition,
-        extension_capabilities=extensions,
         graph_hash=graph_hash,
         plan_hash=plan_hash,
         mode_contract=_mode_contract(strategy, execution_mode=mode),

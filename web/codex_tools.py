@@ -51,20 +51,57 @@ class StrategyTools:
             }
         if name == "patch_candidate":
             return self._patch(arguments, task, source_path, output)
+        if name in {"get_capability", "explain_composition"}:
+            return self._capability_read(name, arguments, task)
         if arguments:
             raise CodexRequestError("tool_arguments_invalid")
         return self._read(name, task, source_path)
 
     @staticmethod
+    def _capability_read(name, arguments, task):
+        from strategies.authoring.capability_details import capability_details, explain_composition
+        from web.codex_contract import task_authoring_contract
+
+        expected = {"id"} if name == "get_capability" else {"capability_ids", "input_fields"}
+        if set(arguments) != expected:
+            raise CodexRequestError("tool_arguments_invalid")
+        if name == "get_capability" and (not isinstance(arguments["id"], str) or len(arguments["id"]) > 64):
+            raise CodexRequestError("capability_query_invalid")
+        if name == "explain_composition" and any(
+            not isinstance(arguments[key], list) or len(arguments[key]) > limit
+            for key, limit in (("capability_ids", 32), ("input_fields", 128))
+        ):
+            raise CodexRequestError("capability_query_invalid")
+        contract = task_authoring_contract(task["request"])
+        inventory = contract["data_inventory"]
+        try:
+            if name == "get_capability":
+                if not isinstance(arguments["id"], str):
+                    raise ValueError("invalid capability")
+                return capability_details(arguments["id"], task["request"], data_inventory=inventory)
+            return explain_composition(
+                arguments["capability_ids"],
+                task["request"],
+                input_fields=arguments["input_fields"],
+                data_inventory=inventory,
+            )
+        except (TypeError, ValueError, KeyError):
+            raise CodexRequestError("capability_query_invalid") from None
+
+    @staticmethod
     def _read(name, task, source_path):
         if name in {"get_contract", "list_fields"}:
-            from strategies.authoring.public_contract import public_authoring_contract
+            from web.codex_contract import task_authoring_contract
 
-            contract = public_authoring_contract(task["request"])
+            contract = task_authoring_contract(task["request"])
             return (
                 contract
                 if name == "get_contract"
-                else {"fields": contract["fields"], "reserved_fields": contract["reserved_fields"]}
+                else {
+                    "fields": contract["fields"],
+                    "reserved_fields": contract["reserved_fields"],
+                    "data_inventory": contract["data_inventory"],
+                }
             )
         if name == "read_candidate":
             source = source_path.read_bytes() if source_path.exists() else b""

@@ -75,9 +75,6 @@ STRATEGY_DESCRIPTION = {
     "risk": "成交、T+1、涨跌停/停牌/无量过滤、交易成本和风控由回测引擎处理。",
 }
 
-# Optional advisory research notes; no coding-complexity ceiling is imposed.
-STRATEGY_LIMITS = {}
-
 
 def build_index_timing_signal(index_df: pd.DataFrame) -> pd.Series:
     return pd.Series(True, index=index_df.index)
@@ -142,7 +139,6 @@ class Strategy(BaseStrategy):
     STRATEGY_META = STRATEGY_META
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
-    STRATEGY_LIMITS = STRATEGY_LIMITS
 
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         return compute_feature_batch(panel, _compute_panel_features, strategy_meta=self.STRATEGY_META)

@@ -7,7 +7,22 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from .diagnostic_projection import _build_fill_stats
+from backtest.result import (
+    AssessPayload,
+    CurvePayload,
+    LedgerExecutionArtifacts,
+    RebalanceExecutionArtifacts,
+    SinglePayload,
+    VectorizedExecutionArtifacts,
+)
+
+from .diagnostic_projection import (
+    _build_fill_concentration,
+    _build_fill_stats,
+    _build_slot_concentration,
+    _build_trade_concentration,
+    _build_trade_diagnostics,
+)
 
 
 def _trade_spans(trades_df: pd.DataFrame, merged_df: pd.DataFrame | None) -> pd.Series:
@@ -99,3 +114,37 @@ def _build_iteration_observations(
         "holding": _holding_observations(trades_df, merged_df),
         "cost": _cost_observations(fills_df, cost_summary_df),
     }
+
+
+def build_result_observations(payload: CurvePayload | AssessPayload | SinglePayload) -> dict[str, Any]:
+    """Observe actual result tables independently of report configuration or I/O."""
+    execution = payload.execution if isinstance(payload, (CurvePayload, AssessPayload)) else None
+    merged_df = payload.equity_curve if isinstance(payload, CurvePayload) else None
+    trades_df = None
+    fills_df = None
+    cost_summary_df = None
+    processed_dfs = None
+    if isinstance(payload, SinglePayload):
+        merged_df, trades_df = payload.frame, payload.trades_df
+    if isinstance(execution, (VectorizedExecutionArtifacts, LedgerExecutionArtifacts, RebalanceExecutionArtifacts)):
+        if merged_df is None:
+            merged_df = execution.equity_curve
+    if isinstance(execution, (VectorizedExecutionArtifacts, LedgerExecutionArtifacts)):
+        trades_df = execution.trade_segments_df
+        cost_summary_df = execution.cost_summary_df
+        processed_dfs = execution.processed_frames
+    if isinstance(execution, LedgerExecutionArtifacts):
+        frames = [frame for frame in (execution.fills_df, execution.risk_fills_df) if not frame.empty]
+        fills_df = (
+            pd.concat(frames, ignore_index=True) if len(frames) > 1 else frames[0] if frames else execution.fills_df
+        )
+    elif isinstance(execution, RebalanceExecutionArtifacts):
+        fills_df = execution.fills_df
+    observations = _build_iteration_observations(trades_df, fills_df, cost_summary_df, merged_df)
+    observations["concentration"] = {
+        **_build_slot_concentration(processed_dfs, merged_df=merged_df),
+        **_build_trade_concentration(trades_df),
+        **_build_fill_concentration(fills_df),
+    }
+    observations["trade_diagnostics"] = _build_trade_diagnostics(trades_df, fills_df)
+    return observations

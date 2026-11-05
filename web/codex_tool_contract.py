@@ -32,6 +32,19 @@ NATIVE_TOOLS = [
                 {},
             ),
             _tool("list_fields", "List permitted data fields and reserved output fields.", {}),
+            _tool(
+                "get_capability",
+                "Read the selected capability's parameters, execution stage, wiring and task-specific limits. Query only what the hypothesis needs.",
+                {"id": _TEXT},
+            ),
+            _tool(
+                "explain_composition",
+                "Explain selected capabilities together: order, dependencies, conflicts and missing/unverified raw inputs. This does not modify the fixed task.",
+                {
+                    "capability_ids": {"type": "array", "items": _TEXT, "minItems": 1, "maxItems": 32},
+                    "input_fields": {"type": "array", "items": _TEXT, "maxItems": 128},
+                },
+            ),
             _tool("read_candidate", "Read this task's current strategy source and revision before editing.", {}),
             _tool(
                 "patch_candidate",
@@ -84,6 +97,11 @@ The backend owns fixed evaluation conditions, real results, budget, cancellation
 Read the current candidate before patching; preserve the same strategy. Use public contracts
 and fields instead of reading framework sources. Repair invalid candidates and financial
 behavior; improve valid but unmet candidates. Do not end merely because one attempt failed.
+Choose capabilities from the hypothesis and actual inputs; get_capability explains selected
+parameters/wiring, and explain_composition helps resolve mode or stage ambiguity. Custom
+causal formulas and cross-sections remain unrestricted by the built-in catalog. Do not add
+tools or indicators just to cover the catalog. Read run_valid and invalid_reasons before
+targets_met, metrics and diagnostics; uncollected stages are unknown, never zero.
 Experiments and backtests are asynchronous: submission returns job_id; get_job returns status.
 While a job runs, do not patch or submit another job. You may read diagnostics, then end your
 turn to await the backend's actual job result. Never fabricate results or poll in a tight loop.

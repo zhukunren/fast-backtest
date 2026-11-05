@@ -4,6 +4,11 @@ import subprocess
 from pathlib import Path, PurePosixPath
 from typing import Iterable
 
+try:
+    from module_inventory import load_tool_entries
+except ModuleNotFoundError:
+    from tools.module_inventory import load_tool_entries
+
 STRATEGY_IMPLEMENTATION_EXEMPTION_PATTERNS = (
     "strategy_library/{builtin,custom,generated,validated}/**",
     "web/strategy_library/**/strategy.py",
@@ -25,16 +30,8 @@ CODEX_STRATEGY_PRODUCTION_EXEMPTION_PATTERNS = (
     "strategies/spec.py",
     "strategies/static_check.py",
     "tools/strategy_authoring/**",
-    "tools/agent_strategy_backtest.py",
-    "tools/codex_campaign.py",
-    "tools/codex_strategy.py",
-    "tools/llm_authoring_gate.py",
-    "tools/multi_strategy_backtest.py",
-    "tools/strategy_backtest_smoke.py",
-    "tools/strategy_static_check.py",
-    "tools/validate_strategy.py",
-    "tools/validate_strategy_spec.py",
     "tests/test_agent_strategy_backtest*.py",
+    "tests/test_authoring_capability_guidance.py",
     "tests/test_codex_strategy*.py",
     "tests/test_strategy_authoring*.py",
     "tests/test_strategy_backtest_smoke_tool.py",
@@ -42,6 +39,10 @@ CODEX_STRATEGY_PRODUCTION_EXEMPTION_PATTERNS = (
     "tests/test_strategy_synthetic_semantics.py",
     "tests/test_strategy_template*.py",
     "tests/test_strategy_validation_service.py",
+) + tuple(
+    sorted(
+        (path for path, entry in load_tool_entries().items() if entry.get("maintainability_exempt")), key=str.casefold
+    )
 )
 CODEX_STRATEGY_PRODUCTION_EXEMPTION_REASON = (
     "Codex strategy production surfaces prioritize expressive templates, composable capabilities, "

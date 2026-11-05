@@ -83,10 +83,6 @@ STRATEGY_DESCRIPTION = {
     "risk": "成交、T+1、涨跌停/停牌/无量过滤、交易成本和风控由回测引擎处理。",
 }
 
-# Optional research notes only. Codex-authored strategies have no default
-# indicator, condition, rolling-call, code-size, or complexity ceiling.
-STRATEGY_LIMITS = {}
-
 
 def compute_rank_source_features(df: pd.DataFrame) -> pd.DataFrame:
     df = df.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
@@ -148,7 +144,6 @@ class Strategy(BaseStrategy):
     STRATEGY_META = STRATEGY_META
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
-    STRATEGY_LIMITS = STRATEGY_LIMITS
 
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         return compute_feature_batch(panel, _compute_panel_features, strategy_meta=self.STRATEGY_META)

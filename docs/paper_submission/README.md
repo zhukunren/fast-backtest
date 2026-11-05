@@ -1,6 +1,17 @@
 # 论文投稿项目文档索引
 
-## Current SoftwareX V2（当前工作线）
+## 当前版本二区论文重写
+
+2026-10-28 作者确认以当前版本重写大纲、实验计划和论文，并重新运行实验。
+当前入口为 [current_q2/README.md](current_q2/README.md)，包括
+[新大纲](current_q2/manuscript_outline.md) 和 [实验计划](current_q2/experiment_plan.md)。
+2026-10-30 大修的事后补充分析与原正式结果分开，见 [修订计划](current_q2/revision_plan.md)
+和 [逐项回复](current_q2/revision_response.md)。当前交付包括修订 PDF 及不含原始行情面板的审稿证据包。
+研究主线为高性能回测支撑 LLM 日频策略搜索，以及预算约束下预评分与直接执行的效用。
+旧 SoftwareX 结果不迁移到新论文，CPPR 计划不作为本轮执行主线。
+以下 SoftwareX V2 和 CAS Q2 V3 保留作历史设计参考，不表示本轮已有实验结果。
+
+## SoftwareX V2（历史设计参考）
 
 当前版本的 SoftwareX 重规划见：
 

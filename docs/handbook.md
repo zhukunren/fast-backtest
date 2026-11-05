@@ -1,5 +1,9 @@
 # 项目手册
 
+标准 session 只允许 `panel.source=parquet`，hot store 是需显式传入根目录的程序化实验。
+策略作者在本地和隔离环境共享计算合同；运行计划必须在加载边界创建。Web 模型任务统一使用原生工具研究，
+固定配置/保存候选各回测一次，清理与终态由同一服务入口管理，达标结果保存到个人产物库。
+
 ## 1. 项目定位
 
 本项目是性能优先的 A 股日线级回测系统。主项目只保留 V1 引擎，Web Codex 生产任务调用 canonical 作者工具，不把研究脚本或 replacement 逻辑混入主执行链。
@@ -55,105 +59,11 @@ CLI、Web 和作者工具共用同一会话入口，按“解析请求 → 准�
 
 ## 4. 策略契约
 
-策略生产仅限确定性规则，不适用机器学习训练与预测。禁止预测器、分类器、拟合评分器、在线拟合和
-标签训练的 fit/predict 流程；把学习得到的树/权重改写成源码常量也不构成规则策略。
-波动率、相关性、β、趋势斜率等描述性统计可以作为显式规则指标，边界见 `strategies/API.md`。
-
-策略公式自包含：全部指标与辅助函数位于各自策略模块，正式 loader 拒绝跨策略及公共策略公式包导入。
-普通 panel hooks 在加载时编译为本策略的执行计划，标准模板无需人工接图。普通 hook 结果每次重算；
-显式图缓存绑定 owner、完整模块源码、合同和计划身份，禁止跨策略复用派生特征与计算结果。
-
-策略模块必须导出零参数 `Strategy`，并且只实现其执行模式需要的入口。`curve` / `assess` 的
-执行形状始终是 panel-native，但作者可选择与任务匹配的输入形状：
-
-- 默认 rule/factor：从 `strategies/templates/iterative_template.py` 开始，在一次完整 panel DataFrame
-  上实现作者公式；先按 `stock_code`, `trade_date` 稳定排序并使用 grouped 时序操作，
-  `compute_feature_batch()` / `compute_signal_batch()` 各只调用一次。这是普通 OHLCV 策略的标准路径。
-- 专家数组路径：需要更低开销或直接 NumPy 计算时，使用 `scaffold --profile panel` 并直接实现
-  `PanelView -> FeatureBatch/SignalBatch` hooks；两种 profile 都不拆分逐股 DataFrame。
-
-下面是专家 direct full-panel 公共合同的中性骨架，不是普通策略的默认模板：
-
-```python
-import numpy as np
-
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch
-
-class Strategy(BaseStrategy):
-    STRATEGY_META = {
-        "strategy_contract_version": "2.0",
-        "execution_mode": "panel",
-        "feature_scope": "stock",
-        "sort_spec": ["-score"],
-        "portfolio_num_j": 2,
-        "portfolio_num_i": 2,
-    }
-
-    def compute_features(self, panel: PanelView) -> FeatureBatch:
-        close = np.asarray(panel.column("close"), dtype=float)
-        return FeatureBatch(columns={"score": close.copy()})
-
-    def compute_signals(self, panel: PanelView) -> SignalBatch:
-        score = np.asarray(panel.column("score"), dtype=float)
-        return SignalBatch(
-            buy_raw=np.zeros(panel.row_count, dtype=bool),
-            sell_raw=np.zeros(panel.row_count, dtype=bool),
-            columns={"score": score.copy()},
-        )
-```
-
-执行模式合同：
-
-- 普通信号策略在 `curve` / `assess` 都必须提供 `compute_features(panel)` 和 `compute_signals(panel)`，返回
-  `FeatureBatch` 和 `SignalBatch`；loader 将两者编译进唯一的 `LoadedStrategyDescriptor.plan`，框架只读取该合同，
-  不回退到另一条信号路径。动态 `target_weight` 是下述无 signal、无槽位的显式例外。
-- `single` 只提供 `build_single_signals(df)`，输出标准原始信号列。
-- `fixed_rebalance` 只读取声明式目标权重配置，不需要信号 hook；当前 V1 不调用策略
-  `build_target_weights(context)`。
-- `portfolio_construction.mode=target_weight` 使用无槽位、无 signal 的动态 panel plan；标准 session 的
-  `portfolio.engine=target_weight` 已支持 `curve` 与 `assess`。它在收盘后以隔离的实际账户 context 计算绝对目标，
-  在下一官方交易日开盘按 T+1 执行，并输出目标、意图、成交、持仓和逐日账户。`assess` 从实际 fills、费用现金流
-  与窗口末实际持仓标记构建交易段摘要。只支持 `after_close` 决策、`next_open` 买卖、T+1、无风险覆盖；
-  `single`、择时/板块、`position_policy` 和 auxiliary/reference provider 均在 preflight 拒绝。共享 broker 的
-  动态结算和现金预算不自动改变旧引擎语义。严格开盘路径的无交易检查只使用开盘阶段可用性，不读取当日最终成交量；
-  日成交量参与率限制 `enable_volume_limit=1` 会被动态引擎拒绝。Web catalog 的动态参考策略只走同一 `curve`
-  session 合同，详情页额外展示目标/实际仓位、现金、偏离和订单受阻原因。接线范围与验证进度见
-  [动态目标仓位计划](architecture/DYNAMIC_TARGET_WEIGHT_REFACTOR_PLAN_2026-09-15.md)。
-- 三种模式之间没有 fallback、兼容别名或双轨开关。
-- 所有 panel 公式的 rolling / shift / pct_change 前按 `stock_code`, `trade_date` 稳定排序；
-  使用 `stock_id_by_row` 或 grouped 操作保持股票内时间顺序。框架不再提供逐股 DataFrame adapter。
-- `feature_scope=stock` 只允许股票内特征，并通过完整 panel 与单股输入的特征对照执行隔离测试；
-  `feature_scope=cross_section` 允许使用完整 panel 的横截面状态，但仍必须通过完整 panel 流水线、
-  输入顺序不变和 prefix causality 验证。两者都必须保持键、行序和 OHLCV 不变。
-- `sort_spec` 所需列必须存在且可排序。
-- 策略只返回位置对齐的 raw bool 意图；finalization、预检、TopN 和交易状态机在框架内执行。
-
-当前活动清单为 78 个直接定义的 V1 源码 owner：76 个 panel、1 个 single、1 个 fixed-rebalance；其中
-27 个 panel 模块是 Web 目录独立拥有的信号策略，另有 1 个独立的动态目标仓位参考策略。73 个信号型 panel 模块
-全部经过完整流水线、输入顺序不变和 prefix causality 测试；三个动态目标仓位程序使用共享 feature 与
-专用 close-decision/next-open 账本合同。只有 `feature_scope=stock` 额外执行单股特征隔离测试。`stock` 的
-feature 阶段只生成股票内特征，`cross_section` 可以生成依赖完整 panel 的
-横截面状态；声明式市场源和框架 rank/aggregate/cross-section 输出仍由各自所有者生成。signal 阶段只组合已有列并返回
-raw bool 意图及排序分数。仓库不保留 `_add_features()`、`_add_market_source_features()` 兼容别名，
-也不允许信号阶段重跑特征或策略自行 finalization。
-
-`template.py`、`factor_template.py` 和 `strategies/templates/examples/` 均为 `REFERENCE_ONLY` 公式型
-参考，公式、日期和章节边界不是默认结构或修改边界。`strategies/templates/capability_showcase.py` 是
-面向 agent 的完整标准 V1 wiring 参考；能力地图见
-`strategies/templates/FRAMEWORK_CAPABILITIES.md`。默认操作合同见
-`.agents/skills/strategy-research/SKILL.md`，模板角色、作者 profile 和按需能力见
-`strategies/templates/README.md`；普通 OHLCV 策略不要求先查询 capabilities、运行 scaffold 或独立
-draft check。命令入口见本手册“Codex 策略生产”。
-
-Codex 是项目策略生产核心。具体策略、`strategies/authoring/**`、`strategies/templates/**`、
-`strategies/static_check.py`、策略 schema/protocol、canonical 策略工具和专项测试可以完整表达，
-不受 Python 文件行数、圈复杂度、
-函数/指标/条件数量棘轮约束，也不要求为通过维护性门禁而拆散一个连贯策略。该豁免只移除
-size/complexity 约束。源码安全、敏感配置拒绝和输出目录隔离在所有 profile 下始终硬阻断；
-编译、导入、loader、未来数据、schema、标准信号归属、行情行与 OHLCV 不变量等问题由静态诊断和
-真实框架分阶段反馈，并使对应轮次不能作为达标结果。研究合同只在用户明确要求 promotion / sealed
-validation 时进入任务；coverage、性能、回测可复现性和研究治理继续按各自阶段执行。精确路径由
-`tools/maintainability_scope.py` 统一定义。
+策略作者资料统一位于 [strategies/templates](../strategies/templates/README.md)。
+[CONTRACT](../strategies/templates/CONTRACT.md) 是唯一作者接口与行为合同，
+[CAPABILITIES](../strategies/templates/CAPABILITIES.md) 从注册表生成完整目录；专题细节按需读取。
+执行政策与金融口径仍由 [当前架构](architecture/CURRENT_ARCHITECTURE.md#execution-policies) 维护。
+活动源码 owner/能力数量以 `python tools/audit_module_inventory.py` 的实际输出为准。
 
 ## 5. 行情所有权和生命周期
 
@@ -189,6 +99,9 @@ validation 时进入任务；coverage、性能、回测可复现性和研究治�
 - Pydantic 行级校验默认关闭，仅在审计和排查中开启。
 - 本地 Parquet panel 用于减少 MySQL 维护和读取成本。
 - `panel.source` 只支持 `parquet`；批量执行始终从完整 Parquet panel 读取。
+  生产策略与 Web 共用配置中的唯一 `panel.path`，策略生产不通过独立路径覆盖行情。
+  原始资金流补列使用 `tools/update_panel_online.py --mode enrich-moneyflow` 原位扩展同一文件；
+  该工具只对齐供应商原始值，策略指标与公式仍各自在模块内计算。步骤见 `tools/README.md`。
   `summary_table` 和 `auto` 已从运行时合同删除，不存在 panel source 兼容回退；需要从数据库构建
   panel 时先运行 builder，不能把数据库 reader 当作回测数据源。
 - curve/assess 的股票池和执行日历分别读取本地 `stock_basic.csv`、`trade_calendar.csv`，默认与
@@ -464,7 +377,7 @@ commit 不可测时使用完整物理预算准入。进程树 RSS、私有 commi
 实际执行都解析到该目录文件，不接受 `strategy_library.*` dotted module。`/admin` 安装策略沿用同一
 目录所有权合同，重命名、覆盖或可恢复删除只作用于目标 Web 目录，不修改根策略库。
 
-策略作者的唯一公共入口、完整合同和高级能力边界见 `strategies/API.md`。
+策略作者的唯一接口合同见 `strategies/templates/CONTRACT.md`，能力与专题由同目录 README 导航。
 `strategy_description.json` 由 LLM 源码审阅流程生成，SDK 面板也随候选返回说明；Web 只读取结构化描述并校验
 目录内源码 SHA-256，不解释或从 AST 推导策略语义。full gate 直接校验 Web 配置、描述与本地
 source 绑定，不存在快照发布器或 publication manifest。源码发生任何变化时，必须在同一变更中刷新
@@ -504,65 +417,15 @@ python web/tools/check_strategy_library_health.py --strict --json
 
 ## 10. Codex 策略生产
 
-Web `/codex` 使用独立 Python SDK 和仓库外候选/个人产物，固定条件下隔离回测。
-内部原生研究支持异步实验/回测、补充要求、继续会话与同策略版本保存；普通用户发布仍需 P0–P7 剩余验收，
-具体部署、权限及保存/重跑方式见 `web/README.md`。下列仓库内流程用于可信的本地策略开发，不是 Web 用户的文件访问权限。
+默认流程、停止条件和发现命令统一维护在 [作者入口](../strategies/templates/README.md)。
+输入/元数据/信号规则见 [作者合同](../strategies/templates/CONTRACT.md)，
+阶段诊断与产物解释见 [反馈参考](../strategies/templates/reference/feedback.md)。
+本地与 Web 消费同一能力注册表及公开合同；具体策略代码保持自包含。
 
-Web 与本地作者均按假设和实际输入选择指标、横截面处理、市场状态与择时，用户明确要求优先。
-能力目录没有推荐组合或搜索顺序，模板的空信号和关闭开关也不是方法建议；不因减少偏向而禁止合法方法。
-先区分信息范围与决策用途，市场状态不必转成统一买入开关。选择依据及一个适用替代方案简述在现有说明中，
-没有可用替代时说明输入或模式限制。公开合同 `strategy_design` 提供相同原则；`timing_selection` 继续分开
-描述当前引擎/模式限制与尚未核实的数据前提，不能把接口可用当成输入已提供。动态目标仓位仍拒绝独立
-指数/板块择时 hook，单股输入不能冒充完整市场截面。基础 OHLCV 不限制只能用常见技术指标，也不代表
-外部输入可用。完整能力地图不变，先选能力，再按需看接线；带公式示例不作为生成前的必读策略。
-选择说明不新增必做对照、候选池或达标条件，继续固定条件、同一策略迭代、首次有效达标即停。
-
-自定义横截面不限于内置横截面操作。在 `feature_scope="cross_section"` 下，通过 DataFrame feature hook
-加 `compute_feature_batch`，或直接 `compute_features(PanelView) -> FeatureBatch`，生成自有逐行列；
-不要求额外声明虚假的内置操作。资格掩码须显式使用，需要时
-从外层 PanelView 传给 DataFrame 公式；统计子样本后回填原行，保持前缀因果性和阶段所有权。显式图的
-真实依赖、日期范围、halo 和资源预算仍有效。完整边界见 `strategies/templates/CAPABILITY_WIRING.md`
-“自定义横截面计算”；Web 的 `custom_cross_section` 同步公开入口和按模式区分的限制，不注入投资公式。
-
-canonical `summary.json` 的 `diagnostics_summary` 投影本轮内存中的完整诊断产物，包含选股与集中度、
-框架择时声明、交易段跨度和成本四部分。Web 通过同一数据合同白名单输出，并将
-`actual_segment_trade_count`、`actual_segment_avg_trade_return`、`annualized_return`、`sharpe` 映射为
-反馈中的 `trade_count`、`avg_trade_return`、`annual_return`、`sharpe_ratio`。实际交易段口径优先于旧别名。
-每个诊断部分标记 available/partial/not_collected，未采集或无效值为 null；持有跨度按记录中的交易日序列统计，
-可能包含窗口末估值段。成本金额为 CNY，摘要中的成本拖累范围为百分数，不能视为免成本重跑结果。
-择时过滤前后计数尚未采集，框架开关也不识别作者公式内嵌的市场条件，不能据此断言择时有效或无效。
-普通生成与原生研究共用 `iteration_prompt` 和公开合同的 `iteration_feedback`：无效先修复，未达标先区分
-观察与假设、说明证据及准备修改的位置，允许原因待验证；本地技能遵循相同规则，不自动追加对照实验。
-
-Codex 是仓库内唯一主动策略研究 agent：
-
-- `.agents/skills/strategy-research/SKILL.md`：一个策略文件反复修改、回测和停止的默认操作合同。
-- `strategies/templates/iterative_template.py`：唯一默认代码起点；rule/factor 完整 panel 公式通过
-  batch helper 一次调用写入 panel-native 数组，panel profile 直接返回同一数组合同。
-- `strategies/templates/FRAMEWORK_CAPABILITIES.md`：生成前读取的完整能力地图；按需独立接线见
-  `strategies/templates/CAPABILITY_WIRING.md`。`capability_showcase.py` 保留完整可执行回归覆盖，仅在
-  选定能力需要组合代码时查看；其指标族、方向、假设、参数和阈值不作为策略建议。
-- `python tools/codex_strategy.py backtest ...`：在可信本地独立进程中执行目标窗口回测，并把
-  compile、import、loader、config 和 backtest 阶段结果结构化落盘。
-- `python tools/codex_strategy.py fields --configured`：按需查看字段目录和当前配置请求的行情列；
-  这不保证底层数据每行都非空。
-- `python tools/codex_strategy.py capabilities --runtime v1 --id ... --json`：只在策略需要可选市场、
-  择时、板块、风控或专家 full-panel 路径时查询，并同时查看标准 runtime 可用状态；
-  `--available-only` 可只列当前 runtime 可执行项。
-- `python tools/codex_strategy.py compile --module ... --json`：编译并解释唯一的
-  `LoadedStrategyDescriptor.plan`，输出 execution mode、hook、能力阶段、合同 hash 和 plan hash；它不写回策略，
-  也不绕过真实 backtest。
-- `python tools/codex_strategy.py scaffold --name ... --profile <rule|factor|panel> --runtime v1`：按需生成
-  中性结构。rule/factor 是 grouped panel 作者公式 + batch helper，panel 是 direct array hooks；它不是
-  普通循环前置步骤。`--allow-unavailable-runtime` 只服务 schema 或自备程序化 runtime 工作。
-- 独立 draft check 可用于定向诊断，也不是普通循环前置步骤。
-- `python tools/codex_strategy.py backtest ... --promotion`、`validate ... --promotion` 和
-  `python tools/codex_campaign.py ...`：仅在用户明确要求正式验证时进入。
-
-旧 Agent/OpenClaw/MCP 兼容入口已删除，不再维护第二套 CLI、HTTP 或协议 surface。普通策略生产只
-使用 skill 和 `tools/codex_strategy.py backtest`；campaign、一次 sealed holdout 与 Bonferroni 原型
-的命令和当前身份/统计限制见 `docs/agent/CODEX_ONLY_WORKFLOW.md`。现有 campaign 不等于完整候选假设
-冻结，不得单独支撑正式确认。
+Web `/codex` 的账号、隔离、权限、保存和重跑说明见 [Web 使用说明](../web/README.md#codex-策略生产面板)。
+可信本地开发与 Web 用户的文件权限是不同边界，部署验收仍按 P0–P7 计划执行。
+用户明确要求正式验证时，入口见 [正式研究工作流](agent/CODEX_ONLY_WORKFLOW.md)。
+作者工具与框架修改的验证要求仍由本手册第 11 节维护。
 
 ## 11. 验证
 
@@ -800,8 +663,8 @@ campaign 尚未冻结依赖闭包和完整运行身份，统计检验也未做�
 `app.backtest_session_service` 与 `app.session_metadata` 是 CLI/Web 共同使用的公开会话合同。
 模块边界与内置 preset 的行为差异见 `docs/architecture/MODULE_OWNERSHIP.md`。
 
-Web 家族特征公式由 `web/strategy_features/` 维护；不再从 `strategies.api` 导出这些具体公式。
-旧导入迁移清单见 `strategies/API.md`。Web owner 仍拥有各自源码、配置和绑定描述，不共享 owner 配置。
+具体策略公式由各自源码 owner 维护，`strategies.api` 只公开通用作者与计算合同。
+Web owner 拥有各自源码、配置和绑定描述，不共享 owner 配置；作者规则见 `strategies/templates/CONTRACT.md`。
 因子保留单独的公式、标签和评估约束，通过 `core.factor_config` 向 Web 提供只读配置合同。
 
 可选的模板列表、脚手架和定义比较路由使用 `core.factor_authoring.FactorAuthoring` 服务合同。
@@ -823,10 +686,4 @@ Web 与主体合同不导入因子业务实现，也不提供运行期服务发�
 保留策略的金融结果、因子输出和实际 Web owner。`--quick` 不证明性能无回退；小型离线 fixture
 与真实全量数据结论必须分开。性能记录应同时给出实际 worker、独立进程冷启动、预热和峰值内存口径。
 
-
-横截面框架计算统一使用 `cross_section_specs`：`rank` 按需输出名次、百分位及有效样本数，
-聚合、标准化和 OLS/WLS 中性化使用同一份样本合同，并编译为现有 FeatureGraph 日期节点。
-`CrossSectionSampleSpec` 与 `cross_section_sample_mask` 公开给自定义公式复用；所有参数与默认口径
-见 `strategies/templates/CAPABILITY_WIRING.md`。旧声明入口已删除，存量策略显式迁移原数学参数。
-可选 `--panel-debug-stock <代码>` 在完整 panel 计算后导出指定股票特征与信号，Web 提供相同查看入口；
-计算股票池和绩效目标保持固定。不会增加必做实验、候选池或改变首次有效达标即停。
+横截面接口与样本口径见 `strategies/templates/reference/cross_section.md`；单股投影与迭代诊断见同目录 `feedback.md`。

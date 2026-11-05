@@ -3,8 +3,8 @@
 This module is an executable reference for agents that need to combine several
 standard V1 capabilities in one strategy. It is deliberately more complete
 than the neutral iterative template and is not a default hypothesis to copy.
-Read CAPABILITY_WIRING.md for formula-free, independent wiring references first
-when wiring is needed. Consult this module only for a selected integration or
+Use CAPABILITIES.md to find the relevant reference/ wiring page when needed.
+Consult this module only for a selected integration or
 runtime regression; do not preload its complete formula set before authoring.
 
 The enabled path demonstrates stock-local features, optional input columns,
@@ -222,10 +222,6 @@ STRATEGY_DESCRIPTION = {
     ),
 }
 
-# Research notes are intentionally empty: Codex strategy production has no
-# indicator-count, code-size, or cyclomatic-complexity ceiling.
-STRATEGY_LIMITS: dict[str, int] = {}
-
 
 def _rolling_mean(frame: pd.DataFrame, column: str, window: int) -> pd.Series:
     return frame.groupby("stock_code", sort=False)[column].transform(
@@ -399,7 +395,6 @@ class Strategy(BaseStrategy):
     STRATEGY_META = STRATEGY_META
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
-    STRATEGY_LIMITS = STRATEGY_LIMITS
 
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         return compute_feature_batch(panel, _compute_panel_features, strategy_meta=self.STRATEGY_META)

@@ -70,10 +70,10 @@ STRATEGY_SEMANTICS = {"strategy_type": "rule", "market": "A_share", "timeframe":
 
 STRATEGY_DESCRIPTION = {
     "family": "listing_board_relative_trend_rotation",
-    "hypothesis": "A persistently leading growth listing board may contain continuing stock leadership. Enter a moderate pause in those stocks, ranking absolute twenty-session strength rather than volatility-normalized strength.",
-    "information_roles": "Each eligible mature listing-board sample supplies its twenty-session median return and fifty-session participation, with at least 100 stocks. Positive persistent relative leadership defines context; individual twenty-session price strength ranks candidates within a fixed moderate momentum range. The ten-session price band locates the pause. Catch-up in the lagging board and risk-normalized stock priority are tested alternatives; all computations remain self-contained.",
+    "hypothesis": "Persistent listing-board leadership can support stock trend continuation after a moderate pause. Enter an independently observed setup episode, then realize when price reaches five percent above the known setup close or after thirty sessions.",
+    "information_roles": "Eligible listing-board twenty-session medians and fifty-session participation identify context. Individual strength normalized by past volatility ranks a pause near the ten-session mean. The raw setup is separated from any raw setup in the prior fifteen sessions so repeated daily eligibility does not continually reset its source-owned reference. The setup close and causal event age define price response and timeout; neither uses actual fills, holdings or NAV. The earlier conditional extension and unconditional board/price exits were tested alternatives.",
     "implementation": "Every formula, sample mask, aggregate, indicator and helper is independently implemented here. No other strategy source or computed result is imported or read. No learned predictor, label fitting, fitted score or portfolio-state simulation is used.",
-    "iteration": "Lagging-board catch-up returned only 2.28%, with 36.15% wins and 130 trades; retain persistent board leadership. Test absolute stock momentum priority within the original 10-60% strength and 97-101% local-price bands. The earlier actual-trade observation showed 30-60% momentum groups and 4-6% prior daily volatility had stronger win rates than the quietest stocks; volatility normalization may suppress relevant growth-stock demand. No risk level, stock/board entry threshold, fee, date or slot changes in this priority test relative to the observed persistent-leader benchmark. Higher-volatility leaders may instead reverse sharply or hit trading constraints.",
+    "iteration": "The conditional-continuation version returned 88.71%, with 18.95% drawdown, 51.85% wins and 216 trades. A read-only path analysis on the exact earlier positive-board benchmark entries found that first close five percent above the known signal close, with a thirty-session timeout, averaged 3.11% and was 73.27% positive across 217 actual executable entries. This is counterfactual diagnostic evidence, not qualification. Restore the benchmark setup and normalized priority, separate setup episodes by fifteen sessions, and test the explicit setup-close response/timeout in the formal runtime. Longer holds, reference resets after separation and the absence of early board-failure exits can increase drawdown or reduce turnover.",
     "measurement": "20240101-20261027, frozen local stock panel through 20261027; original configured universe and costs; next-open entry, signal-close exit, framework T+1, 1x5 slots.",
     "required_targets": "Strict cumulative return >4.0, maximum drawdown <0.30, actual-segment win rate >0.60, actual-segment trade count >150 and slot-dimension product >4.",
 }
@@ -112,6 +112,11 @@ def _compute_panel_features(df: pd.DataFrame, universe_eligible=None) -> pd.Data
     g = out.groupby("stock_code", sort=False)
     out["ret1"] = g["close"].pct_change(1, fill_method=None)
     out["ret20"] = g["close"].pct_change(20, fill_method=None)
+    out["ret5"] = g["close"].pct_change(5, fill_method=None)
+    bar_range = (out["high"] - out["low"]).replace(0, np.nan)
+    out["closing_strength"] = (out["close"] - out["low"]) / bar_range
+    positive_locked = out["high"].eq(out["low"]) & out["ret1"].gt(0) & out["volume"].gt(0)
+    out["closing_strength"] = out["closing_strength"].where(~positive_locked, 1.0)
     for w in (10, 50):
         out[f"ma{w}"] = g["close"].transform(lambda a: a.rolling(w).mean())
     out["sigma20"] = (
@@ -149,34 +154,40 @@ def _compute_panel_features(df: pd.DataFrame, universe_eligible=None) -> pd.Data
     )
     out["price_ratio10"] = out["close"] / out["ma10"]
     out["trend_efficiency"] = out["ret20"] / out["sigma20"].replace(0, np.nan)
-    return out.reindex(df.index)
-
-
-def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
-    out = df.copy()
-    c = out["close"]
-    buy = (
+    raw_setup = (
         (out["board_return20"] > out["other_board_return20"])
         & (out["board_return20"] > 0)
         & (out["board_trend_share50"] > 0.60)
         & out["ret20"].between(0.10, 0.60)
-        & (c > out["ma50"])
+        & (out["close"] > out["ma50"])
         & out["price_ratio10"].between(0.97, 1.01)
         & out["ret1"].between(-0.04, 0.01)
         & out["relative_volume"].between(0.5, 1.8)
         & (out["sigma20"] > 0)
     ).fillna(False)
-    sell = (
-        (out["price_ratio10"] > 1.06)
-        | (out["price_ratio10"] < 0.94)
-        | (out["ret1"] < -0.06)
-        | (out["ret1"] > 0.12)
-        | (out["board_return20"] < 0)
-        | (out["board_return20"] < out["other_board_return20"] - 0.03)
-        | (out["board_trend_share50"] < 0.40)
-    ).fillna(False)
+    recent_setup = (
+        raw_setup.astype("float64")
+        .groupby(out["stock_code"], sort=False)
+        .transform(lambda values: values.shift(1).rolling(15, min_periods=1).max())
+        .fillna(0)
+    )
+    setup = raw_setup & recent_setup.eq(0)
+    setup_number = setup.astype("int64").groupby(out["stock_code"], sort=False).cumsum()
+    out["rotation_setup"] = setup
+    out["setup_number"] = setup_number
+    out["setup_age"] = out.groupby([out["stock_code"], setup_number], sort=False).cumcount()
+    out["setup_close"] = out["close"].where(setup).groupby(out["stock_code"], sort=False).ffill()
+    return out.reindex(df.index)
+
+
+def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+    out = df.copy()
+    buy = out["rotation_setup"].copy()
+    repaired = out["close"] >= out["setup_close"] * 1.05
+    timed_out = (out["setup_number"] > 0) & (out["setup_age"] >= 30)
+    sell = (repaired | timed_out).fillna(False)
     buy &= ~sell
-    out["candidate_priority"] = out["ret20"].replace([np.inf, -np.inf], np.nan).fillna(-1e9)
+    out["candidate_priority"] = out["trend_efficiency"].replace([np.inf, -np.inf], np.nan).fillna(-1e9)
     return buy, sell, out
 
 

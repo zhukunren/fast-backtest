@@ -7,6 +7,7 @@ from dataclasses import fields
 import pandas as pd
 
 from backtest.decisions import SignalDecisionArtifacts, TargetWeightProgramArtifacts
+from backtest.reporting.iteration_observations import build_result_observations
 from backtest.result import (
     RUN_RESULT_SCHEMA_VERSION,
     AssessPayload,
@@ -78,26 +79,29 @@ def curve_result(
     run_id: str = "test-run",
     duration_sec: float | None = None,
     timings_sec: dict[str, float] | None = None,
+    start_time: str = "20240101",
+    end_time: str = "20240131",
 ) -> RunResult:
     resolved_metrics = metrics if metrics is not None else compute_curve_metrics(equity_curve)
+    payload = CurvePayload(
+        engine_id=engine_id,
+        decision_artifacts=decision_artifacts,
+        equity_curve=equity_curve,
+        metrics=resolved_metrics,
+        execution=execution,
+    )
     return RunResult(
         schema_version=RUN_RESULT_SCHEMA_VERSION,
         identity=RunIdentity(run_id=run_id),
         request=RunRequestSummary(
             mode="curve",
             engine_id=engine_id,
-            start_time="20240101",
-            end_time="20240131",
+            start_time=start_time,
+            end_time=end_time,
             signal_stock_count=signal_stock_count,
         ),
-        payload=CurvePayload(
-            engine_id=engine_id,
-            decision_artifacts=decision_artifacts,
-            equity_curve=equity_curve,
-            metrics=resolved_metrics,
-            execution=execution,
-        ),
-        diagnostics=RunDiagnostics(values={}),
+        payload=payload,
+        diagnostics=RunDiagnostics(values={"iteration_observations": build_result_observations(payload)}),
         timings_sec=timings_sec or {},
         provenance=RunProvenance(),
         duration_sec=duration_sec,
@@ -126,6 +130,9 @@ def assess_result(
     run_id: str = "test-run",
 ) -> RunResult:
     artifacts = decision_artifacts if decision_artifacts is not None else SignalDecisionArtifacts()
+    payload = AssessPayload(
+        engine_id=engine_id, summary_df=summary_df, decision_artifacts=artifacts, execution=execution
+    )
     return RunResult(
         schema_version=RUN_RESULT_SCHEMA_VERSION,
         identity=RunIdentity(run_id=run_id),
@@ -136,16 +143,15 @@ def assess_result(
             end_time="20240131",
             signal_stock_count=signal_stock_count,
         ),
-        payload=AssessPayload(
-            engine_id=engine_id, summary_df=summary_df, decision_artifacts=artifacts, execution=execution
-        ),
-        diagnostics=RunDiagnostics(values={}),
+        payload=payload,
+        diagnostics=RunDiagnostics(values={"iteration_observations": build_result_observations(payload)}),
         timings_sec={},
         provenance=RunProvenance(),
     )
 
 
 def single_result(*, frame: pd.DataFrame | None = None, run_id: str = "test-run") -> RunResult:
+    payload = SinglePayload(frame=frame)
     return RunResult(
         schema_version=RUN_RESULT_SCHEMA_VERSION,
         identity=RunIdentity(run_id=run_id),
@@ -154,10 +160,10 @@ def single_result(*, frame: pd.DataFrame | None = None, run_id: str = "test-run"
             engine_id=None,
             start_time="20240101",
             end_time="20240131",
-            signal_stock_count=1 if isinstance(frame, pd.DataFrame) and not frame.empty else 0,
+            signal_stock_count=1 if isinstance(frame, pd.DataFrame) and (not frame.empty) else 0,
         ),
-        payload=SinglePayload(frame=frame),
-        diagnostics=RunDiagnostics(values={}),
+        payload=payload,
+        diagnostics=RunDiagnostics(values={"iteration_observations": build_result_observations(payload)}),
         timings_sec={},
         provenance=RunProvenance(),
     )

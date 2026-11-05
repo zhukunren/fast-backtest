@@ -118,16 +118,9 @@ def _module_assignments(tree: ast.AST, name: str) -> list[ast.AST | None]:
 
 
 def _literal_meta(tree: ast.AST) -> tuple[str, dict[str, Any]]:
-    values = _module_assignments(tree, "STRATEGY_META")
-    if not values:
-        return "missing", {}
-    if len(values) != 1 or values[0] is None:
-        return "nonliteral", {}
-    try:
-        value = ast.literal_eval(values[0])
-    except Exception:
-        return "nonliteral", {}
-    return ("ok", value) if isinstance(value, dict) else ("nonliteral", {})
+    from .authoring.literal_metadata import strategy_metadata
+
+    return strategy_metadata(tree)
 
 
 def _execution_mode(meta: dict[str, Any]) -> str:
@@ -554,7 +547,13 @@ def _meta_issues(meta_status: str, meta: dict[str, Any], *, path: str, strict: b
     issues: list[dict[str, str]] = []
     if meta_status != "ok":
         code = "missing_strategy_meta" if meta_status == "missing" else "nonliteral_strategy_meta"
-        issues.append(_issue("error", code, f"{path}: STRATEGY_META must be one literal dictionary"))
+        issues.append(
+            _issue(
+                "error",
+                code,
+                f"{path}: STRATEGY_META must be a statically resolvable dictionary; literal constants are supported",
+            )
+        )
         return issues
     version = str(meta.get("strategy_contract_version") or "").strip()
     if version != ADVANCED_CONTRACT_VERSION:

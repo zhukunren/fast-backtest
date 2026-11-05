@@ -36,6 +36,15 @@ from data.tushare_client import (  # noqa: E402
     resolve_required_tushare_token,
 )
 from tools.panel_build_config import resolve_tushare_timeout  # noqa: E402
+from tools.panel_build_moneyflow import (  # noqa: E402
+    FLOAT_SHARE_FIELD,
+    MONEYFLOW_FIELD,
+    TOTAL_SHARE_FIELD,
+    attach_moneyflow,
+    attach_raw_field,
+    fetch_moneyflow,
+    fetch_raw_field,
+)
 from tools.panel_build_outputs import normalize_panel_frame as _normalize_panel_frame  # noqa: E402
 from tools.panel_build_outputs import stats as _stats
 from tools.panel_build_outputs import verify_panel_parquet
@@ -251,7 +260,34 @@ def _daily(pro, *, trade_date: str, columns: list[str], token: str) -> pd.DataFr
         label=f"TuShare daily 获取 {trade_date}",
         token=token,
     )
+    if MONEYFLOW_FIELD in columns and frame is not None and not frame.empty:
+        frame = attach_moneyflow(frame, _moneyflow(pro, token=token, trade_date=trade_date))
+    if FLOAT_SHARE_FIELD in columns and frame is not None and not frame.empty:
+        frame = attach_raw_field(frame, _float_share(pro, token=token, trade_date=trade_date), field=FLOAT_SHARE_FIELD)
+    if TOTAL_SHARE_FIELD in columns and frame is not None and not frame.empty:
+        frame = attach_raw_field(frame, _total_share(pro, token=token, trade_date=trade_date), field=TOTAL_SHARE_FIELD)
     return _normalize_daily_frame(frame, columns=columns)
+
+
+def _moneyflow(pro, *, token: str, **query) -> pd.DataFrame:
+    def request(**parameters):
+        return _call_with_retry(lambda: pro.moneyflow(**parameters), label="TuShare moneyflow", token=token)
+
+    return fetch_moneyflow(request, **query)
+
+
+def _float_share(pro, *, token: str, **query) -> pd.DataFrame:
+    def request(**parameters):
+        return _call_with_retry(lambda: pro.daily_basic(**parameters), label="TuShare daily_basic", token=token)
+
+    return fetch_raw_field(request, field=FLOAT_SHARE_FIELD, **query)
+
+
+def _total_share(pro, *, token: str, **query) -> pd.DataFrame:
+    def request(**parameters):
+        return _call_with_retry(lambda: pro.daily_basic(**parameters), label="TuShare daily_basic", token=token)
+
+    return fetch_raw_field(request, field=TOTAL_SHARE_FIELD, **query)
 
 
 def _pro_bar(pro, *, stock_code: str, start_date: str, end_date: str, columns: list[str], token: str) -> pd.DataFrame:
@@ -262,6 +298,21 @@ def _pro_bar(pro, *, stock_code: str, start_date: str, end_date: str, columns: l
         label=f"TuShare pro_bar 获取 {stock_code} {start_date}~{end_date}",
         token=token,
     )
+    if MONEYFLOW_FIELD in columns and frame is not None and not frame.empty:
+        moneyflow = _moneyflow(
+            pro, token=token, stock_code=stock_code, start_date=start_date, end_date=end_date, allow_empty=True
+        )
+        frame = attach_moneyflow(frame, moneyflow)
+    if FLOAT_SHARE_FIELD in columns and frame is not None and not frame.empty:
+        shares = _float_share(
+            pro, token=token, stock_code=stock_code, start_date=start_date, end_date=end_date, allow_empty=True
+        )
+        frame = attach_raw_field(frame, shares, field=FLOAT_SHARE_FIELD)
+    if TOTAL_SHARE_FIELD in columns and frame is not None and not frame.empty:
+        shares = _total_share(
+            pro, token=token, stock_code=stock_code, start_date=start_date, end_date=end_date, allow_empty=True
+        )
+        frame = attach_raw_field(frame, shares, field=TOTAL_SHARE_FIELD)
     return _normalize_daily_frame(frame, columns=columns)
 
 
@@ -389,6 +440,30 @@ def update_panel(args: argparse.Namespace):
         [item.strip() for item in str(args.columns or "").split(",") if item.strip()] or list(DEFAULT_COLUMNS)
     )
     requested_mode = str(args.mode or "auto").strip().lower()
+    enrichment_fields = {
+        "enrich-moneyflow": (MONEYFLOW_FIELD, _moneyflow),
+        "enrich-float-share": (FLOAT_SHARE_FIELD, _float_share),
+        "enrich-total-share": (TOTAL_SHARE_FIELD, _total_share),
+    }
+    if requested_mode in enrichment_fields:
+        from tools.panel_build_enrichment import enrich_raw_field
+
+        field, fetch = enrichment_fields[requested_mode]
+
+        canonical = _resolve_output_path(str(cfg.panel.path), cfg=cfg)
+        if output != canonical:
+            raise DataValidationError("raw-field enrichment must use the global panel.path")
+        client = None
+        token = ""
+
+        def fetch_day(date):
+            nonlocal client, token
+            if client is None:
+                token = resolve_required_tushare_token(cfg=cfg)
+                client = _client(cfg, timeout=resolve_tushare_timeout(args.tushare_timeout), token=token)
+            return fetch(client, token=token, trade_date=date)
+
+        return enrich_raw_field(args, output=output, fetch_day=fetch_day, field=field)
     existing = None
     manifest = None
     if requested_mode == "incremental" or (
@@ -519,7 +594,11 @@ def update_panel(args: argparse.Namespace):
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="使用 TuShare 在线更新本地 Parquet Panel。")
     parser.add_argument("--output", default=DEFAULT_OUTPUT)
-    parser.add_argument("--mode", choices=("auto", "full", "incremental"), default="auto")
+    parser.add_argument(
+        "--mode",
+        choices=("auto", "full", "incremental", "enrich-moneyflow", "enrich-float-share", "enrich-total-share"),
+        default="auto",
+    )
     parser.add_argument("--columns", default=",".join(DEFAULT_COLUMNS))
     parser.add_argument("--include", default="")
     parser.add_argument("--stock-limit", type=int, default=0)

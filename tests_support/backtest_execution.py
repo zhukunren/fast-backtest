@@ -7,6 +7,30 @@ from backtest.context import RunControl, create_prepared_context, prepare_backte
 from backtest.orchestration import run_prepared_backtest
 
 
+def _bind_fixture_plan(preparation):
+    """Compile lightweight test doubles at their explicit loading boundary."""
+    from types import SimpleNamespace
+
+    from strategies.protocol import StrategyPlan
+
+    strategy = preparation.get("strategy")
+    descriptor = preparation.get("strategy_descriptor")
+    if strategy is None or getattr(descriptor, "plan", None) is not None:
+        return
+    cfg = preparation.get("cfg")
+    run_mode = str(getattr(getattr(cfg, "run", None), "run_mode", "curve"))
+    meta = getattr(strategy, "STRATEGY_META", {})
+    mode = str(meta.get("execution_mode", "single" if run_mode == "single" else "panel"))
+    plan = StrategyPlan.compile(
+        module_path=type(strategy).__module__,
+        strategy=strategy,
+        execution_mode=mode,
+        feature_graph=getattr(strategy, "FEATURE_GRAPH", None),
+    )
+    values = dict(vars(descriptor)) if descriptor is not None else {}
+    preparation["strategy_descriptor"] = SimpleNamespace(**{**values, "strategy": strategy, "plan": plan})
+
+
 def compute_test_backtest(
     start_time,
     end_time,
@@ -20,7 +44,9 @@ def compute_test_backtest(
     defer_artifact_publish=False,
     **preparation,
 ):
-    prepared = prepare_backtest(cfg=cfg, start_time=start_time, end_time=end_time, **preparation)
+    preparation = {"cfg": cfg, "start_time": start_time, "end_time": end_time, **preparation}
+    _bind_fixture_plan(preparation)
+    prepared = prepare_backtest(**preparation)
     control = RunControl.from_runtime_resources(runtime_resources)
     result = run_prepared_backtest(
         prepared,
@@ -57,6 +83,7 @@ def build_test_context(
     run_id=None,
     **preparation,
 ):
+    _bind_fixture_plan(preparation)
     prepared = prepare_backtest(**preparation)
     return create_prepared_context(
         prepared,

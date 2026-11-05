@@ -101,6 +101,8 @@ web = [
 strategies = [
     "authoring/recipes/*",
     "authoring/skeletons/*",
+    "templates/*.md",
+    "templates/reference/*.md",
     "templates/examples/*",
 ]
 

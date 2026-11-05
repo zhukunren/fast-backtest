@@ -13,7 +13,9 @@ from tools import codex_strategy, full_quality_gate, llm_authoring_gate, run_cur
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
-REQUIRED_CODEX_COMMANDS = frozenset({"backtest", "validate", "capabilities", "fields", "scaffold", "check", "compile"})
+REQUIRED_CODEX_COMMANDS = frozenset(
+    {"backtest", "validate", "capabilities", "fields", "scaffold", "check", "compile", "contract"}
+)
 RETIRED_AUTHORING_TOKENS = (
     "TemplateRuntime",
     "_compute_stock_features",
@@ -33,8 +35,9 @@ AUTHORING_DOCUMENTS = tuple(
             ROOT / "docs" / "handbook.md",
             ROOT / "strategies" / "API.md",
             *(ROOT / "strategies" / "authoring" / "recipes").glob("*.md"),
-            *(ROOT / "strategies" / "templates").glob("*.md"),
+            *(ROOT / "strategies" / "templates").rglob("*.md"),
             ROOT / "tools" / "README.md",
+            ROOT / "plugins/jshs-strategy-research/skills/strategy-research/SKILL.md",
         ),
         key=lambda path: str(path).casefold(),
     )
@@ -42,7 +45,7 @@ AUTHORING_DOCUMENTS = tuple(
 AUTHORING_SOURCES = tuple(
     sorted(
         (
-            *(path for path in (ROOT / "strategies" / "templates").glob("*.py") if path.name != "guardrails.py"),
+            *(ROOT / "strategies" / "templates").glob("*.py"),
             *(ROOT / "strategies" / "templates" / "examples").glob("*.py"),
             *(ROOT / "strategies" / "authoring" / "skeletons").glob("*.tmpl"),
         ),
@@ -129,6 +132,68 @@ def test_capability_registry_only_advertises_current_public_surfaces() -> None:
     assert "strategies.base.BaseStrategy" not in payload
     for token in RETIRED_AUTHORING_TOKENS:
         assert token not in payload
+
+
+def test_capability_catalog_is_generated_from_current_registry() -> None:
+    from strategies.authoring.documentation import render_capability_catalog
+
+    home = ROOT / "strategies/templates"
+    assert (home / "CAPABILITIES.md").read_text(encoding="utf-8") == render_capability_catalog()
+    catalog = capability_payload(runtime_id="v1")
+    for record in catalog["capabilities"]:
+        target = (ROOT / record["recipe"]).resolve()
+        assert target.is_file() and target.is_relative_to(home.resolve()), record["id"]
+        for recipe in record["recipes"]:
+            assert (ROOT / recipe).is_file(), recipe
+
+
+def test_authoring_home_is_included_in_strategy_package_data() -> None:
+    import tomllib
+
+    configuration = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    package = ROOT / "strategies"
+    patterns = configuration["tool"]["setuptools"]["package-data"]["strategies"]
+    included = {path.resolve() for pattern in patterns for path in package.glob(pattern) if path.is_file()}
+    documents = {path.resolve() for path in (package / "templates").rglob("*.md")}
+    assert documents <= included, sorted(str(path) for path in documents - included)
+
+
+def test_authoring_home_and_legacy_navigation_have_valid_links() -> None:
+    import re
+    from urllib.parse import unquote, urlsplit
+
+    home = ROOT / "strategies/templates"
+    pages = [*home.rglob("*.md"), ROOT / "strategies/API.md", *(ROOT / "strategies/authoring/recipes").glob("*.md")]
+    for path in sorted(pages, key=lambda item: str(item).casefold()):
+        source = path.read_text(encoding="utf-8")
+        if "Status: navigation-only" in source:
+            assert "```" not in source, f"legacy page duplicates examples: {path}"
+        for raw in re.findall(r"\]\(([^)\s]+)\)", source):
+            link = urlsplit(raw)
+            if link.scheme:
+                continue
+            target = (path.parent / unquote(link.path)).resolve() if link.path else path.resolve()
+            assert target.is_file(), f"broken author link: {path} -> {raw}"
+            if link.fragment:
+                content = target.read_text(encoding="utf-8")
+                anchors = set(re.findall(r'<a\s+id="([^"]+)"', content))
+                plain = re.sub(r"```.*?```", "", content, flags=re.DOTALL)
+                for heading in re.findall(r"^#{1,6}\s+(.+)$", plain, flags=re.MULTILINE):
+                    anchors.add(re.sub(r"[^\w\- ]", "", heading.replace("`", "").lower()).replace(" ", "-"))
+                assert unquote(link.fragment) in anchors, f"broken author anchor: {path} -> {raw}"
+
+
+def test_published_capability_commands_reference_registered_ids() -> None:
+    import re
+
+    ids = {record["id"] for record in capability_payload()["capabilities"]}
+    for path in AUTHORING_DOCUMENTS:
+        source = path.read_text(encoding="utf-8")
+        for command in re.findall(r"^.*(?:codex_strategy\.py|contract --).*?$", source, flags=re.MULTILINE):
+            if " fields " in command:
+                continue
+            for value in re.findall(r"--(?:capability|id)\s+([a-z][a-z0-9_]*)", command):
+                assert value in ids, f"retired/unknown capability {value!r} in {path}"
 
 
 def test_canonical_codex_command_set_remains_available() -> None:

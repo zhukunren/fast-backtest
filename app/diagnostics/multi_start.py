@@ -8,7 +8,6 @@ from typing import Any
 
 import pandas as pd
 
-from backtest.decisions import SignalDecisionArtifacts
 from backtest.reporting.diagnostics import (
     attach_multi_start_to_diagnostic_report,
     build_backtest_multi_start_summary,
@@ -92,15 +91,7 @@ def run_multi_start_window_metrics(
     merged_df = payload.equity_curve
     if merged_df is None:
         raise RuntimeError("多起始点窗口回测结果为空")
-    metrics = build_backtest_single_run_report(
-        merged_df=merged_df,
-        execution=payload.execution,
-        decision_artifacts=(
-            payload.decision_artifacts if isinstance(payload.decision_artifacts, SignalDecisionArtifacts) else None
-        ),
-        start_time=start_time,
-        end_time=end_time,
-    ).get("metrics", {})
+    metrics = build_backtest_single_run_report(result=result).get("metrics", {})
     return metrics if isinstance(metrics, dict) else {}
 
 

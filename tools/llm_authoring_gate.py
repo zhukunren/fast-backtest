@@ -20,6 +20,8 @@ AUTHORING_TESTS = tuple(
     sorted(
         (
             "tests/test_agent_strategy_backtest_tool.py",
+            "tests/test_authoring_task_contract.py",
+            "tests/test_authoring_capability_guidance.py",
             "tests/test_codex_plugin_bundle.py",
             "tests/test_codex_strategy_runtime.py",
             "tests/test_cross_section_contract.py",
@@ -41,6 +43,9 @@ AUTHORING_TESTS = tuple(
             "tests/test_strategy_static_check_entrypoints.py",
             "tests/test_strategy_template_contract.py",
             "tests/test_strategy_runtime_isolation.py",
+            "tests/test_strategy_isolation_public.py",
+            "tests/test_frame_compute_contract.py",
+            "tests/test_signal_guardrails.py",
             "tests/test_strategy_template_examples.py",
             "web/tests/test_codex_disclosure_boundary.py",
             "web/tests/test_codex_research_runtime.py",

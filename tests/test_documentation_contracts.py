@@ -39,7 +39,9 @@ ACTIVE_DOCS = (
     ROOT / "web" / "README.md",
     ROOT / "web" / "docs" / "README.md",
     ROOT / "strategies" / "templates" / "README.md",
-    ROOT / "strategies" / "templates" / "FRAMEWORK_CAPABILITIES.md",
+    ROOT / "strategies" / "templates" / "CAPABILITIES.md",
+    ROOT / "strategies" / "templates" / "CONTRACT.md",
+    *(ROOT / "strategies/templates/reference").glob("*.md"),
 )
 
 ACTIVE_DOCS = tuple(path for path in ACTIVE_DOCS if path.is_file())

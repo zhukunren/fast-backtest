@@ -87,10 +87,10 @@ def test_capability_registry_is_sorted_and_uses_current_panel_surfaces() -> None
         "close",
         "volume",
     ]
-    assert dynamic_payload["recipe"] == "strategies/authoring/recipes/target_weight.md"
+    assert dynamic_payload["recipe"] == "strategies/templates/reference/target_weight.md"
     assert dynamic_payload["recipes"] == [
-        "strategies/authoring/recipes/common_failures.md",
-        "strategies/authoring/recipes/target_weight.md",
+        "strategies/templates/reference/feedback.md",
+        "strategies/templates/reference/target_weight.md",
     ]
     assess_payload = capability_payload(
         "target_weight_decision", runtime_id="v1", portfolio_engine="target_weight", run_mode="assess"
@@ -140,6 +140,7 @@ def test_scaffold_profiles_emit_their_declared_authoring_path(
     assert result["manifest"]["registry_version"] == "2.0"
     assert "'strategy_contract_version': '2.0'" in source
     assert "'execution_mode': 'panel'" in source
+    assert "'feature_scope': 'stock'" in source
     assert "class Strategy(BaseStrategy):" in source
     assert "def compute_features(" in source
     assert "def compute_signals(" in source
@@ -156,7 +157,6 @@ def test_scaffold_profiles_emit_their_declared_authoring_path(
     else:
         assert "compute_feature_batch(" in source
         assert "compute_signal_batch(" in source
-        assert 'sort_values(["stock_code", "trade_date"], kind="mergesort")' in source
         assert 'groupby("stock_code", sort=False)' in source
     compile(source, str(path), "exec")
 
@@ -217,6 +217,8 @@ def test_dynamic_target_weight_scaffold_has_no_signal_or_slot_contract(
     assert result["manifest"]["runtime_unavailable_capabilities"] == {}
     assert "'mode': 'target_weight'" in source
     assert "'allocation_method': 'custom'" in source
+    assert "FEATURE_GRAPH" not in source
+    assert "build_shared_panel_feature_graph" not in source
     assert "def compute_features(" in source
     assert "def build_target_weights(" in source
     assert "def compute_signals(" not in source
@@ -353,28 +355,39 @@ def test_panel_market_rank_scaffold_executes_direct_full_panel_sequence() -> Non
 def test_adapter_profiles_execute_complete_panel_market_sources_before_rank(profile: str) -> None:
     capabilities = resolve_capabilities(profile, ["cross_section"])
     source = scaffold_module._render_strategy(f"candidate_{profile}_rank", profile, capabilities)
-    source = (
-        source.replace(
-            '    raise NotImplementedError("__REQUIRED__: implement causal stock-local features on the complete panel")',
-            """    out = df.copy()
+    source = source.replace(
+        '    raise NotImplementedError("__REQUIRED__: implement causal stock-local features on the complete panel")',
+        """    out = df.copy()
     out["alpha"] = pd.to_numeric(out["close"], errors="coerce")
     return out""",
-        )
-        .replace(
-            '    raise NotImplementedError("__REQUIRED__: implement a causal factor_value column on the complete panel")',
-            """    out = df.copy()
+    ).replace(
+        '    raise NotImplementedError("__REQUIRED__: implement a causal factor_value column on the complete panel")',
+        """    out = df.copy()
     out["factor_value"] = pd.to_numeric(out["close"], errors="coerce")
     out["alpha"] = out["factor_value"]
     return out""",
-        )
-        .replace(
-            '    raise NotImplementedError("__REQUIRED__: produce aligned inputs for the declared cross_section_specs")',
-            '    out = df.copy()\n    out["alpha"] = pd.to_numeric(out["close"], errors="coerce")\n    return out',
-        )
     )
     namespace = _execute_scaffold(source, module_name=f"candidate_{profile}_rank")
-    ranked, store = _rank_completed_features(namespace, _market_rank_panel())
+    feature_name = "factor_engine" if profile == "factor" else "feature_engine"
+    feature_engine = namespace[feature_name]
+    calls = []
 
+    def counted(frame):
+        calls.append(len(frame))
+        return feature_engine(frame)
+
+    namespace[feature_name] = counted
+    entry_name = "factor_entry_exit_rules" if profile == "factor" else "entry_exit_rules"
+    namespace[entry_name] = lambda frame: (frame["alpha_rank"].eq(1), frame["alpha_rank"].gt(1))
+    if profile == "rule":
+        namespace["priority_score"] = lambda frame: -frame["alpha_rank"]
+    ranked, store = _rank_completed_features(namespace, _market_rank_panel())
+    buy, sell, output = namespace["_compute_panel_signals"](ranked)
+
+    assert calls == [4]
+    assert buy.equals(ranked["alpha_rank"].eq(1))
+    assert sell.equals(ranked["alpha_rank"].gt(1))
+    pd.testing.assert_frame_equal(output.loc[:, ranked.columns], ranked, check_exact=True)
     assert "_compute_panel_features" in source
     assert "compute_feature_batch(" in source
     assert ranked.groupby("stock_code", sort=False)["alpha"].count().to_dict() == {"000001.SZ": 2, "000002.SZ": 2}
@@ -389,3 +402,25 @@ def test_scaffold_refuses_implicit_overwrite(tmp_path: Path, monkeypatch: pytest
         scaffold_strategy("candidate_alpha")
 
     assert path.is_file()
+
+
+@pytest.mark.parametrize("profile", ["rule", "factor", "panel"])
+@pytest.mark.parametrize(
+    "requested", [[], ["index_timing"], ["board_timing"], ["board_membership"], ["index_timing", "board_timing"]]
+)
+def test_scaffold_only_renders_selected_timing_hooks(profile, requested):
+    source = scaffold_module._render_strategy("selected_timing", profile, resolve_capabilities(profile, requested))
+    namespace = {"__name__": "selected_timing"}
+    exec(compile(source, "selected_timing.py", "exec"), namespace)
+    strategy = namespace["Strategy"]()
+    for capability, hook, wrapper in (
+        ("index_timing", "build_index_timing_signal", "build_time_ok"),
+        ("board_timing", "build_board_timing_signal", "build_board_time_ok"),
+    ):
+        assert (hook in namespace) is (capability in requested)
+        assert hasattr(strategy, wrapper) is (capability in requested)
+    assert "STRATEGY_LIMITS" not in namespace
+    assert "STRATEGY_LIMITS" not in type(strategy).__dict__
+    assert strategy.STRATEGY_LIMITS == {}
+    if profile == "panel" and not set(requested) & {"index_timing", "board_timing"}:
+        assert "import pandas" not in source

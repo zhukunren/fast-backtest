@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from tools.module_inventory import render_tools_index
+
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS_ROOT = ROOT / "tools"
 INDEX_PATH = TOOLS_ROOT / "INDEX.md"
@@ -31,6 +33,10 @@ def test_tools_index_covers_every_python_file() -> None:
 
     assert sorted(expected - indexed, key=str.casefold) == []
     assert sorted(indexed - expected, key=str.casefold) == []
+
+
+def test_tools_index_matches_registry_and_module_documentation() -> None:
+    assert INDEX_PATH.read_text(encoding="utf-8") == render_tools_index(ROOT)
 
 
 def test_tools_index_links_resolve() -> None:

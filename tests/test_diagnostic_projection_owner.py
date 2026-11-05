@@ -99,3 +99,46 @@ def test_diagnostic_projection_owner_builds_deterministic_multi_start_summary() 
     assert summary["window_count"] == 3
     assert summary["robust_score"] == 0.2
     assert observed == [("20240102", "20240105"), ("20240104", "20240109"), ("20240108", "20240111")]
+
+
+@pytest.mark.parametrize("mode", ["curve", "assess"])
+def test_result_observations_are_available_without_reports(mode) -> None:
+    from core.iteration_diagnostics import build_iteration_diagnostics
+    from tests_support.run_result_factory import assess_result, curve_result, ledger_execution
+
+    calendar = pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"])})
+    fills = pd.DataFrame(
+        {
+            "stock_code": ["AAA.SZ"],
+            "side": ["buy"],
+            "commission": [1.0],
+            "stamp_tax": [0.0],
+            "slippage_cost": [0.5],
+            "total_cost": [1.0],
+        }
+    )
+    risk_fills = fills.assign(side="sell", commission=2.0, total_cost=2.0)
+    trades = pd.DataFrame({"hold_days": [1.0], "sell_reason": ["signal"], "盈亏": [0.1]})
+    execution = ledger_execution(
+        equity_curve=calendar, fills_df=fills, risk_fills_df=risk_fills, trade_segments_df=trades
+    )
+    result = (
+        curve_result(equity_curve=calendar, execution=execution)
+        if mode == "curve"
+        else assess_result(execution=execution)
+    )
+    feedback = build_iteration_diagnostics(metrics={}, strategy_spec={}, run_diagnostics=result.diagnostics.values)
+    assert feedback["selection"]["observations"]["fill_count"] == 2
+    assert feedback["selection"]["observations"]["traded_stock_count"] == 1
+    assert feedback["holding"]["observations"]["mean_span_sessions"] == 1.0
+    assert feedback["cost"]["observations"]["total_cost"] == 4.0
+    assert feedback["cost"]["observations"]["commission"] == 3.0
+
+
+def test_result_observations_distinguish_empty_ledger_from_missing_execution() -> None:
+    from tests_support.run_result_factory import assess_result, ledger_execution
+
+    empty = assess_result(execution=ledger_execution())
+    missing = assess_result()
+    assert empty.diagnostics.values["iteration_observations"]["selection"]["fill_count"] == 0
+    assert "fill_count" not in missing.diagnostics.values["iteration_observations"]["selection"]

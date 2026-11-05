@@ -18,10 +18,13 @@ pytestmark = pytest.mark.unit
 
 
 GOOD_STRATEGY_SOURCE = """
-from strategies.api import create_strategy_class, finalize_signals
+import numpy as np
+from strategies.api import BaseStrategy, FeatureBatch, SignalBatch
 
 STRATEGY_META = {
+    "strategy_contract_version": "2.0",
     "execution_mode": "panel",
+    "feature_scope": "stock",
     "name": "agent_demo",
     "hypothesis": "Positive close-open momentum can rank short-term continuation.",
     "sort_spec": ["-score"],
@@ -36,24 +39,19 @@ STRATEGY_META = {
     "expected_market_regimes": ["trend"],
 }
 
-def build_panel_features(panel):
-    return panel.copy()
+class Strategy(BaseStrategy):
+    STRATEGY_META = STRATEGY_META
 
-def build_panel_signals(panel):
-    out = panel.copy()
-    out["score"] = 1.0
-    buy_cond = (out["close"] > out["open"]).fillna(False)
-    sell_cond = (out["close"] < out["open"]).fillna(False)
-    return finalize_signals(out, buy_cond, sell_cond)
+    def compute_features(self, panel):
+        return FeatureBatch(columns={"score": np.ones(panel.row_count)})
 
-Strategy = create_strategy_class(
-    strategy_meta=STRATEGY_META,
-    build_panel_features=build_panel_features,
-    build_panel_signals=build_panel_signals,
-)
+    def compute_signals(self, panel):
+        buy = panel.column("close") > panel.column("open")
+        sell = panel.column("close") < panel.column("open")
+        return SignalBatch(buy_raw=buy, sell_raw=sell, columns={})
 """
 
-MISSING_STRATEGY_EXPORT_SOURCE = GOOD_STRATEGY_SOURCE.split("\nStrategy = create_strategy_class(", maxsplit=1)[0]
+MISSING_STRATEGY_EXPORT_SOURCE = GOOD_STRATEGY_SOURCE.split("\nclass Strategy(", maxsplit=1)[0]
 
 
 def _patch_roots(monkeypatch, tmp_path: Path) -> None:
@@ -68,14 +66,13 @@ def test_dynamic_target_weight_requests_full_execution_artifacts() -> None:
     assert agent_strategy_backtest._dynamic_execution_artifact_policy({"portfolio.engine": "broker"}) is None
 
 
-def test_iteration_diagnostics_read_only_current_report_and_preserve_missing_values(monkeypatch) -> None:
+def test_iteration_diagnostics_read_only_current_result_and_preserve_missing_values(monkeypatch) -> None:
     def reject_path_read(*args, **kwargs):
         raise AssertionError("diagnostic projection must not open paths from metadata")
 
     monkeypatch.setattr(agent_strategy_backtest, "_read_json_file", reject_path_read)
-    ctx = SimpleNamespace(meta={"artifacts": {"diagnostics_path": "private_old_report.json"}})
-    result = agent_strategy_backtest._iteration_diagnostics_from_context(
-        ctx, {"actual_segment_trade_count": 0}, {"use_index_timing": False}
+    result = agent_strategy_backtest._iteration_diagnostics_from_result(
+        None, {"actual_segment_trade_count": 0}, {"use_index_timing": False}
     )
     assert result["selection"]["observations"]["trade_count"] == 0
     assert result["holding"]["status"] == "not_collected"
@@ -501,6 +498,22 @@ def test_agent_strategy_backtest_success_writes_artifacts_and_evaluates_objectiv
         actual_segment_trade_count = 20
         actual_segment_avg_trade_return = 0.08
         actual_segment_win_rate = 0.60
+        diagnostics = SimpleNamespace(
+            values={
+                "iteration_observations": {
+                    "selection": {"fill_count": 30},
+                    "cost": {"commission": 12.0},
+                    "concentration": {"slot_count": 4, "top1_slot_profit_share": 0.9},
+                },
+                "signal_pipeline": {
+                    "finalization": {
+                        "candidates_before_timing": 5,
+                        "candidates_after_timing": 2,
+                        "blocked_candidate_count": 3,
+                    }
+                },
+            }
+        )
 
         def stage_timings_or_empty(self):
             return {"portfolio": 0.2}
@@ -571,8 +584,8 @@ def test_agent_strategy_backtest_success_writes_artifacts_and_evaluates_objectiv
                 run_id="run-001",
                 diagnostic_report={
                     "trade_diagnostics": {"trade_count": 999, "fill_count": 30},
-                    "concentration": {"slot_count": 4, "top1_slot_profit_share": 0.9},
-                    "iteration_observations": {"selection": {"fill_count": 30}, "cost": {"commission": 12.0}},
+                    "concentration": {"slot_count": 4, "top1_slot_profit_share": 999.0},
+                    "iteration_observations": {"selection": {"fill_count": 999}, "cost": {"commission": 999.0}},
                 },
                 tag_log_path=tmp_path / "run" / "runtime" / "logs" / "backtest_run-001.log",
                 run_meta_dir=run_meta_dir,
@@ -620,6 +633,9 @@ def test_agent_strategy_backtest_success_writes_artifacts_and_evaluates_objectiv
     assert diagnostics["selection"]["observations"]["top1_slot_profit_share"] == 0.9
     assert diagnostics["cost"]["observations"]["commission"] == 12.0
     assert diagnostics["cost"]["observations"]["total_cost"] is None
+    assert diagnostics["timing"]["observations"]["candidates_before_timing"] == 5
+    assert diagnostics["timing"]["observations"]["candidates_after_timing"] == 2
+    assert diagnostics["timing"]["observations"]["blocked_candidate_count"] == 3
     assert result["objective"]["passed"] is True
     assert result["contract_check"]["status"] == "pass"
     assert result["audit"]["status"] == "warn"
@@ -852,3 +868,22 @@ def test_agent_strategy_backtest_cli_rejects_sensitive_overrides(tmp_path, capsy
 def test_agent_strategy_backtest_rejects_identity_and_storage_overrides(item) -> None:
     with pytest.raises(ValueError, match="identity or storage override"):
         agent_strategy_backtest.parse_override_items([item])
+
+
+@pytest.mark.parametrize("candidate_count", [0, 7])
+def test_iteration_timing_counts_use_current_result_without_report(candidate_count) -> None:
+    counts = {
+        "candidates_before_timing": candidate_count,
+        "candidates_after_timing": 0,
+        "blocked_candidate_count": candidate_count,
+        "private_path": "not-public",
+    }
+    current_result = SimpleNamespace(diagnostics=SimpleNamespace(values={"signal_pipeline": {"finalization": counts}}))
+    summary = agent_strategy_backtest._iteration_diagnostics_from_result(
+        current_result, {}, {"use_index_timing": True, "use_board_timing": False, "cross_section_specs": []}
+    )
+    timing = summary["timing"]
+    assert timing["status"] == "available"
+    for field in ("candidates_before_timing", "candidates_after_timing", "blocked_candidate_count"):
+        assert timing["observations"][field] == counts[field]
+    assert "not-public" not in str(summary)

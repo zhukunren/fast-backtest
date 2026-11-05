@@ -57,6 +57,7 @@ def finalize_raw_signals(
     if panel.universe_eligible is not None:
         buy &= panel.universe_eligible
 
+    candidates_before_timing = int(np.count_nonzero(buy))
     view = PanelView(panel, store)
     if bool(getattr(spec, "use_index_timing", False)):
         if "time_ok" not in view.column_names:
@@ -68,6 +69,7 @@ def finalize_raw_signals(
             raise DataValidationError("additional_buy_mask must be an aligned bool array")
         buy &= mask
 
+    candidates_after_timing = int(np.count_nonzero(buy))
     timing = _buy_timing(execution_policy)
     terminal_removed = 0
     if timing == "next_open":
@@ -77,7 +79,14 @@ def finalize_raw_signals(
     return (
         _readonly(buy, dtype=np.dtype(bool)),
         _readonly(sell, dtype=np.dtype(bool)),
-        {"inside_window_rows": int(inside.sum()), "terminal_buy_removed": terminal_removed, "buy_timing": timing},
+        {
+            "inside_window_rows": int(inside.sum()),
+            "candidates_before_timing": candidates_before_timing,
+            "candidates_after_timing": candidates_after_timing,
+            "blocked_candidate_count": candidates_before_timing - candidates_after_timing,
+            "terminal_buy_removed": terminal_removed,
+            "buy_timing": timing,
+        },
     )
 
 

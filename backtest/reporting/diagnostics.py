@@ -10,23 +10,18 @@ from typing import Any
 import pandas as pd
 
 from backtest.decisions import SignalDecisionArtifacts
-from backtest.result import ExecutionArtifacts, LedgerExecutionArtifacts, VectorizedExecutionArtifacts
+from backtest.result import CurvePayload, LedgerExecutionArtifacts, RunResult, VectorizedExecutionArtifacts
 from core.invariants import ensure_trade_date_normalized
 
 from .capacity import build_capacity_diagnostics
 from .diagnostic_projection import (
-    _build_fill_concentration,
     _build_multi_start_summary,
-    _build_slot_concentration,
-    _build_trade_concentration,
-    _build_trade_diagnostics,
     _head_records,
     _metrics_from_equity,
     _normalize_dates,
     _safe_float,
     _summary_row,
 )
-from .iteration_observations import _build_iteration_observations
 
 
 def _build_issues(report: dict[str, Any]) -> tuple[list[dict[str, Any]], list[str]]:
@@ -139,14 +134,14 @@ def _extract_trade_dates(merged_df: pd.DataFrame | None) -> pd.DatetimeIndex | N
     return pd.DatetimeIndex(ensure_trade_date_normalized(merged_df, col="trade_date")["trade_date"])
 
 
-def _build_report_core(
-    *,
-    merged_df: pd.DataFrame,
-    execution: ExecutionArtifacts | None,
-    decision_artifacts: SignalDecisionArtifacts | None,
-    start_time: str,
-    end_time: str,
-) -> dict[str, Any]:
+def _build_report_core(result: RunResult) -> dict[str, Any]:
+    if not isinstance(result.payload, CurvePayload):
+        raise TypeError("curve diagnostics require a CurvePayload")
+    payload = result.payload
+    merged_df, execution, decision_artifacts = payload.equity_curve, payload.execution, payload.decision_artifacts
+    observations = result.diagnostics.values.get("iteration_observations", {})
+    if not isinstance(observations, dict):
+        raise TypeError("iteration observations must be an object")
     merged_df = _normalize_dates(merged_df, column="trade_date") if isinstance(merged_df, pd.DataFrame) else merged_df
     trades_df = None
     fills_df = None
@@ -184,18 +179,14 @@ def _build_report_core(
     )
     return {
         "window": {
-            "start_time": str(start_time),
-            "end_time": str(end_time),
+            "start_time": result.request.start_time,
+            "end_time": result.request.end_time,
             "num_days": int(len(merged_df)) if isinstance(merged_df, pd.DataFrame) else 0,
         },
         "metrics": _metrics_from_equity(merged_df),
-        "trade_diagnostics": _build_trade_diagnostics(trades_df, fills_df),
-        "iteration_observations": _build_iteration_observations(trades_df, fills_df, cost_summary_df, merged_df),
-        "concentration": {
-            **_build_slot_concentration(processed_dfs, merged_df=merged_df),
-            **_build_trade_concentration(trades_df),
-            **_build_fill_concentration(fills_df),
-        },
+        "trade_diagnostics": observations.get("trade_diagnostics", {}),
+        "iteration_observations": {name: observations.get(name, {}) for name in ("selection", "holding", "cost")},
+        "concentration": observations.get("concentration", {}),
         "actual_trade_segments_summary": _summary_row(trade_summary_df),
         "topn_trade_segments_summary": _summary_row(topn_summary_df),
         "signal_daily_summary_head": _head_records(signal_artifacts.daily_summary_df),
@@ -210,21 +201,8 @@ def _build_report_core(
     }
 
 
-def build_backtest_single_run_report(
-    *,
-    merged_df: pd.DataFrame,
-    execution: ExecutionArtifacts | None,
-    decision_artifacts: SignalDecisionArtifacts | None,
-    start_time: str,
-    end_time: str,
-) -> dict[str, Any]:
-    report = _build_report_core(
-        merged_df=merged_df,
-        execution=execution,
-        decision_artifacts=decision_artifacts,
-        start_time=start_time,
-        end_time=end_time,
-    )
+def build_backtest_single_run_report(*, result: RunResult) -> dict[str, Any]:
+    report = _build_report_core(result)
     issues, feedback = _build_issues(report)
     report["issues"] = issues
     report["feedback_lines"] = feedback
@@ -233,7 +211,7 @@ def build_backtest_single_run_report(
 
 def build_backtest_multi_start_summary(
     *,
-    merged_df: pd.DataFrame,
+    merged_df: pd.DataFrame | None,
     multi_start_runner: Callable[[str, str], dict[str, float]] | None = None,
     multi_start_enabled: bool = False,
     multi_start_step_days: int = 20,
@@ -270,46 +248,8 @@ def attach_multi_start_to_diagnostic_report(
     return out
 
 
-def build_backtest_diagnostic_report(
-    *,
-    merged_df: pd.DataFrame,
-    execution: ExecutionArtifacts | None,
-    decision_artifacts: SignalDecisionArtifacts | None,
-    start_time: str,
-    end_time: str,
-    multi_start_runner: Callable[[str, str], dict[str, float]] | None = None,
-    multi_start_enabled: bool = False,
-    multi_start_step_days: int = 20,
-    multi_start_window_days: int = 250,
-    multi_start_max_starts: int = 8,
-    robust_lambda: float = 0.5,
-    robust_gamma: float = 1.0,
-) -> dict[str, Any]:
-    report = build_backtest_single_run_report(
-        merged_df=merged_df,
-        execution=execution,
-        decision_artifacts=decision_artifacts,
-        start_time=start_time,
-        end_time=end_time,
-    )
-    multi_start_summary = build_backtest_multi_start_summary(
-        merged_df=merged_df,
-        multi_start_runner=multi_start_runner,
-        multi_start_enabled=multi_start_enabled,
-        multi_start_step_days=multi_start_step_days,
-        multi_start_window_days=multi_start_window_days,
-        multi_start_max_starts=multi_start_max_starts,
-        robust_lambda=robust_lambda,
-        robust_gamma=robust_gamma,
-    )
-    if multi_start_summary is None:
-        return report
-    return attach_multi_start_to_diagnostic_report(report, multi_start_summary=multi_start_summary)
-
-
 __all__ = [
     "attach_multi_start_to_diagnostic_report",
-    "build_backtest_diagnostic_report",
     "build_backtest_multi_start_summary",
     "build_backtest_single_run_report",
 ]

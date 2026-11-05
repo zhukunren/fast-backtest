@@ -2,7 +2,12 @@ ARG BASE_IMAGE=python:3.12-slim@sha256:a6e34c598f2467ed0e9a8d349809fcd8b5c603269
 FROM ${BASE_IMAGE}
 RUN pip install --no-cache-dir numpy==2.4.6 pandas==2.3.1 python-dateutil==2.9.0.post0 pytz==2025.2 tzdata==2025.2 six==1.16.0
 WORKDIR /opt/strategy
-COPY __init__.py protocol.py public_api.py public_graph.py public_timing.py frame_codec.py target_context.py worker.py /opt/strategy/strategy_isolation/
+# Build from the repository root. Explicit COPY lists keep host adapters,
+# execution engines, data readers and configuration outside the worker image.
+COPY strategies/isolation/__init__.py strategies/isolation/protocol.py strategies/isolation/public_api.py strategies/isolation/public_graph.py strategies/isolation/public_timing.py strategies/isolation/frame_codec.py strategies/isolation/target_context.py strategies/isolation/worker.py /opt/strategy/strategy_isolation/
+COPY core/__init__.py core/constants.py core/exceptions.py core/invariants.py core/panel_contracts.py core/signal_intent.py /opt/strategy/core/
+COPY strategies/__init__.py strategies/base.py strategies/frame_compute.py strategies/advanced.py strategies/cross_section_contract.py strategies/cross_section_policy.py /opt/strategy/strategies/
+COPY strategies/authoring/fields.py /opt/strategy/strategies/authoring/
 USER 65534:65534
 ENV PYTHONPATH=/opt/strategy PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
 ENTRYPOINT ["python", "-m", "strategy_isolation.worker"]

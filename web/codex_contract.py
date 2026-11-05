@@ -258,28 +258,11 @@ def execution_overrides(request: dict) -> dict:
 
 
 def _source_meta(tree: ast.Module) -> dict:
-    values = {}
-    nodes = list(tree.body)
-    nodes.extend(
-        node
-        for owner in tree.body
-        if isinstance(owner, ast.ClassDef) and owner.name == "Strategy"
-        for node in owner.body
-    )
-    for node in nodes:
-        if not isinstance(node, ast.Assign):
-            continue
-        for target in node.targets:
-            if isinstance(target, ast.Name):
-                try:
-                    values[target.id] = (
-                        values[node.value.id] if isinstance(node.value, ast.Name) else ast.literal_eval(node.value)
-                    )
-                except (KeyError, ValueError, TypeError):
-                    continue
-    meta = values.get("STRATEGY_META")
-    if not isinstance(meta, dict):
-        raise ValueError("策略需要字面量 STRATEGY_META")
+    from strategies.authoring.literal_metadata import strategy_metadata
+
+    status, meta = strategy_metadata(tree)
+    if status != "ok":
+        raise ValueError("策略需要可静态解析的 STRATEGY_META 字典或字面量常量引用")
     return meta
 
 
@@ -337,76 +320,35 @@ def validate_candidate(response: object, request: dict) -> tuple[str, dict]:
     return source, description
 
 
+def run_assessment(summary: dict, request: dict) -> dict:
+    from strategies.authoring.run_validity import assess_run
+
+    return assess_run(summary, request=request, execution_overrides=execution_overrides(request))
+
+
 def valid_backtest(summary: dict, request: dict) -> bool:
-    if not isinstance(summary, dict) or summary.get("ok") is not True or summary.get("status") != "completed":
-        return False
-    audit = summary.get("audit")
-    contract = summary.get("contract_check")
-    if not isinstance(audit, dict) or audit.get("status") not in {"pass", "warn"}:
-        return False
-    if not isinstance(contract, dict) or contract.get("ok") is not True:
-        return False
-    measured = summary.get("request")
-    if not isinstance(measured, dict) or any(
-        measured.get(field) != request[key] for field, key in (("start_time", "start_date"), ("end_time", "end_date"))
-    ):
-        return False
-    contract = summary.get("execution_contract")
-    if not isinstance(contract, dict) or any(
-        contract.get(key) != value for key, value in execution_overrides(request).items()
-    ):
-        return False
-    mode, engine = request.get("run_mode", "curve"), request.get("portfolio_engine", "slot_broker")
-    if mode != "single" and engine not in {"target_weight", "fixed_rebalance"}:
-        spec = summary.get("strategy_spec", {})
-        if not isinstance(spec, dict) or any(
-            spec.get(key) != request[key] for key in ("portfolio_num_j", "portfolio_num_i")
-        ):
-            return False
-    if engine == "target_weight":
-        construction = summary.get("portfolio_construction", {})
-        if not isinstance(construction, dict) or any(
-            construction.get(key) != request[key] for key in ("target_exposure", "max_positions", "rebalance_frequency")
-        ):
-            return False
-    if mode == "single":
-        metrics = summary.get("metrics", {})
-        value = metrics.get("final_net_value") if isinstance(metrics, dict) else None
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
-            return False
-    return True
+    return run_assessment(summary, request)["run_valid"]
 
 
 def qualified(summary: dict, request: dict) -> bool:
-    if request.get("run_mode") == "single":
-        return False
-    if not valid_backtest(summary, request):
-        return False
-    objective = summary.get("objective")
-    if not isinstance(objective, dict) or objective.get("passed") is not True:
-        return False
-    metrics = summary.get("metrics", {})
-    if not isinstance(metrics, dict):
-        return False
-    for key, metric in (
-        ("min_return", "cum_return"),
-        ("max_drawdown", "max_drawdown"),
-        ("min_win_rate", "actual_segment_win_rate"),
-    ):
-        if request[key] is not None:
-            actual = metrics.get(metric)
-            if isinstance(actual, bool) or not isinstance(actual, (int, float)) or not math.isfinite(actual):
-                return False
-            if metric != "cum_return" and not 0 <= actual <= 1:
-                return False
-            if (actual > request[key]) if key == "max_drawdown" else (actual < request[key]):
-                return False
-    return True
+    return run_assessment(summary, request)["qualified"]
+
+
+def task_authoring_contract(request: dict) -> dict:
+    from app.authoring_inputs import inspect_task_inputs
+    from config import apply_config_overrides, get_config
+    from strategies.authoring.public_contract import public_authoring_contract
+
+    try:
+        cfg = apply_config_overrides(get_config(), execution_overrides(request))
+        codes = list(request["target_weights"]) if request.get("portfolio_engine") == "fixed_rebalance" else None
+        inventory = inspect_task_inputs(cfg=cfg, request=request, stock_codes=codes)
+    except Exception:
+        inventory = {"status": "unavailable", "reason": "input_inspection_failed"}
+    return public_authoring_contract(request, data_inventory=inventory)
 
 
 def authoring_prompt(root: Path, request: dict, *, native_tools: bool = False) -> str:
-    from strategies.authoring.public_contract import public_authoring_text
-
     interaction = (
         "通过 strategy_production 原生工具编写、实验、回测并修复同一个 V1 日线策略；长作业等待后端的真实反馈。"
         if native_tools
@@ -425,7 +367,7 @@ def authoring_prompt(root: Path, request: dict, *, native_tools: bool = False) -
         "能力目录没有推荐组合或搜索顺序；中性骨架的关闭开关也不是策略建议。"
         "带公式示例仅按需用于接线，不默认继承指标族、排名方向、窗口、阈值或市场过滤；"
         "市场状态不必转成统一买入开关。择时路径还须遵循 timing_selection 的输入与模式限制。"
-        "自定义横截面按 custom_cross_section 的 feature 入口与边界实现，六种内置变换不构成公式白名单；"
+        "自定义横截面及显式图的细节按需查询 panel_features，内置操作 schema 查询 cross_section；"
         "需要跨股票信息时声明 cross_section scope，自有对齐输出供后续决策消费。"
         "核对当前引擎/模式限制和实际输入，能力可用不代表数据已提供；缺口须说明，不能改固定条件绕过。"
         "这些选择说明不要求额外回测、候选池或对照实验，不新增达标门槛。"
@@ -436,7 +378,7 @@ def authoring_prompt(root: Path, request: dict, *, native_tools: bool = False) -
         "buy/sell 非空数组、indicators[{name,formula}]、investor_explanation{buy/sell:{summary,groups:[{title,items:[{title,description}]}]}}。"
         "说明必须对应本轮源码，source hash 由后端绑定。\n"
         f"固定条件和用户策略要求：{json.dumps(request, ensure_ascii=False)}\n公开作者合同：\n"
-        + public_authoring_text(request)
+        + json.dumps(task_authoring_contract(request), ensure_ascii=False, indent=2, allow_nan=False)
     )
 
 

@@ -36,10 +36,10 @@ def panel_example(request: dict) -> str:
     dtype = "bool" if dynamic else "float64"
     source = (
         "import numpy as np\n"
-        "from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, build_shared_panel_feature_graph\n\n"
+        "from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch\n\n"
         "# Empty outputs are interface placeholders; choose formulas and capabilities from the hypothesis.\n"
         "# Custom cross-sections: choose feature_scope='cross_section', implement compute_features,\n"
-        "# and declare all graph inputs/outputs below; the six built-in transforms are optional conveniences.\n"
+        "# and return aligned feature columns. Ordinary hooks need no FEATURE_GRAPH declaration.\n"
         f"STRATEGY_META = {meta!r}\n\n"
         "class Strategy(BaseStrategy):\n"
         "    STRATEGY_META = STRATEGY_META\n\n"
@@ -52,12 +52,6 @@ def panel_example(request: dict) -> str:
             "        return SignalBatch(buy_raw=np.zeros(panel.row_count, dtype=bool),\n"
             "                           sell_raw=np.zeros(panel.row_count, dtype=bool), columns={})\n"
         )
-    source += (
-        "\nStrategy.FEATURE_GRAPH = build_shared_panel_feature_graph(\n"
-        "    Strategy, graph_id='daily_strategy', input_names=('close', 'volume'),\n"
-        f"    output_names=({output!r},), output_dtypes={{{output!r}: {dtype!r}}},\n"
-        ")\n"
-    )
     return source
 
 

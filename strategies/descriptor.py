@@ -112,7 +112,7 @@ class LoadedStrategyDescriptor:
             execution_mode=execution_mode,
             feature_graph=feature_graph,
             parameters=resolved_contract.resolved_parameters,
-            compile_panel_hook=True,
+            compile_panel_hook=getattr(strategy, "FEATURE_KERNEL", None) is None,
             source_sha256=source_sha256,
         )
         plan = StrategyPlan.compile(
@@ -123,7 +123,6 @@ class LoadedStrategyDescriptor:
             hooks=hooks,
             feature_kernel=getattr(strategy, "FEATURE_KERNEL", None),
             feature_scope=resolved_contract.strategy.feature_scope,
-            legacy_stock_parallel_safe=(resolved_contract.strategy.feature_scope == "stock"),
             feature_graph=feature_graph,
             signal_kernel=getattr(strategy, "SIGNAL_KERNEL", None),
             shared_plan=shared_plan,

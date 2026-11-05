@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "inventory_date": "2026-10-18",
+  "inventory_date": "2026-10-30",
   "status_values": [
     "core",
     "optional",
@@ -266,7 +266,7 @@
         "web/tests/test_strategy_library_catalog.py",
         "web/tests/test_library_runtime_contracts.py"
       ],
-      "notes": "Directory-owned Web strategy sources and configurations resolved through the Web catalog contract. The direct-class metric counts 28 signal owners and one independent curve-only target_weight reference; no Web strategy imports a root strategy implementation."
+      "notes": "Directory-owned Web strategy sources and configurations resolved through the Web catalog contract. Owner counts and execution modes are derived from loaded descriptors; no Web strategy imports a root strategy implementation."
     },
     {
       "id": "research.eswa",
@@ -287,6 +287,23 @@
         "tests/test_eswa_experiments.py"
       ],
       "notes": "Matched-budget research evidence layer isolated from default V1 runtime."
+    },
+    {
+      "id": "research.current_q2",
+      "paths": [
+        "tools/paper_q2_study/**"
+      ],
+      "status": "experimental",
+      "owner": "tools.paper_q2_study",
+      "consumers": [
+        "docs/paper_submission/current_q2/README.md",
+        "research operator"
+      ],
+      "tests": [
+        "tests/test_module_inventory.py",
+        "tests/test_paper_q2_evidence.py"
+      ],
+      "notes": "Current-version paper evidence, native accounting comparisons, analysis and manuscript artifacts. evaluate_candidate, evaluate_formal and benchmark_worker are owned by run_pilot_outcomes, run_formal_outcomes and run_benchmarks respectively; no production imports."
     },
     {
       "id": "governance.research_archive",
@@ -311,10 +328,11 @@
       "exclude_paths": [
         "tools/archive_research_evidence.py",
         "tools/eswa_experiment_runner.py",
-        "tools/eswa_protocol_audit.py",
+        "tools/eswa_experiments/**",
         "tools/eswa_freeze.py",
+        "tools/eswa_protocol_audit.py",
         "tools/eswa_result_extract.py",
-        "tools/eswa_experiments/**"
+        "tools/paper_q2_study/**"
       ],
       "status": "optional",
       "owner": "tools and quality governance",
@@ -336,7 +354,7 @@
         "tests/test_web_final_returns_acceptance.py",
         "tests/test_web_strategy_drift.py"
       ],
-      "notes": "Operational and quality tooling, including the complete 29-owner independent-source acceptance freeze, replay and exact/per-case non-regression checks; top-level commands are not imported by the application layer."
+      "notes": "Operational and quality tooling, including independent-source acceptance freeze, replay and exact/per-case non-regression checks; top-level commands are not imported by the application layer."
     },
     {
       "id": "v1.trading",
@@ -476,86 +494,482 @@
     ]
   },
   "tool_entrypoint_policy": {
-    "categories": {
-      "public": [
-        "tools/archive_research_evidence.py",
-        "tools/benchmark_codex_strategy.py",
-        "tools/benchmark_parallel.py",
-        "tools/benchmark_quant_runtime.py",
-        "tools/build_web27_protocol.py",
-        "tools/build_panel_parquet.py",
-        "tools/build_summary_table.py",
-        "tools/build_validation_protocol.py",
-        "tools/check_topn_slice.py",
-        "tools/codex_campaign.py",
-        "tools/codex_factor.py",
-        "tools/codex_strategy.py",
-        "tools/compare_experiments.py",
-        "tools/compare_web_result_digest.py",
-        "tools/eswa_experiment_runner.py",
-        "tools/eswa_freeze.py",
-        "tools/eswa_protocol_audit.py",
-        "tools/eswa_result_extract.py",
-        "tools/export_full_repo.py",
-        "tools/inspect_run_artifacts.py",
-        "tools/list_experiments.py",
-        "tools/manage_artifact_generations.py",
-        "tools/manage_panel_snapshots.py",
-        "tools/multi_strategy_backtest.py",
-        "tools/output_gc.py",
-        "tools/performance_budget.py",
-        "tools/profile_backtest.py",
-        "tools/rewrite_acceptance.py",
-        "tools/run_long_window_validation.py",
-        "tools/run_static_allocation_backtest.py",
-        "tools/update_data.py",
-        "tools/update_panel_online.py",
-        "tools/validate_strategy.py",
-        "tools/validate_strategy_spec.py",
-        "tools/verify_changed.py"
-      ],
-      "automation": [
-        "tools/audit_ci_constraints.py",
-        "tools/audit_complexity.py",
-        "tools/audit_dependency_graph.py",
-        "tools/audit_frontend_bundle.py",
-        "tools/audit_frontend_dependencies.py",
-        "tools/audit_full_public_surface.py",
-        "tools/audit_full_release.py",
-        "tools/audit_grouped_coverage.py",
-        "tools/audit_maintainability.py",
-        "tools/audit_mark_to_market_paths.py",
-        "tools/audit_module_inventory.py",
-        "tools/audit_python_dependencies.py",
-        "tools/audit_web_strategy_drift.py",
-        "tools/change_surface_metrics.py",
-        "tools/data_quality_audit.py",
-        "tools/factor_research_gate.py",
-        "tools/full_quality_gate.py",
-        "tools/generate_dependency_diagram.py",
-        "tools/git_path_guard.py",
-        "tools/hotpath_smoke.py",
-        "tools/llm_authoring_gate.py",
-        "tools/perf_smoke.py",
-        "tools/retired_panel_path_gate.py",
-        "tools/run_curated_regression.py",
-        "tools/smoke_full_public_repo.py",
-        "tools/strategy_backtest_smoke.py",
-        "tools/strategy_static_check.py",
-        "tools/syntax_check.py",
-        "tools/test_run_metrics.py",
-        "tools/validate_external_validation_report.py",
-        "tools/validate_full_gate_report.py"
-      ],
-      "worker": [
-        "tools/agent_strategy_backtest.py"
-      ]
-    },
     "rules": [
       "Every direct tools entrypoint must belong to exactly one category.",
       "Worker entrypoints are implementation details and must have a named parent command.",
       "Removing a direct entrypoint requires a replacement call path and focused regression evidence."
-    ]
+    ],
+    "entries": {
+      "tools/agent_strategy_backtest.py": {
+        "category": "worker",
+        "change_rule": "authoring_surface",
+        "maintainability_exempt": true
+      },
+      "tools/archive_research_evidence.py": {
+        "category": "public",
+        "change_rule": "governance"
+      },
+      "tools/audit_ci_constraints.py": {
+        "category": "automation"
+      },
+      "tools/audit_complexity.py": {
+        "category": "automation"
+      },
+      "tools/audit_dependency_graph.py": {
+        "category": "automation"
+      },
+      "tools/audit_frontend_bundle.py": {
+        "category": "automation"
+      },
+      "tools/audit_frontend_dependencies.py": {
+        "category": "automation"
+      },
+      "tools/audit_full_public_surface.py": {
+        "category": "automation"
+      },
+      "tools/audit_full_release.py": {
+        "category": "automation"
+      },
+      "tools/audit_grouped_coverage.py": {
+        "category": "automation"
+      },
+      "tools/audit_maintainability.py": {
+        "category": "automation"
+      },
+      "tools/audit_mark_to_market_paths.py": {
+        "category": "automation",
+        "change_rule": "governance"
+      },
+      "tools/audit_module_inventory.py": {
+        "category": "automation"
+      },
+      "tools/audit_python_dependencies.py": {
+        "category": "automation"
+      },
+      "tools/audit_web_strategy_drift.py": {
+        "category": "automation"
+      },
+      "tools/authoring_capability_eval.py": {
+        "category": "public",
+        "change_rule": "authoring_surface",
+        "maintainability_exempt": true
+      },
+      "tools/authoring_model_probe.py": {
+        "category": "internal",
+        "change_rule": "authoring_surface",
+        "maintainability_exempt": true
+      },
+      "tools/benchmark_codex_strategy.py": {
+        "category": "public",
+        "change_rule": "governance"
+      },
+      "tools/benchmark_parallel.py": {
+        "category": "public",
+        "change_rule": "governance"
+      },
+      "tools/benchmark_quant_runtime.py": {
+        "category": "public",
+        "change_rule": "governance"
+      },
+      "tools/build_panel_parquet.py": {
+        "category": "public",
+        "change_rule": "framework_runtime"
+      },
+      "tools/build_summary_table.py": {
+        "category": "public",
+        "change_rule": "framework_runtime"
+      },
+      "tools/build_validation_protocol.py": {
+        "category": "public",
+        "change_rule": "governance"
+      },
+      "tools/build_web27_protocol.py": {
+        "category": "public",
+        "change_rule": "governance"
+      },
+      "tools/build_web27_protocol_support.py": {
+        "category": "internal",
+        "change_rule": "governance"
+      },
+      "tools/change_surface_metrics.py": {
+        "category": "automation",
+        "change_rule": "governance"
+      },
+      "tools/check_topn_slice.py": {
+        "category": "public",
+        "change_rule": "governance"
+      },
+      "tools/codex_campaign.py": {
+        "category": "public",
+        "change_rule": "authoring_surface",
+        "maintainability_exempt": true
+      },
+      "tools/codex_factor.py": {
+        "category": "public",
+        "change_rule": "authoring_surface"
+      },
+      "tools/codex_strategy.py": {
+        "category": "public",
+        "change_rule": "authoring_surface",
+        "maintainability_exempt": true
+      },
+      "tools/compare_experiments.py": {
+        "category": "public",
+        "change_rule": "governance"
+      },
+      "tools/compare_web_result_digest.py": {
+        "category": "public",
+        "change_rule": "governance"
+      },
+      "tools/coverage_grouping.py": {
+        "category": "internal",
+        "change_rule": "governance"
+      },
+      "tools/data_quality_audit.py": {
+        "category": "automation",
+        "change_rule": "governance"
+      },
+      "tools/data_quality_targets.py": {
+        "category": "internal",
+        "change_rule": "governance"
+      },
+      "tools/eswa_experiment_runner.py": {
+        "category": "public",
+        "change_rule": "eswa_experiment"
+      },
+      "tools/eswa_freeze.py": {
+        "category": "public",
+        "change_rule": "eswa_experiment"
+      },
+      "tools/eswa_protocol_audit.py": {
+        "category": "public",
+        "change_rule": "eswa_experiment"
+      },
+      "tools/eswa_result_extract.py": {
+        "category": "public",
+        "change_rule": "eswa_experiment"
+      },
+      "tools/export_full_repo.py": {
+        "category": "public",
+        "change_rule": "governance"
+      },
+      "tools/factor_research_gate.py": {
+        "category": "automation",
+        "change_rule": "governance"
+      },
+      "tools/full_quality_gate.py": {
+        "category": "automation",
+        "change_rule": "governance"
+      },
+      "tools/generate_dependency_diagram.py": {
+        "category": "automation",
+        "change_rule": "governance"
+      },
+      "tools/git_path_guard.py": {
+        "category": "automation",
+        "change_rule": "governance"
+      },
+      "tools/hotpath_protocol.py": {
+        "category": "internal",
+        "change_rule": "governance"
+      },
+      "tools/hotpath_smoke.py": {
+        "category": "automation",
+        "change_rule": "governance"
+      },
+      "tools/inspect_run_artifacts.py": {
+        "category": "public",
+        "change_rule": "governance"
+      },
+      "tools/list_experiments.py": {
+        "category": "public",
+        "change_rule": "governance"
+      },
+      "tools/llm_authoring_gate.py": {
+        "category": "automation",
+        "change_rule": "authoring_surface",
+        "maintainability_exempt": true
+      },
+      "tools/maintainability_scope.py": {
+        "category": "internal",
+        "change_rule": "governance"
+      },
+      "tools/manage_artifact_generations.py": {
+        "category": "public",
+        "change_rule": "governance"
+      },
+      "tools/manage_panel_snapshots.py": {
+        "category": "public",
+        "change_rule": "governance"
+      },
+      "tools/module_inventory.py": {
+        "category": "internal",
+        "change_rule": "governance"
+      },
+      "tools/multi_strategy_backtest.py": {
+        "category": "public",
+        "maintainability_exempt": true,
+        "change_rule": "authoring_surface"
+      },
+      "tools/output_gc.py": {
+        "category": "public"
+      },
+      "tools/panel_build_config.py": {
+        "category": "internal",
+        "change_rule": "framework_runtime"
+      },
+      "tools/panel_online_io.py": {
+        "category": "internal",
+        "change_rule": "framework_runtime"
+      },
+      "tools/paper_q2_study/analyze_formal.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/analyze_replication.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/analyze_replication.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/benchmark_fixture.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/benchmark_worker.py": {
+        "category": "worker"
+      },
+      "tools/paper_q2_study/build_manuscript_assets.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/build_presubmission_assets.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/build_replication_assets.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/build_replication_bundle.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/build_replication_bundle.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/build_review_bundle.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/build_revision_assets.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/build_statistical_bundle.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/clarify_judgments.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/evaluate_candidate.py": {
+        "category": "worker"
+      },
+      "tools/paper_q2_study/evaluate_formal.py": {
+        "category": "worker"
+      },
+      "tools/paper_q2_study/extend_formal_warmup.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/finalize_formal_data.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/formal_models.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/formal_protocol.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/freeze.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/persistent_model.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/prepare_formal_data.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/prepare_pilot.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/presubmission_analysis.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/render_manuscript.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/replication_model_worker.py": {
+        "category": "worker"
+      },
+      "tools/paper_q2_study/replication_outcome_worker.py": {
+        "category": "worker"
+      },
+      "tools/paper_q2_study/replication_preflight.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/replication_protocol.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/replication_run.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/resume_formal.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/revise.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/revision_account_checks.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/revision_backtrader_probe.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/revision_benchmark_worker.py": {
+        "category": "worker"
+      },
+      "tools/paper_q2_study/revision_benchmarks.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/run_benchmarks.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/run_formal_outcomes.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/run_model.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/run_pilot_judges.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/run_pilot_outcomes.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/semantic_audit.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/semantic_statistics.py": {
+        "category": "automation"
+      },
+      "tools/perf_smoke.py": {
+        "category": "automation",
+        "change_rule": "governance"
+      },
+      "tools/performance_budget.py": {
+        "category": "public",
+        "change_rule": "governance"
+      },
+      "tools/pit_data_quality_audit.py": {
+        "category": "internal",
+        "change_rule": "governance"
+      },
+      "tools/profile_backtest.py": {
+        "category": "public",
+        "change_rule": "framework_runtime"
+      },
+      "tools/public_surface_metrics.py": {
+        "category": "internal",
+        "change_rule": "governance"
+      },
+      "tools/retired_panel_path_gate.py": {
+        "category": "automation",
+        "change_rule": "governance"
+      },
+      "tools/rewrite_acceptance.py": {
+        "category": "public",
+        "change_rule": "governance"
+      },
+      "tools/run_curated_regression.py": {
+        "category": "automation",
+        "change_rule": "governance"
+      },
+      "tools/run_long_window_validation.py": {
+        "category": "public",
+        "change_rule": "governance"
+      },
+      "tools/run_static_allocation_backtest.py": {
+        "category": "public",
+        "change_rule": "framework_runtime"
+      },
+      "tools/smoke_full_public_repo.py": {
+        "category": "automation",
+        "change_rule": "governance"
+      },
+      "tools/strategy_backtest_smoke.py": {
+        "category": "automation",
+        "change_rule": "authoring_surface",
+        "maintainability_exempt": true
+      },
+      "tools/strategy_static_check.py": {
+        "category": "automation",
+        "change_rule": "authoring_surface",
+        "maintainability_exempt": true
+      },
+      "tools/syntax_check.py": {
+        "category": "automation"
+      },
+      "tools/test_run_metrics.py": {
+        "category": "automation",
+        "change_rule": "governance"
+      },
+      "tools/update_data.py": {
+        "category": "public",
+        "change_rule": "framework_runtime"
+      },
+      "tools/update_data_client.py": {
+        "category": "internal",
+        "change_rule": "framework_runtime"
+      },
+      "tools/update_data_gaps.py": {
+        "category": "internal",
+        "change_rule": "framework_runtime"
+      },
+      "tools/update_data_runner.py": {
+        "category": "internal",
+        "change_rule": "framework_runtime"
+      },
+      "tools/update_data_runtime.py": {
+        "category": "internal",
+        "change_rule": "framework_runtime"
+      },
+      "tools/update_data_storage.py": {
+        "category": "internal",
+        "change_rule": "framework_runtime"
+      },
+      "tools/update_panel_online.py": {
+        "category": "public",
+        "change_rule": "framework_runtime"
+      },
+      "tools/validate_external_validation_report.py": {
+        "category": "automation",
+        "change_rule": "governance"
+      },
+      "tools/validate_full_gate_report.py": {
+        "category": "automation",
+        "change_rule": "governance"
+      },
+      "tools/validate_strategy.py": {
+        "category": "public",
+        "change_rule": "authoring_surface",
+        "maintainability_exempt": true
+      },
+      "tools/validate_strategy_spec.py": {
+        "category": "public",
+        "change_rule": "authoring_surface",
+        "maintainability_exempt": true
+      },
+      "tools/verify_changed.py": {
+        "category": "public",
+        "change_rule": "governance"
+      },
+      "tools/verify_changed_commands.py": {
+        "category": "internal",
+        "change_rule": "governance"
+      }
+    }
   },
   "quality_sources": {
     "coverage_manifest": "config/coverage-groups-v1.json",

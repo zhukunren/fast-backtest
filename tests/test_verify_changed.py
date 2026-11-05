@@ -81,6 +81,65 @@ def test_unknown_paths_fail_closed_to_local_full_gate() -> None:
     assert plan_payload(plan)["status"] == "unmapped"
 
 
+@pytest.fixture
+def tool_registry_manifest(tmp_path):
+    path = tmp_path / "change-impact.json"
+    path.write_bytes(MANIFEST_PATH.read_bytes())
+    return path, tmp_path / "module_inventory.json"
+
+
+@pytest.mark.parametrize("rule", ["authoring_surfac", "unknown", "authoring_surface "])
+def test_unknown_tool_validation_rule_is_rejected_before_planning(tool_registry_manifest, rule):
+    manifest, inventory = tool_registry_manifest
+    inventory.write_text(
+        json.dumps(
+            {
+                "tool_entrypoint_policy": {
+                    "entries": {"tools/new_author.py": {"category": "public", "change_rule": rule}}
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="tool registry has unknown change rules"):
+        build_plan(["tools/new_author.py"], manifest_path=manifest)
+
+
+@pytest.mark.parametrize(
+    "registry", [[], None, {}, {"tool_entrypoint_policy": []}, {"tool_entrypoint_policy": {"entries": []}}]
+)
+def test_malformed_tool_registry_cannot_produce_a_validation_plan(tool_registry_manifest, registry):
+    manifest, inventory = tool_registry_manifest
+    inventory.write_text(json.dumps(registry), encoding="utf-8")
+    with pytest.raises(ValueError, match="tool_entrypoint_policy.entries must be a non-empty object"):
+        build_plan(["tools/new_author.py"], manifest_path=manifest)
+
+
+def test_new_author_tool_gets_required_gates_from_its_single_registration(tool_registry_manifest):
+    manifest, inventory = tool_registry_manifest
+    inventory.write_text(
+        json.dumps(
+            {
+                "tool_entrypoint_policy": {
+                    "entries": {
+                        "tools/new_author.py": {
+                            "category": "public",
+                            "change_rule": "authoring_surface",
+                            "maintainability_exempt": True,
+                        }
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    plan = build_plan(["tools/new_author.py"], manifest_path=manifest)
+    assert plan.unknown_paths == ()
+    assert "authoring_surface" in plan.matched_rules["tools/new_author.py"]
+    assert "authoring" in plan.local_gates and plan.requires_full_ci
+
+
 def test_plan_payload_reports_change_surface_metrics() -> None:
     payload = plan_payload(
         build_plan(["backtest/panel_native/selection.py", "tests/test_verify_changed.py", "docs/README.md"])

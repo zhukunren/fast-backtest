@@ -32,10 +32,7 @@ def _check_partition_safety(descriptor, spec) -> tuple[bool, str | None]:
         return False, "strategy defines a custom runtime-state lifecycle"
     plan = getattr(descriptor, "plan", None)
     if not bool(getattr(plan, "stock_partition_safe", getattr(plan, "parallel_feature_safe", False))):
-        return False, (
-            "strategy plan has no safe stock feature stage "
-            "(no explicit pure stock feature kernel or legacy stock contract)"
-        )
+        return False, "strategy plan has no explicit pure stock feature kernel"
     return True, None
 
 

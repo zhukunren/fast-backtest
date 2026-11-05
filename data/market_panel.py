@@ -210,15 +210,11 @@ def read_price_panel(
     cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
     panel_source = panel_source_from_env(cfg) if source is None else str(source).strip().lower()
     if panel_source == PANEL_SOURCE_HOT:
-        resolved_hot_root = hot_root
-        if resolved_hot_root is None:
-            panel_cfg = _cfg_panel(cfg)
-            resolved_hot_root = getattr(panel_cfg, "hot_root", None) if panel_cfg is not None else None
-        if not str(resolved_hot_root or "").strip():
+        if not str(hot_root or "").strip():
             raise ConfigurationError("hot panel source requires hot_root")
         return read_price_panel_from_hot(
             stock_codes,
-            root=resolved_hot_root,
+            root=hot_root,
             start_date=start_date,
             end_date=end_date,
             columns=columns,

@@ -281,11 +281,7 @@ def backtest_one_stock(
         raise ConfigurationError("backtest_one_stock 需要显式传入 spec。")
     strategy = resolve_strategy(strategy=strategy, strategy_module_name=strategy_module_name, cfg=cfg)
     if strategy_plan is None:
-        meta = getattr(strategy, "STRATEGY_META", {})
-        mode = str(meta.get("execution_mode", "single") if isinstance(meta, Mapping) else "single")
-        strategy_plan = StrategyPlan.compile(
-            module_path=str(strategy_module_name or type(strategy).__module__), strategy=strategy, execution_mode=mode
-        )
+        raise ConfigurationError("backtest_one_stock requires a loaded single-mode StrategyPlan")
     if str(getattr(strategy_plan, "execution_mode", "")).strip().casefold() != "single":
         raise ConfigurationError("backtest_one_stock requires a single-mode StrategyPlan")
 

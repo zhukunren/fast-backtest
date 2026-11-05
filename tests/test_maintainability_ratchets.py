@@ -9,6 +9,58 @@ from tools.audit_complexity import ComplexityRecord, evaluate_complexity
 from tools.audit_maintainability import FileSizeRecord, evaluate_file_sizes
 
 
+def test_complexity_batches_cover_every_file_and_preserve_hard_failures(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    paths = [tmp_path / "tools" / f"module_{number:03d}_with_spaces 和字符.py" for number in range(40)]
+    calls = []
+    monkeypatch.setattr(audit_complexity, "collect_gated_python_files", lambda *args, **kwargs: paths)
+    monkeypatch.setattr(audit_complexity, "_MAX_COMMAND_CHARS", 500)
+
+    def scan(command, **kwargs):
+        assert len(audit_complexity.subprocess.list2cmdline(command).encode("utf-16-le")) // 2 <= 500
+        selected = [name for name in command if name.endswith(".py")]
+        calls.extend(selected)
+        return SimpleNamespace(
+            returncode=1,
+            stderr="",
+            stdout=json.dumps(
+                [
+                    {
+                        "code": "C901",
+                        "filename": str(tmp_path / name),
+                        "message": "`rule` is too complex (31 > 15)",
+                        "location": {"row": 1},
+                    }
+                    for name in selected
+                ]
+            ),
+        )
+
+    monkeypatch.setattr(audit_complexity.subprocess, "run", scan)
+    records = audit_complexity.collect_complexity(root=tmp_path, threshold=15)
+    assert calls == [path.relative_to(tmp_path).as_posix() for path in paths]
+    assert len(records) == 40
+    assert len(evaluate_complexity(records)["violations"]) == 40
+
+
+def test_complexity_batches_reject_a_scan_error_in_a_later_batch(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    paths = [tmp_path / "tools" / f"module_{number:03d}.py" for number in range(40)]
+    monkeypatch.setattr(audit_complexity, "collect_gated_python_files", lambda *args, **kwargs: paths)
+    monkeypatch.setattr(audit_complexity, "_MAX_COMMAND_CHARS", 500)
+    responses = iter(
+        (
+            SimpleNamespace(returncode=0, stdout="[]", stderr=""),
+            SimpleNamespace(returncode=2, stdout="", stderr="scan failed"),
+        )
+    )
+    monkeypatch.setattr(audit_complexity.subprocess, "run", lambda *args, **kwargs: next(responses))
+    with pytest.raises(RuntimeError, match="scan failed"):
+        audit_complexity.collect_complexity(root=tmp_path)
+
+
 def test_large_file_totals_warn_on_count_and_line_growth() -> None:
     payload = evaluate_file_sizes(
         [FileSizeRecord(path="a.py", lines=700), FileSizeRecord(path="b.py", lines=600)],

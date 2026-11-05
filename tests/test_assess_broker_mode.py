@@ -14,7 +14,8 @@ if str(ROOT) not in sys.path:
 
 from backtest.engines import EngineResult, LedgerAssessmentSource
 from backtest.evaluation.assess import build_assess_summary_from_broker, load_assess_broker_fills
-from backtest.orchestration.runner import BacktestOrchestrator, _build_assess_stock_scope
+from backtest.orchestration.mode_runners import build_assess_stock_scope
+from backtest.orchestration.runner import BacktestOrchestrator
 from backtest.panel_native import ColumnStore
 from backtest.pipeline_result import SignalPipelineResult
 from backtest.result import AssessPayload
@@ -175,7 +176,7 @@ def test_build_assess_stock_scope_normalizes_unique_codes():
     )
     panel, selection = make_panel_selection(prices, selected)
 
-    codes, count = _build_assess_stock_scope(selection, panel.quote_store())
+    codes, count = build_assess_stock_scope(selection, panel.quote_store())
 
     assert codes == {"000001.SZ", "000002.SZ"}
     assert count == 2

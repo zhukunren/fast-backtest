@@ -40,7 +40,7 @@ def inventory_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
                 "tests": ["tests/test_runtime.py"],
             }
         ],
-        "tool_entrypoint_policy": {"categories": {"public": ["tools/check.py"]}},
+        "tool_entrypoint_policy": {"entries": {"tools/check.py": {"category": "public"}}},
         "public_surface_metrics": {"facade_modules": ["core/runtime.py"], "compatibility_entries": []},
         "quality_sources": {"coverage_manifest": "coverage.json", "coverage_floors": floors},
     }
@@ -97,14 +97,15 @@ def test_module_inventory_rejects_missing_owner(inventory_workspace) -> None:
     assert any("owner" in failure for failure in result["failures"])
 
 
-def test_module_inventory_rejects_v1_import_of_experimental_surface(tmp_path: Path) -> None:
+@pytest.mark.parametrize("module", ["factor_runtime", "tools.paper_q2_study.analyze_formal"])
+def test_module_inventory_rejects_v1_import_of_experimental_surface(tmp_path: Path, module: str) -> None:
     source = tmp_path / "app" / "bad.py"
     source.parent.mkdir()
-    source.write_text("from factor_runtime import FactorRuntime\n", encoding="utf-8")
+    source.write_text(f"import {module}\n", encoding="utf-8")
 
     failures = _validate_experimental_import_boundaries(("app/bad.py",), tmp_path)
 
-    assert failures == ["app/bad.py: V1 core imports experimental surface ['factor_runtime']"]
+    assert failures == [f"app/bad.py: V1 core imports experimental surface ['{module}']"]
 
 
 def test_module_inventory_rejects_unclassified_tool_entrypoint(inventory_workspace) -> None:
@@ -115,6 +116,73 @@ def test_module_inventory_rejects_unclassified_tool_entrypoint(inventory_workspa
 
     assert result["ok"] is False
     assert any("missing category" in failure for failure in result["failures"])
+
+
+@pytest.mark.parametrize(
+    "entry,message",
+    [
+        ({}, "invalid tool category"),
+        ({"category": "typo"}, "invalid tool category"),
+        ({"category": None}, "invalid tool category"),
+        ({"category": ["public"]}, "invalid tool category"),
+        ({"category": {"name": "public"}}, "invalid tool category"),
+        ([], "invalid tool category"),
+        ({"category": "public", "maintainability_exempt": "true"}, "must be a boolean"),
+        ({"category": "public", "maintainability_exempt": 1}, "must be a boolean"),
+        ({"category": "public", "maintainability_exempt": None}, "must be a boolean"),
+        ({"category": "public", "change_rule": " "}, "must be a non-empty string"),
+        ({"category": "public", "change_rule": ["authoring_surface"]}, "must be a non-empty string"),
+        ({"category": "public", "change_rule": True}, "must be a non-empty string"),
+        ({"category": "public", "maintainability_excempt": True}, "unknown tool registry fields"),
+    ],
+)
+def test_invalid_tool_record_produces_a_failed_audit_report(inventory_workspace, monkeypatch, entry, message):
+    root, candidate = inventory_workspace
+    payload = json.loads(candidate.read_text(encoding="utf-8"))
+    payload["tool_entrypoint_policy"]["entries"]["tools/check.py"] = entry
+    candidate.write_text(json.dumps(payload), encoding="utf-8")
+    report = root / "audit.json"
+    monkeypatch.setattr(inventory_module, "ROOT", root)
+
+    assert inventory_module.main(["--inventory", str(candidate), "--json-out", str(report), "--quiet"]) == 1
+    result = json.loads(report.read_text(encoding="utf-8"))
+    assert result["ok"] is False
+    assert any(message in failure for failure in result["failures"])
+
+
+@pytest.mark.parametrize(
+    "path", ["core/runtime.py", "tools/../core/runtime.py", "tools\\check.py", "/tools/check.py", "tools/check.md"]
+)
+def test_invalid_tool_path_cannot_create_a_registry_entry(inventory_workspace, path):
+    root, candidate = inventory_workspace
+    payload = json.loads(candidate.read_text(encoding="utf-8"))
+    payload["tool_entrypoint_policy"]["entries"] = {path: {"category": "public", "maintainability_exempt": True}}
+    candidate.write_text(json.dumps(payload), encoding="utf-8")
+    result = audit_inventory(candidate, root=root)
+    assert result["ok"] is False
+    assert any("invalid tool path" in failure for failure in result["failures"])
+
+
+def test_tool_registry_drives_authoring_routes_and_exemptions() -> None:
+    from tools.maintainability_scope import is_codex_strategy_production_path
+    from tools.module_inventory import load_tool_entries
+    from tools.verify_changed import build_plan
+
+    for path, entry in load_tool_entries().items():
+        if entry.get("change_rule") == "authoring_surface":
+            assert "authoring" in build_plan([path]).local_gates
+        if entry.get("maintainability_exempt"):
+            assert is_codex_strategy_production_path(path)
+
+
+def test_tool_registry_rejects_stale_internal_modules(inventory_workspace) -> None:
+    root, candidate = inventory_workspace
+    payload = json.loads(candidate.read_text(encoding="utf-8"))
+    payload["tool_entrypoint_policy"]["entries"]["tools/gone.py"] = {"category": "internal"}
+    candidate.write_text(json.dumps(payload), encoding="utf-8")
+    result = audit_inventory(candidate, root=root)
+    assert not result["ok"]
+    assert any("missing modules" in failure for failure in result["failures"])
 
 
 def test_module_inventory_reports_added_tests_and_routes_without_manual_counts(inventory_workspace) -> None:

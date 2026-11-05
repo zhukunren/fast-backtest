@@ -96,27 +96,8 @@ def test_web_authoring_runner_produces_real_canonical_summary(task, request_data
         monkeypatch.setattr(service, "_paths", lambda task_id: (source_path, output))
         lease.update_metadata(request=request)
         service._finish(lease, "qualified", source_hash=description["source"]["sha256"])
-        if mode != "curve":
-            with pytest.raises(service.CodexRequestError, match="目录"):
-                service.install_run(TASK)
-            return
-        import web.strategy_admin_service as admin
-
-        library = temporary / "installed"
-        monkeypatch.setattr(admin, "LIBRARY_ROOT", library)
-        monkeypatch.setattr(admin, "_UPLOAD_TEMP_ROOT", temporary / "uploads")
-        monkeypatch.setattr(admin, "log_event", lambda *args, **kwargs: None)
-        installed = service.install_run(TASK)
-        package = library / installed["name"]
-        assert (package / "strategy.py").read_bytes() == (output / "candidate.py").read_bytes()
-        assert (
-            json.loads((package / "strategy_description.json").read_text(encoding="utf-8"))["source"]
-            == description["source"]
-        )
-        config = (package / "config.ini").read_text(encoding="utf-8")
-        assert "start_time = 20250102" in config and "end_time = 20250331" in config
-        assert f"engine = {engine}" in config and "enable = 1" in config
-        assert "run_mode = curve" in config
-        assert service.get_run(TASK)["installed_strategy"] == installed["name"]
+        # Trusted, repository-owned runner fixtures are not isolated candidate evidence.
+        with pytest.raises(service.CodexRequestError, match="隔离回测"):
+            service.install_run(TASK)
     finally:
         source_path.unlink(missing_ok=True)

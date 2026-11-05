@@ -9,22 +9,18 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from backtest.engines.decision_program_executor import DecisionProgramExecutor
-from backtest.engines.panel_wave_executor import (
-    _date_row_blocks,
+from backtest.engines.decision_program_executor import (
+    DecisionProgramExecutor,
     _date_row_ranges,
-    _invoke_feature_block,
-    _invoke_feature_node,
-    _invoke_kernel,
     _invoke_signal_kernel,
     _row_ranges,
-    _stock_row_ranges,
 )
 from backtest.panel_native import ColumnStore, FeatureBatch, PanelView, PricePanel, SignalBatch
 from core.exceptions import DataValidationError
+from strategies.api import SharedArrayBatchKernel, SharedArrayPanelView, SharedBaseRef, SharedFeatureGraph
 from strategies.base import BaseStrategy
-from strategies.native_kernels import StandardDateKernel, StandardStockKernel
-from strategies.protocol import FeatureGraph, StrategyPlan
+from strategies.native_kernels import StandardDateKernel
+from strategies.protocol import StrategyPlan
 
 pytestmark = pytest.mark.integration
 
@@ -119,27 +115,29 @@ def test_mixed_scope_feature_graph_parallel_equivalence() -> None:
     )
     panel = PricePanel.from_frame(frame)
     strategy = _GraphStrategy()
-    graph = FeatureGraph()
-    graph.add(
+    graph = SharedFeatureGraph()
+    stock = graph.add(
         node_id="stock_feature",
-        outputs=("stock_feature",),
-        inputs=("close",),
-        kernel=_GraphKernel("stock_feature", "close", scale=2.0),
+        operation_id="multiply_scalar",
+        output_name="stock_feature",
+        inputs=(SharedBaseRef("close"),),
+        params={"scalar": 2.0},
         scope="stock",
-        parallel_safe=True,
-        backend="native",
-        source_hash="stock-feature-v1",
     )
+    date_kernel = _GraphKernel("date_mean", "stock_feature")
     graph.add(
         node_id="date_feature",
-        outputs=("date_mean",),
-        inputs=("stock_feature",),
-        kernel=_GraphKernel("date_mean", "stock_feature"),
+        operation_id="extension:date_mean",
+        output_name="date_mean",
+        inputs=(stock,),
         scope="date",
-        halo=2,
-        parallel_safe=True,
-        backend="native",
-        source_hash="date-feature-v1",
+        custom_kernel=SharedArrayBatchKernel(
+            "date-mean",
+            (stock,),
+            ("date_mean",),
+            lambda values, rows: date_kernel.execute(SharedArrayPanelView(values, rows)).columns,
+            source_hash="date-mean-v1",
+        ),
     )
     plan = StrategyPlan.compile(
         module_path="tests.mixed_scope_graph", strategy=strategy, execution_mode="panel", feature_graph=graph
@@ -207,28 +205,31 @@ def test_standard_native_feature_graph_uses_both_stock_and_date_waves() -> None:
     )
     panel = PricePanel.from_frame(frame)
     strategy = _GraphStrategy()
-    graph = FeatureGraph()
-    graph.add(
+    graph = SharedFeatureGraph()
+    returns = graph.add(
         node_id="native_return",
-        outputs=("native_return",),
-        inputs=("close",),
-        kernel=StandardStockKernel(
-            operation="pct_change", input_names=("close",), output_name="native_return", periods=1
-        ),
+        operation_id="pct_change",
+        output_name="native_return",
+        inputs=(SharedBaseRef("close"),),
+        params={"periods": 1},
         scope="stock",
-        parallel_safe=True,
-        backend="numba",
+    )
+    date_kernel = StandardDateKernel(
+        operation="aggregate", input_name="native_return", output_name="date_mean", aggregate="mean"
     )
     graph.add(
         node_id="native_date_mean",
-        outputs=("date_mean",),
-        inputs=("native_return",),
-        kernel=StandardDateKernel(
-            operation="aggregate", input_name="native_return", output_name="date_mean", aggregate="mean"
-        ),
+        operation_id="extension:date_mean",
+        output_name="date_mean",
+        inputs=(returns,),
         scope="date",
-        parallel_safe=True,
-        backend="numpy",
+        custom_kernel=SharedArrayBatchKernel(
+            "native-date-mean",
+            (returns,),
+            ("date_mean",),
+            lambda values, rows: date_kernel.execute(SharedArrayPanelView(values, rows)).columns,
+            source_hash="native-date-mean-v1",
+        ),
     )
     plan = StrategyPlan.compile(
         module_path="tests.standard_native_graph", strategy=strategy, execution_mode="panel", feature_graph=graph
@@ -243,7 +244,7 @@ def test_standard_native_feature_graph_uses_both_stock_and_date_waves() -> None:
     assert np.array_equal(sequential.sell_raw, parallel.sell_raw)
 
 
-def test_panel_wave_partition_and_kernel_validation_edges() -> None:
+def test_signal_wave_partition_and_kernel_validation_edges() -> None:
     dates = pd.bdate_range("2023-01-03", periods=4)
     frame = (
         pd.DataFrame(
@@ -263,47 +264,7 @@ def test_panel_wave_partition_and_kernel_validation_edges() -> None:
     panel = PricePanel.from_frame(frame)
     assert [part.tolist() for part in _row_ranges(0, 3)] == [[]]
     assert sum(len(part) for part in _row_ranges(panel.row_count, 3)) == panel.row_count
-    assert sum(len(part) for part in _stock_row_ranges(panel, 2)) == panel.row_count
     assert sum(len(part) for part in _date_row_ranges(panel, 2)) == panel.row_count
-    blocks = _date_row_blocks(panel, 2, 1)
-    assert len(blocks) == 2
-    assert sorted(np.concatenate([target for _input, target in blocks]).tolist()) == list(range(panel.row_count))
-
-    class _FeatureKernel:
-        def execute(self, view: PanelView) -> FeatureBatch:
-            return FeatureBatch(columns={"score": np.asarray(view.column("close"), dtype=float)})
-
-    node = SimpleNamespace(
-        node_id="score", kernel=_FeatureKernel(), output_names=("score",), output_dtype=np.dtype("float64")
-    )
-    target, columns = _invoke_feature_node(
-        panel, ColumnStore(panel), node, np.arange(panel.row_count), np.arange(panel.row_count)
-    )
-    assert target.tolist() == list(range(panel.row_count))
-    assert columns["score"].shape == (panel.row_count,)
-    output = np.empty(panel.row_count, dtype=float)
-    _invoke_feature_block(
-        panel, ColumnStore(panel), (node,), np.arange(panel.row_count), np.arange(panel.row_count), {"score": output}
-    )
-    assert output.tolist() == frame["close"].tolist()
-    assert _invoke_kernel(
-        lambda view: FeatureBatch(columns={"x": view.column("close")}),
-        PanelView(panel, ColumnStore(panel), np.arange(panel.row_count)),
-    ).columns["x"].shape == (panel.row_count,)
-    with pytest.raises(DataValidationError, match="not callable"):
-        _invoke_kernel(object(), PanelView(panel, ColumnStore(panel), np.arange(panel.row_count)))
-
-    class _BadFeature:
-        def execute(self, _view):
-            return SimpleNamespace(columns={"wrong": np.ones(panel.row_count)})
-
-    bad_node = SimpleNamespace(
-        node_id="bad", kernel=_BadFeature(), output_names=("score",), output_dtype=np.dtype("float64")
-    )
-    with pytest.raises(DataValidationError, match="returned columns"):
-        _invoke_feature_node(
-            panel, ColumnStore(panel), bad_node, np.arange(panel.row_count), np.arange(panel.row_count)
-        )
 
     class _Signal:
         scope = "row"

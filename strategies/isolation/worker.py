@@ -27,7 +27,9 @@ _OPERATIONS = frozenset(
 
 def _install_author_api():
     package = ModuleType("strategies")
-    package.__path__ = []
+    # The image only contains the reviewed shared author modules. Preserve
+    # their package path for declarative contracts with lazy imports.
+    package.__path__ = list(sys.modules["strategies"].__path__)
     api = ModuleType("strategies.api")
     for name in (
         "BaseStrategy",
@@ -108,7 +110,7 @@ def _panel_view(request):
         eligibility = received_array(eligibility, expected_rows=rows)
         if eligibility.dtype != np.dtype(bool):
             raise ValueError("invalid universe eligibility")
-    return public_api.PanelView(columns, stock_ids, date_ids, eligibility), columns
+    return public_api.received_panel_view(columns, stock_ids, date_ids, eligibility), columns
 
 
 def _compute_candidate(request, strategy, op):
@@ -143,7 +145,7 @@ def _compute_candidate(request, strategy, op):
         output = strategy.compute_features(view)
         if not isinstance(output, public_api.FeatureBatch):
             raise ValueError("feature callback must return FeatureBatch")
-        result = {"columns": output.columns}
+        result = {"columns": dict(output.columns)}
     else:
         output = strategy.compute_signals(view)
         if not isinstance(output, public_api.SignalBatch):
@@ -153,7 +155,7 @@ def _compute_candidate(request, strategy, op):
         result = {
             "buy_raw": np.asarray(output.buy_raw),
             "sell_raw": np.asarray(output.sell_raw),
-            "columns": output.columns,
+            "columns": dict(output.columns),
         }
     return result
 

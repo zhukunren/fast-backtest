@@ -47,20 +47,20 @@ STRATEGY_META = {
 }
 
 
-def _build_panel_frame(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
-    df = df.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
+def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
+    """Preserve source fields and require complete money-flow windows."""
+    df = df.copy()
     grouped = df.groupby("stock_code", sort=False)
 
     df["ret_5"] = grouped["close"].pct_change(5)
     df["ma20"] = grouped["close"].rolling(20, min_periods=20).mean().reset_index(level=0, drop=True)
-    df["amount"] = pd.to_numeric(df["amount"], errors="raise").fillna(0.0)
-    df["net_mf_amount"] = pd.to_numeric(df["net_mf_amount"], errors="raise").fillna(0.0)
+    amount = pd.to_numeric(df["amount"], errors="raise").replace([np.inf, -np.inf], np.nan)
+    net_mf_amount = pd.to_numeric(df["net_mf_amount"], errors="raise").replace([np.inf, -np.inf], np.nan)
 
-    amount_wan = (df["amount"] / 10.0).replace(0.0, np.nan)
-    df["net_mf_rate"] = (df["net_mf_amount"] / amount_wan * 100.0).replace([np.inf, -np.inf], np.nan)
+    amount_wan = (amount / 10.0).replace(0.0, np.nan)
+    df["net_mf_rate"] = (net_mf_amount / amount_wan * 100.0).replace([np.inf, -np.inf], np.nan)
     df["net_mf_amount_ma5"] = (
-        df["net_mf_amount"]
-        .groupby(df["stock_code"], sort=False)
+        net_mf_amount.groupby(df["stock_code"], sort=False)
         .rolling(5, min_periods=5)
         .mean()
         .reset_index(level=0, drop=True)
@@ -72,6 +72,12 @@ def _build_panel_frame(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataF
         .mean()
         .reset_index(level=0, drop=True)
     )
+    return df
+
+
+def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+    """Missing money-flow observations cannot qualify a buy candidate."""
+    df = df.copy()
 
     raw_score = 0.8 * df["ret_5"] + 0.002 * df["net_mf_rate_ma5"] + 0.00001 * df["net_mf_amount_ma5"]
     df["score"] = raw_score.replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
@@ -82,14 +88,6 @@ def _build_panel_frame(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataF
     sell_cond = sell_cond.fillna(False)
 
     return apply_guardrails(df, buy_cond, sell_cond, STRATEGY_META["sort_spec"])
-
-
-def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
-    return _build_panel_frame(panel)[2]
-
-
-def _compute_panel_signals(panel: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
-    return _build_panel_frame(panel)
 
 
 class Strategy(BaseStrategy):

@@ -5,8 +5,8 @@ one concrete hypothesis, not a recommended indicator family. Cross-sectional
 operations use only cross_section_specs and one framework FeatureGraph stage.
 Strategy hooks own causal features and raw intent; the engine owns execution,
 tradability, holdings, costs, risk state and NAV. Formulas preserve all input
-keys, row order and OHLCV. Full capabilities and on-demand wiring are described
-in FRAMEWORK_CAPABILITIES.md and CAPABILITY_WIRING.md.
+keys, row order and OHLCV. Rules live in CONTRACT.md; CAPABILITIES.md links to
+the relevant wiring references.
 """
 
 from __future__ import annotations
@@ -71,12 +71,6 @@ STRATEGY_DESCRIPTION = {
 }
 
 
-# Optional advisory research notes, not runtime limits, intentionally empty in the reference.
-# Codex strategy production is not constrained by indicator count, code size,
-# rolling-call count, condition count, or cyclomatic complexity budgets.
-STRATEGY_LIMITS = {}
-
-
 def _declared_cross_section_feature_columns() -> list[str]:
     return list(
         dict.fromkeys(
@@ -125,13 +119,12 @@ def feature_engine(df: pd.DataFrame) -> pd.DataFrame:
     # is allowed in this formula.
     # Output: time-series features and intermediate columns.
     # All rolling/shift/pct_change calls below are stock-grouped.
-    # Replace the example completely if useful. Custom helpers, project APIs,
-    # installed libraries, indicators, statistics, and model features are allowed.
+    # Custom helpers, public authoring APIs, and causal descriptive statistics
+    # can implement the strategy's deterministic rules; see CONTRACT.md.
     # Forbidden: buy_cond/sell_cond, final signal columns, cash/holding state, or future data.
     df["ret_1"] = grouped["close"].pct_change(1)
     df["momentum_20"] = grouped["close"].pct_change(20)
     df["momentum_60"] = grouped["close"].pct_change(60)
-    df["ma10"] = grouped["close"].rolling(10, min_periods=10).mean().reset_index(level=0, drop=True)
     df["ma20"] = grouped["close"].rolling(20, min_periods=20).mean().reset_index(level=0, drop=True)
     df["ma60"] = grouped["close"].rolling(60, min_periods=60).mean().reset_index(level=0, drop=True)
     df["volatility_20"] = (
@@ -144,13 +137,6 @@ def feature_engine(df: pd.DataFrame) -> pd.DataFrame:
     df["volume_ma20"] = grouped["volume"].rolling(20, min_periods=20).mean().reset_index(level=0, drop=True)
     df["volume_ratio"] = (df["volume"] / df["volume_ma20"]).replace([np.inf, -np.inf], np.nan)
 
-    if "net_mf_amount" in df.columns:
-        net_mf = pd.to_numeric(df["net_mf_amount"], errors="coerce")
-        df["moneyflow_5"] = (
-            net_mf.groupby(df["stock_code"], sort=False).rolling(5, min_periods=5).sum().reset_index(level=0, drop=True)
-        )
-    else:
-        df["moneyflow_5"] = 0.0
     return df
 
 
@@ -206,8 +192,8 @@ def entry_exit_rules(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFra
     # Output: bool Series buy_cond and sell_cond aligned to df.index.
     # Semantics: buy_cond is candidate eligibility, sell_cond is exit intent.
     # These are rule outputs, not factor thresholds forced through score.
-    # Rules may use any causal indicator, event/state logic, statistical method,
-    # or model output; they do not need to be derived from score.
+    # Rules may use causal indicators, descriptive statistics, and deterministic
+    # event/state conditions independently of the priority score.
     # End with fillna(False). Do not write standard signal columns directly.
     enough_history = df["ma60"].notna()
     tradable_volume = pd.to_numeric(df["volume"], errors="coerce").fillna(0.0) > 0
@@ -243,7 +229,7 @@ def priority_score(df: pd.DataFrame, buy_cond: pd.Series, sell_cond: pd.Series) 
     # Output: numeric sortable columns referenced by STRATEGY_META["sort_spec"].
     # Semantics: score ranks candidates after buy_cond is true; it is not a signal state or weight.
     # It is also not an entry rule or target allocation.
-    # Priority may be linear, nonlinear, rule-based, rank-based, or model-based;
+    # Priority may use linear, nonlinear, or rank-based deterministic formulas;
     # it does not need to be normalized or share the entry-rule calculation.
     # Keep NaN handling explicit so non-candidates sort to the end.
     trend_score = (df["ma20"] / df["ma60"] - 1.0).replace([np.inf, -np.inf], np.nan)
@@ -320,7 +306,6 @@ class Strategy(BaseStrategy):
     STRATEGY_META = STRATEGY_META
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
-    STRATEGY_LIMITS = STRATEGY_LIMITS
 
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         return compute_feature_batch(panel, _compute_panel_features, strategy_meta=self.STRATEGY_META)

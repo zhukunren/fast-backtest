@@ -14,13 +14,14 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Iterable, Mapping
 
 try:
+    from module_inventory import DEFAULT_INVENTORY, render_tools_index, tool_entries, tool_paths_for_category
     from public_surface_metrics import collect_public_surface_metrics
 except ModuleNotFoundError:
+    from tools.module_inventory import DEFAULT_INVENTORY, render_tools_index, tool_entries, tool_paths_for_category
     from tools.public_surface_metrics import collect_public_surface_metrics
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_INVENTORY = ROOT / "config" / "module_inventory.json"
 STATUS_VALUES = frozenset({"core", "optional", "experimental", "retired"})
 MAIN_GUARD_RE = re.compile(r"if __name__\s*==\s*[\"']__main__[\"']")
 INVENTORY_SOURCE_ROOTS = frozenset(
@@ -55,6 +56,7 @@ EXPERIMENTAL_IMPORT_PREFIXES = (
     "tools.eswa_freeze",
     "tools.eswa_protocol_audit",
     "tools.eswa_result_extract",
+    "tools.paper_q2_study",
 )
 
 
@@ -270,26 +272,15 @@ def _tool_entrypoints(paths: Iterable[str], root: Path) -> list[str]:
 
 
 def _validate_tool_entrypoint_policy(payload: Mapping[str, Any], *, tool_entrypoints: list[str]) -> list[str]:
-    policy = payload.get("tool_entrypoint_policy")
-    if not isinstance(policy, Mapping):
-        return ["tool_entrypoint_policy must be an object"]
-    categories = policy.get("categories")
-    if not isinstance(categories, Mapping) or not categories:
-        return ["tool_entrypoint_policy.categories must be a non-empty object"]
+    try:
+        entries = tool_entries(payload)
+    except ValueError as exc:
+        return [str(exc)]
     actual = set(tool_entrypoints)
-    classified: list[str] = []
+    classified = {path for path, entry in entries.items() if entry["category"] != "internal"}
     failures: list[str] = []
-    for category, values in categories.items():
-        if not isinstance(values, list):
-            failures.append(f"tool entrypoint category {category!r} must be a list")
-            continue
-        classified.extend(str(value).replace("\\", "/") for value in values)
-    duplicates = sorted({path for path in classified if classified.count(path) > 1}, key=str.casefold)
-    if duplicates:
-        failures.append(f"tool entrypoints have duplicate categories: {duplicates}")
-    classified_set = set(classified)
-    missing = sorted(actual - classified_set, key=str.casefold)
-    stale = sorted(classified_set - actual, key=str.casefold)
+    missing = sorted(actual - classified, key=str.casefold)
+    stale = sorted(classified - actual, key=str.casefold)
     if missing:
         failures.append(f"tool entrypoints missing category: {missing}")
     if stale:
@@ -323,9 +314,10 @@ def _public_surface_metrics(payload: Mapping[str, Any], root: Path) -> dict[str,
     surface = payload.get("public_surface_metrics")
     if not isinstance(surface, Mapping):
         return {"failures": ["public_surface_metrics must be an object"]}
-    policy = payload.get("tool_entrypoint_policy")
-    categories = policy.get("categories") if isinstance(policy, Mapping) else None
-    public_cli = categories.get("public", []) if isinstance(categories, Mapping) else []
+    try:
+        public_cli = tool_paths_for_category(payload, "public")
+    except ValueError:
+        public_cli = []  # The policy validator reports the malformed registry.
     facades = surface.get("facade_modules")
     compatibility = surface.get("compatibility_entries")
     failures: list[str] = []
@@ -358,6 +350,12 @@ def audit_inventory(inventory_path: str | Path = DEFAULT_INVENTORY, *, root: Pat
     tool_entrypoints = _tool_entrypoints([path for path in python_paths if path.startswith("tools/")], root)
     actual_counts = _workspace_counts(python_paths, root, tool_entrypoints=tool_entrypoints)
     failures.extend(_validate_tool_entrypoint_policy(payload, tool_entrypoints=tool_entrypoints))
+    try:
+        missing_modules = sorted(set(tool_entries(payload)) - set(python_paths), key=str.casefold)
+        if missing_modules:
+            failures.append(f"tool registry references missing modules: {missing_modules}")
+    except ValueError:
+        pass  # The policy validator already reports malformed records.
     failures.extend(_validate_quality_sources(payload, root))
     surface_metrics = _public_surface_metrics(payload, root)
     failures.extend(surface_metrics["failures"])
@@ -377,7 +375,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--inventory", type=Path, default=DEFAULT_INVENTORY)
     parser.add_argument("--json-out", type=Path, default=None)
     parser.add_argument("--quiet", action="store_true")
+    parser.add_argument(
+        "--write-index", action="store_true", help="Regenerate tools/INDEX.md from the registry and source."
+    )
     args = parser.parse_args(argv)
+    if args.write_index:
+        (ROOT / "tools" / "INDEX.md").write_text(
+            render_tools_index(ROOT, entries=tool_entries(_read_inventory(args.inventory))), encoding="utf-8"
+        )
     payload = audit_inventory(args.inventory, root=ROOT)
     if args.json_out is not None:
         args.json_out.parent.mkdir(parents=True, exist_ok=True)
