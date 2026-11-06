@@ -8,7 +8,7 @@ from typing import Literal
 
 from trading.lot_rules import normalize_buy_qty
 
-from ..costs import calculate_execution_cost, is_cost_enabled, max_affordable_execution
+from ..costs import calculate_execution_cost, max_affordable_execution
 from .engine_primitives import finite_positive_price
 
 
@@ -39,45 +39,6 @@ class PreparedBuy:
     slippage_cost: float
     cash_required: float
     requested_qty: int | None = None
-
-
-def buy_cost_breakdown(cost_cfg: object, *, qty: int, exec_price: float) -> tuple[float, float, float, float]:
-    notional = float(qty) * float(exec_price)
-    if notional <= 0:
-        return 0.0, 0.0, 0.0, 0.0
-    if not is_cost_enabled(cost_cfg):
-        return notional, 0.0, 0.0, 0.0
-    execution = calculate_execution_cost(exec_price, side="buy", qty=qty, cfg=cost_cfg, execution_price=exec_price)
-    if execution is None:
-        return notional, 0.0, 0.0, 0.0
-    return (notional, float(execution.commission), float(execution.stamp_tax), float(execution.total_cost))
-
-
-def max_affordable_buy_qty(
-    *, cash: float, qty_limit: int, lot_size: int, exec_price: float, cost_cfg: object, stock_code: str | None = None
-) -> tuple[int, float, float, float, float]:
-    qty_limit = normalize_buy_qty(stock_code, qty_limit, lot_size=lot_size)
-    if cash <= 0 or qty_limit <= 0 or exec_price <= 0:
-        return 0, 0.0, 0.0, 0.0, 0.0
-    execution = max_affordable_execution(
-        cash=cash,
-        qty_limit=qty_limit,
-        lot_size=lot_size,
-        raw_price=exec_price,
-        cfg=cost_cfg,
-        stock_code=stock_code,
-        cost_enabled=is_cost_enabled(cost_cfg),
-        execution_price=exec_price,
-    )
-    if execution is None:
-        return 0, 0.0, 0.0, 0.0, 0.0
-    return (
-        int(execution.qty),
-        float(execution.notional),
-        float(execution.commission),
-        float(execution.stamp_tax),
-        float(execution.total_cost),
-    )
 
 
 def normalize_buy_request(
@@ -163,12 +124,4 @@ def prepare_buy_execution(
     )
 
 
-__all__ = [
-    "BuyOrderDecision",
-    "BuyRequest",
-    "PreparedBuy",
-    "buy_cost_breakdown",
-    "max_affordable_buy_qty",
-    "normalize_buy_request",
-    "prepare_buy_execution",
-]
+__all__ = ["BuyOrderDecision", "BuyRequest", "PreparedBuy", "normalize_buy_request", "prepare_buy_execution"]

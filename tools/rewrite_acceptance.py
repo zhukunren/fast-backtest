@@ -12,24 +12,15 @@ if __package__ in {None, ""}:
     _ROOT = Path(__file__).resolve().parents[1]
     if str(_ROOT) not in sys.path:
         sys.path.insert(0, str(_ROOT))
-    from tools.rewrite_acceptance_capture import (
-        WEB_CASES,
-        capture_offline_report,
-        capture_owner_report,
-        capture_web_protocol_pair,
-    )
-    from tools.rewrite_acceptance_compare import compare_reports
-    from tools.rewrite_acceptance_projection import financial_digest_from_result  # noqa: F401
-else:
-    from .rewrite_acceptance_capture import (
-        WEB_CASES,
-        capture_offline_report,
-        capture_owner_report,
-        capture_web_protocol_pair,
-    )
-    from .rewrite_acceptance_compare import compare_reports
-    from .rewrite_acceptance_projection import financial_digest_from_result  # noqa: F401
 
+from tools._support.rewrite_acceptance_capture import (
+    WEB_CASES,
+    capture_offline_report,
+    capture_owner_report,
+    capture_web_protocol_pair,
+)
+from tools._support.rewrite_acceptance_compare import compare_reports
+from tools._support.rewrite_acceptance_projection import financial_digest_from_result  # noqa: F401
 
 REPORT_SCHEMA_VERSION = 1
 
@@ -136,10 +127,8 @@ def main(argv: list[str] | None = None) -> int:
                     parser.error(
                         "final-returns-only is a separate lightweight scope; it cannot assert architecture/performance acceptance or omit owners"
                     )
-                if __package__ in {None, ""}:
-                    from tools.rewrite_acceptance_final_returns import capture_final_returns
-                else:
-                    from .rewrite_acceptance_final_returns import capture_final_returns
+                from tools._support.rewrite_acceptance_final_returns import capture_final_returns
+
                 report = capture_final_returns(
                     args.json_out,
                     protocol_path=args.web_protocol,

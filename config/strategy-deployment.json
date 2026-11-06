@@ -133,12 +133,16 @@
       "sha256": "6c61278dfacc97e1a97fa2e98712e54f096647a345c00c7c39e1d3254b8e2063"
     },
     {
+      "path": "web/strategy_library/strategy_20261105_01/strategy.py",
+      "sha256": "8f1e2c3aede434ba86ce979e7c0eb7ee0765985ecc8aefb1e55bcca1d6f04ae8"
+    },
+    {
       "path": "web/strategy_library/target_weight_reference/strategy.py",
       "sha256": "89be84ab65f9d15a31ad2886a1a7b0c725a5d3b2c42af52c4b6a93db1913222d"
     },
     {
       "path": "web/strategy_library/trend_vol_adaptive_v1/strategy.py",
-      "sha256": "90689a8e21d1b1f066ce6554b10e5aa2f3ae09a5f939ca979ca3e1f1e9862de1"
+      "sha256": "bceac3defcfd239be5aaddb615bfbc664cc284460c53a9f8d066866551a039f3"
     }
   ],
   "version": 1

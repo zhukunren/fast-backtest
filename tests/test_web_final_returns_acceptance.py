@@ -6,7 +6,7 @@ import math
 
 import pytest
 
-from tools import rewrite_acceptance_final_returns as returns
+from tools._support import rewrite_acceptance_final_returns as returns
 
 pytestmark = pytest.mark.unit
 

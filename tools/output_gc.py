@@ -32,8 +32,8 @@ from core.local_artifact_paths import (  # noqa: E402
     pytest_workspace_root,
     temp_root,
 )
-from tools.output_gc_logs import apply_log_cleanup, plan_log_cleanup  # noqa: E402
-from tools.output_gc_pruning import prune_temporary_storage  # noqa: E402
+from tools._support.output_gc_logs import apply_log_cleanup, plan_log_cleanup  # noqa: E402
+from tools._support.output_gc_pruning import prune_temporary_storage  # noqa: E402
 
 
 def paths_payload() -> dict[str, Any]:

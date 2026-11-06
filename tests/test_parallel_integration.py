@@ -23,7 +23,7 @@ _CHILD = textwrap.dedent("""
     from core.execution_policy import get_execution_policy
     from strategies.api import load_strategy_descriptor
     from tests_support.backtest_execution import compute_test_backtest
-    from tools.rewrite_acceptance_projection import financial_digest_from_result
+    from tools._support.rewrite_acceptance_projection import financial_digest_from_result
 
     cfg = apply_config_overrides(get_config(reload=True), {"mysql.daily_fields": (), "run.run_mode": "curve"})
     descriptor = load_strategy_descriptor(cfg.strategy.module)
@@ -62,7 +62,7 @@ def isolated_environment(tmp_path):
         yield os.environ.copy()
 
 
-def _run(env, *, workers, threshold=0, strategy="strategy_library.builtin.offline_smoke"):
+def _run(env, *, workers, threshold=0, strategy="strategies.templates.native_feature_graph_template"):
     child_env = dict(env)
     child_env.update(
         KERNEL_THREADS=str(workers),
@@ -89,6 +89,8 @@ def test_parallel_vs_sequential_equivalence(isolated_environment):
     parallel = _run(isolated_environment, workers=4)
     assert "batch_panel_parallel_execution" not in sequential["timings"]
     assert "batch_panel_parallel_execution" in parallel["timings"]
+    assert sequential["timings"]["batch_shared_parallel_stock_tasks"] == 0
+    assert parallel["timings"]["batch_shared_parallel_stock_tasks"] == 4
     assert sequential["payload"] == parallel["payload"]
     assert sequential["digest"] == parallel["digest"]
 
@@ -98,7 +100,7 @@ def test_parallel_market_features_keep_complete_cross_sections(isolated_environm
     sequential = _run(isolated_environment, workers=1, strategy=strategy)
     parallel = _run(isolated_environment, workers=4, strategy=strategy)
     assert "batch_panel_parallel_execution" in parallel["timings"]
-    assert "batch_panel_prepare_market_features" in parallel["timings"]
+    assert "batch_panel_cross_section" in parallel["timings"]
     assert sequential["digest"] == parallel["digest"]
 
 

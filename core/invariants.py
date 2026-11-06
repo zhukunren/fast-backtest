@@ -2,11 +2,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import numpy as np
 import pandas as pd
 from pandas.api.extensions import ExtensionArray
 
-from core.constants import COL_TRADE_DATE, FLOAT_TOLERANCE, SIGNAL_COL_DIRECTION, VALID_DIRECTIONS
+from core.constants import COL_TRADE_DATE
 from core.exceptions import DataValidationError
 
 _PRICE_KEY_COLUMNS = ("trade_date", "stock_code")
@@ -154,27 +153,3 @@ def assert_sorted_unique_index(df: pd.DataFrame, name: str = "trade_date") -> No
     if df.index.has_duplicates:
         dup = df.index[df.index.duplicated()].unique()[:5]
         raise DataValidationError(f"{name} 索引存在重复：{dup}")
-
-
-def assert_positive_float(val, *, name: str, allow_zero: bool = False) -> float:
-    """检查浮点为有限正数，允许容差。"""
-    f = float(val)
-    if not np.isfinite(f):
-        raise DataValidationError(f"{name} 非有限数")
-    if allow_zero:
-        if f < -FLOAT_TOLERANCE:
-            raise DataValidationError(f"{name} 不能为负")
-    else:
-        if f <= FLOAT_TOLERANCE:
-            raise DataValidationError(f"{name} 必须为正")
-    return f
-
-
-def assert_direction_values(df: pd.DataFrame, col: str = SIGNAL_COL_DIRECTION) -> None:
-    """断言 direction 列仅包含允许取值。"""
-    if col not in df.columns:
-        raise DataValidationError(f"{col} 列缺失，无法校验方向。")
-    values = set(df[col].dropna().astype(str).str.lower().unique().tolist())
-    invalid = values - VALID_DIRECTIONS
-    if invalid:
-        raise DataValidationError(f"{col} 存在非法取值: {sorted(invalid)}，允许 {sorted(VALID_DIRECTIONS)}")

@@ -2,36 +2,26 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-try:
-    from coverage_grouping import (
-        DEFAULT_MANIFEST,
-        METRIC_NAMES,
-        ROOT,
-        _coverage_relative_path,
-        _normalized_relative_path,
-        _sorted_strings,
-        load_json_object,
-    )
-    from coverage_grouping import _classification as _classification
-    from coverage_grouping import collect_tracked_product_files as collect_tracked_product_files
-    from coverage_grouping import validate_manifest as validate_manifest
-except ModuleNotFoundError:
-    from tools.coverage_grouping import (
-        DEFAULT_MANIFEST,
-        METRIC_NAMES,
-        ROOT,
-        _coverage_relative_path,
-        _normalized_relative_path,
-        _sorted_strings,
-        load_json_object,
-    )
-    from tools.coverage_grouping import _classification as _classification
-    from tools.coverage_grouping import collect_tracked_product_files as collect_tracked_product_files
-    from tools.coverage_grouping import validate_manifest as validate_manifest
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from tools._support.coverage_grouping import (
+    DEFAULT_MANIFEST,
+    METRIC_NAMES,
+    ROOT,
+    _coverage_relative_path,
+    _normalized_relative_path,
+    _sorted_strings,
+    load_json_object,
+)
+from tools._support.coverage_grouping import _classification as _classification
+from tools._support.coverage_grouping import collect_tracked_product_files as collect_tracked_product_files
+from tools._support.coverage_grouping import validate_manifest as validate_manifest
 
 
 @dataclass(frozen=True, slots=True)

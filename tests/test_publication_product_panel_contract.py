@@ -8,10 +8,11 @@ import pandas as pd
 import pytest
 
 from core.constants import SIGNAL_COL_BUY_RAW, SIGNAL_COL_DIRECTION, SIGNAL_COL_SELL_RAW
-from strategies.api import PANEL_SORTED_ATTR
 from strategies.spec import get_strategy_spec
 from strategies.strategy_loader import load_strategy_descriptor
 from tests_support.panel_native_fixtures import run_panel_strategy
+from tests_support.panel_native_fixtures import strategy_contract_panel as _panel
+from tests_support.strategy_inventory import active_web_strategy_names
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATED_PRODUCTS = frozenset(
@@ -28,55 +29,20 @@ KEY_AND_OHLCV = ("trade_date", "stock_code", "open", "high", "low", "close", "vo
 def _canonical_cases() -> tuple[tuple[str, str], ...]:
     cases: list[tuple[str, str]] = []
     library_root = ROOT / "web" / "strategy_library"
-    for directory in sorted(library_root.iterdir(), key=lambda path: path.name.casefold()):
-        config_path = directory / "config.ini"
-        if not directory.is_dir() or not config_path.is_file():
-            continue
-        parser = configparser.ConfigParser(interpolation=None)
-        parser.read(config_path, encoding="utf-8")
-        if parser.get("portfolio", "engine", fallback="slot_broker").strip().casefold() == "target_weight":
-            continue
+    for name in sorted(active_web_strategy_names(ROOT), key=str.casefold):
+        directory = library_root / name
+        parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
+        parser.read(directory / "config.ini", encoding="utf-8")
         module_name = parser.get("strategy", "module", fallback="").strip()
-        if module_name == "strategy.py" and (directory / module_name).is_file():
-            cases.append((directory.name, str((directory / module_name).resolve())))
-    assert len(cases) == 28
+        assert module_name == "strategy.py", name
+        source = directory / module_name
+        assert source.is_file(), f"active strategy source missing: {name}"
+        if parser.get("portfolio", "engine", fallback="slot_broker").strip().casefold() != "target_weight":
+            cases.append((name, str(source.resolve())))
     return tuple(cases)
 
 
 PRODUCT_CASES = _canonical_cases()
-
-
-def _price_frame(*, rows: int, stock_code: str, scale: float) -> pd.DataFrame:
-    step = np.arange(rows, dtype="float64")
-    close = scale * (10.0 + step * 0.055 + np.sin(step / 6.0) * 0.12)
-    open_ = close * (1.0 - 0.004 * np.cos(step / 5.0))
-    volume = 1_000_000.0 + (step % 11) * 25_000.0
-    return pd.DataFrame(
-        {
-            "trade_date": pd.bdate_range("2024-01-02", periods=rows),
-            "stock_code": stock_code,
-            "stock_name": f"synthetic-{stock_code}",
-            "open": open_,
-            "high": np.maximum(open_, close) * 1.025,
-            "low": np.minimum(open_, close) * 0.975,
-            "close": close,
-            "volume": volume,
-            "amount": close * volume / 1000.0,
-        }
-    )
-
-
-def _panel(rows: int = 140) -> pd.DataFrame:
-    panel = pd.concat(
-        [
-            _price_frame(rows=rows, stock_code="300001.SZ", scale=1.0),
-            _price_frame(rows=rows, stock_code="301001.SZ", scale=1.35),
-        ],
-        ignore_index=True,
-    )
-    panel = panel.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
-    panel.attrs[PANEL_SORTED_ATTR] = True
-    return panel
 
 
 def _assert_price_contract(expected: pd.DataFrame, actual: pd.DataFrame) -> None:
@@ -130,7 +96,8 @@ def test_migrated_panel_results_match_isolated_panel_groups(product_name: str, m
     features = panel_run.feature_frame()
     signals = panel_run.signal_frame()
 
-    second_first = features.loc[features["stock_code"].eq("301001.SZ")].iloc[0]
+    second_code = panel["stock_code"].drop_duplicates().iloc[1]
+    second_first = features.loc[features["stock_code"].eq(second_code)].iloc[0]
     assert pd.isna(second_first["ret_1"]), product_name
 
     for stock_code, stock_frame in panel.groupby("stock_code", sort=False):

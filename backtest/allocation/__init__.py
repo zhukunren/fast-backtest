@@ -9,7 +9,7 @@ from typing import Any
 
 _LAZY_IMPORTS = {
     "build_trade_segments": (".allocator", "build_trade_segments"),
-    "extract_trade_segment": (".segment", "extract_trade_segment"),
+    "extract_trade_segment": (".trade_extraction", "extract_trade_segment"),
     "build_all_trade_segments": (".trade_extraction", "build_all_trade_segments"),
 }
 

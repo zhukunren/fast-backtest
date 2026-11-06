@@ -1,4 +1,7 @@
 import json
+import sqlite3
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -348,16 +351,98 @@ def test_recovery_keeps_pending_until_cleanup_and_ownership_are_confirmed(monkey
 
     monkeypatch.setattr(lifecycle, "remove_owned_container", remove)
     if case == "success":
-        assert lifecycle.reconcile_pending_sandboxes(state._store, service.PREFIX) == 1
+        assert lifecycle.reconcile_pending_sandboxes(state.task_store, service.PREFIX) == 1
         assert removed == names
         assert service.get_run(TASK)["isolation_cleanup_pending"] is False
-        assert lifecycle.reconcile_pending_sandboxes(state._store, service.PREFIX) == 0
+        assert lifecycle.reconcile_pending_sandboxes(state.task_store, service.PREFIX) == 0
     else:
         with pytest.raises(IsolationExecutionError):
-            lifecycle.reconcile_pending_sandboxes(state._store, service.PREFIX)
+            lifecycle.reconcile_pending_sandboxes(state.task_store, service.PREFIX)
         assert service.get_run(TASK)["isolation_cleanup_pending"] is True
         if case in {"running", "invalid_names"}:
             assert removed == []
+
+
+@pytest.mark.parametrize("change", ("owner", "names", "running", "deleted", "corrupt_json"))
+def test_recovery_rechecks_current_owner_and_names_after_removal_before_clearing(monkeypatch, tmp_path, change):
+    from strategies.isolation.client import IsolationExecutionError
+    from web import codex_isolation_lifecycle as lifecycle
+
+    monkeypatch.setenv("WEB_TASK_STATE_DB", str(tmp_path / "recovery-race.sqlite3"))
+    state = service._state(TASK)
+    names = ["jshs-strategy-" + "a" * 32, "jshs-strategy-" + "b" * 32]
+    replacement_name = "jshs-strategy-" + "d" * 32
+    state.update_metadata(task_id=TASK, running=False, isolation_cleanup_pending=True, active_sandbox_names=names)
+    removing, release = threading.Event(), threading.Event()
+    removed = []
+
+    def remove(docker, name):
+        assert docker == "docker" and name in names
+        removed.append(name)
+        if name == names[-1]:
+            removing.set()
+            assert release.wait(timeout=5)
+        return True
+
+    monkeypatch.setattr(lifecycle, "remove_owned_container", remove)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        recovery = pool.submit(lifecycle.reconcile_pending_sandboxes, state.task_store, service.PREFIX)
+        try:
+            assert removing.wait(timeout=5)
+            # The Docker operation must not hold the SQLite write transaction.
+            # Another process can replace the owner or payload before its ack.
+            with sqlite3.connect(state.task_store.path, timeout=1) as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                row = connection.execute("SELECT * FROM web_task_state WHERE task_id = ?", (TASK,)).fetchone()
+                payload = json.loads(row[5])
+                owner_token = row[3]
+                if change == "deleted":
+                    connection.execute("DELETE FROM web_task_state WHERE task_id = ?", (TASK,))
+                else:
+                    if change == "owner":
+                        owner_token = "replacement-owner"
+                        payload["active_sandbox_names"] = [replacement_name]
+                    elif change == "names":
+                        payload["active_sandbox_names"] = [replacement_name]
+                    elif change == "running":
+                        payload["running"] = True
+                    encoded = "{invalid" if change == "corrupt_json" else json.dumps(payload)
+                    connection.execute(
+                        "UPDATE web_task_state SET owner_token = ?, payload_json = ? WHERE task_id = ?",
+                        (owner_token, encoded, TASK),
+                    )
+                connection.commit()
+                before_ack = connection.execute("SELECT * FROM web_task_state WHERE task_id = ?", (TASK,)).fetchone()
+        finally:
+            release.set()
+        if change == "corrupt_json":
+            with pytest.raises(RuntimeError, match="invalid JSON"):
+                recovery.result(timeout=5)
+        else:
+            with pytest.raises(IsolationExecutionError, match="sandbox_owner_changed"):
+                recovery.result(timeout=5)
+    with sqlite3.connect(state.task_store.path) as connection:
+        assert connection.execute("SELECT * FROM web_task_state WHERE task_id = ?", (TASK,)).fetchone() == before_ack
+    assert removed == names and replacement_name not in removed
+
+
+def test_recovery_never_passes_an_unowned_container_identity_to_docker(monkeypatch, tmp_path):
+    from strategies.isolation import client as isolation_client
+    from web import codex_isolation_lifecycle as lifecycle
+
+    monkeypatch.setenv("WEB_TASK_STATE_DB", str(tmp_path / "recovery-unowned.sqlite3"))
+    state = service._state(TASK)
+    state.update_metadata(
+        task_id=TASK, running=False, isolation_cleanup_pending=True, active_sandbox_names=["database-production"]
+    )
+
+    def reject_process(*args, **kwargs):
+        pytest.fail("Docker must not receive an unowned container identity")
+
+    monkeypatch.setattr(isolation_client.subprocess, "run", reject_process)
+    with pytest.raises(ValueError, match="invalid owned sandbox identity"):
+        lifecycle.reconcile_pending_sandboxes(state.task_store, service.PREFIX)
+    assert state.read()["isolation_cleanup_pending"] is True
 
 
 @pytest.mark.parametrize("tampered", [False, True])

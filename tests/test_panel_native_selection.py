@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import tracemalloc
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
@@ -286,3 +287,82 @@ def test_timing_counts_exclude_window_universe_and_terminal_filters(index_timing
     assert buy.tolist() == [False, has_signals, False, False, False, False]
     assert sell.tolist() == [False, has_signals, has_signals, False, has_signals, has_signals]
     assert raw.tolist() == [has_signals] * 6
+
+
+@pytest.mark.parametrize("dtype", ["float16", "float32", "float64", "int32", "uint64"])
+@pytest.mark.parametrize("ascending", [False, True])
+@pytest.mark.parametrize("candidate_factor", [1.0, 1.5, 20.0])
+def test_topn_numeric_dtypes_match_independent_full_sort(dtype, ascending, candidate_factor) -> None:
+    rng = np.random.default_rng(20261105)
+    stocks, days = 40, 5
+    size = stocks * days
+    frame = pd.DataFrame(
+        {
+            "stock_code": np.repeat([f"{index:06d}.SZ" for index in range(stocks)], days),
+            "trade_date": np.tile(pd.date_range("2024-01-02", periods=days).to_numpy(), stocks),
+            **{name: np.ones(size) for name in ("open", "high", "low", "close", "volume")},
+        }
+    )
+    panel, store = _price_panel(frame)
+    score = rng.integers(0, 8, size=size).astype(dtype)
+    quality = rng.integers(0, 4, size=size).astype(dtype)
+    if np.issubdtype(score.dtype, np.floating):
+        score[::7] = np.nan
+        score[1::11] = np.inf
+        quality[::13] = -np.inf
+        score[3::days] = np.nan  # An entire date with missing primary scores.
+    elif dtype == "uint64":
+        score += np.uint64(2**63)  # Preserve the existing float64 tie semantics.
+    original_score, original_quality = score.copy(), quality.copy()
+    store.register_features(FeatureBatch(columns={"score": score, "quality": quality}))
+    rows = np.flatnonzero((rng.random(size) < 0.8) & (np.arange(size) % days != 1))[::-1]
+    spec = _spec(top_n=3, sort_spec=(("score", ascending), ("quality", not ascending)))
+    cfg = _cfg(candidate_factor=candidate_factor)
+
+    oracle = frame.assign(score=score.astype(np.float64), quality=quality.astype(np.float64))
+    oracle[["score", "quality"]] = oracle[["score", "quality"]].replace([np.inf, -np.inf], np.nan)
+    ranked = oracle.loc[rows].sort_values(
+        ["trade_date", "score", "quality", "stock_code"],
+        ascending=[True, ascending, not ascending, True],
+        na_position="last",
+        kind="mergesort",
+    )
+    expected_candidates = ranked.groupby("trade_date", sort=True).head(int(np.ceil(3 * candidate_factor))).index
+    expected_selected = ranked.groupby("trade_date", sort=True).head(3).index
+    sequential = select_topn_rows(panel, store, rows, spec=spec, cfg=cfg)
+    with ThreadPoolExecutor(max_workers=3) as executor:
+        parallel = select_topn_rows(
+            panel, store, rows, spec=spec, cfg=cfg, parallel_executor=executor, parallel_workers=3
+        )
+
+    np.testing.assert_array_equal(sequential[0], expected_candidates.to_numpy())
+    np.testing.assert_array_equal(sequential[1], expected_selected.to_numpy())
+    np.testing.assert_array_equal(parallel[0], sequential[0])
+    np.testing.assert_array_equal(parallel[1], sequential[1])
+    assert parallel[2] == sequential[2]
+    assert not sequential[0].flags.writeable
+    assert not sequential[1].flags.writeable
+    np.testing.assert_array_equal(score, original_score)
+    np.testing.assert_array_equal(quality, original_quality)
+
+
+@pytest.mark.parametrize("dtype", ["float32", "int32", "float64"])
+@pytest.mark.parametrize("partition", [False, True])
+def test_sparse_topn_does_not_allocate_a_full_panel_float_column(dtype, partition) -> None:
+    # Measure only selection: unrelated rows must not require a full float64 copy.
+    values = np.arange(500_000, dtype=dtype)
+    values.setflags(write=False)
+    view = SimpleNamespace(column=lambda _name: values)
+    rows = np.arange(0, len(values), 10_000, dtype=np.int64)
+    tracemalloc.start()
+    try:
+        if partition:
+            result = _argpartition_candidate_rows(rows, view=view, sort_spec=[("score", False)], candidate_n=5)
+        else:
+            result = _stable_sort_rows(rows, view=view, sort_spec=[("score", False)])
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert peak < 512 * 1024, f"sparse TopN allocated {peak} bytes for only {len(rows)} candidate rows"
+    np.testing.assert_array_equal(result, rows[-5:] if partition else rows[::-1])

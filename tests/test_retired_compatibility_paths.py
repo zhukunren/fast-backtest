@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from tools import full_quality_gate
+from tools._support.module_inventory import workspace_python_paths
 from web import run_config
 from web.server import app
 
@@ -17,6 +18,32 @@ pytestmark = pytest.mark.unit
 def _tree(relative: str) -> ast.Module:
     path = ROOT / relative
     return ast.parse(path.read_text(encoding="utf-8"), filename=relative)
+
+
+def test_retired_terminal_close_protocol_stays_out_of_runtime_sources() -> None:
+    roots = {"app", "backtest", "config", "core", "data", "strategies", "trading", "web"}
+    retired = {"tradable_only", "forced_window_close", "force_sell_at_end", "exit_is_forced"}
+    violations = []
+    for relative in workspace_python_paths(ROOT):
+        if relative.split("/", 1)[0] not in roots or relative.startswith(("web/tests/", "web/strategy_library/")):
+            continue
+        nodes = list(ast.walk(_tree(relative)))
+        names = {
+            value
+            for node in nodes
+            for field in ("id", "attr", "arg", "name")
+            if isinstance(value := getattr(node, field, None), str)
+        }
+        names.update(node.value for node in nodes if isinstance(node, ast.Constant) and isinstance(node.value, str))
+        if found := sorted(token for token in retired if any(token in name for name in names)):
+            violations.append((relative, found))
+    assert violations == []
+    merge = _tree("backtest/netvalue/merge.py")
+    assert not any(
+        isinstance(node, ast.Call)
+        and (getattr(node.func, "id", None) == "setattr" or getattr(node.func, "attr", None) == "setattr")
+        for node in ast.walk(merge)
+    )
 
 
 def _module_functions(relative: str) -> set[str]:
@@ -68,7 +95,7 @@ def test_panel_cli_has_no_private_helper_mirroring() -> None:
     assert "_configure_runtime" not in source
     assert "_legacy_" not in source
     assert "panel_build_sources" not in source
-    assert "from tools.panel_build_runtime import main" in source
+    assert "from tools._support.panel_build_runtime import main" in source
 
 
 def test_update_data_tool_has_no_lazy_pro_compatibility_proxy() -> None:

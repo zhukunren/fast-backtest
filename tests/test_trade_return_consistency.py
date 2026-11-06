@@ -6,6 +6,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from tests_support.broker_fixtures import make_execution_policy_cfg as _fake_cfg
+
 # Ensure repo root is on sys.path when running from tests/.
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -35,44 +37,6 @@ def _make_df():
             "direction": [DIRECTION_BUY, DIRECTION_SELL, ""],
             "volume": [1000, 1000, 1000],
         }
-    )
-
-
-def _fake_cfg():
-    portfolio = SimpleNamespace(
-        lot_size=1,
-        cash_buffer_pct=0.0,
-        allow_partial_fill=True,
-        initial_capital=1000.0,
-        engine="slot",
-        max_gross_exposure=1.0,
-        max_single_position_pct=1.0,
-    )
-    trade_constraints = SimpleNamespace(
-        enable_no_trade_day=False,
-        enable_limit=False,
-        enable_volume_limit=False,
-        limit_up_pct=0.1,
-        limit_down_pct=0.1,
-        max_participation_rate=1.0,
-    )
-    transaction_cost = SimpleNamespace(
-        enable=False,
-        commission_rate=0.0,
-        stamp_duty_rate=0.0,
-        slippage_bps=0.0,
-        min_commission=0.0,
-        include_buy_commission=True,
-        include_sell_commission=True,
-    )
-    performance = SimpleNamespace(net_value_jit=False)
-    run = SimpleNamespace(exec_sell_timing="next_open", exec_allow_intraday=False, exec_shift_t1=False)
-    return SimpleNamespace(
-        portfolio=portfolio,
-        trade_constraints=trade_constraints,
-        transaction_cost=transaction_cost,
-        performance=performance,
-        run=run,
     )
 
 

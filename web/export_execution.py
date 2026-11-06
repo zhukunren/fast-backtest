@@ -6,6 +6,7 @@ from typing import Any
 
 import pandas as pd
 
+from backtest.reporting.fills_ledger import ordered_ledger_fills, vectorized_fill_records
 from backtest.result import AssessPayload, CurvePayload, LedgerExecutionArtifacts, RunResult
 from web.export_common import (
     EXECUTION_COLUMNS,
@@ -128,27 +129,7 @@ def _build_execution_rows_from_broker_fills(result: RunResult) -> list[dict[str,
         return []
 
     rows: list[dict[str, Any]] = []
-    frames: list[pd.DataFrame] = []
-    if not execution.fills_df.empty:
-        base_df = execution.fills_df.copy()
-        if "source" in base_df.columns and not execution.risk_fills_df.empty:
-            source_series = base_df["source"].astype(str).str.strip().str.lower()
-            base_df = base_df.loc[~source_series.eq("risk")].copy()
-        frames.append(base_df)
-    if not execution.risk_fills_df.empty:
-        frames.append(execution.risk_fills_df.copy())
-    if not frames:
-        return []
-
-    work = pd.concat(frames, ignore_index=True)
-    if "trade_date" in work.columns:
-        work["_seq"] = pd.Series(range(len(work)), index=work.index, dtype="int64")
-        if "order_id" in work.columns:
-            order_num = work["order_id"].astype(str).str.extract(r"(\d+)$", expand=False)
-            work["_order_num"] = pd.to_numeric(order_num, errors="coerce")
-        else:
-            work["_order_num"] = pd.Series(float("nan"), index=work.index, dtype="float64")
-        work = work.sort_values(["trade_date", "_order_num", "_seq"], kind="mergesort").reset_index(drop=True)
+    work = ordered_ledger_fills(execution, coerce_dates=False, keep_empty_base=True)
     for _, record in work.iterrows():
         side = str(record.get("side", "")).strip().lower()
         direction = "买入" if side == "buy" else ("卖出" if side == "sell" else str(record.get("side", "") or ""))
@@ -268,94 +249,22 @@ def _build_order_rows_from_portfolio_orders(result: RunResult) -> tuple[list[dic
 
 
 def _build_execution_rows_from_return_frames(result: RunResult) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    for slot_name, df in _sorted_return_frames(result):
-        if not isinstance(df, pd.DataFrame) or df.empty:
-            continue
-        required = {"trade_date", "stock_code", "buy_price", "sell_price"}
-        if not required.issubset(df.columns):
-            continue
-
-        work = df.copy()
-        work = work.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
-        shares = pd.to_numeric(work["shares"], errors="coerce").fillna(0.0) if "shares" in work.columns else None
-        prev_shares = shares.shift(1).fillna(0.0) if isinstance(shares, pd.Series) else None
-        buy_price = pd.to_numeric(work["buy_price"], errors="coerce")
-        sell_price = pd.to_numeric(work["sell_price"], errors="coerce")
-        commission = (
-            pd.to_numeric(work["commission"], errors="coerce")
-            if "commission" in work.columns
-            else pd.Series(0.0, index=work.index)
+    rows = []
+    for slot, record, side, qty, price, costs, note in vectorized_fill_records(
+        _sorted_return_frames(result), coerce_dates=False, include_costs=True
+    ):
+        _append_execution_row(
+            rows,
+            trade_date=record.get("trade_date"),
+            portfolio=_slot_label(slot),
+            stock_code=str(record.get("stock_code", "") or ""),
+            direction="买入" if side == "buy" else "卖出",
+            shares=qty,
+            price=price,
+            source="策略",
+            note=note,
+            **costs,
         )
-        stamp_tax = (
-            pd.to_numeric(work["stamp_tax"], errors="coerce")
-            if "stamp_tax" in work.columns
-            else pd.Series(0.0, index=work.index)
-        )
-        slippage = (
-            pd.to_numeric(work["slippage_cost"], errors="coerce")
-            if "slippage_cost" in work.columns
-            else pd.Series(0.0, index=work.index)
-        )
-        total_cost = (
-            pd.to_numeric(work["total_cost"], errors="coerce")
-            if "total_cost" in work.columns
-            else pd.Series(0.0, index=work.index)
-        )
-        portfolio_label = _slot_label(slot_name)
-
-        for idx, record in work.iterrows():
-            has_buy = pd.notna(buy_price.iloc[idx])
-            has_sell = pd.notna(sell_price.iloc[idx])
-            if not has_buy and not has_sell:
-                continue
-
-            buy_qty = (
-                max(float(shares.iloc[idx] - prev_shares.iloc[idx]), 0.0)
-                if has_buy and isinstance(shares, pd.Series) and isinstance(prev_shares, pd.Series)
-                else None
-            )
-            sell_qty = (
-                max(float(prev_shares.iloc[idx] - shares.iloc[idx]), 0.0)
-                if has_sell and isinstance(shares, pd.Series) and isinstance(prev_shares, pd.Series)
-                else None
-            )
-            shared_cost_note = "；同日同时买卖，处理后持仓帧成本未拆分" if has_buy and has_sell else ""
-            missing_detail_note = "" if "shares" in work.columns else "处理后持仓帧未提供股数与费用明细"
-            combined_note = "；".join(part for part in (shared_cost_note.lstrip("；"), missing_detail_note) if part)
-
-            if has_buy:
-                _append_execution_row(
-                    rows,
-                    trade_date=record.get("trade_date"),
-                    portfolio=portfolio_label,
-                    stock_code=str(record.get("stock_code", "") or ""),
-                    direction="买入",
-                    shares=buy_qty,
-                    price=buy_price.iloc[idx],
-                    commission=None if has_sell or "commission" not in work.columns else commission.iloc[idx],
-                    stamp_tax=None if has_sell or "stamp_tax" not in work.columns else stamp_tax.iloc[idx],
-                    slippage_cost=None if has_sell or "slippage_cost" not in work.columns else slippage.iloc[idx],
-                    total_cost=None if has_sell or "total_cost" not in work.columns else total_cost.iloc[idx],
-                    source="策略",
-                    note=combined_note,
-                )
-            if has_sell:
-                _append_execution_row(
-                    rows,
-                    trade_date=record.get("trade_date"),
-                    portfolio=portfolio_label,
-                    stock_code=str(record.get("stock_code", "") or ""),
-                    direction="卖出",
-                    shares=sell_qty,
-                    price=sell_price.iloc[idx],
-                    commission=None if has_buy or "commission" not in work.columns else commission.iloc[idx],
-                    stamp_tax=None if has_buy or "stamp_tax" not in work.columns else stamp_tax.iloc[idx],
-                    slippage_cost=None if has_buy or "slippage_cost" not in work.columns else slippage.iloc[idx],
-                    total_cost=None if has_buy or "total_cost" not in work.columns else total_cost.iloc[idx],
-                    source="策略",
-                    note=combined_note,
-                )
     return rows
 
 

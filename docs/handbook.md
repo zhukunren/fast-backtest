@@ -78,7 +78,7 @@ CLI、Web 和作者工具共用同一会话入口，按“解析请求 → 准�
   交易段投影；同一计算结果可生成评估报告，无需再次执行账户。`runner` 保留准备后路由、
   计算编排和直接调用适配。准备后的计算入口不写盘，输出暂存、诊断和最终发布由应用会话编排。
 - `web.library_metadata_contract` 统一拥有本地源码 identity、目录边界和描述 manifest 的
-  schema/hash fail-closed 校验；`web.library_runtime_batch` 保留顺序批量入口与 progress lease。
+  schema/hash fail-closed 校验；批量入口统一为 `web.library_queue_runtime.submit_library_backtest`。
   Web API 的有限队列和全局 worker 槽位由 `web.backtest_queue` 管理，`web.library_queue_runtime`
   调度独立进程；worker 在同一请求内复用股票列表和有界 RuntimeHost，每策略有独立 session/context。
   `web.library_metadata`、`web.library_runtime` 保留目录/单策略 facade、日期预检与发布合同，
@@ -500,7 +500,7 @@ perf/hotpath 与带 `external_evidence` marker 的外部验证合同，只由定
 数、owner 到路径映射、门禁数和权威文档数。该字段用于比较“改动是否变容易”，不替代正确性、覆盖率或
 性能门禁。
 
-公共 surface 度量由 `tools/public_surface_metrics.py` 生成并写入 module inventory 审计报告：
+公共 surface 度量由 `tools/_support/public_surface_metrics.py` 生成并写入 module inventory 审计报告：
 公共 CLI 取自工具入口 policy 的 `public` 类别，route 统计只计算 Web 源码中的 route decorator 和
 `add_url_rule` 声明，facade/compatibility 则使用 inventory 的显式路径清单。入口归类和显式路径变更
 仍须更新清单，对外行为由合同测试验证；审计拒绝缺失、重复和非法路径，不要求人工对齐数量。
@@ -514,13 +514,14 @@ perf/hotpath 与带 `external_evidence` marker 的外部验证合同，只由定
 portable gate summary；单份报告不会伪造 flaky rate，只有多次 JUnit 报告才标记
 `flakiness.status=measured` 并计算 flaky case rate。
 
-Web 策略源码漂移由 `python tools/audit_web_strategy_drift.py --check-baseline` 生成并校验诊断报告，基线保存在
-`config/web_strategy_drift_baseline.json`。报告要求每个 Web owner 都有独立参考对照，区分字节同步、源码漂移和
-规范化信号逻辑漂移；比较结果不是金融等价证明，也不授权自动复制、互相导入或抽取跨策略公共公式。每个策略模块
-保持独立所有权，`--fail-on-logic-drift` 只在人工确认保留或退役 owner 后使用。
-
-确认策略迁移或 owner 变更后，才允许显式运行
-`python tools/audit_web_strategy_drift.py --update-baseline` 更新基线，并同步提交对应策略回归和说明。
+日常 required 使用 `python tools/audit_web_strategy_drift.py --current-catalog` 检查当前配置拥有的目录。
+正常增删与独立参考漂移记作诊断；活动条目缺源码或非法配置仍失败。旧信任哈希不代表活动 owner，
+新增源码不自动获信。显式 `--check-baseline` 严格比较冻结来源；`--update-baseline` 仍需确认迁移及回归依据。
+两种模式不混用、不自动更新历史，也不构成金融等价证明或跨策略同步授权。
+框架测试使用最小能力样例，当前策略按目录参数化；删除业务策略不删除框架覆盖。
+默认 retired-panel 检查配置使用的来源；其余草稿可加 `--include-drafts` 诊断，真实回测不变量始终生效。
+新策略参加现有参数化检查和真实目标回测；框架缺陷只新增最小复现，不复制整套业务策略作永久样例。
+细节与测试入口见 [策略生命周期验证](validation/pydantic.md#策略生命周期验证)。
 
 活动产品源码的本地 import graph 由 `python tools/audit_dependency_graph.py` 审计，当前要求依赖环数量为零。
 该审计解析本地模块和相对导入，不执行模块；新增环必须先按 owner 重排依赖或下沉共享合同，不能加入静态豁免。
@@ -541,15 +542,15 @@ python tools/hotpath_smoke.py --quick
 读取或更新 canonical baseline，也不提供性能回退证明。CI/full 和 release 仍使用不带 `--quick` 的正式
 协议并 fail closed。
 
-PIT 数据专项审计和 mark-to-market 活动路径审计：
+PIT 数据专项审计和期末估值回归：
 
 ```powershell
 python tools/data_quality_audit.py --target pit-dataset --input <pit-dataset.csv>
-python tools/audit_mark_to_market_paths.py --json-out output/tools/p5_mark_to_market_path_audit.json
+python -m pytest tests/test_retired_compatibility_paths.py tests/test_panel_native_selection.py tests/test_offline_accounting_invariants.py tests/test_config_validation.py tests/test_dynamic_target_preflight.py -q
 ```
 
-前者检查 bitemporal key、有效区间、可见时间和规范行序；后者检查活动执行代码没有旧窗口强平或
-`tradable_only` 分支，并确认 TopN/净值 owner 的结构性接线。配置兼容字段只允许出现在明确的兼容校验 owner。
+前者检查 bitemporal key、有效区间、可见时间和规范行序；后者检查旧协议符号、TopN 实际结果与
+因果性、期末账户估值及非法配置拒绝。旧独立字符串审计已退役，净值 owner 的约束由边界回归覆盖。
 
 修改模板、scaffold、capability、策略公共 API、静态检查、Codex 工具或作者文档时必须运行：
 

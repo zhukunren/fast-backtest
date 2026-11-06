@@ -186,27 +186,6 @@ def calc_trade_costs(
     return CostBreakdown(commission=commission, stamp_tax=stamp_tax, slippage_cost=0.0, total=total)
 
 
-def cost_from_config(cfg, *, side: Side, notional: float, slippage_cost: float = 0.0) -> CostBreakdown:
-    tc = _resolve_tc(cfg)
-    if tc is None:
-        return CostBreakdown(commission=0.0, stamp_tax=0.0, slippage_cost=slippage_cost, total=0.0)
-    breakdown = calc_trade_costs(
-        notional,
-        side=side,
-        commission_rate=_to_float(getattr(tc, "commission_rate", 0.0), 0.0),
-        min_commission=_to_float(getattr(tc, "min_commission", 0.0), 0.0),
-        stamp_duty_rate=_to_float(getattr(tc, "stamp_duty_rate", 0.0), 0.0),
-        include_buy_commission=bool(getattr(tc, "include_buy_commission", True)),
-        include_sell_commission=bool(getattr(tc, "include_sell_commission", True)),
-    )
-    if slippage_cost:
-        total = breakdown.total + slippage_cost
-        return CostBreakdown(
-            commission=breakdown.commission, stamp_tax=breakdown.stamp_tax, slippage_cost=slippage_cost, total=total
-        )
-    return breakdown
-
-
 def legacy_cost_rate(cfg, *, side: Side) -> float:
     """Return the documented rate approximation for close-frame compatibility.
 
@@ -400,7 +379,6 @@ __all__ = [
     "calc_stamp_duty",
     "calc_trade_costs",
     "calculate_execution_cost",
-    "cost_from_config",
     "fill_totals",
     "get_tc",
     "is_cost_enabled",

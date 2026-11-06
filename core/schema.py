@@ -1,9 +1,8 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Iterable, List, Tuple
 
-from core.constants import COL_STOCK_CODE, COL_TRADE_DATE, SIGNAL_COL_DIRECTION
+from core.constants import COL_TRADE_DATE
 from core.exceptions import DataValidationError
 
 SIGNAL_NORMALIZED_ATTR = "_normalized_signal_frame"
@@ -40,33 +39,6 @@ def _extract_sort_columns(sort_spec: object) -> list[str]:
     return cols
 
 
-@dataclass(frozen=True)
-class SignalSchema:
-    """
-    统一的信号列契约。
-
-    required_cols: 必须存在的列
-    sort_spec: [(col, asc)] 形式，不含 trade_date
-    """
-
-    required_cols: Tuple[str, ...] = (
-        COL_TRADE_DATE,
-        COL_STOCK_CODE,
-        "open",
-        "high",
-        "low",
-        "close",
-        SIGNAL_COL_DIRECTION,
-    )
-    sort_spec: Tuple[Tuple[str, bool], ...] = ()
-
-
-def ensure_required_columns(df, schema: SignalSchema) -> None:
-    missing = [c for c in schema.required_cols if c not in df.columns]
-    if missing:
-        raise DataValidationError(f"信号缺少必需列: {missing}")
-
-
 def normalize_sort_spec(spec: Iterable, allow_empty: bool = False) -> List[Tuple[str, bool]]:
     out: List[Tuple[str, bool]] = []
     for item in spec:
@@ -92,11 +64,4 @@ def normalize_sort_spec(spec: Iterable, allow_empty: bool = False) -> List[Tuple
     return out
 
 
-__all__ = [
-    "PRICE_NORMALIZED_ATTR",
-    "SIGNAL_NORMALIZED_ATTR",
-    "SIGNAL_SORTED_DATE_CODE_ATTR",
-    "SignalSchema",
-    "ensure_required_columns",
-    "normalize_sort_spec",
-]
+__all__ = ["PRICE_NORMALIZED_ATTR", "SIGNAL_NORMALIZED_ATTR", "SIGNAL_SORTED_DATE_CODE_ATTR", "normalize_sort_spec"]

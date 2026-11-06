@@ -10,11 +10,11 @@ from typing import Any, cast
 
 from web import library_cache
 from web.cache_generation import web_cache_current_pointer_path
+from web.library_analysis import derive_curve_metrics as _derive_curve_metrics
+from web.library_analysis import normalize_drawdown_metric as _normalize_drawdown_metric
 from web.library_catalog_entry import build_library_entry as _build_library_entry
 from web.library_catalog_entry import scan_library_entries as _scan_library_entries_impl
 from web.library_catalog_entry import sort_library_entries as _sort_library_entries  # noqa: F401 - test owner handle
-from web.library_catalog_metrics import derive_curve_metrics as _derive_curve_metrics
-from web.library_catalog_metrics import normalize_drawdown_metric as _normalize_drawdown_metric
 from web.library_catalog_views import build_catalog_evaluation as _build_catalog_evaluation
 from web.library_catalog_views import build_catalog_filters as _build_catalog_filters
 from web.library_catalog_views import build_catalog_overview as _build_catalog_overview

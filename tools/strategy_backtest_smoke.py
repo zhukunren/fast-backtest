@@ -21,7 +21,11 @@ from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 from uuid import uuid4
+
+if TYPE_CHECKING:
+    from backtest.context import PreparedBacktest
 
 import numpy as np
 import pandas as pd
@@ -295,10 +299,12 @@ def prepare_smoke_fixture(
     return SmokeFixture(sample_dir=sample_dir, stock_codes=(stock_code,), board_member_dict=member_dict)
 
 
-def _load_strategy_target(target: StrategyTarget):
+def _load_strategy_target(target: StrategyTarget, *, reload_module: bool = False):
     from strategies.api import load_strategy_descriptor
 
     source = target.path if target.kind == "web" else target.module
+    if reload_module:
+        return load_strategy_descriptor(source, reload_module=True)
     return load_strategy_descriptor(source)
 
 
@@ -387,104 +393,122 @@ def _target_weight_smoke_overrides(descriptor) -> dict[str, object]:
     }
 
 
+@contextmanager
+def _prepared_target_backtest(
+    target: StrategyTarget, *, fixture: SmokeFixture, start: str, end: str, quiet: bool, owner_capture: bool = False
+) -> Iterator[tuple[PreparedBacktest, str]]:
+    """Prepare the shared local fixture while keeping each caller's execution policy."""
+    import config.app_config as app_config_module
+    from backtest.context import prepare_backtest
+    from config import apply_config_overrides, get_config
+    from core.execution_policy import get_execution_policy
+    from runtime_lifecycle.reset import reset_runtime_state
+
+    reset_runtime_state(clear_strategy_cache=True)
+    descriptor = _load_strategy_target(target, reload_module=owner_capture)
+    strategy = descriptor.strategy
+    meta = getattr(strategy, "STRATEGY_META", {})
+    mode = str(meta.get("execution_mode", "panel") if isinstance(meta, Mapping) else "panel").strip().casefold()
+    if mode not in {"panel", "single", "fixed_rebalance"}:
+        raise ValueError(
+            f"unsupported execution_mode={mode!r}" if owner_capture else f"unsupported strategy execution_mode={mode!r}"
+        )
+    if mode == "fixed_rebalance":
+        target_weights = meta.get("target_weights", {}) if isinstance(meta, Mapping) else {}
+        if not isinstance(target_weights, Mapping) or not target_weights:
+            raise ValueError(
+                "fixed_rebalance target_weights are missing"
+                if owner_capture
+                else "fixed_rebalance strategy must declare target_weights"
+            )
+        _prepare_fixed_rebalance_fixture(fixture, target_weights=target_weights)
+    dynamic_target_weight = not owner_capture and bool(getattr(descriptor.plan, "uses_target_weights", False))
+    engine = "target_weight" if dynamic_target_weight else "fixed_rebalance" if mode == "fixed_rebalance" else "legacy"
+    cfg = apply_config_overrides(
+        get_config(reload=True),
+        {
+            "strategy.module": target.module,
+            "backtest.start_time": start,
+            "backtest.end_time": end,
+            "backtest.offset_days": 0,
+            "mysql.daily_fields": DAILY_FIELDS,
+            "panel.source": "parquet",
+            "panel.path": str((fixture.sample_dir / "panel.parquet").resolve()),
+            "run.compute_metrics": True,
+            "run.run_mode": "single" if mode == "single" else "curve",
+            "run.plot_net_value": False,
+            "run.clear_outputs": False,
+            "run.clear_all_tables": False,
+            "run.quiet": True,
+            "run.check_trade_calendar": False,
+            "run.pydantic_validate": True,
+            "run.pydantic_validate_sample": 50,
+            "performance.state_machine_jit": False,
+            "performance.net_value_jit": False,
+            "portfolio.engine": engine,
+        },
+    )
+    if dynamic_target_weight:
+        cfg = apply_config_overrides(cfg, _target_weight_smoke_overrides(descriptor))
+    if mode == "fixed_rebalance":
+        fixed_overrides = {
+            "fixed_rebalance.target_weights": json.dumps(meta["target_weights"], ensure_ascii=True, sort_keys=True),
+            "fixed_rebalance.symbol_type": str(meta.get("symbol_type", "etf")),
+            "fixed_rebalance.rebalance_frequency": str(meta.get("rebalance_frequency", "month_start")),
+            "fixed_rebalance.rebalance_dates": json.dumps(meta.get("rebalance_dates", []), ensure_ascii=True),
+        }
+        cfg = apply_config_overrides(cfg, fixed_overrides)
+    with app_config_module.config_cache_scope(cfg):
+        if not owner_capture:
+            spec = descriptor.spec
+            risk_cfg = descriptor.risk_control
+            execution_policy = get_execution_policy(cfg)
+        from contextlib import ExitStack
+
+        try:
+            with ExitStack() as output_scope:
+                if quiet:
+                    devnull = output_scope.enter_context(open(os.devnull, "w", encoding="utf-8"))
+                    output_scope.enter_context(redirect_stdout(devnull))
+                    output_scope.enter_context(redirect_stderr(devnull))
+                if owner_capture:
+                    spec = descriptor.spec
+                    execution_policy = get_execution_policy(cfg)
+                    risk_cfg = descriptor.risk_control
+                prepared = prepare_backtest(
+                    start_time=start,
+                    end_time=end,
+                    cfg=cfg,
+                    spec=spec,
+                    execution_policy=execution_policy,
+                    risk_cfg=risk_cfg,
+                    stock_code_list=fixture.stock_codes,
+                    strategy=strategy,
+                    strategy_descriptor=descriptor,
+                    artifact_policy="full" if owner_capture else "none",
+                )
+                yield prepared, mode
+        finally:
+            if not owner_capture:
+                reset_runtime_state(clear_strategy_cache=True)
+
+
 def _run_target_backtest(
     target: StrategyTarget, *, fixture: SmokeFixture, output_root: Path, start: str, end: str, quiet: bool
 ) -> StrategySmokeResult:
     t0 = time.perf_counter()
     try:
-        import config.app_config as app_config_module
-        from backtest.context import prepare_backtest
         from backtest.orchestration import run_prepared_backtest
-        from config import apply_config_overrides, get_config
-        from core.execution_policy import get_execution_policy
-        from runtime_lifecycle.reset import reset_runtime_state
 
         env = _build_env(
             fixture.sample_dir, output_root, target=target, start=start, end=end, stock_code=fixture.stock_codes[0]
         )
         with temporary_env(env), patched_board_member_source(fixture.board_member_dict):
-            reset_runtime_state(clear_strategy_cache=True)
-            descriptor = _load_strategy_target(target)
-            strategy = descriptor.strategy
-            meta = getattr(strategy, "STRATEGY_META", {})
-            mode = str(meta.get("execution_mode", "panel") if isinstance(meta, Mapping) else "panel").strip().casefold()
-            if mode not in {"panel", "single", "fixed_rebalance"}:
-                raise ValueError(f"unsupported strategy execution_mode={mode!r}")
-            if mode == "fixed_rebalance":
-                target_weights = meta.get("target_weights", {}) if isinstance(meta, Mapping) else {}
-                if not isinstance(target_weights, Mapping) or not target_weights:
-                    raise ValueError("fixed_rebalance strategy must declare target_weights")
-                _prepare_fixed_rebalance_fixture(fixture, target_weights=target_weights)
-            dynamic_target_weight = bool(getattr(descriptor.plan, "uses_target_weights", False))
-            engine = (
-                "target_weight"
-                if dynamic_target_weight
-                else "fixed_rebalance"
-                if mode == "fixed_rebalance"
-                else "legacy"
-            )
-            cfg = apply_config_overrides(
-                get_config(reload=True),
-                {
-                    "strategy.module": target.module,
-                    "backtest.start_time": start,
-                    "backtest.end_time": end,
-                    "backtest.offset_days": 0,
-                    "mysql.daily_fields": DAILY_FIELDS,
-                    "panel.source": "parquet",
-                    "panel.path": str((fixture.sample_dir / "panel.parquet").resolve()),
-                    "run.compute_metrics": True,
-                    "run.run_mode": "single" if mode == "single" else "curve",
-                    "run.plot_net_value": False,
-                    "run.clear_outputs": False,
-                    "run.clear_all_tables": False,
-                    "run.quiet": True,
-                    "run.check_trade_calendar": False,
-                    "run.pydantic_validate": True,
-                    "run.pydantic_validate_sample": 50,
-                    "performance.state_machine_jit": False,
-                    "performance.net_value_jit": False,
-                    "portfolio.engine": engine,
-                },
-            )
-            if dynamic_target_weight:
-                cfg = apply_config_overrides(cfg, _target_weight_smoke_overrides(descriptor))
-            if mode == "fixed_rebalance":
-                fixed_overrides = {
-                    "fixed_rebalance.target_weights": json.dumps(
-                        meta["target_weights"], ensure_ascii=True, sort_keys=True
-                    ),
-                    "fixed_rebalance.symbol_type": str(meta.get("symbol_type", "etf")),
-                    "fixed_rebalance.rebalance_frequency": str(meta.get("rebalance_frequency", "month_start")),
-                    "fixed_rebalance.rebalance_dates": json.dumps(meta.get("rebalance_dates", []), ensure_ascii=True),
-                }
-                cfg = apply_config_overrides(cfg, fixed_overrides)
-            with app_config_module.config_cache_scope(cfg):
-                spec = descriptor.spec
-                risk_cfg = descriptor.risk_control
-                execution_policy = get_execution_policy(cfg)
-                from contextlib import ExitStack
-
-                try:
-                    with ExitStack() as output_scope:
-                        if quiet:
-                            devnull = output_scope.enter_context(open(os.devnull, "w", encoding="utf-8"))
-                            output_scope.enter_context(redirect_stdout(devnull))
-                            output_scope.enter_context(redirect_stderr(devnull))
-                        prepared = prepare_backtest(
-                            start_time=start,
-                            end_time=end,
-                            cfg=cfg,
-                            spec=spec,
-                            execution_policy=execution_policy,
-                            risk_cfg=risk_cfg,
-                            stock_code_list=fixture.stock_codes,
-                            strategy=strategy,
-                            strategy_descriptor=descriptor,
-                        )
-                        result = run_prepared_backtest(prepared)
-                finally:
-                    reset_runtime_state(clear_strategy_cache=True)
+            with _prepared_target_backtest(target, fixture=fixture, start=start, end=end, quiet=quiet) as (
+                prepared,
+                _mode,
+            ):
+                result = run_prepared_backtest(prepared)
 
         from tools.rewrite_acceptance import financial_digest_from_result
 

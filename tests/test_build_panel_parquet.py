@@ -6,20 +6,20 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-import tools.panel_build_config as panel_build_config
-import tools.panel_build_runtime as panel_build_runtime
-import tools.panel_build_sources as panel_build_sources
+import tools._support.panel_build_config as panel_build_config
+import tools._support.panel_build_runtime as panel_build_runtime
+import tools._support.panel_build_sources as panel_build_sources
 from core.exceptions import DataSourceError, DataValidationError
-from tools.panel_build_config import resolve_workers as _resolve_workers
-from tools.panel_build_outputs import verify_panel_parquet, write_panel_manifest
-from tools.panel_build_runtime import build_panel_parquet, build_parser
-from tools.panel_build_sources import get_tushare_client as _get_tushare_client
-from tools.panel_build_sources import load_tushare_stock_basic as _load_tushare_stock_basic
-from tools.panel_build_sources import manifest_path as _manifest_path
-from tools.panel_build_sources import normalize_columns as _normalize_columns
-from tools.panel_build_sources import parse_include_stock_codes as _parse_include_stock_codes
-from tools.panel_build_sources import table_name_from_stock_code as _table_name_from_stock_code
-from tools.panel_build_stats import VerifyStats
+from tools._support.panel_build_config import resolve_workers as _resolve_workers
+from tools._support.panel_build_outputs import verify_panel_parquet, write_panel_manifest
+from tools._support.panel_build_runtime import build_panel_parquet, build_parser
+from tools._support.panel_build_sources import get_tushare_client as _get_tushare_client
+from tools._support.panel_build_sources import load_tushare_stock_basic as _load_tushare_stock_basic
+from tools._support.panel_build_sources import manifest_path as _manifest_path
+from tools._support.panel_build_sources import normalize_columns as _normalize_columns
+from tools._support.panel_build_sources import parse_include_stock_codes as _parse_include_stock_codes
+from tools._support.panel_build_sources import table_name_from_stock_code as _table_name_from_stock_code
+from tools._support.panel_build_stats import VerifyStats
 
 
 class _FakePro:

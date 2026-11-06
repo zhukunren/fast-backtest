@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import sqlite3
-from contextlib import nullcontext
 from types import SimpleNamespace
 
 import pandas as pd
@@ -9,9 +8,11 @@ import pytest
 
 from tests_support.library_owners import library
 from tests_support.run_result_factory import curve_result
-from web import library_runtime_batch
+from web import library_queue_runtime
+from web.backtest_queue import WebBacktestQueue, WebWorkerSettings
 from web.cache_generation import resolve_current_web_cache
 from web.task_coordinator import SharedProgressState, SQLiteTaskStore
+from web.task_lease import task_lease_scope
 
 pytestmark = pytest.mark.integration
 
@@ -28,10 +29,10 @@ def test_replaced_batch_worker_cannot_publish_success_or_failure(tmp_path, monke
     monkeypatch.setattr(library, "build_library_run_overrides", lambda *args, **kwargs: {})
     monkeypatch.setattr(library, "_read_benchmark_daily", lambda *args, **kwargs: None)
     path = tmp_path / "tasks.sqlite3"
-    state = SharedProgressState(
-        store=SQLiteTaskStore(path, lease_timeout_sec=30), state_key="backtest", current_key="current"
-    )
-    monkeypatch.setattr(state, "_start_heartbeat", lambda _lease: None)
+    owner = WebBacktestQueue(SQLiteTaskStore(path, lease_timeout_sec=30))
+    settings = WebWorkerSettings(workers=1)
+    lease = owner.enqueue(["demo"], settings)
+    lease.stop_heartbeat()
     replacements = []
     persisted = []
     monkeypatch.setattr(library, "_persist_library_outputs", lambda *args, **kwargs: persisted.append(True))
@@ -41,8 +42,7 @@ def test_replaced_batch_worker_cannot_publish_success_or_failure(tmp_path, monke
             connection.execute(
                 "UPDATE web_task_state SET updated_at = 1, payload_json = json_set(payload_json, '$.updated_at', 1)"
             )
-        replacement = state.start_task(total=1, task_id="replacement")
-        assert replacement is not None
+        replacement = owner.enqueue(["demo"], settings)
         replacements.append(replacement)
         from web.library_cache_publication import _write_failure_cache
 
@@ -66,29 +66,40 @@ def test_replaced_batch_worker_cannot_publish_success_or_failure(tmp_path, monke
             outcome=None,
         )
 
-    class ImmediateThread:
-        def __init__(self, *, target, **kwargs):
-            self.target = target
+    class Worker:
+        def __init__(self, *, slot, lease, **kwargs):
+            self.slot = slot
+            self.name = ""
+            self.lease = SharedProgressState.attach_worker(lease.worker_binding())
 
-        def start(self):
-            self.target()
+        def submit(self, name, dates, window):
+            self.name, self.dates, self.window = name, dates, window
+
+        def poll(self, timeout):
+            with task_lease_scope(self.lease):
+                return library._run_single(self.name, date_overrides=self.dates, preflight_window=self.window)
+
+        def close(self, **kwargs):
+            pass
 
     monkeypatch.setattr(library, "execute_web_backtest", execute)
-    monkeypatch.setattr(library_runtime_batch.threading, "Thread", ImmediateThread)
+    monkeypatch.setattr(library_queue_runtime, "available_memory_bytes", lambda: 32 * 1024**3)
+    monkeypatch.setattr(library_queue_runtime, "available_commit_bytes", lambda: 32 * 1024**3)
     try:
-        assert library_runtime_batch.start_library_backtest_batch(
-            ["demo"],
-            list_library_fn=lambda: [{"name": "demo"}],
-            preflight_fn=lambda *args, **kwargs: {"demo": {"start_time": "20240101", "end_time": "20240103"}},
-            progress_state=state,
-            batch_stock_basic_scope_fn=nullcontext,
-            run_single_fn=library._run_single,
-            publish_failure_fn=lambda *args, **kwargs: pytest.fail("stale worker published failure"),
-            log_event_fn=lambda *args, **kwargs: None,
+        library_queue_runtime.run_queued_library_task(
+            owner=owner,
+            lease=lease,
+            names=["demo"],
+            dates={},
+            windows={"demo": {"start_time": "20240101", "end_time": "20240103"}},
+            settings=settings,
+            worker_factory=Worker,
         )
         assert resolve_current_web_cache(strategy_dir).generation_id == "replacement-result"
-        assert state.snapshot()["task_id"] == "replacement"
+        assert owner.latest(active_only=True)["task_id"] == replacements[0].task_id
+        assert owner.get(lease.task_id)["status"] == "failed"
         assert persisted == []
+        assert owner.slot_count() == 0
     finally:
         for lease in replacements:
-            lease.finish()
+            lease.cancel()

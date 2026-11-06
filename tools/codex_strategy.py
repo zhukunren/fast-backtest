@@ -1,3 +1,5 @@
+"""策略作者统一入口：能力查询、脚手架、描述、检查、回测与验证。"""
+
 from __future__ import annotations
 
 import argparse

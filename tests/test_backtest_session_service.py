@@ -569,7 +569,7 @@ def test_run_backtest_session_marks_universe_resolution_failure(monkeypatch) -> 
         _ = args, kwargs
         raise RuntimeError("stock source unavailable")
 
-    monkeypatch.setattr(session_service, "_bind_runtime_universe", _raise_universe_failure)
+    monkeypatch.setattr("app.pit_session.bind_runtime_universe", _raise_universe_failure)
 
     with pytest.raises(RuntimeError, match="stock source unavailable"):
         session_service.run_backtest_session(

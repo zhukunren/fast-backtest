@@ -210,7 +210,7 @@ def test_build_all_trade_segments_skips_last_trade_day_next_open(tmp_path: Path)
 
 def test_print_final_summary_for_curve_mode_outputs_actual_segment_metrics(monkeypatch):
     monkeypatch.setattr(
-        "app.run_summary_support.build_benchmark_curves_from_net_value_payload", lambda payload, *, cfg=None: {}
+        "app.run_summary_service.build_benchmark_curves_from_net_value_payload", lambda payload, *, cfg=None: {}
     )
     outputs: list[str] = []
     summary = RunSummaryService()

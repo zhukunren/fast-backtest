@@ -47,7 +47,7 @@ def test_resolve_run_meta_path_defaults_to_pipeline_root(tmp_path: Path, monkeyp
 
 
 def test_dynamic_artifact_manifest_includes_distinct_target_and_actual_position_paths(tmp_path: Path) -> None:
-    from app.run_protocol.artifact_manifest import write_artifact_manifest
+    from app.run_protocol_artifacts import write_artifact_manifest
 
     ctx = build_run_protocol_context(tmp_path)
     ctx.cfg = replace(ctx.cfg, portfolio=replace(ctx.cfg.portfolio, engine="target_weight"))

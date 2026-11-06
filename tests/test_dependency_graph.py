@@ -60,7 +60,9 @@ def test_package_initializer_relative_import_keeps_the_package(tmp_path: Path) -
 def _business_owner(module: str) -> str:
     if module == "app" or module.startswith("strategy_library"):
         return "daily_cli"
-    if module.startswith(("factor_runtime", "factor_library", "quant_runtime", "web.factor_library")):
+    # quant_runtime is the v1.quant_runtime shared owner in module_inventory;
+    # the same shared-to-business prohibition must also cover its own imports.
+    if module.startswith(("factor_runtime", "factor_library", "web.factor_library")):
         return "factor"
     if module.startswith("web"):
         return "web"
@@ -92,6 +94,7 @@ def test_web_uses_shared_session_services_without_importing_cli_entry() -> None:
         if dep == "app" or dep.startswith("app.")
     }
     assert imported_app == {
+        "app.authoring_inputs",
         "app.backtest_session_service",
         "app.session_metadata",
         "app.runtime_host",
@@ -104,6 +107,12 @@ def test_web_uses_shared_session_services_without_importing_cli_entry() -> None:
         if module.startswith("web.") and ".tests." not in module and "app.runtime_host" in deps
     }
     assert runtime_host_consumers == {"web.library_worker"}
+    authoring_input_consumers = {
+        module
+        for module, deps in graph.items()
+        if module.startswith("web.") and ".tests." not in module and "app.authoring_inputs" in deps
+    }
+    assert authoring_input_consumers == {"web.codex_contract", "web.codex_result_projection"}
 
 
 def test_factor_runtime_does_not_import_cli_or_web_implementations() -> None:

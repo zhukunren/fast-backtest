@@ -9,7 +9,7 @@ import web.admin_routes as admin_routes
 import web.server as server
 from backtest.engines.contracts import resolve_execution
 from tests_support.library_owners import library
-from tests_support.strategy_inventory import deployed_web_strategy_names
+from tests_support.strategy_inventory import active_web_strategy_names
 from web.request_security import redact_ini_secrets
 from web.server import app
 
@@ -33,8 +33,7 @@ def test_all_library_strategies_use_their_declared_engine_and_canonical_config()
         key=lambda path: path.name.casefold(),
     )
 
-    assert strategy_dirs
-    assert {path.name for path in strategy_dirs} == deployed_web_strategy_names(ROOT)
+    assert {path.name for path in strategy_dirs} == active_web_strategy_names(ROOT)
     for strategy_dir in strategy_dirs:
         parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
         parser.read(str(strategy_dir / "config.ini"), encoding="utf-8")

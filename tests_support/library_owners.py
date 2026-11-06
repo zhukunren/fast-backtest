@@ -31,7 +31,7 @@ _OWNER_BY_NAME: dict[str, tuple[Any, str]] = {
     "_latest_trade_calendar_day": (library_metadata, "_latest_trade_calendar_day"),
     "_parse_strategy_config": (library_metadata, "_parse_strategy_config"),
     "_persist_library_outputs": (library_cache_publication, "_persist_library_outputs"),
-    "_progress_state": (library_runtime, "_progress_state"),
+    "_progress_state": (task_states, "BACKTEST_PROGRESS"),
     "_probe_latest_panel_data_date": (library_metadata, "_probe_latest_panel_data_date"),
     "_project_root": (library_metadata, "_project_root"),
     "_publish_cache": (library_cache_publication, "_publish_cache"),
@@ -68,9 +68,8 @@ _OWNER_BY_NAME: dict[str, tuple[Any, str]] = {
     "get_library_trades": (library_curves, "get_library_trades"),
     "get_progress": (task_states, "get_backtest_progress"),
     "is_running": (task_states, "is_backtest_running"),
-    "list_library": (library_runtime, "list_library"),
+    "list_library": (library_catalog, "list_library"),
     "reset_progress_state": (task_states, "reset_backtest_progress"),
-    "start_library_backtest": (library_runtime, "start_library_backtest"),
 }
 
 

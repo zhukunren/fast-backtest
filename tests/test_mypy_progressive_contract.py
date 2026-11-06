@@ -47,7 +47,6 @@ PROGRESSIVE_GROUPS = {
     ),
     "web_library_runtime": (
         "web/library_metadata_contract.py",
-        "web/library_runtime_batch.py",
         "web/library_worker_contract.py",
         "web/library_worker_process.py",
         "web/library_queue_runtime.py",

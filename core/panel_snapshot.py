@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from core.output_utils import canonical_json_bytes as _json_bytes
+from core.output_utils import write_json_atomic as _write_json_atomic
 from core.panel_identity import (
     DataIdentityError,
     canonical_manifest_hash,
@@ -57,23 +59,6 @@ def _validate_dataset_id(value: object) -> str:
     if not _DATASET_ID_RE.fullmatch(dataset_id):
         raise PanelSnapshotError(f"invalid panel dataset_id: {value!r}")
     return dataset_id
-
-
-def _json_bytes(payload: dict[str, Any]) -> bytes:
-    return (json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n").encode("utf-8")
-
-
-def _write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.{uuid4().hex}.tmp")
-    try:
-        tmp.write_bytes(_json_bytes(payload))
-        os.replace(tmp, path)
-    finally:
-        try:
-            tmp.unlink()
-        except FileNotFoundError:
-            pass
 
 
 def _load_json(path: Path) -> dict[str, Any]:

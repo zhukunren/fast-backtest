@@ -9,8 +9,8 @@ import pandas as pd
 
 from backtest.panel_native import QuoteStore, SelectionBatch
 from core.constants import COL_STOCK_CODE, COL_TRADE_DATE, DIRECTION_BUY, DIRECTION_SELL, SIGNAL_COL_DIRECTION
-from core.exceptions import DataValidationError
-from core.invariants import ensure_trade_date_normalized
+from core.exceptions import DataValidationError, TradeSegmentError
+from core.invariants import assert_sorted_unique, ensure_trade_date_normalized
 from core.logging import log_info, log_warn
 
 from ..broker.plan import TradePlan, build_trade_plan
@@ -185,4 +185,54 @@ def build_all_trade_segments(
     )
 
 
-__all__ = ["build_all_trade_segments"]
+def extract_trade_segment(
+    price_df: pd.DataFrame, start_date: pd.Timestamp, *, preprocessed: bool = False
+) -> pd.DataFrame:
+    """Extract the public raw-signal segment, retaining the post-sell row."""
+    if price_df is None or len(price_df) == 0:
+        raise TradeSegmentError("price_df 为空，无法提取交易段落。")
+    if COL_TRADE_DATE not in price_df.columns:
+        raise TradeSegmentError("price_df 缺少 trade_date 列，无法提取交易段落。")
+    if preprocessed:
+        if not pd.api.types.is_datetime64_any_dtype(price_df[COL_TRADE_DATE]):
+            raise TradeSegmentError("preprocessed=True 但 price_df['trade_date'] 不是 datetime64 类型。")
+        frame = price_df if isinstance(price_df.index, pd.RangeIndex) else price_df.reset_index(drop=True)
+    else:
+        frame = ensure_trade_date_normalized(price_df.copy(), col=COL_TRADE_DATE)
+        frame = frame.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
+        assert_sorted_unique(frame, [COL_TRADE_DATE], name="price_df trade_date")
+    columns = [COL_TRADE_DATE, COL_STOCK_CODE, "open", "close", "high", "low", SIGNAL_COL_DIRECTION]
+    missing = [column for column in columns if column not in frame.columns]
+    if missing:
+        raise TradeSegmentError(f"price_df 缺少列 {missing}，无法提取交易段落。")
+    start = pd.Timestamp(start_date).normalize()
+    buys = frame.index[(frame[SIGNAL_COL_DIRECTION] == DIRECTION_BUY) & (frame[COL_TRADE_DATE] == start)]
+    if buys.empty:
+        raise TradeSegmentError(f"提取交易段落失败：没有找到买入信号 trade_date={start}（price_df 内无对应 buy）。")
+    first = int(buys[0])
+    if first >= len(frame) - 1:
+        raise TradeSegmentError(
+            f"提取交易段落失败：买入信号位于样本最后一天 trade_date={start}，无法 next-bar-open 成交。"
+        )
+    tail = frame.iloc[first + 1 :]
+    sells = tail.index[tail[SIGNAL_COL_DIRECTION] == DIRECTION_SELL]
+    window_end_mark = sells.empty
+    extra_day = not window_end_mark and int(sells[0]) + 1 < len(frame)
+    last = len(frame) - 1 if window_end_mark else int(sells[0]) + int(extra_day)
+    selected = columns + (["volume"] if "volume" in frame.columns else [])
+    segment = frame.iloc[first : last + 1][selected].copy()
+    if "volume" not in segment.columns:
+        segment["volume"] = np.nan
+    segment = segment[[*columns, "volume"]]
+    segment["window_end_mark"] = False
+    if isinstance(segment[SIGNAL_COL_DIRECTION].dtype, pd.CategoricalDtype):
+        segment[SIGNAL_COL_DIRECTION] = segment[SIGNAL_COL_DIRECTION].astype(object)
+    if not segment.empty:
+        if window_end_mark:
+            segment.loc[segment.index[-1], "window_end_mark"] = True
+        elif extra_day:
+            segment.loc[segment.index[-1], SIGNAL_COL_DIRECTION] = np.nan
+    return segment
+
+
+__all__ = ["build_all_trade_segments", "extract_trade_segment"]

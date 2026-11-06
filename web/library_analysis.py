@@ -6,22 +6,8 @@ import math
 from datetime import datetime
 from typing import Any
 
-from backtest.reporting.market_state import compute_market_state_from_net_value_payload
-
-
-def _normalize_yyyymmdd_text(value: Any) -> str:
-    text = str(value or "").strip()
-    if not text:
-        return ""
-    for fmt in ("%Y%m%d", "%Y-%m-%d"):
-        try:
-            return datetime.strptime(text, fmt).strftime("%Y%m%d")
-        except ValueError:
-            continue
-    try:
-        return datetime.fromisoformat(text).strftime("%Y%m%d")
-    except ValueError:
-        return text.replace("-", "")
+from backtest.reporting.market_state import _curve_max_drawdown as _curve_max_drawdown
+from web.library_metadata import _normalize_yyyymmdd_text
 
 
 def _coerce_finite_float(value: Any) -> float | None:
@@ -53,19 +39,6 @@ def _extract_net_value_points(nv_data: dict[str, Any]) -> list[dict[str, Any]]:
             continue
         by_date[date_key] = {"date_key": date_key, "date": _display_yyyymmdd(date_key), "net_value": value}
     return [by_date[key] for key in sorted(by_date, key=str.casefold)]
-
-
-def _curve_max_drawdown(values: list[float]) -> float:
-    if not values:
-        return 0.0
-    peak = values[0]
-    max_drawdown = 0.0
-    for value in values:
-        if value > peak:
-            peak = value
-        if peak > 0:
-            max_drawdown = max(max_drawdown, 1.0 - value / peak)
-    return max_drawdown
 
 
 def _drawdown_series_from_values(values: list[float], *, initial_value: float | None = None) -> list[float]:
@@ -286,72 +259,6 @@ def _round_optional(value: Any, digits: int = 6) -> float | None:
     return round(num, digits) if num is not None else None
 
 
-def _stddev(values: list[float]) -> float:
-    if len(values) < 2:
-        return 0.0
-    mean = sum(values) / len(values)
-    variance = sum((value - mean) ** 2 for value in values) / len(values)
-    return math.sqrt(variance) if variance > 0 else 0.0
-
-
-def _compound_return(returns: list[float]) -> float:
-    value = 1.0
-    for item in returns:
-        value *= 1.0 + item
-    return value - 1.0
-
-
-def _stats_from_returns(returns: list[float], *, benchmark_returns: list[float] | None = None) -> dict[str, Any]:
-    clean_returns = [value for value in returns if math.isfinite(value)]
-    if not clean_returns:
-        return {
-            "day_count": 0,
-            "return": None,
-            "benchmark_return": None,
-            "excess_return": None,
-            "ann_return": None,
-            "max_drawdown": None,
-            "positive_day_ratio": None,
-            "avg_daily_return": None,
-            "volatility": None,
-        }
-    curve = [1.0]
-    for value in clean_returns:
-        curve.append(curve[-1] * (1.0 + value))
-    total_return = curve[-1] - 1.0
-    benchmark_return = None
-    if benchmark_returns is not None:
-        clean_benchmark = [value for value in benchmark_returns if math.isfinite(value)]
-        if clean_benchmark:
-            benchmark_return = _compound_return(clean_benchmark)
-    ann_return = (1.0 + total_return) ** (250.0 / len(clean_returns)) - 1.0 if total_return > -1.0 else None
-    volatility = _stddev(clean_returns) * math.sqrt(250.0)
-    return {
-        "day_count": len(clean_returns),
-        "return": round(total_return, 6),
-        "benchmark_return": round(benchmark_return, 6) if benchmark_return is not None else None,
-        "excess_return": round(total_return - benchmark_return, 6) if benchmark_return is not None else None,
-        "ann_return": round(ann_return, 6) if ann_return is not None else None,
-        "max_drawdown": round(_curve_max_drawdown(curve), 6),
-        "positive_day_ratio": round(sum(1 for value in clean_returns if value > 0) / len(clean_returns), 6),
-        "avg_daily_return": round(sum(clean_returns) / len(clean_returns), 6),
-        "volatility": round(volatility, 6),
-    }
-
-
-def _market_state_bucket(observations: list[dict[str, Any]], *, key: str, value: str, label: str) -> dict[str, Any]:
-    rows = [item for item in observations if item.get(key) == value]
-    stats = _stats_from_returns(
-        [float(item["strategy_return"]) for item in rows],
-        benchmark_returns=[float(item["benchmark_return"]) for item in rows],
-    )
-    return {"state": value, "label": label, **stats}
-
-
-def _compute_market_state_from_nv_data(nv_data: dict[str, Any], *, name: str) -> dict[str, Any] | None:
-    return compute_market_state_from_net_value_payload(nv_data, name=name)
-
-
 def _build_strategy_score(
     *,
     cum_return: float,
@@ -465,3 +372,43 @@ def _correlation(left: list[float], right: list[float]) -> float | None:
     right_denom = math.sqrt(sum((b - right_mean) ** 2 for b in right_values))
     denom = left_denom * right_denom
     return round(numerator / denom, 6) if denom > 1e-12 else None
+
+
+def normalize_drawdown_metric(value: Any) -> Any:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return value
+    return abs(number) if math.isfinite(number) else value
+
+
+def derive_curve_metrics(nv_data: Any) -> dict[str, float]:
+    if not isinstance(nv_data, dict):
+        return {}
+    points = _extract_net_value_points(nv_data)
+    if not points:
+        return {}
+    values = [float(point["net_value"]) for point in points]
+    derived = {"final_net_value": round(values[-1], 6), "cum_return": round(values[-1] - 1.0, 6)}
+    if len(values) >= 2:
+        derived["max_drawdown"] = round(_curve_max_drawdown([1.0, *values]), 6)
+    return derived
+
+
+def derive_comparable_metrics(result: dict[str, Any], window: dict[str, str]) -> dict[str, float | None]:
+    cum_return = _coerce_finite_float(result.get("cum_return"))
+    drawdown = _coerce_finite_float(result.get("max_drawdown"))
+    ann_return = _coerce_finite_float(
+        result.get("ann_return") if result.get("ann_return") is not None else result.get("annualized_return")
+    )
+    if ann_return is None and cum_return is not None and 1.0 + cum_return > 0:
+        try:
+            start = datetime.strptime(window.get("start_time", ""), "%Y%m%d")
+            end = datetime.strptime(window.get("end_time", ""), "%Y%m%d")
+            ann_return = (1.0 + cum_return) ** (365.25 / max(1, (end - start).days)) - 1.0
+        except (TypeError, ValueError, OverflowError):
+            ann_return = None
+    calmar = _coerce_finite_float(result.get("calmar"))
+    if calmar is None and ann_return is not None and drawdown is not None and abs(drawdown) > 1e-12:
+        calmar = ann_return / abs(drawdown)
+    return {"ann_return": ann_return, "sharpe": _coerce_finite_float(result.get("sharpe")), "calmar": calmar}

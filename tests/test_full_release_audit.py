@@ -1,21 +1,10 @@
 from __future__ import annotations
 
-import importlib.util
-import sys
 from pathlib import Path
 
+from tests_support import load_tool_module as _load_tool
+
 ROOT = Path(__file__).resolve().parents[1]
-
-
-def _load_tool(name: str):
-    path = ROOT / "tools" / f"{name}.py"
-    spec = importlib.util.spec_from_file_location(name, path)
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
 
 
 audit_full_release = _load_tool("audit_full_release")

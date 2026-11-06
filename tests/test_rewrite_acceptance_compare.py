@@ -6,9 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from tools._support.rewrite_acceptance_compare import PERFORMANCE_FIELDS, compare_reports
 from tools.rewrite_acceptance import main
-from tools.rewrite_acceptance_compare import compare_reports
-from tools.rewrite_acceptance_compare_support import PERFORMANCE_FIELDS
 
 
 def _reports(*, status: str = "completed", candidate_value: float = 1.0) -> tuple[dict, dict]:

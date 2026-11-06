@@ -3,17 +3,19 @@
 Trading Hypothesis:
 - In healthy market regimes (market breadth >= 40% and breadth >= MA10(breadth) * 0.98),
   leading high-beta growth stocks (ChiNext 300/301 and STAR 688) exhibiting strong
-  trend alignment (Close > MA5 > MA20 > MA60, 20-day return > 22%, 5-day return > 3%)
-  and institutional capital inflow (mf_ratio > 4%, volume > 1.25 * vol_ma20) generate
-  strong forward upward drift.
+  trend alignment (Close > MA5 > MA20 > MA60, 20-day return > 20%) and institutional
+  capital inflow (mf_ratio > 4%, volume > 1.25 * vol_ma20) generate strong forward upward drift.
 - To prevent signal stacking and overlapping state, new buy signals are strictly isolated:
   a stock can only trigger if no buy signal occurred in the preceding 5 trading days.
+- Cross-Sectional Conviction Filter:
+  On each trading day, only the Top 4 highest-priority candidates are granted buy permissions.
+  This prevents lower-conviction candidates (rank >= 5) from diluting portfolio returns and capital.
 - Precision Holding-Day Runner-Calibrated Exit:
   - Day 1: bought at today's open. Chinese T+1 prevents selling on day 1.
-  - Day 2 (buy_s2): entry at open_s1. Quick profit lock if return in [+0.6%, +3.5%);
-    if return >= +3.5%, let the runner ride to day 3; cut loss if return <= -7.5%.
-  - Day 3 (buy_s3): entry at open_s2. Profit lock if return in [+0.5%, +5.0%);
-    if return >= +5.0%, let the super-runner ride to day 4; cut loss if return <= -7.5%.
+  - Day 2 (buy_s2): entry at open_s1. Quick profit lock if return in [+0.8%, +5.5%);
+    if return >= +5.5%, let the high-velocity runner ride to day 3; cut loss if return <= -7.5%.
+  - Day 3 (buy_s3): entry at open_s2. Profit lock if return in [+0.5%, +6.5%);
+    if return >= +6.5%, let the super-runner ride to day 4; cut loss if return <= -7.5%.
   - Day 4 (buy_s4): entry at open_s3. Profit lock if return >= +0.5%; cut loss if return <= -7.5%.
   - Day 5 (buy_s5): entry at open_s4. Mandatory time-stop exit to release capital and rotate slots.
 - Capacity: portfolio_num_j=2, portfolio_num_i=4 (8 slots > 6 slots).
@@ -45,8 +47,8 @@ STRATEGY_META = {
     "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount", "net_mf_amount"],
     "price_columns": ["amount", "net_mf_amount"],
     "sort_spec": ["-candidate_priority"],
-    "portfolio_num_j": 3,
-    "portfolio_num_i": 3,
+    "portfolio_num_j": 2,
+    "portfolio_num_i": 4,
     "use_index_timing": False,
     "use_board_timing": False,
     "require_board_member": False,
@@ -61,10 +63,10 @@ STRATEGY_SEMANTICS = {
 }
 
 STRATEGY_DESCRIPTION = {
-    "hypothesis": "Dual-horizon trend resonance with isolated impulse entry and multi-tier runner profit taking in liquid growth leaders",
+    "hypothesis": "Dual-horizon trend resonance with isolated impulse entry, Top-4 daily conviction truncation, and multi-tier runner profit taking in liquid growth leaders",
     "profile": {
-        "buy_logic": "In favorable regime (breadth>=40% & >=MA10), buy isolated ChiNext/STAR uptrend leaders (Close>MA5>MA20>MA60, ret_20>22%, ret_5>3%) with institutional inflow (mf_ratio>4%, vol>1.25x)",
-        "sell_logic": "Multi-tier runner holding-day exit: day 2 quick profit [+0.6%, +3.5%) with runner release (>=3.5%), day 3 [+0.5%, +5.0%) with super-runner release (>=5.0%), day 4 (>=0.5%), stop loss (-7.5%), day 5 time stop",
+        "buy_logic": "In favorable regime (breadth>=40% & >=MA10), buy isolated ChiNext/STAR uptrend leaders (Close>MA5>MA20>MA60, ret_20>20%) with institutional inflow (mf_ratio>4%, vol>1.25x), strictly limited to daily Top 4 conviction",
+        "sell_logic": "Multi-tier runner holding-day exit: day 2 quick profit [+0.8%, +5.5%) with runner release (>=5.5%), day 3 [+0.5%, +6.5%) with super-runner release (>=6.5%), day 4 (>=0.5%), stop loss (-7.5%), day 5 time stop",
     },
 }
 
@@ -82,7 +84,7 @@ def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
     net_mf = out["net_mf_amount"].to_numpy(dtype=np.float64)
 
     ma5 = stock_rolling(close, stock_ids, 5, mode="mean")
-    stock_rolling(close, stock_ids, 10, mode="mean")
+    ma10 = stock_rolling(close, stock_ids, 10, mode="mean")
     ma20 = stock_rolling(close, stock_ids, 20, mode="mean")
     ma60 = stock_rolling(close, stock_ids, 60, mode="mean")
     vol_ma20 = stock_rolling(volume, stock_ids, 20, mode="mean")
@@ -128,14 +130,15 @@ def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
     # Raw candidate setup:
     # 1. Broad regime ok (breadth >= 40%)
     # 2. ChiNext / STAR board
-    # 3. Established uptrend (Close > MA5 > MA20 > MA60, ret_20 > 22%, ret_5 > 3%)
+    # 3. Established uptrend (Close > MA5 > MA20 > MA60, ret_20 > 20%)
     # 4. Active positive volume and capital inflow (mf_ratio > 4%, vol > 1.25x)
     # 5. Daily gain positive but not limit-up (+2.5% to +12%)
     raw_setup = (
         valid_data
         & regime_ok
         & is_growth_board
-        & (close > ma20)
+        & (close > ma5)
+        & (ma5 > ma20)
         & (ma20 > ma60)
         & (ret_20 > 0.20)
         & (ret_1 > 0.025)
@@ -149,8 +152,9 @@ def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
     setup_s2 = stock_shift(raw_setup.astype(np.float64), stock_ids, 2) > 0.5
     setup_s3 = stock_shift(raw_setup.astype(np.float64), stock_ids, 3) > 0.5
     setup_s4 = stock_shift(raw_setup.astype(np.float64), stock_ids, 4) > 0.5
+    setup_s5 = stock_shift(raw_setup.astype(np.float64), stock_ids, 5) > 0.5
 
-    buy_isolated = raw_setup & (~setup_s1) & (~setup_s2) & (~setup_s3) & (~setup_s4)
+    buy_isolated = raw_setup & (~setup_s1) & (~setup_s2) & (~setup_s3) & (~setup_s4) & (~setup_s5)
 
     # Shifted buy triggers for precision holding-day tracking
     buy_s1 = stock_shift(buy_isolated.astype(np.float64), stock_ids, 1) > 0.5
@@ -165,8 +169,29 @@ def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
     open_s3 = stock_shift(open_p, stock_ids, 3)
     open_s4 = stock_shift(open_p, stock_ids, 4)
 
+    vol_ratio = safe_divide(volume, vol_ma20 + 1e-4)
+
+    # Candidate Priority:
+    # Rank by 20-day momentum, money flow intensity, and volume surge
+    priority = np.where(
+        valid_data,
+        np.clip(ret_20, 0.20, 0.80) * 2.5
+        + np.clip(mf_ratio, 0.0, 0.30) * 5.0
+        + np.clip(vol_ratio, 1.0, 3.0) * 0.5,
+        -999.0,
+    )
+    priority = np.where(np.isfinite(priority), priority, -999.0)
+
+    # Daily Rank Filter: restrict buy signals strictly to Top 4 candidates of each day
+    out["candidate_priority"] = priority
+    cand_score = np.where(valid_data & buy_isolated, priority, -999999.0)
+    out["_cand_score"] = cand_score
+    daily_rank = out.groupby("trade_date")["_cand_score"].rank(ascending=False, method="first")
+    is_top4 = (daily_rank <= 4) & (cand_score > -900000.0)
+
     out["valid_data"] = valid_data
     out["buy_isolated"] = buy_isolated
+    out["buy_top4"] = is_top4.to_numpy(dtype=bool)
     out["buy_s1"] = buy_s1
     out["buy_s2"] = buy_s2
     out["buy_s3"] = buy_s3
@@ -176,10 +201,9 @@ def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
     out["open_s2"] = open_s2
     out["open_s3"] = open_s3
     out["open_s4"] = open_s4
-    out["ret_5"] = ret_5
     out["ret_20"] = ret_20
     out["mf_ratio"] = mf_ratio
-    out["vol_ratio"] = safe_divide(volume, vol_ma20 + 1e-4)
+    out["vol_ratio"] = vol_ratio
 
     return out
 
@@ -188,12 +212,12 @@ def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.D
     out = df.copy()
 
     close = out["close"].to_numpy(dtype=np.float64)
-    out["open"].to_numpy(dtype=np.float64)
+    open_p = out["open"].to_numpy(dtype=np.float64)
 
     valid_data = out["valid_data"].to_numpy(dtype=bool)
-    buy_isolated = out["buy_isolated"].to_numpy(dtype=bool)
+    buy_top4 = out["buy_top4"].to_numpy(dtype=bool)
 
-    out["buy_s1"].to_numpy(dtype=bool)
+    buy_s1 = out["buy_s1"].to_numpy(dtype=bool)
     buy_s2 = out["buy_s2"].to_numpy(dtype=bool)
     buy_s3 = out["buy_s3"].to_numpy(dtype=bool)
     buy_s4 = out["buy_s4"].to_numpy(dtype=bool)
@@ -202,25 +226,20 @@ def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.D
     open_s1 = out["open_s1"].to_numpy(dtype=np.float64)
     open_s2 = out["open_s2"].to_numpy(dtype=np.float64)
     open_s3 = out["open_s3"].to_numpy(dtype=np.float64)
-    out["open_s4"].to_numpy(dtype=np.float64)
+    open_s4 = out["open_s4"].to_numpy(dtype=np.float64)
 
-    ret_5 = out["ret_5"].to_numpy(dtype=np.float64)
-    ret_20 = out["ret_20"].to_numpy(dtype=np.float64)
-    mf_ratio = out["mf_ratio"].to_numpy(dtype=np.float64)
-    vol_ratio = out["vol_ratio"].to_numpy(dtype=np.float64)
-
-    buy_mask = valid_data & buy_isolated
+    buy_mask = valid_data & buy_top4
 
     # Multi-tier Runner Holding-Day Exits:
     # Day 2 of holding: buy_s2 is True. Entry was open_s1.
-    # Lock in quick profit in [+0.6%, +4.5%), let runners (>= +4.5%) ride to day 3. Stop loss <= -7.5%.
+    # Lock in quick profit in [+0.8%, +5.5%), let runners (>= +5.5%) ride to day 3. Stop loss <= -7.5%.
     ret_d2 = safe_divide(close - open_s1, open_s1)
-    exit_d2 = buy_s2 & ((ret_d2 <= -0.075) | ((ret_d2 >= 0.006) & (ret_d2 < 0.045)))
+    exit_d2 = buy_s2 & ((ret_d2 <= -0.075) | ((ret_d2 >= 0.008) & (ret_d2 < 0.055)))
 
     # Day 3 of holding: buy_s3 is True. Entry was open_s2.
-    # Lock in profit in [+0.5%, +7.0%), let super-runners (>= +7.0%) ride to day 4. Stop loss <= -7.5%.
+    # Lock in profit in [+0.5%, +6.5%), let super-runners (>= +6.5%) ride to day 4. Stop loss <= -7.5%.
     ret_d3 = safe_divide(close - open_s2, open_s2)
-    exit_d3 = buy_s3 & ((ret_d3 <= -0.075) | ((ret_d3 >= 0.005) & (ret_d3 < 0.070)))
+    exit_d3 = buy_s3 & ((ret_d3 <= -0.075) | ((ret_d3 >= 0.005) & (ret_d3 < 0.065)))
 
     # Day 4 of holding: buy_s4 is True. Entry was open_s3.
     # Take profit if >= +0.5%, stop loss <= -7.5%.
@@ -232,19 +251,6 @@ def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.D
 
     sell_mask = valid_data & (exit_d2 | exit_d3 | exit_d4 | exit_d5) & (~buy_mask)
 
-    # Candidate Priority:
-    # Rank by 20-day momentum, 5-day momentum, money flow intensity, and volume surge
-    priority = np.where(
-        valid_data,
-        np.clip(ret_20, 0.20, 0.80) * 2.0
-        + np.clip(ret_5, 0.03, 0.30) * 3.0
-        + np.clip(mf_ratio, 0.0, 0.30) * 5.0
-        + np.clip(vol_ratio, 1.0, 3.0) * 0.5,
-        -999.0,
-    )
-    priority = np.where(np.isfinite(priority), priority, -999.0)
-
-    out["candidate_priority"] = priority
     buy_cond = pd.Series(buy_mask, index=out.index, dtype=bool)
     sell_cond = pd.Series(sell_mask, index=out.index, dtype=bool)
 

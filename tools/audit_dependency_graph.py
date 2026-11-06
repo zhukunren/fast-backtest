@@ -5,9 +5,14 @@ from __future__ import annotations
 import argparse
 import ast
 import json
-import subprocess
+import sys
 from pathlib import Path, PurePosixPath
 from typing import Iterable, Mapping
+
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from tools._support.module_inventory import workspace_python_paths
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_ROOTS = frozenset(
@@ -51,17 +56,7 @@ def _module_name(relative: str) -> str | None:
 
 
 def collect_source_files(root: Path = ROOT) -> list[Path]:
-    try:
-        completed = subprocess.run(
-            ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "*.py"],
-            cwd=str(root),
-            capture_output=True,
-            check=True,
-        )
-        raw_paths = [item.decode("utf-8", errors="surrogateescape") for item in completed.stdout.split(b"\0") if item]
-        paths = [root / path for path in raw_paths]
-    except (OSError, subprocess.SubprocessError):
-        paths = list(root.rglob("*.py"))
+    paths = [root / path for path in workspace_python_paths(root)]
     return sorted(
         {
             path.resolve()

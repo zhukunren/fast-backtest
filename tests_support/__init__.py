@@ -23,3 +23,18 @@ def __getattr__(name: str):
 
         return write_local_market_dataset
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def load_tool_module(name: str):
+    """Load a fresh project CLI module for isolated tests."""
+    import importlib.util
+    import sys
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[1] / "tools" / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module

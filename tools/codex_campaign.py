@@ -1,3 +1,5 @@
+"""管理正式研究活动的预算、候选登记、状态与封存。"""
+
 from __future__ import annotations
 
 import argparse

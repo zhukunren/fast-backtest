@@ -2,12 +2,53 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
 
 from backtest.panel_native import ColumnStore, PanelView, PricePanel, QuoteStore, SelectionBatch, apply_cross_section
 from core.constants import DIRECTION_BUY, DIRECTION_SELL, SIGNAL_COL_BUY_RAW, SIGNAL_COL_DIRECTION, SIGNAL_COL_SELL_RAW
+
+
+def make_partition_panel(n_stocks: int, n_dates: int) -> pd.DataFrame:
+    dates = pd.date_range("2020-01-01", periods=n_dates, freq="D")
+    rows = []
+    for stock_index in range(n_stocks):
+        code = f"{stock_index:06d}.SZ"
+        for date_index, date in enumerate(dates):
+            rows.append(
+                {
+                    "stock_code": code,
+                    "trade_date": date,
+                    "close": 10.0 + stock_index + date_index / 100.0,
+                    "volume": 1_000_000 + date_index,
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def make_partition_config(threshold=100_000, max_partitions=32):
+    return SimpleNamespace(
+        performance=SimpleNamespace(parallel_partition_threshold=threshold, parallel_partition_max=max_partitions)
+    )
+
+
+def date_statistic_oracle(sample: np.ndarray, operation: str, threshold: float | None) -> float:
+    """Independent NumPy/Pandas oracle for grouped native date reductions."""
+    if operation in {"positive_ratio", "threshold_ratio", "below_ratio"}:
+        if operation == "positive_ratio":
+            threshold = 0.0
+        if threshold is None:
+            raise ValueError("threshold ratios require threshold")
+        return float(np.mean(sample < threshold if operation == "below_ratio" else sample > threshold))
+    valid = sample[np.isfinite(sample)]
+    if not len(valid):
+        return np.nan
+    if operation == "std":
+        # GroupBy.std uses compensated Welford, unlike Series.std's two-pass reducer.
+        return float(pd.Series(valid).groupby(np.zeros(len(valid), dtype=np.int8), sort=False).std().iloc[0])
+    return float(np.median(valid) if operation == "median" else np.mean(valid))
 
 
 @dataclass(frozen=True, slots=True)
@@ -276,3 +317,31 @@ __all__ = [
     "run_broker_portfolio_from_frames",
     "run_panel_strategy",
 ]
+
+
+def strategy_contract_panel(*, periods: int = 180) -> pd.DataFrame:
+    dates = pd.bdate_range("2024-01-02", periods=periods)
+    step = np.arange(periods, dtype=np.float64)
+    frames: list[pd.DataFrame] = []
+    for offset, stock_code in enumerate(("300001.SZ", "600001.SH", "688001.SH")):
+        close = 12.0 + offset * 3.0 + step * (0.020 + offset * 0.003) + np.sin(step / (4.0 + offset) + offset) * 0.35
+        open_ = close * (1.0 + 0.006 * np.cos(step / 5.0 + offset))
+        volume = 800_000.0 + offset * 100_000.0 + (step % 13) * 25_000.0
+        frames.append(
+            pd.DataFrame(
+                {
+                    "trade_date": dates,
+                    "stock_code": stock_code,
+                    "open": open_,
+                    "high": np.maximum(open_, close) * 1.02,
+                    "low": np.minimum(open_, close) * 0.98,
+                    "close": close,
+                    "volume": volume,
+                    "amount": close * volume / 1000.0,
+                    "net_mf_amount": 500.0 * np.sin(step / 5.0 + offset),
+                    "float_share": np.full(periods, 20_000.0 + offset * 1_000.0),
+                    "total_share": np.full(periods, 30_000.0 + offset * 1_000.0),
+                }
+            )
+        )
+    return pd.concat(frames, ignore_index=True)

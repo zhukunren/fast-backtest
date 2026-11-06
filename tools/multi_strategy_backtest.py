@@ -26,7 +26,7 @@ import time
 import warnings
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager, redirect_stdout
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, Iterable, List, Optional, TextIO
 
@@ -210,54 +210,26 @@ class SummaryCsvWriter:
 
 
 def _result_to_summary_row(res: StrategyResult) -> dict[str, object]:
-    return {
-        "module": res.module,
-        "status": res.status,
-        "duration_sec": round(res.duration, 6),
-        "engine": "" if not res.engine else res.engine,
-        "transaction_cost_enabled": ""
-        if res.transaction_cost_enabled is None
-        else int(bool(res.transaction_cost_enabled)),
-        "cum_return": "" if res.cum_return is None else res.cum_return,
-        "max_drawdown": "" if res.max_drawdown is None else res.max_drawdown,
-        "final_net_value": "" if res.final_net_value is None else res.final_net_value,
-        "trade_count": "" if res.trade_count is None else res.trade_count,
-        "win_rate": "" if res.win_rate is None else res.win_rate,
-        "git_commit": "" if not res.git_commit else res.git_commit,
-        "git_dirty": "" if res.git_dirty is None else int(bool(res.git_dirty)),
-        "run_id": "" if not res.run_id else res.run_id,
-        "run_meta_path": "" if res.run_meta_path is None else str(res.run_meta_path),
-        "output_dir": str(res.output_dir),
-        "error": "" if not res.error else res.error,
-        "timed_out": int(bool(res.timed_out)),
-        "exit_code": "" if res.exit_code is None else int(res.exit_code),
-        "checkpoint_path": "" if res.checkpoint_path is None else str(res.checkpoint_path),
-    }
+    row = _result_to_payload(res)
+    row["duration_sec"] = round(res.duration, 6)
+    row.pop("duration")
+    for name in ("transaction_cost_enabled", "git_dirty", "timed_out"):
+        value = row[name]
+        row[name] = "" if value is None else int(bool(value))
+    if res.exit_code is not None:
+        row["exit_code"] = int(res.exit_code)
+    return {name: "" if value is None else value for name, value in row.items()}
 
 
 def _result_to_payload(res: StrategyResult) -> dict[str, object]:
     """Serialize a child result without leaking non-JSON Path objects."""
-    return {
-        "module": res.module,
-        "status": res.status,
-        "duration": float(res.duration),
-        "output_dir": str(res.output_dir),
-        "engine": res.engine,
-        "transaction_cost_enabled": res.transaction_cost_enabled,
-        "cum_return": res.cum_return,
-        "max_drawdown": res.max_drawdown,
-        "final_net_value": res.final_net_value,
-        "trade_count": res.trade_count,
-        "win_rate": res.win_rate,
-        "git_commit": res.git_commit,
-        "git_dirty": res.git_dirty,
-        "run_id": res.run_id,
-        "run_meta_path": None if res.run_meta_path is None else str(res.run_meta_path),
-        "error": res.error,
-        "timed_out": bool(res.timed_out),
-        "exit_code": res.exit_code,
-        "checkpoint_path": None if res.checkpoint_path is None else str(res.checkpoint_path),
-    }
+    payload = asdict(res)
+    payload["duration"] = float(res.duration)
+    payload["output_dir"] = str(res.output_dir)
+    payload["timed_out"] = bool(res.timed_out)
+    for name in ("run_meta_path", "checkpoint_path"):
+        payload[name] = None if payload[name] is None else str(payload[name])
+    return payload
 
 
 def _result_from_payload(payload: object, *, module: str, fallback_output: Path) -> StrategyResult:
@@ -1119,91 +1091,9 @@ def _run_strategy_targets(
     checkpoint_path: Path,
     outer_workers: int = 1,
 ) -> list[StrategyResult]:
-    """Run targets with one bounded outer worker budget."""
-    if outer_workers == 1:
-        # Sequential execution (original behavior for backward compatibility)
-        return _run_strategy_targets_sequential(
-            targets,
-            output_root=output_root,
-            keep_artifacts=keep_artifacts,
-            artifact_policy=artifact_policy,
-            timeout_sec=timeout_sec,
-            result_dir=result_dir,
-            summary_writer=summary_writer,
-            checkpoint_path=checkpoint_path,
-        )
-    else:
-        # The supervisor owns the actual child processes.  The parallel path
-        # uses threads only to wait on blocking Popen handles; this avoids a
-        # second process layer and keeps timeout/interrupt cleanup visible to
-        # the main process.
-        return _run_strategy_targets_parallel(
-            targets,
-            output_root=output_root,
-            keep_artifacts=keep_artifacts,
-            artifact_policy=artifact_policy,
-            timeout_sec=timeout_sec,
-            result_dir=result_dir,
-            summary_writer=summary_writer,
-            checkpoint_path=checkpoint_path,
-            outer_workers=outer_workers,
-        )
-
-
-def _run_strategy_targets_sequential(
-    targets: list[str],
-    *,
-    output_root: Path,
-    keep_artifacts: bool,
-    artifact_policy: str,
-    timeout_sec: float,
-    result_dir: Path,
-    summary_writer: SummaryCsvWriter,
-    checkpoint_path: Path,
-) -> list[StrategyResult]:
-    """Run sorted targets one at a time and persist each result immediately."""
+    """Persist serial and bounded-parallel child results through one supervisor."""
     results: list[StrategyResult] = []
-    with tqdm(targets, desc="Strategies", unit="strategy", dynamic_ncols=True) as progress:
-        for module in progress:
-            try:
-                result = _run_strategy_subprocess(
-                    module,
-                    output_root=output_root,
-                    keep_artifacts=keep_artifacts,
-                    artifact_policy=artifact_policy,
-                    timeout_sec=timeout_sec,
-                    result_dir=result_dir,
-                )
-            except KeyboardInterrupt:
-                _terminate_active_processes()
-                _write_batch_checkpoint(
-                    checkpoint_path, targets=targets, results=results, status="interrupted", timeout_sec=timeout_sec
-                )
-                raise
-            result.checkpoint_path = checkpoint_path
-            results.append(result)
-            summary_writer.write(result)
-            _write_batch_checkpoint(
-                checkpoint_path, targets=targets, results=results, status="running", timeout_sec=timeout_sec
-            )
-            progress.set_postfix_str(f"{_module_slug(module)}:{result.status}")
-    return results
-
-
-def _run_strategy_targets_parallel(
-    targets: list[str],
-    *,
-    output_root: Path,
-    keep_artifacts: bool,
-    artifact_policy: str,
-    timeout_sec: float,
-    result_dir: Path,
-    summary_writer: SummaryCsvWriter,
-    checkpoint_path: Path,
-    outer_workers: int,
-) -> list[StrategyResult]:
-    """Run bounded child processes directly from the main-process supervisor."""
-    results: list[StrategyResult] = []
+    child_options = {"child_kernel_threads": 1} if outer_workers != 1 else {}
 
     def run_single(module: str) -> StrategyResult:
         return _run_strategy_subprocess(
@@ -1213,26 +1103,46 @@ def _run_strategy_targets_parallel(
             artifact_policy=artifact_policy,
             timeout_sec=timeout_sec,
             result_dir=result_dir,
-            child_kernel_threads=1,
+            **child_options,
         )
 
-    effective_workers, budget_reason = _resolve_outer_worker_budget(outer_workers, len(targets))
+    effective_workers, budget_reason = (
+        (1, None) if outer_workers == 1 else _resolve_outer_worker_budget(outer_workers, len(targets))
+    )
     if budget_reason:
         print(f"[INFO] {budget_reason}")
     pending: dict[Future[StrategyResult], tuple[int, str]] = {}
     next_target = 0
 
-    def submit_next(executor: ThreadPoolExecutor) -> bool:
+    executor = (
+        None
+        if outer_workers == 1
+        else ThreadPoolExecutor(max_workers=effective_workers, thread_name_prefix="strategy-supervisor")
+    )
+
+    def submit_next() -> bool:
         nonlocal next_target
         if next_target >= len(targets):
             return False
         index = next_target
         module = targets[index]
         next_target += 1
-        pending[executor.submit(run_single, module)] = (index, module)
+        if executor is None:
+            future: Future[StrategyResult] = Future()
+            try:
+                future.set_result(run_single(module))
+            except KeyboardInterrupt:
+                _terminate_active_processes()
+                _write_batch_checkpoint(
+                    checkpoint_path, targets=targets, results=results, status="interrupted", timeout_sec=timeout_sec
+                )
+                raise
+        else:
+            future = executor.submit(run_single, module)
+        pending[future] = (index, module)
         return True
 
-    def record_result(result: StrategyResult, progress) -> None:
+    def record_result(result: StrategyResult, progress, module: str) -> None:
         result.checkpoint_path = checkpoint_path
         results.append(result)
         summary_writer.write(result)
@@ -1240,13 +1150,17 @@ def _run_strategy_targets_parallel(
             checkpoint_path, targets=targets, results=results, status="running", timeout_sec=timeout_sec
         )
         progress.update(1)
-        progress.set_postfix_str(f"{_module_slug(result.module)}:{result.status}")
+        progress.set_postfix_str(f"{_module_slug(module if executor is None else result.module)}:{result.status}")
 
-    executor = ThreadPoolExecutor(max_workers=effective_workers, thread_name_prefix="strategy-supervisor")
+    interrupted = False
     try:
-        for _ in range(effective_workers):
-            submit_next(executor)
-        with tqdm(total=len(targets), desc="Backtesting strategies", unit="strategy", dynamic_ncols=True) as progress:
+        if executor is not None:
+            for _ in range(effective_workers):
+                submit_next()
+        description = "Strategies" if outer_workers == 1 else "Backtesting strategies"
+        with tqdm(targets, desc=description, unit="strategy", dynamic_ncols=True) as progress:
+            if executor is None:
+                submit_next()
             while pending:
                 done, _ = wait(tuple(pending), return_when=FIRST_COMPLETED)
                 # A stable tie order makes simultaneous completions reproducible
@@ -1254,22 +1168,25 @@ def _run_strategy_targets_parallel(
                 ordered_done = sorted(done, key=lambda future: pending[future][0])
                 for future in ordered_done:
                     _index, _module = pending.pop(future)
-                    record_result(future.result(), progress)
-                    submit_next(executor)
+                    record_result(future.result(), progress, _module)
+                    submit_next()
 
     except KeyboardInterrupt:
-        _terminate_active_processes()
-        executor.shutdown(wait=True, cancel_futures=True)
-        _write_batch_checkpoint(
-            checkpoint_path, targets=targets, results=results, status="interrupted", timeout_sec=timeout_sec
-        )
+        if executor is not None:
+            interrupted = True
+            _terminate_active_processes()
         raise
     except BaseException:
-        _terminate_active_processes()
-        executor.shutdown(wait=True, cancel_futures=True)
+        if executor is not None:
+            _terminate_active_processes()
         raise
-    else:
-        executor.shutdown(wait=True, cancel_futures=True)
+    finally:
+        if executor is not None:
+            executor.shutdown(wait=True, cancel_futures=True)
+        if interrupted:
+            _write_batch_checkpoint(
+                checkpoint_path, targets=targets, results=results, status="interrupted", timeout_sec=timeout_sec
+            )
 
     return results
 

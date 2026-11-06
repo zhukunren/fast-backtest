@@ -22,18 +22,18 @@ ROOT = Path(__file__).resolve().parents[1]
 MANIFEST_PATH = ROOT / "config" / "change-impact.json"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from tools.change_surface_metrics import build_change_surface_metrics
-from tools.module_inventory import load_tool_entries
-from tools.quality_gate_process import (
+from tools._support.module_inventory import load_tool_entries
+from tools._support.quality_gate_process import (
     DEFAULT_HEARTBEAT_SECONDS,
     elapsed_text,
     heartbeat_interval,
     run_live_command,
     write_console,
 )
-from tools.verify_changed_commands import GATE_DESCRIPTIONS
-from tools.verify_changed_commands import runnable_gate as _runnable_gate_command
-from tools.verify_changed_commands import topn_input_available as _topn_input_available_command
+from tools._support.verify_changed_commands import GATE_DESCRIPTIONS, PYTHON_FORMAT_CONFIG_PATHS
+from tools._support.verify_changed_commands import runnable_gate as _runnable_gate_command
+from tools._support.verify_changed_commands import topn_input_available as _topn_input_available_command
+from tools.change_surface_metrics import build_change_surface_metrics
 
 FULL_CI_GATE = "full_ci"
 GATE_ORDER = (
@@ -43,6 +43,7 @@ GATE_ORDER = (
     "changed_tests",
     "docs_contract",
     "config_contract",
+    "strategy_catalog",
     "offline_smoke",
     "web_tests",
     "frontend_unit",
@@ -183,6 +184,7 @@ def build_plan(paths: Iterable[str], *, manifest_path: Path = MANIFEST_PATH) -> 
     gate_set: set[str] = set()
     docs_set: set[str] = set()
     guidance_set: set[str] = set()
+    non_strategy_backtest = False
 
     for path in changed_paths:
         matches = tuple(rule for rule in rules if any(_matches(path, pattern) for pattern in rule.patterns))
@@ -196,14 +198,27 @@ def build_plan(paths: Iterable[str], *, manifest_path: Path = MANIFEST_PATH) -> 
         matched_rules[path] = tuple(rule.rule_id for rule in matches)
         for rule in matches:
             gate_set.update(rule.local_gates)
+            non_strategy_backtest |= "strategy_backtest" in rule.local_gates and rule.rule_id != "generated_strategy"
             docs_set.update(rule.authority_docs)
             if rule.notes:
                 guidance_set.add(f"{path}: {rule.label}: {rule.notes}")
 
     if not _python_paths(changed_paths, existing_only=True):
         gate_set.discard("ruff")
+        if not PYTHON_FORMAT_CONFIG_PATHS.intersection(changed_paths):
+            declared_python = set(_python_paths(changed_paths))
+            if not declared_python or declared_python <= _deleted_strategy_paths():
+                gate_set.discard("python_format")
     if not _changed_test_paths(changed_paths):
         gate_set.discard("changed_tests")
+    concrete = tuple(path for path in changed_paths if _is_generated_strategy(path) and path.endswith(".py"))
+    if "strategy_backtest" in gate_set and concrete and not non_strategy_backtest:
+        if all(not _is_file_or_unreadable(path) for path in concrete) and set(concrete) <= _deleted_strategy_paths():
+            gate_set.discard("strategy_backtest")
+            gate_set.add("strategy_catalog")
+            guidance_set.add(
+                "Removed strategy sources: validate remaining catalog and configured references; no nonexistent backtest target is scheduled."
+            )
     ordered_gates = tuple(gate for gate in GATE_ORDER if gate in gate_set)
     ci_gates: tuple[str, ...] = (FULL_CI_GATE,) if changed_paths else ()
     return ValidationPlan(
@@ -340,7 +355,17 @@ def _changed_test_paths(paths: Iterable[str]) -> tuple[str, ...]:
 
 def _is_generated_strategy(path: str) -> bool:
     lowered = normalize_repo_path(path).casefold()
-    return lowered.startswith("strategy_library/generated/") or lowered.startswith("web/strategy_library/")
+    return lowered.startswith(
+        tuple(f"strategy_library/{name}/" for name in ("generated", "custom", "builtin", "validated"))
+    ) or lowered.startswith("web/strategy_library/")
+
+
+def _deleted_strategy_paths() -> set[str]:
+    """Only Git-confirmed deletions can replace a required target backtest."""
+    try:
+        return set(_git_output(ROOT, ["diff", "HEAD", "--name-only", "--diff-filter=D"]))
+    except (OSError, subprocess.SubprocessError):
+        return set()
 
 
 def _topn_input_available() -> bool:
@@ -352,7 +377,9 @@ def gate_description(gate: str, paths: Iterable[str]) -> str:
     python_paths = _python_paths(path_tuple, existing_only=True)
     test_paths = _changed_test_paths(path_tuple)
     if gate == "ruff" and python_paths:
-        return "python -m ruff check " + " ".join(python_paths)
+        return "python -m ruff check --force-exclude " + " ".join(python_paths)
+    if gate == "python_format" and python_paths and not PYTHON_FORMAT_CONFIG_PATHS.intersection(path_tuple):
+        return "python -m ruff format --check " + " ".join(python_paths)
     if gate == "changed_tests" and test_paths:
         return "python -m pytest " + " ".join(test_paths) + " -q"
     if gate == "ruff" and not python_paths:
@@ -360,8 +387,11 @@ def gate_description(gate: str, paths: Iterable[str]) -> str:
     if gate == "changed_tests" and not test_paths:
         return "(no changed test files)"
     if gate == "strategy_backtest":
+        deleted = _deleted_strategy_paths()
         concrete = tuple(
-            path for path in path_tuple if _is_generated_strategy(path) and path.casefold().endswith(".py")
+            path
+            for path in path_tuple
+            if _is_generated_strategy(path) and path.casefold().endswith(".py") and path not in deleted
         )
         if concrete:
             return f"python tools/codex_strategy.py backtest ... (target: {', '.join(concrete)})"
@@ -503,7 +533,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         python_paths = _python_paths(paths, existing_only=True)
         if not python_paths:
             return 0
-        prefix = [sys.executable, "-m", "ruff", "check"]
+        prefix = [sys.executable, "-m", "ruff", "check", "--force-exclude"]
         batch: list[str] = []
         for path in python_paths:
             command = [*prefix, *batch, path]

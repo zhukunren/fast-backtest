@@ -15,13 +15,34 @@ from ..context import BacktestContext
 from ..netvalue.positions import add_position_and_returns_cash, add_position_and_returns_close_auto
 from ..risk_control import apply_risk_control
 from . import assess_broker_projection as _assess_broker_projection
-from .assess_broker_helpers import assess_nv_ratio as _assess_nv_ratio
-from .assess_broker_helpers import needs_broker_weight_rebuild as _needs_broker_weight_rebuild
 from .trade_segment_summary import build_trade_segments_from_processed_df, build_trade_segments_summary_df
 
 build_assess_trades_from_broker_fills = _assess_broker_projection.build_assess_trades_from_broker_fills
 build_actual_trade_segments_from_broker = _assess_broker_projection.build_actual_trade_segments_from_broker
 load_assess_broker_fills = _assess_broker_projection.load_assess_broker_fills
+
+
+def _assess_nv_ratio(
+    value: float, *, enabled: bool, warn: float, danger: float, clear: float, ratios: tuple[float, float, float, float]
+) -> float:
+    if not enabled:
+        return 1.0
+    if value < clear:
+        return ratios[3]
+    if value < danger:
+        return ratios[2]
+    if value < warn:
+        return ratios[1]
+    return ratios[0]
+
+
+def _needs_broker_weight_rebuild(weight_df: object, risk_cfg: object) -> bool:
+    return (
+        isinstance(weight_df, pd.DataFrame)
+        and not weight_df.empty
+        and bool(getattr(risk_cfg, "enabled", False))
+        and "final_position_ratio" not in weight_df.columns
+    )
 
 
 def _slot_initial_capital(ctx: BacktestContext) -> float:
@@ -194,90 +215,6 @@ def empty_assess_summary_df(*, assess_stock_count: int) -> pd.DataFrame:
 def attach_topn_trade_segments_summary(summary_df: pd.DataFrame, topn_summary_df: pd.DataFrame | None) -> pd.DataFrame:
     return _merge_summary_columns(
         summary_df, topn_summary_df if isinstance(topn_summary_df, pd.DataFrame) else pd.DataFrame()
-    )
-
-
-def build_assess_summary_from_stock_results(
-    stock_results: list[object] | None, *, assess_stock_count: int, assess_stock_codes: set[str] | None = None
-) -> pd.DataFrame:
-    if not stock_results:
-        return empty_assess_summary_df(assess_stock_count=assess_stock_count)
-
-    code_filter = None
-    if assess_stock_codes is not None:
-        code_filter = {str(code).strip() for code in assess_stock_codes if str(code).strip()}
-
-    rows: list[dict] = []
-    for item in stock_results:
-        if not isinstance(item, dict):
-            continue
-        code_val = item.get("stock_code") or item.get("代码")
-        code = str(code_val).strip() if code_val is not None else ""
-        if code_filter is not None and code not in code_filter:
-            continue
-        rows.append(item)
-
-    if not rows:
-        return empty_assess_summary_df(assess_stock_count=assess_stock_count)
-
-    df = pd.DataFrame(rows)
-
-    def _sum_col(name: str) -> float:
-        if name not in df.columns:
-            return 0.0
-        return float(pd.to_numeric(df[name], errors="coerce").fillna(0.0).sum())
-
-    trade_cnt = int(_sum_col("交易笔数"))
-    pos_cnt = int(_sum_col("收益率为正的交易笔数"))
-    neg_cnt = int(_sum_col("收益率为负的交易笔数"))
-    zero_cnt = int(_sum_col("收益率为0的交易笔数"))
-    if "单笔平均收益率*交易笔数" in df.columns:
-        trade_mul = _sum_col("单笔平均收益率*交易笔数")
-    else:
-        avg_ser = (
-            pd.to_numeric(df["单笔平均收益率"], errors="coerce").fillna(0.0)
-            if "单笔平均收益率" in df.columns
-            else pd.Series(0.0, index=df.index, dtype="float64")
-        )
-        cnt_ser = (
-            pd.to_numeric(df["交易笔数"], errors="coerce").fillna(0.0)
-            if "交易笔数" in df.columns
-            else pd.Series(0.0, index=df.index, dtype="float64")
-        )
-        trade_mul = float((avg_ser * cnt_ser).sum())
-
-    if "单笔平均收益率" in df.columns:
-        stock_avg_ser = pd.to_numeric(df["单笔平均收益率"], errors="coerce").fillna(0.0)
-    else:
-        cnt_ser = (
-            pd.to_numeric(df["交易笔数"], errors="coerce").fillna(0.0)
-            if "交易笔数" in df.columns
-            else pd.Series(0.0, index=df.index, dtype="float64")
-        )
-        stock_avg_ser = pd.Series(0.0, index=df.index, dtype="float64")
-        positive_mask = cnt_ser > 0
-        if bool(positive_mask.any()):
-            stock_avg_ser.loc[positive_mask] = (
-                pd.to_numeric(df.loc[positive_mask, "单笔平均收益率*交易笔数"], errors="coerce").fillna(0.0)
-                / cnt_ser.loc[positive_mask]
-            )
-
-    avg_trade_return = (trade_mul / trade_cnt) if trade_cnt > 0 else 0.0
-    stock_equal_avg_trade_return = (
-        float(stock_avg_ser.sum() / float(assess_stock_count)) if assess_stock_count > 0 else 0.0
-    )
-    return _build_assess_summary_df(
-        assess_stock_count=assess_stock_count,
-        trade_cnt=trade_cnt,
-        unweighted_trade_cnt=trade_cnt,
-        pos_cnt=pos_cnt,
-        neg_cnt=neg_cnt,
-        zero_cnt=zero_cnt,
-        unweighted_avg_trade_return=avg_trade_return,
-        avg_trade_return=avg_trade_return,
-        trade_mul=trade_mul,
-        weight_sum=float(trade_cnt),
-        stock_equal_avg_trade_return=stock_equal_avg_trade_return,
     )
 
 

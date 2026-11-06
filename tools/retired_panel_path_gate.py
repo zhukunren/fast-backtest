@@ -7,7 +7,9 @@ data-backed test.
 
 from __future__ import annotations
 
+import argparse
 import ast
+import configparser
 import re
 import sys
 from pathlib import Path
@@ -41,8 +43,23 @@ _FRAMEWORK_SIGNAL_COLUMNS = frozenset(
 )
 
 
-def _python_files(root: Path) -> tuple[Path, ...]:
+def _configured_strategy_paths(root: Path) -> set[Path]:
+    """Repository CLI owners remain checked even when stored among drafts."""
+    paths: set[Path] = set()
+    for name in ("config/config.ini", "config/config.example.ini"):
+        config = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
+        config.read(root / name, encoding="utf-8")
+        module = config.get("strategy", "module", fallback="").strip()
+        if not module:
+            continue
+        path = Path(module) if module.endswith(".py") else Path(*module.split(".")).with_suffix(".py")
+        paths.add((root / path).resolve())
+    return paths
+
+
+def _python_files(root: Path, *, include_drafts: bool = False) -> tuple[Path, ...]:
     candidates: list[Path] = []
+    configured = _configured_strategy_paths(root)
     for base in (root / "strategies" / "templates", root / "strategy_library", root / "web" / "strategy_library"):
         if not base.is_dir():
             continue
@@ -51,6 +68,19 @@ def _python_files(root: Path) -> tuple[Path, ...]:
             for path in base.rglob("*.py")
             if "/web_cache/" not in f"/{path.relative_to(root).as_posix()}/"
             and "/logs/" not in f"/{path.relative_to(root).as_posix()}/"
+            and (
+                include_drafts
+                or path.resolve() in configured
+                or (
+                    not path.relative_to(root)
+                    .as_posix()
+                    .startswith(("strategy_library/generated/", "strategy_library/custom/"))
+                    and (
+                        base != root / "web" / "strategy_library"
+                        or (base / path.relative_to(base).parts[0] / "config.ini").is_file()
+                    )
+                )
+            )
         )
     return tuple(sorted(set(candidates), key=lambda path: str(path).casefold()))
 
@@ -271,20 +301,26 @@ def _scan_strategy_path(repo: Path, path: Path) -> list[str]:
     return failures
 
 
-def scan(root: Path | None = None) -> tuple[str, ...]:
+def scan(root: Path | None = None, *, include_drafts: bool = False) -> tuple[str, ...]:
     """Return deterministic human-readable gate failures."""
     repo = Path(root or ROOT).resolve()
     failures = _scan_frame_compute(repo)
 
-    for path in _python_files(repo):
+    for path in _python_files(repo, include_drafts=include_drafts):
         failures.extend(_scan_strategy_path(repo, path))
 
     return tuple(sorted(set(failures), key=str.casefold))
 
 
 def main(argv: list[str] | None = None) -> int:
-    _ = argv
-    failures = scan()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--include-drafts",
+        action="store_true",
+        help="Also diagnose unconfigured generated/custom strategies and inactive Web sources.",
+    )
+    args = parser.parse_args(argv)
+    failures = scan(include_drafts=args.include_drafts)
     if failures:
         for failure in failures:
             print(f"[FAIL] {failure}", file=sys.stderr)

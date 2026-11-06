@@ -121,10 +121,10 @@ def test_dynamic_target_weight_smoke_uses_the_curve_execution_contract(
     from backtest import orchestration
 
     target = smoke.StrategyTarget(
-        "strategy_library.generated.target_weight_reference",
+        "strategy_library.builtin.target_weight_smoke",
         "strategy_library",
-        "strategy_library.generated.target_weight_reference",
-        str(Path("strategy_library/generated/target_weight_reference.py").resolve()),
+        "strategy_library.builtin.target_weight_smoke",
+        str(Path("strategy_library/builtin/target_weight_smoke.py").resolve()),
     )
     fixture = smoke.prepare_smoke_fixture(tmp_path / "fixture")
     captured: dict[str, object] = {}

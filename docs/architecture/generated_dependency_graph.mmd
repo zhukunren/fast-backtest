@@ -30,9 +30,9 @@ flowchart LR
     n_backtest --> n_trading
     n_config --> n_core
     n_data --> n_core
+    n_data --> n_trading
     n_factor_library --> n_factor_runtime
     n_factor_library --> n_quant_runtime
-    n_factor_runtime --> n_config
     n_factor_runtime --> n_core
     n_factor_runtime --> n_quant_runtime
     n_quant_runtime --> n_core
@@ -43,6 +43,7 @@ flowchart LR
     n_strategies --> n_config
     n_strategies --> n_core
     n_strategies --> n_data
+    n_strategies --> n_quant_runtime
     n_strategies --> n_trading
     n_strategy_library --> n_backtest
     n_strategy_library --> n_core
@@ -68,6 +69,6 @@ flowchart LR
     n_web --> n_factor_runtime
     n_web --> n_quant_runtime
     n_web --> n_strategies
-    n_web --> n_strategy_library
+    n_web --> n_tools
     classDef package fill:#eef4fb,stroke:#3973a5,color:#102a43;
     class n_app,n_backtest,n_config,n_core,n_data,n_factor_library,n_factor_runtime,n_quant_runtime,n_runtime_lifecycle,n_strategies,n_strategy_library,n_tools,n_trading,n_web package;

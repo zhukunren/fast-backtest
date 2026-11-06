@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import ast
-import configparser
 from collections import Counter
 from pathlib import Path
 
@@ -15,6 +14,8 @@ from core.caching.plan_cache import ExecutionCache
 from strategies.api import load_strategy_descriptor
 from strategies.spec import get_strategy_spec
 from tests_support.panel_native_fixtures import run_panel_strategy
+from tests_support.panel_native_fixtures import strategy_contract_panel as _panel_frame
+from tests_support.strategy_inventory import active_web_strategy_names
 from tools.audit_module_inventory import audit_inventory
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,48 +26,8 @@ PRICE_COLUMNS = ("trade_date", "stock_code", "open", "high", "low", "close", "vo
 pytestmark = pytest.mark.integration
 
 
-def _active_web_panel_modules() -> tuple[str, ...]:
-    modules: list[str] = []
-    config_paths = sorted(WEB_STRATEGY_ROOT.glob("*/config.ini"), key=lambda path: str(path).casefold())
-    for config_path in config_paths:
-        parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
-        parser.read(config_path, encoding="utf-8")
-        configured_module = parser.get("strategy", "module", fallback="").strip()
-        if configured_module.startswith("strategy_library."):
-            modules.append(configured_module)
-            continue
-        source_path = config_path.parent / Path(configured_module.replace("\\", "/"))
-        if not source_path.is_file():
-            continue
-        tree = ast.parse(source_path.read_text(encoding="utf-8"), filename=str(source_path))
-        if not any(isinstance(node, ast.ClassDef) and node.name == "Strategy" for node in tree.body):
-            continue
-        modules.append(".".join(source_path.relative_to(ROOT).with_suffix("").parts))
-    return tuple(sorted(modules, key=str.casefold))
-
-
-ACTIVE_WEB_PANEL_STRATEGIES = _active_web_panel_modules()
-
-_LEGACY_MODULE_OVERRIDES = {
-    "codex_2021_now_star_chinext_3x2": ("strategy_library.generated.codex_2021_now_star_chinext_3x2")
-}
-
-
-def _legacy_strategy_module(web_module: str) -> str:
-    name = web_module.split(".")[-2]
-    override = _LEGACY_MODULE_OVERRIDES.get(name)
-    if override:
-        return override
-    candidates = sorted(
-        (path for path in STRATEGY_ROOT.rglob(f"{name}.py") if path.is_file()), key=lambda path: str(path).casefold()
-    )
-    if len(candidates) != 1:
-        raise AssertionError(f"legacy strategy mapping for {name!r} is ambiguous: {candidates}")
-    return ".".join(candidates[0].relative_to(ROOT).with_suffix("").parts)
-
-
 def _all_active_v1_strategy_modules() -> tuple[str, ...]:
-    modules: set[str] = set(ACTIVE_WEB_PANEL_STRATEGIES)
+    modules = {f"web.strategy_library.{name}.strategy" for name in active_web_strategy_names(ROOT)}
     paths = sorted(STRATEGY_ROOT.rglob("*.py"), key=lambda path: str(path).casefold())
     for source_path in paths:
         tree = ast.parse(source_path.read_text(encoding="utf-8"), filename=str(source_path))
@@ -79,33 +40,8 @@ def _all_active_v1_strategy_modules() -> tuple[str, ...]:
 ALL_ACTIVE_V1_STRATEGIES = _all_active_v1_strategy_modules()
 
 
-def _panel_frame(*, periods: int = 180) -> pd.DataFrame:
-    dates = pd.bdate_range("2024-01-02", periods=periods)
-    step = np.arange(periods, dtype=np.float64)
-    frames: list[pd.DataFrame] = []
-    for offset, stock_code in enumerate(("300001.SZ", "600001.SH", "688001.SH")):
-        close = 12.0 + offset * 3.0 + step * (0.020 + offset * 0.003) + np.sin(step / (4.0 + offset) + offset) * 0.35
-        open_ = close * (1.0 + 0.006 * np.cos(step / 5.0 + offset))
-        volume = 800_000.0 + offset * 100_000.0 + (step % 13) * 25_000.0
-        frames.append(
-            pd.DataFrame(
-                {
-                    "trade_date": dates,
-                    "stock_code": stock_code,
-                    "open": open_,
-                    "high": np.maximum(open_, close) * 1.02,
-                    "low": np.minimum(open_, close) * 0.98,
-                    "close": close,
-                    "volume": volume,
-                    "amount": close * volume / 1000.0,
-                }
-            )
-        )
-    return pd.concat(frames, ignore_index=True)
-
-
-def test_bulk_0215_shared_executor_node_cache_cold_warm_input_edit_exact() -> None:
-    descriptor = load_strategy_descriptor("web.strategy_library.bulk_0215_rsi_reclaim.strategy", reload_module=True)
+def test_template_shared_executor_node_cache_cold_warm_input_edit_exact() -> None:
+    descriptor = load_strategy_descriptor("strategies.templates.native_feature_graph_template", reload_module=True)
     frame = _panel_frame()
     spec = get_strategy_spec(module=descriptor.strategy)
     panel = PricePanel.from_frame(frame.sort_values(["stock_code", "trade_date"], kind="mergesort"))
@@ -114,7 +50,7 @@ def test_bulk_0215_shared_executor_node_cache_cold_warm_input_edit_exact() -> No
     ).execute(panel)
     identity = {
         "snapshot_identity": {
-            "dataset_id": "fixture-bulk-0215",
+            "dataset_id": "fixture-native-template",
             "content_sha256": "a" * 64,
             "manifest_sha256": "b" * 64,
             "semantic_fingerprint": "c" * 64,
@@ -196,7 +132,7 @@ def test_active_v1_strategy_modes_and_capabilities_are_fully_inventoried() -> No
 
 @pytest.mark.parametrize("stock_count", [1, 3])
 def test_generated_family_range_is_row_aligned_and_matches_direct_price_windows(stock_count):
-    from strategy_library.generated._codex_2026_family_core import compute_family_features
+    from tests_support.strategy_cases.family_features import compute_family_features
 
     frame = _panel_frame(periods=9).iloc[: stock_count * 9].copy()
     frame.index = np.arange(len(frame)) * 7 + 101

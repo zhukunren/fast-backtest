@@ -19,7 +19,7 @@ def start_run(
     state = runtime.state("codex-" + "0" * 32)
     from web.codex_isolation_lifecycle import reconcile_pending_sandboxes
 
-    reconcile_pending_sandboxes(state._store, "codex-run:")
+    reconcile_pending_sandboxes(state.task_store, "codex-run:")
     try:
         request = normalize_request(data)
     except (ValueError, TypeError, OverflowError) as exc:

@@ -9,7 +9,7 @@ import time
 import psutil
 import pytest
 
-from tools import quality_gate_process as progress
+from tools._support import quality_gate_process as progress
 
 pytestmark = pytest.mark.unit
 

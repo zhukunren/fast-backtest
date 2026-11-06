@@ -24,6 +24,13 @@ ROOT = Path(__file__).resolve().parents[1]
 GROUP_ORDER = ("unit", "integration", "e2e")
 SPECIAL_GROUP_ORDER = ("debt", "llm_authoring", "research_trust", "audit", "maintainability", "perf", "hotpath")
 SELECTABLE_GROUPS = (*GROUP_ORDER, "all", *SPECIAL_GROUP_ORDER, "gate")
+COMMAND_GROUPS = {
+    "llm_authoring": ("tools/llm_authoring_gate.py",),
+    "perf": ("tools/perf_smoke.py",),
+    "hotpath": ("tools/hotpath_smoke.py",),
+    "audit": ("tools/data_quality_audit.py", "--target", "offline-smoke", "--sample-size", "200"),
+    "maintainability": ("tools/audit_maintainability.py",),
+}
 CURATED_GROUPS: dict[str, tuple[str, ...]] = {
     "unit": (
         "tests/test_strategy_authoring_security.py",
@@ -114,33 +121,14 @@ def build_pytest_command(group: str) -> list[str]:
 
 
 def _build_command(group: str) -> CuratedCommand:
-    if group == "llm_authoring":
-        command = (sys.executable, "tools/llm_authoring_gate.py")
-        return CuratedCommand(
-            command=command, display_command="python tools/llm_authoring_gate.py", env={}, kind="command"
-        )
-    if group == "perf":
-        command = (sys.executable, "tools/perf_smoke.py")
-        return CuratedCommand(command=command, display_command="python tools/perf_smoke.py", env={}, kind="command")
-    if group == "hotpath":
-        command = (sys.executable, "tools/hotpath_smoke.py")
-        return CuratedCommand(command=command, display_command="python tools/hotpath_smoke.py", env={}, kind="command")
-    if group == "audit":
-        command = (sys.executable, "tools/data_quality_audit.py", "--target", "offline-smoke", "--sample-size", "200")
-        return CuratedCommand(
-            command=command,
-            display_command="python tools/data_quality_audit.py --target offline-smoke --sample-size 200",
-            env={},
-            kind="command",
-        )
-    if group == "maintainability":
-        command = (sys.executable, "tools/audit_maintainability.py")
-        return CuratedCommand(
-            command=command, display_command="python tools/audit_maintainability.py", env={}, kind="command"
-        )
-    env: dict[str, str] = {}
-    command = tuple(build_pytest_command(group))
-    return CuratedCommand(command=command, display_command=format_pytest_command(group), env=env)
+    command_args = COMMAND_GROUPS.get(group)
+    command = (sys.executable, *command_args) if command_args is not None else tuple(build_pytest_command(group))
+    return CuratedCommand(
+        command=command,
+        display_command=" ".join(("python", *command[1:])),
+        env={},
+        kind="command" if command_args is not None else "pytest",
+    )
 
 
 def _format_env_prefix(env: dict[str, str]) -> str:
@@ -159,12 +147,7 @@ def build_group_command(group: str) -> list[str]:
 
 
 def format_pytest_command(group: str) -> str:
-    marker = group if group in GROUP_ORDER else None
-    args = ["python", "-m", "pytest", *CURATED_GROUPS[group]]
-    if marker:
-        args.extend(["-m", marker])
-    args.append("-q")
-    return " ".join(args)
+    return " ".join(("python", *build_pytest_command(group)[1:]))
 
 
 def _write_json(path: Path, payload: dict[str, Any]) -> Path:

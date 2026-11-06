@@ -54,7 +54,7 @@ def test_real_advanced_mode_uses_the_existing_canonical_runner(image, tmp_path, 
             portfolio_engine="target_weight", run_mode=mode.rsplit("_", 1)[1], target_exposure=0.3, max_positions=1
         )
         values.update(min_return=0) if mode.endswith("curve") else values.update(min_win_rate=0)
-        source = (root / "strategy_library/generated/target_weight_reference.py").read_text(encoding="utf-8")
+        source = (root / "strategy_library/builtin/target_weight_smoke.py").read_text(encoding="utf-8")
     request = normalize_request(values)
     sample = tmp_path / "sample"
     _sample(sample)
@@ -120,7 +120,7 @@ def test_custom_daily_decision_cannot_read_feature_worker_history(image, tmp_pat
     from tools.agent_strategy_backtest import run_agent_strategy_backtest, target_weight_curve_overrides
 
     root = Path(__file__).resolve().parents[1]
-    source = (root / "strategy_library/generated/target_weight_reference.py").read_text(encoding="utf-8")
+    source = (root / "strategy_library/builtin/target_weight_smoke.py").read_text(encoding="utf-8")
     source = source.replace('"allocation_method": "equal_weight"', '"allocation_method": "custom"')
     source = source.replace(
         "return FeatureBatch(columns=",

@@ -10,11 +10,11 @@ import pandas as pd
 
 from core.constants import COL_TRADE_DATE
 from core.exceptions import DataValidationError
+from trading.lot_rules import buy_qty_step
 
 from ..ledger_contracts import RiskEvent, validate_risk_event_links
+from ..risk_execution import affordable_risk_quantity, build_risk_fill_row, desired_risk_quantities, new_risk_row
 from .risk_fill_accounting import record_daily_accounting as _record_daily_accounting
-from .risk_fill_execution import affordable_risk_buy_qty, new_risk_row
-from .risk_fill_planning import desired_quantities, strategy_buy_guard
 from .risk_fill_primitives import (
     RiskDay,
     RiskLedger,
@@ -25,6 +25,8 @@ from .risk_fill_primitives import (
     positions_by_date,
     risk_execution_price,
     risk_trade_rejection,
+    trade_price,
+    valuation_price,
 )
 from .shadow_costs import apply_shadow_strategy_fills as _apply_strategy_fills
 from .shadow_costs import build_shadow_strategy_fills_frame as _strategy_fills_frame
@@ -40,6 +42,90 @@ class RiskExecutionResult:
     daily_accounting_df: pd.DataFrame
     daily_position_snapshots: tuple[dict[str, Any], ...]
     risk_events_df: pd.DataFrame
+
+
+def _buy_preserves_account_constraints(
+    ledger: RiskLedger, day: RiskDay, *, code: str, qty: int, price: float, lot_size: int, cost_cfg: Any
+) -> bool:
+    row = new_risk_row(ledger, day, code=code, side="buy", qty=qty, price=price, cost_cfg=cost_cfg)
+    if row is None:
+        return False
+    cash = float(ledger.cash + float(row["cash_delta"]))
+    position_value = sum(
+        int(current_qty) * valuation_price(ledger, day, current_code)
+        for current_code, current_qty in ledger.qty.items()
+    ) + qty * valuation_price(ledger, day, code)
+    equity = cash + position_value
+    if cash < -1e-9 or equity <= 0:
+        return False
+    tolerance = buy_qty_step(code, lot_size=lot_size) * valuation_price(ledger, day, code) / equity
+    return position_value / equity <= max(float(day.effective_ratio), 0.0) + tolerance + 1e-12
+
+
+def _affordable_risk_buy_qty(
+    ledger: RiskLedger,
+    *,
+    code: str,
+    qty: int,
+    price: float,
+    lot_size: int,
+    allow_partial_fill: bool,
+    cost_cfg: Any,
+    day: RiskDay,
+) -> int:
+    return affordable_risk_quantity(
+        cash=ledger.cash,
+        code=code,
+        qty=qty,
+        price=price,
+        lot_size=lot_size,
+        allow_partial_fill=allow_partial_fill,
+        cost_cfg=cost_cfg,
+        accepts_quantity=lambda candidate: _buy_preserves_account_constraints(
+            ledger, day, code=code, qty=candidate, price=price, lot_size=lot_size, cost_cfg=cost_cfg
+        ),
+    )
+
+
+def _desired_quantities(ledger: RiskLedger, day: RiskDay, *, lot_size: int, cost_cfg: Any) -> dict[str, int]:
+    return desired_risk_quantities(
+        ledger,
+        day,
+        lot_size=lot_size,
+        valuation_price=valuation_price,
+        trade_price=trade_price,
+        project_sell=lambda code, qty, price: build_risk_fill_row(
+            ledger=ledger, day=day, code=code, side="sell", qty=qty, price=price, cost_cfg=cost_cfg
+        ),
+        failure_message=lambda: f"broker {day.trade_date_text}: 风控目标无法同时满足非负现金与仓位上限。",
+    )
+
+
+def _strategy_buy_guard(ledger: RiskLedger, day: RiskDay) -> Any:
+    cap = max(float(day.effective_ratio), 0.0)
+    if not ledger.risk_reduced_codes or cap >= 1.0 - 1e-12:
+        return None
+
+    def _guard(fill: dict[str, Any], qty: int, cash_delta: float) -> str | None:
+        code = str(fill.get("stock_code", "")).strip()
+        quantities = dict(ledger.qty)
+        quantities[code] = int(quantities.get(code, 0) or 0) + int(qty)
+        position_value = 0.0
+        for held_code, held_qty in quantities.items():
+            if int(held_qty) <= 0:
+                continue
+            price = valuation_price(ledger, day, held_code)
+            if held_code == code and (not math.isfinite(price) or price <= 0):
+                price = float(pd.to_numeric(fill.get("price"), errors="coerce"))
+            if not math.isfinite(price) or price <= 0:
+                return "missing_valuation_price"
+            position_value += int(held_qty) * price
+        equity = float(ledger.cash + cash_delta + position_value)
+        if not math.isfinite(equity) or equity <= 0 or position_value > cap * equity + 1e-9:
+            return "risk_position_cap"
+        return None
+
+    return _guard
 
 
 def _append_risk_event(
@@ -140,7 +226,7 @@ def _apply_risk_buy(
     cost_cfg: Any,
     trade_constraints: Any,
 ) -> None:
-    qty = affordable_risk_buy_qty(
+    qty = _affordable_risk_buy_qty(
         ledger,
         code=code,
         qty=target_qty - current_qty,
@@ -180,7 +266,7 @@ def _apply_risk_buy(
 def _reconcile_risk_positions(
     ledger: RiskLedger, day: RiskDay, *, lot_size: int, allow_partial_fill: bool, cost_cfg: Any, trade_constraints: Any
 ) -> None:
-    desired = desired_quantities(ledger, day, lot_size=lot_size, cost_cfg=cost_cfg)
+    desired = _desired_quantities(ledger, day, lot_size=lot_size, cost_cfg=cost_cfg)
     codes = sorted(set(ledger.qty) | set(desired), key=str.casefold)
     for code in codes:
         current_qty = int(ledger.qty.get(code, 0) or 0)
@@ -343,7 +429,7 @@ def build_risk_execution_result(
             cost_cfg=cost_cfg,
             lot_size=lot_size,
             allow_partial_fill=allow_partial_fill,
-            buy_guard=strategy_buy_guard(ledger, day),
+            buy_guard=_strategy_buy_guard(ledger, day),
             rejections=ledger.strategy_rejections,
         )
         for rejected in ledger.strategy_rejections[rejected_start:]:

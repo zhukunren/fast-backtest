@@ -11,7 +11,7 @@ from werkzeug.datastructures import FileStorage
 import web.library_cache as library_cache
 import web.library_catalog as library_catalog
 import web.strategy_admin_service as strategy_admin_service
-from web.maintenance_service import MaintenanceRequestError
+from web.maintenance_common import MaintenanceRequestError
 
 SAFE_STRATEGY = b"""\
 import pandas as pd

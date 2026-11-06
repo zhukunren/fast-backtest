@@ -241,10 +241,9 @@ def _read_local_daily(
             df = df.loc[mask].copy()
             td_raw = td_raw.loc[mask]
         trade_dates = pd.to_datetime(td_raw, format="%Y%m%d", errors="raise")
-        df, trade_dates = _filter_local_trade_date_window(df, trade_dates, start_ts=start_ts, end_ts=end_ts)
     else:
         trade_dates = pd.to_datetime(td_raw, errors="raise")
-        df, trade_dates = _filter_local_trade_date_window(df, trade_dates, start_ts=start_ts, end_ts=end_ts)
+    df, trade_dates = _filter_local_trade_date_window(df, trade_dates, start_ts=start_ts, end_ts=end_ts)
     if trade_dates.isna().any():
         bad = df.loc[trade_dates.isna()].head(5).to_dict(orient="records")
         raise DataValidationError(f"本地行情 trade_date 存在 NaT: {bad}")

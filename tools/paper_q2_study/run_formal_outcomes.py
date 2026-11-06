@@ -22,6 +22,59 @@ if str(ROOT) not in sys.path:
 from tools.paper_q2_study.common import content_hash, read_json, sha256_file, utc_now, write_json_new
 
 
+def _audit_locked_judgments(
+    path: Path, *, protocol: dict, identity: str, manifest_path: Path, assembled: set[str], now: datetime
+) -> dict:
+    """Validate a complete blinded score cohort against its retained raw responses."""
+    locked = read_json(path)
+    if locked["protocol_sha256"] != identity or locked["candidate_manifest_sha256"] != sha256_file(manifest_path):
+        raise ValueError("judgment lock identity mismatch")
+    locked_at = datetime.fromisoformat(locked["locked_at_utc"])
+    if locked_at >= now or locked["outcomes_observed"]:
+        raise ValueError("invalid blinding chronology")
+    windows = {window["id"] for window in protocol["execution"]["windows"]}
+    seen = {model["id"]: [] for model in protocol["models"]}
+    for job in locked["jobs"]:
+        directory = Path(job["directory"])
+        packet = read_json(directory / "packet.json")
+        attempts = sorted(directory.glob("attempt_*/result.json"), key=lambda item: str(item).casefold())
+        if not attempts or len(attempts) > 2:
+            raise ValueError("missing or excessive model attempts")
+        for result_path in attempts:
+            result = read_json(result_path)
+            if result["protocol_sha256"] != identity or result["tool_events"]:
+                raise ValueError("invalid model isolation evidence")
+            if result["prompt_sha256"] != hashlib.sha256(packet["prompt"].encode()).hexdigest():
+                raise ValueError("scoring prompt mismatch")
+            if datetime.fromisoformat(result["ended_at_utc"]) >= locked_at:
+                raise ValueError("model response follows score lock")
+        final = read_json(attempts[-1])
+        if not job["valid"] or job["scores"] != final["answer"]["scores"]:
+            raise ValueError("score collection differs from raw response")
+        job_ids = [row["id"] for row in job["scores"]]
+        if len(set(job_ids)) != len(job_ids) or set(job_ids) != set(packet["candidate_ids"]):
+            raise ValueError("score membership mismatch")
+        for row in job["scores"]:
+            if not 0 <= row["financial_plausibility"] <= 100:
+                raise ValueError("invalid plausibility")
+            predictions = row["predictions"]
+            if len(predictions) != len(windows) or {p["window_id"] for p in predictions} != windows:
+                raise ValueError("prediction scenario mismatch")
+            for prediction in predictions:
+                if not all(
+                    0 <= prediction[key] <= 1 for key in ("probability_positive_net_return", "probability_joint_target")
+                ):
+                    raise ValueError("invalid probability")
+        seen[job["model_id"]].extend(job_ids)
+    if any(len(values) != len(set(values)) or set(values) != assembled for values in seen.values()):
+        raise ValueError("incomplete judgment coverage")
+    return {
+        "sha256": sha256_file(path),
+        "jobs": len(locked["jobs"]),
+        "scores": {key: len(value) for key, value in seen.items()},
+    }
+
+
 def audit_inputs(root: Path) -> dict:
     protocol = read_json(root / "formal/protocol.json")
     identity = content_hash(protocol)
@@ -38,58 +91,18 @@ def audit_inputs(root: Path) -> dict:
         if row["assembly_status"] == "completed" and sha256_file(Path(row["source_path"])) != row["source_sha256"]:
             raise ValueError("changed candidate source")
     now = datetime.now(timezone.utc)
-    windows = {window["id"] for window in protocol["execution"]["windows"]}
     assembled = {row["id"] for row in manifest["candidates"] if row["assembly_status"] == "completed"}
-    audits = {}
-    for name in ("judgments_locked", "judgments_clarified_locked"):
-        path = root / f"formal/{name}.json"
-        locked = read_json(path)
-        if locked["protocol_sha256"] != identity or locked["candidate_manifest_sha256"] != sha256_file(manifest_path):
-            raise ValueError("judgment lock identity mismatch")
-        locked_at = datetime.fromisoformat(locked["locked_at_utc"])
-        if locked_at >= now or locked["outcomes_observed"]:
-            raise ValueError("invalid blinding chronology")
-        seen = {model["id"]: [] for model in protocol["models"]}
-        for job in locked["jobs"]:
-            directory = Path(job["directory"])
-            packet = read_json(directory / "packet.json")
-            attempts = sorted(directory.glob("attempt_*/result.json"), key=lambda item: str(item).casefold())
-            if not attempts or len(attempts) > 2:
-                raise ValueError("missing or excessive model attempts")
-            for result_path in attempts:
-                result = read_json(result_path)
-                if result["protocol_sha256"] != identity or result["tool_events"]:
-                    raise ValueError("invalid model isolation evidence")
-                if result["prompt_sha256"] != hashlib.sha256(packet["prompt"].encode()).hexdigest():
-                    raise ValueError("scoring prompt mismatch")
-                if datetime.fromisoformat(result["ended_at_utc"]) >= locked_at:
-                    raise ValueError("model response follows score lock")
-            final = read_json(attempts[-1])
-            if not job["valid"] or job["scores"] != final["answer"]["scores"]:
-                raise ValueError("score collection differs from raw response")
-            job_ids = [row["id"] for row in job["scores"]]
-            if len(set(job_ids)) != len(job_ids) or set(job_ids) != set(packet["candidate_ids"]):
-                raise ValueError("score membership mismatch")
-            for row in job["scores"]:
-                if not 0 <= row["financial_plausibility"] <= 100:
-                    raise ValueError("invalid plausibility")
-                predictions = row["predictions"]
-                if len(predictions) != len(windows) or {p["window_id"] for p in predictions} != windows:
-                    raise ValueError("prediction scenario mismatch")
-                for prediction in predictions:
-                    if not all(
-                        0 <= prediction[key] <= 1
-                        for key in ("probability_positive_net_return", "probability_joint_target")
-                    ):
-                        raise ValueError("invalid probability")
-            seen[job["model_id"]].extend(job_ids)
-        if any(len(values) != len(set(values)) or set(values) != assembled for values in seen.values()):
-            raise ValueError("incomplete judgment coverage")
-        audits[name] = {
-            "sha256": sha256_file(path),
-            "jobs": len(locked["jobs"]),
-            "scores": {key: len(value) for key, value in seen.items()},
-        }
+    audits = {
+        name: _audit_locked_judgments(
+            root / f"formal/{name}.json",
+            protocol=protocol,
+            identity=identity,
+            manifest_path=manifest_path,
+            assembled=assembled,
+            now=now,
+        )
+        for name in ("judgments_locked", "judgments_clarified_locked")
+    }
     amendment = read_json(root / "formal/amendments/warmup_coverage_01.json")
     if amendment["base_protocol_sha256"] != identity:
         raise ValueError("warmup amendment mismatch")

@@ -1,8 +1,5 @@
 """Business conversations map only owned, public-contract SDK sessions."""
 
-import time
-from contextlib import closing
-
 from web.codex_service import CodexRequestError, _state, get_run, start_run
 
 
@@ -28,10 +25,8 @@ def steer_conversation(task_id, data, *, principal):
         raise CodexRequestError("追问只接受 1–6000 字符的 message。")
     get_run(task_id, principal=principal)
     state = _state(task_id)
-    with closing(state._store._connect()) as connection:
-        connection.execute("BEGIN IMMEDIATE")
-        row = connection.execute("SELECT * FROM web_task_state WHERE state_key = ?", (state._state_key,)).fetchone()
-        payload = state._store._row_payload(row)
+
+    def enqueue(payload):
         if payload.get("status") != "generating" or not payload.get("running"):
             raise CodexRequestError("当前不在模型研究阶段；完成后可继续会话。", 409)
         if payload.get("tool_qualified") or payload.get("tool_validated") or payload.get("cancellation_requested"):
@@ -46,15 +41,6 @@ def steer_conversation(task_id, data, *, principal):
             raise CodexRequestError("补充要求队列已满，请等待处理。", 429)
         payload["steer_messages"] = [*pending, {"sequence": sequence, "message": data["message"]}]
         payload.update(steer_sequence=sequence)
-        state._store._write_row(
-            connection,
-            state_key=row["state_key"],
-            exclusive_group=row["exclusive_group"],
-            current_key=row["current_key"],
-            owner_token=row["owner_token"],
-            task_id=task_id,
-            payload=payload,
-            updated_at=time.time(),
-        )
-        connection.commit()
-    return {"accepted": True, "sequence": sequence}
+
+    payload = state.update_task(task_id=task_id, transform=enqueue)
+    return {"accepted": True, "sequence": payload["steer_sequence"]}

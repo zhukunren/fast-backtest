@@ -22,8 +22,7 @@ from app.diagnostics.multi_start import (
     resolve_multi_start_report_kwargs,
     run_multi_start_window_metrics,
 )
-from app.diagnostics.snapshot import build_diagnostic_snapshot
-from app.diagnostics_service import BacktestDiagnosticsService
+from app.diagnostics_service import BacktestDiagnosticsService, build_diagnostic_snapshot
 from app.run_summary_service import RunSummaryService
 from config import apply_config_overrides, get_config
 from tests_support.run_result_factory import curve_result
@@ -78,7 +77,7 @@ def test_collect_and_write_diagnostics_writes_json_and_updates_meta(tmp_path: Pa
         "multi_start": None,
     }
 
-    with patch("app.diagnostics.single_run.build_backtest_single_run_report", return_value=fake_report):
+    with patch("app.diagnostics_service.build_backtest_single_run_report", return_value=fake_report):
         service.collect_and_write(ctx, result, ensure_meta=lambda: ctx.meta)
 
     assert ctx.diagnostic_path is not None

@@ -5,7 +5,7 @@ import functools
 import pandas as pd
 import pytest
 
-from tools import update_data_client as client
+from tools._support import update_data_client as client
 
 pytestmark = pytest.mark.unit
 

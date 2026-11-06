@@ -42,8 +42,8 @@ def _assert_cluster_column(module_path: str, stock_code: str) -> None:
 
 
 def test_focus_medium_frontier_clustered_strategy_emits_cluster_id() -> None:
-    _assert_cluster_column("strategy_library.custom.focus_medium_frontier_i6_clustered", "300001.SZ")
+    _assert_cluster_column("tests_support.strategy_cases.cluster_frontier", "300001.SZ")
 
 
 def test_ai_iterative_momentum_clustered_strategy_emits_cluster_id() -> None:
-    _assert_cluster_column("strategy_library.custom.ai_iterative_momentum_clustered", "688001.SH")
+    _assert_cluster_column("tests_support.strategy_cases.cluster_frontier", "688001.SH")

@@ -9,18 +9,12 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, Response, jsonify, request
 
 from web.api_request_support import parse_compare_names
 from web.backtest_queue import BacktestQueueError
 from web.backtest_request import BacktestRequestError, parse_backtest_submission
 from web.library_metadata import BacktestWindowError
-from web.library_route_support import (
-    library_config_response,
-    library_export_response,
-    library_json_response,
-    library_report_response,
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,13 +71,25 @@ def _catalog(services: StrategyRouteServices):
 
 
 def _export(services: StrategyRouteServices):
-    return library_export_response(
-        request.args.get("format"), build_csv=services.catalog_csv, build_json=services.catalog_export
-    )
+    normalized = str(request.args.get("format") or "json").strip().lower()
+    if normalized == "csv":
+        return Response(
+            services.catalog_csv(),
+            mimetype="text/csv; charset=utf-8",
+            headers={"Content-Disposition": "attachment; filename=strategy_library_catalog.csv"},
+        )
+    if normalized == "json":
+        return jsonify(services.catalog_export())
+    return jsonify({"error": "unsupported format"}), 400
 
 
 def _strategy_json(name: str, *, services: StrategyRouteServices, loader: Callable[[str], object], missing_error: str):
-    return library_json_response(name, valid_name=services.valid_name, loader=loader, missing_error=missing_error)
+    if not services.valid_name(name):
+        return jsonify({"error": "invalid name"}), 400
+    data = loader(str(name))
+    if data is None:
+        return jsonify({"error": missing_error}), 404
+    return jsonify(data)
 
 
 def _register_catalog_routes(blueprint: Blueprint, services: StrategyRouteServices) -> None:
@@ -128,8 +134,18 @@ def _register_data_routes(blueprint: Blueprint, services: StrategyRouteServices)
 
 
 def _report(name: str, *, services: StrategyRouteServices):
-    return library_report_response(
-        name, valid_name=services.valid_name, loader=services.report, response_format=request.args.get("format")
+    response_format = request.args.get("format")
+    if not services.valid_name(name):
+        return jsonify({"error": "invalid name"}), 400
+    content = services.report(str(name))
+    if content is None:
+        return jsonify({"error": "not found"}), 404
+    if str(response_format or "").strip().lower() == "json":
+        return jsonify({"content": content})
+    return Response(
+        content,
+        mimetype="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f"inline; filename={name}_strategy_report.md"},
     )
 
 
@@ -140,9 +156,16 @@ def _clear_cache(name: str, *, services: StrategyRouteServices):
 
 
 def _config(name: str, *, services: StrategyRouteServices):
-    return library_config_response(
-        name, valid_name=services.valid_name, library_root=services.strategy_root(), redact=services.redact_config
-    )
+    library_root = services.strategy_root()
+    if not services.valid_name(name):
+        return jsonify({"error": "invalid name"}), 400
+    config_path = library_root / str(name) / "config.ini"
+    if not config_path.is_file():
+        return jsonify({"error": "not found"}), 404
+    try:
+        return jsonify({"content": services.redact_config(config_path.read_text(encoding="utf-8"))})
+    except Exception:
+        return jsonify({"error": "read error"}), 500
 
 
 def _compare(services: StrategyRouteServices):

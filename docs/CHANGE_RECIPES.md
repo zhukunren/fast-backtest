@@ -39,6 +39,10 @@ push/PR 工作流统一通过 `full_quality_gate` 执行 lint、格式和发布�
 配置变更覆盖两侧格式检查。格式规则和修复命令见 `docs/handbook.md`“验证”；这些检查不替代
 矩阵中的运行、作者能力、覆盖率或性能验证，也不修改 required CI 的原有门槛。
 
+本地 Python 格式检查只选择本次存在的变更源码；格式配置变化仍检查完整源码根，required CI 仍检查
+全仓格式。只有 Git 确认的纯策略删除，才把无法执行的目标回测替换为当前目录、描述合同和 CLI 配置引用
+检查；Web 回归与 full CI 保留。未确认的缺失路径继续 fail closed；混合新增/修改只列真实待回测目标。
+
 `plugins/jshs-strategy-research/skills/strategy-research/**` 与仓库本地策略 skill、模板使用相同
 authoring surface 验证；公开作者合同和普通/原生提示回归纳入完整 `llm_authoring_gate`。
 
@@ -90,8 +94,8 @@ Web cache 使用 immutable generation。新运行始终从当前 `RunResult` 发
 - `--quick` 只验证命令、输入和测量链可完成，不提供性能回退证明；canonical baseline 比较仍由 CI/release 的默认协议完成。
 - D4 是 release/rollback 协议，不是普通 Markdown、配置或论文编辑的默认步骤。
 - unknown 或高风险路径不允许静默降级为“无需验证”。
-- P5 结构收口还需运行 `python tools/audit_mark_to_market_paths.py`、`python tools/audit_complexity.py`
-  和 `python tools/audit_maintainability.py`；不能提高硬限来恢复通过，维护性总量告警用于审查职责和耦合。
+- P5 结构与期末估值按 [验证合同](validation/pydantic.md#审计入口) 运行边界、TopN、账户与配置回归，
+  并运行 `python tools/audit_complexity.py` 和 `python tools/audit_maintainability.py`；不能提高硬限来恢复通过。
 
 ## 规则维护
 

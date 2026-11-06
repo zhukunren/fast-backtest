@@ -151,7 +151,7 @@ def prepare(root: Path):
 
 def generate(root: Path, case: str, attempt: int, *, model: str, effort: str, timeout: int):
     from strategies.authoring.capability_details import capability_details
-    from tools.authoring_model_probe import request_model
+    from tools._support.authoring_model_probe import request_model
 
     packet = read(root / case / "task.json")
     request, contract = packet["request"], packet["contract"]

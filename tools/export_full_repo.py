@@ -22,7 +22,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.local_artifact_paths import public_repo_workspace_root
-from tools.git_environment import run_git
+from tools._support.git_environment import run_git
 
 DEFAULT_TARGET = public_repo_workspace_root("full_public_repo")
 
@@ -75,6 +75,7 @@ TOOL_EXCLUDES = (
     "tools/codex_strategy.py",
     "tools/compare_experiments.py",
     "tools/list_experiments.py",
+    "tools/experiments.py",
 )
 
 DOC_EXCLUDES = (

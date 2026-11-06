@@ -2,7 +2,20 @@
 
 `tools/` 保留主项目 V1 回测、性能、数据和策略校验脚本，并包含尚未接入生产组合根的候选因子运行时作者入口。
 
-先从 [`tools/INDEX.md`](INDEX.md) 按任务查找入口；本页保留详细协议、参数示例和运维说明。
+日常先按任务选入口；完整清单见 [工具索引](INDEX.md)，参数与协议见下文。
+
+| 任务 | 入口 |
+| --- | --- |
+| 生产、检查、回测或验证策略 | `python tools/codex_strategy.py --help` |
+| 更新统一行情 | `python tools/update_panel_online.py --help` |
+| 检查当前代码改动 | `python tools/verify_changed.py` |
+| 执行完整质量检查 | `python tools/full_quality_gate.py --help` |
+| 查看或对比实验记录 | `python tools/experiments.py list` / `compare <基线> <候选>` |
+| 查看与清理输出空间 | `python tools/output_gc.py --help` |
+
+`tools/` 根层保留命令入口；`_support/` 集中内部实现，不直接执行。
+`strategy_authoring/` 是作者工具实现；`paper_q2_study/` 与 `eswa_experiments/` 为独立研究工作线。
+它们仍由原入口调用，源码、协议和验证边界保持原有要求。
 
 工具入口类别、作者验证归属和维护性豁免只登记在 `config/module_inventory.json`。
 新增或修改工具后运行 `python tools/audit_module_inventory.py --write-index` 更新自动索引；
@@ -17,26 +30,21 @@ python tools/verify_changed.py --execute
 
 路径规则和验证矩阵由 `config/change-impact.json` 管理；完整质量门禁由 CI 和发布流程负责。
 
-## 当前版本论文研究
+实验记录统一使用以下入口，原列表/对比脚本已合并：
 
-本轮入口为 [`current_q2/README.md`](../docs/paper_submission/current_q2/README.md)。
-`paper_q2_study/` 保留冻结、独立盲评、串行评价、同账户语义性能比较、统计复算和稿件生成脚本。
-它只写本轮独立研究目录，不修改生产策略、历史绩效或性能基线。完整命令和排除记录见研究入口。
-`analyze_formal.py` 要求完整候选漏斗，`build_manuscript_assets.py` 要求正式性能系列全部通过精确比较；
-缺失或无效测量不能通过补零生成论文表格。
-大修派生分析用 `python tools/paper_q2_study/revise.py`，数值表/图用
-`python tools/paper_q2_study/build_revision_assets.py`，审稿包用 `build_review_bundle.py`。
-完整标签影响与成本比值审计用 `semantic_audit.py`、`semantic_statistics.py`；新候选系列由
-`replication_run.py generate|judge|outcomes` 顺序执行。`analyze_replication.py lock` 在新回测前登记分析身份，
-`audit` 校核冻结核心与输入，`analyze` 采集完整观测并统计，`recompute --input ... --output ...`
-仅用派生观测复算。恢复中断必须有审计记录，未知耗时不补零，失败候选不替换。
-新队列分析完成后，用 `python tools/paper_q2_study/build_replication_bundle.py` 生成独立统计附件；
-解压后的 `python reproduce.py` 无需模型凭据或原始行情，核对文件身份并完整复算。
-主稿整合图表由 `python tools/paper_q2_study/build_replication_assets.py` 从冻结数据生成，之后运行
-`render_manuscript.py`。渲染目录按 PDF 身份分开，避免旧版本页面混入新版本的逐页检查。
-`revision_account_checks.py` 对冻结核心执行六个合成账户样例；`revision_benchmarks.py` 是新增随机顺序
-计时的父入口，`revision_benchmark_worker.py` 仅作其内部 worker；`revision_backtrader_probe.py`
-保留后续次序/垃圾回收诊断。所有输出与原正式系列分开，不能把成本倍率情景写成实测性能。
+```powershell
+python tools/experiments.py list --limit 20
+python tools/experiments.py compare <基线run_id> <候选run_id> --memory-root output/agent_memory
+```
+
+固定策略的专用基准包装脚本已移除；通用入口支持同一底层测量：
+
+```powershell
+python tools/benchmark_parallel.py --strategy-module <策略模块> --threads 1 24 --timeout 600 --json-out output/tools/parallel.json
+```
+
+通用基准保持每配置三次采样、实际 worker 观测和资源保护；不是 canonical 性能验收。
+
 
 ## 统一行情原始资金流补列
 
@@ -178,10 +186,10 @@ python tools/output_gc.py paths
 - `tools/audit_dependency_graph.py`：解析活动本地 Python import graph，要求项目依赖环为零。
 - `tools/change_surface_metrics.py`：由 `verify_changed.py` 使用单次变更面指标，也可从多份结构化计划
   聚合跨变更平均模块数、测试文件数、owner 数和首末变化量。
-- `tools/public_surface_metrics.py`：由 `audit_module_inventory.py` 使用，静态统计公共工具 CLI 和 Web route
+- `tools/_support/public_surface_metrics.py`：由 `audit_module_inventory.py` 使用，静态统计公共工具 CLI 和 Web route
   声明，并校验 inventory 登记的 facade/compatibility 路径。
-- `tools/audit_web_strategy_drift.py`：校验 Web owner 与 canonical 源的 hash/逻辑漂移；required gate 使用 `--check-baseline`，基线位于 `config/web_strategy_drift_baseline.json`，logic drift 处置位于 `config/web_strategy_drift_dispositions.json`。
-- `tools/syntax_check.py`：不写 `.pyc` 的 Python 语法检查，避免 Windows 缓存权限噪声。
+- `tools/audit_web_strategy_drift.py`：required gate 使用 `--current-catalog` 校验当前配置拥有的目录，新增、剔除和独立参考漂移写入诊断；缺源码、非法模块或引擎仍失败。`--check-baseline` 保留显式冻结比较，基线位于 `config/web_strategy_drift_baseline.json`，处置位于 `config/web_strategy_drift_dispositions.json`。两个模式不混用、不自动更新基线。
+- `tools/syntax_check.py`：不写 `.pyc` 的 Python 语法检查。默认与模块清单、依赖检查、维护性检查及工具索引共用 Git 已跟踪和未忽略的源码集合；显式传入文件或目录时仍检查指定范围。
 - `tools/run_curated_regression.py`：固定分组回归。
 - `tools/llm_authoring_gate.py`：固定检查模板/scaffold、capability、六个 Codex 策略命令、动态
   `target_weight` curve/assess CLI 合同、curve-only Web reference 和 compile 计划解释入口、候选因子 runtime 专项测试、
@@ -337,7 +345,7 @@ python tools/data_quality_audit.py --target local-source
 python tools/data_quality_audit.py --target panel-native-storage
 python tools/data_quality_audit.py --target panel-manifest --input data/panel_cache/stock_daily.parquet
 python tools/data_quality_audit.py --target point-in-time --input data/factors.csv --available-at-col available_at
-python tools/audit_mark_to_market_paths.py --json-out output/tools/p5_mark_to_market_path_audit.json
+python -m pytest tests/test_retired_compatibility_paths.py tests/test_panel_native_selection.py tests/test_offline_accounting_invariants.py tests/test_config_validation.py tests/test_dynamic_target_preflight.py -q
 ```
 
 数据更新脚本不内置 TuShare token 或 MySQL 密码。运行需要通过环境变量提供凭据：
@@ -350,11 +358,11 @@ $env:MYSQL_PASSWORD="..."
 所有在线 TuShare 入口都要求上述显式配置或工具自身的显式 token 参数；不会调用无参 `pro_api()`，
 也不会调用 `set_token()` 读写用户目录 `tk.csv`。多 token 更新使用重复的
 `tools/update_data.py --tushare-token ...` 参数，不使用隐式用户目录状态。入口的 MySQL schema、upsert、
-连接池和 preflight 由 `tools/update_data_storage.py` 拥有；缺口扫描、增量起点和回补确认由
-`tools/update_data_gaps.py` 拥有；TuShare token pool、重试和区间拆分由
-`tools/update_data_client.py` 拥有；runner 依赖与 CLI 状态由 `tools/update_data_runtime.py` 的
-typed runtime container 统一传递，不再复制跨模块 globals。上述 owner 均可在无真实 MySQL/TuShare
-的情况下做合同测试。
+连接池和 preflight 由 `tools/_support/update_data_storage.py` 拥有；缺口扫描、增量起点和回补确认由
+`tools/_support/update_data_gaps.py` 拥有；TuShare token pool、重试和区间拆分由
+`tools/_support/update_data_client.py` 拥有，同时维护扩展数据接口声明。`tools/update_data.py` 直接拥有 CLI
+配置与逐标的编排，SQL 日期读取归属 storage；不再通过 runner/runtime 的字段映射与回写同步配置。
+上述 owner 均可在无真实 MySQL/TuShare 的情况下做合同测试。
 
 `build_panel_parquet.py` 只保留默认用途：TuShare 用于完整 `stock_basic` 股票列表和 `trade_cal` 开放日历，行情从 `config.mysql.stock_db` 对应库里的单股表读取。默认输出 `data/panel_cache/stock_daily.parquet`，并把两个 sidecar 写到同一目录；`--include` 和 `--stock-limit` 只限制 panel 行情，不截断分发用股票列表。panel 与 sidecar 均先写临时文件再替换。正式研究或 benchmark 输入应另行用 `manage_panel_snapshots.py freeze` 固化，避免把日常更新路径当作冻结 evidence。
 
@@ -369,7 +377,7 @@ typed runtime container 统一传递，不再复制跨模块 globals。上述 ow
 [作者验证边界](../strategies/templates/reference/validation.md)。
 
 - `tools/authoring_capability_eval.py`：显式模型编码工程验收，生成与审核执行分阶段；不进入普通迭代前置步骤。
-- `tools/authoring_model_probe.py`：有时限的结构化模型请求，只保存回答，不执行源码。
+- `tools/_support/authoring_model_probe.py`：有时限的结构化模型请求，只保存回答，不执行源码。
 
 - `tools/codex_strategy.py`：Codex 的字段/能力查询、中性 scaffold、默认 draft 诊断、backtest /
   validate 主入口；动态 target weight 用 `--target-weight-curve` 输出账户曲线，或用
@@ -401,3 +409,25 @@ typed runtime container 统一传递，不再复制跨模块 globals。上述 ow
 - `tools/check_topn_slice.py`：检查指定交易日 TopN 切片；默认按确定性顺序查找 `SIGNAL_DATA_DIR`、主流程、compare 结果、`output/agent_strategy_runs/*/runtime/signal_data` 及 `output/tools/*/current/strategies/*` 的多策略产物；`--json-out` 记录 schema、目标日期/TopN、resolved 输入路径、输入 SHA256/大小、行数和 preview。
 
 正式研究命令与条件见 [正式工作流](../docs/agent/CODEX_ONLY_WORKFLOW.md)；其流程不混入普通策略生产。
+
+
+## 当前版本论文研究
+
+本轮入口为 [`current_q2/README.md`](../docs/paper_submission/current_q2/README.md)。
+`paper_q2_study/` 保留冻结、独立盲评、串行评价、同账户语义性能比较、统计复算和稿件生成脚本。
+它只写本轮独立研究目录，不修改生产策略、历史绩效或性能基线。完整命令和排除记录见研究入口。
+`analyze_formal.py` 要求完整候选漏斗，`build_manuscript_assets.py` 要求正式性能系列全部通过精确比较；
+缺失或无效测量不能通过补零生成论文表格。
+大修派生分析用 `python tools/paper_q2_study/revise.py`，数值表/图用
+`python tools/paper_q2_study/build_revision_assets.py`，审稿包用 `build_review_bundle.py`。
+完整标签影响与成本比值审计用 `semantic_audit.py`、`semantic_statistics.py`；新候选系列由
+`replication_run.py generate|judge|outcomes` 顺序执行。`analyze_replication.py lock` 在新回测前登记分析身份，
+`audit` 校核冻结核心与输入，`analyze` 采集完整观测并统计，`recompute --input ... --output ...`
+仅用派生观测复算。恢复中断必须有审计记录，未知耗时不补零，失败候选不替换。
+新队列分析完成后，用 `python tools/paper_q2_study/build_replication_bundle.py` 生成独立统计附件；
+解压后的 `python reproduce.py` 无需模型凭据或原始行情，核对文件身份并完整复算。
+主稿整合图表由 `python tools/paper_q2_study/build_replication_assets.py` 从冻结数据生成，之后运行
+`render_manuscript.py`。渲染目录按 PDF 身份分开，避免旧版本页面混入新版本的逐页检查。
+`revision_account_checks.py` 对冻结核心执行六个合成账户样例；`revision_benchmarks.py` 是新增随机顺序
+计时的父入口，`revision_benchmark_worker.py` 仅作其内部 worker；`revision_backtrader_probe.py`
+保留后续次序/垃圾回收诊断。所有输出与原正式系列分开，不能把成本倍率情景写成实测性能。

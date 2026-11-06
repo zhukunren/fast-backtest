@@ -15,7 +15,10 @@ import sys
 from dataclasses import asdict, is_dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Mapping, Sequence, cast
+from typing import TYPE_CHECKING, Any, Mapping, Sequence, cast
+
+if TYPE_CHECKING:
+    from backtest.result import RunResult
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -313,47 +316,48 @@ def _dynamic_execution_artifact_policy(overrides: Mapping[str, Any]) -> str | No
     return "full" if engine == "target_weight" else None
 
 
-def _metrics_from_result(result: Any) -> dict[str, Any]:
+def _metrics_from_result(result: RunResult | None) -> dict[str, Any]:
     if result is None:
         return {}
-    payload = getattr(result, "payload", None)
-    from backtest.result import SinglePayload, compute_curve_metrics
+    payload = result.payload
+    from backtest.result import CurvePayload, SinglePayload, compute_curve_metrics
 
     if isinstance(payload, SinglePayload):
         metrics = compute_curve_metrics(payload.frame)
-        final_net_value = getattr(metrics, "final_net_value", None)
+        final_net_value = metrics.final_net_value if metrics is not None else None
         return {
             "mode": "single",
             "cum_return": None if final_net_value is None else final_net_value - 1,
             "final_net_value": final_net_value,
-            "max_drawdown": getattr(metrics, "max_drawdown", None),
-            "duration_sec": getattr(result, "duration_sec", None),
+            "max_drawdown": metrics.max_drawdown if metrics is not None else None,
+            "duration_sec": result.duration_sec,
         }
-    payload_metrics = getattr(payload, "metrics", None)
-    if payload_metrics is not None:
-        request = getattr(result, "request", None)
-        final_net_value = getattr(payload_metrics, "final_net_value", None)
-        base_metrics = {
-            "mode": getattr(request, "mode", ""),
-            "final_net_value": final_net_value,
-            "cum_return": (None if final_net_value is None else float(final_net_value) - 1.0),
-            "max_drawdown": getattr(payload_metrics, "max_drawdown", None),
-            "signal_stock_count": getattr(request, "signal_stock_count", 0),
-            "duration_sec": getattr(result, "duration_sec", None),
-            "actual_segment_trade_count": getattr(payload_metrics, "actual_segment_trade_count", 0),
-            "actual_segment_avg_trade_return": getattr(payload_metrics, "actual_segment_avg_trade_return", 0.0),
-            "actual_segment_win_rate": getattr(payload_metrics, "actual_segment_win_rate", 0.0),
-            "stage_timings_sec": dict(getattr(result, "timings_sec", {}) or {}),
-        }
+    metrics = payload.metrics if isinstance(payload, CurvePayload) else None
+    summary_df = None if isinstance(payload, CurvePayload) else payload.summary_df
+    has_output = metrics is not None or summary_df is not None and not summary_df.empty
+    final_net_value = metrics.final_net_value if metrics is not None else None
+    base_metrics = {
+        "mode": result.request.mode if has_output else "",
+        "final_net_value": final_net_value,
+        "cum_return": None if final_net_value is None else float(final_net_value) - 1.0,
+        "max_drawdown": metrics.max_drawdown if metrics is not None else None,
+        "signal_stock_count": result.request.signal_stock_count if has_output else 0,
+        "duration_sec": result.duration_sec,
+        "actual_segment_trade_count": metrics.actual_segment_trade_count if metrics is not None else 0,
+        "actual_segment_avg_trade_return": metrics.actual_segment_avg_trade_return if metrics is not None else 0.0,
+        "actual_segment_win_rate": metrics.actual_segment_win_rate if metrics is not None else 0.0,
+        "stage_timings_sec": dict(result.timings_sec) if has_output else {},
+    }
+    if isinstance(payload, CurvePayload):
+        if metrics is None:
+            return base_metrics
         try:
             from tools.eswa_experiments.objectives import summarize_metrics, turnover_from_execution
 
             derived = summarize_metrics(
-                getattr(payload, "equity_curve", None),
+                payload.equity_curve,
                 base_metrics=base_metrics,
-                turnover=turnover_from_execution(
-                    getattr(payload, "execution", None), getattr(payload, "equity_curve", None)
-                ),
+                turnover=turnover_from_execution(payload.execution, payload.equity_curve),
             )
             for key in ("annualized_return", "sharpe", "sortino", "calmar", "turnover"):
                 base_metrics[key] = derived.get(key)
@@ -361,60 +365,38 @@ def _metrics_from_result(result: Any) -> dict[str, Any]:
             for key in ("annualized_return", "sharpe", "sortino", "calmar", "turnover"):
                 base_metrics[key] = None
         return base_metrics
-    summary_df = getattr(payload, "summary_df", None)
-    if summary_df is not None and not bool(getattr(summary_df, "empty", True)):
-        request = getattr(result, "request", None)
+    if summary_df is not None and not summary_df.empty:
         row = summary_df.iloc[0]
 
         def summary_number(name: str, default: float = 0.0) -> float:
             try:
                 value = float(row.get(name, default))
-            except (AttributeError, TypeError, ValueError):
+            except (TypeError, ValueError):
                 return float(default)
             return value if value == value else float(default)
 
         curve_metrics = None
         try:
-            from backtest.result import compute_curve_metrics
-
-            curve_metrics = compute_curve_metrics(getattr(getattr(payload, "execution", None), "equity_curve", None))
+            curve_metrics = compute_curve_metrics(
+                payload.execution.equity_curve if payload.execution is not None else None
+            )
         except Exception:
             curve_metrics = None
-        final_net_value = getattr(curve_metrics, "final_net_value", None) if curve_metrics is not None else None
-        return {
-            "mode": getattr(request, "mode", ""),
-            "final_net_value": final_net_value,
-            "cum_return": (None if final_net_value is None else float(final_net_value) - 1.0),
-            "max_drawdown": getattr(curve_metrics, "max_drawdown", None),
-            "signal_stock_count": getattr(request, "signal_stock_count", 0),
-            "duration_sec": getattr(result, "duration_sec", None),
-            "actual_segment_trade_count": int(summary_number("交易笔数")),
-            "actual_segment_avg_trade_return": summary_number("单笔平均收益率"),
-            "actual_segment_win_rate": summary_number("胜率"),
-            "stage_timings_sec": dict(getattr(result, "timings_sec", {}) or {}),
-            "annualized_return": None,
-            "sharpe": None,
-            "sortino": None,
-            "calmar": None,
-            "turnover": None,
-        }
-    final_net_value = getattr(result, "final_net_value", None)
-    cum_return = None if final_net_value is None else float(final_net_value) - 1.0
-    stage_timings = {}
-    if callable(getattr(result, "stage_timings_or_empty", None)):
-        stage_timings = result.stage_timings_or_empty()
-    return {
-        "mode": getattr(result, "mode", ""),
-        "final_net_value": final_net_value,
-        "cum_return": cum_return,
-        "max_drawdown": getattr(result, "max_drawdown", None),
-        "signal_stock_count": getattr(result, "signal_stock_count", 0),
-        "duration_sec": getattr(result, "duration_sec", None),
-        "actual_segment_trade_count": getattr(result, "actual_segment_trade_count", 0),
-        "actual_segment_avg_trade_return": getattr(result, "actual_segment_avg_trade_return", 0.0),
-        "actual_segment_win_rate": getattr(result, "actual_segment_win_rate", 0.0),
-        "stage_timings_sec": stage_timings,
-    }
+        final_net_value = curve_metrics.final_net_value if curve_metrics is not None else None
+        base_metrics.update(
+            final_net_value=final_net_value,
+            cum_return=None if final_net_value is None else float(final_net_value) - 1.0,
+            max_drawdown=curve_metrics.max_drawdown if curve_metrics is not None else None,
+            actual_segment_trade_count=int(summary_number("交易笔数")),
+            actual_segment_avg_trade_return=summary_number("单笔平均收益率"),
+            actual_segment_win_rate=summary_number("胜率"),
+            annualized_return=None,
+            sharpe=None,
+            sortino=None,
+            calmar=None,
+            turnover=None,
+        )
+    return base_metrics
 
 
 def _strategy_spec_from_descriptor(descriptor: Any) -> dict[str, Any]:

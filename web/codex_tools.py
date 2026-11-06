@@ -137,7 +137,7 @@ class StrategyTools:
             (output / "strategy_description.json").write_text(json.dumps(description), encoding="utf-8")
             payload["source_hash"] = description["source"]["sha256"]
 
-        self.lease._state._mutate_lease(self.lease, publish)
+        self.lease.mutate(publish)
         return {"revision": description["source"]["sha256"]}
 
     def _save_request(self, arguments, task):

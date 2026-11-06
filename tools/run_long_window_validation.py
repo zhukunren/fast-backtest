@@ -1,3 +1,5 @@
+"""按固定历史窗口执行策略验证并汇总结果。"""
+
 from __future__ import annotations
 
 import argparse

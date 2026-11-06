@@ -4,7 +4,7 @@ import pandas as pd
 import pytest
 
 import tools.update_data as data_entry
-from tools import update_data_storage as storage
+from tools._support import update_data_storage as storage
 
 pytestmark = pytest.mark.unit
 

@@ -35,10 +35,10 @@ def project_run_result_artifacts(
     """Project an already computed result under the output owner's lock."""
     from backtest.reporting.single_stock_outputs import plot_single_stock_result
     from backtest.result import CurvePayload, SinglePayload
+    from core.output_lock import output_run_lock
     from strategies.spec import write_complete_strategy_spec
 
     from .generation import abort_pending_generation
-    from .output_lock import output_run_lock
 
     if result.identity.strategy_name is not None and strategy_descriptor is None:
         raise DataValidationError("strategy output requires the loaded strategy descriptor")
@@ -97,8 +97,7 @@ def stage_run_result_artifacts(
 
 def write_run_result_artifacts(*, cfg, result, defer_publish: bool) -> GenerationSnapshot | None:
     from backtest.reporting.artifact_outputs import write_run_result_outputs
-
-    from .output_lock import output_run_lock
+    from core.output_lock import output_run_lock
 
     output_root = Path(cfg.paths.signal_data).parent
     with output_run_lock(output_root, run_id=result.identity.run_id, purpose="artifact_projection"):

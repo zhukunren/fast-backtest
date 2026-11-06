@@ -7,7 +7,6 @@ from __future__ import annotations
 import pandas as pd
 
 from core.constants import COL_STOCK_CODE, COL_TRADE_DATE
-from core.exceptions import DataValidationError
 from core.invariants import ensure_trade_date_normalized
 
 from .evaluation.trade_segment_summary import build_trade_segments_summary_df
@@ -30,31 +29,6 @@ def empty_topn_trade_segments_summary_df() -> pd.DataFrame:
             "TopN后交易段胜率",
         ]
     )
-
-
-def normalize_topn_signal_df(df: pd.DataFrame | None, *, drop_empty_codes: bool = False) -> pd.DataFrame:
-    if df is None or df.empty:
-        if isinstance(df, pd.DataFrame):
-            return pd.DataFrame(columns=list(df.columns))
-        return pd.DataFrame(columns=[COL_TRADE_DATE, COL_STOCK_CODE])
-    if not {COL_TRADE_DATE, COL_STOCK_CODE}.issubset(df.columns):
-        raise DataValidationError("TopN 信号缺少 trade_date/stock_code 列。")
-
-    out = df.copy()
-    out = ensure_trade_date_normalized(out, col=COL_TRADE_DATE)
-
-    out[COL_STOCK_CODE] = out[COL_STOCK_CODE].astype(str).str.strip()
-    if drop_empty_codes:
-        out = out.loc[out[COL_STOCK_CODE].ne("")]
-        if out.empty:
-            return pd.DataFrame(columns=list(df.columns))
-    elif (out[COL_STOCK_CODE] == "").any():
-        bad = out.loc[out[COL_STOCK_CODE] == "", [COL_TRADE_DATE, COL_STOCK_CODE]].head(5).to_dict(orient="records")
-        raise DataValidationError(f"输入 df.stock_code 存在空值（示例：{bad}）")
-
-    out = out.sort_values([COL_TRADE_DATE, COL_STOCK_CODE], kind="mergesort").reset_index(drop=True)
-    out = out.drop_duplicates(subset=[COL_TRADE_DATE, COL_STOCK_CODE], keep="first").reset_index(drop=True)
-    return out
 
 
 def finalize_topn_trade_segments_df(trades_df: pd.DataFrame | None) -> pd.DataFrame:
@@ -83,5 +57,4 @@ __all__ = [
     "empty_topn_trade_segments_df",
     "empty_topn_trade_segments_summary_df",
     "finalize_topn_trade_segments_df",
-    "normalize_topn_signal_df",
 ]

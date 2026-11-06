@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -12,7 +13,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tools.agent_strategy_backtest as agent_strategy_backtest
+from backtest.result import CurveMetrics, RunDiagnostics
 from config import get_config
+from tests_support.run_result_factory import assess_result, curve_result, single_result
 
 pytestmark = pytest.mark.unit
 
@@ -108,16 +111,33 @@ def test_fixed_allocation_contract_checks_actual_execution_and_refuses_promotion
 def test_single_metrics_come_from_result_curve_and_remain_missing_without_output():
     import pandas as pd
 
-    from backtest.result import SinglePayload
-
-    result = SimpleNamespace(payload=SinglePayload(pd.DataFrame({"sum_net_value": [1.0, 0.9, 1.2]})))
+    result = single_result(frame=pd.DataFrame({"sum_net_value": [1.0, 0.9, 1.2]}))
     metrics = agent_strategy_backtest._metrics_from_result(result)
     assert metrics["mode"] == "single"
     assert metrics["final_net_value"] == 1.2
     assert metrics["cum_return"] == pytest.approx(0.2)
     assert metrics["max_drawdown"] == pytest.approx(0.1)
-    result.payload = SinglePayload(None)
-    assert agent_strategy_backtest._metrics_from_result(result)["final_net_value"] is None
+    empty_metrics = agent_strategy_backtest._metrics_from_result(single_result())
+    assert empty_metrics["final_net_value"] is None
+    assert empty_metrics["cum_return"] is None
+    assert empty_metrics["max_drawdown"] is None
+
+
+@pytest.mark.parametrize("factory", [curve_result, assess_result])
+def test_metrics_without_output_preserve_existing_feedback_defaults(factory):
+    result = replace(factory(signal_stock_count=3), duration_sec=1.5, timings_sec={"portfolio": 0.2})
+    assert agent_strategy_backtest._metrics_from_result(result) == {
+        "mode": "",
+        "final_net_value": None,
+        "cum_return": None,
+        "max_drawdown": None,
+        "signal_stock_count": 0,
+        "duration_sec": 1.5,
+        "actual_segment_trade_count": 0,
+        "actual_segment_avg_trade_return": 0.0,
+        "actual_segment_win_rate": 0.0,
+        "stage_timings_sec": {},
+    }
 
 
 def test_target_weight_curve_overrides_lock_the_supported_execution_contract() -> None:
@@ -162,7 +182,7 @@ def test_agent_cli_forwards_target_weight_curve_contract(monkeypatch: pytest.Mon
     rc = agent_strategy_backtest.main(
         [
             "--module",
-            "strategy_library.generated.target_weight_reference",
+            "strategy_library.builtin.target_weight_smoke",
             "--start-time",
             "20250102",
             "--end-time",
@@ -193,7 +213,7 @@ def test_agent_cli_forwards_target_weight_assess_contract(monkeypatch: pytest.Mo
     rc = agent_strategy_backtest.main(
         [
             "--module",
-            "strategy_library.generated.target_weight_reference",
+            "strategy_library.builtin.target_weight_smoke",
             "--start-time",
             "20250102",
             "--end-time",
@@ -489,16 +509,14 @@ def test_agent_strategy_backtest_success_writes_artifacts_and_evaluates_objectiv
             "expected_market_regimes": ["trend"],
         }
 
-    class _FakeResult:
-        mode = "curve"
-        final_net_value = 5.25
-        max_drawdown = 0.30
-        signal_stock_count = 12
-        duration_sec = 1.5
-        actual_segment_trade_count = 20
-        actual_segment_avg_trade_return = 0.08
-        actual_segment_win_rate = 0.60
-        diagnostics = SimpleNamespace(
+    run_result = replace(
+        curve_result(
+            metrics=CurveMetrics(5.25, 0.30, 20, 0.08, 0.60),
+            signal_stock_count=12,
+            duration_sec=1.5,
+            timings_sec={"portfolio": 0.2},
+        ),
+        diagnostics=RunDiagnostics(
             values={
                 "iteration_observations": {
                     "selection": {"fill_count": 30},
@@ -513,10 +531,8 @@ def test_agent_strategy_backtest_success_writes_artifacts_and_evaluates_objectiv
                     }
                 },
             }
-        )
-
-        def stage_timings_or_empty(self):
-            return {"portfolio": 0.2}
+        ),
+    )
 
     def _fake_get_config(*, reload=False):
         seen["reload"] = reload
@@ -603,7 +619,7 @@ def test_agent_strategy_backtest_success_writes_artifacts_and_evaluates_objectiv
                 strategy_descriptor=descriptor,
             ),
             strategy=strategy,
-            result=_FakeResult(),
+            result=run_result,
         )
 
     monkeypatch.setattr(agent_strategy_backtest, "_load_runtime_deps", lambda: (_fake_get_config, _fake_run))
@@ -710,16 +726,8 @@ def test_promotion_runtime_contract_controls_result_and_artifacts(
             ),
         }
 
-    result_payload = SimpleNamespace(
-        mode="curve",
-        final_net_value=1.25,
-        max_drawdown=0.10,
-        signal_stock_count=3,
-        duration_sec=0.1,
-        actual_segment_trade_count=4,
-        actual_segment_avg_trade_return=0.02,
-        actual_segment_win_rate=0.5,
-        stage_timings_or_empty=lambda: {},
+    result_payload = curve_result(
+        metrics=CurveMetrics(1.25, 0.10, 4, 0.02, 0.5), signal_stock_count=3, duration_sec=0.1
     )
 
     def _fake_get_config(*, reload=False):

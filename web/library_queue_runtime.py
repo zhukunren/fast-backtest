@@ -264,7 +264,8 @@ def run_queued_library_task(
 def submit_library_backtest(
     names: list[str], *, date_overrides: dict[str, dict[str, str]] | None = None
 ) -> dict[str, Any] | bool:
-    from web.library_runtime import _preflight_library_backtest_windows, list_library
+    from web.library_catalog import list_library
+    from web.library_runtime import _preflight_library_backtest_windows
 
     known_names = {str(item["name"]) for item in list_library()}
     names = list(dict.fromkeys(name for name in names if name in known_names))

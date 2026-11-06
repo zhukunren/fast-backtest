@@ -37,11 +37,6 @@ def main(argv: list[str] | None = None) -> int:
             _run([_npm(), "run", "typecheck"], cwd=ROOT / "web" / "frontend", env=env)
         _run([_npm(), "run", "build"], cwd=ROOT / "web" / "frontend", env=env)
 
-    _run(
-        [sys.executable, "tools/smoke_full_public_repo.py", "--skip-web-build", "--skip-frontend-tests"],
-        env=env,
-        nested=True,
-    )
     _check_web_app(require_frontend=not args.skip_web_build)
     print(f"[OK] full public repository smoke: {ROOT}")
     return 0
@@ -78,9 +73,7 @@ def _npm() -> str:
     return "npm.cmd" if os.name == "nt" else "npm"
 
 
-def _run(command: list[str], *, env: dict[str, str], cwd: Path = ROOT, nested: bool = False) -> None:
-    if nested:
-        return
+def _run(command: list[str], *, env: dict[str, str], cwd: Path = ROOT) -> None:
     print(f"[RUN] {' '.join(command)}")
     subprocess.run(command, cwd=str(cwd), env=env, check=True)
 

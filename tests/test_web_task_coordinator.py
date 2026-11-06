@@ -5,6 +5,7 @@ import subprocess
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -97,6 +98,38 @@ def test_shared_progress_is_visible_across_coordinator_instances(tmp_path: Path)
 
     owner_lease.finish()
     assert observer.snapshot()["running"] is False
+
+
+def test_owned_domain_mutations_are_atomic_and_rejections_roll_back(tmp_path: Path, lease_clock) -> None:
+    state = _state(tmp_path / "task-state.sqlite3", "research")
+    assert state.read() is None
+    lease = state.start_task(total=1, task_id="research-task")
+    assert lease is not None
+    barrier = threading.Barrier(4)
+
+    def reserve() -> None:
+        barrier.wait(timeout=5)
+        for _ in range(8):
+            lease.mutate(lambda payload: payload.update(used=int(payload.get("used", 0)) + 1))
+
+    def reject(payload) -> None:
+        payload.update(used=999, tool_pending_job="rejected-job")
+        raise ValueError("reservation rejected")
+
+    try:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(pool.map(lambda _: reserve(), range(4)))
+        before = state.read()
+        assert before["used"] == 32
+        with pytest.raises(ValueError, match="reservation rejected"):
+            lease.mutate(reject)
+        assert state.read() == before
+        lease.finish()
+        with pytest.raises(TaskOwnershipError):
+            lease.mutate(lambda payload: payload.update(used=1000))
+        assert state.read()["used"] == 32
+    finally:
+        lease.stop_heartbeat()
 
 
 def test_exclusive_group_start_is_atomic_across_task_kinds(tmp_path: Path) -> None:

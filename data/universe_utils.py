@@ -84,54 +84,10 @@ def _coerce_select_time_trade_dates(td: pd.Series) -> pd.Series:
     return pd.to_datetime(td_str, errors="raise")
 
 
-def _select_time_from_trade_date_column(df: pd.DataFrame, *, start: pd.Timestamp, end: pd.Timestamp) -> pd.DataFrame:
-    df2 = df.copy()
-    td_dt = _coerce_select_time_trade_dates(df2["trade_date"])
-
-    if pd.isna(td_dt).any():
-        bad = df2.loc[pd.isna(td_dt)].head(5)
-        sample = bad.to_dict(orient="records")
-        raise DataValidationError(f"trade_date 存在无法解析的日期: {sample}")
-
-    df2["trade_date"] = td_dt
-    mask = (df2["trade_date"] >= start) & (df2["trade_date"] <= end)
-    return df2.loc[mask]
-
-
-def _select_time_from_datetime_index(df: pd.DataFrame, *, start: pd.Timestamp, end: pd.Timestamp) -> pd.DataFrame:
-    idx = df.index
-    if pd.isna(idx).any():
-        raise DataValidationError("索引包含 NaT，无法按时间筛选。")
-    return df.loc[(idx >= start) & (idx <= end)]
-
-
-def _read_local_stock_basic(local_dir) -> pd.DataFrame:
-    return _read_stock_basic_path(local_dir / "stock_basic.csv")
-
-
 def _read_stock_basic_path(path) -> pd.DataFrame:
     if not path.exists():
         raise DataSourceError(f"本地 stock_basic.csv 不存在: {path}。{prepared_bundle_guidance()}")
     return _normalize_local_stock_basic_frame(pd.read_csv(path), path=path)
-
-
-def _resolve_select_time_window(start_time, end_time) -> tuple[pd.Timestamp, pd.Timestamp]:
-    start = _parse_select_time_boundary(start_time)
-    end = _parse_select_time_boundary(end_time)
-    if start > end:
-        raise DataValidationError(f"start_time 不能晚于 end_time: start_time={start_time!r} end_time={end_time!r}")
-    return start, end
-
-
-def _select_time_by_frame_structure(df: pd.DataFrame, *, start: pd.Timestamp, end: pd.Timestamp) -> pd.DataFrame:
-    if "trade_date" in df.columns:
-        return _select_time_from_trade_date_column(df, start=start, end=end)
-
-    idx = df.index
-    if pd.api.types.is_datetime64_any_dtype(idx):
-        return _select_time_from_datetime_index(df, start=start, end=end)
-
-    raise DataValidationError("既不存在 'trade_date' 列，且索引不是 DatetimeIndex，无法按时间筛选。")
 
 
 def get_all_stocks(*, cfg, config_loader: ConfigLoader | None = None) -> pd.DataFrame:
@@ -148,18 +104,29 @@ def get_all_stocks(*, cfg, config_loader: ConfigLoader | None = None) -> pd.Data
 
 
 def select_time(df: pd.DataFrame, start_time: str = "20230101", end_time: str = "20240910") -> pd.DataFrame:
-    """
-    Filter dataframe rows by [start_time, end_time].
-    """
-    start, end = _resolve_select_time_window(start_time, end_time)
-    return _select_time_by_frame_structure(df, start=start, end=end)
+    """Filter dataframe rows by the inclusive requested window."""
+    start = _parse_select_time_boundary(start_time)
+    end = _parse_select_time_boundary(end_time)
+    if start > end:
+        raise DataValidationError(f"start_time 不能晚于 end_time: start_time={start_time!r} end_time={end_time!r}")
+    if "trade_date" in df.columns:
+        work = df.copy()
+        dates = _coerce_select_time_trade_dates(work["trade_date"])
+        if pd.isna(dates).any():
+            sample = work.loc[pd.isna(dates)].head(5).to_dict(orient="records")
+            raise DataValidationError(f"trade_date 存在无法解析的日期: {sample}")
+        work["trade_date"] = dates
+        return work.loc[(dates >= start) & (dates <= end)]
+    if pd.api.types.is_datetime64_any_dtype(df.index):
+        if pd.isna(df.index).any():
+            raise DataValidationError("索引包含 NaT，无法按时间筛选。")
+        return df.loc[(df.index >= start) & (df.index <= end)]
+    raise DataValidationError("既不存在 'trade_date' 列，且索引不是 DatetimeIndex，无法按时间筛选。")
 
 
 __all__ = [
     "_coerce_select_time_trade_dates",
     "_parse_select_time_boundary",
-    "_select_time_from_datetime_index",
-    "_select_time_from_trade_date_column",
     "get_all_stocks",
     "_normalize_local_stock_basic_frame",
     "select_time",

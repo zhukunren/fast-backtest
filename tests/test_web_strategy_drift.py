@@ -1,73 +1,138 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from tools.audit_web_strategy_drift import (
-    DEFAULT_BASELINE,
-    DEFAULT_DISPOSITIONS,
-    _is_signal_web_owner,
-    _validate_dispositions,
-    build_drift_report,
-    compare_drift_baseline,
-)
+from tools import audit_web_strategy_drift as drift
 
-pytestmark = pytest.mark.integration
+SOURCE = 'class Strategy:\n    def signals(self, frame):\n        return frame["close"] > frame["open"]\n'
 
 
-def test_web_strategy_drift_report_has_complete_canonical_coverage() -> None:
-    report = build_drift_report()
+def _owner(root: Path, name: str, *, reference: bool = True, engine: str = "slot_broker") -> Path:
+    directory = root / "web/strategy_library" / name
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "config.ini").write_text(
+        f"[strategy]\nmodule = strategy.py\n[portfolio]\nengine = {engine}\n", encoding="utf-8"
+    )
+    (directory / "strategy.py").write_text(SOURCE, encoding="utf-8")
+    if reference:
+        path = root / "strategy_library/generated" / f"{name}.py"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(SOURCE, encoding="utf-8")
+    return directory
 
-    assert report["status"] == "ok"
+
+@pytest.fixture
+def catalog(tmp_path: Path) -> Path:
+    _owner(tmp_path, "alpha")
+    directory = _owner(tmp_path, "beta")
+    (directory / "strategy.py").write_text(SOURCE + "\n# independent source review\n", encoding="utf-8")
+    return tmp_path
+
+
+def test_current_working_catalog_is_valid_without_a_fixed_strategy_count() -> None:
+    report = drift.build_drift_report(current_catalog=True)
+    assert report["status"] == "ok", report["catalog_failures"]
+    assert [row["name"] for row in report["rows"]] == sorted((row["name"] for row in report["rows"]), key=str.casefold)
+
+
+def test_reference_drift_and_exact_baseline_comparison_remain_available(catalog: Path) -> None:
+    report = drift.build_drift_report(catalog)
     assert report["counts"] == {
-        "web_owners": 28,
+        "web_owners": 2,
         "canonical_missing": 0,
         "in_sync": 1,
-        "source_drift": 21,
-        "logic_drift": 6,
-        "drift": 27,
+        "source_drift": 1,
+        "logic_drift": 0,
+        "drift": 1,
     }
-    assert [row["name"] for row in report["rows"]] == sorted((row["name"] for row in report["rows"]), key=str.casefold)
-    assert all(row["canonical"] for row in report["rows"])
-    assert report["similarity"]["min"] is not None
-    assert report["similarity"]["max"] == pytest.approx(1.0)
+    assert report["similarity"]["min"] == report["similarity"]["max"] == 1.0
+    assert drift.compare_drift_baseline(report, drift.build_drift_report(catalog)) == []
+    baseline = {**report, "rows": [*report["rows"]]}
+    baseline["rows"][0] = {**baseline["rows"][0], "status": "logic_drift"}
+    assert drift.compare_drift_baseline(report, baseline) == ["rows"]
 
 
-def test_web_strategy_drift_report_matches_frozen_baseline() -> None:
-    report = build_drift_report()
-    baseline = json.loads(DEFAULT_BASELINE.read_text(encoding="utf-8"))
-
-    assert compare_drift_baseline(report, baseline) == []
-    dispositions = json.loads(DEFAULT_DISPOSITIONS.read_text(encoding="utf-8"))
-    assert _validate_dispositions(report, DEFAULT_DISPOSITIONS) == []
-    assert {row["name"] for row in dispositions["rows"]} == {
-        row["name"] for row in report["rows"] if row["status"] == "logic_drift"
-    }
-
-
-def test_web_strategy_drift_baseline_comparison_detects_changed_rows() -> None:
-    report = build_drift_report()
-    baseline = {**report, "rows": list(report["rows"])}
-    baseline["rows"][0] = {**baseline["rows"][0], "status": "in_sync"}
-
-    assert compare_drift_baseline(report, baseline) == ["rows"]
-
-
-def test_web_strategy_drift_dispositions_reject_stale_owner(tmp_path) -> None:
-    report = build_drift_report()
-    payload = json.loads(DEFAULT_DISPOSITIONS.read_text(encoding="utf-8"))
-    payload["rows"].append({**payload["rows"][0], "name": "stale_owner"})
-    path = tmp_path / "dispositions.json"
-    path.write_text(json.dumps(payload), encoding="utf-8")
-
-    failures = _validate_dispositions(report, path)
-
-    assert any("non-logic-drift owners" in failure for failure in failures)
+def test_catalog_add_remove_and_independent_source_do_not_rewrite_history(catalog: Path, monkeypatch) -> None:
+    baseline = drift.build_drift_report(catalog)
+    path = catalog / "baseline.json"
+    path.write_text(json.dumps(baseline), encoding="utf-8")
+    before = path.read_bytes()
+    _owner(catalog, "new_owner", reference=False)
+    (catalog / "web/strategy_library/alpha/config.ini").unlink()
+    (catalog / "web/strategy_library/alpha/strategy.py").unlink()
+    monkeypatch.setattr(drift, "ROOT", catalog)
+    output = catalog / "report.json"
+    assert drift.main(["--current-catalog", "--baseline", str(path), "--json-out", str(output)]) == 0
+    report = json.loads(output.read_text(encoding="utf-8"))
+    assert report["catalog_changes"] == {"added": ["new_owner"], "removed": ["alpha"], "changed": []}
+    assert report["counts"]["canonical_missing"] == 1
+    assert path.read_bytes() == before
+    assert drift.compare_drift_baseline(report, baseline)
+    assert drift.build_drift_report(catalog)["status"] == "blocked"
 
 
-def test_target_weight_web_owner_is_excluded_from_signal_drift_scope() -> None:
-    assert (
-        _is_signal_web_owner(DEFAULT_BASELINE.parents[1], "web/strategy_library/target_weight_reference/strategy.py")
-        is False
+@pytest.mark.parametrize("fault", ["missing_source", "external_module", "invalid_python"])
+def test_active_config_with_invalid_source_is_a_failure(catalog: Path, fault: str) -> None:
+    directory = catalog / "web/strategy_library/alpha"
+    if fault == "missing_source":
+        (directory / "strategy.py").unlink()
+    elif fault == "external_module":
+        (directory / "config.ini").write_text(
+            "[strategy]\nmodule = strategy_library.generated.alpha\n", encoding="utf-8"
+        )
+    else:
+        (directory / "strategy.py").write_text("class Strategy(:", encoding="utf-8")
+    report = drift.build_drift_report(catalog, current_catalog=True)
+    assert report["status"] == "blocked"
+    assert len(report["catalog_failures"]) == 1
+    assert "alpha/config.ini" in report["catalog_failures"][0]
+
+
+def test_deleted_git_index_paths_are_not_current_catalog_members(catalog: Path, monkeypatch) -> None:
+    monkeypatch.setattr(
+        drift.subprocess,
+        "run",
+        lambda *args, **kwargs: SimpleNamespace(
+            stdout=b"web/strategy_library/deleted/config.ini\0web/strategy_library/alpha/config.ini\0"
+        ),
     )
+    assert drift._repo_files(catalog, "web/strategy_library/*/config.ini") == ["web/strategy_library/alpha/config.ini"]
+
+
+def test_unfinished_reference_draft_does_not_invalidate_an_independent_web_owner(catalog: Path) -> None:
+    (catalog / "strategy_library/generated/alpha.py").write_text("class Strategy(:", encoding="utf-8")
+    current = drift.build_drift_report(catalog, current_catalog=True)
+    assert current["status"] == "ok"
+    assert current["rows"][0]["canonical_error"] == "SyntaxError"
+    assert drift.build_drift_report(catalog)["status"] == "blocked"
+
+
+def test_target_weight_is_validated_but_not_compared_as_a_signal_owner(catalog: Path) -> None:
+    directory = _owner(catalog, "weights", reference=False, engine="target_weight")
+    assert not drift._is_signal_web_owner(catalog, "web/strategy_library/weights/strategy.py")
+    assert drift.build_drift_report(catalog, current_catalog=True)["counts"]["web_owners"] == 2
+    (directory / "strategy.py").unlink()
+    assert drift.build_drift_report(catalog, current_catalog=True)["status"] == "blocked"
+
+
+def test_frozen_disposition_validation_remains_strict(catalog: Path) -> None:
+    report = drift.build_drift_report(catalog)
+    report["rows"][0]["status"] = "logic_drift"
+    entry = {
+        "name": "alpha",
+        "canonical_path": "strategy_library/generated/alpha.py",
+        "disposition": "retain",
+        "rationale": "Independent owner",
+        "next_review": "2027-01-01",
+    }
+    path = catalog / "dispositions.json"
+    payload = {"schema_version": 1, "allowed_dispositions": ["retain"], "rows": [entry]}
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    assert drift._validate_dispositions(report, path) == []
+    payload["rows"].append({**entry, "name": "stale"})
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    assert any("non-logic-drift owners" in failure for failure in drift._validate_dispositions(report, path))

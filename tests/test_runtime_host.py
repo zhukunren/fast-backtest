@@ -16,7 +16,7 @@ from app.runtime_host import (
     RuntimeHostError,
     RuntimePlanCache,
 )
-from app.runtime_request import ResourceRequest, RuntimeRequest
+from app.runtime_request import ResourceRequest, RuntimeRequest, _freeze, _portable_identity
 from app.runtime_resources import CancellationToken, ResourceBudget, _invoke
 from app.runtime_resources import RuntimeHostError as ResourceRuntimeHostError
 from app.runtime_service import close_runtime_host, get_runtime_host
@@ -560,3 +560,66 @@ def test_embedded_runtime_service_recreates_closed_host() -> None:
     second = get_runtime_host()
     assert second is not first
     close_runtime_host()
+
+
+def test_runtime_request_freeze_identity_and_validation_edges(tmp_path: Path) -> None:
+    @dataclass(frozen=True)
+    class _Identity:
+        module_path: str = "tests.identity"
+        contract_hash: str = "contract-v1"
+
+    class _ToDict:
+        def to_dict(self):
+            return {"kind": "portable"}
+
+    frozen = _freeze({"set": {3, 1}, "path": tmp_path, "dataclass": _Identity()})
+    assert tuple(frozen["set"]) == (1, 3)
+    assert frozen["path"] == tmp_path.resolve()
+    with pytest.raises(ValueError, match="duplicate"):
+        _freeze({1: "one", "1": "string"})
+    cyclic: list[object] = []
+    cyclic.append(cyclic)
+    assert _portable_identity(cyclic) == ["<cycle>"]
+    assert _portable_identity(_ToDict()) == {"kind": "portable"}
+
+    assert ResourceRequest.coerce(None).total_memory_bytes == 0
+    assert ResourceRequest.coerce({"memory_bytes": 2, "queue": 1}).queue is True
+    with pytest.raises(TypeError, match="resource_request"):
+        ResourceRequest.coerce("invalid")  # type: ignore[arg-type]
+    for field_name in ("memory_bytes", "scratch_bytes", "cache_bytes"):
+        with pytest.raises(ValueError, match=field_name):
+            ResourceRequest(**{field_name: -1})
+    for field_name in ("cpu_tokens", "workers"):
+        with pytest.raises(ValueError, match=field_name):
+            ResourceRequest(**{field_name: 0})
+
+    base = {"snapshot_lease_identity": {"dataset": "x"}, "source_closure": {"source": "x"}}
+    with pytest.raises(ValueError, match="run_id"):
+        RuntimeRequest(run_id="", **base)
+    with pytest.raises(ValueError, match="snapshot_lease_identity"):
+        RuntimeRequest(source_closure={"source": "x"}, snapshot_lease_identity={})
+    with pytest.raises(ValueError, match="snapshot_lease_identity"):
+        RuntimeRequest(snapshot_lease_identity=" ", source_closure={"source": "x"})
+    with pytest.raises(ValueError, match="source_closure"):
+        RuntimeRequest(snapshot_lease_identity={"x": 1}, source_closure={})
+    with pytest.raises(TypeError, match="parameters"):
+        RuntimeRequest(parameters=[], **base)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="schema_version"):
+        RuntimeRequest(schema_version=99, **base)
+    with pytest.raises(TypeError, match="runner"):
+        RuntimeRequest(runner="bad", **base)  # type: ignore[arg-type]
+
+    cfg = SimpleNamespace(
+        panel=SimpleNamespace(
+            source="parquet", path="panel.parquet", pit_snapshot_root="", pit_snapshot_id="", pit_snapshot_version=""
+        ),
+        strategy=SimpleNamespace(module="tests.strategy"),
+        backtest=SimpleNamespace(start_time="2024-01-01", end_time="2024-01-31"),
+        paths=SimpleNamespace(signal_data=str(tmp_path / "signals" / "signals.csv")),
+    )
+    session_request = RuntimeRequest.for_session(cfg, run_id="session")
+    identity = session_request.to_identity_dict()
+    assert session_request.request_id == "session"
+    assert session_request.snapshot_identity["panel_path"] == "panel.parquet"
+    assert identity["resource_request"]["workers"] == 1
+    assert session_request.output_root == (tmp_path / "signals").resolve()

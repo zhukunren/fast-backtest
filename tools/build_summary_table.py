@@ -32,23 +32,23 @@ from data.mysql_support import (  # noqa: E402
     _mysql_credentials_match,
     _quote_sql_identifier,
 )
-from tools.summary_table_schema import (  # noqa: E402
+from tools._support.summary_table_schema import (  # noqa: E402
     SourceColumn,  # noqa: F401
     SourceTable,
     TargetColumn,
     build_insert_select_sql,
 )
-from tools.summary_table_schema import build_target_columns as _build_target_columns
-from tools.summary_table_sources import attach_source_metadata as _attach_source_metadata  # noqa: E402
-from tools.summary_table_sources import discover_source_table_names as _discover_source_table_names
-from tools.summary_table_sources import load_source_tables as _load_source_tables
-from tools.summary_table_sources import load_tushare_stock_basic as _load_tushare_stock_basic
-from tools.summary_table_sources import metadata_include_tables as _metadata_include_tables
-from tools.summary_table_sources import (
+from tools._support.summary_table_schema import build_target_columns as _build_target_columns
+from tools._support.summary_table_schema import ensure_target_table as _ensure_target_table
+from tools._support.summary_table_sources import attach_source_metadata as _attach_source_metadata  # noqa: E402
+from tools._support.summary_table_sources import discover_source_table_names as _discover_source_table_names
+from tools._support.summary_table_sources import load_source_tables as _load_source_tables
+from tools._support.summary_table_sources import load_tushare_stock_basic as _load_tushare_stock_basic
+from tools._support.summary_table_sources import metadata_include_tables as _metadata_include_tables
+from tools._support.summary_table_sources import (
     normalize_tushare_stock_basic_frame as _normalize_tushare_stock_basic_frame,  # noqa: F401
 )
-from tools.summary_table_sources import parse_include_tables as _parse_include_tables_from_sources
-from tools.summary_table_target import ensure_target_table as _ensure_target_table  # noqa: E402
+from tools._support.summary_table_sources import parse_include_tables as _parse_include_tables_from_sources
 
 DEFAULT_TARGET_TABLE = "stock_daily_all"
 _SQL_IDENTIFIER_RE = re.compile(r"^[A-Za-z0-9_]+$")

@@ -20,6 +20,7 @@ from app.runtime import RunPreparation, RuntimeContext
 from app.runtime_request import SessionRequest
 from core.logging import close_run_logger, get_run_logger
 from tests_support.run_result_factory import curve_result
+from tools._support.rewrite_acceptance_projection import financial_digest_from_result
 
 pytestmark = pytest.mark.unit
 
@@ -344,7 +345,7 @@ def test_notifications_cannot_downgrade_a_completed_session(monkeypatch, broken:
     outcome = session_service.run_backtest_session(
         SessionRequest.from_config(cfg), print_summary=False, bootstrap=bootstrap, diagnostics=_DiagnosticsStub()
     )
-    assert outcome.result is result
+    assert financial_digest_from_result(outcome.result) == financial_digest_from_result(result)
     assert ctx.meta["extra"]["status"] == "completed"
     assert failures == []
     assert closed == [ctx.logger]

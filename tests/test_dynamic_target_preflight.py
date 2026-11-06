@@ -14,7 +14,7 @@ from config import apply_config_overrides, get_config
 from core.exceptions import DataValidationError
 from core.execution_policy import get_execution_policy
 from strategies.descriptor import LoadedStrategyDescriptor
-from strategy_library.generated.target_weight_reference import Strategy as ReferenceStrategy
+from strategy_library.builtin.target_weight_smoke import Strategy as ReferenceStrategy
 from tests_support.backtest_execution import build_test_context
 
 pytestmark = pytest.mark.unit

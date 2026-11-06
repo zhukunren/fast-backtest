@@ -3,13 +3,10 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from backtest.slot_broker_risk_fills import build_slot_broker_risk_fill_result
-from backtest.slot_broker_risk_planning import (
-    adjust_targets_for_sell_costs,
-    desired_quantities,
-    position_ratio_tolerance,
-    project_post_sell_account,
-)
+from backtest.risk_execution import adjust_targets_for_sell_costs, position_ratio_tolerance, project_post_sell_account
+from backtest.slot_broker_risk_execution import build_risk_fill_row
+from backtest.slot_broker_risk_fills import _desired_quantities, build_slot_broker_risk_fill_result
+from backtest.slot_broker_risk_primitives import trade_price, valuation_price
 from core.exceptions import DataValidationError
 from tests_support.slot_broker import cost_config as _cost_config
 from tests_support.slot_broker import primitive_day as _primitive_day
@@ -330,13 +327,24 @@ def test_slot_rotation_accounts_for_minimum_commission_before_targeting() -> Non
 def test_slot_position_ratio_tolerance_uses_smallest_lot_value() -> None:
     day = _primitive_day()
     state = _primitive_state(qty={"AAA.SZ": 10})
-    assert position_ratio_tolerance(state, day, {"AAA.SZ": 10}, lot_size=1, equity=1000.0) == pytest.approx(0.01)
+    assert position_ratio_tolerance(
+        state, day, {"AAA.SZ": 10}, lot_size=1, equity=1000.0, valuation_price=valuation_price
+    ) == pytest.approx(0.01)
 
 
 def test_slot_project_post_sell_account_includes_sell_proceeds() -> None:
     day = _primitive_day()
     state = _primitive_state(cash=0.0, qty={"AAA.SZ": 100})
-    cash, position_value, equity = project_post_sell_account(state, day, {}, cost_cfg=None)
+    cash, position_value, equity = project_post_sell_account(
+        state,
+        day,
+        {},
+        valuation_price=valuation_price,
+        trade_price=trade_price,
+        project_sell=lambda code, qty, price: build_risk_fill_row(
+            day, state, stock_code=code, side="sell", qty=qty, raw_price=price, cost_cfg=None
+        ),
+    )
     assert cash == pytest.approx(1000.0)
     assert position_value == pytest.approx(0.0)
     assert equity == pytest.approx(1000.0)
@@ -345,11 +353,22 @@ def test_slot_project_post_sell_account_includes_sell_proceeds() -> None:
 def test_slot_adjust_targets_keeps_existing_target_when_constraints_are_met() -> None:
     day = _primitive_day(ratio=1.0)
     state = _primitive_state(cash=0.0, qty={"AAA.SZ": 100})
-    adjusted = adjust_targets_for_sell_costs(state, day, {"AAA.SZ": 100}, lot_size=1, cost_cfg=None)
+    adjusted = adjust_targets_for_sell_costs(
+        state,
+        day,
+        {"AAA.SZ": 100},
+        lot_size=1,
+        valuation_price=valuation_price,
+        trade_price=trade_price,
+        project_sell=lambda code, qty, price: build_risk_fill_row(
+            day, state, stock_code=code, side="sell", qty=qty, raw_price=price, cost_cfg=None
+        ),
+        failure_message=lambda: f"{day.slot_id} {day.trade_date.strftime('%Y-%m-%d')}: 风控目标无法同时满足非负现金与仓位上限。",
+    )
     assert adjusted == {"AAA.SZ": 100}
 
 
 def test_slot_desired_quantities_returns_empty_for_zero_target_ratio() -> None:
     day = _primitive_day(ratio=0.0)
     state = _primitive_state(cash=1000.0, qty={"AAA.SZ": 100})
-    assert desired_quantities(state, day, lot_size=1, cost_cfg=None) == {}
+    assert _desired_quantities(state, day, lot_size=1, cost_cfg=None) == {}

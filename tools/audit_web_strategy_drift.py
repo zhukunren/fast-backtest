@@ -13,6 +13,7 @@ from pathlib import Path
 from statistics import median
 from typing import Any, Mapping
 
+from core.enums import EngineId
 from strategies.independence import STRATEGY_CLUSTER_SIMILARITY_LIMIT, normalized_signal_logic_tokens
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,14 +30,24 @@ CANONICAL_ROOTS = (
 def _repo_files(root: Path, pattern: str) -> list[str]:
     try:
         completed = subprocess.run(
-            ["git", "ls-files", pattern], cwd=str(root), capture_output=True, text=True, check=True
+            ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", pattern],
+            cwd=str(root),
+            capture_output=True,
+            check=True,
         )
         return sorted(
-            (line.strip().replace("\\", "/") for line in completed.stdout.splitlines() if line.strip()),
+            {
+                name
+                for value in completed.stdout.split(b"\0")
+                if value
+                if (root / (name := value.decode("utf-8").replace("\\", "/"))).is_file()
+            },
             key=str.casefold,
         )
     except (OSError, subprocess.SubprocessError):
-        return []
+        return sorted(
+            (path.relative_to(root).as_posix() for path in root.glob(pattern) if path.is_file()), key=str.casefold
+        )
 
 
 def _strategy_identity(relative: str) -> str:
@@ -91,7 +102,19 @@ def _row(root: Path, web_path: str, candidates: dict[str, list[str]], threshold:
             "status": "canonical_missing",
         }
     canonical_path = canonical_paths[0]
-    canonical = _source_metrics(root / canonical_path, canonical_path)
+    try:
+        canonical = _source_metrics(root / canonical_path, canonical_path)
+    except (OSError, UnicodeError, SyntaxError) as exc:
+        return {
+            "name": identity,
+            "web": {key: value for key, value in web.items() if key != "logic"},
+            "canonical": None,
+            "canonical_candidates": canonical_paths,
+            "canonical_error": type(exc).__name__,
+            "source_equal": False,
+            "logic_similarity": None,
+            "status": "canonical_missing",
+        }
     similarity = difflib.SequenceMatcher(None, web["logic"], canonical["logic"], autojunk=False).ratio()
     source_equal = web["sha256"] == canonical["sha256"]
     status = "in_sync" if source_equal else "source_drift" if similarity >= threshold else "logic_drift"
@@ -118,10 +141,33 @@ def _is_signal_web_owner(root: Path, web_path: str) -> bool:
     return str(engine or "").strip().casefold() != "target_weight"
 
 
-def build_drift_report(root: Path = ROOT, *, threshold: float = STRATEGY_CLUSTER_SIMILARITY_LIMIT) -> dict[str, Any]:
-    web_paths = [
-        path for path in _repo_files(root, "web/strategy_library/*/strategy.py") if _is_signal_web_owner(root, path)
-    ]
+def build_drift_report(
+    root: Path = ROOT, *, threshold: float = STRATEGY_CLUSTER_SIMILARITY_LIMIT, current_catalog: bool = False
+) -> dict[str, Any]:
+    # Config owns catalog membership. A deleted tracked file or old trust hash
+    # is not an active entry; a remaining config with no source is an error.
+    web_paths: list[str] = []
+    failures: list[str] = []
+    for config_path in _repo_files(root, "web/strategy_library/*/config.ini"):
+        if Path(config_path).parent.name.startswith(("_", ".")):
+            continue
+        parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
+        try:
+            parser.read(root / config_path, encoding="utf-8")
+            if parser.get("strategy", "module", fallback="").strip() != "strategy.py":
+                raise ValueError("catalog source must be owned local strategy.py")
+            if parser.get("portfolio", "engine", fallback="").strip() not in {item.value for item in EngineId}:
+                raise ValueError("catalog must declare a supported portfolio engine")
+            source = Path(config_path).with_name("strategy.py")
+            if not (root / source).is_file():
+                raise ValueError("active strategy source missing")
+            tree = ast.parse((root / source).read_text(encoding="utf-8"), filename=source.as_posix())
+            if not any(isinstance(node, ast.ClassDef) and node.name == "Strategy" for node in tree.body):
+                raise ValueError("active strategy source must declare Strategy")
+            if _is_signal_web_owner(root, source.as_posix()):
+                web_paths.append(source.as_posix())
+        except (ValueError, SyntaxError, configparser.Error, OSError, UnicodeError) as exc:
+            failures.append(f"{config_path}: {exc}")
     candidates = _canonical_candidates(root)
     rows = [_row(root, path, candidates, threshold) for path in web_paths]
     similarities = [float(row["logic_similarity"]) for row in rows if row["logic_similarity"] is not None]
@@ -135,7 +181,9 @@ def build_drift_report(root: Path = ROOT, *, threshold: float = STRATEGY_CLUSTER
     }
     report = {
         "schema_version": 1,
-        "status": "ok" if counts["canonical_missing"] == 0 else "blocked",
+        "status": "ok" if not failures and (current_catalog or counts["canonical_missing"] == 0) else "blocked",
+        "validation_scope": "current_catalog" if current_catalog else "frozen_reference",
+        "catalog_failures": failures,
         "threshold": threshold,
         "counts": counts,
         "similarity": {
@@ -157,6 +205,19 @@ def compare_drift_baseline(report: Mapping[str, Any], baseline: Mapping[str, Any
         if report.get(key) != baseline.get(key):
             differences.append(key)
     return differences
+
+
+def catalog_changes(report: Mapping[str, Any], baseline: Mapping[str, Any]) -> dict[str, list[str]]:
+    """Describe normal catalog lifecycle changes without rewriting its history."""
+    current = {row["name"]: row for row in report["rows"]}
+    previous = {row["name"]: row for row in baseline["rows"]}
+    return {
+        "added": sorted(current.keys() - previous.keys(), key=str.casefold),
+        "removed": sorted(previous.keys() - current.keys(), key=str.casefold),
+        "changed": sorted(
+            (name for name in current.keys() & previous.keys() if current[name] != previous[name]), key=str.casefold
+        ),
+    }
 
 
 def _read_baseline(path: Path) -> Mapping[str, Any]:
@@ -230,10 +291,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dispositions", type=Path, default=DEFAULT_DISPOSITIONS)
     parser.add_argument("--check-baseline", action="store_true")
     parser.add_argument("--update-baseline", action="store_true")
+    parser.add_argument(
+        "--current-catalog",
+        action="store_true",
+        help="Validate current config-owned entries; report source drift and lifecycle changes as diagnostics.",
+    )
     parser.add_argument("--json-out", type=Path, default=None)
     parser.add_argument("--fail-on-logic-drift", action="store_true")
     args = parser.parse_args(argv)
-    report = build_drift_report(ROOT, threshold=args.threshold)
+    if args.current_catalog and (args.check_baseline or args.update_baseline):
+        parser.error("--current-catalog cannot check or rewrite a frozen baseline")
+    report = build_drift_report(ROOT, threshold=args.threshold, current_catalog=args.current_catalog)
+    if args.current_catalog and args.baseline.is_file():
+        report["catalog_changes"] = catalog_changes(report, _read_baseline(args.baseline))
     baseline_differences: list[str] = []
     if args.update_baseline:
         if report["status"] != "ok":
@@ -253,6 +323,8 @@ def main(argv: list[str] | None = None) -> int:
             return 1
     if args.json_out is not None:
         _write_json(args.json_out, report)
+    for failure in report["catalog_failures"]:
+        print(f"[FAIL] {failure}")
     counts = report["counts"]
     print(
         f"[{report['status'].upper()}] web strategy drift: owners={counts['web_owners']} "

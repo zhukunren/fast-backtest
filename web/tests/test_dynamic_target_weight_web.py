@@ -9,6 +9,7 @@ import pytest
 
 from config import apply_config_overrides, get_config
 from strategies.strategy_loader import load_strategy_descriptor
+from tests_support.library_owners import library
 from tests_support.run_result_factory import curve_result, target_weight_execution
 from web import library_runtime
 from web.cache_payload_contracts import validate_payload
@@ -19,6 +20,18 @@ from web.library_catalog_entry import build_library_entry
 from web.library_metadata import _parse_strategy_config
 from web.run_config import build_library_run_overrides
 from web.tools import check_strategy_library_health as health_tool
+
+
+@pytest.fixture
+def dynamic_reference(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    root = Path(__file__).resolve().parents[2]
+    directory = tmp_path / "web" / "strategy_library" / "target_weight_fixture"
+    directory.mkdir(parents=True)
+    (directory / "strategy.py").write_bytes((root / "strategy_library/builtin/target_weight_smoke.py").read_bytes())
+    (directory / "config.ini").write_bytes((root / "tests_support/target_weight_fixture.config.ini").read_bytes())
+    monkeypatch.setattr(library, "LIBRARY_ROOT", directory.parent)
+    monkeypatch.setattr(health_tool, "LIBRARY_ROOT", directory.parent)
+    return directory
 
 
 def _dynamic_execution(*, positions: list[dict[str, object]], cash: float, orders: pd.DataFrame | None = None):
@@ -254,9 +267,8 @@ def test_dynamic_web_config_is_forwarded_and_fingerprinted(tmp_path: Path) -> No
     assert signature != _cache_static_signature({**config, "trade_constraints.enable_volume_limit": "1"})
 
 
-def test_dynamic_reference_is_a_local_web_catalog_entry_without_slots() -> None:
-    root = Path(__file__).resolve().parents[1]
-    directory = root / "strategy_library" / "target_weight_reference"
+def test_dynamic_reference_is_a_local_web_catalog_entry_without_slots(dynamic_reference: Path) -> None:
+    directory = dynamic_reference
     config = _parse_strategy_config(directory / "config.ini")
 
     entry = build_library_entry(directory)
@@ -274,15 +286,14 @@ def test_dynamic_reference_is_a_local_web_catalog_entry_without_slots() -> None:
     assert signature["module"] == "strategy.py"
     assert "canonical_strategy_source" not in signature
 
-    health_entry = next(
-        item for item in health_tool.check_strategy_library_health() if item.name == "target_weight_reference"
-    )
+    health_entry = next(item for item in health_tool.check_strategy_library_health() if item.name == directory.name)
     assert not any(issue.startswith("strategy_import:") for issue in health_entry.issues)
 
 
-def test_dynamic_reference_overrides_isolate_the_required_portfolio_contract(tmp_path: Path) -> None:
-    root = Path(__file__).resolve().parents[1]
-    config = _parse_strategy_config(root / "strategy_library" / "target_weight_reference" / "config.ini")
+def test_dynamic_reference_overrides_isolate_the_required_portfolio_contract(
+    tmp_path: Path, dynamic_reference: Path
+) -> None:
+    config = _parse_strategy_config(dynamic_reference / "config.ini")
     inherited = apply_config_overrides(
         get_config(reload=True),
         {"portfolio.position_size_method": "volatility", "portfolio.enable_group_diversify": True},
@@ -294,9 +305,9 @@ def test_dynamic_reference_overrides_isolate_the_required_portfolio_contract(tmp
     assert resolved.portfolio.enable_group_diversify is False
 
 
-def test_dynamic_reference_loads_through_the_local_web_strategy_contract() -> None:
-    root = Path(__file__).resolve().parents[1]
-    source = root / "strategy_library" / "target_weight_reference" / "strategy.py"
+def test_dynamic_reference_loads_through_the_local_web_strategy_contract(dynamic_reference: Path, monkeypatch) -> None:
+    monkeypatch.chdir(dynamic_reference.parents[2])
+    source = dynamic_reference / "strategy.py"
 
     descriptor = load_strategy_descriptor(str(source))
 
@@ -304,7 +315,9 @@ def test_dynamic_reference_loads_through_the_local_web_strategy_contract() -> No
     assert descriptor.plan.execution_mode == "panel"
 
 
-def test_dynamic_reference_runtime_forwards_its_full_execution_contract(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_dynamic_reference_runtime_forwards_its_full_execution_contract(
+    monkeypatch: pytest.MonkeyPatch, dynamic_reference: Path
+) -> None:
     captured: dict[str, object] = {}
     monkeypatch.setattr(library_runtime, "get_config", lambda reload=True: object())
     monkeypatch.setattr(
@@ -319,11 +332,11 @@ def test_dynamic_reference_runtime_forwards_its_full_execution_contract(monkeypa
     monkeypatch.setattr(library_runtime, "execute_web_backtest", execute)
 
     result = library_runtime._run_single(
-        "target_weight_reference", preflight_window={"start_time": "20250102", "end_time": "20250331"}
+        dynamic_reference.name, preflight_window={"start_time": "20250102", "end_time": "20250331"}
     )
 
     assert result["status"] == "config_failed"
-    assert str(captured["strategy.module"]).endswith("web\\strategy_library\\target_weight_reference\\strategy.py")
+    assert Path(captured["strategy.module"]) == dynamic_reference / "strategy.py"
     assert captured["portfolio.engine"] == "target_weight"
     assert captured["portfolio.force_close_mode"] == "mark_to_market"
     assert captured["portfolio.position_size_method"] == "equal"

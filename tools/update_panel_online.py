@@ -35,8 +35,8 @@ from data.tushare_client import (  # noqa: E402
     redact_tushare_error,
     resolve_required_tushare_token,
 )
-from tools.panel_build_config import resolve_tushare_timeout  # noqa: E402
-from tools.panel_build_moneyflow import (  # noqa: E402
+from tools._support.panel_build_config import resolve_tushare_timeout  # noqa: E402
+from tools._support.panel_build_moneyflow import (  # noqa: E402
     FLOAT_SHARE_FIELD,
     MONEYFLOW_FIELD,
     TOTAL_SHARE_FIELD,
@@ -45,29 +45,29 @@ from tools.panel_build_moneyflow import (  # noqa: E402
     fetch_moneyflow,
     fetch_raw_field,
 )
-from tools.panel_build_outputs import normalize_panel_frame as _normalize_panel_frame  # noqa: E402
-from tools.panel_build_outputs import stats as _stats
-from tools.panel_build_outputs import verify_panel_parquet
-from tools.panel_build_runtime import PanelBuildSink as _PanelBuildSink  # noqa: E402
-from tools.panel_build_sources import manifest_path as _manifest_path  # noqa: E402
-from tools.panel_build_sources import normalize_columns as _normalize_columns
-from tools.panel_build_sources import parse_include_stock_codes as _parse_include_stock_codes
-from tools.panel_build_sources import select_tushare_stock_rows as _select_tushare_stock_rows
-from tools.panel_build_stats import (  # noqa: E402
+from tools._support.panel_build_outputs import normalize_panel_frame as _normalize_panel_frame  # noqa: E402
+from tools._support.panel_build_outputs import stats as _stats
+from tools._support.panel_build_outputs import verify_panel_parquet
+from tools._support.panel_build_runtime import PanelBuildSink as _PanelBuildSink  # noqa: E402
+from tools._support.panel_build_sources import manifest_path as _manifest_path  # noqa: E402
+from tools._support.panel_build_sources import normalize_columns as _normalize_columns
+from tools._support.panel_build_sources import parse_include_stock_codes as _parse_include_stock_codes
+from tools._support.panel_build_sources import select_tushare_stock_rows as _select_tushare_stock_rows
+from tools._support.panel_build_stats import (  # noqa: E402
     DEFAULT_COLUMNS,
     DEFAULT_OUTPUT,
     TUSHARE_STOCK_BASIC_FIELDS,
     TUSHARE_TRADE_CAL_FIELDS,
     VerifyStats,
 )
-from tools.panel_build_stats import StatsAccumulator as _StatsAccumulator
-from tools.panel_online_io import atomic_write_frame as _atomic_write_frame  # noqa: E402
-from tools.panel_online_io import cleanup_sidecars as _cleanup_sidecars
-from tools.panel_online_io import load_existing as _load_existing
-from tools.panel_online_io import merge_frames as _merge
-from tools.panel_online_io import publish_sidecars as _publish_sidecars
-from tools.panel_online_io import stage_sidecars as _stage_sidecars
-from tools.panel_online_io import write_manifest as _write_manifest
+from tools._support.panel_build_stats import StatsAccumulator as _StatsAccumulator
+from tools._support.panel_online_io import atomic_write_frame as _atomic_write_frame  # noqa: E402
+from tools._support.panel_online_io import cleanup_sidecars as _cleanup_sidecars
+from tools._support.panel_online_io import load_existing as _load_existing
+from tools._support.panel_online_io import merge_frames as _merge
+from tools._support.panel_online_io import publish_sidecars as _publish_sidecars
+from tools._support.panel_online_io import stage_sidecars as _stage_sidecars
+from tools._support.panel_online_io import write_manifest as _write_manifest
 
 TUSHARE_DAILY_FIELDS = "ts_code,trade_date,open,high,low,close,pre_close,change,pct_chg,vol,amount"
 TUSHARE_PRO_BAR_MAX_ROWS = int(os.getenv("PANEL_TUSHARE_MAX_ROWS", "6000"))
@@ -446,7 +446,7 @@ def update_panel(args: argparse.Namespace):
         "enrich-total-share": (TOTAL_SHARE_FIELD, _total_share),
     }
     if requested_mode in enrichment_fields:
-        from tools.panel_build_enrichment import enrich_raw_field
+        from tools._support.panel_build_enrichment import enrich_raw_field
 
         field, fetch = enrichment_fields[requested_mode]
 

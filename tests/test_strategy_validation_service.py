@@ -22,8 +22,7 @@ from app.offline_smoke_service import (
 from app.strategy_validation.gates import build_verdict, evaluate_gates  # noqa: E402
 from app.strategy_validation.models import StrategyValidationCase, StrategyValidationProtocol  # noqa: E402
 from app.strategy_validation.protocol import load_protocol, protocol_to_dict  # noqa: E402
-from app.strategy_validation.runner import run_validation_case  # noqa: E402
-from app.strategy_validation_service import StrategyValidationService  # noqa: E402
+from app.strategy_validation_service import StrategyValidationService, run_validation_case  # noqa: E402
 from config import apply_config_overrides, get_config  # noqa: E402
 from core.panel_identity import (
     canonical_manifest_hash,
@@ -430,7 +429,7 @@ def test_run_validation_case_reads_failed_reason_from_session_meta(monkeypatch, 
     )
 
     monkeypatch.setattr(
-        "app.strategy_validation.runner.apply_config_overrides",
+        "app.strategy_validation_service.apply_config_overrides",
         lambda base_cfg, overrides: SimpleNamespace(
             backtest=SimpleNamespace(
                 start_time=overrides["backtest.start_time"], end_time=overrides["backtest.end_time"]

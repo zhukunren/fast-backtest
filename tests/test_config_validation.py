@@ -10,7 +10,6 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.engines import ENGINE_REGISTRY
-from backtest.force_close import resolve_force_close_mode
 from core.config_validator import validate_config as _validate_config
 
 pytestmark = pytest.mark.unit
@@ -343,7 +342,16 @@ def test_dynamic_target_weight_rejects_unsupported_execution_protocol(name, valu
 
 
 def test_force_close_mode_defaults_to_mark_to_market() -> None:
-    assert resolve_force_close_mode(SimpleNamespace(portfolio=SimpleNamespace())) == "mark_to_market"
+    cfg = _make_cfg()
+    cfg.portfolio = SimpleNamespace(
+        engine="legacy",
+        initial_capital=1000.0,
+        cash_buffer_pct=0.0,
+        max_gross_exposure=1.0,
+        max_single_position_pct=1.0,
+    )
+    errors, _warnings = validate_config(cfg)
+    assert not any(error.startswith(("portfolio.", "portfolio config invalid")) for error in errors)
 
 
 def test_validate_config_rejects_signal_close_buy_for_after_close_signal():

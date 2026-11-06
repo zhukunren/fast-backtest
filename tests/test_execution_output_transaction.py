@@ -20,7 +20,7 @@ from core.execution_policy import get_execution_policy
 from strategies.api import load_strategy_descriptor
 from tests import test_prepared_backtest as preparation_fixtures
 from tests_support.run_result_factory import single_result
-from tools.rewrite_acceptance_projection import financial_digest_from_result
+from tools._support.rewrite_acceptance_projection import financial_digest_from_result
 
 offline_inputs = preparation_fixtures.offline_inputs
 
@@ -65,7 +65,7 @@ def test_prepared_computation_has_no_output_side_effects(offline_inputs, monkeyp
             "run.run_mode": mode,
             "run.plot_net_value": True,
             "strategy.module": (
-                "strategy_library.generated.target_weight_reference"
+                "strategy_library.builtin.target_weight_smoke"
                 if engine == "target_weight"
                 else offline_inputs.strategy.module
             ),
@@ -78,7 +78,7 @@ def test_prepared_computation_has_no_output_side_effects(offline_inputs, monkeyp
         pytest.fail("computation reached output locking, publication or plotting")
 
     monkeypatch.setattr("backtest.artifacts.output_run_lock", forbidden)
-    monkeypatch.setattr("backtest.artifacts.output_lock.output_run_lock", forbidden)
+    monkeypatch.setattr("core.output_lock.output_run_lock", forbidden)
     monkeypatch.setattr("backtest.artifacts.write_run_result_artifacts", forbidden)
     monkeypatch.setattr("backtest.artifacts.runtime.write_run_result_artifacts", forbidden)
     monkeypatch.setattr("backtest.netvalue.plot.plot_net_value", forbidden)

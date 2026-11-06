@@ -84,9 +84,8 @@ def test_market_feature_strategy_parallelizes_only_stock_features():
     assert np.array_equal(sequential.sell_raw, parallel.sell_raw)
 
 
-def test_market_feature_strategy_entrypoint_parallel_equivalence(monkeypatch):
-    """The production panel entrypoint preserves full-panel market stages."""
-    import backtest.engine_batch_parallel_support as parallel_support
+def test_native_feature_graph_entrypoint_parallel_equivalence(monkeypatch):
+    """The production entrypoint schedules native stock features and preserves outputs."""
     import data.market_panel as market_panel
     from strategies.descriptor import LoadedStrategyDescriptor
 
@@ -116,16 +115,20 @@ def test_market_feature_strategy_entrypoint_parallel_equivalence(monkeypatch):
         return frame.copy(deep=True)
 
     monkeypatch.setattr(market_panel, "read_price_panel", fake_read_price_panel)
-    partition_calls: list[tuple[int, int]] = []
-    original_partition = parallel_support._execute_stock_feature_partition
+    partition_calls = []
+    original_submit = ThreadPoolExecutor.submit
 
-    def _record_partition(task):
-        partition_calls.append((int(task[0]), int(task[1])))
-        return original_partition(task)
+    def record_submit(executor, function, *args, **kwargs):
+        partition_calls.append(function)
+        return original_submit(executor, function, *args, **kwargs)
 
-    monkeypatch.setattr(parallel_support, "_execute_stock_feature_partition", _record_partition)
-
-    strategy_module = "strategy_library.validated.codex_2021_now_star_chinext_3x2"
+    monkeypatch.setattr(ThreadPoolExecutor, "submit", record_submit)
+    # Only 560 fixture rows are allocated; exercise scheduling independently of host pressure.
+    monkeypatch.setattr(
+        "backtest.engine_batch_parallel_common._memory_safe_kernel_threads",
+        lambda rows, requested, **kwargs: (requested, None),
+    )
+    strategy_module = "strategies.templates.native_feature_graph_template"
     strategy = load_strategy(strategy_module)
     spec = get_strategy_spec(module=strategy)
     descriptor = LoadedStrategyDescriptor.build(module_path=strategy_module, strategy=strategy)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from web.library_catalog_metrics import parse_metric
+from web.library_analysis import _coerce_finite_float as parse_metric
 from web.library_metadata import _FAMILY_FILTER_ORDER, _STATUS_LABELS, _normalize_yyyymmdd_text
 
 

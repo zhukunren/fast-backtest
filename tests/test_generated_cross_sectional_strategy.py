@@ -6,7 +6,7 @@ from strategies.api import load_strategy
 from strategies.spec import get_strategy_spec
 from tests_support.panel_native_fixtures import run_panel_strategy
 
-MODULE_NAME = "strategy_library.generated.codex_2024_2026_qualified_reclaim_chase"
+MODULE_NAME = "tests_support.strategy_cases.reclaim"
 
 
 def _sample_price_frame(stock_code: str = "000001.SZ", periods: int = 150) -> pd.DataFrame:

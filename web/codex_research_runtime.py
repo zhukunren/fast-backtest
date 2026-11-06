@@ -77,7 +77,7 @@ class ResearchSession:
                 item for item in task.get("steer_messages", []) if item["sequence"] > event["sequence"]
             ]
 
-        self.lease._state._mutate_lease(self.lease, accepted)
+        self.lease.mutate(accepted)
         self.steering = event["sequence"]
 
     def _forward_steering(self, task):

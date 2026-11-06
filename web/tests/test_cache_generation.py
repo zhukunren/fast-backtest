@@ -523,7 +523,18 @@ def test_full_web_cache_rebuild_switches_all_library_roots_temporarily(tmp_path:
     } == original_roots
 
 
-from web.cache_generation_attempts import attempt_error, record_latest_attempt
+@pytest.fixture
+def attempt_publication(tmp_path, monkeypatch):
+    pointer = tmp_path / "latest_attempt.json"
+    writes = []
+    monkeypatch.setattr(
+        cache_generation, "_current_pointer_identity", lambda _path: ("type", 1, "release", "current", "hash")
+    )
+    monkeypatch.setattr(cache_generation, "web_cache_latest_attempt_pointer_path", lambda _path: pointer)
+    monkeypatch.setattr(
+        cache_generation, "_write_json_atomic", lambda path, payload: writes.append((Path(path), dict(payload)))
+    )
+    return SimpleNamespace(strategy_dir=tmp_path, pointer=pointer, writes=writes)
 
 
 @pytest.mark.parametrize(
@@ -540,42 +551,27 @@ from web.cache_generation_attempts import attempt_error, record_latest_attempt
     ],
 )
 def test_latest_attempt_error_prefers_first_nonempty_reason(meta: dict[str, object], expected: str) -> None:
-    assert attempt_error(meta) == expected
+    assert cache_generation._attempt_error(meta) == expected
 
 
 def test_latest_attempt_error_ignores_non_mapping_extra() -> None:
-    assert attempt_error({"extra": ["wrong"], "message": ""}) == ""
+    assert cache_generation._attempt_error({"extra": ["wrong"], "message": ""}) == ""
 
 
-def test_record_latest_attempt_writes_stable_pointer_payload(tmp_path: Path) -> None:
-    pointer = tmp_path / "latest_attempt.json"
-    writes: list[tuple[Path, dict[str, object]]] = []
+def test_record_latest_attempt_writes_stable_pointer_payload(attempt_publication, monkeypatch) -> None:
+    state = attempt_publication
+    monkeypatch.setattr(
+        cache_generation, "_current_pointer_identity", lambda _path: ("type", 1, "release", "generation-0", "hash")
+    )
     meta = {
         "status": "completed",
         "evaluation_identity": {"id": "evaluation-1", "context_id": "context-1", "run_kind": "backtest"},
         "extra": {"status": "completed"},
     }
-
-    def _write(path: object, payload: dict[str, object]) -> None:
-        writes.append((Path(path), dict(payload)))
-
-    record_latest_attempt(
-        tmp_path,
-        generation_id="generation-1",
-        meta=meta,
-        activated=True,
-        current_identity=lambda _path: ("type", 1, "release", "generation-0", "hash"),
-        pointer_path=lambda _path: pointer,
-        write_json=_write,
-        artifact_error=ArtifactGenerationError,
-        schema_version=1,
-        release_id="release",
-        meta_status=lambda item: str(item.get("status") or ""),
-    )
-
-    assert len(writes) == 1
-    path, payload = writes[0]
-    assert path == pointer
+    cache_generation._record_latest_attempt(state.strategy_dir, generation_id="generation-1", meta=meta, activated=True)
+    assert len(state.writes) == 1
+    path, payload = state.writes[0]
+    assert path == state.pointer
     assert payload["artifact_type"] == "web_cache_latest_attempt"
     assert payload["generation_id"] == "generation-1"
     assert payload["current_generation_id"] == "generation-0"
@@ -585,72 +581,53 @@ def test_record_latest_attempt_writes_stable_pointer_payload(tmp_path: Path) -> 
     assert payload["activated"] is True
 
 
-def test_record_latest_attempt_clears_current_id_when_pointer_is_invalid(tmp_path: Path) -> None:
-    writes: list[dict[str, object]] = []
+def test_record_latest_attempt_clears_current_id_when_pointer_is_invalid(attempt_publication, monkeypatch) -> None:
+    state = attempt_publication
 
-    class _PointerError(Exception):
-        pass
+    def missing(_path):
+        raise ArtifactGenerationError("missing")
 
-    record_latest_attempt(
-        tmp_path,
-        generation_id="generation-2",
-        meta={"status": "failed", "reason": "worker"},
-        activated=False,
-        current_identity=lambda _path: (_ for _ in ()).throw(_PointerError("missing")),
-        pointer_path=lambda _path: tmp_path / "latest.json",
-        write_json=lambda _path, payload: writes.append(dict(payload)),
-        artifact_error=_PointerError,
-        schema_version=7,
-        release_id="release-7",
-        meta_status=lambda item: str(item.get("status") or ""),
+    monkeypatch.setattr(cache_generation, "_current_pointer_identity", missing)
+    monkeypatch.setattr(cache_generation, "WEB_CACHE_ATTEMPT_SCHEMA_VERSION", 7)
+    monkeypatch.setattr(cache_generation, "WEB_CACHE_RELEASE_ID", "release-7")
+    cache_generation._record_latest_attempt(
+        state.strategy_dir, generation_id="generation-2", meta={"status": "failed", "reason": "worker"}, activated=False
     )
+    payload = state.writes[0][1]
+    assert payload["current_generation_id"] == ""
+    assert payload["status"] == "failed"
+    assert payload["error"] == "worker"
+    assert payload["schema_version"] == 7
+    assert payload["release_id"] == "release-7"
+    assert payload["activated"] is False
 
-    assert writes[0]["current_generation_id"] == ""
-    assert writes[0]["status"] == "failed"
-    assert writes[0]["error"] == "worker"
-    assert writes[0]["schema_version"] == 7
-    assert writes[0]["release_id"] == "release-7"
-    assert writes[0]["activated"] is False
 
-
-def test_record_latest_attempt_preserves_empty_evaluation_identity(tmp_path: Path) -> None:
-    writes: list[dict[str, object]] = []
-    record_latest_attempt(
-        tmp_path,
+def test_record_latest_attempt_preserves_empty_evaluation_identity(attempt_publication) -> None:
+    state = attempt_publication
+    cache_generation._record_latest_attempt(
+        state.strategy_dir,
         generation_id="generation-empty",
         meta={"status": "worker_timeout", "evaluation_identity": None},
         activated=False,
-        current_identity=lambda _path: ("type", 1, "release", "current", "hash"),
-        pointer_path=lambda _path: tmp_path / "latest.json",
-        write_json=lambda _path, payload: writes.append(dict(payload)),
-        artifact_error=ArtifactGenerationError,
-        schema_version=1,
-        release_id="release",
-        meta_status=lambda item: str(item.get("status") or ""),
     )
-    assert writes[0]["evaluation_id"] == ""
-    assert writes[0]["evaluation_context_id"] == ""
-    assert writes[0]["run_kind"] == ""
+    payload = state.writes[0][1]
+    assert payload["evaluation_id"] == ""
+    assert payload["evaluation_context_id"] == ""
+    assert payload["run_kind"] == ""
 
 
-def test_record_latest_attempt_accepts_nested_evaluation_values(tmp_path: Path) -> None:
-    writes: list[dict[str, object]] = []
-    record_latest_attempt(
-        tmp_path,
+def test_record_latest_attempt_accepts_nested_evaluation_values(attempt_publication) -> None:
+    state = attempt_publication
+    cache_generation._record_latest_attempt(
+        state.strategy_dir,
         generation_id="generation-nested",
         meta={"status": "failed", "evaluation_identity": {"id": 123, "context_id": 456, "run_kind": "analysis"}},
         activated=True,
-        current_identity=lambda _path: ("type", 1, "release", "current", "hash"),
-        pointer_path=lambda _path: tmp_path / "latest.json",
-        write_json=lambda _path, payload: writes.append(dict(payload)),
-        artifact_error=ArtifactGenerationError,
-        schema_version=1,
-        release_id="release",
-        meta_status=lambda item: str(item.get("status") or ""),
     )
-    assert writes[0]["evaluation_id"] == "123"
-    assert writes[0]["evaluation_context_id"] == "456"
-    assert writes[0]["run_kind"] == "analysis"
+    payload = state.writes[0][1]
+    assert payload["evaluation_id"] == "123"
+    assert payload["evaluation_context_id"] == "456"
+    assert payload["run_kind"] == "analysis"
 
 
 def test_published_generation_records_latest_attempt_pointer(tmp_path: Path) -> None:
@@ -731,22 +708,12 @@ def test_latest_attempt_is_removed_only_with_cache_root(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("activated", [True, False])
-def test_record_latest_attempt_serializes_activation_flag(tmp_path: Path, activated: bool) -> None:
-    writes: list[dict[str, object]] = []
-    record_latest_attempt(
-        tmp_path,
-        generation_id=f"generation-{activated}",
-        meta={"status": "completed"},
-        activated=activated,
-        current_identity=lambda _path: ("type", 1, "release", "current", "hash"),
-        pointer_path=lambda _path: tmp_path / "latest.json",
-        write_json=lambda _path, payload: writes.append(dict(payload)),
-        artifact_error=ArtifactGenerationError,
-        schema_version=1,
-        release_id="release",
-        meta_status=lambda item: str(item.get("status") or ""),
+def test_record_latest_attempt_serializes_activation_flag(attempt_publication, activated: bool) -> None:
+    state = attempt_publication
+    cache_generation._record_latest_attempt(
+        state.strategy_dir, generation_id=f"generation-{activated}", meta={"status": "completed"}, activated=activated
     )
-    assert writes[0]["activated"] is activated
+    assert state.writes[0][1]["activated"] is activated
 
 
 def test_unactivated_generation_has_latest_attempt_but_no_current_pointer(tmp_path: Path) -> None:

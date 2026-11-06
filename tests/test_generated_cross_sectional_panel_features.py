@@ -5,28 +5,9 @@ import pandas as pd
 
 from core.constants import SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW
 from strategies.spec import get_strategy_spec
-from strategy_library.generated.codex_2024_2026_qualified_reclaim_chase import Strategy
 from tests_support.panel_native_fixtures import run_panel_strategy
-
-
-def _panel_fixture() -> pd.DataFrame:
-    dates = pd.date_range("2024-01-02", periods=150, freq="D")
-    rows: list[dict[str, object]] = []
-    for code, base in (("AAA.SZ", 10.0), ("BBB.SZ", 20.0)):
-        for idx, trade_date in enumerate(dates):
-            close = base + idx * (0.08 if code == "AAA.SZ" else 0.12)
-            rows.append(
-                {
-                    "trade_date": trade_date,
-                    "stock_code": code,
-                    "open": close - 0.1,
-                    "high": close + 0.2,
-                    "low": close - 0.2,
-                    "close": close,
-                    "volume": 1000.0 + idx * (3.0 if code == "AAA.SZ" else 5.0),
-                }
-            )
-    return pd.DataFrame(rows)
+from tests_support.panel_native_fixtures import strategy_contract_panel as _panel_fixture
+from tests_support.strategy_cases.reclaim import Strategy
 
 
 def test_build_panel_signals_are_deterministic_and_key_preserving() -> None:

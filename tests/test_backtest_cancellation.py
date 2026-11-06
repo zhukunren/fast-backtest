@@ -22,7 +22,7 @@ from core.execution_policy import get_execution_policy
 from core.run_events import default_run_events_path, read_run_event_entries, summarize_run_events
 from strategies.api import load_strategy_descriptor
 from tests_support.backtest_execution import compute_test_backtest
-from tools.rewrite_acceptance_projection import financial_digest_from_result
+from tools._support.rewrite_acceptance_projection import financial_digest_from_result
 
 
 @pytest.fixture
@@ -179,7 +179,7 @@ def _execute_reference(cfg, descriptor, resources):
     )
 
 
-@pytest.mark.parametrize("stage", ["compute_features", "apply_market_stages", "execute_signal_stage"])
+@pytest.mark.parametrize("stage", ["compute_features", "apply_cross_section_stage", "execute_signal_stage"])
 def test_cancellation_between_signal_stages_prevents_the_next_stage(cancellation_runtime, monkeypatch, stage):
     from backtest.engines.decision_program_executor import DecisionProgramExecutor
 
@@ -198,8 +198,8 @@ def test_cancellation_between_signal_stages_prevents_the_next_stage(cancellation
 
     monkeypatch.setattr(DecisionProgramExecutor, stage, cancel_after_stage)
     if stage == "compute_features":
-        monkeypatch.setattr(DecisionProgramExecutor, "apply_market_stages", unexpected_next_stage)
-    elif stage == "apply_market_stages":
+        monkeypatch.setattr(DecisionProgramExecutor, "apply_cross_section_stage", unexpected_next_stage)
+    elif stage == "apply_cross_section_stage":
         monkeypatch.setattr(type(descriptor.plan), "execute_signals", unexpected_next_stage)
     else:
         monkeypatch.setattr("backtest.orchestration.signal_pipeline.build_selection", unexpected_next_stage)
@@ -246,7 +246,7 @@ def test_each_engine_stops_mid_execution_and_next_request_has_a_fresh_account(
 ):
     cfg, host = cancellation_runtime
     module = (
-        "strategy_library.generated.target_weight_reference"
+        "strategy_library.builtin.target_weight_smoke"
         if engine == "target_weight"
         else "strategy_library.builtin.offline_smoke"
     )

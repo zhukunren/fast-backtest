@@ -5,12 +5,12 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-from backtest.allocation.segment import (
-    build_trade_segment_frame,
-    build_trade_windows_from_signals,
-    extract_trade_segment,
-)
-from core.exceptions import DataValidationError, TradeSegmentError
+from backtest.allocation import extract_trade_segment
+from backtest.allocation.trade_extraction import _segment_frame
+from backtest.broker.plan import build_trade_plan, ordered_selection_rows
+from backtest.panel_native import PricePanel
+from core.exceptions import ConfigurationError, DataValidationError, TradeSegmentError
+from tests_support.panel_native_fixtures import make_panel_selection
 
 pytestmark = pytest.mark.unit
 
@@ -32,130 +32,6 @@ def _prices(directions: list[object] | None = None, *, include_volume: bool = Tr
     if include_volume:
         values["volume"] = [100.0] * 5
     return pd.DataFrame(values)
-
-
-def test_trade_windows_build_complete_window_and_segment_frame() -> None:
-    frame = _prices()
-    windows, missing, no_next, suppressed = build_trade_windows_from_signals(
-        frame, [pd.Timestamp("2024-01-02")], execution_policy=_policy(), stock_code="AAA.SZ"
-    )
-
-    assert missing == no_next == suppressed == []
-    assert len(windows) == 1
-    row = windows.iloc[0]
-    assert row["entry_date"] == pd.Timestamp("2024-01-03")
-    assert row["exit_date"] == pd.Timestamp("2024-01-04")
-    assert row["trade_return"] == pytest.approx(12.5 / 11.0 - 1.0)
-
-    segment = build_trade_segment_frame(frame, row)
-    assert segment["buy_price"].dropna().tolist() == [11.0]
-    assert segment["sell_price"].dropna().tolist() == [12.5]
-    assert segment["trade_return"].dropna().tolist() == pytest.approx([12.5 / 11.0 - 1.0])
-    without_volume = build_trade_segment_frame(frame.drop(columns="volume"), row)
-    assert without_volume["volume"].isna().all()
-
-
-def test_trade_windows_report_missing_terminal_and_suppressed_signals() -> None:
-    frame = _prices(["", "", "", "", ""])
-    empty, missing, no_next, suppressed = build_trade_windows_from_signals(
-        frame, [pd.Timestamp("2023-12-29")], execution_policy=_policy(), stock_code="AAA.SZ"
-    )
-    assert empty.empty
-    assert missing == [pd.Timestamp("2023-12-29")]
-    assert no_next == suppressed == []
-
-    terminal, missing, no_next, suppressed = build_trade_windows_from_signals(
-        frame, [pd.Timestamp("2024-01-08")], execution_policy=_policy(), stock_code="AAA.SZ"
-    )
-    assert terminal.empty
-    assert missing == suppressed == []
-    assert no_next == [pd.Timestamp("2024-01-08")]
-
-    windows, missing, no_next, suppressed = build_trade_windows_from_signals(
-        frame, [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03")], execution_policy=_policy(), stock_code="AAA.SZ"
-    )
-    assert len(windows) == 1
-    assert missing == no_next == []
-    assert suppressed == [pd.Timestamp("2024-01-03")]
-
-
-def test_trade_windows_support_terminal_close_sell_flags_and_window_end() -> None:
-    frame = _prices(["", "", "", "", ""])
-    frame["sell_signal"] = [False, False, True, False, False]
-    windows, missing, no_next, suppressed = build_trade_windows_from_signals(
-        frame,
-        [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-08")],
-        execution_policy=_policy(buy_timing="signal_close"),
-        stock_code="AAA.SZ",
-        window_end=pd.Timestamp("2024-01-08"),
-    )
-    assert len(windows) == 2
-    assert missing == no_next == suppressed == []
-    assert windows.iloc[-1]["entry_date"] == pd.Timestamp("2024-01-08")
-    assert bool(windows.iloc[-1]["window_end_mark"]) is True
-
-    truncated, *_ = build_trade_windows_from_signals(
-        frame,
-        [pd.Timestamp("2024-01-02")],
-        execution_policy=_policy(),
-        stock_code="AAA.SZ",
-        window_end=pd.Timestamp("2024-01-04"),
-    )
-    assert truncated.iloc[0]["exit_date"] == pd.Timestamp("2024-01-04")
-
-
-def test_trade_windows_handle_none_empty_and_zero_entry_price() -> None:
-    frame = _prices(["", "", "sell", "", ""])
-    no_signals, missing, no_next, suppressed = build_trade_windows_from_signals(frame, None, execution_policy=_policy())
-    assert no_signals.empty
-    assert missing == no_next == suppressed == []
-    empty_list, *_ = build_trade_windows_from_signals(frame, [], execution_policy=_policy())
-    assert empty_list.empty
-
-    frame.loc[1, "open"] = 0.0
-    windows, *_ = build_trade_windows_from_signals(frame, [pd.Timestamp("2024-01-02")], execution_policy=_policy())
-    assert windows.iloc[0]["trade_return"] == 0.0
-
-
-def test_trade_windows_reject_invalid_policy_and_frame_contracts() -> None:
-    frame = _prices()
-    with pytest.raises(TradeSegmentError, match="execution_policy"):
-        build_trade_windows_from_signals(frame, [], execution_policy=None)
-    with pytest.raises(TradeSegmentError, match="price_df 为空"):
-        build_trade_windows_from_signals(None, [], execution_policy=_policy())
-    with pytest.raises(TradeSegmentError, match="缺少 trade_date"):
-        build_trade_windows_from_signals(frame.drop(columns="trade_date"), [], execution_policy=_policy())
-    with pytest.raises(TradeSegmentError, match="不是 datetime64"):
-        build_trade_windows_from_signals(
-            frame.assign(trade_date=frame["trade_date"].dt.strftime("%Y%m%d")),
-            [],
-            execution_policy=_policy(),
-            preprocessed=True,
-        )
-    with pytest.raises(TradeSegmentError, match="存在 NaT"):
-        build_trade_windows_from_signals(
-            frame.assign(trade_date=pd.NaT), [], execution_policy=_policy(), preprocessed=True
-        )
-    with pytest.raises(TradeSegmentError, match="升序排列"):
-        build_trade_windows_from_signals(frame.iloc[::-1], [], execution_policy=_policy(), preprocessed=True)
-    with pytest.raises(TradeSegmentError, match="重复值"):
-        duplicated = frame.copy()
-        duplicated.loc[1, "trade_date"] = duplicated.loc[0, "trade_date"]
-        build_trade_windows_from_signals(duplicated, [], execution_policy=_policy(), preprocessed=True)
-    with pytest.raises(TradeSegmentError, match="缺少列"):
-        build_trade_windows_from_signals(frame.drop(columns="high"), [], execution_policy=_policy())
-
-
-def test_trade_windows_preprocessed_non_range_index_is_supported() -> None:
-    frame = _prices().set_index(pd.Index([10, 20, 30, 40, 50]))
-    windows, *_ = build_trade_windows_from_signals(
-        frame, [pd.Timestamp("2024-01-02")], execution_policy=_policy(), preprocessed=True
-    )
-    assert len(windows) == 1
-    range_windows, *_ = build_trade_windows_from_signals(
-        _prices(), [pd.Timestamp("2024-01-02")], execution_policy=_policy(), preprocessed=True
-    )
-    assert len(range_windows) == 1
 
 
 def test_extract_trade_segment_includes_extra_day_after_sell() -> None:
@@ -208,8 +84,102 @@ def test_extract_trade_segment_rejects_invalid_inputs() -> None:
         extract_trade_segment(_prices(["", "", "", "", "buy"]), pd.Timestamp("2024-01-08"))
 
 
-def test_non_preprocessed_duplicate_dates_remain_a_hard_error() -> None:
+def _inputs(frame, signal_dates=()):
+    signals = pd.DataFrame(
+        {"trade_date": pd.to_datetime(signal_dates), "stock_code": "AAA.SZ", "direction": "buy", "score": 1.0}
+    )
+    return make_panel_selection({"AAA.SZ": frame}, signals)
+
+
+def _plans(frame, signal_dates=(), *, policy=None, end=None):
+    panel, selection = _inputs(frame, signal_dates)
+    days = frame["trade_date"] if end is None else frame.loc[frame["trade_date"] <= end, "trade_date"]
+    return build_trade_plan(
+        selection, panel.quote_store(), trade_days=days, execution_policy=policy or _policy(), cfg=SimpleNamespace()
+    )
+
+
+def test_actual_trade_plan_and_segment_projection_keep_entry_exit_prices():
     frame = _prices()
+    panel, selection = _inputs(frame, [pd.Timestamp("2024-01-02")])
+    plan = _plans(frame, [pd.Timestamp("2024-01-02")])[0]
+    assert plan.entry_date == pd.Timestamp("2024-01-03")
+    assert plan.exit_date == pd.Timestamp("2024-01-04")
+    segment, detail = _segment_frame(plan, panel.quote_store(), selection)
+    assert segment["buy_price"].dropna().tolist() == [11.0]
+    assert segment["sell_price"].dropna().tolist() == [12.5]
+    assert detail["trade_return"] == pytest.approx(12.5 / 11.0 - 1.0)
+
+
+def test_actual_trade_plan_rejects_outside_window_and_drops_terminal_buys():
+    frame = _prices(["", "", "", "", ""])
+    panel, selection = _inputs(frame, [pd.Timestamp("2024-01-02")])
+    with pytest.raises(DataValidationError, match="outside"):
+        build_trade_plan(
+            selection,
+            panel.quote_store(),
+            trade_days=frame["trade_date"].iloc[1:],
+            execution_policy=_policy(),
+            cfg=SimpleNamespace(),
+        )
+    assert _plans(frame, [pd.Timestamp("2024-01-08")]) == []
+    panel, selection = _inputs(frame, [pd.Timestamp("2024-01-08")])
+    _, _, dropped, _ = ordered_selection_rows(
+        selection, panel.quote_store(), trade_days=frame["trade_date"], buy_timing="next_open"
+    )
+    assert dropped == 1
+    plans = _plans(frame, pd.to_datetime(["2024-01-02", "2024-01-03"]))
+    assert len(plans) == 1 and plans[0].signal_date == pd.Timestamp("2024-01-02")
+
+
+def test_actual_trade_plan_keeps_sell_flags_terminal_marks_and_window_end():
+    frame = _prices(["", "", "", "", ""])
+    frame["sell_signal"] = [False, False, True, False, False]
+    plans = _plans(frame, pd.to_datetime(["2024-01-02", "2024-01-08"]), policy=_policy(buy_timing="signal_close"))
+    assert len(plans) == 2
+    assert plans[-1].entry_date == pd.Timestamp("2024-01-08") and plans[-1].window_end_mark
+    assert _plans(frame, [pd.Timestamp("2024-01-02")], end=pd.Timestamp("2024-01-04"))[0].exit_date == pd.Timestamp(
+        "2024-01-04"
+    )
+
+
+def test_actual_trade_plan_handles_empty_signals_and_zero_entry_price():
+    frame = _prices()
+    assert _plans(frame) == []
+    frame.loc[1, "open"] = 0.0
+    panel, selection = _inputs(frame, [pd.Timestamp("2024-01-02")])
+    plan = _plans(frame, [pd.Timestamp("2024-01-02")])[0]
+    _, detail = _segment_frame(plan, panel.quote_store(), selection)
+    assert detail["trade_return"] == 0.0
+
+
+def test_actual_plan_requires_an_execution_policy_and_preserves_nonrange_indexes():
+    frame = _prices().set_index(pd.Index([10, 20, 30, 40, 50]))
+    panel, selection = _inputs(frame, [pd.Timestamp("2024-01-02")])
+    with pytest.raises(ConfigurationError, match="execution_policy"):
+        build_trade_plan(selection, panel.quote_store(), trade_days=frame["trade_date"], cfg=SimpleNamespace())
+    assert len(_plans(frame, [pd.Timestamp("2024-01-02")])) == 1
+
+
+@pytest.mark.parametrize("invalid", ["missing_date", "nat", "unsorted", "duplicate"])
+def test_actual_panel_rejects_invalid_row_keys(invalid):
+    frame = _prices()
+    if invalid == "missing_date":
+        frame = frame.drop(columns="trade_date")
+    elif invalid == "nat":
+        frame["trade_date"] = pd.NaT
+    elif invalid == "unsorted":
+        frame = frame.iloc[::-1]
+    else:
+        frame.loc[1, "trade_date"] = frame.loc[0, "trade_date"]
+    with pytest.raises(DataValidationError):
+        PricePanel.from_frame(frame)
+
+
+def test_public_extraction_still_rejects_duplicate_dates_and_missing_high():
+    frame = _prices()
+    with pytest.raises(TradeSegmentError, match="缺少列"):
+        extract_trade_segment(frame.drop(columns="high"), pd.Timestamp("2024-01-02"))
     frame.loc[1, "trade_date"] = frame.loc[0, "trade_date"]
     with pytest.raises(DataValidationError, match="trade_date"):
-        build_trade_windows_from_signals(frame, [], execution_policy=_policy())
+        extract_trade_segment(frame, pd.Timestamp("2024-01-02"))

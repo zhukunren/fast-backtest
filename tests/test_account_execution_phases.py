@@ -169,7 +169,7 @@ def test_real_account_consumers_use_the_same_settlement_and_valuation_boundary(o
         {
             "portfolio.engine": engine,
             "strategy.module": (
-                "strategy_library.generated.target_weight_reference"
+                "strategy_library.builtin.target_weight_smoke"
                 if engine == "target_weight"
                 else offline_inputs.strategy.module
             ),

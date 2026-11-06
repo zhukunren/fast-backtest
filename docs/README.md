@@ -1,7 +1,7 @@
 # Docs Index
 
 Status: active
-Last verified: 2026-11-01
+Last verified: 2026-11-06
 
 论文研究当前入口为 `docs/paper_submission/current_q2/README.md`：按当前软件重写大纲、
 实验计划和稿件，重新采集性能、盲评分和预算效用证据；旧 SoftwareX 结果与 CPPR 设计均为历史参考。
@@ -25,6 +25,18 @@ Last verified: 2026-11-01
 [当前架构](architecture/CURRENT_ARCHITECTURE.md#作者与工具维护边界)；
 [验证要求](validation/pydantic.md#架构收口验证)覆盖两端一致性、加载边界、任务异常清理与租约竞态，
 以及工具登记派生和非法输入拒绝。
+
+TopN 排序的候选行内存边界、混合数值类型与串并行一致性回归见
+[金融因果性与成交规则专项回归](validation/pydantic.md#金融因果性与成交规则专项回归)。
+
+维护分工见 [模块所有权](architecture/MODULE_OWNERSHIP.md#维护范围与功能保留)；
+源码、风控目标、持仓投影、离线执行及验收工具的去重要求见
+[维护面收敛验证](validation/pydantic.md#维护面收敛验证)。
+当前目录增删、最小回归样例与冻结验收的边界见 [策略生命周期验证](validation/pydantic.md#策略生命周期验证)。
+验证 case 的当前实现归属见 [策略验证实现边界](validation/strategy_validation.md#实现边界)。
+数据更新配置与逐标的编排的单一所有权见 [工具说明](../tools/README.md#数据)。
+
+工具的常用入口与合并命令见 [tools/README.md](../tools/README.md)；根层保留 CLI，内部实现集中于 `tools/_support/`。
 
 本页是主项目文档的唯一总入口。子系统细节由各自索引维护；已完成计划、旧审计和评分
 快照不留在活动文档树中，需要时从 Git 历史取回。
@@ -59,7 +71,7 @@ Last verified: 2026-11-01
 观测器采用单次进程树/USS 读取；测量源码固定、完整工作负载复用和中断恢复同样由上述协议测试覆盖。
 
 2026-10-27 本轮改用 `rewrite_acceptance.py --final-returns-only`，仅验收 29 个策略最终累计收益率精确一致；
-性能验收已停止，策略生产已按用户后续指令恢复。实现为 `tools/rewrite_acceptance_final_returns.py`，
+性能验收已停止，策略生产已按用户后续指令恢复。实现为 `tools/_support/rewrite_acceptance_final_returns.py`，
 专项测试为 `tests/test_web_final_returns_acceptance.py`；该报告不构成完整金融或性能验收证据。
 
 ## 权威层级
@@ -118,9 +130,9 @@ Web 阅读体验与故障提示分层见 `web/README.md`：固定页签、手机
 - `tools/audit_module_inventory.py` - 校验职责、路径和覆盖率来源，自动生成策略/工具/测试与公共入口数量；可用 `--json-out` 保存当前报告。
 - `tools/audit_web_strategy_drift.py` - 统计信号型 Web 策略与独立参考实现的 hash、逻辑相似度和漂移状态；结果是 owner 审计，不是自动同步或公式抽取的授权。
 - `tools/audit_dependency_graph.py` - 检查活动产品源码的本地 import graph，禁止新增依赖环。
-- `docs/validation/pydantic.md` - 数据与生产证据合同，含 Numba 不可用时 rolling 的 Pandas exact、Web 配对源码隔离、Codex 摘要校验及 Windows 大批量 staged Ruff 路径分批检查。
+- `docs/validation/pydantic.md` - 数据与生产证据合同，含 Numba 不可用时 rolling 的 Pandas exact、Web 配对源码隔离、Codex 摘要校验及遵循既有排除配置的 Windows staged Ruff 分批检查。
 - `tools/test_run_metrics.py` - 从 JUnit XML 生成测试耗时、失败定位、慢测试和多次运行波动率指标。
-- `tools/public_surface_metrics.py` - 静态统计公共 CLI、Web route 声明、facade 和 compatibility surface；数量由 inventory 审计报告生成，显式路径与职责仍校验。
+- `tools/_support/public_surface_metrics.py` - 静态统计公共 CLI、Web route 声明、facade 和 compatibility surface；数量由 inventory 审计报告生成，显式路径与职责仍校验。
 - `config/web_strategy_drift_baseline.json` - Web 策略 drift 的受审计基线；只有确认 owner/迁移变化后才能更新。
 - `config/web_strategy_drift_dispositions.json` - 6 个 Web logic drift owner 的人工处置记录；门禁要求每个漂移项都有明确保留或退役决定，不引入跨策略共享实现。
 - `docs/STORAGE_GOVERNANCE.md` - 存储治理指南：output/paper_archive 论文证据归档、.tmp/jshs 工作树清理、自动 GC 范围和定期维护流程。
@@ -143,10 +155,10 @@ Web 阅读体验与故障提示分层见 `web/README.md`：固定页签、手机
   `data.panel_contract.PanelContract` 的 panel 请求/键/OHLCV/manifest 合同、稳定 panel identity、
   `backtest.reporting.diagnostic_projection` 的诊断投影 owner、`backtest.evaluation.assess_broker_projection`
   的 broker 成交投影 owner、immutable snapshot/current、分层 hash 校验、
-  `web.library_metadata_contract` 与 `web.library_runtime_batch` 的 Web metadata/runtime owner、
+  `web.library_metadata_contract` 与 `web.library_queue_runtime` 的 Web metadata/runtime owner、
   已归档论文 workflow 的结果和发布边界（当前源码不再提供论文实验重放 runner）、
   OHLCV 审计策略、Web 可配置线程、
-  同机 SQLite 协调边界与 Web catalog 目录级源码所有权合同。
+  同机 SQLite 协调边界、Web catalog 目录级源码所有权合同、维护路由及风险执行与日终会计边界。
 - `docs/architecture/V1_UNIFIED_LLM_NATIVE_BACKTEST_REWRITE_PLAN_2026-09-05.md` - 统一 LLM-native 回测运行时的破坏性重构与收口记录：
   不保留 runtime compatibility/fallback，完整保持现有 LLM capability，以 immutable snapshot、typed StrategyPlan、compiled
   kernel、canonical execution state machine 和主进程 Supervisor 实现，并绑定 exact digest、性能不回退、精简验收和最终全量门禁；
@@ -258,7 +270,6 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `tools/generate_dependency_diagram.py` - 从本地 AST/import graph 生成 JSON、Mermaid 和可选 DOT 依赖图。
 - `tools/export_full_repo.py` - 只从 Git 已跟踪文件导出 V1 完整功能公共候选，不改写内部历史。
 - `tools/audit_full_public_surface.py` / `tools/smoke_full_public_repo.py` - 完整公共候选的卫生审计和离线/Web smoke。
-- `tools/audit_mark_to_market_paths.py` - P5 活动执行路径检查，确认旧窗口强平/`tradable_only` 分支未回流。
 
 ### Agent 工作流
 - `docs/agent/README.md` - Codex 单策略高速迭代入口，以及显式正式验证和兼容边界索引；目录内已实施 proposal 仅作历史记录，并显式指向当前合同。

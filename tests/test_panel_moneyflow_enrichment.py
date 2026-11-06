@@ -7,12 +7,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-import tools.panel_build_enrichment as enrichment
+import tools._support.panel_build_enrichment as enrichment
 import tools.update_panel_online as online
 from core.exceptions import DataValidationError
 from core.panel_identity import validate_manifest_identity_contract
 from core.research_identity import sha256_file
-from tools.panel_build_moneyflow import (
+from tools._support.panel_build_moneyflow import (
     FLOAT_SHARE_FIELD,
     TOTAL_SHARE_FIELD,
     attach_moneyflow,

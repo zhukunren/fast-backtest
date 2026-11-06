@@ -7,19 +7,23 @@ import ast
 import fnmatch
 import json
 import re
-import subprocess
 import sys
 from collections import Counter
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterable, Mapping
 
-try:
-    from module_inventory import DEFAULT_INVENTORY, render_tools_index, tool_entries, tool_paths_for_category
-    from public_surface_metrics import collect_public_surface_metrics
-except ModuleNotFoundError:
-    from tools.module_inventory import DEFAULT_INVENTORY, render_tools_index, tool_entries, tool_paths_for_category
-    from tools.public_surface_metrics import collect_public_surface_metrics
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from tools._support.module_inventory import (
+    DEFAULT_INVENTORY,
+    load_inventory,
+    render_tools_index,
+    tool_entries,
+    tool_paths_for_category,
+    workspace_python_paths,
+)
+from tools._support.public_surface_metrics import collect_public_surface_metrics
 
 ROOT = Path(__file__).resolve().parents[1]
 STATUS_VALUES = frozenset({"core", "optional", "experimental", "retired"})
@@ -78,31 +82,6 @@ def _matches(path: str, pattern: str) -> bool:
     return False
 
 
-def _git_python_paths(root: Path) -> list[str]:
-    try:
-        completed = subprocess.run(
-            ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-            cwd=str(root),
-            capture_output=True,
-            check=True,
-        )
-        values = completed.stdout.split(b"\0")
-        return sorted(
-            {
-                _normalize(value.decode("utf-8", errors="surrogateescape"))
-                for value in values
-                if value
-                and value.lower().endswith(b".py")
-                and (root / _normalize(value.decode("utf-8", errors="surrogateescape"))).is_file()
-            },
-            key=str.casefold,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return sorted(
-            {path.relative_to(root).as_posix() for path in root.rglob("*.py") if path.is_file()}, key=str.casefold
-        )
-
-
 def _is_audited_python_path(path: str) -> bool:
     parts = tuple(_normalize(path).casefold().split("/"))
     if not parts or not parts[-1].endswith(".py"):
@@ -114,7 +93,7 @@ def _is_audited_python_path(path: str) -> bool:
 
 def _read_inventory(path: Path) -> Mapping[str, Any]:
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload = load_inventory(path)
     except (OSError, json.JSONDecodeError) as exc:
         raise ValueError(f"failed to read inventory {path}: {exc}") from exc
     if not isinstance(payload, Mapping):
@@ -344,7 +323,7 @@ def audit_inventory(inventory_path: str | Path = DEFAULT_INVENTORY, *, root: Pat
     except ValueError as exc:
         return {"ok": False, "inventory": str(path), "failures": [str(exc)]}
     failures.extend(_validate_family_schema(payload, root))
-    python_paths = [path for path in _git_python_paths(root) if _is_audited_python_path(path)]
+    python_paths = [path for path in workspace_python_paths(root) if _is_audited_python_path(path)]
     failures.extend(_validate_path_ownership(payload, python_paths))
     failures.extend(_validate_experimental_import_boundaries(python_paths, root))
     tool_entrypoints = _tool_entrypoints([path for path in python_paths if path.startswith("tools/")], root)
@@ -381,7 +360,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.write_index:
         (ROOT / "tools" / "INDEX.md").write_text(
-            render_tools_index(ROOT, entries=tool_entries(_read_inventory(args.inventory))), encoding="utf-8"
+            render_tools_index(ROOT, inventory=_read_inventory(args.inventory)), encoding="utf-8"
         )
     payload = audit_inventory(args.inventory, root=ROOT)
     if args.json_out is not None:

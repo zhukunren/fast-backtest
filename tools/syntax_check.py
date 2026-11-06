@@ -1,9 +1,16 @@
+"""Parse managed Python sources or explicit paths without writing bytecode."""
+
 from __future__ import annotations
 
 import argparse
 import ast
-import subprocess
+import sys
 from pathlib import Path
+
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from tools._support.module_inventory import workspace_python_paths
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -52,6 +59,8 @@ def check_paths(paths: list[Path], *, root: Path = ROOT) -> list[str]:
 
 
 def collect_python_files(paths: list[Path], *, root: Path = ROOT) -> list[Path]:
+    if paths == [Path(".")]:
+        return [root / path for path in workspace_python_paths(root) if not _is_excluded(root / path, root=root)]
     files: set[Path] = set()
     for raw in paths:
         path = raw if raw.is_absolute() else root / raw
@@ -59,25 +68,7 @@ def collect_python_files(paths: list[Path], *, root: Path = ROOT) -> list[Path]:
             files.add(path)
         elif path.is_dir():
             files.update(item for item in path.rglob("*.py") if not _is_excluded(item, root=root))
-    if paths == [Path(".")]:
-        files.update(_git_python_files(root))
     return sorted((path for path in files if path.is_file()), key=lambda path: str(path.relative_to(root)).casefold())
-
-
-def _git_python_files(root: Path) -> set[Path]:
-    if not (root / ".git").exists():
-        return set()
-    try:
-        completed = subprocess.run(
-            ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "*.py"],
-            cwd=str(root),
-            capture_output=True,
-            check=True,
-        )
-    except Exception:
-        return set()
-    paths = [Path(item.decode("utf-8", errors="surrogateescape")) for item in completed.stdout.split(b"\0") if item]
-    return {root / path for path in paths if not _is_excluded(root / path, root=root)}
 
 
 def _is_excluded(path: Path, *, root: Path = ROOT) -> bool:

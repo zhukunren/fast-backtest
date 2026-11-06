@@ -218,13 +218,6 @@ def log_metric(name: str, logger: Any = None, **kwargs) -> None:
     log_info(msg, logger)
 
 
-def log_stage(stage: str, status: str, *, logger: Any = None, duration_ms: float | None = None) -> None:
-    msg = f"[STAGE] {stage} {status}"
-    if duration_ms is not None:
-        msg = f"{msg} ({duration_ms:.0f}ms)"
-    log_info(msg, logger)
-
-
 __all__ = [
     "RunLoggerFacade",
     "close_run_logger",
@@ -235,7 +228,6 @@ __all__ = [
     "log_info",
     "log_kv",
     "log_metric",
-    "log_stage",
     "log_warn",
     "tag_print",
 ]

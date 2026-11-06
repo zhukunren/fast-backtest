@@ -57,7 +57,9 @@ def _stable_sort_rows(rows: np.ndarray, *, view: PanelView, sort_spec: list[tupl
     ordered = np.asarray(rows, dtype=np.int64).copy()
     # date_rows starts in normalized stock-code order, the final tie-break.
     for name, ascending in reversed(sort_spec):
-        values = _validate_sort_column(view.column(name), name=name)[ordered]
+        # Slice before conversion: non-float64 columns must not copy the whole
+        # panel once per date/key (or once per concurrent date worker).
+        values = _validate_sort_column(view.column(name)[ordered], name=name)
         finite = np.isfinite(values)
         finite_positions = np.flatnonzero(finite)
         missing_positions = np.flatnonzero(~finite)
@@ -76,7 +78,7 @@ def _argpartition_candidate_rows(
     if len(ordered_rows) <= candidate_n:
         return ordered_rows
     primary_name, ascending = sort_spec[0]
-    values = _validate_sort_column(view.column(primary_name), name=primary_name)[ordered_rows]
+    values = _validate_sort_column(view.column(primary_name)[ordered_rows], name=primary_name)
     finite = np.isfinite(values)
     finite_positions = np.flatnonzero(finite)
     if len(finite_positions) < candidate_n:

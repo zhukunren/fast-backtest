@@ -606,7 +606,7 @@ def test_codex_strategy_forwards_target_weight_curve_flag(monkeypatch, tmp_path)
         [
             "backtest",
             "--module",
-            "strategy_library.generated.target_weight_reference",
+            "strategy_library.generated.dynamic_fixture",
             "--start-time",
             "20250102",
             "--end-time",
@@ -642,7 +642,7 @@ def test_codex_strategy_forwards_target_weight_assess_flag(monkeypatch, tmp_path
         [
             "backtest",
             "--module",
-            "strategy_library.generated.target_weight_reference",
+            "strategy_library.generated.dynamic_fixture",
             "--start-time",
             "20250102",
             "--end-time",

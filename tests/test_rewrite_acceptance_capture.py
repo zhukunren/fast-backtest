@@ -10,16 +10,16 @@ from pathlib import Path
 
 import pytest
 
-from tools import rewrite_acceptance_capture as capture
-from tools import rewrite_acceptance_capture_web_runner as web_runner
-from tools.build_web27_protocol_support import _validate_frozen_owner_inventory
-from tools.rewrite_acceptance_capture_web_protocol import (
+from tools._support import rewrite_acceptance_capture as capture
+from tools._support import rewrite_acceptance_capture_web_runner as web_runner
+from tools._support.build_web27_protocol_support import _validate_frozen_owner_inventory
+from tools._support.rewrite_acceptance_capture_web_protocol import (
     _stage_web_owner,
     verify_measurement_driver,
     verify_source_snapshot,
 )
-from tools.rewrite_acceptance_capture_web_report import _finalize_web_side_report
-from tools.rewrite_acceptance_freeze import hook_index_symbols
+from tools._support.rewrite_acceptance_capture_web_report import _finalize_web_side_report
+from tools._support.rewrite_acceptance_freeze import hook_index_symbols
 
 
 def _protocol(tmp_path: Path) -> tuple[Path, Path, Path]:
@@ -295,7 +295,9 @@ def test_observer_reissue_keeps_all_workload_and_gate_fields_exact(tmp_path, mon
     prior["verification"] = {"performance_runs": 20, "financial_comparisons": 10}
     prior["pending_inputs"] = []
     protocol_path.write_text(json.dumps(prior), encoding="utf-8")
-    monkeypatch.setattr("tools.rewrite_acceptance_capture_web_protocol.verify_source_snapshot", lambda *args: None)
+    monkeypatch.setattr(
+        "tools._support.rewrite_acceptance_capture_web_protocol.verify_source_snapshot", lambda *args: None
+    )
     new = builder.reissue_measurement_protocol(protocol_path, tmp_path / "reissued")
     for key in (
         "owners",
@@ -730,7 +732,7 @@ def test_worker_measures_export_and_publication_boundaries_excluding_warmup(
         "web/__init__.py": "",
         "web/cache_generation.py": "def clear_web_cache_generations(path): pass\n",
         "tools/__init__.py": "",
-        "tools/rewrite_acceptance_projection.py": """def financial_digest_from_result(result):
+        "tools/_support/rewrite_acceptance_projection.py": """def financial_digest_from_result(result):
     import time
     from web import library_cache_publication
     assert library_cache_publication.calls == 2
@@ -870,7 +872,7 @@ def _run_single(*args, **kwargs):
 
 
 def test_frozen_indices_are_verified_in_the_bound_stock_data_root(tmp_path: Path) -> None:
-    from tools.rewrite_acceptance_capture_web_protocol import _protocol_data_paths
+    from tools._support.rewrite_acceptance_capture_web_protocol import _protocol_data_paths
 
     protocol_path, _, candidate_root = _protocol(tmp_path)
     protocol = capture.load_web_protocol(protocol_path)
@@ -937,3 +939,64 @@ def test_unavailable_or_insufficient_resource_measurement_never_admits_a_sample(
     )
     assert sample["status"] == "deferred_resource"
     assert sample["minimum_available_bytes"] == available
+
+
+def test_capture_owner_report_runs_real_offline_owner_and_publishes_full_artifacts(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import backtest.artifacts.runtime as artifact_runtime
+    import backtest.orchestration as orchestration
+    import tools.strategy_backtest_smoke as smoke
+    from backtest.artifacts import resolve_current_generation
+    from backtest.context import RunControl
+    from tools._support.rewrite_acceptance_projection import financial_digest_from_result
+
+    module = "strategy_library.builtin.offline_smoke"
+    target = smoke.StrategyTarget(
+        module, "strategy_library", module, str(smoke.ROOT / "strategy_library/builtin/offline_smoke.py")
+    )
+    monkeypatch.setattr(smoke, "discover_strategy_library_targets", lambda _dirs: [target])
+    actual_run = orchestration.run_prepared_backtest
+    actual_project = artifact_runtime.project_run_result_artifacts
+    observed = {}
+    calls = []
+
+    def run(prepared, *, control):
+        assert prepared.artifact_policy.value == "full"
+        assert isinstance(control, RunControl)
+        observed["control"] = control
+        calls.append("run")
+        return actual_run(prepared, control=control)
+
+    def project(**kwargs):
+        assert kwargs["control"] is observed["control"]
+        assert kwargs["defer_publish"] is False
+        calls.append("project")
+        result = actual_project(**kwargs)
+        output_root = Path(kwargs["cfg"].paths.signal_data).parent
+        generation = resolve_current_generation(output_root)
+        assert generation is not None
+        entries = generation.manifest["artifacts"]
+        assert entries
+        assert all(generation.artifact_path(entry["relative_path"]).is_file() for entry in entries)
+        assert (Path(kwargs["cfg"].paths.signal_data) / "strategy_spec.json").is_file()
+        observed["digest"], observed["payload"] = financial_digest_from_result(result)
+        return result
+
+    monkeypatch.setattr(orchestration, "run_prepared_backtest", run)
+    monkeypatch.setattr(artifact_runtime, "project_run_result_artifacts", project)
+    output = tmp_path / "owner_capture.json"
+    report = capture.capture_owner_report(output, include_web=False)
+
+    assert calls == ["run", "project"]
+    assert report["status"] == "captured"
+    assert report["summary"] == {"total": 1, "completed": 1, "no_signal": 0, "failed": 0}
+    assert report["workload"]["artifact_policy"] == "full"
+    assert report["identity"]["dataset"] == "tools.strategy_backtest_smoke.deterministic_fixture"
+    owner = report["owners"][module]
+    assert owner["mode"] == "panel"
+    assert owner["financial_digest"] == observed["digest"]
+    assert len(owner["financial_digest"]) == 64
+    assert owner["financial_payload"] == observed["payload"]
+    assert owner["digest_stable"] is True
+    assert json.loads(output.read_text(encoding="utf-8")) == report

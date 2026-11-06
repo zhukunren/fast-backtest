@@ -65,8 +65,12 @@ class TaskLease:
     def stop_heartbeat(self) -> None:
         self._state._stop_heartbeat(self)
 
+    def mutate(self, transform: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
+        """Apply a domain update atomically while this worker still owns the task."""
+        return self._state._mutate_lease(self, transform)
+
     def set_current(self, current: str) -> None:
-        self._state._mutate_lease(self, lambda progress: progress.__setitem__(self._state._current_key, current))
+        self.mutate(lambda progress: progress.__setitem__(self._state._current_key, current))
 
     def append_result(self, result: Any, *, deep: bool = False) -> None:
         item = copy.deepcopy(result) if deep else result
@@ -75,10 +79,10 @@ class TaskLease:
             progress.setdefault("results", []).append(item)
             progress["completed"] = int(progress.get("completed", 0) or 0) + 1
 
-        self._state._mutate_lease(self, _append)
+        self.mutate(_append)
 
     def update_metadata(self, **values: Any) -> None:
-        self._state._mutate_lease(self, lambda progress: progress.update(values))
+        self.mutate(lambda progress: progress.update(values))
 
     def publish(self, action: Callable[[], Any]) -> Any:
         """Run one externally visible publication while this lease is current.
@@ -97,23 +101,21 @@ class TaskLease:
                 raise TaskOwnershipError("task cancellation requested; publication denied")
             result.append(action())
 
-        self._state._mutate_lease(self, _publish)
+        self.mutate(_publish)
         return result[0]
 
     def replace(self, progress: Mapping[str, Any]) -> None:
         self._state._replace_lease(self, progress)
 
     def finish(self, *, deep: bool = False) -> dict[str, Any]:
-        payload = self._state._mutate_lease(
-            self, lambda progress: finish_progress(progress, current_key=self._state._current_key)
-        )
+        payload = self.mutate(lambda progress: finish_progress(progress, current_key=self._state._current_key))
         self._state._stop_heartbeat(self)
         self._state._clear_thread_lease(self)
         return copy.deepcopy(payload) if deep else snapshot_progress(payload)
 
     def cancel(self, *, reason: str = "", deep: bool = False) -> dict[str, Any]:
-        payload = self._state._mutate_lease(
-            self, lambda progress: cancel_progress(progress, current_key=self._state._current_key, reason=reason)
+        payload = self.mutate(
+            lambda progress: cancel_progress(progress, current_key=self._state._current_key, reason=reason)
         )
         self._state._stop_heartbeat(self)
         self._state._clear_thread_lease(self)

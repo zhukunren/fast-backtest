@@ -122,8 +122,20 @@ class SharedProgressState:
             include_task_metadata=self._include_task_metadata,
         )
 
+    def read(self) -> dict[str, Any] | None:
+        """Read the stored task without adding progress snapshot fields."""
+        return self._store.read(self._state_key)
+
+    def request_cancel(self, *, task_id: str, authorize: Callable[[dict[str, Any]], None], status: str) -> bool:
+        return self._store.request_cancel(
+            state_key=self._state_key, task_id=task_id, authorize=authorize, status=status
+        )
+
+    def update_task(self, *, task_id: str, transform: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
+        return self._store.update_task(state_key=self._state_key, task_id=task_id, transform=transform)
+
     def snapshot(self, *, deep: bool = False) -> dict[str, Any]:
-        payload = self._store.read(self._state_key) or self.empty()
+        payload = self.read() or self.empty()
         if deep:
             out = copy.deepcopy(payload)
             return snapshot_progress(out)

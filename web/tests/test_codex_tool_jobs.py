@@ -82,6 +82,44 @@ def test_async_duplicate_submission_reserves_and_executes_once(tools, monkeypatc
     assert service.get_run(TASK)["backtest_used"] == 1
 
 
+@pytest.mark.parametrize("same_key", (True, False))
+def test_independent_controllers_cannot_double_reserve_or_execute(tools, monkeypatch, summary, same_key):
+    entered, release, calls = blocking_backtest(monkeypatch, summary, tools)
+    other = StrategyTools(task_id=TASK, principal=tools.principal, lease=tools.lease, runtime=tools.jobs.runtime)
+    barrier = threading.Barrier(2)
+    args = arguments(tools)
+
+    def submit(controller, key):
+        barrier.wait(timeout=5)
+        try:
+            return controller.call("run_backtest", {**args, "idempotency_key": key})
+        except service.CodexRequestError as error:
+            return {"error": str(error), "status_code": error.status_code}
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(submit, tools, "first")
+            second = pool.submit(submit, other, "first" if same_key else "second")
+            responses = [first.result(timeout=5), second.result(timeout=5)]
+        assert entered.wait(timeout=5)
+        task = service.get_run(TASK)
+        assert task["backtest_used"] == 1 and len(task["tool_jobs"]) == 1 and len(calls) == 1
+        if same_key:
+            assert responses[0]["job_id"] == responses[1]["job_id"]
+        else:
+            rejected = [response for response in responses if "error" in response]
+            assert rejected == [{"error": "research_job_in_progress", "status_code": 409}]
+        release.set()
+        job_id = next(iter(task["tool_jobs"]))
+        owner = tools if job_id in tools.jobs.threads else other
+        assert wait_job(owner, job_id)["status"] == "completed"
+        completed = service.get_run(TASK)
+        assert completed["backtest_used"] == 1 and len(completed["results"]) == 1
+    finally:
+        release.set()
+        other.stop()
+
+
 def test_cancel_stops_job_and_prevents_result_publication(tools, monkeypatch, summary):
     entered, _release, calls = blocking_backtest(monkeypatch, summary, tools)
     tools.call("run_backtest", arguments(tools))

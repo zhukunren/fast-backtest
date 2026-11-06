@@ -3,12 +3,147 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import zipfile
 from datetime import datetime, timezone
 
 import pytest
 
 from tools.paper_q2_study.common import content_hash, sha256_file, write_json_new
 from tools.paper_q2_study.evaluate_candidate import verify_lock
+from tools.paper_q2_study.run_formal_outcomes import audit_inputs
+
+
+@pytest.fixture
+def formal_cohort(tmp_path):
+    """A fully hashed cohort, raw blind response, price sidecars and frozen core."""
+    formal = tmp_path / "formal"
+    formal.mkdir()
+    source = tmp_path / "candidate.py"
+    source.write_text("answer = 1\n", encoding="utf-8")
+    core = tmp_path / "frozen_core"
+    core.mkdir()
+    (core / "main.py").write_text("answer = 2\n", encoding="utf-8")
+    with zipfile.ZipFile(core.with_suffix(".zip"), "w") as archive:
+        archive.write(core / "main.py", "main.py")
+    protocol = {
+        "candidates": [{"id": "one"}],
+        "models": [{"id": "judge"}],
+        "execution": {"windows": [{"id": "window"}]},
+        "source": {"source_root": str(core), "archive_sha256": sha256_file(core.with_suffix(".zip"))},
+    }
+    identity = content_hash(protocol)
+    write_json_new(formal / "protocol.json", protocol)
+    (formal / "protocol.sha256").write_text(identity, encoding="utf-8")
+    manifest = {
+        "protocol_sha256": identity,
+        "candidates": [
+            {
+                "id": "one",
+                "assembly_status": "completed",
+                "source_path": str(source),
+                "source_sha256": sha256_file(source),
+            }
+        ],
+    }
+    manifest_path = formal / "candidate_manifest.json"
+    write_json_new(manifest_path, manifest)
+    directory = formal / "judge"
+    write_json_new(directory / "packet.json", {"prompt": "blind prompt", "candidate_ids": ["one"]})
+    scores = [
+        {
+            "id": "one",
+            "financial_plausibility": 50,
+            "predictions": [
+                {"window_id": "window", "probability_positive_net_return": 0.5, "probability_joint_target": 0.2}
+            ],
+        }
+    ]
+    write_json_new(
+        directory / "attempt_01/result.json",
+        {
+            "protocol_sha256": identity,
+            "tool_events": [],
+            "prompt_sha256": hashlib.sha256(b"blind prompt").hexdigest(),
+            "ended_at_utc": "2020-01-01T00:00:00+00:00",
+            "answer": {"scores": scores},
+        },
+    )
+    for name in ("judgments_locked", "judgments_clarified_locked"):
+        write_json_new(
+            formal / f"{name}.json",
+            {
+                "protocol_sha256": identity,
+                "candidate_manifest_sha256": sha256_file(manifest_path),
+                "locked_at_utc": "2020-01-02T00:00:00+00:00",
+                "outcomes_observed": False,
+                "jobs": [{"directory": str(directory), "model_id": "judge", "valid": True, "scores": scores}],
+            },
+        )
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "stock_daily.parquet").write_bytes(b"frozen prices")
+    (data / "calendar.csv").write_bytes(b"frozen calendar")
+    write_json_new(
+        data / "stock_daily.manifest.json",
+        {"sidecars": {"calendar": {"file": "calendar.csv", "file_sha256": sha256_file(data / "calendar.csv")}}},
+    )
+    write_json_new(
+        formal / "amendments/warmup_coverage_01.json",
+        {
+            "base_protocol_sha256": identity,
+            "inputs": {
+                "window": {
+                    "directory": str(data),
+                    "price_sha256": sha256_file(data / "stock_daily.parquet"),
+                    "manifest_sha256": sha256_file(data / "stock_daily.manifest.json"),
+                }
+            },
+        },
+    )
+    return tmp_path
+
+
+def test_formal_cohort_audits_every_identity_and_both_judgment_locks(formal_cohort):
+    result = audit_inputs(formal_cohort)
+    assert result["core_files_verified"] == result["candidates"] == result["assembled"] == 1
+    assert set(result["judgments"]) == {"judgments_locked", "judgments_clarified_locked"}
+    assert all(item["scores"] == {"judge": 1} for item in result["judgments"].values())
+
+
+@pytest.mark.parametrize(
+    "relative,field,value,message",
+    [
+        ("formal/judgments_locked.json", "outcomes_observed", True, "blinding chronology"),
+        ("formal/judgments_clarified_locked.json", "candidate_manifest_sha256", "changed", "lock identity"),
+        ("formal/judge/attempt_01/result.json", "tool_events", ["command"], "isolation evidence"),
+        ("formal/judge/attempt_01/result.json", "prompt_sha256", "changed", "prompt mismatch"),
+        ("formal/judge/attempt_01/result.json", "ended_at_utc", "2020-01-03T00:00:00+00:00", "follows score lock"),
+        ("formal/judgments_locked.json", "jobs", [], "incomplete judgment coverage"),
+    ],
+)
+def test_formal_cohort_rejects_changed_blinding_evidence(formal_cohort, relative, field, value, message):
+    path = formal_cohort / relative
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload[field] = value
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    with pytest.raises(ValueError, match=message):
+        audit_inputs(formal_cohort)
+
+
+@pytest.mark.parametrize(
+    "relative,message",
+    [
+        ("candidate.py", "changed candidate source"),
+        ("data/stock_daily.parquet", "changed prices"),
+        ("data/calendar.csv", "changed input sidecar"),
+        ("frozen_core/main.py", "frozen core changed"),
+    ],
+)
+def test_formal_cohort_rejects_changed_frozen_files(formal_cohort, relative, message):
+    (formal_cohort / relative).write_bytes(b"changed")
+    with pytest.raises(ValueError, match=message):
+        audit_inputs(formal_cohort)
 
 
 def make_locked_case(tmp_path):

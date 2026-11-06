@@ -64,14 +64,21 @@ def measure_thread_configs(thread_configs, *, strategy_module: str, timeout: int
     return results
 
 
-def run_benchmark() -> None:
-    results = measure_thread_configs([1, 2, 4, 8, 12, 16, 24], strategy_module=DEFAULT_STRATEGY, timeout=300)
+def run_benchmark(
+    *,
+    thread_configs=(1, 2, 4, 8, 12, 16, 24),
+    strategy_module=DEFAULT_STRATEGY,
+    timeout=300,
+    json_out="benchmark_parallel_results.json",
+) -> None:
+    results = measure_thread_configs(thread_configs, strategy_module=strategy_module, timeout=timeout)
     if not results:
         print("No successful benchmark runs!")
         return
     baseline = next((row for row in results if row["kernel_threads"] == 1), results[0])["median_time_s"]
     best = min(results, key=lambda row: row["median_time_s"])
     payload = {
+        "strategy_module": strategy_module,
         "baseline_time_s": baseline,
         "results": results,
         "best_config": {
@@ -80,15 +87,25 @@ def run_benchmark() -> None:
             "time_s": best["median_time_s"],
         },
     }
-    Path("benchmark_parallel_results.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
-    print("Saved benchmark_parallel_results.json; fresh-process CLI timings include startup and configured I/O.")
+    output = Path(json_out)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    print(f"Saved {output}; fresh-process CLI timings include startup and configured I/O.")
     print("Use reported effective workers when available; requested threads do not establish parallel efficiency.")
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Measure panel stock-partition execution across kernel thread counts.")
-    parser.parse_args(argv)
-    run_benchmark()
+    parser.add_argument("--threads", nargs="+", type=int, default=[1, 2, 4, 8, 12, 16, 24])
+    parser.add_argument("--strategy-module", default=DEFAULT_STRATEGY)
+    parser.add_argument("--timeout", type=int, default=300)
+    parser.add_argument("--json-out", default="benchmark_parallel_results.json")
+    args = parser.parse_args(argv)
+    if args.timeout <= 0 or any(value <= 0 for value in args.threads):
+        parser.error("threads and timeout must be positive")
+    run_benchmark(
+        thread_configs=args.threads, strategy_module=args.strategy_module, timeout=args.timeout, json_out=args.json_out
+    )
     return 0
 
 

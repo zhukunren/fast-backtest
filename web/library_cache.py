@@ -13,7 +13,7 @@ from web.cache_generation import (
     web_cache_current_pointer_path,
     web_cache_latest_attempt_pointer_path,
 )
-from web.library_cache_identity import _cached_meta_matches_module, _cached_meta_window
+from web.library_cache_identity import _cached_meta_window
 from web.library_metadata import LIBRARY_ROOT, _strategy_config_parse_error
 
 
@@ -70,6 +70,17 @@ def _snapshot_artifact_path(snapshot: WebCacheSnapshot, filename: str) -> Path |
         return None
 
 
+def _read_snapshot_artifact(snapshot: WebCacheSnapshot, filename: str) -> dict[str, Any] | None:
+    path = _snapshot_artifact_path(snapshot, filename)
+    if path is None or not path.is_file():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
 def _cached_status(cached_meta: dict[str, Any] | None) -> str:
     if not isinstance(cached_meta, dict):
         return ""
@@ -101,27 +112,7 @@ def _read_cached_meta_raw(name: str, *, snapshot: WebCacheSnapshot | None = None
     snapshot = snapshot or _resolve_library_cache_snapshot(name)
     if snapshot is None:
         return None
-    p = _snapshot_artifact_path(snapshot, "meta.json")
-    if p is None or not p.is_file():
-        return None
-    try:
-        meta = json.loads(p.read_text(encoding="utf-8"))
-    except Exception:
-        return None
-    if not isinstance(meta, dict):
-        return None
-    return meta
-
-
-def _read_cached_meta(
-    name: str, *, expected_module: Any = "", snapshot: WebCacheSnapshot | None = None
-) -> dict[str, Any] | None:
-    meta = _read_cached_meta_raw(name, snapshot=snapshot)
-    if meta is None:
-        return None
-    if not _cached_meta_matches_module(meta, expected_module):
-        return None
-    return meta
+    return _read_snapshot_artifact(snapshot, "meta.json")
 
 
 def _diagnose_library_cache(

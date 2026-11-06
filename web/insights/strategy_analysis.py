@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from backtest.reporting.market_state import compute_market_state_from_net_value_payload
 from web.api_request_support import normalize_compare_curve
 from web.cache_generation import WebCacheSnapshot
 from web.insights.metrics import _compute_derived_metrics_from_payloads
@@ -14,7 +15,6 @@ from web.library_analysis import (
     _build_strategy_score,
     _build_trade_profile,
     _coerce_finite_float,
-    _compute_market_state_from_nv_data,
     _correlation,
     _curve_max_drawdown,
     _daily_returns_from_points,
@@ -74,7 +74,7 @@ def compute_library_strategy_analysis(name: str, *, snapshot: WebCacheSnapshot |
     positive_months = sum(1 for item in monthly_stats if (item.get("return") or 0) > 0)
     positive_month_ratio = positive_months / len(monthly_stats) if monthly_stats else None
     positive_day_ratio = sum(1 for value in daily_returns if value > 0) / len(daily_returns) if daily_returns else None
-    market_state = get_library_market_state(name, snapshot=snapshot) or _compute_market_state_from_nv_data(
+    market_state = get_library_market_state(name, snapshot=snapshot) or compute_market_state_from_net_value_payload(
         nv_data, name=name
     )
 
@@ -203,7 +203,7 @@ def compute_library_market_state_analysis(name: str) -> dict[str, Any] | None:
     nv_data = get_library_net_value(name, snapshot=snapshot)
     if not isinstance(nv_data, dict):
         return None
-    return _compute_market_state_from_nv_data(nv_data, name=name)
+    return compute_market_state_from_net_value_payload(nv_data, name=name)
 
 
 def compute_enhanced_compare(names: list[str]) -> dict[str, Any] | None:

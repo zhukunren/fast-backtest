@@ -1,6 +1,6 @@
 # 当前架构
 
-**更新日期**: 2026-10-30
+**更新日期**: 2026-11-06
 
 本文是主项目当前结构的事实源。历史计划不覆盖本文。
 
@@ -65,7 +65,8 @@ V1 逐股批量信号路径已完成破坏性退役；当前运行事实和允�
   仍被拒绝，不能把 M5 的 Diagnostic generation 描述为真实绩效证据。因子 Web owner 的 `config.ini`
   由 `factor_runtime.config` 统一解析，canonical hash 纳入 RunContract；配置与已发布合同不一致时
   catalog/detail/health 必须 fail closed。当前 `web/server.py` 仍同时承载策略研究与因子研究两个只读工作区的
-  入口，策略侧任务协调与因子侧 typed task API 已合并到 `web/shared` 统一原语，不再依赖两套并行实现。
+  入口。策略队列/维护/Codex 使用 `web/task_coordinator.py` 的 progress lease，因子 typed task API 使用
+  `web/shared/task_coordinator.py`；两类持久化模型及其业务状态合同分别保留。
 - L15–L20 的策略计算入口已统一到 descriptor-owned `StrategyPlan -> SharedStrategyPlan ->
   quant_runtime` feature nodes -> framework market features -> `SelectionBatch` 链；single 与
   fixed-rebalance 通过同一 descriptor 的 mode contract 进入既有交易执行语义。迁移捕获、矩阵和一次性
@@ -90,8 +91,8 @@ main.py
 目录职责：
 
 - `app/`：单次会话编排、配置校验、策略加载、诊断、摘要和元数据。
-- `app/run_protocol/`：compiled plan、research audit、experiment record 和 artifact manifest 的
-  协议实现；`app/run_protocol_artifacts.py` 保留稳定编排入口与写盘/meta mutation 顺序。
+- `app/run_protocol/`：compiled plan、research audit 和 experiment record 的协议实现；
+  `app/run_protocol_artifacts.py` 直接拥有 artifact manifest、稳定编排入口与写盘/meta mutation 顺序。
 - `config/`：配置 dataclass、INI/env 解析和显式覆盖。
 - `strategies/`：策略运行时契约、模板、loader、元信息校验、静态分析和源码安全库。
 - `strategy_library/`：CLI/研究侧具体策略实现，按 `builtin/generated/custom/validated` 分层；Web
@@ -114,10 +115,12 @@ main.py
   和 `AllocationResultProjector`，
   `transition.py` 的 `AllocationTransitionOwner` 单一拥有候选递延、可分配校验、segment 写入及 slot/day
   状态迁移；`allocator.py` 保留输入/行情准备、状态初始化和进度编排 facade。
+  `trade_extraction.py` 拥有实际 TopN 段落报告与公开原始信号提取；旧 `segment.py` 适配链已退役。
 - `backtest/broker/`：`plan.py` 构造静态交易计划，`execution_contracts.py` 持有逐标的 `PriceMeta`
   与执行状态 Protocol，`entry_execution.py` / `exit_execution.py` 分别拥有买卖预检、数量准备和成交提交；
   `risk_portfolio_overlay.py` 返回 typed `RiskOverlayResult`，`result.py` 的 `BrokerResultProjector` 拥有
   orders/fills/NAV/risk projection；`risk_fill_accounting.py` 单一拥有 broker 风险影子账本的每日会计投影；
+  `risk_fills.py` 拥有该账本的目标规划、数量约束和成交提交，直接调用公共风险成本算法；
   `runner.py` 向共享账户阶段提供买卖执行与日末持仓投影，现金、仓位和成交只由 `SimpleBroker` 修改。
 - `backtest/execution_state_machine.py`：`ExecutionStateMachine` 保留通用日期/阶段调度；
   `AccountPhases` / `run_account_days()` 固定真实账户的结算、开盘准备、开盘卖/买、收盘卖/买、
@@ -132,21 +135,24 @@ main.py
 - `backtest/ledger_contracts.py`：统一拥有 `OrderIntent`、`FillEvent`、`RejectEvent`、`DailySnapshot`、
   `RiskEvent` 及 order/fill/snapshot 账本不变量；P2/P3 的 broker、slot 和风险入口只通过该合同交换事件。
 - `backtest/slot_broker_risk_accounting.py`：单一拥有 slot-broker 风险影子账本的每日快照、现金、持仓价值、
-  成本和策略/风险计数投影；`slot_broker_risk_fills.py` 只编排风险事件和状态迁移。
+  成本和策略/风险计数投影；`slot_broker_risk_fills.py` 拥有槽位风险目标规划、策略成交重放、事件和状态迁移。
 - `backtest/reporting/`：`diagnostic_projection.py` 单一拥有权益/交易/成交摘要、集中度和多起始点窗口
   投影；`diagnostics.py` 负责问题判定、execution 解包与稳定公共报告入口，其他 owner 负责 benchmark、
   market state、artifact 写盘和成交账本投影。
 - `backtest/evaluation/`：`assess_broker_projection.py` 单一拥有 broker fills 的显式输入校验、现金流
   规范化、部分成交重建和实际交易段投影；`assess.py` 保留风险权重与摘要聚合，并通过稳定 facade 导出
   既有 assess API，避免成交重建与风险摘要互相复制。
+  未使用的逐股字典汇总入口已退役，当前交易段与成交账本评估路径保持。
 - `backtest/artifacts/`：frozen `ArtifactSpec` catalog、显式 `ArtifactSource`、release 隔离的
   generation staging/publish、完整性 reader 和 current 指针回切。
+  行情快照与回测产物共用 `core.output_utils` 的原子 JSON 写入及原有规范字节编码。
 - `data/`：行情、交易日历、股票池和 panel 数据读取；`market_data.py` 保留稳定 reader facade，
   `panel_contract.py` 的 `PanelContract` 单一拥有 panel 请求规范化、stock/date/OHLCV 不变量和
   manifest fail-closed 校验，`market_panel.py` 只负责 Parquet IO、过滤和 preload 编排；
   `market_data_mysql.py` 通过 frozen `_MysqlReadContext` 拥有 MySQL 读取/异常/候选探测，
   `market_data_frames.py` 拥有列与 query/frame 纯构造，`market_data_l2.py` 独立拥有 Parquet L2
   policy、窗口校验与缓存 IO。`core.panel_identity` 定义稳定 panel 数据身份，
+  离线 fixture 和研究输入构造复用同一身份函数；
   `core.panel_snapshot` 负责 immutable version、`READY.json` 和 `current.json` 原子切换；
   `pit_primitives.py` 负责 bitemporal schema/行校验，`pit_providers.py` 负责历史股票池、行业和公司行为
   provider，`pit_snapshot.py` 负责 manifest/hash/文件读取，`pit_contract.py` 保留稳定 facade。
@@ -168,12 +174,11 @@ main.py
 - `factor_runtime/`、`factor_library/`：因子定义、评价、配置合同和结构化结果；当前 Web 只读入口不开放
   evaluate 或交易组合实验。
 - `tools/`：验证、性能、数据维护和 CLI；应用层不依赖工具入口。数据更新的 MySQL schema、upsert、
-  连接池和 preflight 由 `tools/update_data_storage.py` 拥有，缺口扫描与增量回补由
-  `tools/update_data_gaps.py` 拥有，TuShare token pool、重试和区间拆分由
-  `tools/update_data_client.py` 拥有；`tools/update_data.py` 只保留运行时适配与 CLI 编排，
-  `tools/update_data_runtime.py` 以单一 typed runtime 向 runner 传递依赖和 CLI 状态，不再复制
-  跨模块 globals；WP-44 已关闭。论文 workflow comparison 由
-  论文 workflow 的历史结果已随发布归档保存；当前 `tools/` 不再包含论文实验编排或重放入口。
+  连接池和 preflight 由 `tools/_support/update_data_storage.py` 拥有，缺口扫描与增量回补由
+  `tools/_support/update_data_gaps.py` 拥有，TuShare token pool、重试和区间拆分由
+  `tools/_support/update_data_client.py` 拥有，并维护扩展数据接口声明。`tools/update_data.py` 直接拥有
+  CLI 配置和逐标的编排；SQL 日期读取归属 storage，已移除 runner/runtime 的字段映射及全局状态回写桥。
+  论文 workflow 的历史结果随发布归档保存，当前研究工作线入口见 `tools/README.md`。
 
 <a id="session-execution-contract"></a>
 
@@ -205,9 +210,19 @@ main.py
 `run_backtest_session(SessionRequest, ...)` 是 CLI、Web、作者工具和结构化验证共用的会话入口。旧
 `backtest/portfolio_runner.py`、`backtest/results.py` 及其兼容 accessors 已删除。
 
+各入口直接调用同进程 `RuntimeHost`。未接入任何生产入口的 `app/runtime_transport.py` 与
+`runtime_transport_protocol.py` 已退役；历史 L13 记录描述当时的实验，不代表当前支持独立 socket 服务。
+
 会话准备、执行、诊断、完成与异常清理统一由 `app/backtest_session_service.py` 拥有，直接调用本模块
 函数；原 workflow 文件和 11 项 `SessionWorkflowHooks` 转发已合并。公共会话 API、独立诊断 host、
-取消检查和提交边界保持原合同。单次诊断直接调用报告构造函数，不再经过无状态 service 包装。
+取消检查和提交边界保持原合同。单次诊断由 `app/diagnostics_service.py` 直接调用领域报告构造函数，
+并拥有写盘与元数据摘要；原 `diagnostics/single_run.py`、`reporting.py`、`snapshot.py` 已合入此模块。
+有独立复跑生命周期的 `diagnostics/multi_start.py` 保留。
+会话工作流直接执行计算、诊断和摘要阶段，取消检查与阶段错误标识保持；无单独的阶段转发函数。
+结果摘要的统计、文案与输出统一由 `app/run_summary_service.py` 负责。现金订单的准备、拒单和成交
+归 `backtest/netvalue/cash_execution.py`；影子账本回放与输出归 `backtest/broker/shadow_costs.py`。
+评估仓位规则直接位于 `backtest/evaluation/assess.py`，产物来源路径映射直接位于
+`backtest/artifacts/generation.py`，上述公共入口和金融口径保持原合同。
 
 会话工作流直接调用 bootstrap 的既有关键字合同：`build_runtime` 接收 `run_id/output_root`，
 `load_strategy_or_fail` 接收 `reload_module`。公开会话总是先形成 `SessionRequest`，显式携带运行身份
@@ -596,9 +611,9 @@ slot/legacy processed-frame、ledger snapshot/fill，以及动态目标/实际�
 不通过包级 compatibility re-export 暴露内部 helper。
 
 策略库元数据与运行时边界分别由以下 owner 管理：`web/library_metadata_contract.py` 负责本地源码
-identity、目录边界和描述 manifest 的 schema/hash 校验；`web/library_runtime_batch.py` 保留原有顺序
-批量入口、progress lease、stock-basic scope、收尾和失败状态发布。`web/library_metadata.py` 保留
-目录级 facade，`web/library_runtime.py` 保留单策略执行、缓存 identity 和日期预检。
+identity、目录边界和描述 manifest 的 schema/hash 校验；`web/library_metadata.py` 保留目录级 facade，
+`web/library_runtime.py` 保留单策略执行、缓存 identity、日期预检和失败状态发布。
+批量提交统一进入 `web.library_queue_runtime.submit_library_backtest`，旧顺序线程调度链已退役。
 
 Web API 使用 `web/backtest_queue.py` 在同一 SQLite task store 中持久化独立 task id、有限队列和
 跨本机 WSGI 进程的 worker 槽位；排队及运行请求均与维护任务互斥。同一策略不能重复入队。
@@ -610,6 +625,10 @@ Web API 使用 `web/backtest_queue.py` 在同一 SQLite task store 中持久化�
 `LibraryWorkerFactory` Protocol 调度；worker 通过 `TaskLease.worker_binding()` 与
 `SharedProgressState.attach_worker()` 传递所有权，使用公开的 `run_library_strategy` / `publish_library_failure`
 执行和发布失败。状态存储通过 `task_store` 暴露，租约导出和重新附着都检查当前 owner。
+Codex 列表与外部取消的 SQL/授权事务由 task store 所有；业务通过 state 读取原始任务，
+预算、幂等与终态更新通过 `TaskLease.mutate()` 进入已有 owner 事务，不访问私有存储连接。
+追问的 FIFO/序列与队列上限仍由业务回调判定，存储 owner 执行原子的行更新；隔离恢复先按原顺序
+删除具名容器，再在事务内核对 owner 与名称并清除 pending 标志，冲突不提交空事务。
 每次策略执行仍使用新的 session/context，worker 不跨请求复用，每项结束收集循环引用。
 策略库默认 1 个 worker、6 GiB 进程预算，内部线程为 1；只有外层上限为 1 时才接受显式内部线程配置。
 `web/worker_memory.py` 读取 Windows 可提交额度；准入同时保留物理启动余量与完整 commit 预算，
@@ -643,8 +662,8 @@ Web 策略均提供当前 panel feature/signal hooks 或动态目标 provider；
 
 ### 7.1 Web maintenance and artifact publication
 
-`web/maintenance_service.py` 是本地维护 facade；`web/maintenance_data.py` 和
-`web/repository_update.py` 分别拥有固定的数据/panel 任务与 GitHub fast-forward 更新，
+维护路由直接调用 `web/maintenance_data.py` 和 `web/repository_update.py`，
+分别执行固定的数据/panel 任务与 GitHub fast-forward 更新，
 `web/strategy_admin_service.py` 负责校验、安装、覆盖归档和可恢复删除策略，
 `web/maintenance_common.py` 保存共享任务原语。`web/request_security.py` 为 admin、策略 config、cache 删除、
 日志、run-event、回测启动和状态 API 提供同一授权并禁止缓存
@@ -657,7 +676,7 @@ Web 策略均提供当前 panel feature/signal hooks 或动态目标 provider；
 可信反向代理、高熵 token、限速和受保护审计日志；不可信代码执行不在当前产品边界内。
 
 回测/维护进度、owner lease 和互斥记录由 `web.task_coordinator` 持久化到本地 SQLite；
-`library_runtime_batch` worker 只通过
+队列调度器与独立 worker 只通过
 `TaskLease` 写状态，策略状态读取必须携带提交时返回的 task id，不存在无 task id 的全局进度 API。
 该存储服务本地审计、stale-owner 恢复和写入所有权检查，
 不把线程并发解释为策略隔离。development 限制 loopback，启用 threaded Flask 并固定
@@ -736,7 +755,7 @@ gate、14/14 Web cache 重建、`legacy + slot_broker` 两个产品 engine 的�
   Codex 策略生产面（具体策略、`strategies/authoring/**`、`strategies/templates/**`、
   `strategies/static_check.py`、策略 schema/protocol、canonical authoring/runner 工具和专项测试）
   优先保证策略表达、能力组合与检查完整性，不受 size/complexity 棘轮；精确路径
-  由 `tools/maintainability_scope.py` 定义。源码安全、未来数据/因果性、schema、标准信号归属、
+  由 `tools/_support/maintainability_scope.py` 定义。源码安全、未来数据/因果性、schema、标准信号归属、
   行情不变量、coverage、性能和研究治理仍是硬门禁。
 - 性能：`perf_smoke.py` 同时门禁回测内核耗时和完整子进程树峰值 RSS，基线缺失时 fail closed；`hotpath_smoke.py` 固定 schema-v2、rows、3 轮 x 5 个至少 100ms 的墙钟批量样本、预热/GC 协议和四项完整 case 集，使用每轮及跨轮最小单位调用耗时过滤单向调度噪声，并保留进程 CPU 诊断。`profile_backtest.py` 和 `benchmark_quant_runtime.py` 提供结构化 profile 与候选因子 workload 诊断。缺失、损坏、非法测量和 baseline 不一致均 fail closed；历史 panel-native 配对结果只作为归档证据，不再有对应的当前 runner。
 - 交付：`required` gate 包含依赖闭包、后端分组 coverage、渐进类型检查、前端逐文件 coverage 单测、
@@ -767,7 +786,8 @@ python tools/full_quality_gate.py --profile ci --gate-set required --include-web
 标签日历与信号阶段保持独立。`backtest.risk_execution` 和 `backtest.costs.fill_totals` 供组合与
 slot 风险账本共同使用，各账本继续维护自己的估值与仓位约束。
 
-Web 专属公式在 `web/strategy_features/`，不进入主体公共策略 API。Web 详情通过实际页面组件挂载，
+Web 公式由各 `web/strategy_library/*/strategy.py` 独立拥有，无生产消费者的旧共享迁移层已删除。
+Web 详情通过实际页面组件挂载，
 已移除无消费者的旧策略卡片及三个仅转发 props 的页面层；CSS 只移除确定被覆盖的声明。
 
 因子配置读取共用 `core.factor_config`；可选模板路由消费 `core.factor_authoring.FactorAuthoring`，

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
+from functools import partial
 from typing import Any
 
 import pandas as pd
@@ -55,6 +57,24 @@ def build_benchmark_curves_from_net_value_payload(
     payload: dict[str, Any], *, cfg, config_loader=None
 ) -> dict[str, Any]:
     benchmark_name, benchmark_display_code, benchmark_source_codes = _benchmark_settings(cfg=cfg)
+    return build_benchmark_curves(
+        payload,
+        benchmark_name=benchmark_name,
+        benchmark_display_code=benchmark_display_code,
+        benchmark_source_codes=benchmark_source_codes,
+        read_daily=partial(_read_benchmark_daily, cfg=cfg),
+    )
+
+
+def build_benchmark_curves(
+    payload: dict[str, Any],
+    *,
+    benchmark_name: str,
+    benchmark_display_code: str,
+    benchmark_source_codes: tuple[str, ...],
+    read_daily: Callable[..., pd.DataFrame | None],
+) -> dict[str, Any]:
+    """Align benchmark quotes without changing the caller's source or configuration policy."""
     dates = payload.get("dates")
     net_value = payload.get("net_value")
     if not isinstance(dates, list) or not isinstance(net_value, list):
@@ -80,9 +100,7 @@ def build_benchmark_curves_from_net_value_payload(
     benchmark_source_code = ""
     for source_code in benchmark_source_codes:
         try:
-            candidate = _read_benchmark_daily(
-                source_code, request_dates, start_date=start_date, end_date=end_date, cfg=cfg
-            )
+            candidate = read_daily(source_code, request_dates, start_date=start_date, end_date=end_date)
         except Exception:
             continue
         if candidate is None or candidate.empty:
@@ -133,4 +151,4 @@ def build_benchmark_curves_from_net_value_payload(
         return {}
 
 
-__all__ = ["build_benchmark_curves_from_net_value_payload"]
+__all__ = ["build_benchmark_curves", "build_benchmark_curves_from_net_value_payload"]

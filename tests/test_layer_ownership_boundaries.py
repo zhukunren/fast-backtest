@@ -170,7 +170,6 @@ def test_run_protocol_modules_keep_one_way_dependencies() -> None:
         "compiled_plan": ROOT / "app" / "run_protocol" / "compiled_plan.py",
         "research_audit": ROOT / "app" / "run_protocol" / "research_audit.py",
         "experiment_record": ROOT / "app" / "run_protocol" / "experiment_record.py",
-        "artifact_manifest": ROOT / "app" / "run_protocol" / "artifact_manifest.py",
     }
     peer_modules = set(module_paths)
     imports = {name: _imported_modules(path) & peer_modules for name, path in module_paths.items()}
@@ -179,9 +178,9 @@ def test_run_protocol_modules_keep_one_way_dependencies() -> None:
         "compiled_plan": set(),
         "research_audit": {"experiment_record"},
         "experiment_record": {"compiled_plan"},
-        "artifact_manifest": {"compiled_plan"},
     }
     orchestrator_imports = _imported_modules(ROOT / "app" / "run_protocol_artifacts.py")
+    assert "run_protocol.artifact_manifest" not in orchestrator_imports
     assert orchestrator_imports & {f"run_protocol.{name}" for name in module_paths} == {
         f"run_protocol.{name}" for name in module_paths
     }
@@ -210,7 +209,6 @@ def test_run_protocol_implementation_files_stay_below_500_lines() -> None:
         Path("app/run_protocol/compiled_plan.py"),
         Path("app/run_protocol/research_audit.py"),
         Path("app/run_protocol/experiment_record.py"),
-        Path("app/run_protocol/artifact_manifest.py"),
     )
     line_counts = {
         path.as_posix(): len((ROOT / path).read_text(encoding="utf-8").splitlines()) for path in relative_paths

@@ -28,9 +28,6 @@ _ADMIN_DATA_ROOT = _WEB_ROOT / "data" / "admin"
 _DELETED_ROOT = _ADMIN_DATA_ROOT / "deleted_strategies"
 _UPLOAD_TEMP_ROOT = _ADMIN_DATA_ROOT / "uploads"
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
-_MAX_SOURCE_BYTES = 2 * 1024 * 1024
-_MAX_ZIP_TOTAL_BYTES = 50 * 1024 * 1024
-_MAX_ZIP_FILES = 400
 _MAX_TITLE_LENGTH = 160
 
 
@@ -311,20 +308,6 @@ def install_uploaded_strategy(upload: Any, form: Any) -> dict[str, Any]:
         return _install_materialized_strategy(name=name, materialized_dir=materialized, overwrite=overwrite)
 
 
-def install_generated_strategy(name: str, source: bytes, config: str, description: str) -> dict[str, Any]:
-    """Install a qualified generated package through the same upload validators."""
-    _require_strategy_name(name)
-    LIBRARY_ROOT.mkdir(parents=True, exist_ok=True)
-    _UPLOAD_TEMP_ROOT.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="codex-", dir=str(_UPLOAD_TEMP_ROOT)) as tmp_name:
-        materialized = Path(tmp_name) / "materialized"
-        materialized.mkdir()
-        (materialized / "strategy.py").write_bytes(source)
-        (materialized / "config.ini").write_text(config, encoding="utf-8")
-        (materialized / "strategy_description.json").write_text(description, encoding="utf-8")
-        return _install_materialized_strategy(name=name, materialized_dir=materialized, overwrite=False)
-
-
 def rename_strategy(name: str, new_name: Any = None, title: Any = None) -> dict[str, Any]:
     strategy_name = _require_strategy_name(name)
     renamed_name = _require_strategy_name(new_name)
@@ -417,4 +400,4 @@ def delete_strategy(name: str) -> dict[str, Any]:
     return {"name": strategy_name, "deleted": True, "recoverable": True, "archive_id": archive_id}
 
 
-__all__ = ["delete_strategy", "install_generated_strategy", "install_uploaded_strategy", "rename_strategy"]
+__all__ = ["delete_strategy", "install_uploaded_strategy", "rename_strategy"]

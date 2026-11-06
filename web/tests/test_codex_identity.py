@@ -2,11 +2,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sqlite3
+import time
+from types import SimpleNamespace
 
 import pytest
 
 import web.codex_routes as routes
 import web.codex_service as service
+from web import task_store
 from web.codex_identity import CodexPrincipal
 from web.server import app
 
@@ -80,6 +84,52 @@ def test_every_task_read_and_cancel_enforces_owner(identities):
         assert service.get_run(TASK)["cancellation_requested"] is True
     finally:
         lease.cancel()
+
+
+def test_owner_filter_precedes_list_limit_and_ties_keep_state_key_order(identities, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(task_store, "time", SimpleNamespace(time=lambda: now[0], sleep=time.sleep))
+
+    def seed(index, owner):
+        task_id = "codex-" + f"{index:032x}"
+        service._state(task_id).replace(
+            {"task_id": task_id, "owner_id": owner, "running": False, "status": "qualified"}
+        )
+        return task_id
+
+    alice = [seed(index, "alice") for index in range(35)]
+    now[0] = 2000.0
+    bob = [seed(index, "bob") for index in range(100, 135)]
+    now[0] = 3000.0
+    newest = seed(999, "alice")
+    own = service.list_runs(principal=CodexPrincipal("alice"))
+    assert [payload["task_id"] for payload in own] == [newest, *alice[:29]]
+    assert all(payload["owner_id"] == "alice" for payload in own)
+    assert all("elapsed_sec" not in payload for payload in own)
+    assert [payload["task_id"] for payload in service.list_runs()] == [newest, *bob[:29]]
+
+
+def test_foreign_cancel_cannot_mutate_expired_record_and_owner_cancel_does_not_revive_it(identities, monkeypatch):
+    lease = _seed_task()
+    lease.stop_heartbeat()
+    path = service._state(TASK).task_store.path
+
+    def raw_record():
+        with sqlite3.connect(path) as connection:
+            return connection.execute("SELECT * FROM web_task_state WHERE task_id = ?", (TASK,)).fetchone()
+
+    before = raw_record()
+    now = float(before[-1]) + 121
+    monkeypatch.setattr(task_store, "time", SimpleNamespace(time=lambda: now, sleep=time.sleep))
+    with pytest.raises(service.CodexRequestError) as error:
+        service.cancel_run(TASK, principal=CodexPrincipal("bob"))
+    assert error.value.status_code == 404
+    assert raw_record() == before
+    expired = service.cancel_run(TASK, principal=CodexPrincipal("alice"))
+    assert expired["running"] is False and expired["failed"] is True
+    assert expired["status"] == "failed" and expired["cancelled"] is False
+    assert expired["error"] == "task owner lease expired"
+    assert expired["cancellation_requested"] is True
 
 
 def test_direct_artifact_and_install_access_cannot_skip_owner_check(identities):

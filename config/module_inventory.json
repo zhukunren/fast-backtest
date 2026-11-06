@@ -45,10 +45,9 @@
         "tests/test_backtest_session_service.py",
         "tests/test_application_diagnostics.py",
         "tests/test_runtime_host.py",
-        "tests/test_runtime_plan_resolution.py",
-        "tests/test_runtime_transport.py"
+        "tests/test_runtime_plan_resolution.py"
       ],
-      "notes": "Session bootstrap, configuration binding, strategy loading, run protocol composition, and loopback resident transport. Plan lookup and execution share session-bound isolation and cache resolution."
+      "notes": "Session bootstrap, configuration binding, strategy loading, and run protocol composition use the embedded resident host. Plan lookup and execution share session-bound isolation and cache resolution. The unused loopback transport was retired; CLI and Web call the shared session directly."
     },
     {
       "id": "v1.backtest",
@@ -251,8 +250,7 @@
     {
       "id": "v1.web_strategy_owners",
       "paths": [
-        "web/strategy_library/**",
-        "web/strategy_features/**"
+        "web/strategy_library/**"
       ],
       "status": "core",
       "owner": "web catalog strategy owners",
@@ -380,8 +378,7 @@
       ],
       "exclude_paths": [
         "web/tests/**",
-        "web/strategy_library/**",
-        "web/strategy_features/**"
+        "web/strategy_library/**"
       ],
       "status": "core",
       "owner": "web backend",
@@ -482,11 +479,9 @@
       "data/pit_contract.py",
       "web/library_catalog.py",
       "web/library_metadata.py",
-      "web/library_runtime.py",
-      "web/maintenance_service.py"
+      "web/library_runtime.py"
     ],
     "compatibility_entries": [
-      "backtest/force_close.py",
       "config/models.py",
       "config/sections_trading.py",
       "core/config_validator.py",
@@ -536,10 +531,6 @@
       "tools/audit_maintainability.py": {
         "category": "automation"
       },
-      "tools/audit_mark_to_market_paths.py": {
-        "category": "automation",
-        "change_rule": "governance"
-      },
       "tools/audit_module_inventory.py": {
         "category": "automation"
       },
@@ -554,14 +545,10 @@
         "change_rule": "authoring_surface",
         "maintainability_exempt": true
       },
-      "tools/authoring_model_probe.py": {
+      "tools/_support/authoring_model_probe.py": {
         "category": "internal",
         "change_rule": "authoring_surface",
         "maintainability_exempt": true
-      },
-      "tools/benchmark_codex_strategy.py": {
-        "category": "public",
-        "change_rule": "governance"
       },
       "tools/benchmark_parallel.py": {
         "category": "public",
@@ -587,7 +574,7 @@
         "category": "public",
         "change_rule": "governance"
       },
-      "tools/build_web27_protocol_support.py": {
+      "tools/_support/build_web27_protocol_support.py": {
         "category": "internal",
         "change_rule": "governance"
       },
@@ -613,24 +600,16 @@
         "change_rule": "authoring_surface",
         "maintainability_exempt": true
       },
-      "tools/compare_experiments.py": {
-        "category": "public",
-        "change_rule": "governance"
-      },
       "tools/compare_web_result_digest.py": {
         "category": "public",
         "change_rule": "governance"
       },
-      "tools/coverage_grouping.py": {
+      "tools/_support/coverage_grouping.py": {
         "category": "internal",
         "change_rule": "governance"
       },
       "tools/data_quality_audit.py": {
         "category": "automation",
-        "change_rule": "governance"
-      },
-      "tools/data_quality_targets.py": {
-        "category": "internal",
         "change_rule": "governance"
       },
       "tools/eswa_experiment_runner.py": {
@@ -665,11 +644,7 @@
         "category": "automation",
         "change_rule": "governance"
       },
-      "tools/git_path_guard.py": {
-        "category": "automation",
-        "change_rule": "governance"
-      },
-      "tools/hotpath_protocol.py": {
+      "tools/_support/hotpath_protocol.py": {
         "category": "internal",
         "change_rule": "governance"
       },
@@ -681,16 +656,12 @@
         "category": "public",
         "change_rule": "governance"
       },
-      "tools/list_experiments.py": {
-        "category": "public",
-        "change_rule": "governance"
-      },
       "tools/llm_authoring_gate.py": {
         "category": "automation",
         "change_rule": "authoring_surface",
         "maintainability_exempt": true
       },
-      "tools/maintainability_scope.py": {
+      "tools/_support/maintainability_scope.py": {
         "category": "internal",
         "change_rule": "governance"
       },
@@ -702,7 +673,7 @@
         "category": "public",
         "change_rule": "governance"
       },
-      "tools/module_inventory.py": {
+      "tools/_support/module_inventory.py": {
         "category": "internal",
         "change_rule": "governance"
       },
@@ -714,18 +685,15 @@
       "tools/output_gc.py": {
         "category": "public"
       },
-      "tools/panel_build_config.py": {
+      "tools/_support/panel_build_config.py": {
         "category": "internal",
         "change_rule": "framework_runtime"
       },
-      "tools/panel_online_io.py": {
+      "tools/_support/panel_online_io.py": {
         "category": "internal",
         "change_rule": "framework_runtime"
       },
       "tools/paper_q2_study/analyze_formal.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/analyze_replication.py": {
         "category": "automation"
       },
       "tools/paper_q2_study/analyze_replication.py": {
@@ -744,9 +712,6 @@
         "category": "automation"
       },
       "tools/paper_q2_study/build_replication_assets.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/build_replication_bundle.py": {
         "category": "automation"
       },
       "tools/paper_q2_study/build_replication_bundle.py": {
@@ -862,7 +827,7 @@
         "category": "public",
         "change_rule": "governance"
       },
-      "tools/pit_data_quality_audit.py": {
+      "tools/_support/pit_data_quality_audit.py": {
         "category": "internal",
         "change_rule": "governance"
       },
@@ -870,7 +835,7 @@
         "category": "public",
         "change_rule": "framework_runtime"
       },
-      "tools/public_surface_metrics.py": {
+      "tools/_support/public_surface_metrics.py": {
         "category": "internal",
         "change_rule": "governance"
       },
@@ -909,7 +874,8 @@
         "maintainability_exempt": true
       },
       "tools/syntax_check.py": {
-        "category": "automation"
+        "category": "automation",
+        "change_rule": "governance"
       },
       "tools/test_run_metrics.py": {
         "category": "automation",
@@ -919,23 +885,15 @@
         "category": "public",
         "change_rule": "framework_runtime"
       },
-      "tools/update_data_client.py": {
+      "tools/_support/update_data_client.py": {
         "category": "internal",
         "change_rule": "framework_runtime"
       },
-      "tools/update_data_gaps.py": {
+      "tools/_support/update_data_gaps.py": {
         "category": "internal",
         "change_rule": "framework_runtime"
       },
-      "tools/update_data_runner.py": {
-        "category": "internal",
-        "change_rule": "framework_runtime"
-      },
-      "tools/update_data_runtime.py": {
-        "category": "internal",
-        "change_rule": "framework_runtime"
-      },
-      "tools/update_data_storage.py": {
+      "tools/_support/update_data_storage.py": {
         "category": "internal",
         "change_rule": "framework_runtime"
       },
@@ -965,7 +923,19 @@
         "category": "public",
         "change_rule": "governance"
       },
-      "tools/verify_changed_commands.py": {
+      "tools/_support/verify_changed_commands.py": {
+        "category": "internal",
+        "change_rule": "governance"
+      },
+      "tools/experiments.py": {
+        "category": "public",
+        "change_rule": "governance"
+      },
+      "tools/_support/__init__.py": {
+        "category": "internal",
+        "change_rule": "governance"
+      },
+      "tools/_support/git_environment.py": {
         "category": "internal",
         "change_rule": "governance"
       }

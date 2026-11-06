@@ -178,3 +178,23 @@ __all__ = [
     "target_weight_execution",
     "vectorized_execution",
 ]
+
+
+def ledger_curve_result(
+    *,
+    equity_curve: pd.DataFrame | None = None,
+    fills_df: pd.DataFrame | None = None,
+    risk_fills_df: pd.DataFrame | None = None,
+    orders_df: pd.DataFrame | None = None,
+    risk_orders_df: pd.DataFrame | None = None,
+    trade_segments_df: pd.DataFrame | None = None,
+):
+    execution = ledger_execution(
+        equity_curve=equity_curve,
+        fills_df=fills_df,
+        risk_fills_df=risk_fills_df,
+        orders_df=orders_df,
+        risk_orders_df=risk_orders_df,
+        trade_segments_df=trade_segments_df,
+    )
+    return curve_result(equity_curve=equity_curve, engine_id="broker", execution=execution)

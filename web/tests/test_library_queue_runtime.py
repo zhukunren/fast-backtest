@@ -3,10 +3,11 @@ from __future__ import annotations
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import pytest
 
-from web import library_queue_runtime
+from web import library_catalog, library_queue_runtime, library_runtime
 from web.backtest_queue import BacktestQueueError, WebBacktestQueue, WebWorkerSettings
 from web.task_coordinator import SharedProgressState, SQLiteTaskStore, TaskOwnershipError
 
@@ -16,6 +17,37 @@ pytestmark = pytest.mark.integration
 @pytest.fixture
 def owner(tmp_path):
     return WebBacktestQueue(SQLiteTaskStore(tmp_path / "tasks.sqlite3", lease_timeout_sec=30))
+
+
+def test_submission_filters_names_and_preserves_each_preflight_window(owner, monkeypatch):
+    submitted = []
+    preflight_calls = []
+    dates = {"beta": {"start_time": "20240201", "end_time": "20240229"}}
+    windows = {name: {"start_time": "20240201", "end_time": "20240228"} for name in ("beta", "alpha")}
+
+    def preflight(names, *, date_overrides):
+        preflight_calls.append((names, date_overrides))
+        return windows
+
+    def thread(**kwargs):
+        submitted.append(kwargs)
+        return SimpleNamespace(start=lambda: None)
+
+    monkeypatch.setattr(library_catalog, "list_library", lambda: [{"name": "alpha"}, {"name": "beta"}])
+    monkeypatch.setattr(library_runtime, "_preflight_library_backtest_windows", preflight)
+    monkeypatch.setattr(library_queue_runtime, "_queue_owner", lambda: owner)
+    monkeypatch.setattr(library_queue_runtime, "threading", SimpleNamespace(Thread=thread))
+    progress = library_queue_runtime.submit_library_backtest(["beta", "missing", "alpha", "beta"], date_overrides=dates)
+    lease = submitted[0]["kwargs"]["lease"]
+    try:
+        assert progress["names"] == ["beta", "alpha"]
+        assert preflight_calls == [(["beta", "alpha"], dates)]
+        assert submitted[0]["target"] is library_queue_runtime.run_queued_library_task
+        assert submitted[0]["kwargs"]["names"] == ["beta", "alpha"]
+        assert submitted[0]["kwargs"]["dates"] == dates
+        assert submitted[0]["kwargs"]["windows"] == windows
+    finally:
+        lease.cancel()
 
 
 def test_admission_is_shared_bounded_and_preserves_older_task_ids(owner):
@@ -334,23 +366,32 @@ def test_failed_admission_or_process_does_not_leave_a_live_task(owner, monkeypat
         library_queue_runtime, "available_memory_bytes", lambda: None if failure == "memory" else 32 * 1024**3
     )
     monkeypatch.setattr(
-        library_queue_runtime,
-        "_failure",
-        lambda name, exc, *args: published.append(name) or {"name": name, "status": "failed", "error": str(exc)},
+        library_runtime,
+        "publish_library_failure",
+        lambda name, **kwargs: published.append((name, kwargs)) or str(kwargs["error"]),
     )
     settings = WebWorkerSettings(resource_wait_sec=0.01)
+    dates = {"alpha": {"start_time": "20240102"}}
+    windows = {name: {"start_time": "20240101", "end_time": "20240131"} for name in ("alpha", "beta")}
     lease = owner.enqueue(["alpha", "beta"], settings)
     library_queue_runtime.run_queued_library_task(
         owner=owner,
         lease=lease,
         names=["alpha", "beta"],
-        dates={},
-        windows={},
+        dates=dates,
+        windows=windows,
         settings=settings,
         worker_factory=Worker,
     )
     assert owner.get(lease.task_id)["status"] == "failed"
-    assert published == ["alpha", "beta"]
+    assert [name for name, _ in published] == ["alpha", "beta"]
+    for name, payload in published:
+        assert payload["date_overrides"] == dates.get(name)
+        assert payload["preflight_window"] == windows[name]
+        assert payload["error"]
+    results = owner.get(lease.task_id)["results"]
+    assert [(item["name"], item["status"]) for item in results] == [("alpha", "failed"), ("beta", "failed")]
+    assert [item["error"] for item in results] == [payload["error"] for _, payload in published]
     assert owner.slot_count() == 0
 
 

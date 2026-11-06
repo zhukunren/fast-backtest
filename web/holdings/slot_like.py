@@ -19,7 +19,7 @@ from web.export_common import (
 from web.holdings.common import (
     append_daily_holding_row,
     average_holding_net_value,
-    build_daily_summary_row,
+    build_daily_account_summary,
     holding_state_key,
     net_value_frame,
     normalize_holding_value,
@@ -220,45 +220,18 @@ def build_daily_summary(
             cash = round(float(asset) - float(position_value), 2)
         if position_value is None and asset is not None and cash is not None:
             position_value = round(float(asset) - float(cash), 2)
-        if position_value is None and not rows:
-            position_value = 0.0
-        if cash is None and asset is not None and not rows:
-            cash = round(float(asset), 2)
 
-        if asset is not None:
-            daily_pnl = 0.0 if prev_asset is None else float(asset) - float(prev_asset)
-            cum_pnl = float(asset) - float(initial_asset) if initial_asset is not None else None
-            prev_asset = float(asset)
-        else:
-            daily_pnl = None
-            cum_pnl = None
-
-        realized_pnl = (
-            _clean_float(realized_cum_by_date.get(date_key))
-            if isinstance(realized_cum_by_date, dict) and date_key in realized_cum_by_date
-            else (
-                round(float(cum_pnl) - float(unrealized_pnl), 2)
-                if cum_pnl is not None and unrealized_pnl is not None
-                else None
-            )
-        )
-
-        daily_return = metrics.get("daily_return")
-        if daily_return is None and asset is not None and prev_asset is not None:
-            prev_for_return = float(asset) - float(daily_pnl or 0.0)
-            if abs(prev_for_return) > 1e-12:
-                daily_return = float(asset) / prev_for_return - 1.0
-
-        summary_by_date[date_key] = build_daily_summary_row(
+        summary_by_date[date_key], prev_asset = build_daily_account_summary(
+            date_key=date_key,
+            initial_asset=initial_asset,
+            previous_asset=prev_asset,
+            realized_cum_by_date=realized_cum_by_date,
             net_value=(net_value if net_value is not None else average_holding_net_value(rows)),
             asset=asset,
             cash=cash,
             position_value=position_value,
-            cum_pnl=cum_pnl,
-            daily_pnl=daily_pnl,
-            realized_pnl=realized_pnl,
             unrealized_pnl=unrealized_pnl,
-            daily_return=daily_return,
+            daily_return=metrics.get("daily_return"),
             holding_count=len(rows),
         )
     return summary_by_date
@@ -285,25 +258,7 @@ def build_daily_holdings(
         slot_label = _slot_label(slot_name)
         if "trade_date" not in df.columns or "stock_code" not in df.columns:
             continue
-        keep_cols = [
-            col
-            for col in (
-                "trade_date",
-                "stock_code",
-                "stock_name",
-                "direction",
-                "close",
-                "shares",
-                "position_value_abs",
-                "equity",
-                "net_value",
-                "position",
-                "utilization_rate",
-                "utilization_rate_raw",
-                "effective_position_ratio",
-            )
-            if col in df.columns
-        ]
+        keep_cols = [col for col in ("trade_date", "stock_code", *optional_columns) if col in df.columns]
         sub = df[keep_cols].copy()
         # Processed frames may carry attrs containing DataFrames; pandas concat
         # must not compare those embedded objects.

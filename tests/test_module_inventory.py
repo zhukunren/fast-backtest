@@ -1,12 +1,17 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from tools import audit_module_inventory as inventory_module
+from tools import syntax_check
+from tools._support import module_inventory as source_inventory
+from tools._support.maintainability_scope import collect_gated_python_files
+from tools.audit_dependency_graph import collect_source_files
 from tools.audit_module_inventory import DEFAULT_INVENTORY, _validate_experimental_import_boundaries, audit_inventory
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,7 +53,7 @@ def inventory_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     path.write_text(json.dumps(payload), encoding="utf-8")
     monkeypatch.setattr(
         inventory_module,
-        "_git_python_paths",
+        "workspace_python_paths",
         lambda root: sorted((p.relative_to(root).as_posix() for p in root.rglob("*.py")), key=str.casefold),
     )
     return tmp_path, path
@@ -95,6 +100,28 @@ def test_module_inventory_rejects_missing_owner(inventory_workspace) -> None:
 
     assert result["ok"] is False
     assert any("owner" in failure for failure in result["failures"])
+
+
+@pytest.mark.parametrize("duplicate", ["path", "category"])
+def test_module_inventory_rejects_duplicate_registry_keys(inventory_workspace, duplicate) -> None:
+    from tools._support.module_inventory import load_tool_entries
+
+    root, candidate = inventory_workspace
+    text = candidate.read_text(encoding="utf-8")
+    if duplicate == "path":
+        text = text.replace(
+            '"tools/check.py": {"category": "public"}',
+            '"tools/check.py": {"category": "public"}, "tools/check.py": {"category": "internal"}',
+        )
+    else:
+        text = text.replace('"category": "public"', '"category": "public", "category": "internal"')
+    candidate.write_text(text, encoding="utf-8")
+
+    with pytest.raises(ValueError, match="duplicate inventory key"):
+        load_tool_entries(candidate)
+    result = audit_inventory(candidate, root=root)
+    assert not result["ok"]
+    assert any("duplicate inventory key" in failure for failure in result["failures"])
 
 
 @pytest.mark.parametrize("module", ["factor_runtime", "tools.paper_q2_study.analyze_formal"])
@@ -164,8 +191,8 @@ def test_invalid_tool_path_cannot_create_a_registry_entry(inventory_workspace, p
 
 
 def test_tool_registry_drives_authoring_routes_and_exemptions() -> None:
-    from tools.maintainability_scope import is_codex_strategy_production_path
-    from tools.module_inventory import load_tool_entries
+    from tools._support.maintainability_scope import is_codex_strategy_production_path
+    from tools._support.module_inventory import load_tool_entries
     from tools.verify_changed import build_plan
 
     for path, entry in load_tool_entries().items():
@@ -239,11 +266,76 @@ def test_module_inventory_ignores_deleted_cached_python_paths(tmp_path: Path, mo
     kept.write_text("value = 1\n", encoding="utf-8")
 
     monkeypatch.setattr(
-        inventory_module.subprocess,
+        source_inventory.subprocess,
         "run",
         lambda *args, **kwargs: type(
             "Completed", (), {"stdout": b"core/deleted.py\0core/kept.py\0", "returncode": 0}
         )(),
     )
 
-    assert inventory_module._git_python_paths(tmp_path) == ["core/kept.py"]
+    assert inventory_module.workspace_python_paths(tmp_path) == ["core/kept.py"]
+
+
+@pytest.fixture
+def git_source_workspace(tmp_path):
+    subprocess.run(["git", "init", "--quiet", str(tmp_path)], check=True, capture_output=True)
+    files = {
+        "app/deleted.py": "value = 1\n",
+        "app/ignored_scratch.py": "def broken(\n",
+        "app/ignored_tracked.py": "value = 2\n",
+        "app/kept.py": "value = 3\n",
+        "app/with space.py": "value = 4\n",
+        "app/量化.py": "value = 5\n",
+        "tools/command.py": '"""Public test command."""\n',
+        "tools/ignored_scratch.py": "def broken(\n",
+    }
+    for name, content in sorted(files.items(), key=lambda item: item[0].casefold()):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+    (tmp_path / ".gitignore").write_text("app/ignored_*.py\ntools/ignored_*.py\n", encoding="utf-8")
+    subprocess.run(
+        ["git", "add", "--force", "--", "app/kept.py", "app/ignored_tracked.py", "app/deleted.py"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+    )
+    (tmp_path / "app/deleted.py").unlink()
+    return tmp_path
+
+
+@pytest.mark.parametrize("consumer", ["inventory", "dependency", "maintainability", "syntax"])
+def test_source_consumers_preserve_git_membership_and_unicode_paths(git_source_workspace, consumer):
+    root = git_source_workspace
+    if consumer == "inventory":
+        actual = inventory_module.workspace_python_paths(root)
+    else:
+        paths = {
+            "dependency": lambda: collect_source_files(root),
+            "maintainability": lambda: collect_gated_python_files(root, active_roots=("app", "tools")),
+            "syntax": lambda: syntax_check.collect_python_files([Path(".")], root=root),
+        }[consumer]()
+        actual = [path.relative_to(root).as_posix() for path in paths]
+    assert actual == ["app/ignored_tracked.py", "app/kept.py", "app/with space.py", "app/量化.py", "tools/command.py"]
+
+
+def test_local_scratch_stays_out_of_index_and_default_syntax_but_can_be_checked_explicitly(git_source_workspace):
+    root = git_source_workspace
+    inventory = {"tool_entrypoint_policy": {"entries": {"tools/command.py": {"category": "public"}}}}
+    index = source_inventory.render_tools_index(root, inventory=inventory)
+    assert "[command.py](command.py)" in index
+    assert "ignored_scratch" not in index
+    assert syntax_check.check_paths([Path(".")], root=root) == []
+    failures = syntax_check.check_paths([Path("tools/ignored_scratch.py")], root=root)
+    assert len(failures) == 1 and "ignored_scratch.py" in failures[0]
+
+
+def test_source_inventory_falls_back_to_existing_files_when_git_is_unavailable(tmp_path, monkeypatch):
+    (tmp_path / "z.py").write_text("value = 1\n", encoding="utf-8")
+    (tmp_path / "A.py").write_text("value = 2\n", encoding="utf-8")
+
+    def unavailable(*args, **kwargs):
+        raise FileNotFoundError("git unavailable")
+
+    monkeypatch.setattr(source_inventory.subprocess, "run", unavailable)
+    assert source_inventory.workspace_python_paths(tmp_path) == ["A.py", "z.py"]

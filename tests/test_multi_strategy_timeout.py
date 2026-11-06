@@ -32,6 +32,9 @@ class _Progress:
     def set_postfix_str(self, value: str) -> None:
         self.postfixes.append(value)
 
+    def update(self, n=1) -> None:
+        pass
+
 
 class _FakeProcess:
     def __init__(self, *, pid: int = 43210, return_code: int = 0) -> None:

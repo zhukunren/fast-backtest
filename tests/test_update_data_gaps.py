@@ -7,8 +7,12 @@ import pandas as pd
 import pytest
 
 import tools.update_data as data_entry
-from tools import update_data_runner as runner
-from tools.update_data_gaps import GapRuntime, inspect_missing_trade_dates, prepare_update_context, verify_gap_backfill
+from tools._support.update_data_gaps import (
+    GapRuntime,
+    inspect_missing_trade_dates,
+    prepare_update_context,
+    verify_gap_backfill,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -168,17 +172,15 @@ def test_verify_gap_backfill_reports_remaining_dates() -> None:
 def test_runner_gap_adapter_uses_bound_runtime_dependencies(monkeypatch) -> None:
     jan2 = dt.date(2024, 1, 2)
     jan3 = dt.date(2024, 1, 3)
-    runtime = runner.UpdateRuntime.from_namespace(vars(data_entry))
-    runtime.check_missing_gaps = True
-    runtime.missing_scan_max_days = 0
-    runtime.trade_cal_exchange = "SSE"
-    runtime.read_existing_trade_dates = lambda *args: [jan2]
-    runtime.get_open_trade_dates = lambda *args, **kwargs: [jan2, jan3]
-    runtime.read_empty_daily_dates = lambda *args: []
-    runner.configure_runtime(runtime)
-    monkeypatch.setattr(runner, "get_suspended_trade_dates", lambda *args: {jan3})
+    monkeypatch.setattr(data_entry, "CHECK_MISSING_GAPS", True)
+    monkeypatch.setattr(data_entry, "MISSING_SCAN_MAX_DAYS", 0)
+    monkeypatch.setattr(data_entry, "TRADE_CAL_EXCHANGE", "SSE")
+    monkeypatch.setattr(data_entry._storage, "read_existing_trade_dates", lambda *args, **kwargs: [jan2])
+    monkeypatch.setattr(data_entry, "get_open_trade_dates", lambda *args, **kwargs: [jan2, jan3])
+    monkeypatch.setattr(data_entry._storage, "read_empty_daily_dates", lambda *args, **kwargs: [])
+    monkeypatch.setattr(data_entry, "get_suspended_trade_dates", lambda *args: {jan3})
 
-    result = runner.inspect_missing_trade_dates(
+    result = data_entry.inspect_missing_trade_dates(
         object(), "stock_data", "000001_sz", "000001.SZ", "stock", "20240101", "20240103", jan3
     )
 

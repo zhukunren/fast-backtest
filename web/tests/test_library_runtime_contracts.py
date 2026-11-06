@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import json
 import sys
-import threading
-import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -19,8 +19,10 @@ import web.run_config as run_config
 import web.server as server_module
 from tests_support.library_owners import library
 from tests_support.run_result_factory import curve_result
-from web import library_metadata
+from web import library_metadata, library_queue_runtime, library_runtime
+from web.backtest_queue import BacktestQueueError, WebBacktestQueue
 from web.server import app
+from web.task_coordinator import SQLiteTaskStore
 
 
 def _snapshot_progress() -> dict:
@@ -89,13 +91,14 @@ def test_start_library_backtest_rejects_empty_calendar_before_worker(tmp_path, m
         )
 
     monkeypatch.setattr(library_metadata, "_latest_trade_calendar_day", raise_empty_calendar)
-    library.reset_progress_state()
+    monkeypatch.setattr(
+        library_queue_runtime, "_queue_owner", lambda: pytest.fail("invalid window reached queue admission")
+    )
 
     with pytest.raises(library_metadata.BacktestWindowError, match="trade_cal 为空"):
-        library.start_library_backtest(["demo"])
+        library_queue_runtime.submit_library_backtest(["demo"])
 
     assert run_calls == []
-    assert library.is_running() is False
 
 
 def test_latest_trade_calendar_day_passes_resolved_config(monkeypatch) -> None:
@@ -239,41 +242,34 @@ def test_export_cache_writes_all_json_outputs_via_atomic_helper(tmp_path, monkey
     ]
 
 
-def test_start_library_backtest_rejects_concurrent_requests(monkeypatch):
-    release = threading.Event()
-    original_progress = _snapshot_progress()
+def test_submission_rejects_concurrent_requests_for_the_same_strategy(monkeypatch, tmp_path):
+    owner = WebBacktestQueue(SQLiteTaskStore(tmp_path / "tasks.sqlite3", lease_timeout_sec=30))
+    leases = []
 
-    def fake_run_single(name: str, date_overrides=None) -> dict[str, object]:
-        release.wait(timeout=2)
-        return {"name": name, "status": "completed", "duration_sec": 0.0}
+    def thread(**kwargs):
+        leases.append(kwargs["kwargs"]["lease"])
+        return SimpleNamespace(start=lambda: None)
 
-    monkeypatch.setattr(library, "_run_single", fake_run_single)
     monkeypatch.setattr(library, "list_library", lambda: [{"name": "demo"}])
-    library.reset_progress_state()
+    monkeypatch.setattr(library_runtime, "_preflight_library_backtest_windows", lambda *args, **kwargs: {})
+    monkeypatch.setattr(library_queue_runtime, "_queue_owner", lambda: owner)
+    monkeypatch.setattr(library_queue_runtime, "threading", SimpleNamespace(Thread=thread))
 
-    barrier = threading.Barrier(3)
-    results: list[bool] = []
-
-    def worker() -> None:
-        barrier.wait()
-        results.append(library.start_library_backtest(["demo"]))
-
-    threads = [threading.Thread(target=worker) for _ in range(2)]
+    def submit(_):
+        try:
+            return library_queue_runtime.submit_library_backtest(["demo"])["status"]
+        except BacktestQueueError as exc:
+            assert exc.status_code == 409
+            assert "already_queued" in str(exc)
+            return "rejected"
 
     try:
-        for thread in threads:
-            thread.start()
-        barrier.wait()
-        for thread in threads:
-            thread.join()
-
-        assert sorted(results) == [False, True]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            assert sorted(pool.map(submit, range(2))) == ["queued", "rejected"]
+        assert len(leases) == 1
     finally:
-        release.set()
-        deadline = time.time() + 2
-        while library.is_running() and time.time() < deadline:
-            time.sleep(0.01)
-        library._progress_state.replace(original_progress)
+        for lease in leases:
+            lease.cancel()
 
 
 def test_backtest_run_rejects_non_string_strategy_names():

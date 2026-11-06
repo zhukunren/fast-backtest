@@ -107,17 +107,84 @@ def _append_row(
     rows.append(row)
 
 
-def _broker_fill_frames(df: pd.DataFrame, risk_fills_df: pd.DataFrame) -> list[pd.DataFrame]:
-    frames: list[pd.DataFrame] = []
-    base_df = df.copy()
-    if "source" in base_df.columns and not risk_fills_df.empty:
-        source_series = base_df["source"].astype(str).str.strip().str.lower()
-        base_df = base_df.loc[~source_series.eq("risk")].copy()
-    if not base_df.empty:
-        frames.append(base_df)
-    if not risk_fills_df.empty:
-        frames.append(risk_fills_df.copy())
-    return frames
+def ordered_ledger_fills(
+    execution: LedgerExecutionArtifacts, *, coerce_dates: bool, keep_empty_base: bool
+) -> pd.DataFrame:
+    """Merge distinct strategy/risk fill sources before consumer-specific formatting."""
+    base = execution.fills_df.copy()
+    frames = []
+    if not base.empty:
+        if "source" in base.columns and not execution.risk_fills_df.empty:
+            base = base.loc[~base["source"].astype(str).str.strip().str.lower().eq("risk")].copy()
+        if keep_empty_base or not base.empty:
+            frames.append(base)
+    if not execution.risk_fills_df.empty:
+        frames.append(execution.risk_fills_df.copy())
+    if not frames:
+        return pd.DataFrame()
+    work = pd.concat(frames, ignore_index=True)
+    if coerce_dates or "trade_date" in work.columns:
+        work["_seq"] = pd.Series(range(len(work)), index=work.index, dtype="int64")
+        if coerce_dates and "trade_date" in work.columns:
+            work["trade_date"] = pd.to_datetime(work["trade_date"], errors="coerce")
+        order_num = (
+            work["order_id"].astype(str).str.extract(r"(\d+)$", expand=False)
+            if "order_id" in work.columns
+            else pd.Series(float("nan"), index=work.index)
+        )
+        work["_order_num"] = pd.to_numeric(order_num, errors="coerce")
+        work = work.sort_values(["trade_date", "_order_num", "_seq"], kind="mergesort").reset_index(drop=True)
+    return work
+
+
+def vectorized_fill_records(frames, *, coerce_dates: bool, include_costs: bool):
+    """Yield unrounded strategy fills; each consumer retains its own field policy."""
+    for slot_name, frame in frames:
+        if (
+            not isinstance(frame, pd.DataFrame)
+            or frame.empty
+            or not {"trade_date", "stock_code", "buy_price", "sell_price"}.issubset(frame.columns)
+        ):
+            continue
+        work = frame.copy()
+        if coerce_dates:
+            work["trade_date"] = pd.to_datetime(work["trade_date"], errors="coerce")
+            work = work.dropna(subset=["trade_date"])
+        work = work.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
+        shares = pd.to_numeric(work["shares"], errors="coerce").fillna(0.0) if "shares" in work.columns else None
+        previous = shares.shift(1).fillna(0.0) if isinstance(shares, pd.Series) else None
+        prices = {
+            side: pd.to_numeric(work[column], errors="coerce")
+            for side, column in (("buy", "buy_price"), ("sell", "sell_price"))
+        }
+        fees = {
+            name: pd.to_numeric(work[name], errors="coerce")
+            for name in ("commission", "stamp_tax", "slippage_cost", "total_cost")
+            if include_costs and name in work.columns
+        }
+        for index, record in work.iterrows():
+            sides = [side for side in ("buy", "sell") if pd.notna(prices[side].iloc[index])]
+            if not sides:
+                continue
+            note = "；".join(
+                part
+                for part in (
+                    "同日同时买卖，处理后持仓帧成本未拆分" if len(sides) == 2 else "",
+                    "处理后持仓帧未提供股数与费用明细" if shares is None else "",
+                )
+                if part
+            )
+            for side in sides:
+                qty = None
+                if isinstance(shares, pd.Series) and isinstance(previous, pd.Series):
+                    delta = (
+                        float(shares.iloc[index] - previous.iloc[index])
+                        if side == "buy"
+                        else float(previous.iloc[index] - shares.iloc[index])
+                    )
+                    qty = max(delta, 0.0)
+                costs = {name: values.iloc[index] if len(sides) == 1 else None for name, values in fees.items()}
+                yield slot_name, record, side, qty, prices[side].iloc[index], costs, note
 
 
 def _execution_from_result(result: RunResult):
@@ -129,21 +196,9 @@ def _rows_from_broker_fills(result: RunResult) -> list[dict[str, Any]]:
     execution = _execution_from_result(result)
     if not isinstance(execution, LedgerExecutionArtifacts):
         return []
-    frames = _broker_fill_frames(execution.fills_df, execution.risk_fills_df)
-    if not frames:
-        return []
-    work = pd.concat(frames, ignore_index=True)
+    work = ordered_ledger_fills(execution, coerce_dates=True, keep_empty_base=False)
     if work.empty:
         return []
-    work["_seq"] = pd.Series(range(len(work)), index=work.index, dtype="int64")
-    if "trade_date" in work.columns:
-        work["trade_date"] = pd.to_datetime(work["trade_date"], errors="coerce")
-    if "order_id" in work.columns:
-        order_num = work["order_id"].astype(str).str.extract(r"(\d+)$", expand=False)
-        work["_order_num"] = pd.to_numeric(order_num, errors="coerce")
-    else:
-        work["_order_num"] = pd.Series(float("nan"), index=work.index, dtype="float64")
-    work = work.sort_values(["trade_date", "_order_num", "_seq"], kind="mergesort").reset_index(drop=True)
 
     rows: list[dict[str, Any]] = []
     for _, record in work.iterrows():
@@ -171,65 +226,26 @@ def _rows_from_broker_fills(result: RunResult) -> list[dict[str, Any]]:
 
 
 def _rows_from_vectorized_frames(result: RunResult) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
     execution = _execution_from_result(result)
     if not isinstance(execution, VectorizedExecutionArtifacts):
-        return rows
-    for slot_name, df in sorted(execution.processed_frames.items(), key=lambda item: str(item[0]).casefold()):
-        if not isinstance(df, pd.DataFrame) or df.empty:
-            continue
-        required = {"trade_date", "stock_code", "buy_price", "sell_price"}
-        if not required.issubset(df.columns):
-            continue
-
-        work = df.copy()
-        work["trade_date"] = pd.to_datetime(work["trade_date"], errors="coerce")
-        work = work.dropna(subset=["trade_date"]).sort_values("trade_date", kind="mergesort").reset_index(drop=True)
-        if work.empty:
-            continue
-        shares = pd.to_numeric(work["shares"], errors="coerce").fillna(0.0) if "shares" in work.columns else None
-        prev_shares = shares.shift(1).fillna(0.0) if isinstance(shares, pd.Series) else None
-        buy_price = pd.to_numeric(work["buy_price"], errors="coerce")
-        sell_price = pd.to_numeric(work["sell_price"], errors="coerce")
-        portfolio = _slot_label(slot_name)
-
-        for idx, record in work.iterrows():
-            has_buy = pd.notna(buy_price.iloc[idx])
-            has_sell = pd.notna(sell_price.iloc[idx])
-            if not has_buy and not has_sell:
-                continue
-            if isinstance(shares, pd.Series) and isinstance(prev_shares, pd.Series):
-                buy_qty = max(float(shares.iloc[idx] - prev_shares.iloc[idx]), 0.0)
-                sell_qty = max(float(prev_shares.iloc[idx] - shares.iloc[idx]), 0.0)
-            else:
-                buy_qty = None
-                sell_qty = None
-            if has_buy:
-                _append_row(
-                    rows,
-                    trade_date=record.get("trade_date"),
-                    portfolio=portfolio,
-                    stock_code=str(record.get("stock_code", "") or ""),
-                    side="buy",
-                    qty=buy_qty,
-                    price=buy_price.iloc[idx],
-                    source="strategy",
-                    engine="vectorized",
-                    note="vectorized fill projection",
-                )
-            if has_sell:
-                _append_row(
-                    rows,
-                    trade_date=record.get("trade_date"),
-                    portfolio=portfolio,
-                    stock_code=str(record.get("stock_code", "") or ""),
-                    side="sell",
-                    qty=sell_qty,
-                    price=sell_price.iloc[idx],
-                    source="strategy",
-                    engine="vectorized",
-                    note="vectorized fill projection",
-                )
+        return []
+    rows = []
+    frames = sorted(execution.processed_frames.items(), key=lambda item: str(item[0]).casefold())
+    for slot, record, side, qty, price, _costs, _note in vectorized_fill_records(
+        frames, coerce_dates=True, include_costs=False
+    ):
+        _append_row(
+            rows,
+            trade_date=record.get("trade_date"),
+            portfolio=_slot_label(slot),
+            stock_code=str(record.get("stock_code", "") or ""),
+            side=side,
+            qty=qty,
+            price=price,
+            source="strategy",
+            engine="vectorized",
+            note="vectorized fill projection",
+        )
     return rows
 
 

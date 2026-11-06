@@ -5,13 +5,13 @@ from contextlib import contextmanager
 import pandas as pd
 import pytest
 
-from backtest.allocation.segment import build_trade_windows_from_signals
 from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
 from config import get_config
 from core.execution_policy import get_execution_policy
 from strategies.api import BaseStrategy
 from strategies.spec import get_strategy_risk_config, get_strategy_spec
 from tests_support import temporary_env
+from tests_support.panel_native_fixtures import build_trade_plan_from_frames
 from tests_support.panel_native_fixtures import build_trade_segments_from_frames as build_trade_segments
 from tests_support.panel_native_fixtures import run_broker_portfolio_from_frames as run_broker_portfolio
 
@@ -151,18 +151,20 @@ def test_execution_semantics_matrix_matches_slot_and_broker_outputs(
     with _matrix_env(engine="slot", buy_timing=buy_timing, sell_timing=sell_timing):
         cfg = get_config(reload=True)
         policy = get_execution_policy(cfg)
-        windows, missing, no_next_bar, suppressed = build_trade_windows_from_signals(
-            _price_frame(), [pd.Timestamp("2024-01-02")], execution_policy=policy, stock_code="AAA.SZ", cfg=cfg
+        prices = _price_frame()
+        plans = build_trade_plan_from_frames(
+            _signal_df(),
+            price_frames={"AAA.SZ": prices},
+            trade_days=prices["trade_date"],
+            execution_policy=policy,
+            cfg=cfg,
         )
 
-    assert missing == []
-    assert no_next_bar == []
-    assert suppressed == []
-    assert len(windows) == 1
-    row = windows.iloc[0]
-    assert pd.Timestamp(row["entry_date"]).strftime("%Y-%m-%d") == entry_date
-    assert pd.Timestamp(row["exit_date"]).strftime("%Y-%m-%d") == exit_date
-    assert float(row["entry_price"]) == pytest.approx(entry_price)
-    assert float(row["exit_price"]) == pytest.approx(exit_price)
+    assert len(plans) == 1
+    plan = plans[0]
+    assert plan.entry_date.strftime("%Y-%m-%d") == entry_date
+    assert plan.exit_date.strftime("%Y-%m-%d") == exit_date
+    assert float(prices.iloc[plan.entry_row][plan.entry_price_type]) == pytest.approx(entry_price)
+    assert float(prices.iloc[plan.exit_row][plan.exit_price_type]) == pytest.approx(exit_price)
     assert _slot_final_net_value(buy_timing=buy_timing, sell_timing=sell_timing) == pytest.approx(final_net_value)
     assert _broker_final_net_value(buy_timing=buy_timing, sell_timing=sell_timing) == pytest.approx(final_net_value)

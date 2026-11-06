@@ -5,6 +5,7 @@ from __future__ import annotations
 import errno
 import logging
 import os
+from functools import partial
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -20,7 +21,7 @@ from core.dataframe_schema import normalize_price_frame
 from core.exceptions import ConfigurationError, DataValidationError, PriceCacheError
 
 from .incomplete_ohlcv import DEFAULT_INCOMPLETE_OHLCV_POLICY, IncompleteOhlcvDataError
-from .local_source import _coerce_trade_date_series, _read_local_daily
+from .local_source import _coerce_trade_date_series, _filter_local_trade_date_window, _read_local_daily
 from .market_data_frames import _finalize_ohlcv_frame
 from .trade_calendar import _parse_date_yyyymmdd_or_iso
 
@@ -137,25 +138,16 @@ def _slice_l2_price_window(df: pd.DataFrame, *, start_date: Optional[str], end_d
         bad = out.loc[trade_dates.isna()].head(5).to_dict(orient="records")
         raise DataValidationError(f"Parquet L2 行情 trade_date 存在 NaT: {bad}")
 
-    start_ts = _parse_date_yyyymmdd_or_iso(start_date)
-    end_ts = _parse_date_yyyymmdd_or_iso(end_date)
-    if start_ts is not None:
-        mask = trade_dates.ge(start_ts)
-        if not bool(mask.all()):
-            out = out.loc[mask].copy()
-            trade_dates = trade_dates.loc[mask]
-    if end_ts is not None:
-        mask = trade_dates.le(end_ts)
-        if not bool(mask.all()):
-            out = out.loc[mask].copy()
-            trade_dates = trade_dates.loc[mask]
+    out, trade_dates = _filter_local_trade_date_window(
+        out, trade_dates, start_ts=_parse_date_yyyymmdd_or_iso(start_date), end_ts=_parse_date_yyyymmdd_or_iso(end_date)
+    )
     out["trade_date"] = trade_dates
     if not trade_dates.is_monotonic_increasing:
         out.sort_values(by="trade_date", kind="mergesort", inplace=True)
     return out.reset_index(drop=True)
 
 
-def _try_read_local_ohlcv_from_l2(
+def _try_read_ohlcv_from_l2(
     symbol_code: str,
     *,
     l2_cache: PriceParquetL2Cache | None,
@@ -163,16 +155,21 @@ def _try_read_local_ohlcv_from_l2(
     start_date: Optional[str],
     end_date: Optional[str],
     base_cols: list[str],
+    operation: str,
+    require_window_coverage: bool,
+    mode: str,
     incomplete_ohlcv_policy: str = DEFAULT_INCOMPLETE_OHLCV_POLICY,
 ) -> pd.DataFrame | None:
-    if l2_cache is None:
+    if l2_cache is None or (require_window_coverage and mode != _MYSQL_L2_MODE_READ_STALE):
         return None
     try:
         cached = l2_cache.read_if_fresh(symbol_code, source_csv_path=source_path)
     except Exception as exc:
-        _handle_l2_read_error(exc, symbol_code=symbol_code, operation="local_ohlcv")
+        _handle_l2_read_error(exc, symbol_code=symbol_code, operation=operation)
         return None
-    if cached is None:
+    if cached is None or (
+        require_window_coverage and not _l2_frame_covers_window(cached.frame, start_date=start_date, end_date=end_date)
+    ):
         return None
     try:
         df = _slice_l2_price_window(cached.frame, start_date=start_date, end_date=end_date)
@@ -180,8 +177,16 @@ def _try_read_local_ohlcv_from_l2(
     except IncompleteOhlcvDataError:
         raise
     except Exception as exc:
-        _handle_l2_read_error(exc, symbol_code=symbol_code, operation="local_ohlcv_normalize")
+        _handle_l2_read_error(exc, symbol_code=symbol_code, operation=f"{operation}_normalize")
         return None
+
+
+_try_read_local_ohlcv_from_l2 = partial(
+    _try_read_ohlcv_from_l2, operation="local_ohlcv", require_window_coverage=False, mode=_MYSQL_L2_MODE_READ_STALE
+)
+_try_read_mysql_ohlcv_from_l2 = partial(
+    _try_read_ohlcv_from_l2, source_path=None, operation="mysql_ohlcv", require_window_coverage=True
+)
 
 
 def _write_local_ohlcv_to_l2(
@@ -199,35 +204,6 @@ def _write_local_ohlcv_to_l2(
         l2_cache.write(symbol_code, normalized, source_csv_path=source_path)
     except Exception as exc:
         _handle_l2_write_error(exc, symbol_code=symbol_code, operation="local_ohlcv")
-
-
-def _try_read_mysql_ohlcv_from_l2(
-    symbol_code: str,
-    *,
-    l2_cache: PriceParquetL2Cache | None,
-    mode: str,
-    start_date: Optional[str],
-    end_date: Optional[str],
-    base_cols: list[str],
-    incomplete_ohlcv_policy: str = DEFAULT_INCOMPLETE_OHLCV_POLICY,
-) -> pd.DataFrame | None:
-    if l2_cache is None or mode != _MYSQL_L2_MODE_READ_STALE:
-        return None
-    try:
-        cached = l2_cache.read_if_fresh(symbol_code, source_csv_path=None)
-    except Exception as exc:
-        _handle_l2_read_error(exc, symbol_code=symbol_code, operation="mysql_ohlcv")
-        return None
-    if cached is None or not _l2_frame_covers_window(cached.frame, start_date=start_date, end_date=end_date):
-        return None
-    try:
-        df = _slice_l2_price_window(cached.frame, start_date=start_date, end_date=end_date)
-        return _finalize_ohlcv_frame(df, base_cols, incomplete_ohlcv_policy=incomplete_ohlcv_policy)
-    except IncompleteOhlcvDataError:
-        raise
-    except Exception as exc:
-        _handle_l2_read_error(exc, symbol_code=symbol_code, operation="mysql_ohlcv_normalize")
-        return None
 
 
 def _write_mysql_ohlcv_to_l2(

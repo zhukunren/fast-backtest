@@ -9,7 +9,6 @@ import subprocess
 import sys
 import threading as threading
 import time
-from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
@@ -67,7 +66,7 @@ def _authorize_task(payload: dict, principal: CodexPrincipal) -> None:
 
 def get_run(task_id: str, *, principal: CodexPrincipal = OPERATOR) -> dict:
     state = _state(task_id)
-    payload = state._store.read(state._state_key)
+    payload = state.read()
     if payload is None:
         raise CodexRequestError("任务不存在", 404)
     _authorize_task(payload, principal)
@@ -78,38 +77,18 @@ def get_run(task_id: str, *, principal: CodexPrincipal = OPERATOR) -> dict:
 
 def list_runs(*, principal: CodexPrincipal = OPERATOR) -> list[dict]:
     state = _state("codex-" + "0" * 32)
-    with closing(state._store._connect()) as connection:
-        query = "SELECT task_id FROM web_task_state WHERE state_key LIKE ?"
-        arguments = [PREFIX + "%"]
-        if not principal.operator:
-            query += " AND json_extract(payload_json, '$.owner_id') = ?"
-            arguments.append(principal.user_id)
-        rows = connection.execute(query + " ORDER BY updated_at DESC, state_key LIMIT 30", arguments).fetchall()
-    return [get_run(row["task_id"], principal=principal) for row in rows]
+    task_ids = state.task_store.list_task_ids(
+        state_key_prefix=PREFIX, owner_id=None if principal.operator else principal.user_id, limit=30
+    )
+    return [get_run(task_id, principal=principal) for task_id in task_ids]
 
 
 def cancel_run(task_id: str, *, principal: CodexPrincipal = OPERATOR) -> dict:
     state = _state(task_id)
-    with closing(state._store._connect()) as connection:
-        connection.execute("BEGIN IMMEDIATE")
-        row = connection.execute("SELECT * FROM web_task_state WHERE state_key = ?", (state._state_key,)).fetchone()
-        if row is None:
-            raise CodexRequestError("任务不存在", 404)
-        payload = state._store._row_payload(row)
-        _authorize_task(payload, principal)
-        if payload.get("running"):
-            payload.update(cancellation_requested=True, status="cancelling")
-            state._store._write_row(
-                connection,
-                state_key=row["state_key"],
-                exclusive_group=row["exclusive_group"],
-                current_key=row["current_key"],
-                owner_token=row["owner_token"],
-                task_id=task_id,
-                payload=payload,
-                updated_at=time.time(),
-            )
-        connection.commit()
+    if not state.request_cancel(
+        task_id=task_id, authorize=lambda payload: _authorize_task(payload, principal), status="cancelling"
+    ):
+        raise CodexRequestError("任务不存在", 404)
     return get_run(task_id, principal=principal)
 
 
@@ -159,7 +138,7 @@ def _finish(lease, status: str, **values) -> None:
         payload["elapsed_sec"] = round(time.time() - payload["start_time"], 1)
 
     # Decide cancellation and terminal state under the same owner transaction.
-    lease._state._mutate_lease(lease, terminate)
+    lease.mutate(terminate)
     lease.stop_heartbeat()
 
 

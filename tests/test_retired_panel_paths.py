@@ -129,6 +129,28 @@ def test_panel_native_retirement_gate_passes() -> None:
     assert scan_retired_panel_paths(ROOT) == ()
 
 
+def test_retirement_scope_keeps_configured_drafts_and_explicit_diagnostics(tmp_path: Path) -> None:
+    frame = tmp_path / "strategies/frame_compute.py"
+    frame.parent.mkdir(parents=True)
+    frame.write_text(
+        "def compute_feature_batch(panel, builder): return builder(panel)\n"
+        "def compute_signal_batch(panel, builder): return builder(panel)\n",
+        encoding="utf-8",
+    )
+    draft = tmp_path / "strategy_library/generated/changing.py"
+    draft.parent.mkdir(parents=True)
+    draft.write_text(
+        "class Strategy:\n    def compute_signals(self, panel):\n        return panel.stock_slice(0)\n",
+        encoding="utf-8",
+    )
+    assert scan_retired_panel_paths(tmp_path) == ()
+    assert any("stock_slice" in item for item in scan_retired_panel_paths(tmp_path, include_drafts=True))
+    config = tmp_path / "config/config.ini"
+    config.parent.mkdir()
+    config.write_text("[strategy]\nmodule = strategy_library.generated.changing\n", encoding="utf-8")
+    assert any("stock_slice" in item for item in scan_retired_panel_paths(tmp_path))
+
+
 def test_retirement_gate_rejects_frame_builder_loops_and_multiple_calls(tmp_path: Path) -> None:
     frame_path = tmp_path / "strategies" / "frame_compute.py"
     frame_path.parent.mkdir(parents=True)

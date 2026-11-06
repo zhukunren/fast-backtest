@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import importlib.util
 import json
 import sys
 from pathlib import Path
@@ -23,20 +22,8 @@ def _python_identity() -> dict[str, object]:
     }
 
 
-def _load_tool(name: str):
-    path = ROOT / "tools" / f"{name}.py"
-    spec = importlib.util.spec_from_file_location(name, path)
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-audit_full_release = _load_tool("audit_full_release")
-quality_gate_runtime = _load_tool("quality_gate_runtime")
-full_quality_gate = _load_tool("full_quality_gate")
+from tools import full_quality_gate
+from tools._support import quality_gate_runtime
 
 
 def test_full_quality_gate_separates_required_and_additional_steps() -> None:

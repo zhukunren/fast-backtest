@@ -8,26 +8,6 @@ from trading.lot_rules import normalize_buy_qty, normalize_sell_qty
 from trading.market_rules import infer_limit_pct, limit_price
 
 
-class BaseTradeConstraint:
-    """交易约束基类"""
-
-    def check(
-        self,
-        *,
-        stock_code: str,
-        bar_today: dict | None,
-        bar_next: dict | None,
-        side: str,
-        cons_cfg: object,
-        current_state: dict | None = None,
-    ) -> tuple[bool, str]:
-        """
-        检查约束是否满足
-        返回: (是否通过, 原因)
-        """
-        raise NotImplementedError
-
-
 def _finite_number(value: object) -> float | None:
     try:
         number = float(value)
@@ -126,7 +106,7 @@ def _execution_previous_close(meta: dict, *, execution_idx: int, fallback_idx: i
     return _finite_positive_at(meta.get("close"), fallback_idx)
 
 
-class DiversifyConstraint(BaseTradeConstraint):
+class DiversifyConstraint:
     """分散度约束：行业/板块限额"""
 
     __slots__ = ("max_per_group",)
@@ -143,22 +123,6 @@ class DiversifyConstraint(BaseTradeConstraint):
             return False, "group_cap_exceeded"
 
         return True, "ok"
-
-    def check(
-        self,
-        *,
-        stock_code: str,
-        bar_today: dict | None,
-        bar_next: dict | None,
-        side: str,
-        cons_cfg: object,
-        current_state: dict | None = None,
-    ) -> tuple[bool, str]:
-        if current_state is None:
-            return True, "ok"
-        return self.check_group(
-            group_key=current_state.get("group_key"), group_assign_count=current_state.get("group_assign_count", {})
-        )
 
 
 class HardRuleConstraint:

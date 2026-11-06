@@ -227,29 +227,35 @@ def test_session_metadata_updates_are_centralized_in_helper():
     assert "session_metadata" in session_imported
 
 
-def test_strategy_validation_service_uses_split_submodules():
+def test_strategy_validation_service_uses_session_and_protocol_components():
     imported = _imported_modules(ROOT / "app" / "strategy_validation_service.py")
 
     assert "strategy_validation.models" in imported
     assert "strategy_validation.protocol" in imported
-    assert "strategy_validation.runner" in imported
+    assert "strategy_validation.runner" not in imported
+    assert {"backtest_session_service", "runtime_request", "diagnostics_service"}.issubset(imported)
+    assert not (ROOT / "app" / "strategy_validation" / "runner.py").exists()
+    assert not any(
+        _module_matches_prefix(module, prefix) for module in imported for prefix in ("web", "tools", "factor_runtime")
+    )
     assert "strategy_validation.gates" in imported
     assert "strategy_validation.reporting" in imported
 
 
-def test_diagnostics_service_uses_split_helper_modules():
+def test_diagnostics_service_uses_backtest_reporting_without_business_entrypoints():
     imported = _imported_modules(ROOT / "app" / "diagnostics_service.py")
 
+    assert "backtest.reporting.diagnostics" in imported
     assert "diagnostics.multi_start" in imported
-    assert "diagnostics.reporting" in imported
-    assert "diagnostics.single_run" in imported
-    assert "diagnostics.snapshot" in imported
+    assert not any(
+        _module_matches_prefix(module, prefix) for module in imported for prefix in ("web", "tools", "factor_runtime")
+    )
 
 
-def test_run_summary_service_uses_support_helpers():
+def test_run_summary_service_uses_result_and_reporting_contracts():
     imported = _imported_modules(ROOT / "app" / "run_summary_service.py")
 
-    assert "run_summary_support" in imported
+    assert {"backtest.result", "backtest.reporting.benchmark", "backtest.reporting.market_state"} <= imported
 
 
 def test_engine_metrics_uses_execution_semantics_helper_layer():

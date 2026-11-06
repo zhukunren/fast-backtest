@@ -8,12 +8,11 @@ from typing import Any
 
 from config import get_config
 from web import library_cache_publication, library_evaluation_identity
-from web.batch_stock_basic import batch_stock_basic_scope
 from web.cache_generation import clear_web_cache_generations
 from web.execution import execute_web_backtest
 from web.exporter import use_web_payload_projection
 from web.library_cache_identity import _build_cache_config_signature
-from web.library_catalog import invalidate_library_catalog_cache, list_library
+from web.library_catalog import invalidate_library_catalog_cache
 from web.library_metadata import (
     LIBRARY_ROOT,
     BacktestWindowError,
@@ -24,15 +23,10 @@ from web.library_metadata import (
     _strategy_config_parse_error,
     validate_backtest_window,
 )
-from web.library_runtime_batch import start_library_backtest_batch
 from web.log_service import log_event
 from web.run_config import build_library_run_overrides
-from web.run_result_payloads import apply_duration, build_library_run_result
 from web.task_coordinator import TaskOwnershipError
 from web.task_lease import current_task_lease
-from web.task_states import BACKTEST_PROGRESS
-
-_progress_state = BACKTEST_PROGRESS
 
 
 def _publish_with_task_lease(action):
@@ -261,7 +255,7 @@ def _run_single(
             message = f"{message}; 失败状态发布失败: {cache_exc}"
         return message
 
-    result = build_library_run_result(name, module=module)
+    result: dict[str, Any] = {"name": name, "module": module, "status": "failed", "duration_sec": 0.0, "error": None}
     log_event(
         "INFO",
         "backtest_strategy",
@@ -273,7 +267,7 @@ def _run_single(
     if not module:
         result["status"] = "failed"
         result["error"] = _record_failure(status="failed", error="config.ini missing strategy.module")
-        apply_duration(result, started_at=started_at)
+        result["duration_sec"] = round(time.time() - started_at, 2)
         log_event(
             "ERROR",
             "backtest_strategy",
@@ -292,7 +286,7 @@ def _run_single(
         result["error"] = _record_failure(
             status="config_failed", error=("config.ini strategy.module must point to a local strategy file")
         )
-        apply_duration(result, started_at=started_at)
+        result["duration_sec"] = round(time.time() - started_at, 2)
         log_event(
             "ERROR",
             "backtest_strategy",
@@ -372,7 +366,7 @@ def _run_single(
         result["status"] = "failed"
         result["error"] = _record_failure(status="failed", error=str(exc))
     finally:
-        apply_duration(result, started_at=started_at)
+        result["duration_sec"] = round(time.time() - started_at, 2)
         status = str(result.get("status") or "")
         log_event(
             "ERROR" if status in {"failed", "config_failed", "error"} else "INFO",
@@ -390,23 +384,6 @@ def _run_single(
 
 run_library_strategy = _run_single
 publish_library_failure = _publish_failure_state
-
-
-def start_library_backtest(
-    names: list[str] | None = None, *, date_overrides: dict[str, dict[str, Any]] | None = None
-) -> bool:
-    """Run selected library strategies sequentially in a background thread."""
-    return start_library_backtest_batch(
-        names,
-        date_overrides=date_overrides,
-        list_library_fn=list_library,
-        preflight_fn=_preflight_library_backtest_windows,
-        progress_state=_progress_state,
-        batch_stock_basic_scope_fn=batch_stock_basic_scope,
-        run_single_fn=_run_single,
-        publish_failure_fn=_publish_failure_state,
-        log_event_fn=log_event,
-    )
 
 
 def clear_library_cache(name: str) -> bool:

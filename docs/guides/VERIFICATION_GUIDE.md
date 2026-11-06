@@ -153,7 +153,7 @@ python tests/test_offline_smoke.py
 
 ### 触及 mark-to-market 路径
 ```powershell
-python tools/audit_mark_to_market_paths.py
+python -m pytest tests/test_retired_compatibility_paths.py tests/test_panel_native_selection.py tests/test_offline_accounting_invariants.py tests/test_config_validation.py tests/test_dynamic_target_preflight.py -q
 ```
 确认旧窗口强平/`tradable_only` 分支未回流。
 

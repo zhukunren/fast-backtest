@@ -11,8 +11,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core import experiment_registry as memory_store
-from tools.compare_experiments import compare_experiments
-from tools.list_experiments import list_experiments
+from tools.experiments import compare_experiments, list_experiments, main
 
 pytestmark = pytest.mark.unit
 
@@ -116,3 +115,14 @@ def test_list_and_compare_experiment_registry_records(tmp_path: Path) -> None:
     assert compared["winner"] == "candidate"
     assert compared["same_strategy_spec"] is True
     assert compared["same_compiled_plan"] is False
+
+
+def test_unified_experiment_cli_preserves_json_and_missing_record_exit_code(tmp_path, capsys):
+    _record(tmp_path, run_id="one", final_net_value=1.1, max_drawdown=0.1, compiled_plan_hash="plan", decision="watch")
+    assert main(["list", "--memory-root", str(tmp_path)]) == 0
+    assert json.loads(capsys.readouterr().out)["rows"][0]["run_id"] == "one"
+    report = tmp_path / "compare.json"
+    assert main(["compare", "one", "missing", "--memory-root", str(tmp_path), "--json-out", str(report)]) == 1
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["missing"] == {"baseline": "", "candidate": "missing"}
+    assert json.loads(report.read_text(encoding="utf-8")) == payload

@@ -12,28 +12,8 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tests_support.run_result_factory import curve_result, ledger_execution
+from tests_support.run_result_factory import ledger_curve_result as _ledger_run_result
 from web.exporter import build_trades_payload
-
-
-def _ledger_run_result(
-    *,
-    equity_curve: pd.DataFrame | None = None,
-    fills_df: pd.DataFrame | None = None,
-    risk_fills_df: pd.DataFrame | None = None,
-    orders_df: pd.DataFrame | None = None,
-    risk_orders_df: pd.DataFrame | None = None,
-    trade_segments_df: pd.DataFrame | None = None,
-):
-    execution = ledger_execution(
-        equity_curve=equity_curve,
-        fills_df=fills_df,
-        risk_fills_df=risk_fills_df,
-        orders_df=orders_df,
-        risk_orders_df=risk_orders_df,
-        trade_segments_df=trade_segments_df,
-    )
-    return curve_result(equity_curve=equity_curve, engine_id="broker", execution=execution)
 
 
 def test_build_trades_payload_exports_order_records_for_ledger_engines():

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import queue
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -447,6 +448,39 @@ def test_cancel_wins_when_target_completion_is_committed(task):
     assert run["status"] == "cancelled" and not run["running"]
     with pytest.raises(service.CodexRequestError):
         service.install_run(TASK)
+
+
+def test_cancellation_authorization_and_worker_completion_are_one_ordered_transaction(task, monkeypatch):
+    lease, _ = task
+    authorizing, release, completing = threading.Event(), threading.Event(), threading.Event()
+    original_authorize = service._authorize_task
+
+    def authorize(payload, principal):
+        original_authorize(payload, principal)
+        authorizing.set()
+        assert release.wait(timeout=5)
+
+    def complete():
+        completing.set()
+        service._finish(lease, "qualified")
+
+    monkeypatch.setattr(service, "_authorize_task", authorize)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        cancelled = pool.submit(service.cancel_run, TASK)
+        assert authorizing.wait(timeout=5)
+        finished = pool.submit(complete)
+        try:
+            assert completing.wait(timeout=5)
+            with pytest.raises(TimeoutError):
+                finished.result(timeout=0.05)
+        finally:
+            release.set()
+        cancelled.result(timeout=5)
+        finished.result(timeout=5)
+    run = service.get_run(TASK)
+    assert run["cancellation_requested"] is True
+    assert run["status"] == "cancelled" and run["running"] is False
+    assert run["failed"] is False
 
 
 def test_account_failure_never_starts_task(monkeypatch, request_data):

@@ -25,7 +25,7 @@ REQUIRED_FILES = (
     "tools/audit_frontend_bundle.py",
     "tools/audit_ci_constraints.py",
     "tools/full_quality_gate.py",
-    "tools/quality_gate_plan.py",
+    "tools/_support/quality_gate_plan.py",
     "tools/llm_authoring_gate.py",
     "tools/syntax_check.py",
     "tools/validate_full_gate_report.py",

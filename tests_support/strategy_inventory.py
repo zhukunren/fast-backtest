@@ -1,16 +1,21 @@
-"""Expected checked-in Web owners from the production deployment manifest."""
+"""Current catalog owners; source trust is a separate execution policy."""
 
 from __future__ import annotations
 
-import json
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 
-def deployed_web_strategy_names(root: Path) -> set[str]:
-    payload = json.loads((root / "config" / "strategy-deployment.json").read_text(encoding="utf-8"))
+def active_web_strategy_names(root: Path) -> set[str]:
+    """Match config-owned catalog discovery, including malformed active entries.
+
+    Keep owners whose source is missing: their contract tests must fail. A stale
+    trusted-source hash alone does not keep a removed owner in the catalog.
+    """
+    library_root = root / "web" / "strategy_library"
+    if not library_root.is_dir():
+        return set()
     return {
-        path.parent.name
-        for entry in payload["trusted_sources"]
-        if (path := PurePosixPath(entry["path"])).parts[:2] == ("web", "strategy_library")
-        and path.name == "strategy.py"
+        directory.name
+        for directory in sorted(library_root.iterdir(), key=lambda path: path.name.casefold())
+        if directory.is_dir() and not directory.name.startswith(("_", ".")) and (directory / "config.ini").is_file()
     }

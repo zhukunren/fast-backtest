@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import importlib.util
 import json
 import shutil
 import sys
@@ -10,23 +9,13 @@ from pathlib import Path
 
 import pytest
 
+from tests_support import load_tool_module as _load_tool
 from tools.check_topn_slice import build_slice_report
 
 ROOT = Path(__file__).resolve().parents[1]
 PYTHON_SHA256 = "1" * 64
 PYTHON_SIZE_BYTES = 123
 PYTHON_TOKEN = f"python-sha256:{PYTHON_SHA256}:{PYTHON_SIZE_BYTES}"
-
-
-def _load_tool(name: str):
-    path = ROOT / "tools" / f"{name}.py"
-    spec = importlib.util.spec_from_file_location(name, path)
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
 
 
 full_quality_gate = _load_tool("full_quality_gate")
@@ -291,7 +280,7 @@ def _run_fake_topn_gate(monkeypatch, json_out: Path) -> dict:
 
     monkeypatch.setattr(full_quality_gate, "collect_run_identity", _clean_test_identity)
     monkeypatch.setattr(full_quality_gate, "build_gate_commands", lambda **kwargs: [spec])
-    monkeypatch.setattr(full_quality_gate.subprocess, "run", lambda *args, **kwargs: _Completed())
+    monkeypatch.setattr(full_quality_gate, "run_live_command", lambda *args, **kwargs: _Completed())
     return full_quality_gate.run_full_quality_gate(profile="quick")
 
 
@@ -323,7 +312,7 @@ def test_full_quality_gate_embeds_verified_topn_structured_output(
 
     monkeypatch.setattr(full_quality_gate, "collect_run_identity", _clean_test_identity)
     monkeypatch.setattr(full_quality_gate, "build_gate_commands", lambda **kwargs: [spec])
-    monkeypatch.setattr(full_quality_gate.subprocess, "run", lambda *args, **kwargs: _Completed())
+    monkeypatch.setattr(full_quality_gate, "run_live_command", lambda *args, **kwargs: _Completed())
 
     payload = full_quality_gate.run_full_quality_gate(profile="quick")
 
@@ -364,7 +353,7 @@ def test_full_quality_gate_rejects_topn_hash_not_matching_input(
 
     monkeypatch.setattr(full_quality_gate, "collect_run_identity", _clean_test_identity)
     monkeypatch.setattr(full_quality_gate, "build_gate_commands", lambda **kwargs: [spec])
-    monkeypatch.setattr(full_quality_gate.subprocess, "run", lambda *args, **kwargs: _Completed())
+    monkeypatch.setattr(full_quality_gate, "run_live_command", lambda *args, **kwargs: _Completed())
 
     payload = full_quality_gate.run_full_quality_gate(profile="quick")
 

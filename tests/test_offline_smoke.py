@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -13,11 +14,13 @@ if str(ROOT) not in sys.path:
 from app.offline_smoke_service import (
     OFFLINE_SMOKE_BENCHMARK_CODE,
     OFFLINE_SMOKE_STOCK_CODE,
+    _offline_manifest_identity,
     build_offline_smoke_panel,
     materialize_offline_smoke_data,
     run_offline_smoke_backtest,
 )
 from backtest.result import CurvePayload
+from core.panel_identity import validate_manifest_identity_contract
 
 pytestmark = [pytest.mark.e2e, pytest.mark.slow]
 
@@ -33,6 +36,13 @@ def test_display_index_fixture_does_not_enter_stock_panel(tmp_path: Path) -> Non
     panel = pd.read_parquet(panel_path)
     assert panel["stock_code"].unique().tolist() == [OFFLINE_SMOKE_STOCK_CODE]
     assert len(panel) == len(stock)
+    manifest = json.loads(panel_path.with_suffix(".manifest.json").read_text(encoding="utf-8"))
+    validate_manifest_identity_contract(manifest)
+    expected = _offline_manifest_identity(manifest)
+    manifest["output"] = str(tmp_path / "relocated.parquet")
+    manifest["created_at_utc"] = "2030-01-01T00:00:00+00:00"
+    manifest["source_config"]["provenance"] = {"path": "different-local-location"}
+    assert _offline_manifest_identity(manifest) == expected
 
 
 def main() -> int:

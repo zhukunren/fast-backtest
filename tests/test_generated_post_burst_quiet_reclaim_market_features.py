@@ -5,41 +5,11 @@ import pandas as pd
 
 from backtest.panel_native import ColumnStore, PanelView, PricePanel, apply_cross_section
 from strategies.spec import get_advanced_strategy_spec, get_strategy_spec
-from strategy_library.generated.codex_post_burst_quiet_reclaim import (
-    MARKET_FEATURE_SOURCE_COLUMNS,
-    Strategy,
-    _compute_panel_signals,
-)
 from tests_support.panel_native_fixtures import StrategyPanelRun, run_panel_strategy
+from tests_support.panel_native_fixtures import strategy_contract_panel as _panel_fixture
+from tests_support.strategy_cases.post_burst import MARKET_FEATURE_SOURCE_COLUMNS, Strategy, _compute_panel_signals
 
 BREADTH_COLUMNS = ("pos_ratio", "strong_ratio", "limit_ratio", "median_ret_5", "median_ret_20")
-
-
-def _panel_fixture() -> pd.DataFrame:
-    dates = pd.date_range("2024-01-02", periods=150, freq="D")
-    rows: list[dict[str, object]] = []
-    for code, base, drift, wave, vol_base in (
-        ("300001.SZ", 10.0, 0.045, 0.18, 1_000_000.0),
-        ("688001.SH", 20.0, 0.030, -0.12, 1_500_000.0),
-        ("600000.SH", 15.0, 0.020, 0.08, 2_000_000.0),
-    ):
-        for idx, trade_date in enumerate(dates):
-            close = base + idx * drift + np.sin(idx / 5.0) * wave
-            open_price = close * (0.995 + (idx % 5) * 0.001)
-            volume = vol_base + idx * 1000.0
-            rows.append(
-                {
-                    "trade_date": trade_date,
-                    "stock_code": code,
-                    "open": open_price,
-                    "high": max(open_price, close) * (1.010 + (idx % 3) * 0.001),
-                    "low": min(open_price, close) * (0.990 - (idx % 4) * 0.001),
-                    "close": close,
-                    "volume": volume,
-                    "amount": volume * close / 1000.0,
-                }
-            )
-    return pd.DataFrame(rows)
 
 
 def _ranked_panel() -> tuple[StrategyPanelRun, object]:

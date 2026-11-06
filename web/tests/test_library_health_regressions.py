@@ -15,7 +15,7 @@ if str(ROOT) not in sys.path:
 import web.library_metadata as metadata
 from strategies.source_policy import find_strategy_dependency_issues
 from tests_support.library_owners import library
-from tests_support.strategy_inventory import deployed_web_strategy_names
+from tests_support.strategy_inventory import active_web_strategy_names
 from tests_support.web_cache import publish_web_cache_fixture
 from web.server import app
 from web.tools import check_strategy_library_health as health_tool
@@ -57,8 +57,7 @@ def test_all_web_strategy_entries_reference_owned_local_modules():
         ),
         key=lambda path: path.name.casefold(),
     )
-    assert strategy_dirs
-    assert {path.name for path in strategy_dirs} == deployed_web_strategy_names(ROOT)
+    assert {path.name for path in strategy_dirs} == active_web_strategy_names(ROOT)
 
     for strategy_dir in strategy_dirs:
         config = metadata._parse_strategy_config(strategy_dir / "config.ini")

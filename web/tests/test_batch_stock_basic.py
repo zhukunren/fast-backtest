@@ -1,24 +1,49 @@
 from __future__ import annotations
 
-import time
+import queue
 from contextlib import contextmanager
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
 
 from backtest import engine_batch_support
 from core.exceptions import DataSourceError
-from web import library_runtime
+from web import library_cache_publication, library_metadata, library_runtime, library_worker
+from web.backtest_queue import WebBacktestQueue, WebWorkerSettings
 from web.batch_stock_basic import batch_stock_basic_scope
-from web.task_coordinator import create_web_progress_state
+from web.library_worker_contract import WorkerJob, WorkerResult, WorkerSetup, WorkerShutdown, parse_message
+from web.task_coordinator import SQLiteTaskStore
 
 
-def _progress_state(tmp_path):
-    return create_web_progress_state(
-        state_key="test-backtest",
-        current_key="current",
-        environ={"WEB_TASK_STATE_DB": str(tmp_path / "task-state.sqlite3")},
+@pytest.fixture
+def resident_worker(monkeypatch, tmp_path):
+    import app.runtime_host
+    import config
+
+    owner = WebBacktestQueue(SQLiteTaskStore(tmp_path / "tasks.sqlite3", lease_timeout_sec=30))
+    lease = owner.enqueue(["alpha", "beta"], WebWorkerSettings())
+    commands = queue.Queue()
+    commands.put(WorkerSetup(lease.worker_binding(), 2 * 1024**3, 1, tmp_path))
+    paths = [tmp_path / f"{name}.json" for name in ("alpha", "beta")]
+    for index, path in enumerate(paths, 1):
+        commands.put(WorkerJob(lease.task_id, index, path.stem, None, None, path))
+    commands.put(WorkerShutdown(lease.task_id))
+    monkeypatch.setattr(library_worker, "queue", SimpleNamespace(Queue=lambda **kwargs: commands))
+    monkeypatch.setattr(
+        library_worker, "threading", SimpleNamespace(Thread=lambda **kwargs: SimpleNamespace(start=lambda: None))
     )
+    for module in (library_metadata, library_runtime, library_cache_publication):
+        monkeypatch.setattr(module, "LIBRARY_ROOT", tmp_path)
+    monkeypatch.setattr(config, "get_config", lambda **kwargs: object())
+    closed = []
+    host = SimpleNamespace(close=lambda: closed.append(True), execution_cache=SimpleNamespace(stats=dict))
+    monkeypatch.setattr(app.runtime_host, "RuntimeHost", lambda **kwargs: host)
+    try:
+        yield paths
+    finally:
+        lease.cancel()
+        assert closed == [True]
 
 
 def test_batch_scope_reuses_one_source_read_and_returns_isolated_frames(monkeypatch) -> None:
@@ -73,72 +98,40 @@ def test_batch_scope_caches_source_failure_without_retrying_source_read(monkeypa
     assert engine_batch_support.get_all_stocks is fake_get_all_stocks
 
 
-def test_library_worker_reuses_stock_basic_across_strategies(monkeypatch, tmp_path) -> None:
-    calls: list[object] = []
-    progress_state = _progress_state(tmp_path)
+def test_library_worker_reuses_stock_basic_across_strategies(monkeypatch, resident_worker) -> None:
+    calls = []
+    observed = []
 
     def fake_get_all_stocks(*, cfg, config_loader=None):
         calls.append(cfg)
         return pd.DataFrame({"stock_code": ["300001.SZ"], "stock_name": ["Alpha"]})
 
-    def fake_run_single(name: str, date_overrides=None) -> dict[str, object]:
-        frame = engine_batch_support.get_all_stocks(cfg=object())
-        return {"name": name, "status": "completed", "duration_sec": 0.0, "stock_count": len(frame)}
+    def run_strategy(name, **kwargs):
+        frame = engine_batch_support.get_all_stocks(cfg=kwargs["base_cfg"])
+        observed.append((name, len(frame)))
+        return {"name": name, "status": "completed", "duration_sec": 0.0}
 
     monkeypatch.setattr(engine_batch_support, "get_all_stocks", fake_get_all_stocks)
-    monkeypatch.setattr(library_runtime, "_run_single", fake_run_single)
-    monkeypatch.setattr(library_runtime, "_progress_state", progress_state)
-    monkeypatch.setattr(library_runtime, "list_library", lambda: [{"name": "alpha"}, {"name": "beta"}])
-
-    assert library_runtime.start_library_backtest(["alpha", "beta"]) is True
-    deadline = time.time() + 2
-    while progress_state.is_running() and time.time() < deadline:
-        time.sleep(0.01)
-
-    progress = progress_state.snapshot(deep=True)
-    assert progress["running"] is False
-    assert progress["completed"] == 2
-    assert [item["stock_count"] for item in progress["results"]] == [1, 1]
+    monkeypatch.setattr(library_runtime, "run_library_strategy", run_strategy)
+    library_worker.main()
+    results = [WorkerResult.from_payload(parse_message(path.read_text(encoding="utf-8"))) for path in resident_worker]
+    assert observed == [("alpha", 1), ("beta", 1)]
+    assert [result.status for result in results] == ["completed", "completed"]
+    assert results[-1].worker["stock_basic_cache"] == {"source_reads": 1, "cache_hits": 1, "rows": 1, "error": None}
     assert len(calls) == 1
+    assert engine_batch_support.get_all_stocks is fake_get_all_stocks
 
 
-def test_library_worker_marks_all_strategies_failed_when_batch_scope_cannot_start(monkeypatch, tmp_path) -> None:
-    progress_state = _progress_state(tmp_path)
-    run_calls: list[str] = []
-    published_failures: list[tuple[str, str]] = []
+def test_library_worker_fails_before_any_job_when_batch_scope_cannot_start(monkeypatch, resident_worker) -> None:
+    import web.batch_stock_basic
 
     @contextmanager
     def failing_scope():
         raise RuntimeError("stock_basic cache setup failed")
         yield
 
-    def fake_run_single(name: str, date_overrides=None) -> dict[str, object]:
-        run_calls.append(name)
-        return {"name": name, "status": "completed", "duration_sec": 0.0}
-
-    monkeypatch.setattr(library_runtime, "batch_stock_basic_scope", failing_scope)
-    monkeypatch.setattr(library_runtime, "_progress_state", progress_state)
-    monkeypatch.setattr(library_runtime, "_run_single", fake_run_single)
-    monkeypatch.setattr(
-        library_runtime.library_cache_publication,
-        "_write_failure_cache",
-        lambda name, **kwargs: published_failures.append((name, str(kwargs["error"]))),
-    )
-    monkeypatch.setattr(library_runtime, "list_library", lambda: [{"name": "alpha"}, {"name": "beta"}])
-
-    assert library_runtime.start_library_backtest(["alpha", "beta"]) is True
-    deadline = time.time() + 2
-    while progress_state.is_running() and time.time() < deadline:
-        time.sleep(0.01)
-
-    progress = progress_state.snapshot(deep=True)
-    assert progress["running"] is False
-    assert progress["completed"] == 2
-    assert run_calls == []
-    assert [item["name"] for item in progress["results"]] == ["alpha", "beta"]
-    assert [item["status"] for item in progress["results"]] == ["failed", "failed"]
-    assert {item["error"] for item in progress["results"]} == {"stock_basic cache setup failed"}
-    assert published_failures == [
-        ("alpha", "stock_basic cache setup failed"),
-        ("beta", "stock_basic cache setup failed"),
-    ]
+    monkeypatch.setattr(web.batch_stock_basic, "batch_stock_basic_scope", failing_scope)
+    monkeypatch.setattr(library_runtime, "run_library_strategy", lambda *args, **kwargs: pytest.fail("job ran"))
+    with pytest.raises(RuntimeError, match="stock_basic cache setup failed"):
+        library_worker.main()
+    assert all(not path.exists() for path in resident_worker)

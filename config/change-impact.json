@@ -132,7 +132,6 @@
         "backtest/risk_execution.py",
         "backtest/costs.py",
         "backtest/slot_broker*.py",
-        "web/strategy_features/**",
         "data/market_data.py",
         "data/market_panel.py",
         "data/panel_hot_store.py",
@@ -145,7 +144,7 @@
         "web/library_metadata.py",
         "web/library_metadata_contract.py",
         "web/library_runtime.py",
-        "web/library_runtime_batch.py"
+        "web/library_queue_runtime.py"
       ],
       "local_gates": ["ruff", "python_format", "offline_smoke", "perf", "hotpath", "topn"],
       "notes": "TopN is required only when the change can alter selection, portfolio, or net-value output. Changes under backtest/broker or backtest/allocation also require focused ledger/state-transition tests, financial digest coverage, and progressive Mypy."
@@ -163,7 +162,9 @@
         "factor_runtime/**",
         "quant_runtime/**",
         "tools/panel_build_*.py",
+        "tools/_support/panel_build_*.py",
         "tools/summary_table_*.py",
+        "tools/_support/summary_table_*.py",
         "runtime_lifecycle/**",
         "trading/**"
       ],
@@ -280,7 +281,10 @@
       "patterns": [
         ".github/workflows/**",
         ".githooks/**",
+        "tools/git_path_guard.py",
+        "tools/_support/data_quality_targets.py",
         "tools/quality_gate_*.py",
+        "tools/_support/quality_gate_*.py",
         "tools/benchmark_v1_*.py",
         "tools/v1_d4_*.py",
         "tools/paper_experiments/**",
@@ -303,12 +307,14 @@
         "tools/strategy_migration_web_runtime_pair.py",
         "tools/strategy_migration_equivalence.py",
         "tools/rewrite_acceptance_*.py",
+        "tools/_support/rewrite_acceptance_*.py",
         "core/pit_data_quality.py",
         "data/pit_primitives.py",
         "data/pit_providers.py",
         "data/pit_snapshot.py",
         "data/pit_contract.py",
         "tools/output_gc*.py",
+        "tools/_support/output_gc*.py",
         "tools/cleanup_immediate.ps1",
         "temp_docx_extract/**",
         "tools/benchmark_panel_fastpath.py",

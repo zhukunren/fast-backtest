@@ -10,11 +10,11 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import tools._support.maintainability_scope as maintainability_scope  # noqa: E402
 import tools.audit_complexity as audit_complexity  # noqa: E402
 import tools.audit_maintainability as audit_maintainability  # noqa: E402
 import tools.build_validation_protocol as build_validation_protocol  # noqa: E402
 import tools.data_quality_audit as data_quality_audit  # noqa: E402
-import tools.maintainability_scope as maintainability_scope  # noqa: E402
 import tools.performance_budget as performance_budget  # noqa: E402
 import tools.run_long_window_validation as run_long_window_validation  # noqa: E402
 
@@ -42,7 +42,6 @@ def test_strategy_implementations_are_exempt_from_maintainability_gates(path: st
 @pytest.mark.parametrize(
     "path",
     [
-        "app/strategy_validation/runner.py",
         "app/strategy_validation_service.py",
         "strategies/static_check.py",
         "strategies/templates/template.py",
@@ -110,9 +109,7 @@ def test_maintainability_scope_skips_individually_inaccessible_paths(
 
     monkeypatch.setattr(Path, "is_file", _is_file)
     monkeypatch.setattr(
-        maintainability_scope.subprocess,
-        "run",
-        lambda *args, **kwargs: type("Completed", (), {"stdout": "app/readable.py\napp/blocked.py\n"})(),
+        maintainability_scope, "workspace_python_paths", lambda _root: ["app/readable.py", "app/blocked.py"]
     )
 
     assert maintainability_scope.collect_gated_python_files(tmp_path, active_roots=("app",)) == [readable]

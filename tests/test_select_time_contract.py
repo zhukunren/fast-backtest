@@ -11,15 +11,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.exceptions import DataValidationError
-from data.universe_utils import (
-    _coerce_select_time_trade_dates,
-    _parse_select_time_boundary,
-    _resolve_select_time_window,
-    _select_time_by_frame_structure,
-    _select_time_from_datetime_index,
-    _select_time_from_trade_date_column,
-    select_time,
-)
+from data.universe_utils import _coerce_select_time_trade_dates, _parse_select_time_boundary, select_time
 
 pytestmark = pytest.mark.unit
 
@@ -29,14 +21,14 @@ def test_parse_select_time_boundary_accepts_yyyymmdd_and_timestamp() -> None:
     assert _parse_select_time_boundary(pd.Timestamp("2024-01-03")) == pd.Timestamp("2024-01-03")
 
 
-def test_resolve_select_time_window_parses_boundaries_and_rejects_descending_order() -> None:
-    start, end = _resolve_select_time_window("20240102", "2024-01-03")
-
-    assert start == pd.Timestamp("2024-01-02")
-    assert end == pd.Timestamp("2024-01-03")
-
+def test_select_time_parses_boundaries_and_rejects_descending_order() -> None:
+    frame = pd.DataFrame({"trade_date": ["20240102", "20240103"]})
+    assert (
+        select_time(frame, "20240102", "2024-01-03")["trade_date"].tolist()
+        == pd.to_datetime(["20240102", "20240103"]).tolist()
+    )
     with pytest.raises(DataValidationError, match="start_time 不能晚于 end_time"):
-        _resolve_select_time_window("20240105", "20240103")
+        select_time(frame, "20240105", "20240103")
 
 
 def test_coerce_select_time_trade_dates_supports_supported_string_formats() -> None:
@@ -50,7 +42,7 @@ def test_coerce_select_time_trade_dates_supports_supported_string_formats() -> N
 def test_select_time_from_trade_date_column_filters_inclusive_window() -> None:
     df = pd.DataFrame({"trade_date": ["24/01/02", "24/01/03", "24/01/05"], "close": [10.0, 10.5, 11.0]})
 
-    result = _select_time_from_trade_date_column(df, start=pd.Timestamp("2024-01-03"), end=pd.Timestamp("2024-01-04"))
+    result = select_time(df, start_time=pd.Timestamp("2024-01-03"), end_time=pd.Timestamp("2024-01-04"))
 
     assert result["trade_date"].dt.strftime("%Y%m%d").tolist() == ["20240103"]
     assert result["close"].tolist() == [10.5]
@@ -59,7 +51,7 @@ def test_select_time_from_trade_date_column_filters_inclusive_window() -> None:
 def test_select_time_from_datetime_index_filters_inclusive_window() -> None:
     df = pd.DataFrame({"close": [10.0, 10.5, 11.0]}, index=pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-05"]))
 
-    result = _select_time_from_datetime_index(df, start=pd.Timestamp("2024-01-03"), end=pd.Timestamp("2024-01-04"))
+    result = select_time(df, start_time=pd.Timestamp("2024-01-03"), end_time=pd.Timestamp("2024-01-04"))
 
     assert result.index.tolist() == [pd.Timestamp("2024-01-03")]
     assert result["close"].tolist() == [10.5]
@@ -71,7 +63,7 @@ def test_select_time_by_frame_structure_prefers_trade_date_column_over_datetime_
         index=pd.to_datetime(["2024-01-03", "2024-01-04"]),
     )
 
-    result = _select_time_by_frame_structure(df, start=pd.Timestamp("2024-01-02"), end=pd.Timestamp("2024-01-03"))
+    result = select_time(df, start_time=pd.Timestamp("2024-01-02"), end_time=pd.Timestamp("2024-01-03"))
 
     assert result["trade_date"].dt.strftime("%Y%m%d").tolist() == ["20240102"]
     assert result["close"].tolist() == [10.0]

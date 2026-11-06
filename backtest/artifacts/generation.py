@@ -13,6 +13,8 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Iterable
 from uuid import uuid4
 
+from core.output_utils import write_json_atomic as _write_json_atomic
+
 from .catalog import ArtifactSpec, validate_catalog_path
 from .protocols import GENERATION_PROTOCOL_VERSION, RELEASE_ID
 
@@ -97,23 +99,6 @@ def _generation_dir(output_root: Path, generation_id: str) -> Path:
 
 def current_pointer_path(output_root: Path) -> Path:
     return _release_root(output_root) / _CURRENT_NAME
-
-
-def _json_bytes(payload: dict[str, Any]) -> bytes:
-    return (json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n").encode("utf-8")
-
-
-def _write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.{uuid4().hex}.tmp")
-    try:
-        tmp.write_bytes(_json_bytes(payload))
-        os.replace(tmp, path)
-    finally:
-        try:
-            tmp.unlink()
-        except FileNotFoundError:
-            pass
 
 
 def _load_json(path: Path) -> dict[str, Any]:
@@ -430,7 +415,41 @@ def list_ready_generations(output_root: Path) -> tuple[str, ...]:
     return tuple(sorted(generation_ids, key=str.casefold))
 
 
+def _relative_output_path(cfg, artifact_path: Path) -> str:
+    path = Path(artifact_path).resolve()
+    categories = (
+        ("signal_data", Path(cfg.paths.signal_data).resolve()),
+        ("stock_data", Path(cfg.paths.stock_data).resolve()),
+        ("trade_data", Path(cfg.paths.trade_data).resolve()),
+        ("return_date", Path(cfg.paths.return_date).resolve()),
+        ("return_date_with_returns", Path(cfg.paths.return_date_with_returns).resolve()),
+        ("net_value_unique_date", Path(cfg.paths.net_value_unique_date).resolve()),
+    )
+    for category, root in categories:
+        try:
+            relative = path.relative_to(root)
+        except ValueError:
+            continue
+        return PurePosixPath(category, *relative.parts).as_posix()
+    output_root = Path(cfg.paths.signal_data).resolve().parent
+    try:
+        return PurePosixPath(*path.relative_to(output_root).parts).as_posix()
+    except ValueError as exc:
+        raise ArtifactGenerationError(f"artifact source is outside configured output roots: {path}") from exc
+
+
+def artifact_source_from_output_path(cfg, path: Path, *, catalog_key: str, required: bool = True) -> ArtifactSource:
+    artifact_path = Path(path)
+    return ArtifactSource(
+        path=artifact_path,
+        relative_path=_relative_output_path(cfg, artifact_path),
+        catalog_key=str(catalog_key),
+        required=bool(required),
+    )
+
+
 __all__ = [
+    "artifact_source_from_output_path",
     "ArtifactGenerationError",
     "ArtifactSource",
     "GENERATION_PROTOCOL_VERSION",

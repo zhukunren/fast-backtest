@@ -3,61 +3,32 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from time import perf_counter
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
-if TYPE_CHECKING:
-    from tools.quality_gate_process import (
-        DEFAULT_HEARTBEAT_SECONDS,
-        elapsed_text,
-        heartbeat_interval,
-        run_live_command,
-        write_console,
-    )
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-try:
-    from quality_gate_output import ANSI_ESCAPE_RE, summarize_gate_step
-    from quality_gate_output import summarize_command_output as summarize_command_output
-    from quality_gate_plan import build_gate_commands
-
-    if not TYPE_CHECKING:
-        from quality_gate_process import (
-            DEFAULT_HEARTBEAT_SECONDS,
-            elapsed_text,
-            heartbeat_interval,
-            run_live_command,
-            write_console,
-        )
-    from quality_gate_runtime import GateCommand as GateCommand
-    from quality_gate_runtime import (
-        collect_run_identity,
-        identity_collection_ok,
-        json_out_preflight_error,
-        portable_command,
-    )
-except ModuleNotFoundError:
-    from tools.quality_gate_output import ANSI_ESCAPE_RE, summarize_gate_step
-    from tools.quality_gate_output import summarize_command_output as summarize_command_output
-    from tools.quality_gate_plan import build_gate_commands
-
-    if not TYPE_CHECKING:
-        from tools.quality_gate_process import (
-            DEFAULT_HEARTBEAT_SECONDS,
-            elapsed_text,
-            heartbeat_interval,
-            run_live_command,
-            write_console,
-        )
-    from tools.quality_gate_runtime import GateCommand as GateCommand
-    from tools.quality_gate_runtime import (
-        collect_run_identity,
-        identity_collection_ok,
-        json_out_preflight_error,
-        portable_command,
-    )
-
+from tools._support.quality_gate_output import ANSI_ESCAPE_RE, summarize_gate_step
+from tools._support.quality_gate_output import summarize_command_output as summarize_command_output
+from tools._support.quality_gate_plan import build_gate_commands
+from tools._support.quality_gate_process import (
+    DEFAULT_HEARTBEAT_SECONDS,
+    elapsed_text,
+    heartbeat_interval,
+    run_live_command,
+    write_console,
+)
+from tools._support.quality_gate_runtime import GateCommand as GateCommand
+from tools._support.quality_gate_runtime import (
+    collect_run_identity,
+    identity_collection_ok,
+    json_out_preflight_error,
+    portable_command,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 

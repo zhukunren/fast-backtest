@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
 from backtest.artifacts import output_run_lock
-from backtest.context import PreparedBacktest
 from backtest.engines import engine_registration
 from backtest.orchestration import run_prepared_backtest
 from backtest.result import CurvePayload, RunResult
@@ -47,12 +45,6 @@ class BacktestSessionOutcome:
     result: RunResult | None
 
 
-def _outcome(
-    ctx: RuntimeContext, *, strategy: StrategyLike | None = None, result: RunResult | None = None
-) -> BacktestSessionOutcome:
-    return BacktestSessionOutcome(ctx=ctx, strategy=strategy, result=result)
-
-
 def _session_output_lock(ctx: RuntimeContext):
     """Hold the shared output root through the session's final publication."""
     output_root = getattr(ctx, "output_root", None)
@@ -69,14 +61,6 @@ def _initialize_session_metadata(ctx: RuntimeContext) -> Callable[[], dict[str, 
 
     ctx.meta = ensure_meta()
     return ensure_meta
-
-
-def _bind_runtime_universe(
-    ctx: RuntimeContext, *, stock_code_list: Sequence[str] | None, fixed_rebalance: bool
-) -> tuple[str, ...] | None:
-    from .pit_session import bind_runtime_universe
-
-    return bind_runtime_universe(ctx, stock_code_list=stock_code_list, fixed_rebalance=fixed_rebalance)
 
 
 def _emit_session_progress(ctx: RuntimeContext, *, stage: str, message: str) -> None:
@@ -140,7 +124,7 @@ def _complete_successful_session(
             )
         except Exception:
             pass
-    return _outcome(ctx, strategy=strategy, result=result)
+    return BacktestSessionOutcome(ctx=ctx, strategy=strategy, result=result)
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,10 +140,6 @@ class _FailureStage:
 
 def _session_span(event_logger: Any, name: str):
     return event_logger.span(name) if event_logger is not None else nullcontext()
-
-
-def _check_session_cancelled(ctx: RuntimeContext) -> None:
-    ctx.control.check_cancelled()
 
 
 def _run_diagnostic_session(*, cfg, overrides):
@@ -267,57 +247,15 @@ def _resolve_session_universe(
     ensure_meta = _initialize_session_metadata(ctx)
     stage.value = "universe_resolution"
     _emit_session_progress(ctx, stage=stage.value, message="[RUN] 正在解析回测股票池...")
-    resolved = _bind_runtime_universe(
+    from .pit_session import bind_runtime_universe
+
+    resolved = bind_runtime_universe(
         ctx, stock_code_list=ctx.preparation.stock_code_list, fixed_rebalance=fixed_rebalance
     )
     ctx.preparation.stock_code_list = resolved
     if resolved is not None:
         _emit_session_progress(ctx, stage="universe_resolved", message=f"[RUN] 股票池解析完成: stocks={len(resolved)}")
     return ensure_meta
-
-
-def _execute_session_backtest(ctx: RuntimeContext, prepared: PreparedBacktest, *, stage: _FailureStage) -> RunResult:
-    stage.value = "run_backtest"
-    _emit_session_progress(ctx, stage=stage.value, message="[RUN] 正在执行回测...")
-    with _session_span(getattr(ctx, "event_logger", None), stage.value):
-        return run_prepared_backtest(
-            prepared,
-            execution_cache=ctx.execution_cache,
-            runtime_resources=ctx.runtime_resources,
-            control=ctx.control,
-            logger=ctx.logger,
-            run_id=ctx.run_id,
-        )
-
-
-def _collect_session_diagnostics(
-    ctx: RuntimeContext,
-    result: RunResult,
-    *,
-    diagnostics: BacktestDiagnosticsService,
-    ensure_meta: Callable[..., Any],
-    stage: _FailureStage,
-) -> None:
-    stage.value = "diagnostics"
-    _emit_session_progress(ctx, stage=stage.value, message="[RUN] 回测计算完成，正在整理结果...")
-    with _session_span(getattr(ctx, "event_logger", None), stage.value):
-        diagnostics.collect_and_write(ctx, result, ensure_meta=ensure_meta)
-
-
-def _print_session_summary(
-    ctx: RuntimeContext,
-    result: RunResult,
-    *,
-    summary: RunSummaryService,
-    print_summary: bool,
-    ensure_meta: Callable[..., Any],
-    stage: _FailureStage,
-) -> None:
-    if not print_summary:
-        return
-    stage.value = "summary"
-    with _session_span(getattr(ctx, "event_logger", None), stage.value):
-        summary.print_final_summary(ctx, result, ensure_meta=ensure_meta)
 
 
 def _run_session_body(
@@ -329,24 +267,38 @@ def _run_session_body(
     print_summary: bool,
     stage: _FailureStage,
 ) -> BacktestSessionOutcome:
-    _check_session_cancelled(ctx)
+    ctx.control.check_cancelled()
     ensure_meta = _resolve_session_universe(ctx, fixed_rebalance=preparation.fixed_rebalance, stage=stage)
-    _check_session_cancelled(ctx)
+    ctx.control.check_cancelled()
     stage.value = "prepare_backtest"
     with _session_span(getattr(ctx, "event_logger", None), stage.value):
         prepared = ctx.finish_preparation()
-    _check_session_cancelled(ctx)
-    result = _execute_session_backtest(ctx, prepared, stage=stage)
-    _check_session_cancelled(ctx)
+    ctx.control.check_cancelled()
+    stage.value = "run_backtest"
+    _emit_session_progress(ctx, stage=stage.value, message="[RUN] 正在执行回测...")
+    with _session_span(getattr(ctx, "event_logger", None), stage.value):
+        result = run_prepared_backtest(
+            prepared,
+            execution_cache=ctx.execution_cache,
+            runtime_resources=ctx.runtime_resources,
+            control=ctx.control,
+            logger=ctx.logger,
+            run_id=ctx.run_id,
+        )
+    ctx.control.check_cancelled()
     stage.value = "artifact_projection"
     with _session_span(getattr(ctx, "event_logger", None), stage.value):
         result = stage_session_result(ctx, result)
-    _check_session_cancelled(ctx)
-    _collect_session_diagnostics(ctx, result, diagnostics=diagnostics, ensure_meta=ensure_meta, stage=stage)
-    _check_session_cancelled(ctx)
-    _print_session_summary(
-        ctx, result, summary=summary, print_summary=print_summary, ensure_meta=ensure_meta, stage=stage
-    )
+    ctx.control.check_cancelled()
+    stage.value = "diagnostics"
+    _emit_session_progress(ctx, stage=stage.value, message="[RUN] 回测计算完成，正在整理结果...")
+    with _session_span(getattr(ctx, "event_logger", None), stage.value):
+        diagnostics.collect_and_write(ctx, result, ensure_meta=ensure_meta)
+    ctx.control.check_cancelled()
+    if print_summary:
+        stage.value = "summary"
+        with _session_span(getattr(ctx, "event_logger", None), stage.value):
+            summary.print_final_summary(ctx, result, ensure_meta=ensure_meta)
     stage.value = "complete_metadata"
     return _complete_successful_session(ctx, strategy=prepared.strategy, result=result)
 
@@ -374,7 +326,7 @@ def _run_backtest_session_impl(
             session_config_scope(cfg),
             runtime_flags_scope(quiet=bool(cfg.run.quiet), tag_log_path=ctx.tag_log_path, sync_env=False),
         ):
-            _check_session_cancelled(ctx)
+            ctx.control.check_cancelled()
             stage.value = "run_start"
             event_logger = getattr(ctx, "event_logger", None)
             if event_logger is not None:
@@ -394,7 +346,7 @@ def _run_backtest_session_impl(
             if not bootstrap.validate_and_log_config(ctx):
                 if event_logger is not None:
                     event_logger.emit("run_failed", stage="config_validation", status="failed")
-                return _outcome(ctx)
+                return BacktestSessionOutcome(ctx=ctx, strategy=None, result=None)
 
             stage.value = "run_start_logging"
             bootstrap.log_run_start(ctx)
@@ -407,7 +359,7 @@ def _run_backtest_session_impl(
                 stage=stage,
             )
             if not preparation.ready:
-                return _outcome(ctx)
+                return BacktestSessionOutcome(ctx=ctx, strategy=None, result=None)
             return _run_session_body(
                 ctx,
                 preparation=preparation,

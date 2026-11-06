@@ -21,6 +21,43 @@ from tools.verify_changed import (
 pytestmark = pytest.mark.unit
 
 
+def test_confirmed_strategy_deletion_uses_catalog_checks_without_a_dead_backtest_target(monkeypatch) -> None:
+    from tools import verify_changed
+
+    removed = "web/strategy_library/removed_owner/strategy.py"
+    monkeypatch.setattr(verify_changed, "_is_file_or_unreadable", lambda path: False)
+    monkeypatch.setattr(verify_changed, "_deleted_strategy_paths", lambda: {removed})
+    plan = build_plan([removed])
+    assert "strategy_backtest" not in plan.local_gates
+    assert "python_format" not in plan.local_gates
+    assert {"strategy_catalog", "web_tests"} <= set(plan.local_gates)
+    assert plan.ci_gates == ("full_ci",)
+    assert _runnable_gate("strategy_catalog", plan.changed_paths)[0][-3:] == [
+        "tests/test_strategy_inventory.py",
+        "web/tests/test_strategy_description_contract.py",
+        "-q",
+    ]
+
+
+def test_missing_unconfirmed_strategy_keeps_its_required_backtest(monkeypatch) -> None:
+    from tools import verify_changed
+
+    monkeypatch.setattr(verify_changed, "_is_file_or_unreadable", lambda path: False)
+    monkeypatch.setattr(verify_changed, "_deleted_strategy_paths", lambda: set())
+    assert "strategy_backtest" in build_plan(["strategy_library/generated/unknown.py"]).local_gates
+
+
+def test_local_formatting_targets_changed_sources_and_preserves_global_style_checks(monkeypatch) -> None:
+    from tools import verify_changed
+    from tools._support.quality_gate_plan import ACTIVE_LINT_PATHS
+
+    monkeypatch.setattr(verify_changed, "_is_file_or_unreadable", lambda path: True)
+    command, _ = _runnable_gate("python_format", ["app/runtime.py"])
+    assert command[5:] == ["app/runtime.py"]
+    command, _ = _runnable_gate("python_format", ["app/runtime.py", "pyproject.toml"])
+    assert command[5:] == list(ACTIVE_LINT_PATHS)
+
+
 def test_change_impact_manifest_is_well_formed_and_unique() -> None:
     rules, default_rule, authority_docs = load_manifest()
 
@@ -53,7 +90,11 @@ def test_companion_strategy_skill_uses_the_authoring_validation_contract(relativ
         ("web/domains/factors/templates.py", {"authoring", "web_tests"}),
         ("web/domains/factors/routes.py", {"authoring", "web_tests"}),
         ("tools/check_topn_slice.py", {"governance_tests", "full_local"}),
+        ("tools/syntax_check.py", {"governance_tests", "full_local"}),
         ("tools/benchmark_quant_runtime.py", {"governance_tests", "full_local"}),
+        ("tools/git_path_guard.py", {"governance_tests", "full_local"}),
+        ("tools/_support/data_quality_targets.py", {"governance_tests", "full_local"}),
+        ("web/library_queue_runtime.py", {"web_tests", "offline_smoke", "perf", "hotpath", "topn"}),
         (".gitignore", {"governance_tests", "full_local"}),
         (".editorconfig", {"python_format", "frontend_format", "governance_tests"}),
         ("pyproject.toml", {"python_format", "frontend_format", "full_local"}),
@@ -297,7 +338,8 @@ def test_ruff_only_batches_large_staged_path_sets(monkeypatch) -> None:
     monkeypatch.setattr(verify_changed.subprocess, "run", run)
     assert verify_changed.main(["--staged", "--ruff-only"]) == 0
     assert len(commands) > 1
-    assert tuple(path for command in commands for path in command[4:]) == paths
+    assert all(command[4] == "--force-exclude" for command in commands)
+    assert tuple(path for command in commands for path in command[5:]) == paths
 
 
 def test_ruff_only_propagates_batch_failure(monkeypatch) -> None:
@@ -315,3 +357,26 @@ def test_ruff_only_propagates_batch_failure(monkeypatch) -> None:
     monkeypatch.setattr(verify_changed.subprocess, "run", run)
     assert verify_changed.main(["--staged", "--ruff-only"]) == 2
     assert len(commands) == 1
+
+
+@pytest.mark.parametrize(
+    ("relative", "expected_returncode"),
+    (
+        ("strategy_library/generated/example.py", 0),
+        ("web/strategy_library/example/strategy.py", 0),
+        ("core/example.py", 1),
+    ),
+)
+def test_explicit_lint_paths_respect_existing_exclusions(tmp_path, monkeypatch, relative, expected_returncode):
+    from tools import verify_changed
+
+    (tmp_path / "pyproject.toml").write_bytes((verify_changed.ROOT / "pyproject.toml").read_bytes())
+    source = tmp_path / relative
+    source.parent.mkdir(parents=True)
+    source.write_text("def example():\n    unused = 1\n", encoding="utf-8")
+    monkeypatch.setattr(verify_changed, "ROOT", tmp_path)
+    monkeypatch.setattr(verify_changed, "collect_changed_paths", lambda **kwargs: (relative,))
+
+    assert verify_changed.main(["--staged", "--ruff-only"]) == expected_returncode
+    command, cwd = verify_changed._runnable_gate("ruff", (relative,))
+    assert verify_changed.subprocess.run(command, cwd=cwd, check=False).returncode == expected_returncode

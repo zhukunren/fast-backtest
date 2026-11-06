@@ -53,6 +53,7 @@ TopN 仅使用信号时点数据，成交约束由执行层统一处理。旧的
 **Web 策略库**
 - 策略工作台：搜索与列表优先，研究聚焦固定展示在索引右侧，筛选按需展开，已选条件可单独移除；支持表头排序、批量回测和手机浏览
 - 策略库批量回测默认使用单 worker、6 GiB 预算；Windows 同时检查物理启动余量与可提交内存，每个策略保留 Web 导出与正式缓存发布两段流程，部署参数见 `web/README.md`
+- 程序化批量提交统一使用 `web.library_queue_runtime.submit_library_backtest`；按返回的 task id 查询和取消任务。
 - 详情页面：先看收益和回撤，更多指标附解释；支持可缩放/全屏净值图、持仓、成交明细，返回时保留目录筛选
 - 详情阅读：固定页签和当前位置，长分析按需展开；工程错误以简明状态呈现，技术详情按需查看
 - 策略对比：同时比较 2-4 个策略的净值、超额收益、相关性
@@ -483,8 +484,8 @@ python tools\smoke_full_public_repo.py
 **性能基准**
 
 当前 canonical 性能验证统一使用 `tools/perf_smoke.py`、`tools/hotpath_smoke.py`、
-`tools/profile_backtest.py` 和 `tools/benchmark_quant_runtime.py`；`tools/benchmark_parallel.py` 与
-`tools/benchmark_codex_strategy.py` 用于可选的单次 Panel 并行 A/B 测量。历史 panel-native 配对报告和
+`tools/profile_backtest.py` 和 `tools/benchmark_quant_runtime.py`；`tools/benchmark_parallel.py` 通过
+`--strategy-module`、`--threads` 和 `--timeout` 选择可选的 Panel 并行 A/B 测量。历史 panel-native 配对报告和
 冻结输入仍保留在 `output/` 或外部发布归档中，对应的旧 runner 不再作为日常命令维护。
 
 ## 研究可复现性
@@ -531,13 +532,20 @@ main.py → app/ → backtest/orchestration/ → engines/ → result/
 
 ## 文档
 
+日常维护从 [工具索引](tools/INDEX.md) 开始；职责见 [模块所有权](docs/architecture/MODULE_OWNERSHIP.md#维护范围与功能保留)。
+常用任务入口见 [工具说明](tools/README.md)；内部实现位于 `tools/_support/`，实验记录统一用 `experiments.py list/compare`。
+默认源码扫描共用 Git 已跟踪和未忽略的文件集合；语法检查仍支持显式指定文件或目录。
+临时策略包和一次性工具副本由归档保存；公开交易段提取与日期筛选接口继续有效。
+期末估值与 TopN 使用现有边界、账户和配置回归，入口见 [验证合同](docs/validation/pydantic.md#审计入口)。
+策略目录可正常增删，框架用最小样例回归；冻结验收与执行信任独立，详见 [验证手册](docs/handbook.md#11-验证)。
+
 - **操作手册**：`docs/handbook.md`（V1 运行合同、配置、验证）
 - **架构**：`docs/architecture/CURRENT_ARCHITECTURE.md`
 - **架构图与调用图**：`docs/architecture/DIAGRAMS.md`
 - **策略作者资料**：`strategies/templates/README.md`（唯一入口、合同、能力与按需参考）
 - **变更路由**：`docs/CHANGE_RECIPES.md`（变更 → 验证映射）
 - **产品边界**：`docs/PRODUCT_BOUNDARY.md`
-- **工具索引**：`tools/INDEX.md`（110 个 Python 文件分类）
+- **工具索引**：`tools/INDEX.md`（按职责分类，清单由登记表派生）
 - **论文材料**：`docs/paper_submission/README.md`
 - **中科院二区研究设计 V3**：[研究计划](docs/paper_submission/CAS_Q2_RESEARCH_PLAN_V3.md)与[执行交接](docs/paper_submission/CAS_Q2_EXECUTION_BRIEF_V3.md)；当前为待实施的反例缩减与修复效用研究，不是已完成实验。
 - **ESWA V4 实验协议**：`docs/paper_submission/ESWA_EXECUTABLE_PROTOCOL.md`

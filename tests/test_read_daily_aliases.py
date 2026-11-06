@@ -3,6 +3,7 @@ from __future__ import annotations
 import sys
 from dataclasses import FrozenInstanceError
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pandas as pd
@@ -16,10 +17,25 @@ if str(ROOT) not in sys.path:
 from core.exceptions import DataSourceError, DataValidationError, PriceDataError
 from data import market_data, market_data_frames, market_data_mysql
 from data.market_data import read_daily_from_mysql
-from tests_support.read_daily_aliases import make_cfg as _make_cfg
-from tests_support.read_daily_aliases import mysql_context as _mysql_context
 
 pytestmark = pytest.mark.unit
+
+
+def _make_cfg():
+    return SimpleNamespace(mysql=SimpleNamespace(stock_db="stock_data", index_db="index_data"))
+
+
+def _mysql_context(
+    *,
+    db_name: str = "stock_data",
+    code_label: str = "symbol_code",
+    code_value: str = "AAA.SZ",
+    start_date: str | None = "20240101",
+    end_date: str | None = "20240131",
+):
+    return market_data._MysqlReadContext(
+        db_name=db_name, code_label=code_label, code_value=code_value, start_date=start_date, end_date=end_date
+    )
 
 
 def test_mysql_read_context_is_frozen_and_slotted() -> None:

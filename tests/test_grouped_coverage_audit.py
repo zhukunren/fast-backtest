@@ -3,10 +3,8 @@ from __future__ import annotations
 import configparser
 import copy
 import fnmatch
-import importlib.util
 import json
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -14,19 +12,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _load_tool(name: str):
-    path = ROOT / "tools" / f"{name}.py"
-    spec = importlib.util.spec_from_file_location(name, path)
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-grouping = _load_tool("coverage_grouping")
-audit = _load_tool("audit_grouped_coverage")
+from tools import audit_grouped_coverage as audit
+from tools._support import coverage_grouping as grouping
 
 GROUP_NAMES = (
     "config_contracts",

@@ -41,7 +41,7 @@ class ToolJobs:
                 raise TaskOwnershipError("foreign research job")
             action(payload)
 
-        return self.lease._state._mutate_lease(self.lease, owned)
+        return self.lease.mutate(owned)
 
     def submit(self, kind, arguments, source_path, output):
         self._check()

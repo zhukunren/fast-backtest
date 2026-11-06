@@ -60,12 +60,13 @@ def test_dynamic_target_weight_agent_run_publishes_target_and_actual_artifacts(t
     assert panel_manifest["source_config_hash"]
 
     result = run_agent_strategy_backtest(
-        module_or_path="strategy_library.generated.target_weight_reference",
+        module_or_path="strategy_library.builtin.target_weight_smoke",
         start_time="20250102",
         end_time="20250331",
         output_dir=output_dir,
         panel_path=str(panel_path),
         extra_overrides=_dynamic_overrides(),
+        allow_outside_generated=True,
     )
 
     assert result["ok"] is True, result
@@ -107,7 +108,8 @@ def test_dynamic_target_weight_worker_flag_runs_the_supported_curve_contract(
     rc = agent_backtest_main(
         [
             "--module",
-            "strategy_library.generated.target_weight_reference",
+            "strategy_library.builtin.target_weight_smoke",
+            "--allow-outside-generated",
             "--start-time",
             "20250102",
             "--end-time",
@@ -141,7 +143,8 @@ def test_dynamic_target_weight_worker_assess_flag_uses_actual_ledger_assessment(
     rc = agent_backtest_main(
         [
             "--module",
-            "strategy_library.generated.target_weight_reference",
+            "strategy_library.builtin.target_weight_smoke",
+            "--allow-outside-generated",
             "--start-time",
             "20250102",
             "--end-time",

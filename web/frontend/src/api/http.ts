@@ -87,32 +87,14 @@ export async function postJson<T>(
     body: JSON.stringify(payload ?? {}),
   })
 
-  let data: T | null = null
-  try {
-    data = (await response.json()) as T
-  } catch {
-    data = null
-  }
-
-  return {
-    ok: response.ok,
-    status: response.status,
-    data,
-  }
+  return responseJsonResult<T>(response)
 }
 
 async function responseJsonResult<T>(response: Response): Promise<JsonResult<T>> {
-  let data: T | null = null
-  try {
-    data = (await response.json()) as T
-  } catch {
-    data = null
-  }
-
   return {
     ok: response.ok,
     status: response.status,
-    data,
+    data: (await readResponsePayload(response)) as T | null,
   }
 }
 

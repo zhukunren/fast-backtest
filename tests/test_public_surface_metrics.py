@@ -5,10 +5,10 @@ from pathlib import Path
 
 import pytest
 
+from tools._support.module_inventory import tool_paths_for_category
+from tools._support.public_surface_metrics import collect_public_surface_metrics
 from tools.change_surface_metrics import aggregate_change_surface_metrics
 from tools.change_surface_metrics import main as change_surface_metrics_main
-from tools.module_inventory import tool_paths_for_category
-from tools.public_surface_metrics import collect_public_surface_metrics
 
 ROOT = Path(__file__).resolve().parents[1]
 INVENTORY_PATH = ROOT / "config" / "module_inventory.json"

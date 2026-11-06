@@ -5,13 +5,9 @@ from __future__ import annotations
 from flask import Blueprint, jsonify, request
 
 from web.log_service import log_event
-from web.maintenance_service import (
-    MaintenanceRequestError,
-    get_maintenance_progress,
-    get_repository_status,
-    start_data_update,
-    start_version_update,
-)
+from web.maintenance_common import MaintenanceRequestError, get_maintenance_progress
+from web.maintenance_data import start_data_update
+from web.repository_update import get_repository_status, start_version_update
 from web.request_security import authorize_sensitive_request
 from web.strategy_admin_service import delete_strategy, install_uploaded_strategy, rename_strategy
 from web.task_gate import exclusive_maintenance_task, reject_maintenance_submission_if_busy

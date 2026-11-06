@@ -13,7 +13,9 @@ from .incomplete_ohlcv import (
     apply_incomplete_ohlcv_policy,
     attach_incomplete_ohlcv_diagnostic,
 )
+from .local_source import _clean_local_requested_columns as _clean_requested_columns
 from .local_source import _coerce_trade_date_series
+from .local_source import _dedupe_local_requested_columns as _dedupe_requested_columns
 from .mysql_support import _quote_sql_identifier
 from .trade_calendar import _parse_date_yyyymmdd_or_iso
 
@@ -41,18 +43,6 @@ def _ths_index_daily_table_candidates(ths_index_code: str) -> list[str]:
     return candidates
 
 
-def _dedupe_requested_columns(raw_cols: list[str]) -> list[str]:
-    seen = set()
-    wanted_cols: list[str] = []
-    for c in raw_cols:
-        cl = str(c).lower()
-        if cl in seen:
-            continue
-        seen.add(cl)
-        wanted_cols.append(c)
-    return wanted_cols
-
-
 def _ensure_trade_date_requested(raw_cols: list[str]) -> list[str]:
     if any(str(c).lower() == "trade_date" for c in raw_cols):
         return raw_cols
@@ -60,17 +50,6 @@ def _ensure_trade_date_requested(raw_cols: list[str]) -> list[str]:
 
 
 _DEFAULT_OHLCV_BASE_COLS = ("trade_date", "stock_code", "open", "high", "low", "close")
-
-
-def _clean_requested_columns(columns: Optional[list[str]]) -> list[str]:
-    raw_cols: list[str] = []
-    for c in columns or []:
-        if c is None:
-            continue
-        cs = str(c).strip()
-        if cs:
-            raw_cols.append(cs)
-    return raw_cols
 
 
 def _normalize_ohlcv_output_column_name(column: str) -> str:

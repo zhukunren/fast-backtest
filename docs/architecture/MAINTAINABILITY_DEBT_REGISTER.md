@@ -82,7 +82,7 @@ execution/netvalue/trading `80.98%`、orchestration/allocation `80.75%`、strate
 的渐进 Mypy；500 行、复杂度和运行时模块棘轮均未变化。
 
 正式 coverage 对账时，manifest 中的 overall/六组 statement、branch、combined floor 必须与
-`tools/coverage_grouping.py` 的独立 V1 精确合同逐项一致。普通产品改动不主动调整这两处；专门治理时
+`tools/_support/coverage_grouping.py` 的独立 V1 精确合同逐项一致。普通产品改动不主动调整这两处；专门治理时
 必须成对修改，不能单独降低 JSON、保留旧合同或把 floor 置零。
 
 `WP-41` 将 7 个重叠 Web 策略的所有权固定到根 `strategy_library`，以 LF-normalized SHA-256
@@ -116,9 +116,9 @@ orchestration/allocation `85.11 / 68.28 / 80.75`，strategies runtime/static
 `45.66 / 54.76 / 47.86`，Web backend `80.01 / 66.25 / 76.28`；未降低任何门槛。
 
 2026-07-27 的 QI-40 将 Web 请求/路由职责、固定调仓合同、配置校验和行情 panel 过滤解析器
-收口到各自 owner，并采用 `tools/maintainability_scope.py` 统一两个审计器的范围。当前受控存量为
+收口到各自 owner，并采用 `tools/_support/maintainability_scope.py` 统一两个审计器的范围。当前受控存量为
 `49` 个 / `38,406` 行，复杂度为 `31` 个 / excess `135` / max `29`，硬热点仍为 `0 / 0`。
-本轮按 `tools/maintainability_scope.py` 将 Codex 策略生产面从 size/complexity 棘轮中显式移除；
+本轮按 `tools/_support/maintainability_scope.py` 将 Codex 策略生产面从 size/complexity 棘轮中显式移除；
 豁免只覆盖模板、authoring、策略静态检查、具体策略、canonical Codex 策略工具及其专项测试，
 不覆盖普通策略运行框架或共享 helper。该范围仍接受源码安全、因果性、schema、信号、coverage、
 性能和研究治理门禁。
@@ -179,25 +179,25 @@ facade 保留缓存和 detail 读取。500 行存量进一步收紧为 `47 / 35,
 `37 / excess 125 / max 26`，并由 catalog/持久化回归覆盖行为等价性。
 
 同日完成 WP-44 第一阶段：将 SQL/schema policy、upsert、连接池和 MySQL preflight 迁入
-`tools/update_data_storage.py`，`tools/update_data.py` 降至 877 行，storage owner 为 427 行；
+`tools/_support/update_data_storage.py`，`tools/update_data.py` 降至 877 行，storage owner 为 427 行；
 500 行存量总行数收紧为 `47 / 35,105`，复杂度保持 `37 / excess 125 / max 26`。入口仍通过
 `update_data_runner.bind_runtime` 暴露旧变量，runner 的 token/config 与缺口编排拆分留待 WP-44
 后续阶段，不能把本阶段当作全量完成。
 
 同日完成 WP-44 第二阶段：将缺口扫描、增量起点和回补确认迁入
-`tools/update_data_gaps.py`，并以 `GapRuntime` 显式声明数据库、交易日历、停牌查询和日志依赖；
-`tools/update_data_runner.py` 降至 781 行，gap owner 为 227 行，500 行存量进一步收紧为
+`tools/_support/update_data_gaps.py`，并以 `GapRuntime` 显式声明数据库、交易日历、停牌查询和日志依赖；
+`tools/_support/update_data_runner.py` 降至 781 行，gap owner 为 227 行，500 行存量进一步收紧为
 `47 / 34,997`，复杂度保持 `37 / excess 125 / max 26`。旧 `bind_runtime` 仍是待治理边界，
 token/config 与批量编排尚未迁移，WP-44 继续保持未完成状态。
 
 同日完成 WP-44 第三阶段：将 TuShare token pool、限流冷却、API dispatch、重试和区间拆分迁入
-`tools/update_data_client.py` 的 `ClientRuntime`；`tools/update_data.py` 降至 678 行，client owner
+`tools/_support/update_data_client.py` 的 `ClientRuntime`；`tools/update_data.py` 降至 678 行，client owner
 为 462 行，500 行存量收紧为 `47 / 34,798`，复杂度保持 `37 / excess 125 / max 26`。入口旧函数
 签名仍由适配层保留，`update_data_runner.bind_runtime` 和批量 CLI 状态尚未删除，WP-44 仍未完成。
 
-同日完成 WP-44 第四阶段并关闭工作包：`tools/update_data_runtime.py` 以单一 typed `UpdateRuntime`
+同日完成 WP-44 第四阶段并关闭工作包：`tools/_support/update_data_runtime.py` 以单一 typed `UpdateRuntime`
 取代 runner 内 40 个复制 globals、`bind_runtime` 和反向回写函数；CLI 覆盖直接更新 runtime 并显式
-publish 到入口 owner。`tools/update_data_runner.py` 为 767 行、runtime owner 为 126 行，500 行存量
+publish 到入口 owner。`tools/_support/update_data_runner.py` 为 767 行、runtime owner 为 126 行，500 行存量
 收紧为 `47 / 34,785`，复杂度保持 `37 / excess 125 / max 26`。数据更新 19 项聚焦回归、五个 owner
 渐进 Mypy、`2322 passed / 2 skipped / 62 deselected` 主测试、Web 382 项和 quick required gate 均通过；
 手动 TopN 仍因缺少 `merged_signals.csv` 输入而未执行，不影响本工作包的数据更新行为等价结论。
@@ -281,6 +281,9 @@ owner identity/去重合同测试，既有 broker/assess 回归保持通过。WP
 原有 API/语义。渐进 Mypy 清单扩展至 28 个文件，维护性基线收紧为 `41 / 29,614`，复杂度 excess
 收紧为 `122`（hotspots `37`、max `26`），硬热点仍为零。WP-47 的实现与本地回归已完成；正式发布
 证据和跨进程部署隔离仍不属于本轮关闭条件。
+
+2026-11-06 退役上述旧顺序线程链，批量提交与资源调度统一由 `web.library_queue_runtime` 所有，
+股票基础数据 scope 由独立 worker 所有；有效回归迁到现用队列，单策略执行与失败发布继续由 `web.library_runtime` 所有。
 
 2026-09-01 完成 WP-48 的测试与研究工具收口：保留 Web runtime 的聚焦测试，移除已完成发布流程的
 论文实验、D4 和 panel-native 配对 runner 及其专用测试；历史报告继续由 `output/` 或外部 release

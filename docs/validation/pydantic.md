@@ -120,7 +120,7 @@ rule/factor/panel scaffold 必须通过 agent backtest、正式 descriptor、引
 缺少源码身份时不得缓存。模块依赖扫描覆盖全部策略 owner，正式 loader 在导入前拒绝跨策略公式依赖。
 这些测试属于 `llm_authoring_gate`，原有命令、scaffold、offline 与动态仓位覆盖继续保留。
 
-门禁进度由 `tools/quality_gate_process.py` 同时读取 stdout/stderr 并即时转发；无输出阶段仍有耗时心跳。
+门禁进度由 `tools/_support/quality_gate_process.py` 同时读取 stdout/stderr 并即时转发；无输出阶段仍有耗时心跳。
 心跳、阶段编号和耗时排行不写入子进程捕获内容，不参与 pytest、coverage 或 performance 摘要解析。
 原返回码、失败中止规则、手工验证项、canonical 命令、源码身份检查与 schema-v2 报告保持。
 专项测试验证未换行内容在子进程退出前可见、UTF-8 分块与换行兼容、大量双流输出、静默心跳、
@@ -568,7 +568,7 @@ python tools/data_quality_audit.py --target panel-native-storage
 python tools/data_quality_audit.py --target panel-manifest --input data/panel_cache/stock_daily.parquet
 python tools/data_quality_audit.py --target point-in-time --input output/features.csv --available-at-col available_at
 python tools/data_quality_audit.py --target pit-dataset --input tests/fixtures/pit/universe.csv
-python tools/audit_mark_to_market_paths.py --json-out output/tools/p5_mark_to_market_path_audit.json
+python -m pytest tests/test_retired_compatibility_paths.py tests/test_panel_native_selection.py tests/test_offline_accounting_invariants.py tests/test_config_validation.py tests/test_dynamic_target_preflight.py -q
 python tools/run_curated_regression.py --group gate
 ```
 
@@ -642,7 +642,7 @@ artifact contract 或外部验证的既有要求。
   保持 82%，不能用降低现有 75% 门槛替代分组改善。2026-08-07 overall 实测
   statement/branch/combined 为 `85.48 / 70.52 / 81.68`，活动 overall floor 为
   `84.70 / 70.30 / 81.05`；策略组实测 `83.98 / 65.30 / 79.34`，floor 为
-  `83.80 / 65.10 / 79.10`。manifest floor 必须与 `tools/coverage_grouping.py` 的独立 V1 精确合同及
+  `83.80 / 65.10 / 79.10`。manifest floor 必须与 `tools/_support/coverage_grouping.py` 的独立 V1 精确合同及
   回归测试锚点一致，单独回退任一侧都会失败。
 - `docs/agent/CODEX_ONLY_WORKFLOW.md` 中的 campaign、shortlist freeze、sealed holdout、
   Bonferroni 和 engine/protocol 可比性同样属于显式正式研究治理，不属于普通策略生产或 Pydantic
@@ -677,10 +677,12 @@ artifact contract 或外部验证的既有要求。
   写保护，`QuoteStore` 验证位置与日期 lookup。`ArtifactPolicy.NONE` 不物化报告 DataFrame，`FULL`
   只在 portfolio 完成后投影；两者的财务结果必须完全一致。
 - 原生算子的数值与并行合同同样独立于 Pydantic：`tests/test_native_strategy_profiles.py` 覆盖大数值小波动、
-  缺失值、股票边界、日期分组和按需计算；`tests/test_frame_compute_contract.py` 覆盖重叠 builder 的
+  缺失值、股票边界、日期分组与原生 kernel/graph 契约；`tests/test_frame_compute_contract.py` 覆盖重叠 builder 的
   copy-on-write 隔离与异常恢复；`tests/test_plan_cache.py` 覆盖节点身份、顺序、股票分区、single-flight
   和生产入口不写整段 feature/signal 缓存。数值修复必须对照独立参考算法，性能优化仍需保留固定 owner
   的金融结果对照。
+  旧 Web 家族共享公式层已退役；日期归约以 NumPy/Pandas 独立 oracle 验证，串并行 exact 覆盖当前目录，
+  固定模板另验证真实工作线程执行。旧命名空间继续被策略源码依赖策略拒绝。
   `tests/test_parallel_integration.py` 使用隔离的本地数据与输出目录，确认并行分支实际执行并比较金融
   payload/digest；不得以执行本机 `main.py` 成功或产生 stdout 代替确定性验证。
 - 节点缓存与融合的优化必须保留数组所有权和完整身份：`tests/test_execution_cache_nodes.py` 覆盖默认
@@ -783,6 +785,10 @@ artifact contract 或外部验证的既有要求。
 - pre-commit 的 `verify_changed.py --staged --ruff-only` 按 UTF-16 命令长度分批检查 staged Python
   路径，避免 Windows 大批量提交超过进程命令长度限制。全部路径仍进入 Ruff，任一批失败即阻断提交；
   分批不修改检查规则、文件范围或 required CI。
+  显式文件 lint 使用 `--force-exclude` 遵循现有 Ruff 排除配置；生成策略仍受格式、作者合同和目标回测验证。
+  V2/V3 已为仓库外独立项目，旧仓库内轨道路径检查已退役；pre-commit 继续执行上述 staged 检查。
+- Web 批量回归直接覆盖 `submit_library_backtest`、队列和独立 worker：名称筛选、日期覆盖、
+  preflight、初始化失败与过期租约发布阻断均在现用链路验证。已删除的顺序线程链不再单独维护测试和类型清单。
 - pytest 在测试模块导入前隔离继承的产品配置和动态 credential 环境键，并把 Web task SQLite 绑定到本次
   basetemp；需要验证环境覆盖的测试必须用 `monkeypatch` 或 `temporary_env` 显式设置，不能依赖宿主残留值。
 - 策略生产结果先满足规则类产品边界：使用显式因果公式、描述性统计、排序和布尔条件；不得训练或运行
@@ -817,7 +823,7 @@ artifact contract 或外部验证的既有要求。
   `--campaign-db` 优先于 protocol 值，但受同一目录边界约束。
 - 源码安全、敏感配置拒绝和输出目录隔离不受 profile 或 `PYDANTIC_VALIDATE` 开关影响。静态检查
   只保留有限、确定性的源码检查；导入、loader、factory 和运行期 schema 问题由真实框架报告。
-- `core.schema` 保持轻量，只保留 attrs、sort helper 和 `SignalSchema`。
+- `core.schema` 只保留 attrs 和 sort helper；信号必需列与方向校验由 `core.dataframe_schema` 执行。
 - pandas-heavy 规范化逻辑在 `core.dataframe_schema`。
 - `core.validation` 只在校验开关开启且实际调用 `maybe_validate_*()` 时加载 Pydantic 模型。
 - `../engine_v2/` 独立项目不参与主项目 Pydantic 行级校验链。
@@ -847,9 +853,75 @@ artifact contract 或外部验证的既有要求。
   规范化 key + bitemporal date 唯一性、行序和开放区间；`PitSnapshot` 在显式 root/id/version 下对
   manifest、数据列、行数和 SHA-256 做 fail-closed 校验。空 PIT 配置保持当前 Web/Panel sidecar 身份。
 
+## 维护面收敛验证
+
+工具根层只保留命令，内部实现位于 `tools/_support/`；CLI 退出码、输出 schema、验证门槛和资源保护保持。
+实验列表/对比合并为 `tools/experiments.py list/compare`；专用策略基准由通用基准的参数组合替代。
+验收驱动快照同时登记根入口、内部模块与包初始化文件；历史冻结来源不自动迁移。
+
+工具索引由唯一 inventory 派生，保持入口覆盖并拒绝重复键；见 `test_tools_index.py`、`test_module_inventory.py`。
+模块、依赖、维护性、默认语法检查和工具索引共用源码发现；Git 的 NUL 分隔路径须保留中文、空格和
+已跟踪的忽略文件，排除已删除条目及未跟踪的忽略产物。显式语法检查仍接受指定文件，Git 不可用时
+保留文件系统回退。`test_module_inventory.py` 覆盖这些消费者，治理门禁同时执行该组与维护性回归。
+离线 manifest 直接复用 `core.panel_identity`，以已有 fixture 身份对照及正式 reader 验证，避免复制波动字段清单。
+Web 共用市场状态与回撤实现，输出事务直接使用 `core.output_lock`；导出、页面和取消/失败恢复合同保持。
+配对报告与研究审计的结构整理由 `test_rewrite_acceptance_capture.py`、`test_paper_q2_evidence.py` 验证，
+保持协议身份、原始样本、盲评时序、资源保护与金融口径。模块归属、依赖、复杂度及 required CI 门槛不变。
+摘要与执行辅助归并须通过摘要、评估权重、现金报价、风险账本及产物发布专项回归；六引擎的 11 个
+受支持模式组合以同一离线 fixture 对照完整金融 payload 和输入哈希，逐项 exact。此局部对照不替代
+正式全市场及性能验收；导入边界验证实际领域归属，不固定 helper 文件拆分。
+期末估值默认值通过真实配置校验入口检查；Web 缓存尝试记录通过实际发布 owner 验证原有身份、错误和
+激活标志。共享原子 JSON 写入由行情快照、产物发布及失败恢复回归覆盖。退役路径移出登记与覆盖分组，
+现役不变量、覆盖率门槛及 required CI 保持原要求。
+旧交易窗测试改为调用实际 TradePlan、面板输入和段落报告；公开原始提取保留额外卖后日、段末估值、
+缺量补列及异常合同。`select_time` 的日期列/索引优先级与包含端点行为继续验证。
+会话通知失败按实际金融内容验证成功结果，允许发布边界返回既有不可变副本；取消和清理断言保留。
+共享测试夹具与合并后的热路径测试保留原场景和断言，不以减少测试覆盖换取源码缩减。
+产品契约按当前目录逐项检查来源，不固定历史策略数量；模板、原生图与最小样例覆盖退休目录曾承担的
+通用能力。并行回归使用可调度的原生图验证真实任务分派，同时保留跨截面与串并行金融 exact 检查。
+行情读取去重须保留 local CSV 新鲜度、MySQL `read_stale` 与完整窗口覆盖要求；差分同时核对帧、诊断 attrs、
+缓存参数、日志及异常类别/文本。成交原始遍历共享后，ledger/Web 仍分别验证日期转换、订单数字后缀排序、
+风险成交去重、同日双向成交、数量/价格精度、非有限值及缺失费用，输入帧不可被改写。
+风险目标去重须逐入口对照数量、卖后现金/权益、lot 容差、异常、调用顺序与完整账本；不合并估值/成交价格及买入 guard。
+风险私有辅助合回各自执行模块时，原有成交、拒单、风险事件及日末快照回归继续直接覆盖实际实现，coverage 分组与门槛保持。
+持仓投影对照完整 payload 的类型、键/行序和输入帧，覆盖初始资产、费用、显式 None 与日收益回退及空动态持仓。
+作者回测反馈直接读取当前 `RunResult` 的 typed payload；single/curve/assess 的正常结果与缺失输出默认值
+由 `test_agent_strategy_backtest_tool.py` 覆盖。验证 case 由 service 直接运行，现有会话注入、配置隔离、
+指标序列化与错误反馈通过 `test_strategy_validation_service.py`，导入边界检查实际 owner。
+批量调度合并须对照子结果 JSON、CSV、checkpoint、完成顺序和中断清理；单 worker 不套用多 worker 的
+内存预算或 `KERNEL_THREADS` 覆盖。catalog metadata 复用同时核对完整 payload、字段顺序和状态回退，
+只减少同一 snapshot 的重复读取，不放宽输出白名单。
+数据更新去除跨模块状态桥后，CLI 覆盖、逐标的重试、token pool、缺口回补及 SQL/upsert 仍通过
+`test_update_data*` 的无真实服务合同验证；配置由入口持有，日期查询和接口声明在原有 storage/client 验证。
+离线 smoke/owner 捕获去重须核对配置、模式、调用顺序和真实 fixture 金融 digest；保留各自的
+策略重载、动态目标政策、产物发布、异常与 reset 作用范围，不用 smoke 成功替代 exact 验收。
+任务存储收口须验证列表过滤/顺序、外部取消事务内授权、缺失/过期任务、取消与完成竞态，以及跨实例
+幂等预算和旧 worker 拒绝。取消请求不改写 payload 的租约时间，不能借取消动作复活已过期 owner。
+隔离恢复还须核对容器删除顺序、删除后 owner/名称/running/记录变化与损坏 JSON 的拒绝；追问验证
+预检后状态变化、并发 FIFO/序列及 16 条队列边界。事务差分包含真实 execute/commit/rollback/close
+事件和注入故障，保留早返回提交、显式回滚与仅关闭的不同政策，不把这些轨迹归一化成同一种清理。
+manifest 归并继续核对 JSON 字节、必需/可选产物、hash/CSV 行数阈值、写盘及失败清理顺序；比较器
+同时核对完整 findings、字典/列表顺序、数值类型、legacy case、非有限样本与 deferred/fatal 规则。
+汇总表 schema 归并须保持 replace 时的 DROP、CREATE、列/主键检查及缺列 ALTER 的 SQL 与事务顺序，
+不使用真实数据库写入验证源码结构调整。
+
+## 策略生命周期验证
+
+日常 `web_strategy_drift --current-catalog` 按当前 `config.ini` 发现 owner；信任清单只控制执行准入。
+新增、剔除和独立参考漂移仅作诊断，活动条目缺源码、语法/Strategy 声明错误、非法模块或引擎仍失败。
+显式 `--check-baseline`/`--update-baseline` 独立处理冻结来源，不与当前目录模式混用；正式配对合同不变。
+框架使用 builtin/模板及 `tests_support/strategy_cases/` 的最小能力样例，当前 owner 另作参数化 exact 检查；
+不复制完整业务策略，也不要求同名 CLI/Web 公式一致。覆盖目录增删、描述绑定、配置引用、图/hook 和目标仓位。
+retired-panel 默认检查模板、builtin/validated、CLI 已配置来源及活动 Web；`--include-drafts` 显式诊断其余草稿。
+`verify_changed` 仅对 Git 确认的纯删除改用目录/描述/配置引用检查；未知缺失及新增修改仍要求真实目标回测。
+本地格式检查只选本次源码，格式配置变更和 required CI 仍检查全仓。金融不变量始终生效。
+
 ## 金融因果性与成交规则专项回归
 
 - `tests/test_panel_native_selection.py` 固定信号日输入，改变未来 OHLCV 或删除 next row，要求 TopN 不变。
+- 同一专项还以独立全排序核对 `float16/float32/float64/int32/uint64` 的多键 TopN、候选扩展、
+  无效值置后及串并行 exact；保留现有 `float64` 转换和股票代码最终破同分语义。排序仅对当前候选行
+  转换 dtype，稀疏选择的临时分配不得随无关面板行数增长；内存回归覆盖主键预选与最终稳定排序。
 - `tests/test_execution_quote_contract.py` 覆盖成交阶段、主板/ST/创业/科创/北交所，以及分配、broker、
   cash、风险和 fixed-rebalance 的共同规则；禁止用盘中低价或收盘价决定开盘能否成交。
 - `tests/test_pit_universe_causality.py` 验证一次性区间对齐、未来记录追加不改历史、缺名称 fail closed、

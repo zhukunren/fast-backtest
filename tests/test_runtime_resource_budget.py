@@ -11,7 +11,8 @@ import pytest
 from app.runtime_host import ResourceBudgetError, RuntimeHost
 from app.runtime_request import ResourceRequest, RuntimeRequest
 from app.runtime_resources import ResourceBudget, RuntimeHostError
-from core.caching.plan_cache import ExecutionCache, NodeCacheKey
+from core.caching.plan_cache import ExecutionCache
+from tests_support.cache_fixtures import make_node_key as _cache_key
 
 
 def test_resource_expansion_counts_resident_memory_without_double_counting() -> None:
@@ -41,39 +42,6 @@ def test_resource_expansion_counts_resident_memory_without_double_counting() -> 
     assert budget.snapshot().active_cpu_tokens == 0
     hold.release()
     assert budget.snapshot().used_memory_bytes == 0
-
-
-def _cache_key(operation: str) -> NodeCacheKey:
-    return NodeCacheKey(
-        strategy_identity={
-            "owner": "fixture.strategy",
-            "source_sha256": "source",
-            "contract_hash": "contract",
-            "plan_hash": "plan",
-        },
-        snapshot_identity={
-            name: "fixture"
-            for name in (
-                "dataset_id",
-                "content_sha256",
-                "manifest_sha256",
-                "semantic_fingerprint",
-                "source_config_hash",
-                "pit_identity",
-                "sidecar_hash",
-                "row_space_hash",
-            )
-        },
-        row_space_identity="fixture",
-        window={"start": "2025-01-01"},
-        operation_id=operation,
-        operation_version="1",
-        parameter_digest="fixture",
-        source_closure_sha256="fixture",
-        upstream_key_digests=(),
-        numeric_semantics={"dtype": "float64"},
-        output_schema={"value": "float64"},
-    )
 
 
 def _put_cache_value(cache, kind, key, count):

@@ -178,7 +178,7 @@ def test_full_quality_gate_embeds_test_run_metrics_from_structured_output(tmp_pa
 
     monkeypatch.setattr(full_quality_gate, "collect_run_identity", _clean_test_identity)
     monkeypatch.setattr(full_quality_gate, "build_gate_commands", lambda **kwargs: [spec])
-    monkeypatch.setattr(full_quality_gate.subprocess, "run", lambda *args, **kwargs: _Completed())
+    monkeypatch.setattr(full_quality_gate, "run_live_command", lambda *args, **kwargs: _Completed())
 
     payload = full_quality_gate.run_full_quality_gate(profile="quick")
 
@@ -256,7 +256,7 @@ def test_full_quality_gate_rejects_nonportable_test_run_metrics(tmp_path: Path, 
 
     monkeypatch.setattr(full_quality_gate, "collect_run_identity", _clean_test_identity)
     monkeypatch.setattr(full_quality_gate, "build_gate_commands", lambda **kwargs: [spec])
-    monkeypatch.setattr(full_quality_gate.subprocess, "run", lambda *args, **kwargs: _Completed())
+    monkeypatch.setattr(full_quality_gate, "run_live_command", lambda *args, **kwargs: _Completed())
 
     payload = full_quality_gate.run_full_quality_gate(profile="quick")
 
@@ -297,7 +297,7 @@ def test_full_quality_gate_collects_failure_metrics_before_returning(tmp_path: P
 
     monkeypatch.setattr(full_quality_gate, "collect_run_identity", _clean_test_identity)
     monkeypatch.setattr(full_quality_gate, "build_gate_commands", lambda **kwargs: [full_spec, metrics_spec])
-    monkeypatch.setattr(full_quality_gate.subprocess, "run", _run)
+    monkeypatch.setattr(full_quality_gate, "run_live_command", _run)
 
     payload = full_quality_gate.run_full_quality_gate(profile="ci")
 

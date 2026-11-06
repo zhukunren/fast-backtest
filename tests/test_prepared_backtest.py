@@ -23,7 +23,7 @@ from core.execution_policy import get_execution_policy
 from strategies.api import load_strategy_descriptor
 from strategies.protocol import StrategyPlan
 from tests_support.backtest_execution import compute_test_backtest
-from tools.rewrite_acceptance_projection import financial_digest_from_result
+from tools._support.rewrite_acceptance_projection import financial_digest_from_result
 
 pytestmark = pytest.mark.unit
 
@@ -304,7 +304,7 @@ def offline_inputs(tmp_path):
 def test_prepared_execution_matches_the_direct_adapter_and_repeated_runs(offline_inputs, engine, mode):
     overrides = {"portfolio.engine": engine, "run.run_mode": mode}
     if engine == "target_weight":
-        overrides["strategy.module"] = "strategy_library.generated.target_weight_reference"
+        overrides["strategy.module"] = "strategy_library.builtin.target_weight_smoke"
     cfg = apply_config_overrides(offline_inputs, overrides)
     descriptor = load_strategy_descriptor(cfg.strategy.module)
     inputs = {

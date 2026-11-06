@@ -9,8 +9,13 @@ from typing import Any
 from flask import jsonify, make_response
 
 from web.log_service import log_event
-from web.maintenance_common import finish_task, set_last_task_kind, start_maintenance_task
-from web.maintenance_service import get_maintenance_progress, is_maintenance_running
+from web.maintenance_common import (
+    finish_task,
+    get_maintenance_progress,
+    is_maintenance_running,
+    set_last_task_kind,
+    start_maintenance_task,
+)
 from web.task_states import get_backtest_progress, is_backtest_running
 
 

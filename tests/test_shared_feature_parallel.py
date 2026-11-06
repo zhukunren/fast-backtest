@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import configparser
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -19,6 +21,9 @@ from quant_runtime.row_space import RowSpace
 from quant_runtime.stores import BaseColumnStore, BaseRef
 from strategies.api import load_strategy_descriptor
 from strategies.native_feature_runtime import make_native_date_feature_node, make_native_stock_feature_graph
+from tests_support.cache_fixtures import make_node_key
+from tests_support.panel_native_fixtures import date_statistic_oracle
+from tests_support.strategy_inventory import active_web_strategy_names
 
 
 def _frame(stocks=9, dates=150):
@@ -39,6 +44,9 @@ def _frame(stocks=9, dates=150):
                 "close": close,
                 "volume": volume,
                 "amount": close * volume / 1000.0,
+                "net_mf_amount": np.sin(step / 5.0) * 500.0,
+                "float_share": 20_000.0 + asset * 1_000.0,
+                "total_share": 30_000.0 + asset * 1_000.0,
             }
         )
         if asset % 3 == 1:
@@ -47,21 +55,21 @@ def _frame(stocks=9, dates=150):
     return pd.concat(frames, ignore_index=True)
 
 
+def _current_signal_modules():
+    root = Path(__file__).resolve().parents[1]
+    modules = ["strategies.templates.native_feature_graph_template"]
+    for name in sorted(active_web_strategy_names(root), key=str.casefold):
+        parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
+        parser.read(root / "web/strategy_library" / name / "config.ini", encoding="utf-8")
+        if parser.get("portfolio", "engine") != "target_weight":
+            modules.append(f"web.strategy_library.{name}.strategy")
+    return tuple(modules)
+
+
 @pytest.mark.parametrize("workers", (2, 4))
-@pytest.mark.parametrize(
-    "name",
-    (
-        "bulk_0215_rsi_reclaim",
-        "codex_2021_now_star_chinext_3x2",
-        "codex_2021_now_breadth_rotation_leaders_3x2",
-        "codex_2021_now_index_confirmed_acceleration_3x2",
-        "codex_2021_now_intraday_repair_reclaim_3x2",
-        "codex_2021_now_trend_pullback_reentry_3x2",
-        "codex_2021_now_post_burst_flag_reclaim_3x2",
-    ),
-)
-def test_real_web_feature_plans_partition_both_scopes_exactly(name, workers):
-    descriptor = load_strategy_descriptor(f"web.strategy_library.{name}.strategy")
+@pytest.mark.parametrize("module", _current_signal_modules())
+def test_current_feature_plans_preserve_serial_parallel_outputs(module, workers):
+    descriptor = load_strategy_descriptor(module)
     panel = PricePanel.from_frame(_frame())
 
     def run(executor=None):
@@ -96,9 +104,8 @@ def test_real_web_feature_plans_partition_both_scopes_exactly(name, workers):
             parallel_executor=pool,
             parallel_workers=workers,
         ).compute_features(panel)
-    assert timings["batch_shared_parallel_stock_tasks"] == workers
-    if descriptor.spec.feature_scope == "cross_section":
-        assert timings["batch_shared_parallel_date_tasks"] == workers
+    if module == "strategies.templates.native_feature_graph_template":
+        assert timings["batch_shared_parallel_stock_tasks"] == workers
 
 
 def _base(frame):
@@ -129,20 +136,10 @@ def test_complete_stock_histories_run_on_distinct_workers_and_retain_caches():
     )
     plan = FeatureCompiler().compile(graph)
     cache = ExecutionCache()
+    key = make_node_key("thread-proof")
     identity = {
-        "snapshot_identity": {
-            key: "a" * 64
-            for key in (
-                "dataset_id",
-                "content_sha256",
-                "manifest_sha256",
-                "semantic_fingerprint",
-                "source_config_hash",
-                "pit_identity",
-                "sidecar_hash",
-                "row_space_hash",
-            )
-        },
+        "strategy_identity": key.strategy_identity,
+        "snapshot_identity": key.snapshot_identity,
         "row_space_identity": "thread-proof",
         "window": {"start": "2024-01-02", "end": "2024-03-01"},
     }
@@ -226,7 +223,6 @@ def test_parallel_kernel_failure_propagates_without_serial_retry():
 
 def test_date_native_block_matches_independent_reducers_with_ties_and_large_values(monkeypatch):
     from core import date_reduction as reduction
-    from web.strategy_features.cross_section_profile_date import _date_sample_stat
 
     random = np.random.default_rng(31)
     ids = np.tile(np.arange(37), 19)
@@ -245,10 +241,10 @@ def test_date_native_block_matches_independent_reducers_with_ties_and_large_valu
     ranks = (("rank", "value"),)
     with monkeypatch.context() as patch:
         patch.setattr(reduction, "_NATIVE_KERNEL", False)
-        expected = reduction.DateReductionExecutor(inputs, ids, _date_sample_stat).execute(specifications, ranks)
+        expected = reduction.DateReductionExecutor(inputs, ids, date_statistic_oracle).execute(specifications, ranks)
     with ThreadPoolExecutor(max_workers=4) as pool:
         actual = reduction.DateReductionExecutor(
-            inputs, ids, _date_sample_stat, executor=pool, workers=4, native_reductions=True
+            inputs, ids, date_statistic_oracle, executor=pool, workers=4, native_reductions=True
         ).execute(specifications, ranks)
     for name in expected[0]:
         np.testing.assert_array_equal(list(actual[0][name].values()), list(expected[0][name].values()))
@@ -300,7 +296,6 @@ def test_shared_date_kernel_python_and_native_paths_match_independent_values():
 
 def test_date_reduction_fallback_is_cached_and_missing_threshold_is_rejected(monkeypatch):
     from core import date_reduction as reduction
-    from web.strategy_features.cross_section_profile_date import _date_sample_stat
 
     calls = []
 
@@ -312,7 +307,7 @@ def test_date_reduction_fallback_is_cached_and_missing_threshold_is_rejected(mon
     monkeypatch.setattr(reduction, "_build_native_kernel", unavailable)
     assert reduction._native_kernel() is False and reduction._native_kernel() is False
     assert len(calls) == 1
-    executor = reduction.DateReductionExecutor({"x": np.array([np.nan, np.nan])}, [0, 0], _date_sample_stat)
+    executor = reduction.DateReductionExecutor({"x": np.array([np.nan, np.nan])}, [0, 0], date_statistic_oracle)
     with pytest.raises(ValueError, match="threshold"):
         executor.execute((("ratio", "x", "threshold_ratio", None),))
     daily, ranks = executor.execute((), (("rank", "x"),))

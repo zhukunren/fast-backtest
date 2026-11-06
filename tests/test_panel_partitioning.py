@@ -23,31 +23,10 @@ from backtest.engine_batch_parallel_support import _check_partition_safety, _sho
 from backtest.panel_native import PricePanel
 from core.panel_storage import frame_memory_bytes
 from strategies.base import BaseStrategy
+from tests_support.panel_native_fixtures import make_partition_config as _make_mock_cfg
+from tests_support.panel_native_fixtures import make_partition_panel as _make_test_panel
 
 pytestmark = pytest.mark.unit
-
-
-def _make_test_panel(n_stocks: int, n_dates: int) -> pd.DataFrame:
-    dates = pd.date_range("2020-01-01", periods=n_dates, freq="D")
-    rows = []
-    for stock_index in range(n_stocks):
-        code = f"{stock_index:06d}.SZ"
-        for date_index, date in enumerate(dates):
-            rows.append(
-                {
-                    "stock_code": code,
-                    "trade_date": date,
-                    "close": 10.0 + stock_index + date_index / 100.0,
-                    "volume": 1_000_000 + date_index,
-                }
-            )
-    return pd.DataFrame(rows)
-
-
-def _make_mock_cfg(threshold=100_000, max_partitions=32):
-    return SimpleNamespace(
-        performance=SimpleNamespace(parallel_partition_threshold=threshold, parallel_partition_max=max_partitions)
-    )
 
 
 def _make_descriptor(*, strategy=None, cross_section_specs=()):

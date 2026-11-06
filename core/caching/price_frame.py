@@ -9,7 +9,6 @@ import pandas as pd
 
 from core.constants import COL_TRADE_DATE
 from core.exceptions import DataValidationError
-from core.schema import PRICE_NORMALIZED_ATTR
 
 
 def normalize_price_cache_code(value: object) -> str:
@@ -19,15 +18,6 @@ def normalize_price_cache_code(value: object) -> str:
 def normalized_price_cache_codes(values: Iterable[object]) -> tuple[str, ...]:
     codes = {code for value in values for code in [normalize_price_cache_code(value)] if code}
     return tuple(sorted(codes, key=str.casefold))
-
-
-def is_price_frame_normalized(df: pd.DataFrame) -> bool:
-    return bool(df.attrs.get(PRICE_NORMALIZED_ATTR, False))
-
-
-def mark_price_frame_normalized(df: pd.DataFrame) -> pd.DataFrame:
-    df.attrs[PRICE_NORMALIZED_ATTR] = True
-    return df
 
 
 def _parse_yyyymmdd_parts(value: object) -> tuple[int, int, int] | None:
@@ -91,8 +81,6 @@ def slice_price_frame_by_date(
 
 __all__ = [
     "coerce_price_cache_trade_dates",
-    "is_price_frame_normalized",
-    "mark_price_frame_normalized",
     "normalize_price_cache_code",
     "normalized_price_cache_codes",
     "parse_price_cache_trade_day",

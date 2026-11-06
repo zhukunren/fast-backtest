@@ -116,10 +116,8 @@ def resolve_holding_dates(
     merged_df = net_value_frame(artifacts)
     if isinstance(merged_df, pd.DataFrame) and "trade_date" in merged_df.columns:
         for value in pd.to_datetime(merged_df["trade_date"], errors="coerce"):
-            if pd.isna(value):
-                continue
-            date_key = pd.Timestamp(value).normalize().strftime("%Y-%m-%d")
-            if date_key in seen:
+            date_key = normalize_trade_date_key(value)
+            if not date_key or date_key in seen:
                 continue
             seen.add(date_key)
             dates.append(date_key)
@@ -158,18 +156,48 @@ def build_daily_summary_row(
     }
 
 
+def build_daily_account_summary(
+    *,
+    date_key: str,
+    initial_asset: float | None,
+    previous_asset: float | None,
+    realized_cum_by_date: dict[str, float] | None,
+    **values: Any,
+) -> tuple[dict[str, Any], float | None]:
+    """Complete the shared daily PnL fields after each engine resolves its assets."""
+    asset, unrealized_pnl = values["asset"], values["unrealized_pnl"]
+    if values["position_value"] is None and not values["holding_count"]:
+        values["position_value"] = 0.0
+    if values["cash"] is None and asset is not None and not values["holding_count"]:
+        values["cash"] = round(float(asset), 2)
+    if asset is not None:
+        daily_pnl = 0.0 if previous_asset is None else float(asset) - float(previous_asset)
+        cum_pnl = float(asset) - float(initial_asset) if initial_asset is not None else None
+        previous_asset = float(asset)
+    else:
+        daily_pnl = None
+        cum_pnl = None
+    realized_pnl = (
+        _clean_float(realized_cum_by_date.get(date_key))
+        if isinstance(realized_cum_by_date, dict) and date_key in realized_cum_by_date
+        else (
+            round(float(cum_pnl) - float(unrealized_pnl), 2)
+            if cum_pnl is not None and unrealized_pnl is not None
+            else None
+        )
+    )
+    daily_return = values.pop("daily_return", None)
+    if daily_return is None and asset is not None and previous_asset is not None:
+        prev_for_return = float(asset) - float(daily_pnl or 0.0)
+        if abs(prev_for_return) > 1e-12:
+            daily_return = float(asset) / prev_for_return - 1.0
+    return build_daily_summary_row(
+        **values, cum_pnl=cum_pnl, daily_pnl=daily_pnl, realized_pnl=realized_pnl, daily_return=daily_return
+    ), previous_asset
+
+
 def sum_holding_value(rows: list[dict[str, Any]]) -> float | None:
-    total = 0.0
-    found = False
-    for row in rows:
-        value = _clean_float(row.get("holding_value"))
-        if value is None:
-            continue
-        total += float(value)
-        found = True
-    if not found:
-        return None
-    return round(total, 2)
+    return sum_row_metric(rows, "holding_value")
 
 
 def sum_row_metric(rows: list[dict[str, Any]], field: str) -> float | None:
@@ -299,6 +327,7 @@ __all__ = [
     "append_daily_holding_row",
     "assemble_daily_holdings_payload",
     "average_holding_net_value",
+    "build_daily_account_summary",
     "build_daily_summary_row",
     "enrich_holdings_rows",
     "holding_state_key",

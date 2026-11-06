@@ -11,16 +11,15 @@ import pandas as pd
 from core.constants import COL_TRADE_DATE
 from core.exceptions import DataValidationError
 
+from .broker.shadow_costs import apply_shadow_strategy_fills as _apply_strategy_fills
 from .broker.shadow_costs import build_shadow_strategy_fills_frame as _strategy_fills_frame
 from .broker.shadow_costs import build_shadow_strategy_rejections_frame as _strategy_rejections_frame
 from .ledger_contracts import RiskEvent, validate_risk_event_links
+from .risk_execution import desired_risk_quantities
 from .risk_lot_rules import normalize_risk_sell_qty as _normalize_risk_sell_qty
 from .slot_broker_risk_accounting import record_daily_accounting as _record_daily_accounting
 from .slot_broker_risk_execution import affordable_risk_buy_qty as _affordable_risk_buy_qty
 from .slot_broker_risk_execution import build_risk_fill_row as _build_risk_fill_row
-from .slot_broker_risk_planning import append_risk_fill as _append_risk_fill
-from .slot_broker_risk_planning import desired_quantities as _desired_quantities
-from .slot_broker_risk_planning import replay_strategy_fills as _replay_strategy_fills
 from .slot_broker_risk_primitives import RiskDayContext as _RiskDayContext
 from .slot_broker_risk_primitives import SlotShadowState as _SlotShadowState
 from .slot_broker_risk_primitives import build_risk_day_context as _build_risk_day_context
@@ -29,6 +28,8 @@ from .slot_broker_risk_primitives import constrained_risk_qty as _constrained_ri
 from .slot_broker_risk_primitives import normalize_strategy_slot_fills as _normalize_strategy_slot_fills
 from .slot_broker_risk_primitives import overlay_snapshot_execution_quote as _overlay_snapshot_execution_quote
 from .slot_broker_risk_primitives import risk_trade_rejection as _risk_trade_rejection
+from .slot_broker_risk_primitives import trade_price as _trade_price
+from .slot_broker_risk_primitives import valuation_price as _valuation_price
 
 _USE_RISK_COST_CONFIG = object()
 _RISK_FILL_COLUMNS = (
@@ -67,6 +68,104 @@ class SlotBrokerRiskFillResult:
     strategy_rejections_df: pd.DataFrame
     daily_accounting_by_slot: dict[str, pd.DataFrame]
     risk_events_df: pd.DataFrame
+
+
+def _append_risk_fill(state: _SlotShadowState, fill: dict[str, object]) -> None:
+    code = str(fill.get("stock_code", "")).strip()
+    qty = int(cast(Any, fill.get("qty", 0)) or 0)
+    if not code or qty <= 0:
+        return
+    side = str(fill.get("side", "")).strip().lower()
+    current_qty = int(state.quantities.get(code, 0) or 0)
+    if side == "buy":
+        state.quantities[code] = current_qty + qty
+    elif side == "sell":
+        if qty > current_qty:
+            raise DataValidationError("slot 风控成交卖出数量超过影子账本持仓。")
+        remaining_qty = current_qty - qty
+        if remaining_qty > 0:
+            state.quantities[code] = remaining_qty
+        else:
+            state.quantities.pop(code, None)
+    else:
+        return
+    state.cash = float(cast(Any, fill["cash_after"]))
+    state.rows.append(fill)
+    state.next_order_idx += 1
+
+
+def _replay_strategy_fills(
+    state: _SlotShadowState,
+    fills: list[dict[str, object]],
+    *,
+    slot_id: str,
+    day: _RiskDayContext,
+    lot_size: int,
+    allow_partial_fill: bool,
+    strategy_cost_cfg: Any,
+) -> list[dict[str, object]]:
+    rejected_rows: list[dict[str, Any]] = []
+    applied_rows = _apply_strategy_fills(
+        state,
+        cast(list[dict[str, Any]], fills),
+        cost_cfg=strategy_cost_cfg,
+        lot_size=lot_size,
+        allow_partial_fill=allow_partial_fill,
+        buy_guard=_strategy_buy_guard(state, day),
+        rejections=rejected_rows,
+    )
+    for row in applied_rows:
+        row["slot_id"] = str(row.get("slot_id", slot_id) or slot_id)
+    for row in rejected_rows:
+        row["slot_id"] = str(row.get("slot_id", slot_id) or slot_id)
+    state.strategy_rejections.extend(cast(list[dict[str, object]], rejected_rows))
+    return applied_rows
+
+
+def _desired_quantities(
+    state: _SlotShadowState, day: _RiskDayContext, *, lot_size: int, cost_cfg: Any
+) -> dict[str, int]:
+    return desired_risk_quantities(
+        state,
+        day,
+        lot_size=lot_size,
+        valuation_price=_valuation_price,
+        trade_price=_trade_price,
+        project_sell=lambda code, qty, price: _build_risk_fill_row(
+            day, state, stock_code=code, side="sell", qty=qty, raw_price=price, cost_cfg=cost_cfg
+        ),
+        failure_message=lambda: (
+            f"{day.slot_id} {day.trade_date.strftime('%Y-%m-%d')}: 风控目标无法同时满足非负现金与仓位上限。"
+        ),
+    )
+
+
+def _strategy_buy_guard(state: _SlotShadowState, day: _RiskDayContext) -> Any:
+    cap = max(float(day.effective_ratio), 0.0)
+    if not state.has_prior_risk_reduction or cap >= 1.0 - 1e-12:
+        return None
+
+    def _guard(fill: dict[str, Any], qty: int, cash_delta: float) -> str | None:
+        stock_code = str(fill.get("stock_code", "")).strip()
+        quantities = dict(state.quantities)
+        quantities[stock_code] = int(quantities.get(stock_code, 0) or 0) + int(qty)
+        position_value = 0.0
+        for held_code, held_qty in quantities.items():
+            if int(held_qty) <= 0:
+                continue
+            price = _valuation_price(state, day, held_code)
+            if held_code == stock_code and (not math.isfinite(price) or price <= 0):
+                value = pd.to_numeric(fill.get("price"), errors="coerce")
+                price = float(value) if pd.notna(value) else 0.0
+            if not math.isfinite(price) or price <= 0:
+                return "missing_valuation_price"
+            position_value += int(held_qty) * price
+        equity = float(state.cash + cash_delta + position_value)
+        if not math.isfinite(equity) or equity <= 0:
+            return "risk_position_cap"
+        return "risk_position_cap" if position_value > cap * equity + 1e-9 else None
+
+    return _guard
 
 
 def _append_risk_event(

@@ -7,7 +7,7 @@ import pytest
 import web.maintenance_common as maintenance_common
 import web.maintenance_data as maintenance_data
 import web.repository_update as repository_update
-from web.maintenance_service import MaintenanceRequestError
+from web.maintenance_common import MaintenanceRequestError
 
 
 @pytest.fixture(autouse=True)

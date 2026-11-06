@@ -252,11 +252,6 @@ def clear_trade_calendar_cache(*, cache: TradeCalendarCache | None = None) -> No
     cache_state.clear()
 
 
-def get_trade_calendar_cache_size(*, cache: TradeCalendarCache | None = None) -> int:
-    cache_state = _TRADE_CALENDAR_CACHE_STATE if cache is None else cache
-    return cache_state.size()
-
-
 def compute_trade_date_offset(
     start_time: str,
     end_time: str,
@@ -363,7 +358,6 @@ __all__ = [
     "compute_trade_date_offset",
     "clear_trade_calendar_cache",
     "create_trade_calendar_cache",
-    "get_trade_calendar_cache_size",
     "get_trade_calendar",
     "get_trade_days_cached",
     "_parse_date_yyyymmdd_or_iso",

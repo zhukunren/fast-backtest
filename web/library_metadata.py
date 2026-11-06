@@ -22,17 +22,8 @@ if str(_project_root) not in sys.path:
 LIBRARY_ROOT = _web_root / "strategy_library"
 _WEB_BACKTEST_START = "20240101"
 _WEB_BACKTEST_END = "20261231"
-_STRATEGY_DESCRIPTION_MANIFEST_NAME = "strategy_description.json"
-_STRATEGY_DESCRIPTION_SCHEMA_VERSION = 2
 _CANONICAL_STRATEGY_MODULE_PREFIX = "strategy_library."
-_DESCRIPTION_PROFILE_FIELDS = ("title", "summary", "buy_logic", "sell_logic", "position_text", "style_label")
 
-_FAMILY_SPECS: tuple[tuple[str, str, str], ...] = (
-    ("strategy_library.builtin", "builtin", "内置"),
-    ("strategy_library.generated", "generated", "生成"),
-    ("strategy_library.custom", "custom", "自定义"),
-    ("strategy_library.validated", "validated", "已验证"),
-)
 _LOCAL_FAMILY = ("library", "策略库")
 _FAMILY_FILTER_ORDER: tuple[tuple[str, str], ...] = (
     _LOCAL_FAMILY,

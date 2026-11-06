@@ -6,7 +6,6 @@ from pathlib import Path
 import pandas as pd
 
 from core.constants import COL_TRADE_DATE
-from core.exceptions import DataValidationError
 from core.market_timing import BoardMemberCache
 
 from .local_source import _get_local_data_dir, _read_local_daily, _resolve_local_price_path
@@ -110,17 +109,6 @@ def get_all_board_codes(*, cache: BoardMemberCache) -> tuple[str, ...]:
     return cache.get_all_codes()
 
 
-def require_bool(value: object, *, name: str) -> bool:
-    if isinstance(value, bool):
-        return value
-    text = str(value).strip().lower()
-    if text in {"1", "true", "yes", "y", "on"}:
-        return True
-    if text in {"0", "false", "no", "n", "off"}:
-        return False
-    raise DataValidationError(f"{name} 无法解析为 bool: {value!r}")
-
-
 __all__ = [
     "create_board_member_cache",
     "get_all_board_codes",
@@ -128,5 +116,4 @@ __all__ = [
     "read_board_index_for_timing",
     "read_board_member_dict",
     "read_index_for_timing",
-    "require_bool",
 ]

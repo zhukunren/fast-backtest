@@ -6,7 +6,8 @@ from pathlib import Path
 from typing import Any
 
 from web import library_cache, library_cache_identity
-from web.library_catalog_metrics import derive_comparable_metrics, normalize_drawdown_metric, parse_metric
+from web.library_analysis import _coerce_finite_float as parse_metric
+from web.library_analysis import derive_comparable_metrics, normalize_drawdown_metric
 from web.library_metadata import (
     _STATUS_LABELS,
     _WEB_BACKTEST_END,
@@ -46,9 +47,7 @@ def build_library_entry(directory: Path) -> dict[str, Any]:
     raw_cached_meta = (
         library_cache._read_cached_meta_raw(directory.name, snapshot=snapshot) if snapshot is not None else None
     )
-    cached_meta = None
-    if snapshot is not None and cache_diag.get("cache_status") in {"valid", "failed"}:
-        cached_meta = library_cache._read_cached_meta_raw(directory.name, snapshot=snapshot)
+    cached_meta = raw_cached_meta if cache_diag.get("cache_status") in {"valid", "failed"} else None
     # A published generation is the historical result shown by the Web
     # library. Source/config changes do not turn that result into an expired
     # one; generation integrity and the recorded run status remain authoritative.

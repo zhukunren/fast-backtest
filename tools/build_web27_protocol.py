@@ -5,13 +5,17 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
+import sys
 from collections.abc import Mapping
 from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .build_web27_protocol_support import (
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from tools._support.build_web27_protocol_support import (
     DEFAULT_FREEZE_ROOT,
     EXPECTED_WEB_OWNER_COUNT,
     PROTOCOL_SCHEMA_VERSION,
@@ -41,6 +45,9 @@ def _measurement_identity(output_dir: Path) -> dict[str, Any]:
                 [
                     *ROOT.joinpath("tools").glob("rewrite_acceptance*.py"),
                     *ROOT.joinpath("tools").glob("build_web27_protocol*.py"),
+                    *ROOT.joinpath("tools", "_support").glob("rewrite_acceptance*.py"),
+                    *ROOT.joinpath("tools", "_support").glob("build_web27_protocol*.py"),
+                    *ROOT.joinpath("tools", "_support").glob("__init__.py"),
                 ],
                 key=lambda path: str(path).casefold(),
             )
@@ -50,7 +57,7 @@ def _measurement_identity(output_dir: Path) -> dict[str, Any]:
 
 def reissue_measurement_protocol(prior_path: Path, output_dir: Path) -> dict[str, Any]:
     """Keep the original workload exactly; replace only its observer version."""
-    from .rewrite_acceptance_capture_web_protocol import load_web_protocol, verify_source_snapshot
+    from tools._support.rewrite_acceptance_capture_web_protocol import load_web_protocol, verify_source_snapshot
 
     prior = load_web_protocol(prior_path)
     if not prior.get("acceptance") or prior.get("pending_inputs"):
@@ -329,7 +336,7 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("reuse-contract and freeze-repair-baseline are mutually exclusive")
         candidate_root = args.candidate_root
         if args.freeze_repair_baseline:
-            from .rewrite_acceptance_freeze import freeze_repair_pair
+            from tools._support.rewrite_acceptance_freeze import freeze_repair_pair
 
             freeze_repair_pair(ROOT, args.freeze_root, args.repair_evidence, baseline_ref=args.baseline_ref)
             candidate_root = args.freeze_root / "candidate_source"

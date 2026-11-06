@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tools.module_inventory import render_tools_index
+from tools._support.module_inventory import render_tools_index, workspace_python_paths
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS_ROOT = ROOT / "tools"
@@ -16,10 +16,7 @@ pytestmark = pytest.mark.unit
 
 
 def _expected_python_targets() -> set[str]:
-    return {
-        path.relative_to(TOOLS_ROOT).as_posix()
-        for path in sorted(TOOLS_ROOT.rglob("*.py"), key=lambda item: str(item).casefold())
-    }
+    return {path.removeprefix("tools/") for path in workspace_python_paths(ROOT) if path.startswith("tools/")}
 
 
 def _indexed_python_targets() -> set[str]:

@@ -4,7 +4,7 @@ import pandas as pd
 import pytest
 
 from backtest.slot_broker_risk_execution import build_risk_fill_row
-from backtest.slot_broker_risk_planning import append_risk_fill
+from backtest.slot_broker_risk_fills import _append_risk_fill
 from backtest.slot_broker_risk_primitives import (
     build_risk_day_context,
     build_slot_snapshot_by_date,
@@ -186,7 +186,7 @@ def test_slot_execution_row_rejects_invalid_price_and_quantity() -> None:
 def test_slot_append_risk_fill_updates_cash_position_and_order_sequence() -> None:
     state = _primitive_state()
     fill = {"stock_code": "AAA.SZ", "side": "buy", "qty": 10, "cash_after": 900.0}
-    append_risk_fill(state, fill)
+    _append_risk_fill(state, fill)
     assert state.quantities == {"AAA.SZ": 10}
     assert state.cash == pytest.approx(900.0)
     assert state.rows == [fill]
@@ -196,12 +196,12 @@ def test_slot_append_risk_fill_updates_cash_position_and_order_sequence() -> Non
 def test_slot_append_risk_fill_rejects_oversell() -> None:
     state = _primitive_state(qty={"AAA.SZ": 5})
     with pytest.raises(DataValidationError, match="超过"):
-        append_risk_fill(state, {"stock_code": "AAA.SZ", "side": "sell", "qty": 6, "cash_after": 1000.0})
+        _append_risk_fill(state, {"stock_code": "AAA.SZ", "side": "sell", "qty": 6, "cash_after": 1000.0})
 
 
 def test_slot_append_risk_fill_ignores_unknown_side() -> None:
     state = _primitive_state()
     fill = {"stock_code": "AAA.SZ", "side": "hold", "qty": 10, "cash_after": 900.0}
-    append_risk_fill(state, fill)
+    _append_risk_fill(state, fill)
     assert state.rows == []
     assert state.cash == pytest.approx(1000.0)

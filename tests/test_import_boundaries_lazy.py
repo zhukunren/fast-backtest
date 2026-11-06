@@ -19,7 +19,6 @@ import backtest.evaluation
 
 print(json.dumps({
     "allocation.allocator": "backtest.allocation.allocator" in sys.modules,
-    "allocation.segment": "backtest.allocation.segment" in sys.modules,
     "allocation.trade_extraction": "backtest.allocation.trade_extraction" in sys.modules,
     "netvalue.merge": "backtest.netvalue.merge" in sys.modules,
     "netvalue.positions": "backtest.netvalue.positions" in sys.modules,
@@ -30,7 +29,6 @@ print(json.dumps({
 
     assert payload == {
         "allocation.allocator": False,
-        "allocation.segment": False,
         "allocation.trade_extraction": False,
         "netvalue.merge": False,
         "netvalue.positions": False,

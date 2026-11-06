@@ -13,7 +13,7 @@ from backtest.broker.entry_execution import BrokerEntryExecutor
 from backtest.broker.execution_contracts import build_price_meta
 from backtest.broker.risk_fill_primitives import risk_trade_rejection as broker_risk_rejection
 from backtest.constraints import HardRuleConstraint, check_execution_quote
-from backtest.netvalue.cash_execution_primitives import untradable_reason
+from backtest.netvalue.cash_execution import _is_untradable as untradable_reason
 from backtest.slot_broker_risk_primitives import risk_trade_rejection as slot_risk_rejection
 from backtest.static_allocation import _trade_rejection
 from tests_support.panel_native_fixtures import make_panel_selection
