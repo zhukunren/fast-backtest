@@ -18,7 +18,7 @@ Last verified: 2026-11-06
 [28 页主稿](../output/pdf/current_q2_manuscript.pdf)。[英文增补稿](paper_submission/current_q2/replication_addendum.tex)
 与独立图表保留为工作材料。投稿前的有限修改见
 [逐项回复](paper_submission/current_q2/revision_response.md#投稿前有限修改选择约束成本口径与材料核查)；
-[最新准备包](../output/pdf/current_q2_presubmission_package_20261101.zip) 提供当前 PDF、可编译源码和不含真实成交价账本的统计复算层。
+[最新准备包](../output/pdf/current_q2_presubmission_package_20261107.zip) 提供当前 PDF、可编译源码和不含真实成交价账本的统计复算层。
 该层从派生周期收益复算标签，不重复底层账本重建；对外共享授权文件待补，完整审计账本保留在本地。
 
 架构收口后的正式计划、共享作者 API、唯一 Web 任务生命周期和实验能力边界见
@@ -130,7 +130,7 @@ Web 阅读体验与故障提示分层见 `web/README.md`：固定页签、手机
 - `tools/audit_module_inventory.py` - 校验职责、路径和覆盖率来源，自动生成策略/工具/测试与公共入口数量；可用 `--json-out` 保存当前报告。
 - `tools/audit_web_strategy_drift.py` - 统计信号型 Web 策略与独立参考实现的 hash、逻辑相似度和漂移状态；结果是 owner 审计，不是自动同步或公式抽取的授权。
 - `tools/audit_dependency_graph.py` - 检查活动产品源码的本地 import graph，禁止新增依赖环。
-- `docs/validation/pydantic.md` - 数据与生产证据合同，含 Numba 不可用时 rolling 的 Pandas exact、Web 配对源码隔离、Codex 摘要校验及遵循既有排除配置的 Windows staged Ruff 分批检查。
+- `docs/validation/pydantic.md` - 数据与生产证据合同，含 Numba 不可用时 rolling 的 Pandas exact、Web 发布文件字节与事务顺序、Codex 摘要校验及遵循既有排除配置的 Windows staged Ruff 分批检查。
 - `tools/test_run_metrics.py` - 从 JUnit XML 生成测试耗时、失败定位、慢测试和多次运行波动率指标。
 - `tools/_support/public_surface_metrics.py` - 静态统计公共 CLI、Web route 声明、facade 和 compatibility surface；数量由 inventory 审计报告生成，显式路径与职责仍校验。
 - `config/web_strategy_drift_baseline.json` - Web 策略 drift 的受审计基线；只有确认 owner/迁移变化后才能更新。
@@ -158,7 +158,7 @@ Web 阅读体验与故障提示分层见 `web/README.md`：固定页签、手机
   `web.library_metadata_contract` 与 `web.library_queue_runtime` 的 Web metadata/runtime owner、
   已归档论文 workflow 的结果和发布边界（当前源码不再提供论文实验重放 runner）、
   OHLCV 审计策略、Web 可配置线程、
-  同机 SQLite 协调边界、Web catalog 目录级源码所有权合同、维护路由及风险执行与日终会计边界。
+  同机 SQLite 协调边界、历史 generation 读取、诊断 runner 注入、净值统一入口及风险执行与日终会计边界。
 - `docs/architecture/V1_UNIFIED_LLM_NATIVE_BACKTEST_REWRITE_PLAN_2026-09-05.md` - 统一 LLM-native 回测运行时的破坏性重构与收口记录：
   不保留 runtime compatibility/fallback，完整保持现有 LLM capability，以 immutable snapshot、typed StrategyPlan、compiled
   kernel、canonical execution state machine 和主进程 Supervisor 实现，并绑定 exact digest、性能不回退、精简验收和最终全量门禁；

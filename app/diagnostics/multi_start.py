@@ -96,11 +96,7 @@ def run_multi_start_window_metrics(
 
 
 def maybe_attach_multi_start_summary(
-    report: dict[str, Any],
-    *,
-    merged_df: pd.DataFrame,
-    ctx: RuntimeContext,
-    window_metrics_runner: Callable[..., dict[str, float]],
+    report: dict[str, Any], *, merged_df: pd.DataFrame, ctx: RuntimeContext, session_runner: SessionRunner | None
 ) -> dict[str, Any]:
     diagnostics_cfg = getattr(ctx.cfg, "diagnostics", None)
     if not bool(getattr(diagnostics_cfg, "multi_start_enabled", False)):
@@ -110,7 +106,11 @@ def maybe_attach_multi_start_summary(
         diag_cfg = build_multi_start_rerun_cfg(ctx.cfg, root_dir=Path(tmp_dir))
 
         def _runner(window_start: str, window_end: str) -> dict[str, float]:
-            return window_metrics_runner(cfg=diag_cfg, start_time=window_start, end_time=window_end)
+            if session_runner is None:
+                raise RuntimeError("multi-start diagnostics requires an injected session runner")
+            return run_multi_start_window_metrics(
+                cfg=diag_cfg, start_time=window_start, end_time=window_end, session_runner=session_runner
+            )
 
         multi_start_summary = build_backtest_multi_start_summary(
             merged_df=merged_df,
@@ -120,31 +120,7 @@ def maybe_attach_multi_start_summary(
     return attach_multi_start_to_diagnostic_report(report, multi_start_summary=multi_start_summary)
 
 
-class MultiStartRerunDiagnosticsService:
-    """只负责多起始点窗口复跑与稳健性摘要。"""
-
-    def __init__(self, *, session_runner: SessionRunner | None = None) -> None:
-        self._session_runner = session_runner
-
-    @staticmethod
-    def build_rerun_cfg(cfg: AppConfig, *, root_dir: Path) -> AppConfig:
-        return build_multi_start_rerun_cfg(cfg, root_dir=root_dir)
-
-    def run_window_metrics(self, *, cfg: AppConfig, start_time: str, end_time: str) -> dict[str, float]:
-        if self._session_runner is None:
-            raise RuntimeError("multi-start diagnostics requires an injected session runner")
-        return run_multi_start_window_metrics(
-            cfg=cfg, start_time=start_time, end_time=end_time, session_runner=self._session_runner
-        )
-
-    def maybe_attach(self, report: dict[str, Any], *, merged_df: pd.DataFrame, ctx: RuntimeContext) -> dict[str, Any]:
-        return maybe_attach_multi_start_summary(
-            report, merged_df=merged_df, ctx=ctx, window_metrics_runner=self.run_window_metrics
-        )
-
-
 __all__ = [
-    "MultiStartRerunDiagnosticsService",
     "build_multi_start_rerun_cfg",
     "maybe_attach_multi_start_summary",
     "resolve_multi_start_report_kwargs",

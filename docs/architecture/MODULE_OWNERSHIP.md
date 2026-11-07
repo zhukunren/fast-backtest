@@ -43,6 +43,7 @@ Last verified: 2026-11-06
 `backtest.risk_execution`。broker/slot 分别提供估值、成交及卖出费用投影，买入 guard 与
 close/mark_price 政策独立；broker/分段评估共用加权统计。费用只记一次，slippage 已计入执行价。
 每种账户的风险目标适配和成交提交辅助归入各自 `risk_fills` 模块；状态结构、公共算法与日终会计投影保持独立。
+`backtest.netvalue.positions` 直接拥有收盘、下一开盘、现金计算及 `NetValueRuntime`；入口不再向实现分片写回全局钩子。
 
 ## 保留的独立语义
 
@@ -61,6 +62,7 @@ Web 市场状态分析直接消费 `backtest.reporting.market_state`，收益状
 CLI/Web 的基准对齐和超额净值共用 `backtest.reporting.benchmark`，各入口保留自己的基准配置与输入校验；
 快照 JSON 对象由 `web.library_cache` 读取，各业务 reader 继续检查 current、schema 和 generation 归属。
 策略路由的响应逻辑由 `web.strategy_routes` 直接拥有，缓存身份与日期窗口规则同属 `web.library_cache_identity`。
+缓存签名用于记录及展示版本变化；历史结果按 generation 和运行状态读取。未接入读取链的旧配置失效判定已退役。
 输出事务直接使用 `core.output_lock`；`backtest.artifacts` 的惰性公共导出保留，内部 output_lock
 转发模块已移除。引擎名称归一化由 `core.enums` 所有，PanelView 由 `core.panel_contracts` 所有；
 无消费者的 `core.portfolio_engine` 和 `core.panel_view` 旧模块已删除。`core.panel_native` 的公共聚合入口保留。
@@ -69,7 +71,8 @@ Web 批量调度统一由 `web.library_queue_runtime` 与独立 worker 所有，
 单策略结果直接由 `web.library_runtime` 构建，无消费者的批量结果构建器与生成策略安装入口已移除。
 配置入口继续由 `core.config_validator` 校验期末估值，无生产调用方的 `backtest.force_close` 已移除。
 旧逐股字典评估汇总、无引用的去重/断言/异常和缓存转发已删除；行情快照与回测产物复用
-`core.output_utils` 的原子 JSON 写入，保留原编码、替换及失败清理行为。
+`core.output_utils` 的原子 JSON 写入，保留原编码、替换及失败清理行为。Web 领域 generation 复用其 canonical 编码器，
+保留 manifest 字节写入与 READY/指针文本写入的原有换行协议。
 旧 P5 字符串审计命令已退役；有效的旧符号与净值 owner 约束进入现有边界回归，TopN 由数值、
 因果性及内存边界测试验证，不再把算法固定到某个文件中的关键词。
 
@@ -96,7 +99,7 @@ CLI/Web 共享会话入口和三个业务之间的实现隔离；策略 lazy exp
 
 ## 维护范围与功能保留
 
-`tools/` 根层拥有 CLI，私有实现集中于 `tools/_support/`，不保留旧路径转发模块。
+`tools/` 根层拥有 CLI 及其专用命令与编排，复用的私有实现保留在 `tools/_support/`，不保留旧路径转发模块。
 研究工作线仍在各自目录；日常操作入口和合并命令见 `tools/README.md`。
 
 工具索引按公共命令、自动化、内部实现和独立研究分组，保留原路径、验证要求及冻结研究来源。
@@ -108,6 +111,8 @@ CLI/Web 共享会话入口和三个业务之间的实现隔离；策略 lazy exp
 公开 `extract_trade_segment` 保留签名与原始段落行为，归入现有 `allocation.trade_extraction`；
 无生产消费者的旧 DataFrame 交易窗适配链已退役，金融回归直接覆盖当前 TradePlan 和面板边界。
 会话的计算、诊断与摘要顺序在同一工作流内表达，日期筛选保留公开 `select_time`，不再维护多层单调用转发。
+单股缺行情分类归属 `engine_one_stock_data`，末仓估值映射归属 `orchestration.assessment_projection`；
+板块与指数择时共用 `core.market_timing` 的窗口转换，缓存和键身份分别保留。
 临时策略重建包与一次性文档渲染副本已移出源码树，原始字节归档保留；当前策略库和论文材料不变。
 摘要、现金订单准备与拒单、影子账本回放、评估仓位规则及产物路径映射，分别归并到现有
 `run_summary_service`、`cash_execution`、`shadow_costs`、`assess` 和 `generation` owner。
@@ -128,5 +133,6 @@ Web catalog 在同一 generation snapshot 内复用已读取的 metadata，字�
 动态目标政策、reset 边界、执行控制、产物发布和报告口径。
 Codex 任务列表、取消、追问与隔离恢复由现有 task store/state 公共操作承接，预算、幂等及终态变更
 经租约的 owner 事务。既有写操作共用显式回滚的事务上下文，外部追问与恢复保留原来的关闭/隐式回滚政策。
+进度状态统一由 `SharedProgressState`、SQLite 和租约拥有；`progress_state` 只保留共用的进度字段构造与更新函数。
 验收比较器在 `rewrite_acceptance_compare` 内拥有报告解析、差异定位和性能结论；汇总表的结构发现、
 DDL 生成与目标结构校验由 `summary_table_schema` 所有，不再分别维护单调用 support/target 模块。

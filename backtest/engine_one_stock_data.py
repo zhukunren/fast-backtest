@@ -14,12 +14,25 @@ from core.caching.price_frame import slice_price_frame_by_date
 from core.constants import COL_TRADE_DATE, DEFAULT_TRADE_CALENDAR_MISSING_WARN_RATIO
 from core.exceptions import DataValidationError, PriceDataError
 from core.logging import log_info
-from core.price_data_errors import is_expected_missing_price_data_error
 from data import compute_trade_date_offset, get_trade_days_cached, read_ohlcv_from_mysql
+
+_EXPECTED_MISSING_DATA_HINTS = (
+    "查询结果为空",
+    "stock_data 文件不存在",
+    "本地行情文件不存在",
+    "表不存在",
+    "no such table",
+    "mysql 查询列不存在",
+    "行情缺少配置列",
+    "unknown column",
+)
 
 
 def _is_expected_missing_data_error(exc: Exception) -> bool:
-    return is_expected_missing_price_data_error(exc)
+    if isinstance(exc, (FileNotFoundError, PriceDataError)):
+        return True
+    msg = str(exc).lower()
+    return any(hint.lower() in msg for hint in _EXPECTED_MISSING_DATA_HINTS)
 
 
 def _is_probable_index_code(stock_code: str) -> bool:

@@ -7,6 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CONFIG_PATH = ROOT / "config/mypy-v1-progressive.ini"
 PROGRESSIVE_GROUPS = {
     "contracts_result": ("backtest/result/contracts.py", "backtest/pipeline_result.py"),
+    "netvalue_positions": ("backtest/netvalue/positions.py",),
     "metrics_slot_broker": (
         "backtest/metrics/engine_metrics_stats.py",
         "backtest/metrics/engine_metrics_trade_ops.py",
@@ -28,7 +29,6 @@ PROGRESSIVE_GROUPS = {
     "dynamic_target_weight": (
         "backtest/engines/target_weight.py",
         "backtest/portfolio_quotes.py",
-        "backtest/target_weight/assessment.py",
         "backtest/target_weight/context.py",
         "backtest/target_weight/decision.py",
         "backtest/target_weight/orders.py",

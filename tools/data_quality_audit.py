@@ -23,9 +23,8 @@ from core.data_quality import (  # noqa: E402
     check_price_frame_quality,
     read_panel_manifest,  # noqa: E402
 )
+from core.pit_data_quality import check_pit_dataset_frame
 from core.research_identity import sha256_file  # noqa: E402
-from tools._support.pit_data_quality_audit import add_arguments as add_pit_dataset_arguments  # noqa: E402
-from tools._support.pit_data_quality_audit import run_target as run_pit_dataset_target  # noqa: E402
 
 
 def build_audit_env(*, sample_size: int) -> dict[str, str]:
@@ -144,8 +143,8 @@ def _resolve_input_path(raw: str, *, default: str = "") -> Path:
     return ROOT / path
 
 
-def _read_tabular(path: Path) -> pd.DataFrame:
-    suffix = path.suffix.lower()
+def _read_tabular(path: Path, *, suffix: str | None = None) -> pd.DataFrame:
+    suffix = path.suffix.lower() if suffix is None else suffix
     if suffix == ".parquet":
         return pd.read_parquet(path)
     if suffix in {".csv", ".txt"}:
@@ -287,6 +286,48 @@ def run_panel_manifest_audit(*, input_path: Path, required_columns: tuple[str, .
     }
 
 
+def run_pit_dataset_audit(
+    *,
+    input_path: Path,
+    key_columns: tuple[str, ...],
+    effective_from_col: str,
+    effective_to_col: str,
+    available_at_col: str,
+    trade_date_col: str | None,
+    allow_open_ended: bool,
+) -> dict[str, Any]:
+    try:
+        frame = _read_tabular(input_path, suffix=input_path.suffix.casefold())
+        report = check_pit_dataset_frame(
+            frame,
+            source=str(input_path),
+            key_columns=key_columns,
+            effective_from_col=effective_from_col,
+            effective_to_col=effective_to_col,
+            available_at_col=available_at_col,
+            trade_date_col=trade_date_col,
+            allow_open_ended=allow_open_ended,
+        )
+        report_payload = report.to_dict()
+    except Exception as exc:
+        report_payload = {
+            "artifact_type": "data_quality_report",
+            "dataset_type": "pit_dataset",
+            "source": str(input_path),
+            "ok": False,
+            "issues": [
+                {"severity": "error", "code": "pit_dataset_read_failed", "message": str(exc), "count": 1, "sample": []}
+            ],
+        }
+    return {
+        "ok": bool(report_payload.get("ok")),
+        "timestamp": datetime.now().isoformat(timespec="seconds"),
+        "target": "pit-dataset",
+        "input_path": str(input_path),
+        "report": report_payload,
+    }
+
+
 def run_point_in_time_audit(*, input_path: Path, trade_date_col: str, available_at_col: str) -> dict[str, Any]:
     try:
         df = _read_tabular(input_path)
@@ -364,7 +405,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--trade-date-col", default="trade_date", help="point-in-time 目标的交易日期列名。")
     parser.add_argument("--available-at-col", default="available_at", help="point-in-time 目标的数据可见时间列名。")
-    add_pit_dataset_arguments(parser)
+    parser.add_argument("--key-columns", default="stock_code", help="PIT key 列，逗号分隔。")
+    parser.add_argument("--effective-from-col", default="effective_from", help="有效起始日列。")
+    parser.add_argument("--effective-to-col", default="effective_to", help="有效结束日列。")
+    parser.add_argument(
+        "--allow-open-ended", action=argparse.BooleanOptionalAction, default=True, help="是否允许 effective_to 为空。"
+    )
+    parser.add_argument(
+        "--reference-trade-date-col", default="", help="可选：用于校验 available_at <= trade_date 的列名。"
+    )
     parser.add_argument(
         "--required-columns",
         default="trade_date,stock_code,open,high,low,close",
@@ -414,7 +463,7 @@ def main(argv: list[str] | None = None) -> int:
         status = "[OK]" if payload["ok"] else "[FAIL]"
         print(f"{status} data_quality_audit target={args.target} manifest={payload.get('manifest_path')}")
         return 0 if payload["ok"] else 1
-    if normalized_target == "point-in-time":
+    if normalized_target in {"point-in-time", "pit-dataset"}:
         input_path = _resolve_input_path(args.input)
         if not input_path:
             payload = {
@@ -423,6 +472,18 @@ def main(argv: list[str] | None = None) -> int:
                 "target": args.target,
                 "reason": "missing_input",
             }
+        elif normalized_target == "pit-dataset":
+            payload = run_pit_dataset_audit(
+                input_path=input_path,
+                key_columns=tuple(
+                    item.strip() for item in str(args.key_columns or "stock_code").split(",") if item.strip()
+                ),
+                effective_from_col=str(args.effective_from_col or "effective_from"),
+                effective_to_col=str(args.effective_to_col or "effective_to"),
+                available_at_col=str(args.available_at_col or "available_at"),
+                trade_date_col=str(args.reference_trade_date_col).strip() or None,
+                allow_open_ended=bool(args.allow_open_ended),
+            )
         else:
             payload = run_point_in_time_audit(
                 input_path=input_path,
@@ -434,8 +495,6 @@ def main(argv: list[str] | None = None) -> int:
         status = "[OK]" if payload["ok"] else "[FAIL]"
         print(f"{status} data_quality_audit target={args.target} input={payload.get('input_path', '')}")
         return 0 if payload["ok"] else 1
-    if normalized_target == "pit-dataset":
-        return run_pit_dataset_target(args, resolve_input_path=_resolve_input_path, write_json=_write_json)
     command = build_audit_command(target=args.target)
     env = build_audit_env(sample_size=args.sample_size)
     completed = subprocess.run(command, cwd=str(ROOT), env=env, check=False)

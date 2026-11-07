@@ -55,15 +55,6 @@ def _resolve_board_time_cache_key_scope(cache_key_scope: tuple[str, str, int] | 
     return start_time, end_time, offset_days
 
 
-def build_board_time_cache_scope(cfg) -> tuple[str, str, int]:
-    backtest_cfg = getattr(cfg, "backtest", None)
-    return (
-        str(getattr(backtest_cfg, "start_time", "") or ""),
-        str(getattr(backtest_cfg, "end_time", "") or ""),
-        int(getattr(backtest_cfg, "offset_days", 0) or 0),
-    )
-
-
 def _build_board_time_cache_key(
     build_board_time_ok, board_code: str, *, cache_key_scope: tuple[str, str, int] | None = None
 ) -> tuple[int, str, str, str, int]:
@@ -114,7 +105,6 @@ def get_board_time_cache_size(*, cache: BoardTimeCache) -> int:
 
 __all__ = [
     "BoardTimeCache",
-    "build_board_time_cache_scope",
     "clear_board_time_cache",
     "create_board_time_cache",
     "get_board_time_cache_size",

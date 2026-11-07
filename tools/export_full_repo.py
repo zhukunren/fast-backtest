@@ -12,19 +12,35 @@ import argparse
 import hashlib
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.local_artifact_paths import public_repo_workspace_root
-from tools._support.git_environment import run_git
 
 DEFAULT_TARGET = public_repo_workspace_root("full_public_repo")
+
+
+def run_git(command: list[str], *, cwd: Path, **kwargs: Any) -> subprocess.CompletedProcess[Any]:
+    env = os.environ.copy()
+    configured_work_tree = str(env.get("GIT_WORK_TREE") or "").strip()
+    if configured_work_tree:
+        try:
+            same_work_tree = Path(configured_work_tree).resolve() == cwd.resolve()
+        except OSError:
+            same_work_tree = False
+        if not same_work_tree:
+            for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+                env.pop(key, None)
+    return subprocess.run(command, cwd=cwd, env=env, **kwargs)
+
 
 ROOT_FILES = {
     ".env.example",

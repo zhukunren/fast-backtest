@@ -8,7 +8,7 @@ import difflib
 import json
 import re
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Iterable, cast
 
 from strategies.advanced import ADVANCED_CONTRACT_VERSION
 from strategies.independence import STRATEGY_CLUSTER_SIMILARITY_LIMIT, normalized_signal_logic_tokens
@@ -120,7 +120,7 @@ def _module_assignments(tree: ast.AST, name: str) -> list[ast.AST | None]:
 def _literal_meta(tree: ast.AST) -> tuple[str, dict[str, Any]]:
     from .authoring.literal_metadata import strategy_metadata
 
-    return strategy_metadata(tree)
+    return cast(tuple[str, dict[str, Any]], strategy_metadata(tree))
 
 
 def _execution_mode(meta: dict[str, Any]) -> str:

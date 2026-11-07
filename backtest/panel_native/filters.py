@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from backtest.signal.board_cache import build_board_time_cache_scope, get_board_time_series_cached
+from backtest.signal.board_cache import get_board_time_series_cached
 from core.exceptions import DataValidationError
 from core.logging import log_warn
 from core.market_timing import build_timing_cache_scope
@@ -85,7 +85,7 @@ def resolve_board_keep_mask(
     keep = np.zeros(panel.row_count, dtype=bool)
     failures: list[str] = []
     succeeded = 0
-    cache_scope = build_board_time_cache_scope(cfg)
+    cache_scope = build_timing_cache_scope(cfg)
     for code in board_codes:
         try:
             member_mask = (

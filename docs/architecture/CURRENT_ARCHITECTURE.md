@@ -217,12 +217,14 @@ main.py
 函数；原 workflow 文件和 11 项 `SessionWorkflowHooks` 转发已合并。公共会话 API、独立诊断 host、
 取消检查和提交边界保持原合同。单次诊断由 `app/diagnostics_service.py` 直接调用领域报告构造函数，
 并拥有写盘与元数据摘要；原 `diagnostics/single_run.py`、`reporting.py`、`snapshot.py` 已合入此模块。
-有独立复跑生命周期的 `diagnostics/multi_start.py` 保留。
+有独立复跑生命周期的 `diagnostics/multi_start.py` 保留，由总服务直接注入 session runner，不再经过第二个服务对象转发。
 会话工作流直接执行计算、诊断和摘要阶段，取消检查与阶段错误标识保持；无单独的阶段转发函数。
 结果摘要的统计、文案与输出统一由 `app/run_summary_service.py` 负责。现金订单的准备、拒单和成交
 归 `backtest/netvalue/cash_execution.py`；影子账本回放与输出归 `backtest/broker/shadow_costs.py`。
 评估仓位规则直接位于 `backtest/evaluation/assess.py`，产物来源路径映射直接位于
 `backtest/artifacts/generation.py`，上述公共入口和金融口径保持原合同。
+净值的公开入口、各模式计算和 JIT 状态统一位于 `backtest/netvalue/positions.py`；现金执行、报价和数值内核仍独立，
+不再维护五个内部实现分片及每次调用的全局 helper 广播。公开签名、默认/显式 runtime 和 JIT 回退合同保持。
 
 会话工作流直接调用 bootstrap 的既有关键字合同：`build_runtime` 接收 `run_id/output_root`，
 `load_strategy_or_fail` 接收 `reload_module`。公开会话总是先形成 `SessionRequest`，显式携带运行身份
@@ -639,6 +641,7 @@ Codex 列表与外部取消的 SQL/授权事务由 task store 所有；业务通
 两段导出保留：`execute_web_backtest()` 先调用 `export_run()` 写本轮 Web 数据，随后
 `_run_single()` 在有效 task lease 内保存策略 CSV 并发布正式 immutable generation。
 取消请求与 publication 的 owner 检查在 SQLite 事务内排序；过期或已取消 owner 不能更新正式缓存。
+成功的历史 generation 不因当前源码或配置变化失效；版本差异单独展示，artifact schema/hash 校验继续 fail closed。
 这些 owner 不复制 catalog/detail/health 或 schema-v2 缓存语义，也不提供不可信策略沙箱。
 
 策略库洞察实现位于 `web/insights/`：`metrics.py` 负责派生指标，

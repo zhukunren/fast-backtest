@@ -11,7 +11,6 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.signal.board_cache import build_board_time_cache_scope
 from core.constants import COL_STOCK_CODE, COL_TRADE_DATE
 from core.market_timing import (
     _resolve_cached_timing_index_frame,
@@ -33,7 +32,7 @@ def _timing_cache_scope() -> tuple[str, str, int]:
 
 
 def _board_cache_scope() -> tuple[str, str, int]:
-    return build_board_time_cache_scope(_cfg())
+    return build_timing_cache_scope(_cfg())
 
 
 def test_align_timing_signal_coerces_string_flags() -> None:

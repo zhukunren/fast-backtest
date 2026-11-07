@@ -14,7 +14,6 @@ if str(ROOT) not in sys.path:
 from backtest.signal.board_cache import (
     _build_board_time_cache_key,
     _build_board_time_series,
-    build_board_time_cache_scope,
     create_board_time_cache,
     get_board_time_cache_size,
     get_board_time_series_cached,
@@ -44,7 +43,7 @@ def _timing_cache_scope() -> tuple[str, str, int]:
 
 
 def _board_cache_scope() -> tuple[str, str, int]:
-    return build_board_time_cache_scope(_cfg())
+    return build_timing_cache_scope(_cfg())
 
 
 def test_get_board_time_series_cached_coerces_string_flags() -> None:
@@ -199,7 +198,7 @@ def test_timing_and_board_cache_scopes_are_explicit() -> None:
         cache_key_scope=build_timing_cache_scope(cfg),
     )
     get_board_time_series_cached(
-        build_board_time_ok, "BK001", cache=create_board_time_cache(), cache_key_scope=build_board_time_cache_scope(cfg)
+        build_board_time_ok, "BK001", cache=create_board_time_cache(), cache_key_scope=build_timing_cache_scope(cfg)
     )
 
     assert seen_timing == ["AAA.SZ"]

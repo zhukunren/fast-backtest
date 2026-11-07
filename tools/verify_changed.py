@@ -30,9 +30,6 @@ from tools._support.quality_gate_process import (
     run_live_command,
     write_console,
 )
-from tools._support.verify_changed_commands import GATE_DESCRIPTIONS, PYTHON_FORMAT_CONFIG_PATHS
-from tools._support.verify_changed_commands import runnable_gate as _runnable_gate_command
-from tools._support.verify_changed_commands import topn_input_available as _topn_input_available_command
 from tools.change_surface_metrics import build_change_surface_metrics
 
 FULL_CI_GATE = "full_ci"
@@ -55,6 +52,36 @@ GATE_ORDER = (
     "governance_tests",
     "full_local",
 )
+
+
+PYTHON_FORMAT_CONFIG_PATHS = frozenset({".editorconfig", "pyproject.toml"})
+GOVERNANCE_TEST_PATHS = (
+    "tests/test_full_quality_gate_runtime.py",
+    "tests/test_maintainability_ratchets.py",
+    "tests/test_module_inventory.py",
+    "tests/test_public_surface_metrics.py",
+    "tests/test_tool_entrypoints.py",
+    "tests/test_verify_changed.py",
+)
+GATE_DESCRIPTIONS = {
+    "ruff": "python -m ruff check --force-exclude <changed Python files>",
+    "python_format": "python -m ruff format --check <changed Python files; full roots for format configuration>",
+    "frontend_format": "npm --prefix web/frontend run format:check",
+    "changed_tests": "python -m pytest <changed test files> -q",
+    "docs_contract": "python -m pytest tests/test_documentation_contracts.py -q",
+    "config_contract": "python -m pytest tests/test_app_config.py tests/test_config_sections.py tests/test_config_validation.py -q",
+    "strategy_catalog": "python -m pytest tests/test_strategy_inventory.py web/tests/test_strategy_description_contract.py -q",
+    "offline_smoke": "python tests/test_offline_smoke.py",
+    "web_tests": "python -m pytest web/tests -q",
+    "frontend_unit": "npm --prefix web/frontend run test:unit",
+    "authoring": "python tools/llm_authoring_gate.py",
+    "perf": "python tools/perf_smoke.py --quick",
+    "hotpath": "python tools/hotpath_smoke.py --quick",
+    "topn": "python tools/check_topn_slice.py --date 2025-05-16 --top 10",
+    "strategy_backtest": "python tools/codex_strategy.py backtest ... (use the current target window)",
+    "governance_tests": "python -m pytest " + " ".join(GOVERNANCE_TEST_PATHS) + " -q",
+    "full_local": "python tools/full_quality_gate.py --profile quick",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -369,7 +396,17 @@ def _deleted_strategy_paths() -> set[str]:
 
 
 def _topn_input_available() -> bool:
-    return _topn_input_available_command(ROOT)
+    try:
+        if str(ROOT) not in sys.path:
+            sys.path.insert(0, str(ROOT))
+        from tools.check_topn_slice import _candidate_default_paths
+
+        candidates = _candidate_default_paths()
+    except Exception:
+        return False
+    return any(
+        (candidate if Path(candidate).is_absolute() else ROOT / Path(candidate)).is_file() for candidate in candidates
+    )
 
 
 def gate_description(gate: str, paths: Iterable[str]) -> str:
@@ -399,15 +436,66 @@ def gate_description(gate: str, paths: Iterable[str]) -> str:
 
 
 def _runnable_gate(gate: str, paths: Iterable[str]) -> tuple[list[str], Path] | None:
-    return _runnable_gate_command(
-        gate,
-        paths,
-        root=ROOT,
-        python=sys.executable,
-        python_paths=_python_paths,
-        changed_test_paths=_changed_test_paths,
-        topn_available=_topn_input_available,
-    )
+    path_tuple = tuple(paths)
+    if gate == "ruff":
+        selected = _python_paths(path_tuple, existing_only=True)
+        return ([sys.executable, "-m", "ruff", "check", "--force-exclude", *selected], ROOT) if selected else None
+    if gate == "changed_tests":
+        selected = _changed_test_paths(path_tuple)
+        return ([sys.executable, "-m", "pytest", *selected, "-q"], ROOT) if selected else None
+    if gate == "python_format":
+        from tools._support.quality_gate_plan import ACTIVE_LINT_PATHS
+
+        selected = _python_paths(path_tuple, existing_only=True)
+        if PYTHON_FORMAT_CONFIG_PATHS.intersection(path_tuple) or not selected:
+            selected = ACTIVE_LINT_PATHS
+        return ([sys.executable, "-m", "ruff", "format", "--check", *selected], ROOT)
+    if gate == "topn" and not _topn_input_available():
+        return None
+
+    commands: dict[str, tuple[list[str], Path]] = {
+        "frontend_format": (
+            ["npm.cmd" if sys.platform == "win32" else "npm", "run", "format:check"],
+            ROOT / "web" / "frontend",
+        ),
+        "docs_contract": ([sys.executable, "-m", "pytest", "tests/test_documentation_contracts.py", "-q"], ROOT),
+        "config_contract": (
+            [
+                sys.executable,
+                "-m",
+                "pytest",
+                "tests/test_app_config.py",
+                "tests/test_config_sections.py",
+                "tests/test_config_validation.py",
+                "-q",
+            ],
+            ROOT,
+        ),
+        "strategy_catalog": (
+            [
+                sys.executable,
+                "-m",
+                "pytest",
+                "tests/test_strategy_inventory.py",
+                "web/tests/test_strategy_description_contract.py",
+                "-q",
+            ],
+            ROOT,
+        ),
+        "offline_smoke": ([sys.executable, "tests/test_offline_smoke.py"], ROOT),
+        "web_tests": ([sys.executable, "-m", "pytest", "web/tests", "-q"], ROOT),
+        "frontend_unit": (
+            ["npm.cmd" if sys.platform == "win32" else "npm", "run", "test:unit"],
+            ROOT / "web" / "frontend",
+        ),
+        "authoring": ([sys.executable, "tools/llm_authoring_gate.py"], ROOT),
+        "perf": ([sys.executable, "tools/perf_smoke.py", "--quick"], ROOT),
+        "hotpath": ([sys.executable, "tools/hotpath_smoke.py", "--quick"], ROOT),
+        "topn": ([sys.executable, "tools/check_topn_slice.py", "--date", "2025-05-16", "--top", "10"], ROOT),
+        "governance_tests": ([sys.executable, "-m", "pytest", *GOVERNANCE_TEST_PATHS, "-q"], ROOT),
+        "full_local": ([sys.executable, "tools/full_quality_gate.py", "--profile", "quick"], ROOT),
+    }
+    return commands.get(gate)
 
 
 def execute_plan(plan: ValidationPlan, *, heartbeat_seconds: float = DEFAULT_HEARTBEAT_SECONDS) -> int:

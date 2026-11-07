@@ -419,3 +419,41 @@ def test_data_quality_audit_point_in_time_target_rejects_future_rows(tmp_path) -
     assert rc == 1
     assert payload["ok"] is False
     assert payload["report"]["issues"][0]["code"] == "future_available_at"
+
+
+@pytest.mark.parametrize("suffix", ["csv", "parquet", "xlsx", "cſv"])
+@pytest.mark.parametrize("available_at, expected_code", [("2024-01-02", None), ("2024-01-04", "future_available_at")])
+def test_data_quality_audit_pit_dataset_cli_checks_visibility(tmp_path, suffix, available_at, expected_code) -> None:
+    data_path = tmp_path / f"industry.{suffix}"
+    frame = pd.DataFrame(
+        {
+            "stock_code": ["AAA.SZ"],
+            "effective_from": ["2024-01-01"],
+            "effective_to": ["2024-01-31"],
+            "available_at": [available_at],
+            "trade_date": ["2024-01-03"],
+        }
+    )
+    writer = {"csv": frame.to_csv, "cſv": frame.to_csv, "parquet": frame.to_parquet, "xlsx": frame.to_excel}[suffix]
+    writer(data_path, index=False)
+    json_out = tmp_path / "pit_dataset.json"
+
+    rc = data_quality_audit.main(
+        [
+            "--target",
+            "pit-dataset",
+            "--input",
+            str(data_path),
+            "--reference-trade-date-col",
+            "trade_date",
+            "--json-out",
+            str(json_out),
+        ]
+    )
+
+    payload = json.loads(json_out.read_text(encoding="utf-8"))
+    assert rc == (1 if expected_code else 0)
+    assert payload["ok"] is (expected_code is None)
+    assert payload["target"] == "pit-dataset"
+    assert payload["report"]["dataset_type"] == "pit_dataset"
+    assert {issue["code"] for issue in payload["report"]["issues"]} == ({expected_code} if expected_code else set())

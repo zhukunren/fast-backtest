@@ -241,7 +241,6 @@ def test_run_multi_start_window_metrics_surfaces_session_failure_reason() -> Non
 def test_multi_start_rerun_service_attaches_multi_start_summary(tmp_path: Path):
     ctx = _make_ctx(tmp_path)
     ctx.cfg.diagnostics.multi_start_enabled = True
-    service = BacktestDiagnosticsService()
     base_report = {
         "window": {"start_time": "20240101", "end_time": "20240131", "num_days": 2},
         "metrics": {"cum_return": 0.1},
@@ -252,6 +251,15 @@ def test_multi_start_rerun_service_attaches_multi_start_summary(tmp_path: Path):
         "feedback_lines": [],
     }
     merged_df = pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]), "sum_net_value": [1.0, 1.1]})
+    result = curve_result(equity_curve=merged_df)
+    windows = [("20240102", "20240103"), ("20240201", "20240202"), ("20240301", "20240304")]
+    calls = []
+
+    def session_runner(*, cfg, overrides):
+        calls.append((cfg, overrides))
+        return SimpleNamespace(result=result)
+
+    service = BacktestDiagnosticsService(session_runner=session_runner)
     fake_summary = {
         "enabled": True,
         "window_count": 3,
@@ -268,13 +276,22 @@ def test_multi_start_rerun_service_attaches_multi_start_summary(tmp_path: Path):
         temp_dir.mkdir(parents=True, exist_ok=True)
         yield str(temp_dir)
 
-    with patch.object(service.multi_start, "run_window_metrics", return_value={"cum_return": 0.1}):
+    def summarize(*, multi_start_runner, **kwargs):
+        for start, end in windows:
+            metrics = multi_start_runner(start, end)
+            assert metrics["num_days"] == 2.0
+            assert metrics["cum_return"] == pytest.approx(0.1)
+        return fake_summary
+
+    with patch("app.diagnostics_service.build_backtest_single_run_report", return_value=base_report):
         with patch("app.diagnostics.multi_start.tempfile.TemporaryDirectory", _fake_tempdir):
             with patch(
-                "app.diagnostics.multi_start.build_backtest_multi_start_summary", return_value=fake_summary
+                "app.diagnostics.multi_start.build_backtest_multi_start_summary", side_effect=summarize
             ) as summary_mock:
-                report = service.multi_start.maybe_attach(base_report, merged_df=merged_df, ctx=ctx)
+                service.collect_and_write(ctx, result)
 
+    report = ctx.diagnostic_report
+    assert calls == [(ctx.cfg, {"backtest.start_time": start, "backtest.end_time": end}) for start, end in windows]
     assert report["multi_start"]["robust_score"] == -0.1
     assert summary_mock.call_args.kwargs["multi_start_enabled"] is True
     assert summary_mock.call_args.kwargs["multi_start_step_days"] == 20

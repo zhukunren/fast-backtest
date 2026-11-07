@@ -15,6 +15,7 @@ from typing import Any
 from uuid import uuid4
 
 from core.constants import GENERATION_PROTOCOL_VERSION
+from core.output_utils import canonical_json_bytes
 
 _GENERATION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 _RELEASE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.+-]{0,127}$")
@@ -89,9 +90,7 @@ def _atomic_json(path: Path, payload: Mapping[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f".{path.name}.{os.getpid()}.{uuid4().hex}.tmp")
     try:
-        temporary.write_text(
-            json.dumps(dict(payload), ensure_ascii=True, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-        )
+        temporary.write_text(canonical_json_bytes(dict(payload)).decode("utf-8"), encoding="utf-8")
         os.replace(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
@@ -217,23 +216,17 @@ class GenerationStore:
                     "generation_id": selected,
                     "artifacts": entries,
                 }
-                manifest_bytes = (json.dumps(manifest, ensure_ascii=True, indent=2, sort_keys=True) + "\n").encode(
-                    "utf-8"
-                )
+                manifest_bytes = canonical_json_bytes(manifest)
                 (staging / "manifest.json").write_bytes(manifest_bytes)
                 (staging / "READY.json").write_text(
-                    json.dumps(
+                    canonical_json_bytes(
                         {
                             "protocol_version": GENERATION_PROTOCOL_VERSION,
                             "release_id": self.release_id,
                             "generation_id": selected,
                             "manifest_sha256": _sha256_bytes(manifest_bytes),
-                        },
-                        ensure_ascii=True,
-                        indent=2,
-                        sort_keys=True,
-                    )
-                    + "\n",
+                        }
+                    ).decode("utf-8"),
                     encoding="utf-8",
                 )
                 os.replace(staging, destination)

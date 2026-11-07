@@ -424,8 +424,13 @@ $env:MYSQL_PASSWORD="..."
 `replication_run.py generate|judge|outcomes` 顺序执行。`analyze_replication.py lock` 在新回测前登记分析身份，
 `audit` 校核冻结核心与输入，`analyze` 采集完整观测并统计，`recompute --input ... --output ...`
 仅用派生观测复算。恢复中断必须有审计记录，未知耗时不补零，失败候选不替换。
-新队列分析完成后，用 `python tools/paper_q2_study/build_replication_bundle.py` 生成独立统计附件；
-解压后的 `python reproduce.py` 无需模型凭据或原始行情，核对文件身份并完整复算。
+新队列完整本地审计包由 `python tools/paper_q2_study/build_replication_bundle.py` 生成；
+其中 `python reproduce.py` 还会从派生成交账本重建旧标签，该包含真实成交价格，对外共享范围待授权文件确认。
+当前投稿准备材料由 `python tools/paper_q2_study/build_statistical_bundle.py` 生成精简统计层；
+解压后运行 `python reproduce_statistical.py`，核对身份并复算原始分析、新复验、补充诊断及派生周期收益的标签投影。
+它不读取原始行情或真实成交价账本，不重复成交到周期的重建，也不因此获得新的共享许可。
+`presubmission_analysis.py` 仅复用冻结观测做选择约束和计时诊断；`build_presubmission_assets.py`
+将其转成表格和按数值坐标绘制的成本/预算图，不新增候选或模型/金融评价。
 主稿整合图表由 `python tools/paper_q2_study/build_replication_assets.py` 从冻结数据生成，之后运行
 `render_manuscript.py`。渲染目录按 PDF 身份分开，避免旧版本页面混入新版本的逐页检查。
 `revision_account_checks.py` 对冻结核心执行六个合成账户样例；`revision_benchmarks.py` 是新增随机顺序

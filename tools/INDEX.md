@@ -80,7 +80,7 @@ Status: active
 </details>
 
 <details>
-<summary>内部实现与 worker（45 个模块）</summary>
+<summary>内部实现与 worker（42 个模块）</summary>
 
 | 模块 | 类别 | 用途 |
 | --- | --- | --- |
@@ -88,7 +88,6 @@ Status: active
 | [_support/authoring_model_probe.py](_support/authoring_model_probe.py) | internal | Bounded structured Codex calls for engineering evaluation; never execute answers. |
 | [_support/build_web27_protocol_support.py](_support/build_web27_protocol_support.py) | internal | Freeze the replay identity for all 29 active Web strategy owners. |
 | [_support/coverage_grouping.py](_support/coverage_grouping.py) | internal | — |
-| [_support/git_environment.py](_support/git_environment.py) | internal | — |
 | [_support/hotpath_protocol.py](_support/hotpath_protocol.py) | internal | Shared validation primitives for hot-path timing reports. |
 | [_support/maintainability_scope.py](_support/maintainability_scope.py) | internal | — |
 | [_support/module_inventory.py](_support/module_inventory.py) | internal | Discover managed Python sources and derive tool registry documentation. |
@@ -103,7 +102,6 @@ Status: active
 | [_support/panel_build_sources.py](_support/panel_build_sources.py) | internal | TuShare catalog and MySQL source readers for Panel builds. |
 | [_support/panel_build_stats.py](_support/panel_build_stats.py) | internal | Stable contracts and aggregation state for Panel builds. |
 | [_support/panel_online_io.py](_support/panel_online_io.py) | internal | Shared atomic I/O for the online Panel updater. |
-| [_support/pit_data_quality_audit.py](_support/pit_data_quality_audit.py) | internal | CLI owner for versioned bitemporal PIT dataset audits. |
 | [_support/public_surface_metrics.py](_support/public_surface_metrics.py) | internal | Build deterministic counts for the supported public surface. |
 | [_support/quality_gate_output.py](_support/quality_gate_output.py) | internal | — |
 | [_support/quality_gate_plan.py](_support/quality_gate_plan.py) | internal | Canonical required/additional command plans for the full quality gate. |
@@ -125,7 +123,6 @@ Status: active
 | [_support/update_data_client.py](_support/update_data_client.py) | internal | TuShare client runtime for the data update tool. |
 | [_support/update_data_gaps.py](_support/update_data_gaps.py) | internal | Gap detection and incremental-range policy for the data update runner. |
 | [_support/update_data_storage.py](_support/update_data_storage.py) | internal | MySQL storage owner for the TuShare data update tool. |
-| [_support/verify_changed_commands.py](_support/verify_changed_commands.py) | internal | Executable gate command mapping for ``verify_changed``. |
 | [agent_strategy_backtest.py](agent_strategy_backtest.py) | worker | Agent-safe single strategy backtest runner. |
 | [strategy_authoring/__init__.py](strategy_authoring/__init__.py) | internal | Utilities for authoring and vetting local strategy modules. |
 | [strategy_authoring/names.py](strategy_authoring/names.py) | internal | — |

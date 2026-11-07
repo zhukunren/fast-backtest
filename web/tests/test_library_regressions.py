@@ -831,7 +831,8 @@ def test_payload_without_meta_is_ignored_when_config_declares_module(tmp_path, m
     assert library.get_library_net_value("demo_strategy") is None
 
 
-def test_cache_remains_available_when_local_strategy_source_changes(tmp_path, monkeypatch):
+@pytest.mark.parametrize("change", ["source", "config", "window"])
+def test_cache_remains_available_while_strategy_version_changes(tmp_path, monkeypatch, change):
     library_root = tmp_path / "strategy_library"
     strategy_dir = library_root / "demo_strategy"
     cache_dir = strategy_dir / "cache"
@@ -876,7 +877,13 @@ def test_cache_remains_available_when_local_strategy_source_changes(tmp_path, mo
     assert entry["strategy_description"] is None
     assert entry["top_n"] is None
 
-    source_path.write_text("STRATEGY_META = {'top_n': 99}\n", encoding="utf-8")
+    if change == "source":
+        source_path.write_text("STRATEGY_META = {'top_n': 99}\n", encoding="utf-8")
+    else:
+        config_path = strategy_dir / "config.ini"
+        text = config_path.read_text(encoding="utf-8")
+        text = text + "offset_days = 10\n" if change == "config" else text.replace("20240131", "20240229")
+        config_path.write_text(text, encoding="utf-8")
 
     entry = library.get_library_catalog()["items"][0]
     assert entry["cache_status"] == "valid"

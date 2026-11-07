@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from backtest.result import RunResult
 from config import get_config
 from web import library_cache_publication, library_evaluation_identity
 from web.cache_generation import clear_web_cache_generations
@@ -36,7 +37,7 @@ def _publish_with_task_lease(action):
     return action() if lease is None else lease.publish(action)
 
 
-def _build_failure_cache_meta(
+def _build_library_cache_meta(
     name: str,
     *,
     module: str,
@@ -47,8 +48,9 @@ def _build_failure_cache_meta(
     source_path: Path | None,
     initial_meta: dict[str, Any] | None = None,
     resolved_config: dict[str, Any] | None = None,
+    run_result: RunResult | None = None,
 ) -> dict[str, Any]:
-    failure_meta = library_cache_publication._normalize_library_cache_meta(
+    meta = library_cache_publication._normalize_library_cache_meta(
         dict(initial_meta or {}), name=name, module=module, source_path=source_path
     )
     cache_config = _build_cache_config_signature(
@@ -59,14 +61,42 @@ def _build_failure_cache_meta(
         source_path=source_path,
     )
     return library_evaluation_identity._attach_evaluation_identity(
-        failure_meta,
+        meta,
         name=name,
         module=module,
         cache_config=cache_config,
         resolved_config=resolved_config or {},
         effective_window=effective_window,
         date_overrides=date_overrides,
+        **({"run_result": run_result} if run_result is not None else {}),
     )
+
+
+def _failure_publication_error(
+    name: str, module: str, strategy_dir: Path, message: str, error: Exception, *, context: str = ""
+) -> str:
+    log_event(
+        "ERROR",
+        "backtest_strategy",
+        f"Failed to publish {context}failure state",
+        name=name,
+        module=module,
+        error=str(error),
+        exception_type=type(error).__name__,
+    )
+    try:
+        clear_web_cache_generations(strategy_dir)
+    except Exception as clear_exc:
+        log_event(
+            "ERROR",
+            "backtest_strategy",
+            f"Failed to clear stale Web cache after {context}failure publication error",
+            name=name,
+            module=module,
+            error=str(clear_exc),
+            exception_type=type(clear_exc).__name__,
+        )
+    return f"{message}; 失败状态发布失败: {error}"
 
 
 def _publish_failure_state(
@@ -88,7 +118,7 @@ def _publish_failure_state(
     )
     message = str(error or "回测失败")
     try:
-        failure_meta = _build_failure_cache_meta(
+        failure_meta = _build_library_cache_meta(
             name,
             module=module,
             strat_cfg=strat_cfg,
@@ -105,28 +135,7 @@ def _publish_failure_state(
     except TaskOwnershipError:
         raise
     except Exception as cache_exc:
-        log_event(
-            "ERROR",
-            "backtest_strategy",
-            "Failed to publish batch failure state",
-            name=name,
-            module=module,
-            error=str(cache_exc),
-            exception_type=type(cache_exc).__name__,
-        )
-        try:
-            clear_web_cache_generations(strategy_dir)
-        except Exception as clear_exc:
-            log_event(
-                "ERROR",
-                "backtest_strategy",
-                "Failed to clear stale Web cache after batch failure publication error",
-                name=name,
-                module=module,
-                error=str(clear_exc),
-                exception_type=type(clear_exc).__name__,
-            )
-        message = f"{message}; 失败状态发布失败: {cache_exc}"
+        message = _failure_publication_error(name, module, strategy_dir, message, cache_exc, context="batch ")
     return message
 
 
@@ -208,7 +217,7 @@ def _run_single(
     resolved_config: dict[str, Any] = {}
 
     def _failure_meta_base(initial: dict[str, Any] | None = None) -> dict[str, Any]:
-        return _build_failure_cache_meta(
+        return _build_library_cache_meta(
             name,
             module=module,
             strat_cfg=strat_cfg,
@@ -231,28 +240,7 @@ def _run_single(
         except TaskOwnershipError:
             raise
         except Exception as cache_exc:
-            log_event(
-                "ERROR",
-                "backtest_strategy",
-                "Failed to publish failure state",
-                name=name,
-                module=module,
-                error=str(cache_exc),
-                exception_type=type(cache_exc).__name__,
-            )
-            try:
-                clear_web_cache_generations(strategy_dir)
-            except Exception as clear_exc:
-                log_event(
-                    "ERROR",
-                    "backtest_strategy",
-                    "Failed to clear stale Web cache after failure publication error",
-                    name=name,
-                    module=module,
-                    error=str(clear_exc),
-                    exception_type=type(clear_exc).__name__,
-                )
-            message = f"{message}; 失败状态发布失败: {cache_exc}"
+            message = _failure_publication_error(name, module, strategy_dir, message, cache_exc)
         return message
 
     result: dict[str, Any] = {"name": name, "module": module, "status": "failed", "duration_sec": 0.0, "error": None}
@@ -331,24 +319,16 @@ def _run_single(
             meta = library_cache_publication._enrich_meta_with_run_result(
                 dict(execution.meta or {}), execution.run_result, status=result["status"]
             )
-            meta = library_cache_publication._normalize_library_cache_meta(
-                meta, name=name, module=module, source_path=source_path
-            )
-            cache_config = _build_cache_config_signature(
-                strat_cfg,
+            meta = _build_library_cache_meta(
+                name,
+                module=module,
+                strat_cfg=strat_cfg,
                 effective_window=effective_window,
                 date_overrides=date_overrides,
                 strategy_dir=strategy_dir,
                 source_path=source_path,
-            )
-            meta = library_evaluation_identity._attach_evaluation_identity(
-                meta,
-                name=name,
-                module=module,
-                cache_config=cache_config,
+                initial_meta=meta,
                 resolved_config=resolved_config,
-                effective_window=effective_window,
-                date_overrides=date_overrides,
                 run_result=execution.run_result,
             )
             outcome_context = getattr(getattr(execution, "outcome", None), "ctx", None)

@@ -7,7 +7,7 @@ from typing import Any, Callable
 from backtest.reporting.diagnostics import build_backtest_single_run_report
 from backtest.result import CurvePayload, RunResult
 
-from .diagnostics.multi_start import MultiStartRerunDiagnosticsService, SessionRunner
+from .diagnostics.multi_start import SessionRunner, maybe_attach_multi_start_summary
 from .runtime import RuntimeContext
 
 
@@ -67,15 +67,7 @@ class BacktestDiagnosticsService:
     """回测结束后的诊断总服务，编排单次诊断与多起始点复跑诊断。"""
 
     def __init__(self, *, session_runner: SessionRunner | None = None) -> None:
-        self.multi_start = MultiStartRerunDiagnosticsService(session_runner=session_runner)
-
-    @staticmethod
-    def diagnostic_output_path(ctx: RuntimeContext) -> Path:
-        return diagnostic_output_path(ctx)
-
-    @staticmethod
-    def build_diagnostic_snapshot(report: dict[str, Any] | None) -> dict[str, Any]:
-        return build_diagnostic_snapshot(report)
+        self._session_runner = session_runner
 
     def collect_and_write(
         self, ctx: RuntimeContext, result: RunResult | None, *, ensure_meta: Callable[[], dict[str, Any]] | None = None
@@ -93,10 +85,12 @@ class BacktestDiagnosticsService:
             report = build_backtest_single_run_report(result=result)
             if not isinstance(report, dict):
                 return
-            report = self.multi_start.maybe_attach(report, merged_df=merged_df, ctx=ctx)
+            report = maybe_attach_multi_start_summary(
+                report, merged_df=merged_df, ctx=ctx, session_runner=self._session_runner
+            )
             write_diagnostic_report(ctx=ctx, report=report, ensure_meta=ensure_meta)
         except Exception as exc:
             ctx.logger.warning("diagnostics_build_failed run_id=%s error=%s", ctx.run_id, exc)
 
 
-__all__ = ["BacktestDiagnosticsService", "MultiStartRerunDiagnosticsService"]
+__all__ = ["BacktestDiagnosticsService"]

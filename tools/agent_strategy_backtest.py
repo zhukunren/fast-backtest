@@ -711,80 +711,55 @@ def _derive_iteration_suggestion(
     audit = audit if isinstance(audit, Mapping) else {}
     robustness = robustness if isinstance(robustness, Mapping) else {}
 
+    reason = ""
+    promotable = False
     if not runtime_ok:
-        return {
-            "suggested_decision": "reject",
-            "suggested_decision_reason": "backtest did not produce a usable result",
-            "suggested_decision_reasons": ["runtime_failed"],
-            "suggested_next_action": "fix_strategy_and_retry",
-            "promotable": False,
-        }
-
-    if objective.get("passed") is False:
+        decision, next_action = "reject", "fix_strategy_and_retry"
+        reason = "backtest did not produce a usable result"
+        reasons.append("runtime_failed")
+    elif objective.get("passed") is False:
         unmet = objective.get("unmet")
         if isinstance(unmet, list) and unmet:
             reasons.append("objective_unmet=" + ",".join(str(item) for item in unmet))
         else:
             reasons.append("objective_unmet")
-        return {
-            "suggested_decision": "iterate",
-            "suggested_decision_reason": "; ".join(reasons),
-            "suggested_decision_reasons": reasons,
-            "suggested_next_action": "revise_strategy",
-            "promotable": False,
-        }
-
-    contract_status = _status_value(contract_check)
-    audit_status = _status_value(audit)
-    robustness_status = _status_value(robustness)
-
-    if contract_status == "fail" or _contract_has_errors(contract_check) or contract_check.get("ok") is False:
-        reasons.append(f"contract={contract_status or 'fail'}")
-        return {
-            "suggested_decision": "reject",
-            "suggested_decision_reason": "; ".join(reasons),
-            "suggested_decision_reasons": reasons,
-            "suggested_next_action": "fix_contract",
-            "promotable": False,
-        }
-    if audit_status == "fail":
-        reasons.append("audit=fail")
-        return {
-            "suggested_decision": "reject",
-            "suggested_decision_reason": "; ".join(reasons),
-            "suggested_decision_reasons": reasons,
-            "suggested_next_action": "inspect_audit",
-            "promotable": False,
-        }
-
-    if objective.get("passed") is None:
-        reasons.append("objective_not_requested")
-    if not audit_status:
-        reasons.append("audit_unavailable")
-    elif audit_status == "warn":
-        reasons.append("audit=warn")
-    if contract_status == "warn":
-        reasons.append("contract=warn")
-    if not robustness_status:
-        reasons.append("robustness_unavailable")
-    elif robustness_status in {"warn", "missing"}:
-        reasons.append(f"robustness={robustness_status}")
-
-    if reasons:
-        return {
-            "suggested_decision": "watch",
-            "suggested_decision_reason": "; ".join(reasons),
-            "suggested_decision_reasons": reasons,
-            "suggested_next_action": "inspect_protocol_evidence",
-            "promotable": False,
-        }
-
+        decision, next_action = "iterate", "revise_strategy"
+    else:
+        contract_status = _status_value(contract_check)
+        audit_status = _status_value(audit)
+        robustness_status = _status_value(robustness)
+        if contract_status == "fail" or _contract_has_errors(contract_check) or contract_check.get("ok") is False:
+            reasons.append(f"contract={contract_status or 'fail'}")
+            decision, next_action = "reject", "fix_contract"
+        elif audit_status == "fail":
+            reasons.append("audit=fail")
+            decision, next_action = "reject", "inspect_audit"
+        else:
+            if objective.get("passed") is None:
+                reasons.append("objective_not_requested")
+            if not audit_status:
+                reasons.append("audit_unavailable")
+            elif audit_status == "warn":
+                reasons.append("audit=warn")
+            if contract_status == "warn":
+                reasons.append("contract=warn")
+            if not robustness_status:
+                reasons.append("robustness_unavailable")
+            elif robustness_status in {"warn", "missing"}:
+                reasons.append(f"robustness={robustness_status}")
+            if reasons:
+                decision, next_action = "watch", "inspect_protocol_evidence"
+            else:
+                decision, next_action = "promote_candidate", "promotion_review"
+                reason = "objective and protocol checks passed"
+                reasons.append("objective_and_protocol_passed")
+                promotable = True
     return {
-        "suggested_decision": "promote_candidate",
-        "suggested_decision_reason": "objective and protocol checks passed",
-        "suggested_decision_reasons": ["objective_and_protocol_passed"],
-        "suggested_next_action": "promotion_review",
-        "promotable": True,
+        "suggested_decision": decision,
+        "suggested_decision_reason": reason or "; ".join(reasons),
+        "suggested_decision_reasons": reasons,
+        "suggested_next_action": next_action,
+        "promotable": promotable,
     }
 
 
@@ -898,19 +873,19 @@ def evaluate_objective(
     return {"requested": requested, "checks": checks, "passed": None if not checks else not unmet, "unmet": unmet}
 
 
-def _failure_payload(
+def _finish_failure(
     *,
     status: str,
     reason: str,
     module: str,
     path: Path,
     output_dir: Path,
+    stages: Mapping[str, Any],
     precheck: Mapping[str, Any] | None = None,
     static_check: Mapping[str, Any] | None = None,
     request: Mapping[str, Any] | None = None,
     failure_stage: str = "",
     error_type: str = "",
-    stages: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     payload = {
         "ok": False,
@@ -929,6 +904,8 @@ def _failure_payload(
         "promotion_ready": False,
     }
     payload.update(_with_advisory_suggestion_fields(_failure_iteration_suggestion(status=status, reason=reason)))
+    _write_json(output_dir / "execution_stages.json", stages)
+    _write_json(output_dir / "summary.json", payload)
     return payload
 
 
@@ -942,11 +919,21 @@ def _initial_stage_status() -> dict[str, dict[str, Any]]:
     }
 
 
-def _finish_failure(*, output_dir: Path, stages: Mapping[str, Any], **kwargs: Any) -> dict[str, Any]:
-    payload = _failure_payload(output_dir=output_dir, stages=stages, **kwargs)
-    _write_json(output_dir / "execution_stages.json", stages)
-    _write_json(output_dir / "summary.json", payload)
-    return payload
+def _not_run_static_check(profile: str) -> dict[str, Any]:
+    return {
+        "ok": False,
+        "blocking_ok": False,
+        "diagnostics_ok": None,
+        "profile": profile,
+        "strict_authoring": profile == PROMOTION_STATIC_CHECK_PROFILE,
+        "skipped": False,
+        "status": "not_run",
+        "reports": [],
+        "compile": {"ok": None, "status": "not_run"},
+        "security": {"ok": None, "status": "not_run"},
+        "blocking_issues": [],
+        "promotion_ready": False,
+    }
 
 
 def _runtime_failure_details(meta: Mapping[str, Any] | None, *, fallback: Exception | None = None) -> dict[str, str]:
@@ -1056,35 +1043,24 @@ def _run_agent_strategy_backtest_once(
     )
     stages["precheck"] = {"status": "pass" if precheck["ok"] else "fail"}
     _write_json(out_dir / "precheck.json", precheck)
-    if not precheck["ok"]:
-        reason = "; ".join(item["message"] for item in precheck["issues"]) or "precheck failed"
-        static_check: dict[str, Any] = {
-            "ok": False,
-            "blocking_ok": False,
-            "diagnostics_ok": None,
-            "profile": static_check_profile,
-            "strict_authoring": static_check_profile == PROMOTION_STATIC_CHECK_PROFILE,
-            "skipped": False,
-            "status": "not_run",
-            "reports": [],
-            "compile": {"ok": None, "status": "not_run"},
-            "security": {"ok": None, "status": "not_run"},
-            "blocking_issues": [],
-            "promotion_ready": False,
-        }
-        _write_json(out_dir / "static_check.json", static_check)
+
+    def finish_failure(**details: Any) -> dict[str, Any]:
         return _finish_failure(
-            status="precheck_failed",
-            reason=reason,
             module=module,
             path=path,
             output_dir=out_dir,
             precheck=precheck,
             static_check=static_check,
             request=request_payload,
-            failure_stage="precheck",
             stages=stages,
+            **details,
         )
+
+    if not precheck["ok"]:
+        reason = "; ".join(item["message"] for item in precheck["issues"]) or "precheck failed"
+        static_check = _not_run_static_check(static_check_profile)
+        _write_json(out_dir / "static_check.json", static_check)
+        return finish_failure(status="precheck_failed", reason=reason, failure_stage="precheck")
 
     static_check = run_static_check(path, profile=static_check_profile)
     security_check = static_check.get("security") or {}
@@ -1103,32 +1079,18 @@ def _run_agent_strategy_backtest_once(
     }
     _write_json(out_dir / "static_check.json", static_check)
     if security_check.get("ok") is False:
-        return _finish_failure(
+        return finish_failure(
             status="security_check_failed",
             reason=str(security_check.get("error") or "strategy source security failed"),
-            module=module,
-            path=path,
-            output_dir=out_dir,
-            precheck=precheck,
-            static_check=static_check,
-            request=request_payload,
             failure_stage="security",
             error_type=str(security_check.get("error_type") or ""),
-            stages=stages,
         )
     if compile_check.get("ok") is False:
-        return _finish_failure(
+        return finish_failure(
             status="compile_failed",
             reason=str(compile_check.get("error") or "strategy source did not compile"),
-            module=module,
-            path=path,
-            output_dir=out_dir,
-            precheck=precheck,
-            static_check=static_check,
-            request=request_payload,
             failure_stage="compile",
             error_type=str(compile_check.get("error_type") or ""),
-            stages=stages,
         )
     if not static_check.get("ok"):
         status = (
@@ -1136,17 +1098,10 @@ def _run_agent_strategy_backtest_once(
             if static_check_profile == PROMOTION_STATIC_CHECK_PROFILE
             else "static_check_failed"
         )
-        return _finish_failure(
+        return finish_failure(
             status=status,
             reason=f"strategy {static_check_profile} check failed",
-            module=module,
-            path=path,
-            output_dir=out_dir,
-            precheck=precheck,
-            static_check=static_check,
-            request=request_payload,
             failure_stage="promotion_check" if status == "promotion_check_failed" else "static_check",
-            stages=stages,
         )
 
     try:
@@ -1162,18 +1117,8 @@ def _run_agent_strategy_backtest_once(
         )
     except Exception as exc:
         stages["framework"] = {"status": "not_run", "reason": "override_failed"}
-        return _finish_failure(
-            status="override_failed",
-            reason=str(exc),
-            module=module,
-            path=path,
-            output_dir=out_dir,
-            precheck=precheck,
-            static_check=static_check,
-            request=request_payload,
-            failure_stage="config_override",
-            error_type=type(exc).__name__,
-            stages=stages,
+        return finish_failure(
+            status="override_failed", reason=str(exc), failure_stage="config_override", error_type=type(exc).__name__
         )
     _write_json(out_dir / "overrides.json", overrides)
 
@@ -1181,18 +1126,11 @@ def _run_agent_strategy_backtest_once(
         get_config, run_backtest_session = _load_runtime_deps()
     except Exception as exc:
         stages["framework"] = {"status": "fail", "failure_stage": "framework_import"}
-        payload = _finish_failure(
+        payload = finish_failure(
             status="framework_import_failed",
             reason=str(exc),
-            module=module,
-            path=path,
-            output_dir=out_dir,
-            precheck=precheck,
-            static_check=static_check,
-            request=request_payload,
             failure_stage="framework_import",
             error_type=type(exc).__name__,
-            stages=stages,
         )
         payload["overrides"] = overrides
         _write_json(out_dir / "summary.json", payload)
@@ -1220,18 +1158,11 @@ def _run_agent_strategy_backtest_once(
             "error_type": failure["error_type"],
             "error": failure["reason"],
         }
-        payload = _finish_failure(
+        payload = finish_failure(
             status=failure["status"],
             reason=failure["reason"],
-            module=module,
-            path=path,
-            output_dir=out_dir,
-            precheck=precheck,
-            static_check=static_check,
-            request=request_payload,
             failure_stage=failure["stage"],
             error_type=failure["error_type"],
-            stages=stages,
         )
         payload["overrides"] = overrides
         _write_json(out_dir / "summary.json", payload)
@@ -1268,18 +1199,7 @@ def _run_agent_strategy_backtest_once(
     if not ok:
         failure = _runtime_failure_details(runtime_meta)
         stages["framework"] = {"status": "fail", "failure_stage": failure["stage"], "error": failure["reason"]}
-        payload = _finish_failure(
-            status=failure["status"],
-            reason=failure["reason"],
-            module=module,
-            path=path,
-            output_dir=out_dir,
-            precheck=precheck,
-            static_check=static_check,
-            request=request_payload,
-            failure_stage=failure["stage"],
-            stages=stages,
-        )
+        payload = finish_failure(status=failure["status"], reason=failure["reason"], failure_stage=failure["stage"])
         payload.update(
             {
                 "run_id": "" if ctx is None else str(getattr(ctx, "run_id", "")),
@@ -1410,20 +1330,7 @@ def run_agent_strategy_backtest(
         effective_output_dir.mkdir(parents=True, exist_ok=True)
         stages = _initial_stage_status()
         stages["precheck"] = {"status": "fail", "failure_stage": "campaign"}
-        static_check: dict[str, Any] = {
-            "ok": False,
-            "blocking_ok": False,
-            "diagnostics_ok": None,
-            "profile": static_check_profile,
-            "strict_authoring": static_check_profile == PROMOTION_STATIC_CHECK_PROFILE,
-            "skipped": False,
-            "status": "not_run",
-            "reports": [],
-            "compile": {"ok": None, "status": "not_run"},
-            "security": {"ok": None, "status": "not_run"},
-            "blocking_issues": [],
-            "promotion_ready": False,
-        }
+        static_check = _not_run_static_check(static_check_profile)
         request = {
             "module": module,
             "path": str(path),

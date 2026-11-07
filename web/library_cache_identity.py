@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Any
 
 from config.config_cache import compute_env_fingerprint
-from web.library_evaluation_identity import EVALUATION_IDENTITY_SCHEMA_VERSION
 from web.library_metadata import (
     _WEB_BACKTEST_END,
     _WEB_BACKTEST_START,
@@ -41,41 +40,6 @@ def _date_overrides_change_config_window(strat_cfg: dict[str, Any], date_overrid
     return override_start != configured["start_time"] or override_end != configured["end_time"]
 
 
-def _cache_window_error(signature: dict[str, Any], strat_cfg: dict[str, Any]) -> str:
-    date_source = str(signature.get("date_source") or "")
-    if date_source not in {"config", "latest_available", "override"}:
-        return "缓存日期来源无效"
-    configured_window = signature.get("configured_window")
-    effective_window = signature.get("effective_window")
-    if configured_window != _configured_backtest_window(strat_cfg):
-        return "回测配置窗口不一致"
-    if not isinstance(effective_window, dict):
-        return "缓存缺少有效回测窗口"
-    normalized_effective = {
-        "start_time": _normalize_yyyymmdd_text(effective_window.get("start_time")),
-        "end_time": _normalize_yyyymmdd_text(effective_window.get("end_time")),
-    }
-    if (
-        normalized_effective != effective_window
-        or not normalized_effective["start_time"]
-        or not normalized_effective["end_time"]
-    ):
-        return "缓存有效回测窗口无效"
-    if normalized_effective["start_time"] > normalized_effective["end_time"]:
-        return "缓存有效回测窗口起始日晚于截止日"
-    if date_source == "config" and effective_window != configured_window:
-        return "缓存配置窗口与有效窗口不一致"
-    if date_source == "latest_available":
-        configured_start = str(configured_window.get("start_time") or "")
-        if effective_window["start_time"] != configured_start:
-            return "缓存最新可用窗口起始日不一致"
-        if effective_window["end_time"] > configured_window["end_time"]:
-            return "缓存最新可用窗口超出配置截止日"
-    if date_source == "override" and configured_window == effective_window:
-        return "缓存覆盖窗口未体现日期覆盖"
-    return ""
-
-
 def _cache_override_value(key: Any, value: Any) -> str:
     text = str(value or "").strip()
     key_text = str(key).casefold().replace("-", "_")
@@ -85,16 +49,6 @@ def _cache_override_value(key: Any, value: Any) -> str:
         digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
         return f"<sha256:{digest}>"
     return text
-
-
-def _cached_meta_matches_module(cached_meta: dict[str, Any], expected_module: Any) -> bool:
-    expected = _normalize_module_id(expected_module)
-    actual = _normalize_module_id(cached_meta.get("strategy_module"))
-    if expected and not actual:
-        return False
-    if not expected:
-        return True
-    return actual == expected
 
 
 def _cache_static_signature(strat_cfg: dict[str, Any]) -> dict[str, Any]:
@@ -334,48 +288,6 @@ def _build_cache_config_signature(
     }
 
 
-def _current_cache_signature(
-    cached_meta: dict[str, Any], strat_cfg: dict[str, Any], *, directory: Path | None = None
-) -> tuple[bool, str]:
-    expected_module = strat_cfg.get("strategy.module", "")
-    if expected_module and not _cached_meta_matches_module(cached_meta, expected_module):
-        return False, "策略模块不一致"
-    signature = cached_meta.get("cache_config")
-    if not isinstance(signature, dict) or signature.get("schema") != 2:
-        return False, "缓存缺少 schema-v2 完整签名"
-    if signature.get("static") != _cache_static_signature(strat_cfg):
-        return False, "关键配置不一致"
-    evaluation = cached_meta.get("evaluation_identity")
-    if not isinstance(evaluation, dict):
-        return False, "缓存缺少 evaluation identity"
-    if evaluation.get("schema") != EVALUATION_IDENTITY_SCHEMA_VERSION:
-        return False, "缓存 evaluation identity 版本不匹配"
-    run_kind = str(evaluation.get("run_kind") or "").strip()
-    if run_kind not in {"default", "ad_hoc"}:
-        return False, "缓存评估类型无效"
-    if bool(evaluation.get("default_eligible")) != (run_kind == "default"):
-        return False, "缓存评估类型与资格标记不一致"
-    if not str(evaluation.get("context_id") or ""):
-        return False, "缓存缺少评估口径身份"
-    expected_source = _expected_source_signature(directory, strat_cfg)
-    cached_source = signature.get("source")
-    if expected_source and cached_source != expected_source:
-        return False, "策略源码不一致"
-    if expected_source and not isinstance(cached_source, dict):
-        return False, "缓存缺少源码指纹"
-    window_error = _cache_window_error(signature, strat_cfg)
-    if window_error:
-        return False, window_error
-    return True, ""
-
-
-def _cache_signature_matches_config(
-    cached_meta: dict[str, Any], strat_cfg: dict[str, Any], *, directory: Path | None = None
-) -> bool:
-    matches, _ = _current_cache_signature(cached_meta, strat_cfg, directory=directory)
-    return matches
-
-
 def _cached_meta_window(cached_meta: dict[str, Any] | None) -> dict[str, str]:
     if not isinstance(cached_meta, dict):
         return {"start_time": "", "end_time": ""}
@@ -402,19 +314,3 @@ def _cached_meta_window(cached_meta: dict[str, Any] | None) -> dict[str, str]:
         if start and end:
             break
     return {"start_time": start, "end_time": end}
-
-
-def _cache_signature_error(
-    cached_meta: dict[str, Any] | None, strat_cfg: dict[str, Any], *, directory: Path | None = None
-) -> str:
-    if not isinstance(cached_meta, dict):
-        return "缺少 meta.json"
-    expected_module = _normalize_module_id(strat_cfg.get("strategy.module"))
-    actual_module = _normalize_module_id(cached_meta.get("strategy_module"))
-    if expected_module and not actual_module:
-        return "缓存缺少策略模块信息"
-    if expected_module and actual_module and expected_module != actual_module:
-        return f"策略模块不一致：缓存 {actual_module}，配置 {expected_module}"
-
-    _, reason = _current_cache_signature(cached_meta, strat_cfg, directory=directory)
-    return reason

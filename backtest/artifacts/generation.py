@@ -415,7 +415,7 @@ def list_ready_generations(output_root: Path) -> tuple[str, ...]:
     return tuple(sorted(generation_ids, key=str.casefold))
 
 
-def _relative_output_path(cfg, artifact_path: Path) -> str:
+def _relative_output_path(cfg: Any, artifact_path: Path) -> str:
     path = Path(artifact_path).resolve()
     categories = (
         ("signal_data", Path(cfg.paths.signal_data).resolve()),
@@ -438,7 +438,9 @@ def _relative_output_path(cfg, artifact_path: Path) -> str:
         raise ArtifactGenerationError(f"artifact source is outside configured output roots: {path}") from exc
 
 
-def artifact_source_from_output_path(cfg, path: Path, *, catalog_key: str, required: bool = True) -> ArtifactSource:
+def artifact_source_from_output_path(
+    cfg: Any, path: Path, *, catalog_key: str, required: bool = True
+) -> ArtifactSource:
     artifact_path = Path(path)
     return ArtifactSource(
         path=artifact_path,

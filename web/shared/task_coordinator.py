@@ -7,6 +7,7 @@ import sqlite3
 import threading
 import time
 from collections.abc import Iterable, Mapping
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -121,8 +122,7 @@ class ResearchTaskCoordinator:
         return connection
 
     def _initialize(self) -> None:
-        connection = self._connect()
-        try:
+        with closing(self._connect()) as connection:
             connection.execute(
                 """
                 CREATE TABLE IF NOT EXISTS research_tasks (
@@ -138,8 +138,6 @@ class ResearchTaskCoordinator:
             connection.execute(
                 "CREATE INDEX IF NOT EXISTS research_tasks_resource_status ON research_tasks(resource, status)"
             )
-        finally:
-            connection.close()
 
     @staticmethod
     def _encode(payload: Mapping[str, Any]) -> str:
@@ -211,8 +209,7 @@ class ResearchTaskCoordinator:
             "lease_expires_at": submitted + self.lease_timeout_sec,
             "cancellation_requested": False,
         }
-        with self._lock:
-            connection = self._connect()
+        with self._lock, closing(self._connect()) as connection:
             try:
                 connection.execute("BEGIN IMMEDIATE")
                 self._expire_locked(connection, now=submitted)
@@ -233,20 +230,14 @@ class ResearchTaskCoordinator:
             except sqlite3.IntegrityError as exc:
                 connection.rollback()
                 raise ValueError(f"task_id already exists: {selected_id}") from exc
-            finally:
-                connection.close()
         return ResearchTask.from_mapping(payload)
 
     def get(self, task_id: str) -> ResearchTask:
-        with self._lock:
-            connection = self._connect()
-            try:
-                connection.execute("BEGIN IMMEDIATE")
-                self._expire_locked(connection, now=_now())
-                row = connection.execute("SELECT * FROM research_tasks WHERE task_id = ?", (str(task_id),)).fetchone()
-                connection.commit()
-            finally:
-                connection.close()
+        with self._lock, closing(self._connect()) as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            self._expire_locked(connection, now=_now())
+            row = connection.execute("SELECT * FROM research_tasks WHERE task_id = ?", (str(task_id),)).fetchone()
+            connection.commit()
         if row is None:
             raise TaskNotFoundError(str(task_id))
         return ResearchTask.from_mapping(self._decode(row))
@@ -320,38 +311,34 @@ class ResearchTaskCoordinator:
         )
 
     def cancel(self, task_id: str, *, reason: str = "cancelled") -> ResearchTask:
-        with self._lock:
-            connection = self._connect()
-            try:
-                connection.execute("BEGIN IMMEDIATE")
-                self._expire_locked(connection, now=_now())
-                row = connection.execute("SELECT * FROM research_tasks WHERE task_id = ?", (str(task_id),)).fetchone()
-                if row is None:
-                    connection.rollback()
-                    raise TaskNotFoundError(str(task_id))
-                payload = self._decode(row)
-                if payload["status"] in _TERMINAL_STATUSES:
-                    connection.commit()
-                    return ResearchTask.from_mapping(payload)
-                payload.update(
-                    {
-                        "status": "cancelled",
-                        "stage": "cancelled",
-                        "error": str(reason),
-                        "finished_at": _now(),
-                        "lease_expires_at": None,
-                        "owner": "",
-                        "cancellation_requested": True,
-                    }
-                )
-                connection.execute(
-                    "UPDATE research_tasks SET status = 'cancelled', owner_token = '', "
-                    "lease_expires_at = NULL, payload_json = ? WHERE task_id = ?",
-                    (self._encode(payload), str(task_id)),
-                )
+        with self._lock, closing(self._connect()) as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            self._expire_locked(connection, now=_now())
+            row = connection.execute("SELECT * FROM research_tasks WHERE task_id = ?", (str(task_id),)).fetchone()
+            if row is None:
+                connection.rollback()
+                raise TaskNotFoundError(str(task_id))
+            payload = self._decode(row)
+            if payload["status"] in _TERMINAL_STATUSES:
                 connection.commit()
-            finally:
-                connection.close()
+                return ResearchTask.from_mapping(payload)
+            payload.update(
+                {
+                    "status": "cancelled",
+                    "stage": "cancelled",
+                    "error": str(reason),
+                    "finished_at": _now(),
+                    "lease_expires_at": None,
+                    "owner": "",
+                    "cancellation_requested": True,
+                }
+            )
+            connection.execute(
+                "UPDATE research_tasks SET status = 'cancelled', owner_token = '', "
+                "lease_expires_at = NULL, payload_json = ? WHERE task_id = ?",
+                (self._encode(payload), str(task_id)),
+            )
+            connection.commit()
         return ResearchTask.from_mapping(payload)
 
     def _owned_mutation(
@@ -364,32 +351,28 @@ class ResearchTaskCoordinator:
         values: Mapping[str, Any],
         owner_token: str,
     ) -> ResearchTask:
-        with self._lock:
-            connection = self._connect()
-            try:
-                connection.execute("BEGIN IMMEDIATE")
-                self._expire_locked(connection, now=_now())
-                row = connection.execute("SELECT * FROM research_tasks WHERE task_id = ?", (str(task_id),)).fetchone()
-                if row is None:
-                    connection.rollback()
-                    raise TaskNotFoundError(str(task_id))
-                payload = self._decode(row)
-                if payload["status"] != expected_status:
-                    connection.rollback()
-                    raise TaskOwnershipError(f"task {task_id} is {payload['status']}, expected {expected_status}")
-                if expected_owner is not None and str(row["owner_token"]) != str(expected_owner):
-                    connection.rollback()
-                    raise TaskOwnershipError(f"task ownership lost: {task_id}")
-                payload.update(dict(values))
-                payload["status"] = new_status
-                connection.execute(
-                    "UPDATE research_tasks SET status = ?, owner_token = ?, lease_expires_at = ?, "
-                    "payload_json = ? WHERE task_id = ?",
-                    (new_status, owner_token, payload.get("lease_expires_at"), self._encode(payload), str(task_id)),
-                )
-                connection.commit()
-            finally:
-                connection.close()
+        with self._lock, closing(self._connect()) as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            self._expire_locked(connection, now=_now())
+            row = connection.execute("SELECT * FROM research_tasks WHERE task_id = ?", (str(task_id),)).fetchone()
+            if row is None:
+                connection.rollback()
+                raise TaskNotFoundError(str(task_id))
+            payload = self._decode(row)
+            if payload["status"] != expected_status:
+                connection.rollback()
+                raise TaskOwnershipError(f"task {task_id} is {payload['status']}, expected {expected_status}")
+            if expected_owner is not None and str(row["owner_token"]) != str(expected_owner):
+                connection.rollback()
+                raise TaskOwnershipError(f"task ownership lost: {task_id}")
+            payload.update(dict(values))
+            payload["status"] = new_status
+            connection.execute(
+                "UPDATE research_tasks SET status = ?, owner_token = ?, lease_expires_at = ?, "
+                "payload_json = ? WHERE task_id = ?",
+                (new_status, owner_token, payload.get("lease_expires_at"), self._encode(payload), str(task_id)),
+            )
+            connection.commit()
         return ResearchTask.from_mapping(payload)
 
 

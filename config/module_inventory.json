@@ -827,10 +827,6 @@
         "category": "public",
         "change_rule": "governance"
       },
-      "tools/_support/pit_data_quality_audit.py": {
-        "category": "internal",
-        "change_rule": "governance"
-      },
       "tools/profile_backtest.py": {
         "category": "public",
         "change_rule": "framework_runtime"
@@ -923,19 +919,11 @@
         "category": "public",
         "change_rule": "governance"
       },
-      "tools/_support/verify_changed_commands.py": {
-        "category": "internal",
-        "change_rule": "governance"
-      },
       "tools/experiments.py": {
         "category": "public",
         "change_rule": "governance"
       },
       "tools/_support/__init__.py": {
-        "category": "internal",
-        "change_rule": "governance"
-      },
-      "tools/_support/git_environment.py": {
         "category": "internal",
         "change_rule": "governance"
       }

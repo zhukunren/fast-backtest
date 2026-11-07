@@ -11,7 +11,7 @@ curated public candidate with `python tools\export_full_repo.py --clean`.
 大修稿的配对调度、成本敏感性和审稿包复算见 [修订说明](docs/paper_submission/current_q2/revision_response.md)。
 完整标签口径审计与语义一致的新候选复验命令见 [研究工作线](docs/paper_submission/current_q2/README.md#标签口径审计与独立候选复验)。
 最新 [28 页主稿](output/pdf/current_q2_manuscript.pdf) 已整合独立复验、全局/区块选择对照及成本分解；
-[投稿准备包](output/pdf/current_q2_presubmission_package_20261101.zip) 包含源码与统计复算材料。授权文件待作者补充，完整价格账本保留在本地。
+[投稿准备包](output/pdf/current_q2_presubmission_package_20261107.zip) 包含源码与统计复算材料。授权文件待作者补充，完整价格账本保留在本地。
 该工作线使用新冻结的候选与实验记录，历史 SoftwareX 测量不作为当前论文结果。
 
 Web 模型策略统一使用原生工具研究，固定配置和已保存候选执行单次回测；达标隔离产物进入个人策略库。
