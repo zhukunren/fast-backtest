@@ -64,7 +64,7 @@ itsdangerous==2.2.0
 Jinja2==3.1.6
 jsonpath==0.82.2
 kiwisolver==1.5.1
-librt==0.11.0
+librt==0.16.0
 license-expression==30.4.4
 llvmlite==0.50.0
 lxml==6.1.0
