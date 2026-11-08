@@ -61,7 +61,6 @@ from . import library_metadata_contract as _metadata_contract
 
 _module_basename = _metadata_contract.module_basename
 _is_local_strategy_module = _metadata_contract.is_local_strategy_module
-_is_canonical_strategy_module = _metadata_contract.is_canonical_strategy_module
 _resolve_library_strategy_file = _metadata_contract.resolve_library_strategy_file
 _library_strategy_source_issue = _metadata_contract.library_strategy_source_issue
 _local_source_file_name = _metadata_contract.local_source_file_name

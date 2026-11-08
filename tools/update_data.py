@@ -118,12 +118,8 @@ def _effective_max_workers(requested: int, total_tasks: int) -> int:
     return min(requested_n, total_n, api_cap)
 
 
-_callable_name = _client.callable_name
 _parse_tokens = _client.parse_tokens
-_is_rate_limit_error = _client.is_rate_limit_error
-_TsTokenCallError = _client.TokenCallError
 _TsTokenPool = _client.TokenPool
-_ProBarError = _client.ProBarError
 
 # =========================
 # 全局配置（可通过环境变量覆盖）
@@ -364,28 +360,12 @@ def _warm_symbol_meta(symbol_type: str):
         _apply_symbol_meta(symbol_type, df, mark_warm=True)
 
 
-_is_pro_bar_fn = _client.is_pro_bar_fn
-_ts_api_name = _client.ts_api_name
-_format_ts_fields = _client.format_ts_fields
-_format_ts_call_context = _client.format_ts_call_context
-_split_date_range_by_year = _client.split_date_range_by_year
-_merge_ts_frames = _client.merge_frames
-
-
-def _log_ts_call(api_name: str, kwargs: dict, attempt: int) -> None:
-    _client_runtime()._log_call(_client_settings(), api_name, kwargs, attempt)
-
-
 def ts_call(fn, **kwargs) -> pd.DataFrame:
     _ensure_tushare_runtime()
     runtime = _client_runtime()
     result = runtime.call(fn, **kwargs)
     _sync_client_state(runtime.pool)
     return result
-
-
-def _ts_call_range_safe(fn, start_date: str, end_date: str, depth: int, max_rows: int, **kwargs) -> pd.DataFrame:
-    return _client_runtime()._call_range_safe(fn, start_date, end_date, int(depth), int(max_rows), kwargs)
 
 
 def ts_call_range(fn, start_date: str, end_date: str, max_rows: int | None = None, **kwargs) -> pd.DataFrame:
@@ -431,10 +411,7 @@ def get_open_trade_dates(start_date: str, end_date: str, exchange: str = TRADE_C
     return list(dates)
 
 
-_DECIMAL_RE = _storage.DECIMAL_RE
 _TABLE_SCHEMA_CACHE = _storage.TABLE_SCHEMA_CACHE
-_base_sql_type = _storage.base_sql_type
-_need_type_upgrade = _storage.need_type_upgrade
 compose_upsert_sql = _storage.compose_upsert_sql
 df_to_db_values = _storage.df_to_db_values
 dtype_for = _storage.dtype_for
