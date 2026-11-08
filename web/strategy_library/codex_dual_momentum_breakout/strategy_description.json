@@ -6,7 +6,7 @@
   },
   "source": {
     "file": "strategy.py",
-    "sha256": "bb5dba193c9b564e99118e90847cbf60edac64951e6514e2a7f436215e6662e2"
+    "sha256": "40601317c2317ca5c09b3623ddb2e04aa7219610cbd11c64747513a4cc9aa680"
   },
   "profile": {
     "title": "双动量突破与成长板脉冲扩张（2×4）",

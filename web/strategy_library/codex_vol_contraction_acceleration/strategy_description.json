@@ -6,7 +6,7 @@
   },
   "source": {
     "file": "strategy.py",
-    "sha256": "b2eb3776df2832aa5e23059c9d7e6e4d10142afb6f6223ed9067bec442478957"
+    "sha256": "9d3e8f2dc82ed6bf7977a26a208e8bb59c43dd07a2e69e1f2f4cc256f5632c09"
   },
   "profile": {
     "title": "波动率收缩与多周期动量加速（2×4）",

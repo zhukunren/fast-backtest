@@ -19,7 +19,18 @@ STRATEGY_META = {
     "execution_mode": "panel",
     "feature_scope": "stock",
     "name": "fresh_20261029_downside_exhaustion",
-    "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount", "float_share", "net_mf_amount"],
+    "required_fields": [
+        "trade_date",
+        "stock_code",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "amount",
+        "float_share",
+        "net_mf_amount",
+    ],
     "price_columns": ["amount", "float_share", "net_mf_amount"],
     "sort_spec": ["-candidate_priority"],
     "portfolio_num_j": 3,
@@ -30,7 +41,12 @@ STRATEGY_META = {
     "board_index_codes": [],
     "risk_control": {"enable_nv": False, "enable_dd": False},
     "cross_section_specs": [
-        {"method": "median", "source_col": "de_r20", "output_col": "de_market_r20", "sample": {"population": "eligible"}},
+        {
+            "method": "median",
+            "source_col": "de_r20",
+            "output_col": "de_market_r20",
+            "sample": {"population": "eligible"},
+        },
         {"method": "median", "source_col": "de_r5", "output_col": "de_market_r5", "sample": {"population": "eligible"}},
         {"method": "median", "source_col": "de_r1", "output_col": "de_market_r1", "sample": {"population": "eligible"}},
     ],
@@ -56,8 +72,14 @@ def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
     work["de_turnover"] = work["volume"] / (work["float_share"] * 100.0).replace(0, np.nan)
     work["de_flow_ratio"] = work["net_mf_amount"] * 10.0 / work["amount"].replace(0, np.nan)
     work["de_amount20"] = group["amount"].transform(lambda x: x.rolling(20, min_periods=20).mean())
-    work["de_vratio"] = work["volume"] / group["volume"].transform(lambda x: x.rolling(10, min_periods=10).mean()).replace(0, np.nan)
-    work["de_volatility"] = work.groupby("stock_code", sort=False)["de_r1"].transform(lambda x: x.rolling(20, min_periods=20).std()).clip(lower=0.01)
+    work["de_vratio"] = work["volume"] / group["volume"].transform(
+        lambda x: x.rolling(10, min_periods=10).mean()
+    ).replace(0, np.nan)
+    work["de_volatility"] = (
+        work.groupby("stock_code", sort=False)["de_r1"]
+        .transform(lambda x: x.rolling(20, min_periods=20).std())
+        .clip(lower=0.01)
+    )
     work["de_location"] = (close - work["low"]) / (work["high"] - work["low"]).replace(0, np.nan)
     work["de_lower_wick"] = (np.minimum(work["open"], close) - work["low"]) / group["close"].shift(1)
     work["de_r1_lag"] = work.groupby("stock_code", sort=False)["de_r1"].shift(1)
@@ -84,7 +106,9 @@ def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.D
         & (out["de_market_r5"] > -0.08)
     ).fillna(False)
     sell = ((out["close"] > out["de_ma5"] * 1.01) | (out["de_r1"] > 0.04) | (out["de_market_r5"] < -0.08)).fillna(False)
-    out["candidate_priority"] = (-out["close"] - 10.0 * out["de_turnover"]).replace([np.inf, -np.inf], np.nan).fillna(0.0)
+    out["candidate_priority"] = (
+        (-out["close"] - 10.0 * out["de_turnover"]).replace([np.inf, -np.inf], np.nan).fillna(0.0)
+    )
     return buy, sell, out
 
 

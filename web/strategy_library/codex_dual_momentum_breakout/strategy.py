@@ -358,7 +358,8 @@ def _compute_panel_signals(frame: pd.DataFrame) -> tuple[pd.Series, pd.Series, p
         out["impulse_quality"]
         + 4.0 * out["ret_5"].clip(-0.10, 0.80)
         - 0.025 * out["quality_rank"]
-        + 5.0 * (out["historical_impulse_win"].fillna(0.5) + 2.0 * out["historical_impulse_mean"].fillna(0.0).clip(-0.1, 0.2))
+        + 5.0
+        * (out["historical_impulse_win"].fillna(0.5) + 2.0 * out["historical_impulse_mean"].fillna(0.0).clip(-0.1, 0.2))
     )
     gap_score = (
         1.50 * out["intraday_return"].clip(-0.05, 0.20)

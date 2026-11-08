@@ -44,6 +44,7 @@ def test_batch_reuses_node_cache_only_for_the_same_panel_identity(monkeypatch) -
         [
             {
                 "stock_code": code,
+                "stock_name": f"Fixture {code}",
                 "trade_date": date,
                 "open": 10.0,
                 "high": 10.2,

@@ -30,10 +30,7 @@ STRATEGY_META = {
     "name": "codex_vol_contraction_acceleration",
     "hypothesis": "Growth stocks undergoing short-term volatility contraction within an established uptrend followed by strong expansion impulse exhibit high follow-through probability and superior risk-adjusted returns.",
     "expected_market_regime": ["bull", "recovery", "divergent", "high_volatility"],
-    "validation": {
-        "in_sample_period": ["20240101", "20250630"],
-        "out_of_sample_period": ["20250701", "20261030"],
-    },
+    "validation": {"in_sample_period": ["20240101", "20250630"], "out_of_sample_period": ["20250701", "20261030"]},
     "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
     "price_columns": ["amount"],
     "sort_spec": ["-candidate_priority"],
@@ -372,7 +369,8 @@ def _compute_panel_signals(frame: pd.DataFrame) -> tuple[pd.Series, pd.Series, p
         out["acceleration_quality"]
         + 4.0 * out["ret_5"].clip(-0.10, 0.80)
         - 0.025 * out["quality_rank"]
-        + 5.0 * (out["historical_impulse_win"].fillna(0.5) + 2.0 * out["historical_impulse_mean"].fillna(0.0).clip(-0.1, 0.2))
+        + 5.0
+        * (out["historical_impulse_win"].fillna(0.5) + 2.0 * out["historical_impulse_mean"].fillna(0.0).clip(-0.1, 0.2))
     )
     gap_score = (
         1.50 * out["intraday_return"].clip(-0.05, 0.20)

@@ -38,7 +38,9 @@
     "brace-expansion": "5.0.12",
     "@vue/test-utils": {
       "js-beautify": "2.0.3",
-      "nopt": "9.0.0"
+      "nopt": "9.0.0",
+      "glob": "14.0.4",
+      "minimatch": "11.0.5"
     }
   }
 }

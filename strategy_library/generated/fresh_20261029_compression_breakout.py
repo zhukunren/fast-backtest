@@ -26,7 +26,15 @@ STRATEGY_META = {
     "feature_scope": "cross_section",
     "name": "fresh_20261029_compression_breakout",
     "required_fields": [
-        "trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount", "net_mf_amount"
+        "trade_date",
+        "stock_code",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "amount",
+        "net_mf_amount",
     ],
     "price_columns": ["amount", "net_mf_amount"],
     "sort_spec": ["-candidate_priority"],
@@ -64,9 +72,7 @@ def _window(values: pd.Series, codes: pd.Series, size: int, kind: str) -> pd.Ser
     return grouped.transform(lambda part: part.rolling(size, min_periods=size).min())
 
 
-def _compute_panel_features(
-    df: pd.DataFrame, universe_eligible: np.ndarray | None = None
-) -> pd.DataFrame:
+def _compute_panel_features(df: pd.DataFrame, universe_eligible: np.ndarray | None = None) -> pd.DataFrame:
     out = df.copy()
     fields = STRATEGY_META["required_fields"]
     work = df.loc[:, fields].copy()
@@ -93,7 +99,9 @@ def _compute_panel_features(
     fresh_report = session_number.sub(prior_session_number).eq(1)
     prior_moneyflow = raw_moneyflow.groupby(codes, sort=False).shift(1) * 10.0
     prior_report_amount = amount.groupby(codes, sort=False).shift(1)
-    valid_report = fresh_report & np.isfinite(prior_moneyflow) & prior_report_amount.gt(0.0) & np.isfinite(prior_report_amount)
+    valid_report = (
+        fresh_report & np.isfinite(prior_moneyflow) & prior_report_amount.gt(0.0) & np.isfinite(prior_report_amount)
+    )
     flow_three_ratio = _window(prior_moneyflow.where(valid_report), codes, 3, "mean").div(
         _window(prior_report_amount.where(valid_report), codes, 3, "mean")
     )
@@ -121,12 +129,15 @@ def _compute_panel_features(
     compression = (high_five - low_five).div((high_twenty - low_twenty).replace(0.0, np.nan))
     close_location = (close - low).div((high - low).replace(0.0, np.nan))
     candle_body = (close - open_price).div(previous)
-    directional_volume = (close - open_price).div(
-        (high - low).replace(0.0, np.nan)
-    ).clip(-1.0, 1.0).fillna(0.0) * volume
-    base_demand_balance = _window(directional_volume, codes, 8, "mean").div(
-        _window(volume, codes, 8, "mean").replace(0.0, np.nan)
-    ).groupby(codes, sort=False).shift(1)
+    directional_volume = (close - open_price).div((high - low).replace(0.0, np.nan)).clip(-1.0, 1.0).fillna(
+        0.0
+    ) * volume
+    base_demand_balance = (
+        _window(directional_volume, codes, 8, "mean")
+        .div(_window(volume, codes, 8, "mean").replace(0.0, np.nan))
+        .groupby(codes, sort=False)
+        .shift(1)
+    )
 
     breakout = (
         base_width.between(0.035, 0.24)
@@ -157,15 +168,21 @@ def _compute_panel_features(
     # Missing/warm-up rows are excluded from both breadth denominators.
     sample = work["cb_sample_eligible"] & mean_twenty.notna() & return_five.notna() & volume.gt(0.0)
     sample_dates = work["trade_date"]
-    breadth_twenty = close.gt(mean_twenty).astype(float).where(sample).groupby(sample_dates, sort=True).transform("mean")
+    breadth_twenty = (
+        close.gt(mean_twenty).astype(float).where(sample).groupby(sample_dates, sort=True).transform("mean")
+    )
     breadth_five = return_five.gt(0.0).astype(float).where(sample).groupby(sample_dates, sort=True).transform("mean")
     median_return = return_one.where(sample).groupby(sample_dates, sort=True).transform("median")
-    relative_strength = return_sixty.where(sample & return_sixty.notna()).groupby(
-        sample_dates, sort=True
-    ).rank(method="average", pct=True)
-    flow_percentile = flow_three_ratio.where(sample & np.isfinite(flow_three_ratio)).groupby(
-        sample_dates, sort=True
-    ).rank(method="average", pct=True)
+    relative_strength = (
+        return_sixty.where(sample & return_sixty.notna())
+        .groupby(sample_dates, sort=True)
+        .rank(method="average", pct=True)
+    )
+    flow_percentile = (
+        flow_three_ratio.where(sample & np.isfinite(flow_three_ratio))
+        .groupby(sample_dates, sort=True)
+        .rank(method="average", pct=True)
+    )
     trend_efficiency = return_sixty.div(absolute_path_sixty.replace(0.0, np.nan))
     market_support = breadth_twenty.ge(0.48) & breadth_five.ge(0.48) & median_return.ge(-0.012)
     retest_price_shape = (
@@ -200,25 +217,24 @@ def _compute_panel_features(
         | close.lt(event_support * 0.910)
         | close.lt(mean_twenty * 0.930)
         | (event_age.ge(1) & event_gain.le(-0.090))
-        | (
-            event_age.ge(2)
-            & event_peak_gain.ge(0.018)
-            & close.lt(mean_three)
-            & return_one.lt(0.0)
-        )
+        | (event_age.ge(2) & event_peak_gain.ge(0.018) & close.lt(mean_three) & return_one.lt(0.0))
         | (event_age.ge(2) & event_peak_gain.ge(0.075) & close.lt(event_peak * 0.950))
         | (event_age.ge(5) & event_gain.ge(0.010) & close.lt(mean_ten))
         | (breadth_twenty.lt(0.25) & median_return.lt(-0.025))
     ).fillna(False)
     priority = (
-        flow_percentile.clip(0.0, 1.0) * 5.0
-        + breakout_demand_balance.clip(0.0, 1.0) * 2.0
-        + trend_efficiency.clip(0.0, 1.5) * 3.0
-        + relative_strength.clip(0.0, 1.0)
-        + (1.04 - close.div(support)).clip(0.0, 0.10) * 15.0
-        + (1.8 - volume_ratio).clip(0.0, 1.5) * 0.5
-        + close_location.clip(0.0, 1.0) * 0.5
-    ).replace([np.inf, -np.inf], np.nan).fillna(0.0)
+        (
+            flow_percentile.clip(0.0, 1.0) * 5.0
+            + breakout_demand_balance.clip(0.0, 1.0) * 2.0
+            + trend_efficiency.clip(0.0, 1.5) * 3.0
+            + relative_strength.clip(0.0, 1.0)
+            + (1.04 - close.div(support)).clip(0.0, 0.10) * 15.0
+            + (1.8 - volume_ratio).clip(0.0, 1.5) * 0.5
+            + close_location.clip(0.0, 1.0) * 0.5
+        )
+        .replace([np.inf, -np.inf], np.nan)
+        .fillna(0.0)
+    )
     work["cb_entry"] = entry.astype(bool)
     work["cb_exit"] = exit_intent.astype(bool)
     work["cb_priority"] = priority.astype(float)
@@ -234,9 +250,19 @@ def _compute_panel_features(
     work["cb_event_age"] = event_age.astype(float)
     work = work.sort_values("cb_original_position", kind="mergesort")
     for name in [
-        "cb_entry", "cb_exit", "cb_priority", "cb_prior_three_flow_ratio", "cb_prior_flow_percentile",
-        "cb_breakout_event", "cb_retest_price_shape", "cb_retest_strength_ok", "cb_market_support",
-        "cb_prior_flow_window_valid", "cb_demand_confirmed", "cb_breakout_age", "cb_event_age",
+        "cb_entry",
+        "cb_exit",
+        "cb_priority",
+        "cb_prior_three_flow_ratio",
+        "cb_prior_flow_percentile",
+        "cb_breakout_event",
+        "cb_retest_price_shape",
+        "cb_retest_strength_ok",
+        "cb_market_support",
+        "cb_prior_flow_window_valid",
+        "cb_demand_confirmed",
+        "cb_breakout_age",
+        "cb_event_age",
     ]:
         out[name] = work[name].to_numpy(copy=True)
     return out
@@ -259,9 +285,7 @@ class Strategy(BaseStrategy):
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         eligible = panel.universe_eligible
         return compute_feature_batch(
-            panel,
-            lambda frame: _compute_panel_features(frame, eligible),
-            strategy_meta=self.STRATEGY_META,
+            panel, lambda frame: _compute_panel_features(frame, eligible), strategy_meta=self.STRATEGY_META
         )
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:

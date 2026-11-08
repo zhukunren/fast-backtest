@@ -44,7 +44,17 @@ STRATEGY_META = {
     "execution_mode": "panel",
     "feature_scope": "cross_section",
     "name": "codex_trend_resonance_surge",
-    "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount", "net_mf_amount"],
+    "required_fields": [
+        "trade_date",
+        "stock_code",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "amount",
+        "net_mf_amount",
+    ],
     "price_columns": ["amount", "net_mf_amount"],
     "sort_spec": ["-candidate_priority"],
     "portfolio_num_j": 2,
@@ -56,11 +66,7 @@ STRATEGY_META = {
     "risk_control": {"enable_nv": False, "enable_dd": False},
 }
 
-STRATEGY_SEMANTICS = {
-    "strategy_type": "rule",
-    "market": "A_share",
-    "timeframe": "daily",
-}
+STRATEGY_SEMANTICS = {"strategy_type": "rule", "market": "A_share", "timeframe": "daily"}
 
 STRATEGY_DESCRIPTION = {
     "hypothesis": "Dual-horizon trend resonance with isolated impulse entry, Top-4 daily conviction truncation, and multi-tier runner profit taking in liquid growth leaders",
@@ -175,9 +181,7 @@ def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
     # Rank by 20-day momentum, money flow intensity, and volume surge
     priority = np.where(
         valid_data,
-        np.clip(ret_20, 0.20, 0.80) * 2.5
-        + np.clip(mf_ratio, 0.0, 0.30) * 5.0
-        + np.clip(vol_ratio, 1.0, 3.0) * 0.5,
+        np.clip(ret_20, 0.20, 0.80) * 2.5 + np.clip(mf_ratio, 0.0, 0.30) * 5.0 + np.clip(vol_ratio, 1.0, 3.0) * 0.5,
         -999.0,
     )
     priority = np.where(np.isfinite(priority), priority, -999.0)

@@ -21,7 +21,17 @@ STRATEGY_META = {
     "execution_mode": "panel",
     "feature_scope": "cross_section",
     "name": "fresh_20261028_low_quote_turnover",
-    "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount", "net_mf_amount"],
+    "required_fields": [
+        "trade_date",
+        "stock_code",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "amount",
+        "net_mf_amount",
+    ],
     "price_columns": ["amount", "net_mf_amount"],
     "sort_spec": ["-candidate_priority"],
     "portfolio_num_j": 1,
@@ -82,27 +92,39 @@ def _compute_panel_features(df: pd.DataFrame, universe_eligible=None) -> pd.Data
     )
     out["return60"] = c / g["close"].shift(60) - 1.0
     delta = g["close"].diff()
-    avg_gain = delta.clip(lower=0).groupby(stock, sort=False).transform(
-        lambda values: values.ewm(alpha=0.5, adjust=False, min_periods=2).mean()
+    avg_gain = (
+        delta.clip(lower=0)
+        .groupby(stock, sort=False)
+        .transform(lambda values: values.ewm(alpha=0.5, adjust=False, min_periods=2).mean())
     )
-    avg_loss = (-delta.clip(upper=0)).groupby(stock, sort=False).transform(
-        lambda values: values.ewm(alpha=0.5, adjust=False, min_periods=2).mean()
+    avg_loss = (
+        (-delta.clip(upper=0))
+        .groupby(stock, sort=False)
+        .transform(lambda values: values.ewm(alpha=0.5, adjust=False, min_periods=2).mean())
     )
-    out["rsi2"] = (100.0 - 100.0 / (1.0 + avg_gain / avg_loss.replace(0, np.nan))).where(
-        avg_loss.ne(0), 100.0
-    ).where(avg_gain.ne(0) | avg_loss.ne(0), 50.0)
+    out["rsi2"] = (
+        (100.0 - 100.0 / (1.0 + avg_gain / avg_loss.replace(0, np.nan)))
+        .where(avg_loss.ne(0), 100.0)
+        .where(avg_gain.ne(0) | avg_loss.ne(0), 50.0)
+    )
     market_dates = pd.Index(out["trade_date"].unique()).sort_values()
     session_numbers = pd.Series(np.arange(len(market_dates), dtype=np.int64), index=market_dates)
     session = out["trade_date"].map(session_numbers)
     prior_session = session.groupby(stock, sort=False).shift(1)
     prior_flow = g["net_mf_amount"].shift(1) * 10.0
     prior_amount = g["amount"].shift(1)
-    fresh_pair = session.sub(prior_session).eq(1) & np.isfinite(prior_flow) & np.isfinite(prior_amount) & prior_amount.gt(0)
-    flow_sum = prior_flow.where(fresh_pair).groupby(stock, sort=False).transform(
-        lambda values: values.rolling(3, min_periods=3).sum()
+    fresh_pair = (
+        session.sub(prior_session).eq(1) & np.isfinite(prior_flow) & np.isfinite(prior_amount) & prior_amount.gt(0)
     )
-    amount_sum = prior_amount.where(fresh_pair).groupby(stock, sort=False).transform(
-        lambda values: values.rolling(3, min_periods=3).sum()
+    flow_sum = (
+        prior_flow.where(fresh_pair)
+        .groupby(stock, sort=False)
+        .transform(lambda values: values.rolling(3, min_periods=3).sum())
+    )
+    amount_sum = (
+        prior_amount.where(fresh_pair)
+        .groupby(stock, sort=False)
+        .transform(lambda values: values.rolling(3, min_periods=3).sum())
     )
     out["prior_flow_ratio3"] = flow_sum / amount_sum.where(amount_sum.gt(0))
     valid = eligible.reindex(out.index) & out["ma60"].notna() & out["ret1"].notna()

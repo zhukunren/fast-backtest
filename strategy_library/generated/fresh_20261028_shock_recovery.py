@@ -54,7 +54,17 @@ STRATEGY_META = {
     "execution_mode": "panel",
     "feature_scope": "stock",
     "name": "fresh_20261028_shock_recovery",
-    "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount", "net_mf_amount"],
+    "required_fields": [
+        "trade_date",
+        "stock_code",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "amount",
+        "net_mf_amount",
+    ],
     "price_columns": ["amount", "net_mf_amount"],
     "sort_spec": ["-candidate_priority"],
     "portfolio_num_j": 3,
@@ -107,7 +117,9 @@ def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
     out["daily_return"] = out["close"] / grouped["close"].shift(1) - 1
     out["return_3d"] = out["close"] / grouped["close"].shift(3) - 1
     out["return_5d"] = out["close"] / grouped["close"].shift(5) - 1
-    out["minimum_return_20d"] = out.groupby("stock_code", sort=False)["daily_return"].transform(lambda x: x.rolling(20).min())
+    out["minimum_return_20d"] = out.groupby("stock_code", sort=False)["daily_return"].transform(
+        lambda x: x.rolling(20).min()
+    )
     flow_sum = grouped["net_mf_amount"].transform(lambda x: x.rolling(1).sum())
     amount_sum = grouped["amount"].transform(lambda x: x.rolling(1).sum())
     out["flow_ratio"] = flow_sum * 10.0 / amount_sum.where(amount_sum > 0)
@@ -116,7 +128,13 @@ def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
 
 def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     out = df.copy()
-    buy = (out["return_3d"] < -0.05) & (out["daily_return"] < -0.015) & (out["minimum_return_20d"] > -0.205) & (out["volume"] > 0) & (out["flow_ratio"] < -0.15)
+    buy = (
+        (out["return_3d"] < -0.05)
+        & (out["daily_return"] < -0.015)
+        & (out["minimum_return_20d"] > -0.205)
+        & (out["volume"] > 0)
+        & (out["flow_ratio"] < -0.15)
+    )
     sell = out["return_5d"] > 0.08
     out["candidate_priority"] = (1.0 / out["close"].where(out["close"] > 0)).fillna(0.0)
     return buy.fillna(False), sell.fillna(False), out

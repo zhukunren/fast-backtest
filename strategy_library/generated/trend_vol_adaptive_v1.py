@@ -19,6 +19,7 @@
    - 敏捷截断微损：若当日收盘跌破前日收盘价5%（跌破支撑位），果断止损；
    - 周期出清机制：若持仓满5个交易日仍未达到目标，严格按买入信号回溯（shift(5)）因果离场，释放资金流动性。
 """
+
 from __future__ import annotations
 
 import pandas as pd
@@ -48,11 +49,7 @@ STRATEGY_META = {
     "risk_control": {"enable_nv": False, "enable_dd": False},
 }
 
-STRATEGY_SEMANTICS = {
-    "strategy_type": "rule",
-    "market": "A_share",
-    "timeframe": "daily",
-}
+STRATEGY_SEMANTICS = {"strategy_type": "rule", "market": "A_share", "timeframe": "daily"}
 
 STRATEGY_DESCRIPTION = {
     "profile": {
@@ -64,11 +61,7 @@ STRATEGY_DESCRIPTION = {
 
 
 def _group_rolling(
-    series: pd.Series,
-    group_key: pd.Series,
-    window: int,
-    func_name: str = "mean",
-    min_periods: int | None = None,
+    series: pd.Series, group_key: pd.Series, window: int, func_name: str = "mean", min_periods: int | None = None
 ) -> pd.Series:
     if min_periods is None:
         min_periods = window

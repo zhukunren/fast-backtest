@@ -67,7 +67,9 @@ STRATEGY_META = {
 
 STRATEGY_SEMANTICS = {"strategy_type": "rule", "market": "A_share", "timeframe": "daily"}
 
-STRATEGY_DESCRIPTION = {"hypothesis": "Short-term selling exhaustion followed by price repair; alternative is trend breakout. Uses stock OHLCV only."}
+STRATEGY_DESCRIPTION = {
+    "hypothesis": "Short-term selling exhaustion followed by price repair; alternative is trend breakout. Uses stock OHLCV only."
+}
 STRATEGY_LIMITS: dict[str, int] = {}
 
 

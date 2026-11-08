@@ -39,10 +39,7 @@ STRATEGY_META = {
         "amount",
         "net_mf_amount",
     ],
-    "price_columns": [
-        "amount",
-        "net_mf_amount",
-    ],
+    "price_columns": ["amount", "net_mf_amount"],
     "sort_spec": ["-candidate_priority"],
     "portfolio_num_j": 1,
     "portfolio_num_i": 7,
@@ -54,17 +51,10 @@ STRATEGY_META = {
     "hypothesis": "融合熊市与震荡市的系统性超跌聚集反弹引擎，以及牛市主升波段的龙头强势回踩放量反包引擎，通过差异化多因子打分优先配置最优弹性标的，实现全市场环境下的高确定性复利增长。",
     "universe_assumption": {"source": "config.backtest"},
     "expected_market_regimes": ["oversold_rebound", "bull_continuation", "high_volatility"],
-    "validation": {
-        "train_period": ["20240101", "20250601"],
-        "test_period": ["20250601", "20261030"],
-    },
+    "validation": {"train_period": ["20240101", "20250601"], "test_period": ["20250601", "20261030"]},
 }
 
-STRATEGY_SEMANTICS = {
-    "strategy_type": "rule",
-    "market": "A_share",
-    "timeframe": "daily",
-}
+STRATEGY_SEMANTICS = {"strategy_type": "rule", "market": "A_share", "timeframe": "daily"}
 
 STRATEGY_DESCRIPTION = {
     "profile": {
@@ -130,10 +120,7 @@ def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
     # 5. 双引擎触发逻辑
     # 引擎1：超跌反弹共振
     cond_m1 = (
-        (market_breadth >= 0.58)
-        & (market_strong_pct >= 0.075)
-        & (market_vol_ratio >= 0.95)
-        & (market_net_mf > 0.0)
+        (market_breadth >= 0.58) & (market_strong_pct >= 0.075) & (market_vol_ratio >= 0.95) & (market_net_mf > 0.0)
     )
     is_washout = (ret_5 <= -0.085) | (ret_4 <= -0.085) | (ret_6 <= -0.095)
     cond_s1 = (
@@ -149,11 +136,7 @@ def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
     sig1 = raw_sig1 & ((cluster_size1 >= 20) | ((cluster_size1 >= 4) & (market_net_mf >= 1050000.0)))
 
     # 引擎2：强势主升回踩放量共振
-    bull_market = (
-        (market_ret_20 >= 0.07)
-        & (market_breadth >= 0.58)
-        & (market_net_mf > 0.0)
-    )
+    bull_market = (market_ret_20 >= 0.07) & (market_breadth >= 0.58) & (market_net_mf > 0.0)
     cond_s2 = (
         bull_market
         & (ret_20 >= 0.15)
@@ -219,7 +202,9 @@ def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.D
 
     buy_cond = out["is_buy_signal"].astype(bool)
     # 卖出规则：持有第2日或第3日若单日/累计暴涨锁定高额浮盈；持有满4日若跌破MA5离场；持有满5日及以上无条件清仓
-    tp_surge = (out["buy_shift2"] & (out["ret_since_entry2"] >= 0.15)) | (out["buy_shift3"] & (out["ret_since_entry3"] >= 0.185))
+    tp_surge = (out["buy_shift2"] & (out["ret_since_entry2"] >= 0.15)) | (
+        out["buy_shift3"] & (out["ret_since_entry3"] >= 0.185)
+    )
     exit_day4_weak = out["buy_shift4"] & (out["close"] <= out["ma5"])
     exit_day5_plus = out["buy_shift5"] | out["buy_shift6"] | out["buy_shift7"]
     sell_cond = tp_surge | exit_day4_weak | exit_day5_plus

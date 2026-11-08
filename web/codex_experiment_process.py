@@ -11,6 +11,9 @@ from web.library_worker_process import terminate_worker_tree
 
 
 def run_experiment_process(directory, command, settings, *, checkpoint, cleanup):
+    creationflags = 0
+    if sys.platform == "win32":
+        creationflags = subprocess.CREATE_NO_WINDOW
     process: subprocess.Popen[bytes] | None = None
     try:
         with (directory / "experiment.log").open("wb") as log:
@@ -21,7 +24,7 @@ def run_experiment_process(directory, command, settings, *, checkpoint, cleanup)
                 stdout=log,
                 stderr=log,
                 text=False,
-                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+                creationflags=creationflags,
                 start_new_session=os.name != "nt",
             )
             if process.stdin is None:

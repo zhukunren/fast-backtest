@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from app.offline_smoke_service import build_offline_smoke_panel
 from backtest.engine_batch import run_backtest_all_stocks
 from backtest.engine_batch_parallel_support import (
     _execute_stock_feature_partition,
@@ -21,7 +22,7 @@ from config import apply_config_overrides, get_config
 from core.execution_policy import get_execution_policy
 from strategies.api import load_strategy
 from strategies.spec import get_strategy_spec
-from tests_support import build_price_frame, temporary_env, write_local_market_dataset
+from tests_support import build_price_frame, stub_tushare_trade_calendar, temporary_env, write_local_market_dataset
 from tests_support.backtest_execution import build_test_context
 
 pytestmark = pytest.mark.integration
@@ -100,6 +101,7 @@ def test_native_feature_graph_entrypoint_parallel_equivalence(monkeypatch):
                 {
                     "trade_date": date,
                     "stock_code": code,
+                    "stock_name": f"Fixture {code}",
                     "open": close,
                     "high": close * 1.01,
                     "low": close * 0.99,
@@ -183,6 +185,7 @@ def test_full_curve_result_is_parallel_equivalent(monkeypatch, tmp_path):
     from tests_support.backtest_execution import compute_test_backtest
 
     dates = pd.bdate_range("2023-01-03", periods=12)
+    stub_tushare_trade_calendar(monkeypatch, dates)
     stock_codes = tuple(f"00000{index}.SZ" for index in range(1, 4))
     rows = []
     for stock_index, code in enumerate(stock_codes):
@@ -193,6 +196,7 @@ def test_full_curve_result_is_parallel_equivalent(monkeypatch, tmp_path):
                 {
                     "trade_date": date,
                     "stock_code": code,
+                    "stock_name": f"Fixture {code}",
                     "open": close,
                     "high": close * 1.01,
                     "low": close * 0.99,
@@ -292,6 +296,10 @@ def _create_large_panel_dataset(sample_dir: Path, n_stocks: int = 50, n_days: in
         price_frames[code] = price_df
 
     write_local_market_dataset(sample_dir, price_frames=price_frames, stock_rows=stock_rows)
+    pd.DataFrame({"cal_date": trade_days.strftime("%Y%m%d"), "is_open": 1}).to_csv(
+        sample_dir / "trade_calendar.csv", index=False
+    )
+    build_offline_smoke_panel(sample_dir, sample_dir / "panel.parquet")
 
     # Return date range for backtest
     return trade_days[0].strftime("%Y%m%d"), trade_days[-1].strftime("%Y%m%d")
@@ -376,7 +384,14 @@ def test_sequential_vs_parallel_equivalence():
 
     try:
         # Use environment variable for LOCAL_DATA_DIR
-        with temporary_env({"LOCAL_DATA_DIR": str(sample_dir)}, reload_config=True):
+        with temporary_env(
+            {
+                "LOCAL_DATA_DIR": str(sample_dir),
+                "PRICE_PANEL_SOURCE": "parquet",
+                "PRICE_PANEL_PATH": str(sample_dir / "panel.parquet"),
+            },
+            reload_config=True,
+        ):
             # Load strategy
             cfg = apply_config_overrides(
                 get_config(reload=True),
@@ -443,7 +458,14 @@ def test_parallel_determinism():
     start_date, end_date = _create_large_panel_dataset(sample_dir, n_stocks=80, n_days=200)
 
     try:
-        with temporary_env({"LOCAL_DATA_DIR": str(sample_dir)}, reload_config=True):
+        with temporary_env(
+            {
+                "LOCAL_DATA_DIR": str(sample_dir),
+                "PRICE_PANEL_SOURCE": "parquet",
+                "PRICE_PANEL_PATH": str(sample_dir / "panel.parquet"),
+            },
+            reload_config=True,
+        ):
             # Load strategy
             cfg = apply_config_overrides(
                 get_config(reload=True),
@@ -503,7 +525,14 @@ def test_parallel_below_threshold():
     start_date, end_date = _create_large_panel_dataset(sample_dir, n_stocks=10, n_days=50)
 
     try:
-        with temporary_env({"LOCAL_DATA_DIR": str(sample_dir)}, reload_config=True):
+        with temporary_env(
+            {
+                "LOCAL_DATA_DIR": str(sample_dir),
+                "PRICE_PANEL_SOURCE": "parquet",
+                "PRICE_PANEL_PATH": str(sample_dir / "panel.parquet"),
+            },
+            reload_config=True,
+        ):
             cfg = apply_config_overrides(
                 get_config(reload=True),
                 {

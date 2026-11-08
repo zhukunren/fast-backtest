@@ -22,9 +22,7 @@ STRATEGY_META = {
     "execution_mode": "panel",
     "feature_scope": "cross_section",
     "name": "fresh_20261029_trend_efficiency",
-    "required_fields": [
-        "trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"
-    ],
+    "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
     "price_columns": ["amount"],
     "sort_spec": ["-candidate_priority"],
     "portfolio_num_j": 1,
@@ -136,9 +134,7 @@ def _compute_panel_features(df: pd.DataFrame, universe_eligible: np.ndarray | No
     work["te_high_20"] = _rolling(work, "high", 20, "max")
     work["te_volatility_20"] = _rolling(work, "te_return_1", 20, "std")
     work["te_path_20"] = _rolling(work, "te_abs_step", 20, "sum")
-    work["te_efficiency_20"] = np.log1p(work["te_momentum_20"]) / work["te_path_20"].where(
-        work["te_path_20"] > 0.0
-    )
+    work["te_efficiency_20"] = np.log1p(work["te_momentum_20"]) / work["te_path_20"].where(work["te_path_20"] > 0.0)
     work["te_advance_15"] = _rolling(work, "te_advance", 15, "mean")
     work["te_efficiency_before_pause"] = work.groupby("stock_code", sort=False)["te_efficiency_20"].shift(3)
     work["te_volume_3"] = _rolling(work, "volume", 3, "mean")
@@ -168,9 +164,9 @@ def _compute_panel_features(df: pd.DataFrame, universe_eligible: np.ndarray | No
     sum_log_squared = _rolling(work, "te_log_close_squared", 30, "sum")
     # For x = 0..29, sum((x - mean(x))**2) = 30 * (30**2 - 1) / 12.
     centered_session_ss = 2247.5
-    centered_log_ss = (sum_log_squared - sum_log ** 2 / 30.0).clip(lower=0.0)
+    centered_log_ss = (sum_log_squared - sum_log**2 / 30.0).clip(lower=0.0)
     slope = (sum_session_log - (work["te_session"] - 14.5) * sum_log) / centered_session_ss
-    explained_ss = slope ** 2 * centered_session_ss
+    explained_ss = slope**2 * centered_session_ss
     residual_ss = (centered_log_ss - explained_ss).clip(lower=0.0)
     # The variance floor is numerical stabilization, not an economic parameter.
     residual_scale = np.sqrt((residual_ss / 28.0).clip(lower=1e-10))
@@ -181,9 +177,7 @@ def _compute_panel_features(df: pd.DataFrame, universe_eligible: np.ndarray | No
     work["te_channel_width_30"] = residual_scale
     work["te_channel_z_prior"] = work.groupby("stock_code", sort=False)["te_channel_z_30"].shift(1)
     eligible_values = (
-        np.ones(len(df), dtype=bool)
-        if universe_eligible is None
-        else np.asarray(universe_eligible, dtype=bool)
+        np.ones(len(df), dtype=bool) if universe_eligible is None else np.asarray(universe_eligible, dtype=bool)
     )
     if eligible_values.ndim != 1 or len(eligible_values) != len(df):
         raise ValueError("universe eligibility must be a one-dimensional panel-aligned mask")
@@ -196,12 +190,15 @@ def _compute_panel_features(df: pd.DataFrame, universe_eligible: np.ndarray | No
         & work["volume"].gt(0.0)
         & work["amount"].gt(0.0)
     )
-    sample = pd.DataFrame({
-        "trade_date": work["trade_date"],
-        "te_sample": mature.astype(float),
-        "te_above_20": (mature & work["close"].gt(work["te_mean_20"])).astype(float),
-        "te_above_60": (mature & work["close"].gt(work["te_mean_60"])).astype(float),
-    }, index=work.index)
+    sample = pd.DataFrame(
+        {
+            "trade_date": work["trade_date"],
+            "te_sample": mature.astype(float),
+            "te_above_20": (mature & work["close"].gt(work["te_mean_20"])).astype(float),
+            "te_above_60": (mature & work["close"].gt(work["te_mean_60"])).astype(float),
+        },
+        index=work.index,
+    )
     daily = sample.groupby("trade_date", sort=True).sum()
     enough = daily["te_sample"].ge(200)
     daily["te_breadth_20"] = (daily["te_above_20"] / daily["te_sample"]).where(enough)
@@ -212,15 +209,40 @@ def _compute_panel_features(df: pd.DataFrame, universe_eligible: np.ndarray | No
     for name in ("te_breadth_20", "te_breadth_60", "te_breadth_change_3"):
         work[name] = work["trade_date"].map(daily[name])
     feature_names = [
-        "te_return_1", "te_momentum_3", "te_momentum_5", "te_momentum_12", "te_momentum_20",
-        "te_momentum_60", "te_mean_5", "te_mean_8", "te_mean_20", "te_mean_60", "te_high_15",
-        "te_high_20", "te_volatility_20", "te_efficiency_20", "te_advance_15", "te_worst_10",
-        "te_amount_20", "te_close_location", "te_breadth_20", "te_breadth_60",
-        "te_efficiency_before_pause", "te_pause_volume_ratio",
-        "te_channel_gain_30", "te_channel_r2_30", "te_channel_z_30", "te_channel_width_30", "te_channel_z_prior",
-        "te_body_efficiency", "te_breadth_change_3",
-        "te_intraday_momentum_20", "te_intraday_momentum_5", "te_intraday_efficiency_20",
-        "te_intraday_volatility_20", "te_intraday_positive_10",
+        "te_return_1",
+        "te_momentum_3",
+        "te_momentum_5",
+        "te_momentum_12",
+        "te_momentum_20",
+        "te_momentum_60",
+        "te_mean_5",
+        "te_mean_8",
+        "te_mean_20",
+        "te_mean_60",
+        "te_high_15",
+        "te_high_20",
+        "te_volatility_20",
+        "te_efficiency_20",
+        "te_advance_15",
+        "te_worst_10",
+        "te_amount_20",
+        "te_close_location",
+        "te_breadth_20",
+        "te_breadth_60",
+        "te_efficiency_before_pause",
+        "te_pause_volume_ratio",
+        "te_channel_gain_30",
+        "te_channel_r2_30",
+        "te_channel_z_30",
+        "te_channel_width_30",
+        "te_channel_z_prior",
+        "te_body_efficiency",
+        "te_breadth_change_3",
+        "te_intraday_momentum_20",
+        "te_intraday_momentum_5",
+        "te_intraday_efficiency_20",
+        "te_intraday_volatility_20",
+        "te_intraday_positive_10",
     ]
     out = df.loc[:, ["trade_date", "stock_code"]].copy()
     aligned = work.loc[:, feature_names].reindex(df.index)
@@ -230,15 +252,10 @@ def _compute_panel_features(df: pd.DataFrame, universe_eligible: np.ndarray | No
 
 def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     out = df.copy()
-    score = (
-        np.log1p(out["te_channel_gain_30"])
-        / out["te_channel_width_30"] * out["te_channel_r2_30"]
-    )
+    score = np.log1p(out["te_channel_gain_30"]) / out["te_channel_width_30"] * out["te_channel_r2_30"]
     out["candidate_priority"] = score.replace([np.inf, -np.inf], np.nan).fillna(0.0).astype(float)
     market_context = (
-        out["te_breadth_20"].ge(0.50)
-        & out["te_breadth_60"].ge(0.35)
-        & out["te_breadth_change_3"].ge(-0.02)
+        out["te_breadth_20"].ge(0.50) & out["te_breadth_60"].ge(0.35) & out["te_breadth_change_3"].ge(-0.02)
     )
     buy_cond = (
         out["te_momentum_60"].between(0.03, 1.50)

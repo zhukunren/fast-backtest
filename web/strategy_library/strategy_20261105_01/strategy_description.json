@@ -6,7 +6,7 @@
   },
   "source": {
     "file": "strategy.py",
-    "sha256": "8f1e2c3aede434ba86ce979e7c0eb7ee0765985ecc8aefb1e55bcca1d6f04ae8"
+    "sha256": "e7f1c860ca4c04885f916dc831164182c41080a30bf6b406fb17030c26abca46"
   },
   "profile": {
     "title": "全市场广度共振主升回踩确认（2×4）",

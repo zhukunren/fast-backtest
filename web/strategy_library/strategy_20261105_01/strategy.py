@@ -40,10 +40,7 @@ STRATEGY_META = {
     "name": "strategy_20261105_01",
     "hypothesis": "High-momentum growth leaders testing moving average support during expanding bull regimes exhibit high win-rate follow-through when staging confirmed rebounds, which can be locked in with a calibrated micro-profit window.",
     "expected_market_regime": ["bull", "recovery", "expansion"],
-    "validation": {
-        "in_sample_period": ["20240101", "20250630"],
-        "out_of_sample_period": ["20250701", "20261030"],
-    },
+    "validation": {"in_sample_period": ["20240101", "20250630"], "out_of_sample_period": ["20250701", "20261030"]},
     "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume"],
     "sort_spec": ["-candidate_priority"],
     "portfolio_num_j": 2,
@@ -60,11 +57,7 @@ STRATEGY_META = {
     },
 }
 
-STRATEGY_SEMANTICS = {
-    "strategy_type": "rule",
-    "market": "A_share",
-    "timeframe": "daily",
-}
+STRATEGY_SEMANTICS = {"strategy_type": "rule", "market": "A_share", "timeframe": "daily"}
 
 STRATEGY_DESCRIPTION = {
     "hypothesis": "Expanding bull regime ChiNext/STAR pullback rebound with 7-day calibrated profit lock",
@@ -100,19 +93,20 @@ def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
     above_ma20 = np.where(np.isfinite(close) & np.isfinite(ma20), (close > ma20).astype(np.float64), np.nan)
     out["above_ma20"] = above_ma20
 
-    daily_stats = out.groupby("trade_date").agg(
-        breadth=("above_ma20", "mean"),
-        mkt_ret=("ret_1", "mean")
-    )
+    daily_stats = out.groupby("trade_date").agg(breadth=("above_ma20", "mean"), mkt_ret=("ret_1", "mean"))
     daily_stats["b_ma10"] = daily_stats["breadth"].rolling(10, min_periods=5).mean()
     daily_stats["mkt_index"] = (1.0 + daily_stats["mkt_ret"].fillna(0.0)).cumprod()
     daily_stats["mkt_ma20"] = daily_stats["mkt_index"].rolling(20, min_periods=10).mean()
 
     # Confirmed bull regime: expanding breadth (breadth > 42% & b_ma10 expanding) AND equal-weight index above 20-day MA
     is_mkt_uptrend = daily_stats["mkt_index"] >= daily_stats["mkt_ma20"] * 0.995
-    daily_stats["is_bull"] = (daily_stats["breadth"] > 0.42) & (daily_stats["b_ma10"] >= daily_stats["b_ma10"].shift(1)) & is_mkt_uptrend
+    daily_stats["is_bull"] = (
+        (daily_stats["breadth"] > 0.42) & (daily_stats["b_ma10"] >= daily_stats["b_ma10"].shift(1)) & is_mkt_uptrend
+    )
 
-    daily_stats["is_bear_2d"] = (~daily_stats["is_bull"]) & (~daily_stats["is_bull"].shift(1).infer_objects(copy=False).fillna(True))
+    daily_stats["is_bear_2d"] = (~daily_stats["is_bull"]) & (
+        ~daily_stats["is_bull"].shift(1).infer_objects(copy=False).fillna(True)
+    )
 
     out["is_bull"] = out["trade_date"].map(daily_stats["is_bull"]).fillna(False).to_numpy(dtype=bool)
     out["is_bear_2d"] = out["trade_date"].map(daily_stats["is_bear_2d"]).fillna(False).to_numpy(dtype=bool)
@@ -227,13 +221,7 @@ def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.D
     buy_s7 = out["buy_s7"].to_numpy(dtype=bool)
     is_bear_2d = out["is_bear_2d"].to_numpy(dtype=bool)
 
-    valid_data = (
-        np.isfinite(close)
-        & np.isfinite(open_p)
-        & np.isfinite(high)
-        & np.isfinite(low)
-        & (volume > 0)
-    )
+    valid_data = np.isfinite(close) & np.isfinite(open_p) & np.isfinite(high) & np.isfinite(low) & (volume > 0)
 
     # Buy signals
     buy_mask = valid_data & buy_raw
@@ -253,11 +241,7 @@ def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.D
     # Prioritize strong 20-day momentum leaders with intraday lower shadow buying support
     lower_shadow = safe_divide(np.minimum(open_p, close) - low, high - low + 1e-4)
 
-    raw_priority = np.where(
-        valid_data,
-        np.clip(ret_20, 0.15, 0.60) * 3.0 + lower_shadow * 0.5,
-        -999.0,
-    )
+    raw_priority = np.where(valid_data, np.clip(ret_20, 0.15, 0.60) * 3.0 + lower_shadow * 0.5, -999.0)
     raw_priority = np.where(np.isfinite(raw_priority), raw_priority, -999.0)
 
     out["candidate_priority"] = raw_priority

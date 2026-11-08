@@ -190,6 +190,10 @@ def test_full_quality_gate_embeds_test_run_metrics_from_structured_output(tmp_pa
 
 
 def test_full_quality_gate_rejects_nonportable_test_run_metrics(tmp_path: Path, monkeypatch) -> None:
+    from uuid import uuid4
+
+    gate_dir = tmp_path / "_pytest_tmp" / "full_quality_gate" / uuid4().hex
+    gate_dir.mkdir(parents=True)
     host_path = (
         "C:"
         + chr(92)
@@ -203,7 +207,7 @@ def test_full_quality_gate_rejects_nonportable_test_run_metrics(tmp_path: Path, 
         + chr(92)
         + "test_demo.py"
     )
-    metrics_json = tmp_path / "metrics.json"
+    metrics_json = gate_dir / "metrics.json"
     metrics_json.write_text(
         json.dumps(
             {
@@ -243,7 +247,7 @@ def test_full_quality_gate_rejects_nonportable_test_run_metrics(tmp_path: Path, 
             sys.executable,
             "tools/test_run_metrics.py",
             "--junitxml",
-            str(tmp_path / "tests.xml"),
+            str(gate_dir / "tests.xml"),
             "--json-out",
             str(metrics_json),
         ),

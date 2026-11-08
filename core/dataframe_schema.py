@@ -130,17 +130,22 @@ def normalize_price_frame(df: pd.DataFrame, *, stock_code: str | None = None, so
     out = ensure_trade_date_normalized(out, col=COL_TRADE_DATE)
 
     for col in ("open", "close", "high", "low"):
-        out[col] = pd.to_numeric(out[col], errors="raise")
+        # Numeric columns already satisfy to_numeric; avoid splitting their shared block.
+        if not pd.api.types.is_numeric_dtype(out[col].dtype):
+            out[col] = pd.to_numeric(out[col], errors="raise")
         if out[col].isna().any():
             prefix = f"{stock_code}: " if stock_code else ""
             bad = out.loc[out[col].isna(), [COL_TRADE_DATE, COL_STOCK_CODE]].head(5).to_dict(orient="records")
             raise DataValidationError(f"{prefix}stock_data 列 {col} 存在 NaN（示例：{bad}）：{source}")
 
     out = out.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
-    assert_sorted_unique(out, [COL_TRADE_DATE], name=f"{stock_code or 'price_df'} trade_date")
+    assert_sorted_unique(out, COL_TRADE_DATE, name=f"{stock_code or 'price_df'} trade_date")
     if isinstance(out[SIGNAL_COL_DIRECTION].dtype, pd.CategoricalDtype):
         out[SIGNAL_COL_DIRECTION] = out[SIGNAL_COL_DIRECTION].astype(object)
-    out[SIGNAL_COL_DIRECTION] = normalize_direction_series(out[SIGNAL_COL_DIRECTION])
+    direction = out[SIGNAL_COL_DIRECTION]
+    normalized_direction = normalize_direction_series(direction)
+    if normalized_direction is not direction:
+        out[SIGNAL_COL_DIRECTION] = normalized_direction
     base_cols = [COL_TRADE_DATE, COL_STOCK_CODE, "open", "close", "high", "low", SIGNAL_COL_DIRECTION]
     if "volume" in out.columns:
         base_cols.append("volume")

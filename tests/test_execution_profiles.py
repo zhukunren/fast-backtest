@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import FrozenInstanceError, fields, is_dataclass, replace
 from types import SimpleNamespace
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -108,6 +109,8 @@ def test_registration_detaches_profiles_and_derives_capabilities():
 def _assert_exact(actual, expected):
     if isinstance(expected, pd.DataFrame):
         pd.testing.assert_frame_equal(actual, expected, check_exact=True)
+    elif isinstance(expected, np.ndarray):
+        np.testing.assert_array_equal(actual, expected, strict=True)
     elif is_dataclass(expected):
         assert type(actual) is type(expected)
         for field in fields(expected):
@@ -118,6 +121,14 @@ def _assert_exact(actual, expected):
             _assert_exact(actual[key], expected[key])
     else:
         assert actual == expected
+
+
+@pytest.mark.parametrize(
+    "actual", [np.array([0, 1], dtype=np.int32), np.array([0, 0], dtype=np.int64), np.array([[0, 0]], dtype=np.int32)]
+)
+def test_exact_comparison_rejects_array_value_dtype_and_shape_drift(actual):
+    with pytest.raises(AssertionError):
+        _assert_exact(actual, np.array([0, 0], dtype=np.int32))
 
 
 @pytest.mark.parametrize("portfolio_policy", [CLOSE_AGGREGATE, CASH_AGGREGATE, CASH_LEDGER])
