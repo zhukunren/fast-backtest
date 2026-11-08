@@ -1,0 +1,249 @@
+"""Security ownership must survive missing quotes and unsuccessful exits."""
+
+from dataclasses import replace
+from types import SimpleNamespace
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from backtest.decisions import DecisionBatch, DecisionIdentity
+from backtest.engines.contracts import (
+    EngineRequest,
+    EngineRuntimeConfig,
+    EngineServices,
+    EngineSpec,
+    RunSpec,
+    resolve_execution,
+)
+from backtest.engines.registry import compose_engine
+from backtest.evaluation.assess import build_assess_summary_from_segments
+from backtest.netvalue.positions import build_position_and_returns_cash_result, build_position_and_returns_close_result
+from config import get_config
+from core.exceptions import DataValidationError
+from core.execution_policy import ExecutionPolicy
+from strategies.spec import get_strategy_spec
+from tests_support.panel_native_fixtures import make_panel_selection, make_quote_store
+from tests_support.slot_broker_engine import DummyStrategy
+
+pytestmark = pytest.mark.unit
+A, B = "300280.SZ", "688205.SH"
+DAYS = pd.bdate_range("2025-10-10", periods=8)
+SPEC = get_strategy_spec(module=DummyStrategy())
+
+
+def _cfg(engine="legacy", *, jit=False):
+    cfg = get_config()
+    return replace(
+        cfg,
+        run=replace(cfg.run, quiet=True),
+        performance=replace(cfg.performance, net_value_jit=jit),
+        portfolio=replace(
+            cfg.portfolio,
+            engine=engine,
+            initial_capital=33000.0,
+            lot_size=1,
+            cash_buffer_pct=0.0,
+            max_single_position_pct=1.0,
+            max_gross_exposure=1.0,
+            empty_reentry_mode="fill_all",
+            enable_group_diversify=False,
+        ),
+        transaction_cost=replace(
+            cfg.transaction_cost,
+            enable=True,
+            commission_rate=0.001,
+            min_commission=0.0,
+            stamp_duty_rate=0.001,
+            slippage_bps=0.0,
+            include_buy_commission=True,
+            include_sell_commission=True,
+        ),
+        trade_constraints=replace(
+            cfg.trade_constraints,
+            require_next_bar=True,
+            enable_no_trade_day=True,
+            enable_limit=True,
+            enable_volume_limit=False,
+        ),
+    )
+
+
+def _frame(code, count, price):
+    return pd.DataFrame(
+        {
+            "trade_date": DAYS[:count],
+            "stock_code": code,
+            "open": price,
+            "high": price,
+            "low": price,
+            "close": price,
+            "pre_close": price,
+            "volume": 1000000.0,
+            "direction": "",
+        }
+    )
+
+
+def _run(engine, prices, *, timing="next_open", jit=False):
+    signals = pd.DataFrame({"trade_date": [DAYS[0], DAYS[4]], "stock_code": [A, B], "direction": ["buy", "buy"]})
+    panel, selection = make_panel_selection(prices, signals)
+    cfg = _cfg(engine, jit=jit)
+    policy = ExecutionPolicy("next_open", timing, False, False)
+    result = compose_engine(engine).run(
+        EngineRequest(
+            RunSpec(str(DAYS[0].date()), str(DAYS[-1].date())),
+            EngineSpec(
+                engine, resolve_execution(engine, "curve").calculation, EngineRuntimeConfig.from_app_config(cfg), SPEC
+            ),
+            DecisionBatch(DecisionIdentity("quote_exhaustion_test"), selection, panel.quote_store(), DAYS),
+            policy,
+            SimpleNamespace(enabled=False),
+            EngineServices(),
+        )
+    )
+    return result, cfg, policy
+
+
+@pytest.mark.parametrize("engine,jit", [("legacy", False), ("legacy", True), ("slot", False), ("slot_broker", False)])
+@pytest.mark.parametrize("timing", ["signal_close", "next_open"])
+def test_exhausted_quote_keeps_slot_owner_without_sale_or_replacement(engine, jit, timing):
+    prices = {A: _frame(A, 2, 0.33), B: _frame(B, 8, 106.30)}
+    result, cfg, policy = _run(engine, prices, timing=timing, jit=jit)
+    execution = result.execution
+    allocated = execution.trading_frames["df_1_1"]
+    out = execution.processed_frames["df_1_1"]
+    assert allocated.stock_code.eq(A).all()
+    assert allocated.loc[2:, ["open", "close"]].isna().all().all()
+    assert out.position.iloc[1:].eq(1).all()
+    assert out.buy_price.notna().sum() == 1 and out.sell_price.notna().sum() == 0
+    assert np.allclose(out.daily_return.iloc[2:], 0)
+    assert 0.998 < out.net_value.iloc[-1] < 1.0
+    if engine == "slot_broker":
+        assert execution.fills_df.side.tolist() == ["buy"]
+        assert execution.orders_df.side.tolist() == ["buy"]
+    source = result.assessment_source
+    ctx = SimpleNamespace(
+        cfg=cfg, spec=SPEC, execution_policy=policy, net_value_runtime=None, risk_cfg=SimpleNamespace(enabled=False)
+    )
+    summary = build_assess_summary_from_segments(
+        ctx,
+        dict(source.trading_frames),
+        assess_stock_count=2,
+        accounting_mode=source.accounting_mode,
+        quote_store=source.quote_store,
+    )
+    assert abs(summary["未加权平均每笔收益率"].iloc[0]) < 0.01
+
+
+@pytest.mark.parametrize("timing", ["signal_close", "next_open"])
+@pytest.mark.parametrize("jit", [False, True])
+def test_legacy_rejects_owner_switch_before_sale_including_blank_rows(timing, jit):
+    frame = _frame(A, 8, 0.33)
+    frame.loc[0, "direction"] = "buy"
+    frame.loc[2:3, ["stock_code", "open", "close"]] = [None, np.nan, np.nan]
+    frame.loc[4:, ["stock_code", "open", "close"]] = [B, 106.30, 106.30]
+    frame.loc[4, "direction"] = "buy"
+    with pytest.raises(DataValidationError, match="stock_code switch before an executed sell"):
+        build_position_and_returns_close_result(
+            frame, execution_policy=ExecutionPolicy("next_open", timing, False, False), cfg=_cfg(jit=jit)
+        )
+
+
+@pytest.mark.parametrize("engine", ["legacy", "slot", "slot_broker"])
+def test_invalid_sell_price_does_not_release_slot(engine):
+    old = _frame(A, 3, 0.33)
+    old.loc[2, ["direction", "close"]] = ["sell", np.nan]
+    result, _, _ = _run(engine, {A: old, B: _frame(B, 8, 106.30)}, timing="signal_close")
+    out = result.execution.processed_frames["df_1_1"]
+    assert out.stock_code.eq(A).all()
+    assert out.sell_price.isna().all()
+    assert out.position.iloc[-1] == 1
+    assert np.allclose(out.daily_return.iloc[2:], 0)
+
+
+@pytest.mark.parametrize("engine,jit", [("legacy", False), ("legacy", True), ("slot", False), ("slot_broker", False)])
+def test_new_position_without_close_uses_its_own_price_and_normal_rotation_costs(engine, jit):
+    old = _frame(A, 4, 0.33)
+    old.loc[2, "direction"] = "sell"
+    new = _frame(B, 8, 106.30)
+    new.loc[4:5, "close"] = np.nan
+    result, _, _ = _run(engine, {A: old, B: new}, jit=jit)
+    out = result.execution.processed_frames["df_1_1"]
+    assert out.buy_price.notna().sum() == 2 and out.sell_price.notna().sum() == 1
+    assert out.daily_return.abs().max() < 0.003
+    assert 0.995 < out.net_value.iloc[-1] < 0.997
+    if engine != "legacy":
+        assert out.loc[out.stock_code.eq(B), "mark_price"].eq(106.30).all()
+
+
+@pytest.mark.parametrize("timing", ["signal_close", "next_open"])
+def test_cash_code_displacement_does_not_invent_sell_or_consume_foreign_sell(timing):
+    planned = _frame(A, 8, 0.33)
+    planned.loc[0, "direction"] = "buy"
+    planned.loc[2:3, ["stock_code", "open", "close"]] = [None, np.nan, np.nan]
+    planned.loc[4:, ["stock_code", "open", "close"]] = [B, 106.30, 106.30]
+    planned.loc[4, "direction"] = "buy"
+    planned.loc[6, "direction"] = "sell"
+    result = build_position_and_returns_cash_result(
+        planned,
+        initial_capital=33000.0,
+        execution_policy=ExecutionPolicy("next_open", timing, False, False),
+        cfg=_cfg("slot"),
+        quote_store=make_quote_store({A: _frame(A, 8, 0.33), B: _frame(B, 8, 106.30)}),
+    )
+    assert result.fills_df.side.tolist() == ["buy"]
+    assert result.orders_df.side.tolist() == ["buy"]
+    assert result.frame.stock_code.eq(A).all()
+    assert np.allclose(result.frame.daily_return.iloc[2:], 0)
+    assert result.cost_summary["sell_cnt"] == 0
+
+
+def test_cash_no_cost_comparison_replays_original_security_signals():
+    planned = _frame(A, 8, 0.33)
+    planned.loc[0, "direction"] = "buy"
+    planned.loc[4:, ["stock_code", "open", "close"]] = [B, 106.30, 106.30]
+    planned.loc[4, "direction"] = "sell"
+    old = _frame(A, 8, 0.33)
+    old.loc[6:, ["open", "high", "low", "close", "pre_close"]] = 0.36
+    quotes = make_quote_store({A: old, B: _frame(B, 8, 106.30)})
+    cfg = _cfg("slot")
+    kwargs = dict(
+        initial_capital=33000.0,
+        execution_policy=ExecutionPolicy("next_open", "signal_close", False, False),
+        quote_store=quotes,
+    )
+    with_cost = build_position_and_returns_cash_result(planned, cfg=cfg, **kwargs)
+    no_cost = build_position_and_returns_cash_result(
+        planned, cfg=replace(cfg, transaction_cost=replace(cfg.transaction_cost, enable=False)), **kwargs
+    )
+    assert with_cost.fills_df.side.tolist() == ["buy"]
+    assert with_cost.cost_summary["net_value_pre_cost"] == pytest.approx(no_cost.frame.net_value.iloc[-1])
+    assert no_cost.frame.net_value.iloc[-1] > 1.08
+
+
+@pytest.mark.parametrize("engine", ["legacy", "slot", "slot_broker", "broker"])
+def test_terminal_report_uses_held_security_mark_without_a_sell_fill(engine):
+    old = _frame(A, 2, 0.33)
+    old.loc[1, ["close", "high"]] = 0.36
+    result, _, _ = _run(engine, {A: old, B: _frame(B, 8, 106.30)})
+    execution = result.execution
+    trades = execution.trade_segments_df
+    assert len(trades) == 1 and trades.stock_code.iloc[0] == A
+    assert bool(trades.window_end_mark.iloc[0])
+    assert pd.Timestamp(trades["卖出日"].iloc[0]) == DAYS[-1]
+    assert 0.08 < trades["盈亏"].iloc[0] < 0.10
+    if engine in {"slot_broker", "broker"}:
+        assert execution.fills_df.side.tolist() == ["buy"]
+
+
+@pytest.mark.parametrize("engine", ["legacy", "slot", "slot_broker"])
+def test_invalid_close_exit_retries_on_the_old_securitys_later_open(engine):
+    old = _frame(A, 4, 0.33)
+    old.loc[2, ["direction", "close"]] = ["sell", np.nan]
+    old.loc[3, ["open", "high", "close"]] = 0.34
+    result, _, _ = _run(engine, {A: old, B: _frame(B, 8, 106.30)}, timing="signal_close")
+    out = result.execution.processed_frames["df_1_1"]
+    assert out.sell_price.dropna().tolist() == pytest.approx([0.34])
+    assert out.loc[out.sell_price.notna(), "stock_code"].tolist() == [A]
+    assert out.buy_price.dropna().tolist() == pytest.approx([0.33, 106.30])

@@ -30,6 +30,7 @@ def test_assess_broker_trade_returns_include_fill_costs():
     assert isinstance(out, pd.DataFrame)
     assert len(out) == 1
     assert abs(float(out.loc[0, "盈亏"]) - ((1089.0 / 1010.0) - 1.0)) < 1e-12
+    assert not bool(out.loc[0, "window_end_mark"])
 
 
 def test_assess_broker_trade_reconstruction_merges_explicit_risk_fills():
@@ -85,6 +86,7 @@ def test_assess_open_lot_uses_explicit_terminal_mark_for_the_final_trade_segment
 
     assert out["卖出日"].dt.strftime("%Y-%m-%d").tolist() == ["2024-01-03"]
     assert float(out.loc[0, "盈亏"]) == pytest.approx(0.2)
+    assert bool(out.loc[0, "window_end_mark"])
 
 
 def test_assess_open_lot_requires_terminal_mark_when_requested():

@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 from backtest.panel_native import QuoteStore, SelectionBatch
-from core.constants import COL_STOCK_CODE, COL_TRADE_DATE, DIRECTION_SELL, SIGNAL_COL_DIRECTION
+from core.constants import COL_STOCK_CODE, COL_TRADE_DATE, DIRECTION_SELL, FLOAT_TOLERANCE, SIGNAL_COL_DIRECTION
 from core.exceptions import DataValidationError
 from core.logging import log_info, log_warn
 
@@ -94,6 +94,7 @@ def _resolve_segment_end(
     if natural_sell_idx > last_allowed_idx:
         return last_allowed_idx, True, False
     sell_timing_norm = str(sell_timing).strip().lower()
+    defer_sell_to_end = False
     if sell_timing_norm == "next_open":
         if natural_sell_idx < last_allowed_idx:
             natural_sell_idx += 1
@@ -104,9 +105,21 @@ def _resolve_segment_end(
         if natural_sell_idx == entry_idx and (bool(shift_t1_sell) or (not bool(allow_intraday))):
             shifted_idx = natural_sell_idx + 1
             if shifted_idx <= last_allowed_idx:
-                return shifted_idx, False, True
-            return last_allowed_idx, True, False
-    return min(natural_sell_idx, last_allowed_idx), False, False
+                natural_sell_idx = shifted_idx
+                defer_sell_to_end = True
+            else:
+                return last_allowed_idx, True, False
+    price_column = "open" if sell_timing_norm == "next_open" else "close"
+    price = float(meta[price_column][natural_sell_idx])
+    if np.isfinite(price) and price > FLOAT_TOLERANCE:
+        return natural_sell_idx, False, defer_sell_to_end
+    # An invalid execution quote leaves the sell pending. The accounting
+    # paths retry it at a later open; keep the same security's rows until then.
+    opens = meta["open"][natural_sell_idx + 1 : last_allowed_idx + 1]
+    valid = np.flatnonzero(np.isfinite(opens) & (opens > FLOAT_TOLERANCE))
+    if len(valid):
+        return natural_sell_idx + 1 + int(valid[0]), False, False
+    return last_allowed_idx, True, False
 
 
 def _build_price_meta(

@@ -15,9 +15,8 @@ import pandas as pd
 
 from core.exceptions import DataValidationError
 from core.invariants import ensure_trade_date_normalized
-from core.logging import log_warn
 
-EMPTY_TRADE_COLUMNS = ("stock_code", "买入日", "卖出日", "盈亏")
+EMPTY_TRADE_COLUMNS = ("stock_code", "买入日", "卖出日", "盈亏", "window_end_mark")
 
 
 def _empty_trade_segments() -> pd.DataFrame:
@@ -58,16 +57,14 @@ def _append_terminal_trade_segment(
     stock_code: object,
     group: pd.DataFrame,
     open_qty: float,
-    open_cost_cash: float,
     cycle_buy_cash: float,
     cycle_sell_cash: float,
     cycle_entry_date: pd.Timestamp | None,
     terminal_marks: Mapping[str, tuple[pd.Timestamp, float]],
     require_terminal_marks: bool,
-    logger: Any,
     qty_eps: float,
 ) -> None:
-    """Project an open lot at a validated end-of-window mark or its cost basis."""
+    """Project an open lot only when its explicit account valuation is available."""
     if open_qty <= qty_eps:
         return
 
@@ -77,24 +74,22 @@ def _append_terminal_trade_segment(
     if terminal_mark is None and require_terminal_marks:
         raise DataValidationError(f"broker assess requires a terminal mark for open position: {stock_code}")
     if terminal_mark is None:
-        terminal_date = last_trade_date
-        terminal_value = open_cost_cash
-        log_warn(f"assess broker: 存在未平仓成交，按成本价估算强平 stock_code={stock_code} qty={open_qty:.4f}", logger)
-    else:
-        terminal_date, terminal_price = terminal_mark
-        if terminal_date < last_trade_date:
-            raise DataValidationError(f"broker assess terminal mark predates the final fill: {stock_code}")
-        terminal_value = open_qty * terminal_price
+        return
+    terminal_date, terminal_price = terminal_mark
+    if terminal_date < last_trade_date:
+        raise DataValidationError(f"broker assess terminal mark predates the final fill: {stock_code}")
+    terminal_value = open_qty * terminal_price
     if cycle_entry_date is None or cycle_buy_cash <= qty_eps:
         return
 
-    forced_sell_cash = cycle_sell_cash + terminal_value
+    marked_value = cycle_sell_cash + terminal_value
     trades.append(
         {
             "stock_code": stock_key,
             "买入日": cycle_entry_date,
             "卖出日": terminal_date,
-            "盈亏": float(forced_sell_cash / cycle_buy_cash - 1.0),
+            "盈亏": float(marked_value / cycle_buy_cash - 1.0),
+            "window_end_mark": True,
         }
     )
 
@@ -144,9 +139,8 @@ def build_assess_trades_from_broker_fills(
 ) -> pd.DataFrame:
     """Reconstruct realized round trips from ordered broker fills.
 
-    Partial sells consume the oldest open quantity.  An end-of-window open lot
-    is projected at cost, which keeps assessment neutral while retaining the
-    explicit warning used by the previous assess implementation.
+    Partial sells consume the oldest open quantity. Open lots are included only
+    with explicit terminal marks and labelled as valuations, never sell fills.
     """
     normalized_fills = load_assess_broker_fills(fills_df=fills_df, risk_fills_df=risk_fills_df)
     normalized_terminal_marks = _normalize_terminal_marks(terminal_marks)
@@ -263,6 +257,7 @@ def build_assess_trades_from_broker_fills(
                             "买入日": cycle_entry_date,
                             "卖出日": trade_date,
                             "盈亏": float(cycle_sell_cash / cycle_buy_cash - 1.0),
+                            "window_end_mark": False,
                         }
                     )
                 cycle_entry_date = None
@@ -274,13 +269,11 @@ def build_assess_trades_from_broker_fills(
             stock_code=stock_code,
             group=grp,
             open_qty=open_qty,
-            open_cost_cash=open_cost_cash,
             cycle_buy_cash=cycle_buy_cash,
             cycle_sell_cash=cycle_sell_cash,
             cycle_entry_date=cycle_entry_date,
             terminal_marks=normalized_terminal_marks,
             require_terminal_marks=require_terminal_marks,
-            logger=logger,
             qty_eps=qty_eps,
         )
 

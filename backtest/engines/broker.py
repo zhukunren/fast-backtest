@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+from typing import Any, cast
+
+import pandas as pd
+
 from backtest.broker.cost_summary import build_broker_cost_summary
 from backtest.broker.runner import run_broker_portfolio
 from backtest.decisions import DecisionBatch
-from backtest.evaluation.assess import (
-    build_actual_trade_segments_from_broker,
-    build_actual_trade_segments_summary_from_broker,
-)
+from backtest.evaluation.assess import build_actual_trade_segments_from_broker
+from backtest.evaluation.trade_segment_summary import build_trade_segments_summary_df
 from backtest.result import LedgerExecutionArtifacts, merge_ledger_rejections
 from backtest.slot_broker import build_slot_broker_risk_orders
 from core.exceptions import DataValidationError
@@ -41,15 +43,22 @@ class BrokerPreset:
             risk_cfg=request.risk_policy,
             check_cancelled=request.services.check_cancelled,
         )
+        snapshots = broker_result.daily_position_snapshots
+        terminal = snapshots[-1] if snapshots else {"positions": []}
+        positions = cast(list[dict[str, Any]], terminal["positions"])
+        terminal_marks = {
+            item["stock_code"]: (pd.Timestamp(str(terminal["trade_date"])), float(item["close"]))
+            for item in positions
+            if int(item["qty"]) > 0
+        }
         trade_segments_df = build_actual_trade_segments_from_broker(
-            fills_df=broker_result.fills_df, risk_fills_df=broker_result.risk_fills_df, logger=request.services.logger
-        )
-        trade_segments_summary_df = build_actual_trade_segments_summary_from_broker(
-            prefix="实际交易段",
             fills_df=broker_result.fills_df,
             risk_fills_df=broker_result.risk_fills_df,
             logger=request.services.logger,
+            terminal_marks=terminal_marks,
+            require_terminal_marks=True,
         )
+        trade_segments_summary_df = build_trade_segments_summary_df(trade_segments_df, prefix="实际交易段")
         risk_orders_df = build_slot_broker_risk_orders(broker_result.risk_fills_df)
         runtime_config = request.engine_spec.runtime_config
         cost_summary_df = build_broker_cost_summary(
@@ -81,6 +90,7 @@ class BrokerPreset:
                 equity_curve=broker_result.merged_df,
                 fills_df=broker_result.fills_df,
                 risk_fills_df=broker_result.risk_fills_df,
+                trade_segments_df=trade_segments_df,
             ),
         )
 

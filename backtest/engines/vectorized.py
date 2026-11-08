@@ -51,7 +51,9 @@ class VectorizedPreset:
         request.services.check_cancelled()
         diagnostics = dict(allocation.diagnostics or {})
         assessment_source = SegmentAssessmentSource(
-            trading_frames=dict(allocation.trading_dfs), accounting_mode=calculation.accounting_mode
+            trading_frames=dict(allocation.trading_dfs),
+            accounting_mode=calculation.accounting_mode,
+            quote_store=decision.quote_store,
         )
         if calculation.kind == "segments":
             execution = VectorizedExecutionArtifacts(

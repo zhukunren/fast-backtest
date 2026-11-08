@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 import pandas as pd
 from numpy.typing import NDArray
@@ -14,7 +16,7 @@ from core.constants import (
     FLOAT_TOLERANCE,
     SIGNAL_COL_DIRECTION,
 )
-from core.exceptions import ConfigurationError
+from core.exceptions import ConfigurationError, DataValidationError
 from core.invariants import ensure_trade_date_normalized
 from core.logging import log_warn
 from core.normalizers import normalize_direction_series
@@ -85,6 +87,12 @@ def _numeric_quote_array(df: pd.DataFrame, column: str) -> np.ndarray:
     return pd.to_numeric(df[column], errors="coerce").to_numpy(dtype="float64", copy=False)
 
 
+def _stock_code_array(df: pd.DataFrame) -> np.ndarray | None:
+    if "stock_code" not in df.columns:
+        return None
+    return df["stock_code"].fillna("").astype(str).str.strip().to_numpy(copy=False)
+
+
 def _filter_invalid_execution_prices(
     entry: np.ndarray,
     exit_: np.ndarray,
@@ -94,6 +102,7 @@ def _filter_invalid_execution_prices(
     buy_timing: str,
     sell_timing: str,
     allow_intraday: bool,
+    stock_codes: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     entry_arr = np.asarray(entry, dtype=bool)
     exit_arr = np.asarray(exit_, dtype=bool)
@@ -110,9 +119,20 @@ def _filter_invalid_execution_prices(
     held = False
     pending_exit = False
     pending_exit_price_type = default_sell_price_type
+    active_stock_code = None
     for idx in range(len(entry_arr)):
         was_held = held
+        code = stock_codes[idx] if stock_codes is not None else None
+        if was_held and stock_codes is not None and code != active_stock_code:
+            raise DataValidationError(
+                "legacy stock_code switch before an executed sell: "
+                f"held={active_stock_code!r}, row={code!r}, row_index={idx}"
+            )
         buy_now = (not was_held) and bool(entry_arr[idx]) and bool(buy_valid[idx])
+        if buy_now and stock_codes is not None:
+            if not code or (buy_timing == "next_open" and idx > 0 and code != stock_codes[idx - 1]):
+                raise DataValidationError(f"legacy buy signal/quote stock_code mismatch at row_index={idx}")
+            active_stock_code = code
         effective_entry[idx] = buy_now
         explicit_exit_requested = bool(exit_arr[idx])
         exit_requested = explicit_exit_requested or pending_exit
@@ -137,6 +157,8 @@ def _filter_invalid_execution_prices(
             held = not sell_now
         elif buy_now:
             held = not sell_now
+        if not held:
+            active_stock_code = None
     return effective_entry, effective_exit, exit_price_type
 
 
@@ -414,8 +436,10 @@ def add_position_and_returns(
         buy_timing=buy_timing,
         sell_timing="next_open",
         allow_intraday=allow_intraday,
+        stock_codes=_stock_code_array(df),
     )
-    close_arr = build_last_valid_mark_prices(raw_open_arr, raw_close_arr)
+    close_arr = build_last_valid_mark_prices(raw_open_arr, raw_close_arr, stock_codes=_stock_code_array(df))
+    df["mark_price"] = close_arr
     positions, buy_exec, sell_exec, daily_returns = compute_positions_and_returns(
         raw_open_arr,
         close_arr,
@@ -483,8 +507,10 @@ def add_position_and_returns_close_jit(
         buy_timing="next_open",
         sell_timing="signal_close",
         allow_intraday=allow_intraday,
+        stock_codes=_stock_code_array(df),
     )
-    close_arr = build_last_valid_mark_prices(raw_open_arr, raw_close_arr)
+    close_arr = build_last_valid_mark_prices(raw_open_arr, raw_close_arr, stock_codes=_stock_code_array(df))
+    df["mark_price"] = close_arr
     has_pending_open_exit = bool(np.any(exit_price_types == "open"))
     if has_pending_open_exit:
         positions, buy_exec, sell_exec, daily_return = compute_positions_and_returns(
@@ -608,8 +634,10 @@ def add_position_and_returns_close(
         buy_timing=buy_timing,
         sell_timing=str(getattr(execution_policy, "sell_timing", "")),
         allow_intraday=bool(allow_intraday),
+        stock_codes=_stock_code_array(df),
     )
-    close_arr = build_last_valid_mark_prices(raw_open_arr, raw_close_arr)
+    close_arr = build_last_valid_mark_prices(raw_open_arr, raw_close_arr, stock_codes=_stock_code_array(df))
+    df["mark_price"] = close_arr
     positions, buy_exec, sell_exec, daily_return = compute_positions_and_returns(
         raw_open_arr,
         close_arr,
@@ -743,7 +771,7 @@ def build_position_and_returns_cash_result(
         return PositionAccountingResult(frame=df, orders_df=pd.DataFrame(), fills_df=pd.DataFrame())
 
     cost_enabled = is_cost_enabled(cfg)
-    sim = simulate_cash_execution(
+    simulation_inputs: dict[str, Any] = dict(
         open_arr=open_arr,
         high_arr=high_arr,
         low_arr=low_arr,
@@ -757,19 +785,25 @@ def build_position_and_returns_cash_result(
         initial_capital=initial_capital,
         allow_intraday=allow_intraday,
         buy_timing=buy_timing,
-        sell_timing=str(getattr(policy, "sell_timing", "")),
+        sell_timing=str(policy.sell_timing),
         lot_size=lot_size,
         cash_buffer_pct=cash_buffer_pct,
         allow_partial_fill=allow_partial_fill,
         cons=cons,
         cfg=cfg,
         tc=tc,
-        cost_enabled=cost_enabled,
         max_single_position_ratio=max_single_position_ratio,
         quote_resolver=quote_resolver,
-        collect_arrays=True,
         pre_close_arr=pre_close_arr,
     )
+    # Execution can restore the held security's quotes and suppress displaced
+    # signals. The no-cost comparison must start from the same original plan.
+    no_cost_inputs = (
+        {key: value.copy() if isinstance(value, np.ndarray) else value for key, value in simulation_inputs.items()}
+        if cost_enabled
+        else {}
+    )
+    sim = simulate_cash_execution(**simulation_inputs, cost_enabled=cost_enabled, collect_arrays=True)
     if quote_resolver is not None:
         df["open"], df["high"], df["low"], df["close"] = open_arr, high_arr, low_arr, close_arr
         if vol_arr is not None:
@@ -784,7 +818,7 @@ def build_position_and_returns_cash_result(
             direction_values = direction.to_numpy(dtype=object, copy=True)
             direction_values[list(suppressed)] = None
             df[SIGNAL_COL_DIRECTION] = direction_values
-    mark_close_arr = build_last_valid_mark_prices(open_arr, close_arr)
+    mark_close_arr = build_last_valid_mark_prices(open_arr, close_arr, stock_codes=stock_code_arr)
     df["mark_price"] = mark_close_arr
     accounting = _apply_cash_accounting(
         shares_arr=sim["shares"], cash_arr=sim["cash"], close_arr=mark_close_arr, initial_capital=initial_capital
@@ -811,33 +845,7 @@ def build_position_and_returns_cash_result(
         slot_orders_df = ensure_trade_date_normalized(slot_orders_df, col="trade_date")
     cost_summary = None
     if cost_enabled:
-        pre_run = simulate_cash_execution(
-            open_arr=open_arr,
-            high_arr=high_arr,
-            low_arr=low_arr,
-            close_arr=close_arr,
-            vol_arr=vol_arr,
-            trade_date_arr=trade_date_arr,
-            stock_code_arr=stock_code_arr,
-            stock_name_arr=stock_name_arr,
-            entry=entry,
-            exit_=exit_,
-            initial_capital=initial_capital,
-            allow_intraday=allow_intraday,
-            buy_timing=buy_timing,
-            sell_timing=str(getattr(policy, "sell_timing", "")),
-            lot_size=lot_size,
-            cash_buffer_pct=cash_buffer_pct,
-            allow_partial_fill=allow_partial_fill,
-            cons=cons,
-            cfg=cfg,
-            tc=tc,
-            cost_enabled=False,
-            max_single_position_ratio=max_single_position_ratio,
-            quote_resolver=quote_resolver,
-            collect_arrays=False,
-            pre_close_arr=sim["prev_close_arr"],
-        )
+        pre_run = simulate_cash_execution(**no_cost_inputs, cost_enabled=False, collect_arrays=False)
         pre_nv = float(pre_run.get("final_equity", 0.0)) / init_cap if init_cap else np.nan
         cost_summary = _build_frame_cost_summary(
             df,
@@ -858,6 +866,7 @@ def add_position_and_returns_cash(
     allow_intraday: bool | None = None,
     execution_policy=None,
     cfg=None,
+    quote_store=None,
 ) -> pd.DataFrame:
     return build_position_and_returns_cash_result(
         df,
@@ -866,6 +875,7 @@ def add_position_and_returns_cash(
         allow_intraday=allow_intraday,
         execution_policy=execution_policy,
         cfg=cfg,
+        quote_store=quote_store,
     ).frame
 
 

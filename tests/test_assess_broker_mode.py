@@ -232,7 +232,7 @@ def test_assess_broker_applies_risk_cfg_weighting_to_trade_weights():
     assert abs(float(out.loc[0, "控仓加权交易权重"]) - 1.5) < 1e-12
 
 
-def test_assess_broker_keeps_unclosed_trade_as_neutral_return():
+def test_assess_broker_does_not_invent_a_neutral_exit_without_terminal_marks():
     cfg = _make_cfg()
     spec = _make_spec()
     policy = _make_policy()
@@ -252,9 +252,9 @@ def test_assess_broker_keeps_unclosed_trade_as_neutral_return():
     out = build_assess_summary_from_broker(ctx, merged_df=merged_df, assess_stock_count=1, fills_df=fills_df)
 
     assert isinstance(out, pd.DataFrame)
-    assert int(out.loc[0, "交易笔数"]) == 1
-    assert int(out.loc[0, "未加权交易笔数"]) == 1
-    assert int(out.loc[0, "收益率为0的交易笔数"]) == 1
+    assert int(out.loc[0, "交易笔数"]) == 0
+    assert int(out.loc[0, "未加权交易笔数"]) == 0
+    assert int(out.loc[0, "收益率为0的交易笔数"]) == 0
     assert float(out.loc[0, "胜率"]) == 0.0
     assert abs(float(out.loc[0, "单笔平均收益率"])) < 1e-12
     assert abs(float(out.loc[0, "未加权平均每笔收益率"])) < 1e-12

@@ -17,8 +17,10 @@ from .cost_helpers import _calc_order_costs, _max_affordable_buy_qty, _require_p
 from .quote_utils import build_last_valid_mark_prices, is_valid_quote_price
 
 
-def last_valid_mark_price(open_arr: np.ndarray, close_arr: np.ndarray) -> float | None:
-    marks = build_last_valid_mark_prices(open_arr, close_arr)
+def last_valid_mark_price(
+    open_arr: np.ndarray, close_arr: np.ndarray, *, stock_codes: np.ndarray | None = None
+) -> float | None:
+    marks = build_last_valid_mark_prices(open_arr, close_arr, stock_codes=stock_codes)
     if len(marks) == 0:
         return None
     price = marks[-1]

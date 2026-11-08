@@ -9,7 +9,7 @@ import pandas as pd
 from core.exceptions import DataValidationError
 from core.invariants import ensure_trade_date_normalized
 
-_TRADE_COLS = ["stock_code", "买入日", "卖出日", "盈亏"]
+_TRADE_COLS = ["stock_code", "买入日", "卖出日", "盈亏", "window_end_mark"]
 
 
 def empty_trade_segments_df() -> pd.DataFrame:
@@ -54,8 +54,11 @@ def build_trade_segments_from_processed_df(processed_df: pd.DataFrame) -> pd.Dat
         if "trade_return" in norm.columns
         else pd.Series(pd.NA, index=norm.index)
     )
+    mark_column = "mark_price" if "mark_price" in norm.columns else "close"
     close_price = (
-        pd.to_numeric(norm["close"], errors="coerce") if "close" in norm.columns else pd.Series(pd.NA, index=norm.index)
+        pd.to_numeric(norm[mark_column], errors="coerce")
+        if mark_column in norm.columns
+        else pd.Series(pd.NA, index=norm.index)
     )
     stock_codes = (
         norm["stock_code"].astype(str).str.strip() if "stock_code" in norm.columns else pd.Series("", index=norm.index)
@@ -66,6 +69,7 @@ def build_trade_segments_from_processed_df(processed_df: pd.DataFrame) -> pd.Dat
     entry_date: pd.Timestamp | None = None
     entry_price: float | None = None
     entry_code: str | None = None
+    entry_net_value: float | None = None
 
     for idx in range(len(norm)):
         trade_date = pd.Timestamp(norm.at[idx, "trade_date"]).normalize()
@@ -75,6 +79,8 @@ def build_trade_segments_from_processed_df(processed_df: pd.DataFrame) -> pd.Dat
             entry_price = float(buy_val)
             code_val = stock_codes.iloc[idx]
             entry_code = code_val if code_val and code_val.lower() != "nan" else None
+            if "net_value" in norm.columns:
+                entry_net_value = float(norm["net_value"].iloc[idx - 1]) if idx > 0 else 1.0
 
         trade_ret_val = trade_return.iloc[idx]
         if pd.isna(trade_ret_val):
@@ -90,21 +96,31 @@ def build_trade_segments_from_processed_df(processed_df: pd.DataFrame) -> pd.Dat
                 "买入日": entry_date if entry_date is not None else trade_date,
                 "卖出日": trade_date,
                 "盈亏": float(trade_ret_val),
+                "window_end_mark": bool(norm.at[idx, "position"] > 0) if "position" in norm.columns else False,
             }
         )
         entry_date = None
         entry_price = None
         entry_code = None
+        entry_net_value = None
 
     if entry_date is not None and entry_price is not None and abs(entry_price) > price_eps:
         exit_date = pd.Timestamp(norm["trade_date"].iloc[-1]).normalize()
         exit_price = close_price.iloc[-1]
-        if pd.notna(exit_price) and abs(float(exit_price)) > price_eps:
+        if entry_net_value is not None and entry_net_value > price_eps:
+            final_return = float(norm["net_value"].iloc[-1]) / entry_net_value - 1.0
+        elif pd.notna(exit_price) and abs(float(exit_price)) > price_eps:
             final_return = float(exit_price) / entry_price - 1.0
         else:
             final_return = 0.0
         trades.append(
-            {"stock_code": entry_code or "", "买入日": entry_date, "卖出日": exit_date, "盈亏": float(final_return)}
+            {
+                "stock_code": entry_code or "",
+                "买入日": entry_date,
+                "卖出日": exit_date,
+                "盈亏": float(final_return),
+                "window_end_mark": True,
+            }
         )
 
     if not trades:

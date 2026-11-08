@@ -55,11 +55,11 @@ def _select_next_candidate_signal(
         return (None, False, sig_idx, deferred_idx, deferred_inc, strict_reject_inc)
 
 
-def _append_empty_slot_row(rows: list[dict], *, next_date: pd.Timestamp) -> None:
+def _append_slot_placeholder(rows: list[dict], *, next_date: pd.Timestamp, stock_code: str | None = None) -> None:
     rows.append(
         {
             COL_TRADE_DATE: next_date,
-            COL_STOCK_CODE: None,
+            COL_STOCK_CODE: stock_code,
             "open": np.nan,
             "close": np.nan,
             "high": np.nan,
@@ -272,6 +272,7 @@ class AllocationTransitionOwner:
     def _assign_next_candidate(
         self,
         *,
+        slot_idx: int,
         rows: list[dict],
         last_row: dict,
         row_is_empty: bool,
@@ -333,6 +334,8 @@ class AllocationTransitionOwner:
                 check_group=state.check_group,
                 group_assign_count=state.group_assign_count,
             )
+            if _window_end_mark:
+                state.reserved_owners[slot_idx] = code
             return True
 
     def _process_slot(
@@ -355,19 +358,25 @@ class AllocationTransitionOwner:
             eligible_open_slots is not None and slot_idx in eligible_open_slots
         )
         assigned = False
-        if can_open_today and (row_is_empty or allow_reentry):
+        if slot_idx not in state.reserved_owners and can_open_today and (row_is_empty or allow_reentry):
             assigned = self._assign_next_candidate(
-                rows=rows, last_row=last_row, row_is_empty=row_is_empty, date_np=date_np, signals=signals
+                slot_idx=slot_idx,
+                rows=rows,
+                last_row=last_row,
+                row_is_empty=row_is_empty,
+                date_np=date_np,
+                signals=signals,
             )
         _finalize_slot_for_day(
             assigned=assigned,
             next_date=next_date,
             rows=rows,
             slot_idx=slot_idx,
-            append_empty_slot_row=_append_empty_slot_row,
+            append_slot_placeholder=_append_slot_placeholder,
             rows_list=state.rows_list,
             trade_day_index=inputs.trade_day_index,
             avail_by_day_idx=state.avail_by_day_idx,
+            held_stock_code=state.reserved_owners.get(slot_idx),
         )
 
     def process_trade_day(self, day_idx: int) -> None:

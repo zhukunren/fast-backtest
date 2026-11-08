@@ -1062,3 +1062,22 @@ curve/assess 组合须与工作区基线成对比较，不能用 owner 的 legac
 资源恢复后运行该目录的 `replay_final.py`，保留 2 GiB 物理内存和 7 GiB commit 启动保护。
 同目录保存最终 50.4 万行内核测量原始值：4 线程中位耗时约 0.182 -> 0.131 秒；单线程基线
 波动较大，未形成可靠收益结论。这些是内核测量，不是完整 Web 端到端性能验收。
+
+## 持仓证券归属与缺行情估值
+
+2026-11-08 的缺行情修复由 `tests/test_quote_exhaustion.py` 覆盖实际 legacy、slot、slot_broker 与
+broker 入口：行情提前结束后保留证券和数量；无效卖出价延后到旧证券的有效开盘价；未卖出前禁止复用
+其估值；正常换股缺收盘价时使用新证券自己的价格。legacy 的 Python/JIT 必须在同一前置身份校验下
+拒绝非法跨证券序列，不能通过把 position 改为零来恢复运行。候选输入无有效成交时不得产生手续费。
+
+现金执行的代码变化不能自行生成待卖出；外来证券的卖出信号不得作用于旧持仓。
+费用开启和无费用对照必须分别从原始行情、证券代码和信号数组开始，不能共享执行后改写的数据。
+curve 和 assess 传递同一 QuoteStore，覆盖缺行情持仓和真实卖出后的费用、净值及交易段。
+
+broker 的期末交易段使用实际账户快照中的证券、数量与估值价，并标注 `window_end_mark=True`；
+其 `卖出日` 为兼容字段中的估值截止日，不表示卖出成交。没有期末标记的独立 fills 重建只返回已平仓
+周期；要求期末标记的调用缺少数据时明确失败。历史论文冻结产物仍按各自冻结协议解释，不回写旧证据。
+
+相关回归包括 `tests/test_assess_broker_fill_reconstruction.py`、`tests/test_assess_broker_mode.py`、
+`tests/test_slot_cash_regressions.py` 和 `tests/test_netvalue_invalid_quote_regressions.py`。
+改动还须经规划器选择 offline、perf quick、hotpath quick、定向类型及文档合同验证；quick 不构成性能非回退证明。

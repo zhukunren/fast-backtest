@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Literal, Mapping, Protocol, TypeAlias
 import pandas as pd
 
 if TYPE_CHECKING:
+    from backtest.panel_native import QuoteStore
     from config.models import (
         AppConfig,
         PerformanceConfig,
@@ -354,6 +355,7 @@ class EngineServices:
 class SegmentAssessmentSource:
     trading_frames: Mapping[str, pd.DataFrame]
     accounting_mode: Literal["close", "cash"]
+    quote_store: QuoteStore | None = None
 
 
 @dataclass(frozen=True, slots=True)

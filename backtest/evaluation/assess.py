@@ -73,7 +73,7 @@ def build_assess_weight_map_from_daily_df(daily_df: object) -> dict[pd.Timestamp
 
 
 def _build_assess_daily_df(
-    ctx: BacktestContext, trading_df: pd.DataFrame, *, accounting_mode: Literal["close", "cash"]
+    ctx: BacktestContext, trading_df: pd.DataFrame, *, accounting_mode: Literal["close", "cash"], quote_store=None
 ) -> pd.DataFrame:
     if accounting_mode == "cash":
         return add_position_and_returns_cash(
@@ -82,6 +82,7 @@ def _build_assess_daily_df(
             portfolio_initial_capital=float(getattr(ctx.cfg.portfolio, "initial_capital", 1.0) or 1.0),
             execution_policy=ctx.execution_policy,
             cfg=ctx.cfg,
+            quote_store=quote_store,
         )
     if accounting_mode == "close":
         return add_position_and_returns_close_auto(
@@ -353,6 +354,7 @@ def build_assess_summary_from_segments(
     *,
     assess_stock_count: int,
     accounting_mode: Literal["close", "cash"],
+    quote_store=None,
 ) -> pd.DataFrame:
     if not trading_dfs:
         return empty_assess_summary_df(assess_stock_count=assess_stock_count)
@@ -365,7 +367,7 @@ def build_assess_summary_from_segments(
     for name, trading_df in sorted(trading_dfs.items(), key=lambda kv: str(kv[0]).casefold()):
         if trading_df is None or trading_df.empty:
             continue
-        processed_df = _build_assess_daily_df(ctx, trading_df, accounting_mode=accounting_mode)
+        processed_df = _build_assess_daily_df(ctx, trading_df, accounting_mode=accounting_mode, quote_store=quote_store)
         trades_df = build_assess_trades_from_processed_df(processed_df)
         if trades_df is None or trades_df.empty:
             continue

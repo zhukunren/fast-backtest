@@ -163,7 +163,7 @@ def test_broker_preset_attaches_cost_summary_to_ledger_execution(
         "backtest.engines.broker.build_actual_trade_segments_from_broker", lambda **kwargs: pd.DataFrame()
     )
     monkeypatch.setattr(
-        "backtest.engines.broker.build_actual_trade_segments_summary_from_broker", lambda **kwargs: pd.DataFrame()
+        "backtest.engines.broker.build_trade_segments_summary_df", lambda *args, **kwargs: pd.DataFrame()
     )
 
     engine_result = BrokerPreset().run(request)
@@ -276,7 +276,7 @@ def test_broker_preset_exposes_nonfilled_orders_as_rejections(monkeypatch: pytes
         "backtest.engines.broker.build_actual_trade_segments_from_broker", lambda **kwargs: pd.DataFrame()
     )
     monkeypatch.setattr(
-        "backtest.engines.broker.build_actual_trade_segments_summary_from_broker", lambda **kwargs: pd.DataFrame()
+        "backtest.engines.broker.build_trade_segments_summary_df", lambda *args, **kwargs: pd.DataFrame()
     )
 
     execution = BrokerPreset().run(request).execution

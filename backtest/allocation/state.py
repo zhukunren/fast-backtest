@@ -220,13 +220,14 @@ def _finalize_slot_for_day(
     next_date: pd.Timestamp | None,
     rows: list[dict],
     slot_idx: int,
-    append_empty_slot_row,
+    append_slot_placeholder,
     rows_list: list[list[dict]],
     trade_day_index: dict[np.datetime64, int],
     avail_by_day_idx: list[list[int]],
+    held_stock_code: str | None = None,
 ) -> None:
     if not assigned and next_date is not None:
-        append_empty_slot_row(rows, next_date=next_date)
+        append_slot_placeholder(rows, next_date=next_date, stock_code=held_stock_code)
     if next_date is not None:
         _schedule_slot_for_revisit(
             slot_idx=slot_idx, rows_list=rows_list, trade_day_index=trade_day_index, avail_by_day_idx=avail_by_day_idx
@@ -291,6 +292,8 @@ class AllocationState:
     deferred_signals: list[tuple[str, str]] = field(default_factory=list)
     deferred_idx: int = 0
     group_assign_count: dict[str, int] = field(default_factory=dict)
+    # A segment without an executable exit owns its slot through the window.
+    reserved_owners: dict[int, str] = field(default_factory=dict)
 
     def reset_day_candidates(self) -> None:
         self.sig_idx = 0

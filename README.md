@@ -42,6 +42,9 @@ TopN 仅使用信号时点数据，成交约束由执行层统一处理。旧的
 启用 PIT 股票池时，历史 ST 状态一次性对齐为按日资格列；排除新买入不删除持仓所需行情。
 具体边界见 [交易与数据合同](docs/handbook.md)。
 
+持仓证券行情结束不会自动卖出或释放资金；缺行情估值保持证券身份。
+交易段中 `window_end_mark=True` 表示期末估值，此时 `卖出日` 为估值截止日，实际卖出以成交记录为准。
+
 动态目标仓位正在按[重构计划](docs/architecture/DYNAMIC_TARGET_WEIGHT_REFACTOR_PLAN_2026-09-15.md)实施。
 `portfolio.engine=target_weight` 已接通标准 CLI 的 `curve` 与 `assess` 路径；checked-in Web reference 仍只开放
 `curve`：策略模块声明通用分配公式，框架在调仓日按实际账户计算绝对权重，于下一交易日开盘执行，并发布目标、

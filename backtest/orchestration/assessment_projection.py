@@ -105,6 +105,7 @@ def project_assessment_summary(
             dict(assessment_source.trading_frames),
             assess_stock_count=assess_stock_count,
             accounting_mode=assessment_source.accounting_mode,
+            quote_store=assessment_source.quote_store,
         )
     elif isinstance(assessment_source, LedgerAssessmentSource):
         summary_df = assess.build_assess_summary_from_broker(

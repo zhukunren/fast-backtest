@@ -83,12 +83,8 @@ def _resolve_execution_row(
             f"held={active_stock_code!r}, row={stock_code!r}, trade_date={trade_date!r}. "
             "A held-quote resolver is required to preserve slot ownership."
         )
-    # A round-robin allocator can place the replacement stock on the slot
-    # before a T+1 sell is represented in the slot frame. Treat that switch as
-    # the pending exit and resolve the held stock's quote for this date.
-    if not state.pending_sell:
-        state.pending_sell = True
-        state.pending_sell_price_type = ctx.default_sell_price_type
+    # Ownership survives a displaced plan row. Only a signal belonging to the
+    # held security may request an exit; a code change is not a sell instruction.
     held_quote = quote_resolver(active_stock_code, trade_date)
     if held_quote is None:
         raise DataValidationError(
@@ -298,6 +294,7 @@ def simulate_cash_execution(
     fill_events: list[dict[str, object]] = []
     order_events: list[dict[str, object]] = []
     suppressed_signal_indices: list[int] = []
+    signal_codes = stock_code_arr.copy() if stock_code_arr is not None else None
     ctx = _build_context(
         open_arr=open_arr,
         high_arr=high_arr,
@@ -335,7 +332,14 @@ def simulate_cash_execution(
         row = _resolve_execution_row(ctx, idx=idx, state=state, quote_resolver=quote_resolver)
         _ensure_active_stock_code(ctx, state, row)
         entry_requested = bool(entry[idx]) and not row.displaced
-        exit_requested = bool(exit_[idx]) or state.pending_sell
+        exit_owner = None
+        if signal_codes is not None:
+            signal_idx = idx - 1 if normalized_sell_timing == "next_open" else idx
+            if signal_idx >= 0:
+                exit_owner = signal_codes[signal_idx]
+        exit_requested = state.pending_sell or (
+            bool(exit_[idx]) and (signal_codes is None or exit_owner == row.stock_code)
+        )
         repeated_sell_date = (
             state.pending_sell and bool(row.trade_date) and state.last_sell_attempt_date == row.trade_date
         )
@@ -357,7 +361,7 @@ def simulate_cash_execution(
 
     if collect_arrays and n > 0 and state.shares > 0 and state.cycle_buy_cash > FLOAT_TOLERANCE:
         assert trade_return_arr is not None
-        mark_price = last_valid_mark_price(ctx.open_arr, ctx.close_arr)
+        mark_price = last_valid_mark_price(ctx.open_arr, ctx.close_arr, stock_codes=ctx.stock_code_arr)
         if mark_price is not None:
             marked_value = state.cycle_sell_cash + state.shares * mark_price
             trade_return_arr[-1] = marked_value / state.cycle_buy_cash - 1.0
@@ -378,7 +382,7 @@ def simulate_cash_execution(
             "prev_close_arr": ctx.prev_close_arr,
             "suppressed_signal_indices": suppressed_signal_indices,
         }
-    mark_price = last_valid_mark_price(ctx.open_arr, ctx.close_arr)
+    mark_price = last_valid_mark_price(ctx.open_arr, ctx.close_arr, stock_codes=ctx.stock_code_arr)
     marked_position_value = state.shares * mark_price if mark_price is not None else 0.0
     final_equity = state.cash + marked_position_value
     return {"final_equity": final_equity}
