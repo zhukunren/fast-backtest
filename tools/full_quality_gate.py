@@ -12,7 +12,7 @@ from typing import Any
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools._support.quality_gate_output import ANSI_ESCAPE_RE, summarize_gate_step
+from tools._support.quality_gate_output import portable_failure_tail, summarize_gate_step
 from tools._support.quality_gate_output import summarize_command_output as summarize_command_output
 from tools._support.quality_gate_plan import build_gate_commands
 from tools._support.quality_gate_process import (
@@ -210,7 +210,7 @@ def run_full_quality_gate(
         if evidence_error:
             item["error"] = evidence_error
         if not step_ok:
-            item["output_tail"] = ANSI_ESCAPE_RE.sub("", "\n".join((stdout, stderr)))[-4000:]
+            item["output_tail"] = portable_failure_tail(stdout, stderr)
         results.append(item)
         write_console(
             f"[{'OK' if step_ok else 'FAIL'}] {label}; "

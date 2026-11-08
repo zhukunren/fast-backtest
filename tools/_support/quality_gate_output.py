@@ -44,6 +44,14 @@ _REPO_INPUT_PREFIX = "repo://"
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def portable_failure_tail(stdout: str, stderr: str) -> str:
+    """Keep portable diagnostics in JSON; complete output remains in the live log."""
+    lines = ANSI_ESCAPE_RE.sub("", "\n".join((stdout, stderr))).splitlines()
+    return "\n".join(
+        "<host-specific output omitted; see command log>" if host_path_locations(line) else line for line in lines
+    )[-4000:]
+
+
 def _reject_nonfinite_json(value: str) -> None:
     raise ValueError(f"non-finite JSON number is not allowed: {value}")
 

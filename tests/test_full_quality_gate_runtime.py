@@ -449,3 +449,43 @@ def test_nightly_verifies_panel_content_before_long_window() -> None:
     assert "--input data/panel_cache/stock_daily.parquet" in workflow
     assert "panel_manifest_audit.json" in workflow
     assert manifest_step < long_window_step
+
+
+@pytest.mark.parametrize(
+    "host_line",
+    [
+        r"D:\checkout\tests\test_example.py:10",
+        "/tmp/checkout/test_example.py:10",
+        r"\\server\share\test.py",
+        "file:///tmp/test.py",
+        "AssertionError: /",
+    ],
+)
+def test_failure_tail_keeps_diagnostics_without_host_paths(host_line):
+    from tools._support.quality_gate_output import portable_failure_tail
+
+    tail = portable_failure_tail("FAILED tests/test_example.py::test_example\n" + host_line, "assert 503 == 200")
+    assert quality_gate_runtime.host_path_locations(tail) == []
+    assert "FAILED tests/test_example.py::test_example" in tail
+    assert "assert 503 == 200" in tail
+    assert "see command log" in tail
+
+
+def test_failed_command_report_keeps_portable_diagnostics(monkeypatch):
+    from types import SimpleNamespace
+
+    spec = full_quality_gate.GateCommand("active_source_lint", (sys.executable, "-m", "ruff", "check", "."))
+    monkeypatch.setattr(full_quality_gate, "build_gate_commands", lambda **kwargs: [spec])
+    monkeypatch.setattr(
+        full_quality_gate,
+        "run_live_command",
+        lambda *args, **kwargs: SimpleNamespace(
+            returncode=1, stdout="FAILED tests/test_example.py::test_example\nAssertionError: /", stderr=""
+        ),
+    )
+    payload = full_quality_gate.run_full_quality_gate(profile="ci")
+    assert payload["ok"] is False
+    assert payload["failed_step"] == "active_source_lint"
+    assert payload["steps"][0]["returncode"] == 1
+    assert "FAILED tests/test_example.py::test_example" in payload["steps"][0]["output_tail"]
+    assert quality_gate_runtime.host_path_locations(payload) == []
