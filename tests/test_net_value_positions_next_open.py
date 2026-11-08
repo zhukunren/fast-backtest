@@ -11,6 +11,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.netvalue.positions import _prepare_trade_frame, add_position_and_returns
+from core.exceptions import ConfigurationError
+from tests_support.broker_fixtures import make_execution_policy_cfg
 
 pytestmark = pytest.mark.unit
 
@@ -28,7 +30,7 @@ def main():
         }
     )
 
-    out = add_position_and_returns(df, apply_costs=False)
+    out = add_position_and_returns(df, apply_costs=False, cfg=make_execution_policy_cfg())
 
     expected_positions = np.array([0, 1, 1, 0, 0], dtype=int)
     expected_daily = np.array([0.0, 12.0 / 11.0 - 1.0, 11.0 / 12.0 - 1.0, 0.0, 0.0], dtype="float64")
@@ -46,6 +48,11 @@ def main():
 
 def test_net_value_positions_next_open():
     main()
+
+
+def test_next_open_requires_constraints_even_when_costs_are_disabled():
+    with pytest.raises(ConfigurationError, match="cfg"):
+        add_position_and_returns(pd.DataFrame(), apply_costs=False)
 
 
 def test_prepare_trade_frame_keeps_trailing_empty_dates_after_sort():

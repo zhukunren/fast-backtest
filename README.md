@@ -43,6 +43,7 @@ TopN 仅使用信号时点数据，成交约束由执行层统一处理。旧的
 具体边界见 [交易与数据合同](docs/handbook.md)。
 
 持仓证券行情结束不会自动卖出或释放资金；缺行情估值保持证券身份。
+legacy 的普通卖出与开盘重试同样遵守启用的跌停和无量约束；直接调用净值函数时须显式传入 `cfg`。
 交易段中 `window_end_mark=True` 表示期末估值，此时 `卖出日` 为估值截止日，实际卖出以成交记录为准。
 
 动态目标仓位正在按[重构计划](docs/architecture/DYNAMIC_TARGET_WEIGHT_REFACTOR_PLAN_2026-09-15.md)实施。

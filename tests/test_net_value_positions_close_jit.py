@@ -12,8 +12,9 @@ if str(ROOT) not in sys.path:
 
 from backtest.netvalue import positions as nvp
 from backtest.netvalue.positions import add_position_and_returns_close, add_position_and_returns_close_jit
-from config import get_config
 from core.constants import DIRECTION_BUY, DIRECTION_SELL
+from core.exceptions import ConfigurationError
+from tests_support.broker_fixtures import make_execution_policy_cfg as _arithmetic_cfg
 
 pytestmark = pytest.mark.unit
 
@@ -65,10 +66,10 @@ def test_net_value_positions_close_jit_matches_python_when_numba_available() -> 
     if nvp._get_close_return_jit(runtime=runtime) is None:
         pytest.skip("numba unavailable")
 
-    cfg = get_config()
+    cfg = _arithmetic_cfg()
     policy = type("Policy", (), {"sell_timing": "signal_close", "allow_intraday": False})()
     out_py = add_position_and_returns_close(_make_df(), execution_policy=policy, apply_costs=False, cfg=cfg)
-    out_jit = add_position_and_returns_close_jit(_make_df(), allow_intraday=False, runtime=runtime)
+    out_jit = add_position_and_returns_close_jit(_make_df(), allow_intraday=False, runtime=runtime, cfg=cfg)
 
     _assert_matching_outputs(out_py, out_jit)
 
@@ -92,7 +93,7 @@ def test_net_value_positions_close_jit_invokes_dedicated_kernel(monkeypatch: pyt
 
     monkeypatch.setattr(nvp, "_get_close_return_jit", lambda *, runtime=None: compiled)
 
-    out = add_position_and_returns_close_jit(_make_df(), allow_intraday=False)
+    out = add_position_and_returns_close_jit(_make_df(), allow_intraday=False, cfg=_arithmetic_cfg())
 
     assert len(calls) == 1
     _, _, entry_arr, exit_arr, allow_intraday = calls[0]
@@ -118,8 +119,13 @@ def test_net_value_positions_close_jit_uses_python_path_for_pending_open_exit(mo
         }
     )
 
-    out = add_position_and_returns_close_jit(frame, allow_intraday=False)
+    out = add_position_and_returns_close_jit(frame, allow_intraday=False, cfg=_arithmetic_cfg())
 
     assert out["position"].tolist() == [0, 1, 1, 0]
     assert pd.isna(out["sell_price"].iloc[2])
     assert out["sell_price"].iloc[3] == pytest.approx(13.0)
+
+
+def test_legacy_jit_requires_explicit_constraint_configuration():
+    with pytest.raises(ConfigurationError, match="cfg"):
+        add_position_and_returns_close_jit(_make_df())

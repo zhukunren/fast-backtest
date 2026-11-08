@@ -85,10 +85,16 @@ def _frame(code, count, price):
     )
 
 
-def _run(engine, prices, *, timing="next_open", jit=False):
-    signals = pd.DataFrame({"trade_date": [DAYS[0], DAYS[4]], "stock_code": [A, B], "direction": ["buy", "buy"]})
+def _run(engine, prices, *, timing="next_open", jit=False, replacement_days=(4,), cfg=None):
+    signals = pd.DataFrame(
+        {
+            "trade_date": [DAYS[0], *(DAYS[day] for day in replacement_days)],
+            "stock_code": [A, *([B] * len(replacement_days))],
+            "direction": ["buy"] * (1 + len(replacement_days)),
+        }
+    )
     panel, selection = make_panel_selection(prices, signals)
-    cfg = _cfg(engine, jit=jit)
+    cfg = _cfg(engine, jit=jit) if cfg is None else cfg
     policy = ExecutionPolicy("next_open", timing, False, False)
     result = compose_engine(engine).run(
         EngineRequest(
@@ -247,3 +253,110 @@ def test_invalid_close_exit_retries_on_the_old_securitys_later_open(engine):
     assert out.sell_price.dropna().tolist() == pytest.approx([0.34])
     assert out.loc[out.sell_price.notna(), "stock_code"].tolist() == [A]
     assert out.buy_price.dropna().tolist() == pytest.approx([0.33, 106.30])
+
+
+def _block_quote(frame, idx, kind):
+    if kind == "limit_down":
+        frame.loc[idx, ["open", "high", "low", "close", "pre_close"]] = [8.0, 8.0, 8.0, 8.0, 10.0]
+    else:
+        frame.loc[idx, "volume"] = 0.0
+
+
+@pytest.mark.parametrize("engine,jit", [("legacy", False), ("legacy", True), ("slot", False), ("slot_broker", False)])
+@pytest.mark.parametrize("kind", ["limit_down", "zero_volume"])
+@pytest.mark.parametrize("exit_mode", ["pending_open", "signal_close", "next_open"])
+def test_untradable_exit_keeps_slot_and_does_not_create_rotation_costs(engine, jit, kind, exit_mode):
+    old = _frame(A, 3 if exit_mode == "signal_close" else 4, 10.0)
+    old.loc[2, "direction"] = "sell"
+    if exit_mode == "pending_open":
+        old.loc[2, "close"] = np.nan
+    _block_quote(old, len(old) - 1, kind)
+    timing = "next_open" if exit_mode == "next_open" else "signal_close"
+    result, _, _ = _run(engine, {A: old, B: _frame(B, 8, 106.30)}, timing=timing, jit=jit)
+    execution = result.execution
+    assert execution.trading_frames["df_1_1"].stock_code.eq(A).all()
+    out = execution.processed_frames["df_1_1"]
+    assert out.stock_code.eq(A).all() and out.position.iloc[-1] == 1
+    assert out.sell_price.isna().all() and out.buy_price.notna().sum() == 1
+    summary = execution.cost_summary_df.iloc[0]
+    assert summary.buy_cnt == 1 and summary.sell_cnt == 0
+    if engine == "slot_broker":
+        assert execution.fills_df.side.tolist() == ["buy"]
+        reason = "limit_locked" if kind == "limit_down" else "no_trade_day"
+        assert reason in execution.orders_df.reason.tolist()
+
+
+@pytest.mark.parametrize("engine,jit", [("legacy", False), ("legacy", True), ("slot", False), ("slot_broker", False)])
+@pytest.mark.parametrize("kind", ["limit_down", "zero_volume"])
+@pytest.mark.parametrize("require_next_bar", [False, True])
+def test_pending_sell_waits_through_blocked_opens_then_executes_once(engine, jit, kind, require_next_bar):
+    old = _frame(A, 6, 10.0)
+    old.loc[2, ["direction", "close"]] = ["sell", np.nan]
+    for idx in (3, 4):
+        _block_quote(old, idx, kind)
+    old.loc[5, ["open", "high", "low", "close", "pre_close"]] = [9.2, 9.4, 9.2, 9.4, 10.0]
+    cfg = _cfg(engine, jit=jit)
+    cfg = replace(cfg, trade_constraints=replace(cfg.trade_constraints, require_next_bar=require_next_bar))
+    result, _, _ = _run(
+        engine, {A: old, B: _frame(B, 8, 106.30)}, timing="signal_close", jit=jit, replacement_days=(4, 6), cfg=cfg
+    )
+    out = result.execution.processed_frames["df_1_1"]
+    assert out.loc[out.trade_date.lt(DAYS[5]), "sell_price"].isna().all()
+    sold = out.loc[out.sell_price.notna()]
+    assert sold.stock_code.tolist() == [A] and sold.trade_date.tolist() == [DAYS[5]]
+    assert sold.sell_price.tolist() == pytest.approx([9.2])
+    bought = out.loc[out.buy_price.notna()]
+    assert bought.stock_code.tolist() == [A, B]
+    assert bought.trade_date.tolist() == [DAYS[1], DAYS[7]]
+    assert out.loc[out.trade_date.isin(DAYS[3:5]), "position"].eq(1).all()
+    summary = result.execution.cost_summary_df.iloc[0]
+    assert summary.buy_cnt == 2 and summary.sell_cnt == 1
+
+
+@pytest.mark.parametrize("engine,jit", [("legacy", False), ("legacy", True), ("slot", False), ("slot_broker", False)])
+@pytest.mark.parametrize("kind", ["limit_down", "zero_volume"])
+def test_exit_constraints_follow_explicit_config_switches(engine, jit, kind):
+    old = _frame(A, 4, 10.0)
+    old.loc[2, ["direction", "close"]] = ["sell", np.nan]
+    _block_quote(old, 3, kind)
+    cfg = _cfg(engine, jit=jit)
+    cfg = replace(cfg, trade_constraints=replace(cfg.trade_constraints, enable_limit=False, enable_no_trade_day=False))
+    result, _, _ = _run(engine, {A: old, B: _frame(B, 8, 106.30)}, timing="signal_close", jit=jit, cfg=cfg)
+    out = result.execution.processed_frames["df_1_1"]
+    assert out.sell_price.dropna().tolist() == pytest.approx([8.0 if kind == "limit_down" else 10.0])
+    assert out.loc[out.buy_price.notna(), "stock_code"].tolist() == [A, B]
+
+
+@pytest.mark.parametrize("jit", [False, True])
+@pytest.mark.parametrize("price,previous_close,name", [(18.0, 20.0, "普通股票"), (9.5, 10.0, "ST样例")])
+def test_legacy_exit_uses_execution_day_previous_close_and_name(jit, price, previous_close, name):
+    from backtest.allocation.allocator import _resolve_segment_end
+    from backtest.netvalue.positions import add_position_and_returns_close_jit
+
+    frame = _frame("600001.SH", 3, 10.0)
+    frame["stock_name"] = ["普通股票", "普通股票", name]
+    frame.loc[0, "direction"] = "buy"
+    frame.loc[2, ["direction", "open", "close", "high", "low", "pre_close"]] = [
+        "sell",
+        price,
+        price,
+        price,
+        price,
+        previous_close,
+    ]
+    cfg = _cfg(jit=jit)
+    meta = {column: frame[column].to_numpy() for column in ("open", "close", "volume", "pre_close")}
+    meta.update(
+        stock_codes=frame.stock_code.to_numpy(), stock_names=frame.stock_name.to_numpy(), sell_pos=np.array([2])
+    )
+    assert _resolve_segment_end(
+        meta, idx=0, last_allowed_idx=2, sell_timing="signal_close", cons_cfg=cfg.trade_constraints
+    ) == (2, True, False)
+    if jit:
+        pytest.importorskip("numba")
+        out = add_position_and_returns_close_jit(frame, cfg=cfg)
+    else:
+        out = build_position_and_returns_close_result(
+            frame, execution_policy=ExecutionPolicy("next_open", "signal_close", False, False), cfg=cfg
+        ).frame
+    assert out.sell_price.isna().all() and out.position.iloc[-1] == 1

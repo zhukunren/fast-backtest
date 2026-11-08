@@ -275,7 +275,7 @@ def test_legacy_signal_close_invalid_exit_retries_at_next_open_and_jit_matches(i
         )
         out = add_position_and_returns_close(frame, execution_policy=policy, apply_costs=False, cfg=cfg)
         try:
-            jit_out = add_position_and_returns_close_jit(frame)
+            jit_out = add_position_and_returns_close_jit(frame, cfg=cfg)
         except Exception as exc:  # pragma: no cover - depends on optional numba
             pytest.skip(f"numba unavailable: {exc}")
 

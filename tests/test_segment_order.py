@@ -10,6 +10,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from backtest.netvalue.positions import add_position_and_returns, add_position_and_returns_close
 from config import get_config
+from core.exceptions import DataValidationError
 from core.execution_policy import get_execution_policy
 
 pytestmark = pytest.mark.unit
@@ -31,7 +32,8 @@ def main():
             "close": [10.2, 19.8, 10.7],
             "high": [10.3, 20.1, 10.9],
             "low": [9.9, 19.5, 10.4],
-            "direction": ["buy", "sell", ""],
+            # Ordering alone does not authorize a cross-security position.
+            "direction": ["", "", ""],
         }
     )
 
@@ -40,8 +42,12 @@ def main():
     out_close = add_position_and_returns_close(df, execution_policy=policy, cfg=cfg)
     _assert_same_order(df, out_close, "add_position_and_returns_close")
 
-    out_open = add_position_and_returns(df, apply_costs=False)
+    out_open = add_position_and_returns(df, apply_costs=False, cfg=cfg)
     _assert_same_order(df, out_open, "add_position_and_returns")
+
+    invalid = df.assign(direction=["buy", "sell", ""])
+    with pytest.raises(DataValidationError, match="stock_code mismatch"):
+        add_position_and_returns(invalid, apply_costs=False, cfg=cfg)
 
     print("[OK] segment order preserved")
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
+from typing import Any
 
 from core.constants import FLOAT_TOLERANCE
 from trading.lot_rules import normalize_buy_qty, normalize_sell_qty
@@ -99,11 +100,39 @@ def _finite_positive_at(values: object, idx: int) -> float:
     return value if value is not None and value > FLOAT_TOLERANCE else math.nan
 
 
-def _execution_previous_close(meta: dict, *, execution_idx: int, fallback_idx: int) -> float:
+def _execution_previous_close(meta: Mapping[str, Any], *, execution_idx: int, fallback_idx: int) -> float:
     supplied = _finite_positive_at(meta.get("pre_close"), execution_idx)
     if math.isfinite(supplied):
         return supplied
+    codes = meta.get("stock_codes")
+    if codes is not None and fallback_idx >= 0 and codes[execution_idx] != codes[fallback_idx]:
+        return math.nan
     return _finite_positive_at(meta.get("close"), fallback_idx)
+
+
+def check_execution_quote_at(
+    meta: Mapping[str, Any], *, idx: int, price_type: str, side: str, constraints: object
+) -> tuple[bool, str]:
+    """Adapt a security's array row to the shared fill constraint contract.
+
+    Unlike allocator candidate admission, an actual fill always requires a
+    valid price, even when require_next_bar permits missing candidate quotes.
+    """
+    price = _finite_positive_at(meta.get(price_type), idx)
+    if not math.isfinite(price):
+        return False, "invalid_price"
+    volumes = meta.get("volume")
+    codes = meta.get("stock_codes")
+    names = meta.get("stock_names")
+    return check_execution_quote(
+        price=price,
+        volume=volumes[idx] if volumes is not None else None,
+        prev_close=_execution_previous_close(meta, execution_idx=idx, fallback_idx=idx - 1),
+        constraints=constraints,
+        side=side,
+        stock_code=str(codes[idx]) if codes is not None else meta.get("stock_code"),
+        stock_name=str(names[idx]) if names is not None else None,
+    )
 
 
 class DiversifyConstraint:

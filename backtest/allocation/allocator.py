@@ -13,11 +13,11 @@ import numpy as np
 import pandas as pd
 
 from backtest.panel_native import QuoteStore, SelectionBatch
-from core.constants import COL_STOCK_CODE, COL_TRADE_DATE, DIRECTION_SELL, FLOAT_TOLERANCE, SIGNAL_COL_DIRECTION
+from core.constants import COL_STOCK_CODE, COL_TRADE_DATE, DIRECTION_SELL, SIGNAL_COL_DIRECTION
 from core.exceptions import DataValidationError
 from core.logging import log_info, log_warn
 
-from ..constraints import DiversifyConstraint, HardRuleConstraint
+from ..constraints import DiversifyConstraint, HardRuleConstraint, check_execution_quote_at
 from ..pipeline_result import AllocationBuildResult
 from ..trade_calendar import normalize_trade_days_index
 from .state import (
@@ -85,6 +85,7 @@ def _resolve_segment_end(
     buy_timing: str = "next_open",
     shift_t1_sell: bool = False,
     allow_intraday: bool = False,
+    cons_cfg: object = None,
 ) -> tuple[int, bool, bool]:
     sell_pos_arr = meta["sell_pos"]
     next_sell_ptr = int(np.searchsorted(sell_pos_arr, idx + 1, side="left"))
@@ -110,15 +111,17 @@ def _resolve_segment_end(
             else:
                 return last_allowed_idx, True, False
     price_column = "open" if sell_timing_norm == "next_open" else "close"
-    price = float(meta[price_column][natural_sell_idx])
-    if np.isfinite(price) and price > FLOAT_TOLERANCE:
+    allowed, _ = check_execution_quote_at(
+        meta, idx=natural_sell_idx, price_type=price_column, side="sell", constraints=cons_cfg
+    )
+    if allowed:
         return natural_sell_idx, False, defer_sell_to_end
-    # An invalid execution quote leaves the sell pending. The accounting
-    # paths retry it at a later open; keep the same security's rows until then.
-    opens = meta["open"][natural_sell_idx + 1 : last_allowed_idx + 1]
-    valid = np.flatnonzero(np.isfinite(opens) & (opens > FLOAT_TOLERANCE))
-    if len(valid):
-        return natural_sell_idx + 1 + int(valid[0]), False, False
+    # Rejected exits remain pending until a later executable open. Price,
+    # volume, board/ST limits and pre_close use the same rules as accounting.
+    for retry_idx in range(natural_sell_idx + 1, last_allowed_idx + 1):
+        allowed, _ = check_execution_quote_at(meta, idx=retry_idx, price_type="open", side="sell", constraints=cons_cfg)
+        if allowed:
+            return retry_idx, False, False
     return last_allowed_idx, True, False
 
 
@@ -353,6 +356,7 @@ def _initialize_allocation_state(inputs: AllocationInputs) -> tuple[AllocationSt
             buy_timing=inputs.buy_timing,
             shift_t1_sell=inputs.shift_t1_sell,
             allow_intraday=inputs.allow_intraday,
+            cons_cfg=inputs.cons_cfg,
         ),
         check_meta=hard_constraint.check_meta,
         check_group=(diversify_constraint.check_group if diversify_constraint is not None else None),

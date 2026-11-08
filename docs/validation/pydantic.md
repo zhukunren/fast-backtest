@@ -1081,3 +1081,10 @@ broker 的期末交易段使用实际账户快照中的证券、数量与估值�
 相关回归包括 `tests/test_assess_broker_fill_reconstruction.py`、`tests/test_assess_broker_mode.py`、
 `tests/test_slot_cash_regressions.py` 和 `tests/test_netvalue_invalid_quote_regressions.py`。
 改动还须经规划器选择 offline、perf quick、hotpath quick、定向类型及文档合同验证；quick 不构成性能非回退证明。
+
+后续成交约束补充：`tests/test_quote_exhaustion.py` 同时覆盖 legacy Python/JIT、slot、slot_broker 的
+普通收盘卖出、next_open 卖出及无效收盘价后的开盘重试。跌停和零量期间不能释放槽位、买入替代证券
+或收取卖出费用；连续受阻后只在旧证券恢复可成交的开盘执行一次，之后才允许换股。
+`require_next_bar=False` 不能绕过这些检查。执行日 `pre_close` 优先、当日 ST 名称、显式关闭约束的
+对照亦须覆盖。JIT 包装器将同一 cfg 传入前置判定，直接调用缺 cfg 时明确失败；纯收益算术用例显式
+使用关闭交易约束的 fixture，不以缺失配置代表生产政策。

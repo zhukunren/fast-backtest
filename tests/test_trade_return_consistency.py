@@ -123,7 +123,7 @@ def test_infer_exec_flags_from_trade_prices_returns_none_without_price_columns()
 
 def main():
     df = _make_df()
-    out = add_position_and_returns(df, apply_costs=False)
+    out = add_position_and_returns(df, apply_costs=False, cfg=_fake_cfg())
     if "trade_return" not in out.columns:
         raise AssertionError("trade_return missing for next_open")
     if not np.isclose(out["trade_return"].iloc[2], 12.0 / 11.0 - 1.0):
