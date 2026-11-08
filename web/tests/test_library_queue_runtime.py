@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import threading
-import time
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
@@ -425,27 +424,45 @@ def test_time_with_all_slots_occupied_does_not_consume_resource_wait(owner, monk
         "_failure",
         lambda name, exc, *args: {"name": name, "status": "failed", "error": str(exc)},
     )
-    thread = threading.Thread(
-        target=library_queue_runtime.run_queued_library_task,
-        kwargs={"owner": owner, "lease": waiting, "names": ["beta"], "dates": {}, "windows": {}, "settings": settings},
-    )
-    thread.start()
+    now = 0.0
+    pauses = 0
+
+    def advance_poll(seconds):
+        nonlocal now, pauses
+        assert seconds == 0.1
+        pauses += 1
+        assert owner.get(waiting.task_id)["running"]
+        if pauses <= 2:
+            # Many resource budgets pass while another task owns the only slot.
+            assert owner.slot_count() == 1
+            now += 10.0
+        elif pauses == 3:
+            owner.release_slot(slot)
+            holder.cancel()
+            now += 0.1
+        elif pauses == 4:
+            # The first free-slot poll remains inside the unchanged 0.2s budget.
+            assert owner.slot_count() == 0
+            now += 0.11
+        else:
+            pytest.fail("resource admission did not time out after its budget")
+
+    # Replace only this module's clock, not lease/heartbeat clocks or real sleeps.
+    monkeypatch.setattr(library_queue_runtime, "time", SimpleNamespace(monotonic=lambda: now, sleep=advance_poll))
     try:
-        time.sleep(0.4)
-        assert owner.get(waiting.task_id)["running"]
-        owner.release_slot(slot)
-        holder.cancel()
-        time.sleep(0.05)
-        assert owner.get(waiting.task_id)["running"]
-        thread.join(5)
-        assert not thread.is_alive()
-        assert owner.get(waiting.task_id)["status"] == "failed"
+        library_queue_runtime.run_queued_library_task(
+            owner=owner, lease=waiting, names=["beta"], dates={}, windows={}, settings=settings
+        )
+        assert pauses == 4
+        progress = owner.get(waiting.task_id)
+        assert not progress["running"]
+        assert progress["status"] == "failed"
+        assert "memory unavailable or insufficient" in progress["results"][0]["error"]
     finally:
         owner.release_slot(slot)
         if owner.get(holder.task_id)["running"]:
             holder.cancel()
         owner.request_cancel(waiting.task_id)
-        thread.join(5)
 
 
 def test_routes_return_the_submitted_task_and_authenticate_cancellation(owner, monkeypatch):
