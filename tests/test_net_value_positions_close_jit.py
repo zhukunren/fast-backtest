@@ -105,7 +105,10 @@ def test_net_value_positions_close_jit_invokes_dedicated_kernel(monkeypatch: pyt
     assert out["net_value"].tolist() == pytest.approx(np.linspace(1.01, 1.07, len(out)).tolist())
 
 
-def test_net_value_positions_close_jit_uses_python_path_for_pending_open_exit(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("open_dtype", ["float64", "float32", "Float64"])
+def test_net_value_positions_close_jit_uses_python_path_for_pending_open_exit(
+    monkeypatch: pytest.MonkeyPatch, open_dtype: str
+) -> None:
     def compiled(*_args, **_kwargs):
         raise AssertionError("pending open exits must not use the close-only JIT kernel")
 
@@ -119,7 +122,9 @@ def test_net_value_positions_close_jit_uses_python_path_for_pending_open_exit(mo
         }
     )
 
+    frame["open"] = frame["open"].astype(open_dtype)
     out = add_position_and_returns_close_jit(frame, allow_intraday=False, cfg=_arithmetic_cfg())
+    assert out["buy_price"].dtype == np.dtype("float64")
 
     assert out["position"].tolist() == [0, 1, 1, 0]
     assert pd.isna(out["sell_price"].iloc[2])

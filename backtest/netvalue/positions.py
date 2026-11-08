@@ -439,18 +439,30 @@ def _infer_exec_flags_next_open(df: pd.DataFrame) -> tuple[pd.Series, pd.Series]
     )
 
 
-def add_position_and_returns(
-    df: pd.DataFrame, *, execution_policy=None, apply_costs: bool = True, cfg=None
+def _build_position_returns_frame(
+    df: pd.DataFrame,
+    *,
+    buy_timing: str,
+    sell_timing: str,
+    allow_intraday: bool,
+    shift_t1_sell: bool,
+    cfg,
+    close_jit=None,
 ) -> pd.DataFrame:
-    """Calculate next-open position and return series."""
-    if cfg is None:
-        raise ConfigurationError("add_position_and_returns 需要显式传入 cfg，以校验成交约束。")
+    """Resolve execution once, then project it through the selected return kernel.
+
+    The optional close JIT only calculates returns. It does not bypass quote
+    checks, and pending open exits use the same projection as the Python path.
+    """
     df = _prepare_trade_frame(df, date_col=COL_TRADE_DATE)
     direction = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
     df[SIGNAL_COL_DIRECTION] = direction
-    buy_timing = _normalize_buy_timing(execution_policy)
     entry, exit_, allow_intraday = _build_entry_exit_from_direction(
-        direction, buy_timing=buy_timing, sell_timing="next_open", allow_intraday=False, shift_t1_sell=False
+        direction,
+        buy_timing=buy_timing,
+        sell_timing=sell_timing,
+        allow_intraday=allow_intraday,
+        shift_t1_sell=shift_t1_sell,
     )
     raw_open_arr = _numeric_quote_array(df, "open")
     raw_close_arr = _numeric_quote_array(df, "close")
@@ -461,41 +473,75 @@ def add_position_and_returns(
         quotes=quotes,
         constraints=cfg.trade_constraints,
         buy_timing=buy_timing,
-        sell_timing="next_open",
+        sell_timing=sell_timing,
         allow_intraday=allow_intraday,
     )
     close_arr = build_last_valid_mark_prices(raw_open_arr, raw_close_arr, stock_codes=quotes["stock_codes"])
     df["mark_price"] = close_arr
-    positions, buy_exec, sell_exec, daily_returns = compute_positions_and_returns(
+    if close_jit is not None and not np.any(exit_price_types == "open"):
+        positions, buy_price, sell_price, daily_return, trade_return, net_value = close_jit(
+            raw_open_arr, close_arr, entry, exit_, allow_intraday
+        )
+        df["position"] = positions
+        df["buy_price"] = buy_price
+        df["sell_price"] = sell_price
+        df["daily_return"] = daily_return
+        df["net_value"] = net_value
+        df["trade_return"] = trade_return
+        return df
+
+    positions, buy_exec, sell_exec, daily_return = compute_positions_and_returns(
         raw_open_arr,
         close_arr,
         entry,
         exit_,
         allow_intraday=allow_intraday,
         buy_timing=buy_timing,
-        sell_timing="next_open",
-        prefer_jit=_use_net_value_jit(cfg),
+        sell_timing=sell_timing,
+        prefer_jit=close_jit is None and _use_net_value_jit(cfg),
     )
-    daily_returns = _apply_pending_open_exit_returns(
-        daily_returns,
+    daily_return = _apply_pending_open_exit_returns(
+        daily_return,
         sell_exec=sell_exec,
         exit_price_types=exit_price_types,
         open_arr=raw_open_arr,
         mark_close_arr=close_arr,
     )
     df["position"] = positions
-    df["buy_price"] = _buy_exec_price_series(df, buy_exec=buy_exec, buy_timing=buy_timing)
+    df["buy_price"] = (
+        np.where(buy_exec, raw_open_arr, np.nan)
+        if close_jit is not None
+        else _buy_exec_price_series(df, buy_exec=buy_exec, buy_timing=buy_timing)
+    )
     sell_price_arr: NDArray[np.float64] = np.full(len(df), np.nan, dtype="float64")
     for idx in np.flatnonzero(sell_exec):
         sell_price_arr[idx] = raw_open_arr[idx] if exit_price_types[idx] == "open" else raw_close_arr[idx]
     df["sell_price"] = sell_price_arr
-    df["daily_return"] = daily_returns
-    df["net_value"] = _stable_net_value(daily_returns)
-    buy_exec_ser = pd.Series(buy_exec, index=df.index, dtype=bool)
-    sell_exec_ser = pd.Series(sell_exec, index=df.index, dtype=bool)
-    df["trade_return"] = _build_trade_return(df["buy_price"], df["sell_price"], sell_exec=sell_exec_ser)
+    df["daily_return"] = daily_return
+    df["net_value"] = _stable_net_value(daily_return)
+    df["trade_return"] = _build_trade_return(
+        df["buy_price"], df["sell_price"], sell_exec=pd.Series(sell_exec, index=df.index, dtype=bool)
+    )
+    return df
+
+
+def add_position_and_returns(
+    df: pd.DataFrame, *, execution_policy=None, apply_costs: bool = True, cfg=None
+) -> pd.DataFrame:
+    """Calculate next-open position and return series."""
+    if cfg is None:
+        raise ConfigurationError("add_position_and_returns 需要显式传入 cfg，以校验成交约束。")
+    df = _build_position_returns_frame(
+        df,
+        buy_timing=_normalize_buy_timing(execution_policy),
+        sell_timing="next_open",
+        allow_intraday=False,
+        shift_t1_sell=False,
+        cfg=cfg,
+    )
     if apply_costs:
-        df = _apply_position_costs(df, buy_exec=buy_exec_ser, sell_exec=sell_exec_ser, cfg=cfg)
+        buy_exec, sell_exec = _infer_exec_flags_next_open(df)
+        df = _apply_position_costs(df, buy_exec=buy_exec, sell_exec=sell_exec, cfg=cfg)
     return df
 
 
@@ -512,74 +558,15 @@ def add_position_and_returns_close_jit(
     calc_position_returns_close_jit = _get_close_return_jit(runtime=runtime)
     if calc_position_returns_close_jit is None:
         raise ConfigurationError("numba not available")
-    df = _prepare_trade_frame(df, date_col=COL_TRADE_DATE)
-    direction = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
-    df[SIGNAL_COL_DIRECTION] = direction
-    entry, exit_, allow_intraday = _build_entry_exit_from_direction(
-        direction,
+    return _build_position_returns_frame(
+        df,
         buy_timing="next_open",
         sell_timing="signal_close",
         allow_intraday=allow_intraday,
         shift_t1_sell=shift_t1_sell,
+        cfg=cfg,
+        close_jit=calc_position_returns_close_jit,
     )
-    entry = entry.astype(np.bool_, copy=False)
-    exit_ = exit_.astype(np.bool_, copy=False)
-    raw_open_arr = _numeric_quote_array(df, "open")
-    raw_close_arr = _numeric_quote_array(df, "close")
-    quotes = _execution_quote_meta(df, raw_open_arr, raw_close_arr)
-    entry, exit_, exit_price_types = _resolve_execution_requests(
-        entry,
-        exit_,
-        quotes=quotes,
-        constraints=cfg.trade_constraints,
-        buy_timing="next_open",
-        sell_timing="signal_close",
-        allow_intraday=allow_intraday,
-    )
-    close_arr = build_last_valid_mark_prices(raw_open_arr, raw_close_arr, stock_codes=quotes["stock_codes"])
-    df["mark_price"] = close_arr
-    has_pending_open_exit = bool(np.any(exit_price_types == "open"))
-    if has_pending_open_exit:
-        positions, buy_exec, sell_exec, daily_return = compute_positions_and_returns(
-            raw_open_arr,
-            close_arr,
-            entry,
-            exit_,
-            allow_intraday=bool(allow_intraday),
-            buy_timing="next_open",
-            sell_timing="signal_close",
-            prefer_jit=False,
-        )
-        daily_return = _apply_pending_open_exit_returns(
-            daily_return,
-            sell_exec=sell_exec,
-            exit_price_types=exit_price_types,
-            open_arr=raw_open_arr,
-            mark_close_arr=close_arr,
-        )
-        buy_price = np.where(buy_exec, raw_open_arr, np.nan)
-        sell_price: NDArray[np.float64] = np.full(len(df), np.nan, dtype="float64")
-        for idx in np.flatnonzero(sell_exec):
-            sell_price[idx] = raw_open_arr[idx] if exit_price_types[idx] == "open" else raw_close_arr[idx]
-        trade_return: NDArray[np.float64] = np.full(len(df), np.nan, dtype="float64")
-        last_entry = np.nan
-        for row_idx in range(len(df)):
-            if buy_exec[row_idx]:
-                last_entry = buy_price[row_idx]
-            if sell_exec[row_idx] and is_valid_quote_price(last_entry):
-                trade_return[row_idx] = sell_price[row_idx] / last_entry - 1.0
-        net_value = _stable_net_value(daily_return)
-    else:
-        positions, buy_price, sell_price, daily_return, trade_return, net_value = calc_position_returns_close_jit(
-            raw_open_arr, close_arr, entry, exit_, bool(allow_intraday)
-        )
-    df["position"] = positions
-    df["buy_price"] = buy_price
-    df["sell_price"] = sell_price
-    df["daily_return"] = daily_return
-    df["net_value"] = net_value
-    df["trade_return"] = trade_return
-    return df
 
 
 def build_position_and_returns_close_result(
@@ -635,69 +622,23 @@ def add_position_and_returns_close(
     df: pd.DataFrame, *, allow_intraday: bool | None = None, execution_policy=None, apply_costs: bool = True, cfg=None
 ) -> pd.DataFrame:
     """Calculate next-open buys and signal-close sells."""
-    df = _prepare_trade_frame(df, date_col="trade_date")
     if cfg is None:
         raise ConfigurationError("add_position_and_returns_close 需要显式传入 cfg。")
     if execution_policy is None:
         raise ConfigurationError("add_position_and_returns_close 需要显式传入 execution_policy。")
     if allow_intraday is None:
         allow_intraday = bool(execution_policy.allow_intraday)
-    buy_timing = _normalize_buy_timing(execution_policy)
-    direction = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
-    df[SIGNAL_COL_DIRECTION] = direction
-    entry, exit_, allow_intraday = _build_entry_exit_from_direction(
-        direction,
-        buy_timing=buy_timing,
+    df = _build_position_returns_frame(
+        df,
+        buy_timing=_normalize_buy_timing(execution_policy),
         sell_timing=str(getattr(execution_policy, "sell_timing", "")),
         allow_intraday=allow_intraday,
         shift_t1_sell=bool(getattr(execution_policy, "shift_t1_sell", False)),
+        cfg=cfg,
     )
-    raw_open_arr = _numeric_quote_array(df, "open")
-    raw_close_arr = _numeric_quote_array(df, "close")
-    quotes = _execution_quote_meta(df, raw_open_arr, raw_close_arr)
-    entry, exit_, exit_price_types = _resolve_execution_requests(
-        entry,
-        exit_,
-        quotes=quotes,
-        constraints=cfg.trade_constraints,
-        buy_timing=buy_timing,
-        sell_timing=str(getattr(execution_policy, "sell_timing", "")),
-        allow_intraday=bool(allow_intraday),
-    )
-    close_arr = build_last_valid_mark_prices(raw_open_arr, raw_close_arr, stock_codes=quotes["stock_codes"])
-    df["mark_price"] = close_arr
-    positions, buy_exec, sell_exec, daily_return = compute_positions_and_returns(
-        raw_open_arr,
-        close_arr,
-        entry,
-        exit_,
-        allow_intraday=bool(allow_intraday),
-        buy_timing=buy_timing,
-        sell_timing=str(getattr(execution_policy, "sell_timing", "")),
-        prefer_jit=_use_net_value_jit(cfg),
-    )
-    daily_return = _apply_pending_open_exit_returns(
-        daily_return,
-        sell_exec=sell_exec,
-        exit_price_types=exit_price_types,
-        open_arr=raw_open_arr,
-        mark_close_arr=close_arr,
-    )
-    df["position"] = positions
-    sell_exec_ser = pd.Series(sell_exec, index=df.index, dtype=bool)
-    buy_exec_ser = pd.Series(buy_exec, index=df.index, dtype=bool)
-    df["buy_price"] = pd.to_numeric(df["open" if buy_timing != "signal_close" else "close"], errors="coerce").where(
-        buy_exec_ser, np.nan
-    )
-    sell_price_arr: NDArray[np.float64] = np.full(len(df), np.nan, dtype="float64")
-    for idx in np.flatnonzero(sell_exec):
-        sell_price_arr[idx] = raw_open_arr[idx] if exit_price_types[idx] == "open" else raw_close_arr[idx]
-    df["sell_price"] = sell_price_arr
-    df["daily_return"] = daily_return
-    df["net_value"] = _stable_net_value(daily_return)
-    df["trade_return"] = _build_trade_return(df["buy_price"], df["sell_price"], sell_exec=sell_exec_ser)
     if apply_costs:
-        df = _apply_position_costs(df, buy_exec=buy_exec_ser, sell_exec=sell_exec_ser, cfg=cfg)
+        buy_exec, sell_exec = _infer_exec_flags_close(df, allow_intraday=allow_intraday)
+        df = _apply_position_costs(df, buy_exec=buy_exec, sell_exec=sell_exec, cfg=cfg)
     return df
 
 
