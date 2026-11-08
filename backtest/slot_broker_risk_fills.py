@@ -15,7 +15,7 @@ from .broker.shadow_costs import apply_shadow_strategy_fills as _apply_strategy_
 from .broker.shadow_costs import build_shadow_strategy_fills_frame as _strategy_fills_frame
 from .broker.shadow_costs import build_shadow_strategy_rejections_frame as _strategy_rejections_frame
 from .ledger_contracts import RiskEvent, validate_risk_event_links
-from .risk_execution import desired_risk_quantities
+from .risk_execution import desired_risk_quantities, strategy_buy_rejection
 from .risk_lot_rules import normalize_risk_sell_qty as _normalize_risk_sell_qty
 from .slot_broker_risk_accounting import record_daily_accounting as _record_daily_accounting
 from .slot_broker_risk_execution import affordable_risk_buy_qty as _affordable_risk_buy_qty
@@ -146,24 +146,15 @@ def _strategy_buy_guard(state: _SlotShadowState, day: _RiskDayContext) -> Any:
         return None
 
     def _guard(fill: dict[str, Any], qty: int, cash_delta: float) -> str | None:
-        stock_code = str(fill.get("stock_code", "")).strip()
-        quantities = dict(state.quantities)
-        quantities[stock_code] = int(quantities.get(stock_code, 0) or 0) + int(qty)
-        position_value = 0.0
-        for held_code, held_qty in quantities.items():
-            if int(held_qty) <= 0:
-                continue
-            price = _valuation_price(state, day, held_code)
-            if held_code == stock_code and (not math.isfinite(price) or price <= 0):
-                value = pd.to_numeric(fill.get("price"), errors="coerce")
-                price = float(value) if pd.notna(value) else 0.0
-            if not math.isfinite(price) or price <= 0:
-                return "missing_valuation_price"
-            position_value += int(held_qty) * price
-        equity = float(state.cash + cash_delta + position_value)
-        if not math.isfinite(equity) or equity <= 0:
-            return "risk_position_cap"
-        return "risk_position_cap" if position_value > cap * equity + 1e-9 else None
+        return strategy_buy_rejection(
+            quantities=state.quantities,
+            cash=state.cash,
+            cap=cap,
+            fill=fill,
+            qty=qty,
+            cash_delta=cash_delta,
+            valuation_price=lambda code: _valuation_price(state, day, code),
+        )
 
     return _guard
 

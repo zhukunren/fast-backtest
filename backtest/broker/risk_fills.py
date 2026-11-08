@@ -10,10 +10,16 @@ import pandas as pd
 
 from core.constants import COL_TRADE_DATE
 from core.exceptions import DataValidationError
-from trading.lot_rules import buy_qty_step
 
 from ..ledger_contracts import RiskEvent, validate_risk_event_links
-from ..risk_execution import affordable_risk_quantity, build_risk_fill_row, desired_risk_quantities, new_risk_row
+from ..risk_execution import (
+    affordable_risk_quantity,
+    build_risk_fill_row,
+    desired_risk_quantities,
+    new_risk_row,
+    risk_buy_preserves_constraints,
+    strategy_buy_rejection,
+)
 from .risk_fill_accounting import record_daily_accounting as _record_daily_accounting
 from .risk_fill_primitives import (
     RiskDay,
@@ -47,19 +53,16 @@ class RiskExecutionResult:
 def _buy_preserves_account_constraints(
     ledger: RiskLedger, day: RiskDay, *, code: str, qty: int, price: float, lot_size: int, cost_cfg: Any
 ) -> bool:
-    row = new_risk_row(ledger, day, code=code, side="buy", qty=qty, price=price, cost_cfg=cost_cfg)
-    if row is None:
-        return False
-    cash = float(ledger.cash + float(row["cash_delta"]))
-    position_value = sum(
-        int(current_qty) * valuation_price(ledger, day, current_code)
-        for current_code, current_qty in ledger.qty.items()
-    ) + qty * valuation_price(ledger, day, code)
-    equity = cash + position_value
-    if cash < -1e-9 or equity <= 0:
-        return False
-    tolerance = buy_qty_step(code, lot_size=lot_size) * valuation_price(ledger, day, code) / equity
-    return position_value / equity <= max(float(day.effective_ratio), 0.0) + tolerance + 1e-12
+    return risk_buy_preserves_constraints(
+        ledger,
+        day,
+        code=code,
+        qty=qty,
+        price=price,
+        lot_size=lot_size,
+        cost_cfg=cost_cfg,
+        valuation_price=valuation_price,
+    )
 
 
 def _affordable_risk_buy_qty(
@@ -107,23 +110,15 @@ def _strategy_buy_guard(ledger: RiskLedger, day: RiskDay) -> Any:
         return None
 
     def _guard(fill: dict[str, Any], qty: int, cash_delta: float) -> str | None:
-        code = str(fill.get("stock_code", "")).strip()
-        quantities = dict(ledger.qty)
-        quantities[code] = int(quantities.get(code, 0) or 0) + int(qty)
-        position_value = 0.0
-        for held_code, held_qty in quantities.items():
-            if int(held_qty) <= 0:
-                continue
-            price = valuation_price(ledger, day, held_code)
-            if held_code == code and (not math.isfinite(price) or price <= 0):
-                price = float(pd.to_numeric(fill.get("price"), errors="coerce"))
-            if not math.isfinite(price) or price <= 0:
-                return "missing_valuation_price"
-            position_value += int(held_qty) * price
-        equity = float(ledger.cash + cash_delta + position_value)
-        if not math.isfinite(equity) or equity <= 0 or position_value > cap * equity + 1e-9:
-            return "risk_position_cap"
-        return None
+        return strategy_buy_rejection(
+            quantities=ledger.qty,
+            cash=ledger.cash,
+            cap=cap,
+            fill=fill,
+            qty=qty,
+            cash_delta=cash_delta,
+            valuation_price=lambda code: valuation_price(ledger, day, code),
+        )
 
     return _guard
 

@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import Any
 
-from trading.lot_rules import buy_qty_step
-
-from .risk_execution import affordable_risk_quantity, new_risk_row
+from .risk_execution import affordable_risk_quantity, new_risk_row, risk_buy_preserves_constraints
 from .slot_broker_risk_primitives import RiskDayContext, SlotShadowState, trade_price, valuation_price
 
 
@@ -33,27 +31,16 @@ def build_risk_fill_row(
 def buy_preserves_account_constraints(
     day: RiskDayContext, state: SlotShadowState, *, stock_code: str, qty: int, lot_size: int, cost_cfg: Any
 ) -> bool:
-    projected = build_risk_fill_row(
-        day,
+    return risk_buy_preserves_constraints(
         state,
-        stock_code=stock_code,
-        side="buy",
+        day,
+        code=stock_code,
         qty=qty,
-        raw_price=trade_price(day, stock_code),
+        price=trade_price(day, stock_code),
+        lot_size=lot_size,
         cost_cfg=cost_cfg,
+        valuation_price=valuation_price,
     )
-    if projected is None:
-        return False
-    cash = float(state.cash + float(cast(Any, projected["cash_delta"])))
-    position_value = sum(
-        int(current_qty) * valuation_price(state, day, current_code)
-        for current_code, current_qty in state.quantities.items()
-    ) + qty * valuation_price(state, day, stock_code)
-    equity = cash + position_value
-    if cash < -1e-9 or equity <= 0:
-        return False
-    tolerance = buy_qty_step(stock_code, lot_size=lot_size) * valuation_price(state, day, stock_code) / equity
-    return position_value / equity <= max(float(day.effective_ratio), 0.0) + tolerance + 1e-12
 
 
 def affordable_risk_buy_qty(

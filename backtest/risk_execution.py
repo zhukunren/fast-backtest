@@ -6,6 +6,8 @@ import math
 from collections.abc import Callable, Mapping
 from typing import Any
 
+import pandas as pd
+
 from core.exceptions import DataValidationError
 from trading.lot_rules import buy_qty_step, normalize_buy_qty
 
@@ -16,6 +18,63 @@ from .risk_lot_rules import normalize_risk_sell_qty as _normalize_risk_sell_qty
 _ValuationPrice = Callable[[Any, Any, str], float]
 _TradePrice = Callable[[Any, str], float]
 _SellProjection = Callable[[str, int, float], Mapping[str, Any] | None]
+
+
+def strategy_buy_rejection(
+    *,
+    quantities: Mapping[str, int],
+    cash: float,
+    cap: float,
+    fill: Mapping[str, Any],
+    qty: int,
+    cash_delta: float,
+    valuation_price: Callable[[str], float],
+) -> str | None:
+    """Project a buy against the current ledger without changing its holdings."""
+    code = str(fill.get("stock_code", "")).strip()
+    projected = dict(quantities)
+    projected[code] = int(projected.get(code, 0) or 0) + int(qty)
+    position_value = 0.0
+    for held_code, held_qty in projected.items():
+        if int(held_qty) <= 0:
+            continue
+        price = valuation_price(held_code)
+        if held_code == code and (not math.isfinite(price) or price <= 0):
+            price = float(pd.to_numeric(fill.get("price"), errors="coerce"))
+        if not math.isfinite(price) or price <= 0:
+            return "missing_valuation_price"
+        position_value += int(held_qty) * price
+    equity = float(cash + cash_delta + position_value)
+    if not math.isfinite(equity) or equity <= 0 or position_value > cap * equity + 1e-9:
+        return "risk_position_cap"
+    return None
+
+
+def risk_buy_preserves_constraints(
+    ledger: Any,
+    day: Any,
+    *,
+    code: str,
+    qty: int,
+    price: float,
+    lot_size: int,
+    cost_cfg: Any,
+    valuation_price: _ValuationPrice,
+) -> bool:
+    """Check a risk-restoration buy, allowing one lot of rounding tolerance."""
+    row = new_risk_row(ledger, day, code=code, side="buy", qty=qty, price=price, cost_cfg=cost_cfg)
+    if row is None:
+        return False
+    cash = float(ledger.cash + float(row["cash_delta"]))
+    position_value = sum(
+        int(current_qty) * valuation_price(ledger, day, current_code)
+        for current_code, current_qty in ledger.qty.items()
+    ) + qty * valuation_price(ledger, day, code)
+    equity = cash + position_value
+    if cash < -1e-9 or equity <= 0:
+        return False
+    tolerance = buy_qty_step(code, lot_size=lot_size) * valuation_price(ledger, day, code) / equity
+    return position_value / equity <= max(float(day.effective_ratio), 0.0) + tolerance + 1e-12
 
 
 def build_risk_fill_row(
