@@ -31,6 +31,8 @@ def _cfg_without_costs():
     return replace(
         cfg,
         performance=replace(cfg.performance, net_value_jit=False),
+        # These synthetic rows isolate timing, not market tradability.
+        trade_constraints=replace(cfg.trade_constraints, enable_no_trade_day=False, enable_limit=False),
         transaction_cost=replace(
             cfg.transaction_cost,
             enable=False,

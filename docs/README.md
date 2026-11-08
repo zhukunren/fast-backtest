@@ -21,6 +21,9 @@ Last verified: 2026-11-06
 [最新准备包](../output/pdf/current_q2_presubmission_package_20261107.zip) 提供当前 PDF、可编译源码和不含真实成交价账本的统计复算层。
 该层从派生周期收益复算标签，不重复底层账本重建；对外共享授权文件待补，完整审计账本保留在本地。
 
+新生产策略的 `slot_broker` 建议、历史 `legacy` 兼容及实验依赖边界见
+[引擎选择与兼容性](../README.md#引擎选择与兼容性)。
+
 架构收口后的正式计划、共享作者 API、唯一 Web 任务生命周期和实验能力边界见
 [当前架构](architecture/CURRENT_ARCHITECTURE.md#作者与工具维护边界)；
 [验证要求](validation/pydantic.md#架构收口验证)覆盖两端一致性、加载边界、任务异常清理与租约竞态，

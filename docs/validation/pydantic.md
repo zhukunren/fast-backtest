@@ -1,5 +1,16 @@
 # Pydantic 数据验证
 
+## 成交边界与作者反馈收口（2026-11-08）
+
+- 延续 `3086a34` 的共享成交约束与显式配置合同，legacy 实际买入也调用同一行级检查；
+  检查仅发生在真实订单尝试和每次待卖重试，不对全部行情预计算成交约束。
+- 现金路径缺失 `pre_close` 时仅可回退同一证券上一行收盘价，显式合法 `pre_close` 仍优先。
+  `tests/test_quote_exhaustion.py` 覆盖涨停、无量、缺量买入、跨证券轮换与逐次重试。
+- 作者目标评估与反馈整理到 `tools/_support/agent_backtest_feedback.py`，原 CLI 导出、JSON 字段和
+  策略生产合同不变；新增兼容性回归，并以导入边界测试防止核心运行时依赖实验研究工具。
+- 本地定向回归、清单审计、offline smoke、perf/hotpath quick 分别验证相关路径；quick 不是
+  canonical 性能非回退证明。完整作者门禁和 required CI 仍须单独检查，不以定向通过替代。
+
 ## 架构收口验证
 
 `web/tests/test_codex_research_runtime.py` 注入 SDK 关闭失败、作业清理失败，以及研究中、清理时和终态提交前

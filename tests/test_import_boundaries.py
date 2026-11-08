@@ -388,3 +388,18 @@ def test_data_layer_has_no_static_backtest_imports():
 def test_diagnostics_do_not_import_the_session_orchestrator() -> None:
     imported = _imported_modules(ROOT / "app" / "diagnostics" / "multi_start.py")
     assert "app.backtest_session_service" not in imported
+
+
+def test_production_runtime_does_not_depend_on_experimental_research() -> None:
+    _assert_no_forbidden_import_prefixes(
+        base_dirs=("app", "backtest", "core", "data", "strategies", "trading", "quant_runtime", "runtime_lifecycle"),
+        forbidden_prefixes=(
+            "factor_runtime",
+            "tools.paper_q2_study",
+            "tools.eswa_experiments",
+            "tools.eswa_experiment_runner",
+            "tools.eswa_protocol_audit",
+            "tools.eswa_freeze",
+            "tools.eswa_result_extract",
+        ),
+    )

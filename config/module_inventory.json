@@ -545,6 +545,11 @@
         "change_rule": "authoring_surface",
         "maintainability_exempt": true
       },
+      "tools/_support/agent_backtest_feedback.py": {
+        "category": "internal",
+        "change_rule": "authoring_surface",
+        "maintainability_exempt": true
+      },
       "tools/_support/authoring_model_probe.py": {
         "category": "internal",
         "change_rule": "authoring_surface",

@@ -558,6 +558,17 @@ main.py → app/ → backtest/orchestration/ → engines/ → result/
 
 核心配置文件：`config/config.ini`（或 `config.local.ini` 本地覆盖）
 
+### 引擎选择与兼容性
+
+新生产策略建议显式使用 `engine = slot_broker`，按现金、整手、费用及逐笔账本核验结果。
+现有 `legacy` 配置继续保留原语义，用于历史结果复现；下方示例亦保留该兼容配置。
+切换引擎会改变成交数量、现金与费用口径，必须重新回测，不能直接沿用旧绩效。
+
+论文与实验工具是可选消费者，不是生产回测的前置步骤。边界沿用
+`config/module_inventory.json` 的 `experimental` 登记；`tools/paper_q2_study`、
+`tools/eswa_experiments` 和 `factor_runtime` 不应成为核心交易模块的依赖。
+`quant_runtime` 是共享核心能力，不在实验隔离范围内。
+
 **关键设置**
 
 ```ini

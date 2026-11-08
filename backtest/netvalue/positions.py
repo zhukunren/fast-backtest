@@ -125,7 +125,7 @@ def _resolve_execution_requests(
         raise ValueError("entry/exit and quote arrays must have the same length")
     buy_prices = close_arr if str(buy_timing).strip().lower() == "signal_close" else open_arr
     default_sell_price_type = "open" if str(sell_timing).strip().lower() == "next_open" else "close"
-    buy_valid = np.asarray([is_valid_quote_price(value) for value in buy_prices], dtype=bool)
+    buy_valid = np.isfinite(buy_prices) & (buy_prices > FLOAT_TOLERANCE)
     effective_entry: NDArray[np.bool_] = np.zeros(len(entry_arr), dtype=bool)
     effective_exit: NDArray[np.bool_] = np.zeros(len(exit_arr), dtype=bool)
     exit_price_type: NDArray[np.object_] = np.full(len(exit_arr), "", dtype=object)
@@ -145,6 +145,15 @@ def _resolve_execution_requests(
         if buy_now and stock_codes is not None:
             if not code or (buy_timing == "next_open" and idx > 0 and code != stock_codes[idx - 1]):
                 raise DataValidationError(f"legacy buy signal/quote stock_code mismatch at row_index={idx}")
+        if buy_now:
+            buy_now, _ = check_execution_quote_at(
+                quotes,
+                idx=idx,
+                price_type="close" if buy_timing == "signal_close" else "open",
+                side="buy",
+                constraints=constraints,
+            )
+        if buy_now:
             active_stock_code = code
         effective_entry[idx] = buy_now
         explicit_exit_requested = bool(exit_arr[idx])

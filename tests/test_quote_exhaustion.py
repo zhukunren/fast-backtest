@@ -360,3 +360,67 @@ def test_legacy_exit_uses_execution_day_previous_close_and_name(jit, price, prev
             frame, execution_policy=ExecutionPolicy("next_open", "signal_close", False, False), cfg=cfg
         ).frame
     assert out.sell_price.isna().all() and out.position.iloc[-1] == 1
+
+
+@pytest.mark.parametrize("jit", [False, True])
+@pytest.mark.parametrize("buy_timing", ["next_open", "signal_close"])
+@pytest.mark.parametrize("blocked", ["limit_up", "zero_volume", "missing_volume"])
+def test_legacy_direct_buy_obeys_actual_execution_constraints(jit, buy_timing, blocked):
+    frame = _frame(A, 3, 10.0)
+    frame.loc[0, "direction"] = "buy"
+    entry_idx = 1 if buy_timing == "next_open" else 0
+    if blocked == "limit_up":
+        frame.loc[entry_idx, ["open", "close"]] = 12.0
+    else:
+        frame.loc[entry_idx, "volume"] = 0.0 if blocked == "zero_volume" else np.nan
+    result = build_position_and_returns_close_result(
+        frame, execution_policy=ExecutionPolicy(buy_timing, "signal_close", False, False), cfg=_cfg(jit=jit)
+    )
+    assert result.frame.buy_price.isna().all()
+    assert result.frame.position.eq(0).all()
+    assert result.frame.net_value.eq(1.0).all()
+
+
+@pytest.mark.parametrize("engine", ["legacy", "slot"])
+@pytest.mark.parametrize("supplied_previous_close", [None, 80.0])
+def test_signal_close_rotation_never_uses_previous_security_close(engine, supplied_previous_close):
+    frame = pd.concat([_frame(A, 2, 10.0), _frame(B, 4, 100.0).iloc[2:]], ignore_index=True)
+    frame["direction"] = ["buy", "sell", "buy", ""]
+    frame = frame.drop(columns="pre_close")
+    if supplied_previous_close is not None:
+        frame["pre_close"] = [10.0, 10.0, supplied_previous_close, 100.0]
+    cfg = _cfg(engine)
+    policy = ExecutionPolicy("signal_close", "signal_close", False, False)
+    if engine == "legacy":
+        result = build_position_and_returns_close_result(frame, execution_policy=policy, cfg=cfg)
+    else:
+        result = build_position_and_returns_cash_result(
+            frame, initial_capital=33000.0, execution_policy=policy, cfg=cfg
+        )
+    expected = [A, B] if supplied_previous_close is None else [A]
+    assert result.frame.loc[result.frame.buy_price.notna(), "stock_code"].tolist() == expected
+
+
+def test_legacy_checks_only_order_attempts_and_each_pending_retry(monkeypatch):
+    import backtest.netvalue.positions as positions
+
+    calls = []
+    real_check = positions.check_execution_quote_at
+
+    def checked(meta, **kwargs):
+        calls.append((kwargs["side"], kwargs["idx"]))
+        return real_check(meta, **kwargs)
+
+    monkeypatch.setattr(positions, "check_execution_quote_at", checked)
+    frame = _frame(A, 8, 10.0)
+    frame.loc[0, "direction"] = "buy"
+    frame.loc[3, "direction"] = "sell"
+    frame.loc[3:5, "volume"] = 0.0
+    out = positions.add_position_and_returns_close(
+        frame,
+        execution_policy=ExecutionPolicy("next_open", "signal_close", False, False),
+        cfg=_cfg(),
+        apply_costs=False,
+    )
+    assert calls == [("buy", 1), ("sell", 3), ("sell", 4), ("sell", 5), ("sell", 6)]
+    assert out.loc[out.sell_price.notna(), "trade_date"].tolist() == [DAYS[6]]

@@ -616,6 +616,9 @@ def _build_context(
         prev_close_arr[0] = np.nan
     if len(close_arr) > 1:
         prev_close_arr[1:] = close_arr[:-1]
+        if stock_code_arr is not None:
+            # A preceding row for another security is not this security's previous close.
+            prev_close_arr[1:][stock_code_arr[1:] != stock_code_arr[:-1]] = np.nan
     if pre_close_arr is not None:
         supplied = np.asarray(pre_close_arr, dtype="float64")
         if len(supplied) != len(close_arr):
