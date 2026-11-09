@@ -130,3 +130,55 @@ def test_runtime_rejects_missing_tokens() -> None:
 
     with pytest.raises(RuntimeError, match="TuShare token"):
         runtime.ensure_pool()
+
+
+@pytest.mark.parametrize("entrypoint", ["method", "query", "pro_bar"])
+def test_pool_preserves_cooldown_error_and_semaphore_lifecycle(monkeypatch, entrypoint) -> None:
+    from types import SimpleNamespace
+
+    attempts = []
+    waits = []
+
+    def request(*args, **kwargs):
+        attempts.append((args, kwargs))
+        if len(attempts) == 1:
+            print("upstream detail for secret-token")
+            raise ValueError("request failed for secret-token")
+        return "ok"
+
+    pro = SimpleNamespace(daily=request, query=request)
+    pool = client.TokenPool(
+        ["secret-token"],
+        1,
+        60,
+        client_factory=lambda _token: pro,
+        redact_error=lambda error, *, token: str(error).replace(token, "<redacted>"),
+        ts_module=SimpleNamespace(pro_bar=request),
+    )
+    monkeypatch.setattr(client.time, "time", lambda: 100.0)
+    monkeypatch.setattr(client.time, "sleep", waits.append)
+    pool.mark_rate_limited(0, cooldown_seconds=120)
+    call = {
+        "method": functools.partial(pool.call, "daily"),
+        "query": functools.partial(pool.call_query, "daily"),
+        "pro_bar": pool.call_pro_bar,
+    }[entrypoint]
+
+    with pytest.raises(client.TokenCallError) as caught:
+        call(ts_code="000001.SZ")
+
+    assert caught.value.token_index == 0
+    assert "secret-token" not in str(caught.value)
+    if entrypoint == "pro_bar":
+        assert isinstance(caught.value.original, client.ProBarError)
+        assert "upstream detail" in str(caught.value)
+    else:
+        assert isinstance(caught.value.original, ValueError)
+    assert pool.sems[0].acquire(blocking=False)
+    pool.sems[0].release()
+    assert call(ts_code="000001.SZ") == (0, "ok")
+    assert waits == [60, 60]
+    assert attempts[-1] == (
+        ("daily",) if entrypoint == "query" else (),
+        {"ts_code": "000001.SZ", **({"api": pro} if entrypoint == "pro_bar" else {})},
+    )

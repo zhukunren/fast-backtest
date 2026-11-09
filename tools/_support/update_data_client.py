@@ -207,66 +207,37 @@ class TokenPool:
         with self._lock:
             self.cooldown_until[token_index] = max(self.cooldown_until[token_index], until)
 
-    def call(self, method_name: str, **kwargs: Any) -> tuple[int, Any]:
+    def _call(self, invoke: Callable[[Any], Any]) -> tuple[int, Any]:
         if not self.tokens:
             raise RuntimeError("TS_TOKEN_POOL 未初始化")
         index = self._pick_index()
         wait = self.cooldown_until[index] - time.time()
         if wait > 0:
             time.sleep(min(wait, self.cooldown_seconds))
-        semaphore = self.sems[index]
-        semaphore.acquire()
-        try:
+        with self.sems[index]:
             try:
-                return index, getattr(self.pros[index], method_name)(**kwargs)
+                return index, invoke(self.pros[index])
             except Exception as exc:
                 raise TokenCallError(
                     index, exc, token=self.tokens[index], message=self._redact_error(exc, token=self.tokens[index])
                 ) from None
-        finally:
-            semaphore.release()
+
+    def call(self, method_name: str, **kwargs: Any) -> tuple[int, Any]:
+        return self._call(lambda pro: getattr(pro, method_name)(**kwargs))
 
     def call_query(self, api_name: str, **kwargs: Any) -> tuple[int, Any]:
-        if not self.tokens:
-            raise RuntimeError("TS_TOKEN_POOL 未初始化")
-        index = self._pick_index()
-        wait = self.cooldown_until[index] - time.time()
-        if wait > 0:
-            time.sleep(min(wait, self.cooldown_seconds))
-        semaphore = self.sems[index]
-        semaphore.acquire()
-        try:
-            try:
-                return index, self.pros[index].query(api_name, **kwargs)
-            except Exception as exc:
-                raise TokenCallError(
-                    index, exc, token=self.tokens[index], message=self._redact_error(exc, token=self.tokens[index])
-                ) from None
-        finally:
-            semaphore.release()
+        return self._call(lambda pro: pro.query(api_name, **kwargs))
 
     def call_pro_bar(self, **kwargs: Any) -> tuple[int, Any]:
-        if not self.tokens:
-            raise RuntimeError("TS_TOKEN_POOL 未初始化")
-        index = self._pick_index()
-        wait = self.cooldown_until[index] - time.time()
-        if wait > 0:
-            time.sleep(min(wait, self.cooldown_seconds))
-        semaphore = self.sems[index]
-        semaphore.acquire()
-        output = io.StringIO()
-        try:
+        def invoke(pro: Any) -> Any:
+            output = io.StringIO()
             try:
                 with redirect_stdout(output):
-                    result = self._ts_module.pro_bar(api=self.pros[index], **kwargs)
-                return index, result
+                    return self._ts_module.pro_bar(api=pro, **kwargs)
             except Exception as exc:
-                error = ProBarError(exc, output.getvalue())
-                raise TokenCallError(
-                    index, error, token=self.tokens[index], message=self._redact_error(error, token=self.tokens[index])
-                ) from None
-        finally:
-            semaphore.release()
+                raise ProBarError(exc, output.getvalue()) from None
+
+        return self._call(invoke)
 
 
 class ClientRuntime:
@@ -452,104 +423,16 @@ def stock_extended_specs() -> list[ExtendedDataSpec]:
         "strength,activity,avg_turnover,attack,interval_3,interval_6"
     )
     return [
-        ExtendedDataSpec(
-            "daily_basic",
-            "daily_basic",
-            basic_fields,
-            (
-                "ts_code",
-                "trade_date",
-                "turnover_rate",
-                "turnover_rate_f",
-                "volume_ratio",
-                "pe",
-                "pe_ttm",
-                "pb",
-                "ps",
-                "ps_ttm",
-                "dv_ratio",
-                "dv_ttm",
-                "total_share",
-                "float_share",
-                "free_share",
-                "total_mv",
-                "circ_mv",
-            ),
-        ),
-        ExtendedDataSpec(
-            "moneyflow",
-            "moneyflow",
-            mf_fields,
-            (
-                "ts_code",
-                "trade_date",
-                "buy_sm_vol",
-                "buy_sm_amount",
-                "sell_sm_vol",
-                "sell_sm_amount",
-                "buy_md_vol",
-                "buy_md_amount",
-                "sell_md_vol",
-                "sell_md_amount",
-                "buy_lg_vol",
-                "buy_lg_amount",
-                "sell_lg_vol",
-                "sell_lg_amount",
-                "buy_elg_vol",
-                "buy_elg_amount",
-                "sell_elg_vol",
-                "sell_elg_amount",
-                "net_mf_vol",
-                "net_mf_amount",
-            ),
-        ),
-        ExtendedDataSpec("adj_factor", "adj_factor", "trade_date,adj_factor", ("ts_code", "trade_date", "adj_factor")),
-        ExtendedDataSpec(
-            "stk_limit",
-            "stk_limit",
-            "trade_date,up_limit,down_limit",
-            ("ts_code", "trade_date", "up_limit", "down_limit"),
-        ),
-        ExtendedDataSpec(
-            "suspend_d",
-            "suspend_d",
-            "trade_date,suspend_timing,suspend_type",
-            ("ts_code", "trade_date", "suspend_timing", "suspend_type"),
-            fail_on_empty=False,
-        ),
-        ExtendedDataSpec(
-            "margin_detail",
-            "margin_detail",
-            "trade_date,rzye,rqye,rzmre,rqyl,rzche,rqchl,rqmcl,rzrqye",
-            ("ts_code", "trade_date", "rzye", "rqye", "rzmre", "rqyl", "rzche", "rqchl", "rqmcl", "rzrqye"),
-            fail_on_empty=False,
-        ),
-        ExtendedDataSpec(
-            "bak_daily",
-            "bak_daily",
-            bak_fields,
-            (
-                "ts_code",
-                "trade_date",
-                "pct_change",
-                "vol_ratio",
-                "turn_over",
-                "swing",
-                "selling",
-                "buying",
-                "industry",
-                "area",
-                "float_mv",
-                "avg_price",
-                "strength",
-                "activity",
-                "avg_turnover",
-                "attack",
-                "interval_3",
-                "interval_6",
-            ),
-            fail_on_empty=False,
-        ),
+        ExtendedDataSpec(name, name, fields, ("ts_code", *fields.split(",")), fail_on_empty=fail_on_empty)
+        for name, fields, fail_on_empty in (
+            ("daily_basic", basic_fields, True),
+            ("moneyflow", mf_fields, True),
+            ("adj_factor", "trade_date,adj_factor", True),
+            ("stk_limit", "trade_date,up_limit,down_limit", True),
+            ("suspend_d", "trade_date,suspend_timing,suspend_type", False),
+            ("margin_detail", "trade_date,rzye,rqye,rzmre,rqyl,rzche,rqchl,rqmcl,rzrqye", False),
+            ("bak_daily", bak_fields, False),
+        )
     ]
 
 
