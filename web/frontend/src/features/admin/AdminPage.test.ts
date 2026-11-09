@@ -525,6 +525,78 @@ describe('AdminPage', () => {
     expect(wrapper.get('[role="alert"]').text()).toContain('已有维护任务正在运行')
   })
 
+  it('explains automatic restart and displays a scheduled restart after a successful update', async () => {
+    adminApi.fetchAdminStatus.mockResolvedValueOnce({
+      ...readyStatus,
+      repository: { ...readyStatus.repository, automatic_restart: true },
+      maintenance: {
+        running: false,
+        task_kind: 'version_update',
+        total: 2,
+        completed: 2,
+        results: [{ task: 'git_fast_forward', status: 'completed', restart_required: true, restart_scheduled: true }],
+      },
+    })
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.text()).toContain('已安排服务自动重启')
+    expect(wrapper.text()).not.toContain('新版本已写入，重启 Web 服务后生效')
+    await buttonByText(wrapper, '检查并更新').trigger('click')
+    expect(wrapper.get('[role="dialog"]').text()).toContain('完成后服务将自动重启')
+    adminApi.startVersionUpdate.mockRejectedValueOnce(new Error('server_restarting'))
+    await buttonByText(wrapper, '确认更新').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('服务正在重启，请稍后重试')
+  })
+
+  it('recognizes a new server instance running the updated revision', async () => {
+    adminApi.fetchAdminStatus.mockResolvedValueOnce({
+      ...readyStatus,
+      repository: { ...readyStatus.repository, instance_id: 'new-process' },
+      maintenance: {
+        running: false,
+        task_kind: 'version_update',
+        results: [
+          {
+            status: 'completed',
+            restart_required: true,
+            restart_scheduled: true,
+            restart_instance_id: 'old-process',
+            revision: readyStatus.repository.revision,
+          },
+        ],
+      },
+    })
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.text()).toContain('服务已自动重启，新版本已生效')
+    expect(wrapper.text()).not.toContain('已安排服务自动重启')
+    expect(wrapper.text()).not.toContain('新版本已写入，重启 Web 服务后生效')
+  })
+
+  it.each(['failed', 'cancelled', 'cancellation_requested', 'running'] as const)(
+    'does not announce automatic restart for a %s update',
+    async (state) => {
+      adminApi.fetchAdminStatus.mockResolvedValueOnce({
+        ...readyStatus,
+        maintenance: {
+          running: state === 'running',
+          failed: state === 'failed',
+          cancelled: state === 'cancelled',
+          cancellation_requested: state === 'cancellation_requested',
+          task_kind: 'version_update',
+          results: [
+            { status: state === 'failed' ? 'failed' : 'completed', restart_required: true, restart_scheduled: true },
+          ],
+        },
+      })
+      const wrapper = mountPage()
+      await flushPromises()
+      expect(wrapper.text()).not.toContain('已安排服务自动重启')
+      expect(wrapper.text().includes('新版本已写入，重启 Web 服务后生效')).toBe(state !== 'running')
+    },
+  )
+
   it.each([
     [{ available: false, can_update: false }, '不可用', 'is-danger'],
     [{ available: true, can_update: false, dirty: true }, '有本地改动', 'is-warning'],

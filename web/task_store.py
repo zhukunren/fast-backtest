@@ -11,6 +11,8 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
 
+from web.restart_state import RESTART_PENDING
+
 
 def _json_default(value: object) -> object:
     if isinstance(value, Path):
@@ -364,6 +366,8 @@ class SQLiteTaskStore:
             rows = connection.execute(
                 "SELECT * FROM web_task_state WHERE exclusive_group = ?", (exclusive_group,)
             ).fetchall()
+            if RESTART_PENDING.is_set():
+                return False
             active = False
             for row in rows:
                 current = self._row_payload(row)

@@ -183,7 +183,37 @@ const canStartDataUpdate = computed(() => {
   return statusLoaded.value && !loading.value && !authRequired.value && !maintenance.value.running && !submitting.value
 })
 const canStartVersionUpdate = computed(() => Boolean(repository.value?.can_update && canStartDataUpdate.value))
-const restartRequired = computed(() => taskResults.value.some((result) => result.restart_required))
+const restartCompleted = computed(
+  () =>
+    !maintenance.value.running &&
+    !maintenance.value.cancelled &&
+    !maintenance.value.cancellation_requested &&
+    !taskFailed.value &&
+    taskResults.value.some(
+      (result) =>
+        result.restart_scheduled &&
+        result.restart_instance_id &&
+        repository.value?.instance_id &&
+        result.restart_instance_id !== repository.value.instance_id &&
+        result.revision === repository.value.revision,
+    ),
+)
+const restartScheduled = computed(
+  () =>
+    !restartCompleted.value &&
+    !maintenance.value.running &&
+    !maintenance.value.cancelled &&
+    !maintenance.value.cancellation_requested &&
+    !taskFailed.value &&
+    taskResults.value.some((result) => result.restart_required && result.restart_scheduled),
+)
+const restartRequired = computed(
+  () =>
+    !maintenance.value.running &&
+    !restartCompleted.value &&
+    !restartScheduled.value &&
+    taskResults.value.some((result) => result.restart_required),
+)
 const repositoryGuardText = computed(() => {
   if (!statusLoaded.value) return '连接成功后可检查版本状态'
   if (repository.value?.error) return repository.value.error
@@ -222,6 +252,7 @@ function friendlyError(reason: unknown): string {
     sensitive_local_only: '当前敏感接口仅允许本机访问。',
     backtest_running: '回测正在运行，请等待回测结束。',
     maintenance_running: '已有维护任务正在运行。',
+    server_restarting: '服务正在重启，请稍后重试。',
   }
   return labels[message] || message || '请求失败，请稍后重试。'
 }
@@ -510,7 +541,13 @@ onBeforeUnmount(() => {
         <a href="#server-strategies" @click.stop>管理服务器策略<ArrowDown :size="14" aria-hidden="true" /></a>
       </div>
 
-      <div v-if="restartRequired" class="maintenance-feedback is-warning" role="status">
+      <div v-if="restartCompleted" class="maintenance-feedback is-success" role="status">
+        <CheckCircle2 :size="17" aria-hidden="true" /><span>服务已自动重启，新版本已生效。</span>
+      </div>
+      <div v-else-if="restartScheduled" class="maintenance-feedback is-success" role="status">
+        <CheckCircle2 :size="17" aria-hidden="true" /><span>更新完成，已安排服务自动重启，请稍后刷新页面。</span>
+      </div>
+      <div v-else-if="restartRequired" class="maintenance-feedback is-warning" role="status">
         <AlertTriangle :size="17" aria-hidden="true" /><span>新版本已写入，重启 Web 服务后生效。</span>
       </div>
 
@@ -760,7 +797,12 @@ onBeforeUnmount(() => {
             </button>
           </header>
           <p id="version-dialog-description">
-            将应用更新至远端版本，仅允许快进更新。完成后需重启 Web 服务使新版本生效。
+            将应用更新至远端版本，仅允许快进更新。
+            {{
+              repository?.automatic_restart
+                ? '完成后服务将自动重启，页面可能短暂断开，请稍后刷新。'
+                : '完成后需重启 Web 服务使新版本生效。'
+            }}
           </p>
           <dl>
             <div>

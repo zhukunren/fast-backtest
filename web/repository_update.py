@@ -11,6 +11,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from web.log_service import log_event
 from web.maintenance_common import (
+    MAINTENANCE_PROGRESS,
     PROJECT_ROOT,
     MaintenanceRequestError,
     MaintenanceTask,
@@ -21,6 +22,7 @@ from web.maintenance_common import (
     set_last_task_kind,
     start_maintenance_task,
 )
+from web.server_restart import SERVER_INSTANCE_ID, RestartScheduleError, automatic_restart_enabled, prepare_restart
 from web.task_coordinator import TaskOwnershipError
 
 _REMOTE_NAME = "origin"
@@ -154,6 +156,8 @@ def get_repository_status() -> dict[str, Any]:
         "diverged": diverged,
         "dirty": bool(dirty_lines),
         "dirty_count": len(dirty_lines),
+        "automatic_restart": automatic_restart_enabled(),
+        "instance_id": SERVER_INSTANCE_ID,
     }
 
 
@@ -180,6 +184,25 @@ def _skipped_update_result(message: str) -> dict[str, Any]:
     }
 
 
+def _finish_restart(ticket, *, finished: bool, failed_count: int, task_id: str) -> None:
+    allowed = False
+    try:
+        progress = MAINTENANCE_PROGRESS.snapshot()
+        allowed = (
+            finished
+            and not failed_count
+            and progress.get("task_id") == task_id
+            and not any(
+                progress.get(key) for key in ("running", "cancelled", "cancellation_requested", "failed", "error")
+            )
+        )
+    finally:
+        if allowed:
+            ticket.complete()
+        else:
+            ticket.cancel()
+
+
 def start_version_update() -> bool:
     preflight = _validate_version_preflight()
     task_lease = start_maintenance_task(total=2)
@@ -200,6 +223,8 @@ def start_version_update() -> bool:
 
     def _worker() -> None:
         failed_count = 0
+        restart_ticket = None
+        restart_required = False
         try:
             fetch_task = MaintenanceTask(
                 "git_fetch", "获取 GitHub 最新版本", ("git", "fetch", "--prune", _REMOTE_NAME, update_branch)
@@ -240,32 +265,45 @@ def start_version_update() -> bool:
                     timeout=120.0,
                 )
                 if result["status"] == "completed":
-                    new_revision = _git_text("rev-parse", "HEAD", required=False)
+                    new_revision = _git_text("rev-parse", "HEAD")
+                    restart_required = new_revision != previous_revision
+                    if restart_required:
+                        restart_ticket = prepare_restart()
                     result.update(
                         {
                             "previous_revision": previous_revision,
                             "revision": new_revision,
-                            "restart_required": new_revision != previous_revision,
+                            "restart_required": restart_required,
+                            "restart_scheduled": restart_ticket is not None,
+                            "restart_instance_id": SERVER_INSTANCE_ID if restart_ticket is not None else "",
                         }
                     )
             if result["status"] == "failed":
                 failed_count += 1
             checkpoint_task(task_lease)
             task_lease.append_result(result, deep=True)
-        except MaintenanceRequestError as exc:
+        except (MaintenanceRequestError, RestartScheduleError) as exc:
             failed_count += 1
-            result = {**_skipped_update_result(str(exc)), "status": "failed"}
+            result = {**_skipped_update_result(str(exc)), "status": "failed", "restart_required": restart_required}
             try:
                 checkpoint_task(task_lease)
                 task_lease.append_result(result, deep=True)
             except TaskOwnershipError:
                 pass
         except TaskOwnershipError as exc:
+            failed_count += 1
             log_event(
                 "WARNING", "maintenance", "Version update worker stopped after task ownership loss", error=str(exc)
             )
         finally:
-            finish_task("version_update", failed_count=failed_count, task_lease=task_lease)
+            finished = False
+            try:
+                finished = finish_task("version_update", failed_count=failed_count, task_lease=task_lease)
+            finally:
+                if restart_ticket is not None:
+                    _finish_restart(
+                        restart_ticket, finished=finished, failed_count=failed_count, task_id=task_lease.task_id
+                    )
 
     try:
         threading.Thread(target=_worker, name="web-version-update", daemon=True).start()

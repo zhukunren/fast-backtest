@@ -55,6 +55,7 @@ from web.request_security import (
 from web.research_routes import create_research_blueprint
 from web.response_compression import compress_response
 from web.run_event_service import list_run_event_files, read_run_events_for_web
+from web.server_restart import reject_during_restart
 from web.server_runtime import serve_web_app
 from web.server_startup import cleanup_stale_server_processes as _cleanup_stale_server_processes
 from web.shared.routes import DYNAMIC_API_PREFIXES, create_task_blueprint
@@ -167,6 +168,7 @@ def create_app() -> Flask:
     web_app.register_blueprint(create_strategy_assistant_blueprint(lambda: LIBRARY_ROOT, _valid_name))
     web_app.register_blueprint(create_operations_blueprint(_operations_route_services()))
     web_app.after_request(apply_security_response_headers)
+    web_app.before_request(reject_during_restart)
     configure_cors(web_app, os.environ.get("WEB_CORS_ORIGINS"))
 
     @web_app.before_request

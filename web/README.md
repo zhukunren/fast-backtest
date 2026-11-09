@@ -614,6 +614,28 @@ worktree、非 detached branch、无分叉，并且只执行 fast-forward；更�
 可使用当前会话管理令牌。后台只发送 `X-Web-Admin-Token`，访问令牌不会覆盖管理令牌。
 图表依赖由 Vite 构建并随前端产物提供，不加载外部 CDN 脚本。
 
+### 版本更新后自动重启
+
+直接通过 `python -m web` 启动并由 systemd 托管的单进程服务，可以安装以下 drop-in：
+
+```bash
+sudo install -D -m 0644 web/systemd/fast-backtest-web-auto-restart.conf \
+  /etc/systemd/system/fast-backtest-web.service.d/70-auto-restart.conf
+sudo systemctl daemon-reload
+sudo systemctl restart fast-backtest-web.service
+```
+
+配置设置 `WEB_GITHUB_UPDATE_AUTO_RESTART=1` 和 `Restart=always`。进程必须同时具备 systemd 的
+`INVOCATION_ID`，且 `SYSTEMD_EXEC_PID` 与当前 PID 一致；未启用、直接命令行启动、Windows 或 fork
+出来的 WSGI worker 保留手动重启方式，不会自行退出。
+
+只有成功快进且 HEAD 实际改变时才安排重启。更新结果及维护任务先持久化，再向当前主进程发送
+SIGTERM，由 systemd 拉起新版本。重启等待期间继续允许读取状态，新的写请求返回 503 与
+`Retry-After: 3`；失败、无更新、取消、丢失租约或结果未成功保存时不自动重启。管理后台会说明当前
+部署采用自动还是手动重启，自动重启期间页面可能短暂断开，恢复后刷新即可。
+
+自动重启只负责让已写入的代码生效，依赖安装和前端构建仍按生产部署流程准备。
+
 ## API
 
 常用接口：

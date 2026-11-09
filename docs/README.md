@@ -289,7 +289,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
   信号到持仓通过股票名称移动、金额转移与成交反馈连续展示；计划和受阻动作不会改变实际资金，逐帧浏览器证据保存到 `output/tools/portfolio_trade_flow_20261015/`。
   买卖连线增加方向箭头，并在暂停和本步成交后保留；计划使用虚线，受阻显示停止叉号，方向与发布验证归档于 `output/tools/portfolio_connectors_20261015/`。
   “管理后台”章节说明 `/admin` 状态概览、维护卡、折叠上传与控制台、移动端逐条管理操作、弹窗键盘操作及视觉验收边界。
-- `web/README.md` - Web 策略库、服务器策略管理、数据更新和 GitHub 更新运维。
+- `web/README.md` - Web 策略库、服务器策略管理、数据更新、GitHub 快进更新与 systemd 自动重启运维。
 - **`web/frontend/ARCHITECTURE.md`** - 当前前端入口与职责：研究工作区 shell、History API 路由、Vue 响应式 store、fetch API 和修改落点。
 - **`web/SECURITY.md`** - Web 安全模型：部署模式、认证、CORS、安全头
 - `web/docs/README.md` - Web 子系统规则和发布证据索引。

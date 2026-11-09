@@ -698,6 +698,17 @@ ID 不匹配或结果不完整都不得显示导出成功。查询失败须显�
 `output/tools/admin_redesign_20261014/`。模拟 API 只构成界面证据，不证明真实维护或策略安装成功；
 真实生产管理接口的 `401` 必须通过正常管理令牌认证处理，不得绕过认证取得视觉通过结果。
 
+版本更新的自动重启需显式启用 `WEB_GITHUB_UPDATE_AUTO_RESTART=1`，并验证当前进程是 systemd
+直接启动的主进程；默认与未受支持的部署保持手动重启。`repository.automatic_restart` 表示当前能力，
+成功快进且 HEAD 改变后才可产生 `restart_scheduled`。维护结果和结束状态必须先持久化，才允许触发
+SIGTERM；更新失败、版本未变、取消、租约丢失或结束状态保存失败均不得触发。等待重启时所有写请求
+返回 503 与 `Retry-After`，GET 状态与原认证边界继续有效。回归入口为
+`web/tests/test_repository_restart.py`、`test_maintenance_service.py` 及 `AdminPage.test.ts`。
+前端仅在当前 `instance_id` 与结果中的 `restart_instance_id` 不同，且当前 revision 与更新结果一致时，
+显示自动重启完成；失败、取消、运行中的任务均不得显示重启成功。
+新任务还需在 SQLite 入队事务内复核同一进程的重启屏障，阻止已经通过 HTTP 前置检查的请求在
+维护任务结束后抢先创建 worker；完成状态持久化和既有任务结果读取不受该屏障阻断。
+
 策略内存回归保持原有进程树 RSS 保护及固定回测条件：任务文件和初始提示提供实际预算，80% 峰值
 建议仅用于留余量，不增加有效性门槛。`web/tests/test_codex_service.py` 覆盖结构化 `memory_repair`
 经任务命令、summary 和恢复会话传递，同源码同预算不启动重复 worker，来源轮次保留且峰值标注复用。

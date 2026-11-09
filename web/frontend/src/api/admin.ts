@@ -11,6 +11,8 @@ export interface MaintenanceTaskResult {
   previous_revision?: string
   revision?: string
   restart_required?: boolean
+  restart_scheduled?: boolean
+  restart_instance_id?: string
 }
 
 export interface MaintenanceProgress {
@@ -24,6 +26,7 @@ export interface MaintenanceProgress {
   error?: string
   failed?: boolean
   cancelled?: boolean
+  cancellation_requested?: boolean
   latest_trade_date?: string | null
   data_log?: { stdout: string; stderr: string }
   data_progress?: {
@@ -58,6 +61,8 @@ export interface RepositoryStatus {
   diverged?: boolean
   dirty?: boolean
   dirty_count?: number
+  automatic_restart?: boolean
+  instance_id?: string
 }
 
 export interface AdminStatusResponse {
