@@ -102,6 +102,11 @@ def test_risk_reduce_and_recovery_are_explicit_and_accounted_once() -> None:
     assert result.fills_df["qty"].tolist() == [50, 50]
     events = result.risk_events_df
     assert events["event_type"].tolist() == ["state_transition", "reduce", "state_transition", "recover"]
+    assert events["event_id"].tolist() == ["risk_event_1", "risk_event_2", "risk_event_3", "risk_event_4"]
+    assert events["trade_date"].tolist() == [dates[1], dates[1], dates[2], dates[2]]
+    assert events["before_ratio"].tolist() == [1.0, 1.0, 1.0, 1.0]
+    assert events["after_ratio"].tolist() == [0.5, 0.5, 1.0, 1.0]
+    assert events["requested_qty"].tolist() == events["filled_qty"].tolist() == [0, 50, 0, 50]
     assert events.loc[events["event_type"] == "reduce", "order_id"].notna().all()
     assert events.loc[events["event_type"] == "recover", "order_id"].notna().all()
     validate_risk_event_links(events.to_dict(orient="records"), result.fills_df.to_dict(orient="records"))

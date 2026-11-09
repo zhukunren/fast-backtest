@@ -14,8 +14,9 @@ from core.exceptions import DataValidationError
 from .broker.shadow_costs import apply_shadow_strategy_fills as _apply_strategy_fills
 from .broker.shadow_costs import build_shadow_strategy_fills_frame as _strategy_fills_frame
 from .broker.shadow_costs import build_shadow_strategy_rejections_frame as _strategy_rejections_frame
-from .ledger_contracts import RiskEvent, validate_risk_event_links
+from .ledger_contracts import validate_risk_event_links
 from .risk_execution import desired_risk_quantities, strategy_buy_rejection
+from .risk_fill_metadata import append_risk_event as _append_risk_event
 from .risk_lot_rules import normalize_risk_sell_qty as _normalize_risk_sell_qty
 from .slot_broker_risk_accounting import record_daily_accounting as _record_daily_accounting
 from .slot_broker_risk_execution import affordable_risk_buy_qty as _affordable_risk_buy_qty
@@ -159,44 +160,6 @@ def _strategy_buy_guard(state: _SlotShadowState, day: _RiskDayContext) -> Any:
     return _guard
 
 
-def _append_risk_event(
-    state: _SlotShadowState,
-    *,
-    trade_date: object,
-    event_type: str,
-    risk_state: str,
-    dd_state: str,
-    before_ratio: float | None = None,
-    after_ratio: float | None = None,
-    stock_code: str = "",
-    order_id: str = "",
-    requested_qty: int = 0,
-    filled_qty: int = 0,
-    reason: str = "",
-    note: str = "",
-) -> None:
-    event = RiskEvent(
-        event_id=(
-            f"risk_event_{state.event_prefix}_{len(state.risk_events) + 1}"
-            if state.event_prefix
-            else f"risk_event_{len(state.risk_events) + 1}"
-        ),
-        trade_date=trade_date,
-        event_type=event_type,
-        risk_state=risk_state,
-        dd_state=dd_state,
-        before_ratio=before_ratio,
-        after_ratio=after_ratio,
-        stock_code=stock_code,
-        order_id=order_id,
-        requested_qty=max(int(requested_qty), 0),
-        filled_qty=max(int(filled_qty), 0),
-        reason=reason,
-        note=note,
-    )
-    state.risk_events.append(event.to_record())
-
-
 def _apply_risk_delta(
     day: _RiskDayContext,
     state: _SlotShadowState,
@@ -216,13 +179,10 @@ def _apply_risk_delta(
     rejection = _risk_trade_rejection(day, stock_code=stock_code, side=side, trade_constraints=trade_constraints)
     if rejection is not None:
         _append_risk_event(
-            state,
-            trade_date=day.trade_date,
+            state.risk_events,
+            day,
+            event_prefix=state.event_prefix,
             event_type="reject",
-            risk_state=day.risk_state,
-            dd_state=day.dd_state,
-            before_ratio=day.raw_ratio,
-            after_ratio=day.effective_ratio,
             stock_code=stock_code,
             requested_qty=abs(delta),
             reason=rejection,
@@ -237,13 +197,10 @@ def _apply_risk_delta(
     price = float(price_value) if pd.notna(price_value) else 0.0
     if not math.isfinite(price) or price <= 0:
         _append_risk_event(
-            state,
-            trade_date=day.trade_date,
+            state.risk_events,
+            day,
+            event_prefix=state.event_prefix,
             event_type="reject",
-            risk_state=day.risk_state,
-            dd_state=day.dd_state,
-            before_ratio=day.raw_ratio,
-            after_ratio=day.effective_ratio,
             stock_code=stock_code,
             requested_qty=abs(delta),
             reason="missing_price",
@@ -282,13 +239,10 @@ def _apply_risk_delta(
         )
     if qty <= 0:
         _append_risk_event(
-            state,
-            trade_date=day.trade_date,
+            state.risk_events,
+            day,
+            event_prefix=state.event_prefix,
             event_type="reject",
-            risk_state=day.risk_state,
-            dd_state=day.dd_state,
-            before_ratio=day.raw_ratio,
-            after_ratio=day.effective_ratio,
             stock_code=stock_code,
             requested_qty=abs(delta),
             reason="qty<=0",
@@ -302,13 +256,10 @@ def _apply_risk_delta(
         if side == "sell":
             state.has_prior_risk_reduction = True
         _append_risk_event(
-            state,
-            trade_date=day.trade_date,
+            state.risk_events,
+            day,
+            event_prefix=state.event_prefix,
             event_type="reduce" if side == "sell" else "recover",
-            risk_state=day.risk_state,
-            dd_state=day.dd_state,
-            before_ratio=day.raw_ratio,
-            after_ratio=day.effective_ratio,
             stock_code=stock_code,
             order_id=str(risk_row.get("order_id") or ""),
             requested_qty=abs(delta),
@@ -318,13 +269,10 @@ def _apply_risk_delta(
         )
     else:
         _append_risk_event(
-            state,
-            trade_date=day.trade_date,
+            state.risk_events,
+            day,
+            event_prefix=state.event_prefix,
             event_type="reject",
-            risk_state=day.risk_state,
-            dd_state=day.dd_state,
-            before_ratio=day.raw_ratio,
-            after_ratio=day.effective_ratio,
             stock_code=stock_code,
             requested_qty=abs(delta),
             reason="invalid_fill",
@@ -402,13 +350,10 @@ def _build_slot_risk_rows(
         )
         if day.risk_state != previous_risk_state or day.dd_state != previous_dd_state:
             _append_risk_event(
-                state,
-                trade_date=day.trade_date,
+                state.risk_events,
+                day,
+                event_prefix=state.event_prefix,
                 event_type="state_transition",
-                risk_state=day.risk_state,
-                dd_state=day.dd_state,
-                before_ratio=day.raw_ratio,
-                after_ratio=day.effective_ratio,
                 reason=str(day.risk_reason or "risk state transition"),
                 note=str(day.note or ""),
             )
@@ -426,13 +371,10 @@ def _build_slot_risk_rows(
         )
         for rejected in state.strategy_rejections[rejected_start:]:
             _append_risk_event(
-                state,
-                trade_date=day.trade_date,
+                state.risk_events,
+                day,
+                event_prefix=state.event_prefix,
                 event_type="reject",
-                risk_state=day.risk_state,
-                dd_state=day.dd_state,
-                before_ratio=day.raw_ratio,
-                after_ratio=day.effective_ratio,
                 stock_code=str(rejected.get("stock_code") or ""),
                 order_id=str(rejected.get("order_id") or ""),
                 requested_qty=int(rejected.get("requested_qty", rejected.get("qty", 0)) or 0),

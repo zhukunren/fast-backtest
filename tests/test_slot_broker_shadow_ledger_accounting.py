@@ -63,6 +63,13 @@ def test_slot_shadow_ledger_honors_disabled_transaction_costs() -> None:
     )
 
     risk_fill = result.fills_df.iloc[0]
+    events = result.risk_events_df
+    assert events["event_id"].tolist() == ["risk_event_slot_1_1", "risk_event_slot_1_2"]
+    assert events["event_type"].tolist() == ["state_transition", "reduce"]
+    assert events["trade_date"].tolist() == [pd.Timestamp(dates[0]), pd.Timestamp(dates[0])]
+    assert events["before_ratio"].tolist() == [1.0, 1.0]
+    assert events["after_ratio"].tolist() == [0.5, 0.5]
+    assert events.iloc[1]["order_id"] == risk_fill["order_id"]
     accounting = result.daily_accounting_by_slot["slot_1"]
     assert float(risk_fill["price"]) == pytest.approx(10.0)
     assert float(risk_fill["commission"]) == 0.0

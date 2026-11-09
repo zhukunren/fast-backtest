@@ -11,7 +11,7 @@ import pandas as pd
 from core.constants import COL_TRADE_DATE
 from core.exceptions import DataValidationError
 
-from ..ledger_contracts import RiskEvent, validate_risk_event_links
+from ..ledger_contracts import validate_risk_event_links
 from ..risk_execution import (
     affordable_risk_quantity,
     build_risk_fill_row,
@@ -20,6 +20,7 @@ from ..risk_execution import (
     risk_buy_preserves_constraints,
     strategy_buy_rejection,
 )
+from ..risk_fill_metadata import append_risk_event as _append_risk_event
 from .risk_fill_accounting import record_daily_accounting as _record_daily_accounting
 from .risk_fill_primitives import (
     RiskDay,
@@ -123,40 +124,6 @@ def _strategy_buy_guard(ledger: RiskLedger, day: RiskDay) -> Any:
     return _guard
 
 
-def _append_risk_event(
-    ledger: RiskLedger,
-    *,
-    trade_date: object,
-    event_type: str,
-    risk_state: str,
-    dd_state: str,
-    before_ratio: float | None = None,
-    after_ratio: float | None = None,
-    stock_code: str = "",
-    order_id: str = "",
-    requested_qty: int = 0,
-    filled_qty: int = 0,
-    reason: str = "",
-    note: str = "",
-) -> None:
-    event = RiskEvent(
-        event_id=f"risk_event_{len(ledger.risk_events) + 1}",
-        trade_date=trade_date,
-        event_type=event_type,
-        risk_state=risk_state,
-        dd_state=dd_state,
-        before_ratio=before_ratio,
-        after_ratio=after_ratio,
-        stock_code=stock_code,
-        order_id=order_id,
-        requested_qty=max(int(requested_qty), 0),
-        filled_qty=max(int(filled_qty), 0),
-        reason=reason,
-        note=note,
-    )
-    ledger.risk_events.append(event.to_record())
-
-
 def _apply_risk_sell(
     ledger: RiskLedger,
     day: RiskDay,
@@ -192,13 +159,9 @@ def _apply_risk_sell(
     ledger.append(row)
     ledger.risk_reduced_codes.add(code)
     _append_risk_event(
-        ledger,
-        trade_date=day.trade_date,
+        ledger.risk_events,
+        day,
         event_type="reduce",
-        risk_state=day.risk_state,
-        dd_state=day.dd_state,
-        before_ratio=day.raw_ratio,
-        after_ratio=day.effective_ratio,
         stock_code=code,
         order_id=str(row.get("order_id") or ""),
         requested_qty=current_qty - target_qty,
@@ -242,13 +205,9 @@ def _apply_risk_buy(
     ledger.qty[code] = current_qty + qty
     ledger.append(row)
     _append_risk_event(
-        ledger,
-        trade_date=day.trade_date,
+        ledger.risk_events,
+        day,
         event_type="recover",
-        risk_state=day.risk_state,
-        dd_state=day.dd_state,
-        before_ratio=day.raw_ratio,
-        after_ratio=day.effective_ratio,
         stock_code=code,
         order_id=str(row.get("order_id") or ""),
         requested_qty=target_qty - current_qty,
@@ -272,13 +231,9 @@ def _reconcile_risk_positions(
         if not math.isfinite(price) or price <= 0:
             if trade_constraints is not None:
                 _append_risk_event(
-                    ledger,
-                    trade_date=day.trade_date,
+                    ledger.risk_events,
+                    day,
                     event_type="reject",
-                    risk_state=day.risk_state,
-                    dd_state=day.dd_state,
-                    before_ratio=day.raw_ratio,
-                    after_ratio=day.effective_ratio,
                     stock_code=code,
                     requested_qty=current_qty - target_qty,
                     reason="missing_price",
@@ -288,13 +243,9 @@ def _reconcile_risk_positions(
         rejection = risk_trade_rejection(day, code=code, side="sell", trade_constraints=trade_constraints)
         if rejection is not None:
             _append_risk_event(
-                ledger,
-                trade_date=day.trade_date,
+                ledger.risk_events,
+                day,
                 event_type="reject",
-                risk_state=day.risk_state,
-                dd_state=day.dd_state,
-                before_ratio=day.raw_ratio,
-                after_ratio=day.effective_ratio,
                 stock_code=code,
                 requested_qty=current_qty - target_qty,
                 reason=rejection,
@@ -320,13 +271,9 @@ def _reconcile_risk_positions(
         if not math.isfinite(price) or price <= 0:
             if trade_constraints is not None:
                 _append_risk_event(
-                    ledger,
-                    trade_date=day.trade_date,
+                    ledger.risk_events,
+                    day,
                     event_type="reject",
-                    risk_state=day.risk_state,
-                    dd_state=day.dd_state,
-                    before_ratio=day.raw_ratio,
-                    after_ratio=day.effective_ratio,
                     stock_code=code,
                     requested_qty=target_qty - current_qty,
                     reason="missing_price",
@@ -336,13 +283,9 @@ def _reconcile_risk_positions(
         rejection = risk_trade_rejection(day, code=code, side="buy", trade_constraints=trade_constraints)
         if rejection is not None:
             _append_risk_event(
-                ledger,
-                trade_date=day.trade_date,
+                ledger.risk_events,
+                day,
                 event_type="reject",
-                risk_state=day.risk_state,
-                dd_state=day.dd_state,
-                before_ratio=day.raw_ratio,
-                after_ratio=day.effective_ratio,
                 stock_code=code,
                 requested_qty=target_qty - current_qty,
                 reason=rejection,
@@ -405,11 +348,9 @@ def build_risk_execution_result(
         day = build_risk_day(row, raw_positions=snapshots_by_date.get(trade_date, {}), raw_util_col=raw_util_col)
         if day.risk_state != previous_risk_state or day.dd_state != previous_dd_state:
             _append_risk_event(
-                ledger,
-                trade_date=day.trade_date,
+                ledger.risk_events,
+                day,
                 event_type="state_transition",
-                risk_state=day.risk_state,
-                dd_state=day.dd_state,
                 before_ratio=float(row.get(raw_util_col, 0.0) or 0.0),
                 after_ratio=float(row.get("effective_position_ratio", 0.0) or 0.0),
                 reason=str(day.risk_reason or "risk state transition"),
@@ -429,13 +370,9 @@ def build_risk_execution_result(
         )
         for rejected in ledger.strategy_rejections[rejected_start:]:
             _append_risk_event(
-                ledger,
-                trade_date=day.trade_date,
+                ledger.risk_events,
+                day,
                 event_type="reject",
-                risk_state=day.risk_state,
-                dd_state=day.dd_state,
-                before_ratio=day.raw_ratio,
-                after_ratio=day.effective_ratio,
                 stock_code=str(rejected.get("stock_code") or ""),
                 order_id=str(rejected.get("order_id") or ""),
                 requested_qty=int(rejected.get("requested_qty", rejected.get("qty", 0)) or 0),
