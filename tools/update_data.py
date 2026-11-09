@@ -337,6 +337,16 @@ def _apply_symbol_meta(symbol_type: str, df: pd.DataFrame, mark_warm: bool = Fal
         _SYMBOL_META_WARMED[symbol_type] = True
 
 
+def _read_symbol_meta(symbol_type: str) -> pd.DataFrame:
+    if symbol_type == "stock":
+        return ts_call(
+            "stock_basic", exchange="", list_status="L", fields="ts_code,symbol,name,area,industry,list_date"
+        )
+    if symbol_type == "index":
+        return ts_call("index_basic", fields="ts_code,name")
+    return _normalize_etf_basic_df(ts_call("etf_basic", list_status="L", fields=ETF_BASIC_FIELDS))
+
+
 def _warm_symbol_meta(symbol_type: str):
     symbol_type = symbol_type.lower()
     if _SYMBOL_META_WARMED.get(symbol_type):
@@ -347,17 +357,7 @@ def _warm_symbol_meta(symbol_type: str):
     with lock:
         if _SYMBOL_META_WARMED.get(symbol_type):
             return
-        if symbol_type == "stock":
-            df = ts_call(
-                "stock_basic", exchange="", list_status="L", fields="ts_code,symbol,name,area,industry,list_date"
-            )
-        elif symbol_type == "index":
-            df = ts_call("index_basic", fields="ts_code,name")
-        elif symbol_type == "etf":
-            df = _normalize_etf_basic_df(ts_call("etf_basic", list_status="L", fields=ETF_BASIC_FIELDS))
-        else:
-            return
-        _apply_symbol_meta(symbol_type, df, mark_warm=True)
+        _apply_symbol_meta(symbol_type, _read_symbol_meta(symbol_type), mark_warm=True)
 
 
 def ts_call(fn, **kwargs) -> pd.DataFrame:
@@ -514,17 +514,7 @@ def preflight_mysql_for_symbol_types(symbol_types):
 
 
 def prepare_bar_df(df: pd.DataFrame) -> pd.DataFrame:
-    if df is None or df.empty:
-        return pd.DataFrame()
-    if "trade_date" not in df.columns:
-        return pd.DataFrame()
-
-    df = df.copy()
-    df["trade_date"] = pd.to_datetime(df["trade_date"], format="%Y%m%d", errors="coerce")
-    df = df.dropna(subset=["trade_date"])
-    df["trade_date"] = df["trade_date"].dt.normalize()
-    df = df.sort_values("trade_date").drop_duplicates(subset=["trade_date"], keep="last")
-
+    df = normalize_trade_date_df(df)
     for c in ("open", "high", "low", "close", "pre_close", "change", "pct_chg", "vol", "amount"):
         if c in df.columns:
             df[c] = pd.to_numeric(df[c], errors="coerce")
@@ -603,34 +593,24 @@ def chunk_iter(seq, size: int):
         yield seq[i : i + size]
 
 
-def get_stock_list():
-    df = ts_call("stock_basic", exchange="", list_status="L", fields="ts_code,symbol,name,area,industry,list_date")
+def _symbol_codes(symbol_type: str) -> list[str]:
+    df = _read_symbol_meta(symbol_type)
     if df is None or df.empty:
         return []
-    _apply_symbol_meta("stock", df, mark_warm=True)
-    df = df.dropna(subset=["ts_code"]).copy()
-    df["ts_code"] = df["ts_code"].astype(str)
-    return df["ts_code"].tolist()
+    _apply_symbol_meta(symbol_type, df, mark_warm=True)
+    return df.dropna(subset=["ts_code"])["ts_code"].astype(str).tolist()
+
+
+def get_stock_list():
+    return _symbol_codes("stock")
 
 
 def get_etf_list():
-    df = _normalize_etf_basic_df(ts_call("etf_basic", list_status="L", fields=ETF_BASIC_FIELDS))
-    if df is None or df.empty:
-        return []
-    _apply_symbol_meta("etf", df, mark_warm=True)
-    df = df.dropna(subset=["ts_code"]).copy()
-    df["ts_code"] = df["ts_code"].astype(str)
-    return df["ts_code"].tolist()
+    return _symbol_codes("etf")
 
 
 def get_index_list():
-    df = ts_call("index_basic", fields="ts_code,name")
-    if df is None or df.empty:
-        return []
-    _apply_symbol_meta("index", df, mark_warm=True)
-    df = df.dropna(subset=["ts_code"]).copy()
-    df["ts_code"] = df["ts_code"].astype(str)
-    return df["ts_code"].tolist()
+    return _symbol_codes("index")
 
 
 def _empty_gap_info() -> dict:
@@ -839,14 +819,13 @@ def main(
     主入口：并行更新所选标的类型，并显示进度条。
     """
     worker_limit = API_MAX_CONCURRENCY if max_workers is None else int(max_workers)
-    requested_types = list(code_lists.keys()) if code_lists is not None else []
-    if code_lists is None:
-        if update_stock:
-            requested_types.append("stock")
-        if update_index:
-            requested_types.append("index")
-        if update_etf:
-            requested_types.append("etf")
+    requested_types = (
+        list(code_lists)
+        if code_lists is not None
+        else [
+            kind for kind, enabled in (("stock", update_stock), ("index", update_index), ("etf", update_etf)) if enabled
+        ]
+    )
     preflight_mysql_for_symbol_types(requested_types)
 
     if CHECK_MISSING_GAPS:
@@ -883,44 +862,30 @@ def main(
 
         _log(f"\n开始更新 {symbol_type} 数据，总数：{total}")
 
-        with tqdm(total=total, desc=f"{symbol_type} 更新中", unit="stk", dynamic_ncols=True, leave=True) as pbar:
-            pbar_lock = Lock()
-
-            def _one(code):
-                res = update_with_retry(code, 3, start_date, end_date, symbol_type, week_freq)
-                with pbar_lock:
-                    pbar.update(1)
-                return res
-
-            results = _joblib_parallel(n_jobs=effective_workers, tasks=[delayed(_one)(code) for code in codes])
-            failed = [c for c in results if c]
-
-        # 对失败的再重试一次（也显示进度）
-        if failed:
-            _log(f"{symbol_type}: 以下标的更新失败，正在重试（{len(failed)}）")
+        for retries, phase in ((3, "更新中"), (2, "失败重试")):
             with tqdm(
-                total=len(failed), desc=f"{symbol_type} 失败重试", unit="stk", dynamic_ncols=True, leave=True
-            ) as pbar2:
-                pbar2_lock = Lock()
+                total=len(codes), desc=f"{symbol_type} {phase}", unit="stk", dynamic_ncols=True, leave=True
+            ) as pbar:
+                pbar_lock = Lock()
 
-                def _one_retry(code):
-                    res = update_with_retry(code, 2, start_date, end_date, symbol_type, week_freq)
-                    with pbar2_lock:
-                        pbar2.update(1)
+                def _one(code):
+                    res = update_with_retry(code, retries, start_date, end_date, symbol_type, week_freq)
+                    with pbar_lock:
+                        pbar.update(1)
                     return res
 
-                retry_results = _joblib_parallel(
-                    n_jobs=effective_workers, tasks=[delayed(_one_retry)(code) for code in failed]
-                )
-                still_failed = [c for c in retry_results if c]
+                results = _joblib_parallel(n_jobs=effective_workers, tasks=[delayed(_one)(code) for code in codes])
+                failed = [c for c in results if c]
 
-            if still_failed:
-                _log(f"{symbol_type}: 仍失败（{len(still_failed)}）-> 请手动排查：{still_failed}")
-                _log(still_failed)
+            if not failed:
+                _log(f"{symbol_type}: " + ("OK 全部成功" if retries == 3 else "重试后全部成功 OK"))
+                break
+            if retries == 3:
+                _log(f"{symbol_type}: 以下标的更新失败，正在重试（{len(failed)}）")
+                codes = failed
             else:
-                _log(f"{symbol_type}: 重试后全部成功 OK")
-        else:
-            _log(f"{symbol_type}: OK 全部成功")
+                _log(f"{symbol_type}: 仍失败（{len(failed)}）-> 请手动排查：{failed}")
+                _log(failed)
 
 
 def _parse_yyyymmdd(s: str) -> str:
@@ -1055,27 +1020,13 @@ def cli_main(argv: list[str] | None = None) -> int:
     if args.dry_run:
         DRY_RUN = True
 
+    code_lists = None
+    update_stock = args.stock or not (args.index or args.etf)
+    update_index = args.index
+    update_etf = args.etf
     if args.codes:
         code_lists = {args.symbol_type: [str(c).strip() for c in args.codes if c and str(c).strip()]}
-        main(
-            start_date=args.start_date,
-            end_date=args.end_date,
-            update_stock=False,
-            update_index=False,
-            update_etf=False,
-            week_freq=args.week_freq,
-            max_workers=args.max_workers,
-            code_lists=code_lists,
-        )
-        return 0
-
-    update_stock = True
-    update_index = False
-    update_etf = False
-    if args.stock or args.index or args.etf:
-        update_stock = bool(args.stock)
-        update_index = bool(args.index)
-        update_etf = bool(args.etf)
+        update_stock = update_index = update_etf = False
 
     main(
         start_date=args.start_date,
@@ -1085,6 +1036,7 @@ def cli_main(argv: list[str] | None = None) -> int:
         update_etf=update_etf,
         week_freq=args.week_freq,
         max_workers=args.max_workers,
+        code_lists=code_lists,
     )
     return 0
 
