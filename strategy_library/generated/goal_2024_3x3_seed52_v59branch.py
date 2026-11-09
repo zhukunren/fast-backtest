@@ -47,7 +47,7 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     prior_peak15 = grouped["close"].transform(lambda s: s.shift(1).rolling(15, min_periods=10).max())
     ret3 = grouped["close"].pct_change(3)
     ret5 = grouped["close"].pct_change(5)
-    prior_ret5 = grouped["close"].pct_change(5).shift(1)
+    prior_ret5 = grouped["close"].transform(lambda s: s.pct_change(5).shift(1))
     ret20 = grouped["close"].pct_change(20)
     ret60 = grouped["close"].pct_change(60)
     gap_return = open_price / prior_close.replace(0, np.nan) - 1.0

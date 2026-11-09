@@ -17,7 +17,7 @@ from strategies.api import (
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
     "execution_mode": "panel",
-    "feature_scope": "stock",
+    "feature_scope": "cross_section",
     "name": "goal_2024_3x3_seed76",
     "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume"],
     "sort_spec": ["-candidate_priority"],

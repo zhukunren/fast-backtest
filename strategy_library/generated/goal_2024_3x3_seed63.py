@@ -69,7 +69,7 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
 
     ret20 = grouped["close"].pct_change(20)
     ret60 = grouped["close"].pct_change(60)
-    prior_ret5 = grouped["close"].pct_change(5).shift(1)
+    prior_ret5 = grouped["close"].transform(lambda s: s.pct_change(5).shift(1))
     above20 = (close > ma20).where(ma20.notna())
     breadth = above20.groupby(df["trade_date"], sort=False).transform("mean")
     near_ma20_prior = (
