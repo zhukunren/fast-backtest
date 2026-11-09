@@ -34,7 +34,7 @@ def setup(monkeypatch, tmp_path):
     directory = tmp_path / "library/alpha"
     directory.mkdir(parents=True)
     source = "VALUE = 1\n"
-    (directory / "strategy.py").write_text(source, encoding="utf-8")
+    (directory / "strategy.py").write_bytes(source.encode("utf-8"))
     (directory / "config.ini").write_text(
         "[strategy]\nmodule=strategy.py\n[backtest]\nstart_time=20240101\nend_time=20240131\n", encoding="utf-8"
     )

@@ -155,8 +155,9 @@ def test_command_bounds_live_output_and_preserves_child_append(tmp_path):
     task = maintenance_common.MaintenanceTask("panel", "Panel", (sys.executable, str(script), str(acknowledgement)))
     result = maintenance_common.run_command(task, timeout=10, on_output=on_output)
     assert result["status"] == "completed"
-    assert result["stdout_tail"].endswith("first output\nsecond output\n")
-    assert outputs[-1] == (result["stdout_tail"], "error detail\n")
+    assert result["stdout_tail"].splitlines()[-2:] == ["first output", "second output"]
+    assert outputs[-1][0] == result["stdout_tail"]
+    assert outputs[-1][1].splitlines() == ["error detail"]
 
 
 def test_command_timeout_preserves_diagnostics():

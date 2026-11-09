@@ -126,22 +126,23 @@ def test_backtest_gateway_rejects_code_paths_scope_changes_and_bad_dates(values)
 
 
 @pytest.mark.parametrize("trusted", [False, True])
-def test_diagnostic_worker_uses_a_new_library_root_and_preserves_source_and_parameters(tmp_path, monkeypatch, trusted):
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_diagnostic_worker_uses_a_new_library_root_and_preserves_source_and_parameters(
+    tmp_path, monkeypatch, trusted, newline
+):
     directory = tmp_path / "library/alpha"
     directory.mkdir(parents=True)
     source = "VALUE = 1\n"
-    (directory / "strategy.py").write_text(source)
+    source_bytes = source.replace("\n", newline).encode("utf-8")
+    source_hash = hashlib.sha256(source_bytes).hexdigest()
+    (directory / "strategy.py").write_bytes(source_bytes)
     (directory / "config.ini").write_text(
         "[strategy]\nmodule=strategy.py\n[backtest]\nstart_time=20240101\nend_time=20240131\nuniverse_prefixes=300,301\n"
         "[mysql]\ndaily_fields=turnover_rate\npassword=not-captured\n"
     )
     root = tmp_path / "assistant"
     deployment = tmp_path / "deployment.json"
-    entries = (
-        [{"path": str(directory / "strategy.py"), "sha256": hashlib.sha256(source.encode()).hexdigest()}]
-        if trusted
-        else []
-    )
+    entries = [{"path": str(directory / "strategy.py"), "sha256": source_hash}] if trusted else []
     deployment.write_text(json.dumps({"version": 1, "trusted_sources": entries}))
     monkeypatch.setenv("WEB_STRATEGY_DEPLOYMENT_MANIFEST", str(deployment))
     scope = freeze_context(directory, root, "")
@@ -149,18 +150,14 @@ def test_diagnostic_worker_uses_a_new_library_root_and_preserves_source_and_para
     (root / "context/scope.json").write_text(json.dumps(scope))
     library, _ = backtest.prepare_run(root, "run-1", {"end_time": "20240201"})
     owner = library / "alpha"
-    assert owner != directory and (owner / "strategy.py").read_text() == source
+    assert owner != directory and (owner / "strategy.py").read_bytes() == source_bytes
     admitted = json.loads((library.parent / "deployment.json").read_text())["trusted_sources"]
-    assert admitted == (
-        [{"path": str((owner / "strategy.py").resolve()), "sha256": hashlib.sha256(source.encode()).hexdigest()}]
-        if trusted
-        else []
-    )
+    assert admitted == ([{"path": str((owner / "strategy.py").resolve()), "sha256": source_hash}] if trusted else [])
     assert "universe_prefixes = 300,301" in (owner / "config.ini").read_text()
     assert "end_time = 20240201" in (owner / "config.ini").read_text()
     assert "daily_fields = turnover_rate" in (owner / "config.ini").read_text()
     assert "not-captured" not in (owner / "config.ini").read_text()
-    assert (directory / "strategy.py").read_text() == source
+    assert (directory / "strategy.py").read_bytes() == source_bytes
     (root / "context/strategy.py").write_text("VALUE=2")
     with pytest.raises(ValueError, match="校验失败"):
         backtest.prepare_run(root, "run-2", {})

@@ -44,7 +44,7 @@ def test_artifacts_expire_only_allowlisted_stale_unprotected_content(tmp_path: P
     (pinned / "nested").mkdir()
     (pinned / "nested/PIN").touch()
     _age_tree(pinned)
-    active = _old_tree(tmp_path / "output/tools/active")
+    active = _old_tree(tmp_path / "output/tools/active_run")
     (active / "ACTIVE").touch()
     _age_tree(active)
     retained = [

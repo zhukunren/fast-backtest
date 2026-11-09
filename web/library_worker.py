@@ -186,6 +186,21 @@ def _serve(setup: WorkerSetup, commands: queue.Queue[WorkerCommand]) -> None:
                 temporary.replace(path)
 
 
+def _reap_children() -> None:
+    """Release inherited log handles before a graceful worker exit."""
+    import psutil
+
+    children = psutil.Process().children(recursive=True)
+    for child in reversed(children):
+        try:
+            child.kill()
+        except psutil.NoSuchProcess:
+            pass
+    _, alive = psutil.wait_procs(children, timeout=5)
+    if any(child.is_running() and child.status() != psutil.STATUS_ZOMBIE for child in alive):
+        raise RuntimeError("Web strategy worker descendants could not be reaped")
+
+
 def main() -> None:
     commands: queue.Queue[WorkerCommand] = queue.Queue(maxsize=2)
     threading.Thread(target=_read_commands, args=(commands,), daemon=True).start()
@@ -198,6 +213,9 @@ def main() -> None:
         _serve(setup, commands)
     finally:
         stop.set()
+        # Once the parent exits Windows cannot kill its former tree by PID.
+        # Reap children while ownership can still be established here.
+        _reap_children()
 
 
 if __name__ == "__main__":
