@@ -332,3 +332,4 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
   [验证协议](validation/pydantic.md)末尾的 2026-10-28 记录。
 
 - [主线与服务器研究工作台整合](architecture/SERVER_MAIN_INTEGRATION_2026-11-09.md)：部署模式、功能保留范围与集成验证。
+- [变更记录](../CHANGELOG.md)：服务器研究工作台、会话恢复和行情更新的用户可见变化。

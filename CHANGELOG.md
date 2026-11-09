@@ -8,6 +8,18 @@ retired distribution experiments remains available in Git history.
 
 ### Changed
 
+- Integrated the server research workspace with the current V1 execution and
+  authoring contracts, including task tracking, drafts, resizable previews,
+  daily holding details, and native research continuation.
+- Retained project sessions through explicit `WEB_CODEX_EXECUTION_MODE=project`
+  deployments, with memory feedback, interrupted-session recovery, bounded
+  Linux swap admission, and worker lease monitoring.
+- Combined streamed incremental market updates and daily download checkpoints
+  with the current enrichment fields and full-build interfaces.
+- Separated service access from administrator credentials, retained private
+  strategy replay, and kept strategy source download endpoints unavailable.
+- Migrated server strategy declarations to `cross_section_specs` and the
+  current compiled hook and shared graph contracts.
 - Consolidated public delivery on the curated complete V1 source export.
 - Made `tools/export_full_repo.py`, `tools/audit_full_public_surface.py`, and
   `tools/smoke_full_public_repo.py` the single public release chain.
